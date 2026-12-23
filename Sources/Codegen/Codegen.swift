@@ -580,6 +580,11 @@ private struct ModuleGen {
         let metaReflectBodies = emitReflectAccessors(
             fieldGlobals: &fieldGlobals, stringStaticInits: &metaStringStaticInits,
             definesGuard: metaDefinesGuard)
+        // Interfaces and body-less classes still dispatch virtually: with no
+        // bodies every direct arm traps, but slot arms resolve overrides and
+        // proxy handlers through the receiver vtable. Constructors stay on
+        // the loud C fallback (allocation without an init body is useless).
+        let metaInvokeBodies = emitReflectInvoke(emittedBodies: [])
         for label in declares.sorted() {
             emit(label)
         }
@@ -591,8 +596,9 @@ private struct ModuleGen {
             emit(line)
         }
         let metaFieldSyms = reflectAccessorsNeeded ? reflectAccessorSymbols : nil
+        let metaCallSyms = reflectInvokeNeeded ? reflectInvokeSymbols : (nil, nil)
         let metaAccSyms: (rget: String?, rset: String?, invoke: String?, construct: String?) = (
-            metaFieldSyms?.rget, metaFieldSyms?.rset, nil, nil)
+            metaFieldSyms?.rget, metaFieldSyms?.rset, metaCallSyms.0, nil)
         if metaDefinesGuard {
             emitGuard()
         }
@@ -605,6 +611,9 @@ private struct ModuleGen {
             emit("@\(label) = private constant [\(value.count + 1) x i8] c\"\(llvmEscape(value))\\00\"")
         }
         for body in metaReflectBodies {
+            emit(body)
+        }
+        for body in metaInvokeBodies {
             emit(body)
         }
         return lines.joined(separator: "\n") + "\n"
@@ -11863,7 +11872,8 @@ extension ModuleGen {
                 b.append(contentsOf: reflectInvokeCall(
                     tag: tag, method: method, mangled: mangled, hasBody: hasBody,
                     isStatic: isStatic, isPrivate: isPrivate, parsed: parsed,
-                    retKind: retKind, callArgs: callArgs, guardName: guardName))
+                    retKind: retKind, callArgs: callArgs, guardName: guardName,
+                    slots: split.params))
             }
         }
         b.append("\(tag)Ar:")
@@ -11892,12 +11902,15 @@ extension ModuleGen {
 
     /// Call site at the end of a `__invoke` case: an optional static
     /// guard, then a direct call for static/private methods or a vtable
-    /// slot call for virtual dispatch. Callee failures route to the
-    /// wrapping arm; rows with no callable path trap.
-    private func reflectInvokeCall(
+    /// slot call for virtual dispatch. Proxy receivers route through the
+    /// invocation handler like ordinary virtual calls; raw slot calls on
+    /// them crash. Callee failures route to the wrapping arm; rows with
+    /// no callable path trap.
+    private mutating func reflectInvokeCall(
         tag: String, method: MethodInfo, mangled: String, hasBody: Bool,
         isStatic: Bool, isPrivate: Bool, parsed: ParsedMethodDescriptor,
-        retKind: Character, callArgs: [String], guardName: String?
+        retKind: Character, callArgs: [String], guardName: String?,
+        slots: [String]
     ) -> [String] {
         var out: [String] = []
         if isStatic, let g = guardName {
@@ -11908,7 +11921,10 @@ extension ModuleGen {
             out.append("\(tag)DoCall:")
         }
         let retTy = llvmReturn(parsed.returns)
-        if (isStatic || isPrivate) && hasBody {
+        let direct = (isStatic || isPrivate) && hasBody
+        let slotIndex = !isStatic
+            ? vtableIndex(of: method.name, descriptor: method.descriptor, in: context) : nil
+        if direct {
             if parsed.returns == nil {
                 out.append("  call void @\(mangled)(\(callArgs.joined(separator: ", ")))")
             } else {
@@ -11916,9 +11932,55 @@ extension ModuleGen {
                     "  %\(tag)r = call \(retTy) @\(mangled)(\(callArgs.joined(separator: ", ")))"
                 )
             }
-        } else if !isStatic, let slot = vtableIndex(
-            of: method.name, descriptor: method.descriptor, in: context)
-        {
+        } else if let slot = slotIndex {
+            out.append("  %\(tag)ispx = call i32 @spacebound_object_is_dynamic_proxy(ptr %obj)")
+            out.append("  %\(tag)ispxb = icmp ne i32 %\(tag)ispx, 0")
+            out.append("  br i1 %\(tag)ispxb, label %\(tag)Px, label %\(tag)Vt")
+            out.append("\(tag)Px:")
+            out.append(
+                "  %\(tag)pargs = call ptr @spacebound_new_objarray(ptr @spacebound_Object_class, i32 \(slots.count))"
+            )
+            out.append("  %\(tag)pbase = getelementptr i8, ptr %\(tag)pargs, i64 16")
+            for (j, slot) in slots.enumerated() {
+                let kind = slot.first ?? "L"
+                var val = "%\(tag)a\(j)"
+                if kind != "L", kind != "[",
+                    let box = reflectBoxCall(kind: kind, value: "%\(tag)a\(j)") {
+                    out.append("  %\(tag)px\(j) = \(box)")
+                    val = "%\(tag)px\(j)"
+                }
+                out.append("  %\(tag)pslot\(j) = getelementptr ptr, ptr %\(tag)pbase, i32 \(j)")
+                out.append("  store ptr \(val), ptr %\(tag)pslot\(j)")
+            }
+            let (ifL, ifN) = stringConstant(classFile.thisClass, prefix: ".rvin\(tag)pxi")
+            let (nmL, nmN) = stringConstant(method.name, prefix: ".rvin\(tag)pxn")
+            let (dsL, dsN) = stringConstant(method.descriptor, prefix: ".rvin\(tag)pxd")
+            out.append(
+                "  %\(tag)pxr = call ptr @spacebound_proxy_invoke(ptr %obj, ptr \(constPtr(ifL, ifN)), ptr \(constPtr(nmL, nmN)), ptr \(constPtr(dsL, dsN)), ptr %\(tag)pargs)"
+            )
+            // Handler results come back boxed; narrow them the same way
+            // ordinary virtual calls do.
+            var pxVal = "%\(tag)pxr"
+            switch parsed.returns {
+            case .none:
+                break
+            case .int, .float:
+                let unbox =
+                    parsed.returns == .int
+                    ? "spacebound_integer_intvalue" : "spacebound_float_floatvalue"
+                out.append("  %\(tag)pxu = call i32 @\(unbox)(ptr %\(tag)pxr)")
+                pxVal = "%\(tag)pxu"
+            case .long, .double:
+                let unbox =
+                    parsed.returns == .long
+                    ? "spacebound_long_longvalue" : "spacebound_double_doublevalue"
+                out.append("  %\(tag)pxu = call i64 @\(unbox)(ptr %\(tag)pxr)")
+                pxVal = "%\(tag)pxu"
+            default:
+                break
+            }
+            out.append("  br label %\(tag)Join")
+            out.append("\(tag)Vt:")
             out.append("  %\(tag)vt = load ptr, ptr %obj")
             out.append(
                 "  %\(tag)vtable = getelementptr %spacebound_class_t, ptr %\(tag)vt, i32 0, i32 2"
@@ -11935,6 +11997,11 @@ extension ModuleGen {
                     "  %\(tag)r = call \(retTy) %\(tag)typed(\(callArgs.joined(separator: ", ")))"
                 )
             }
+            out.append("  br label %\(tag)Join")
+            out.append("\(tag)Join:")
+            if parsed.returns != nil {
+                out.append("  %\(tag)res = phi \(retTy) [\(pxVal), %\(tag)Px], [%\(tag)r, %\(tag)Vt]")
+            }
         } else {
             out.append("  br label %Bad")
             return out
@@ -11943,16 +12010,19 @@ extension ModuleGen {
         out.append("  %\(tag)chas = icmp ne i32 %\(tag)cpend, 0")
         out.append("  br i1 %\(tag)chas, label %\(tag)ExC, label %\(tag)Cont")
         out.append("\(tag)Cont:")
+        // Slot dispatch joins the proxy and vtable paths in %res; direct
+        // calls leave the result in %r.
+        let result = !direct && slotIndex != nil && parsed.returns != nil ? "%\(tag)res" : "%\(tag)r"
         if retKind == "V" {
             out.append("  call void @spacebound_pop_frame()")
             out.append("  ret ptr null")
-        } else if let box = reflectBoxCall(kind: retKind, value: "%\(tag)r") {
+        } else if let box = reflectBoxCall(kind: retKind, value: result) {
             out.append("  %\(tag)b = \(box)")
             out.append("  call void @spacebound_pop_frame()")
             out.append("  ret ptr %\(tag)b")
         } else {
             out.append("  call void @spacebound_pop_frame()")
-            out.append("  ret ptr %\(tag)r")
+            out.append("  ret ptr \(result)")
         }
         return out
     }

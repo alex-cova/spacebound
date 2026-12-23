@@ -99,4 +99,32 @@ Next: method invocation + constructor reflection.
     message (JDK says "argument type mismatch"); arity and receiver
     errors carry the static JDK prefixes.
 
-Next: framework integration probes, then beta paperwork.
+## 2026-12-23 — Framework integration probes (done)
+
+- New gate `scripts/check-fwprobe.sh` with `fixtures/fwprobe/src/`
+  (`FwInject`, `FwProxy`, `FwAnno`): `FWPROBE PASSED`.
+  - DI-style injection (construct + private-field inject + init call +
+    config read, all reflective) MATCHES the JVM.
+  - Proxy through reflection (`Method.invoke` on a proxy receiver)
+    MATCHES: slot dispatch now routes proxies through the invocation
+    handler like ordinary virtual calls (previously segfaulted; raw slot
+    calls on proxies crash). Metadata-only modules (interfaces,
+    body-less classes) now emit `__invoke` so interface dispatch works;
+    constructors stay on the loud C fallback there.
+  - Annotation-driven dispatch rejects precisely at build time
+    (`cannot compile call to unloaded class java/lang/reflect/Method`
+    for `getAnnotation`): annotations stay P1.
+- PetClinic Kotlin gate still rejects as expected (exit 1,
+  `linked=false`, 37849 classes / 8592 methods / 3 diagnostics). The 3
+  blockers are subtyping + generics, none reflection dispatch:
+  `ManagedProperties` not assignable to `Map`, `ClassFormatException`
+  not assignable to `Throwable`, `getGenericParameterType` putfield of
+  `Object` into `Type`. Untouched subsystems, pre-existing category.
+- Framework matrix: DI-by-reflection works; proxies work direct and
+  reflective; annotations, class-path scanning helpers beyond
+  `forName`, and generics reification fail loudly (P1+).
+
+Beta paperwork done 2026-12-23: v3 freeze (`docs/beta-subset-v3.md`)
+authorizes the P0 reflection surface, evidence
+`docs/audit/beta/evidence/16-reflection-2026-12-23/`, README pointers
+updated. v1 and v2 stay byte-identical.

@@ -163,9 +163,9 @@ Parity scripts compile each fixture with both `java` and Spacebound and diff std
 
 ## Docs
 
-- [`docs/beta-subset-v2.md`](docs/beta-subset-v2.md) — frozen Beta contract and acceptance probes (v2, 2026-12-23; [`docs/beta-subset.md`](docs/beta-subset.md) is the kept-as-history v1)
+- [`docs/beta-subset-v3.md`](docs/beta-subset-v3.md) — frozen Beta contract and acceptance probes (v3, 2026-12-23; [`docs/beta-subset-v2.md`](docs/beta-subset-v2.md) and [`docs/beta-subset.md`](docs/beta-subset.md) are the kept-as-history v2/v1)
 - [`docs/audit/beta/`](docs/audit/beta/) — Beta readiness audit and evidence
 
 ## Status
 
-Under active development toward Beta. The Beta path (`build --no-default-jdk`) handles the frozen subset in [`docs/beta-subset.md`](docs/beta-subset.md) end-to-end and reports precise per-method diagnostics for anything outside it. Default builds additionally compile plain `ArrayList`/`HashMap` use (iterators included), threads, `synchronized` blocks, atomics, and loopback sockets with JVM-matching behavior; see the expansion evidence in [`docs/audit/beta/evidence/`](docs/audit/beta/evidence/) (`08-expansion` for collections, `09-threads`, `10-monitors`, `11-atomics`, `12-sockets`). Spring Boot fat jars remain out of subset and diagnose at build time.
+Under active development toward Beta. The Beta path (`build --no-default-jdk`) handles the frozen subset in [`docs/beta-subset-v3.md`](docs/beta-subset-v3.md) end-to-end and reports precise per-method diagnostics for anything outside it. Default builds additionally compile plain `ArrayList`/`HashMap` use (iterators included), threads, `synchronized` blocks, atomics, loopback sockets, and `--reflection=full` native reflection (methods, constructors, fields, access control, member metadata) with JVM-matching behavior; see the expansion evidence in [`docs/audit/beta/evidence/`](docs/audit/beta/evidence/) (`08-expansion` for collections, `09-threads`, `10-monitors`, `11-atomics`, `12-sockets`, `16-reflection`). Spring Boot fat jars remain out of subset and diagnose at build time.
