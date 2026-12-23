@@ -125,9 +125,9 @@ JAR / .class files
 
 ## Supported subset
 
-Working today: `int`/`long`/`float`/`double` arithmetic (wrapping, `/ by zero` → `ArithmeticException`), locals, branches, loops, `tableswitch`/`lookupswitch`, cross-class static calls, static fields with lazy `<clinit>` guards, objects, strings, arrays, exceptions, lambdas via `LambdaMetafactory.metafactory`, `multianewarray`, and `typeSwitch` lowering. Threads (`start`/`join`, TLS identity, worker-throw containment), `synchronized` blocks over reentrant runtime monitors, `AtomicInteger`/`AtomicLong`/`AtomicReference` CAS, and loopback TCP (`ServerSocket`/`Socket`) also work; see the expansion evidence under [`docs/audit/beta/`](docs/audit/beta/). No GC: allocation never frees.
+Working today: `int`/`long`/`float`/`double` arithmetic (wrapping, `/ by zero` → `ArithmeticException`), locals, branches, loops, `tableswitch`/`lookupswitch`, cross-class static calls, static fields with lazy `<clinit>` guards, objects, strings, arrays, exceptions, lambdas via `LambdaMetafactory.metafactory`, `multianewarray`, and `typeSwitch` lowering. Threads (`start`/`join`, TLS identity, worker-throw containment, interruption, `wait`/`notify`), `synchronized` blocks and methods over reentrant runtime monitors, `AtomicInteger`/`AtomicLong`/`AtomicReference` CAS, records (including record patterns in `switch`), sealed classes, thread-safe `String.intern`, and loopback TCP (`ServerSocket`/`Socket`) also work; see the expansion evidence under [`docs/audit/beta/`](docs/audit/beta/). No GC: allocation never frees.
 
-Out of scope (each fails the build with a precise diagnostic): reflection, runtime class loading, `LambdaMetafactory.altMetafactory`, method-handle `invoke`/`invokeExact`, `Object.clone`/`wait`/`notify`, and unadmitted JDK classes.
+Out of scope (each fails the build with a precise diagnostic): reflection, runtime class loading, `LambdaMetafactory.altMetafactory`, method-handle `invoke`/`invokeExact`, `Object.clone`, and unadmitted JDK classes.
 
 ## Project layout
 

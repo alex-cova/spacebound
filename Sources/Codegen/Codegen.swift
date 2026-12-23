@@ -2706,14 +2706,13 @@ private struct MethodEmitter {
         let bsmOwnerName = try className(at: bsmOwner)
         let (bsmName, bsmDesc) = try nameAndType(at: bsmNat)
         if bsmOwnerName == "java/lang/runtime/SwitchBootstraps", bsmName == "typeSwitch" {
-            // Plain type tests lower through the runtime selector; guarded
-            // and record patterns still fail on their own unsupported shapes.
+            // Type tests, guards, and record patterns (nested included)
+            // lower through the runtime selector.
             try emitTypeSwitch(insn: insn, bootstrap: bootstrap, depth: &depth)
             return
         }
         if bsmOwnerName == "java/lang/runtime/ObjectMethods", bsmName == "bootstrap" {
-            // Record equals/hashCode/toString lower field-by-field; record
-            // patterns in switches still fail on their own shapes.
+            // Record equals/hashCode/toString lower field-by-field.
             try emitObjectMethodsIndy(insn: insn, bootstrap: bootstrap, natIndex: natIndex, depth: &depth)
             return
         }

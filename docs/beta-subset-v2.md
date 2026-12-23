@@ -60,6 +60,10 @@ Linux, other CPUs, Maven/Gradle plugins, and multi-OS distribution are out.
 | `typeSwitch` lowering (plain type tests, `null`, default, guards, dominance) | `TypeSw`, `TypeSw2` MATCH modulo one JDK-internal `requireNonNull` frame on unmatched null (evidence `13-limitations`) |
 | Synchronized methods (instance, static, reentrant, throw-through, `synchronized (Foo.class)` interop) | `SyncMethods`, `SyncInterop` MATCH under contention, stable across runs (evidence `13-limitations`) |
 | Thread interruption: sticky flag, interruptible `sleep`, interruptible `join`, `isInterrupted` / `interrupted` | `Interrupt`, `InterruptNoSleepName`, `SleepFull` MATCH on both paths (evidence `14-interruption`) |
+| `wait` / `notify` / `notifyAll` on runtime monitors (reentrant, owner-checked, interruptible wait) | `WaitNotify` MATCH on both paths (harness `03-differential`) |
+| Records: `toString` / `equals` / `hashCode` / accessors, compact ctors, nesting, `$`-names | `RecSealed`, `RecEdge`, `SealEx`, `Modern` MATCH (evidence `15-records-sealed-intern`) |
+| Sealed classes/interfaces, exhaustive pattern `switch` without `default` | `RecSealed`, `SealEx`, `Modern` MATCH (evidence `15-records-sealed-intern`) |
+| Concurrent `String.intern` (mutex-guarded table, canonical identity across threads) | `InternRace` MATCH x5 runs (evidence `15-records-sealed-intern`) |
 
 ### Carried from v1 (ready rows, not re-probed in this freeze)
 
@@ -73,12 +77,10 @@ Each row must reject at build time. All REJECTED rows below were observed precis
 
 | Feature | Result |
 |---|---|
-| `wait` / `notify` | reject (observed) |
 | `volatile` fields | reject (observed) |
 | `String.format` | reject (observed; v1 mismatch now diagnoses) |
 | `assert` with `-ea` | reject (observed) |
-| Records, pattern `switch` (`Modern`) | reject (observed) |
-| Sealed classes | reject (carried) |
+| Record patterns in `switch` (nested, guarded, `null`, `default`) | `RecPat`, `RecPat2` MATCH (evidence `15-records-sealed-intern`) |
 | `new String(...)` / `new Integer(...)` | reject (observed) |
 | `WeakReference` / `SoftReference`, GC | reject (observed) |
 | `BufferedReader` / general `java.io` readers | reject (carried) |
@@ -108,7 +110,7 @@ Compliance is the conjunction of these on the release binary, JDK 21:
 
 **Must match JVM** — every harness MATCH row (`Hello` incl. release-21 and default-admit on JDK 21, `Arith`, `Arrays`, `Switches`, `Recursion`, `Oop`, `Clinit`, `Exceptions`, `SyncRace`, `SystemErr`, `CloseSide`, `ConcatNull`, `UserMessage`, `Suppressed`, `ByteStore`, `InstanceofClass`, `AtomicCas`, `ServerPort`, `StringValueOf`, `StaticClinit`, `Interrupt`) **plus** `WorkerThread` modulo tids, the expansion probes (`ArrayListOnly`, `HashMapOnly`, `WorkerSimple`, `WorkerThrow`, `SockNeg`, `ServerPortSimple` modulo the ephemeral number, `InterruptNoSleepName`, `SleepFull`, `SyncMethods`, `SyncInterop`, `TypeSw`), and the `swift test` / `ci.sh` / `check-phase4/5/7/8/9` gates.
 
-**Must reject** — every harness REJECTED row (`Hello.release25`, `Modern`, `VolatilePub`, `WaitNotify`, `Assertions`, `StreamWalk`, `StringFormat`, `NewInteger`, `VirtualBuiltin`, `WeakRef`, `BufLong`, `ObjectsEq`, `CollectionsApp`, `MethodHandleLdc`, `AltMeta`, `MhInvoke`, `Hello.defaultAdmit.temurin25` (environmental: Temurin ships no jmods)) **plus** class-file major 99. Duplicate class names now reject precisely (`Dup`).
+**Must reject** — every harness REJECTED row (`Hello.release25`, `VolatilePub`, `Assertions`, `StreamWalk`, `StringFormat`, `NewInteger`, `VirtualBuiltin`, `WeakRef`, `BufLong`, `ObjectsEq`, `CollectionsApp`, `MethodHandleLdc`, `AltMeta`, `MhInvoke`, `Hello.defaultAdmit.temurin25` (environmental: Temurin ships no jmods)) **plus** class-file major 99. Duplicate class names now reject precisely (`Dup`). `Modern` and `WaitNotify` left this list in the records/sealed pass (both MATCH now).
 
 ## What this freeze does not do
 

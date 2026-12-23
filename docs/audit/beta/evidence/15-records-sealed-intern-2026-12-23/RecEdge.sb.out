@@ -1,0 +1,6 @@
+empty=Empty[] hc=0 eq=true
+a=Person[name=Ann, age=30] hc=2045565 eq=true ne=false
+neg=Person[name=Bo, age=0] null-eq=false str-eq=false
+w=Wrap[p=Person[name=Ann, age=30], tag=null] hc=63412515 weq=true
+obj-concat=Person[name=Zed, age=1] obj-eq=true
+phc=2045565
