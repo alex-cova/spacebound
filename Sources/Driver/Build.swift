@@ -22,13 +22,15 @@ public struct BuildRequest: Sendable {
     public var jdkHome: String?
     public var admits: [String]
     public var defaultJDKAdmits: Bool
+    public var reflection: ReflectionMode
 
     public init(
         output: String, mainClass: String? = nil, libs: [String] = [],
         cacheDir: String? = nil, jobs: Int? = nil, clang: String? = nil,
         verbose: Bool = false, statsJson: String? = nil, runtimeDir: String,
         inputs: [String], inventory: BuildInventoryMode = .full,
-        jdkHome: String? = nil, admits: [String] = [], defaultJDKAdmits: Bool = true
+        jdkHome: String? = nil, admits: [String] = [], defaultJDKAdmits: Bool = true,
+        reflection: ReflectionMode = .minimal
     ) {
         self.output = output
         self.mainClass = mainClass
@@ -44,6 +46,7 @@ public struct BuildRequest: Sendable {
         self.jdkHome = jdkHome
         self.admits = admits
         self.defaultJDKAdmits = defaultJDKAdmits
+        self.reflection = reflection
     }
 }
 
@@ -205,9 +208,7 @@ private func buildExecutable(_ request: BuildRequest) throws {
         loadClass = nil
     }
     let reachStarted = Date()
-    let reachability = computeProgramReachability(
-        entries: [entry], classes: &workingClasses,
-        skipBody: { (ref: MethodRef, _: MethodInfo) in
+    let skipReflectBody = { (ref: MethodRef, _: MethodInfo) -> Bool in
             // Runtime-owned bodies never run, so scanning them would only
             // pull initializers and classes the image never needs.
             if isRuntimeOwnedClass(ref.className) {
@@ -241,7 +242,42 @@ private func buildExecutable(_ request: BuildRequest) throws {
             default:
                 return false
             }
-        }, loadClass: loadClass)
+        }
+    var reachability = computeProgramReachability(
+        entries: [entry], classes: &workingClasses,
+        skipBody: skipReflectBody, loadClass: loadClass)
+    let baseMethods = reachability.methods
+    var reflectOmitted: [MethodRef] = []
+    if request.reflection == .full {
+        // Root every code-carrying method of every included class so
+        // reflective discovery finds compiled bodies. Admitted JDK
+        // classes, library classes, and runtime-owned classes keep
+        // ordinary reachability. Classes are noted for metadata
+        // emission but never initialized for being included.
+        var extraEntries: [MethodRef] = []
+        for (className, classFile) in workingClasses {
+            guard !universe.libNames.contains(className),
+                !isRuntimeOwnedClass(className),
+                universe.jdkPinned[className] == nil
+            else { continue }
+            for method in classFile.methods where method.code != nil {
+                let ref = MethodRef(
+                    className: className, name: method.name,
+                    descriptor: method.descriptor)
+                if !baseMethods.contains(ref) {
+                    extraEntries.append(ref)
+                }
+            }
+        }
+        extraEntries.sort(by: methodRefLess)
+        let extra = computeProgramReachability(
+            entries: extraEntries, classes: &workingClasses,
+            skipBody: skipReflectBody, loadClass: loadClass)
+        reachability.methods.formUnion(extra.methods)
+        reachability.classes.formUnion(extra.classes)
+        reachability.externalClasses.formUnion(extra.externalClasses)
+        reachability.dynamicSites.formUnion(extra.dynamicSites)
+    }
     syncUniverseAfterReachability(universe: &universe, classes: workingClasses)
     // Admitted JDK classes with assert statements compile asserts as disabled
     // (`-ea` is never honored, matching the JVM default). Membership needs
@@ -341,7 +377,13 @@ private func buildExecutable(_ request: BuildRequest) throws {
         do {
             analyses[ref] = try analyzeMethod(classFile, method, hierarchy: hierarchy)
         } catch let error as UnsupportedDiagnostic {
-            diagnostics.append(error)
+            // Full-mode reflect-only members stay omitted instead of
+            // failing the build; invoking them traps loudly.
+            if baseMethods.contains(ref) {
+                diagnostics.append(error)
+            } else {
+                reflectOmitted.append(ref)
+            }
         }
     }
     let analyzeSeconds = Date().timeIntervalSince(analyzeStarted)
@@ -380,6 +422,9 @@ private func buildExecutable(_ request: BuildRequest) throws {
             "classes": classCount,
             "methods_reachable": reachability.methods.count,
             "methods_analyzed": analyses.count,
+            "reflect_omitted": reflectOmitted.sorted(by: methodRefLess).map {
+                "\(dotted($0.className)).\($0.name)\($0.descriptor)"
+            },
             "external_classes": reachability.externalClasses.count,
             "dynamic_sites": reachability.dynamicSites.count,
             "clang_invocations": clangInvocations,
@@ -474,7 +519,8 @@ private func buildExecutable(_ request: BuildRequest) throws {
         enumClasses: enumClassNames(classes: universe.all),
         compiledMethods: compiledMethods,
         assertionsAsDisabled: assertionsAsDisabled,
-        admittedClasses: Set(universe.jdkPinned.keys))
+        admittedClasses: Set(universe.jdkPinned.keys),
+        fullReflection: request.reflection == .full)
 
     let tempDir = FileManager.default.temporaryDirectory
         .appendingPathComponent("spacebound-build-\(UUID().uuidString)")

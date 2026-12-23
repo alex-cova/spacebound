@@ -345,12 +345,29 @@ public func isIntrinsic(owner: String, name: String, descriptor: String, isStati
             return true
         }
         if name == "getDeclaredFields", descriptor == "()[Ljava/lang/reflect/Field;" { return true }
+        if name == "getDeclaredField", descriptor == "(Ljava/lang/String;)Ljava/lang/reflect/Field;" {
+            return true
+        }
+        if name == "getField", descriptor == "(Ljava/lang/String;)Ljava/lang/reflect/Field;" { return true }
+        if name == "getFields", descriptor == "()[Ljava/lang/reflect/Field;" { return true }
         if name == "getDeclaredMethod",
             descriptor == "(Ljava/lang/String;[Ljava/lang/Class;)Ljava/lang/reflect/Method;" {
             return true
         }
+        if name == "getMethod",
+            descriptor == "(Ljava/lang/String;[Ljava/lang/Class;)Ljava/lang/reflect/Method;" {
+            return true
+        }
+        if name == "getMethods", descriptor == "()[Ljava/lang/reflect/Method;" { return true }
         if name == "getDeclaredConstructor",
             descriptor == "([Ljava/lang/Class;)Ljava/lang/reflect/Constructor;" {
+            return true
+        }
+        if name == "getConstructor",
+            descriptor == "([Ljava/lang/Class;)Ljava/lang/reflect/Constructor;" {
+            return true
+        }
+        if name == "getConstructors", descriptor == "()[Ljava/lang/reflect/Constructor;" {
             return true
         }
     }
@@ -411,6 +428,80 @@ public func isIntrinsic(owner: String, name: String, descriptor: String, isStati
     if !isStatic, owner == "java/lang/reflect/Method", name == "getDeclaringClass",
         descriptor == "()Ljava/lang/Class;" {
         return true
+    }
+    if !isStatic, owner == "java/lang/reflect/Method", name == "getModifiers",
+        descriptor == "()I" {
+        return true
+    }
+    if !isStatic, owner == "java/lang/reflect/Method", name == "isVarArgs",
+        descriptor == "()Z" {
+        return true
+    }
+    if !isStatic, owner == "java/lang/reflect/Method" {
+        switch (name, descriptor) {
+        case ("getReturnType", "()Ljava/lang/Class;"),
+            ("getParameterTypes", "()[Ljava/lang/Class;"),
+            ("getExceptionTypes", "()[Ljava/lang/Class;"),
+            ("getParameterCount", "()I"),
+            ("isBridge", "()Z"),
+            ("isSynthetic", "()Z"):
+            return true
+        default:
+            break
+        }
+    }
+    if !isStatic, owner == "java/lang/reflect/Constructor" {
+        switch (name, descriptor) {
+        case ("getDeclaringClass", "()Ljava/lang/Class;"),
+            ("getModifiers", "()I"),
+            ("getParameterTypes", "()[Ljava/lang/Class;"),
+            ("getParameterCount", "()I"),
+            ("getExceptionTypes", "()[Ljava/lang/Class;"),
+            ("isVarArgs", "()Z"),
+            ("isSynthetic", "()Z"):
+            return true
+        default:
+            break
+        }
+    }
+    // setAccessible-style calls are emitted against Field/Method/
+    // Constructor (the reference type), not AccessibleObject itself.
+    if !isStatic,
+        owner == "java/lang/reflect/AccessibleObject" || owner == "java/lang/reflect/Field"
+        || owner == "java/lang/reflect/Method" || owner == "java/lang/reflect/Constructor",
+        (name == "setAccessible" && descriptor == "(Z)V")
+        || (name == "trySetAccessible" && descriptor == "()Z")
+        || (name == "canAccess" && descriptor == "(Ljava/lang/Object;)Z") { return true }
+    if !isStatic, owner == "java/lang/reflect/Field" {
+        switch (name, descriptor) {
+        case ("get", "(Ljava/lang/Object;)Ljava/lang/Object;"),
+            ("set", "(Ljava/lang/Object;Ljava/lang/Object;)V"),
+            ("getBoolean", "(Ljava/lang/Object;)Z"),
+            ("getByte", "(Ljava/lang/Object;)B"),
+            ("getChar", "(Ljava/lang/Object;)C"),
+            ("getShort", "(Ljava/lang/Object;)S"),
+            ("getInt", "(Ljava/lang/Object;)I"),
+            ("getLong", "(Ljava/lang/Object;)J"),
+            ("getFloat", "(Ljava/lang/Object;)F"),
+            ("getDouble", "(Ljava/lang/Object;)D"),
+            ("setBoolean", "(Ljava/lang/Object;Z)V"),
+            ("setByte", "(Ljava/lang/Object;B)V"),
+            ("setChar", "(Ljava/lang/Object;C)V"),
+            ("setShort", "(Ljava/lang/Object;S)V"),
+            ("setInt", "(Ljava/lang/Object;I)V"),
+            ("setLong", "(Ljava/lang/Object;J)V"),
+            ("setFloat", "(Ljava/lang/Object;F)V"),
+            ("setDouble", "(Ljava/lang/Object;D)V"),
+            ("getName", "()Ljava/lang/String;"),
+            ("getType", "()Ljava/lang/Class;"),
+            ("getModifiers", "()I"),
+            ("getDeclaringClass", "()Ljava/lang/Class;"),
+            ("isSynthetic", "()Z"),
+            ("isEnumConstant", "()Z"):
+            return true
+        default:
+            break
+        }
     }
     if isStatic, owner == "java/lang/reflect/Proxy", name == "newProxyInstance",
         descriptor == "(Ljava/lang/ClassLoader;[Ljava/lang/Class;Ljava/lang/reflect/InvocationHandler;)Ljava/lang/Object;" {

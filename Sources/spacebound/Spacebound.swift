@@ -52,6 +52,8 @@ struct Build: ParsableCommand {
         help: "Do not admit the built-in OpenJDK slice (e.g. java.util.ArrayList) on this build."
     )
     var noDefaultJDK: Bool = false
+    @Option(name: .customLong("reflection"), help: "Reflection mode: minimal (default) or full.")
+    var reflection: ReflectionOption = .minimal
     @Argument(help: "JAR file(s) or class directorie(s) to compile.")
     var inputs: [String] = []
 
@@ -78,7 +80,8 @@ struct Build: ParsableCommand {
             inventory: inventory.mode,
             jdkHome: jdk,
             admits: admit,
-            defaultJDKAdmits: !noDefaultJDK))
+            defaultJDKAdmits: !noDefaultJDK,
+            reflection: reflection.mode))
     }
 }
 
@@ -90,6 +93,18 @@ enum BuildInventory: String, ExpressibleByArgument {
         switch self {
         case .full: .full
         case .failFast: .failFast
+        }
+    }
+}
+
+enum ReflectionOption: String, ExpressibleByArgument {
+    case minimal
+    case full
+
+    var mode: ReflectionMode {
+        switch self {
+        case .minimal: .minimal
+        case .full: .full
         }
     }
 }

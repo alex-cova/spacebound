@@ -9,7 +9,8 @@ public enum Toolchain {
     /// runtime interface changes in a way that invalidates cached objects.
     /// Libraries record it and are rejected when it differs. 2: four-state
     /// class initialization guards and vtables that never name omitted bodies.
-    public static let runtimeABIVersion = 2
+    /// 3: reflection bundles. 4: bundles carry class modifiers and nest hosts.
+    public static let runtimeABIVersion = 4
 }
 
 /// Complete toolchain description reported by `spacebound version` and

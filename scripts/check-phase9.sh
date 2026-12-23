@@ -73,15 +73,17 @@ if [ "$fail" = 0 ]; then
   else
     echo "ok sbmeta (byte-identical)"
   fi
-  python3 - "$NATIVE_OUT/lib1/arraylist.sbmeta" "$NATIVE_OUT/lib1/lib.json" "$NATIVE_OUT/lib2/lib.json" "$JAVA_HOME" <<'PY' || fail=1
+  abi=$(sed -n 's/.*runtimeABIVersion = \([0-9][0-9]*\)/\1/p' Sources/Driver/Toolchain.swift)
+  python3 - "$NATIVE_OUT/lib1/arraylist.sbmeta" "$NATIVE_OUT/lib1/lib.json" "$NATIVE_OUT/lib2/lib.json" "$JAVA_HOME" "$abi" <<'PY' || fail=1
 import hashlib, json, sys, zipfile, pathlib
 meta = json.load(open(sys.argv[1]))
 s1 = json.load(open(sys.argv[2]))
 s2 = json.load(open(sys.argv[3]))
 home = sys.argv[4]
+abi = int(sys.argv[5])
 assert meta["format"] == 1
 assert meta["archive"] == "arraylist.a"
-assert meta["runtimeABI"] == 2
+assert meta["runtimeABI"] == abi, (meta["runtimeABI"], abi)
 assert meta["target"]
 jdk = meta["openjdk"]
 assert jdk["javaRuntimeVersion"], jdk
