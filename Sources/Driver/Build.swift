@@ -182,6 +182,9 @@ private func buildExecutable(_ request: BuildRequest) throws {
         }
     }
     resolvedAdmitNames.removeAll { universe.libNames.contains($0) }
+    // Shells for late-loaded classes are expanded again after reachability
+    // below; nil here keeps `--no-default-jdk` builds JDK-free.
+    let javaHomeForShells: String?
     if !resolvedAdmitNames.isEmpty {
         let javaHome = try resolveJDKHomeForBuild(request: request)
         let admission = try admitJDKClasses(
@@ -194,6 +197,9 @@ private func buildExecutable(_ request: BuildRequest) throws {
             let version = admission.release.javaRuntimeVersion
             print("spacebound: openjdk \(version.isEmpty ? admission.release.javaHome : version)")
         }
+        javaHomeForShells = javaHome
+    } else {
+        javaHomeForShells = nil
     }
     var workingClasses = universe.all
     let loadSeconds = Date().timeIntervalSince(started)
@@ -246,6 +252,36 @@ private func buildExecutable(_ request: BuildRequest) throws {
     var reachability = computeProgramReachability(
         entries: [entry], classes: &workingClasses,
         skipBody: skipReflectBody, loadClass: loadClass)
+    if let javaHomeForShells {
+        // Lazy jar ingest materializes reachable classes during
+        // reachability, after the first shell expansion above. Expand again
+        // over the discovered closure and re-run reachability so late-loaded
+        // classes' JDK supers join the hierarchy before any resolution:
+        // otherwise assignability walks stop at the first unloaded middle
+        // and valid bytecode rejects (e.g. a `Properties` subclass passed as
+        // a `Map`), or callees resolved while their owners were external
+        // never join the closure and the link fails. Each round strictly
+        // grows the class set, so this terminates; a no-op when no shells
+        // are missing.
+        var rounds = 0
+        while rounds < 10 {
+            rounds += 1
+            syncUniverseAfterReachability(universe: &universe, classes: workingClasses)
+            let appCount = universe.app.count
+            try expandJDKHierarchyShells(javaHome: javaHomeForShells, into: &universe)
+            if universe.app.count == appCount { break }
+            for (name, classFile) in universe.app
+            where name.hasPrefix("java/") || name.hasPrefix("jdk/")
+            {
+                universe.jdkPinned[name] = classFile
+            }
+            workingClasses = universe.all
+            reachability = computeProgramReachability(
+                entries: [entry], classes: &workingClasses,
+                skipBody: skipReflectBody, loadClass: loadClass)
+        }
+        syncUniverseAfterReachability(universe: &universe, classes: workingClasses)
+    }
     let baseMethods = reachability.methods
     var reflectOmitted: [MethodRef] = []
     if request.reflection == .full {

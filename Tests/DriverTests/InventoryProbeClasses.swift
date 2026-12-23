@@ -42,4 +42,35 @@ enum InventoryProbeClasses {
         if idx < 256 { return [0x12, UInt8(idx)] }
         return [0x13, UInt8(idx >> 8), UInt8(idx & 0xFF)]
     }
+
+    /// A default-package `Sub` extending `java/util/Properties` whose `main`
+    /// passes a `Sub` where `java/util/Map` is expected. `Map` is admitted
+    /// from the JDK while the `Properties` middle stays home: exactly the
+    /// Spring `ManagedProperties` → `Map` shape, without the 52M fat jar.
+    static func writePropsSubclass(to directory: URL) throws {
+        let asm = Asm()
+        let superInit = asm.methodref(owner: "java/util/Properties", name: "<init>", desc: "()V")
+        let ownInit = asm.methodref(owner: "Sub", name: "<init>", desc: "()V")
+        let take = asm.methodref(owner: "Sub", name: "take", desc: "(Ljava/util/Map;)V")
+        let subClass = asm.klass("Sub")
+        func u16(_ v: Int) -> [UInt8] { [UInt8(v >> 8), UInt8(v & 0xFF)] }
+        let initCode: [UInt8] = [0x2A, 0xB7] + u16(superInit) + [0xB1]
+        let takeCode: [UInt8] = [0xB1]
+        let mainCode: [UInt8] = [0xBB] + u16(subClass) + [0x59, 0xB7] + u16(ownInit)
+            + [0xB8] + u16(take) + [0xB1]
+        let sub = asm.buildData(
+            thisClass: "Sub", superClass: "java/util/Properties",
+            methods: [
+                Asm.AsmMethod(
+                    access: 0x0001, name: "<init>", desc: "()V",
+                    maxStack: 1, maxLocals: 1, code: initCode),
+                Asm.AsmMethod(
+                    access: 0x0009, name: "take", desc: "(Ljava/util/Map;)V",
+                    maxStack: 0, maxLocals: 1, code: takeCode),
+                Asm.AsmMethod(
+                    access: 0x0009, name: "main", desc: "([Ljava/lang/String;)V",
+                    maxStack: 2, maxLocals: 1, code: mainCode),
+            ])
+        try sub.write(to: directory.appendingPathComponent("Sub.class"))
+    }
 }

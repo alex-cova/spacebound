@@ -303,15 +303,25 @@ extension ClassHierarchy {
         }
         let forward = isAssignable(from: a, to: b)
         let backward = isAssignable(from: b, to: a)
-        // Both directions hold only through unknown-hierarchy leniency
-        // (unloaded classes are "assignable" to everything). Picking either
-        // side would flip-flop as predecessors arrive in different orders
-        // and the worklist would never converge, so fall back to `Object`,
-        // a certain common supertype. Loaded class hierarchies are exact, so
-        // mutual assignability of distinct loaded types cannot happen.
+        // Both directions hold. Loaded class hierarchies are exact, so
+        // mutual assignability of distinct loaded types cannot happen:
+        // at least one side is unknown, and falling back to `Object`
+        // would discard the known side (e.g. a `Type`/`Class` merge reads
+        // `Type` on the JVM, but `Object` then fails a later `putfield`
+        // into a `Type` field). When exactly one side is loaded, return
+        // it: the known side wins in either predecessor order, so the
+        // join stays order-independent and convergent, and downstream
+        // checks against the unloaded side stay lenient. Both unknown
+        // stays `Object` (picking a side there would flip-flop).
         if forward, !backward { return b }
         if backward, !forward { return a }
-        if forward { return .object("java/lang/Object") }
+        if forward {
+            let aKnown = isLoaded(typeName(a))
+            let bKnown = isLoaded(typeName(b))
+            if aKnown, !bKnown { return a }
+            if bKnown, !aKnown { return b }
+            return .object("java/lang/Object")
+        }
         // Nearest common superclass of `a` that `b` also fits.
         for candidate in superclassChain(of: typeName(a)) {
             if isClassAssignable(from: typeName(b), to: candidate) {

@@ -101,6 +101,18 @@ func llvmEscape(_ bytes: [UInt8]) -> String {
     return out
 }
 
+/// Volatile load as a sequentially-consistent atomic (JLS 17.4). All field
+/// storage is naturally aligned (`instanceLayout`, globals), so the
+/// explicit `align` always matches the address.
+private func atomicLoadLine(result: String, type llvmType: String, address: String) -> String {
+    "  \(result) = load atomic \(llvmType), ptr \(address) seq_cst, align \(llvmType == "i32" ? 4 : 8)"
+}
+
+/// Volatile store as a sequentially-consistent atomic (JLS 17.4).
+private func atomicStoreLine(type llvmType: String, value: String, address: String) -> String {
+    "  store atomic \(llvmType) \(value), ptr \(address) seq_cst, align \(llvmType == "i32" ? 4 : 8)"
+}
+
 // MARK: - Context
 
 /// Everything the emitter needs beyond one class: hierarchy for field
@@ -531,7 +543,7 @@ private struct ModuleGen {
             fieldSyms?.rget, fieldSyms?.rset, callSyms.0, callSyms.1)
         emitRegistration(
             stringStaticInits: stringStaticInits, lambdas: lambdas, reflect: reflectPrep.info,
-            reflectAccessors: accSyms, classModifiers: Int(classFile.accessFlags))
+            reflectAccessors: accSyms, classModifiers: effectiveClassModifiers())
         // String definitions flush after registration: the register body
         // interns static String initializers while emitting, so flushing
         // earlier leaves those labels undefined.
@@ -604,7 +616,7 @@ private struct ModuleGen {
         }
         emitRegistration(
             stringStaticInits: metaStringStaticInits, lambdas: [], reflect: reflectPrep.info,
-            reflectAccessors: metaAccSyms, classModifiers: Int(classFile.accessFlags))
+            reflectAccessors: metaAccSyms, classModifiers: effectiveClassModifiers())
         // Same late flush as the full path: static String initializers
         // are interned while the register body emits.
         for (label, value) in stringConstants {
@@ -971,6 +983,20 @@ private struct ModuleGen {
         emit("declare i32 @spacebound_instanceof(ptr, ptr)")
         emit("declare i32 @spacebound_class_is_instance(ptr, ptr)")
         emit("declare i32 @spacebound_is_array_class(ptr)")
+        emit("declare i32 @spacebound_class_is_assignable_from(ptr, ptr)")
+        emit("declare i32 @spacebound_class_is_interface(ptr)")
+        emit("declare i32 @spacebound_class_is_annotation(ptr)")
+        emit("declare i32 @spacebound_class_is_primitive(ptr)")
+        emit("declare i32 @spacebound_class_get_modifiers(ptr)")
+        emit("declare ptr @spacebound_class_superclass(ptr)")
+        emit("declare ptr @spacebound_class_array_type(ptr)")
+        emit("declare ptr @spacebound_class_get_package_name(ptr)")
+        emit("declare ptr @spacebound_class_get_type_name(ptr)")
+        emit("declare ptr @spacebound_class_get_canonical_name(ptr)")
+        emit("declare ptr @spacebound_class_get_interfaces(ptr)")
+        emit("declare ptr @spacebound_class_get_type_parameters(ptr)")
+        emit("declare ptr @spacebound_class_cast(ptr, ptr)")
+        emit("declare void @spacebound_register_direct_interfaces(ptr, ptr, i32)")
         emit("declare void @spacebound_check_cast(ptr, ptr)")
         emit("declare void @spacebound_check_astore(ptr, ptr)")
         emit("declare ptr @spacebound_object_getclass(ptr)")
@@ -980,7 +1006,19 @@ private struct ModuleGen {
         emit("declare ptr @spacebound_wrapper_type_class(ptr)")
         emit("declare ptr @spacebound_class_for_name(ptr)")
         emit("declare ptr @spacebound_class_get_name(ptr)")
-        emit("declare void @spacebound_reflect_register(ptr, ptr, i32, ptr, i32, ptr, i32, ptr, ptr, ptr, ptr, i32, ptr)")
+        emit("declare void @spacebound_reflect_register(ptr, ptr, i32, ptr, i32, ptr, i32, ptr, ptr, ptr, ptr, i32, ptr, ptr, i32)")
+        emit("declare ptr @spacebound_class_get_annotation(ptr, ptr)")
+        emit("declare ptr @spacebound_class_get_annotations(ptr)")
+        emit("declare i32 @spacebound_class_is_annotation_present(ptr, ptr)")
+        emit("declare ptr @spacebound_method_get_annotation(ptr, ptr)")
+        emit("declare ptr @spacebound_method_get_annotations(ptr)")
+        emit("declare i32 @spacebound_method_is_annotation_present(ptr, ptr)")
+        emit("declare ptr @spacebound_ctor_get_annotation(ptr, ptr)")
+        emit("declare ptr @spacebound_ctor_get_annotations(ptr)")
+        emit("declare i32 @spacebound_ctor_is_annotation_present(ptr, ptr)")
+        emit("declare ptr @spacebound_field_get_annotation(ptr, ptr)")
+        emit("declare ptr @spacebound_field_get_annotations(ptr)")
+        emit("declare i32 @spacebound_field_is_annotation_present(ptr, ptr)")
         emit("declare void @spacebound_reflect_wrap_target()")
         emit("declare ptr @spacebound_class_get_declared_methods(ptr)")
         emit("declare ptr @spacebound_class_get_declared_method(ptr, ptr, ptr, i32)")
@@ -1318,6 +1356,8 @@ private struct ModuleGen {
         emit("declare void @spacebound_print_flush(i32)")
         emit("%sb_reflect_method_t = type { ptr, ptr, i8, i8, ptr, i32, ptr, i32, ptr }")
         emit("%sb_reflect_field_t = type { ptr, ptr, i8, i32, i32, ptr }")
+        emit("%sb_reflect_anno_member_t = type { ptr, i8, ptr, i64 }")
+        emit("%sb_reflect_anno_t = type { i8, ptr, ptr, ptr, ptr, i32 }")
         emit("%spacebound_class_t = type { ptr, ptr, ptr, i32 }")
         emit("")
     }
@@ -1463,6 +1503,38 @@ private struct ModuleGen {
     /// An unloaded name came from an `interfaces` entry or an unloaded
     /// superclass; both are valid checkcast targets. `java/lang/Object`
     /// is the superclass walk.
+    /// Effective modifiers for `Class.getModifiers`: a nested (member,
+    /// local, or anonymous) class reports its own InnerClasses entry's
+    /// access flags, not the top-level access flags. The entry usually
+    /// lives in the outer class's attribute, so search every loaded
+    /// classfile deterministically; without an entry the top-level
+    /// flags stand.
+    func effectiveClassModifiers() -> Int {
+        let top = Int(classFile.accessFlags)
+        let thisClass = classFile.thisClass
+        for name in context.hierarchy.classes.keys.sorted() {
+            guard let file = context.hierarchy.classes[name],
+                let attr = file.attributes.first(where: { $0.name == "InnerClasses" })
+            else { continue }
+            let bytes = [UInt8](attr.data)
+            guard bytes.count >= 2 else { continue }
+            let count = Int(bytes[0]) << 8 | Int(bytes[1])
+            var off = 2
+            for _ in 0..<count {
+                guard off + 8 <= bytes.count else { break }
+                let innerIdx = Int(bytes[off]) << 8 | Int(bytes[off + 1])
+                let flags = Int(bytes[off + 6]) << 8 | Int(bytes[off + 7])
+                off += 8
+                guard innerIdx != 0,
+                    let innerName = try? file.pool.className(at: innerIdx, source: name),
+                    innerName == thisClass
+                else { continue }
+                return flags
+            }
+        }
+        return top
+    }
+
     func implementedInterfaceNames() -> [String] {
         context.hierarchy.allInterfaces(of: classFile.thisClass).filter { name in
             if name == "java/lang/Object" { return false }
@@ -1548,8 +1620,8 @@ private struct ModuleGen {
         stringStaticInits: [(global: String, value: [UInt8])],
         lambdas: [EmittedLambda] = [],
         reflect: (
-            methodCount: Int, ctorCount: Int, fieldCount: Int,
-            methodsArray: String?, ctorsArray: String?, fieldsArray: String?
+            methodCount: Int, ctorCount: Int, fieldCount: Int, annoCount: Int,
+            methodsArray: String?, ctorsArray: String?, fieldsArray: String?, annosArray: String?
         ),
         reflectAccessors: (rget: String?, rset: String?, invoke: String?, construct: String?) = (
             nil, nil, nil, nil
@@ -1574,6 +1646,31 @@ private struct ModuleGen {
             let array = "sb_ifaces_\(stem)"
             emit("@\(array) = private constant [\(ifaces.count) x ptr] [\(ptrs.joined(separator: ", "))]")
             ifaceArray = array
+        }
+        // Direct superinterfaces in declaration order, for Class.getInterfaces
+        // (the transitive set above is wrong there). Same lenient filter.
+        let directIfaces = classFile.interfaces.filter { name in
+            if name == "java/lang/Object" { return false }
+            guard let classFile = context.hierarchy.classes[name] else { return true }
+            return classFile.accessFlags & 0x0200 != 0
+        }
+        let directIfaceArray: String?
+        if directIfaces.isEmpty {
+            directIfaceArray = nil
+        } else {
+            let stem = mangleComponent(classFile.thisClass)
+            var ptrs: [String] = []
+            for (i, name) in directIfaces.enumerated() {
+                let label = "sb_diface_\(stem)_\(i)"
+                let bytes = Array(name.utf8)
+                emit(
+                    "@\(label) = private constant [\(bytes.count + 1) x i8] c\"\(llvmEscape(name))\\00\""
+                )
+                ptrs.append("ptr \(constPtr(label, bytes.count + 1))")
+            }
+            let array = "sb_difaces_\(stem)"
+            emit("@\(array) = private constant [\(directIfaces.count) x ptr] [\(ptrs.joined(separator: ", "))]")
+            directIfaceArray = array
         }
         var lambdaArrays: [(meta: String, array: String, singleton: String?)] = []
         for lam in lambdas {
@@ -1615,6 +1712,7 @@ private struct ModuleGen {
         let mPtr = reflect.methodsArray.map { "ptr @\($0)" } ?? "ptr null"
         let cPtr = reflect.ctorsArray.map { "ptr @\($0)" } ?? "ptr null"
         let fPtr = reflect.fieldsArray.map { "ptr @\($0)" } ?? "ptr null"
+        let aPtr = reflect.annosArray.map { "ptr @\($0)" } ?? "ptr null"
         let nestRef: String
         if let host = reflectNestHostName() {
             let (nestLabel, nestLen) = stringConstant(host, prefix: ".rvcnest")
@@ -1623,7 +1721,7 @@ private struct ModuleGen {
             nestRef = "ptr null"
         }
         emit(
-            "  call void @spacebound_reflect_register(ptr @\(meta), \(mPtr), i32 \(reflect.methodCount), \(cPtr), i32 \(reflect.ctorCount), \(fPtr), i32 \(reflect.fieldCount), \(reflectAccessors.rget.map { "ptr @\($0)" } ?? "ptr null"), \(reflectAccessors.rset.map { "ptr @\($0)" } ?? "ptr null"), \(reflectAccessors.invoke.map { "ptr @\($0)" } ?? "ptr null"), \(reflectAccessors.construct.map { "ptr @\($0)" } ?? "ptr null"), i32 \(classModifiers), \(nestRef))"
+            "  call void @spacebound_reflect_register(ptr @\(meta), \(mPtr), i32 \(reflect.methodCount), \(cPtr), i32 \(reflect.ctorCount), \(fPtr), i32 \(reflect.fieldCount), \(reflectAccessors.rget.map { "ptr @\($0)" } ?? "ptr null"), \(reflectAccessors.rset.map { "ptr @\($0)" } ?? "ptr null"), \(reflectAccessors.invoke.map { "ptr @\($0)" } ?? "ptr null"), \(reflectAccessors.construct.map { "ptr @\($0)" } ?? "ptr null"), i32 \(classModifiers), \(nestRef), \(aPtr), i32 \(reflect.annoCount))"
         )
         if let slot = vtableIndex(
             of: "invoke",
@@ -1636,6 +1734,13 @@ private struct ModuleGen {
             emit(
                 "  call void @spacebound_register_interfaces(ptr @\(meta), ptr @\(ifaceArray), i32 \(ifaces.count))"
             )
+        }
+        if let directIfaceArray {
+            emit(
+                "  call void @spacebound_register_direct_interfaces(ptr @\(meta), ptr @\(directIfaceArray), i32 \(directIfaces.count))"
+            )
+        } else {
+            emit("  call void @spacebound_register_direct_interfaces(ptr @\(meta), ptr null, i32 0)")
         }
         for entry in enumConstLabels {
             emit(
@@ -1651,6 +1756,9 @@ private struct ModuleGen {
             emit("  call void @spacebound_register_class(ptr @\(lam.meta))")
             emit(
                 "  call void @spacebound_register_interfaces(ptr @\(lam.meta), ptr @\(lam.array), i32 1)"
+            )
+            emit(
+                "  call void @spacebound_register_direct_interfaces(ptr @\(lam.meta), ptr @\(lam.array), i32 1)"
             )
             if let singleton = lam.singleton {
                 emit("  %lam\(i) = call ptr @spacebound_alloc(i64 8)")
@@ -3439,12 +3547,6 @@ private struct MethodEmitter {
         let owner = try className(at: ownerIndex)
         let (fieldName, descriptor) = try nameAndType(at: natIndex)
         let isStatic = insn.opcode == .getstatic || insn.opcode == .putstatic
-        if let ownerClass = context.hierarchy.classes[owner],
-            let field = ownerClass.fields.first(where: { $0.name == fieldName && $0.descriptor == descriptor }),
-            field.accessFlags & 0x0040 != 0
-        {
-            throw fail("volatile fields are outside the Beta subset")
-        }
         if owner == "java/lang/System", isStatic,
             fieldName == "out" || fieldName == "err" || fieldName == "in"
         {
@@ -3592,6 +3694,21 @@ private struct MethodEmitter {
             }
             throw fail("cannot access field of unloaded class \(owner)")
         }
+        // Volatility lives on the defining class, so inherited volatile
+        // fields stay atomic through subclass-typed receivers. Volatile
+        // access compiles to sequentially-consistent atomics (see
+        // `atomicLoadLine`/`atomicStoreLine`); every field is naturally
+        // aligned, so the explicit `align` is always well-defined.
+        let isVolatileField: Bool
+        if let defining = context.hierarchy.classes[definingClass],
+            let field = defining.fields.first(where: {
+                $0.name == fieldName && $0.descriptor == descriptor
+            })
+        {
+            isVolatileField = field.accessFlags & 0x0040 != 0
+        } else {
+            isVolatileField = false
+        }
         let llvmType: String
         switch fieldType {
         case .int, .float: llvmType = "i32"
@@ -3630,7 +3747,11 @@ private struct MethodEmitter {
         case .getstatic:
             try emitGuard(for: definingClass, at: insn.offset)
             let v = fresh("%v")
-            emit("  \(v) = load \(llvmType), ptr @\(global)")
+            if isVolatileField {
+                emit(atomicLoadLine(result: v, type: llvmType, address: "@\(global)"))
+            } else {
+                emit("  \(v) = load \(llvmType), ptr @\(global)")
+            }
             switch fieldType {
             case .int:
                 let e = fresh("%e")
@@ -3658,18 +3779,30 @@ private struct MethodEmitter {
             case .int, .float:
                 let t = fresh("%t")
                 emit("  \(t) = trunc i64 \(raw) to i32")
-                emit("  store i32 \(t), ptr @\(global)")
+                if isVolatileField {
+                    emit(atomicStoreLine(type: "i32", value: t, address: "@\(global)"))
+                } else {
+                    emit("  store i32 \(t), ptr @\(global)")
+                }
             case .long, .double:
-                emit("  store i64 \(raw), ptr @\(global)")
+                if isVolatileField {
+                    emit(atomicStoreLine(type: "i64", value: raw, address: "@\(global)"))
+                } else {
+                    emit("  store i64 \(raw), ptr @\(global)")
+                }
             default:
                 let p = fresh("%p")
                 emit("  \(p) = inttoptr i64 \(raw) to ptr")
-                emit("  store ptr \(p), ptr @\(global)")
+                if isVolatileField {
+                    emit(atomicStoreLine(type: "ptr", value: p, address: "@\(global)"))
+                } else {
+                    emit("  store ptr \(p), ptr @\(global)")
+                }
             }
         case .getfield, .putfield:
             try emitInstanceField(
                 insn: insn, owner: definingClass, name: fieldName, descriptor: descriptor,
-                fieldType: fieldType, llvmType: llvmType, depth: &depth)
+                fieldType: fieldType, llvmType: llvmType, isVolatile: isVolatileField, depth: &depth)
         default:
             throw fail("internal error")
         }
@@ -3679,7 +3812,7 @@ private struct MethodEmitter {
     /// NullPointerException, matching the JVM.
     mutating func emitInstanceField(
         insn: Instruction, owner: String, name: String, descriptor: String,
-        fieldType: JvmType, llvmType: String, depth: inout Int
+        fieldType: JvmType, llvmType: String, isVolatile: Bool, depth: inout Int
     ) throws {
         func fail(_ message: String) -> UnsupportedDiagnostic {
             UnsupportedDiagnostic(context: methodContext, offset: insn.offset, message: message)
@@ -3706,7 +3839,11 @@ private struct MethodEmitter {
             emit("  \(addr) = getelementptr i8, ptr \(recv), i64 \(field.byteOffset)")
             if fieldType == .int || fieldType == .float {
                 let v = fresh("%v")
-                emit("  \(v) = load i32, ptr \(addr)")
+                if isVolatile {
+                    emit(atomicLoadLine(result: v, type: "i32", address: addr))
+                } else {
+                    emit("  \(v) = load i32, ptr \(addr)")
+                }
                 let e = fresh("%e")
                 if fieldType == .float {
                     emit("  \(e) = zext i32 \(v) to i64")
@@ -3716,11 +3853,19 @@ private struct MethodEmitter {
                 emit("  store i64 \(e), ptr \(slot(depth))")
             } else if fieldType == .long || fieldType == .double {
                 let v = fresh("%v")
-                emit("  \(v) = load i64, ptr \(addr)")
+                if isVolatile {
+                    emit(atomicLoadLine(result: v, type: "i64", address: addr))
+                } else {
+                    emit("  \(v) = load i64, ptr \(addr)")
+                }
                 emit("  store i64 \(v), ptr \(slot(depth))")
             } else {
                 let v = fresh("%v")
-                emit("  \(v) = load ptr, ptr \(addr)")
+                if isVolatile {
+                    emit(atomicLoadLine(result: v, type: "ptr", address: addr))
+                } else {
+                    emit("  \(v) = load ptr, ptr \(addr)")
+                }
                 let p = fresh("%p")
                 emit("  \(p) = ptrtoint ptr \(v) to i64")
                 emit("  store i64 \(p), ptr \(slot(depth))")
@@ -3743,13 +3888,25 @@ private struct MethodEmitter {
             if fieldType == .int || fieldType == .float {
                 let t = fresh("%t")
                 emit("  \(t) = trunc i64 \(rawV) to i32")
-                emit("  store i32 \(t), ptr \(addr)")
+                if isVolatile {
+                    emit(atomicStoreLine(type: "i32", value: t, address: addr))
+                } else {
+                    emit("  store i32 \(t), ptr \(addr)")
+                }
             } else if fieldType == .long || fieldType == .double {
-                emit("  store i64 \(rawV), ptr \(addr)")
+                if isVolatile {
+                    emit(atomicStoreLine(type: "i64", value: rawV, address: addr))
+                } else {
+                    emit("  store i64 \(rawV), ptr \(addr)")
+                }
             } else {
                 let p = fresh("%p")
                 emit("  \(p) = inttoptr i64 \(rawV) to ptr")
-                emit("  store ptr \(p), ptr \(addr)")
+                if isVolatile {
+                    emit(atomicStoreLine(type: "ptr", value: p, address: addr))
+                } else {
+                    emit("  store ptr \(p), ptr \(addr)")
+                }
             }
         }
     }
@@ -7617,6 +7774,201 @@ private struct MethodEmitter {
             emitPendingCheck(at: insn.offset)
             return
         }
+        // componentType is the modern cover for getComponentType.
+        if insn.opcode != .invokestatic, owner == "java/lang/Class", name == "componentType",
+            descriptor == "()Ljava/lang/Class;" {
+            let recv = try popReceiverNonNull(depth: &depth, offset: insn.offset)
+            let comp = fresh("%ct2")
+            emit("  \(comp) = call ptr @spacebound_class_component(ptr \(recv))")
+            pushPtr(comp, depth: &depth)
+            emitPendingCheck(at: insn.offset)
+            return
+        }
+        if insn.opcode != .invokestatic, owner == "java/lang/Class", name == "isArray",
+            descriptor == "()Z" {
+            let recv = try popReceiverNonNull(depth: &depth, offset: insn.offset)
+            let r = fresh("%cia")
+            emit("  \(r) = call i32 @spacebound_is_array_class(ptr \(recv))")
+            let z = fresh("%ciab")
+            emit("  \(z) = icmp ne i32 \(r), 0")
+            let ext = fresh("%ciaz")
+            emit("  \(ext) = zext i1 \(z) to i64")
+            emit("  store i64 \(ext), ptr \(slot(depth))")
+            depth += 1
+            emitPendingCheck(at: insn.offset)
+            return
+        }
+        if insn.opcode != .invokestatic, owner == "java/lang/Class", name == "isAssignableFrom",
+            descriptor == "(Ljava/lang/Class;)Z" {
+            let other = try popRefSlot(depth: &depth)
+            let recv = try popReceiverNonNull(depth: &depth, offset: insn.offset)
+            let r = fresh("%caf")
+            emit("  \(r) = call i32 @spacebound_class_is_assignable_from(ptr \(recv), ptr \(other))")
+            let z = fresh("%cafb")
+            emit("  \(z) = icmp ne i32 \(r), 0")
+            let ext = fresh("%cafz")
+            emit("  \(ext) = zext i1 \(z) to i64")
+            emit("  store i64 \(ext), ptr \(slot(depth))")
+            depth += 1
+            emitPendingCheck(at: insn.offset)
+            return
+        }
+        if insn.opcode != .invokestatic, owner == "java/lang/Class", name == "isInterface",
+            descriptor == "()Z" {
+            let recv = try popReceiverNonNull(depth: &depth, offset: insn.offset)
+            let r = fresh("%cif")
+            emit("  \(r) = call i32 @spacebound_class_is_interface(ptr \(recv))")
+            let z = fresh("%cifb")
+            emit("  \(z) = icmp ne i32 \(r), 0")
+            let ext = fresh("%cifz")
+            emit("  \(ext) = zext i1 \(z) to i64")
+            emit("  store i64 \(ext), ptr \(slot(depth))")
+            depth += 1
+            emitPendingCheck(at: insn.offset)
+            return
+        }
+        if insn.opcode != .invokestatic, owner == "java/lang/Class", name == "isAnnotation",
+            descriptor == "()Z" {
+            let recv = try popReceiverNonNull(depth: &depth, offset: insn.offset)
+            let r = fresh("%can")
+            emit("  \(r) = call i32 @spacebound_class_is_annotation(ptr \(recv))")
+            let z = fresh("%canb")
+            emit("  \(z) = icmp ne i32 \(r), 0")
+            let ext = fresh("%canz")
+            emit("  \(ext) = zext i1 \(z) to i64")
+            emit("  store i64 \(ext), ptr \(slot(depth))")
+            depth += 1
+            emitPendingCheck(at: insn.offset)
+            return
+        }
+        if insn.opcode != .invokestatic, owner == "java/lang/Class", name == "isPrimitive",
+            descriptor == "()Z" {
+            let recv = try popReceiverNonNull(depth: &depth, offset: insn.offset)
+            let r = fresh("%cpr")
+            emit("  \(r) = call i32 @spacebound_class_is_primitive(ptr \(recv))")
+            let z = fresh("%cprb")
+            emit("  \(z) = icmp ne i32 \(r), 0")
+            let ext = fresh("%cprz")
+            emit("  \(ext) = zext i1 \(z) to i64")
+            emit("  store i64 \(ext), ptr \(slot(depth))")
+            depth += 1
+            emitPendingCheck(at: insn.offset)
+            return
+        }
+        if insn.opcode != .invokestatic, owner == "java/lang/Class", name == "getModifiers",
+            descriptor == "()I" {
+            let recv = try popReceiverNonNull(depth: &depth, offset: insn.offset)
+            let r = fresh("%cmo")
+            emit("  \(r) = call i32 @spacebound_class_get_modifiers(ptr \(recv))")
+            pushIntValue(r, depth: &depth)
+            emitPendingCheck(at: insn.offset)
+            return
+        }
+        if insn.opcode != .invokestatic, owner == "java/lang/Class", name == "getSuperclass",
+            descriptor == "()Ljava/lang/Class;" {
+            let recv = try popReceiverNonNull(depth: &depth, offset: insn.offset)
+            let sup = fresh("%csp")
+            emit("  \(sup) = call ptr @spacebound_class_superclass(ptr \(recv))")
+            pushPtr(sup, depth: &depth)
+            emitPendingCheck(at: insn.offset)
+            return
+        }
+        if insn.opcode != .invokestatic, owner == "java/lang/Class", name == "arrayType",
+            descriptor == "()Ljava/lang/Class;" {
+            let recv = try popReceiverNonNull(depth: &depth, offset: insn.offset)
+            let arr = fresh("%cat")
+            emit("  \(arr) = call ptr @spacebound_class_array_type(ptr \(recv))")
+            pushPtr(arr, depth: &depth)
+            emitPendingCheck(at: insn.offset)
+            return
+        }
+        if insn.opcode != .invokestatic, owner == "java/lang/Class", name == "getPackageName",
+            descriptor == "()Ljava/lang/String;" {
+            let recv = try popReceiverNonNull(depth: &depth, offset: insn.offset)
+            let pkg = fresh("%cpk")
+            emit("  \(pkg) = call ptr @spacebound_class_get_package_name(ptr \(recv))")
+            pushPtr(pkg, depth: &depth)
+            emitPendingCheck(at: insn.offset)
+            return
+        }
+        if insn.opcode != .invokestatic, owner == "java/lang/Class", name == "getTypeName",
+            descriptor == "()Ljava/lang/String;" {
+            let recv = try popReceiverNonNull(depth: &depth, offset: insn.offset)
+            let tn = fresh("%ctn")
+            emit("  \(tn) = call ptr @spacebound_class_get_type_name(ptr \(recv))")
+            pushPtr(tn, depth: &depth)
+            emitPendingCheck(at: insn.offset)
+            return
+        }
+        if insn.opcode != .invokestatic, owner == "java/lang/Class", name == "getCanonicalName",
+            descriptor == "()Ljava/lang/String;" {
+            let recv = try popReceiverNonNull(depth: &depth, offset: insn.offset)
+            let cn = fresh("%ccn")
+            emit("  \(cn) = call ptr @spacebound_class_get_canonical_name(ptr \(recv))")
+            pushPtr(cn, depth: &depth)
+            emitPendingCheck(at: insn.offset)
+            return
+        }
+        if insn.opcode != .invokestatic, owner == "java/lang/Class", name == "getInterfaces",
+            descriptor == "()[Ljava/lang/Class;" {
+            let recv = try popReceiverNonNull(depth: &depth, offset: insn.offset)
+            let ivs = fresh("%civ")
+            emit("  \(ivs) = call ptr @spacebound_class_get_interfaces(ptr \(recv))")
+            pushPtr(ivs, depth: &depth)
+            emitPendingCheck(at: insn.offset)
+            return
+        }
+        if insn.opcode != .invokestatic, owner == "java/lang/Class", name == "getTypeParameters",
+            descriptor == "()[Ljava/lang/reflect/TypeVariable;" {
+            let recv = try popReceiverNonNull(depth: &depth, offset: insn.offset)
+            let tvs = fresh("%ctv")
+            emit("  \(tvs) = call ptr @spacebound_class_get_type_parameters(ptr \(recv))")
+            pushPtr(tvs, depth: &depth)
+            emitPendingCheck(at: insn.offset)
+            return
+        }
+        if insn.opcode != .invokestatic, owner == "java/lang/Class", name == "cast",
+            descriptor == "(Ljava/lang/Object;)Ljava/lang/Object;" {
+            let obj = try popRefSlot(depth: &depth)
+            let recv = try popReceiverNonNull(depth: &depth, offset: insn.offset)
+            let c = fresh("%cca")
+            emit("  \(c) = call ptr @spacebound_class_cast(ptr \(recv), ptr \(obj))")
+            pushPtr(c, depth: &depth)
+            emitPendingCheck(at: insn.offset)
+            return
+        }
+        // Modifier bit tests are pure integer ops: no class metadata needed.
+        if insn.opcode == .invokestatic, owner == "java/lang/reflect/Modifier",
+            descriptor == "(I)Z" {
+            let mask: Int?
+            switch name {
+            case "isPublic": mask = 0x0001
+            case "isPrivate": mask = 0x0002
+            case "isProtected": mask = 0x0004
+            case "isStatic": mask = 0x0008
+            case "isFinal": mask = 0x0010
+            case "isSynchronized": mask = 0x0020
+            case "isVolatile": mask = 0x0040
+            case "isTransient": mask = 0x0080
+            case "isNative": mask = 0x0100
+            case "isInterface": mask = 0x0200
+            case "isAbstract": mask = 0x0400
+            case "isStrict": mask = 0x0800
+            default: mask = nil
+            }
+            if let mask {
+                let v = try popIntSlot(depth: &depth)
+                let a = fresh("%mod")
+                emit("  \(a) = and i32 \(v), \(mask)")
+                let z = fresh("%modb")
+                emit("  \(z) = icmp ne i32 \(a), 0")
+                let ext = fresh("%modz")
+                emit("  \(ext) = zext i1 \(z) to i64")
+                emit("  store i64 \(ext), ptr \(slot(depth))")
+                depth += 1
+                return
+            }
+        }
         if insn.opcode != .invokestatic, owner == "java/lang/Class", name == "getSimpleName",
             descriptor == "()Ljava/lang/String;" {
             // The receiver is a class token, not an object. Do not load a vtable.
@@ -7918,6 +8270,15 @@ private struct MethodEmitter {
             emitPendingCheck(at: insn.offset)
             return
         }
+        if insn.opcode != .invokestatic, owner == "java/lang/reflect/Method", name == "getTypeParameters",
+            descriptor == "()[Ljava/lang/reflect/TypeVariable;" {
+            // Generic signatures need the Signature attribute, out of subset.
+            // Reaching it at run time aborts loudly instead of miscompiling.
+            _ = try popReceiverNonNull(depth: &depth, offset: insn.offset)
+            emitUnimplementedJDKTrap(
+                "java/lang/reflect/Method.getTypeParameters", depth: &depth, offset: insn.offset)
+            return
+        }
         if insn.opcode != .invokestatic, owner == "java/lang/reflect/Method", name == "getParameterCount",
             descriptor == "()I" {
             let m = try popReceiverNonNull(depth: &depth, offset: insn.offset)
@@ -8019,6 +8380,68 @@ private struct MethodEmitter {
             let r = fresh("%ni")
             emit("  \(r) = call ptr @spacebound_reflect_ctor_newInstance(ptr \(c), ptr \(args))")
             pushPtr(r, depth: &depth)
+            emitPendingCheck(at: insn.offset)
+            return
+        }
+        // Annotation queries (RUNTIME retention only; anything else stays
+        // invisible). Without @Inherited there is no declared/all split.
+        if insn.opcode != .invokestatic,
+            (owner == "java/lang/Class" || owner == "java/lang/reflect/Method"
+                || owner == "java/lang/reflect/Constructor" || owner == "java/lang/reflect/Field"),
+            name == "getAnnotation", descriptor == "(Ljava/lang/Class;)Ljava/lang/annotation/Annotation;"
+        {
+            let fn: String
+            switch owner {
+            case "java/lang/Class": fn = "spacebound_class_get_annotation"
+            case "java/lang/reflect/Method": fn = "spacebound_method_get_annotation"
+            case "java/lang/reflect/Constructor": fn = "spacebound_ctor_get_annotation"
+            default: fn = "spacebound_field_get_annotation"
+            }
+            let tok = try popRefSlot(depth: &depth)
+            let recv = try popReceiverNonNull(depth: &depth, offset: insn.offset)
+            let r = fresh("%ga")
+            emit("  \(r) = call ptr @\(fn)(ptr \(recv), ptr \(tok))")
+            pushPtr(r, depth: &depth)
+            emitPendingCheck(at: insn.offset)
+            return
+        }
+        if insn.opcode != .invokestatic,
+            (owner == "java/lang/Class" || owner == "java/lang/reflect/Method"
+                || owner == "java/lang/reflect/Constructor" || owner == "java/lang/reflect/Field"),
+            (name == "getAnnotations" || name == "getDeclaredAnnotations"),
+            descriptor == "()[Ljava/lang/annotation/Annotation;"
+        {
+            let fn: String
+            switch owner {
+            case "java/lang/Class": fn = "spacebound_class_get_annotations"
+            case "java/lang/reflect/Method": fn = "spacebound_method_get_annotations"
+            case "java/lang/reflect/Constructor": fn = "spacebound_ctor_get_annotations"
+            default: fn = "spacebound_field_get_annotations"
+            }
+            let recv = try popReceiverNonNull(depth: &depth, offset: insn.offset)
+            let r = fresh("%gas")
+            emit("  \(r) = call ptr @\(fn)(ptr \(recv))")
+            pushPtr(r, depth: &depth)
+            emitPendingCheck(at: insn.offset)
+            return
+        }
+        if insn.opcode != .invokestatic,
+            (owner == "java/lang/Class" || owner == "java/lang/reflect/Method"
+                || owner == "java/lang/reflect/Constructor" || owner == "java/lang/reflect/Field"),
+            name == "isAnnotationPresent", descriptor == "(Ljava/lang/Class;)Z"
+        {
+            let fn: String
+            switch owner {
+            case "java/lang/Class": fn = "spacebound_class_is_annotation_present"
+            case "java/lang/reflect/Method": fn = "spacebound_method_is_annotation_present"
+            case "java/lang/reflect/Constructor": fn = "spacebound_ctor_is_annotation_present"
+            default: fn = "spacebound_field_is_annotation_present"
+            }
+            let tok = try popRefSlot(depth: &depth)
+            let recv = try popReceiverNonNull(depth: &depth, offset: insn.offset)
+            let r = fresh("%gap")
+            emit("  \(r) = call i32 @\(fn)(ptr \(recv), ptr \(tok))")
+            pushIntValue(r, depth: &depth)
             emitPendingCheck(at: insn.offset)
             return
         }
@@ -8990,6 +9413,11 @@ private struct MethodEmitter {
             let recv = try popReceiverNonNull(depth: &depth, offset: insn.offset)
             emit("  call void @spacebound_thread_join(ptr \(recv))")
             emitPendingCheck(at: insn.offset)
+            return
+        }
+        if insn.opcode == .invokestatic, owner == "java/lang/Thread", name == "onSpinWait",
+            descriptor == "()V" {
+            // A spin hint with no semantics: nothing to emit.
             return
         }
         if insn.opcode != .invokestatic, owner == "java/lang/Thread", name == "interrupt", descriptor == "()V" {
@@ -11259,8 +11687,8 @@ private struct ReflectRow {
 extension ModuleGen {
     struct ReflectPrep {
         let info: (
-            methodCount: Int, ctorCount: Int, fieldCount: Int,
-            methodsArray: String?, ctorsArray: String?, fieldsArray: String?
+            methodCount: Int, ctorCount: Int, fieldCount: Int, annoCount: Int,
+            methodsArray: String?, ctorsArray: String?, fieldsArray: String?, annosArray: String?
         )
         let tableLines: [String]
     }
@@ -11288,11 +11716,14 @@ extension ModuleGen {
         if let line = reflectFieldArrayLine(stem: stem) {
             tableLines.append(line)
         }
+        let annoRows = reflectAnnotationRows()
+        tableLines.append(contentsOf: reflectAnnotationArrayLines(stem: stem, rows: annoRows))
         let info = (
-            methods.count, ctors.count, classFile.fields.count,
+            methods.count, ctors.count, classFile.fields.count, annoRows.count,
             methods.isEmpty ? nil : "sb_refl_m_\(stem)",
             ctors.isEmpty ? nil : "sb_refl_c_\(stem)",
-            classFile.fields.isEmpty ? nil : "sb_refl_f_\(stem)")
+            classFile.fields.isEmpty ? nil : "sb_refl_f_\(stem)",
+            annoRows.isEmpty ? nil : "sb_refl_a_\(stem)")
         return ReflectPrep(info: info, tableLines: tableLines)
     }
 
@@ -11580,6 +12011,7 @@ extension ModuleGen {
             guard let fieldType = try? parseFieldDescriptor(field.descriptor) else { continue }
             let kind = field.descriptor.first ?? "L"
             let isStatic = field.accessFlags & 0x0008 != 0
+            let isVolatileField = field.accessFlags & 0x0040 != 0
             let llvmType = reflectStorageType(fieldType)
             getCases.append("i32 \(i), label %F\(i)")
             setCases.append("i32 \(i), label %S\(i)")
@@ -11599,7 +12031,11 @@ extension ModuleGen {
                 if let g = guardName {
                     gb.append("  call void @\(g)()")
                 }
-                gb.append("  %v\(i) = load \(llvmType), ptr @\(global)")
+                if isVolatileField {
+                    gb.append(atomicLoadLine(result: "%v\(i)", type: llvmType, address: "@\(global)"))
+                } else {
+                    gb.append("  %v\(i) = load \(llvmType), ptr @\(global)")
+                }
                 if let box = reflectBoxCall(kind: kind, value: "%v\(i)") {
                     gb.append("  %b\(i) = \(box)")
                     gb.append("  call void @spacebound_pop_frame()")
@@ -11631,7 +12067,11 @@ extension ModuleGen {
                     if let g = guardName {
                         sb.append("  call void @\(g)()")
                     }
-                    sb.append("  store \(storeTy) %u\(i), ptr @\(global)")
+                    if isVolatileField {
+                        sb.append(atomicStoreLine(type: storeTy, value: "%u\(i)", address: "@\(global)"))
+                    } else {
+                        sb.append("  store \(storeTy) %u\(i), ptr @\(global)")
+                    }
                     sb.append("  call void @spacebound_pop_frame()")
                     sb.append("  ret void")
                 } else {
@@ -11651,8 +12091,12 @@ extension ModuleGen {
                     "  ret ptr null",
                     "Rd\(i):",
                     "  %p\(i) = getelementptr i8, ptr %recv, i64 \(fieldLayout.byteOffset)",
-                    "  %v\(i) = load \(llvmType), ptr %p\(i)",
                 ]
+                if isVolatileField {
+                    gb.append(atomicLoadLine(result: "%v\(i)", type: llvmType, address: "%p\(i)"))
+                } else {
+                    gb.append("  %v\(i) = load \(llvmType), ptr %p\(i)")
+                }
                 if let box = reflectBoxCall(kind: kind, value: "%v\(i)") {
                     gb.append("  %b\(i) = \(box)")
                     gb.append("  call void @spacebound_pop_frame()")
@@ -11684,7 +12128,11 @@ extension ModuleGen {
                     sb.append("  ret void")
                     sb.append("Cont\(i):")
                     sb.append("  %q\(i) = getelementptr i8, ptr %recv, i64 \(fieldLayout.byteOffset)")
-                    sb.append("  store ptr %u\(i), ptr %q\(i)")
+                    if isVolatileField {
+                        sb.append(atomicStoreLine(type: "ptr", value: "%u\(i)", address: "%q\(i)"))
+                    } else {
+                        sb.append("  store ptr %u\(i), ptr %q\(i)")
+                    }
                     sb.append("  call void @spacebound_pop_frame()")
                     sb.append("  ret void")
                 } else if let (storeTy, call) = reflectUnboxCall(kind: kind, value: "%val", descPtr: "ptr null") {
@@ -11697,7 +12145,11 @@ extension ModuleGen {
                     sb.append("  ret void")
                     sb.append("Cont\(i):")
                     sb.append("  %q\(i) = getelementptr i8, ptr %recv, i64 \(fieldLayout.byteOffset)")
-                    sb.append("  store \(storeTy) %u\(i), ptr %q\(i)")
+                    if isVolatileField {
+                        sb.append(atomicStoreLine(type: storeTy, value: "%u\(i)", address: "%q\(i)"))
+                    } else {
+                        sb.append("  store \(storeTy) %u\(i), ptr %q\(i)")
+                    }
                     sb.append("  call void @spacebound_pop_frame()")
                     sb.append("  ret void")
                 } else {
@@ -12185,6 +12637,112 @@ extension ModuleGen {
         out.append("  %\(valName)has = icmp ne i32 %\(valName)pd, 0")
         out.append("  br i1 %\(valName)has, label %\(tag)ExU, label %\(next)")
         return out
+    }
+
+    private struct ReflectAnnoRow {
+        let target: UInt8
+        let name: String?
+        let descriptor: String?
+        let annotation: RuntimeAnnotation
+    }
+
+    private func reflectAnnotationRows() -> [ReflectAnnoRow] {
+        var rows: [ReflectAnnoRow] = []
+        // One malformed attribute drops only itself, never the class.
+        func collect(
+            _ attributes: [AttributeInfo], target: UInt8, name: String?, descriptor: String?
+        ) {
+            for attribute in attributes where attribute.name == "RuntimeVisibleAnnotations" {
+                guard let annos = try? runtimeAnnotations(
+                    of: [attribute], pool: classFile.pool, source: source)
+                else { continue }
+                for anno in annos {
+                    rows.append(ReflectAnnoRow(
+                        target: target, name: name, descriptor: descriptor, annotation: anno))
+                }
+            }
+        }
+        collect(classFile.attributes, target: UInt8(ascii: "C"), name: nil, descriptor: nil)
+        for method in classFile.methods {
+            collect(
+                method.attributes, target: UInt8(ascii: "M"), name: method.name,
+                descriptor: method.descriptor)
+        }
+        for field in classFile.fields {
+            collect(
+                field.attributes, target: UInt8(ascii: "F"), name: field.name,
+                descriptor: field.descriptor)
+        }
+        return rows
+    }
+
+    private mutating func reflectAnnotationArrayLines(stem: String, rows: [ReflectAnnoRow]) -> [String] {
+        guard !rows.isEmpty else { return [] }
+        var preamble: [String] = []
+        var entries: [String] = []
+        for (i, row) in rows.enumerated() {
+            var memberEntries: [String] = []
+            for (j, member) in row.annotation.members.enumerated() {
+                let (nameLabel, nameLen) = stringConstant(member.name, prefix: ".rfa\(i)n\(j)")
+                let tag: UInt8
+                var sRef = "ptr null"
+                var ival: UInt64 = 0
+                switch member.value {
+                case .string(let s):
+                    tag = UInt8(ascii: "s")
+                    let (sl, slen) = stringConstant(s, prefix: ".rfa\(i)v\(j)")
+                    sRef = "ptr \(constPtr(sl, slen))"
+                case .primitive(let t, let bits):
+                    tag = t
+                    ival = bits
+                case .className(let n):
+                    tag = UInt8(ascii: "c")
+                    let (sl, slen) = stringConstant(n, prefix: ".rfa\(i)v\(j)")
+                    sRef = "ptr \(constPtr(sl, slen))"
+                case .enumConst(let type, let name):
+                    tag = UInt8(ascii: "e")
+                    let (sl, slen) = stringConstant("\(type)|\(name)", prefix: ".rfa\(i)v\(j)")
+                    sRef = "ptr \(constPtr(sl, slen))"
+                case .nested:
+                    tag = UInt8(ascii: "@")
+                case .array:
+                    tag = UInt8(ascii: "[")
+                }
+                memberEntries.append(
+                    "%sb_reflect_anno_member_t { ptr \(constPtr(nameLabel, nameLen)), i8 \(tag), \(sRef), i64 \(ival) }"
+                )
+            }
+            var membersRef = "ptr null"
+            if !memberEntries.isEmpty {
+                let arr = "sb_rfl_an_\(stem)_\(i)"
+                preamble.append(
+                    "@\(arr) = constant [\(memberEntries.count) x %sb_reflect_anno_member_t] [\(memberEntries.joined(separator: ", "))]"
+                )
+                membersRef = "ptr @\(arr)"
+            }
+            let nameRef: String
+            if let name = row.name {
+                let (nl, nlen) = stringConstant(name, prefix: ".rfa\(i)mn")
+                nameRef = "ptr \(constPtr(nl, nlen))"
+            } else {
+                nameRef = "ptr null"
+            }
+            let descRef: String
+            if let desc = row.descriptor {
+                let (dl, dlen) = stringConstant(desc, prefix: ".rfa\(i)md")
+                descRef = "ptr \(constPtr(dl, dlen))"
+            } else {
+                descRef = "ptr null"
+            }
+            let (tl, tlen) = stringConstant(row.annotation.type, prefix: ".rfa\(i)t")
+            entries.append(
+                "%sb_reflect_anno_t { i8 \(row.target), \(nameRef), \(descRef), ptr \(constPtr(tl, tlen)), \(membersRef), i32 \(row.annotation.members.count) }"
+            )
+        }
+        preamble.append(
+            "@sb_refl_a_\(stem) = constant [\(entries.count) x %sb_reflect_anno_t] [\(entries.joined(separator: ", "))]"
+        )
+        return preamble
     }
 
     private mutating func reflectFieldArrayLine(stem: String) -> String? {

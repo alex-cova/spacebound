@@ -10,7 +10,8 @@ public enum Toolchain {
     /// Libraries record it and are rejected when it differs. 2: four-state
     /// class initialization guards and vtables that never name omitted bodies.
     /// 3: reflection bundles. 4: bundles carry class modifiers and nest hosts.
-    public static let runtimeABIVersion = 4
+    /// 5: bundles carry runtime annotation rows.
+    public static let runtimeABIVersion = 5
 }
 
 /// Complete toolchain description reported by `spacebound version` and

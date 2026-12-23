@@ -370,6 +370,36 @@ public func isIntrinsic(owner: String, name: String, descriptor: String, isStati
         if name == "getConstructors", descriptor == "()[Ljava/lang/reflect/Constructor;" {
             return true
         }
+        // Class-token queries answered from closed-image metadata (names,
+        // superclass links, and the interface/modifier registries): no
+        // compiled java.lang.Class needed, never vtable-dispatched.
+        if name == "isArray", descriptor == "()Z" { return true }
+        if name == "componentType", descriptor == "()Ljava/lang/Class;" { return true }
+        if name == "isAssignableFrom", descriptor == "(Ljava/lang/Class;)Z" { return true }
+        if name == "isInterface", descriptor == "()Z" { return true }
+        if name == "isAnnotation", descriptor == "()Z" { return true }
+        if name == "isPrimitive", descriptor == "()Z" { return true }
+        if name == "getModifiers", descriptor == "()I" { return true }
+        if name == "getSuperclass", descriptor == "()Ljava/lang/Class;" { return true }
+        if name == "arrayType", descriptor == "()Ljava/lang/Class;" { return true }
+        if name == "getPackageName", descriptor == "()Ljava/lang/String;" { return true }
+        if name == "getTypeName", descriptor == "()Ljava/lang/String;" { return true }
+        if name == "getCanonicalName", descriptor == "()Ljava/lang/String;" { return true }
+        if name == "getInterfaces", descriptor == "()[Ljava/lang/Class;" { return true }
+        if name == "cast", descriptor == "(Ljava/lang/Object;)Ljava/lang/Object;" { return true }
+        // Type variables need the Signature attribute (out of subset).
+        // Primitives and arrays answer empty; classes and interfaces abort
+        // loudly at run time instead of miscompiling.
+        if name == "getTypeParameters", descriptor == "()[Ljava/lang/reflect/TypeVariable;" {
+            return true
+        }
+    }
+    // Modifier bit tests are pure integer ops on the argument.
+    if isStatic, owner == "java/lang/reflect/Modifier", descriptor == "(I)Z" {
+        return name == "isPublic" || name == "isPrivate" || name == "isProtected"
+            || name == "isStatic" || name == "isFinal" || name == "isSynchronized"
+            || name == "isVolatile" || name == "isTransient" || name == "isNative"
+            || name == "isInterface" || name == "isAbstract" || name == "isStrict"
     }
     // jdk.internal.misc.Unsafe has no usable instance in a closed image (the
     // JVM bootstrap that sets theUnsafe never runs), and its methods are
@@ -450,6 +480,12 @@ public func isIntrinsic(owner: String, name: String, descriptor: String, isStati
             break
         }
     }
+    // Method type variables need the Signature attribute (out of subset);
+    // reaching it at run time aborts loudly instead of miscompiling.
+    if !isStatic, owner == "java/lang/reflect/Method", name == "getTypeParameters",
+        descriptor == "()[Ljava/lang/reflect/TypeVariable;" {
+        return true
+    }
     if !isStatic, owner == "java/lang/reflect/Constructor" {
         switch (name, descriptor) {
         case ("getName", "()Ljava/lang/String;"),
@@ -506,6 +542,17 @@ public func isIntrinsic(owner: String, name: String, descriptor: String, isStati
     }
     if isStatic, owner == "java/lang/reflect/Proxy", name == "newProxyInstance",
         descriptor == "(Ljava/lang/ClassLoader;[Ljava/lang/Class;Ljava/lang/reflect/InvocationHandler;)Ljava/lang/Object;" {
+        return true
+    }
+    // Annotation queries (RUNTIME retention only). Without @Inherited there
+    // is no declared/all split; parameter and TYPE_USE annotations stay out.
+    if !isStatic,
+        owner == "java/lang/Class" || owner == "java/lang/reflect/Method"
+        || owner == "java/lang/reflect/Field" || owner == "java/lang/reflect/Constructor",
+        (name == "getAnnotation" && descriptor == "(Ljava/lang/Class;)Ljava/lang/annotation/Annotation;")
+        || ((name == "getAnnotations" || name == "getDeclaredAnnotations")
+            && descriptor == "()[Ljava/lang/annotation/Annotation;")
+        || (name == "isAnnotationPresent" && descriptor == "(Ljava/lang/Class;)Z") {
         return true
     }
     if isStatic, owner == "java/lang/Class" {
@@ -783,6 +830,11 @@ public func isIntrinsic(owner: String, name: String, descriptor: String, isStati
     }
     if isStatic, owner == "java/lang/Thread", name == "interrupted",
         descriptor == "()Z" {
+        return true
+    }
+    // A spin hint with no semantics: a no-op is exactly correct.
+    if isStatic, owner == "java/lang/Thread", name == "onSpinWait",
+        descriptor == "()V" {
         return true
     }
     if isStatic, owner == "java/io/File", name == "createTempFile",
@@ -1320,6 +1372,7 @@ public func builtinUnloadedSuperMeta(_ superName: String) -> String? {
     case "java/lang/Error": return "spacebound_Error_class"
     case "java/lang/IllegalArgumentException": return "spacebound_IllegalArgumentException_class"
     case "java/lang/IllegalStateException": return "spacebound_IllegalStateException_class"
+    case "java/lang/UnsupportedOperationException": return "spacebound_UnsupportedOperationException_class"
     case "java/lang/NullPointerException": return "spacebound_NullPointerException_class"
     case "java/lang/ArithmeticException": return "spacebound_ArithmeticException_class"
     case "java/lang/ArrayIndexOutOfBoundsException": return "spacebound_ArrayIndexOutOfBoundsException_class"

@@ -487,6 +487,43 @@ if [ "$fail" = 0 ]; then
   parity_default_admit hashmap-only HashMapOnly
 fi
 
+# 6. Explicit-admit applications match the JVM. StringJoiner needs only its
+# own admit; ArrayDeque additionally needs its iterator admitted (inner
+# classes are never pulled in implicitly).
+if [ "$fail" = 0 ]; then
+  mkdir -p "$OUT/explicit"
+  javac --release 17 -d "$OUT/explicit" fixtures/jdk/StringJoinerOnly.java fixtures/jdk/ArrayDequeOnly.java
+  parity_explicit_admit() { # name main-class admit...
+    local name=$1 main=$2
+    shift 2
+    set +e
+    java -cp "$OUT/explicit" "$main" >"$NATIVE_OUT/$name.jvm.out" 2>"$NATIVE_OUT/$name.jvm.err"
+    local jvm_exit=$?
+    "$SPACEBOUND" build --jdk "$JAVA_HOME" "$@" --main-class "$main" \
+      -o "$NATIVE_OUT/$name" "$OUT/explicit" >"$NATIVE_OUT/$name.build.log" 2>&1
+    local code=$?
+    set -e
+    [ "$code" = 0 ] || { echo "FAIL $name build (exit $code)"; cat "$NATIVE_OUT/$name.build.log"; fail=1; return; }
+    set +e
+    "$NATIVE_OUT/$name" >"$NATIVE_OUT/$name.sb.out" 2>"$NATIVE_OUT/$name.sb.err"
+    local sb_exit=$?
+    set -e
+    if ! cmp -s "$NATIVE_OUT/$name.jvm.out" "$NATIVE_OUT/$name.sb.out"; then
+      echo "FAIL $name stdout"; diff -u "$NATIVE_OUT/$name.jvm.out" "$NATIVE_OUT/$name.sb.out" || true; fail=1
+    fi
+    if ! cmp -s "$NATIVE_OUT/$name.jvm.err" "$NATIVE_OUT/$name.sb.err"; then
+      echo "FAIL $name stderr"; diff -u "$NATIVE_OUT/$name.jvm.err" "$NATIVE_OUT/$name.sb.err" || true; fail=1
+    fi
+    if [ "$jvm_exit" != "$sb_exit" ]; then
+      echo "FAIL $name exit $jvm_exit (JVM) vs $sb_exit (spacebound)"; fail=1
+    fi
+    if [ "$fail" = 0 ]; then echo "ok $name explicit-admit parity (exit $sb_exit)"; fi
+  }
+  parity_explicit_admit stringjoiner-only StringJoinerOnly --admit java/util/StringJoiner
+  parity_explicit_admit arraydeque-only ArrayDequeOnly --admit java/util/ArrayDeque \
+    --admit 'java/util/ArrayDeque$DeqIterator'
+fi
+
 if [ "$fail" != 0 ]; then
   echo "PHASE 9 FAILED"
   exit 1

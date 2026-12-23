@@ -94,6 +94,7 @@ spacebound_class_t spacebound_Annotation_class = {
 spacebound_class_t spacebound_GenericDeclaration_class = {
     "java/lang/reflect/GenericDeclaration", &spacebound_Object_class, NULL, 0};
 spacebound_class_t spacebound_Type_class = {"java/lang/reflect/Type", &spacebound_Object_class, NULL, 0};
+spacebound_class_t spacebound_TypeVariable_class = {"java/lang/reflect/TypeVariable", &spacebound_Object_class, NULL, 0};
 spacebound_class_t spacebound_CharSequence_class = {"java/lang/CharSequence", &spacebound_Object_class, NULL, 0};
 spacebound_class_t spacebound_Comparable_class = {"java/lang/Comparable", &spacebound_Object_class, NULL, 0};
 spacebound_class_t spacebound_Enum_class = {"java/lang/Enum", &spacebound_Object_class, NULL, 0};
@@ -180,6 +181,7 @@ spacebound_class_t spacebound_NegativeArraySizeException_class = {"java/lang/Neg
 spacebound_class_t spacebound_ClassCastException_class = {"java/lang/ClassCastException", &spacebound_RuntimeException_class, NULL, 0};
 spacebound_class_t spacebound_ArrayStoreException_class = {"java/lang/ArrayStoreException", &spacebound_RuntimeException_class, NULL, 0};
 spacebound_class_t spacebound_IllegalArgumentException_class = {"java/lang/IllegalArgumentException", &spacebound_RuntimeException_class, NULL, 0};
+spacebound_class_t spacebound_UnsupportedOperationException_class = {"java/lang/UnsupportedOperationException", &spacebound_RuntimeException_class, NULL, 0};
 spacebound_class_t spacebound_PatternSyntaxException_class = {"java/util/regex/PatternSyntaxException", &spacebound_IllegalArgumentException_class, NULL, 0};
 spacebound_class_t spacebound_UnsupportedEncodingException_class = {"java/io/UnsupportedEncodingException", &spacebound_IOException_class, NULL, 0};
 spacebound_class_t spacebound_Runtime_class = {"java/lang/Runtime", &spacebound_Object_class, NULL, 0};
@@ -210,6 +212,9 @@ spacebound_class_t spacebound_NoSuchFieldException_class = {"java/lang/NoSuchFie
 spacebound_class_t spacebound_InstantiationException_class = {"java/lang/InstantiationException",
                                                               &spacebound_ReflectiveOperationException_class,
                                                               NULL, 0};
+spacebound_class_t spacebound_TypeNotPresentException_class = {"java/lang/TypeNotPresentException",
+                                                               &spacebound_RuntimeException_class,
+                                                               NULL, 0};
 spacebound_class_t spacebound_IllegalAccessException_class = {"java/lang/IllegalAccessException",
                                                               &spacebound_ReflectiveOperationException_class,
                                                               NULL, 0};
@@ -270,6 +275,7 @@ __attribute__((constructor)) static void register_builtins(void) {
     register_builtin(&spacebound_Annotation_class);
     register_builtin(&spacebound_GenericDeclaration_class);
     register_builtin(&spacebound_Type_class);
+    register_builtin(&spacebound_TypeVariable_class);
     register_builtin(&spacebound_CharSequence_class);
     register_builtin(&spacebound_Comparable_class);
     register_builtin(&spacebound_Enum_class);
@@ -301,6 +307,7 @@ __attribute__((constructor)) static void register_builtins(void) {
     register_builtin(&spacebound_ClassCastException_class);
     register_builtin(&spacebound_ArrayStoreException_class);
     register_builtin(&spacebound_IllegalArgumentException_class);
+    register_builtin(&spacebound_UnsupportedOperationException_class);
     register_builtin(&spacebound_NumberFormatException_class);
     register_builtin(&spacebound_IllegalStateException_class);
     register_builtin(&spacebound_IllegalMonitorStateException_class);
@@ -317,6 +324,7 @@ __attribute__((constructor)) static void register_builtins(void) {
     register_builtin(&spacebound_NoSuchMethodException_class);
     register_builtin(&spacebound_NoSuchFieldException_class);
     register_builtin(&spacebound_InstantiationException_class);
+    register_builtin(&spacebound_TypeNotPresentException_class);
     register_builtin(&spacebound_IllegalAccessException_class);
     register_builtin(&spacebound_NoClassDefFoundError_class);
     register_builtin(&spacebound_NoSuchElementException_class);
@@ -4682,9 +4690,24 @@ spacebound_class_t *spacebound_class_component(void *cls) {
         char buf[512];
         snprintf(buf, sizeof(buf), "%s", rest + 1);
         buf[strcspn(buf, ";")] = '\0';
-        // Primitive classes are not represented; a missing reference class
-        // (not registered) also yields null, and newInstance then NPEs.
+        // A missing reference class (not registered) yields null, and
+        // newInstance then NPEs.
         return lookup(buf);
+    }
+    // Primitive element: the primitive class token (the JVM answers
+    // `int.class` for `[I`, never null).
+    if (rest[1] == '\0') {
+        switch (rest[0]) {
+        case 'Z': return &spacebound_prim_boolean;
+        case 'B': return &spacebound_prim_byte;
+        case 'C': return &spacebound_prim_char;
+        case 'S': return &spacebound_prim_short;
+        case 'I': return &spacebound_prim_int;
+        case 'J': return &spacebound_prim_long;
+        case 'F': return &spacebound_prim_float;
+        case 'D': return &spacebound_prim_double;
+        default: break;
+        }
     }
     return NULL;
 }
@@ -7516,6 +7539,28 @@ typedef struct {
     const char *signature;
 } spacebound_reflect_field_entry_t;
 
+// One annotation member value. String/primitive/Class values lower to
+// instances; enum, nested, and array shapes parse but throw loudly when
+// queried (out of the annotation subset).
+typedef struct {
+    const char *name;
+    char tag;
+    const char *svalue;
+    int64_t ivalue;
+} spacebound_reflect_anno_member_t;
+
+// One annotation usage: the target (class, method/ctor, or field) plus the
+// annotation type and its member values. `name`/`descriptor` are NULL for
+// class-level usages.
+typedef struct {
+    uint8_t target;
+    const char *name;
+    const char *descriptor;
+    const char *anno_type;
+    spacebound_reflect_anno_member_t *members;
+    int32_t nmembers;
+} spacebound_reflect_anno_entry_t;
+
 typedef struct {
     spacebound_class_t *declaring;
     spacebound_reflect_method_entry_t *methods;
@@ -7530,6 +7575,8 @@ typedef struct {
     void *construct;
     int32_t class_modifiers;
     const char *nest_host;
+    spacebound_reflect_anno_entry_t *annos;
+    int nannos;
 } spacebound_reflect_bundle_t;
 
 typedef struct reflect_reg {
@@ -7592,7 +7639,8 @@ static reflect_reg_t *bundle_for(spacebound_class_t *declaring) {
 
 void spacebound_reflect_register(spacebound_class_t *declaring, void *methods, int nmethods, void *ctors,
                                int nctors, void *fields, int nfields, void *rget, void *rset, void *invoke,
-                               void *construct, int class_modifiers, const char *nest_host) {
+                               void *construct, int class_modifiers, const char *nest_host, void *annos,
+                               int nannos) {
     if (!declaring) {
         return;
     }
@@ -7614,8 +7662,564 @@ void spacebound_reflect_register(spacebound_class_t *declaring, void *methods, i
     reg->bundle.construct = construct;
     reg->bundle.class_modifiers = class_modifiers;
     reg->bundle.nest_host = nest_host;
+    reg->bundle.annos = annos;
+    reg->bundle.nannos = nannos;
     reg->next = reflect_registry;
     reflect_registry = reg;
+}
+
+// ---------------------------------------------------------------------------
+// Closed-image java.lang.Class queries.
+//
+// The compiler admits these methods as intrinsics keyed on the class token
+// (a spacebound_class_t*, never a heap Class), so they need no compiled
+// java.lang.Class. Modifiers come from the reflect bundle registered for
+// every compiled class; builtin stand-ins use the measured table below;
+// arrays, primitives, and void follow the JDK constants (0x411).
+// ---------------------------------------------------------------------------
+
+static reflect_reg_t *bundle_for_name(const char *binaryName);
+
+// `Class.getModifiers` for builtin stand-ins, measured from the JDK
+// (21 and 25 agree on every row here). TypeVariable (0x601) and
+// UnsupportedOperationException (0x1) were added with the stand-ins below
+// and match the JDK declarations. The FwClassQuery gate re-verifies the
+// rows the subset queries (String, arrays, primitives).
+static int builtin_class_modifiers(const char *name) {
+    static const struct { const char *name; int mods; } table[] = {
+        {"java/io/File", 0x1},
+        {"java/io/IOException", 0x1},
+        {"java/io/InputStream", 0x401},
+        {"java/io/OutputStream", 0x401},
+        {"java/io/Serializable", 0x601},
+        {"java/io/UnsupportedEncodingException", 0x1},
+        {"java/lang/ArithmeticException", 0x1},
+        {"java/lang/ArrayIndexOutOfBoundsException", 0x1},
+        {"java/lang/ArrayStoreException", 0x1},
+        {"java/lang/AssertionError", 0x1},
+        {"java/lang/Boolean", 0x11},
+        {"java/lang/Byte", 0x11},
+        {"java/lang/CharSequence", 0x601},
+        {"java/lang/Character", 0x11},
+        {"java/lang/Class", 0x11},
+        {"java/lang/ClassCastException", 0x1},
+        {"java/lang/ClassNotFoundException", 0x1},
+        {"java/lang/Cloneable", 0x601},
+        {"java/lang/Comparable", 0x601},
+        {"java/lang/Double", 0x11},
+        {"java/lang/Enum", 0x401},
+        {"java/lang/Error", 0x1},
+        {"java/lang/Exception", 0x1},
+        {"java/lang/ExceptionInInitializerError", 0x1},
+        {"java/lang/Float", 0x11},
+        {"java/lang/IllegalAccessException", 0x1},
+        {"java/lang/IllegalArgumentException", 0x1},
+        {"java/lang/IllegalMonitorStateException", 0x1},
+        {"java/lang/IllegalStateException", 0x1},
+        {"java/lang/IndexOutOfBoundsException", 0x1},
+        {"java/lang/InstantiationException", 0x1},
+        {"java/lang/Integer", 0x11},
+        {"java/lang/InternalError", 0x1},
+        {"java/lang/InterruptedException", 0x1},
+        {"java/lang/LinkageError", 0x1},
+        {"java/lang/Long", 0x11},
+        {"java/lang/MatchException", 0x11},
+        {"java/lang/NegativeArraySizeException", 0x1},
+        {"java/lang/NoClassDefFoundError", 0x1},
+        {"java/lang/NoSuchFieldException", 0x1},
+        {"java/lang/NoSuchMethodException", 0x1},
+        {"java/lang/NullPointerException", 0x1},
+        {"java/lang/Number", 0x401},
+        {"java/lang/NumberFormatException", 0x1},
+        {"java/lang/Object", 0x1},
+        {"java/lang/OutOfMemoryError", 0x1},
+        {"java/lang/ReflectiveOperationException", 0x1},
+        {"java/lang/Runtime", 0x1},
+        {"java/lang/RuntimeException", 0x1},
+        {"java/lang/Short", 0x11},
+        {"java/lang/StackOverflowError", 0x1},
+        {"java/lang/StackWalker", 0x11},
+        {"java/lang/StackWalker$Option", 0x4019},
+        {"java/lang/String", 0x11},
+        {"java/lang/StringBuilder", 0x11},
+        {"java/lang/StringIndexOutOfBoundsException", 0x1},
+        {"java/lang/Thread", 0x1},
+        {"java/lang/Throwable", 0x1},
+        {"java/lang/TypeNotPresentException", 0x1},
+        {"java/lang/UnsupportedOperationException", 0x1},
+        {"java/lang/VirtualMachineError", 0x401},
+        {"java/lang/Void", 0x11},
+        {"java/lang/annotation/Annotation", 0x601},
+        {"java/lang/reflect/AccessFlag", 0x4011},
+        {"java/lang/reflect/Constructor", 0x11},
+        {"java/lang/reflect/Field", 0x11},
+        {"java/lang/reflect/GenericDeclaration", 0x601},
+        {"java/lang/reflect/InvocationTargetException", 0x1},
+        {"java/lang/reflect/Method", 0x11},
+        {"java/lang/reflect/Type", 0x601},
+        {"java/lang/reflect/TypeVariable", 0x601},
+        {"java/net/BindException", 0x1},
+        {"java/net/ConnectException", 0x1},
+        {"java/net/ServerSocket", 0x1},
+        {"java/net/Socket", 0x1},
+        {"java/net/SocketException", 0x1},
+        {"java/net/SocketTimeoutException", 0x1},
+        {"java/net/UnknownHostException", 0x1},
+        {"java/nio/charset/Charset", 0x401},
+        {"java/nio/file/Path", 0x601},
+        {"java/time/format/FormatStyle", 0x4011},
+        {"java/time/temporal/ChronoUnit", 0x4011},
+        {"java/util/List", 0x601},
+        {"java/util/Locale", 0x11},
+        {"java/util/Locale$Category", 0x4019},
+        {"java/util/Map", 0x601},
+        {"java/util/NoSuchElementException", 0x1},
+        {"java/util/Optional", 0x11},
+        {"java/util/Set", 0x601},
+        {"java/util/concurrent/TimeUnit", 0x4011},
+        {"java/util/concurrent/atomic/AtomicInteger", 0x1},
+        {"java/util/concurrent/atomic/AtomicLong", 0x1},
+        {"java/util/concurrent/atomic/AtomicReference", 0x1},
+        {"java/util/logging/Level", 0x1},
+        {"java/util/regex/Matcher", 0x11},
+        {"java/util/regex/Pattern", 0x11},
+        {"java/util/regex/PatternSyntaxException", 0x1},
+        {"java/util/stream/Stream", 0x601},
+        {"jdk/internal/loader/ClassLoaders$AppClassLoader", 0xa},
+        {"jdk/internal/loader/ClassLoaders$PlatformClassLoader", 0xa},
+    };
+    for (size_t i = 0; i < sizeof(table) / sizeof(table[0]); i++) {
+        if (strcmp(name, table[i].name) == 0) {
+            return table[i].mods;
+        }
+    }
+    return -1;
+}
+
+static int class_token_is_prim(void *p) {
+    return p == (void *)&spacebound_prim_boolean || p == (void *)&spacebound_prim_byte
+        || p == (void *)&spacebound_prim_char || p == (void *)&spacebound_prim_short
+        || p == (void *)&spacebound_prim_int || p == (void *)&spacebound_prim_long
+        || p == (void *)&spacebound_prim_float || p == (void *)&spacebound_prim_double
+        || p == (void *)&spacebound_prim_void;
+}
+
+int spacebound_class_get_modifiers(void *token) {
+    spacebound_class_t *meta = token;
+    if (!meta || !meta->name) {
+        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
+        return 0;
+    }
+    // Arrays, primitives, and void are always public, final, abstract.
+    if (class_token_is_prim(token) || spacebound_is_array_class(token)) {
+        return 0x0411;
+    }
+    reflect_reg_t *reg = bundle_for(meta);
+    if (!reg) {
+        reg = bundle_for_name(meta->name);
+    }
+    if (reg) {
+        // Class-file flags; ACC_SUPER is not a Modifier bit.
+        return reg->bundle.class_modifiers & ~0x20;
+    }
+    int builtin = builtin_class_modifiers(meta->name);
+    if (builtin >= 0) {
+        return builtin;
+    }
+    // Lambda and proxy tokens carry no modifiers; understating final and
+    // synthetic is the documented fallback (no subset caller observes it).
+    return 0;
+}
+
+int spacebound_class_is_interface(void *token) {
+    return (spacebound_class_get_modifiers(token) & 0x0200) != 0;
+}
+
+int spacebound_class_is_annotation(void *token) {
+    return (spacebound_class_get_modifiers(token) & 0x2000) != 0;
+}
+
+int spacebound_class_is_primitive(void *token) {
+    if (!token) {
+        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
+        return 0;
+    }
+    return class_token_is_prim(token);
+}
+
+void *spacebound_class_superclass(void *token) {
+    spacebound_class_t *meta = token;
+    if (!meta || !meta->name) {
+        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
+        return NULL;
+    }
+    // Interfaces, primitives, and void have no superclass; arrays answer
+    // Object (their recorded super) and Object answers null.
+    if (class_token_is_prim(token) || spacebound_class_is_interface(token)) {
+        return NULL;
+    }
+    return meta->super;
+}
+
+static int class_name_dims(const char *name) {
+    int dims = 0;
+    while (name[dims] == '[') {
+        dims++;
+    }
+    return dims;
+}
+
+int spacebound_class_is_assignable_from(void *a, void *b) {
+    if (!a || !b) {
+        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
+        return 0;
+    }
+    if (a == b) {
+        return 1;
+    }
+    spacebound_class_t *A = a;
+    spacebound_class_t *B = b;
+    if (!A->name || !B->name) {
+        return 0;
+    }
+    // Primitives (and void) are assignable only to themselves.
+    if (class_token_is_prim(b) || class_token_is_prim(a)) {
+        return 0;
+    }
+    if (A->name[0] == '[') {
+        if (B->name[0] != '[') {
+            return 0;
+        }
+        int da = class_name_dims(A->name);
+        int db = class_name_dims(B->name);
+        if (da != db) {
+            return 0;
+        }
+        const char *ea = A->name + da;
+        const char *eb = B->name + db;
+        if (*ea == 'L' && *eb == 'L') {
+            // Covariance on the element type.
+            char an[512];
+            char bn[512];
+            snprintf(an, sizeof(an), "%s", ea + 1);
+            snprintf(bn, sizeof(bn), "%s", eb + 1);
+            an[strcspn(an, ";")] = '\0';
+            bn[strcspn(bn, ";")] = '\0';
+            return spacebound_is_subclass(bn, an);
+        }
+        return strcmp(ea, eb) == 0;
+    }
+    // A plain class or interface: subclass or interface walk. Array sources
+    // reach Object, Cloneable, and Serializable through the subclass check.
+    return spacebound_is_subclass(B->name, A->name);
+}
+
+static char prim_descriptor_code(const char *name) {
+    if (strcmp(name, "boolean") == 0) {
+        return 'Z';
+    }
+    if (strcmp(name, "byte") == 0) {
+        return 'B';
+    }
+    if (strcmp(name, "char") == 0) {
+        return 'C';
+    }
+    if (strcmp(name, "short") == 0) {
+        return 'S';
+    }
+    if (strcmp(name, "int") == 0) {
+        return 'I';
+    }
+    if (strcmp(name, "long") == 0) {
+        return 'J';
+    }
+    if (strcmp(name, "float") == 0) {
+        return 'F';
+    }
+    if (strcmp(name, "double") == 0) {
+        return 'D';
+    }
+    return '\0';
+}
+
+void *spacebound_class_array_type(void *token) {
+    spacebound_class_t *meta = token;
+    if (!meta || !meta->name) {
+        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
+        return NULL;
+    }
+    if (meta == &spacebound_prim_void) {
+        // The JDK message names the forbidden conversion, verbatim.
+        spacebound_throw_builtin("java/lang/UnsupportedOperationException",
+                                 "java.lang.IllegalArgumentException");
+        return NULL;
+    }
+    char buf[512];
+    if (class_token_is_prim(token)) {
+        char code = prim_descriptor_code(meta->name);
+        if (!code) {
+            spacebound_throw_builtin("java/lang/InternalError", "bad primitive class");
+            return NULL;
+        }
+        snprintf(buf, sizeof(buf), "[%c", code);
+    } else if (meta->name[0] == '[') {
+        snprintf(buf, sizeof(buf), "[%s", meta->name);
+    } else {
+        snprintf(buf, sizeof(buf), "[L%s;", meta->name);
+    }
+    return spacebound_array_class(buf);
+}
+
+void *spacebound_class_get_package_name(void *token) {
+    spacebound_class_t *meta = token;
+    if (!meta || !meta->name) {
+        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
+        return NULL;
+    }
+    const char *name = meta->name;
+    if (class_token_is_prim(token)) {
+        return spacebound_new_string("java.lang", 9);
+    }
+    const char *binary = name;
+    char elem[512];
+    if (name[0] == '[') {
+        const char *e = name + class_name_dims(name);
+        if (*e != 'L') {
+            return spacebound_new_string("java.lang", 9);
+        }
+        const char *start = e + 1;
+        const char *semi = strchr(start, ';');
+        if (!semi || semi == start || (size_t)(semi - start) >= sizeof(elem)) {
+            spacebound_throw_builtin("java/lang/InternalError", "bad array class name");
+            return NULL;
+        }
+        memcpy(elem, start, (size_t)(semi - start));
+        elem[semi - start] = '\0';
+        binary = elem;
+    }
+    const char *slash = strrchr(binary, '/');
+    if (!slash) {
+        return spacebound_new_string("", 0);
+    }
+    char buf[512];
+    size_t i = 0;
+    for (const char *p = binary; p < slash && i + 1 < sizeof(buf); p++) {
+        buf[i++] = *p == '/' ? '.' : *p;
+    }
+    buf[i] = '\0';
+    return spacebound_new_string(buf, (int)i);
+}
+
+// Type name of one binary name: dotted classes, keyword primitives, and
+// `[]` per array dimension. Shared by getTypeName and getCanonicalName.
+static int write_type_name(const char *name, char *buf, size_t cap) {
+    if (!name || cap == 0) {
+        return -1;
+    }
+    if (name[0] == '[') {
+        int dims = class_name_dims(name);
+        const char *e = name + dims;
+        char elem[512];
+        if (*e == 'L') {
+            const char *start = e + 1;
+            const char *semi = strchr(start, ';');
+            if (!semi || semi == start || (size_t)(semi - start) >= sizeof(elem)) {
+                return -1;
+            }
+            size_t n = 0;
+            for (const char *p = start; p < semi && n + 1 < sizeof(elem); p++) {
+                elem[n++] = *p == '/' ? '.' : *p;
+            }
+            elem[n] = '\0';
+        } else {
+            const char *prim = primitive_simple_name(*e);
+            if (!prim || e[1] != '\0') {
+                return -1;
+            }
+            snprintf(elem, sizeof(elem), "%s", prim);
+        }
+        size_t n = strlen(elem);
+        if (n >= cap) {
+            return -1;
+        }
+        memcpy(buf, elem, n + 1);
+        for (int i = 0; i < dims; i++) {
+            if (n + 2 >= cap) {
+                return -1;
+            }
+            buf[n++] = '[';
+            buf[n++] = ']';
+            buf[n] = '\0';
+        }
+        return (int)n;
+    }
+    size_t n = 0;
+    for (const char *p = name; *p && n + 1 < cap; p++) {
+        buf[n++] = *p == '/' ? '.' : *p;
+    }
+    buf[n] = '\0';
+    return (int)n;
+}
+
+static void *class_type_name_string(void *token) {
+    spacebound_class_t *meta = token;
+    if (!meta || !meta->name) {
+        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
+        return NULL;
+    }
+    char buf[1024];
+    if (write_type_name(meta->name, buf, sizeof(buf)) < 0) {
+        spacebound_throw_builtin("java/lang/InternalError", "bad class name");
+        return NULL;
+    }
+    return spacebound_new_string(buf, (int)strlen(buf));
+}
+
+void *spacebound_class_get_type_name(void *token) {
+    return class_type_name_string(token);
+}
+
+void *spacebound_class_get_canonical_name(void *token) {
+    spacebound_class_t *meta = token;
+    if (!meta || !meta->name) {
+        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
+        return NULL;
+    }
+    // Only nested, local, and anonymous classes use `$`; their canonical
+    // spelling needs InnerClasses data, which is out of subset.
+    if (strchr(meta->name, '$')) {
+        spacebound_trap_unimplemented_jdk("java/lang/Class.getCanonicalName");
+        return NULL;
+    }
+    return class_type_name_string(token);
+}
+
+void *spacebound_class_cast(void *token, void *obj) {
+    spacebound_class_t *meta = token;
+    if (!meta || !meta->name) {
+        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
+        return NULL;
+    }
+    if (!obj) {
+        return NULL;
+    }
+    spacebound_check_cast(obj, meta->name);
+    if (spacebound_pending) {
+        return NULL;
+    }
+    return obj;
+}
+
+// Direct superinterfaces in declaration order. The compiler registers one
+// entry per compiled class (empty classes included); anything without an
+// entry (builtins, lambdas, proxies) has no direct-interface metadata.
+typedef struct direct_iface_reg {
+    spacebound_class_t *cls;
+    const char **names;
+    int count;
+    struct direct_iface_reg *next;
+} direct_iface_reg_t;
+
+static direct_iface_reg_t *direct_iface_regs = NULL;
+
+void spacebound_register_direct_interfaces(spacebound_class_t *cls, const char **names, int count) {
+    if (!cls) {
+        return;
+    }
+    direct_iface_reg_t *e = malloc(sizeof(direct_iface_reg_t));
+    if (!e) {
+        fprintf(stderr, "spacebound: out of memory\n");
+        exit(1);
+    }
+    e->cls = cls;
+    e->names = names;
+    e->count = count;
+    e->next = direct_iface_regs;
+    direct_iface_regs = e;
+}
+
+void *spacebound_class_get_interfaces(void *token) {
+    spacebound_class_t *meta = token;
+    if (!meta) {
+        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
+        return NULL;
+    }
+    spacebound_class_t *classTok = lookup("java/lang/Class");
+    if (!classTok) {
+        spacebound_trap_unimplemented_jdk("java/lang/Class.getInterfaces");
+        return NULL;
+    }
+    if (class_token_is_prim(token)) {
+        return spacebound_new_objarray(classTok, 0);
+    }
+    if (spacebound_is_array_class(token)) {
+        void *arr = spacebound_new_objarray(classTok, 2);
+        if (spacebound_pending) {
+            return NULL;
+        }
+        void **slots = (void **)((uint8_t *)arr + sizeof(array_header_t));
+        slots[0] = lookup("java/lang/Cloneable");
+        slots[1] = lookup("java/io/Serializable");
+        if (!slots[0] || !slots[1]) {
+            spacebound_trap_unimplemented_jdk("java/lang/Class.getInterfaces");
+            return NULL;
+        }
+        return arr;
+    }
+    const char **names = NULL;
+    int count = 0;
+    int found = 0;
+    for (direct_iface_reg_t *e = direct_iface_regs; e; e = e->next) {
+        if (e->cls == meta) {
+            names = e->names;
+            count = e->count;
+            found = 1;
+            break;
+        }
+    }
+    if (!found) {
+        // Builtins, lambdas, and proxies carry no direct-interface metadata.
+        spacebound_trap_unimplemented_jdk("java/lang/Class.getInterfaces");
+        return NULL;
+    }
+    void *arr = spacebound_new_objarray(classTok, count);
+    if (spacebound_pending) {
+        return NULL;
+    }
+    void **slots = (void **)((uint8_t *)arr + sizeof(array_header_t));
+    for (int i = 0; i < count; i++) {
+        spacebound_class_t *t = names[i] ? lookup(names[i]) : NULL;
+        if (!t) {
+            // An uncompiled interface: the closed image cannot name it.
+            char msg[640];
+            snprintf(msg, sizeof(msg), "java/lang/Class.getInterfaces:%s",
+                     names[i] ? names[i] : "<null>");
+            spacebound_trap_unimplemented_jdk(msg);
+            return NULL;
+        }
+        slots[i] = t;
+    }
+    return arr;
+}
+
+void *spacebound_class_get_type_parameters(void *token) {
+    spacebound_class_t *meta = token;
+    if (!meta) {
+        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
+        return NULL;
+    }
+    spacebound_class_t *tvTok = lookup("java/lang/reflect/TypeVariable");
+    if (!tvTok) {
+        spacebound_trap_unimplemented_jdk("java/lang/Class.getTypeParameters");
+        return NULL;
+    }
+    // Arrays and primitives declare no type variables.
+    if (class_token_is_prim(token) || spacebound_is_array_class(token)) {
+        return spacebound_new_objarray(tvTok, 0);
+    }
+    // Generic signatures need the Signature attribute, out of subset.
+    spacebound_trap_unimplemented_jdk("java/lang/Class.getTypeParameters");
+    return NULL;
 }
 
 static void *objarray_get(void *array, int index) {
@@ -8022,12 +8626,31 @@ void *spacebound_proxy_new_instance(void *loader, void *interfaceArray, void *ha
     return p;
 }
 
+// Annotation instances share the DynamicProxy class with a NULL handler; the
+// dispatcher is defined with the rest of the annotation machinery below.
+typedef struct {
+    spacebound_class_t *cls;
+    void *handler;
+    int nifaces;
+    spacebound_class_t **ifaces;
+    spacebound_class_t *anno_type;
+    spacebound_reflect_anno_entry_t *row;
+    void **values;
+} spacebound_annotation_t;
+
+static void *annotation_invoke(
+    spacebound_annotation_t *a, const char *name, const char *descriptor, void *args);
+
 void *spacebound_proxy_invoke(void *proxy, const char *ifaceBinary, const char *name,
                             const char *descriptor, void *args) {
     spacebound_dynamic_proxy_t *p = proxy;
     if (!p || !spacebound_object_is_dynamic_proxy(proxy)) {
         spacebound_throw_builtin("java/lang/IllegalArgumentException", NULL);
         return NULL;
+    }
+    if (!p->handler) {
+        return annotation_invoke(
+            (spacebound_annotation_t *)proxy, name, descriptor, args);
     }
     spacebound_class_t *declaring = lookup(ifaceBinary);
     if (!declaring) {
@@ -8047,6 +8670,612 @@ void *spacebound_proxy_invoke(void *proxy, const char *ifaceBinary, const char *
         method = m;
     }
     return call_invocation_handler(p->handler, proxy, method, args);
+}
+
+// ---- Runtime annotations (RUNTIME retention only) ----
+
+static void throw_type_not_present(const char *binaryName) {
+    char buf[512];
+    snprintf(buf, sizeof(buf), "%.400s", binaryName ? binaryName : "unknown");
+    for (char *p = buf; *p; p++) {
+        if (*p == '/') {
+            *p = '.';
+        }
+    }
+    spacebound_throw_builtin("java/lang/TypeNotPresentException", buf);
+}
+
+// Registry bundle for the class with this binary name, or NULL when the
+// type is not in the image.
+static reflect_reg_t *bundle_for_name(const char *binaryName) {
+    if (!binaryName) {
+        return NULL;
+    }
+    for (reflect_reg_t *r = reflect_registry; r; r = r->next) {
+        if (r->bundle.declaring && r->bundle.declaring->name
+            && strcmp(r->bundle.declaring->name, binaryName) == 0) {
+            return r;
+        }
+    }
+    return NULL;
+}
+
+// Visibility of annotations of this type: 1 when the annotation type's
+// own @Retention names RUNTIME, 0 for anything else (CLASS, SOURCE, or
+// absent, which defaults to CLASS), and -1 when the type is not in the
+// image. Callers skip invisible rows like the JVM; only genuinely missing
+// member types throw TypeNotPresentException.
+static int annotation_visibility(const char *annoType) {
+    reflect_reg_t *r = bundle_for_name(annoType);
+    if (!r) {
+        return -1;
+    }
+    for (int i = 0; i < r->bundle.nannos; i++) {
+        spacebound_reflect_anno_entry_t *row = &r->bundle.annos[i];
+        if (row->target != 'C') {
+            continue;
+        }
+        if (strcmp(row->anno_type, "java/lang/annotation/Retention") != 0) {
+            continue;
+        }
+        for (int j = 0; j < row->nmembers; j++) {
+            if (strcmp(row->members[j].name, "value") != 0) {
+                continue;
+            }
+            if (row->members[j].tag != 'e' || !row->members[j].svalue) {
+                return 0;
+            }
+            const char *bar = strrchr(row->members[j].svalue, '|');
+            const char *constant = bar ? bar + 1 : row->members[j].svalue;
+            return strcmp(constant, "RUNTIME") == 0;
+        }
+        return 0;
+    }
+    return 0;
+}
+
+// Class token for an annotation member `Class` value descriptor.
+static void *annotation_class_value(const char *descriptor) {
+    if (!descriptor || !*descriptor) {
+        throw_type_not_present(descriptor);
+        return NULL;
+    }
+    if (descriptor[0] == 'L') {
+        size_t len = strlen(descriptor);
+        if (len < 3 || descriptor[len - 1] != ';') {
+            throw_type_not_present(descriptor);
+            return NULL;
+        }
+        char binary[512];
+        size_t n = len - 2;
+        if (n >= sizeof(binary)) {
+            n = sizeof(binary) - 1;
+        }
+        memcpy(binary, descriptor + 1, n);
+        binary[n] = '\0';
+        spacebound_class_t *meta = lookup(binary);
+        if (!meta) {
+            throw_type_not_present(binary);
+            return NULL;
+        }
+        return meta;
+    }
+    if (descriptor[0] == '[') {
+        return spacebound_array_class(descriptor);
+    }
+    const char *name = NULL;
+    switch (descriptor[0]) {
+    case 'Z': name = "boolean"; break;
+    case 'B': name = "byte"; break;
+    case 'C': name = "char"; break;
+    case 'S': name = "short"; break;
+    case 'I': name = "int"; break;
+    case 'J': name = "long"; break;
+    case 'F': name = "float"; break;
+    case 'D': name = "double"; break;
+    default: break;
+    }
+    if (!name) {
+        throw_type_not_present(descriptor);
+        return NULL;
+    }
+    return spacebound_primitive_class(spacebound_new_string(name, (int)strlen(name)));
+}
+
+static void *annotation_member_value(
+    spacebound_class_t *annoType, spacebound_reflect_anno_member_t *m) {
+    switch (m->tag) {
+    case 's':
+        return spacebound_new_string(
+            m->svalue ? m->svalue : "", m->svalue ? (int)strlen(m->svalue) : 0);
+    case 'Z': return spacebound_boolean_valueof(m->ivalue ? 1 : 0);
+    case 'B': return spacebound_byte_valueof((int)m->ivalue);
+    case 'C': return spacebound_character_valueof((int)m->ivalue);
+    case 'S': return spacebound_short_valueof((int)m->ivalue);
+    case 'I': return spacebound_integer_valueof((int)m->ivalue);
+    case 'J': return spacebound_long_valueof(m->ivalue);
+    case 'F': return spacebound_float_valueof((int)m->ivalue);
+    case 'D': return spacebound_double_valueof(m->ivalue);
+    case 'c': return annotation_class_value(m->svalue);
+    default: {
+        char buf[256];
+        snprintf(
+            buf, sizeof(buf),
+            "%s.%s: annotation members of this kind are not supported",
+            annoType && annoType->name ? annoType->name : "annotation",
+            m->name ? m->name : "?");
+        spacebound_throw_builtin("java/lang/IllegalStateException", buf);
+        return NULL;
+    }
+    }
+}
+
+static void *annotation_new_instance(
+    spacebound_class_t *annoType, spacebound_reflect_anno_entry_t *row) {
+    void **values = NULL;
+    if (row->nmembers > 0) {
+        values = calloc((size_t)row->nmembers, sizeof(void *));
+        if (!values) {
+            fprintf(stderr, "spacebound: out of memory in annotation instance\n");
+            exit(1);
+        }
+        for (int i = 0; i < row->nmembers; i++) {
+            values[i] = annotation_member_value(annoType, &row->members[i]);
+            if (spacebound_pending) {
+                free(values);
+                return NULL;
+            }
+        }
+    }
+    spacebound_class_t **ifaces = calloc(1, sizeof(spacebound_class_t *));
+    if (!ifaces) {
+        fprintf(stderr, "spacebound: out of memory in annotation instance\n");
+        exit(1);
+    }
+    ifaces[0] = annoType;
+    spacebound_annotation_t *p = spacebound_alloc(sizeof(spacebound_annotation_t));
+    p->cls = &spacebound_DynamicProxy_class;
+    p->handler = NULL;
+    p->nifaces = 1;
+    p->ifaces = ifaces;
+    p->anno_type = annoType;
+    p->row = row;
+    p->values = values;
+    return p;
+}
+
+// Visible annotation row of this type on the target, or NULL. Throws
+// TypeNotPresentException when the annotation type is absent.
+static spacebound_reflect_anno_entry_t *annotation_find(
+    spacebound_class_t *owner, uint8_t target, const char *name, const char *descriptor,
+    spacebound_class_t *annoType) {
+    if (!annoType || !annoType->name) {
+        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
+        return NULL;
+    }
+    if (annotation_visibility(annoType->name) != 1) {
+        return NULL;
+    }
+    reflect_reg_t *r = bundle_for(owner);
+    if (!r) {
+        return NULL;
+    }
+    for (int i = 0; i < r->bundle.nannos; i++) {
+        spacebound_reflect_anno_entry_t *row = &r->bundle.annos[i];
+        if (row->target != target) {
+            continue;
+        }
+        if (target != 'C') {
+            if (!row->name || !name || strcmp(row->name, name) != 0) {
+                continue;
+            }
+            if ((row->descriptor || descriptor)
+                && (!row->descriptor || !descriptor || strcmp(row->descriptor, descriptor) != 0)) {
+                continue;
+            }
+        }
+        if (strcmp(row->anno_type, annoType->name) != 0) {
+            continue;
+        }
+        return row;
+    }
+    return NULL;
+}
+
+static void *annotation_get(
+    spacebound_class_t *owner, uint8_t target, const char *name, const char *descriptor,
+    void *annoToken) {
+    if (!annoToken) {
+        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
+        return NULL;
+    }
+    spacebound_class_t *annoType = annoToken;
+    spacebound_reflect_anno_entry_t *row = annotation_find(owner, target, name, descriptor, annoType);
+    if (!row) {
+        return NULL;
+    }
+    return annotation_new_instance(annoType, row);
+}
+
+static void *annotation_get_all(
+    spacebound_class_t *owner, uint8_t target, const char *name, const char *descriptor) {
+    reflect_reg_t *r = bundle_for(owner);
+    int count = 0;
+    if (r) {
+        for (int i = 0; i < r->bundle.nannos; i++) {
+            spacebound_reflect_anno_entry_t *row = &r->bundle.annos[i];
+            if (row->target != target) {
+                continue;
+            }
+            if (target != 'C') {
+                if (!row->name || !name || strcmp(row->name, name) != 0) {
+                    continue;
+                }
+                if ((row->descriptor || descriptor)
+                    && (!row->descriptor || !descriptor
+                        || strcmp(row->descriptor, descriptor) != 0)) {
+                    continue;
+                }
+            }
+            if (annotation_visibility(row->anno_type) != 1) {
+                continue;
+            }
+            count++;
+        }
+    }
+    void *arr = spacebound_new_objarray(&spacebound_Annotation_class, count);
+    if (!r || count == 0) {
+        return arr;
+    }
+    int at = 0;
+    for (int i = 0; i < r->bundle.nannos; i++) {
+        spacebound_reflect_anno_entry_t *row = &r->bundle.annos[i];
+        if (row->target != target) {
+            continue;
+        }
+        if (target != 'C') {
+            if (!row->name || !name || strcmp(row->name, name) != 0) {
+                continue;
+            }
+            if ((row->descriptor || descriptor)
+                && (!row->descriptor || !descriptor
+                    || strcmp(row->descriptor, descriptor) != 0)) {
+                continue;
+            }
+        }
+        if (annotation_visibility(row->anno_type) != 1) {
+            continue;
+        }
+        reflect_reg_t *tb = bundle_for_name(row->anno_type);
+        if (!tb) {
+            throw_type_not_present(row->anno_type);
+            return NULL;
+        }
+        ((void **)arr)[2 + at++] = annotation_new_instance(tb->bundle.declaring, row);
+        if (spacebound_pending) {
+            return NULL;
+        }
+    }
+    return arr;
+}
+
+void *spacebound_class_get_annotation(void *classToken, void *annoToken) {
+    if (!classToken) {
+        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
+        return NULL;
+    }
+    return annotation_get(classToken, 'C', NULL, NULL, annoToken);
+}
+
+void *spacebound_class_get_annotations(void *classToken) {
+    if (!classToken) {
+        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
+        return NULL;
+    }
+    return annotation_get_all(classToken, 'C', NULL, NULL);
+}
+
+int spacebound_class_is_annotation_present(void *classToken, void *annoToken) {
+    if (!classToken || !annoToken) {
+        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
+        return 0;
+    }
+    return annotation_find(classToken, 'C', NULL, NULL, annoToken) != NULL;
+}
+
+void *spacebound_method_get_annotation(void *method, void *annoToken) {
+    spacebound_method_obj_t *m = method;
+    if (!m || m->cls != &spacebound_Method_class || !m->declaring) {
+        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
+        return NULL;
+    }
+    return annotation_get(m->declaring, 'M', m->name, m->descriptor, annoToken);
+}
+
+void *spacebound_method_get_annotations(void *method) {
+    spacebound_method_obj_t *m = method;
+    if (!m || m->cls != &spacebound_Method_class || !m->declaring) {
+        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
+        return NULL;
+    }
+    return annotation_get_all(m->declaring, 'M', m->name, m->descriptor);
+}
+
+int spacebound_method_is_annotation_present(void *method, void *annoToken) {
+    spacebound_method_obj_t *m = method;
+    if (!m || m->cls != &spacebound_Method_class || !m->declaring || !annoToken) {
+        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
+        return 0;
+    }
+    return annotation_find(m->declaring, 'M', m->name, m->descriptor, annoToken) != NULL;
+}
+
+void *spacebound_ctor_get_annotation(void *ctor, void *annoToken) {
+    spacebound_ctor_obj_t *c = ctor;
+    if (!c || c->cls != &spacebound_Constructor_class || !c->declaring) {
+        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
+        return NULL;
+    }
+    return annotation_get(c->declaring, 'M', "<init>", c->descriptor, annoToken);
+}
+
+void *spacebound_ctor_get_annotations(void *ctor) {
+    spacebound_ctor_obj_t *c = ctor;
+    if (!c || c->cls != &spacebound_Constructor_class || !c->declaring) {
+        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
+        return NULL;
+    }
+    return annotation_get_all(c->declaring, 'M', "<init>", c->descriptor);
+}
+
+int spacebound_ctor_is_annotation_present(void *ctor, void *annoToken) {
+    spacebound_ctor_obj_t *c = ctor;
+    if (!c || c->cls != &spacebound_Constructor_class || !c->declaring || !annoToken) {
+        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
+        return 0;
+    }
+    return annotation_find(c->declaring, 'M', "<init>", c->descriptor, annoToken) != NULL;
+}
+
+void *spacebound_field_get_annotation(void *field, void *annoToken) {
+    spacebound_field_obj_t *f = field;
+    if (!f || f->cls != &spacebound_Field_class || !f->declaring) {
+        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
+        return NULL;
+    }
+    return annotation_get(f->declaring, 'F', f->name, f->descriptor, annoToken);
+}
+
+void *spacebound_field_get_annotations(void *field) {
+    spacebound_field_obj_t *f = field;
+    if (!f || f->cls != &spacebound_Field_class || !f->declaring) {
+        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
+        return NULL;
+    }
+    return annotation_get_all(f->declaring, 'F', f->name, f->descriptor);
+}
+
+int spacebound_field_is_annotation_present(void *field, void *annoToken) {
+    spacebound_field_obj_t *f = field;
+    if (!f || f->cls != &spacebound_Field_class || !f->declaring || !annoToken) {
+        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
+        return 0;
+    }
+    return annotation_find(f->declaring, 'F', f->name, f->descriptor, annoToken) != NULL;
+}
+
+static int annotation_member_hash(spacebound_reflect_anno_member_t *m, void *value) {
+    switch (m->tag) {
+    case 's':
+        return spacebound_string_hash(value);
+    case 'Z':
+        return m->ivalue ? 1231 : 1237;
+    case 'B':
+    case 'C':
+    case 'S':
+    case 'I':
+        return (int)m->ivalue;
+    case 'J': {
+        uint64_t v = (uint64_t)m->ivalue;
+        return (int)(v ^ (v >> 32));
+    }
+    case 'F':
+        return (int)m->ivalue;
+    case 'D': {
+        uint64_t v = (uint64_t)m->ivalue;
+        return (int)(v ^ (v >> 32));
+    }
+    case 'c':
+        return (int)((uintptr_t)value & 0x7fffffff);
+    default:
+        return 0;
+    }
+}
+
+static int annotation_member_equals(spacebound_reflect_anno_member_t *m, void *a, void *b) {
+    if (a == b) {
+        return 1;
+    }
+    if (!a || !b) {
+        return 0;
+    }
+    switch (m->tag) {
+    case 's':
+        return spacebound_string_equals(a, b);
+    case 'c':
+        return a == b;
+    case 'Z':
+    case 'B':
+    case 'C':
+    case 'S':
+    case 'I':
+        return spacebound_reflect_to_int(a) == spacebound_reflect_to_int(b);
+    case 'J':
+        return spacebound_reflect_to_long(a) == spacebound_reflect_to_long(b);
+    case 'F':
+        return spacebound_reflect_to_float_bits(a) == spacebound_reflect_to_float_bits(b);
+    case 'D':
+        return spacebound_reflect_to_double_bits(a) == spacebound_reflect_to_double_bits(b);
+    default:
+        return 0;
+    }
+}
+
+static int annotation_equals(spacebound_annotation_t *a, void *other) {
+    if ((void *)a == other) {
+        return 1;
+    }
+    if (!other || !spacebound_object_is_dynamic_proxy(other)) {
+        return 0;
+    }
+    spacebound_annotation_t *b = other;
+    // Value equality only between same-image instances of the same type;
+    // anything else is identity-only (documented gap).
+    if (!b->handler && b->anno_type == a->anno_type && b->row->nmembers == a->row->nmembers) {
+        for (int i = 0; i < a->row->nmembers; i++) {
+            if (strcmp(a->row->members[i].name, b->row->members[i].name) != 0) {
+                return 0;
+            }
+            if (!annotation_member_equals(&a->row->members[i], a->values[i], b->values[i])) {
+                return 0;
+            }
+        }
+        return 1;
+    }
+    return 0;
+}
+
+static int annotation_hash(spacebound_annotation_t *a) {
+    int h = 0;
+    for (int i = 0; i < a->row->nmembers; i++) {
+        spacebound_reflect_anno_member_t *m = &a->row->members[i];
+        void *name = spacebound_new_string(m->name, (int)strlen(m->name));
+        int term = 127 * spacebound_string_hash(name);
+        h += term ^ annotation_member_hash(m, a->values[i]);
+    }
+    return h;
+}
+
+typedef struct {
+    char *data;
+    size_t len;
+    size_t cap;
+} anno_str_t;
+
+static void anno_str_append(anno_str_t *out, const char *s, size_t n) {
+    if (out->len + n + 1 > out->cap) {
+        size_t cap = out->cap ? out->cap * 2 : 128;
+        while (cap < out->len + n + 1) {
+            cap *= 2;
+        }
+        char *data = realloc(out->data, cap);
+        if (!data) {
+            fprintf(stderr, "spacebound: out of memory in annotation toString\n");
+            exit(1);
+        }
+        out->data = data;
+        out->cap = cap;
+    }
+    memcpy(out->data + out->len, s, n);
+    out->len += n;
+    out->data[out->len] = '\0';
+}
+
+static void *annotation_member_string(spacebound_reflect_anno_member_t *m, void *value) {
+    switch (m->tag) {
+    case 's':
+        return value;
+    case 'Z':
+        return spacebound_string_valueof_bool(m->ivalue ? 1 : 0);
+    case 'B':
+    case 'S':
+    case 'I':
+        return spacebound_string_valueof_int((int)m->ivalue);
+    case 'C':
+        return spacebound_string_valueof_char((int)m->ivalue);
+    case 'J':
+        return spacebound_string_valueof_long(m->ivalue);
+    case 'F':
+        return spacebound_string_valueof_float((unsigned)m->ivalue);
+    case 'D':
+        return spacebound_string_valueof_double((unsigned long long)m->ivalue);
+    case 'c': {
+        spacebound_class_t *meta = value;
+        const char *binary = meta && meta->name ? meta->name : "?";
+        char buf[512];
+        snprintf(buf, sizeof(buf), "class %.*s", 500, binary);
+        for (char *p = buf + 6; *p; p++) {
+            if (*p == '/') {
+                *p = '.';
+            }
+        }
+        return spacebound_new_string(buf, (int)strlen(buf));
+    }
+    default:
+        return spacebound_new_string("?", 1);
+    }
+}
+
+// `@pkg.Type(member=value, ...)` per the Annotation contract. Class values
+// render from their dotted binary name; strings render raw.
+static void *annotation_to_string(spacebound_annotation_t *a) {
+    char dotted[512];
+    snprintf(dotted, sizeof(dotted), "@%.400s",
+             a->anno_type && a->anno_type->name ? a->anno_type->name : "annotation");
+    for (char *p = dotted; *p; p++) {
+        if (*p == '/') {
+            *p = '.';
+        }
+    }
+    anno_str_t out = {NULL, 0, 0};
+    anno_str_append(&out, dotted, strlen(dotted));
+    anno_str_append(&out, "(", 1);
+    for (int i = 0; i < a->row->nmembers; i++) {
+        if (i > 0) {
+            anno_str_append(&out, ", ", 2);
+        }
+        spacebound_reflect_anno_member_t *m = &a->row->members[i];
+        anno_str_append(&out, m->name, strlen(m->name));
+        anno_str_append(&out, "=", 1);
+        void *text = annotation_member_string(m, a->values[i]);
+        string_t *s = text;
+        if (s && s->data) {
+            anno_str_append(&out, (const char *)s->data, (size_t)s->len);
+        }
+    }
+    anno_str_append(&out, ")", 1);
+    void *result = spacebound_new_string(out.data ? out.data : "", (int)out.len);
+    free(out.data);
+    return result;
+}
+
+static void *annotation_invoke(
+    spacebound_annotation_t *a, const char *name, const char *descriptor, void *args) {
+    (void)descriptor;
+    if (strcmp(name, "annotationType") == 0) {
+        return a->anno_type;
+    }
+    if (strcmp(name, "toString") == 0) {
+        return annotation_to_string(a);
+    }
+    if (strcmp(name, "hashCode") == 0) {
+        return spacebound_integer_valueof(annotation_hash(a));
+    }
+    if (strcmp(name, "equals") == 0) {
+        void *other = NULL;
+        if (args && array_length_of(args) > 0) {
+            other = objarray_get(args, 0);
+        }
+        return spacebound_integer_valueof(annotation_equals(a, other));
+    }
+    for (int i = 0; i < a->row->nmembers; i++) {
+        if (strcmp(a->row->members[i].name, name) == 0) {
+            return a->values[i];
+        }
+    }
+    spacebound_throw_builtin(
+        "java/lang/IllegalStateException", "annotation has no such member");
+    return NULL;
 }
 
 static const char *nest_host_of(spacebound_class_t *c) {

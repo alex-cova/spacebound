@@ -39,6 +39,7 @@ extern spacebound_class_t spacebound_Integer_class;
 extern spacebound_class_t spacebound_Class_class;
 extern spacebound_class_t spacebound_File_class;
 extern spacebound_class_t spacebound_ClassNotFoundException_class;
+extern spacebound_class_t spacebound_TypeNotPresentException_class;
 int spacebound_is_array_class(void *meta);
 extern spacebound_class_t spacebound_Throwable_class;
 extern spacebound_class_t spacebound_Exception_class;
@@ -52,6 +53,7 @@ extern spacebound_class_t spacebound_NegativeArraySizeException_class;
 extern spacebound_class_t spacebound_ClassCastException_class;
 extern spacebound_class_t spacebound_ArrayStoreException_class;
 extern spacebound_class_t spacebound_IllegalArgumentException_class;
+extern spacebound_class_t spacebound_UnsupportedOperationException_class;
 extern spacebound_class_t spacebound_NumberFormatException_class;
 extern spacebound_class_t spacebound_IllegalStateException_class;
 extern spacebound_class_t spacebound_Error_class;
@@ -73,11 +75,26 @@ int spacebound_is_subclass(const char *child, const char *parent);
 void *spacebound_wrapper_type_class(const char *wrapper);
 void *spacebound_class_for_name(void *name);
 void *spacebound_class_get_name(void *classToken);
+int spacebound_class_get_modifiers(void *token);
+int spacebound_class_is_interface(void *token);
+int spacebound_class_is_annotation(void *token);
+int spacebound_class_is_primitive(void *token);
+void *spacebound_class_superclass(void *token);
+int spacebound_class_is_assignable_from(void *a, void *b);
+void *spacebound_class_array_type(void *token);
+void *spacebound_class_get_package_name(void *token);
+void *spacebound_class_get_type_name(void *token);
+void *spacebound_class_get_canonical_name(void *token);
+void *spacebound_class_cast(void *token, void *obj);
+void spacebound_register_direct_interfaces(spacebound_class_t *cls, const char **names, int count);
+void *spacebound_class_get_interfaces(void *token);
+void *spacebound_class_get_type_parameters(void *token);
 
 // Closed-image reflection (Method / Field / Constructor shells).
 void spacebound_reflect_register(spacebound_class_t *declaring, void *methods, int nmethods, void *ctors,
                                int nctors, void *fields, int nfields, void *rget, void *rset, void *invoke,
-                               void *construct, int class_modifiers, const char *nest_host);
+                               void *construct, int class_modifiers, const char *nest_host, void *annos,
+                               int nannos);
 void *spacebound_class_get_declared_methods(void *classToken);
 void *spacebound_class_get_declared_method(void *classToken, void *name, void *paramTypes, int paramCount);
 void *spacebound_class_get_declared_constructors(void *classToken);
@@ -148,6 +165,19 @@ void *spacebound_field_get_declaring_class(void *field);
 int spacebound_field_is_synthetic(void *field);
 int spacebound_field_is_enum_constant(void *field);
 void *spacebound_reflect_lookup_method(void *classToken, const char *name, const char *descriptor);
+// Runtime annotations (RUNTIME retention only; anything else is invisible).
+void *spacebound_class_get_annotation(void *classToken, void *annoToken);
+void *spacebound_class_get_annotations(void *classToken);
+int spacebound_class_is_annotation_present(void *classToken, void *annoToken);
+void *spacebound_method_get_annotation(void *method, void *annoToken);
+void *spacebound_method_get_annotations(void *method);
+int spacebound_method_is_annotation_present(void *method, void *annoToken);
+void *spacebound_ctor_get_annotation(void *ctor, void *annoToken);
+void *spacebound_ctor_get_annotations(void *ctor);
+int spacebound_ctor_is_annotation_present(void *ctor, void *annoToken);
+void *spacebound_field_get_annotation(void *field, void *annoToken);
+void *spacebound_field_get_annotations(void *field);
+int spacebound_field_is_annotation_present(void *field, void *annoToken);
 void *spacebound_method_get_name(void *method);
 void *spacebound_method_get_declaring_class(void *method);
 int spacebound_object_is_dynamic_proxy(void *obj);

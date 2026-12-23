@@ -148,6 +148,25 @@ struct HierarchyTests {
         #expect(ab == .object("java/lang/Object"))
     }
 
+    @Test("Join prefers the loaded side when exactly one side is unknown")
+    func joinPrefersLoadedSide() throws {
+        // Spring's `MethodParameter.getGenericParameterType` merges a `Type`
+        // (loaded) with a `Class` (unloaded): the JVM verifier reads `Type`,
+        // but the join fell back to `Object` and the later `putfield` into a
+        // `Type` field rejected valid bytecode. The known side wins in either
+        // order, so convergence and order-independence are preserved; both
+        // unknown stays `Object` (see `unknownJoinStable` above).
+        let asm = Asm()
+        let iface = asm.build(
+            thisClass: "I", superClass: "java/lang/Object", access: 0x0601, methods: [])
+        let hierarchy = ClassHierarchy(classes: ["I": iface])
+        let ctx = MethodContext(className: "T", methodName: "m", descriptor: "()V")
+        let ab = try hierarchy.join(.object("I"), .object("U"), context: ctx, offset: 0)
+        let ba = try hierarchy.join(.object("U"), .object("I"), context: ctx, offset: 0)
+        #expect(ab == .object("I"))
+        #expect(ba == .object("I"))
+    }
+
     @Test("JDK 21+ List subtyping through SequencedCollection and immutable lists")
     func jdkListSubtyping() throws {
         guard let home = jdkHomeForHierarchyTests() else { return }

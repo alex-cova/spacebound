@@ -270,13 +270,26 @@ func expandJDKHierarchyShells(javaHome: String, into universe: inout Universe) t
     while !pending.isEmpty {
         let batch = pending.sorted()
         pending = []
-        let loaded: (jmodPath: String, classes: [JmodClassBytes])
-        do {
-            loaded = try JmodLoader.loadJavaBase(javaHome: home, binaryNames: batch)
-        } catch let error as JmodError {
-            throw BuildError.io(error.description)
+        // Shells are best-effort hierarchy completion, not admission: a
+        // super outside `java.base` (e.g. `java.beans`) has no bytes to
+        // load here, so it stays external instead of failing the build.
+        // Each retry drops at least one name, so this terminates.
+        var remaining = batch
+        var fetched: [JmodClassBytes]? = nil
+        while fetched == nil {
+            do {
+                fetched = try JmodLoader.loadJavaBase(javaHome: home, binaryNames: remaining).classes
+            } catch let error as JmodError {
+                if case .missingClass(let missing, _) = error {
+                    remaining.removeAll { $0 == missing }
+                    if remaining.isEmpty { break }
+                    continue
+                }
+                throw BuildError.io(error.description)
+            }
         }
-        for item in loaded.classes {
+        let loaded = fetched ?? []
+        for item in loaded {
             let parsed: ClassFile
             do {
                 parsed = try ClassFile.parse(item.data, source: item.entry)

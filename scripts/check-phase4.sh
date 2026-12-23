@@ -40,6 +40,9 @@ check() { # name main-class
 check ops Ops
 check divzero DivZero
 check divzeronest DivZeroNest
+check volops VolatileOps
+check volspin VolatileSpin
+check volpub VolatilePub
 
 # (The old ArrayNope negative case retired in phase 5: arrays are supported now.
 # Array diagnostics are covered by check-phase5.sh's negatives instead.)
