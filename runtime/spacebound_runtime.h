@@ -126,6 +126,7 @@ int spacebound_ctor_get_modifiers(void *ctor);
 int spacebound_ctor_get_parameter_count(void *ctor);
 void *spacebound_ctor_get_parameter_types(void *ctor);
 void *spacebound_ctor_get_exception_types(void *ctor);
+void *spacebound_ctor_get_name(void *ctor);
 void *spacebound_ctor_get_declaring_class(void *ctor);
 int spacebound_ctor_is_varargs(void *ctor);
 int spacebound_ctor_is_synthetic(void *ctor);

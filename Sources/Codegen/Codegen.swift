@@ -998,6 +998,7 @@ private struct ModuleGen {
         emit("declare i32 @spacebound_method_get_parameter_count(ptr)")
         emit("declare i32 @spacebound_method_is_bridge(ptr)")
         emit("declare i32 @spacebound_method_is_synthetic(ptr)")
+        emit("declare ptr @spacebound_ctor_get_name(ptr)")
         emit("declare ptr @spacebound_ctor_get_declaring_class(ptr)")
         emit("declare i32 @spacebound_ctor_get_modifiers(ptr)")
         emit("declare ptr @spacebound_ctor_get_parameter_types(ptr)")
@@ -7933,6 +7934,15 @@ private struct MethodEmitter {
             let r = fresh("%mbs")
             emit("  \(r) = call i32 @\(fn)(ptr \(m))")
             pushIntValue(r, depth: &depth)
+            emitPendingCheck(at: insn.offset)
+            return
+        }
+        if insn.opcode != .invokestatic, owner == "java/lang/reflect/Constructor", name == "getName",
+            descriptor == "()Ljava/lang/String;" {
+            let c = try popReceiverNonNull(depth: &depth, offset: insn.offset)
+            let r = fresh("%cgn")
+            emit("  \(r) = call ptr @spacebound_ctor_get_name(ptr \(c))")
+            pushPtr(r, depth: &depth)
             emitPendingCheck(at: insn.offset)
             return
         }

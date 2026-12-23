@@ -452,7 +452,8 @@ public func isIntrinsic(owner: String, name: String, descriptor: String, isStati
     }
     if !isStatic, owner == "java/lang/reflect/Constructor" {
         switch (name, descriptor) {
-        case ("getDeclaringClass", "()Ljava/lang/Class;"),
+        case ("getName", "()Ljava/lang/String;"),
+            ("getDeclaringClass", "()Ljava/lang/Class;"),
             ("getModifiers", "()I"),
             ("getParameterTypes", "()[Ljava/lang/Class;"),
             ("getParameterCount", "()I"),

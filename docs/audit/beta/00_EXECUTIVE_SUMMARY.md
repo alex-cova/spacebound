@@ -1,5 +1,7 @@
 # 00 — Executive summary
 
+> **Superseded by the frozen Beta contract.** The NO-GO verdict below is the pre-expansion audit snapshot (2026-12-22, runtime ABI 2). The current contract is [`docs/beta-subset-v3.md`](../../beta-subset-v3.md) (frozen 2026-12-23, **GO** for its scope), with re-verification in `evidence/07-recheck-2026-12-23/` through `evidence/16-reflection-2026-12-23/`. Read this file as history, not as the ship decision.
+
 Audit date: 2026-12-23. Host: macOS 27.3 arm64, Apple M5 Max. Compiler built from this tree: `spacebound 0.1.0`, runtime ABI 2. Evidence lives in [`evidence/`](evidence/). Production sources were not modified (SHA-256 of `Sources/`, `runtime/`, `Tests/`, `scripts/`, `README.md`, `Package.swift`, `Package.resolved` matched the pre-audit snapshot). `features.jar` was rewritten by `scripts/check-features.sh`.
 
 ## Verdict: **NO-GO**

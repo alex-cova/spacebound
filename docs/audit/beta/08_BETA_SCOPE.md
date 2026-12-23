@@ -1,12 +1,14 @@
 # 08 — Beta scope
 
+> **Superseded.** The frozen contract is now [`docs/beta-subset-v3.md`](../../beta-subset-v3.md) (v3, 2026-12-23, GO for its scope; v2/v1 kept as history). This chapter remains the pre-freeze recommendation.
+
 ## Frozen contract
 
-The Beta subset was frozen on 2026-12-22 in [`docs/beta-subset.md`](../../beta-subset.md). That file is the contract. This audit chapter remains the pre-freeze recommendation.
+The Beta subset was frozen on 2026-12-22 in [`docs/beta-subset.md`](../../beta-subset.md). That file was the contract at that time. This audit chapter remains the pre-freeze recommendation.
 
 ## Verdict context
 
-Current tree is **NO-GO**. The frozen subset is not yet implemented. It is not a claim that Beta is earned now.
+At audit time the tree was **NO-GO**. The frozen subset was not yet implemented. That is not a claim about the later v3 freeze.
 
 ## If a later Beta is earned
 

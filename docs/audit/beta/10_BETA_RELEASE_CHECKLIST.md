@@ -1,5 +1,7 @@
 # 10 — Beta release checklist
 
+> **Superseded by the frozen Beta contract.** The FAIL rows below are the pre-expansion snapshot. The ship gates are the acceptance conjunction in [`docs/beta-subset-v3.md`](../../beta-subset-v3.md) (JDK 21, release binary): `swift test` 35/35, `ci.sh`, `check-phase4/5/7/8/9`, `check-reflection.sh`, `check-fwprobe.sh`, harness MATCH/REJECTED rows, plus precise rejects for every out-of-subset row. Re-verified 2026-12-23 (see `evidence/07-recheck-2026-12-23/` through `evidence/16-reflection-2026-12-23/`).
+
 All gates must pass. A green subset cannot override a P0 fail.
 
 | Gate | Procedure | Current |

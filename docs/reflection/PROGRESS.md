@@ -128,3 +128,11 @@ Beta paperwork done 2026-12-23: v3 freeze (`docs/beta-subset-v3.md`)
 authorizes the P0 reflection surface, evidence
 `docs/audit/beta/evidence/16-reflection-2026-12-23/`, README pointers
 updated. v1 and v2 stay byte-identical.
+
+## 2026-12-23 — Annotations scoped (P1)
+
+- Scope note `docs/reflection/02-ANNOTATIONS-SCOPE.md`: three slices
+  (query intrinsics, annotation data pipeline, proxy-based instances),
+  retention semantics, and the hard rule that the loud reject stays
+  until all three work end to end. Non-goals: `@Inherited`,
+  `@Repeatable`, parameter/`TYPE_USE` annotations.

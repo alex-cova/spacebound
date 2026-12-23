@@ -259,9 +259,11 @@ func expandJDKHierarchyShells(javaHome: String, into universe: inout Universe) t
             pending.insert(name)
         }
     }
-    for (_, classFile) in universe.app where classFile.thisClass.hasPrefix("java/")
-        || classFile.thisClass.hasPrefix("jdk/")
-    {
+    // Every loaded class, not just admitted JDK ones: an app class such as a
+    // `Properties` subclass needs its JDK supers in the hierarchy, or
+    // assignability walks stop at the first unloaded middle. `consider`
+    // still pulls java/jdk names only, so non-JDK supers stay external.
+    for (_, classFile) in universe.app {
         consider(classFile.superClass)
         for iface in classFile.interfaces { consider(iface) }
     }

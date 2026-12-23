@@ -7922,6 +7922,15 @@ void *spacebound_method_get_name(void *method) {
     return spacebound_new_string(m->name, (int)strlen(m->name));
 }
 
+void *spacebound_ctor_get_name(void *ctor) {
+    spacebound_ctor_obj_t *c = ctor;
+    if (!c || c->cls != &spacebound_Constructor_class || !c->declaring) {
+        return spacebound_new_string("", 0);
+    }
+    // Constructor.getName() is the declaring class's binary name, not "<init>".
+    return spacebound_class_get_name(c->declaring);
+}
+
 void *spacebound_method_get_declaring_class(void *method) {
     spacebound_method_obj_t *m = method;
     if (!m || m->cls != &spacebound_Method_class) {
@@ -8109,7 +8118,8 @@ static int is_subclass_of(spacebound_class_t *c, spacebound_class_t *base) {
 }
 
 static int reflect_member_accessible(
-    spacebound_class_t *declaring, int32_t modifiers, uint8_t accessible) {
+    spacebound_class_t *declaring, int32_t modifiers, uint8_t accessible,
+    void *recv, int is_static) {
     if (accessible || (modifiers & 0x0001) != 0) {
         return 1;
     }
@@ -8120,8 +8130,6 @@ static int reflect_member_accessible(
     }
     // Package-private members need the caller's package; protected members
     // additionally pass for callers subclassed from the declaring class.
-    // (Protected calls further narrow the receiver; that check is a known
-    // gap — see the user guide.)
     void *caller = reflect_caller_class();
     if (!caller) {
         return 0;
@@ -8133,7 +8141,16 @@ static int reflect_member_accessible(
     if (same_package(declaring->name, ctok->name)) {
         return 1;
     }
-    return (modifiers & 0x0004) != 0 && is_subclass_of(ctok, declaring);
+    if ((modifiers & 0x0004) == 0 || !is_subclass_of(ctok, declaring)) {
+        return 0;
+    }
+    // JLS 6.6.2.1: protected instance access through a cross-package
+    // subclass needs a receiver of the caller's type. A null receiver
+    // defers to the caller's NPE check.
+    if (!is_static && recv != NULL && !spacebound_instanceof(recv, ctok->name)) {
+        return 0;
+    }
+    return 1;
 }
 
 void *spacebound_reflect_method_invoke(void *method, void *recv, void *args) {
@@ -8142,7 +8159,7 @@ void *spacebound_reflect_method_invoke(void *method, void *recv, void *args) {
         spacebound_throw_builtin("java/lang/IllegalArgumentException", NULL);
         return NULL;
     }
-    if (!reflect_member_accessible(m->declaring, m->modifiers, m->accessible)) {
+    if (!reflect_member_accessible(m->declaring, m->modifiers, m->accessible, recv, m->is_static)) {
         spacebound_throw_builtin("java/lang/IllegalAccessException", NULL);
         return NULL;
     }
@@ -8245,7 +8262,7 @@ void *spacebound_reflect_ctor_newInstance(void *ctor, void *args) {
             "java/lang/IllegalArgumentException", "Cannot reflectively create enum objects");
         return NULL;
     }
-    if (!reflect_member_accessible(c->declaring, c->modifiers, c->accessible)) {
+    if (!reflect_member_accessible(c->declaring, c->modifiers, c->accessible, NULL, 1)) {
         spacebound_throw_builtin("java/lang/IllegalAccessException", NULL);
         return NULL;
     }
@@ -8505,11 +8522,12 @@ static spacebound_field_obj_t *reflect_field_checked(void *field) {
     return f;
 }
 
-// Full access control (protected receiver narrowing, modules) is a later
-// step; today public, nestmate-private, same-package, and subclass
-// protected members pass, and the rest need setAccessible(true).
-static int reflect_field_accessible(spacebound_field_obj_t *f) {
-    return reflect_member_accessible(f->declaring, f->modifiers, f->accessible);
+// Full access control (modules) is a later step; today public,
+// nestmate-private, same-package, and subclass-protected members
+// (with JLS 6.6.2.1 receiver narrowing) pass, and the rest need
+// setAccessible(true).
+static int reflect_field_accessible(spacebound_field_obj_t *f, void *recv) {
+    return reflect_member_accessible(f->declaring, f->modifiers, f->accessible, recv, f->is_static);
 }
 
 typedef void *(*reflect_rget_fn)(int, void *);
@@ -8529,7 +8547,7 @@ void *spacebound_reflect_field_get(void *field, void *recv) {
     if (!f) {
         return NULL;
     }
-    if (!reflect_field_accessible(f)) {
+    if (!reflect_field_accessible(f, recv)) {
         spacebound_throw_builtin("java/lang/IllegalAccessException", NULL);
         return NULL;
     }
@@ -8550,7 +8568,7 @@ void spacebound_reflect_field_set(void *field, void *recv, void *value) {
     if (!f) {
         return;
     }
-    if (!reflect_field_accessible(f)) {
+    if (!reflect_field_accessible(f, recv)) {
         spacebound_throw_builtin("java/lang/IllegalAccessException", NULL);
         return;
     }
@@ -8574,7 +8592,7 @@ void spacebound_reflect_field_set(void *field, void *recv, void *value) {
 // widening source set for their kind. All route through the generated
 // accessors so storage stays typed and guarded.
 static void *reflect_boxed_field(spacebound_field_obj_t *f, void *recv, char want) {
-    if (!reflect_field_accessible(f)) {
+    if (!reflect_field_accessible(f, recv)) {
         spacebound_throw_builtin("java/lang/IllegalAccessException", NULL);
         return NULL;
     }
@@ -8606,7 +8624,7 @@ static int reflect_set_kind_ok(char fieldKind, const char *from, char exact) {
 
 static void reflect_store(spacebound_field_obj_t *f, void *recv, void *value, const char *widen,
                           char exact) {
-    if (!reflect_field_accessible(f)) {
+    if (!reflect_field_accessible(f, recv)) {
         spacebound_throw_builtin("java/lang/IllegalAccessException", NULL);
         return;
     }
@@ -9030,22 +9048,21 @@ void spacebound_accessible_set_accessible(void *obj, int flag) {
 }
 
 int spacebound_accessible_can_access(void *obj, void *recv) {
-    (void)recv;
     if (!obj) {
         return 0;
     }
     spacebound_class_t *cls = *(spacebound_class_t **)obj;
     if (cls == &spacebound_Field_class) {
         spacebound_field_obj_t *f = obj;
-        return reflect_member_accessible(f->declaring, f->modifiers, f->accessible);
+        return reflect_member_accessible(f->declaring, f->modifiers, f->accessible, recv, f->is_static);
     }
     if (cls == &spacebound_Method_class) {
         spacebound_method_obj_t *m = obj;
-        return reflect_member_accessible(m->declaring, m->modifiers, m->accessible);
+        return reflect_member_accessible(m->declaring, m->modifiers, m->accessible, recv, m->is_static);
     }
     if (cls == &spacebound_Constructor_class) {
         spacebound_ctor_obj_t *c = obj;
-        return reflect_member_accessible(c->declaring, c->modifiers, c->accessible);
+        return reflect_member_accessible(c->declaring, c->modifiers, c->accessible, NULL, 1);
     }
     return 0;
 }

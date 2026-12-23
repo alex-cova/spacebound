@@ -16,6 +16,17 @@ class Sub3 extends pkg.Helper2 {
         System.out.println("subProt=" + mWho.invoke(s, "zed"));
         java.lang.reflect.Field fProt = h2.getDeclaredField("protF");
         System.out.println("subProtF=" + fProt.getInt(s));
+        pkg.Helper2 plain = new pkg.Helper2();
+        try {
+            System.out.println("narrowRecv=" + mWho.invoke(plain, "zed"));
+        } catch (Exception e) {
+            System.out.println("narrowRecv=" + e.getClass().getName());
+        }
+        try {
+            System.out.println("narrowRecvF=" + fProt.getInt(plain));
+        } catch (Exception e) {
+            System.out.println("narrowRecvF=" + e.getClass().getName());
+        }
     }
 }
 public class ReflInvoke {
@@ -268,6 +279,7 @@ public class ReflInvoke {
         } catch (Exception e) {
             showErr("protOtherF", e);
         }
+        show("ctorName", c1.getName());
         Sub3.run();
 
         // 9e. member metadata
