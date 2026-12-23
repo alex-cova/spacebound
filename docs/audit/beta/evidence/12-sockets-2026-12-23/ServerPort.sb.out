@@ -1,0 +1,5 @@
+portPositive=true
+requestedZero=true
+connected=true
+clientPortMatch=true
+fixedPort=18080

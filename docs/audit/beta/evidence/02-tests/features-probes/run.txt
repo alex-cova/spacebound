@@ -1,0 +1,90 @@
+JAVA_HOME=/Users/alex/.sdkman/candidates/java/21.0.11-oracle
+java version "21.0.11" 2026-04-21 LTS
+Java(TM) SE Runtime Environment (build 21.0.11+9-LTS-211)
+Java HotSpot(TM) 64-Bit Server VM (build 21.0.11+9-LTS-211, mixed mode, sharing)
+features.jar sha256: 93c2b97409cf55dbc80c5d4d584318a40504da98df6afd13d54bcc511548d1f6  features.jar
+
+=== JVM feature.Main ===
+jvm_main_exit=0
+jvm stdout lines=     205 stderr_bytes=       0
+
+=== spacebound features.jar --no-default-jdk ===
+build_nojdk_exit=0
+native_main_exit=0
+stdout_differ
+--- /tmp/sb-audit-features/main.jvm.out	2026-12-22 20:37:41
++++ /tmp/sb-audit-features/main.sb.out	2026-12-22 20:37:42
+@@ -180,7 +180,7 @@
+ nat:time 1
+ sync 2
+ thr:id 1
+-thr:tid 1
++thr:tid 3
+ thr:ldr 1
+ thr:join 42
+ thr:run 99
+stderr_match
+
+=== feature probes ===
+--- feature.probe.JdkIoProbe ---
+jvm_exit=0
+build_nojdk_exit=0
+native_exit=0
+stdout_match
+stderr_match
+jvm_out:
+probe:sock ok
+sb_out:
+probe:sock ok
+jvm_err:
+sb_err:
+
+--- feature.probe.LambdaAltProbe ---
+jvm_exit=0
+build_nojdk_exit=1
+build log:
+Error: feature/probe/LambdaAltProbe.main([Ljava/lang/String;)V @0: unsupported invokedynamic bootstrap
+
+--- feature.probe.MultiDimProbe ---
+jvm_exit=0
+build_nojdk_exit=0
+native_exit=0
+stdout_match
+stderr_match
+jvm_out:
+probe:md 2x3
+probe:md3 2
+probe:md-deep 8y
+sb_out:
+probe:md 2x3
+probe:md3 2
+probe:md-deep 8y
+jvm_err:
+sb_err:
+
+--- feature.probe.WideLocalsProbe ---
+jvm_exit=0
+build_nojdk_exit=0
+native_exit=0
+stdout_match
+stderr_match
+jvm_out:
+probe:wide 768
+sb_out:
+probe:wide 768
+jvm_err:
+sb_err:
+
+--- feature.probe.LongSwitchProbe ---
+jvm_exit=0
+build_nojdk_exit=0
+native_exit=0
+stdout_match
+stderr_match
+jvm_out:
+probe:sw 17-2
+sb_out:
+probe:sw 17-2
+jvm_err:
+sb_err:
+

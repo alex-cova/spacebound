@@ -1,0 +1,7 @@
+CMD: /Users/alex/Developer/spacebound/.build/release/spacebound build --lib /tmp/sb-audit-diff2/tinylib-out/tiny.sbmeta -o /tmp/sb-audit-diff2/coll-with-lib.native --main-class CollectionsApp --jdk /Users/alex/.sdkman/candidates/java/21.0.11-oracle /tmp/sb-audit-diff2/CollectionsApp/r17
+EXIT: 1
+SECONDS: 0.279
+TIMEOUT: False
+----- STDOUT -----
+----- STDERR -----
+Error: CollectionsApp.main([Ljava/lang/String;)V @0: cannot compile new java.util.ArrayList: no implementation

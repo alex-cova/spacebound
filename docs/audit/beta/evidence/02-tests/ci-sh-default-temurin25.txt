@@ -1,0 +1,472 @@
+=== restored default JAVA_HOME ===
+JAVA_HOME=/Users/alex/.sdkman/candidates/java/current
+which java=/usr/bin/java
+openjdk version "25.0.5.1" 2026-11-17 LTS
+OpenJDK Runtime Environment Temurin-25.0.5.1+2 (build 25.0.5.1+2-LTS)
+OpenJDK 64-Bit Server VM Temurin-25.0.5.1+2 (build 25.0.5.1+2-LTS, mixed mode, sharing)
+    java.home = /Users/alex/.sdkman/candidates/java/25.0.5.1+2-tem
+    java.version = 25.0.5.1
+    java.version.date = 2026-11-17
+ls: /Users/alex/.sdkman/candidates/java/current/jmods/java.base.jmod: No such file or directory
+
+=== scripts/ci.sh default Temurin 25 start 2026-12-23T02:33:49Z ===
+warning: 'zipfoundation': /Users/alex/Developer/spacebound/.build/checkouts/ZIPFoundation/Package@swift-5.9.swift:23:61: warning: 'v4' is deprecated: watchOS 9.0 is the oldest supported version [#DeprecatedDeclaration]
+21 |     name: "ZIPFoundation",
+22 |     platforms: [
+23 |         .macOS(.v10_13), .iOS(.v12), .tvOS(.v12), .watchOS(.v4), .visionOS(.v1)
+   |                                                             `- warning: 'v4' is deprecated: watchOS 9.0 is the oldest supported version [#DeprecatedDeclaration]
+24 |     ],
+25 |     products: [
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+Building for production...
+[8 / 31] Cache
+[19 / 50] Cache
+[22 / 52] ArgumentParserToolInfo
+[29 / 51] ZIPFoundation
+[34 / 54] ClassFile
+[41 / 59] SpaceboundTestSupport
+[42 / 58] ArgumentParser
+/Users/alex/Developer/spacebound/Sources/Analysis/Dataflow.swift:729:13: warning: initialization of immutable value 'owner' was never used; consider replacing with assignment to '_' or removing it [#NoUsage]
+727 |             throw fail("\(insn.opcode.mnemonic) of non-field constant")
+728 |         }
+729 |         let owner = try classFile.pool.className(at: ownerIndex, source: source)
+    |             `- warning: initialization of immutable value 'owner' was never used; consider replacing with assignment to '_' or removing it [#NoUsage]
+730 |         let (_, descriptor) = try classFile.pool.nameAndType(at: natIndex, source: source)
+731 |         let fieldType = try fieldDescriptorType(
+
+/Users/alex/Developer/spacebound/Sources/Analysis/Dataflow.swift:733:13: warning: initialization of immutable value 'isStatic' was never used; consider replacing with assignment to '_' or removing it [#NoUsage]
+731 |         let fieldType = try fieldDescriptorType(
+732 |             descriptor, context: context, offset: offset)
+733 |         let isStatic = insn.opcode == .getstatic || insn.opcode == .putstatic
+    |             `- warning: initialization of immutable value 'isStatic' was never used; consider replacing with assignment to '_' or removing it [#NoUsage]
+734 |         switch insn.opcode {
+735 |         case .getstatic:
+
+[#NoUsage]: <https://docs.swift.org/compiler/documentation/diagnostics/no-usage>
+[44 / 54] Analysis
+/Users/alex/Developer/spacebound/Sources/Codegen/Codegen.swift:2036:27: warning: case is already handled by previous patterns; consider removing it
+2034 |         case .goto_, .gotoW:
+2035 |             emit("  br label %L\(branchTarget(insn))")
+2036 |         case .jsr, .jsrW, .ret:
+     |                           `- warning: case is already handled by previous patterns; consider removing it
+2037 |             throw fail("subroutines (\(insn.opcode.mnemonic)) are not supported")
+2038 |         case .tableswitch, .lookupswitch:
+
+/Users/alex/Developer/spacebound/Sources/Codegen/Codegen.swift:4519:14: warning: literal value is already handled by previous pattern; consider removing it
+4499 |         case "java/lang/Class":
+4500 |             return "@spacebound_Class_class"
+4501 |         case "java/lang/Void":
+     |              `- note: first occurrence of identical literal pattern is here
+4502 |             return "@spacebound_Void_class"
+4503 |         case "java/lang/reflect/Method":
+     :
+4517 |         case "java/lang/Comparable":
+4518 |             return "@spacebound_Comparable_class"
+4519 |         case "java/lang/Void":
+     |              `- warning: literal value is already handled by previous pattern; consider removing it
+4520 |             return "@spacebound_Void_class"
+4521 |         case "java/util/List":
+[49 / 57] Codegen
+[55 / 61] Driver
+/Users/alex/Developer/spacebound/Sources/Driver/Build.swift:641:9: warning: initialization of immutable value 'totalSeconds' was never used; consider replacing with assignment to '_' or removing it [#NoUsage]
+639 |         allClasses[name] != nil && (name.hasPrefix("java/") || name.hasPrefix("jdk/"))
+640 |     }.sorted()
+641 |     let totalSeconds = Date().timeIntervalSince(started)
+    |         `- warning: initialization of immutable value 'totalSeconds' was never used; consider replacing with assignment to '_' or removing it [#NoUsage]
+642 |     if request.verbose {
+643 |         print("spacebound: linked \(request.output) (\(reachability.methods.count) methods, \(byClass.count) classes)")
+
+/Users/alex/Developer/spacebound/Sources/Driver/Build.swift:808:30: warning: 'init(url:accessMode:preferredEncoding:)' is deprecated: Please use the throwing initializer. [#DeprecatedDeclaration]
+806 | 
+807 | private func readManifestEntry(jar: String, key: String) -> String? {
+808 |     guard let archive = try? Archive(url: URL(fileURLWithPath: jar), accessMode: .read),
+    |                              `- warning: 'init(url:accessMode:preferredEncoding:)' is deprecated: Please use the throwing initializer. [#DeprecatedDeclaration]
+809 |         let entry = archive["META-INF/MANIFEST.MF"]
+810 |     else {
+
+/Users/alex/Developer/spacebound/Sources/Driver/Build.swift:808:25: warning: no calls to throwing functions occur within 'try' expression [#UnnecessaryEffectMarker]
+806 | 
+807 | private func readManifestEntry(jar: String, key: String) -> String? {
+808 |     guard let archive = try? Archive(url: URL(fileURLWithPath: jar), accessMode: .read),
+    |                         `- warning: no calls to throwing functions occur within 'try' expression [#UnnecessaryEffectMarker]
+809 |         let entry = archive["META-INF/MANIFEST.MF"]
+810 |     else {
+
+/Users/alex/Developer/spacebound/Sources/Driver/Build.swift:433:17: warning: will never be executed
+431 |                 codegenDiagnostics.append(error)
+432 |             } catch {
+433 |                 throw try failKeepingTemp(error)
+    |                 |         `- note: a call to a never-returning function
+    |                 `- warning: will never be executed
+434 |             }
+435 |         } else {
+
+/Users/alex/Developer/spacebound/Sources/Driver/Build.swift:446:21: warning: will never be executed
+444 |                         llURL: llURL, oURL: oURL))
+445 |                 } catch {
+446 |                     throw try failKeepingTemp(BuildError.io("cannot write \(llURL.path): \(error)"))
+    |                     |         `- note: a call to a never-returning function
+    |                     `- warning: will never be executed
+447 |                 }
+448 |             }
+
+/Users/alex/Developer/spacebound/Sources/Driver/Build.swift:495:9: warning: will never be executed
+493 |         }
+494 |     } catch {
+495 |         throw try failKeepingTemp(error)
+    |         |         `- note: a call to a never-returning function
+    |         `- warning: will never be executed
+496 |     }
+497 |     var objectFiles: [String] = []
+
+/Users/alex/Developer/spacebound/Sources/Driver/Build.swift:540:9: warning: will never be executed
+538 |         }
+539 |     } catch {
+540 |         throw try failKeepingTemp(error)
+    |         |         `- note: a call to a never-returning function
+    |         `- warning: will never be executed
+541 |     }
+542 |     let mainMangled = mangleMethod(className: mainBinaryName, name: "main", descriptor: "([Ljava/lang/String;)V")
+
+/Users/alex/Developer/spacebound/Sources/Driver/Build.swift:564:9: warning: will never be executed
+562 |         }
+563 |     } catch {
+564 |         throw try failKeepingTemp(error)
+    |         |         `- note: a call to a never-returning function
+    |         `- warning: will never be executed
+565 |     }
+566 |     let clangSeconds = Date().timeIntervalSince(clangStarted)
+
+/Users/alex/Developer/spacebound/Sources/Driver/Build.swift:617:13: warning: will never be executed
+615 |             clangInvocations += 1
+616 |         } catch {
+617 |             throw try failKeepingTemp(error)
+    |             |         `- note: a call to a never-returning function
+    |             `- warning: will never be executed
+618 |         }
+619 |         do {
+
+/Users/alex/Developer/spacebound/Sources/Driver/Build.swift:625:13: warning: will never be executed
+623 |             try FileManager.default.moveItem(atPath: tmpOut, toPath: request.output)
+624 |         } catch {
+625 |             throw try failKeepingTemp(BuildError.io("cannot publish \(request.output): \(error)"))
+    |             |         `- note: a call to a never-returning function
+    |             `- warning: will never be executed
+626 |         }
+627 |         if let stampURL {
+
+/Users/alex/Developer/spacebound/Sources/Driver/Lib.swift:423:9: warning: will never be executed
+421 |         base = URL(fileURLWithPath: first).deletingPathExtension().lastPathComponent
+422 |     } else {
+423 |         throw try failKeepingTemp(BuildError.io("spacebound: need --name when the library has no class inputs"))
+    |         |         `- note: a call to a never-returning function
+    |         `- warning: will never be executed
+424 |     }
+425 |     let archiveURL = URL(fileURLWithPath: base + ".a")
+
+/Users/alex/Developer/spacebound/Sources/Driver/Lib.swift:350:17: warning: will never be executed
+348 |                 continue
+349 |             } catch {
+350 |                 throw try failKeepingTemp(error)
+    |                 |         `- note: a call to a never-returning function
+    |                 `- warning: will never be executed
+351 |             }
+352 |         } else {
+
+/Users/alex/Developer/spacebound/Sources/Driver/Lib.swift:370:13: warning: will never be executed
+368 |             try module.write(to: llURL, atomically: true, encoding: .utf8)
+369 |         } catch {
+370 |             throw try failKeepingTemp(BuildError.io("cannot write \(llURL.path): \(error)"))
+    |             |         `- note: a call to a never-returning function
+    |             `- warning: will never be executed
+371 |         }
+372 |         pending.append(PendingLibModule(
+
+/Users/alex/Developer/spacebound/Sources/Driver/Lib.swift:407:9: warning: will never be executed
+405 |         }
+406 |     } catch {
+407 |         throw try failKeepingTemp(error)
+    |         |         `- note: a call to a never-returning function
+    |         `- warning: will never be executed
+408 |     }
+409 |     var objectFiles: [String] = []
+
+/Users/alex/Developer/spacebound/Sources/Driver/Lib.swift:436:9: warning: will never be executed
+434 |         archiveSha256 = SHA256.hex([UInt8](try Data(contentsOf: archiveURL)))
+435 |     } catch {
+436 |         throw try failKeepingTemp(error)
+    |         |         `- note: a call to a never-returning function
+    |         `- warning: will never be executed
+437 |     }
+438 | 
+
+/Users/alex/Developer/spacebound/Sources/Driver/Lib.swift:474:9: warning: will never be executed
+472 |         try encoder.encode(meta).write(to: metaURL, options: .atomic)
+473 |     } catch {
+474 |         throw try failKeepingTemp(BuildError.io("cannot write \(metaURL.path): \(error)"))
+    |         |         `- note: a call to a never-returning function
+    |         `- warning: will never be executed
+475 |     }
+476 |     if request.verbose {
+
+/Users/alex/Developer/spacebound/Sources/Driver/Lib.swift:494:13: warning: will never be executed
+492 |             try data.write(to: URL(fileURLWithPath: statsPath), options: .atomic)
+493 |         } catch {
+494 |             throw try failKeepingTemp(BuildError.io("cannot write stats JSON: \(error)"))
+    |             |         `- note: a call to a never-returning function
+    |             `- warning: will never be executed
+495 |         }
+496 |     }
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[#NoUsage]: <https://docs.swift.org/compiler/documentation/diagnostics/no-usage>
+[#UnnecessaryEffectMarker]: <https://docs.swift.org/compiler/documentation/diagnostics/unnecessary-effect-marker>
+Build complete! (18.63 sec)
+Building for debugging...
+[Computing dependencies]
+[20 / 81] Cache
+[31 / 62] SpaceboundTestSupport
+[39 / 54] Driver
+Build complete! (0.69 sec)
+Test Suite 'All tests' started at 2026-12-22 20:34:11.452.
+Test Suite 'All tests' passed at 2026-12-22 20:34:11.453.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.001) seconds
+Test Suite 'All tests' started at 2026-12-22 20:34:11.513.
+Test Suite 'All tests' passed at 2026-12-22 20:34:11.514.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.001) seconds
+Test Suite 'All tests' started at 2026-12-22 20:34:11.574.
+Test Suite 'All tests' passed at 2026-12-22 20:34:11.575.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.001) seconds
+Test Suite 'All tests' started at 2026-12-22 20:34:11.633.
+Test Suite 'All tests' passed at 2026-12-22 20:34:11.633.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.001) seconds
+Test Suite 'All tests' started at 2026-12-22 20:34:11.693.
+Test Suite 'All tests' passed at 2026-12-22 20:34:11.694.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.001) seconds
+􀟈  Test run started.
+􀄵  Testing Library Version: 2503
+􀄵  Target Platform: arm64e-apple-macos14.0
+􀟈  Suite "Clang discovery" started.
+􀟈  Suite "Build inventory mode" started.
+􀟈  Suite "Parallel map" started.
+􀟈  Suite "Lib jar policy" started.
+􀟈  Suite "JDK inventory" started.
+􀟈  Test "Throws the first failure by index" started.
+􀟈  Test "fail-fast stops codegen before full inventory" started.
+􀟈  Test "Unrooted lib over a jar is rejected" started.
+􀟈  Test "Unrooted lib over a directory still allowed" started.
+􀟈  Test "Empty input maps to empty output" started.
+􀟈  Test "Groups blockers that one fix unlocks" started.
+􀟈  Test "Rejects a missing explicit path" started.
+􀟈  Test "Maps in order at any width" started.
+􀟈  Test "Probes version and target triple" started.
+􀟈  Test "Resolves clang from PATH by default" started.
+􀟈  Test "Honors an explicit path" started.
+􁁛  Test "Empty input maps to empty output" passed after 0.001 seconds.
+􁁛  Test "Unrooted lib over a jar is rejected" passed after 0.001 seconds.
+􁁛  Test "Groups blockers that one fix unlocks" passed after 0.001 seconds.
+􁁛  Test "Rejects a missing explicit path" passed after 0.001 seconds.
+􁁛  Test "Resolves clang from PATH by default" passed after 0.001 seconds.
+􁁛  Test "Maps in order at any width" passed after 0.001 seconds.
+􁁛  Test "Throws the first failure by index" passed after 0.001 seconds.
+􁁛  Test "Honors an explicit path" passed after 0.001 seconds.
+􁁛  Suite "JDK inventory" passed after 0.001 seconds.
+􁁛  Suite "Parallel map" passed after 0.001 seconds.
+􁁛  Test "Unrooted lib over a directory still allowed" passed after 0.002 seconds.
+􁁛  Suite "Lib jar policy" passed after 0.002 seconds.
+􁁛  Test "Probes version and target triple" passed after 0.105 seconds.
+􁁛  Suite "Clang discovery" passed after 0.106 seconds.
+Error: spacebound: --jdk did not contain jmods/java.base.jmod (some JDKs are jlink runtimes without jmods)
+Error: spacebound: --jdk did not contain jmods/java.base.jmod (some JDKs are jlink runtimes without jmods)
+􀢄  Test "fail-fast stops codegen before full inventory" recorded an issue at InventoryModeTests.swift:6:6: Caught error: Error Domain=NSCocoaErrorDomain Code=260 "The file “full-stats.json” couldn’t be opened because there is no such file." UserInfo={NSFilePath=/var/folders/3f/7dw5_v3d6qq3ymb859wvtztr0000gn/T/spacebound-inv-41E1842B-C290-4D77-808E-93DB4E4050F6/full-stats.json, NSURL=file:///var/folders/3f/7dw5_v3d6qq3ymb859wvtztr0000gn/T/spacebound-inv-41E1842B-C290-4D77-808E-93DB4E4050F6/full-stats.json, NSUnderlyingError=0x748ed80060 {Error Domain=NSPOSIXErrorDomain Code=2 "No such file or directory"}}
+􀢄  Test "fail-fast stops codegen before full inventory" failed after 0.573 seconds with 1 issue.
+􀢄  Suite "Build inventory mode" failed after 0.573 seconds with 1 issue.
+􀢄  Test run with 11 tests in 5 suites failed after 0.573 seconds with 1 issue.
+􀟈  Test run started.
+􀄵  Testing Library Version: 2503
+􀄵  Target Platform: arm64e-apple-macos14.0
+􀟈  Suite "Mangling" started.
+􀟈  Suite "Concrete vtable slots" started.
+􀟈  Suite "Vtable slot numbering" started.
+􀟈  Test "Slashes and dollars survive readably" started.
+􀟈  Test "Field, guard, and done-flag names" started.
+􀟈  Test "A concrete library class does not provide an inherited abstract method" started.
+􀟈  Test "Escape keeps distinct names distinct" started.
+􀟈  Test "The more specific interface default wins" started.
+􀟈  Test "Main entry mangles as documented" started.
+􀟈  Test "Duplicate reservations collapse to first occurrence" started.
+􀟈  Test "An abstract class method overrides an interface default" started.
+􀟈  Test "Reserved slots come first, new methods append sorted" started.
+􀟈  Test "A unique interface default provides the slot" started.
+􀟈  Test "Two unrelated defaults leave the slot empty" started.
+􀟈  Test "Bytecode in this compilation provides the slot" started.
+􀟈  Test "Without reservation the table is fully sorted" started.
+􁁛  Test "Duplicate reservations collapse to first occurrence" passed after 0.001 seconds.
+􁁛  Test "Main entry mangles as documented" passed after 0.001 seconds.
+􁁛  Test "The more specific interface default wins" passed after 0.001 seconds.
+􁁛  Test "Without reservation the table is fully sorted" passed after 0.001 seconds.
+􁁛  Test "Slashes and dollars survive readably" passed after 0.001 seconds.
+􁁛  Test "A concrete library class does not provide an inherited abstract method" passed after 0.001 seconds.
+􁁛  Test "Field, guard, and done-flag names" passed after 0.001 seconds.
+􁁛  Test "Reserved slots come first, new methods append sorted" passed after 0.001 seconds.
+􁁛  Test "Escape keeps distinct names distinct" passed after 0.001 seconds.
+􁁛  Suite "Vtable slot numbering" passed after 0.001 seconds.
+􁁛  Test "An abstract class method overrides an interface default" passed after 0.001 seconds.
+􁁛  Test "Two unrelated defaults leave the slot empty" passed after 0.001 seconds.
+􁁛  Suite "Mangling" passed after 0.001 seconds.
+􁁛  Test "Bytecode in this compilation provides the slot" passed after 0.001 seconds.
+􁁛  Test "A unique interface default provides the slot" passed after 0.001 seconds.
+􁁛  Suite "Concrete vtable slots" passed after 0.001 seconds.
+􁁛  Test run with 13 tests in 3 suites passed after 0.001 seconds.
+􀟈  Test run started.
+􀄵  Testing Library Version: 2503
+􀄵  Target Platform: arm64e-apple-macos14.0
+􀟈  Suite "Opcode table" started.
+􀟈  Suite "Class-file parsing" started.
+􀟈  Suite "Disassembler edge cases" started.
+􀟈  Suite "Class index" started.
+􀟈  Test "Mnemonics match javap" started.
+􀟈  Test "Parses every top-level class in test.jar" started.
+􀟈  Test "Rejects unknown opcodes with offset" started.
+􀟈  Test "Integrated: parse hand-built class and check every instruction" started.
+􀟈  Test "Every byte 0x00...0xC9 decodes; 0xCA...0xFF does not" started.
+􀟈  Test "Parses every class in test.jar, including nested jars" started.
+􀟈  Test "Rejects truncated code with offset" started.
+􀟈  Test "Rejects bad magic" started.
+􀟈  Test "Lazy index matches eager load count for test.jar" started.
+􁁛  Test "Mnemonics match javap" passed after 0.001 seconds.
+􁁛  Test "Lazy index matches eager load count for test.jar" passed after 0.001 seconds.
+􁁛  Suite "Class index" passed after 0.001 seconds.
+􁁛  Test "Rejects bad magic" passed after 0.001 seconds.
+􁁛  Test "Integrated: parse hand-built class and check every instruction" passed after 0.001 seconds.
+􀢄  Test "Parses every class in test.jar, including nested jars" recorded an issue at ParserTests.swift:33:6: Caught error: `/Users/alex/Developer/spacebound/test.jar` does not exist (need a .class file, directory, or .jar)
+􁁛  Test "Every byte 0x00...0xC9 decodes; 0xCA...0xFF does not" passed after 0.001 seconds.
+􁁛  Test "Rejects truncated code with offset" passed after 0.001 seconds.
+􀢄  Test "Parses every top-level class in test.jar" recorded an issue at ParserTests.swift:23:6: Caught error: `/Users/alex/Developer/spacebound/test.jar` does not exist (need a .class file, directory, or .jar)
+􀢄  Test "Parses every class in test.jar, including nested jars" failed after 0.001 seconds with 1 issue.
+􁁛  Test "Rejects unknown opcodes with offset" passed after 0.001 seconds.
+􀢄  Test "Parses every top-level class in test.jar" failed after 0.001 seconds with 1 issue.
+􁁛  Suite "Opcode table" passed after 0.001 seconds.
+􁁛  Suite "Disassembler edge cases" passed after 0.001 seconds.
+􀢄  Suite "Class-file parsing" failed after 0.001 seconds with 2 issues.
+􀢄  Test run with 9 tests in 4 suites failed after 0.001 seconds with 2 issues.
+􀟈  Test run started.
+􀄵  Testing Library Version: 2503
+􀄵  Target Platform: arm64e-apple-macos14.0
+􀟈  Suite "SHA-256" started.
+􀟈  Suite "Object cache" started.
+􀟈  Test "Keys separate ambiguous part boundaries" started.
+􀟈  Test "NIST vectors" started.
+􀟈  Test "Incremental digest matches one-shot hex" started.
+􀟈  Test "Store, lookup, and fetch round-trip" started.
+􁁛  Test "NIST vectors" passed after 0.001 seconds.
+􁁛  Test "Incremental digest matches one-shot hex" passed after 0.001 seconds.
+􁁛  Test "Keys separate ambiguous part boundaries" passed after 0.001 seconds.
+􁁛  Suite "SHA-256" passed after 0.001 seconds.
+􁁛  Test "Store, lookup, and fetch round-trip" passed after 0.002 seconds.
+􁁛  Suite "Object cache" passed after 0.002 seconds.
+􁁛  Test run with 4 tests in 2 suites passed after 0.002 seconds.
+􀟈  Test run started.
+􀄵  Testing Library Version: 2503
+􀄵  Target Platform: arm64e-apple-macos14.0
+􀟈  Suite "Hierarchy and resolution" started.
+􀟈  Suite "Type dataflow" started.
+􀟈  Suite "Reachability" started.
+􀟈  Suite "Format closure" started.
+􀟈  Test "Join of incompatible primitive arrays falls back to Object" started.
+􀟈  Test "Virtual calls discover overrides in instantiated subclasses" started.
+􀟈  Test "Inherited methods resolve through the superclass" started.
+􀟈  Test "A reached interface keeps its superinterfaces" started.
+􀟈  Test "Virtual dispatch finds the override" started.
+􀟈  Test "Incompatible stack merge (int vs reference) fails" started.
+􀟈  Test "Interface calls resolve through the receiver hierarchy" started.
+􀟈  Test "Handler merges are lenient where normal joins are strict" started.
+􀟈  Test "Least upper bound of siblings is their common superclass" started.
+􀟈  Test "Join of two int paths verifies" started.
+􀟈  Test "Inconsistent stack depth at a join fails with offset" started.
+􀟈  Test "Static calls and instantiation pull in targets and clinits" started.
+􀟈  Test "Unknown classes resolve external" started.
+􀟈  Test "JDK 21+ List subtyping through SequencedCollection and immutable lists" started.
+􀟈  Test "invokedynamic is recorded, not followed" started.
+􀟈  Test "Subtyping through loaded and external links" started.
+􀟈  Test "%s keeps printString and drops printDateTime" started.
+􀟈  Test "invokespecial on an interface finds the superinterface default" started.
+􀟈  Test "aaload on a multi-dimensional array drops one dimension" started.
+􀟈  Test "jsr/ret are reported with offset" started.
+􀟈  Test "Exception handler enters with the catch type on the stack" started.
+􀟈  Test "Unknown conversion syntax disables suppression" started.
+􀟈  Test "Conflicting locals degrade to top instead of failing" started.
+􀟈  Test "Calls to unloaded classes are recorded external" started.
+􀟈  Test "A dead invoke is not enqueued and does not mark the owner external" started.
+􀟈  Test "%t keeps printDateTime and drops printString" started.
+􀟈  Test "A format parameter with no constant caller is not specialized" started.
+􀟈  Test "Unknown hierarchy assumes assignability; loaded stays strict" started.
+􀟈  Test "Join of unknown types is order-independent" started.
+􀟈  Test "outOfBoundsMessage constants survive the real bytecode" started.
+􀟈  Test "A parameter passed through String.format stays the caller's constant" started.
+􀟈  Test "Preconditions format strings are string conversions" started.
+􀟈  Test "long and double occupy two slots" started.
+􀟈  Test "Basic blocks split at branches with right successors" started.
+􁁛  Test "invokespecial on an interface finds the superinterface default" passed after 0.001 seconds.
+􁁛  Test "Least upper bound of siblings is their common superclass" passed after 0.001 seconds.
+􁁛  Test "Virtual dispatch finds the override" passed after 0.001 seconds.
+􁁛  Test "Inherited methods resolve through the superclass" passed after 0.001 seconds.
+􁁛  Test "Join of incompatible primitive arrays falls back to Object" passed after 0.001 seconds.
+􁁛  Test "Unknown classes resolve external" passed after 0.001 seconds.
+􁁛  Test "invokedynamic is recorded, not followed" passed after 0.001 seconds.
+􁁛  Test "Virtual calls discover overrides in instantiated subclasses" passed after 0.001 seconds.
+􁁛  Test "A reached interface keeps its superinterfaces" passed after 0.001 seconds.
+􁁛  Test "Calls to unloaded classes are recorded external" passed after 0.001 seconds.
+􁁛  Test "Subtyping through loaded and external links" passed after 0.001 seconds.
+􁁛  Test "Inconsistent stack depth at a join fails with offset" passed after 0.001 seconds.
+􁁛  Test "aaload on a multi-dimensional array drops one dimension" passed after 0.001 seconds.
+􁁛  Test "Handler merges are lenient where normal joins are strict" passed after 0.001 seconds.
+􁁛  Test "Interface calls resolve through the receiver hierarchy" passed after 0.001 seconds.
+􁁛  Test "Static calls and instantiation pull in targets and clinits" passed after 0.001 seconds.
+􁁛  Test "Join of two int paths verifies" passed after 0.001 seconds.
+􁁛  Test "Preconditions format strings are string conversions" passed after 0.001 seconds.
+􁁛  Test "%s keeps printString and drops printDateTime" passed after 0.001 seconds.
+􁁛  Test "A format parameter with no constant caller is not specialized" passed after 0.001 seconds.
+􁁛  Test "Exception handler enters with the catch type on the stack" passed after 0.001 seconds.
+􁁛  Test "A dead invoke is not enqueued and does not mark the owner external" passed after 0.001 seconds.
+􁁛  Test "Conflicting locals degrade to top instead of failing" passed after 0.001 seconds.
+􁁛  Test "Join of unknown types is order-independent" passed after 0.001 seconds.
+􁁛  Test "jsr/ret are reported with offset" passed after 0.001 seconds.
+􁁛  Test "Basic blocks split at branches with right successors" passed after 0.001 seconds.
+􁁛  Test "Unknown conversion syntax disables suppression" passed after 0.001 seconds.
+􁁛  Suite "Reachability" passed after 0.001 seconds.
+􁁛  Test "Unknown hierarchy assumes assignability; loaded stays strict" passed after 0.001 seconds.
+􁁛  Test "long and double occupy two slots" passed after 0.001 seconds.
+􁁛  Test "%t keeps printDateTime and drops printString" passed after 0.001 seconds.
+􁁛  Test "Incompatible stack merge (int vs reference) fails" passed after 0.001 seconds.
+􁁛  Suite "Type dataflow" passed after 0.001 seconds.
+􁁛  Test "A parameter passed through String.format stays the caller's constant" passed after 0.001 seconds.
+􁁛  Test "outOfBoundsMessage constants survive the real bytecode" passed after 0.031 seconds.
+􁁛  Test "JDK 21+ List subtyping through SequencedCollection and immutable lists" passed after 0.031 seconds.
+􁁛  Suite "Format closure" passed after 0.032 seconds.
+􁁛  Suite "Hierarchy and resolution" passed after 0.032 seconds.
+􁁛  Test run with 34 tests in 4 suites passed after 0.032 seconds.
+Note: Some test targets reported failures:
+  - DriverTests (Swift Testing)
+  - ClassFileTests (Swift Testing)
+       22.62 real        28.98 user         3.00 sys
+           566345728  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+              646333  page reclaims
+                7832  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   1  signals received
+                 663  voluntary context switches
+               40300  involuntary context switches
+            71806577  instructions retired
+            26249894  cycles elapsed
+             2392448  peak memory footprint
+ci_exit=1
+=== scripts/ci.sh end 2026-12-23T02:34:12Z ===

@@ -1,0 +1,8 @@
+CMD: /tmp/sb-audit-diff3/Uncaught.nojdk.native
+EXIT: 1
+SECONDS: 0.141
+TIMEOUT: False
+----- STDOUT -----
+----- STDERR -----
+Exception in thread "main" java.lang.RuntimeException: uncaught-main
+	at Uncaught.main(Uncaught.java:3)

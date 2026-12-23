@@ -1,0 +1,12 @@
+CMD: /Users/alex/.sdkman/candidates/java/21.0.11-oracle/bin/java -cp /tmp/sb-audit-diff/Arrays/r17 Arrays
+EXIT: 0
+SECONDS: 0.075
+TIMEOUT: False
+----- STDOUT -----
+len=3 a1=9
+s0=x s1=y
+m=2x3 v=7
+aioobe=Index 3 out of bounds for length 3
+npe-array=java.lang.NullPointerException
+astore=java.lang.ArrayStoreException
+----- STDERR -----

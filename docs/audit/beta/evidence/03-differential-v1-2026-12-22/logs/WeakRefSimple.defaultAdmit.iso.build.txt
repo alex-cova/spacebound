@@ -1,0 +1,9 @@
+CMD: /Users/alex/Developer/spacebound/.build/release/spacebound build -o /tmp/sb-audit-diff3/WeakRefSimple.defaultAdmit.native --main-class WeakRefSimple --jdk /Users/alex/.sdkman/candidates/java/21.0.11-oracle /tmp/sb-audit-diff3/WeakRefSimple
+EXIT: 1
+SECONDS: 0.335
+TIMEOUT: False
+----- STDOUT -----
+----- STDERR -----
+Error: WeakRefSimple.main([Ljava/lang/String;)V @42: cannot compile call to unloaded class java/lang/System
+java/lang/ref/Reference.<clinit>()V @30: cannot compile new java.lang.ref.Reference$1: no implementation
+java/lang/ref/Reference.<init>(Ljava/lang/Object;Ljava/lang/ref/ReferenceQueue;)V @14: cannot access field of unloaded class java/lang/ref/ReferenceQueue

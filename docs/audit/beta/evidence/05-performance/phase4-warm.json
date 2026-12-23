@@ -1,0 +1,43 @@
+{
+  "cache" : {
+    "dir" : "\/tmp\/sb-audit-perf\/p4cache",
+    "hits" : 4,
+    "misses" : 0
+  },
+  "clang" : "\/usr\/bin\/clang",
+  "clang_explicit" : false,
+  "clang_invocations" : 1,
+  "classes" : 2,
+  "classes_loaded" : 4,
+  "classes_parsed" : 4,
+  "codegen_modules_attempted" : 2,
+  "codegen_stopped_early" : false,
+  "diagnostics" : 0,
+  "dynamic_sites" : 0,
+  "external_classes" : 3,
+  "inventory" : "full",
+  "jdk_classes_compiled" : [
+
+  ],
+  "libs" : [
+
+  ],
+  "link_skipped" : false,
+  "linked" : true,
+  "main_class" : "Ops",
+  "methods_analyzed" : 0,
+  "methods_reachable" : 9,
+  "output" : "\/tmp\/sb-audit-perf\/p4w",
+  "runtime_abi_version" : 2,
+  "seconds" : {
+    "analyze" : 0.00012695789337158203,
+    "clang" : 0.0097620487213134766,
+    "codegen" : 0.0036189556121826172,
+    "link" : 0.072776913642883301,
+    "load" : 0.26833903789520264,
+    "reachability" : 8.8095664978027344e-05,
+    "total" : 0.35477304458618164
+  },
+  "spacebound_version" : "0.1.0",
+  "target" : "arm64-apple-darwin27.3.0"
+}

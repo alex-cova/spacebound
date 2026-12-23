@@ -1,0 +1,8 @@
+CMD: /Users/alex/.sdkman/candidates/java/21.0.11-oracle/bin/java -cp /tmp/sb-audit-diff3/ServerPortSimple ServerPortSimple
+EXIT: 0
+SECONDS: 0.035
+TIMEOUT: False
+----- STDOUT -----
+local=18081
+zeroPort=60260
+----- STDERR -----

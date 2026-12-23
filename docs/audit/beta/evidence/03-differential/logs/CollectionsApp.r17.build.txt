@@ -1,0 +1,7 @@
+CMD: /Users/alex/Developer/spacebound/.build/release/spacebound build -o /tmp/sb-audit-diff/CollectionsApp/CollectionsApp.native --main-class CollectionsApp --jdk /Users/alex/.sdkman/candidates/java/21.0.11-oracle /tmp/sb-audit-diff/CollectionsApp/r17
+EXIT: 1
+SECONDS: 0.421
+TIMEOUT: False
+----- STDOUT -----
+----- STDERR -----
+Error: CollectionsApp.main([Ljava/lang/String;)V @119: cannot compile call to unloaded class java/io/File

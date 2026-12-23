@@ -1,0 +1,11 @@
+CMD: /Users/alex/.sdkman/candidates/java/21.0.11-oracle/bin/javac --release 17 -d /tmp/sb-audit-diff/StringFormat/r17 /Users/alex/Developer/spacebound/docs/audit/beta/evidence/03-differential/src/StringFormat.java
+EXIT: 1
+SECONDS: 0.203
+TIMEOUT: False
+----- STDOUT -----
+----- STDERR -----
+/Users/alex/Developer/spacebound/docs/audit/beta/evidence/03-differential/src/StringFormat.java:6: error: reference to format is ambiguous
+            System.out.println("fmtnull=" + String.format(null, "x"));
+                                                  ^
+  both method format(String,Object...) in String and method format(Locale,String,Object...) in String match
+1 error

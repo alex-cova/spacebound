@@ -1,0 +1,10 @@
+CMD: /tmp/sb-audit-diff/UserMessage/UserMessage.native
+EXIT: 0
+SECONDS: 0.153
+TIMEOUT: False
+----- STDOUT -----
+msg=user-msg
+str=AppException: user-msg
+rt=rt-msg
+after-second firstMsg=first secondMsg=second
+----- STDERR -----

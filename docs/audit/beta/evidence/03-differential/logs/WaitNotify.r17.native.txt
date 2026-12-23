@@ -1,0 +1,8 @@
+CMD: /tmp/sb-audit-diff/WaitNotify/WaitNotify.native
+EXIT: 0
+SECONDS: 0.219
+TIMEOUT: False
+----- STDOUT -----
+waited
+done
+----- STDERR -----

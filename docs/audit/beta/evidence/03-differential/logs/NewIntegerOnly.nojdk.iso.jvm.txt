@@ -1,0 +1,10 @@
+CMD: /Users/alex/.sdkman/candidates/java/21.0.11-oracle/bin/java -cp /tmp/sb-audit-diff3/NewIntegerOnly NewIntegerOnly
+EXIT: 0
+SECONDS: 0.034
+TIMEOUT: False
+----- STDOUT -----
+valueOf=1
+new=1
+eq=true
+ident=false
+----- STDERR -----

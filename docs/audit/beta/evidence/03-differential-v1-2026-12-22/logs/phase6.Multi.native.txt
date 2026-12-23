@@ -1,0 +1,6 @@
+CMD: /tmp/sb-audit-diff2/phase6/Multi.native
+EXIT: 0
+SECONDS: 0.123
+TIMEOUT: False
+----- STDOUT -----
+----- STDERR -----

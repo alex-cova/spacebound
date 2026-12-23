@@ -1,0 +1,7 @@
+CMD: /tmp/sb-audit-diff2/malformed/dup.native
+EXIT: 0
+SECONDS: 0.127
+TIMEOUT: False
+----- STDOUT -----
+one
+----- STDERR -----

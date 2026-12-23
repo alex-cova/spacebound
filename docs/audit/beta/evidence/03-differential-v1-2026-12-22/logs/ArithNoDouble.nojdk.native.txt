@@ -1,0 +1,10 @@
+CMD: /tmp/sb-audit-diff2/ArithNoDouble/nojdk.native
+EXIT: -11
+SECONDS: 0.141
+TIMEOUT: False
+----- STDOUT -----
+overflow=-2147483648
+longOverflow=-9223372036854775808
+div0=java.lang.ArithmeticException:/ by zero
+mod0=java.lang.ArithmeticException:/ by zero
+----- STDERR -----

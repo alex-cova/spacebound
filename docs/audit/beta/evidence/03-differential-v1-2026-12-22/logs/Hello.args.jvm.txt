@@ -1,0 +1,8 @@
+CMD: /Users/alex/.sdkman/candidates/java/21.0.11-oracle/bin/java -cp /tmp/sb-audit-diff2/Hello/r17 Hello xyz
+EXIT: 0
+SECONDS: 0.024
+TIMEOUT: False
+----- STDOUT -----
+hello
+arg0=xyz
+----- STDERR -----

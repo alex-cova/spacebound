@@ -1,0 +1,1 @@
+Error: ValueOfOnly.main([Ljava/lang/String;)V @20: cannot compile call to unloaded class java/lang/Boolean

@@ -1,0 +1,11 @@
+CMD: /Users/alex/.sdkman/candidates/java/21.0.11-oracle/bin/java -cp /tmp/sb-audit-diff/ServerPort/r17 ServerPort
+EXIT: 0
+SECONDS: 0.044
+TIMEOUT: False
+----- STDOUT -----
+portPositive=true
+requestedZero=true
+connected=true
+clientPortMatch=true
+fixedPort=18080
+----- STDERR -----

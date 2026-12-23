@@ -1,0 +1,8 @@
+ok cold (misses=29)
+ok warm (hits=29, link-only clang)
+ok par (misses=29)
+ok par (identical objects to sequential run)
+ok par (exit 0)
+ok clean
+ok clean-again
+ok plain

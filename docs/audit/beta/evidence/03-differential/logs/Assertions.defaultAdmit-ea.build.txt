@@ -1,0 +1,6 @@
+CMD: /Users/alex/Developer/spacebound/.build/release/spacebound build -o /tmp/sb-audit-diff2/Assertions/defaultAdmit-ea.native --main-class Assertions --jdk /Users/alex/.sdkman/candidates/java/21.0.11-oracle /tmp/sb-audit-diff2/Assertions/r17
+EXIT: 0
+SECONDS: 0.753
+TIMEOUT: False
+----- STDOUT -----
+----- STDERR -----

@@ -1,0 +1,9 @@
+CMD: /Users/alex/Developer/spacebound/.build/release/spacebound build -o /tmp/sb-audit-diff/VolatilePub/VolatilePub.native --main-class VolatilePub --no-default-jdk --jdk /Users/alex/.sdkman/candidates/java/21.0.11-oracle /tmp/sb-audit-diff/VolatilePub/r17
+EXIT: 1
+SECONDS: 0.283
+TIMEOUT: False
+----- STDOUT -----
+----- STDERR -----
+Error: VolatilePub.<clinit>()V @1: volatile fields are outside the Beta subset
+VolatilePub.lambda$main$0()V @6: volatile fields are outside the Beta subset
+VolatilePub.lambda$main$1()V @0: volatile fields are outside the Beta subset

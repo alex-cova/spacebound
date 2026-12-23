@@ -1,0 +1,11 @@
+CMD: /tmp/sb-audit-diff/ServerPort/ServerPort.native
+EXIT: 0
+SECONDS: 0.152
+TIMEOUT: False
+----- STDOUT -----
+portPositive=true
+requestedZero=true
+connected=true
+clientPortMatch=true
+fixedPort=18080
+----- STDERR -----

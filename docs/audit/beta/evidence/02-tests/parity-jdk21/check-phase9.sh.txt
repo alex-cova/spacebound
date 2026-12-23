@@ -1,0 +1,37 @@
+JAVA_HOME=/Users/alex/.sdkman/candidates/java/21.0.11-oracle
+java version "21.0.11" 2026-04-21 LTS
+Java(TM) SE Runtime Environment (build 21.0.11+9-LTS-211)
+Java HotSpot(TM) 64-Bit Server VM (build 21.0.11+9-LTS-211, mixed mode, sharing)
+=== check-phase9.sh start 2026-12-23T02:35:55Z ===
+ok sbmeta (byte-identical)
+ok provenance (21.0.11+9-LTS-211, 6 classes)
+lib cold seconds 0.535
+lib repeat seconds 0.538
+ok archive symbols (add present, get and toString absent)
+ok parity (exit 0)
+ok app cold (jdk classes 0, misses 3, clang 4, seconds 0.698)
+ok app edit (archive reused, misses 1, clang 2)
+ok app warm (clang 0, link skipped, seconds 0.426)
+FAIL get-root (exit 1)
+Error: spacebound: --jdk did not contain admitted class java/util/Formatter$FormatSpecifierParser (looked in jmods/java.base.jmod)
+PHASE 9 FAILED
+        5.35 real         4.28 user         1.05 sys
+           135331840  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+              248237  page reclaims
+                5567  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   6  signals received
+                 485  voluntary context switches
+               44700  involuntary context switches
+           149727885  instructions retired
+            81504757  cycles elapsed
+             1950032  peak memory footprint
+check-phase9.sh_exit=1
+=== check-phase9.sh end 2026-12-23T02:36:00Z ===

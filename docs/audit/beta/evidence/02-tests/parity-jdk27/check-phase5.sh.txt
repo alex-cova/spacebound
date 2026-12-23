@@ -1,0 +1,48 @@
+JAVA_HOME=/Users/alex/.sdkman/candidates/java/27.0.1.0+10-amzn
+openjdk version "27.0.1" 2026-10-20
+OpenJDK Runtime Environment Corretto-27.0.1.0.10 (build 27.0.1+10-FR)
+OpenJDK 64-Bit Server VM Corretto-27.0.1.0.10 (build 27.0.1+10-FR, mixed mode, sharing)
+=== check-phase5.sh start 2026-12-23T02:36:34Z ===
+ok main (exit 0)
+ok floatnope (exit 0)
+ok floatops (exit 0)
+ok pop2 (exit 0)
+ok arrayclone (exit 0)
+ok sbhooks (exit 0)
+ok errhooks (exit 0)
+ok simplename (exit 0)
+ok ifacecast (exit 0)
+ok lambdahooks (exit 0)
+ok identityhashhooks (exit 0)
+ok systempropertyhooks (exit 0)
+ok threadhooks (exit 0)
+ok asserthook (exit 0)
+ok mathhooks (exit 0)
+ok defaultmethod (exit 0)
+ok seqhooks (exit 0)
+ok latin1 (exit 0)
+ok sbwide (exit 0)
+ok latin1wide (spacebound only)
+ok accesshook (spacebound only)
+ok callerhook (spacebound only)
+ok multi2d (exit 0)
+       31.37 real        24.48 user         7.13 sys
+           175964160  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+             1455182  page reclaims
+               48119  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                  12  signals received
+                 997  voluntary context switches
+              138490  involuntary context switches
+           352341746  instructions retired
+           334542252  cycles elapsed
+             1900880  peak memory footprint
+check-phase5.sh_exit=0
+=== check-phase5.sh end 2026-12-23T02:37:05Z ===

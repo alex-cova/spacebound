@@ -1,0 +1,7 @@
+CMD: /Users/alex/Developer/spacebound/.build/release/spacebound build -o /tmp/sb-audit-diff2/admitlog.native --main-class Hello --admit java.util.logging.Logger --jdk /Users/alex/.sdkman/candidates/java/21.0.11-oracle --no-default-jdk /tmp/sb-audit-diff2/Hello/r17
+EXIT: 1
+SECONDS: 0.286
+TIMEOUT: False
+----- STDOUT -----
+----- STDERR -----
+Error: spacebound: --jdk did not contain admitted class java/util/logging/Logger (looked in jmods/java.base.jmod)

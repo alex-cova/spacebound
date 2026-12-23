@@ -1,0 +1,10 @@
+CMD: /tmp/sb-audit-diff/Suppressed/Suppressed.native
+EXIT: 0
+SECONDS: 0.159
+TIMEOUT: False
+----- STDOUT -----
+count=1
+supp=extra
+null-npe
+self-iae
+----- STDERR -----

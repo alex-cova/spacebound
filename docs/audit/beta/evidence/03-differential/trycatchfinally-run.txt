@@ -1,0 +1,14 @@
+=== JVM ===
+ok=tokf
+fail=tcf
+npe
+finally-npe
+jvm_exit=0
+=== build ===
+build_exit=0
+=== native ===
+ok=tokf
+fail=tcf
+npe
+finally-npe
+native_exit=0

@@ -1,0 +1,9 @@
+CMD: /tmp/sb-audit-diff2/StringFormat/defaultAdmit.native
+EXIT: 0
+SECONDS: 0.109
+TIMEOUT: False
+----- STDOUT -----
+fmt=%s
+fmt2=%s-%d
+fmt-npe
+----- STDERR -----

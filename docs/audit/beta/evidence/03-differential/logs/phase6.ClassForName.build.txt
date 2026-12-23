@@ -1,0 +1,6 @@
+CMD: /Users/alex/Developer/spacebound/.build/release/spacebound build -o /tmp/sb-audit-diff2/phase6/ClassForName.native --main-class ClassForName --no-default-jdk /tmp/sb-audit-diff2/phase6
+EXIT: 0
+SECONDS: 0.558
+TIMEOUT: False
+----- STDOUT -----
+----- STDERR -----

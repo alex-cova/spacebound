@@ -1,0 +1,42 @@
+Hello: MATCH jvm_exit=0 build=0 native=0
+Hello.release21: MATCH
+Hello.release25: MATCH
+Hello.defaultAdmit.jdk21: MATCH
+Hello.defaultAdmit.temurin25: build=1
+Arith: REJECTED jvm_exit=0 build=1 native=None
+Arrays: MATCH jvm_exit=0 build=0 native=0
+Switches: MATCH jvm_exit=0 build=0 native=0
+Recursion: MISMATCH jvm_exit=0 build=0 native=-11
+Oop: MATCH jvm_exit=0 build=0 native=0
+Clinit: MATCH jvm_exit=0 build=0 native=0
+Exceptions: REJECTED jvm_exit=1 build=1 native=None
+Modern: MISMATCH jvm_exit=0 build=0 native=-6
+SyncRace: STDOUT_DIFF jvm_exit=0 build=0 native=0
+VolatilePub: REJECTED jvm_exit=0 build=1 native=None
+WorkerThread: JAVAC_FAIL
+WaitNotify: REJECTED jvm_exit=0 build=1 native=None
+SystemErr: REJECTED jvm_exit=0 build=1 native=None
+Assertions: STDOUT_DIFF jvm_exit=0 build=0 native=0
+Interrupt: REJECTED jvm_exit=0 build=1 native=None
+CloseSide: MATCH jvm_exit=0 build=0 native=0
+StreamWalk: REJECTED jvm_exit=0 build=1 native=None
+ConcatNull: STDOUT_DIFF jvm_exit=0 build=0 native=0
+UserMessage: REJECTED jvm_exit=0 build=1 native=None
+Suppressed: REJECTED jvm_exit=0 build=1 native=None
+StringFormat: JAVAC_FAIL
+ByteStore: MATCH jvm_exit=0 build=0 native=0
+NewInteger: REJECTED jvm_exit=0 build=1 native=None
+InstanceofClass: MATCH jvm_exit=0 build=0 native=0
+VirtualBuiltin: JAVAC_FAIL
+AtomicCas: MISMATCH jvm_exit=0 build=0 native=1
+WeakRef: REJECTED jvm_exit=0 build=1 native=None
+ServerPort: REJECTED jvm_exit=0 build=1 native=None
+BufLong: REJECTED jvm_exit=0 build=1 native=None
+ObjectsEq: REJECTED jvm_exit=0 build=1 native=None
+StringValueOf: MATCH jvm_exit=0 build=0 native=0
+StaticClinit: MATCH jvm_exit=0 build=0 native=0
+CollectionsApp: REJECTED jvm_exit=0 build=1 native=None
+MethodHandleLdc: REJECTED jvm_exit=0 build=1 native=None
+AltMeta: REJECTED jvm_exit=0 build=1 native=None
+MhInvoke: REJECTED jvm_exit=0 build=1 native=None
+SUMMARY {"MATCH": 13, "REJECTED": 19, "MISMATCH": 3, "STDOUT_DIFF": 3, "JAVAC_FAIL": 3}

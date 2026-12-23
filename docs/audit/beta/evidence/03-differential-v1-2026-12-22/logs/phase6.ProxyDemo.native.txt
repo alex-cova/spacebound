@@ -1,0 +1,7 @@
+CMD: /tmp/sb-audit-diff2/phase6/ProxyDemo.native
+EXIT: 0
+SECONDS: 0.107
+TIMEOUT: False
+----- STDOUT -----
+hi-bob
+----- STDERR -----

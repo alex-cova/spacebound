@@ -1,0 +1,15 @@
+CMD: /Users/alex/.sdkman/candidates/java/21.0.11-oracle/bin/java -cp /tmp/sb-audit-diff/Clinit/r17 Clinit
+EXIT: 0
+SECONDS: 0.027
+TIMEOUT: False
+----- STDOUT -----
+before B
+A.clinit
+B.clinit
+B.w=2
+A.get
+A.get=1
+Fail.boom
+first=java.lang.ExceptionInInitializerError
+second=java.lang.NoClassDefFoundError
+----- STDERR -----

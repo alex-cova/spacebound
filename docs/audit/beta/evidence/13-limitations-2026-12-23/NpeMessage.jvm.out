@@ -1,0 +1,3 @@
+msg=Cannot invoke "String.length()" because "<local1>" is null
+aioobe=Index 2 out of bounds for length 1
+div=/ by zero

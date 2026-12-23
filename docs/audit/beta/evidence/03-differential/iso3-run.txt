@@ -1,0 +1,25 @@
+=== IntValueOf ===
+jvm_exit=0
+build_exit=1
+Error: IntValueOf.main([Ljava/lang/String;)V @29: cannot compile call to unloaded class java/lang/Integer
+=== PrintThird ===
+jvm_exit=0
+build_exit=0
+native_exit=0
+JVM:
+0.33333334
+NATIVE:
+0.333333343
+JVMERR:
+NATERR:
+=== PrintThirdD ===
+jvm_exit=0
+build_exit=0
+native_exit=0
+JVM:
+0.3333333333333333
+NATIVE:
+0.33333333333333331
+JVMERR:
+NATERR:
+=== features IoSuite snippet already compiled in features.jar; confirm File.delete path ===

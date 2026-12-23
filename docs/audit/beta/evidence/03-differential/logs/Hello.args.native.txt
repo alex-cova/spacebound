@@ -1,0 +1,8 @@
+CMD: /tmp/sb-audit-diff2/Hello/args.native xyz
+EXIT: 0
+SECONDS: 0.003
+TIMEOUT: False
+----- STDOUT -----
+hello
+arg0=xyz
+----- STDERR -----

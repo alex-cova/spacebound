@@ -1,0 +1,13 @@
+CMD: /Users/alex/.sdkman/candidates/java/21.0.11-oracle/bin/java -cp /tmp/sb-audit-diff2/ObjectsEqLit/r17 ObjectsEqLit
+EXIT: 0
+SECONDS: 0.038
+TIMEOUT: False
+----- STDOUT -----
+bothNull=true
+oneNull=false
+eq=true
+neq=false
+newEq=true
+newIdent=false
+litIdent=false
+----- STDERR -----

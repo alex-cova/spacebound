@@ -1,0 +1,12 @@
+CMD: /Users/alex/.sdkman/candidates/java/21.0.11-oracle/bin/javac --release 17 -d /tmp/sb-audit-diff/VirtualBuiltin/r17 /Users/alex/Developer/spacebound/docs/audit/beta/evidence/03-differential/src/VirtualBuiltin.java
+EXIT: 1
+SECONDS: 0.208
+TIMEOUT: False
+----- STDOUT -----
+----- STDERR -----
+/Users/alex/Developer/spacebound/docs/audit/beta/evidence/03-differential/src/VirtualBuiltin.java:15: error: bad operand types for binary operator '>'
+            System.out.println("virt=" + o.toString().length() > 0);
+                                                               ^
+  first type:  String
+  second type: int
+1 error

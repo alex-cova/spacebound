@@ -1,0 +1,6 @@
+CMD: /Users/alex/Developer/spacebound/.build/release/spacebound build -o /tmp/sb-audit-diff3/PrintDouble.nojdk.native --main-class PrintDouble --no-default-jdk --jdk /Users/alex/.sdkman/candidates/java/21.0.11-oracle /tmp/sb-audit-diff3/PrintDouble
+EXIT: 0
+SECONDS: 0.557
+TIMEOUT: False
+----- STDOUT -----
+----- STDERR -----

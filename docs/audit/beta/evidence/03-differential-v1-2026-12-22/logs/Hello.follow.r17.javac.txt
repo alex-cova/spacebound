@@ -1,0 +1,6 @@
+CMD: /Users/alex/.sdkman/candidates/java/21.0.11-oracle/bin/javac --release 17 -d /tmp/sb-audit-diff2/Hello/r17 /Users/alex/Developer/spacebound/docs/audit/beta/evidence/03-differential/src/Hello.java
+EXIT: 0
+SECONDS: 0.224
+TIMEOUT: False
+----- STDOUT -----
+----- STDERR -----

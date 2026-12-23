@@ -1,0 +1,60 @@
+JAVA_HOME=/Users/alex/.sdkman/candidates/java/21.0.11-oracle
+java version "21.0.11" 2026-04-21 LTS
+Java(TM) SE Runtime Environment (build 21.0.11+9-LTS-211)
+Java HotSpot(TM) 64-Bit Server VM (build 21.0.11+9-LTS-211, mixed mode, sharing)
+=== check-phase5.sh start 2026-12-23T02:35:10Z ===
+ok main (exit 0)
+ok floatnope (exit 0)
+ok floatops (exit 0)
+ok pop2 (exit 0)
+ok arrayclone (exit 0)
+ok sbhooks (exit 0)
+ok errhooks (exit 0)
+ok simplename (exit 0)
+ok ifacecast (exit 0)
+ok lambdahooks (exit 0)
+ok identityhashhooks (exit 0)
+ok systempropertyhooks (exit 0)
+ok threadhooks (exit 0)
+ok asserthook (exit 0)
+ok mathhooks (exit 0)
+ok defaultmethod (exit 0)
+ok seqhooks (exit 0)
+ok latin1 (exit 0)
+ok sbwide (exit 0)
+fixtures/phase5/access/AccessHook.java:4: error: cannot find symbol
+        String s = ((jdk.internal.access.JavaLangAccess) null).uncheckedNewStringWithLatin1Bytes(b);
+                                                              ^
+  symbol:   method uncheckedNewStringWithLatin1Bytes(byte[])
+  location: interface JavaLangAccess
+fixtures/phase5/access/AccessHook.java:9: error: cannot find symbol
+            ((jdk.internal.access.JavaLangAccess) null).uncheckedPutCharUTF16(new byte[] {65}, 0, 'A');
+                                                       ^
+  symbol:   method uncheckedPutCharUTF16(byte[],int,char)
+  location: interface JavaLangAccess
+fixtures/phase5/access/AccessHook.java:15: error: cannot find symbol
+            ((jdk.internal.access.JavaLangAccess) null).uncheckedGetUTF16Char(new byte[] {65}, 0);
+                                                       ^
+  symbol:   method uncheckedGetUTF16Char(byte[],int)
+  location: interface JavaLangAccess
+3 errors
+       22.12 real        14.06 user         4.98 sys
+           156401664  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+              999647  page reclaims
+               33023  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                  14  signals received
+                2013  voluntary context switches
+               99276  involuntary context switches
+           286476504  instructions retired
+           235472199  cycles elapsed
+             1917264  peak memory footprint
+check-phase5.sh_exit=1
+=== check-phase5.sh end 2026-12-23T02:35:32Z ===

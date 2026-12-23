@@ -1,0 +1,7 @@
+CMD: /tmp/sb-audit-diff/Hello/Hello.native
+EXIT: 0
+SECONDS: 0.152
+TIMEOUT: False
+----- STDOUT -----
+hello
+----- STDERR -----

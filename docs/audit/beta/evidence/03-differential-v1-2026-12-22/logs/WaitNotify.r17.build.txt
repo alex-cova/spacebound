@@ -1,0 +1,8 @@
+CMD: /Users/alex/Developer/spacebound/.build/release/spacebound build -o /tmp/sb-audit-diff/WaitNotify/WaitNotify.native --main-class WaitNotify --no-default-jdk --jdk /Users/alex/.sdkman/candidates/java/21.0.11-oracle /tmp/sb-audit-diff/WaitNotify/r17
+EXIT: 1
+SECONDS: 0.28
+TIMEOUT: False
+----- STDOUT -----
+----- STDERR -----
+Error: WaitNotify.lambda$main$0()V @18: cannot compile call to unloaded class java/lang/Object
+WaitNotify.main([Ljava/lang/String;)V @20: cannot compile call to unloaded class java/lang/Thread

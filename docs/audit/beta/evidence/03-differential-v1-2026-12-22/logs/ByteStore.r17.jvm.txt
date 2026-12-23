@@ -1,0 +1,12 @@
+CMD: /Users/alex/.sdkman/candidates/java/21.0.11-oracle/bin/java -cp /tmp/sb-audit-diff/ByteStore/r17 ByteStore
+EXIT: 0
+SECONDS: 0.025
+TIMEOUT: False
+----- STDOUT -----
+cast256=0
+castVar=0
+255=-1
+m1=-1
+char=0
+short=0
+----- STDERR -----

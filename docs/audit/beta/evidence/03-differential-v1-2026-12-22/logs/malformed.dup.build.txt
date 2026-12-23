@@ -1,0 +1,9 @@
+CMD: /Users/alex/Developer/spacebound/.build/release/spacebound build -o /tmp/sb-audit-diff2/malformed/dup.native --main-class Dup --no-default-jdk -v /tmp/sb-audit-diff2/malformed/dup1 /tmp/sb-audit-diff2/malformed/dup2
+EXIT: 0
+SECONDS: 0.555
+TIMEOUT: False
+----- STDOUT -----
+spacebound: compile Dup (1 methods)
+spacebound: linked /tmp/sb-audit-diff2/malformed/dup.native (1 methods, 1 classes)
+----- STDERR -----
+spacebound: duplicate class Dup in /private/tmp/sb-audit-diff2/malformed/dup2/Dup.class, keeping the first

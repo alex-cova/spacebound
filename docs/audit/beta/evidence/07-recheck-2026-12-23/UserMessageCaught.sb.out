@@ -1,0 +1,4 @@
+msg=user-msg
+cls=AppEx
+rt=rt-msg
+after firstMsg=first secondMsg=second

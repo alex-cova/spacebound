@@ -1,0 +1,11 @@
+CMD: /tmp/sb-audit-diff/InstanceofClass/InstanceofClass.native
+EXIT: 0
+SECONDS: 0.101
+TIMEOUT: False
+----- STDOUT -----
+objInstClass=false
+clsInstClass=true
+getClass=java.lang.Object
+className=java.lang.Object
+cast=java.lang.Object
+----- STDERR -----

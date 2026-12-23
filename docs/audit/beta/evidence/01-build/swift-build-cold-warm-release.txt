@@ -1,0 +1,788 @@
+=== copy preexisting debug binary ===
+451e07b17de2ba19a7ab5912204e4e9be8532e708a48151cd0f3eb3ac2e3edc3  docs/audit/beta/evidence/01-build/spacebound-debug-preexisting
+451e07b17de2ba19a7ab5912204e4e9be8532e708a48151cd0f3eb3ac2e3edc3  .build/debug/spacebound
+
+=== swift package clean start 2026-12-23T02:32:07Z ===
+clean_exit=0
+
+=== COLD swift build (debug) start 2026-12-23T02:32:07Z ===
+Building for debugging...
+[Pre-planning 1 / 400]
+[Planning deferred tasks]
+[103 / 190]
+[115 / 202] Library
+[128 / 203] Cache
+[148 / 294]
+[165 / 340]
+[178 / 340]
+[180 / 340]
+[192 / 340]
+[201 / 340]
+[215 / 340]
+[220 / 340]
+[224 / 340]
+[227 / 340]
+[248 / 340] Cache
+[261 / 340] ZIPFoundation-product
+[263 / 340] ArgumentParser
+[287 / 340] ZIPFoundation
+[292 / 341] ArgumentParser
+[294 / 354]
+[307 / 354] ClassFile
+[315 / 356] ClassFile
+[329 / 368] SpaceboundTestSupport
+[335 / 368] Analysis
+/Users/alex/Developer/spacebound/Sources/Analysis/Dataflow.swift:729:13: warning: initialization of immutable value 'owner' was never used; consider replacing with assignment to '_' or removing it [#NoUsage]
+727 |             throw fail("\(insn.opcode.mnemonic) of non-field constant")
+728 |         }
+729 |         let owner = try classFile.pool.className(at: ownerIndex, source: source)
+    |             `- warning: initialization of immutable value 'owner' was never used; consider replacing with assignment to '_' or removing it [#NoUsage]
+730 |         let (_, descriptor) = try classFile.pool.nameAndType(at: natIndex, source: source)
+731 |         let fieldType = try fieldDescriptorType(
+
+/Users/alex/Developer/spacebound/Sources/Analysis/Dataflow.swift:733:13: warning: initialization of immutable value 'isStatic' was never used; consider replacing with assignment to '_' or removing it [#NoUsage]
+731 |         let fieldType = try fieldDescriptorType(
+732 |             descriptor, context: context, offset: offset)
+733 |         let isStatic = insn.opcode == .getstatic || insn.opcode == .putstatic
+    |             `- warning: initialization of immutable value 'isStatic' was never used; consider replacing with assignment to '_' or removing it [#NoUsage]
+734 |         switch insn.opcode {
+735 |         case .getstatic:
+
+[#NoUsage]: <https://docs.swift.org/compiler/documentation/diagnostics/no-usage>
+[344 / 369] Analysis
+/Users/alex/Developer/spacebound/Sources/Analysis/Dataflow.swift:729:13: warning: initialization of immutable value 'owner' was never used; consider replacing with assignment to '_' or removing it [#NoUsage]
+727 |             throw fail("\(insn.opcode.mnemonic) of non-field constant")
+728 |         }
+729 |         let owner = try classFile.pool.className(at: ownerIndex, source: source)
+    |             `- warning: initialization of immutable value 'owner' was never used; consider replacing with assignment to '_' or removing it [#NoUsage]
+730 |         let (_, descriptor) = try classFile.pool.nameAndType(at: natIndex, source: source)
+731 |         let fieldType = try fieldDescriptorType(
+
+/Users/alex/Developer/spacebound/Sources/Analysis/Dataflow.swift:733:13: warning: initialization of immutable value 'isStatic' was never used; consider replacing with assignment to '_' or removing it [#NoUsage]
+731 |         let fieldType = try fieldDescriptorType(
+732 |             descriptor, context: context, offset: offset)
+733 |         let isStatic = insn.opcode == .getstatic || insn.opcode == .putstatic
+    |             `- warning: initialization of immutable value 'isStatic' was never used; consider replacing with assignment to '_' or removing it [#NoUsage]
+734 |         switch insn.opcode {
+735 |         case .getstatic:
+
+[#NoUsage]: <https://docs.swift.org/compiler/documentation/diagnostics/no-usage>
+[346 / 369] Codegen
+[349 / 372] Codegen
+/Users/alex/Developer/spacebound/Sources/Codegen/Codegen.swift:2036:27: warning: case is already handled by previous patterns; consider removing it
+2034 |         case .goto_, .gotoW:
+2035 |             emit("  br label %L\(branchTarget(insn))")
+2036 |         case .jsr, .jsrW, .ret:
+     |                           `- warning: case is already handled by previous patterns; consider removing it
+2037 |             throw fail("subroutines (\(insn.opcode.mnemonic)) are not supported")
+2038 |         case .tableswitch, .lookupswitch:
+[356 / 373] Driver
+[368 / 385] Driver
+/Users/alex/Developer/spacebound/Sources/Driver/Build.swift:641:9: warning: initialization of immutable value 'totalSeconds' was never used; consider replacing with assignment to '_' or removing it [#NoUsage]
+639 |         allClasses[name] != nil && (name.hasPrefix("java/") || name.hasPrefix("jdk/"))
+640 |     }.sorted()
+641 |     let totalSeconds = Date().timeIntervalSince(started)
+    |         `- warning: initialization of immutable value 'totalSeconds' was never used; consider replacing with assignment to '_' or removing it [#NoUsage]
+642 |     if request.verbose {
+643 |         print("spacebound: linked \(request.output) (\(reachability.methods.count) methods, \(byClass.count) classes)")
+
+/Users/alex/Developer/spacebound/Sources/Driver/Build.swift:433:17: warning: will never be executed
+431 |                 codegenDiagnostics.append(error)
+432 |             } catch {
+433 |                 throw try failKeepingTemp(error)
+    |                 |         `- note: a call to a never-returning function
+    |                 `- warning: will never be executed
+434 |             }
+435 |         } else {
+
+/Users/alex/Developer/spacebound/Sources/Driver/Build.swift:446:21: warning: will never be executed
+444 |                         llURL: llURL, oURL: oURL))
+445 |                 } catch {
+446 |                     throw try failKeepingTemp(BuildError.io("cannot write \(llURL.path): \(error)"))
+    |                     |         `- note: a call to a never-returning function
+    |                     `- warning: will never be executed
+447 |                 }
+448 |             }
+
+/Users/alex/Developer/spacebound/Sources/Driver/Build.swift:495:9: warning: will never be executed
+493 |         }
+494 |     } catch {
+495 |         throw try failKeepingTemp(error)
+    |         |         `- note: a call to a never-returning function
+    |         `- warning: will never be executed
+496 |     }
+497 |     var objectFiles: [String] = []
+
+/Users/alex/Developer/spacebound/Sources/Driver/Build.swift:540:9: warning: will never be executed
+538 |         }
+539 |     } catch {
+540 |         throw try failKeepingTemp(error)
+    |         |         `- note: a call to a never-returning function
+    |         `- warning: will never be executed
+541 |     }
+542 |     let mainMangled = mangleMethod(className: mainBinaryName, name: "main", descriptor: "([Ljava/lang/String;)V")
+
+/Users/alex/Developer/spacebound/Sources/Driver/Build.swift:564:9: warning: will never be executed
+562 |         }
+563 |     } catch {
+564 |         throw try failKeepingTemp(error)
+    |         |         `- note: a call to a never-returning function
+    |         `- warning: will never be executed
+565 |     }
+566 |     let clangSeconds = Date().timeIntervalSince(clangStarted)
+
+/Users/alex/Developer/spacebound/Sources/Driver/Build.swift:617:13: warning: will never be executed
+615 |             clangInvocations += 1
+616 |         } catch {
+617 |             throw try failKeepingTemp(error)
+    |             |         `- note: a call to a never-returning function
+    |             `- warning: will never be executed
+618 |         }
+619 |         do {
+
+/Users/alex/Developer/spacebound/Sources/Driver/Build.swift:625:13: warning: will never be executed
+623 |             try FileManager.default.moveItem(atPath: tmpOut, toPath: request.output)
+624 |         } catch {
+625 |             throw try failKeepingTemp(BuildError.io("cannot publish \(request.output): \(error)"))
+    |             |         `- note: a call to a never-returning function
+    |             `- warning: will never be executed
+626 |         }
+627 |         if let stampURL {
+
+/Users/alex/Developer/spacebound/Sources/Driver/Lib.swift:423:9: warning: will never be executed
+421 |         base = URL(fileURLWithPath: first).deletingPathExtension().lastPathComponent
+422 |     } else {
+423 |         throw try failKeepingTemp(BuildError.io("spacebound: need --name when the library has no class inputs"))
+    |         |         `- note: a call to a never-returning function
+    |         `- warning: will never be executed
+424 |     }
+425 |     let archiveURL = URL(fileURLWithPath: base + ".a")
+
+/Users/alex/Developer/spacebound/Sources/Driver/Lib.swift:350:17: warning: will never be executed
+348 |                 continue
+349 |             } catch {
+350 |                 throw try failKeepingTemp(error)
+    |                 |         `- note: a call to a never-returning function
+    |                 `- warning: will never be executed
+351 |             }
+352 |         } else {
+
+/Users/alex/Developer/spacebound/Sources/Driver/Lib.swift:370:13: warning: will never be executed
+368 |             try module.write(to: llURL, atomically: true, encoding: .utf8)
+369 |         } catch {
+370 |             throw try failKeepingTemp(BuildError.io("cannot write \(llURL.path): \(error)"))
+    |             |         `- note: a call to a never-returning function
+    |             `- warning: will never be executed
+371 |         }
+372 |         pending.append(PendingLibModule(
+
+/Users/alex/Developer/spacebound/Sources/Driver/Lib.swift:407:9: warning: will never be executed
+405 |         }
+406 |     } catch {
+407 |         throw try failKeepingTemp(error)
+    |         |         `- note: a call to a never-returning function
+    |         `- warning: will never be executed
+408 |     }
+409 |     var objectFiles: [String] = []
+
+/Users/alex/Developer/spacebound/Sources/Driver/Lib.swift:436:9: warning: will never be executed
+434 |         archiveSha256 = SHA256.hex([UInt8](try Data(contentsOf: archiveURL)))
+435 |     } catch {
+436 |         throw try failKeepingTemp(error)
+    |         |         `- note: a call to a never-returning function
+    |         `- warning: will never be executed
+437 |     }
+438 | 
+
+/Users/alex/Developer/spacebound/Sources/Driver/Lib.swift:474:9: warning: will never be executed
+472 |         try encoder.encode(meta).write(to: metaURL, options: .atomic)
+473 |     } catch {
+474 |         throw try failKeepingTemp(BuildError.io("cannot write \(metaURL.path): \(error)"))
+    |         |         `- note: a call to a never-returning function
+    |         `- warning: will never be executed
+475 |     }
+476 |     if request.verbose {
+
+/Users/alex/Developer/spacebound/Sources/Driver/Lib.swift:494:13: warning: will never be executed
+492 |             try data.write(to: URL(fileURLWithPath: statsPath), options: .atomic)
+493 |         } catch {
+494 |             throw try failKeepingTemp(BuildError.io("cannot write stats JSON: \(error)"))
+    |             |         `- note: a call to a never-returning function
+    |             `- warning: will never be executed
+495 |         }
+496 |     }
+
+[#NoUsage]: <https://docs.swift.org/compiler/documentation/diagnostics/no-usage>
+/Users/alex/Developer/spacebound/Sources/Driver/Lib.swift:423:9: warning: will never be executed
+421 |         base = URL(fileURLWithPath: first).deletingPathExtension().lastPathComponent
+422 |     } else {
+423 |         throw try failKeepingTemp(BuildError.io("spacebound: need --name when the library has no class inputs"))
+    |         |         `- note: a call to a never-returning function
+    |         `- warning: will never be executed
+424 |     }
+425 |     let archiveURL = URL(fileURLWithPath: base + ".a")
+
+/Users/alex/Developer/spacebound/Sources/Driver/Lib.swift:350:17: warning: will never be executed
+348 |                 continue
+349 |             } catch {
+350 |                 throw try failKeepingTemp(error)
+    |                 |         `- note: a call to a never-returning function
+    |                 `- warning: will never be executed
+351 |             }
+352 |         } else {
+
+/Users/alex/Developer/spacebound/Sources/Driver/Lib.swift:370:13: warning: will never be executed
+368 |             try module.write(to: llURL, atomically: true, encoding: .utf8)
+369 |         } catch {
+370 |             throw try failKeepingTemp(BuildError.io("cannot write \(llURL.path): \(error)"))
+    |             |         `- note: a call to a never-returning function
+    |             `- warning: will never be executed
+371 |         }
+372 |         pending.append(PendingLibModule(
+
+/Users/alex/Developer/spacebound/Sources/Driver/Lib.swift:407:9: warning: will never be executed
+405 |         }
+406 |     } catch {
+407 |         throw try failKeepingTemp(error)
+    |         |         `- note: a call to a never-returning function
+    |         `- warning: will never be executed
+408 |     }
+409 |     var objectFiles: [String] = []
+
+/Users/alex/Developer/spacebound/Sources/Driver/Lib.swift:436:9: warning: will never be executed
+434 |         archiveSha256 = SHA256.hex([UInt8](try Data(contentsOf: archiveURL)))
+435 |     } catch {
+436 |         throw try failKeepingTemp(error)
+    |         |         `- note: a call to a never-returning function
+    |         `- warning: will never be executed
+437 |     }
+438 | 
+
+/Users/alex/Developer/spacebound/Sources/Driver/Lib.swift:474:9: warning: will never be executed
+472 |         try encoder.encode(meta).write(to: metaURL, options: .atomic)
+473 |     } catch {
+474 |         throw try failKeepingTemp(BuildError.io("cannot write \(metaURL.path): \(error)"))
+    |         |         `- note: a call to a never-returning function
+    |         `- warning: will never be executed
+475 |     }
+476 |     if request.verbose {
+
+/Users/alex/Developer/spacebound/Sources/Driver/Lib.swift:494:13: warning: will never be executed
+492 |             try data.write(to: URL(fileURLWithPath: statsPath), options: .atomic)
+493 |         } catch {
+494 |             throw try failKeepingTemp(BuildError.io("cannot write stats JSON: \(error)"))
+    |             |         `- note: a call to a never-returning function
+    |             `- warning: will never be executed
+495 |         }
+496 |     }
+/Users/alex/Developer/spacebound/Sources/Driver/Build.swift:641:9: warning: initialization of immutable value 'totalSeconds' was never used; consider replacing with assignment to '_' or removing it [#NoUsage]
+639 |         allClasses[name] != nil && (name.hasPrefix("java/") || name.hasPrefix("jdk/"))
+640 |     }.sorted()
+641 |     let totalSeconds = Date().timeIntervalSince(started)
+    |         `- warning: initialization of immutable value 'totalSeconds' was never used; consider replacing with assignment to '_' or removing it [#NoUsage]
+642 |     if request.verbose {
+643 |         print("spacebound: linked \(request.output) (\(reachability.methods.count) methods, \(byClass.count) classes)")
+
+/Users/alex/Developer/spacebound/Sources/Driver/Build.swift:808:30: warning: 'init(url:accessMode:preferredEncoding:)' is deprecated: Please use the throwing initializer. [#DeprecatedDeclaration]
+806 | 
+807 | private func readManifestEntry(jar: String, key: String) -> String? {
+808 |     guard let archive = try? Archive(url: URL(fileURLWithPath: jar), accessMode: .read),
+    |                              `- warning: 'init(url:accessMode:preferredEncoding:)' is deprecated: Please use the throwing initializer. [#DeprecatedDeclaration]
+809 |         let entry = archive["META-INF/MANIFEST.MF"]
+810 |     else {
+
+/Users/alex/Developer/spacebound/Sources/Driver/Build.swift:808:25: warning: no calls to throwing functions occur within 'try' expression [#UnnecessaryEffectMarker]
+806 | 
+807 | private func readManifestEntry(jar: String, key: String) -> String? {
+808 |     guard let archive = try? Archive(url: URL(fileURLWithPath: jar), accessMode: .read),
+    |                         `- warning: no calls to throwing functions occur within 'try' expression [#UnnecessaryEffectMarker]
+809 |         let entry = archive["META-INF/MANIFEST.MF"]
+810 |     else {
+
+/Users/alex/Developer/spacebound/Sources/Driver/Build.swift:433:17: warning: will never be executed
+431 |                 codegenDiagnostics.append(error)
+432 |             } catch {
+433 |                 throw try failKeepingTemp(error)
+    |                 |         `- note: a call to a never-returning function
+    |                 `- warning: will never be executed
+434 |             }
+435 |         } else {
+
+/Users/alex/Developer/spacebound/Sources/Driver/Build.swift:446:21: warning: will never be executed
+444 |                         llURL: llURL, oURL: oURL))
+445 |                 } catch {
+446 |                     throw try failKeepingTemp(BuildError.io("cannot write \(llURL.path): \(error)"))
+    |                     |         `- note: a call to a never-returning function
+    |                     `- warning: will never be executed
+447 |                 }
+448 |             }
+
+/Users/alex/Developer/spacebound/Sources/Driver/Build.swift:495:9: warning: will never be executed
+493 |         }
+494 |     } catch {
+495 |         throw try failKeepingTemp(error)
+    |         |         `- note: a call to a never-returning function
+    |         `- warning: will never be executed
+496 |     }
+497 |     var objectFiles: [String] = []
+
+/Users/alex/Developer/spacebound/Sources/Driver/Build.swift:540:9: warning: will never be executed
+538 |         }
+539 |     } catch {
+540 |         throw try failKeepingTemp(error)
+    |         |         `- note: a call to a never-returning function
+    |         `- warning: will never be executed
+541 |     }
+542 |     let mainMangled = mangleMethod(className: mainBinaryName, name: "main", descriptor: "([Ljava/lang/String;)V")
+
+/Users/alex/Developer/spacebound/Sources/Driver/Build.swift:564:9: warning: will never be executed
+562 |         }
+563 |     } catch {
+564 |         throw try failKeepingTemp(error)
+    |         |         `- note: a call to a never-returning function
+    |         `- warning: will never be executed
+565 |     }
+566 |     let clangSeconds = Date().timeIntervalSince(clangStarted)
+
+/Users/alex/Developer/spacebound/Sources/Driver/Build.swift:617:13: warning: will never be executed
+615 |             clangInvocations += 1
+616 |         } catch {
+617 |             throw try failKeepingTemp(error)
+    |             |         `- note: a call to a never-returning function
+    |             `- warning: will never be executed
+618 |         }
+619 |         do {
+
+/Users/alex/Developer/spacebound/Sources/Driver/Build.swift:625:13: warning: will never be executed
+623 |             try FileManager.default.moveItem(atPath: tmpOut, toPath: request.output)
+624 |         } catch {
+625 |             throw try failKeepingTemp(BuildError.io("cannot publish \(request.output): \(error)"))
+    |             |         `- note: a call to a never-returning function
+    |             `- warning: will never be executed
+626 |         }
+627 |         if let stampURL {
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[#NoUsage]: <https://docs.swift.org/compiler/documentation/diagnostics/no-usage>
+[#UnnecessaryEffectMarker]: <https://docs.swift.org/compiler/documentation/diagnostics/unnecessary-effect-marker>
+[378 / 386] spacebound-product
+[381 / 389] spacebound-product
+[382 / 389] spacebound-product
+/Users/alex/Developer/spacebound/Sources/Codegen/Codegen.swift:2036:27: warning: case is already handled by previous patterns; consider removing it
+2034 |         case .goto_, .gotoW:
+2035 |             emit("  br label %L\(branchTarget(insn))")
+2036 |         case .jsr, .jsrW, .ret:
+     |                           `- warning: case is already handled by previous patterns; consider removing it
+2037 |             throw fail("subroutines (\(insn.opcode.mnemonic)) are not supported")
+2038 |         case .tableswitch, .lookupswitch:
+
+/Users/alex/Developer/spacebound/Sources/Codegen/Codegen.swift:4519:14: warning: literal value is already handled by previous pattern; consider removing it
+4499 |         case "java/lang/Class":
+4500 |             return "@spacebound_Class_class"
+4501 |         case "java/lang/Void":
+     |              `- note: first occurrence of identical literal pattern is here
+4502 |             return "@spacebound_Void_class"
+4503 |         case "java/lang/reflect/Method":
+     :
+4517 |         case "java/lang/Comparable":
+4518 |             return "@spacebound_Comparable_class"
+4519 |         case "java/lang/Void":
+     |              `- warning: literal value is already handled by previous pattern; consider removing it
+4520 |             return "@spacebound_Void_class"
+4521 |         case "java/util/List":
+[383 / 389] Codegen
+[387 / 389] spacebound-product
+Build complete! (7.41 sec)
+        8.52 real        35.14 user        11.40 sys
+           640335872  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+             1767580  page reclaims
+               34075  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                 731  voluntary context switches
+              197805  involuntary context switches
+         54581294837  instructions retired
+         22031757028  cycles elapsed
+           426018520  peak memory footprint
+cold_debug_exit=0
+=== COLD swift build end 2026-12-23T02:32:16Z ===
+-rwxr-xr-x@ 1 alex  staff  7006368 Dec 22 20:32:15 2026 .build/debug/spacebound
+451e07b17de2ba19a7ab5912204e4e9be8532e708a48151cd0f3eb3ac2e3edc3  .build/debug/spacebound
+451e07b17de2ba19a7ab5912204e4e9be8532e708a48151cd0f3eb3ac2e3edc3  docs/audit/beta/evidence/01-build/spacebound-debug-preexisting
+
+=== WARM swift build (debug) start 2026-12-23T02:32:16Z ===
+Building for debugging...
+[1 / 3]
+Build complete! (0.27 sec)
+        0.84 real         0.67 user         0.27 sys
+           135692288  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+               43004  page reclaims
+                 646  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                 113  voluntary context switches
+                2993  involuntary context switches
+          9900480119  instructions retired
+          2853032060  cycles elapsed
+            68617152  peak memory footprint
+warm_debug_exit=0
+=== WARM swift build end 2026-12-23T02:32:16Z ===
+
+=== COLD swift build -c release start 2026-12-23T02:32:16Z ===
+Building for production...
+[Pre-planning 1 / 400]
+[Planning deferred tasks]
+[86 / 161]
+[98 / 171] Library
+[104 / 171] ZIPFoundation
+[124 / 241]
+[138 / 241]
+[143 / 241] ArgumentParserToolInfo
+[159 / 242]
+[168 / 255]
+[181 / 255]
+[185 / 255]
+[191 / 255]
+[194 / 255]
+[197 / 255] Cache
+[203 / 255] ZIPFoundation
+[210 / 256] ClassFile
+[214 / 259] ClassFile
+[222 / 261] SpaceboundTestSupport
+[226 / 263] ArgumentParser
+[232 / 263] SpaceboundTestSupport
+[238 / 263] Analysis
+/Users/alex/Developer/spacebound/Sources/Analysis/Dataflow.swift:729:13: warning: initialization of immutable value 'owner' was never used; consider replacing with assignment to '_' or removing it [#NoUsage]
+727 |             throw fail("\(insn.opcode.mnemonic) of non-field constant")
+728 |         }
+729 |         let owner = try classFile.pool.className(at: ownerIndex, source: source)
+    |             `- warning: initialization of immutable value 'owner' was never used; consider replacing with assignment to '_' or removing it [#NoUsage]
+730 |         let (_, descriptor) = try classFile.pool.nameAndType(at: natIndex, source: source)
+731 |         let fieldType = try fieldDescriptorType(
+
+/Users/alex/Developer/spacebound/Sources/Analysis/Dataflow.swift:733:13: warning: initialization of immutable value 'isStatic' was never used; consider replacing with assignment to '_' or removing it [#NoUsage]
+731 |         let fieldType = try fieldDescriptorType(
+732 |             descriptor, context: context, offset: offset)
+733 |         let isStatic = insn.opcode == .getstatic || insn.opcode == .putstatic
+    |             `- warning: initialization of immutable value 'isStatic' was never used; consider replacing with assignment to '_' or removing it [#NoUsage]
+734 |         switch insn.opcode {
+735 |         case .getstatic:
+
+[#NoUsage]: <https://docs.swift.org/compiler/documentation/diagnostics/no-usage>
+[245 / 264] Codegen
+/Users/alex/Developer/spacebound/Sources/Codegen/Codegen.swift:2036:27: warning: case is already handled by previous patterns; consider removing it
+2034 |         case .goto_, .gotoW:
+2035 |             emit("  br label %L\(branchTarget(insn))")
+2036 |         case .jsr, .jsrW, .ret:
+     |                           `- warning: case is already handled by previous patterns; consider removing it
+2037 |             throw fail("subroutines (\(insn.opcode.mnemonic)) are not supported")
+2038 |         case .tableswitch, .lookupswitch:
+
+/Users/alex/Developer/spacebound/Sources/Codegen/Codegen.swift:4519:14: warning: literal value is already handled by previous pattern; consider removing it
+4499 |         case "java/lang/Class":
+4500 |             return "@spacebound_Class_class"
+4501 |         case "java/lang/Void":
+     |              `- note: first occurrence of identical literal pattern is here
+4502 |             return "@spacebound_Void_class"
+4503 |         case "java/lang/reflect/Method":
+     :
+4517 |         case "java/lang/Comparable":
+4518 |             return "@spacebound_Comparable_class"
+4519 |         case "java/lang/Void":
+     |              `- warning: literal value is already handled by previous pattern; consider remo[247 / 265] Codegen
+ving it
+4520 |             return "@spacebound_Void_class"
+4521 |         case "java/util/List":
+[254 / 266] Driver
+/Users/alex/Developer/spacebound/Sources/Driver/Build.swift:641:9: warning: initialization of immutable value 'totalSeconds' was never used; consider replacing with assignment to '_' or removing it [#NoUsage]
+639 |         allClasses[name] != nil && (name.hasPrefix("java/") || name.hasPrefix("jdk/"))
+640 |     }.sorted()
+641 |     let totalSeconds = Date().timeIntervalSince(started)
+    |         `- warning: initialization of immutable value 'totalSeconds' was never used; consider replacing with assignment to '_' or removing it [#NoUsage]
+642 |     if request.verbose {
+643 |         print("spacebound: linked \(request.output) (\(reachability.methods.count) methods, \(byClass.count) classes)")
+
+/Users/alex/Developer/spacebound/Sources/Driver/Build.swift:808:30: warning: 'init(url:accessMode:preferredEncoding:)' is deprecated: Please use the throwing initializer. [#DeprecatedDeclaration]
+806 | 
+807 | private func readManifestEntry(jar: String, key: String) -> String? {
+808 |     guard let archive = try? Archive(url: URL(fileURLWithPath: jar), accessMode: .read),
+    |                              `- warning: 'init(url:accessMode:preferredEncoding:)' is deprecated: Please use the throwing initializer. [#DeprecatedDeclaration]
+809 |         let entry = archive["META-INF/MANIFEST.MF"]
+810 |     else {
+
+/Users/alex/Developer/spacebound/Sources/Driver/Build.swift:808:25: warning: no calls to throwing functions occur within 'try' expression [#UnnecessaryEffectMarker]
+806 | 
+807 | private func readManifestEntry(jar: String, key: String) -> String? {
+808 |     guard let archive = try? Archive(url: URL(fileURLWithPath: jar), accessMode: .read),
+    |                         `- warning: no calls to throwing functions occur within 'try' expression [#UnnecessaryEffectMarker]
+809 |         let entry = archive["META-INF/MANIFEST.MF"]
+810 |     else {
+
+/Users/alex/Developer/spacebound/Sources/Driver/Build.swift:433:17: warning: will never be executed
+431 |                 codegenDiagnostics.append(error)
+432 |             } catch {
+433 |                 throw try failKeepingTemp(error)
+    |                 |         `- note: a call to a never-returning function
+    |                 `- warning: will never be executed
+434 |             }
+435 |         } else {
+
+/Users/alex/Developer/spacebound/Sources/Driver/Build.swift:446:21: warning: will never be executed
+444 |                         llURL: llURL, oURL: oURL))
+445 |                 } catch {
+446 |                     throw try failKeepingTemp(BuildError.io("cannot write \(llURL.path): \(error)"))
+    |                     |         `- note: a call to a never-returning function
+    |                     `- warning: will never be executed
+447 |                 }
+448 |             }
+
+/Users/alex/Developer/spacebound/Sources/Driver/Build.swift:495:9: warning: will never be executed
+493 |         }
+494 |     } catch {
+495 |         throw try failKeepingTemp(error)
+    |         |         `- note: a call to a never-returning function
+    |         `- warning: will never be executed
+496 |     }
+497 |     var objectFiles: [String] = []
+
+/Users/alex/Developer/spacebound/Sources/Driver/Build.swift:540:9: warning: will never be executed
+538 |         }
+539 |     } catch {
+540 |         throw try failKeepingTemp(error)
+    |         |         `- note: a call to a never-returning function
+    |         `- warning: will never be executed
+541 |     }
+542 |     let mainMangled = mangleMethod(className: mainBinaryName, name: "main", descriptor: "([Ljava/lang/String;)V")
+
+/Users/alex/Developer/spacebound/Sources/Driver/Build.swift:564:9: warning: will never be executed
+562 |         }
+563 |     } catch {
+564 |         throw try failKeepingTemp(error)
+    |         |         `- note: a call to a never-returning function
+    |         `- warning: will never be executed
+565 |     }
+566 |     let clangSeconds = Date().timeIntervalSince(clangStarted)
+
+/Users/alex/Developer/spacebound/Sources/Driver/Build.swift:617:13: warning: will never be executed
+615 |             clangInvocations += 1
+616 |         } catch {
+617 |             throw try failKeepingTemp(error)
+    |             |         `- note: a call to a never-returning function
+    |             `- warning: will never be executed
+618 |         }
+619 |         do {
+
+/Users/alex/Developer/spacebound/Sources/Driver/Build.swift:625:13: warning: will never be executed
+623 |             try FileManager.default.moveItem(atPath: tmpOut, toPath: request.output)
+624 |         } catch {
+625 |             throw try failKeepingTemp(BuildError.io("cannot publish \(request.output): \(error)"))
+    |             |         `- note: a call to a never-returning function
+    |             `- warning: will never be executed
+626 |         }
+627 |         if let stampURL {
+
+/Users/alex/Developer/spacebound/Sources/Driver/Lib.swift:423:9: warning: will never be executed
+421 |         base = URL(fileURLWithPath: first).deletingPathExtension().lastPathComponent
+422 |     } else {
+423 |         throw try failKeepingTemp(BuildError.io("spacebound: need --name when the library has no class inputs"))
+    |         |         `- note: a call to a never-returning function
+    |         `- warning: will never be executed
+424 |     }
+425 |     let archiveURL = URL(fileURLWithPath: base + ".a")
+
+/Users/alex/Developer/spacebound/Sources/Driver/Lib.swift:350:17: warning: will never be executed
+348 |                 continue
+349 |             } catch {
+350 |                 throw try failKeepingTemp(error)
+    |                 |         `- note: a call to a never-returning function
+    |                 `- warning: will never be executed
+351 |             }
+352 |         } else {
+
+/Users/alex/Developer/spacebound/Sources/Driver/Lib.swift:370:13: warning: will never be executed
+368 |             try module.write(to: llURL, atomically: true, encoding: .utf8)
+369 |         } catch {
+370 |             throw try failKeepingTemp(BuildError.io("cannot write \(llURL.path): \(error)"))
+    |             |         `- note: a call to a never-returning function
+    |             `- warning: will never be executed
+371 |         }
+372 |         pending.append(PendingLibModule(
+
+/Users/alex/Developer/spacebound/Sources/Driver/Lib.swift:407:9: warning: will never be executed
+405 |         }
+406 |     } catch {
+407 |         throw try failKeepingTemp(error)
+    |         |         `- note: a call to a never-returning function
+    |         `- warning: will never be executed
+408 |     }
+409 |     var objectFiles: [String] = []
+
+/Users/alex/Developer/spacebound/Sources/Driver/Lib.swift:436:9: warning: will never be executed
+434 |         archiveSha256 = SHA256.hex([UInt8](try Data(contentsOf: archiveURL)))
+435 |     } catch {
+436 |         throw try failKeepingTemp(error)
+    |         |         `- note: a call to a never-returning function
+    |         `- warning: will never be executed
+437 |     }
+438 | 
+
+/Users/alex/Developer/spacebound/Sources/Driver/Lib.swift:474:9: warning: will never be executed
+472 |         try encoder.encode(meta).write(to: metaURL, options: .atomic)
+473 |     } catch {
+474 |         throw try failKeepingTemp(BuildError.io("cannot write \(metaURL.path): \(error)"))
+    |         |         `- note: a call to a never-returning function
+    |         `- warning: will never be executed
+475 |     }
+476 |     if request.verbose {
+
+/Users/alex/Developer/spacebound/Sources/Driver/Lib.swift:494:13: warning: will never be executed
+492 |             try data.write(to: URL(fileURLWithPath: statsPath), options: .atomic)
+493 |         } catch {
+494 |             throw try failKeepingTemp(BuildError.io("cannot write stats JSON: \(error)"))
+    |             |         `- note: a call to a never-returning function
+    |             `- warning: will never be executed
+495 |         }
+496 |     }
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[#NoUsage]: <https://docs.swift.org/compiler/documentation/diagnostics/no-usage>
+[#UnnecessaryEffectMarker]: <https://docs.swift.org/compiler/documentation/diagnostics/unnecessary-effect-marker>
+[256 / 267] Driver
+[263 / 268] spacebound-product
+[265 / 269] spacebound-product
+[267 / 269] spacebound-product
+[268 / 269] spacebound-product
+Build complete! (26.49 sec)
+       27.05 real        44.71 user         3.62 sys
+           625917952  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+              818062  page reclaims
+               16889  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                 293  voluntary context switches
+               55656  involuntary context switches
+         49787867808  instructions retired
+         19444618422  cycles elapsed
+           370558440  peak memory footprint
+cold_release_exit=0
+=== COLD release end 2026-12-23T02:32:44Z ===
+-rwxr-xr-x@ 1 alex  staff  4287816 Dec 22 20:32:43 2026 .build/release/spacebound
+d210895f4e8d647814657d3ecce13a358cde52111af489f3af919910dfa3dd8b  .build/release/spacebound
+
+=== WARM swift build -c release start 2026-12-23T02:32:44Z ===
+Building for production...
+[1 / 5]
+Build complete! (0.25 sec)
+        0.82 real         0.67 user         0.27 sys
+           134545408  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+               42910  page reclaims
+                 645  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                 113  voluntary context switches
+                3020  involuntary context switches
+          9898907988  instructions retired
+          2850677116  cycles elapsed
+            67486704  peak memory footprint
+warm_release_exit=0
+=== WARM release end 2026-12-23T02:32:44Z ===
+
+=== release version ===
+spacebound 0.1.0
+runtime ABI version: 2
+swift: swift-driver version: 1.168.6 Apple Swift version 6.4.4 (swiftlang-6.4.4.3.6 clang-2100.5.3.3)
+clang: /usr/bin/clang
+clang version: Apple clang version 21.0.0 (clang-2100.5.3.3)
+target: arm64-apple-darwin27.3.0
+version_exit=0
+
+=== release --help ===
+OVERVIEW: Ahead-of-time JVM bytecode to native compiler.
+
+USAGE: spacebound <subcommand>
+
+OPTIONS:
+  -h, --help              Show help information.
+
+SUBCOMMANDS:
+  build                   Compile a JAR or class directory to a native
+                          executable.
+  lib                     Precompile a JAR or class directory to an archive +
+                          .sbmeta.
+  jdk-inventory           Inventory every class and method in a pinned
+                          OpenJDK's JMODs.
+  clean                   Remove cached compilation artifacts.
+  dump                    Dump class-file contents (small javap equivalent).
+  version                 Print Spacebound and toolchain versions.
+
+  See 'spacebound help <subcommand>' for detailed help.
+help_exit=0
+
+=== release build --help ===
+OVERVIEW: Compile a JAR or class directory to a native executable.
+
+USAGE: spacebound build [<options>] [<inputs> ...]
+
+ARGUMENTS:
+  <inputs>                JAR file(s) or class directorie(s) to compile.
+
+OPTIONS:
+  -o, --output <output>   Output executable path. (default: a.out)
+  --main-class <main-class>
+                          Entry point class (default: manifest Main-Class).
+  --lib <lib>             Precompiled library metadata (.sbmeta). May repeat.
+  --cache-dir <cache-dir> Compilation cache directory.
+  -j, --jobs <jobs>       Maximum parallel Clang jobs.
+  -v, --verbose           Verbose progress.
+  --stats-json <stats-json>
+                          Write build stats JSON to this file.
+  --inventory <inventory> Diagnostic sweep: full (default) or fail-fast.
+                          (default: full)
+  --jdk <jdk>             JAVA_HOME of the pinned OpenJDK for --admit and
+                          default JDK slices.
+  --admit <admit>         Extra class to compile from java.base (binary or
+                          dotted). May repeat.
+  --no-default-jdk        Do not admit the built-in OpenJDK slice (e.g.
+                          java.util.ArrayList) on this build.
+  --clang <clang>         Path to the Clang binary (default: first clang on
+                          PATH).
+  -h, --help              Show help information.
+
+build_help_exit=0
+
+=== debug version after clean rebuild ===
+spacebound 0.1.0
+runtime ABI version: 2
+swift: swift-driver version: 1.168.6 Apple Swift version 6.4.4 (swiftlang-6.4.4.3.6 clang-2100.5.3.3)
+clang: /usr/bin/clang
+clang version: Apple clang version 21.0.0 (clang-2100.5.3.3)
+target: arm64-apple-darwin27.3.0
+debug_version_exit=0

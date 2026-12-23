@@ -1,0 +1,7 @@
+CMD: /Users/alex/Developer/spacebound/.build/release/spacebound build -o /tmp/sb-audit-diff/ObjectsEq/ObjectsEq.native --main-class ObjectsEq --no-default-jdk --jdk /Users/alex/.sdkman/candidates/java/21.0.11-oracle /tmp/sb-audit-diff/ObjectsEq/r17
+EXIT: 1
+SECONDS: 0.278
+TIMEOUT: False
+----- STDOUT -----
+----- STDERR -----
+Error: ObjectsEq.main([Ljava/lang/String;)V @38: use literals or concatenation instead of new String

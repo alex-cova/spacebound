@@ -1,0 +1,10 @@
+CMD: /tmp/sb-audit-diff2/phase6/NullCheck.native
+EXIT: 0
+SECONDS: 0.119
+TIMEOUT: False
+----- STDOUT -----
+1
+0
+1
+0
+----- STDERR -----

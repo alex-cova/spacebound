@@ -1,0 +1,8 @@
+CMD: /tmp/sb-audit-diff2/phase6/JdkStatics.native
+EXIT: 0
+SECONDS: 0.174
+TIMEOUT: False
+----- STDOUT -----
+java.lang.Void
+empty-singleton
+----- STDERR -----

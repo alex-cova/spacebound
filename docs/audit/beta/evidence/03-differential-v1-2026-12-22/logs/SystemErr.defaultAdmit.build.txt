@@ -1,0 +1,7 @@
+CMD: /Users/alex/Developer/spacebound/.build/release/spacebound build -o /tmp/sb-audit-diff2/SystemErr/defaultAdmit.native --main-class SystemErr --jdk /Users/alex/.sdkman/candidates/java/21.0.11-oracle /tmp/sb-audit-diff2/SystemErr/r17
+EXIT: 1
+SECONDS: 0.329
+TIMEOUT: False
+----- STDOUT -----
+----- STDERR -----
+Error: SystemErr.main([Ljava/lang/String;)V @21: cannot compile call to unloaded class java/io/PrintStream

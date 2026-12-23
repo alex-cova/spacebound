@@ -1,0 +1,13 @@
+CMD: /tmp/sb-audit-diff/Modern/Modern.native
+EXIT: 0
+SECONDS: 0.161
+TIMEOUT: False
+----- STDOUT -----
+rec=Point[x=2, y=3] x=2 eq=true
+enum=GREEN ord=1
+sw=c2
+sw2=s3
+lam=5
+mref=8
+concat=a1q
+----- STDERR -----

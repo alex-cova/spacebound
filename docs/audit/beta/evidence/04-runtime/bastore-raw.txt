@@ -1,0 +1,11 @@
+=== patch BastoreInspect i2b -> nop to store 256 without narrowing ===
+i2b_bastore_idx 371
+patched
+=== JVM patched ===
+0
+jvm_exit=0
+build_exit=0
+256
+native_exit=0
+=== ConcatFloat crash binary ===
+-rwxr-xr-x@ 1 alex  wheel  146688 Dec 22 20:42 /tmp/sb-audit-diff4/ConcatFloat.native

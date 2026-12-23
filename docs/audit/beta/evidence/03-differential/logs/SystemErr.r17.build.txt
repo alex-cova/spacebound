@@ -1,0 +1,6 @@
+CMD: /Users/alex/Developer/spacebound/.build/release/spacebound build -o /tmp/sb-audit-diff/SystemErr/SystemErr.native --main-class SystemErr --no-default-jdk --jdk /Users/alex/.sdkman/candidates/java/21.0.11-oracle /tmp/sb-audit-diff/SystemErr/r17
+EXIT: 0
+SECONDS: 1.047
+TIMEOUT: False
+----- STDOUT -----
+----- STDERR -----

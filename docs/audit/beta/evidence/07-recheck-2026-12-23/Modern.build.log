@@ -1,0 +1,5 @@
+Error: Modern$Circle: records are outside the Beta subset
+Modern$Point: records are outside the Beta subset
+Modern$Shape: sealed classes are outside the Beta subset
+Modern$Square: records are outside the Beta subset
+Modern.area(LModern$Shape;)Ljava/lang/String; @11: pattern switch is outside the Beta subset

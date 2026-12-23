@@ -1,0 +1,2 @@
+Error: Interrupt.lambda$main$0()V @32: Thread.isInterrupted is outside the Beta subset
+Interrupt.main([Ljava/lang/String;)V @24: Thread.interrupt is outside the Beta subset

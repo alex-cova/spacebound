@@ -1,0 +1,33 @@
+JAVA_HOME=/Users/alex/.sdkman/candidates/java/21.0.11-oracle
+java version "21.0.11" 2026-04-21 LTS
+Java(TM) SE Runtime Environment (build 21.0.11+9-LTS-211)
+Java HotSpot(TM) 64-Bit Server VM (build 21.0.11+9-LTS-211, mixed mode, sharing)
+=== check-jdk-inventory.sh start 2026-12-23T02:36:03Z ===
+ok missing --jdk exits 2
+ok --module without --probe exits 2
+ok unknown --module rejected
+ok classify 21.0.11+9-LTS-211 modules=69 classes=27925 methods=233635 concrete=213542 not_attempted=213542 java.base_classes=7498
+ok identity  Darwin abi=2 target=arm64-apple-darwin27.3.0
+probing smallest module: jdk.xml.dom
+ok probe jdk.xml.dom compiled=1 blocked=0 groups=0 (other modules unchanged)
+JDK INVENTORY PASSED
+       17.52 real        16.26 user         0.66 sys
+          1636794368  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+              194754  page reclaims
+                1698  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   1  signals received
+                 285  voluntary context switches
+                7178  involuntary context switches
+            66484668  instructions retired
+            41185009  cycles elapsed
+             1802576  peak memory footprint
+check-jdk-inventory.sh_exit=0
+=== check-jdk-inventory.sh end 2026-12-23T02:36:20Z ===

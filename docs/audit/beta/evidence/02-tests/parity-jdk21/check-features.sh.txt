@@ -1,0 +1,50 @@
+JAVA_HOME=/Users/alex/.sdkman/candidates/java/21.0.11-oracle
+java version "21.0.11" 2026-04-21 LTS
+Java(TM) SE Runtime Environment (build 21.0.11+9-LTS-211)
+Java HotSpot(TM) 64-Bit Server VM (build 21.0.11+9-LTS-211, mixed mode, sharing)
+=== check-features.sh start 2026-12-23T02:36:01Z ===
+fixtures/features/src/feature/PrimitivesSuite.java:32: warning: [strictfp] as of release 17, all floating-point expressions are evaluated strictly and 'strictfp' is not required
+    static strictfp double strict() {
+                           ^
+1 warning
+wrote /Users/alex/Developer/spacebound/features.jar (70 entries)
+FAIL features: spacebound build failed
+Error: java/lang/Object.wait(J)V @0: cannot compile call to unloaded class jdk/internal/misc/Blocker
+java/lang/Thread.<clinit>()V @0: cannot compile call to java/lang/Thread.registerNatives()V: no implementation
+java/lang/Thread.<init>(Ljava/lang/ThreadGroup;Ljava/lang/String;ILjava/lang/Runnable;JLjava/security/AccessControlContext;)V @53: cannot compile new java.lang.Thread$FieldHolder: no implementation
+java/lang/Thread.checkAccess()V @0: cannot compile call to unloaded class java/lang/System
+java/lang/Thread.contextClassLoader(Ljava/lang/Thread;)Ljava/lang/ClassLoader; @0: cannot compile call to unloaded class java/lang/System
+java/lang/Thread.genThreadName()Ljava/lang/String; @13: cannot compile call to unloaded class java/lang/Thread$ThreadNumbering
+java/lang/Thread.getAndClearInterrupt()Z @14: cannot compile call to java/lang/Thread.clearInterruptEvent()V: no implementation
+java/lang/Thread.getPriority()I @13: cannot access field of unloaded class java/lang/Thread$FieldHolder
+java/lang/Thread.getThreadGroup()Ljava/lang/ThreadGroup; @26: cannot access field of unloaded class java/lang/Thread$FieldHolder
+java/lang/Thread.isCCLOverridden(Ljava/lang/Class;)Z @8: cannot access field of unloaded class java/lang/Thread$Caches
+java/lang/Thread.isDaemon()Z @13: cannot access field of unloaded class java/lang/Thread$FieldHolder
+java/lang/Thread.isTerminated()Z @4: cannot access field of unloaded class java/lang/Thread$State
+java/lang/Thread.join(J)V @44: cannot compile call to unloaded class java/util/concurrent/TimeUnit
+java/lang/Thread.run()V @4: cannot access field of unloaded class java/lang/Thread$FieldHolder
+java/lang/Thread.runWith(Ljava/lang/Object;Ljava/lang/Runnable;)V @1: cannot compile call to java/lang/Thread.ensureMaterializedForStackWalk(Ljava/lang/Object;)V: no implementation
+java/lang/Thread.threadState()Ljava/lang/Thread$State; @4: cannot access field of unloaded class java/lang/Thread$FieldHolder
+java/lang/Thread.toString()Ljava/lang/String; @73: cannot compile call to unloaded class java/lang/ThreadGroup
+java/lang/Thread.virtualThreadGroup()Ljava/lang/ThreadGroup; @0: cannot access field of unloaded class java/lang/Thread$Constants
+java/lang/ThreadLocal.createInheritedMap(Ljava/lang/ThreadLocal$ThreadLocalMap;)Ljava/lang/ThreadLocal$ThreadLocalMap; @0: cannot compile new java.lang.ThreadLocal$ThreadLocalMap: no implementation
+        2.35 real         2.93 user         0.66 sys
+           197836800  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+               89302  page reclaims
+                1028  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   2  messages sent
+                   2  messages received
+                   6  signals received
+                 394  voluntary context switches
+               34711  involuntary context switches
+            43576187  instructions retired
+            25416138  cycles elapsed
+             1687888  peak memory footprint
+check-features.sh_exit=1
+=== check-features.sh end 2026-12-23T02:36:03Z ===

@@ -1,0 +1,10 @@
+CMD: /tmp/sb-audit-diff2/phase6/EnumProbe.native
+EXIT: 0
+SECONDS: 0.116
+TIMEOUT: False
+----- STDOUT -----
+MERCURY
+2
+same-instance
+valueof-ok
+----- STDERR -----

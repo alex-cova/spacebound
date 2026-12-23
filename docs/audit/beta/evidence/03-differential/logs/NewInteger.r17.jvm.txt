@@ -1,0 +1,9 @@
+CMD: /Users/alex/.sdkman/candidates/java/21.0.11-oracle/bin/java -cp /tmp/sb-audit-diff/NewInteger/r17 NewInteger
+EXIT: 0
+SECONDS: 0.039
+TIMEOUT: False
+----- STDOUT -----
+valueOf=1 eq=true
+new=1 eqVal=true ident=false
+new127=127 cache=false
+----- STDERR -----

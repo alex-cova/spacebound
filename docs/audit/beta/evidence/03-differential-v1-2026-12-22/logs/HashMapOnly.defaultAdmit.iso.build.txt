@@ -1,0 +1,14 @@
+CMD: /Users/alex/Developer/spacebound/.build/release/spacebound build -o /tmp/sb-audit-diff3/HashMapOnly.defaultAdmit.native --main-class HashMapOnly --jdk /Users/alex/.sdkman/candidates/java/21.0.11-oracle /tmp/sb-audit-diff3/HashMapOnly
+EXIT: 1
+SECONDS: 0.34
+TIMEOUT: False
+----- STDOUT -----
+----- STDERR -----
+Error: java/util/HashMap.entrySet()Ljava/util/Set; @10: cannot compile new java.util.HashMap$EntrySet: no implementation
+java/util/HashMap.get(Ljava/lang/Object;)Ljava/lang/Object; @15: cannot access field of unloaded class java/util/HashMap$Node
+java/util/HashMap.getNode(Ljava/lang/Object;)Ljava/util/HashMap$Node; @37: cannot access field of unloaded class java/util/HashMap$Node
+java/util/HashMap.newNode(ILjava/lang/Object;Ljava/lang/Object;Ljava/util/HashMap$Node;)Ljava/util/HashMap$Node; @0: cannot compile new java.util.HashMap$Node: no implementation
+java/util/HashMap.putVal(ILjava/lang/Object;Ljava/lang/Object;ZZ)Ljava/lang/Object; @65: cannot access field of unloaded class java/util/HashMap$Node
+java/util/HashMap.replacementTreeNode(Ljava/util/HashMap$Node;Ljava/util/HashMap$Node;)Ljava/util/HashMap$TreeNode; @0: cannot compile new java.util.HashMap$TreeNode: no implementation
+java/util/HashMap.resize()[Ljava/util/HashMap$Node; @133: cannot allocate array of unloaded class java.util.HashMap$Node
+java/util/HashMap.treeifyBin([Ljava/util/HashMap$Node;I)V @68: cannot access field of unloaded class java/util/HashMap$TreeNode

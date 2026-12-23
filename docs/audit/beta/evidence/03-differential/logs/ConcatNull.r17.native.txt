@@ -1,0 +1,9 @@
+CMD: /tmp/sb-audit-diff/ConcatNull/ConcatNull.native
+EXIT: 0
+SECONDS: 0.159
+TIMEOUT: False
+----- STDOUT -----
+concat-npe
+indy=xnull
+valueOf=null
+----- STDERR -----

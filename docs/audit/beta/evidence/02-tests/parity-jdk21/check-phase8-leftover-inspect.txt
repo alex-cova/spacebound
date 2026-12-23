@@ -1,0 +1,30 @@
+=== phase8 leftover outputs ===
+total 1936
+drwxr-xr-x@ 4 alex  wheel     128 Dec 22 20:35 cacheB
+-rw-r--r--@ 1 alex  wheel      50 Dec 22 20:35 clean.log
+-rw-r--r--@ 1 alex  wheel      62 Dec 22 20:35 clean2.log
+-rw-r--r--@ 1 alex  wheel     148 Dec 22 20:35 clean3.log
+-rwxr-xr-x@ 1 alex  wheel  236976 Dec 22 20:35 cold
+-rw-r--r--@ 1 alex  wheel    1558 Dec 22 20:35 cold.json
+-rw-r--r--@ 1 alex  wheel       0 Dec 22 20:35 cold.log
+-rw-r--r--@ 1 alex  wheel       0 Dec 22 20:35 jvm.err
+-rw-r--r--@ 1 alex  wheel      16 Dec 22 20:35 jvm.out
+
+=== jvm vs warm/par/plain stdout/stderr/exit ===
+-- warm --
+binary present
+stdout_match
+stderr_match
+-- par --
+binary present
+stdout_match
+stderr_match
+-- plain --
+binary present
+stdout_match
+no sb.err (plain redirects stderr to /dev/null)
+
+=== cold.json summary ===
+cold linked True cache {'dir': '/tmp/spacebound-phase8/cacheA', 'hits': 0, 'misses': 27} clang 28 jdk_classes 18 classes 8
+warm linked True cache {'dir': '/tmp/spacebound-phase8/cacheA', 'hits': 27, 'misses': 0} clang 1 jdk_classes 18 classes 8
+par linked True cache {'dir': '/tmp/spacebound-phase8/cacheB', 'hits': 0, 'misses': 27} clang 28 jdk_classes 18 classes 8

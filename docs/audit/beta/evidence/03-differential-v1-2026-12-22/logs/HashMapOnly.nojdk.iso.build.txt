@@ -1,0 +1,7 @@
+CMD: /Users/alex/Developer/spacebound/.build/release/spacebound build -o /tmp/sb-audit-diff3/HashMapOnly.nojdk.native --main-class HashMapOnly --no-default-jdk --jdk /Users/alex/.sdkman/candidates/java/21.0.11-oracle /tmp/sb-audit-diff3/HashMapOnly
+EXIT: 1
+SECONDS: 0.277
+TIMEOUT: False
+----- STDOUT -----
+----- STDERR -----
+Error: HashMapOnly.main([Ljava/lang/String;)V @0: cannot compile new java.util.HashMap: no implementation

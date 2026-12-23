@@ -1,0 +1,9 @@
+CMD: /Users/alex/Developer/spacebound/.build/release/spacebound build -o /tmp/sb-audit-diff2/StreamWalk/defaultAdmit.native --main-class StreamWalk --jdk /Users/alex/.sdkman/candidates/java/21.0.11-oracle /tmp/sb-audit-diff2/StreamWalk/r17
+EXIT: 1
+SECONDS: 0.331
+TIMEOUT: False
+----- STDOUT -----
+----- STDERR -----
+Error: StreamWalk.main([Ljava/lang/String;)V @17: lambda target java/lang/String.length()I is a runtime hook
+java/util/Arrays.spliterator([Ljava/lang/Object;II)Ljava/util/Spliterator; @6: cannot compile call to unloaded class java/util/Spliterators
+java/util/Arrays.stream([Ljava/lang/Object;II)Ljava/util/stream/Stream; @7: cannot compile call to unloaded class java/util/stream/StreamSupport

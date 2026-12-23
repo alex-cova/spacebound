@@ -1,0 +1,7 @@
+CMD: /Users/alex/Developer/spacebound/.build/release/spacebound build -o /tmp/sb-audit-diff2/malformed/bad.native --main-class BadMagic --no-default-jdk /tmp/sb-audit-diff2/malformed
+EXIT: 1
+SECONDS: 0.275
+TIMEOUT: False
+----- STDOUT -----
+----- STDERR -----
+Error: /private/tmp/sb-audit-diff2/malformed/BadMagic.class: offset 0: bad magic (not a class file)

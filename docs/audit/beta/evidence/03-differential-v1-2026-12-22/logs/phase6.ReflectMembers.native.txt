@@ -1,0 +1,10 @@
+CMD: /tmp/sb-audit-diff2/phase6/ReflectMembers.native
+EXIT: 0
+SECONDS: 0.111
+TIMEOUT: False
+----- STDOUT -----
+ping
+reflect-ok
+ping
+5
+----- STDERR -----

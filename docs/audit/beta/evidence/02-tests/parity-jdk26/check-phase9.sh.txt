@@ -1,0 +1,40 @@
+JAVA_HOME=/Users/alex/.sdkman/candidates/java/26.0.1-oracle
+java version "26.0.1" 2026-04-21
+Java(TM) SE Runtime Environment (build 26.0.1+8-34)
+Java HotSpot(TM) 64-Bit Server VM (build 26.0.1+8-34, mixed mode, sharing)
+=== check-phase9.sh start 2026-12-23T02:37:05Z ===
+ok sbmeta (byte-identical)
+ok provenance (26.0.1+8-34, 6 classes)
+lib cold seconds 0.535
+lib repeat seconds 0.516
+ok archive symbols (add present, get and toString absent)
+ok parity (exit 0)
+ok app cold (jdk classes 0, misses 3, clang 4, seconds 0.695)
+ok app edit (archive reused, misses 1, clang 2)
+ok app warm (clang 0, link skipped, seconds 0.434)
+ok get archive exports ArrayList.get
+FAIL getmain build (exit 1)
+Error: GetMain.main([Ljava/lang/String;)V @11: no implementation: java/util/ArrayList.add(Ljava/lang/Object;)Z
+FAIL getparity build (exit 1)
+Error: GetParity.main([Ljava/lang/String;)V @11: no implementation: java/util/ArrayList.add(Ljava/lang/Object;)Z
+PHASE 9 FAILED
+        8.82 real         8.80 user         2.96 sys
+           135839744  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+              590407  page reclaims
+               16769  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   8  signals received
+                 665  voluntary context switches
+               85345  involuntary context switches
+           168380596  instructions retired
+            98823330  cycles elapsed
+             1966416  peak memory footprint
+check-phase9.sh_exit=1
+=== check-phase9.sh end 2026-12-23T02:37:14Z ===

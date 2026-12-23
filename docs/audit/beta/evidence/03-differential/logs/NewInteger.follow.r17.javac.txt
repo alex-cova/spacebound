@@ -1,0 +1,13 @@
+CMD: /Users/alex/.sdkman/candidates/java/21.0.11-oracle/bin/javac --release 17 -d /tmp/sb-audit-diff2/NewInteger/r17 /Users/alex/Developer/spacebound/docs/audit/beta/evidence/03-differential/src/NewInteger.java
+EXIT: 0
+SECONDS: 0.216
+TIMEOUT: False
+----- STDOUT -----
+----- STDERR -----
+/Users/alex/Developer/spacebound/docs/audit/beta/evidence/03-differential/src/NewInteger.java:8: warning: [removal] Integer(int) in Integer has been deprecated and marked for removal
+        System.out.println("new127=" + new Integer(127) + " cache=" + (new Integer(127) == Integer.valueOf(127)));
+                                       ^
+/Users/alex/Developer/spacebound/docs/audit/beta/evidence/03-differential/src/NewInteger.java:8: warning: [removal] Integer(int) in Integer has been deprecated and marked for removal
+        System.out.println("new127=" + new Integer(127) + " cache=" + (new Integer(127) == Integer.valueOf(127)));
+                                                                       ^
+2 warnings

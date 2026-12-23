@@ -1,0 +1,1 @@
+Error: WorkerSimple.main([Ljava/lang/String;)V @24: Thread.start is outside the Beta subset

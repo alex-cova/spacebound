@@ -1,0 +1,26 @@
+JAVA_HOME=/Users/alex/.sdkman/candidates/java/current
+openjdk version "25.0.5.1" 2026-11-17 LTS
+OpenJDK Runtime Environment Temurin-25.0.5.1+2 (build 25.0.5.1+2-LTS)
+OpenJDK 64-Bit Server VM Temurin-25.0.5.1+2 (build 25.0.5.1+2-LTS, mixed mode, sharing)
+=== inventory-blockers-run.sh start 2026-12-23T02:34:51Z ===
+need test.jar at repo root
+        0.01 real         0.00 user         0.00 sys
+             5603328  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+                1107  page reclaims
+                   4  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   1  signals received
+                   2  voluntary context switches
+                  27  involuntary context switches
+            67711615  instructions retired
+            23215669  cycles elapsed
+             2310528  peak memory footprint
+inventory-blockers-run.sh_exit=2
+=== inventory-blockers-run.sh end 2026-12-23T02:34:51Z ===

@@ -1,0 +1,216 @@
+=== capture start 2026-12-23T02:31:36Z ===
+cwd=/Users/alex/Developer/spacebound
+
+=== uname -a ===
+Darwin Alexs-MacBook-Pro.local 27.3.0 Darwin Kernel Version 27.3.0: Sat Nov 14 16:59:30 PST 2026; root:xnu-13432.61.2~6/RELEASE_ARM64_T6050 arm64
+exit=0
+
+=== uname -m ===
+arm64
+exit=0
+
+=== sw_vers ===
+ProductName:		macOS
+ProductVersion:		27.3
+BuildVersion:		26C62
+exit=0
+
+=== sysctl machdep.cpu.brand_string hw.ncpu hw.memsize ===
+Apple M5 Max
+18
+68719476736
+exit=0
+
+=== swift --version ===
+swift-driver version: 1.168.6 Apple Swift version 6.4.4 (swiftlang-6.4.4.3.6 clang-2100.5.3.3)
+Target: arm64-apple-macosx27.3.0
+exit=0
+
+=== clang --version ===
+Apple clang version 21.0.0 (clang-2100.5.3.3)
+Target: arm64-apple-darwin27.3.0
+Thread model: posix
+InstalledDir: /Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin
+exit=0
+
+=== which java javac swift clang ===
+/usr/bin/java
+which java exit=0
+/usr/bin/javac
+which javac exit=0
+/usr/bin/swift
+which swift exit=0
+/usr/bin/clang
+which clang exit=0
+
+=== echo JAVA_HOME ===
+JAVA_HOME=/Users/alex/.sdkman/candidates/java/current
+
+=== java -version (stderr+stdout) ===
+openjdk version "25.0.5.1" 2026-11-17 LTS
+OpenJDK Runtime Environment Temurin-25.0.5.1+2 (build 25.0.5.1+2-LTS)
+OpenJDK 64-Bit Server VM Temurin-25.0.5.1+2 (build 25.0.5.1+2-LTS, mixed mode, sharing)
+exit=0
+
+=== javac -version ===
+javac 25.0.5.1
+exit=0
+
+=== java -XshowSettings:properties -version (java.home, java.vendor) ===
+    java.home = /Users/alex/.sdkman/candidates/java/25.0.5.1+2-tem
+    java.runtime.name = OpenJDK Runtime Environment
+    java.runtime.version = 25.0.5.1+2-LTS
+    java.vendor = Eclipse Adoptium
+    java.vendor.url = https://adoptium.net/
+    java.vendor.url.bug = https://github.com/adoptium/adoptium-support/issues
+    java.vendor.version = Temurin-25.0.5.1+2
+    java.version = 25.0.5.1
+    java.version.date = 2026-11-17
+
+=== /usr/libexec/java_home ===
+The operation couldn’t be completed. Unable to locate a Java Runtime.
+Please visit http://www.java.com for information on installing Java.
+
+exit=1
+
+=== PATH java jmods ===
+which java=/usr/bin/java realpath=/usr/bin/java
+JAVA_HOME jmods dir: /Users/alex/.sdkman/candidates/java/current/jmods
+ls: /Users/alex/.sdkman/candidates/java/current/jmods: No such file or directory
+ls jmods dir exit=1
+ls: /Users/alex/.sdkman/candidates/java/current/jmods/java.base.jmod: No such file or directory
+ls java.base.jmod exit=1
+resolved JAVA_HOME=/Users/alex/.sdkman/candidates/java/25.0.5.1+2-tem
+
+=== sdkman JDKs and jmods ===
+JDK 21.0.11-oracle real=/Users/alex/.sdkman/candidates/java/21.0.11-oracle HAS_JMODS java.base.jmod=20391423 Mar 10 2026 /Users/alex/.sdkman/candidates/java/21.0.11-oracle/jmods/java.base.jmod
+  version: java version "21.0.11" 2026-04-21 LTS
+  version: Java(TM) SE Runtime Environment (build 21.0.11+9-LTS-211)
+  version: Java HotSpot(TM) 64-Bit Server VM (build 21.0.11+9-LTS-211, mixed mode, sharing)
+JDK 25.0.4.1+1-tem real=/Users/alex/.sdkman/candidates/java/25.0.4.1+1-tem NO_JMODS
+  version: openjdk version "25.0.4.1" 2026-08-18 LTS
+  version: OpenJDK Runtime Environment Temurin-25.0.4.1+1 (build 25.0.4.1+1-LTS)
+  version: OpenJDK 64-Bit Server VM Temurin-25.0.4.1+1 (build 25.0.4.1+1-LTS, mixed mode, sharing)
+JDK 25.0.5.0+8-tem real=/Users/alex/.sdkman/candidates/java/25.0.5.0+8-tem NO_JMODS
+  version: openjdk version "25.0.5" 2026-10-20 LTS
+  version: OpenJDK Runtime Environment Temurin-25.0.5+8 (build 25.0.5+8-LTS)
+  version: OpenJDK 64-Bit Server VM Temurin-25.0.5+8 (build 25.0.5+8-LTS, mixed mode, sharing)
+JDK 25.0.5.1+2-tem real=/Users/alex/.sdkman/candidates/java/25.0.5.1+2-tem NO_JMODS
+  version: openjdk version "25.0.5.1" 2026-11-17 LTS
+  version: OpenJDK Runtime Environment Temurin-25.0.5.1+2 (build 25.0.5.1+2-LTS)
+  version: OpenJDK 64-Bit Server VM Temurin-25.0.5.1+2 (build 25.0.5.1+2-LTS, mixed mode, sharing)
+JDK 26.0.1-oracle real=/Users/alex/.sdkman/candidates/java/26.0.1-oracle HAS_JMODS java.base.jmod=20740672 Mar 10 2026 /Users/alex/.sdkman/candidates/java/26.0.1-oracle/jmods/java.base.jmod
+  version: java version "26.0.1" 2026-04-21
+  version: Java(TM) SE Runtime Environment (build 26.0.1+8-34)
+  version: Java HotSpot(TM) 64-Bit Server VM (build 26.0.1+8-34, mixed mode, sharing)
+JDK 27.0.0.0-amzn real=/Users/alex/.sdkman/candidates/java/27.0.0.0-amzn HAS_JMODS java.base.jmod=21116334 Aug 19 21:22 /Users/alex/.sdkman/candidates/java/27.0.0.0-amzn/jmods/java.base.jmod
+  version: openjdk version "27" 2026-09-15
+  version: OpenJDK Runtime Environment Corretto-27.0.0.34.1 (build 27+34-FR)
+  version: OpenJDK 64-Bit Server VM Corretto-27.0.0.34.1 (build 27+34-FR, mixed mode, sharing)
+JDK 27.0.1.0+10-amzn real=/Users/alex/.sdkman/candidates/java/27.0.1.0+10-amzn HAS_JMODS java.base.jmod=21117684 Oct 21 08:48 /Users/alex/.sdkman/candidates/java/27.0.1.0+10-amzn/jmods/java.base.jmod
+  version: openjdk version "27.0.1" 2026-10-20
+  version: OpenJDK Runtime Environment Corretto-27.0.1.0.10 (build 27.0.1+10-FR)
+  version: OpenJDK 64-Bit Server VM Corretto-27.0.1.0.10 (build 27.0.1+10-FR, mixed mode, sharing)
+JDK current real=/Users/alex/.sdkman/candidates/java/25.0.5.1+2-tem NO_JMODS
+  version: openjdk version "25.0.5.1" 2026-11-17 LTS
+  version: OpenJDK Runtime Environment Temurin-25.0.5.1+2 (build 25.0.5.1+2-LTS)
+  version: OpenJDK 64-Bit Server VM Temurin-25.0.5.1+2 (build 25.0.5.1+2-LTS, mixed mode, sharing)
+
+=== GraalVM / native-image ===
+native-image not found
+which native-image exit=1
+(eval):77: command not found: native-image
+native-image --version exit=127
+gu not found
+which gu exit=1
+
+=== Maven ===
+mvn not found
+which mvn exit=1
+(eval):83: command not found: mvn
+mvn -version exit=127
+
+=== Gradle ===
+/Users/alex/.sdkman/candidates/gradle/current/bin/gradle
+which gradle exit=0
+
+------------------------------------------------------------
+Gradle 9.9.4
+------------------------------------------------------------
+
+Build time:    2026-12-10 13:31:58 UTC
+Revision:      2ba2e7612d71111c28a471d1c68e0a7bf8605a7c
+
+Kotlin:        2.4.21
+Groovy:        4.0.33
+Ant:           Apache Ant(TM) version 1.10.17 compiled on April 6 2026
+Launcher JVM:  25.0.5.1 (Eclipse Adoptium 25.0.5.1+2-LTS)
+Daemon JVM:    /Users/alex/.sdkman/candidates/java/25.0.5.1+2-tem (no Daemon JVM specified, using current Java home)
+OS:            Mac OS X 27.3 aarch64
+
+gradle --version exit=0
+
+=== other tools ===
+/usr/bin/otool
+/usr/bin/nm
+/usr/bin/time
+/opt/homebrew/bin/python3
+/usr/bin/curl
+/usr/bin/git
+
+git version 2.54.0 (Apple Git-157)
+git --version exit=0
+Python 3.15.3
+
+
+=== checkout presence ===
+ABSENT .git
+ABSENT LICENSE
+ABSENT LICENSE.md
+ABSENT LICENSE.txt
+ABSENT .github
+PRESENT docs
+drwxr-xr-x@ 3 alex  staff  96 Dec 22 20:31 docs
+ABSENT test.jar
+PRESENT features.jar
+-rw-r--r--@ 1 alex  staff  59297 Nov 20 13:05 features.jar
+PRESENT README.md
+-rw-r--r--@ 1 alex  staff  9213 Dec 22 17:15 README.md
+PRESENT Package.swift
+-rw-r--r--@ 1 alex  staff  1923 Dec 22 17:15 Package.swift
+PRESENT runtime/spacebound_runtime.c
+-rw-r--r--@ 1 alex  staff  171832 Dec 22 17:15 runtime/spacebound_runtime.c
+PRESENT .build/debug/spacebound
+-rwxr-xr-x@ 1 alex  staff  7006368 Dec 22 17:16 .build/debug/spacebound
+ABSENT .build/release/spacebound
+
+=== top-level listing ===
+total 240
+drwxr-xr-x@ 17 alex  staff    544 Dec 22 20:31 .
+drwxr-xr-x@ 64 alex  staff   2048 Dec 22 17:13 ..
+drwxr-xr-x@ 13 alex  staff    416 Dec 22 17:17 .build
+-rw-r--r--@  1 alex  staff  10244 Dec 22 17:22 .DS_Store
+-rw-r--r--@  1 alex  staff     94 Nov 23 11:51 .gitignore
+drwxr-xr-x@  3 alex  staff     96 Dec 22 20:31 docs
+-rw-r--r--@  1 alex  staff  59297 Nov 20 13:05 features.jar
+drwxr-xr-x@ 11 alex  staff    352 Dec 22 17:12 fixtures
+-rw-r--r--@  1 alex  staff    676 Nov 19 00:11 Package.resolved
+-rw-r--r--@  1 alex  staff   1923 Dec 22 17:15 Package.swift
+-rw-r--r--@  1 alex  staff  18457 Dec 22 17:32 plan.md
+-rw-r--r--@  1 alex  staff   9213 Dec 22 17:15 README.md
+-rw-r--r--@  1 alex  staff    728 Nov 21 10:37 refl2.o
+drwxr-xr-x@  4 alex  staff    128 Dec 22 17:17 runtime
+drwxr-xr-x@ 14 alex  staff    448 Dec 22 17:17 scripts
+drwxr-xr-x@ 10 alex  staff    320 Dec 22 17:15 Sources
+drwxr-xr-x@  8 alex  staff    256 Dec 22 17:15 Tests
+
+=== README docs links ===
+147:docs/          milestone findings, roadmaps, scope ledger
+168:- [`docs/fixture-analysis.md`](docs/fixture-analysis.md) — milestone findings
+169:- [`docs/roadmap-test-jar.md`](docs/roadmap-test-jar.md) — plan to shrink `test.jar` blockers
+170:- [`docs/spring-boot-execution.md`](docs/spring-boot-execution.md) — checklist to link and run a Spring Boot fat jar
+171:- [`docs/jdk-scope-ledger.md`](docs/jdk-scope-ledger.md) — boundary for timezone data, method handles, and reflection
+175:Under active development. The compiler currently handles the fixture corpus end-to-end (objects through admitted OpenJDK classes) and reports precise per-method diagnostics for anything outside its subset on large real-world jars like Spring Boot fat jars. See [`docs/`](docs/) for the current milestone state.
+
+=== README github url ===
+36:git clone https://github.com/alex-cova/spacebound-compiler.git

@@ -1,0 +1,11 @@
+CMD: /tmp/sb-audit-diff/Switches/Switches.native
+EXIT: 0
+SECONDS: 0.167
+TIMEOUT: False
+----- STDOUT -----
+t=12
+l=2
+lmiss=0
+s=B
+smiss=?
+----- STDERR -----

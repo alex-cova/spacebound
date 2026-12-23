@@ -1,0 +1,10 @@
+CMD: /Users/alex/.sdkman/candidates/java/21.0.11-oracle/bin/java -cp /tmp/sb-audit-diff/UserMessage/r17 UserMessage
+EXIT: 0
+SECONDS: 0.045
+TIMEOUT: False
+----- STDOUT -----
+msg=user-msg
+str=AppException: user-msg
+rt=rt-msg
+after-second firstMsg=first secondMsg=second
+----- STDERR -----

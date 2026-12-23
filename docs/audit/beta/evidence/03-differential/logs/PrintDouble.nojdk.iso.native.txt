@@ -1,0 +1,12 @@
+CMD: /tmp/sb-audit-diff3/PrintDouble.nojdk.native
+EXIT: 0
+SECONDS: 0.108
+TIMEOUT: False
+----- STDOUT -----
+d=1.5
+inf=Infinity
+ninf=-Infinity
+nan=NaN
+f=1.5
+fnan=NaN
+----- STDERR -----

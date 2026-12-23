@@ -1,0 +1,7 @@
+CMD: /tmp/sb-audit-diff2/phase6/ReflectArrays.native
+EXIT: 0
+SECONDS: 0.115
+TIMEOUT: False
+----- STDOUT -----
+reflect-arrays-ok
+----- STDERR -----

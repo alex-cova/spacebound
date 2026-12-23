@@ -1,0 +1,10 @@
+CMD: /tmp/sb-audit-diff/AtomicCas/AtomicCas.native
+EXIT: 0
+SECONDS: 0.173
+TIMEOUT: False
+----- STDOUT -----
+ai=200000
+al=5 class=java.util.concurrent.atomic.AtomicLong
+ar=a cas=true now=b
+aiClass=java.util.concurrent.atomic.AtomicInteger
+----- STDERR -----

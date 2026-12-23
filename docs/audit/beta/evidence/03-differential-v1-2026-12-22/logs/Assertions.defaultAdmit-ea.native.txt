@@ -1,0 +1,8 @@
+CMD: /tmp/sb-audit-diff2/Assertions/defaultAdmit-ea.native
+EXIT: 0
+SECONDS: 0.132
+TIMEOUT: False
+----- STDOUT -----
+desired=false
+assert-passed
+----- STDERR -----

@@ -1,0 +1,6 @@
+CMD: /Users/alex/Developer/spacebound/.build/release/spacebound build -o /tmp/sb-audit-diff2/phase6/WrapperHooks.native --main-class WrapperHooks --no-default-jdk /tmp/sb-audit-diff2/phase6
+EXIT: 0
+SECONDS: 0.556
+TIMEOUT: False
+----- STDOUT -----
+----- STDERR -----

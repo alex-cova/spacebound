@@ -1,0 +1,979 @@
+import Cache
+import ClassFile
+import Codegen
+import Analysis
+import Foundation
+import ZIPFoundation
+
+/// All inputs `spacebound build` needs, including the runtime sources
+/// directory (resolved by the CLI from its own bundle resources).
+public struct BuildRequest: Sendable {
+    public var output: String
+    public var mainClass: String?
+    public var libs: [String]
+    public var cacheDir: String?
+    public var jobs: Int?
+    public var clang: String?
+    public var verbose: Bool
+    public var statsJson: String?
+    public var runtimeDir: String
+    public var inputs: [String]
+    public var inventory: BuildInventoryMode
+    public var jdkHome: String?
+    public var admits: [String]
+    public var defaultJDKAdmits: Bool
+
+    public init(
+        output: String, mainClass: String? = nil, libs: [String] = [],
+        cacheDir: String? = nil, jobs: Int? = nil, clang: String? = nil,
+        verbose: Bool = false, statsJson: String? = nil, runtimeDir: String,
+        inputs: [String], inventory: BuildInventoryMode = .full,
+        jdkHome: String? = nil, admits: [String] = [], defaultJDKAdmits: Bool = true
+    ) {
+        self.output = output
+        self.mainClass = mainClass
+        self.libs = libs
+        self.cacheDir = cacheDir
+        self.jobs = jobs
+        self.clang = clang
+        self.verbose = verbose
+        self.statsJson = statsJson
+        self.runtimeDir = runtimeDir
+        self.inputs = inputs
+        self.inventory = inventory
+        self.jdkHome = jdkHome
+        self.admits = admits
+        self.defaultJDKAdmits = defaultJDKAdmits
+    }
+}
+
+public enum BuildError: Error, CustomStringConvertible, Sendable {
+    case noInputs
+    case noMainClass
+    case ambiguousMain([String])
+    case noSuchClass(String)
+    case noMainMethod(String)
+    case diagnostics([UnsupportedDiagnostic])
+    case clangFailed(command: String, output: String)
+    case arFailed(command: String, output: String)
+    case io(String)
+
+    public var description: String {
+        switch self {
+        case .noInputs:
+            return "need at least one input JAR or directory"
+        case .noMainClass:
+            return "cannot determine the main class (use --main-class)"
+        case .ambiguousMain(let candidates):
+            let names = candidates.sorted().joined(separator: ", ")
+            return "multiple main classes found, use --main-class (\(names))"
+        case .diagnostics(let diagnostics):
+            return diagnostics.map(\.description).joined(separator: "\n")
+        case .noSuchClass(let name):
+            return "main class not found: \(dotted(name))"
+        case .noMainMethod(let name):
+            return "\(dotted(name)) has no `public static void main(String[])`"
+        case .clangFailed(let command, let output):
+            return "clang failed: \(command)\n\(output)"
+        case .arFailed(let command, let output):
+            return "ar failed: \(command)\n\(output)"
+        case .io(let message):
+            return message
+        }
+    }
+}
+
+/// Total order for method refs: Set iteration is hash-seed randomized per
+/// process, so every sort over reachability results must break ties past the
+/// class name or module bytes (and the cache keys over them) vary run to run.
+func methodRefLess(_ a: MethodRef, _ b: MethodRef) -> Bool {
+    if a.className != b.className { return a.className < b.className }
+    if a.name != b.name { return a.name < b.name }
+    return a.descriptor < b.descriptor
+}
+
+/// Classes the runtime implements wholesale: layout, metadata, and every
+/// method body. Reachability still loads them for hierarchy and vtable-slot
+/// queries, but no body is ever scanned, analyzed, or emitted. Call sites
+/// are codegen intrinsics or precise subset rejections.
+func isRuntimeOwnedClass(_ name: String) -> Bool {
+    name == "java/lang/Thread"
+}
+
+/// Static flag for an intrinsic check. Loaded methods use `ACC_STATIC`.
+/// An unloaded owner is treated as static only when that is the sole
+/// interpretation `isIntrinsic` accepts, which is how `Integer.valueOf`
+/// and the other static runtime hooks are recognized on `--no-default-jdk`
+/// app builds.
+func reachableMethodIsStatic(_ ref: MethodRef, classes: [String: ClassFile]) -> Bool {
+    if let classFile = classes[ref.className],
+        let method = classFile.methods.first(where: { $0.name == ref.name && $0.descriptor == ref.descriptor })
+    {
+        return method.accessFlags & 0x0008 != 0
+    }
+    let asStatic = isIntrinsic(
+        owner: ref.className, name: ref.name, descriptor: ref.descriptor, isStatic: true)
+    let asInstance = isIntrinsic(
+        owner: ref.className, name: ref.name, descriptor: ref.descriptor, isStatic: false)
+    return asStatic && !asInstance
+}
+
+func dotted(_ binary: String) -> String {
+    binary.replacingOccurrences(of: "/", with: ".")
+}
+
+private func resolveJDKHomeForBuild(request: BuildRequest) throws -> String {
+    guard let home = resolveJDKHome(explicit: request.jdkHome) else {
+        throw BuildError.io(
+            "spacebound: need --jdk or JAVA_HOME (or java on PATH) to admit OpenJDK classes")
+    }
+    return home
+}
+
+/// Compile inputs to a native executable. A failed build removes an
+/// existing `-o`, so a stale binary is never mistaken for the new one.
+public func runBuild(_ request: BuildRequest) throws {
+    do {
+        try buildExecutable(request)
+    } catch {
+        if FileManager.default.fileExists(atPath: request.output) {
+            try? FileManager.default.removeItem(atPath: request.output)
+        }
+        throw error
+    }
+}
+
+private func buildExecutable(_ request: BuildRequest) throws {
+    let started = Date()
+    if request.inputs.isEmpty {
+        throw BuildError.noInputs
+    }
+    let jobs = max(1, request.jobs ?? ProcessInfo.processInfo.activeProcessorCount)
+
+    let clang = try Clang.resolve(explicitPath: request.clang)
+    let report = try probeBuildToolchain(explicitClangPath: request.clang)
+
+    let objectCache: ObjectCache?
+    if let cacheDir = request.cacheDir {
+        do {
+            objectCache = try ObjectCache(dir: cacheDir)
+        } catch {
+            throw BuildError.io("\(error)")
+        }
+    } else {
+        objectCache = nil
+    }
+
+    // Load inputs (eager dirs, lazy jar indexes) plus library metadata.
+    var universe = try prepareUniverse(
+        inputs: request.inputs, libs: request.libs, verbose: request.verbose,
+        target: report.targetTriple)
+    var resolvedAdmitNames: [String]
+    let useDefaultJDK = request.defaultJDKAdmits && request.libs.isEmpty
+    if useDefaultJDK {
+        resolvedAdmitNames = mergedBuildJDKAdmits(extra: request.admits)
+    } else {
+        var seen = Set<String>()
+        resolvedAdmitNames = request.admits.map(binaryClassName).filter {
+            !$0.isEmpty && seen.insert($0).inserted
+        }
+    }
+    resolvedAdmitNames.removeAll { universe.libNames.contains($0) }
+    if !resolvedAdmitNames.isEmpty {
+        let javaHome = try resolveJDKHomeForBuild(request: request)
+        let admission = try admitJDKClasses(
+            javaHome: javaHome, names: resolvedAdmitNames, into: &universe)
+        try expandJDKHierarchyShells(javaHome: javaHome, into: &universe)
+        for (name, classFile) in universe.app where name.hasPrefix("java/") || name.hasPrefix("jdk/") {
+            universe.jdkPinned[name] = classFile
+        }
+        if request.verbose, let admission {
+            let version = admission.release.javaRuntimeVersion
+            print("spacebound: openjdk \(version.isEmpty ? admission.release.javaHome : version)")
+        }
+    }
+    var workingClasses = universe.all
+    let loadSeconds = Date().timeIntervalSince(started)
+
+    let mainBinaryName = try resolveMain(
+        request: request, universe: &universe, workingClasses: &workingClasses)
+    let entry = MethodRef(className: mainBinaryName, name: "main", descriptor: "([Ljava/lang/String;)V")
+    let loadClass: ClassLoadHook?
+    if let catalog = universe.lazyCatalog {
+        loadClass = { name in try catalog.load(binary: name) }
+    } else {
+        loadClass = nil
+    }
+    let reachStarted = Date()
+    let reachability = computeProgramReachability(
+        entries: [entry], classes: &workingClasses,
+        skipBody: { (ref: MethodRef, _: MethodInfo) in
+            // Runtime-owned bodies never run, so scanning them would only
+            // pull initializers and classes the image never needs.
+            if isRuntimeOwnedClass(ref.className) {
+                return true
+            }
+            // JDK helpers lowered to loud traps (see emitUnimplementedJDKTrap):
+            // their bodies never run, so scanning them would only pull
+            // initializers and classes the image never needs.
+            switch (ref.className, ref.name, ref.descriptor) {
+            case (
+                "java/lang/Class", "getGenericInterfaces",
+                "()[Ljava/lang/reflect/Type;"
+            ),
+                (
+                    "jdk/internal/util/ArraysSupport", "utf16hashCode",
+                    "(I[BII)I"
+                ),
+                (
+                    "jdk/internal/util/ArraysSupport", "mismatch",
+                    "([B[BI)I"
+                ),
+                (
+                    "jdk/internal/util/ArraysSupport", "vectorizedMismatch",
+                    "(Ljava/lang/Object;JLjava/lang/Object;JII)I"
+                ),
+                (
+                    "jdk/internal/util/ArraysSupport", "vectorizedHashCode",
+                    "(Ljava/lang/Object;IIII)I"
+                ):
+                return true
+            default:
+                return false
+            }
+        }, loadClass: loadClass)
+    syncUniverseAfterReachability(universe: &universe, classes: workingClasses)
+    // Admitted JDK classes with assert statements compile asserts as disabled
+    // (`-ea` is never honored, matching the JVM default). Membership needs
+    // no reachability condition: classes with no compiled bodies emit
+    // metadata only (no asserts can fire), and a reached assert reads its
+    // own `$assertionsDisabled`, whose field access already initializes the
+    // owner, so the `<clinit>` joins the closure exactly when needed.
+    var assertionsAsDisabled = Set<String>()
+    if !universe.jdkPinned.isEmpty {
+        for name in universe.jdkPinned.keys.sorted() {
+            guard let classFile = universe.jdkPinned[name],
+                classFile.fields.contains(where: { $0.name == "$assertionsDisabled" }),
+                classFile.methods.contains(where: {
+                    $0.name == "<clinit>" && $0.descriptor == "()V" && $0.code != nil
+                })
+            else { continue }
+            assertionsAsDisabled.insert(name)
+        }
+    }
+    let classes = universe.app
+    let allClasses = universe.all
+    let reachSeconds = Date().timeIntervalSince(reachStarted)
+    if reachability.methods.isEmpty {
+        throw BuildError.noMainMethod(mainBinaryName)
+    }
+
+    // Every reachable method needs a loaded implementation, except the
+    // runtime intrinsics (handled by codegen directly) and library methods
+    // (implemented in their archives; codegen diagnoses calls to methods
+    // the library itself could not compile).
+    var missing: [UnsupportedDiagnostic] = []
+    for ref in reachability.methods.sorted(by: methodRefLess) {
+        if isRuntimeOwnedClass(ref.className) {
+            continue
+        }
+        if isIntrinsic(
+            owner: ref.className, name: ref.name, descriptor: ref.descriptor,
+            isStatic: reachableMethodIsStatic(ref, classes: allClasses))
+        {
+            continue
+        }
+        if universe.libNames.contains(ref.className) {
+            if universe.libProvided[ref] != nil {
+                continue
+            }
+            let where_ =
+                universe.libProvided.keys.contains { $0.className == ref.className }
+                ? "its archive" : "any linked archive"
+            missing.append(UnsupportedDiagnostic(
+                context: MethodContext(
+                    className: ref.className, methodName: ref.name,
+                    descriptor: ref.descriptor),
+                offset: nil,
+                message:
+                    "no implementation: \(dotted(ref.className)).\(ref.name)\(ref.descriptor) "
+                    + "was not compiled into \(where_); add a --root covering it and rebuild the library"
+            ))
+            continue
+        }
+        guard let classFile = universe.all[ref.className] else {
+            missing.append(UnsupportedDiagnostic(
+                context: MethodContext(className: ref.className, methodName: ref.name, descriptor: ref.descriptor),
+                offset: nil, message: "no implementation: class is not loaded"))
+            continue
+        }
+        guard let method = classFile.methods.first(where: { $0.name == ref.name && $0.descriptor == ref.descriptor }),
+            method.code != nil
+        else {
+            missing.append(UnsupportedDiagnostic(
+                context: MethodContext(className: ref.className, methodName: ref.name, descriptor: ref.descriptor),
+                offset: nil, message: "no implementation to compile (abstract or native?)"))
+            continue
+        }
+    }
+
+    // Verify every reachable method, collecting every diagnostic.
+    let hierarchy = universe.hierarchy
+    var analyses: [MethodRef: MethodAnalysis] = [:]
+    var diagnostics: [UnsupportedDiagnostic] = []
+    let analyzeStarted = Date()
+    for ref in reachability.methods.sorted(by: methodRefLess) {
+        if isRuntimeOwnedClass(ref.className) {
+            continue
+        }
+        if isIntrinsic(
+            owner: ref.className, name: ref.name, descriptor: ref.descriptor,
+            isStatic: reachableMethodIsStatic(ref, classes: allClasses))
+        {
+            continue
+        }
+        guard let classFile = allClasses[ref.className],
+            let method = classFile.methods.first(where: { $0.name == ref.name && $0.descriptor == ref.descriptor }),
+            method.code != nil
+        else {
+            continue // Reported as missing above.
+        }
+        do {
+            analyses[ref] = try analyzeMethod(classFile, method, hierarchy: hierarchy)
+        } catch let error as UnsupportedDiagnostic {
+            diagnostics.append(error)
+        }
+    }
+    let analyzeSeconds = Date().timeIntervalSince(analyzeStarted)
+    diagnostics += missing
+
+    // Stats are written on every exit (best-effort when failing): at
+    // full-jar scale the load/reach/analyze timings of a rejected build
+    // are themselves the deliverable.
+    var codegenModulesAttempted = 0
+    var codegenStoppedEarly = false
+
+    func writeStats(
+        linked: Bool, diagnosticCount: Int, classCount: Int, clangInvocations: Int,
+        cacheHits: Int = 0, cacheMisses: Int = 0,
+        codegenSeconds: Double, clangSeconds: Double, linkSeconds: Double,
+        linkSkipped: Bool = false, jdkClasses: [String] = [],
+        modulesAttempted: Int? = nil, stoppedEarly: Bool? = nil
+    ) throws {
+        guard let statsPath = request.statsJson else { return }
+        let stats: [String: Any] = [
+            "cache": [
+                "dir": request.cacheDir ?? NSNull(),
+                "hits": cacheHits,
+                "misses": cacheMisses,
+            ] as [String: Any],
+            "spacebound_version": Toolchain.version,
+            "runtime_abi_version": Toolchain.runtimeABIVersion,
+            "clang": clang.path,
+            "clang_explicit": clang.fromExplicitFlag,
+            "target": report.targetTriple,
+            "output": request.output,
+            "main_class": dotted(mainBinaryName),
+            "classes_loaded": universe.indexedClassCount ?? universe.all.count,
+            "classes_parsed": universe.all.count,
+            "libs": request.libs,
+            "classes": classCount,
+            "methods_reachable": reachability.methods.count,
+            "methods_analyzed": analyses.count,
+            "external_classes": reachability.externalClasses.count,
+            "dynamic_sites": reachability.dynamicSites.count,
+            "clang_invocations": clangInvocations,
+            "linked": linked,
+            "link_skipped": linkSkipped,
+            "jdk_classes_compiled": jdkClasses,
+            "diagnostics": diagnosticCount,
+            "inventory": request.inventory.rawValue,
+            "codegen_modules_attempted": modulesAttempted ?? codegenModulesAttempted,
+            "codegen_stopped_early": stoppedEarly ?? codegenStoppedEarly,
+            "seconds": [
+                "load": loadSeconds,
+                "reachability": reachSeconds,
+                "analyze": analyzeSeconds,
+                "codegen": codegenSeconds,
+                "clang": clangSeconds,
+                "link": linkSeconds,
+                "total": Date().timeIntervalSince(started),
+            ],
+        ]
+        do {
+            let data = try JSONSerialization.data(withJSONObject: stats, options: [.prettyPrinted, .sortedKeys])
+            try data.write(to: URL(fileURLWithPath: statsPath), options: .atomic)
+        } catch {
+            throw BuildError.io("cannot write stats JSON: \(error)")
+        }
+    }
+
+    if !diagnostics.isEmpty {
+        try? writeStats(
+            linked: false, diagnosticCount: diagnostics.count, classCount: 0, clangInvocations: 0,
+            codegenSeconds: 0, clangSeconds: 0, linkSeconds: 0)
+        throw BuildError.diagnostics(diagnostics.sorted { $0.description < $1.description })
+    }
+
+    // Codegen: one LLVM module per class with reachable methods. Sorted
+    // refs keep module bytes deterministic across runs (cache keys depend
+    // on it).
+    let codegenStarted = Date()
+    var byClass: [String: [(method: MethodInfo, analysis: MethodAnalysis)]] = [:]
+    for ref in reachability.methods.sorted(by: methodRefLess) {
+        if isRuntimeOwnedClass(ref.className) {
+            continue
+        }
+        if isIntrinsic(
+            owner: ref.className, name: ref.name, descriptor: ref.descriptor,
+            isStatic: reachableMethodIsStatic(ref, classes: allClasses))
+        {
+            continue
+        }
+        guard let classFile = allClasses[ref.className],
+            let method = classFile.methods.first(where: { $0.name == ref.name && $0.descriptor == ref.descriptor }),
+            method.code != nil, let analysis = analyses[ref]
+        else {
+            continue
+        }
+        byClass[ref.className, default: []].append((method, analysis))
+    }
+  let handlerInvoke = ("invoke", "(Ljava/lang/Object;Ljava/lang/reflect/Method;[Ljava/lang/Object;)Ljava/lang/Object;")
+    for className in byClass.keys {
+        guard let classFile = allClasses[className],
+            let method = classFile.methods.first(where: {
+                $0.name == handlerInvoke.0 && $0.descriptor == handlerInvoke.1 && $0.code != nil
+            }),
+            !byClass[className]!.contains(where: { $0.method.name == handlerInvoke.0 })
+        else { continue }
+        let analysis = try analyzeMethod(classFile, method, hierarchy: hierarchy)
+        byClass[className, default: []].append((method, analysis))
+    }
+    // Library classes with a `<clinit>` need guard calls too; their guard
+    // definitions live in the archives.
+    let appClinits = Set(classes.values.filter { classFile in
+        classFile.methods.contains { $0.name == "<clinit>" && $0.descriptor == "()V" }
+    }.map(\.thisClass))
+    let libClinits = universe.libNames.filter { name in
+        universe.all[name]?.methods.contains { $0.name == "<clinit>" && $0.descriptor == "()V" } ?? false
+    }
+    let clinits = appClinits.union(libClinits)
+    var compiledMethods = Set<MethodRef>()
+    for (className, methods) in byClass {
+        for entry in methods {
+            compiledMethods.insert(MethodRef(
+                className: className, name: entry.method.name, descriptor: entry.method.descriptor))
+        }
+    }
+    let slots = vtableSlots(classes: universe.all, reserved: universe.reserved)
+    try checkLibrarySlotLayout(universe.librarySlotTables, slots: slots)
+    let codegenContext = CodegenContext(
+        hierarchy: hierarchy, clinits: clinits, targetTriple: report.targetTriple,
+        vtableSlots: slots,
+        libs: universe.libNames, deadInvokes: reachability.deadInvokes,
+        enumClasses: enumClassNames(classes: universe.all),
+        compiledMethods: compiledMethods,
+        assertionsAsDisabled: assertionsAsDisabled,
+        admittedClasses: Set(universe.jdkPinned.keys))
+
+    let tempDir = FileManager.default.temporaryDirectory
+        .appendingPathComponent("spacebound-build-\(UUID().uuidString)")
+    do {
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+    } catch {
+        throw BuildError.io("cannot create temp dir: \(error)")
+    }
+    var removeTempOnSuccess = true
+    defer {
+        if removeTempOnSuccess {
+            try? FileManager.default.removeItem(at: tempDir)
+        }
+    }
+    func failKeepingTemp(_ error: Error) throws -> Never {
+        removeTempOnSuccess = false
+        fputs("spacebound: keeping temp files at \(tempDir.path)\n", stderr)
+        throw error
+    }
+
+    // Modules for classes with reachable methods, plus metadata-only
+    // modules for their loaded superclasses (vtable/metadata links).
+    // Library classes are dropped at the end: their registrations and
+    // bodies live in the archives, and emitting them again would duplicate
+    // symbols at link time.
+    var moduleClasses = Set(byClass.keys)
+    for className in byClass.keys {
+        var current = hierarchy.superclassName(of: className)
+        while let superName = current, allClasses[superName] != nil {
+            moduleClasses.insert(superName)
+            current = hierarchy.superclassName(of: superName)
+        }
+    }
+    for name in allClasses.keys where hierarchy.isInterface(name) {
+        moduleClasses.insert(name)
+    }
+    for name in reachability.classes.union(reachability.externalClasses)
+        where allClasses[name] != nil
+    {
+        moduleClasses.insert(name)
+    }
+    moduleClasses.subtract(universe.libNames)
+    // Generate each module and write LLVM IR immediately so IR text is not
+    // retained for every class at once. Collect blockers across the closure.
+    struct PendingModule: Sendable {
+        var className: String
+        var methodCount: Int
+        var llURL: URL
+        var oURL: URL
+    }
+    var pending: [PendingModule] = []
+    var codegenDiagnostics: [UnsupportedDiagnostic] = []
+    pending.reserveCapacity(moduleClasses.count)
+    for className in moduleClasses.sorted() {
+        codegenModulesAttempted += 1
+        guard let classFile = allClasses[className] else { continue }
+        let methods = byClass[className] ?? []
+        let base = className.replacingOccurrences(of: "/", with: "_")
+        let llURL = tempDir.appendingPathComponent("\(base).ll")
+        let oURL = tempDir.appendingPathComponent("\(base).o")
+        if methods.isEmpty {
+            do {
+                let module = try generateMetadataModule(classFile, context: codegenContext)
+                try module.write(to: llURL, atomically: true, encoding: .utf8)
+                pending.append(PendingModule(
+                    className: className, methodCount: 0, llURL: llURL, oURL: oURL))
+            } catch let error as UnsupportedDiagnostic {
+                codegenDiagnostics.append(error)
+            } catch {
+                throw try failKeepingTemp(error)
+            }
+        } else {
+            let (module, diagnostics) = generateModuleLenient(
+                classFile, methods: methods, context: codegenContext)
+            codegenDiagnostics += diagnostics
+            if diagnostics.isEmpty {
+                do {
+                    try module.write(to: llURL, atomically: true, encoding: .utf8)
+                    pending.append(PendingModule(
+                        className: className, methodCount: methods.count,
+                        llURL: llURL, oURL: oURL))
+                } catch {
+                    throw try failKeepingTemp(BuildError.io("cannot write \(llURL.path): \(error)"))
+                }
+            }
+        }
+        if request.inventory == .failFast, !codegenDiagnostics.isEmpty {
+            codegenStoppedEarly = true
+            break
+        }
+    }
+    analyses.removeAll(keepingCapacity: false)
+    if !codegenDiagnostics.isEmpty {
+        try? writeStats(
+            linked: false, diagnosticCount: codegenDiagnostics.count, classCount: byClass.count,
+            clangInvocations: 0, codegenSeconds: Date().timeIntervalSince(codegenStarted),
+            clangSeconds: 0, linkSeconds: 0)
+        throw BuildError.diagnostics(
+            codegenDiagnostics.sorted { $0.description < $1.description })
+    }
+    // Compile objects in parallel with at most `jobs` Clang jobs in flight.
+    // Results collect in module order, so linking stays deterministic.
+    let compiler = ObjectCompiler(
+        clang: clang.path, targetTriple: report.targetTriple,
+        keyPrefix: [
+            Toolchain.version, String(Toolchain.runtimeABIVersion),
+            report.clangVersion, report.targetTriple,
+        ],
+        cache: objectCache)
+    struct CompiledModule: Sendable {
+        var className: String
+        var methodCount: Int
+        var oPath: String
+        var cached: Bool
+    }
+    let compiled: [CompiledModule]
+    do {
+        compiled = try parallelMap(items: pending, width: jobs) { item in
+            let moduleText = try String(contentsOf: item.llURL, encoding: .utf8)
+            let hit = try compiler.compile(
+                key: ["module", moduleText],
+                args: [
+                    "-O0", "-c", "-x", "ir", item.llURL.path, "-o", item.oURL.path,
+                    "--target=\(report.targetTriple)",
+                ],
+                output: item.oURL)
+            return CompiledModule(
+                className: item.className, methodCount: item.methodCount,
+                oPath: item.oURL.path, cached: hit)
+        }
+    } catch {
+        throw try failKeepingTemp(error)
+    }
+    var objectFiles: [String] = []
+    var clangInvocations = 0
+    var cacheHits = 0
+    var cacheMisses = 0
+    for item in compiled {
+        if request.verbose {
+            if item.methodCount == 0 {
+                print("spacebound: metadata \(dotted(item.className))")
+            } else {
+                print("spacebound: compile \(dotted(item.className)) (\(item.methodCount) methods)")
+            }
+        }
+        if item.cached {
+            cacheHits += 1
+        } else {
+            cacheMisses += 1
+            clangInvocations += 1
+        }
+        objectFiles.append(item.oPath)
+    }
+    let codegenSeconds = Date().timeIntervalSince(codegenStarted)
+
+    // Runtime + launcher go through the same cache.
+    let runtimeURL = URL(fileURLWithPath: request.runtimeDir)
+    let clangStarted = Date()
+    let runtimeC = runtimeURL.appendingPathComponent("spacebound_runtime.c")
+    let runtimeContent = try runtimeSources(runtimeURL)
+    let runtimeO = tempDir.appendingPathComponent("spacebound_runtime.o")
+    do {
+        if try compiler.compile(
+            key: ["file", runtimeContent],
+            args: [
+                "-O0", "-c", runtimeC.path,
+                "-o", runtimeO.path, "-I", runtimeURL.path, "--target=\(report.targetTriple)",
+            ],
+            output: runtimeO)
+        {
+            cacheHits += 1
+        } else {
+            cacheMisses += 1
+            clangInvocations += 1
+        }
+    } catch {
+        throw try failKeepingTemp(error)
+    }
+    let mainMangled = mangleMethod(className: mainBinaryName, name: "main", descriptor: "([Ljava/lang/String;)V")
+    let launcherC = tempDir.appendingPathComponent("_launcher.c")
+    let launcherO = tempDir.appendingPathComponent("_launcher.o")
+    let launcherSource = launcherSource(
+        mainMangled: mainMangled,
+        mainGuard: initGuardClass(for: mainBinaryName, context: codegenContext).map(mangleGuard),
+        slots: slots)
+    do {
+        try launcherSource.write(to: launcherC, atomically: true, encoding: .utf8)
+        if try compiler.compile(
+            key: ["source", launcherSource, runtimeContent],
+            args: [
+                "-O0", "-c", launcherC.path, "-o", launcherO.path,
+                "-I", runtimeURL.path, "--target=\(report.targetTriple)",
+            ],
+            output: launcherO)
+        {
+            cacheHits += 1
+        } else {
+            cacheMisses += 1
+            clangInvocations += 1
+        }
+    } catch {
+        throw try failKeepingTemp(error)
+    }
+    let clangSeconds = Date().timeIntervalSince(clangStarted)
+
+    // Link to a temp path, then rename over the output. Library archives
+    // link whole: static archives only pull referenced members, which would
+    // leave class registrations (module constructors) behind.
+    // A repeated build to the same `-o` with an unchanged stamp skips the
+    // link (Apple ld stamps LC_UUID, so the binary itself is not comparable).
+    // A different `-o` is a different stamp and still links.
+    let linkStarted = Date()
+    let outputPath = canonicalOutputPath(request.output)
+    let archiveDigests: [(String, String)] = universe.archives.map { path in
+        let bytes = (try? Data(contentsOf: URL(fileURLWithPath: path))) ?? Data()
+        return (path, SHA256.hex([UInt8](bytes)))
+    }
+    let moduleTextsForStamp = try pending.map { try String(contentsOf: $0.llURL, encoding: .utf8) }
+    let stampBody = renderLinkStamp(
+        target: report.targetTriple, abi: Toolchain.runtimeABIVersion,
+        version: Toolchain.version, clang: clang.path, output: outputPath,
+        modules: moduleTextsForStamp, runtime: runtimeContent, launcher: launcherSource,
+        archives: archiveDigests)
+    let stampURL = request.cacheDir.map { dir in
+        URL(fileURLWithPath: dir, isDirectory: true)
+            .appendingPathComponent("links", isDirectory: true)
+            .appendingPathComponent(SHA256.hex(outputPath) + ".stamp")
+    }
+    var linkSkipped = false
+    if let stampURL,
+        FileManager.default.fileExists(atPath: outputPath),
+        let existing = try? String(contentsOf: stampURL, encoding: .utf8),
+        existing == stampBody
+    {
+        linkSkipped = true
+        if request.verbose {
+            print("spacebound: link up to date, skipped")
+        }
+    } else {
+        let tmpOut = request.output + ".tmp.\(ProcessInfo.processInfo.processIdentifier)"
+        let archiveArgs: [String]
+        if universe.archives.isEmpty {
+            archiveArgs = []
+        } else if report.targetTriple.contains("apple") {
+            archiveArgs = ["-Wl,-all_load"] + universe.archives
+        } else {
+            archiveArgs = ["-Wl,--whole-archive"] + universe.archives + ["-Wl,--no-whole-archive"]
+        }
+        do {
+            try runClang(
+                clang.path,
+                args: objectFiles + [runtimeO.path, launcherO.path] + archiveArgs + ["-o", tmpOut])
+            clangInvocations += 1
+        } catch {
+            throw try failKeepingTemp(error)
+        }
+        do {
+            if FileManager.default.fileExists(atPath: request.output) {
+                try FileManager.default.removeItem(atPath: request.output)
+            }
+            try FileManager.default.moveItem(atPath: tmpOut, toPath: request.output)
+        } catch {
+            throw try failKeepingTemp(BuildError.io("cannot publish \(request.output): \(error)"))
+        }
+        if let stampURL {
+            do {
+                try FileManager.default.createDirectory(
+                    at: stampURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try stampBody.write(to: stampURL, atomically: true, encoding: .utf8)
+            } catch {
+                fputs("spacebound: could not record link stamp: \(error)\n", stderr)
+            }
+        }
+    }
+    let linkSeconds = Date().timeIntervalSince(linkStarted)
+    let jdkClasses = pending.map(\.className).filter { name in
+        allClasses[name] != nil && (name.hasPrefix("java/") || name.hasPrefix("jdk/"))
+    }.sorted()
+    let totalSeconds = Date().timeIntervalSince(started)
+    if request.verbose {
+        print("spacebound: linked \(request.output) (\(reachability.methods.count) methods, \(byClass.count) classes)")
+    }
+
+    try writeStats(
+        linked: true, diagnosticCount: 0, classCount: byClass.count, clangInvocations: clangInvocations,
+        cacheHits: cacheHits, cacheMisses: cacheMisses,
+        codegenSeconds: codegenSeconds, clangSeconds: clangSeconds, linkSeconds: linkSeconds,
+        linkSkipped: linkSkipped, jdkClasses: jdkClasses)
+}
+
+/// Equality record for skipping a relink. Module and runtime bytes are
+/// hashed; archive paths are paired with the SHA-256 of the `.a` bytes
+/// (`ar` timestamps mean the archive is not compared as text).
+private func renderLinkStamp(
+    target: String, abi: Int, version: String, clang: String, output: String,
+    modules: [String], runtime: String, launcher: String, archives: [(String, String)]
+) -> String {
+    var lines = [
+        "target \(target)",
+        "abi \(abi)",
+        "version \(version)",
+        "clang \(clang)",
+        "output \(output)",
+        "runtime \(SHA256.hex(runtime))",
+        "launcher \(SHA256.hex(launcher))",
+    ]
+    for (index, module) in modules.enumerated() {
+        lines.append("module \(index) \(SHA256.hex(module))")
+    }
+    for (path, digest) in archives {
+        lines.append("archive \(path) \(digest)")
+    }
+    return lines.joined(separator: "\n") + "\n"
+}
+
+/// `standardizedFileURL` drops a `/private` prefix only once the file
+/// exists, which would give a fresh output a different stamp than its
+/// rebuild; the parent directory exists either way, so resolve that.
+private func canonicalOutputPath(_ output: String) -> String {
+    let url = URL(fileURLWithPath: output).standardizedFileURL
+    let parent = url.deletingLastPathComponent().path
+    guard let resolved = realpath(parent, nil) else { return url.path }
+    defer { free(resolved) }
+    return URL(fileURLWithPath: String(cString: resolved), isDirectory: true)
+        .appendingPathComponent(url.lastPathComponent).path
+}
+
+/// Every file in the runtime directory, by name, for cache keys and the
+/// link stamp: the launcher and runtime both include the header.
+private func runtimeSources(_ runtimeURL: URL) throws -> String {
+    let names: [String]
+    do {
+        names = try FileManager.default.contentsOfDirectory(atPath: runtimeURL.path)
+            .filter { $0.hasSuffix(".c") || $0.hasSuffix(".h") }.sorted()
+    } catch {
+        throw BuildError.io("cannot read runtime directory \(runtimeURL.path): \(error)")
+    }
+    guard names.contains("spacebound_runtime.c") else {
+        throw BuildError.io("no spacebound_runtime.c in runtime directory \(runtimeURL.path)")
+    }
+    var parts: [String] = []
+    for name in names {
+        let url = runtimeURL.appendingPathComponent(name)
+        do {
+            parts.append("\(name)\n\(try String(contentsOf: url, encoding: .utf8))")
+        } catch {
+            throw BuildError.io("cannot read \(url.path): \(error)")
+        }
+    }
+    return parts.joined(separator: "\n")
+}
+
+private func launcherSource(
+    mainMangled: String, mainGuard: String?, slots: [(name: String, descriptor: String)]
+) -> String {
+    func slot(_ name: String, _ descriptor: String) -> Int {
+        slots.firstIndex { $0.name == name && $0.descriptor == descriptor } ?? -1
+    }
+    var lines = [
+        "#include \"spacebound_runtime.h\"",
+        "extern void \(mainMangled)(void *);",
+    ]
+    if let mainGuard {
+        lines.append("extern void \(mainGuard)(void);")
+    }
+    lines += [
+        "int main(int argc, char **argv) {",
+        "    spacebound_set_virtual_slots(\(slot("toString", "()Ljava/lang/String;")), \(slot("equals", "(Ljava/lang/Object;)Z")), \(slot("hashCode", "()I")), \(slot("compareTo", "(Ljava/lang/Object;)I")));",
+    ]
+    if let mainGuard {
+        lines += [
+            "    \(mainGuard)();",
+            "    if (spacebound_has_pending()) { spacebound_report(); return 1; }",
+        ]
+    }
+    lines += [
+        "    \(mainMangled)(spacebound_main_args(argc, argv));",
+        "    if (spacebound_has_pending()) { spacebound_report(); return 1; }",
+        "    return 0;",
+    ]
+    lines.append("}")
+    return lines.joined(separator: "\n") + "\n"
+}
+
+private func materializeMainClass(
+    _ binary: String, universe: inout Universe, workingClasses: inout [String: ClassFile]
+) throws -> ClassFile? {
+    if let existing = workingClasses[binary] { return existing }
+    if let catalog = universe.lazyCatalog, catalog.contains(binary: binary) {
+        try catalog.load(binary: binary)
+        if let loaded = catalog.snapshot()[binary] {
+            workingClasses[binary] = loaded
+            if !universe.libNames.contains(binary) {
+                universe.app[binary] = loaded
+            }
+            universe.all[binary] = loaded
+            return loaded
+        }
+    }
+    return nil
+}
+
+private func resolveMain(
+    request: BuildRequest, universe: inout Universe, workingClasses: inout [String: ClassFile]
+) throws -> String {
+    if let mainClass = request.mainClass {
+        let binary = mainClass.replacingOccurrences(of: ".", with: "/")
+        guard let classFile = try materializeMainClass(binary, universe: &universe, workingClasses: &workingClasses) else {
+            throw BuildError.noSuchClass(binary)
+        }
+        guard hasMain(classFile) else {
+            throw BuildError.noMainMethod(binary)
+        }
+        return binary
+    }
+    for input in request.inputs where input.hasSuffix(".jar") || input.hasSuffix(".zip") {
+        // Spring Boot fat jars name the dynamic launcher as Main-Class; the
+        // launcher performs runtime class loading Spacebound cannot compile.
+        // Start-Class is the application entry and the right AOT root.
+        for key in ["Start-Class", "Main-Class"] {
+            if let fromManifest = readManifestEntry(jar: input, key: key) {
+                if let classFile = try materializeMainClass(
+                    fromManifest, universe: &universe, workingClasses: &workingClasses),
+                    hasMain(classFile)
+                {
+                    return fromManifest
+                }
+            }
+        }
+    }
+    let candidates = universe.loadOrder.filter {
+        guard let classFile = workingClasses[$0] ?? universe.app[$0] else { return false }
+        return hasMain(classFile)
+    }
+    if candidates.count == 1 {
+        return candidates[0]
+    }
+    if candidates.isEmpty {
+        throw BuildError.noMainClass
+    }
+    throw BuildError.ambiguousMain(candidates.map { dotted($0) })
+}
+
+private func hasMain(_ classFile: ClassFile) -> Bool {
+    classFile.methods.contains {
+        $0.name == "main" && $0.descriptor == "([Ljava/lang/String;)V"
+            && $0.accessFlags & 0x0008 != 0 && $0.accessFlags & 0x0001 != 0
+    }
+}
+
+private func readManifestEntry(jar: String, key: String) -> String? {
+    guard let archive = try? Archive(url: URL(fileURLWithPath: jar), accessMode: .read),
+        let entry = archive["META-INF/MANIFEST.MF"]
+    else {
+        return nil
+    }
+    var data = Data()
+    guard (try? archive.extract(entry, consumer: { data.append($0) })) != nil,
+        let text = String(data: data, encoding: .utf8)
+    else {
+        return nil
+    }
+    // Unfold continuation lines, then find the requested key.
+    var logical: [String] = []
+    for rawLine in text.components(separatedBy: "\n") {
+        let line = rawLine.hasSuffix("\r") ? String(rawLine.dropLast()) : rawLine
+        if line.hasPrefix(" "), let last = logical.indices.last {
+            logical[last] += String(line.dropFirst())
+        } else {
+            logical.append(line)
+        }
+    }
+    let prefix = key + ":"
+    for line in logical where line.hasPrefix(prefix) {
+        let value = line.dropFirst(prefix.count).trimmingCharacters(in: .whitespaces)
+        if !value.isEmpty {
+            return value.replacingOccurrences(of: ".", with: "/")
+        }
+    }
+    return nil
+}
+
+func runClang(_ clang: String, args: [String]) throws {
+    let process = Process()
+    process.executableURL = URL(fileURLWithPath: clang)
+    process.arguments = args
+    let pipe = Pipe()
+    process.standardOutput = pipe
+    process.standardError = pipe
+    do {
+        try process.run()
+    } catch {
+        throw BuildError.clangFailed(command: ([clang] + args).joined(separator: " "), output: "\(error)")
+    }
+    process.waitUntilExit()
+    if process.terminationStatus != 0 {
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        throw BuildError.clangFailed(
+            command: ([clang] + args).joined(separator: " "),
+            output: String(data: data, encoding: .utf8) ?? "")
+    }
+}

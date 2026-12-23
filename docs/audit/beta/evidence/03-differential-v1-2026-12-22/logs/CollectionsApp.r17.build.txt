@@ -1,0 +1,25 @@
+CMD: /Users/alex/Developer/spacebound/.build/release/spacebound build -o /tmp/sb-audit-diff/CollectionsApp/CollectionsApp.native --main-class CollectionsApp --jdk /Users/alex/.sdkman/candidates/java/21.0.11-oracle /tmp/sb-audit-diff/CollectionsApp/r17
+EXIT: 1
+SECONDS: 0.356
+TIMEOUT: False
+----- STDOUT -----
+----- STDERR -----
+Error: CollectionsApp.main([Ljava/lang/String;)V @119: cannot compile call to unloaded class java/io/File
+java/util/AbstractList.iterator()Ljava/util/Iterator; @0: cannot compile new java.util.AbstractList$Itr: no implementation
+java/util/AbstractList.listIterator(I)Ljava/util/ListIterator; @5: cannot compile new java.util.AbstractList$ListItr: no implementation
+java/util/ArrayList.checkForComodification(I)V @8: cannot compile new java.util.ConcurrentModificationException: no implementation
+java/util/ArrayList.equalsArrayList(Ljava/util/ArrayList;)Z @55: cannot compile new java.util.ConcurrentModificationException: no implementation
+java/util/ArrayList.equalsRange(Ljava/util/List;II)Z @13: cannot compile new java.util.ConcurrentModificationException: no implementation
+java/util/ArrayList.hashCodeRange(II)I @11: cannot compile new java.util.ConcurrentModificationException: no implementation
+java/util/ArrayList.iterator()Ljava/util/Iterator; @0: cannot compile new java.util.ArrayList$Itr: no implementation
+java/util/ArrayList.listIterator()Ljava/util/ListIterator; @0: cannot compile new java.util.ArrayList$ListItr: no implementation
+java/util/ArrayList.listIterator(I)Ljava/util/ListIterator; @5: cannot compile new java.util.ArrayList$ListItr: no implementation
+java/util/HashMap.entrySet()Ljava/util/Set; @10: cannot compile new java.util.HashMap$EntrySet: no implementation
+java/util/HashMap.get(Ljava/lang/Object;)Ljava/lang/Object; @15: cannot access field of unloaded class java/util/HashMap$Node
+java/util/HashMap.getNode(Ljava/lang/Object;)Ljava/util/HashMap$Node; @37: cannot access field of unloaded class java/util/HashMap$Node
+java/util/HashMap.newNode(ILjava/lang/Object;Ljava/lang/Object;Ljava/util/HashMap$Node;)Ljava/util/HashMap$Node; @0: cannot compile new java.util.HashMap$Node: no implementation
+java/util/HashMap.putVal(ILjava/lang/Object;Ljava/lang/Object;ZZ)Ljava/lang/Object; @65: cannot access field of unloaded class java/util/HashMap$Node
+java/util/HashMap.replacementTreeNode(Ljava/util/HashMap$Node;Ljava/util/HashMap$Node;)Ljava/util/HashMap$TreeNode; @0: cannot compile new java.util.HashMap$TreeNode: no implementation
+java/util/HashMap.resize()[Ljava/util/HashMap$Node; @133: cannot allocate array of unloaded class java.util.HashMap$Node
+java/util/HashMap.treeifyBin([Ljava/util/HashMap$Node;I)V @68: cannot access field of unloaded class java/util/HashMap$TreeNode
+java/util/Objects.checkIndex(II)I @3: cannot compile call to unloaded class jdk/internal/util/Preconditions

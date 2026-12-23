@@ -1,0 +1,16 @@
+ok sbmeta (byte-identical)
+ok provenance (21.0.11+9-LTS-211, 6 classes)
+lib cold seconds 0.552
+lib repeat seconds 0.565
+ok archive symbols (add present, get and toString absent)
+ok parity (exit 0)
+ok app cold (jdk classes 0, misses 3, clang 4, seconds 1.438)
+ok app edit (archive reused, misses 1, clang 2)
+ok app warm (clang 0, link skipped, seconds 1.033)
+phase9: admits absent from this JDK: java/util/Formatter$FormatSpecifierParser jdk/internal/util/DecimalDigits
+ok get archive exports ArrayList.get
+ok getmain parity (exit 0)
+ok getparity parity (exit 0)
+ok arraylist-only default-admit parity (exit 0)
+ok hashmap-only default-admit parity (exit 0)
+PHASE 9 PASSED

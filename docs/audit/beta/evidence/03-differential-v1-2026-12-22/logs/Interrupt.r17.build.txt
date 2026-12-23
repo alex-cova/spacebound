@@ -1,0 +1,8 @@
+CMD: /Users/alex/Developer/spacebound/.build/release/spacebound build -o /tmp/sb-audit-diff/Interrupt/Interrupt.native --main-class Interrupt --no-default-jdk --jdk /Users/alex/.sdkman/candidates/java/21.0.11-oracle /tmp/sb-audit-diff/Interrupt/r17
+EXIT: 1
+SECONDS: 0.279
+TIMEOUT: False
+----- STDOUT -----
+----- STDERR -----
+Error: Interrupt.lambda$main$0()V @3: cannot compile call to unloaded class java/lang/Thread
+Interrupt.main([Ljava/lang/String;)V @20: cannot compile call to unloaded class java/lang/Thread

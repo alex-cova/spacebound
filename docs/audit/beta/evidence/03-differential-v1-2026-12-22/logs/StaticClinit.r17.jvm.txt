@@ -1,0 +1,12 @@
+CMD: /Users/alex/.sdkman/candidates/java/21.0.11-oracle/bin/java -cp /tmp/sb-audit-diff/StaticClinit/r17 StaticClinit
+EXIT: 0
+SECONDS: 0.025
+TIMEOUT: False
+----- STDOUT -----
+before
+Holder.clinit
+Holder.get
+get=9
+field=9
+objects=true
+----- STDERR -----

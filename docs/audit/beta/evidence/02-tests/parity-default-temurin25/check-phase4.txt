@@ -1,0 +1,32 @@
+JAVA_HOME=/Users/alex/.sdkman/candidates/java/current
+openjdk version "25.0.5.1" 2026-11-17 LTS
+OpenJDK Runtime Environment Temurin-25.0.5.1+2 (build 25.0.5.1+2-LTS)
+OpenJDK 64-Bit Server VM Temurin-25.0.5.1+2 (build 25.0.5.1+2-LTS, mixed mode, sharing)
+=== check-phase4.sh default JDK start 2026-12-23T02:34:14Z ===
+FAIL ops: spacebound build failed (exit 1)
+Error: spacebound: --jdk did not contain jmods/java.base.jmod (some JDKs are jlink runtimes without jmods)
+FAIL divzero: spacebound build failed (exit 1)
+Error: spacebound: --jdk did not contain jmods/java.base.jmod (some JDKs are jlink runtimes without jmods)
+FAIL divzeronest: spacebound build failed (exit 1)
+Error: spacebound: --jdk did not contain jmods/java.base.jmod (some JDKs are jlink runtimes without jmods)
+ok nomain (rejected)
+        2.39 real         1.55 user         0.60 sys
+           137953280  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+              111562  page reclaims
+                1957  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   3  signals received
+                 146  voluntary context switches
+               24077  involuntary context switches
+           109314568  instructions retired
+            46412795  cycles elapsed
+             2441624  peak memory footprint
+phase4_exit=1
+=== check-phase4.sh end 2026-12-23T02:34:16Z ===

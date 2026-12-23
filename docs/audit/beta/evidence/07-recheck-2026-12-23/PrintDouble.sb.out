@@ -1,0 +1,6 @@
+d=1.5
+inf=Infinity
+ninf=-Infinity
+nan=NaN
+f=1.5
+fnan=NaN

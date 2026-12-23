@@ -1,0 +1,15 @@
+CMD: /tmp/sb-audit-diff/Clinit/Clinit.native
+EXIT: 0
+SECONDS: 0.159
+TIMEOUT: False
+----- STDOUT -----
+before B
+A.clinit
+B.clinit
+B.w=2
+A.get
+A.get=1
+Fail.boom
+first=java.lang.ExceptionInInitializerError
+second=java.lang.NoClassDefFoundError
+----- STDERR -----

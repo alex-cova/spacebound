@@ -1,0 +1,595 @@
+import ClassFile
+
+/// A call site the static analysis cannot resolve: `invokedynamic`
+/// (lambdas, string concatenation, pattern switches) or a
+/// dynamically-computed constant. Recorded for diagnostics and for
+/// milestone 5 scoping, never a hard error.
+public struct DynamicSite: Sendable, Hashable {
+    public let className: String
+    public let methodName: String
+    public let descriptor: String
+    public let offset: Int
+}
+
+/// Everything reachable from an entry point: methods to compile, classes
+/// whose layout matters, classes needing `<clinit>`, and external names.
+public struct ReachabilityResult: Sendable {
+    public var methods: Set<MethodRef> = []
+    public var classes: Set<String> = []
+    /// Loaded classes that are actively used (instantiated or touched
+    /// statically) and therefore need their `<clinit>` run.
+    public var initializedClasses: Set<String> = []
+    public var externalClasses: Set<String> = []
+    public var dynamicSites: Set<DynamicSite> = []
+    /// Invokes omitted from this closure. Codegen throws if one is taken.
+    public var deadInvokes: Set<DeadInvoke> = []
+}
+
+/// A recorded virtual/interface call site needing override checks.
+private struct VirtualSite: Hashable {
+    let receiverRoot: String
+    let name: String
+    let descriptor: String
+    let isInterface: Bool
+}
+
+/// Compute the transitive closure from `entry`. Unknown classes resolve to
+/// external names. `invokedynamic` sites are recorded. String concatenation
+/// is not followed. `LambdaMetafactory.metafactory` enqueues its
+/// implementation method.
+/// Override edges are handled in both directions: a site registered before
+/// or after a subclass becomes reachable still discovers the override.
+/// The synthetic `Object.toString` site stays on (existing callers).
+public func computeReachability(
+    entry: MethodRef, classes: [String: ClassFile]
+) -> ReachabilityResult {
+    computeReachability(entries: [entry], classes: classes, includeObjectToString: true)
+}
+
+/// Transitive closure from several roots sharing one worklist.
+/// `includeObjectToString` records the synthetic `Object.toString` site
+/// codegen uses for `String.valueOf(Object)` and `println(Object)`. Rooted
+/// library compilation turns it off unless that closure actually calls
+/// those helpers, so an unused override such as `AbstractCollection.toString`
+/// is not pulled in.
+/// `skipBody` marks methods the runtime replaces. Their callees are not
+/// the code that runs, so they stay out of the closure.
+/// Load a class referenced from bytecode when jar indexing deferred ingest.
+public typealias ClassLoadHook = @Sendable (String) throws -> ClassFile?
+
+/// `deadInvokes` are calls a constant-format proof says cannot run. They
+/// are not enqueued and do not record a virtual site.
+/// `externalOwnerSites` records a virtual call whose owner is not loaded
+/// (`Object.hashCode` without the JDK) so loaded overrides are compiled.
+/// Rooted libraries turn it off: their closure is what the roots reach,
+/// and a dispatch to an omitted override traps.
+public func computeReachability(
+    entries: [MethodRef], classes: [String: ClassFile], includeObjectToString: Bool = true,
+    skipBody: ((MethodRef, MethodInfo) -> Bool)? = nil,
+    deadInvokes: Set<DeadInvoke> = [],
+    externalOwnerSites: Bool = true
+) -> ReachabilityResult {
+    var copy = classes
+    return computeReachability(
+        entries: entries, classes: &copy, includeObjectToString: includeObjectToString,
+        skipBody: skipBody, deadInvokes: deadInvokes, loadClass: nil,
+        externalOwnerSites: externalOwnerSites)
+}
+
+public func computeReachability(
+    entries: [MethodRef], classes: inout [String: ClassFile], includeObjectToString: Bool = true,
+    skipBody: ((MethodRef, MethodInfo) -> Bool)? = nil,
+    deadInvokes: Set<DeadInvoke> = [],
+    loadClass: ClassLoadHook? = nil,
+    externalOwnerSites: Bool = true
+) -> ReachabilityResult {
+    var result = ReachabilityResult()
+    result.deadInvokes = deadInvokes
+    var hierarchy = ClassHierarchy(classes: classes)
+
+    func ensureLoaded(_ name: String) {
+        guard !hierarchy.isLoaded(name), let loadClass else { return }
+        guard let classFile = try? loadClass(name) else { return }
+        classes[name] = classFile
+        hierarchy.add(classFile)
+    }
+    var queue: [MethodRef] = []
+    // Override matching in both directions without quadratic scans:
+    // `children` maps a loaded class/interface to its direct reachable
+    // children; `sitesByRoot` maps a receiver root to its call sites.
+    var children: [String: Set<String>] = [:]
+    var sitesByRoot: [String: Set<VirtualSite>] = [:]
+
+    func noteClass(_ name: String) {
+        ensureLoaded(name)
+        if hierarchy.isLoaded(name) {
+            if result.classes.insert(name).inserted {
+                // Register for override matching, and keep the superinterface
+                // chain loaded. Codegen resolves NavigableMap.clear by walking
+                // SortedMap, SequencedMap, and Map. A missing middle class
+                // makes that lookup fail even though Map declares clear.
+                if let superName = hierarchy.superclassName(of: name) {
+                    children[superName, default: []].insert(name)
+                    noteClass(superName)
+                }
+                for interface in hierarchy.directInterfaces(of: name) {
+                    children[interface, default: []].insert(name)
+                    noteClass(interface)
+                }
+                if let cf = hierarchy.classes[name],
+                    cf.interfaces.contains("java/lang/reflect/InvocationHandler"),
+                    let method = cf.methods.first(where: {
+                        $0.name == "invoke"
+                            && $0.descriptor
+                            == "(Ljava/lang/Object;Ljava/lang/reflect/Method;[Ljava/lang/Object;)Ljava/lang/Object;"
+                            && $0.code != nil
+                    })
+                {
+                    let ref = MethodRef(
+                        className: name, name: method.name, descriptor: method.descriptor)
+                    if result.methods.insert(ref).inserted {
+                        queue.append(ref)
+                    }
+                }
+            }
+        } else {
+            result.externalClasses.insert(name)
+        }
+    }
+
+    func noteInitialized(_ name: String) {
+        noteClass(name)
+        guard hierarchy.isLoaded(name) else { return }
+        if result.initializedClasses.contains(name) { return }
+        result.initializedClasses.insert(name)
+        // Initializing a class initializes its superclasses first (JVMS §5.5),
+        // so their initializers run too.
+        enqueueClinit(name)
+        var current: String? = name
+        while let cls = current, let classFile = hierarchy.classes[cls] {
+            current = classFile.superClass
+            if let superName = current {
+                noteClass(superName)
+                result.initializedClasses.insert(superName)
+                enqueueClinit(superName)
+            }
+        }
+    }
+
+    func enqueueClinit(_ name: String) {
+        if classes[name]?.methods.contains(where: {
+            $0.name == "<clinit>" && $0.descriptor == "()V"
+        }) == true {
+            enqueue(MethodRef(className: name, name: "<clinit>", descriptor: "()V"))
+        }
+    }
+
+    func enqueue(_ ref: MethodRef) {
+        if result.methods.contains(ref) { return }
+        result.methods.insert(ref)
+        noteClass(ref.className)
+        if let classFile = classes[ref.className] {
+            for interface in classFile.interfaces {
+                noteClass(interface)
+            }
+            if let superName = classFile.superClass {
+                noteClass(superName)
+            }
+        }
+        queue.append(ref)
+        // A newly reachable class may override a recorded virtual site:
+        // walk its ancestors and match their sites against this class.
+        for ancestor in ancestors(of: ref.className, in: hierarchy) {
+            for site in sitesByRoot[ancestor] ?? [] {
+                checkSite(
+                    site, in: ref.className, hierarchy: hierarchy,
+                    result: &result, queue: &queue)
+            }
+        }
+        // Every loaded class is an Object descendant, but the ancestor
+        // walk stops at the first unloaded superclass (records under
+        // `java/lang/Record`, enums under `java/lang/Enum`), and the
+        // child walk below cannot cross those gaps either. Match
+        // Object-rooted sites (a receiver typed `Object` really can reach
+        // any loaded override) against every newly reachable class.
+        for site in sitesByRoot["java/lang/Object"] ?? [] {
+            checkSite(
+                site, in: ref.className, hierarchy: hierarchy,
+                result: &result, queue: &queue)
+        }
+    }
+
+    /// Enqueue the method a metafactory closure calls. Virtual and
+    /// interface targets also record a site so overrides are compiled.
+    /// Invalid bootstraps are not followed; codegen reports them.
+    func followLambda(_ site: LambdaSite) {
+        noteClass(site.interfaceName)
+        if site.isConstructor || (site.implIsStatic && staticCallInitializes(site.implOwner)) {
+            noteInitialized(site.implOwner)
+        } else {
+            noteClass(site.implOwner)
+        }
+        let kind: InvokeKind =
+            site.implIsStatic ? .static
+            : site.implKind == 9 ? .interface
+            : (site.implKind == 7 || site.isConstructor) ? .special : .virtual
+        let resolved = hierarchy.method(
+            in: site.implOwner, name: site.implName, descriptor: site.implDescriptor, kind: kind)
+        switch resolved {
+        case .found(let definingClass, let targetMethod):
+            noteClass(definingClass)
+            if targetMethod.code != nil {
+                enqueue(MethodRef(
+                    className: definingClass, name: site.implName,
+                    descriptor: site.implDescriptor))
+            }
+        case .external(let extRef):
+            result.externalClasses.insert(extRef.className)
+        }
+        if site.implKind == 5 || site.implKind == 9 {
+            recordSite(VirtualSite(
+                receiverRoot: site.implOwner, name: site.implName,
+                descriptor: site.implDescriptor, isInterface: site.implKind == 9))
+        }
+    }
+
+    func recordSite(_ site: VirtualSite) {
+        let isNew = sitesByRoot[site.receiverRoot, default: []].insert(site).inserted
+        guard isNew else { return }
+        // A newly recorded site may match an already reachable subclass:
+        // walk the receiver's reachable descendants.
+        var seen = Set<String>([site.receiverRoot])
+        var work = [site.receiverRoot]
+        while let next = work.popLast() {
+            for child in children[next] ?? [] where !seen.contains(child) {
+                seen.insert(child)
+                work.append(child)
+                checkSite(
+                    site, in: child, hierarchy: hierarchy,
+                    result: &result, queue: &queue)
+            }
+        }
+        // Object-rooted sites reach every loaded override, including
+        // classes the child walk above cannot reach through unloaded
+        // middles (`Record`, `Enum`). Match the already-noted classes
+        // directly (snapshot: matching enqueues, which notes more).
+        if site.receiverRoot == "java/lang/Object" {
+            for className in Array(result.classes) {
+                checkSite(
+                    site, in: className, hierarchy: hierarchy,
+                    result: &result, queue: &queue)
+            }
+        }
+    }
+
+    func scan(_ ref: MethodRef) {
+        guard let classFile = classes[ref.className] else { return }
+        guard let method = classFile.methods.first(where: {
+            $0.name == ref.name && $0.descriptor == ref.descriptor
+        }) else { return }
+        guard let code = method.code else { return }
+        if let skipBody, skipBody(ref, method) { return }
+        for insn in code.instructions {
+            switch (insn.opcode, insn.operand) {
+            case (.invokestatic, .constantPool(let index)),
+                (.invokespecial, .constantPool(let index)),
+                (.invokevirtual, .constantPool(let index)):
+                guard let target = methodTarget(
+                    classFile: classFile, index: index, source: ref.className) else { continue }
+                // A constant-format proof dropped this edge. Do not enqueue
+                // the callee or record a virtual site, and do not keep the
+                // owner alive solely because of the invoke.
+                if deadInvokes.conversion(
+                    caller: ref, owner: target.owner, name: target.name,
+                    descriptor: target.descriptor) != nil
+                {
+                    continue
+                }
+                if let synthetic = hookDispatchSite(
+                    owner: target.owner, name: target.name, descriptor: target.descriptor),
+                    externalOwnerSites || hierarchy.isLoaded(synthetic.receiverRoot)
+                {
+                    recordSite(synthetic)
+                }
+                let kind: InvokeKind =
+                    insn.opcode == .invokestatic ? .static
+                    : insn.opcode == .invokespecial ? .special : .virtual
+                ensureLoaded(target.owner)
+                let resolved = hierarchy.method(
+                    in: target.owner, name: target.name, descriptor: target.descriptor, kind: kind)
+                switch resolved {
+                case .found(let definingClass, let targetMethod):
+                    // Keep the owner in the closure even when the method is
+                    // abstract: codegen still resolves the declaration.
+                    noteClass(definingClass)
+                    noteClass(target.owner)
+                    if kind == .static, staticCallInitializes(definingClass) {
+                        noteInitialized(definingClass)
+                    }
+                    // Abstract bodies have no code to enqueue; the recorded
+                    // site still discovers overrides, and the vtable holds
+                    // a trap for the undispatched case.
+                    if targetMethod.code != nil {
+                        enqueue(MethodRef(
+                            className: definingClass, name: target.name, descriptor: target.descriptor))
+                    }
+                case .external(let extRef):
+                    result.externalClasses.insert(extRef.className)
+                }
+                // An unloaded owner (`Object.hashCode` without the JDK) still
+                // dispatches to loaded overrides.
+                if kind == .virtual, externalOwnerSites || hierarchy.isLoaded(target.owner) {
+                    recordSite(VirtualSite(
+                        receiverRoot: target.owner, name: target.name,
+                        descriptor: target.descriptor, isInterface: false))
+                }
+            case (.invokeinterface, .invokeInterface(let index, _)):
+                guard let target = methodTarget(
+                    classFile: classFile, index: index, source: ref.className) else { continue }
+                if deadInvokes.conversion(
+                    caller: ref, owner: target.owner, name: target.name,
+                    descriptor: target.descriptor) != nil
+                {
+                    continue
+                }
+                ensureLoaded(target.owner)
+                let resolved = hierarchy.method(
+                    in: target.owner, name: target.name, descriptor: target.descriptor, kind: .interface)
+                switch resolved {
+                case .found(let definingClass, let targetMethod):
+                    noteClass(definingClass)
+                    noteClass(target.owner)
+                    if targetMethod.code != nil {
+                        enqueue(MethodRef(
+                            className: definingClass, name: target.name, descriptor: target.descriptor))
+                    }
+                case .external(let extRef):
+                    result.externalClasses.insert(extRef.className)
+                }
+                recordSite(VirtualSite(
+                    receiverRoot: target.owner, name: target.name,
+                    descriptor: target.descriptor, isInterface: true))
+            case (.getstatic, .constantPool(let index)),
+                (.putstatic, .constantPool(let index)):
+                if let field = fieldTarget(
+                    classFile: classFile, index: index, source: ref.className)
+                {
+                    noteInitialized(field.owner)
+                }
+            case (.getfield, .constantPool(let index)),
+                (.putfield, .constantPool(let index)):
+                if let field = fieldTarget(
+                    classFile: classFile, index: index, source: ref.className)
+                {
+                    noteClass(field.owner)
+                }
+            case (.new_, .constantPool(let index)):
+                if let name = classTarget(
+                    classFile: classFile, index: index, source: ref.className)
+                {
+                    noteInitialized(name)
+                }
+            case (.checkcast, .constantPool(let index)),
+                (.instanceof, .constantPool(let index)),
+                (.anewarray, .constantPool(let index)):
+                if let name = classTarget(
+                    classFile: classFile, index: index, source: ref.className)
+                {
+                    noteClass(name)
+                }
+            case (.multianewarray, .multiArray(let index, _)):
+                if let name = classTarget(
+                    classFile: classFile, index: index, source: ref.className)
+                {
+                    noteClass(name)
+                }
+            case (.ldc, .constantPool(let index)),
+                (.ldcW, .constantPool(let index)):
+                guard let entry = try? classFile.pool.entry(at: index, source: ref.className) else { continue }
+                switch entry {
+                case .class(let nameIndex):
+                    if let name = try? classFile.pool.utf8(at: nameIndex, source: ref.className) {
+                        noteClass(name)
+                    }
+                case .methodHandle(let kind, let refIndex):
+                    recordHandle(
+                        kind: kind, refIndex: refIndex, classFile: classFile,
+                        source: ref.className, hierarchy: hierarchy, ensureLoaded: ensureLoaded,
+                        result: &result, queue: &queue)
+                default:
+                    break
+                }
+            case (.invokedynamic, .invokeDynamic(let poolIndex)):
+                result.dynamicSites.insert(DynamicSite(
+                    className: ref.className, methodName: ref.name,
+                    descriptor: ref.descriptor, offset: insn.offset))
+                if case .site(let site) = parseLambdaMetafactory(
+                    classFile: classFile, invokeDynamicIndex: poolIndex)
+                {
+                    followLambda(site)
+                }
+            default:
+                break
+            }
+        }
+        // Exception handlers reference their catch types.
+        for handler in code.exceptionTable {
+            if let catchType = handler.catchType {
+                noteClass(catchType)
+            }
+        }
+    }
+
+    // Synthetic site for codegen's manual `toString` dispatch
+    // (`String.valueOf(Object)`): any loaded override can be reached.
+    if includeObjectToString {
+        recordSite(VirtualSite(
+            receiverRoot: "java/lang/Object", name: "toString",
+            descriptor: "()Ljava/lang/String;", isInterface: false))
+        // Runtime helpers dispatch equals, hashCode, and compareTo through
+        // the vtable. A call such as Arrays.sort or Optional.equals does not
+        // name those overrides in bytecode, so the site has to keep them.
+        recordSite(VirtualSite(
+            receiverRoot: "java/lang/Object", name: "equals",
+            descriptor: "(Ljava/lang/Object;)Z", isInterface: false))
+        recordSite(VirtualSite(
+            receiverRoot: "java/lang/Object", name: "hashCode",
+            descriptor: "()I", isInterface: false))
+        recordSite(VirtualSite(
+            receiverRoot: "java/lang/Object", name: "compareTo",
+            descriptor: "(Ljava/lang/Object;)I", isInterface: false))
+    }
+    for entry in entries {
+        noteInitialized(entry.className)
+        enqueue(entry)
+    }
+    while let next = queue.popLast() {
+        scan(next)
+    }
+    return result
+}
+
+/// Whether a static call initializes its owner. Admitted JDK initializers
+/// set up VM state (`Unsafe` array scales, CDS) that the runtime provides
+/// as hooks, so a JDK class initializes at its first `new` or static field
+/// access instead; application classes follow JVMS §5.5.
+public func staticCallInitializes(_ className: String) -> Bool {
+    !(className.hasPrefix("java/") || className.hasPrefix("jdk/") || className.hasPrefix("sun/"))
+}
+
+/// Codegen hooks that dispatch through the vtable themselves: the call in
+/// bytecode names the hook, so the dispatched method needs its own site.
+private func hookDispatchSite(owner: String, name: String, descriptor: String) -> VirtualSite? {
+    switch (owner, name, descriptor) {
+    case ("java/lang/Thread", "start", "()V"):
+        return VirtualSite(
+            receiverRoot: "java/lang/Object", name: "run", descriptor: "()V", isInterface: false)
+    case ("java/util/Objects", "equals", "(Ljava/lang/Object;Ljava/lang/Object;)Z"):
+        return VirtualSite(
+            receiverRoot: "java/lang/Object", name: "equals",
+            descriptor: "(Ljava/lang/Object;)Z", isInterface: false)
+    default:
+        return nil
+    }
+}
+
+/// Match one call site against one candidate class, enqueueing any override.
+private func checkSite(
+    _ site: VirtualSite, in className: String, hierarchy: ClassHierarchy,
+    result: inout ReachabilityResult, queue: inout [MethodRef]
+) {
+    let kind: InvokeKind = site.isInterface ? .interface : .virtual
+    let resolved = hierarchy.method(
+        in: className, name: site.name, descriptor: site.descriptor, kind: kind)
+    if case .found(let definingClass, let targetMethod) = resolved, targetMethod.code != nil {
+        let ref = MethodRef(
+            className: definingClass, name: site.name, descriptor: site.descriptor)
+        if !result.methods.contains(ref) {
+            result.methods.insert(ref)
+            queue.append(ref)
+        }
+    }
+}
+
+/// Superclass chain (by name, crossing into unloaded supers like
+/// `java/lang/Object`) plus transitive loaded interfaces.
+private func ancestors(of name: String, in hierarchy: ClassHierarchy) -> [String] {
+    var out = [name]
+    var current: String? = name
+    while let cls = current, hierarchy.isLoaded(cls) {
+        if let superName = hierarchy.superclassName(of: cls) {
+            out.append(superName)
+            current = superName
+        } else {
+            break
+        }
+    }
+    out += hierarchy.allInterfaces(of: name)
+    return out
+}
+
+private struct MemberTarget {
+    let owner: String
+    let name: String
+    let descriptor: String
+}
+
+private func methodTarget(classFile: ClassFile, index: Int, source: String) -> MemberTarget? {
+    guard let entry = try? classFile.pool.entry(at: index, source: source) else { return nil }
+    switch entry {
+    case .methodref(let owner, let nat), .interfaceMethodref(let owner, let nat):
+        guard let ownerName = try? classFile.pool.className(at: owner, source: source),
+            let (name, descriptor) = try? classFile.pool.nameAndType(at: nat, source: source)
+        else { return nil }
+        return MemberTarget(owner: ownerName, name: name, descriptor: descriptor)
+    default:
+        return nil
+    }
+}
+
+private func fieldTarget(classFile: ClassFile, index: Int, source: String) -> MemberTarget? {
+    guard let entry = try? classFile.pool.entry(at: index, source: source) else { return nil }
+    guard case .fieldref(let owner, let nat) = entry,
+        let ownerName = try? classFile.pool.className(at: owner, source: source),
+        let (name, descriptor) = try? classFile.pool.nameAndType(at: nat, source: source)
+    else { return nil }
+    return MemberTarget(owner: ownerName, name: name, descriptor: descriptor)
+}
+
+private func classTarget(classFile: ClassFile, index: Int, source: String) -> String? {
+    guard let entry = try? classFile.pool.entry(at: index, source: source),
+        case .class(let nameIndex) = entry,
+        let name = try? classFile.pool.utf8(at: nameIndex, source: source)
+    else { return nil }
+    // Array descriptors (`[Ljava/lang/String;`) name their element class.
+    if name.first == "[", let parsed = try? parseFieldDescriptor(name) {
+        switch parsed {
+        case .object(let element): return element
+        case .array(let element, _):
+            if case .object(let name) = element { return name }
+            return "java/lang/Object"
+        default: return "java/lang/Object"
+        }
+    }
+    return name
+}
+
+private func recordHandle(
+    kind: UInt8, refIndex: Int, classFile: ClassFile, source: String,
+    hierarchy: ClassHierarchy, ensureLoaded: (String) -> Void,
+    result: inout ReachabilityResult, queue: inout [MethodRef]
+) {
+    guard let entry = try? classFile.pool.entry(at: refIndex, source: source) else { return }
+    let target: MemberTarget?
+    let invokeKind: InvokeKind
+    switch (kind, entry) {
+    case (5, .methodref(let owner, let nat)),
+        (6, .methodref(let owner, let nat)),
+        (7, .methodref(let owner, let nat)),
+        (9, .interfaceMethodref(let owner, let nat)),
+        (8, .methodref(let owner, let nat)):
+        guard let ownerName = try? classFile.pool.className(at: owner, source: source),
+            let (name, descriptor) = try? classFile.pool.nameAndType(at: nat, source: source)
+        else { return }
+        ensureLoaded(ownerName)
+        target = MemberTarget(owner: ownerName, name: name, descriptor: descriptor)
+        invokeKind =
+            kind == 5 ? .virtual : kind == 9 ? .interface
+            : (kind == 7 || kind == 8) ? .special : .static
+    default:
+        return
+    }
+    guard let target else { return }
+    let resolved = hierarchy.method(
+        in: target.owner, name: target.name, descriptor: target.descriptor, kind: invokeKind)
+    switch resolved {
+    case .found(let definingClass, _):
+        let ref = MethodRef(className: definingClass, name: target.name, descriptor: target.descriptor)
+        if !result.methods.contains(ref) {
+            result.methods.insert(ref)
+            queue.append(ref)
+        }
+    case .external(let extRef):
+        result.externalClasses.insert(extRef.className)
+    }
+}

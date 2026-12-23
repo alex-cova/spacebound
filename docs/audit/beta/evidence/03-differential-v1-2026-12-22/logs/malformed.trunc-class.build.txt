@@ -1,0 +1,7 @@
+CMD: /Users/alex/Developer/spacebound/.build/release/spacebound build -o /tmp/sb-audit-diff2/malformed/trunc.native --main-class Hello --no-default-jdk /tmp/sb-audit-diff2/malformed
+EXIT: 1
+SECONDS: 0.278
+TIMEOUT: False
+----- STDOUT -----
+----- STDERR -----
+Error: /private/tmp/sb-audit-diff2/malformed/Trunc.class: offset 19: truncated class file (need 2 bytes, have 1)

@@ -1,0 +1,7 @@
+CMD: /tmp/sb-audit-diff2/malformed/future.native
+EXIT: 0
+SECONDS: 0.126
+TIMEOUT: False
+----- STDOUT -----
+hello
+----- STDERR -----

@@ -1,0 +1,10 @@
+CMD: /Users/alex/.sdkman/candidates/java/21.0.11-oracle/bin/java -cp /tmp/sb-audit-diff/AtomicCas/r17 AtomicCas
+EXIT: 0
+SECONDS: 0.054
+TIMEOUT: False
+----- STDOUT -----
+ai=200000
+al=5 class=java.util.concurrent.atomic.AtomicLong
+ar=a cas=true now=b
+aiClass=java.util.concurrent.atomic.AtomicInteger
+----- STDERR -----

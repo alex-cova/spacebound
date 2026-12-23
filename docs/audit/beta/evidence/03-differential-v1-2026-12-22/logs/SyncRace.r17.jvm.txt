@@ -1,0 +1,7 @@
+CMD: /Users/alex/.sdkman/candidates/java/21.0.11-oracle/bin/java -cp /tmp/sb-audit-diff/SyncRace/r17 SyncRace
+EXIT: 0
+SECONDS: 0.061
+TIMEOUT: False
+----- STDOUT -----
+counter=200000
+----- STDERR -----

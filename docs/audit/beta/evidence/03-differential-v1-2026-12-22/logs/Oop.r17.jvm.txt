@@ -1,0 +1,20 @@
+CMD: /Users/alex/.sdkman/candidates/java/21.0.11-oracle/bin/java -cp /tmp/sb-audit-diff/Oop/r17 Oop
+EXIT: 0
+SECONDS: 0.035
+TIMEOUT: False
+----- STDOUT -----
+Base.<init> 3
+Sub.<init> 3
+who=Sub
+statBase=Base.stat
+statSub=Sub.stat
+greet=hi a 3
+bang=hi a 3!
+instSub=true
+instGreeter=true
+anon=anon
+local=local
+nest=inner
+ov=int 1
+ov=str x
+----- STDERR -----

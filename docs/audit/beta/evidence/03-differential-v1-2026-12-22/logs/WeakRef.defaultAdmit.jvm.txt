@@ -1,0 +1,8 @@
+CMD: /Users/alex/.sdkman/candidates/java/21.0.11-oracle/bin/java -cp /tmp/sb-audit-diff2/WeakRef/r17 WeakRef
+EXIT: 0
+SECONDS: 0.04
+TIMEOUT: False
+----- STDOUT -----
+alive=true
+cleared-after=0
+----- STDERR -----

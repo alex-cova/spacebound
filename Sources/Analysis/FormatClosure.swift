@@ -1,0 +1,1068 @@
+import ClassFile
+
+/// One invoke the constant-format proof says this closure never takes.
+/// Reachability does not enqueue it. Codegen throws if it is taken.
+/// Matching is the caller method plus the symbolic callee, not a bytecode offset.
+public struct DeadInvoke: Hashable, Sendable {
+    public let caller: MethodRef
+    public let owner: String
+    public let name: String
+    public let descriptor: String
+    /// Short name of the conversion, used in the trap message.
+    public let conversion: String
+
+    public init(
+        caller: MethodRef, owner: String, name: String, descriptor: String, conversion: String
+    ) {
+        self.caller = caller
+        self.owner = owner
+        self.name = name
+        self.descriptor = descriptor
+        self.conversion = conversion
+    }
+}
+
+extension Set where Element == DeadInvoke {
+    /// The trap label when this invoke is suppressed, otherwise nil.
+    public func conversion(
+        caller: MethodRef, owner: String, name: String, descriptor: String
+    ) -> String? {
+        first {
+            $0.caller == caller && $0.owner == owner && $0.name == name && $0.descriptor == descriptor
+        }?.conversion
+    }
+}
+
+/// Which `Formatter` conversions a set of format strings can execute.
+public struct FormatNeeds: Equatable, Sendable {
+    public var string = false
+    public var integer = false
+    public var float = false
+    public var character = false
+    public var boolean = false
+    public var hashCode = false
+    public var text = false
+    public var dateTime = false
+    /// Uppercase flag on a conversion that reaches `print(String)`.
+    /// `%X` and `%T` uppercase inside their own arms and do not set this.
+    public var upper = false
+
+    public init() {}
+
+    public mutating func merge(_ other: FormatNeeds) {
+        string = string || other.string
+        integer = integer || other.integer
+        float = float || other.float
+        character = character || other.character
+        boolean = boolean || other.boolean
+        hashCode = hashCode || other.hashCode
+        text = text || other.text
+        dateTime = dateTime || other.dateTime
+        upper = upper || other.upper
+    }
+}
+
+/// Result of proving which `FormatSpecifier` arms a closure can take.
+/// `.unknown` means the proof failed and every arm stays reachable.
+public enum FormatSuppression: Equatable, Sendable {
+    case unknown
+    case suppress(Set<DeadInvoke>)
+}
+
+/// Parse a subset of `java.util.Formatter` syntax.
+/// Returns nil for a trailing `%` or a conversion this proof does not model.
+/// A string with no conversions is an empty `FormatNeeds`, not nil.
+public func parseFormatNeeds(_ format: String) -> FormatNeeds? {
+    var needs = FormatNeeds()
+    let chars = Array(format)
+    var i = 0
+    while i < chars.count {
+        if chars[i] != "%" {
+            i += 1
+            continue
+        }
+        i += 1
+        if i >= chars.count { return nil }
+        if chars[i] == "%" {
+            needs.text = true
+            i += 1
+            continue
+        }
+        if chars[i] == "n" {
+            needs.text = true
+            i += 1
+            continue
+        }
+        // `%[index$][flags][width][.precision]conversion`
+        if isDigit(chars[i]) {
+            let start = i
+            while i < chars.count && isDigit(chars[i]) { i += 1 }
+            if i < chars.count && chars[i] == "$" {
+                i += 1
+            } else {
+                i = start
+            }
+        }
+        if i >= chars.count { return nil }
+        while i < chars.count && formatFlags.contains(chars[i]) { i += 1 }
+        if i >= chars.count { return nil }
+        while i < chars.count && isDigit(chars[i]) { i += 1 }
+        if i >= chars.count { return nil }
+        if chars[i] == "." {
+            i += 1
+            if i >= chars.count || !isDigit(chars[i]) { return nil }
+            while i < chars.count && isDigit(chars[i]) { i += 1 }
+        }
+        if i >= chars.count { return nil }
+        let conversion = chars[i]
+        i += 1
+        let lower = lowerASCII(conversion)
+        let isUpper = isUpperASCII(conversion)
+        switch lower {
+        case "s":
+            needs.string = true
+            if isUpper { needs.upper = true }
+        case "d", "o", "x":
+            needs.integer = true
+        case "e", "f", "g", "a":
+            needs.float = true
+        case "c":
+            needs.character = true
+            if isUpper { needs.upper = true }
+        case "b":
+            needs.boolean = true
+            if isUpper { needs.upper = true }
+        case "h":
+            needs.hashCode = true
+            if isUpper { needs.upper = true }
+        case "t":
+            // `%t` / `%T` consume one suffix. `T` uppercases inside the
+            // date-time arm, which is reached because `dateTime` is set.
+            needs.dateTime = true
+            if i >= chars.count || !isLetter(chars[i]) { return nil }
+            i += 1
+        default:
+            return nil
+        }
+    }
+    return needs
+}
+
+/// Every optional `FormatSpecifier` arm present in `classes`, treated as dead.
+/// The fixed point starts here so a format string that lives only inside
+/// `printDateTime` or `printFloat` is not treated as live.
+public func maximumFormatSuppression(classes: [String: ClassFile]) -> Set<DeadInvoke> {
+    Set(optionalArms(classes: classes).map(\.invoke))
+}
+
+/// Constant format strings executed by `methods`, or nil when any format
+/// argument is not a compile-time constant. An empty array means no format
+/// call was seen.
+public func constantFormatStrings(
+    methods: Set<MethodRef>, classes: [String: ClassFile]
+) -> [String]? {
+    let collected = collectFormatUses(methods: methods, classes: classes)
+    if collected.unknown { return nil }
+    return resolveFormatStrings(sites: collected.sites, calls: collected.calls)?.sorted()
+}
+
+/// Arms `methods` cannot take, given the constant format strings they execute.
+/// A non-constant format string, or `FormatSpecifier.print` reached without
+/// any visible format call, yields `.unknown` (no suppression).
+public func formatSuppression(
+    methods: Set<MethodRef>, classes: [String: ClassFile]
+) -> FormatSuppression {
+    let collected = collectFormatUses(methods: methods, classes: classes)
+    if collected.unknown { return .unknown }
+    if collected.sites.isEmpty {
+        if reachesFormatPrint(methods) { return .unknown }
+        return .suppress([])
+    }
+    guard let strings = resolveFormatStrings(sites: collected.sites, calls: collected.calls) else {
+        return .unknown
+    }
+    var needs = FormatNeeds()
+    for string in strings {
+        guard let part = parseFormatNeeds(string) else { return .unknown }
+        needs.merge(part)
+    }
+    let formattable = loadedClassImplementsFormattable(classes)
+    var dead = Set<DeadInvoke>()
+    for arm in optionalArms(classes: classes) {
+        if !armIsLive(arm.kind, needs: needs, formattable: formattable) {
+            dead.insert(arm.invoke)
+        }
+    }
+    return .suppress(dead)
+}
+
+// MARK: - arms
+
+private enum ArmKind: Sendable {
+    case string
+    case integer
+    case float
+    case character
+    case boolean
+    case hashCode
+    case text
+    case dateTime
+    case upper
+    case formattable
+}
+
+private struct OptionalArm {
+    var invoke: DeadInvoke
+    var kind: ArmKind
+}
+
+private let printObjectDescriptor = "(Ljava/util/Formatter;Ljava/lang/Object;Ljava/util/Locale;)V"
+private let printStringDescriptor = "(Ljava/util/Formatter;Ljava/lang/String;Ljava/util/Locale;)V"
+private let toUpperDescriptor = "(Ljava/lang/String;Ljava/util/Locale;)Ljava/lang/String;"
+private let formatToDescriptor = "(Ljava/util/Formatter;III)V"
+private let lineSeparatorDescriptor = "()Ljava/lang/String;"
+
+private func isFormatSpecifierClass(_ name: String) -> Bool {
+    name.hasSuffix("Formatter$FormatSpecifier")
+}
+
+private func optionalArms(classes: [String: ClassFile]) -> [OptionalArm] {
+    var arms: [OptionalArm] = []
+    for (name, classFile) in classes where isFormatSpecifierClass(name) {
+        for method in classFile.methods {
+            guard let code = method.code else { continue }
+            let caller = MethodRef(className: name, name: method.name, descriptor: method.descriptor)
+            for insn in code.instructions {
+                guard let target = invokeSymbol(classFile, insn) else { continue }
+                guard let kind = armKind(caller: method, owner: name, target: target) else { continue }
+                arms.append(OptionalArm(
+                    invoke: DeadInvoke(
+                        caller: caller, owner: target.owner, name: target.name,
+                        descriptor: target.descriptor, conversion: kind.conversion),
+                    kind: kind))
+            }
+        }
+    }
+    return arms
+}
+
+private func armKind(caller: MethodInfo, owner: String, target: InvokeSymbol) -> ArmKind? {
+    if caller.name == "print", caller.descriptor == printObjectDescriptor {
+        if target.owner == owner, target.descriptor == printObjectDescriptor {
+            switch target.name {
+            case "printDateTime": return .dateTime
+            case "printFloat": return .float
+            case "printInteger": return .integer
+            case "printCharacter": return .character
+            case "printBoolean": return .boolean
+            case "printHashCode": return .hashCode
+            case "printString": return .string
+            default: return nil
+            }
+        }
+        // `%%` prints the string "%". `%s` reaches `print(String)` from
+        // `printString`, which is a different caller and stays live.
+        if target.owner == owner, target.name == "print", target.descriptor == printStringDescriptor {
+            return .text
+        }
+        if target.owner == "java/lang/System", target.name == "lineSeparator",
+            target.descriptor == lineSeparatorDescriptor
+        {
+            return .text
+        }
+        return nil
+    }
+    if caller.name == "print", caller.descriptor == printStringDescriptor,
+        target.owner == owner, target.name == "toUpperCaseWithLocale",
+        target.descriptor == toUpperDescriptor
+    {
+        return .upper
+    }
+    if caller.name == "printString", caller.descriptor == printObjectDescriptor,
+        target.owner == "java/util/Formattable", target.name == "formatTo",
+        target.descriptor == formatToDescriptor
+    {
+        return .formattable
+    }
+    return nil
+}
+
+private func armIsLive(_ kind: ArmKind, needs: FormatNeeds, formattable: Bool) -> Bool {
+    switch kind {
+    case .string: return needs.string
+    case .integer: return needs.integer
+    case .float: return needs.float
+    case .character: return needs.character
+    case .boolean: return needs.boolean
+    case .hashCode: return needs.hashCode
+    case .text: return needs.text
+    case .dateTime: return needs.dateTime
+    case .upper: return needs.upper
+    case .formattable: return needs.string && formattable
+    }
+}
+
+extension ArmKind {
+    fileprivate var conversion: String {
+        switch self {
+        case .string: return "string"
+        case .integer: return "integer"
+        case .float: return "float"
+        case .character: return "character"
+        case .boolean: return "boolean"
+        case .hashCode: return "hash-code"
+        case .text: return "text"
+        case .dateTime: return "date-time"
+        case .upper: return "uppercase"
+        case .formattable: return "formattable"
+        }
+    }
+}
+
+private func reachesFormatPrint(_ methods: Set<MethodRef>) -> Bool {
+    methods.contains {
+        $0.name == "print" && $0.descriptor == printObjectDescriptor
+            && isFormatSpecifierClass($0.className)
+    }
+}
+
+private func loadedClassImplementsFormattable(_ classes: [String: ClassFile]) -> Bool {
+    let hierarchy = ClassHierarchy(classes: classes)
+    for name in classes.keys where name != "java/util/Formattable" {
+        if hierarchy.allInterfaces(of: name).contains("java/util/Formattable") {
+            return true
+        }
+    }
+    return false
+}
+
+// MARK: - format calls
+
+private struct FormatSpec {
+    var owner: String
+    var name: String
+    var descriptor: String
+    /// Index of the format string among the invoke's operands, receiver included.
+    var operandIndex: Int
+}
+
+private let formatSpecs: [FormatSpec] = [
+    FormatSpec(
+        owner: "java/lang/String", name: "format",
+        descriptor: "(Ljava/lang/String;[Ljava/lang/Object;)Ljava/lang/String;",
+        operandIndex: 0),
+    FormatSpec(
+        owner: "java/lang/String", name: "format",
+        descriptor: "(Ljava/util/Locale;Ljava/lang/String;[Ljava/lang/Object;)Ljava/lang/String;",
+        operandIndex: 1),
+    FormatSpec(
+        owner: "java/lang/String", name: "formatted",
+        descriptor: "([Ljava/lang/Object;)Ljava/lang/String;",
+        operandIndex: 0),
+    FormatSpec(
+        owner: "java/util/Formatter", name: "format",
+        descriptor: "(Ljava/lang/String;[Ljava/lang/Object;)Ljava/util/Formatter;",
+        operandIndex: 1),
+    FormatSpec(
+        owner: "java/util/Formatter", name: "format",
+        descriptor: "(Ljava/util/Locale;Ljava/lang/String;[Ljava/lang/Object;)Ljava/util/Formatter;",
+        operandIndex: 2),
+]
+
+private func formatSpec(owner: String, name: String, descriptor: String) -> FormatSpec? {
+    formatSpecs.first { $0.owner == owner && $0.name == name && $0.descriptor == descriptor }
+}
+
+private enum StackVal: Sendable {
+    case constant(String)
+    case param(Int)
+    case other
+}
+
+private enum FormatArg: Sendable {
+    case constant(String)
+    case param(Int)
+    case unknown
+}
+
+private struct FormatSite {
+    var caller: MethodRef
+    var arg: FormatArg
+}
+
+private struct RecordedCall {
+    var caller: MethodRef
+    var callee: MethodRef
+    var operands: [StackVal]
+    var trusted: Bool
+    /// True when the invoke passes a receiver. Static calls do not.
+    var hasReceiver: Bool
+}
+
+private struct FormatCollection {
+    var sites: [FormatSite]
+    var calls: [RecordedCall]
+    var unknown: Bool
+}
+
+/// Per-block stack values. Each block starts empty: a pop of a value that
+/// arrived from a predecessor is `.other`. An `ldc` of a string in the block
+/// stays a constant through `dup`, array stores, and other modeled ops.
+/// An unmodeled opcode taints the rest of the block.
+private func collectFormatUses(
+    methods: Set<MethodRef>, classes: [String: ClassFile]
+) -> FormatCollection {
+    var sites: [FormatSite] = []
+    var calls: [RecordedCall] = []
+    var unknown = false
+    for ref in methods {
+        guard let classFile = classes[ref.className],
+            let method = classFile.methods.first(where: {
+                $0.name == ref.name && $0.descriptor == ref.descriptor
+            }),
+            let code = method.code
+        else { continue }
+        let assigned = assignedLocalSlots(code.instructions)
+        let parameters = referenceParameterSlots(method)
+        let context = MethodContext(
+            className: ref.className, methodName: ref.name, descriptor: ref.descriptor)
+        let blocks = try? buildBasicBlocks(
+            code.instructions, context: context, source: classFile.thisClass,
+            handlerPCs: code.exceptionTable.map(\.handlerPC))
+        guard let blocks else {
+            if containsFormatInvoke(code.instructions, classFile: classFile) {
+                unknown = true
+            }
+            continue
+        }
+        for block in blocks {
+            var sim = BlockSim(parameters: parameters, assignedAnywhere: assigned)
+            let insns = code.instructions.filter { $0.offset >= block.start && $0.offset < block.end }
+            for insn in insns {
+                let outcome = sim.apply(insn, classFile: classFile)
+                switch outcome {
+                case .ok(let call):
+                    if let call {
+                        calls.append(RecordedCall(
+                            caller: ref, callee: call.callee, operands: call.operands,
+                            trusted: !sim.tainted, hasReceiver: call.hasReceiver))
+                        if let spec = formatSpec(
+                            owner: call.callee.className, name: call.callee.name,
+                            descriptor: call.callee.descriptor)
+                        {
+                            sites.append(FormatSite(
+                                caller: ref,
+                                arg: formatArgument(
+                                    operands: call.operands, index: spec.operandIndex,
+                                    tainted: sim.tainted)))
+                        }
+                    }
+                case .taint:
+                    sim.tainted = true
+                    if isInvokeOpcode(insn.opcode) { unknown = true }
+                }
+            }
+        }
+    }
+    return FormatCollection(sites: sites, calls: calls, unknown: unknown)
+}
+
+private func formatArgument(operands: [StackVal], index: Int, tainted: Bool) -> FormatArg {
+    if tainted || index < 0 || index >= operands.count { return .unknown }
+    switch operands[index] {
+    case .constant(let string): return .constant(string)
+    case .param(let slot): return .param(slot)
+    case .other: return .unknown
+    }
+}
+
+private enum ResolveResult {
+    case constants(Set<String>)
+    case unknown
+}
+
+private func resolveFormatStrings(sites: [FormatSite], calls: [RecordedCall]) -> [String]? {
+    var memo: [String: ResolveResult] = [:]
+    var visiting = Set<String>()
+
+    func passed(to callee: MethodRef, slot: Int) -> ResolveResult {
+        let key = "\(callee.className) \(callee.name)\(callee.descriptor) #\(slot)"
+        if let hit = memo[key] { return hit }
+        if visiting.contains(key) { return .unknown }
+        visiting.insert(key)
+        defer { visiting.remove(key) }
+        let matches = calls.filter {
+            $0.callee.className == callee.className && $0.callee.name == callee.name
+                && $0.callee.descriptor == callee.descriptor
+        }
+        if matches.isEmpty {
+            memo[key] = .unknown
+            return .unknown
+        }
+        let hasReceiver = matches[0].hasReceiver
+        if matches.contains(where: { $0.hasReceiver != hasReceiver }) {
+            memo[key] = .unknown
+            return .unknown
+        }
+        var acc = Set<String>()
+        for call in matches {
+            guard call.trusted,
+                let index = operandIndex(
+                    ofLocalSlot: slot, hasReceiver: hasReceiver, descriptor: callee.descriptor),
+                index >= 0, index < call.operands.count
+            else {
+                memo[key] = .unknown
+                return .unknown
+            }
+            switch call.operands[index] {
+            case .other:
+                memo[key] = .unknown
+                return .unknown
+            case .constant(let string):
+                acc.insert(string)
+            case .param(let callerSlot):
+                switch passed(to: call.caller, slot: callerSlot) {
+                case .unknown:
+                    memo[key] = .unknown
+                    return .unknown
+                case .constants(let more):
+                    acc.formUnion(more)
+                }
+            }
+        }
+        let result = ResolveResult.constants(acc)
+        memo[key] = result
+        return result
+    }
+
+    var all = Set<String>()
+    for site in sites {
+        switch site.arg {
+        case .unknown:
+            return nil
+        case .constant(let string):
+            all.insert(string)
+        case .param(let slot):
+            switch passed(to: site.caller, slot: slot) {
+            case .unknown:
+                return nil
+            case .constants(let more):
+                all.formUnion(more)
+            }
+        }
+    }
+    return Array(all)
+}
+
+/// Operand index of an incoming local. Instance calls put the receiver at index 0
+/// and local 0. Each category-2 parameter occupies two operand slots, matching
+/// the JVM operand stack rather than the runtime's single i64 slot.
+private func operandIndex(ofLocalSlot slot: Int, hasReceiver: Bool, descriptor: String) -> Int? {
+    guard let parsed = try? parseMethodDescriptor(descriptor) else { return nil }
+    var local = 0
+    var operand = 0
+    if hasReceiver {
+        if slot == 0 { return 0 }
+        local = 1
+        operand = 1
+    }
+    for param in parsed.parameters {
+        if local == slot { return operand }
+        let slots = param.isCategory2 ? 2 : 1
+        local += slots
+        operand += slots
+    }
+    return nil
+}
+
+// MARK: - block simulator
+
+private struct InvokeSymbol {
+    var owner: String
+    var name: String
+    var descriptor: String
+    var hasReceiver: Bool
+}
+
+private struct AppliedCall {
+    var callee: MethodRef
+    var operands: [StackVal]
+    var hasReceiver: Bool
+}
+
+private enum ApplyOutcome {
+    case ok(AppliedCall?)
+    case taint
+}
+
+private struct BlockSim {
+    var stack: [StackVal] = []
+    var tainted = false
+    var blockLocals: [Int: StackVal] = [:]
+    let parameters: Set<Int>
+    let assignedAnywhere: Set<Int>
+
+    mutating func apply(_ insn: Instruction, classFile: ClassFile) -> ApplyOutcome {
+        switch insn.opcode {
+        case .nop:
+            return .ok(nil)
+        case .aconstNull, .iconstM1, .iconst0, .iconst1, .iconst2, .iconst3, .iconst4, .iconst5,
+            .fconst0, .fconst1, .fconst2, .bipush, .sipush:
+            push(.other)
+            return .ok(nil)
+        case .lconst0, .lconst1, .dconst0, .dconst1:
+            push(.other)
+            push(.other)
+            return .ok(nil)
+        case .ldc, .ldcW, .ldc2W:
+            guard case .constantPool(let index) = insn.operand else { return .taint }
+            switch ldcValue(classFile, index: index) {
+            case .one(let value):
+                push(value)
+                return .ok(nil)
+            case .two:
+                push(.other)
+                push(.other)
+                return .ok(nil)
+            case nil:
+                return .taint
+            }
+        case .iload, .iload0, .iload1, .iload2, .iload3, .fload, .fload0, .fload1, .fload2, .fload3:
+            push(.other)
+            return .ok(nil)
+        case .lload, .lload0, .lload1, .lload2, .lload3, .dload, .dload0, .dload1, .dload2, .dload3:
+            push(.other)
+            push(.other)
+            return .ok(nil)
+        case .aload, .aload0, .aload1, .aload2, .aload3:
+            guard let slot = localIndex(insn) else { return .taint }
+            push(loadReference(slot))
+            return .ok(nil)
+        case .istore, .istore0, .istore1, .istore2, .istore3,
+            .fstore, .fstore0, .fstore1, .fstore2, .fstore3:
+            _ = pop()
+            if let slot = localIndex(insn) { blockLocals[slot] = .other }
+            return .ok(nil)
+        case .lstore, .lstore0, .lstore1, .lstore2, .lstore3,
+            .dstore, .dstore0, .dstore1, .dstore2, .dstore3:
+            _ = pop()
+            _ = pop()
+            if let slot = localIndex(insn) {
+                blockLocals[slot] = .other
+                blockLocals[slot + 1] = .other
+            }
+            return .ok(nil)
+        case .astore, .astore0, .astore1, .astore2, .astore3:
+            let value = pop()
+            if let slot = localIndex(insn) { blockLocals[slot] = value }
+            return .ok(nil)
+        case .pop:
+            _ = pop()
+            return .ok(nil)
+        case .pop2:
+            _ = pop()
+            _ = pop()
+            return .ok(nil)
+        case .dup:
+            let a = pop()
+            push(a)
+            push(a)
+            return .ok(nil)
+        case .dupX1:
+            let a = pop()
+            let b = pop()
+            push(a)
+            push(b)
+            push(a)
+            return .ok(nil)
+        case .dupX2:
+            let a = pop()
+            let b = pop()
+            let c = pop()
+            push(a)
+            push(c)
+            push(b)
+            push(a)
+            return .ok(nil)
+        case .dup2:
+            let a = pop()
+            let b = pop()
+            push(b)
+            push(a)
+            push(b)
+            push(a)
+            return .ok(nil)
+        case .dup2X1:
+            let a = pop()
+            let b = pop()
+            let c = pop()
+            push(b)
+            push(a)
+            push(c)
+            push(b)
+            push(a)
+            return .ok(nil)
+        case .dup2X2:
+            let a = pop()
+            let b = pop()
+            let c = pop()
+            let d = pop()
+            push(b)
+            push(a)
+            push(d)
+            push(c)
+            push(b)
+            push(a)
+            return .ok(nil)
+        case .swap:
+            let a = pop()
+            let b = pop()
+            push(a)
+            push(b)
+            return .ok(nil)
+        case .iadd, .isub, .imul, .idiv, .irem, .iand, .ior, .ixor, .ishl, .ishr, .iushr,
+            .fadd, .fsub, .fmul, .fdiv, .frem:
+            _ = pop()
+            _ = pop()
+            push(.other)
+            return .ok(nil)
+        case .ladd, .lsub, .lmul, .ldiv, .lrem, .land, .lor, .lxor,
+            .dadd, .dsub, .dmul, .ddiv, .drem:
+            _ = pop(); _ = pop(); _ = pop(); _ = pop()
+            push(.other)
+            push(.other)
+            return .ok(nil)
+        case .lshl, .lshr, .lushr:
+            // long shift takes the long plus one int.
+            _ = pop(); _ = pop(); _ = pop()
+            push(.other)
+            push(.other)
+            return .ok(nil)
+        case .ineg, .fneg:
+            _ = pop()
+            push(.other)
+            return .ok(nil)
+        case .lneg, .dneg:
+            _ = pop()
+            _ = pop()
+            push(.other)
+            push(.other)
+            return .ok(nil)
+        case .iinc:
+            if let slot = localIndex(insn) { blockLocals[slot] = .other }
+            return .ok(nil)
+        case .i2l, .i2d, .f2l, .f2d:
+            _ = pop()
+            push(.other)
+            push(.other)
+            return .ok(nil)
+        case .l2i, .l2f, .d2i, .d2f:
+            _ = pop()
+            _ = pop()
+            push(.other)
+            return .ok(nil)
+        case .i2f, .i2b, .i2c, .i2s, .f2i, .l2d, .d2l:
+            // One category-1 stays one slot. long↔double stays two slots.
+            if insn.opcode == .l2d || insn.opcode == .d2l {
+                _ = pop()
+                _ = pop()
+                push(.other)
+                push(.other)
+            } else {
+                _ = pop()
+                push(.other)
+            }
+            return .ok(nil)
+        case .lcmp, .dcmpl, .dcmpg:
+            _ = pop(); _ = pop(); _ = pop(); _ = pop()
+            push(.other)
+            return .ok(nil)
+        case .fcmpl, .fcmpg:
+            _ = pop()
+            _ = pop()
+            push(.other)
+            return .ok(nil)
+        case .iaload, .faload, .aaload, .baload, .caload, .saload:
+            _ = pop()
+            _ = pop()
+            push(.other)
+            return .ok(nil)
+        case .laload, .daload:
+            _ = pop()
+            _ = pop()
+            push(.other)
+            push(.other)
+            return .ok(nil)
+        case .iastore, .fastore, .aastore, .bastore, .castore, .sastore:
+            _ = pop(); _ = pop(); _ = pop()
+            return .ok(nil)
+        case .lastore, .dastore:
+            _ = pop(); _ = pop(); _ = pop(); _ = pop()
+            return .ok(nil)
+        case .new_:
+            push(.other)
+            return .ok(nil)
+        case .newarray, .anewarray, .arraylength:
+            _ = pop()
+            push(.other)
+            return .ok(nil)
+        case .multianewarray:
+            guard case .multiArray(_, let dimensions) = insn.operand else { return .taint }
+            for _ in 0 ..< dimensions { _ = pop() }
+            push(.other)
+            return .ok(nil)
+        case .checkcast:
+            let value = pop()
+            push(value)
+            return .ok(nil)
+        case .instanceof:
+            _ = pop()
+            push(.other)
+            return .ok(nil)
+        case .monitorenter, .monitorexit:
+            _ = pop()
+            return .ok(nil)
+        case .getstatic, .putstatic, .getfield, .putfield:
+            guard case .constantPool(let index) = insn.operand,
+                let slots = fieldSlots(classFile, index: index)
+            else { return .taint }
+            switch insn.opcode {
+            case .getstatic:
+                for _ in 0 ..< slots { push(.other) }
+            case .putstatic:
+                for _ in 0 ..< slots { _ = pop() }
+            case .getfield:
+                _ = pop()
+                for _ in 0 ..< slots { push(.other) }
+            default:
+                _ = pop()
+                for _ in 0 ..< slots { _ = pop() }
+            }
+            return .ok(nil)
+        case .invokestatic, .invokevirtual, .invokespecial, .invokeinterface, .invokedynamic:
+            guard let symbol = invokeSymbol(classFile, insn),
+                let effect = invokeEffect(symbol)
+            else { return .taint }
+            var topFirst: [StackVal] = []
+            topFirst.reserveCapacity(effect.pop)
+            for _ in 0 ..< effect.pop { topFirst.append(pop()) }
+            let operands = Array(topFirst.reversed())
+            for _ in 0 ..< effect.push { push(.other) }
+            if insn.opcode == .invokedynamic { return .ok(nil) }
+            let callee = MethodRef(
+                className: symbol.owner, name: symbol.name, descriptor: symbol.descriptor)
+            return .ok(AppliedCall(
+                callee: callee, operands: operands, hasReceiver: symbol.hasReceiver))
+        case .ifeq, .ifne, .iflt, .ifge, .ifgt, .ifle,
+            .ifIcmpeq, .ifIcmpne, .ifIcmplt, .ifIcmpge, .ifIcmpgt, .ifIcmple,
+            .ifAcmpeq, .ifAcmpne, .ifnull, .ifnonnull, .goto_, .gotoW,
+            .tableswitch, .lookupswitch,
+            .ireturn, .lreturn, .freturn, .dreturn, .areturn, .return_, .athrow:
+            return .ok(nil)
+        case .jsr, .ret, .jsrW, .wide:
+            return .taint
+        }
+    }
+
+    mutating func push(_ value: StackVal) {
+        stack.append(value)
+    }
+
+    mutating func pop() -> StackVal {
+        if stack.isEmpty { return .other }
+        return stack.removeLast()
+    }
+
+    func loadReference(_ slot: Int) -> StackVal {
+        if let stored = blockLocals[slot] { return stored }
+        if assignedAnywhere.contains(slot) { return .other }
+        if parameters.contains(slot) { return .param(slot) }
+        return .other
+    }
+}
+
+private enum LdcValue {
+    case one(StackVal)
+    case two
+}
+
+private func ldcValue(_ classFile: ClassFile, index: Int) -> LdcValue? {
+    guard let entry = try? classFile.pool.entry(at: index, source: classFile.thisClass) else {
+        return nil
+    }
+    switch entry {
+    case .string(let stringIndex):
+        guard let value = try? classFile.pool.utf8(at: stringIndex, source: classFile.thisClass) else {
+            return nil
+        }
+        return .one(.constant(value))
+    case .integer, .float, .class, .methodHandle, .methodType:
+        return .one(.other)
+    case .long, .double:
+        return .two
+    default:
+        return nil
+    }
+}
+
+private func fieldSlots(_ classFile: ClassFile, index: Int) -> Int? {
+    guard let entry = try? classFile.pool.entry(at: index, source: classFile.thisClass),
+        case .fieldref(_, let nat) = entry,
+        let (_, descriptor) = try? classFile.pool.nameAndType(at: nat, source: classFile.thisClass),
+        let type = try? parseFieldDescriptor(descriptor)
+    else { return nil }
+    return type.isCategory2 ? 2 : 1
+}
+
+private func invokeSymbol(_ classFile: ClassFile, _ insn: Instruction) -> InvokeSymbol? {
+    let index: Int
+    let hasReceiver: Bool
+    switch (insn.opcode, insn.operand) {
+    case (.invokestatic, .constantPool(let poolIndex)):
+        index = poolIndex
+        hasReceiver = false
+    case (.invokevirtual, .constantPool(let poolIndex)),
+        (.invokespecial, .constantPool(let poolIndex)):
+        index = poolIndex
+        hasReceiver = true
+    case (.invokeinterface, .invokeInterface(let poolIndex, _)):
+        index = poolIndex
+        hasReceiver = true
+    case (.invokedynamic, .invokeDynamic(let poolIndex)):
+        guard let entry = try? classFile.pool.entry(at: poolIndex, source: classFile.thisClass),
+            case .invokeDynamic(_, let nat) = entry,
+            let (name, descriptor) = try? classFile.pool.nameAndType(
+                at: nat, source: classFile.thisClass)
+        else { return nil }
+        return InvokeSymbol(owner: "", name: name, descriptor: descriptor, hasReceiver: false)
+    default:
+        return nil
+    }
+    guard let entry = try? classFile.pool.entry(at: index, source: classFile.thisClass) else {
+        return nil
+    }
+    let ownerIndex: Int
+    let nat: Int
+    switch entry {
+    case .methodref(let owner, let nameAndType), .interfaceMethodref(let owner, let nameAndType):
+        ownerIndex = owner
+        nat = nameAndType
+    default:
+        return nil
+    }
+    guard let owner = try? classFile.pool.className(at: ownerIndex, source: classFile.thisClass),
+        let (name, descriptor) = try? classFile.pool.nameAndType(at: nat, source: classFile.thisClass)
+    else { return nil }
+    return InvokeSymbol(owner: owner, name: name, descriptor: descriptor, hasReceiver: hasReceiver)
+}
+
+private func invokeEffect(_ symbol: InvokeSymbol) -> (pop: Int, push: Int)? {
+    guard let parsed = try? parseMethodDescriptor(symbol.descriptor) else { return nil }
+    var pop = symbol.hasReceiver ? 1 : 0
+    for param in parsed.parameters {
+        pop += param.isCategory2 ? 2 : 1
+    }
+    let push: Int
+    if let returns = parsed.returns {
+        push = returns.isCategory2 ? 2 : 1
+    } else {
+        push = 0
+    }
+    return (pop, push)
+}
+
+private func localIndex(_ insn: Instruction) -> Int? {
+    if case .localSlot(let slot) = insn.operand { return slot }
+    if case .increment(let slot, _) = insn.operand { return slot }
+    // iload_0 through astore_3 encode the slot in the opcode. The
+    // disassembler leaves their operand empty.
+    switch insn.opcode {
+    case .iload0, .lload0, .fload0, .dload0, .aload0,
+        .istore0, .lstore0, .fstore0, .dstore0, .astore0:
+        return 0
+    case .iload1, .lload1, .fload1, .dload1, .aload1,
+        .istore1, .lstore1, .fstore1, .dstore1, .astore1:
+        return 1
+    case .iload2, .lload2, .fload2, .dload2, .aload2,
+        .istore2, .lstore2, .fstore2, .dstore2, .astore2:
+        return 2
+    case .iload3, .lload3, .fload3, .dload3, .aload3,
+        .istore3, .lstore3, .fstore3, .dstore3, .astore3:
+        return 3
+    default:
+        return nil
+    }
+}
+
+private func assignedLocalSlots(_ instructions: [Instruction]) -> Set<Int> {
+    var slots = Set<Int>()
+    for insn in instructions {
+        switch insn.opcode {
+        case .istore, .istore0, .istore1, .istore2, .istore3,
+            .fstore, .fstore0, .fstore1, .fstore2, .fstore3,
+            .astore, .astore0, .astore1, .astore2, .astore3, .iinc:
+            if let slot = localIndex(insn) { slots.insert(slot) }
+        case .lstore, .lstore0, .lstore1, .lstore2, .lstore3,
+            .dstore, .dstore0, .dstore1, .dstore2, .dstore3:
+            if let slot = localIndex(insn) {
+                slots.insert(slot)
+                slots.insert(slot + 1)
+            }
+        default:
+            break
+        }
+    }
+    return slots
+}
+
+private func referenceParameterSlots(_ method: MethodInfo) -> Set<Int> {
+    guard let parsed = try? parseMethodDescriptor(method.descriptor) else { return [] }
+    let isStatic = method.accessFlags & 0x0008 != 0
+    var index = isStatic ? 0 : 1
+    var slots = Set<Int>()
+    for param in parsed.parameters {
+        if param.isReference { slots.insert(index) }
+        index += param.isCategory2 ? 2 : 1
+    }
+    return slots
+}
+
+private func isInvokeOpcode(_ opcode: Opcode) -> Bool {
+    switch opcode {
+    case .invokestatic, .invokevirtual, .invokespecial, .invokeinterface, .invokedynamic:
+        return true
+    default:
+        return false
+    }
+}
+
+private func containsFormatInvoke(_ instructions: [Instruction], classFile: ClassFile) -> Bool {
+    for insn in instructions {
+        guard let symbol = invokeSymbol(classFile, insn) else { continue }
+        if formatSpec(owner: symbol.owner, name: symbol.name, descriptor: symbol.descriptor) != nil {
+            return true
+        }
+    }
+    return false
+}
+
+// MARK: - characters
+
+private let formatFlags: Set<Character> = ["-", "#", "+", " ", "0", ",", "(", "<"]
+
+private func isDigit(_ character: Character) -> Bool {
+    character >= "0" && character <= "9"
+}
+
+private func isLetter(_ character: Character) -> Bool {
+    (character >= "a" && character <= "z") || (character >= "A" && character <= "Z")
+}
+
+private func isUpperASCII(_ character: Character) -> Bool {
+    character >= "A" && character <= "Z"
+}
+
+private func lowerASCII(_ character: Character) -> Character {
+    guard isUpperASCII(character), let scalar = character.unicodeScalars.first else { return character }
+    return Character(UnicodeScalar(scalar.value + 32)!)
+}

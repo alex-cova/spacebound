@@ -1,0 +1,15 @@
+CMD: /tmp/sb-audit-diff/Arith/Arith.native
+EXIT: 0
+SECONDS: 0.162
+TIMEOUT: False
+----- STDOUT -----
+overflow=-2147483648
+longOverflow=-9223372036854775808
+div0=java.lang.ArithmeticException:/ by zero
+mod0=java.lang.ArithmeticException:/ by zero
+nan=NaN isNaN=true
+inf=Infinity
+ninf=-Infinity
+nanEq=false
+f=0.33333334
+----- STDERR -----

@@ -1,0 +1,14 @@
+CMD: /tmp/sb-audit-diff2/phase6/LocaleGetstatic.native
+EXIT: 0
+SECONDS: 0.137
+TIMEOUT: False
+----- STDOUT -----
+US
+en
+en_US
+
+locale-singleton
+default-stable
+category-singleton
+1
+----- STDERR -----

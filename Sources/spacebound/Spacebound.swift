@@ -1,0 +1,277 @@
+import ArgumentParser
+import ClassFile
+import Driver
+import Foundation
+
+#if canImport(Darwin)
+import Darwin
+#elseif canImport(Glibc)
+import Glibc
+#endif
+
+// Exit statuses per plan: 0 success, 1 compile error, 2 usage error.
+
+struct SpaceboundCommand: ParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "spacebound",
+        abstract: "Ahead-of-time JVM bytecode to native compiler.",
+        subcommands: [Build.self, Lib.self, JdkInventory.self, Clean.self, Dump.self, Version.self]
+    )
+}
+
+struct ClangOption: ParsableArguments {
+    @Option(name: .customLong("clang"), help: "Path to the Clang binary (default: first clang on PATH).")
+    var clang: String?
+}
+
+struct Build: ParsableCommand {
+    static let configuration = CommandConfiguration(abstract: "Compile a JAR or class directory to a native executable.")
+
+    @Option(name: .shortAndLong, help: "Output executable path.")
+    var output: String = "a.out"
+    @Option(name: .customLong("main-class"), help: "Entry point class (default: manifest Main-Class).")
+    var mainClass: String?
+    @Option(name: .customLong("lib"), help: "Precompiled library metadata (.sbmeta). May repeat.")
+    var libs: [String] = []
+    @Option(name: .customLong("cache-dir"), help: "Compilation cache directory.")
+    var cacheDir: String?
+    @Option(name: .shortAndLong, help: "Maximum parallel Clang jobs.")
+    var jobs: Int?
+    @Flag(name: .shortAndLong, help: "Verbose progress.")
+    var verbose: Bool = false
+    @Option(name: .customLong("stats-json"), help: "Write build stats JSON to this file.")
+    var statsJson: String?
+    @Option(name: .customLong("inventory"), help: "Diagnostic sweep: full (default) or fail-fast.")
+    var inventory: BuildInventory = .full
+    @Option(name: .customLong("jdk"), help: "JAVA_HOME of the pinned OpenJDK for --admit and default JDK slices.")
+    var jdk: String?
+    @Option(name: .customLong("admit"), help: "Extra class to compile from java.base (binary or dotted). May repeat.")
+    var admit: [String] = []
+    @Flag(
+        name: .customLong("no-default-jdk"),
+        help: "Do not admit the built-in OpenJDK slice (e.g. java.util.ArrayList) on this build."
+    )
+    var noDefaultJDK: Bool = false
+    @Argument(help: "JAR file(s) or class directorie(s) to compile.")
+    var inputs: [String] = []
+
+    @OptionGroup var clangOption: ClangOption
+
+    func run() throws {
+        if inputs.isEmpty {
+            throw ValidationError("need at least one input JAR or directory")
+        }
+        guard let runtimeDir = Bundle.module.url(forResource: "runtime", withExtension: nil)?.path else {
+            throw ExitCode(1)
+        }
+        try runBuild(BuildRequest(
+            output: output,
+            mainClass: mainClass,
+            libs: libs,
+            cacheDir: cacheDir,
+            jobs: jobs,
+            clang: clangOption.clang,
+            verbose: verbose,
+            statsJson: statsJson,
+            runtimeDir: runtimeDir,
+            inputs: inputs,
+            inventory: inventory.mode,
+            jdkHome: jdk,
+            admits: admit,
+            defaultJDKAdmits: !noDefaultJDK))
+    }
+}
+
+enum BuildInventory: String, ExpressibleByArgument {
+    case full
+    case failFast = "fail-fast"
+
+    var mode: BuildInventoryMode {
+        switch self {
+        case .full: .full
+        case .failFast: .failFast
+        }
+    }
+}
+
+struct Lib: ParsableCommand {
+    static let configuration = CommandConfiguration(abstract: "Precompile a JAR or class directory to an archive + .sbmeta.")
+
+    @Option(name: .shortAndLong, help: "Archive name (without extension).")
+    var name: String?
+    @Option(name: .customLong("lib"), help: "Precompiled library metadata (.sbmeta) this library builds against. May repeat, dependents first.")
+    var libs: [String] = []
+    @Option(name: .customLong("cache-dir"), help: "Compilation cache directory.")
+    var cacheDir: String?
+    @Option(name: .shortAndLong, help: "Maximum parallel Clang jobs.")
+    var jobs: Int?
+    @Flag(name: .shortAndLong, help: "Verbose progress.")
+    var verbose: Bool = false
+    @Option(name: .customLong("stats-json"), help: "Write library stats JSON to this file.")
+    var statsJson: String?
+    @Option(name: .customLong("jdk"), help: "JAVA_HOME of the pinned OpenJDK. Required with --admit.")
+    var jdk: String?
+    @Option(name: .customLong("admit"), help: "Class to compile from java.base (binary or dotted). May repeat.")
+    var admit: [String] = []
+    @Option(name: .customLong("root"), help: "Reachability root owner.name(descriptor). May repeat. Required with --admit.")
+    var root: [String] = []
+    @Argument(help: "JAR file(s) or class directorie(s) to precompile.")
+    var inputs: [String] = []
+
+    @OptionGroup var clangOption: ClangOption
+
+    func run() throws {
+        if inputs.isEmpty && admit.isEmpty {
+            throw ValidationError("need at least one input JAR or directory")
+        }
+        if !admit.isEmpty && jdk == nil {
+            throw ValidationError("--jdk is required when --admit is set")
+        }
+        if !admit.isEmpty && root.isEmpty {
+            throw ValidationError("--root is required when --admit is set")
+        }
+        guard let runtimeDir = Bundle.module.url(forResource: "runtime", withExtension: nil)?.path else {
+            throw ExitCode(1)
+        }
+        try runLib(LibRequest(
+            name: name,
+            libs: libs,
+            cacheDir: cacheDir,
+            jobs: jobs,
+            clang: clangOption.clang,
+            verbose: verbose,
+            statsJson: statsJson,
+            jdkHome: jdk,
+            admits: admit,
+            roots: root,
+            runtimeDir: runtimeDir,
+            inputs: inputs))
+    }
+}
+
+struct JdkInventory: ParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "jdk-inventory",
+        abstract: "Inventory every class and method in a pinned OpenJDK's JMODs."
+    )
+
+    @Option(name: .customLong("jdk"), help: "JAVA_HOME of the pinned OpenJDK.")
+    var jdk: String?
+    @Option(name: .customLong("stats-json"), help: "Write the inventory JSON to this file.")
+    var statsJson: String?
+    @Flag(
+        name: .customLong("probe"),
+        help: "Codegen concrete methods and record the first blocker. Without this, concrete methods are not_attempted."
+    )
+    var probe: Bool = false
+    @Option(
+        name: .customLong("module"),
+        help: "Module to probe. May repeat. Requires --probe. Classification still covers every JMOD."
+    )
+    var modules: [String] = []
+
+    @OptionGroup var clangOption: ClangOption
+
+    func run() throws {
+        guard let jdk else {
+            throw ValidationError("--jdk is required")
+        }
+        if !modules.isEmpty && !probe {
+            throw ValidationError("--module requires --probe (classification always covers every JMOD)")
+        }
+        try runJDKInventory(InventoryRequest(
+            jdkHome: jdk,
+            statsJson: statsJson,
+            modules: modules,
+            probe: probe,
+            clang: clangOption.clang))
+    }
+}
+
+struct Clean: ParsableCommand {
+    static let configuration = CommandConfiguration(abstract: "Remove cached compilation artifacts.")
+
+    @Option(name: .customLong("cache-dir"), help: "Compilation cache directory to remove.")
+    var cacheDir: String?
+
+    func run() throws {
+        guard let cacheDir else {
+            throw ValidationError("need --cache-dir (nothing to clean without a cache directory)")
+        }
+        if FileManager.default.fileExists(atPath: cacheDir) {
+            try FileManager.default.removeItem(atPath: cacheDir)
+            print("spacebound: cleaned \(cacheDir)")
+        } else {
+            print("spacebound: nothing to clean at \(cacheDir)")
+        }
+    }
+}
+
+struct Dump: ParsableCommand {
+    static let configuration = CommandConfiguration(abstract: "Dump class-file contents (small javap equivalent).")
+
+    @Argument(help: "Class name, class file, or JAR to dump.")
+    var target: String?
+
+    func run() throws {
+        guard let target else {
+            throw ValidationError("missing TARGET (a .class file, directory, or .jar)")
+        }
+        for entry in try ClassSource.load(path: target) {
+            let classFile = try ClassFile.parse(entry.data, source: entry.name)
+            print(dump(classFile, source: entry.name))
+        }
+    }
+}
+
+struct Version: ParsableCommand {
+    static let configuration = CommandConfiguration(abstract: "Print Spacebound and toolchain versions.")
+
+    @OptionGroup var clangOption: ClangOption
+
+    func run() throws {
+        let report = try probeToolchain(explicitClangPath: clangOption.clang)
+        print("spacebound \(report.spaceboundVersion)")
+        print("runtime ABI version: \(report.runtimeABIVersion)")
+        print("swift: \(report.swiftVersion)")
+        print("clang: \(report.clang.path)\(report.clang.fromExplicitFlag ? " (from --clang)" : "")")
+        print("clang version: \(report.clangVersion)")
+        print("target: \(report.targetTriple)")
+    }
+}
+
+@main
+struct Main {
+    static func main() {
+        // Bare `spacebound` with no subcommand is a usage error (exit 2),
+        // not a help request: ArgumentParser would otherwise print the
+        // overview and exit 0.
+        if CommandLine.arguments.dropFirst().isEmpty {
+            FileHandle.standardError.write(Data("spacebound: missing subcommand (try --help)\n".utf8))
+            exit(2)
+        }
+        do {
+            var command = try SpaceboundCommand.parseAsRoot(nil)
+            try command.run()
+        } catch let error as ExitCode {
+            // Thrown deliberately by stub subcommands, which already
+            // printed their own message.
+            exit(error.rawValue)
+        } catch {
+            // Plan exit codes: 2 for usage errors, 1 for everything else.
+            let code = SpaceboundCommand.exitCode(for: error)
+            let text = SpaceboundCommand.fullMessage(for: error)
+            if code == .success {
+                if !text.isEmpty {
+                    print(text)
+                }
+                exit(0)
+            }
+            if !text.isEmpty {
+                let suffixed = text.hasSuffix("\n") ? text : text + "\n"
+                FileHandle.standardError.write(Data(suffixed.utf8))
+            }
+            exit(code == .validationFailure ? 2 : 1)
+        }
+    }
+}

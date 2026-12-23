@@ -1,0 +1,8 @@
+CMD: /tmp/sb-audit-diff2/SystemErrPrintln/nojdk.native
+EXIT: 0
+SECONDS: 0.112
+TIMEOUT: False
+----- STDOUT -----
+on-out
+on-err
+----- STDERR -----

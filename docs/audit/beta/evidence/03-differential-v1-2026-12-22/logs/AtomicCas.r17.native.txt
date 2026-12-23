@@ -1,0 +1,9 @@
+CMD: /tmp/sb-audit-diff/AtomicCas/AtomicCas.native
+EXIT: 1
+SECONDS: 0.116
+TIMEOUT: False
+----- STDOUT -----
+ai=109503
+----- STDERR -----
+Exception in thread "main" java.lang.NullPointerException
+	at AtomicCas.main(AtomicCas.java:30)

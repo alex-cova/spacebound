@@ -1,0 +1,7 @@
+CMD: /Users/alex/Developer/spacebound/.build/release/spacebound build -o /tmp/sb-audit-diff2/BufLong/defaultAdmit.native --main-class BufLong --jdk /Users/alex/.sdkman/candidates/java/21.0.11-oracle /tmp/sb-audit-diff2/BufLong/r17
+EXIT: 1
+SECONDS: 0.331
+TIMEOUT: False
+----- STDOUT -----
+----- STDERR -----
+Error: BufLong.main([Ljava/lang/String;)V @9: cannot compile call to unloaded class java/io/File

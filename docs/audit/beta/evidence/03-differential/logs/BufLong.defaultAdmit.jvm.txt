@@ -1,0 +1,10 @@
+CMD: /Users/alex/.sdkman/candidates/java/21.0.11-oracle/bin/java -cp /tmp/sb-audit-diff2/BufLong/r17 BufLong
+EXIT: 0
+SECONDS: 0.041
+TIMEOUT: False
+----- STDOUT -----
+len1=2000
+line2=short
+readerClass=java.io.BufferedReader
+frClass=java.io.FileReader
+----- STDERR -----

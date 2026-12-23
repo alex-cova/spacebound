@@ -1,0 +1,11 @@
+CMD: /tmp/sb-audit-diff/WorkerThread/WorkerThread.native
+EXIT: 0
+SECONDS: 0.208
+TIMEOUT: False
+----- STDOUT -----
+sameAsMain=false
+workerName=worker-1
+mainName=main
+workerTid=4
+mainTid=3
+----- STDERR -----

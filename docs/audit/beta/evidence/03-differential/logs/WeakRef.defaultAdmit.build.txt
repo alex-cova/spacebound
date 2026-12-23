@@ -1,0 +1,18 @@
+CMD: /Users/alex/Developer/spacebound/.build/release/spacebound build -o /tmp/sb-audit-diff2/WeakRef/defaultAdmit.native --main-class WeakRef --jdk /Users/alex/.sdkman/candidates/java/21.0.11-oracle /tmp/sb-audit-diff2/WeakRef/r17
+EXIT: 1
+SECONDS: 0.332
+TIMEOUT: False
+----- STDOUT -----
+----- STDERR -----
+Error: WeakRef.main([Ljava/lang/String;)V @50: cannot compile call to unloaded class java/lang/System
+java/lang/Thread.afterSleep(Ljdk/internal/event/ThreadSleepEvent;)V @5: cannot compile call to unloaded class jdk/internal/event/ThreadSleepEvent
+java/lang/Thread.beforeSleep(J)Ljdk/internal/event/ThreadSleepEvent; @2: cannot compile call to unloaded class jdk/internal/event/ThreadSleepEvent
+java/lang/Thread.getPriority()I @13: cannot access field of unloaded class java/lang/Thread$FieldHolder
+java/lang/Thread.getThreadGroup()Ljava/lang/ThreadGroup; @26: cannot access field of unloaded class java/lang/Thread$FieldHolder
+java/lang/Thread.isTerminated()Z @4: cannot access field of unloaded class java/lang/Thread$State
+java/lang/Thread.sleep(J)V @20: cannot compile call to unloaded class java/util/concurrent/TimeUnit
+java/lang/Thread.threadState()Ljava/lang/Thread$State; @4: cannot access field of unloaded class java/lang/Thread$FieldHolder
+java/lang/Thread.toString()Ljava/lang/String; @73: cannot compile call to unloaded class java/lang/ThreadGroup
+java/lang/Thread.virtualThreadGroup()Ljava/lang/ThreadGroup; @0: cannot access field of unloaded class java/lang/Thread$Constants
+java/lang/ref/Reference.<clinit>()V @30: cannot compile new java.lang.ref.Reference$1: no implementation
+java/lang/ref/Reference.<init>(Ljava/lang/Object;Ljava/lang/ref/ReferenceQueue;)V @14: cannot access field of unloaded class java/lang/ref/ReferenceQueue

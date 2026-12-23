@@ -1,0 +1,7 @@
+CMD: /Users/alex/Developer/spacebound/.build/release/spacebound build -o /tmp/sb-audit-diff/Hello/Hello.r25.native --main-class Hello --no-default-jdk --jdk /Users/alex/.sdkman/candidates/java/21.0.11-oracle /tmp/sb-audit-diff/Hello/r25
+EXIT: 1
+SECONDS: 0.278
+TIMEOUT: False
+----- STDOUT -----
+----- STDERR -----
+Error: Hello: class-file major 69 is outside the Beta subset; --release 17 and 21 only (/private/tmp/sb-audit-diff/Hello/r25/Hello.class)

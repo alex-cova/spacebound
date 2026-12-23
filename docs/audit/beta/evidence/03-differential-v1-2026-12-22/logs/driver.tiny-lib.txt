@@ -1,0 +1,6 @@
+CMD: /Users/alex/Developer/spacebound/.build/release/spacebound lib --name tiny /tmp/sb-audit-diff2/tinylib
+EXIT: 0
+SECONDS: 0.412
+TIMEOUT: False
+----- STDOUT -----
+----- STDERR -----

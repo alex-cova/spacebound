@@ -1,0 +1,7 @@
+CMD: /tmp/sb-audit-diff/SyncRace/SyncRace.native
+EXIT: 0
+SECONDS: 0.121
+TIMEOUT: False
+----- STDOUT -----
+counter=100000
+----- STDERR -----

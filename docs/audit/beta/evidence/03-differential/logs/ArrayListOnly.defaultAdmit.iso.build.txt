@@ -1,0 +1,11 @@
+CMD: /Users/alex/Developer/spacebound/.build/release/spacebound build -o /tmp/sb-audit-diff3/ArrayListOnly.defaultAdmit.native --main-class ArrayListOnly --jdk /Users/alex/.sdkman/candidates/java/21.0.11-oracle /tmp/sb-audit-diff3/ArrayListOnly
+EXIT: 1
+SECONDS: 0.341
+TIMEOUT: False
+----- STDOUT -----
+----- STDERR -----
+Error: java/util/AbstractList.iterator()Ljava/util/Iterator; @0: cannot compile new java.util.AbstractList$Itr: no implementation
+java/util/ArrayList.checkForComodification(I)V @8: cannot compile new java.util.ConcurrentModificationException: no implementation
+java/util/ArrayList.hashCodeRange(II)I @11: cannot compile new java.util.ConcurrentModificationException: no implementation
+java/util/ArrayList.iterator()Ljava/util/Iterator; @0: cannot compile new java.util.ArrayList$Itr: no implementation
+java/util/Objects.checkIndex(II)I @3: cannot compile call to unloaded class jdk/internal/util/Preconditions

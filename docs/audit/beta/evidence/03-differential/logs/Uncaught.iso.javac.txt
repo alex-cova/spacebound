@@ -1,0 +1,6 @@
+CMD: /Users/alex/.sdkman/candidates/java/21.0.11-oracle/bin/javac --release 17 -d /tmp/sb-audit-diff3/Uncaught /Users/alex/Developer/spacebound/docs/audit/beta/evidence/03-differential/src/Uncaught.java
+EXIT: 0
+SECONDS: 0.215
+TIMEOUT: False
+----- STDOUT -----
+----- STDERR -----

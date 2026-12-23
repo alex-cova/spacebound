@@ -1,0 +1,8 @@
+CMD: /tmp/sb-audit-diff3/WorkerSimple.nojdk.native
+EXIT: 0
+SECONDS: 0.116
+TIMEOUT: False
+----- STDOUT -----
+sameAsMain=true
+mainIsMain=true
+----- STDERR -----

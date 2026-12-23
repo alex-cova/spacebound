@@ -1,0 +1,11 @@
+CMD: /Users/alex/.sdkman/candidates/java/21.0.11-oracle/bin/java -cp /tmp/sb-audit-diff/StringValueOf/r17 StringValueOf
+EXIT: 0
+SECONDS: 0.024
+TIMEOUT: False
+----- STDOUT -----
+i=12
+z=true
+c=Q
+n=null
+o=SVO
+----- STDERR -----

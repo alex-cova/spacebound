@@ -1,0 +1,28 @@
+CMD: /Users/alex/Developer/spacebound/.build/release/spacebound build -o /tmp/sb-audit-diff2/WaitNotify/defaultAdmit.native --main-class WaitNotify --jdk /Users/alex/.sdkman/candidates/java/21.0.11-oracle /tmp/sb-audit-diff2/WaitNotify/r17
+EXIT: 1
+SECONDS: 0.335
+TIMEOUT: False
+----- STDOUT -----
+----- STDERR -----
+Error: WaitNotify.main([Ljava/lang/String;)V @36: no implementation: java/lang/Object.notify()V
+java/lang/Object.wait(J)V @0: cannot compile call to unloaded class jdk/internal/misc/Blocker
+java/lang/Thread.<clinit>()V @0: cannot compile call to java/lang/Thread.registerNatives()V: no implementation
+java/lang/Thread.<init>(Ljava/lang/ThreadGroup;Ljava/lang/String;ILjava/lang/Runnable;JLjava/security/AccessControlContext;)V @53: cannot compile new java.lang.Thread$FieldHolder: no implementation
+java/lang/Thread.afterSleep(Ljdk/internal/event/ThreadSleepEvent;)V @5: cannot compile call to unloaded class jdk/internal/event/ThreadSleepEvent
+java/lang/Thread.beforeSleep(J)Ljdk/internal/event/ThreadSleepEvent; @2: cannot compile call to unloaded class jdk/internal/event/ThreadSleepEvent
+java/lang/Thread.contextClassLoader(Ljava/lang/Thread;)Ljava/lang/ClassLoader; @0: cannot compile call to unloaded class java/lang/System
+java/lang/Thread.genThreadName()Ljava/lang/String; @13: cannot compile call to unloaded class java/lang/Thread$ThreadNumbering
+java/lang/Thread.getAndClearInterrupt()Z @14: cannot compile call to java/lang/Thread.clearInterruptEvent()V: no implementation
+java/lang/Thread.getPriority()I @13: cannot access field of unloaded class java/lang/Thread$FieldHolder
+java/lang/Thread.getThreadGroup()Ljava/lang/ThreadGroup; @26: cannot access field of unloaded class java/lang/Thread$FieldHolder
+java/lang/Thread.isCCLOverridden(Ljava/lang/Class;)Z @8: cannot access field of unloaded class java/lang/Thread$Caches
+java/lang/Thread.isDaemon()Z @13: cannot access field of unloaded class java/lang/Thread$FieldHolder
+java/lang/Thread.isTerminated()Z @4: cannot access field of unloaded class java/lang/Thread$State
+java/lang/Thread.join(J)V @44: cannot compile call to unloaded class java/util/concurrent/TimeUnit
+java/lang/Thread.run()V @4: cannot access field of unloaded class java/lang/Thread$FieldHolder
+java/lang/Thread.runWith(Ljava/lang/Object;Ljava/lang/Runnable;)V @1: cannot compile call to java/lang/Thread.ensureMaterializedForStackWalk(Ljava/lang/Object;)V: no implementation
+java/lang/Thread.sleep(J)V @20: cannot compile call to unloaded class java/util/concurrent/TimeUnit
+java/lang/Thread.threadState()Ljava/lang/Thread$State; @4: cannot access field of unloaded class java/lang/Thread$FieldHolder
+java/lang/Thread.toString()Ljava/lang/String; @73: cannot compile call to unloaded class java/lang/ThreadGroup
+java/lang/Thread.virtualThreadGroup()Ljava/lang/ThreadGroup; @0: cannot access field of unloaded class java/lang/Thread$Constants
+java/lang/ThreadLocal.createInheritedMap(Ljava/lang/ThreadLocal$ThreadLocalMap;)Ljava/lang/ThreadLocal$ThreadLocalMap; @0: cannot compile new java.lang.ThreadLocal$ThreadLocalMap: no implementation

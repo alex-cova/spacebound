@@ -1,0 +1,7 @@
+CMD: /Users/alex/Developer/spacebound/.build/release/spacebound build -o /tmp/sb-audit-diff2/malformed/smash.native --main-class Modern --no-default-jdk /tmp/sb-audit-diff2/malformed
+EXIT: 1
+SECONDS: 0.276
+TIMEOUT: False
+----- STDOUT -----
+----- STDERR -----
+Error: /private/tmp/sb-audit-diff2/malformed/SmashBoot.class: offset 1356: truncated class file (need 16 bytes, have 8)

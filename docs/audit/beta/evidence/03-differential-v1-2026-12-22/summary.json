@@ -1,0 +1,53 @@
+{
+  "MATCH": [
+    "Hello",
+    "Hello.release21",
+    "Hello.release25",
+    "Hello.defaultAdmit.jdk21",
+    "Arrays",
+    "Switches",
+    "Oop",
+    "Clinit",
+    "CloseSide",
+    "ByteStore",
+    "InstanceofClass",
+    "StringValueOf",
+    "StaticClinit"
+  ],
+  "REJECTED": [
+    "Hello.defaultAdmit.temurin25",
+    "Arith",
+    "Exceptions",
+    "VolatilePub",
+    "WaitNotify",
+    "SystemErr",
+    "Interrupt",
+    "StreamWalk",
+    "UserMessage",
+    "Suppressed",
+    "NewInteger",
+    "WeakRef",
+    "ServerPort",
+    "BufLong",
+    "ObjectsEq",
+    "CollectionsApp",
+    "MethodHandleLdc",
+    "AltMeta",
+    "MhInvoke"
+  ],
+  "MISMATCH": [
+    "Recursion",
+    "Modern",
+    "AtomicCas"
+  ],
+  "STDOUT_DIFF": [
+    "SyncRace",
+    "Assertions",
+    "ConcatNull"
+  ],
+  "JAVAC_FAIL": [
+    "WorkerThread",
+    "StringFormat",
+    "VirtualBuiltin"
+  ]
+}

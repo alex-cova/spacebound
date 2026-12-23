@@ -1,0 +1,8 @@
+CMD: /Users/alex/.sdkman/candidates/java/21.0.11-oracle/bin/java -cp /tmp/sb-audit-diff3/Uncaught Uncaught
+EXIT: 1
+SECONDS: 0.024
+TIMEOUT: False
+----- STDOUT -----
+----- STDERR -----
+Exception in thread "main" java.lang.RuntimeException: uncaught-main
+	at Uncaught.main(Uncaught.java:3)

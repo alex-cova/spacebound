@@ -1,0 +1,12 @@
+CMD: /tmp/sb-audit-diff/ByteStore/ByteStore.native
+EXIT: 0
+SECONDS: 0.16
+TIMEOUT: False
+----- STDOUT -----
+cast256=0
+castVar=0
+255=-1
+m1=-1
+char=0
+short=0
+----- STDERR -----

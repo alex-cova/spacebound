@@ -1,0 +1,171 @@
+# Spacebound
+
+Ahead-of-time compiler from JVM bytecode to native executables, written in Swift 6 with Clang as the backend.
+
+Spacebound takes a JAR (or a directory of `.class` files), verifies and compiles the reachable bytecode to LLVM IR, and links it with a small C runtime into a self-contained native binary — no JVM at run time.
+
+```sh
+swift build -c release
+.build/release/spacebound build app.jar -o app
+./app
+```
+
+## Features
+
+- **Whole-program AOT compilation** — reachability from `Main-Class` (or `--main-class`), dataflow verification, LLVM IR codegen, Clang link.
+- **Objects and dispatch** — allocation, fields, constructors, virtual dispatch via per-class vtables, `instanceof`/`checkcast` (including interfaces).
+- **Strings** — `String` (UTF-16 semantics over UTF-8 storage), `invokedynamic` concatenation, `StringBuilder`, `String.format` subset.
+- **Arrays** — single- and reference-type arrays with bounds, null, and store checks.
+- **Exceptions** — `try`/`catch`/`finally`, `throw`, implicit throws (`NullPointerException`, `ArithmeticException`, …) with JVM-accurate messages and stack traces.
+- **Precompiled libraries** — `spacebound lib` produces a static archive plus metadata (`.sbmeta`); apps link against it without recompiling it. Libraries chain.
+- **Build cache and parallelism** — `--cache-dir` keyed on module text plus toolchain versions, up to `-j` parallel Clang jobs.
+- **Selected OpenJDK bytecode** — admit real JDK classes (e.g. `java.util.ArrayList`) from a pinned JDK's `java.base.jmod` and compile them with the same pipeline.
+- **Precise diagnostics** — unsupported bytecode fails the build naming the exact class, method, and offset instead of miscompiling.
+
+## Requirements
+
+- Swift 6.0+ (the package targets macOS 14+; CI also builds on Linux)
+- Clang on `PATH` (or pass `--clang <path>`)
+- Java (`javac`/`java`) for the fixture parity scripts. Default `spacebound build` also reads the JDK's `jmods`; jlink-only runtimes (e.g. Temurin) don't ship them — use `--no-default-jdk` or `--jdk <JDK-with-jmods>`
+- Python 3 for some check scripts
+
+## Install
+
+```sh
+# Build from this checkout (the binary stays in the repo)
+swift build -c release
+```
+
+The binary is at `.build/release/spacebound`. Check your toolchain with:
+
+```sh
+.build/release/spacebound version
+```
+
+## Quick start
+
+Compile a “hello world” jar (or a directory of classes) to a native binary:
+
+```sh
+# Build the compiler
+swift build -c release
+SPACEBOUND=.build/release/spacebound
+
+# Compile: Main-Class comes from the jar manifest,
+# or pass --main-class com.example.Main
+# (--no-default-jdk is the Beta path; default builds need a JDK with jmods)
+$SPACEBOUND build --no-default-jdk hello.jar -o hello
+
+# Run natively — no JVM
+./hello
+```
+
+`main` receives the command-line arguments as a `String[]`, and `System.out.println` (all overloads) works out of the box.
+
+## Usage
+
+Exit statuses: `0` success, `1` compile error, `2` usage error.
+
+### `spacebound build` — compile to an executable
+
+```sh
+spacebound build [options] <input.jar | classes-dir>...
+```
+
+| Option | Description |
+|---|---|
+| `-o, --output` | Output executable path (default `a.out`) |
+| `--main-class` | Entry point class (default: manifest `Main-Class`) |
+| `--lib <foo.sbmeta>` | Link a precompiled library (repeatable) |
+| `--cache-dir <dir>` | Compilation cache directory |
+| `-j, --jobs <n>` | Max parallel Clang jobs (default: CPU count) |
+| `--jdk <JAVA_HOME>` | Pinned OpenJDK for `--admit` and the default JDK slice |
+| `--admit <class>` | Extra `java.base` class to compile (repeatable) |
+| `--no-default-jdk` | Don't admit the built-in JDK slice |
+| `--inventory full\|fail-fast` | Diagnostic sweep mode (default `full`) |
+| `--stats-json <file>` | Write build stats (phase timings, classes loaded/parsed) |
+| `--clang <path>` | Clang binary to use |
+| `-v, --verbose` | Verbose progress |
+
+### `spacebound lib` — precompile a library
+
+```sh
+spacebound lib --name foo classes/            # compile everything
+spacebound lib --name foo --lib base.sbmeta classes/
+spacebound build --lib foo.sbmeta app.jar -o app
+```
+
+With `--admit` (taken from a pinned JDK's `java.base.jmod`), `--jdk` and at least one `--root owner.name(descriptor)` are required; the archive then contains only the reachable closure. JAR inputs additionally require `--root` so lazy indexing doesn't load the whole archive.
+
+Each `.sbmeta` is validated before use: target triple and runtime ABI must match, the `.a` must hash to the recorded SHA-256, vtable slot indexes must agree, and a class may come from only one library.
+
+### Other commands
+
+| Command | Description |
+|---|---|
+| `spacebound jdk-inventory --jdk <JAVA_HOME>` | Inventory classes/methods in a pinned OpenJDK's JMODs (`--probe` codegens concrete methods to find the first blocker) |
+| `spacebound clean --cache-dir <dir>` | Remove cached compilation artifacts |
+| `spacebound dump <file.jar\|dir\|class>` | Dump class-file contents (small `javap` equivalent) |
+| `spacebound version` | Print Spacebound, runtime ABI, Swift, Clang, and target triple versions |
+
+## How it works
+
+```
+JAR / .class files
+  → class-file parsing (Sources/ClassFile)
+  → reachability + dataflow verification (Sources/Analysis)
+  → LLVM IR codegen, one module per class (Sources/Codegen)
+  → Clang compile (parallel, cached) + link with C runtime (runtime/)
+  → native executable
+```
+
+- **Name mangling** — every Java entity maps to one flat LLVM symbol: `sb_<class>_<member>_<descriptor>`, with `_` → `_u`, `/` → `_s`, `$` → `_d`, `<` → `_l`, `>` → `_g`, `(` → `_p`, `)` → `_q`, `[` → `_a`, `;` → `_e` (other non-alphanumerics become `_x<hex>`). The encoding is injective, so symbols never collide. Example: `Calc.add(II)I` → `sb_Calc_add__pII_qI`.
+- **Runtime** — allocation, strings, arrays, exceptions, and traces live in [`runtime/`](runtime/) (`spacebound_runtime.c/.h`). JDK methods that are VM or platform operations (I/O, `arraycopy`, bit casts, …) are intrinsics backed by this runtime rather than compiled bytecode.
+- **JDK interop** — ordinary JDK bytecode is compiled only when admitted from a pinned OpenJDK. The default slice covers `ArrayList` and related `java.util`/`java.lang` classes; pass `--no-default-jdk` to disable or `--admit` to add more.
+
+## Supported subset
+
+Working today: `int`/`long`/`float`/`double` arithmetic (wrapping, `/ by zero` → `ArithmeticException`), locals, branches, loops, `tableswitch`/`lookupswitch`, cross-class static calls, static fields with lazy `<clinit>` guards, objects, strings, arrays, exceptions, lambdas via `LambdaMetafactory.metafactory`, `multianewarray`, and `typeSwitch` lowering. Threads (`start`/`join`, TLS identity, worker-throw containment), `synchronized` blocks over reentrant runtime monitors, `AtomicInteger`/`AtomicLong`/`AtomicReference` CAS, and loopback TCP (`ServerSocket`/`Socket`) also work; see the expansion evidence under [`docs/audit/beta/`](docs/audit/beta/). No GC: allocation never frees.
+
+Out of scope (each fails the build with a precise diagnostic): reflection, runtime class loading, `LambdaMetafactory.altMetafactory`, method-handle `invoke`/`invokeExact`, `Object.clone`/`wait`/`notify`, and unadmitted JDK classes.
+
+## Project layout
+
+```
+Sources/
+  spacebound/  CLI (ArgumentParser): build, lib, jdk-inventory, clean, dump, version
+  ClassFile/   class-file parser, constant pool, disassembler, JMOD reader
+  Analysis/    reachability, dataflow verification, hierarchy, diagnostics
+  Codegen/     LLVM IR emission, object layout, vtables, name mangling
+  Driver/      build orchestration, Clang invocation, cache, parallelism
+  Library/     .sbmeta archive format
+  Cache/       compilation cache, object cache, SHA-256
+runtime/       C runtime linked into every binary
+fixtures/      Java parity fixtures (phase4–phase9, features, jdk)
+scripts/       check-phase*.sh parity scripts + ci.sh
+docs/          milestone findings, roadmaps, scope ledger
+Tests/         Swift test suites mirroring Sources/
+```
+
+## Testing
+
+```sh
+swift test                 # unit tests
+scripts/ci.sh              # full gate: release build + tests + version
+scripts/check-phase4.sh    # fixture parity (needs javac/java)
+scripts/check-phase5.sh    # objects, strings, arrays, exceptions parity
+scripts/check-phase7.sh    # precompiled libraries
+scripts/check-phase8.sh    # cache + parallelism
+scripts/check-phase9.sh    # admitted OpenJDK classes (needs jmods)
+```
+
+Parity scripts compile each fixture with both `java` and Spacebound and diff stdout, stderr, and exit status byte-for-byte.
+
+## Docs
+
+- [`docs/beta-subset-v2.md`](docs/beta-subset-v2.md) — frozen Beta contract and acceptance probes (v2, 2026-12-23; [`docs/beta-subset.md`](docs/beta-subset.md) is the kept-as-history v1)
+- [`docs/audit/beta/`](docs/audit/beta/) — Beta readiness audit and evidence
+
+## Status
+
+Under active development toward Beta. The Beta path (`build --no-default-jdk`) handles the frozen subset in [`docs/beta-subset.md`](docs/beta-subset.md) end-to-end and reports precise per-method diagnostics for anything outside it. Default builds additionally compile plain `ArrayList`/`HashMap` use (iterators included), threads, `synchronized` blocks, atomics, and loopback sockets with JVM-matching behavior; see the expansion evidence in [`docs/audit/beta/evidence/`](docs/audit/beta/evidence/) (`08-expansion` for collections, `09-threads`, `10-monitors`, `11-atomics`, `12-sockets`). Spring Boot fat jars remain out of subset and diagnose at build time.

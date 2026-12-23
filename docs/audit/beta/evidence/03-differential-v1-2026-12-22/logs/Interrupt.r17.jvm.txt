@@ -1,0 +1,9 @@
+CMD: /Users/alex/.sdkman/candidates/java/21.0.11-oracle/bin/java -cp /tmp/sb-audit-diff/Interrupt/r17 Interrupt
+EXIT: 0
+SECONDS: 0.082
+TIMEOUT: False
+----- STDOUT -----
+sleep-interrupted
+interruptedFlag=false
+joined
+----- STDERR -----

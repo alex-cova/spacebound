@@ -1,0 +1,1 @@
+Error: StringFormat.main([Ljava/lang/String;)V @14: String.format is outside the Beta subset

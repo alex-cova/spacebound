@@ -1,0 +1,6 @@
+CMD: /Users/alex/Developer/spacebound/.build/release/spacebound build -o /tmp/sb-audit-diff/Switches/Switches.native --main-class Switches --no-default-jdk --jdk /Users/alex/.sdkman/candidates/java/21.0.11-oracle /tmp/sb-audit-diff/Switches/r17
+EXIT: 0
+SECONDS: 1.073
+TIMEOUT: False
+----- STDOUT -----
+----- STDERR -----

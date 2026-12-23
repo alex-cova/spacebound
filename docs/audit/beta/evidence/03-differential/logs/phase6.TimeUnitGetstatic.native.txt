@@ -1,0 +1,8 @@
+CMD: /tmp/sb-audit-diff2/phase6/TimeUnitGetstatic.native
+EXIT: 0
+SECONDS: 0.117
+TIMEOUT: False
+----- STDOUT -----
+3
+timeunit-ok
+----- STDERR -----

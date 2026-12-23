@@ -1,0 +1,7 @@
+CMD: /Users/alex/Developer/spacebound/.build/release/spacebound build -o /tmp/sb-audit-diff/Assertions/Assertions.native --main-class Assertions --no-default-jdk --jdk /Users/alex/.sdkman/candidates/java/21.0.11-oracle /tmp/sb-audit-diff/Assertions/r17
+EXIT: 1
+SECONDS: 0.28
+TIMEOUT: False
+----- STDOUT -----
+----- STDERR -----
+Error: Assertions: assertions are outside the Beta subset

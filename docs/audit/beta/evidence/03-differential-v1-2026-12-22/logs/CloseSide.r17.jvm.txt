@@ -1,0 +1,9 @@
+CMD: /Users/alex/.sdkman/candidates/java/21.0.11-oracle/bin/java -cp /tmp/sb-audit-diff/CloseSide/r17 CloseSide
+EXIT: 0
+SECONDS: 0.026
+TIMEOUT: False
+----- STDOUT -----
+in-try
+user-close
+closed=true
+----- STDERR -----

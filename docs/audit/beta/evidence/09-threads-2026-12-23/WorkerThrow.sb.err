@@ -1,0 +1,2 @@
+Exception in thread "Thread-0" java.lang.RuntimeException: boom
+	at WorkerThrow.lambda$main$0(WorkerThrow.java:4)

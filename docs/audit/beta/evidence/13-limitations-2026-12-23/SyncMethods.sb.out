@@ -1,0 +1,4 @@
+s=100000 i=100000
+re=100001
+caught=sync-boom
+afterThrow=100001

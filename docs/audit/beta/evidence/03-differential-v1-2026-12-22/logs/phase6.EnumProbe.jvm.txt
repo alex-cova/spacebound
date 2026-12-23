@@ -1,0 +1,10 @@
+CMD: /Users/alex/.sdkman/candidates/java/21.0.11-oracle/bin/java -cp /tmp/sb-audit-diff2/phase6 EnumProbe
+EXIT: 0
+SECONDS: 0.024
+TIMEOUT: False
+----- STDOUT -----
+MERCURY
+2
+same-instance
+valueof-ok
+----- STDERR -----

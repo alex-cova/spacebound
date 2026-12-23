@@ -1,0 +1,10 @@
+CMD: /tmp/sb-audit-diff3/UserMessageCaught.nojdk.native
+EXIT: 0
+SECONDS: 0.106
+TIMEOUT: False
+----- STDOUT -----
+msg=null
+cls=AppEx
+rt=rt-msg
+after firstMsg=first secondMsg=null
+----- STDERR -----

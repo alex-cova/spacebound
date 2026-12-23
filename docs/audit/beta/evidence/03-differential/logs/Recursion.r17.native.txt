@@ -1,0 +1,8 @@
+CMD: /tmp/sb-audit-diff/Recursion/Recursion.native
+EXIT: 0
+SECONDS: 0.18
+TIMEOUT: False
+----- STDOUT -----
+fib=55
+sof=java.lang.StackOverflowError
+----- STDERR -----

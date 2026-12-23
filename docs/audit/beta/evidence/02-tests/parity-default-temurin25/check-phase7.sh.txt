@@ -1,0 +1,29 @@
+JAVA_HOME=/Users/alex/.sdkman/candidates/java/current
+openjdk version "25.0.5.1" 2026-11-17 LTS
+OpenJDK Runtime Environment Temurin-25.0.5.1+2 (build 25.0.5.1+2-LTS)
+OpenJDK 64-Bit Server VM Temurin-25.0.5.1+2 (build 25.0.5.1+2-LTS, mixed mode, sharing)
+=== check-phase7.sh start 2026-12-23T02:34:43Z ===
+ok sbmeta (chained slot tables)
+ok main7 (exit 0)
+FAIL nolib: wrong error
+Error: spacebound: --jdk did not contain jmods/java.base.jmod (some JDKs are jlink runtimes without jmods)
+        3.46 real         2.64 user         0.89 sys
+           135086080  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+              153271  page reclaims
+                3223  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   4  signals received
+                 191  voluntary context switches
+               50933  involuntary context switches
+           116114570  instructions retired
+            54179987  cycles elapsed
+             2523544  peak memory footprint
+check-phase7.sh_exit=1
+=== check-phase7.sh end 2026-12-23T02:34:46Z ===

@@ -1,0 +1,5 @@
+sameAsMain=false
+workerName=worker-1
+mainName=main
+workerTid=28
+mainTid=1

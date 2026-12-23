@@ -1,0 +1,17 @@
+CMD: /Users/alex/.sdkman/candidates/java/21.0.11-oracle/bin/javac --release 17 -d /tmp/sb-audit-diff/WorkerThread/r17 /Users/alex/Developer/spacebound/docs/audit/beta/evidence/03-differential/src/WorkerThread.java
+EXIT: 1
+SECONDS: 0.205
+TIMEOUT: False
+----- STDOUT -----
+----- STDERR -----
+/Users/alex/Developer/spacebound/docs/audit/beta/evidence/03-differential/src/WorkerThread.java:10: error: cannot find symbol
+            names[1] = String.valueOf(cur.threadId());
+                                         ^
+  symbol:   method threadId()
+  location: variable cur of type Thread
+/Users/alex/Developer/spacebound/docs/audit/beta/evidence/03-differential/src/WorkerThread.java:18: error: cannot find symbol
+        System.out.println("mainTid=" + main.threadId());
+                                            ^
+  symbol:   method threadId()
+  location: variable main of type Thread
+2 errors

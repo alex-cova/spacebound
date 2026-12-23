@@ -1,0 +1,13 @@
+CMD: /tmp/sb-audit-diff2/phase6/WrapperHooks.native
+EXIT: 0
+SECONDS: 0.137
+TIMEOUT: False
+----- STDOUT -----
+-2147483648
+4
+9223372036854775807
+int-cache
+int-uncached
+long-ok
+char-ok
+----- STDERR -----

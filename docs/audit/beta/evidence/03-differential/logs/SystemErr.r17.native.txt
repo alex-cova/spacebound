@@ -1,0 +1,10 @@
+CMD: /tmp/sb-audit-diff/SystemErr/SystemErr.native
+EXIT: 0
+SECONDS: 0.161
+TIMEOUT: False
+----- STDOUT -----
+on-out
+out-print
+----- STDERR -----
+on-err
+err-print

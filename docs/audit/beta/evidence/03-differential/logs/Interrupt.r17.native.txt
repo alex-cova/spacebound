@@ -1,0 +1,9 @@
+CMD: /tmp/sb-audit-diff/Interrupt/Interrupt.native
+EXIT: 0
+SECONDS: 0.21
+TIMEOUT: False
+----- STDOUT -----
+sleep-interrupted
+interruptedFlag=false
+joined
+----- STDERR -----

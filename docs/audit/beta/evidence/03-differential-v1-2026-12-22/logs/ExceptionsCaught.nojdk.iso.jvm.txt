@@ -1,0 +1,15 @@
+CMD: /Users/alex/.sdkman/candidates/java/21.0.11-oracle/bin/java -cp /tmp/sb-audit-diff3/ExceptionsCaught ExceptionsCaught
+EXIT: 0
+SECONDS: 0.032
+TIMEOUT: False
+----- STDOUT -----
+tcf=tokf
+tcfThrow=tcf
+npe=java.lang.NullPointerException msg=Cannot invoke "String.length()" because "<local1>" is null
+aioobe=Index 2 out of bounds for length 1
+in-twr
+close r1
+close r2
+twr-catch=twr-body suppressed=0
+done
+----- STDERR -----

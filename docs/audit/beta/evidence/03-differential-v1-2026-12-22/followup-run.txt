@@ -1,0 +1,64 @@
+WorkerThread/nojdk: REJECTED jvm=0 build=1 native=None
+StringFormat/nojdk: STDOUT_DIFF jvm=0 build=0 native=0
+VirtualBuiltin/nojdk: REJECTED jvm=0 build=1 native=None
+SystemErrPrintln/nojdk: MISMATCH jvm=0 build=0 native=0
+ArithNoDouble/nojdk: MISMATCH jvm=0 build=0 native=-11
+Arith/defaultAdmit: REJECTED jvm=0 build=1 native=None
+Exceptions/defaultAdmit: REJECTED jvm=1 build=1 native=None
+VolatilePub/defaultAdmit: REJECTED jvm=0 build=1 native=None
+WaitNotify/defaultAdmit: REJECTED jvm=0 build=1 native=None
+SystemErr/defaultAdmit: REJECTED jvm=0 build=1 native=None
+Interrupt/defaultAdmit: REJECTED jvm=0 build=1 native=None
+StreamWalk/defaultAdmit: REJECTED jvm=0 build=1 native=None
+UserMessage/defaultAdmit: REJECTED jvm=0 build=1 native=None
+Suppressed/defaultAdmit: REJECTED jvm=0 build=1 native=None
+NewInteger/defaultAdmit: REJECTED jvm=0 build=1 native=None
+WeakRef/defaultAdmit: REJECTED jvm=0 build=1 native=None
+ServerPort/defaultAdmit: REJECTED jvm=0 build=1 native=None
+BufLong/defaultAdmit: REJECTED jvm=0 build=1 native=None
+ObjectsEq/defaultAdmit: REJECTED jvm=0 build=1 native=None
+CollectionsApp/defaultAdmit: REJECTED jvm=0 build=1 native=None
+MethodHandleLdc/defaultAdmit: REJECTED jvm=0 build=1 native=None
+MhInvoke/defaultAdmit: REJECTED jvm=0 build=1 native=None
+WorkerThread/defaultAdmit: REJECTED jvm=0 build=1 native=None
+StringFormat/defaultAdmit: STDOUT_DIFF jvm=0 build=0 native=0
+VirtualBuiltin/defaultAdmit: REJECTED jvm=0 build=1 native=None
+Assertions/defaultAdmit-ea: STDOUT_DIFF jvm=0 build=0 native=0
+Hello/args: MATCH jvm=0 build=0 native=0
+Hello.args MATCH hello
+arg0=xyz
+ hello
+arg0=xyz
+
+truncated-class 1 Error: /private/tmp/sb-audit-diff2/malformed/Trunc.class: offset 19: truncated class file (need 2 bytes, have 1)
+truncated-jar 1 Error: missingEndOfCentralDirectoryRecord
+missing-main 1 Error: main class not found: Nope
+missing-dep 1 Error: NeedsDep.main([Ljava/lang/String;)V @0: cannot compile call to unloaded class Missing
+duplicate-class 0 native one spacebound: duplicate class Dup in /private/tmp/sb-audit-diff2/malformed/dup2/Dup.class, keeping the first
+truncated-bootstrap dump 1 build 1 Error: /tmp/sb-audit-diff2/malformed/SmashBoot.class: offset 1356: truncated class file (need 16 bytes, have 8)
+bad-magic 1 Error: /private/tmp/sb-audit-diff2/malformed/BadMagic.class: offset 0: bad magic (not a class file)
+major-99 0 hello 
+missing-lib 1 Error: cannot read library metadata /tmp/does-not-exist.sbmeta: Error Domain=NSCocoaErrorDomain Code=260 "The file “does-not-exist.sbmeta” couldn’t be opened because there is no such file." UserInfo={
+admit-logging 1 Error: spacebound: --jdk did not contain admitted class java/util/logging/Logger (looked in jmods/java.base.jmod)
+admit-string 0 
+ObjectsEqLit/defaultAdmit: REJECTED jvm=0 build=1 native=None
+ObjectsEq/defaultAdmit: REJECTED jvm=0 build=1 native=None
+CollectionsApp/defaultAdmit: REJECTED jvm=0 build=1 native=None
+collections-with-lib 1 Error: CollectionsApp.main([Ljava/lang/String;)V @0: cannot compile new java.util.ArrayList: no implementation
+phase6.NullCheck: MATCH
+phase6.ClassLiteral: MATCH
+phase6.ClassForName: MATCH
+phase6.BootClassArray: MATCH
+phase6.ReflectArrays: MATCH
+phase6.EnumProbe: MATCH
+phase6.TimeUnitGetstatic: MATCH
+phase6.ChronoUnitGetstatic: MATCH
+phase6.BooleanGetstatic: MATCH
+phase6.WrapperHooks: MATCH
+phase6.JdkStatics: MATCH
+phase6.LevelGetstatic: MATCH
+phase6.LocaleGetstatic: MATCH
+phase6.ReflectMembers: MATCH
+phase6.ProxyDemo: MATCH
+phase6.Multi: MATCH
+WROTE followup-results.json

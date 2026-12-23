@@ -1,0 +1,7 @@
+CMD: /Users/alex/Developer/spacebound/.build/release/spacebound build -o /tmp/sb-audit-diff/Hello/Hello.temurin25.native --main-class Hello --jdk /Users/alex/.sdkman/candidates/java/25.0.5.1+2-tem /tmp/sb-audit-diff/Hello/r17
+EXIT: 1
+SECONDS: 0.29
+TIMEOUT: False
+----- STDOUT -----
+----- STDERR -----
+Error: spacebound: --jdk did not contain jmods/java.base.jmod (some JDKs are jlink runtimes without jmods)

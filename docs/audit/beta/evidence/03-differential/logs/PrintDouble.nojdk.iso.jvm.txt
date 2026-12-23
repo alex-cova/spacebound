@@ -1,0 +1,12 @@
+CMD: /Users/alex/.sdkman/candidates/java/21.0.11-oracle/bin/java -cp /tmp/sb-audit-diff3/PrintDouble PrintDouble
+EXIT: 0
+SECONDS: 0.022
+TIMEOUT: False
+----- STDOUT -----
+d=1.5
+inf=Infinity
+ninf=-Infinity
+nan=NaN
+f=1.5
+fnan=NaN
+----- STDERR -----

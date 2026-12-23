@@ -1,0 +1,7 @@
+JAVA_HOME=/Users/alex/.sdkman/candidates/java/21.0.11-oracle
+which java=/Users/alex/.sdkman/candidates/java/21.0.11-oracle/bin/java javac=/Users/alex/.sdkman/candidates/java/21.0.11-oracle/bin/javac
+java version "21.0.11" 2026-04-21 LTS
+Java(TM) SE Runtime Environment (build 21.0.11+9-LTS-211)
+Java HotSpot(TM) 64-Bit Server VM (build 21.0.11+9-LTS-211, mixed mode, sharing)
+javac 21.0.11
+/Users/alex/.sdkman/candidates/java/21.0.11-oracle/jmods/java.base.jmod

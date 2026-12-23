@@ -1,0 +1,36 @@
+JAVA_HOME=/Users/alex/.sdkman/candidates/java/21.0.11-oracle
+java version "21.0.11" 2026-04-21 LTS
+Java(TM) SE Runtime Environment (build 21.0.11+9-LTS-211)
+Java HotSpot(TM) 64-Bit Server VM (build 21.0.11+9-LTS-211, mixed mode, sharing)
+=== check-phase8.sh start 2026-12-23T02:35:36Z ===
+Traceback (most recent call last):
+  File "<stdin>", line 5, in <module>
+AssertionError: {'dir': '/tmp/spacebound-phase8/cacheA', 'hits': 0, 'misses': 27}
+Traceback (most recent call last):
+  File "<stdin>", line 4, in <module>
+AssertionError: {'dir': '/tmp/spacebound-phase8/cacheA', 'hits': 27, 'misses': 0}
+Traceback (most recent call last):
+  File "<stdin>", line 4, in <module>
+AssertionError: {'dir': '/tmp/spacebound-phase8/cacheB', 'hits': 0, 'misses': 27}
+ok par (identical objects to sequential run)
+ok clean
+        7.81 real         5.42 user         1.36 sys
+           135036928  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+              393466  page reclaims
+               14345  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   1  signals received
+                 419  voluntary context switches
+               19477  involuntary context switches
+            86445377  instructions retired
+            52502823  cycles elapsed
+             1737040  peak memory footprint
+check-phase8.sh_exit=1
+=== check-phase8.sh end 2026-12-23T02:35:44Z ===

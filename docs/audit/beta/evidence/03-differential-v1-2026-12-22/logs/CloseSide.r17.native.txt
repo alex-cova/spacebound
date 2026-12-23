@@ -1,0 +1,9 @@
+CMD: /tmp/sb-audit-diff/CloseSide/CloseSide.native
+EXIT: 0
+SECONDS: 0.126
+TIMEOUT: False
+----- STDOUT -----
+in-try
+user-close
+closed=true
+----- STDERR -----

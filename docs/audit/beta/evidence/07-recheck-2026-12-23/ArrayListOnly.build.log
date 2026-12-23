@@ -1,0 +1,11 @@
+Error: java/lang/Math: assertions are outside the Beta subset
+java/util/AbstractList.iterator()Ljava/util/Iterator; @0: cannot compile new java.util.AbstractList$Itr: no implementation
+java/util/AbstractList.listIterator(I)Ljava/util/ListIterator; @5: cannot compile new java.util.AbstractList$ListItr: no implementation
+java/util/ArrayList.checkForComodification(I)V @8: cannot compile new java.util.ConcurrentModificationException: no implementation
+java/util/ArrayList.equalsArrayList(Ljava/util/ArrayList;)Z @55: cannot compile new java.util.ConcurrentModificationException: no implementation
+java/util/ArrayList.equalsRange(Ljava/util/List;II)Z @13: cannot compile new java.util.ConcurrentModificationException: no implementation
+java/util/ArrayList.hashCodeRange(II)I @11: cannot compile new java.util.ConcurrentModificationException: no implementation
+java/util/ArrayList.iterator()Ljava/util/Iterator; @0: cannot compile new java.util.ArrayList$Itr: no implementation
+java/util/ArrayList.listIterator()Ljava/util/ListIterator; @0: cannot compile new java.util.ArrayList$ListItr: no implementation
+java/util/ArrayList.listIterator(I)Ljava/util/ListIterator; @5: cannot compile new java.util.ArrayList$ListItr: no implementation
+java/util/Arrays: assertions are outside the Beta subset

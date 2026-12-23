@@ -1,0 +1,155 @@
+import Foundation
+import ZIPFoundation
+
+/// Bytes of one class file read from `jmods/java.base.jmod`.
+public struct JmodClassBytes: Sendable {
+    public var binaryName: String
+    public var entry: String
+    public var data: Data
+}
+
+public enum JmodError: Error, CustomStringConvertible, Sendable {
+    case missingJmod(String)
+    case badJmod(String)
+    case missingClass(binaryName: String, jmod: String)
+    case unreadable(String, String)
+
+    public var description: String {
+        switch self {
+        case .missingJmod(let path):
+            return "spacebound: --jdk did not contain \(path) (some JDKs are jlink runtimes without jmods)"
+        case .badJmod(let path):
+            return "spacebound: --jdk jmod is not a jmod or zip: \(path)"
+        case .missingClass(let name, let jmod):
+            return "spacebound: --jdk did not contain admitted class \(name) (looked in \(jmod))"
+        case .unreadable(let path, let why):
+            return "spacebound: cannot read \(path): \(why)"
+        }
+    }
+}
+
+/// Load admitted classes from a JDK's `java.base` module. Jmods are a
+/// 4-byte header (`JM` plus a version) followed by a zip archive; a bare
+/// zip is accepted too.
+public enum JmodLoader {
+    public static let relativeJmod = "jmods/java.base.jmod"
+
+    public static func loadJavaBase(javaHome: String, binaryNames: [String]) throws -> (
+        jmodPath: String, classes: [JmodClassBytes]
+    ) {
+        let jmodURL = URL(fileURLWithPath: javaHome).appendingPathComponent(relativeJmod)
+        let jmodPath = jmodURL.path
+        guard FileManager.default.fileExists(atPath: jmodPath) else {
+            throw JmodError.missingJmod(relativeJmod)
+        }
+        let raw: Data
+        do {
+            raw = try Data(contentsOf: jmodURL)
+        } catch {
+            throw JmodError.unreadable(jmodPath, "\(error)")
+        }
+        let payload = try zipPayload(raw, path: jmodPath)
+        let archive: Archive
+        do {
+            archive = try Archive(data: payload, accessMode: .read)
+        } catch {
+            throw JmodError.badJmod(jmodPath)
+        }
+        var wanted: [String] = []
+        var seen = Set<String>()
+        for name in binaryNames where seen.insert(name).inserted {
+            wanted.append(name)
+        }
+        var found: [String: JmodClassBytes] = [:]
+        for entry in archive {
+            let path = entry.path
+            guard path.hasPrefix("classes/"), path.hasSuffix(".class") else { continue }
+            let binary = String(path.dropFirst("classes/".count).dropLast(".class".count))
+            guard wanted.contains(binary), found[binary] == nil else { continue }
+            var data = Data()
+            do {
+                _ = try archive.extract(entry, skipCRC32: false, consumer: { data.append($0) })
+            } catch {
+                throw JmodError.unreadable(path, "\(error)")
+            }
+            found[binary] = JmodClassBytes(binaryName: binary, entry: path, data: data)
+        }
+        var classes: [JmodClassBytes] = []
+        for name in wanted {
+            guard let item = found[name] else {
+                throw JmodError.missingClass(binaryName: name, jmod: relativeJmod)
+            }
+            classes.append(item)
+        }
+        return (jmodPath, classes)
+    }
+
+    /// Every `*.jmod` under `javaHome/jmods`, sorted by module name.
+    public static func jmodModules(javaHome: String) throws -> [(name: String, path: String)] {
+        let home = URL(fileURLWithPath: javaHome).resolvingSymlinksInPath()
+        let dir = home.appendingPathComponent("jmods")
+        var isDir: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: dir.path, isDirectory: &isDir), isDir.boolValue else {
+            throw JmodError.missingJmod("jmods")
+        }
+        let urls: [URL]
+        do {
+            urls = try FileManager.default.contentsOfDirectory(
+                at: dir, includingPropertiesForKeys: nil,
+                options: [.skipsHiddenFiles])
+        } catch {
+            throw JmodError.unreadable(dir.path, "\(error)")
+        }
+        let modules = urls.filter { $0.pathExtension == "jmod" }.map { url in
+            (name: url.deletingPathExtension().lastPathComponent, path: url.path)
+        }.sorted { $0.name < $1.name }
+        if modules.isEmpty {
+            throw JmodError.missingJmod("jmods/*.jmod")
+        }
+        return modules
+    }
+
+    /// Visit every `classes/**/*.class` entry in one jmod. The visitor
+    /// sees the raw class bytes; parsing is the caller's job so a single
+    /// unreadable class can be counted without aborting the module.
+    public static func forEachClass(
+        jmodPath: String, _ body: (JmodClassBytes) throws -> Void
+    ) throws {
+        let url = URL(fileURLWithPath: jmodPath)
+        let raw: Data
+        do {
+            raw = try Data(contentsOf: url)
+        } catch {
+            throw JmodError.unreadable(jmodPath, "\(error)")
+        }
+        let payload = try zipPayload(raw, path: jmodPath)
+        let archive: Archive
+        do {
+            archive = try Archive(data: payload, accessMode: .read)
+        } catch {
+            throw JmodError.badJmod(jmodPath)
+        }
+        for entry in archive {
+            let path = entry.path
+            guard path.hasPrefix("classes/"), path.hasSuffix(".class") else { continue }
+            let binary = String(path.dropFirst("classes/".count).dropLast(".class".count))
+            var data = Data()
+            do {
+                _ = try archive.extract(entry, skipCRC32: false, consumer: { data.append($0) })
+            } catch {
+                throw JmodError.unreadable(path, "\(error)")
+            }
+            try body(JmodClassBytes(binaryName: binary, entry: path, data: data))
+        }
+    }
+
+    static func zipPayload(_ data: Data, path: String) throws -> Data {
+        if data.count >= 2, data[data.startIndex] == 0x50, data[data.startIndex + 1] == 0x4B {
+            return data
+        }
+        if data.count >= 6, data[data.startIndex + 4] == 0x50, data[data.startIndex + 5] == 0x4B {
+            return Data(data.dropFirst(4))
+        }
+        throw JmodError.badJmod(path)
+    }
+}

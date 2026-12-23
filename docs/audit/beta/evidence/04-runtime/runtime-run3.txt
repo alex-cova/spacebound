@@ -1,0 +1,10 @@
+===== AllocDrop unreachable garbage =====
+--- native ---
+done keep=true
+--- jvm ---
+done keep=true
+===== TSan rebuild of SyncRace generated IR? skip IR; rebuild native with runtime tsan =====
+Attempting clang -fsanitize=thread on runtime + hello launcher is heavy; instead run existing SyncRace under nothing.
+TSan clang works for trivial C. Rebuilding generated Spacebound binary with TSan would require intercepting the compiler clang invocation; not done as a product change.
+SyncRace native already showed lost updates without sanitizer.
+===== nm NewIntegerOnly if we force link? build failed earlier =====

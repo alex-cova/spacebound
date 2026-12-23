@@ -1,0 +1,50 @@
+JAVA_HOME=/Users/alex/.sdkman/candidates/java/current
+openjdk version "25.0.5.1" 2026-11-17 LTS
+OpenJDK Runtime Environment Temurin-25.0.5.1+2 (build 25.0.5.1+2-LTS)
+OpenJDK 64-Bit Server VM Temurin-25.0.5.1+2 (build 25.0.5.1+2-LTS, mixed mode, sharing)
+=== check-phase8.sh start 2026-12-23T02:34:46Z ===
+FAIL cold: exit 1
+Error: spacebound: --jdk did not contain jmods/java.base.jmod (some JDKs are jlink runtimes without jmods)
+Traceback (most recent call last):
+  File "<stdin>", line 2, in <module>
+FileNotFoundError: [Errno 2] No such file or directory: '/tmp/spacebound-phase8/cold.json'
+FAIL warm: exit 1
+Error: spacebound: --jdk did not contain jmods/java.base.jmod (some JDKs are jlink runtimes without jmods)
+Traceback (most recent call last):
+  File "<stdin>", line 2, in <module>
+FileNotFoundError: [Errno 2] No such file or directory: '/tmp/spacebound-phase8/warm.json'
+FAIL warm: stdout differs
+FAIL warm: stderr differs
+FAIL warm: exit 0 vs 127
+FAIL par: exit 1
+Error: spacebound: --jdk did not contain jmods/java.base.jmod (some JDKs are jlink runtimes without jmods)
+Traceback (most recent call last):
+  File "<stdin>", line 2, in <module>
+FileNotFoundError: [Errno 2] No such file or directory: '/tmp/spacebound-phase8/par.json'
+ok par (identical objects to sequential run)
+FAIL par: stdout differs
+FAIL par: exit 0 vs 127
+ok clean
+FAIL plain: exit 1
+Error: spacebound: --jdk did not contain jmods/java.base.jmod (some JDKs are jlink runtimes without jmods)
+FAIL plain: stdout differs
+        2.46 real         1.60 user         0.63 sys
+           134971392  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+              114720  page reclaims
+                2125  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   2  signals received
+                 181  voluntary context switches
+               22776  involuntary context switches
+           145098399  instructions retired
+            70940589  cycles elapsed
+             2474392  peak memory footprint
+check-phase8.sh_exit=1
+=== check-phase8.sh end 2026-12-23T02:34:49Z ===

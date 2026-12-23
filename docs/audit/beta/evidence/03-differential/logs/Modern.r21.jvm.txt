@@ -1,0 +1,13 @@
+CMD: /Users/alex/.sdkman/candidates/java/21.0.11-oracle/bin/java -cp /tmp/sb-audit-diff/Modern/r21 Modern
+EXIT: 0
+SECONDS: 0.074
+TIMEOUT: False
+----- STDOUT -----
+rec=Point[x=2, y=3] x=2 eq=true
+enum=GREEN ord=1
+sw=c2
+sw2=s3
+lam=5
+mref=8
+concat=a1q
+----- STDERR -----

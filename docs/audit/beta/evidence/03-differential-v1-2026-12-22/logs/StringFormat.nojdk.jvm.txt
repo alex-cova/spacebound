@@ -1,0 +1,9 @@
+CMD: /Users/alex/.sdkman/candidates/java/21.0.11-oracle/bin/java -cp /tmp/sb-audit-diff2/StringFormat/r17 StringFormat
+EXIT: 0
+SECONDS: 0.046
+TIMEOUT: False
+----- STDOUT -----
+fmt=x
+fmt2=a-7
+fmt-npe
+----- STDERR -----

@@ -1,0 +1,11 @@
+CMD: /Users/alex/.sdkman/candidates/java/21.0.11-oracle/bin/java -cp /tmp/sb-audit-diff3/SuppressedCaught SuppressedCaught
+EXIT: 0
+SECONDS: 0.032
+TIMEOUT: False
+----- STDOUT -----
+count=1
+supp=extra
+null-npe
+self-iae
+pmsg=primary
+----- STDERR -----

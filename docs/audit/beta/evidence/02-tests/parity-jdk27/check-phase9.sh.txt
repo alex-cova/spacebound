@@ -1,0 +1,40 @@
+JAVA_HOME=/Users/alex/.sdkman/candidates/java/27.0.1.0+10-amzn
+openjdk version "27.0.1" 2026-10-20
+OpenJDK Runtime Environment Corretto-27.0.1.0.10 (build 27.0.1+10-FR)
+OpenJDK 64-Bit Server VM Corretto-27.0.1.0.10 (build 27.0.1+10-FR, mixed mode, sharing)
+=== check-phase9.sh start 2026-12-23T02:37:14Z ===
+ok sbmeta (byte-identical)
+ok provenance (27.0.1+10-FR, 6 classes)
+lib cold seconds 0.515
+lib repeat seconds 0.517
+ok archive symbols (add present, get and toString absent)
+ok parity (exit 0)
+ok app cold (jdk classes 0, misses 3, clang 4, seconds 0.767)
+ok app edit (archive reused, misses 1, clang 2)
+ok app warm (clang 0, link skipped, seconds 0.419)
+ok get archive exports ArrayList.get
+FAIL getmain build (exit 1)
+Error: GetMain.main([Ljava/lang/String;)V @11: no implementation: java/util/ArrayList.add(Ljava/lang/Object;)Z
+FAIL getparity build (exit 1)
+Error: GetParity.main([Ljava/lang/String;)V @11: no implementation: java/util/ArrayList.add(Ljava/lang/Object;)Z
+PHASE 9 FAILED
+        8.21 real         8.03 user         2.61 sys
+           135446528  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+              537124  page reclaims
+               15087  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   8  signals received
+                 479  voluntary context switches
+               88203  involuntary context switches
+           169203328  instructions retired
+           103358484  cycles elapsed
+             2048336  peak memory footprint
+check-phase9.sh_exit=1
+=== check-phase9.sh end 2026-12-23T02:37:22Z ===

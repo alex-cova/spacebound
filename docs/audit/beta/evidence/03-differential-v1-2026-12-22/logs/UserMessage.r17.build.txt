@@ -1,0 +1,7 @@
+CMD: /Users/alex/Developer/spacebound/.build/release/spacebound build -o /tmp/sb-audit-diff/UserMessage/UserMessage.native --main-class UserMessage --no-default-jdk --jdk /Users/alex/.sdkman/candidates/java/21.0.11-oracle /tmp/sb-audit-diff/UserMessage/r17
+EXIT: 1
+SECONDS: 0.28
+TIMEOUT: False
+----- STDOUT -----
+----- STDERR -----
+Error: AppException.<init>(Ljava/lang/String;)V @2: cannot compile call to unloaded class java/lang/Exception

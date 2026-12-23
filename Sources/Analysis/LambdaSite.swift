@@ -1,0 +1,291 @@
+import ClassFile
+
+/// How one value is adapted from the erased SAM (or a captured factory
+/// argument) to the implementation method's parameter or return.
+public enum LambdaAdapt: Sendable, Equatable {
+    /// Same JVM type. Captures still need an i64 slot unpacked.
+    case same
+    case checkcast(String)
+    case intToLong
+    case intToFloat
+    case intToDouble
+    case longToFloat
+    case longToDouble
+    case floatToDouble
+    /// Implementation returns a value the SAM discards.
+    case drop
+}
+
+/// One implementation operand, in parameter order. Instance handles include
+/// the receiver as the first operand.
+public enum LambdaOperand: Sendable, Equatable {
+    case capture(index: Int, adapt: LambdaAdapt, descriptor: String)
+    case argument(index: Int, adapt: LambdaAdapt, descriptor: String)
+}
+
+/// A `LambdaMetafactory.metafactory` call site lowered to one closure.
+public struct LambdaSite: Sendable, Equatable {
+    public let samName: String
+    public let samDescriptor: String
+    public let interfaceName: String
+    /// 5 invokeVirtual, 6 invokeStatic, 7 invokeSpecial, 8 newInvokeSpecial,
+    /// 9 invokeInterface.
+    public let implKind: UInt8
+    public let implOwner: String
+    public let implName: String
+    public let implDescriptor: String
+    /// Factory parameters, which are the captured values.
+    public let captureDescriptors: [String]
+    public let operands: [LambdaOperand]
+    /// Nil when both the implementation and the SAM return void.
+    /// Constructor sites convert the new instance to the SAM return.
+    public let returnAdapt: LambdaAdapt?
+    public let samReturnDescriptor: String
+
+    public var isConstructor: Bool { implKind == 8 }
+    public var implTakesReceiver: Bool { implKind == 5 || implKind == 7 || implKind == 9 }
+    public var implIsStatic: Bool { implKind == 6 }
+}
+
+public enum LambdaParse: Sendable, Equatable {
+    case notLambda
+    case site(LambdaSite)
+    /// The bootstrap is `metafactory`, but this compiler cannot lower it.
+    case invalid(String)
+}
+
+/// Classify one `invokedynamic` constant. `notLambda` leaves string
+/// concatenation and every other bootstrap to the caller.
+public func parseLambdaMetafactory(classFile: ClassFile, invokeDynamicIndex: Int) -> LambdaParse {
+    guard let entry = try? classFile.pool.entry(at: invokeDynamicIndex, source: classFile.thisClass),
+        case .invokeDynamic(let bootstrapIndex, let natIndex) = entry,
+        bootstrapIndex < classFile.bootstrapMethods.count
+    else {
+        return .notLambda
+    }
+    let bootstrap = classFile.bootstrapMethods[bootstrapIndex]
+    guard let bsm = try? classFile.pool.entry(at: bootstrap.methodHandleIndex, source: classFile.thisClass),
+        case .methodHandle(_, let bsmRef) = bsm,
+        let target = try? classFile.pool.entry(at: bsmRef, source: classFile.thisClass),
+        case .methodref(let ownerIndex, let bsmNat) = target,
+        let owner = try? classFile.pool.className(at: ownerIndex, source: classFile.thisClass),
+        let (bsmName, _) = try? classFile.pool.nameAndType(at: bsmNat, source: classFile.thisClass)
+    else {
+        return .notLambda
+    }
+    guard owner == "java/lang/invoke/LambdaMetafactory", bsmName == "metafactory" else {
+        return .notLambda
+    }
+    guard let (samName, factoryDescriptor) = try? classFile.pool.nameAndType(
+        at: natIndex, source: classFile.thisClass)
+    else {
+        return .invalid("malformed lambda call site")
+    }
+    do {
+        return .site(try linkLambda(
+            classFile: classFile, bootstrap: bootstrap, samName: samName,
+            factoryDescriptor: factoryDescriptor))
+    } catch let error as LambdaSiteError {
+        return .invalid(error.message)
+    } catch {
+        return .invalid("malformed lambda call site")
+    }
+}
+
+private struct LambdaSiteError: Error {
+    let message: String
+}
+
+private func linkLambda(
+    classFile: ClassFile, bootstrap: BootstrapMethod, samName: String, factoryDescriptor: String
+) throws -> LambdaSite {
+    let source = classFile.thisClass
+    guard bootstrap.argumentIndices.count == 3 else {
+        throw LambdaSiteError(message: "lambda metafactory has \(bootstrap.argumentIndices.count) arguments")
+    }
+    let samDescriptor = try methodTypeDescriptor(classFile, index: bootstrap.argumentIndices[0], source: source)
+    let instantiated = try methodTypeDescriptor(classFile, index: bootstrap.argumentIndices[2], source: source)
+    guard let handle = try? classFile.pool.entry(at: bootstrap.argumentIndices[1], source: source),
+        case .methodHandle(let kind, let refIndex) = handle
+    else {
+        throw LambdaSiteError(message: "lambda implementation is not a method handle")
+    }
+    guard kind >= 5 && kind <= 9 else {
+        throw LambdaSiteError(message: "lambda method handle kind \(kind) is not supported")
+    }
+    guard let ref = try? classFile.pool.entry(at: refIndex, source: source) else {
+        throw LambdaSiteError(message: "malformed lambda method handle")
+    }
+    let ownerIndex: Int
+    let natIndex: Int
+    switch ref {
+    case .methodref(let owner, let nat), .interfaceMethodref(let owner, let nat):
+        ownerIndex = owner
+        natIndex = nat
+    default:
+        throw LambdaSiteError(message: "lambda method handle does not name a method")
+    }
+    let implOwner = try classFile.pool.className(at: ownerIndex, source: source)
+    let (implName, implDescriptor) = try classFile.pool.nameAndType(at: natIndex, source: source)
+    let factory = try splitMethod(factoryDescriptor)
+    let sam = try splitMethod(samDescriptor)
+    let inst = try splitMethod(instantiated)
+    let impl = try splitMethod(implDescriptor)
+    guard factory.ret.hasPrefix("L"), factory.ret.hasSuffix(";") else {
+        throw LambdaSiteError(message: "lambda factory must return an interface")
+    }
+    let interfaceName = String(factory.ret.dropFirst().dropLast())
+    guard sam.params.count == inst.params.count else {
+        throw LambdaSiteError(message: "lambda sam arity does not match the instantiated type")
+    }
+    var implParams = impl.params
+    if kind == 5 || kind == 7 || kind == 9 {
+        implParams.insert("L\(implOwner);", at: 0)
+    }
+    let provided = factory.params.count + inst.params.count
+    guard implParams.count == provided else {
+        throw LambdaSiteError(
+            message: "lambda method handle \(implOwner).\(implName)\(implDescriptor) does not match the call site")
+    }
+    var operands: [LambdaOperand] = []
+    for index in 0 ..< implParams.count {
+        if index < factory.params.count {
+            let from = factory.params[index]
+            let adapt = try lambdaAdapt(from: from, to: implParams[index])
+            operands.append(.capture(index: index, adapt: adapt, descriptor: from))
+        } else {
+            let arg = index - factory.params.count
+            let adapt = try lambdaAdapt(from: sam.params[arg], to: implParams[index])
+            operands.append(.argument(index: arg, adapt: adapt, descriptor: sam.params[arg]))
+        }
+    }
+    let returnAdapt: LambdaAdapt?
+    if kind == 8 {
+        if sam.ret == "V" {
+            throw LambdaSiteError(message: "lambda constructor sam returns void")
+        }
+        returnAdapt = try lambdaAdapt(from: "L\(implOwner);", to: sam.ret)
+    } else if sam.ret == "V" && impl.ret == "V" {
+        returnAdapt = nil
+    } else if sam.ret == "V" {
+        returnAdapt = .drop
+    } else if impl.ret == "V" {
+        throw LambdaSiteError(message: "lambda target returns void")
+    } else {
+        returnAdapt = try lambdaAdapt(from: impl.ret, to: sam.ret)
+    }
+    return LambdaSite(
+        samName: samName, samDescriptor: samDescriptor, interfaceName: interfaceName,
+        implKind: kind, implOwner: implOwner, implName: implName, implDescriptor: implDescriptor,
+        captureDescriptors: factory.params, operands: operands, returnAdapt: returnAdapt,
+        samReturnDescriptor: sam.ret)
+}
+
+private func methodTypeDescriptor(_ classFile: ClassFile, index: Int, source: String) throws -> String {
+    guard let entry = try? classFile.pool.entry(at: index, source: source),
+        case .methodType(let descriptorIndex) = entry
+    else {
+        throw LambdaSiteError(message: "lambda metafactory argument is not a method type")
+    }
+    return try classFile.pool.utf8(at: descriptorIndex, source: source)
+}
+
+private func splitMethod(_ descriptor: String) throws -> (params: [String], ret: String) {
+    var cursor = descriptor[...]
+    guard cursor.first == "(" else {
+        throw LambdaSiteError(message: "malformed descriptor `\(descriptor)`")
+    }
+    cursor = cursor.dropFirst()
+    var params: [String] = []
+    while cursor.first != ")" {
+        guard let field = readField(&cursor) else {
+            throw LambdaSiteError(message: "malformed descriptor `\(descriptor)`")
+        }
+        params.append(field)
+    }
+    cursor = cursor.dropFirst()
+    if cursor == "V" {
+        return (params, "V")
+    }
+    guard let ret = readField(&cursor), cursor.isEmpty else {
+        throw LambdaSiteError(message: "malformed descriptor `\(descriptor)`")
+    }
+    return (params, ret)
+}
+
+private func readField(_ cursor: inout Substring) -> String? {
+    let original = cursor
+    var index = original.startIndex
+    while index < original.endIndex && original[index] == "[" {
+        index = original.index(after: index)
+    }
+    guard index < original.endIndex else { return nil }
+    let first = original[index]
+    index = original.index(after: index)
+    if first == "L" {
+        guard let semi = original[index...].firstIndex(of: ";") else { return nil }
+        index = original.index(after: semi)
+    } else {
+        switch first {
+        case "B", "C", "S", "Z", "I", "F", "J", "D":
+            break
+        default:
+            return nil
+        }
+    }
+    cursor = original[index...]
+    return String(original[original.startIndex..<index])
+}
+
+private enum LambdaKind {
+    case int32, int64, float32, double64, reference
+}
+
+private func lambdaKind(_ descriptor: String) -> LambdaKind? {
+    switch descriptor {
+    case "B", "C", "S", "Z", "I": return .int32
+    case "J": return .int64
+    case "F": return .float32
+    case "D": return .double64
+    default:
+        if descriptor.hasPrefix("L") || descriptor.hasPrefix("[") { return .reference }
+        return nil
+    }
+}
+
+private func lambdaAdapt(from: String, to: String) throws -> LambdaAdapt {
+    if from == to { return .same }
+    guard let src = lambdaKind(from), let dst = lambdaKind(to) else {
+        throw LambdaSiteError(message: "lambda adaptation from \(from) to \(to) is not supported")
+    }
+    switch (src, dst) {
+    case (.reference, .reference):
+        if to == "Ljava/lang/Object;" { return .same }
+        return .checkcast(referenceName(to))
+    case (.int32, .int64):
+        if from == "Z" || to == "Z" { break }
+        return .intToLong
+    case (.int32, .float32):
+        if from == "Z" { break }
+        return .intToFloat
+    case (.int32, .double64):
+        if from == "Z" { break }
+        return .intToDouble
+    case (.int64, .float32):
+        return .longToFloat
+    case (.int64, .double64):
+        return .longToDouble
+    case (.float32, .double64):
+        return .floatToDouble
+    default:
+        break
+    }
+    throw LambdaSiteError(message: "lambda adaptation from \(from) to \(to) is not supported")
+}
+
+private func referenceName(_ descriptor: String) -> String {
+    if descriptor.hasPrefix("L"), descriptor.hasSuffix(";") {
+        return String(descriptor.dropFirst().dropLast())
+    }
+    return descriptor
+}

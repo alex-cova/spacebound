@@ -1,0 +1,7 @@
+CMD: /Users/alex/Developer/spacebound/.build/release/spacebound build -o /tmp/sb-audit-diff2/malformed/truncjar.native --main-class Hello --no-default-jdk /tmp/sb-audit-diff2/malformed/trunc.jar
+EXIT: 1
+SECONDS: 0.275
+TIMEOUT: False
+----- STDOUT -----
+----- STDERR -----
+Error: missingEndOfCentralDirectoryRecord

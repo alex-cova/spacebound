@@ -1,0 +1,4 @@
+ai=200000
+al=5 class=java.util.concurrent.atomic.AtomicLong
+ar=a cas=true now=b
+aiClass=java.util.concurrent.atomic.AtomicInteger

@@ -1,0 +1,8 @@
+CMD: /tmp/sb-audit-diff2/phase6/BootClassArray.native
+EXIT: 0
+SECONDS: 0.128
+TIMEOUT: False
+----- STDOUT -----
+BootClassArray
+1
+----- STDERR -----

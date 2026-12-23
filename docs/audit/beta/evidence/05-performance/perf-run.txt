@@ -1,0 +1,119 @@
+JAVA_HOME default for this block: /Users/alex/.sdkman/candidates/java/21.0.11-oracle
+=== prepare phase4 classes ===
+=== features.jar already present ===
+-rw-r--r--@ 1 alex  staff  59301 Dec 22 20:37 features.jar
+=== compiler phase4 cold --no-default-jdk -j1 ===
+=== compiler phase4 warm cache ===
+=== compiler phase4 default jobs no cache ===
+=== compiler features.jar --no-default-jdk ===
+=== compiler features.jar default admit jdk21 ===
+features_default_exit=1
+=== compiler Hello default admit jdk21 ===
+=== runtime startup Hello native vs java, 20 runs ===
+{
+  "hello_native": {
+    "n": 20,
+    "min_ms": 1.8052079999999957,
+    "median_ms": 1.990500000000001,
+    "mean_ms": 2.04812075,
+    "max_ms": 2.5372920000000034,
+    "samples_ms": [
+      2.4555830000000007,
+      2.005457999999998,
+      2.298082999999999,
+      1.9740410000000028,
+      1.985457999999999,
+      2.1890420000000024,
+      2.5372920000000034,
+      1.995542000000003,
+      1.8052079999999957,
+      2.170791999999998,
+      2.1746249999999994,
+      1.8649999999999987,
+      1.8300840000000027,
+      1.8889579999999961,
+      1.943750000000001,
+      2.13,
+      1.833540999999994,
+      1.8831249999999993,
+      2.0966659999999973,
+      1.9001670000000013
+    ]
+  },
+  "hello_java": {
+    "n": 20,
+    "min_ms": 20.672333000000002,
+    "median_ms": 21.922707999999993,
+    "mean_ms": 22.3719646,
+    "max_ms": 24.904541999999974,
+    "samples_ms": [
+      20.78925000000001,
+      20.672333000000002,
+      21.947499999999994,
+      21.736875000000015,
+      21.897915999999988,
+      21.295707999999998,
+      21.399166000000026,
+      20.795707999999998,
+      22.733583000000003,
+      21.598958000000003,
+      21.83295900000004,
+      22.61733399999999,
+      22.854665999999966,
+      24.57729199999997,
+      24.904541999999974,
+      22.728709000000013,
+      21.670084000000035,
+      22.989207999999984,
+      24.818833999999956,
+      23.578666999999996
+    ]
+  },
+  "features_native": {
+    "n": 10,
+    "min_ms": 3.2064590000000504,
+    "median_ms": 3.5204585000000455,
+    "mean_ms": 23.20267100000001,
+    "max_ms": 199.301375,
+    "samples_ms": [
+      199.301375,
+      4.331332999999993,
+      3.4224580000000726,
+      3.310249999999959,
+      4.438833000000031,
+      3.8121669999999774,
+      3.6184590000000183,
+      3.2455419999999346,
+      3.3398340000000415,
+      3.2064590000000504
+    ]
+  },
+  "features_java": {
+    "n": 10,
+    "min_ms": 87.7635830000001,
+    "median_ms": 94.57862500000002,
+    "mean_ms": 94.94625410000003,
+    "max_ms": 109.44054200000019,
+    "samples_ms": [
+      95.121625,
+      89.14704100000004,
+      87.7635830000001,
+      98.33458299999998,
+      92.983708,
+      95.31966700000005,
+      94.27808300000007,
+      94.87916699999998,
+      92.19454199999988,
+      109.44054200000019
+    ]
+  }
+}
+=== binary sizes ===
+-rwxr-xr-x@ 1 alex  wheel  146632 Dec 22 20:39 /tmp/sb-audit-diff/Hello/Hello.native
+-rwxr-xr-x@ 1 alex  wheel  445376 Dec 22 20:43 /tmp/sb-audit-perf/features
+-rwxr-xr-x@ 1 alex  wheel  164320 Dec 22 20:43 /tmp/sb-audit-perf/p4
+=== peak RSS hello native vs java ===
+=== peak RSS features ===
+=== GraalVM ===
+native-image not found
+native-image not installed; Graal comparison UNKNOWN

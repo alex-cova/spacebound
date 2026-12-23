@@ -1,0 +1,11 @@
+CMD: /Users/alex/.sdkman/candidates/java/21.0.11-oracle/bin/java -cp /tmp/sb-audit-diff2/WorkerThread/r17 WorkerThread
+EXIT: 0
+SECONDS: 0.038
+TIMEOUT: False
+----- STDOUT -----
+sameAsMain=false
+workerName=worker-1
+mainName=main
+workerTid=28
+mainTid=1
+----- STDERR -----

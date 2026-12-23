@@ -1,0 +1,7 @@
+CMD: /tmp/sb-audit-diff/Hello/Hello.defaultjdk.native
+EXIT: 0
+SECONDS: 0.114
+TIMEOUT: False
+----- STDOUT -----
+hello
+----- STDERR -----

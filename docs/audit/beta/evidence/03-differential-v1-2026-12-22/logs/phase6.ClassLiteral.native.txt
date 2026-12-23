@@ -1,0 +1,7 @@
+CMD: /tmp/sb-audit-diff2/phase6/ClassLiteral.native
+EXIT: 0
+SECONDS: 0.101
+TIMEOUT: False
+----- STDOUT -----
+class-literal-ok
+----- STDERR -----

@@ -1,0 +1,10 @@
+CMD: /Users/alex/.sdkman/candidates/java/21.0.11-oracle/bin/javac --release 17 -d /tmp/sb-audit-diff3/NewIntegerOnly /Users/alex/Developer/spacebound/docs/audit/beta/evidence/03-differential/src/NewIntegerOnly.java
+EXIT: 0
+SECONDS: 0.279
+TIMEOUT: False
+----- STDOUT -----
+----- STDERR -----
+/Users/alex/Developer/spacebound/docs/audit/beta/evidence/03-differential/src/NewIntegerOnly.java:5: warning: [removal] Integer(int) in Integer has been deprecated and marked for removal
+        Integer neu = new Integer(1);
+                      ^
+1 warning

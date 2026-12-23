@@ -1,0 +1,28 @@
+JAVA_HOME=/Users/alex/.sdkman/candidates/java/21.0.11-oracle
+java version "21.0.11" 2026-04-21 LTS
+Java(TM) SE Runtime Environment (build 21.0.11+9-LTS-211)
+Java HotSpot(TM) 64-Bit Server VM (build 21.0.11+9-LTS-211, mixed mode, sharing)
+=== check-phase7.sh start 2026-12-23T02:35:32Z ===
+ok sbmeta (chained slot tables)
+ok main7 (exit 0)
+ok nolib (rejected with diagnostic)
+        3.95 real         2.92 user         0.80 sys
+           136003584  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+              156867  page reclaims
+                3460  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   3  signals received
+                 825  voluntary context switches
+               35883  involuntary context switches
+            65184693  instructions retired
+            38850110  cycles elapsed
+             1786192  peak memory footprint
+check-phase7.sh_exit=0
+=== check-phase7.sh end 2026-12-23T02:35:36Z ===

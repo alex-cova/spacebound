@@ -1,0 +1,6 @@
+CMD: /Users/alex/Developer/spacebound/.build/release/spacebound build -o /tmp/sb-audit-diff3/VolatileSimple.nojdk.native --main-class VolatileSimple --no-default-jdk --jdk /Users/alex/.sdkman/candidates/java/21.0.11-oracle /tmp/sb-audit-diff3/VolatileSimple
+EXIT: 0
+SECONDS: 0.629
+TIMEOUT: False
+----- STDOUT -----
+----- STDERR -----

@@ -1,0 +1,8 @@
+empty
+str
+seq
+int
+num
+Exception in thread "main" java.lang.NullPointerException
+	at TypeSw2.f(TypeSw2.java:3)
+	at TypeSw2.main(TypeSw2.java:18)

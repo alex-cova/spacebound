@@ -1,0 +1,7 @@
+CMD: /Users/alex/Developer/spacebound/.build/release/spacebound build -o /tmp/sb-audit-diff2/malformed/dep.native --main-class NeedsDep --no-default-jdk /tmp/sb-audit-diff2/malformed/missingdep
+EXIT: 1
+SECONDS: 0.277
+TIMEOUT: False
+----- STDOUT -----
+----- STDERR -----
+Error: NeedsDep.main([Ljava/lang/String;)V @0: cannot compile call to unloaded class Missing

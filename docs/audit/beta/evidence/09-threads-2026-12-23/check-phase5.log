@@ -1,0 +1,39 @@
+ok main (exit 0)
+ok floatnope (exit 0)
+ok floatops (exit 0)
+ok pop2 (exit 0)
+ok arrayclone (exit 0)
+ok sbhooks (exit 0)
+ok errhooks (exit 0)
+ok simplename (exit 0)
+ok ifacecast (exit 0)
+ok lambdahooks (exit 0)
+ok identityhashhooks (exit 0)
+ok systempropertyhooks (exit 0)
+ok threadhooks (exit 0)
+ok asserthook (exit 0)
+ok mathhooks (exit 0)
+ok defaultmethod (exit 0)
+ok seqhooks (exit 0)
+warning: [options] location of system modules is not set in conjunction with -source 17
+  not setting the location of system modules may lead to class files that cannot run on JDK 17
+    --release 17 is recommended instead of -source 17 -target 17 because it sets the location of system modules automatically
+1 warning
+ok latin1 (exit 0)
+ok sbwide (exit 0)
+warning: [options] location of system modules is not set in conjunction with -source 17
+  not setting the location of system modules may lead to class files that cannot run on JDK 17
+    --release 17 is recommended instead of -source 17 -target 17 because it sets the location of system modules automatically
+1 warning
+warning: [options] location of system modules is not set in conjunction with -source 17
+  not setting the location of system modules may lead to class files that cannot run on JDK 17
+    --release 17 is recommended instead of -source 17 -target 17 because it sets the location of system modules automatically
+1 warning
+warning: [options] location of system modules is not set in conjunction with -source 17
+  not setting the location of system modules may lead to class files that cannot run on JDK 17
+    --release 17 is recommended instead of -source 17 -target 17 because it sets the location of system modules automatically
+1 warning
+ok latin1wide (spacebound only)
+ok accesshook (spacebound only)
+ok callerhook (spacebound only)
+ok multi2d (exit 0)

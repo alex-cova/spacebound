@@ -1,0 +1,8 @@
+CMD: /tmp/sb-audit-diff2/phase6/ChronoUnitGetstatic.native
+EXIT: 0
+SECONDS: 0.127
+TIMEOUT: False
+----- STDOUT -----
+7
+chrono-ok
+----- STDERR -----

@@ -1,0 +1,10 @@
+CMD: /tmp/sb-audit-diff2/phase6/LevelGetstatic.native
+EXIT: 0
+SECONDS: 0.112
+TIMEOUT: False
+----- STDOUT -----
+WARNING
+900
+level-singleton
+level-order
+----- STDERR -----

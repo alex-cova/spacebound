@@ -1,0 +1,6 @@
+CMD: /Users/alex/Developer/spacebound/.build/release/spacebound build -o /tmp/sb-audit-diff/Interrupt/Interrupt.native --main-class Interrupt --no-default-jdk --jdk /Users/alex/.sdkman/candidates/java/21.0.11-oracle /tmp/sb-audit-diff/Interrupt/r17
+EXIT: 0
+SECONDS: 1.052
+TIMEOUT: False
+----- STDOUT -----
+----- STDERR -----

@@ -1,0 +1,83 @@
+=== restore default JAVA_HOME ===
+JAVA_HOME=/Users/alex/.sdkman/candidates/java/current
+=== README quick start: compiler already built at .build/release/spacebound ===
+spacebound 0.1.0
+runtime ABI version: 2
+swift: swift-driver version: 1.168.6 Apple Swift version 6.4.4 (swiftlang-6.4.4.3.6 clang-2100.5.3.3)
+clang: /usr/bin/clang
+clang version: Apple clang version 21.0.0 (clang-2100.5.3.3)
+target: arm64-apple-darwin27.3.0
+version_exit=0
+=== fresh Hello World jar ===
+=== default JAVA_HOME Temurin 25, README command without --jdk ===
+default_build_exit=1
+=== --no-default-jdk ===
+nojdk_build_exit=0
+hello-dx
+nojdk_run_exit=0
+=== --jdk 21 ===
+jdk21_build_exit=0
+hello-dx
+jdk21_run_exit=0
+=== native run needs JVM? ===
+/tmp/sb-audit-dx/hello-nojdk:
+	/usr/lib/libSystem.B.dylib (compatibility version 1.0.0, current version 1359.40.3)
+=== usage errors ===
+noargs_exit=2
+build_noinput_exit=2
+badcmd_exit=2
+jobs0_exit=0
+=== unsupported diagnostic ===
+alt_exit=1
+=== missing docs ===
+=== github ===
+http=404
+=== help ===
+OVERVIEW: Ahead-of-time JVM bytecode to native compiler.
+
+USAGE: spacebound <subcommand>
+
+OPTIONS:
+  -h, --help              Show help information.
+
+SUBCOMMANDS:
+  build                   Compile a JAR or class directory to a native
+                          executable.
+  lib                     Precompile a JAR or class directory to an archive +
+                          .sbmeta.
+  jdk-inventory           Inventory every class and method in a pinned
+                          OpenJDK's JMODs.
+  clean                   Remove cached compilation artifacts.
+  dump                    Dump class-file contents (small javap equivalent).
+  version                 Print Spacebound and toolchain versions.
+
+  See 'spacebound help <subcommand>' for detailed help.
+OVERVIEW: Compile a JAR or class directory to a native executable.
+
+USAGE: spacebound build [<options>] [<inputs> ...]
+
+ARGUMENTS:
+  <inputs>                JAR file(s) or class directorie(s) to compile.
+
+OPTIONS:
+  -o, --output <output>   Output executable path. (default: a.out)
+  --main-class <main-class>
+                          Entry point class (default: manifest Main-Class).
+  --lib <lib>             Precompiled library metadata (.sbmeta). May repeat.
+  --cache-dir <cache-dir> Compilation cache directory.
+  -j, --jobs <jobs>       Maximum parallel Clang jobs.
+  -v, --verbose           Verbose progress.
+  --stats-json <stats-json>
+                          Write build stats JSON to this file.
+  --inventory <inventory> Diagnostic sweep: full (default) or fail-fast.
+                          (default: full)
+  --jdk <jdk>             JAVA_HOME of the pinned OpenJDK for --admit and
+                          default JDK slices.
+  --admit <admit>         Extra class to compile from java.base (binary or
+                          dotted). May repeat.
+  --no-default-jdk        Do not admit the built-in OpenJDK slice (e.g.
+                          java.util.ArrayList) on this build.
+  --clang <clang>         Path to the Clang binary (default: first clang on
+                          PATH).
+  -h, --help              Show help information.
+

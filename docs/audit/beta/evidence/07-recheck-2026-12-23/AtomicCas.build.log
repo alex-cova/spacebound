@@ -1,0 +1,3 @@
+Error: AtomicCas.lambda$main$0(Ljava/util/concurrent/atomic/AtomicInteger;)V @9: atomics are outside the Beta subset
+AtomicCas.lambda$main$1(Ljava/util/concurrent/atomic/AtomicInteger;)V @9: atomics are outside the Beta subset
+AtomicCas.main([Ljava/lang/String;)V @0: atomics are outside the Beta subset

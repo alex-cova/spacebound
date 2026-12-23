@@ -1,0 +1,60 @@
+{
+  "cache" : {
+    "dir" : null,
+    "hits" : 0,
+    "misses" : 21
+  },
+  "clang" : "\/usr\/bin\/clang",
+  "clang_explicit" : false,
+  "clang_invocations" : 22,
+  "classes" : 1,
+  "classes_loaded" : 59,
+  "classes_parsed" : 59,
+  "codegen_modules_attempted" : 19,
+  "codegen_stopped_early" : false,
+  "diagnostics" : 0,
+  "dynamic_sites" : 1,
+  "external_classes" : 5,
+  "inventory" : "full",
+  "jdk_classes_compiled" : [
+    "java\/io\/Serializable",
+    "java\/lang\/Cloneable",
+    "java\/lang\/Comparable",
+    "java\/lang\/Iterable",
+    "java\/lang\/Object",
+    "java\/lang\/Runnable",
+    "java\/lang\/constant\/Constable",
+    "java\/util\/Collection",
+    "java\/util\/Iterator",
+    "java\/util\/List",
+    "java\/util\/ListIterator",
+    "java\/util\/Map",
+    "java\/util\/Map$Entry",
+    "java\/util\/RandomAccess",
+    "java\/util\/SequencedCollection",
+    "java\/util\/SequencedMap",
+    "java\/util\/SequencedSet",
+    "java\/util\/Set"
+  ],
+  "libs" : [
+
+  ],
+  "link_skipped" : false,
+  "linked" : true,
+  "main_class" : "Hello",
+  "methods_analyzed" : 0,
+  "methods_reachable" : 2,
+  "output" : "\/tmp\/sb-audit-perf\/hello-def",
+  "runtime_abi_version" : 2,
+  "seconds" : {
+    "analyze" : 4.6968460083007812e-05,
+    "clang" : 0.14162707328796387,
+    "codegen" : 0.1419750452041626,
+    "link" : 0.074556946754455566,
+    "load" : 0.31364595890045166,
+    "reachability" : 0.00010895729064941406,
+    "total" : 0.67206203937530518
+  },
+  "spacebound_version" : "0.1.0",
+  "target" : "arm64-apple-darwin27.3.0"
+}

@@ -1,0 +1,7 @@
+CMD: /Users/alex/.sdkman/candidates/java/21.0.11-oracle/bin/java -cp /tmp/sb-audit-diff2/MhInvoke/r17 MhInvoke
+EXIT: 0
+SECONDS: 0.026
+TIMEOUT: False
+----- STDOUT -----
+sum=5
+----- STDERR -----

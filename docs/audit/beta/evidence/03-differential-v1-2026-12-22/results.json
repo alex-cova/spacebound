@@ -1,0 +1,626 @@
+[
+  {
+    "name": "Hello",
+    "category": "language",
+    "release": 17,
+    "sb_extra": [
+      "--no-default-jdk"
+    ],
+    "javac_exit": 0,
+    "jvm_exit": 0,
+    "build_exit": 0,
+    "build_stderr": "",
+    "native_exit": 0,
+    "status": "MATCH",
+    "jvm_stdout": "hello\n",
+    "jvm_stderr": "",
+    "native_stdout": "hello\n",
+    "native_stderr": ""
+  },
+  {
+    "name": "Hello.release21",
+    "category": "language",
+    "release": 21,
+    "status": "MATCH",
+    "javac_exit": 0,
+    "build_exit": 0,
+    "jvm_exit": 0,
+    "native_exit": 0
+  },
+  {
+    "name": "Hello.release25",
+    "category": "language",
+    "release": 25,
+    "status": "MATCH",
+    "javac_exit": 0,
+    "build_exit": 0,
+    "jvm_exit": 0,
+    "native_exit": 0
+  },
+  {
+    "name": "Hello.defaultAdmit.jdk21",
+    "category": "driver",
+    "status": "MATCH",
+    "build_exit": 0,
+    "build_stderr": "",
+    "native_exit": 0,
+    "jvm_stdout": "hello\n",
+    "native_stdout": "hello\n"
+  },
+  {
+    "name": "Hello.defaultAdmit.temurin25",
+    "category": "driver",
+    "status": "REJECTED",
+    "build_exit": 1,
+    "build_stderr": "Error: spacebound: --jdk did not contain jmods/java.base.jmod (some JDKs are jlink runtimes without jmods)\n"
+  },
+  {
+    "name": "Arith",
+    "category": "language",
+    "release": 17,
+    "sb_extra": [
+      "--no-default-jdk"
+    ],
+    "javac_exit": 0,
+    "jvm_exit": 0,
+    "build_exit": 1,
+    "build_stderr": "Error: Arith.main([Ljava/lang/String;)V @128: cannot compile call to unloaded class java/lang/Double\n",
+    "status": "REJECTED",
+    "jvm_stdout": "overflow=-2147483648\nlongOverflow=-9223372036854775808\ndiv0=java.lang.ArithmeticException:/ by zero\nmod0=java.lang.ArithmeticException:/ by zero\nnan=NaN isNaN=true\ninf=Infinity\nninf=-Infinity\nnanEq=false\nf=0.33333334\n",
+    "jvm_stderr": ""
+  },
+  {
+    "name": "Arrays",
+    "category": "language",
+    "release": 17,
+    "sb_extra": [
+      "--no-default-jdk"
+    ],
+    "javac_exit": 0,
+    "jvm_exit": 0,
+    "build_exit": 0,
+    "build_stderr": "",
+    "native_exit": 0,
+    "status": "MATCH",
+    "jvm_stdout": "len=3 a1=9\ns0=x s1=y\nm=2x3 v=7\naioobe=Index 3 out of bounds for length 3\nnpe-array=java.lang.NullPointerException\nastore=java.lang.ArrayStoreException\n",
+    "jvm_stderr": "",
+    "native_stdout": "len=3 a1=9\ns0=x s1=y\nm=2x3 v=7\naioobe=Index 3 out of bounds for length 3\nnpe-array=java.lang.NullPointerException\nastore=java.lang.ArrayStoreException\n",
+    "native_stderr": ""
+  },
+  {
+    "name": "Switches",
+    "category": "language",
+    "release": 17,
+    "sb_extra": [
+      "--no-default-jdk"
+    ],
+    "javac_exit": 0,
+    "jvm_exit": 0,
+    "build_exit": 0,
+    "build_stderr": "",
+    "native_exit": 0,
+    "status": "MATCH",
+    "jvm_stdout": "t=12\nl=2\nlmiss=0\ns=B\nsmiss=?\n",
+    "jvm_stderr": "",
+    "native_stdout": "t=12\nl=2\nlmiss=0\ns=B\nsmiss=?\n",
+    "native_stderr": ""
+  },
+  {
+    "name": "Recursion",
+    "category": "language",
+    "release": 17,
+    "sb_extra": [
+      "--no-default-jdk"
+    ],
+    "javac_exit": 0,
+    "jvm_exit": 0,
+    "build_exit": 0,
+    "build_stderr": "",
+    "native_exit": -11,
+    "status": "MISMATCH",
+    "jvm_stdout": "fib=55\nsof=java.lang.StackOverflowError\n",
+    "jvm_stderr": "",
+    "native_stdout": "fib=55\n",
+    "native_stderr": ""
+  },
+  {
+    "name": "Oop",
+    "category": "oop",
+    "release": 17,
+    "sb_extra": [
+      "--no-default-jdk"
+    ],
+    "javac_exit": 0,
+    "jvm_exit": 0,
+    "build_exit": 0,
+    "build_stderr": "",
+    "native_exit": 0,
+    "status": "MATCH",
+    "jvm_stdout": "Base.<init> 3\nSub.<init> 3\nwho=Sub\nstatBase=Base.stat\nstatSub=Sub.stat\ngreet=hi a 3\nbang=hi a 3!\ninstSub=true\ninstGreeter=true\nanon=anon\nlocal=local\nnest=inner\nov=int 1\nov=str x\n",
+    "jvm_stderr": "",
+    "native_stdout": "Base.<init> 3\nSub.<init> 3\nwho=Sub\nstatBase=Base.stat\nstatSub=Sub.stat\ngreet=hi a 3\nbang=hi a 3!\ninstSub=true\ninstGreeter=true\nanon=anon\nlocal=local\nnest=inner\nov=int 1\nov=str x\n",
+    "native_stderr": ""
+  },
+  {
+    "name": "Clinit",
+    "category": "oop",
+    "release": 17,
+    "sb_extra": [
+      "--no-default-jdk"
+    ],
+    "javac_exit": 0,
+    "jvm_exit": 0,
+    "build_exit": 0,
+    "build_stderr": "",
+    "native_exit": 0,
+    "status": "MATCH",
+    "jvm_stdout": "before B\nA.clinit\nB.clinit\nB.w=2\nA.get\nA.get=1\nFail.boom\nfirst=java.lang.ExceptionInInitializerError\nsecond=java.lang.NoClassDefFoundError\n",
+    "jvm_stderr": "",
+    "native_stdout": "before B\nA.clinit\nB.clinit\nB.w=2\nA.get\nA.get=1\nFail.boom\nfirst=java.lang.ExceptionInInitializerError\nsecond=java.lang.NoClassDefFoundError\n",
+    "native_stderr": ""
+  },
+  {
+    "name": "Exceptions",
+    "category": "exceptions",
+    "release": 17,
+    "sb_extra": [
+      "--no-default-jdk"
+    ],
+    "javac_exit": 0,
+    "jvm_exit": 1,
+    "build_exit": 1,
+    "build_stderr": "Error: Exceptions.main([Ljava/lang/String;)V @186: cannot compile call to unloaded class java/lang/RuntimeException\n",
+    "status": "REJECTED",
+    "jvm_stdout": "tcf=tokf\ntcfThrow=tcf\nnpe=java.lang.NullPointerException msg=Cannot invoke \"String.length()\" because \"<local1>\" is null\naioobe=Index 2 out of bounds for length 1\nin-twr\nclose r1\nclose r2\ntwr-catch=twr-body suppressed=0\n",
+    "jvm_stderr": "Exception in thread \"main\" java.lang.RuntimeException: uncaught-main\n\tat Exceptions.main(Exceptions.java:25)\n"
+  },
+  {
+    "name": "Modern",
+    "category": "modern",
+    "release": 21,
+    "sb_extra": [
+      "--no-default-jdk"
+    ],
+    "javac_exit": 0,
+    "jvm_exit": 0,
+    "build_exit": 0,
+    "build_stderr": "",
+    "native_exit": -6,
+    "status": "MISMATCH",
+    "jvm_stdout": "rec=Point[x=2, y=3] x=2 eq=true\nenum=GREEN ord=1\nsw=c2\nsw2=s3\nlam=5\nmref=8\nconcat=a1q\n",
+    "jvm_stderr": "",
+    "native_stdout": "",
+    "native_stderr": "spacebound: virtual call reached a method omitted from this closed image\n"
+  },
+  {
+    "name": "SyncRace",
+    "category": "concurrency",
+    "release": 17,
+    "sb_extra": [
+      "--no-default-jdk"
+    ],
+    "javac_exit": 0,
+    "jvm_exit": 0,
+    "build_exit": 0,
+    "build_stderr": "",
+    "native_exit": 0,
+    "status": "STDOUT_DIFF",
+    "jvm_stdout": "counter=200000\n",
+    "jvm_stderr": "",
+    "native_stdout": "counter=100000\n",
+    "native_stderr": ""
+  },
+  {
+    "name": "VolatilePub",
+    "category": "concurrency",
+    "release": 17,
+    "sb_extra": [
+      "--no-default-jdk"
+    ],
+    "javac_exit": 0,
+    "jvm_exit": 0,
+    "build_exit": 1,
+    "build_stderr": "Error: VolatilePub.lambda$main$1()V @6: cannot compile call to unloaded class java/lang/Thread\n",
+    "status": "REJECTED",
+    "jvm_stdout": "data=42\n",
+    "jvm_stderr": ""
+  },
+  {
+    "name": "WorkerThread",
+    "category": "concurrency",
+    "release": 17,
+    "sb_extra": [
+      "--no-default-jdk"
+    ],
+    "javac_exit": 1,
+    "status": "JAVAC_FAIL",
+    "javac_stderr": "/Users/alex/Developer/spacebound/docs/audit/beta/evidence/03-differential/src/WorkerThread.java:10: error: cannot find symbol\n            names[1] = String.valueOf(cur.threadId());\n                                         ^\n  symbol:   method threadId()\n  location: variable cur of type Thread\n/Users/alex/Developer/spacebound/docs/audit/beta/evidence/03-differential/src/WorkerThread.java:18: error: cannot find symbol\n        System.out.println(\"mainTid=\" + main.threadId());\n                                            ^\n  symbol:   method threadId()\n  location: variable main of type Thread\n2 errors\n"
+  },
+  {
+    "name": "WaitNotify",
+    "category": "concurrency",
+    "release": 17,
+    "sb_extra": [
+      "--no-default-jdk"
+    ],
+    "javac_exit": 0,
+    "jvm_exit": 0,
+    "build_exit": 1,
+    "build_stderr": "Error: WaitNotify.lambda$main$0()V @18: cannot compile call to unloaded class java/lang/Object\nWaitNotify.main([Ljava/lang/String;)V @20: cannot compile call to unloaded class java/lang/Thread\n",
+    "status": "REJECTED",
+    "jvm_stdout": "waited\ndone\n",
+    "jvm_stderr": ""
+  },
+  {
+    "name": "SystemErr",
+    "category": "silent-stub",
+    "release": 17,
+    "sb_extra": [
+      "--no-default-jdk"
+    ],
+    "javac_exit": 0,
+    "jvm_exit": 0,
+    "build_exit": 1,
+    "build_stderr": "Error: SystemErr.main([Ljava/lang/String;)V @21: cannot compile call to unloaded class java/io/PrintStream\n",
+    "status": "REJECTED",
+    "jvm_stdout": "on-out\nout-print\n",
+    "jvm_stderr": "on-err\nerr-print\n"
+  },
+  {
+    "name": "Assertions",
+    "category": "silent-stub",
+    "release": 17,
+    "sb_extra": [
+      "--no-default-jdk"
+    ],
+    "javac_exit": 0,
+    "jvm_exit": 0,
+    "build_exit": 0,
+    "build_stderr": "",
+    "native_exit": 0,
+    "status": "STDOUT_DIFF",
+    "jvm_stdout": "desired=true\nassert-failed=boom\n",
+    "jvm_stderr": "",
+    "native_stdout": "desired=false\nassert-passed\n",
+    "native_stderr": ""
+  },
+  {
+    "name": "Interrupt",
+    "category": "silent-stub",
+    "release": 17,
+    "sb_extra": [
+      "--no-default-jdk"
+    ],
+    "javac_exit": 0,
+    "jvm_exit": 0,
+    "build_exit": 1,
+    "build_stderr": "Error: Interrupt.lambda$main$0()V @3: cannot compile call to unloaded class java/lang/Thread\nInterrupt.main([Ljava/lang/String;)V @20: cannot compile call to unloaded class java/lang/Thread\n",
+    "status": "REJECTED",
+    "jvm_stdout": "sleep-interrupted\ninterruptedFlag=false\njoined\n",
+    "jvm_stderr": ""
+  },
+  {
+    "name": "CloseSide",
+    "category": "silent-stub",
+    "release": 17,
+    "sb_extra": [
+      "--no-default-jdk"
+    ],
+    "javac_exit": 0,
+    "jvm_exit": 0,
+    "build_exit": 0,
+    "build_stderr": "",
+    "native_exit": 0,
+    "status": "MATCH",
+    "jvm_stdout": "in-try\nuser-close\nclosed=true\n",
+    "jvm_stderr": "",
+    "native_stdout": "in-try\nuser-close\nclosed=true\n",
+    "native_stderr": ""
+  },
+  {
+    "name": "StreamWalk",
+    "category": "silent-stub",
+    "release": 17,
+    "sb_extra": [
+      "--no-default-jdk"
+    ],
+    "javac_exit": 0,
+    "jvm_exit": 0,
+    "build_exit": 1,
+    "build_stderr": "Error: StreamWalk.main([Ljava/lang/String;)V @17: lambda target java/lang/String.length()I is a runtime hook\n",
+    "status": "REJECTED",
+    "jvm_stdout": "sum=3\ncount=3\nwalked\n",
+    "jvm_stderr": ""
+  },
+  {
+    "name": "ConcatNull",
+    "category": "runtime",
+    "release": 17,
+    "sb_extra": [
+      "--no-default-jdk"
+    ],
+    "javac_exit": 0,
+    "jvm_exit": 0,
+    "build_exit": 0,
+    "build_stderr": "",
+    "native_exit": 0,
+    "status": "STDOUT_DIFF",
+    "jvm_stdout": "concat-npe\nindy=xnull\nvalueOf=null\n",
+    "jvm_stderr": "",
+    "native_stdout": "concat=xnull\nindy=xnull\nvalueOf=null\n",
+    "native_stderr": ""
+  },
+  {
+    "name": "UserMessage",
+    "category": "runtime",
+    "release": 17,
+    "sb_extra": [
+      "--no-default-jdk"
+    ],
+    "javac_exit": 0,
+    "jvm_exit": 0,
+    "build_exit": 1,
+    "build_stderr": "Error: AppException.<init>(Ljava/lang/String;)V @2: cannot compile call to unloaded class java/lang/Exception\n",
+    "status": "REJECTED",
+    "jvm_stdout": "msg=user-msg\nstr=AppException: user-msg\nrt=rt-msg\nafter-second firstMsg=first secondMsg=second\n",
+    "jvm_stderr": ""
+  },
+  {
+    "name": "Suppressed",
+    "category": "runtime",
+    "release": 17,
+    "sb_extra": [
+      "--no-default-jdk"
+    ],
+    "javac_exit": 0,
+    "jvm_exit": 0,
+    "build_exit": 1,
+    "build_stderr": "Error: Suppressed.main([Ljava/lang/String;)V @22: cannot compile call to unloaded class java/lang/RuntimeException\n",
+    "status": "REJECTED",
+    "jvm_stdout": "count=1\nsupp=extra\nnull-npe\nself-iae\n",
+    "jvm_stderr": ""
+  },
+  {
+    "name": "StringFormat",
+    "category": "runtime",
+    "release": 17,
+    "sb_extra": [
+      "--no-default-jdk"
+    ],
+    "javac_exit": 1,
+    "status": "JAVAC_FAIL",
+    "javac_stderr": "/Users/alex/Developer/spacebound/docs/audit/beta/evidence/03-differential/src/StringFormat.java:6: error: reference to format is ambiguous\n            System.out.println(\"fmtnull=\" + String.format(null, \"x\"));\n                                                  ^\n  both method format(String,Object...) in String and method format(Locale,String,Object...) in String match\n1 error\n"
+  },
+  {
+    "name": "ByteStore",
+    "category": "runtime",
+    "release": 17,
+    "sb_extra": [
+      "--no-default-jdk"
+    ],
+    "javac_exit": 0,
+    "jvm_exit": 0,
+    "build_exit": 0,
+    "build_stderr": "",
+    "native_exit": 0,
+    "status": "MATCH",
+    "jvm_stdout": "cast256=0\ncastVar=0\n255=-1\nm1=-1\nchar=0\nshort=0\n",
+    "jvm_stderr": "",
+    "native_stdout": "cast256=0\ncastVar=0\n255=-1\nm1=-1\nchar=0\nshort=0\n",
+    "native_stderr": ""
+  },
+  {
+    "name": "NewInteger",
+    "category": "runtime",
+    "release": 17,
+    "sb_extra": [
+      "--no-default-jdk"
+    ],
+    "javac_exit": 0,
+    "jvm_exit": 0,
+    "build_exit": 1,
+    "build_stderr": "Error: NewInteger.main([Ljava/lang/String;)V @35: cannot compile call to unloaded class java/lang/Integer\n",
+    "status": "REJECTED",
+    "jvm_stdout": "valueOf=1 eq=true\nnew=1 eqVal=true ident=false\nnew127=127 cache=false\n",
+    "jvm_stderr": ""
+  },
+  {
+    "name": "InstanceofClass",
+    "category": "runtime",
+    "release": 17,
+    "sb_extra": [
+      "--no-default-jdk"
+    ],
+    "javac_exit": 0,
+    "jvm_exit": 0,
+    "build_exit": 0,
+    "build_stderr": "",
+    "native_exit": 0,
+    "status": "MATCH",
+    "jvm_stdout": "objInstClass=false\nclsInstClass=true\ngetClass=java.lang.Object\nclassName=java.lang.Object\ncast=java.lang.Object\n",
+    "jvm_stderr": "",
+    "native_stdout": "objInstClass=false\nclsInstClass=true\ngetClass=java.lang.Object\nclassName=java.lang.Object\ncast=java.lang.Object\n",
+    "native_stderr": ""
+  },
+  {
+    "name": "VirtualBuiltin",
+    "category": "runtime",
+    "release": 17,
+    "sb_extra": [
+      "--no-default-jdk"
+    ],
+    "javac_exit": 1,
+    "status": "JAVAC_FAIL",
+    "javac_stderr": "/Users/alex/Developer/spacebound/docs/audit/beta/evidence/03-differential/src/VirtualBuiltin.java:15: error: bad operand types for binary operator '>'\n            System.out.println(\"virt=\" + o.toString().length() > 0);\n                                                               ^\n  first type:  String\n  second type: int\n1 error\n"
+  },
+  {
+    "name": "AtomicCas",
+    "category": "runtime",
+    "release": 17,
+    "sb_extra": [
+      "--no-default-jdk"
+    ],
+    "javac_exit": 0,
+    "jvm_exit": 0,
+    "build_exit": 0,
+    "build_stderr": "",
+    "native_exit": 1,
+    "status": "MISMATCH",
+    "jvm_stdout": "ai=200000\nal=5 class=java.util.concurrent.atomic.AtomicLong\nar=a cas=true now=b\naiClass=java.util.concurrent.atomic.AtomicInteger\n",
+    "jvm_stderr": "",
+    "native_stdout": "ai=109503\n",
+    "native_stderr": "Exception in thread \"main\" java.lang.NullPointerException\n\tat AtomicCas.main(AtomicCas.java:30)\n"
+  },
+  {
+    "name": "WeakRef",
+    "category": "runtime",
+    "release": 17,
+    "sb_extra": [
+      "--no-default-jdk"
+    ],
+    "javac_exit": 0,
+    "jvm_exit": 0,
+    "build_exit": 1,
+    "build_stderr": "Error: WeakRef.main([Ljava/lang/String;)V @8: cannot compile new java.lang.ref.WeakReference: no implementation\n",
+    "status": "REJECTED",
+    "jvm_stdout": "alive=true\ncleared-after=0\n",
+    "jvm_stderr": ""
+  },
+  {
+    "name": "ServerPort",
+    "category": "runtime",
+    "release": 17,
+    "sb_extra": [
+      "--no-default-jdk"
+    ],
+    "javac_exit": 0,
+    "jvm_exit": 0,
+    "build_exit": 1,
+    "build_stderr": "Error: ServerPort.main([Ljava/lang/String;)V @49: cannot compile call to unloaded class java/net/Socket\n",
+    "status": "REJECTED",
+    "jvm_stdout": "portPositive=true\nrequestedZero=true\nconnected=true\nclientPortMatch=true\nfixedPort=18080\n",
+    "jvm_stderr": ""
+  },
+  {
+    "name": "BufLong",
+    "category": "runtime",
+    "release": 17,
+    "sb_extra": [
+      "--no-default-jdk"
+    ],
+    "javac_exit": 0,
+    "jvm_exit": 0,
+    "build_exit": 1,
+    "build_stderr": "Error: BufLong.main([Ljava/lang/String;)V @9: cannot compile call to unloaded class java/io/File\n",
+    "status": "REJECTED",
+    "jvm_stdout": "len1=2000\nline2=short\nreaderClass=java.io.BufferedReader\nfrClass=java.io.FileReader\n",
+    "jvm_stderr": ""
+  },
+  {
+    "name": "ObjectsEq",
+    "category": "driver",
+    "release": 17,
+    "sb_extra": [
+      "--no-default-jdk"
+    ],
+    "javac_exit": 0,
+    "jvm_exit": 0,
+    "build_exit": 1,
+    "build_stderr": "Error: ObjectsEq.main([Ljava/lang/String;)V @38: use literals or concatenation instead of new String\n",
+    "status": "REJECTED",
+    "jvm_stdout": "bothNull=true\noneNull=false\neq=true\nneq=false\n",
+    "jvm_stderr": ""
+  },
+  {
+    "name": "StringValueOf",
+    "category": "driver",
+    "release": 17,
+    "sb_extra": [
+      "--no-default-jdk"
+    ],
+    "javac_exit": 0,
+    "jvm_exit": 0,
+    "build_exit": 0,
+    "build_stderr": "",
+    "native_exit": 0,
+    "status": "MATCH",
+    "jvm_stdout": "i=12\nz=true\nc=Q\nn=null\no=SVO\n",
+    "jvm_stderr": "",
+    "native_stdout": "i=12\nz=true\nc=Q\nn=null\no=SVO\n",
+    "native_stderr": ""
+  },
+  {
+    "name": "StaticClinit",
+    "category": "driver",
+    "release": 17,
+    "sb_extra": [],
+    "javac_exit": 0,
+    "jvm_exit": 0,
+    "build_exit": 0,
+    "build_stderr": "",
+    "native_exit": 0,
+    "status": "MATCH",
+    "jvm_stdout": "before\nHolder.clinit\nHolder.get\nget=9\nfield=9\nobjects=true\n",
+    "jvm_stderr": "",
+    "native_stdout": "before\nHolder.clinit\nHolder.get\nget=9\nfield=9\nobjects=true\n",
+    "native_stderr": ""
+  },
+  {
+    "name": "CollectionsApp",
+    "category": "cli",
+    "release": 17,
+    "sb_extra": [],
+    "javac_exit": 0,
+    "jvm_exit": 0,
+    "build_exit": 1,
+    "build_stderr": "ayList(Ljava/util/ArrayList;)Z @55: cannot compile new java.util.ConcurrentModificationException: no implementation\njava/util/ArrayList.equalsRange(Ljava/util/List;II)Z @13: cannot compile new java.util.ConcurrentModificationException: no implementation\njava/util/ArrayList.hashCodeRange(II)I @11: cannot compile new java.util.ConcurrentModificationException: no implementation\njava/util/ArrayList.iterator()Ljava/util/Iterator; @0: cannot compile new java.util.ArrayList$Itr: no implementation\njava/util/ArrayList.listIterator()Ljava/util/ListIterator; @0: cannot compile new java.util.ArrayList$ListItr: no implementation\njava/util/ArrayList.listIterator(I)Ljava/util/ListIterator; @5: cannot compile new java.util.ArrayList$ListItr: no implementation\njava/util/HashMap.entrySet()Ljava/util/Set; @10: cannot compile new java.util.HashMap$EntrySet: no implementation\njava/util/HashMap.get(Ljava/lang/Object;)Ljava/lang/Object; @15: cannot access field of unloaded class java/util/HashMap$Node\njava/util/HashMap.getNode(Ljava/lang/Object;)Ljava/util/HashMap$Node; @37: cannot access field of unloaded class java/util/HashMap$Node\njava/util/HashMap.newNode(ILjava/lang/Object;Ljava/lang/Object;Ljava/util/HashMap$Node;)Ljava/util/HashMap$Node; @0: cannot compile new java.util.HashMap$Node: no implementation\njava/util/HashMap.putVal(ILjava/lang/Object;Ljava/lang/Object;ZZ)Ljava/lang/Object; @65: cannot access field of unloaded class java/util/HashMap$Node\njava/util/HashMap.replacementTreeNode(Ljava/util/HashMap$Node;Ljava/util/HashMap$Node;)Ljava/util/HashMap$TreeNode; @0: cannot compile new java.util.HashMap$TreeNode: no implementation\njava/util/HashMap.resize()[Ljava/util/HashMap$Node; @133: cannot allocate array of unloaded class java.util.HashMap$Node\njava/util/HashMap.treeifyBin([Ljava/util/HashMap$Node;I)V @68: cannot access field of unloaded class java/util/HashMap$TreeNode\njava/util/Objects.checkIndex(II)I @3: cannot compile call to unloaded class jdk/internal/util/Preconditions\n",
+    "status": "REJECTED",
+    "jvm_stdout": "size=2 get1=beta\nmap=1,2 contains=true\nfile=alpha\nbeta\ndone\n",
+    "jvm_stderr": ""
+  },
+  {
+    "name": "MethodHandleLdc",
+    "category": "unsupported",
+    "release": 17,
+    "sb_extra": [
+      "--no-default-jdk"
+    ],
+    "javac_exit": 0,
+    "jvm_exit": 0,
+    "build_exit": 1,
+    "build_stderr": "Error: MethodHandleLdc.main([Ljava/lang/String;)V @0: cannot compile call to unloaded class java/lang/invoke/MethodHandles\n",
+    "status": "REJECTED",
+    "jvm_stdout": "mh=ok\n",
+    "jvm_stderr": ""
+  },
+  {
+    "name": "AltMeta",
+    "category": "unsupported",
+    "release": 17,
+    "sb_extra": [
+      "--no-default-jdk"
+    ],
+    "javac_exit": 0,
+    "jvm_exit": 0,
+    "build_exit": 1,
+    "build_stderr": "Error: AltMeta.main([Ljava/lang/String;)V @0: unsupported invokedynamic bootstrap\n",
+    "status": "REJECTED",
+    "jvm_stdout": "alt\n",
+    "jvm_stderr": ""
+  },
+  {
+    "name": "MhInvoke",
+    "category": "unsupported",
+    "release": 17,
+    "sb_extra": [
+      "--no-default-jdk"
+    ],
+    "javac_exit": 0,
+    "jvm_exit": 0,
+    "build_exit": 1,
+    "build_stderr": "Error: MhInvoke.main([Ljava/lang/String;)V @0: cannot compile call to unloaded class java/lang/invoke/MethodHandles\n",
+    "status": "REJECTED",
+    "jvm_stdout": "sum=5\n",
+    "jvm_stderr": ""
+  }
+]

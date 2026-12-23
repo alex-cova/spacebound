@@ -1,0 +1,304 @@
+import Cache
+import ClassFile
+import Analysis
+import Codegen
+import Foundation
+
+/// One loaded `--lib` dependency: metadata plus the resolved archive.
+struct LoadedLib: Sendable {
+    var meta: LibMeta
+    var archive: String
+    var classes: [String: ClassFile]
+}
+
+/// Everything compilation needs: app classes plus library metadata.
+/// A class may come from one place only; library classes resolve, lay
+/// out, and number identically to their own compilation via the metadata.
+struct Universe: Sendable {
+    var app: [String: ClassFile]
+    var loadOrder: [String]
+    /// Binary names implemented by archives (never compiled here).
+    var libNames: Set<String>
+    /// Archive paths in `--lib` order (dependents first for linking).
+    var archives: [String]
+    /// App plus synthetic library classes, for hierarchy and layout.
+    var all: [String: ClassFile]
+    var hierarchy: ClassHierarchy
+    /// Ordered union of dependency slot tables for `vtableSlots(reserved:)`.
+    var reserved: [(name: String, descriptor: String)]
+    /// Each library's own slot table, checked against the merged numbering.
+    var librarySlotTables: [(path: String, slots: [LibSlot])] = []
+    /// Jar index + parse cache when inputs used lazy ingest.
+    var lazyCatalog: LazyClassCatalog?
+    /// Classes listed in lazy jar indexes (not yet parsed).
+    var indexedClassCount: Int?
+    /// OpenJDK classes admitted for this build (kept in the hierarchy map
+    /// for assignability even when not on the entry reachability frontier).
+    var jdkPinned: [String: ClassFile] = [:]
+    /// Methods compiled into archives, by library path. A reachable method
+    /// of a library class that no archive compiled is an actionable build
+    /// error, not a link failure.
+    var libProvided: [MethodRef: String] = [:]
+}
+
+/// Frozen Beta accepts `--release 17` (major 61) and `--release 21` (major 65) only.
+func requireBetaClassFile(_ parsed: ClassFile, source: String) throws {
+    if parsed.minorVersion == 65535 {
+        throw BuildError.io(
+            "\(dotted(parsed.thisClass)): preview class files are outside the Beta subset (\(source))")
+    }
+    if parsed.majorVersion != 61 && parsed.majorVersion != 65 {
+        throw BuildError.io(
+            "\(dotted(parsed.thisClass)): class-file major \(parsed.majorVersion) is outside the Beta subset; --release 17 and 21 only (\(source))")
+    }
+}
+
+func loadClasses(path: String) throws -> [ClassEntry] {
+    do {
+        return try ClassSource.load(path: path)
+    } catch let error as ClassSourceError {
+        throw BuildError.io(error.description)
+    } catch let error as ClassFileError {
+        throw BuildError.io(error.description)
+    } catch {
+        throw BuildError.io("cannot read \(path): \(error)")
+    }
+}
+
+/// Load one `.sbmeta` and its archive. With `target`, the library must have
+/// been compiled for that triple and this runtime ABI, and the archive must
+/// be the one the metadata was written with.
+func loadLib(path: String, target: String?) throws -> LoadedLib {
+    let url = URL(fileURLWithPath: path)
+    let data: Data
+    do {
+        data = try Data(contentsOf: url)
+    } catch {
+        throw BuildError.io("cannot read library metadata \(path): \(error)")
+    }
+    let meta: LibMeta
+    do {
+        meta = try JSONDecoder().decode(LibMeta.self, from: data)
+    } catch {
+        throw BuildError.io("cannot parse \(path) as .sbmeta: \(error)")
+    }
+    guard meta.format == 1 else {
+        throw BuildError.io("\(path): unsupported .sbmeta format \(meta.format) (need 1)")
+    }
+    if let target {
+        guard meta.target == target else {
+            throw BuildError.io(
+                "\(path): compiled for \(meta.target ?? "an unrecorded target"), "
+                    + "this build targets \(target); rebuild the library")
+        }
+        guard meta.runtimeABI == Toolchain.runtimeABIVersion else {
+            throw BuildError.io(
+                "\(path): runtime ABI \(meta.runtimeABI.map(String.init) ?? "unrecorded"), "
+                    + "this build uses \(Toolchain.runtimeABIVersion); rebuild the library")
+        }
+    }
+    let archiveURL = url.deletingLastPathComponent().appendingPathComponent(meta.archive)
+    guard FileManager.default.fileExists(atPath: archiveURL.path) else {
+        throw BuildError.io("\(path): archive missing (expected at \(archiveURL.path))")
+    }
+    if target != nil {
+        guard let expected = meta.archiveSha256 else {
+            throw BuildError.io("\(path): no archive digest recorded; rebuild the library")
+        }
+        let bytes: Data
+        do {
+            bytes = try Data(contentsOf: archiveURL)
+        } catch {
+            throw BuildError.io("cannot read library archive \(archiveURL.path): \(error)")
+        }
+        let actual = SHA256.hex([UInt8](bytes))
+        guard actual == expected else {
+            throw BuildError.io(
+                "\(archiveURL.path) is not the archive \(path) was written with "
+                    + "(sha256 \(actual), expected \(expected)); rebuild the library")
+        }
+    }
+    var classes: [String: ClassFile] = [:]
+    for c in meta.classes {
+        classes[c.name] = syntheticClassFile(from: c)
+    }
+    return LoadedLib(meta: meta, archive: archiveURL.path, classes: classes)
+}
+
+private func inputUsesLazyJarIngest(_ inputs: [String]) -> Bool {
+    inputs.contains { $0.hasSuffix(".jar") || $0.hasSuffix(".zip") }
+}
+
+func prepareUniverse(
+    inputs: [String], libs: [String], verbose: Bool, target: String? = nil
+) throws -> Universe {
+    var app: [String: ClassFile] = [:]
+    var loadOrder: [String] = []
+    var lazyCatalog: LazyClassCatalog?
+    var indexedClassCount: Int?
+    let useLazy = inputUsesLazyJarIngest(inputs)
+
+    if useLazy {
+        var locations: [String: ClassLocation] = [:]
+        for input in inputs {
+            var isDir: ObjCBool = false
+            guard FileManager.default.fileExists(atPath: input, isDirectory: &isDir) else {
+                throw BuildError.io(ClassSourceError.notFound(input).description)
+            }
+            if input.hasSuffix(".jar") || input.hasSuffix(".zip") {
+                let index = try ClassSource.buildIndex(path: input)
+                for (name, loc) in index.locations {
+                    if locations[name] != nil || app[name] != nil {
+                        throw BuildError.io(
+                            "duplicate class \(dotted(name)) in \(loc.displayName)")
+                    }
+                    locations[name] = loc
+                }
+                continue
+            }
+            for entry in try loadClasses(path: input) {
+                let parsed: ClassFile
+                do {
+                    parsed = try ClassFile.parse(entry.data, source: entry.name)
+                } catch let error as ClassFileError {
+                    throw BuildError.io(error.description)
+                }
+                try requireBetaClassFile(parsed, source: entry.name)
+                if app[parsed.thisClass] != nil || locations[parsed.thisClass] != nil {
+                    throw BuildError.io(
+                        "duplicate class \(dotted(parsed.thisClass)) in \(entry.name)")
+                }
+                app[parsed.thisClass] = parsed
+                loadOrder.append(parsed.thisClass)
+            }
+        }
+        indexedClassCount = locations.count
+        lazyCatalog = LazyClassCatalog(index: ClassIndex(locations: locations), preloaded: app)
+        if verbose, let indexedClassCount {
+            fputs(
+                "spacebound: indexed \(indexedClassCount) classes (lazy jar ingest)\n",
+                stderr)
+        }
+    } else {
+        for input in inputs {
+            for entry in try loadClasses(path: input) {
+                let parsed: ClassFile
+                do {
+                    parsed = try ClassFile.parse(entry.data, source: entry.name)
+                } catch let error as ClassFileError {
+                    throw BuildError.io(error.description)
+                }
+                try requireBetaClassFile(parsed, source: entry.name)
+                if app[parsed.thisClass] != nil {
+                    throw BuildError.io(
+                        "duplicate class \(dotted(parsed.thisClass)) in \(entry.name)")
+                }
+                app[parsed.thisClass] = parsed
+                loadOrder.append(parsed.thisClass)
+            }
+        }
+    }
+    var libNames = Set<String>()
+    var archives: [String] = []
+    var reserved: [(name: String, descriptor: String)] = []
+    var seenSlots = Set<String>()
+    var all = app
+    var librarySlotTables: [(path: String, slots: [LibSlot])] = []
+    var definingLib: [String: String] = [:]
+    var libProvided: [MethodRef: String] = [:]
+    for lib in libs {
+        let loaded = try loadLib(path: lib, target: target)
+        archives.append(loaded.archive)
+        librarySlotTables.append((lib, loaded.meta.vtableSlots))
+        for slot in loaded.meta.vtableSlots {
+            if seenSlots.insert("\(slot.name)\n\(slot.descriptor)").inserted {
+                reserved.append((slot.name, slot.descriptor))
+            }
+        }
+        // Two definitions would link as duplicate symbols or, worse, pick
+        // one silently.
+        for (name, classFile) in loaded.classes.sorted(by: { $0.key < $1.key }) {
+            if let other = definingLib[name] {
+                throw BuildError.io("\(dotted(name)) is defined by both \(other) and \(lib)")
+            }
+            if app[name] != nil || lazyCatalog?.contains(binary: name) == true {
+                throw BuildError.io(
+                    "\(dotted(name)) is in the inputs and in \(lib); remove it from one of them")
+            }
+            definingLib[name] = lib
+            libNames.insert(name)
+            all[name] = classFile
+        }
+        for metaClass in loaded.meta.classes {
+            for member in metaClass.methods {
+                libProvided[
+                    MethodRef(
+                        className: metaClass.name, name: member.name,
+                        descriptor: member.descriptor)] = lib
+            }
+        }
+    }
+    var universe = Universe(
+        app: app, loadOrder: loadOrder, libNames: libNames, archives: archives,
+        all: all, hierarchy: ClassHierarchy(classes: all), reserved: reserved,
+        lazyCatalog: lazyCatalog, indexedClassCount: indexedClassCount,
+        libProvided: libProvided)
+    universe.librarySlotTables = librarySlotTables
+    return universe
+}
+
+/// Every library dispatches through the slot numbers it was compiled with,
+/// so each library's table must sit unchanged at the front of `slots`.
+/// Libraries compiled independently of each other number their own slots
+/// from zero and cannot share one image.
+func checkLibrarySlotLayout(
+    _ tables: [(path: String, slots: [LibSlot])], slots: [(name: String, descriptor: String)]
+) throws {
+    for table in tables {
+        for (index, slot) in table.slots.enumerated() {
+            guard index < slots.count, slots[index].name == slot.name,
+                slots[index].descriptor == slot.descriptor
+            else {
+                let here = index < slots.count ? "\(slots[index].name)\(slots[index].descriptor)" : "unassigned"
+                throw BuildError.io(
+                    "\(table.path): vtable slot \(index) is \(slot.name)\(slot.descriptor) in the library "
+                        + "but \(here) in this build: it was compiled against other libraries than the "
+                        + "ones it is linked with here; rebuild it with --lib on each library listed before it")
+            }
+        }
+    }
+}
+
+/// Refresh universe maps after reachability extended `classes` in place.
+/// Unrooted `spacebound lib` over a jar would parse the whole archive; require `--root`.
+func requireRootedJarLib(universe: Universe, rooted: Bool) throws {
+    guard !rooted, universe.lazyCatalog != nil else { return }
+    let indexed = universe.indexedClassCount ?? universe.lazyCatalog?.indexedCount ?? 0
+    throw BuildError.io(
+        "spacebound: unrooted library build cannot use a JAR or ZIP input (\(indexed) indexed classes); "
+            + "pass --root owner.name(descriptor) or use a class directory")
+}
+
+func syncUniverseAfterReachability(universe: inout Universe, classes: [String: ClassFile]) {
+    let libs = universe.libNames
+    var merged = classes
+    for (name, classFile) in universe.jdkPinned where merged[name] == nil {
+        merged[name] = classFile
+    }
+    universe.all = merged
+    universe.app = Dictionary(
+        uniqueKeysWithValues: merged.filter { !libs.contains($0.key) })
+    if let catalog = universe.lazyCatalog {
+        let fromCatalog = catalog.orderedNames.filter { universe.app[$0] != nil }
+        var seen = Set<String>()
+        var order: [String] = []
+        for name in universe.loadOrder where universe.app[name] != nil {
+            if seen.insert(name).inserted { order.append(name) }
+        }
+        for name in fromCatalog where seen.insert(name).inserted {
+            order.append(name)
+        }
+        universe.loadOrder = order
+    }
+    universe.hierarchy = ClassHierarchy(classes: merged)
+}

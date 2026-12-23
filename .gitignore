@@ -1,0 +1,7 @@
+.build/
+*.o
+.DS_Store
+fixtures/phase4/build/
+fixtures/phase5/build/
+fixtures/features/build/
+

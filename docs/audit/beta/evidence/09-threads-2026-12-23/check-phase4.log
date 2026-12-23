@@ -1,0 +1,4 @@
+ok ops (exit 0)
+ok divzero (exit 1)
+ok divzeronest (exit 1)
+ok nomain (rejected)

@@ -1,0 +1,6 @@
+CMD: /Users/alex/Developer/spacebound/.build/release/spacebound build -o /tmp/sb-audit-diff/Exceptions/Exceptions.native --main-class Exceptions --no-default-jdk --jdk /Users/alex/.sdkman/candidates/java/21.0.11-oracle /tmp/sb-audit-diff/Exceptions/r17
+EXIT: 0
+SECONDS: 1.083
+TIMEOUT: False
+----- STDOUT -----
+----- STDERR -----

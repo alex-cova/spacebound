@@ -1,0 +1,8 @@
+CMD: /tmp/sb-audit-diff/Assertions/Assertions.native
+EXIT: 0
+SECONDS: 0.122
+TIMEOUT: False
+----- STDOUT -----
+desired=false
+assert-passed
+----- STDERR -----

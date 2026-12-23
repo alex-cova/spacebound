@@ -1,0 +1,9 @@
+CMD: /Users/alex/.sdkman/candidates/java/21.0.11-oracle/bin/java -cp /tmp/sb-audit-diff3/HashMapOnly HashMapOnly
+EXIT: 0
+SECONDS: 0.037
+TIMEOUT: False
+----- STDOUT -----
+get=v
+size=1
+contains=true
+----- STDERR -----

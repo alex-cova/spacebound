@@ -1,0 +1,7 @@
+CMD: /Users/alex/Developer/spacebound/.build/release/spacebound build -o /tmp/sb-audit-diff/StringFormat/StringFormat.native --main-class StringFormat --no-default-jdk --jdk /Users/alex/.sdkman/candidates/java/21.0.11-oracle /tmp/sb-audit-diff/StringFormat/r17
+EXIT: 1
+SECONDS: 0.277
+TIMEOUT: False
+----- STDOUT -----
+----- STDERR -----
+Error: StringFormat.main([Ljava/lang/String;)V @14: String.format is outside the Beta subset

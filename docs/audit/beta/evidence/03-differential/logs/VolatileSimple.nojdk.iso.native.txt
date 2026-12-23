@@ -1,0 +1,7 @@
+CMD: /tmp/sb-audit-diff3/VolatileSimple.nojdk.native
+EXIT: 0
+SECONDS: 0.123
+TIMEOUT: False
+----- STDOUT -----
+v=42
+----- STDERR -----

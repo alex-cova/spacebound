@@ -1,0 +1,37 @@
+=== incremental swift build (debug) start 2026-12-23T02:31:59Z ===
+warning: 'zipfoundation': /Users/alex/Developer/spacebound/.build/checkouts/ZIPFoundation/Package@swift-5.9.swift:23:61: warning: 'v4' is deprecated: watchOS 9.0 is the oldest supported version [#DeprecatedDeclaration]
+21 |     name: "ZIPFoundation",
+22 |     platforms: [
+23 |         .macOS(.v10_13), .iOS(.v12), .tvOS(.v12), .watchOS(.v4), .visionOS(.v1)
+   |                                                             `- warning: 'v4' is deprecated: watchOS 9.0 is the oldest supported version [#DeprecatedDeclaration]
+24 |     ],
+25 |     products: [
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+Building for debugging...
+[1 / 1]
+Build complete! (0.49 sec)
+        2.43 real         2.12 user         0.99 sys
+           136036352  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+              207982  page reclaims
+                5789  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                 537  voluntary context switches
+               21492  involuntary context switches
+         10099152447  instructions retired
+          2996585853  cycles elapsed
+            68944904  peak memory footprint
+swift_build_exit=0
+=== incremental swift build end 2026-12-23T02:32:01Z ===
+
+=== post-incremental debug binary ===
+-rwxr-xr-x@ 1 alex  staff  7006368 Dec 22 17:16:22 2026 .build/debug/spacebound
+451e07b17de2ba19a7ab5912204e4e9be8532e708a48151cd0f3eb3ac2e3edc3  .build/debug/spacebound

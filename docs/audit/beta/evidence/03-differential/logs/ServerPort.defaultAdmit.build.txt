@@ -1,0 +1,7 @@
+CMD: /Users/alex/Developer/spacebound/.build/release/spacebound build -o /tmp/sb-audit-diff2/ServerPort/defaultAdmit.native --main-class ServerPort --jdk /Users/alex/.sdkman/candidates/java/21.0.11-oracle /tmp/sb-audit-diff2/ServerPort/r17
+EXIT: 1
+SECONDS: 0.33
+TIMEOUT: False
+----- STDOUT -----
+----- STDERR -----
+Error: ServerPort.main([Ljava/lang/String;)V @49: cannot compile call to unloaded class java/net/Socket

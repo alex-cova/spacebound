@@ -1,0 +1,51 @@
+// swift-tools-version: 6.0
+import PackageDescription
+
+let package = Package(
+    name: "spacebound",
+    platforms: [.macOS(.v14)],
+    products: [
+        .executable(name: "spacebound", targets: ["spacebound"])
+    ],
+    dependencies: [
+        .package(url: "https://github.com/apple/swift-argument-parser", from: "1.5.0"),
+        .package(url: "https://github.com/weichsel/ZIPFoundation", from: "0.9.19"),
+    ],
+    targets: [
+        .target(
+            name: "ClassFile",
+            dependencies: [
+                .product(name: "ZIPFoundation", package: "ZIPFoundation")
+            ]
+        ),
+        .target(name: "Analysis", dependencies: ["ClassFile"]),
+        .target(name: "Codegen", dependencies: ["ClassFile", "Analysis"]),
+        .target(name: "Cache"),
+        .target(name: "Driver", dependencies: ["Cache", "ClassFile", "Analysis", "Codegen"]),
+        .target(name: "Library"),
+        .executableTarget(
+            name: "spacebound",
+            dependencies: [
+                "ClassFile",
+                "Analysis",
+                "Codegen",
+                "Cache",
+                "Driver",
+                "Library",
+                .product(name: "ArgumentParser", package: "swift-argument-parser"),
+            ],
+            resources: [.copy("../../runtime")]
+        ),
+        .target(
+            name: "SpaceboundTestSupport",
+            dependencies: ["ClassFile"],
+            path: "Tests/SpaceboundTestSupport"
+        ),
+        .testTarget(name: "DriverTests", dependencies: ["Driver", "SpaceboundTestSupport"]),
+        .testTarget(name: "ClassFileTests", dependencies: ["ClassFile"]),
+        .testTarget(
+            name: "AnalysisTests", dependencies: ["Analysis", "ClassFile", "SpaceboundTestSupport"]),
+        .testTarget(name: "CodegenTests", dependencies: ["Codegen", "ClassFile"]),
+        .testTarget(name: "CacheTests", dependencies: ["Cache"]),
+    ]
+)

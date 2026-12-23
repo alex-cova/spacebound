@@ -1,0 +1,46 @@
+JAVA_HOME=/Users/alex/.sdkman/candidates/java/27.0.1.0+10-amzn
+openjdk version "27.0.1" 2026-10-20
+OpenJDK Runtime Environment Corretto-27.0.1.0.10 (build 27.0.1+10-FR)
+OpenJDK 64-Bit Server VM Corretto-27.0.1.0.10 (build 27.0.1+10-FR, mixed mode, sharing)
+=== check-features.sh start 2026-12-23T02:37:26Z ===
+fixtures/features/src/feature/PrimitivesSuite.java:32: warning: [strictfp] as of release 17, all floating-point expressions are evaluated strictly and 'strictfp' is not required
+    static strictfp double strict() {
+                           ^
+1 warning
+wrote /Users/alex/Developer/spacebound/features.jar (70 entries)
+FAIL features: spacebound build failed
+Error: java/lang/Object.wait(J)V @37: cannot compile call to java/lang/Object.wait0(J)V: no implementation
+java/lang/Thread.<clinit>()V @0: cannot compile call to java/lang/Thread.registerNatives()V: no implementation
+java/lang/Thread.<init>(Ljava/lang/ThreadGroup;Ljava/lang/String;ILjava/lang/Runnable;J)V @53: cannot compile new java.lang.Thread$FieldHolder: no implementation
+java/lang/Thread.genThreadName()Ljava/lang/String; @12: cannot compile call to unloaded class java/lang/Thread$ThreadNumbering
+java/lang/Thread.getPriority()I @13: cannot access field of unloaded class java/lang/Thread$FieldHolder
+java/lang/Thread.getThreadGroup()Ljava/lang/ThreadGroup; @26: cannot access field of unloaded class java/lang/Thread$FieldHolder
+java/lang/Thread.isDaemon()Z @13: cannot access field of unloaded class java/lang/Thread$FieldHolder
+java/lang/Thread.isTerminated()Z @4: cannot access field of unloaded class java/lang/Thread$State
+java/lang/Thread.join(J)V @42: cannot compile call to unloaded class java/lang/VirtualThread
+java/lang/Thread.run()V @4: cannot access field of unloaded class java/lang/Thread$FieldHolder
+java/lang/Thread.runWith(Ljava/lang/Object;Ljava/lang/Runnable;)V @1: cannot compile call to java/lang/Thread.ensureMaterializedForStackWalk(Ljava/lang/Object;)V: no implementation
+java/lang/Thread.threadState()Ljava/lang/Thread$State; @4: cannot access field of unloaded class java/lang/Thread$FieldHolder
+java/lang/Thread.toString()Ljava/lang/String; @73: cannot compile call to unloaded class java/lang/ThreadGroup
+java/lang/Thread.virtualThreadGroup()Ljava/lang/ThreadGroup; @0: cannot access field of unloaded class java/lang/Thread$Constants
+java/lang/ThreadLocal.createInheritedMap(Ljava/lang/ThreadLocal$ThreadLocalMap;)Ljava/lang/ThreadLocal$ThreadLocalMap; @0: cannot compile new java.lang.ThreadLocal$ThreadLocalMap: no implementation
+        2.95 real         3.95 user         1.28 sys
+           180912128  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+              199891  page reclaims
+                3148  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   2  messages sent
+                   2  messages received
+                   3  signals received
+                 352  voluntary context switches
+               52271  involuntary context switches
+            43261849  instructions retired
+            27285624  cycles elapsed
+             1687888  peak memory footprint
+check-features.sh_exit=1
+=== check-features.sh end 2026-12-23T02:37:29Z ===

@@ -1,0 +1,12 @@
+CMD: /tmp/sb-audit-diff/StaticClinit/StaticClinit.native
+EXIT: 0
+SECONDS: 0.169
+TIMEOUT: False
+----- STDOUT -----
+before
+Holder.clinit
+Holder.get
+get=9
+field=9
+objects=true
+----- STDERR -----

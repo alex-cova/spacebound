@@ -1,0 +1,6 @@
+CMD: /Users/alex/.sdkman/candidates/java/25.0.5.1+2-tem/bin/javac --release 25 -d /tmp/sb-audit-diff/Hello/r25 /Users/alex/Developer/spacebound/docs/audit/beta/evidence/03-differential/src/Hello.java
+EXIT: 0
+SECONDS: 0.305
+TIMEOUT: False
+----- STDOUT -----
+----- STDERR -----

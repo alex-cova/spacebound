@@ -1,0 +1,455 @@
+import Analysis
+import Cache
+import ClassFile
+import Codegen
+import Foundation
+
+/// Fields parsed from `$JAVA_HOME/release` plus the jmod that was opened.
+struct JDKRelease: Sendable {
+    var implementor: String
+    var implementorVersion: String
+    var javaRuntimeVersion: String
+    var javaVersion: String
+    var osArch: String
+    var osName: String
+    var source: String
+    var javaHome: String
+    var jmodPath: String
+}
+
+struct JDKAdmission: Sendable {
+    var release: JDKRelease
+    var provenance: [String: OpenJDKClassProvenance]
+}
+
+/// OpenJDK classes admitted into every `spacebound build` when a pinned JDK is
+/// available. Reachability compiles every reached method on these classes;
+/// no `--root` cap like `spacebound lib`.
+public let defaultBuildJDKAdmits: [String] = {
+    let collections: [String] = [
+        "java/lang/Iterable",
+        "java/util/Collection",
+        "java/util/SequencedCollection",
+        "java/util/List",
+        "java/util/Set",
+        "java/util/Map",
+        "java/util/Iterator",
+        "java/util/Collections",
+        "java/util/Objects",
+        "java/util/AbstractSet",
+        "java/util/HashSet",
+        "java/util/LinkedHashSet",
+        "java/util/AbstractMap",
+        "java/util/HashMap",
+        "java/util/HashMap$Node",
+        "java/util/HashMap$TreeNode",
+        "java/util/HashMap$EntryIterator",
+        "java/util/LinkedHashMap",
+        "java/util/IdentityHashMap",
+        "java/util/concurrent/CopyOnWriteArrayList",
+        "java/util/ImmutableCollections",
+        "java/util/ImmutableCollections$AbstractImmutableCollection",
+        "java/util/ImmutableCollections$AbstractImmutableSet",
+        "java/util/ImmutableCollections$Set12",
+        "java/util/ImmutableCollections$SetN",
+        "java/util/ImmutableCollections$List12",
+        "java/util/ImmutableCollections$ListN",
+        "java/util/ImmutableCollections$ListItr",
+        "java/util/ImmutableCollections$MapN",
+        "java/util/ImmutableCollections$MapN$1",
+        "java/util/ImmutableCollections$MapN$MapNIterator",
+        "java/util/KeyValueHolder",
+    ]
+    let arrayList: [String] = [
+        "java/util/ArrayList",
+        "java/util/ArrayList$Itr",
+        "java/util/ArrayList$ListItr",
+        "java/util/AbstractList",
+        "java/util/AbstractList$Itr",
+        "java/util/AbstractList$ListItr",
+        "java/util/AbstractCollection",
+        "java/util/Arrays",
+        "java/lang/Math",
+        "java/util/ConcurrentModificationException",
+        "java/lang/RuntimeException",
+        "java/lang/Exception",
+        "java/lang/Throwable",
+        "jdk/internal/util/ArraysSupport",
+    ]
+    let lang: [String] = [
+        "java/lang/Boolean",
+        "java/lang/Comparable",
+        "java/lang/StackTraceElement",
+        "java/lang/StringUTF16",
+        "java/io/ObjectStreamField",
+        "java/lang/reflect/Type",
+        "java/lang/reflect/ParameterizedType",
+        "java/lang/Runnable",
+        "java/lang/Thread",
+        "java/lang/ThreadLocal",
+        "java/lang/InheritableThreadLocal",
+        "java/lang/ref/Reference",
+        "java/lang/ref/WeakReference",
+    ]
+    let collectionsShells: [String] = [
+        "java/util/Collections$EmptySet",
+        "java/util/Collections$EmptyList",
+        "java/util/Collections$EmptyMap",
+        "java/util/Collections$EmptyIterator",
+        "java/util/Collections$EmptyListIterator",
+        "java/util/HashMap$EntrySet",
+        "java/util/Collections$SetFromMap",
+        "java/lang/AssertionError",
+        "java/lang/Error",
+    ]
+    return arrayList + collections + collectionsShells + lang
+}()
+
+/// Explicit `--jdk`, then `JAVA_HOME`, then `java -XshowSettings:properties`.
+public func resolveJDKHome(explicit: String?) -> String? {
+    if let explicit, !explicit.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        return URL(fileURLWithPath: explicit).resolvingSymlinksInPath().path
+    }
+    if let env = ProcessInfo.processInfo.environment["JAVA_HOME"],
+        !env.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    {
+        return URL(fileURLWithPath: env).resolvingSymlinksInPath().path
+    }
+    return discoverJavaHomeFromRuntime()
+}
+
+private func discoverJavaHomeFromRuntime() -> String? {
+    let process = Process()
+    process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
+    process.arguments = ["java", "-XshowSettings:properties", "-version"]
+    let pipe = Pipe()
+    process.standardOutput = pipe
+    process.standardError = pipe
+    do {
+        try process.run()
+    } catch {
+        return nil
+    }
+    process.waitUntilExit()
+    let data = pipe.fileHandleForReading.readDataToEndOfFile()
+    guard let text = String(data: data, encoding: .utf8) else { return nil }
+    for line in text.split(whereSeparator: \.isNewline) {
+        let trimmed = line.trimmingCharacters(in: .whitespaces)
+        guard trimmed.hasPrefix("java.home = ") else { continue }
+        let home = String(trimmed.dropFirst("java.home = ".count))
+            .trimmingCharacters(in: .whitespaces)
+        if !home.isEmpty {
+            return URL(fileURLWithPath: home).resolvingSymlinksInPath().path
+        }
+    }
+    return nil
+}
+
+/// Default admits plus any extra `--admit` names, in stable order without dupes.
+func mergedBuildJDKAdmits(extra: [String]) -> [String] {
+    var seen = Set<String>()
+    var out: [String] = []
+    for raw in defaultBuildJDKAdmits + extra.map(binaryClassName) {
+        guard !raw.isEmpty, seen.insert(raw).inserted else { continue }
+        out.append(raw)
+    }
+    return out
+}
+
+func binaryClassName(_ raw: String) -> String {
+    var name = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+    if name.hasSuffix(".class") {
+        name.removeLast(".class".count)
+    }
+    return name.replacingOccurrences(of: ".", with: "/")
+}
+
+/// `owner.name(descriptor)`. The split is the last `.` before `(`, so
+/// dotted (`java.util.ArrayList.add(...)`) and binary
+/// (`java/util/ArrayList.<init>()V`) forms both work.
+func parseRootSpecifier(_ text: String) throws -> MethodRef {
+    guard let paren = text.firstIndex(of: "(") else {
+        throw BuildError.io("bad --root `\(text)` (want owner.name(descriptor))")
+    }
+    let head = text[..<paren]
+    let descriptor = String(text[paren...])
+    guard descriptor.contains(")") else {
+        throw BuildError.io("bad --root `\(text)` (want owner.name(descriptor))")
+    }
+    guard let dot = head.lastIndex(of: ".") else {
+        throw BuildError.io("bad --root `\(text)` (want owner.name(descriptor))")
+    }
+    let rawOwner = head[..<dot]
+    let name = head[head.index(after: dot)...]
+    if rawOwner.isEmpty || name.isEmpty {
+        throw BuildError.io("bad --root `\(text)` (want owner.name(descriptor))")
+    }
+    let owner = rawOwner.replacingOccurrences(of: ".", with: "/")
+    return MethodRef(className: String(owner), name: String(name), descriptor: descriptor)
+}
+
+func canonicalRoot(_ ref: MethodRef) -> String {
+    "\(ref.className).\(ref.name)\(ref.descriptor)"
+}
+
+/// Load admitted classes from `java.base` and merge them into the universe
+/// as ordinary compilable classes. Returns nil when nothing was admitted.
+func admitJDKClasses(javaHome: String?, names: [String], into universe: inout Universe) throws -> JDKAdmission? {
+    if names.isEmpty {
+        return nil
+    }
+    guard let javaHome, !javaHome.isEmpty else {
+        throw BuildError.io("spacebound: --jdk is required when --admit is set")
+    }
+    let home = URL(fileURLWithPath: javaHome).resolvingSymlinksInPath().path
+    let release = try readJDKRelease(javaHome: home)
+    let binaries = names.map(binaryClassName).filter { !$0.isEmpty }
+    if binaries.isEmpty {
+        throw BuildError.io("spacebound: --admit did not name a class")
+    }
+    let loaded: (jmodPath: String, classes: [JmodClassBytes])
+    do {
+        loaded = try JmodLoader.loadJavaBase(javaHome: home, binaryNames: binaries)
+    } catch let error as JmodError {
+        throw BuildError.io(error.description)
+    } catch {
+        throw BuildError.io("spacebound: cannot read JDK classes: \(error)")
+    }
+    var provenance: [String: OpenJDKClassProvenance] = [:]
+    let jmodPath = URL(fileURLWithPath: loaded.jmodPath).resolvingSymlinksInPath().path
+    for item in loaded.classes {
+        let parsed: ClassFile
+        do {
+            parsed = try ClassFile.parse(item.data, source: item.entry)
+        } catch let error as ClassFileError {
+            throw BuildError.io(error.description)
+        }
+        if parsed.thisClass != item.binaryName {
+            throw BuildError.io(
+                "spacebound: admitted \(item.binaryName) but \(item.entry) is \(parsed.thisClass)")
+        }
+        if universe.libNames.contains(parsed.thisClass) {
+            throw BuildError.io(
+                "spacebound: admitted class \(parsed.thisClass) is already provided by --lib")
+        }
+        universe.app[parsed.thisClass] = parsed
+        universe.all[parsed.thisClass] = parsed
+        if !universe.loadOrder.contains(parsed.thisClass) {
+            universe.loadOrder.append(parsed.thisClass)
+        }
+        provenance[parsed.thisClass] = OpenJDKClassProvenance(
+            name: parsed.thisClass, entry: item.entry,
+            sha256: SHA256.hex([UInt8](item.data)), size: item.data.count)
+    }
+    universe.hierarchy = ClassHierarchy(classes: universe.all)
+    var identity = release
+    identity.jmodPath = jmodPath
+    identity.javaHome = home
+    return JDKAdmission(release: identity, provenance: provenance)
+}
+
+/// Load missing superclasses and superinterfaces of admitted JDK classes so
+/// assignability can walk loaded chains (e.g. `ListN` → `List`).
+func expandJDKHierarchyShells(javaHome: String, into universe: inout Universe) throws {
+    let home = URL(fileURLWithPath: javaHome).resolvingSymlinksInPath().path
+    var pending = Set<String>()
+    func consider(_ name: String?) {
+        guard let name, !name.isEmpty, universe.app[name] == nil else { return }
+        if name.hasPrefix("java/") || name.hasPrefix("jdk/") {
+            pending.insert(name)
+        }
+    }
+    for (_, classFile) in universe.app where classFile.thisClass.hasPrefix("java/")
+        || classFile.thisClass.hasPrefix("jdk/")
+    {
+        consider(classFile.superClass)
+        for iface in classFile.interfaces { consider(iface) }
+    }
+    while !pending.isEmpty {
+        let batch = pending.sorted()
+        pending = []
+        let loaded: (jmodPath: String, classes: [JmodClassBytes])
+        do {
+            loaded = try JmodLoader.loadJavaBase(javaHome: home, binaryNames: batch)
+        } catch let error as JmodError {
+            throw BuildError.io(error.description)
+        }
+        for item in loaded.classes {
+            let parsed: ClassFile
+            do {
+                parsed = try ClassFile.parse(item.data, source: item.entry)
+            } catch let error as ClassFileError {
+                throw BuildError.io(error.description)
+            }
+            guard universe.app[parsed.thisClass] == nil else { continue }
+            universe.app[parsed.thisClass] = parsed
+            universe.all[parsed.thisClass] = parsed
+            if !universe.loadOrder.contains(parsed.thisClass) {
+                universe.loadOrder.append(parsed.thisClass)
+            }
+            consider(parsed.superClass)
+            for iface in parsed.interfaces { consider(iface) }
+        }
+    }
+    universe.hierarchy = ClassHierarchy(classes: universe.all)
+}
+
+func openJDKIdentity(release: JDKRelease, classes: [OpenJDKClassProvenance]) -> OpenJDKIdentity {
+    OpenJDKIdentity(
+        implementor: release.implementor, implementorVersion: release.implementorVersion,
+        javaRuntimeVersion: release.javaRuntimeVersion, javaVersion: release.javaVersion,
+        osArch: release.osArch, osName: release.osName, source: release.source,
+        javaHome: release.javaHome, jmod: release.jmodPath, classes: classes)
+}
+
+func readJDKRelease(javaHome: String) throws -> JDKRelease {
+    let path = URL(fileURLWithPath: javaHome).appendingPathComponent("release").path
+    let text: String
+    do {
+        text = try String(contentsOfFile: path, encoding: .utf8)
+    } catch {
+        throw BuildError.io("spacebound: --jdk has no release file at \(path)")
+    }
+    var fields: [String: String] = [:]
+    for raw in text.split(whereSeparator: \.isNewline) {
+        let line = raw.trimmingCharacters(in: .whitespaces)
+        guard let eq = line.firstIndex(of: "=") else { continue }
+        let key = String(line[..<eq])
+        var value = String(line[line.index(after: eq)...])
+        if value.count >= 2, value.hasPrefix("\""), value.hasSuffix("\"") {
+            value = String(value.dropFirst().dropLast())
+        }
+        fields[key] = value
+    }
+    func field(_ key: String) -> String {
+        fields[key] ?? ""
+    }
+    return JDKRelease(
+        implementor: field("IMPLEMENTOR"), implementorVersion: field("IMPLEMENTOR_VERSION"),
+        javaRuntimeVersion: field("JAVA_RUNTIME_VERSION"), javaVersion: field("JAVA_VERSION"),
+        osArch: field("OS_ARCH"), osName: field("OS_NAME"), source: field("SOURCE"),
+        javaHome: javaHome, jmodPath: "")
+}
+
+/// True when a reached method can dispatch `toString` on an arbitrary
+/// object: `Object.toString`, `String.valueOf(Object)`,
+/// `PrintStream.println(Object)`, or `StringBuilder.append(Object)`.
+/// Those need the synthetic `Object.toString` site so loaded overrides
+/// are compiled. `String.toString` and `StringBuilder.toString` are
+/// intrinsics and must not pull unrelated overrides such as
+/// `AbstractCollection.toString`.
+func closureNeedsObjectToString(_ methods: Set<MethodRef>, classes: [String: ClassFile]) -> Bool {
+    for ref in methods {
+        guard let classFile = classes[ref.className],
+            let method = classFile.methods.first(where: {
+                $0.name == ref.name && $0.descriptor == ref.descriptor
+            }),
+            let code = method.code
+        else { continue }
+        // Runtime replacements are not the bytecode that runs.
+        if isIntrinsic(
+            owner: ref.className, name: ref.name, descriptor: ref.descriptor,
+            isStatic: method.accessFlags & 0x0008 != 0)
+        {
+            continue
+        }
+        for insn in code.instructions {
+            let index: Int
+            switch (insn.opcode, insn.operand) {
+            case (.invokestatic, .constantPool(let i)),
+                (.invokevirtual, .constantPool(let i)),
+                (.invokespecial, .constantPool(let i)):
+                index = i
+            case (.invokeinterface, .invokeInterface(let i, _)):
+                index = i
+            default:
+                continue
+            }
+            guard let entry = try? classFile.pool.entry(at: index, source: classFile.thisClass) else {
+                continue
+            }
+            let ownerIndex: Int
+            let nameAndType: Int
+            switch entry {
+            case .methodref(let owner, let nat), .interfaceMethodref(let owner, let nat):
+                ownerIndex = owner
+                nameAndType = nat
+            default:
+                continue
+            }
+            guard let owner = try? classFile.pool.className(at: ownerIndex, source: classFile.thisClass),
+                let (name, descriptor) = try? classFile.pool.nameAndType(
+                    at: nameAndType, source: classFile.thisClass)
+            else { continue }
+            if name == "toString", descriptor == "()Ljava/lang/String;",
+                insn.opcode != .invokestatic, owner == "java/lang/Object" {
+                return true
+            }
+            if owner == "java/lang/String", name == "valueOf",
+                descriptor == "(Ljava/lang/Object;)Ljava/lang/String;" {
+                return true
+            }
+            if owner == "java/io/PrintStream", name == "println", descriptor == "(Ljava/lang/Object;)V" {
+                return true
+            }
+            if owner == "java/lang/StringBuilder", name == "append",
+                descriptor == "(Ljava/lang/Object;)Ljava/lang/StringBuilder;" {
+                return true
+            }
+        }
+    }
+    return false
+}
+
+/// Reachability that drops `FormatSpecifier` arms a constant format string
+/// never takes. Starts from every optional arm so a format string inside a
+/// dead arm cannot force that arm back on. A non-constant format string
+/// clears the set and matches an unspecialized closure. `includeObjectToString`
+/// still turns on when the closure calls `Object.toString` or `valueOf`.
+func computeProgramReachability(
+    entries: [MethodRef], classes: [String: ClassFile], includeObjectToString: Bool = true,
+    skipBody: ((MethodRef, MethodInfo) -> Bool)? = nil,
+    externalOwnerSites: Bool = true
+) -> ReachabilityResult {
+    var copy = classes
+    return computeProgramReachability(
+        entries: entries, classes: &copy, includeObjectToString: includeObjectToString,
+        skipBody: skipBody, loadClass: nil, externalOwnerSites: externalOwnerSites)
+}
+
+func computeProgramReachability(
+    entries: [MethodRef], classes: inout [String: ClassFile], includeObjectToString: Bool = true,
+    skipBody: ((MethodRef, MethodInfo) -> Bool)? = nil,
+    loadClass: ClassLoadHook? = nil,
+    externalOwnerSites: Bool = true
+) -> ReachabilityResult {
+    let maximum = maximumFormatSuppression(classes: classes)
+    if maximum.isEmpty {
+        return computeReachability(
+            entries: entries, classes: &classes, includeObjectToString: includeObjectToString,
+            skipBody: skipBody, loadClass: loadClass, externalOwnerSites: externalOwnerSites)
+    }
+    var dead = maximum
+    var includeToString = includeObjectToString
+    for _ in 0 ..< 8 {
+        let reachability = computeReachability(
+            entries: entries, classes: &classes, includeObjectToString: includeToString,
+            skipBody: skipBody, deadInvokes: dead, loadClass: loadClass,
+            externalOwnerSites: externalOwnerSites)
+        if !includeToString && closureNeedsObjectToString(reachability.methods, classes: classes) {
+            includeToString = true
+            continue
+        }
+        switch formatSuppression(methods: reachability.methods, classes: classes) {
+        case .unknown:
+            if dead.isEmpty { return reachability }
+            dead = []
+        case .suppress(let next):
+            if next == dead { return reachability }
+            dead = next
+        }
+    }
+    return computeReachability(
+        entries: entries, classes: &classes, includeObjectToString: true,
+        skipBody: skipBody, loadClass: loadClass, externalOwnerSites: externalOwnerSites)
+}

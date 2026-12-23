@@ -1,0 +1,62 @@
+=== FileCreate without deleteOnExit ===
+deleted=true
+jvm_exit=0
+build_exit=0
+deleted=true
+native_exit=0
+===== ByteStride =====
+javac=0
+b=1,2,3,4
+len=4
+z=true,false
+jvm_exit=0
+build_exit=0
+b=1,2,3,4
+len=4
+z=true,false
+native_exit=0
+===== PendingFlag =====
+javac=0
+caught=p1
+after=7
+jvm_exit=0
+build_exit=0
+caught=p1
+after=7
+native_exit=0
+===== WorkerThrow =====
+javac=0
+joined-after-worker-throw
+main-still-running
+jvm_exit=0
+build_exit=0
+native_exit=1
+===== InternEq =====
+javac=0
+litLit=true
+litNew=false
+newIntern=false
+litIntern=true
+eq=true
+idSame=true
+idDiffLikely=true
+boxEq=true
+boxIdent=false
+jvm_exit=0
+build_exit=1
+===== BuiltinHeaders =====
+javac=0
+aiClass=java.util.concurrent.atomic.AtomicInteger
+alGet=1
+alClass=java.util.concurrent.atomic.AtomicLong
+frClass=java.io.FileReader
+brClass=java.io.BufferedReader
+jvm_exit=0
+build_exit=0
+aiClass=java.util.concurrent.atomic.AtomicInteger
+alGet=1
+alClassFail=java.lang.NullPointerException
+frClassFail=java.lang.NullPointerException
+brClassFail=java.lang.NullPointerException
+native_exit=0
+===== AllocGrow RSS =====

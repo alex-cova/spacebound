@@ -1,0 +1,7 @@
+CMD: /Users/alex/.sdkman/candidates/java/25.0.5.1+2-tem/bin/java -cp /tmp/sb-audit-diff/Hello/r25 Hello
+EXIT: 0
+SECONDS: 0.026
+TIMEOUT: False
+----- STDOUT -----
+hello
+----- STDERR -----

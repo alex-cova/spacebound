@@ -1,0 +1,7 @@
+CMD: /Users/alex/Developer/spacebound/.build/release/spacebound build -o /tmp/sb-audit-diff2/Exceptions/defaultAdmit.native --main-class Exceptions --jdk /Users/alex/.sdkman/candidates/java/21.0.11-oracle /tmp/sb-audit-diff2/Exceptions/r17
+EXIT: 1
+SECONDS: 0.331
+TIMEOUT: False
+----- STDOUT -----
+----- STDERR -----
+Error: Exceptions.main([Ljava/lang/String;)V @186: cannot compile call to unloaded class java/lang/RuntimeException

@@ -1,0 +1,6 @@
+CMD: /Users/alex/.sdkman/candidates/java/21.0.11-oracle/bin/javac --release 17 -d /tmp/sb-audit-diff/StringValueOf/r17 /Users/alex/Developer/spacebound/docs/audit/beta/evidence/03-differential/src/StringValueOf.java
+EXIT: 0
+SECONDS: 0.27
+TIMEOUT: False
+----- STDOUT -----
+----- STDERR -----

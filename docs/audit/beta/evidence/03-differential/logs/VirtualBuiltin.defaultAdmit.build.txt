@@ -1,0 +1,13 @@
+CMD: /Users/alex/Developer/spacebound/.build/release/spacebound build -o /tmp/sb-audit-diff2/VirtualBuiltin/defaultAdmit.native --main-class VirtualBuiltin --jdk /Users/alex/.sdkman/candidates/java/21.0.11-oracle /tmp/sb-audit-diff2/VirtualBuiltin/r17
+EXIT: 1
+SECONDS: 0.335
+TIMEOUT: False
+----- STDOUT -----
+----- STDERR -----
+Error: VirtualBuiltin.main([Ljava/lang/String;)V @54: cannot compile call to unloaded class java/lang/String
+java/lang/Thread.getPriority()I @13: cannot access field of unloaded class java/lang/Thread$FieldHolder
+java/lang/Thread.getThreadGroup()Ljava/lang/ThreadGroup; @26: cannot access field of unloaded class java/lang/Thread$FieldHolder
+java/lang/Thread.isTerminated()Z @4: cannot access field of unloaded class java/lang/Thread$State
+java/lang/Thread.threadState()Ljava/lang/Thread$State; @4: cannot access field of unloaded class java/lang/Thread$FieldHolder
+java/lang/Thread.toString()Ljava/lang/String; @73: cannot compile call to unloaded class java/lang/ThreadGroup
+java/lang/Thread.virtualThreadGroup()Ljava/lang/ThreadGroup; @0: cannot access field of unloaded class java/lang/Thread$Constants

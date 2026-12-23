@@ -1,0 +1,10 @@
+CMD: /Users/alex/.sdkman/candidates/java/21.0.11-oracle/bin/java -cp /tmp/sb-audit-diff/SystemErr/r17 SystemErr
+EXIT: 0
+SECONDS: 0.027
+TIMEOUT: False
+----- STDOUT -----
+on-out
+out-print
+----- STDERR -----
+on-err
+err-print
