@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Phase-7 gate (dev-only: needs javac and java on PATH, so CI does not run it).
+# Phase-7 gate (needs javac and java on PATH; scripts/ci.sh runs it).
 # Precompiled libraries: build two chained libs (square against base), then
 # an app against both; the native binary must match the JVM byte for byte.
 # Virtual dispatch, inherited fields, lib statics/clinits, and vtable slot

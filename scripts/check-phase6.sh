@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Phase-6 gate (dev-only: needs javac, java, and test.jar, so CI does not run it).
+# Phase-6 gate (needs javac and java; part 3 also needs test.jar, which is not
+# in the repository, and is skipped without it).
 # 1. Small fixtures: reference comparisons (`ifnull`/`ifnonnull`/`ifAcmpeq`/
 #    `ifAcmpne`) run with byte-for-byte JVM parity.
 # 2. Aggregation: codegen reports every failing method, not just the first.
@@ -17,7 +18,6 @@ NATIVE_OUT=/tmp/spacebound-phase6
 command -v javac >/dev/null || { echo "need javac on PATH"; exit 2; }
 command -v java >/dev/null || { echo "need java on PATH"; exit 2; }
 command -v python3 >/dev/null || { echo "need python3 on PATH"; exit 2; }
-[ -f test.jar ] || { echo "need test.jar at repo root"; exit 2; }
 
 swift build 2>&1 | grep -E "^.*error:" && exit 1 || true
 mkdir -p "$OUT" "$NATIVE_OUT"
@@ -63,6 +63,11 @@ check proxydemo ProxyDemo
 
 # multianewarray: both methods allocate 2D arrays and link with JVM parity.
 check multi Multi
+
+if [ ! -f test.jar ]; then
+  echo "SKIP fulljar: no test.jar at repo root"
+  exit "$fail"
+fi
 
 # Full jar: no --main-class, so Start-Class (GraphApplication) is the entry.
 # The build must fail with precise blockers, and stats JSON must show the

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Phase-4 gate (dev-only: needs javac and java on PATH, so CI does not run it).
+# Phase-4 gate (needs javac and java on PATH; scripts/ci.sh runs it).
 # Rebuilds fixtures, records JVM baselines, builds each with spacebound, and
 # diffs stdout, stderr, and exit status byte for byte.
 set -euo pipefail
