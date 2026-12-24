@@ -6796,8 +6796,9 @@ void spacebound_gc_start(void) {
 static void *thread_trampoline(void *arg) {
     spacebound_thread_obj_t *t = arg;
     sb_gc_thread_t *gc = t->gc_thread;
-    gc_add_thread_locals(gc);
     sb_gc_thread_begin(gc, pthread_get_stackaddr_np(pthread_self()));
+    // Only now: until it runs, a collection can read this thread's entry.
+    gc_add_thread_locals(gc);
     spacebound_cur_thread_obj = t;
     if (t->target) {
         spacebound_vtable_invoke_run(t->target, t->run_slot);
