@@ -75,7 +75,8 @@ if [ "$(uname -s)" = Darwin ]; then
   /usr/bin/time -l "$NATIVE_OUT/AllocDrop" >/dev/null 2>"$NATIVE_OUT/peak"
   peak=$(awk '/maximum resident set size/ {print int($1 / 1048576)}' "$NATIVE_OUT/peak")
   if [ "$peak" -le "$PEAK_LIMIT_MB" ]; then
-    echo "ok peak memory (${peak} MB)"
+    echo "peak: ${peak} MB" # apart from the ok line, which -O0 and -O2 runs compare
+    echo "ok peak memory"
   else
     echo "FAIL peak memory: ${peak} MB, limit ${PEAK_LIMIT_MB} MB"; fail=1
   fi

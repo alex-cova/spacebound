@@ -622,6 +622,8 @@ void spacebound_enum_init(void *recv, void *name, int ordinal);
 int spacebound_enum_ordinal(void *recv);
 void *spacebound_enum_name(void *recv);
 void spacebound_enum_bind_constant(spacebound_class_t *cls, const char *name, int ordinal, void *global_slot);
+// `guard` runs the enum's initializer once; `Enum.valueOf` calls it.
+void spacebound_enum_bind_init(spacebound_class_t *cls, void (*guard)(void));
 void *spacebound_enum_constant_str(const char *enum_binary, const char *field_name);
 void *spacebound_enum_value_of(void *class_token, void *name);
 void spacebound_vtable_invoke_run(void *runnable, int slot);

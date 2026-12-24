@@ -137,6 +137,39 @@ public func computeReachability(
         }
     }
 
+    // `Enum.valueOf(type, name)` initializes the enum its class token names,
+    // so that enum's `<clinit>` must be compiled. Tokens alone do not
+    // initialize, so they wait here until such a call is reachable.
+    var enumTokens: Set<String> = []
+    var reachesEnumValueOf = false
+
+    func isEnumType(_ name: String) -> Bool {
+        (hierarchy.classes[name]?.accessFlags ?? 0) & 0x4000 != 0
+    }
+
+    func noteEnumToken(_ name: String) {
+        guard isEnumType(name) else { return }
+        if reachesEnumValueOf {
+            noteInitialized(name)
+        } else {
+            enumTokens.insert(name)
+        }
+    }
+
+    func noteEnumValueOf(caller: MethodRef) {
+        // An enum's own `valueOf(String)` passes its own token, and calling
+        // it already initialized the class.
+        if isEnumType(caller.className), caller.name == "valueOf",
+            caller.descriptor == "(Ljava/lang/String;)L\(caller.className);"
+        {
+            return
+        }
+        guard !reachesEnumValueOf else { return }
+        reachesEnumValueOf = true
+        for name in enumTokens.sorted() { noteInitialized(name) }
+        enumTokens = []
+    }
+
     func noteInitialized(_ name: String) {
         noteClass(name)
         guard hierarchy.isLoaded(name) else { return }
@@ -306,6 +339,11 @@ public func computeReachability(
                 }
                 noteHookEdges(
                     owner: target.owner, name: target.name, descriptor: target.descriptor)
+                if insn.opcode == .invokestatic, target.owner == "java/lang/Enum",
+                    target.name == "valueOf"
+                {
+                    noteEnumValueOf(caller: ref)
+                }
                 let kind: InvokeKind =
                     insn.opcode == .invokestatic ? .static
                     : insn.opcode == .invokespecial ? .special : .virtual
@@ -407,6 +445,7 @@ public func computeReachability(
                 case .class(let nameIndex):
                     if let name = try? classFile.pool.utf8(at: nameIndex, source: ref.className) {
                         noteClass(name)
+                        noteEnumToken(name)
                     }
                 case .methodHandle(let kind, let refIndex):
                     recordHandle(

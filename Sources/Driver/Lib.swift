@@ -21,13 +21,14 @@ public struct LibRequest: Sendable {
     public var roots: [String]
     public var runtimeDir: String
     public var inputs: [String]
+    public var optimization: OptimizationLevel
 
     public init(
         name: String? = nil, libs: [String] = [],
         cacheDir: String? = nil, jobs: Int? = nil, clang: String? = nil,
         verbose: Bool = false, statsJson: String? = nil, jdkHome: String? = nil,
         admits: [String] = [], roots: [String] = [],
-        runtimeDir: String, inputs: [String]
+        runtimeDir: String, inputs: [String], optimization: OptimizationLevel = .none
     ) {
         self.name = name
         self.libs = libs
@@ -41,6 +42,7 @@ public struct LibRequest: Sendable {
         self.roots = roots
         self.runtimeDir = runtimeDir
         self.inputs = inputs
+        self.optimization = optimization
     }
 }
 
@@ -403,7 +405,7 @@ public func runLib(_ request: LibRequest) throws {
             codegenDiagnostics.sorted { $0.description < $1.description })
     }
     let compiler = ObjectCompiler(
-        clang: clang.path, targetTriple: report.targetTriple,
+        clang: clang.path, targetTriple: report.targetTriple, optimization: request.optimization,
         keyPrefix: [
             Toolchain.version, String(Toolchain.runtimeABIVersion),
             report.clangVersion, report.targetTriple,
@@ -419,9 +421,9 @@ public func runLib(_ request: LibRequest) throws {
         compiled = try parallelMap(items: pending, width: jobs) { item in
             let moduleText = try String(contentsOf: item.llURL, encoding: .utf8)
             _ = try compiler.compile(
-                key: ["module", moduleText],
+                language: .ir, key: ["module", moduleText],
                 args: [
-                    "-O0", "-c", "-x", "ir", item.llURL.path, "-o", item.oURL.path,
+                    "-c", "-x", "ir", item.llURL.path, "-o", item.oURL.path,
                     "--target=\(report.targetTriple)",
                 ],
                 output: item.oURL)
@@ -509,6 +511,7 @@ public func runLib(_ request: LibRequest) throws {
             "modules_sha256": modulesSha256,
             "roots": parsedRoots.map(canonicalRoot),
             "target": report.targetTriple,
+            "opt_level": request.optimization.rawValue,
             "runtime_abi_version": Toolchain.runtimeABIVersion,
             "seconds": ["total": Date().timeIntervalSince(started)],
         ]

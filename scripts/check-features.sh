@@ -3,7 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-SPACEBOUND=.build/debug/spacebound
+SPACEBOUND=${SPACEBOUND:-.build/debug/spacebound}
 NATIVE_OUT=/tmp/spacebound-features
 MAIN=feature.Main
 
