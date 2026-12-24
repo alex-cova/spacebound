@@ -1067,6 +1067,31 @@ void spacebound_clinit_erroneous(const char *class_name) {
     spacebound_throw_obj(ncdfe);
 }
 
+void spacebound_throw_missing_class(const char *class_name) {
+    const char *element = class_name;
+    int len = (int)strlen(class_name);
+    if (class_name[0] == '[') {
+        element += strspn(class_name, "[") + 1;
+        len = (int)strlen(element) - 1; // without the ';'
+    }
+    char *dotted = malloc((size_t)len + 1);
+    if (!dotted) {
+        fprintf(stderr, "spacebound: out of memory\n");
+        exit(1);
+    }
+    for (int i = 0; i < len; i++) {
+        dotted[i] = element[i] == '/' ? '.' : element[i];
+    }
+    void *cause = spacebound_new_builtin_exception("java/lang/ClassNotFoundException");
+    spacebound_exception_init_msg(cause, spacebound_new_string(dotted, len));
+    spacebound_throwable_fill(cause);
+    free(dotted);
+    void *error = spacebound_new_builtin_exception("java/lang/NoClassDefFoundError");
+    spacebound_exception_init_msg(error, spacebound_new_string(class_name, (int)strlen(class_name)));
+    spacebound_exception_set_cause(error, cause);
+    spacebound_throw_obj(error);
+}
+
 void *spacebound_catch_value(void) {
     return pending_obj;
 }
@@ -1238,6 +1263,27 @@ static void report_suppressed(void *obj, const trace_entry_t *enclosing, size_t 
     }
 }
 
+static void report_causes(void *obj, const trace_entry_t *enclosing, size_t enclosing_count) {
+    // Bounded, so a cycle of causes still ends.
+    for (int depth = 0; obj && depth < 64; depth++) {
+        exception_record_t *record = exception_record(obj, 0);
+        void *cause = record ? record->cause : NULL;
+        if (!cause || cause == obj) {
+            return;
+        }
+        const trace_entry_t *trace = NULL;
+        size_t count = 0;
+        lookup_exception_trace(cause, &trace, &count);
+        size_t shared = shared_frame_count(trace, count, enclosing, enclosing_count);
+        fprintf(stderr, "Caused by: ");
+        report_throwable(throwable_class_name(cause, NULL), throwable_message(cause, NULL), trace, count, shared, 0);
+        report_suppressed(cause, trace, count, 0);
+        obj = cause;
+        enclosing = trace;
+        enclosing_count = count;
+    }
+}
+
 void spacebound_report_thread(const char *name) {
     fprintf(stderr, "Exception in thread \"%s\" ", name ? name : "main");
     report_throwable(pending_class, pending_message, captured, captured_count, 0, 0);
@@ -1247,6 +1293,8 @@ void spacebound_report_thread(const char *name) {
         size_t shared = shared_frame_count(eiie_cause_trace, eiie_cause_count, captured, captured_count);
         fprintf(stderr, "Caused by: ");
         report_throwable(eiie_cause_class, eiie_cause_message, eiie_cause_trace, eiie_cause_count, shared, 0);
+    } else {
+        report_causes(pending_obj, captured, captured_count);
     }
 }
 

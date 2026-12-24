@@ -62,6 +62,11 @@ struct Build: ParsableCommand {
     var noDefaultJDK: Bool = false
     @Option(name: .customLong("reflection"), help: "Reflection mode: minimal (default) or full.")
     var reflection: ReflectionOption = .minimal
+    @Option(
+        name: .customLong("missing-classes"),
+        help: "Classes no input provides: error (default) or runtime (throw NoClassDefFoundError when used)."
+    )
+    var missingClasses: MissingClassesOption = .error
     @Argument(help: "JAR file(s) or class directorie(s) to compile.")
     var inputs: [String] = []
 
@@ -91,7 +96,20 @@ struct Build: ParsableCommand {
             admits: admit,
             defaultJDKAdmits: !noDefaultJDK,
             reflection: reflection.mode,
-            optimization: optimizationOption.level.mode))
+            optimization: optimizationOption.level.mode,
+            missingClasses: missingClasses.mode))
+    }
+}
+
+enum MissingClassesOption: String, ExpressibleByArgument {
+    case error
+    case runtime
+
+    var mode: MissingClassesMode {
+        switch self {
+        case .error: .error
+        case .runtime: .runtime
+        }
     }
 }
 

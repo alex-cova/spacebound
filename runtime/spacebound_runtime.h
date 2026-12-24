@@ -236,6 +236,10 @@ void spacebound_exception_init_msg(void *exc, void *message);
 // NoClassDefFoundError("Could not initialize class <name>").
 void spacebound_clinit_failed(void);
 void spacebound_clinit_erroneous(const char *class_name);
+// Resolving a class the build could not find: NoClassDefFoundError with the
+// slash name, caused by ClassNotFoundException with the dotted name. For an
+// array class the cause names the element class.
+void spacebound_throw_missing_class(const char *class_name);
 
 // Handler support.
 int spacebound_has_pending(void);

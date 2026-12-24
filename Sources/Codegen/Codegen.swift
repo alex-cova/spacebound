@@ -155,6 +155,8 @@ public struct CodegenContext: Sendable {
     /// Full reflection mode: emit per-class member accessors and keep
     /// reflectively reachable bodies. Minimal mode leaves images unchanged.
     public let fullReflection: Bool
+    /// Classes nothing provides, when the build lowers them to run-time errors.
+    public let missingClasses: MissingClasses
 
     public init(
         hierarchy: ClassHierarchy, clinits: Set<String>, targetTriple: String,
@@ -165,8 +167,10 @@ public struct CodegenContext: Sendable {
         compiledMethods: Set<MethodRef>? = nil,
         assertionsAsDisabled: Set<String> = [],
         admittedClasses: Set<String> = [],
-        fullReflection: Bool = false
+        fullReflection: Bool = false,
+        missingClasses: MissingClasses = .none
     ) {
+        self.missingClasses = missingClasses
         self.hierarchy = hierarchy
         self.clinits = clinits
         self.targetTriple = targetTriple
@@ -288,7 +292,7 @@ func interfaceDefaultProvider(
 }
 
 /// One metafactory closure emitted into the caller's module.
-private struct EmittedLambda {
+struct EmittedLambda {
     let className: String
     let interfaceName: String
     let samName: String
@@ -301,7 +305,7 @@ private struct EmittedLambda {
 
 /// SSA names for a trampoline. Separate from the caller's `fresh` counter
 /// because the trampoline is its own LLVM function.
-private struct LambdaIR {
+struct LambdaIR {
     var lines: [String] = []
     var n = 0
 
@@ -648,6 +652,7 @@ private struct ModuleGen {
         emit("declare void @spacebound_throw_arith(ptr)")
         emit("declare ptr @spacebound_throw_obj(ptr)")
         emit("declare void @spacebound_throw_builtin(ptr, ptr)")
+        emit("declare void @spacebound_throw_missing_class(ptr)")
         emit("declare void @spacebound_throw_aioobe(i32, i32)")
         emit("declare ptr @spacebound_new_builtin_exception(ptr)")
         emit("declare void @spacebound_exception_init_msg(ptr, ptr)")
@@ -1976,7 +1981,7 @@ func llvmArgTypes(_ types: [JvmType], isStatic: Bool) -> String {
 
 // MARK: - Method emission
 
-private struct MethodEmitter {
+struct MethodEmitter {
     let classFile: ClassFile
     let method: MethodInfo
     let analysis: MethodAnalysis
@@ -2442,6 +2447,10 @@ private struct MethodEmitter {
             emit("  store i64 \(v), ptr %l\(i)")
         }
 
+        if try emitMissingClass(insn: insn, depth: &depth) {
+            frame.stack = Array(frame.stack.prefix(depth))
+            return
+        }
         switch insn.opcode {
         case .nop:
             break

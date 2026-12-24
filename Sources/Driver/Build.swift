@@ -24,6 +24,7 @@ public struct BuildRequest: Sendable {
     public var defaultJDKAdmits: Bool
     public var reflection: ReflectionMode
     public var optimization: OptimizationLevel
+    public var missingClasses: MissingClassesMode
 
     public init(
         output: String, mainClass: String? = nil, libs: [String] = [],
@@ -31,7 +32,8 @@ public struct BuildRequest: Sendable {
         verbose: Bool = false, statsJson: String? = nil, runtimeDir: String,
         inputs: [String], inventory: BuildInventoryMode = .full,
         jdkHome: String? = nil, admits: [String] = [], defaultJDKAdmits: Bool = true,
-        reflection: ReflectionMode = .minimal, optimization: OptimizationLevel = .none
+        reflection: ReflectionMode = .minimal, optimization: OptimizationLevel = .none,
+        missingClasses: MissingClassesMode = .error
     ) {
         self.output = output
         self.mainClass = mainClass
@@ -49,6 +51,7 @@ public struct BuildRequest: Sendable {
         self.defaultJDKAdmits = defaultJDKAdmits
         self.reflection = reflection
         self.optimization = optimization
+        self.missingClasses = missingClasses
     }
 }
 
@@ -146,6 +149,16 @@ public func runBuild(_ request: BuildRequest) throws {
         }
         throw error
     }
+}
+
+/// The build succeeds without these classes, so say which code cannot work.
+private func warnMissingClasses(_ names: Set<String>) {
+    guard !names.isEmpty else { return }
+    let shown = names.sorted().prefix(10).map(dotted).joined(separator: ", ")
+    let more = names.count > 10 ? " and \(names.count - 10) more" : ""
+    fputs(
+        "spacebound: warning: \(names.count) classes are not in the inputs; using them throws "
+            + "NoClassDefFoundError: \(shown)\(more)\n", stderr)
 }
 
 private func buildExecutable(_ request: BuildRequest) throws {
@@ -568,6 +581,16 @@ private func buildExecutable(_ request: BuildRequest) throws {
                 className: className, name: entry.method.name, descriptor: entry.method.descriptor))
         }
     }
+    var missingClasses = MissingClasses.none
+    if request.missingClasses == .runtime {
+        let inputCatalog = universe.lazyCatalog
+        missingClasses = MissingClasses(
+            hierarchy: hierarchy,
+            provided: { inputCatalog?.contains(binary: $0) == true })
+        warnMissingClasses(reachability.externalClasses.filter {
+            !$0.hasPrefix("[") && missingClasses.cause(ofLoading: $0) == $0
+        })
+    }
     let slots = vtableSlots(classes: universe.all, reserved: universe.reserved)
     try checkLibrarySlotLayout(universe.librarySlotTables, slots: slots)
     let codegenContext = CodegenContext(
@@ -578,7 +601,8 @@ private func buildExecutable(_ request: BuildRequest) throws {
         compiledMethods: compiledMethods,
         assertionsAsDisabled: assertionsAsDisabled,
         admittedClasses: Set(universe.jdkPinned.keys),
-        fullReflection: request.reflection == .full)
+        fullReflection: request.reflection == .full,
+        missingClasses: missingClasses)
 
     let tempDir = FileManager.default.temporaryDirectory
         .appendingPathComponent("spacebound-build-\(UUID().uuidString)")
