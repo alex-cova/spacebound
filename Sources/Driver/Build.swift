@@ -209,9 +209,13 @@ private func buildExecutable(_ request: BuildRequest) throws {
     let mainBinaryName = try resolveMain(
         request: request, universe: &universe, workingClasses: &workingClasses)
     let entry = MethodRef(className: mainBinaryName, name: "main", descriptor: "([Ljava/lang/String;)V")
+    let jdkCatalog = useDefaultJDK ? javaHomeForShells.map(OnDemandJDKCatalog.init) : nil
     let loadClass: ClassLoadHook?
-    if let catalog = universe.lazyCatalog {
-        loadClass = { name in try catalog.load(binary: name) }
+    if universe.lazyCatalog != nil || jdkCatalog != nil {
+        let inputCatalog = universe.lazyCatalog
+        loadClass = { name in
+            try inputCatalog?.load(binary: name) ?? jdkCatalog?.load(binary: name)
+        }
     } else {
         loadClass = nil
     }
@@ -224,6 +228,11 @@ private func buildExecutable(_ request: BuildRequest) throws {
             }
             if isReplacedStreamBody(
                 className: ref.className, name: ref.name, descriptor: ref.descriptor)
+            {
+                return true
+            }
+            if isHookedJDKBody(
+                owner: ref.className, name: ref.name, descriptor: ref.descriptor)
             {
                 return true
             }
@@ -322,6 +331,11 @@ private func buildExecutable(_ request: BuildRequest) throws {
         reachability.dynamicSites.formUnion(extra.dynamicSites)
     }
     syncUniverseAfterReachability(universe: &universe, classes: workingClasses)
+    if jdkCatalog != nil {
+        for (name, classFile) in universe.app where name.hasPrefix("java/") || name.hasPrefix("jdk/") {
+            universe.jdkPinned[name] = classFile
+        }
+    }
     // Admitted JDK classes with assert statements compile asserts as disabled
     // (`-ea` is never honored, matching the JVM default). Membership needs
     // no reachability condition: classes with no compiled bodies emit

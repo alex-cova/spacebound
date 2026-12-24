@@ -110,6 +110,59 @@ public let defaultBuildJDKAdmits: [String] = {
     return arrayList + collections + collectionsShells + lang
 }()
 
+/// Outer names of OpenJDK classes that a default build loads, with their
+/// nested classes, when reachable code first names one. Unlike the slice
+/// above they cost nothing in a program that does not use them.
+let onDemandJDKClasses: Set<String> = [
+    "java/lang/IllegalMonitorStateException",
+    "java/util/AbstractMap",
+    "java/util/AbstractQueue",
+    "java/util/ArrayDeque",
+    "java/util/Deque",
+    "java/util/Queue",
+    "java/util/StringJoiner",
+    "java/util/concurrent/ConcurrentHashMap",
+    "java/util/concurrent/ConcurrentMap",
+    "java/util/concurrent/CopyOnWriteArrayList",
+    "java/util/concurrent/CopyOnWriteArraySet",
+    "java/util/concurrent/CountDownLatch",
+    "java/util/concurrent/Helpers",
+    "java/util/concurrent/TimeUnit",
+    "java/util/concurrent/locks/AbstractOwnableSynchronizer",
+    "java/util/concurrent/locks/AbstractQueuedSynchronizer",
+    "java/util/concurrent/locks/Condition",
+    "java/util/concurrent/locks/Lock",
+    "java/util/concurrent/locks/LockSupport",
+    "java/util/concurrent/locks/ReentrantLock",
+]
+
+/// Loads `onDemandJDKClasses` from a JDK. The jmod is indexed at the first
+/// request, so builds that never ask do not pay for it.
+final class OnDemandJDKCatalog: @unchecked Sendable {
+    private let javaHome: String
+    private let lock = NSLock()
+    private var index: JmodClassIndex?
+    private var cache: [String: ClassFile] = [:]
+
+    init(javaHome: String) {
+        self.javaHome = javaHome
+    }
+
+    func load(binary name: String) throws -> ClassFile? {
+        let outer = name.prefix { $0 != "$" }
+        guard onDemandJDKClasses.contains(String(outer)) else { return nil }
+        return try lock.withLock {
+            if let cached = cache[name] { return cached }
+            let index = try self.index ?? JmodClassIndex(javaHome: javaHome)
+            self.index = index
+            guard let item = try index.read(name) else { return nil }
+            let parsed = try ClassFile.parse(item.data, source: item.entry)
+            cache[name] = parsed
+            return parsed
+        }
+    }
+}
+
 /// Explicit `--jdk`, then `JAVA_HOME`, then `java -XshowSettings:properties`.
 public func resolveJDKHome(explicit: String?) -> String? {
     if let explicit, !explicit.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {

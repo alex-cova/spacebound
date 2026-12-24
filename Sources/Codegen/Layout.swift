@@ -77,6 +77,112 @@ func streamInvokeRejection(owner: String, name: String, descriptor: String) -> S
         + "(supported Stream operations: \(supported))"
 }
 
+// MARK: - Unsafe
+
+let unsafeOwner = "jdk/internal/misc/Unsafe"
+
+let lockSupportOwner = "java/util/concurrent/locks/LockSupport"
+
+/// Runtime function for a `LockSupport` method. A blocker object, always
+/// the first of two arguments, is only for thread dumps and is dropped.
+func lockSupportFunction(name: String, descriptor: String) -> String? {
+    switch (name, descriptor) {
+    case ("park", "()V"), ("park", "(Ljava/lang/Object;)V"): return "spacebound_park"
+    case ("parkNanos", "(J)V"), ("parkNanos", "(Ljava/lang/Object;J)V"):
+        return "spacebound_park_nanos"
+    case ("parkUntil", "(J)V"), ("parkUntil", "(Ljava/lang/Object;J)V"):
+        return "spacebound_park_until"
+    case ("unpark", "(Ljava/lang/Thread;)V"): return "spacebound_unpark"
+    default: return nil
+    }
+}
+
+/// The test tree bins use to order keys: the class of a key that implements
+/// `Comparable` of itself, else null. The JDK reads generic signatures for
+/// it; here each module registers its self-comparable class.
+func isComparableClassFor(owner: String, name: String, descriptor: String) -> Bool {
+    name == "comparableClassFor" && descriptor == "(Ljava/lang/Object;)Ljava/lang/Class;"
+        && (owner == "java/util/HashMap" || owner == "java/util/concurrent/ConcurrentHashMap")
+}
+
+/// True when the class file declares `implements Comparable<ThisClass>`.
+func implementsComparableOfItself(_ classFile: ClassFile) -> Bool {
+    guard classFile.interfaces.contains("java/lang/Comparable"),
+        let attribute = classFile.attributes.first(where: { $0.name == "Signature" })
+    else { return false }
+    let bytes = [UInt8](attribute.data)
+    guard bytes.count == 2,
+        let signature = try? classFile.pool.utf8(
+            at: Int(bytes[0]) << 8 | Int(bytes[1]), source: classFile.thisClass)
+    else { return false }
+    return signature.contains("Ljava/lang/Comparable<L\(classFile.thisClass);>;")
+}
+
+/// True for JDK methods that have a body in the class file but run as a
+/// runtime hook, so nothing their body names is needed.
+public func isHookedJDKBody(owner: String, name: String, descriptor: String) -> Bool {
+    isComparableClassFor(owner: owner, name: name, descriptor: descriptor)
+        || (owner == lockSupportOwner || owner == "java/util/concurrent/ThreadLocalRandom")
+            && isIntrinsic(owner: owner, name: name, descriptor: descriptor, isStatic: true)
+}
+
+/// The `Unsafe` operations with a direct equivalent in this object model.
+/// Field offsets come from `instanceLayout`; int, long and reference
+/// elements have their JDK sizes. Narrower elements do not (a `byte[]`
+/// here has stride 4), so no byte, short, char or boolean access is listed.
+enum UnsafeOperation: Equatable {
+    /// Offset of the field named by the two constants pushed just before.
+    case fieldOffset
+    /// Offset of element 0, or the element size, of the array class
+    /// constant pushed just before.
+    case arrayBase, arrayScale
+    case load(type: String, plain: Bool)
+    case store(type: String, plain: Bool)
+    case compareAndSet(type: String)
+    /// Atomic read-modify-write with an LLVM `atomicrmw` operator.
+    case update(type: String, op: String)
+    case park
+}
+
+func unsafeOperation(name: String, descriptor: String) -> UnsafeOperation? {
+    switch (name, descriptor) {
+    case ("objectFieldOffset", "(Ljava/lang/Class;Ljava/lang/String;)J"): return .fieldOffset
+    case ("arrayBaseOffset", "(Ljava/lang/Class;)I"): return .arrayBase
+    case ("arrayIndexScale", "(Ljava/lang/Class;)I"): return .arrayScale
+    case ("park", "(ZJ)V"): return .park
+    default: break
+    }
+    for (suffix, d, type) in [
+        ("Int", "I", "i32"), ("Long", "J", "i64"), ("Reference", "Ljava/lang/Object;", "ptr"),
+    ] {
+        let load = "(Ljava/lang/Object;J)\(d)"
+        let store = "(Ljava/lang/Object;J\(d))V"
+        let update = "(Ljava/lang/Object;J\(d))\(d)"
+        switch (name, descriptor) {
+        case ("get\(suffix)", load): return .load(type: type, plain: true)
+        case ("get\(suffix)Volatile", load), ("get\(suffix)Acquire", load),
+            ("get\(suffix)Opaque", load):
+            return .load(type: type, plain: false)
+        case ("put\(suffix)", store): return .store(type: type, plain: true)
+        case ("put\(suffix)Volatile", store), ("put\(suffix)Release", store),
+            ("put\(suffix)Opaque", store):
+            return .store(type: type, plain: false)
+        case ("compareAndSet\(suffix)", "(Ljava/lang/Object;J\(d)\(d))Z"),
+            ("weakCompareAndSet\(suffix)", "(Ljava/lang/Object;J\(d)\(d))Z"):
+            return .compareAndSet(type: type)
+        case ("getAndSet\(suffix)", update): return .update(type: type, op: "xchg")
+        case ("getAndAdd\(suffix)", update) where type != "ptr":
+            return .update(type: type, op: "add")
+        case ("getAndBitwiseAnd\(suffix)", update) where type != "ptr":
+            return .update(type: type, op: "and")
+        case ("getAndBitwiseOr\(suffix)", update) where type != "ptr":
+            return .update(type: type, op: "or")
+        default: continue
+        }
+    }
+    return nil
+}
+
 // MARK: - Intrinsic table
 //
 // JDK methods the runtime implements itself (VM or platform services).
@@ -152,7 +258,9 @@ public func isIntrinsic(owner: String, name: String, descriptor: String, isStati
             ("stripIndent", "()Ljava/lang/String;"),
             ("translateEscapes", "()Ljava/lang/String;"),
             ("transform", "(Ljava/util/function/Function;)Ljava/lang/Object;"),
-            ("<init>", "([BB)V"),
+            ("<init>", "([BB)V"), ("<init>", "([C)V"), ("<init>", "([CII)V"),
+            ("toLowerCase", "(Ljava/util/Locale;)Ljava/lang/String;"),
+            ("toUpperCase", "(Ljava/util/Locale;)Ljava/lang/String;"),
             ("getChars", "(II[CI)V"),
             ("subSequence", "(II)Ljava/lang/CharSequence;"),
             ("lastIndexOf", "(Ljava/lang/String;I)I"),
@@ -432,6 +540,7 @@ public func isIntrinsic(owner: String, name: String, descriptor: String, isStati
     // Class tokens are runtime metadata, not compiled `java.lang.Class`.
     if !isStatic, owner == "java/lang/Class" {
         if name == "getComponentType", descriptor == "()Ljava/lang/Class;" { return true }
+        if name == "descriptorString", descriptor == "()Ljava/lang/String;" { return true }
         // Simple name of the class token. Not Class.forName and not a Class object.
         if name == "getSimpleName", descriptor == "()Ljava/lang/String;" { return true }
         // The receiver is a class token, not an object. Never vtable-dispatch it.
@@ -440,9 +549,7 @@ public func isIntrinsic(owner: String, name: String, descriptor: String, isStati
         if name == "isInstance", descriptor == "(Ljava/lang/Object;)Z" { return true }
         if name == "getClassLoader", descriptor == "()Ljava/lang/ClassLoader;" { return true }
         // Generic signatures need the reflection implementation, which is out
-        // of subset. HashMap.comparableClassFor calls this only past its
-        // String fast path, so reaching it at run time means unverified input
-        // and the runtime aborts loudly instead of miscompiling.
+        // of subset: the runtime aborts loudly instead of miscompiling.
         if name == "getGenericInterfaces", descriptor == "()[Ljava/lang/reflect/Type;" { return true }
         if name == "getDeclaredMethods", descriptor == "()[Ljava/lang/reflect/Method;" { return true }
         if name == "getDeclaredConstructors", descriptor == "()[Ljava/lang/reflect/Constructor;" {
@@ -547,15 +654,40 @@ public func isIntrinsic(owner: String, name: String, descriptor: String, isStati
             || name == "isVolatile" || name == "isTransient" || name == "isNative"
             || name == "isInterface" || name == "isAbstract" || name == "isStrict"
     }
-    // jdk.internal.misc.Unsafe has no usable instance in a closed image (the
-    // JVM bootstrap that sets theUnsafe never runs), and its methods are
-    // natives. The two uses the subset keeps are platform facts, not VM
-    // state: getUnsafe feeds only endianness checks, and isBigEndian answers
-    // from a byte-order probe. Any other Unsafe use fails loudly at its use
-    // site (null receiver) instead of miscompiling.
+    // jdk.internal.misc.Unsafe has no instance in a closed image: getUnsafe
+    // answers null and no operation reads its receiver. isBigEndian answers
+    // from a byte-order probe, and the operations in `unsafeOperation` compile
+    // to plain or atomic memory accesses. Any other Unsafe use is rejected.
     if !isStatic, owner == "jdk/internal/misc/Unsafe", name == "isBigEndian",
         descriptor == "()Z" {
         return true
+    }
+    if !isStatic, owner == unsafeOwner, unsafeOperation(name: name, descriptor: descriptor) != nil {
+        return true
+    }
+    // Per-thread probe that ConcurrentHashMap uses to spread its counters.
+    // The JDK keeps it in java.lang.Thread fields; the runtime owns Thread.
+    if isStatic, owner == "java/util/concurrent/ThreadLocalRandom" {
+        switch (name, descriptor) {
+        case ("getProbe", "()I"), ("localInit", "()V"), ("advanceProbe", "(I)I"): return true
+        default: break
+        }
+    }
+    if isComparableClassFor(owner: owner, name: name, descriptor: descriptor) { return true }
+    if isStatic, owner == lockSupportOwner {
+        return lockSupportFunction(name: name, descriptor: descriptor) != nil
+            || (name == "setCurrentBlocker" && descriptor == "(Ljava/lang/Object;)V")
+    }
+    if isStatic, owner == "java/lang/reflect/Array" {
+        switch (name, descriptor) {
+        case ("getLength", "(Ljava/lang/Object;)I"),
+            ("get", "(Ljava/lang/Object;I)Ljava/lang/Object;"),
+            ("set", "(Ljava/lang/Object;ILjava/lang/Object;)V"),
+            ("newInstance", "(Ljava/lang/Class;I)Ljava/lang/Object;"),
+            ("newInstance", "(Ljava/lang/Class;[I)Ljava/lang/Object;"):
+            return true
+        default: break
+        }
     }
     // StringUTF16 answers endianness from Unsafe in its <clinit>; the probe
     // below reports the platform fact so the class initializes correctly.
@@ -740,10 +872,6 @@ public func isIntrinsic(owner: String, name: String, descriptor: String, isStati
         // The closed image has one loader and eager init; both extras drop.
         if name == "forName",
             descriptor == "(Ljava/lang/String;ZLjava/lang/ClassLoader;)Ljava/lang/Class;" { return true }
-    }
-    if isStatic, owner == "java/lang/reflect/Array", name == "newInstance",
-        descriptor == "(Ljava/lang/Class;I)Ljava/lang/Object;" {
-        return true
     }
     if isStatic, owner == "java/lang/Integer", name == "valueOf", descriptor == "(I)Ljava/lang/Integer;" {
         return true
@@ -1012,7 +1140,7 @@ public func isIntrinsic(owner: String, name: String, descriptor: String, isStati
         return true
     }
     // A spin hint with no semantics: a no-op is exactly correct.
-    if isStatic, owner == "java/lang/Thread", name == "onSpinWait",
+    if isStatic, owner == "java/lang/Thread", name == "onSpinWait" || name == "yield",
         descriptor == "()V" {
         return true
     }
