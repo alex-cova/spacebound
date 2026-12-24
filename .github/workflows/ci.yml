@@ -34,4 +34,5 @@ jobs:
           java -version
           ls "$JAVA_HOME/jmods/java.base.jmod"
       - name: Build, test, and compare with the JVM
-        run: SPACEBOUND_JDK27_HOME="$JAVA_HOME_27_ARM64" scripts/ci.sh
+        # :? fails the job if the variable is missing, so phase 5 is never skipped here.
+        run: SPACEBOUND_JDK27_HOME="${JAVA_HOME_27_AARCH64:?}" scripts/ci.sh
