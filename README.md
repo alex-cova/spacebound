@@ -127,7 +127,11 @@ JAR / .class files
 
 Working today: `int`/`long`/`float`/`double` arithmetic (wrapping, `/ by zero` → `ArithmeticException`), locals, branches, loops, `tableswitch`/`lookupswitch`, cross-class static calls, static fields with lazy `<clinit>` guards, objects, strings, arrays, exceptions, lambdas via `LambdaMetafactory.metafactory`, `multianewarray`, and `typeSwitch` lowering. Threads (`start`/`join`, TLS identity, worker-throw containment, interruption, `wait`/`notify`), `synchronized` blocks and methods over reentrant runtime monitors, `AtomicInteger`/`AtomicLong`/`AtomicReference` CAS, records (including record patterns in `switch`), sealed classes, thread-safe `String.intern`, and loopback TCP (`ServerSocket`/`Socket`) also work; see the expansion evidence under [`docs/audit/beta/`](docs/audit/beta/). No GC: allocation never frees.
 
-Out of scope (each fails the build with a precise diagnostic): reflection, runtime class loading, `LambdaMetafactory.altMetafactory`, method-handle `invoke`/`invokeExact`, `Object.clone`, and unadmitted JDK classes.
+Closed-image reflection works with `--reflection=full`. Members the image has no metadata for (modules, resources, generic signatures, …) abort at run time naming the method.
+
+Known wrong output: `java.util.stream` operations run on an empty stream whatever the source holds, so streams over nonempty sources silently lose their elements. The [v9 contract](docs/beta-subset-v9.md) lists this and the other divergences.
+
+Out of scope (each fails the build with a precise diagnostic): runtime class loading, `LambdaMetafactory.altMetafactory`, method-handle `invoke`/`invokeExact`, `Object.clone`, and unadmitted JDK classes.
 
 ## Project layout
 
