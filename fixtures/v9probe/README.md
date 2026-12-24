@@ -15,9 +15,11 @@ are not the files the freeze ran.
 
 - `logging-api/` holds signatures only, so `LogProbe` compiles without the
   commons-logging jar. Those classes are never passed to Spacebound.
-- `StmProbe` and `CofProbe` only use empty sources. Streams over nonempty
-  sources drop their elements (a documented divergence), and these probes do
-  not pin that behavior.
+- `StmProbe` and `CofProbe` only use empty sources, because v9 dropped the
+  elements of any other. `scripts/check-streams.sh` covers nonempty streams.
+- `StmProbe` has no `StreamSupport.stream` row. v9 accepted that call but
+  always gave an empty stream; it is now a build error
+  ([proposed v10](../../docs/beta-subset-v10.md)).
 - `Collector.of` is covered through the varargs overload that takes a
-  finisher. The no-array and `Set` descriptors the compiler also accepts are
-  not public JDK methods, so Java source cannot call them.
+  finisher. The no-array and `Set` descriptors that v9 also accepted are not
+  public JDK methods, and are now rejected.

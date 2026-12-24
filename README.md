@@ -129,7 +129,7 @@ Working today: `int`/`long`/`float`/`double` arithmetic (wrapping, `/ by zero` â
 
 Closed-image reflection works with `--reflection=full`. Members the image has no metadata for (modules, resources, generic signatures, â€¦) abort at run time naming the method.
 
-Known wrong output: `java.util.stream` operations run on an empty stream whatever the source holds, so streams over nonempty sources silently lose their elements. The [v9 contract](docs/beta-subset-v9.md) lists this and the other divergences.
+`java.util.stream` runs a fixed set of operations with the JVM's results; every other stream call is a build error. The [proposed v10 contract](docs/beta-subset-v10.md) lists them. The [v9 contract](docs/beta-subset-v9.md) lists the other divergences.
 
 Out of scope (each fails the build with a precise diagnostic): runtime class loading, `LambdaMetafactory.altMetafactory`, method-handle `invoke`/`invokeExact`, `Object.clone`, and unadmitted JDK classes.
 
@@ -165,6 +165,7 @@ scripts/check-phase9.sh    # admitted OpenJDK classes (needs jmods)
 scripts/check-reflection.sh # --reflection=full parity
 scripts/check-fwprobe.sh   # DI, proxy, and annotation patterns
 scripts/check-v9.sh        # the probes behind the v9 contract
+scripts/check-streams.sh   # java.util.stream parity and rejections (needs jmods)
 ```
 
 Parity scripts compile each fixture with both `java` and Spacebound and diff stdout, stderr, and exit status byte-for-byte. A few cases check a native-only expectation instead, where the contract documents a divergence.
