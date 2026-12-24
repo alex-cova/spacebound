@@ -118,10 +118,17 @@ func implementsComparableOfItself(_ classFile: ClassFile) -> Bool {
     return signature.contains("Ljava/lang/Comparable<L\(classFile.thisClass);>;")
 }
 
+/// Initializers that only read a system property no native image can be
+/// given. Their body only stores the `false` the JVM computes without it.
+func isDefaultedInitializer(owner: String, name: String) -> Bool {
+    name == "<clinit>" && owner == "java/util/Arrays$LegacyMergeSort"
+}
+
 /// True for JDK methods that have a body in the class file but run as a
 /// runtime hook, so nothing their body names is needed.
 public func isHookedJDKBody(owner: String, name: String, descriptor: String) -> Bool {
     isComparableClassFor(owner: owner, name: name, descriptor: descriptor)
+        || isDefaultedInitializer(owner: owner, name: name)
         || (owner == lockSupportOwner || owner == "java/util/concurrent/ThreadLocalRandom")
             && isIntrinsic(owner: owner, name: name, descriptor: descriptor, isStatic: true)
 }

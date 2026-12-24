@@ -159,11 +159,12 @@ public final class JmodClassIndex {
     private let archive: Archive
     private let entries: [String: Entry]
 
-    /// Indexes `java.base` of the JDK at `javaHome`.
-    public init(javaHome: String) throws {
-        let url = URL(fileURLWithPath: javaHome).appendingPathComponent(JmodLoader.relativeJmod)
+    /// Indexes one module of the JDK at `javaHome`.
+    public init(javaHome: String, module: String = "java.base") throws {
+        let relative = "jmods/\(module).jmod"
+        let url = URL(fileURLWithPath: javaHome).appendingPathComponent(relative)
         guard FileManager.default.fileExists(atPath: url.path) else {
-            throw JmodError.missingJmod(JmodLoader.relativeJmod)
+            throw JmodError.missingJmod(relative)
         }
         let raw: Data
         do {

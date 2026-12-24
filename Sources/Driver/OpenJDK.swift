@@ -110,17 +110,68 @@ public let defaultBuildJDKAdmits: [String] = {
     return arrayList + collections + collectionsShells + lang
 }()
 
+/// Outer names of `java.desktop` classes loaded the same way as
+/// `onDemandJDKClasses`. Bean property editors need no other part of it.
+let onDemandDesktopClasses: Set<String> = [
+    "java/beans/PropertyChangeEvent",
+    "java/beans/PropertyChangeListener",
+    "java/beans/PropertyEditor",
+    "java/beans/PropertyEditorSupport",
+]
+
 /// Outer names of OpenJDK classes that a default build loads, with their
 /// nested classes, when reachable code first names one. Unlike the slice
 /// above they cost nothing in a program that does not use them.
 let onDemandJDKClasses: Set<String> = [
+    "java/lang/IllegalCallerException",
     "java/lang/IllegalMonitorStateException",
+    "java/lang/IncompatibleClassChangeError",
+    "java/lang/NoSuchFieldException",
+    "java/lang/annotation/Annotation",
+    "java/lang/annotation/Documented",
+    "java/lang/annotation/ElementType",
+    "java/lang/annotation/Inherited",
+    "java/lang/annotation/Repeatable",
+    "java/lang/annotation/Retention",
+    "java/lang/annotation/RetentionPolicy",
+    "java/lang/annotation/Target",
+    "java/lang/reflect/AnnotatedElement",
+    "java/lang/reflect/GenericArrayType",
+    "java/lang/reflect/GenericDeclaration",
+    "java/lang/reflect/InvocationHandler",
+    "java/lang/reflect/Member",
+    "java/lang/reflect/TypeVariable",
+    "java/lang/reflect/UndeclaredThrowableException",
+    "java/lang/reflect/WildcardType",
+    "java/util/AbstractList",
     "java/util/AbstractMap",
     "java/util/AbstractQueue",
+    "java/util/AbstractSequentialList",
     "java/util/ArrayDeque",
+    "java/util/ArrayList",
+    "java/util/Arrays",
+    "java/util/Collections",
+    "java/util/ComparableTimSort",
+    "java/util/Comparators",
     "java/util/Deque",
+    "java/util/Enumeration",
+    "java/util/HashMap",
+    "java/util/Hashtable",
+    "java/util/IdentityHashMap",
+    "java/util/ImmutableCollections",
+    "java/util/LinkedHashMap",
+    "java/util/LinkedList",
+    "java/util/NavigableMap",
+    "java/util/NavigableSet",
     "java/util/Queue",
+    "java/util/SortedMap",
+    "java/util/SortedSet",
+    "java/util/Spliterator",
+    "java/util/Spliterators",
     "java/util/StringJoiner",
+    "java/util/TimSort",
+    "java/util/TreeMap",
+    "java/util/TreeSet",
     "java/util/concurrent/ConcurrentHashMap",
     "java/util/concurrent/ConcurrentMap",
     "java/util/concurrent/CopyOnWriteArrayList",
@@ -141,7 +192,7 @@ let onDemandJDKClasses: Set<String> = [
 final class OnDemandJDKCatalog: @unchecked Sendable {
     private let javaHome: String
     private let lock = NSLock()
-    private var index: JmodClassIndex?
+    private var indexes: [String: JmodClassIndex] = [:]
     private var cache: [String: ClassFile] = [:]
 
     init(javaHome: String) {
@@ -149,12 +200,19 @@ final class OnDemandJDKCatalog: @unchecked Sendable {
     }
 
     func load(binary name: String) throws -> ClassFile? {
-        let outer = name.prefix { $0 != "$" }
-        guard onDemandJDKClasses.contains(String(outer)) else { return nil }
+        let outer = String(name.prefix { $0 != "$" })
+        let module: String
+        if onDemandJDKClasses.contains(outer) {
+            module = "java.base"
+        } else if onDemandDesktopClasses.contains(outer) {
+            module = "java.desktop"
+        } else {
+            return nil
+        }
         return try lock.withLock {
             if let cached = cache[name] { return cached }
-            let index = try self.index ?? JmodClassIndex(javaHome: javaHome)
-            self.index = index
+            let index = try indexes[module] ?? JmodClassIndex(javaHome: javaHome, module: module)
+            indexes[module] = index
             guard let item = try index.read(name) else { return nil }
             let parsed = try ClassFile.parse(item.data, source: item.entry)
             cache[name] = parsed

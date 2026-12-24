@@ -2447,6 +2447,12 @@ struct MethodEmitter {
             emit("  store i64 \(v), ptr %l\(i)")
         }
 
+        if insn.opcode != .return_,
+            isDefaultedInitializer(owner: classFile.thisClass, name: method.name)
+        {
+            guard insn.opcode == .putstatic else { return }
+            emit("  store i64 0, ptr \(slot(depth - 1))")
+        }
         if try emitMissingClass(insn: insn, depth: &depth) {
             frame.stack = Array(frame.stack.prefix(depth))
             return
@@ -4656,6 +4662,15 @@ struct MethodEmitter {
             let recv = fresh("%en")
             emit("  \(recv) = inttoptr i64 \(rawRecv) to ptr")
             emit("  call void @spacebound_enum_init(ptr \(recv), ptr \(nm), i32 \(ord))")
+            return
+        }
+        if classFile.thisClass == "java/util/TreeMap", owner == "java/io/ObjectInputStream" {
+            // Building a tree from a serialized stream. The code shares a
+            // method with the copy constructor, and only deserialization,
+            // which has no runtime, passes a stream.
+            for _ in parsed.parameters { _ = try popSlot(depth: &depth) }
+            _ = try popSlot(depth: &depth)
+            emitUnimplementedJDKTrap("\(dotted(owner)).\(name)", depth: &depth, offset: insn.offset)
             return
         }
         let kind: InvokeKind
