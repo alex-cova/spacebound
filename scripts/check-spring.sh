@@ -43,6 +43,16 @@ check() { # name main-class [build flags...]
 MAINS="ReflectArrays ConcurrentMaps Locks PropertyEditors CollectionViews CauseChain"
 for main in $MAINS; do check "$main" "$main"; done
 check MissingClasses MissingClasses --missing-classes=runtime
+# Full reflection compiles every class in the inputs, but not every method of
+# the JDK classes they use.
+ALL=$OUT
+for main in ConcurrentMaps CollectionViews; do
+  OUT=$FIX/build/$main
+  mkdir -p "$OUT"
+  javac --release 17 -d "$OUT" "$FIX/src/$main.java"
+  check "$main-reflection" "$main" --reflection=full
+done
+OUT=$ALL
 
 # Without the option a class that nothing provides still fails the build.
 if "$SPACEBOUND" build -o "$NATIVE_OUT/missing-error" --main-class MissingClasses --jdk "$JAVA_HOME" \

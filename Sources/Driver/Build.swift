@@ -311,6 +311,16 @@ private func buildExecutable(_ request: BuildRequest) throws {
         }
         syncUniverseAfterReachability(universe: &universe, classes: workingClasses)
     }
+    // Classes the JDK catalog supplied count as admitted, like the rest of
+    // the JDK: full reflection must not root all of their methods.
+    func pinOnDemandClasses() {
+        guard jdkCatalog != nil else { return }
+        syncUniverseAfterReachability(universe: &universe, classes: workingClasses)
+        for (name, classFile) in universe.app where name.hasPrefix("java/") || name.hasPrefix("jdk/") {
+            universe.jdkPinned[name] = classFile
+        }
+    }
+    pinOnDemandClasses()
     let baseMethods = reachability.methods
     var reflectOmitted: [MethodRef] = []
     if request.reflection == .full {
@@ -344,11 +354,7 @@ private func buildExecutable(_ request: BuildRequest) throws {
         reachability.dynamicSites.formUnion(extra.dynamicSites)
     }
     syncUniverseAfterReachability(universe: &universe, classes: workingClasses)
-    if jdkCatalog != nil {
-        for (name, classFile) in universe.app where name.hasPrefix("java/") || name.hasPrefix("jdk/") {
-            universe.jdkPinned[name] = classFile
-        }
-    }
+    pinOnDemandClasses()
     // Admitted JDK classes with assert statements compile asserts as disabled
     // (`-ea` is never honored, matching the JVM default). Membership needs
     // no reachability condition: classes with no compiled bodies emit
