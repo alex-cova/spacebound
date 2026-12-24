@@ -1385,7 +1385,7 @@ private struct ModuleGen {
         emit("%sb_reflect_field_t = type { ptr, ptr, i8, i32, i32, ptr }")
         emit("%sb_reflect_anno_member_t = type { ptr, i8, ptr, i64 }")
         emit("%sb_reflect_anno_t = type { i8, ptr, ptr, ptr, ptr, i32 }")
-        emit("%spacebound_class_t = type { ptr, ptr, ptr, i32, ptr }")
+        emit("%spacebound_class_t = type { ptr, ptr, ptr, ptr, i32, ptr }")
         emit("@spacebound_gc_stop = external global i32")
         emit("declare void @spacebound_gc_poll()")
         emit("declare void @spacebound_gc_register_statics(ptr, i32)")
@@ -1460,7 +1460,7 @@ private struct ModuleGen {
             : "ptr @\(mangleVtable(className: cls))"
         let refsRef = emitReferenceMap(
             referenceOffsets(of: cls, hierarchy: context.hierarchy), className: cls)
-        emit("@\(mangleClassMeta(className: cls)) = global %spacebound_class_t { ptr \(constPtr(nameLabel, nameLen)), \(superRef), \(vtableRef), i32 \(entries.count), \(refsRef) }")
+        emit("@\(mangleClassMeta(className: cls)) = global %spacebound_class_t { ptr @spacebound_Class_class, ptr \(constPtr(nameLabel, nameLen)), \(superRef), \(vtableRef), i32 \(entries.count), \(refsRef) }")
     }
 
     /// Where instances hold references, for the collector: a count, then
@@ -1653,7 +1653,7 @@ private struct ModuleGen {
             }
             let refsRef = emitReferenceMap(captures.map { 8 + 8 * $0.offset }, className: lam.className)
             emit(
-                "@\(meta) = global %spacebound_class_t { ptr \(constPtr(nameLabel, bytes.count + 1)), ptr @spacebound_Object_class, \(vtableRef), i32 \(entries.count), \(refsRef) }"
+                "@\(meta) = global %spacebound_class_t { ptr @spacebound_Class_class, ptr \(constPtr(nameLabel, bytes.count + 1)), ptr @spacebound_Object_class, \(vtableRef), i32 \(entries.count), \(refsRef) }"
             )
             if lam.captureCount == 0 {
                 emit("@\(mangleLambdaSingleton(className: lam.className)) = global ptr null")
@@ -4992,7 +4992,7 @@ private struct MethodEmitter {
         let vt = fresh("%vt")
         emit("  \(vt) = load ptr, ptr \(recv)")
         let vtable = fresh("%vtable")
-        emit("  \(vtable) = getelementptr %spacebound_class_t, ptr \(vt), i32 0, i32 2")
+        emit("  \(vtable) = getelementptr %spacebound_class_t, ptr \(vt), i32 0, i32 3")
         let vtp = fresh("%vtp")
         emit("  \(vtp) = load ptr, ptr \(vtable)")
         let slotp = fresh("%slot")
@@ -5182,7 +5182,7 @@ private struct MethodEmitter {
             let vt = fresh("%vt")
             emit("  \(vt) = load ptr, ptr \(recv)")
             let vtable = fresh("%vtable")
-            emit("  \(vtable) = getelementptr %spacebound_class_t, ptr \(vt), i32 0, i32 2")
+            emit("  \(vtable) = getelementptr %spacebound_class_t, ptr \(vt), i32 0, i32 3")
             let vtp = fresh("%vtp")
             emit("  \(vtp) = load ptr, ptr \(vtable)")
             // Builtin receivers (Object, exceptions) have a null vtable.
@@ -5421,7 +5421,7 @@ private struct MethodEmitter {
         let d = fresh("%d")
         emit("  \(d) = load ptr, ptr \(receiver)")
         let vt = fresh("%vt")
-        emit("  \(vt) = getelementptr %spacebound_class_t, ptr \(d), i32 0, i32 2")
+        emit("  \(vt) = getelementptr %spacebound_class_t, ptr \(d), i32 0, i32 3")
         let vtp = fresh("%vtp")
         emit("  \(vtp) = load ptr, ptr \(vt)")
         let noVt = fresh("%novt")
@@ -11974,7 +11974,7 @@ private struct MethodEmitter {
         let vt = ir.fresh("%vt")
         ir.emit("  \(vt) = load ptr, ptr \(receiver)")
         let vtable = ir.fresh("%vtable")
-        ir.emit("  \(vtable) = getelementptr %spacebound_class_t, ptr \(vt), i32 0, i32 2")
+        ir.emit("  \(vtable) = getelementptr %spacebound_class_t, ptr \(vt), i32 0, i32 3")
         let vtp = ir.fresh("%vtp")
         ir.emit("  \(vtp) = load ptr, ptr \(vtable)")
         let slotp = ir.fresh("%slot")
@@ -12932,7 +12932,7 @@ extension ModuleGen {
             out.append("\(tag)Vt:")
             out.append("  %\(tag)vt = load ptr, ptr %obj")
             out.append(
-                "  %\(tag)vtable = getelementptr %spacebound_class_t, ptr %\(tag)vt, i32 0, i32 2"
+                "  %\(tag)vtable = getelementptr %spacebound_class_t, ptr %\(tag)vt, i32 0, i32 3"
             )
             out.append("  %\(tag)vtp = load ptr, ptr %\(tag)vtable")
             out.append("  %\(tag)slotp = getelementptr ptr, ptr %\(tag)vtp, i32 \(slot)")

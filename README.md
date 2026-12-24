@@ -179,6 +179,7 @@ scripts/check-fwprobe.sh   # DI, proxy, and annotation patterns
 scripts/check-v9.sh        # the probes behind the v9 contract
 scripts/check-gc.sh        # collector unit test, fixtures under forced collection
 scripts/check-enums.sh     # enums with the default JDK classes
+scripts/check-classes.sh   # Class objects used as ordinary objects
 scripts/check-streams.sh   # java.util.stream parity and rejections (needs jmods)
 scripts/check-opt-levels.sh # all JVM parity scripts at -O0 and -O2, compared
 ```
