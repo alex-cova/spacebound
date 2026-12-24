@@ -972,6 +972,20 @@ private struct ModuleGen {
         emit("declare ptr @spacebound_stream_filter_empty(ptr, ptr)")
         emit("declare ptr @spacebound_stream_map_empty(ptr, ptr)")
         emit("declare ptr @spacebound_stream_to_list(ptr)")
+        emit("declare ptr @spacebound_stream_skip(ptr, i64)")
+        emit("declare ptr @spacebound_stream_distinct(ptr)")
+        emit("declare ptr @spacebound_stream_flat_map(ptr, ptr)")
+        emit("declare i32 @spacebound_stream_any_match(ptr, ptr)")
+        emit("declare i32 @spacebound_stream_all_match(ptr, ptr)")
+        emit("declare ptr @spacebound_stream_find_first(ptr)")
+        emit("declare ptr @spacebound_stream_collect(ptr, ptr, i32, i32)")
+        emit("declare ptr @spacebound_collector_of(ptr, ptr, ptr, ptr, ptr, i32, i32)")
+        emit("declare ptr @spacebound_collector_of4(ptr, ptr, ptr, ptr)")
+        emit("declare ptr @spacebound_stream_support_stream(ptr)")
+        emit("declare ptr @spacebound_collectors_to_list()")
+        emit("declare ptr @spacebound_collectors_to_set()")
+        emit("declare ptr @spacebound_collectors_joining(ptr)")
+        emit("declare ptr @spacebound_collectors_to_collection(ptr)")
         emit("declare ptr @spacebound_arrays_stream(ptr)")
         emit("declare ptr @spacebound_string_format0(ptr, ptr)")
         emit("declare ptr @spacebound_new_array(i32, i32)")
@@ -1038,6 +1052,10 @@ private struct ModuleGen {
         emit("declare i32 @spacebound_method_get_parameter_count(ptr)")
         emit("declare i32 @spacebound_method_is_bridge(ptr)")
         emit("declare i32 @spacebound_method_is_synthetic(ptr)")
+        emit("declare i32 @spacebound_method_is_default(ptr)")
+        emit("declare i32 @spacebound_method_equals(ptr, ptr)")
+        emit("declare i32 @spacebound_method_hash(ptr)")
+        emit("declare ptr @spacebound_method_to_string(ptr)")
         emit("declare ptr @spacebound_ctor_get_name(ptr)")
         emit("declare ptr @spacebound_ctor_get_declaring_class(ptr)")
         emit("declare i32 @spacebound_ctor_get_modifiers(ptr)")
@@ -5462,6 +5480,9 @@ private struct MethodEmitter {
                 elemMeta = builtin
             } else if name == "java/nio/file/attribute/FileAttribute" || name == "java/nio/file/OpenOption" {
                 elemMeta = "@spacebound_Object_class"
+            } else if name == "java/util/stream/Collector$Characteristics" {
+                // Stand-in enum: characteristics ride along unread.
+                elemMeta = "@spacebound_Object_class"
             } else if context.hierarchy.isLoaded(name) {
                 elemMeta = "@\(mangleClassMeta(className: name))"
                 if name != classFile.thisClass {
@@ -9161,6 +9182,180 @@ private struct MethodEmitter {
             let recv = try popReceiverNonNull(depth: &depth, offset: insn.offset)
             let r = fresh("%stl")
             emit("  \(r) = call ptr @spacebound_stream_to_list(ptr \(recv))")
+            pushPtr(r, depth: &depth)
+            emitPendingCheck(at: insn.offset)
+            return
+        }
+        // Empty-model stream ops: intermediates pass the token through,
+        // terminals answer the empty result.
+        if insn.opcode != .invokestatic, owner == "java/util/stream/Stream", name == "skip",
+            descriptor == "(J)Ljava/util/stream/Stream;"
+        {
+            let n = try popLongSlot(depth: &depth)
+            let recv = try popReceiverNonNull(depth: &depth, offset: insn.offset)
+            let r = fresh("%skp")
+            emit("  \(r) = call ptr @spacebound_stream_skip(ptr \(recv), i64 \(n))")
+            pushPtr(r, depth: &depth)
+            emitPendingCheck(at: insn.offset)
+            return
+        }
+        if insn.opcode != .invokestatic, owner == "java/util/stream/Stream", name == "distinct",
+            descriptor == "()Ljava/util/stream/Stream;"
+        {
+            let recv = try popReceiverNonNull(depth: &depth, offset: insn.offset)
+            let r = fresh("%dst")
+            emit("  \(r) = call ptr @spacebound_stream_distinct(ptr \(recv))")
+            pushPtr(r, depth: &depth)
+            emitPendingCheck(at: insn.offset)
+            return
+        }
+        if insn.opcode != .invokestatic, owner == "java/util/stream/Stream", name == "flatMap",
+            descriptor == "(Ljava/util/function/Function;)Ljava/util/stream/Stream;"
+        {
+            let fn = try popRefSlot(depth: &depth)
+            let recv = try popReceiverNonNull(depth: &depth, offset: insn.offset)
+            let r = fresh("%sfm")
+            emit("  \(r) = call ptr @spacebound_stream_flat_map(ptr \(recv), ptr \(fn))")
+            pushPtr(r, depth: &depth)
+            emitPendingCheck(at: insn.offset)
+            return
+        }
+        if insn.opcode != .invokestatic, owner == "java/util/stream/Stream",
+            (name == "anyMatch" || name == "allMatch"),
+            descriptor == "(Ljava/util/function/Predicate;)Z"
+        {
+            let pred = try popRefSlot(depth: &depth)
+            let recv = try popReceiverNonNull(depth: &depth, offset: insn.offset)
+            let fn = name == "anyMatch" ? "spacebound_stream_any_match" : "spacebound_stream_all_match"
+            let r = fresh("%smt")
+            emit("  \(r) = call i32 @\(fn)(ptr \(recv), ptr \(pred))")
+            pushIntValue(r, depth: &depth)
+            emitPendingCheck(at: insn.offset)
+            return
+        }
+        if insn.opcode != .invokestatic, owner == "java/util/stream/Stream", name == "findFirst",
+            descriptor == "()Ljava/util/Optional;"
+        {
+            let recv = try popReceiverNonNull(depth: &depth, offset: insn.offset)
+            let r = fresh("%sff")
+            emit("  \(r) = call ptr @spacebound_stream_find_first(ptr \(recv))")
+            pushPtr(r, depth: &depth)
+            emitPendingCheck(at: insn.offset)
+            return
+        }
+        if insn.opcode != .invokestatic, owner == "java/util/stream/Stream", name == "collect",
+            descriptor == "(Ljava/util/stream/Collector;)Ljava/lang/Object;"
+        {
+            let collector = try popRefSlot(depth: &depth)
+            let recv = try popReceiverNonNull(depth: &depth, offset: insn.offset)
+            let getSlot = vtableIndex(of: "get", descriptor: "()Ljava/lang/Object;", in: context) ?? -1
+            let applySlot = vtableIndex(of: "apply", descriptor: "(Ljava/lang/Object;)Ljava/lang/Object;", in: context) ?? -1
+            let r = fresh("%sct")
+            emit("  \(r) = call ptr @spacebound_stream_collect(ptr \(recv), ptr \(collector), i32 \(getSlot), i32 \(applySlot))")
+            pushPtr(r, depth: &depth)
+            emitPendingCheck(at: insn.offset)
+            return
+        }
+        if insn.opcode == .invokestatic, owner == "java/util/stream/Stream", name == "empty",
+            descriptor == "()Ljava/util/stream/Stream;"
+        {
+            let r = fresh("%see")
+            emit("  \(r) = call ptr @spacebound_empty_stream_ref()")
+            pushPtr(r, depth: &depth)
+            emitPendingCheck(at: insn.offset)
+            return
+        }
+        if insn.opcode == .invokestatic, owner == "java/util/stream/Stream", name == "of",
+            descriptor == "(Ljava/lang/Object;)Ljava/util/stream/Stream;"
+                || descriptor == "([Ljava/lang/Object;)Ljava/util/stream/Stream;"
+        {
+            _ = try popRefSlot(depth: &depth)
+            let r = fresh("%sof")
+            emit("  \(r) = call ptr @spacebound_empty_stream_ref()")
+            pushPtr(r, depth: &depth)
+            emitPendingCheck(at: insn.offset)
+            return
+        }
+        if insn.opcode == .invokestatic, owner == "java/util/stream/StreamSupport", name == "stream",
+            descriptor == "(Ljava/util/Spliterator;Z)Ljava/util/stream/Stream;"
+        {
+            _ = try popIntSlot(depth: &depth)
+            let split = try popRefSlot(depth: &depth)
+            let r = fresh("%sss")
+            emit("  \(r) = call ptr @spacebound_stream_support_stream(ptr \(split))")
+            pushPtr(r, depth: &depth)
+            emitPendingCheck(at: insn.offset)
+            return
+        }
+        if insn.opcode == .invokestatic, owner == "java/util/stream/Collectors", name == "toList",
+            descriptor == "()Ljava/util/stream/Collector;"
+        {
+            let r = fresh("%ctl")
+            emit("  \(r) = call ptr @spacebound_collectors_to_list()")
+            pushPtr(r, depth: &depth)
+            emitPendingCheck(at: insn.offset)
+            return
+        }
+        if insn.opcode == .invokestatic, owner == "java/util/stream/Collectors", name == "toSet",
+            descriptor == "()Ljava/util/stream/Collector;"
+        {
+            let r = fresh("%cts")
+            emit("  \(r) = call ptr @spacebound_collectors_to_set()")
+            pushPtr(r, depth: &depth)
+            emitPendingCheck(at: insn.offset)
+            return
+        }
+        if insn.opcode == .invokestatic, owner == "java/util/stream/Collectors", name == "joining",
+            descriptor == "()Ljava/util/stream/Collector;"
+                || descriptor == "(Ljava/lang/CharSequence;)Ljava/util/stream/Collector;"
+        {
+            let delim = descriptor == "()Ljava/util/stream/Collector;" ? "null" : try popRefSlot(depth: &depth)
+            let r = fresh("%ctj")
+            emit("  \(r) = call ptr @spacebound_collectors_joining(ptr \(delim))")
+            pushPtr(r, depth: &depth)
+            emitPendingCheck(at: insn.offset)
+            return
+        }
+        if insn.opcode == .invokestatic, owner == "java/util/stream/Collectors", name == "toCollection",
+            descriptor == "(Ljava/util/function/Supplier;)Ljava/util/stream/Collector;"
+        {
+            let sup = try popRefSlot(depth: &depth)
+            let r = fresh("%ctc")
+            emit("  \(r) = call ptr @spacebound_collectors_to_collection(ptr \(sup))")
+            pushPtr(r, depth: &depth)
+            emitPendingCheck(at: insn.offset)
+            return
+        }
+        // General Collector factory (interface static). Accumulator and
+        // combiner never fire on an empty stream; the recorded supplier
+        // plus finisher drive the collect answer exactly, with
+        // IDENTITY_FINISH short-circuiting the finisher like the JDK.
+        if insn.opcode == .invokestatic, owner == "java/util/stream/Collector", name == "of",
+            descriptor == "(Ljava/util/function/Supplier;Ljava/util/function/BiConsumer;Ljava/util/function/BinaryOperator;Ljava/util/function/Function;)Ljava/util/stream/Collector;"
+        {
+            let fin = try popRefSlot(depth: &depth)
+            let comb = try popRefSlot(depth: &depth)
+            let acc = try popRefSlot(depth: &depth)
+            let sup = try popRefSlot(depth: &depth)
+            let r = fresh("%cof")
+            emit("  \(r) = call ptr @spacebound_collector_of4(ptr \(sup), ptr \(acc), ptr \(comb), ptr \(fin))")
+            pushPtr(r, depth: &depth)
+            emitPendingCheck(at: insn.offset)
+            return
+        }
+        if insn.opcode == .invokestatic, owner == "java/util/stream/Collector", name == "of",
+            descriptor == "(Ljava/util/function/Supplier;Ljava/util/function/BiConsumer;Ljava/util/function/BinaryOperator;Ljava/util/function/Function;[Ljava/util/stream/Collector$Characteristics;)Ljava/util/stream/Collector;"
+                || descriptor == "(Ljava/util/function/Supplier;Ljava/util/function/BiConsumer;Ljava/util/function/BinaryOperator;Ljava/util/function/Function;Ljava/util/Set;)Ljava/util/stream/Collector;"
+        {
+            let isSet = descriptor.hasSuffix("Ljava/util/Set;)Ljava/util/stream/Collector;") ? 1 : 0
+            let chars = try popRefSlot(depth: &depth)
+            let fin = try popRefSlot(depth: &depth)
+            let comb = try popRefSlot(depth: &depth)
+            let acc = try popRefSlot(depth: &depth)
+            let sup = try popRefSlot(depth: &depth)
+            let containsSlot = vtableIndex(of: "contains", descriptor: "(Ljava/lang/Object;)Z", in: context) ?? -1
+            let r = fresh("%cof")
+            emit("  \(r) = call ptr @spacebound_collector_of(ptr \(sup), ptr \(acc), ptr \(comb), ptr \(fin), ptr \(chars), i32 \(isSet), i32 \(containsSlot))")
             pushPtr(r, depth: &depth)
             emitPendingCheck(at: insn.offset)
             return

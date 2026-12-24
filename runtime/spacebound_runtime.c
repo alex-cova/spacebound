@@ -113,6 +113,10 @@ spacebound_class_t spacebound_Locale_Category_class = {
 spacebound_class_t spacebound_Boolean_class = {"java/lang/Boolean", &spacebound_Object_class, NULL, 0};
 spacebound_class_t spacebound_Log_class = {
     "org/apache/commons/logging/Log", &spacebound_Object_class, NULL, 0};
+spacebound_class_t spacebound_Collector_class = {
+    "java/util/stream/Collector", &spacebound_Object_class, NULL, 0};
+spacebound_class_t spacebound_Collector_Characteristics_class = {
+    "java/util/stream/Collector$Characteristics", &spacebound_Enum_class, NULL, 0};
 spacebound_class_t spacebound_DynamicProxy_class = {
     "spacebound/internal/DynamicProxy", &spacebound_Object_class, NULL, 0};
 
@@ -289,6 +293,8 @@ __attribute__((constructor)) static void register_builtins(void) {
     register_builtin(&spacebound_Locale_Category_class);
     register_builtin(&spacebound_Boolean_class);
     register_builtin(&spacebound_Log_class);
+    register_builtin(&spacebound_Collector_class);
+    register_builtin(&spacebound_Collector_Characteristics_class);
     register_builtin(&spacebound_DynamicProxy_class);
     register_builtin(&spacebound_MatchException_class);
     register_builtin(&spacebound_IOException_class);
@@ -3779,6 +3785,100 @@ void *spacebound_arrays_stream(void *array) {
     return spacebound_empty_stream_ref();
 }
 
+// The closed-image stream is always the empty token: sources produce it,
+// intermediate ops pass it through, terminals answer the empty result.
+void *spacebound_stream_skip(void *stream, long long n) {
+    (void)n;
+    if (!stream) {
+        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
+        return NULL;
+    }
+    return stream;
+}
+
+void *spacebound_stream_distinct(void *stream) {
+    if (!stream) {
+        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
+        return NULL;
+    }
+    return stream;
+}
+
+void *spacebound_stream_flat_map(void *stream, void *function) {
+    (void)function;
+    if (!stream) {
+        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
+        return NULL;
+    }
+    return stream;
+}
+
+int spacebound_stream_any_match(void *stream, void *predicate) {
+    if (!stream || !predicate) {
+        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
+        return 0;
+    }
+    return 0;
+}
+
+int spacebound_stream_all_match(void *stream, void *predicate) {
+    if (!stream || !predicate) {
+        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
+        return 0;
+    }
+    return 1;
+}
+
+void *spacebound_stream_find_first(void *stream) {
+    if (!stream) {
+        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
+        return NULL;
+    }
+    return spacebound_optional_empty_ref();
+}
+
+void *spacebound_stream_support_stream(void *spliterator) {
+    if (!spliterator) {
+        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
+        return NULL;
+    }
+    return spacebound_empty_stream_ref();
+}
+
+typedef struct {
+    spacebound_class_t *cls;
+    int kind; // 0 toList, 1 toSet, 2 joining, 3 toCollection, 4 Collector.of
+    void *arg; // delimiter (joining), supplier (toCollection/of)
+    void *arg2; // finisher (of)
+    int identity_finish; // Collector.of with IDENTITY_FINISH
+} spacebound_collector_t;
+
+static void *collector_new(int kind, void *arg) {
+    spacebound_collector_t *c = spacebound_alloc(sizeof(spacebound_collector_t));
+    c->cls = &spacebound_Collector_class;
+    c->kind = kind;
+    c->arg = arg;
+    c->arg2 = NULL;
+    c->identity_finish = 0;
+    return c;
+}
+
+void *spacebound_collectors_to_list(void) {
+    return collector_new(0, NULL);
+}
+
+void *spacebound_collectors_to_set(void) {
+    return collector_new(1, NULL);
+}
+
+void *spacebound_collectors_joining(void *delimiter) {
+    return collector_new(2, delimiter);
+}
+
+void *spacebound_collectors_to_collection(void *supplier) {
+    return collector_new(3, supplier);
+}
+
 // Commons-logging has no backend in a closed image: every logger is this
 // shared no-op instance, level checks answer false in codegen, and all
 // write methods are elided there. getLog accepts the Class or String key
@@ -6453,6 +6553,14 @@ static void register_builtin_enum_tables(void) {
 
     static const char *locale_category[] = {"DISPLAY", "FORMAT"};
     register_enum_table(&spacebound_Locale_Category_class, locale_category, 2);
+
+    static const char *collector_characteristics[] = {
+        "CONCURRENT",
+        "UNORDERED",
+        "IDENTITY_FINISH",
+    };
+    register_enum_table(
+        &spacebound_Collector_Characteristics_class, collector_characteristics, 3);
 }
 
 static spacebound_class_t *builtin_enum_meta(const char *binary) {
@@ -6466,6 +6574,8 @@ static spacebound_class_t *builtin_enum_meta(const char *binary) {
         {"java/lang/reflect/AccessFlag", &spacebound_AccessFlag_class},
         {"java/lang/StackWalker$Option", &spacebound_StackWalker_Option_class},
         {"java/util/Locale$Category", &spacebound_Locale_Category_class},
+        {"java/util/stream/Collector$Characteristics",
+         &spacebound_Collector_Characteristics_class},
     };
     for (size_t i = 0; i < sizeof(table) / sizeof(table[0]); i++) {
         if (strcmp(binary, table[i].name) == 0) {
@@ -10615,6 +10725,231 @@ int spacebound_method_is_synthetic(void *method) {
 int spacebound_method_is_varargs(void *method) {
     spacebound_method_obj_t *m = reflect_method_checked(method);
     return m ? ((m->modifiers & 0x0080) != 0) : 0;
+}
+
+// `AccessibleObject.isAccessible`: the stored flag, like the JDK.
+int spacebound_accessible_is_accessible(void *obj) {
+    if (!obj) {
+        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
+        return 0;
+    }
+    spacebound_class_t *cls = *(spacebound_class_t **)obj;
+    if (cls == &spacebound_Field_class) {
+        return ((spacebound_field_obj_t *)obj)->accessible;
+    }
+    if (cls == &spacebound_Method_class) {
+        return ((spacebound_method_obj_t *)obj)->accessible;
+    }
+    if (cls == &spacebound_Constructor_class) {
+        return ((spacebound_ctor_obj_t *)obj)->accessible;
+    }
+    reflect_iae();
+    return 0;
+}
+
+// `Method.equals`: same declaring class and same bundle entry. Entries are
+// shared statics, so entry identity is structural identity.
+int spacebound_method_equals(void *method, void *other) {
+    spacebound_method_obj_t *m = reflect_method_checked(method);
+    if (!m || !other) {
+        return 0;
+    }
+    spacebound_method_obj_t *o = other;
+    if (o->cls != &spacebound_Method_class) {
+        return 0;
+    }
+    return m->declaring == o->declaring && m->index == o->index;
+}
+
+// Consistent with equals: equal methods hash the same entry data.
+int spacebound_method_hash(void *method) {
+    spacebound_method_obj_t *m = reflect_method_checked(method);
+    if (!m) {
+        return 0;
+    }
+    unsigned long h = 5381;
+    const char *parts[3] = {
+        m->declaring && m->declaring->name ? m->declaring->name : "",
+        m->name ? m->name : "",
+        m->descriptor ? m->descriptor : "",
+    };
+    for (int i = 0; i < 3; i++) {
+        for (const char *p = parts[i]; *p; p++) {
+            h = ((h << 5) + h) + (unsigned char)*p;
+        }
+    }
+    return (int)(h & 0x7fffffff);
+}
+
+// `Method.isDefault`: public, non-abstract, non-static, on an interface.
+int spacebound_method_is_default(void *method) {
+    spacebound_method_obj_t *m = reflect_method_checked(method);
+    if (!m) {
+        return 0;
+    }
+    if ((m->modifiers & (0x0400 | 0x0001 | 0x0008)) != 0x0001) {
+        return 0;
+    }
+    return spacebound_class_is_interface(m->declaring);
+}
+
+// JVM slot descriptor to a getTypeName spelling ("I" -> "int",
+// "Ljava/lang/String;" -> "java.lang.String", "[I" -> "int[]").
+static int slot_type_name(const char *slot, char *buf, size_t cap) {
+    if (!slot || !*slot || cap == 0) {
+        return -1;
+    }
+    if (slot[0] == '[') {
+        return write_type_name(slot, buf, cap);
+    }
+    if (slot[0] == 'L') {
+        const char *semi = strchr(slot, ';');
+        if (!semi || semi == slot + 1 || (size_t)(semi - (slot + 1)) >= 512) {
+            return -1;
+        }
+        char bin[512];
+        size_t n = 0;
+        for (const char *p = slot + 1; p < semi && n + 1 < sizeof(bin); p++) {
+            bin[n++] = *p == '/' ? '.' : *p;
+        }
+        bin[n] = '\0';
+        return write_type_name(bin, buf, cap);
+    }
+    if (slot[0] == 'V' && slot[1] == '\0') {
+        if (cap < 5) {
+            return -1;
+        }
+        memcpy(buf, "void", 5);
+        return 4;
+    }
+    const char *prim = primitive_simple_name(slot[0]);
+    if (!prim || slot[1] != '\0') {
+        return -1;
+    }
+    size_t n = strlen(prim);
+    if (n + 1 > cap) {
+        return -1;
+    }
+    memcpy(buf, prim, n + 1);
+    return (int)n;
+}
+
+// `Method.toString`: the JDK header format, e.g.
+// "public static int java.lang.String.valueOf(int)".
+void *spacebound_method_to_string(void *method) {
+    spacebound_method_obj_t *m = reflect_method_checked(method);
+    if (!m || !m->name || !m->descriptor || !m->declaring || !m->declaring->name) {
+        return NULL;
+    }
+    char buf[4096];
+    size_t n = 0;
+    const char *words[][2] = {
+        {"public ", (m->modifiers & 0x0001) ? "" : NULL},
+        {"protected ", (m->modifiers & 0x0004) ? "" : NULL},
+        {"private ", (m->modifiers & 0x0002) ? "" : NULL},
+        {"abstract ", (m->modifiers & 0x0400) ? "" : NULL},
+        {"static ", (m->modifiers & 0x0008) ? "" : NULL},
+        {"final ", (m->modifiers & 0x0010) ? "" : NULL},
+        {"synchronized ", (m->modifiers & 0x0020) ? "" : NULL},
+        {"native ", (m->modifiers & 0x0100) ? "" : NULL},
+        {"strictfp ", (m->modifiers & 0x0800) ? "" : NULL},
+    };
+    for (size_t i = 0; i < sizeof(words) / sizeof(words[0]); i++) {
+        if (!words[i][1]) {
+            continue;
+        }
+        size_t w = strlen(words[i][0]);
+        if (n + w >= sizeof(buf)) {
+            goto overflow;
+        }
+        memcpy(buf + n, words[i][0], w);
+        n += w;
+    }
+    if (spacebound_method_is_default(method)) {
+        if (spacebound_pending) {
+            return NULL;
+        }
+        if (n + 8 >= sizeof(buf)) {
+            goto overflow;
+        }
+        memcpy(buf + n, "default ", 8);
+        n += 8;
+    }
+    const char *ret = reflect_return_slot(m->descriptor);
+    char part[1024];
+    if (!ret || slot_type_name(ret, part, sizeof(part)) < 0) {
+        goto overflow;
+    }
+    size_t w = strlen(part);
+    if (n + w + 1 >= sizeof(buf)) {
+        goto overflow;
+    }
+    memcpy(buf + n, part, w);
+    n += w;
+    buf[n++] = ' ';
+    if (write_type_name(m->declaring->name, part, sizeof(part)) < 0) {
+        goto overflow;
+    }
+    w = strlen(part);
+    size_t nl = strlen(m->name);
+    if (n + w + 1 + nl + 1 >= sizeof(buf)) {
+        goto overflow;
+    }
+    memcpy(buf + n, part, w);
+    n += w;
+    buf[n++] = '.';
+    memcpy(buf + n, m->name, nl);
+    n += nl;
+    buf[n++] = '(';
+    char slots[64][512];
+    int np = reflect_split_params(m->descriptor, slots, 64);
+    if (np < 0) {
+        goto overflow;
+    }
+    for (int i = 0; i < np; i++) {
+        if (slot_type_name(slots[i], part, sizeof(part)) < 0) {
+            goto overflow;
+        }
+        w = strlen(part);
+        if (n + w + (i + 1 < np ? 1 : 0) >= sizeof(buf)) {
+            goto overflow;
+        }
+        memcpy(buf + n, part, w);
+        n += w;
+        if (i + 1 < np) {
+            buf[n++] = ',';
+        }
+    }
+    buf[n++] = ')';
+    if (m->nexceptions > 0) {
+        if (!m->exceptions) {
+            goto overflow;
+        }
+        const char throws[] = " throws ";
+        if (n + sizeof(throws) - 1 >= sizeof(buf)) {
+            goto overflow;
+        }
+        memcpy(buf + n, throws, sizeof(throws) - 1);
+        n += sizeof(throws) - 1;
+        for (int i = 0; i < m->nexceptions; i++) {
+            if (write_type_name(m->exceptions[i], part, sizeof(part)) < 0) {
+                goto overflow;
+            }
+            w = strlen(part);
+            if (n + w + (i + 1 < m->nexceptions ? 1 : 0) >= sizeof(buf)) {
+                goto overflow;
+            }
+            memcpy(buf + n, part, w);
+            n += w;
+            if (i + 1 < m->nexceptions) {
+                buf[n++] = ',';
+            }
+        }
+    }
+    return spacebound_new_string(buf, (int)n);
+overflow:
+    spacebound_throw_builtin("java/lang/InternalError", "bad method descriptor");
+    return NULL;
 }
 
 int spacebound_ctor_get_modifiers(void *ctor) {
@@ -16938,6 +17273,150 @@ static void *sam_target(void *fn, int slot) {
         return NULL;
     }
     return entry;
+}
+
+static void *sam_call_obj(void *fn, int slot, void *arg, int pass_arg);
+
+static int sam_call_int(void *fn, int slot, void *arg) {
+    void *entry = sam_target(fn, slot);
+    if (!entry || spacebound_pending) {
+        return 0;
+    }
+    int (*pred)(void *, void *) = (int (*)(void *, void *))entry;
+    return pred(fn, arg);
+}
+
+// The IDENTITY_FINISH stand-in singleton, for the characteristics scan.
+static void *identity_finish_value(void) {
+    struct enum_binding *b = find_enum_binding_n(
+        &spacebound_Collector_Characteristics_class, "IDENTITY_FINISH", 15);
+    if (!b) {
+        return NULL;
+    }
+    return enum_binding_value(b);
+}
+
+static spacebound_collector_t *collector_of_unchecked(
+    void *supplier, void *accumulator, void *combiner, void *finisher) {
+    if (!supplier || !accumulator || !combiner || !finisher) {
+        spacebound_throw_builtin("java/lang/NullPointerException", "collector");
+        return NULL;
+    }
+    spacebound_collector_t *c = spacebound_alloc(sizeof(spacebound_collector_t));
+    c->cls = &spacebound_Collector_class;
+    c->kind = 4;
+    c->arg = supplier;
+    c->arg2 = finisher;
+    c->identity_finish = 0;
+    return c;
+}
+
+void *spacebound_collector_of4(void *supplier, void *accumulator, void *combiner, void *finisher) {
+    return collector_of_unchecked(supplier, accumulator, combiner, finisher);
+}
+
+void *spacebound_collector_of(
+    void *supplier, void *accumulator, void *combiner, void *finisher,
+    void *characteristics, int is_set, int contains_slot) {
+    spacebound_collector_t *c =
+        collector_of_unchecked(supplier, accumulator, combiner, finisher);
+    if (!c) {
+        return NULL;
+    }
+    if (!characteristics) {
+        spacebound_throw_builtin("java/lang/NullPointerException", "characteristics");
+        return NULL;
+    }
+    void *idf = identity_finish_value();
+    if (spacebound_pending || !idf) {
+        if (!spacebound_pending) {
+            spacebound_throw_builtin("java/lang/InternalError", "characteristics");
+        }
+        return NULL;
+    }
+    if (is_set) {
+        if (contains_slot < 0) {
+            spacebound_throw_builtin("java/lang/InternalError", "contains");
+            return NULL;
+        }
+        c->identity_finish = sam_call_int(characteristics, contains_slot, idf) != 0;
+    } else {
+        array_header_t *h = characteristics;
+        void **elts = (void **)ARRAY_DATA(characteristics);
+        for (int32_t i = 0; i < h->length; i++) {
+            if (elts[i] == idf) {
+                c->identity_finish = 1;
+                break;
+            }
+        }
+    }
+    if (spacebound_pending) {
+        return NULL;
+    }
+    return c;
+}
+
+void *spacebound_stream_collect(
+    void *stream, void *collector, int get_slot, int apply_slot) {
+    if (!stream || !collector) {
+        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
+        return NULL;
+    }
+    spacebound_collector_t *c = collector;
+    if (c->cls != &spacebound_Collector_class) {
+        spacebound_throw_builtin("java/lang/IllegalArgumentException", NULL);
+        return NULL;
+    }
+    switch (c->kind) {
+    case 0:
+        return spacebound_collections_empty("EMPTY_LIST");
+    case 1:
+        return spacebound_collections_empty("EMPTY_SET");
+    case 2:
+        return spacebound_new_string("", 0);
+    case 3: {
+        if (!c->arg) {
+            spacebound_throw_builtin("java/lang/NullPointerException", "supplier");
+            return NULL;
+        }
+        void *value = sam_call_obj(c->arg, get_slot, NULL, 0);
+        if (spacebound_pending) {
+            return NULL;
+        }
+        if (!value) {
+            spacebound_throw_builtin("java/lang/NullPointerException", "supplier.get()");
+            return NULL;
+        }
+        return value;
+    }
+    case 4: {
+        // General collector on an empty stream: the accumulator and
+        // combiner never fire, so the answer is the container itself
+        // under IDENTITY_FINISH, else finisher(supplier()).
+        if (!c->arg || !c->arg2) {
+            spacebound_throw_builtin("java/lang/NullPointerException", "collector");
+            return NULL;
+        }
+        void *box = sam_call_obj(c->arg, get_slot, NULL, 0);
+        if (spacebound_pending || !box) {
+            if (!spacebound_pending) {
+                spacebound_throw_builtin("java/lang/NullPointerException", "supplier.get()");
+            }
+            return NULL;
+        }
+        if (c->identity_finish) {
+            return box;
+        }
+        void *done = sam_call_obj(c->arg2, apply_slot, box, 1);
+        if (spacebound_pending) {
+            return NULL;
+        }
+        return done;
+    }
+    default:
+        spacebound_throw_builtin("java/lang/IllegalArgumentException", NULL);
+        return NULL;
+    }
 }
 
 void *spacebound_optional_map(void *opt, void *mapper, int slot) {

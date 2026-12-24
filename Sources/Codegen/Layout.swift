@@ -1218,11 +1218,57 @@ public func isIntrinsic(owner: String, name: String, descriptor: String, isStati
             ("forEach", "(Ljava/util/function/Consumer;)V"),
             ("filter", "(Ljava/util/function/Predicate;)Ljava/util/stream/Stream;"),
             ("map", "(Ljava/util/function/Function;)Ljava/util/stream/Stream;"),
-            ("toList", "()Ljava/util/List;"):
+            ("toList", "()Ljava/util/List;"),
+            // The closed-image stream is always empty: intermediate ops pass
+            // the token through, terminals answer the empty result.
+            ("skip", "(J)Ljava/util/stream/Stream;"),
+            ("distinct", "()Ljava/util/stream/Stream;"),
+            ("flatMap", "(Ljava/util/function/Function;)Ljava/util/stream/Stream;"),
+            ("anyMatch", "(Ljava/util/function/Predicate;)Z"),
+            ("allMatch", "(Ljava/util/function/Predicate;)Z"),
+            ("findFirst", "()Ljava/util/Optional;"),
+            ("collect", "(Ljava/util/stream/Collector;)Ljava/lang/Object;"):
             return true
         default:
             break
         }
+    }
+    // Stream sources: the closed image only has the empty stream.
+    if isStatic, owner == "java/util/stream/Stream" {
+        switch (name, descriptor) {
+        case ("empty", "()Ljava/util/stream/Stream;"),
+            ("of", "(Ljava/lang/Object;)Ljava/util/stream/Stream;"),
+            ("of", "([Ljava/lang/Object;)Ljava/util/stream/Stream;"):
+            return true
+        default:
+            break
+        }
+    }
+    if isStatic, owner == "java/util/stream/StreamSupport", name == "stream",
+        descriptor == "(Ljava/util/Spliterator;Z)Ljava/util/stream/Stream;" {
+        return true
+    }
+    // Collector factories: the object records its kind (plus delimiter or
+    // supplier); collect answers the empty result for that kind.
+    if isStatic, owner == "java/util/stream/Collectors" {
+        switch (name, descriptor) {
+        case ("toList", "()Ljava/util/stream/Collector;"),
+            ("toSet", "()Ljava/util/stream/Collector;"),
+            ("joining", "()Ljava/util/stream/Collector;"),
+            ("joining", "(Ljava/lang/CharSequence;)Ljava/util/stream/Collector;"),
+            ("toCollection", "(Ljava/util/function/Supplier;)Ljava/util/stream/Collector;"):
+            return true
+        default:
+            break
+        }
+    }
+    // General Collector factory: supplier plus finisher drive the empty
+    // answer; accumulator and combiner never fire on an empty stream.
+    // Collector is an interface; of is its static factory.
+    if isStatic, owner == "java/util/stream/Collector", name == "of" {
+        return descriptor == "(Ljava/util/function/Supplier;Ljava/util/function/BiConsumer;Ljava/util/function/BinaryOperator;Ljava/util/function/Function;)Ljava/util/stream/Collector;"
+            || descriptor == "(Ljava/util/function/Supplier;Ljava/util/function/BiConsumer;Ljava/util/function/BinaryOperator;Ljava/util/function/Function;[Ljava/util/stream/Collector$Characteristics;)Ljava/util/stream/Collector;"
+            || descriptor == "(Ljava/util/function/Supplier;Ljava/util/function/BiConsumer;Ljava/util/function/BinaryOperator;Ljava/util/function/Function;Ljava/util/Set;)Ljava/util/stream/Collector;"
     }
     if isStatic, owner == "jdk/internal/misc/VM", name == "getSavedProperty",
         descriptor == "(Ljava/lang/String;)Ljava/lang/String;" {
@@ -1622,6 +1668,9 @@ public let unloadedEnumBinaries: Set<String> = [
     "java/lang/reflect/AccessFlag",
     "java/lang/StackWalker$Option",
     "java/util/Locale$Category",
+    // Collector characteristics ride along unread: collect dispatches on
+    // the recorded kind, never on these flags.
+    "java/util/stream/Collector$Characteristics",
 ]
 
 // MARK: - Instance layout
