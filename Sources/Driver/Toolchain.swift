@@ -15,7 +15,9 @@ public enum Toolchain {
     /// their static roots for the garbage collector. 8: class metadata starts
     /// with an object header, because it is also the java.lang.Class object.
     /// 9: runtime functions for interface calls on built-in receivers.
-    public static let runtimeABIVersion = 9
+    /// 10: weak references in reference maps, and vtable slots for the
+    /// methods exceptions inherit from Throwable.
+    public static let runtimeABIVersion = 10
 }
 
 /// Complete toolchain description reported by `spacebound version` and

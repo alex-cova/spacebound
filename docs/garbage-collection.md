@@ -10,9 +10,10 @@ The [v10 contract](beta-subset-v10.md) includes the collector.
 - **Objects never move.** The identity hash is the address, and monitors and exception records are keyed by it.
 - **Stacks and registers are scanned conservatively.** Any word that points into an object, also into its middle, keeps it. Compiled code therefore needs no stack maps, at any optimization level. The cost is that a stale word can keep garbage for longer.
 - **Objects are scanned by type.** The compiler emits the offsets of the reference fields of each class (`gc_refs`), and each module registers its static reference fields. A class with an unknown superclass has no map and every word is scanned.
+- **Weak and phantom references are cleared after marking.** Their map has a negative count and names the referent and the queue at the end, so marking skips the referent. A cleared reference that has a queue waits in the collector, and the queue enqueues it at the next `poll`, `remove` or `isEnqueued`; there is no reference handler thread. Soft references are strong: the JVM only promises to clear them before it runs out of memory. Because stacks are scanned conservatively, a stale word can delay clearing.
 - **Threads stop themselves.** They check a flag on method entry, on allocation, and at backward branches. A thread that blocks (monitor, `wait`, `sleep`, `join`, socket or stdin I/O) counts as stopped until it returns.
 
-There is no heap limit option. `OutOfMemoryError` handling is unchanged: running out of memory ends the process. Finalizers, `Cleaner` and `java.lang.ref` references get no support from the collector. An unreachable open file or socket is closed when it is freed.
+There is no heap limit option. `OutOfMemoryError` handling is unchanged: running out of memory ends the process. Finalizers and `Cleaner` get no support from the collector. An unreachable open file or socket is closed when it is freed.
 
 ## Settings
 

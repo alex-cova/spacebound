@@ -316,7 +316,7 @@ private func buildExecutable(_ request: BuildRequest) throws {
     func pinOnDemandClasses() {
         guard jdkCatalog != nil else { return }
         syncUniverseAfterReachability(universe: &universe, classes: workingClasses)
-        for (name, classFile) in universe.app where name.hasPrefix("java/") || name.hasPrefix("jdk/") {
+        for (name, classFile) in universe.app where isPlatformClassName(name) {
             universe.jdkPinned[name] = classFile
         }
     }
@@ -982,6 +982,7 @@ private func launcherSource(
         "int main(int argc, char **argv) {",
         "    spacebound_gc_start();",
         "    spacebound_set_virtual_slots(\(slot("toString", "()Ljava/lang/String;")), \(slot("equals", "(Ljava/lang/Object;)Z")), \(slot("hashCode", "()I")), \(slot("compareTo", "(Ljava/lang/Object;)I")));",
+        "    spacebound_set_throwable_slots(\(slot("getMessage", "()Ljava/lang/String;")), \(slot("getLocalizedMessage", "()Ljava/lang/String;")), \(slot("getCause", "()Ljava/lang/Throwable;")));",
     ]
     if let mainGuard {
         lines += [

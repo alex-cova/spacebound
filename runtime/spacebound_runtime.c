@@ -13,6 +13,7 @@
 #include <limits.h>
 #include <xlocale.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <netinet/in.h>
 #include <arpa/inet.h>
 #include <netdb.h>
@@ -43,6 +44,16 @@ void spacebound_set_virtual_slots(int tostring_slot, int equals_slot, int hash_s
     spacebound_slot_equals = equals_slot;
     spacebound_slot_hashcode = hash_slot;
     spacebound_slot_compare = compare_slot;
+}
+
+static int slot_get_message = -1;
+static int slot_get_localized_message = -1;
+static int slot_get_cause = -1;
+
+void spacebound_set_throwable_slots(int message_slot, int localized_slot, int cause_slot) {
+    slot_get_message = message_slot;
+    slot_get_localized_message = localized_slot;
+    slot_get_cause = cause_slot;
 }
 
 static void format_fp(char *buf, size_t buflen, double value, int is_float);
@@ -881,6 +892,26 @@ static int lookup_exception_trace(void *obj, const trace_entry_t **trace, size_t
     return 0;
 }
 
+// True for the constructors running on `obj` itself. The JVM leaves them out
+// of the trace.
+static int is_own_constructor(void *obj, const trace_entry_t *frame) {
+    if (strcmp(frame->method, "<init>") != 0) {
+        return 0;
+    }
+    for (spacebound_class_t *meta = *(spacebound_class_t **)obj; meta && meta->name; meta = meta->super) {
+        const char *a = meta->name;
+        const char *b = frame->cls;
+        while (*a && (*a == *b || (*a == '/' && *b == '.'))) {
+            a++;
+            b++;
+        }
+        if (!*a && !*b) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
 // Throwable constructors fill the stack before any throw. printStackTrace
 // of an exception that was never thrown still has to show those frames.
 static void fill_trace_now(void *obj, int replace) {
@@ -907,6 +938,9 @@ static void fill_trace_now(void *obj, int replace) {
             copy[i].line = frames[i].line;
         }
         count = frame_count;
+        while (count > 0 && is_own_constructor(obj, &copy[count - 1])) {
+            count--;
+        }
     }
     remember_exception_trace_mode(obj, copy, count, replace);
     free(copy);
@@ -1186,6 +1220,14 @@ static void write_trace_indent(int indent) {
     }
 }
 
+// The head of string_t, which is declared further down.
+typedef struct {
+    void *cls;
+    int32_t len;
+    int32_t units;
+    char data[];
+} string_view_t;
+
 static const char *throwable_class_name(void *obj, const char *fallback) {
     if (obj) {
         spacebound_class_t *meta = *(spacebound_class_t **)obj;
@@ -1196,25 +1238,52 @@ static const char *throwable_class_name(void *obj, const char *fallback) {
     return fallback ? fallback : "java/lang/Throwable";
 }
 
-static void *throwable_message(void *obj, void *fallback) {
-    void *stored = spacebound_exception_get_message(obj);
-    return stored ? stored : fallback;
+static void spacebound_clear_pending(void);
+
+// Calls compiled code, such as an override of `toString`, for a report. That
+// code must not see the exception being reported as pending, so the pending
+// state steps aside for the call. NULL if the call throws.
+static void *shielded_call(void *(*function)(void *), void *obj) {
+    int saved_pending = spacebound_pending;
+    trace_entry_t *saved_trace = captured;
+    size_t saved_count = captured_count;
+    void *saved_obj = pending_obj;
+    const char *saved_class = pending_class;
+    void *saved_message = pending_message;
+    captured = NULL;
+    spacebound_clear_pending();
+    void *result = function(obj);
+    if (spacebound_pending) {
+        spacebound_clear_pending();
+        result = NULL;
+    }
+    captured = saved_trace;
+    captured_count = saved_count;
+    pending_obj = saved_obj;
+    pending_class = saved_class;
+    pending_message = saved_message;
+    spacebound_pending = saved_pending;
+    return result;
+}
+
+static string_view_t *throwable_text(void *obj) {
+    return obj ? shielded_call(spacebound_virtual_tostring, obj) : NULL;
 }
 
 // `shared` outermost frames are also in the enclosing trace; the JVM folds
 // them into "... n more". `indent` is the extra tab depth of a suppressed trace.
-static void report_throwable(const char *cls, void *message, const trace_entry_t *trace, size_t count,
-                             size_t shared, int indent) {
-    print_dotted(cls ? cls : "java/lang/Throwable");
-    if (message) {
-        typedef struct {
-            void *cls;
-            int32_t len;
-            int32_t cap;
-            char data[];
-        } string_view_t;
-        string_view_t *m = message;
-        fprintf(stderr, ": %.*s", m->len, m->data);
+// `obj` is null for an exception the runtime threw without an object.
+static void report_throwable(void *obj, const char *cls, void *message, const trace_entry_t *trace,
+                             size_t count, size_t shared, int indent) {
+    string_view_t *text = throwable_text(obj);
+    if (text) {
+        fprintf(stderr, "%.*s", text->len, text->data);
+    } else {
+        print_dotted(throwable_class_name(obj, cls));
+        if (message) {
+            string_view_t *m = message;
+            fprintf(stderr, ": %.*s", m->len, m->data);
+        }
     }
     fprintf(stderr, "\n");
     for (size_t i = count; i > shared; i--) {
@@ -1257,8 +1326,7 @@ static void report_suppressed(void *obj, const trace_entry_t *enclosing, size_t 
         size_t shared = shared_frame_count(trace, count, enclosing, enclosing_count);
         write_trace_indent(indent);
         fprintf(stderr, "\tSuppressed: ");
-        report_throwable(throwable_class_name(item, NULL), throwable_message(item, NULL), trace, count, shared,
-                         indent + 1);
+        report_throwable(item, NULL, NULL, trace, count, shared, indent + 1);
         report_suppressed(item, trace, count, indent + 1);
     }
 }
@@ -1266,8 +1334,7 @@ static void report_suppressed(void *obj, const trace_entry_t *enclosing, size_t 
 static void report_causes(void *obj, const trace_entry_t *enclosing, size_t enclosing_count) {
     // Bounded, so a cycle of causes still ends.
     for (int depth = 0; obj && depth < 64; depth++) {
-        exception_record_t *record = exception_record(obj, 0);
-        void *cause = record ? record->cause : NULL;
+        void *cause = shielded_call(spacebound_virtual_get_cause, obj);
         if (!cause || cause == obj) {
             return;
         }
@@ -1276,7 +1343,7 @@ static void report_causes(void *obj, const trace_entry_t *enclosing, size_t encl
         lookup_exception_trace(cause, &trace, &count);
         size_t shared = shared_frame_count(trace, count, enclosing, enclosing_count);
         fprintf(stderr, "Caused by: ");
-        report_throwable(throwable_class_name(cause, NULL), throwable_message(cause, NULL), trace, count, shared, 0);
+        report_throwable(cause, NULL, NULL, trace, count, shared, 0);
         report_suppressed(cause, trace, count, 0);
         obj = cause;
         enclosing = trace;
@@ -1286,13 +1353,13 @@ static void report_causes(void *obj, const trace_entry_t *enclosing, size_t encl
 
 void spacebound_report_thread(const char *name) {
     fprintf(stderr, "Exception in thread \"%s\" ", name ? name : "main");
-    report_throwable(pending_class, pending_message, captured, captured_count, 0, 0);
+    report_throwable(pending_obj, pending_class, pending_message, captured, captured_count, 0, 0);
     report_suppressed(pending_obj, captured, captured_count, 0);
     if (pending_obj && pending_obj == eiie_obj) {
         // Traces are stored outermost first.
         size_t shared = shared_frame_count(eiie_cause_trace, eiie_cause_count, captured, captured_count);
         fprintf(stderr, "Caused by: ");
-        report_throwable(eiie_cause_class, eiie_cause_message, eiie_cause_trace, eiie_cause_count, shared, 0);
+        report_throwable(NULL, eiie_cause_class, eiie_cause_message, eiie_cause_trace, eiie_cause_count, shared, 0);
     } else {
         report_causes(pending_obj, captured, captured_count);
     }
@@ -1379,6 +1446,29 @@ void *spacebound_virtual_tostring(void *obj) {
         return call(obj);
     }
     return spacebound_object_tostring(obj);
+}
+
+// Built-in exceptions have no vtable and no overrides.
+static void *call_throwable_method(void *obj, int slot, void *(*implementation)(void *)) {
+    void *fn = obj ? vtable_entry(obj, slot) : NULL;
+    return fn ? ((void *(*)(void *))fn)(obj) : implementation(obj);
+}
+
+void *spacebound_virtual_get_message(void *obj) {
+    return call_throwable_method(obj, slot_get_message, spacebound_exception_get_message);
+}
+
+void *spacebound_exception_get_localized_message(void *obj) {
+    return spacebound_virtual_get_message(obj);
+}
+
+void *spacebound_virtual_get_localized_message(void *obj) {
+    return call_throwable_method(
+        obj, slot_get_localized_message, spacebound_exception_get_localized_message);
+}
+
+void *spacebound_virtual_get_cause(void *obj) {
+    return call_throwable_method(obj, slot_get_cause, spacebound_exception_get_cause);
 }
 
 int spacebound_virtual_equals(void *a, void *b) {
@@ -2567,9 +2657,7 @@ int spacebound_object_equals(void *a, void *b) {
 }
 
 void *spacebound_exception_tostring(void *exc) {
-    // Box layout is {meta, message String-or-null}; see new_builtin_exception.
-    // Real objects never reach here: valueOf routes them through virtual
-    // toString, and only intrinsic structs take this path.
+    // Throwable.toString: the class name and the localized message.
     const char *name = "java/lang/Throwable";
     void *stored = NULL;
     if (exc) {
@@ -2577,14 +2665,11 @@ void *spacebound_exception_tostring(void *exc) {
         if (meta && meta->name) {
             name = meta->name;
         }
-        stored = spacebound_exception_get_message(exc);
+        stored = spacebound_virtual_get_localized_message(exc);
+        if (spacebound_pending) {
+            return NULL;
+        }
     }
-    typedef struct {
-        void *cls;
-        int32_t len;
-        int32_t cap;
-        char data[];
-    } string_view_t;
     size_t nlen = strlen(name);
     size_t mlen = stored ? (size_t)((string_view_t *)stored)->len : 0;
     char *buf = malloc(nlen + 2 + mlen + 1);
@@ -7302,10 +7387,145 @@ void spacebound_file_init(void *file, void *pathname) {
     }
     string_t *s = pathname;
     char raw[512];
-    int n = s->len < 511 ? s->len : 511;
-    memcpy(raw, s->data, (size_t)n);
-    raw[n] = 0;
+    if (s->len >= (int)sizeof(raw)) {
+        // Cutting it short would name some other file.
+        spacebound_trap_unimplemented_jdk("java/io/File with a path longer than 511 bytes");
+        return;
+    }
+    memcpy(raw, s->data, (size_t)s->len);
+    raw[s->len] = 0;
     unix_file_normalize(raw, ((spacebound_file_t *)file)->path, sizeof(((spacebound_file_t *)file)->path));
+}
+
+static const char *file_path_of(void *file) {
+    return ((spacebound_file_t *)file)->path;
+}
+
+static void *file_from_path(const char *path, size_t len) {
+    void *text = spacebound_new_string(path, (int)len);
+    void *file = spacebound_file_new();
+    spacebound_file_init(file, text);
+    return file;
+}
+
+// UnixFileSystem.resolve(parent, child), both already normalized. An empty
+// parent means the root directory.
+static void file_init_resolved(void *file, const char *parent, void *child) {
+    char name[512];
+    string_t *s = child;
+    if (!parent[0]) {
+        parent = "/";
+    }
+    size_t plen = strlen(parent);
+    if (plen + (size_t)s->len + 2 > sizeof(name)) {
+        spacebound_trap_unimplemented_jdk("java/io/File with a path longer than 511 bytes");
+        return;
+    }
+    // Repeated and trailing separators go away in init.
+    snprintf(name, sizeof(name), "%s/%.*s", parent, s->len, s->data);
+    spacebound_file_init(file, spacebound_new_string(name, (int)strlen(name)));
+}
+
+void spacebound_file_init_child(void *file, void *parent, void *child) {
+    if (!parent || !child) {
+        spacebound_file_init(file, child);
+        return;
+    }
+    spacebound_file_init(file, parent);
+    if (!spacebound_pending) {
+        char base[512];
+        snprintf(base, sizeof(base), "%s", file_path_of(file));
+        file_init_resolved(file, base, child);
+    }
+}
+
+void spacebound_file_init_in(void *file, void *parent, void *child) {
+    if (!parent || !child) {
+        spacebound_file_init(file, child);
+        return;
+    }
+    file_init_resolved(file, file_path_of(parent), child);
+}
+
+static int file_stat(void *file, struct stat *out) {
+    return stat(file_path_of(file), out) == 0;
+}
+
+int spacebound_file_exists(void *file) {
+    struct stat st;
+    return file_stat(file, &st);
+}
+
+int spacebound_file_is_directory(void *file) {
+    struct stat st;
+    return file_stat(file, &st) && S_ISDIR(st.st_mode);
+}
+
+int spacebound_file_is_regular(void *file) {
+    struct stat st;
+    return file_stat(file, &st) && S_ISREG(st.st_mode);
+}
+
+int spacebound_file_is_absolute(void *file) {
+    return file_path_of(file)[0] == '/';
+}
+
+int spacebound_file_can_read(void *file) {
+    return access(file_path_of(file), R_OK) == 0;
+}
+
+int spacebound_file_can_write(void *file) {
+    return access(file_path_of(file), W_OK) == 0;
+}
+
+long long spacebound_file_length(void *file) {
+    struct stat st;
+    return file_stat(file, &st) ? (long long)st.st_size : 0;
+}
+
+long long spacebound_file_last_modified(void *file) {
+    struct stat st;
+    if (!file_stat(file, &st)) {
+        return 0;
+    }
+#ifdef __APPLE__
+    struct timespec at = st.st_mtimespec;
+#else
+    struct timespec at = st.st_mtim;
+#endif
+    return (long long)at.tv_sec * 1000 + at.tv_nsec / 1000000;
+}
+
+int spacebound_file_mkdir(void *file) {
+    return mkdir(file_path_of(file), 0777) == 0;
+}
+
+int spacebound_file_mkdirs(void *file) {
+    char path[512];
+    snprintf(path, sizeof(path), "%s", file_path_of(file));
+    if (spacebound_file_exists(file)) {
+        return 0;
+    }
+    for (char *p = path + 1; path[0] && *p; p++) {
+        if (*p == '/') {
+            *p = 0;
+            if (mkdir(path, 0777) != 0 && errno != EEXIST) {
+                return 0;
+            }
+            *p = '/';
+        }
+    }
+    return mkdir(path, 0777) == 0;
+}
+
+void *spacebound_file_parent_file(void *file) {
+    string_t *parent = spacebound_file_parent(file);
+    return parent ? file_from_path(parent->data, (size_t)parent->len) : NULL;
+}
+
+void *spacebound_file_absolute_file(void *file) {
+    string_t *path = spacebound_file_absolute_path(file);
+    return file_from_path(path->data, (size_t)path->len);
 }
 
 int spacebound_file_compare(void *file, void *other) {
@@ -7372,7 +7592,8 @@ int spacebound_file_delete(void *file) {
     if (!file) {
         return 0;
     }
-    return unlink(((spacebound_file_t *)file)->path) == 0 ? 1 : 0;
+    // Like the JDK, also an empty directory.
+    return remove(((spacebound_file_t *)file)->path) == 0 ? 1 : 0;
 }
 
 typedef struct {
@@ -8607,42 +8828,57 @@ void spacebound_register_direct_interfaces(spacebound_class_t *cls, const char *
     direct_iface_regs = e;
 }
 
-// Classes that implement Comparable of themselves, as an open-addressed
-// set. Filled by module constructors, read-only once Java code runs.
-static spacebound_class_t **self_comparable = NULL;
-static size_t self_comparable_cap = 0;
-static size_t self_comparable_count = 0;
+// Open-addressed sets of classes. Filled by module constructors, read-only
+// once Java code runs.
+typedef struct {
+    spacebound_class_t **slots;
+    size_t capacity, count;
+} class_set_t;
 
-static spacebound_class_t **self_comparable_slot(spacebound_class_t *cls) {
-    size_t i = address_hash(cls) & (self_comparable_cap - 1);
-    while (self_comparable[i] && self_comparable[i] != cls) {
-        i = (i + 1) & (self_comparable_cap - 1);
+static class_set_t self_comparable; // implements Comparable of itself
+static class_set_t generic_classes; // declares type parameters
+
+static spacebound_class_t **class_set_slot(const class_set_t *set, spacebound_class_t *cls) {
+    size_t i = address_hash(cls) & (set->capacity - 1);
+    while (set->slots[i] && set->slots[i] != cls) {
+        i = (i + 1) & (set->capacity - 1);
     }
-    return &self_comparable[i];
+    return &set->slots[i];
 }
 
-void spacebound_register_self_comparable(spacebound_class_t *cls) {
-    if ((self_comparable_count + 1) * 2 > self_comparable_cap) {
-        spacebound_class_t **old = self_comparable;
-        size_t old_cap = self_comparable_cap;
-        self_comparable_cap = old_cap ? old_cap * 2 : 64;
-        self_comparable = calloc(self_comparable_cap, sizeof(*self_comparable));
-        if (!self_comparable) {
+static int class_set_contains(const class_set_t *set, spacebound_class_t *cls) {
+    return set->capacity && *class_set_slot(set, cls) != NULL;
+}
+
+static void class_set_add(class_set_t *set, spacebound_class_t *cls) {
+    if ((set->count + 1) * 2 > set->capacity) {
+        class_set_t old = *set;
+        set->capacity = old.capacity ? old.capacity * 2 : 64;
+        set->slots = calloc(set->capacity, sizeof(*set->slots));
+        if (!set->slots) {
             fprintf(stderr, "spacebound: out of memory\n");
             exit(1);
         }
-        for (size_t i = 0; i < old_cap; i++) {
-            if (old[i]) {
-                *self_comparable_slot(old[i]) = old[i];
+        for (size_t i = 0; i < old.capacity; i++) {
+            if (old.slots[i]) {
+                *class_set_slot(set, old.slots[i]) = old.slots[i];
             }
         }
-        free(old);
+        free(old.slots);
     }
-    spacebound_class_t **slot = self_comparable_slot(cls);
+    spacebound_class_t **slot = class_set_slot(set, cls);
     if (!*slot) {
         *slot = cls;
-        self_comparable_count++;
+        set->count++;
     }
+}
+
+void spacebound_register_self_comparable(spacebound_class_t *cls) {
+    class_set_add(&self_comparable, cls);
+}
+
+void spacebound_register_generic_class(spacebound_class_t *cls) {
+    class_set_add(&generic_classes, cls);
 }
 
 // HashMap.comparableClassFor and ConcurrentHashMap's copy of it.
@@ -8659,7 +8895,7 @@ void *spacebound_comparable_class_for(void *key) {
     {
         return cls;
     }
-    return self_comparable_cap ? *self_comparable_slot(cls) : NULL;
+    return class_set_contains(&self_comparable, cls) ? cls : NULL;
 }
 
 void *spacebound_class_get_interfaces(void *token) {
@@ -11147,6 +11383,28 @@ int spacebound_method_get_parameter_count(void *method) {
     return n < 0 ? 0 : n;
 }
 
+// java.beans resolves a method's types as seen from the bean class. Only a
+// generic superclass can make them differ from the erased ones, and there
+// are no signatures here to resolve.
+static int bean_types_are_erased(void *base, void *method, const char *what) {
+    spacebound_class_t *declaring = spacebound_method_get_declaring_class(method);
+    if (!base || base == declaring || !class_set_contains(&generic_classes, declaring)) {
+        return 1;
+    }
+    spacebound_trap_unimplemented_jdk(what);
+    return 0;
+}
+
+void *spacebound_bean_return_type(void *base, void *method) {
+    return bean_types_are_erased(base, method, "java/beans/FeatureDescriptor.getReturnType")
+        ? spacebound_method_get_return_type(method) : NULL;
+}
+
+void *spacebound_bean_parameter_types(void *base, void *method) {
+    return bean_types_are_erased(base, method, "java/beans/FeatureDescriptor.getParameterTypes")
+        ? spacebound_method_get_parameter_types(method) : NULL;
+}
+
 void *spacebound_method_get_return_type(void *method) {
     spacebound_method_obj_t *m = reflect_method_checked(method);
     if (!m) {
@@ -11734,9 +11992,9 @@ void *spacebound_exception_init_cause(void *exc, void *cause) {
     return exc;
 }
 
-static void print_dotted_file(FILE *out, const char *binary_name) {
-    for (const char *p = binary_name; p && *p; p++) {
-        fputc(*p == '/' ? '.' : *p, out);
+static void print_text(FILE *out, string_view_t *text) {
+    if (text) {
+        fprintf(out, "%.*s", text->len, text->data);
     }
 }
 
@@ -11747,12 +12005,7 @@ static void print_throwable_file(FILE *out, void *exc, const char *prefix, void 
     for (int i = 0; i < *nseen; i++) {
         if (seen[i] == exc) {
             fprintf(out, "%s[CIRCULAR REFERENCE: ", prefix);
-            print_dotted_file(out, throwable_class_name(exc, NULL));
-            void *msg = spacebound_exception_get_message(exc);
-            if (msg) {
-                string_t *s = msg;
-                fprintf(out, ": %.*s", s->len, s->data);
-            }
+            print_text(out, throwable_text(exc));
             fprintf(out, "]\n");
             return;
         }
@@ -11761,12 +12014,7 @@ static void print_throwable_file(FILE *out, void *exc, const char *prefix, void 
         seen[(*nseen)++] = exc;
     }
     fprintf(out, "%s", prefix);
-    print_dotted_file(out, throwable_class_name(exc, NULL));
-    void *msg = spacebound_exception_get_message(exc);
-    if (msg) {
-        string_t *s = msg;
-        fprintf(out, ": %.*s", s->len, s->data);
-    }
+    print_text(out, throwable_text(exc));
     fputc('\n', out);
     const trace_entry_t *trace = NULL;
     size_t count = 0;
@@ -11781,7 +12029,7 @@ static void print_throwable_file(FILE *out, void *exc, const char *prefix, void 
             fprintf(out, "\tat %s.%s(Unknown Source)\n", f->cls, f->method);
         }
     }
-    void *cause = spacebound_exception_get_cause(exc);
+    void *cause = shielded_call(spacebound_virtual_get_cause, exc);
     if (cause) {
         print_throwable_file(out, cause, "Caused by: ", seen, nseen);
     }
@@ -16065,6 +16313,318 @@ void *spacebound_string_valueof_chars(void *chars) {
     string_t *out = string_from_units(units, header->length);
     free(units);
     return out;
+}
+
+// NumberFormatException.forCharSequence.
+static void throw_for_range(void *text, int index) {
+    string_t *s = text;
+    size_t cap = (size_t)s->len + 64;
+    char *buf = malloc(cap);
+    if (!buf) {
+        fprintf(stderr, "spacebound: out of memory\n");
+        exit(1);
+    }
+    snprintf(buf, cap, "Error at index %d in: \"%.*s\"", index, s->len, s->data);
+    spacebound_throw_builtin("java/lang/NumberFormatException", buf);
+    free(buf);
+}
+
+// Integer.parseInt(CharSequence, int, int, int).
+int spacebound_integer_parse_range(void *cs, int begin, int end, int radix) {
+    void *all = spacebound_cs_tostring(cs);
+    if (spacebound_pending) {
+        return 0;
+    }
+    if (begin < 0 || begin > end || end > string_units(all)) {
+        char buf[96];
+        snprintf(buf, sizeof(buf), "Range [%d, %d) out of bounds for length %d", begin, end, string_units(all));
+        spacebound_throw_builtin("java/lang/IndexOutOfBoundsException", buf);
+        return 0;
+    }
+    if (radix < 2 || radix > 36) {
+        return spacebound_integer_parse_radix(all, radix);
+    }
+    if (begin == end) {
+        spacebound_throw_builtin("java/lang/NumberFormatException", "For input string: \"\"");
+        return 0;
+    }
+    void *text = spacebound_string_substring(all, begin, end);
+    int n = end - begin;
+    int first = spacebound_string_charat(text, 0);
+    int neg = first == '-';
+    int i = neg || first == '+';
+    long long limit = neg ? 2147483648ll : 2147483647ll;
+    long long acc = 0;
+    if (i == n) {
+        throw_for_range(text, i);
+        return 0;
+    }
+    for (; i < n; i++) {
+        int d = spacebound_character_digit(spacebound_string_charat(text, i), radix);
+        if (d < 0 || acc * radix + d > limit) {
+            throw_for_range(text, i);
+            return 0;
+        }
+        acc = acc * radix + d;
+    }
+    return (int)(neg ? -acc : acc);
+}
+
+int spacebound_character_is_iso_control(int ch) {
+    return ch <= 0x9F && ch >= 0 && (ch >= 0x7F || ch <= 0x1F);
+}
+
+static void sb_put_escaped(void *sb, const char *bytes, int n) {
+    for (int i = 0; i < n; i++) {
+        char text[4];
+        snprintf(text, sizeof(text), "%%%02X", (unsigned char)bytes[i]);
+        sb_put(sb, text, 3);
+    }
+}
+
+// URI.quote: percent-encode the ASCII outside the mask and, where the mask
+// admits escapes, the spaces and controls beyond ASCII.
+void *spacebound_uri_quote(void *text, long long low, long long high) {
+    if (!text) {
+        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
+        return NULL;
+    }
+    string_t *s = text;
+    void *sb = spacebound_sb_new();
+    for (int i = 0; i < s->len;) {
+        int k = seq_len_at(s->data + i, s->len - i);
+        uint32_t cp = decode_seq(s->data + i, k);
+        int plain;
+        if (cp < 0x80) {
+            unsigned long long mask = (unsigned long long)(cp < 64 ? low : high);
+            plain = cp != 0 && (mask >> (cp & 63) & 1);
+        } else {
+            // The JVM tests UTF-16 units, and no surrogate is a space.
+            plain = !(low & 1) || cp > 0xFFFF
+                || !(spacebound_character_is_space_char((int)cp) || spacebound_character_is_iso_control((int)cp));
+        }
+        if (plain) {
+            sb_put(sb, s->data + i, k);
+        } else {
+            sb_put_escaped(sb, s->data + i, k);
+        }
+        i += k;
+    }
+    return spacebound_sb_tostring(sb);
+}
+
+// URI.encode: percent-encode everything beyond ASCII, after normalizing.
+void *spacebound_uri_encode(void *text) {
+    string_t *s = text;
+    void *sb = spacebound_sb_new();
+    for (int i = 0; i < s->len;) {
+        int k = seq_len_at(s->data + i, s->len - i);
+        if (decode_seq(s->data + i, k) >= 0x300) {
+            // Only text below the first combining mark is known to be
+            // normalized already.
+            spacebound_trap_unimplemented_jdk("java/text/Normalizer.normalize");
+            return NULL;
+        }
+        if (k == 1) {
+            sb_put(sb, s->data + i, 1);
+        } else {
+            sb_put_escaped(sb, s->data + i, k);
+        }
+        i += k;
+    }
+    return spacebound_sb_tostring(sb);
+}
+
+// Length of the UTF-8 sequence at p, or minus the number of bytes the JDK's
+// decoder replaces with one U+FFFD.
+static int utf8_decode_step(const unsigned char *p, int left) {
+    unsigned b1 = p[0];
+    if (b1 < 0x80) {
+        return 1;
+    }
+    if (b1 >= 0xC2 && b1 <= 0xDF) {
+        return left < 2 || (p[1] & 0xC0) != 0x80 ? -1 : 2;
+    }
+    if ((b1 & 0xF0) == 0xE0) {
+        if (left > 1 && ((b1 == 0xE0 && (p[1] & 0xE0) == 0x80) || (p[1] & 0xC0) != 0x80)) {
+            return -1;
+        }
+        if (left < 3) {
+            return -left;
+        }
+        if ((p[2] & 0xC0) != 0x80) {
+            return -2;
+        }
+        // An encoded surrogate.
+        return b1 == 0xED && p[1] >= 0xA0 ? -3 : 3;
+    }
+    if ((b1 & 0xF8) == 0xF0) {
+        if (left > 1
+            && (b1 > 0xF4 || (b1 == 0xF0 && p[1] < 0x90) || (b1 == 0xF4 && p[1] > 0x8F)
+                || (p[1] & 0xC0) != 0x80)) {
+            return -1;
+        }
+        if (left > 2 && (p[2] & 0xC0) != 0x80) {
+            return -2;
+        }
+        if (left < 4) {
+            return -left;
+        }
+        return (p[3] & 0xC0) != 0x80 ? -3 : 4;
+    }
+    return -1;
+}
+
+static void sb_put_decoded(void *sb, const unsigned char *p, int n) {
+    for (int i = 0; i < n;) {
+        int k = utf8_decode_step(p + i, n - i);
+        if (k > 0) {
+            sb_put(sb, (const char *)p + i, k);
+        } else {
+            sb_put(sb, "\xEF\xBF\xBD", 3);
+            k = -k;
+        }
+        i += k;
+    }
+}
+
+// URI.decode: each run of escapes is one UTF-8 text. The parser has checked
+// that two hex digits follow every percent sign.
+void *spacebound_uri_decode(void *text, int keep_in_brackets) {
+    if (!text) {
+        return NULL;
+    }
+    string_t *s = text;
+    if (!memchr(s->data, '%', (size_t)s->len)) {
+        return s;
+    }
+    void *sb = spacebound_sb_new();
+    unsigned char *run = malloc((size_t)s->len);
+    if (!run) {
+        fprintf(stderr, "spacebound: out of memory\n");
+        exit(1);
+    }
+    int in_brackets = 0;
+    for (int i = 0; i < s->len;) {
+        char c = s->data[i];
+        in_brackets = c == '[' || (in_brackets && c != ']');
+        if (c != '%' || (in_brackets && keep_in_brackets)) {
+            sb_put(sb, &c, 1);
+            i++;
+            continue;
+        }
+        int n = 0;
+        for (; i + 2 < s->len && s->data[i] == '%'; i += 3) {
+            run[n++] = (unsigned char)(spacebound_character_digit((unsigned char)s->data[i + 1], 16) << 4
+                | spacebound_character_digit((unsigned char)s->data[i + 2], 16));
+        }
+        sb_put_decoded(sb, run, n);
+        if (n == 0) {
+            break;
+        }
+    }
+    free(run);
+    return spacebound_sb_tostring(sb);
+}
+
+// ParseUtil.decode, for the path of a file URL. Unlike URI.decode it meets
+// text no parser has checked, and it rejects escapes that are not UTF-8.
+void *spacebound_url_decode(void *text) {
+    if (!text) {
+        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
+        return NULL;
+    }
+    string_t *s = text;
+    int n = 0;
+    uint16_t *units = utf16_units(s->data, s->len, &n);
+    void *sb = spacebound_sb_new();
+    unsigned char *run = malloc((size_t)n + 1);
+    if (!run) {
+        fprintf(stderr, "spacebound: out of memory\n");
+        exit(1);
+    }
+    for (int i = 0; i < n && !spacebound_pending;) {
+        if (units[i] != '%') {
+            spacebound_sb_append_char(sb, units[i++]);
+            continue;
+        }
+        int count = 0;
+        for (; i < n && units[i] == '%'; i += 3) {
+            if (i + 3 > n) {
+                char buf[96];
+                snprintf(buf, sizeof(buf), "Range [%d, %d) out of bounds for length %d", i + 1, i + 3, n);
+                spacebound_throw_builtin("java/lang/IndexOutOfBoundsException", buf);
+                break;
+            }
+            // parseInt reads the two characters, so a sign counts as one.
+            int first = units[i + 1];
+            int high = first == '+' || first == '-' ? 0 : spacebound_character_digit(first, 16);
+            int low = spacebound_character_digit(units[i + 2], 16);
+            if (high < 0 || low < 0) {
+                spacebound_throw_builtin("java/lang/IllegalArgumentException", NULL);
+                break;
+            }
+            int value = high << 4 | low;
+            run[count++] = (unsigned char)(first == '-' ? -value : value);
+        }
+        for (int k = 0; k < count && !spacebound_pending;) {
+            int step = utf8_decode_step(run + k, count - k);
+            if (step < 0) {
+                spacebound_throw_builtin(
+                    "java/lang/IllegalArgumentException", "Error decoding percent encoded characters");
+                break;
+            }
+            sb_put(sb, (const char *)run + k, step);
+            k += step;
+        }
+    }
+    free(run);
+    free(units);
+    return spacebound_pending ? NULL : spacebound_sb_tostring(sb);
+}
+
+// URL.lookupViaProviders finds nothing: there is no service loader. The JVM
+// has handlers of its own for these protocols, so failing as if the protocol
+// were unknown would be wrong.
+void *spacebound_url_handler_provider(void *protocol) {
+    static const char *const known[] = {"http", "https", "ftp", "mailto", "jmod"};
+    string_t *s = protocol;
+    for (size_t i = 0; i < sizeof(known) / sizeof(known[0]); i++) {
+        if ((size_t)s->len == strlen(known[i]) && memcmp(s->data, known[i], (size_t)s->len) == 0) {
+            char what[64];
+            snprintf(what, sizeof(what), "java/net/URL for %s", known[i]);
+            spacebound_trap_unimplemented_jdk(what);
+        }
+    }
+    return NULL;
+}
+
+// The JDK's own classes have no loader.
+int spacebound_is_system_loader(void *loader) {
+    return loader == NULL;
+}
+
+void *spacebound_system_property(void *key) {
+    return spacebound_system_get_property0(key);
+}
+
+void *spacebound_system_property_or(void *key, void *fallback) {
+    void *value = spacebound_system_get_property0(key);
+    return value ? value : fallback;
+}
+
+// What File.toURI hands to the URI parser: the absolute path, with a slash
+// at the end of a directory.
+void *spacebound_file_uri_text(void *file) {
+    string_t *path = spacebound_file_absolute_path(file);
+    char text[PATH_MAX + 2];
+    int slash = path->len > 0 && path->data[path->len - 1] != '/' && spacebound_file_is_directory(file);
+    snprintf(text, sizeof(text), "%s%.*s%s", path->data[0] == '/' ? "" : "/", path->len, path->data,
+        slash ? "/" : "");
+    // URI's L_PATH and H_PATH.
+    string_t *quoted = spacebound_uri_quote(
+        spacebound_new_string(text, (int)strlen(text)), 3458764316252045313LL, 5188146764422578175LL);
+    return spacebound_string_concat(spacebound_new_string("file:", 5), quoted);
 }
 
 int spacebound_integer_parse_radix(void *sv, int radix) {
@@ -22258,7 +22818,8 @@ int spacebound_enum_compare(void *recv, void *other) {
     }
     spacebound_class_t *a = *(spacebound_class_t **)recv;
     spacebound_class_t *b = *(spacebound_class_t **)other;
-    if (a != b) {
+    // A constant with a body has a class of its own.
+    if (a != b && spacebound_enum_declaring_class(recv) != spacebound_enum_declaring_class(other)) {
         spacebound_throw_builtin("java/lang/ClassCastException", NULL);
         return 0;
     }
@@ -22305,13 +22866,66 @@ void spacebound_print_flush(int stream) {
 // Garbage collector hooks (sb_gc.h). All run while the world is stopped.
 // ---------------------------------------------------------------------------
 
+// Objects in a malloc'ed array. The entries are not roots.
+typedef struct {
+    void **items;
+    size_t count, capacity;
+} reference_list_t;
+
+// Weak references met while marking, and cleared ones their queue has not
+// heard of. The mutex guards the second list between running threads; none
+// can hold it while the world is stopped.
+static reference_list_t met_references;
+static reference_list_t cleared_references;
+static pthread_mutex_t cleared_mu = PTHREAD_MUTEX_INITIALIZER;
+static atomic_size_t cleared_count;
+
+static void reference_list_push(reference_list_t *list, void *obj) {
+    if (list->count == list->capacity) {
+        list->capacity = list->capacity ? list->capacity * 2 : 64;
+        list->items = realloc(list->items, list->capacity * sizeof(void *));
+        if (!list->items) {
+            fprintf(stderr, "spacebound: out of memory while collecting\n");
+            exit(1);
+        }
+    }
+    list->items[list->count++] = obj;
+}
+
+void *spacebound_next_cleared_reference(void) {
+    if (atomic_load(&cleared_count) == 0) {
+        return NULL;
+    }
+    void *obj = NULL;
+    pthread_mutex_lock(&cleared_mu);
+    if (cleared_references.count > 0) {
+        obj = cleared_references.items[--cleared_references.count];
+        atomic_store(&cleared_count, cleared_references.count);
+    }
+    pthread_mutex_unlock(&cleared_mu);
+    return obj;
+}
+
+// The two fields of a weak reference the collector treats specially.
+static void **weak_field(void *obj, int which) {
+    const int32_t *refs = (*(spacebound_class_t **)obj)->gc_refs;
+    return (void **)((char *)obj + refs[1 - refs[0] + which]);
+}
+#define WEAK_REFERENT 0
+#define WEAK_QUEUE 1
+
 static void sb_gc_scan_object(void *obj, size_t cell) {
     spacebound_class_t *cls = *(spacebound_class_t **)obj;
     const char *end = (char *)obj + cell;
     if (cls && cls->gc_refs) {
         // Compiled class: a count, then the byte offset of each reference.
         const int32_t *refs = cls->gc_refs;
-        for (int32_t i = 1; i <= refs[0]; i++) {
+        int32_t count = refs[0];
+        if (count < 0) {
+            count = -count;
+            reference_list_push(&met_references, obj);
+        }
+        for (int32_t i = 1; i <= count; i++) {
             const char *slot = (char *)obj + refs[i];
             if (slot + sizeof(void *) <= end) {
                 sb_gc_mark(*(const uintptr_t *)slot);
@@ -22353,6 +22967,14 @@ static void sb_gc_mark_roots(void) {
 
 static int sb_gc_mark_weak(void) {
     int any = 0;
+    // A queue that is still in use will hand out its cleared references.
+    for (size_t i = 0; i < cleared_references.count; i++) {
+        void *ref = cleared_references.items[i];
+        if (!sb_gc_is_live(ref) && sb_gc_is_live(*weak_field(ref, WEAK_QUEUE))) {
+            sb_gc_mark((uintptr_t)ref);
+            any = 1;
+        }
+    }
     for (size_t i = 0; i < exception_buckets; i++) {
         for (exception_record_t *n = exception_records[i]; n; n = n->next) {
             if (n->marked || !sb_gc_is_live(n->obj)) {
@@ -22370,7 +22992,34 @@ static int sb_gc_mark_weak(void) {
     return any;
 }
 
+static void sb_gc_clear_references(void) {
+    size_t kept = 0;
+    for (size_t i = 0; i < cleared_references.count; i++) {
+        void *ref = cleared_references.items[i];
+        if (sb_gc_is_live(ref)) {
+            cleared_references.items[kept++] = ref;
+        }
+    }
+    cleared_references.count = kept;
+    for (size_t i = 0; i < met_references.count; i++) {
+        void *ref = met_references.items[i];
+        void **referent = weak_field(ref, WEAK_REFERENT);
+        if (!*referent || sb_gc_is_live(*referent)) {
+            continue;
+        }
+        *referent = NULL;
+        // ReferenceQueue$Null stands for "no queue" and "already enqueued".
+        void *queue = *weak_field(ref, WEAK_QUEUE);
+        if (queue && strcmp((*(spacebound_class_t **)queue)->name, "java/lang/ref/ReferenceQueue$Null") != 0) {
+            reference_list_push(&cleared_references, ref);
+        }
+    }
+    met_references.count = 0;
+    atomic_store(&cleared_count, cleared_references.count);
+}
+
 static void sb_gc_clear_weak(void) {
+    sb_gc_clear_references();
     for (size_t i = 0; i < exception_buckets; i++) {
         exception_record_t **link = &exception_records[i];
         while (*link) {

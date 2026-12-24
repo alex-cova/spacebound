@@ -372,8 +372,6 @@ func betaSubsetClassUseRejection(_ name: String) -> String? {
     // ServerSocket/Socket/InetSocketAddress lower to loopback TCP.
     case "java/io/BufferedReader", "java/io/FileReader":
         return "\(name) is outside the Beta subset"
-    case "java/lang/ref/WeakReference", "java/lang/ref/SoftReference":
-        return "references are outside the Beta subset"
     default:
         return nil
     }
@@ -668,6 +666,7 @@ private struct ModuleGen {
         emit("declare ptr @spacebound_throw_obj(ptr)")
         emit("declare void @spacebound_throw_builtin(ptr, ptr)")
         emit("declare void @spacebound_throw_missing_class(ptr)")
+        emit("declare ptr @spacebound_next_cleared_reference()")
         emit("declare void @spacebound_throw_aioobe(i32, i32)")
         emit("declare ptr @spacebound_new_builtin_exception(ptr)")
         emit("declare void @spacebound_exception_init_msg(ptr, ptr)")
@@ -677,6 +676,11 @@ private struct ModuleGen {
         emit("declare ptr @spacebound_exception_get_message(ptr)")
         emit("declare void @spacebound_exception_set_cause(ptr, ptr)")
         emit("declare ptr @spacebound_exception_get_cause(ptr)")
+        emit("declare ptr @spacebound_exception_get_localized_message(ptr)")
+        emit("declare ptr @spacebound_virtual_get_message(ptr)")
+        emit("declare ptr @spacebound_virtual_get_localized_message(ptr)")
+        emit("declare ptr @spacebound_virtual_get_cause(ptr)")
+        emit("declare ptr @spacebound_virtual_tostring(ptr)")
         emit("declare void @spacebound_add_suppressed(ptr, ptr)")
         emit("declare ptr @spacebound_get_suppressed(ptr)")
         emit("declare void @spacebound_abstract_error()")
@@ -1045,6 +1049,9 @@ private struct ModuleGen {
         emit("declare ptr @spacebound_class_cast(ptr, ptr)")
         emit("declare void @spacebound_register_direct_interfaces(ptr, ptr, i32)")
         emit("declare void @spacebound_register_self_comparable(ptr)")
+        emit("declare void @spacebound_register_generic_class(ptr)")
+        emit("declare ptr @spacebound_bean_return_type(ptr, ptr)")
+        emit("declare ptr @spacebound_bean_parameter_types(ptr, ptr)")
         emit("declare ptr @spacebound_comparable_class_for(ptr)")
         emit("declare void @spacebound_check_cast(ptr, ptr)")
         emit("declare void @spacebound_check_astore(ptr, ptr)")
@@ -1462,6 +1469,10 @@ private struct ModuleGen {
         for (name, descriptor) in context.vtableSlots {
             if let impl = vtableImpl(name: name, descriptor: descriptor) {
                 entries.append("ptr \(impl)")
+            } else if let def = throwableDefault(
+                of: cls, name: name, descriptor: descriptor, hierarchy: context.hierarchy)
+            {
+                entries.append("ptr @\(def)")
             } else if let def = vtableDefault(name: name, descriptor: descriptor) {
                 // Runtime defaults are declared once in every module already.
                 entries.append("ptr \(mangledReference(to: def))")
@@ -1506,17 +1517,27 @@ private struct ModuleGen {
             ? "ptr null"
             : "ptr @\(mangleVtable(className: cls))"
         let refsRef = emitReferenceMap(
-            referenceOffsets(of: cls, hierarchy: context.hierarchy), className: cls)
+            referenceOffsets(of: cls, hierarchy: context.hierarchy),
+            weak: weakReferenceOffsets(of: cls, hierarchy: context.hierarchy), className: cls)
         emit("@\(mangleClassMeta(className: cls)) = global %spacebound_class_t { ptr @spacebound_Class_class, ptr \(constPtr(nameLabel, nameLen)), \(superRef), \(vtableRef), i32 \(entries.count), \(refsRef) }")
     }
 
     /// Where instances hold references, for the collector: a count, then
     /// byte offsets. Null makes it treat every word as a possible reference.
-    mutating func emitReferenceMap(_ offsets: [Int]?, className: String) -> String {
+    /// A weak reference negates the count, leaves the referent out, and adds
+    /// the offsets of its referent and its queue at the end.
+    mutating func emitReferenceMap(
+        _ offsets: [Int]?, weak: (referent: Int, queue: Int)?, className: String
+    ) -> String {
         guard let offsets else { return "ptr null" }
         let label = "sb_gcrefs_\(mangleComponent(className))"
-        let values = ([offsets.count] + offsets).map { "i32 \($0)" }.joined(separator: ", ")
-        emit("@\(label) = private constant [\(offsets.count + 1) x i32] [\(values)]")
+        var map = [offsets.count] + offsets
+        if let weak {
+            let strong = offsets.filter { $0 != weak.referent }
+            map = [-strong.count] + strong + [weak.referent, weak.queue]
+        }
+        let values = map.map { "i32 \($0)" }.joined(separator: ", ")
+        emit("@\(label) = private constant [\(map.count) x i32] [\(values)]")
         return "ptr @\(label)"
     }
 
@@ -1544,6 +1565,7 @@ private struct ModuleGen {
                 guard method.code != nil || libImplements(
                     className: cls, accessFlags: method.accessFlags, libs: context.libs
                 ) else { return nil }
+                if isThrowableBody(owner: cls, name: name, descriptor: descriptor) { return nil }
                 return compiledReference(toMethodOn: cls, name: name, descriptor: descriptor)
             }
             current = superFile.superClass
@@ -1698,7 +1720,7 @@ private struct ModuleGen {
             let captures = lam.captureDescriptors.enumerated().filter { _, descriptor in
                 descriptor.hasPrefix("L") || descriptor.hasPrefix("[")
             }
-            let refsRef = emitReferenceMap(captures.map { 8 + 8 * $0.offset }, className: lam.className)
+            let refsRef = emitReferenceMap(captures.map { 8 + 8 * $0.offset }, weak: nil, className: lam.className)
             emit(
                 "@\(meta) = global %spacebound_class_t { ptr @spacebound_Class_class, ptr \(constPtr(nameLabel, bytes.count + 1)), ptr @spacebound_Object_class, \(vtableRef), i32 \(entries.count), \(refsRef) }"
             )
@@ -1854,6 +1876,9 @@ private struct ModuleGen {
         }
         if implementsComparableOfItself(classFile) {
             emit("  call void @spacebound_register_self_comparable(ptr @\(meta))")
+        }
+        if context.hierarchy.isLoaded("java/beans/FeatureDescriptor"), declaresTypeParameters(classFile) {
+            emit("  call void @spacebound_register_generic_class(ptr @\(meta))")
         }
         if enumInit {
             emit(
@@ -2474,8 +2499,17 @@ struct MethodEmitter {
         if insn.opcode != .return_,
             isDefaultedInitializer(owner: classFile.thisClass, name: method.name)
         {
+            if case .branch(let target) = insn.operand {
+                // Nothing was computed to test, and only values differ.
+                emit("  br label %L\(target)")
+                return
+            }
             guard insn.opcode == .putstatic else { return }
-            emit("  store i64 0, ptr \(slot(depth - 1))")
+            let value = try putsAssertionFlag(insn) ? 1 : 0
+            emit("  store i64 \(value), ptr \(slot(depth - 1))")
+        }
+        if insn.offset == 0, drainsClearedReferences(owner: classFile.thisClass, name: method.name) {
+            emitDrainClearedReferences()
         }
         if try emitMissingClass(insn: insn, depth: &depth) {
             frame.stack = Array(frame.stack.prefix(depth))
@@ -3734,6 +3768,18 @@ struct MethodEmitter {
             pushPtr(c, depth: &depth)
             return
         }
+        if insn.opcode == .getstatic, let separator = fileSeparator(owner: owner, field: fieldName) {
+            if descriptor == "C" {
+                emit("  store i64 \(separator.utf8.first!), ptr \(slot(depth))")
+                depth += 1
+                return
+            }
+            let (label, length) = stringConstant(separator, prefix: ".sep")
+            let text = fresh("%sep")
+            emit("  \(text) = call ptr @spacebound_new_string(ptr \(constPtr(label, length)), i32 1)")
+            pushPtr(text, depth: &depth)
+            return
+        }
         let fieldType: JvmType
         do {
             fieldType = try parseFieldDescriptor(descriptor)
@@ -4649,9 +4695,12 @@ struct MethodEmitter {
             return
         }
         // Intrinsics first (JDK methods with runtime implementations).
-        if isIntrinsic(owner: owner, name: name, descriptor: descriptor, isStatic: isStatic) {
+        let hookOwner = isStatic ? owner : runtimeOwner(
+            owner: owner, name: name, descriptor: descriptor, isSpecial: insn.opcode == .invokespecial,
+            hierarchy: context.hierarchy)
+        if isIntrinsic(owner: hookOwner, name: name, descriptor: descriptor, isStatic: isStatic) {
             try emitIntrinsic(
-                insn: insn, owner: owner, name: name, descriptor: descriptor,
+                insn: insn, owner: hookOwner, name: name, descriptor: descriptor,
                 parsed: parsed, depth: &depth)
             return
         }
@@ -4686,6 +4735,12 @@ struct MethodEmitter {
             let recv = fresh("%en")
             emit("  \(recv) = inttoptr i64 \(rawRecv) to ptr")
             emit("  call void @spacebound_enum_init(ptr \(recv), ptr \(nm), i32 \(ord))")
+            return
+        }
+        if isUnimplementedConnectionClass(caller: classFile.thisClass, name: owner) {
+            try emitPlatformHook(
+                owner: owner, name: name, descriptor: descriptor, parsed: parsed, isStatic: isStatic,
+                depth: &depth, offset: insn.offset)
             return
         }
         if classFile.thisClass == "java/util/TreeMap", owner == "java/io/ObjectInputStream" {
@@ -6130,9 +6185,6 @@ struct MethodEmitter {
         if let builtin = builtinClassMetaGlobal(name) {
             return builtin
         }
-        if name.hasPrefix("sun/") {
-            return nil
-        }
         guard context.hierarchy.isLoaded(name) else {
             return nil
         }
@@ -6188,6 +6240,10 @@ struct MethodEmitter {
             let obj = fresh("%o")
             emit("  \(obj) = call ptr @spacebound_sb_new()")
             pushPtr(obj, depth: &depth)
+            return
+        }
+        if isUnimplementedConnectionClass(caller: classFile.thisClass, name: name) {
+            emitUnimplementedJDKTrap(name, depth: &depth, offset: insn.offset)
             return
         }
         if let stub = runtimeStubNew(name: name) {
@@ -8179,12 +8235,10 @@ struct MethodEmitter {
             emitPendingCheck(at: insn.offset)
             return
         }
-        if name == "getMessage" || name == "getLocalizedMessage", descriptor == "()Ljava/lang/String;" {
-            let recv = try popReceiverNonNull(depth: &depth, offset: insn.offset)
-            let r = fresh("%r")
-            emit("  \(r) = call ptr @spacebound_exception_get_message(ptr \(recv))")
-            pushPtr(r, depth: &depth)
-            emitPendingCheck(at: insn.offset)
+        if insn.opcode != .invokestatic, isIntrinsicException(owner),
+            let method = ThrowableMethod(name: name, descriptor: descriptor)
+        {
+            try emitThrowableCall(method, insn: insn, depth: &depth)
             return
         }
         if insn.opcode != .invokestatic, name == "fillInStackTrace",
@@ -8214,14 +8268,6 @@ struct MethodEmitter {
             let recv = try popReceiverNonNull(depth: &depth, offset: insn.offset)
             let r = fresh("%edc")
             emit("  \(r) = call ptr @spacebound_enum_declaring_class(ptr \(recv))")
-            pushPtr(r, depth: &depth)
-            emitPendingCheck(at: insn.offset)
-            return
-        }
-        if name == "getCause", descriptor == "()Ljava/lang/Throwable;" {
-            let recv = try popReceiverNonNull(depth: &depth, offset: insn.offset)
-            let r = fresh("%gcause")
-            emit("  \(r) = call ptr @spacebound_exception_get_cause(ptr \(recv))")
             pushPtr(r, depth: &depth)
             emitPendingCheck(at: insn.offset)
             return
@@ -8939,6 +8985,16 @@ struct MethodEmitter {
         // Signature, AnnotatedType, and parameter-name data live outside the
         // subset: compile, then abort loudly naming the method.
         if insn.opcode != .invokestatic, owner == "java/lang/reflect/Method" {
+            if name == "toGenericString", classFile.thisClass == "java/beans/MethodRef" {
+                // A key to find the same method again; the erased text is
+                // as unique within a class.
+                let method = try popReceiverNonNull(depth: &depth, offset: insn.offset)
+                let r = fresh("%mts")
+                emit("  \(r) = call ptr @spacebound_method_to_string(ptr \(method))")
+                pushPtr(r, depth: &depth)
+                emitPendingCheck(at: insn.offset)
+                return
+            }
             let trapped: String?
             switch (name, descriptor) {
             case ("getDefaultValue", "()Ljava/lang/Object;"),
@@ -9975,15 +10031,6 @@ struct MethodEmitter {
             emitPendingCheck(at: insn.offset)
             return
         }
-        if insn.opcode != .invokestatic, name == "toString", descriptor == "()Ljava/lang/String;",
-            owner == "java/lang/Throwable" || isIntrinsicException(owner)
-        {
-            let recv = try popReceiverNonNull(depth: &depth, offset: insn.offset)
-            let s = fresh("%tex")
-            emit("  \(s) = call ptr @spacebound_exception_tostring(ptr \(recv))")
-            pushPtr(s, depth: &depth)
-            return
-        }
         if insn.opcode != .invokestatic, name == "close", descriptor == "()V",
             owner == "java/io/OutputStream" || owner == "java/io/InputStream"
                 || owner == "java/io/FileWriter" || owner == "java/io/BufferedReader"
@@ -10018,6 +10065,26 @@ struct MethodEmitter {
         if insn.opcode == .invokestatic, owner == "java/lang/Thread", name == "yield",
             descriptor == "()V" {
             emit("  call void @spacebound_thread_yield()")
+            return
+        }
+        if isPlatformHook(
+            owner: owner, name: name, descriptor: descriptor, isStatic: insn.opcode == .invokestatic)
+        {
+            try emitPlatformHook(
+                owner: owner, name: name, descriptor: descriptor, parsed: parsed,
+                isStatic: insn.opcode == .invokestatic, depth: &depth, offset: insn.offset)
+            return
+        }
+        if insn.opcode == .invokestatic, let hook = beanHook(owner: owner, name: name) {
+            try emitBeanHook(hook, parsed: parsed, depth: &depth, offset: insn.offset)
+            return
+        }
+        if insn.opcode != .invokestatic, isReferenceNative(owner: owner, name: name) {
+            try emitReferenceNative(name: name, depth: &depth)
+            return
+        }
+        if insn.opcode == .invokestatic, owner == "jdk/internal/misc/VM", name == "addFinalRefCount" {
+            _ = try popIntSlot(depth: &depth)
             return
         }
         if insn.opcode == .invokestatic, owner == "java/util/concurrent/ThreadLocalRandom" {
@@ -11801,8 +11868,14 @@ struct MethodEmitter {
     }
 
     mutating func resolveLambdaTarget(_ site: LambdaSite, at offset: Int) throws -> LambdaTarget {
-        if isIntrinsic(
+        // An exception's vtable holds the runtime's version of these.
+        let overridable = context.hierarchy.isLoaded(site.implOwner)
+            && ThrowableMethod(name: site.implName, descriptor: site.implDescriptor) != nil
+        let hookOwner = site.implIsStatic || overridable ? site.implOwner : runtimeOwner(
             owner: site.implOwner, name: site.implName, descriptor: site.implDescriptor,
+            isSpecial: site.implKind == 7, hierarchy: context.hierarchy)
+        if isIntrinsic(
+            owner: hookOwner, name: site.implName, descriptor: site.implDescriptor,
             isStatic: site.implIsStatic)
         {
             throw fail(

@@ -178,6 +178,7 @@ public func computeReachability(
         // Initializing a class initializes its superclasses first (JVMS §5.5),
         // so their initializers run too.
         enqueueClinit(name)
+        enqueueThrowableOverrides(name)
         var current: String? = name
         while let cls = current, let classFile = hierarchy.classes[cls] {
             current = classFile.superClass
@@ -185,6 +186,26 @@ public func computeReachability(
                 noteClass(superName)
                 result.initializedClasses.insert(superName)
                 enqueueClinit(superName)
+            }
+        }
+    }
+
+    /// The report of an uncaught exception calls these without a call in the
+    /// bytecode, and so do the runtime hooks behind `Throwable`'s methods.
+    func enqueueThrowableOverrides(_ name: String) {
+        let chain = hierarchy.superclassChain(of: name)
+        guard let last = chain.last,
+            chain.contains("java/lang/Throwable") || last.hasSuffix("Exception") || last.hasSuffix("Error")
+        else { return }
+        for cls in chain where cls != "java/lang/Throwable" {
+            for method in hierarchy.classes[cls]?.methods ?? [] where method.code != nil {
+                switch (method.name, method.descriptor) {
+                case ("getMessage", "()Ljava/lang/String;"), ("getLocalizedMessage", "()Ljava/lang/String;"),
+                    ("toString", "()Ljava/lang/String;"), ("getCause", "()Ljava/lang/Throwable;"):
+                    enqueue(MethodRef(
+                        className: cls, name: method.name, descriptor: method.descriptor))
+                default: break
+                }
             }
         }
     }
@@ -545,6 +566,13 @@ private struct HookEdges {
 private func runtimeHookEdges(owner: String, name: String, descriptor: String) -> HookEdges {
     var edges = HookEdges()
     switch (owner, name) {
+    case ("java/lang/ref/ReferenceQueue", "poll"), ("java/lang/ref/ReferenceQueue", "remove"),
+        ("java/lang/ref/Reference", "isEnqueued"):
+        edges.calls.append(MethodRef(
+            className: "java/lang/ref/Reference", name: "enqueueFromPending", descriptor: "()V"))
+    case ("java/io/File", "toURI"):
+        edges.calls.append(MethodRef(
+            className: "java/net/URI", name: "create", descriptor: "(Ljava/lang/String;)Ljava/net/URI;"))
     case ("java/lang/Thread", "start") where descriptor == "()V":
         edges.object("run", "()V")
     case ("java/util/Objects", "equals")
