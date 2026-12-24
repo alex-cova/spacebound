@@ -54,7 +54,7 @@ reject() { # main; then one fixed string per expected diagnostic
     grep -qF -- "$want" "$NATIVE_OUT/$main.log" || { echo "FAIL $main: no diagnostic for: $want"; ok=0; }
   done
   # Nothing else may be reported, least of all JDK internals.
-  if grep -vE "^$main[.:].*(is not supported|implementing .* is not supported)" "$NATIVE_OUT/$main.log" \
+  if grep -vE "^(Error: )?$main[.:].*(is not supported|implementing .* is not supported)" "$NATIVE_OUT/$main.log" \
     | grep -v "keeping temp files" | grep .; then
     echo "FAIL $main: unexpected output above"; ok=0
   fi

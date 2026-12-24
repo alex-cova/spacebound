@@ -1230,10 +1230,17 @@ int spacebound_is_big_endian(void) {
 // Object defaults.
 // ---------------------------------------------------------------------------
 
+// A default build compiles `java.lang.Enum` from the JDK with its own metadata,
+// so match by name as well as by the builtin symbol.
+static int meta_is_enum_root(spacebound_class_t *meta) {
+    return meta == &spacebound_Enum_class
+        || (meta && meta->name && strcmp(meta->name, "java/lang/Enum") == 0);
+}
+
 static int meta_is_enum(spacebound_class_t *meta) {
     for (spacebound_class_t *s = meta; s; s = s->super) {
-        if (s == &spacebound_Enum_class) {
-            return meta != &spacebound_Enum_class;
+        if (meta_is_enum_root(s)) {
+            return s != meta;
         }
     }
     return 0;
@@ -6356,6 +6363,26 @@ void spacebound_enum_bind_constant(spacebound_class_t *cls, const char *name, in
     enum_bindings = b;
 }
 
+typedef struct enum_init {
+    spacebound_class_t *cls;
+    void (*guard)(void);
+    struct enum_init *next;
+} enum_init_t;
+
+static enum_init_t *enum_inits = NULL;
+
+void spacebound_enum_bind_init(spacebound_class_t *cls, void (*guard)(void)) {
+    enum_init_t *e = malloc(sizeof(enum_init_t));
+    if (!e) {
+        fprintf(stderr, "spacebound: out of memory in enum registry\n");
+        exit(1);
+    }
+    e->cls = cls;
+    e->guard = guard;
+    e->next = enum_inits;
+    enum_inits = e;
+}
+
 static void register_lazy_enum(spacebound_class_t *cls, const char *name, int ordinal) {
     spacebound_enum_bind_constant(cls, name, ordinal, NULL);
 }
@@ -6472,17 +6499,28 @@ void *spacebound_enum_value_of(void *class_token, void *name) {
             "Cannot invoke \"java.lang.Class.enumConstantDirectory()\" because \"enumClass\" is null");
         return NULL;
     }
-    if (!name) {
-        spacebound_throw_builtin("java/lang/NullPointerException", "Name is null");
-        return NULL;
-    }
     spacebound_class_t *cls = class_token;
     char class_dot[512];
     dotted_binary(cls->name ? cls->name : "java/lang/Object", class_dot, sizeof(class_dot));
-    if (!meta_is_enum(cls) && cls != &spacebound_Enum_class) {
+    if (!meta_is_enum(cls) && !meta_is_enum_root(cls)) {
         char message[640];
         snprintf(message, sizeof(message), "%s is not an enum class", class_dot);
         spacebound_throw_builtin("java/lang/IllegalArgumentException", message);
+        return NULL;
+    }
+    // The JVM reads the constants (initializing the enum) before it checks
+    // the name.
+    for (enum_init_t *e = enum_inits; e; e = e->next) {
+        if (e->cls == cls) {
+            e->guard();
+            if (spacebound_pending) {
+                return NULL;
+            }
+            break;
+        }
+    }
+    if (!name) {
+        spacebound_throw_builtin("java/lang/NullPointerException", "Name is null");
         return NULL;
     }
     string_t *s = name;
@@ -21588,7 +21626,7 @@ void *spacebound_enum_declaring_class(void *recv) {
         return NULL;
     }
     spacebound_class_t *meta = *(spacebound_class_t **)recv;
-    while (meta && meta->super && meta->super != &spacebound_Enum_class && meta_is_enum(meta->super)) {
+    while (meta && meta->super && !meta_is_enum_root(meta->super) && meta_is_enum(meta->super)) {
         meta = meta->super;
     }
     return meta;

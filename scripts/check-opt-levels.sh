@@ -14,7 +14,7 @@ OUT=/tmp/spacebound-opt-levels
 if [ "$#" -gt 0 ]; then
   SUITES=("$@")
 else
-  SUITES=(phase4 phase6 phase7 phase8 phase9 reflection fwprobe v9 streams)
+  SUITES=(phase4 phase6 phase7 phase8 phase9 reflection fwprobe v9 enums streams)
   if [ -n "${SPACEBOUND_JDK27_HOME:-}" ]; then
     SUITES+=(phase5)
   else
@@ -55,7 +55,7 @@ WRAPPER
     echo "$code" >"$dir/status"
     # Some ok lines end in a build time, which is not a result.
     grep -E '^(ok|FAIL) ' "$dir/log" | sed -E 's/seconds [0-9.]+/seconds N/' >"$dir/checks" || true
-    find "/tmp/spacebound-$suite" -maxdepth 1 -name '*.sb.*' -exec cp {} "$dir" \; 2>/dev/null || true
+    find "/tmp/spacebound-$suite" -maxdepth 1 \( -name '*.sb.*' -o -name '*.got.*' \) -exec cp {} "$dir" \; 2>/dev/null || true
     echo "-O$level $suite: exit $code, $(grep -c '^ok' "$dir/checks" || true) ok, $(grep -c '^FAIL' "$dir/checks" || true) failed"
     if [ "$code" != 0 ]; then fail=1; tail -30 "$dir/log"; fi
   done
