@@ -84,8 +84,19 @@ spacebound build [options] <input.jar | classes-dir>...
 | `--no-default-jdk` | Don't admit the built-in JDK slice |
 | `--inventory full\|fail-fast` | Diagnostic sweep mode (default `full`) |
 | `--stats-json <file>` | Write build stats (phase timings, classes loaded/parsed) |
+| `-O0`, `-O2` (`--opt-level 0\|2`) | Clang optimization level for generated code and the runtime (default `-O0`) |
 | `--clang <path>` | Clang binary to use |
 | `-v, --verbose` | Verbose progress |
+
+#### Optimized builds
+
+```sh
+spacebound build -O2 app.jar -o app
+```
+
+`-O2` compiles the generated modules, the C runtime, and the launcher with Clang's `-O2`. The default stays `-O0`. The runtime is additionally built with `-fno-strict-aliasing -fwrapv -ffp-contract=off`, because it reads heap objects through several struct types and must keep Java's integer wrapping and floating-point rounding. Both levels can share a `--cache-dir`: the level is part of the cache key and the link stamp.
+
+`spacebound lib` takes the same option. A library keeps the level it was built with, whatever level the app uses, and the two can be mixed. The level is reported as `opt_level` in `--stats-json`.
 
 ### `spacebound lib` — precompile a library
 
@@ -167,11 +178,12 @@ scripts/check-fwprobe.sh   # DI, proxy, and annotation patterns
 scripts/check-v9.sh        # the probes behind the v9 contract
 scripts/check-enums.sh     # enums with the default JDK classes
 scripts/check-streams.sh   # java.util.stream parity and rejections (needs jmods)
+scripts/check-opt-levels.sh # all JVM parity scripts at -O0 and -O2, compared
 ```
 
 Parity scripts compile each fixture with both `java` and Spacebound and diff stdout, stderr, and exit status byte-for-byte. A few cases check a native-only expectation instead, where the contract documents a divergence.
 
-`scripts/ci.sh` needs macOS arm64 and a JDK 21 that ships `jmods`. `check-phase5.sh` runs only when `SPACEBOUND_JDK27_HOME` points at a JDK 27, because its internal-API fixtures do not compile on 21; otherwise it is reported as skipped. The same script runs on GitHub Actions for pull requests and pushes to `main` ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)). Not part of it: `check-features.sh` (still fails to build, see the [v7 contract](docs/beta-subset-v7.md)), the Spring Boot jar checks (they need a `test.jar` that is not in the repository), and `check-jdk-inventory.sh`.
+`scripts/ci.sh` needs macOS arm64 and a JDK 21 that ships `jmods`. `check-phase5.sh` runs only when `SPACEBOUND_JDK27_HOME` points at a JDK 27, because its internal-API fixtures do not compile on 21; otherwise it is reported as skipped. The same script runs on GitHub Actions for pull requests and pushes to `main` ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)). A second job there runs `check-opt-levels.sh`, which compares `-O2` with `-O0` and with the JVM. Not part of either: `check-features.sh` (still fails to build, see the [v7 contract](docs/beta-subset-v7.md)), the Spring Boot jar checks (they need a `test.jar` that is not in the repository), and `check-jdk-inventory.sh`.
 
 ## Docs
 
