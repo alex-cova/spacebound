@@ -4560,8 +4560,6 @@ static int array_store_ok(void *array, void *value) {
     // Element descriptor sits after the leading '[' (single dimension here;
     // Nested refs use multianewarray or anewarray of an array type).
     const char *elem = (meta && meta->name && meta->name[0] == '[') ? meta->name + 1 : NULL;
-    spacebound_class_t *vmeta = *(spacebound_class_t **)value;
-    const char *vname = (vmeta && vmeta->name) ? vmeta->name : "";
     int ok = 0;
     if (elem && elem[0] == 'L') {
         char en[512];
@@ -4572,7 +4570,10 @@ static int array_store_ok(void *array, void *value) {
         } else if (is_class_token(value)) {
             ok = spacebound_is_subclass(((spacebound_class_t *)value)->name, en);
         } else {
-            ok = spacebound_is_subclass(vname, en);
+            // Only heap objects start with their class; a class token starts
+            // with its name, so this load must stay behind the check above.
+            spacebound_class_t *vmeta = *(spacebound_class_t **)value;
+            ok = spacebound_is_subclass((vmeta && vmeta->name) ? vmeta->name : "", en);
         }
     } else if (elem && elem[0] == '[') {
         // Array of arrays: the value must be an array of the component type

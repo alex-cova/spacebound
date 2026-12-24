@@ -11505,16 +11505,20 @@ private struct MethodEmitter {
         emit("\(String(dok.dropFirst())):")
         let isneg = fresh("%isneg")
         emit("  \(isneg) = icmp eq \(bits) \(b), -1")
+        // `sdiv`/`srem` of MIN_VALUE by -1 is undefined behavior in LLVM even
+        // when a later select discards the result, so never divide by -1.
+        let safe = fresh("%safe")
+        emit("  \(safe) = select i1 \(isneg), \(bits) 1, \(bits) \(b)")
         let result = fresh("%r")
         if op == .idiv || op == .ldiv {
             let n = fresh("%n")
             let q = fresh("%q")
             emit("  \(n) = sub \(bits) 0, \(a)")
-            emit("  \(q) = sdiv \(bits) \(a), \(b)")
+            emit("  \(q) = sdiv \(bits) \(a), \(safe)")
             emit("  \(result) = select i1 \(isneg), \(bits) \(n), \(bits) \(q)")
         } else {
             let q = fresh("%q")
-            emit("  \(q) = srem \(bits) \(a), \(b)")
+            emit("  \(q) = srem \(bits) \(a), \(safe)")
             emit("  \(result) = select i1 \(isneg), \(bits) 0, \(bits) \(q)")
         }
         if is64 {

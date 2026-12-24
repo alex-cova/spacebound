@@ -84,8 +84,19 @@ spacebound build [options] <input.jar | classes-dir>...
 | `--no-default-jdk` | Don't admit the built-in JDK slice |
 | `--inventory full\|fail-fast` | Diagnostic sweep mode (default `full`) |
 | `--stats-json <file>` | Write build stats (phase timings, classes loaded/parsed) |
+| `-O0`, `-O2` (`--opt-level 0\|2`) | Clang optimization level for generated code and the runtime (default `-O0`) |
 | `--clang <path>` | Clang binary to use |
 | `-v, --verbose` | Verbose progress |
+
+#### Optimized builds
+
+```sh
+spacebound build -O2 app.jar -o app
+```
+
+`-O2` compiles the generated modules, the C runtime, and the launcher with Clang's `-O2`. The default stays `-O0`. The runtime is additionally built with `-fno-strict-aliasing -fwrapv -ffp-contract=off`, because it reads heap objects through several struct types and must keep Java's integer wrapping and floating-point rounding. Both levels can share a `--cache-dir`: the level is part of the cache key and the link stamp.
+
+`spacebound lib` takes the same option. A library keeps the level it was built with, whatever level the app uses, and the two can be mixed. The level is reported as `opt_level` in `--stats-json`.
 
 ### `spacebound lib` — precompile a library
 
@@ -157,6 +168,7 @@ scripts/check-phase5.sh    # objects, strings, arrays, exceptions parity
 scripts/check-phase7.sh    # precompiled libraries
 scripts/check-phase8.sh    # cache + parallelism
 scripts/check-phase9.sh    # admitted OpenJDK classes (needs jmods)
+scripts/check-opt-levels.sh # all JVM parity scripts at -O0 and -O2, compared
 ```
 
 Parity scripts compile each fixture with both `java` and Spacebound and diff stdout, stderr, and exit status byte-for-byte.

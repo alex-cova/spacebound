@@ -23,6 +23,7 @@ public struct BuildRequest: Sendable {
     public var admits: [String]
     public var defaultJDKAdmits: Bool
     public var reflection: ReflectionMode
+    public var optimization: OptimizationLevel
 
     public init(
         output: String, mainClass: String? = nil, libs: [String] = [],
@@ -30,7 +31,7 @@ public struct BuildRequest: Sendable {
         verbose: Bool = false, statsJson: String? = nil, runtimeDir: String,
         inputs: [String], inventory: BuildInventoryMode = .full,
         jdkHome: String? = nil, admits: [String] = [], defaultJDKAdmits: Bool = true,
-        reflection: ReflectionMode = .minimal
+        reflection: ReflectionMode = .minimal, optimization: OptimizationLevel = .none
     ) {
         self.output = output
         self.mainClass = mainClass
@@ -47,6 +48,7 @@ public struct BuildRequest: Sendable {
         self.admits = admits
         self.defaultJDKAdmits = defaultJDKAdmits
         self.reflection = reflection
+        self.optimization = optimization
     }
 }
 
@@ -450,6 +452,7 @@ private func buildExecutable(_ request: BuildRequest) throws {
             "clang": clang.path,
             "clang_explicit": clang.fromExplicitFlag,
             "target": report.targetTriple,
+            "opt_level": request.optimization.rawValue,
             "output": request.output,
             "main_class": dotted(mainBinaryName),
             "classes_loaded": universe.indexedClassCount ?? universe.all.count,
@@ -660,7 +663,7 @@ private func buildExecutable(_ request: BuildRequest) throws {
     // Compile objects in parallel with at most `jobs` Clang jobs in flight.
     // Results collect in module order, so linking stays deterministic.
     let compiler = ObjectCompiler(
-        clang: clang.path, targetTriple: report.targetTriple,
+        clang: clang.path, targetTriple: report.targetTriple, optimization: request.optimization,
         keyPrefix: [
             Toolchain.version, String(Toolchain.runtimeABIVersion),
             report.clangVersion, report.targetTriple,
@@ -677,9 +680,9 @@ private func buildExecutable(_ request: BuildRequest) throws {
         compiled = try parallelMap(items: pending, width: jobs) { item in
             let moduleText = try String(contentsOf: item.llURL, encoding: .utf8)
             let hit = try compiler.compile(
-                key: ["module", moduleText],
+                language: .ir, key: ["module", moduleText],
                 args: [
-                    "-O0", "-c", "-x", "ir", item.llURL.path, "-o", item.oURL.path,
+                    "-c", "-x", "ir", item.llURL.path, "-o", item.oURL.path,
                     "--target=\(report.targetTriple)",
                 ],
                 output: item.oURL)
@@ -720,9 +723,9 @@ private func buildExecutable(_ request: BuildRequest) throws {
     let runtimeO = tempDir.appendingPathComponent("spacebound_runtime.o")
     do {
         if try compiler.compile(
-            key: ["file", runtimeContent],
+            language: .c, key: ["file", runtimeContent],
             args: [
-                "-O0", "-c", runtimeC.path,
+                "-c", runtimeC.path,
                 "-o", runtimeO.path, "-I", runtimeURL.path, "--target=\(report.targetTriple)",
             ],
             output: runtimeO)
@@ -745,9 +748,9 @@ private func buildExecutable(_ request: BuildRequest) throws {
     do {
         try launcherSource.write(to: launcherC, atomically: true, encoding: .utf8)
         if try compiler.compile(
-            key: ["source", launcherSource, runtimeContent],
+            language: .c, key: ["source", launcherSource, runtimeContent],
             args: [
-                "-O0", "-c", launcherC.path, "-o", launcherO.path,
+                "-c", launcherC.path, "-o", launcherO.path,
                 "-I", runtimeURL.path, "--target=\(report.targetTriple)",
             ],
             output: launcherO)
@@ -777,7 +780,8 @@ private func buildExecutable(_ request: BuildRequest) throws {
     let moduleTextsForStamp = try pending.map { try String(contentsOf: $0.llURL, encoding: .utf8) }
     let stampBody = renderLinkStamp(
         target: report.targetTriple, abi: Toolchain.runtimeABIVersion,
-        version: Toolchain.version, clang: clang.path, output: outputPath,
+        version: Toolchain.version, clang: clang.path, optimization: request.optimization,
+        output: outputPath,
         modules: moduleTextsForStamp, runtime: runtimeContent, launcher: launcherSource,
         archives: archiveDigests)
     let stampURL = request.cacheDir.map { dir in
@@ -849,9 +853,11 @@ private func buildExecutable(_ request: BuildRequest) throws {
 
 /// Equality record for skipping a relink. Module and runtime bytes are
 /// hashed; archive paths are paired with the SHA-256 of the `.a` bytes
-/// (`ar` timestamps mean the archive is not compared as text).
-private func renderLinkStamp(
-    target: String, abi: Int, version: String, clang: String, output: String,
+/// (`ar` timestamps mean the archive is not compared as text). The module
+/// lines hash IR rather than objects, so the level needs its own line.
+func renderLinkStamp(
+    target: String, abi: Int, version: String, clang: String,
+    optimization: OptimizationLevel, output: String,
     modules: [String], runtime: String, launcher: String, archives: [(String, String)]
 ) -> String {
     var lines = [
@@ -859,6 +865,7 @@ private func renderLinkStamp(
         "abi \(abi)",
         "version \(version)",
         "clang \(clang)",
+        "opt \(optimization.rawValue)",
         "output \(output)",
         "runtime \(SHA256.hex(runtime))",
         "launcher \(SHA256.hex(launcher))",

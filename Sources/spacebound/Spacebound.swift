@@ -24,6 +24,14 @@ struct ClangOption: ParsableArguments {
     var clang: String?
 }
 
+struct OptimizationOption: ParsableArguments {
+    @Option(
+        name: [.customShort("O", allowingJoined: true), .customLong("opt-level")],
+        help: "Clang optimization level: 0 (default) or 2. Joins as -O2."
+    )
+    var level: OptimizationChoice = .none
+}
+
 struct Build: ParsableCommand {
     static let configuration = CommandConfiguration(abstract: "Compile a JAR or class directory to a native executable.")
 
@@ -57,6 +65,7 @@ struct Build: ParsableCommand {
     @Argument(help: "JAR file(s) or class directorie(s) to compile.")
     var inputs: [String] = []
 
+    @OptionGroup var optimizationOption: OptimizationOption
     @OptionGroup var clangOption: ClangOption
 
     func run() throws {
@@ -81,7 +90,8 @@ struct Build: ParsableCommand {
             jdkHome: jdk,
             admits: admit,
             defaultJDKAdmits: !noDefaultJDK,
-            reflection: reflection.mode))
+            reflection: reflection.mode,
+            optimization: optimizationOption.level.mode))
     }
 }
 
@@ -105,6 +115,18 @@ enum ReflectionOption: String, ExpressibleByArgument {
         switch self {
         case .minimal: .minimal
         case .full: .full
+        }
+    }
+}
+
+enum OptimizationChoice: String, ExpressibleByArgument {
+    case none = "0"
+    case speed = "2"
+
+    var mode: OptimizationLevel {
+        switch self {
+        case .none: .none
+        case .speed: .speed
         }
     }
 }
@@ -133,6 +155,7 @@ struct Lib: ParsableCommand {
     @Argument(help: "JAR file(s) or class directorie(s) to precompile.")
     var inputs: [String] = []
 
+    @OptionGroup var optimizationOption: OptimizationOption
     @OptionGroup var clangOption: ClangOption
 
     func run() throws {
@@ -160,7 +183,8 @@ struct Lib: ParsableCommand {
             admits: admit,
             roots: root,
             runtimeDir: runtimeDir,
-            inputs: inputs))
+            inputs: inputs,
+            optimization: optimizationOption.level.mode))
     }
 }
 
