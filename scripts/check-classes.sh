@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Class object gate (needs javac and java 21 on PATH, plus that JDK's jmods).
+# Class object and built-in class gate (needs javac and java 21 on PATH, plus that JDK's jmods).
 # Builds each fixture with the default JDK slice and compares stdout, stderr,
 # and exit status with the JVM, also while collecting garbage constantly.
 set -euo pipefail
@@ -37,11 +37,12 @@ check() { # name main-class [build flags...]
   if [ "$bad" = 0 ]; then echo "ok $name"; else fail=1; fi
 }
 
-for main in ClassPrint ClassUse; do
+for main in ClassPrint ClassUse BuiltinInterfaces; do
   check "$main" "$main"
   check "$main-reflection" "$main" --reflection=full
 done
 export SPACEBOUND_GC_STRESS=50
 check ClassPrint-gc-stress ClassPrint
+check BuiltinInterfaces-gc-stress BuiltinInterfaces
 
 if [ "$fail" = 0 ]; then echo "CLASSES PASSED"; else echo "CLASSES FAILED"; exit 1; fi

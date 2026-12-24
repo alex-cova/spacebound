@@ -14,7 +14,8 @@ public enum Toolchain {
     /// slots. 7: class metadata carries a reference map and modules register
     /// their static roots for the garbage collector. 8: class metadata starts
     /// with an object header, because it is also the java.lang.Class object.
-    public static let runtimeABIVersion = 8
+    /// 9: runtime functions for interface calls on built-in receivers.
+    public static let runtimeABIVersion = 9
 }
 
 /// Complete toolchain description reported by `spacebound version` and
