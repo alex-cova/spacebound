@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Phase-8 gate (dev-only: needs javac and java on PATH, so CI does not run it).
+# Phase-8 gate (needs javac and java on PATH; scripts/ci.sh runs it).
 # Object cache (--cache-dir), parallel Clang jobs (-j), and clean.
 # 1. Sequential cold build populates the cache (all misses).
 # 2. Same build again: all hits, only the link runs Clang; the cached

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Phase-5 gate (dev-only: needs javac and java on PATH, so CI does not run it).
+# Phase-5 gate (needs javac and java on PATH; scripts/ci.sh runs it under JDK 27).
 # Rebuilds fixtures/phase5, records the JVM baseline, builds with spacebound,
 # and diffs stdout, stderr, and exit status byte for byte. Also checks that
 # out-of-subset fixtures fail with a precise diagnostic.
