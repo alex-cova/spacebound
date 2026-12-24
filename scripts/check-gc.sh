@@ -41,25 +41,34 @@ run() { # label main env...
   fi
 }
 
-check() { # main stress...
+check() { # main stress...; classes come from $CLASSES
   local main=$1 n
   shift
   "$SPACEBOUND" build -o "$NATIVE_OUT/$main" --main-class "$main" \
-    --jdk "$JAVA_HOME" "$OUT" >"$NATIVE_OUT/$main.build.log" 2>&1 || {
+    --jdk "$JAVA_HOME" "$CLASSES" >"$NATIVE_OUT/$main.build.log" 2>&1 || {
     echo "FAIL $main: spacebound build failed"; tail -5 "$NATIVE_OUT/$main.build.log"; fail=1; return
   }
-  java -cp "$OUT" "$main" >"$NATIVE_OUT/$main.jvm.out" 2>&1
+  java -cp "$CLASSES" "$main" >"$NATIVE_OUT/$main.jvm.out" 2>&1
   run off "$main" SPACEBOUND_GC=0
   run on "$main" SPACEBOUND_GC=1
   for n in "$@"; do run "stress=$n" "$main" SPACEBOUND_GC_STRESS="$n"; done
 }
 
+CLASSES=$OUT
 check GcGraph 1000 97
 check GcArrays 1000 13
 check GcRuntime 1000 97
 check GcThreads 1000 97
 check GcSockets 1000 7
 check AllocDrop 20000
+
+# The stream pipeline runs Java callbacks from C, so force collections there.
+for main in StreamOps StreamOrder StreamTypes; do
+  CLASSES=$OUT/$main
+  mkdir -p "$CLASSES"
+  javac --release 21 -d "$CLASSES" "fixtures/streams/src/$main.java"
+  check "$main" 1000 7 1
+done
 
 # AllocDrop makes about 450 MB of garbage and keeps under 65 MB at a time.
 if [ "$(uname -s)" = Darwin ]; then

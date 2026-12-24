@@ -1,3 +1,4 @@
+import ClassFile
 import SpaceboundTestSupport
 import Testing
 
@@ -220,5 +221,73 @@ struct ReachabilityTests {
             classes: ["Main": main, "Mid": mid, "Base": base])
         #expect(result.classes.contains("Mid"))
         #expect(result.classes.contains("Base"))
+    }
+
+    /// `main` that instantiates `created`, then calls `owner.name(desc)`.
+    private func mainCalling(
+        interface owner: String, _ name: String, _ desc: String, creating created: String
+    ) -> ClassFile {
+        let asm = Asm()
+        let cls = asm.klass(created)
+        let ref = asm.interfaceMethodref(owner: owner, name: name, desc: desc)
+        return asm.build(
+            thisClass: "Main",
+            methods: [Asm.AsmMethod(
+                access: 0x0009, name: "main", desc: "()V",
+                maxStack: 2, maxLocals: 1,
+                code: [
+                    0xBB, UInt8(cls >> 8), UInt8(cls & 0xFF),
+                    0xB9, UInt8(ref >> 8), UInt8(ref & 0xFF), 0x01, 0x00,
+                    0xB1,
+                ],
+                handlers: [])])
+    }
+
+    private func method(_ name: String, _ desc: String, access: UInt16 = 0x0001) -> Asm.AsmMethod {
+        Asm.AsmMethod(
+            access: access, name: name, desc: desc,
+            maxStack: 1, maxLocals: 3, code: access & 0x0400 == 0 ? [0xB1] : [], handlers: [])
+    }
+
+    private func reach(_ classes: [String: ClassFile]) -> ReachabilityResult {
+        computeReachability(
+            entry: MethodRef(className: "Main", name: "main", descriptor: "()V"), classes: classes)
+    }
+
+    @Test("An interface call reaches a body inherited from a superclass outside the interface")
+    func inheritedInterfaceBody() {
+        // HashMap$KeyIterator implements Iterator but inherits hasNext from
+        // HashMap$HashIterator, which does not.
+        let iface = Asm().build(
+            thisClass: "Iter", access: 0x0601, methods: [method("more", "()V", access: 0x0401)])
+        let base = Asm().build(thisClass: "Base", methods: [method("more", "()V")])
+        let leaf = Asm().build(
+            thisClass: "Leaf", superClass: "Base", interfaces: ["Iter"], methods: [])
+        let result = reach([
+            "Main": mainCalling(interface: "Iter", "more", "()V", creating: "Leaf"),
+            "Iter": iface, "Base": base, "Leaf": leaf,
+        ])
+        #expect(result.methods.contains(
+            MethodRef(className: "Base", name: "more", descriptor: "()V")))
+    }
+
+    @Test("A stream operation keeps the callback it dispatches in the runtime")
+    func streamCallbackEdge() {
+        let apply = "(Ljava/lang/Object;)Ljava/lang/Object;"
+        let fn = Asm().build(
+            thisClass: "Fn", interfaces: ["java/util/function/Function"],
+            methods: [method("apply", apply)])
+        let body = MethodRef(className: "Fn", name: "apply", descriptor: apply)
+        let map = "(Ljava/util/function/Function;)Ljava/util/stream/Stream;"
+        #expect(reach([
+            "Main": mainCalling(
+                interface: "java/util/stream/Stream", "map", map, creating: "Fn"), "Fn": fn,
+        ]).methods.contains(body))
+        // skip() calls nothing back.
+        #expect(!reach([
+            "Main": mainCalling(
+                interface: "java/util/stream/Stream", "skip", "(J)Ljava/util/stream/Stream;",
+                creating: "Fn"), "Fn": fn,
+        ]).methods.contains(body))
     }
 }

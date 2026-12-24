@@ -10,9 +10,9 @@ public enum Toolchain {
     /// Libraries record it and are rejected when it differs. 2: four-state
     /// class initialization guards and vtables that never name omitted bodies.
     /// 3: reflection bundles. 4: bundles carry class modifiers and nest hosts.
-    /// 5: bundles carry runtime annotation rows.
-    /// 7: class metadata carries a reference map and modules register their
-    /// static roots for the garbage collector. (6: the java.util.stream work.)
+    /// 5: bundles carry runtime annotation rows. 6: stream hooks take vtable
+    /// slots. 7: class metadata carries a reference map and modules register
+    /// their static roots for the garbage collector.
     public static let runtimeABIVersion = 7
 }
 
