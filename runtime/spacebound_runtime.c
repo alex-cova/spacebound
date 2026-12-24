@@ -24,6 +24,7 @@
 #include "sb_jdk21_case.h"
 #include "sb_jdk21_word.h"
 #include "sb_jdk21_casepred.h"
+#include "sb_gc.h"
 
 // Exception and shadow-stack state is per-thread: workers run Java code
 // concurrently, so a single global would let one thread's throw unwind
@@ -144,6 +145,10 @@ typedef struct {
     pthread_mutex_t sleep_mu;
     pthread_cond_t sleep_cond;
     int finished;
+    sb_gc_thread_t *gc_thread; // collector record, from start() to exit
+    // The Object.wait in progress, guarded by sleep_mu.
+    struct monitor_node *waiting_monitor;
+    struct monitor_waiter *waiter;
 } spacebound_thread_obj_t;
 
 static spacebound_thread_obj_t spacebound_main_thread = {
@@ -163,6 +168,12 @@ static spacebound_thread_obj_t spacebound_main_thread = {
 // NULL on the main thread (which never sets it); workers set their record in
 // the trampoline before running any Java code.
 static _Thread_local spacebound_thread_obj_t *spacebound_cur_thread_obj = NULL;
+static spacebound_class_t spacebound_FileWriter_class;
+static spacebound_class_t spacebound_FileReader_class;
+static spacebound_class_t spacebound_BufferedReader_class;
+static spacebound_class_t spacebound_InetSocketAddress_class;
+static spacebound_class_t spacebound_ServerSocket_class;
+static spacebound_class_t spacebound_Socket_class;
 spacebound_class_t spacebound_Throwable_class = {"java/lang/Throwable", &spacebound_Object_class, NULL, 0};
 spacebound_class_t spacebound_Exception_class = {"java/lang/Exception", &spacebound_Throwable_class, NULL, 0};
 spacebound_class_t spacebound_RuntimeException_class = {"java/lang/RuntimeException", &spacebound_Exception_class, NULL, 0};
@@ -429,7 +440,9 @@ int spacebound_is_subclass(const char *child, const char *parent) {
     }
     spacebound_class_t *c = lookup(child);
     if (!c) {
-        return 0;
+        // Runtime-only classes (sockets, readers) are not registered; they
+        // are still Objects. Names without a package are primitives.
+        return strcmp(parent, "java/lang/Object") == 0 && strchr(child, '/') != NULL;
     }
     // Arrays implement Cloneable and Serializable (any dimensionality).
     if (child[0] == '['
@@ -452,13 +465,87 @@ int spacebound_is_subclass(const char *child, const char *parent) {
 // Allocation.
 // ---------------------------------------------------------------------------
 
-void *spacebound_alloc(int64_t size) {
-    void *p = calloc(1, (size_t)size);
+static void *alloc_kind(int64_t size, int kind) {
+    void *p = sb_gc_alloc((size_t)size, kind);
     if (!p) {
         fprintf(stderr, "spacebound: out of memory\n");
         exit(1);
     }
     return p;
+}
+
+void *spacebound_alloc(int64_t size) {
+    return alloc_kind(size, SB_GC_OBJECT);
+}
+
+// For values without references: strings and primitive arrays.
+static void *alloc_atomic(int64_t size) {
+    return alloc_kind(size, SB_GC_ATOMIC);
+}
+
+// For objects that own native resources; sb_gc_release frees those. The
+// class pointer must be set before the next allocation.
+static void *alloc_native(int64_t size) {
+    return alloc_kind(size, SB_GC_NATIVE);
+}
+
+// Buffer of `count` references. The collector scans it, unlike malloc
+// memory, and frees it.
+static void **alloc_refs(size_t count) {
+    return alloc_kind((int64_t)(count * sizeof(void *)), SB_GC_REFS);
+}
+
+static void **grow_refs(void **old, size_t count, size_t capacity) {
+    void **grown = alloc_refs(capacity);
+    if (count > 0) {
+        memcpy(grown, old, count * sizeof(void *));
+    }
+    return grown;
+}
+
+// Process-lifetime singletons (box caches, Locale and Level constants).
+// They live outside the collected heap; their words are roots.
+typedef struct immortal {
+    struct immortal *next;
+    size_t size;
+    void *data[];
+} immortal_t;
+
+static _Atomic(immortal_t *) immortals = NULL;
+
+static void *alloc_immortal(size_t size) {
+    immortal_t *n = calloc(1, sizeof(immortal_t) + size);
+    if (!n) {
+        fprintf(stderr, "spacebound: out of memory\n");
+        exit(1);
+    }
+    n->size = size;
+    n->next = atomic_load(&immortals);
+    while (!atomic_compare_exchange_weak(&immortals, &n->next, n)) {
+    }
+    return n->data;
+}
+
+// Tables of static reference fields, one per compiled module.
+typedef struct static_roots {
+    void ***fields;
+    int count;
+    struct static_roots *next;
+} static_roots_t;
+
+static static_roots_t *static_roots = NULL;
+
+void spacebound_gc_register_statics(void ***fields, int count) {
+    // Runs in module constructors, before any other thread exists.
+    static_roots_t *e = malloc(sizeof(static_roots_t));
+    if (!e) {
+        fprintf(stderr, "spacebound: out of memory\n");
+        exit(1);
+    }
+    e->fields = fields;
+    e->count = count;
+    e->next = static_roots;
+    static_roots = e;
 }
 
 // ---------------------------------------------------------------------------
@@ -503,6 +590,7 @@ static int native_stack_near_overflow(void) {
 }
 
 void spacebound_push_frame(const char *cls, const char *method, const char *file) {
+    sb_gc_check();
     ensure_capacity();
     frames[frame_count].cls = cls;
     frames[frame_count].method = method;
@@ -653,33 +741,96 @@ void *spacebound_new_builtin_exception(const char *class_name) {
     return box;
 }
 
-typedef struct msg_node {
+// What the runtime knows about a throwable beyond its fields. Keyed by
+// address, so the collector drops the record together with the object: a
+// new exception at a reused address must not inherit an old message.
+typedef struct exception_record {
     void *obj;
-    void *msg;
-    struct msg_node *next;
-} msg_node_t;
-
-static msg_node_t *exception_messages = NULL;
-
-typedef struct trace_node {
-    void *obj;
+    void *message;
+    void *cause;
     trace_entry_t *trace;
-    size_t count;
-    struct trace_node *next;
-} trace_node_t;
+    size_t trace_count;
+    void **suppressed;
+    size_t suppressed_count;
+    size_t suppressed_cap;
+    int has_cause;
+    int has_trace;
+    int marked; // the collector already visited the references above
+    struct exception_record *next;
+} exception_record_t;
 
-static trace_node_t *exception_traces = NULL;
+static exception_record_t **exception_records = NULL;
+static size_t exception_buckets = 0;
+static size_t exception_count = 0;
 
-// Exception memo tables are shared across threads (keyed by object, written
-// on throw paths). One mutex serializes the updates; lookups stay lock-free
-// because aligned pointer fields never tear.
+// Guards the table shape and first writes. No allocation from the
+// collected heap happens under it.
 static pthread_mutex_t exception_memo_mu = PTHREAD_MUTEX_INITIALIZER;
+
+static size_t address_hash(const void *p) {
+    uint64_t h = (uint64_t)(uintptr_t)p >> 4;
+    h *= 0x9E3779B97F4A7C15ull;
+    return (size_t)(h ^ (h >> 32));
+}
+
+// Caller holds exception_memo_mu.
+static exception_record_t *exception_record_locked(void *obj, int create) {
+    if (exception_buckets > 0) {
+        for (exception_record_t *n = exception_records[address_hash(obj) & (exception_buckets - 1)]; n; n = n->next) {
+            if (n->obj == obj) {
+                return n;
+            }
+        }
+    }
+    if (!create) {
+        return NULL;
+    }
+    if (exception_count >= exception_buckets) {
+        size_t buckets = exception_buckets ? exception_buckets * 2 : 64;
+        exception_record_t **table = calloc(buckets, sizeof(*table));
+        if (!table) {
+            fprintf(stderr, "spacebound: out of memory\n");
+            exit(1);
+        }
+        for (size_t i = 0; i < exception_buckets; i++) {
+            exception_record_t *n = exception_records[i];
+            while (n) {
+                exception_record_t *next = n->next;
+                size_t slot = address_hash(n->obj) & (buckets - 1);
+                n->next = table[slot];
+                table[slot] = n;
+                n = next;
+            }
+        }
+        free(exception_records);
+        exception_records = table;
+        exception_buckets = buckets;
+    }
+    exception_record_t *n = calloc(1, sizeof(exception_record_t));
+    if (!n) {
+        fprintf(stderr, "spacebound: out of memory\n");
+        exit(1);
+    }
+    size_t slot = address_hash(obj) & (exception_buckets - 1);
+    n->obj = obj;
+    n->next = exception_records[slot];
+    exception_records[slot] = n;
+    exception_count++;
+    return n;
+}
+
+// The record stays valid while the caller can reach `obj`.
+static exception_record_t *exception_record(void *obj, int create) {
+    pthread_mutex_lock(&exception_memo_mu);
+    exception_record_t *n = exception_record_locked(obj, create);
+    pthread_mutex_unlock(&exception_memo_mu);
+    return n;
+}
 
 static void remember_exception_trace_mode(void *obj, const trace_entry_t *trace, size_t count, int replace) {
     if (!obj) {
         return;
     }
-    pthread_mutex_lock(&exception_memo_mu);
     trace_entry_t *copy = NULL;
     if (count > 0 && trace) {
         copy = malloc(count * sizeof(trace_entry_t));
@@ -688,31 +839,18 @@ static void remember_exception_trace_mode(void *obj, const trace_entry_t *trace,
             exit(1);
         }
         memcpy(copy, trace, count * sizeof(trace_entry_t));
+        sb_gc_note_external(count * sizeof(trace_entry_t));
     }
-    for (trace_node_t *n = exception_traces; n; n = n->next) {
-        if (n->obj == obj) {
-            if (!replace) {
-                free(copy);
-                pthread_mutex_unlock(&exception_memo_mu);
-                return;
-            }
-            free(n->trace);
-            n->trace = copy;
-            n->count = count;
-            pthread_mutex_unlock(&exception_memo_mu);
-            return;
-        }
+    pthread_mutex_lock(&exception_memo_mu);
+    exception_record_t *n = exception_record_locked(obj, 1);
+    if (n->has_trace && !replace) {
+        free(copy);
+    } else {
+        free(n->trace);
+        n->trace = copy;
+        n->trace_count = count;
+        n->has_trace = 1;
     }
-    trace_node_t *n = malloc(sizeof(trace_node_t));
-    if (!n) {
-        fprintf(stderr, "spacebound: out of memory\n");
-        exit(1);
-    }
-    n->obj = obj;
-    n->trace = copy;
-    n->count = count;
-    n->next = exception_traces;
-    exception_traces = n;
     pthread_mutex_unlock(&exception_memo_mu);
 }
 
@@ -721,12 +859,11 @@ static void remember_exception_trace(void *obj, const trace_entry_t *trace, size
 }
 
 static int lookup_exception_trace(void *obj, const trace_entry_t **trace, size_t *count) {
-    for (trace_node_t *n = exception_traces; n; n = n->next) {
-        if (n->obj == obj) {
-            *trace = n->trace;
-            *count = n->count;
-            return 1;
-        }
+    exception_record_t *n = exception_record(obj, 0);
+    if (n && n->has_trace) {
+        *trace = n->trace;
+        *count = n->trace_count;
+        return 1;
     }
     *trace = NULL;
     *count = 0;
@@ -768,38 +905,6 @@ void spacebound_exception_fill_trace(void *obj) {
     fill_trace_now(obj, 0);
 }
 
-typedef struct suppressed_node {
-    void *owner;
-    void **items;
-    size_t count;
-    size_t cap;
-    struct suppressed_node *next;
-} suppressed_node_t;
-
-static suppressed_node_t *exception_suppressed = NULL;
-
-static suppressed_node_t *suppressed_list(void *owner, int create) {
-    for (suppressed_node_t *n = exception_suppressed; n; n = n->next) {
-        if (n->owner == owner) {
-            return n;
-        }
-    }
-    if (!create) {
-        return NULL;
-    }
-    suppressed_node_t *n = calloc(1, sizeof(suppressed_node_t));
-    if (!n) {
-        fprintf(stderr, "spacebound: out of memory\n");
-        exit(1);
-    }
-    n->owner = owner;
-    pthread_mutex_lock(&exception_memo_mu);
-    n->next = exception_suppressed;
-    exception_suppressed = n;
-    pthread_mutex_unlock(&exception_memo_mu);
-    return n;
-}
-
 void spacebound_add_suppressed(void *exc, void *suppressed) {
     if (!exc) {
         spacebound_throw_builtin("java/lang/NullPointerException", NULL);
@@ -813,51 +918,32 @@ void spacebound_add_suppressed(void *exc, void *suppressed) {
         spacebound_throw_builtin("java/lang/NullPointerException", "Cannot suppress a null exception.");
         return;
     }
-    suppressed_node_t *list = suppressed_list(exc, 1);
-    if (list->count == list->cap) {
-        size_t cap = list->cap == 0 ? 2 : list->cap * 2;
-        void **items = realloc(list->items, cap * sizeof(void *));
+    pthread_mutex_lock(&exception_memo_mu);
+    exception_record_t *n = exception_record_locked(exc, 1);
+    if (n->suppressed_count == n->suppressed_cap) {
+        size_t cap = n->suppressed_cap == 0 ? 2 : n->suppressed_cap * 2;
+        void **items = realloc(n->suppressed, cap * sizeof(void *));
         if (!items) {
             fprintf(stderr, "spacebound: out of memory\n");
             exit(1);
         }
-        list->items = items;
-        list->cap = cap;
+        n->suppressed = items;
+        n->suppressed_cap = cap;
     }
-    list->items[list->count++] = suppressed;
+    n->suppressed[n->suppressed_count++] = suppressed;
+    pthread_mutex_unlock(&exception_memo_mu);
 }
 
 static void remember_exception_message(void *obj, void *msg) {
     if (!obj) {
         return;
     }
-    pthread_mutex_lock(&exception_memo_mu);
-    for (msg_node_t *n = exception_messages; n; n = n->next) {
-        if (n->obj == obj) {
-            n->msg = msg;
-            pthread_mutex_unlock(&exception_memo_mu);
-            return;
-        }
-    }
-    msg_node_t *n = malloc(sizeof(msg_node_t));
-    if (!n) {
-        fprintf(stderr, "spacebound: out of memory\n");
-        exit(1);
-    }
-    n->obj = obj;
-    n->msg = msg;
-    n->next = exception_messages;
-    exception_messages = n;
-    pthread_mutex_unlock(&exception_memo_mu);
+    exception_record(obj, 1)->message = msg;
 }
 
 static void *lookup_exception_message(void *obj) {
-    for (msg_node_t *n = exception_messages; n; n = n->next) {
-        if (n->obj == obj) {
-            return n->msg;
-        }
-    }
-    return NULL;
+    exception_record_t *n = exception_record(obj, 0);
+    return n ? n->message : NULL;
 }
 
 void spacebound_exception_init_msg(void *exc, void *message) {
@@ -989,33 +1075,13 @@ void *spacebound_recorded_message(void) {
     return pending_message;
 }
 
-typedef struct cause_node {
-    void *obj;
-    void *cause;
-    struct cause_node *next;
-} cause_node_t;
-
-static cause_node_t *exception_causes = NULL;
-
 void spacebound_exception_set_cause(void *exc, void *cause) {
     if (!exc) {
         return;
     }
-    for (cause_node_t *n = exception_causes; n; n = n->next) {
-        if (n->obj == exc) {
-            n->cause = cause;
-            return;
-        }
-    }
-    cause_node_t *n = malloc(sizeof(cause_node_t));
-    if (!n) {
-        fprintf(stderr, "spacebound: out of memory\n");
-        exit(1);
-    }
-    n->obj = exc;
+    exception_record_t *n = exception_record(exc, 1);
     n->cause = cause;
-    n->next = exception_causes;
-    exception_causes = n;
+    n->has_cause = 1;
 }
 
 void *spacebound_exception_get_cause(void *exc) {
@@ -1023,12 +1089,8 @@ void *spacebound_exception_get_cause(void *exc) {
         spacebound_throw_builtin("java/lang/NullPointerException", NULL);
         return NULL;
     }
-    for (cause_node_t *n = exception_causes; n; n = n->next) {
-        if (n->obj == exc) {
-            return n->cause;
-        }
-    }
-    return NULL;
+    exception_record_t *n = exception_record(exc, 0);
+    return n ? n->cause : NULL;
 }
 
 void *spacebound_exception_get_message(void *exc) {
@@ -1158,12 +1220,12 @@ static size_t shared_frame_count(const trace_entry_t *inner, size_t inner_count,
 }
 
 static void report_suppressed(void *obj, const trace_entry_t *enclosing, size_t enclosing_count, int indent) {
-    suppressed_node_t *list = suppressed_list(obj, 0);
+    exception_record_t *list = exception_record(obj, 0);
     if (!list) {
         return;
     }
-    for (size_t i = 0; i < list->count; i++) {
-        void *item = list->items[i];
+    for (size_t i = 0; i < list->suppressed_count; i++) {
+        void *item = list->suppressed[i];
         const trace_entry_t *trace = NULL;
         size_t count = 0;
         lookup_exception_trace(item, &trace, &count);
@@ -2524,7 +2586,7 @@ typedef struct {
 } string_t;
 
 static string_t *string_alloc(int len) {
-    string_t *s = spacebound_alloc(sizeof(string_t) + (size_t)len + 1);
+    string_t *s = alloc_atomic((int64_t)(sizeof(string_t) + (size_t)len + 1));
     s->cls = &spacebound_String_class;
     s->len = len;
     s->units = -1;
@@ -2692,39 +2754,96 @@ static void throw_string_index(int index, int length) {
 }
 
 // Interned literals (pointer equality matches JVM literal identity).
+// The table is weak: the collector drops strings nothing else refers to.
 typedef struct intern {
     string_t *s;
+    uint32_t hash;
     struct intern *next;
 } intern_t;
 
-static intern_t *interned = NULL;
+static intern_t **interned = NULL;
+static size_t intern_buckets = 0;
+static size_t intern_count = 0;
 
 // Threads intern concurrently (`String.intern`, constant creation on
-// first execution), so every find-or-insert holds this. The guarded
-// region only allocates and compares; it never re-enters intern code.
+// first execution), so every find or insert holds this. Nothing under it
+// allocates from the collected heap.
 static pthread_mutex_t intern_mu = PTHREAD_MUTEX_INITIALIZER;
 
-void *spacebound_new_string(const char *utf8, int len) {
-    pthread_mutex_lock(&intern_mu);
-    for (intern_t *e = interned; e; e = e->next) {
-        if (e->s->len == len && memcmp(e->s->data, utf8, (size_t)len) == 0) {
-            pthread_mutex_unlock(&intern_mu);
+static uint32_t intern_hash(const char *p, int len) {
+    uint32_t h = 2166136261u;
+    for (int i = 0; i < len; i++) {
+        h = (h ^ (unsigned char)p[i]) * 16777619u;
+    }
+    return h;
+}
+
+// Caller holds intern_mu.
+static string_t *intern_find(const char *p, int len, uint32_t hash) {
+    if (intern_buckets == 0) {
+        return NULL;
+    }
+    for (intern_t *e = interned[hash & (intern_buckets - 1)]; e; e = e->next) {
+        if (e->hash == hash && e->s->len == len && memcmp(e->s->data, p, (size_t)len) == 0) {
             return e->s;
         }
     }
-    string_t *s = string_alloc(len);
-    memcpy(s->data, utf8, (size_t)len);
+    return NULL;
+}
+
+// The interned string equal to `s`, which becomes it if there is none.
+static string_t *intern_insert(string_t *s, uint32_t hash) {
+    pthread_mutex_lock(&intern_mu);
+    string_t *found = intern_find(s->data, s->len, hash);
+    if (found) {
+        pthread_mutex_unlock(&intern_mu);
+        return found;
+    }
+    if (intern_count >= intern_buckets) {
+        size_t buckets = intern_buckets ? intern_buckets * 2 : 1024;
+        intern_t **table = calloc(buckets, sizeof(intern_t *));
+        if (!table) {
+            fprintf(stderr, "spacebound: out of memory\n");
+            exit(1);
+        }
+        for (size_t i = 0; i < intern_buckets; i++) {
+            intern_t *e = interned[i];
+            while (e) {
+                intern_t *next = e->next;
+                e->next = table[e->hash & (buckets - 1)];
+                table[e->hash & (buckets - 1)] = e;
+                e = next;
+            }
+        }
+        free(interned);
+        interned = table;
+        intern_buckets = buckets;
+    }
     intern_t *e = malloc(sizeof(intern_t));
     if (!e) {
         fprintf(stderr, "spacebound: out of memory\n");
-        pthread_mutex_unlock(&intern_mu);
         exit(1);
     }
     e->s = s;
-    e->next = interned;
-    interned = e;
+    e->hash = hash;
+    e->next = interned[hash & (intern_buckets - 1)];
+    interned[hash & (intern_buckets - 1)] = e;
+    intern_count++;
     pthread_mutex_unlock(&intern_mu);
     return s;
+}
+
+void *spacebound_new_string(const char *utf8, int len) {
+    uint32_t hash = intern_hash(utf8, len);
+    pthread_mutex_lock(&intern_mu);
+    string_t *found = intern_find(utf8, len, hash);
+    pthread_mutex_unlock(&intern_mu);
+    if (found) {
+        return found;
+    }
+    string_t *s = string_alloc(len);
+    memcpy(s->data, utf8, (size_t)len);
+    return intern_insert(s, hash);
 }
 
 static void *string_of(const char *cstr) {
@@ -3099,6 +3218,7 @@ static void sb_reserve(sb_t *sb, int extra) {
     }
     sb->buf = grown;
     sb->cap = next;
+    sb_gc_note_external((size_t)next);
 }
 
 static void sb_put(sb_t *sb, const char *bytes, int n) {
@@ -3129,7 +3249,7 @@ static void sb_set_units(sb_t *sb, const uint16_t *units, int n) {
 }
 
 void *spacebound_sb_new(void) {
-    sb_t *sb = spacebound_alloc(sizeof(sb_t));
+    sb_t *sb = alloc_native(sizeof(sb_t));
     // Builders carry metadata so Object-typed dynamic dispatch can
     // recognize them; they still have no vtable (see below).
     sb->cls = &spacebound_StringBuilder_class;
@@ -3172,6 +3292,7 @@ void spacebound_sb_init_capacity(void *sb, int capacity) {
     }
     s->buf = buf;
     s->cap = capacity;
+    sb_gc_note_external((size_t)capacity);
 }
 
 void spacebound_sb_init_string(void *sb, void *text) {
@@ -3198,6 +3319,7 @@ void spacebound_sb_init_string(void *sb, void *text) {
         }
         b->buf = buf;
         b->cap = cap;
+        sb_gc_note_external((size_t)cap);
     }
     spacebound_sb_append_string(sb, text);
 }
@@ -3798,15 +3920,15 @@ void *spacebound_get_suppressed(void *exc) {
         spacebound_throw_builtin("java/lang/NullPointerException", NULL);
         return NULL;
     }
-    suppressed_node_t *list = suppressed_list(exc, 0);
-    int n = list ? (int)list->count : 0;
+    exception_record_t *list = exception_record(exc, 0);
+    int n = list ? (int)list->suppressed_count : 0;
     void *array = spacebound_new_objarray(&spacebound_Throwable_class, n);
     if (!array || spacebound_pending) {
         return NULL;
     }
     void **slots = (void **)ARRAY_DATA(array);
     for (int i = 0; i < n; i++) {
-        slots[i] = list->items[i];
+        slots[i] = list->suppressed[i];
     }
     return array;
 }
@@ -4122,6 +4244,7 @@ static spacebound_class_t *array_class_for(const char *elem_desc, int is_ref, in
     c->base.super = &spacebound_Object_class;
     c->base.vtable = NULL;
     c->base.vtable_len = 0;
+    c->base.gc_refs = NULL;
     c->next = array_classes;
     array_classes = c;
     // Register for subclass walks.
@@ -4167,7 +4290,7 @@ void *spacebound_new_primitive_array(int code, int length) {
     }
     char desc[2] = {(char)code, '\0'};
     spacebound_class_t *cls = array_class_for(desc, 0, 1);
-    uint8_t *mem = spacebound_alloc(sizeof(array_header_t) + (size_t)elem_size * (size_t)length);
+    uint8_t *mem = alloc_atomic((int64_t)(sizeof(array_header_t) + (size_t)elem_size * (size_t)length));
     ((array_header_t *)mem)->cls = cls;
     ((array_header_t *)mem)->length = length;
     return mem;
@@ -4829,7 +4952,7 @@ void *spacebound_array_clone(void *array) {
         return NULL;
     }
     int64_t bytes = (int64_t)sizeof(array_header_t) + (int64_t)stride * (int64_t)length;
-    void *copy = spacebound_alloc(bytes);
+    void *copy = array_component_is_ref(meta->name) ? spacebound_alloc(bytes) : alloc_atomic(bytes);
     memcpy(copy, array, (size_t)bytes);
     return copy;
 }
@@ -5635,14 +5758,18 @@ int spacebound_type_switch(void *obj, int start, const char **types, int ntypes)
     return ntypes;
 }
 
-static void *alloc_number_box(spacebound_class_t *meta, int64_t bits) {
-    void *o = spacebound_alloc(16);
-    if (!o) {
-        return NULL;
-    }
+static void *fill_number_box(void *o, spacebound_class_t *meta, int64_t bits) {
     *(spacebound_class_t **)o = meta;
     ((int64_t *)((uint8_t *)o + 8))[0] = bits;
     return o;
+}
+
+static void *alloc_number_box(spacebound_class_t *meta, int64_t bits) {
+    return fill_number_box(alloc_atomic(16), meta, bits);
+}
+
+static void *cached_number_box(spacebound_class_t *meta, int64_t bits) {
+    return fill_number_box(alloc_immortal(16), meta, bits);
 }
 
 void *spacebound_integer_valueof(int value) {
@@ -5650,7 +5777,7 @@ void *spacebound_integer_valueof(int value) {
         static void *cache[256];
         int idx = value + 128;
         if (!cache[idx]) {
-            cache[idx] = alloc_number_box(&spacebound_Integer_class, (int32_t)value);
+            cache[idx] = cached_number_box(&spacebound_Integer_class, (int32_t)value);
         }
         return cache[idx];
     }
@@ -5685,7 +5812,7 @@ void *spacebound_long_valueof(int64_t value) {
         static void *cache[256];
         int idx = (int)value + 128;
         if (!cache[idx]) {
-            cache[idx] = alloc_number_box(&spacebound_Long_class, value);
+            cache[idx] = cached_number_box(&spacebound_Long_class, value);
         }
         return cache[idx];
     }
@@ -5705,7 +5832,7 @@ void *spacebound_byte_valueof(int value) {
     static void *cache[256];
     int idx = value + 128;
     if (!cache[idx]) {
-        cache[idx] = alloc_number_box(&spacebound_Byte_class, (int8_t)value);
+        cache[idx] = cached_number_box(&spacebound_Byte_class, (int8_t)value);
     }
     return cache[idx];
 }
@@ -5724,7 +5851,7 @@ void *spacebound_short_valueof(int value) {
         static void *cache[256];
         int idx = value + 128;
         if (!cache[idx]) {
-            cache[idx] = alloc_number_box(&spacebound_Short_class, (int16_t)value);
+            cache[idx] = cached_number_box(&spacebound_Short_class, (int16_t)value);
         }
         return cache[idx];
     }
@@ -5744,7 +5871,7 @@ void *spacebound_character_valueof(int code) {
     if (code <= 127) {
         static void *cache[128];
         if (!cache[code]) {
-            cache[code] = alloc_number_box(&spacebound_Character_class, (uint16_t)code);
+            cache[code] = cached_number_box(&spacebound_Character_class, (uint16_t)code);
         }
         return cache[code];
     }
@@ -5807,7 +5934,7 @@ static void *materialize_level(int idx) {
         return level_instances[idx];
     }
     level_spec_t *s = &level_table[idx];
-    void *o = spacebound_alloc(24);
+    void *o = alloc_immortal(24);
     if (!o) {
         return NULL;
     }
@@ -5900,7 +6027,7 @@ static void *empty_locale_string(const char *s) {
 }
 
 static void *materialize_locale_spec(const locale_spec_t *s) {
-    void *o = spacebound_alloc(32);
+    void *o = alloc_immortal(32);
     if (!o) {
         return NULL;
     }
@@ -6073,21 +6200,21 @@ void *spacebound_collections_empty(const char *kind) {
     }
     if (strcmp(kind, "EMPTY_LIST") == 0) {
         if (!empty_list) {
-            empty_list = spacebound_alloc(8);
+            empty_list = alloc_immortal(8);
             *(spacebound_class_t **)empty_list = &spacebound_List_class;
         }
         return empty_list;
     }
     if (strcmp(kind, "EMPTY_SET") == 0) {
         if (!empty_set) {
-            empty_set = spacebound_alloc(8);
+            empty_set = alloc_immortal(8);
             *(spacebound_class_t **)empty_set = &spacebound_Set_class;
         }
         return empty_set;
     }
     if (strcmp(kind, "EMPTY_MAP") == 0) {
         if (!empty_map) {
-            empty_map = spacebound_alloc(8);
+            empty_map = alloc_immortal(8);
             *(spacebound_class_t **)empty_map = &spacebound_Map_class;
         }
         return empty_map;
@@ -6203,7 +6330,7 @@ int64_t spacebound_wrapper_getstatic_long(const char *owner, const char *field) 
 }
 
 static void *boolean_boxed(int value) {
-    void *o = spacebound_alloc(16);
+    void *o = alloc_immortal(16);
     if (!o) {
         return NULL;
     }
@@ -6570,8 +6697,25 @@ typedef struct {
     spacebound_thread_obj_t base;
 } worker_arg_t;
 
+static void gc_add_thread_locals(sb_gc_thread_t *gc) {
+    sb_gc_add_thread_root(gc, &pending_obj);
+    sb_gc_add_thread_root(gc, &pending_message);
+    sb_gc_add_thread_root(gc, &eiie_obj);
+    sb_gc_add_thread_root(gc, &eiie_cause_message);
+}
+
+// Called by the launcher on the main thread, before any Java code. Module
+// constructors allocate earlier; nothing is collected until this runs.
+void spacebound_gc_start(void) {
+    sb_gc_start(pthread_get_stackaddr_np(pthread_self()));
+    gc_add_thread_locals(sb_gc_self);
+}
+
 static void *thread_trampoline(void *arg) {
     spacebound_thread_obj_t *t = arg;
+    sb_gc_thread_t *gc = t->gc_thread;
+    gc_add_thread_locals(gc);
+    sb_gc_thread_begin(gc, pthread_get_stackaddr_np(pthread_self()));
     spacebound_cur_thread_obj = t;
     if (t->target) {
         spacebound_vtable_invoke_run(t->target, t->run_slot);
@@ -6586,18 +6730,23 @@ static void *thread_trampoline(void *arg) {
     t->finished = 1;
     pthread_cond_broadcast(&t->sleep_cond);
     pthread_mutex_unlock(&t->sleep_mu);
+    free(frames);
+    free(captured);
+    free(eiie_cause_trace);
+    // `t` can be collected from here on.
+    sb_gc_remove_thread(gc);
     return NULL;
 }
 
 void *spacebound_thread_new_empty(void) {
-    void *o = spacebound_alloc(sizeof(spacebound_thread_obj_t));
+    void *o = alloc_native(sizeof(spacebound_thread_obj_t));
     spacebound_thread_obj_t *t = o;
     t->cls = &spacebound_Thread_class;
     static int64_t next_tid = 4;
     // Threads are created from any thread; the counter must be atomic.
     t->tid = __sync_fetch_and_add(&next_tid, 1);
     // JVM numbers the first worker Thread-0; match that while no other
-    // threads exist. The string leaks by design, like every allocation.
+    // threads exist. The collector frees the name with the thread object.
     static int64_t next_worker_no = 0;
     int64_t no = __sync_fetch_and_add(&next_worker_no, 1);
     char buf[32];
@@ -6637,55 +6786,112 @@ void spacebound_thread_start(void *thread, int run_slot) {
     }
     t->run_slot = run_slot;
     t->started = 1;
-    pthread_create(&t->pthread, NULL, thread_trampoline, t);
+    t->gc_thread = sb_gc_add_thread(t);
+    if (pthread_create(&t->pthread, NULL, thread_trampoline, t) != 0) {
+        sb_gc_remove_thread(t->gc_thread);
+        t->gc_thread = NULL;
+        t->started = 0;
+        spacebound_throw_builtin("java/lang/OutOfMemoryError",
+            "unable to create native thread: possibly out of memory or process/resource limits reached");
+    }
 }
 
-// Java monitors: one recursive mutex plus a wait queue per locked object.
-// Recursive because synchronized blocks reenter on the same thread; the
-// owner/depth pair (guarded by mu) also answers "does this thread hold
-// this monitor" for wait/notify and releases fully across waits.
+// Java monitors: an owner and depth guarded by a mutex that is only ever
+// held briefly. Holding the mutex for the whole synchronized block would
+// make Thread.interrupt, which needs it to wake a waiter, block until the
+// block ends. Waiters queue in arrival order, each with its own condition,
+// so notify wakes exactly one of them.
+typedef struct monitor_waiter {
+    pthread_cond_t cond;
+    int notified;
+    struct monitor_waiter *next;
+} monitor_waiter_t;
+
 typedef struct monitor_node {
     void *obj;
     pthread_mutex_t mu;
-    pthread_cond_t cond;
-    void *owner;
+    pthread_cond_t entry;
+    _Atomic(void *) owner;
     int depth;
+    _Atomic int users; // threads entering or waiting; keeps the node in the table
+    monitor_waiter_t *waiters;
     struct monitor_node *next;
 } monitor_node_t;
 
-static monitor_node_t *spacebound_monitors = NULL;
+static monitor_node_t **monitor_table = NULL;
+static size_t monitor_buckets = 0;
+static size_t monitor_count = 0;
 static pthread_mutex_t spacebound_monitors_mu = PTHREAD_MUTEX_INITIALIZER;
 
+// The node stays valid until the caller's next poll or allocation, and for
+// as long as it has an owner or users.
 static monitor_node_t *spacebound_monitor_for(void *obj) {
     pthread_mutex_lock(&spacebound_monitors_mu);
-    for (monitor_node_t *n = spacebound_monitors; n; n = n->next) {
-        if (n->obj == obj) {
-            pthread_mutex_unlock(&spacebound_monitors_mu);
-            return n;
+    if (monitor_buckets > 0) {
+        for (monitor_node_t *n = monitor_table[address_hash(obj) & (monitor_buckets - 1)]; n; n = n->next) {
+            if (n->obj == obj) {
+                pthread_mutex_unlock(&spacebound_monitors_mu);
+                return n;
+            }
         }
     }
-    monitor_node_t *n = malloc(sizeof(monitor_node_t));
+    if (monitor_count >= monitor_buckets) {
+        size_t buckets = monitor_buckets ? monitor_buckets * 2 : 64;
+        monitor_node_t **table = calloc(buckets, sizeof(monitor_node_t *));
+        if (!table) {
+            fprintf(stderr, "spacebound: out of memory\n");
+            exit(1);
+        }
+        for (size_t i = 0; i < monitor_buckets; i++) {
+            monitor_node_t *n = monitor_table[i];
+            while (n) {
+                monitor_node_t *next = n->next;
+                size_t slot = address_hash(n->obj) & (buckets - 1);
+                n->next = table[slot];
+                table[slot] = n;
+                n = next;
+            }
+        }
+        free(monitor_table);
+        monitor_table = table;
+        monitor_buckets = buckets;
+    }
+    monitor_node_t *n = calloc(1, sizeof(monitor_node_t));
     if (!n) {
         fprintf(stderr, "spacebound: out of memory\n");
         exit(1);
     }
-    pthread_mutexattr_t attr;
-    pthread_mutexattr_init(&attr);
-    pthread_mutexattr_settype(&attr, PTHREAD_MUTEX_RECURSIVE);
-    pthread_mutex_init(&n->mu, &attr);
-    pthread_mutexattr_destroy(&attr);
-    pthread_cond_init(&n->cond, NULL);
+    pthread_mutex_init(&n->mu, NULL);
+    pthread_cond_init(&n->entry, NULL);
     n->obj = obj;
-    n->owner = NULL;
-    n->depth = 0;
-    n->next = spacebound_monitors;
-    spacebound_monitors = n;
+    size_t slot = address_hash(obj) & (monitor_buckets - 1);
+    n->next = monitor_table[slot];
+    monitor_table[slot] = n;
+    monitor_count++;
     pthread_mutex_unlock(&spacebound_monitors_mu);
     return n;
 }
 
 static spacebound_thread_obj_t *spacebound_thread_self(void) {
     return spacebound_cur_thread_obj ? spacebound_cur_thread_obj : &spacebound_main_thread;
+}
+
+// Consume a pending interrupt of the current thread.
+static int take_interrupt(spacebound_thread_obj_t *self) {
+    int expected = 1;
+    return atomic_compare_exchange_strong(&self->interrupted, &expected, 0);
+}
+
+static struct timespec deadline_after(long long millis, long nanos) {
+    struct timespec ts;
+    clock_gettime(CLOCK_REALTIME, &ts);
+    ts.tv_sec += (time_t)(millis / 1000);
+    ts.tv_nsec += (long)((millis % 1000) * 1000000LL) + nanos;
+    if (ts.tv_nsec >= 1000000000L) {
+        ts.tv_sec += ts.tv_nsec / 1000000000L;
+        ts.tv_nsec %= 1000000000L;
+    }
+    return ts;
 }
 
 void spacebound_thread_join(void *thread) {
@@ -6696,28 +6902,25 @@ void spacebound_thread_join(void *thread) {
     // The trampoline broadcasts on death; timed waits keep the granularity
     // at 10ms so an interrupt of the joiner delivers promptly.
     spacebound_thread_obj_t *self = spacebound_thread_self();
+    int interrupted = 0;
+    int reap = 0;
+    sb_gc_enter_safe();
     pthread_mutex_lock(&t->sleep_mu);
-    for (;;) {
-        if (t->finished) {
-            pthread_mutex_unlock(&t->sleep_mu);
-            pthread_join(t->pthread, NULL);
-            t->joined = 1;
-            return;
-        }
-        int expected = 1;
-        if (atomic_compare_exchange_strong(&self->interrupted, &expected, 0)) {
-            pthread_mutex_unlock(&t->sleep_mu);
-            spacebound_throw_builtin("java/lang/InterruptedException", NULL);
-            return;
-        }
-        struct timespec ts;
-        clock_gettime(CLOCK_REALTIME, &ts);
-        ts.tv_nsec += 10 * 1000 * 1000L;
-        if (ts.tv_nsec >= 1000000000L) {
-            ts.tv_sec += 1;
-            ts.tv_nsec -= 1000000000L;
-        }
+    while (!t->finished && !(interrupted = take_interrupt(self))) {
+        struct timespec ts = deadline_after(10, 0);
         pthread_cond_timedwait(&t->sleep_cond, &t->sleep_mu, &ts);
+    }
+    if (t->finished && !t->joined) {
+        t->joined = 1; // one joiner reaps the pthread
+        reap = 1;
+    }
+    pthread_mutex_unlock(&t->sleep_mu);
+    if (reap) {
+        pthread_join(t->pthread, NULL);
+    }
+    sb_gc_leave_safe();
+    if (interrupted) {
+        spacebound_throw_builtin("java/lang/InterruptedException", NULL);
     }
 }
 
@@ -6729,17 +6932,17 @@ void spacebound_thread_interrupt(void *thread) {
     }
     atomic_store(&t->interrupted, 1);
     pthread_mutex_lock(&t->sleep_mu);
-    pthread_cond_signal(&t->sleep_cond);
-    pthread_mutex_unlock(&t->sleep_mu);
-    // Wake monitor waiters too: they re-check the flag under mu on wake,
-    // and signals go out under mu, so delivery cannot slip between.
-    pthread_mutex_lock(&spacebound_monitors_mu);
-    for (monitor_node_t *n = spacebound_monitors; n; n = n->next) {
+    pthread_cond_broadcast(&t->sleep_cond);
+    monitor_node_t *n = t->waiting_monitor;
+    if (n) {
+        // The waiter re-checks the flag under n->mu, so delivery cannot
+        // slip between its check and its wait. sleep_mu keeps it, and so
+        // the node and the queue entry, in place.
         pthread_mutex_lock(&n->mu);
-        pthread_cond_broadcast(&n->cond);
+        pthread_cond_signal(&t->waiter->cond);
         pthread_mutex_unlock(&n->mu);
     }
-    pthread_mutex_unlock(&spacebound_monitors_mu);
+    pthread_mutex_unlock(&t->sleep_mu);
 }
 
 int spacebound_thread_is_interrupted(void *thread) {
@@ -6757,6 +6960,22 @@ int spacebound_thread_interrupted(void) {
     return atomic_compare_exchange_strong(&self->interrupted, &expected, 0);
 }
 
+// Caller holds n->mu and is not the owner. Returns owning the monitor.
+static void monitor_acquire(monitor_node_t *n, void *self, int depth) {
+    while (atomic_load(&n->owner)) {
+        pthread_cond_wait(&n->entry, &n->mu);
+    }
+    atomic_store(&n->owner, self);
+    n->depth = depth;
+}
+
+// Caller holds n->mu and is the owner.
+static void monitor_release(monitor_node_t *n) {
+    n->depth = 0;
+    atomic_store(&n->owner, NULL);
+    pthread_cond_signal(&n->entry);
+}
+
 void spacebound_monitor_enter(void *obj) {
     if (!obj) {
         spacebound_throw_builtin("java/lang/NullPointerException", NULL);
@@ -6764,30 +6983,48 @@ void spacebound_monitor_enter(void *obj) {
     }
     monitor_node_t *n = spacebound_monitor_for(obj);
     void *self = spacebound_thread_self();
-    pthread_mutex_lock(&n->mu);
-    if (n->owner == self) {
+    if (atomic_load(&n->owner) == self) {
         n->depth++;
-    } else {
-        n->owner = self;
-        n->depth = 1;
+        return;
     }
+    pthread_mutex_lock(&n->mu);
+    if (!atomic_load(&n->owner)) {
+        monitor_acquire(n, self, 1);
+        pthread_mutex_unlock(&n->mu);
+        return;
+    }
+    n->users++;
+    pthread_mutex_unlock(&n->mu);
+    sb_gc_enter_safe();
+    pthread_mutex_lock(&n->mu);
+    monitor_acquire(n, self, 1);
+    pthread_mutex_unlock(&n->mu);
+    sb_gc_leave_safe();
+    n->users--; // not before leaving: a collection may be reading it
+}
+
+// The node if this thread owns the monitor of `obj`. Otherwise throws and
+// returns NULL. Only the owner stores its own identity, so no lock.
+static monitor_node_t *monitor_owned(void *obj) {
+    if (!obj) {
+        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
+        return NULL;
+    }
+    monitor_node_t *n = spacebound_monitor_for(obj);
+    if (atomic_load(&n->owner) != (void *)spacebound_thread_self()) {
+        spacebound_throw_builtin("java/lang/IllegalMonitorStateException", NULL);
+        return NULL;
+    }
+    return n;
 }
 
 void spacebound_monitor_exit(void *obj) {
-    if (!obj) {
-        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
+    monitor_node_t *n = monitor_owned(obj);
+    if (!n || --n->depth > 0) {
         return;
     }
-    monitor_node_t *n = spacebound_monitor_for(obj);
-    void *self = spacebound_thread_self();
-    if (n->owner != self) {
-        spacebound_throw_builtin("java/lang/IllegalMonitorStateException", NULL);
-        return;
-    }
-    if (--n->depth <= 0) {
-        n->depth = 0;
-        n->owner = NULL;
-    }
+    pthread_mutex_lock(&n->mu);
+    monitor_release(n);
     pthread_mutex_unlock(&n->mu);
 }
 
@@ -6800,73 +7037,77 @@ void spacebound_monitor_wait(void *obj, long long millis, int nanos) {
         spacebound_throw_builtin("java/lang/IllegalArgumentException", "timeout value is negative");
         return;
     }
-    monitor_node_t *n = spacebound_monitor_for(obj);
+    monitor_node_t *n = monitor_owned(obj);
+    if (!n) {
+        return;
+    }
     spacebound_thread_obj_t *self = spacebound_thread_self();
+    int timed = millis != 0 || nanos != 0;
+    struct timespec deadline = deadline_after(millis, nanos);
+    monitor_waiter_t waiter = {.notified = 0, .next = NULL};
+    pthread_cond_init(&waiter.cond, NULL);
+
+    sb_gc_enter_safe();
+    pthread_mutex_lock(&self->sleep_mu);
+    self->waiting_monitor = n;
+    self->waiter = &waiter;
+    pthread_mutex_unlock(&self->sleep_mu);
+
     pthread_mutex_lock(&n->mu);
-    if (n->owner != self) {
-        pthread_mutex_unlock(&n->mu);
-        spacebound_throw_builtin("java/lang/IllegalMonitorStateException", NULL);
-        return;
+    int depth = n->depth;
+    n->users++;
+    monitor_waiter_t **tail = &n->waiters;
+    while (*tail) {
+        tail = &(*tail)->next;
     }
-    int expected = 1;
-    if (atomic_compare_exchange_strong(&self->interrupted, &expected, 0)) {
-        pthread_mutex_unlock(&n->mu);
-        spacebound_throw_builtin("java/lang/InterruptedException", NULL);
-        return;
-    }
-    // Fully release, then wait; the flag check above ran under mu and
-    // interrupters signal under mu, so delivery cannot slip between. The
-    // release count is the enter depth plus this call's own top lock.
-    int saved = n->depth;
-    n->owner = NULL;
-    n->depth = 0;
-    for (int i = 0; i < saved; i++) {
-        pthread_mutex_unlock(&n->mu);
-    }
-    if (millis == 0 && nanos == 0) {
-        pthread_cond_wait(&n->cond, &n->mu);
-    } else {
-        struct timespec deadline;
-        clock_gettime(CLOCK_REALTIME, &deadline);
-        deadline.tv_sec += (time_t)(millis / 1000);
-        deadline.tv_nsec += (long)((millis % 1000) * 1000000LL) + nanos;
-        if (deadline.tv_nsec >= 1000000000L) {
-            deadline.tv_sec += deadline.tv_nsec / 1000000000L;
-            deadline.tv_nsec %= 1000000000L;
+    *tail = &waiter;
+    monitor_release(n);
+    while (!waiter.notified && !atomic_load(&self->interrupted)) {
+        if (!timed) {
+            pthread_cond_wait(&waiter.cond, &n->mu);
+        } else if (pthread_cond_timedwait(&waiter.cond, &n->mu, &deadline) == ETIMEDOUT) {
+            break;
         }
-        pthread_cond_timedwait(&n->cond, &n->mu, &deadline);
     }
-    for (int i = 0; i < saved; i++) {
-        pthread_mutex_lock(&n->mu);
+    if (!waiter.notified) {
+        for (monitor_waiter_t **link = &n->waiters; *link; link = &(*link)->next) {
+            if (*link == &waiter) {
+                *link = waiter.next;
+                break;
+            }
+        }
     }
-    n->owner = self;
-    n->depth = saved;
-    expected = 1;
-    if (atomic_compare_exchange_strong(&self->interrupted, &expected, 0)) {
-        pthread_mutex_unlock(&n->mu);
-        spacebound_throw_builtin("java/lang/InterruptedException", NULL);
-        return;
-    }
+    monitor_acquire(n, self, depth);
     pthread_mutex_unlock(&n->mu);
+
+    pthread_mutex_lock(&self->sleep_mu);
+    self->waiting_monitor = NULL;
+    self->waiter = NULL;
+    pthread_mutex_unlock(&self->sleep_mu);
+    sb_gc_leave_safe();
+    n->users--;
+    pthread_cond_destroy(&waiter.cond);
+    // A notified thread keeps a late interrupt pending, so the notify is
+    // never lost with the exception.
+    if (!waiter.notified && take_interrupt(self)) {
+        spacebound_throw_builtin("java/lang/InterruptedException", NULL);
+    }
 }
 
 void spacebound_monitor_notify(void *obj, int all) {
-    if (!obj) {
-        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
+    monitor_node_t *n = monitor_owned(obj);
+    if (!n) {
         return;
     }
-    monitor_node_t *n = spacebound_monitor_for(obj);
-    void *self = spacebound_thread_self();
     pthread_mutex_lock(&n->mu);
-    if (n->owner != self) {
-        pthread_mutex_unlock(&n->mu);
-        spacebound_throw_builtin("java/lang/IllegalMonitorStateException", NULL);
-        return;
-    }
-    if (all) {
-        pthread_cond_broadcast(&n->cond);
-    } else {
-        pthread_cond_signal(&n->cond);
+    while (n->waiters) {
+        monitor_waiter_t *w = n->waiters;
+        n->waiters = w->next;
+        w->notified = 1;
+        pthread_cond_signal(&w->cond);
+        if (!all) {
+            break;
+        }
     }
     pthread_mutex_unlock(&n->mu);
 }
@@ -7000,9 +7241,11 @@ typedef struct {
     spacebound_file_t *file;
 } spacebound_file_writer_t;
 
+static spacebound_class_t spacebound_FileWriter_class = {"java/io/FileWriter", &spacebound_Object_class, NULL, 0};
+
 void *spacebound_file_writer_new(void) {
-    void *o = spacebound_alloc(sizeof(spacebound_file_writer_t));
-    *(spacebound_class_t **)o = (spacebound_class_t *)&spacebound_Object_class;
+    void *o = alloc_native(sizeof(spacebound_file_writer_t));
+    *(spacebound_class_t **)o = &spacebound_FileWriter_class;
     return o;
 }
 
@@ -7027,8 +7270,12 @@ typedef struct {
     FILE *fp;
 } spacebound_file_reader_t;
 
+static spacebound_class_t spacebound_FileReader_class = {"java/io/FileReader", &spacebound_Object_class, NULL, 0};
+
 void *spacebound_file_reader_new(void) {
-    return spacebound_alloc(sizeof(spacebound_file_reader_t));
+    void *o = alloc_native(sizeof(spacebound_file_reader_t));
+    *(spacebound_class_t **)o = &spacebound_FileReader_class;
+    return o;
 }
 
 void spacebound_file_reader_init(void *reader, void *file) {
@@ -7043,8 +7290,13 @@ typedef struct {
     int has_line;
 } spacebound_buffered_reader_t;
 
+static spacebound_class_t spacebound_BufferedReader_class = {
+    "java/io/BufferedReader", &spacebound_Object_class, NULL, 0};
+
 void *spacebound_buffered_reader_new(void) {
-    return spacebound_alloc(sizeof(spacebound_buffered_reader_t));
+    void *o = spacebound_alloc(sizeof(spacebound_buffered_reader_t));
+    *(spacebound_class_t **)o = &spacebound_BufferedReader_class;
+    return o;
 }
 
 void spacebound_buffered_reader_init(void *br, void *reader) {
@@ -7057,7 +7309,10 @@ void *spacebound_buffered_reader_readline(void *br) {
     if (!b || !b->reader || !b->reader->fp) {
         return NULL;
     }
-    if (!fgets(b->line, (int)sizeof(b->line), b->reader->fp)) {
+    sb_gc_enter_safe();
+    char *got = fgets(b->line, (int)sizeof(b->line), b->reader->fp);
+    sb_gc_leave_safe();
+    if (!got) {
         return NULL;
     }
     size_t n = strlen(b->line);
@@ -7137,7 +7392,7 @@ static void *utf8_charset_obj;
 
 void *spacebound_utf8_charset(void) {
     if (!utf8_charset_obj) {
-        utf8_charset_obj = spacebound_alloc(8);
+        utf8_charset_obj = alloc_immortal(8);
         *(spacebound_class_t **)utf8_charset_obj = &spacebound_Charset_class;
         register_builtin(&spacebound_Charset_class);
     }
@@ -7257,7 +7512,7 @@ static spacebound_class_t spacebound_OutputStream_class = {"java/io/OutputStream
 static spacebound_class_t spacebound_InputStream_class = {"java/io/InputStream", &spacebound_Object_class, NULL, 0};
 
 void *spacebound_server_socket_new(void) {
-    void *o = spacebound_alloc(sizeof(spacebound_socket_obj_t));
+    void *o = alloc_native(sizeof(spacebound_socket_obj_t));
     spacebound_socket_obj_t *s = o;
     s->cls = &spacebound_ServerSocket_class;
     s->fd = -1;
@@ -7308,7 +7563,9 @@ void *spacebound_server_socket_accept(void *ss) {
     spacebound_socket_obj_t *srv = ss;
     struct sockaddr_in addr;
     socklen_t len = sizeof(addr);
+    sb_gc_enter_safe();
     int cfd = accept(srv->fd, (struct sockaddr *)&addr, &len);
+    sb_gc_leave_safe();
     void *sock = spacebound_socket_new();
     spacebound_socket_obj_t *s = sock;
     s->client_fd = cfd;
@@ -7317,7 +7574,7 @@ void *spacebound_server_socket_accept(void *ss) {
 }
 
 void *spacebound_socket_new(void) {
-    void *o = spacebound_alloc(sizeof(spacebound_socket_obj_t));
+    void *o = alloc_native(sizeof(spacebound_socket_obj_t));
     spacebound_socket_obj_t *s = o;
     s->cls = &spacebound_Socket_class;
     s->fd = -1;
@@ -7463,7 +7720,9 @@ void spacebound_output_stream_write(void *out, int b) {
     spacebound_socket_obj_t *s = sock;
     unsigned char ch = (unsigned char)b;
     if (s && s->client_fd >= 0) {
+        sb_gc_enter_safe();
         send(s->client_fd, &ch, 1, 0);
+        sb_gc_leave_safe();
     }
 }
 
@@ -7471,14 +7730,22 @@ int spacebound_input_stream_read(void *in) {
     void *sock = ((void **)((uint8_t *)in + 8))[0];
     spacebound_socket_obj_t *s = sock;
     unsigned char ch;
-    if (s && s->client_fd >= 0 && recv(s->client_fd, &ch, 1, 0) == 1) {
-        return (int)ch;
+    if (!s || s->client_fd < 0) {
+        return -1;
     }
-    return -1;
+    sb_gc_enter_safe();
+    ssize_t got = recv(s->client_fd, &ch, 1, 0);
+    sb_gc_leave_safe();
+    return got == 1 ? (int)ch : -1;
 }
 
+static spacebound_class_t spacebound_InetSocketAddress_class = {
+    "java/net/InetSocketAddress", &spacebound_Object_class, NULL, 0};
+
 void *spacebound_inet_socket_address_new(void) {
-    return spacebound_alloc(16);
+    void *o = alloc_atomic(sizeof(spacebound_inet_addr_t));
+    *(spacebound_class_t **)o = &spacebound_InetSocketAddress_class;
+    return o;
 }
 
 int spacebound_record_equals(void *recv, void *other, const char *class_name, const int *offsets,
@@ -8680,7 +8947,7 @@ void *spacebound_proxy_new_instance(void *loader, void *interfaceArray, void *ha
             }
         }
     }
-    spacebound_dynamic_proxy_t *p = spacebound_alloc((int)sizeof(spacebound_dynamic_proxy_t));
+    spacebound_dynamic_proxy_t *p = alloc_native(sizeof(spacebound_dynamic_proxy_t));
     p->cls = &spacebound_DynamicProxy_class;
     p->handler = handler;
     p->nifaces = valid;
@@ -8876,15 +9143,10 @@ static void *annotation_new_instance(
     spacebound_class_t *annoType, spacebound_reflect_anno_entry_t *row) {
     void **values = NULL;
     if (row->nmembers > 0) {
-        values = calloc((size_t)row->nmembers, sizeof(void *));
-        if (!values) {
-            fprintf(stderr, "spacebound: out of memory in annotation instance\n");
-            exit(1);
-        }
+        values = alloc_refs((size_t)row->nmembers);
         for (int i = 0; i < row->nmembers; i++) {
             values[i] = annotation_member_value(annoType, &row->members[i]);
             if (spacebound_pending) {
-                free(values);
                 return NULL;
             }
         }
@@ -8895,7 +9157,7 @@ static void *annotation_new_instance(
         exit(1);
     }
     ifaces[0] = annoType;
-    spacebound_annotation_t *p = spacebound_alloc(sizeof(spacebound_annotation_t));
+    spacebound_annotation_t *p = alloc_native(sizeof(spacebound_annotation_t));
     p->cls = &spacebound_DynamicProxy_class;
     p->handler = NULL;
     p->nifaces = 1;
@@ -11068,12 +11330,8 @@ void *spacebound_reflect_args_elem(void *argsArray, int32_t index) {
 // ---------------------------------------------------------------------------
 
 static int cause_initialized(void *exc) {
-    for (cause_node_t *n = exception_causes; n; n = n->next) {
-        if (n->obj == exc) {
-            return 1;
-        }
-    }
-    return 0;
+    exception_record_t *n = exception_record(exc, 0);
+    return n && n->has_cause;
 }
 
 void *spacebound_exception_init_cause(void *exc, void *cause) {
@@ -13935,9 +14193,7 @@ void *spacebound_string_split(void *sv, void *regex, int limit) {
     #define SPLIT_ADD(part) do { \
         if (count == cap) { \
             int next = cap ? cap * 2 : 8; \
-            void **grown = realloc(parts, sizeof(void *) * (size_t)next); \
-            if (!grown) { fprintf(stderr, "spacebound: out of memory\n"); exit(1); } \
-            parts = grown; \
+            parts = grow_refs(parts, (size_t)count, (size_t)next); \
             cap = next; \
         } \
         parts[count++] = (part); \
@@ -13965,7 +14221,6 @@ void *spacebound_string_split(void *sv, void *regex, int limit) {
         if (off == 0) {
             free(su);
             free(ru);
-            free(parts);
             void *array = spacebound_new_objarray(&spacebound_String_class, 1);
             ((void **)ARRAY_DATA(array))[0] = s;
             return array;
@@ -13988,7 +14243,6 @@ void *spacebound_string_split(void *sv, void *regex, int limit) {
             rx_free(root);
             free(su);
             free(ru);
-            free(parts);
             return NULL;
         }
         rx_run run;
@@ -14049,7 +14303,6 @@ void *spacebound_string_split(void *sv, void *regex, int limit) {
         if (index == 0) {
             free(su);
             free(ru);
-            free(parts);
             void *array = spacebound_new_objarray(&spacebound_String_class, 1);
             ((void **)ARRAY_DATA(array))[0] = s;
             return array;
@@ -14072,7 +14325,6 @@ void *spacebound_string_split(void *sv, void *regex, int limit) {
     for (int i = 0; i < count; i++) {
         slots[i] = parts[i];
     }
-    free(parts);
     free(su);
     free(ru);
     #undef SPLIT_ADD
@@ -15157,7 +15409,7 @@ void *spacebound_boolean_tostring(int v) {
 }
 
 void spacebound_system_gc(void) {
-    // The runtime has no collector. A collection request has no observable effect.
+    sb_gc_collect();
 }
 
 void spacebound_thread_sleep(long long millis) {
@@ -15166,34 +15418,21 @@ void spacebound_thread_sleep(long long millis) {
         return;
     }
     spacebound_thread_obj_t *self = spacebound_thread_self();
+    struct timespec deadline = deadline_after(millis, 0);
+    int interrupted;
+    sb_gc_enter_safe();
+    pthread_mutex_lock(&self->sleep_mu);
     // An already-interrupted thread throws without sleeping, and the
     // throw clears the flag, matching the JVM.
-    int expected = 1;
-    if (atomic_compare_exchange_strong(&self->interrupted, &expected, 0)) {
+    while (!(interrupted = take_interrupt(self))) {
+        if (pthread_cond_timedwait(&self->sleep_cond, &self->sleep_mu, &deadline) == ETIMEDOUT) {
+            break;
+        }
+    }
+    pthread_mutex_unlock(&self->sleep_mu);
+    sb_gc_leave_safe();
+    if (interrupted) {
         spacebound_throw_builtin("java/lang/InterruptedException", NULL);
-        return;
-    }
-    struct timespec deadline;
-    clock_gettime(CLOCK_REALTIME, &deadline);
-    deadline.tv_sec += (time_t)(millis / 1000);
-    deadline.tv_nsec += (long)((millis % 1000) * 1000000LL);
-    if (deadline.tv_nsec >= 1000000000L) {
-        deadline.tv_sec += 1;
-        deadline.tv_nsec -= 1000000000L;
-    }
-    pthread_mutex_lock(&self->sleep_mu);
-    for (;;) {
-        if (atomic_load(&self->interrupted)) {
-            atomic_store(&self->interrupted, 0);
-            pthread_mutex_unlock(&self->sleep_mu);
-            spacebound_throw_builtin("java/lang/InterruptedException", NULL);
-            return;
-        }
-        int rc = pthread_cond_timedwait(&self->sleep_cond, &self->sleep_mu, &deadline);
-        if (rc == ETIMEDOUT) {
-            pthread_mutex_unlock(&self->sleep_mu);
-            return;
-        }
     }
 }
 
@@ -16195,24 +16434,7 @@ void *spacebound_string_intern(void *sv) {
         return NULL;
     }
     string_t *s = sv;
-    pthread_mutex_lock(&intern_mu);
-    for (intern_t *e = interned; e; e = e->next) {
-        if (e->s->len == s->len && memcmp(e->s->data, s->data, (size_t)s->len) == 0) {
-            pthread_mutex_unlock(&intern_mu);
-            return e->s;
-        }
-    }
-    intern_t *e = malloc(sizeof(intern_t));
-    if (!e) {
-        fprintf(stderr, "spacebound: out of memory\n");
-        pthread_mutex_unlock(&intern_mu);
-        exit(1);
-    }
-    e->s = s;
-    e->next = interned;
-    interned = e;
-    pthread_mutex_unlock(&intern_mu);
-    return s;
+    return intern_insert(s, intern_hash(s->data, s->len));
 }
 
 int spacebound_string_code_point_before(void *sv, int index) {
@@ -17784,7 +18006,8 @@ static void stream_run_open(
     run->cursor.source = stage;
     run->head = terminal;
     if (run->count) {
-        run->sinks = spacebound_alloc((int64_t)(run->count * sizeof(stream_sink_t)));
+        // No class pointer comes first, so the collector scans every word.
+        run->sinks = (stream_sink_t *)alloc_refs(run->count * sizeof(stream_sink_t) / sizeof(void *));
     }
     size_t i = 0;
     for (stage = last; stage->upstream; stage = stage->upstream) {
@@ -19529,12 +19752,7 @@ int spacebound_string_indexof_cp_range(void *sv, int ch, int begin, int end) {
 static void split_add_part(void ***parts, int *count, int *cap, void *part) {
     if (*count == *cap) {
         int next = *cap ? *cap * 2 : 8;
-        void **grown = realloc(*parts, sizeof(void *) * (size_t)next);
-        if (!grown) {
-            fprintf(stderr, "spacebound: out of memory\n");
-            exit(1);
-        }
-        *parts = grown;
+        *parts = grow_refs(*parts, (size_t)*count, (size_t)next);
         *cap = next;
     }
     (*parts)[(*count)++] = part;
@@ -19592,7 +19810,6 @@ void *spacebound_string_split_delims(void *sv, void *regex, int limit) {
             rx_free(root);
             free(su);
             free(ru);
-            free(parts);
             return NULL;
         }
         rx_run run;
@@ -19653,7 +19870,6 @@ void *spacebound_string_split_delims(void *sv, void *regex, int limit) {
     if (match_count == 0) {
         free(su);
         free(ru);
-        free(parts);
         void *array = spacebound_new_objarray(&spacebound_String_class, 1);
         ((void **)ARRAY_DATA(array))[0] = s;
         return array;
@@ -19673,7 +19889,6 @@ void *spacebound_string_split_delims(void *sv, void *regex, int limit) {
     for (int i = 0; i < count; i++) {
         slots[i] = parts[i];
     }
-    free(parts);
     free(su);
     free(ru);
     return array;
@@ -20315,13 +20530,7 @@ static void cts_ensure(cts_t *ts, int min_cap) {
     } else if (grown > ts->n / 2) {
         grown = ts->n / 2;
     }
-    void **next = malloc(sizeof(void *) * (size_t)grown);
-    if (!next) {
-        fprintf(stderr, "spacebound: out of memory\n");
-        exit(1);
-    }
-    free(ts->tmp);
-    ts->tmp = next;
+    ts->tmp = alloc_refs((size_t)grown);
     ts->tmp_len = grown;
 }
 
@@ -20604,11 +20813,7 @@ static void comparable_timsort(void **a, int n) {
     ts.n = n;
     ts.min_gallop = CTS_MIN_GALLOP;
     ts.tmp_len = n < 2 * CTS_TMP ? n / 2 : CTS_TMP;
-    ts.tmp = malloc(sizeof(void *) * (size_t)ts.tmp_len);
-    if (!ts.tmp) {
-        fprintf(stderr, "spacebound: out of memory\n");
-        exit(1);
-    }
+    ts.tmp = alloc_refs((size_t)ts.tmp_len);
     int min_run = cts_min_run(n);
     int lo = 0;
     int remain = n;
@@ -20638,7 +20843,6 @@ static void comparable_timsort(void **a, int n) {
     if (!spacebound_pending) {
         cts_merge_force(&ts);
     }
-    free(ts.tmp);
 }
 
 void spacebound_arrays_sort(void *array) {
@@ -21654,4 +21858,149 @@ void spacebound_print_chars(int stream, void *chars, int newline) {
 
 void spacebound_print_flush(int stream) {
     fflush(println_file(stream));
+}
+
+// ---------------------------------------------------------------------------
+// Garbage collector hooks (sb_gc.h). All run while the world is stopped.
+// ---------------------------------------------------------------------------
+
+static void sb_gc_scan_object(void *obj, size_t cell) {
+    spacebound_class_t *cls = *(spacebound_class_t **)obj;
+    const char *end = (char *)obj + cell;
+    if (cls && cls->gc_refs) {
+        // Compiled class: a count, then the byte offset of each reference.
+        const int32_t *refs = cls->gc_refs;
+        for (int32_t i = 1; i <= refs[0]; i++) {
+            const char *slot = (char *)obj + refs[i];
+            if (slot + sizeof(void *) <= end) {
+                sb_gc_mark(*(const uintptr_t *)slot);
+            }
+        }
+        return;
+    }
+    // Reference arrays and runtime structs. Unused cell space is zero.
+    sb_gc_mark_range((char *)obj + sizeof(void *), end);
+}
+
+static void sb_gc_mark_roots(void) {
+    for (static_roots_t *e = static_roots; e; e = e->next) {
+        for (int i = 0; i < e->count; i++) {
+            sb_gc_mark((uintptr_t)*e->fields[i]);
+        }
+    }
+    for (immortal_t *n = atomic_load(&immortals); n; n = n->next) {
+        sb_gc_mark_range(n->data, (char *)n->data + n->size);
+    }
+    for (enum_binding_t *b = enum_bindings; b; b = b->next) {
+        sb_gc_mark((uintptr_t)b->cached);
+    }
+    for (int i = 0; i < sysprop_count; i++) {
+        sb_gc_mark((uintptr_t)sysprop_entries[i].key);
+        sb_gc_mark((uintptr_t)sysprop_entries[i].value);
+    }
+    sb_gc_mark((uintptr_t)spacebound_main_thread.context_class_loader);
+    // An owned or contended monitor keeps its object, so that the exit
+    // finds the same monitor again.
+    for (size_t i = 0; i < monitor_buckets; i++) {
+        for (monitor_node_t *n = monitor_table[i]; n; n = n->next) {
+            if (atomic_load(&n->owner) || n->users > 0) {
+                sb_gc_mark((uintptr_t)n->obj);
+            }
+        }
+    }
+}
+
+static int sb_gc_mark_weak(void) {
+    int any = 0;
+    for (size_t i = 0; i < exception_buckets; i++) {
+        for (exception_record_t *n = exception_records[i]; n; n = n->next) {
+            if (n->marked || !sb_gc_is_live(n->obj)) {
+                continue;
+            }
+            n->marked = 1;
+            any = 1;
+            sb_gc_mark((uintptr_t)n->message);
+            sb_gc_mark((uintptr_t)n->cause);
+            for (size_t k = 0; k < n->suppressed_count; k++) {
+                sb_gc_mark((uintptr_t)n->suppressed[k]);
+            }
+        }
+    }
+    return any;
+}
+
+static void sb_gc_clear_weak(void) {
+    for (size_t i = 0; i < exception_buckets; i++) {
+        exception_record_t **link = &exception_records[i];
+        while (*link) {
+            exception_record_t *n = *link;
+            if (n->marked) {
+                n->marked = 0;
+                link = &n->next;
+                continue;
+            }
+            *link = n->next;
+            exception_count--;
+            free(n->trace);
+            free(n->suppressed);
+            free(n);
+        }
+    }
+    for (size_t i = 0; i < intern_buckets; i++) {
+        intern_t **link = &interned[i];
+        while (*link) {
+            intern_t *e = *link;
+            if (sb_gc_is_live(e->s)) {
+                link = &e->next;
+                continue;
+            }
+            *link = e->next;
+            intern_count--;
+            free(e);
+        }
+    }
+    for (size_t i = 0; i < monitor_buckets; i++) {
+        monitor_node_t **link = &monitor_table[i];
+        while (*link) {
+            monitor_node_t *n = *link;
+            if (sb_gc_is_live(n->obj)) {
+                link = &n->next;
+                continue;
+            }
+            *link = n->next;
+            monitor_count--;
+            pthread_mutex_destroy(&n->mu);
+            pthread_cond_destroy(&n->entry);
+            free(n);
+        }
+    }
+}
+
+static void sb_gc_release(void *obj) {
+    spacebound_class_t *cls = *(spacebound_class_t **)obj;
+    if (cls == &spacebound_StringBuilder_class) {
+        free(((sb_t *)obj)->buf);
+    } else if (cls == &spacebound_Thread_class) {
+        spacebound_thread_obj_t *t = obj;
+        if (t->started && !t->joined) {
+            pthread_detach(t->pthread);
+        }
+        pthread_mutex_destroy(&t->sleep_mu);
+        pthread_cond_destroy(&t->sleep_cond);
+        free((void *)t->name);
+    } else if (cls == &spacebound_DynamicProxy_class) {
+        free(((spacebound_dynamic_proxy_t *)obj)->ifaces);
+    } else if (cls == &spacebound_FileWriter_class) {
+        FILE *fp = ((spacebound_file_writer_t *)obj)->fp;
+        if (fp) {
+            fclose(fp);
+        }
+    } else if (cls == &spacebound_FileReader_class) {
+        FILE *fp = ((spacebound_file_reader_t *)obj)->fp;
+        if (fp) {
+            fclose(fp);
+        }
+    } else if (cls == &spacebound_ServerSocket_class || cls == &spacebound_Socket_class) {
+        spacebound_socket_close(obj);
+    }
 }

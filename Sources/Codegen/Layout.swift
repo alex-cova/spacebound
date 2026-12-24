@@ -1749,6 +1749,26 @@ public func instanceLayout(
     return (fields, (offset + 7) / 8 * 8)
 }
 
+/// Byte offsets of the reference fields of an instance, for the garbage
+/// collector. Nil when part of the layout is unknown here (a superclass
+/// that is not loaded can keep runtime data in the object), so the
+/// collector must treat every word as a possible reference.
+public func referenceOffsets(of className: String, hierarchy: ClassHierarchy) -> [Int]? {
+    let context = MethodContext(className: className, methodName: "", descriptor: "")
+    // A layout is keyed by field name, so a field that hides an inherited
+    // one replaces it there. Asking every superclass as well finds both.
+    var offsets = Set<Int>()
+    var current: String? = className
+    while let cls = current, cls != "java/lang/Object", cls != "java/lang/Enum" {
+        guard hierarchy.isLoaded(cls),
+            let layout = try? instanceLayout(of: cls, hierarchy: hierarchy, context: context)
+        else { return nil }
+        offsets.formUnion(layout.fields.values.filter { $0.llvmType == "ptr" }.map(\.byteOffset))
+        current = hierarchy.superclassName(of: cls)
+    }
+    return offsets.sorted()
+}
+
 // MARK: - Vtable numbering
 
 /// Global slot assignment for every virtual/interface method signature in

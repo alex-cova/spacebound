@@ -11,8 +11,9 @@ public enum Toolchain {
     /// class initialization guards and vtables that never name omitted bodies.
     /// 3: reflection bundles. 4: bundles carry class modifiers and nest hosts.
     /// 5: bundles carry runtime annotation rows. 6: stream hooks take vtable
-    /// slots.
-    public static let runtimeABIVersion = 6
+    /// slots. 7: class metadata carries a reference map and modules register
+    /// their static roots for the garbage collector.
+    public static let runtimeABIVersion = 7
 }
 
 /// Complete toolchain description reported by `spacebound version` and

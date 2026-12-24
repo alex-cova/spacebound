@@ -294,8 +294,9 @@ private struct EmittedLambda {
     let samName: String
     let samDescriptor: String
     let trampoline: String
-    let captureCount: Int
+    let captureDescriptors: [String]
     let functionIR: String
+    var captureCount: Int { captureDescriptors.count }
 }
 
 /// SSA names for a trampoline. Separate from the caller's `fresh` counter
@@ -547,7 +548,7 @@ private struct ModuleGen {
         let accSyms: (rget: String?, rset: String?, invoke: String?, construct: String?) = (
             fieldSyms?.rget, fieldSyms?.rset, callSyms.0, callSyms.1)
         emitRegistration(
-            stringStaticInits: stringStaticInits, lambdas: lambdas, reflect: reflectPrep.info,
+            fieldGlobals: fieldGlobals, stringStaticInits: stringStaticInits, lambdas: lambdas, reflect: reflectPrep.info,
             reflectAccessors: accSyms, classModifiers: effectiveClassModifiers())
         // String definitions flush after registration: the register body
         // interns static String initializers while emitting, so flushing
@@ -620,7 +621,7 @@ private struct ModuleGen {
             emitGuard()
         }
         emitRegistration(
-            stringStaticInits: metaStringStaticInits, lambdas: [], reflect: reflectPrep.info,
+            fieldGlobals: fieldGlobals, stringStaticInits: metaStringStaticInits, lambdas: [], reflect: reflectPrep.info,
             reflectAccessors: metaAccSyms, classModifiers: effectiveClassModifiers())
         // Same late flush as the full path: static String initializers
         // are interned while the register body emits.
@@ -1384,7 +1385,10 @@ private struct ModuleGen {
         emit("%sb_reflect_field_t = type { ptr, ptr, i8, i32, i32, ptr }")
         emit("%sb_reflect_anno_member_t = type { ptr, i8, ptr, i64 }")
         emit("%sb_reflect_anno_t = type { i8, ptr, ptr, ptr, ptr, i32 }")
-        emit("%spacebound_class_t = type { ptr, ptr, ptr, i32 }")
+        emit("%spacebound_class_t = type { ptr, ptr, ptr, i32, ptr }")
+        emit("@spacebound_gc_stop = external global i32")
+        emit("declare void @spacebound_gc_poll()")
+        emit("declare void @spacebound_gc_register_statics(ptr, i32)")
         emit("")
     }
 
@@ -1454,7 +1458,19 @@ private struct ModuleGen {
         let vtableRef = entries.isEmpty
             ? "ptr null"
             : "ptr @\(mangleVtable(className: cls))"
-        emit("@\(mangleClassMeta(className: cls)) = global %spacebound_class_t { ptr \(constPtr(nameLabel, nameLen)), \(superRef), \(vtableRef), i32 \(entries.count) }")
+        let refsRef = emitReferenceMap(
+            referenceOffsets(of: cls, hierarchy: context.hierarchy), className: cls)
+        emit("@\(mangleClassMeta(className: cls)) = global %spacebound_class_t { ptr \(constPtr(nameLabel, nameLen)), \(superRef), \(vtableRef), i32 \(entries.count), \(refsRef) }")
+    }
+
+    /// Where instances hold references, for the collector: a count, then
+    /// byte offsets. Null makes it treat every word as a possible reference.
+    mutating func emitReferenceMap(_ offsets: [Int]?, className: String) -> String {
+        guard let offsets else { return "ptr null" }
+        let label = "sb_gcrefs_\(mangleComponent(className))"
+        let values = ([offsets.count] + offsets).map { "i32 \($0)" }.joined(separator: ", ")
+        emit("@\(label) = private constant [\(offsets.count + 1) x i32] [\(values)]")
+        return "ptr @\(label)"
     }
 
     /// The mangled reference to a runtime function (declared at module top).
@@ -1631,8 +1647,13 @@ private struct ModuleGen {
                 "@\(nameLabel) = private constant [\(bytes.count + 1) x i8] c\"\(llvmEscape(lam.className))\\00\""
             )
             let meta = mangleClassMeta(className: lam.className)
+            // Captures are 8-byte slots after the header.
+            let captures = lam.captureDescriptors.enumerated().filter { _, descriptor in
+                descriptor.hasPrefix("L") || descriptor.hasPrefix("[")
+            }
+            let refsRef = emitReferenceMap(captures.map { 8 + 8 * $0.offset }, className: lam.className)
             emit(
-                "@\(meta) = global %spacebound_class_t { ptr \(constPtr(nameLabel, bytes.count + 1)), ptr @spacebound_Object_class, \(vtableRef), i32 \(entries.count) }"
+                "@\(meta) = global %spacebound_class_t { ptr \(constPtr(nameLabel, bytes.count + 1)), ptr @spacebound_Object_class, \(vtableRef), i32 \(entries.count), \(refsRef) }"
             )
             if lam.captureCount == 0 {
                 emit("@\(mangleLambdaSingleton(className: lam.className)) = global ptr null")
@@ -1643,6 +1664,7 @@ private struct ModuleGen {
     /// Module constructor: register the class, then initialize
     /// ConstantValue strings for static fields.
     mutating func emitRegistration(
+        fieldGlobals: [String: String],
         stringStaticInits: [(global: String, value: [UInt8])],
         lambdas: [EmittedLambda] = [],
         reflect: (
@@ -1736,8 +1758,19 @@ private struct ModuleGen {
                 enumConstLabels.append((label, bytes.count + 1, global, ord))
             }
         }
+        // Static reference fields defined here, and singleton lambdas, are
+        // roots of the collector.
+        var staticRoots = fieldGlobals.filter { $0.value == "@\($0.key) = global ptr null" }.map(\.key).sorted()
+        staticRoots += lambdas.filter { $0.captureCount == 0 }.map { mangleLambdaSingleton(className: $0.className) }
+        if !staticRoots.isEmpty {
+            let list = staticRoots.map { "ptr @\($0)" }.joined(separator: ", ")
+            emit("@.gcroots = private constant [\(staticRoots.count) x ptr] [\(list)]")
+        }
         emit("define void @\(registerFn)() {")
         emit("entry:")
+        if !staticRoots.isEmpty {
+            emit("  call void @spacebound_gc_register_statics(ptr @.gcroots, i32 \(staticRoots.count))")
+        }
         emit("  call void @spacebound_register_class(ptr @\(meta))")
         let mPtr = reflect.methodsArray.map { "ptr @\($0)" } ?? "ptr null"
         let cPtr = reflect.ctorsArray.map { "ptr @\($0)" } ?? "ptr null"
@@ -2095,6 +2128,9 @@ private struct MethodEmitter {
                 }
                 frame = pre
                 lastWasTerminator = isTerminator(insn.opcode)
+                if branchesBackward(insn) {
+                    emitCollectorPoll()
+                }
                 try emitInsn(insn, frame: &frame)
             }
             // A block ending in straight-line code falls through to the
@@ -3398,6 +3434,35 @@ private struct MethodEmitter {
     func branchTarget(_ insn: Instruction) -> Int {
         if case .branch(let t) = insn.operand { return t }
         return -1
+    }
+
+    func branchesBackward(_ insn: Instruction) -> Bool {
+        switch insn.operand {
+        case .branch(let target): return target <= insn.offset
+        case .tableSwitch(let defaultTarget, _, _, let targets):
+            return defaultTarget <= insn.offset || targets.contains { $0 <= insn.offset }
+        case .lookupSwitch(let defaultTarget, let pairs):
+            return defaultTarget <= insn.offset || pairs.contains { $0.1 <= insn.offset }
+        default: return false
+        }
+    }
+
+    /// Lets a waiting collection stop this thread. Method entry and
+    /// allocation poll inside the runtime; a loop that does neither needs
+    /// this one. The load is atomic and volatile so no optimization level
+    /// can hoist it out of the loop.
+    mutating func emitCollectorPoll() {
+        let stop = fresh("%gcs")
+        let set = fresh("%gcn")
+        let park = fresh("%GCPark")
+        let resume = fresh("%GCGo")
+        emit("  \(stop) = load atomic volatile i32, ptr @spacebound_gc_stop monotonic, align 4")
+        emit("  \(set) = icmp ne i32 \(stop), 0")
+        emit("  br i1 \(set), label \(park), label \(resume)")
+        emit("\(String(park.dropFirst())):")
+        emit("  call void @spacebound_gc_poll()")
+        emit("  br label \(resume)")
+        emit("\(String(resume.dropFirst())):")
     }
 
     func isTerminator(_ opcode: Opcode) -> Bool {
@@ -11538,7 +11603,7 @@ private struct MethodEmitter {
         emittedLambdas.append(EmittedLambda(
             className: className, interfaceName: site.interfaceName,
             samName: site.samName, samDescriptor: site.samDescriptor,
-            trampoline: trampoline, captureCount: captureCount, functionIR: functionIR))
+            trampoline: trampoline, captureDescriptors: site.captureDescriptors, functionIR: functionIR))
     }
 
     enum LambdaTarget {

@@ -1,8 +1,7 @@
 // Spacebound runtime, phase 5: integers, objects, arrays, strings,
-// exceptions (pending-flag model, single thread, no GC).
+// exceptions (pending-flag model), threads, garbage collection (sb_gc.h).
 //
 // Object model: every heap value starts with a class-metadata pointer.
-// Single-threaded; allocation never frees.
 #ifndef SPACEBOUND_RUNTIME_H
 #define SPACEBOUND_RUNTIME_H
 
@@ -20,6 +19,9 @@ typedef struct spacebound_class {
     struct spacebound_class *super;
     void **vtable;
     int vtable_len;
+    // Where instances hold references: a count, then byte offsets. NULL
+    // makes the collector treat every word as a possible reference.
+    const int32_t *gc_refs;
 } spacebound_class_t;
 
 // Object header: class pointer first, fields follow.
@@ -194,9 +196,17 @@ void *spacebound_proxy_invoke(void *proxy, const char *ifaceBinary, const char *
                             const char *descriptor, void *args);
 extern int spacebound_slot_invocation_handler_invoke;
 
-// Raw allocation (zeroed, exits on OOM); for objects pass the full
-// instance size including the 8-byte header.
+// Collected allocation (zeroed, exits on OOM); for objects pass the full
+// instance size including the 8-byte header. Can run a collection.
 void *spacebound_alloc(int64_t size);
+
+// Garbage collection. The launcher calls start before any Java code; module
+// constructors register the addresses of their static reference fields.
+// Compiled loops call poll when stop is nonzero.
+extern _Atomic int spacebound_gc_stop;
+void spacebound_gc_start(void);
+void spacebound_gc_register_statics(void ***fields, int count);
+void spacebound_gc_poll(void);
 
 // Shadow stack for traces.
 void spacebound_push_frame(const char *cls, const char *method, const char *file);
