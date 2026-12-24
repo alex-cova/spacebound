@@ -1005,6 +1005,8 @@ private struct ModuleGen {
         emit("declare ptr @spacebound_class_simple_name(ptr)")
         emit("declare ptr @spacebound_wrapper_type_class(ptr)")
         emit("declare ptr @spacebound_class_for_name(ptr)")
+        emit("declare ptr @spacebound_class_to_string(ptr)")
+        emit("declare ptr @spacebound_class_as_subclass(ptr, ptr)")
         emit("declare ptr @spacebound_class_get_name(ptr)")
         emit("declare void @spacebound_reflect_register(ptr, ptr, i32, ptr, i32, ptr, i32, ptr, ptr, ptr, ptr, i32, ptr, ptr, i32)")
         emit("declare ptr @spacebound_class_get_annotation(ptr, ptr)")
@@ -1080,6 +1082,7 @@ private struct ModuleGen {
         emit("declare ptr @spacebound_level_constant(ptr)")
         emit("declare i32 @spacebound_level_intvalue(ptr)")
         emit("declare ptr @spacebound_level_get_name(ptr)")
+        emit("declare ptr @spacebound_log_get_log(ptr)")
         emit("declare ptr @spacebound_locale_constant(ptr)")
         emit("declare ptr @spacebound_locale_get_default()")
         emit("declare i32 @spacebound_locale_static_char(ptr)")
@@ -1111,6 +1114,7 @@ private struct ModuleGen {
         emit("declare ptr @spacebound_class_get_fields(ptr)")
         emit("declare void @spacebound_accessible_set_accessible(ptr, i32)")
         emit("declare i32 @spacebound_accessible_can_access(ptr, ptr)")
+        emit("declare i32 @spacebound_accessible_is_accessible(ptr)")
         emit("declare ptr @spacebound_reflect_field_get(ptr, ptr)")
         emit("declare void @spacebound_reflect_field_set(ptr, ptr, ptr)")
         emit("declare i32 @spacebound_reflect_field_get_boolean(ptr, ptr)")
@@ -6072,6 +6076,46 @@ private struct MethodEmitter {
             emitPendingCheck(at: insn.offset)
             return
         }
+        if insn.opcode == .invokestatic, owner == "org/apache/commons/logging/LogFactory",
+            name == "getLog",
+            descriptor == "(Ljava/lang/Class;)Lorg/apache/commons/logging/Log;"
+                || descriptor == "(Ljava/lang/String;)Lorg/apache/commons/logging/Log;"
+        {
+            let key = try popRefSlot(depth: &depth)
+            let r = fresh("%jcl")
+            emit("  \(r) = call ptr @spacebound_log_get_log(ptr \(key))")
+            pushPtr(r, depth: &depth)
+            emitPendingCheck(at: insn.offset)
+            return
+        }
+        if insn.opcode != .invokestatic, owner == "org/apache/commons/logging/Log",
+            descriptor == "()Z",
+            name == "isDebugEnabled" || name == "isInfoEnabled" || name == "isWarnEnabled"
+                || name == "isErrorEnabled" || name == "isFatalEnabled" || name == "isTraceEnabled"
+        {
+            _ = try popReceiverNonNull(depth: &depth, offset: insn.offset)
+            pushIntValue("0", depth: &depth)
+            return
+        }
+        if insn.opcode != .invokestatic, owner == "org/apache/commons/logging/Log",
+            descriptor == "(Ljava/lang/Object;)V",
+            name == "debug" || name == "info" || name == "warn"
+                || name == "error" || name == "fatal" || name == "trace"
+        {
+            _ = try popRefSlot(depth: &depth)
+            _ = try popReceiverNonNull(depth: &depth, offset: insn.offset)
+            return
+        }
+        if insn.opcode != .invokestatic, owner == "org/apache/commons/logging/Log",
+            descriptor == "(Ljava/lang/Object;Ljava/lang/Throwable;)V",
+            name == "debug" || name == "info" || name == "warn"
+                || name == "error" || name == "fatal" || name == "trace"
+        {
+            _ = try popRefSlot(depth: &depth)
+            _ = try popRefSlot(depth: &depth)
+            _ = try popReceiverNonNull(depth: &depth, offset: insn.offset)
+            return
+        }
         if insn.opcode == .invokestatic, owner == "java/lang/Boolean", name == "valueOf",
             descriptor == "(Z)Ljava/lang/Boolean;"
         {
@@ -7937,6 +7981,115 @@ private struct MethodEmitter {
             emitPendingCheck(at: insn.offset)
             return
         }
+        // Enum/synthetic status from the class-file flags (ACC_ENUM 0x4000,
+        // ACC_SYNTHETIC 0x1000) recorded in the reflect bundle.
+        if insn.opcode != .invokestatic, owner == "java/lang/Class",
+            (name == "isEnum" || name == "isSynthetic"), descriptor == "()Z" {
+            let recv = try popReceiverNonNull(depth: &depth, offset: insn.offset)
+            let m = fresh("%ces")
+            emit("  \(m) = call i32 @spacebound_class_get_modifiers(ptr \(recv))")
+            let bit = name == "isEnum" ? 0x4000 : 0x1000
+            let a = fresh("%cesa")
+            emit("  \(a) = and i32 \(m), \(bit)")
+            let z = fresh("%cesb")
+            emit("  \(z) = icmp ne i32 \(a), 0")
+            let ext = fresh("%cesz")
+            emit("  \(ext) = zext i1 \(z) to i64")
+            emit("  store i64 \(ext), ptr \(slot(depth))")
+            depth += 1
+            emitPendingCheck(at: insn.offset)
+            return
+        }
+        if insn.opcode != .invokestatic, owner == "java/lang/Class", name == "toString",
+            descriptor == "()Ljava/lang/String;" {
+            let recv = try popReceiverNonNull(depth: &depth, offset: insn.offset)
+            let r = fresh("%cts")
+            emit("  \(r) = call ptr @spacebound_class_to_string(ptr \(recv))")
+            pushPtr(r, depth: &depth)
+            emitPendingCheck(at: insn.offset)
+            return
+        }
+        if insn.opcode != .invokestatic, owner == "java/lang/Class", name == "asSubclass",
+            descriptor == "(Ljava/lang/Class;)Ljava/lang/Class;" {
+            let bound = try popRefSlot(depth: &depth)
+            let recv = try popReceiverNonNull(depth: &depth, offset: insn.offset)
+            let r = fresh("%cas")
+            emit("  \(r) = call ptr @spacebound_class_as_subclass(ptr \(recv), ptr \(bound))")
+            pushPtr(r, depth: &depth)
+            emitPendingCheck(at: insn.offset)
+            return
+        }
+        if insn.opcode != .invokestatic, owner == "java/lang/Class", name == "getClassLoader0",
+            descriptor == "()Ljava/lang/ClassLoader;" {
+            let recv = try popReceiverNonNull(depth: &depth, offset: insn.offset)
+            let cl = fresh("%cl0")
+            emit("  \(cl) = call ptr @spacebound_class_get_class_loader(ptr \(recv))")
+            pushPtr(cl, depth: &depth)
+            emitPendingCheck(at: insn.offset)
+            return
+        }
+        // No @Inherited split: same query as getAnnotation.
+        if insn.opcode != .invokestatic, owner == "java/lang/Class", name == "getDeclaredAnnotation",
+            descriptor == "(Ljava/lang/Class;)Ljava/lang/annotation/Annotation;" {
+            let tok = try popRefSlot(depth: &depth)
+            let recv = try popReceiverNonNull(depth: &depth, offset: insn.offset)
+            let r = fresh("%gda")
+            emit("  \(r) = call ptr @spacebound_class_get_annotation(ptr \(recv), ptr \(tok))")
+            pushPtr(r, depth: &depth)
+            emitPendingCheck(at: insn.offset)
+            return
+        }
+        // Closed-image dead ends (modules, resources, protection domains,
+        // signer tables, nest/outer metadata, generic signatures, enum
+        // constant tables): compile, then abort loudly naming the method.
+        if insn.opcode != .invokestatic, owner == "java/lang/Class",
+            name == "setSigners", descriptor == "([Ljava/lang/Object;)V" {
+            _ = try popRefSlot(depth: &depth)
+            _ = try popReceiverNonNull(depth: &depth, offset: insn.offset)
+            let (label, length) = stringConstant("java/lang/Class.setSigners", prefix: ".unjdk")
+            emit("  call void @spacebound_trap_unimplemented_jdk(ptr \(constPtr(label, length)))")
+            emitPendingCheck(at: insn.offset, noreturn: true)
+            return
+        }
+        if insn.opcode != .invokestatic, owner == "java/lang/Class" {
+            let trapped: String?
+            switch (name, descriptor) {
+            case ("getModule", "()Ljava/lang/Module;"),
+                ("getEnclosingClass", "()Ljava/lang/Class;"),
+                ("getDeclaredClasses", "()[Ljava/lang/Class;"),
+                ("getProtectionDomain", "()Ljava/security/ProtectionDomain;"),
+                ("getResource", "(Ljava/lang/String;)Ljava/net/URL;"),
+                ("getResourceAsStream", "(Ljava/lang/String;)Ljava/io/InputStream;"),
+                ("newInstance", "()Ljava/lang/Object;"),
+                ("getEnumConstants", "()[Ljava/lang/Object;"),
+                ("getRecordComponents", "()[Ljava/lang/reflect/RecordComponent;"),
+                ("getGenericSuperclass", "()Ljava/lang/reflect/Type;"),
+                ("toGenericString", "()Ljava/lang/String;"),
+                ("isAnonymousClass", "()Z"), ("isMemberClass", "()Z"),
+                ("isRecord", "()Z"), ("isSealed", "()Z"):
+                trapped = "java/lang/Class.\(name)"
+            default:
+                trapped = nil
+            }
+            if let trapped {
+                switch descriptor {
+                case "()Z", "()I", "()Ljava/lang/String;", "()Ljava/lang/Module;",
+                    "()Ljava/lang/Class;", "()Ljava/security/ProtectionDomain;",
+                    "()[Ljava/lang/Class;", "()[Ljava/lang/Object;",
+                    "()[Ljava/lang/reflect/RecordComponent;",
+                    "()Ljava/lang/reflect/Type;":
+                    _ = try popReceiverNonNull(depth: &depth, offset: insn.offset)
+                case "(Ljava/lang/String;)Ljava/net/URL;",
+                    "(Ljava/lang/String;)Ljava/io/InputStream;":
+                    _ = try popRefSlot(depth: &depth)
+                    _ = try popReceiverNonNull(depth: &depth, offset: insn.offset)
+                default:
+                    throw fail("internal error: unhandled Class trap \(name)\(descriptor)")
+                }
+                emitUnimplementedJDKTrap(trapped, depth: &depth, offset: insn.offset)
+                return
+            }
+        }
         // Modifier bit tests are pure integer ops: no class metadata needed.
         if insn.opcode == .invokestatic, owner == "java/lang/reflect/Modifier",
             descriptor == "(I)Z" {
@@ -8109,6 +8262,17 @@ private struct MethodEmitter {
             _ = try popIntSlot(depth: &depth)
             let nameArg = try popRefSlot(depth: &depth)
             let cls = fresh("%fn")
+            emit("  \(cls) = call ptr @spacebound_class_for_name(ptr \(nameArg))")
+            pushPtr(cls, depth: &depth)
+            emitPendingCheck(at: insn.offset)
+            return
+        }
+        if insn.opcode == .invokestatic, owner == "java/lang/Class", name == "forName",
+            descriptor == "(Ljava/lang/String;ZLjava/lang/ClassLoader;)Ljava/lang/Class;" {
+            _ = try popRefSlot(depth: &depth)
+            _ = try popIntSlot(depth: &depth)
+            let nameArg = try popRefSlot(depth: &depth)
+            let cls = fresh("%fn3")
             emit("  \(cls) = call ptr @spacebound_class_for_name(ptr \(nameArg))")
             pushPtr(cls, depth: &depth)
             emitPendingCheck(at: insn.offset)
@@ -8297,6 +8461,84 @@ private struct MethodEmitter {
             pushIntValue(r, depth: &depth)
             emitPendingCheck(at: insn.offset)
             return
+        }
+        if insn.opcode != .invokestatic, owner == "java/lang/reflect/Method", name == "isDefault",
+            descriptor == "()Z" {
+            let m = try popReceiverNonNull(depth: &depth, offset: insn.offset)
+            let r = fresh("%mdf")
+            emit("  \(r) = call i32 @spacebound_method_is_default(ptr \(m))")
+            pushIntValue(r, depth: &depth)
+            emitPendingCheck(at: insn.offset)
+            return
+        }
+        if insn.opcode != .invokestatic, owner == "java/lang/reflect/Method", name == "equals",
+            descriptor == "(Ljava/lang/Object;)Z" {
+            let other = try popRefSlot(depth: &depth)
+            let m = try popReceiverNonNull(depth: &depth, offset: insn.offset)
+            let r = fresh("%meq")
+            emit("  \(r) = call i32 @spacebound_method_equals(ptr \(m), ptr \(other))")
+            pushIntValue(r, depth: &depth)
+            emitPendingCheck(at: insn.offset)
+            return
+        }
+        if insn.opcode != .invokestatic, owner == "java/lang/reflect/Method", name == "hashCode",
+            descriptor == "()I" {
+            let m = try popReceiverNonNull(depth: &depth, offset: insn.offset)
+            let r = fresh("%mha")
+            emit("  \(r) = call i32 @spacebound_method_hash(ptr \(m))")
+            pushIntValue(r, depth: &depth)
+            emitPendingCheck(at: insn.offset)
+            return
+        }
+        if insn.opcode != .invokestatic, owner == "java/lang/reflect/Method", name == "toString",
+            descriptor == "()Ljava/lang/String;" {
+            let m = try popReceiverNonNull(depth: &depth, offset: insn.offset)
+            let r = fresh("%mts")
+            emit("  \(r) = call ptr @spacebound_method_to_string(ptr \(m))")
+            pushPtr(r, depth: &depth)
+            emitPendingCheck(at: insn.offset)
+            return
+        }
+        // No @Inherited split: same query as getAnnotation.
+        if insn.opcode != .invokestatic, owner == "java/lang/reflect/Method",
+            name == "getDeclaredAnnotation",
+            descriptor == "(Ljava/lang/Class;)Ljava/lang/annotation/Annotation;" {
+            let tok = try popRefSlot(depth: &depth)
+            let m = try popReceiverNonNull(depth: &depth, offset: insn.offset)
+            let r = fresh("%mga")
+            emit("  \(r) = call ptr @spacebound_method_get_annotation(ptr \(m), ptr \(tok))")
+            pushPtr(r, depth: &depth)
+            emitPendingCheck(at: insn.offset)
+            return
+        }
+        // Signature, AnnotatedType, and parameter-name data live outside the
+        // subset: compile, then abort loudly naming the method.
+        if insn.opcode != .invokestatic, owner == "java/lang/reflect/Method" {
+            let trapped: String?
+            switch (name, descriptor) {
+            case ("getDefaultValue", "()Ljava/lang/Object;"),
+                ("getGenericParameterTypes", "()[Ljava/lang/reflect/Type;"),
+                ("getGenericReturnType", "()Ljava/lang/reflect/Type;"),
+                ("toGenericString", "()Ljava/lang/String;"),
+                ("getAnnotatedReturnType", "()Ljava/lang/reflect/AnnotatedType;"),
+                ("getParameters", "()[Ljava/lang/reflect/Parameter;"):
+                trapped = "java/lang/reflect/Method.\(name)"
+            default:
+                trapped = nil
+            }
+            if let trapped {
+                switch descriptor {
+                case "()Ljava/lang/Object;", "()Ljava/lang/reflect/Type;",
+                    "()Ljava/lang/String;", "()Ljava/lang/reflect/AnnotatedType;":
+                    _ = try popReceiverNonNull(depth: &depth, offset: insn.offset)
+                case "()[Ljava/lang/reflect/Type;", "()[Ljava/lang/reflect/Parameter;":
+                    _ = try popReceiverNonNull(depth: &depth, offset: insn.offset)
+                default:
+                    throw fail("internal error: unhandled Method trap \(name)\(descriptor)")
+                }
+                emitUnimplementedJDKTrap(trapped, depth: &depth, offset: insn.offset)
+                return
+            }
         }
         if insn.opcode != .invokestatic, owner == "java/lang/reflect/Constructor", name == "getName",
             descriptor == "()Ljava/lang/String;" {
@@ -8514,6 +8756,15 @@ private struct MethodEmitter {
             let o = try popReceiverNonNull(depth: &depth, offset: insn.offset)
             let r = fresh("%ca")
             emit("  \(r) = call i32 @spacebound_accessible_can_access(ptr \(o), ptr \(arg))")
+            pushIntValue(r, depth: &depth)
+            emitPendingCheck(at: insn.offset)
+            return
+        }
+        if insn.opcode != .invokestatic, (owner == "java/lang/reflect/AccessibleObject" || owner == "java/lang/reflect/Field" || owner == "java/lang/reflect/Method" || owner == "java/lang/reflect/Constructor"),
+            name == "isAccessible", descriptor == "()Z" {
+            let o = try popReceiverNonNull(depth: &depth, offset: insn.offset)
+            let r = fresh("%ia")
+            emit("  \(r) = call i32 @spacebound_accessible_is_accessible(ptr \(o))")
             pushIntValue(r, depth: &depth)
             emitPendingCheck(at: insn.offset)
             return

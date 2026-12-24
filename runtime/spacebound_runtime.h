@@ -524,6 +524,9 @@ void *spacebound_stream_filter_empty(void *stream, void *predicate);
 void *spacebound_stream_map_empty(void *stream, void *function);
 void *spacebound_stream_to_list(void *stream);
 void *spacebound_arrays_stream(void *array);
+void *spacebound_log_get_log(void *key);
+void *spacebound_class_to_string(void *token);
+void *spacebound_class_as_subclass(void *token, void *bound);
 void *spacebound_string_format0(void *format, void *args);
 
 // Arrays. Header is {meta, length} (16 bytes), elements follow.

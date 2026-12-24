@@ -191,6 +191,39 @@ public func isIntrinsic(owner: String, name: String, descriptor: String, isStati
             break
         }
     }
+    // Commons-logging ships Java-8 bytecode (major 52), below the frozen
+    // 61/65 gate, so its classes never load. Spring calls it pervasively
+    // for field-initializer logging; the closed image has no logging
+    // backend, so level checks answer false and all writes are no-ops.
+    if !isStatic, owner == "org/apache/commons/logging/Log" {
+        switch (name, descriptor) {
+        case ("isDebugEnabled", "()Z"), ("isInfoEnabled", "()Z"),
+            ("isWarnEnabled", "()Z"), ("isErrorEnabled", "()Z"),
+            ("isFatalEnabled", "()Z"), ("isTraceEnabled", "()Z"),
+            ("debug", "(Ljava/lang/Object;)V"),
+            ("debug", "(Ljava/lang/Object;Ljava/lang/Throwable;)V"),
+            ("info", "(Ljava/lang/Object;)V"),
+            ("info", "(Ljava/lang/Object;Ljava/lang/Throwable;)V"),
+            ("warn", "(Ljava/lang/Object;)V"),
+            ("warn", "(Ljava/lang/Object;Ljava/lang/Throwable;)V"),
+            ("error", "(Ljava/lang/Object;)V"),
+            ("error", "(Ljava/lang/Object;Ljava/lang/Throwable;)V"),
+            ("fatal", "(Ljava/lang/Object;)V"),
+            ("fatal", "(Ljava/lang/Object;Ljava/lang/Throwable;)V"),
+            ("trace", "(Ljava/lang/Object;)V"),
+            ("trace", "(Ljava/lang/Object;Ljava/lang/Throwable;)V"):
+            return true
+        default:
+            break
+        }
+    }
+    if isStatic, owner == "org/apache/commons/logging/LogFactory" {
+        if name == "getLog",
+            descriptor == "(Ljava/lang/Class;)Lorg/apache/commons/logging/Log;"
+                || descriptor == "(Ljava/lang/String;)Lorg/apache/commons/logging/Log;" {
+            return true
+        }
+    }
     // JDK String stores a byte[] plus a coder. Spacebound strings are length-prefixed
     // bytes, so this factory is a representation hook, not compiled bytecode.
     if isStatic, owner == "java/lang/String", name == "newStringWithLatin1Bytes",
@@ -393,6 +426,48 @@ public func isIntrinsic(owner: String, name: String, descriptor: String, isStati
         if name == "getTypeParameters", descriptor == "()[Ljava/lang/reflect/TypeVariable;" {
             return true
         }
+        // Enum/synthetic status read off the class-file flags in the
+        // reflect bundle; no Signature data needed.
+        if name == "isEnum", descriptor == "()Z" { return true }
+        if name == "isSynthetic", descriptor == "()Z" { return true }
+        if name == "toString", descriptor == "()Ljava/lang/String;" { return true }
+        // Checked downcast of the token itself; the runtime throws
+        // ClassCastException on mismatch like the JDK.
+        if name == "asSubclass", descriptor == "(Ljava/lang/Class;)Ljava/lang/Class;" { return true }
+        // Private JDK accessor; answers the same application loader as the
+        // public getClassLoader hook.
+        if name == "getClassLoader0", descriptor == "()Ljava/lang/ClassLoader;" { return true }
+        // No @Inherited split in the annotation subset: declared and
+        // effective queries share one implementation.
+        if name == "getDeclaredAnnotation",
+            descriptor == "(Ljava/lang/Class;)Ljava/lang/annotation/Annotation;" { return true }
+        // No closed-image meaning (modules, resources, protection domains,
+        // signer tables, nest/outer metadata, generic signatures, enum
+        // constant tables); these compile and abort loudly at run time
+        // naming the method instead of miscompiling.
+        if !isStatic {
+            switch (name, descriptor) {
+            case ("getModule", "()Ljava/lang/Module;"),
+                ("getEnclosingClass", "()Ljava/lang/Class;"),
+                ("getDeclaredClasses", "()[Ljava/lang/Class;"),
+                ("getProtectionDomain", "()Ljava/security/ProtectionDomain;"),
+                ("getResource", "(Ljava/lang/String;)Ljava/net/URL;"),
+                ("getResourceAsStream", "(Ljava/lang/String;)Ljava/io/InputStream;"),
+                ("setSigners", "([Ljava/lang/Object;)V"),
+                ("newInstance", "()Ljava/lang/Object;"),
+                ("getEnumConstants", "()[Ljava/lang/Object;"),
+                ("getRecordComponents", "()[Ljava/lang/reflect/RecordComponent;"),
+                ("getGenericSuperclass", "()Ljava/lang/reflect/Type;"),
+                ("toGenericString", "()Ljava/lang/String;"),
+                ("isAnonymousClass", "()Z"),
+                ("isMemberClass", "()Z"),
+                ("isRecord", "()Z"),
+                ("isSealed", "()Z"):
+                return true
+            default:
+                break
+            }
+        }
     }
     // Modifier bit tests are pure integer ops on the argument.
     if isStatic, owner == "java/lang/reflect/Modifier", descriptor == "(I)Z" {
@@ -474,7 +549,14 @@ public func isIntrinsic(owner: String, name: String, descriptor: String, isStati
             ("getExceptionTypes", "()[Ljava/lang/Class;"),
             ("getParameterCount", "()I"),
             ("isBridge", "()Z"),
-            ("isSynthetic", "()Z"):
+            ("isSynthetic", "()Z"),
+            // Structural identity over the shared bundle entry; hashCode is
+            // consistent with it. toString follows the JDK header format.
+            ("equals", "(Ljava/lang/Object;)Z"),
+            ("hashCode", "()I"),
+            ("toString", "()Ljava/lang/String;"),
+            // Exact from flags plus the declaring interface bit.
+            ("isDefault", "()Z"):
             return true
         default:
             break
@@ -485,6 +567,27 @@ public func isIntrinsic(owner: String, name: String, descriptor: String, isStati
     if !isStatic, owner == "java/lang/reflect/Method", name == "getTypeParameters",
         descriptor == "()[Ljava/lang/reflect/TypeVariable;" {
         return true
+    }
+    // No @Inherited split in the annotation subset: declared and effective
+    // queries share one implementation.
+    if !isStatic, owner == "java/lang/reflect/Method", name == "getDeclaredAnnotation",
+        descriptor == "(Ljava/lang/Class;)Ljava/lang/annotation/Annotation;" {
+        return true
+    }
+    // Signature, AnnotatedType, and parameter-name data live outside the
+    // subset; these compile and abort loudly naming the method.
+    if !isStatic, owner == "java/lang/reflect/Method" {
+        switch (name, descriptor) {
+        case ("getDefaultValue", "()Ljava/lang/Object;"),
+            ("getGenericParameterTypes", "()[Ljava/lang/reflect/Type;"),
+            ("getGenericReturnType", "()Ljava/lang/reflect/Type;"),
+            ("toGenericString", "()Ljava/lang/String;"),
+            ("getAnnotatedReturnType", "()Ljava/lang/reflect/AnnotatedType;"),
+            ("getParameters", "()[Ljava/lang/reflect/Parameter;"):
+            return true
+        default:
+            break
+        }
     }
     if !isStatic, owner == "java/lang/reflect/Constructor" {
         switch (name, descriptor) {
@@ -503,12 +606,14 @@ public func isIntrinsic(owner: String, name: String, descriptor: String, isStati
     }
     // setAccessible-style calls are emitted against Field/Method/
     // Constructor (the reference type), not AccessibleObject itself.
+    // isAccessible answers the stored flag, like the JDK.
     if !isStatic,
         owner == "java/lang/reflect/AccessibleObject" || owner == "java/lang/reflect/Field"
         || owner == "java/lang/reflect/Method" || owner == "java/lang/reflect/Constructor",
         (name == "setAccessible" && descriptor == "(Z)V")
         || (name == "trySetAccessible" && descriptor == "()Z")
-        || (name == "canAccess" && descriptor == "(Ljava/lang/Object;)Z") { return true }
+        || (name == "canAccess" && descriptor == "(Ljava/lang/Object;)Z")
+        || (name == "isAccessible" && descriptor == "()Z") { return true }
     if !isStatic, owner == "java/lang/reflect/Field" {
         switch (name, descriptor) {
         case ("get", "(Ljava/lang/Object;)Ljava/lang/Object;"),
@@ -561,6 +666,9 @@ public func isIntrinsic(owner: String, name: String, descriptor: String, isStati
         }
         if name == "forName", descriptor == "(Ljava/lang/String;)Ljava/lang/Class;" { return true }
         if name == "forName", descriptor == "(Ljava/lang/String;Z)Ljava/lang/Class;" { return true }
+        // The closed image has one loader and eager init; both extras drop.
+        if name == "forName",
+            descriptor == "(Ljava/lang/String;ZLjava/lang/ClassLoader;)Ljava/lang/Class;" { return true }
     }
     if isStatic, owner == "java/lang/reflect/Array", name == "newInstance",
         descriptor == "(Ljava/lang/Class;I)Ljava/lang/Object;" {

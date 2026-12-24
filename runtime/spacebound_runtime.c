@@ -111,6 +111,8 @@ spacebound_class_t spacebound_StackWalker_Option_class = {
 spacebound_class_t spacebound_Locale_Category_class = {
     "java/util/Locale$Category", &spacebound_Enum_class, NULL, 0};
 spacebound_class_t spacebound_Boolean_class = {"java/lang/Boolean", &spacebound_Object_class, NULL, 0};
+spacebound_class_t spacebound_Log_class = {
+    "org/apache/commons/logging/Log", &spacebound_Object_class, NULL, 0};
 spacebound_class_t spacebound_DynamicProxy_class = {
     "spacebound/internal/DynamicProxy", &spacebound_Object_class, NULL, 0};
 
@@ -286,6 +288,7 @@ __attribute__((constructor)) static void register_builtins(void) {
     register_builtin(&spacebound_StackWalker_Option_class);
     register_builtin(&spacebound_Locale_Category_class);
     register_builtin(&spacebound_Boolean_class);
+    register_builtin(&spacebound_Log_class);
     register_builtin(&spacebound_DynamicProxy_class);
     register_builtin(&spacebound_MatchException_class);
     register_builtin(&spacebound_IOException_class);
@@ -3774,6 +3777,23 @@ void *spacebound_stream_to_list(void *stream) {
 void *spacebound_arrays_stream(void *array) {
     (void)array;
     return spacebound_empty_stream_ref();
+}
+
+// Commons-logging has no backend in a closed image: every logger is this
+// shared no-op instance, level checks answer false in codegen, and all
+// write methods are elided there. getLog accepts the Class or String key
+// so both LogFactory overloads share one entry point.
+typedef struct {
+    spacebound_class_t *cls;
+} spacebound_log_obj_t;
+
+static spacebound_log_obj_t spacebound_shared_log = {
+    .cls = &spacebound_Log_class,
+};
+
+void *spacebound_log_get_log(void *key) {
+    (void)key;
+    return &spacebound_shared_log;
 }
 
 void *spacebound_string_format0(void *format, void *args) {
@@ -8108,6 +8128,56 @@ void *spacebound_class_cast(void *token, void *obj) {
         return NULL;
     }
     return obj;
+}
+
+// `Class.toString`: "interface " or "class " plus the name; primitives
+// (and void) are the bare name with no prefix, per the JDK.
+void *spacebound_class_to_string(void *token) {
+    spacebound_class_t *meta = token;
+    if (!meta || !meta->name) {
+        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
+        return NULL;
+    }
+    if (class_token_is_prim(token)) {
+        return spacebound_class_get_name(token);
+    }
+    void *name = spacebound_class_get_name(token);
+    if (spacebound_pending) {
+        return NULL;
+    }
+    const char *prefix = spacebound_class_is_interface(token) ? "interface " : "class ";
+    if (spacebound_pending) {
+        return NULL;
+    }
+    void *head = spacebound_new_string(prefix, (int)strlen(prefix));
+    if (spacebound_pending) {
+        return NULL;
+    }
+    return spacebound_string_concat(head, name);
+}
+
+// `Class.asSubclass`: the token itself when assignable, else the JDK's
+// ClassCastException carrying this class's toString.
+void *spacebound_class_as_subclass(void *token, void *bound) {
+    spacebound_class_t *meta = token;
+    spacebound_class_t *dst = bound;
+    if (!meta || !meta->name || !dst || !dst->name) {
+        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
+        return NULL;
+    }
+    if (spacebound_class_is_assignable_from(bound, token)) {
+        return token;
+    }
+    void *ts = spacebound_class_to_string(token);
+    if (spacebound_pending || !ts) {
+        if (!spacebound_pending) {
+            spacebound_throw_builtin("java/lang/ClassCastException", NULL);
+        }
+        return NULL;
+    }
+    string_t *s = ts;
+    spacebound_throw_builtin_len("java/lang/ClassCastException", s->data, s->len);
+    return NULL;
 }
 
 // Direct superinterfaces in declaration order. The compiler registers one
