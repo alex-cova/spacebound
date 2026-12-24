@@ -374,6 +374,11 @@ func betaSubsetClassRejection(
     if classUsesAssertStatements(classFile), !assertionsAsDisabled.contains(classFile.thisClass) {
         return "assertions are outside the Beta subset"
     }
+    // The runtime only drives its own pipeline objects, so a class cannot
+    // stand in for one.
+    if let interface = classFile.interfaces.first(where: { $0.hasPrefix("java/util/stream/") }) {
+        return "implementing \(interface.replacingOccurrences(of: "/", with: ".")) is not supported"
+    }
     // Unreachable methods are not compiled. Synchronized methods lower to
     // runtime monitors at emission (entry enter, exit on every return and
     // unwind), so no class-level sweep remains here.
@@ -965,28 +970,26 @@ private struct ModuleGen {
         emit("declare ptr @spacebound_optional_empty_ref()")
         emit("declare ptr @spacebound_stackwalker_walk_empty(ptr, ptr)")
         emit("declare ptr @spacebound_optional_or_else(ptr, ptr)")
-        emit("declare ptr @spacebound_empty_stream_ref()")
-        emit("declare ptr @spacebound_collection_stream(ptr)")
-        emit("declare ptr @spacebound_stream_sorted(ptr, ptr)")
-        emit("declare void @spacebound_stream_for_each_empty(ptr, ptr)")
-        emit("declare ptr @spacebound_stream_filter_empty(ptr, ptr)")
-        emit("declare ptr @spacebound_stream_map_empty(ptr, ptr)")
-        emit("declare ptr @spacebound_stream_to_list(ptr)")
-        emit("declare ptr @spacebound_stream_skip(ptr, i64)")
-        emit("declare ptr @spacebound_stream_distinct(ptr)")
-        emit("declare ptr @spacebound_stream_flat_map(ptr, ptr)")
-        emit("declare i32 @spacebound_stream_any_match(ptr, ptr)")
-        emit("declare i32 @spacebound_stream_all_match(ptr, ptr)")
-        emit("declare ptr @spacebound_stream_find_first(ptr)")
-        emit("declare ptr @spacebound_stream_collect(ptr, ptr, i32, i32)")
-        emit("declare ptr @spacebound_collector_of(ptr, ptr, ptr, ptr, ptr, i32, i32)")
-        emit("declare ptr @spacebound_collector_of4(ptr, ptr, ptr, ptr)")
-        emit("declare ptr @spacebound_stream_support_stream(ptr)")
-        emit("declare ptr @spacebound_collectors_to_list()")
-        emit("declare ptr @spacebound_collectors_to_set()")
-        emit("declare ptr @spacebound_collectors_joining(ptr)")
-        emit("declare ptr @spacebound_collectors_to_collection(ptr)")
+        emit("declare ptr @spacebound_stream_empty()")
+        emit("declare ptr @spacebound_stream_of(ptr)")
         emit("declare ptr @spacebound_arrays_stream(ptr)")
+        emit("declare ptr @spacebound_collection_stream(ptr, i32, i32, i32)")
+        emit("declare ptr @spacebound_stream_filter(ptr, ptr, i32)")
+        emit("declare ptr @spacebound_stream_map(ptr, ptr, i32)")
+        emit("declare ptr @spacebound_stream_flat_map(ptr, ptr, i32)")
+        emit("declare ptr @spacebound_stream_distinct(ptr)")
+        emit("declare ptr @spacebound_stream_sorted(ptr, ptr, i32)")
+        emit("declare ptr @spacebound_stream_skip(ptr, i64)")
+        emit("declare void @spacebound_stream_for_each(ptr, ptr, i32)")
+        emit("declare ptr @spacebound_stream_to_array(ptr)")
+        emit("declare i32 @spacebound_stream_any_match(ptr, ptr, i32)")
+        emit("declare i32 @spacebound_stream_all_match(ptr, ptr, i32)")
+        emit("declare ptr @spacebound_stream_find_first(ptr)")
+        emit("declare ptr @spacebound_stream_collect(ptr, ptr)")
+        emit("declare ptr @spacebound_collector_container(ptr, i64, ptr, ptr)")
+        emit("declare ptr @spacebound_collector_joining(ptr, i32)")
+        emit("declare ptr @spacebound_collector_to_collection(ptr, i32, i32)")
+        emit("declare ptr @spacebound_collector_of(ptr, i32, ptr, i32, ptr, ptr, i32, i32, ptr)")
         emit("declare ptr @spacebound_string_format0(ptr, ptr)")
         emit("declare ptr @spacebound_new_array(i32, i32)")
         emit("declare ptr @spacebound_new_primitive_array(i32, i32)")
@@ -1978,6 +1981,11 @@ private struct MethodEmitter {
             fieldGlobals = self.fieldGlobals
             stringConstants = self.stringConstants
             stringStaticInits = self.stringStaticInits
+        }
+        if isReplacedStreamBody(
+            className: classFile.thisClass, name: method.name, descriptor: method.descriptor)
+        {
+            return try replacedStreamBody()
         }
         // llvmParamList names arguments %p0..%p{n-1}. The prologue names
         // locals %l0..%l{maxLocals-1}, stack slots %s0..%s{maxStack-1}, and
@@ -4512,6 +4520,9 @@ private struct MethodEmitter {
                 parsed: parsed, depth: &depth)
             return
         }
+        if let message = streamInvokeRejection(owner: owner, name: name, descriptor: descriptor) {
+            throw fail(message)
+        }
         // Object.<init> is a no-op (Object has no fields to initialize).
         if owner == "java/lang/Object", name == "<init>" {
             guard depth > 0 else { throw fail("operand stack underflow") }
@@ -6036,6 +6047,191 @@ private struct MethodEmitter {
         emit("  \(mem) = call ptr @spacebound_alloc(i64 \(layout.size))")
         emit("  store ptr @\(meta), ptr \(mem)")
         pushPtr(mem, depth: &depth)
+    }
+
+    // MARK: - java.util.stream
+
+    /// Slot of an interface method the stream runtime calls back into.
+    /// -1 when nothing in the image declares it: no object can implement it,
+    /// so the runtime only ever sees a null callback there.
+    func callbackSlot(_ name: String, _ descriptor: String) -> Int {
+        vtableIndex(of: name, descriptor: descriptor, in: context) ?? -1
+    }
+
+    /// Stream, Collectors, and Collector calls. The pipeline lives in the
+    /// runtime; callbacks go through the vtable slots passed here, and
+    /// `runtimeHookEdges` keeps the methods behind those slots reachable.
+    mutating func emitStreamIntrinsic(
+        insn: Instruction, owner: String, name: String, descriptor: String, depth: inout Int
+    ) throws {
+        func fail(_ message: String) -> UnsupportedDiagnostic {
+            UnsupportedDiagnostic(context: methodContext, offset: insn.offset, message: message)
+        }
+        let test = callbackSlot("test", "(Ljava/lang/Object;)Z")
+        let apply = callbackSlot("apply", "(Ljava/lang/Object;)Ljava/lang/Object;")
+        let get = callbackSlot("get", "()Ljava/lang/Object;")
+        syncLine(at: insn.offset)
+        let r = fresh("%st")
+        switch (owner, name) {
+        case ("java/util/stream/Stream", "empty"):
+            emit("  \(r) = call ptr @spacebound_stream_empty()")
+        case ("java/util/Arrays", "stream"),
+            ("java/util/stream/Stream", "of") where descriptor.hasPrefix("(["):
+            let array = try popRefSlot(depth: &depth)
+            emit("  \(r) = call ptr @spacebound_arrays_stream(ptr \(array))")
+        case ("java/util/stream/Stream", "of"):
+            let element = try popRefSlot(depth: &depth)
+            emit("  \(r) = call ptr @spacebound_stream_of(ptr \(element))")
+        case ("java/util/stream/Stream", "filter"), ("java/util/stream/Stream", "map"),
+            ("java/util/stream/Stream", "flatMap"), ("java/util/stream/Stream", "sorted"):
+            let callback = try popRefSlot(depth: &depth)
+            let recv = try popReceiverNonNull(depth: &depth, offset: insn.offset)
+            let (function, slot): (String, Int) =
+                switch name {
+                case "filter": ("filter", test)
+                case "map": ("map", apply)
+                case "flatMap": ("flat_map", apply)
+                default:
+                    ("sorted", callbackSlot("compare", "(Ljava/lang/Object;Ljava/lang/Object;)I"))
+                }
+            emit("  \(r) = call ptr @spacebound_stream_\(function)(ptr \(recv), ptr \(callback), i32 \(slot))")
+        case ("java/util/stream/Stream", "skip"):
+            let n = try popLongSlot(depth: &depth)
+            let recv = try popReceiverNonNull(depth: &depth, offset: insn.offset)
+            emit("  \(r) = call ptr @spacebound_stream_skip(ptr \(recv), i64 \(n))")
+        case ("java/util/stream/Stream", "distinct"), ("java/util/stream/Stream", "findFirst"):
+            let recv = try popReceiverNonNull(depth: &depth, offset: insn.offset)
+            let function = name == "distinct" ? "distinct" : "find_first"
+            emit("  \(r) = call ptr @spacebound_stream_\(function)(ptr \(recv))")
+        case ("java/util/stream/Stream", "forEach"):
+            let consumer = try popRefSlot(depth: &depth)
+            let recv = try popReceiverNonNull(depth: &depth, offset: insn.offset)
+            let accept = callbackSlot("accept", "(Ljava/lang/Object;)V")
+            emit("  call void @spacebound_stream_for_each(ptr \(recv), ptr \(consumer), i32 \(accept))")
+            emitPendingCheck(at: insn.offset)
+            return
+        case ("java/util/stream/Stream", "anyMatch"), ("java/util/stream/Stream", "allMatch"):
+            let predicate = try popRefSlot(depth: &depth)
+            let recv = try popReceiverNonNull(depth: &depth, offset: insn.offset)
+            let function = name == "anyMatch" ? "any_match" : "all_match"
+            emit("  \(r) = call i32 @spacebound_stream_\(function)(ptr \(recv), ptr \(predicate), i32 \(test))")
+            pushIntValue(r, depth: &depth)
+            emitPendingCheck(at: insn.offset)
+            return
+        case ("java/util/stream/Stream", "toList"):
+            // The JDK wraps the collected array the same way, so the result
+            // is its own unmodifiable list class.
+            let wrap = streamListFactory
+            guard case .found(_, let target) = context.hierarchy.method(
+                in: wrap.className, name: wrap.name, descriptor: wrap.descriptor, kind: .static),
+                target.code != nil || context.libs.contains(wrap.className)
+            else {
+                throw fail("Stream.toList needs \(dotted(wrap.className)) from the default JDK classes")
+            }
+            let recv = try popReceiverNonNull(depth: &depth, offset: insn.offset)
+            emit("  \(r) = call ptr @spacebound_stream_to_array(ptr \(recv))")
+            pushPtr(r, depth: &depth)
+            emitPendingCheck(at: insn.offset)
+            try emitDirectCall(
+                insn: insn, definingClass: wrap.className, name: wrap.name,
+                descriptor: wrap.descriptor, parsed: try parseMethodDescriptor(wrap.descriptor),
+                isStatic: true, depth: &depth)
+            return
+        case ("java/util/stream/Stream", "collect"):
+            let collector = try popRefSlot(depth: &depth)
+            let recv = try popReceiverNonNull(depth: &depth, offset: insn.offset)
+            emit("  \(r) = call ptr @spacebound_stream_collect(ptr \(recv), ptr \(collector))")
+        case ("java/util/stream/Collectors", "toList"), ("java/util/stream/Collectors", "toSet"):
+            let cls = name == "toList" ? "java/util/ArrayList" : "java/util/HashSet"
+            guard context.hierarchy.isLoaded(cls) else {
+                throw fail("Collectors.\(name) needs \(dotted(cls)) from the default JDK classes")
+            }
+            let layout = try instanceLayout(
+                of: cls, hierarchy: context.hierarchy, context: methodContext)
+            let meta = mangleClassMeta(className: cls)
+            if cls != classFile.thisClass {
+                fieldGlobals[meta] = "@\(meta) = external global %spacebound_class_t"
+            }
+            let initName = mangleMethod(className: cls, name: "<init>", descriptor: "()V")
+            let addName = mangleMethod(
+                className: cls, name: "add", descriptor: "(Ljava/lang/Object;)Z")
+            declares.insert(llvmDeclare(
+                mangled: initName, returns: nil, params: [], isStatic: false))
+            let add = try parseMethodDescriptor("(Ljava/lang/Object;)Z")
+            declares.insert(llvmDeclare(
+                mangled: addName, returns: add.returns, params: add.parameters, isStatic: false))
+            try emitGuard(for: cls, at: insn.offset)
+            emit(
+                "  \(r) = call ptr @spacebound_collector_container(ptr @\(meta), i64 \(layout.size), ptr @\(initName), ptr @\(addName))"
+            )
+        case ("java/util/stream/Collectors", "joining"):
+            let hasDelimiter = !descriptor.hasPrefix("()")
+            let delimiter = hasDelimiter ? try popRefSlot(depth: &depth) : "null"
+            emit("  \(r) = call ptr @spacebound_collector_joining(ptr \(delimiter), i32 \(hasDelimiter ? 1 : 0))")
+        case ("java/util/stream/Collectors", "toCollection"):
+            let supplier = try popRefSlot(depth: &depth)
+            let add = callbackSlot("add", "(Ljava/lang/Object;)Z")
+            emit("  \(r) = call ptr @spacebound_collector_to_collection(ptr \(supplier), i32 \(get), i32 \(add))")
+        case ("java/util/stream/Collector", "of"):
+            let hasFinisher = descriptor.contains("Ljava/util/function/Function;")
+            let characteristics = try popRefSlot(depth: &depth)
+            let finisher = hasFinisher ? try popRefSlot(depth: &depth) : "null"
+            let combiner = try popRefSlot(depth: &depth)
+            let accumulator = try popRefSlot(depth: &depth)
+            let supplier = try popRefSlot(depth: &depth)
+            let accept = callbackSlot("accept", "(Ljava/lang/Object;Ljava/lang/Object;)V")
+            emit(
+                "  \(r) = call ptr @spacebound_collector_of(ptr \(supplier), i32 \(get), ptr \(accumulator), i32 \(accept), ptr \(combiner), ptr \(finisher), i32 \(apply), i32 \(hasFinisher ? 1 : 0), ptr \(characteristics))"
+            )
+        default:
+            throw fail("internal error: unhandled stream call \(owner).\(name)\(descriptor)")
+        }
+        pushPtr(r, depth: &depth)
+        emitPendingCheck(at: insn.offset)
+    }
+
+    /// Bodies the stream runtime replaces (`isReplacedStreamBody`).
+    /// `Collection.stream` stays an ordinary virtual method, so a class that
+    /// overrides it still wins. The others have no implementation: every
+    /// call site is rejected, and an indirect call aborts.
+    mutating func replacedStreamBody() throws -> String {
+        let mangled = mangleMethod(
+            className: classFile.thisClass, name: method.name, descriptor: method.descriptor)
+        let isStatic = method.accessFlags & 0x0008 != 0
+        emit("define \(llvmReturn(parsed.returns)) @\(mangled)(\(llvmParamList(parsed.parameters, isStatic: isStatic))) {")
+        emit("entry:")
+        if isCollectionStream(
+            owner: classFile.thisClass, name: method.name, descriptor: method.descriptor)
+        {
+            // The JVM reads the collection through spliterator(), this body
+            // through iterator(). A class that customizes the first may
+            // disagree with the second.
+            for (name, file) in context.hierarchy.classes.sorted(by: { $0.key < $1.key })
+            where !context.admittedClasses.contains(name)
+                && context.hierarchy.allInterfaces(of: name).contains("java/util/Collection")
+                && file.methods.contains(where: {
+                    $0.name == "spliterator" && $0.descriptor == "()Ljava/util/Spliterator;"
+                })
+            {
+                throw fail(
+                    "stream() is not supported on a collection with its own spliterator(): \(dotted(name))",
+                    at: nil)
+            }
+            let iterator = callbackSlot("iterator", "()Ljava/util/Iterator;")
+            let hasNext = callbackSlot("hasNext", "()Z")
+            let next = callbackSlot("next", "()Ljava/lang/Object;")
+            emit(
+                "  %r = call ptr @spacebound_collection_stream(ptr %this, i32 \(iterator), i32 \(hasNext), i32 \(next))"
+            )
+            emit("  ret ptr %r")
+        } else {
+            let (label, length) = stringConstant(
+                "\(classFile.thisClass).\(method.name)\(method.descriptor)", prefix: ".unjdk")
+            emit("  call void @spacebound_trap_unimplemented_jdk(ptr \(constPtr(label, length)))")
+            emit("  unreachable")
+        }
+        emit("}")
+        return lines.joined(separator: "\n")
     }
 
     // MARK: - intrinsics
@@ -9123,251 +9319,12 @@ private struct MethodEmitter {
             emitPendingCheck(at: insn.offset)
             return
         }
-        if insn.opcode != .invokestatic,
-            owner == "java/util/Collection" || owner == "java/util/Set"
-                || owner == "java/util/List",
-            name == "stream", descriptor == "()Ljava/util/stream/Stream;"
+        if isStreamIntrinsic(
+            owner: owner, name: name, descriptor: descriptor,
+            isStatic: insn.opcode == .invokestatic)
         {
-            let recv = try popReceiverNonNull(depth: &depth, offset: insn.offset)
-            let r = fresh("%cst")
-            emit("  \(r) = call ptr @spacebound_collection_stream(ptr \(recv))")
-            pushPtr(r, depth: &depth)
-            emitPendingCheck(at: insn.offset)
-            return
-        }
-        if insn.opcode != .invokestatic, owner == "java/util/stream/Stream", name == "sorted",
-            descriptor == "(Ljava/util/Comparator;)Ljava/util/stream/Stream;"
-        {
-            let cmp = try popRefSlot(depth: &depth)
-            let recv = try popReceiverNonNull(depth: &depth, offset: insn.offset)
-            let r = fresh("%sts")
-            emit("  \(r) = call ptr @spacebound_stream_sorted(ptr \(recv), ptr \(cmp))")
-            pushPtr(r, depth: &depth)
-            emitPendingCheck(at: insn.offset)
-            return
-        }
-        if insn.opcode != .invokestatic, owner == "java/util/stream/Stream", name == "forEach",
-            descriptor == "(Ljava/util/function/Consumer;)V"
-        {
-            let consumer = try popRefSlot(depth: &depth)
-            let recv = try popReceiverNonNull(depth: &depth, offset: insn.offset)
-            emit("  call void @spacebound_stream_for_each_empty(ptr \(recv), ptr \(consumer))")
-            return
-        }
-        if insn.opcode != .invokestatic, owner == "java/util/stream/Stream", name == "filter",
-            descriptor == "(Ljava/util/function/Predicate;)Ljava/util/stream/Stream;"
-        {
-            let pred = try popRefSlot(depth: &depth)
-            let recv = try popReceiverNonNull(depth: &depth, offset: insn.offset)
-            let r = fresh("%stf")
-            emit("  \(r) = call ptr @spacebound_stream_filter_empty(ptr \(recv), ptr \(pred))")
-            pushPtr(r, depth: &depth)
-            emitPendingCheck(at: insn.offset)
-            return
-        }
-        if insn.opcode != .invokestatic, owner == "java/util/stream/Stream", name == "map",
-            descriptor == "(Ljava/util/function/Function;)Ljava/util/stream/Stream;"
-        {
-            let fn = try popRefSlot(depth: &depth)
-            let recv = try popReceiverNonNull(depth: &depth, offset: insn.offset)
-            let r = fresh("%stm")
-            emit("  \(r) = call ptr @spacebound_stream_map_empty(ptr \(recv), ptr \(fn))")
-            pushPtr(r, depth: &depth)
-            emitPendingCheck(at: insn.offset)
-            return
-        }
-        if insn.opcode != .invokestatic, owner == "java/util/stream/Stream", name == "toList",
-            descriptor == "()Ljava/util/List;"
-        {
-            let recv = try popReceiverNonNull(depth: &depth, offset: insn.offset)
-            let r = fresh("%stl")
-            emit("  \(r) = call ptr @spacebound_stream_to_list(ptr \(recv))")
-            pushPtr(r, depth: &depth)
-            emitPendingCheck(at: insn.offset)
-            return
-        }
-        // Empty-model stream ops: intermediates pass the token through,
-        // terminals answer the empty result.
-        if insn.opcode != .invokestatic, owner == "java/util/stream/Stream", name == "skip",
-            descriptor == "(J)Ljava/util/stream/Stream;"
-        {
-            let n = try popLongSlot(depth: &depth)
-            let recv = try popReceiverNonNull(depth: &depth, offset: insn.offset)
-            let r = fresh("%skp")
-            emit("  \(r) = call ptr @spacebound_stream_skip(ptr \(recv), i64 \(n))")
-            pushPtr(r, depth: &depth)
-            emitPendingCheck(at: insn.offset)
-            return
-        }
-        if insn.opcode != .invokestatic, owner == "java/util/stream/Stream", name == "distinct",
-            descriptor == "()Ljava/util/stream/Stream;"
-        {
-            let recv = try popReceiverNonNull(depth: &depth, offset: insn.offset)
-            let r = fresh("%dst")
-            emit("  \(r) = call ptr @spacebound_stream_distinct(ptr \(recv))")
-            pushPtr(r, depth: &depth)
-            emitPendingCheck(at: insn.offset)
-            return
-        }
-        if insn.opcode != .invokestatic, owner == "java/util/stream/Stream", name == "flatMap",
-            descriptor == "(Ljava/util/function/Function;)Ljava/util/stream/Stream;"
-        {
-            let fn = try popRefSlot(depth: &depth)
-            let recv = try popReceiverNonNull(depth: &depth, offset: insn.offset)
-            let r = fresh("%sfm")
-            emit("  \(r) = call ptr @spacebound_stream_flat_map(ptr \(recv), ptr \(fn))")
-            pushPtr(r, depth: &depth)
-            emitPendingCheck(at: insn.offset)
-            return
-        }
-        if insn.opcode != .invokestatic, owner == "java/util/stream/Stream",
-            (name == "anyMatch" || name == "allMatch"),
-            descriptor == "(Ljava/util/function/Predicate;)Z"
-        {
-            let pred = try popRefSlot(depth: &depth)
-            let recv = try popReceiverNonNull(depth: &depth, offset: insn.offset)
-            let fn = name == "anyMatch" ? "spacebound_stream_any_match" : "spacebound_stream_all_match"
-            let r = fresh("%smt")
-            emit("  \(r) = call i32 @\(fn)(ptr \(recv), ptr \(pred))")
-            pushIntValue(r, depth: &depth)
-            emitPendingCheck(at: insn.offset)
-            return
-        }
-        if insn.opcode != .invokestatic, owner == "java/util/stream/Stream", name == "findFirst",
-            descriptor == "()Ljava/util/Optional;"
-        {
-            let recv = try popReceiverNonNull(depth: &depth, offset: insn.offset)
-            let r = fresh("%sff")
-            emit("  \(r) = call ptr @spacebound_stream_find_first(ptr \(recv))")
-            pushPtr(r, depth: &depth)
-            emitPendingCheck(at: insn.offset)
-            return
-        }
-        if insn.opcode != .invokestatic, owner == "java/util/stream/Stream", name == "collect",
-            descriptor == "(Ljava/util/stream/Collector;)Ljava/lang/Object;"
-        {
-            let collector = try popRefSlot(depth: &depth)
-            let recv = try popReceiverNonNull(depth: &depth, offset: insn.offset)
-            let getSlot = vtableIndex(of: "get", descriptor: "()Ljava/lang/Object;", in: context) ?? -1
-            let applySlot = vtableIndex(of: "apply", descriptor: "(Ljava/lang/Object;)Ljava/lang/Object;", in: context) ?? -1
-            let r = fresh("%sct")
-            emit("  \(r) = call ptr @spacebound_stream_collect(ptr \(recv), ptr \(collector), i32 \(getSlot), i32 \(applySlot))")
-            pushPtr(r, depth: &depth)
-            emitPendingCheck(at: insn.offset)
-            return
-        }
-        if insn.opcode == .invokestatic, owner == "java/util/stream/Stream", name == "empty",
-            descriptor == "()Ljava/util/stream/Stream;"
-        {
-            let r = fresh("%see")
-            emit("  \(r) = call ptr @spacebound_empty_stream_ref()")
-            pushPtr(r, depth: &depth)
-            emitPendingCheck(at: insn.offset)
-            return
-        }
-        if insn.opcode == .invokestatic, owner == "java/util/stream/Stream", name == "of",
-            descriptor == "(Ljava/lang/Object;)Ljava/util/stream/Stream;"
-                || descriptor == "([Ljava/lang/Object;)Ljava/util/stream/Stream;"
-        {
-            _ = try popRefSlot(depth: &depth)
-            let r = fresh("%sof")
-            emit("  \(r) = call ptr @spacebound_empty_stream_ref()")
-            pushPtr(r, depth: &depth)
-            emitPendingCheck(at: insn.offset)
-            return
-        }
-        if insn.opcode == .invokestatic, owner == "java/util/stream/StreamSupport", name == "stream",
-            descriptor == "(Ljava/util/Spliterator;Z)Ljava/util/stream/Stream;"
-        {
-            _ = try popIntSlot(depth: &depth)
-            let split = try popRefSlot(depth: &depth)
-            let r = fresh("%sss")
-            emit("  \(r) = call ptr @spacebound_stream_support_stream(ptr \(split))")
-            pushPtr(r, depth: &depth)
-            emitPendingCheck(at: insn.offset)
-            return
-        }
-        if insn.opcode == .invokestatic, owner == "java/util/stream/Collectors", name == "toList",
-            descriptor == "()Ljava/util/stream/Collector;"
-        {
-            let r = fresh("%ctl")
-            emit("  \(r) = call ptr @spacebound_collectors_to_list()")
-            pushPtr(r, depth: &depth)
-            emitPendingCheck(at: insn.offset)
-            return
-        }
-        if insn.opcode == .invokestatic, owner == "java/util/stream/Collectors", name == "toSet",
-            descriptor == "()Ljava/util/stream/Collector;"
-        {
-            let r = fresh("%cts")
-            emit("  \(r) = call ptr @spacebound_collectors_to_set()")
-            pushPtr(r, depth: &depth)
-            emitPendingCheck(at: insn.offset)
-            return
-        }
-        if insn.opcode == .invokestatic, owner == "java/util/stream/Collectors", name == "joining",
-            descriptor == "()Ljava/util/stream/Collector;"
-                || descriptor == "(Ljava/lang/CharSequence;)Ljava/util/stream/Collector;"
-        {
-            let delim = descriptor == "()Ljava/util/stream/Collector;" ? "null" : try popRefSlot(depth: &depth)
-            let r = fresh("%ctj")
-            emit("  \(r) = call ptr @spacebound_collectors_joining(ptr \(delim))")
-            pushPtr(r, depth: &depth)
-            emitPendingCheck(at: insn.offset)
-            return
-        }
-        if insn.opcode == .invokestatic, owner == "java/util/stream/Collectors", name == "toCollection",
-            descriptor == "(Ljava/util/function/Supplier;)Ljava/util/stream/Collector;"
-        {
-            let sup = try popRefSlot(depth: &depth)
-            let r = fresh("%ctc")
-            emit("  \(r) = call ptr @spacebound_collectors_to_collection(ptr \(sup))")
-            pushPtr(r, depth: &depth)
-            emitPendingCheck(at: insn.offset)
-            return
-        }
-        // General Collector factory (interface static). Accumulator and
-        // combiner never fire on an empty stream; the recorded supplier
-        // plus finisher drive the collect answer exactly, with
-        // IDENTITY_FINISH short-circuiting the finisher like the JDK.
-        if insn.opcode == .invokestatic, owner == "java/util/stream/Collector", name == "of",
-            descriptor == "(Ljava/util/function/Supplier;Ljava/util/function/BiConsumer;Ljava/util/function/BinaryOperator;Ljava/util/function/Function;)Ljava/util/stream/Collector;"
-        {
-            let fin = try popRefSlot(depth: &depth)
-            let comb = try popRefSlot(depth: &depth)
-            let acc = try popRefSlot(depth: &depth)
-            let sup = try popRefSlot(depth: &depth)
-            let r = fresh("%cof")
-            emit("  \(r) = call ptr @spacebound_collector_of4(ptr \(sup), ptr \(acc), ptr \(comb), ptr \(fin))")
-            pushPtr(r, depth: &depth)
-            emitPendingCheck(at: insn.offset)
-            return
-        }
-        if insn.opcode == .invokestatic, owner == "java/util/stream/Collector", name == "of",
-            descriptor == "(Ljava/util/function/Supplier;Ljava/util/function/BiConsumer;Ljava/util/function/BinaryOperator;Ljava/util/function/Function;[Ljava/util/stream/Collector$Characteristics;)Ljava/util/stream/Collector;"
-                || descriptor == "(Ljava/util/function/Supplier;Ljava/util/function/BiConsumer;Ljava/util/function/BinaryOperator;Ljava/util/function/Function;Ljava/util/Set;)Ljava/util/stream/Collector;"
-        {
-            let isSet = descriptor.hasSuffix("Ljava/util/Set;)Ljava/util/stream/Collector;") ? 1 : 0
-            let chars = try popRefSlot(depth: &depth)
-            let fin = try popRefSlot(depth: &depth)
-            let comb = try popRefSlot(depth: &depth)
-            let acc = try popRefSlot(depth: &depth)
-            let sup = try popRefSlot(depth: &depth)
-            let containsSlot = vtableIndex(of: "contains", descriptor: "(Ljava/lang/Object;)Z", in: context) ?? -1
-            let r = fresh("%cof")
-            emit("  \(r) = call ptr @spacebound_collector_of(ptr \(sup), ptr \(acc), ptr \(comb), ptr \(fin), ptr \(chars), i32 \(isSet), i32 \(containsSlot))")
-            pushPtr(r, depth: &depth)
-            emitPendingCheck(at: insn.offset)
-            return
-        }
-        if insn.opcode == .invokestatic, owner == "java/util/Arrays", name == "stream",
-            descriptor == "([Ljava/lang/Object;)Ljava/util/stream/Stream;"
-        {
-            let arr = try popRefSlot(depth: &depth)
-            let r = fresh("%ast")
-            emit("  \(r) = call ptr @spacebound_arrays_stream(ptr \(arr))")
-            pushPtr(r, depth: &depth)
-            emitPendingCheck(at: insn.offset)
+            try emitStreamIntrinsic(
+                insn: insn, owner: owner, name: name, descriptor: descriptor, depth: &depth)
             return
         }
         if insn.opcode != .invokestatic, owner == "java/lang/Thread",
@@ -11617,6 +11574,11 @@ private struct MethodEmitter {
             throw fail(
                 "lambda target \(site.implOwner).\(site.implName)\(site.implDescriptor) is a runtime hook",
                 at: offset)
+        }
+        if let message = streamInvokeRejection(
+            owner: site.implOwner, name: site.implName, descriptor: site.implDescriptor)
+        {
+            throw fail(message, at: offset)
         }
         if site.isConstructor {
             return try resolveLambdaConstructor(site, at: offset)

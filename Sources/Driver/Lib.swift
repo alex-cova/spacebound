@@ -117,6 +117,8 @@ public func runLib(_ request: LibRequest) throws {
             isIntrinsic(
                 owner: ref.className, name: ref.name, descriptor: ref.descriptor,
                 isStatic: method.accessFlags & 0x0008 != 0)
+                || isReplacedStreamBody(
+                    className: ref.className, name: ref.name, descriptor: ref.descriptor)
         }
         let reachability = computeProgramReachability(
             entries: parsedRoots, classes: &workingClasses, includeObjectToString: false,
