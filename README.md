@@ -24,7 +24,7 @@ swift build -c release
 
 ## Requirements
 
-- Swift 6.0+ (the package targets macOS 14+; CI also builds on Linux)
+- macOS 14+ on arm64 with Swift 6.0+. Linux is not supported: the C runtime includes the macOS header `xlocale.h`, so native binaries do not build there
 - Clang on `PATH` (or pass `--clang <path>`)
 - Java (`javac`/`java`) for the fixture parity scripts. Default `spacebound build` also reads the JDK's `jmods`; jlink-only runtimes (e.g. Temurin) don't ship them — use `--no-default-jdk` or `--jdk <JDK-with-jmods>`
 - Python 3 for some check scripts
@@ -141,8 +141,8 @@ Sources/
   Library/     .sbmeta archive format
   Cache/       compilation cache, object cache, SHA-256
 runtime/       C runtime linked into every binary
-fixtures/      Java parity fixtures (phase4–phase9, features, jdk)
-scripts/       check-phase*.sh parity scripts + ci.sh
+fixtures/      Java parity fixtures (phase4–phase9, reflection, fwprobe, v9probe, features, jdk)
+scripts/       check-*.sh parity scripts + ci.sh
 docs/          milestone findings, roadmaps, scope ledger
 Tests/         Swift test suites mirroring Sources/
 ```
@@ -151,21 +151,27 @@ Tests/         Swift test suites mirroring Sources/
 
 ```sh
 swift test                 # unit tests
-scripts/ci.sh              # full gate: release build + tests + version
+scripts/ci.sh              # full gate: release build + tests + the parity scripts below
 scripts/check-phase4.sh    # fixture parity (needs javac/java)
-scripts/check-phase5.sh    # objects, strings, arrays, exceptions parity
+scripts/check-phase5.sh    # objects, strings, arrays, exceptions parity (needs JDK 27)
+scripts/check-phase6.sh    # reference comparison, reflection, JDK statics parity
 scripts/check-phase7.sh    # precompiled libraries
 scripts/check-phase8.sh    # cache + parallelism
 scripts/check-phase9.sh    # admitted OpenJDK classes (needs jmods)
+scripts/check-reflection.sh # --reflection=full parity
+scripts/check-fwprobe.sh   # DI, proxy, and annotation patterns
+scripts/check-v9.sh        # the probes behind the v9 contract
 ```
 
-Parity scripts compile each fixture with both `java` and Spacebound and diff stdout, stderr, and exit status byte-for-byte.
+Parity scripts compile each fixture with both `java` and Spacebound and diff stdout, stderr, and exit status byte-for-byte. A few cases check a native-only expectation instead, where the contract documents a divergence.
+
+`scripts/ci.sh` needs macOS arm64 and a JDK 21 that ships `jmods`. `check-phase5.sh` runs only when `SPACEBOUND_JDK27_HOME` points at a JDK 27, because its internal-API fixtures do not compile on 21; otherwise it is reported as skipped. The same script runs on GitHub Actions for pull requests and pushes to `main` ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)). Not part of it: `check-features.sh` (still fails to build, see the [v7 contract](docs/beta-subset-v7.md)), the Spring Boot jar checks (they need a `test.jar` that is not in the repository), and `check-jdk-inventory.sh`.
 
 ## Docs
 
-- [`docs/beta-subset-v3.md`](docs/beta-subset-v3.md) — frozen Beta contract and acceptance probes (v3, 2026-12-23; [`docs/beta-subset-v2.md`](docs/beta-subset-v2.md) and [`docs/beta-subset.md`](docs/beta-subset.md) are the kept-as-history v2/v1)
+- [`docs/beta-subset-v9.md`](docs/beta-subset-v9.md) — frozen Beta contract and acceptance probes (v9, 2026-12-23). Earlier versions, [v1](docs/beta-subset.md) through [v8](docs/beta-subset-v8.md), are kept as history; v9 carries their rows forward
 - [`docs/audit/beta/`](docs/audit/beta/) — Beta readiness audit and evidence
 
 ## Status
 
-Under active development toward Beta. The Beta path (`build --no-default-jdk`) handles the frozen subset in [`docs/beta-subset-v3.md`](docs/beta-subset-v3.md) end-to-end and reports precise per-method diagnostics for anything outside it. Default builds additionally compile plain `ArrayList`/`HashMap` use (iterators included), threads, `synchronized` blocks, atomics, loopback sockets, and `--reflection=full` native reflection (methods, constructors, fields, access control, member metadata) with JVM-matching behavior; see the expansion evidence in [`docs/audit/beta/evidence/`](docs/audit/beta/evidence/) (`08-expansion` for collections, `09-threads`, `10-monitors`, `11-atomics`, `12-sockets`, `16-reflection`). Spring Boot fat jars remain out of subset and diagnose at build time.
+Under active development toward Beta. The Beta path (`build --no-default-jdk`) handles the frozen subset in [`docs/beta-subset-v9.md`](docs/beta-subset-v9.md) end-to-end and reports precise per-method diagnostics for anything outside it. Default builds additionally compile plain `ArrayList`/`HashMap` use (iterators included), threads, `synchronized` blocks, atomics, loopback sockets, and `--reflection=full` native reflection (methods, constructors, fields, access control, member metadata) with JVM-matching behavior; see the expansion evidence in [`docs/audit/beta/evidence/`](docs/audit/beta/evidence/) (`08-expansion` for collections, `09-threads`, `10-monitors`, `11-atomics`, `12-sockets`, `16-reflection`). Spring Boot fat jars remain out of subset and diagnose at build time.
