@@ -157,7 +157,6 @@ scripts/check-phase5.sh    # objects, strings, arrays, exceptions parity
 scripts/check-phase7.sh    # precompiled libraries
 scripts/check-phase8.sh    # cache + parallelism
 scripts/check-phase9.sh    # admitted OpenJDK classes (needs jmods)
-scripts/check-streams.sh   # java.util.stream parity and rejections (needs jmods)
 ```
 
 Parity scripts compile each fixture with both `java` and Spacebound and diff stdout, stderr, and exit status byte-for-byte.
