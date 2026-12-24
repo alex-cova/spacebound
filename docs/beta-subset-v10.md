@@ -53,6 +53,7 @@ All v9 rows, except its two stream rows (empty-model streams and `Collector.of`)
 Still must-fix:
 
 - A `Class` value used as a plain `Object` compiles, then crashes: printing it, joining it to a string, or calling `toString`, `equals` or `hashCode` on it that way, so also as a `HashMap` key or in `List.contains`. Calls on the `Class` type itself (`Foo.class.toString()`), `==`, `instanceof` and `synchronized` work. Seen on Linux x86_64; not run on macOS arm64. Not new in v10.
+- Calling `toString`, `equals` or `hashCode` through an interface on a built-in class such as `String` or `Integer` compiles, then crashes: `Comparable<String> c = "x"; c.toString()`. `CharSequence.toString()`, calls through `Object`, string concatenation, and interfaces that application classes implement work. Seen on Linux x86_64; not run on macOS arm64. Not new in v10.
 
 ## Out of subset
 
