@@ -2,7 +2,7 @@
 
 **Status:** FROZEN 2026-12-24.
 **Authority:** this file is the Beta contract from this freeze forward and replaces [`docs/beta-subset-v9.md`](beta-subset-v9.md) (v9, frozen 2026-12-23). v9 and earlier are kept unmodified as history; where they disagree, this file wins. Everything not listed here is unchanged from v9.
-**Evidence:** `swift test` (95 tests), all twelve scripts in `scripts/ci.sh`, and `scripts/check-opt-levels.sh`, green on macOS arm64 at commit 181a00d on 2026-12-24 ([CI run](https://github.com/alex-cova/spacebound/actions/runs/51561327854), Swift 6.3.3, Corretto 21.0.13, and 27.0.1 for phase 5).
+**Evidence:** `swift test` (95 tests), all thirteen scripts in `scripts/ci.sh`, and `scripts/check-opt-levels.sh`, green on macOS arm64 at commit 648bb33 on 2026-12-24 ([CI run](https://github.com/alex-cova/spacebound/actions/runs/51603976852), Swift 6.3.3, Corretto 21.0.13, and 27.0.1 for phase 5).
 
 A later change to this contract needs a new freeze.
 
@@ -20,7 +20,7 @@ Unchanged from v9, except:
 |---|---|
 | Memory | Unreachable objects are freed, cycles included, by a stop-the-world mark-sweep collector. On by default; `SPACEBOUND_GC=0` turns it off. See [`docs/garbage-collection.md`](garbage-collection.md) |
 | Optimization | `-O0` (default) and `-O2`. Both give the same results |
-| Precompiled libraries | Runtime ABI 7. `.sbmeta` libraries built for v9 must be rebuilt |
+| Precompiled libraries | Runtime ABI 8. `.sbmeta` libraries built for v9 must be rebuilt |
 
 ## In subset
 
@@ -29,6 +29,7 @@ Unchanged from v9, except:
 | Garbage collection, `System.gc()` | `check-gc.sh`: collector unit test, and fixtures that match the JVM with collection off, on, and forced |
 | `-O2` builds | `check-opt-levels.sh`: every parity script at both levels, against the JVM and each other |
 | Enums in default builds: `name`, `ordinal`, `valueOf`, class literals | `check-enums.sh` MATCH, with and without `--reflection=full` |
+| `Class` values used as plain objects: printing, concatenation, `equals`, `hashCode`, `HashMap` keys | `check-classes.sh` MATCH |
 | Streams, as listed below | `check-streams.sh` MATCH, and one diagnostic per rejected call |
 
 ### Streams
@@ -52,8 +53,7 @@ All v9 rows, except its two stream rows (empty-model streams and `Collector.of`)
 
 Still must-fix:
 
-- A `Class` value used as a plain `Object` compiles, then crashes: printing it, joining it to a string, or calling `toString`, `equals` or `hashCode` on it that way, so also as a `HashMap` key or in `List.contains`. Calls on the `Class` type itself (`Foo.class.toString()`), `==`, `instanceof` and `synchronized` work. Seen on Linux x86_64; not run on macOS arm64. Not new in v10.
-- Calling `toString`, `equals` or `hashCode` through an interface on a built-in class such as `String` or `Integer` compiles, then crashes: `Comparable<String> c = "x"; c.toString()`. `CharSequence.toString()`, calls through `Object`, string concatenation, and interfaces that application classes implement work. Seen on Linux x86_64; not run on macOS arm64. Not new in v10.
+- Calling a method through an interface on a built-in class can crash the compiled program. This includes `compareTo`, `toString`, `equals` and `hashCode` through `Comparable`, so generic code such as `<T extends Comparable<T>> T max(T a, T b)` crashes for `Integer` and `String`; `equals` and `hashCode` through `CharSequence`; and `Type.getTypeName()` on a `Class`. `CharSequence.toString()`, calls through `Object`, string concatenation, and interfaces on application classes work. Seen on Linux x86_64; not run on macOS arm64. Not new in v10.
 
 ## Out of subset
 
