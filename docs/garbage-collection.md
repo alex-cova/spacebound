@@ -2,7 +2,7 @@
 
 Compiled programs free unreachable objects. The collector is part of the C runtime: [`runtime/sb_gc.h`](../runtime/sb_gc.h) holds the heap and the algorithm, and the end of [`runtime/spacebound_runtime.c`](../runtime/spacebound_runtime.c) tells it about roots and runtime tables.
 
-The [v9 contract](beta-subset-v9.md) is frozen and still says "no GC". The next freeze has to change that line.
+The [v10 contract](beta-subset-v10.md) includes the collector.
 
 ## Design
 
