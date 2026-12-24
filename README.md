@@ -141,7 +141,7 @@ Working today: `int`/`long`/`float`/`double` arithmetic (wrapping, `/ by zero` �
 
 Closed-image reflection works with `--reflection=full`. Members the image has no metadata for (modules, resources, generic signatures, …) abort at run time naming the method.
 
-`java.util.stream` runs a fixed set of operations with the JVM's results; every other stream call is a build error. The [proposed v10 contract](docs/beta-subset-v10.md) lists them. The [v9 contract](docs/beta-subset-v9.md) lists the other divergences.
+`java.util.stream` runs a fixed set of operations with the JVM's results; every other stream call is a build error. The [v10 contract](docs/beta-subset-v10.md) lists them and the known divergences.
 
 Out of scope (each fails the build with a precise diagnostic): runtime class loading, `LambdaMetafactory.altMetafactory`, method-handle `invoke`/`invokeExact`, `Object.clone`, and unadmitted JDK classes.
 
@@ -190,9 +190,9 @@ Parity scripts compile each fixture with both `java` and Spacebound and diff std
 ## Docs
 
 - [`docs/garbage-collection.md`](docs/garbage-collection.md) — how the collector works, its settings, and rules for runtime code
-- [`docs/beta-subset-v9.md`](docs/beta-subset-v9.md) — frozen Beta contract and acceptance probes (v9, 2026-12-23). Earlier versions, [v1](docs/beta-subset.md) through [v8](docs/beta-subset-v8.md), are kept as history; v9 carries their rows forward
+- [`docs/beta-subset-v10.md`](docs/beta-subset-v10.md) — frozen Beta contract (v10, 2026-12-24). Earlier versions, [v1](docs/beta-subset.md) through [v9](docs/beta-subset-v9.md), are kept as history; v10 carries their rows forward
 - [`docs/audit/beta/`](docs/audit/beta/) — Beta readiness audit and evidence
 
 ## Status
 
-Under active development toward Beta. The Beta path (`build --no-default-jdk`) handles the frozen subset in [`docs/beta-subset-v9.md`](docs/beta-subset-v9.md) end-to-end and reports precise per-method diagnostics for anything outside it. Default builds additionally compile plain `ArrayList`/`HashMap` use (iterators included), threads, `synchronized` blocks, atomics, loopback sockets, and `--reflection=full` native reflection (methods, constructors, fields, access control, member metadata) with JVM-matching behavior; see the expansion evidence in [`docs/audit/beta/evidence/`](docs/audit/beta/evidence/) (`08-expansion` for collections, `09-threads`, `10-monitors`, `11-atomics`, `12-sockets`, `16-reflection`). Spring Boot fat jars remain out of subset and diagnose at build time.
+Under active development toward Beta. The Beta path (`build --no-default-jdk`) handles the frozen subset in [`docs/beta-subset-v10.md`](docs/beta-subset-v10.md) end-to-end and reports precise per-method diagnostics for anything outside it. Default builds additionally compile plain `ArrayList`/`HashMap` use (iterators included), threads, `synchronized` blocks, atomics, loopback sockets, and `--reflection=full` native reflection (methods, constructors, fields, access control, member metadata) with JVM-matching behavior; see the expansion evidence in [`docs/audit/beta/evidence/`](docs/audit/beta/evidence/) (`08-expansion` for collections, `09-threads`, `10-monitors`, `11-atomics`, `12-sockets`, `16-reflection`). Spring Boot fat jars remain out of subset and diagnose at build time.

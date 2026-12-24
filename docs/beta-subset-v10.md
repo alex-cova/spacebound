@@ -1,14 +1,37 @@
 # Spacebound Beta subset v10
 
-**Status:** PROPOSED 2026-12-24. Not frozen: the gates below still have to run on macOS arm64.
-**Authority:** once frozen, this file replaces [`docs/beta-subset-v9.md`](beta-subset-v9.md) (v9, frozen 2026-12-23). v9 and earlier are kept unmodified as history. Everything not listed here is unchanged from v9.
-**Evidence:** `scripts/check-streams.sh` and `swift test`, run on Linux x86_64 with OpenJDK 21.0.13 and local stand-ins for the Darwin headers and the SwiftPM dependencies. That is development evidence, not platform evidence.
+**Status:** FROZEN 2026-12-24.
+**Authority:** this file is the Beta contract from this freeze forward and replaces [`docs/beta-subset-v9.md`](beta-subset-v9.md) (v9, frozen 2026-12-23). v9 and earlier are kept unmodified as history; where they disagree, this file wins. Everything not listed here is unchanged from v9.
+**Evidence:** `swift test` (95 tests), all twelve scripts in `scripts/ci.sh`, and `scripts/check-opt-levels.sh`, green on macOS arm64 at commit 181a00d on 2026-12-24 ([CI run](https://github.com/alex-cova/spacebound/actions/runs/51561327854), Swift 6.3.3, Corretto 21.0.13, and 27.0.1 for phase 5).
+
+A later change to this contract needs a new freeze.
 
 ## Why v10
 
-v9 listed "empty-model streams" as in subset: every source dropped its elements, so terminals on nonempty input returned wrong answers. That broke the contract's own rule against silent stubs. v10 replaces the model with a real pipeline and rejects the rest at build time.
+- v9 listed "empty-model streams" as in subset: every source dropped its elements, so terminals on nonempty input returned wrong answers. That broke the contract's own rule against silent stubs. v10 has a real pipeline and rejects the rest at build time.
+- v9 said "no GC". Compiled programs now free unreachable objects.
+- Enums in default builds printed `null` names and had ordinal 0, although their row said ready.
+
+## Platform and toolchain
+
+Unchanged from v9, except:
+
+| Item | v10 |
+|---|---|
+| Memory | Unreachable objects are freed, cycles included, by a stop-the-world mark-sweep collector. On by default; `SPACEBOUND_GC=0` turns it off. See [`docs/garbage-collection.md`](garbage-collection.md) |
+| Optimization | `-O0` (default) and `-O2`. Both give the same results |
+| Precompiled libraries | Runtime ABI 7. `.sbmeta` libraries built for v9 must be rebuilt |
 
 ## In subset
+
+| Feature | Evidence |
+|---|---|
+| Garbage collection, `System.gc()` | `check-gc.sh`: collector unit test, and fixtures that match the JVM with collection off, on, and forced |
+| `-O2` builds | `check-opt-levels.sh`: every parity script at both levels, against the JVM and each other |
+| Enums in default builds: `name`, `ordinal`, `valueOf`, class literals | `check-enums.sh` MATCH, with and without `--reflection=full` |
+| Streams, as listed below | `check-streams.sh` MATCH, and one diagnostic per rejected call |
+
+### Streams
 
 Sequential `java.util.stream.Stream` over references. Callbacks run lazily, one element at a time, in the JDK's order, with the JDK's short-circuiting. A stream used twice throws `IllegalStateException`.
 
@@ -23,7 +46,17 @@ Sequential `java.util.stream.Stream` over references. Callbacks run lazily, one 
 
 Iterating or printing a `HashSet` now compiles too, because streams over sets need the same JDK classes.
 
+### Carried from v9
+
+All v9 rows, except its two stream rows (empty-model streams and `Collector.of`), which the list above replaces.
+
+Still must-fix:
+
+- A `Class` value used as a plain `Object` compiles, then crashes: printing it, joining it to a string, or calling `toString`, `equals` or `hashCode` on it that way, so also as a `HashMap` key or in `List.contains`. Calls on the `Class` type itself (`Foo.class.toString()`), `==`, `instanceof` and `synchronized` work. Seen on Linux x86_64; not run on macOS arm64. Not new in v10.
+
 ## Out of subset
+
+The v9 table, plus:
 
 | Feature | Result |
 |---|---|
@@ -33,9 +66,21 @@ Iterating or printing a `HashSet` now compiles too, because streams over sets ne
 | `Collector.of` with a `Set` of characteristics, or a finisher and no characteristics array (accepted by v9) | Same. JDK 21 has no such overloads |
 | A class that implements `Stream` or `Collector` | Build diagnostic naming the class |
 | `Collection.stream()` when an application collection overrides `spliterator()` | Build diagnostic naming the class |
+| `WeakReference`, `SoftReference` (carried) | Build diagnostic |
 
 ## Documented divergences
 
+The v9 list, without its always-empty stream entry, plus:
+
+- Finalizers never run. This is not diagnosed.
+- There is no heap size option, and running out of memory ends the process instead of throwing `OutOfMemoryError`.
+- Stacks are scanned conservatively, so some garbage can live longer than on the JVM.
 - An uncaught exception from a callback prints no `java.util.stream` frames in its stack trace.
 - `sorted` is stable and gives the JVM's order, but calls the comparator on different pairs. A comparator with side effects, or one that breaks its contract, can tell.
 - Changing a collection from inside its own pipeline still throws `ConcurrentModificationException`, but at the next element. The JVM's `ArrayList` finishes the traversal first.
+
+## What this freeze does not do
+
+- It does not authorize Spring. The Spring inventory was not re-run after v9, and the newly rejected stream calls may add diagnostics to it.
+- It does not cover `check-features.sh`, which still fails to build, or the checks that need a `test.jar` that is not in the repository.
+- It does not modify v1–v9: those files stay byte-identical.
