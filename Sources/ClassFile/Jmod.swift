@@ -153,3 +153,49 @@ public enum JmodLoader {
         throw JmodError.badJmod(path)
     }
 }
+
+/// Class files of one jmod by binary name, read one at a time.
+public final class JmodClassIndex {
+    private let archive: Archive
+    private let entries: [String: Entry]
+
+    /// Indexes one module of the JDK at `javaHome`.
+    public init(javaHome: String, module: String = "java.base") throws {
+        let relative = "jmods/\(module).jmod"
+        let url = URL(fileURLWithPath: javaHome).appendingPathComponent(relative)
+        guard FileManager.default.fileExists(atPath: url.path) else {
+            throw JmodError.missingJmod(relative)
+        }
+        let raw: Data
+        do {
+            raw = try Data(contentsOf: url)
+        } catch {
+            throw JmodError.unreadable(url.path, "\(error)")
+        }
+        do {
+            archive = try Archive(
+                data: try JmodLoader.zipPayload(raw, path: url.path), accessMode: .read)
+        } catch {
+            throw JmodError.badJmod(url.path)
+        }
+        var entries: [String: Entry] = [:]
+        for entry in archive {
+            let path = entry.path
+            guard path.hasPrefix("classes/"), path.hasSuffix(".class") else { continue }
+            entries[String(path.dropFirst("classes/".count).dropLast(".class".count))] = entry
+        }
+        self.entries = entries
+    }
+
+    /// Bytes of `binaryName`, or nil when the module does not have it.
+    public func read(_ binaryName: String) throws -> JmodClassBytes? {
+        guard let entry = entries[binaryName] else { return nil }
+        var data = Data()
+        do {
+            _ = try archive.extract(entry, skipCRC32: false, consumer: { data.append($0) })
+        } catch {
+            throw JmodError.unreadable(entry.path, "\(error)")
+        }
+        return JmodClassBytes(binaryName: binaryName, entry: entry.path, data: data)
+    }
+}

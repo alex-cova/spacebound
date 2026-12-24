@@ -14,7 +14,7 @@ OUT=/tmp/spacebound-opt-levels
 if [ "$#" -gt 0 ]; then
   SUITES=("$@")
 else
-  SUITES=(phase4 phase6 phase7 phase8 phase9 reflection fwprobe v9 gc enums classes streams)
+  SUITES=(phase4 phase6 phase7 phase8 phase9 reflection fwprobe v9 gc enums classes streams spring)
   if [ -n "${SPACEBOUND_JDK27_HOME:-}" ]; then
     SUITES+=(phase5)
   else

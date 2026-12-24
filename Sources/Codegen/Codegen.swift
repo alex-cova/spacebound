@@ -155,6 +155,8 @@ public struct CodegenContext: Sendable {
     /// Full reflection mode: emit per-class member accessors and keep
     /// reflectively reachable bodies. Minimal mode leaves images unchanged.
     public let fullReflection: Bool
+    /// Classes nothing provides, when the build lowers them to run-time errors.
+    public let missingClasses: MissingClasses
 
     public init(
         hierarchy: ClassHierarchy, clinits: Set<String>, targetTriple: String,
@@ -165,8 +167,10 @@ public struct CodegenContext: Sendable {
         compiledMethods: Set<MethodRef>? = nil,
         assertionsAsDisabled: Set<String> = [],
         admittedClasses: Set<String> = [],
-        fullReflection: Bool = false
+        fullReflection: Bool = false,
+        missingClasses: MissingClasses = .none
     ) {
+        self.missingClasses = missingClasses
         self.hierarchy = hierarchy
         self.clinits = clinits
         self.targetTriple = targetTriple
@@ -303,7 +307,7 @@ func interfaceDefaultProvider(
 }
 
 /// One metafactory closure emitted into the caller's module.
-private struct EmittedLambda {
+struct EmittedLambda {
     let className: String
     let interfaceName: String
     let samName: String
@@ -316,7 +320,7 @@ private struct EmittedLambda {
 
 /// SSA names for a trampoline. Separate from the caller's `fresh` counter
 /// because the trampoline is its own LLVM function.
-private struct LambdaIR {
+struct LambdaIR {
     var lines: [String] = []
     var n = 0
 
@@ -663,6 +667,7 @@ private struct ModuleGen {
         emit("declare void @spacebound_throw_arith(ptr)")
         emit("declare ptr @spacebound_throw_obj(ptr)")
         emit("declare void @spacebound_throw_builtin(ptr, ptr)")
+        emit("declare void @spacebound_throw_missing_class(ptr)")
         emit("declare void @spacebound_throw_aioobe(i32, i32)")
         emit("declare ptr @spacebound_new_builtin_exception(ptr)")
         emit("declare void @spacebound_exception_init_msg(ptr, ptr)")
@@ -1039,6 +1044,8 @@ private struct ModuleGen {
         emit("declare ptr @spacebound_class_get_type_parameters(ptr)")
         emit("declare ptr @spacebound_class_cast(ptr, ptr)")
         emit("declare void @spacebound_register_direct_interfaces(ptr, ptr, i32)")
+        emit("declare void @spacebound_register_self_comparable(ptr)")
+        emit("declare ptr @spacebound_comparable_class_for(ptr)")
         emit("declare void @spacebound_check_cast(ptr, ptr)")
         emit("declare void @spacebound_check_astore(ptr, ptr)")
         emit("declare ptr @spacebound_object_getclass(ptr)")
@@ -1105,6 +1112,22 @@ private struct ModuleGen {
         emit("declare ptr @spacebound_proxy_invoke(ptr, ptr, ptr, ptr, ptr)")
         emit("@spacebound_slot_invocation_handler_invoke = external global i32")
         emit("declare ptr @spacebound_array_new_instance(ptr, i32)")
+        emit("declare i32 @spacebound_reflect_array_length(ptr)")
+        emit("declare ptr @spacebound_reflect_array_get(ptr, i32)")
+        emit("declare void @spacebound_reflect_array_set(ptr, i32, ptr)")
+        emit("declare ptr @spacebound_reflect_array_new(ptr, i32)")
+        emit("declare ptr @spacebound_reflect_array_new_dims(ptr, ptr)")
+        emit("declare ptr @spacebound_string_case_locale(ptr, ptr, i32)")
+        emit("declare void @spacebound_thread_yield()")
+        emit("declare void @spacebound_park(i64)")
+        emit("declare void @spacebound_park_nanos(i64)")
+        emit("declare void @spacebound_unsafe_park(i32, i64)")
+        emit("declare void @spacebound_park_until(i64)")
+        emit("declare void @spacebound_unpark(ptr)")
+        emit("declare ptr @spacebound_class_descriptor(ptr)")
+        emit("declare i32 @spacebound_thread_probe()")
+        emit("declare void @spacebound_thread_probe_init()")
+        emit("declare i32 @spacebound_thread_probe_advance(i32)")
         emit("declare ptr @spacebound_multianewarray(ptr, i32, ptr)")
         emit("declare i32 @spacebound_type_switch(ptr, i32, ptr, i32)")
         emit("declare ptr @spacebound_integer_valueof(i32)")
@@ -1829,6 +1852,9 @@ private struct ModuleGen {
         } else {
             emit("  call void @spacebound_register_direct_interfaces(ptr @\(meta), ptr null, i32 0)")
         }
+        if implementsComparableOfItself(classFile) {
+            emit("  call void @spacebound_register_self_comparable(ptr @\(meta))")
+        }
         if enumInit {
             emit(
                 "  call void @spacebound_enum_bind_init(ptr @\(meta), ptr @\(mangleGuard(className: classFile.thisClass)))"
@@ -1979,7 +2005,7 @@ func llvmArgTypes(_ types: [JvmType], isStatic: Bool) -> String {
 
 // MARK: - Method emission
 
-private struct MethodEmitter {
+struct MethodEmitter {
     let classFile: ClassFile
     let method: MethodInfo
     let analysis: MethodAnalysis
@@ -2445,6 +2471,16 @@ private struct MethodEmitter {
             emit("  store i64 \(v), ptr %l\(i)")
         }
 
+        if insn.opcode != .return_,
+            isDefaultedInitializer(owner: classFile.thisClass, name: method.name)
+        {
+            guard insn.opcode == .putstatic else { return }
+            emit("  store i64 0, ptr \(slot(depth - 1))")
+        }
+        if try emitMissingClass(insn: insn, depth: &depth) {
+            frame.stack = Array(frame.stack.prefix(depth))
+            return
+        }
         switch insn.opcode {
         case .nop:
             break
@@ -4460,7 +4496,7 @@ private struct MethodEmitter {
     }
 
     /// Descriptor of the next `String.<init>` after `offset`. `new String`
-    /// is legal only when that constructor is `([BB)V`.
+    /// is legal only when `emitNew` lists that constructor.
     func nextStringInitDescriptor(after offset: Int) throws -> String? {
         for insn in code.instructions where insn.offset > offset && insn.opcode == .invokespecial {
             guard case .constantPool(let index) = insn.operand else { continue }
@@ -4475,7 +4511,7 @@ private struct MethodEmitter {
         return nil
     }
 
-    /// `new String` pushes a dummy. `<init>([BB)V` replaces every object
+    /// `new String` pushes a dummy. The constructor replaces every object
     /// local and live stack slot that still holds it.
     mutating func replaceUninitializedString(
         _ dummy: String, with real: String, depth: Int, at offset: Int
@@ -4650,6 +4686,15 @@ private struct MethodEmitter {
             let recv = fresh("%en")
             emit("  \(recv) = inttoptr i64 \(rawRecv) to ptr")
             emit("  call void @spacebound_enum_init(ptr \(recv), ptr \(nm), i32 \(ord))")
+            return
+        }
+        if classFile.thisClass == "java/util/TreeMap", owner == "java/io/ObjectInputStream" {
+            // Building a tree from a serialized stream. The code shares a
+            // method with the copy constructor, and only deserialization,
+            // which has no runtime, passes a stream.
+            for _ in parsed.parameters { _ = try popSlot(depth: &depth) }
+            _ = try popSlot(depth: &depth)
+            emitUnimplementedJDKTrap("\(dotted(owner)).\(name)", depth: &depth, offset: insn.offset)
             return
         }
         let kind: InvokeKind
@@ -6152,11 +6197,12 @@ private struct MethodEmitter {
             return
         }
         if name == "java/lang/String" {
-            // Only String(byte[], byte). The constructor rewrites the dummy
-            // pointer this allocates, including the dup javac leaves behind
-            // while it copies the array. Every other constructor still needs
-            // the JDK value/coder layout.
-            if try nextStringInitDescriptor(after: insn.offset) == "([BB)V" {
+            // The constructor rewrites the dummy pointer this allocates,
+            // including the dup javac leaves behind while it evaluates the
+            // arguments. The other constructors have no runtime hook.
+            if let descriptor = try nextStringInitDescriptor(after: insn.offset),
+                ["([BB)V", "([C)V", "([CII)V"].contains(descriptor)
+            {
                 let obj = fresh("%o")
                 emit("  \(obj) = call ptr @spacebound_alloc(i64 8)")
                 pushPtr(obj, depth: &depth)
@@ -7613,6 +7659,27 @@ private struct MethodEmitter {
                 let real = fresh("%ns")
                 emit("  \(real) = call ptr @spacebound_string_from_bytes_and_coder(ptr \(bytes), i32 \(coder))")
                 try replaceUninitializedString(dummy, with: real, depth: depth, at: insn.offset)
+            case ("<init>", "([C)V"), ("<init>", "([CII)V"):
+                // A fresh string, never an interned or shared one.
+                let real = fresh("%ns")
+                if descriptor == "([CII)V" {
+                    let count = try popIntSlot(depth: &depth)
+                    let start = try popIntSlot(depth: &depth)
+                    let chars = try popRefSlot(depth: &depth)
+                    emit("  \(real) = call ptr @spacebound_string_valueof_chars_range(ptr \(chars), i32 \(start), i32 \(count))")
+                } else {
+                    let chars = try popRefSlot(depth: &depth)
+                    emit("  \(real) = call ptr @spacebound_string_valueof_chars(ptr \(chars))")
+                }
+                let dummy = try popRefSlot(depth: &depth)
+                try replaceUninitializedString(dummy, with: real, depth: depth, at: insn.offset)
+            case ("toLowerCase", "(Ljava/util/Locale;)Ljava/lang/String;"),
+                ("toUpperCase", "(Ljava/util/Locale;)Ljava/lang/String;"):
+                let locale = try popRefSlot(depth: &depth)
+                let recv = try popReceiverNonNull(depth: &depth, offset: insn.offset)
+                let r = fresh("%r")
+                emit("  \(r) = call ptr @spacebound_string_case_locale(ptr \(recv), ptr \(locale), i32 \(name == "toUpperCase" ? 1 : 0))")
+                pushPtr(r, depth: &depth)
             default:
                 throw fail("unsupported String method \(name)\(descriptor)")
             }
@@ -9335,8 +9402,7 @@ private struct MethodEmitter {
         }
         if insn.opcode == .invokestatic, owner == "jdk/internal/misc/Unsafe", name == "getUnsafe",
             descriptor == "()Ljdk/internal/misc/Unsafe;" {
-            // The Latin-1 byte store is a runtime hook, so the Unsafe
-            // instance DecimalDigits caches is never used.
+            // Unsafe operations are hooks that never read their receiver.
             emit("  store i64 0, ptr \(slot(depth))")
             depth += 1
             return
@@ -9575,16 +9641,6 @@ private struct MethodEmitter {
             let r = fresh("%lts")
             emit("  \(r) = call ptr @spacebound_locale_to_string(ptr \(recv))")
             pushPtr(r, depth: &depth)
-            emitPendingCheck(at: insn.offset)
-            return
-        }
-        if insn.opcode == .invokestatic, owner == "java/lang/reflect/Array", name == "newInstance",
-            descriptor == "(Ljava/lang/Class;I)Ljava/lang/Object;" {
-            let length = try popIntSlot(depth: &depth)
-            let component = try popRefSlot(depth: &depth)
-            let arr = fresh("%ni")
-            emit("  \(arr) = call ptr @spacebound_array_new_instance(ptr \(component), i32 \(length))")
-            pushPtr(arr, depth: &depth)
             emitPendingCheck(at: insn.offset)
             return
         }
@@ -9957,6 +10013,43 @@ private struct MethodEmitter {
             let recv = try popReceiverNonNull(depth: &depth, offset: insn.offset)
             emit("  call void @spacebound_thread_join(ptr \(recv))")
             emitPendingCheck(at: insn.offset)
+            return
+        }
+        if insn.opcode == .invokestatic, owner == "java/lang/Thread", name == "yield",
+            descriptor == "()V" {
+            emit("  call void @spacebound_thread_yield()")
+            return
+        }
+        if insn.opcode == .invokestatic, owner == "java/util/concurrent/ThreadLocalRandom" {
+            try emitProbe(name: name, depth: &depth)
+            return
+        }
+        if isComparableClassFor(owner: owner, name: name, descriptor: descriptor) {
+            let key = try popRefSlot(depth: &depth)
+            let r = fresh("%ccf")
+            emit("  \(r) = call ptr @spacebound_comparable_class_for(ptr \(key))")
+            pushPtr(r, depth: &depth)
+            return
+        }
+        if insn.opcode == .invokestatic, owner == lockSupportOwner {
+            try emitLockSupport(name: name, descriptor: descriptor, depth: &depth)
+            return
+        }
+        if insn.opcode != .invokestatic, owner == "java/lang/Class", name == "descriptorString" {
+            let recv = try popReceiverNonNull(depth: &depth, offset: insn.offset)
+            let r = fresh("%cds")
+            emit("  \(r) = call ptr @spacebound_class_descriptor(ptr \(recv))")
+            pushPtr(r, depth: &depth)
+            return
+        }
+        if insn.opcode == .invokestatic, owner == "java/lang/reflect/Array" {
+            try emitReflectArray(name: name, descriptor: descriptor, depth: &depth, offset: insn.offset)
+            return
+        }
+        if insn.opcode != .invokestatic, owner == unsafeOwner,
+            let operation = unsafeOperation(name: name, descriptor: descriptor)
+        {
+            try emitUnsafe(operation, insn: insn, depth: &depth)
             return
         }
         if insn.opcode == .invokestatic, owner == "java/lang/Thread", name == "onSpinWait",
@@ -12075,6 +12168,214 @@ private struct MethodEmitter {
 }
 
 // MARK: - Closed-image reflection tables
+
+// MARK: - Unsafe, ThreadLocalRandom and java.lang.reflect.Array hooks
+
+extension MethodEmitter {
+    /// `count` instructions that end just before `offset`.
+    private func instructions(before offset: Int, count: Int) -> ArraySlice<Instruction>? {
+        guard let index = code.instructions.firstIndex(where: { $0.offset == offset }),
+            index >= count
+        else { return nil }
+        return code.instructions[(index - count) ..< index]
+    }
+
+    /// The constant an `ldc` or `ldc_w` pushes, or nil.
+    private func loadedConstant(_ insn: Instruction) throws -> ConstantPoolEntry? {
+        guard insn.opcode == .ldc || insn.opcode == .ldcW,
+            case .constantPool(let index) = insn.operand
+        else { return nil }
+        return try poolEntry(index)
+    }
+
+    /// `objectFieldOffset(C.class, "field")` as a compile-time constant.
+    private func unsafeFieldOffset(at offset: Int) throws -> Int {
+        guard let pushed = instructions(before: offset, count: 2),
+            case .class(let classIndex)? = try loadedConstant(pushed[pushed.startIndex]),
+            case .string(let nameIndex)? = try loadedConstant(pushed[pushed.startIndex + 1])
+        else { throw fail("Unsafe.objectFieldOffset needs a constant class and field name", at: offset) }
+        let owner = try utf8(at: classIndex)
+        let fieldName = try utf8(at: nameIndex)
+        // The runtime lays out Thread itself.
+        guard owner != "java/lang/Thread",
+            let field = context.hierarchy.classes[owner]?.fields.first(where: {
+                $0.name == fieldName && $0.accessFlags & 0x0008 == 0
+            }),
+            let layout = try instanceLayout(
+                of: owner, hierarchy: context.hierarchy, context: methodContext
+            ).fields["\(fieldName):\(field.descriptor)"]
+        else {
+            throw fail("Unsafe.objectFieldOffset: no field layout for \(dotted(owner)).\(fieldName)", at: offset)
+        }
+        return layout.byteOffset
+    }
+
+    /// Element size of the array class constant pushed just before.
+    private func unsafeArrayScale(at offset: Int) throws -> Int {
+        guard let pushed = instructions(before: offset, count: 1),
+            case .class(let classIndex)? = try loadedConstant(pushed[pushed.startIndex])
+        else { throw fail("Unsafe array access needs a constant array class", at: offset) }
+        let name = try utf8(at: classIndex)
+        switch name.dropFirst().first {
+        case "I", "F": return 4
+        case "J", "D", "L", "[": return 8
+        default: throw fail("Unsafe access to \(name) arrays is not supported", at: offset)
+        }
+    }
+
+    mutating func emitUnsafe(
+        _ operation: UnsafeOperation, insn: Instruction, depth: inout Int
+    ) throws {
+        func align(_ type: String) -> Int { type == "i32" ? 4 : 8 }
+        func popValue(_ type: String) throws -> String {
+            switch type {
+            case "i32": return try popIntSlot(depth: &depth)
+            case "i64": return try popLongSlot(depth: &depth)
+            default: return try popRefSlot(depth: &depth)
+            }
+        }
+        /// Pops offset, object, and the unused Unsafe receiver.
+        func popAddress() throws -> String {
+            let offset = try popLongSlot(depth: &depth)
+            let object = try popRefSlot(depth: &depth)
+            _ = try popSlot(depth: &depth)
+            let address = fresh("%ua")
+            emit("  \(address) = getelementptr i8, ptr \(object), i64 \(offset)")
+            return address
+        }
+        func pushValue(_ value: String, _ type: String) {
+            switch type {
+            case "i32": pushIntValue(value, depth: &depth)
+            case "i64":
+                emit("  store i64 \(value), ptr \(slot(depth))")
+                depth += 1
+            default: pushPtr(value, depth: &depth)
+            }
+        }
+        switch operation {
+        case .fieldOffset:
+            let offset = try unsafeFieldOffset(at: insn.offset)
+            for _ in 0 ..< 3 { _ = try popSlot(depth: &depth) }
+            pushValue("\(offset)", "i64")
+        case .arrayBase, .arrayScale:
+            let scale = try unsafeArrayScale(at: insn.offset)
+            for _ in 0 ..< 2 { _ = try popSlot(depth: &depth) }
+            // `array_header_t`: class pointer, length, padding.
+            pushValue(operation == .arrayBase ? "16" : "\(scale)", "i32")
+        case .load(let type, let plain):
+            let address = try popAddress()
+            let value = fresh("%uv")
+            emit(plain
+                ? "  \(value) = load \(type), ptr \(address)"
+                : atomicLoadLine(result: value, type: type, address: address))
+            pushValue(value, type)
+        case .store(let type, let plain):
+            let value = try popValue(type)
+            let address = try popAddress()
+            emit(plain
+                ? "  store \(type) \(value), ptr \(address)"
+                : atomicStoreLine(type: type, value: value, address: address))
+        case .compareAndSet(let type):
+            let new = try popValue(type)
+            let expected = try popValue(type)
+            let address = try popAddress()
+            let pair = fresh("%ucas")
+            let bit = fresh("%uok")
+            let ok = fresh("%uoki")
+            emit("  \(pair) = cmpxchg ptr \(address), \(type) \(expected), \(type) \(new) seq_cst seq_cst, align \(align(type))")
+            emit("  \(bit) = extractvalue { \(type), i1 } \(pair), 1")
+            emit("  \(ok) = zext i1 \(bit) to i32")
+            pushIntValue(ok, depth: &depth)
+        case .park:
+            // Relative times are nanoseconds with 0 for no limit; absolute
+            // times are milliseconds since the epoch.
+            let time = try popLongSlot(depth: &depth)
+            let isAbsolute = try popIntSlot(depth: &depth)
+            _ = try popSlot(depth: &depth)
+            emit("  call void @spacebound_unsafe_park(i32 \(isAbsolute), i64 \(time))")
+        case .update(let type, let op):
+            let operand = try popValue(type)
+            let address = try popAddress()
+            let old = fresh("%urmw")
+            emit("  \(old) = atomicrmw \(op) ptr \(address), \(type) \(operand) seq_cst, align \(align(type))")
+            pushValue(old, type)
+        }
+    }
+
+    mutating func emitLockSupport(name: String, descriptor: String, depth: inout Int) throws {
+        guard let function = lockSupportFunction(name: name, descriptor: descriptor) else {
+            _ = try popSlot(depth: &depth) // setCurrentBlocker
+            return
+        }
+        switch name {
+        case "park":
+            if descriptor != "()V" { _ = try popSlot(depth: &depth) }
+            emit("  call void @\(function)(i64 -1)")
+        case "unpark":
+            let thread = try popRefSlot(depth: &depth)
+            emit("  call void @\(function)(ptr \(thread))")
+        default:
+            let time = try popLongSlot(depth: &depth)
+            if descriptor != "(J)V" { _ = try popSlot(depth: &depth) }
+            emit("  call void @\(function)(i64 \(time))")
+        }
+    }
+
+    mutating func emitProbe(name: String, depth: inout Int) throws {
+        switch name {
+        case "localInit":
+            emit("  call void @spacebound_thread_probe_init()")
+        case "advanceProbe":
+            let probe = try popIntSlot(depth: &depth)
+            let r = fresh("%prb")
+            emit("  \(r) = call i32 @spacebound_thread_probe_advance(i32 \(probe))")
+            pushIntValue(r, depth: &depth)
+        default:
+            let r = fresh("%prb")
+            emit("  \(r) = call i32 @spacebound_thread_probe()")
+            pushIntValue(r, depth: &depth)
+        }
+    }
+
+    mutating func emitReflectArray(
+        name: String, descriptor: String, depth: inout Int, offset: Int
+    ) throws {
+        switch name {
+        case "getLength":
+            let array = try popRefSlot(depth: &depth)
+            let r = fresh("%ral")
+            emit("  \(r) = call i32 @spacebound_reflect_array_length(ptr \(array))")
+            pushIntValue(r, depth: &depth)
+        case "get":
+            let index = try popIntSlot(depth: &depth)
+            let array = try popRefSlot(depth: &depth)
+            let r = fresh("%rag")
+            emit("  \(r) = call ptr @spacebound_reflect_array_get(ptr \(array), i32 \(index))")
+            pushPtr(r, depth: &depth)
+        case "set":
+            let value = try popRefSlot(depth: &depth)
+            let index = try popIntSlot(depth: &depth)
+            let array = try popRefSlot(depth: &depth)
+            emit("  call void @spacebound_reflect_array_set(ptr \(array), i32 \(index), ptr \(value))")
+        case "newInstance" where descriptor == "(Ljava/lang/Class;[I)Ljava/lang/Object;":
+            let dims = try popRefSlot(depth: &depth)
+            let component = try popRefSlot(depth: &depth)
+            let r = fresh("%ran")
+            emit("  \(r) = call ptr @spacebound_reflect_array_new_dims(ptr \(component), ptr \(dims))")
+            pushPtr(r, depth: &depth)
+        case "newInstance":
+            let length = try popIntSlot(depth: &depth)
+            let component = try popRefSlot(depth: &depth)
+            let r = fresh("%ran")
+            emit("  \(r) = call ptr @spacebound_reflect_array_new(ptr \(component), i32 \(length))")
+            pushPtr(r, depth: &depth)
+        default:
+            throw fail("java.lang.reflect.Array.\(name)\(descriptor) is not supported", at: offset)
+        }
+        emitPendingCheck(at: offset)
+    }
+}
+
 
 /// Closed-image reflection invoke signature ids (`spacebound_reflect.c`).
 private enum ReflectSigId: Int {

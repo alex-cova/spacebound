@@ -133,7 +133,7 @@ JAR / .class files
 
 - **Name mangling** — every Java entity maps to one flat LLVM symbol: `sb_<class>_<member>_<descriptor>`, with `_` → `_u`, `/` → `_s`, `$` → `_d`, `<` → `_l`, `>` → `_g`, `(` → `_p`, `)` → `_q`, `[` → `_a`, `;` → `_e` (other non-alphanumerics become `_x<hex>`). The encoding is injective, so symbols never collide. Example: `Calc.add(II)I` → `sb_Calc_add__pII_qI`.
 - **Runtime** — allocation, strings, arrays, exceptions, and traces live in [`runtime/`](runtime/) (`spacebound_runtime.c/.h`). JDK methods that are VM or platform operations (I/O, `arraycopy`, bit casts, …) are intrinsics backed by this runtime rather than compiled bytecode.
-- **JDK interop** — ordinary JDK bytecode is compiled only when admitted from a pinned OpenJDK. The default slice covers `ArrayList` and related `java.util`/`java.lang` classes; pass `--no-default-jdk` to disable or `--admit` to add more.
+- **JDK interop** — ordinary JDK bytecode is compiled only when admitted from a pinned OpenJDK. The default slice covers `ArrayList` and related `java.util`/`java.lang` classes; pass `--no-default-jdk` to disable or `--admit` to add more. A class that no input provides is a build error; `--missing-classes=runtime` compiles it to the `NoClassDefFoundError` the JVM throws, for optional dependencies that are left out.
 
 ## Supported subset
 
@@ -157,7 +157,7 @@ Sources/
   Library/     .sbmeta archive format
   Cache/       compilation cache, object cache, SHA-256
 runtime/       C runtime linked into every binary
-fixtures/      Java parity fixtures (phase4–phase9, reflection, fwprobe, v9probe, gc, features, jdk)
+fixtures/      Java parity fixtures (phase4–phase9, reflection, fwprobe, v9probe, gc, spring, features, jdk)
 scripts/       check-*.sh parity scripts + ci.sh
 docs/          milestone findings, roadmaps, scope ledger
 Tests/         Swift test suites mirroring Sources/
@@ -181,6 +181,7 @@ scripts/check-gc.sh        # collector unit test, fixtures under forced collecti
 scripts/check-enums.sh     # enums with the default JDK classes
 scripts/check-classes.sh   # Class objects, and interface calls on built-in classes
 scripts/check-streams.sh   # java.util.stream parity and rejections (needs jmods)
+scripts/check-spring.sh    # what Spring needs from the JDK, and missing optional classes
 scripts/check-opt-levels.sh # all JVM parity scripts at -O0 and -O2, compared
 ```
 
@@ -190,6 +191,7 @@ Parity scripts compile each fixture with both `java` and Spacebound and diff std
 
 ## Docs
 
+- [`docs/spring.md`](docs/spring.md) — how far Spring dependency injection is from building, and how to measure it
 - [`docs/garbage-collection.md`](docs/garbage-collection.md) — how the collector works, its settings, and rules for runtime code
 - [`docs/beta-subset-v10.md`](docs/beta-subset-v10.md) — frozen Beta contract (v10, 2026-12-24). Earlier versions, [v1](docs/beta-subset.md) through [v9](docs/beta-subset-v9.md), are kept as history; v10 carries their rows forward
 - [`docs/audit/beta/`](docs/audit/beta/) — Beta readiness audit and evidence

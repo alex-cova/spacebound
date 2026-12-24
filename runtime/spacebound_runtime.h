@@ -93,6 +93,8 @@ void *spacebound_class_get_canonical_name(void *token);
 void *spacebound_class_cast(void *token, void *obj);
 void spacebound_register_direct_interfaces(spacebound_class_t *cls, const char **names, int count);
 void *spacebound_class_get_interfaces(void *token);
+void spacebound_register_self_comparable(spacebound_class_t *cls);
+void *spacebound_comparable_class_for(void *key);
 void *spacebound_class_get_type_parameters(void *token);
 
 // Closed-image reflection (Method / Field / Constructor shells).
@@ -234,6 +236,10 @@ void spacebound_exception_init_msg(void *exc, void *message);
 // NoClassDefFoundError("Could not initialize class <name>").
 void spacebound_clinit_failed(void);
 void spacebound_clinit_erroneous(const char *class_name);
+// Resolving a class the build could not find: NoClassDefFoundError with the
+// slash name, caused by ClassNotFoundException with the dotted name. For an
+// array class the cause names the element class.
+void spacebound_throw_missing_class(const char *class_name);
 
 // Handler support.
 int spacebound_has_pending(void);
@@ -353,6 +359,7 @@ int spacebound_string_compare_ignore_case(void *s, void *other);
 void *spacebound_string_trim(void *s);
 void *spacebound_string_strip(void *s);
 void *spacebound_string_lower(void *s);
+void *spacebound_string_case_locale(void *s, void *locale, int upper);
 void *spacebound_string_upper(void *s);
 int spacebound_string_indexof_str(void *s, void *part, int from);
 int spacebound_string_last_indexof_str(void *s, void *part);
@@ -597,6 +604,24 @@ spacebound_class_t *spacebound_class_component(void *cls);
 // JVM Class.getSimpleName from the token's binary name. Not a Class object.
 void *spacebound_class_simple_name(void *cls);
 void *spacebound_array_new_instance(void *component, int length);
+// java.lang.reflect.Array.
+int spacebound_reflect_array_length(void *array);
+void *spacebound_reflect_array_get(void *array, int index);
+void spacebound_reflect_array_set(void *array, int index, void *value);
+void *spacebound_reflect_array_new(void *component, int length);
+void *spacebound_reflect_array_new_dims(void *component, void *dims);
+// ThreadLocalRandom's probe for the current thread, and Thread.yield.
+int spacebound_thread_probe(void);
+void spacebound_thread_probe_init(void);
+int spacebound_thread_probe_advance(int probe);
+void spacebound_thread_yield(void);
+// LockSupport. Negative nanos park without a limit.
+void spacebound_park(long long nanos);
+void spacebound_park_nanos(long long nanos);
+void spacebound_park_until(long long epoch_millis);
+void spacebound_unsafe_park(int is_absolute, long long time);
+void spacebound_unpark(void *thread);
+void *spacebound_class_descriptor(void *cls);
 void *spacebound_multianewarray(const char *desc, int ndims, const int *dims);
 int spacebound_type_switch(void *obj, int start, const char **types, int ntypes);
 void *spacebound_integer_valueof(int value);

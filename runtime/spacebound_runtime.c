@@ -4,6 +4,7 @@
 #include <stdarg.h>
 #include <stdint.h>
 #include <pthread.h>
+#include <sched.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -145,6 +146,8 @@ typedef struct {
     // `interrupted()` clears it. The condvar wakes interruptible sleeps and
     // joiners; `finished` (under sleep_mu) avoids lost wakeups at death.
     _Atomic int interrupted;
+    // LockSupport permit, guarded by sleep_mu.
+    int permit;
     pthread_mutex_t sleep_mu;
     pthread_cond_t sleep_cond;
     int finished;
@@ -1064,6 +1067,31 @@ void spacebound_clinit_erroneous(const char *class_name) {
     spacebound_throw_obj(ncdfe);
 }
 
+void spacebound_throw_missing_class(const char *class_name) {
+    const char *element = class_name;
+    int len = (int)strlen(class_name);
+    if (class_name[0] == '[') {
+        element += strspn(class_name, "[") + 1;
+        len = (int)strlen(element) - 1; // without the ';'
+    }
+    char *dotted = malloc((size_t)len + 1);
+    if (!dotted) {
+        fprintf(stderr, "spacebound: out of memory\n");
+        exit(1);
+    }
+    for (int i = 0; i < len; i++) {
+        dotted[i] = element[i] == '/' ? '.' : element[i];
+    }
+    void *cause = spacebound_new_builtin_exception("java/lang/ClassNotFoundException");
+    spacebound_exception_init_msg(cause, spacebound_new_string(dotted, len));
+    spacebound_throwable_fill(cause);
+    free(dotted);
+    void *error = spacebound_new_builtin_exception("java/lang/NoClassDefFoundError");
+    spacebound_exception_init_msg(error, spacebound_new_string(class_name, (int)strlen(class_name)));
+    spacebound_exception_set_cause(error, cause);
+    spacebound_throw_obj(error);
+}
+
 void *spacebound_catch_value(void) {
     return pending_obj;
 }
@@ -1235,6 +1263,27 @@ static void report_suppressed(void *obj, const trace_entry_t *enclosing, size_t 
     }
 }
 
+static void report_causes(void *obj, const trace_entry_t *enclosing, size_t enclosing_count) {
+    // Bounded, so a cycle of causes still ends.
+    for (int depth = 0; obj && depth < 64; depth++) {
+        exception_record_t *record = exception_record(obj, 0);
+        void *cause = record ? record->cause : NULL;
+        if (!cause || cause == obj) {
+            return;
+        }
+        const trace_entry_t *trace = NULL;
+        size_t count = 0;
+        lookup_exception_trace(cause, &trace, &count);
+        size_t shared = shared_frame_count(trace, count, enclosing, enclosing_count);
+        fprintf(stderr, "Caused by: ");
+        report_throwable(throwable_class_name(cause, NULL), throwable_message(cause, NULL), trace, count, shared, 0);
+        report_suppressed(cause, trace, count, 0);
+        obj = cause;
+        enclosing = trace;
+        enclosing_count = count;
+    }
+}
+
 void spacebound_report_thread(const char *name) {
     fprintf(stderr, "Exception in thread \"%s\" ", name ? name : "main");
     report_throwable(pending_class, pending_message, captured, captured_count, 0, 0);
@@ -1244,6 +1293,8 @@ void spacebound_report_thread(const char *name) {
         size_t shared = shared_frame_count(eiie_cause_trace, eiie_cause_count, captured, captured_count);
         fprintf(stderr, "Caused by: ");
         report_throwable(eiie_cause_class, eiie_cause_message, eiie_cause_trace, eiie_cause_count, shared, 0);
+    } else {
+        report_causes(pending_obj, captured, captured_count);
     }
 }
 
@@ -4888,6 +4939,50 @@ void *spacebound_array_new_instance(void *component, int length) {
     return spacebound_new_objarray(meta, length);
 }
 
+// Descriptor letter of a primitive class token, or 0. `void` answers 'V'.
+static char primitive_token_code(void *token) {
+    static const struct {
+        spacebound_class_t *cls;
+        char code;
+    } table[] = {
+        {&spacebound_prim_boolean, 'Z'}, {&spacebound_prim_byte, 'B'},
+        {&spacebound_prim_char, 'C'},    {&spacebound_prim_short, 'S'},
+        {&spacebound_prim_int, 'I'},     {&spacebound_prim_long, 'J'},
+        {&spacebound_prim_float, 'F'},   {&spacebound_prim_double, 'D'},
+        {&spacebound_prim_void, 'V'},
+    };
+    for (size_t i = 0; i < sizeof(table) / sizeof(table[0]); i++) {
+        if (token == (void *)table[i].cls) {
+            return table[i].code;
+        }
+    }
+    return 0;
+}
+
+// Class.descriptorString: "I", "[I", "Ljava/lang/String;".
+void *spacebound_class_descriptor(void *cls) {
+    const char *name = ((spacebound_class_t *)cls)->name;
+    char code = primitive_token_code(cls);
+    if (code) {
+        return spacebound_new_string(&code, 1);
+    }
+    if (name[0] == '[') {
+        return spacebound_new_string(name, (int)strlen(name));
+    }
+    size_t n = strlen(name);
+    char *buf = malloc(n + 2);
+    if (!buf) {
+        fprintf(stderr, "spacebound: out of memory\n");
+        exit(1);
+    }
+    buf[0] = 'L';
+    memcpy(buf + 1, name, n);
+    buf[n + 1] = ';';
+    void *made = spacebound_new_string(buf, (int)(n + 2));
+    free(buf);
+    return made;
+}
+
 static int array_component_is_ref(const char *name) {
     return name && name[0] == '[' && (name[1] == 'L' || name[1] == '[');
 }
@@ -6701,8 +6796,9 @@ void spacebound_gc_start(void) {
 static void *thread_trampoline(void *arg) {
     spacebound_thread_obj_t *t = arg;
     sb_gc_thread_t *gc = t->gc_thread;
-    gc_add_thread_locals(gc);
     sb_gc_thread_begin(gc, pthread_get_stackaddr_np(pthread_self()));
+    // Only now: until it runs, a collection can read this thread's entry.
+    gc_add_thread_locals(gc);
     spacebound_cur_thread_obj = t;
     if (t->target) {
         spacebound_vtable_invoke_run(t->target, t->run_slot);
@@ -6929,6 +7025,63 @@ void spacebound_thread_interrupt(void *thread) {
         pthread_cond_signal(&t->waiter->cond);
         pthread_mutex_unlock(&n->mu);
     }
+    pthread_mutex_unlock(&t->sleep_mu);
+}
+
+// LockSupport. Consumes the permit, or waits for one, an interrupt (which
+// stays pending) or the end of `nanos`. Negative `nanos` never end.
+void spacebound_park(long long nanos) {
+    spacebound_thread_obj_t *self = spacebound_thread_self();
+    struct timespec deadline = {0, 0};
+    if (nanos >= 0) {
+        deadline = deadline_after(nanos / 1000000LL, (long)(nanos % 1000000LL));
+    }
+    sb_gc_enter_safe();
+    pthread_mutex_lock(&self->sleep_mu);
+    while (!self->permit && !atomic_load(&self->interrupted)) {
+        if (nanos < 0) {
+            pthread_cond_wait(&self->sleep_cond, &self->sleep_mu);
+        } else if (pthread_cond_timedwait(&self->sleep_cond, &self->sleep_mu, &deadline) == ETIMEDOUT) {
+            break;
+        }
+    }
+    self->permit = 0;
+    pthread_mutex_unlock(&self->sleep_mu);
+    sb_gc_leave_safe();
+}
+
+// parkNanos and parkUntil return at once when the time is up already, and
+// then leave the permit.
+void spacebound_park_nanos(long long nanos) {
+    if (nanos > 0) {
+        spacebound_park(nanos);
+    }
+}
+
+void spacebound_park_until(long long epoch_millis) {
+    struct timespec now;
+    clock_gettime(CLOCK_REALTIME, &now);
+    long long left = epoch_millis - ((long long)now.tv_sec * 1000LL + now.tv_nsec / 1000000L);
+    // The clamp is 292 years; the product must not overflow.
+    spacebound_park(left <= 0 ? 0 : left > 9223372036854LL ? INT64_MAX : left * 1000000LL);
+}
+
+void spacebound_unsafe_park(int is_absolute, long long time) {
+    if (is_absolute) {
+        spacebound_park_until(time);
+    } else {
+        spacebound_park(time == 0 ? -1 : time < 0 ? 0 : time);
+    }
+}
+
+void spacebound_unpark(void *thread) {
+    spacebound_thread_obj_t *t = thread;
+    if (!t) {
+        return;
+    }
+    pthread_mutex_lock(&t->sleep_mu);
+    t->permit = 1;
+    pthread_cond_broadcast(&t->sleep_cond);
     pthread_mutex_unlock(&t->sleep_mu);
 }
 
@@ -8452,6 +8605,61 @@ void spacebound_register_direct_interfaces(spacebound_class_t *cls, const char *
     e->count = count;
     e->next = direct_iface_regs;
     direct_iface_regs = e;
+}
+
+// Classes that implement Comparable of themselves, as an open-addressed
+// set. Filled by module constructors, read-only once Java code runs.
+static spacebound_class_t **self_comparable = NULL;
+static size_t self_comparable_cap = 0;
+static size_t self_comparable_count = 0;
+
+static spacebound_class_t **self_comparable_slot(spacebound_class_t *cls) {
+    size_t i = address_hash(cls) & (self_comparable_cap - 1);
+    while (self_comparable[i] && self_comparable[i] != cls) {
+        i = (i + 1) & (self_comparable_cap - 1);
+    }
+    return &self_comparable[i];
+}
+
+void spacebound_register_self_comparable(spacebound_class_t *cls) {
+    if ((self_comparable_count + 1) * 2 > self_comparable_cap) {
+        spacebound_class_t **old = self_comparable;
+        size_t old_cap = self_comparable_cap;
+        self_comparable_cap = old_cap ? old_cap * 2 : 64;
+        self_comparable = calloc(self_comparable_cap, sizeof(*self_comparable));
+        if (!self_comparable) {
+            fprintf(stderr, "spacebound: out of memory\n");
+            exit(1);
+        }
+        for (size_t i = 0; i < old_cap; i++) {
+            if (old[i]) {
+                *self_comparable_slot(old[i]) = old[i];
+            }
+        }
+        free(old);
+    }
+    spacebound_class_t **slot = self_comparable_slot(cls);
+    if (!*slot) {
+        *slot = cls;
+        self_comparable_count++;
+    }
+}
+
+// HashMap.comparableClassFor and ConcurrentHashMap's copy of it.
+void *spacebound_comparable_class_for(void *key) {
+    if (!key) {
+        return NULL;
+    }
+    spacebound_class_t *cls = *(spacebound_class_t **)key;
+    if (cls == &spacebound_String_class || cls == &spacebound_Integer_class
+        || cls == &spacebound_Long_class || cls == &spacebound_Short_class
+        || cls == &spacebound_Byte_class || cls == &spacebound_Character_class
+        || cls == &spacebound_Float_class || cls == &spacebound_Double_class
+        || cls == &spacebound_Boolean_class || cls == &spacebound_File_class)
+    {
+        return cls;
+    }
+    return self_comparable_cap ? *self_comparable_slot(cls) : NULL;
 }
 
 void *spacebound_class_get_interfaces(void *token) {
@@ -10457,6 +10665,174 @@ void spacebound_reflect_field_set_double_bits(void *field, void *recv, long long
 }
 
 // ---------------------------------------------------------------------------
+// java.lang.reflect.Array. Exceptions and their order match HotSpot: a null
+// value for a primitive array fails before the index is checked, a value of
+// the wrong type after it, and a bad index has no message.
+// ---------------------------------------------------------------------------
+
+// Element kind of `array` ('L' for any reference), or 0 with an exception
+// pending when it is not an array.
+static char reflect_array_kind(void *array) {
+    if (!array) {
+        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
+        return 0;
+    }
+    const char *name = (*(spacebound_class_t **)array)->name;
+    if (!name || name[0] != '[') {
+        spacebound_throw_builtin("java/lang/IllegalArgumentException", "Argument is not an array");
+        return 0;
+    }
+    return name[1] == '[' ? 'L' : name[1];
+}
+
+static int reflect_array_index_ok(void *array, int index) {
+    if (index < 0 || index >= array_length_of(array)) {
+        spacebound_throw_builtin("java/lang/ArrayIndexOutOfBoundsException", NULL);
+        return 0;
+    }
+    return 1;
+}
+
+int spacebound_reflect_array_length(void *array) {
+    return reflect_array_kind(array) ? array_length_of(array) : 0;
+}
+
+void *spacebound_reflect_array_get(void *array, int index) {
+    char kind = reflect_array_kind(array);
+    if (!kind || !reflect_array_index_ok(array, index)) {
+        return NULL;
+    }
+    uint8_t *data = (uint8_t *)array + sizeof(array_header_t);
+    int32_t narrow = kind == 'L' || kind == 'J' || kind == 'D' ? 0 : ((int32_t *)data)[index];
+    switch (kind) {
+    case 'Z': return spacebound_boolean_valueof(narrow ? 1 : 0);
+    case 'B': return spacebound_byte_valueof(narrow);
+    case 'C': return spacebound_character_valueof(narrow);
+    case 'S': return spacebound_short_valueof(narrow);
+    case 'I': return spacebound_integer_valueof(narrow);
+    case 'F': return spacebound_float_valueof(narrow);
+    case 'J': return spacebound_long_valueof(((int64_t *)data)[index]);
+    case 'D': return spacebound_double_valueof(((int64_t *)data)[index]);
+    default: return ((void **)data)[index];
+    }
+}
+
+void spacebound_reflect_array_set(void *array, int index, void *value) {
+    char kind = reflect_array_kind(array);
+    if (!kind) {
+        return;
+    }
+    if (kind != 'L' && !value) {
+        reflect_iae();
+        return;
+    }
+    if (!reflect_array_index_ok(array, index)) {
+        return;
+    }
+    uint8_t *data = (uint8_t *)array + sizeof(array_header_t);
+    if (kind == 'L') {
+        if (value && !array_store_ok(array, value)) {
+            spacebound_throw_builtin(
+                "java/lang/IllegalArgumentException", "array element type mismatch");
+            return;
+        }
+        ((void **)data)[index] = value;
+        return;
+    }
+    int32_t narrow = 0;
+    int64_t wide = 0;
+    switch (kind) {
+    case 'Z': narrow = spacebound_reflect_to_boolean(value); break;
+    case 'B': narrow = spacebound_reflect_to_byte(value); break;
+    case 'C': narrow = spacebound_reflect_to_char(value); break;
+    case 'S': narrow = spacebound_reflect_to_short(value); break;
+    case 'I': narrow = spacebound_reflect_to_int(value); break;
+    case 'F': narrow = spacebound_reflect_to_float_bits(value); break;
+    case 'J': wide = spacebound_reflect_to_long(value); break;
+    default: wide = spacebound_reflect_to_double_bits(value); break;
+    }
+    if (spacebound_pending) {
+        spacebound_clear_pending();
+        spacebound_throw_builtin("java/lang/IllegalArgumentException", "argument type mismatch");
+        return;
+    }
+    if (kind == 'J' || kind == 'D') {
+        ((int64_t *)data)[index] = wide;
+    } else {
+        ((int32_t *)data)[index] = narrow;
+    }
+}
+
+void *spacebound_reflect_array_new(void *component, int length) {
+    char code = component ? primitive_token_code(component) : 0;
+    if (code == 'V') {
+        reflect_iae();
+        return NULL;
+    }
+    return code ? spacebound_new_primitive_array(code, length)
+                : spacebound_array_new_instance(component, length);
+}
+
+void *spacebound_reflect_array_new_dims(void *component, void *dims) {
+    if (!component || !dims) {
+        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
+        return NULL;
+    }
+    int count = array_length_of(dims);
+    char code = primitive_token_code(component);
+    if (count == 0 || count > 255 || code == 'V') {
+        reflect_iae();
+        return NULL;
+    }
+    const char *name = ((spacebound_class_t *)component)->name;
+    size_t cap = (size_t)count + strlen(name) + 3;
+    char *desc = malloc(cap);
+    if (!desc) {
+        fprintf(stderr, "spacebound: out of memory\n");
+        exit(1);
+    }
+    memset(desc, '[', (size_t)count);
+    if (code) {
+        snprintf(desc + count, cap - (size_t)count, "%c", code);
+    } else {
+        snprintf(desc + count, cap - (size_t)count, name[0] == '[' ? "%s" : "L%s;", name);
+    }
+    void *made = spacebound_multianewarray(
+        desc, count, (const int *)((uint8_t *)dims + sizeof(array_header_t)));
+    free(desc);
+    return made;
+}
+
+// ---------------------------------------------------------------------------
+// ThreadLocalRandom's per-thread probe: nonzero once initialized.
+// ---------------------------------------------------------------------------
+
+static _Thread_local int32_t thread_probe;
+
+int spacebound_thread_probe(void) {
+    return thread_probe;
+}
+
+void spacebound_thread_probe_init(void) {
+    static _Atomic uint32_t generator;
+    uint32_t probe = atomic_fetch_add(&generator, 0x9e3779b9u) + 0x9e3779b9u;
+    thread_probe = probe ? (int32_t)probe : 1;
+}
+
+int spacebound_thread_probe_advance(int probe) {
+    uint32_t p = (uint32_t)probe;
+    p ^= p << 13;
+    p ^= p >> 17;
+    p ^= p << 5;
+    thread_probe = (int32_t)p;
+    return thread_probe;
+}
+
+void spacebound_thread_yield(void) {
+    sched_yield();
+}
+
+// ---------------------------------------------------------------------------
 // Reflective field/method lookup by name, metadata getters, and
 // accessibility flags. Fresh wrapper per lookup, so accessibility
 // state is never shared between reflection objects.
@@ -11965,6 +12341,23 @@ void *spacebound_string_lower(void *v) {
 
 void *spacebound_string_upper(void *v) {
     return string_map_case(v, 1);
+}
+
+// Turkish, Azeri and Lithuanian have their own case rules, which this
+// runtime does not have.
+void *spacebound_string_case_locale(void *v, void *locale, int upper) {
+    if (!locale) {
+        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
+        return NULL;
+    }
+    string_t *language = spacebound_locale_get_language(locale);
+    if (language && language->len == 2
+        && (memcmp(language->data, "tr", 2) == 0 || memcmp(language->data, "az", 2) == 0
+            || memcmp(language->data, "lt", 2) == 0))
+    {
+        spacebound_trap_unimplemented_jdk("java/lang/String case mapping for tr, az and lt");
+    }
+    return string_map_case(v, upper);
 }
 
 void *spacebound_string_replace_char(void *v, int old_ch, int new_ch) {

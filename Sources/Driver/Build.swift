@@ -24,6 +24,7 @@ public struct BuildRequest: Sendable {
     public var defaultJDKAdmits: Bool
     public var reflection: ReflectionMode
     public var optimization: OptimizationLevel
+    public var missingClasses: MissingClassesMode
 
     public init(
         output: String, mainClass: String? = nil, libs: [String] = [],
@@ -31,7 +32,8 @@ public struct BuildRequest: Sendable {
         verbose: Bool = false, statsJson: String? = nil, runtimeDir: String,
         inputs: [String], inventory: BuildInventoryMode = .full,
         jdkHome: String? = nil, admits: [String] = [], defaultJDKAdmits: Bool = true,
-        reflection: ReflectionMode = .minimal, optimization: OptimizationLevel = .none
+        reflection: ReflectionMode = .minimal, optimization: OptimizationLevel = .none,
+        missingClasses: MissingClassesMode = .error
     ) {
         self.output = output
         self.mainClass = mainClass
@@ -49,6 +51,7 @@ public struct BuildRequest: Sendable {
         self.defaultJDKAdmits = defaultJDKAdmits
         self.reflection = reflection
         self.optimization = optimization
+        self.missingClasses = missingClasses
     }
 }
 
@@ -148,6 +151,16 @@ public func runBuild(_ request: BuildRequest) throws {
     }
 }
 
+/// The build succeeds without these classes, so say which code cannot work.
+private func warnMissingClasses(_ names: Set<String>) {
+    guard !names.isEmpty else { return }
+    let shown = names.sorted().prefix(10).map(dotted).joined(separator: ", ")
+    let more = names.count > 10 ? " and \(names.count - 10) more" : ""
+    fputs(
+        "spacebound: warning: \(names.count) classes are not in the inputs; using them throws "
+            + "NoClassDefFoundError: \(shown)\(more)\n", stderr)
+}
+
 private func buildExecutable(_ request: BuildRequest) throws {
     let started = Date()
     if request.inputs.isEmpty {
@@ -209,9 +222,13 @@ private func buildExecutable(_ request: BuildRequest) throws {
     let mainBinaryName = try resolveMain(
         request: request, universe: &universe, workingClasses: &workingClasses)
     let entry = MethodRef(className: mainBinaryName, name: "main", descriptor: "([Ljava/lang/String;)V")
+    let jdkCatalog = useDefaultJDK ? javaHomeForShells.map(OnDemandJDKCatalog.init) : nil
     let loadClass: ClassLoadHook?
-    if let catalog = universe.lazyCatalog {
-        loadClass = { name in try catalog.load(binary: name) }
+    if universe.lazyCatalog != nil || jdkCatalog != nil {
+        let inputCatalog = universe.lazyCatalog
+        loadClass = { name in
+            try inputCatalog?.load(binary: name) ?? jdkCatalog?.load(binary: name)
+        }
     } else {
         loadClass = nil
     }
@@ -224,6 +241,11 @@ private func buildExecutable(_ request: BuildRequest) throws {
             }
             if isReplacedStreamBody(
                 className: ref.className, name: ref.name, descriptor: ref.descriptor)
+            {
+                return true
+            }
+            if isHookedJDKBody(
+                owner: ref.className, name: ref.name, descriptor: ref.descriptor)
             {
                 return true
             }
@@ -289,6 +311,16 @@ private func buildExecutable(_ request: BuildRequest) throws {
         }
         syncUniverseAfterReachability(universe: &universe, classes: workingClasses)
     }
+    // Classes the JDK catalog supplied count as admitted, like the rest of
+    // the JDK: full reflection must not root all of their methods.
+    func pinOnDemandClasses() {
+        guard jdkCatalog != nil else { return }
+        syncUniverseAfterReachability(universe: &universe, classes: workingClasses)
+        for (name, classFile) in universe.app where name.hasPrefix("java/") || name.hasPrefix("jdk/") {
+            universe.jdkPinned[name] = classFile
+        }
+    }
+    pinOnDemandClasses()
     let baseMethods = reachability.methods
     var reflectOmitted: [MethodRef] = []
     if request.reflection == .full {
@@ -322,6 +354,7 @@ private func buildExecutable(_ request: BuildRequest) throws {
         reachability.dynamicSites.formUnion(extra.dynamicSites)
     }
     syncUniverseAfterReachability(universe: &universe, classes: workingClasses)
+    pinOnDemandClasses()
     // Admitted JDK classes with assert statements compile asserts as disabled
     // (`-ea` is never honored, matching the JVM default). Membership needs
     // no reachability condition: classes with no compiled bodies emit
@@ -554,6 +587,16 @@ private func buildExecutable(_ request: BuildRequest) throws {
                 className: className, name: entry.method.name, descriptor: entry.method.descriptor))
         }
     }
+    var missingClasses = MissingClasses.none
+    if request.missingClasses == .runtime {
+        let inputCatalog = universe.lazyCatalog
+        missingClasses = MissingClasses(
+            hierarchy: hierarchy,
+            provided: { inputCatalog?.contains(binary: $0) == true })
+        warnMissingClasses(reachability.externalClasses.filter {
+            !$0.hasPrefix("[") && missingClasses.cause(ofLoading: $0) == $0
+        })
+    }
     let slots = vtableSlots(classes: universe.all, reserved: universe.reserved)
     try checkLibrarySlotLayout(universe.librarySlotTables, slots: slots)
     let codegenContext = CodegenContext(
@@ -564,7 +607,8 @@ private func buildExecutable(_ request: BuildRequest) throws {
         compiledMethods: compiledMethods,
         assertionsAsDisabled: assertionsAsDisabled,
         admittedClasses: Set(universe.jdkPinned.keys),
-        fullReflection: request.reflection == .full)
+        fullReflection: request.reflection == .full,
+        missingClasses: missingClasses)
 
     let tempDir = FileManager.default.temporaryDirectory
         .appendingPathComponent("spacebound-build-\(UUID().uuidString)")
