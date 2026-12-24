@@ -165,6 +165,7 @@ scripts/check-phase9.sh    # admitted OpenJDK classes (needs jmods)
 scripts/check-reflection.sh # --reflection=full parity
 scripts/check-fwprobe.sh   # DI, proxy, and annotation patterns
 scripts/check-v9.sh        # the probes behind the v9 contract
+scripts/check-enums.sh     # enums with the default JDK classes
 ```
 
 Parity scripts compile each fixture with both `java` and Spacebound and diff stdout, stderr, and exit status byte-for-byte. A few cases check a native-only expectation instead, where the contract documents a divergence.

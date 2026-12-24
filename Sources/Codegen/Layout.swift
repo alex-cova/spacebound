@@ -1698,7 +1698,8 @@ public func instanceLayout(
     }
     var fields: [String: FieldLayout] = [:]
     var offset = 8
-    // `java.lang.Enum` is not loaded; subclasses still need name + ordinal.
+    // The runtime reads and writes an enum's name and ordinal at fixed offsets
+    // (`spacebound_enum_init`), whether or not `java.lang.Enum` is loaded.
     if inheritsFromEnum(className, hierarchy: hierarchy) {
         fields["java/lang/Enum.name:Ljava/lang/String;"] = FieldLayout(
             byteOffset: 8, llvmType: "ptr", type: .object("java/lang/String"))
@@ -1709,6 +1710,13 @@ public func instanceLayout(
     for cls in chain.reversed() {
         guard let classFile = hierarchy.classes[cls] else { continue }
         for field in classFile.fields where field.accessFlags & 0x0008 == 0 {
+            // A default build loads `Enum` from the JDK. Its own bodies must
+            // use the runtime's slots, not a second copy after them.
+            let key = "\(field.name):\(field.descriptor)"
+            if cls == "java/lang/Enum", let slot = fields["java/lang/Enum.\(key)"] {
+                fields[key] = slot
+                continue
+            }
             let type: JvmType
             do {
                 type = try parseFieldDescriptor(field.descriptor)
@@ -1724,7 +1732,7 @@ public func instanceLayout(
             case .object, .array, .null: size = 8; llvm = "ptr"
             }
             offset = (offset + size - 1) / size * size
-            fields["\(field.name):\(field.descriptor)"] = FieldLayout(
+            fields[key] = FieldLayout(
                 byteOffset: offset, llvmType: llvm, type: type)
             offset += size
         }
