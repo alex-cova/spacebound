@@ -195,6 +195,21 @@ func vtableIndex(of name: String, descriptor: String, in context: CodegenContext
     context.vtableIndex["\(name)\n\(descriptor)"]
 }
 
+/// Runtime function that answers a call on a built-in receiver. Built-in
+/// classes have no vtable. It takes the same arguments as the Java method.
+func builtinReceiverFunction(name: String, descriptor: String) -> String? {
+    switch (name, descriptor) {
+    case ("toString", "()Ljava/lang/String;"): return "spacebound_builtin_to_string"
+    case ("equals", "(Ljava/lang/Object;)Z"): return "spacebound_builtin_equals"
+    case ("hashCode", "()I"): return "spacebound_builtin_hash_code"
+    case ("compareTo", "(Ljava/lang/Object;)I"): return "spacebound_builtin_compare_to"
+    case ("isEmpty", "()Z"): return "spacebound_builtin_is_empty"
+    case ("getTypeName", "()Ljava/lang/String;"): return "spacebound_builtin_get_type_name"
+    case ("run", "()V"): return "spacebound_builtin_run"
+    default: return nil
+    }
+}
+
 /// Codegen one method and discard the IR. Returns the first diagnostic,
 /// or nil when the body compiles. Metadata and vtables are not emitted;
 /// slot lookup still uses `context.vtableIndex`.
@@ -666,6 +681,15 @@ private struct ModuleGen {
         emit("declare ptr @spacebound_get_suppressed(ptr)")
         emit("declare void @spacebound_abstract_error()")
         emit("declare void @spacebound_trap_unimplemented_jdk(ptr)")
+        emit("declare void @spacebound_trap_builtin_call(ptr, ptr)")
+        emit("@spacebound_slot_run = external global i32")
+        emit("declare ptr @spacebound_builtin_to_string(ptr)")
+        emit("declare i32 @spacebound_builtin_equals(ptr, ptr)")
+        emit("declare i32 @spacebound_builtin_hash_code(ptr)")
+        emit("declare i32 @spacebound_builtin_compare_to(ptr, ptr)")
+        emit("declare i32 @spacebound_builtin_is_empty(ptr)")
+        emit("declare ptr @spacebound_builtin_get_type_name(ptr)")
+        emit("declare void @spacebound_builtin_run(ptr)")
         emit("declare i32 @spacebound_is_big_endian()")
         emit("declare ptr @spacebound_object_tostring(ptr)")
         emit("declare i32 @spacebound_object_hash(ptr)")
@@ -4953,6 +4977,54 @@ struct MethodEmitter {
         return arr
     }
 
+    /// Lines that load the function a virtual call reaches, and its value.
+    /// A built-in receiver has no vtable: a JDK interface it implements can
+    /// lead here, so those calls use `builtinReceiverFunction` or trap.
+    /// `tag` is a fresh SSA name that prefixes every name used here.
+    mutating func dispatchTarget(
+        receiver: String, slot: Int, owner: String, name: String, descriptor: String, tag: String
+    ) -> (lines: [String], function: String) {
+        var lines = [
+            "  \(tag).cls = load ptr, ptr \(receiver)",
+            "  \(tag).vtf = getelementptr %spacebound_class_t, ptr \(tag).cls, i32 0, i32 3",
+            "  \(tag).vt = load ptr, ptr \(tag).vtf",
+        ]
+        let load = [
+            "  \(tag).slot = getelementptr ptr, ptr \(tag).vt, i32 \(slot)",
+            "  \(tag).fn = load ptr, ptr \(tag).slot",
+        ]
+        // No built-in class implements an interface from outside the JDK.
+        guard owner.hasPrefix("java/") || owner.hasPrefix("jdk/") || owner.hasPrefix("sun/") else {
+            return (lines + load, "\(tag).fn")
+        }
+        let label = String(tag.dropFirst())
+        lines += [
+            "  \(tag).none = icmp eq ptr \(tag).vt, null",
+            "  br i1 \(tag).none, label \(tag).builtin, label \(tag).loaded",
+            "\(label).builtin:",
+        ]
+        let builtin = builtinReceiverFunction(name: name, descriptor: descriptor)
+        if builtin != nil {
+            if name == "run" {
+                lines.append("  store i32 \(slot), ptr @spacebound_slot_run")
+            }
+            lines.append("  br label \(tag).call")
+        } else {
+            let (text, length) = stringConstant("\(owner).\(name)", prefix: ".bic")
+            lines.append(
+                "  call void @spacebound_trap_builtin_call(ptr \(receiver), ptr \(constPtr(text, length)))")
+            lines.append("  unreachable")
+        }
+        lines.append("\(label).loaded:")
+        lines += load
+        lines.append("  br label \(tag).call")
+        lines.append("\(label).call:")
+        guard let builtin else { return (lines, "\(tag).fn") }
+        lines.append(
+            "  \(tag).target = phi ptr [ \(tag).fn, \(tag).loaded ], [ @\(builtin), \(tag).builtin ]")
+        return (lines, "\(tag).target")
+    }
+
     /// Virtual or interface call through the receiver's vtable.
     mutating func emitVirtualCall(
         insn: Instruction, owner: String, name: String, descriptor: String,
@@ -5034,16 +5106,10 @@ struct MethodEmitter {
         emit("  br label \(join)")
         emit("\(String(normal.dropFirst())):")
         depth = resultDepth
-        let vt = fresh("%vt")
-        emit("  \(vt) = load ptr, ptr \(recv)")
-        let vtable = fresh("%vtable")
-        emit("  \(vtable) = getelementptr %spacebound_class_t, ptr \(vt), i32 0, i32 3")
-        let vtp = fresh("%vtp")
-        emit("  \(vtp) = load ptr, ptr \(vtable)")
-        let slotp = fresh("%slot")
-        emit("  \(slotp) = getelementptr ptr, ptr \(vtp), i32 \(slotIndex)")
-        let fn = fresh("%fn")
-        emit("  \(fn) = load ptr, ptr \(slotp)")
+        let (dispatch, fn) = dispatchTarget(
+            receiver: recv, slot: slotIndex, owner: owner, name: name, descriptor: descriptor,
+            tag: fresh("%vd"))
+        dispatch.forEach { emit($0) }
         let sig = "(\(llvmArgTypes(parsed.parameters, isStatic: false)))"
         let typed = fresh("%typed")
         emit("  \(typed) = bitcast ptr \(fn) to \(llvmReturn(parsed.returns)) \(sig)*")
@@ -12020,7 +12086,7 @@ struct MethodEmitter {
             }
             lambdaNullCheck(recv, retZero: retZero, ir: &ir)
             let result = emitLambdaVirtual(
-                slot: slot, receiver: recv, args: prepared.args, implParsed: implParsed, ir: &ir)
+                site: site, slot: slot, receiver: recv, args: prepared.args, implParsed: implParsed, ir: &ir)
             lambdaPendingReturn(retZero, ir: &ir)
             try finishLambdaReturn(
                 site: site, value: result, ir: &ir, retZero: retZero, samParsed: samParsed)
@@ -12060,20 +12126,14 @@ struct MethodEmitter {
         return (result, llvmReturn(returns))
     }
 
-    func emitLambdaVirtual(
-        slot: Int, receiver: String, args: [String], implParsed: ParsedMethodDescriptor,
+    mutating func emitLambdaVirtual(
+        site: LambdaSite, slot: Int, receiver: String, args: [String], implParsed: ParsedMethodDescriptor,
         ir: inout LambdaIR
     ) -> (String, String)? {
-        let vt = ir.fresh("%vt")
-        ir.emit("  \(vt) = load ptr, ptr \(receiver)")
-        let vtable = ir.fresh("%vtable")
-        ir.emit("  \(vtable) = getelementptr %spacebound_class_t, ptr \(vt), i32 0, i32 3")
-        let vtp = ir.fresh("%vtp")
-        ir.emit("  \(vtp) = load ptr, ptr \(vtable)")
-        let slotp = ir.fresh("%slot")
-        ir.emit("  \(slotp) = getelementptr ptr, ptr \(vtp), i32 \(slot)")
-        let fn = ir.fresh("%fn")
-        ir.emit("  \(fn) = load ptr, ptr \(slotp)")
+        let (dispatch, fn) = dispatchTarget(
+            receiver: receiver, slot: slot, owner: site.implOwner, name: site.implName,
+            descriptor: site.implDescriptor, tag: ir.fresh("%vd"))
+        dispatch.forEach { ir.emit($0) }
         let sig = "(\(llvmArgTypes(implParsed.parameters, isStatic: false)))"
         let typed = ir.fresh("%typed")
         ir.emit("  \(typed) = bitcast ptr \(fn) to \(llvmReturn(implParsed.returns)) \(sig)*")

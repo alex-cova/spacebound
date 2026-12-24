@@ -272,6 +272,16 @@ void spacebound_trap_omitted(void);
 // (e.g. Class.getGenericInterfaces past HashMap's String fast path).
 // Reaching it means unverified input; aborts naming the method.
 void spacebound_trap_unimplemented_jdk(const char *method);
+// Interface calls whose receiver is a built-in class, which has no vtable.
+extern int spacebound_slot_run;
+void spacebound_trap_builtin_call(void *recv, const char *method);
+void *spacebound_builtin_to_string(void *recv);
+int spacebound_builtin_equals(void *recv, void *other);
+int spacebound_builtin_hash_code(void *recv);
+int spacebound_builtin_compare_to(void *recv, void *other);
+int spacebound_builtin_is_empty(void *recv);
+void *spacebound_builtin_get_type_name(void *recv);
+void spacebound_builtin_run(void *recv);
 // Byte order probe for Unsafe.isBigEndian: the image has no Unsafe instance,
 // but endianness is still a platform fact the JDK initializers need.
 int spacebound_is_big_endian(void);

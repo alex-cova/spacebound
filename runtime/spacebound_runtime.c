@@ -6757,6 +6757,10 @@ void *spacebound_enum_value_of(void *class_token, void *name) {
 }
 
 void spacebound_vtable_invoke_run(void *runnable, int slot) {
+    // Thread.run() on a plain Thread runs its target on the calling thread.
+    while (runnable && *(spacebound_class_t **)runnable == &spacebound_Thread_class) {
+        runnable = ((spacebound_thread_obj_t *)runnable)->target;
+    }
     if (!runnable) {
         return;
     }
@@ -20548,9 +20552,7 @@ static int natural_compare(void *left, void *right, const char *who) {
         if (spacebound_pending) {
             return 0;
         }
-        int x = spacebound_byte_bytevalue(left);
-        int y = spacebound_byte_bytevalue(right);
-        return (x > y) - (x < y);
+        return spacebound_byte_bytevalue(left) - spacebound_byte_bytevalue(right);
     }
     if (meta == &spacebound_Short_class) {
         if (!right) {
@@ -20561,9 +20563,7 @@ static int natural_compare(void *left, void *right, const char *who) {
         if (spacebound_pending) {
             return 0;
         }
-        int x = spacebound_short_shortvalue(left);
-        int y = spacebound_short_shortvalue(right);
-        return (x > y) - (x < y);
+        return spacebound_short_shortvalue(left) - spacebound_short_shortvalue(right);
     }
     if (meta == &spacebound_Character_class) {
         if (!right) {
@@ -20656,6 +20656,71 @@ static int natural_compare(void *left, void *right, const char *who) {
     }
     spacebound_check_cast(left, "java/lang/Comparable");
     return 0;
+}
+
+// ---------------------------------------------------------------------------
+// Interface calls on built-in receivers. Built-in classes have no vtable, so
+// an interface call that finds none lands here (see emitDispatchTarget). The
+// receiver is never null. Calls without a function here trap.
+// ---------------------------------------------------------------------------
+
+int spacebound_slot_run = -1;
+
+void spacebound_trap_builtin_call(void *recv, const char *method) {
+    spacebound_class_t *meta = *(spacebound_class_t **)recv;
+    char what[512];
+    snprintf(what, sizeof(what), "%s on %s", method, meta && meta->name ? meta->name : "java/lang/Object");
+    spacebound_trap_unimplemented_jdk(what);
+}
+
+// Handlers answer for proxies; a call site that cannot reach one must not
+// answer with the Object default.
+static void reject_proxy(void *recv, const char *method) {
+    if (spacebound_object_is_dynamic_proxy(recv)) {
+        spacebound_trap_builtin_call(recv, method);
+    }
+}
+
+void *spacebound_builtin_to_string(void *recv) {
+    reject_proxy(recv, "java/lang/Object.toString");
+    return spacebound_default_tostring(recv);
+}
+
+int spacebound_builtin_equals(void *recv, void *other) {
+    reject_proxy(recv, "java/lang/Object.equals");
+    return spacebound_object_equals(recv, other);
+}
+
+int spacebound_builtin_hash_code(void *recv) {
+    reject_proxy(recv, "java/lang/Object.hashCode");
+    return spacebound_object_hash(recv);
+}
+
+int spacebound_builtin_compare_to(void *recv, void *other) {
+    reject_proxy(recv, "java/lang/Comparable.compareTo");
+    return natural_compare(recv, other, "this");
+}
+
+int spacebound_builtin_is_empty(void *recv) {
+    spacebound_class_t *meta = *(spacebound_class_t **)recv;
+    if (meta != &spacebound_String_class && meta != &spacebound_StringBuilder_class) {
+        spacebound_trap_builtin_call(recv, "isEmpty");
+    }
+    return spacebound_cs_length(recv) == 0;
+}
+
+void *spacebound_builtin_get_type_name(void *recv) {
+    if (*(spacebound_class_t **)recv != &spacebound_Class_class) {
+        spacebound_trap_builtin_call(recv, "java/lang/reflect/Type.getTypeName");
+    }
+    return spacebound_class_get_type_name(recv);
+}
+
+void spacebound_builtin_run(void *recv) {
+    if (*(spacebound_class_t **)recv != &spacebound_Thread_class) {
+        spacebound_trap_builtin_call(recv, "java/lang/Runnable.run");
+    }
+    spacebound_vtable_invoke_run(recv, spacebound_slot_run);
 }
 
 enum { CTS_MIN_MERGE = 32, CTS_MIN_GALLOP = 7, CTS_TMP = 256 };
