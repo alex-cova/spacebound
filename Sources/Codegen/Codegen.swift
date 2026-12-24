@@ -1116,6 +1116,7 @@ private struct ModuleGen {
         emit("declare i32 @spacebound_enum_ordinal(ptr)")
         emit("declare ptr @spacebound_enum_name(ptr)")
         emit("declare void @spacebound_enum_bind_constant(ptr, ptr, i32, ptr)")
+        emit("declare void @spacebound_enum_bind_init(ptr, ptr)")
         emit("declare ptr @spacebound_enum_constant_str(ptr, ptr)")
         emit("declare ptr @spacebound_enum_value_of(ptr, ptr)")
         emit("declare ptr @spacebound_boolean_constant(ptr)")
@@ -1717,7 +1718,11 @@ private struct ModuleGen {
         let registerFn = mangleRegister(className: classFile.thisClass)
         let meta = mangleClassMeta(className: classFile.thisClass)
         var enumConstLabels: [(label: String, len: Int, global: String, ord: Int)] = []
-        if isEnumClass(classFile.thisClass, hierarchy: context.hierarchy) {
+        let enumInit = isEnumClass(classFile.thisClass, hierarchy: context.hierarchy)
+            && context.clinits.contains(classFile.thisClass)
+        // Without a compiled `<clinit>` the constants never exist, and this
+        // module does not define their globals. The guard then traps.
+        if enumInit, methods.contains(where: { $0.method.name == "<clinit>" }) {
             let stem = mangleComponent(classFile.thisClass)
             for (constName, ord) in enumConstantFields(of: classFile) {
                 let global = mangleField(
@@ -1766,6 +1771,11 @@ private struct ModuleGen {
             )
         } else {
             emit("  call void @spacebound_register_direct_interfaces(ptr @\(meta), ptr null, i32 0)")
+        }
+        if enumInit {
+            emit(
+                "  call void @spacebound_enum_bind_init(ptr @\(meta), ptr @\(mangleGuard(className: classFile.thisClass)))"
+            )
         }
         for entry in enumConstLabels {
             emit(

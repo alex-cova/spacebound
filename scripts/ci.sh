@@ -37,6 +37,7 @@ gate check-phase9.sh
 gate check-reflection.sh
 gate check-fwprobe.sh
 gate check-v9.sh
+gate check-enums.sh
 gate check-streams.sh
 
 echo "==> summary"
