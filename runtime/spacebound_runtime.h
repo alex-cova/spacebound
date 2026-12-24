@@ -13,8 +13,11 @@
 extern _Thread_local int spacebound_pending;
 
 // Class metadata: name, superclass link, vtable. Every compiled class
-// emits one; builtin JDK stand-ins live in the runtime.
+// emits one; builtin JDK stand-ins live in the runtime. It is also the
+// java.lang.Class object, so it starts with an object header (always
+// spacebound_Class_class) and any code that takes an Object can take it.
 typedef struct spacebound_class {
+    struct spacebound_class *cls;
     const char *name;
     struct spacebound_class *super;
     void **vtable;

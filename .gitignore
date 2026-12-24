@@ -9,6 +9,7 @@ fixtures/fwprobe/build/
 fixtures/v9probe/build/
 fixtures/gc/build/
 fixtures/enums/build/
+fixtures/classes/build/
 fixtures/phase9/build/
 fixtures/streams/build/
 

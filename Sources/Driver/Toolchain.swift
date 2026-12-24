@@ -12,8 +12,9 @@ public enum Toolchain {
     /// 3: reflection bundles. 4: bundles carry class modifiers and nest hosts.
     /// 5: bundles carry runtime annotation rows. 6: stream hooks take vtable
     /// slots. 7: class metadata carries a reference map and modules register
-    /// their static roots for the garbage collector.
-    public static let runtimeABIVersion = 7
+    /// their static roots for the garbage collector. 8: class metadata starts
+    /// with an object header, because it is also the java.lang.Class object.
+    public static let runtimeABIVersion = 8
 }
 
 /// Complete toolchain description reported by `spacebound version` and
