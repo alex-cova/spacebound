@@ -41,6 +41,7 @@ gate check-gc.sh
 gate check-enums.sh
 gate check-classes.sh
 gate check-streams.sh
+gate check-spring.sh
 
 echo "==> summary"
 # ${a[@]+...}: macOS bash 3.2 treats an empty array as unset under set -u.
