@@ -220,6 +220,11 @@ private func buildExecutable(_ request: BuildRequest) throws {
             if isRuntimeOwnedClass(ref.className) {
                 return true
             }
+            if isReplacedStreamBody(
+                className: ref.className, name: ref.name, descriptor: ref.descriptor)
+            {
+                return true
+            }
             // JDK helpers lowered to loud traps (see emitUnimplementedJDKTrap):
             // their bodies never run, so scanning them would only pull
             // initializers and classes the image never needs.

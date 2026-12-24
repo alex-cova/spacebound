@@ -295,12 +295,31 @@ public func computeReachability(
         }
     }
 
+    /// Keep what a runtime hook calls behind the bytecode's back.
+    func noteHookEdges(owner: String, name: String, descriptor: String) {
+        let edges = runtimeHookEdges(owner: owner, name: name, descriptor: descriptor)
+        for site in edges.sites where externalOwnerSites || hierarchy.isLoaded(site.receiverRoot) {
+            recordSite(site)
+        }
+        for ref in edges.calls {
+            ensureLoaded(ref.className)
+            guard case .found(let definingClass, let method) = hierarchy.method(
+                in: ref.className, name: ref.name, descriptor: ref.descriptor, kind: .special),
+                method.code != nil
+            else { continue }
+            if ref.name == "<init>" { noteInitialized(ref.className) }
+            enqueue(MethodRef(
+                className: definingClass, name: ref.name, descriptor: ref.descriptor))
+        }
+    }
+
     func scan(_ ref: MethodRef) {
         guard let classFile = classes[ref.className] else { return }
         guard let method = classFile.methods.first(where: {
             $0.name == ref.name && $0.descriptor == ref.descriptor
         }) else { return }
         guard let code = method.code else { return }
+        noteHookEdges(owner: ref.className, name: ref.name, descriptor: ref.descriptor)
         if let skipBody, skipBody(ref, method) { return }
         for insn in code.instructions {
             switch (insn.opcode, insn.operand) {
@@ -318,12 +337,8 @@ public func computeReachability(
                 {
                     continue
                 }
-                if let synthetic = hookDispatchSite(
-                    owner: target.owner, name: target.name, descriptor: target.descriptor),
-                    externalOwnerSites || hierarchy.isLoaded(synthetic.receiverRoot)
-                {
-                    recordSite(synthetic)
-                }
+                noteHookEdges(
+                    owner: target.owner, name: target.name, descriptor: target.descriptor)
                 if insn.opcode == .invokestatic, target.owner == "java/lang/Enum",
                     target.name == "valueOf"
                 {
@@ -370,6 +385,8 @@ public func computeReachability(
                 {
                     continue
                 }
+                noteHookEdges(
+                    owner: target.owner, name: target.name, descriptor: target.descriptor)
                 ensureLoaded(target.owner)
                 let resolved = hierarchy.method(
                     in: target.owner, name: target.name, descriptor: target.descriptor, kind: .interface)
@@ -496,20 +513,82 @@ public func staticCallInitializes(_ className: String) -> Bool {
     !(className.hasPrefix("java/") || className.hasPrefix("jdk/") || className.hasPrefix("sun/"))
 }
 
-/// Codegen hooks that dispatch through the vtable themselves: the call in
-/// bytecode names the hook, so the dispatched method needs its own site.
-private func hookDispatchSite(owner: String, name: String, descriptor: String) -> VirtualSite? {
-    switch (owner, name, descriptor) {
-    case ("java/lang/Thread", "start", "()V"):
-        return VirtualSite(
-            receiverRoot: "java/lang/Object", name: "run", descriptor: "()V", isInterface: false)
-    case ("java/util/Objects", "equals", "(Ljava/lang/Object;Ljava/lang/Object;)Z"):
-        return VirtualSite(
-            receiverRoot: "java/lang/Object", name: "equals",
-            descriptor: "(Ljava/lang/Object;)Z", isInterface: false)
-    default:
-        return nil
+/// Wraps the elements of `Stream.toList()` in the JDK's unmodifiable list.
+public let streamListFactory = MethodRef(
+    className: "java/util/ImmutableCollections", name: "listFromTrustedArrayNullsAllowed",
+    descriptor: "([Ljava/lang/Object;)Ljava/util/List;")
+
+/// Methods a runtime hook calls itself. The bytecode names only the hook,
+/// so the vtable dispatches and the direct calls behind it need edges here.
+private struct HookEdges {
+    var sites: [VirtualSite] = []
+    var calls: [MethodRef] = []
+
+    mutating func interface(_ root: String, _ name: String, _ descriptor: String) {
+        sites.append(VirtualSite(
+            receiverRoot: root, name: name, descriptor: descriptor, isInterface: true))
     }
+
+    mutating func object(_ name: String, _ descriptor: String) {
+        sites.append(VirtualSite(
+            receiverRoot: "java/lang/Object", name: name, descriptor: descriptor,
+            isInterface: false))
+    }
+
+    mutating func container(_ className: String) {
+        calls.append(MethodRef(className: className, name: "<init>", descriptor: "()V"))
+        calls.append(MethodRef(
+            className: className, name: "add", descriptor: "(Ljava/lang/Object;)Z"))
+    }
+}
+
+private func runtimeHookEdges(owner: String, name: String, descriptor: String) -> HookEdges {
+    var edges = HookEdges()
+    switch (owner, name) {
+    case ("java/lang/Thread", "start") where descriptor == "()V":
+        edges.object("run", "()V")
+    case ("java/util/Objects", "equals")
+    where descriptor == "(Ljava/lang/Object;Ljava/lang/Object;)Z":
+        edges.object("equals", "(Ljava/lang/Object;)Z")
+    case ("java/util/Collection", "stream"):
+        edges.interface("java/util/Collection", "iterator", "()Ljava/util/Iterator;")
+        edges.interface("java/util/Iterator", "hasNext", "()Z")
+        edges.interface("java/util/Iterator", "next", "()Ljava/lang/Object;")
+    case ("java/util/stream/Stream", "filter"), ("java/util/stream/Stream", "anyMatch"),
+        ("java/util/stream/Stream", "allMatch"):
+        edges.interface("java/util/function/Predicate", "test", "(Ljava/lang/Object;)Z")
+    case ("java/util/stream/Stream", "map"), ("java/util/stream/Stream", "flatMap"):
+        edges.interface(
+            "java/util/function/Function", "apply", "(Ljava/lang/Object;)Ljava/lang/Object;")
+    case ("java/util/stream/Stream", "sorted"):
+        edges.interface(
+            "java/util/Comparator", "compare", "(Ljava/lang/Object;Ljava/lang/Object;)I")
+    case ("java/util/stream/Stream", "forEach"):
+        edges.interface("java/util/function/Consumer", "accept", "(Ljava/lang/Object;)V")
+    case ("java/util/stream/Stream", "distinct"):
+        edges.object("equals", "(Ljava/lang/Object;)Z")
+        edges.object("hashCode", "()I")
+    case ("java/util/stream/Stream", "toList"):
+        edges.calls.append(streamListFactory)
+    case ("java/util/stream/Collectors", "toList"):
+        edges.container("java/util/ArrayList")
+    case ("java/util/stream/Collectors", "toSet"):
+        edges.container("java/util/HashSet")
+    case ("java/util/stream/Collectors", "joining"):
+        edges.object("toString", "()Ljava/lang/String;")
+    case ("java/util/stream/Collectors", "toCollection"):
+        edges.interface("java/util/function/Supplier", "get", "()Ljava/lang/Object;")
+        edges.interface("java/util/Collection", "add", "(Ljava/lang/Object;)Z")
+    case ("java/util/stream/Collector", "of"):
+        edges.interface("java/util/function/Supplier", "get", "()Ljava/lang/Object;")
+        edges.interface(
+            "java/util/function/BiConsumer", "accept", "(Ljava/lang/Object;Ljava/lang/Object;)V")
+        edges.interface(
+            "java/util/function/Function", "apply", "(Ljava/lang/Object;)Ljava/lang/Object;")
+    default:
+        break
+    }
+    return edges
 }
 
 /// Match one call site against one candidate class, enqueueing any override.
@@ -517,7 +596,11 @@ private func checkSite(
     _ site: VirtualSite, in className: String, hierarchy: ClassHierarchy,
     result: inout ReachabilityResult, queue: inout [MethodRef]
 ) {
-    let kind: InvokeKind = site.isInterface ? .interface : .virtual
+    // A class answers an interface call with whatever its superclass chain
+    // provides, even when the superclass does not implement the interface:
+    // HashMap$KeyIterator gets Iterator.hasNext from HashMap$HashIterator.
+    let kind: InvokeKind =
+        site.isInterface && hierarchy.isInterface(className) ? .interface : .virtual
     let resolved = hierarchy.method(
         in: className, name: site.name, descriptor: site.descriptor, kind: kind)
     if case .found(let definingClass, let targetMethod) = resolved, targetMethod.code != nil {
