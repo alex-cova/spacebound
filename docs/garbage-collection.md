@@ -1,0 +1,40 @@
+# Garbage collection
+
+Compiled programs free unreachable objects. The collector is part of the C runtime: [`runtime/sb_gc.h`](../runtime/sb_gc.h) holds the heap and the algorithm, and the end of [`runtime/spacebound_runtime.c`](../runtime/spacebound_runtime.c) tells it about roots and runtime tables.
+
+The [v9 contract](beta-subset-v9.md) is frozen and still says "no GC". The next freeze has to change that line.
+
+## Design
+
+- **Stop-the-world mark-sweep.** One collection runs at a time while every other Java thread is stopped. It starts when the program has allocated as much as survived the last collection, and at least 32 MB.
+- **Objects never move.** The identity hash is the address, and monitors and exception records are keyed by it.
+- **Stacks and registers are scanned conservatively.** Any word that points into an object, also into its middle, keeps it. Compiled code therefore needs no stack maps, at any optimization level. The cost is that a stale word can keep garbage for longer.
+- **Objects are scanned by type.** The compiler emits the offsets of the reference fields of each class (`gc_refs`), and each module registers its static reference fields. A class with an unknown superclass has no map and every word is scanned.
+- **Threads stop themselves.** They check a flag on method entry, on allocation, and at backward branches. A thread that blocks (monitor, `wait`, `sleep`, `join`, socket or stdin I/O) counts as stopped until it returns.
+
+There is no heap limit option. `OutOfMemoryError` handling is unchanged: running out of memory ends the process. Finalizers, `Cleaner` and `java.lang.ref` references get no support from the collector. An unreachable open file or socket is closed when it is freed.
+
+## Settings
+
+Environment variables of the compiled program:
+
+| Variable | Effect |
+|---|---|
+| `SPACEBOUND_GC=0` | Never collect |
+| `SPACEBOUND_GC_LOG=1` | One line on stderr per collection: allocated, live, pause |
+| `SPACEBOUND_GC_STRESS=N` | Collect every N allocations and overwrite freed memory, to find missed references |
+
+`System.gc()` collects at once.
+
+## Rules for runtime code
+
+Breaking one of these frees a live object or hangs a collection.
+
+1. A reference stored in `malloc` memory is invisible. Use `alloc_refs` for a buffer of references, or make the table a root in `sb_gc_mark_roots`.
+2. `spacebound_alloc` and `alloc_native` memory must start with a class pointer. Use `alloc_atomic` for memory without references.
+3. Wrap a call that can block in `sb_gc_enter_safe()` and `sb_gc_leave_safe()`, and touch no Java object in between.
+4. Never allocate, poll, or call Java code while holding a mutex that a running thread can wait for.
+5. A new field in a struct with a reference map, or a new builtin class with native resources, needs a case in `sb_gc_scan_object` or `sb_gc_release`.
+6. An object shared by the whole process and stored in a C static comes from `alloc_immortal`.
+
+`scripts/check-gc.sh` runs the collector's unit test and compares the fixtures in `fixtures/gc` with the JVM in normal and stress modes.

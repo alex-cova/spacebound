@@ -55,6 +55,7 @@ check() { # main stress...
 }
 
 check GcGraph 1000 97
+check GcArrays 1000 13
 check GcRuntime 1000 97
 check GcThreads 1000 97
 check GcSockets 1000 7

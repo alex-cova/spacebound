@@ -17,6 +17,7 @@ swift build -c release
 - **Strings** — `String` (UTF-16 semantics over UTF-8 storage), `invokedynamic` concatenation, `StringBuilder`, `String.format` subset.
 - **Arrays** — single- and reference-type arrays with bounds, null, and store checks.
 - **Exceptions** — `try`/`catch`/`finally`, `throw`, implicit throws (`NullPointerException`, `ArithmeticException`, …) with JVM-accurate messages and stack traces.
+- **Garbage collection** — stop-the-world mark-sweep, cycles included; see [`docs/garbage-collection.md`](docs/garbage-collection.md).
 - **Precompiled libraries** — `spacebound lib` produces a static archive plus metadata (`.sbmeta`); apps link against it without recompiling it. Libraries chain.
 - **Build cache and parallelism** — `--cache-dir` keyed on module text plus toolchain versions, up to `-j` parallel Clang jobs.
 - **Selected OpenJDK bytecode** — admit real JDK classes (e.g. `java.util.ArrayList`) from a pinned JDK's `java.base.jmod` and compile them with the same pipeline.
@@ -125,7 +126,7 @@ JAR / .class files
 
 ## Supported subset
 
-Working today: `int`/`long`/`float`/`double` arithmetic (wrapping, `/ by zero` → `ArithmeticException`), locals, branches, loops, `tableswitch`/`lookupswitch`, cross-class static calls, static fields with lazy `<clinit>` guards, objects, strings, arrays, exceptions, lambdas via `LambdaMetafactory.metafactory`, `multianewarray`, and `typeSwitch` lowering. Threads (`start`/`join`, TLS identity, worker-throw containment, interruption, `wait`/`notify`), `synchronized` blocks and methods over reentrant runtime monitors, `AtomicInteger`/`AtomicLong`/`AtomicReference` CAS, records (including record patterns in `switch`), sealed classes, thread-safe `String.intern`, and loopback TCP (`ServerSocket`/`Socket`) also work; see the expansion evidence under [`docs/audit/beta/`](docs/audit/beta/). No GC: allocation never frees.
+Working today: `int`/`long`/`float`/`double` arithmetic (wrapping, `/ by zero` → `ArithmeticException`), locals, branches, loops, `tableswitch`/`lookupswitch`, cross-class static calls, static fields with lazy `<clinit>` guards, objects, strings, arrays, exceptions, lambdas via `LambdaMetafactory.metafactory`, `multianewarray`, and `typeSwitch` lowering. Threads (`start`/`join`, TLS identity, worker-throw containment, interruption, `wait`/`notify`), `synchronized` blocks and methods over reentrant runtime monitors, `AtomicInteger`/`AtomicLong`/`AtomicReference` CAS, records (including record patterns in `switch`), sealed classes, thread-safe `String.intern`, and loopback TCP (`ServerSocket`/`Socket`) also work; see the expansion evidence under [`docs/audit/beta/`](docs/audit/beta/). Unreachable objects are freed by a [garbage collector](docs/garbage-collection.md).
 
 Closed-image reflection works with `--reflection=full`. Members the image has no metadata for (modules, resources, generic signatures, …) abort at run time naming the method.
 
@@ -145,7 +146,7 @@ Sources/
   Library/     .sbmeta archive format
   Cache/       compilation cache, object cache, SHA-256
 runtime/       C runtime linked into every binary
-fixtures/      Java parity fixtures (phase4–phase9, reflection, fwprobe, v9probe, features, jdk)
+fixtures/      Java parity fixtures (phase4–phase9, reflection, fwprobe, v9probe, gc, features, jdk)
 scripts/       check-*.sh parity scripts + ci.sh
 docs/          milestone findings, roadmaps, scope ledger
 Tests/         Swift test suites mirroring Sources/
@@ -165,6 +166,7 @@ scripts/check-phase9.sh    # admitted OpenJDK classes (needs jmods)
 scripts/check-reflection.sh # --reflection=full parity
 scripts/check-fwprobe.sh   # DI, proxy, and annotation patterns
 scripts/check-v9.sh        # the probes behind the v9 contract
+scripts/check-gc.sh        # collector unit test, fixtures under forced collection
 ```
 
 Parity scripts compile each fixture with both `java` and Spacebound and diff stdout, stderr, and exit status byte-for-byte. A few cases check a native-only expectation instead, where the contract documents a divergence.
@@ -173,6 +175,7 @@ Parity scripts compile each fixture with both `java` and Spacebound and diff std
 
 ## Docs
 
+- [`docs/garbage-collection.md`](docs/garbage-collection.md) — how the collector works, its settings, and rules for runtime code
 - [`docs/beta-subset-v9.md`](docs/beta-subset-v9.md) — frozen Beta contract and acceptance probes (v9, 2026-12-23). Earlier versions, [v1](docs/beta-subset.md) through [v8](docs/beta-subset-v8.md), are kept as history; v9 carries their rows forward
 - [`docs/audit/beta/`](docs/audit/beta/) — Beta readiness audit and evidence
 
