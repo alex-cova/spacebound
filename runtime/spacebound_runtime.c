@@ -58,68 +58,71 @@ typedef struct reg {
 
 static reg_t *registry = NULL;
 
+// Every class is itself a java.lang.Class object, so it starts with that class.
+#define CLASS_HEADER &spacebound_Class_class
+
 // Object first (others link to it).
-spacebound_class_t spacebound_Object_class = {"java/lang/Object", NULL, NULL, 0};
-spacebound_class_t spacebound_Cloneable_class = {"java/lang/Cloneable", &spacebound_Object_class, NULL, 0};
-spacebound_class_t spacebound_Serializable_class = {"java/io/Serializable", &spacebound_Object_class, NULL, 0};
-spacebound_class_t spacebound_String_class = {"java/lang/String", &spacebound_Object_class, NULL, 0};
-spacebound_class_t spacebound_StringBuilder_class = {"java/lang/StringBuilder", &spacebound_Object_class, NULL, 0};
-spacebound_class_t spacebound_Thread_class = {"java/lang/Thread", &spacebound_Object_class, NULL, 0};
-spacebound_class_t spacebound_StackWalker_class = {"java/lang/StackWalker", &spacebound_Object_class, NULL, 0};
-spacebound_class_t spacebound_Optional_class = {"java/util/Optional", &spacebound_Object_class, NULL, 0};
-spacebound_class_t spacebound_Stream_class = {"java/util/stream/Stream", &spacebound_Object_class, NULL, 0};
-spacebound_class_t spacebound_Number_class = {"java/lang/Number", &spacebound_Object_class, NULL, 0};
-spacebound_class_t spacebound_Integer_class = {"java/lang/Integer", &spacebound_Number_class, NULL, 0};
-spacebound_class_t spacebound_Long_class = {"java/lang/Long", &spacebound_Number_class, NULL, 0};
-spacebound_class_t spacebound_Byte_class = {"java/lang/Byte", &spacebound_Number_class, NULL, 0};
-spacebound_class_t spacebound_Short_class = {"java/lang/Short", &spacebound_Number_class, NULL, 0};
-spacebound_class_t spacebound_Character_class = {"java/lang/Character", &spacebound_Object_class, NULL, 0};
-spacebound_class_t spacebound_Float_class = {"java/lang/Float", &spacebound_Number_class, NULL, 0};
-spacebound_class_t spacebound_Double_class = {"java/lang/Double", &spacebound_Number_class, NULL, 0};
-spacebound_class_t spacebound_Class_class = {"java/lang/Class", &spacebound_Object_class, NULL, 0};
-spacebound_class_t spacebound_Void_class = {"java/lang/Void", &spacebound_Object_class, NULL, 0};
-spacebound_class_t spacebound_List_class = {"java/util/List", &spacebound_Object_class, NULL, 0};
-spacebound_class_t spacebound_Set_class = {"java/util/Set", &spacebound_Object_class, NULL, 0};
-spacebound_class_t spacebound_Map_class = {"java/util/Map", &spacebound_Object_class, NULL, 0};
+spacebound_class_t spacebound_Object_class = {CLASS_HEADER, "java/lang/Object", NULL, NULL, 0};
+spacebound_class_t spacebound_Cloneable_class = {CLASS_HEADER, "java/lang/Cloneable", &spacebound_Object_class, NULL, 0};
+spacebound_class_t spacebound_Serializable_class = {CLASS_HEADER, "java/io/Serializable", &spacebound_Object_class, NULL, 0};
+spacebound_class_t spacebound_String_class = {CLASS_HEADER, "java/lang/String", &spacebound_Object_class, NULL, 0};
+spacebound_class_t spacebound_StringBuilder_class = {CLASS_HEADER, "java/lang/StringBuilder", &spacebound_Object_class, NULL, 0};
+spacebound_class_t spacebound_Thread_class = {CLASS_HEADER, "java/lang/Thread", &spacebound_Object_class, NULL, 0};
+spacebound_class_t spacebound_StackWalker_class = {CLASS_HEADER, "java/lang/StackWalker", &spacebound_Object_class, NULL, 0};
+spacebound_class_t spacebound_Optional_class = {CLASS_HEADER, "java/util/Optional", &spacebound_Object_class, NULL, 0};
+spacebound_class_t spacebound_Stream_class = {CLASS_HEADER, "java/util/stream/Stream", &spacebound_Object_class, NULL, 0};
+spacebound_class_t spacebound_Number_class = {CLASS_HEADER, "java/lang/Number", &spacebound_Object_class, NULL, 0};
+spacebound_class_t spacebound_Integer_class = {CLASS_HEADER, "java/lang/Integer", &spacebound_Number_class, NULL, 0};
+spacebound_class_t spacebound_Long_class = {CLASS_HEADER, "java/lang/Long", &spacebound_Number_class, NULL, 0};
+spacebound_class_t spacebound_Byte_class = {CLASS_HEADER, "java/lang/Byte", &spacebound_Number_class, NULL, 0};
+spacebound_class_t spacebound_Short_class = {CLASS_HEADER, "java/lang/Short", &spacebound_Number_class, NULL, 0};
+spacebound_class_t spacebound_Character_class = {CLASS_HEADER, "java/lang/Character", &spacebound_Object_class, NULL, 0};
+spacebound_class_t spacebound_Float_class = {CLASS_HEADER, "java/lang/Float", &spacebound_Number_class, NULL, 0};
+spacebound_class_t spacebound_Double_class = {CLASS_HEADER, "java/lang/Double", &spacebound_Number_class, NULL, 0};
+spacebound_class_t spacebound_Class_class = {CLASS_HEADER, "java/lang/Class", &spacebound_Object_class, NULL, 0};
+spacebound_class_t spacebound_Void_class = {CLASS_HEADER, "java/lang/Void", &spacebound_Object_class, NULL, 0};
+spacebound_class_t spacebound_List_class = {CLASS_HEADER, "java/util/List", &spacebound_Object_class, NULL, 0};
+spacebound_class_t spacebound_Set_class = {CLASS_HEADER, "java/util/Set", &spacebound_Object_class, NULL, 0};
+spacebound_class_t spacebound_Map_class = {CLASS_HEADER, "java/util/Map", &spacebound_Object_class, NULL, 0};
 spacebound_class_t spacebound_LoggingLevel_class = {
-    "java/util/logging/Level", &spacebound_Object_class, NULL, 0};
-spacebound_class_t spacebound_Locale_class = {"java/util/Locale", &spacebound_Object_class, NULL, 0};
-spacebound_class_t spacebound_ClassNotFoundException_class = {"java/lang/ClassNotFoundException",
+    CLASS_HEADER, "java/util/logging/Level", &spacebound_Object_class, NULL, 0};
+spacebound_class_t spacebound_Locale_class = {CLASS_HEADER, "java/util/Locale", &spacebound_Object_class, NULL, 0};
+spacebound_class_t spacebound_ClassNotFoundException_class = {CLASS_HEADER, "java/lang/ClassNotFoundException",
                                                           &spacebound_Exception_class, NULL, 0};
-spacebound_class_t spacebound_Method_class = {"java/lang/reflect/Method", &spacebound_Object_class, NULL, 0};
-spacebound_class_t spacebound_Field_class = {"java/lang/reflect/Field", &spacebound_Object_class, NULL, 0};
+spacebound_class_t spacebound_Method_class = {CLASS_HEADER, "java/lang/reflect/Method", &spacebound_Object_class, NULL, 0};
+spacebound_class_t spacebound_Field_class = {CLASS_HEADER, "java/lang/reflect/Field", &spacebound_Object_class, NULL, 0};
 spacebound_class_t spacebound_Constructor_class = {
-    "java/lang/reflect/Constructor", &spacebound_Object_class, NULL, 0};
+    CLASS_HEADER, "java/lang/reflect/Constructor", &spacebound_Object_class, NULL, 0};
 spacebound_class_t spacebound_Annotation_class = {
-    "java/lang/annotation/Annotation", &spacebound_Object_class, NULL, 0};
+    CLASS_HEADER, "java/lang/annotation/Annotation", &spacebound_Object_class, NULL, 0};
 spacebound_class_t spacebound_GenericDeclaration_class = {
-    "java/lang/reflect/GenericDeclaration", &spacebound_Object_class, NULL, 0};
-spacebound_class_t spacebound_Type_class = {"java/lang/reflect/Type", &spacebound_Object_class, NULL, 0};
-spacebound_class_t spacebound_TypeVariable_class = {"java/lang/reflect/TypeVariable", &spacebound_Object_class, NULL, 0};
-spacebound_class_t spacebound_CharSequence_class = {"java/lang/CharSequence", &spacebound_Object_class, NULL, 0};
-spacebound_class_t spacebound_Comparable_class = {"java/lang/Comparable", &spacebound_Object_class, NULL, 0};
-spacebound_class_t spacebound_Enum_class = {"java/lang/Enum", &spacebound_Object_class, NULL, 0};
+    CLASS_HEADER, "java/lang/reflect/GenericDeclaration", &spacebound_Object_class, NULL, 0};
+spacebound_class_t spacebound_Type_class = {CLASS_HEADER, "java/lang/reflect/Type", &spacebound_Object_class, NULL, 0};
+spacebound_class_t spacebound_TypeVariable_class = {CLASS_HEADER, "java/lang/reflect/TypeVariable", &spacebound_Object_class, NULL, 0};
+spacebound_class_t spacebound_CharSequence_class = {CLASS_HEADER, "java/lang/CharSequence", &spacebound_Object_class, NULL, 0};
+spacebound_class_t spacebound_Comparable_class = {CLASS_HEADER, "java/lang/Comparable", &spacebound_Object_class, NULL, 0};
+spacebound_class_t spacebound_Enum_class = {CLASS_HEADER, "java/lang/Enum", &spacebound_Object_class, NULL, 0};
 spacebound_class_t spacebound_TimeUnit_class = {
-    "java/util/concurrent/TimeUnit", &spacebound_Enum_class, NULL, 0};
+    CLASS_HEADER, "java/util/concurrent/TimeUnit", &spacebound_Enum_class, NULL, 0};
 spacebound_class_t spacebound_FormatStyle_class = {
-    "java/time/format/FormatStyle", &spacebound_Enum_class, NULL, 0};
+    CLASS_HEADER, "java/time/format/FormatStyle", &spacebound_Enum_class, NULL, 0};
 spacebound_class_t spacebound_ChronoUnit_class = {
-    "java/time/temporal/ChronoUnit", &spacebound_Enum_class, NULL, 0};
+    CLASS_HEADER, "java/time/temporal/ChronoUnit", &spacebound_Enum_class, NULL, 0};
 spacebound_class_t spacebound_AccessFlag_class = {
-    "java/lang/reflect/AccessFlag", &spacebound_Enum_class, NULL, 0};
+    CLASS_HEADER, "java/lang/reflect/AccessFlag", &spacebound_Enum_class, NULL, 0};
 spacebound_class_t spacebound_StackWalker_Option_class = {
-    "java/lang/StackWalker$Option", &spacebound_Enum_class, NULL, 0};
+    CLASS_HEADER, "java/lang/StackWalker$Option", &spacebound_Enum_class, NULL, 0};
 spacebound_class_t spacebound_Locale_Category_class = {
-    "java/util/Locale$Category", &spacebound_Enum_class, NULL, 0};
-spacebound_class_t spacebound_Boolean_class = {"java/lang/Boolean", &spacebound_Object_class, NULL, 0};
+    CLASS_HEADER, "java/util/Locale$Category", &spacebound_Enum_class, NULL, 0};
+spacebound_class_t spacebound_Boolean_class = {CLASS_HEADER, "java/lang/Boolean", &spacebound_Object_class, NULL, 0};
 spacebound_class_t spacebound_Log_class = {
-    "org/apache/commons/logging/Log", &spacebound_Object_class, NULL, 0};
+    CLASS_HEADER, "org/apache/commons/logging/Log", &spacebound_Object_class, NULL, 0};
 spacebound_class_t spacebound_Collector_class = {
-    "java/util/stream/Collector", &spacebound_Object_class, NULL, 0};
+    CLASS_HEADER, "java/util/stream/Collector", &spacebound_Object_class, NULL, 0};
 spacebound_class_t spacebound_Collector_Characteristics_class = {
-    "java/util/stream/Collector$Characteristics", &spacebound_Enum_class, NULL, 0};
+    CLASS_HEADER, "java/util/stream/Collector$Characteristics", &spacebound_Enum_class, NULL, 0};
 spacebound_class_t spacebound_DynamicProxy_class = {
-    "spacebound/internal/DynamicProxy", &spacebound_Object_class, NULL, 0};
+    CLASS_HEADER, "spacebound/internal/DynamicProxy", &spacebound_Object_class, NULL, 0};
 
 typedef struct {
     spacebound_class_t *cls;
@@ -174,68 +177,68 @@ static spacebound_class_t spacebound_BufferedReader_class;
 static spacebound_class_t spacebound_InetSocketAddress_class;
 static spacebound_class_t spacebound_ServerSocket_class;
 static spacebound_class_t spacebound_Socket_class;
-spacebound_class_t spacebound_Throwable_class = {"java/lang/Throwable", &spacebound_Object_class, NULL, 0};
-spacebound_class_t spacebound_Exception_class = {"java/lang/Exception", &spacebound_Throwable_class, NULL, 0};
-spacebound_class_t spacebound_RuntimeException_class = {"java/lang/RuntimeException", &spacebound_Exception_class, NULL, 0};
-spacebound_class_t spacebound_MatchException_class = {"java/lang/MatchException", &spacebound_RuntimeException_class, NULL, 0};
-spacebound_class_t spacebound_NoSuchElementException_class = {"java/util/NoSuchElementException", &spacebound_RuntimeException_class, NULL, 0};
-spacebound_class_t spacebound_IOException_class = {"java/io/IOException", &spacebound_Exception_class, NULL, 0};
-spacebound_class_t spacebound_InterruptedException_class = {"java/lang/InterruptedException", &spacebound_Exception_class,
+spacebound_class_t spacebound_Throwable_class = {CLASS_HEADER, "java/lang/Throwable", &spacebound_Object_class, NULL, 0};
+spacebound_class_t spacebound_Exception_class = {CLASS_HEADER, "java/lang/Exception", &spacebound_Throwable_class, NULL, 0};
+spacebound_class_t spacebound_RuntimeException_class = {CLASS_HEADER, "java/lang/RuntimeException", &spacebound_Exception_class, NULL, 0};
+spacebound_class_t spacebound_MatchException_class = {CLASS_HEADER, "java/lang/MatchException", &spacebound_RuntimeException_class, NULL, 0};
+spacebound_class_t spacebound_NoSuchElementException_class = {CLASS_HEADER, "java/util/NoSuchElementException", &spacebound_RuntimeException_class, NULL, 0};
+spacebound_class_t spacebound_IOException_class = {CLASS_HEADER, "java/io/IOException", &spacebound_Exception_class, NULL, 0};
+spacebound_class_t spacebound_InterruptedException_class = {CLASS_HEADER, "java/lang/InterruptedException", &spacebound_Exception_class,
                                                         NULL, 0};
-spacebound_class_t spacebound_SocketTimeoutException_class = {"java/net/SocketTimeoutException", &spacebound_IOException_class,
+spacebound_class_t spacebound_SocketTimeoutException_class = {CLASS_HEADER, "java/net/SocketTimeoutException", &spacebound_IOException_class,
                                                           NULL, 0};
-spacebound_class_t spacebound_SocketException_class = {"java/net/SocketException", &spacebound_IOException_class, NULL, 0};
-spacebound_class_t spacebound_BindException_class = {"java/net/BindException", &spacebound_SocketException_class, NULL, 0};
-spacebound_class_t spacebound_ConnectException_class = {"java/net/ConnectException", &spacebound_SocketException_class, NULL, 0};
-spacebound_class_t spacebound_UnknownHostException_class = {"java/net/UnknownHostException", &spacebound_IOException_class,
+spacebound_class_t spacebound_SocketException_class = {CLASS_HEADER, "java/net/SocketException", &spacebound_IOException_class, NULL, 0};
+spacebound_class_t spacebound_BindException_class = {CLASS_HEADER, "java/net/BindException", &spacebound_SocketException_class, NULL, 0};
+spacebound_class_t spacebound_ConnectException_class = {CLASS_HEADER, "java/net/ConnectException", &spacebound_SocketException_class, NULL, 0};
+spacebound_class_t spacebound_UnknownHostException_class = {CLASS_HEADER, "java/net/UnknownHostException", &spacebound_IOException_class,
                                                           NULL, 0};
-spacebound_class_t spacebound_ArithmeticException_class = {"java/lang/ArithmeticException", &spacebound_RuntimeException_class, NULL, 0};
-spacebound_class_t spacebound_NullPointerException_class = {"java/lang/NullPointerException", &spacebound_RuntimeException_class, NULL, 0};
-spacebound_class_t spacebound_IndexOutOfBoundsException_class = {"java/lang/IndexOutOfBoundsException", &spacebound_RuntimeException_class, NULL, 0};
-spacebound_class_t spacebound_ArrayIndexOutOfBoundsException_class = {"java/lang/ArrayIndexOutOfBoundsException", &spacebound_IndexOutOfBoundsException_class, NULL, 0};
-spacebound_class_t spacebound_StringIndexOutOfBoundsException_class = {"java/lang/StringIndexOutOfBoundsException", &spacebound_IndexOutOfBoundsException_class, NULL, 0};
-spacebound_class_t spacebound_NegativeArraySizeException_class = {"java/lang/NegativeArraySizeException", &spacebound_RuntimeException_class, NULL, 0};
-spacebound_class_t spacebound_ClassCastException_class = {"java/lang/ClassCastException", &spacebound_RuntimeException_class, NULL, 0};
-spacebound_class_t spacebound_ArrayStoreException_class = {"java/lang/ArrayStoreException", &spacebound_RuntimeException_class, NULL, 0};
-spacebound_class_t spacebound_IllegalArgumentException_class = {"java/lang/IllegalArgumentException", &spacebound_RuntimeException_class, NULL, 0};
-spacebound_class_t spacebound_UnsupportedOperationException_class = {"java/lang/UnsupportedOperationException", &spacebound_RuntimeException_class, NULL, 0};
-spacebound_class_t spacebound_PatternSyntaxException_class = {"java/util/regex/PatternSyntaxException", &spacebound_IllegalArgumentException_class, NULL, 0};
-spacebound_class_t spacebound_UnsupportedEncodingException_class = {"java/io/UnsupportedEncodingException", &spacebound_IOException_class, NULL, 0};
-spacebound_class_t spacebound_Runtime_class = {"java/lang/Runtime", &spacebound_Object_class, NULL, 0};
-spacebound_class_t spacebound_NumberFormatException_class = {"java/lang/NumberFormatException", &spacebound_IllegalArgumentException_class, NULL, 0};
-spacebound_class_t spacebound_IllegalStateException_class = {"java/lang/IllegalStateException", &spacebound_RuntimeException_class, NULL, 0};
-spacebound_class_t spacebound_IllegalMonitorStateException_class = {"java/lang/IllegalMonitorStateException",
+spacebound_class_t spacebound_ArithmeticException_class = {CLASS_HEADER, "java/lang/ArithmeticException", &spacebound_RuntimeException_class, NULL, 0};
+spacebound_class_t spacebound_NullPointerException_class = {CLASS_HEADER, "java/lang/NullPointerException", &spacebound_RuntimeException_class, NULL, 0};
+spacebound_class_t spacebound_IndexOutOfBoundsException_class = {CLASS_HEADER, "java/lang/IndexOutOfBoundsException", &spacebound_RuntimeException_class, NULL, 0};
+spacebound_class_t spacebound_ArrayIndexOutOfBoundsException_class = {CLASS_HEADER, "java/lang/ArrayIndexOutOfBoundsException", &spacebound_IndexOutOfBoundsException_class, NULL, 0};
+spacebound_class_t spacebound_StringIndexOutOfBoundsException_class = {CLASS_HEADER, "java/lang/StringIndexOutOfBoundsException", &spacebound_IndexOutOfBoundsException_class, NULL, 0};
+spacebound_class_t spacebound_NegativeArraySizeException_class = {CLASS_HEADER, "java/lang/NegativeArraySizeException", &spacebound_RuntimeException_class, NULL, 0};
+spacebound_class_t spacebound_ClassCastException_class = {CLASS_HEADER, "java/lang/ClassCastException", &spacebound_RuntimeException_class, NULL, 0};
+spacebound_class_t spacebound_ArrayStoreException_class = {CLASS_HEADER, "java/lang/ArrayStoreException", &spacebound_RuntimeException_class, NULL, 0};
+spacebound_class_t spacebound_IllegalArgumentException_class = {CLASS_HEADER, "java/lang/IllegalArgumentException", &spacebound_RuntimeException_class, NULL, 0};
+spacebound_class_t spacebound_UnsupportedOperationException_class = {CLASS_HEADER, "java/lang/UnsupportedOperationException", &spacebound_RuntimeException_class, NULL, 0};
+spacebound_class_t spacebound_PatternSyntaxException_class = {CLASS_HEADER, "java/util/regex/PatternSyntaxException", &spacebound_IllegalArgumentException_class, NULL, 0};
+spacebound_class_t spacebound_UnsupportedEncodingException_class = {CLASS_HEADER, "java/io/UnsupportedEncodingException", &spacebound_IOException_class, NULL, 0};
+spacebound_class_t spacebound_Runtime_class = {CLASS_HEADER, "java/lang/Runtime", &spacebound_Object_class, NULL, 0};
+spacebound_class_t spacebound_NumberFormatException_class = {CLASS_HEADER, "java/lang/NumberFormatException", &spacebound_IllegalArgumentException_class, NULL, 0};
+spacebound_class_t spacebound_IllegalStateException_class = {CLASS_HEADER, "java/lang/IllegalStateException", &spacebound_RuntimeException_class, NULL, 0};
+spacebound_class_t spacebound_IllegalMonitorStateException_class = {CLASS_HEADER, "java/lang/IllegalMonitorStateException",
                                                               &spacebound_RuntimeException_class, NULL, 0};
-spacebound_class_t spacebound_Error_class = {"java/lang/Error", &spacebound_Throwable_class, NULL, 0};
-spacebound_class_t spacebound_AssertionError_class = {"java/lang/AssertionError", &spacebound_Error_class, NULL, 0};
-spacebound_class_t spacebound_VirtualMachineError_class = {"java/lang/VirtualMachineError", &spacebound_Error_class, NULL, 0};
-spacebound_class_t spacebound_InternalError_class = {"java/lang/InternalError", &spacebound_VirtualMachineError_class, NULL, 0};
-spacebound_class_t spacebound_OutOfMemoryError_class = {"java/lang/OutOfMemoryError", &spacebound_VirtualMachineError_class, NULL, 0};
-spacebound_class_t spacebound_StackOverflowError_class = {"java/lang/StackOverflowError", &spacebound_VirtualMachineError_class, NULL, 0};
-spacebound_class_t spacebound_LinkageError_class = {"java/lang/LinkageError", &spacebound_Error_class, NULL, 0};
-spacebound_class_t spacebound_ExceptionInInitializerError_class = {"java/lang/ExceptionInInitializerError",
+spacebound_class_t spacebound_Error_class = {CLASS_HEADER, "java/lang/Error", &spacebound_Throwable_class, NULL, 0};
+spacebound_class_t spacebound_AssertionError_class = {CLASS_HEADER, "java/lang/AssertionError", &spacebound_Error_class, NULL, 0};
+spacebound_class_t spacebound_VirtualMachineError_class = {CLASS_HEADER, "java/lang/VirtualMachineError", &spacebound_Error_class, NULL, 0};
+spacebound_class_t spacebound_InternalError_class = {CLASS_HEADER, "java/lang/InternalError", &spacebound_VirtualMachineError_class, NULL, 0};
+spacebound_class_t spacebound_OutOfMemoryError_class = {CLASS_HEADER, "java/lang/OutOfMemoryError", &spacebound_VirtualMachineError_class, NULL, 0};
+spacebound_class_t spacebound_StackOverflowError_class = {CLASS_HEADER, "java/lang/StackOverflowError", &spacebound_VirtualMachineError_class, NULL, 0};
+spacebound_class_t spacebound_LinkageError_class = {CLASS_HEADER, "java/lang/LinkageError", &spacebound_Error_class, NULL, 0};
+spacebound_class_t spacebound_ExceptionInInitializerError_class = {CLASS_HEADER, "java/lang/ExceptionInInitializerError",
                                                                &spacebound_LinkageError_class, NULL, 0};
-spacebound_class_t spacebound_ReflectiveOperationException_class = {"java/lang/ReflectiveOperationException",
+spacebound_class_t spacebound_ReflectiveOperationException_class = {CLASS_HEADER, "java/lang/ReflectiveOperationException",
                                                                     &spacebound_Exception_class, NULL, 0};
-spacebound_class_t spacebound_InvocationTargetException_class = {"java/lang/reflect/InvocationTargetException",
+spacebound_class_t spacebound_InvocationTargetException_class = {CLASS_HEADER, "java/lang/reflect/InvocationTargetException",
                                                                  &spacebound_ReflectiveOperationException_class,
                                                                  NULL, 0};
-spacebound_class_t spacebound_NoSuchMethodException_class = {"java/lang/NoSuchMethodException",
+spacebound_class_t spacebound_NoSuchMethodException_class = {CLASS_HEADER, "java/lang/NoSuchMethodException",
                                                              &spacebound_ReflectiveOperationException_class,
                                                              NULL, 0};
-spacebound_class_t spacebound_NoSuchFieldException_class = {"java/lang/NoSuchFieldException",
+spacebound_class_t spacebound_NoSuchFieldException_class = {CLASS_HEADER, "java/lang/NoSuchFieldException",
                                                             &spacebound_ReflectiveOperationException_class,
                                                             NULL, 0};
-spacebound_class_t spacebound_InstantiationException_class = {"java/lang/InstantiationException",
+spacebound_class_t spacebound_InstantiationException_class = {CLASS_HEADER, "java/lang/InstantiationException",
                                                               &spacebound_ReflectiveOperationException_class,
                                                               NULL, 0};
-spacebound_class_t spacebound_TypeNotPresentException_class = {"java/lang/TypeNotPresentException",
+spacebound_class_t spacebound_TypeNotPresentException_class = {CLASS_HEADER, "java/lang/TypeNotPresentException",
                                                                &spacebound_RuntimeException_class,
                                                                NULL, 0};
-spacebound_class_t spacebound_IllegalAccessException_class = {"java/lang/IllegalAccessException",
+spacebound_class_t spacebound_IllegalAccessException_class = {CLASS_HEADER, "java/lang/IllegalAccessException",
                                                               &spacebound_ReflectiveOperationException_class,
                                                               NULL, 0};
-spacebound_class_t spacebound_NoClassDefFoundError_class = {"java/lang/NoClassDefFoundError", &spacebound_LinkageError_class,
+spacebound_class_t spacebound_NoClassDefFoundError_class = {CLASS_HEADER, "java/lang/NoClassDefFoundError", &spacebound_LinkageError_class,
                                                         NULL, 0};
 
 static void register_builtin(spacebound_class_t *cls) {
@@ -359,8 +362,13 @@ __attribute__((constructor)) static void register_builtins(void) {
                                           "java/lang/Comparable"};
     static const char *enum_ifaces[] = {"java/lang/Comparable", "java/io/Serializable", "java/lang/constant/Constable"};
     static const char *number_ifaces[] = {"java/io/Serializable"};
+    static const char *class_ifaces[] = {
+        "java/io/Serializable", "java/lang/reflect/GenericDeclaration", "java/lang/reflect/Type",
+        "java/lang/reflect/AnnotatedElement", "java/lang/invoke/TypeDescriptor$OfField",
+        "java/lang/invoke/TypeDescriptor", "java/lang/constant/Constable"};
     static const char *box_ifaces[] = {"java/io/Serializable", "java/lang/Comparable"};
     spacebound_register_interfaces(&spacebound_String_class, string_ifaces, 3);
+    spacebound_register_interfaces(&spacebound_Class_class, class_ifaces, 7);
     spacebound_register_interfaces(&spacebound_StringBuilder_class, builder_ifaces, 4);
     spacebound_register_interfaces(&spacebound_Enum_class, enum_ifaces, 3);
     spacebound_register_interfaces(&spacebound_Number_class, number_ifaces, 1);
@@ -392,8 +400,8 @@ static spacebound_class_t *lookup(const char *name) {
 }
 
 // Interface names registered with the class metadata. The class struct
-// itself stays {name, super, vtable, vtable_len}; interfaces are a side
-// table so existing field indexes do not move.
+// itself does not hold them; interfaces are a side table so existing field
+// indexes do not move.
 typedef struct iface_reg {
     spacebound_class_t *cls;
     const char **names;
@@ -1134,17 +1142,6 @@ static int is_builtin_exception_meta(spacebound_class_t *meta) {
         || meta == &spacebound_PatternSyntaxException_class;
 }
 
-static int is_class_token(void *p) {
-    if (!p) {
-        return 0;
-    }
-    spacebound_class_t *meta = (spacebound_class_t *)p;
-    if (!meta->name) {
-        return 0;
-    }
-    return lookup(meta->name) == meta;
-}
-
 static void print_dotted(const char *binary_name) {
     for (const char *p = binary_name; *p; p++) {
         fputc(*p == '/' ? '.' : *p, stderr);
@@ -1404,6 +1401,9 @@ void *spacebound_object_tostring(void *obj) {
     if (meta == &spacebound_File_class) {
         return spacebound_file_path(obj);
     }
+    if (meta == &spacebound_Class_class) {
+        return spacebound_class_to_string(obj);
+    }
     if (meta_is_throwable(meta)) {
         return spacebound_exception_tostring(obj);
     }
@@ -1531,9 +1531,9 @@ long long spacebound_thread_id(void *thread) {
 }
 
 spacebound_class_t spacebound_AppClassLoader_class = {
-    "jdk/internal/loader/ClassLoaders$AppClassLoader", &spacebound_Object_class, NULL, 0};
+    CLASS_HEADER, "jdk/internal/loader/ClassLoaders$AppClassLoader", &spacebound_Object_class, NULL, 0};
 spacebound_class_t spacebound_PlatformClassLoader_class = {
-    "jdk/internal/loader/ClassLoaders$PlatformClassLoader", &spacebound_Object_class, NULL, 0};
+    CLASS_HEADER, "jdk/internal/loader/ClassLoaders$PlatformClassLoader", &spacebound_Object_class, NULL, 0};
 
 static spacebound_obj_t spacebound_app_class_loader = {&spacebound_AppClassLoader_class};
 static spacebound_obj_t spacebound_platform_class_loader = {&spacebound_PlatformClassLoader_class};
@@ -4116,15 +4116,15 @@ void spacebound_digits_put_latin1(void *array, int index, int value) {
     ((int32_t *)ARRAY_DATA(array))[index] = value & 0xff;
 }
 
-static spacebound_class_t spacebound_prim_boolean = {"boolean", NULL, NULL, 0};
-static spacebound_class_t spacebound_prim_byte = {"byte", NULL, NULL, 0};
-static spacebound_class_t spacebound_prim_char = {"char", NULL, NULL, 0};
-static spacebound_class_t spacebound_prim_short = {"short", NULL, NULL, 0};
-static spacebound_class_t spacebound_prim_int = {"int", NULL, NULL, 0};
-static spacebound_class_t spacebound_prim_long = {"long", NULL, NULL, 0};
-static spacebound_class_t spacebound_prim_float = {"float", NULL, NULL, 0};
-static spacebound_class_t spacebound_prim_double = {"double", NULL, NULL, 0};
-static spacebound_class_t spacebound_prim_void = {"void", NULL, NULL, 0};
+static spacebound_class_t spacebound_prim_boolean = {CLASS_HEADER, "boolean", NULL, NULL, 0};
+static spacebound_class_t spacebound_prim_byte = {CLASS_HEADER, "byte", NULL, NULL, 0};
+static spacebound_class_t spacebound_prim_char = {CLASS_HEADER, "char", NULL, NULL, 0};
+static spacebound_class_t spacebound_prim_short = {CLASS_HEADER, "short", NULL, NULL, 0};
+static spacebound_class_t spacebound_prim_int = {CLASS_HEADER, "int", NULL, NULL, 0};
+static spacebound_class_t spacebound_prim_long = {CLASS_HEADER, "long", NULL, NULL, 0};
+static spacebound_class_t spacebound_prim_float = {CLASS_HEADER, "float", NULL, NULL, 0};
+static spacebound_class_t spacebound_prim_double = {CLASS_HEADER, "double", NULL, NULL, 0};
+static spacebound_class_t spacebound_prim_void = {CLASS_HEADER, "void", NULL, NULL, 0};
 
 static void register_primitives(void) {
     register_builtin(&spacebound_prim_boolean);
@@ -4240,6 +4240,7 @@ static spacebound_class_t *array_class_for(const char *elem_desc, int is_ref, in
     }
     char *stored = (char *)(c + 1);
     memcpy(stored, name, (size_t)pos + 1);
+    c->base.cls = CLASS_HEADER;
     c->base.name = stored;
     c->base.super = &spacebound_Object_class;
     c->base.vtable = NULL;
@@ -4439,13 +4440,6 @@ int spacebound_instanceof(void *obj, const char *target) {
         }
         return strcmp(a, b) == 0;
     }
-    if (strcmp(target, "java/lang/Class") == 0) {
-        return is_class_token(obj);
-    }
-    if (is_class_token(obj)) {
-        spacebound_class_t *meta = (spacebound_class_t *)obj;
-        return spacebound_is_subclass(meta->name, target);
-    }
     spacebound_class_t *meta = *(spacebound_class_t **)obj;
     if (!meta || !meta->name) {
         return 0;
@@ -4465,9 +4459,6 @@ static void dotted_binary(const char *binary, char *out, size_t outsz) {
 }
 
 static const char *cast_source_binary(void *obj) {
-    if (is_class_token(obj)) {
-        return "java/lang/Class";
-    }
     spacebound_class_t *meta = *(spacebound_class_t **)obj;
     if (meta && meta->name) {
         return meta->name;
@@ -4538,16 +4529,8 @@ static int array_store_ok(void *array, void *value) {
         char en[512];
         snprintf(en, sizeof(en), "%s", elem + 1);
         en[strcspn(en, ";")] = '\0';
-        if (strcmp(en, "java/lang/Class") == 0) {
-            ok = is_class_token(value);
-        } else if (is_class_token(value)) {
-            ok = spacebound_is_subclass(((spacebound_class_t *)value)->name, en);
-        } else {
-            // Only heap objects start with their class; a class token starts
-            // with its name, so this load must stay behind the check above.
-            spacebound_class_t *vmeta = *(spacebound_class_t **)value;
-            ok = spacebound_is_subclass((vmeta && vmeta->name) ? vmeta->name : "", en);
-        }
+        spacebound_class_t *vmeta = *(spacebound_class_t **)value;
+        ok = spacebound_is_subclass((vmeta && vmeta->name) ? vmeta->name : "", en);
     } else if (elem && elem[0] == '[') {
         // Array of arrays: the value must be an array of the component type
         // (`anewarray` of `[C` stores a `char[]` into a `char[][]`).
@@ -7117,8 +7100,8 @@ typedef struct {
     char path[512];
 } spacebound_file_t;
 
-spacebound_class_t spacebound_File_class = {"java/io/File", &spacebound_Object_class, NULL, 0};
-static spacebound_class_t spacebound_Path_class = {"java/nio/file/Path", &spacebound_Object_class, NULL, 0};
+spacebound_class_t spacebound_File_class = {CLASS_HEADER, "java/io/File", &spacebound_Object_class, NULL, 0};
+static spacebound_class_t spacebound_Path_class = {CLASS_HEADER, "java/nio/file/Path", &spacebound_Object_class, NULL, 0};
 
 void *spacebound_file_new(void) {
     static int file_ifaces_ready = 0;
@@ -7241,7 +7224,7 @@ typedef struct {
     spacebound_file_t *file;
 } spacebound_file_writer_t;
 
-static spacebound_class_t spacebound_FileWriter_class = {"java/io/FileWriter", &spacebound_Object_class, NULL, 0};
+static spacebound_class_t spacebound_FileWriter_class = {CLASS_HEADER, "java/io/FileWriter", &spacebound_Object_class, NULL, 0};
 
 void *spacebound_file_writer_new(void) {
     void *o = alloc_native(sizeof(spacebound_file_writer_t));
@@ -7270,7 +7253,7 @@ typedef struct {
     FILE *fp;
 } spacebound_file_reader_t;
 
-static spacebound_class_t spacebound_FileReader_class = {"java/io/FileReader", &spacebound_Object_class, NULL, 0};
+static spacebound_class_t spacebound_FileReader_class = {CLASS_HEADER, "java/io/FileReader", &spacebound_Object_class, NULL, 0};
 
 void *spacebound_file_reader_new(void) {
     void *o = alloc_native(sizeof(spacebound_file_reader_t));
@@ -7291,7 +7274,7 @@ typedef struct {
 } spacebound_buffered_reader_t;
 
 static spacebound_class_t spacebound_BufferedReader_class = {
-    "java/io/BufferedReader", &spacebound_Object_class, NULL, 0};
+    CLASS_HEADER, "java/io/BufferedReader", &spacebound_Object_class, NULL, 0};
 
 void *spacebound_buffered_reader_new(void) {
     void *o = spacebound_alloc(sizeof(spacebound_buffered_reader_t));
@@ -7385,7 +7368,7 @@ int spacebound_path_delete(void *path) {
     return spacebound_file_delete(path);
 }
 
-static spacebound_class_t spacebound_Charset_class = {"java/nio/charset/Charset", &spacebound_Object_class, NULL, 0};
+static spacebound_class_t spacebound_Charset_class = {CLASS_HEADER, "java/nio/charset/Charset", &spacebound_Object_class, NULL, 0};
 static spacebound_class_t *utf8_singleton;
 
 static void *utf8_charset_obj;
@@ -7409,12 +7392,12 @@ typedef struct {
     atomic_int value;
 } spacebound_atomic_int_t;
 
-static spacebound_class_t spacebound_AtomicInteger_class = {"java/util/concurrent/atomic/AtomicInteger",
+static spacebound_class_t spacebound_AtomicInteger_class = {CLASS_HEADER, "java/util/concurrent/atomic/AtomicInteger",
                                                         &spacebound_Object_class, NULL, 0};
-static spacebound_class_t spacebound_AtomicLong_class = {"java/util/concurrent/atomic/AtomicLong",
+static spacebound_class_t spacebound_AtomicLong_class = {CLASS_HEADER, "java/util/concurrent/atomic/AtomicLong",
                                                       &spacebound_Object_class, NULL, 0};
 static spacebound_class_t spacebound_AtomicReference_class = {
-    "java/util/concurrent/atomic/AtomicReference", &spacebound_Object_class, NULL, 0};
+    CLASS_HEADER, "java/util/concurrent/atomic/AtomicReference", &spacebound_Object_class, NULL, 0};
 
 void *spacebound_atomic_int_new(void) {
     void *o = spacebound_alloc(sizeof(spacebound_atomic_int_t));
@@ -7505,11 +7488,11 @@ typedef struct {
     void *pair;
 } spacebound_socket_obj_t;
 
-static spacebound_class_t spacebound_ServerSocket_class = {"java/net/ServerSocket", &spacebound_Object_class, NULL, 0};
-static spacebound_class_t spacebound_Socket_class = {"java/net/Socket", &spacebound_Object_class, NULL, 0};
+static spacebound_class_t spacebound_ServerSocket_class = {CLASS_HEADER, "java/net/ServerSocket", &spacebound_Object_class, NULL, 0};
+static spacebound_class_t spacebound_Socket_class = {CLASS_HEADER, "java/net/Socket", &spacebound_Object_class, NULL, 0};
 
-static spacebound_class_t spacebound_OutputStream_class = {"java/io/OutputStream", &spacebound_Object_class, NULL, 0};
-static spacebound_class_t spacebound_InputStream_class = {"java/io/InputStream", &spacebound_Object_class, NULL, 0};
+static spacebound_class_t spacebound_OutputStream_class = {CLASS_HEADER, "java/io/OutputStream", &spacebound_Object_class, NULL, 0};
+static spacebound_class_t spacebound_InputStream_class = {CLASS_HEADER, "java/io/InputStream", &spacebound_Object_class, NULL, 0};
 
 void *spacebound_server_socket_new(void) {
     void *o = alloc_native(sizeof(spacebound_socket_obj_t));
@@ -7740,7 +7723,7 @@ int spacebound_input_stream_read(void *in) {
 }
 
 static spacebound_class_t spacebound_InetSocketAddress_class = {
-    "java/net/InetSocketAddress", &spacebound_Object_class, NULL, 0};
+    CLASS_HEADER, "java/net/InetSocketAddress", &spacebound_Object_class, NULL, 0};
 
 void *spacebound_inet_socket_address_new(void) {
     void *o = alloc_atomic(sizeof(spacebound_inet_addr_t));
@@ -18963,8 +18946,8 @@ int spacebound_string_matches(void *sv, void *regex) {
     return end == sn;
 }
 
-spacebound_class_t spacebound_Pattern_class = {"java/util/regex/Pattern", &spacebound_Object_class, NULL, 0};
-spacebound_class_t spacebound_Matcher_class = {"java/util/regex/Matcher", &spacebound_Object_class, NULL, 0};
+spacebound_class_t spacebound_Pattern_class = {CLASS_HEADER, "java/util/regex/Pattern", &spacebound_Object_class, NULL, 0};
+spacebound_class_t spacebound_Matcher_class = {CLASS_HEADER, "java/util/regex/Matcher", &spacebound_Object_class, NULL, 0};
 
 typedef struct {
     spacebound_class_t *cls;
