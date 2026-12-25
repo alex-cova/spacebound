@@ -430,7 +430,8 @@ __attribute__((constructor)) static void register_builtins(void) {
     register_builtin_enum_tables();
     // JDK supertypes of the builtin value classes, for instanceof,
     // checkcast, and array stores.
-    static const char *string_ifaces[] = {"java/io/Serializable", "java/lang/Comparable", "java/lang/CharSequence"};
+    static const char *string_ifaces[] = {"java/io/Serializable", "java/lang/Comparable", "java/lang/CharSequence",
+                                         "java/lang/constant/Constable", "java/lang/constant/ConstantDesc"};
     static const char *builder_ifaces[] = {"java/io/Serializable", "java/lang/Appendable", "java/lang/CharSequence",
                                           "java/lang/Comparable"};
     static const char *enum_ifaces[] = {"java/lang/Comparable", "java/io/Serializable", "java/lang/constant/Constable"};
@@ -443,8 +444,25 @@ __attribute__((constructor)) static void register_builtins(void) {
         "java/lang/reflect/Member", "java/lang/reflect/GenericDeclaration", "java/lang/reflect/AnnotatedElement"};
     static const char *field_ifaces[] = {"java/lang/reflect/Member", "java/lang/reflect/AnnotatedElement"};
     static const char *annotated_ifaces[] = {"java/lang/reflect/AnnotatedElement"};
-    static const char *box_ifaces[] = {"java/io/Serializable", "java/lang/Comparable"};
-    spacebound_register_interfaces(&spacebound_String_class, string_ifaces, 3);
+    static const char *box_ifaces[] = {"java/io/Serializable", "java/lang/Comparable", "java/lang/constant/Constable",
+                                       "java/lang/constant/ConstantDesc"};
+    static const char *set_ifaces[] = {"java/util/Collection", "java/lang/Iterable"};
+    static const char *list_ifaces[] = {"java/util/SequencedCollection", "java/util/Collection", "java/lang/Iterable"};
+    static const char *type_variable_ifaces[] = {"java/lang/reflect/Type", "java/lang/reflect/AnnotatedElement"};
+    static const char *locale_ifaces[] = {"java/lang/Cloneable", "java/io/Serializable"};
+    static const char *thread_ifaces[] = {"java/lang/Runnable"};
+    static const char *matcher_ifaces[] = {"java/util/regex/MatchResult"};
+    spacebound_register_interfaces(&spacebound_TypeVariable_class, type_variable_ifaces, 2);
+    spacebound_register_interfaces(&spacebound_GenericDeclaration_class, annotated_ifaces, 1);
+    spacebound_register_interfaces(&spacebound_Locale_class, locale_ifaces, 2);
+    spacebound_register_interfaces(&spacebound_Thread_class, thread_ifaces, 1);
+    spacebound_register_interfaces(&spacebound_Matcher_class, matcher_ifaces, 1);
+    spacebound_register_interfaces(&spacebound_Throwable_class, number_ifaces, 1);
+    spacebound_register_interfaces(&spacebound_Pattern_class, number_ifaces, 1);
+    spacebound_register_interfaces(&spacebound_LoggingLevel_class, number_ifaces, 1);
+    spacebound_register_interfaces(&spacebound_Set_class, set_ifaces, 2);
+    spacebound_register_interfaces(&spacebound_List_class, list_ifaces, 3);
+    spacebound_register_interfaces(&spacebound_String_class, string_ifaces, 5);
     spacebound_register_interfaces(&spacebound_Class_class, class_ifaces, 7);
     static const char *stream_ifaces[] = {"java/util/stream/BaseStream", "java/lang/AutoCloseable"};
     static const char *iterator_ifaces[] = {"java/util/Iterator"};
@@ -464,11 +482,12 @@ __attribute__((constructor)) static void register_builtins(void) {
     spacebound_register_interfaces(&spacebound_StringBuffer_class, builder_ifaces, 4);
     spacebound_register_interfaces(&spacebound_Enum_class, enum_ifaces, 3);
     spacebound_register_interfaces(&spacebound_Number_class, number_ifaces, 1);
-    spacebound_class_t *boxes[] = {&spacebound_Integer_class, &spacebound_Long_class, &spacebound_Byte_class,
-                                 &spacebound_Short_class, &spacebound_Character_class, &spacebound_Float_class,
-                                 &spacebound_Double_class, &spacebound_Boolean_class};
+    spacebound_class_t *boxes[] = {&spacebound_Integer_class, &spacebound_Long_class,      &spacebound_Float_class,
+                                 &spacebound_Double_class,  &spacebound_Byte_class,      &spacebound_Short_class,
+                                 &spacebound_Character_class, &spacebound_Boolean_class};
     for (size_t i = 0; i < sizeof(boxes) / sizeof(boxes[0]); i++) {
-        spacebound_register_interfaces(boxes[i], box_ifaces, 2);
+        // Only the first four are constants of the class file format.
+        spacebound_register_interfaces(boxes[i], box_ifaces, i < 4 ? 4 : 3);
     }
 }
 
@@ -3486,6 +3505,7 @@ void *spacebound_string_null(void) {
     return string_of("null");
 }
 
+// The recipe ends with a zero byte and has the bytes C0 80 for a zero character.
 void *spacebound_concat(const char *recipe, void **consts, int nconsts, void **args, int nargs) {
     // First pass: measure.
     size_t total = 0;
@@ -3499,6 +3519,7 @@ void *spacebound_concat(const char *recipe, void **consts, int nconsts, void **a
             string_t *s = ci < nconsts ? consts[ci++] : NULL;
             total += s ? (size_t)s->len : 0;
         } else {
+            p += *p == '\xC0';
             total += 1;
         }
     }
@@ -3522,6 +3543,9 @@ void *spacebound_concat(const char *recipe, void **consts, int nconsts, void **a
                 memcpy(dst, s->data, (size_t)s->len);
                 dst += s->len;
             }
+        } else if (*p == '\xC0') {
+            *dst++ = '\0';
+            p++;
         } else {
             *dst++ = *p;
         }
@@ -12486,12 +12510,53 @@ static const char *signature_type_end(const char *text) {
 }
 
 // The interfaces of a class that the runtime defines, from its signature.
+// A superclass and the interfaces of the classes that are not generic and
+// extend and implement nothing generic, so they have no signature.
+static const char *builtin_supertypes(spacebound_class_t *cls) {
+    static const struct {
+        spacebound_class_t *cls;
+        const char *text;
+    } table[] = {
+        {&spacebound_Throwable_class, "Ljava/lang/Object;Ljava/io/Serializable;"},
+        {&spacebound_Number_class, "Ljava/lang/Object;Ljava/io/Serializable;"},
+        {&spacebound_LoggingLevel_class, "Ljava/lang/Object;Ljava/io/Serializable;"},
+        {&spacebound_Pattern_class, "Ljava/lang/Object;Ljava/io/Serializable;"},
+        {&spacebound_Matcher_class, "Ljava/lang/Object;Ljava/util/regex/MatchResult;"},
+        {&spacebound_Locale_class, "Ljava/lang/Object;Ljava/lang/Cloneable;Ljava/io/Serializable;"},
+        {&spacebound_Thread_class, "Ljava/lang/Object;Ljava/lang/Runnable;"},
+        {&spacebound_AccessibleObject_class, "Ljava/lang/Object;Ljava/lang/reflect/AnnotatedElement;"},
+        {&spacebound_AnnotatedType_class, "Ljava/lang/Object;Ljava/lang/reflect/AnnotatedElement;"},
+        {&spacebound_GenericDeclaration_class, "Ljava/lang/Object;Ljava/lang/reflect/AnnotatedElement;"},
+        {&spacebound_Parameter_class, "Ljava/lang/Object;Ljava/lang/reflect/AnnotatedElement;"},
+        {&spacebound_RecordComponent_class, "Ljava/lang/Object;Ljava/lang/reflect/AnnotatedElement;"},
+        {&spacebound_Executable_class,
+            "Ljava/lang/reflect/AccessibleObject;Ljava/lang/reflect/Member;Ljava/lang/reflect/GenericDeclaration;"},
+        {&spacebound_Field_class, "Ljava/lang/reflect/AccessibleObject;Ljava/lang/reflect/Member;"},
+    };
+    static spacebound_class_t *const none[] = {
+        &spacebound_Object_class, &spacebound_Annotation_class, &spacebound_Serializable_class,
+        &spacebound_Cloneable_class, &spacebound_CharSequence_class, &spacebound_Type_class,
+        &spacebound_Method_class, &spacebound_Runtime_class, &spacebound_StackWalker_class, &spacebound_Void_class,
+    };
+    for (size_t i = 0; i < sizeof(table) / sizeof(table[0]); i++) {
+        if (table[i].cls == cls) {
+            return table[i].text;
+        }
+    }
+    for (size_t i = 0; i < sizeof(none) / sizeof(none[0]); i++) {
+        if (none[i] == cls) {
+            return "Ljava/lang/Object;";
+        }
+    }
+    // No other throwable of the runtime implements an interface.
+    return spacebound_is_subclass(cls->name, "java/lang/Throwable") ? "Ljava/lang/Object;" : NULL;
+}
+
 static void *builtin_class_interfaces(spacebound_class_t *cls) {
     char what[1200];
     const char *text = class_signature(cls);
-    // These have no signature and no interfaces.
-    if (!text && (cls == &spacebound_Object_class || cls == &spacebound_Annotation_class)) {
-        text = "Ljava/lang/Object;";
+    if (!text) {
+        text = builtin_supertypes(cls);
     }
     if (!text) {
         // A closure or a proxy, or a class whose interfaces are not known.
@@ -17417,6 +17482,14 @@ enum {
     RX_CAPEND, RX_LINEEND, RX_ZEND, RX_PROP, RX_G
 };
 
+// One \p{...} or \P{...}: general categories as bits, or a test of its own.
+typedef struct rx_property {
+    uint32_t categories;
+    int (*test)(int ch);
+    int negated;
+    struct rx_property *next;
+} rx_property;
+
 typedef struct rx_node {
     int kind;
     int a;
@@ -17431,6 +17504,7 @@ typedef struct rx_node {
     int uchar;
     int *lo;
     int *hi;
+    rx_property *properties;
     struct rx_node *x;
     struct rx_node *y;
     struct rx_node *next;
@@ -17495,6 +17569,11 @@ static void rx_free(rx_node *n) {
     rx_free(n->next);
     free(n->lo);
     free(n->hi);
+    while (n->properties) {
+        rx_property *next = n->properties->next;
+        free(n->properties);
+        n->properties = next;
+    }
     free(n);
 }
 
@@ -17640,29 +17719,57 @@ static void rx_class_escape(rx_parse *ps, rx_node *cls, int e) {
 }
 
 static rx_node *rx_parse_alt(rx_parse *ps, int in_group);
-static int rx_prop_id(const char *name);
+static int rx_parse_property(rx_parse *ps, rx_node *node, int negated);
 static int rx_hex_value(int ch);
 
-static rx_node *rx_parse_class(rx_parse *ps) {
-    int start = ps->i - 1;
+static rx_node *rx_parse_class(rx_parse *ps);
+
+// The next character, with both halves of a surrogate pair.
+static int rx_take_point(rx_parse *ps) {
+    int high = rx_take(ps);
+    int low = rx_peek(ps);
+    if (high >= 0xD800 && high <= 0xDBFF && low >= 0xDC00 && low <= 0xDFFF) {
+        rx_take(ps);
+        return 0x10000 + ((high - 0xD800) << 10) + (low - 0xDC00);
+    }
+    return high;
+}
+
+// Everything up to the closing bracket, which stays. Classes in the class are
+// the list `y`, and what follows && is `x`.
+static rx_node *rx_parse_class_items(rx_parse *ps, int start) {
     rx_node *cls = rx_new(RX_CLASS);
     rx_note_flags(ps, cls);
-    int neg = 0;
-    rx_skip_comments(ps);
-    if (rx_peek(ps) == '^') {
-        neg = 1;
-        rx_take(ps);
-    }
     int first = 1;
     while (ps->i < ps->n && (rx_peek(ps) != ']' || first)) {
         rx_skip_comments(ps);
         if (!(ps->i < ps->n && (rx_peek(ps) != ']' || first))) {
             break;
         }
-        first = 0;
-        int a = rx_take(ps);
+        int a = rx_take_point(ps);
         if (a < 0) {
             break;
+        }
+        if (a == '&' && rx_peek(ps) == '&') {
+            rx_take(ps);
+            if (rx_peek(ps) == ']') {
+                break;
+            }
+            if (first) {
+                continue;
+            }
+            cls->x = rx_parse_class_items(ps, start);
+            break;
+        }
+        first = 0;
+        if (a == '[') {
+            rx_node *nested = rx_parse_class(ps);
+            nested->next = cls->y;
+            cls->y = nested;
+            if (ps->failed) {
+                return cls;
+            }
+            continue;
         }
         if (a == '\\') {
             if (ps->i >= ps->n) {
@@ -17676,39 +17783,9 @@ static rx_node *rx_parse_class(rx_parse *ps) {
                 continue;
             }
             if (a == 'p' || a == 'P') {
-                char name[32];
-                int nn = 0;
-                if (rx_peek(ps) == '{') {
-                    rx_take(ps);
-                    while (ps->i < ps->n && rx_peek(ps) != '}') {
-                        int ch = rx_take(ps);
-                        if (nn < 31) {
-                            name[nn++] = (char)ch;
-                        }
-                    }
-                    if (rx_peek(ps) == '}') {
-                        rx_take(ps);
-                    }
-                } else if (ps->i < ps->n) {
-                    name[nn++] = (char)rx_take(ps);
-                }
-                name[nn] = 0;
-                int id = rx_prop_id(name);
-                if (!id) {
-                    char msg[80];
-                    snprintf(msg, sizeof(msg), "Unknown character property name {%s}", name);
-                    rx_fail(ps, msg, ps->i - 1);
+                if (!rx_parse_property(ps, cls, a == 'P')) {
                     return cls;
                 }
-                int bit = id == 1 ? 64 : id == 2 ? 128 : id == 3 ? 256 : id == 4 ? 512
-                    : id == 5 ? 1024 : id == 6 ? 2048 : 4096;
-                if (a == 'P') {
-                    // Negated properties inside a class are uncommon; reject by
-                    // leaving the class unmatched rather than inventing a union.
-                    rx_fail(ps, "Unknown character property name", ps->i - 1);
-                    return cls;
-                }
-                cls->b |= bit;
                 continue;
             }
             if (a == 'x' || a == '0') {
@@ -17755,9 +17832,9 @@ static rx_node *rx_parse_class(rx_parse *ps) {
                 continue;
             }
         }
-        if (rx_peek(ps) == '-' && ps->i + 1 < ps->n && ps->p[ps->i + 1] != ']') {
+        if (rx_peek(ps) == '-' && ps->i + 1 < ps->n && ps->p[ps->i + 1] != ']' && ps->p[ps->i + 1] != '[') {
             rx_take(ps);
-            int b = rx_take(ps);
+            int b = rx_take_point(ps);
             if (b == '\\') {
                 if (ps->i >= ps->n) {
                     rx_fail(ps, "Unclosed character class", start);
@@ -17777,10 +17854,23 @@ static rx_node *rx_parse_class(rx_parse *ps) {
     rx_skip_comments(ps);
     if (rx_peek(ps) != ']') {
         rx_fail(ps, "Unclosed character class", start);
-        return cls;
     }
-    rx_take(ps);
-    cls->a = neg;
+    return cls;
+}
+
+static rx_node *rx_parse_class(rx_parse *ps) {
+    int start = ps->i - 1;
+    int negated = 0;
+    rx_skip_comments(ps);
+    if (rx_peek(ps) == '^') {
+        negated = 1;
+        rx_take(ps);
+    }
+    rx_node *cls = rx_parse_class_items(ps, start);
+    if (!ps->failed) {
+        rx_take(ps);
+    }
+    cls->a = negated;
     return cls;
 }
 
@@ -17799,22 +17889,210 @@ static int rx_parse_number(rx_parse *ps, int *out) {
     return 1;
 }
 
-static int rx_prop_id(const char *name) {
-    if (strcmp(name, "L") == 0 || strcmp(name, "IsL") == 0 || strcmp(name, "Letter") == 0) return 1;
-    if (strcmp(name, "Lu") == 0 || strcmp(name, "IsLu") == 0) return 2;
-    if (strcmp(name, "Ll") == 0 || strcmp(name, "IsLl") == 0) return 3;
-    if (strcmp(name, "Lt") == 0 || strcmp(name, "IsLt") == 0) return 4;
-    if (strcmp(name, "Nd") == 0 || strcmp(name, "IsNd") == 0 || strcmp(name, "Digit") == 0) return 5;
-    if (strcmp(name, "Alpha") == 0 || strcmp(name, "IsAlpha") == 0 || strcmp(name, "Alphabetic") == 0) return 6;
-    if (strcmp(name, "ASCII") == 0 || strcmp(name, "IsASCII") == 0) return 7;
-    return 0;
-}
-
 static int rx_hex_value(int ch) {
     if (ch >= '0' && ch <= '9') return ch - '0';
     if (ch >= 'a' && ch <= 'f') return ch - 'a' + 10;
     if (ch >= 'A' && ch <= 'F') return ch - 'A' + 10;
     return -1;
+}
+
+// The bits of the general categories, numbered as by Character.getType.
+#define RX_LETTERS (1u << 1 | 1u << 2 | 1u << 3 | 1u << 4 | 1u << 5)
+#define RX_CASED (1u << 1 | 1u << 2 | 1u << 3)
+#define RX_PUNCTUATION (1u << 20 | 1u << 21 | 1u << 22 | 1u << 23 | 1u << 24 | 1u << 29 | 1u << 30)
+#define RX_SEPARATORS (1u << 12 | 1u << 13 | 1u << 14)
+
+static int rx_alpha_hit(int ch);
+static int rx_uword(int ch);
+static int rx_uspace(int ch);
+
+static int rx_ascii(int ch) { return ch < 0x80; }
+static int rx_latin1(int ch) { return ch < 0x100; }
+static int rx_any(int ch) { (void)ch; return 1; }
+static int rx_posix_upper(int ch) { return ch >= 'A' && ch <= 'Z'; }
+static int rx_posix_lower(int ch) { return ch >= 'a' && ch <= 'z'; }
+static int rx_posix_alpha(int ch) { return rx_posix_upper(ch) || rx_posix_lower(ch); }
+static int rx_posix_digit(int ch) { return ch >= '0' && ch <= '9'; }
+static int rx_posix_alnum(int ch) { return rx_posix_alpha(ch) || rx_posix_digit(ch); }
+static int rx_posix_graph(int ch) { return ch > ' ' && ch < 0x7F; }
+static int rx_posix_print(int ch) { return ch >= ' ' && ch < 0x7F; }
+static int rx_posix_punct(int ch) { return rx_posix_graph(ch) && !rx_posix_alnum(ch); }
+static int rx_posix_blank(int ch) { return ch == ' ' || ch == '\t'; }
+static int rx_posix_cntrl(int ch) { return ch < ' ' || ch == 0x7F; }
+static int rx_posix_space(int ch) { return ch == ' ' || (ch >= '\t' && ch <= '\r'); }
+static int rx_posix_xdigit(int ch) { return rx_hex_value(ch) >= 0; }
+static int rx_unicode_alnum(int ch) { return rx_alpha_hit(ch) || spacebound_character_is_digit(ch); }
+static int rx_unicode_blank(int ch) { return ch == '\t' || spacebound_character_get_type(ch) == 12; }
+static int rx_unicode_graph(int ch) {
+    return !((RX_SEPARATORS | 1u << 15 | 1u << 19 | 1u) >> spacebound_character_get_type(ch) & 1);
+}
+static int rx_unicode_print(int ch) {
+    return (rx_unicode_graph(ch) || rx_unicode_blank(ch)) && spacebound_character_get_type(ch) != 15;
+}
+static int rx_unicode_xdigit(int ch) {
+    return spacebound_character_is_digit(ch) || rx_posix_xdigit(ch) || (ch >= 0xFF10 && ch <= 0xFF19)
+        || (ch >= 0xFF21 && ch <= 0xFF26) || (ch >= 0xFF41 && ch <= 0xFF46);
+}
+static int rx_any_case(int ch) {
+    return spacebound_character_is_upper(ch) || spacebound_character_is_lower(ch) || spacebound_character_is_title(ch);
+}
+static int rx_join_control(int ch) { return ch == 0x200C || ch == 0x200D; }
+static int rx_noncharacter(int ch) { return (ch & 0xFFFE) == 0xFFFE || (ch >= 0xFDD0 && ch <= 0xFDEF); }
+
+typedef struct {
+    const char *name;
+    uint32_t categories;
+    int (*test)(int ch);
+} rx_property_row;
+
+static const rx_property_row *rx_property_named(const rx_property_row *rows, size_t count, const char *name,
+    int ignore_case) {
+    for (size_t i = 0; i < count; i++) {
+        if ((ignore_case ? strcasecmp(rows[i].name, name) : strcmp(rows[i].name, name)) == 0) {
+            return &rows[i];
+        }
+    }
+    return NULL;
+}
+
+// The names of java.util.regex.CharPredicates, without scripts, blocks and
+// emoji.
+static int rx_find_property(rx_parse *ps, const char *name, rx_property *found) {
+    static const rx_property_row general[] = {
+        {"Cn", 1u, NULL}, {"Lu", 1u << 1, NULL}, {"Ll", 1u << 2, NULL}, {"Lt", 1u << 3, NULL},
+        {"Lm", 1u << 4, NULL}, {"Lo", 1u << 5, NULL}, {"Mn", 1u << 6, NULL}, {"Me", 1u << 7, NULL},
+        {"Mc", 1u << 8, NULL}, {"Nd", 1u << 9, NULL}, {"Nl", 1u << 10, NULL}, {"No", 1u << 11, NULL},
+        {"Zs", 1u << 12, NULL}, {"Zl", 1u << 13, NULL}, {"Zp", 1u << 14, NULL}, {"Cc", 1u << 15, NULL},
+        {"Cf", 1u << 16, NULL}, {"Co", 1u << 18, NULL}, {"Cs", 1u << 19, NULL}, {"Pd", 1u << 20, NULL},
+        {"Ps", 1u << 21, NULL}, {"Pe", 1u << 22, NULL}, {"Pc", 1u << 23, NULL}, {"Po", 1u << 24, NULL},
+        {"Sm", 1u << 25, NULL}, {"Sc", 1u << 26, NULL}, {"Sk", 1u << 27, NULL}, {"So", 1u << 28, NULL},
+        {"Pi", 1u << 29, NULL}, {"Pf", 1u << 30, NULL}, {"L", RX_LETTERS, NULL},
+        {"M", 1u << 6 | 1u << 7 | 1u << 8, NULL}, {"N", 1u << 9 | 1u << 10 | 1u << 11, NULL},
+        {"Z", RX_SEPARATORS, NULL}, {"C", 1u << 15 | 1u << 16 | 1u << 18 | 1u << 19 | 1u, NULL},
+        {"P", RX_PUNCTUATION, NULL}, {"S", 1u << 25 | 1u << 26 | 1u << 27 | 1u << 28, NULL},
+        {"LC", RX_CASED, NULL}, {"LD", RX_LETTERS | 1u << 9, NULL}, {"L1", 0, rx_latin1}, {"all", 0, rx_any},
+        {"ASCII", 0, rx_ascii}, {"Alnum", 0, rx_posix_alnum}, {"Alpha", 0, rx_posix_alpha},
+        {"Blank", 0, rx_posix_blank}, {"Cntrl", 0, rx_posix_cntrl}, {"Digit", 0, rx_posix_digit},
+        {"Graph", 0, rx_posix_graph}, {"Lower", 0, rx_posix_lower}, {"Print", 0, rx_posix_print},
+        {"Punct", 0, rx_posix_punct}, {"Space", 0, rx_posix_space}, {"Upper", 0, rx_posix_upper},
+        {"XDigit", 0, rx_posix_xdigit}, {"javaLowerCase", 0, spacebound_character_is_lower},
+        {"javaUpperCase", 0, spacebound_character_is_upper}, {"javaAlphabetic", 0, rx_alpha_hit},
+        {"javaTitleCase", 0, spacebound_character_is_title}, {"javaDigit", 0, spacebound_character_is_digit},
+        {"javaDefined", 0, spacebound_character_is_defined}, {"javaLetter", 0, spacebound_character_is_letter},
+        {"javaLetterOrDigit", 0, spacebound_character_is_letter_or_digit},
+        {"javaSpaceChar", 0, spacebound_character_is_space_char},
+        {"javaWhitespace", 0, spacebound_character_is_whitespace},
+        {"javaISOControl", 0, spacebound_character_is_iso_control},
+    };
+    // With UNICODE_CHARACTER_CLASS, in place of the names above.
+    static const rx_property_row posix[] = {
+        {"Alpha", 0, rx_alpha_hit}, {"Lower", 0, spacebound_character_is_lower},
+        {"Upper", 0, spacebound_character_is_upper}, {"Space", 0, rx_uspace}, {"Punct", RX_PUNCTUATION, NULL},
+        {"XDigit", 0, rx_unicode_xdigit}, {"Alnum", 0, rx_unicode_alnum}, {"Cntrl", 1u << 15, NULL},
+        {"Digit", 0, spacebound_character_is_digit}, {"Blank", 0, rx_unicode_blank},
+        {"Graph", 0, rx_unicode_graph}, {"Print", 0, rx_unicode_print},
+    };
+    // After "Is", in any case.
+    static const rx_property_row binary[] = {
+        {"Alphabetic", 0, rx_alpha_hit}, {"Letter", 0, spacebound_character_is_letter},
+        {"Lowercase", 0, spacebound_character_is_lower}, {"Uppercase", 0, spacebound_character_is_upper},
+        {"Titlecase", 0, spacebound_character_is_title}, {"White_Space", 0, rx_uspace},
+        {"WhiteSpace", 0, rx_uspace}, {"Control", 1u << 15, NULL}, {"Punctuation", RX_PUNCTUATION, NULL},
+        {"Hex_Digit", 0, rx_unicode_xdigit}, {"HexDigit", 0, rx_unicode_xdigit},
+        {"Assigned", 0, spacebound_character_is_defined}, {"Noncharacter_Code_Point", 0, rx_noncharacter},
+        {"NoncharacterCodePoint", 0, rx_noncharacter}, {"Digit", 0, spacebound_character_is_digit},
+        {"Alnum", 0, rx_unicode_alnum}, {"Blank", 0, rx_unicode_blank}, {"Graph", 0, rx_unicode_graph},
+        {"Print", 0, rx_unicode_print}, {"Word", 0, rx_uword}, {"Join_Control", 0, rx_join_control},
+        {"JoinControl", 0, rx_join_control},
+    };
+#define RX_ROWS(rows) rows, sizeof(rows) / sizeof(rows[0])
+    const rx_property_row *row = NULL;
+    const char *value = strchr(name, '=');
+    if (value) {
+        size_t key = (size_t)(value - name);
+        if ((key == 2 && strncasecmp(name, "gc", key) == 0)
+            || (key == 16 && strncasecmp(name, "general_category", key) == 0)) {
+            row = rx_property_named(RX_ROWS(general), value + 1, 0);
+        }
+    } else if (strncmp(name, "Is", 2) == 0) {
+        row = rx_property_named(RX_ROWS(binary), name + 2, 1);
+        if (!row) {
+            row = rx_property_named(RX_ROWS(general), name + 2, 0);
+        }
+    } else {
+        row = ps->uchar ? rx_property_named(RX_ROWS(posix), name, 1) : NULL;
+        if (!row) {
+            row = rx_property_named(RX_ROWS(general), name, 0);
+        }
+    }
+#undef RX_ROWS
+    if (!row) {
+        return 0;
+    }
+    found->categories = row->categories;
+    found->test = row->test;
+    if (ps->fold) {
+        // Upper, lower and title case are then one.
+        int (*test)(int) = row->test;
+        if (row->categories && (row->categories & ~RX_CASED) == 0) {
+            found->categories = RX_CASED;
+        } else if (test == rx_posix_upper || test == rx_posix_lower) {
+            found->test = rx_posix_alpha;
+        } else if (test == spacebound_character_is_upper || test == spacebound_character_is_lower
+            || test == spacebound_character_is_title) {
+            found->test = rx_any_case;
+        }
+    }
+    return 1;
+}
+
+// Reads what follows \p or \P and adds it to the node.
+static int rx_parse_property(rx_parse *ps, rx_node *node, int negated) {
+    char name[64];
+    int length = 0;
+    int start = ps->i - 1;
+    if (rx_peek(ps) == '{') {
+        rx_take(ps);
+        while (ps->i < ps->n && rx_peek(ps) != '}') {
+            int ch = rx_take(ps);
+            if (length < (int)sizeof(name) - 1) {
+                name[length++] = (char)ch;
+            }
+        }
+        if (rx_peek(ps) != '}') {
+            rx_fail(ps, "Unclosed character family", start);
+            return 0;
+        }
+        rx_take(ps);
+    } else if (ps->i < ps->n) {
+        name[length++] = (char)rx_take(ps);
+    }
+    name[length] = 0;
+    rx_property *property = calloc(1, sizeof(rx_property));
+    if (!property) {
+        fprintf(stderr, "spacebound: out of memory\n");
+        exit(1);
+    }
+    property->negated = negated;
+    property->next = node->properties;
+    node->properties = property;
+    if (!rx_find_property(ps, name, property)) {
+        char msg[96];
+        snprintf(msg, sizeof(msg), "Unknown character property name {%s}", name);
+        rx_fail(ps, msg, ps->i - 1);
+        return 0;
+    }
+    return 1;
+}
+
+static int rx_has_property(const rx_node *node, int ch) {
+    for (const rx_property *p = node->properties; p; p = p->next) {
+        int hit = p->test ? p->test(ch) != 0 : (int)(p->categories >> spacebound_character_get_type(ch) & 1);
+        if (hit != p->negated) {
+            return 1;
+        }
+    }
+    return 0;
 }
 
 static rx_node *rx_parse_atom(rx_parse *ps) {
@@ -18141,37 +18419,9 @@ static rx_node *rx_parse_atom(rx_parse *ps) {
             return rx_new(RX_G);
         }
         if (e == 'p' || e == 'P') {
-            char name[32];
-            int nn = 0;
-            int prop_at = ps->i - 1;
-            if (rx_peek(ps) == '{') {
-                rx_take(ps);
-                while (ps->i < ps->n && rx_peek(ps) != '}') {
-                    int ch = rx_take(ps);
-                    if (nn < 31) {
-                        name[nn++] = (char)ch;
-                    }
-                }
-                if (rx_peek(ps) != '}') {
-                    rx_fail(ps, "Unclosed character family", prop_at);
-                    return rx_new(RX_SEQ);
-                }
-                rx_take(ps);
-            } else if (ps->i < ps->n) {
-                name[nn++] = (char)rx_take(ps);
-            }
-            name[nn] = 0;
-            int id = rx_prop_id(name);
-            if (!id) {
-                char msg[80];
-                snprintf(msg, sizeof(msg), "Unknown character property name {%s}", name);
-                rx_fail(ps, msg, ps->i - 1);
-                return rx_new(RX_SEQ);
-            }
             rx_node *prop = rx_new(RX_PROP);
             rx_note_flags(ps, prop);
-            prop->a = id;
-            prop->b = e == 'P';
+            rx_parse_property(ps, prop, e == 'P');
             return prop;
         }
         if (e == 'x') {
@@ -18592,25 +18842,7 @@ static int rx_class_has(rx_node *n, int ch, int fold) {
     if (!hit && (n->b & 32) && !rx_uword(ch)) {
         hit = 1;
     }
-    if (!hit && (n->b & 64) && spacebound_character_is_letter(ch)) {
-        hit = 1;
-    }
-    if (!hit && (n->b & 128) && spacebound_character_is_upper(ch)) {
-        hit = 1;
-    }
-    if (!hit && (n->b & 256) && spacebound_character_is_lower(ch)) {
-        hit = 1;
-    }
-    if (!hit && (n->b & 512) && spacebound_character_is_title(ch)) {
-        hit = 1;
-    }
-    if (!hit && (n->b & 1024) && spacebound_character_is_digit(ch)) {
-        hit = 1;
-    }
-    if (!hit && (n->b & 2048) && rx_alpha_hit(ch)) {
-        hit = 1;
-    }
-    if (!hit && (n->b & 4096) && ch >= 0 && ch <= 0x7F) {
+    if (!hit && rx_has_property(n, ch)) {
         hit = 1;
     }
     if (!hit && fold && !n->unicode && ch < 128) {
@@ -18619,10 +18851,32 @@ static int rx_class_has(rx_node *n, int ch, int fold) {
         int up = spacebound_character_upper(ch);
         hit = rx_in_range(n, up) || rx_in_range(n, spacebound_character_lower(up));
     }
+    for (rx_node *nested = n->y; !hit && nested; nested = nested->next) {
+        hit = rx_class_has(nested, ch, nested->fold);
+    }
+    if (hit && n->x) {
+        hit = rx_class_has(n->x, ch, n->x->fold);
+    }
     return n->a ? !hit : hit;
 }
 
 static int rx_match_rep(rx_run *rx, rx_node *node, int at, int count);
+
+// The character at an index, and how many units of UTF-16 it takes: 0 at the
+// end of the input.
+static int rx_point_at(const rx_run *rx, int at, int *width) {
+    if (at >= rx->n) {
+        *width = 0;
+        return -1;
+    }
+    int high = rx->in[at];
+    if (high >= 0xD800 && high <= 0xDBFF && at + 1 < rx->n && rx->in[at + 1] >= 0xDC00 && rx->in[at + 1] <= 0xDFFF) {
+        *width = 2;
+        return 0x10000 + ((high - 0xD800) << 10) + (rx->in[at + 1] - 0xDC00);
+    }
+    *width = 1;
+    return high;
+}
 
 static int rx_match_one(rx_run *rx, rx_node *node, int at, int *end) {
     if (++rx->steps > 2000000) {
@@ -18643,46 +18897,24 @@ static int rx_match_one(rx_run *rx, rx_node *node, int at, int *end) {
         *end = at + 1;
         return 1;
     }
-    case RX_ANY:
-        if (at >= rx->n) {
+    case RX_ANY: {
+        int width = 0;
+        int ch = rx_point_at(rx, at, &width);
+        if (!width || (!node->dotall && (node->unix ? ch == '\n' : rx_line_term(ch)))) {
             return 0;
         }
-        if (!node->dotall) {
-            int ch = rx->in[at];
-            int blocked = node->unix ? ch == '\n' : rx_line_term(ch);
-            if (blocked) {
-                return 0;
-            }
-        }
-        *end = at + 1;
+        *end = at + width;
         return 1;
-    case RX_CLASS:
-        if (node->b) {
-            int cp = 0;
-            int width = 0;
-            if (at >= rx->n) {
-                return 0;
-            }
-            int hi = rx->in[at];
-            if (hi >= 0xD800 && hi <= 0xDBFF && at + 1 < rx->n
-                && rx->in[at + 1] >= 0xDC00 && rx->in[at + 1] <= 0xDFFF) {
-                cp = 0x10000 + ((hi - 0xD800) << 10) + (rx->in[at + 1] - 0xDC00);
-                width = 2;
-            } else {
-                cp = hi;
-                width = 1;
-            }
-            if (!rx_class_has(node, cp, node->fold)) {
-                return 0;
-            }
-            *end = at + width;
-            return 1;
-        }
-        if (at >= rx->n || !rx_class_has(node, rx->in[at], node->fold)) {
+    }
+    case RX_CLASS: {
+        int width = 0;
+        int ch = rx_point_at(rx, at, &width);
+        if (!width || !rx_class_has(node, ch, node->fold)) {
             return 0;
         }
-        *end = at + 1;
+        *end = at + width;
         return 1;
+    }
     case RX_BOL:
         if (at != 0 && !(node->multi && at < rx->n && rx_after_term(rx->in, rx->n, at, node->unix))) {
             return 0;
@@ -18729,28 +18961,9 @@ static int rx_match_one(rx_run *rx, rx_node *node, int at, int *end) {
         *end = at;
         return 1;
     case RX_PROP: {
-        if (at >= rx->n) {
-            return 0;
-        }
-        int cp = rx->in[at];
-        int width = 1;
-        if (cp >= 0xD800 && cp <= 0xDBFF && at + 1 < rx->n
-            && rx->in[at + 1] >= 0xDC00 && rx->in[at + 1] <= 0xDFFF) {
-            cp = 0x10000 + ((cp - 0xD800) << 10) + (rx->in[at + 1] - 0xDC00);
-            width = 2;
-        }
-        int hit = 0;
-        if (node->a == 1) hit = spacebound_character_is_letter(cp);
-        else if (node->a == 2) hit = spacebound_character_is_upper(cp);
-        else if (node->a == 3) hit = spacebound_character_is_lower(cp);
-        else if (node->a == 4) hit = spacebound_character_is_title(cp);
-        else if (node->a == 5) hit = spacebound_character_is_digit(cp);
-        else if (node->a == 6) hit = rx_alpha_hit(cp);
-        else if (node->a == 7) hit = cp >= 0 && cp <= 0x7F;
-        if (node->b) {
-            hit = !hit;
-        }
-        if (!hit) {
+        int width = 0;
+        int ch = rx_point_at(rx, at, &width);
+        if (!width || !rx_has_property(node, ch)) {
             return 0;
         }
         *end = at + width;
