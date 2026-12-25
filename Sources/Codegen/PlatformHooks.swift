@@ -266,7 +266,9 @@ extension MethodEmitter {
             for _ in parsed.parameters { _ = try popSlot(depth: &depth) }
             return
         }
-        if isStatic, let answer = fixedAnswer(owner: owner, name: name) {
+        let replacement = callerFunction(
+            caller: classFile.thisClass, owner: owner, name: name, descriptor: descriptor)
+        if isStatic, replacement == nil, let answer = fixedAnswer(owner: owner, name: name) {
             for _ in parsed.parameters { _ = try popSlot(depth: &depth) }
             emit("  store i64 \(answer), ptr \(slot(depth))")
             depth += 1
@@ -279,8 +281,6 @@ extension MethodEmitter {
             return
         }
         syncLine(at: offset)
-        let replacement = callerFunction(
-            caller: classFile.thisClass, owner: owner, name: name, descriptor: descriptor)
         if replacement == nil,
             isUnimplementedCall(caller: classFile.thisClass, owner: owner, name: name, descriptor: descriptor)
                 || isAbsentPool(owner)

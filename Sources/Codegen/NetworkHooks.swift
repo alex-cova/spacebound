@@ -41,7 +41,8 @@ func networkFunction(owner: String, name: String) -> String? {
         ][name]
     // Adds the address to the message, if a security property says to.
     case "sun/net/util/SocketExceptions": return name == "of" ? "spacebound_net_same_exception" : nil
-    case "java/net/Inet4AddressImpl", "java/net/Inet6AddressImpl":
+    // `InetAddressImpl` is the interface that both implement.
+    case "java/net/Inet4AddressImpl", "java/net/Inet6AddressImpl", "java/net/InetAddressImpl":
         return [
             "getLocalHostName": "spacebound_net_host_name", "getHostByAddr": "spacebound_net_host_of",
             "lookupAllHostAddr": owner.contains("6") ? "spacebound_net_lookup" : "spacebound_net_lookup_ipv4",
@@ -57,7 +58,7 @@ func networkFunction(owner: String, name: String) -> String? {
 
 /// `lookupAllHostAddr` also names the Java method that calls the native one.
 func isNetworkFunction(owner: String, name: String, descriptor: String) -> Bool {
-    name != "lookupAllHostAddr" || !descriptor.contains("LookupPolicy")
+    name != "lookupAllHostAddr" || !descriptor.contains("LookupPolicy") && owner != "java/net/InetAddressImpl"
 }
 
 /// Runtime functions that replace a call only in one of these classes.

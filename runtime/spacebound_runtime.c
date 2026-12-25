@@ -10471,6 +10471,10 @@ static int net_end_of(void *address, int port, int prefers6, net_end_t *end) {
         memcpy(&end->in4.sin_addr, bytes, 4);
         return sizeof(end->in4);
     }
+    if (!spacebound_net_ipv6()) {
+        spacebound_throw_builtin("java/net/SocketException", "IPv6 protocol family unavailable");
+        return -1;
+    }
     end->in6.sin6_family = AF_INET6;
     end->in6.sin6_port = htons((uint16_t)port);
     unsigned char *to = end->in6.sin6_addr.s6_addr;
@@ -10531,6 +10535,9 @@ void spacebound_net_bind(int32_t *fd, int prefers6, int exclusive, void *address
     (void)exclusive; // Windows only.
     net_end_t end;
     int length = net_end_of(address, port, prefers6, &end);
+    if (length < 0) {
+        return;
+    }
     if (bind(*fd, &end.any, (socklen_t)length) != 0) {
         net_throw(errno);
     }
@@ -10545,6 +10552,9 @@ void spacebound_net_listen(int32_t *fd, int backlog) {
 int spacebound_net_connect(int prefers6, int32_t *fd, void *address, int port) {
     net_end_t end;
     int length = net_end_of(address, port, prefers6, &end);
+    if (length < 0) {
+        return IOS_THROWN;
+    }
     sb_gc_enter_safe();
     int failed = connect(*fd, &end.any, (socklen_t)length) != 0;
     int error = errno;
@@ -10855,6 +10865,10 @@ void spacebound_net_pre_close(int32_t *fd) {
         int pair[2];
         if (socketpair(PF_UNIX, SOCK_STREAM, 0, pair) == 0) {
             marker = pair[0];
+#ifdef SO_NOSIGPIPE
+            int on = 1;
+            setsockopt(marker, SOL_SOCKET, SO_NOSIGPIPE, &on, sizeof(on));
+#endif
             close(pair[1]);
         }
     }
@@ -11056,6 +11070,9 @@ void *spacebound_net_lookup_ipv4(void *resolver, void *host) {
 int spacebound_net_is_bound(void *address) {
     net_end_t end;
     int length = net_end_of(address, 0, 0, &end);
+    if (length < 0) {
+        return 0;
+    }
     int fd = socket(end.any.sa_family, SOCK_DGRAM, 0);
     int bound = fd >= 0 && bind(fd, &end.any, (socklen_t)length) == 0;
     if (fd >= 0) {
