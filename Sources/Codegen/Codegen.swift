@@ -3837,6 +3837,20 @@ struct MethodEmitter {
             emitPendingCheck(at: insn.offset)
             return
         }
+        // Every Boolean is one of the runtime's, also when the class is loaded.
+        if isStatic, insn.opcode == .getstatic, owner == "java/lang/Boolean",
+            descriptor == "Ljava/lang/Boolean;",
+            fieldName == "TRUE" || fieldName == "FALSE"
+        {
+            let (nLabel, nLen) = stringConstant(fieldName, prefix: ".boolf")
+            let r = fresh("%bc")
+            emit(
+                "  \(r) = call ptr @spacebound_boolean_constant(ptr \(constPtr(nLabel, nLen)))"
+            )
+            pushPtr(r, depth: &depth)
+            emitPendingCheck(at: insn.offset)
+            return
+        }
         let resolved = context.hierarchy.field(
             in: owner, name: fieldName, descriptor: descriptor, isStatic: isStatic)
         let definingClass: String
@@ -3916,19 +3930,6 @@ struct MethodEmitter {
                     emit("  store i64 \(e), ptr \(slot(depth))")
                 }
                 depth += 1
-                emitPendingCheck(at: insn.offset)
-                return
-            }
-            if isStatic, insn.opcode == .getstatic, owner == "java/lang/Boolean",
-                descriptor == "Ljava/lang/Boolean;",
-                fieldName == "TRUE" || fieldName == "FALSE"
-            {
-                let (nLabel, nLen) = stringConstant(fieldName, prefix: ".boolf")
-                let r = fresh("%bc")
-                emit(
-                    "  \(r) = call ptr @spacebound_boolean_constant(ptr \(constPtr(nLabel, nLen)))"
-                )
-                pushPtr(r, depth: &depth)
                 emitPendingCheck(at: insn.offset)
                 return
             }
