@@ -140,8 +140,10 @@ func isUnimplementedCall(caller: String, owner: String, name: String, descriptor
         return descriptor != "()Ljava/net/URLConnection;"
     case ("java/lang/reflect/Executable", "toGenericString"): return true
     case _ where isUnimplementedTimeCall(owner: owner, name: name): return true
+    case ("java/lang/invoke/MethodHandles$Lookup", "defineClass"): return true
     case _ where isNameOnlyClass(owner):
         return !isIgnoredObject(caller: caller, name: owner)
+            && loaderFunction(owner: owner, name: name, descriptor: descriptor) == nil
     case (classLoader, _): return isUnimplementedLoaderCall(caller: caller, owner: owner, name: name)
     case ("java/util/Locale", "getAvailableLocales"): return true
     // Only between a char buffer and a view of a byte buffer.

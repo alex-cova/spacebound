@@ -5209,6 +5209,103 @@ void *spacebound_module_to_string(void *module) {
     return spacebound_new_string(text, n);
 }
 
+// The modules of JDK 21, and whether the JVM puts them in the boot layer of a
+// program on the class path. The image has classes of a few of them only, but
+// a program that asks wants to tell its own modules from these.
+static const struct {
+    const char *name;
+    int in_boot_layer;
+} jdk_modules[] = {
+    {"java.base", 1}, {"java.compiler", 1}, {"java.datatransfer", 1}, {"java.desktop", 1},
+    {"java.instrument", 1}, {"java.logging", 1}, {"java.management", 1}, {"java.management.rmi", 1},
+    {"java.naming", 1}, {"java.net.http", 1}, {"java.prefs", 1}, {"java.rmi", 1}, {"java.scripting", 1},
+    {"java.se", 0}, {"java.security.jgss", 1}, {"java.security.sasl", 1}, {"java.smartcardio", 1},
+    {"java.sql", 1}, {"java.sql.rowset", 1}, {"java.transaction.xa", 1}, {"java.xml", 1},
+    {"java.xml.crypto", 1}, {"jdk.accessibility", 1}, {"jdk.attach", 1}, {"jdk.charsets", 1},
+    {"jdk.compiler", 1}, {"jdk.crypto.cryptoki", 1}, {"jdk.crypto.ec", 1}, {"jdk.dynalink", 1},
+    {"jdk.editpad", 1}, {"jdk.hotspot.agent", 0}, {"jdk.httpserver", 1}, {"jdk.incubator.vector", 0},
+    {"jdk.internal.ed", 1}, {"jdk.internal.jvmstat", 1}, {"jdk.internal.le", 1}, {"jdk.internal.opt", 1},
+    {"jdk.internal.vm.ci", 0}, {"jdk.internal.vm.compiler", 0}, {"jdk.internal.vm.compiler.management", 0},
+    {"jdk.jartool", 1}, {"jdk.javadoc", 1}, {"jdk.jcmd", 0}, {"jdk.jconsole", 1}, {"jdk.jdeps", 1},
+    {"jdk.jdi", 1}, {"jdk.jdwp.agent", 1}, {"jdk.jfr", 1}, {"jdk.jlink", 1}, {"jdk.jpackage", 1},
+    {"jdk.jshell", 1}, {"jdk.jsobject", 1}, {"jdk.jstatd", 1}, {"jdk.localedata", 1}, {"jdk.management", 1},
+    {"jdk.management.agent", 1}, {"jdk.management.jfr", 1}, {"jdk.naming.dns", 1}, {"jdk.naming.rmi", 1},
+    {"jdk.net", 1}, {"jdk.nio.mapmode", 1}, {"jdk.random", 1}, {"jdk.sctp", 1}, {"jdk.security.auth", 1},
+    {"jdk.security.jgss", 1}, {"jdk.unsupported", 1}, {"jdk.unsupported.desktop", 1}, {"jdk.xml.dom", 1},
+    {"jdk.zipfs", 1},
+};
+
+static spacebound_class_t module_finder_class = {
+    CLASS_HEADER, "java/lang/module/SystemModuleFinders$SystemModuleFinder", &spacebound_Object_class, NULL, 0};
+static spacebound_class_t module_layer_class = {
+    CLASS_HEADER, "java/lang/ModuleLayer", &spacebound_Object_class, NULL, 0};
+static spacebound_class_t module_configuration_class = {
+    CLASS_HEADER, "java/lang/module/Configuration", &spacebound_Object_class, NULL, 0};
+static spacebound_class_t module_reference_class = {
+    CLASS_HEADER, "java/lang/module/ModuleReference", &spacebound_Object_class, NULL, 0};
+static spacebound_class_t module_descriptor_class = {
+    CLASS_HEADER, "java/lang/module/ModuleDescriptor", &spacebound_Object_class, NULL, 0};
+static spacebound_class_t resolved_module_class = {
+    CLASS_HEADER, "java/lang/module/ResolvedModule", &spacebound_Object_class, NULL, 0};
+
+// A ModuleReference, ModuleDescriptor or ResolvedModule.
+typedef struct {
+    spacebound_class_t *cls;
+    const char *name;
+} module_part_t;
+
+static void *module_part(spacebound_class_t *cls, const char *name) {
+    module_part_t *part = spacebound_alloc(sizeof(module_part_t));
+    part->cls = cls;
+    part->name = name;
+    return part;
+}
+
+void *spacebound_module_finder(void) {
+    static void *finder[] = {&module_finder_class};
+    return finder;
+}
+
+void *spacebound_module_layer(void) {
+    static void *layer[] = {&module_layer_class};
+    return layer;
+}
+
+void *spacebound_module_configuration(void *layer) {
+    (void)layer;
+    static void *configuration[] = {&module_configuration_class};
+    return configuration;
+}
+
+// Object[] with a part for each module that the receiver knows.
+void *spacebound_module_parts(void *receiver) {
+    int is_finder = *(spacebound_class_t **)receiver == &module_finder_class;
+    int all = (int)(sizeof(jdk_modules) / sizeof(jdk_modules[0]));
+    int count = 0;
+    for (int i = 0; i < all; i++) {
+        count += is_finder || jdk_modules[i].in_boot_layer;
+    }
+    void *array = spacebound_new_objarray(&spacebound_Object_class, count);
+    void **parts = (void **)ARRAY_DATA(array);
+    int next = 0;
+    for (int i = 0; i < all; i++) {
+        if (is_finder || jdk_modules[i].in_boot_layer) {
+            parts[next++] =
+                module_part(is_finder ? &module_reference_class : &resolved_module_class, jdk_modules[i].name);
+        }
+    }
+    return array;
+}
+
+void *spacebound_module_descriptor(void *reference) {
+    return module_part(&module_descriptor_class, ((module_part_t *)reference)->name);
+}
+
+void *spacebound_module_part_name(void *part) {
+    const char *name = ((module_part_t *)part)->name;
+    return spacebound_new_string(name, (int)strlen(name));
+}
+
 // Packages outside `java` and `javax` that a module of the JDK exports to
 // everyone.
 static const char *const exported_packages[] = {

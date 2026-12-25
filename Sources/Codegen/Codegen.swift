@@ -3961,7 +3961,7 @@ struct MethodEmitter {
                 return
             }
             if insn.opcode == .getstatic || insn.opcode == .getfield,
-                isUnimplementedClass(caller: classFile.thisClass, name: owner)
+                isUnimplementedClass(caller: classFile.thisClass, name: owner) || isNameOnlyClass(owner)
             {
                 if !isStatic { _ = try popRefSlot(depth: &depth) }
                 emitUnimplementedJDKTrap(owner, depth: &depth, offset: insn.offset)
@@ -6379,7 +6379,8 @@ struct MethodEmitter {
             pushPtr(date, depth: &depth)
             return
         }
-        if isIgnoredObject(caller: classFile.thisClass, name: name) {
+        // The constructor of a class that `isNameOnlyClass` describes aborts.
+        if isIgnoredObject(caller: classFile.thisClass, name: name) || isNameOnlyClass(name) {
             pushPtr("null", depth: &depth)
             return
         }

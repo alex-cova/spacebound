@@ -638,6 +638,12 @@ public func madeObject(caller: String, owner: String, name: String) -> MadeObjec
             method: MethodRef(
                 className: "java/util/Collections", name: "emptyIterator", descriptor: "()Ljava/util/Iterator;"),
             argument: nil)
+    // The modules that the runtime knows by name.
+    case (_, "java/lang/module/ModuleFinder", "findAll"), (_, "java/lang/module/Configuration", "modules"):
+        return MadeObject(
+            method: MethodRef(
+                className: "java/util/Set", name: "of", descriptor: "([Ljava/lang/Object;)Ljava/util/Set;"),
+            argument: "spacebound_module_parts", describesReceiver: true)
     case (_, "java/lang/Thread", "getState"):
         return MadeObject(
             method: MethodRef(
