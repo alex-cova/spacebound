@@ -489,7 +489,11 @@ public final class SSLSocketImpl extends BaseSSLSocketImpl {
                     throw reason;
                 }
                 if (count > 0) return count;
-                if (count == SystemTLS.CLOSED || !takeInput()) return -1;
+                if (count == SystemTLS.CLOSED || !takeInput()) {
+                    // The peer also ends the connection when this side closes it.
+                    checkOpen();
+                    return -1;
+                }
             }
         } finally {
             readLock.unlock();

@@ -563,6 +563,9 @@ static int tls_read(tls_t *tls, unsigned char *bytes, int length) {
 static int tls_write(tls_t *tls, const unsigned char *bytes, int length) {
     tls_library.ERR_clear_error();
     int result = tls_result(tls, tls_library.SSL_write(tls->ssl, bytes, length));
+    if (result == TLS_NEEDS_INPUT) {
+        tls_fail(&tls->failure, TLS_OTHER, 0, "The server asked for a new handshake");
+    }
     return result == TLS_DONE ? result : TLS_FAILED;
 }
 
