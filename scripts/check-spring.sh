@@ -40,13 +40,13 @@ check() { # name main-class [build flags...]
   if [ "$bad" = 0 ]; then echo "ok $name"; else fail=1; fi
 }
 
-MAINS="ReflectArrays ConcurrentMaps Locks PropertyEditors CollectionViews CauseChain References ExceptionMethods Locations Urls"
+MAINS="ReflectArrays ConcurrentMaps Locks PropertyEditors CollectionViews CauseChain References ExceptionMethods Locations Urls Formats Atomics"
 for main in $MAINS; do check "$main" "$main"; done
 check MissingClasses MissingClasses --missing-classes=runtime
 # Full reflection compiles every class in the inputs, but not every method of
 # the JDK classes they use.
 ALL=$OUT
-for main in ConcurrentMaps CollectionViews BeanProperties; do
+for main in ConcurrentMaps CollectionViews BeanProperties Members; do
   OUT=$FIX/build/$main
   mkdir -p "$OUT"
   javac --release 17 -d "$OUT" "$FIX/src/$main.java"

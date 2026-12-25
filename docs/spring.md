@@ -20,6 +20,8 @@ The jars are not in the repository. The counts below used `spring-core`, `spring
 | Property editors, sorted maps, linked lists, collection views | 404 |
 | Weak references, bean properties | 360 |
 | URIs, files, URLs | 324 |
+| String formatting | 304 |
+| `Executable`, `Parameter`, proxy classes, atomics | 252 |
 
 The [v9 contract](beta-subset-v9.md) says 681. That probe was never committed, so the numbers are close but not comparable. The count is also not a distance: code behind an unsupported call is not reached, so a fix can reveal new errors. Loading the property editors alone raised the count by 31, because Spring's file and URL editors became reachable.
 
@@ -48,6 +50,22 @@ Known limits:
 - `URI.toASCIIString` aborts for characters from U+0300 on, which may need normalizing.
 - A `java.io.File` path holds up to 511 bytes; a longer one aborts. `list`, `listFiles`, `toPath` and `File(URI)` are build errors.
 
+- `String.format` and `formatted` run the JDK's own `Formatter`, compiled on demand. Dates (`%t`), `BigInteger` and `BigDecimal` arguments abort. Numbers are formatted for the locale constants of `java.util.Locale`, Spanish and Brazilian Portuguese; any other locale aborts. A build with `--no-default-jdk` still rejects both methods.
+- `getGenericParameterTypes`, `getGenericReturnType` and `Field.getGenericType` answer for members without a generic signature, and abort for the rest. `Constructor.getParameterAnnotations` of an enum or a local class can have a different length than on the JVM.
+- `AtomicInteger`, `AtomicLong` and `AtomicReference` have no methods that take a function, such as `updateAndGet`.
+- A class that extends `Thread` does not link. Pass a `Runnable` to `Thread` instead.
+
 ## What is left
 
-The largest groups: `String.formatted` and `String.format` with a format that is not constant; reading files and URLs as streams; `java.nio.file`; `java.lang.reflect` (`Executable`, `Parameter`, `Proxy.isProxyClass`, `InvocationTargetException.getTargetException`); and class literals of classes that are not loaded, such as `BigDecimal`.
+The 252 errors by the feature they name:
+
+| Group | Errors | Mostly |
+|---|---|---|
+| Files, streams, network | 51 | `java.nio.file`, `URLConnection`, byte streams, `Properties` |
+| Concurrency | 47 | `CompletableFuture`, `Unsafe` constants, `ThreadLocal` |
+| Numbers, dates, locales | 45 | `BigDecimal`, `Date`, `Currency` |
+| Class loading, modules | 44 | `ClassLoader`, `ProtectionDomain` |
+| Lambdas, streams | 27 | unsupported bootstraps, `Stream.toArray` |
+| Reflection | 13 | generic and annotated types |
+| Collections | 11 | `EnumSet`, `EnumMap`, `BitSet` |
+| Other | 14 | formatting, `Runtime`, repackaged Objenesis classes compiled for Java 8, which the build does not accept |

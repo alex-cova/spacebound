@@ -14,7 +14,7 @@ swift build -c release
 
 - **Whole-program AOT compilation** — reachability from `Main-Class` (or `--main-class`), dataflow verification, LLVM IR codegen, Clang link.
 - **Objects and dispatch** — allocation, fields, constructors, virtual dispatch via per-class vtables, `instanceof`/`checkcast` (including interfaces).
-- **Strings** — `String` (UTF-16 semantics over UTF-8 storage), `invokedynamic` concatenation, `StringBuilder`, `String.format` subset.
+- **Strings** — `String` (UTF-16 semantics over UTF-8 storage), `invokedynamic` concatenation, `StringBuilder`, `String.format` and `formatted` (limits in [docs/spring.md](docs/spring.md)).
 - **Arrays** — single- and reference-type arrays with bounds, null, and store checks.
 - **Exceptions** — `try`/`catch`/`finally`, `throw`, implicit throws (`NullPointerException`, `ArithmeticException`, …) with JVM-accurate messages and stack traces.
 - **Garbage collection** — stop-the-world mark-sweep, cycles included; see [`docs/garbage-collection.md`](docs/garbage-collection.md).

@@ -98,4 +98,59 @@ struct AnnotationsTests {
                 pool: routePool(), source: "test")
         }
     }
+
+    private func classFile(name: String, attributes: [AttributeInfo], method: MethodInfo) -> ClassFile {
+        let entries: [ConstantPoolEntry?] = [
+            nil, .utf8("LRoute;"), .utf8("value"), .utf8("/hi"), .utf8("app/Outer$Inner"), .class(nameIndex: 4),
+            .utf8("app/Outer"), .class(nameIndex: 6), .utf8("Inner"), .utf8("x"),
+        ]
+        return ClassFile(
+            minorVersion: 0, majorVersion: 61, accessFlags: 0x20, thisClass: name,
+            superClass: "java/lang/Object", interfaces: [], fields: [], methods: [method],
+            attributes: attributes, pool: ConstantPool(entries: entries), bootstrapMethods: [])
+    }
+
+    private func method(_ name: String, _ descriptor: String, _ attributes: [AttributeInfo]) -> MethodInfo {
+        MethodInfo(accessFlags: 0, name: name, descriptor: descriptor, attributes: attributes, code: nil)
+    }
+
+    @Test("Parameter annotations keep the parameter they belong to")
+    func parameterAnnotations() throws {
+        // Two parameters: none, then @Route("/hi").
+        let data = annoBytes([2, 0, 0, 0, 1, 0, 1, 0, 1, 0, 2, 0x73, 0, 3])
+        let target = method(
+            "run", "(I[Ljava/lang/String;)V",
+            [AttributeInfo(name: "RuntimeVisibleParameterAnnotations", data: data)])
+        let file = classFile(name: "app/Outer$Inner", attributes: [], method: target)
+        let annotations = try runtimeParameterAnnotations(of: target, in: file, source: "test")
+        #expect(annotations.map { $0.map(\.type) } == [[], ["Route"]])
+    }
+
+    @Test("An inner class constructor has an unlisted outer instance")
+    func innerConstructor() throws {
+        let data = annoBytes([1, 0, 1, 0, 1, 0, 1, 0, 2, 0x73, 0, 3])
+        let constructor = method(
+            "<init>", "(Lapp/Outer;I)V",
+            [AttributeInfo(name: "RuntimeVisibleParameterAnnotations", data: data)])
+        func annotationCounts(innerFlags: UInt8) throws -> [Int] {
+            let inner = AttributeInfo(
+                name: "InnerClasses", data: annoBytes([0, 1, 0, 5, 0, 7, 0, 8, 0, innerFlags]))
+            let file = classFile(name: "app/Outer$Inner", attributes: [inner], method: constructor)
+            return try runtimeParameterAnnotations(of: constructor, in: file, source: "test").map(\.count)
+        }
+        #expect(try annotationCounts(innerFlags: 0) == [0, 1])
+        // A static member class takes no outer instance.
+        #expect(try annotationCounts(innerFlags: 8) == [1])
+    }
+
+    @Test("Method parameters may lack a name")
+    func parameterNames() throws {
+        let target = method(
+            "run", "(II)V",
+            [AttributeInfo(name: "MethodParameters", data: annoBytes([2, 0, 9, 0, 0x10, 0, 0, 0x80, 0]))])
+        let entries = try methodParameters(
+            of: target, pool: classFile(name: "A", attributes: [], method: target).pool, source: "test")
+        #expect(entries.map(\.name) == ["x", nil])
+        #expect(entries.map(\.accessFlags) == [0x10, 0x8000])
+    }
 }
