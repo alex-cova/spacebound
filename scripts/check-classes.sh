@@ -37,7 +37,7 @@ check() { # name main-class [build flags...]
   if [ "$bad" = 0 ]; then echo "ok $name"; else fail=1; fi
 }
 
-for main in ClassPrint ClassUse BuiltinInterfaces InitRace; do
+for main in ClassPrint ClassUse BuiltinInterfaces RecordValues InitRace; do
   check "$main" "$main"
   check "$main-reflection" "$main" --reflection=full
 done

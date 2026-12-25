@@ -11580,6 +11580,25 @@ int spacebound_record_equals(void *recv, void *other, const char *class_name, co
             if (*(int32_t *)ra != *(int32_t *)rb) {
                 return 0;
             }
+        } else if (kinds[i] == 2) {
+            if (*(int64_t *)ra != *(int64_t *)rb) {
+                return 0;
+            }
+        } else if (kinds[i] == 3) {
+            // As Float.compare: NaN equals itself, and 0.0 is not -0.0.
+            float fa, fb;
+            memcpy(&fa, ra, sizeof(fa));
+            memcpy(&fb, rb, sizeof(fb));
+            if (memcmp(ra, rb, sizeof(fa)) != 0 && !(fa != fa && fb != fb)) {
+                return 0;
+            }
+        } else if (kinds[i] == 4) {
+            double da, db;
+            memcpy(&da, ra, sizeof(da));
+            memcpy(&db, rb, sizeof(db));
+            if (memcmp(ra, rb, sizeof(da)) != 0 && !(da != da && db != db)) {
+                return 0;
+            }
         } else {
             void *pa = *(void **)ra;
             void *pb = *(void **)rb;

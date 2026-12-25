@@ -101,6 +101,22 @@ func llvmEscape(_ bytes: [UInt8]) -> String {
     return out
 }
 
+/// Boxing call for a loaded field value of descriptor kind, or nil
+/// for references (already objects).
+private func reflectBoxCall(kind: Character, value: String) -> String? {
+    switch kind {
+    case "Z": return "call ptr @spacebound_boolean_valueof(i32 \(value))"
+    case "B": return "call ptr @spacebound_byte_valueof(i32 \(value))"
+    case "C": return "call ptr @spacebound_character_valueof(i32 \(value))"
+    case "S": return "call ptr @spacebound_short_valueof(i32 \(value))"
+    case "I": return "call ptr @spacebound_integer_valueof(i32 \(value))"
+    case "J": return "call ptr @spacebound_long_valueof(i64 \(value))"
+    case "F": return "call ptr @spacebound_float_valueof(i32 \(value))"
+    case "D": return "call ptr @spacebound_double_valueof(i64 \(value))"
+    default: return nil
+    }
+}
+
 /// Volatile load as a sequentially-consistent atomic (JLS 17.4). All field
 /// storage is naturally aligned (`instanceLayout`, globals), so the
 /// explicit `align` always matches the address.
@@ -3406,7 +3422,7 @@ struct MethodEmitter {
                 }
                 let elt = fresh("%fh")
                 emit("  \(elt) = getelementptr i8, ptr \(recv), i64 \(field.byteOffset)")
-                if field.llvmType == "i32" {
+                if getter.descriptor == "I" {
                     let v = fresh("%fv")
                     emit("  \(v) = load i32, ptr \(elt)")
                     let h = fresh("%hn")
@@ -3415,8 +3431,7 @@ struct MethodEmitter {
                     emit("  \(nx) = add i32 \(h), \(v)")
                     hash = nx
                 } else {
-                    let v = fresh("%fp")
-                    emit("  \(v) = load ptr, ptr \(elt)")
+                    let v = emitComponentObject(descriptor: getter.descriptor, field: field, address: elt)
                     let p = fresh("%ph")
                     emit("  \(p) = call i32 @spacebound_virtual_hash(ptr \(v))")
                     let h = fresh("%hn")
@@ -3432,14 +3447,19 @@ struct MethodEmitter {
             let recv = try popRefSlot(depth: &depth)
             let (classLabel, classLen) = stringConstant(recordClass, prefix: ".ome")
             var offsets: [Int] = []
-            var kinds: [Int] = [] // 0=int 1=ref
+            var kinds: [Int] = [] // 0=int 1=ref 2=long 3=float 4=double
             for getter in getters {
                 let key = "\(getter.name):\(getter.descriptor)"
                 guard let field = layout.fields[key] else {
                     throw fail("ObjectMethods field \(getter.name) missing from layout")
                 }
                 offsets.append(field.byteOffset)
-                kinds.append(field.llvmType == "i32" ? 0 : 1)
+                switch getter.descriptor {
+                case "J": kinds.append(2)
+                case "F": kinds.append(3)
+                case "D": kinds.append(4)
+                default: kinds.append(field.llvmType == "i32" ? 0 : 1)
+                }
             }
             let offArr = fresh("%eqoff")
             emit("  \(offArr) = alloca i32, i32 \(offsets.count)")
@@ -3492,13 +3512,12 @@ struct MethodEmitter {
                 }
                 let elt = fresh("%te")
                 emit("  \(elt) = getelementptr i8, ptr \(recv), i64 \(field.byteOffset)")
-                if field.llvmType == "i32" {
+                if ["I", "S", "B"].contains(getter.descriptor) {
                     let v = fresh("%tv")
                     emit("  \(v) = load i32, ptr \(elt)")
                     emit("  call void @spacebound_sb_append_int(ptr \(sb), i32 \(v))")
                 } else {
-                    let v = fresh("%tp")
-                    emit("  \(v) = load ptr, ptr \(elt)")
+                    let v = emitComponentObject(descriptor: getter.descriptor, field: field, address: elt)
                     let s = try emitValueOfObject(v, offset: insn.offset)
                     emit("  call void @spacebound_sb_append_string(ptr \(sb), ptr \(s))")
                 }
@@ -3514,6 +3533,17 @@ struct MethodEmitter {
             throw fail("unsupported ObjectMethods indy \(indyName)")
         }
         emitPendingCheck(at: insn.offset)
+    }
+
+    /// A component of a record as an object. A primitive one has the hash code
+    /// and the text of its wrapper.
+    private mutating func emitComponentObject(descriptor: String, field: FieldLayout, address: String) -> String {
+        let value = fresh("%cv")
+        emit("  \(value) = load \(field.llvmType), ptr \(address)")
+        guard let kind = descriptor.first, let box = reflectBoxCall(kind: kind, value: value) else { return value }
+        let object = fresh("%co")
+        emit("  \(object) = \(box)")
+        return object
     }
 
     enum ConcatKind {
@@ -12942,22 +12972,6 @@ extension ModuleGen {
         case .int, .float: return "i32"
         case .long, .double: return "i64"
         default: return "ptr"
-        }
-    }
-
-    /// Boxing call for a loaded field value of descriptor kind, or nil
-    /// for references (already objects).
-    private func reflectBoxCall(kind: Character, value: String) -> String? {
-        switch kind {
-        case "Z": return "call ptr @spacebound_boolean_valueof(i32 \(value))"
-        case "B": return "call ptr @spacebound_byte_valueof(i32 \(value))"
-        case "C": return "call ptr @spacebound_character_valueof(i32 \(value))"
-        case "S": return "call ptr @spacebound_short_valueof(i32 \(value))"
-        case "I": return "call ptr @spacebound_integer_valueof(i32 \(value))"
-        case "J": return "call ptr @spacebound_long_valueof(i64 \(value))"
-        case "F": return "call ptr @spacebound_float_valueof(i32 \(value))"
-        case "D": return "call ptr @spacebound_double_valueof(i64 \(value))"
-        default: return nil
         }
     }
 
