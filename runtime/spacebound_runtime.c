@@ -25,6 +25,7 @@
 #include <sys/time.h>
 #ifdef __APPLE__
 #include <sys/attr.h>
+#include <sys/sysctl.h>
 #include <sys/clonefile.h>
 #endif
 #include <netinet/in.h>
@@ -10694,11 +10695,19 @@ void spacebound_net_set_option(int32_t *fd, int converts, int level, int option,
 #endif
         value &= 0xFE;
     }
-#ifdef __linux__
+#ifdef __APPLE__
+    if (converts && level == SOL_SOCKET && (option == SO_SNDBUF || option == SO_RCVBUF)) {
+        // The system refuses a size over its limit instead of using the limit.
+        int limit = 0;
+        size_t size = sizeof(limit);
+        if (sysctlbyname("kern.ipc.maxsockbuf", &limit, &size, NULL, 0) == 0 && value > limit) {
+            value = limit;
+        }
+    }
+#endif
     if (converts && level == SOL_SOCKET && option == SO_RCVBUF && value < 1024) {
         value = 1024;
     }
-#endif
     if (setsockopt(*fd, level, option, from, length) < 0) {
         net_throw(errno);
         return;

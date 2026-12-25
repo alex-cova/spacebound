@@ -55,7 +55,7 @@ check() { # name main-class classes[:classes...] [build flags...]
   esac
 }
 
-MAINS="ReflectArrays ConcurrentMaps Locks PropertyEditors CollectionViews CauseChain References ExceptionMethods Locations Urls Formats Atomics ByteStreams FileStreams CharSequences ThreadLocals MethodReferences FilePaths FileOperations FileContents FileUrls BigIntegers SmallCollections NumberMethods Decimals Dates Values StaticFields Patterns Locales CharacterClasses SystemState ClassLoading Modules InheritedEquals ConcurrentQueues Futures StreamPieces TextFormats InheritedConstants Annotations ProxyClasses StackTexts StandardStreams StreamObjects ThreadSubclasses ThreadHandlers ForkJoin PoolUsers"
+MAINS="ReflectArrays ConcurrentMaps Locks PropertyEditors CollectionViews CauseChain References ExceptionMethods Locations Urls Formats Atomics ByteStreams FileStreams CharSequences ThreadLocals MethodReferences FilePaths FileOperations FileContents FileUrls BigIntegers SmallCollections NumberMethods Decimals Dates Values StaticFields Patterns Locales CharacterClasses SystemState ClassLoading Modules InheritedEquals ConcurrentQueues Futures StreamPieces TextFormats InheritedConstants Annotations ProxyClasses StackTexts StandardStreams StreamObjects ThreadSubclasses ThreadHandlers ForkJoin PoolUsers Addresses Sockets PrintStreams SortedMaps HttpRequests"
 CHECKS=()
 for main in $MAINS; do CHECKS+=("$main $main $OUT"); done
 # The JDK's own interfaces need reflection data only when proxies have them.
