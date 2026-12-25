@@ -100,14 +100,14 @@ Known limits:
 - `Unsafe` works for `int`, `long` and reference fields and arrays only.
 - `String.toLowerCase(Locale)` and `toUpperCase(Locale)` abort for Turkish, Azeri and Lithuanian, which have their own case rules.
 - `VarHandle` works for fields and array elements of type `int`, `long` and references. `MethodHandles.Lookup.findVarHandle` needs a constant class and field name.
-- There is no common pool. `CompletableFuture` starts a thread for each asynchronous task, and creating a `ForkJoinPool` aborts.
+- `ForkJoinPool` and its common pool are the JDK's own. `ForkJoinTask.get` and `join` throw a new exception with the original as its cause, as on the JVM, but the trace of the new one has no lines for the reflection that makes it.
 - `PropertyDescriptor` works out property types from erased types. When a bean inherits an accessor from a generic superclass, the program aborts and names the method. `Introspector.getBeanInfo` does not compile. The accessors of a bean are found by reflection, so they need `--reflection=full` unless the program also calls them.
 - URLs of the `file` and `jar` protocols can be parsed, resolved and compared. A `file` URL can be opened, but listing a directory that way aborts, and so does opening a `jar` URL. So does creating an `http`, `https`, `ftp`, `mailto` or `jmod` URL, and comparing URLs with a host. The property `java.protocol.handler.pkgs` is not read.
 - `URI.toASCIIString` aborts for characters from U+0300 on, which may need normalizing.
 - `java.io.File` and `java.nio.file` are the JDK's own classes over the system calls of macOS and Linux. File stores, extended attributes, `WatchService`, `SecureDirectoryStream`, `Files.probeContentType` and `ExtendedCopyOption.INTERRUPTIBLE` abort. File names are read and written as UTF-8.
 - `FileChannel` reads, writes, copies, truncates and locks. Mapping a file, reading into or writing from several buffers, `ExtendedOpenOption.DIRECT` and `AsynchronousFileChannel` abort. An interrupt does not close a channel that a thread is blocked on.
 - A direct `ByteBuffer` that the program allocates is never freed, and it has no views as another type, such as `asIntBuffer`.
-- `BigInteger` works, except for random numbers and prime numbers, which abort. `parallelMultiply` aborts for numbers large enough to be split.
+- `BigInteger` works, except for random numbers and prime numbers, which abort.
 - `Object.clone` copies objects of compiled classes. It aborts for objects that the runtime implements in C.
 - `Date`, `Calendar`, `TimeZone` and `Currency` are the JDK's own classes. The image holds the JDK's files with the rules of time zones and currencies when it uses them. `Instant.toString`, `DateFormat`, and the Buddhist and Japanese calendars abort. Names of time zones exist for the locales `en`, `en_US` and `en_MX`; other locales abort. Changes to the table of currencies in a file or property are not read.
 - `Locale` has no scripts or extensions, `getAvailableLocales` lists only the locales that numbers can be formatted for, and `forLanguageTag` aborts for a tag with a script, variant or extension.
@@ -136,7 +136,7 @@ Known limits:
 - The streams of a socket read and write one byte at a time.
 - `StringBuffer` is a `StringBuilder` that locks its own monitor.
 - A lambda that implements marker interfaces (`(Runnable & Marker) () -> ...`) is a build error. A serializable lambda compiles, but cannot be serialized.
-- A class that extends `Thread` does not link. Pass a `Runnable` to `Thread` instead.
+- A class can extend `Thread`. There is one group of threads: `Thread.getThreadGroup` is not supported, and a group given to a constructor is ignored.
 
 ## What is left
 

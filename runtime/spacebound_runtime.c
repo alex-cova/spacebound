@@ -99,6 +99,8 @@ int spacebound_is_builder_class(void *cls) {
     return cls == &spacebound_StringBuilder_class || cls == &spacebound_StringBuffer_class;
 }
 spacebound_class_t spacebound_Thread_class = {CLASS_HEADER, "java/lang/Thread", &spacebound_Object_class, NULL, 0};
+static spacebound_class_t thread_group_class = {
+    CLASS_HEADER, "java/lang/ThreadGroup", &spacebound_Object_class, NULL, 0};
 spacebound_class_t spacebound_StackWalker_class = {CLASS_HEADER, "java/lang/StackWalker", &spacebound_Object_class, NULL, 0};
 spacebound_class_t spacebound_Optional_class = {CLASS_HEADER, "java/util/Optional", &spacebound_Object_class, NULL, 0};
 spacebound_class_t spacebound_Stream_class = {CLASS_HEADER, "java/util/stream/Stream", &spacebound_Object_class, NULL, 0};
@@ -196,7 +198,6 @@ typedef struct {
     pthread_t pthread;
     int started;
     int joined;
-    int run_slot;
     // Interrupt delivery: the flag is sticky until sleep/join consumes it or
     // `interrupted()` clears it. The condvar wakes interruptible sleeps and
     // joiners; `finished` (under sleep_mu) avoids lost wakeups at death.
@@ -214,20 +215,27 @@ typedef struct {
     struct monitor_waiter *waiter;
     // Maps of ThreadLocal and InheritableThreadLocal values.
     void *locals[2];
+    int daemon;
+    int priority;
+    void *handler; // for exceptions that nothing catches
 } spacebound_thread_obj_t;
+
+// `threadObjectSize` in ThreadHooks.swift. Fields of a class that extends
+// Thread start there.
+_Static_assert(sizeof(spacebound_thread_obj_t) <= 512, "the fields of Thread subclasses overlap the runtime's");
 
 typedef enum { RUNS = 0, WAITS, WAITS_WITH_LIMIT, WAITS_FOR_MONITOR } thread_wait_t;
 
 static spacebound_thread_obj_t spacebound_main_thread = {
     .cls = &spacebound_Thread_class,
-    .tid = 3,
+    .tid = 1,
     .name = "main",
     .context_class_loader = NULL, /* filled with the application loader on first use */
     .target = NULL,
     .started = 0,
     .joined = 0,
-    .run_slot = 0,
     .interrupted = 0,
+    .priority = 5,
     .sleep_mu = PTHREAD_MUTEX_INITIALIZER,
     .sleep_cond = PTHREAD_COND_INITIALIZER,
 };
@@ -273,6 +281,8 @@ spacebound_class_t spacebound_NumberFormatException_class = {CLASS_HEADER, "java
 spacebound_class_t spacebound_IllegalStateException_class = {CLASS_HEADER, "java/lang/IllegalStateException", &spacebound_RuntimeException_class, NULL, 0};
 spacebound_class_t spacebound_IllegalMonitorStateException_class = {CLASS_HEADER, "java/lang/IllegalMonitorStateException",
                                                               &spacebound_RuntimeException_class, NULL, 0};
+spacebound_class_t spacebound_IllegalThreadStateException_class = {CLASS_HEADER, "java/lang/IllegalThreadStateException",
+    &spacebound_IllegalArgumentException_class, NULL, 0};
 spacebound_class_t spacebound_Error_class = {CLASS_HEADER, "java/lang/Error", &spacebound_Throwable_class, NULL, 0};
 spacebound_class_t spacebound_AssertionError_class = {CLASS_HEADER, "java/lang/AssertionError", &spacebound_Error_class, NULL, 0};
 spacebound_class_t spacebound_VirtualMachineError_class = {CLASS_HEADER, "java/lang/VirtualMachineError", &spacebound_Error_class, NULL, 0};
@@ -336,6 +346,7 @@ __attribute__((constructor)) static void register_builtins(void) {
     register_builtin(&spacebound_StringBuilder_class);
     register_builtin(&spacebound_StringBuffer_class);
     register_builtin(&spacebound_Thread_class);
+    register_builtin(&thread_group_class);
     register_builtin(&spacebound_StackWalker_class);
     register_builtin(&spacebound_Optional_class);
     register_builtin(&spacebound_Stream_class);
@@ -412,6 +423,7 @@ __attribute__((constructor)) static void register_builtins(void) {
     register_builtin(&spacebound_NumberFormatException_class);
     register_builtin(&spacebound_IllegalStateException_class);
     register_builtin(&spacebound_IllegalMonitorStateException_class);
+    register_builtin(&spacebound_IllegalThreadStateException_class);
     register_builtin(&spacebound_Error_class);
     register_builtin(&spacebound_AssertionError_class);
     register_builtin(&spacebound_VirtualMachineError_class);
@@ -1552,10 +1564,6 @@ void spacebound_report_thread(const char *name) {
     }
 }
 
-void spacebound_report(void) {
-    spacebound_report_thread("main");
-}
-
 static void spacebound_clear_pending(void) {
     free(captured);
     captured = NULL;
@@ -1707,11 +1715,41 @@ void *spacebound_proxy_to_string(void *proxy);
 int spacebound_proxy_equals(void *proxy, void *other);
 int spacebound_proxy_hash(void *proxy);
 
+// Thread, or a class that extends it.
+static int is_thread_class(spacebound_class_t *cls) {
+    while (cls && cls != &spacebound_Thread_class) {
+        cls = cls->super;
+    }
+    return cls != NULL;
+}
+
+static void *thread_text(spacebound_thread_obj_t *t) {
+    pthread_mutex_lock(&t->sleep_mu);
+    int finished = t->finished;
+    pthread_mutex_unlock(&t->sleep_mu);
+    const char *name = t->name ? t->name : "";
+    size_t size = strlen(name) + 64;
+    char *text = malloc(size);
+    if (!text) {
+        fprintf(stderr, "spacebound: out of memory\n");
+        exit(1);
+    }
+    // A thread that has ended has no group.
+    int length = snprintf(text, size, "Thread[#%lld,%s,%d,%s]", (long long)t->tid, name, t->priority,
+        finished ? "" : "main");
+    void *string = spacebound_new_string(text, length);
+    free(text);
+    return string;
+}
+
 void *spacebound_object_tostring(void *obj) {
     if (!obj) {
         return spacebound_string_null();
     }
     spacebound_class_t *meta = *(spacebound_class_t **)obj;
+    if (is_thread_class(meta)) {
+        return thread_text(obj);
+    }
     if (meta == &spacebound_String_class) {
         return obj;
     }
@@ -1918,11 +1956,7 @@ long long spacebound_thread_id(void *thread) {
     if (!thread) {
         return 0;
     }
-    spacebound_class_t *meta = *(spacebound_class_t **)thread;
-    if (meta == &spacebound_Thread_class) {
-        return ((spacebound_thread_obj_t *)thread)->tid;
-    }
-    return 1;
+    return ((spacebound_thread_obj_t *)thread)->tid;
 }
 
 spacebound_class_t spacebound_AppClassLoader_class = {
@@ -2830,15 +2864,11 @@ void *spacebound_thread_context_class_loader(void *thread) {
     if (!thread) {
         return NULL;
     }
-    spacebound_class_t *meta = *(spacebound_class_t **)thread;
-    if (meta == &spacebound_Thread_class) {
-        spacebound_thread_obj_t *obj = thread;
-        if (!obj->context_class_loader) {
-            obj->context_class_loader = &spacebound_app_class_loader;
-        }
-        return obj->context_class_loader;
+    spacebound_thread_obj_t *obj = thread;
+    if (!obj->context_class_loader) {
+        obj->context_class_loader = &spacebound_app_class_loader;
     }
-    return NULL;
+    return obj->context_class_loader;
 }
 
 void spacebound_thread_set_context_class_loader(void *thread, void *loader) {
@@ -8412,6 +8442,82 @@ void spacebound_gc_start(void) {
     gc_add_thread_locals(sb_gc_self);
 }
 
+// The one group of threads. Its handler is the default one, or prints.
+static struct {
+    spacebound_class_t *cls;
+} thread_group = {&thread_group_class};
+static void *_Atomic default_handler = NULL;
+
+static void call_handler(void *handler, void *thread, void *exception) {
+    spacebound_class_t *cls = *(spacebound_class_t **)handler;
+    if (cls == &thread_group_class) {
+        spacebound_builtin_uncaught(handler, thread, exception);
+        return;
+    }
+    if (!cls->vtable || spacebound_slot_uncaught < 0 || spacebound_slot_uncaught >= cls->vtable_len) {
+        spacebound_trap_abstract();
+        return;
+    }
+    ((void (*)(void *, void *, void *))cls->vtable[spacebound_slot_uncaught])(handler, thread, exception);
+}
+
+void spacebound_builtin_uncaught(void *recv, void *thread, void *exception) {
+    if (*(spacebound_class_t **)recv != &thread_group_class) {
+        spacebound_trap_builtin_call(recv, "java/lang/Thread$UncaughtExceptionHandler.uncaughtException");
+    }
+    void *handler = atomic_load(&default_handler);
+    if (handler) {
+        call_handler(handler, thread, exception);
+        return;
+    }
+    const char *name = ((spacebound_thread_obj_t *)thread)->name;
+    fprintf(stderr, "Exception in thread \"%s\" ", name ? name : "main");
+    spacebound_exception_print_stack(exception, 1);
+}
+
+void spacebound_thread_set_handler(void *thread, void *handler) {
+    ((spacebound_thread_obj_t *)thread)->handler = handler;
+}
+
+void *spacebound_thread_handler(void *thread) {
+    void *handler = ((spacebound_thread_obj_t *)thread)->handler;
+    return handler ? handler : &thread_group;
+}
+
+void spacebound_thread_set_default_handler(void *handler) {
+    atomic_store(&default_handler, handler);
+}
+
+void *spacebound_thread_default_handler(void) {
+    return atomic_load(&default_handler);
+}
+
+// An exception that nothing caught ends its thread.
+static void report_uncaught(spacebound_thread_obj_t *t) {
+    void *handler = t->handler ? t->handler : atomic_load(&default_handler);
+    void *exception = spacebound_catch_value();
+    if (!handler || !exception) {
+        spacebound_report_thread(t->name ? t->name : "main");
+        spacebound_clear_pending();
+        return;
+    }
+    spacebound_clear_pending();
+    call_handler(handler, t, exception);
+    // Of what a handler throws, the JVM prints only the class.
+    if (spacebound_pending) {
+        fprintf(stderr, "\nException: ");
+        for (const char *c = pending_class; c && *c; c++) {
+            fputc(*c == '/' ? '.' : *c, stderr);
+        }
+        fprintf(stderr, " thrown from the UncaughtExceptionHandler in thread \"%s\"\n", t->name ? t->name : "main");
+        spacebound_clear_pending();
+    }
+}
+
+void spacebound_report(void) {
+    report_uncaught(&spacebound_main_thread);
+}
+
 static void *thread_trampoline(void *arg) {
     spacebound_thread_obj_t *t = arg;
     sb_gc_thread_t *gc = t->gc_thread;
@@ -8419,14 +8525,11 @@ static void *thread_trampoline(void *arg) {
     // Only now: until it runs, a collection can read this thread's entry.
     gc_add_thread_locals(gc);
     spacebound_cur_thread_obj = t;
-    if (t->target) {
-        spacebound_vtable_invoke_run(t->target, t->run_slot);
-    }
+    spacebound_vtable_invoke_run(t, spacebound_slot_run);
     if (spacebound_pending) {
         // An uncaught worker exception ends the thread, not the process:
         // report it like the JVM and let join() return normally.
-        spacebound_report_thread(t->name ? t->name : "main");
-        spacebound_clear_pending();
+        report_uncaught(t);
     }
     pthread_mutex_lock(&t->sleep_mu);
     t->finished = 1;
@@ -8441,6 +8544,7 @@ static void *thread_trampoline(void *arg) {
 }
 
 static spacebound_thread_obj_t *spacebound_thread_self(void);
+static int main_thread_named = 0;
 
 int spacebound_thread_is_virtual(void *thread) {
     (void)thread;
@@ -8461,58 +8565,150 @@ void spacebound_thread_set_locals(void *thread, void *map, int inheritable, void
     ((spacebound_thread_obj_t *)thread)->locals[inheritable] = map;
 }
 
-void *spacebound_thread_new_empty(void) {
-    void *o = alloc_native(sizeof(spacebound_thread_obj_t));
-    spacebound_thread_obj_t *t = o;
-    t->cls = &spacebound_Thread_class;
-    static int64_t next_tid = 4;
-    // Threads are created from any thread; the counter must be atomic.
-    t->tid = __sync_fetch_and_add(&next_tid, 1);
-    // JVM numbers the first worker Thread-0; match that while no other
-    // threads exist. The collector frees the name with the thread object.
-    static int64_t next_worker_no = 0;
-    int64_t no = __sync_fetch_and_add(&next_worker_no, 1);
-    char buf[32];
-    snprintf(buf, sizeof(buf), "Thread-%lld", (long long)no);
-    t->name = strdup(buf);
+static _Atomic int64_t next_thread_id = 4;
+
+// `size` includes the fields of a class that extends Thread.
+void *spacebound_thread_new(void *cls, long long size) {
+    spacebound_thread_obj_t *t = alloc_native(size);
+    t->cls = cls;
+    t->tid = atomic_fetch_add(&next_thread_id, 1);
     t->context_class_loader = &spacebound_app_class_loader;
-    t->target = NULL;
-    t->started = 0;
-    t->joined = 0;
+    t->priority = 5;
     atomic_init(&t->interrupted, 0);
     pthread_mutex_init(&t->sleep_mu, NULL);
     pthread_cond_init(&t->sleep_cond, NULL);
-    void *inherited = spacebound_thread_self()->locals[1];
+    return t;
+}
+
+void *spacebound_thread_new_empty(void) {
+    return spacebound_thread_new(&spacebound_Thread_class, sizeof(spacebound_thread_obj_t));
+}
+
+// The collector frees the name with the thread object.
+static void set_thread_name(spacebound_thread_obj_t *t, void *name) {
+    string_t *s = name;
+    char *copy = strndup(s->data, (size_t)(s->len < 0 ? 0 : s->len));
+    if (!copy) {
+        fprintf(stderr, "spacebound: out of memory\n");
+        exit(1);
+    }
+    free((void *)t->name);
+    t->name = copy;
+}
+
+// The constructors. A thread without a name gets the next number.
+static void thread_init(spacebound_thread_obj_t *t, void *target, void *name, int inherits_locals) {
+    t->target = target;
+    t->daemon = spacebound_thread_self()->daemon;
+    t->priority = spacebound_thread_self()->priority;
+    if (name) {
+        set_thread_name(t, name);
+    } else {
+        static _Atomic int64_t next_worker = 0;
+        char text[32];
+        snprintf(text, sizeof(text), "Thread-%lld", (long long)atomic_fetch_add(&next_worker, 1));
+        t->name = strdup(text);
+    }
+    void *inherited = inherits_locals ? spacebound_thread_self()->locals[1] : NULL;
     if (inherited) {
         t->locals[1] = atomic_load(&copy_inherited_locals)(inherited);
     }
-    return o;
 }
 
-void spacebound_thread_init(void *thread, void *target, void *name) {
-    spacebound_thread_obj_t *t = thread;
-    if (!t) {
-        return;
+static int check_thread_name(void *name) {
+    if (!name) {
+        spacebound_throw_builtin("java/lang/NullPointerException", "'name' is null");
+        return 0;
     }
-    t->target = target;
-    if (name) {
-        string_t *s = name;
-        free((void *)t->name);
-        t->name = strndup(s->data, (size_t)(s->len < 0 ? 0 : s->len));
-        if (!t->name) {
-            fprintf(stderr, "spacebound: out of memory\n");
-            exit(1);
-        }
+    return 1;
+}
+
+void spacebound_thread_init(void *thread) {
+    thread_init(thread, NULL, NULL, 1);
+}
+
+void spacebound_thread_init_name(void *thread, void *name) {
+    if (check_thread_name(name)) {
+        thread_init(thread, NULL, name, 1);
     }
 }
 
-void spacebound_thread_start(void *thread, int run_slot) {
-    spacebound_thread_obj_t *t = thread;
-    if (!t || t->started) {
+void spacebound_thread_init_task(void *thread, void *target) {
+    thread_init(thread, target, NULL, 1);
+}
+
+void spacebound_thread_init_task_name(void *thread, void *target, void *name) {
+    if (check_thread_name(name)) {
+        thread_init(thread, target, name, 1);
+    }
+}
+
+// There are no thread groups, so `group` is null. The size is only a hint.
+void spacebound_thread_init_group(
+    void *thread, void *group, void *target, void *name, long long stack_size, int inherits_locals) {
+    (void)group;
+    (void)stack_size;
+    if (check_thread_name(name)) {
+        thread_init(thread, target, name, inherits_locals);
+    }
+}
+
+// Thread.run() itself, which a class that extends Thread can inherit or call.
+void spacebound_thread_run(void *thread) {
+    void *target = ((spacebound_thread_obj_t *)thread)->target;
+    if (target) {
+        spacebound_vtable_invoke_run(target, spacebound_slot_run);
+    }
+}
+
+void spacebound_thread_set_name(void *thread, void *name) {
+    if (!name) {
+        spacebound_throw_builtin("java/lang/NullPointerException", "name cannot be null");
         return;
     }
-    t->run_slot = run_slot;
+    if (thread == &spacebound_main_thread && !main_thread_named) {
+        // The first name is a constant.
+        main_thread_named = 1;
+        spacebound_main_thread.name = NULL;
+    }
+    set_thread_name(thread, name);
+}
+
+int spacebound_thread_is_daemon(void *thread) {
+    return ((spacebound_thread_obj_t *)thread)->daemon;
+}
+
+void spacebound_thread_set_daemon(void *thread, int daemon) {
+    if (spacebound_thread_is_alive(thread)) {
+        spacebound_throw_builtin("java/lang/IllegalThreadStateException", NULL);
+        return;
+    }
+    ((spacebound_thread_obj_t *)thread)->daemon = daemon;
+}
+
+// Only remembered: the JVM's priorities do nothing on Linux either.
+void spacebound_thread_set_priority(void *thread, int priority) {
+    if (priority < 1 || priority > 10) {
+        spacebound_throw_builtin("java/lang/IllegalArgumentException", NULL);
+        return;
+    }
+    ((spacebound_thread_obj_t *)thread)->priority = priority;
+}
+
+int spacebound_thread_priority(void *thread) {
+    return ((spacebound_thread_obj_t *)thread)->priority;
+}
+
+void spacebound_thread_start(void *thread) {
+    spacebound_thread_obj_t *t = thread;
+    pthread_mutex_lock(&t->sleep_mu);
+    int again = t->started;
     t->started = 1;
+    pthread_mutex_unlock(&t->sleep_mu);
+    if (again || t == &spacebound_main_thread) {
+        spacebound_throw_builtin("java/lang/IllegalThreadStateException", NULL);
+        return;
+    }
     t->gc_thread = sb_gc_add_thread(t);
     if (pthread_create(&t->pthread, NULL, thread_trampoline, t) != 0) {
         sb_gc_remove_thread(t->gc_thread);
@@ -8621,21 +8817,38 @@ static struct timespec deadline_after(long long millis, long nanos) {
     return ts;
 }
 
-void spacebound_thread_join(void *thread) {
+// Zero milliseconds wait without a limit.
+void spacebound_thread_join_millis(void *thread, long long millis) {
     spacebound_thread_obj_t *t = thread;
+    if (millis < 0) {
+        spacebound_throw_builtin("java/lang/IllegalArgumentException", "timeout value is negative");
+        return;
+    }
     if (!t || !t->started || t->joined) {
         return;
     }
+    // A century is as good as no limit, and does not overflow.
+    long long limit = millis < 3155760000000LL ? millis : 0;
+    struct timespec end = deadline_after(limit, 0);
     // The trampoline broadcasts on death; timed waits keep the granularity
     // at 10ms so an interrupt of the joiner delivers promptly.
     spacebound_thread_obj_t *self = spacebound_thread_self();
     int interrupted = 0;
     int reap = 0;
-    atomic_store(&self->waits, WAITS);
+    atomic_store(&self->waits, limit ? WAITS_WITH_LIMIT : WAITS);
     sb_gc_enter_safe();
     pthread_mutex_lock(&t->sleep_mu);
     while (!t->finished && !(interrupted = take_interrupt(self))) {
         struct timespec ts = deadline_after(10, 0);
+        if (limit) {
+            struct timespec now = deadline_after(0, 0);
+            if (now.tv_sec > end.tv_sec || (now.tv_sec == end.tv_sec && now.tv_nsec >= end.tv_nsec)) {
+                break;
+            }
+            if (ts.tv_sec > end.tv_sec || (ts.tv_sec == end.tv_sec && ts.tv_nsec > end.tv_nsec)) {
+                ts = end;
+            }
+        }
         pthread_cond_timedwait(&t->sleep_cond, &t->sleep_mu, &ts);
     }
     if (t->finished && !t->joined) {
@@ -8651,6 +8864,10 @@ void spacebound_thread_join(void *thread) {
     if (interrupted) {
         spacebound_throw_builtin("java/lang/InterruptedException", NULL);
     }
+}
+
+void spacebound_thread_join(void *thread) {
+    spacebound_thread_join_millis(thread, 0);
 }
 
 void spacebound_thread_interrupt(void *thread) {
@@ -11104,6 +11321,16 @@ void spacebound_store_fence(void *access) {
     atomic_thread_fence(memory_order_release);
 }
 
+void spacebound_load_fence(void *access) {
+    (void)access;
+    atomic_thread_fence(memory_order_acquire);
+}
+
+int spacebound_allow_security_manager(void *access) {
+    (void)access;
+    return 0;
+}
+
 int spacebound_character_is_high_surrogate(int c) {
     return c >= 0xd800 && c <= 0xdbff;
 }
@@ -11684,6 +11911,8 @@ int spacebound_record_equals(void *recv, void *other, const char *class_name, co
 #define SPACEBOUND_SIG_INST_S_S 8
 #define SPACEBOUND_SIG_INST_O_O 9
 #define SPACEBOUND_SIG_INIT_V 10
+// A constructor of an exception that the runtime makes itself.
+#define SPACEBOUND_SIG_THROWABLE 13
 #define SPACEBOUND_SIG_STATIC_S_I 11
 #define SPACEBOUND_SIG_INST_S_V 12
 
@@ -11916,6 +12145,7 @@ static int builtin_class_modifiers(const char *name) {
         {"java/lang/IllegalArgumentException", 0x1},
         {"java/lang/IllegalMonitorStateException", 0x1},
         {"java/lang/IllegalStateException", 0x1},
+        {"java/lang/IllegalThreadStateException", 0x1},
         {"java/lang/IndexOutOfBoundsException", 0x1},
         {"java/lang/InstantiationException", 0x1},
         {"java/lang/Integer", 0x11},
@@ -14856,6 +15086,61 @@ void *spacebound_reflect_method_invoke(void *method, void *recv, void *args) {
     }
 }
 
+// A ForkJoinTask that failed on another thread throws a new exception with the
+// original as its cause. It takes a public constructor with a cause, or one
+// without parameters, and looks for them with this. For an exception that the
+// runtime makes itself, only that one constructor is in the answer.
+void *spacebound_throwable_constructors(void *exception_class) {
+    static const char *const with_cause[] = {
+        "java/lang/Throwable", "java/lang/Exception", "java/lang/RuntimeException", "java/lang/Error",
+        "java/lang/IllegalArgumentException", "java/lang/IllegalStateException",
+        "java/lang/UnsupportedOperationException", "java/lang/SecurityException", "java/io/IOException",
+        "java/util/ConcurrentModificationException", "java/util/NoSuchElementException"};
+    static const char *const without[] = {
+        "java/lang/ArithmeticException", "java/lang/NullPointerException", "java/lang/IndexOutOfBoundsException",
+        "java/lang/ArrayIndexOutOfBoundsException", "java/lang/StringIndexOutOfBoundsException",
+        "java/lang/NegativeArraySizeException", "java/lang/ClassCastException", "java/lang/ArrayStoreException",
+        "java/lang/NumberFormatException", "java/lang/IllegalMonitorStateException",
+        "java/lang/InterruptedException", "java/lang/AssertionError", "java/lang/StackOverflowError",
+        "java/lang/OutOfMemoryError"};
+    spacebound_class_t *cls = exception_class;
+    reflect_reg_t *reg = bundle_for(cls);
+    if (reg) {
+        // The JDK gets no access to a class that is not public.
+        return (reg->bundle.class_modifiers & 0x0005) ? spacebound_class_get_constructors(cls)
+                                                      : spacebound_new_objarray(&spacebound_Constructor_class, 0);
+    }
+    const char *descriptor = NULL;
+    for (size_t i = 0; i < sizeof(with_cause) / sizeof(with_cause[0]); i++) {
+        if (strcmp(cls->name, with_cause[i]) == 0) {
+            descriptor = "(Ljava/lang/Throwable;)V";
+        }
+    }
+    for (size_t i = 0; i < sizeof(without) / sizeof(without[0]); i++) {
+        if (strcmp(cls->name, without[i]) == 0) {
+            descriptor = "()V";
+        }
+    }
+    void *found = spacebound_new_objarray(&spacebound_Constructor_class, descriptor ? 1 : 0);
+    if (descriptor && !spacebound_pending) {
+        spacebound_reflect_method_entry_t entry = {
+            .descriptor = descriptor, .sig_id = SPACEBOUND_SIG_THROWABLE, .modifiers = 0x0001};
+        *(void **)((uint8_t *)found + sizeof(array_header_t)) = ctor_from_entry(cls, &entry, 0);
+    }
+    return found;
+}
+
+static void *new_wrapping_throwable(const spacebound_ctor_obj_t *ctor, void *args) {
+    void *made = spacebound_new_builtin_exception(ctor->declaring->name);
+    spacebound_throwable_fill(made);
+    if (strcmp(ctor->descriptor, "()V") != 0) {
+        void *cause = spacebound_reflect_args_elem(args, 0);
+        spacebound_exception_init_msg(made, cause ? spacebound_virtual_tostring(cause) : NULL);
+        spacebound_exception_set_cause(made, cause);
+    }
+    return made;
+}
+
 void *spacebound_reflect_ctor_newInstance(void *ctor, void *args) {
     spacebound_ctor_obj_t *c = ctor;
     if (!c || c->cls != &spacebound_Constructor_class) {
@@ -14879,6 +15164,9 @@ void *spacebound_reflect_ctor_newInstance(void *ctor, void *args) {
     if (!reflect_member_accessible(c->declaring, c->modifiers, c->accessible, NULL, 1)) {
         spacebound_throw_builtin("java/lang/IllegalAccessException", NULL);
         return NULL;
+    }
+    if (c->sig_id == SPACEBOUND_SIG_THROWABLE) {
+        return new_wrapping_throwable(c, args);
     }
     reflect_reg_t *creg = bundle_for(c->declaring);
     if (creg && creg->bundle.construct) {
@@ -15692,6 +15980,26 @@ int spacebound_thread_probe_advance(int probe) {
     p ^= p << 5;
     thread_probe = (int32_t)p;
     return thread_probe;
+}
+
+// ThreadLocalRandom's second generator, for spins and scans.
+int spacebound_thread_secondary_seed(void) {
+    static _Thread_local uint32_t seed;
+    if (seed == 0) {
+        static _Atomic uint32_t generator;
+        seed = atomic_fetch_add(&generator, 0x9e3779b9u) + 0x9e3779b9u;
+        seed |= 1;
+    }
+    seed ^= seed << 13;
+    seed ^= seed >> 17;
+    seed ^= seed << 5;
+    return (int32_t)seed;
+}
+
+void spacebound_thread_erase_locals(void *thread) {
+    spacebound_thread_obj_t *t = thread;
+    t->locals[0] = NULL;
+    t->locals[1] = NULL;
 }
 
 void spacebound_thread_yield(void) {
@@ -17745,7 +18053,10 @@ int spacebound_thread_is_alive(void *thread) {
     if (t == &spacebound_main_thread) {
         return 1;
     }
-    return t->started && !t->joined;
+    pthread_mutex_lock(&t->sleep_mu);
+    int alive = t->started && !t->finished;
+    pthread_mutex_unlock(&t->sleep_mu);
+    return alive;
 }
 
 long long spacebound_current_time_millis(void) {
@@ -20874,21 +21185,7 @@ void *spacebound_thread_state(void *thread) {
     }
 }
 
-// CompletableFuture asks these about the common ForkJoinPool; there is none.
-int spacebound_no_pool_parallelism(void) {
-    return 0;
-}
-
-void *spacebound_no_pool(void) {
-    return NULL;
-}
-
-void spacebound_no_pool_help(void *executor, void *blocker) {
-    (void)executor;
-    (void)blocker;
-}
-
-// ForkJoinPool.managedBlock on a thread outside a pool.
+// ForkJoinPool.managedBlock in an image without a pool.
 void spacebound_managed_block(void *blocker, int releasable_slot, int block_slot) {
     spacebound_class_t *cls = *(spacebound_class_t **)blocker;
     if (!cls->vtable || releasable_slot < 0 || block_slot < 0 || releasable_slot >= cls->vtable_len
@@ -20900,6 +21197,16 @@ void spacebound_managed_block(void *blocker, int releasable_slot, int block_slot
     int (*block)(void *) = (int (*)(void *))cls->vtable[block_slot];
     while (!is_releasable(blocker) && !spacebound_pending && !block(blocker) && !spacebound_pending) {
     }
+}
+
+// The container of a pool's threads is null.
+void spacebound_container_start(void *container, void *thread) {
+    (void)container;
+    spacebound_thread_start(thread);
+}
+
+void spacebound_container_close(void *container) {
+    (void)container;
 }
 
 // VarHandle: the place of a field in its object, or of element 0 in an
@@ -23140,7 +23447,6 @@ void spacebound_runtime_add_hook(void *runtime, void *thread) {
     }
     if (!problem) {
         *added = (shutdown_hook_t){shutdown_hooks, t};
-        t->run_slot = spacebound_slot_run;
         shutdown_hooks = added;
     }
     pthread_mutex_unlock(&shutdown_lock);
@@ -23188,7 +23494,7 @@ void spacebound_shutdown(void) {
         }
     }
     for (shutdown_hook_t *hook = shutdown_hooks; hook; hook = hook->next) {
-        spacebound_thread_start(hook->thread, hook->thread->run_slot);
+        spacebound_thread_start(hook->thread);
     }
     for (shutdown_hook_t *hook = shutdown_hooks; hook; hook = hook->next) {
         spacebound_thread_join(hook->thread);
@@ -26944,6 +27250,7 @@ static int natural_compare(void *left, void *right, const char *who) {
 // ---------------------------------------------------------------------------
 
 int spacebound_slot_run = -1;
+int spacebound_slot_uncaught = -1;
 
 void spacebound_trap_builtin_call(void *recv, const char *method) {
     spacebound_class_t *meta = *(spacebound_class_t **)recv;
@@ -28825,6 +29132,8 @@ static void sb_gc_mark_roots(void) {
     sb_gc_mark_range(class_loaders, (char *)class_loaders + sizeof(class_loaders));
     sb_gc_mark((uintptr_t)spacebound_main_thread.locals[0]);
     sb_gc_mark((uintptr_t)spacebound_main_thread.locals[1]);
+    sb_gc_mark((uintptr_t)spacebound_main_thread.handler);
+    sb_gc_mark((uintptr_t)atomic_load(&default_handler));
     // An owned or contended monitor keeps its object, so that the exit
     // finds the same monitor again.
     for (size_t i = 0; i < monitor_buckets; i++) {
@@ -28941,7 +29250,7 @@ static void sb_gc_release(void *obj) {
     spacebound_class_t *cls = *(spacebound_class_t **)obj;
     if (spacebound_is_builder_class(cls)) {
         free(((sb_t *)obj)->buf);
-    } else if (cls == &spacebound_Thread_class) {
+    } else if (is_thread_class(cls)) {
         spacebound_thread_obj_t *t = obj;
         if (t->started && !t->joined) {
             pthread_detach(t->pthread);
