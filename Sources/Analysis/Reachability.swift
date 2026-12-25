@@ -71,6 +71,16 @@ public func computeReachability(
 /// Load a class referenced from bytecode when jar indexing deferred ingest.
 public typealias ClassLoadHook = @Sendable (String) throws -> ClassFile?
 
+/// The interfaces of the classes that the runtime has instead of class files,
+/// which `Class.getInterfaces` answers from a table.
+private let runtimeClassInterfaces = [
+    "java/lang/Appendable", "java/lang/AutoCloseable", "java/lang/Iterable", "java/lang/Runnable",
+    "java/lang/constant/Constable", "java/lang/constant/ConstantDesc", "java/lang/invoke/TypeDescriptor$OfField",
+    "java/lang/reflect/AnnotatedElement", "java/lang/reflect/GenericDeclaration", "java/lang/reflect/Member",
+    "java/time/temporal/TemporalUnit", "java/util/Collection", "java/util/SequencedCollection",
+    "java/util/regex/MatchResult", "java/util/stream/BaseStream",
+]
+
 /// `deadInvokes` are calls a constant-format proof says cannot run. They
 /// are not enqueued and do not record a virtual site.
 /// `externalOwnerSites` records a virtual call whose owner is not loaded
@@ -123,6 +133,9 @@ public func computeReachability(
     /// whose annotations are still to be followed.
     var readsAnnotations = false
     var annotated: [String] = []
+
+    /// Whether the program asks for the interfaces of a class.
+    var readsInterfaces = false
 
     /// Whether the program asks for the member classes of a class.
     var readsMemberClasses = false
@@ -385,6 +398,10 @@ public func computeReachability(
         if owner == "java/lang/Class", name == "getDeclaredClasses", !readsMemberClasses {
             readsMemberClasses = true
             for name in result.classes { noteMemberClasses(of: name) }
+        }
+        if owner == "java/lang/Class", name == "getInterfaces", !readsInterfaces {
+            readsInterfaces = true
+            for name in runtimeClassInterfaces { noteClass(name) }
         }
         if AnnotationReflection.reads(owner: owner, name: name), !readsAnnotations {
             readsAnnotations = true

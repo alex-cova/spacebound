@@ -2,6 +2,7 @@ import java.io.IOException;
 import java.lang.annotation.Annotation;
 import java.lang.reflect.AnnotatedType;
 import java.lang.reflect.Constructor;
+import java.lang.reflect.Executable;
 import java.lang.reflect.Field;
 import java.lang.reflect.GenericArrayType;
 import java.lang.reflect.GenericDeclaration;
@@ -107,7 +108,8 @@ public class GenericTypes {
                 new Class<?>[] {
                     Object.class, Annotation.class, Deprecated.class, List.class, Set.class, Boolean.class,
                     Character.class, Number.class, Enum.class, CharSequence.class, Locale.class, Thread.class,
-                    Throwable.class, Parameter.class, TypeVariable.class, AnnotatedType.class, Pattern.class
+                    Throwable.class, Parameter.class, String.class, Integer.class, Class.class, Field.class, Executable.class,
+                    TypeVariable.class, AnnotatedType.class, Pattern.class
                 }) {
             System.out.println(each.getName() + " " + Arrays.toString(each.getInterfaces()));
             for (Class<?> parent : each.getInterfaces()) {
