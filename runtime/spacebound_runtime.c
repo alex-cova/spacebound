@@ -22449,15 +22449,16 @@ void *spacebound_url_decode(void *text) {
     return spacebound_pending ? NULL : spacebound_sb_tostring(sb);
 }
 
-// The number of a handler that compiled code makes: 1 for http, 2 for https.
+// The number of a handler that compiled code makes: 1 for http, 2 for https,
+// if it has these.
 // The JVM has handlers of its own for the others here, so failing as if the
 // protocol were unknown would be wrong.
-int spacebound_url_protocol(void *protocol) {
+int spacebound_url_protocol(void *protocol, int handlers) {
     static const char *const known[] = {"http", "https", "ftp", "mailto", "jmod"};
     string_t *s = protocol;
     for (int i = 0; i < 5; i++) {
         if ((size_t)s->len == strlen(known[i]) && memcmp(s->data, known[i], (size_t)s->len) == 0) {
-            if (i < 2) {
+            if (i < handlers) {
                 return i + 1;
             }
             char what[64];

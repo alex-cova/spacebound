@@ -108,9 +108,8 @@ func privilegedAction(caller: String, owner: String, name: String, descriptor: S
     switch descriptor {
     case "(Ljava/security/PrivilegedAction;)Ljava/lang/Object;": return "java/security/PrivilegedAction"
     // Its exceptions pass as they are. These classes only unwrap them.
-    case "(Ljava/security/PrivilegedExceptionAction;)Ljava/lang/Object;"
-    where caller.hasPrefix("java/net/") || caller.hasPrefix("sun/net/"):
-        return "java/security/PrivilegedExceptionAction"
+    case "(L\(privilegedExceptionAction);)Ljava/lang/Object;" where runsPrivilegedActions(caller):
+        return privilegedExceptionAction
     default: return nil
     }
 }

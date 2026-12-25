@@ -237,12 +237,14 @@ extension MethodEmitter {
     /// would look for the class of a handler by name.
     mutating func emitURLHandler(depth: inout Int, offset: Int) throws {
         let protocolName = try popRefSlot(depth: &depth)
-        declares.insert("declare i32 @spacebound_url_protocol(ptr)")
+        // Only a program that can make such a URL has them.
+        let handlers = urlHandlers.filter { context.compiledMethods?.contains($0) ?? true }
+        declares.insert("declare i32 @spacebound_url_protocol(ptr, i32)")
         let which = fresh("%up")
-        emit("  \(which) = call i32 @spacebound_url_protocol(ptr \(protocolName))")
+        emit("  \(which) = call i32 @spacebound_url_protocol(ptr \(protocolName), i32 \(handlers.count))")
         let done = fresh("%UrlDone")
         pushPtr("null", depth: &depth)
-        for (index, handler) in urlHandlers.enumerated() {
+        for (index, handler) in handlers.enumerated() {
             let matches = fresh("%up")
             let make = fresh("%UrlMake")
             let next = fresh("%UrlNext")

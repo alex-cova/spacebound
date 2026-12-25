@@ -279,6 +279,9 @@ public func computeReachability(
         // so their initializers run too.
         enqueueClinit(name)
         enqueueThrowableOverrides(name)
+        if runsPrivilegedActions(name), classes[name]?.interfaces.contains(privilegedExceptionAction) == true {
+            noteCall(MethodRef(className: name, name: "run", descriptor: "()Ljava/lang/Object;"))
+        }
         if usesThreadPool { keepCopyConstructor(of: name) }
         var current: String? = name
         while let cls = current, let classFile = hierarchy.classes[cls] {
@@ -488,6 +491,12 @@ public func computeReachability(
         if caller != nil, GenericReflection.reads(owner: owner, name: name), !result.readsGenerics {
             result.readsGenerics = true
             for ref in GenericReflection.methods { noteCall(ref) }
+        }
+        // A URL that the JDK makes on its own names a file.
+        if let caller, !isPlatformClassName(caller),
+            owner == "java/net/URL" && ["<init>", "of"].contains(name) || owner == "java/net/URI" && name == "toURL"
+        {
+            for handler in urlHandlers { noteCall(handler) }
         }
         let edges = runtimeHookEdges(caller: caller, owner: owner, name: name, descriptor: descriptor)
         for site in edges.sites where externalOwnerSites || hierarchy.isLoaded(site.receiverRoot) {
@@ -921,6 +930,15 @@ public func copiesStackTrace(caller: String, name: String) -> Bool {
     caller == "sun/nio/ch/NioSocketImpl" && ["getStackTrace", "setStackTrace"].contains(name)
 }
 
+public let privilegedExceptionAction = "java/security/PrivilegedExceptionAction"
+
+/// Whether this class of the JDK, or the one it is nested in, only unwraps the
+/// exceptions that `AccessController` wraps, so that they can pass as they are.
+/// `URLClassLoader` does not get here; see `loaderCallerFunction`.
+public func runsPrivilegedActions(_ name: String) -> Bool {
+    (name.hasPrefix("java/net/") || name.hasPrefix("sun/net/")) && !name.hasPrefix("java/net/URLClassLoader")
+}
+
 /// The JDK finds the handlers of these protocols by the names of their
 /// classes: `http` and `https`.
 public let urlHandlers = ["http", "https"].map {
@@ -1134,7 +1152,6 @@ private func runtimeHookEdges(caller: String?, owner: String, name: String, desc
         edges.calls.append(MethodRef(
             className: "sun/nio/fs/UnixException", name: "<init>", descriptor: "(I)V"))
     case ("java/net/InetAddress", "isIPv6Supported"): edges.calls += addressMethods
-    case ("java/net/URL", "lookupViaProviders"): edges.calls += urlHandlers
     case ("sun/nio/ch/Net", "accept"): edges.calls.append(socketAddressConstructor)
     case ("java/lang/InheritableThreadLocal", "createMap"):
         // New threads then copy the map.
@@ -1160,9 +1177,6 @@ private func runtimeHookEdges(caller: String?, owner: String, name: String, desc
             descriptor: "(Ljava/lang/String;)Ljava/lang/Class;", isInterface: false))
     case ("java/security/AccessController", "doPrivileged"):
         edges.interface("java/security/PrivilegedAction", "run", "()Ljava/lang/Object;")
-        if let caller, caller.hasPrefix("java/net/") || caller.hasPrefix("sun/net/") {
-            edges.interface("java/security/PrivilegedExceptionAction", "run", "()Ljava/lang/Object;")
-        }
     case ("java/lang/System", "getProperties"), ("java/lang/System", "getenv"):
         if descriptor.hasPrefix("()") { edges.calls += systemMapMethods(isEnvironment: name == "getenv") }
     case (_, "printStackTrace") where descriptor == "(Ljava/io/PrintWriter;)V":
