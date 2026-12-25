@@ -8229,6 +8229,45 @@ static void initialize_class(spacebound_class_t *cls) {
     }
 }
 
+// The sizes of the objects that Spring creates without a constructor.
+typedef struct instance_size {
+    spacebound_class_t *cls;
+    int64_t size;
+    struct instance_size *next;
+} instance_size_t;
+
+static instance_size_t *instance_sizes = NULL;
+
+void spacebound_register_instance_size(spacebound_class_t *cls, int64_t size) {
+    // Runs in module constructors, before any other thread exists.
+    instance_size_t *e = malloc(sizeof(instance_size_t));
+    if (!e) {
+        fprintf(stderr, "spacebound: out of memory\n");
+        exit(1);
+    }
+    *e = (instance_size_t){cls, size, instance_sizes};
+    instance_sizes = e;
+}
+
+// SpringObjenesis.newInstance. Spring calls the constructor if this throws.
+void *spacebound_instance_without_constructor(void *objenesis, void *cls, int use_cache) {
+    (void)objenesis;
+    (void)use_cache;
+    for (instance_size_t *e = instance_sizes; e; e = e->next) {
+        if (e->cls == cls) {
+            initialize_class(cls);
+            if (spacebound_pending) {
+                return NULL;
+            }
+            spacebound_obj_t *object = spacebound_alloc(e->size);
+            object->cls = cls;
+            return object;
+        }
+    }
+    spacebound_throw_builtin("java/lang/UnsupportedOperationException", "no instance without a constructor");
+    return NULL;
+}
+
 // Class.getEnumConstants: a new array in the order of declaration, or NULL
 // for a class that is not an enum.
 void *spacebound_enum_constants(void *class_token) {

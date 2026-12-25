@@ -30,6 +30,8 @@ func runtimeFunction(owner: String, name: String, descriptor: String, isStatic: 
     // It never maps the file; see `isUnimplementedFileSystemCall`.
     case (linesSpliterator, "unmap", "()V", _): return "spacebound_lines_unmap"
     case ("java/lang/Object", "clone", "()Ljava/lang/Object;", false): return "spacebound_object_clone"
+    case ("org/springframework/objenesis/SpringObjenesis", "newInstance", "(Ljava/lang/Class;Z)Ljava/lang/Object;", false):
+        return "spacebound_instance_without_constructor"
     case ("jdk/internal/util/ArraysSupport", "mismatch", "([B[BI)I", true): return "spacebound_bytes_mismatch"
     case ("jdk/internal/util/ArraysSupport", "vectorizedMismatch", _, true): return "spacebound_vectorized_mismatch"
     // UTF-8 unless a property says otherwise, since JDK 18.

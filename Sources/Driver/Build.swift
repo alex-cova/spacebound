@@ -198,7 +198,7 @@ private func buildExecutable(_ request: BuildRequest) throws {
     // Load inputs (eager dirs, lazy jar indexes) plus library metadata.
     var universe = try prepareUniverse(
         inputs: request.inputs, libs: request.libs, verbose: request.verbose,
-        target: report.targetTriple)
+        target: report.targetTriple, generatedInput: request.generatedInput)
     var resolvedAdmitNames: [String]
     let useDefaultJDK = request.defaultJDKAdmits && request.libs.isEmpty
     if useDefaultJDK {

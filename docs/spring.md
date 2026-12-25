@@ -1,6 +1,6 @@
 # Spring status
 
-Goal: build and run a program that uses Spring's dependency injection. Five small ones do: the programs below print the same as on the JVM. This page says how to run it, how it got there, and what is not supported.
+Goal: build and run a program that uses Spring's dependency injection. Six small ones do: the programs below print the same as on the JVM. This page says how to run it, how it got there, and what is not supported.
 
 ## Measuring
 
@@ -8,13 +8,14 @@ Goal: build and run a program that uses Spring's dependency injection. Five smal
 scripts/spring-inventory.sh <directory with the jars>
 ```
 
-The script builds five programs with `--missing-classes=runtime` and `--reflection=app`, runs them, and fails if one prints something else than on the JVM:
+The script builds six programs with `--missing-classes=runtime` and `--reflection=app`, runs them, and fails if one prints something else than on the JVM:
 
 - [`DiProbe`](../fixtures/spring/probe/DiProbe.java): one configuration class and two beans, one injected into the other. The counts below are for this one.
 - [`Shop`](../fixtures/spring/probe/shop/Shop.java): component scanning, `@Autowired` fields, qualifiers, lists and maps of beans, `@Value`, scopes, lazy beans, events, profiles, and methods that run at the start and the end.
 - [`Cafe`](../fixtures/spring/probe/cafe/Cafe.java): imports, a properties file, injection by generic type, `@EventListener`, factory beans, a bean post-processor, messages, and beans that are missing.
 - [`Bakery`](../fixtures/spring/probe/bakery/Bakery.java): plain `@Configuration` classes whose methods call each other, built with `--spring-classes`.
 - [`Gym`](../fixtures/spring/probe/gym/Gym.java): an aspect on an interface, a `@Lazy` parameter and a scoped proxy, all with the JVM's dynamic proxies.
+- [`Lab`](../fixtures/spring/probe/lab/Lab.java): the same on classes without an interface, and `@Lookup` methods, built with `--spring-classes`.
 
 The jars are not in the repository. The counts below used `spring-core`, `spring-beans`, `spring-context`, `spring-aop` and `spring-expression` 7.0.12, `commons-logging` 1.3.5 and `jspecify` 1.0.1, with JDK 21 on Linux.
 
@@ -45,14 +46,27 @@ The [v9 contract](beta-subset-v9.md) says 681. That probe was never committed, s
 
 The build accepts class files of Java 8 to 21. Libraries often still compile for Java 8: `commons-logging`, `jspecify` and the copy of Objenesis in `spring-core` do. The frozen contracts name 17 and 21 only.
 
-## Configuration classes
+## Subclasses made at build time
 
-When a `@Bean` method of a plain `@Configuration` class calls another one, it gets the bean and not a new object. For that Spring makes a subclass of the class at run time, with its copy of CGLIB. A native image cannot load new classes, so there are two ways:
+Spring makes subclasses of a program's classes at run time, with its copy of CGLIB:
 
-- **`--spring-classes` runs a part of Spring on the JVM during the build.** It finds the `@Configuration` classes in the inputs, lets Spring make their subclasses, and compiles those with the program. The JVM is the one of `--jdk` or `JAVA_HOME`. It loads the program's annotated classes and runs the static initializers of its configuration classes, so a build then runs code of the inputs. It does not call `main` or any `@Bean` method, and starts no application context.
-- `@Configuration(proxyBeanMethods = false)` needs no subclass. The methods of such a class take the beans they need as parameters.
+- of a plain `@Configuration` class, so that a `@Bean` method that calls another one gets the bean and not a new object
+- of the class of a bean, for an aspect on a class without an interface, a scoped proxy (`ScopedProxyMode.TARGET_CLASS`) or a `@Lazy` injection point
+- of a class with `@Lookup` methods
 
-Without either, Spring throws `UnsupportedOperationException`, whose message says that a class made ahead of time is missing.
+A native image cannot load new classes. **`--spring-classes` runs a part of Spring on the JVM during the build.** It finds the annotated classes in the inputs, lets Spring make the subclasses, and compiles those with the program. The JVM is the one of `--jdk` or `JAVA_HOME`. It runs the static initializers of the classes that get a subclass, so a build then runs code of the inputs. It does not call `main`, a constructor of a bean or any `@Bean` method, and starts no application context.
+
+Which beans an aspect applies to is known only when the program runs, so every bean's class gets a subclass that is ready for one. Each adds about 300 KB to the program at `-O0`. They are left out if no class of the inputs, apart from Spring itself, names a class of Spring's or AspectJ's aspects or an annotation of Spring that starts with `Enable`. A bean's class is found if
+
+- it has `@Component` or an annotation based on it, or
+- a `@Bean` method returns it or creates it with `new`, or
+- an `@Import` names it.
+
+Other beans, such as those that a program registers by hand, work without aspects. Asking for a subclass that was not made throws `UnsupportedOperationException`, whose message names the class. A proxy factory that is frozen, or adds interfaces of its own, asks for one that is not made.
+
+The number at the end of a subclass's name can differ from the JVM, where it depends on the order in which Spring needs them.
+
+Without the option, Spring throws `UnsupportedOperationException` when it needs a subclass, and its message says that a class made ahead of time is missing. `@Configuration(proxyBeanMethods = false)` needs none: the methods of such a class take the beans they need as parameters. Neither does an aspect on an interface.
 
 ## Optional libraries
 
@@ -116,7 +130,7 @@ Known limits:
 
 On Linux x86-64 at `-O0` each of the programs builds in about 90 seconds to an executable of 67 MB. The first runs in 0.13 seconds, against 0.4 on the JVM, and the second in 0.24, against 1.05.
 
-- Aspects on classes without an interface. Spring makes subclasses for them at run time, which cannot work in a native image, and `--spring-classes` does not cover them yet.
+- Aspects written with `@Aspect`. They need `aspectjweaver`, which does not build yet. Advice as Java objects, as in `Lab`, works.
 - An expression in `@Value` or `@EventListener` can call the methods of the program's classes, but not those of the JDK, such as `name.toUpperCase()`. Reflection does not find them.
 - Aspects on interfaces, `@Lazy` parameters and scoped proxies work for the interfaces of the program. An aspect on an interface of the JDK, such as `Supplier`, stops the program.
 - Service providers and `Package.getImplementationVersion`.

@@ -133,8 +133,15 @@ private func inputUsesLazyJarIngest(_ inputs: [String]) -> Bool {
 }
 
 func prepareUniverse(
-    inputs: [String], libs: [String], verbose: Bool, target: String? = nil
+    inputs: [String], libs: [String], verbose: Bool, target: String? = nil, generatedInput: String? = nil
 ) throws -> Universe {
+    // A class made during the build can stand in for one of a library.
+    var made = Set<String>()
+    if let generatedInput {
+        for file in try ClassSource.load(path: generatedInput) {
+            made.insert(try ClassFile.parse(file.data, source: file.name).thisClass)
+        }
+    }
     var app: [String: ClassFile] = [:]
     var loadOrder: [String] = []
     var lazyCatalog: LazyClassCatalog?
@@ -150,7 +157,7 @@ func prepareUniverse(
             }
             if input.hasSuffix(".jar") || input.hasSuffix(".zip") {
                 let index = try ClassSource.buildIndex(path: input)
-                for (name, loc) in index.locations {
+                for (name, loc) in index.locations where !made.contains(name) {
                     if locations[name] != nil || app[name] != nil {
                         throw BuildError.io(
                             "duplicate class \(dotted(name)) in \(loc.displayName)")
@@ -167,6 +174,7 @@ func prepareUniverse(
                     throw BuildError.io(error.description)
                 }
                 try requireBetaClassFile(parsed, source: entry.name)
+                if input != generatedInput, made.contains(parsed.thisClass) { continue }
                 if app[parsed.thisClass] != nil || locations[parsed.thisClass] != nil {
                     throw BuildError.io(
                         "duplicate class \(dotted(parsed.thisClass)) in \(entry.name)")
@@ -192,6 +200,7 @@ func prepareUniverse(
                     throw BuildError.io(error.description)
                 }
                 try requireBetaClassFile(parsed, source: entry.name)
+                if input != generatedInput, made.contains(parsed.thisClass) { continue }
                 if app[parsed.thisClass] != nil {
                     throw BuildError.io(
                         "duplicate class \(dotted(parsed.thisClass)) in \(entry.name)")

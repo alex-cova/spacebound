@@ -1230,6 +1230,7 @@ struct ModuleGen {
         emit("declare ptr @spacebound_enum_name(ptr)")
         emit("declare void @spacebound_enum_bind_constant(ptr, ptr, i32, ptr)")
         emit("declare void @spacebound_enum_bind_init(ptr, ptr)")
+        emit("declare void @spacebound_register_instance_size(ptr, i64)")
         emit("declare ptr @spacebound_enum_constant_str(ptr, ptr)")
         emit("declare ptr @spacebound_enum_value_of(ptr, ptr)")
         emit("declare ptr @spacebound_boolean_constant(ptr)")
@@ -1911,6 +1912,14 @@ struct ModuleGen {
         }
         if context.hierarchy.isLoaded("java/beans/FeatureDescriptor"), declaresTypeParameters(classFile) {
             emit("  call void @spacebound_register_generic_class(ptr @\(meta))")
+        }
+        // Spring creates the objects of its subclasses without a constructor.
+        if classFile.interfaces.contains("org/springframework/cglib/proxy/Factory"),
+            let layout = try? instanceLayout(
+                of: classFile.thisClass, hierarchy: context.hierarchy,
+                context: MethodContext(className: classFile.thisClass, methodName: "<init>", descriptor: "()V"))
+        {
+            emit("  call void @spacebound_register_instance_size(ptr @\(meta), i64 \(layout.size))")
         }
         // `Class.forName` runs the initializer, and so do the constants of an enum.
         if enumInit || methods.contains(where: { $0.method.name == "<clinit>" }) {
@@ -4947,6 +4956,21 @@ struct MethodEmitter {
                 // since Java 11 (nestmates) but they have no vtable slot.
                 // Call the resolved body directly, same as invokespecial. The
                 // runtime's atomic objects have no vtable either.
+                if insn.opcode == .invokespecial {
+                    // The classes that Spring makes name the superclass, where
+                    // javac names Object, and call abstract methods too.
+                    if cls == "java/lang/Object", let function = vtableDefault(name: name, descriptor: descriptor) {
+                        try emitObjectDefault(
+                            insn: insn, name: name, parsed: parsed, runtimeFn: function, depth: &depth)
+                        emitPendingCheck(at: insn.offset)
+                        return
+                    }
+                    if target.code == nil, target.accessFlags & 0x0400 != 0, !context.libs.contains(cls) {
+                        try emitMissingMethod(
+                            "java/lang/AbstractMethodError", insn: insn, parsed: parsed, depth: &depth)
+                        return
+                    }
+                }
                 try directTarget()
                 try emitDirectCall(
                     insn: insn, definingClass: cls, name: name, descriptor: descriptor, parsed: parsed,
@@ -5086,12 +5110,7 @@ struct MethodEmitter {
                     return false
                 })
             {
-                for _ in parsed.parameters { _ = try popSlot(depth: &depth) }
-                _ = try popReceiverNonNull(depth: &depth, offset: insn.offset)
-                let (label, length) = stringConstant("java/lang/NoSuchMethodError", prefix: ".exc")
-                emit("  call void @spacebound_throw_builtin(ptr \(constPtr(label, length)), ptr null)")
-                emitPendingCheck(at: insn.offset, noreturn: true)
-                if parsed.returns != nil { pushPtr("null", depth: &depth) }
+                try emitMissingMethod("java/lang/NoSuchMethodError", insn: insn, parsed: parsed, depth: &depth)
                 return
             }
             if context.hierarchy.isLoaded(owner) {
@@ -5099,6 +5118,18 @@ struct MethodEmitter {
             }
             throw fail("cannot compile call to unloaded class \(owner)")
         }
+    }
+
+    /// A `super` call that has no method to run fails when it is reached.
+    mutating func emitMissingMethod(
+        _ error: String, insn: Instruction, parsed: ParsedMethodDescriptor, depth: inout Int
+    ) throws {
+        for _ in parsed.parameters { _ = try popSlot(depth: &depth) }
+        _ = try popReceiverNonNull(depth: &depth, offset: insn.offset)
+        let (label, length) = stringConstant(error, prefix: ".exc")
+        emit("  call void @spacebound_throw_builtin(ptr \(constPtr(label, length)), ptr null)")
+        emitPendingCheck(at: insn.offset, noreturn: true)
+        if parsed.returns != nil { pushPtr("null", depth: &depth) }
     }
 
     /// Direct call: invokestatic, or invokespecial (private, super, <init>).
