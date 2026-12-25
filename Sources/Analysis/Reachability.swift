@@ -25,7 +25,8 @@ public struct ReachabilityResult: Sendable {
     public var deadInvokes: Set<DeadInvoke> = []
     /// Whether the code looks for files next to its classes.
     public var findsResources = false
-    /// Classes whose constructors `keepsNamedConstructors` kept.
+    /// Classes whose constructors and setters `keepsNamedConstructors` kept,
+    /// and interfaces that the program names.
     public var namedClasses: Set<String> = []
     /// Whether the code asks for generic signatures.
     public var readsGenerics = false
@@ -439,11 +440,37 @@ public func computeReachability(
     func keepConstructors(of name: String) {
         guard keepsNamedConstructors, !isPlatformClassName(name) else { return }
         ensureLoaded(name)
-        guard let classFile = hierarchy.classes[name], classFile.accessFlags & 0x0600 == 0,
-            result.namedClasses.insert(name).inserted
-        else { return }
+        guard let classFile = hierarchy.classes[name], !result.namedClasses.contains(name) else { return }
+        // The handler of a proxy calls the methods of an interface by
+        // reflection. The calls that reach the proxy keep their code.
+        if classFile.accessFlags & 0x2200 == 0x0200 {
+            result.namedClasses.insert(name)
+            for parent in classFile.interfaces { keepConstructors(of: parent) }
+            return
+        }
+        guard classFile.accessFlags & 0x0600 == 0 else { return }
+        result.namedClasses.insert(name)
         for method in classFile.methods where method.name == "<init>" {
             noteCall(MethodRef(className: name, name: method.name, descriptor: method.descriptor))
+        }
+        keepSetters(of: classFile)
+    }
+
+    /// It also sets the properties of those objects, by the names of the
+    /// public setters, inherited ones included.
+    func keepSetters(of classFile: ClassFile) {
+        var next: ClassFile? = classFile
+        while let current = next, !isPlatformClassName(current.thisClass) {
+            for method in current.methods
+            where method.accessFlags & 0x0009 == 0x0001 && method.name.hasPrefix("set") && method.name.count > 3 {
+                guard let parsed = try? parseMethodDescriptor(method.descriptor), parsed.parameters.count == 1
+                else { continue }
+                noteCall(MethodRef(
+                    className: current.thisClass, name: method.name, descriptor: method.descriptor))
+            }
+            guard let parent = current.superClass else { return }
+            ensureLoaded(parent)
+            next = hierarchy.classes[parent]
         }
     }
 

@@ -706,8 +706,7 @@ public func isIntrinsic(owner: String, name: String, descriptor: String, isStati
                 ("setSigners", "([Ljava/lang/Object;)V"),
                 ("newInstance", "()Ljava/lang/Object;"),
                 ("getGenericSuperclass", "()Ljava/lang/reflect/Type;"),
-                ("toGenericString", "()Ljava/lang/String;"),
-                ("isSealed", "()Z"):
+                ("toGenericString", "()Ljava/lang/String;"):
                 return true
             default:
                 break

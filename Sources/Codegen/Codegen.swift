@@ -1644,7 +1644,9 @@ struct ModuleGen {
     /// Modifiers for `Class.getModifiers`: a class inside another one has them
     /// in its own entry of the InnerClasses attribute.
     func effectiveClassModifiers() -> Int {
+        // The bit above the flags of the class file says that the class is sealed.
         Int(classFile.nesting?.accessFlags ?? classFile.accessFlags)
+            | (classFile.attributes.contains { $0.name == "PermittedSubclasses" } ? 0x10000 : 0)
     }
 
     func implementedInterfaceNames() -> [String] {
@@ -8811,8 +8813,7 @@ struct MethodEmitter {
             switch (name, descriptor) {
             case ("getProtectionDomain", "()Ljava/security/ProtectionDomain;"),
                 ("newInstance", "()Ljava/lang/Object;"),
-                ("toGenericString", "()Ljava/lang/String;"),
-                ("isSealed", "()Z"):
+                ("toGenericString", "()Ljava/lang/String;"):
                 trapped = "java/lang/Class.\(name)"
             default:
                 trapped = nil

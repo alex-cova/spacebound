@@ -16,6 +16,7 @@ func reflectionFunction(owner: String, name: String, descriptor: String) -> Stri
         return name == "getTargetException" ? "spacebound_exception_get_cause" : nil
     case "java/lang/Class":
         switch (name, descriptor) {
+        case ("isSealed", "()Z"): return "spacebound_class_is_sealed"
         case ("isRecord", "()Z"): return "spacebound_class_is_record"
         case ("getRecordComponents", "()[Ljava/lang/reflect/RecordComponent;"):
             return "spacebound_class_record_components"

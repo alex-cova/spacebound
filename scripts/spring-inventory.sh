@@ -16,7 +16,7 @@ OUT=/tmp/spacebound-spring-inventory
 rm -rf "$OUT"; mkdir -p "$OUT"
 CP=$(printf '%s:' "$JARS"/*.jar)
 fail=0
-for main in ${PROGRAMS:-DiProbe shop.Shop cafe.Cafe bakery.Bakery}; do
+for main in ${PROGRAMS:-DiProbe shop.Shop cafe.Cafe bakery.Bakery gym.Gym}; do
   dir=$OUT/$main; mkdir -p "$dir/classes"
   source=${main//.//}
   javac -parameters --release 17 -cp "$CP" -d "$dir/classes" "fixtures/spring/probe/$source.java"

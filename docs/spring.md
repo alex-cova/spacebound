@@ -1,6 +1,6 @@
 # Spring status
 
-Goal: build and run a program that uses Spring's dependency injection. Four small ones do: the programs below print the same as on the JVM. This page says how to run it, how it got there, and what is not supported.
+Goal: build and run a program that uses Spring's dependency injection. Five small ones do: the programs below print the same as on the JVM. This page says how to run it, how it got there, and what is not supported.
 
 ## Measuring
 
@@ -8,12 +8,13 @@ Goal: build and run a program that uses Spring's dependency injection. Four smal
 scripts/spring-inventory.sh <directory with the jars>
 ```
 
-The script builds four programs with `--missing-classes=runtime` and `--reflection=app`, runs them, and fails if one prints something else than on the JVM:
+The script builds five programs with `--missing-classes=runtime` and `--reflection=app`, runs them, and fails if one prints something else than on the JVM:
 
 - [`DiProbe`](../fixtures/spring/probe/DiProbe.java): one configuration class and two beans, one injected into the other. The counts below are for this one.
 - [`Shop`](../fixtures/spring/probe/shop/Shop.java): component scanning, `@Autowired` fields, qualifiers, lists and maps of beans, `@Value`, scopes, lazy beans, events, profiles, and methods that run at the start and the end.
 - [`Cafe`](../fixtures/spring/probe/cafe/Cafe.java): imports, a properties file, injection by generic type, `@EventListener`, factory beans, a bean post-processor, messages, and beans that are missing.
 - [`Bakery`](../fixtures/spring/probe/bakery/Bakery.java): plain `@Configuration` classes whose methods call each other, built with `--spring-classes`.
+- [`Gym`](../fixtures/spring/probe/gym/Gym.java): an aspect on an interface, a `@Lazy` parameter and a scoped proxy, all with the JVM's dynamic proxies.
 
 The jars are not in the repository. The counts below used `spring-core`, `spring-beans`, `spring-context`, `spring-aop` and `spring-expression` 7.0.12, `commons-logging` 1.3.5 and `jspecify` 1.0.1, with JDK 21 on Linux.
 
@@ -96,12 +97,12 @@ Known limits:
 - `String.format` and `formatted` run the JDK's own `Formatter`, compiled on demand. Dates (`%t`) abort. Numbers are formatted for the locale constants of `java.util.Locale`, Spanish and Brazilian Portuguese; any other locale aborts. A build with `--no-default-jdk` still rejects both methods.
 - The JDK's own classes read generic signatures. A type that only a signature names is not in the program, and asking for it aborts. So does asking for the annotations of a type variable. `Class.toGenericString` and `Method.toGenericString` abort.
 - `Class.getEnclosingMethod` and `getEnclosingConstructor` need metadata of the method. `Class.getDeclaredClasses` aborts.
-- A framework makes the objects of a program by reflection, so it needs `--reflection=app` or `--reflection=full`. `app` keeps the classes that annotations name, but not one that only a text names, such as the class name in a properties file.
+- A framework makes the objects of a program by reflection, so it needs `--reflection=app` or `--reflection=full`. `app` keeps the classes that annotations name, but not one that only a text names, such as the class name in a properties file. In a library it keeps the constructors and public setters of the classes that reachable code names.
 - The value of `@Target` or `@Retention` can be read only if the program uses `ElementType` or `RetentionPolicy` itself. An annotation value that names a class outside the program throws `TypeNotPresentException` when it is read.
 - The classes of `org.w3c.dom`, `javax.xml.parsers` and `javax.naming` exist by name only.
 - `Constructor.getParameterAnnotations` of an enum or a local class can have a different length than on the JVM.
 - `getAnnotatedType` and `getAnnotatedReturnType` know the annotations on the whole type, not those on array elements or type arguments. A field or parameter whose class nothing else in the program uses throws `NoClassDefFoundError` when its type is asked for.
-- `Class.getRecordComponents` works, except for the annotations of a component. `Proxy.getProxyClass` aborts, because every proxy has the same class.
+- `Class.getRecordComponents` works, except for the annotations of a component. `Proxy.getProxyClass` aborts. Proxies with the same interfaces share a class, as on the JVM, but the number in its name can differ, and it lists no methods or constructors.
 - `MessageFormat`, `DecimalFormat`, `NumberFormat` and `ChoiceFormat` are the JDK's own classes, for the locales that `String.format` knows. Dates in a `MessageFormat`, compact numbers, and the symbol of a currency outside its own country abort.
 - The classes of `java.io` and the heap buffers of `java.nio` are the JDK's own. Charsets are the six of `StandardCharsets`; every other name is unsupported, as if `jdk.charsets` were missing. A `FileInputStream` made from a descriptor does not work.
 - Creating a `PrintStream` aborts. Only `System.out` and `System.err` exist.
@@ -117,7 +118,7 @@ On Linux x86-64 at `-O0` each of the programs builds in about 90 seconds to an e
 
 - Aspects on classes without an interface. Spring makes subclasses for them at run time, which cannot work in a native image, and `--spring-classes` does not cover them yet.
 - An expression in `@Value` or `@EventListener` can call the methods of the program's classes, but not those of the JDK, such as `name.toUpperCase()`. Reflection does not find them.
-- Aspects on interfaces, `@Lazy` parameters and scoped proxies have not been tried.
+- Aspects on interfaces, `@Lazy` parameters and scoped proxies work for the interfaces of the program. An aspect on an interface of the JDK, such as `Supplier`, stops the program.
 - Service providers and `Package.getImplementationVersion`.
 
 An abort of the runtime prints the calls that led to it, so a program that stops names what is missing.
