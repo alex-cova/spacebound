@@ -60,7 +60,7 @@ struct Build: ParsableCommand {
         help: "Do not admit the built-in OpenJDK slice (e.g. java.util.ArrayList) on this build."
     )
     var noDefaultJDK: Bool = false
-    @Option(name: .customLong("reflection"), help: "Reflection mode: minimal (default) or full.")
+    @Option(name: .customLong("reflection"), help: "Reflection mode: minimal (default), app (the input with the main class) or full.")
     var reflection: ReflectionOption = .minimal
     @Option(
         name: .customLong("missing-classes"),
@@ -127,11 +127,13 @@ enum BuildInventory: String, ExpressibleByArgument {
 
 enum ReflectionOption: String, ExpressibleByArgument {
     case minimal
+    case app
     case full
 
     var mode: ReflectionMode {
         switch self {
         case .minimal: .minimal
+        case .app: .app
         case .full: .full
         }
     }

@@ -270,9 +270,25 @@ private func buildExecutable(_ request: BuildRequest) throws {
                 return false
             }
         }
+    var entries = [entry]
+    // The classes whose members reflection reaches, for `ReflectionMode.app`.
+    var reflectedClasses = Set<String>()
+    if request.reflection == .app {
+        for input in request.inputs where reflectedClasses.isEmpty {
+            reflectedClasses = Set(try ClassSource.neighbors(of: mainBinaryName, inInput: input) ?? [])
+        }
+        for name in reflectedClasses.sorted() {
+            guard let classFile = try workingClasses[name] ?? loadClass?(name) else { continue }
+            workingClasses[name] = classFile
+            entries += classFile.methods.filter { $0.code != nil }.map {
+                MethodRef(className: name, name: $0.name, descriptor: $0.descriptor)
+            }
+        }
+    }
     var reachability = computeProgramReachability(
-        entries: [entry], classes: &workingClasses,
-        skipBody: skipReflectBody, loadClass: loadClass)
+        entries: entries, classes: &workingClasses,
+        skipBody: skipReflectBody, loadClass: loadClass,
+        keepsNamedConstructors: request.reflection == .app)
     if let javaHomeForShells {
         // Lazy jar ingest materializes reachable classes during
         // reachability, after the first shell expansion above. Expand again
@@ -298,8 +314,9 @@ private func buildExecutable(_ request: BuildRequest) throws {
             }
             workingClasses = universe.all
             reachability = computeProgramReachability(
-                entries: [entry], classes: &workingClasses,
-                skipBody: skipReflectBody, loadClass: loadClass)
+                entries: entries, classes: &workingClasses,
+                skipBody: skipReflectBody, loadClass: loadClass,
+                keepsNamedConstructors: request.reflection == .app)
         }
         syncUniverseAfterReachability(universe: &universe, classes: workingClasses)
     }
@@ -339,7 +356,8 @@ private func buildExecutable(_ request: BuildRequest) throws {
         extraEntries.sort(by: methodRefLess)
         let extra = computeProgramReachability(
             entries: extraEntries, classes: &workingClasses,
-            skipBody: skipReflectBody, loadClass: loadClass)
+            skipBody: skipReflectBody, loadClass: loadClass,
+                keepsNamedConstructors: request.reflection == .app)
         reachability.methods.formUnion(extra.methods)
         reachability.classes.formUnion(extra.classes)
         reachability.externalClasses.formUnion(extra.externalClasses)
@@ -347,6 +365,7 @@ private func buildExecutable(_ request: BuildRequest) throws {
         reachability.findsResources = reachability.findsResources || extra.findsResources
         reachability.readsGenerics = reachability.readsGenerics || extra.readsGenerics
     }
+    reflectedClasses.formUnion(reachability.namedClasses)
     syncUniverseAfterReachability(universe: &universe, classes: workingClasses)
     pinOnDemandClasses()
     // Admitted JDK classes with assert statements compile asserts as disabled
@@ -604,7 +623,7 @@ private func buildExecutable(_ request: BuildRequest) throws {
         compiledMethods: compiledMethods,
         assertionsAsDisabled: assertionsAsDisabled,
         admittedClasses: Set(universe.jdkPinned.keys),
-        fullReflection: request.reflection == .full,
+        isReflected: { [reflectedClasses] in request.reflection == .full || reflectedClasses.contains($0) },
         missingClasses: missingClasses,
         jdkData: try jdkCatalog?.dataFiles(for: universe.all) ?? [:])
 

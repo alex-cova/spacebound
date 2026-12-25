@@ -116,6 +116,8 @@ private let domainClasses = ["java/security/ProtectionDomain", "java/security/Co
 func isNameOnlyClass(_ name: String) -> Bool {
     domainClasses.contains(name) || name.hasPrefix("java/net/InetAddress")
         || name.hasPrefix("java/util/jar/") || name.hasPrefix("java/lang/module/")
+        || name.hasPrefix("org/w3c/dom/") || name.hasPrefix("javax/xml/parsers/")
+        || name.hasPrefix("javax/naming/") && !name.hasSuffix("Exception")
         || ["java/lang/ModuleLayer", "java/net/JarURLConnection", "java/net/HttpURLConnection",
             "java/lang/invoke/MethodHandle", "java/lang/invoke/MethodType", "java/util/ServiceLoader",
             "java/lang/Package", "sun/misc/Unsafe", "java/io/ObjectInputStream", "java/io/ObjectOutputStream",

@@ -55,7 +55,7 @@ check() { # name main-class classes [build flags...]
   esac
 }
 
-MAINS="ReflectArrays ConcurrentMaps Locks PropertyEditors CollectionViews CauseChain References ExceptionMethods Locations Urls Formats Atomics ByteStreams FileStreams CharSequences ThreadLocals MethodReferences FilePaths FileOperations FileContents FileUrls BigIntegers SmallCollections NumberMethods Decimals Dates Values StaticFields Patterns Locales SystemState ClassLoading Modules InheritedEquals ConcurrentQueues Futures StreamPieces TextFormats"
+MAINS="ReflectArrays ConcurrentMaps Locks PropertyEditors CollectionViews CauseChain References ExceptionMethods Locations Urls Formats Atomics ByteStreams FileStreams CharSequences ThreadLocals MethodReferences FilePaths FileOperations FileContents FileUrls BigIntegers SmallCollections NumberMethods Decimals Dates Values StaticFields Patterns Locales SystemState ClassLoading Modules InheritedEquals ConcurrentQueues Futures StreamPieces TextFormats InheritedConstants"
 CHECKS=()
 for main in $MAINS; do CHECKS+=("$main $main $OUT"); done
 CHECKS+=("MissingClasses MissingClasses $OUT --missing-classes=runtime")

@@ -117,7 +117,12 @@ public enum ClassSource {
             }
             var data = Data()
             _ = try archive.extract(entry, skipCRC32: false, consumer: { data.append($0) })
-            out.append(Resource(root: root, name: entry.path, data: data))
+            // As the launcher of Spring Boot does.
+            let classes = "BOOT-INF/classes/"
+            let isInClasses = entry.path.hasPrefix(classes)
+            out.append(Resource(
+                root: isInClasses ? "\(root)/BOOT-INF/classes" : root,
+                name: isInClasses ? String(entry.path.dropFirst(classes.count)) : entry.path, data: data))
             if depth < 8, entry.path.hasSuffix(".jar") || entry.path.hasSuffix(".zip") {
                 nested += try resources(
                     in: try Archive(data: data, accessMode: .read), root: "\(root)/\(entry.path)", depth: depth + 1)

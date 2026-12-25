@@ -25,6 +25,8 @@ public struct ReachabilityResult: Sendable {
     public var deadInvokes: Set<DeadInvoke> = []
     /// Whether the code looks for files next to its classes.
     public var findsResources = false
+    /// Classes whose constructors `keepsNamedConstructors` kept.
+    public var namedClasses: Set<String> = []
     /// Whether the code asks for generic signatures.
     public var readsGenerics = false
 }
@@ -93,7 +95,8 @@ public func computeReachability(
     skipBody: ((MethodRef, MethodInfo) -> Bool)? = nil,
     deadInvokes: Set<DeadInvoke> = [],
     loadClass: ClassLoadHook? = nil,
-    externalOwnerSites: Bool = true
+    externalOwnerSites: Bool = true,
+    keepsNamedConstructors: Bool = false
 ) -> ReachabilityResult {
     var result = ReachabilityResult()
     result.deadInvokes = deadInvokes
@@ -360,6 +363,35 @@ public func computeReachability(
         for ref in edges.calls { noteCall(ref) }
     }
 
+    /// A static field can be a constant of an interface that a superclass
+    /// implements, or that one of those extends.
+    func noteConstantOwner(of field: MemberTarget) {
+        var names = [field.owner]
+        var next = 0
+        while next < names.count {
+            ensureLoaded(names[next])
+            guard let file = hierarchy.classes[names[next]] else { return }
+            if file.fields.contains(where: { $0.name == field.name && $0.descriptor == field.descriptor }) {
+                if next > 0 { noteInitialized(names[next]) }
+                return
+            }
+            next += 1
+            names += (file.interfaces + [file.superClass].compactMap { $0 }).filter { !names.contains($0) }
+        }
+    }
+
+    /// A framework makes objects of the classes it names.
+    func keepConstructors(of name: String) {
+        guard keepsNamedConstructors, !isPlatformClassName(name) else { return }
+        ensureLoaded(name)
+        guard let classFile = hierarchy.classes[name], classFile.accessFlags & 0x0600 == 0,
+            result.namedClasses.insert(name).inserted
+        else { return }
+        for method in classFile.methods where method.name == "<init>" {
+            noteCall(MethodRef(className: name, name: method.name, descriptor: method.descriptor))
+        }
+    }
+
     /// A call of a method with a body.
     func noteCall(_ ref: MethodRef) {
         ensureLoaded(ref.className)
@@ -469,6 +501,7 @@ public func computeReachability(
                     classFile: classFile, index: index, source: ref.className)
                 {
                     noteInitialized(field.owner)
+                    noteConstantOwner(of: field)
                 }
             case (.getfield, .constantPool(let index)),
                 (.putfield, .constantPool(let index)):
@@ -505,6 +538,7 @@ public func computeReachability(
                     if let name = try? classFile.pool.utf8(at: nameIndex, source: ref.className) {
                         noteClass(name)
                         noteEnumToken(name)
+                        keepConstructors(of: name)
                     }
                 case .methodHandle(let kind, let refIndex):
                     recordHandle(

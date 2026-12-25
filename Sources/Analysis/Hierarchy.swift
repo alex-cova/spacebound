@@ -200,13 +200,17 @@ public struct ClassHierarchy: Sendable {
             }) {
                 return .found(definingClass: cls, field: field)
             }
-            // Constants can hide in interfaces.
-            for interface in classFile.interfaces {
-                if let field = classes[interface]?.fields.first(where: {
-                    $0.name == name && $0.descriptor == descriptor
-                }) {
+            // Constants can hide in interfaces, and in the ones they extend.
+            var interfaces = classFile.interfaces
+            var next = 0
+            while next < interfaces.count {
+                let interface = interfaces[next]
+                next += 1
+                guard let file = classes[interface] else { continue }
+                if let field = file.fields.first(where: { $0.name == name && $0.descriptor == descriptor }) {
                     return .found(definingClass: interface, field: field)
                 }
+                interfaces += file.interfaces.filter { !interfaces.contains($0) }
             }
             current = classFile.superClass
         }

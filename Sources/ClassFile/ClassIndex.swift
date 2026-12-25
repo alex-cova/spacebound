@@ -42,6 +42,21 @@ extension ClassSource {
         return ClassIndex(locations: locations)
     }
 
+    /// Names of the classes in the same directory or archive as a class. Nil
+    /// if the input does not hold that class.
+    public static func neighbors(of name: String, inInput path: String) throws -> [String]? {
+        if path.hasSuffix(".jar") || path.hasSuffix(".zip") {
+            let locations = try buildIndex(path: path).locations
+            func archive(_ location: ClassLocation) -> Substring {
+                location.displayName.prefix(upTo: location.displayName.lastIndex(of: "!") ?? location.displayName.startIndex)
+            }
+            guard let place = locations[name].map(archive) else { return nil }
+            return locations.filter { archive($0.value) == place }.map(\.key)
+        }
+        let names = try load(path: path).map { try ClassFile.parse($0.data, source: $0.name).thisClass }
+        return names.contains(name) ? names : nil
+    }
+
     public static func readBytes(location: ClassLocation) throws -> Data {
         if location.entryPath.contains("!") {
             return try readNestedBytes(jarPath: location.jarPath, entryPath: location.entryPath)

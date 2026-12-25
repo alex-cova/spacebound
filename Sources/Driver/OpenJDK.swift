@@ -135,6 +135,14 @@ let onDemandDesktopClasses: Set<String> = [
 /// The same for `java.xml`. Nothing here parses XML.
 let onDemandXMLClasses: Set<String> = [
     "org/xml/sax/InputSource",
+    "org/xml/sax/SAXException",
+    "org/xml/sax/SAXParseException",
+]
+
+/// The same, in the module `java.naming`.
+let onDemandNamingClasses: Set<String> = [
+    "javax/naming/NameNotFoundException",
+    "javax/naming/NamingException",
 ]
 
 /// Outer names of OpenJDK classes that a default build loads, with their
@@ -207,6 +215,7 @@ let onDemandJDKClasses: Set<String> = [
     "java/lang/ThreadLocal",
     "java/lang/TypeNotPresentException",
     "java/lang/annotation/Annotation",
+    "java/lang/annotation/AnnotationFormatError",
     "java/lang/annotation/Documented",
     "java/lang/annotation/ElementType",
     "java/lang/annotation/Inherited",
@@ -1019,6 +1028,8 @@ final class OnDemandJDKCatalog: @unchecked Sendable {
             module = "java.desktop"
         } else if onDemandXMLClasses.contains(outer) {
             module = "java.xml"
+        } else if onDemandNamingClasses.contains(outer) {
+            module = "java.naming"
         } else {
             return nil
         }
@@ -1378,13 +1389,15 @@ func computeProgramReachability(
     entries: [MethodRef], classes: inout [String: ClassFile], includeObjectToString: Bool = true,
     skipBody: ((MethodRef, MethodInfo) -> Bool)? = nil,
     loadClass: ClassLoadHook? = nil,
-    externalOwnerSites: Bool = true
+    externalOwnerSites: Bool = true,
+    keepsNamedConstructors: Bool = false
 ) -> ReachabilityResult {
     let maximum = maximumFormatSuppression(classes: classes)
     if maximum.isEmpty {
         return computeReachability(
             entries: entries, classes: &classes, includeObjectToString: includeObjectToString,
-            skipBody: skipBody, loadClass: loadClass, externalOwnerSites: externalOwnerSites)
+            skipBody: skipBody, loadClass: loadClass, externalOwnerSites: externalOwnerSites,
+            keepsNamedConstructors: keepsNamedConstructors)
     }
     var dead = maximum
     var includeToString = includeObjectToString
@@ -1392,7 +1405,8 @@ func computeProgramReachability(
         let reachability = computeReachability(
             entries: entries, classes: &classes, includeObjectToString: includeToString,
             skipBody: skipBody, deadInvokes: dead, loadClass: loadClass,
-            externalOwnerSites: externalOwnerSites)
+            externalOwnerSites: externalOwnerSites,
+            keepsNamedConstructors: keepsNamedConstructors)
         if !includeToString && closureNeedsObjectToString(reachability.methods, classes: classes) {
             includeToString = true
             continue
@@ -1408,5 +1422,6 @@ func computeProgramReachability(
     }
     return computeReachability(
         entries: entries, classes: &classes, includeObjectToString: true,
-        skipBody: skipBody, loadClass: loadClass, externalOwnerSites: externalOwnerSites)
+        skipBody: skipBody, loadClass: loadClass, externalOwnerSites: externalOwnerSites,
+            keepsNamedConstructors: keepsNamedConstructors)
 }

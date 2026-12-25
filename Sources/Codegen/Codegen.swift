@@ -152,9 +152,9 @@ public struct CodegenContext: Sendable {
     /// fail fast on unreached members skip these: reached members still hit
     /// the method-level diagnostics.
     public let admittedClasses: Set<String>
-    /// Full reflection mode: emit per-class member accessors and keep
-    /// reflectively reachable bodies. Minimal mode leaves images unchanged.
-    public let fullReflection: Bool
+    /// Whether reflection reaches the members of a class: emit accessors for
+    /// them. Minimal mode has none, and leaves images unchanged.
+    public let isReflected: @Sendable (String) -> Bool
     /// Classes nothing provides, when the build lowers them to run-time errors.
     public let missingClasses: MissingClasses
     /// Contents of the `jdkDataFiles` that classes of this build read, by path.
@@ -169,7 +169,7 @@ public struct CodegenContext: Sendable {
         compiledMethods: Set<MethodRef>? = nil,
         assertionsAsDisabled: Set<String> = [],
         admittedClasses: Set<String> = [],
-        fullReflection: Bool = false,
+        isReflected: @escaping @Sendable (String) -> Bool = { _ in false },
         missingClasses: MissingClasses = .none,
         jdkData: [String: [UInt8]] = [:]
     ) {
@@ -183,7 +183,7 @@ public struct CodegenContext: Sendable {
         self.compiledMethods = compiledMethods
         self.assertionsAsDisabled = assertionsAsDisabled
         self.admittedClasses = admittedClasses
-        self.fullReflection = fullReflection
+        self.isReflected = isReflected
         var index: [String: Int] = [:]
         index.reserveCapacity(vtableSlots.count)
         for (i, slot) in vtableSlots.enumerated() {
@@ -12844,10 +12844,10 @@ extension ModuleGen {
         ]
     }
 
-    /// Whether this module needs generated field accessors: full
-    /// reflection mode on a class that declares fields.
+    /// Whether this module needs generated field accessors: a
+    /// reflected class that declares fields.
     var reflectAccessorsNeeded: Bool {
-        context.fullReflection && !classFile.fields.isEmpty
+        context.isReflected(classFile.thisClass) && !classFile.fields.isEmpty
     }
 
     /// Symbol names of the generated field accessors, when needed.
@@ -12856,10 +12856,10 @@ extension ModuleGen {
         return ("sb_\(stem)___rget", "sb_\(stem)___rset")
     }
 
-    /// Whether this module needs generated invocation helpers: full
-    /// reflection mode on a class with callable methods or ctors.
+    /// Whether this module needs generated invocation helpers: a
+    /// reflected class with callable methods or ctors.
     var reflectInvokeNeeded: Bool {
-        guard context.fullReflection else { return false }
+        guard context.isReflected(classFile.thisClass) else { return false }
         return classFile.methods.contains(where: { $0.name != "<clinit>" })
     }
 

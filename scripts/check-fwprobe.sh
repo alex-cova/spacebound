@@ -57,13 +57,13 @@ check anno FwAnno
 check annoclass FwAnnoClass
 check annomissing FwAnnoMissing
 check classquery FwClassQuery
+check tpvars FwClassQueryTPVars
+check methodtp FwClassQueryMethodTP
 
 # Class queries outside the closed-image metadata abort loudly at run time
 # instead of miscompiling (no JVM diff by design).
 for loud in "canontrap:FwClassQueryCanonTrap:java/lang/Class.getCanonicalName" \
-    "tpvars:FwClassQueryTPVars:java/lang/Class.getTypeParameters" \
-    "builtiniface:FwClassQueryBuiltinIface:java/lang/Class.getInterfaces" \
-    "methodtp:FwClassQueryMethodTP:java/lang/reflect/Method.getTypeParameters"; do
+    "builtiniface:FwClassQueryBuiltinIface:java/lang/Class.getInterfaces"; do
   name=${loud%%:*}
   rest=${loud#*:}
   main=${rest%%:*}

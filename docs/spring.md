@@ -80,7 +80,9 @@ Known limits:
 - `ServiceLoader` finds no providers. When a file in the inputs names one, or the service is a class of the JDK, the lookup aborts.
 - `JarFile`, `HttpURLConnection`, `MethodHandle`, `ObjectInputStream`, `sun.misc.Unsafe` and the classes around them exist by name only, so that code that mentions them builds. Creating or calling one aborts and names the method.
 - `String.format` and `formatted` run the JDK's own `Formatter`, compiled on demand. Dates (`%t`) abort. Numbers are formatted for the locale constants of `java.util.Locale`, Spanish and Brazilian Portuguese; any other locale aborts. A build with `--no-default-jdk` still rejects both methods.
-- `getGenericParameterTypes`, `getGenericReturnType` and `Field.getGenericType` answer for members without a generic signature, and abort for the rest. `Constructor.getParameterAnnotations` of an enum or a local class can have a different length than on the JVM.
+- The JDK's own classes read generic signatures. A type that only a signature names is not in the program, and asking for it aborts. So does asking for the annotations of a type variable. `Class.toGenericString` and `Method.toGenericString` abort.
+- `Class.getEnclosingMethod` and `getEnclosingConstructor` need metadata of the method. `Class.getDeclaredClasses` aborts.
+- `Constructor.getParameterAnnotations` of an enum or a local class can have a different length than on the JVM.
 - `getAnnotatedType` and `getAnnotatedReturnType` know the annotations on the whole type, not those on array elements or type arguments. A field or parameter whose class nothing else in the program uses throws `NoClassDefFoundError` when its type is asked for.
 - `Class.getRecordComponents` works, except for the annotations of a component. `Proxy.getProxyClass` aborts, because every proxy has the same class.
 - `MessageFormat`, `DecimalFormat`, `NumberFormat` and `ChoiceFormat` are the JDK's own classes, for the locales that `String.format` knows. Dates in a `MessageFormat`, compact numbers, and the symbol of a currency outside its own country abort.
