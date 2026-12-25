@@ -7543,7 +7543,7 @@ typedef struct {
 #define NBSP "\xC2\xA0"
 #define SIGN "\xC2\xA4"
 
-static const locale_numbers_t *locale_numbers(void *locale) {
+static const locale_numbers_t *locale_number_table(size_t *count) {
     static const char before[] = SIGN "#,##0.00", spaced[] = SIGN NBSP "#,##0.00", after[] = "#,##0.00" NBSP SIGN;
     static const char before_accounting[] = SIGN "#,##0.00;(" SIGN "#,##0.00)";
     static const char after_accounting[] = "#,##0.00" NBSP SIGN ";(#,##0.00" NBSP SIGN ")";
@@ -7564,12 +7564,39 @@ static const locale_numbers_t *locale_numbers(void *locale) {
         {"es", "MX", '.', ',', tight, before, before, "E", "NaN"},
         {"pt", "BR", ',', '.', tight, spaced, spaced, "E", "NaN"},
     };
+    *count = sizeof(table) / sizeof(table[0]);
+    return table;
+}
+
+// The locales that numbers can be formatted for.
+void *spacebound_available_locales(void) {
+    size_t rows = 0;
+    const locale_numbers_t *table = locale_number_table(&rows);
+    void **found = alloc_refs(rows * 5);
+    int count = 0;
+    for (size_t i = 0; i < rows; i++) {
+        void *language = spacebound_new_string(table[i].lang, (int)strlen(table[i].lang));
+        if (i == 0 || strcmp(table[i].lang, table[i - 1].lang) != 0) {
+            found[count++] = spacebound_locale_of1(language);
+        }
+        for (const char *c = table[i].countries; *c; c += c[2] ? 3 : 2) {
+            found[count++] = spacebound_locale_of2(language, spacebound_new_string(c, 2));
+        }
+    }
+    void *array = spacebound_new_objarray(&spacebound_Locale_class, count);
+    memcpy(ARRAY_DATA(array), found, sizeof(void *) * (size_t)count);
+    return array;
+}
+
+static const locale_numbers_t *locale_numbers(void *locale) {
+    size_t rows = 0;
+    const locale_numbers_t *table = locale_number_table(&rows);
     if (!locale) {
         return &table[0];
     }
     string_t *lang = ((void **)((uint8_t *)locale + 8))[0];
     string_t *country = ((void **)((uint8_t *)locale + 8))[1];
-    for (size_t i = 0; i < sizeof(table) / sizeof(table[0]); i++) {
+    for (size_t i = 0; i < rows; i++) {
         if (strlen(table[i].lang) != (size_t)lang->len
             || memcmp(table[i].lang, lang->data, (size_t)lang->len) != 0) {
             continue;
@@ -12448,6 +12475,58 @@ void *spacebound_comparable_class_for(void *key) {
     return class_set_contains(&self_comparable, cls) ? cls : NULL;
 }
 
+// The end of the class type that starts at `text` in a signature.
+static const char *signature_type_end(const char *text) {
+    int depth = 0;
+    while (*text && (*text != ';' || depth > 0)) {
+        depth += *text == '<' ? 1 : *text == '>' ? -1 : 0;
+        text++;
+    }
+    return *text ? text + 1 : text;
+}
+
+// The interfaces of a class that the runtime defines, from its signature.
+static void *builtin_class_interfaces(spacebound_class_t *cls) {
+    char what[1200];
+    const char *text = class_signature(cls);
+    // These have no signature and no interfaces.
+    if (!text && (cls == &spacebound_Object_class || cls == &spacebound_Annotation_class)) {
+        text = "Ljava/lang/Object;";
+    }
+    if (!text) {
+        // A closure or a proxy, or a class whose interfaces are not known.
+        snprintf(what, sizeof(what), "java/lang/Class.getInterfaces() for %s", cls->name);
+        spacebound_trap_unimplemented_jdk(what);
+        return NULL;
+    }
+    if (*text == '<') {
+        int depth = 0;
+        do {
+            depth += *text == '<' ? 1 : *text == '>' ? -1 : 0;
+            text++;
+        } while (depth > 0);
+    }
+    text = signature_type_end(text);
+    int count = 0;
+    for (const char *at = text; *at; at = signature_type_end(at)) {
+        count++;
+    }
+    void *array = spacebound_new_objarray(&spacebound_Class_class, count);
+    for (int i = 0; i < count; i++) {
+        char name[512];
+        snprintf(name, sizeof(name), "%.*s", (int)strcspn(text + 1, "<;"), text + 1);
+        text = signature_type_end(text);
+        void *interface = lookup(name);
+        if (!interface) {
+            snprintf(what, sizeof(what), "java/lang/Class.getInterfaces() for %s, whose %s is not in the program",
+                cls->name, name);
+            spacebound_trap_unimplemented_jdk(what);
+        }
+        ((void **)ARRAY_DATA(array))[i] = interface;
+    }
+    return array;
+}
+
 void *spacebound_class_get_interfaces(void *token) {
     spacebound_class_t *meta = token;
     if (!meta) {
@@ -12488,9 +12567,7 @@ void *spacebound_class_get_interfaces(void *token) {
         }
     }
     if (!found) {
-        // Builtins, lambdas, and proxies carry no direct-interface metadata.
-        spacebound_trap_unimplemented_jdk("java/lang/Class.getInterfaces");
-        return NULL;
+        return builtin_class_interfaces(meta);
     }
     void *arr = spacebound_new_objarray(classTok, count);
     if (spacebound_pending) {
@@ -12769,6 +12846,53 @@ void *spacebound_class_enclosing_class(void *cls) {
         spacebound_trap_unimplemented_jdk(what);
     }
     return enclosing;
+}
+
+typedef struct member_classes {
+    struct member_classes *next;
+    spacebound_class_t *cls;
+    const char *names; // each with a semicolon after it
+} member_classes_t;
+
+static member_classes_t *member_classes[1024];
+
+void spacebound_register_member_classes(spacebound_class_t *cls, const char *names) {
+    member_classes_t *entry = malloc(sizeof(member_classes_t));
+    if (!entry) {
+        fprintf(stderr, "spacebound: out of memory\n");
+        exit(1);
+    }
+    member_classes_t **bucket = &member_classes[address_hash(cls) & 1023];
+    *entry = (member_classes_t){*bucket, cls, names};
+    *bucket = entry;
+}
+
+void *spacebound_class_member_classes(void *cls) {
+    const member_classes_t *entry = member_classes[address_hash(cls) & 1023];
+    while (entry && entry->cls != cls) {
+        entry = entry->next;
+    }
+    const char *names = entry ? entry->names : "";
+    int count = 0;
+    for (const char *c = names; *c; c++) {
+        count += *c == ';';
+    }
+    void *array = spacebound_new_objarray(&spacebound_Class_class, count);
+    for (int i = 0; i < count; i++) {
+        int length = (int)strcspn(names, ";");
+        char name[1024];
+        snprintf(name, sizeof(name), "%.*s", length, names);
+        names += length + 1;
+        void *member = lookup(name);
+        if (!member) {
+            char what[1100];
+            snprintf(what, sizeof(what), "java/lang/Class.getDeclaredClasses() for %s, which is not in the program",
+                name);
+            spacebound_trap_unimplemented_jdk(what);
+        }
+        ((void **)ARRAY_DATA(array))[i] = member;
+    }
+    return array;
 }
 
 int spacebound_class_is_member(void *cls) {

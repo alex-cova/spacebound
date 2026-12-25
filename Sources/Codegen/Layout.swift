@@ -702,8 +702,7 @@ public func isIntrinsic(owner: String, name: String, descriptor: String, isStati
         // naming the method instead of miscompiling.
         if !isStatic {
             switch (name, descriptor) {
-            case ("getDeclaredClasses", "()[Ljava/lang/Class;"),
-                ("getProtectionDomain", "()Ljava/security/ProtectionDomain;"),
+            case ("getProtectionDomain", "()Ljava/security/ProtectionDomain;"),
                 ("setSigners", "([Ljava/lang/Object;)V"),
                 ("newInstance", "()Ljava/lang/Object;"),
                 ("getGenericSuperclass", "()Ljava/lang/reflect/Type;"),

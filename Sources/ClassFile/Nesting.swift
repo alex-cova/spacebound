@@ -41,5 +41,19 @@ extension ClassFile {
         return nil
     }
 
+    /// The member classes, in the order of the InnerClasses attribute, which
+    /// is that of `Class.getDeclaredClasses`.
+    public var memberClasses: [String] {
+        guard let inner = attributes.first(where: { $0.name == "InnerClasses" }) else { return [] }
+        let bytes = [UInt8](inner.data)
+        return stride(from: 2, to: bytes.count - 7, by: 8).compactMap { at in
+            let outer = index(bytes, at + 2)
+            guard outer != 0, index(bytes, at + 4) != 0,
+                (try? pool.className(at: outer, source: thisClass)) == thisClass
+            else { return nil }
+            return try? pool.className(at: index(bytes, at), source: thisClass)
+        }
+    }
+
     private func index(_ bytes: [UInt8], _ at: Int) -> Int { Int(bytes[at]) << 8 | Int(bytes[at + 1]) }
 }

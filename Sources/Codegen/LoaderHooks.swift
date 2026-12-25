@@ -45,6 +45,7 @@ func loaderFunction(owner: String, name: String, descriptor: String) -> String? 
         default: return nil
         }
     case ("java/lang/Class", "getDeclaringClass"): return "spacebound_class_declaring_class"
+    case ("java/lang/Class", "getDeclaredClasses"): return "spacebound_class_member_classes"
     case ("java/lang/Class", "getEnclosingClass"): return "spacebound_class_enclosing_class"
     case ("java/lang/Class", "getEnclosingMethod"): return "spacebound_class_enclosing_method"
     case ("java/lang/Class", "getEnclosingConstructor"): return "spacebound_class_enclosing_constructor"

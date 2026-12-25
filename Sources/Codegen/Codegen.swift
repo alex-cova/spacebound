@@ -1088,6 +1088,7 @@ struct ModuleGen {
         emit("declare void @spacebound_register_generic_class(ptr)")
         emit("declare void @spacebound_register_class_signature(ptr, ptr)")
         emit("declare void @spacebound_register_nesting(ptr, ptr, i32, ptr, ptr)")
+        emit("declare void @spacebound_register_member_classes(ptr, ptr)")
         emit("declare ptr @spacebound_bean_return_type(ptr, ptr)")
         emit("declare ptr @spacebound_bean_parameter_types(ptr, ptr)")
         emit("declare ptr @spacebound_comparable_class_for(ptr)")
@@ -1879,6 +1880,11 @@ struct ModuleGen {
             }
             emit(
                 "  call void @spacebound_register_nesting(ptr @\(meta), \(text(enclosing)), i32 \(nesting.kind.rawValue), \(text(nesting.method?.name)), \(text(nesting.method?.descriptor)))")
+        }
+        let members = classFile.memberClasses
+        if !members.isEmpty {
+            let (label, length) = stringConstant(members.map { "\($0);" }.joined(), prefix: ".members")
+            emit("  call void @spacebound_register_member_classes(ptr @\(meta), ptr \(constPtr(label, length)))")
         }
         if context.hierarchy.isLoaded(GenericReflection.repository), let signature = classSignature(classFile) {
             let (label, length) = stringConstant(signature, prefix: ".sig")
@@ -8774,8 +8780,7 @@ struct MethodEmitter {
         if insn.opcode != .invokestatic, owner == "java/lang/Class" {
             let trapped: String?
             switch (name, descriptor) {
-            case ("getDeclaredClasses", "()[Ljava/lang/Class;"),
-                ("getProtectionDomain", "()Ljava/security/ProtectionDomain;"),
+            case ("getProtectionDomain", "()Ljava/security/ProtectionDomain;"),
                 ("newInstance", "()Ljava/lang/Object;"),
                 ("toGenericString", "()Ljava/lang/String;"),
                 ("isSealed", "()Z"):
@@ -8786,8 +8791,7 @@ struct MethodEmitter {
             if let trapped {
                 switch descriptor {
                 case "()Z", "()I", "()Ljava/lang/String;",
-                    "()Ljava/lang/Class;", "()Ljava/security/ProtectionDomain;",
-                    "()[Ljava/lang/Class;":
+                    "()Ljava/lang/Class;", "()Ljava/security/ProtectionDomain;":
                     _ = try popReceiverNonNull(depth: &depth, offset: insn.offset)
                 // Charsets other than the common six are found by a class name
                 // put together at run time.

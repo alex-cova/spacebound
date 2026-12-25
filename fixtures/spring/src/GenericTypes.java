@@ -1,4 +1,5 @@
 import java.io.IOException;
+import java.lang.annotation.Annotation;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.GenericArrayType;
@@ -13,6 +14,7 @@ import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.function.Supplier;
 
@@ -96,6 +98,12 @@ public class GenericTypes {
                     + each.isAnonymousClass() + " " + each.getEnclosingClass() + " " + each.getDeclaringClass());
         }
         System.out.println(anonymous.getClass().getEnclosingMethod().getName());
+        for (Class<?> each : new Class<?>[] {Object.class, Annotation.class, Deprecated.class, List.class, Set.class}) {
+            System.out.println(each.getName() + " " + Arrays.toString(each.getInterfaces()));
+        }
+        for (Class<?> each : new Class<?>[] {GenericTypes.class, Base.class, Local.class, int[].class}) {
+            System.out.println(Arrays.toString(each.getDeclaredClasses()));
+        }
         System.out.println(Local.class.getEnclosingMethod() + " " + Local.class.getEnclosingConstructor());
         print("local field", Local.class.getDeclaredField("value").getGenericType());
     }

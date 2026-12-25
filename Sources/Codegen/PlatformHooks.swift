@@ -157,7 +157,6 @@ func isUnimplementedCall(caller: String, owner: String, name: String, descriptor
         return !isIgnoredObject(caller: caller, name: owner)
             && loaderFunction(owner: owner, name: name, descriptor: descriptor) == nil
     case (classLoader, _): return isUnimplementedLoaderCall(caller: caller, owner: owner, name: name)
-    case ("java/util/Locale", "getAvailableLocales"): return true
     // Only between a char buffer and a view of a byte buffer.
     case (scopedMemoryAccess, "copySwapMemory"): return true
     // Annotations of type variables and their bounds.

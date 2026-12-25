@@ -124,6 +124,14 @@ public func computeReachability(
     var readsAnnotations = false
     var annotated: [String] = []
 
+    /// Whether the program asks for the member classes of a class.
+    var readsMemberClasses = false
+
+    func noteMemberClasses(of name: String) {
+        guard !isPlatformClassName(name) else { return }
+        for member in hierarchy.classes[name]?.memberClasses ?? [] { noteClass(member) }
+    }
+
     /// Keep the annotation types and the values of a class's annotations.
     func noteAnnotations(of name: String) {
         guard !isPlatformClassName(name), let classFile = hierarchy.classes[name] else { return }
@@ -150,6 +158,7 @@ public func computeReachability(
             if result.classes.insert(name).inserted {
                 if usesPackages { notePackage(of: name) }
                 if readsAnnotations { annotated.append(name) }
+                if readsMemberClasses { noteMemberClasses(of: name) }
                 // Register for override matching, and keep the superinterface
                 // chain loaded. Codegen resolves NavigableMap.clear by walking
                 // SortedMap, SequencedMap, and Map. A missing middle class
@@ -372,6 +381,10 @@ public func computeReachability(
         if owner == "java/lang/Class", name == "getPackage", !usesPackages {
             usesPackages = true
             for name in result.classes { notePackage(of: name) }
+        }
+        if owner == "java/lang/Class", name == "getDeclaredClasses", !readsMemberClasses {
+            readsMemberClasses = true
+            for name in result.classes { noteMemberClasses(of: name) }
         }
         if AnnotationReflection.reads(owner: owner, name: name), !readsAnnotations {
             readsAnnotations = true
