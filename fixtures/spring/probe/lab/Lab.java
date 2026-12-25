@@ -137,6 +137,14 @@ public class Lab {
         Rack rack;
     }
 
+    /** Without `@Bean` methods, Spring 7 puts the aspect on this class and not on a subclass that it made before. */
+    @Configuration
+    static class Labels {
+        public String weighLabels() {
+            return "labels";
+        }
+    }
+
     @Configuration
     @ComponentScan
     static class Config {
@@ -184,6 +192,8 @@ public class Lab {
             First first = context.getBean(First.class);
             System.out.println(first.name() + " " + (first.second.first == null) + " " + AopUtils.isAopProxy(first.second));
             System.out.println(context.getBean(Config.class).getClass().getName());
+            Labels labels = context.getBean(Labels.class);
+            System.out.println(labels.weighLabels() + " " + labels.getClass().getSuperclass().getName());
         }
     }
 }
