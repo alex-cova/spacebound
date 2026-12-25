@@ -94,6 +94,13 @@ func isFileToURI(owner: String, name: String, descriptor: String) -> Bool {
     (owner, name, descriptor) == fileToURI
 }
 
+/// `Properties.store` writes `new Date()` as a comment. The text of that date
+/// stands in for the object. Some builds of the JDK call their own
+/// `getFormattedTimestamp` instead, which is a hook.
+func isPropertiesDate(caller: String, name: String) -> Bool {
+    caller == "java/util/Properties" && name == "java/util/Date"
+}
+
 /// Registers the JDK's own way into package-private parts of `URI` and
 /// `URL`, which nothing outside the JDK can ask for.
 func isAccessRegistration(owner: String, name: String) -> Bool {

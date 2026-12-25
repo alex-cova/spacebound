@@ -2,6 +2,7 @@
 # Class object and built-in class gate (needs javac and java 21 on PATH, plus that JDK's jmods).
 # Builds each fixture with the default JDK slice and compares stdout, stderr,
 # and exit status with the JVM, also while collecting garbage constantly.
+# JOBS programs are built and run at a time (default 3).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -24,35 +25,66 @@ OUT=$OUT/classes
 javac --release 17 -cp "$FIX/build/optional" -d "$OUT" "$FIX"/src/*.java
 
 fail=0
-check() { # name main-class [build flags...]
-  local name=$1 main=$2 want=0 got=0 part bad=0; shift 2
-  local base="$NATIVE_OUT/$name"
-  java -cp "$OUT" "$main" >"$base.want.out" 2>"$base.want.err" || want=$?
-  "$SPACEBOUND" build -o "$base" --main-class "$main" --jdk "$JAVA_HOME" "$@" "$OUT" \
-    >"$base.build.log" 2>&1 || {
-    echo "FAIL $name: spacebound build failed"; tail -20 "$base.build.log"; fail=1; return
-  }
-  "$base" >"$base.got.out" 2>"$base.got.err" || got=$?
+compare() { # name program
+  local name=$1 base="$NATIVE_OUT/$1" program="$NATIVE_OUT/$2" got=0 part bad=0
+  "$program" >"$base.got.out" 2>"$base.got.err" || got=$?
   for part in out err; do
-    diff -u "$base.want.$part" "$base.got.$part" || { echo "FAIL $name: std$part differs"; bad=1; }
+    diff -u "$program.want.$part" "$base.got.$part" || { echo "FAIL $name: std$part differs"; bad=1; }
   done
-  [ "$want" = "$got" ] || { echo "FAIL $name: exit $want (JVM) vs $got (spacebound)"; bad=1; }
-  if [ "$bad" = 0 ]; then echo "ok $name"; else fail=1; fi
+  [ "$(cat "$program.want.status")" = "$got" ] || {
+    echo "FAIL $name: exit $(cat "$program.want.status") (JVM) vs $got (spacebound)"; bad=1
+  }
+  [ "$bad" = 1 ] || echo "ok $name"
+}
+
+# Builds a program once, then runs it as usual and while collecting garbage
+# constantly. The names ending in -reflection run only as usual.
+check() { # name main-class classes [build flags...]
+  local name=$1 main=$2 classes=$3 want=0; shift 3
+  local base="$NATIVE_OUT/$name"
+  java -cp "$classes" "$main" >"$base.want.out" 2>"$base.want.err" || want=$?
+  echo "$want" >"$base.want.status"
+  if ! "$SPACEBOUND" build -o "$base" --main-class "$main" --jdk "$JAVA_HOME" "$@" "$classes" \
+    >"$base.build.log" 2>&1; then
+    echo "FAIL $name: spacebound build failed"; tail -20 "$base.build.log"; return
+  fi
+  compare "$name" "$name"
+  case "$name" in
+    *-reflection) ;;
+    *) SPACEBOUND_GC_STRESS=50 compare "$name-gc-stress" "$name" ;;
+  esac
 }
 
 MAINS="ReflectArrays ConcurrentMaps Locks PropertyEditors CollectionViews CauseChain References ExceptionMethods Locations Urls Formats Atomics ByteStreams FileStreams CharSequences ThreadLocals MethodReferences"
-for main in $MAINS; do check "$main" "$main"; done
-check MissingClasses MissingClasses --missing-classes=runtime
+CHECKS=()
+for main in $MAINS; do CHECKS+=("$main $main $OUT"); done
+CHECKS+=("MissingClasses MissingClasses $OUT --missing-classes=runtime")
 # Full reflection compiles every class in the inputs, but not every method of
 # the JDK classes they use.
-ALL=$OUT
 for main in ConcurrentMaps CollectionViews BeanProperties Members; do
-  OUT=$FIX/build/$main
-  mkdir -p "$OUT"
-  javac --release 17 -d "$OUT" "$FIX/src/$main.java"
-  check "$main-reflection" "$main" --reflection=full
+  classes=$FIX/build/$main
+  mkdir -p "$classes"
+  javac --release 17 -d "$classes" "$FIX/src/$main.java"
+  CHECKS+=("$main-reflection $main $classes --reflection=full")
 done
-OUT=$ALL
+
+# A build keeps about one core busy, so JOBS of them run at a time. Reports
+# are printed in order at the end.
+JOBS=${JOBS:-3}
+lane() {
+  local i
+  for ((i = $1; i < ${#CHECKS[@]}; i += JOBS)); do
+    # Unquoted on purpose: name, class, directory and flags have no spaces.
+    check ${CHECKS[$i]} >"$NATIVE_OUT/report.$i" 2>&1
+  done
+}
+for ((n = 0; n < JOBS; n++)); do lane "$n" & done
+wait
+for ((i = 0; i < ${#CHECKS[@]}; i++)); do
+  cat "$NATIVE_OUT/report.$i"
+  # A check that ended early printed neither.
+  if grep -q '^FAIL' "$NATIVE_OUT/report.$i" || ! grep -q '^ok' "$NATIVE_OUT/report.$i"; then fail=1; fi
+done
 
 # Without the option a class that nothing provides still fails the build.
 if "$SPACEBOUND" build -o "$NATIVE_OUT/missing-error" --main-class MissingClasses --jdk "$JAVA_HOME" \
@@ -63,9 +95,5 @@ elif grep -q "unloaded class org/optional/Widget" "$NATIVE_OUT/missing-error.log
 else
   echo "FAIL missing-error: unexpected diagnostics"; tail -20 "$NATIVE_OUT/missing-error.log"; fail=1
 fi
-
-export SPACEBOUND_GC_STRESS=50
-for main in $MAINS; do check "$main-gc-stress" "$main"; done
-check MissingClasses-gc-stress MissingClasses --missing-classes=runtime
 
 if [ "$fail" = 0 ]; then echo "SPRING PASSED"; else echo "SPRING FAILED"; exit 1; fi

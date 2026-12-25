@@ -4741,6 +4741,10 @@ struct MethodEmitter {
         if let message = streamInvokeRejection(owner: owner, name: name, descriptor: descriptor) {
             throw fail(message)
         }
+        if isPropertiesDate(caller: classFile.thisClass, name: owner), name == "<init>", descriptor == "()V" {
+            _ = try popRefSlot(depth: &depth)
+            return
+        }
         // Object.<init> is a no-op (Object has no fields to initialize).
         if owner == "java/lang/Object", name == "<init>" {
             guard depth > 0 else { throw fail("operand stack underflow") }
@@ -6283,6 +6287,13 @@ struct MethodEmitter {
         }
         if isUnimplementedClass(caller: classFile.thisClass, name: name) {
             emitUnimplementedJDKTrap(name, depth: &depth, offset: insn.offset)
+            return
+        }
+        if isPropertiesDate(caller: classFile.thisClass, name: name) {
+            let text = fresh("%o")
+            declares.insert("declare ptr @spacebound_formatted_timestamp()")
+            emit("  \(text) = call ptr @spacebound_formatted_timestamp()")
+            pushPtr(text, depth: &depth)
             return
         }
         if let stub = runtimeStubNew(name: name) {
