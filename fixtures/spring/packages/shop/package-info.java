@@ -1,0 +1,2 @@
+@Checked("shop")
+package shop;

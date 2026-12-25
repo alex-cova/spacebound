@@ -41,10 +41,10 @@ public final class LazyClassCatalog: @unchecked Sendable {
         }
         let data = try ClassSource.readBytes(location: location)
         let parsed = try ClassFile.parse(data, source: location.displayName)
-        if parsed.minorVersion == 65535 || (parsed.majorVersion != 61 && parsed.majorVersion != 65) {
+        if parsed.minorVersion == 65535 || !acceptedMajorVersions.contains(parsed.majorVersion) {
             throw ClassFileError(
                 source: location.displayName, offset: 6,
-                message: "class-file version \(parsed.majorVersion).\(parsed.minorVersion) is outside the Beta subset; --release 17 and 21 only")
+                message: "class-file version \(parsed.majorVersion).\(parsed.minorVersion) is unsupported; Java 8 (52) to 21 (65) only")
         }
         lock.withLock {
             if cache[name] == nil {

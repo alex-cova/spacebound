@@ -27,6 +27,8 @@ func runtimeFunction(owner: String, name: String, descriptor: String, isStatic: 
     case ("java/lang/Character", "isLowSurrogate", "(C)Z", true): return "spacebound_character_is_low_surrogate"
     case ("java/lang/Character", "toCodePoint", "(CC)I", true): return "spacebound_character_to_code_point"
     case ("java/lang/Thread", "holdsLock", "(Ljava/lang/Object;)Z", true): return "spacebound_thread_holds_lock"
+    // It never maps the file; see `isUnimplementedFileSystemCall`.
+    case (linesSpliterator, "unmap", "()V", _): return "spacebound_lines_unmap"
     case ("java/lang/Object", "clone", "()Ljava/lang/Object;", false): return "spacebound_object_clone"
     case ("jdk/internal/util/ArraysSupport", "mismatch", "([B[BI)I", true): return "spacebound_bytes_mismatch"
     case ("jdk/internal/util/ArraysSupport", "vectorizedMismatch", _, true): return "spacebound_vectorized_mismatch"
@@ -43,6 +45,12 @@ func runtimeFunction(owner: String, name: String, descriptor: String, isStatic: 
         return "spacebound_double_to_hex"
     case ("java/lang/reflect/Proxy", "isProxyClass", "(Ljava/lang/Class;)Z", true):
         return "spacebound_proxy_is_class"
+    case ("java/lang/reflect/Proxy", "getInvocationHandler", _, true):
+        return "spacebound_proxy_invocation_handler"
+    case ("java/lang/Float", "valueOf", "(Ljava/lang/String;)Ljava/lang/Float;", true):
+        return "spacebound_float_valueof_string"
+    case ("java/lang/Double", "valueOf", "(Ljava/lang/String;)Ljava/lang/Double;", true):
+        return "spacebound_double_valueof_string"
     case ("jdk/internal/misc/VM", "isSystemDomainLoader", "(Ljava/lang/ClassLoader;)Z", true):
         return "spacebound_is_system_loader"
     case ("sun/net/www/ParseUtil", "decode", "(Ljava/lang/String;)Ljava/lang/String;", true):
@@ -69,6 +77,7 @@ func runtimeFunction(owner: String, name: String, descriptor: String, isStatic: 
         }
         if let function = fileSystemFunction(owner: owner, name: name, descriptor: descriptor)
             ?? timeFunction(owner: owner, name: name)
+            ?? (isCurrencySymbol(owner: owner, name: name, descriptor: descriptor) ? "spacebound_currency_symbol" : nil)
             ?? systemFunction(owner: owner, name: name, descriptor: descriptor)
             ?? loaderFunction(owner: owner, name: name, descriptor: descriptor)
         { return function }
@@ -104,6 +113,9 @@ func fixedAnswer(owner: String, name: String) -> Int? {
     // Readers and writers then lock on an object's monitor.
     case ("jdk/internal/misc/InternalLock", "newLockOrNull"): return 0
     case ("java/lang/ThreadLocal", "traceVirtualThreadLocals"): return 0
+    case ("java/util/spi/LocaleServiceProvider", "checkPermission"): return 0
+    // Every target has atomic instructions for eight bytes.
+    case ("java/util/concurrent/atomic/AtomicLong", "VMSupportsCS8"): return 1
     // Windows only.
     case ("java/io/FileDescriptor", "getHandle"): return -1
     case ("java/io/FileDescriptor", "getAppend"): return 0
@@ -131,12 +143,19 @@ func fixedAnswer(owner: String, name: String) -> Int? {
 func isUnimplementedCall(caller: String, owner: String, name: String, descriptor: String) -> Bool {
     switch (owner, name) {
     case ("java/net/URL", "checkSpecifyHandler"): return true
+    case ("java/util/Tripwire", "trip"): return true
     case ("java/net/URL", "openConnection"):
         return descriptor != "()Ljava/net/URLConnection;"
     case ("java/lang/reflect/Executable", "toGenericString"): return true
+    // Every proxy has the same class.
+    case ("java/lang/reflect/Proxy", "getProxyClass"): return true
     case _ where isUnimplementedTimeCall(owner: owner, name: name): return true
+    case ("java/lang/invoke/MethodHandles$Lookup", "defineClass"): return true
+    // The runtime has only `System.out` and `System.err`.
+    case ("java/io/PrintStream", "<init>"): return true
     case _ where isNameOnlyClass(owner):
         return !isIgnoredObject(caller: caller, name: owner)
+            && loaderFunction(owner: owner, name: name, descriptor: descriptor) == nil
     case (classLoader, _): return isUnimplementedLoaderCall(caller: caller, owner: owner, name: name)
     case ("java/util/Locale", "getAvailableLocales"): return true
     // Only between a char buffer and a view of a byte buffer.
@@ -165,6 +184,7 @@ func isUnimplementedClass(caller: String, name: String) -> Bool {
     if isUnimplementedFileSystemClass(caller: caller, name: name)
         || isUnimplementedTimeClass(caller: caller, name: name)
         || isUnimplementedLoaderClass(caller: caller, name: name)
+        || isUnimplementedNumberFormatClass(caller: caller, name: name)
     { return true }
     if caller.hasPrefix("java/io/") {
         // There is no security manager to ask, and `System.out` cannot be
@@ -239,7 +259,10 @@ extension MethodEmitter {
             return
         }
         syncLine(at: offset)
-        if isUnimplementedCall(caller: classFile.thisClass, owner: owner, name: name, descriptor: descriptor) {
+        let replacement = callerFunction(caller: classFile.thisClass, owner: owner, name: name)
+        if replacement == nil,
+            isUnimplementedCall(caller: classFile.thisClass, owner: owner, name: name, descriptor: descriptor)
+        {
             for _ in parsed.parameters { _ = try popSlot(depth: &depth) }
             if !isStatic { _ = try popSlot(depth: &depth) }
             emitUnimplementedJDKTrap("\(owner).\(name)", depth: &depth, offset: offset)
@@ -247,7 +270,6 @@ extension MethodEmitter {
             return
         }
         if name == "javaHome" { try emitJDKDataFile(offset: offset) }
-        let replacement = callerFunction(caller: classFile.thisClass, owner: owner, name: name)
         guard
             let function = replacement
                 ?? runtimeFunction(owner: owner, name: name, descriptor: descriptor, isStatic: isStatic)
@@ -280,6 +302,11 @@ extension MethodEmitter {
                 argument = try descriptorAddress(receiver: receiver, owner: owner, offset: offset)
             } else if owner == fileKey {
                 argument = try fieldAddress("st_dev:J", of: fileKey, in: receiver, offset: offset)
+            } else if isCurrencySymbol(owner: owner, name: name, descriptor: descriptor) {
+                let field = try fieldAddress(
+                    "currencyCode:Ljava/lang/String;", of: owner, in: receiver, offset: offset)
+                argument = fresh("%cc")
+                emit("  \(argument) = load ptr, ptr \(field)")
             } else {
                 argument = receiver
             }

@@ -9,6 +9,13 @@ private let streamInstanceOperations: Set<String> = [
     "flatMap(Ljava/util/function/Function;)Ljava/util/stream/Stream;",
     "distinct()Ljava/util/stream/Stream;",
     "sorted(Ljava/util/Comparator;)Ljava/util/stream/Stream;",
+    "sorted()Ljava/util/stream/Stream;",
+    "mapToInt(Ljava/util/function/ToIntFunction;)Ljava/util/stream/IntStream;",
+    "onClose(Ljava/lang/Runnable;)Ljava/util/stream/BaseStream;",
+    "close()V",
+    "iterator()Ljava/util/Iterator;",
+    "toArray()[Ljava/lang/Object;",
+    "toArray(Ljava/util/function/IntFunction;)[Ljava/lang/Object;",
     "skip(J)Ljava/util/stream/Stream;",
     "forEach(Ljava/util/function/Consumer;)V",
     "toList()Ljava/util/List;",
@@ -20,6 +27,7 @@ private let streamInstanceOperations: Set<String> = [
 
 private let streamStaticOperations: Set<String> = [
     "java/util/Arrays.stream([Ljava/lang/Object;)Ljava/util/stream/Stream;",
+    "java/util/stream/StreamSupport.stream(Ljava/util/Spliterator;Z)Ljava/util/stream/Stream;",
     "java/util/stream/Stream.empty()Ljava/util/stream/Stream;",
     "java/util/stream/Stream.of(Ljava/lang/Object;)Ljava/util/stream/Stream;",
     "java/util/stream/Stream.of([Ljava/lang/Object;)Ljava/util/stream/Stream;",
@@ -38,6 +46,7 @@ func isStreamIntrinsic(owner: String, name: String, descriptor: String, isStatic
     isStatic
         ? streamStaticOperations.contains("\(owner).\(name)\(descriptor)")
         : owner == "java/util/stream/Stream" && streamInstanceOperations.contains(name + descriptor)
+            || owner == "java/util/stream/IntStream" && name == "sum"
 }
 
 func isCollectionStream(owner: String, name: String, descriptor: String) -> Bool {
@@ -71,7 +80,7 @@ func streamInvokeRejection(owner: String, name: String, descriptor: String) -> S
         return nil
     }
     let dottedOwner = owner.replacingOccurrences(of: "/", with: ".")
-    let supported = streamInstanceOperations.map { String($0.prefix { $0 != "(" }) }.sorted()
+    let supported = Set(streamInstanceOperations.map { String($0.prefix { $0 != "(" }) }).sorted()
         .joined(separator: ", ")
     return "stream call \(dottedOwner).\(name)\(descriptor) is not supported "
         + "(supported Stream operations: \(supported))"
@@ -186,6 +195,7 @@ public func isHookedJDKBody(owner: String, name: String, descriptor: String) -> 
         || (owner == formatterOwner || owner == formatSpecifierOwner)
             && isUnimplementedFormat(name: name, descriptor: descriptor)
         || isUnimplementedTimeCall(owner: owner, name: name)
+        || owner == linesSpliterator && isUnimplementedFileSystemCall(owner: owner, name: name)
         || isNameOnlyClass(owner)
         || owner == classLoader && isUnimplementedLoaderCall(caller: "", owner: owner, name: name)
         || (owner == lockSupportOwner || owner == "java/util/concurrent/ThreadLocalRandom")
@@ -205,6 +215,8 @@ enum UnsafeOperation: Equatable {
     case load(type: String, plain: Bool)
     case store(type: String, plain: Bool)
     case compareAndSet(type: String)
+    /// Like `compareAndSet`, but answers the value it found.
+    case compareAndExchange(type: String)
     /// Atomic read-modify-write with an LLVM `atomicrmw` operator.
     case update(type: String, op: String)
     case park
@@ -234,8 +246,15 @@ func unsafeOperation(name: String, descriptor: String) -> UnsafeOperation? {
             ("put\(suffix)Opaque", store):
             return .store(type: type, plain: false)
         case ("compareAndSet\(suffix)", "(Ljava/lang/Object;J\(d)\(d))Z"),
-            ("weakCompareAndSet\(suffix)", "(Ljava/lang/Object;J\(d)\(d))Z"):
+            ("weakCompareAndSet\(suffix)", "(Ljava/lang/Object;J\(d)\(d))Z"),
+            ("weakCompareAndSet\(suffix)Plain", "(Ljava/lang/Object;J\(d)\(d))Z"),
+            ("weakCompareAndSet\(suffix)Acquire", "(Ljava/lang/Object;J\(d)\(d))Z"),
+            ("weakCompareAndSet\(suffix)Release", "(Ljava/lang/Object;J\(d)\(d))Z"):
             return .compareAndSet(type: type)
+        case ("compareAndExchange\(suffix)", "(Ljava/lang/Object;J\(d)\(d))\(d)"),
+            ("compareAndExchange\(suffix)Acquire", "(Ljava/lang/Object;J\(d)\(d))\(d)"),
+            ("compareAndExchange\(suffix)Release", "(Ljava/lang/Object;J\(d)\(d))\(d)"):
+            return .compareAndExchange(type: type)
         case ("getAndSet\(suffix)", update): return .update(type: type, op: "xchg")
         case ("getAndAdd\(suffix)", update) where type != "ptr":
             return .update(type: type, op: "add")
@@ -695,12 +714,10 @@ public func isIntrinsic(owner: String, name: String, descriptor: String, isStati
                 ("getProtectionDomain", "()Ljava/security/ProtectionDomain;"),
                 ("setSigners", "([Ljava/lang/Object;)V"),
                 ("newInstance", "()Ljava/lang/Object;"),
-                ("getRecordComponents", "()[Ljava/lang/reflect/RecordComponent;"),
                 ("getGenericSuperclass", "()Ljava/lang/reflect/Type;"),
                 ("toGenericString", "()Ljava/lang/String;"),
                 ("isAnonymousClass", "()Z"),
                 ("isMemberClass", "()Z"),
-                ("isRecord", "()Z"),
                 ("isSealed", "()Z"):
                 return true
             default:
@@ -723,6 +740,8 @@ public func isIntrinsic(owner: String, name: String, descriptor: String, isStati
         descriptor == "()Z" {
         return true
     }
+    if isVarHandleHook(owner: owner, name: name, isStatic: isStatic) { return true }
+    if isStatic, isManagedBlock(owner: owner, name: name) { return true }
     if !isStatic, owner == unsafeOwner, unsafeOperation(name: name, descriptor: descriptor) != nil {
         return true
     }
@@ -837,8 +856,7 @@ public func isIntrinsic(owner: String, name: String, descriptor: String, isStati
     if !isStatic, owner == "java/lang/reflect/Method" {
         switch (name, descriptor) {
         case ("getDefaultValue", "()Ljava/lang/Object;"),
-            ("toGenericString", "()Ljava/lang/String;"),
-            ("getAnnotatedReturnType", "()Ljava/lang/reflect/AnnotatedType;"):
+            ("toGenericString", "()Ljava/lang/String;"):
             return true
         default:
             break

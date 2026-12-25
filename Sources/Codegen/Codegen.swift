@@ -104,12 +104,12 @@ func llvmEscape(_ bytes: [UInt8]) -> String {
 /// Volatile load as a sequentially-consistent atomic (JLS 17.4). All field
 /// storage is naturally aligned (`instanceLayout`, globals), so the
 /// explicit `align` always matches the address.
-private func atomicLoadLine(result: String, type llvmType: String, address: String) -> String {
+func atomicLoadLine(result: String, type llvmType: String, address: String) -> String {
     "  \(result) = load atomic \(llvmType), ptr \(address) seq_cst, align \(llvmType == "i32" ? 4 : 8)"
 }
 
 /// Volatile store as a sequentially-consistent atomic (JLS 17.4).
-private func atomicStoreLine(type llvmType: String, value: String, address: String) -> String {
+func atomicStoreLine(type llvmType: String, value: String, address: String) -> String {
     "  store atomic \(llvmType) \(value), ptr \(address) seq_cst, align \(llvmType == "i32" ? 4 : 8)"
 }
 
@@ -228,6 +228,11 @@ func builtinReceiverFunction(name: String, descriptor: String) -> String? {
     case ("write", "(I)V"): return "spacebound_builtin_write"
     case ("flush", "()V"): return "spacebound_builtin_flush"
     case ("close", "()V"): return "spacebound_builtin_close"
+    // The iterator of a stream, and what a stream hands to a spliterator.
+    case ("hasNext", "()Z"): return "spacebound_builtin_has_next"
+    case ("next", "()Ljava/lang/Object;"): return "spacebound_builtin_next"
+    case ("remove", "()V"): return "spacebound_builtin_remove"
+    case ("accept", "(Ljava/lang/Object;)V"): return "spacebound_builtin_accept"
     default: return reflectionSupertypeFunction(name: name, descriptor: descriptor)
     }
 }
@@ -716,6 +721,10 @@ struct ModuleGen {
         emit("declare void @spacebound_builtin_write(ptr, i32)")
         emit("declare void @spacebound_builtin_flush(ptr)")
         emit("declare void @spacebound_builtin_close(ptr)")
+        emit("declare i32 @spacebound_builtin_has_next(ptr)")
+        emit("declare ptr @spacebound_builtin_next(ptr)")
+        emit("declare void @spacebound_builtin_remove(ptr)")
+        emit("declare void @spacebound_builtin_accept(ptr, ptr)")
         for declaration in reflectionSupertypeDeclarations { emit(declaration) }
         emit("declare i32 @spacebound_is_big_endian()")
         emit("declare ptr @spacebound_object_tostring(ptr)")
@@ -2586,6 +2595,10 @@ struct MethodEmitter {
                     break
                 }
                 guard let token = try emitClassToken(name) else {
+                    if isNameOnlyClass(name) {
+                        emitUnimplementedJDKTrap(name, depth: &depth, offset: insn.offset)
+                        break
+                    }
                     throw fail("class literals need reflection (unsupported): \(dotted(name))")
                 }
                 pushPtr(token)
@@ -3946,8 +3959,13 @@ struct MethodEmitter {
                 pushIntValue("\(arrayHeaderSize)", depth: &depth)
                 return
             }
+            // Warns about boxing in spliterators, for the JDK's own tests.
+            if owner == "java/util/Tripwire", fieldName == "ENABLED" {
+                pushIntValue("0", depth: &depth)
+                return
+            }
             if insn.opcode == .getstatic || insn.opcode == .getfield,
-                isUnimplementedClass(caller: classFile.thisClass, name: owner)
+                isUnimplementedClass(caller: classFile.thisClass, name: owner) || isNameOnlyClass(owner)
             {
                 if !isStatic { _ = try popRefSlot(depth: &depth) }
                 emitUnimplementedJDKTrap(owner, depth: &depth, offset: insn.offset)
@@ -4748,6 +4766,12 @@ struct MethodEmitter {
         let hookOwner = isStatic ? loaderOwner(owner: owner, name: name) : runtimeOwner(
             owner: owner, name: name, descriptor: descriptor, isSpecial: insn.opcode == .invokespecial,
             hierarchy: context.hierarchy)
+        // A class that extends one of these can have its own.
+        if insn.opcode == .invokevirtual, isRuntimeAtomic(hookOwner), name == "toString", parsed.parameters.isEmpty {
+            try emitObjectDynamicDispatch(
+                name: name, descriptor: descriptor, parsed: parsed, depth: &depth, offset: insn.offset)
+            return
+        }
         // The runtime knows strings and builders. When the image has another
         // class with this method, the receiver decides.
         if insn.opcode == .invokeinterface,
@@ -4763,6 +4787,14 @@ struct MethodEmitter {
             try emitVirtualCall(
                 insn: insn, owner: "java/security/PrivilegedAction", name: "run", descriptor: run,
                 parsed: try parseMethodDescriptor(run), depth: &depth)
+            return
+        }
+        if isManagedBlock(owner: owner, name: name) {
+            try emitManagedBlock(depth: &depth, offset: insn.offset)
+            return
+        }
+        if isVarHandleHook(owner: owner, name: name, isStatic: isStatic) {
+            try emitVarHandleHook(name: name, owner: owner, parsed: parsed, depth: &depth, offset: insn.offset)
             return
         }
         if isSystemMap(owner: owner, name: name, descriptor: descriptor) {
@@ -4790,6 +4822,13 @@ struct MethodEmitter {
             return
         }
         if let message = streamInvokeRejection(owner: owner, name: name, descriptor: descriptor) {
+            // A wrapper of the JDK that passes the call on. The program's own
+            // call is the one to report.
+            if name == "parallelStream", classFile.thisClass.hasPrefix("java/util/") {
+                _ = try popRefSlot(depth: &depth)
+                emitUnimplementedJDKTrap("\(owner).\(name)", depth: &depth, offset: insn.offset)
+                return
+            }
             throw fail(message)
         }
         if isPropertiesDate(caller: classFile.thisClass, name: owner), name == "<init>", descriptor == "()V" {
@@ -4866,10 +4905,13 @@ struct MethodEmitter {
                 try emitDirectCall(
                     insn: insn, definingClass: cls, name: name, descriptor: descriptor, parsed: parsed,
                     isStatic: true, depth: &depth)
-            } else if insn.opcode == .invokespecial || target.accessFlags & 0x0002 != 0 {
+            } else if insn.opcode == .invokespecial || target.accessFlags & 0x0002 != 0
+                || isRuntimeAtomic(cls)
+            {
                 // Private instance methods are invoked with invokevirtual
                 // since Java 11 (nestmates) but they have no vtable slot.
-                // Call the resolved body directly, same as invokespecial.
+                // Call the resolved body directly, same as invokespecial. The
+                // runtime's atomic objects have no vtable either.
                 try directTarget()
                 try emitDirectCall(
                     insn: insn, definingClass: cls, name: name, descriptor: descriptor, parsed: parsed,
@@ -4987,7 +5029,7 @@ struct MethodEmitter {
             // unloaded owner stays a hard error so a missing class is not
             // papered over by the Object default.
             if !isStatic, let def = vtableDefault(name: name, descriptor: descriptor) {
-                if owner == "java/lang/Object" || owner.hasPrefix("[") {
+                if insn.opcode == .invokespecial || owner == "java/lang/Object" || owner.hasPrefix("[") {
                     try emitObjectDefault(
                         insn: insn, name: name, parsed: parsed,
                         runtimeFn: def, depth: &depth)
@@ -6354,7 +6396,11 @@ struct MethodEmitter {
             pushPtr(date, depth: &depth)
             return
         }
-        if isIgnoredObject(caller: classFile.thisClass, name: name) {
+        // The constructor of a class that `isNameOnlyClass` describes aborts,
+        // and so does that of `PrintStream`.
+        if isIgnoredObject(caller: classFile.thisClass, name: name) || isNameOnlyClass(name)
+            || name == "java/io/PrintStream"
+        {
             pushPtr("null", depth: &depth)
             return
         }
@@ -6445,7 +6491,8 @@ struct MethodEmitter {
             let element = try popRefSlot(depth: &depth)
             emit("  \(r) = call ptr @spacebound_stream_of(ptr \(element))")
         case ("java/util/stream/Stream", "filter"), ("java/util/stream/Stream", "map"),
-            ("java/util/stream/Stream", "flatMap"), ("java/util/stream/Stream", "sorted"):
+            ("java/util/stream/Stream", "flatMap"), ("java/util/stream/Stream", "sorted")
+                where !descriptor.hasPrefix("()"):
             let callback = try popRefSlot(depth: &depth)
             let recv = try popReceiverNonNull(depth: &depth, offset: insn.offset)
             let (function, slot): (String, Int) =
@@ -6465,6 +6512,44 @@ struct MethodEmitter {
             let recv = try popReceiverNonNull(depth: &depth, offset: insn.offset)
             let function = name == "distinct" ? "distinct" : "find_first"
             emit("  \(r) = call ptr @spacebound_stream_\(function)(ptr \(recv))")
+        case ("java/util/stream/StreamSupport", "stream"):
+            _ = try popIntSlot(depth: &depth) // Every stream is sequential.
+            let spliterator = try popRefSlot(depth: &depth)
+            let advance = callbackSlot("tryAdvance", "(Ljava/util/function/Consumer;)Z")
+            declares.insert("declare ptr @spacebound_spliterator_stream(ptr, i32)")
+            emit("  \(r) = call ptr @spacebound_spliterator_stream(ptr \(spliterator), i32 \(advance))")
+        case ("java/util/stream/Stream", "sorted"), ("java/util/stream/Stream", "iterator"),
+            ("java/util/stream/Stream", "toArray") where descriptor.hasPrefix("()"):
+            let recv = try popReceiverNonNull(depth: &depth, offset: insn.offset)
+            let function =
+                name == "sorted" ? "sorted_naturally" : name == "iterator" ? "iterator" : "to_array"
+            if name != "toArray" { declares.insert("declare ptr @spacebound_stream_\(function)(ptr)") }
+            emit("  \(r) = call ptr @spacebound_stream_\(function)(ptr \(recv))")
+        case ("java/util/stream/Stream", "toArray"), ("java/util/stream/Stream", "mapToInt"),
+            ("java/util/stream/Stream", "onClose"):
+            let callback = try popRefSlot(depth: &depth)
+            let recv = try popReceiverNonNull(depth: &depth, offset: insn.offset)
+            let (function, slot): (String, Int) =
+                switch name {
+                case "toArray": ("to_made_array", callbackSlot("apply", "(I)Ljava/lang/Object;"))
+                case "mapToInt": ("map_to_int", callbackSlot("applyAsInt", "(Ljava/lang/Object;)I"))
+                default: ("on_close", callbackSlot("run", "()V"))
+                }
+            declares.insert("declare ptr @spacebound_stream_\(function)(ptr, ptr, i32)")
+            emit("  \(r) = call ptr @spacebound_stream_\(function)(ptr \(recv), ptr \(callback), i32 \(slot))")
+        case ("java/util/stream/Stream", "close"):
+            let recv = try popReceiverNonNull(depth: &depth, offset: insn.offset)
+            declares.insert("declare void @spacebound_stream_close(ptr)")
+            emit("  call void @spacebound_stream_close(ptr \(recv))")
+            emitPendingCheck(at: insn.offset)
+            return
+        case ("java/util/stream/IntStream", "sum"):
+            let recv = try popReceiverNonNull(depth: &depth, offset: insn.offset)
+            declares.insert("declare i32 @spacebound_int_stream_sum(ptr)")
+            emit("  \(r) = call i32 @spacebound_int_stream_sum(ptr \(recv))")
+            pushIntValue(r, depth: &depth)
+            emitPendingCheck(at: insn.offset)
+            return
         case ("java/util/stream/Stream", "forEach"):
             let consumer = try popRefSlot(depth: &depth)
             let recv = try popReceiverNonNull(depth: &depth, offset: insn.offset)
@@ -6566,18 +6651,40 @@ struct MethodEmitter {
             owner: classFile.thisClass, name: method.name, descriptor: method.descriptor)
         {
             // The JVM reads the collection through spliterator(), this body
-            // through iterator(). A class that customizes the first may
-            // disagree with the second.
+            // through iterator(). A class of the program that customizes the
+            // first may disagree with the second, so the runtime gets the
+            // names of those.
+            var owners: [String] = []
             for (name, file) in context.hierarchy.classes.sorted(by: { $0.key < $1.key })
-            where !context.admittedClasses.contains(name)
+            where isProgramSpliterator(owner: name, name: "spliterator")
                 && context.hierarchy.allInterfaces(of: name).contains("java/util/Collection")
                 && file.methods.contains(where: {
                     $0.name == "spliterator" && $0.descriptor == "()Ljava/util/Spliterator;"
                 })
             {
-                throw fail(
-                    "stream() is not supported on a collection with its own spliterator(): \(dotted(name))",
-                    at: nil)
+                guard file.accessFlags & 0x0200 == 0 else {
+                    throw fail(
+                        "stream() is not supported on a collection with its own spliterator(): \(dotted(name))",
+                        at: nil)
+                }
+                owners.append(name)
+            }
+            if !owners.isEmpty {
+                let (label, length) = stringConstant(owners.joined(separator: ";") + ";", prefix: ".spl")
+                let spliterator = callbackSlot("spliterator", "()Ljava/util/Spliterator;")
+                let advance = callbackSlot("tryAdvance", "(Ljava/util/function/Consumer;)Z")
+                declares.insert("declare ptr @spacebound_own_spliterator_stream(ptr, ptr, i32, i32)")
+                emit(
+                    "  %own = call ptr @spacebound_own_spliterator_stream(ptr %this, ptr \(constPtr(label, length)), i32 \(spliterator), i32 \(advance))"
+                )
+                emit("  %has.own = icmp ne ptr %own, null")
+                emit("  %pending.own = load i32, ptr @spacebound_pending")
+                emit("  %failed.own = icmp ne i32 %pending.own, 0")
+                emit("  %done.own = or i1 %has.own, %failed.own")
+                emit("  br i1 %done.own, label %own.done, label %own.none")
+                emit("own.done:")
+                emit("  ret ptr %own")
+                emit("own.none:")
             }
             let iterator = callbackSlot("iterator", "()Ljava/util/Iterator;")
             let hasNext = callbackSlot("hasNext", "()Z")
@@ -6776,6 +6883,12 @@ struct MethodEmitter {
             switch (name, descriptor) {
             case ("toString", "()Ljava/lang/String;"), ("hashCode", "()I"),
                 ("equals", "(Ljava/lang/Object;)Z"):
+                if insn.opcode == .invokespecial, let function = vtableDefault(name: name, descriptor: descriptor) {
+                    try emitObjectDefault(
+                        insn: insn, name: name, parsed: parsed, runtimeFn: function, depth: &depth)
+                    emitPendingCheck(at: insn.offset)
+                    return
+                }
                 // Statically Object, dynamically anything: route by runtime
                 // class (String/Builder/array fast paths, else the vtable).
                 try emitObjectDynamicDispatch(
@@ -8673,11 +8786,10 @@ struct MethodEmitter {
                 ("getDeclaredClasses", "()[Ljava/lang/Class;"),
                 ("getProtectionDomain", "()Ljava/security/ProtectionDomain;"),
                 ("newInstance", "()Ljava/lang/Object;"),
-                ("getRecordComponents", "()[Ljava/lang/reflect/RecordComponent;"),
                 ("getGenericSuperclass", "()Ljava/lang/reflect/Type;"),
                 ("toGenericString", "()Ljava/lang/String;"),
                 ("isAnonymousClass", "()Z"), ("isMemberClass", "()Z"),
-                ("isRecord", "()Z"), ("isSealed", "()Z"):
+                ("isSealed", "()Z"):
                 trapped = "java/lang/Class.\(name)"
             default:
                 trapped = nil
@@ -8687,7 +8799,6 @@ struct MethodEmitter {
                 case "()Z", "()I", "()Ljava/lang/String;",
                     "()Ljava/lang/Class;", "()Ljava/security/ProtectionDomain;",
                     "()[Ljava/lang/Class;",
-                    "()[Ljava/lang/reflect/RecordComponent;",
                     "()Ljava/lang/reflect/Type;":
                     _ = try popReceiverNonNull(depth: &depth, offset: insn.offset)
                 // Charsets other than the common six are found by a class name
@@ -9105,16 +9216,14 @@ struct MethodEmitter {
             let trapped: String?
             switch (name, descriptor) {
             case ("getDefaultValue", "()Ljava/lang/Object;"),
-                ("toGenericString", "()Ljava/lang/String;"),
-                ("getAnnotatedReturnType", "()Ljava/lang/reflect/AnnotatedType;"):
+                ("toGenericString", "()Ljava/lang/String;"):
                 trapped = "java/lang/reflect/Method.\(name)"
             default:
                 trapped = nil
             }
             if let trapped {
                 switch descriptor {
-                case "()Ljava/lang/Object;", "()Ljava/lang/String;",
-                    "()Ljava/lang/reflect/AnnotatedType;":
+                case "()Ljava/lang/Object;", "()Ljava/lang/String;":
                     _ = try popReceiverNonNull(depth: &depth, offset: insn.offset)
                 default:
                     throw fail("internal error: unhandled Method trap \(name)\(descriptor)")
@@ -12271,10 +12380,24 @@ extension MethodEmitter {
 
     /// `objectFieldOffset(C.class, "field")` as a compile-time constant.
     private func unsafeFieldOffset(at offset: Int) throws -> Int {
-        guard let pushed = instructions(before: offset, count: 2),
+        try constantField(at: offset, pushed: 2, use: "Unsafe.objectFieldOffset").byteOffset
+    }
+
+    /// The array or class constant pushed just before `offset`.
+    func constantClass(before offset: Int) throws -> String? {
+        guard let pushed = instructions(before: offset, count: 1),
+            case .class(let classIndex)? = try loadedConstant(pushed[pushed.startIndex])
+        else { return nil }
+        return try utf8(at: classIndex)
+    }
+
+    /// The instance field that a constant class and name select. They are the
+    /// first of the `pushed` arguments of the call at `offset`.
+    func constantField(at offset: Int, pushed count: Int, use: String) throws -> (descriptor: String, byteOffset: Int) {
+        guard let pushed = instructions(before: offset, count: count),
             case .class(let classIndex)? = try loadedConstant(pushed[pushed.startIndex]),
             case .string(let nameIndex)? = try loadedConstant(pushed[pushed.startIndex + 1])
-        else { throw fail("Unsafe.objectFieldOffset needs a constant class and field name", at: offset) }
+        else { throw fail("\(use) needs a constant class and field name", at: offset) }
         let owner = try utf8(at: classIndex)
         let fieldName = try utf8(at: nameIndex)
         // The runtime lays out Thread itself.
@@ -12286,9 +12409,9 @@ extension MethodEmitter {
                 of: owner, hierarchy: context.hierarchy, context: methodContext
             ).fields["\(fieldName):\(field.descriptor)"]
         else {
-            throw fail("Unsafe.objectFieldOffset: no field layout for \(dotted(owner)).\(fieldName)", at: offset)
+            throw fail("\(use): no field layout for \(dotted(owner)).\(fieldName)", at: offset)
         }
-        return layout.byteOffset
+        return (field.descriptor, layout.byteOffset)
     }
 
     /// Element size of the array class constant pushed just before.
@@ -12359,6 +12482,15 @@ extension MethodEmitter {
             emit(plain
                 ? "  store \(type) \(value), ptr \(address)"
                 : atomicStoreLine(type: type, value: value, address: address))
+        case .compareAndExchange(let type):
+            let new = try popValue(type)
+            let expected = try popValue(type)
+            let address = try popAddress()
+            let pair = fresh("%ucas")
+            let found = fresh("%uold")
+            emit("  \(pair) = cmpxchg ptr \(address), \(type) \(expected), \(type) \(new) seq_cst seq_cst, align \(align(type))")
+            emit("  \(found) = extractvalue { \(type), i1 } \(pair), 0")
+            pushValue(found, type)
         case .compareAndSet(let type):
             let new = try popValue(type)
             let expected = try popValue(type)
@@ -13633,17 +13765,30 @@ extension ModuleGen {
                     annotation: RuntimeAnnotation(type: entry.name ?? "", members: [flags])))
             }
         }
+        // A `T` row annotates the type of a field, a method result or, with
+        // the index before the name, a parameter.
+        func collectTypes(_ attributes: [AttributeInfo], name: String, descriptor: String) {
+            let annotations = (try? runtimeTypeAnnotations(
+                of: attributes, name: name, type: descriptor, in: classFile, source: source)) ?? []
+            for entry in annotations {
+                rows.append(ReflectAnnoRow(
+                    target: UInt8(ascii: "T"), name: entry.parameter.map { "\($0) \(name)" } ?? name,
+                    descriptor: descriptor, annotation: entry.annotation))
+            }
+        }
         collect(classFile.attributes, target: UInt8(ascii: "C"), name: nil, descriptor: nil)
         for method in classFile.methods {
             collect(
                 method.attributes, target: UInt8(ascii: "M"), name: method.name,
                 descriptor: method.descriptor)
             collectParameters(method)
+            collectTypes(method.attributes, name: method.name, descriptor: method.descriptor)
         }
         for field in classFile.fields {
             collect(
                 field.attributes, target: UInt8(ascii: "F"), name: field.name,
                 descriptor: field.descriptor)
+            collectTypes(field.attributes, name: field.name, descriptor: field.descriptor)
         }
         return rows
     }

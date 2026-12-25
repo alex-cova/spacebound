@@ -102,6 +102,14 @@ spacebound_class_t spacebound_Thread_class = {CLASS_HEADER, "java/lang/Thread", 
 spacebound_class_t spacebound_StackWalker_class = {CLASS_HEADER, "java/lang/StackWalker", &spacebound_Object_class, NULL, 0};
 spacebound_class_t spacebound_Optional_class = {CLASS_HEADER, "java/util/Optional", &spacebound_Object_class, NULL, 0};
 spacebound_class_t spacebound_Stream_class = {CLASS_HEADER, "java/util/stream/Stream", &spacebound_Object_class, NULL, 0};
+static spacebound_class_t spacebound_IntStream_class = {
+    CLASS_HEADER, "java/util/stream/IntStream", &spacebound_Object_class, NULL, 0};
+// Iterator of a stream, and the consumer that takes elements from a
+// spliterator.
+static spacebound_class_t stream_iterator_class = {
+    CLASS_HEADER, "java/util/Spliterators$1Adapter", &spacebound_Object_class, NULL, 0};
+static spacebound_class_t stream_consumer_class = {
+    CLASS_HEADER, "java/util/stream/ReferencePipeline$Head", &spacebound_Object_class, NULL, 0};
 spacebound_class_t spacebound_Number_class = {CLASS_HEADER, "java/lang/Number", &spacebound_Object_class, NULL, 0};
 spacebound_class_t spacebound_Integer_class = {CLASS_HEADER, "java/lang/Integer", &spacebound_Number_class, NULL, 0};
 spacebound_class_t spacebound_Long_class = {CLASS_HEADER, "java/lang/Long", &spacebound_Number_class, NULL, 0};
@@ -123,6 +131,7 @@ int spacebound_locale_hash(void *locale);
 void *spacebound_pattern_text(void *pattern);
 void *spacebound_builtin_append(void *recv, void *cs);
 spacebound_class_t spacebound_Locale_class = {CLASS_HEADER, "java/util/Locale", &spacebound_Object_class, NULL, 0};
+extern spacebound_class_t spacebound_Package_class;
 spacebound_class_t spacebound_ClassNotFoundException_class = {CLASS_HEADER, "java/lang/ClassNotFoundException",
                                                           &spacebound_Exception_class, NULL, 0};
 spacebound_class_t spacebound_AccessibleObject_class = {
@@ -137,6 +146,10 @@ spacebound_class_t spacebound_Constructor_class = {
     CLASS_HEADER, "java/lang/reflect/Constructor", &spacebound_Executable_class, NULL, 0};
 spacebound_class_t spacebound_Parameter_class = {
     CLASS_HEADER, "java/lang/reflect/Parameter", &spacebound_Object_class, NULL, 0};
+spacebound_class_t spacebound_AnnotatedType_class = {
+    CLASS_HEADER, "java/lang/reflect/AnnotatedType", &spacebound_Object_class, NULL, 0};
+spacebound_class_t spacebound_RecordComponent_class = {
+    CLASS_HEADER, "java/lang/reflect/RecordComponent", &spacebound_Object_class, NULL, 0};
 spacebound_class_t spacebound_Annotation_class = {
     CLASS_HEADER, "java/lang/annotation/Annotation", &spacebound_Object_class, NULL, 0};
 spacebound_class_t spacebound_GenericDeclaration_class = {
@@ -194,6 +207,8 @@ typedef struct {
     pthread_mutex_t sleep_mu;
     pthread_cond_t sleep_cond;
     int finished;
+    // What the thread waits for, a `thread_wait_t`.
+    _Atomic int waits;
     sb_gc_thread_t *gc_thread; // collector record, from start() to exit
     // The Object.wait in progress, guarded by sleep_mu.
     struct monitor_node *waiting_monitor;
@@ -201,6 +216,8 @@ typedef struct {
     // Maps of ThreadLocal and InheritableThreadLocal values.
     void *locals[2];
 } spacebound_thread_obj_t;
+
+typedef enum { RUNS = 0, WAITS, WAITS_WITH_LIMIT, WAITS_FOR_MONITOR } thread_wait_t;
 
 static spacebound_thread_obj_t spacebound_main_thread = {
     .cls = &spacebound_Thread_class,
@@ -317,6 +334,9 @@ __attribute__((constructor)) static void register_builtins(void) {
     register_builtin(&spacebound_StackWalker_class);
     register_builtin(&spacebound_Optional_class);
     register_builtin(&spacebound_Stream_class);
+    register_builtin(&spacebound_IntStream_class);
+    register_builtin(&stream_iterator_class);
+    register_builtin(&stream_consumer_class);
     register_builtin(&spacebound_Number_class);
     register_builtin(&spacebound_Integer_class);
     register_builtin(&spacebound_Long_class);
@@ -341,6 +361,8 @@ __attribute__((constructor)) static void register_builtins(void) {
     register_builtin(&spacebound_Executable_class);
     register_builtin(&spacebound_Method_class);
     register_builtin(&spacebound_Parameter_class);
+    register_builtin(&spacebound_AnnotatedType_class);
+    register_builtin(&spacebound_RecordComponent_class);
     register_builtin(&spacebound_Field_class);
     register_builtin(&spacebound_Constructor_class);
     register_builtin(&spacebound_Annotation_class);
@@ -424,10 +446,20 @@ __attribute__((constructor)) static void register_builtins(void) {
     static const char *box_ifaces[] = {"java/io/Serializable", "java/lang/Comparable"};
     spacebound_register_interfaces(&spacebound_String_class, string_ifaces, 3);
     spacebound_register_interfaces(&spacebound_Class_class, class_ifaces, 7);
+    static const char *stream_ifaces[] = {"java/util/stream/BaseStream", "java/lang/AutoCloseable"};
+    static const char *iterator_ifaces[] = {"java/util/Iterator"};
+    static const char *consumer_ifaces[] = {"java/util/function/Consumer"};
+    spacebound_register_interfaces(&spacebound_Stream_class, stream_ifaces, 2);
+    spacebound_register_interfaces(&spacebound_IntStream_class, stream_ifaces, 2);
+    spacebound_register_interfaces(&stream_iterator_class, iterator_ifaces, 1);
+    spacebound_register_interfaces(&stream_consumer_class, consumer_ifaces, 1);
     spacebound_register_interfaces(&spacebound_AccessibleObject_class, annotated_ifaces, 1);
     spacebound_register_interfaces(&spacebound_Executable_class, executable_ifaces, 3);
     spacebound_register_interfaces(&spacebound_Field_class, field_ifaces, 2);
     spacebound_register_interfaces(&spacebound_Parameter_class, annotated_ifaces, 1);
+    spacebound_register_interfaces(&spacebound_AnnotatedType_class, annotated_ifaces, 1);
+    spacebound_register_interfaces(&spacebound_Package_class, annotated_ifaces, 1);
+    spacebound_register_interfaces(&spacebound_RecordComponent_class, annotated_ifaces, 1);
     spacebound_register_interfaces(&spacebound_StringBuilder_class, builder_ifaces, 4);
     spacebound_register_interfaces(&spacebound_StringBuffer_class, builder_ifaces, 4);
     spacebound_register_interfaces(&spacebound_Enum_class, enum_ifaces, 3);
@@ -1614,6 +1646,8 @@ static int is_reflect_member(spacebound_class_t *meta) {
 
 extern spacebound_class_t spacebound_Module_class;
 void *spacebound_module_to_string(void *module);
+void *spacebound_package_to_string(void *package);
+int spacebound_package_hash(void *package);
 
 void *spacebound_object_tostring(void *obj) {
     if (!obj) {
@@ -1668,6 +1702,9 @@ void *spacebound_object_tostring(void *obj) {
     if (meta == &spacebound_Module_class) {
         return spacebound_module_to_string(obj);
     }
+    if (meta == &spacebound_Package_class) {
+        return spacebound_package_to_string(obj);
+    }
     void *atomic_text = spacebound_atomic_to_string(obj);
     if (atomic_text) {
         return atomic_text;
@@ -1685,14 +1722,16 @@ void *spacebound_object_tostring(void *obj) {
         }
     }
     const char *name = (meta && meta->name) ? meta->name : "java/lang/Object";
-    // Stable per-run hash from the pointer (never compared across runs).
+    int hash = spacebound_virtual_hash(obj);
+    if (spacebound_pending) {
+        return NULL;
+    }
     char buf[256];
     size_t pos = 0;
     for (const char *p = name; *p && pos < sizeof(buf) - 12; p++) {
         buf[pos++] = *p == '/' ? '.' : *p;
     }
-    pos += (size_t)snprintf(buf + pos, sizeof(buf) - pos, "@%x",
-                            (unsigned)((uintptr_t)obj & 0xffffffffu));
+    pos += (size_t)snprintf(buf + pos, sizeof(buf) - pos, "@%x", (unsigned)hash);
     return spacebound_new_string(buf, (int)pos);
 }
 
@@ -1789,6 +1828,9 @@ int spacebound_object_hash(void *obj) {
         }
         if (meta == &spacebound_Locale_class) {
             return spacebound_locale_hash(obj);
+        }
+        if (meta == &spacebound_Package_class) {
+            return spacebound_package_hash(obj);
         }
     }
     return (int)((uintptr_t)obj & 0x7fffffffu);
@@ -5187,6 +5229,103 @@ void *spacebound_module_to_string(void *module) {
     return spacebound_new_string(text, n);
 }
 
+// The modules of JDK 21, and whether the JVM puts them in the boot layer of a
+// program on the class path. The image has classes of a few of them only, but
+// a program that asks wants to tell its own modules from these.
+static const struct {
+    const char *name;
+    int in_boot_layer;
+} jdk_modules[] = {
+    {"java.base", 1}, {"java.compiler", 1}, {"java.datatransfer", 1}, {"java.desktop", 1},
+    {"java.instrument", 1}, {"java.logging", 1}, {"java.management", 1}, {"java.management.rmi", 1},
+    {"java.naming", 1}, {"java.net.http", 1}, {"java.prefs", 1}, {"java.rmi", 1}, {"java.scripting", 1},
+    {"java.se", 0}, {"java.security.jgss", 1}, {"java.security.sasl", 1}, {"java.smartcardio", 1},
+    {"java.sql", 1}, {"java.sql.rowset", 1}, {"java.transaction.xa", 1}, {"java.xml", 1},
+    {"java.xml.crypto", 1}, {"jdk.accessibility", 1}, {"jdk.attach", 1}, {"jdk.charsets", 1},
+    {"jdk.compiler", 1}, {"jdk.crypto.cryptoki", 1}, {"jdk.crypto.ec", 1}, {"jdk.dynalink", 1},
+    {"jdk.editpad", 1}, {"jdk.hotspot.agent", 0}, {"jdk.httpserver", 1}, {"jdk.incubator.vector", 0},
+    {"jdk.internal.ed", 1}, {"jdk.internal.jvmstat", 1}, {"jdk.internal.le", 1}, {"jdk.internal.opt", 1},
+    {"jdk.internal.vm.ci", 0}, {"jdk.internal.vm.compiler", 0}, {"jdk.internal.vm.compiler.management", 0},
+    {"jdk.jartool", 1}, {"jdk.javadoc", 1}, {"jdk.jcmd", 0}, {"jdk.jconsole", 1}, {"jdk.jdeps", 1},
+    {"jdk.jdi", 1}, {"jdk.jdwp.agent", 1}, {"jdk.jfr", 1}, {"jdk.jlink", 1}, {"jdk.jpackage", 1},
+    {"jdk.jshell", 1}, {"jdk.jsobject", 1}, {"jdk.jstatd", 1}, {"jdk.localedata", 1}, {"jdk.management", 1},
+    {"jdk.management.agent", 1}, {"jdk.management.jfr", 1}, {"jdk.naming.dns", 1}, {"jdk.naming.rmi", 1},
+    {"jdk.net", 1}, {"jdk.nio.mapmode", 1}, {"jdk.random", 1}, {"jdk.sctp", 1}, {"jdk.security.auth", 1},
+    {"jdk.security.jgss", 1}, {"jdk.unsupported", 1}, {"jdk.unsupported.desktop", 1}, {"jdk.xml.dom", 1},
+    {"jdk.zipfs", 1},
+};
+
+static spacebound_class_t module_finder_class = {
+    CLASS_HEADER, "java/lang/module/SystemModuleFinders$SystemModuleFinder", &spacebound_Object_class, NULL, 0};
+static spacebound_class_t module_layer_class = {
+    CLASS_HEADER, "java/lang/ModuleLayer", &spacebound_Object_class, NULL, 0};
+static spacebound_class_t module_configuration_class = {
+    CLASS_HEADER, "java/lang/module/Configuration", &spacebound_Object_class, NULL, 0};
+static spacebound_class_t module_reference_class = {
+    CLASS_HEADER, "java/lang/module/ModuleReference", &spacebound_Object_class, NULL, 0};
+static spacebound_class_t module_descriptor_class = {
+    CLASS_HEADER, "java/lang/module/ModuleDescriptor", &spacebound_Object_class, NULL, 0};
+static spacebound_class_t resolved_module_class = {
+    CLASS_HEADER, "java/lang/module/ResolvedModule", &spacebound_Object_class, NULL, 0};
+
+// A ModuleReference, ModuleDescriptor or ResolvedModule.
+typedef struct {
+    spacebound_class_t *cls;
+    const char *name;
+} module_part_t;
+
+static void *module_part(spacebound_class_t *cls, const char *name) {
+    module_part_t *part = spacebound_alloc(sizeof(module_part_t));
+    part->cls = cls;
+    part->name = name;
+    return part;
+}
+
+void *spacebound_module_finder(void) {
+    static void *finder[] = {&module_finder_class};
+    return finder;
+}
+
+void *spacebound_module_layer(void) {
+    static void *layer[] = {&module_layer_class};
+    return layer;
+}
+
+void *spacebound_module_configuration(void *layer) {
+    (void)layer;
+    static void *configuration[] = {&module_configuration_class};
+    return configuration;
+}
+
+// Object[] with a part for each module that the receiver knows.
+void *spacebound_module_parts(void *receiver) {
+    int is_finder = *(spacebound_class_t **)receiver == &module_finder_class;
+    int all = (int)(sizeof(jdk_modules) / sizeof(jdk_modules[0]));
+    int count = 0;
+    for (int i = 0; i < all; i++) {
+        count += is_finder || jdk_modules[i].in_boot_layer;
+    }
+    void *array = spacebound_new_objarray(&spacebound_Object_class, count);
+    void **parts = (void **)ARRAY_DATA(array);
+    int next = 0;
+    for (int i = 0; i < all; i++) {
+        if (is_finder || jdk_modules[i].in_boot_layer) {
+            parts[next++] =
+                module_part(is_finder ? &module_reference_class : &resolved_module_class, jdk_modules[i].name);
+        }
+    }
+    return array;
+}
+
+void *spacebound_module_descriptor(void *reference) {
+    return module_part(&module_descriptor_class, ((module_part_t *)reference)->name);
+}
+
+void *spacebound_module_part_name(void *part) {
+    const char *name = ((module_part_t *)part)->name;
+    return spacebound_new_string(name, (int)strlen(name));
+}
+
 // Packages outside `java` and `javax` that a module of the JDK exports to
 // everyone.
 static const char *const exported_packages[] = {
@@ -5450,6 +5589,90 @@ void *spacebound_class_find_resource(void *cls, void *name) {
         free(path);
     }
     return NULL;
+}
+
+// The class of a service stands in for its ServiceLoader. A provider would
+// be a class that a file of the inputs or a module of the JDK names.
+void *spacebound_service_loader(void *service) {
+    if (!service) {
+        spacebound_throw_builtin("java/lang/NullPointerException", "Service interface cannot be null");
+    }
+    return service;
+}
+
+void *spacebound_service_loader_with(void *service, void *loader) {
+    (void)loader;
+    return spacebound_service_loader(service);
+}
+
+void spacebound_service_check_providers(void *service) {
+    static const char directory[] = "META-INF/services/";
+    const char *binary = ((spacebound_class_t *)service)->name;
+    if (origin_of_binary(binary).module) {
+        char what[600];
+        snprintf(what, sizeof(what), "java/util/ServiceLoader.iterator() for %s", binary);
+        spacebound_trap_unimplemented_jdk(what);
+    }
+    size_t size = sizeof(directory) + strlen(binary);
+    char *path = malloc(size);
+    snprintf(path, size, "%s%s", directory, binary);
+    for (char *c = path + sizeof(directory) - 1; *c; c++) {
+        *c = *c == '/' ? '.' : *c;
+    }
+    check_no_resource(path);
+    free(path);
+}
+
+// ---------------------------------------------------------------------------
+// java.lang.Package. There is one object for each name.
+// ---------------------------------------------------------------------------
+
+typedef struct package {
+    spacebound_class_t *cls;
+    struct package *next;
+    char name[];
+} package_t;
+
+spacebound_class_t spacebound_Package_class = {CLASS_HEADER, "java/lang/Package", &spacebound_Object_class, NULL, 0};
+
+// NULL for an array and a primitive type.
+void *spacebound_class_get_package(void *cls) {
+    static package_t *packages;
+    static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+    const char *binary = ((spacebound_class_t *)cls)->name;
+    if (binary[0] == '[' || spacebound_class_is_primitive(cls)) {
+        return NULL;
+    }
+    const char *slash = strrchr(binary, '/');
+    size_t length = slash ? (size_t)(slash - binary) : 0;
+    pthread_mutex_lock(&lock);
+    package_t *package = packages;
+    while (package && (strncmp(package->name, binary, length) != 0 || package->name[length] != 0)) {
+        package = package->next;
+    }
+    if (!package) {
+        package = calloc(1, sizeof(package_t) + length + 1);
+        package->cls = &spacebound_Package_class;
+        package->next = packages;
+        memcpy(package->name, binary, length);
+        packages = package;
+    }
+    pthread_mutex_unlock(&lock);
+    return package;
+}
+
+void *spacebound_package_name(void *package) {
+    const char *binary = ((package_t *)package)->name;
+    void *name = spacebound_new_string(binary, (int)strlen(binary));
+    return spacebound_string_replace_char(name, '/', '.');
+}
+
+int spacebound_package_hash(void *package) {
+    return spacebound_string_hash(spacebound_package_name(package));
+}
+
+void *spacebound_package_to_string(void *package) {
+    return spacebound_string_concat(spacebound_new_string("package ", 8), spacebound_package_name(package));
 }
 
 void spacebound_perf_counter_add(void *counter, int64_t amount) {
@@ -7044,45 +7267,61 @@ int spacebound_locale_equals(void *locale, void *other) {
         && spacebound_string_equals(a[2], b[2]);
 }
 
-// The decimal and grouping separators of JDK 21's locale data. All of these
-// locales group by three digits and count from '0'.
-static int locale_number_separator(void *locale, int grouping) {
-    static const struct {
-        const char *lang;
-        const char *countries;
-        int decimal;
-        int grouping;
-    } separators[] = {
-        {"", "", '.', ','},
-        {"en", "US GB CA MX AU", '.', ','},
-        {"ja", "JP", '.', ','},
-        {"ko", "KR", '.', ','},
-        {"zh", "CN TW", '.', ','},
-        {"fr", "FR", ',', 0x202F},
-        {"fr", "CA", ',', 0xA0},
-        {"de", "DE", ',', '.'},
-        {"it", "IT", ',', '.'},
-        {"es", "ES", ',', '.'},
-        {"es", "MX", '.', ','},
-        {"pt", "BR", ',', '.'},
+// The numbers of JDK 21's locale data. All of these locales group by three
+// digits and count from '0'.
+typedef struct {
+    const char *lang;
+    const char *countries;
+    int decimal;
+    int grouping;
+    const char *percent;
+    const char *currency;
+    const char *accounting;
+    const char *exponent;
+    const char *nan;
+} locale_numbers_t;
+
+#define NBSP "\xC2\xA0"
+#define SIGN "\xC2\xA4"
+
+static const locale_numbers_t *locale_numbers(void *locale) {
+    static const char before[] = SIGN "#,##0.00", spaced[] = SIGN NBSP "#,##0.00", after[] = "#,##0.00" NBSP SIGN;
+    static const char before_accounting[] = SIGN "#,##0.00;(" SIGN "#,##0.00)";
+    static const char after_accounting[] = "#,##0.00" NBSP SIGN ";(#,##0.00" NBSP SIGN ")";
+    static const char tight[] = "#,##0%", wide[] = "#,##0" NBSP "%";
+    static const locale_numbers_t table[] = {
+        {"", "", '.', ',', tight, spaced, "", "E", "NaN"},
+        {"en", "US GB CA MX", '.', ',', tight, before, before_accounting, "E", "NaN"},
+        {"en", "AU", '.', ',', tight, before, before_accounting, "e", "NaN"},
+        {"ja", "JP", '.', ',', tight, before, before_accounting, "E", "NaN"},
+        {"ko", "KR", '.', ',', tight, before, before_accounting, "E", "NaN"},
+        {"zh", "CN", '.', ',', tight, before, before_accounting, "E", "NaN"},
+        {"zh", "TW", '.', ',', tight, before, before_accounting, "E", "\u975E\u6578\u503C"},
+        {"fr", "FR", ',', 0x202F, wide, after, after_accounting, "E", "NaN"},
+        {"fr", "CA", ',', 0xA0, wide, after, after_accounting, "E", "NaN"},
+        {"de", "DE", ',', '.', wide, after, after, "E", "NaN"},
+        {"it", "IT", ',', '.', tight, after, after, "E", "NaN"},
+        {"es", "ES", ',', '.', wide, after, after, "E", "NaN"},
+        {"es", "MX", '.', ',', tight, before, before, "E", "NaN"},
+        {"pt", "BR", ',', '.', tight, spaced, spaced, "E", "NaN"},
     };
     if (!locale) {
-        return grouping ? ',' : '.';
+        return &table[0];
     }
     string_t *lang = ((void **)((uint8_t *)locale + 8))[0];
     string_t *country = ((void **)((uint8_t *)locale + 8))[1];
-    for (size_t i = 0; i < sizeof(separators) / sizeof(separators[0]); i++) {
-        if (strlen(separators[i].lang) != (size_t)lang->len
-            || memcmp(separators[i].lang, lang->data, (size_t)lang->len) != 0) {
+    for (size_t i = 0; i < sizeof(table) / sizeof(table[0]); i++) {
+        if (strlen(table[i].lang) != (size_t)lang->len
+            || memcmp(table[i].lang, lang->data, (size_t)lang->len) != 0) {
             continue;
         }
         int found = country->len == 0;
-        for (const char *c = separators[i].countries; !found && country->len == 2 && *c; c++) {
+        for (const char *c = table[i].countries; !found && country->len == 2 && *c; c++) {
             found = memcmp(c, country->data, 2) == 0;
             c += c[2] ? 2 : 1;
         }
         if (found) {
-            return grouping ? separators[i].grouping : separators[i].decimal;
+            return &table[i];
         }
     }
     fprintf(stderr, "spacebound: number format of locale %.*s_%.*s is not supported\n",
@@ -7091,16 +7330,99 @@ static int locale_number_separator(void *locale, int grouping) {
 }
 
 int spacebound_locale_zero_digit(void *locale) {
-    locale_number_separator(locale, 0);
+    locale_numbers(locale);
     return '0';
 }
 
 int spacebound_locale_decimal_separator(void *locale) {
-    return locale_number_separator(locale, 0);
+    return locale_numbers(locale)->decimal;
 }
 
 int spacebound_locale_grouping_separator(void *locale) {
-    return locale_number_separator(locale, 1);
+    return locale_numbers(locale)->grouping;
+}
+
+// The classes of java.text that format numbers get the locale itself as its
+// resources. There is no adapter to ask.
+void *spacebound_no_jre_adapter(void) {
+    return NULL;
+}
+
+void *spacebound_no_adapter_type(void *type) {
+    (void)type;
+    return NULL;
+}
+
+void *spacebound_locale_resources(void *adapter, void *locale) {
+    (void)adapter;
+    return locale;
+}
+
+static void *new_text_array(const char *const *texts, int count) {
+    void *array = spacebound_new_objarray(&spacebound_String_class, count);
+    void **elements = (void **)((uint8_t *)array + sizeof(array_header_t));
+    for (int i = 0; i < count; i++) {
+        elements[i] = spacebound_new_string(texts[i], (int)strlen(texts[i]));
+    }
+    return array;
+}
+
+// The symbols in the order of LocaleResources.getDecimalFormatSymbolsData,
+// and room for the currency.
+void *spacebound_number_symbols(void *locale) {
+    const locale_numbers_t *numbers = locale_numbers(locale);
+    char decimal[4] = {(char)numbers->decimal};
+    char grouping[4] = {(char)numbers->grouping};
+    if (numbers->grouping == 0xA0) {
+        memcpy(grouping, NBSP, 3);
+    } else if (numbers->grouping == 0x202F) {
+        memcpy(grouping, "\xE2\x80\xAF", 4);
+    }
+    const char *texts[] = {decimal, grouping, ";", "%", "0", "#", "-", numbers->exponent,
+                           "\xE2\x80\xB0", "\xE2\x88\x9E", numbers->nan, "", ""};
+    void *array = spacebound_new_objarray(&spacebound_Object_class, 3);
+    ((void **)((uint8_t *)array + sizeof(array_header_t)))[0] = new_text_array(texts, 13);
+    return array;
+}
+
+void *spacebound_number_patterns(void *locale) {
+    const locale_numbers_t *numbers = locale_numbers(locale);
+    const char *texts[] = {"#,##0.###", numbers->currency, numbers->percent, numbers->accounting};
+    return new_text_array(texts, 4);
+}
+
+#undef NBSP
+#undef SIGN
+
+// The symbol of a country's own currency in its locale.
+void *spacebound_currency_symbol(void *code, void *locale) {
+    static const struct {
+        const char *locale;
+        const char *code;
+        const char *symbol;
+    } table[] = {
+        {"en_US", "USD", "$"}, {"en_GB", "GBP", "\u00A3"}, {"en_CA", "CAD", "$"}, {"en_MX", "MXN", "MX$"},
+        {"en_AU", "AUD", "$"}, {"ja_JP", "JPY", "\uFFE5"}, {"ko_KR", "KRW", "\u20A9"}, {"zh_CN", "CNY", "\u00A5"},
+        {"zh_TW", "TWD", "$"}, {"fr_FR", "EUR", "\u20AC"}, {"fr_CA", "CAD", "$"}, {"de_DE", "EUR", "\u20AC"},
+        {"it_IT", "EUR", "\u20AC"}, {"es_ES", "EUR", "\u20AC"}, {"es_MX", "MXN", "$"}, {"pt_BR", "BRL", "R$"},
+    };
+    string_t *language = spacebound_locale_get_language(locale);
+    string_t *country = spacebound_locale_get_country(locale);
+    char name[16];
+    snprintf(name, sizeof(name), "%.*s_%.*s", (int)language->len, (const char *)language->data, (int)country->len,
+        (const char *)country->data);
+    string_t *currency = code;
+    if (strcmp(name, "_") == 0) {
+        return code;
+    }
+    for (size_t i = 0; i < sizeof(table) / sizeof(table[0]); i++) {
+        if (strcmp(name, table[i].locale) == 0 && currency->len == 3 && memcmp(currency->data, table[i].code, 3) == 0) {
+            return spacebound_new_string(table[i].symbol, (int)strlen(table[i].symbol));
+        }
+    }
+    fprintf(stderr, "spacebound: symbol of currency %.*s in locale %s is not supported\n", (int)currency->len,
+        (const char *)currency->data, name);
+    abort();
 }
 
 int spacebound_locale_static_char(const char *field_name) {
@@ -7944,6 +8266,7 @@ void spacebound_thread_join(void *thread) {
     spacebound_thread_obj_t *self = spacebound_thread_self();
     int interrupted = 0;
     int reap = 0;
+    atomic_store(&self->waits, WAITS);
     sb_gc_enter_safe();
     pthread_mutex_lock(&t->sleep_mu);
     while (!t->finished && !(interrupted = take_interrupt(self))) {
@@ -7959,6 +8282,7 @@ void spacebound_thread_join(void *thread) {
         pthread_join(t->pthread, NULL);
     }
     sb_gc_leave_safe();
+    atomic_store(&self->waits, RUNS);
     if (interrupted) {
         spacebound_throw_builtin("java/lang/InterruptedException", NULL);
     }
@@ -7993,6 +8317,7 @@ void spacebound_park(long long nanos) {
     if (nanos >= 0) {
         deadline = deadline_after(nanos / 1000000LL, (long)(nanos % 1000000LL));
     }
+    atomic_store(&self->waits, nanos < 0 ? WAITS : WAITS_WITH_LIMIT);
     sb_gc_enter_safe();
     pthread_mutex_lock(&self->sleep_mu);
     while (!self->permit && !atomic_load(&self->interrupted)) {
@@ -8005,6 +8330,7 @@ void spacebound_park(long long nanos) {
     self->permit = 0;
     pthread_mutex_unlock(&self->sleep_mu);
     sb_gc_leave_safe();
+    atomic_store(&self->waits, RUNS);
 }
 
 // parkNanos and parkUntil return at once when the time is up already, and
@@ -8092,11 +8418,14 @@ void spacebound_monitor_enter(void *obj) {
     }
     n->users++;
     pthread_mutex_unlock(&n->mu);
+    _Atomic int *waits = &((spacebound_thread_obj_t *)self)->waits;
+    atomic_store(waits, WAITS_FOR_MONITOR);
     sb_gc_enter_safe();
     pthread_mutex_lock(&n->mu);
     monitor_acquire(n, self, 1);
     pthread_mutex_unlock(&n->mu);
     sb_gc_leave_safe();
+    atomic_store(waits, RUNS);
     n->users--; // not before leaving: a collection may be reading it
 }
 
@@ -8152,6 +8481,7 @@ void spacebound_monitor_wait(void *obj, long long millis, int nanos) {
     monitor_waiter_t waiter = {.notified = 0, .next = NULL};
     pthread_cond_init(&waiter.cond, NULL);
 
+    atomic_store(&self->waits, timed ? WAITS_WITH_LIMIT : WAITS);
     sb_gc_enter_safe();
     pthread_mutex_lock(&self->sleep_mu);
     self->waiting_monitor = n;
@@ -8182,7 +8512,9 @@ void spacebound_monitor_wait(void *obj, long long millis, int nanos) {
             }
         }
     }
+    atomic_store(&self->waits, WAITS_FOR_MONITOR);
     monitor_acquire(n, self, depth);
+    atomic_store(&self->waits, RUNS);
     pthread_mutex_unlock(&n->mu);
 
     pthread_mutex_lock(&self->sleep_mu);
@@ -9739,8 +10071,8 @@ int spacebound_bytes_mismatch(void *a, void *b, int length) {
         spacebound_throw_builtin("java/lang/NullPointerException", NULL);
         return -1;
     }
-    const int32_t *left = ARRAY_DATA(a);
-    const int32_t *right = ARRAY_DATA(b);
+    const int32_t *left = (const int32_t *)ARRAY_DATA(a);
+    const int32_t *right = (const int32_t *)ARRAY_DATA(b);
     for (int i = 0; i < length; i++) {
         if (left[i] != right[i]) {
             return i;
@@ -9776,6 +10108,10 @@ void spacebound_fd_access_set(void *access, int32_t *field, int value) {
 void spacebound_fd_access_close(void *access, int32_t *fd) {
     (void)access;
     spacebound_fd_close(fd);
+}
+
+void spacebound_lines_unmap(void *spliterator) {
+    (void)spliterator;
 }
 
 void *spacebound_file_encoding(void) {
@@ -10488,12 +10824,18 @@ void spacebound_atomic_init_zero(void *obj) {
     (void)obj;
 }
 
+void *spacebound_atomic_ref_get(void *obj);
+
 static void *atomic_to_string(void *obj, spacebound_class_t *cls) {
     if (cls == &spacebound_AtomicBoolean_class) {
         return spacebound_string_valueof_bool(spacebound_atomic_int_get(obj));
     }
     if (cls == &spacebound_AtomicInteger_class) {
         return spacebound_string_valueof_int(spacebound_atomic_int_get(obj));
+    }
+    if (cls == &spacebound_AtomicReference_class) {
+        void *value = spacebound_atomic_ref_get(obj);
+        return value ? spacebound_default_tostring(value) : string_of("null");
     }
     return NULL;
 }
@@ -10827,10 +11169,15 @@ int spacebound_input_stream_read(void *in) {
 
 // `close` through a type such as Closeable. Closing a stream of a socket
 // closes the socket.
+void spacebound_stream_close(void *stream);
+
 void spacebound_builtin_close(void *obj) {
     spacebound_class_t *cls = *(spacebound_class_t **)obj;
     if (cls == &spacebound_InputStream_class || cls == &spacebound_OutputStream_class) {
         obj = ((void **)obj)[1];
+    } else if (cls == &spacebound_Stream_class || cls == &spacebound_IntStream_class) {
+        spacebound_stream_close(obj);
+        return;
     } else if (cls != &spacebound_Socket_class && cls != &spacebound_ServerSocket_class) {
         spacebound_trap_builtin_call(obj, "java/io/Closeable.close");
     }
@@ -11152,6 +11499,7 @@ static int builtin_class_modifiers(const char *name) {
         {"java/lang/annotation/Annotation", 0x601},
         {"java/lang/reflect/AccessFlag", 0x4011},
         {"java/lang/reflect/AccessibleObject", 0x1},
+        {"java/lang/reflect/AnnotatedType", 0x601},
         {"java/lang/reflect/Constructor", 0x11},
         {"java/lang/reflect/Executable", 0x401},
         {"java/lang/reflect/Field", 0x11},
@@ -11159,6 +11507,7 @@ static int builtin_class_modifiers(const char *name) {
         {"java/lang/reflect/InvocationTargetException", 0x1},
         {"java/lang/reflect/Method", 0x11},
         {"java/lang/reflect/Parameter", 0x11},
+        {"java/lang/reflect/RecordComponent", 0x11},
         {"java/lang/reflect/Type", 0x601},
         {"java/lang/reflect/TypeVariable", 0x601},
         {"java/net/BindException", 0x1},
@@ -18843,6 +19192,7 @@ void spacebound_thread_sleep(long long millis) {
     spacebound_thread_obj_t *self = spacebound_thread_self();
     struct timespec deadline = deadline_after(millis, 0);
     int interrupted;
+    atomic_store(&self->waits, WAITS_WITH_LIMIT);
     sb_gc_enter_safe();
     pthread_mutex_lock(&self->sleep_mu);
     // An already-interrupted thread throws without sleeping, and the
@@ -18854,9 +19204,100 @@ void spacebound_thread_sleep(long long millis) {
     }
     pthread_mutex_unlock(&self->sleep_mu);
     sb_gc_leave_safe();
+    atomic_store(&self->waits, RUNS);
     if (interrupted) {
         spacebound_throw_builtin("java/lang/InterruptedException", NULL);
     }
+}
+
+// The name of a Thread.State.
+void *spacebound_thread_state(void *thread) {
+    spacebound_thread_obj_t *t = thread;
+    if (!t->started && t != &spacebound_main_thread) {
+        return string_of("NEW");
+    }
+    pthread_mutex_lock(&t->sleep_mu);
+    int finished = t->finished;
+    pthread_mutex_unlock(&t->sleep_mu);
+    if (finished) {
+        return string_of("TERMINATED");
+    }
+    switch (atomic_load(&t->waits)) {
+        case WAITS: return string_of("WAITING");
+        case WAITS_WITH_LIMIT: return string_of("TIMED_WAITING");
+        case WAITS_FOR_MONITOR: return string_of("BLOCKED");
+        default: return string_of("RUNNABLE");
+    }
+}
+
+// CompletableFuture asks these about the common ForkJoinPool; there is none.
+int spacebound_no_pool_parallelism(void) {
+    return 0;
+}
+
+void *spacebound_no_pool(void) {
+    return NULL;
+}
+
+void spacebound_no_pool_help(void *executor, void *blocker) {
+    (void)executor;
+    (void)blocker;
+}
+
+// ForkJoinPool.managedBlock on a thread outside a pool.
+void spacebound_managed_block(void *blocker, int releasable_slot, int block_slot) {
+    spacebound_class_t *cls = *(spacebound_class_t **)blocker;
+    if (!cls->vtable || releasable_slot < 0 || block_slot < 0 || releasable_slot >= cls->vtable_len
+        || block_slot >= cls->vtable_len) {
+        spacebound_trap_abstract();
+        return;
+    }
+    int (*is_releasable)(void *) = (int (*)(void *))cls->vtable[releasable_slot];
+    int (*block)(void *) = (int (*)(void *))cls->vtable[block_slot];
+    while (!is_releasable(blocker) && !spacebound_pending && !block(blocker) && !spacebound_pending) {
+    }
+}
+
+// VarHandle: the place of a field in its object, or of element 0 in an
+// array. `kind` is I, P or R for int, long and reference fields, and the
+// letter after it for elements of an array.
+typedef struct {
+    spacebound_class_t *cls;
+    long long offset;
+    int kind;
+} var_handle_t;
+
+static spacebound_class_t var_handle_class = {
+    CLASS_HEADER, "java/lang/invoke/VarHandle", &spacebound_Object_class, NULL, 0};
+static spacebound_class_t method_lookup_class = {
+    CLASS_HEADER, "java/lang/invoke/MethodHandles$Lookup", &spacebound_Object_class, NULL, 0};
+
+void *spacebound_var_handle_new(int kind, long long offset) {
+    var_handle_t *handle = spacebound_alloc(sizeof(var_handle_t));
+    handle->cls = &var_handle_class;
+    handle->offset = offset;
+    handle->kind = kind;
+    return handle;
+}
+
+long long spacebound_var_handle_offset(void *object, int kind) {
+    var_handle_t *handle = object;
+    if (!handle) {
+        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
+        return 0;
+    }
+    if (handle->kind != kind) {
+        fprintf(stderr, "spacebound: a VarHandle is used with a type other than its own\n");
+        abort();
+    }
+    return handle->offset;
+}
+
+// Only says where fields are looked up, and every field is found here.
+void *spacebound_method_lookup(void) {
+    void **lookup = spacebound_alloc(sizeof(void *));
+    *lookup = &method_lookup_class;
+    return lookup;
 }
 
 int spacebound_character_digit(int ch, int radix);
@@ -21152,6 +21593,10 @@ static void *identity_finish_value(void) {
     return enum_binding_value(b);
 }
 
+void spacebound_trap_builtin_call(void *recv, const char *method);
+void spacebound_check_astore(void *array, void *value);
+int spacebound_integer_intvalue(void *box);
+
 // ---------------------------------------------------------------------------
 // java.util.stream (sequential reference streams).
 //
@@ -21171,8 +21616,10 @@ typedef enum {
     STAGE_SINGLE,
     STAGE_ARRAY,
     STAGE_COLLECTION,
+    STAGE_SPLITERATOR,
     STAGE_FILTER,
     STAGE_MAP,
+    STAGE_MAP_TO_INT, // to boxes of the ints
     STAGE_FLAT_MAP,
     STAGE_DISTINCT,
     STAGE_SORTED,
@@ -21184,12 +21631,19 @@ typedef struct spacebound_stream_obj {
     stream_stage_kind_t kind;
     int linked_or_consumed;
     struct spacebound_stream_obj *upstream; // NULL for a source
-    void *arg; // element, array, collection, or callback
-    int slot; // callback slot, or Collection.iterator
+    void *arg; // element, array, collection, spliterator, or callback
+    int slot; // callback slot, Collection.iterator, or Spliterator.tryAdvance
     int has_next_slot;
     int next_slot;
     long long skip;
+    struct close_handler *close_handlers; // of a source, last one first
 } spacebound_stream_obj_t;
+
+typedef struct close_handler {
+    struct close_handler *before;
+    void *runnable;
+    void *run_slot; // an int, in a word because the collector scans these
+} close_handler_t;
 
 static spacebound_stream_obj_t *stream_new(
     stream_stage_kind_t kind, spacebound_stream_obj_t *upstream, void *arg, int slot) {
@@ -21209,7 +21663,8 @@ static spacebound_stream_obj_t *stream_check(void *stream) {
         spacebound_throw_builtin("java/lang/NullPointerException", NULL);
         return NULL;
     }
-    if (*(spacebound_class_t **)stream != &spacebound_Stream_class) {
+    if (*(spacebound_class_t **)stream != &spacebound_Stream_class
+        && *(spacebound_class_t **)stream != &spacebound_IntStream_class) {
         spacebound_trap_unimplemented_jdk("a user-defined java/util/stream/Stream");
     }
     return stream;
@@ -21274,6 +21729,111 @@ void *spacebound_collection_stream(
     return s;
 }
 
+// StreamSupport.stream. The runtime reads the spliterator one element at a
+// time, which the JDK does too when an operation can stop early.
+void *spacebound_spliterator_stream(void *spliterator, int advance_slot) {
+    if (!spliterator) {
+        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
+        return NULL;
+    }
+    return stream_new(STAGE_SPLITERATOR, NULL, spliterator, advance_slot);
+}
+
+// Collection.stream() for a class of the program with a spliterator() of its
+// own, or NULL. `owners` lists the classes that define one, each followed by
+// a semicolon.
+void *spacebound_own_spliterator_stream(void *collection, const char *owners, int slot, int advance_slot) {
+    for (spacebound_class_t *cls = *(spacebound_class_t **)collection; cls; cls = cls->super) {
+        size_t length = strlen(cls->name);
+        for (const char *at = owners; *at; at = strchr(at, ';') + 1) {
+            if (strncmp(at, cls->name, length) != 0 || at[length] != ';') {
+                continue;
+            }
+            void *spliterator = sam_call_obj(collection, slot, NULL, 0);
+            return spacebound_pending ? NULL : spacebound_spliterator_stream(spliterator, advance_slot);
+        }
+        // Below a class of the JDK there are only others.
+        if (strncmp(cls->name, "java/", 5) == 0) {
+            return NULL;
+        }
+    }
+    return NULL;
+}
+
+void *spacebound_stream_map_to_int(void *stream, void *function, int slot) {
+    spacebound_stream_obj_t *stage = stream_link_callback(stream, STAGE_MAP_TO_INT, function, slot);
+    if (stage) {
+        stage->cls = &spacebound_IntStream_class;
+    }
+    return stage;
+}
+
+static spacebound_stream_obj_t *stream_source(spacebound_stream_obj_t *stage) {
+    while (stage->upstream) {
+        stage = stage->upstream;
+    }
+    return stage;
+}
+
+void *spacebound_stream_on_close(void *stream, void *runnable, int run_slot) {
+    spacebound_stream_obj_t *s = stream_check(stream);
+    if (!s) {
+        return NULL;
+    }
+    if (s->linked_or_consumed) {
+        (void)stream_claim(s); // throws
+        return NULL;
+    }
+    if (!runnable) {
+        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
+        return NULL;
+    }
+    close_handler_t *handler = (close_handler_t *)alloc_refs(sizeof(close_handler_t) / sizeof(void *));
+    spacebound_stream_obj_t *source = stream_source(s);
+    handler->before = source->close_handlers;
+    handler->runnable = runnable;
+    handler->run_slot = (void *)(intptr_t)run_slot;
+    source->close_handlers = handler;
+    return stream;
+}
+
+// Runs every handler, first one first. The first exception leaves, and
+// carries the others.
+static void stream_run_handlers(const close_handler_t *handler) {
+    if (!handler) {
+        return;
+    }
+    stream_run_handlers(handler->before);
+    void *first = spacebound_pending ? pending_obj : NULL;
+    if (spacebound_pending) {
+        spacebound_clear_pending();
+    }
+    spacebound_vtable_invoke_run(handler->runnable, (int)(intptr_t)handler->run_slot);
+    if (!first) {
+        return;
+    }
+    if (spacebound_pending) {
+        void *later = pending_obj;
+        spacebound_clear_pending();
+        if (later != first) {
+            spacebound_add_suppressed(first, later);
+        }
+    }
+    spacebound_throw_obj(first);
+}
+
+void spacebound_stream_close(void *stream) {
+    spacebound_stream_obj_t *s = stream_check(stream);
+    if (!s) {
+        return;
+    }
+    s->linked_or_consumed = 1;
+    spacebound_stream_obj_t *source = stream_source(s);
+    close_handler_t *handlers = source->close_handlers;
+    source->close_handlers = NULL;
+    stream_run_handlers(handlers);
+}
+
 void *spacebound_stream_filter(void *stream, void *predicate, int slot) {
     return stream_link_callback(stream, STAGE_FILTER, predicate, slot);
 }
@@ -21298,6 +21858,10 @@ void *spacebound_stream_sorted(void *stream, void *comparator, int slot) {
         return NULL;
     }
     return stage;
+}
+
+void *spacebound_stream_sorted_naturally(void *stream) {
+    return stream_link(stream, STAGE_SORTED, NULL, -1);
 }
 
 void *spacebound_stream_skip(void *stream, long long n) {
@@ -21351,19 +21915,11 @@ static void stream_buffer_push(stream_buffer_t *b, void *value) {
     stream_buffer_items(b)[b->count++] = value;
 }
 
-static void *stream_xrealloc(void *p, size_t size) {
-    void *grown = realloc(p, size);
-    if (!grown) {
-        fprintf(stderr, "spacebound: out of memory\n");
-        exit(1);
-    }
-    return grown;
-}
-
 // Elements seen by distinct(), matched by hashCode then equals like HashSet.
 typedef struct {
     stream_buffer_t values;
-    int *hashes; // parallel to values, sized to its capacity
+    int *hashes; // parallel to values
+    int hash_capacity;
     int *table; // index + 1, 0 when free
     size_t table_size; // power of two
 } stream_seen_t;
@@ -21401,12 +21957,18 @@ static int stream_seen_add(stream_seen_t *seen, void *value) {
         }
     }
     stream_buffer_push(&seen->values, value);
-    seen->hashes = stream_xrealloc(
-        seen->hashes, (size_t)stream_buffer_capacity(&seen->values) * sizeof(int));
+    if (seen->hash_capacity < stream_buffer_capacity(&seen->values)) {
+        int *grown = alloc_atomic(stream_buffer_capacity(&seen->values) * (int64_t)sizeof(int));
+        if (seen->hashes) {
+            memcpy(grown, seen->hashes, (size_t)seen->hash_capacity * sizeof(int));
+        }
+        seen->hashes = grown;
+        seen->hash_capacity = stream_buffer_capacity(&seen->values);
+    }
     seen->hashes[seen->values.count - 1] = hash;
     if ((size_t)seen->values.count * 2 > seen->table_size) {
         seen->table_size = seen->table_size ? seen->table_size * 2 : 32;
-        seen->table = stream_xrealloc(seen->table, seen->table_size * sizeof(int));
+        seen->table = alloc_atomic((int64_t)(seen->table_size * sizeof(int)));
         memset(seen->table, 0, seen->table_size * sizeof(int));
         for (int i = 0; i < seen->values.count; i++) {
             stream_seen_insert(seen, i);
@@ -21425,6 +21987,7 @@ typedef enum {
     SINK_ALL_MATCH,
     SINK_FIND_FIRST,
     SINK_COLLECT,
+    SINK_SUM,
     SINK_FORWARD, // feeds a flatMap element stream into the outer pipeline
 } stream_sink_kind_t;
 
@@ -21462,6 +22025,7 @@ typedef struct stream_sink {
     void *scratch; // Object[] the merge sort alternates with
     void *fn; // terminal callback
     int slot;
+    unsigned sum;
     int done; // a match or first element settled the result
     void *value; // first element, or the collect container
     spacebound_collector_t *collector;
@@ -21589,6 +22153,9 @@ static void stream_sink_accept(stream_sink_t *s, void *value) {
     case SINK_COLLECT:
         stream_collect_accept(s, value);
         return;
+    case SINK_SUM:
+        s->sum += (unsigned)spacebound_integer_intvalue(value);
+        return;
     case SINK_FORWARD:
         stream_sink_accept(s->down, value);
         return;
@@ -21605,6 +22172,13 @@ static void stream_sink_accept(stream_sink_t *s, void *value) {
         void *mapped = sam_call_obj(s->stage->arg, s->stage->slot, value, 1);
         if (!spacebound_pending) {
             stream_sink_accept(s->down, mapped);
+        }
+        return;
+    }
+    case STAGE_MAP_TO_INT: {
+        int mapped = sam_call_int(s->stage->arg, s->stage->slot, value);
+        if (!spacebound_pending) {
+            stream_sink_accept(s->down, spacebound_integer_valueof(mapped));
         }
         return;
     }
@@ -21634,14 +22208,17 @@ static void stream_sink_accept(stream_sink_t *s, void *value) {
 // Stable merge sort of the sink's buffer, bottom up. Stops early when the
 // comparator throws. The comparator is Java code, so both arrays stay
 // reachable from the sink while it runs.
+static int natural_compare(void *left, void *right, const char *who);
+
 static void stream_sort(stream_sink_t *s) {
     int n = s->buffer.count;
     if (n < 2) {
         return;
     }
+    // Without a comparator, by Comparable.compareTo.
     void *comparator = s->stage->arg;
-    void *entry = sam_target(comparator, s->stage->slot);
-    if (!entry) {
+    void *entry = comparator ? sam_target(comparator, s->stage->slot) : NULL;
+    if (comparator && !entry) {
         return;
     }
     int (*compare)(void *, void *, void *) = (int (*)(void *, void *, void *))entry;
@@ -21657,7 +22234,9 @@ static void stream_sort(stream_sink_t *s) {
             for (long long out = lo; out < hi; out++) {
                 int take_left = right == hi;
                 if (!take_left && left < mid) {
-                    take_left = compare(comparator, from[left], from[right]) <= 0;
+                    // Like the JDK's sort, ask about the later one.
+                    take_left = compare ? compare(comparator, from[left], from[right]) <= 0
+                                        : natural_compare(from[right], from[left], "c1") >= 0;
                     if (spacebound_pending) {
                         return;
                     }
@@ -21701,6 +22280,22 @@ typedef struct {
     void *iterator;
 } stream_cursor_t;
 
+// The consumer that a spliterator gives its next element to.
+typedef struct {
+    spacebound_class_t *cls;
+    void *value;
+    int filled;
+} stream_consumer_t;
+
+void spacebound_builtin_accept(void *object, void *value) {
+    stream_consumer_t *consumer = object;
+    if (consumer->cls != &stream_consumer_class) {
+        spacebound_trap_builtin_call(object, "java/util/function/Consumer.accept");
+    }
+    consumer->value = value;
+    consumer->filled = 1;
+}
+
 static int stream_advance(stream_cursor_t *c, void **out) {
     spacebound_stream_obj_t *src = c->source;
     switch (src->kind) {
@@ -21734,6 +22329,24 @@ static int stream_advance(stream_cursor_t *c, void **out) {
         }
         *out = sam_call_obj(c->iterator, src->next_slot, NULL, 0);
         return !spacebound_pending;
+    }
+    case STAGE_SPLITERATOR: {
+        stream_consumer_t *consumer = c->iterator;
+        if (!consumer) {
+            consumer = spacebound_alloc(sizeof(stream_consumer_t));
+            consumer->cls = &stream_consumer_class;
+            c->iterator = consumer;
+        }
+        // One that skips an element says so by returning true without one.
+        consumer->filled = 0;
+        while (sam_call_int(src->arg, src->slot, consumer) && !spacebound_pending) {
+            if (consumer->filled) {
+                *out = consumer->value;
+                consumer->value = NULL;
+                return 1;
+            }
+        }
+        return 0;
     }
     default:
         return 0;
@@ -21772,14 +22385,6 @@ static void stream_run_open(
     }
 }
 
-// Free the index tables of distinct(); everything else is runtime memory.
-static void stream_run_close(stream_run_t *run) {
-    for (size_t i = 0; i < run->count; i++) {
-        free(run->sinks[i].seen.hashes);
-        free(run->sinks[i].seen.table);
-    }
-}
-
 // Pull the already claimed stream through `terminal`.
 static void stream_evaluate(
     spacebound_stream_obj_t *last, stream_sink_t *terminal, int short_circuit) {
@@ -21799,7 +22404,6 @@ static void stream_evaluate(
     if (!spacebound_pending) {
         stream_sink_end(run.head);
     }
-    stream_run_close(&run);
 }
 
 static void stream_flat_map_accept(stream_sink_t *s, void *value) {
@@ -21847,7 +22451,6 @@ static void stream_flat_map_accept(stream_sink_t *s, void *value) {
         }
         stream_sink_accept(s->down, stream_buffer_items(&buffer.buffer)[at++]);
     }
-    stream_run_close(&run);
 }
 
 // Terminal operations.
@@ -21890,6 +22493,126 @@ void *spacebound_stream_to_array(void *stream) {
             (size_t)sink.buffer.count * sizeof(void *));
     }
     return array;
+}
+
+// Stream.toArray(generator).
+void *spacebound_stream_to_made_array(void *stream, void *generator, int slot) {
+    void *elements = spacebound_stream_to_array(stream);
+    if (spacebound_pending) {
+        return NULL;
+    }
+    int count = ((array_header_t *)elements)->length;
+    void *entry = sam_target(generator, slot);
+    if (!entry) {
+        if (!spacebound_pending) {
+            spacebound_throw_builtin("java/lang/NullPointerException", NULL);
+        }
+        return NULL;
+    }
+    void *array = ((void *(*)(void *, int))entry)(generator, count);
+    if (spacebound_pending) {
+        return NULL;
+    }
+    if (!array) {
+        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
+        return NULL;
+    }
+    if (((array_header_t *)array)->length != count) {
+        char text[80];
+        snprintf(text, sizeof(text), "Begin size %d is not equal to fixed size %d", count,
+            ((array_header_t *)array)->length);
+        spacebound_throw_builtin("java/lang/IllegalStateException", text);
+        return NULL;
+    }
+    void **from = (void **)ARRAY_DATA(elements);
+    void **to = (void **)ARRAY_DATA(array);
+    for (int i = 0; i < count; i++) {
+        spacebound_check_astore(array, from[i]);
+        if (spacebound_pending) {
+            return NULL;
+        }
+        to[i] = from[i];
+    }
+    return array;
+}
+
+int spacebound_int_stream_sum(void *stream) {
+    spacebound_stream_obj_t *s = stream_check(stream);
+    if (!s || !stream_claim(s)) {
+        return 0;
+    }
+    stream_sink_t sink = {.kind = SINK_SUM};
+    stream_evaluate(s, &sink, 0);
+    return (int)sink.sum;
+}
+
+// Stream.iterator(). As in the JDK, it runs one source element at a time
+// through the stages and keeps what comes out.
+typedef struct {
+    spacebound_class_t *cls;
+    stream_sink_t buffer;
+    stream_run_t run;
+    int at;
+    int started;
+    int finished;
+} stream_iterator_t;
+
+void *spacebound_stream_iterator(void *stream) {
+    spacebound_stream_obj_t *s = stream_check(stream);
+    if (!s || !stream_claim(s)) {
+        return NULL;
+    }
+    stream_iterator_t *it = spacebound_alloc(sizeof(stream_iterator_t));
+    it->cls = &stream_iterator_class;
+    it->buffer.kind = SINK_BUFFER;
+    stream_run_open(&it->run, s, &it->buffer, 1);
+    return it;
+}
+
+static stream_iterator_t *stream_iterator_check(void *object, const char *method) {
+    if (*(spacebound_class_t **)object != &stream_iterator_class) {
+        spacebound_trap_builtin_call(object, method);
+    }
+    return object;
+}
+
+int spacebound_builtin_has_next(void *object) {
+    stream_iterator_t *it = stream_iterator_check(object, "java/util/Iterator.hasNext");
+    stream_buffer_t *ready = &it->buffer.buffer;
+    if (it->at < ready->count) {
+        return 1;
+    }
+    it->at = ready->count = 0;
+    if (!it->started) {
+        it->started = 1;
+        stream_sink_begin(it->run.head);
+    }
+    while (!spacebound_pending && !it->finished && ready->count == 0) {
+        void *element = NULL;
+        if (!stream_sink_cancelled(it->run.head) && stream_advance(&it->run.cursor, &element)) {
+            stream_sink_accept(it->run.head, element);
+        } else if (!spacebound_pending) {
+            it->finished = 1;
+            stream_sink_end(it->run.head);
+        }
+    }
+    return !spacebound_pending && ready->count > 0;
+}
+
+void *spacebound_builtin_next(void *object) {
+    stream_iterator_t *it = stream_iterator_check(object, "java/util/Iterator.next");
+    if (!spacebound_builtin_has_next(object)) {
+        if (!spacebound_pending) {
+            spacebound_throw_builtin("java/util/NoSuchElementException", NULL);
+        }
+        return NULL;
+    }
+    return stream_buffer_items(&it->buffer.buffer)[it->at++];
+}
+
+void spacebound_builtin_remove(void *object) {
+    (void)stream_iterator_check(object, "java/util/Iterator.remove");
+    spacebound_throw_builtin("java/lang/UnsupportedOperationException", "remove");
 }
 
 int spacebound_stream_any_match(void *stream, void *predicate, int slot) {
@@ -26947,9 +27670,31 @@ typedef struct {
     char parameter[1024];
 } annotated_t;
 
+// The type of a field, a method result or a parameter, with its annotations.
+typedef struct {
+    spacebound_class_t *cls;
+    void *element;
+} spacebound_annotated_type_t;
+
 static void annotated_element(void *element, const char *method, annotated_t *out) {
     spacebound_class_t *cls = *(spacebound_class_t **)element;
     executable_view_t view;
+    if (cls == &spacebound_Package_class) {
+        const char *package = ((package_t *)element)->name;
+        snprintf(out->parameter, sizeof(out->parameter), "%s/package-info", package);
+        reflect_reg_t *info = bundle_for_name(out->parameter);
+        // Package itself has no annotations.
+        out->owner = info ? info->bundle.declaring : cls;
+        out->target = 'C';
+        out->name = NULL;
+        out->descriptor = NULL;
+        return;
+    }
+    if (cls == &spacebound_AnnotatedType_class) {
+        annotated_element(((spacebound_annotated_type_t *)element)->element, method, out);
+        out->target = 'T';
+        return;
+    }
     if (cls == &spacebound_Class_class) {
         out->owner = element;
         out->target = 'C';
@@ -26996,4 +27741,106 @@ int spacebound_element_has_annotation(void *element, void *type) {
     annotated_t at;
     annotated_element(element, "isAnnotationPresent", &at);
     return annotation_find(at.owner, at.target, at.name, at.descriptor, type) != NULL;
+}
+
+void *spacebound_member_annotated_type(void *element) {
+    spacebound_annotated_type_t *type = spacebound_alloc(sizeof(spacebound_annotated_type_t));
+    type->cls = &spacebound_AnnotatedType_class;
+    type->element = element;
+    return type;
+}
+
+void *spacebound_annotated_type(void *type) {
+    void *element = ((spacebound_annotated_type_t *)type)->element;
+    spacebound_class_t *cls = *(spacebound_class_t **)element;
+    if (cls == &spacebound_Field_class) {
+        return spacebound_field_generic_type(element);
+    }
+    return cls == &spacebound_Method_class ? spacebound_method_generic_return_type(element)
+                                         : spacebound_parameter_generic_type(element);
+}
+
+// ---------------------------------------------------------------------------
+// Records. The fields of a record's instances are its components, in order.
+// ---------------------------------------------------------------------------
+
+typedef struct {
+    spacebound_class_t *cls;
+    void *field;
+} spacebound_component_t;
+
+int spacebound_class_is_record(void *token) {
+    spacebound_class_t *super = ((spacebound_class_t *)token)->super;
+    return super && super->name && strcmp(super->name, "java/lang/Record") == 0;
+}
+
+void *spacebound_class_record_components(void *token) {
+    if (!spacebound_class_is_record(token)) {
+        return NULL;
+    }
+    reflect_reg_t *reg = bundle_for(token);
+    int count = 0;
+    for (int i = 0; reg && i < reg->bundle.nfields; i++) {
+        count += !reg->bundle.fields[i].is_static;
+    }
+    void *array = spacebound_new_objarray(&spacebound_RecordComponent_class, count);
+    void **elements = (void **)((uint8_t *)array + sizeof(array_header_t));
+    for (int i = 0, at = 0; at < count; i++) {
+        if (reg->bundle.fields[i].is_static) {
+            continue;
+        }
+        spacebound_component_t *component = spacebound_alloc(sizeof(spacebound_component_t));
+        component->cls = &spacebound_RecordComponent_class;
+        elements[at++] = component;
+        component->field = field_from_entry(token, &reg->bundle.fields[i]);
+    }
+    return array;
+}
+
+void *spacebound_component_name(void *component) {
+    return spacebound_field_get_name(((spacebound_component_t *)component)->field);
+}
+
+void *spacebound_component_type(void *component) {
+    return spacebound_field_get_type(((spacebound_component_t *)component)->field);
+}
+
+void *spacebound_component_generic_type(void *component) {
+    return spacebound_field_generic_type(((spacebound_component_t *)component)->field);
+}
+
+void *spacebound_component_record(void *component) {
+    return spacebound_field_get_declaring_class(((spacebound_component_t *)component)->field);
+}
+
+void *spacebound_component_accessor(void *component) {
+    return spacebound_class_get_declared_method(
+        spacebound_component_record(component), spacebound_component_name(component), NULL, 0);
+}
+
+// ---------------------------------------------------------------------------
+// Proxies, and numbers from text.
+// ---------------------------------------------------------------------------
+
+// NULL for an annotation, whose handler is not a Java object.
+void *spacebound_proxy_invocation_handler(void *proxy) {
+    if (!proxy || *(spacebound_class_t **)proxy != &spacebound_DynamicProxy_class) {
+        spacebound_throw_builtin("java/lang/IllegalArgumentException", "not a proxy instance");
+        return NULL;
+    }
+    return ((spacebound_dynamic_proxy_t *)proxy)->handler;
+}
+
+void *spacebound_float_valueof_string(void *text) {
+    float value = spacebound_float_parse(text);
+    int bits;
+    memcpy(&bits, &value, sizeof(bits));
+    return spacebound_pending ? NULL : spacebound_float_valueof(bits);
+}
+
+void *spacebound_double_valueof_string(void *text) {
+    double value = spacebound_double_parse(text);
+    int64_t bits;
+    memcpy(&bits, &value, sizeof(bits));
+    return spacebound_pending ? NULL : spacebound_double_valueof(bits);
 }

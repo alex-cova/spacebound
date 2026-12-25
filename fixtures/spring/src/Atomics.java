@@ -26,7 +26,57 @@ public class Atomics {
         }
     }
 
+    static class Node extends AtomicReference<String> {
+        final int id;
+
+        Node(int id, String value) {
+            super(value);
+            this.id = id;
+        }
+
+        boolean replace(String next) {
+            String current = get();
+            return compareAndSet(current, current + next + id);
+        }
+    }
+
+    static class Hits extends AtomicInteger {
+        private static final long serialVersionUID = 1L;
+
+        int twice() { return incrementAndGet() + super.addAndGet(1); }
+
+        @Override public String toString() { return "Hits " + get(); }
+    }
+
+    static class Switch extends AtomicBoolean {
+        private static final long serialVersionUID = 1L;
+    }
+
+    static class Sum extends AtomicLong {
+        private static final long serialVersionUID = 1L;
+
+        Sum(long start) { super(start); }
+    }
+
+    static void subclasses() {
+        Node node = new Node(7, "a");
+        System.out.println(node.replace("b") + " " + node.get() + " " + node.id + " " + node);
+        AtomicReference<String> plain = node;
+        plain.set("c");
+        System.out.println(node.getAndSet("d") + " " + plain.updateAndGet(s -> s + "e") + " " + plain);
+        Hits hits = new Hits();
+        System.out.println(hits.twice() + " " + hits + " " + hits.intValue());
+        AtomicInteger counter = hits;
+        Object object = hits;
+        System.out.println(counter + " " + object + " " + counter.toString() + " " + counter.getAndAdd(4));
+        Switch flag = new Switch();
+        System.out.println(flag.get() + " " + flag.compareAndSet(false, true) + " " + flag);
+        Sum sum = new Sum(1L << 33);
+        System.out.println(sum.incrementAndGet() + " " + sum.longValue() + " " + sum);
+    }
+
     public static void main(String[] args) throws Exception {
+        subclasses();
         AtomicBoolean flag = new AtomicBoolean(true);
         System.out.println(flag.get() + " " + flag + " " + new AtomicBoolean());
         System.out.println(flag.getAndSet(false) + " " + flag.compareAndSet(true, false) + " "

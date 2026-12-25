@@ -10,7 +10,6 @@ func atomicFunction(owner: String, name: String, descriptor: String) -> String? 
         case ("get", "()Z"): return "spacebound_atomic_int_get"
         case ("getAndSet", "(Z)Z"): return "spacebound_atomic_int_swap"
         case ("compareAndSet", "(ZZ)Z"): return "spacebound_atomic_int_cas"
-        case ("toString", "()Ljava/lang/String;"): return "spacebound_atomic_to_string"
         default: return nil
         }
     case "java/util/concurrent/atomic/AtomicInteger":
@@ -23,7 +22,6 @@ func atomicFunction(owner: String, name: String, descriptor: String) -> String? 
         case ("getAndIncrement", "()I"): return "spacebound_atomic_int_get_and_inc"
         case ("getAndDecrement", "()I"): return "spacebound_atomic_int_get_and_dec"
         case ("intValue", "()I"): return "spacebound_atomic_int_get"
-        case ("toString", "()Ljava/lang/String;"): return "spacebound_atomic_to_string"
         default: return nil
         }
     case "java/util/concurrent/atomic/AtomicLong":
@@ -37,7 +35,6 @@ func atomicFunction(owner: String, name: String, descriptor: String) -> String? 
         case ("getAndIncrement", "()J"): return "spacebound_atomic_long_get_and_inc"
         case ("getAndDecrement", "()J"): return "spacebound_atomic_long_get_and_dec"
         case ("longValue", "()J"): return "spacebound_atomic_long_get"
-        case ("toString", "()Ljava/lang/String;"): return "spacebound_atomic_to_string"
         default: return nil
         }
     case "java/util/concurrent/atomic/AtomicReference":
@@ -55,3 +52,10 @@ let declaredAtomicFunctions: Set<String> = [
     "spacebound_atomic_int_get", "spacebound_atomic_int_cas", "spacebound_atomic_long_get",
     "spacebound_atomic_ref_init",
 ]
+
+/// The runtime makes these objects. The methods it has no function for run as
+/// JDK bytecode on the same object: its value is where the JDK's field is.
+func isRuntimeAtomic(_ owner: String) -> Bool {
+    ["AtomicBoolean", "AtomicInteger", "AtomicLong", "AtomicReference"]
+        .contains { owner == "java/util/concurrent/atomic/\($0)" }
+}

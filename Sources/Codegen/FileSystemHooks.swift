@@ -154,7 +154,10 @@ func callerFunction(caller: String, owner: String, name: String) -> String? {
         return "spacebound_header_format_set_zone"
     case (fileURLConnection, "java/text/SimpleDateFormat", "format"): return "spacebound_header_date_format"
     case (fileURLConnection, "java/util/TimeZone", "getTimeZone"): return "spacebound_header_zone"
-    default: return timeCallerFunction(caller: caller, owner: owner, name: name)
+    default:
+        return timeCallerFunction(caller: caller, owner: owner, name: name)
+            ?? threadPoolCallerFunction(caller: caller, owner: owner, name: name)
+            ?? numberFormatCallerFunction(caller: caller, owner: owner, name: name)
     }
 }
 
@@ -170,6 +173,9 @@ let fileKey = "sun/nio/ch/FileKey"
 
 /// `IOUtil` asks for the memory of a buffer this way. The object is null, and
 /// its methods are hooks; see `ignoresReceiver`.
+/// Reads `Files.lines`.
+let linesSpliterator = "java/nio/file/FileChannelLinesSpliterator"
+
 let javaNioAccess = "jdk/internal/access/JavaNioAccess"
 
 /// This object is null too, and its methods are hooks on a field of the
@@ -255,6 +261,8 @@ func isUnimplementedFileSystemCall(owner: String, name: String) -> Bool {
         return ["readv0", "writev0", "allocationGranularity0", "map0", "unmap0", "setDirect0"].contains(name)
     // A copy on another thread, for `ExtendedCopyOption.INTERRUPTIBLE`.
     case "sun/nio/fs/Cancellable": return name == "runInterruptibly"
+    // Only to split `Files.lines` between threads.
+    case linesSpliterator: return name == "getMappedByteBuffer"
     case "sun/nio/fs/LinuxNativeDispatcher": return !["posix_fadvise", "directCopy0"].contains(name)
     case bsdNatives: return ["getfsstat", "fsstatEntry", "endfsstat", "getmntonname0"].contains(name)
     default: return false

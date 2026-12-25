@@ -57,7 +57,10 @@ extension MethodEmitter {
         _ method: MethodRef, isStatic: Bool, _ arguments: [String], offset: Int
     ) throws -> String {
         let function = try declareMethod(method, isStatic: isStatic)
-        try emitGuard(for: method.className, at: offset)
+        // As for the same call in bytecode.
+        if !isStatic || staticCallInitializes(method.className) {
+            try emitGuard(for: method.className, at: offset)
+        }
         let result = fresh("%jo")
         emit("  \(result) = call ptr @\(function)(\(arguments.joined(separator: ", ")))")
         return result

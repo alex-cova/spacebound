@@ -1,6 +1,8 @@
 /// Runtime classes of `java.lang.reflect` that a program names but does not
 /// make objects of.
-let reflectionClasses = ["AccessibleObject", "Executable", "InvocationTargetException", "Parameter"]
+let reflectionClasses = [
+    "AccessibleObject", "AnnotatedType", "Executable", "InvocationTargetException", "Parameter", "RecordComponent",
+]
 
 /// Methods of `java.lang.reflect` objects that are one runtime call.
 /// `Method`, `Constructor`, `Field` and `Parameter` are runtime classes;
@@ -10,6 +12,18 @@ func reflectionFunction(owner: String, name: String, descriptor: String) -> Stri
     switch owner {
     case "java/lang/reflect/InvocationTargetException":
         return name == "getTargetException" ? "spacebound_exception_get_cause" : nil
+    case "java/lang/Class":
+        switch (name, descriptor) {
+        case ("isRecord", "()Z"): return "spacebound_class_is_record"
+        case ("getRecordComponents", "()[Ljava/lang/reflect/RecordComponent;"):
+            return "spacebound_class_record_components"
+        default: return nil
+        }
+    case "java/lang/reflect/AnnotatedType":
+        if (name, descriptor) == ("getType", "()Ljava/lang/reflect/Type;") { return "spacebound_annotated_type" }
+        member = false
+    case "java/lang/reflect/RecordComponent":
+        return recordComponentFunction(name: name, descriptor: descriptor)
     case "java/lang/reflect/Executable": member = true
     case "java/lang/reflect/Parameter":
         if let function = parameterFunction(name: name, descriptor: descriptor) { return function }
@@ -33,6 +47,9 @@ func reflectionFunction(owner: String, name: String, descriptor: String) -> Stri
     case ("getGenericType", "()Ljava/lang/reflect/Type;"): return "spacebound_field_generic_type"
     case ("getParameterAnnotations", "()[[Ljava/lang/annotation/Annotation;"):
         return "spacebound_executable_parameter_annotations"
+    case ("getAnnotatedType", "()Ljava/lang/reflect/AnnotatedType;"),
+        ("getAnnotatedReturnType", "()Ljava/lang/reflect/AnnotatedType;"):
+        return "spacebound_member_annotated_type"
     case ("getName", _), ("getDeclaringClass", _), ("getModifiers", _), ("isSynthetic", _):
         return member ? reflectionSupertypeFunction(name: name, descriptor: descriptor) : nil
     default:
@@ -52,6 +69,17 @@ private func parameterFunction(name: String, descriptor: String) -> String? {
     case ("isVarArgs", "()Z"): return "spacebound_parameter_is_varargs"
     case ("isImplicit", "()Z"): return "spacebound_parameter_is_implicit"
     case ("isSynthetic", "()Z"): return "spacebound_parameter_is_synthetic"
+    default: return nil
+    }
+}
+
+private func recordComponentFunction(name: String, descriptor: String) -> String? {
+    switch (name, descriptor) {
+    case ("getName", "()Ljava/lang/String;"): return "spacebound_component_name"
+    case ("getType", "()Ljava/lang/Class;"): return "spacebound_component_type"
+    case ("getGenericType", "()Ljava/lang/reflect/Type;"): return "spacebound_component_generic_type"
+    case ("getAccessor", "()Ljava/lang/reflect/Method;"): return "spacebound_component_accessor"
+    case ("getDeclaringRecord", "()Ljava/lang/Class;"): return "spacebound_component_record"
     default: return nil
     }
 }

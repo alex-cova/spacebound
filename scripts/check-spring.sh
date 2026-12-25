@@ -55,13 +55,19 @@ check() { # name main-class classes [build flags...]
   esac
 }
 
-MAINS="ReflectArrays ConcurrentMaps Locks PropertyEditors CollectionViews CauseChain References ExceptionMethods Locations Urls Formats Atomics ByteStreams FileStreams CharSequences ThreadLocals MethodReferences FilePaths FileOperations FileContents FileUrls BigIntegers SmallCollections NumberMethods Decimals Dates Values StaticFields Patterns Locales SystemState ClassLoading Modules InheritedEquals"
+MAINS="ReflectArrays ConcurrentMaps Locks PropertyEditors CollectionViews CauseChain References ExceptionMethods Locations Urls Formats Atomics ByteStreams FileStreams CharSequences ThreadLocals MethodReferences FilePaths FileOperations FileContents FileUrls BigIntegers SmallCollections NumberMethods Decimals Dates Values StaticFields Patterns Locales SystemState ClassLoading Modules InheritedEquals ConcurrentQueues Futures StreamPieces TextFormats"
 CHECKS=()
 for main in $MAINS; do CHECKS+=("$main $main $OUT"); done
 CHECKS+=("MissingClasses MissingClasses $OUT --missing-classes=runtime")
+# Libraries often still compile for Java 8.
+mkdir -p "$FIX/build/java8"
+javac -Xlint:-options --release 8 -d "$FIX/build/java8" "$FIX"/java8/*.java
+CHECKS+=("Legacy Legacy $FIX/build/java8")
+javac --release 17 -d "$FIX/build/packages" $(find "$FIX/packages" -name '*.java')
+CHECKS+=("Packages shop.Packages $FIX/build/packages")
 # Full reflection compiles every class in the inputs, but not every method of
 # the JDK classes they use.
-for main in ConcurrentMaps CollectionViews BeanProperties Members; do
+for main in ConcurrentMaps CollectionViews BeanProperties Members TypeAnnotations; do
   classes=$FIX/build/$main
   mkdir -p "$classes"
   javac --release 17 -d "$classes" "$FIX/src/$main.java"

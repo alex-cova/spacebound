@@ -33,6 +33,14 @@ private struct VirtualSite: Hashable {
     let name: String
     let descriptor: String
     let isInterface: Bool
+    /// Matches only methods for which `isProgramSpliterator` holds.
+    var programOnly = false
+}
+
+/// A `spliterator()` that the JVM would read a collection's stream through,
+/// and that may disagree with `iterator()`. Those of the JDK agree.
+public func isProgramSpliterator(owner: String, name: String) -> Bool {
+    name == "spliterator" && !["java/", "jdk/", "sun/"].contains { owner.hasPrefix($0) }
 }
 
 /// Compute the transitive closure from `entry`. Unknown classes resolve to
@@ -102,10 +110,20 @@ public func computeReachability(
     var children: [String: Set<String>] = [:]
     var sitesByRoot: [String: Set<VirtualSite>] = [:]
 
+    /// Whether the program asks for packages, whose annotations are on a
+    /// class named `package-info`.
+    var usesPackages = false
+
+    func notePackage(of name: String) {
+        guard let slash = name.lastIndex(of: "/"), !name.hasSuffix("/package-info") else { return }
+        noteClass(name[...slash] + "package-info")
+    }
+
     func noteClass(_ name: String) {
         ensureLoaded(name)
         if hierarchy.isLoaded(name) {
             if result.classes.insert(name).inserted {
+                if usesPackages { notePackage(of: name) }
                 // Register for override matching, and keep the superinterface
                 // chain loaded. Codegen resolves NavigableMap.clear by walking
                 // SortedMap, SequencedMap, and Map. A missing middle class
@@ -323,7 +341,12 @@ public func computeReachability(
     func noteHookEdges(caller: String? = nil, owner: String, name: String, descriptor: String) {
         if owner == "java/lang/Class" && name.hasPrefix("getResource")
             || owner == "jdk/internal/loader/BootLoader" && name.hasPrefix("findResource")
+            || owner == "java/util/ServiceLoader"
         { result.findsResources = true }
+        if owner == "java/lang/Class", name == "getPackage", !usesPackages {
+            usesPackages = true
+            for name in result.classes { notePackage(of: name) }
+        }
         let edges = runtimeHookEdges(caller: caller, owner: owner, name: name, descriptor: descriptor)
         for site in edges.sites where externalOwnerSites || hierarchy.isLoaded(site.receiverRoot) {
             recordSite(site)
@@ -598,10 +621,12 @@ public func systemMapMethods(isEnvironment: Bool) -> [MethodRef] {
 public struct MadeObject: Sendable {
     /// Its constructor, or a static method that returns it.
     public let method: MethodRef
-    /// The runtime function that makes the only argument.
+    /// The runtime function that makes the first argument. Others are null.
     public let argument: String?
     /// A runtime function that gets the last argument of the call first.
     public var check: String?
+    /// `argument` gets the receiver of the call.
+    public var describesReceiver = false
 }
 
 public func madeObject(caller: String, owner: String, name: String) -> MadeObject? {
@@ -628,6 +653,37 @@ public func madeObject(caller: String, owner: String, name: String) -> MadeObjec
             method: MethodRef(
                 className: "java/util/Collections", name: "emptyIterator", descriptor: "()Ljava/util/Iterator;"),
             argument: nil)
+    // Aborts when the inputs or the JDK have providers of the service.
+    case (_, "java/util/ServiceLoader", "iterator"):
+        return MadeObject(
+            method: MethodRef(
+                className: "java/util/Collections", name: "emptyIterator", descriptor: "()Ljava/util/Iterator;"),
+            argument: nil, check: "spacebound_service_check_providers")
+    // The type and the languages of a provider, which only its lists need.
+    case ("java/text/DecimalFormatSymbols", _, "getDecimalFormatSymbolsProvider"):
+        return MadeObject(
+            method: MethodRef(
+                className: "sun/util/locale/provider/DecimalFormatSymbolsProviderImpl", name: "<init>",
+                descriptor: "(Lsun/util/locale/provider/LocaleProviderAdapter$Type;Ljava/util/Set;)V"),
+            argument: nil)
+    case ("java/text/NumberFormat", _, "getNumberFormatProvider"):
+        return MadeObject(
+            method: MethodRef(
+                className: "sun/util/locale/provider/NumberFormatProviderImpl", name: "<init>",
+                descriptor: "(Lsun/util/locale/provider/LocaleProviderAdapter$Type;Ljava/util/Set;)V"),
+            argument: nil)
+    // The modules that the runtime knows by name.
+    case (_, "java/lang/module/ModuleFinder", "findAll"), (_, "java/lang/module/Configuration", "modules"):
+        return MadeObject(
+            method: MethodRef(
+                className: "java/util/Set", name: "of", descriptor: "([Ljava/lang/Object;)Ljava/util/Set;"),
+            argument: "spacebound_module_parts", describesReceiver: true)
+    case (_, "java/lang/Thread", "getState"):
+        return MadeObject(
+            method: MethodRef(
+                className: "java/lang/Thread$State", name: "valueOf",
+                descriptor: "(Ljava/lang/String;)Ljava/lang/Thread$State;"),
+            argument: "spacebound_thread_state", describesReceiver: true)
     default: return nil
     }
 }
@@ -638,12 +694,18 @@ private func runtimeHookEdges(caller: String?, owner: String, name: String, desc
     if owner.hasPrefix("java/"), descriptor.contains("Ljava/lang/CharSequence;") {
         edges.interface("java/lang/CharSequence", "toString", "()Ljava/lang/String;")
     }
+    if isProgramSpliterator(owner: owner, name: name) {
+        edges.interface("java/util/Spliterator", "tryAdvance", "(Ljava/util/function/Consumer;)Z")
+    }
     if let caller, let made = madeObject(caller: caller, owner: owner, name: name) { edges.calls.append(made.method) }
     switch (owner, name) {
     case ("java/lang/ref/ReferenceQueue", "poll"), ("java/lang/ref/ReferenceQueue", "remove"),
         ("java/lang/ref/Reference", "isEnqueued"):
         edges.calls.append(MethodRef(
             className: "java/lang/ref/Reference", name: "enqueueFromPending", descriptor: "()V"))
+    case ("java/util/concurrent/ForkJoinPool", "managedBlock"):
+        edges.interface("java/util/concurrent/ForkJoinPool$ManagedBlocker", "isReleasable", "()Z")
+        edges.interface("java/util/concurrent/ForkJoinPool$ManagedBlocker", "block", "()Z")
     case ("java/lang/ref/Cleaner$Cleanable", "clean"):
         edges.interface("java/lang/Runnable", "run", "()V")
     case ("sun/nio/fs/UnixNativeDispatcher", _), ("sun/nio/fs/BsdNativeDispatcher", _):
@@ -682,6 +744,19 @@ private func runtimeHookEdges(caller: String?, owner: String, name: String, desc
         edges.interface("java/util/Collection", "iterator", "()Ljava/util/Iterator;")
         edges.interface("java/util/Iterator", "hasNext", "()Z")
         edges.interface("java/util/Iterator", "next", "()Ljava/lang/Object;")
+        edges.sites.append(VirtualSite(
+            receiverRoot: "java/util/Collection", name: "spliterator",
+            descriptor: "()Ljava/util/Spliterator;", isInterface: true, programOnly: true))
+    case ("java/util/stream/StreamSupport", "stream"):
+        edges.interface("java/util/Spliterator", "tryAdvance", "(Ljava/util/function/Consumer;)Z")
+    case ("java/util/stream/Stream", "toArray"):
+        edges.interface("java/util/function/IntFunction", "apply", "(I)Ljava/lang/Object;")
+    case ("java/util/stream/Stream", "mapToInt"):
+        edges.interface("java/util/function/ToIntFunction", "applyAsInt", "(Ljava/lang/Object;)I")
+    case ("java/util/stream/Stream", "onClose"):
+        edges.interface("java/lang/Runnable", "run", "()V")
+    case ("java/util/stream/Stream", "sorted") where descriptor.hasPrefix("()"):
+        edges.interface("java/lang/Comparable", "compareTo", "(Ljava/lang/Object;)I")
     case ("java/util/stream/Stream", "filter"), ("java/util/stream/Stream", "anyMatch"),
         ("java/util/stream/Stream", "allMatch"):
         edges.interface("java/util/function/Predicate", "test", "(Ljava/lang/Object;)Z")
@@ -731,7 +806,9 @@ private func checkSite(
         site.isInterface && hierarchy.isInterface(className) ? .interface : .virtual
     let resolved = hierarchy.method(
         in: className, name: site.name, descriptor: site.descriptor, kind: kind)
-    if case .found(let definingClass, let targetMethod) = resolved, targetMethod.code != nil {
+    if case .found(let definingClass, let targetMethod) = resolved, targetMethod.code != nil,
+        !site.programOnly || isProgramSpliterator(owner: definingClass, name: site.name)
+    {
         let ref = MethodRef(
             className: definingClass, name: site.name, descriptor: site.descriptor)
         if !result.methods.contains(ref) {
