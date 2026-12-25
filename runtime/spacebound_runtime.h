@@ -338,6 +338,7 @@ int spacebound_builtin_compare_to(void *recv, void *other);
 int spacebound_builtin_is_empty(void *recv);
 void *spacebound_builtin_get_type_name(void *recv);
 void spacebound_builtin_run(void *recv);
+int spacebound_is_builder_class(void *cls);
 // Byte order probe for Unsafe.isBigEndian: the image has no Unsafe instance,
 // but endianness is still a platform fact the JDK initializers need.
 int spacebound_is_big_endian(void);

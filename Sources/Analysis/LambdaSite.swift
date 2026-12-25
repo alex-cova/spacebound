@@ -2,7 +2,7 @@ import ClassFile
 
 /// How one value is adapted from the erased SAM (or a captured factory
 /// argument) to the implementation method's parameter or return.
-public enum LambdaAdapt: Sendable, Equatable {
+public indirect enum LambdaAdapt: Sendable, Equatable {
     /// Same JVM type. Captures still need an i64 slot unpacked.
     case same
     case checkcast(String)
@@ -12,6 +12,10 @@ public enum LambdaAdapt: Sendable, Equatable {
     case longToFloat
     case longToDouble
     case floatToDouble
+    /// Box a primitive of this descriptor.
+    case box(String)
+    /// Take the primitive of this descriptor out of its box, then widen it.
+    case unbox(String, LambdaAdapt)
     /// Implementation returns a value the SAM discards.
     case drop
 }
@@ -73,7 +77,9 @@ public func parseLambdaMetafactory(classFile: ClassFile, invokeDynamicIndex: Int
     else {
         return .notLambda
     }
-    guard owner == "java/lang/invoke/LambdaMetafactory", bsmName == "metafactory" else {
+    guard owner == "java/lang/invoke/LambdaMetafactory",
+        bsmName == "metafactory" || bsmName == "altMetafactory"
+    else {
         return .notLambda
     }
     guard let (samName, factoryDescriptor) = try? classFile.pool.nameAndType(
@@ -83,8 +89,8 @@ public func parseLambdaMetafactory(classFile: ClassFile, invokeDynamicIndex: Int
     }
     do {
         return .site(try linkLambda(
-            classFile: classFile, bootstrap: bootstrap, samName: samName,
-            factoryDescriptor: factoryDescriptor))
+            classFile: classFile, bootstrap: bootstrap, isAlternative: bsmName == "altMetafactory",
+            samName: samName, factoryDescriptor: factoryDescriptor))
     } catch let error as LambdaSiteError {
         return .invalid(error.message)
     } catch {
@@ -97,21 +103,37 @@ private struct LambdaSiteError: Error {
 }
 
 private func linkLambda(
-    classFile: ClassFile, bootstrap: BootstrapMethod, samName: String, factoryDescriptor: String
+    classFile: ClassFile, bootstrap: BootstrapMethod, isAlternative: Bool, samName: String,
+    factoryDescriptor: String
 ) throws -> LambdaSite {
     let source = classFile.thisClass
-    guard bootstrap.argumentIndices.count == 3 else {
-        throw LambdaSiteError(message: "lambda metafactory has \(bootstrap.argumentIndices.count) arguments")
+    let arguments = bootstrap.argumentIndices
+    guard arguments.count == 3 || isAlternative && arguments.count > 3 else {
+        throw LambdaSiteError(message: "lambda metafactory has \(arguments.count) arguments")
+    }
+    if isAlternative {
+        // Flag 1 makes the lambda serializable, which nothing here can use.
+        // Flag 2 adds interfaces and flag 4 adds bridge methods; javac sets
+        // 4 with a count of 0 on every serializable lambda.
+        let options = arguments.dropFirst(3).map { index -> Int32? in
+            guard case .integer(let value)? = try? classFile.pool.entry(at: index, source: source) else {
+                return nil
+            }
+            return value
+        }
+        guard options == [1] || options == [5, 0] else {
+            throw LambdaSiteError(message: "lambda with extra interfaces or bridge methods is not supported")
+        }
     }
     let samDescriptor = try methodTypeDescriptor(classFile, index: bootstrap.argumentIndices[0], source: source)
     let instantiated = try methodTypeDescriptor(classFile, index: bootstrap.argumentIndices[2], source: source)
     guard let handle = try? classFile.pool.entry(at: bootstrap.argumentIndices[1], source: source),
-        case .methodHandle(let kind, let refIndex) = handle
+        case .methodHandle(let handleKind, let refIndex) = handle
     else {
         throw LambdaSiteError(message: "lambda implementation is not a method handle")
     }
-    guard kind >= 5 && kind <= 9 else {
-        throw LambdaSiteError(message: "lambda method handle kind \(kind) is not supported")
+    guard handleKind >= 5 && handleKind <= 9 else {
+        throw LambdaSiteError(message: "lambda method handle kind \(handleKind) is not supported")
     }
     guard let ref = try? classFile.pool.entry(at: refIndex, source: source) else {
         throw LambdaSiteError(message: "malformed lambda method handle")
@@ -125,8 +147,14 @@ private func linkLambda(
     default:
         throw LambdaSiteError(message: "lambda method handle does not name a method")
     }
-    let implOwner = try classFile.pool.className(at: ownerIndex, source: source)
-    let (implName, implDescriptor) = try classFile.pool.nameAndType(at: natIndex, source: source)
+    var kind = handleKind
+    var implOwner = try classFile.pool.className(at: ownerIndex, source: source)
+    var (implName, implDescriptor) = try classFile.pool.nameAndType(at: natIndex, source: source)
+    let referenceName = methodReferenceName(kind: handleKind, refIndex: refIndex)
+    if let reference = classFile.methods.first(where: { $0.name == referenceName }) {
+        (kind, implOwner) = (6, classFile.thisClass)
+        (implName, implDescriptor) = (reference.name, reference.descriptor)
+    }
     let factory = try splitMethod(factoryDescriptor)
     let sam = try splitMethod(samDescriptor)
     let inst = try splitMethod(instantiated)
@@ -155,7 +183,8 @@ private func linkLambda(
             operands.append(.capture(index: index, adapt: adapt, descriptor: from))
         } else {
             let arg = index - factory.params.count
-            let adapt = try lambdaAdapt(from: sam.params[arg], to: implParams[index])
+            let adapt = try lambdaAdapt(
+                from: sam.params[arg], to: implParams[index], boxedAs: inst.params[arg])
             operands.append(.argument(index: arg, adapt: adapt, descriptor: sam.params[arg]))
         }
     }
@@ -253,7 +282,15 @@ private func lambdaKind(_ descriptor: String) -> LambdaKind? {
     }
 }
 
-private func lambdaAdapt(from: String, to: String) throws -> LambdaAdapt {
+private let primitiveOfBox = [
+    "Ljava/lang/Boolean;": "Z", "Ljava/lang/Byte;": "B", "Ljava/lang/Character;": "C",
+    "Ljava/lang/Short;": "S", "Ljava/lang/Integer;": "I", "Ljava/lang/Long;": "J",
+    "Ljava/lang/Float;": "F", "Ljava/lang/Double;": "D",
+]
+
+/// `boxedAs` is the type the call site gives a value that the interface
+/// declares as `Object`.
+private func lambdaAdapt(from: String, to: String, boxedAs: String? = nil) throws -> LambdaAdapt {
     if from == to { return .same }
     guard let src = lambdaKind(from), let dst = lambdaKind(to) else {
         throw LambdaSiteError(message: "lambda adaptation from \(from) to \(to) is not supported")
@@ -262,6 +299,14 @@ private func lambdaAdapt(from: String, to: String) throws -> LambdaAdapt {
     case (.reference, .reference):
         if to == "Ljava/lang/Object;" { return .same }
         return .checkcast(referenceName(to))
+    case (.reference, _):
+        guard let primitive = primitiveOfBox[boxedAs ?? from] else { break }
+        return .unbox(primitive, try lambdaAdapt(from: primitive, to: to))
+    case (_, .reference):
+        return .box(from)
+    case (.int32, .int32):
+        if from == "Z" || to == "Z" { break }
+        return .same
     case (.int32, .int64):
         if from == "Z" || to == "Z" { break }
         return .intToLong
@@ -288,4 +333,29 @@ private func referenceName(_ descriptor: String) -> String {
         return String(descriptor.dropFirst().dropLast())
     }
     return descriptor
+}
+
+/// The place in the source program of an error in a method that this compiler
+/// added for a method reference: the reference itself.
+public func methodReferenceDiagnostic(
+    _ diagnostic: UnsupportedDiagnostic, in classFile: ClassFile
+) -> UnsupportedDiagnostic {
+    let name = diagnostic.context.methodName
+    guard name.hasPrefix(methodReferencePrefix), classFile.thisClass == diagnostic.context.className else {
+        return diagnostic
+    }
+    for method in classFile.methods {
+        for insn in method.code?.instructions ?? [] {
+            if case .invokeDynamic(let index) = insn.operand,
+                case .site(let site) = parseLambdaMetafactory(classFile: classFile, invokeDynamicIndex: index),
+                site.implName == name
+            {
+                return UnsupportedDiagnostic(
+                    context: MethodContext(
+                        className: classFile.thisClass, methodName: method.name, descriptor: method.descriptor),
+                    offset: insn.offset, message: diagnostic.message)
+            }
+        }
+    }
+    return diagnostic
 }

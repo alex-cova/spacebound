@@ -140,11 +140,14 @@ public struct ClassFile: Sendable {
                 source: source, offset: reader.offset,
                 message: "trailing \(reader.remaining) bytes after class file")
         }
+        let bootstrapMethods = parseBootstrapMethods(attributes)
+        let references = try methodReferenceTargets(
+            thisClass: thisClass, bootstrapMethods: bootstrapMethods, pool: pool, source: source)
         return ClassFile(
             minorVersion: minor, majorVersion: major, accessFlags: accessFlags,
             thisClass: thisClass, superClass: superClass, interfaces: interfaces,
-            fields: fields, methods: methods, attributes: attributes, pool: pool,
-            bootstrapMethods: parseBootstrapMethods(attributes))
+            fields: fields, methods: methods + references, attributes: attributes, pool: pool,
+            bootstrapMethods: bootstrapMethods)
     }
 
     /// Same class, with a replacement method list. Fields, the superclass,

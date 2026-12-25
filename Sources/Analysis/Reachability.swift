@@ -565,11 +565,20 @@ private struct HookEdges {
 
 private func runtimeHookEdges(owner: String, name: String, descriptor: String) -> HookEdges {
     var edges = HookEdges()
+    // The runtime reads a CharSequence that a class defines as its text.
+    if owner.hasPrefix("java/"), descriptor.contains("Ljava/lang/CharSequence;") {
+        edges.interface("java/lang/CharSequence", "toString", "()Ljava/lang/String;")
+    }
     switch (owner, name) {
     case ("java/lang/ref/ReferenceQueue", "poll"), ("java/lang/ref/ReferenceQueue", "remove"),
         ("java/lang/ref/Reference", "isEnqueued"):
         edges.calls.append(MethodRef(
             className: "java/lang/ref/Reference", name: "enqueueFromPending", descriptor: "()V"))
+    case ("java/lang/InheritableThreadLocal", "createMap"):
+        // New threads then copy the map.
+        edges.calls.append(MethodRef(
+            className: "java/lang/ThreadLocal", name: "createInheritedMap",
+            descriptor: "(Ljava/lang/ThreadLocal$ThreadLocalMap;)Ljava/lang/ThreadLocal$ThreadLocalMap;"))
     case ("java/io/File", "toURI"):
         edges.calls.append(MethodRef(
             className: "java/net/URI", name: "create", descriptor: "(Ljava/lang/String;)Ljava/net/URI;"))

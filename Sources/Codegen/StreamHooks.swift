@@ -1,0 +1,184 @@
+import Analysis
+import ClassFile
+
+/// The JDK's stream, reader, writer, buffer and charset classes compile from
+/// its bytecode. These are the places where they reach the VM: native file
+/// methods, `JavaLangAccess` and unchecked memory access.
+func streamFunction(owner: String, name: String, descriptor: String) -> String? {
+    switch (owner, name, descriptor) {
+    case ("java/io/File", "isInvalid", "()Z"): return "spacebound_file_is_invalid"
+    case ("java/io/FileInputStream", "open0", _): return "spacebound_fd_open_read"
+    case ("java/io/FileInputStream", "read0", _): return "spacebound_fd_read_byte"
+    case ("java/io/FileInputStream", "readBytes", _): return "spacebound_fd_read"
+    case ("java/io/FileInputStream", "length0", _): return "spacebound_fd_length"
+    case ("java/io/FileInputStream", "position0", _): return "spacebound_fd_position"
+    case ("java/io/FileInputStream", "skip0", _): return "spacebound_fd_skip"
+    case ("java/io/FileInputStream", "available0", _): return "spacebound_fd_available"
+    case ("java/io/FileOutputStream", "open0", _): return "spacebound_fd_open_write"
+    case ("java/io/FileOutputStream", "write", "(IZ)V"): return "spacebound_fd_write_byte"
+    case ("java/io/FileOutputStream", "writeBytes", _): return "spacebound_fd_write"
+    case ("java/io/FileDescriptor", "sync0", _): return "spacebound_fd_sync"
+    case ("java/io/FileDescriptor", "close0", _): return "spacebound_fd_close"
+    case (javaLangAccess, "decodeASCII", _): return "spacebound_decode_ascii"
+    case (javaLangAccess, "encodeASCII", _): return "spacebound_encode_ascii"
+    case (javaLangAccess, "inflateBytesToChars", _): return "spacebound_inflate_bytes"
+    case (scopedMemoryAccess, "copyMemory", _): return "spacebound_memory_copy"
+    case (scopedMemoryAccess, "vectorizedMismatch", _): return "spacebound_memory_mismatch"
+    case (scopedMemoryAccess, "getShortUnaligned", _): return "spacebound_memory_get_short"
+    case (scopedMemoryAccess, "getCharUnaligned", _): return "spacebound_memory_get_char"
+    case (scopedMemoryAccess, "getIntUnaligned", _): return "spacebound_memory_get_int"
+    case (scopedMemoryAccess, "getLongUnaligned", _): return "spacebound_memory_get_long"
+    case (scopedMemoryAccess, "putShortUnaligned", _), (scopedMemoryAccess, "putCharUnaligned", _):
+        return "spacebound_memory_put_short"
+    case (scopedMemoryAccess, "putIntUnaligned", _): return "spacebound_memory_put_int"
+    case (scopedMemoryAccess, "putLongUnaligned", _): return "spacebound_memory_put_long"
+    case ("jdk/internal/access/JavaIOFileDescriptorAccess", "getAppend", _): return "spacebound_fd_is_append"
+    // Only platform threads exist.
+    case ("java/lang/Thread", "isVirtual", _): return "spacebound_thread_is_virtual"
+    case ("jdk/internal/misc/Unsafe", "storeFence", _): return "spacebound_store_fence"
+    default: return nil
+    }
+}
+
+/// `ByteArray` reads and writes big-endian numbers through `VarHandle`s.
+func byteArrayFunction(owner: String, name: String) -> String? {
+    guard owner == "jdk/internal/util/ByteArray" else { return nil }
+    switch name {
+    case "getShort": return "spacebound_bytes_get_short"
+    case "getChar", "getUnsignedShort": return "spacebound_bytes_get_char"
+    case "getInt", "getFloatRaw", "getFloat": return "spacebound_bytes_get_int"
+    case "getLong", "getDoubleRaw", "getDouble": return "spacebound_bytes_get_long"
+    case "setShort", "setChar", "setUnsignedShort": return "spacebound_bytes_put_short"
+    case "setInt", "setFloatRaw": return "spacebound_bytes_put_int"
+    case "setLong", "setDoubleRaw": return "spacebound_bytes_put_long"
+    case "setFloat": return "spacebound_bytes_put_float"
+    case "setDouble": return "spacebound_bytes_put_double"
+    default: return nil
+    }
+}
+
+let javaLangAccess = "jdk/internal/access/JavaLangAccess"
+let scopedMemoryAccess = "jdk/internal/misc/ScopedMemoryAccess"
+
+/// These objects are null here: their methods are hooks that take the place
+/// of a call through the object.
+func ignoresReceiver(owner: String) -> Bool {
+    [
+        javaLangAccess, scopedMemoryAccess, "jdk/internal/misc/Unsafe",
+        "jdk/internal/access/JavaIOFileDescriptorAccess",
+    ].contains(owner)
+}
+
+/// Native methods of these classes work on the number in a `FileDescriptor`:
+/// the receiver, or the object in its `fd` field.
+func passesDescriptor(owner: String) -> Bool {
+    ["java/io/FileInputStream", "java/io/FileOutputStream", "java/io/FileDescriptor"].contains(owner)
+}
+
+/// Static methods with nothing to do in a native image: field IDs for JNI,
+/// support for virtual threads, and cleanup for a file whose stream was dropped without `close`.
+func isStreamNoOp(owner: String, name: String) -> Bool {
+    switch (owner, name) {
+    case ("java/io/FileInputStream", "initIDs"), ("java/io/FileOutputStream", "initIDs"),
+        ("java/io/FileDescriptor", "initIDs"),
+        ("java/io/FileCleanable", "register"), ("java/io/FileCleanable", "unregister"),
+        ("jdk/internal/misc/Blocker", "end"),
+        ("java/lang/ThreadLocal", "dumpStackIfVirtualThread"):
+        return true
+    default: return false
+    }
+}
+
+extension MethodEmitter {
+    /// The address of the number inside a `FileDescriptor`.
+    mutating func descriptorAddress(receiver: String, owner: String, offset: Int) throws -> String {
+        func field(_ key: String, of cls: String, in object: String) throws -> String {
+            let layout = try instanceLayout(of: cls, hierarchy: context.hierarchy, context: methodContext)
+            guard let slot = layout.fields[key] else {
+                throw fail("internal error: no field \(cls).\(key)", at: offset)
+            }
+            let address = fresh("%fdf")
+            emit("  \(address) = getelementptr i8, ptr \(object), i64 \(slot.byteOffset)")
+            return address
+        }
+        let descriptorClass = "java/io/FileDescriptor"
+        guard owner != descriptorClass else { return try field("fd:I", of: owner, in: receiver) }
+        let holder = try field("fd:L\(descriptorClass);", of: owner, in: receiver)
+        let object = fresh("%fdo")
+        emit("  \(object) = load ptr, ptr \(holder)")
+        return try field("fd:I", of: descriptorClass, in: object)
+    }
+}
+
+extension MethodEmitter {
+    /// `new String(...)`. The object is a placeholder until the runtime has
+    /// made the text; see `replaceUninitializedString`.
+    mutating func emitStringInit(
+        descriptor: String, parsed: ParsedMethodDescriptor, depth: inout Int, offset: Int
+    ) throws {
+        let function: String
+        switch descriptor {
+        case "()V": function = "spacebound_string_new_empty"
+        case "(Ljava/lang/String;)V": function = "spacebound_string_new_copy"
+        case "(Ljava/lang/StringBuilder;)V", "(Ljava/lang/StringBuffer;)V":
+            function = "spacebound_string_new_from_builder"
+        case "([B)V": function = "spacebound_string_decode"
+        case "([BII)V": function = "spacebound_string_decode_range"
+        case "([BLjava/lang/String;)V": function = "spacebound_string_decode_named"
+        case "([BIILjava/lang/String;)V": function = "spacebound_string_decode_range_named"
+        case "([BLjava/nio/charset/Charset;)V": function = "spacebound_string_decode_cs"
+        case "([BIILjava/nio/charset/Charset;)V": function = "spacebound_string_decode_range_cs"
+        default: throw fail("unsupported String constructor \(descriptor)", at: offset)
+        }
+        var arguments: [String] = []
+        for parameter in parsed.parameters.reversed() {
+            if parameter == .int {
+                arguments.insert("i32 \(try popIntSlot(depth: &depth))", at: 0)
+            } else {
+                arguments.insert("ptr \(try popRefSlot(depth: &depth))", at: 0)
+            }
+        }
+        let placeholder = try popRefSlot(depth: &depth)
+        declares.insert("declare ptr @\(function)(\(llvmArgTypes(parsed.parameters, isStatic: true)))")
+        let text = fresh("%ns")
+        emit("  \(text) = call ptr @\(function)(\(arguments.joined(separator: ", ")))")
+        try replaceUninitializedString(placeholder, with: text, depth: depth, at: offset)
+    }
+}
+
+/// The two fields of `Thread` that `ThreadLocal` uses. The runtime lays out
+/// `Thread` itself.
+func isThreadLocalsField(owner: String, name: String) -> Bool {
+    owner == "java/lang/Thread" && (name == "threadLocals" || name == "inheritableThreadLocals")
+}
+
+extension MethodEmitter {
+    mutating func emitThreadLocalsField(name: String, isStore: Bool, depth: inout Int, offset: Int) throws {
+        let inheritable = name == "inheritableThreadLocals" ? 1 : 0
+        guard isStore else {
+            let thread = try popReceiverNonNull(depth: &depth, offset: offset)
+            let map = fresh("%tlm")
+            declares.insert("declare ptr @spacebound_thread_locals(ptr, i32)")
+            emit("  \(map) = call ptr @spacebound_thread_locals(ptr \(thread), i32 \(inheritable))")
+            pushPtr(map, depth: &depth)
+            return
+        }
+        let map = try popRefSlot(depth: &depth)
+        let thread = try popReceiverNonNull(depth: &depth, offset: offset)
+        var copier = "null"
+        if inheritable == 1 {
+            // Runs in the constructor of each later thread.
+            let descriptor =
+                "(Ljava/lang/ThreadLocal$ThreadLocalMap;)Ljava/lang/ThreadLocal$ThreadLocalMap;"
+            let mangled = mangleMethod(
+                className: "java/lang/ThreadLocal", name: "createInheritedMap", descriptor: descriptor)
+            let parsed = try parseMethodDescriptor(descriptor)
+            declares.insert(llvmDeclare(
+                mangled: mangled, returns: parsed.returns, params: parsed.parameters, isStatic: true))
+            copier = "@\(mangled)"
+        }
+        declares.insert("declare void @spacebound_thread_set_locals(ptr, ptr, i32, ptr)")
+        emit(
+            "  call void @spacebound_thread_set_locals(ptr \(thread), ptr \(map), i32 \(inheritable), ptr \(copier))")
+    }
+}

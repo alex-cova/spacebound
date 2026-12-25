@@ -2,7 +2,7 @@ import Analysis
 import ClassFile
 
 /// JDK methods that are one call to a runtime function with the same
-/// arguments: `java.io.File`, reflection and atomic objects, which the
+/// arguments: `java.io.File`, native stream methods, reflection and atomic objects, which the
 /// runtime implements, the parts of `java.net.URI` that go through charset
 /// encoders, and the parts of `java.util.Formatter` that go through locale data.
 func runtimeFunction(owner: String, name: String, descriptor: String, isStatic: Bool) -> String? {
@@ -36,6 +36,18 @@ func runtimeFunction(owner: String, name: String, descriptor: String, isStatic: 
         return "spacebound_default_tostring"
     case ("java/lang/Character", "isValidCodePoint", "(I)Z", true):
         return "spacebound_character_is_code_point"
+    case ("java/lang/Character", "highSurrogate", "(I)C", true): return "spacebound_character_high_surrogate"
+    case ("java/lang/Character", "lowSurrogate", "(I)C", true): return "spacebound_character_low_surrogate"
+    case ("java/lang/Character", "isHighSurrogate", "(C)Z", true):
+        return "spacebound_character_is_high_surrogate"
+    case ("java/lang/Character", "isLowSurrogate", "(C)Z", true): return "spacebound_character_is_low_surrogate"
+    case ("java/lang/Character", "toCodePoint", "(CC)I", true): return "spacebound_character_to_code_point"
+    // UTF-8 unless a property says otherwise, since JDK 18.
+    case ("jdk/internal/util/StaticProperty", "fileEncoding", "()Ljava/lang/String;", true):
+        return "spacebound_file_encoding"
+    case ("java/util/Properties", "getFormattedTimestamp", "()Ljava/lang/String;", true):
+        return "spacebound_formatted_timestamp"
+    case ("java/lang/Byte", "compare", "(BB)I", true): return "spacebound_byte_compare"
     case ("java/lang/Double", "toHexString", "(D)Ljava/lang/String;", true):
         return "spacebound_double_to_hex"
     case ("java/lang/reflect/Proxy", "isProxyClass", "(Ljava/lang/Class;)Z", true):
@@ -67,9 +79,10 @@ func runtimeFunction(owner: String, name: String, descriptor: String, isStatic: 
     case ("java/util/Formatter", "getGroupingSeparator", "(Ljava/util/Locale;)C", true):
         return "spacebound_locale_grouping_separator"
     default:
-        guard !isStatic else { return nil }
+        guard !isStatic else { return byteArrayFunction(owner: owner, name: name) }
         return reflectionFunction(owner: owner, name: name, descriptor: descriptor)
             ?? atomicFunction(owner: owner, name: name, descriptor: descriptor)
+            ?? streamFunction(owner: owner, name: name, descriptor: descriptor)
     }
 }
 
@@ -81,11 +94,20 @@ func isFileToURI(owner: String, name: String, descriptor: String) -> Bool {
     (owner, name, descriptor) == fileToURI
 }
 
+/// `Properties.store` writes `new Date()` as a comment. The text of that date
+/// stands in for the object. Some builds of the JDK call their own
+/// `getFormattedTimestamp` instead, which is a hook.
+func isPropertiesDate(caller: String, name: String) -> Bool {
+    caller == "java/util/Properties" && name == "java/util/Date"
+}
+
 /// Registers the JDK's own way into package-private parts of `URI` and
 /// `URL`, which nothing outside the JDK can ask for.
 func isAccessRegistration(owner: String, name: String) -> Bool {
     owner == "jdk/internal/access/SharedSecrets"
-        && (name == "setJavaNetUriAccess" || name == "setJavaNetURLAccess")
+        && ["setJavaNetUriAccess", "setJavaNetURLAccess", "setJavaNioAccess",
+            "setJavaIOFileDescriptorAccess", "setJavaIOCPrintWriterAccess"]
+            .contains(name)
 }
 
 /// Static questions with one answer in a native image.
@@ -94,6 +116,24 @@ func fixedAnswer(owner: String, name: String) -> Int? {
     // There is never a security manager, and the image starts booted.
     case ("java/lang/System", "getSecurityManager"): return 0
     case ("jdk/internal/misc/VM", "isBooted"): return 1
+    // Readers and writers then lock on an object's monitor.
+    case ("jdk/internal/misc/InternalLock", "newLockOrNull"): return 0
+    case ("java/lang/ThreadLocal", "traceVirtualThreadLocals"): return 0
+    // Windows only.
+    case ("java/io/FileDescriptor", "getHandle"): return -1
+    case ("java/io/FileDescriptor", "getAppend"): return 0
+    // Its methods are hooks; see `ignoresReceiver`.
+    case ("jdk/internal/access/SharedSecrets", "getJavaIOFileDescriptorAccess"): return 0
+    // The property that fixes the date in a stored `Properties` file.
+    case ("jdk/internal/util/StaticProperty", "javaPropertiesDate"): return 0
+    // Only tells the scheduler of virtual threads.
+    case ("jdk/internal/misc/Blocker", "begin"): return 0
+    // No providers of further charsets.
+    case ("java/nio/charset/Charset", "lookupViaProviders"),
+        ("java/nio/charset/Charset", "lookupExtendedCharset"),
+        ("java/nio/charset/spi/CharsetProvider", "checkPermission"): return 0
+    // Array memory needs no access checks.
+    case ("jdk/internal/misc/ScopedMemoryAccess", "getScopedMemoryAccess"): return 0
     // Loads handler classes by name, from packages a property lists.
     case ("java/net/URL", "lookupViaProperty"): return 0
     default: return nil
@@ -110,6 +150,8 @@ func isUnimplementedCall(caller: String, owner: String, name: String, descriptor
     case ("java/net/URL", "openConnection"):
         return descriptor != "()Ljava/net/URLConnection;"
     case ("java/lang/reflect/Executable", "toGenericString"): return true
+    // Only between a char buffer and a view of a byte buffer.
+    case (scopedMemoryAccess, "copySwapMemory"): return true
     case (formatterOwner, _), (formatSpecifierOwner, _):
         return isUnimplementedFormat(name: name, descriptor: descriptor)
     default:
@@ -118,6 +160,19 @@ func isUnimplementedCall(caller: String, owner: String, name: String, descriptor
 }
 
 func isUnimplementedClass(caller: String, name: String) -> Bool {
+    // Buffers that need cleanup when a thread ends.
+    if caller == "java/lang/ThreadLocal", name == "jdk/internal/misc/TerminatingThreadLocal" { return true }
+    if caller.hasPrefix("java/io/") {
+        // There is no security manager to ask, no channel to a file, and
+        // `System.out` cannot be wrapped.
+        return ["java/lang/SecurityManager", "java/nio/channels/FileChannel", "sun/nio/ch/FileChannelImpl"]
+            .contains(name)
+            || caller == "java/io/OutputStreamWriter" && name == "java/io/PrintStream"
+    }
+    if caller.hasPrefix("java/nio/") || caller.hasPrefix("sun/nio/cs/") {
+        // Buffers of memory outside the heap cannot be made.
+        return name.hasPrefix("jdk/internal/foreign/") || name.hasPrefix("java/nio/Direct")
+    }
     if caller == formatSpecifierOwner {
         return name.hasPrefix("java/text/") || name.hasPrefix("sun/util/locale/provider/")
     }
@@ -142,6 +197,7 @@ func isPlatformHook(owner: String, name: String, descriptor: String, isStatic: B
     runtimeFunction(owner: owner, name: name, descriptor: descriptor, isStatic: isStatic) != nil
         || !isStatic && isFileToURI(owner: owner, name: name, descriptor: descriptor)
         || isStatic && isAccessRegistration(owner: owner, name: name)
+        || isStatic && isStreamNoOp(owner: owner, name: name)
         || isStatic && fixedAnswer(owner: owner, name: name) != nil
         || isUnimplementedCall(caller: "", owner: owner, name: name, descriptor: descriptor)
 }
@@ -161,6 +217,10 @@ extension MethodEmitter {
     ) throws {
         if isAccessRegistration(owner: owner, name: name) {
             _ = try popSlot(depth: &depth)
+            return
+        }
+        if isStatic, isStreamNoOp(owner: owner, name: name) {
+            for _ in parsed.parameters { _ = try popSlot(depth: &depth) }
             return
         }
         if isStatic, let answer = fixedAnswer(owner: owner, name: name) {
@@ -214,7 +274,13 @@ extension MethodEmitter {
             }
         }
         if !isStatic {
-            arguments.insert("ptr \(try popReceiverNonNull(depth: &depth, offset: offset))", at: 0)
+            let receiver = ignoresReceiver(owner: owner)
+                ? try popRefSlot(depth: &depth) : try popReceiverNonNull(depth: &depth, offset: offset)
+            arguments.insert(
+                passesDescriptor(owner: owner)
+                    ? "ptr \(try descriptorAddress(receiver: receiver, owner: owner, offset: offset))"
+                    : "ptr \(receiver)",
+                at: 0)
         }
         let returns = llvmReturn(parsed.returns)
         if !isDeclaredInEveryModule(function) {

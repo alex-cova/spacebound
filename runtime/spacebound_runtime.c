@@ -12,6 +12,7 @@
 #include <unistd.h>
 #include <limits.h>
 #include <xlocale.h>
+#include <sys/ioctl.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <netinet/in.h>
@@ -79,6 +80,11 @@ spacebound_class_t spacebound_Cloneable_class = {CLASS_HEADER, "java/lang/Clonea
 spacebound_class_t spacebound_Serializable_class = {CLASS_HEADER, "java/io/Serializable", &spacebound_Object_class, NULL, 0};
 spacebound_class_t spacebound_String_class = {CLASS_HEADER, "java/lang/String", &spacebound_Object_class, NULL, 0};
 spacebound_class_t spacebound_StringBuilder_class = {CLASS_HEADER, "java/lang/StringBuilder", &spacebound_Object_class, NULL, 0};
+spacebound_class_t spacebound_StringBuffer_class = {CLASS_HEADER, "java/lang/StringBuffer", &spacebound_Object_class, NULL, 0};
+
+int spacebound_is_builder_class(void *cls) {
+    return cls == &spacebound_StringBuilder_class || cls == &spacebound_StringBuffer_class;
+}
 spacebound_class_t spacebound_Thread_class = {CLASS_HEADER, "java/lang/Thread", &spacebound_Object_class, NULL, 0};
 spacebound_class_t spacebound_StackWalker_class = {CLASS_HEADER, "java/lang/StackWalker", &spacebound_Object_class, NULL, 0};
 spacebound_class_t spacebound_Optional_class = {CLASS_HEADER, "java/util/Optional", &spacebound_Object_class, NULL, 0};
@@ -174,6 +180,8 @@ typedef struct {
     // The Object.wait in progress, guarded by sleep_mu.
     struct monitor_node *waiting_monitor;
     struct monitor_waiter *waiter;
+    // Maps of ThreadLocal and InheritableThreadLocal values.
+    void *locals[2];
 } spacebound_thread_obj_t;
 
 static spacebound_thread_obj_t spacebound_main_thread = {
@@ -286,6 +294,7 @@ __attribute__((constructor)) static void register_builtins(void) {
     register_builtin(&spacebound_Serializable_class);
     register_builtin(&spacebound_String_class);
     register_builtin(&spacebound_StringBuilder_class);
+    register_builtin(&spacebound_StringBuffer_class);
     register_builtin(&spacebound_Thread_class);
     register_builtin(&spacebound_StackWalker_class);
     register_builtin(&spacebound_Optional_class);
@@ -403,6 +412,7 @@ __attribute__((constructor)) static void register_builtins(void) {
     spacebound_register_interfaces(&spacebound_Field_class, field_ifaces, 2);
     spacebound_register_interfaces(&spacebound_Parameter_class, annotated_ifaces, 1);
     spacebound_register_interfaces(&spacebound_StringBuilder_class, builder_ifaces, 4);
+    spacebound_register_interfaces(&spacebound_StringBuffer_class, builder_ifaces, 4);
     spacebound_register_interfaces(&spacebound_Enum_class, enum_ifaces, 3);
     spacebound_register_interfaces(&spacebound_Number_class, number_ifaces, 1);
     spacebound_class_t *boxes[] = {&spacebound_Integer_class, &spacebound_Long_class, &spacebound_Byte_class,
@@ -1617,7 +1627,7 @@ void *spacebound_object_tostring(void *obj) {
     if (meta == &spacebound_Boolean_class) {
         return spacebound_string_valueof_bool(spacebound_boolean_boolean_value(obj));
     }
-    if (meta == &spacebound_StringBuilder_class) {
+    if (spacebound_is_builder_class(meta)) {
         return spacebound_sb_tostring(obj);
     }
     if (meta == &spacebound_Optional_class) {
@@ -1688,6 +1698,24 @@ static int64_t canonical_double_bits(int64_t bits) {
     return ((bits & 0x7ff0000000000000LL) == 0x7ff0000000000000LL && (bits & 0x000fffffffffffffLL) != 0)
         ? 0x7ff8000000000000LL
         : bits;
+}
+
+// A method reference took a boxed argument where its target takes a primitive.
+static int unboxable(void *obj, const char *box) {
+    if (!obj) {
+        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
+        return 0;
+    }
+    spacebound_check_cast(obj, box);
+    return !spacebound_pending;
+}
+
+int spacebound_unbox_i32(void *obj, const char *box) {
+    return unboxable(obj, box) ? box_i32(obj) : 0;
+}
+
+long long spacebound_unbox_i64(void *obj, const char *box) {
+    return unboxable(obj, box) ? box_i64(obj) : 0;
 }
 
 static int box_hash(void *obj, spacebound_class_t *meta) {
@@ -3499,6 +3527,12 @@ void *spacebound_sb_new(void) {
     return sb;
 }
 
+void *spacebound_string_buffer_new(void) {
+    sb_t *sb = spacebound_sb_new();
+    sb->cls = &spacebound_StringBuffer_class;
+    return sb;
+}
+
 void spacebound_sb_init_capacity(void *sb, int capacity) {
     if (!sb) {
         spacebound_throw_builtin("java/lang/NullPointerException", NULL);
@@ -3749,48 +3783,65 @@ void spacebound_sb_repeat(void *v, int code_point, int count) {
     }
 }
 
-int spacebound_cs_length(void *cs) {
+// A string or builder as it is, and the text of a CharSequence that compiled
+// code defines. NULL with an exception pending.
+static void *cs_text(void *cs) {
     if (!cs) {
         spacebound_throw_builtin("java/lang/NullPointerException", NULL);
+        return NULL;
+    }
+    spacebound_class_t *meta = *(spacebound_class_t **)cs;
+    if (meta == &spacebound_String_class || spacebound_is_builder_class(meta)) {
+        return cs;
+    }
+    if (!meta->vtable) {
+        reject_charsequence(cs);
+        return NULL;
+    }
+    void *text = spacebound_virtual_tostring(cs);
+    return spacebound_pending ? NULL : text;
+}
+
+int spacebound_cs_length(void *cs) {
+    cs = cs_text(cs);
+    if (!cs) {
         return 0;
     }
     spacebound_class_t *meta = *(spacebound_class_t **)cs;
     if (meta == &spacebound_String_class) {
         return spacebound_string_length(cs);
     }
-    if (meta == &spacebound_StringBuilder_class) {
+    if (spacebound_is_builder_class(meta)) {
         return ((sb_t *)cs)->units;
     }
-    reject_charsequence(cs);
     return 0;
 }
 
 int spacebound_cs_charat(void *cs, int index) {
+    cs = cs_text(cs);
     if (!cs) {
-        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
         return 0;
     }
     spacebound_class_t *meta = *(spacebound_class_t **)cs;
     if (meta == &spacebound_String_class) {
         return spacebound_string_charat(cs, index);
     }
-    if (meta == &spacebound_StringBuilder_class) {
+    if (spacebound_is_builder_class(meta)) {
         return spacebound_sb_charat(cs, index);
     }
-    reject_charsequence(cs);
     return 0;
 }
 
 void *spacebound_cs_subsequence(void *cs, int start, int end) {
+    cs = cs_text(cs);
     if (!cs) {
-        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
         return NULL;
     }
     spacebound_class_t *meta = *(spacebound_class_t **)cs;
     if (meta == &spacebound_String_class) {
         return spacebound_string_substring(cs, start, end);
     }
-    if (meta == &spacebound_StringBuilder_class) {
+    if (spacebound_is_builder_class(meta)) {
         sb_t *sb = cs;
         if (start < 0 || start > end || end > sb->units) {
             char buf[96];
@@ -3813,23 +3864,21 @@ void *spacebound_cs_subsequence(void *cs, int start, int end) {
         free(u);
         return out;
     }
-    reject_charsequence(cs);
     return NULL;
 }
 
 void *spacebound_cs_tostring(void *cs) {
+    cs = cs_text(cs);
     if (!cs) {
-        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
         return NULL;
     }
     spacebound_class_t *meta = *(spacebound_class_t **)cs;
     if (meta == &spacebound_String_class) {
         return cs;
     }
-    if (meta == &spacebound_StringBuilder_class) {
+    if (spacebound_is_builder_class(meta)) {
         return spacebound_sb_tostring(cs);
     }
-    reject_charsequence(cs);
     return NULL;
 }
 
@@ -3843,17 +3892,15 @@ void spacebound_sb_append_subsequence(void *sb, void *cs, int start, int end) {
         return;
     }
     spacebound_class_t *dst_meta = *(spacebound_class_t **)sb;
-    if (dst_meta != &spacebound_StringBuilder_class) {
+    if (!spacebound_is_builder_class(dst_meta)) {
         reject_charsequence(sb);
         return;
     }
+    cs = cs ? cs_text(cs) : spacebound_new_string("null", 4);
     if (!cs) {
-        cs = spacebound_new_string("null", 4);
-    }
-    int n = spacebound_cs_length(cs);
-    if (spacebound_pending) {
         return;
     }
+    int n = spacebound_cs_length(cs);
     if (start < 0 || start > end || end > n) {
         char buf[96];
         snprintf(buf, sizeof(buf), "Range [%d, %d) out of bounds for length %d", start, end, n);
@@ -3900,7 +3947,7 @@ void spacebound_sb_append_charsequence(void *v, void *cs) {
         return;
     }
     spacebound_class_t *dst_meta = *(spacebound_class_t **)v;
-    if (dst_meta != &spacebound_StringBuilder_class) {
+    if (!spacebound_is_builder_class(dst_meta)) {
         reject_charsequence(v);
         return;
     }
@@ -3908,16 +3955,16 @@ void spacebound_sb_append_charsequence(void *v, void *cs) {
         sb_put(v, "null", 4);
         return;
     }
+    cs = cs_text(cs);
+    if (!cs) {
+        return;
+    }
     spacebound_class_t *meta = *(spacebound_class_t **)cs;
     if (meta == &spacebound_String_class) {
         spacebound_sb_append_string(v, cs);
         return;
     }
-    if (meta == &spacebound_StringBuilder_class) {
-        sb_append_builder(v, cs);
-        return;
-    }
-    reject_charsequence(cs);
+    sb_append_builder(v, cs);
 }
 
 void spacebound_sb_append_appendable_char(void *v, int ch) {
@@ -3926,7 +3973,7 @@ void spacebound_sb_append_appendable_char(void *v, int ch) {
         return;
     }
     spacebound_class_t *meta = *(spacebound_class_t **)v;
-    if (meta != &spacebound_StringBuilder_class) {
+    if (!spacebound_is_builder_class(meta)) {
         reject_charsequence(v);
         return;
     }
@@ -7075,6 +7122,27 @@ static void *thread_trampoline(void *arg) {
     return NULL;
 }
 
+static spacebound_thread_obj_t *spacebound_thread_self(void);
+
+int spacebound_thread_is_virtual(void *thread) {
+    (void)thread;
+    return 0;
+}
+
+// ThreadLocal.createInheritedMap, once a program sets an inheritable value.
+static void *(*_Atomic copy_inherited_locals)(void *) = NULL;
+
+void *spacebound_thread_locals(void *thread, int inheritable) {
+    return ((spacebound_thread_obj_t *)thread)->locals[inheritable];
+}
+
+void spacebound_thread_set_locals(void *thread, void *map, int inheritable, void *(*copier)(void *)) {
+    if (copier) {
+        atomic_store(&copy_inherited_locals, copier);
+    }
+    ((spacebound_thread_obj_t *)thread)->locals[inheritable] = map;
+}
+
 void *spacebound_thread_new_empty(void) {
     void *o = alloc_native(sizeof(spacebound_thread_obj_t));
     spacebound_thread_obj_t *t = o;
@@ -7096,6 +7164,10 @@ void *spacebound_thread_new_empty(void) {
     atomic_init(&t->interrupted, 0);
     pthread_mutex_init(&t->sleep_mu, NULL);
     pthread_cond_init(&t->sleep_cond, NULL);
+    void *inherited = spacebound_thread_self()->locals[1];
+    if (inherited) {
+        t->locals[1] = atomic_load(&copy_inherited_locals)(inherited);
+    }
     return o;
 }
 
@@ -7765,92 +7837,565 @@ int spacebound_file_delete(void *file) {
     return remove(((spacebound_file_t *)file)->path) == 0 ? 1 : 0;
 }
 
-typedef struct {
-    spacebound_class_t *cls;
-    FILE *fp;
-    spacebound_file_t *file;
-} spacebound_file_writer_t;
+// Native methods of FileInputStream, FileOutputStream and FileDescriptor. `fd`
+// is the number field of the FileDescriptor; -1 means closed.
 
-static spacebound_class_t spacebound_FileWriter_class = {CLASS_HEADER, "java/io/FileWriter", &spacebound_Object_class, NULL, 0};
-
-void *spacebound_file_writer_new(void) {
-    void *o = alloc_native(sizeof(spacebound_file_writer_t));
-    *(spacebound_class_t **)o = &spacebound_FileWriter_class;
-    return o;
+static void throw_errno(void) {
+    spacebound_throw_builtin("java/io/IOException", strerror(errno));
 }
 
-void spacebound_file_writer_init(void *writer, void *file) {
-    spacebound_file_writer_t *w = writer;
-    w->file = file;
-    w->fp = fopen(((spacebound_file_t *)file)->path, "w");
+static int fd_is_open(const int32_t *fd) {
+    if (*fd >= 0) {
+        return 1;
+    }
+    spacebound_throw_builtin("java/io/IOException", "Stream Closed");
+    return 0;
 }
 
-void spacebound_file_writer_write(void *writer, void *text) {
-    spacebound_file_writer_t *w = writer;
-    if (!w || !w->fp || !text) {
+static void fd_open(int32_t *fd, void *path, int flags) {
+    string_t *p = path;
+    sb_gc_enter_safe();
+    int got;
+    do {
+        got = open(p->data, flags | O_CLOEXEC, 0666);
+    } while (got < 0 && errno == EINTR);
+    int failure = got < 0 ? errno : 0;
+    struct stat st;
+    if (!failure && fstat(got, &st) == 0 && S_ISDIR(st.st_mode)) {
+        close(got);
+        failure = EISDIR;
+    }
+    sb_gc_leave_safe();
+    if (!failure) {
+        *fd = got;
         return;
     }
-    string_t *s = text;
-    fwrite(s->data, 1, (size_t)s->len, w->fp);
-    fflush(w->fp);
+    const char *reason = strerror(failure);
+    size_t size = (size_t)p->len + strlen(reason) + 4;
+    char *text = malloc(size);
+    if (!text) {
+        fprintf(stderr, "spacebound: out of memory\n");
+        exit(1);
+    }
+    snprintf(text, size, "%s (%s)", p->data, reason);
+    spacebound_throw_builtin("java/io/FileNotFoundException", text);
+    free(text);
 }
 
-typedef struct {
-    spacebound_class_t *cls;
-    FILE *fp;
-} spacebound_file_reader_t;
-
-static spacebound_class_t spacebound_FileReader_class = {CLASS_HEADER, "java/io/FileReader", &spacebound_Object_class, NULL, 0};
-
-void *spacebound_file_reader_new(void) {
-    void *o = alloc_native(sizeof(spacebound_file_reader_t));
-    *(spacebound_class_t **)o = &spacebound_FileReader_class;
-    return o;
+void spacebound_fd_open_read(int32_t *fd, void *path) {
+    fd_open(fd, path, O_RDONLY);
 }
 
-void spacebound_file_reader_init(void *reader, void *file) {
-    spacebound_file_reader_t *r = reader;
-    r->fp = fopen(((spacebound_file_t *)file)->path, "r");
+void spacebound_fd_open_write(int32_t *fd, void *path, int append) {
+    fd_open(fd, path, O_WRONLY | O_CREAT | (append ? O_APPEND : O_TRUNC));
 }
 
-typedef struct {
-    spacebound_class_t *cls;
-    spacebound_file_reader_t *reader;
-    char line[1024];
-    int has_line;
-} spacebound_buffered_reader_t;
-
-static spacebound_class_t spacebound_BufferedReader_class = {
-    CLASS_HEADER, "java/io/BufferedReader", &spacebound_Object_class, NULL, 0};
-
-void *spacebound_buffered_reader_new(void) {
-    void *o = spacebound_alloc(sizeof(spacebound_buffered_reader_t));
-    *(spacebound_class_t **)o = &spacebound_BufferedReader_class;
-    return o;
-}
-
-void spacebound_buffered_reader_init(void *br, void *reader) {
-    ((spacebound_buffered_reader_t *)br)->reader = reader;
-    ((spacebound_buffered_reader_t *)br)->has_line = 0;
-}
-
-void *spacebound_buffered_reader_readline(void *br) {
-    spacebound_buffered_reader_t *b = br;
-    if (!b || !b->reader || !b->reader->fp) {
-        return NULL;
+void spacebound_fd_close(int32_t *fd) {
+    int open_fd = *fd;
+    if (open_fd < 0) {
+        return;
+    }
+    *fd = -1;
+    if (open_fd <= 2) {
+        // The JDK points the standard streams at /dev/null, so that no later
+        // file gets their number.
+        int null_fd = open("/dev/null", O_WRONLY);
+        if (null_fd >= 0) {
+            dup2(null_fd, open_fd);
+            close(null_fd);
+        }
+        return;
     }
     sb_gc_enter_safe();
-    char *got = fgets(b->line, (int)sizeof(b->line), b->reader->fp);
+    int failed = close(open_fd) < 0 && errno != EINTR;
     sb_gc_leave_safe();
-    if (!got) {
+    if (failed) {
+        throw_errno();
+    }
+}
+
+static int fd_check_range(void *bytes, int from, int count) {
+    if (!bytes) {
+        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
+        return 0;
+    }
+    if (from < 0 || count < 0 || from > ((array_header_t *)bytes)->length - count) {
+        spacebound_throw_builtin("java/lang/IndexOutOfBoundsException", NULL);
+        return 0;
+    }
+    return 1;
+}
+
+// Elements of a byte[] are 32 bits wide, so bytes move through a buffer.
+static unsigned char *fd_buffer(int count, unsigned char *small, int small_size) {
+    if (count <= small_size) {
+        return small;
+    }
+    unsigned char *buffer = malloc((size_t)count);
+    if (!buffer) {
+        spacebound_throw_builtin("java/lang/OutOfMemoryError", NULL);
+    }
+    return buffer;
+}
+
+int spacebound_fd_read(int32_t *fd, void *bytes, int from, int count) {
+    if (!fd_check_range(bytes, from, count) || count == 0) {
+        return 0;
+    }
+    if (!fd_is_open(fd)) {
+        return 0;
+    }
+    unsigned char small[8192];
+    unsigned char *buffer = fd_buffer(count, small, sizeof(small));
+    if (!buffer) {
+        return 0;
+    }
+    int open_fd = *fd;
+    ssize_t got;
+    sb_gc_enter_safe();
+    do {
+        got = read(open_fd, buffer, (size_t)count);
+    } while (got < 0 && errno == EINTR);
+    int failure = errno;
+    sb_gc_leave_safe();
+    int32_t *slots = (int32_t *)ARRAY_DATA(bytes) + from;
+    for (ssize_t i = 0; i < got; i++) {
+        slots[i] = (signed char)buffer[i];
+    }
+    if (buffer != small) {
+        free(buffer);
+    }
+    if (got < 0) {
+        errno = failure;
+        throw_errno();
+        return 0;
+    }
+    return got == 0 ? -1 : (int)got;
+}
+
+int spacebound_fd_read_byte(int32_t *fd) {
+    if (!fd_is_open(fd)) {
+        return 0;
+    }
+    int open_fd = *fd;
+    unsigned char byte = 0;
+    ssize_t got;
+    sb_gc_enter_safe();
+    do {
+        got = read(open_fd, &byte, 1);
+    } while (got < 0 && errno == EINTR);
+    int failure = errno;
+    sb_gc_leave_safe();
+    if (got < 0) {
+        errno = failure;
+        throw_errno();
+        return 0;
+    }
+    return got == 0 ? -1 : byte;
+}
+
+static void fd_write_all(int32_t *fd, const unsigned char *buffer, int count) {
+    int open_fd = *fd;
+    int failure = 0;
+    sb_gc_enter_safe();
+    for (int done = 0; done < count && !failure;) {
+        ssize_t put = write(open_fd, buffer + done, (size_t)(count - done));
+        if (put >= 0) {
+            done += (int)put;
+        } else if (errno != EINTR) {
+            failure = errno;
+        }
+    }
+    sb_gc_leave_safe();
+    if (failure) {
+        errno = failure;
+        throw_errno();
+    }
+}
+
+// `append` needs nothing here: the file is open with O_APPEND.
+void spacebound_fd_write(int32_t *fd, void *bytes, int from, int count, int append) {
+    (void)append;
+    if (!fd_check_range(bytes, from, count) || count == 0 || !fd_is_open(fd)) {
+        return;
+    }
+    unsigned char small[8192];
+    unsigned char *buffer = fd_buffer(count, small, sizeof(small));
+    if (!buffer) {
+        return;
+    }
+    int32_t *slots = (int32_t *)ARRAY_DATA(bytes) + from;
+    for (int i = 0; i < count; i++) {
+        buffer[i] = (unsigned char)slots[i];
+    }
+    fd_write_all(fd, buffer, count);
+    if (buffer != small) {
+        free(buffer);
+    }
+}
+
+void spacebound_fd_write_byte(int32_t *fd, int value, int append) {
+    (void)append;
+    unsigned char byte = (unsigned char)value;
+    if (fd_is_open(fd)) {
+        fd_write_all(fd, &byte, 1);
+    }
+}
+
+long long spacebound_fd_length(int32_t *fd) {
+    struct stat st;
+    if (!fd_is_open(fd)) {
+        return 0;
+    }
+    if (fstat(*fd, &st) < 0) {
+        throw_errno();
+        return 0;
+    }
+    return st.st_size;
+}
+
+static long long fd_seek(int32_t *fd, long long by, int whence) {
+    if (!fd_is_open(fd)) {
+        return 0;
+    }
+    off_t at = lseek(*fd, (off_t)by, whence);
+    if (at < 0) {
+        throw_errno();
+        return 0;
+    }
+    return at;
+}
+
+long long spacebound_fd_position(int32_t *fd) {
+    return fd_seek(fd, 0, SEEK_CUR);
+}
+
+long long spacebound_fd_skip(int32_t *fd, long long count) {
+    long long before = fd_seek(fd, 0, SEEK_CUR);
+    if (spacebound_pending) {
+        return 0;
+    }
+    long long after = fd_seek(fd, count, SEEK_CUR);
+    return spacebound_pending ? 0 : after - before;
+}
+
+int spacebound_fd_available(int32_t *fd) {
+    if (!fd_is_open(fd)) {
+        return 0;
+    }
+    struct stat st;
+    long long left = 0;
+    if (fstat(*fd, &st) == 0 && S_ISREG(st.st_mode)) {
+        off_t at = lseek(*fd, 0, SEEK_CUR);
+        left = at < 0 ? 0 : (long long)st.st_size - at;
+    } else {
+        int waiting = 0;
+        if (ioctl(*fd, FIONREAD, &waiting) == 0) {
+            left = waiting;
+        }
+    }
+    return left < 0 ? 0 : left > INT32_MAX ? INT32_MAX : (int)left;
+}
+
+void spacebound_fd_sync(int32_t *fd) {
+    sb_gc_enter_safe();
+    int failed = fsync(*fd) < 0;
+    sb_gc_leave_safe();
+    if (failed) {
+        spacebound_throw_builtin("java/io/IOException", "sync failed");
+    }
+}
+
+// A runtime File cannot hold a path with a NUL.
+int spacebound_file_is_invalid(void *file) {
+    (void)file;
+    return 0;
+}
+
+// JavaLangAccess, whose object is null.
+
+int spacebound_decode_ascii(void *access, void *bytes, int from, void *chars, int to, int count) {
+    (void)access;
+    int32_t *in = (int32_t *)ARRAY_DATA(bytes) + from;
+    int32_t *out = (int32_t *)ARRAY_DATA(chars) + to;
+    int i = 0;
+    for (; i < count && in[i] >= 0; i++) {
+        out[i] = in[i];
+    }
+    return i;
+}
+
+int spacebound_encode_ascii(void *access, void *chars, int from, void *bytes, int to, int count) {
+    (void)access;
+    int32_t *in = (int32_t *)ARRAY_DATA(chars) + from;
+    int32_t *out = (int32_t *)ARRAY_DATA(bytes) + to;
+    int i = 0;
+    for (; i < count && in[i] < 0x80; i++) {
+        out[i] = in[i];
+    }
+    return i;
+}
+
+void spacebound_inflate_bytes(void *access, void *bytes, int from, void *chars, int to, int count) {
+    (void)access;
+    int32_t *in = (int32_t *)ARRAY_DATA(bytes) + from;
+    int32_t *out = (int32_t *)ARRAY_DATA(chars) + to;
+    for (int i = 0; i < count; i++) {
+        out[i] = in[i] & 0xff;
+    }
+}
+
+// ScopedMemoryAccess on byte[] and char[], for heap buffers. Offsets count
+// bytes as on the JVM, from the base that Unsafe.arrayBaseOffset gives here.
+// Elements are 32 bits wide in this object model.
+
+static int32_t *memory_slot(void *array, long long offset, int *width) {
+    if (!array) {
+        fprintf(stderr, "spacebound: memory outside the heap is not supported\n");
+        abort();
+    }
+    const char *name = (*(spacebound_class_t **)array)->name;
+    *width = strcmp(name, "[B") == 0 ? 1 : strcmp(name, "[C") == 0 ? 2 : 0;
+    if (!*width) {
+        fprintf(stderr, "spacebound: buffer access to %s is not supported\n", name);
+        abort();
+    }
+    return (int32_t *)ARRAY_DATA(array) + (offset - (long long)sizeof(array_header_t)) / *width;
+}
+
+void spacebound_memory_copy(void *access, void *from_session, void *to_session, void *from, long long from_offset,
+    void *to, long long to_offset, long long bytes) {
+    (void)access;
+    (void)from_session;
+    (void)to_session;
+    int from_width;
+    int to_width;
+    int32_t *in = memory_slot(from, from_offset, &from_width);
+    int32_t *out = memory_slot(to, to_offset, &to_width);
+    if (from_width != to_width) {
+        fprintf(stderr, "spacebound: copying between byte and char buffers is not supported\n");
+        abort();
+    }
+    memmove(out, in, (size_t)(bytes / from_width) * sizeof(int32_t));
+}
+
+// "No mismatch in the first elements, `length` still to check": the caller
+// then compares them one by one.
+int spacebound_memory_mismatch(void *access, void *a_session, void *b_session, void *a, long long a_offset,
+    void *b, long long b_offset, int length, int log2_scale) {
+    (void)access;
+    (void)a_session;
+    (void)b_session;
+    (void)a;
+    (void)a_offset;
+    (void)b;
+    (void)b_offset;
+    (void)log2_scale;
+    return ~length;
+}
+
+static uint64_t memory_get(void *array, long long offset, int big_endian, int bytes) {
+    int width;
+    int32_t *in = memory_slot(array, offset, &width);
+    uint64_t value = 0;
+    for (int i = 0; i < bytes; i++) {
+        value = value << 8 | (uint8_t)in[big_endian ? i : bytes - 1 - i];
+    }
+    return value;
+}
+
+static void memory_put(void *array, long long offset, uint64_t value, int big_endian, int bytes) {
+    int width;
+    int32_t *out = memory_slot(array, offset, &width);
+    for (int i = 0; i < bytes; i++) {
+        out[big_endian ? bytes - 1 - i : i] = (int8_t)(value >> (8 * i));
+    }
+}
+
+int spacebound_memory_get_short(void *access, void *session, void *array, long long offset, int big_endian) {
+    (void)access;
+    (void)session;
+    return (int16_t)memory_get(array, offset, big_endian, 2);
+}
+
+int spacebound_memory_get_char(void *access, void *session, void *array, long long offset, int big_endian) {
+    (void)access;
+    (void)session;
+    return (uint16_t)memory_get(array, offset, big_endian, 2);
+}
+
+int spacebound_memory_get_int(void *access, void *session, void *array, long long offset, int big_endian) {
+    (void)access;
+    (void)session;
+    return (int32_t)memory_get(array, offset, big_endian, 4);
+}
+
+long long spacebound_memory_get_long(
+    void *access, void *session, void *array, long long offset, int big_endian) {
+    (void)access;
+    (void)session;
+    return (long long)memory_get(array, offset, big_endian, 8);
+}
+
+void spacebound_memory_put_short(
+    void *access, void *session, void *array, long long offset, int value, int big_endian) {
+    (void)access;
+    (void)session;
+    memory_put(array, offset, (uint64_t)value, big_endian, 2);
+}
+
+void spacebound_memory_put_int(
+    void *access, void *session, void *array, long long offset, int value, int big_endian) {
+    (void)access;
+    (void)session;
+    memory_put(array, offset, (uint64_t)value, big_endian, 4);
+}
+
+void spacebound_memory_put_long(
+    void *access, void *session, void *array, long long offset, long long value, int big_endian) {
+    (void)access;
+    (void)session;
+    memory_put(array, offset, (uint64_t)value, big_endian, 8);
+}
+
+// jdk.internal.util.ByteArray: big-endian numbers in a byte[].
+
+#define BYTES_OFFSET ((long long)sizeof(array_header_t))
+
+static int check_bytes(void *bytes, int index, int width) {
+    if (!bytes) {
+        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
+        return 0;
+    }
+    int length = ((array_header_t *)bytes)->length;
+    if (index < 0 || index > length - width) {
+        char text[96];
+        snprintf(text, sizeof(text), "Index %d out of bounds for length %d", index, length - width + 1);
+        spacebound_throw_builtin("java/lang/IndexOutOfBoundsException", text);
+        return 0;
+    }
+    return 1;
+}
+
+int spacebound_bytes_get_short(void *bytes, int index) {
+    return check_bytes(bytes, index, 2) ? (int16_t)memory_get(bytes, BYTES_OFFSET + index, 1, 2) : 0;
+}
+
+int spacebound_bytes_get_char(void *bytes, int index) {
+    return check_bytes(bytes, index, 2) ? (uint16_t)memory_get(bytes, BYTES_OFFSET + index, 1, 2) : 0;
+}
+
+int spacebound_bytes_get_int(void *bytes, int index) {
+    return check_bytes(bytes, index, 4) ? (int32_t)memory_get(bytes, BYTES_OFFSET + index, 1, 4) : 0;
+}
+
+long long spacebound_bytes_get_long(void *bytes, int index) {
+    return check_bytes(bytes, index, 8) ? (long long)memory_get(bytes, BYTES_OFFSET + index, 1, 8) : 0;
+}
+
+static void bytes_put(void *bytes, int index, uint64_t value, int width) {
+    if (check_bytes(bytes, index, width)) {
+        memory_put(bytes, BYTES_OFFSET + index, value, 1, width);
+    }
+}
+
+void spacebound_bytes_put_short(void *bytes, int index, int value) {
+    bytes_put(bytes, index, (uint64_t)value, 2);
+}
+
+void spacebound_bytes_put_int(void *bytes, int index, int value) {
+    bytes_put(bytes, index, (uint64_t)value, 4);
+}
+
+void spacebound_bytes_put_long(void *bytes, int index, long long value) {
+    bytes_put(bytes, index, (uint64_t)value, 8);
+}
+
+void spacebound_bytes_put_float(void *bytes, int index, int bits) {
+    bytes_put(bytes, index, (uint64_t)canonical_float_bits(bits), 4);
+}
+
+void spacebound_bytes_put_double(void *bytes, int index, long long bits) {
+    bytes_put(bytes, index, (uint64_t)canonical_double_bits(bits), 8);
+}
+
+int spacebound_fd_is_append(void *access, void *descriptor) {
+    (void)access;
+    (void)descriptor;
+    return 0;
+}
+
+void *spacebound_file_encoding(void) {
+    return string_of("UTF-8");
+}
+
+// Date.toString() of now, which Properties.store writes as a comment.
+void *spacebound_formatted_timestamp(void) {
+    static const char *const days[] = {"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"};
+    static const char *const months[] = {
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
+    time_t now = time(NULL);
+    struct tm at;
+    localtime_r(&now, &at);
+    char zone[32];
+    if (strftime(zone, sizeof(zone), "%Z", &at) == 0) {
+        zone[0] = '\0';
+    }
+    char text[128];
+    snprintf(text, sizeof(text), "%s %s %02d %02d:%02d:%02d %s %d", days[at.tm_wday], months[at.tm_mon],
+        at.tm_mday, at.tm_hour, at.tm_min, at.tm_sec, zone, at.tm_year + 1900);
+    return string_of(text);
+}
+
+void spacebound_store_fence(void *access) {
+    (void)access;
+    atomic_thread_fence(memory_order_release);
+}
+
+int spacebound_character_is_high_surrogate(int c) {
+    return c >= 0xd800 && c <= 0xdbff;
+}
+
+int spacebound_character_is_low_surrogate(int c) {
+    return c >= 0xdc00 && c <= 0xdfff;
+}
+
+int spacebound_character_to_code_point(int high, int low) {
+    return (high << 10) + low + (0x10000 - (0xd800 << 10) - 0xdc00);
+}
+
+int spacebound_character_high_surrogate(int cp) {
+    return (uint16_t)(((uint32_t)cp >> 10) + (0xd800 - (0x10000 >> 10)));
+}
+
+int spacebound_character_low_surrogate(int cp) {
+    return (cp & 0x3ff) + 0xdc00;
+}
+
+int spacebound_byte_compare(int a, int b) {
+    return a - b;
+}
+
+void *spacebound_string_new_empty(void) {
+    return string_alloc(0);
+}
+
+void *spacebound_string_new_copy(void *text) {
+    if (!text) {
+        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
         return NULL;
     }
-    size_t n = strlen(b->line);
-    if (n && b->line[n - 1] == '\n') {
-        b->line[n - 1] = '\0';
-        n--;
+    string_t *copy = string_alloc(((string_t *)text)->len);
+    memcpy(copy->data, ((string_t *)text)->data, (size_t)copy->len);
+    return copy;
+}
+
+void *spacebound_string_new_from_builder(void *builder) {
+    if (!builder) {
+        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
+        return NULL;
     }
-    return spacebound_new_string(b->line, (int)n);
+    return spacebound_string_new_copy(spacebound_sb_tostring(builder));
 }
 
 void *spacebound_path_new(void) {
@@ -7913,25 +8458,6 @@ void *spacebound_path_read_all_bytes(void *path) {
 
 int spacebound_path_delete(void *path) {
     return spacebound_file_delete(path);
-}
-
-static spacebound_class_t spacebound_Charset_class = {CLASS_HEADER, "java/nio/charset/Charset", &spacebound_Object_class, NULL, 0};
-static spacebound_class_t *utf8_singleton;
-
-static void *utf8_charset_obj;
-
-void *spacebound_utf8_charset(void) {
-    if (!utf8_charset_obj) {
-        utf8_charset_obj = alloc_immortal(8);
-        *(spacebound_class_t **)utf8_charset_obj = &spacebound_Charset_class;
-        register_builtin(&spacebound_Charset_class);
-    }
-    return utf8_charset_obj;
-}
-
-void *spacebound_utf8_charset_name(void *recv) {
-    (void)recv;
-    return spacebound_new_string("UTF-8", 5);
 }
 
 typedef struct {
@@ -8326,18 +8852,6 @@ void *spacebound_socket_input_stream(void *sock) {
     return o;
 }
 
-void *spacebound_output_stream_new(void) {
-    void *o = spacebound_alloc(16);
-    *(spacebound_class_t **)o = &spacebound_OutputStream_class;
-    return o;
-}
-
-void *spacebound_input_stream_new(void) {
-    void *o = spacebound_alloc(16);
-    *(spacebound_class_t **)o = &spacebound_InputStream_class;
-    return o;
-}
-
 void spacebound_output_stream_write(void *out, int b) {
     void *sock = ((void **)((uint8_t *)out + 8))[0];
     spacebound_socket_obj_t *s = sock;
@@ -8360,6 +8874,41 @@ int spacebound_input_stream_read(void *in) {
     ssize_t got = recv(s->client_fd, &ch, 1, 0);
     sb_gc_leave_safe();
     return got == 1 ? (int)ch : -1;
+}
+
+// `close` through a type such as Closeable. Closing a stream of a socket
+// closes the socket.
+void spacebound_builtin_close(void *obj) {
+    spacebound_class_t *cls = *(spacebound_class_t **)obj;
+    if (cls == &spacebound_InputStream_class || cls == &spacebound_OutputStream_class) {
+        obj = ((void **)obj)[1];
+    } else if (cls != &spacebound_Socket_class && cls != &spacebound_ServerSocket_class) {
+        spacebound_trap_builtin_call(obj, "java/io/Closeable.close");
+    }
+    spacebound_socket_close(obj);
+}
+
+void spacebound_builtin_flush(void *obj) {
+    if (*(spacebound_class_t **)obj != &spacebound_OutputStream_class) {
+        spacebound_trap_builtin_call(obj, "java/io/Flushable.flush");
+    }
+}
+
+static void *stream_of_kind(void *obj, spacebound_class_t *want, const char *method) {
+    if (*(spacebound_class_t **)obj != want) {
+        spacebound_trap_builtin_call(obj, method);
+    }
+    return obj;
+}
+
+int spacebound_builtin_read(void *obj) {
+    return spacebound_input_stream_read(
+        stream_of_kind(obj, &spacebound_InputStream_class, "java/io/InputStream.read"));
+}
+
+void spacebound_builtin_write(void *obj, int value) {
+    spacebound_output_stream_write(
+        stream_of_kind(obj, &spacebound_OutputStream_class, "java/io/OutputStream.write"), value);
 }
 
 static spacebound_class_t spacebound_InetSocketAddress_class = {
@@ -8644,6 +9193,7 @@ static int builtin_class_modifiers(const char *name) {
         {"java/lang/StackWalker$Option", 0x4019},
         {"java/lang/String", 0x11},
         {"java/lang/StringBuilder", 0x11},
+        {"java/lang/StringBuffer", 0x11},
         {"java/lang/StringIndexOutOfBoundsException", 0x1},
         {"java/lang/Thread", 0x1},
         {"java/lang/Throwable", 0x1},
@@ -15279,7 +15829,7 @@ int spacebound_string_content_equals(void *sv, void *other) {
     }
     void *text = other;
     spacebound_class_t *meta = *(spacebound_class_t **)other;
-    if (meta == &spacebound_StringBuilder_class) {
+    if (spacebound_is_builder_class(meta)) {
         text = spacebound_sb_tostring(other);
     } else if (meta != &spacebound_String_class) {
         text = spacebound_cs_tostring(other);
@@ -19830,19 +20380,11 @@ static void bytes_add(unsigned char **buf, int *len, int *cap, int b) {
     (*buf)[(*len)++] = (unsigned char)b;
 }
 
-void *spacebound_string_get_bytes_charset(void *sv, void *charset) {
-    if (!sv) {
-        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
-        return NULL;
-    }
-    if (!charset) {
-        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
-        return NULL;
-    }
-    string_t *cs = charset;
+// 1 UTF-8, 2 ISO-8859-1, 3 US-ASCII, 4 UTF-16, 5 UTF-16BE, 6 UTF-16LE, 0 other.
+static int charset_kind(string_t *cs) {
     int cn = 0;
     uint16_t *cu = utf16_units(cs->data, cs->len, &cn);
-    int kind = 0; // 1 utf8, 2 latin1, 3 ascii, 4 utf16, 5 be, 6 le
+    int kind = 0;
     if (charset_eq(cu, cn, "utf-8") || charset_eq(cu, cn, "utf8")) {
         kind = 1;
     } else if (charset_eq(cu, cn, "iso-8859-1") || charset_eq(cu, cn, "iso8859-1")
@@ -19861,6 +20403,20 @@ void *spacebound_string_get_bytes_charset(void *sv, void *charset) {
         kind = 6;
     }
     free(cu);
+    return kind;
+}
+
+void *spacebound_string_get_bytes_charset(void *sv, void *charset) {
+    if (!sv) {
+        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
+        return NULL;
+    }
+    if (!charset) {
+        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
+        return NULL;
+    }
+    string_t *cs = charset;
+    int kind = charset_kind(cs);
     if (!kind) {
         spacebound_throw_builtin("java/io/UnsupportedEncodingException", cs->data);
         return NULL;
@@ -19932,6 +20488,23 @@ void *spacebound_string_get_bytes_charset(void *sv, void *charset) {
     return array;
 }
 
+// The charsets the runtime converts itself, by the class of their object.
+static const char *charset_object_name(void *charset) {
+    static const char *const names[][2] = {
+        {"sun/nio/cs/UTF_8", "UTF-8"}, {"sun/nio/cs/ISO_8859_1", "ISO-8859-1"},
+        {"sun/nio/cs/US_ASCII", "US-ASCII"}, {"sun/nio/cs/UTF_16", "UTF-16"},
+        {"sun/nio/cs/UTF_16BE", "UTF-16BE"}, {"sun/nio/cs/UTF_16LE", "UTF-16LE"},
+    };
+    const char *cls = (*(spacebound_class_t **)charset)->name;
+    for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
+        if (strcmp(cls, names[i][0]) == 0) {
+            return names[i][1];
+        }
+    }
+    fprintf(stderr, "spacebound: String conversion with charset %s is not supported\n", cls);
+    abort();
+}
+
 void *spacebound_string_get_bytes_cs(void *sv, void *charset) {
     if (!sv) {
         spacebound_throw_builtin(
@@ -19943,7 +20516,192 @@ void *spacebound_string_get_bytes_cs(void *sv, void *charset) {
         spacebound_throw_builtin("java/lang/NullPointerException", NULL);
         return NULL;
     }
-    return spacebound_string_get_bytes_charset(sv, spacebound_utf8_charset_name(charset));
+    const char *name = charset_object_name(charset);
+    return spacebound_string_get_bytes_charset(sv, string_of(name));
+}
+
+typedef struct {
+    unsigned char *data;
+    int len;
+    int cap;
+} decoded_t;
+
+static void decoded_put(decoded_t *out, const char *text, int n) {
+    for (int i = 0; i < n; i++) {
+        bytes_add(&out->data, &out->len, &out->cap, (unsigned char)text[i]);
+    }
+}
+
+static void append_replacement(decoded_t *out) {
+    decoded_put(out, "\xef\xbf\xbd", 3);
+}
+
+// Length of the well-formed UTF-8 sequence at `p`, or minus the number of
+// bytes that one U+FFFD replaces, as the JDK's decoder counts them.
+static int utf8_sequence(const unsigned char *p, int left) {
+    int b1 = p[0];
+    if (b1 < 0x80) {
+        return 1;
+    }
+    if (b1 >= 0xc2 && b1 <= 0xdf) {
+        return left >= 2 && (p[1] & 0xc0) == 0x80 ? 2 : -1;
+    }
+    if (b1 >= 0xe0 && b1 <= 0xef) {
+        int low = b1 == 0xe0 ? 0xa0 : 0x80;
+        if (left < 2 || p[1] < low || p[1] > 0xbf) {
+            return -1;
+        }
+        if (left < 3 || (p[2] & 0xc0) != 0x80) {
+            return -2;
+        }
+        // An encoded surrogate is replaced as a whole.
+        return b1 == 0xed && p[1] > 0x9f ? -3 : 3;
+    }
+    if (b1 >= 0xf0 && b1 <= 0xf4) {
+        int low = b1 == 0xf0 ? 0x90 : 0x80;
+        int high = b1 == 0xf4 ? 0x8f : 0xbf;
+        if (left < 2 || p[1] < low || p[1] > high) {
+            return -1;
+        }
+        if (left < 3 || (p[2] & 0xc0) != 0x80) {
+            return -2;
+        }
+        return left >= 4 && (p[3] & 0xc0) == 0x80 ? 4 : -3;
+    }
+    return -1;
+}
+
+static void *decode_bytes(void *bytes, int from, int count, int kind) {
+    if (!bytes) {
+        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
+        return NULL;
+    }
+    int length = ((array_header_t *)bytes)->length;
+    if (from < 0 || count < 0 || from > length - count) {
+        char text[96];
+        snprintf(text, sizeof(text), "Range [%d, %d + %d) out of bounds for length %d", from, from, count, length);
+        spacebound_throw_builtin("java/lang/StringIndexOutOfBoundsException", text);
+        return NULL;
+    }
+    int32_t *slots = (int32_t *)ARRAY_DATA(bytes) + from;
+    unsigned char *in = malloc((size_t)count + 1);
+    if (!in) {
+        fprintf(stderr, "spacebound: out of memory\n");
+        exit(1);
+    }
+    for (int i = 0; i < count; i++) {
+        in[i] = (unsigned char)slots[i];
+    }
+    decoded_t out = {0};
+    if (kind == 1) {
+        for (int i = 0; i < count;) {
+            int n = utf8_sequence(in + i, count - i);
+            if (n > 0) {
+                decoded_put(&out, (const char *)in + i, n);
+                i += n;
+            } else {
+                append_replacement(&out);
+                i -= n;
+            }
+        }
+    } else if (kind <= 3) {
+        for (int i = 0; i < count; i++) {
+            char tmp[4];
+            if (kind == 3 && in[i] > 0x7f) {
+                append_replacement(&out);
+            } else {
+                decoded_put(&out, tmp, encode_code_point(in[i], tmp));
+            }
+        }
+    } else {
+        int i = 0;
+        int little = kind == 6;
+        if (kind == 4 && count >= 2) {
+            int mark = in[0] << 8 | in[1];
+            if (mark == 0xfeff || mark == 0xfffe) {
+                little = mark == 0xfffe;
+                i = 2;
+            }
+        }
+        while (i + 1 < count) {
+            uint32_t unit = little ? in[i] | in[i + 1] << 8 : in[i] << 8 | in[i + 1];
+            i += 2;
+            if (unit >= 0xd800 && unit <= 0xdbff) {
+                if (i + 1 >= count) {
+                    // A high surrogate and what follows it are one error.
+                    append_replacement(&out);
+                    i = count;
+                    break;
+                }
+                uint32_t low = little ? in[i] | in[i + 1] << 8 : in[i] << 8 | in[i + 1];
+                i += 2;
+                if (low < 0xdc00 || low > 0xdfff) {
+                    append_replacement(&out);
+                    // The JDK reports a length of 4: both units are replaced.
+                    continue;
+                }
+                unit = 0x10000 + ((unit - 0xd800) << 10) + (low - 0xdc00);
+            } else if (unit >= 0xdc00 && unit <= 0xdfff) {
+                append_replacement(&out);
+                continue;
+            }
+            char tmp[4];
+            decoded_put(&out, tmp, encode_code_point(unit, tmp));
+        }
+        if (i < count) {
+            append_replacement(&out);
+        }
+    }
+    free(in);
+    string_t *result = string_alloc(out.len);
+    if (out.len) {
+        memcpy(result->data, out.data, (size_t)out.len);
+    }
+    free(out.data);
+    return result;
+}
+
+void *spacebound_string_decode(void *bytes) {
+    return decode_bytes(bytes, 0, bytes ? ((array_header_t *)bytes)->length : 0, 1);
+}
+
+void *spacebound_string_decode_range(void *bytes, int from, int count) {
+    return decode_bytes(bytes, from, count, 1);
+}
+
+void *spacebound_string_decode_cs(void *bytes, void *charset) {
+    if (!charset) {
+        spacebound_throw_builtin("java/lang/NullPointerException", "charset");
+        return NULL;
+    }
+    return decode_bytes(bytes, 0, bytes ? ((array_header_t *)bytes)->length : 0,
+        charset_kind(string_of(charset_object_name(charset))));
+}
+
+void *spacebound_string_decode_range_cs(void *bytes, int from, int count, void *charset) {
+    if (!charset) {
+        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
+        return NULL;
+    }
+    return decode_bytes(bytes, from, count, charset_kind(string_of(charset_object_name(charset))));
+}
+
+void *spacebound_string_decode_range_named(void *bytes, int from, int count, void *name) {
+    if (!name) {
+        spacebound_throw_builtin("java/lang/NullPointerException", "charsetName");
+        return NULL;
+    }
+    int kind = charset_kind(name);
+    if (!kind) {
+        spacebound_throw_builtin("java/io/UnsupportedEncodingException", ((string_t *)name)->data);
+        return NULL;
+    }
+    return decode_bytes(bytes, from, count, kind);
+}
+
+void *spacebound_string_decode_named(void *bytes, void *name) {
+    return spacebound_string_decode_range_named(
+        bytes, 0, bytes ? ((array_header_t *)bytes)->length : 0, name);
 }
 
 static int rx_compile(void *regex, rx_parse *ps, rx_node **root, uint16_t **units_out, int *n_out) {
@@ -21516,7 +22274,7 @@ static int natural_compare(void *left, void *right, const char *who) {
         return spacebound_boolean_compare(spacebound_boolean_boolean_value(left),
                                           spacebound_boolean_boolean_value(right));
     }
-    if (meta == &spacebound_StringBuilder_class) {
+    if (spacebound_is_builder_class(meta)) {
         if (!right) {
             throw_field_npe("value", "another");
             return 0;
@@ -21603,9 +22361,46 @@ int spacebound_builtin_compare_to(void *recv, void *other) {
     return natural_compare(recv, other, "this");
 }
 
+static void check_text_receiver(void *recv, const char *method) {
+    spacebound_class_t *meta = *(spacebound_class_t **)recv;
+    if (meta != &spacebound_String_class && !spacebound_is_builder_class(meta)) {
+        spacebound_trap_builtin_call(recv, method);
+    }
+}
+
+int spacebound_builtin_length(void *recv) {
+    check_text_receiver(recv, "java/lang/CharSequence.length");
+    return spacebound_cs_length(recv);
+}
+
+int spacebound_builtin_char_at(void *recv, int index) {
+    check_text_receiver(recv, "java/lang/CharSequence.charAt");
+    return spacebound_cs_charat(recv, index);
+}
+
+void *spacebound_builtin_sub_sequence(void *recv, int start, int end) {
+    check_text_receiver(recv, "java/lang/CharSequence.subSequence");
+    return spacebound_cs_subsequence(recv, start, end);
+}
+
+void *spacebound_builtin_append(void *recv, void *cs) {
+    spacebound_sb_append_charsequence(recv, cs);
+    return recv;
+}
+
+void *spacebound_builtin_append_range(void *recv, void *cs, int start, int end) {
+    spacebound_sb_append_subsequence(recv, cs, start, end);
+    return recv;
+}
+
+void *spacebound_builtin_append_char(void *recv, int ch) {
+    spacebound_sb_append_appendable_char(recv, ch);
+    return recv;
+}
+
 int spacebound_builtin_is_empty(void *recv) {
     spacebound_class_t *meta = *(spacebound_class_t **)recv;
-    if (meta != &spacebound_String_class && meta != &spacebound_StringBuilder_class) {
+    if (meta != &spacebound_String_class && !spacebound_is_builder_class(meta)) {
         spacebound_trap_builtin_call(recv, "isEmpty");
     }
     return spacebound_cs_length(recv) == 0;
@@ -23295,6 +24090,8 @@ static void sb_gc_mark_roots(void) {
         sb_gc_mark((uintptr_t)sysprop_entries[i].value);
     }
     sb_gc_mark((uintptr_t)spacebound_main_thread.context_class_loader);
+    sb_gc_mark((uintptr_t)spacebound_main_thread.locals[0]);
+    sb_gc_mark((uintptr_t)spacebound_main_thread.locals[1]);
     // An owned or contended monitor keeps its object, so that the exit
     // finds the same monitor again.
     for (size_t i = 0; i < monitor_buckets; i++) {
@@ -23409,7 +24206,7 @@ static void sb_gc_clear_weak(void) {
 
 static void sb_gc_release(void *obj) {
     spacebound_class_t *cls = *(spacebound_class_t **)obj;
-    if (cls == &spacebound_StringBuilder_class) {
+    if (spacebound_is_builder_class(cls)) {
         free(((sb_t *)obj)->buf);
     } else if (cls == &spacebound_Thread_class) {
         spacebound_thread_obj_t *t = obj;
@@ -23421,16 +24218,6 @@ static void sb_gc_release(void *obj) {
         free((void *)t->name);
     } else if (cls == &spacebound_DynamicProxy_class) {
         free(((spacebound_dynamic_proxy_t *)obj)->ifaces);
-    } else if (cls == &spacebound_FileWriter_class) {
-        FILE *fp = ((spacebound_file_writer_t *)obj)->fp;
-        if (fp) {
-            fclose(fp);
-        }
-    } else if (cls == &spacebound_FileReader_class) {
-        FILE *fp = ((spacebound_file_reader_t *)obj)->fp;
-        if (fp) {
-            fclose(fp);
-        }
     } else if (cls == &spacebound_ServerSocket_class || cls == &spacebound_Socket_class) {
         spacebound_socket_close(obj);
     }
