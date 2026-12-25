@@ -125,8 +125,22 @@ public func computeReachability(
     // Override matching in both directions without quadratic scans:
     // `children` maps a loaded class/interface to its direct reachable
     // children; `sitesByRoot` maps a receiver root to its call sites.
-    var children: [String: Set<String>] = [:]
-    var sitesByRoot: [String: Set<VirtualSite>] = [:]
+    // What is found depends on the order of the search in places. These keep
+    // the order of discovery, because a `Set` has another one in every run,
+    // and a rebuild would then compile other methods than the build before.
+    var children: [String: [String]] = [:]
+    var sitesByRoot: [String: [VirtualSite]] = [:]
+    var knownSites = Set<VirtualSite>()
+    var classOrder: [String] = []
+
+    /// The sites that `enqueue` compared with a class: the first `counts` of
+    /// each of `roots`, when `loadedClasses` were loaded.
+    struct MatchedSites {
+        var loadedClasses: Int
+        var roots: [String]
+        var counts: [Int]
+    }
+    var matchedSites: [String: MatchedSites] = [:]
 
     /// Whether the program asks for packages, whose annotations are on a
     /// class named `package-info`.
@@ -172,6 +186,7 @@ public func computeReachability(
         ensureLoaded(name)
         if hierarchy.isLoaded(name) {
             if result.classes.insert(name).inserted {
+                classOrder.append(name)
                 if usesPackages { notePackage(of: name) }
                 if readsAnnotations { annotated.append(name) }
                 if readsMemberClasses { noteMemberClasses(of: name) }
@@ -180,11 +195,11 @@ public func computeReachability(
                 // SortedMap, SequencedMap, and Map. A missing middle class
                 // makes that lookup fail even though Map declares clear.
                 if let superName = hierarchy.superclassName(of: name) {
-                    children[superName, default: []].insert(name)
+                    children[superName, default: []].append(name)
                     noteClass(superName)
                 }
                 for interface in hierarchy.directInterfaces(of: name) {
-                    children[interface, default: []].insert(name)
+                    children[interface, default: []].append(name)
                     noteClass(interface)
                 }
                 if let cf = hierarchy.classes[name],
@@ -306,24 +321,33 @@ public func computeReachability(
         queue.append(ref)
         // A newly reachable class may override a recorded virtual site:
         // walk its ancestors and match their sites against this class.
-        for ancestor in ancestors(of: ref.className, in: hierarchy) {
-            for site in sitesByRoot[ancestor] ?? [] {
-                checkSite(
-                    site, in: ref.className, hierarchy: hierarchy,
-                    result: &result, queue: &queue)
-            }
-        }
         // Every loaded class is an Object descendant, but the ancestor
         // walk stops at the first unloaded superclass (records under
         // `java/lang/Record`, enums under `java/lang/Enum`), and the
         // child walk below cannot cross those gaps either. Match
         // Object-rooted sites (a receiver typed `Object` really can reach
         // any loaded override) against every newly reachable class.
-        for site in sitesByRoot["java/lang/Object"] ?? [] {
-            checkSite(
-                site, in: ref.className, hierarchy: hierarchy,
-                result: &result, queue: &queue)
+        //
+        // The answers only change when a class is loaded, so until then the
+        // next method of this class has only the sites recorded since.
+        var matched: MatchedSites
+        if let last = matchedSites[ref.className], last.loadedClasses == hierarchy.classes.count {
+            matched = last
+        } else {
+            let roots = ancestors(of: ref.className, in: hierarchy) + ["java/lang/Object"]
+            matched = MatchedSites(
+                loadedClasses: hierarchy.classes.count, roots: roots, counts: Array(repeating: 0, count: roots.count))
         }
+        for (index, root) in matched.roots.enumerated() {
+            guard let sites = sitesByRoot[root], sites.count > matched.counts[index] else { continue }
+            for site in sites[matched.counts[index]...] {
+                checkSite(
+                    site, in: ref.className, hierarchy: hierarchy,
+                    result: &result, queue: &queue)
+            }
+            matched.counts[index] = sites.count
+        }
+        matchedSites[ref.className] = matched
     }
 
     /// Enqueue the method a metafactory closure calls. Virtual and
@@ -361,8 +385,8 @@ public func computeReachability(
     }
 
     func recordSite(_ site: VirtualSite) {
-        let isNew = sitesByRoot[site.receiverRoot, default: []].insert(site).inserted
-        guard isNew else { return }
+        guard knownSites.insert(site).inserted else { return }
+        sitesByRoot[site.receiverRoot, default: []].append(site)
         // A newly recorded site may match an already reachable subclass:
         // walk the receiver's reachable descendants.
         var seen = Set<String>([site.receiverRoot])
@@ -381,7 +405,7 @@ public func computeReachability(
         // middles (`Record`, `Enum`). Match the already-noted classes
         // directly (snapshot: matching enqueues, which notes more).
         if site.receiverRoot == "java/lang/Object" {
-            for className in Array(result.classes) {
+            for className in classOrder {
                 checkSite(
                     site, in: className, hierarchy: hierarchy,
                     result: &result, queue: &queue)
@@ -397,11 +421,11 @@ public func computeReachability(
         { result.findsResources = true }
         if owner == "java/lang/Class", name == "getPackage", !usesPackages {
             usesPackages = true
-            for name in result.classes { notePackage(of: name) }
+            for name in classOrder { notePackage(of: name) }
         }
         if owner == "java/lang/Class", name == "getDeclaredClasses", !readsMemberClasses {
             readsMemberClasses = true
-            for name in result.classes { noteMemberClasses(of: name) }
+            for name in classOrder { noteMemberClasses(of: name) }
         }
         if owner == "java/lang/Class", name == "getInterfaces", !readsInterfaces {
             readsInterfaces = true
@@ -409,7 +433,7 @@ public func computeReachability(
         }
         if AnnotationReflection.reads(owner: owner, name: name), !readsAnnotations {
             readsAnnotations = true
-            annotated = Array(result.classes)
+            annotated = classOrder
         }
         if caller != nil, GenericReflection.reads(owner: owner, name: name), !result.readsGenerics {
             result.readsGenerics = true
@@ -1053,7 +1077,7 @@ private func ancestors(of name: String, in hierarchy: ClassHierarchy) -> [String
             break
         }
     }
-    out += hierarchy.allInterfaces(of: name)
+    out += hierarchy.orderedInterfaces(of: name)
     return out
 }
 

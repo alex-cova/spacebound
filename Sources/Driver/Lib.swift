@@ -406,11 +406,7 @@ public func runLib(_ request: LibRequest) throws {
     }
     let compiler = ObjectCompiler(
         clang: clang.path, targetTriple: report.targetTriple, optimization: request.optimization,
-        keyPrefix: [
-            Toolchain.version, String(Toolchain.runtimeABIVersion),
-            report.clangVersion, report.targetTriple,
-        ],
-        cache: objectCache)
+        keyPrefix: objectKeyPrefix(report), cache: objectCache)
     struct CompiledLibModule: Sendable {
         var className: String
         var methodCount: Int

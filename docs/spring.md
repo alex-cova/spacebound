@@ -139,7 +139,7 @@ Known limits:
 
 ## What is left
 
-On Linux x86-64 at `-O0` each of the programs builds in about 90 seconds to an executable of 67 MB. The first runs in 0.13 seconds, against 0.4 on the JVM, and the second in 0.24, against 1.05.
+On Linux x86-64 at `-O0` each of the programs builds in about 25 seconds with 4 cores to an executable of 67 MB, and in about 7 after a change to one class. The first runs in 0.13 seconds, against 0.4 on the JVM, and the second in 0.24, against 1.05.
 
 - An expression in `@Value` or `@EventListener` can call the methods of the program's classes, but not those of the JDK, such as `name.toUpperCase()`. Reflection does not find them.
 - Aspects, `@Lazy` parameters and scoped proxies on interfaces of the JDK.

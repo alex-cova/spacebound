@@ -1,0 +1,135 @@
+import Cache
+import Foundation
+
+/// What a finished build leaves in the cache directory, so that the next one
+/// can tell that there is nothing to do.
+struct BuildRecord: Codable {
+    /// `fingerprint(of:toolchain:)` of the build.
+    var fingerprint: String
+    /// `fileIdentity` of the executable.
+    var output: String
+    /// Warnings to repeat.
+    var warnings: [String]
+    /// The `--stats-json` of the build.
+    var stats: Data
+
+    static func url(cacheDir: String, output: String) -> URL {
+        URL(fileURLWithPath: cacheDir, isDirectory: true)
+            .appendingPathComponent("builds", isDirectory: true)
+            .appendingPathComponent(SHA256.hex(canonicalOutputPath(output)) + ".json")
+    }
+
+    static func load(_ url: URL) -> BuildRecord? {
+        (try? Data(contentsOf: url)).flatMap { try? JSONDecoder().decode(BuildRecord.self, from: $0) }
+    }
+
+    func save(_ url: URL) throws {
+        try FileManager.default.createDirectory(
+            at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try JSONEncoder().encode(self).write(to: url, options: .atomic)
+    }
+
+    /// The stats for a build that found everything up to date.
+    func repeatedStats(seconds: Double) throws -> Data {
+        guard var stats = try JSONSerialization.jsonObject(with: stats) as? [String: Any],
+            var cache = stats["cache"] as? [String: Any], let phases = stats["seconds"] as? [String: Any]
+        else { throw BuildError.io("cannot read the stats of the last build") }
+        cache["hits"] = (cache["hits"] as? Int ?? 0) + (cache["misses"] as? Int ?? 0)
+        cache["misses"] = 0
+        stats["cache"] = cache
+        stats["clang_invocations"] = 0
+        stats["link_skipped"] = true
+        stats["up_to_date"] = true
+        var times = phases.mapValues { _ in 0.0 }
+        times["total"] = seconds
+        stats["seconds"] = times
+        return try JSONSerialization.data(withJSONObject: stats, options: [.prettyPrinted, .sortedKeys])
+    }
+}
+
+/// Changes when a file is replaced or written to. Nil if there is none.
+func fileIdentity(_ path: String) -> String? {
+    guard let attributes = try? FileManager.default.attributesOfItem(atPath: path),
+        let size = attributes[.size] as? NSNumber, let modified = attributes[.modificationDate] as? Date
+    else { return nil }
+    let number = (attributes[.systemFileNumber] as? NSNumber)?.stringValue ?? ""
+    return "\(size) \(modified.timeIntervalSinceReferenceDate) \(number)"
+}
+
+/// Variables that change what Clang makes of the same arguments.
+let clangEnvironment: [String] = [
+    "CPATH", "C_INCLUDE_PATH", "DEVELOPER_DIR", "LIBRARY_PATH", "MACOSX_DEPLOYMENT_TARGET", "SDKROOT",
+].map { "\($0)=\(ProcessInfo.processInfo.environment[$0] ?? "")" }
+
+/// A digest of everything a build depends on: the compiler itself, the
+/// options, the toolchain, the JDK, and the contents of the inputs, the
+/// libraries and the runtime. Nil if something cannot be read, which the
+/// build then reports.
+func fingerprint(of request: BuildRequest, toolchain: ToolchainReport) -> String? {
+    guard let compiler = Bundle.main.executablePath.flatMap(fileIdentity) else { return nil }
+    var parts = [
+        compiler, Toolchain.version, String(Toolchain.runtimeABIVersion),
+        toolchain.clang.path, fileIdentity(toolchain.clang.path) ?? "", toolchain.clangVersion,
+        toolchain.targetTriple,
+        canonicalOutputPath(request.output), request.mainClass ?? "", request.inventory.rawValue,
+        String(request.defaultJDKAdmits), "\(request.reflection)", "\(request.optimization)",
+        "\(request.missingClasses)", String(request.springClasses), request.jdkHome ?? "",
+    ]
+    for list in [clangEnvironment, request.admits, request.libs, request.inputs] {
+        parts.append(String(list.count))
+        parts += list
+    }
+    if let home = request.jdkHome {
+        // The files of a JDK are large, and do not change without its version.
+        let jmods = home + "/jmods"
+        let modules = ((try? FileManager.default.contentsOfDirectory(atPath: jmods)) ?? []).sorted()
+        for file in [home + "/release", home + "/bin/java"] + modules.map({ "\(jmods)/\($0)" }) {
+            parts += [file, fileIdentity(file) ?? ""]
+        }
+    }
+    var files = [request.runtimeDir] + request.inputs
+    for lib in request.libs {
+        files.append(lib)
+        // The archive is next to its metadata, which has its digest.
+        guard let meta = try? loadLib(path: lib, target: nil) else { return nil }
+        files.append(meta.archive)
+    }
+    for path in files {
+        guard let contents = contentParts(of: path) else { return nil }
+        parts.append(String(contents.count))
+        parts += contents
+    }
+    return cacheKey(parts: parts)
+}
+
+/// Names and digests of the files at a path.
+private func contentParts(of path: String) -> [String]? {
+    func digest(_ file: String) -> String? {
+        (try? Data(contentsOf: URL(fileURLWithPath: file), options: .mappedIfSafe)).map { data in
+            var digest = SHA256.Digest()
+            data.withUnsafeBytes { digest.update($0) }
+            return digest.finalize()
+        }
+    }
+    var isDirectory: ObjCBool = false
+    guard FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory) else { return nil }
+    guard isDirectory.boolValue else { return digest(path).map { [$0] } }
+    guard let names = FileManager.default.enumerator(atPath: path)?.compactMap({ $0 as? String }) else { return nil }
+    var parts: [String] = []
+    for name in names.sorted() {
+        let file = path + "/" + name
+        var isDirectory: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: file, isDirectory: &isDirectory) else {
+            // A link to nothing. The build decides whether that matters.
+            parts += [name, "missing"]
+            continue
+        }
+        if isDirectory.boolValue {
+            parts += [name, "directory"]
+        } else {
+            guard let digest = digest(file) else { return nil }
+            parts += [name, digest]
+        }
+    }
+    return parts
+}

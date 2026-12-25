@@ -79,20 +79,26 @@ public struct ClassHierarchy: Sendable {
 
     /// Transitive closure of implemented interfaces (loaded classes only).
     public func allInterfaces(of name: String) -> Set<String> {
+        Set(orderedInterfaces(of: name))
+    }
+
+    /// `allInterfaces`, in an order that is the same in every run.
+    func orderedInterfaces(of name: String) -> [String] {
         var seen = Set<String>()
+        var order: [String] = []
         var work = directInterfaces(of: name)
         if let classFile = classes[name], let superName = classFile.superClass {
             work.append(superName)
         }
         while let next = work.popLast() {
-            if seen.contains(next) { continue }
-            seen.insert(next)
+            guard seen.insert(next).inserted else { continue }
+            order.append(next)
             work += directInterfaces(of: next)
             if let superName = classes[next]?.superClass {
                 work.append(superName)
             }
         }
-        return seen
+        return order
     }
 
     /// Whether a value of type `from` may go where `to` is expected. Like the

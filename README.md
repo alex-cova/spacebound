@@ -19,7 +19,7 @@ swift build -c release
 - **Exceptions** — `try`/`catch`/`finally`, `throw`, implicit throws (`NullPointerException`, `ArithmeticException`, …) with JVM-accurate messages and stack traces.
 - **Garbage collection** — stop-the-world mark-sweep, cycles included; see [`docs/garbage-collection.md`](docs/garbage-collection.md).
 - **Precompiled libraries** — `spacebound lib` produces a static archive plus metadata (`.sbmeta`); apps link against it without recompiling it. Libraries chain.
-- **Build cache and parallelism** — `--cache-dir` keyed on module text plus toolchain versions, up to `-j` parallel Clang jobs.
+- **Fast rebuilds** — objects are cached by default, keyed on module text plus toolchain versions; a build with nothing to do stops at once; code generation and Clang run in parallel (`-j`).
 - **Selected OpenJDK bytecode** — admit real JDK classes (e.g. `java.util.ArrayList`) from a pinned JDK's `java.base.jmod` and compile them with the same pipeline.
 - **Precise diagnostics** — unsupported bytecode fails the build naming the exact class, method, and offset instead of miscompiling.
 
@@ -78,7 +78,8 @@ spacebound build [options] <input.jar | classes-dir>...
 | `-o, --output` | Output executable path (default `a.out`) |
 | `--main-class` | Entry point class (default: manifest `Main-Class`) |
 | `--lib <foo.sbmeta>` | Link a precompiled library (repeatable) |
-| `--cache-dir <dir>` | Compilation cache directory |
+| `--cache-dir <dir>` | Compilation cache directory (see [Build cache](#build-cache)) |
+| `--no-cache` | Compile everything again, and keep nothing |
 | `-j, --jobs <n>` | Max parallel Clang jobs (default: CPU count) |
 | `--jdk <JAVA_HOME>` | Pinned OpenJDK for `--admit` and the default JDK slice |
 | `--admit <class>` | Extra `java.base` class to compile (repeatable) |
@@ -89,13 +90,21 @@ spacebound build [options] <input.jar | classes-dir>...
 | `--clang <path>` | Clang binary to use |
 | `-v, --verbose` | Verbose progress |
 
+#### Build cache
+
+Builds keep their objects in `~/Library/Caches/spacebound`, or in `SPACEBOUND_CACHE_DIR` if that is set. All programs share it. After a change, Clang only runs for the classes whose generated code is new. If the inputs, options, compiler, Clang and JDK are those of the last build to the same `-o`, the build ends without reading a class. `--stats-json` then has `"up_to_date": true`.
+
+When a build finds more than 5 GB there, it removes the objects that were not used for the longest time. `spacebound clean` removes all of them.
+
+With `--spring-classes`, a build that is up to date does not run Spring on the JVM either. If the program's static initializers read something other than the inputs, use `--no-cache` after that changes.
+
 #### Optimized builds
 
 ```sh
 spacebound build -O2 app.jar -o app
 ```
 
-`-O2` compiles the generated modules, the C runtime, and the launcher with Clang's `-O2`. The default stays `-O0`. The runtime is additionally built with `-fno-strict-aliasing -fwrapv -ffp-contract=off`, because it reads heap objects through several struct types and must keep Java's integer wrapping and floating-point rounding. Both levels can share a `--cache-dir`: the level is part of the cache key and the link stamp.
+`-O2` compiles the generated modules, the C runtime, and the launcher with Clang's `-O2`. The default stays `-O0`. The runtime is additionally built with `-fno-strict-aliasing -fwrapv -ffp-contract=off`, because it reads heap objects through several struct types and must keep Java's integer wrapping and floating-point rounding. Both levels can share a cache: the level is part of the cache key and the link stamp.
 
 `spacebound lib` takes the same option. A library keeps the level it was built with, whatever level the app uses, and the two can be mixed. The level is reported as `opt_level` in `--stats-json`.
 
@@ -116,7 +125,7 @@ Each `.sbmeta` is validated before use: target triple and runtime ABI must match
 | Command | Description |
 |---|---|
 | `spacebound jdk-inventory --jdk <JAVA_HOME>` | Inventory classes/methods in a pinned OpenJDK's JMODs (`--probe` codegens concrete methods to find the first blocker) |
-| `spacebound clean --cache-dir <dir>` | Remove cached compilation artifacts |
+| `spacebound clean` | Remove cached compilation artifacts (`--cache-dir <dir>` for another cache) |
 | `spacebound dump <file.jar\|dir\|class>` | Dump class-file contents (small `javap` equivalent) |
 | `spacebound version` | Print Spacebound, runtime ABI, Swift, Clang, and target triple versions |
 
