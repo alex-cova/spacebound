@@ -4947,7 +4947,7 @@ struct MethodEmitter {
             try emitPoolCounterLookup(name: name, parsed: parsed, depth: &depth, offset: insn.offset)
             return
         }
-        if owner == printStreamClass, insn.opcode == .invokevirtual, context.hierarchy.isLoaded(owner),
+        if owner == printStreamClass, insn.opcode == .invokevirtual, hasJDKVersion(owner),
             classFile.thisClass != owner
         {
             try emitPrintStreamCall(insn: insn, name: name, descriptor: descriptor, parsed: parsed, depth: &depth)
@@ -4989,7 +4989,7 @@ struct MethodEmitter {
         }
         if isIntrinsic(
             owner: hookOwner, name: name, descriptor: descriptor, isStatic: isStatic,
-            isLoaded: context.hierarchy.isLoaded(hookOwner))
+            isLoaded: hasJDKVersion(hookOwner))
         {
             try emitIntrinsic(
                 insn: insn, owner: hookOwner, name: name, descriptor: descriptor,
@@ -6528,7 +6528,7 @@ struct MethodEmitter {
         // The constructor of a class that `isNameOnlyClass` describes aborts,
         // and so does that of `PrintStream`.
         if isIgnoredObject(caller: classFile.thisClass, name: name) || isNameOnlyClass(name)
-            || name == printStreamClass && !context.hierarchy.isLoaded(name)
+            || name == printStreamClass && !hasJDKVersion(name)
         {
             pushPtr("null", depth: &depth)
             return
@@ -10484,7 +10484,7 @@ struct MethodEmitter {
             let target = try popSlot(depth: &depth)
             let recv = try popReceiverNonNull(depth: &depth, offset: insn.offset)
             let stream = try emitNullCheck(target, offset: insn.offset)
-            guard context.hierarchy.isLoaded(printStreamClass) else {
+            guard hasJDKVersion(printStreamClass) else {
                 emit("  call void @spacebound_exception_print_stack(ptr \(recv), i32 \(printStreamNumber(stream)))")
                 emitPendingCheck(at: insn.offset)
                 return
@@ -12087,7 +12087,7 @@ struct MethodEmitter {
             isSpecial: site.implKind == 7, hierarchy: context.hierarchy)
         if isIntrinsic(
             owner: hookOwner, name: site.implName, descriptor: site.implDescriptor,
-            isStatic: site.implIsStatic, isLoaded: context.hierarchy.isLoaded(hookOwner))
+            isStatic: site.implIsStatic, isLoaded: hasJDKVersion(hookOwner))
         {
             throw fail(
                 "lambda target \(site.implOwner).\(site.implName)\(site.implDescriptor) is a runtime hook",

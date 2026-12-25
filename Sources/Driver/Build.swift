@@ -468,6 +468,11 @@ private func buildExecutable(
         throw BuildError.noMainMethod(mainBinaryName)
     }
 
+    let makesPrintStreams = reachability.methods.contains(printStreamMethods[2])
+    @Sendable func hasJDKVersion(_ name: String) -> Bool {
+        allClasses[name] != nil && (name != printStreamClass || makesPrintStreams)
+    }
+
     // Every reachable method needs a loaded implementation, except the
     // runtime intrinsics (handled by codegen directly) and library methods
     // (implemented in their archives; codegen diagnoses calls to methods
@@ -479,7 +484,7 @@ private func buildExecutable(
         }
         if isIntrinsic(
             owner: ref.className, name: ref.name, descriptor: ref.descriptor,
-            isStatic: reachableMethodIsStatic(ref, classes: allClasses), isLoaded: allClasses[ref.className] != nil)
+            isStatic: reachableMethodIsStatic(ref, classes: allClasses), isLoaded: hasJDKVersion(ref.className))
         {
             continue
         }
@@ -530,7 +535,7 @@ private func buildExecutable(
         }
         if isIntrinsic(
             owner: ref.className, name: ref.name, descriptor: ref.descriptor,
-            isStatic: reachableMethodIsStatic(ref, classes: allClasses), isLoaded: allClasses[ref.className] != nil)
+            isStatic: reachableMethodIsStatic(ref, classes: allClasses), isLoaded: hasJDKVersion(ref.className))
         {
             return nil
         }
@@ -648,7 +653,7 @@ private func buildExecutable(
         }
         if isIntrinsic(
             owner: ref.className, name: ref.name, descriptor: ref.descriptor,
-            isStatic: reachableMethodIsStatic(ref, classes: allClasses), isLoaded: allClasses[ref.className] != nil)
+            isStatic: reachableMethodIsStatic(ref, classes: allClasses), isLoaded: hasJDKVersion(ref.className))
         {
             continue
         }

@@ -206,6 +206,14 @@ extension MethodEmitter {
         return number
     }
 
+    /// Whether the image has the JDK's class instead of a stand-in in the
+    /// runtime. `PrintStream` is loaded for any class in the inputs that extends
+    /// it, but compiled only as `needsPrintStreamClass` says.
+    func hasJDKVersion(_ owner: String) -> Bool {
+        context.hierarchy.isLoaded(owner)
+            && (owner != printStreamClass || context.compiledMethods?.contains(printStreamMethods[2]) ?? true)
+    }
+
     /// Whether an object, which may be null, is `System.out` or `System.err`.
     mutating func isStandardStream(_ object: String) -> String {
         let isOut = fresh("%std")
