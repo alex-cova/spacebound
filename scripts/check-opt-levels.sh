@@ -26,6 +26,40 @@ swift build
 rm -rf "$OUT"
 mkdir -p "$OUT"
 
+run_suite() { # level suite
+  local level=$1 suite=$2 dir=$OUT/O$1/$2 code=0
+  mkdir -p "$dir"
+  # Drop outputs of earlier runs, so a failed build leaves a gap.
+  rm -rf "/tmp/spacebound-$suite"
+  (
+    if [ "$suite" = phase5 ] && [ -n "${SPACEBOUND_JDK27_HOME:-}" ]; then
+      export JAVA_HOME="$SPACEBOUND_JDK27_HOME" PATH="$SPACEBOUND_JDK27_HOME/bin:$PATH"
+    fi
+    SPACEBOUND=.build/spacebound-O$level exec "scripts/check-$suite.sh"
+  ) >"$dir/log" 2>&1 || code=$?
+  echo "$code" >"$dir/status"
+  # Some ok lines end in a build time, which is not a result.
+  grep -E '^(ok|FAIL) ' "$dir/log" | sed -E 's/seconds [0-9.]+/seconds N/' >"$dir/checks" || true
+  find "/tmp/spacebound-$suite" -maxdepth 1 \( -name '*.sb.*' -o -name '*.got.*' \) -exec cp {} "$dir" \; 2>/dev/null || true
+  echo "-O$level $suite: exit $code, $(grep -c '^ok' "$dir/checks" || true) ok, $(grep -c '^FAIL' "$dir/checks" || true) failed"
+}
+
+# Suites have their own output directories, so SUITE_JOBS of them run at a
+# time. phase4 checks timing and spring runs several builds itself, so each of
+# those runs alone.
+SUITE_JOBS=${SUITE_JOBS:-3}
+alone=() together=()
+for suite in "${SUITES[@]}"; do
+  case "$suite" in
+    phase4 | spring) alone+=("$suite") ;;
+    *) together+=("$suite") ;;
+  esac
+done
+lane() { # level lane
+  local i
+  for ((i = $2; i < ${#together[@]}; i += SUITE_JOBS)); do run_suite "$1" "${together[$i]}"; done
+}
+
 fail=0
 for level in 0 2; do
   # The scripts run "$SPACEBOUND <command> ...", some from another directory
@@ -40,24 +74,13 @@ case "\${1:-}" in
 esac
 WRAPPER
   chmod +x "$wrapper"
+  for suite in ${alone[@]+"${alone[@]}"}; do run_suite "$level" "$suite"; done
+  for ((n = 0; n < SUITE_JOBS; n++)); do lane "$level" "$n" & done
+  wait
   for suite in "${SUITES[@]}"; do
-    dir=$OUT/O$level/$suite
-    mkdir -p "$dir"
-    # Drop outputs of earlier runs, so a failed build leaves a gap.
-    rm -rf "/tmp/spacebound-$suite"
-    code=0
-    (
-      if [ "$suite" = phase5 ] && [ -n "${SPACEBOUND_JDK27_HOME:-}" ]; then
-        export JAVA_HOME="$SPACEBOUND_JDK27_HOME" PATH="$SPACEBOUND_JDK27_HOME/bin:$PATH"
-      fi
-      SPACEBOUND=$wrapper exec "scripts/check-$suite.sh"
-    ) >"$dir/log" 2>&1 || code=$?
-    echo "$code" >"$dir/status"
-    # Some ok lines end in a build time, which is not a result.
-    grep -E '^(ok|FAIL) ' "$dir/log" | sed -E 's/seconds [0-9.]+/seconds N/' >"$dir/checks" || true
-    find "/tmp/spacebound-$suite" -maxdepth 1 \( -name '*.sb.*' -o -name '*.got.*' \) -exec cp {} "$dir" \; 2>/dev/null || true
-    echo "-O$level $suite: exit $code, $(grep -c '^ok' "$dir/checks" || true) ok, $(grep -c '^FAIL' "$dir/checks" || true) failed"
-    if [ "$code" != 0 ]; then fail=1; tail -30 "$dir/log"; fi
+    # A missing status means that the suite did not finish.
+    code=$(cat "$OUT/O$level/$suite/status" 2>/dev/null || echo missing)
+    if [ "$code" != 0 ]; then fail=1; echo "-O$level $suite: $code"; tail -30 "$OUT/O$level/$suite/log"; fi
   done
 done
 

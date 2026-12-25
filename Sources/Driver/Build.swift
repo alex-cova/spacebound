@@ -262,10 +262,6 @@ private func buildExecutable(_ request: BuildRequest) throws {
                     "(I[BII)I"
                 ),
                 (
-                    "jdk/internal/util/ArraysSupport", "mismatch",
-                    "([B[BI)I"
-                ),
-                (
                     "jdk/internal/util/ArraysSupport", "vectorizedMismatch",
                     "(Ljava/lang/Object;JLjava/lang/Object;JII)I"
                 ),
