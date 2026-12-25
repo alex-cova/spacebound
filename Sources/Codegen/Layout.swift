@@ -177,6 +177,8 @@ public func isHookedJDKBody(owner: String, name: String, descriptor: String) -> 
         || beanHook(owner: owner, name: name) != nil
         || runtimeFunction(owner: owner, name: name, descriptor: descriptor, isStatic: true) != nil
         || isDefaultedInitializer(owner: owner, name: name)
+        || (owner == formatterOwner || owner == formatSpecifierOwner)
+            && isUnimplementedFormat(name: name, descriptor: descriptor)
         || (owner == lockSupportOwner || owner == "java/util/concurrent/ThreadLocalRandom")
             && isIntrinsic(owner: owner, name: name, descriptor: descriptor, isStatic: true)
 }
@@ -331,11 +333,7 @@ public func isIntrinsic(owner: String, name: String, descriptor: String, isStati
         descriptor == "(Ljava/lang/CharSequence;[Ljava/lang/CharSequence;)Ljava/lang/String;" {
         return true
     }
-    if isStatic, owner == "java/lang/String", name == "format",
-        descriptor == "(Ljava/lang/String;[Ljava/lang/Object;)Ljava/lang/String;"
-    {
-        return true
-    }
+    if isStringFormat(owner: owner, name: name) { return true }
     if isStatic, owner == "java/util/Arrays" {
         switch (name, descriptor) {
         case ("toString", "([I)Ljava/lang/String;"), ("toString", "([J)Ljava/lang/String;"),
@@ -829,16 +827,13 @@ public func isIntrinsic(owner: String, name: String, descriptor: String, isStati
         descriptor == "(Ljava/lang/Class;)Ljava/lang/annotation/Annotation;" {
         return true
     }
-    // Signature, AnnotatedType, and parameter-name data live outside the
-    // subset; these compile and abort loudly naming the method.
+    // Signature and AnnotatedType data live outside the subset; these
+    // compile and abort loudly naming the method.
     if !isStatic, owner == "java/lang/reflect/Method" {
         switch (name, descriptor) {
         case ("getDefaultValue", "()Ljava/lang/Object;"),
-            ("getGenericParameterTypes", "()[Ljava/lang/reflect/Type;"),
-            ("getGenericReturnType", "()Ljava/lang/reflect/Type;"),
             ("toGenericString", "()Ljava/lang/String;"),
-            ("getAnnotatedReturnType", "()Ljava/lang/reflect/AnnotatedType;"),
-            ("getParameters", "()[Ljava/lang/reflect/Parameter;"):
+            ("getAnnotatedReturnType", "()Ljava/lang/reflect/AnnotatedType;"):
             return true
         default:
             break

@@ -573,6 +573,14 @@ private func runtimeHookEdges(owner: String, name: String, descriptor: String) -
     case ("java/io/File", "toURI"):
         edges.calls.append(MethodRef(
             className: "java/net/URI", name: "create", descriptor: "(Ljava/lang/String;)Ljava/net/URI;"))
+    case ("java/lang/String", "format"), ("java/lang/String", "formatted"):
+        let format = descriptor.hasPrefix("(Ljava/util/Locale;")
+            ? "(Ljava/util/Locale;Ljava/lang/String;[Ljava/lang/Object;)Ljava/util/Formatter;"
+            : "(Ljava/lang/String;[Ljava/lang/Object;)Ljava/util/Formatter;"
+        for (name, descriptor) in [("<init>", "()V"), ("format", format), ("toString", "()Ljava/lang/String;")] {
+            edges.calls.append(MethodRef(
+                className: "java/util/Formatter", name: name, descriptor: descriptor))
+        }
     case ("java/lang/Thread", "start") where descriptor == "()V":
         edges.object("run", "()V")
     case ("java/util/Objects", "equals")

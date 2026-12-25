@@ -2,8 +2,9 @@ import Analysis
 import ClassFile
 
 /// JDK methods that are one call to a runtime function with the same
-/// arguments: `java.io.File`, which the runtime implements, and the parts of
-/// `java.net.URI` that go through charset encoders.
+/// arguments: `java.io.File`, reflection and atomic objects, which the
+/// runtime implements, the parts of `java.net.URI` that go through charset
+/// encoders, and the parts of `java.util.Formatter` that go through locale data.
 func runtimeFunction(owner: String, name: String, descriptor: String, isStatic: Bool) -> String? {
     switch (owner, name, descriptor, isStatic) {
     case ("java/io/File", "<init>", "(Ljava/lang/String;Ljava/lang/String;)V", false):
@@ -31,6 +32,14 @@ func runtimeFunction(owner: String, name: String, descriptor: String, isStatic: 
     case ("java/lang/Character", "isISOControl", "(C)Z", true),
         ("java/lang/Character", "isISOControl", "(I)Z", true):
         return "spacebound_character_is_iso_control"
+    case ("java/lang/Character", "toString", "()Ljava/lang/String;", false):
+        return "spacebound_default_tostring"
+    case ("java/lang/Character", "isValidCodePoint", "(I)Z", true):
+        return "spacebound_character_is_code_point"
+    case ("java/lang/Double", "toHexString", "(D)Ljava/lang/String;", true):
+        return "spacebound_double_to_hex"
+    case ("java/lang/reflect/Proxy", "isProxyClass", "(Ljava/lang/Class;)Z", true):
+        return "spacebound_proxy_is_class"
     case ("jdk/internal/misc/VM", "isSystemDomainLoader", "(Ljava/lang/ClassLoader;)Z", true):
         return "spacebound_is_system_loader"
     case ("sun/net/www/ParseUtil", "decode", "(Ljava/lang/String;)Ljava/lang/String;", true):
@@ -45,7 +54,22 @@ func runtimeFunction(owner: String, name: String, descriptor: String, isStatic: 
         return "spacebound_system_property_or"
     case ("java/lang/Integer", "parseInt", "(Ljava/lang/CharSequence;III)I", true):
         return "spacebound_integer_parse_range"
-    default: return nil
+    case ("java/util/Locale", "equals", "(Ljava/lang/Object;)Z", false): return "spacebound_locale_equals"
+    case ("java/util/regex/Matcher", "find", "(I)Z", false): return "spacebound_matcher_find_from"
+    case ("java/util/regex/Matcher", "start", "(I)I", false): return "spacebound_matcher_group_start"
+    case ("java/util/regex/Matcher", "end", "(I)I", false): return "spacebound_matcher_group_end"
+    case ("java/util/regex/Matcher", "group", "(I)Ljava/lang/String;", false):
+        return "spacebound_matcher_group_text"
+    case ("java/util/Formatter", "getZero", "(Ljava/util/Locale;)C", true):
+        return "spacebound_locale_zero_digit"
+    case ("java/util/Formatter", "getDecimalSeparator", "(Ljava/util/Locale;)C", true):
+        return "spacebound_locale_decimal_separator"
+    case ("java/util/Formatter", "getGroupingSeparator", "(Ljava/util/Locale;)C", true):
+        return "spacebound_locale_grouping_separator"
+    default:
+        guard !isStatic else { return nil }
+        return reflectionFunction(owner: owner, name: name, descriptor: descriptor)
+            ?? atomicFunction(owner: owner, name: name, descriptor: descriptor)
     }
 }
 
@@ -76,20 +100,27 @@ func fixedAnswer(owner: String, name: String) -> Int? {
     }
 }
 
-/// Parts of the JDK's URL code that open connections or look up hosts. They
-/// compile, so that URLs can be parsed and compared, and abort if reached.
-func isUnimplementedConnection(caller: String, owner: String, name: String, descriptor: String) -> Bool {
+/// Parts of the JDK's URL code that open connections or look up hosts, and
+/// of its formatter that print dates and big numbers. They compile, so that
+/// the rest of the class can run, and abort if reached.
+func isUnimplementedCall(caller: String, owner: String, name: String, descriptor: String) -> Bool {
     switch (owner, name) {
     case ("java/net/URL", "openStream"), ("java/net/URL", "checkSpecifyHandler"):
         return true
     case ("java/net/URL", "openConnection"):
         return descriptor != "()Ljava/net/URLConnection;"
+    case ("java/lang/reflect/Executable", "toGenericString"): return true
+    case (formatterOwner, _), (formatSpecifierOwner, _):
+        return isUnimplementedFormat(name: name, descriptor: descriptor)
     default:
-        return isUnimplementedConnectionClass(caller: caller, name: owner)
+        return isUnimplementedClass(caller: caller, name: owner)
     }
 }
 
-func isUnimplementedConnectionClass(caller: String, name: String) -> Bool {
+func isUnimplementedClass(caller: String, name: String) -> Bool {
+    if caller == formatSpecifierOwner {
+        return name.hasPrefix("java/text/") || name.hasPrefix("sun/util/locale/provider/")
+    }
     guard caller.hasPrefix("java/net/URL") || caller.hasPrefix("sun/net/www/protocol/") else { return false }
     return [
         "java/net/InetAddress", "sun/net/www/protocol/file/FileURLConnection",
@@ -112,7 +143,14 @@ func isPlatformHook(owner: String, name: String, descriptor: String, isStatic: B
         || !isStatic && isFileToURI(owner: owner, name: name, descriptor: descriptor)
         || isStatic && isAccessRegistration(owner: owner, name: name)
         || isStatic && fixedAnswer(owner: owner, name: name) != nil
-        || isUnimplementedConnection(caller: "", owner: owner, name: name, descriptor: descriptor)
+        || isUnimplementedCall(caller: "", owner: owner, name: name, descriptor: descriptor)
+}
+
+/// The formatter asks whether a locale is `Locale.US` before it looks up the
+/// size of a digit group. Every locale the runtime has numbers for groups by
+/// three digits, as `Locale.US` does.
+func isGroupSizeQuestion(caller: String, owner: String, name: String) -> Bool {
+    caller == formatSpecifierOwner && owner == "java/util/Locale" && name == "equals"
 }
 
 extension MethodEmitter {
@@ -131,8 +169,14 @@ extension MethodEmitter {
             depth += 1
             return
         }
+        if isGroupSizeQuestion(caller: classFile.thisClass, owner: owner, name: name) {
+            _ = try popRefSlot(depth: &depth)
+            _ = try popReceiverNonNull(depth: &depth, offset: offset)
+            pushIntValue("1", depth: &depth)
+            return
+        }
         syncLine(at: offset)
-        if isUnimplementedConnection(caller: classFile.thisClass, owner: owner, name: name, descriptor: descriptor) {
+        if isUnimplementedCall(caller: classFile.thisClass, owner: owner, name: name, descriptor: descriptor) {
             for _ in parsed.parameters { _ = try popSlot(depth: &depth) }
             if !isStatic { _ = try popSlot(depth: &depth) }
             emitUnimplementedJDKTrap("\(owner).\(name)", depth: &depth, offset: offset)
@@ -173,8 +217,10 @@ extension MethodEmitter {
             arguments.insert("ptr \(try popReceiverNonNull(depth: &depth, offset: offset))", at: 0)
         }
         let returns = llvmReturn(parsed.returns)
-        declares.insert(
-            "declare \(returns) @\(function)(\(llvmArgTypes(parsed.parameters, isStatic: isStatic)))")
+        if !isDeclaredInEveryModule(function) {
+            declares.insert(
+                "declare \(returns) @\(function)(\(llvmArgTypes(parsed.parameters, isStatic: isStatic)))")
+        }
         let call = "call \(returns) @\(function)(\(arguments.joined(separator: ", ")))"
         guard let returnType = parsed.returns else {
             emit("  \(call)")

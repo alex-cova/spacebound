@@ -206,7 +206,7 @@ func builtinReceiverFunction(name: String, descriptor: String) -> String? {
     case ("isEmpty", "()Z"): return "spacebound_builtin_is_empty"
     case ("getTypeName", "()Ljava/lang/String;"): return "spacebound_builtin_get_type_name"
     case ("run", "()V"): return "spacebound_builtin_run"
-    default: return nil
+    default: return reflectionSupertypeFunction(name: name, descriptor: descriptor)
     }
 }
 
@@ -359,9 +359,6 @@ func betaSubsetInvokeRejection(owner: String, name: String) -> String? {
         name == "stop" || name == "suspend" || name == "resume"
     {
         return "Thread.\(name) is outside the Beta subset"
-    }
-    if owner == "java/lang/String", name == "format" {
-        return "String.format is outside the Beta subset"
     }
     return betaSubsetClassUseRejection(owner)
 }
@@ -694,6 +691,7 @@ private struct ModuleGen {
         emit("declare i32 @spacebound_builtin_is_empty(ptr)")
         emit("declare ptr @spacebound_builtin_get_type_name(ptr)")
         emit("declare void @spacebound_builtin_run(ptr)")
+        for declaration in reflectionSupertypeDeclarations { emit(declaration) }
         emit("declare i32 @spacebound_is_big_endian()")
         emit("declare ptr @spacebound_object_tostring(ptr)")
         emit("declare i32 @spacebound_object_hash(ptr)")
@@ -1271,6 +1269,7 @@ private struct ModuleGen {
         emit("declare void @spacebound_output_stream_write(ptr, i32)")
         emit("declare i32 @spacebound_input_stream_read(ptr)")
         emit("declare ptr @spacebound_atomic_int_new()")
+        emit("declare ptr @spacebound_atomic_boolean_new()")
         emit("declare ptr @spacebound_atomic_long_new()")
         emit("declare ptr @spacebound_atomic_ref_new()")
         emit("declare ptr @spacebound_file_writer_new()")
@@ -1350,6 +1349,10 @@ private struct ModuleGen {
         emit("@spacebound_Method_class = external global %spacebound_class_t")
         emit("@spacebound_Field_class = external global %spacebound_class_t")
         emit("@spacebound_Constructor_class = external global %spacebound_class_t")
+        emit("@spacebound_AtomicBoolean_class = external global %spacebound_class_t")
+        for name in reflectionClasses {
+            emit("@spacebound_\(name)_class = external global %spacebound_class_t")
+        }
         emit("@spacebound_Annotation_class = external global %spacebound_class_t")
         emit("@spacebound_GenericDeclaration_class = external global %spacebound_class_t")
         emit("@spacebound_Type_class = external global %spacebound_class_t")
@@ -2557,6 +2560,10 @@ struct MethodEmitter {
                 pushPtr(s)
             case .class(let nameIndex):
                 let name = try utf8(at: nameIndex)
+                if isUnimplementedClass(caller: classFile.thisClass, name: name) {
+                    emitUnimplementedJDKTrap(name, depth: &depth, offset: insn.offset)
+                    break
+                }
                 guard let token = try emitClassToken(name) else {
                     throw fail("class literals need reflection (unsupported): \(dotted(name))")
                 }
@@ -4744,7 +4751,7 @@ struct MethodEmitter {
             emit("  call void @spacebound_enum_init(ptr \(recv), ptr \(nm), i32 \(ord))")
             return
         }
-        if isUnimplementedConnectionClass(caller: classFile.thisClass, name: owner) {
+        if isUnimplementedClass(caller: classFile.thisClass, name: owner) {
             try emitPlatformHook(
                 owner: owner, name: name, descriptor: descriptor, parsed: parsed, isStatic: isStatic,
                 depth: &depth, offset: insn.offset)
@@ -6122,6 +6129,11 @@ struct MethodEmitter {
             return "@spacebound_Field_class"
         case "java/lang/reflect/Constructor":
             return "@spacebound_Constructor_class"
+        case "java/util/concurrent/atomic/AtomicBoolean":
+            return "@spacebound_AtomicBoolean_class"
+        case let name where name.hasPrefix("java/lang/reflect/")
+            && reflectionClasses.contains(String(name.dropFirst("java/lang/reflect/".count))):
+            return "@spacebound_\(name.dropFirst("java/lang/reflect/".count))_class"
         case "java/lang/annotation/Annotation":
             return "@spacebound_Annotation_class"
         case "java/lang/reflect/GenericDeclaration":
@@ -6206,6 +6218,7 @@ struct MethodEmitter {
         switch name {
         case "java/lang/Integer": return "spacebound_integer_new"
         case "java/util/concurrent/atomic/AtomicInteger": return "spacebound_atomic_int_new"
+        case "java/util/concurrent/atomic/AtomicBoolean": return "spacebound_atomic_boolean_new"
         case "java/util/concurrent/atomic/AtomicLong": return "spacebound_atomic_long_new"
         case "java/util/concurrent/atomic/AtomicReference": return "spacebound_atomic_ref_new"
         case "java/io/File": return "spacebound_file_new"
@@ -6249,7 +6262,7 @@ struct MethodEmitter {
             pushPtr(obj, depth: &depth)
             return
         }
-        if isUnimplementedConnectionClass(caller: classFile.thisClass, name: name) {
+        if isUnimplementedClass(caller: classFile.thisClass, name: name) {
             emitUnimplementedJDKTrap(name, depth: &depth, offset: insn.offset)
             return
         }
@@ -6773,8 +6786,9 @@ struct MethodEmitter {
             emitPendingCheck(at: insn.offset)
             return
         }
-        if insn.opcode == .invokestatic, owner == "java/lang/String", name == "format" {
-            throw fail("String.format is outside the Beta subset")
+        if isStringFormat(owner: owner, name: name) {
+            try emitStringFormat(name: name, descriptor: descriptor, depth: &depth, offset: insn.offset)
+            return
         }
         if insn.opcode != .invokestatic, owner == "jdk/internal/access/JavaLangAccess",
             name == "uncheckedNewStringWithLatin1Bytes", descriptor == "([B)Ljava/lang/String;" {
@@ -8267,11 +8281,10 @@ struct MethodEmitter {
             return
         }
         // Enum member classes report their declaring class. Field, Method,
-        // and Constructor have their own hooks below; routing them here
+        // Constructor and Executable have their own hooks; routing them here
         // would answer with the member object's class instead.
         if insn.opcode != .invokestatic, name == "getDeclaringClass",
-            descriptor == "()Ljava/lang/Class;", owner != "java/lang/reflect/Method",
-            owner != "java/lang/reflect/Field", owner != "java/lang/reflect/Constructor" {
+            descriptor == "()Ljava/lang/Class;", !owner.hasPrefix("java/lang/reflect/") {
             let recv = try popReceiverNonNull(depth: &depth, offset: insn.offset)
             let r = fresh("%edc")
             emit("  \(r) = call ptr @spacebound_enum_declaring_class(ptr \(recv))")
@@ -8989,8 +9002,8 @@ struct MethodEmitter {
             emitPendingCheck(at: insn.offset)
             return
         }
-        // Signature, AnnotatedType, and parameter-name data live outside the
-        // subset: compile, then abort loudly naming the method.
+        // Signature and AnnotatedType data live outside the subset: compile,
+        // then abort loudly naming the method.
         if insn.opcode != .invokestatic, owner == "java/lang/reflect/Method" {
             if name == "toGenericString", classFile.thisClass == "java/beans/MethodRef" {
                 // A key to find the same method again; the erased text is
@@ -9005,21 +9018,16 @@ struct MethodEmitter {
             let trapped: String?
             switch (name, descriptor) {
             case ("getDefaultValue", "()Ljava/lang/Object;"),
-                ("getGenericParameterTypes", "()[Ljava/lang/reflect/Type;"),
-                ("getGenericReturnType", "()Ljava/lang/reflect/Type;"),
                 ("toGenericString", "()Ljava/lang/String;"),
-                ("getAnnotatedReturnType", "()Ljava/lang/reflect/AnnotatedType;"),
-                ("getParameters", "()[Ljava/lang/reflect/Parameter;"):
+                ("getAnnotatedReturnType", "()Ljava/lang/reflect/AnnotatedType;"):
                 trapped = "java/lang/reflect/Method.\(name)"
             default:
                 trapped = nil
             }
             if let trapped {
                 switch descriptor {
-                case "()Ljava/lang/Object;", "()Ljava/lang/reflect/Type;",
-                    "()Ljava/lang/String;", "()Ljava/lang/reflect/AnnotatedType;":
-                    _ = try popReceiverNonNull(depth: &depth, offset: insn.offset)
-                case "()[Ljava/lang/reflect/Type;", "()[Ljava/lang/reflect/Parameter;":
+                case "()Ljava/lang/Object;", "()Ljava/lang/String;",
+                    "()Ljava/lang/reflect/AnnotatedType;":
                     _ = try popReceiverNonNull(depth: &depth, offset: insn.offset)
                 default:
                     throw fail("internal error: unhandled Method trap \(name)\(descriptor)")
@@ -13590,11 +13598,35 @@ extension ModuleGen {
                 }
             }
         }
+        // Rows of a parameter carry its index before the method name. An `N`
+        // row is its MethodParameters entry, with the parameter's name in
+        // place of the annotation type.
+        func collectParameters(_ method: MethodInfo) {
+            let annotations = (try? runtimeParameterAnnotations(
+                of: method, in: classFile, source: source)) ?? []
+            for (index, annos) in annotations.enumerated() {
+                for anno in annos {
+                    rows.append(ReflectAnnoRow(
+                        target: UInt8(ascii: "P"), name: "\(index) \(method.name)",
+                        descriptor: method.descriptor, annotation: anno))
+                }
+            }
+            let entries = (try? methodParameters(of: method, pool: classFile.pool, source: source)) ?? []
+            for (index, entry) in entries.enumerated() {
+                let flags = AnnotationMember(
+                    name: "flags", value: .primitive(tag: UInt8(ascii: "I"), bits: UInt64(entry.accessFlags)))
+                rows.append(ReflectAnnoRow(
+                    target: UInt8(ascii: "N"), name: "\(index) \(method.name)",
+                    descriptor: method.descriptor,
+                    annotation: RuntimeAnnotation(type: entry.name ?? "", members: [flags])))
+            }
+        }
         collect(classFile.attributes, target: UInt8(ascii: "C"), name: nil, descriptor: nil)
         for method in classFile.methods {
             collect(
                 method.attributes, target: UInt8(ascii: "M"), name: method.name,
                 descriptor: method.descriptor)
+            collectParameters(method)
         }
         for field in classFile.fields {
             collect(

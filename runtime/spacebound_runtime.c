@@ -101,10 +101,18 @@ spacebound_class_t spacebound_LoggingLevel_class = {
 spacebound_class_t spacebound_Locale_class = {CLASS_HEADER, "java/util/Locale", &spacebound_Object_class, NULL, 0};
 spacebound_class_t spacebound_ClassNotFoundException_class = {CLASS_HEADER, "java/lang/ClassNotFoundException",
                                                           &spacebound_Exception_class, NULL, 0};
-spacebound_class_t spacebound_Method_class = {CLASS_HEADER, "java/lang/reflect/Method", &spacebound_Object_class, NULL, 0};
-spacebound_class_t spacebound_Field_class = {CLASS_HEADER, "java/lang/reflect/Field", &spacebound_Object_class, NULL, 0};
+spacebound_class_t spacebound_AccessibleObject_class = {
+    CLASS_HEADER, "java/lang/reflect/AccessibleObject", &spacebound_Object_class, NULL, 0};
+spacebound_class_t spacebound_Executable_class = {
+    CLASS_HEADER, "java/lang/reflect/Executable", &spacebound_AccessibleObject_class, NULL, 0};
+spacebound_class_t spacebound_Method_class = {
+    CLASS_HEADER, "java/lang/reflect/Method", &spacebound_Executable_class, NULL, 0};
+spacebound_class_t spacebound_Field_class = {
+    CLASS_HEADER, "java/lang/reflect/Field", &spacebound_AccessibleObject_class, NULL, 0};
 spacebound_class_t spacebound_Constructor_class = {
-    CLASS_HEADER, "java/lang/reflect/Constructor", &spacebound_Object_class, NULL, 0};
+    CLASS_HEADER, "java/lang/reflect/Constructor", &spacebound_Executable_class, NULL, 0};
+spacebound_class_t spacebound_Parameter_class = {
+    CLASS_HEADER, "java/lang/reflect/Parameter", &spacebound_Object_class, NULL, 0};
 spacebound_class_t spacebound_Annotation_class = {
     CLASS_HEADER, "java/lang/annotation/Annotation", &spacebound_Object_class, NULL, 0};
 spacebound_class_t spacebound_GenericDeclaration_class = {
@@ -303,7 +311,10 @@ __attribute__((constructor)) static void register_builtins(void) {
     register_builtin_logging_levels();
     register_builtin_locales();
     register_builtin(&spacebound_ClassNotFoundException_class);
+    register_builtin(&spacebound_AccessibleObject_class);
+    register_builtin(&spacebound_Executable_class);
     register_builtin(&spacebound_Method_class);
+    register_builtin(&spacebound_Parameter_class);
     register_builtin(&spacebound_Field_class);
     register_builtin(&spacebound_Constructor_class);
     register_builtin(&spacebound_Annotation_class);
@@ -380,9 +391,17 @@ __attribute__((constructor)) static void register_builtins(void) {
         "java/io/Serializable", "java/lang/reflect/GenericDeclaration", "java/lang/reflect/Type",
         "java/lang/reflect/AnnotatedElement", "java/lang/invoke/TypeDescriptor$OfField",
         "java/lang/invoke/TypeDescriptor", "java/lang/constant/Constable"};
+    static const char *executable_ifaces[] = {
+        "java/lang/reflect/Member", "java/lang/reflect/GenericDeclaration", "java/lang/reflect/AnnotatedElement"};
+    static const char *field_ifaces[] = {"java/lang/reflect/Member", "java/lang/reflect/AnnotatedElement"};
+    static const char *annotated_ifaces[] = {"java/lang/reflect/AnnotatedElement"};
     static const char *box_ifaces[] = {"java/io/Serializable", "java/lang/Comparable"};
     spacebound_register_interfaces(&spacebound_String_class, string_ifaces, 3);
     spacebound_register_interfaces(&spacebound_Class_class, class_ifaces, 7);
+    spacebound_register_interfaces(&spacebound_AccessibleObject_class, annotated_ifaces, 1);
+    spacebound_register_interfaces(&spacebound_Executable_class, executable_ifaces, 3);
+    spacebound_register_interfaces(&spacebound_Field_class, field_ifaces, 2);
+    spacebound_register_interfaces(&spacebound_Parameter_class, annotated_ifaces, 1);
     spacebound_register_interfaces(&spacebound_StringBuilder_class, builder_ifaces, 4);
     spacebound_register_interfaces(&spacebound_Enum_class, enum_ifaces, 3);
     spacebound_register_interfaces(&spacebound_Number_class, number_ifaces, 1);
@@ -1559,6 +1578,13 @@ int spacebound_virtual_hash(void *obj) {
     return spacebound_object_hash(obj);
 }
 
+// A lookup makes a new Method, Constructor, Field or Parameter each time, so
+// two of the same member are equal by what they name.
+static int is_reflect_member(spacebound_class_t *meta) {
+    return meta == &spacebound_Method_class || meta == &spacebound_Constructor_class
+        || meta == &spacebound_Field_class || meta == &spacebound_Parameter_class;
+}
+
 void *spacebound_object_tostring(void *obj) {
     if (!obj) {
         return spacebound_string_null();
@@ -1605,6 +1631,13 @@ void *spacebound_object_tostring(void *obj) {
     }
     if (meta == &spacebound_Class_class) {
         return spacebound_class_to_string(obj);
+    }
+    if (is_reflect_member(meta)) {
+        return spacebound_member_to_string(obj);
+    }
+    void *atomic_text = spacebound_atomic_to_string(obj);
+    if (atomic_text) {
+        return atomic_text;
     }
     if (meta_is_throwable(meta)) {
         return spacebound_exception_tostring(obj);
@@ -1702,6 +1735,9 @@ int spacebound_object_hash(void *obj) {
         }
         if (meta == &spacebound_File_class) {
             return spacebound_file_hash(obj);
+        }
+        if (is_reflect_member(meta)) {
+            return spacebound_member_hash(obj);
         }
     }
     return (int)((uintptr_t)obj & 0x7fffffffu);
@@ -2714,7 +2750,7 @@ int spacebound_object_equals(void *a, void *b) {
     if (ma == &spacebound_File_class && mb == &spacebound_File_class) {
         return spacebound_file_equals(a, b);
     }
-    return 0;
+    return is_reflect_member(ma) && spacebound_member_equals(a, b);
 }
 
 void *spacebound_exception_tostring(void *exc) {
@@ -6335,6 +6371,78 @@ void *spacebound_locale_get_default(void) {
     return locale_default;
 }
 
+int spacebound_locale_equals(void *locale, void *other) {
+    if (locale == other) {
+        return 1;
+    }
+    if (!other || *(spacebound_class_t **)other != &spacebound_Locale_class) {
+        return 0;
+    }
+    void **a = (void **)((uint8_t *)locale + 8);
+    void **b = (void **)((uint8_t *)other + 8);
+    return spacebound_string_equals(a[0], b[0]) && spacebound_string_equals(a[1], b[1])
+        && spacebound_string_equals(a[2], b[2]);
+}
+
+// The decimal and grouping separators of JDK 21's locale data. All of these
+// locales group by three digits and count from '0'.
+static int locale_number_separator(void *locale, int grouping) {
+    static const struct {
+        const char *lang;
+        const char *countries;
+        int decimal;
+        int grouping;
+    } separators[] = {
+        {"", "", '.', ','},
+        {"en", "US GB CA MX AU", '.', ','},
+        {"ja", "JP", '.', ','},
+        {"ko", "KR", '.', ','},
+        {"zh", "CN TW", '.', ','},
+        {"fr", "FR", ',', 0x202F},
+        {"fr", "CA", ',', 0xA0},
+        {"de", "DE", ',', '.'},
+        {"it", "IT", ',', '.'},
+        {"es", "ES", ',', '.'},
+        {"es", "MX", '.', ','},
+        {"pt", "BR", ',', '.'},
+    };
+    if (!locale) {
+        return grouping ? ',' : '.';
+    }
+    string_t *lang = ((void **)((uint8_t *)locale + 8))[0];
+    string_t *country = ((void **)((uint8_t *)locale + 8))[1];
+    for (size_t i = 0; i < sizeof(separators) / sizeof(separators[0]); i++) {
+        if (strlen(separators[i].lang) != (size_t)lang->len
+            || memcmp(separators[i].lang, lang->data, (size_t)lang->len) != 0) {
+            continue;
+        }
+        int found = country->len == 0;
+        for (const char *c = separators[i].countries; !found && country->len == 2 && *c; c++) {
+            found = memcmp(c, country->data, 2) == 0;
+            c += c[2] ? 2 : 1;
+        }
+        if (found) {
+            return grouping ? separators[i].grouping : separators[i].decimal;
+        }
+    }
+    fprintf(stderr, "spacebound: number format of locale %.*s_%.*s is not supported\n",
+        (int)lang->len, (const char *)lang->data, (int)country->len, (const char *)country->data);
+    abort();
+}
+
+int spacebound_locale_zero_digit(void *locale) {
+    locale_number_separator(locale, 0);
+    return '0';
+}
+
+int spacebound_locale_decimal_separator(void *locale) {
+    return locale_number_separator(locale, 0);
+}
+
+int spacebound_locale_grouping_separator(void *locale) {
+    return locale_number_separator(locale, 1);
+}
+
 int spacebound_locale_static_char(const char *field_name) {
     if (!field_name) {
         spacebound_throw_builtin("java/lang/NullPointerException", NULL);
@@ -7833,6 +7941,8 @@ typedef struct {
 
 static spacebound_class_t spacebound_AtomicInteger_class = {CLASS_HEADER, "java/util/concurrent/atomic/AtomicInteger",
                                                         &spacebound_Object_class, NULL, 0};
+spacebound_class_t spacebound_AtomicBoolean_class = {
+    CLASS_HEADER, "java/util/concurrent/atomic/AtomicBoolean", &spacebound_Object_class, NULL, 0};
 static spacebound_class_t spacebound_AtomicLong_class = {CLASS_HEADER, "java/util/concurrent/atomic/AtomicLong",
                                                       &spacebound_Object_class, NULL, 0};
 static spacebound_class_t spacebound_AtomicReference_class = {
@@ -7864,6 +7974,55 @@ int spacebound_atomic_int_cas(void *obj, int exp, int nw) {
     return atomic_compare_exchange_strong(&((spacebound_atomic_int_t *)obj)->value, &expected, nw);
 }
 
+void spacebound_atomic_int_set(void *obj, int v) {
+    atomic_store(&((spacebound_atomic_int_t *)obj)->value, v);
+}
+
+int spacebound_atomic_int_swap(void *obj, int v) {
+    return atomic_exchange(&((spacebound_atomic_int_t *)obj)->value, v);
+}
+
+int spacebound_atomic_int_get_and_add(void *obj, int delta) {
+    return atomic_fetch_add(&((spacebound_atomic_int_t *)obj)->value, delta);
+}
+
+int spacebound_atomic_int_add(void *obj, int delta) {
+    return (int)((unsigned)spacebound_atomic_int_get_and_add(obj, delta) + (unsigned)delta);
+}
+
+int spacebound_atomic_int_dec(void *obj) {
+    return spacebound_atomic_int_add(obj, -1);
+}
+
+int spacebound_atomic_int_get_and_inc(void *obj) {
+    return spacebound_atomic_int_get_and_add(obj, 1);
+}
+
+int spacebound_atomic_int_get_and_dec(void *obj) {
+    return spacebound_atomic_int_get_and_add(obj, -1);
+}
+
+// An AtomicBoolean is an AtomicInteger that holds 0 or 1.
+void *spacebound_atomic_boolean_new(void) {
+    spacebound_atomic_int_t *a = spacebound_alloc(sizeof(spacebound_atomic_int_t));
+    a->cls = &spacebound_AtomicBoolean_class;
+    return a;
+}
+
+void spacebound_atomic_init_zero(void *obj) {
+    (void)obj;
+}
+
+static void *atomic_to_string(void *obj, spacebound_class_t *cls) {
+    if (cls == &spacebound_AtomicBoolean_class) {
+        return spacebound_string_valueof_bool(spacebound_atomic_int_get(obj));
+    }
+    if (cls == &spacebound_AtomicInteger_class) {
+        return spacebound_string_valueof_int(spacebound_atomic_int_get(obj));
+    }
+    return NULL;
+}
+
 typedef struct {
     spacebound_class_t *cls;
     atomic_llong value;
@@ -7893,6 +8052,44 @@ int spacebound_atomic_long_cas(void *obj, long long exp, long long nw) {
         &((spacebound_atomic_long_t *)obj)->value, &expected, nw);
 }
 
+void spacebound_atomic_long_set(void *obj, long long v) {
+    atomic_store(&((spacebound_atomic_long_t *)obj)->value, v);
+}
+
+long long spacebound_atomic_long_swap(void *obj, long long v) {
+    return atomic_exchange(&((spacebound_atomic_long_t *)obj)->value, v);
+}
+
+long long spacebound_atomic_long_get_and_add(void *obj, long long delta) {
+    return atomic_fetch_add(&((spacebound_atomic_long_t *)obj)->value, delta);
+}
+
+long long spacebound_atomic_long_inc(void *obj) {
+    return spacebound_atomic_long_add(obj, 1);
+}
+
+long long spacebound_atomic_long_dec(void *obj) {
+    return spacebound_atomic_long_add(obj, -1);
+}
+
+long long spacebound_atomic_long_get_and_inc(void *obj) {
+    return spacebound_atomic_long_get_and_add(obj, 1);
+}
+
+long long spacebound_atomic_long_get_and_dec(void *obj) {
+    return spacebound_atomic_long_get_and_add(obj, -1);
+}
+
+// The text of an AtomicBoolean, AtomicInteger or AtomicLong, or NULL for any
+// other object.
+void *spacebound_atomic_to_string(void *obj) {
+    spacebound_class_t *cls = *(spacebound_class_t **)obj;
+    if (cls == &spacebound_AtomicLong_class) {
+        return spacebound_string_valueof_long(spacebound_atomic_long_get(obj));
+    }
+    return atomic_to_string(obj, cls);
+}
+
 typedef struct {
     spacebound_class_t *cls;
     _Atomic(void *) value;
@@ -7910,6 +8107,10 @@ void spacebound_atomic_ref_init(void *obj, void *v) {
 
 void *spacebound_atomic_ref_get(void *obj) {
     return atomic_load(&((spacebound_atomic_ref_t *)obj)->value);
+}
+
+void *spacebound_atomic_ref_swap(void *obj, void *v) {
+    return atomic_exchange(&((spacebound_atomic_ref_t *)obj)->value, v);
 }
 
 int spacebound_atomic_ref_cas(void *obj, void *exp, void *nw) {
@@ -8452,11 +8653,14 @@ static int builtin_class_modifiers(const char *name) {
         {"java/lang/Void", 0x11},
         {"java/lang/annotation/Annotation", 0x601},
         {"java/lang/reflect/AccessFlag", 0x4011},
+        {"java/lang/reflect/AccessibleObject", 0x1},
         {"java/lang/reflect/Constructor", 0x11},
+        {"java/lang/reflect/Executable", 0x401},
         {"java/lang/reflect/Field", 0x11},
         {"java/lang/reflect/GenericDeclaration", 0x601},
         {"java/lang/reflect/InvocationTargetException", 0x1},
         {"java/lang/reflect/Method", 0x11},
+        {"java/lang/reflect/Parameter", 0x11},
         {"java/lang/reflect/Type", 0x601},
         {"java/lang/reflect/TypeVariable", 0x601},
         {"java/net/BindException", 0x1},
@@ -8478,6 +8682,7 @@ static int builtin_class_modifiers(const char *name) {
         {"java/util/Optional", 0x11},
         {"java/util/Set", 0x601},
         {"java/util/concurrent/TimeUnit", 0x4011},
+        {"java/util/concurrent/atomic/AtomicBoolean", 0x1},
         {"java/util/concurrent/atomic/AtomicInteger", 0x1},
         {"java/util/concurrent/atomic/AtomicLong", 0x1},
         {"java/util/concurrent/atomic/AtomicReference", 0x1},
@@ -11587,24 +11792,8 @@ int spacebound_method_equals(void *method, void *other) {
     return m->declaring == o->declaring && m->index == o->index;
 }
 
-// Consistent with equals: equal methods hash the same entry data.
 int spacebound_method_hash(void *method) {
-    spacebound_method_obj_t *m = reflect_method_checked(method);
-    if (!m) {
-        return 0;
-    }
-    unsigned long h = 5381;
-    const char *parts[3] = {
-        m->declaring && m->declaring->name ? m->declaring->name : "",
-        m->name ? m->name : "",
-        m->descriptor ? m->descriptor : "",
-    };
-    for (int i = 0; i < 3; i++) {
-        for (const char *p = parts[i]; *p; p++) {
-            h = ((h << 5) + h) + (unsigned char)*p;
-        }
-    }
-    return (int)(h & 0x7fffffff);
+    return spacebound_member_hash(method);
 }
 
 // `Method.isDefault`: public, non-abstract, non-static, on an interface.
@@ -11660,13 +11849,44 @@ static int slot_type_name(const char *slot, char *buf, size_t cap) {
     return (int)n;
 }
 
-// `Method.toString`: the JDK header format, e.g.
+typedef struct {
+    spacebound_class_t *declaring;
+    const char *name; // NULL for a constructor
+    const char *descriptor;
+    const char *signature;
+    int32_t modifiers;
+    const char **exceptions;
+    int32_t nexceptions;
+} executable_view_t;
+
+// What Method and Constructor objects have in common. Throws and returns 0
+// for anything else.
+static int executable_view(void *executable, executable_view_t *view) {
+    spacebound_class_t *cls = executable ? *(spacebound_class_t **)executable : NULL;
+    if (cls == &spacebound_Method_class) {
+        spacebound_method_obj_t *m = executable;
+        *view = (executable_view_t){
+            m->declaring, m->name, m->descriptor, m->signature, m->modifiers, m->exceptions, m->nexceptions};
+        return 1;
+    }
+    if (cls == &spacebound_Constructor_class) {
+        spacebound_ctor_obj_t *c = executable;
+        *view = (executable_view_t){
+            c->declaring, NULL, c->descriptor, c->signature, c->modifiers, c->exceptions, c->nexceptions};
+        return 1;
+    }
+    reflect_iae();
+    return 0;
+}
+
+// `Method.toString` and `Constructor.toString`: the JDK header format, e.g.
 // "public static int java.lang.String.valueOf(int)".
-void *spacebound_method_to_string(void *method) {
-    spacebound_method_obj_t *m = reflect_method_checked(method);
-    if (!m || !m->name || !m->descriptor || !m->declaring || !m->declaring->name) {
+static void *executable_to_string(void *executable) {
+    executable_view_t view;
+    if (!executable_view(executable, &view) || !view.descriptor || !view.declaring || !view.declaring->name) {
         return NULL;
     }
+    executable_view_t *m = &view;
     char buf[4096];
     size_t n = 0;
     const char *words[][2] = {
@@ -11691,7 +11911,7 @@ void *spacebound_method_to_string(void *method) {
         memcpy(buf + n, words[i][0], w);
         n += w;
     }
-    if (spacebound_method_is_default(method)) {
+    if (m->name && spacebound_method_is_default(executable)) {
         if (spacebound_pending) {
             return NULL;
         }
@@ -11701,31 +11921,36 @@ void *spacebound_method_to_string(void *method) {
         memcpy(buf + n, "default ", 8);
         n += 8;
     }
-    const char *ret = reflect_return_slot(m->descriptor);
     char part[1024];
-    if (!ret || slot_type_name(ret, part, sizeof(part)) < 0) {
-        goto overflow;
+    size_t w;
+    if (m->name) {
+        const char *ret = reflect_return_slot(m->descriptor);
+        if (!ret || slot_type_name(ret, part, sizeof(part)) < 0) {
+            goto overflow;
+        }
+        w = strlen(part);
+        if (n + w + 1 >= sizeof(buf)) {
+            goto overflow;
+        }
+        memcpy(buf + n, part, w);
+        n += w;
+        buf[n++] = ' ';
     }
-    size_t w = strlen(part);
-    if (n + w + 1 >= sizeof(buf)) {
-        goto overflow;
-    }
-    memcpy(buf + n, part, w);
-    n += w;
-    buf[n++] = ' ';
     if (write_type_name(m->declaring->name, part, sizeof(part)) < 0) {
         goto overflow;
     }
     w = strlen(part);
-    size_t nl = strlen(m->name);
+    size_t nl = m->name ? strlen(m->name) : 0;
     if (n + w + 1 + nl + 1 >= sizeof(buf)) {
         goto overflow;
     }
     memcpy(buf + n, part, w);
     n += w;
-    buf[n++] = '.';
-    memcpy(buf + n, m->name, nl);
-    n += nl;
+    if (m->name) {
+        buf[n++] = '.';
+        memcpy(buf + n, m->name, nl);
+        n += nl;
+    }
     buf[n++] = '(';
     char slots[64][512];
     int np = reflect_split_params(m->descriptor, slots, 64);
@@ -11776,6 +12001,10 @@ void *spacebound_method_to_string(void *method) {
 overflow:
     spacebound_throw_builtin("java/lang/InternalError", "bad method descriptor");
     return NULL;
+}
+
+void *spacebound_method_to_string(void *method) {
+    return executable_to_string(method);
 }
 
 int spacebound_ctor_get_modifiers(void *ctor) {
@@ -19979,6 +20208,10 @@ typedef struct {
     int first;
     int last;
     int from;
+    // Capture spans of the last match, -1 where a group took no part in it.
+    int group_count;
+    int group_start[RX_NGROUP];
+    int group_end[RX_NGROUP];
 } spacebound_matcher_t;
 
 void *spacebound_pattern_compile(void *regex) {
@@ -20045,6 +20278,8 @@ static int matcher_search(spacebound_matcher_t *m, int from, int require_end) {
             hit = 0;
             end = sn;
             found = 1;
+            run.gs[0] = 0;
+            run.ge[0] = sn;
         }
     } else if (from <= sn && rx_find(&run, root, from, &hit, &end)) {
         found = 1;
@@ -20059,6 +20294,9 @@ static int matcher_search(spacebound_matcher_t *m, int from, int require_end) {
     m->first = hit;
     m->last = end;
     m->from = end == hit ? end + 1 : end;
+    m->group_count = ps.group;
+    memcpy(m->group_start, run.gs, sizeof(m->group_start));
+    memcpy(m->group_end, run.ge, sizeof(m->group_end));
     return 1;
 }
 
@@ -20098,6 +20336,48 @@ void *spacebound_matcher_group(void *matcher) {
         return NULL;
     }
     return spacebound_string_substring(m->text, m->first, m->last);
+}
+
+int spacebound_matcher_find_from(void *matcher, int from) {
+    spacebound_matcher_t *m = matcher;
+    int length = spacebound_string_length(m->text);
+    if (from < 0 || from > length) {
+        spacebound_throw_builtin("java/lang/IndexOutOfBoundsException", "Illegal start index");
+        return 0;
+    }
+    return matcher_search(m, from, 0);
+}
+
+static int matcher_need_group(spacebound_matcher_t *m, int group) {
+    matcher_need_match(m);
+    if (spacebound_pending) {
+        return 0;
+    }
+    if (group < 0 || group > m->group_count || group >= RX_NGROUP) {
+        char message[32];
+        snprintf(message, sizeof(message), "No group %d", group);
+        spacebound_throw_builtin("java/lang/IndexOutOfBoundsException", message);
+        return 0;
+    }
+    return 1;
+}
+
+int spacebound_matcher_group_start(void *matcher, int group) {
+    spacebound_matcher_t *m = matcher;
+    return matcher_need_group(m, group) ? m->group_start[group] : -1;
+}
+
+int spacebound_matcher_group_end(void *matcher, int group) {
+    spacebound_matcher_t *m = matcher;
+    return matcher_need_group(m, group) ? m->group_end[group] : -1;
+}
+
+void *spacebound_matcher_group_text(void *matcher, int group) {
+    spacebound_matcher_t *m = matcher;
+    if (!matcher_need_group(m, group) || m->group_start[group] < 0) {
+        return NULL;
+    }
+    return spacebound_string_substring(m->text, m->group_start[group], m->group_end[group]);
 }
 
 int spacebound_pattern_matches(void *regex, void *input) {
@@ -23154,4 +23434,444 @@ static void sb_gc_release(void *obj) {
     } else if (cls == &spacebound_ServerSocket_class || cls == &spacebound_Socket_class) {
         spacebound_socket_close(obj);
     }
+}
+
+void *spacebound_double_to_hex(int64_t bits) {
+    double value = 0;
+    memcpy(&value, &bits, sizeof(value));
+    const char *sign = bits < 0 ? "-" : "";
+    char text[40];
+    uint64_t mantissa = (uint64_t)bits & 0xFFFFFFFFFFFFFULL;
+    int exponent = (int)((uint64_t)bits >> 52) & 0x7FF;
+    if (value != value) {
+        snprintf(text, sizeof(text), "NaN");
+    } else if (exponent == 0x7FF) {
+        snprintf(text, sizeof(text), "%sInfinity", sign);
+    } else if (exponent == 0 && mantissa == 0) {
+        snprintf(text, sizeof(text), "%s0x0.0p0", sign);
+    } else {
+        char digits[14];
+        snprintf(digits, sizeof(digits), "%013llx", (unsigned long long)mantissa);
+        for (int i = 12; i > 0 && digits[i] == '0'; i--) {
+            digits[i] = 0;
+        }
+        snprintf(text, sizeof(text), "%s0x%d.%sp%d", sign, exponent != 0, digits,
+            exponent == 0 ? -1022 : exponent - 1023);
+    }
+    return spacebound_new_string(text, (int)strlen(text));
+}
+
+int spacebound_character_is_code_point(int c) {
+    return c >= 0 && c <= 0x10FFFF;
+}
+
+// ---------------------------------------------------------------------------
+// java.lang.reflect.Parameter, and calls that name a supertype of the
+// reflection objects: Executable, Member and AnnotatedElement.
+// ---------------------------------------------------------------------------
+
+typedef struct {
+    spacebound_class_t *cls;
+    void *executable;
+    int32_t index;
+} spacebound_parameter_t;
+
+int spacebound_proxy_is_class(void *token) {
+    if (!token) {
+        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
+        return 0;
+    }
+    return token == &spacebound_DynamicProxy_class;
+}
+
+static int executable_is_method(void *executable) {
+    return *(spacebound_class_t **)executable == &spacebound_Method_class;
+}
+
+void *spacebound_executable_parameter_types(void *executable) {
+    return executable_is_method(executable)
+        ? spacebound_method_get_parameter_types(executable) : spacebound_ctor_get_parameter_types(executable);
+}
+
+int spacebound_executable_parameter_count(void *executable) {
+    return executable_is_method(executable)
+        ? spacebound_method_get_parameter_count(executable) : spacebound_ctor_get_parameter_count(executable);
+}
+
+void *spacebound_executable_exception_types(void *executable) {
+    return executable_is_method(executable)
+        ? spacebound_method_get_exception_types(executable) : spacebound_ctor_get_exception_types(executable);
+}
+
+int spacebound_executable_is_varargs(void *executable) {
+    executable_view_t view;
+    return executable_view(executable, &view) && (view.modifiers & 0x0080) != 0;
+}
+
+// Without a Signature attribute the generic types are the plain ones.
+void *spacebound_executable_generic_parameter_types(void *executable) {
+    executable_view_t view;
+    if (!executable_view(executable, &view)) {
+        return NULL;
+    }
+    if (view.signature) {
+        spacebound_trap_unimplemented_jdk(view.name
+            ? "java/lang/reflect/Method.getGenericParameterTypes"
+            : "java/lang/reflect/Constructor.getGenericParameterTypes");
+    }
+    return spacebound_executable_parameter_types(executable);
+}
+
+void *spacebound_method_generic_return_type(void *method) {
+    spacebound_method_obj_t *m = reflect_method_checked(method);
+    if (!m) {
+        return NULL;
+    }
+    if (m->signature) {
+        spacebound_trap_unimplemented_jdk("java/lang/reflect/Method.getGenericReturnType");
+    }
+    return spacebound_method_get_return_type(method);
+}
+
+void *spacebound_field_generic_type(void *field) {
+    spacebound_field_obj_t *f = field;
+    if (f->signature) {
+        spacebound_trap_unimplemented_jdk("java/lang/reflect/Field.getGenericType");
+    }
+    return spacebound_field_get_type(field);
+}
+
+void *spacebound_executable_parameters(void *executable) {
+    int count = spacebound_executable_parameter_count(executable);
+    void *array = spacebound_new_objarray(&spacebound_Parameter_class, count);
+    if (spacebound_pending) {
+        return NULL;
+    }
+    void **elements = (void **)((uint8_t *)array + sizeof(array_header_t));
+    for (int i = 0; i < count; i++) {
+        spacebound_parameter_t *parameter = spacebound_alloc(sizeof(spacebound_parameter_t));
+        parameter->cls = &spacebound_Parameter_class;
+        parameter->executable = executable;
+        parameter->index = i;
+        elements[i] = parameter;
+    }
+    return array;
+}
+
+// The name under which the annotation table lists a parameter's rows (see
+// reflectAnnotationRows).
+static void parameter_row_name(const executable_view_t *view, int index, char *out, size_t size) {
+    snprintf(out, size, "%d %s", index, view->name ? view->name : "<init>");
+}
+
+static void *parameter_annotations(void *executable, int index) {
+    executable_view_t view;
+    if (!executable_view(executable, &view)) {
+        return NULL;
+    }
+    char row[1024];
+    parameter_row_name(&view, index, row, sizeof(row));
+    return annotation_get_all(view.declaring, 'P', row, view.descriptor);
+}
+
+void *spacebound_executable_parameter_annotations(void *executable) {
+    int count = spacebound_executable_parameter_count(executable);
+    void *array = spacebound_new_objarray(
+        spacebound_reflect_token_for_slot("[Ljava/lang/annotation/Annotation;"), count);
+    void **elements = (void **)((uint8_t *)array + sizeof(array_header_t));
+    for (int i = 0; i < count && !spacebound_pending; i++) {
+        elements[i] = parameter_annotations(executable, i);
+    }
+    return spacebound_pending ? NULL : array;
+}
+
+void *spacebound_parameter_executable(void *parameter) {
+    return ((spacebound_parameter_t *)parameter)->executable;
+}
+
+void *spacebound_parameter_type(void *parameter) {
+    spacebound_parameter_t *p = parameter;
+    void *types = spacebound_executable_parameter_types(p->executable);
+    return spacebound_pending ? NULL : objarray_get(types, p->index);
+}
+
+void *spacebound_parameter_generic_type(void *parameter) {
+    spacebound_parameter_t *p = parameter;
+    void *types = spacebound_executable_generic_parameter_types(p->executable);
+    return spacebound_pending ? NULL : objarray_get(types, p->index);
+}
+
+// The MethodParameters entry, which only classes compiled with `-parameters`
+// and a few synthetic parameters have.
+static spacebound_reflect_anno_entry_t *parameter_entry(spacebound_parameter_t *p) {
+    executable_view_t view;
+    if (!executable_view(p->executable, &view)) {
+        return NULL;
+    }
+    reflect_reg_t *r = bundle_for(view.declaring);
+    if (!r) {
+        return NULL;
+    }
+    char name[1024];
+    parameter_row_name(&view, p->index, name, sizeof(name));
+    for (int i = 0; i < r->bundle.nannos; i++) {
+        spacebound_reflect_anno_entry_t *row = &r->bundle.annos[i];
+        if (row->target == 'N' && strcmp(row->name, name) == 0 && strcmp(row->descriptor, view.descriptor) == 0) {
+            return row;
+        }
+    }
+    return NULL;
+}
+
+int spacebound_parameter_has_name(void *parameter) {
+    spacebound_reflect_anno_entry_t *row = parameter_entry(parameter);
+    return row && row->anno_type[0];
+}
+
+void *spacebound_parameter_name(void *parameter) {
+    spacebound_reflect_anno_entry_t *row = parameter_entry(parameter);
+    if (row && row->anno_type[0]) {
+        return spacebound_new_string(row->anno_type, (int)strlen(row->anno_type));
+    }
+    char name[24];
+    int n = snprintf(name, sizeof(name), "arg%d", ((spacebound_parameter_t *)parameter)->index);
+    return spacebound_new_string(name, n);
+}
+
+int spacebound_parameter_modifiers(void *parameter) {
+    spacebound_reflect_anno_entry_t *row = parameter_entry(parameter);
+    return row ? (int)row->members[0].ivalue : 0;
+}
+
+int spacebound_parameter_is_implicit(void *parameter) {
+    return (spacebound_parameter_modifiers(parameter) & 0x8000) != 0;
+}
+
+int spacebound_parameter_is_synthetic(void *parameter) {
+    return (spacebound_parameter_modifiers(parameter) & 0x1000) != 0;
+}
+
+int spacebound_parameter_is_varargs(void *parameter) {
+    spacebound_parameter_t *p = parameter;
+    return spacebound_executable_is_varargs(p->executable)
+        && p->index == spacebound_executable_parameter_count(p->executable) - 1;
+}
+
+static void *parameter_to_string(void *parameter) {
+    void *type = spacebound_class_get_type_name(spacebound_parameter_type(parameter));
+    void *name = spacebound_parameter_name(parameter);
+    if (spacebound_pending) {
+        return NULL;
+    }
+    void *sb = spacebound_sb_new();
+    if (spacebound_parameter_modifiers(parameter) & 0x0010) {
+        spacebound_sb_append_string(sb, spacebound_new_string("final ", 6));
+    }
+    if (spacebound_parameter_is_varargs(parameter)) {
+        type = spacebound_string_substring(type, 0, spacebound_string_length(type) - 2);
+        spacebound_sb_append_string(sb, type);
+        spacebound_sb_append_string(sb, spacebound_new_string("...", 3));
+    } else {
+        spacebound_sb_append_string(sb, type);
+    }
+    spacebound_sb_append_string(sb, spacebound_new_string(" ", 1));
+    spacebound_sb_append_string(sb, name);
+    return spacebound_sb_tostring(sb);
+}
+
+static void *field_to_string(spacebound_field_obj_t *f) {
+    static const struct {
+        int flag;
+        const char *word;
+    } words[] = {
+        {0x0001, "public "}, {0x0004, "protected "}, {0x0002, "private "}, {0x0008, "static "},
+        {0x0010, "final "}, {0x0080, "transient "}, {0x0040, "volatile "},
+    };
+    char type[1024];
+    char owner[1024];
+    if (slot_type_name(f->descriptor, type, sizeof(type)) < 0
+        || write_type_name(f->declaring->name, owner, sizeof(owner)) < 0) {
+        spacebound_throw_builtin("java/lang/InternalError", "bad field descriptor");
+        return NULL;
+    }
+    char text[4096];
+    int n = 0;
+    for (size_t i = 0; i < sizeof(words) / sizeof(words[0]); i++) {
+        if (f->modifiers & words[i].flag) {
+            n += snprintf(text + n, sizeof(text) - (size_t)n, "%s", words[i].word);
+        }
+    }
+    n += snprintf(text + n, sizeof(text) - (size_t)n, "%s %s.%s", type, owner, f->name);
+    if ((size_t)n >= sizeof(text)) {
+        spacebound_throw_builtin("java/lang/InternalError", "field name too long");
+        return NULL;
+    }
+    return spacebound_new_string(text, n);
+}
+
+void *spacebound_member_to_string(void *member) {
+    spacebound_class_t *cls = *(spacebound_class_t **)member;
+    if (cls == &spacebound_Field_class) {
+        return field_to_string(member);
+    }
+    return cls == &spacebound_Parameter_class ? parameter_to_string(member) : executable_to_string(member);
+}
+
+int spacebound_member_equals(void *member, void *other) {
+    if (member == other) {
+        return 1;
+    }
+    spacebound_class_t *cls = *(spacebound_class_t **)member;
+    if (!other || *(spacebound_class_t **)other != cls) {
+        return 0;
+    }
+    if (cls == &spacebound_Method_class) {
+        return spacebound_method_equals(member, other);
+    }
+    if (cls == &spacebound_Constructor_class) {
+        spacebound_ctor_obj_t *a = member;
+        spacebound_ctor_obj_t *b = other;
+        return a->declaring == b->declaring && a->index == b->index;
+    }
+    if (cls == &spacebound_Field_class) {
+        spacebound_field_obj_t *a = member;
+        spacebound_field_obj_t *b = other;
+        return a->declaring == b->declaring && a->index == b->index;
+    }
+    spacebound_parameter_t *a = member;
+    spacebound_parameter_t *b = other;
+    return a->index == b->index && spacebound_member_equals(a->executable, b->executable);
+}
+
+static int text_hash(void *string) {
+    return string ? spacebound_string_hash(string) : 0;
+}
+
+// The values the JDK computes, so that iteration over a hash map of members
+// has its order.
+int spacebound_member_hash(void *member) {
+    spacebound_class_t *cls = *(spacebound_class_t **)member;
+    if (cls == &spacebound_Parameter_class) {
+        spacebound_parameter_t *p = member;
+        return spacebound_member_hash(p->executable) ^ p->index;
+    }
+    if (cls == &spacebound_Field_class) {
+        spacebound_field_obj_t *f = member;
+        return text_hash(spacebound_class_get_name(f->declaring)) ^ text_hash(spacebound_field_get_name(member));
+    }
+    executable_view_t view;
+    if (!executable_view(member, &view)) {
+        return 0;
+    }
+    int hash = text_hash(spacebound_class_get_name(view.declaring));
+    return view.name ? hash ^ text_hash(spacebound_method_get_name(member)) : hash;
+}
+
+void *spacebound_member_name(void *member) {
+    spacebound_class_t *cls = *(spacebound_class_t **)member;
+    if (cls == &spacebound_Method_class) {
+        return spacebound_method_get_name(member);
+    }
+    if (cls == &spacebound_Constructor_class) {
+        return spacebound_ctor_get_name(member);
+    }
+    if (cls == &spacebound_Field_class) {
+        return spacebound_field_get_name(member);
+    }
+    spacebound_trap_builtin_call(member, "getName");
+    return NULL;
+}
+
+void *spacebound_member_declaring_class(void *member) {
+    spacebound_class_t *cls = *(spacebound_class_t **)member;
+    if (cls == &spacebound_Method_class) {
+        return spacebound_method_get_declaring_class(member);
+    }
+    if (cls == &spacebound_Constructor_class) {
+        return spacebound_ctor_get_declaring_class(member);
+    }
+    if (cls == &spacebound_Field_class) {
+        return spacebound_field_get_declaring_class(member);
+    }
+    spacebound_trap_builtin_call(member, "getDeclaringClass");
+    return NULL;
+}
+
+int spacebound_member_modifiers(void *member) {
+    spacebound_class_t *cls = *(spacebound_class_t **)member;
+    if (cls == &spacebound_Method_class) {
+        return spacebound_method_get_modifiers(member);
+    }
+    if (cls == &spacebound_Constructor_class) {
+        return spacebound_ctor_get_modifiers(member);
+    }
+    if (cls == &spacebound_Field_class) {
+        return spacebound_field_get_modifiers(member);
+    }
+    spacebound_trap_builtin_call(member, "getModifiers");
+    return 0;
+}
+
+int spacebound_member_is_synthetic(void *member) {
+    return (spacebound_member_modifiers(member) & 0x1000) != 0;
+}
+
+// Where the annotation table lists the rows of an annotated element.
+typedef struct {
+    spacebound_class_t *owner;
+    uint8_t target;
+    const char *name;
+    const char *descriptor;
+    char parameter[1024];
+} annotated_t;
+
+static void annotated_element(void *element, const char *method, annotated_t *out) {
+    spacebound_class_t *cls = *(spacebound_class_t **)element;
+    executable_view_t view;
+    if (cls == &spacebound_Class_class) {
+        out->owner = element;
+        out->target = 'C';
+        out->name = NULL;
+        out->descriptor = NULL;
+    } else if (cls == &spacebound_Field_class) {
+        spacebound_field_obj_t *f = element;
+        out->owner = f->declaring;
+        out->target = 'F';
+        out->name = f->name;
+        out->descriptor = f->descriptor;
+    } else if (cls == &spacebound_Method_class || cls == &spacebound_Constructor_class) {
+        executable_view(element, &view);
+        out->owner = view.declaring;
+        out->target = 'M';
+        out->name = view.name ? view.name : "<init>";
+        out->descriptor = view.descriptor;
+    } else if (cls == &spacebound_Parameter_class) {
+        spacebound_parameter_t *p = element;
+        executable_view(p->executable, &view);
+        parameter_row_name(&view, p->index, out->parameter, sizeof(out->parameter));
+        out->owner = view.declaring;
+        out->target = 'P';
+        out->name = out->parameter;
+        out->descriptor = view.descriptor;
+    } else {
+        spacebound_trap_builtin_call(element, method);
+    }
+}
+
+void *spacebound_element_annotation(void *element, void *type) {
+    annotated_t at;
+    annotated_element(element, "getAnnotation", &at);
+    return annotation_get(at.owner, at.target, at.name, at.descriptor, type);
+}
+
+void *spacebound_element_annotations(void *element) {
+    annotated_t at;
+    annotated_element(element, "getAnnotations", &at);
+    return annotation_get_all(at.owner, at.target, at.name, at.descriptor);
+}
+
+int spacebound_element_has_annotation(void *element, void *type) {
+    annotated_t at;
+    annotated_element(element, "isAnnotationPresent", &at);
+    return annotation_find(at.owner, at.target, at.name, at.descriptor, type) != NULL;
 }

@@ -55,6 +55,77 @@ public func runtimeAnnotations(
     return out
 }
 
+/// The runtime-visible annotations of each parameter in the descriptor.
+public func runtimeParameterAnnotations(
+    of method: MethodInfo, in classFile: ClassFile, source: String
+) throws -> [[RuntimeAnnotation]] {
+    let name = "RuntimeVisibleParameterAnnotations"
+    guard let attribute = method.attributes.first(where: { $0.name == name }) else { return [] }
+    var reader = AnnotationReader(
+        bytes: [UInt8](attribute.data), pool: classFile.pool, source: source)
+    var out: [[RuntimeAnnotation]] = []
+    for _ in 0..<(try reader.u8()) {
+        var annotations: [RuntimeAnnotation] = []
+        for _ in 0..<(try reader.u16()) { annotations.append(try reader.annotation()) }
+        out.append(annotations)
+    }
+    try reader.expectEnd(attribute: name)
+    // javac leaves the outer instance of an inner class constructor out of
+    // the attribute, though the descriptor has it.
+    if method.name == "<init>", isInnerMemberClass(classFile, source: source),
+        out.count + 1 == parameterCount(of: method.descriptor)
+    {
+        out.insert([], at: 0)
+    }
+    return out
+}
+
+/// One entry of a `MethodParameters` attribute. `name` is nil for a
+/// parameter without one.
+public struct MethodParameter: Sendable {
+    public let name: String?
+    public let accessFlags: Int
+}
+
+public func methodParameters(
+    of method: MethodInfo, pool: ConstantPool, source: String
+) throws -> [MethodParameter] {
+    guard let attribute = method.attributes.first(where: { $0.name == "MethodParameters" }) else { return [] }
+    var reader = AnnotationReader(bytes: [UInt8](attribute.data), pool: pool, source: source)
+    var out: [MethodParameter] = []
+    for _ in 0..<(try reader.u8()) {
+        let index = try reader.u16()
+        out.append(MethodParameter(
+            name: index == 0 ? nil : try reader.utf8(at: index), accessFlags: try reader.u16()))
+    }
+    try reader.expectEnd(attribute: attribute.name)
+    return out
+}
+
+/// Whether the class is a non-static member of another class.
+private func isInnerMemberClass(_ classFile: ClassFile, source: String) -> Bool {
+    guard let attribute = classFile.attributes.first(where: { $0.name == "InnerClasses" }) else { return false }
+    let bytes = [UInt8](attribute.data)
+    func u16(_ at: Int) -> Int { Int(bytes[at]) << 8 | Int(bytes[at + 1]) }
+    // count, then { inner_class, outer_class, inner_name, access_flags }
+    for at in stride(from: 2, to: bytes.count - 7, by: 8)
+    where (try? classFile.pool.className(at: u16(at), source: source)) == classFile.thisClass {
+        return u16(at + 2) != 0 && u16(at + 6) & 0x0008 == 0
+    }
+    return false
+}
+
+private func parameterCount(of descriptor: String) -> Int {
+    var count = 0
+    var characters = descriptor.dropFirst().makeIterator()
+    while var character = characters.next(), character != ")" {
+        while character == "[", let next = characters.next() { character = next }
+        if character == "L" { while let next = characters.next(), next != ";" {} }
+        count += 1
+    }
+    return count
+}
+
 private struct AnnotationReader {
     let bytes: [UInt8]
     let pool: ConstantPool
