@@ -42,10 +42,10 @@ struct StreamTableTests {
     func rejected() {
         let calls = [
             (stream, "count", "()J"),
-            (stream, "sorted", "()Ljava/util/stream/Stream;"),
+            (stream, "limit", "(J)Ljava/util/stream/Stream;"),
             ("java/util/stream/IntStream", "range", "(II)Ljava/util/stream/IntStream;"),
-            ("java/util/stream/StreamSupport", "stream",
-                "(Ljava/util/Spliterator;Z)Ljava/util/stream/Stream;"),
+            ("java/util/stream/StreamSupport", "intStream",
+                "(Ljava/util/Spliterator$OfInt;Z)Ljava/util/stream/IntStream;"),
             ("java/util/List", "parallelStream", "()Ljava/util/stream/Stream;"),
             ("java/util/Arrays", "stream", "([I)Ljava/util/stream/IntStream;"),
         ]

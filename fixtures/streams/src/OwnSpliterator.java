@@ -2,7 +2,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Spliterator;
 
-/** The JVM would stream this list through its spliterator, not its iterator. */
+/** The JVM streams this list through its spliterator, not its iterator. */
 public class OwnSpliterator extends ArrayList<String> {
     @Override
     public Spliterator<String> spliterator() {

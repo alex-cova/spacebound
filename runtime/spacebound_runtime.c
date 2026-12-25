@@ -102,6 +102,14 @@ spacebound_class_t spacebound_Thread_class = {CLASS_HEADER, "java/lang/Thread", 
 spacebound_class_t spacebound_StackWalker_class = {CLASS_HEADER, "java/lang/StackWalker", &spacebound_Object_class, NULL, 0};
 spacebound_class_t spacebound_Optional_class = {CLASS_HEADER, "java/util/Optional", &spacebound_Object_class, NULL, 0};
 spacebound_class_t spacebound_Stream_class = {CLASS_HEADER, "java/util/stream/Stream", &spacebound_Object_class, NULL, 0};
+static spacebound_class_t spacebound_IntStream_class = {
+    CLASS_HEADER, "java/util/stream/IntStream", &spacebound_Object_class, NULL, 0};
+// Iterator of a stream, and the consumer that takes elements from a
+// spliterator.
+static spacebound_class_t stream_iterator_class = {
+    CLASS_HEADER, "java/util/Spliterators$1Adapter", &spacebound_Object_class, NULL, 0};
+static spacebound_class_t stream_consumer_class = {
+    CLASS_HEADER, "java/util/stream/ReferencePipeline$Head", &spacebound_Object_class, NULL, 0};
 spacebound_class_t spacebound_Number_class = {CLASS_HEADER, "java/lang/Number", &spacebound_Object_class, NULL, 0};
 spacebound_class_t spacebound_Integer_class = {CLASS_HEADER, "java/lang/Integer", &spacebound_Number_class, NULL, 0};
 spacebound_class_t spacebound_Long_class = {CLASS_HEADER, "java/lang/Long", &spacebound_Number_class, NULL, 0};
@@ -321,6 +329,9 @@ __attribute__((constructor)) static void register_builtins(void) {
     register_builtin(&spacebound_StackWalker_class);
     register_builtin(&spacebound_Optional_class);
     register_builtin(&spacebound_Stream_class);
+    register_builtin(&spacebound_IntStream_class);
+    register_builtin(&stream_iterator_class);
+    register_builtin(&stream_consumer_class);
     register_builtin(&spacebound_Number_class);
     register_builtin(&spacebound_Integer_class);
     register_builtin(&spacebound_Long_class);
@@ -428,6 +439,13 @@ __attribute__((constructor)) static void register_builtins(void) {
     static const char *box_ifaces[] = {"java/io/Serializable", "java/lang/Comparable"};
     spacebound_register_interfaces(&spacebound_String_class, string_ifaces, 3);
     spacebound_register_interfaces(&spacebound_Class_class, class_ifaces, 7);
+    static const char *stream_ifaces[] = {"java/util/stream/BaseStream", "java/lang/AutoCloseable"};
+    static const char *iterator_ifaces[] = {"java/util/Iterator"};
+    static const char *consumer_ifaces[] = {"java/util/function/Consumer"};
+    spacebound_register_interfaces(&spacebound_Stream_class, stream_ifaces, 2);
+    spacebound_register_interfaces(&spacebound_IntStream_class, stream_ifaces, 2);
+    spacebound_register_interfaces(&stream_iterator_class, iterator_ifaces, 1);
+    spacebound_register_interfaces(&stream_consumer_class, consumer_ifaces, 1);
     spacebound_register_interfaces(&spacebound_AccessibleObject_class, annotated_ifaces, 1);
     spacebound_register_interfaces(&spacebound_Executable_class, executable_ifaces, 3);
     spacebound_register_interfaces(&spacebound_Field_class, field_ifaces, 2);
@@ -9792,6 +9810,10 @@ void spacebound_fd_access_close(void *access, int32_t *fd) {
     spacebound_fd_close(fd);
 }
 
+void spacebound_lines_unmap(void *spliterator) {
+    (void)spliterator;
+}
+
 void *spacebound_file_encoding(void) {
     return string_of("UTF-8");
 }
@@ -10847,10 +10869,15 @@ int spacebound_input_stream_read(void *in) {
 
 // `close` through a type such as Closeable. Closing a stream of a socket
 // closes the socket.
+void spacebound_stream_close(void *stream);
+
 void spacebound_builtin_close(void *obj) {
     spacebound_class_t *cls = *(spacebound_class_t **)obj;
     if (cls == &spacebound_InputStream_class || cls == &spacebound_OutputStream_class) {
         obj = ((void **)obj)[1];
+    } else if (cls == &spacebound_Stream_class || cls == &spacebound_IntStream_class) {
+        spacebound_stream_close(obj);
+        return;
     } else if (cls != &spacebound_Socket_class && cls != &spacebound_ServerSocket_class) {
         spacebound_trap_builtin_call(obj, "java/io/Closeable.close");
     }
@@ -21264,6 +21291,10 @@ static void *identity_finish_value(void) {
     return enum_binding_value(b);
 }
 
+void spacebound_trap_builtin_call(void *recv, const char *method);
+void spacebound_check_astore(void *array, void *value);
+int spacebound_integer_intvalue(void *box);
+
 // ---------------------------------------------------------------------------
 // java.util.stream (sequential reference streams).
 //
@@ -21283,8 +21314,10 @@ typedef enum {
     STAGE_SINGLE,
     STAGE_ARRAY,
     STAGE_COLLECTION,
+    STAGE_SPLITERATOR,
     STAGE_FILTER,
     STAGE_MAP,
+    STAGE_MAP_TO_INT, // to boxes of the ints
     STAGE_FLAT_MAP,
     STAGE_DISTINCT,
     STAGE_SORTED,
@@ -21296,12 +21329,19 @@ typedef struct spacebound_stream_obj {
     stream_stage_kind_t kind;
     int linked_or_consumed;
     struct spacebound_stream_obj *upstream; // NULL for a source
-    void *arg; // element, array, collection, or callback
-    int slot; // callback slot, or Collection.iterator
+    void *arg; // element, array, collection, spliterator, or callback
+    int slot; // callback slot, Collection.iterator, or Spliterator.tryAdvance
     int has_next_slot;
     int next_slot;
     long long skip;
+    struct close_handler *close_handlers; // of a source, last one first
 } spacebound_stream_obj_t;
+
+typedef struct close_handler {
+    struct close_handler *before;
+    void *runnable;
+    void *run_slot; // an int, in a word because the collector scans these
+} close_handler_t;
 
 static spacebound_stream_obj_t *stream_new(
     stream_stage_kind_t kind, spacebound_stream_obj_t *upstream, void *arg, int slot) {
@@ -21321,7 +21361,8 @@ static spacebound_stream_obj_t *stream_check(void *stream) {
         spacebound_throw_builtin("java/lang/NullPointerException", NULL);
         return NULL;
     }
-    if (*(spacebound_class_t **)stream != &spacebound_Stream_class) {
+    if (*(spacebound_class_t **)stream != &spacebound_Stream_class
+        && *(spacebound_class_t **)stream != &spacebound_IntStream_class) {
         spacebound_trap_unimplemented_jdk("a user-defined java/util/stream/Stream");
     }
     return stream;
@@ -21386,6 +21427,111 @@ void *spacebound_collection_stream(
     return s;
 }
 
+// StreamSupport.stream. The runtime reads the spliterator one element at a
+// time, which the JDK does too when an operation can stop early.
+void *spacebound_spliterator_stream(void *spliterator, int advance_slot) {
+    if (!spliterator) {
+        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
+        return NULL;
+    }
+    return stream_new(STAGE_SPLITERATOR, NULL, spliterator, advance_slot);
+}
+
+// Collection.stream() for a class of the program with a spliterator() of its
+// own, or NULL. `owners` lists the classes that define one, each followed by
+// a semicolon.
+void *spacebound_own_spliterator_stream(void *collection, const char *owners, int slot, int advance_slot) {
+    for (spacebound_class_t *cls = *(spacebound_class_t **)collection; cls; cls = cls->super) {
+        size_t length = strlen(cls->name);
+        for (const char *at = owners; *at; at = strchr(at, ';') + 1) {
+            if (strncmp(at, cls->name, length) != 0 || at[length] != ';') {
+                continue;
+            }
+            void *spliterator = sam_call_obj(collection, slot, NULL, 0);
+            return spacebound_pending ? NULL : spacebound_spliterator_stream(spliterator, advance_slot);
+        }
+        // Below a class of the JDK there are only others.
+        if (strncmp(cls->name, "java/", 5) == 0) {
+            return NULL;
+        }
+    }
+    return NULL;
+}
+
+void *spacebound_stream_map_to_int(void *stream, void *function, int slot) {
+    spacebound_stream_obj_t *stage = stream_link_callback(stream, STAGE_MAP_TO_INT, function, slot);
+    if (stage) {
+        stage->cls = &spacebound_IntStream_class;
+    }
+    return stage;
+}
+
+static spacebound_stream_obj_t *stream_source(spacebound_stream_obj_t *stage) {
+    while (stage->upstream) {
+        stage = stage->upstream;
+    }
+    return stage;
+}
+
+void *spacebound_stream_on_close(void *stream, void *runnable, int run_slot) {
+    spacebound_stream_obj_t *s = stream_check(stream);
+    if (!s) {
+        return NULL;
+    }
+    if (s->linked_or_consumed) {
+        (void)stream_claim(s); // throws
+        return NULL;
+    }
+    if (!runnable) {
+        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
+        return NULL;
+    }
+    close_handler_t *handler = (close_handler_t *)alloc_refs(sizeof(close_handler_t) / sizeof(void *));
+    spacebound_stream_obj_t *source = stream_source(s);
+    handler->before = source->close_handlers;
+    handler->runnable = runnable;
+    handler->run_slot = (void *)(intptr_t)run_slot;
+    source->close_handlers = handler;
+    return stream;
+}
+
+// Runs every handler, first one first. The first exception leaves, and
+// carries the others.
+static void stream_run_handlers(const close_handler_t *handler) {
+    if (!handler) {
+        return;
+    }
+    stream_run_handlers(handler->before);
+    void *first = spacebound_pending ? pending_obj : NULL;
+    if (spacebound_pending) {
+        spacebound_clear_pending();
+    }
+    spacebound_vtable_invoke_run(handler->runnable, (int)(intptr_t)handler->run_slot);
+    if (!first) {
+        return;
+    }
+    if (spacebound_pending) {
+        void *later = pending_obj;
+        spacebound_clear_pending();
+        if (later != first) {
+            spacebound_add_suppressed(first, later);
+        }
+    }
+    spacebound_throw_obj(first);
+}
+
+void spacebound_stream_close(void *stream) {
+    spacebound_stream_obj_t *s = stream_check(stream);
+    if (!s) {
+        return;
+    }
+    s->linked_or_consumed = 1;
+    spacebound_stream_obj_t *source = stream_source(s);
+    close_handler_t *handlers = source->close_handlers;
+    source->close_handlers = NULL;
+    stream_run_handlers(handlers);
+}
+
 void *spacebound_stream_filter(void *stream, void *predicate, int slot) {
     return stream_link_callback(stream, STAGE_FILTER, predicate, slot);
 }
@@ -21410,6 +21556,10 @@ void *spacebound_stream_sorted(void *stream, void *comparator, int slot) {
         return NULL;
     }
     return stage;
+}
+
+void *spacebound_stream_sorted_naturally(void *stream) {
+    return stream_link(stream, STAGE_SORTED, NULL, -1);
 }
 
 void *spacebound_stream_skip(void *stream, long long n) {
@@ -21463,19 +21613,11 @@ static void stream_buffer_push(stream_buffer_t *b, void *value) {
     stream_buffer_items(b)[b->count++] = value;
 }
 
-static void *stream_xrealloc(void *p, size_t size) {
-    void *grown = realloc(p, size);
-    if (!grown) {
-        fprintf(stderr, "spacebound: out of memory\n");
-        exit(1);
-    }
-    return grown;
-}
-
 // Elements seen by distinct(), matched by hashCode then equals like HashSet.
 typedef struct {
     stream_buffer_t values;
-    int *hashes; // parallel to values, sized to its capacity
+    int *hashes; // parallel to values
+    int hash_capacity;
     int *table; // index + 1, 0 when free
     size_t table_size; // power of two
 } stream_seen_t;
@@ -21513,12 +21655,18 @@ static int stream_seen_add(stream_seen_t *seen, void *value) {
         }
     }
     stream_buffer_push(&seen->values, value);
-    seen->hashes = stream_xrealloc(
-        seen->hashes, (size_t)stream_buffer_capacity(&seen->values) * sizeof(int));
+    if (seen->hash_capacity < stream_buffer_capacity(&seen->values)) {
+        int *grown = alloc_atomic(stream_buffer_capacity(&seen->values) * (int64_t)sizeof(int));
+        if (seen->hashes) {
+            memcpy(grown, seen->hashes, (size_t)seen->hash_capacity * sizeof(int));
+        }
+        seen->hashes = grown;
+        seen->hash_capacity = stream_buffer_capacity(&seen->values);
+    }
     seen->hashes[seen->values.count - 1] = hash;
     if ((size_t)seen->values.count * 2 > seen->table_size) {
         seen->table_size = seen->table_size ? seen->table_size * 2 : 32;
-        seen->table = stream_xrealloc(seen->table, seen->table_size * sizeof(int));
+        seen->table = alloc_atomic((int64_t)(seen->table_size * sizeof(int)));
         memset(seen->table, 0, seen->table_size * sizeof(int));
         for (int i = 0; i < seen->values.count; i++) {
             stream_seen_insert(seen, i);
@@ -21537,6 +21685,7 @@ typedef enum {
     SINK_ALL_MATCH,
     SINK_FIND_FIRST,
     SINK_COLLECT,
+    SINK_SUM,
     SINK_FORWARD, // feeds a flatMap element stream into the outer pipeline
 } stream_sink_kind_t;
 
@@ -21574,6 +21723,7 @@ typedef struct stream_sink {
     void *scratch; // Object[] the merge sort alternates with
     void *fn; // terminal callback
     int slot;
+    unsigned sum;
     int done; // a match or first element settled the result
     void *value; // first element, or the collect container
     spacebound_collector_t *collector;
@@ -21701,6 +21851,9 @@ static void stream_sink_accept(stream_sink_t *s, void *value) {
     case SINK_COLLECT:
         stream_collect_accept(s, value);
         return;
+    case SINK_SUM:
+        s->sum += (unsigned)spacebound_integer_intvalue(value);
+        return;
     case SINK_FORWARD:
         stream_sink_accept(s->down, value);
         return;
@@ -21717,6 +21870,13 @@ static void stream_sink_accept(stream_sink_t *s, void *value) {
         void *mapped = sam_call_obj(s->stage->arg, s->stage->slot, value, 1);
         if (!spacebound_pending) {
             stream_sink_accept(s->down, mapped);
+        }
+        return;
+    }
+    case STAGE_MAP_TO_INT: {
+        int mapped = sam_call_int(s->stage->arg, s->stage->slot, value);
+        if (!spacebound_pending) {
+            stream_sink_accept(s->down, spacebound_integer_valueof(mapped));
         }
         return;
     }
@@ -21746,14 +21906,17 @@ static void stream_sink_accept(stream_sink_t *s, void *value) {
 // Stable merge sort of the sink's buffer, bottom up. Stops early when the
 // comparator throws. The comparator is Java code, so both arrays stay
 // reachable from the sink while it runs.
+static int natural_compare(void *left, void *right, const char *who);
+
 static void stream_sort(stream_sink_t *s) {
     int n = s->buffer.count;
     if (n < 2) {
         return;
     }
+    // Without a comparator, by Comparable.compareTo.
     void *comparator = s->stage->arg;
-    void *entry = sam_target(comparator, s->stage->slot);
-    if (!entry) {
+    void *entry = comparator ? sam_target(comparator, s->stage->slot) : NULL;
+    if (comparator && !entry) {
         return;
     }
     int (*compare)(void *, void *, void *) = (int (*)(void *, void *, void *))entry;
@@ -21769,7 +21932,9 @@ static void stream_sort(stream_sink_t *s) {
             for (long long out = lo; out < hi; out++) {
                 int take_left = right == hi;
                 if (!take_left && left < mid) {
-                    take_left = compare(comparator, from[left], from[right]) <= 0;
+                    // Like the JDK's sort, ask about the later one.
+                    take_left = compare ? compare(comparator, from[left], from[right]) <= 0
+                                        : natural_compare(from[right], from[left], "c1") >= 0;
                     if (spacebound_pending) {
                         return;
                     }
@@ -21813,6 +21978,22 @@ typedef struct {
     void *iterator;
 } stream_cursor_t;
 
+// The consumer that a spliterator gives its next element to.
+typedef struct {
+    spacebound_class_t *cls;
+    void *value;
+    int filled;
+} stream_consumer_t;
+
+void spacebound_builtin_accept(void *object, void *value) {
+    stream_consumer_t *consumer = object;
+    if (consumer->cls != &stream_consumer_class) {
+        spacebound_trap_builtin_call(object, "java/util/function/Consumer.accept");
+    }
+    consumer->value = value;
+    consumer->filled = 1;
+}
+
 static int stream_advance(stream_cursor_t *c, void **out) {
     spacebound_stream_obj_t *src = c->source;
     switch (src->kind) {
@@ -21846,6 +22027,24 @@ static int stream_advance(stream_cursor_t *c, void **out) {
         }
         *out = sam_call_obj(c->iterator, src->next_slot, NULL, 0);
         return !spacebound_pending;
+    }
+    case STAGE_SPLITERATOR: {
+        stream_consumer_t *consumer = c->iterator;
+        if (!consumer) {
+            consumer = spacebound_alloc(sizeof(stream_consumer_t));
+            consumer->cls = &stream_consumer_class;
+            c->iterator = consumer;
+        }
+        // One that skips an element says so by returning true without one.
+        consumer->filled = 0;
+        while (sam_call_int(src->arg, src->slot, consumer) && !spacebound_pending) {
+            if (consumer->filled) {
+                *out = consumer->value;
+                consumer->value = NULL;
+                return 1;
+            }
+        }
+        return 0;
     }
     default:
         return 0;
@@ -21884,14 +22083,6 @@ static void stream_run_open(
     }
 }
 
-// Free the index tables of distinct(); everything else is runtime memory.
-static void stream_run_close(stream_run_t *run) {
-    for (size_t i = 0; i < run->count; i++) {
-        free(run->sinks[i].seen.hashes);
-        free(run->sinks[i].seen.table);
-    }
-}
-
 // Pull the already claimed stream through `terminal`.
 static void stream_evaluate(
     spacebound_stream_obj_t *last, stream_sink_t *terminal, int short_circuit) {
@@ -21911,7 +22102,6 @@ static void stream_evaluate(
     if (!spacebound_pending) {
         stream_sink_end(run.head);
     }
-    stream_run_close(&run);
 }
 
 static void stream_flat_map_accept(stream_sink_t *s, void *value) {
@@ -21959,7 +22149,6 @@ static void stream_flat_map_accept(stream_sink_t *s, void *value) {
         }
         stream_sink_accept(s->down, stream_buffer_items(&buffer.buffer)[at++]);
     }
-    stream_run_close(&run);
 }
 
 // Terminal operations.
@@ -22002,6 +22191,126 @@ void *spacebound_stream_to_array(void *stream) {
             (size_t)sink.buffer.count * sizeof(void *));
     }
     return array;
+}
+
+// Stream.toArray(generator).
+void *spacebound_stream_to_made_array(void *stream, void *generator, int slot) {
+    void *elements = spacebound_stream_to_array(stream);
+    if (spacebound_pending) {
+        return NULL;
+    }
+    int count = ((array_header_t *)elements)->length;
+    void *entry = sam_target(generator, slot);
+    if (!entry) {
+        if (!spacebound_pending) {
+            spacebound_throw_builtin("java/lang/NullPointerException", NULL);
+        }
+        return NULL;
+    }
+    void *array = ((void *(*)(void *, int))entry)(generator, count);
+    if (spacebound_pending) {
+        return NULL;
+    }
+    if (!array) {
+        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
+        return NULL;
+    }
+    if (((array_header_t *)array)->length != count) {
+        char text[80];
+        snprintf(text, sizeof(text), "Begin size %d is not equal to fixed size %d", count,
+            ((array_header_t *)array)->length);
+        spacebound_throw_builtin("java/lang/IllegalStateException", text);
+        return NULL;
+    }
+    void **from = (void **)ARRAY_DATA(elements);
+    void **to = (void **)ARRAY_DATA(array);
+    for (int i = 0; i < count; i++) {
+        spacebound_check_astore(array, from[i]);
+        if (spacebound_pending) {
+            return NULL;
+        }
+        to[i] = from[i];
+    }
+    return array;
+}
+
+int spacebound_int_stream_sum(void *stream) {
+    spacebound_stream_obj_t *s = stream_check(stream);
+    if (!s || !stream_claim(s)) {
+        return 0;
+    }
+    stream_sink_t sink = {.kind = SINK_SUM};
+    stream_evaluate(s, &sink, 0);
+    return (int)sink.sum;
+}
+
+// Stream.iterator(). As in the JDK, it runs one source element at a time
+// through the stages and keeps what comes out.
+typedef struct {
+    spacebound_class_t *cls;
+    stream_sink_t buffer;
+    stream_run_t run;
+    int at;
+    int started;
+    int finished;
+} stream_iterator_t;
+
+void *spacebound_stream_iterator(void *stream) {
+    spacebound_stream_obj_t *s = stream_check(stream);
+    if (!s || !stream_claim(s)) {
+        return NULL;
+    }
+    stream_iterator_t *it = spacebound_alloc(sizeof(stream_iterator_t));
+    it->cls = &stream_iterator_class;
+    it->buffer.kind = SINK_BUFFER;
+    stream_run_open(&it->run, s, &it->buffer, 1);
+    return it;
+}
+
+static stream_iterator_t *stream_iterator_check(void *object, const char *method) {
+    if (*(spacebound_class_t **)object != &stream_iterator_class) {
+        spacebound_trap_builtin_call(object, method);
+    }
+    return object;
+}
+
+int spacebound_builtin_has_next(void *object) {
+    stream_iterator_t *it = stream_iterator_check(object, "java/util/Iterator.hasNext");
+    stream_buffer_t *ready = &it->buffer.buffer;
+    if (it->at < ready->count) {
+        return 1;
+    }
+    it->at = ready->count = 0;
+    if (!it->started) {
+        it->started = 1;
+        stream_sink_begin(it->run.head);
+    }
+    while (!spacebound_pending && !it->finished && ready->count == 0) {
+        void *element = NULL;
+        if (!stream_sink_cancelled(it->run.head) && stream_advance(&it->run.cursor, &element)) {
+            stream_sink_accept(it->run.head, element);
+        } else if (!spacebound_pending) {
+            it->finished = 1;
+            stream_sink_end(it->run.head);
+        }
+    }
+    return !spacebound_pending && ready->count > 0;
+}
+
+void *spacebound_builtin_next(void *object) {
+    stream_iterator_t *it = stream_iterator_check(object, "java/util/Iterator.next");
+    if (!spacebound_builtin_has_next(object)) {
+        if (!spacebound_pending) {
+            spacebound_throw_builtin("java/util/NoSuchElementException", NULL);
+        }
+        return NULL;
+    }
+    return stream_buffer_items(&it->buffer.buffer)[it->at++];
+}
+
+void spacebound_builtin_remove(void *object) {
+    (void)stream_iterator_check(object, "java/util/Iterator.remove");
+    spacebound_throw_builtin("java/lang/UnsupportedOperationException", "remove");
 }
 
 int spacebound_stream_any_match(void *stream, void *predicate, int slot) {

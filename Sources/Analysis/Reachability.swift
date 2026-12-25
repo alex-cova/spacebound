@@ -33,6 +33,14 @@ private struct VirtualSite: Hashable {
     let name: String
     let descriptor: String
     let isInterface: Bool
+    /// Matches only methods for which `isProgramSpliterator` holds.
+    var programOnly = false
+}
+
+/// A `spliterator()` that the JVM would read a collection's stream through,
+/// and that may disagree with `iterator()`. Those of the JDK agree.
+public func isProgramSpliterator(owner: String, name: String) -> Bool {
+    name == "spliterator" && !["java/", "jdk/", "sun/"].contains { owner.hasPrefix($0) }
 }
 
 /// Compute the transitive closure from `entry`. Unknown classes resolve to
@@ -646,6 +654,9 @@ private func runtimeHookEdges(caller: String?, owner: String, name: String, desc
     if owner.hasPrefix("java/"), descriptor.contains("Ljava/lang/CharSequence;") {
         edges.interface("java/lang/CharSequence", "toString", "()Ljava/lang/String;")
     }
+    if isProgramSpliterator(owner: owner, name: name) {
+        edges.interface("java/util/Spliterator", "tryAdvance", "(Ljava/util/function/Consumer;)Z")
+    }
     if let caller, let made = madeObject(caller: caller, owner: owner, name: name) { edges.calls.append(made.method) }
     switch (owner, name) {
     case ("java/lang/ref/ReferenceQueue", "poll"), ("java/lang/ref/ReferenceQueue", "remove"),
@@ -693,6 +704,19 @@ private func runtimeHookEdges(caller: String?, owner: String, name: String, desc
         edges.interface("java/util/Collection", "iterator", "()Ljava/util/Iterator;")
         edges.interface("java/util/Iterator", "hasNext", "()Z")
         edges.interface("java/util/Iterator", "next", "()Ljava/lang/Object;")
+        edges.sites.append(VirtualSite(
+            receiverRoot: "java/util/Collection", name: "spliterator",
+            descriptor: "()Ljava/util/Spliterator;", isInterface: true, programOnly: true))
+    case ("java/util/stream/StreamSupport", "stream"):
+        edges.interface("java/util/Spliterator", "tryAdvance", "(Ljava/util/function/Consumer;)Z")
+    case ("java/util/stream/Stream", "toArray"):
+        edges.interface("java/util/function/IntFunction", "apply", "(I)Ljava/lang/Object;")
+    case ("java/util/stream/Stream", "mapToInt"):
+        edges.interface("java/util/function/ToIntFunction", "applyAsInt", "(Ljava/lang/Object;)I")
+    case ("java/util/stream/Stream", "onClose"):
+        edges.interface("java/lang/Runnable", "run", "()V")
+    case ("java/util/stream/Stream", "sorted") where descriptor.hasPrefix("()"):
+        edges.interface("java/lang/Comparable", "compareTo", "(Ljava/lang/Object;)I")
     case ("java/util/stream/Stream", "filter"), ("java/util/stream/Stream", "anyMatch"),
         ("java/util/stream/Stream", "allMatch"):
         edges.interface("java/util/function/Predicate", "test", "(Ljava/lang/Object;)Z")
@@ -742,7 +766,9 @@ private func checkSite(
         site.isInterface && hierarchy.isInterface(className) ? .interface : .virtual
     let resolved = hierarchy.method(
         in: className, name: site.name, descriptor: site.descriptor, kind: kind)
-    if case .found(let definingClass, let targetMethod) = resolved, targetMethod.code != nil {
+    if case .found(let definingClass, let targetMethod) = resolved, targetMethod.code != nil,
+        !site.programOnly || isProgramSpliterator(owner: definingClass, name: site.name)
+    {
         let ref = MethodRef(
             className: definingClass, name: site.name, descriptor: site.descriptor)
         if !result.methods.contains(ref) {

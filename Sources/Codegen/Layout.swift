@@ -9,6 +9,13 @@ private let streamInstanceOperations: Set<String> = [
     "flatMap(Ljava/util/function/Function;)Ljava/util/stream/Stream;",
     "distinct()Ljava/util/stream/Stream;",
     "sorted(Ljava/util/Comparator;)Ljava/util/stream/Stream;",
+    "sorted()Ljava/util/stream/Stream;",
+    "mapToInt(Ljava/util/function/ToIntFunction;)Ljava/util/stream/IntStream;",
+    "onClose(Ljava/lang/Runnable;)Ljava/util/stream/BaseStream;",
+    "close()V",
+    "iterator()Ljava/util/Iterator;",
+    "toArray()[Ljava/lang/Object;",
+    "toArray(Ljava/util/function/IntFunction;)[Ljava/lang/Object;",
     "skip(J)Ljava/util/stream/Stream;",
     "forEach(Ljava/util/function/Consumer;)V",
     "toList()Ljava/util/List;",
@@ -20,6 +27,7 @@ private let streamInstanceOperations: Set<String> = [
 
 private let streamStaticOperations: Set<String> = [
     "java/util/Arrays.stream([Ljava/lang/Object;)Ljava/util/stream/Stream;",
+    "java/util/stream/StreamSupport.stream(Ljava/util/Spliterator;Z)Ljava/util/stream/Stream;",
     "java/util/stream/Stream.empty()Ljava/util/stream/Stream;",
     "java/util/stream/Stream.of(Ljava/lang/Object;)Ljava/util/stream/Stream;",
     "java/util/stream/Stream.of([Ljava/lang/Object;)Ljava/util/stream/Stream;",
@@ -38,6 +46,7 @@ func isStreamIntrinsic(owner: String, name: String, descriptor: String, isStatic
     isStatic
         ? streamStaticOperations.contains("\(owner).\(name)\(descriptor)")
         : owner == "java/util/stream/Stream" && streamInstanceOperations.contains(name + descriptor)
+            || owner == "java/util/stream/IntStream" && name == "sum"
 }
 
 func isCollectionStream(owner: String, name: String, descriptor: String) -> Bool {
@@ -71,7 +80,7 @@ func streamInvokeRejection(owner: String, name: String, descriptor: String) -> S
         return nil
     }
     let dottedOwner = owner.replacingOccurrences(of: "/", with: ".")
-    let supported = streamInstanceOperations.map { String($0.prefix { $0 != "(" }) }.sorted()
+    let supported = Set(streamInstanceOperations.map { String($0.prefix { $0 != "(" }) }).sorted()
         .joined(separator: ", ")
     return "stream call \(dottedOwner).\(name)\(descriptor) is not supported "
         + "(supported Stream operations: \(supported))"
@@ -186,6 +195,7 @@ public func isHookedJDKBody(owner: String, name: String, descriptor: String) -> 
         || (owner == formatterOwner || owner == formatSpecifierOwner)
             && isUnimplementedFormat(name: name, descriptor: descriptor)
         || isUnimplementedTimeCall(owner: owner, name: name)
+        || owner == linesSpliterator && isUnimplementedFileSystemCall(owner: owner, name: name)
         || isNameOnlyClass(owner)
         || owner == classLoader && isUnimplementedLoaderCall(caller: "", owner: owner, name: name)
         || (owner == lockSupportOwner || owner == "java/util/concurrent/ThreadLocalRandom")

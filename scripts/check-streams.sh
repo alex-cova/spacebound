@@ -27,7 +27,7 @@ build() { # main source-dir; compiles that one source into its own directory
     >"$NATIVE_OUT/$1.log" 2>&1
 }
 
-for main in StreamOps StreamOrder StreamTypes; do
+for main in StreamOps StreamOrder StreamTypes OwnSpliterator; do
   if ! build "$main" "$FIX/src"; then
     echo "FAIL $main: spacebound build failed"; cat "$NATIVE_OUT/$main.log"; fail=1; continue
   fi
@@ -66,13 +66,5 @@ while read -r method; do methods+=("StreamRejects.$method("); done \
   < <(sed -n 's/^ *static Object \([A-Za-z0-9]*\)() {.*/\1/p' "$FIX/reject/StreamRejects.java")
 reject StreamRejects "${methods[@]}"
 reject OwnCollector "implementing java.util.stream.Collector is not supported"
-
-if build OwnSpliterator "$FIX/reject"; then
-  echo "FAIL OwnSpliterator: build succeeded, expected a diagnostic"; fail=1
-elif grep -qF "collection with its own spliterator(): OwnSpliterator" "$NATIVE_OUT/OwnSpliterator.log"; then
-  echo "ok OwnSpliterator (rejected)"
-else
-  echo "FAIL OwnSpliterator: wrong diagnostic"; cat "$NATIVE_OUT/OwnSpliterator.log"; fail=1
-fi
 
 exit $fail

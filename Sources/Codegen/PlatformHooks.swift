@@ -27,6 +27,8 @@ func runtimeFunction(owner: String, name: String, descriptor: String, isStatic: 
     case ("java/lang/Character", "isLowSurrogate", "(C)Z", true): return "spacebound_character_is_low_surrogate"
     case ("java/lang/Character", "toCodePoint", "(CC)I", true): return "spacebound_character_to_code_point"
     case ("java/lang/Thread", "holdsLock", "(Ljava/lang/Object;)Z", true): return "spacebound_thread_holds_lock"
+    // It never maps the file; see `isUnimplementedFileSystemCall`.
+    case (linesSpliterator, "unmap", "()V", _): return "spacebound_lines_unmap"
     case ("java/lang/Object", "clone", "()Ljava/lang/Object;", false): return "spacebound_object_clone"
     case ("jdk/internal/util/ArraysSupport", "mismatch", "([B[BI)I", true): return "spacebound_bytes_mismatch"
     case ("jdk/internal/util/ArraysSupport", "vectorizedMismatch", _, true): return "spacebound_vectorized_mismatch"
@@ -133,6 +135,7 @@ func fixedAnswer(owner: String, name: String) -> Int? {
 func isUnimplementedCall(caller: String, owner: String, name: String, descriptor: String) -> Bool {
     switch (owner, name) {
     case ("java/net/URL", "checkSpecifyHandler"): return true
+    case ("java/util/Tripwire", "trip"): return true
     case ("java/net/URL", "openConnection"):
         return descriptor != "()Ljava/net/URLConnection;"
     case ("java/lang/reflect/Executable", "toGenericString"): return true

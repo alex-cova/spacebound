@@ -228,6 +228,11 @@ func builtinReceiverFunction(name: String, descriptor: String) -> String? {
     case ("write", "(I)V"): return "spacebound_builtin_write"
     case ("flush", "()V"): return "spacebound_builtin_flush"
     case ("close", "()V"): return "spacebound_builtin_close"
+    // The iterator of a stream, and what a stream hands to a spliterator.
+    case ("hasNext", "()Z"): return "spacebound_builtin_has_next"
+    case ("next", "()Ljava/lang/Object;"): return "spacebound_builtin_next"
+    case ("remove", "()V"): return "spacebound_builtin_remove"
+    case ("accept", "(Ljava/lang/Object;)V"): return "spacebound_builtin_accept"
     default: return reflectionSupertypeFunction(name: name, descriptor: descriptor)
     }
 }
@@ -716,6 +721,10 @@ struct ModuleGen {
         emit("declare void @spacebound_builtin_write(ptr, i32)")
         emit("declare void @spacebound_builtin_flush(ptr)")
         emit("declare void @spacebound_builtin_close(ptr)")
+        emit("declare i32 @spacebound_builtin_has_next(ptr)")
+        emit("declare ptr @spacebound_builtin_next(ptr)")
+        emit("declare void @spacebound_builtin_remove(ptr)")
+        emit("declare void @spacebound_builtin_accept(ptr, ptr)")
         for declaration in reflectionSupertypeDeclarations { emit(declaration) }
         emit("declare i32 @spacebound_is_big_endian()")
         emit("declare ptr @spacebound_object_tostring(ptr)")
@@ -3946,6 +3955,11 @@ struct MethodEmitter {
                 pushIntValue("\(arrayHeaderSize)", depth: &depth)
                 return
             }
+            // Warns about boxing in spliterators, for the JDK's own tests.
+            if owner == "java/util/Tripwire", fieldName == "ENABLED" {
+                pushIntValue("0", depth: &depth)
+                return
+            }
             if insn.opcode == .getstatic || insn.opcode == .getfield,
                 isUnimplementedClass(caller: classFile.thisClass, name: owner)
             {
@@ -6456,7 +6470,8 @@ struct MethodEmitter {
             let element = try popRefSlot(depth: &depth)
             emit("  \(r) = call ptr @spacebound_stream_of(ptr \(element))")
         case ("java/util/stream/Stream", "filter"), ("java/util/stream/Stream", "map"),
-            ("java/util/stream/Stream", "flatMap"), ("java/util/stream/Stream", "sorted"):
+            ("java/util/stream/Stream", "flatMap"), ("java/util/stream/Stream", "sorted")
+                where !descriptor.hasPrefix("()"):
             let callback = try popRefSlot(depth: &depth)
             let recv = try popReceiverNonNull(depth: &depth, offset: insn.offset)
             let (function, slot): (String, Int) =
@@ -6476,6 +6491,44 @@ struct MethodEmitter {
             let recv = try popReceiverNonNull(depth: &depth, offset: insn.offset)
             let function = name == "distinct" ? "distinct" : "find_first"
             emit("  \(r) = call ptr @spacebound_stream_\(function)(ptr \(recv))")
+        case ("java/util/stream/StreamSupport", "stream"):
+            _ = try popIntSlot(depth: &depth) // Every stream is sequential.
+            let spliterator = try popRefSlot(depth: &depth)
+            let advance = callbackSlot("tryAdvance", "(Ljava/util/function/Consumer;)Z")
+            declares.insert("declare ptr @spacebound_spliterator_stream(ptr, i32)")
+            emit("  \(r) = call ptr @spacebound_spliterator_stream(ptr \(spliterator), i32 \(advance))")
+        case ("java/util/stream/Stream", "sorted"), ("java/util/stream/Stream", "iterator"),
+            ("java/util/stream/Stream", "toArray") where descriptor.hasPrefix("()"):
+            let recv = try popReceiverNonNull(depth: &depth, offset: insn.offset)
+            let function =
+                name == "sorted" ? "sorted_naturally" : name == "iterator" ? "iterator" : "to_array"
+            if name != "toArray" { declares.insert("declare ptr @spacebound_stream_\(function)(ptr)") }
+            emit("  \(r) = call ptr @spacebound_stream_\(function)(ptr \(recv))")
+        case ("java/util/stream/Stream", "toArray"), ("java/util/stream/Stream", "mapToInt"),
+            ("java/util/stream/Stream", "onClose"):
+            let callback = try popRefSlot(depth: &depth)
+            let recv = try popReceiverNonNull(depth: &depth, offset: insn.offset)
+            let (function, slot): (String, Int) =
+                switch name {
+                case "toArray": ("to_made_array", callbackSlot("apply", "(I)Ljava/lang/Object;"))
+                case "mapToInt": ("map_to_int", callbackSlot("applyAsInt", "(Ljava/lang/Object;)I"))
+                default: ("on_close", callbackSlot("run", "()V"))
+                }
+            declares.insert("declare ptr @spacebound_stream_\(function)(ptr, ptr, i32)")
+            emit("  \(r) = call ptr @spacebound_stream_\(function)(ptr \(recv), ptr \(callback), i32 \(slot))")
+        case ("java/util/stream/Stream", "close"):
+            let recv = try popReceiverNonNull(depth: &depth, offset: insn.offset)
+            declares.insert("declare void @spacebound_stream_close(ptr)")
+            emit("  call void @spacebound_stream_close(ptr \(recv))")
+            emitPendingCheck(at: insn.offset)
+            return
+        case ("java/util/stream/IntStream", "sum"):
+            let recv = try popReceiverNonNull(depth: &depth, offset: insn.offset)
+            declares.insert("declare i32 @spacebound_int_stream_sum(ptr)")
+            emit("  \(r) = call i32 @spacebound_int_stream_sum(ptr \(recv))")
+            pushIntValue(r, depth: &depth)
+            emitPendingCheck(at: insn.offset)
+            return
         case ("java/util/stream/Stream", "forEach"):
             let consumer = try popRefSlot(depth: &depth)
             let recv = try popReceiverNonNull(depth: &depth, offset: insn.offset)
@@ -6577,18 +6630,40 @@ struct MethodEmitter {
             owner: classFile.thisClass, name: method.name, descriptor: method.descriptor)
         {
             // The JVM reads the collection through spliterator(), this body
-            // through iterator(). A class that customizes the first may
-            // disagree with the second.
+            // through iterator(). A class of the program that customizes the
+            // first may disagree with the second, so the runtime gets the
+            // names of those.
+            var owners: [String] = []
             for (name, file) in context.hierarchy.classes.sorted(by: { $0.key < $1.key })
-            where !context.admittedClasses.contains(name)
+            where isProgramSpliterator(owner: name, name: "spliterator")
                 && context.hierarchy.allInterfaces(of: name).contains("java/util/Collection")
                 && file.methods.contains(where: {
                     $0.name == "spliterator" && $0.descriptor == "()Ljava/util/Spliterator;"
                 })
             {
-                throw fail(
-                    "stream() is not supported on a collection with its own spliterator(): \(dotted(name))",
-                    at: nil)
+                guard file.accessFlags & 0x0200 == 0 else {
+                    throw fail(
+                        "stream() is not supported on a collection with its own spliterator(): \(dotted(name))",
+                        at: nil)
+                }
+                owners.append(name)
+            }
+            if !owners.isEmpty {
+                let (label, length) = stringConstant(owners.joined(separator: ";") + ";", prefix: ".spl")
+                let spliterator = callbackSlot("spliterator", "()Ljava/util/Spliterator;")
+                let advance = callbackSlot("tryAdvance", "(Ljava/util/function/Consumer;)Z")
+                declares.insert("declare ptr @spacebound_own_spliterator_stream(ptr, ptr, i32, i32)")
+                emit(
+                    "  %own = call ptr @spacebound_own_spliterator_stream(ptr %this, ptr \(constPtr(label, length)), i32 \(spliterator), i32 \(advance))"
+                )
+                emit("  %has.own = icmp ne ptr %own, null")
+                emit("  %pending.own = load i32, ptr @spacebound_pending")
+                emit("  %failed.own = icmp ne i32 %pending.own, 0")
+                emit("  %done.own = or i1 %has.own, %failed.own")
+                emit("  br i1 %done.own, label %own.done, label %own.none")
+                emit("own.done:")
+                emit("  ret ptr %own")
+                emit("own.none:")
             }
             let iterator = callbackSlot("iterator", "()Ljava/util/Iterator;")
             let hasNext = callbackSlot("hasNext", "()Z")
