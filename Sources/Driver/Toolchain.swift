@@ -17,8 +17,9 @@ public enum Toolchain {
     /// 9: runtime functions for interface calls on built-in receivers.
     /// 10: weak references in reference maps, and vtable slots for the
     /// methods exceptions inherit from Throwable. 11: System.out and System.err
-    /// are objects.
-    public static let runtimeABIVersion = 11
+    /// are objects. 12: classes that extend Thread, whose own fields start after
+    /// the runtime's.
+    public static let runtimeABIVersion = 12
 }
 
 /// Complete toolchain description reported by `spacebound version` and

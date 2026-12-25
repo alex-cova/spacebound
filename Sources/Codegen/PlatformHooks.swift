@@ -85,10 +85,14 @@ func runtimeFunction(owner: String, name: String, descriptor: String, isStatic: 
             ?? systemFunction(owner: owner, name: name, descriptor: descriptor)
             ?? loaderFunction(owner: owner, name: name, descriptor: descriptor)
         { return function }
-        guard !isStatic else { return byteArrayFunction(owner: owner, name: name) }
+        guard !isStatic else {
+            return byteArrayFunction(owner: owner, name: name) ?? threadStaticFunction(owner: owner, name: name)
+        }
+        if owner == threadOwner, let function = threadFunction(name: name, descriptor: descriptor) { return function }
         return reflectionFunction(owner: owner, name: name, descriptor: descriptor)
             ?? atomicFunction(owner: owner, name: name, descriptor: descriptor)
             ?? streamFunction(owner: owner, name: name, descriptor: descriptor)
+            ?? threadPoolFunction(owner: owner, name: name, descriptor: descriptor)
     }
 }
 
@@ -104,7 +108,7 @@ func isPropertiesDate(caller: String, name: String) -> Bool {
 func isAccessRegistration(owner: String, name: String) -> Bool {
     owner == "jdk/internal/access/SharedSecrets"
         && ["setJavaNetUriAccess", "setJavaNetURLAccess", "setJavaNioAccess",
-            "setJavaIOFileDescriptorAccess", "setJavaIOCPrintWriterAccess"]
+            "setJavaIOFileDescriptorAccess", "setJavaIOCPrintWriterAccess", "setJavaUtilConcurrentFJPAccess"]
             .contains(name)
 }
 
@@ -121,6 +125,8 @@ func fixedAnswer(owner: String, name: String) -> Int? {
     case ("java/util/spi/LocaleServiceProvider", "checkPermission"): return 0
     // Every target has atomic instructions for eight bytes.
     case ("java/util/concurrent/atomic/AtomicLong", "VMSupportsCS8"): return 1
+    // See `threadPoolFunction`.
+    case (threadContainer, "create"): return 0
     // Windows only.
     case ("java/io/FileDescriptor", "getHandle"): return -1
     case ("java/io/FileDescriptor", "getAppend"): return 0
@@ -156,6 +162,7 @@ func isUnimplementedCall(caller: String, owner: String, name: String, descriptor
     case ("java/lang/reflect/Proxy", "getProxyClass"): return true
     case _ where isUnimplementedTimeCall(owner: owner, name: name): return true
     case _ where isModuleProviderCall(owner: owner, name: name): return true
+    case _ where isWorkerWithPermissions(owner: owner, name: name): return true
     case ("java/lang/invoke/MethodHandles$Lookup", "defineClass"): return true
     // The runtime has only `System.out` and `System.err`.
     case ("java/io/PrintStream", "<init>"): return true
@@ -179,12 +186,6 @@ func isUnimplementedCall(caller: String, owner: String, name: String, descriptor
 func isUnimplementedClass(caller: String, name: String) -> Bool {
     // Buffers that need cleanup when a thread ends.
     if caller == "java/lang/ThreadLocal", name == "jdk/internal/misc/TerminatingThreadLocal" { return true }
-    // There is no pool of threads. A big multiplication runs on this one.
-    if caller == "java/math/BigInteger$RecursiveOp" || caller.hasPrefix("java/util/concurrent/ForkJoinTask") {
-        return ["java/util/concurrent/ForkJoinPool", "java/util/concurrent/ForkJoinWorkerThread"].contains {
-            name == $0 || name.hasPrefix("\($0)$")
-        }
-    }
     // Prime numbers and random bits.
     if caller == "java/math/BigInteger" || caller == "java/math/BitSieve" {
         return ["java/util/Random", "java/util/concurrent/ThreadLocalRandom"].contains(name)
@@ -193,6 +194,7 @@ func isUnimplementedClass(caller: String, name: String) -> Bool {
         || isUnimplementedTimeClass(caller: caller, name: name)
         || isUnimplementedLoaderClass(caller: caller, name: name)
         || isUnimplementedServiceClass(caller: caller, name: name)
+        || isUnimplementedPoolClass(caller: caller, name: name)
         || isUnimplementedNumberFormatClass(caller: caller, name: name)
     { return true }
     if caller.hasPrefix("org/aspectj/") { return isAspectJWeavingClass(name) }
@@ -273,6 +275,7 @@ extension MethodEmitter {
             caller: classFile.thisClass, owner: owner, name: name, descriptor: descriptor)
         if replacement == nil,
             isUnimplementedCall(caller: classFile.thisClass, owner: owner, name: name, descriptor: descriptor)
+                || isAbsentPool(owner)
         {
             for _ in parsed.parameters { _ = try popSlot(depth: &depth) }
             if !isStatic { _ = try popSlot(depth: &depth) }
@@ -322,9 +325,6 @@ extension MethodEmitter {
                 argument = receiver
             }
             arguments.insert("ptr \(argument)", at: 0)
-        }
-        if ["spacebound_cleaner_clean", "spacebound_runtime_add_hook"].contains(function), let slot = vtableIndex(of: "run", descriptor: "()V", in: context) {
-            emit("  store i32 \(slot), ptr @spacebound_slot_run")
         }
         let returns = llvmReturn(parsed.returns)
         if !isDeclaredInEveryModule(function) {

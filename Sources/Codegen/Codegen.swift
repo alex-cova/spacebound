@@ -318,6 +318,8 @@ func builtinReceiverFunction(name: String, descriptor: String) -> String? {
     case ("next", "()Ljava/lang/Object;"): return "spacebound_builtin_next"
     case ("remove", "()V"): return "spacebound_builtin_remove"
     case ("accept", "(Ljava/lang/Object;)V"): return "spacebound_builtin_accept"
+    // The group of a thread without its own handler.
+    case ("uncaughtException", "(Ljava/lang/Thread;Ljava/lang/Throwable;)V"): return "spacebound_builtin_uncaught"
     default: return reflectionSupertypeFunction(name: name, descriptor: descriptor)
     }
 }
@@ -362,7 +364,8 @@ public func firstCodegenDiagnostic(
 /// `<clinit>`, else the nearest superclass that does.
 public func initGuardClass(for cls: String, context: CodegenContext) -> String? {
     var current: String? = cls
-    while let name = current {
+    // The runtime has `Thread`, which needs no initializer.
+    while let name = current, name != threadOwner {
         if context.clinits.contains(name) { return name }
         current = context.hierarchy.classes[name]?.superClass
     }
@@ -810,6 +813,7 @@ struct ModuleGen {
         emit("declare ptr @spacebound_builtin_next(ptr)")
         emit("declare void @spacebound_builtin_remove(ptr)")
         emit("declare void @spacebound_builtin_accept(ptr, ptr)")
+        emit("declare void @spacebound_builtin_uncaught(ptr, ptr, ptr)")
         for declaration in reflectionSupertypeDeclarations { emit(declaration) }
         emit("declare i32 @spacebound_is_big_endian()")
         emit("declare ptr @spacebound_object_tostring(ptr)")
@@ -817,8 +821,6 @@ struct ModuleGen {
         emit("declare i32 @spacebound_identity_hash_code(ptr)")
         emit("declare i32 @spacebound_virtual_hash(ptr)")
         emit("declare ptr @spacebound_current_thread()")
-        emit("declare i64 @spacebound_thread_id(ptr)")
-        emit("declare ptr @spacebound_thread_context_class_loader(ptr)")
         emit("declare ptr @spacebound_get_caller_class()")
         emit("declare i32 @spacebound_object_equals(ptr, ptr)")
         emit("declare ptr @spacebound_exception_tostring(ptr)")
@@ -1340,11 +1342,7 @@ struct ModuleGen {
         emit("declare i32 @spacebound_field_is_synthetic(ptr)")
         emit("declare i32 @spacebound_field_is_enum_constant(ptr)")
         emit("declare i32 @spacebound_record_equals(ptr, ptr, ptr, ptr, ptr, i32)")
-        emit("declare void @spacebound_thread_start(ptr, i32)")
         emit("declare void @spacebound_thread_join(ptr)")
-        emit("declare void @spacebound_thread_init(ptr, ptr, ptr)")
-        emit("declare void @spacebound_thread_interrupt(ptr)")
-        emit("declare i32 @spacebound_thread_is_interrupted(ptr)")
         emit("declare i32 @spacebound_thread_interrupted()")
         emit("declare void @spacebound_monitor_wait(ptr, i64, i32)")
         emit("declare void @spacebound_monitor_notify(ptr, i32)")
@@ -1582,13 +1580,27 @@ struct ModuleGen {
         let cls = classFile.thisClass
         let context = context
         // Vtable entries: most-specific implementation per signature.
+        var threadFunctions: [String: String] = [:]
         let entries = context.vtableEntries(
             signatures: dispatchedSignatures(of: cls, hierarchy: context.hierarchy)
         ) { name, descriptor in
             if let impl = vtableImpl(name: name, descriptor: descriptor) { return impl }
-            // Runtime defaults are declared once in every module already.
+            // The other runtime defaults are declared once in every module already.
+            if let function = threadDefault(
+                of: cls, name: name, descriptor: descriptor, hierarchy: context.hierarchy)
+            {
+                threadFunctions[function] = descriptor
+                return mangledReference(to: function)
+            }
             return (throwableDefault(of: cls, name: name, descriptor: descriptor, hierarchy: context.hierarchy)
                 ?? vtableDefault(name: name, descriptor: descriptor)).map(mangledReference(to:))
+        }
+        for (function, descriptor) in threadFunctions where !isDeclaredInEveryModule(function) {
+            if let parsed = try? parseMethodDescriptor(descriptor) {
+                // As `emitPlatformHook` writes it, so that a module has one.
+                declares.insert(
+                    "declare \(llvmReturn(parsed.returns)) @\(function)(\(llvmArgTypes(parsed.parameters, isStatic: false)))")
+            }
         }
         emit("@\(mangleVtable(className: cls)) = constant [\(entries.count) x ptr] [\(entries.joined(separator: ", "))]")
         // Class name constant.
@@ -1596,7 +1608,9 @@ struct ModuleGen {
         // Super metadata reference (loaded super, builtin Object, or null).
         let superRef: String
         if let superName = classFile.superClass ?? (cls == "java/lang/Object" ? nil : "java/lang/Object") {
-            if context.hierarchy.isLoaded(superName) {
+            if superName == threadOwner {
+                superRef = "ptr @spacebound_Thread_class"
+            } else if context.hierarchy.isLoaded(superName) {
                 let global = mangleClassMeta(className: superName)
                 if superName != cls {
                     fieldGlobals[global] = "@\(global) = external global %spacebound_class_t"
@@ -1665,8 +1679,8 @@ struct ModuleGen {
     /// to a default. Returns an IR value reference.
     mutating func vtableImpl(name: String, descriptor: String) -> String? {
         var current: String? = classFile.thisClass
-        // The runtime has the methods of `Object`.
-        while let cls = current, cls != "java/lang/Object" {
+        // The runtime has the methods of `Object` and `Thread`.
+        while let cls = current, cls != "java/lang/Object", cls != threadOwner {
             guard let superFile = context.hierarchy.classes[cls] else { break }
             if let method = superFile.methods.first(where: {
                 $0.name == name && $0.descriptor == descriptor
@@ -2683,7 +2697,7 @@ struct MethodEmitter {
                     pushPtr("null")
                     break
                 }
-                if isUnimplementedClass(caller: classFile.thisClass, name: name) {
+                if isUnimplementedClass(caller: classFile.thisClass, name: name) || isAbsentPool(name) {
                     emitUnimplementedJDKTrap(name, depth: &depth, offset: insn.offset)
                     break
                 }
@@ -4079,6 +4093,7 @@ struct MethodEmitter {
             }
             if insn.opcode == .getstatic || insn.opcode == .getfield,
                 isUnimplementedClass(caller: classFile.thisClass, name: owner) || isNameOnlyClass(owner)
+                    || isAbsentPool(owner)
             {
                 if !isStatic { _ = try popRefSlot(depth: &depth) }
                 emitUnimplementedJDKTrap(owner, depth: &depth, offset: insn.offset)
@@ -4842,7 +4857,7 @@ struct MethodEmitter {
         default:
             throw fail("internal error")
         }
-        let owner: String
+        var owner: String
         let name: String
         let descriptor: String
         switch entry {
@@ -4878,10 +4893,21 @@ struct MethodEmitter {
         try emitStandardStreamObjects(
             parameters: parsed.parameters, owner: isStatic ? nil : owner, stack: frame.stack, depth: depth,
             offset: insn.offset)
+        if !isStatic {
+            owner = context.hierarchy.threadMethodOwner(
+                owner, name: name, descriptor: descriptor,
+                kind: insn.opcode == .invokespecial ? .special : .virtual)
+        }
         // Intrinsics first (JDK methods with runtime implementations).
         let hookOwner = isStatic ? loaderOwner(owner: owner, name: name) : runtimeOwner(
             owner: owner, name: name, descriptor: descriptor, isSpecial: insn.opcode == .invokespecial,
             hierarchy: context.hierarchy)
+        if insn.opcode == .invokevirtual, hookOwner == threadOwner,
+            isOverriddenThreadMethod(name: name, descriptor: descriptor, hierarchy: context.hierarchy)
+        {
+            try emitThreadCall(insn: insn, name: name, descriptor: descriptor, parsed: parsed, depth: &depth)
+            return
+        }
         // A class that extends one of these can have its own.
         if insn.opcode == .invokevirtual, isRuntimeAtomic(hookOwner), name == "toString", parsed.parameters.isEmpty {
             try emitObjectDynamicDispatch(
@@ -4907,8 +4933,12 @@ struct MethodEmitter {
                 parsed: try parseMethodDescriptor(run), depth: &depth)
             return
         }
-        if isManagedBlock(owner: owner, name: name) {
+        if owner == forkJoinPool, name == "managedBlock", !context.hierarchy.isLoaded(forkJoinPool) {
             try emitManagedBlock(depth: &depth, offset: insn.offset)
+            return
+        }
+        if isPoolCounterLookup(caller: classFile.thisClass, owner: owner, name: name) {
+            try emitPoolCounterLookup(name: name, parsed: parsed, depth: &depth, offset: insn.offset)
             return
         }
         if isVarHandleHook(owner: owner, name: name, isStatic: isStatic) {
@@ -4987,7 +5017,7 @@ struct MethodEmitter {
             emit("  call void @spacebound_enum_init(ptr \(recv), ptr \(nm), i32 \(ord))")
             return
         }
-        if isUnimplementedClass(caller: classFile.thisClass, name: owner) {
+        if isUnimplementedClass(caller: classFile.thisClass, name: owner) || isAbsentPool(owner) {
             try emitPlatformHook(
                 owner: owner, name: name, descriptor: descriptor, parsed: parsed, isStatic: isStatic,
                 depth: &depth, offset: insn.offset)
@@ -6522,8 +6552,13 @@ struct MethodEmitter {
         }
         try emitGuard(for: name, at: insn.offset)
         let mem = fresh("%m")
-        emit("  \(mem) = call ptr @spacebound_alloc(i64 \(layout.size))")
-        emit("  store ptr @\(meta), ptr \(mem)")
+        if extendsThread(name, hierarchy: context.hierarchy) {
+            declares.insert("declare ptr @spacebound_thread_new(ptr, i64)")
+            emit("  \(mem) = call ptr @spacebound_thread_new(ptr @\(meta), i64 \(layout.size))")
+        } else {
+            emit("  \(mem) = call ptr @spacebound_alloc(i64 \(layout.size))")
+            emit("  store ptr @\(meta), ptr \(mem)")
+        }
         pushPtr(mem, depth: &depth)
     }
 
@@ -9875,23 +9910,6 @@ struct MethodEmitter {
                 insn: insn, owner: owner, name: name, descriptor: descriptor, depth: &depth)
             return
         }
-        if insn.opcode != .invokestatic, owner == "java/lang/Thread",
-            (name == "threadId" || name == "getId"), descriptor == "()J" {
-            let recv = try popReceiverNonNull(depth: &depth, offset: insn.offset)
-            let id = fresh("%tid")
-            emit("  \(id) = call i64 @spacebound_thread_id(ptr \(recv))")
-            emit("  store i64 \(id), ptr \(slot(depth))")
-            depth += 1
-            return
-        }
-        if insn.opcode != .invokestatic, owner == "java/lang/Thread", name == "getContextClassLoader",
-            descriptor == "()Ljava/lang/ClassLoader;" {
-            let recv = try popReceiverNonNull(depth: &depth, offset: insn.offset)
-            let cl = fresh("%tcl")
-            emit("  \(cl) = call ptr @spacebound_thread_context_class_loader(ptr \(recv))")
-            pushPtr(cl, depth: &depth)
-            return
-        }
         if insn.opcode != .invokestatic, owner == "java/lang/Thread", name == "getName",
             descriptor == "()Ljava/lang/String;" {
             let recv = try popReceiverNonNull(depth: &depth, offset: insn.offset)
@@ -10316,24 +10334,6 @@ struct MethodEmitter {
             emitPendingCheck(at: insn.offset)
             return
         }
-        if insn.opcode != .invokestatic, owner == "java/lang/Thread", name == "<init>",
-            descriptor == "(Ljava/lang/Runnable;)V" || descriptor == "(Ljava/lang/Runnable;Ljava/lang/String;)V" {
-            // The name slot stays on the stack: the runtime copies it, so an
-            // explicit name wins over the Thread-N default from allocation.
-            let threadName =
-                descriptor.contains("String") ? try popRefSlot(depth: &depth) : "null"
-            let target = try popRefSlot(depth: &depth)
-            let recv = try popRefSlot(depth: &depth)
-            emit("  call void @spacebound_thread_init(ptr \(recv), ptr \(target), ptr \(threadName))")
-            return
-        }
-        if insn.opcode != .invokestatic, owner == "java/lang/Thread", name == "start", descriptor == "()V" {
-            let recv = try popReceiverNonNull(depth: &depth, offset: insn.offset)
-            let slot = vtableIndex(of: "run", descriptor: "()V", in: context) ?? 0
-            emit("  call void @spacebound_thread_start(ptr \(recv), i32 \(slot))")
-            emitPendingCheck(at: insn.offset)
-            return
-        }
         if insn.opcode != .invokestatic, owner == "java/lang/Thread", name == "join", descriptor == "()V" {
             let recv = try popReceiverNonNull(depth: &depth, offset: insn.offset)
             emit("  call void @spacebound_thread_join(ptr \(recv))")
@@ -10400,20 +10400,6 @@ struct MethodEmitter {
         if insn.opcode == .invokestatic, owner == "java/lang/Thread", name == "onSpinWait",
             descriptor == "()V" {
             // A spin hint with no semantics: nothing to emit.
-            return
-        }
-        if insn.opcode != .invokestatic, owner == "java/lang/Thread", name == "interrupt", descriptor == "()V" {
-            let recv = try popReceiverNonNull(depth: &depth, offset: insn.offset)
-            emit("  call void @spacebound_thread_interrupt(ptr \(recv))")
-            emitPendingCheck(at: insn.offset)
-            return
-        }
-        if insn.opcode != .invokestatic, owner == "java/lang/Thread", name == "isInterrupted",
-            descriptor == "()Z" {
-            let recv = try popReceiverNonNull(depth: &depth, offset: insn.offset)
-            let r = fresh("%tint")
-            emit("  \(r) = call i32 @spacebound_thread_is_interrupted(ptr \(recv))")
-            pushIntValue(r, depth: &depth)
             return
         }
         if insn.opcode == .invokestatic, owner == "java/lang/Thread", name == "interrupted",
@@ -12374,7 +12360,12 @@ struct MethodEmitter {
                 lambdaGuard(guardClass, retZero: retZero, ir: &ir)
             }
             let obj = ir.fresh("%new")
-            ir.emit("  \(obj) = call ptr @spacebound_alloc(i64 \(size))")
+            if extendsThread(site.implOwner, hierarchy: context.hierarchy) {
+                declares.insert("declare ptr @spacebound_thread_new(ptr, i64)")
+                ir.emit("  \(obj) = call ptr @spacebound_thread_new(ptr \(meta), i64 \(size))")
+            } else {
+                ir.emit("  \(obj) = call ptr @spacebound_alloc(i64 \(size))")
+            }
             ir.emit("  store ptr \(meta), ptr \(obj)")
             if let initMangled {
                 var callArgs = ["ptr \(obj)"]
@@ -12459,8 +12450,35 @@ extension MethodEmitter {
         return code.instructions[(index - count) ..< index]
     }
 
-    /// The constant an `ldc` or `ldc_w` pushes, or nil.
+    private func localLoaded(by insn: Instruction) -> Int? {
+        switch insn.opcode {
+        case .aload:
+            if case .localSlot(let local) = insn.operand { return local }
+            return nil
+        case .aload0, .aload1, .aload2, .aload3: return packedSlot(insn.opcode)
+        default: return nil
+        }
+    }
+
+    private func localStored(by insn: Instruction) -> Int? {
+        switch insn.opcode {
+        case .astore:
+            if case .localSlot(let local) = insn.operand { return local }
+            return nil
+        case .astore0, .astore1, .astore2, .astore3: return packedSlot(insn.opcode)
+        default: return nil
+        }
+    }
+
+    /// The constant an `ldc` or `ldc_w` pushes, or nil. A local variable of
+    /// an initializer that only ever holds one constant counts as that constant.
     private func loadedConstant(_ insn: Instruction) throws -> ConstantPoolEntry? {
+        if methodContext.methodName == "<clinit>", let local = localLoaded(by: insn) {
+            let stores = code.instructions.indices.filter { localStored(by: code.instructions[$0]) == local }
+            guard stores.count == 1, let store = stores.first, store > 0 else { return nil }
+            let pushed = code.instructions[store - 1]
+            return localLoaded(by: pushed) == nil ? try loadedConstant(pushed) : nil
+        }
         guard insn.opcode == .ldc || insn.opcode == .ldcW,
             case .constantPool(let index) = insn.operand
         else { return nil }
@@ -12635,6 +12653,15 @@ extension MethodEmitter {
             let r = fresh("%prb")
             emit("  \(r) = call i32 @spacebound_thread_probe_advance(i32 \(probe))")
             pushIntValue(r, depth: &depth)
+        case "nextSecondarySeed":
+            declares.insert("declare i32 @spacebound_thread_secondary_seed()")
+            let r = fresh("%prb")
+            emit("  \(r) = call i32 @spacebound_thread_secondary_seed()")
+            pushIntValue(r, depth: &depth)
+        case "eraseThreadLocals":
+            let thread = try popRefSlot(depth: &depth)
+            declares.insert("declare void @spacebound_thread_erase_locals(ptr)")
+            emit("  call void @spacebound_thread_erase_locals(ptr \(thread))")
         default:
             let r = fresh("%prb")
             emit("  \(r) = call i32 @spacebound_thread_probe()")
@@ -12943,7 +12970,8 @@ extension ModuleGen {
     /// Whether this module needs generated field accessors: a
     /// reflected class that declares fields.
     var reflectAccessorsNeeded: Bool {
-        context.isReflected(classFile.thisClass) && !classFile.fields.isEmpty
+        // The runtime has its own fields for a thread.
+        context.isReflected(classFile.thisClass) && !classFile.fields.isEmpty && classFile.thisClass != threadOwner
     }
 
     /// Symbol names of the generated field accessors, when needed.
@@ -13589,7 +13617,7 @@ extension ModuleGen {
     /// Tail of a `__construct` case: guard, allocate the instance with
     /// its class pointer stored, run the initializer directly, and return
     /// the new object. Init failures route to the wrapping arm.
-    private func reflectCtorTail(
+    private mutating func reflectCtorTail(
         tag: String, mangled: String, hasBody: Bool, callArgs: [String],
         guardName: String?, allocSize: Int?, metaGlobal: String?
     ) -> [String] {
@@ -13604,7 +13632,12 @@ extension ModuleGen {
             out.append("  br i1 %\(tag)ghas, label %\(tag)ExU, label %\(tag)DoCall")
             out.append("\(tag)DoCall:")
         }
-        out.append("  %\(tag)mem = call ptr @spacebound_alloc(i64 \(size))")
+        if extendsThread(classFile.thisClass, hierarchy: context.hierarchy) {
+            declares.insert("declare ptr @spacebound_thread_new(ptr, i64)")
+            out.append("  %\(tag)mem = call ptr @spacebound_thread_new(ptr @\(meta), i64 \(size))")
+        } else {
+            out.append("  %\(tag)mem = call ptr @spacebound_alloc(i64 \(size))")
+        }
         out.append("  store ptr @\(meta), ptr %\(tag)mem")
         var full = ["ptr %\(tag)mem"]
         full += callArgs

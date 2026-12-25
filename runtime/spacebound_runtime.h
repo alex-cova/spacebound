@@ -375,6 +375,7 @@ void spacebound_trap_omitted(void);
 void spacebound_trap_unimplemented_jdk(const char *method);
 // Interface calls whose receiver is a built-in class, which has no vtable.
 extern int spacebound_slot_run;
+extern int spacebound_slot_uncaught;
 void spacebound_trap_builtin_call(void *recv, const char *method);
 void *spacebound_builtin_to_string(void *recv);
 int spacebound_builtin_equals(void *recv, void *other);
@@ -389,6 +390,7 @@ int spacebound_builtin_compare_to(void *recv, void *other);
 int spacebound_builtin_is_empty(void *recv);
 void *spacebound_builtin_get_type_name(void *recv);
 void spacebound_builtin_run(void *recv);
+void spacebound_builtin_uncaught(void *recv, void *thread, void *exception);
 int spacebound_is_builder_class(void *cls);
 // Byte order probe for Unsafe.isBigEndian: the image has no Unsafe instance,
 // but endianness is still a platform fact the JDK initializers need.
@@ -785,9 +787,22 @@ void *spacebound_enum_constant_str(const char *enum_binary, const char *field_na
 void *spacebound_enum_value_of(void *class_token, void *name);
 void spacebound_vtable_invoke_run(void *runnable, int slot);
 void *spacebound_thread_new_empty(void);
-void spacebound_thread_init(void *thread, void *target, void *name);
-void spacebound_thread_start(void *thread, int run_slot);
+void *spacebound_thread_new(void *cls, long long size);
+void spacebound_thread_init(void *thread);
+void spacebound_thread_init_name(void *thread, void *name);
+void spacebound_thread_init_task(void *thread, void *target);
+void spacebound_thread_init_task_name(void *thread, void *target, void *name);
+void spacebound_thread_init_group(
+    void *thread, void *group, void *target, void *name, long long stack_size, int inherits_locals);
+void spacebound_thread_run(void *thread);
+void spacebound_thread_start(void *thread);
+void spacebound_thread_set_name(void *thread, void *name);
+void spacebound_thread_set_daemon(void *thread, int daemon);
+int spacebound_thread_is_daemon(void *thread);
+void spacebound_thread_set_priority(void *thread, int priority);
+int spacebound_thread_priority(void *thread);
 void spacebound_thread_join(void *thread);
+void spacebound_thread_join_millis(void *thread, long long millis);
 void spacebound_thread_interrupt(void *thread);
 int spacebound_thread_is_interrupted(void *thread);
 int spacebound_thread_interrupted(void);

@@ -198,6 +198,7 @@ public func isHookedJDKBody(owner: String, name: String, descriptor: String) -> 
         || isUnimplementedTimeCall(owner: owner, name: name)
         || owner == linesSpliterator && isUnimplementedFileSystemCall(owner: owner, name: name)
         || isNameOnlyClass(owner) || isModuleProviderCall(owner: owner, name: name)
+        || isWorkerWithPermissions(owner: owner, name: name)
         || owner == classLoader && isUnimplementedLoaderCall(caller: "", owner: owner, name: name)
         || (owner == lockSupportOwner || owner == "java/util/concurrent/ThreadLocalRandom")
             && isIntrinsic(owner: owner, name: name, descriptor: descriptor, isStatic: true)
@@ -730,7 +731,6 @@ public func isIntrinsic(owner: String, name: String, descriptor: String, isStati
         return true
     }
     if isVarHandleHook(owner: owner, name: name, isStatic: isStatic) { return true }
-    if isStatic, isManagedBlock(owner: owner, name: name) { return true }
     if !isStatic, owner == unsafeOwner, unsafeOperation(name: name, descriptor: descriptor) != nil {
         return true
     }
@@ -738,7 +738,8 @@ public func isIntrinsic(owner: String, name: String, descriptor: String, isStati
     // The JDK keeps it in java.lang.Thread fields; the runtime owns Thread.
     if isStatic, owner == "java/util/concurrent/ThreadLocalRandom" {
         switch (name, descriptor) {
-        case ("getProbe", "()I"), ("localInit", "()V"), ("advanceProbe", "(I)I"): return true
+        case ("getProbe", "()I"), ("localInit", "()V"), ("advanceProbe", "(I)I"), ("nextSecondarySeed", "()I"),
+            ("eraseThreadLocals", "(Ljava/lang/Thread;)V"): return true
         default: break
         }
     }
@@ -1811,6 +1812,10 @@ public func instanceLayout(
         offset = 24
     }
     for cls in chain.reversed() {
+        if cls == threadOwner {
+            offset = threadObjectSize
+            continue
+        }
         guard let classFile = hierarchy.classes[cls] else { continue }
         for field in classFile.fields where field.accessFlags & 0x0008 == 0 {
             // A default build loads `Enum` from the JDK. Its own bodies must
@@ -1848,6 +1853,7 @@ public func instanceLayout(
 /// that is not loaded can keep runtime data in the object), so the
 /// collector must treat every word as a possible reference.
 public func referenceOffsets(of className: String, hierarchy: ClassHierarchy) -> [Int]? {
+    if hierarchy.superclassChain(of: className).contains(threadOwner) { return nil }
     let context = MethodContext(className: className, methodName: "", descriptor: "")
     // A layout is keyed by field name, so a field that hides an inherited
     // one replaces it there. Asking every superclass as well finds both.
