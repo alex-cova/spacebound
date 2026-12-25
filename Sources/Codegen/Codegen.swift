@@ -1481,11 +1481,14 @@ struct ModuleGen {
         emit("declare ptr @spacebound_enum_declaring_class(ptr)")
         emit("declare void @spacebound_print_chars(i32, ptr, i32)")
         emit("declare void @spacebound_print_flush(i32)")
+        emit("@spacebound_system_out = external global %spacebound_print_stream_t")
+        emit("@spacebound_system_err = external global %spacebound_print_stream_t")
         emit("%sb_reflect_method_t = type { ptr, ptr, i8, i8, ptr, i32, ptr, i32, ptr }")
         emit("%sb_reflect_field_t = type { ptr, ptr, i8, i32, i32, ptr }")
         emit("%sb_reflect_anno_member_t = type { ptr, i8, ptr, i64 }")
         emit("%sb_reflect_anno_t = type { i8, ptr, ptr, ptr, ptr, i32 }")
         emit("%spacebound_class_t = type { ptr, ptr, ptr, ptr, i32, ptr }")
+        emit("%spacebound_print_stream_t = type { ptr, i32 }")
         emit("@spacebound_gc_stop = external global i32")
         emit("declare void @spacebound_gc_poll()")
         emit("declare void @spacebound_gc_register_statics(ptr, i32)")
@@ -3837,10 +3840,13 @@ struct MethodEmitter {
             fieldName == "out" || fieldName == "err" || fieldName == "in"
         {
             if insn.opcode == .getstatic {
-                // 0 = stdout, 1 = stderr, 2 = stdin. println consumes the marker.
-                let marker = fieldName == "err" ? 1 : (fieldName == "in" ? 2 : 0)
-                emit("  store i64 \(marker), ptr \(slot(depth))")
-                depth += 1
+                if fieldName == "in" {
+                    // Not an object: only the calls that read it know the number.
+                    emit("  store i64 2, ptr \(slot(depth))")
+                    depth += 1
+                } else {
+                    pushPtr("@spacebound_system_\(fieldName)", depth: &depth)
+                }
                 return
             }
             if fieldName == "out" {
@@ -5704,46 +5710,46 @@ struct MethodEmitter {
         let stem = newline ? "println" : "print"
         switch descriptor {
         case "()V":
-            let stream = try popIntSlot(depth: &depth)
+            let stream = try popPrintStream(depth: &depth, offset: offset)
             emit("  call void @spacebound_println_void(i32 \(stream))")
         case "(I)V":
             let a = try popIntSlot(depth: &depth)
-            let stream = try popIntSlot(depth: &depth)
+            let stream = try popPrintStream(depth: &depth, offset: offset)
             emit("  call void @spacebound_\(stem)_int(i32 \(stream), i32 \(a))")
         case "(J)V":
             let a = try popLongSlot(depth: &depth)
-            let stream = try popIntSlot(depth: &depth)
+            let stream = try popPrintStream(depth: &depth, offset: offset)
             emit("  call void @spacebound_\(stem)_long(i32 \(stream), i64 \(a))")
         case "(F)V":
             let a = try popIntSlot(depth: &depth)
-            let stream = try popIntSlot(depth: &depth)
+            let stream = try popPrintStream(depth: &depth, offset: offset)
             emit("  call void @spacebound_\(stem)_float(i32 \(stream), i32 \(a))")
         case "(D)V":
             let a = try popLongSlot(depth: &depth)
-            let stream = try popIntSlot(depth: &depth)
+            let stream = try popPrintStream(depth: &depth, offset: offset)
             emit("  call void @spacebound_\(stem)_double(i32 \(stream), i64 \(a))")
         case "(Z)V":
             let a = try popIntSlot(depth: &depth)
-            let stream = try popIntSlot(depth: &depth)
+            let stream = try popPrintStream(depth: &depth, offset: offset)
             let b = fresh("%b")
             emit("  \(b) = and i32 \(a), 1")
             emit("  call void @spacebound_\(stem)_bool(i32 \(stream), i32 \(b))")
         case "(C)V":
             let a = try popIntSlot(depth: &depth)
-            let stream = try popIntSlot(depth: &depth)
+            let stream = try popPrintStream(depth: &depth, offset: offset)
             emit("  call void @spacebound_\(stem)_char(i32 \(stream), i32 \(a))")
         case "(Ljava/lang/String;)V":
             let a = try popRefSlot(depth: &depth)
-            let stream = try popIntSlot(depth: &depth)
+            let stream = try popPrintStream(depth: &depth, offset: offset)
             emit("  call void @spacebound_\(stem)_string(i32 \(stream), ptr \(a))")
         case "(Ljava/lang/Object;)V":
             let a = try popRefSlot(depth: &depth)
-            let stream = try popIntSlot(depth: &depth)
+            let stream = try popPrintStream(depth: &depth, offset: offset)
             let s = try emitValueOfObject(a, offset: offset)
             emit("  call void @spacebound_\(stem)_string(i32 \(stream), ptr \(s))")
         case "([C)V":
             let chars = try popRefSlot(depth: &depth)
-            let stream = try popIntSlot(depth: &depth)
+            let stream = try popPrintStream(depth: &depth, offset: offset)
             emit("  call void @spacebound_print_chars(i32 \(stream), ptr \(chars), i32 \(newline ? 1 : 0))")
         default:
             throw fail("unsupported \(stem)\(descriptor)")
@@ -6818,7 +6824,7 @@ struct MethodEmitter {
             return
         }
         if owner == "java/io/PrintStream", name == "flush", descriptor == "()V" {
-            let stream = try popIntSlot(depth: &depth)
+            let stream = try popPrintStream(depth: &depth, offset: insn.offset)
             emit("  call void @spacebound_print_flush(i32 \(stream))")
             return
         }
@@ -10485,9 +10491,9 @@ struct MethodEmitter {
         }
         if insn.opcode != .invokestatic, name == "printStackTrace",
             descriptor == "(Ljava/io/PrintStream;)V" {
-            // System.out and System.err are the integer markers println uses.
-            let stream = try popIntSlot(depth: &depth)
+            let target = try popSlot(depth: &depth)
             let recv = try popReceiverNonNull(depth: &depth, offset: insn.offset)
+            let stream = printStreamNumber(try emitNullCheck(target, offset: insn.offset))
             emit("  call void @spacebound_exception_print_stack(ptr \(recv), i32 \(stream))")
             emitPendingCheck(at: insn.offset)
             return

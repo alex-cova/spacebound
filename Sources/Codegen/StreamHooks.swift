@@ -187,8 +187,23 @@ extension MethodEmitter {
 }
 
 extension MethodEmitter {
-    /// `System.out` and `System.err` are numbers, not objects. A call that
-    /// uses one as an `OutputStream` gets a stream that writes to the same file.
+    /// Pops `System.out` or `System.err`, and gives the number that the runtime
+    /// knows it by. No other `PrintStream` can exist.
+    mutating func popPrintStream(depth: inout Int, offset: Int) throws -> String {
+        let stream = try popReceiverNonNull(depth: &depth, offset: offset)
+        return printStreamNumber(stream)
+    }
+
+    mutating func printStreamNumber(_ stream: String) -> String {
+        let field = fresh("%psf")
+        emit("  \(field) = getelementptr inbounds %spacebound_print_stream_t, ptr \(stream), i32 0, i32 1")
+        let number = fresh("%psn")
+        emit("  \(number) = load i32, ptr \(field)")
+        return number
+    }
+
+    /// `System.out` and `System.err` have no methods of `OutputStream`. A call that
+    /// uses one as such gets a stream that writes to the same file.
     mutating func emitStandardStreamObjects(
         parameters: [JvmType], owner: String?, stack: [JvmType], depth: Int, offset: Int
     ) throws {
@@ -199,9 +214,14 @@ extension MethodEmitter {
             let position = depth - types.count + index
             guard stack.indices.contains(position), stack[position] == .object("java/io/PrintStream") else { continue }
             let marker = fresh("%std")
-            emit("  \(marker) = load i64, ptr \(slot(position))")
-            let number = fresh("%std")
-            emit("  \(number) = trunc i64 \(marker) to i32")
+            emit("  \(marker) = load ptr, ptr \(slot(position))")
+            let isNull = fresh("%std")
+            let convert = fresh("%StdStream")
+            let done = fresh("%StdDone")
+            emit("  \(isNull) = icmp eq ptr \(marker), null")
+            emit("  br i1 \(isNull), label \(done), label \(convert)")
+            emit("\(String(convert.dropFirst())):")
+            let number = printStreamNumber(marker)
             let file = fresh("%std")
             emit("  \(file) = add i32 \(number), 1")
             let descriptor = try emitJavaNew(standardStreamMethods[0], ["i32 \(file)"], offset: offset)
@@ -209,6 +229,8 @@ extension MethodEmitter {
             let value = fresh("%std")
             emit("  \(value) = ptrtoint ptr \(stream) to i64")
             emit("  store i64 \(value), ptr \(slot(position))")
+            emit("  br label \(done)")
+            emit("\(String(done.dropFirst())):")
         }
     }
 }
