@@ -1,6 +1,6 @@
 # Spring status
 
-Goal: build and run a program that uses Spring's dependency injection. Seven small ones do: the programs below print the same as on the JVM. This page says how to run it, how it got there, and what is not supported.
+Goal: build and run a program that uses Spring's dependency injection. Eight small ones do: the programs below print the same as on the JVM. This page says how to run it, how it got there, and what is not supported.
 
 ## Measuring
 
@@ -8,7 +8,7 @@ Goal: build and run a program that uses Spring's dependency injection. Seven sma
 scripts/spring-inventory.sh <directory with the jars>
 ```
 
-The script builds seven programs with `--missing-classes=runtime` and `--reflection=app`, runs them, and fails if one prints something else than on the JVM:
+The script builds eight programs with `--missing-classes=runtime` and `--reflection=app`, runs them, and fails if one prints something else than on the JVM:
 
 - [`DiProbe`](../fixtures/spring/probe/DiProbe.java): one configuration class and two beans, one injected into the other. The counts below are for this one.
 - [`Shop`](../fixtures/spring/probe/shop/Shop.java): component scanning, `@Autowired` fields, qualifiers, lists and maps of beans, `@Value`, scopes, lazy beans, events, profiles, and methods that run at the start and the end.
@@ -17,8 +17,9 @@ The script builds seven programs with `--missing-classes=runtime` and `--reflect
 - [`Gym`](../fixtures/spring/probe/gym/Gym.java): an aspect on an interface, a `@Lazy` parameter and a scoped proxy, all with the JVM's dynamic proxies.
 - [`Lab`](../fixtures/spring/probe/lab/Lab.java): the same on classes without an interface, and `@Lookup` methods, built with `--spring-classes`.
 - [`Studio`](../fixtures/spring/probe/studio/Studio.java): aspects written with `@Aspect`: every kind of advice, named pointcuts, bound arguments and annotations, and two aspects in order. Built with `--spring-classes`, and skipped without the jar of `aspectjweaver`.
+- [`Depot`](../fixtures/spring/probe/depot/Depot.java): aspects on beans whose interfaces are the JDK's, such as `Supplier`, `Runnable`, `Comparator` and `List`, one of them a lambda. It is skipped without that jar too.
 
-The jars are not in the repository. The counts below used `spring-core`, `spring-beans`, `spring-context`, `spring-aop` and `spring-expression` 7.0.12, `commons-logging` 1.3.5 and `jspecify` 1.0.1, with JDK 21 on Linux. `Studio` uses `aspectjweaver` 1.9.25.
+The jars are not in the repository. The counts below used `spring-core`, `spring-beans`, `spring-context`, `spring-aop` and `spring-expression` 7.0.12, `commons-logging` 1.3.5 and `jspecify` 1.0.1, with JDK 21 on Linux. `Studio` and `Depot` use `aspectjweaver` 1.9.25.
 
 | Step | Build errors |
 |---|---|
@@ -75,7 +76,7 @@ Aspects work as objects that a program gives to Spring, as in `Lab`, and as clas
 
 - A pointcut with a syntax error, or a name that does not exist, throws the same exception as on the JVM. For rarer mistakes AspectJ takes the text from a `ResourceBundle`, which is not supported, so the program stops.
 - `assert` statements in AspectJ's classes are off, as on a JVM without `-ea`. Those of the program are still a build error.
-- An aspect on an interface of the JDK, such as `Supplier`, stops the program.
+- An aspect can apply to an interface of the JDK, such as `Supplier`. This needs `--reflection=app`, which keeps the data of these interfaces if the program makes proxies: those of its own classes, of what its methods return, and the ones it names with a class literal or implements with a lambda. A bean that has another one stops the program when the aspect runs.
 
 ## Optional libraries
 
@@ -125,7 +126,7 @@ Known limits:
 - The classes of `org.w3c.dom`, `javax.xml.parsers` and `javax.naming` exist by name only.
 - `Constructor.getParameterAnnotations` of an enum or a local class can have a different length than on the JVM.
 - `getAnnotatedType` and `getAnnotatedReturnType` know the annotations on the whole type, not those on array elements or type arguments. A field or parameter whose class nothing else in the program uses throws `NoClassDefFoundError` when its type is asked for.
-- `Class.getRecordComponents` works, except for the annotations of a component. `Proxy.getProxyClass` aborts. Proxies with the same interfaces share a class, as on the JVM, but the number in its name can differ, and it lists no methods or constructors.
+- `Class.getRecordComponents` works, except for the annotations of a component. `Proxy.getProxyClass` aborts. Proxies with the same interfaces share a class, as on the JVM, but the number in its name can differ, and it lists no methods or constructors. When a handler throws a checked exception that the method does not declare, the caller gets that exception, not an `UndeclaredThrowableException`.
 - `MessageFormat`, `DecimalFormat`, `NumberFormat` and `ChoiceFormat` are the JDK's own classes, for the locales that `String.format` knows. Dates in a `MessageFormat`, compact numbers, and the symbol of a currency outside its own country abort.
 - The classes of `java.io` and the heap buffers of `java.nio` are the JDK's own. Charsets are the six of `StandardCharsets`; every other name is unsupported, as if `jdk.charsets` were missing. A `FileInputStream` made from a descriptor does not work.
 - Creating a `PrintStream` aborts. Only `System.out` and `System.err` exist. A call that takes an `OutputStream` accepts them, but they cannot be kept in a field of that type.

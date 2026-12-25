@@ -103,7 +103,7 @@ func llvmEscape(_ bytes: [UInt8]) -> String {
 
 /// Boxing call for a loaded field value of descriptor kind, or nil
 /// for references (already objects).
-private func reflectBoxCall(kind: Character, value: String) -> String? {
+func reflectBoxCall(kind: Character, value: String) -> String? {
     switch kind {
     case "Z": return "call ptr @spacebound_boolean_valueof(i32 \(value))"
     case "B": return "call ptr @spacebound_byte_valueof(i32 \(value))"
@@ -115,6 +115,64 @@ private func reflectBoxCall(kind: Character, value: String) -> String? {
     case "D": return "call ptr @spacebound_double_valueof(i64 \(value))"
     default: return nil
     }
+}
+
+/// Lines that load the function a virtual call reaches, and its value.
+/// A proxy has a function that asks its handler. A built-in receiver has no
+/// vtable: a JDK interface it implements can lead here, so those calls use
+/// `builtinReceiverFunction` or trap. `tag` is a fresh SSA name that prefixes
+/// every name used here. `constant` adds a string to the module, and
+/// `define` a definition that modules share.
+private func dispatchLines(
+    receiver: String, slot: Int, owner: String, name: String, descriptor: String, tag: String,
+    constant: (String) -> String, define: (String) -> Void
+) -> (lines: [String], function: String) {
+    let label = String(tag.dropFirst())
+    let proxy = ProxyCall(owner: owner, name: name, descriptor: descriptor)
+    define(proxy.definition)
+    var targets = ["[ @\(proxy.symbol), \(tag).proxy ]", "[ \(tag).fn, \(tag).loaded ]"]
+    // No built-in class implements an interface from outside the JDK.
+    let canBeBuiltin = owner.hasPrefix("java/") || owner.hasPrefix("jdk/") || owner.hasPrefix("sun/")
+    var lines = [
+        "  \(tag).ispx = call i32 @spacebound_object_is_dynamic_proxy(ptr \(receiver))",
+        "  \(tag).px = icmp ne i32 \(tag).ispx, 0",
+        "  br i1 \(tag).px, label \(tag).proxy, label \(tag).object",
+        "\(label).proxy:",
+        "  br label \(tag).call",
+        "\(label).object:",
+        "  \(tag).cls = load ptr, ptr \(receiver)",
+        "  \(tag).vtf = getelementptr %spacebound_class_t, ptr \(tag).cls, i32 0, i32 3",
+        "  \(tag).vt = load ptr, ptr \(tag).vtf",
+    ]
+    if canBeBuiltin {
+        lines += [
+            "  \(tag).none = icmp eq ptr \(tag).vt, null",
+            "  br i1 \(tag).none, label \(tag).builtin, label \(tag).loaded",
+            "\(label).builtin:",
+        ]
+        if let builtin = builtinReceiverFunction(name: name, descriptor: descriptor) {
+            if name == "run" {
+                lines.append("  store i32 \(slot), ptr @spacebound_slot_run")
+            }
+            lines.append("  br label \(tag).call")
+            targets.append("[ @\(builtin), \(tag).builtin ]")
+        } else {
+            lines.append(
+                "  call void @spacebound_trap_builtin_call(ptr \(receiver), ptr \(constant("\(owner).\(name)")))")
+            lines.append("  unreachable")
+        }
+    } else {
+        lines.append("  br label \(tag).loaded")
+    }
+    lines += [
+        "\(label).loaded:",
+        "  \(tag).slot = getelementptr ptr, ptr \(tag).vt, i32 \(slot)",
+        "  \(tag).fn = load ptr, ptr \(tag).slot",
+        "  br label \(tag).call",
+        "\(label).call:",
+        "  \(tag).target = phi ptr \(targets.joined(separator: ", "))",
+    ]
+    return (lines, "\(tag).target")
 }
 
 /// Volatile load as a sequentially-consistent atomic (JLS 17.4). All field
@@ -173,6 +231,8 @@ public struct CodegenContext: Sendable {
     /// Whether reflection reaches the members of a class: emit accessors for
     /// them. Minimal mode has none, and leaves images unchanged.
     public let isReflected: @Sendable (String) -> Bool
+    /// Whether the program makes dynamic proxies.
+    public let makesProxies: Bool
     /// Classes nothing provides, when the build lowers them to run-time errors.
     public let missingClasses: MissingClasses
     /// Contents of the `jdkDataFiles` that classes of this build read, by path.
@@ -189,6 +249,7 @@ public struct CodegenContext: Sendable {
         assertionsAsDisabled: Set<String> = [],
         admittedClasses: Set<String> = [],
         isReflected: @escaping @Sendable (String) -> Bool = { _ in false },
+        makesProxies: Bool = false,
         missingClasses: MissingClasses = .none,
         jdkData: [String: [UInt8]] = [:]
     ) {
@@ -203,6 +264,7 @@ public struct CodegenContext: Sendable {
         self.assertionsAsDisabled = assertionsAsDisabled
         self.admittedClasses = admittedClasses
         self.isReflected = isReflected
+        self.makesProxies = makesProxies
         sharesVtableNumbers = sharedVtableNumbers != nil
         if let sharedVtableNumbers {
             self.vtableIndex = sharedVtableNumbers
@@ -1175,6 +1237,9 @@ struct ModuleGen {
         emit("declare ptr @spacebound_proxy_new_instance(ptr, ptr, ptr)")
         emit("declare ptr @spacebound_class_get_class_loader(ptr)")
         emit("declare ptr @spacebound_proxy_invoke(ptr, ptr, ptr, ptr, ptr)")
+        emit("declare ptr @spacebound_proxy_result(ptr, ptr)")
+        emit("declare i64 @spacebound_proxy_primitive(ptr, i32)")
+        emit("declare void @spacebound_register_proxy_calls(ptr, ptr, i32)")
         emit("@spacebound_slot_invocation_handler_invoke = external global i32")
         emit("declare ptr @spacebound_array_new_instance(ptr, i32)")
         emit("declare i32 @spacebound_reflect_array_length(ptr)")
@@ -1870,6 +1935,9 @@ struct ModuleGen {
         emit(
             "  call void @spacebound_reflect_register(ptr @\(meta), \(mPtr), i32 \(reflect.methodCount), \(cPtr), i32 \(reflect.ctorCount), \(fPtr), i32 \(reflect.fieldCount), \(reflectAccessors.rget.map { "ptr @\($0)" } ?? "ptr null"), \(reflectAccessors.rset.map { "ptr @\($0)" } ?? "ptr null"), \(reflectAccessors.invoke.map { "ptr @\($0)" } ?? "ptr null"), \(reflectAccessors.construct.map { "ptr @\($0)" } ?? "ptr null"), i32 \(classModifiers), \(nestRef), \(aPtr), i32 \(reflect.annoCount))"
         )
+        if let table = proxyCallTable(of: classFile, context: context) {
+            emit("  call void @spacebound_register_proxy_calls(ptr @\(meta), ptr @\(table.symbol), i32 \(table.count))")
+        }
         if let slot = vtableIndex(
             of: "invoke",
             descriptor: "(Ljava/lang/Object;Ljava/lang/reflect/Method;[Ljava/lang/Object;)Ljava/lang/Object;",
@@ -5228,73 +5296,18 @@ struct MethodEmitter {
         }
     }
 
-    /// Build an `Object[]` from already-popped LLVM call operands (for proxy dispatch).
-    mutating func emitObjectArrayForArgs(params: [JvmType], argValues: [String]) throws -> String {
-        let arr = fresh("%rargs")
-        emit("  \(arr) = call ptr @spacebound_new_objarray(ptr @spacebound_Object_class, i32 \(params.count))")
-        let base = fresh("%rargsbase")
-        emit("  \(base) = getelementptr i8, ptr \(arr), i64 16")
-        for (i, want) in params.enumerated() {
-            let slot = fresh("%ras")
-            emit("  \(slot) = getelementptr ptr, ptr \(base), i32 \(i)")
-            switch want {
-            case .int, .float:
-                let boxed = fresh("%rab")
-                emit("  \(boxed) = call ptr @spacebound_integer_valueof(\(argValues[i]))")
-                emit("  store ptr \(boxed), ptr \(slot)")
-            default:
-                emit("  store \(argValues[i]), ptr \(slot)")
-            }
-        }
-        return arr
-    }
-
-    /// Lines that load the function a virtual call reaches, and its value.
-    /// A built-in receiver has no vtable: a JDK interface it implements can
-    /// lead here, so those calls use `builtinReceiverFunction` or trap.
-    /// `tag` is a fresh SSA name that prefixes every name used here.
+    /// See `dispatchLines`.
     mutating func dispatchTarget(
         receiver: String, slot: Int, owner: String, name: String, descriptor: String, tag: String
     ) -> (lines: [String], function: String) {
-        var lines = [
-            "  \(tag).cls = load ptr, ptr \(receiver)",
-            "  \(tag).vtf = getelementptr %spacebound_class_t, ptr \(tag).cls, i32 0, i32 3",
-            "  \(tag).vt = load ptr, ptr \(tag).vtf",
-        ]
-        let load = [
-            "  \(tag).slot = getelementptr ptr, ptr \(tag).vt, i32 \(slot)",
-            "  \(tag).fn = load ptr, ptr \(tag).slot",
-        ]
-        // No built-in class implements an interface from outside the JDK.
-        guard owner.hasPrefix("java/") || owner.hasPrefix("jdk/") || owner.hasPrefix("sun/") else {
-            return (lines + load, "\(tag).fn")
+        dispatchLines(
+            receiver: receiver, slot: slot, owner: owner, name: name, descriptor: descriptor, tag: tag
+        ) { text in
+            let (label, length) = stringConstant(text, prefix: ".bic")
+            return constPtr(label, length)
+        } define: {
+            declares.insert($0)
         }
-        let label = String(tag.dropFirst())
-        lines += [
-            "  \(tag).none = icmp eq ptr \(tag).vt, null",
-            "  br i1 \(tag).none, label \(tag).builtin, label \(tag).loaded",
-            "\(label).builtin:",
-        ]
-        let builtin = builtinReceiverFunction(name: name, descriptor: descriptor)
-        if builtin != nil {
-            if name == "run" {
-                lines.append("  store i32 \(slot), ptr @spacebound_slot_run")
-            }
-            lines.append("  br label \(tag).call")
-        } else {
-            let (text, length) = stringConstant("\(owner).\(name)", prefix: ".bic")
-            lines.append(
-                "  call void @spacebound_trap_builtin_call(ptr \(receiver), ptr \(constPtr(text, length)))")
-            lines.append("  unreachable")
-        }
-        lines.append("\(label).loaded:")
-        lines += load
-        lines.append("  br label \(tag).call")
-        lines.append("\(label).call:")
-        guard let builtin else { return (lines, "\(tag).fn") }
-        lines.append(
-            "  \(tag).target = phi ptr [ \(tag).fn, \(tag).loaded ], [ @\(builtin), \(tag).builtin ]")
-        return (lines, "\(tag).target")
     }
 
     /// Virtual or interface call through the receiver's vtable.
@@ -5336,48 +5349,6 @@ struct MethodEmitter {
         let recv = try emitNullCheck(
             rawRecv, offset: insn.offset, message: invokeNullMessage(at: insn.offset))
         syncLine(at: insn.offset)
-        let isProxy = fresh("%ispx")
-        emit("  \(isProxy) = call i32 @spacebound_object_is_dynamic_proxy(ptr \(recv))")
-        let isProxyBr = fresh("%ispxb")
-        emit("  \(isProxyBr) = icmp ne i32 \(isProxy), 0")
-        let normal = fresh("%vtNormal")
-        let proxy = fresh("%vtProxy")
-        let join = fresh("%vtJoin")
-        emit("  br i1 \(isProxyBr), label \(proxy), label \(normal)")
-        emit("\(String(proxy.dropFirst())):")
-        let (ifaceLabel, ifaceLen) = stringConstant(owner, prefix: ".pxi")
-        let (nameLabel, nameLen) = stringConstant(name, prefix: ".pxn")
-        let (descLabel, descLen) = stringConstant(descriptor, prefix: ".pxd")
-        _ = nameLen
-        _ = descLen
-        let argArr = try emitObjectArrayForArgs(params: parsed.parameters, argValues: argValues)
-        // Both branches leave the result in the same slot.
-        let resultDepth = depth
-        let px = fresh("%pxr")
-        emit(
-            "  \(px) = call ptr @spacebound_proxy_invoke(ptr \(recv), ptr \(constPtr(ifaceLabel, ifaceLen)), ptr \(constPtr(nameLabel, nameLen)), ptr \(constPtr(descLabel, descLen)), ptr \(argArr))"
-        )
-        // Primitive results come back boxed; every int-like box keeps its
-        // value as an i32 at offset 8.
-        switch parsed.returns {
-        case .none:
-            break
-        case .int, .float:
-            let un = fresh("%pxi")
-            let unbox = parsed.returns == .int ? "spacebound_integer_intvalue" : "spacebound_float_floatvalue"
-            emit("  \(un) = call i32 @\(unbox)(ptr \(px))")
-            pushCallResult(un, type: parsed.returns, depth: &depth)
-        case .long, .double:
-            let un = fresh("%pxl")
-            let unbox = parsed.returns == .long ? "spacebound_long_longvalue" : "spacebound_double_doublevalue"
-            emit("  \(un) = call i64 @\(unbox)(ptr \(px))")
-            pushCallResult(un, type: parsed.returns, depth: &depth)
-        default:
-            pushPtr(px, depth: &depth)
-        }
-        emit("  br label \(join)")
-        emit("\(String(normal.dropFirst())):")
-        depth = resultDepth
         let (dispatch, fn) = dispatchTarget(
             receiver: recv, slot: slotIndex, owner: owner, name: name, descriptor: descriptor,
             tag: fresh("%vd"))
@@ -5394,8 +5365,6 @@ struct MethodEmitter {
             emit("  \(callResult) = call \(llvmReturn(parsed.returns)) \(typed)(\(callArgs.joined(separator: ", ")))")
             pushCallResult(callResult, type: parsed.returns, depth: &depth)
         }
-        emit("  br label \(join)")
-        emit("\(String(join.dropFirst())):")
         emitPendingCheck(at: insn.offset)
     }
 
@@ -12798,7 +12767,7 @@ private func reflectExceptionNames(method: MethodInfo, classFile: ClassFile) -> 
 
 /// Raw parameter + return descriptors, e.g. `(ILjava/lang/String;)V`
 /// splits to `(["I", "Ljava/lang/String;"], "V")`.
-private func splitRawDescriptor(_ desc: String) -> (params: [String], ret: String)? {
+func splitRawDescriptor(_ desc: String) -> (params: [String], ret: String)? {
     guard desc.first == "(" else { return nil }
     var params: [String] = []
     var rest = desc.dropFirst()
@@ -12834,7 +12803,7 @@ private func splitRawDescriptor(_ desc: String) -> (params: [String], ret: Strin
 }
 
 /// LLVM value type for one raw descriptor slot.
-private func reflectSlotLLVMType(_ slot: String) -> String? {
+func reflectSlotLLVMType(_ slot: String) -> String? {
     switch slot.first {
     case "Z", "B", "C", "S", "I", "F": return "i32"
     case "J", "D": return "i64"
@@ -13374,6 +13343,7 @@ extension ModuleGen {
     /// without a callable path fall into the trap arm.
     mutating func emitReflectInvoke(emittedBodies: Set<String>) -> [String] {
         guard reflectInvokeNeeded, let sym = reflectInvokeSymbols.invoke else { return [] }
+        if let table = proxyCallTable(of: classFile, context: context) { declares.formUnion(table.definitions) }
         let dotted = classFile.thisClass.replacingOccurrences(of: "/", with: ".")
         let file = reflectSourceFile() ?? ""
         let (cl, clen) = stringConstant(dotted, prefix: ".rvincls")
@@ -13511,8 +13481,7 @@ extension ModuleGen {
                 b.append(contentsOf: reflectInvokeCall(
                     tag: tag, method: method, mangled: mangled, hasBody: hasBody,
                     isStatic: isStatic, isPrivate: isPrivate, parsed: parsed,
-                    retKind: retKind, callArgs: callArgs, guardName: guardName,
-                    slots: split.params))
+                    retKind: retKind, callArgs: callArgs, guardName: guardName))
             }
         }
         b.append("\(tag)Ar:")
@@ -13541,15 +13510,12 @@ extension ModuleGen {
 
     /// Call site at the end of a `__invoke` case: an optional static
     /// guard, then a direct call for static/private methods or a vtable
-    /// slot call for virtual dispatch. Proxy receivers route through the
-    /// invocation handler like ordinary virtual calls; raw slot calls on
-    /// them crash. Callee failures route to the wrapping arm; rows with
-    /// no callable path trap.
+    /// slot call for virtual dispatch. Callee failures route to the
+    /// wrapping arm; rows with no callable path trap.
     private mutating func reflectInvokeCall(
         tag: String, method: MethodInfo, mangled: String, hasBody: Bool,
         isStatic: Bool, isPrivate: Bool, parsed: ParsedMethodDescriptor,
-        retKind: Character, callArgs: [String], guardName: String?,
-        slots: [String]
+        retKind: Character, callArgs: [String], guardName: String?
     ) -> [String] {
         var out: [String] = []
         if isStatic, let g = guardName {
@@ -13572,74 +13538,24 @@ extension ModuleGen {
                 )
             }
         } else if let slot = slotIndex {
-            out.append("  %\(tag)ispx = call i32 @spacebound_object_is_dynamic_proxy(ptr %obj)")
-            out.append("  %\(tag)ispxb = icmp ne i32 %\(tag)ispx, 0")
-            out.append("  br i1 %\(tag)ispxb, label %\(tag)Px, label %\(tag)Vt")
-            out.append("\(tag)Px:")
-            out.append(
-                "  %\(tag)pargs = call ptr @spacebound_new_objarray(ptr @spacebound_Object_class, i32 \(slots.count))"
-            )
-            out.append("  %\(tag)pbase = getelementptr i8, ptr %\(tag)pargs, i64 16")
-            for (j, slot) in slots.enumerated() {
-                let kind = slot.first ?? "L"
-                var val = "%\(tag)a\(j)"
-                if kind != "L", kind != "[",
-                    let box = reflectBoxCall(kind: kind, value: "%\(tag)a\(j)") {
-                    out.append("  %\(tag)px\(j) = \(box)")
-                    val = "%\(tag)px\(j)"
-                }
-                out.append("  %\(tag)pslot\(j) = getelementptr ptr, ptr %\(tag)pbase, i32 \(j)")
-                out.append("  store ptr \(val), ptr %\(tag)pslot\(j)")
+            let (dispatch, function) = dispatchLines(
+                receiver: "%obj", slot: slot, owner: classFile.thisClass, name: method.name,
+                descriptor: method.descriptor, tag: "%\(tag)vd"
+            ) { text in
+                let (label, length) = stringConstant(text, prefix: ".bic")
+                return constPtr(label, length)
+            } define: {
+                declares.insert($0)
             }
-            let (ifL, ifN) = stringConstant(classFile.thisClass, prefix: ".rvin\(tag)pxi")
-            let (nmL, nmN) = stringConstant(method.name, prefix: ".rvin\(tag)pxn")
-            let (dsL, dsN) = stringConstant(method.descriptor, prefix: ".rvin\(tag)pxd")
-            out.append(
-                "  %\(tag)pxr = call ptr @spacebound_proxy_invoke(ptr %obj, ptr \(constPtr(ifL, ifN)), ptr \(constPtr(nmL, nmN)), ptr \(constPtr(dsL, dsN)), ptr %\(tag)pargs)"
-            )
-            // Handler results come back boxed; narrow them the same way
-            // ordinary virtual calls do.
-            var pxVal = "%\(tag)pxr"
-            switch parsed.returns {
-            case .none:
-                break
-            case .int, .float:
-                let unbox =
-                    parsed.returns == .int
-                    ? "spacebound_integer_intvalue" : "spacebound_float_floatvalue"
-                out.append("  %\(tag)pxu = call i32 @\(unbox)(ptr %\(tag)pxr)")
-                pxVal = "%\(tag)pxu"
-            case .long, .double:
-                let unbox =
-                    parsed.returns == .long
-                    ? "spacebound_long_longvalue" : "spacebound_double_doublevalue"
-                out.append("  %\(tag)pxu = call i64 @\(unbox)(ptr %\(tag)pxr)")
-                pxVal = "%\(tag)pxu"
-            default:
-                break
-            }
-            out.append("  br label %\(tag)Join")
-            out.append("\(tag)Vt:")
-            out.append("  %\(tag)vt = load ptr, ptr %obj")
-            out.append(
-                "  %\(tag)vtable = getelementptr %spacebound_class_t, ptr %\(tag)vt, i32 0, i32 3"
-            )
-            out.append("  %\(tag)vtp = load ptr, ptr %\(tag)vtable")
-            out.append("  %\(tag)slotp = getelementptr ptr, ptr %\(tag)vtp, i32 \(slot)")
-            out.append("  %\(tag)fn = load ptr, ptr %\(tag)slotp")
+            out += dispatch
             let sig = "(\(llvmArgTypes(parsed.parameters, isStatic: isStatic)))"
-            out.append("  %\(tag)typed = bitcast ptr %\(tag)fn to \(retTy) \(sig)*")
+            out.append("  %\(tag)typed = bitcast ptr \(function) to \(retTy) \(sig)*")
             if parsed.returns == nil {
                 out.append("  call void %\(tag)typed(\(callArgs.joined(separator: ", ")))")
             } else {
                 out.append(
                     "  %\(tag)r = call \(retTy) %\(tag)typed(\(callArgs.joined(separator: ", ")))"
                 )
-            }
-            out.append("  br label %\(tag)Join")
-            out.append("\(tag)Join:")
-            if parsed.returns != nil {
-                out.append("  %\(tag)res = phi \(retTy) [\(pxVal), %\(tag)Px], [%\(tag)r, %\(tag)Vt]")
             }
         } else {
             out.append("  br label %Bad")
@@ -13649,19 +13565,16 @@ extension ModuleGen {
         out.append("  %\(tag)chas = icmp ne i32 %\(tag)cpend, 0")
         out.append("  br i1 %\(tag)chas, label %\(tag)ExC, label %\(tag)Cont")
         out.append("\(tag)Cont:")
-        // Slot dispatch joins the proxy and vtable paths in %res; direct
-        // calls leave the result in %r.
-        let result = !direct && slotIndex != nil && parsed.returns != nil ? "%\(tag)res" : "%\(tag)r"
         if retKind == "V" {
             out.append("  call void @spacebound_pop_frame()")
             out.append("  ret ptr null")
-        } else if let box = reflectBoxCall(kind: retKind, value: result) {
+        } else if let box = reflectBoxCall(kind: retKind, value: "%\(tag)r") {
             out.append("  %\(tag)b = \(box)")
             out.append("  call void @spacebound_pop_frame()")
             out.append("  ret ptr %\(tag)b")
         } else {
             out.append("  call void @spacebound_pop_frame()")
-            out.append("  ret ptr \(result)")
+            out.append("  ret ptr %\(tag)r")
         }
         return out
     }

@@ -30,6 +30,12 @@ public struct ReachabilityResult: Sendable {
     public var namedClasses: Set<String> = []
     /// Their superclasses, whose setters it kept too.
     public var setterClasses: Set<String> = []
+    /// Interfaces of the JDK that the program names or writes a lambda for.
+    public var namedPlatformInterfaces: Set<String> = []
+    /// Whether the code makes dynamic proxies.
+    public var makesProxies = false
+    /// See `proxiedPlatformInterfaces`. Only for `keepsNamedConstructors`.
+    public var proxiedPlatformInterfaces: Set<String> = []
     /// Whether the code asks for generic signatures.
     public var readsGenerics = false
 }
@@ -403,6 +409,7 @@ public func computeReachability(
             readsMemberClasses = true
             for name in result.classes { noteMemberClasses(of: name) }
         }
+        if owner == "java/lang/reflect/Proxy", name == "newProxyInstance" { result.makesProxies = true }
         if owner == "java/lang/Class", name == "getInterfaces", !readsInterfaces {
             readsInterfaces = true
             for name in runtimeClassInterfaces { noteClass(name) }
@@ -441,7 +448,11 @@ public func computeReachability(
 
     /// A framework makes objects of the classes it names.
     func keepConstructors(of name: String) {
-        guard keepsNamedConstructors, !isPlatformClassName(name) else { return }
+        guard keepsNamedConstructors else { return }
+        if isPlatformClassName(name) {
+            result.namedPlatformInterfaces.insert(name)
+            return
+        }
         ensureLoaded(name)
         guard let classFile = hierarchy.classes[name], !result.namedClasses.contains(name) else { return }
         // The handler of a proxy calls the methods of an interface by
@@ -680,6 +691,11 @@ public func computeReachability(
                     classFile: classFile, invokeDynamicIndex: poolIndex)
                 {
                     followLambda(site)
+                    if keepsNamedConstructors, !isPlatformClassName(ref.className),
+                        isPlatformClassName(site.interfaceName)
+                    {
+                        result.namedPlatformInterfaces.insert(site.interfaceName)
+                    }
                 }
             default:
                 break
@@ -716,15 +732,57 @@ public func computeReachability(
         noteInitialized(entry.className)
         enqueue(entry)
     }
+    let entryClasses = Set(entries.map(\.className))
     while true {
         if let next = queue.popLast() {
             scan(next)
         } else if let next = annotated.popLast() {
             noteAnnotations(of: next)
         } else {
-            return result
+            guard keepsNamedConstructors, result.makesProxies else { return result }
+            // Reflection answers with all methods of an interface or with
+            // none, so the types of all of them have to be there.
+            let interfaces = proxiedPlatformInterfaces(
+                of: entryClasses.union(result.namedClasses), making: entries, in: result,
+                classes: hierarchy.classes)
+            let types = interfaces.subtracting(result.proxiedPlatformInterfaces).sorted().flatMap {
+                hierarchy.classes[$0]?.methods.flatMap { signatureClasses(of: $0.descriptor) } ?? []
+            }
+            result.proxiedPlatformInterfaces = interfaces
+            if types.isEmpty { return result }
+            for type in types { noteClass(type) }
         }
     }
+}
+
+/// The classes that a method descriptor names.
+private func signatureClasses(of descriptor: String) -> [String] {
+    descriptor.split(separator: ";").compactMap { part in
+        part.firstIndex(of: "L").map { String(part[part.index(after: $0)...]) }
+    }
+}
+
+/// The interfaces of the JDK that a dynamic proxy for one of `names` can have.
+/// Its handler gets their methods, and usually calls them on the object behind
+/// the proxy. `Object` counts, for `toString`, `equals` and `hashCode`. The
+/// object can also be what one of `makers` returns, as a `@Bean` method does.
+private func proxiedPlatformInterfaces(
+    of names: Set<String>, making makers: [MethodRef], in reachability: ReachabilityResult, classes: [String: ClassFile]
+) -> Set<String> {
+    var result: Set<String> = ["java/lang/Object"]
+    var seen = Set<String>()
+    var pending = Array(names.union(reachability.namedPlatformInterfaces))
+    for maker in makers {
+        pending += signatureClasses(of: String(maker.descriptor.drop { $0 != ")" }))
+    }
+    while let name = pending.popLast() {
+        guard seen.insert(name).inserted, let file = classes[name] else { continue }
+        if file.accessFlags & 0x2200 == 0x0200, isPlatformClassName(name), reachability.classes.contains(name) {
+            result.insert(name)
+        }
+        pending += file.interfaces + [file.superClass].compactMap { $0 }
+    }
+    return result
 }
 
 /// Whether a static call initializes its owner. Admitted JDK initializers

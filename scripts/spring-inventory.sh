@@ -3,8 +3,8 @@
 # keeps one from building.
 # Usage: scripts/spring-inventory.sh <directory with the jars> [build flags...]
 # The jars: spring-core, -beans, -context, -aop and -expression, plus
-# commons-logging and jspecify. studio.Studio also needs aspectjweaver, and is
-# skipped without it. docs/spring.md lists the measured versions.
+# commons-logging and jspecify. studio.Studio and depot.Depot also need
+# aspectjweaver, and are skipped without it. docs/spring.md lists the measured versions.
 # PROGRAMS picks main classes. Exits with 1 if one prints something else than on
 # the JVM. Not in scripts/ci.sh, because the jars are not in the repository.
 set -euo pipefail
@@ -17,8 +17,8 @@ OUT=/tmp/spacebound-spring-inventory
 rm -rf "$OUT"; mkdir -p "$OUT"
 CP=$(printf '%s:' "$JARS"/*.jar)
 fail=0
-for main in ${PROGRAMS:-DiProbe shop.Shop cafe.Cafe bakery.Bakery gym.Gym lab.Lab studio.Studio}; do
-  if [ "$main" = studio.Studio ] && ! compgen -G "$JARS/aspectjweaver-*.jar" >/dev/null; then
+for main in ${PROGRAMS:-DiProbe shop.Shop cafe.Cafe bakery.Bakery gym.Gym lab.Lab studio.Studio depot.Depot}; do
+  if [[ "$main" = studio.Studio || "$main" = depot.Depot ]] && ! compgen -G "$JARS/aspectjweaver-*.jar" >/dev/null; then
     echo "skip $main: no aspectjweaver jar"; continue
   fi
   dir=$OUT/$main; mkdir -p "$dir/classes"

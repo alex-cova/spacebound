@@ -58,6 +58,8 @@ check() { # name main-class classes[:classes...] [build flags...]
 MAINS="ReflectArrays ConcurrentMaps Locks PropertyEditors CollectionViews CauseChain References ExceptionMethods Locations Urls Formats Atomics ByteStreams FileStreams CharSequences ThreadLocals MethodReferences FilePaths FileOperations FileContents FileUrls BigIntegers SmallCollections NumberMethods Decimals Dates Values StaticFields Patterns Locales CharacterClasses SystemState ClassLoading Modules InheritedEquals ConcurrentQueues Futures StreamPieces TextFormats InheritedConstants Annotations ProxyClasses StackTexts StandardStreams"
 CHECKS=()
 for main in $MAINS; do CHECKS+=("$main $main $OUT"); done
+# The JDK's own interfaces need reflection data only when proxies have them.
+CHECKS+=("PlatformProxies PlatformProxies $OUT --reflection=app")
 CHECKS+=("MissingClasses MissingClasses $OUT --missing-classes=runtime")
 # Libraries often still compile for Java 8.
 mkdir -p "$FIX/build/java8"
