@@ -1669,7 +1669,8 @@ public func isIntrinsicException(_ owner: String) -> Bool {
         "java/lang/InterruptedException",
         "java/util/NoSuchElementException",
         "java/util/regex/PatternSyntaxException",
-        "java/io/UnsupportedEncodingException":
+        "java/io/UnsupportedEncodingException",
+        invocationTargetException:
         return true
     default:
         return false

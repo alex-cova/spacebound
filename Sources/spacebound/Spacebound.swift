@@ -67,6 +67,11 @@ struct Build: ParsableCommand {
         help: "Classes no input provides: error (default) or runtime (throw NoClassDefFoundError when used)."
     )
     var missingClasses: MissingClassesOption = .error
+    @Flag(
+        name: .customLong("spring-classes"),
+        help: "Run Spring on the JVM during the build, to make the subclasses of @Configuration classes."
+    )
+    var springClasses: Bool = false
     @Argument(help: "JAR file(s) or class directorie(s) to compile.")
     var inputs: [String] = []
 
@@ -97,7 +102,8 @@ struct Build: ParsableCommand {
             defaultJDKAdmits: !noDefaultJDK,
             reflection: reflection.mode,
             optimization: optimizationOption.level.mode,
-            missingClasses: missingClasses.mode))
+            missingClasses: missingClasses.mode,
+            springClasses: springClasses))
     }
 }
 

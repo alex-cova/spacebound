@@ -1,6 +1,6 @@
 # Spring status
 
-Goal: build and run a program that uses Spring's dependency injection. Three small ones do: the programs below print the same as on the JVM. This page says how to run it, how it got there, and what is not supported.
+Goal: build and run a program that uses Spring's dependency injection. Four small ones do: the programs below print the same as on the JVM. This page says how to run it, how it got there, and what is not supported.
 
 ## Measuring
 
@@ -8,11 +8,12 @@ Goal: build and run a program that uses Spring's dependency injection. Three sma
 scripts/spring-inventory.sh <directory with the jars>
 ```
 
-The script builds three programs with `--missing-classes=runtime` and `--reflection=app`, runs them, and fails if one prints something else than on the JVM:
+The script builds four programs with `--missing-classes=runtime` and `--reflection=app`, runs them, and fails if one prints something else than on the JVM:
 
 - [`DiProbe`](../fixtures/spring/probe/DiProbe.java): one configuration class and two beans, one injected into the other. The counts below are for this one.
 - [`Shop`](../fixtures/spring/probe/shop/Shop.java): component scanning, `@Autowired` fields, qualifiers, lists and maps of beans, `@Value`, scopes, lazy beans, events, profiles, and methods that run at the start and the end.
 - [`Cafe`](../fixtures/spring/probe/cafe/Cafe.java): imports, a properties file, injection by generic type, `@EventListener`, factory beans, a bean post-processor, messages, and beans that are missing.
+- [`Bakery`](../fixtures/spring/probe/bakery/Bakery.java): plain `@Configuration` classes whose methods call each other, built with `--spring-classes`.
 
 The jars are not in the repository. The counts below used `spring-core`, `spring-beans`, `spring-context`, `spring-aop` and `spring-expression` 7.0.12, `commons-logging` 1.3.5 and `jspecify` 1.0.1, with JDK 21 on Linux.
 
@@ -42,6 +43,15 @@ The [v9 contract](beta-subset-v9.md) says 681. That probe was never committed, s
 ## Class files
 
 The build accepts class files of Java 8 to 21. Libraries often still compile for Java 8: `commons-logging`, `jspecify` and the copy of Objenesis in `spring-core` do. The frozen contracts name 17 and 21 only.
+
+## Configuration classes
+
+When a `@Bean` method of a plain `@Configuration` class calls another one, it gets the bean and not a new object. For that Spring makes a subclass of the class at run time, with its copy of CGLIB. A native image cannot load new classes, so there are two ways:
+
+- **`--spring-classes` runs a part of Spring on the JVM during the build.** It finds the `@Configuration` classes in the inputs, lets Spring make their subclasses, and compiles those with the program. The JVM is the one of `--jdk` or `JAVA_HOME`. It loads the program's annotated classes and runs the static initializers of its configuration classes, so a build then runs code of the inputs. It does not call `main` or any `@Bean` method, and starts no application context.
+- `@Configuration(proxyBeanMethods = false)` needs no subclass. The methods of such a class take the beans they need as parameters.
+
+Without either, Spring throws `UnsupportedOperationException`, whose message says that a class made ahead of time is missing.
 
 ## Optional libraries
 
@@ -105,9 +115,9 @@ Known limits:
 
 On Linux x86-64 at `-O0` each of the programs builds in about 90 seconds to an executable of 67 MB. The first runs in 0.13 seconds, against 0.4 on the JVM, and the second in 0.24, against 1.05.
 
-- A plain `@Configuration` class aborts. Spring makes a subclass of it at run time with its copy of CGLIB, which cannot work in a native image. Use `proxyBeanMethods = false`. The same goes for aspects on classes without an interface.
+- Aspects on classes without an interface. Spring makes subclasses for them at run time, which cannot work in a native image, and `--spring-classes` does not cover them yet.
 - An expression in `@Value` or `@EventListener` can call the methods of the program's classes, but not those of the JDK, such as `name.toUpperCase()`. Reflection does not find them.
-- Aspects, `@Lazy` parameters and scoped proxies have not been tried.
+- Aspects on interfaces, `@Lazy` parameters and scoped proxies have not been tried.
 - Service providers and `Package.getImplementationVersion`.
 
 An abort of the runtime prints the calls that led to it, so a program that stops names what is missing.

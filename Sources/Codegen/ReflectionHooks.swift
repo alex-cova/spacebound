@@ -4,13 +4,15 @@ let reflectionClasses = [
     "AccessibleObject", "AnnotatedType", "Executable", "InvocationTargetException", "Parameter", "RecordComponent",
 ]
 
+let invocationTargetException = "java/lang/reflect/InvocationTargetException"
+
 /// Methods of `java.lang.reflect` objects that are one runtime call.
 /// `Method`, `Constructor`, `Field` and `Parameter` are runtime classes;
 /// `Executable` is the type Spring and the JDK hold the first two by.
 func reflectionFunction(owner: String, name: String, descriptor: String) -> String? {
     let member: Bool
     switch owner {
-    case "java/lang/reflect/InvocationTargetException":
+    case invocationTargetException:
         return name == "getTargetException" ? "spacebound_exception_get_cause" : nil
     case "java/lang/Class":
         switch (name, descriptor) {

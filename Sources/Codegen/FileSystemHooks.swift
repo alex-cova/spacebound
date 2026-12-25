@@ -142,7 +142,7 @@ func isFileSystemNoOp(owner: String, name: String) -> Bool {
 
 /// Runtime functions that replace a call only in one class of the JDK. The
 /// receiver, which may be null, comes first.
-func callerFunction(caller: String, owner: String, name: String) -> String? {
+func callerFunction(caller: String, owner: String, name: String, descriptor: String) -> String? {
     switch (caller, owner, name) {
     // `UnixFileSystem` reads its separators from the system properties, which
     // exist only in the runtime.
@@ -163,6 +163,7 @@ func callerFunction(caller: String, owner: String, name: String) -> String? {
         return timeCallerFunction(caller: caller, owner: owner, name: name)
             ?? threadPoolCallerFunction(caller: caller, owner: owner, name: name)
             ?? numberFormatCallerFunction(caller: caller, owner: owner, name: name)
+            ?? springCallerFunction(caller: caller, owner: owner, name: name, descriptor: descriptor)
     }
 }
 

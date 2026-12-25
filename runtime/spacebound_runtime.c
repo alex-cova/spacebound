@@ -5201,6 +5201,16 @@ void *spacebound_class_for_name(void *nameStr) {
     return found;
 }
 
+static void initialize_class(spacebound_class_t *cls);
+
+void *spacebound_class_for_name_initialized(void *name) {
+    void *found = spacebound_class_for_name(name);
+    if (found) {
+        initialize_class(found);
+    }
+    return spacebound_pending ? NULL : found;
+}
+
 void *spacebound_loader_app(void) {
     return &spacebound_app_class_loader;
 }
@@ -5533,13 +5543,11 @@ void *spacebound_loader_find_bootstrap(void *name) {
     return find_loaded(name, 0);
 }
 
-// `Class.forName` with a loader. Whether to initialize the class makes no
-// difference here.
+// `Class.forName` with a loader.
 void *spacebound_class_for_name_with(void *name, int initialize, void *loader) {
-    (void)initialize;
     string_t *text = name;
     if (!text || (text->len > 0 && text->data[0] == '[') || loader == &spacebound_app_class_loader) {
-        return spacebound_class_for_name(name);
+        return initialize ? spacebound_class_for_name_initialized(name) : spacebound_class_for_name(name);
     }
     void *found = NULL;
     if (!loader) {
@@ -5558,8 +5566,12 @@ void *spacebound_class_for_name_with(void *name, int initialize, void *loader) {
     }
     if (!found) {
         throw_builtin_message("java/lang/ClassNotFoundException", name);
+        return NULL;
     }
-    return found;
+    if (initialize) {
+        initialize_class(found);
+    }
+    return spacebound_pending ? NULL : found;
 }
 
 // Files of the inputs. A program sees them as read-only files below
@@ -8224,11 +8236,15 @@ static enum_binding_t *find_enum_binding_n(spacebound_class_t *cls, const char *
     return NULL;
 }
 
-static void initialize_enum(spacebound_class_t *cls) {
-    for (enum_init_t *e = enum_inits; e; e = e->next) {
-        if (e->cls == cls) {
-            e->guard();
-            return;
+// The guard of a class initializes its superclass first, so the nearest guard
+// is enough. An array class has none.
+static void initialize_class(spacebound_class_t *cls) {
+    for (spacebound_class_t *c = cls; c; c = c->super) {
+        for (enum_init_t *e = enum_inits; e; e = e->next) {
+            if (e->cls == c) {
+                e->guard();
+                return;
+            }
         }
     }
 }
@@ -8244,7 +8260,7 @@ void *spacebound_enum_constants(void *class_token) {
     if (!meta_is_enum(cls)) {
         return NULL;
     }
-    initialize_enum(cls);
+    initialize_class(cls);
     if (spacebound_pending) {
         return NULL;
     }
@@ -8284,7 +8300,7 @@ void *spacebound_enum_value_of(void *class_token, void *name) {
     }
     // The JVM reads the constants (initializing the enum) before it checks
     // the name.
-    initialize_enum(cls);
+    initialize_class(cls);
     if (spacebound_pending) {
         return NULL;
     }
@@ -21101,6 +21117,23 @@ void *spacebound_system_property(void *key) {
 void *spacebound_system_property_or(void *key, void *fallback) {
     void *value = spacebound_system_get_property0(key);
     return value ? value : fallback;
+}
+
+// For the classes of Spring that make subclasses; see SpringHooks.swift.
+int spacebound_uses_made_classes(void) {
+    return 1;
+}
+
+void *spacebound_property_of_image(void *key) {
+    if (key && strcmp(((string_t *)key)->data, "org.graalvm.nativeimage.imagecode") == 0) {
+        return spacebound_new_string("runtime", 7);
+    }
+    return spacebound_system_get_property0(key);
+}
+
+void *spacebound_no_protection_domain(void *type) {
+    (void)type;
+    return NULL;
 }
 
 int spacebound_integer_parse_radix(void *sv, int radix) {

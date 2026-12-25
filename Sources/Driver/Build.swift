@@ -25,6 +25,10 @@ public struct BuildRequest: Sendable {
     public var reflection: ReflectionMode
     public var optimization: OptimizationLevel
     public var missingClasses: MissingClassesMode
+    /// Whether Spring runs on the JVM to make classes; see `makeSpringClasses`.
+    public var springClasses: Bool
+    /// The directory with those classes, which is also the last input.
+    var generatedInput: String?
 
     public init(
         output: String, mainClass: String? = nil, libs: [String] = [],
@@ -33,7 +37,7 @@ public struct BuildRequest: Sendable {
         inputs: [String], inventory: BuildInventoryMode = .full,
         jdkHome: String? = nil, admits: [String] = [], defaultJDKAdmits: Bool = true,
         reflection: ReflectionMode = .minimal, optimization: OptimizationLevel = .none,
-        missingClasses: MissingClassesMode = .error
+        missingClasses: MissingClassesMode = .error, springClasses: Bool = false
     ) {
         self.output = output
         self.mainClass = mainClass
@@ -52,6 +56,7 @@ public struct BuildRequest: Sendable {
         self.reflection = reflection
         self.optimization = optimization
         self.missingClasses = missingClasses
+        self.springClasses = springClasses
     }
 }
 
@@ -166,6 +171,14 @@ private func buildExecutable(_ request: BuildRequest) throws {
     if request.inputs.isEmpty {
         throw BuildError.noInputs
     }
+    if request.springClasses, let directory = try makeSpringClasses(request) {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        var extended = request
+        extended.springClasses = false
+        extended.generatedInput = directory.appendingPathComponent("classes").path
+        extended.inputs.append(extended.generatedInput!)
+        return try buildExecutable(extended)
+    }
     let jobs = max(1, request.jobs ?? ProcessInfo.processInfo.activeProcessorCount)
 
     let clang = try Clang.resolve(explicitPath: request.clang)
@@ -276,6 +289,11 @@ private func buildExecutable(_ request: BuildRequest) throws {
     if request.reflection == .app {
         for input in request.inputs where reflectedClasses.isEmpty {
             reflectedClasses = Set(try ClassSource.neighbors(of: mainBinaryName, inInput: input) ?? [])
+        }
+        if let generated = request.generatedInput {
+            for file in try ClassSource.load(path: generated) {
+                reflectedClasses.insert(try ClassFile.parse(file.data, source: file.name).thisClass)
+            }
         }
         for name in reflectedClasses.sorted() {
             guard let classFile = try workingClasses[name] ?? loadClass?(name) else { continue }

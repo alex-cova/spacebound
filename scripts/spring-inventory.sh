@@ -16,7 +16,7 @@ OUT=/tmp/spacebound-spring-inventory
 rm -rf "$OUT"; mkdir -p "$OUT"
 CP=$(printf '%s:' "$JARS"/*.jar)
 fail=0
-for main in ${PROGRAMS:-DiProbe shop.Shop cafe.Cafe}; do
+for main in ${PROGRAMS:-DiProbe shop.Shop cafe.Cafe bakery.Bakery}; do
   dir=$OUT/$main; mkdir -p "$dir/classes"
   source=${main//.//}
   javac -parameters --release 17 -cp "$CP" -d "$dir/classes" "fixtures/spring/probe/$source.java"
@@ -25,7 +25,9 @@ for main in ${PROGRAMS:-DiProbe shop.Shop cafe.Cafe}; do
   fi
   java -cp "$dir/classes:$CP" "$main" >"$dir/jvm.out" 2>"$dir/jvm.err"
 
-  if "$SPACEBOUND" build -o "$dir/program" --main-class "$main" --missing-classes=runtime --reflection=app "$@" \
+  # This one has plain @Configuration classes.
+  options=(); if [ "$main" = bakery.Bakery ]; then options=(--spring-classes); fi
+  if "$SPACEBOUND" build -o "$dir/program" --main-class "$main" --missing-classes=runtime --reflection=app ${options[@]+"${options[@]}"} "$@" \
     "$dir/classes" "$JARS"/*.jar >"$dir/build.log" 2>&1; then
     status=0; "$dir/program" >"$dir/native.out" 2>"$dir/native.err" || status=$?
     if [ "$status" = 0 ] && diff "$dir/jvm.out" "$dir/native.out"; then

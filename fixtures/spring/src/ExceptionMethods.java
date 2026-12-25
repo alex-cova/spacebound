@@ -1,3 +1,4 @@
+import java.lang.reflect.InvocationTargetException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Function;
@@ -129,6 +130,9 @@ public class ExceptionMethods {
         } catch (Exception e) {
             System.out.println(e.getMessage() + " " + e);
         }
+        InvocationTargetException wrapped = new InvocationTargetException(coded);
+        System.out.println(wrapped + " " + wrapped.getMessage() + " " + (wrapped.getCause() == coded)
+            + " " + (wrapped.getTargetException() == coded));
         Named last = new Named("last", new Target(new Special("deep")));
         last.addSuppressed(new Localized("suppressed"));
         throw last;
