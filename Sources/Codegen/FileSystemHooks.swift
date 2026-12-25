@@ -55,6 +55,8 @@ func fileSystemFunction(owner: String, name: String, descriptor: String) -> Stri
             "acquireSession": "spacebound_buffer_session", "releaseSession": "spacebound_buffer_session",
             "getBufferAddress": "spacebound_buffer_address",
         ][name]
+    // Corretto's own addition: it fills memory in steps.
+    case "java/nio/Bits" where name == "setMemory": return "spacebound_bits_set_memory"
     case "sun/nio/ch/Util", "java/nio/Bits": return name == "pageSize" ? "spacebound_page_size" : nil
     case "java/lang/ref/Cleaner": return name == "register" ? "spacebound_cleaner_register" : nil
     case "java/lang/ref/Cleaner$Cleanable": return name == "clean" ? "spacebound_cleaner_clean" : nil

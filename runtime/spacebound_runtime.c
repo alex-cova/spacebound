@@ -8154,6 +8154,10 @@ void spacebound_unsafe_set_memory(void *access, long long address, long long byt
     memset((void *)(intptr_t)address, value, (size_t)bytes);
 }
 
+void spacebound_bits_set_memory(long long address, long long bytes, int value) {
+    spacebound_unsafe_set_memory(NULL, address, bytes, value);
+}
+
 void spacebound_unsafe_copy_memory(
     void *access, void *from, long long from_offset, void *to, long long to_offset, long long bytes) {
     spacebound_memory_copy(access, NULL, NULL, from, from_offset, to, to_offset, bytes);
