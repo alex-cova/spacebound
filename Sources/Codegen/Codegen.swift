@@ -1100,6 +1100,7 @@ struct ModuleGen {
         emit("declare ptr @spacebound_class_simple_name(ptr)")
         emit("declare ptr @spacebound_wrapper_type_class(ptr)")
         emit("declare ptr @spacebound_class_for_name(ptr)")
+        emit("declare ptr @spacebound_class_for_name_initialized(ptr)")
         emit("declare ptr @spacebound_class_to_string(ptr)")
         emit("declare ptr @spacebound_class_as_subclass(ptr, ptr)")
         emit("declare ptr @spacebound_class_get_name(ptr)")
@@ -1643,7 +1644,9 @@ struct ModuleGen {
     /// Modifiers for `Class.getModifiers`: a class inside another one has them
     /// in its own entry of the InnerClasses attribute.
     func effectiveClassModifiers() -> Int {
+        // The bit above the flags of the class file says that the class is sealed.
         Int(classFile.nesting?.accessFlags ?? classFile.accessFlags)
+            | (classFile.attributes.contains { $0.name == "PermittedSubclasses" } ? 0x10000 : 0)
     }
 
     func implementedInterfaceNames() -> [String] {
@@ -1893,7 +1896,8 @@ struct ModuleGen {
         if context.hierarchy.isLoaded("java/beans/FeatureDescriptor"), declaresTypeParameters(classFile) {
             emit("  call void @spacebound_register_generic_class(ptr @\(meta))")
         }
-        if enumInit {
+        // `Class.forName` runs the initializer, and so do the constants of an enum.
+        if enumInit || methods.contains(where: { $0.method.name == "<clinit>" }) {
             emit(
                 "  call void @spacebound_enum_bind_init(ptr @\(meta), ptr @\(mangleGuard(className: classFile.thisClass)))"
             )
@@ -4810,7 +4814,7 @@ struct MethodEmitter {
             try emitMadeObject(made, parsed: parsed, isStatic: isStatic, depth: &depth, offset: insn.offset)
             return
         }
-        if callerFunction(caller: classFile.thisClass, owner: owner, name: name) != nil {
+        if callerFunction(caller: classFile.thisClass, owner: owner, name: name, descriptor: descriptor) != nil {
             try emitPlatformHook(
                 owner: owner, name: name, descriptor: descriptor, parsed: parsed, isStatic: isStatic,
                 depth: &depth, offset: insn.offset)
@@ -5042,6 +5046,23 @@ struct MethodEmitter {
                         depth: &depth, offset: insn.offset)
                     return
                 }
+            }
+            // `super.m()` where only an interface of this class declares `m`, as in
+            // the classes that Spring makes.
+            if insn.opcode == .invokespecial, context.hierarchy.isLoaded(owner),
+                classFile.interfaces.contains(where: {
+                    if case .found = context.hierarchy.method(
+                        in: $0, name: name, descriptor: descriptor, kind: .interface) { return true }
+                    return false
+                })
+            {
+                for _ in parsed.parameters { _ = try popSlot(depth: &depth) }
+                _ = try popReceiverNonNull(depth: &depth, offset: insn.offset)
+                let (label, length) = stringConstant("java/lang/NoSuchMethodError", prefix: ".exc")
+                emit("  call void @spacebound_throw_builtin(ptr \(constPtr(label, length)), ptr null)")
+                emitPendingCheck(at: insn.offset, noreturn: true)
+                if parsed.returns != nil { pushPtr("null", depth: &depth) }
+                return
             }
             if context.hierarchy.isLoaded(owner) {
                 throw fail("no implementation: \(owner).\(name)\(descriptor)")
@@ -8459,6 +8480,14 @@ struct MethodEmitter {
                 emit("  \(recv) = inttoptr i64 \(rawRecv) to ptr")
                 emit("  call void @spacebound_exception_fill_trace(ptr \(recv))")
                 emit("  call void @spacebound_aioobe_init_index(ptr \(recv), i32 \(index))")
+            } else if owner == invocationTargetException, descriptor == "(Ljava/lang/Throwable;)V" {
+                // Unlike other exceptions, it has no message.
+                let cause = try popRefSlot(depth: &depth)
+                let rawRecv = try popSlot(depth: &depth)
+                let recv = fresh("%o")
+                emit("  \(recv) = inttoptr i64 \(rawRecv) to ptr")
+                emit("  call void @spacebound_exception_fill_trace(ptr \(recv))")
+                emit("  call void @spacebound_exception_set_cause(ptr \(recv), ptr \(cause))")
             } else if descriptor == "(Ljava/lang/Throwable;)V" {
                 // Throwable(Throwable) sets the message to cause.toString(),
                 // or null when the cause is null.
@@ -8784,8 +8813,7 @@ struct MethodEmitter {
             switch (name, descriptor) {
             case ("getProtectionDomain", "()Ljava/security/ProtectionDomain;"),
                 ("newInstance", "()Ljava/lang/Object;"),
-                ("toGenericString", "()Ljava/lang/String;"),
-                ("isSealed", "()Z"):
+                ("toGenericString", "()Ljava/lang/String;"):
                 trapped = "java/lang/Class.\(name)"
             default:
                 trapped = nil
@@ -8959,7 +8987,7 @@ struct MethodEmitter {
             descriptor == "(Ljava/lang/String;)Ljava/lang/Class;" {
             let nameArg = try popRefSlot(depth: &depth)
             let cls = fresh("%fn")
-            emit("  \(cls) = call ptr @spacebound_class_for_name(ptr \(nameArg))")
+            emit("  \(cls) = call ptr @spacebound_class_for_name_initialized(ptr \(nameArg))")
             pushPtr(cls, depth: &depth)
             emitPendingCheck(at: insn.offset)
             return

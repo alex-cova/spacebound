@@ -50,6 +50,43 @@ public class ClassLoading {
         static int count = 3;
     }
 
+    static class Base {
+        static {
+            System.out.println("Base initialized");
+        }
+    }
+
+    static class Derived extends Base {
+        static int count = 1;
+
+        static {
+            System.out.println("Derived initialized");
+        }
+    }
+
+    static class Broken {
+        static int count = Integer.parseInt("none");
+    }
+
+    /** `Class.forName` initializes a class unless it is told not to. */
+    static void byName() throws ClassNotFoundException {
+        ClassLoader loader = ClassLoading.class.getClassLoader();
+        System.out.println(Class.forName("ClassLoading$Derived", false, loader));
+        System.out.println(Class.forName("ClassLoading$Derived", true, new Plain(loader)));
+        System.out.println(Class.forName("ClassLoading$Derived"));
+        System.out.println(Derived.count);
+        try {
+            Class.forName("ClassLoading$Broken");
+        } catch (ExceptionInInitializerError e) {
+            System.out.println(e.getCause());
+        }
+        try {
+            System.out.println(Broken.count);
+        } catch (NoClassDefFoundError e) {
+            System.out.println(e.getMessage());
+        }
+    }
+
     static void load(ClassLoader loader, String name) {
         try {
             Class<?> found = loader.loadClass(name);
@@ -72,6 +109,7 @@ public class ClassLoading {
     }
 
     public static void main(String[] args) throws IOException, ClassNotFoundException {
+        byName();
         ClassLoader app = ClassLoading.class.getClassLoader();
         System.out.println(kind(app));
         System.out.println(kind(app.getParent()));

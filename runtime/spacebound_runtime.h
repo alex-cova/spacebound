@@ -80,6 +80,7 @@ int spacebound_is_subclass(const char *child, const char *parent);
 // Closed-image Class: receivers are spacebound_class_t* metadata, not heap Class.
 void *spacebound_wrapper_type_class(const char *wrapper);
 void *spacebound_class_for_name(void *name);
+void *spacebound_class_for_name_initialized(void *name);
 void *spacebound_class_get_name(void *classToken);
 int spacebound_class_get_modifiers(void *token);
 int spacebound_class_is_interface(void *token);

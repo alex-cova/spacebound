@@ -178,14 +178,13 @@ spacebound_class_t spacebound_Collector_class = {
     CLASS_HEADER, "java/util/stream/Collector", &spacebound_Object_class, NULL, 0};
 spacebound_class_t spacebound_Collector_Characteristics_class = {
     CLASS_HEADER, "java/util/stream/Collector$Characteristics", &spacebound_Enum_class, NULL, 0};
+// The superclass of the classes that `proxy_class_for` makes.
 spacebound_class_t spacebound_DynamicProxy_class = {
-    CLASS_HEADER, "spacebound/internal/DynamicProxy", &spacebound_Object_class, NULL, 0};
+    CLASS_HEADER, "java/lang/reflect/Proxy", &spacebound_Object_class, NULL, 0};
 
 typedef struct {
     spacebound_class_t *cls;
     void *handler;
-    int nifaces;
-    spacebound_class_t **ifaces;
 } spacebound_dynamic_proxy_t;
 
 typedef struct {
@@ -306,6 +305,10 @@ spacebound_class_t spacebound_IllegalAccessException_class = {CLASS_HEADER, "jav
 spacebound_class_t spacebound_NoClassDefFoundError_class = {CLASS_HEADER, "java/lang/NoClassDefFoundError", &spacebound_LinkageError_class,
                                                         NULL, 0};
 
+static int is_proxy_class(spacebound_class_t *cls) {
+    return cls && cls->super == &spacebound_DynamicProxy_class;
+}
+
 static void register_builtin(spacebound_class_t *cls) {
     reg_t *r = malloc(sizeof(reg_t));
     if (!r) {
@@ -315,7 +318,8 @@ static void register_builtin(spacebound_class_t *cls) {
     r->name = cls->name;
     r->cls = cls;
     r->next = registry;
-    registry = r;
+    // Other threads read the list when a proxy adds its class.
+    __atomic_store_n(&registry, r, __ATOMIC_RELEASE);
 }
 
 static void register_builtin_enum_tables(void);
@@ -482,6 +486,7 @@ __attribute__((constructor)) static void register_builtins(void) {
     spacebound_register_interfaces(&spacebound_StringBuffer_class, builder_ifaces, 4);
     spacebound_register_interfaces(&spacebound_Enum_class, enum_ifaces, 3);
     spacebound_register_interfaces(&spacebound_Number_class, number_ifaces, 1);
+    spacebound_register_interfaces(&spacebound_DynamicProxy_class, number_ifaces, 1);
     spacebound_class_t *boxes[] = {&spacebound_Integer_class, &spacebound_Long_class,      &spacebound_Float_class,
                                  &spacebound_Double_class,  &spacebound_Byte_class,      &spacebound_Short_class,
                                  &spacebound_Character_class, &spacebound_Boolean_class};
@@ -535,7 +540,7 @@ void spacebound_register_interfaces(spacebound_class_t *cls, const char **names,
     e->names = names;
     e->count = count;
     e->next = iface_regs;
-    iface_regs = e;
+    __atomic_store_n(&iface_regs, e, __ATOMIC_RELEASE);
 }
 
 static int registered_interface(spacebound_class_t *cls, const char *parent) {
@@ -1742,7 +1747,7 @@ void *spacebound_object_tostring(void *obj) {
     if (meta == &spacebound_Package_class) {
         return spacebound_package_to_string(obj);
     }
-    if (meta == &spacebound_DynamicProxy_class) {
+    if (is_proxy_class(meta)) {
         return spacebound_proxy_to_string(obj);
     }
     void *atomic_text = spacebound_atomic_to_string(obj);
@@ -1872,7 +1877,7 @@ int spacebound_object_hash(void *obj) {
         if (meta == &spacebound_Package_class) {
             return spacebound_package_hash(obj);
         }
-        if (meta == &spacebound_DynamicProxy_class) {
+        if (is_proxy_class(meta)) {
             return spacebound_proxy_hash(obj);
         }
     }
@@ -2897,7 +2902,7 @@ int spacebound_object_equals(void *a, void *b) {
     if (ma == &spacebound_Locale_class) {
         return spacebound_locale_equals(a, b);
     }
-    if (ma == &spacebound_DynamicProxy_class) {
+    if (is_proxy_class(ma)) {
         return spacebound_proxy_equals(a, b);
     }
     return is_reflect_member(ma) && spacebound_member_equals(a, b);
@@ -4838,31 +4843,11 @@ static void normalize_class_target(const char *target, char *out, size_t outsz) 
     out[outsz - 1] = '\0';
 }
 
-static int proxy_instanceof(spacebound_dynamic_proxy_t *p, const char *target) {
-    if (strcmp(target, "java/lang/Object") == 0) {
-        return 1;
-    }
-    for (int i = 0; i < p->nifaces; i++) {
-        spacebound_class_t *iface = p->ifaces[i];
-        if (!iface || !iface->name) {
-            continue;
-        }
-        if (strcmp(iface->name, target) == 0) {
-            return 1;
-        }
-        if (spacebound_is_subclass(iface->name, target) || spacebound_is_subclass(target, iface->name)) {
-            return 1;
-        }
-    }
-    return 0;
-}
-
 int spacebound_object_is_dynamic_proxy(void *obj) {
     if (!obj) {
         return 0;
     }
-    spacebound_class_t *meta = *(spacebound_class_t **)obj;
-    return meta == &spacebound_DynamicProxy_class;
+    return is_proxy_class(*(spacebound_class_t **)obj);
 }
 
 int spacebound_class_is_instance(void *class_token, void *obj) {
@@ -4883,11 +4868,6 @@ int spacebound_class_is_instance(void *class_token, void *obj) {
 int spacebound_instanceof(void *obj, const char *target) {
     if (!obj) {
         return 0;
-    }
-    if (spacebound_object_is_dynamic_proxy(obj)) {
-        char normalized[512];
-        normalize_class_target(target, normalized, sizeof(normalized));
-        return proxy_instanceof((spacebound_dynamic_proxy_t *)obj, normalized);
     }
     char normalized[512];
     normalize_class_target(target, normalized, sizeof(normalized));
@@ -5199,6 +5179,16 @@ void *spacebound_class_for_name(void *nameStr) {
         return NULL;
     }
     return found;
+}
+
+static void initialize_class(spacebound_class_t *cls);
+
+void *spacebound_class_for_name_initialized(void *name) {
+    void *found = spacebound_class_for_name(name);
+    if (found) {
+        initialize_class(found);
+    }
+    return spacebound_pending ? NULL : found;
 }
 
 void *spacebound_loader_app(void) {
@@ -5533,13 +5523,11 @@ void *spacebound_loader_find_bootstrap(void *name) {
     return find_loaded(name, 0);
 }
 
-// `Class.forName` with a loader. Whether to initialize the class makes no
-// difference here.
+// `Class.forName` with a loader.
 void *spacebound_class_for_name_with(void *name, int initialize, void *loader) {
-    (void)initialize;
     string_t *text = name;
     if (!text || (text->len > 0 && text->data[0] == '[') || loader == &spacebound_app_class_loader) {
-        return spacebound_class_for_name(name);
+        return initialize ? spacebound_class_for_name_initialized(name) : spacebound_class_for_name(name);
     }
     void *found = NULL;
     if (!loader) {
@@ -5558,8 +5546,12 @@ void *spacebound_class_for_name_with(void *name, int initialize, void *loader) {
     }
     if (!found) {
         throw_builtin_message("java/lang/ClassNotFoundException", name);
+        return NULL;
     }
-    return found;
+    if (initialize) {
+        initialize_class(found);
+    }
+    return spacebound_pending ? NULL : found;
 }
 
 // Files of the inputs. A program sees them as read-only files below
@@ -8224,11 +8216,15 @@ static enum_binding_t *find_enum_binding_n(spacebound_class_t *cls, const char *
     return NULL;
 }
 
-static void initialize_enum(spacebound_class_t *cls) {
-    for (enum_init_t *e = enum_inits; e; e = e->next) {
-        if (e->cls == cls) {
-            e->guard();
-            return;
+// The guard of a class initializes its superclass first, so the nearest guard
+// is enough. An array class has none.
+static void initialize_class(spacebound_class_t *cls) {
+    for (spacebound_class_t *c = cls; c; c = c->super) {
+        for (enum_init_t *e = enum_inits; e; e = e->next) {
+            if (e->cls == c) {
+                e->guard();
+                return;
+            }
         }
     }
 }
@@ -8244,7 +8240,7 @@ void *spacebound_enum_constants(void *class_token) {
     if (!meta_is_enum(cls)) {
         return NULL;
     }
-    initialize_enum(cls);
+    initialize_class(cls);
     if (spacebound_pending) {
         return NULL;
     }
@@ -8284,7 +8280,7 @@ void *spacebound_enum_value_of(void *class_token, void *name) {
     }
     // The JVM reads the constants (initializing the enum) before it checks
     // the name.
-    initialize_enum(cls);
+    initialize_class(cls);
     if (spacebound_pending) {
         return NULL;
     }
@@ -11925,7 +11921,10 @@ int spacebound_class_get_modifiers(void *token) {
     }
     if (reg) {
         // Class-file flags; ACC_SUPER is not a Modifier bit.
-        return reg->bundle.class_modifiers & ~0x20;
+        return reg->bundle.class_modifiers & 0xFFDF;
+    }
+    if (is_proxy_class(meta)) {
+        return strncmp(meta->name, "jdk/proxy1/", 11) == 0 ? 0x11 : 0x10;
     }
     int builtin = builtin_class_modifiers(meta->name);
     if (builtin >= 0) {
@@ -11934,6 +11933,11 @@ int spacebound_class_get_modifiers(void *token) {
     // Lambda and proxy tokens carry no modifiers; understating final and
     // synthetic is the documented fallback (no subset caller observes it).
     return 0;
+}
+
+int spacebound_class_is_sealed(void *token) {
+    reflect_reg_t *reg = bundle_for(token);
+    return reg ? (reg->bundle.class_modifiers & 0x10000) != 0 : token == &spacebound_Executable_class;
 }
 
 int spacebound_class_is_interface(void *token) {
@@ -12313,7 +12317,7 @@ void *spacebound_class_as_subclass(void *token, void *bound) {
 
 // Direct superinterfaces in declaration order. The compiler registers one
 // entry per compiled class (empty classes included); anything without an
-// entry (builtins, lambdas, proxies) has no direct-interface metadata.
+// entry (builtins, lambdas) has no direct-interface metadata.
 typedef struct direct_iface_reg {
     spacebound_class_t *cls;
     const char **names;
@@ -12336,7 +12340,7 @@ void spacebound_register_direct_interfaces(spacebound_class_t *cls, const char *
     e->names = names;
     e->count = count;
     e->next = direct_iface_regs;
-    direct_iface_regs = e;
+    __atomic_store_n(&direct_iface_regs, e, __ATOMIC_RELEASE);
 }
 
 // Open-addressed sets of classes. Filled by module constructors, read-only
@@ -12520,6 +12524,7 @@ static const char *builtin_supertypes(spacebound_class_t *cls) {
         {&spacebound_Throwable_class, "Ljava/lang/Object;Ljava/io/Serializable;"},
         {&spacebound_Number_class, "Ljava/lang/Object;Ljava/io/Serializable;"},
         {&spacebound_LoggingLevel_class, "Ljava/lang/Object;Ljava/io/Serializable;"},
+        {&spacebound_DynamicProxy_class, "Ljava/lang/Object;Ljava/io/Serializable;"},
         {&spacebound_Pattern_class, "Ljava/lang/Object;Ljava/io/Serializable;"},
         {&spacebound_Matcher_class, "Ljava/lang/Object;Ljava/util/regex/MatchResult;"},
         {&spacebound_Locale_class, "Ljava/lang/Object;Ljava/lang/Cloneable;Ljava/io/Serializable;"},
@@ -13219,6 +13224,83 @@ static void *call_invocation_handler(void *handler, void *proxy, void *method, v
     return fn(handler, proxy, method, args);
 }
 
+typedef struct proxy_class {
+    spacebound_class_t cls;
+    int count;
+    const char **names; // of the interfaces, in the order of the caller
+    struct proxy_class *next;
+} proxy_class_t;
+
+static proxy_class_t *proxy_classes = NULL;
+
+static void *proxy_class_alloc(size_t size) {
+    void *p = calloc(1, size);
+    if (!p) {
+        fprintf(stderr, "spacebound: out of memory in proxy class\n");
+        exit(1);
+    }
+    return p;
+}
+
+// The class of a proxy: one for each list of interfaces, as on the JVM. It
+// lives as long as the program.
+static spacebound_class_t *proxy_class_for(spacebound_class_t **ifaces, int count) {
+    static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+    pthread_mutex_lock(&lock);
+    int made = 0;
+    for (proxy_class_t *p = proxy_classes; p; p = p->next, made++) {
+        int same = p->count == count;
+        for (int i = 0; same && i < count; i++) {
+            same = strcmp(p->names[i], ifaces[i]->name) == 0;
+        }
+        if (same) {
+            pthread_mutex_unlock(&lock);
+            return &p->cls;
+        }
+    }
+    proxy_class_t *p = proxy_class_alloc(sizeof(proxy_class_t));
+    p->count = count;
+    p->names = proxy_class_alloc((size_t)count * sizeof(char *));
+    // The class is in the package of an interface that is not public.
+    const char *package = "jdk/proxy1/";
+    int package_len = (int)strlen(package);
+    int all = count;
+    for (int i = 0; i < count; i++) {
+        const char *name = ifaces[i]->name;
+        p->names[i] = name;
+        if (bundle_for(ifaces[i]) && !(spacebound_class_get_modifiers(ifaces[i]) & 0x0001)) {
+            const char *slash = strrchr(name, '/');
+            package = name;
+            package_len = slash ? (int)(slash - name) + 1 : 0;
+        }
+        for (iface_reg_t *e = iface_regs; e; e = e->next) {
+            all += e->cls == ifaces[i] ? e->count : 0;
+        }
+    }
+    size_t size = (size_t)package_len + 24;
+    char *name = proxy_class_alloc(size);
+    snprintf(name, size, "%.*s$Proxy%d", package_len, package, made);
+    // `spacebound_register_interfaces` wants the inherited ones too.
+    const char **names = proxy_class_alloc((size_t)all * sizeof(char *));
+    int filled = 0;
+    for (int i = 0; i < count; i++) {
+        names[filled++] = p->names[i];
+        for (iface_reg_t *e = iface_regs; e; e = e->next) {
+            for (int j = 0; e->cls == ifaces[i] && j < e->count && filled < all; j++) {
+                names[filled++] = e->names[j];
+            }
+        }
+    }
+    p->cls = (spacebound_class_t){CLASS_HEADER, name, &spacebound_DynamicProxy_class, NULL, 0};
+    spacebound_register_interfaces(&p->cls, names, filled);
+    spacebound_register_direct_interfaces(&p->cls, p->names, count);
+    register_builtin(&p->cls);
+    p->next = proxy_classes;
+    proxy_classes = p;
+    pthread_mutex_unlock(&lock);
+    return &p->cls;
+}
+
 void *spacebound_proxy_new_instance(void *loader, void *interfaceArray, void *handler) {
     if (!handler) {
         spacebound_throw_builtin("java/lang/NullPointerException", NULL);
@@ -13275,11 +13357,11 @@ void *spacebound_proxy_new_instance(void *loader, void *interfaceArray, void *ha
             }
         }
     }
-    spacebound_dynamic_proxy_t *p = alloc_native(sizeof(spacebound_dynamic_proxy_t));
-    p->cls = &spacebound_DynamicProxy_class;
+    spacebound_class_t *cls = proxy_class_for(ifaces, valid);
+    free(ifaces);
+    spacebound_dynamic_proxy_t *p = spacebound_alloc(sizeof(spacebound_dynamic_proxy_t));
+    p->cls = cls;
     p->handler = handler;
-    p->nifaces = valid;
-    p->ifaces = ifaces;
     return p;
 }
 
@@ -13291,13 +13373,11 @@ typedef struct {
     int64_t ivalue;
 } annotation_slot_t;
 
-// Annotation instances share the DynamicProxy class with a NULL handler; the
+// Annotation instances are proxies with a NULL handler; the
 // dispatcher is defined with the rest of the annotation machinery below.
 typedef struct {
     spacebound_class_t *cls;
     void *handler;
-    int nifaces;
-    spacebound_class_t **ifaces;
     spacebound_class_t *anno_type;
     int nmembers;
     annotation_slot_t *slots; // in the order of the JVM
@@ -13711,17 +13791,9 @@ static void *new_annotation(spacebound_class_t *type, const annotation_slot_t *g
         filled += at == filled;
     }
     void **values = alloc_refs((size_t)filled + 1);
-    spacebound_class_t **ifaces = calloc(1, sizeof(spacebound_class_t *));
-    if (!ifaces) {
-        fprintf(stderr, "spacebound: out of memory in annotation instance\n");
-        exit(1);
-    }
-    ifaces[0] = type;
-    spacebound_annotation_t *p = alloc_native(sizeof(spacebound_annotation_t));
-    p->cls = &spacebound_DynamicProxy_class;
+    spacebound_annotation_t *p = spacebound_alloc(sizeof(spacebound_annotation_t));
+    p->cls = proxy_class_for(&type, 1);
     p->handler = NULL;
-    p->nifaces = 1;
-    p->ifaces = ifaces;
     p->anno_type = type;
     p->nmembers = filled;
     p->slots = slots;
@@ -21101,6 +21173,23 @@ void *spacebound_system_property(void *key) {
 void *spacebound_system_property_or(void *key, void *fallback) {
     void *value = spacebound_system_get_property0(key);
     return value ? value : fallback;
+}
+
+// For the classes of Spring that make subclasses; see SpringHooks.swift.
+int spacebound_uses_made_classes(void) {
+    return 1;
+}
+
+void *spacebound_property_of_image(void *key) {
+    if (key && strcmp(((string_t *)key)->data, "org.graalvm.nativeimage.imagecode") == 0) {
+        return spacebound_new_string("runtime", 7);
+    }
+    return spacebound_system_get_property0(key);
+}
+
+void *spacebound_no_protection_domain(void *type) {
+    (void)type;
+    return NULL;
 }
 
 int spacebound_integer_parse_radix(void *sv, int radix) {
@@ -28582,8 +28671,6 @@ static void sb_gc_release(void *obj) {
         pthread_mutex_destroy(&t->sleep_mu);
         pthread_cond_destroy(&t->sleep_cond);
         free((void *)t->name);
-    } else if (cls == &spacebound_DynamicProxy_class) {
-        free(((spacebound_dynamic_proxy_t *)obj)->ifaces);
     } else if (cls == &spacebound_ServerSocket_class || cls == &spacebound_Socket_class) {
         spacebound_socket_close(obj);
     }
@@ -28634,7 +28721,7 @@ int spacebound_proxy_is_class(void *token) {
         spacebound_throw_builtin("java/lang/NullPointerException", NULL);
         return 0;
     }
-    return token == &spacebound_DynamicProxy_class;
+    return is_proxy_class(token);
 }
 
 static int executable_is_method(void *executable) {
@@ -29189,7 +29276,7 @@ void *spacebound_component_accessor(void *component) {
 
 // NULL for an annotation, whose handler is not a Java object.
 void *spacebound_proxy_invocation_handler(void *proxy) {
-    if (!proxy || *(spacebound_class_t **)proxy != &spacebound_DynamicProxy_class) {
+    if (!spacebound_object_is_dynamic_proxy(proxy)) {
         spacebound_throw_builtin("java/lang/IllegalArgumentException", "not a proxy instance");
         return NULL;
     }

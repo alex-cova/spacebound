@@ -261,7 +261,8 @@ extension MethodEmitter {
             return
         }
         syncLine(at: offset)
-        let replacement = callerFunction(caller: classFile.thisClass, owner: owner, name: name)
+        let replacement = callerFunction(
+            caller: classFile.thisClass, owner: owner, name: name, descriptor: descriptor)
         if replacement == nil,
             isUnimplementedCall(caller: classFile.thisClass, owner: owner, name: name, descriptor: descriptor)
         {

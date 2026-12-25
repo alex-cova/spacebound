@@ -115,14 +115,19 @@ public class GenericTypes {
             for (Class<?> parent : each.getInterfaces()) {
                 System.out.print(parent.isAssignableFrom(each) + " ");
             }
-            System.out.println(Collection.class.isAssignableFrom(each));
+            System.out.println(Collection.class.isAssignableFrom(each) + " " + each.isSealed());
         }
+        System.out.println(Shape.class.isSealed() + " " + Dot.class.isSealed() + " " + Shape.class.getModifiers());
         for (Class<?> each : new Class<?>[] {GenericTypes.class, Base.class, Local.class, int[].class}) {
             System.out.println(Arrays.toString(each.getDeclaredClasses()));
         }
         System.out.println(Local.class.getEnclosingMethod() + " " + Local.class.getEnclosingConstructor());
         print("local field", Local.class.getDeclaredField("value").getGenericType());
     }
+
+    sealed interface Shape permits Dot {}
+
+    record Dot() implements Shape {}
 
     public static void main(String[] args) throws Exception {
         for (Class<?> each : new Class<?>[] {Store.class, Base.class, Names.class, Pair.class, Color.class,
