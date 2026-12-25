@@ -4088,6 +4088,10 @@ struct MethodEmitter {
                 pushIntValue("\(arrayHeaderSize)", depth: &depth)
                 return
             }
+            if insn.opcode == .getstatic, let constant = networkConstant(owner: owner, name: fieldName) {
+                if constant == "null" { pushPtr(constant, depth: &depth) } else { pushIntValue(constant, depth: &depth) }
+                return
+            }
             // Warns about boxing in spliterators, for the JDK's own tests.
             if owner == "java/util/Tripwire", fieldName == "ENABLED" {
                 pushIntValue("0", depth: &depth)
@@ -4941,6 +4945,16 @@ struct MethodEmitter {
         }
         if isPoolCounterLookup(caller: classFile.thisClass, owner: owner, name: name) {
             try emitPoolCounterLookup(name: name, parsed: parsed, depth: &depth, offset: insn.offset)
+            return
+        }
+        if owner == printStreamClass, insn.opcode == .invokevirtual, context.hierarchy.isLoaded(owner),
+            classFile.thisClass != owner
+        {
+            try emitPrintStreamCall(insn: insn, name: name, descriptor: descriptor, parsed: parsed, depth: &depth)
+            return
+        }
+        if owner == "java/lang/String", name == "join", descriptor.contains("Ljava/lang/Iterable;") {
+            try emitJoinIterable(depth: &depth, offset: insn.offset)
             return
         }
         if owner == "java/net/URL", name == "lookupViaProviders" {
@@ -5978,6 +5992,9 @@ struct MethodEmitter {
                 if name != classFile.thisClass {
                     fieldGlobals[mangleClassMeta(className: name)] = "@\(mangleClassMeta(className: name)) = external global %spacebound_class_t"
                 }
+            } else if isUnimplementedClass(caller: classFile.thisClass, name: name) {
+                emitUnimplementedJDKTrap(name, depth: &depth, offset: insn.offset)
+                return
             } else {
                 throw fail("cannot allocate array of unloaded class \(dotted(name))")
             }
@@ -6511,7 +6528,7 @@ struct MethodEmitter {
         // The constructor of a class that `isNameOnlyClass` describes aborts,
         // and so does that of `PrintStream`.
         if isIgnoredObject(caller: classFile.thisClass, name: name) || isNameOnlyClass(name)
-            || name == "java/io/PrintStream"
+            || name == printStreamClass && !context.hierarchy.isLoaded(name)
         {
             pushPtr("null", depth: &depth)
             return
@@ -10466,9 +10483,28 @@ struct MethodEmitter {
             descriptor == "(Ljava/io/PrintStream;)V" {
             let target = try popSlot(depth: &depth)
             let recv = try popReceiverNonNull(depth: &depth, offset: insn.offset)
-            let stream = printStreamNumber(try emitNullCheck(target, offset: insn.offset))
-            emit("  call void @spacebound_exception_print_stack(ptr \(recv), i32 \(stream))")
-            emitPendingCheck(at: insn.offset)
+            let stream = try emitNullCheck(target, offset: insn.offset)
+            guard context.hierarchy.isLoaded(printStreamClass) else {
+                emit("  call void @spacebound_exception_print_stack(ptr \(recv), i32 \(printStreamNumber(stream)))")
+                emitPendingCheck(at: insn.offset)
+                return
+            }
+            try emitForPrintStream(stream) { emitter in
+                let number = emitter.printStreamNumber(stream)
+                emitter.emit("  call void @spacebound_exception_print_stack(ptr \(recv), i32 \(number))")
+                emitter.emitPendingCheck(at: insn.offset)
+            } made: { emitter in
+                let text = emitter.fresh("%pst")
+                emitter.declares.insert("declare ptr @spacebound_exception_stack_text(ptr)")
+                emitter.emit("  \(text) = call ptr @spacebound_exception_stack_text(ptr \(recv))")
+                var depth = depth
+                emitter.pushPtr(stream, depth: &depth)
+                emitter.pushPtr(text, depth: &depth)
+                let println = "(Ljava/lang/String;)V"
+                try emitter.emitVirtualCall(
+                    insn: insn, owner: printStreamClass, name: "println", descriptor: println,
+                    parsed: try parseMethodDescriptor(println), depth: &depth)
+            }
             return
         }
         if insn.opcode != .invokestatic, name == "printStackTrace", descriptor == "(Ljava/io/PrintWriter;)V" {

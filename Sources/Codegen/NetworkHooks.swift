@@ -4,6 +4,7 @@ import ClassFile
 private let inetAddress = "java/net/InetAddress"
 private let builtInResolver = "BUILTIN_RESOLVER"
 private let resolver = "Ljava/net/spi/InetAddressResolver;"
+private let logger = "sun/util/logging/PlatformLogger"
 private let net = "sun/nio/ch/Net"
 private let nativeThread = "sun/nio/ch/NativeThread"
 
@@ -45,6 +46,9 @@ func networkFunction(owner: String, name: String) -> String? {
             "getLocalHostName": "spacebound_net_host_name", "getHostByAddr": "spacebound_net_host_of",
             "lookupAllHostAddr": owner.contains("6") ? "spacebound_net_lookup" : "spacebound_net_lookup_ipv4",
         ][name]
+    case logger: return name == "isLoggable" ? "spacebound_net_is_logged" : nil
+    case "jdk/internal/misc/InnocuousThread":
+        return name == "newSystemThread" ? "spacebound_net_system_thread" : nil
     case "java/net/NetworkInterface":
         return name == "boundInetAddress0" ? "spacebound_net_is_bound" : nil
     default: return nil
@@ -59,6 +63,9 @@ func isNetworkFunction(owner: String, name: String, descriptor: String) -> Bool 
 /// Runtime functions that replace a call only in one of these classes.
 func networkCallerFunction(caller: String, owner: String, name: String) -> String? {
     switch (caller, owner, name) {
+    // The system properties exist only in the runtime.
+    case (_, "java/util/Properties", "getProperty") where caller.hasPrefix("sun/net/www/"):
+        return "spacebound_property_of"
     // `close` on another thread wakes this one, if it is blocked.
     case ("sun/nio/ch/NioSocketImpl", nativeThread, "current"): return "spacebound_net_current_thread"
     // The first call answers the exception instead of its trace.
@@ -101,6 +108,13 @@ func networkAnswer(owner: String, name: String) -> Int? {
     case ("sun/net/InetAddressCachePolicy", "get"): return 30
     case ("sun/net/InetAddressCachePolicy", "getNegative"): return 10
     case ("sun/net/InetAddressCachePolicy", "getStale"): return 0
+    // Nothing is logged; see `networkFunction`.
+    case (logger, "getLogger"): return 0
+    case ("sun/net/www/http/HttpCapture", "getCapture"): return 0
+    // Only a permission for a security manager.
+    case ("sun/net/www/protocol/http/HttpURLConnection", "URLtoSocketPermission"): return 0
+    // Kerberos is not set up.
+    case ("sun/net/www/protocol/http/NegotiateAuthentication", "isSupported"): return 0
     // The proxies in the settings of the desktop, which are off by default.
     case ("sun/net/spi/DefaultProxySelector", "init"): return 0
     default: return nil
@@ -113,6 +127,7 @@ func isUnimplementedNetworkCall(owner: String, name: String) -> Bool {
     case "java/net/Inet4AddressImpl", "java/net/Inet6AddressImpl": return name == "isReachable0"
     case "java/net/NetworkInterface":
         return name.hasSuffix("0") && name != "boundInetAddress0" || name == "getAll"
+    case logger: return name != "isLoggable"
     case "sun/net/spi/DefaultProxySelector": return name == "getSystemProxies"
     case "sun/nio/ch/SocketDispatcher": return name == "readv0" || name == "writev0"
     default: return false
@@ -126,12 +141,34 @@ func isUnimplementedNetworkClass(caller: String, name: String) -> Bool {
     return [
         // There is no security manager to ask for permission.
         "java/lang/SecurityManager", "java/lang/RuntimePermission", "java/net/NetPermission",
+        "java/security/AccessController",
         "java/net/SocketPermission", "java/security/Permission", "sun/security/util/SecurityConstants",
+        // Authentication by a digest, NTLM and Kerberos.
+        "sun/net/www/protocol/http/DigestAuthentication",
+        "sun/net/www/protocol/http/DigestAuthentication$Parameters", "sun/net/www/protocol/http/NTLMAuthenticationProxy",
+        "sun/net/www/protocol/http/NegotiateAuthentication", "sun/net/www/protocol/https/HttpsURLConnectionImpl",
+        // Keeps cookies from a program that asks for the header, if it handles cookies.
+        "jdk/internal/access/SharedSecrets", "jdk/internal/access/JavaNetHttpCookieAccess",
+        "java/net/HttpCookie",
+        // Writes all traffic to a file that a property names.
+        "sun/net/www/http/HttpCapture", "sun/net/www/http/HttpCaptureInputStream",
+        "sun/net/www/http/HttpCaptureOutputStream", "java/net/URLPermission",
         // Waits for virtual threads.
         "sun/nio/ch/Poller",
         // Reads the file that a property names instead of asking for hosts.
         "java/net/InetAddress$HostsFileResolver",
     ].contains(name)
+}
+
+/// Constants of classes that are not in the image.
+func networkConstant(owner: String, name: String) -> String? {
+    switch (owner, name) {
+    case ("sun/util/logging/PlatformLogger$Level", _): return "null"
+    // Servers that offer it get no answer to that.
+    case ("sun/net/www/protocol/http/NTLMAuthenticationProxy", "supported"),
+        ("sun/net/www/protocol/http/NTLMAuthenticationProxy", "supportsTransparentAuth"): return "0"
+    default: return nil
+    }
 }
 
 /// The JDK makes a permission in the initializer of `InetAddress`.

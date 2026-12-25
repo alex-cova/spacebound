@@ -10915,6 +10915,18 @@ void *spacebound_net_same_exception(void *exception, void *end) {
     return exception;
 }
 
+int spacebound_net_is_logged(void *logger, void *level) {
+    (void)logger;
+    (void)level;
+    return 0;
+}
+
+void *spacebound_net_system_thread(void *name, void *task) {
+    void *thread = spacebound_thread_new_empty();
+    spacebound_thread_init_task_name(thread, task, name);
+    return thread;
+}
+
 // Whether a socket for both kinds of address needs an option for both.
 int spacebound_net_sets_both_options(void) {
 #ifdef __linux__
@@ -22531,6 +22543,25 @@ int spacebound_integer_parse_radix(void *sv, int radix) {
     return value;
 }
 
+// Integer.getInteger: null if the property is not set or has no number.
+void *spacebound_integer_property(void *name) {
+    void *text = name && ((string_t *)name)->len > 0 ? spacebound_system_get_property0(name) : NULL;
+    if (!text) {
+        return NULL;
+    }
+    int value = spacebound_integer_decode(text);
+    if (spacebound_pending) {
+        spacebound_clear_pending();
+        return NULL;
+    }
+    return spacebound_integer_valueof(value);
+}
+
+void *spacebound_integer_property_or(void *name, int fallback) {
+    void *value = spacebound_integer_property(name);
+    return value ? value : spacebound_integer_valueof(fallback);
+}
+
 long long spacebound_long_parse_radix(void *sv, int radix) {
     // Reuse the int parser's validation by parsing into 64 bits here.
     if (radix < 2 || radix > 36 || !sv) {
@@ -25442,6 +25473,12 @@ void *spacebound_stream_collect(void *stream, void *collector) {
         return NULL;
     }
     return finish_collector(c, sink.value);
+}
+
+void *spacebound_string_join_iterable(
+    void *delimiter, void *elements, int iterator_slot, int has_next_slot, int next_slot) {
+    void *stream = spacebound_collection_stream(elements, iterator_slot, has_next_slot, next_slot);
+    return spacebound_pending ? NULL : spacebound_stream_collect(stream, spacebound_collector_joining(delimiter, 1));
 }
 
 void *spacebound_optional_map(void *opt, void *mapper, int slot) {

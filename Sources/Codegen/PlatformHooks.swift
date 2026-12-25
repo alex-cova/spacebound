@@ -68,6 +68,10 @@ func runtimeFunction(owner: String, name: String, descriptor: String, isStatic: 
     case ("sun/security/action/GetPropertyAction", "privilegedGetProperty",
         "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;", true):
         return "spacebound_system_property_or"
+    case ("java/lang/Integer", "getInteger", "(Ljava/lang/String;)Ljava/lang/Integer;", true):
+        return "spacebound_integer_property"
+    case ("java/lang/Integer", "getInteger", "(Ljava/lang/String;I)Ljava/lang/Integer;", true):
+        return "spacebound_integer_property_or"
     case ("java/lang/Integer", "parseInt", "(Ljava/lang/CharSequence;III)I", true):
         return "spacebound_integer_parse_range"
     case ("java/util/Formatter", "getZero", "(Ljava/util/Locale;)C", true):
@@ -112,7 +116,8 @@ func isAccessRegistration(owner: String, name: String) -> Bool {
     owner == "jdk/internal/access/SharedSecrets"
         && ["setJavaNetUriAccess", "setJavaNetURLAccess", "setJavaNioAccess",
             "setJavaIOFileDescriptorAccess", "setJavaIOCPrintWriterAccess", "setJavaUtilConcurrentFJPAccess",
-            "setJavaNetInetAddressAccess", "setJavaNetHttpCookieAccess"]
+            "setJavaNetInetAddressAccess", "setJavaNetHttpCookieAccess",
+            "setJavaIOCPrintStreamAccess", "setJavaIOPrintStreamAccess"]
             .contains(name)
 }
 

@@ -143,6 +143,12 @@ func isFileSystemNoOp(owner: String, name: String) -> Bool {
 /// Runtime functions that replace a call only in one class of the JDK. The
 /// receiver, which may be null, comes first.
 func callerFunction(caller: String, owner: String, name: String, descriptor: String) -> String? {
+    if ["java/util/Date", "java/text/SimpleDateFormat", "java/util/TimeZone"].contains(owner),
+        !headerWriters.contains(caller)
+    {
+        return timeCallerFunction(caller: caller, owner: owner, name: name)
+            ?? springCallerFunction(caller: caller, owner: owner, name: name, descriptor: descriptor)
+    }
     switch (caller, owner, name) {
     // `UnixFileSystem` reads its separators from the system properties, which
     // exist only in the runtime.
@@ -150,13 +156,13 @@ func callerFunction(caller: String, owner: String, name: String, descriptor: Str
     // The table of content types is in the runtime, not in a resource.
     case ("java/net/URLConnection$1", "java/net/FileNameMap", "getContentTypeFor"):
         return "spacebound_content_type"
-    // The date a file changed, as a header.
-    case (fileURLConnection, "java/util/Date", "<init>"): return "spacebound_header_date_init"
-    case (fileURLConnection, "java/text/SimpleDateFormat", "<init>"): return "spacebound_header_format_init"
-    case (fileURLConnection, "java/text/SimpleDateFormat", "setTimeZone"):
+    // A date in a header.
+    case (_, "java/util/Date", "<init>"): return "spacebound_header_date_init"
+    case (_, "java/text/SimpleDateFormat", "<init>"): return "spacebound_header_format_init"
+    case (_, "java/text/SimpleDateFormat", "setTimeZone"):
         return "spacebound_header_format_set_zone"
-    case (fileURLConnection, "java/text/SimpleDateFormat", "format"): return "spacebound_header_date_format"
-    case (fileURLConnection, "java/util/TimeZone", "getTimeZone"): return "spacebound_header_zone"
+    case (_, "java/text/SimpleDateFormat", "format"): return "spacebound_header_date_format"
+    case (_, "java/util/TimeZone", "getTimeZone"): return "spacebound_header_zone"
     case ("sun/reflect/generics/factory/CoreReflectionFactory", "java/lang/Class", "forName"):
         return "spacebound_class_for_generic_type"
     default:
@@ -169,11 +175,14 @@ func callerFunction(caller: String, owner: String, name: String, descriptor: Str
     }
 }
 
-private let fileURLConnection = "sun/net/www/protocol/file/FileURLConnection"
+/// They put the date a file changed in a header.
+private let headerWriters = [
+    "sun/net/www/protocol/file/FileURLConnection", "sun/net/www/protocol/http/HttpURLConnection",
+]
 
-/// Whether `new` makes the runtime's date for the header of a file URL.
+/// Whether `new` makes the runtime's date for a header.
 func isHeaderDate(caller: String, name: String) -> Bool {
-    caller == fileURLConnection && ["java/util/Date", "java/text/SimpleDateFormat"].contains(name)
+    headerWriters.contains(caller) && ["java/util/Date", "java/text/SimpleDateFormat"].contains(name)
 }
 
 /// Holds a device and an inode, which its native method finds.

@@ -122,9 +122,10 @@ public func computeReachability(
     var result = ReachabilityResult()
     result.deadInvokes = deadInvokes
     var hierarchy = ClassHierarchy(classes: classes)
+    var makesPrintStreams = false
 
     func ensureLoaded(_ name: String) {
-        guard !hierarchy.isLoaded(name), let loadClass else { return }
+        guard !hierarchy.isLoaded(name), let loadClass, name != printStreamClass || makesPrintStreams else { return }
         guard let classFile = try? loadClass(name) else { return }
         classes[name] = classFile
         hierarchy.add(classFile)
@@ -204,6 +205,7 @@ public func computeReachability(
                 // SortedMap, SequencedMap, and Map. A missing middle class
                 // makes that lookup fail even though Map declares clear.
                 if let superName = hierarchy.superclassName(of: name) {
+                    if superName == printStreamClass { notePrintStreams() }
                     children[superName, default: []].append(name)
                     noteClass(superName)
                 }
@@ -287,6 +289,13 @@ public func computeReachability(
                 enqueueClinit(superName)
             }
         }
+    }
+
+    /// See `needsPrintStreamClass`.
+    func notePrintStreams() {
+        guard !makesPrintStreams else { return }
+        makesPrintStreams = true
+        for method in printStreamMethods { noteCall(method) }
     }
 
     /// See `ThreadPoolUse`.
@@ -601,6 +610,7 @@ public func computeReachability(
         noteHookEdges(owner: ref.className, name: ref.name, descriptor: ref.descriptor)
         if let skipBody, skipBody(ref, method) { return }
         for insn in code.instructions {
+            if !makesPrintStreams, needsPrintStreamClass(insn, in: classFile) { notePrintStreams() }
             if !usesThreadPool, let call = ThreadPoolUse(insn, in: classFile, caller: ref) {
                 scansBeforePool.append(ref)
                 if call == .managedBlock {
@@ -932,6 +942,29 @@ public let addressMethods = [
 public let socketAddressConstructor = MethodRef(
     className: "java/net/InetSocketAddress", name: "<init>", descriptor: "(Ljava/net/InetAddress;I)V")
 
+public let printStreamClass = "java/io/PrintStream"
+
+/// The runtime prints to `System.out` and `System.err` itself. The JDK's class
+/// is part of a program that makes a `PrintStream`, or calls a method that the
+/// runtime does not have. See `emitPrintStreamCall`.
+func needsPrintStreamClass(_ insn: Instruction, in classFile: ClassFile) -> Bool {
+    guard case .constantPool(let index) = insn.operand else { return false }
+    switch insn.opcode {
+    case .new_: return classTarget(classFile: classFile, index: index, source: classFile.thisClass) == printStreamClass
+    case .invokevirtual:
+        guard !isPlatformClassName(classFile.thisClass),
+            let target = methodTarget(classFile: classFile, index: index, source: classFile.thisClass)
+        else { return false }
+        return target.owner == printStreamClass && !["println", "print", "flush"].contains(target.name)
+    default: return false
+    }
+}
+
+/// Makes a `PrintStream` for `System.out` or `System.err`.
+public let printStreamMethods = standardStreamMethods + [
+    MethodRef(className: printStreamClass, name: "<init>", descriptor: "(Ljava/io/OutputStream;Z)V")
+]
+
 /// What `Throwable.printStackTrace` calls on the `PrintWriter` it is given.
 public let stackTraceWriterMethod = MethodRef(
     className: "java/io/PrintWriter", name: "println", descriptor: "(Ljava/lang/String;)V")
@@ -1116,6 +1149,11 @@ private func runtimeHookEdges(caller: String?, owner: String, name: String, desc
             edges.calls.append(MethodRef(
                 className: "java/util/Formatter", name: name, descriptor: descriptor))
         }
+    case ("java/lang/String", "join") where descriptor.contains("Ljava/lang/Iterable;"):
+        edges.interface("java/lang/Iterable", "iterator", "()Ljava/util/Iterator;")
+        edges.interface("java/util/Iterator", "hasNext", "()Z")
+        edges.interface("java/util/Iterator", "next", "()Ljava/lang/Object;")
+        edges.object("toString", "()Ljava/lang/String;")
     case ("java/lang/Class", "forName") where descriptor.contains("Ljava/lang/ClassLoader;"):
         edges.sites.append(VirtualSite(
             receiverRoot: "java/lang/ClassLoader", name: "loadClass",
@@ -1133,6 +1171,9 @@ private func runtimeHookEdges(caller: String?, owner: String, name: String, desc
         edges.sites.append(VirtualSite(
             receiverRoot: println.className, name: println.name, descriptor: println.descriptor,
             isInterface: false))
+    case (_, "printStackTrace") where descriptor == "(Ljava/io/PrintStream;)V":
+        edges.sites.append(VirtualSite(
+            receiverRoot: printStreamClass, name: "println", descriptor: "(Ljava/lang/String;)V", isInterface: false))
     case (threadOwner, "setUncaughtExceptionHandler"), (threadOwner, "setDefaultUncaughtExceptionHandler"):
         edges.interface(
             "java/lang/Thread$UncaughtExceptionHandler", "uncaughtException",

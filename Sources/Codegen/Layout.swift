@@ -283,7 +283,7 @@ func unsafeOperation(name: String, descriptor: String) -> UnsafeOperation? {
 public func isIntrinsic(
     owner: String, name: String, descriptor: String, isStatic: Bool, isLoaded: Bool = false
 ) -> Bool {
-    if isLoaded, isRuntimeSocket(owner) { return false }
+    if isLoaded, isRuntimeSocket(owner) || owner == printStreamClass { return false }
     // println family on System.out.
     if !isStatic, owner == "java/io/PrintStream", name == "println" {
         return descriptor == "()V" || descriptor == "(I)V" || descriptor == "(J)V"
