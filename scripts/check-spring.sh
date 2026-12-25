@@ -59,7 +59,8 @@ MAINS="ReflectArrays ConcurrentMaps Locks PropertyEditors CollectionViews CauseC
 CHECKS=()
 for main in $MAINS; do CHECKS+=("$main $main $OUT"); done
 # The JDK's own interfaces need reflection data only when proxies have them.
-CHECKS+=("PlatformProxies PlatformProxies $OUT --reflection=app")
+javac --release 17 -d "$FIX/build/proxies" "$FIX/src/PlatformProxies.java"
+CHECKS+=("PlatformProxies PlatformProxies $FIX/build/proxies --reflection=app")
 CHECKS+=("MissingClasses MissingClasses $OUT --missing-classes=runtime")
 # Libraries often still compile for Java 8.
 mkdir -p "$FIX/build/java8"
