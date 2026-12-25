@@ -6,7 +6,6 @@ import ClassFile
 /// methods, `JavaLangAccess` and unchecked memory access.
 func streamFunction(owner: String, name: String, descriptor: String) -> String? {
     switch (owner, name, descriptor) {
-    case ("java/io/File", "isInvalid", "()Z"): return "spacebound_file_is_invalid"
     case ("java/io/FileInputStream", "open0", _): return "spacebound_fd_open_read"
     case ("java/io/FileInputStream", "read0", _): return "spacebound_fd_read_byte"
     case ("java/io/FileInputStream", "readBytes", _): return "spacebound_fd_read"
@@ -19,6 +18,11 @@ func streamFunction(owner: String, name: String, descriptor: String) -> String? 
     case ("java/io/FileOutputStream", "writeBytes", _): return "spacebound_fd_write"
     case ("java/io/FileDescriptor", "sync0", _): return "spacebound_fd_sync"
     case ("java/io/FileDescriptor", "close0", _): return "spacebound_fd_close"
+    case (javaLangAccess, "getBytesNoRepl", _): return "spacebound_access_get_bytes"
+    case (scopedMemoryAccess, "getByte", _): return "spacebound_memory_get_byte"
+    case (scopedMemoryAccess, "putByte", _): return "spacebound_memory_put_byte"
+    case (javaLangAccess, "getEnumConstantsShared", _): return "spacebound_access_enum_constants"
+    case ("java/lang/Class", "getEnumConstants", _): return "spacebound_enum_constants"
     case (javaLangAccess, "decodeASCII", _): return "spacebound_decode_ascii"
     case (javaLangAccess, "encodeASCII", _): return "spacebound_encode_ascii"
     case (javaLangAccess, "inflateBytesToChars", _): return "spacebound_inflate_bytes"
@@ -32,10 +36,14 @@ func streamFunction(owner: String, name: String, descriptor: String) -> String? 
         return "spacebound_memory_put_short"
     case (scopedMemoryAccess, "putIntUnaligned", _): return "spacebound_memory_put_int"
     case (scopedMemoryAccess, "putLongUnaligned", _): return "spacebound_memory_put_long"
-    case ("jdk/internal/access/JavaIOFileDescriptorAccess", "getAppend", _): return "spacebound_fd_is_append"
+    case (fileDescriptorAccess, "get", _), (fileDescriptorAccess, "getAppend", _): return "spacebound_fd_access_get"
+    case (fileDescriptorAccess, "set", _), (fileDescriptorAccess, "setAppend", _): return "spacebound_fd_access_set"
+    case (fileDescriptorAccess, "close", _): return "spacebound_fd_access_close"
     // Only platform threads exist.
     case ("java/lang/Thread", "isVirtual", _): return "spacebound_thread_is_virtual"
-    case ("jdk/internal/misc/Unsafe", "storeFence", _): return "spacebound_store_fence"
+    case ("jdk/internal/misc/Unsafe", "storeFence", _),
+        ("jdk/internal/misc/Unsafe", "storeStoreFence", _):
+        return "spacebound_store_fence"
     default: return nil
     }
 }
@@ -65,7 +73,8 @@ let scopedMemoryAccess = "jdk/internal/misc/ScopedMemoryAccess"
 func ignoresReceiver(owner: String) -> Bool {
     [
         javaLangAccess, scopedMemoryAccess, "jdk/internal/misc/Unsafe",
-        "jdk/internal/access/JavaIOFileDescriptorAccess",
+        fileDescriptorAccess, "java/lang/ref/Cleaner",
+        javaNioAccess,
     ].contains(owner)
 }
 
@@ -85,28 +94,19 @@ func isStreamNoOp(owner: String, name: String) -> Bool {
         ("jdk/internal/misc/Blocker", "end"),
         ("java/lang/ThreadLocal", "dumpStackIfVirtualThread"):
         return true
-    default: return false
+    default: return isFileSystemNoOp(owner: owner, name: name)
     }
 }
 
 extension MethodEmitter {
     /// The address of the number inside a `FileDescriptor`.
     mutating func descriptorAddress(receiver: String, owner: String, offset: Int) throws -> String {
-        func field(_ key: String, of cls: String, in object: String) throws -> String {
-            let layout = try instanceLayout(of: cls, hierarchy: context.hierarchy, context: methodContext)
-            guard let slot = layout.fields[key] else {
-                throw fail("internal error: no field \(cls).\(key)", at: offset)
-            }
-            let address = fresh("%fdf")
-            emit("  \(address) = getelementptr i8, ptr \(object), i64 \(slot.byteOffset)")
-            return address
-        }
         let descriptorClass = "java/io/FileDescriptor"
-        guard owner != descriptorClass else { return try field("fd:I", of: owner, in: receiver) }
-        let holder = try field("fd:L\(descriptorClass);", of: owner, in: receiver)
+        guard owner != descriptorClass else { return try fieldAddress("fd:I", of: owner, in: receiver, offset: offset) }
+        let holder = try fieldAddress("fd:L\(descriptorClass);", of: owner, in: receiver, offset: offset)
         let object = fresh("%fdo")
         emit("  \(object) = load ptr, ptr \(holder)")
-        return try field("fd:I", of: descriptorClass, in: object)
+        return try fieldAddress("fd:I", of: descriptorClass, in: object, offset: offset)
     }
 }
 

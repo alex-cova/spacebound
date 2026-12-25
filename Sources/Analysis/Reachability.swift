@@ -138,10 +138,11 @@ public func computeReachability(
     }
 
     // `Enum.valueOf(type, name)` initializes the enum its class token names,
+    // as do `getEnumConstants` and the sets and maps of enum constants,
     // so that enum's `<clinit>` must be compiled. Tokens alone do not
     // initialize, so they wait here until such a call is reachable.
     var enumTokens: Set<String> = []
-    var reachesEnumValueOf = false
+    var reachesEnumLookup = false
 
     func isEnumType(_ name: String) -> Bool {
         (hierarchy.classes[name]?.accessFlags ?? 0) & 0x4000 != 0
@@ -149,14 +150,14 @@ public func computeReachability(
 
     func noteEnumToken(_ name: String) {
         guard isEnumType(name) else { return }
-        if reachesEnumValueOf {
+        if reachesEnumLookup {
             noteInitialized(name)
         } else {
             enumTokens.insert(name)
         }
     }
 
-    func noteEnumValueOf(caller: MethodRef) {
+    func noteEnumLookup(caller: MethodRef) {
         // An enum's own `valueOf(String)` passes its own token, and calling
         // it already initialized the class.
         if isEnumType(caller.className), caller.name == "valueOf",
@@ -164,8 +165,8 @@ public func computeReachability(
         {
             return
         }
-        guard !reachesEnumValueOf else { return }
-        reachesEnumValueOf = true
+        guard !reachesEnumLookup else { return }
+        reachesEnumLookup = true
         for name in enumTokens.sorted() { noteInitialized(name) }
         enumTokens = []
     }
@@ -360,10 +361,11 @@ public func computeReachability(
                 }
                 noteHookEdges(
                     owner: target.owner, name: target.name, descriptor: target.descriptor)
-                if insn.opcode == .invokestatic, target.owner == "java/lang/Enum",
-                    target.name == "valueOf"
+                if insn.opcode == .invokestatic && target.owner == "java/lang/Enum" && target.name == "valueOf"
+                    || target.owner == "java/lang/Class" && target.name == "getEnumConstants"
+                    || target.name == "getEnumConstantsShared"
                 {
-                    noteEnumValueOf(caller: ref)
+                    noteEnumLookup(caller: ref)
                 }
                 let kind: InvokeKind =
                     insn.opcode == .invokestatic ? .static
@@ -574,14 +576,17 @@ private func runtimeHookEdges(owner: String, name: String, descriptor: String) -
         ("java/lang/ref/Reference", "isEnqueued"):
         edges.calls.append(MethodRef(
             className: "java/lang/ref/Reference", name: "enqueueFromPending", descriptor: "()V"))
+    case ("java/lang/ref/Cleaner$Cleanable", "clean"):
+        edges.interface("java/lang/Runnable", "run", "()V")
+    case ("sun/nio/fs/UnixNativeDispatcher", _), ("sun/nio/fs/BsdNativeDispatcher", _):
+        // For a system call that fails.
+        edges.calls.append(MethodRef(
+            className: "sun/nio/fs/UnixException", name: "<init>", descriptor: "(I)V"))
     case ("java/lang/InheritableThreadLocal", "createMap"):
         // New threads then copy the map.
         edges.calls.append(MethodRef(
             className: "java/lang/ThreadLocal", name: "createInheritedMap",
             descriptor: "(Ljava/lang/ThreadLocal$ThreadLocalMap;)Ljava/lang/ThreadLocal$ThreadLocalMap;"))
-    case ("java/io/File", "toURI"):
-        edges.calls.append(MethodRef(
-            className: "java/net/URI", name: "create", descriptor: "(Ljava/lang/String;)Ljava/net/URI;"))
     case ("java/lang/String", "format"), ("java/lang/String", "formatted"):
         let format = descriptor.hasPrefix("(Ljava/util/Locale;")
             ? "(Ljava/util/Locale;Ljava/lang/String;[Ljava/lang/Object;)Ljava/util/Formatter;"

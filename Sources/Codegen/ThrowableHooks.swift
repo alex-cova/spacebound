@@ -76,12 +76,14 @@ private func inheritedRuntimeBase(name: String, descriptor: String) -> String? {
         return "java/lang/Throwable"
     case ("compareTo", "(Ljava/lang/Enum;)I"), ("getDeclaringClass", "()Ljava/lang/Class;"):
         return "java/lang/Enum"
+    case ("clone", "()Ljava/lang/Object;"):
+        return "java/lang/Object"
     default:
         return nil
     }
 }
 
-/// True for a method of `Throwable` or `Enum` that runs in the runtime. Only
+/// True for a method of `Throwable`, `Enum` or `Object` that runs in the runtime. Only
 /// the declaring class counts, and the exceptions the runtime defines; see
 /// `runtimeOwner` for the classes that inherit it.
 func isInheritedRuntimeMethod(owner: String, name: String, descriptor: String) -> Bool {
@@ -106,6 +108,8 @@ func runtimeOwner(
         let inherited = definingClass == base || base == "java/lang/Throwable" && isIntrinsicException(definingClass)
         return inherited ? base : owner
     case .external:
+        // A runtime class or an array.
+        if base == "java/lang/Object" { return owner }
         let inherits = base == "java/lang/Throwable"
             ? isThrowableClass(owner, hierarchy: hierarchy)
             : inheritsFromEnum(owner, hierarchy: hierarchy)

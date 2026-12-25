@@ -203,6 +203,12 @@ func builtinReceiverFunction(name: String, descriptor: String) -> String? {
     case ("equals", "(Ljava/lang/Object;)Z"): return "spacebound_builtin_equals"
     case ("hashCode", "()I"): return "spacebound_builtin_hash_code"
     case ("compareTo", "(Ljava/lang/Object;)I"): return "spacebound_builtin_compare_to"
+    case ("intValue", "()I"): return "spacebound_builtin_int_value"
+    case ("shortValue", "()S"): return "spacebound_builtin_short_value"
+    case ("byteValue", "()B"): return "spacebound_builtin_byte_value"
+    case ("longValue", "()J"): return "spacebound_builtin_long_value"
+    case ("doubleValue", "()D"): return "spacebound_builtin_double_value"
+    case ("floatValue", "()F"): return "spacebound_builtin_float_value"
     case ("isEmpty", "()Z"): return "spacebound_builtin_is_empty"
     case ("getTypeName", "()Ljava/lang/String;"): return "spacebound_builtin_get_type_name"
     case ("run", "()V"): return "spacebound_builtin_run"
@@ -688,6 +694,8 @@ private struct ModuleGen {
         emit("declare ptr @spacebound_builtin_to_string(ptr)")
         emit("declare i32 @spacebound_builtin_equals(ptr, ptr)")
         emit("declare i32 @spacebound_builtin_hash_code(ptr)")
+        for name in ["int", "short", "byte", "float"] { emit("declare i32 @spacebound_builtin_\(name)_value(ptr)") }
+        for name in ["long", "double"] { emit("declare i64 @spacebound_builtin_\(name)_value(ptr)") }
         emit("declare i32 @spacebound_builtin_compare_to(ptr, ptr)")
         emit("declare i32 @spacebound_builtin_is_empty(ptr)")
         emit("declare ptr @spacebound_builtin_get_type_name(ptr)")
@@ -824,9 +832,6 @@ private struct ModuleGen {
         emit("declare ptr @spacebound_boolean_tostring(i32)")
         emit("declare void @spacebound_system_gc()")
         emit("declare void @spacebound_thread_sleep(i64)")
-        emit("declare ptr @spacebound_file_name(ptr)")
-        emit("declare ptr @spacebound_file_path(ptr)")
-        emit("declare ptr @spacebound_file_absolute_path(ptr)")
         emit("declare ptr @spacebound_string_valueof_chars(ptr)")
         emit("declare i32 @spacebound_integer_parse_radix(ptr, i32)")
         emit("declare i64 @spacebound_long_parse_radix(ptr, i32)")
@@ -849,7 +854,6 @@ private struct ModuleGen {
         emit("declare i32 @spacebound_arrays_equals_double(ptr, ptr)")
         emit("declare ptr @spacebound_arrays_copy_range_int(ptr, i32, i32)")
         emit("declare ptr @spacebound_optional_or_else_throw(ptr)")
-        emit("declare ptr @spacebound_file_parent(ptr)")
         emit("declare i32 @spacebound_character_is_upper(i32)")
         emit("declare i32 @spacebound_character_is_lower(i32)")
         emit("declare i32 @spacebound_character_digit(i32, i32)")
@@ -1236,17 +1240,6 @@ private struct ModuleGen {
         emit("declare void @spacebound_monitor_notify(ptr, i32)")
         emit("declare void @spacebound_monitor_enter(ptr)")
         emit("declare void @spacebound_monitor_exit(ptr)")
-        emit("declare ptr @spacebound_file_new()")
-        emit("declare void @spacebound_file_init(ptr, ptr)")
-        emit("declare i32 @spacebound_file_compare(ptr, ptr)")
-        emit("declare i32 @spacebound_file_equals(ptr, ptr)")
-        emit("declare i32 @spacebound_file_hash(ptr)")
-        emit("declare ptr @spacebound_file_create_temp(ptr, ptr)")
-        emit("declare i32 @spacebound_file_delete(ptr)")
-        emit("declare ptr @spacebound_path_create_temp(ptr, ptr)")
-        emit("declare void @spacebound_path_write(ptr, ptr)")
-        emit("declare ptr @spacebound_path_read_all_bytes(ptr)")
-        emit("declare i32 @spacebound_path_delete(ptr)")
         emit("declare void @spacebound_atomic_int_init(ptr, i32)")
         emit("declare i32 @spacebound_atomic_int_get(ptr)")
         emit("declare i32 @spacebound_atomic_int_inc(ptr)")
@@ -1274,6 +1267,7 @@ private struct ModuleGen {
         emit("declare ptr @spacebound_atomic_boolean_new()")
         emit("declare ptr @spacebound_atomic_long_new()")
         emit("declare ptr @spacebound_atomic_ref_new()")
+        emit("declare ptr @spacebound_secure_random_new()")
         emit("declare ptr @spacebound_string_buffer_new()")
         emit("declare ptr @spacebound_server_socket_new()")
         emit("declare ptr @spacebound_socket_new()")
@@ -1345,7 +1339,6 @@ private struct ModuleGen {
         emit("@spacebound_Map_class = external global %spacebound_class_t")
         emit("@spacebound_LoggingLevel_class = external global %spacebound_class_t")
         emit("@spacebound_Locale_class = external global %spacebound_class_t")
-        emit("@spacebound_File_class = external global %spacebound_class_t")
         emit("@spacebound_Method_class = external global %spacebound_class_t")
         emit("@spacebound_Field_class = external global %spacebound_class_t")
         emit("@spacebound_Constructor_class = external global %spacebound_class_t")
@@ -2518,6 +2511,11 @@ struct MethodEmitter {
             if case .branch(let target) = insn.operand {
                 // Nothing was computed to test, and only values differ.
                 emit("  br label %L\(target)")
+                return
+            }
+            if insn.opcode == .athrow {
+                // In a handler, and nothing above it can throw.
+                emit("  unreachable")
                 return
             }
             guard insn.opcode == .putstatic else { return }
@@ -3927,6 +3925,17 @@ struct MethodEmitter {
                 emitPendingCheck(at: insn.offset)
                 return
             }
+            if owner == unsafeOwner, fieldName.hasPrefix("ARRAY_"), fieldName.hasSuffix("_BASE_OFFSET") {
+                pushIntValue("\(arrayHeaderSize)", depth: &depth)
+                return
+            }
+            if insn.opcode == .getstatic || insn.opcode == .getfield,
+                isUnimplementedClass(caller: classFile.thisClass, name: owner)
+            {
+                if !isStatic { _ = try popRefSlot(depth: &depth) }
+                emitUnimplementedJDKTrap(owner, depth: &depth, offset: insn.offset)
+                return
+            }
             throw fail("cannot access field of unloaded class \(owner)")
         }
         // Volatility lives on the defining class, so inherited volatile
@@ -4730,6 +4739,12 @@ struct MethodEmitter {
         {
             try emitVirtualCall(
                 insn: insn, owner: owner, name: name, descriptor: descriptor, parsed: parsed, depth: &depth)
+            return
+        }
+        if callerFunction(caller: classFile.thisClass, owner: owner, name: name) != nil {
+            try emitPlatformHook(
+                owner: owner, name: name, descriptor: descriptor, parsed: parsed, isStatic: isStatic,
+                depth: &depth, offset: insn.offset)
             return
         }
         if isIntrinsic(owner: hookOwner, name: name, descriptor: descriptor, isStatic: isStatic) {
@@ -6186,8 +6201,6 @@ struct MethodEmitter {
             return "@spacebound_LoggingLevel_class"
         case "java/util/Locale":
             return "@spacebound_Locale_class"
-        case "java/io/File":
-            return "@spacebound_File_class"
         case "java/lang/Integer":
             return "@spacebound_Integer_class"
         case "java/lang/Long":
@@ -6251,9 +6264,8 @@ struct MethodEmitter {
         case "java/util/concurrent/atomic/AtomicBoolean": return "spacebound_atomic_boolean_new"
         case "java/util/concurrent/atomic/AtomicLong": return "spacebound_atomic_long_new"
         case "java/util/concurrent/atomic/AtomicReference": return "spacebound_atomic_ref_new"
-        case "java/io/File": return "spacebound_file_new"
-        case "java/nio/file/Path": return "spacebound_path_new"
         case stringBufferClass: return "spacebound_string_buffer_new"
+        case "java/security/SecureRandom": return "spacebound_secure_random_new"
         case "java/net/ServerSocket": return "spacebound_server_socket_new"
         case "java/net/Socket": return "spacebound_socket_new"
         case "java/net/InetSocketAddress": return "spacebound_inet_socket_address_new"
@@ -6294,6 +6306,13 @@ struct MethodEmitter {
             declares.insert("declare ptr @spacebound_formatted_timestamp()")
             emit("  \(text) = call ptr @spacebound_formatted_timestamp()")
             pushPtr(text, depth: &depth)
+            return
+        }
+        if isHeaderDate(caller: classFile.thisClass, name: name) {
+            let date = fresh("%o")
+            declares.insert("declare ptr @spacebound_header_date_new()")
+            emit("  \(date) = call ptr @spacebound_header_date_new()")
+            pushPtr(date, depth: &depth)
             return
         }
         if let stub = runtimeStubNew(name: name) {
@@ -8597,6 +8616,13 @@ struct MethodEmitter {
             emitPendingCheck(at: insn.offset, noreturn: true)
             return
         }
+        if owner == "java/lang/Class", name == "getModule", classFile.thisClass == "java/nio/file/Files" {
+            // Whether the path is a class of the JDK. Only then is an array
+            // passed on without a copy, which is safe for any class here.
+            _ = try popReceiverNonNull(depth: &depth, offset: insn.offset)
+            pushPtr("null", depth: &depth)
+            return
+        }
         if insn.opcode != .invokestatic, owner == "java/lang/Class" {
             let trapped: String?
             switch (name, descriptor) {
@@ -8607,7 +8633,6 @@ struct MethodEmitter {
                 ("getResource", "(Ljava/lang/String;)Ljava/net/URL;"),
                 ("getResourceAsStream", "(Ljava/lang/String;)Ljava/io/InputStream;"),
                 ("newInstance", "()Ljava/lang/Object;"),
-                ("getEnumConstants", "()[Ljava/lang/Object;"),
                 ("getRecordComponents", "()[Ljava/lang/reflect/RecordComponent;"),
                 ("getGenericSuperclass", "()Ljava/lang/reflect/Type;"),
                 ("toGenericString", "()Ljava/lang/String;"),
@@ -8621,7 +8646,7 @@ struct MethodEmitter {
                 switch descriptor {
                 case "()Z", "()I", "()Ljava/lang/String;", "()Ljava/lang/Module;",
                     "()Ljava/lang/Class;", "()Ljava/security/ProtectionDomain;",
-                    "()[Ljava/lang/Class;", "()[Ljava/lang/Object;",
+                    "()[Ljava/lang/Class;",
                     "()[Ljava/lang/reflect/RecordComponent;",
                     "()Ljava/lang/reflect/Type;":
                     _ = try popReceiverNonNull(depth: &depth, offset: insn.offset)
@@ -8762,28 +8787,6 @@ struct MethodEmitter {
             _ = try popIntSlot(depth: &depth)
             emitUnimplementedJDKTrap(
                 "jdk/internal/util/ArraysSupport.utf16hashCode", depth: &depth, offset: insn.offset)
-            return
-        }
-        if insn.opcode == .invokestatic, owner == "jdk/internal/util/ArraysSupport",
-            name == "mismatch", descriptor == "([B[BI)I" {
-            _ = try popIntSlot(depth: &depth)
-            _ = try popRefSlot(depth: &depth)
-            _ = try popRefSlot(depth: &depth)
-            emitUnimplementedJDKTrap(
-                "jdk/internal/util/ArraysSupport.mismatch", depth: &depth, offset: insn.offset)
-            return
-        }
-        if insn.opcode == .invokestatic, owner == "jdk/internal/util/ArraysSupport",
-            name == "vectorizedMismatch", descriptor == "(Ljava/lang/Object;JLjava/lang/Object;JII)I" {
-            _ = try popIntSlot(depth: &depth)
-            _ = try popIntSlot(depth: &depth)
-            _ = try popLongSlot(depth: &depth)
-            _ = try popRefSlot(depth: &depth)
-            _ = try popLongSlot(depth: &depth)
-            _ = try popRefSlot(depth: &depth)
-            emitUnimplementedJDKTrap(
-                "jdk/internal/util/ArraysSupport.vectorizedMismatch", depth: &depth,
-                offset: insn.offset)
             return
         }
         if insn.opcode == .invokestatic, owner == "jdk/internal/util/ArraysSupport",
@@ -10787,20 +10790,6 @@ struct MethodEmitter {
             emitPendingCheck(at: insn.offset)
             return
         }
-        if insn.opcode != .invokestatic, owner == "java/io/File",
-            name == "getName" || name == "getPath" || name == "getAbsolutePath" || name == "getParent",
-            descriptor == "()Ljava/lang/String;" {
-            let recv = try popReceiverNonNull(depth: &depth, offset: insn.offset)
-            let fn = name == "getName" ? "spacebound_file_name"
-                : name == "getPath" ? "spacebound_file_path"
-                : name == "getParent" ? "spacebound_file_parent"
-                : "spacebound_file_absolute_path"
-            let r = fresh("%fp")
-            emit("  \(r) = call ptr @\(fn)(ptr \(recv))")
-            pushPtr(r, depth: &depth)
-            emitPendingCheck(at: insn.offset)
-            return
-        }
         if insn.opcode == .invokestatic, owner == "java/lang/Integer", name == "parseInt",
             descriptor == "(Ljava/lang/String;I)I" {
             let radix = try popIntSlot(depth: &depth)
@@ -11525,40 +11514,6 @@ struct MethodEmitter {
         }
         syncLine(at: insn.offset)
         switch (owner, name, descriptor) {
-        case ("java/io/File", "createTempFile", "(Ljava/lang/String;Ljava/lang/String;)Ljava/io/File;"):
-            let suf = try popRefSlot(depth: &depth)
-            let pre = try popRefSlot(depth: &depth)
-            let f = fresh("%ft")
-            emit("  \(f) = call ptr @spacebound_file_create_temp(ptr \(pre), ptr \(suf))")
-            pushPtr(f, depth: &depth)
-        case ("java/io/File", "<init>", "(Ljava/lang/String;)V"):
-            let path = try popRefSlot(depth: &depth)
-            let recv = try popRefSlot(depth: &depth)
-            emit("  call void @spacebound_file_init(ptr \(recv), ptr \(path))")
-            emitPendingCheck(at: insn.offset)
-        case ("java/io/File", "compareTo", "(Ljava/io/File;)I"),
-            ("java/io/File", "compareTo", "(Ljava/lang/Object;)I"):
-            let other = try popRefSlot(depth: &depth)
-            let recv = try popReceiverNonNull(depth: &depth, offset: insn.offset)
-            let cmp = fresh("%fcmp")
-            emit("  \(cmp) = call i32 @spacebound_file_compare(ptr \(recv), ptr \(other))")
-            pushIntValue(cmp, depth: &depth)
-        case ("java/io/File", "toString", "()Ljava/lang/String;"):
-            let recv = try popReceiverNonNull(depth: &depth, offset: insn.offset)
-            let path = fresh("%fts")
-            emit("  \(path) = call ptr @spacebound_file_path(ptr \(recv))")
-            pushPtr(path, depth: &depth)
-        case ("java/io/File", "equals", "(Ljava/lang/Object;)Z"):
-            let other = try popRefSlot(depth: &depth)
-            let recv = try popReceiverNonNull(depth: &depth, offset: insn.offset)
-            let eq = fresh("%feq")
-            emit("  \(eq) = call i32 @spacebound_file_equals(ptr \(recv), ptr \(other))")
-            pushIntValue(eq, depth: &depth)
-        case ("java/io/File", "hashCode", "()I"):
-            let recv = try popReceiverNonNull(depth: &depth, offset: insn.offset)
-            let hash = fresh("%fhs")
-            emit("  \(hash) = call i32 @spacebound_file_hash(ptr \(recv))")
-            pushIntValue(hash, depth: &depth)
         case ("java/util/regex/Pattern", "compile", "(Ljava/lang/String;)Ljava/util/regex/Pattern;"):
             let regex = try popRefSlot(depth: &depth)
             let pattern = fresh("%pat")
@@ -11601,40 +11556,6 @@ struct MethodEmitter {
             let g = fresh("%mgr")
             emit("  \(g) = call ptr @spacebound_matcher_group(ptr \(recv))")
             pushPtr(g, depth: &depth)
-        case ("java/io/File", "delete", "()Z"):
-            let recv = try popReceiverNonNull(depth: &depth, offset: insn.offset)
-            let r = fresh("%fd")
-            emit("  \(r) = call i32 @spacebound_file_delete(ptr \(recv))")
-            pushIntValue(r, depth: &depth)
-        case ("java/nio/file/Files", "createTempFile",
-            "(Ljava/lang/String;Ljava/lang/String;[Ljava/nio/file/attribute/FileAttribute;)Ljava/nio/file/Path;"):
-            _ = try popRefSlot(depth: &depth)
-            let suf = try popRefSlot(depth: &depth)
-            let pre = try popRefSlot(depth: &depth)
-            let p = fresh("%pt")
-            emit("  \(p) = call ptr @spacebound_path_create_temp(ptr \(pre), ptr \(suf))")
-            pushPtr(p, depth: &depth)
-        case ("java/nio/file/Files", "write", "(Ljava/nio/file/Path;[B)V"):
-            let data = try popRefSlot(depth: &depth)
-            let path = try popRefSlot(depth: &depth)
-            emit("  call void @spacebound_path_write(ptr \(path), ptr \(data))")
-        case ("java/nio/file/Files", "write",
-            "(Ljava/nio/file/Path;[B[Ljava/nio/file/OpenOption;)Ljava/nio/file/Path;"):
-            _ = try popRefSlot(depth: &depth)
-            let data = try popRefSlot(depth: &depth)
-            let path = try popRefSlot(depth: &depth)
-            emit("  call void @spacebound_path_write(ptr \(path), ptr \(data))")
-            pushPtr(path, depth: &depth)
-        case ("java/nio/file/Files", "readAllBytes", "(Ljava/nio/file/Path;)[B"):
-            let path = try popRefSlot(depth: &depth)
-            let b = fresh("%pb")
-            emit("  \(b) = call ptr @spacebound_path_read_all_bytes(ptr \(path))")
-            pushPtr(b, depth: &depth)
-        case ("java/nio/file/Files", "deleteIfExists", "(Ljava/nio/file/Path;)Z"):
-            let path = try popRefSlot(depth: &depth)
-            let r = fresh("%pd")
-            emit("  \(r) = call i32 @spacebound_path_delete(ptr \(path))")
-            pushIntValue(r, depth: &depth)
         case ("java/util/concurrent/atomic/AtomicInteger", "<init>", "()V"):
             _ = try popRefSlot(depth: &depth)
         case ("java/util/concurrent/atomic/AtomicInteger", "<init>", "(I)V"):

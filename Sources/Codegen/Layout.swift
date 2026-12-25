@@ -155,7 +155,8 @@ func isDefaultedInitializer(owner: String, name: String) -> Bool {
     name == "<clinit>"
         && [
             "java/util/Arrays$LegacyMergeSort", referenceOwner, "java/beans/Introspector",
-            "jdk/internal/util/ArraysSupport",
+            "jdk/internal/util/ArraysSupport", "sun/nio/fs/NativeBuffers", "sun/nio/ch/Util",
+            "jdk/internal/misc/ExtendedMapMode", "java/math/BigInteger$RecursiveOp",
         ].contains(owner)
 }
 
@@ -592,6 +593,7 @@ public func isIntrinsic(owner: String, name: String, descriptor: String, isStati
             || (name == "hashCode" && descriptor == "()I")
             || (name == "equals" && descriptor == "(Ljava/lang/Object;)Z")
             || (name == "getClass" && descriptor == "()Ljava/lang/Class;")
+            || (name == "clone" && descriptor == "()Ljava/lang/Object;")
             || (name == "wait"
                 && (descriptor == "()V" || descriptor == "(J)V" || descriptor == "(JI)V"))
             || (name == "notify" && descriptor == "()V")
@@ -693,7 +695,6 @@ public func isIntrinsic(owner: String, name: String, descriptor: String, isStati
                 ("getResourceAsStream", "(Ljava/lang/String;)Ljava/io/InputStream;"),
                 ("setSigners", "([Ljava/lang/Object;)V"),
                 ("newInstance", "()Ljava/lang/Object;"),
-                ("getEnumConstants", "()[Ljava/lang/Object;"),
                 ("getRecordComponents", "()[Ljava/lang/reflect/RecordComponent;"),
                 ("getGenericSuperclass", "()Ljava/lang/reflect/Type;"),
                 ("toGenericString", "()Ljava/lang/String;"),
@@ -766,17 +767,6 @@ public func isIntrinsic(owner: String, name: String, descriptor: String, isStati
     // miscompiled.
     if isStatic, owner == "jdk/internal/util/ArraysSupport", name == "utf16hashCode",
         descriptor == "(I[BII)I" {
-        return true
-    }
-    // Vectorized array comparison needs Unsafe memory access, which has no
-    // usable instance in a closed image. The verified subset never compares
-    // raw arrays, so these stay loud traps; any new caller is caught.
-    if isStatic, owner == "jdk/internal/util/ArraysSupport", name == "mismatch",
-        descriptor == "([B[BI)I" {
-        return true
-    }
-    if isStatic, owner == "jdk/internal/util/ArraysSupport", name == "vectorizedMismatch",
-        descriptor == "(Ljava/lang/Object;JLjava/lang/Object;JII)I" {
         return true
     }
     // String hashing funnels through here past the Latin-1/UTF-16 entry
@@ -1202,32 +1192,6 @@ public func isIntrinsic(owner: String, name: String, descriptor: String, isStati
         descriptor == "()V" {
         return true
     }
-    if isStatic, owner == "java/io/File", name == "createTempFile",
-        descriptor == "(Ljava/lang/String;Ljava/lang/String;)Ljava/io/File;" {
-        return true
-    }
-    if !isStatic, owner == "java/io/File", name == "delete", descriptor == "()Z" { return true }
-    if !isStatic, owner == "java/io/File",
-        (name == "getName" || name == "getPath" || name == "getAbsolutePath" || name == "getParent"),
-        descriptor == "()Ljava/lang/String;" {
-        return true
-    }
-    if !isStatic, owner == "java/io/File", name == "<init>", descriptor == "(Ljava/lang/String;)V" {
-        return true
-    }
-    if !isStatic, owner == "java/io/File", name == "compareTo",
-        descriptor == "(Ljava/io/File;)I" || descriptor == "(Ljava/lang/Object;)I" {
-        return true
-    }
-    if !isStatic, owner == "java/io/File", name == "toString", descriptor == "()Ljava/lang/String;" {
-        return true
-    }
-    if !isStatic, owner == "java/io/File", name == "equals", descriptor == "(Ljava/lang/Object;)Z" {
-        return true
-    }
-    if !isStatic, owner == "java/io/File", name == "hashCode", descriptor == "()I" {
-        return true
-    }
     if isStatic, owner == "java/util/regex/Pattern", name == "compile",
         descriptor == "(Ljava/lang/String;)Ljava/util/regex/Pattern;" {
         return true
@@ -1256,22 +1220,6 @@ public func isIntrinsic(owner: String, name: String, descriptor: String, isStati
         if name == "toString", descriptor == "()Ljava/lang/String;" { return true }
     }
     if !isStatic, isIntrinsicException(owner), name == "toString", descriptor == "()Ljava/lang/String;" {
-        return true
-    }
-    if isStatic, owner == "java/nio/file/Files", name == "createTempFile",
-        descriptor == "(Ljava/lang/String;Ljava/lang/String;[Ljava/nio/file/attribute/FileAttribute;)Ljava/nio/file/Path;" {
-        return true
-    }
-    if isStatic, owner == "java/nio/file/Files", name == "write" {
-        return descriptor == "(Ljava/nio/file/Path;[B)V"
-            || descriptor == "(Ljava/nio/file/Path;[B[Ljava/nio/file/OpenOption;)Ljava/nio/file/Path;"
-    }
-    if isStatic, owner == "java/nio/file/Files", name == "readAllBytes",
-        descriptor == "(Ljava/nio/file/Path;)[B" {
-        return true
-    }
-    if isStatic, owner == "java/nio/file/Files", name == "deleteIfExists",
-        descriptor == "(Ljava/nio/file/Path;)Z" {
         return true
     }
     if !isStatic, owner == "java/util/concurrent/atomic/AtomicInteger" {
@@ -1577,7 +1525,7 @@ public func isIntrinsic(owner: String, name: String, descriptor: String, isStati
         return true
     }
     // Array clone is a shallow copy of this runtime's header and payload.
-    // Object.clone and Calendar.clone stay unsupported.
+    // Calendar.clone stays unsupported.
     if !isStatic, owner.hasPrefix("["), name == "clone", descriptor == "()Ljava/lang/Object;" {
         return true
     }

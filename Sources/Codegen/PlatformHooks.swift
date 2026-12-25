@@ -2,27 +2,11 @@ import Analysis
 import ClassFile
 
 /// JDK methods that are one call to a runtime function with the same
-/// arguments: `java.io.File`, native stream methods, reflection and atomic objects, which the
-/// runtime implements, the parts of `java.net.URI` that go through charset
+/// arguments: native methods of streams and files, reflection and atomic
+/// objects, which the runtime implements, the parts of `java.net.URI` that go through charset
 /// encoders, and the parts of `java.util.Formatter` that go through locale data.
 func runtimeFunction(owner: String, name: String, descriptor: String, isStatic: Bool) -> String? {
     switch (owner, name, descriptor, isStatic) {
-    case ("java/io/File", "<init>", "(Ljava/lang/String;Ljava/lang/String;)V", false):
-        return "spacebound_file_init_child"
-    case ("java/io/File", "<init>", "(Ljava/io/File;Ljava/lang/String;)V", false):
-        return "spacebound_file_init_in"
-    case ("java/io/File", "exists", "()Z", false): return "spacebound_file_exists"
-    case ("java/io/File", "isDirectory", "()Z", false): return "spacebound_file_is_directory"
-    case ("java/io/File", "isFile", "()Z", false): return "spacebound_file_is_regular"
-    case ("java/io/File", "isAbsolute", "()Z", false): return "spacebound_file_is_absolute"
-    case ("java/io/File", "canRead", "()Z", false): return "spacebound_file_can_read"
-    case ("java/io/File", "canWrite", "()Z", false): return "spacebound_file_can_write"
-    case ("java/io/File", "length", "()J", false): return "spacebound_file_length"
-    case ("java/io/File", "lastModified", "()J", false): return "spacebound_file_last_modified"
-    case ("java/io/File", "mkdir", "()Z", false): return "spacebound_file_mkdir"
-    case ("java/io/File", "mkdirs", "()Z", false): return "spacebound_file_mkdirs"
-    case ("java/io/File", "getParentFile", "()Ljava/io/File;", false): return "spacebound_file_parent_file"
-    case ("java/io/File", "getAbsoluteFile", "()Ljava/io/File;", false): return "spacebound_file_absolute_file"
     case ("java/net/URI", "quote", "(Ljava/lang/String;JJ)Ljava/lang/String;", true):
         return "spacebound_uri_quote"
     case ("java/net/URI", "encode", "(Ljava/lang/String;)Ljava/lang/String;", true):
@@ -42,6 +26,10 @@ func runtimeFunction(owner: String, name: String, descriptor: String, isStatic: 
         return "spacebound_character_is_high_surrogate"
     case ("java/lang/Character", "isLowSurrogate", "(C)Z", true): return "spacebound_character_is_low_surrogate"
     case ("java/lang/Character", "toCodePoint", "(CC)I", true): return "spacebound_character_to_code_point"
+    case ("java/lang/Thread", "holdsLock", "(Ljava/lang/Object;)Z", true): return "spacebound_thread_holds_lock"
+    case ("java/lang/Object", "clone", "()Ljava/lang/Object;", false): return "spacebound_object_clone"
+    case ("jdk/internal/util/ArraysSupport", "mismatch", "([B[BI)I", true): return "spacebound_bytes_mismatch"
+    case ("jdk/internal/util/ArraysSupport", "vectorizedMismatch", _, true): return "spacebound_vectorized_mismatch"
     // UTF-8 unless a property says otherwise, since JDK 18.
     case ("jdk/internal/util/StaticProperty", "fileEncoding", "()Ljava/lang/String;", true):
         return "spacebound_file_encoding"
@@ -79,19 +67,12 @@ func runtimeFunction(owner: String, name: String, descriptor: String, isStatic: 
     case ("java/util/Formatter", "getGroupingSeparator", "(Ljava/util/Locale;)C", true):
         return "spacebound_locale_grouping_separator"
     default:
+        if let function = fileSystemFunction(owner: owner, name: name, descriptor: descriptor) { return function }
         guard !isStatic else { return byteArrayFunction(owner: owner, name: name) }
         return reflectionFunction(owner: owner, name: name, descriptor: descriptor)
             ?? atomicFunction(owner: owner, name: name, descriptor: descriptor)
             ?? streamFunction(owner: owner, name: name, descriptor: descriptor)
     }
-}
-
-/// `File.toURI` finds the path in the runtime and compiles to
-/// `URI.create` on the result.
-let fileToURI = (owner: "java/io/File", name: "toURI", descriptor: "()Ljava/net/URI;")
-
-func isFileToURI(owner: String, name: String, descriptor: String) -> Bool {
-    (owner, name, descriptor) == fileToURI
 }
 
 /// `Properties.store` writes `new Date()` as a comment. The text of that date
@@ -136,7 +117,7 @@ func fixedAnswer(owner: String, name: String) -> Int? {
     case ("jdk/internal/misc/ScopedMemoryAccess", "getScopedMemoryAccess"): return 0
     // Loads handler classes by name, from packages a property lists.
     case ("java/net/URL", "lookupViaProperty"): return 0
-    default: return nil
+    default: return fileSystemAnswer(owner: owner, name: name)
     }
 }
 
@@ -145,13 +126,13 @@ func fixedAnswer(owner: String, name: String) -> Int? {
 /// the rest of the class can run, and abort if reached.
 func isUnimplementedCall(caller: String, owner: String, name: String, descriptor: String) -> Bool {
     switch (owner, name) {
-    case ("java/net/URL", "openStream"), ("java/net/URL", "checkSpecifyHandler"):
-        return true
+    case ("java/net/URL", "checkSpecifyHandler"): return true
     case ("java/net/URL", "openConnection"):
         return descriptor != "()Ljava/net/URLConnection;"
     case ("java/lang/reflect/Executable", "toGenericString"): return true
     // Only between a char buffer and a view of a byte buffer.
     case (scopedMemoryAccess, "copySwapMemory"): return true
+    case _ where isUnimplementedFileSystemCall(owner: owner, name: name): return true
     case (formatterOwner, _), (formatSpecifierOwner, _):
         return isUnimplementedFormat(name: name, descriptor: descriptor)
     default:
@@ -162,23 +143,34 @@ func isUnimplementedCall(caller: String, owner: String, name: String, descriptor
 func isUnimplementedClass(caller: String, name: String) -> Bool {
     // Buffers that need cleanup when a thread ends.
     if caller == "java/lang/ThreadLocal", name == "jdk/internal/misc/TerminatingThreadLocal" { return true }
+    // There is no pool of threads. A big multiplication runs on this one.
+    if caller == "java/math/BigInteger$RecursiveOp" || caller.hasPrefix("java/util/concurrent/ForkJoinTask") {
+        return ["java/util/concurrent/ForkJoinPool", "java/util/concurrent/ForkJoinWorkerThread"].contains {
+            name == $0 || name.hasPrefix("\($0)$")
+        }
+    }
+    // Prime numbers and random bits.
+    if caller == "java/math/BigInteger" || caller == "java/math/BitSieve" {
+        return ["java/util/Random", "java/util/concurrent/ThreadLocalRandom"].contains(name)
+    }
+    if isUnimplementedFileSystemClass(caller: caller, name: name) { return true }
     if caller.hasPrefix("java/io/") {
-        // There is no security manager to ask, no channel to a file, and
-        // `System.out` cannot be wrapped.
-        return ["java/lang/SecurityManager", "java/nio/channels/FileChannel", "sun/nio/ch/FileChannelImpl"]
-            .contains(name)
+        // There is no security manager to ask, and `System.out` cannot be
+        // wrapped.
+        return name == "java/lang/SecurityManager"
             || caller == "java/io/OutputStreamWriter" && name == "java/io/PrintStream"
     }
     if caller.hasPrefix("java/nio/") || caller.hasPrefix("sun/nio/cs/") {
-        // Buffers of memory outside the heap cannot be made.
-        return name.hasPrefix("jdk/internal/foreign/") || name.hasPrefix("java/nio/Direct")
+        // Of the buffers outside the heap, only those of bytes exist.
+        return name.hasPrefix("jdk/internal/foreign/")
+            || name.hasPrefix("java/nio/Direct") && !name.hasPrefix("java/nio/DirectByteBuffer")
     }
     if caller == formatSpecifierOwner {
         return name.hasPrefix("java/text/") || name.hasPrefix("sun/util/locale/provider/")
     }
     guard caller.hasPrefix("java/net/URL") || caller.hasPrefix("sun/net/www/protocol/") else { return false }
     return [
-        "java/net/InetAddress", "sun/net/www/protocol/file/FileURLConnection",
+        "java/net/InetAddress", "java/text/Collator",
         "sun/net/www/protocol/jar/JarURLConnection", "sun/net/www/protocol/jrt/Handler",
     ].contains(name)
 }
@@ -195,7 +187,6 @@ func fileSeparator(owner: String, field: String) -> String? {
 
 func isPlatformHook(owner: String, name: String, descriptor: String, isStatic: Bool) -> Bool {
     runtimeFunction(owner: owner, name: name, descriptor: descriptor, isStatic: isStatic) != nil
-        || !isStatic && isFileToURI(owner: owner, name: name, descriptor: descriptor)
         || isStatic && isAccessRegistration(owner: owner, name: name)
         || isStatic && isStreamNoOp(owner: owner, name: name)
         || isStatic && fixedAnswer(owner: owner, name: name) != nil
@@ -243,58 +234,64 @@ extension MethodEmitter {
             if parsed.returns == nil { depth -= 1 }
             return
         }
-        if isFileToURI(owner: owner, name: name, descriptor: descriptor) {
-            let file = try popReceiverNonNull(depth: &depth, offset: offset)
-            let path = fresh("%fu")
-            declares.insert("declare ptr @spacebound_file_uri_text(ptr)")
-            emit("  \(path) = call ptr @spacebound_file_uri_text(ptr \(file))")
-            emitPendingCheck(at: offset)
-            try emitGuard(for: "java/net/URI", at: offset)
-            let create = mangleMethod(
-                className: "java/net/URI", name: "create", descriptor: "(Ljava/lang/String;)Ljava/net/URI;")
-            if classFile.thisClass != "java/net/URI" {
-                let string = try parseFieldDescriptor("Ljava/lang/String;")
-                declares.insert(llvmDeclare(mangled: create, returns: string, params: [string], isStatic: true))
-            }
-            let uri = fresh("%uri")
-            emit("  \(uri) = call ptr @\(create)(ptr \(path))")
-            pushPtr(uri, depth: &depth)
-            emitPendingCheck(at: offset)
-            return
-        }
+        let replacement = callerFunction(caller: classFile.thisClass, owner: owner, name: name)
         guard
-            let function = runtimeFunction(owner: owner, name: name, descriptor: descriptor, isStatic: isStatic)
+            let function = replacement
+                ?? runtimeFunction(owner: owner, name: name, descriptor: descriptor, isStatic: isStatic)
         else { throw fail("internal error: no runtime function for \(owner).\(name)", at: offset) }
         var arguments: [String] = []
+        var attributes: String?
         for parameter in parsed.parameters.reversed() {
             switch parameter {
             case .int, .float: arguments.insert("i32 \(try popIntSlot(depth: &depth))", at: 0)
             case .long, .double: arguments.insert("i64 \(try popLongSlot(depth: &depth))", at: 0)
-            default: arguments.insert("ptr \(try popRefSlot(depth: &depth))", at: 0)
+            default:
+                let value = try popRefSlot(depth: &depth)
+                if fillsFileAttributes(owner: owner, descriptor: descriptor) { attributes = value }
+                if let argument = try fileSystemArgument(
+                    value, type: parameter, owner: owner, name: name, offset: offset)
+                {
+                    arguments.insert("ptr \(argument)", at: 0)
+                }
             }
         }
+        if let property = staticProperty(owner: owner, name: name) {
+            let (label, length) = stringConstant(property, prefix: ".prop")
+            arguments.append("ptr \(constPtr(label, length))")
+        }
         if !isStatic {
-            let receiver = ignoresReceiver(owner: owner)
+            let receiver = replacement != nil || ignoresReceiver(owner: owner)
                 ? try popRefSlot(depth: &depth) : try popReceiverNonNull(depth: &depth, offset: offset)
-            arguments.insert(
-                passesDescriptor(owner: owner)
-                    ? "ptr \(try descriptorAddress(receiver: receiver, owner: owner, offset: offset))"
-                    : "ptr \(receiver)",
-                at: 0)
+            let argument: String
+            if passesDescriptor(owner: owner) {
+                argument = try descriptorAddress(receiver: receiver, owner: owner, offset: offset)
+            } else if owner == fileKey {
+                argument = try fieldAddress("st_dev:J", of: fileKey, in: receiver, offset: offset)
+            } else {
+                argument = receiver
+            }
+            arguments.insert("ptr \(argument)", at: 0)
+        }
+        if function == "spacebound_cleaner_clean", let slot = vtableIndex(of: "run", descriptor: "()V", in: context) {
+            emit("  store i32 \(slot), ptr @spacebound_slot_run")
         }
         let returns = llvmReturn(parsed.returns)
         if !isDeclaredInEveryModule(function) {
             declares.insert(
-                "declare \(returns) @\(function)(\(llvmArgTypes(parsed.parameters, isStatic: isStatic)))")
+                "declare \(returns) @\(function)(\(arguments.map { $0.prefix { $0 != " " } }.joined(separator: ", ")))")
         }
         let call = "call \(returns) @\(function)(\(arguments.joined(separator: ", ")))"
         guard let returnType = parsed.returns else {
             emit("  \(call)")
+            if throwsUnixException(owner: owner, name: name) { try emitUnixExceptionCheck(offset: offset) }
+            if let attributes { try emitFileAttributes(into: attributes, offset: offset) }
             emitPendingCheck(at: offset)
             return
         }
         let result = fresh("%hk")
         emit("  \(result) = \(call)")
+        if throwsUnixException(owner: owner, name: name) { try emitUnixExceptionCheck(offset: offset) }
+        if let attributes { try emitFileAttributes(into: attributes, offset: offset) }
         switch returnType {
         case .int, .float: pushIntValue(result, depth: &depth)
         case .long, .double:
