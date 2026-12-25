@@ -65,6 +65,11 @@ javac -Xlint:-options --release 8 -d "$FIX/build/java8" "$FIX"/java8/*.java
 CHECKS+=("Legacy Legacy $FIX/build/java8")
 javac --release 17 -d "$FIX/build/packages" $(find "$FIX/packages" -name '*.java')
 CHECKS+=("Packages shop.Packages $FIX/build/packages")
+# Files next to the classes, in a directory and in a jar.
+javac --release 17 -d "$FIX/build/resources" "$FIX/src/Resources.java"
+cp -R "$FIX/resources/." "$FIX/build/resources"
+jar --create --file "$FIX/build/resources.jar" -C "$FIX/build/resources" .
+CHECKS+=("Resources Resources $FIX/build/resources" "Resources-jar Resources $FIX/build/resources.jar")
 # Full reflection compiles every class in the inputs, but not every method of
 # the JDK classes they use.
 for main in ConcurrentMaps CollectionViews BeanProperties Members TypeAnnotations; do

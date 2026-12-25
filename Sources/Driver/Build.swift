@@ -790,18 +790,23 @@ private func buildExecutable(_ request: BuildRequest) throws {
     let mainMangled = mangleMethod(className: mainBinaryName, name: "main", descriptor: "([Ljava/lang/String;)V")
     let launcherC = tempDir.appendingPathComponent("_launcher.c")
     let launcherO = tempDir.appendingPathComponent("_launcher.o")
-    let resources = reachability.findsResources ? try request.inputs.flatMap(ClassSource.resourceNames) : []
+    let resources = ResourceImage(
+        try reachability.findsResources ? inputResources(request.inputs) : [],
+        classes: reachability.classes)
+    let resourceFile = tempDir.appendingPathComponent("_resources.bin")
     let launcherSource = launcherSource(
         mainMangled: mainMangled,
         mainGuard: initGuardClass(for: mainBinaryName, context: codegenContext).map(mangleGuard),
         slots: slots, resources: resources)
     do {
         try launcherSource.write(to: launcherC, atomically: true, encoding: .utf8)
+        try resources.data.write(to: resourceFile)
         if try compiler.compile(
-            language: .c, key: ["source", launcherSource, runtimeContent],
+            language: .c, key: ["source", launcherSource, runtimeContent, SHA256.hex([UInt8](resources.data))],
             args: [
                 "-c", launcherC.path, "-o", launcherO.path,
                 "-I", runtimeURL.path, "--target=\(report.targetTriple)",
+                "-DSPACEBOUND_RESOURCES=\"\(resourceFile.path)\"",
             ],
             output: launcherO)
         {
@@ -976,8 +981,44 @@ private func cEscape(_ text: String) -> String {
     }.joined()
 }
 
+/// The files of the inputs, each below the name of its input.
+private func inputResources(_ inputs: [String]) throws -> [Resource] {
+    var roots = Set<String>()
+    return try inputs.enumerated().flatMap { index, path in
+        let name = URL(fileURLWithPath: path).standardizedFileURL.lastPathComponent
+        let root = roots.contains(name) ? "\(index)/\(name)" : name
+        roots.insert(root)
+        return try ClassSource.resources(path: path, root: root)
+    }
+}
+
+/// The files of the inputs, for a program that looks for them.
+private struct ResourceImage {
+    struct Entry {
+        let root: String
+        let name: String
+        let offset: Int
+        /// -1 for a directory, and -2 for the file of a class that is not
+        /// part of the program.
+        let size: Int
+    }
+
+    private(set) var entries: [Entry] = []
+    private(set) var data = Data()
+
+    init(_ resources: [Resource], classes: Set<String>) {
+        var seen = Set<String>()
+        for resource in resources where seen.insert("\(resource.root)/\(resource.name)").inserted {
+            let isLeftOut = resource.name.hasSuffix(".class") && !classes.contains(String(resource.name.dropLast(6)))
+            let size = isLeftOut ? -2 : resource.data?.count ?? -1
+            entries.append(Entry(root: resource.root, name: resource.name, offset: data.count, size: size))
+            if !isLeftOut, let bytes = resource.data { data.append(bytes) }
+        }
+    }
+}
+
 private func launcherSource(
-    mainMangled: String, mainGuard: String?, slots: [(name: String, descriptor: String)], resources: [String]
+    mainMangled: String, mainGuard: String?, slots: [(name: String, descriptor: String)], resources: ResourceImage
 ) -> String {
     func slot(_ name: String, _ descriptor: String) -> Int {
         slots.firstIndex { $0.name == name && $0.descriptor == descriptor } ?? -1
@@ -989,17 +1030,32 @@ private func launcherSource(
     if let mainGuard {
         lines.append("extern void \(mainGuard)(void);")
     }
-    if !resources.isEmpty {
-        lines.append("static const char *const resources[] = {")
-        lines += Set(resources).sorted().map { "    \"\(cEscape($0))\"," }
+    if !resources.entries.isEmpty {
+        lines += [
+            "#ifdef __APPLE__",
+            "#define DATA_SECTION \".section __TEXT,__const\\n\"",
+            "#define DATA_SYMBOL \"_spacebound_resource_data\"",
+            "#else",
+            "#define DATA_SECTION \".section .rodata\\n\"",
+            "#define DATA_SYMBOL \"spacebound_resource_data\"",
+            "#endif",
+            "__asm__(DATA_SECTION \".globl \" DATA_SYMBOL \"\\n\" DATA_SYMBOL \":\\n\"",
+            "        \".incbin \\\"\" SPACEBOUND_RESOURCES \"\\\"\\n.byte 0\\n.text\\n\");",
+            "extern const unsigned char spacebound_resource_data[];",
+            "static const spacebound_resource_t resources[] = {",
+        ]
+        lines += resources.entries.map {
+            "    {\"\(cEscape($0.root))\", \"\(cEscape($0.name))\", \($0.offset), \($0.size)},"
+        }
         lines.append("};")
     }
     lines += [
         "int main(int argc, char **argv) {",
         "    spacebound_gc_start();",
     ]
-    if !resources.isEmpty {
-        lines.append("    spacebound_register_resources(resources, sizeof(resources) / sizeof(resources[0]));")
+    if !resources.entries.isEmpty {
+        lines.append(
+            "    spacebound_register_resources(resources, sizeof(resources) / sizeof(resources[0]), spacebound_resource_data);")
     }
     lines += [
         "    spacebound_set_virtual_slots(\(slot("toString", "()Ljava/lang/String;")), \(slot("equals", "(Ljava/lang/Object;)Z")), \(slot("hashCode", "()I")), \(slot("compareTo", "(Ljava/lang/Object;)I")));",

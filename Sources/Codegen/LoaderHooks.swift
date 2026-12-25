@@ -21,11 +21,11 @@ func loaderFunction(owner: String, name: String, descriptor: String) -> String? 
     case (classLoader, "getPlatformClassLoader"), (classLoader, "getBuiltinPlatformClassLoader"):
         return "spacebound_loader_platform"
     case (bootLoader, "findResource") where descriptor == "(Ljava/lang/String;)Ljava/net/URL;":
-        return "spacebound_loader_find_resource"
+        return "spacebound_loader_resource_url"
     case ("java/lang/Thread", "setContextClassLoader"): return "spacebound_thread_set_context_class_loader"
     case ("java/lang/Class", "getModule"): return "spacebound_class_get_module"
     case ("java/lang/Class", "getResource"), ("java/lang/Class", "getResourceAsStream"):
-        return "spacebound_class_find_resource"
+        return "spacebound_class_resource_url"
     case ("java/lang/Class", "forName") where descriptor.hasSuffix("ZLjava/lang/ClassLoader;)Ljava/lang/Class;"):
         return "spacebound_class_for_name_with"
     case (perfCounter, "increment"): return "spacebound_perf_counter_increment"

@@ -642,12 +642,6 @@ public func madeObject(caller: String, owner: String, name: String) -> MadeObjec
         return MadeObject(
             method: MethodRef(className: "sun/util/calendar/JulianCalendar", name: "<init>", descriptor: "()V"),
             argument: nil)
-    // There are no resources to find. The others abort.
-    case ("java/lang/ClassLoader", "jdk/internal/loader/BootLoader", "findResources"):
-        return MadeObject(
-            method: MethodRef(
-                className: "java/util/Collections", name: "emptyEnumeration", descriptor: "()Ljava/util/Enumeration;"),
-            argument: nil, check: "spacebound_loader_check_resources")
     case ("java/time/zone/ZoneRulesProvider", "java/util/ServiceLoader", "iterator"):
         return MadeObject(
             method: MethodRef(
@@ -688,6 +682,45 @@ public func madeObject(caller: String, owner: String, name: String) -> MadeObjec
     }
 }
 
+/// Calls that look for a file of the inputs. The boot loader answers for all
+/// of them.
+public enum ResourceLookup: Sendable {
+    case url, allURLs, classURL, classStream
+
+    public init?(caller: String, owner: String, name: String) {
+        switch (caller, owner, name) {
+        // Finds the JDK's own file; see `madeObject`.
+        case ("java/util/Currency$1", _, _): return nil
+        case ("java/lang/ClassLoader", "jdk/internal/loader/BootLoader", "findResource"): self = .url
+        case ("java/lang/ClassLoader", "jdk/internal/loader/BootLoader", "findResources"): self = .allURLs
+        case (_, "java/lang/Class", "getResource"): self = .classURL
+        case (_, "java/lang/Class", "getResourceAsStream"): self = .classStream
+        default: return nil
+        }
+    }
+
+    public static let urlConstructor = MethodRef(
+        className: "java/net/URL", name: "<init>", descriptor: "(Ljava/lang/String;)V")
+    public static let streamConstructor = MethodRef(
+        className: "java/io/FileInputStream", name: "<init>", descriptor: "(Ljava/lang/String;)V")
+    public static let listConstructor = MethodRef(className: "java/util/Vector", name: "<init>", descriptor: "()V")
+    public static let listSize = MethodRef(className: "java/util/Vector", name: "size", descriptor: "()I")
+    public static let listAdd = MethodRef(
+        className: "java/util/Vector", name: "addElement", descriptor: "(Ljava/lang/Object;)V")
+    public static let listElements = MethodRef(
+        className: "java/util/Vector", name: "elements", descriptor: "()Ljava/util/Enumeration;")
+
+    /// The methods of the JDK that the call runs.
+    var calls: [MethodRef] {
+        switch self {
+        case .url, .classURL: return [Self.urlConstructor]
+        case .classStream: return [Self.streamConstructor]
+        case .allURLs:
+            return [Self.urlConstructor, Self.listConstructor, Self.listSize, Self.listAdd, Self.listElements]
+        }
+    }
+}
+
 private func runtimeHookEdges(caller: String?, owner: String, name: String, descriptor: String) -> HookEdges {
     var edges = HookEdges()
     // The runtime reads a CharSequence that a class defines as its text.
@@ -698,6 +731,7 @@ private func runtimeHookEdges(caller: String?, owner: String, name: String, desc
         edges.interface("java/util/Spliterator", "tryAdvance", "(Ljava/util/function/Consumer;)Z")
     }
     if let caller, let made = madeObject(caller: caller, owner: owner, name: name) { edges.calls.append(made.method) }
+    if let caller, let lookup = ResourceLookup(caller: caller, owner: owner, name: name) { edges.calls += lookup.calls }
     switch (owner, name) {
     case ("java/lang/ref/ReferenceQueue", "poll"), ("java/lang/ref/ReferenceQueue", "remove"),
         ("java/lang/ref/Reference", "isEnqueued"):

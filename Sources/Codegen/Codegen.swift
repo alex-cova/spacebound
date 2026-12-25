@@ -4805,6 +4805,10 @@ struct MethodEmitter {
             for _ in 0...parsed.parameters.count { _ = try popSlot(depth: &depth) }
             return
         }
+        if let lookup = ResourceLookup(caller: classFile.thisClass, owner: owner, name: name) {
+            try emitResourceLookup(lookup, isStatic: isStatic, depth: &depth, offset: insn.offset)
+            return
+        }
         if let made = madeObject(caller: classFile.thisClass, owner: owner, name: name) {
             try emitMadeObject(made, parsed: parsed, isStatic: isStatic, depth: &depth, offset: insn.offset)
             return

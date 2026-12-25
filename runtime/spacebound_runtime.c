@@ -5511,13 +5511,30 @@ void *spacebound_class_for_name_with(void *name, int initialize, void *loader) {
     return found;
 }
 
-// Files of the inputs that are not classes. The image knows their names but
-// not their contents.
-static const char *const *resource_names;
+// Files of the inputs. A program sees them as read-only files below
+// IMAGE_HOME, in a directory for each input.
+#define IMAGE_HOME "/spacebound-image"
+
+static const spacebound_resource_t *resources;
+static const unsigned char *resource_data;
+static char **resource_paths;
 static int resource_count;
 
-void spacebound_register_resources(const char *const *names, int count) {
-    resource_names = names;
+void spacebound_register_resources(const spacebound_resource_t *entries, int count, const unsigned char *data) {
+    resource_paths = malloc(sizeof(char *) * (size_t)count);
+    for (int i = 0; i < count; i++) {
+        size_t size = sizeof(IMAGE_HOME) + strlen(entries[i].root) + strlen(entries[i].name) + 2;
+        char *path = resource_paths ? malloc(size) : NULL;
+        if (!path) {
+            fprintf(stderr, "spacebound: out of memory\n");
+            exit(1);
+        }
+        const char *separator = *entries[i].name ? "/" : "";
+        snprintf(path, size, IMAGE_HOME "/%s%s%s", entries[i].root, separator, entries[i].name);
+        resource_paths[i] = path;
+    }
+    resources = entries;
+    resource_data = data;
     resource_count = count;
 }
 
@@ -5526,22 +5543,33 @@ static int is_below(const char *path, const char *name, size_t length) {
     return strncmp(path, name, length) == 0 && (path[length] == '\0' || path[length] == '/');
 }
 
-// Null for a file that does not exist. The JVM would find the others, so
-// they end the program instead.
-static void check_no_resource(const char *name) {
-    size_t length = strlen(name);
-    while (length > 0 && name[length - 1] == '/') {
+static size_t without_slashes(const char *path) {
+    size_t length = strlen(path);
+    while (length > 0 && path[length - 1] == '/') {
         length--;
     }
-    int exists = length == 0 || (length > 6 && strcmp(name + length - 6, ".class") == 0);
-    for (int i = 0; i < resource_count && !exists; i++) {
-        exists = is_below(resource_names[i], name, length);
+    return length;
+}
+
+static void check_resource_data(int index) {
+    if (resources[index].size == -2) {
+        char what[600];
+        snprintf(what, sizeof(what), "java/lang/ClassLoader.getResource(\"%s\") for a class that is not in the program",
+            resources[index].name);
+        spacebound_trap_unimplemented_jdk(what);
     }
+}
+
+// The JVM would find the files and classes of the JDK, so they end the
+// program instead.
+static void check_no_jdk_resource(const char *name, size_t length) {
+    int is_class = length > 6 && strncmp(name + length - 6, ".class", 6) == 0;
+    int exists = 0;
     for (int i = 0; i < jdk_pkg_count && !exists; i++) {
-        exists = is_below(jdk_pkgs[i].pkg, name, length);
-    }
-    for (reg_t *r = registry; r && !exists; r = r->next) {
-        exists = is_below(r->name, name, length) && r->name[length] == '/';
+        size_t package = strlen(jdk_pkgs[i].pkg);
+        exists = is_below(jdk_pkgs[i].pkg, name, length)
+            || (is_class && strncmp(name, jdk_pkgs[i].pkg, package) == 0 && name[package] == '/'
+                && !memchr(name + package + 1, '/', length - package - 1));
     }
     if (exists) {
         char what[600];
@@ -5550,45 +5578,245 @@ static void check_no_resource(const char *name) {
     }
 }
 
-void *spacebound_loader_find_resource(void *name) {
-    if (!name) {
-        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
-        return NULL;
+// The path of the file or directory with this name in the input that comes
+// at `position` among those that have one. NULL if there are not as many.
+static const char *find_resource(const char *name, int position) {
+    size_t length = without_slashes(name);
+    for (int i = 0; i < resource_count; i++) {
+        const char *other = resources[i].name;
+        if (strncmp(other, name, length) != 0 || other[length] || (name[length] && resources[i].size != -1)) {
+            continue;
+        }
+        if (position-- == 0) {
+            check_resource_data(i);
+            return resource_paths[i];
+        }
     }
-    check_no_resource(((string_t *)name)->data);
+    if (length > 0) {
+        check_no_jdk_resource(name, length);
+    }
     return NULL;
 }
 
-void spacebound_loader_check_resources(void *name) {
-    spacebound_loader_find_resource(name);
+// The name of a resource as a class gives it. Without a leading slash it is
+// relative to the package of the class. The caller frees it.
+static char *resource_name(spacebound_class_t *cls, const char *name) {
+    if (name[0] == '/') {
+        return strdup(name + 1);
+    }
+    const char *binary = cls->name;
+    while (*binary == '[') {
+        binary++;
+    }
+    if (*binary == 'L' && binary != cls->name) {
+        binary++;
+    }
+    const char *slash = strrchr(binary, '/');
+    int package = slash ? (int)(slash - binary) + 1 : 0;
+    size_t size = (size_t)package + strlen(name) + 1;
+    char *path = malloc(size);
+    if (path) {
+        snprintf(path, size, "%.*s%s", package, binary, name);
+    }
+    return path;
 }
 
-// A name without a leading slash is relative to the package of the class.
-void *spacebound_class_find_resource(void *cls, void *name) {
+// As sun.net.www.ParseUtil.encodePath. A name that ends with a slash keeps it.
+static void *resource_url(const char *path, const char *name) {
+    static const char digits[] = "0123456789ABCDEF";
+    static const char scheme[] = "file:";
+    char *text = malloc(sizeof(scheme) + strlen(path) * 3 + 1);
+    if (!text) {
+        fprintf(stderr, "spacebound: out of memory\n");
+        exit(1);
+    }
+    strcpy(text, scheme);
+    char *out = text + sizeof(scheme) - 1;
+    for (const unsigned char *c = (const unsigned char *)path; *c; c++) {
+        if ((*c < 0x80 && isalnum(*c)) || strchr("/-_.!~*'():@&=+$,", *c)) {
+            *out++ = (char)*c;
+        } else {
+            *out++ = '%';
+            *out++ = digits[*c >> 4];
+            *out++ = digits[*c & 15];
+        }
+    }
+    size_t length = strlen(name);
+    if (length == 0 || name[length - 1] == '/') {
+        *out++ = '/';
+    }
+    void *url = spacebound_new_string(text, (int)(out - text));
+    free(text);
+    return url;
+}
+
+void *spacebound_loader_resource_url(void *name, int position) {
     if (!name) {
         spacebound_throw_builtin("java/lang/NullPointerException", NULL);
         return NULL;
     }
     const char *text = ((string_t *)name)->data;
-    if (text[0] == '/') {
-        check_no_resource(text + 1);
-    } else {
-        const char *binary = ((spacebound_class_t *)cls)->name;
-        while (*binary == '[') {
-            binary++;
-        }
-        if (*binary == 'L' && binary != ((spacebound_class_t *)cls)->name) {
-            binary++;
-        }
-        const char *slash = strrchr(binary, '/');
-        int package = slash ? (int)(slash - binary) + 1 : 0;
-        size_t size = (size_t)package + strlen(text) + 1;
-        char *path = malloc(size);
-        snprintf(path, size, "%.*s%s", package, binary, text);
-        check_no_resource(path);
-        free(path);
+    const char *path = find_resource(text, position);
+    return path ? resource_url(path, text) : NULL;
+}
+
+static void *class_resource(void *cls, void *name, int as_url) {
+    if (!name) {
+        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
+        return NULL;
     }
-    return NULL;
+    char *text = resource_name(cls, ((string_t *)name)->data);
+    if (!text) {
+        fprintf(stderr, "spacebound: out of memory\n");
+        exit(1);
+    }
+    const char *path = find_resource(text, 0);
+    void *result = !path ? NULL : as_url ? resource_url(path, text) : spacebound_new_string(path, (int)strlen(path));
+    free(text);
+    return result;
+}
+
+void *spacebound_class_resource_url(void *cls, void *name) {
+    return class_resource(cls, name, 1);
+}
+
+void *spacebound_class_resource_path(void *cls, void *name) {
+    return class_resource(cls, name, 0);
+}
+
+static int is_image_path(const char *path) {
+    return is_below(path, IMAGE_HOME, sizeof(IMAGE_HOME) - 1);
+}
+
+// The index of a file or directory below IMAGE_HOME, -1 for a directory that
+// only its contents name, and -2 if there is nothing.
+static int image_entry(const char *path) {
+    size_t length = without_slashes(path);
+    int found = -2;
+    for (int i = 0; i < resource_count; i++) {
+        if (is_below(resource_paths[i], path, length)) {
+            if (!resource_paths[i][length]) {
+                return i;
+            }
+            found = -1;
+        }
+    }
+    return found;
+}
+
+// stat and access, for the files of the image too.
+static int file_stat(const char *path, struct stat *st) {
+    if (!is_image_path(path)) {
+        return stat(path, st);
+    }
+    int entry = image_entry(path);
+    if (entry == -2) {
+        errno = ENOENT;
+        return -1;
+    }
+    int is_directory = entry == -1 || resources[entry].size == -1;
+    memset(st, 0, sizeof(*st));
+    st->st_mode = is_directory ? S_IFDIR | 0555 : S_IFREG | 0444;
+    st->st_nlink = 1;
+    st->st_ino = (ino_t)(entry + 2);
+    st->st_size = is_directory || resources[entry].size < 0 ? 0 : (off_t)resources[entry].size;
+    return 0;
+}
+
+static int file_access(const char *path, int mode) {
+    if (!is_image_path(path)) {
+        return access(path, mode);
+    }
+    struct stat st;
+    if (file_stat(path, &st) != 0) {
+        return -1;
+    }
+    if ((mode & W_OK) || ((mode & X_OK) && !S_ISDIR(st.st_mode))) {
+        errno = mode & W_OK ? EROFS : EACCES;
+        return -1;
+    }
+    return 0;
+}
+
+static int compare_names(const void *a, const void *b) {
+    return strcmp(*(char *const *)a, *(char *const *)b);
+}
+
+typedef struct {
+    int count;
+    int next;
+    char **names;
+} listing_t;
+
+static void listing_add(listing_t *list, const char *name, size_t length) {
+    if ((list->count & (list->count - 1)) == 0) {
+        size_t capacity = list->count ? (size_t)list->count * 2 : 1;
+        list->names = realloc(list->names, capacity * sizeof(char *));
+    }
+    char *copy = strndup(name, length);
+    if (!list->names || !copy) {
+        fprintf(stderr, "spacebound: out of memory\n");
+        exit(1);
+    }
+    list->names[list->count++] = copy;
+}
+
+static void listing_free(listing_t *list) {
+    for (int i = 0; i < list->count; i++) {
+        free(list->names[i]);
+    }
+    free(list->names);
+    free(list);
+}
+
+// The names in a directory, without "." and "..". NULL and errno if there is
+// no such directory.
+static listing_t *list_directory(const char *path) {
+    struct stat st;
+    DIR *dir = NULL;
+    if (is_image_path(path)) {
+        if (file_stat(path, &st) != 0) {
+            return NULL;
+        }
+        if (!S_ISDIR(st.st_mode)) {
+            errno = ENOTDIR;
+            return NULL;
+        }
+    } else if (!(dir = opendir(path))) {
+        return NULL;
+    }
+    listing_t *list = calloc(1, sizeof(listing_t));
+    if (!list) {
+        fprintf(stderr, "spacebound: out of memory\n");
+        exit(1);
+    }
+    if (dir) {
+        for (struct dirent *entry; (entry = readdir(dir));) {
+            if (strcmp(entry->d_name, ".") != 0 && strcmp(entry->d_name, "..") != 0) {
+                listing_add(list, entry->d_name, strlen(entry->d_name));
+            }
+        }
+        closedir(dir);
+        return list;
+    }
+    size_t length = without_slashes(path);
+    for (int i = 0; i < resource_count; i++) {
+        const char *entry = resource_paths[i];
+        if (is_below(entry, path, length) && entry[length] && entry[length + 1]) {
+            listing_add(list, entry + length + 1, strcspn(entry + length + 1, "/"));
+        }
+    }
+    qsort(list->names, (size_t)list->count, sizeof(char *), compare_names);
+    int kept = 0;
+    for (int i = 0; i < list->count; i++) {
+        if (kept > 0 && strcmp(list->names[kept - 1], list->names[i]) == 0) {
+            free(list->names[i]);
+        } else {
+            list->names[kept++] = list->names[i];
+        }
+    }
+    list->count = kept;
+    return list;
 }
 
 // The class of a service stands in for its ServiceLoader. A provider would
@@ -5619,7 +5847,11 @@ void spacebound_service_check_providers(void *service) {
     for (char *c = path + sizeof(directory) - 1; *c; c++) {
         *c = *c == '/' ? '.' : *c;
     }
-    check_no_resource(path);
+    if (find_resource(path, 0)) {
+        char what[600];
+        snprintf(what, sizeof(what), "java/util/ServiceLoader.iterator() for the providers in %s", path);
+        spacebound_trap_unimplemented_jdk(what);
+    }
     free(path);
 }
 
@@ -8613,16 +8845,43 @@ void *spacebound_jdk_currency_path(void) {
     return spacebound_new_string(path, (int)sizeof(path) - 1);
 }
 
+// Makes the bytes of a file of the inputs an open file. -1 and errno if there
+// is no such file.
+static int image_file(const char *path, jdk_file_t *file) {
+    int entry = image_entry(path);
+    if (entry == -2) {
+        errno = ENOENT;
+        return -1;
+    }
+    if (entry == -1 || resources[entry].size == -1) {
+        errno = EISDIR;
+        return -1;
+    }
+    check_resource_data(entry);
+    *file = (jdk_file_t){NULL, resource_paths[entry], resource_data + resources[entry].offset, resources[entry].size};
+    return 0;
+}
+
 // The number for an open file of the image, or -1 if there is no such file.
 static int jdk_file_open(const char *path) {
     size_t home = strlen(JDK_HOME);
-    if (strncmp(path, JDK_HOME "/", home + 1) != 0) {
+    if (is_image_path(path)) {
+        jdk_file_t file;
+        if (image_file(path, &file) != 0) {
+            return -1;
+        }
+        spacebound_jdk_file(file.path, file.data, file.size);
+        path = file.path;
+        home = 0;
+    } else if (strncmp(path, JDK_HOME "/", home + 1) != 0) {
         return -1;
+    } else {
+        home++;
     }
     int fd = -1;
     pthread_mutex_lock(&jdk_files_lock);
     for (jdk_file_t *file = jdk_files; file && fd < 0; file = file->next) {
-        if (strcmp(file->path, path + home + 1) != 0) {
+        if (strcmp(file->path, path + home) != 0) {
             continue;
         }
         int slot = 0;
@@ -9324,10 +9583,35 @@ NIO_VOID(lchown, (long long path, int uid, int gid), lchown(PATH(path), (uid_t)u
 NIO_VOID(fchown, (int fd, int uid, int gid), fchown(fd, (uid_t)uid, (gid_t)gid))
 NIO_VOID(chmod, (long long path, int mode), chmod(PATH(path), (mode_t)mode))
 NIO_VOID(fchmod, (int fd, int mode), fchmod(fd, (mode_t)mode))
-NIO_VOID(closedir, (long long dir), closedir((DIR *)(intptr_t)dir))
+
+// A channel needs a file of the system, so it gets a copy without a name.
+static int image_copy_open(const char *path, int flags) {
+    jdk_file_t file;
+    if ((flags & O_ACCMODE) != O_RDONLY) {
+        nio_errno = EROFS;
+        return -1;
+    }
+    if (image_file(path, &file) != 0) {
+        nio_errno = errno;
+        return -1;
+    }
+    FILE *copy = tmpfile();
+    int fd = -1;
+    if (copy && fwrite(file.data, 1, (size_t)file.size, copy) == (size_t)file.size && fflush(copy) == 0) {
+        fd = fcntl(fileno(copy), F_DUPFD_CLOEXEC, 0);
+    }
+    nio_errno = fd < 0 || lseek(fd, 0, SEEK_SET) < 0 ? errno : 0;
+    if (copy) {
+        fclose(copy);
+    }
+    return fd;
+}
 
 int spacebound_nio_open(long long path, int flags, int mode) {
     int fd;
+    if (is_image_path(PATH(path))) {
+        return image_copy_open(PATH(path), flags);
+    }
     NIO_CALL(fd, open(PATH(path), flags | O_CLOEXEC, (mode_t)mode));
     return fd;
 }
@@ -9346,7 +9630,7 @@ int spacebound_nio_write(int fd, long long buffer, int length) {
 
 // 0 or the errno; not an exception.
 int spacebound_nio_access(long long path, int mode) {
-    return access(PATH(path), mode) == 0 ? 0 : errno;
+    return file_access(PATH(path), mode) == 0 ? 0 : errno;
 }
 
 void *spacebound_nio_getcwd(void) {
@@ -9370,6 +9654,9 @@ void *spacebound_nio_readlink(long long path) {
 
 void *spacebound_nio_realpath(long long path) {
     char resolved[PATH_MAX + 1];
+    if (is_image_path(PATH(path)) && image_entry(PATH(path)) != -2) {
+        return bytes_of(PATH(path), without_slashes(PATH(path)));
+    }
     if (!realpath(PATH(path), resolved)) {
         nio_errno = errno;
         return NULL;
@@ -9388,21 +9675,25 @@ void *spacebound_nio_strerror(int error) {
 }
 
 long long spacebound_nio_opendir(long long path) {
-    DIR *dir = opendir(PATH(path));
-    if (!dir) {
+    listing_t *list = list_directory(PATH(path));
+    if (!list) {
         nio_errno = errno;
     }
-    return (long long)(intptr_t)dir;
+    return (long long)(intptr_t)list;
+}
+
+void spacebound_nio_closedir(long long dir) {
+    listing_free((listing_t *)(intptr_t)dir);
 }
 
 void *spacebound_nio_readdir(long long dir) {
-    errno = 0;
-    struct dirent *entry = readdir((DIR *)(intptr_t)dir);
-    if (!entry) {
-        nio_errno = errno;
+    listing_t *list = (listing_t *)(intptr_t)dir;
+    if (list->next == list->count) {
+        nio_errno = 0;
         return NULL;
     }
-    return bytes_of(entry->d_name, strlen(entry->d_name));
+    const char *name = list->names[list->next++];
+    return bytes_of(name, strlen(name));
 }
 
 // The fields of UnixFileAttributes, in the order that `emitFileAttributes`
@@ -9447,12 +9738,12 @@ void spacebound_nio_statvfs(long long path, long long *fields) {
 
 int spacebound_nio_stat(long long path) {
     struct stat st;
-    return nio_attributes_of(stat(PATH(path), &st) != 0, &st);
+    return nio_attributes_of(file_stat(PATH(path), &st) != 0, &st);
 }
 
 void spacebound_nio_lstat(long long path) {
     struct stat st;
-    nio_errno = nio_attributes_of(lstat(PATH(path), &st) != 0, &st);
+    nio_errno = nio_attributes_of((is_image_path(PATH(path)) ? file_stat(PATH(path), &st) : lstat(PATH(path), &st)) != 0, &st);
 }
 
 void spacebound_nio_fstat(int fd) {
@@ -9801,7 +10092,7 @@ static const char *path_text(void *path) {
 int spacebound_ufs_attributes(void *system, void *path) {
     (void)system;
     struct stat st;
-    if (stat(path_text(path), &st) != 0) {
+    if (file_stat(path_text(path), &st) != 0) {
         return 0;
     }
     return 1 | (S_ISREG(st.st_mode) ? 2 : 0) | (S_ISDIR(st.st_mode) ? 4 : 0);
@@ -9810,13 +10101,13 @@ int spacebound_ufs_attributes(void *system, void *path) {
 int spacebound_ufs_check_access(void *system, void *path, int access_mode) {
     (void)system;
     int mode = (access_mode & 4 ? R_OK : 0) | (access_mode & 2 ? W_OK : 0) | (access_mode & 1 ? X_OK : 0);
-    return access(path_text(path), mode) == 0;
+    return file_access(path_text(path), mode) == 0;
 }
 
 long long spacebound_ufs_last_modified(void *system, void *path) {
     (void)system;
     struct stat st;
-    if (stat(path_text(path), &st) != 0) {
+    if (file_stat(path_text(path), &st) != 0) {
         return 0;
     }
 #ifdef __APPLE__
@@ -9830,7 +10121,7 @@ long long spacebound_ufs_last_modified(void *system, void *path) {
 long long spacebound_ufs_length(void *system, void *path) {
     (void)system;
     struct stat st;
-    return stat(path_text(path), &st) == 0 ? (long long)st.st_size : 0;
+    return file_stat(path_text(path), &st) == 0 ? (long long)st.st_size : 0;
 }
 
 int spacebound_ufs_set_permission(void *system, void *path, int access_mode, int enable, int owner_only) {
@@ -9838,7 +10129,7 @@ int spacebound_ufs_set_permission(void *system, void *path, int access_mode, int
     int bits = access_mode & 7;
     mode_t change = (mode_t)(owner_only ? bits << 6 : bits << 6 | bits << 3 | bits);
     struct stat st;
-    if (stat(path_text(path), &st) != 0) {
+    if (file_stat(path_text(path), &st) != 0) {
         return 0;
     }
     mode_t mode = (mode_t)(st.st_mode & 07777);
@@ -9868,34 +10159,15 @@ int spacebound_ufs_delete(void *system, void *path) {
 
 void *spacebound_ufs_list(void *system, void *path) {
     (void)system;
-    DIR *dir = opendir(path_text(path));
-    if (!dir) {
+    listing_t *list = list_directory(path_text(path));
+    if (!list) {
         return NULL;
     }
-    int count = 0;
-    int capacity = 16;
-    char **names = malloc((size_t)capacity * sizeof(char *));
-    for (struct dirent *entry; names && (entry = readdir(dir));) {
-        if (strcmp(entry->d_name, ".") == 0 || strcmp(entry->d_name, "..") == 0) {
-            continue;
-        }
-        if (count == capacity) {
-            capacity *= 2;
-            char **more = realloc(names, (size_t)capacity * sizeof(char *));
-            if (!more) {
-                break;
-            }
-            names = more;
-        }
-        names[count++] = strdup(entry->d_name);
+    void *array = spacebound_new_objarray(&spacebound_String_class, list->count);
+    for (int i = 0; i < list->count; i++) {
+        ((void **)ARRAY_DATA(array))[i] = string_of(list->names[i]);
     }
-    closedir(dir);
-    void *array = spacebound_new_objarray(&spacebound_String_class, count);
-    for (int i = 0; i < count; i++) {
-        ((void **)ARRAY_DATA(array))[i] = string_of(names[i]);
-        free(names[i]);
-    }
-    free(names);
+    listing_free(list);
     return array;
 }
 
@@ -9912,7 +10184,7 @@ int spacebound_ufs_rename(void *system, void *from, void *to) {
 int spacebound_ufs_set_last_modified(void *system, void *path, long long millis) {
     (void)system;
     struct stat st;
-    if (stat(path_text(path), &st) != 0) {
+    if (file_stat(path_text(path), &st) != 0) {
         return 0;
     }
     struct timeval times[2] = {{.tv_sec = st.st_atime, .tv_usec = 0}, micros_to_timeval(millis * 1000)};
