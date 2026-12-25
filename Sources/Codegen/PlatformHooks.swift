@@ -29,6 +29,8 @@ func runtimeFunction(owner: String, name: String, descriptor: String, isStatic: 
     case ("java/lang/Thread", "holdsLock", "(Ljava/lang/Object;)Z", true): return "spacebound_thread_holds_lock"
     // It never maps the file; see `isUnimplementedFileSystemCall`.
     case (linesSpliterator, "unmap", "()V", _): return "spacebound_lines_unmap"
+    case ("java/lang/ExceptionInInitializerError", "getException", "()Ljava/lang/Throwable;", false):
+        return "spacebound_initializer_error_cause"
     case ("java/lang/Object", "clone", "()Ljava/lang/Object;", false): return "spacebound_object_clone"
     case ("org/springframework/objenesis/SpringObjenesis", "newInstance", "(Ljava/lang/Class;Z)Ljava/lang/Object;", false):
         return "spacebound_instance_without_constructor"
@@ -111,6 +113,7 @@ func fixedAnswer(owner: String, name: String) -> Int? {
     switch (owner, name) {
     // There is never a security manager, and the image starts booted.
     case ("java/lang/System", "getSecurityManager"): return 0
+    case ("java/security/AccessController", "getContext"): return 0
     case ("jdk/internal/misc/VM", "isBooted"): return 1
     // Readers and writers then lock on an object's monitor.
     case ("jdk/internal/misc/InternalLock", "newLockOrNull"): return 0
@@ -190,11 +193,12 @@ func isUnimplementedClass(caller: String, name: String) -> Bool {
         || isUnimplementedLoaderClass(caller: caller, name: name)
         || isUnimplementedNumberFormatClass(caller: caller, name: name)
     { return true }
+    if caller.hasPrefix("org/aspectj/") { return isAspectJWeavingClass(name) }
     if caller.hasPrefix("java/io/") {
         // There is no security manager to ask, and `System.out` cannot be
         // wrapped.
         return name == "java/lang/SecurityManager"
-            || caller == "java/io/OutputStreamWriter" && name == "java/io/PrintStream"
+            || ["java/io/OutputStreamWriter", "java/io/PrintWriter"].contains(caller) && name == "java/io/PrintStream"
     }
     if caller.hasPrefix("java/nio/") || caller.hasPrefix("sun/nio/cs/") {
         // Of the buffers outside the heap, only those of bytes exist.

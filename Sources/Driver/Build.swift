@@ -383,7 +383,7 @@ private func buildExecutable(_ request: BuildRequest) throws {
         reachability.findsResources = reachability.findsResources || extra.findsResources
         reachability.readsGenerics = reachability.readsGenerics || extra.readsGenerics
     }
-    reflectedClasses.formUnion(reachability.namedClasses)
+    reflectedClasses.formUnion(reachability.namedClasses.union(reachability.setterClasses))
     syncUniverseAfterReachability(universe: &universe, classes: workingClasses)
     pinOnDemandClasses()
     // Admitted JDK classes with assert statements compile asserts as disabled
@@ -407,6 +407,9 @@ private func buildExecutable(_ request: BuildRequest) throws {
             assertionsAsDisabled.insert(name)
         }
     }
+    // AspectJ is a library that Spring calls. A program's own assert
+    // statements stay rejected.
+    assertionsAsDisabled.formUnion(universe.app.keys.filter { $0.hasPrefix("org/aspectj/") })
     let classes = universe.app
     let allClasses = universe.all
     let reachSeconds = Date().timeIntervalSince(reachStarted)

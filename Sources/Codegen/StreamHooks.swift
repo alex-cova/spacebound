@@ -185,3 +185,30 @@ extension MethodEmitter {
             "  call void @spacebound_thread_set_locals(ptr \(thread), ptr \(map), i32 \(inheritable), ptr \(copier))")
     }
 }
+
+extension MethodEmitter {
+    /// `System.out` and `System.err` are numbers, not objects. A call that
+    /// uses one as an `OutputStream` gets a stream that writes to the same file.
+    mutating func emitStandardStreamObjects(
+        parameters: [JvmType], owner: String?, stack: [JvmType], depth: Int, offset: Int
+    ) throws {
+        let outputStream = JvmType.object("java/io/OutputStream")
+        guard context.hierarchy.isLoaded(standardStreamMethods[0].className) else { return }
+        let types = (owner.map { [.object($0)] } ?? []) + parameters
+        for (index, type) in types.enumerated() where type == outputStream {
+            let position = depth - types.count + index
+            guard stack.indices.contains(position), stack[position] == .object("java/io/PrintStream") else { continue }
+            let marker = fresh("%std")
+            emit("  \(marker) = load i64, ptr \(slot(position))")
+            let number = fresh("%std")
+            emit("  \(number) = trunc i64 \(marker) to i32")
+            let file = fresh("%std")
+            emit("  \(file) = add i32 \(number), 1")
+            let descriptor = try emitJavaNew(standardStreamMethods[0], ["i32 \(file)"], offset: offset)
+            let stream = try emitJavaNew(standardStreamMethods[1], ["ptr \(descriptor)"], offset: offset)
+            let value = fresh("%std")
+            emit("  \(value) = ptrtoint ptr \(stream) to i64")
+            emit("  store i64 \(value), ptr \(slot(position))")
+        }
+    }
+}

@@ -1367,9 +1367,9 @@ static int is_builtin_exception_meta(spacebound_class_t *meta) {
         || meta == &spacebound_PatternSyntaxException_class;
 }
 
-static void print_dotted(const char *binary_name) {
+static void print_dotted(FILE *out, const char *binary_name) {
     for (const char *p = binary_name; *p; p++) {
-        fputc(*p == '/' ? '.' : *p, stderr);
+        fputc(*p == '/' ? '.' : *p, out);
     }
 }
 
@@ -1377,9 +1377,9 @@ static int same_frame(const trace_entry_t *a, const trace_entry_t *b) {
     return a->cls == b->cls && a->method == b->method && a->line == b->line;
 }
 
-static void write_trace_indent(int indent) {
+static void write_trace_indent(FILE *out, int indent) {
     for (int i = 0; i < indent; i++) {
-        fputc('\t', stderr);
+        fputc('\t', out);
     }
 }
 
@@ -1455,27 +1455,27 @@ static void print_current_frames(void) {
 // `shared` outermost frames are also in the enclosing trace; the JVM folds
 // them into "... n more". `indent` is the extra tab depth of a suppressed trace.
 // `obj` is null for an exception the runtime threw without an object.
-static void report_throwable(void *obj, const char *cls, void *message, const trace_entry_t *trace,
+static void report_throwable(FILE *out, void *obj, const char *cls, void *message, const trace_entry_t *trace,
                              size_t count, size_t shared, int indent) {
     string_view_t *text = throwable_text(obj);
     if (text) {
-        fprintf(stderr, "%.*s", text->len, text->data);
+        fprintf(out, "%.*s", text->len, text->data);
     } else {
-        print_dotted(throwable_class_name(obj, cls));
+        print_dotted(out, throwable_class_name(obj, cls));
         if (message) {
             string_view_t *m = message;
-            fprintf(stderr, ": %.*s", m->len, m->data);
+            fprintf(out, ": %.*s", m->len, m->data);
         }
     }
-    fprintf(stderr, "\n");
+    fprintf(out, "\n");
     for (size_t i = count; i > shared; i--) {
         const trace_entry_t *f = &trace[i - 1];
-        write_trace_indent(indent);
-        print_trace_entry(stderr, f);
+        write_trace_indent(out, indent);
+        print_trace_entry(out, f);
     }
     if (shared > 0) {
-        write_trace_indent(indent);
-        fprintf(stderr, "\t... %zu more\n", shared);
+        write_trace_indent(out, indent);
+        fprintf(out, "\t... %zu more\n", shared);
     }
 }
 
@@ -1489,7 +1489,7 @@ static size_t shared_frame_count(const trace_entry_t *inner, size_t inner_count,
     return shared;
 }
 
-static void report_suppressed(void *obj, const trace_entry_t *enclosing, size_t enclosing_count, int indent) {
+static void report_suppressed(FILE *out, void *obj, const trace_entry_t *enclosing, size_t enclosing_count, int indent) {
     exception_record_t *list = exception_record(obj, 0);
     if (!list) {
         return;
@@ -1500,27 +1500,36 @@ static void report_suppressed(void *obj, const trace_entry_t *enclosing, size_t 
         size_t count = 0;
         lookup_exception_trace(item, &trace, &count);
         size_t shared = shared_frame_count(trace, count, enclosing, enclosing_count);
-        write_trace_indent(indent);
-        fprintf(stderr, "\tSuppressed: ");
-        report_throwable(item, NULL, NULL, trace, count, shared, indent + 1);
-        report_suppressed(item, trace, count, indent + 1);
+        write_trace_indent(out, indent);
+        fprintf(out, "\tSuppressed: ");
+        report_throwable(out, item, NULL, NULL, trace, count, shared, indent + 1);
+        report_suppressed(out, item, trace, count, indent + 1);
     }
 }
 
-static void report_causes(void *obj, const trace_entry_t *enclosing, size_t enclosing_count) {
-    // Bounded, so a cycle of causes still ends.
+static void report_causes(FILE *out, void *obj, const trace_entry_t *enclosing, size_t enclosing_count) {
+    // Bounded, and stops at a cause that was printed before.
+    void *seen[64];
     for (int depth = 0; obj && depth < 64; depth++) {
+        seen[depth] = obj;
         void *cause = shielded_call(spacebound_virtual_get_cause, obj);
         if (!cause || cause == obj) {
             return;
+        }
+        for (int i = 0; i < depth; i++) {
+            if (seen[i] == cause) {
+                string_view_t *text = throwable_text(cause);
+                fprintf(out, "Caused by: [CIRCULAR REFERENCE: %.*s]\n", text ? text->len : 0, text ? text->data : "");
+                return;
+            }
         }
         const trace_entry_t *trace = NULL;
         size_t count = 0;
         lookup_exception_trace(cause, &trace, &count);
         size_t shared = shared_frame_count(trace, count, enclosing, enclosing_count);
-        fprintf(stderr, "Caused by: ");
-        report_throwable(cause, NULL, NULL, trace, count, shared, 0);
-        report_suppressed(cause, trace, count, 0);
+        fprintf(out, "Caused by: ");
+        report_throwable(out, cause, NULL, NULL, trace, count, shared, 0);
+        report_suppressed(out, cause, trace, count, 0);
         obj = cause;
         enclosing = trace;
         enclosing_count = count;
@@ -1529,15 +1538,15 @@ static void report_causes(void *obj, const trace_entry_t *enclosing, size_t encl
 
 void spacebound_report_thread(const char *name) {
     fprintf(stderr, "Exception in thread \"%s\" ", name ? name : "main");
-    report_throwable(pending_obj, pending_class, pending_message, captured, captured_count, 0, 0);
-    report_suppressed(pending_obj, captured, captured_count, 0);
+    report_throwable(stderr, pending_obj, pending_class, pending_message, captured, captured_count, 0, 0);
+    report_suppressed(stderr, pending_obj, captured, captured_count, 0);
     if (pending_obj && pending_obj == eiie_obj) {
         // Traces are stored outermost first.
         size_t shared = shared_frame_count(eiie_cause_trace, eiie_cause_count, captured, captured_count);
         fprintf(stderr, "Caused by: ");
-        report_throwable(NULL, eiie_cause_class, eiie_cause_message, eiie_cause_trace, eiie_cause_count, shared, 0);
+        report_throwable(stderr, NULL, eiie_cause_class, eiie_cause_message, eiie_cause_trace, eiie_cause_count, shared, 0);
     } else {
-        report_causes(pending_obj, captured, captured_count);
+        report_causes(stderr, pending_obj, captured, captured_count);
     }
 }
 
@@ -1647,6 +1656,11 @@ void *spacebound_virtual_get_localized_message(void *obj) {
 
 void *spacebound_virtual_get_cause(void *obj) {
     return call_throwable_method(obj, slot_get_cause, spacebound_exception_get_cause);
+}
+
+// ExceptionInInitializerError.getException().
+void *spacebound_initializer_error_cause(void *obj) {
+    return spacebound_virtual_get_cause(obj);
 }
 
 int spacebound_virtual_equals(void *a, void *b) {
@@ -16428,41 +16442,13 @@ void *spacebound_exception_init_cause(void *exc, void *cause) {
     return exc;
 }
 
-static void print_text(FILE *out, string_view_t *text) {
-    if (text) {
-        fprintf(out, "%.*s", text->len, text->data);
-    }
-}
-
-static void print_throwable_file(FILE *out, void *exc, const char *prefix, void **seen, int *nseen) {
-    if (!exc) {
-        return;
-    }
-    for (int i = 0; i < *nseen; i++) {
-        if (seen[i] == exc) {
-            fprintf(out, "%s[CIRCULAR REFERENCE: ", prefix);
-            print_text(out, throwable_text(exc));
-            fprintf(out, "]\n");
-            return;
-        }
-    }
-    if (*nseen < 32) {
-        seen[(*nseen)++] = exc;
-    }
-    fprintf(out, "%s", prefix);
-    print_text(out, throwable_text(exc));
-    fputc('\n', out);
+static void print_throwable(FILE *out, void *exc) {
     const trace_entry_t *trace = NULL;
     size_t count = 0;
     lookup_exception_trace(exc, &trace, &count);
-    for (size_t i = count; i > 0; i--) {
-        const trace_entry_t *f = &trace[i - 1];
-        print_trace_entry(out, f);
-    }
-    void *cause = shielded_call(spacebound_virtual_get_cause, exc);
-    if (cause) {
-        print_throwable_file(out, cause, "Caused by: ", seen, nseen);
-    }
+    report_throwable(out, exc, NULL, NULL, trace, count, 0, 0);
+    report_suppressed(out, exc, trace, count, 0);
+    report_causes(out, exc, trace, count);
 }
 
 void spacebound_exception_print_stack(void *exc, int stream) {
@@ -16471,10 +16457,23 @@ void spacebound_exception_print_stack(void *exc, int stream) {
         return;
     }
     FILE *out = println_file(stream);
-    void *seen[32];
-    int nseen = 0;
-    print_throwable_file(out, exc, "", seen, &nseen);
+    print_throwable(out, exc);
     fflush(out);
+}
+
+void *spacebound_exception_stack_text(void *exc) {
+    char *text = NULL;
+    size_t size = 0;
+    FILE *out = open_memstream(&text, &size);
+    if (!out) {
+        spacebound_throw_builtin("java/lang/OutOfMemoryError", NULL);
+        return NULL;
+    }
+    print_throwable(out, exc);
+    fclose(out);
+    void *result = spacebound_new_string(text, size > 0 ? (int)size - 1 : 0);
+    free(text);
+    return result;
 }
 
 static int string_unit_len(string_t *s) {
@@ -21243,6 +21242,13 @@ void *spacebound_property_of_image(void *key) {
         return spacebound_new_string("runtime", 7);
     }
     return spacebound_system_get_property0(key);
+}
+
+// What a URLClassLoader finds in its files.
+void *spacebound_loader_no_file(void *action, void *context) {
+    (void)action;
+    (void)context;
+    return NULL;
 }
 
 void *spacebound_no_protection_domain(void *type) {
@@ -27932,6 +27938,16 @@ static int decode_narrow(void *text, int least, int most) {
 
 int spacebound_small_int_value(void *box) {
     return spacebound_builtin_int_value(box);
+}
+
+void *spacebound_small_int_text(int value) {
+    char text[12];
+    return spacebound_new_string(text, snprintf(text, sizeof(text), "%d", value));
+}
+
+// `toString` of a number object.
+void *spacebound_box_text(void *box) {
+    return spacebound_object_tostring(box);
 }
 
 void *spacebound_byte_decode(void *text) {

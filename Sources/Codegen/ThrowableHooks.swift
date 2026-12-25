@@ -71,6 +71,7 @@ private func inheritedRuntimeBase(name: String, descriptor: String) -> String? {
     switch (name, descriptor) {
     case ("getSuppressed", "()[Ljava/lang/Throwable;"), ("addSuppressed", "(Ljava/lang/Throwable;)V"),
         ("printStackTrace", "()V"), ("printStackTrace", "(Ljava/io/PrintStream;)V"),
+        ("printStackTrace", "(Ljava/io/PrintWriter;)V"),
         ("initCause", "(Ljava/lang/Throwable;)Ljava/lang/Throwable;"),
         ("fillInStackTrace", "()Ljava/lang/Throwable;"):
         return "java/lang/Throwable"

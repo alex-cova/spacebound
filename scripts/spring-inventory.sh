@@ -3,11 +3,12 @@
 # keeps one from building.
 # Usage: scripts/spring-inventory.sh <directory with the jars> [build flags...]
 # The jars: spring-core, -beans, -context, -aop and -expression, plus
-# commons-logging and jspecify. docs/spring.md lists the measured versions.
+# commons-logging and jspecify. studio.Studio also needs aspectjweaver, and is
+# skipped without it. docs/spring.md lists the measured versions.
 # PROGRAMS picks main classes. Exits with 1 if one prints something else than on
 # the JVM. Not in scripts/ci.sh, because the jars are not in the repository.
 set -euo pipefail
-[ $# -ge 1 ] || { sed -n '2,8s/^# //p' "$0"; exit 2; }
+[ $# -ge 1 ] || { sed -n '2,9s/^# //p' "$0"; exit 2; }
 JARS=$(cd "$1" && pwd); shift
 cd "$(dirname "$0")/.."
 
@@ -16,7 +17,10 @@ OUT=/tmp/spacebound-spring-inventory
 rm -rf "$OUT"; mkdir -p "$OUT"
 CP=$(printf '%s:' "$JARS"/*.jar)
 fail=0
-for main in ${PROGRAMS:-DiProbe shop.Shop cafe.Cafe bakery.Bakery gym.Gym lab.Lab}; do
+for main in ${PROGRAMS:-DiProbe shop.Shop cafe.Cafe bakery.Bakery gym.Gym lab.Lab studio.Studio}; do
+  if [ "$main" = studio.Studio ] && ! compgen -G "$JARS/aspectjweaver-*.jar" >/dev/null; then
+    echo "skip $main: no aspectjweaver jar"; continue
+  fi
   dir=$OUT/$main; mkdir -p "$dir/classes"
   source=${main//.//}
   javac -parameters --release 17 -cp "$CP" -d "$dir/classes" "fixtures/spring/probe/$source.java"
@@ -27,7 +31,7 @@ for main in ${PROGRAMS:-DiProbe shop.Shop cafe.Cafe bakery.Bakery gym.Gym lab.La
 
   # These need subclasses that Spring makes.
   options=()
-  case "$main" in bakery.Bakery | lab.Lab) options=(--spring-classes) ;; esac
+  case "$main" in bakery.Bakery | lab.Lab | studio.Studio) options=(--spring-classes) ;; esac
   if "$SPACEBOUND" build -o "$dir/program" --main-class "$main" --missing-classes=runtime --reflection=app ${options[@]+"${options[@]}"} "$@" \
     "$dir/classes" "$JARS"/*.jar >"$dir/build.log" 2>&1; then
     status=0; "$dir/program" >"$dir/native.out" 2>"$dir/native.err" || status=$?
