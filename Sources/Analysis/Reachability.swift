@@ -25,6 +25,10 @@ public struct ReachabilityResult: Sendable {
     public var deadInvokes: Set<DeadInvoke> = []
     /// Whether the code looks for files next to its classes.
     public var findsResources = false
+    /// Classes whose constructors `keepsNamedConstructors` kept.
+    public var namedClasses: Set<String> = []
+    /// Whether the code asks for generic signatures.
+    public var readsGenerics = false
 }
 
 /// A recorded virtual/interface call site needing override checks.
@@ -91,7 +95,8 @@ public func computeReachability(
     skipBody: ((MethodRef, MethodInfo) -> Bool)? = nil,
     deadInvokes: Set<DeadInvoke> = [],
     loadClass: ClassLoadHook? = nil,
-    externalOwnerSites: Bool = true
+    externalOwnerSites: Bool = true,
+    keepsNamedConstructors: Bool = false
 ) -> ReachabilityResult {
     var result = ReachabilityResult()
     result.deadInvokes = deadInvokes
@@ -114,6 +119,34 @@ public func computeReachability(
     /// class named `package-info`.
     var usesPackages = false
 
+    /// Whether the program reads annotations. `annotated` has the classes
+    /// whose annotations are still to be followed.
+    var readsAnnotations = false
+    var annotated: [String] = []
+
+    /// Whether the program asks for the member classes of a class.
+    var readsMemberClasses = false
+
+    func noteMemberClasses(of name: String) {
+        guard !isPlatformClassName(name) else { return }
+        for member in hierarchy.classes[name]?.memberClasses ?? [] { noteClass(member) }
+    }
+
+    /// Keep the annotation types and the values of a class's annotations.
+    func noteAnnotations(of name: String) {
+        guard !isPlatformClassName(name), let classFile = hierarchy.classes[name] else { return }
+        let names = AnnotationReflection.names(in: classFile)
+        func present(_ names: Set<String>) -> [String] {
+            names.sorted().filter { ensureLoaded($0); return hierarchy.isLoaded($0) }
+        }
+        for type in present(names.types) { noteClass(type) }
+        for type in present(names.enums) { noteInitialized(type) }
+        for type in present(names.classes) {
+            noteClass(type)
+            keepConstructors(of: type)
+        }
+    }
+
     func notePackage(of name: String) {
         guard let slash = name.lastIndex(of: "/"), !name.hasSuffix("/package-info") else { return }
         noteClass(name[...slash] + "package-info")
@@ -124,6 +157,8 @@ public func computeReachability(
         if hierarchy.isLoaded(name) {
             if result.classes.insert(name).inserted {
                 if usesPackages { notePackage(of: name) }
+                if readsAnnotations { annotated.append(name) }
+                if readsMemberClasses { noteMemberClasses(of: name) }
                 // Register for override matching, and keep the superinterface
                 // chain loaded. Codegen resolves NavigableMap.clear by walking
                 // SortedMap, SequencedMap, and Map. A missing middle class
@@ -347,20 +382,63 @@ public func computeReachability(
             usesPackages = true
             for name in result.classes { notePackage(of: name) }
         }
+        if owner == "java/lang/Class", name == "getDeclaredClasses", !readsMemberClasses {
+            readsMemberClasses = true
+            for name in result.classes { noteMemberClasses(of: name) }
+        }
+        if AnnotationReflection.reads(owner: owner, name: name), !readsAnnotations {
+            readsAnnotations = true
+            annotated = Array(result.classes)
+        }
+        if caller != nil, GenericReflection.reads(owner: owner, name: name), !result.readsGenerics {
+            result.readsGenerics = true
+            for ref in GenericReflection.methods { noteCall(ref) }
+        }
         let edges = runtimeHookEdges(caller: caller, owner: owner, name: name, descriptor: descriptor)
         for site in edges.sites where externalOwnerSites || hierarchy.isLoaded(site.receiverRoot) {
             recordSite(site)
         }
-        for ref in edges.calls {
-            ensureLoaded(ref.className)
-            guard case .found(let definingClass, let method) = hierarchy.method(
-                in: ref.className, name: ref.name, descriptor: ref.descriptor, kind: .special),
-                method.code != nil
-            else { continue }
-            if ref.name == "<init>" { noteInitialized(ref.className) }
-            enqueue(MethodRef(
-                className: definingClass, name: ref.name, descriptor: ref.descriptor))
+        for ref in edges.calls { noteCall(ref) }
+    }
+
+    /// A static field can be a constant of an interface that a superclass
+    /// implements, or that one of those extends.
+    func noteConstantOwner(of field: MemberTarget) {
+        var names = [field.owner]
+        var next = 0
+        while next < names.count {
+            ensureLoaded(names[next])
+            guard let file = hierarchy.classes[names[next]] else { return }
+            if file.fields.contains(where: { $0.name == field.name && $0.descriptor == field.descriptor }) {
+                if next > 0 { noteInitialized(names[next]) }
+                return
+            }
+            next += 1
+            names += (file.interfaces + [file.superClass].compactMap { $0 }).filter { !names.contains($0) }
         }
+    }
+
+    /// A framework makes objects of the classes it names.
+    func keepConstructors(of name: String) {
+        guard keepsNamedConstructors, !isPlatformClassName(name) else { return }
+        ensureLoaded(name)
+        guard let classFile = hierarchy.classes[name], classFile.accessFlags & 0x0600 == 0,
+            result.namedClasses.insert(name).inserted
+        else { return }
+        for method in classFile.methods where method.name == "<init>" {
+            noteCall(MethodRef(className: name, name: method.name, descriptor: method.descriptor))
+        }
+    }
+
+    /// A call of a method with a body.
+    func noteCall(_ ref: MethodRef) {
+        ensureLoaded(ref.className)
+        guard case .found(let definingClass, let method) = hierarchy.method(
+            in: ref.className, name: ref.name, descriptor: ref.descriptor, kind: .special),
+            method.code != nil
+        else { return }
+        if ref.name == "<init>" { noteInitialized(ref.className) }
+        enqueue(MethodRef(className: definingClass, name: ref.name, descriptor: ref.descriptor))
     }
 
     func scan(_ ref: MethodRef) {
@@ -461,6 +539,7 @@ public func computeReachability(
                     classFile: classFile, index: index, source: ref.className)
                 {
                     noteInitialized(field.owner)
+                    noteConstantOwner(of: field)
                 }
             case (.getfield, .constantPool(let index)),
                 (.putfield, .constantPool(let index)):
@@ -497,6 +576,7 @@ public func computeReachability(
                     if let name = try? classFile.pool.utf8(at: nameIndex, source: ref.className) {
                         noteClass(name)
                         noteEnumToken(name)
+                        keepConstructors(of: name)
                     }
                 case .methodHandle(let kind, let refIndex):
                     recordHandle(
@@ -550,10 +630,15 @@ public func computeReachability(
         noteInitialized(entry.className)
         enqueue(entry)
     }
-    while let next = queue.popLast() {
-        scan(next)
+    while true {
+        if let next = queue.popLast() {
+            scan(next)
+        } else if let next = annotated.popLast() {
+            noteAnnotations(of: next)
+        } else {
+            return result
+        }
     }
-    return result
 }
 
 /// Whether a static call initializes its owner. Admitted JDK initializers
@@ -642,12 +727,6 @@ public func madeObject(caller: String, owner: String, name: String) -> MadeObjec
         return MadeObject(
             method: MethodRef(className: "sun/util/calendar/JulianCalendar", name: "<init>", descriptor: "()V"),
             argument: nil)
-    // There are no resources to find. The others abort.
-    case ("java/lang/ClassLoader", "jdk/internal/loader/BootLoader", "findResources"):
-        return MadeObject(
-            method: MethodRef(
-                className: "java/util/Collections", name: "emptyEnumeration", descriptor: "()Ljava/util/Enumeration;"),
-            argument: nil, check: "spacebound_loader_check_resources")
     case ("java/time/zone/ZoneRulesProvider", "java/util/ServiceLoader", "iterator"):
         return MadeObject(
             method: MethodRef(
@@ -688,6 +767,45 @@ public func madeObject(caller: String, owner: String, name: String) -> MadeObjec
     }
 }
 
+/// Calls that look for a file of the inputs. The boot loader answers for all
+/// of them.
+public enum ResourceLookup: Sendable {
+    case url, allURLs, classURL, classStream
+
+    public init?(caller: String, owner: String, name: String) {
+        switch (caller, owner, name) {
+        // Finds the JDK's own file; see `madeObject`.
+        case ("java/util/Currency$1", _, _): return nil
+        case ("java/lang/ClassLoader", "jdk/internal/loader/BootLoader", "findResource"): self = .url
+        case ("java/lang/ClassLoader", "jdk/internal/loader/BootLoader", "findResources"): self = .allURLs
+        case (_, "java/lang/Class", "getResource"): self = .classURL
+        case (_, "java/lang/Class", "getResourceAsStream"): self = .classStream
+        default: return nil
+        }
+    }
+
+    public static let urlConstructor = MethodRef(
+        className: "java/net/URL", name: "<init>", descriptor: "(Ljava/lang/String;)V")
+    public static let streamConstructor = MethodRef(
+        className: "java/io/FileInputStream", name: "<init>", descriptor: "(Ljava/lang/String;)V")
+    public static let listConstructor = MethodRef(className: "java/util/Vector", name: "<init>", descriptor: "()V")
+    public static let listSize = MethodRef(className: "java/util/Vector", name: "size", descriptor: "()I")
+    public static let listAdd = MethodRef(
+        className: "java/util/Vector", name: "addElement", descriptor: "(Ljava/lang/Object;)V")
+    public static let listElements = MethodRef(
+        className: "java/util/Vector", name: "elements", descriptor: "()Ljava/util/Enumeration;")
+
+    /// The methods of the JDK that the call runs.
+    var calls: [MethodRef] {
+        switch self {
+        case .url, .classURL: return [Self.urlConstructor]
+        case .classStream: return [Self.streamConstructor]
+        case .allURLs:
+            return [Self.urlConstructor, Self.listConstructor, Self.listSize, Self.listAdd, Self.listElements]
+        }
+    }
+}
+
 private func runtimeHookEdges(caller: String?, owner: String, name: String, descriptor: String) -> HookEdges {
     var edges = HookEdges()
     // The runtime reads a CharSequence that a class defines as its text.
@@ -698,6 +816,7 @@ private func runtimeHookEdges(caller: String?, owner: String, name: String, desc
         edges.interface("java/util/Spliterator", "tryAdvance", "(Ljava/util/function/Consumer;)Z")
     }
     if let caller, let made = madeObject(caller: caller, owner: owner, name: name) { edges.calls.append(made.method) }
+    if let caller, let lookup = ResourceLookup(caller: caller, owner: owner, name: name) { edges.calls += lookup.calls }
     switch (owner, name) {
     case ("java/lang/ref/ReferenceQueue", "poll"), ("java/lang/ref/ReferenceQueue", "remove"),
         ("java/lang/ref/Reference", "isEnqueued"):

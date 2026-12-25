@@ -122,12 +122,14 @@ public struct CodegenContext: Sendable {
     public let hierarchy: ClassHierarchy
     public let clinits: Set<String>
     public let targetTriple: String
-    /// Global vtable numbering: sorted (name, descriptor) of every
-    /// non-static, non-private instance method in loaded code.
+    /// The sorted (name, descriptor) of every non-static, non-private
+    /// instance method in loaded code.
     public let vtableSlots: [(name: String, descriptor: String)]
     /// `name\ndescriptor` → slot. Built once so virtual calls do not scan
     /// the slot table linearly (a full JDK probe would otherwise be quadratic).
     let vtableIndex: [String: Int]
+    /// Whether signatures that no class has both of share a number.
+    let sharesVtableNumbers: Bool
     /// Classes implemented by precompiled archives. Direct calls to their
     /// methods resolve to archive symbols; their bodies are never compiled
     /// here, so `code == nil` is expected, not missing.
@@ -152,9 +154,9 @@ public struct CodegenContext: Sendable {
     /// fail fast on unreached members skip these: reached members still hit
     /// the method-level diagnostics.
     public let admittedClasses: Set<String>
-    /// Full reflection mode: emit per-class member accessors and keep
-    /// reflectively reachable bodies. Minimal mode leaves images unchanged.
-    public let fullReflection: Bool
+    /// Whether reflection reaches the members of a class: emit accessors for
+    /// them. Minimal mode has none, and leaves images unchanged.
+    public let isReflected: @Sendable (String) -> Bool
     /// Classes nothing provides, when the build lowers them to run-time errors.
     public let missingClasses: MissingClasses
     /// Contents of the `jdkDataFiles` that classes of this build read, by path.
@@ -163,13 +165,14 @@ public struct CodegenContext: Sendable {
     public init(
         hierarchy: ClassHierarchy, clinits: Set<String>, targetTriple: String,
         vtableSlots: [(name: String, descriptor: String)] = [],
+        sharedVtableNumbers: [String: Int]? = nil,
         libs: Set<String> = [],
         deadInvokes: Set<DeadInvoke> = [],
         enumClasses: Set<String> = [],
         compiledMethods: Set<MethodRef>? = nil,
         assertionsAsDisabled: Set<String> = [],
         admittedClasses: Set<String> = [],
-        fullReflection: Bool = false,
+        isReflected: @escaping @Sendable (String) -> Bool = { _ in false },
         missingClasses: MissingClasses = .none,
         jdkData: [String: [UInt8]] = [:]
     ) {
@@ -183,19 +186,24 @@ public struct CodegenContext: Sendable {
         self.compiledMethods = compiledMethods
         self.assertionsAsDisabled = assertionsAsDisabled
         self.admittedClasses = admittedClasses
-        self.fullReflection = fullReflection
-        var index: [String: Int] = [:]
-        index.reserveCapacity(vtableSlots.count)
-        for (i, slot) in vtableSlots.enumerated() {
-            index["\(slot.name)\n\(slot.descriptor)"] = i
+        self.isReflected = isReflected
+        sharesVtableNumbers = sharedVtableNumbers != nil
+        if let sharedVtableNumbers {
+            self.vtableIndex = sharedVtableNumbers
+        } else {
+            var index: [String: Int] = [:]
+            index.reserveCapacity(vtableSlots.count)
+            for (i, slot) in vtableSlots.enumerated() {
+                index["\(slot.name)\n\(slot.descriptor)"] = i
+            }
+            self.vtableIndex = index
         }
-        self.vtableIndex = index
         self.libs = libs
         self.deadInvokes = deadInvokes
     }
 }
 
-func vtableIndex(of name: String, descriptor: String, in context: CodegenContext) -> Int? {
+public func vtableIndex(of name: String, descriptor: String, in context: CodegenContext) -> Int? {
     context.vtableIndex["\(name)\n\(descriptor)"]
 }
 
@@ -1078,6 +1086,9 @@ struct ModuleGen {
         emit("declare void @spacebound_register_direct_interfaces(ptr, ptr, i32)")
         emit("declare void @spacebound_register_self_comparable(ptr)")
         emit("declare void @spacebound_register_generic_class(ptr)")
+        emit("declare void @spacebound_register_class_signature(ptr, ptr)")
+        emit("declare void @spacebound_register_nesting(ptr, ptr, i32, ptr, ptr)")
+        emit("declare void @spacebound_register_member_classes(ptr, ptr)")
         emit("declare ptr @spacebound_bean_return_type(ptr, ptr)")
         emit("declare ptr @spacebound_bean_parameter_types(ptr, ptr)")
         emit("declare ptr @spacebound_comparable_class_for(ptr)")
@@ -1095,6 +1106,8 @@ struct ModuleGen {
         emit("declare void @spacebound_reflect_register(ptr, ptr, i32, ptr, i32, ptr, i32, ptr, ptr, ptr, ptr, i32, ptr, ptr, i32)")
         emit("declare ptr @spacebound_class_get_annotation(ptr, ptr)")
         emit("declare ptr @spacebound_class_get_annotations(ptr)")
+        emit("declare ptr @spacebound_class_get_declared_annotation(ptr, ptr)")
+        emit("declare ptr @spacebound_class_get_declared_annotations(ptr)")
         emit("declare i32 @spacebound_class_is_annotation_present(ptr, ptr)")
         emit("declare ptr @spacebound_method_get_annotation(ptr, ptr)")
         emit("declare ptr @spacebound_method_get_annotations(ptr)")
@@ -1482,21 +1495,15 @@ struct ModuleGen {
     /// Class metadata global, vtable, and super references.
     mutating func emitMetaGlobals(fieldGlobals: inout [String: String]) {
         let cls = classFile.thisClass
-        // Vtable entries: most-specific implementation per global slot.
-        var entries: [String] = []
-        for (name, descriptor) in context.vtableSlots {
-            if let impl = vtableImpl(name: name, descriptor: descriptor) {
-                entries.append("ptr \(impl)")
-            } else if let def = throwableDefault(
-                of: cls, name: name, descriptor: descriptor, hierarchy: context.hierarchy)
-            {
-                entries.append("ptr @\(def)")
-            } else if let def = vtableDefault(name: name, descriptor: descriptor) {
-                // Runtime defaults are declared once in every module already.
-                entries.append("ptr \(mangledReference(to: def))")
-            } else {
-                entries.append("ptr @spacebound_trap_abstract")
-            }
+        let context = context
+        // Vtable entries: most-specific implementation per signature.
+        let entries = context.vtableEntries(
+            signatures: dispatchedSignatures(of: cls, hierarchy: context.hierarchy)
+        ) { name, descriptor in
+            if let impl = vtableImpl(name: name, descriptor: descriptor) { return impl }
+            // Runtime defaults are declared once in every module already.
+            return (throwableDefault(of: cls, name: name, descriptor: descriptor, hierarchy: context.hierarchy)
+                ?? vtableDefault(name: name, descriptor: descriptor)).map(mangledReference(to:))
         }
         emit("@\(mangleVtable(className: cls)) = constant [\(entries.count) x ptr] [\(entries.joined(separator: ", "))]")
         // Class name constant.
@@ -1633,36 +1640,10 @@ struct ModuleGen {
     /// An unloaded name came from an `interfaces` entry or an unloaded
     /// superclass; both are valid checkcast targets. `java/lang/Object`
     /// is the superclass walk.
-    /// Effective modifiers for `Class.getModifiers`: a nested (member,
-    /// local, or anonymous) class reports its own InnerClasses entry's
-    /// access flags, not the top-level access flags. The entry usually
-    /// lives in the outer class's attribute, so search every loaded
-    /// classfile deterministically; without an entry the top-level
-    /// flags stand.
+    /// Modifiers for `Class.getModifiers`: a class inside another one has them
+    /// in its own entry of the InnerClasses attribute.
     func effectiveClassModifiers() -> Int {
-        let top = Int(classFile.accessFlags)
-        let thisClass = classFile.thisClass
-        for name in context.hierarchy.classes.keys.sorted() {
-            guard let file = context.hierarchy.classes[name],
-                let attr = file.attributes.first(where: { $0.name == "InnerClasses" })
-            else { continue }
-            let bytes = [UInt8](attr.data)
-            guard bytes.count >= 2 else { continue }
-            let count = Int(bytes[0]) << 8 | Int(bytes[1])
-            var off = 2
-            for _ in 0..<count {
-                guard off + 8 <= bytes.count else { break }
-                let innerIdx = Int(bytes[off]) << 8 | Int(bytes[off + 1])
-                let flags = Int(bytes[off + 6]) << 8 | Int(bytes[off + 7])
-                off += 8
-                guard innerIdx != 0,
-                    let innerName = try? file.pool.className(at: innerIdx, source: name),
-                    innerName == thisClass
-                else { continue }
-                return flags
-            }
-        }
-        return top
+        Int(classFile.nesting?.accessFlags ?? classFile.accessFlags)
     }
 
     func implementedInterfaceNames() -> [String] {
@@ -1704,21 +1685,16 @@ struct ModuleGen {
                 emit(declare)
             }
         }
+        let context = context
         for lam in lambdas {
             let vtable = mangleVtable(className: lam.className)
-            var entries: [String] = []
-            for (name, descriptor) in context.vtableSlots {
-                if name == lam.samName && descriptor == lam.samDescriptor {
-                    entries.append("ptr @\(lam.trampoline)")
-                } else if let impl = lambdaDefaultImpl(
-                    interfaceName: lam.interfaceName, name: name, descriptor: descriptor)
-                {
-                    entries.append("ptr \(impl)")
-                } else if let def = vtableDefault(name: name, descriptor: descriptor) {
-                    entries.append("ptr @\(def)")
-                } else {
-                    entries.append("ptr @spacebound_trap_abstract")
-                }
+            let entries = context.vtableEntries(
+                signatures: [(lam.samName, lam.samDescriptor)]
+                    + dispatchedSignatures(of: lam.interfaceName, hierarchy: context.hierarchy)
+            ) { name, descriptor in
+                if name == lam.samName && descriptor == lam.samDescriptor { return "@\(lam.trampoline)" }
+                return lambdaDefaultImpl(interfaceName: lam.interfaceName, name: name, descriptor: descriptor)
+                    ?? vtableDefault(name: name, descriptor: descriptor).map(mangledReference(to:))
             }
             let vtableRef: String
             if entries.isEmpty {
@@ -1895,6 +1871,24 @@ struct ModuleGen {
         }
         if implementsComparableOfItself(classFile) {
             emit("  call void @spacebound_register_self_comparable(ptr @\(meta))")
+        }
+        if let nesting = classFile.nesting, let enclosing = nesting.enclosingClass {
+            func text(_ value: String?) -> String {
+                guard let value else { return "ptr null" }
+                let (label, length) = stringConstant(value, prefix: ".nest")
+                return "ptr \(constPtr(label, length))"
+            }
+            emit(
+                "  call void @spacebound_register_nesting(ptr @\(meta), \(text(enclosing)), i32 \(nesting.kind.rawValue), \(text(nesting.method?.name)), \(text(nesting.method?.descriptor)))")
+        }
+        let members = classFile.memberClasses
+        if !members.isEmpty {
+            let (label, length) = stringConstant(members.map { "\($0);" }.joined(), prefix: ".members")
+            emit("  call void @spacebound_register_member_classes(ptr @\(meta), ptr \(constPtr(label, length)))")
+        }
+        if context.hierarchy.isLoaded(GenericReflection.repository), let signature = classSignature(classFile) {
+            let (label, length) = stringConstant(signature, prefix: ".sig")
+            emit("  call void @spacebound_register_class_signature(ptr @\(meta), ptr \(constPtr(label, length)))")
         }
         if context.hierarchy.isLoaded("java/beans/FeatureDescriptor"), declaresTypeParameters(classFile) {
             emit("  call void @spacebound_register_generic_class(ptr @\(meta))")
@@ -3846,6 +3840,20 @@ struct MethodEmitter {
             emitPendingCheck(at: insn.offset)
             return
         }
+        // Every Boolean is one of the runtime's, also when the class is loaded.
+        if isStatic, insn.opcode == .getstatic, owner == "java/lang/Boolean",
+            descriptor == "Ljava/lang/Boolean;",
+            fieldName == "TRUE" || fieldName == "FALSE"
+        {
+            let (nLabel, nLen) = stringConstant(fieldName, prefix: ".boolf")
+            let r = fresh("%bc")
+            emit(
+                "  \(r) = call ptr @spacebound_boolean_constant(ptr \(constPtr(nLabel, nLen)))"
+            )
+            pushPtr(r, depth: &depth)
+            emitPendingCheck(at: insn.offset)
+            return
+        }
         let resolved = context.hierarchy.field(
             in: owner, name: fieldName, descriptor: descriptor, isStatic: isStatic)
         let definingClass: String
@@ -3925,19 +3933,6 @@ struct MethodEmitter {
                     emit("  store i64 \(e), ptr \(slot(depth))")
                 }
                 depth += 1
-                emitPendingCheck(at: insn.offset)
-                return
-            }
-            if isStatic, insn.opcode == .getstatic, owner == "java/lang/Boolean",
-                descriptor == "Ljava/lang/Boolean;",
-                fieldName == "TRUE" || fieldName == "FALSE"
-            {
-                let (nLabel, nLen) = stringConstant(fieldName, prefix: ".boolf")
-                let r = fresh("%bc")
-                emit(
-                    "  \(r) = call ptr @spacebound_boolean_constant(ptr \(constPtr(nLabel, nLen)))"
-                )
-                pushPtr(r, depth: &depth)
                 emitPendingCheck(at: insn.offset)
                 return
             }
@@ -4803,6 +4798,10 @@ struct MethodEmitter {
         }
         if name == "<init>", isIgnoredObject(caller: classFile.thisClass, name: owner) {
             for _ in 0...parsed.parameters.count { _ = try popSlot(depth: &depth) }
+            return
+        }
+        if let lookup = ResourceLookup(caller: classFile.thisClass, owner: owner, name: name) {
+            try emitResourceLookup(lookup, isStatic: isStatic, depth: &depth, offset: insn.offset)
             return
         }
         if let made = madeObject(caller: classFile.thisClass, owner: owner, name: name) {
@@ -8521,7 +8520,7 @@ struct MethodEmitter {
         // Constructor and Executable have their own hooks; routing them here
         // would answer with the member object's class instead.
         if insn.opcode != .invokestatic, name == "getDeclaringClass",
-            descriptor == "()Ljava/lang/Class;", !owner.hasPrefix("java/lang/reflect/") {
+            descriptor == "()Ljava/lang/Class;", !owner.hasPrefix("java/lang/reflect/"), owner != "java/lang/Class" {
             let recv = try popReceiverNonNull(depth: &depth, offset: insn.offset)
             let r = fresh("%edc")
             emit("  \(r) = call ptr @spacebound_enum_declaring_class(ptr \(recv))")
@@ -8756,13 +8755,12 @@ struct MethodEmitter {
             emitPendingCheck(at: insn.offset)
             return
         }
-        // No @Inherited split: same query as getAnnotation.
         if insn.opcode != .invokestatic, owner == "java/lang/Class", name == "getDeclaredAnnotation",
             descriptor == "(Ljava/lang/Class;)Ljava/lang/annotation/Annotation;" {
             let tok = try popRefSlot(depth: &depth)
             let recv = try popReceiverNonNull(depth: &depth, offset: insn.offset)
             let r = fresh("%gda")
-            emit("  \(r) = call ptr @spacebound_class_get_annotation(ptr \(recv), ptr \(tok))")
+            emit("  \(r) = call ptr @spacebound_class_get_declared_annotation(ptr \(recv), ptr \(tok))")
             pushPtr(r, depth: &depth)
             emitPendingCheck(at: insn.offset)
             return
@@ -8782,13 +8780,9 @@ struct MethodEmitter {
         if insn.opcode != .invokestatic, owner == "java/lang/Class" {
             let trapped: String?
             switch (name, descriptor) {
-            case ("getEnclosingClass", "()Ljava/lang/Class;"),
-                ("getDeclaredClasses", "()[Ljava/lang/Class;"),
-                ("getProtectionDomain", "()Ljava/security/ProtectionDomain;"),
+            case ("getProtectionDomain", "()Ljava/security/ProtectionDomain;"),
                 ("newInstance", "()Ljava/lang/Object;"),
-                ("getGenericSuperclass", "()Ljava/lang/reflect/Type;"),
                 ("toGenericString", "()Ljava/lang/String;"),
-                ("isAnonymousClass", "()Z"), ("isMemberClass", "()Z"),
                 ("isSealed", "()Z"):
                 trapped = "java/lang/Class.\(name)"
             default:
@@ -8797,9 +8791,7 @@ struct MethodEmitter {
             if let trapped {
                 switch descriptor {
                 case "()Z", "()I", "()Ljava/lang/String;",
-                    "()Ljava/lang/Class;", "()Ljava/security/ProtectionDomain;",
-                    "()[Ljava/lang/Class;",
-                    "()Ljava/lang/reflect/Type;":
+                    "()Ljava/lang/Class;", "()Ljava/security/ProtectionDomain;":
                     _ = try popReceiverNonNull(depth: &depth, offset: insn.offset)
                 // Charsets other than the common six are found by a class name
                 // put together at run time.
@@ -8890,9 +8882,22 @@ struct MethodEmitter {
         }
         if insn.opcode != .invokestatic, owner == "java/lang/Class", name == "getGenericInterfaces",
             descriptor == "()[Ljava/lang/reflect/Type;" {
-            _ = try popReceiverNonNull(depth: &depth, offset: insn.offset)
-            emitUnimplementedJDKTrap(
-                "java/lang/Class.getGenericInterfaces", depth: &depth, offset: insn.offset)
+            let cls = try popReceiverNonNull(depth: &depth, offset: insn.offset)
+            let types = fresh("%cgi")
+            declares.insert("declare ptr @spacebound_class_generic_interfaces(ptr)")
+            emit("  \(types) = call ptr @spacebound_class_generic_interfaces(ptr \(cls))")
+            pushPtr(types, depth: &depth)
+            emitPendingCheck(at: insn.offset)
+            return
+        }
+        if insn.opcode != .invokestatic, owner == "java/lang/Class", name == "getGenericSuperclass",
+            descriptor == "()Ljava/lang/reflect/Type;" {
+            let cls = try popReceiverNonNull(depth: &depth, offset: insn.offset)
+            let type = fresh("%cgs")
+            declares.insert("declare ptr @spacebound_class_generic_superclass(ptr)")
+            emit("  \(type) = call ptr @spacebound_class_generic_superclass(ptr \(cls))")
+            pushPtr(type, depth: &depth)
+            emitPendingCheck(at: insn.offset)
             return
         }
         if insn.opcode != .invokestatic, owner == "jdk/internal/misc/Unsafe", name == "isBigEndian",
@@ -9123,15 +9128,6 @@ struct MethodEmitter {
             emitPendingCheck(at: insn.offset)
             return
         }
-        if insn.opcode != .invokestatic, owner == "java/lang/reflect/Method", name == "getTypeParameters",
-            descriptor == "()[Ljava/lang/reflect/TypeVariable;" {
-            // Generic signatures need the Signature attribute, out of subset.
-            // Reaching it at run time aborts loudly instead of miscompiling.
-            _ = try popReceiverNonNull(depth: &depth, offset: insn.offset)
-            emitUnimplementedJDKTrap(
-                "java/lang/reflect/Method.getTypeParameters", depth: &depth, offset: insn.offset)
-            return
-        }
         if insn.opcode != .invokestatic, owner == "java/lang/reflect/Method", name == "getParameterCount",
             descriptor == "()I" {
             let m = try popReceiverNonNull(depth: &depth, offset: insn.offset)
@@ -9188,7 +9184,6 @@ struct MethodEmitter {
             emitPendingCheck(at: insn.offset)
             return
         }
-        // No @Inherited split: same query as getAnnotation.
         if insn.opcode != .invokestatic, owner == "java/lang/reflect/Method",
             name == "getDeclaredAnnotation",
             descriptor == "(Ljava/lang/Class;)Ljava/lang/annotation/Annotation;" {
@@ -9215,15 +9210,14 @@ struct MethodEmitter {
             }
             let trapped: String?
             switch (name, descriptor) {
-            case ("getDefaultValue", "()Ljava/lang/Object;"),
-                ("toGenericString", "()Ljava/lang/String;"):
+            case ("toGenericString", "()Ljava/lang/String;"):
                 trapped = "java/lang/reflect/Method.\(name)"
             default:
                 trapped = nil
             }
             if let trapped {
                 switch descriptor {
-                case "()Ljava/lang/Object;", "()Ljava/lang/String;":
+                case "()Ljava/lang/String;":
                     _ = try popReceiverNonNull(depth: &depth, offset: insn.offset)
                 default:
                     throw fail("internal error: unhandled Method trap \(name)\(descriptor)")
@@ -9318,7 +9312,7 @@ struct MethodEmitter {
             return
         }
         // Annotation queries (RUNTIME retention only; anything else stays
-        // invisible). Without @Inherited there is no declared/all split.
+        // invisible).
         if insn.opcode != .invokestatic,
             (owner == "java/lang/Class" || owner == "java/lang/reflect/Method"
                 || owner == "java/lang/reflect/Constructor" || owner == "java/lang/reflect/Field"),
@@ -9347,7 +9341,9 @@ struct MethodEmitter {
         {
             let fn: String
             switch owner {
-            case "java/lang/Class": fn = "spacebound_class_get_annotations"
+            case "java/lang/Class":
+                fn = name == "getAnnotations"
+                    ? "spacebound_class_get_annotations" : "spacebound_class_get_declared_annotations"
             case "java/lang/reflect/Method": fn = "spacebound_method_get_annotations"
             case "java/lang/reflect/Constructor": fn = "spacebound_ctor_get_annotations"
             default: fn = "spacebound_field_get_annotations"
@@ -12851,10 +12847,10 @@ extension ModuleGen {
         ]
     }
 
-    /// Whether this module needs generated field accessors: full
-    /// reflection mode on a class that declares fields.
+    /// Whether this module needs generated field accessors: a
+    /// reflected class that declares fields.
     var reflectAccessorsNeeded: Bool {
-        context.fullReflection && !classFile.fields.isEmpty
+        context.isReflected(classFile.thisClass) && !classFile.fields.isEmpty
     }
 
     /// Symbol names of the generated field accessors, when needed.
@@ -12863,10 +12859,10 @@ extension ModuleGen {
         return ("sb_\(stem)___rget", "sb_\(stem)___rset")
     }
 
-    /// Whether this module needs generated invocation helpers: full
-    /// reflection mode on a class with callable methods or ctors.
+    /// Whether this module needs generated invocation helpers: a
+    /// reflected class with callable methods or ctors.
     var reflectInvokeNeeded: Bool {
-        guard context.fullReflection else { return false }
+        guard context.isReflected(classFile.thisClass) else { return false }
         return classFile.methods.contains(where: { $0.name != "<clinit>" })
     }
 
@@ -13776,6 +13772,17 @@ extension ModuleGen {
                     descriptor: descriptor, annotation: entry.annotation))
             }
         }
+        // A `D` row is a member of an annotation type, with its default value.
+        if classFile.accessFlags & 0x2000 != 0 {
+            for method in classFile.methods where method.name != "<clinit>" {
+                let value = try? annotationDefault(of: method, pool: classFile.pool, source: source)
+                rows.append(ReflectAnnoRow(
+                    target: UInt8(ascii: "D"), name: method.name, descriptor: method.descriptor,
+                    annotation: RuntimeAnnotation(
+                        type: classFile.thisClass,
+                        members: value.map { [AnnotationMember(name: method.name, value: $0)] } ?? [])))
+            }
+        }
         collect(classFile.attributes, target: UInt8(ascii: "C"), name: nil, descriptor: nil)
         for method in classFile.methods {
             collect(
@@ -13791,6 +13798,23 @@ extension ModuleGen {
             collectTypes(field.attributes, name: field.name, descriptor: field.descriptor)
         }
         return rows
+    }
+
+    /// A value as its tag and then `<number>;` for a primitive, and
+    /// `<length>;<bytes>` for each text it has.
+    private func annotationText(_ value: AnnotationValue) -> [UInt8] {
+        func text(_ string: String) -> [UInt8] { Array("\(string.utf8.count);".utf8) + Array(string.utf8) }
+        switch value {
+        case .primitive(let tag, let bits): return [tag] + Array("\(Int64(bitPattern: bits));".utf8)
+        case .string(let string): return [UInt8(ascii: "s")] + text(string)
+        case .className(let descriptor): return [UInt8(ascii: "c")] + text(descriptor)
+        case .enumConst(let type, let name): return [UInt8(ascii: "e")] + text(type) + text(name)
+        case .nested(let annotation):
+            return [UInt8(ascii: "@")] + text(annotation.type) + Array("\(annotation.members.count);".utf8)
+                + annotation.members.flatMap { text($0.name) + annotationText($0.value) }
+        case .array(let values):
+            return [UInt8(ascii: "[")] + Array("\(values.count);".utf8) + values.flatMap(annotationText)
+        }
     }
 
     private mutating func reflectAnnotationArrayLines(stem: String, rows: [ReflectAnnoRow]) -> [String] {
@@ -13820,10 +13844,12 @@ extension ModuleGen {
                     tag = UInt8(ascii: "e")
                     let (sl, slen) = stringConstant("\(type)|\(name)", prefix: ".rfa\(i)v\(j)")
                     sRef = "ptr \(constPtr(sl, slen))"
-                case .nested:
-                    tag = UInt8(ascii: "@")
-                case .array:
-                    tag = UInt8(ascii: "[")
+                case .nested, .array:
+                    // The runtime reads the text after the tag.
+                    let text = annotationText(member.value)
+                    tag = text[0]
+                    let (sl, slen) = stringConstant(Array(text.dropFirst()), prefix: ".rfa\(i)v\(j)")
+                    sRef = "ptr \(constPtr(sl, slen))"
                 }
                 memberEntries.append(
                     "%sb_reflect_anno_member_t { ptr \(constPtr(nameLabel, nameLen)), i8 \(tag), \(sRef), i64 \(ival) }"

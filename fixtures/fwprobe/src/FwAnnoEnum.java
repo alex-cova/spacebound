@@ -2,7 +2,7 @@ import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.lang.reflect.Method;
 
-/** Enum members are out of the annotation subset: the query throws loudly. */
+/** An annotation with an enum constant. */
 public class FwAnnoEnum {
     public enum Kind {
         FIRST,
@@ -23,11 +23,7 @@ public class FwAnnoEnum {
 
     public static void main(String[] args) throws Exception {
         Method m = Handler.class.getDeclaredMethod("go", String.class);
-        try {
-            Object a = m.getAnnotation(Tagged.class);
-            System.out.println("anno=" + a);
-        } catch (IllegalStateException e) {
-            System.out.println("LOUD:" + e.getMessage());
-        }
+        Tagged a = m.getAnnotation(Tagged.class);
+        System.out.println("anno=" + a + " " + (a.value() == Kind.FIRST));
     }
 }

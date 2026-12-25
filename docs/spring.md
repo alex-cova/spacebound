@@ -1,14 +1,16 @@
 # Spring status
 
-Goal: build and run a program that uses Spring's dependency injection. It builds, starts, and then stops at the first thing the runtime does not have. This page says how far it is, how to measure it, and what the work so far added.
+Goal: build and run a program that uses Spring's dependency injection. A small one does: the probe below prints the same as on the JVM. This page says how to run it, how it got there, and what is not supported.
 
 ## Measuring
 
-The probe is [`fixtures/spring/probe/DiProbe.java`](../fixtures/spring/probe/DiProbe.java): an `AnnotationConfigApplicationContext`, one `@Configuration(proxyBeanMethods = false)` class, and two beans, one injected into the other. On the JVM it prints `Good day, Spring`.
+The probe is [`fixtures/spring/probe/DiProbe.java`](../fixtures/spring/probe/DiProbe.java): an `AnnotationConfigApplicationContext`, one `@Configuration(proxyBeanMethods = false)` class, and two beans, one injected into the other. It prints `Good day, Spring`.
 
 ```sh
 scripts/spring-inventory.sh <directory with the jars>
 ```
+
+The script builds the probe with `--missing-classes=runtime` and `--reflection=app`, runs it, and fails if the output differs from the JVM's.
 
 The jars are not in the repository. The counts below used `spring-core`, `spring-beans`, `spring-context`, `spring-aop` and `spring-expression` 7.0.12, `commons-logging` 1.3.5 and `jspecify` 1.0.1, with JDK 21 on Linux.
 
@@ -69,18 +71,23 @@ Known limits:
 - `BigInteger` works, except for random numbers and prime numbers, which abort. `parallelMultiply` aborts for numbers large enough to be split.
 - `Object.clone` copies objects of compiled classes. It aborts for objects that the runtime implements in C.
 - `Date`, `Calendar`, `TimeZone` and `Currency` are the JDK's own classes. The image holds the JDK's files with the rules of time zones and currencies when it uses them. `Instant.toString`, `DateFormat`, and the Buddhist and Japanese calendars abort. Names of time zones exist for the locales `en`, `en_US` and `en_MX`; other locales abort. Changes to the table of currencies in a file or property are not read.
-- `Locale` has no scripts, extensions or list of available locales, and `forLanguageTag` aborts for a tag with a script, variant or extension.
+- `Locale` has no scripts or extensions, `getAvailableLocales` lists only the locales that numbers can be formatted for, and `forLanguageTag` aborts for a tag with a script, variant or extension.
 - `Pattern` aborts for `CANON_EQ`.
 - `java.home` is a fixed text, because there may be no JDK where the program runs.
 - `main` returning ends the program, also when another thread still runs.
 - A `ClassLoader` that the program defines asks its parent, and `Class.forName` asks the loader it gets. Defining a class from bytes aborts, and so do the methods for packages, assertion status and native libraries, and creating a `URLClassLoader`.
-- Class loaders and `Class.getResource` find no resources. Looking for a file that is in the inputs, a `.class` file or a package aborts and names it; any other name gives null, as on the JVM. The image holds the names of the files next to the classes when the program looks for resources.
+- A program that looks for resources holds the files of all its inputs. Class loaders and `Class.getResource` find them in the order of the inputs. Their URLs start with `file:/spacebound-image/` and the name of the input, for a jar too, where the JVM gives a `jar:` URL. `File`, `Files` and the streams read below that path and cannot write there. The `.class` file of a class that is not in the program, the files of the JDK's own packages and files that name the providers of a service abort. A class loader without a parent finds the same files as the others.
 - `Class.getModule` gives the module of the JDK a class is in, or the unnamed module of the program. `isExported` and `isOpen` answer for code outside the JDK. `ModuleFinder.ofSystem` and the boot layer list the JDK's modules by name only: reading a module's contents aborts.
 - `Class.getPackage` gives the name and the annotations of a package. Its version and vendor abort.
 - `ServiceLoader` finds no providers. When a file in the inputs names one, or the service is a class of the JDK, the lookup aborts.
 - `JarFile`, `HttpURLConnection`, `MethodHandle`, `ObjectInputStream`, `sun.misc.Unsafe` and the classes around them exist by name only, so that code that mentions them builds. Creating or calling one aborts and names the method.
 - `String.format` and `formatted` run the JDK's own `Formatter`, compiled on demand. Dates (`%t`) abort. Numbers are formatted for the locale constants of `java.util.Locale`, Spanish and Brazilian Portuguese; any other locale aborts. A build with `--no-default-jdk` still rejects both methods.
-- `getGenericParameterTypes`, `getGenericReturnType` and `Field.getGenericType` answer for members without a generic signature, and abort for the rest. `Constructor.getParameterAnnotations` of an enum or a local class can have a different length than on the JVM.
+- The JDK's own classes read generic signatures. A type that only a signature names is not in the program, and asking for it aborts. So does asking for the annotations of a type variable. `Class.toGenericString` and `Method.toGenericString` abort.
+- `Class.getEnclosingMethod` and `getEnclosingConstructor` need metadata of the method. `Class.getDeclaredClasses` aborts.
+- A framework makes the objects of a program by reflection, so it needs `--reflection=app` or `--reflection=full`. `app` keeps the classes that annotations name, but not one that only a text names, such as the class name in a properties file.
+- The value of `@Target` or `@Retention` can be read only if the program uses `ElementType` or `RetentionPolicy` itself. An annotation value that names a class outside the program throws `TypeNotPresentException` when it is read.
+- The classes of `org.w3c.dom`, `javax.xml.parsers` and `javax.naming` exist by name only.
+- `Constructor.getParameterAnnotations` of an enum or a local class can have a different length than on the JVM.
 - `getAnnotatedType` and `getAnnotatedReturnType` know the annotations on the whole type, not those on array elements or type arguments. A field or parameter whose class nothing else in the program uses throws `NoClassDefFoundError` when its type is asked for.
 - `Class.getRecordComponents` works, except for the annotations of a component. `Proxy.getProxyClass` aborts, because every proxy has the same class.
 - `MessageFormat`, `DecimalFormat`, `NumberFormat` and `ChoiceFormat` are the JDK's own classes, for the locales that `String.format` knows. Dates in a `MessageFormat`, compact numbers, and the symbol of a currency outside its own country abort.
@@ -94,15 +101,12 @@ Known limits:
 
 ## What is left
 
-The probe builds with `--missing-classes=runtime`: 2,002 modules in about five minutes, and an executable of 458 MB at `-O0` on Linux x86-64. When it runs, it aborts while Spring looks for the file `META-INF/spring.factories`:
+The probe is one configuration class with two beans. On Linux x86-64 at `-O0` it builds in about 90 seconds to an executable of 67 MB, and runs in 0.13 seconds, against 0.4 on the JVM.
 
-```
-spacebound: reached JDK method outside the verified subset: java/lang/ClassLoader.getResource("META-INF/spring.factories")
-```
+It does not cover what larger programs use, and those parts have not been tried:
 
-Known to be next:
+- Component scanning, `@Autowired` fields, scopes, `@Value`, profiles, events and lifecycle callbacks.
+- Classes that Spring makes at run time with its copy of CGLIB, which cannot work in a native image. The probe avoids them with `proxyBeanMethods = false`.
+- Service providers and `Package.getImplementationVersion`.
 
-- Files in the inputs, which class loaders cannot read yet.
-- Generic signatures. Spring asks for the type arguments of classes, fields and methods, and the runtime aborts for them.
-- Classes that Spring makes at run time with its copy of CGLIB. The probe avoids them with `proxyBeanMethods = false`.
-- The size of the executable and the time it takes to build.
+An abort of the runtime prints the calls that led to it, so a program that stops names what is missing.

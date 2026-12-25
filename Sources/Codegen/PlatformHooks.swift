@@ -157,9 +157,11 @@ func isUnimplementedCall(caller: String, owner: String, name: String, descriptor
         return !isIgnoredObject(caller: caller, name: owner)
             && loaderFunction(owner: owner, name: name, descriptor: descriptor) == nil
     case (classLoader, _): return isUnimplementedLoaderCall(caller: caller, owner: owner, name: name)
-    case ("java/util/Locale", "getAvailableLocales"): return true
     // Only between a char buffer and a view of a byte buffer.
     case (scopedMemoryAccess, "copySwapMemory"): return true
+    // Annotations of type variables and their bounds.
+    case ("sun/reflect/annotation/TypeAnnotationParser", _), ("sun/reflect/annotation/AnnotationSupport", _),
+        ("sun/reflect/annotation/AnnotationType", _): return true
     case _ where isUnimplementedFileSystemCall(owner: owner, name: name): return true
     case (formatterOwner, _), (formatSpecifierOwner, _):
         return isUnimplementedFormat(name: name, descriptor: descriptor)

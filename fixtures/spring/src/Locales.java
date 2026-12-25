@@ -1,6 +1,9 @@
+import java.util.Arrays;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 /** Locales that a program makes. */
 @SuppressWarnings("deprecation")
@@ -52,6 +55,21 @@ public class Locales {
                 new Locale("", "DE").toLanguageTag()
                         + " "
                         + String.format(new Locale("de", "DE"), "%,.2f", 1234.5));
+        List<Locale> available = Arrays.asList(Locale.getAvailableLocales());
+        System.out.println(
+                available.containsAll(
+                                List.of(
+                                        Locale.ROOT,
+                                        Locale.US,
+                                        Locale.ENGLISH,
+                                        Locale.GERMANY,
+                                        Locale.TAIWAN,
+                                        new Locale("es", "MX"),
+                                        new Locale("pt", "BR")))
+                        + " "
+                        + available.contains(new Locale("xx"))
+                        + " "
+                        + (Set.copyOf(available).size() == available.size()));
         try {
             new Locale(null);
         } catch (NullPointerException e) {

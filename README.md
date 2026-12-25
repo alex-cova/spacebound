@@ -139,7 +139,7 @@ JAR / .class files
 
 Working today: `int`/`long`/`float`/`double` arithmetic (wrapping, `/ by zero` → `ArithmeticException`), locals, branches, loops, `tableswitch`/`lookupswitch`, cross-class static calls, static fields with lazy `<clinit>` guards, objects, strings, arrays, exceptions, lambdas via `LambdaMetafactory.metafactory`, `multianewarray`, and `typeSwitch` lowering. Threads (`start`/`join`, TLS identity, worker-throw containment, interruption, `wait`/`notify`), `synchronized` blocks and methods over reentrant runtime monitors, `AtomicInteger`/`AtomicLong`/`AtomicReference` CAS, records (including record patterns in `switch`), sealed classes, thread-safe `String.intern`, and loopback TCP (`ServerSocket`/`Socket`) also work; see the expansion evidence under [`docs/audit/beta/`](docs/audit/beta/). Unreachable objects are freed by a [garbage collector](docs/garbage-collection.md).
 
-Closed-image reflection works with `--reflection=full`. Members the image has no metadata for (resources, generic signatures, …) abort at run time naming the method.
+Closed-image reflection works with `--reflection=full`. For a program on top of a framework, `--reflection=app` compiles every member of the input that holds the main class, and elsewhere only what the program reaches and the constructors of classes that it names. Members the image has no metadata for (the classes declared in a class, method handles, …) abort at run time naming the method.
 
 `java.util.stream` runs a fixed set of operations with the JVM's results; every other stream call is a build error. The [v10 contract](docs/beta-subset-v10.md) lists them and the known divergences.
 
@@ -191,7 +191,7 @@ Parity scripts compile each fixture with both `java` and Spacebound and diff std
 
 ## Docs
 
-- [`docs/spring.md`](docs/spring.md) — how far Spring dependency injection is from building, and how to measure it
+- [`docs/spring.md`](docs/spring.md) — a Spring dependency injection program that runs, how to build it, and the limits
 - [`docs/garbage-collection.md`](docs/garbage-collection.md) — how the collector works, its settings, and rules for runtime code
 - [`docs/beta-subset-v10.md`](docs/beta-subset-v10.md) — frozen Beta contract (v10, 2026-12-24). Earlier versions, [v1](docs/beta-subset.md) through [v9](docs/beta-subset-v9.md), are kept as history; v10 carries their rows forward
 - [`docs/audit/beta/`](docs/audit/beta/) — Beta readiness audit and evidence

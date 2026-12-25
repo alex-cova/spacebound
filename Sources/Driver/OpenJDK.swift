@@ -135,6 +135,14 @@ let onDemandDesktopClasses: Set<String> = [
 /// The same for `java.xml`. Nothing here parses XML.
 let onDemandXMLClasses: Set<String> = [
     "org/xml/sax/InputSource",
+    "org/xml/sax/SAXException",
+    "org/xml/sax/SAXParseException",
+]
+
+/// The same, in the module `java.naming`.
+let onDemandNamingClasses: Set<String> = [
+    "javax/naming/NameNotFoundException",
+    "javax/naming/NamingException",
 ]
 
 /// Outer names of OpenJDK classes that a default build loads, with their
@@ -194,19 +202,25 @@ let onDemandJDKClasses: Set<String> = [
     "java/io/Writer",
     "java/lang/ClassLoader",
     "java/lang/ClassNotFoundException",
+    "java/lang/ClassFormatError",
     "java/lang/CompoundEnumeration",
+    "java/lang/Deprecated",
+    "java/lang/FunctionalInterface",
     "java/lang/IllegalAccessError",
     "java/lang/IllegalAccessException",
     "java/lang/IllegalCallerException",
     "java/lang/IllegalMonitorStateException",
     "java/lang/IncompatibleClassChangeError",
+    "java/lang/LinkageError",
     "java/lang/NoClassDefFoundError",
     "java/lang/NoSuchFieldException",
     "java/lang/Number",
+    "java/lang/SafeVarargs",
     "java/lang/SecurityException",
     "java/lang/ThreadLocal",
     "java/lang/TypeNotPresentException",
     "java/lang/annotation/Annotation",
+    "java/lang/annotation/AnnotationFormatError",
     "java/lang/annotation/Documented",
     "java/lang/annotation/ElementType",
     "java/lang/annotation/Inherited",
@@ -222,8 +236,11 @@ let onDemandJDKClasses: Set<String> = [
     "java/lang/reflect/AnnotatedElement",
     "java/lang/reflect/GenericArrayType",
     "java/lang/reflect/GenericDeclaration",
+    "java/lang/reflect/GenericSignatureFormatError",
     "java/lang/reflect/InvocationHandler",
+    "java/lang/reflect/MalformedParameterizedTypeException",
     "java/lang/reflect/Member",
+    "java/lang/reflect/ParameterizedType",
     "java/lang/reflect/TypeVariable",
     "java/lang/reflect/UndeclaredThrowableException",
     "java/lang/reflect/WildcardType",
@@ -917,6 +934,56 @@ let onDemandJDKClasses: Set<String> = [
     "sun/nio/fs/UnixUserPrincipals$Group",
     "sun/nio/fs/UnixUserPrincipals$User",
     "sun/nio/fs/Util",
+    "sun/reflect/generics/factory/CoreReflectionFactory",
+    "sun/reflect/generics/factory/GenericsFactory",
+    "sun/reflect/generics/parser/SignatureParser",
+    "sun/reflect/generics/reflectiveObjects/GenericArrayTypeImpl",
+    "sun/reflect/generics/reflectiveObjects/LazyReflectiveObjectGenerator",
+    "sun/reflect/generics/reflectiveObjects/NotImplementedException",
+    "sun/reflect/generics/reflectiveObjects/ParameterizedTypeImpl",
+    "sun/reflect/generics/reflectiveObjects/TypeVariableImpl",
+    "sun/reflect/generics/reflectiveObjects/WildcardTypeImpl",
+    "sun/reflect/generics/repository/AbstractRepository",
+    "sun/reflect/generics/repository/ClassRepository",
+    "sun/reflect/generics/repository/ConstructorRepository",
+    "sun/reflect/generics/repository/FieldRepository",
+    "sun/reflect/generics/repository/GenericDeclRepository",
+    "sun/reflect/generics/repository/MethodRepository",
+    "sun/reflect/generics/scope/AbstractScope",
+    "sun/reflect/generics/scope/ClassScope",
+    "sun/reflect/generics/scope/ConstructorScope",
+    "sun/reflect/generics/scope/DummyScope",
+    "sun/reflect/generics/scope/MethodScope",
+    "sun/reflect/generics/scope/Scope",
+    "sun/reflect/generics/tree/ArrayTypeSignature",
+    "sun/reflect/generics/tree/BaseType",
+    "sun/reflect/generics/tree/BooleanSignature",
+    "sun/reflect/generics/tree/BottomSignature",
+    "sun/reflect/generics/tree/ByteSignature",
+    "sun/reflect/generics/tree/CharSignature",
+    "sun/reflect/generics/tree/ClassSignature",
+    "sun/reflect/generics/tree/ClassTypeSignature",
+    "sun/reflect/generics/tree/DoubleSignature",
+    "sun/reflect/generics/tree/FieldTypeSignature",
+    "sun/reflect/generics/tree/FloatSignature",
+    "sun/reflect/generics/tree/FormalTypeParameter",
+    "sun/reflect/generics/tree/IntSignature",
+    "sun/reflect/generics/tree/LongSignature",
+    "sun/reflect/generics/tree/MethodTypeSignature",
+    "sun/reflect/generics/tree/ReturnType",
+    "sun/reflect/generics/tree/ShortSignature",
+    "sun/reflect/generics/tree/Signature",
+    "sun/reflect/generics/tree/SimpleClassTypeSignature",
+    "sun/reflect/generics/tree/Tree",
+    "sun/reflect/generics/tree/TypeArgument",
+    "sun/reflect/generics/tree/TypeSignature",
+    "sun/reflect/generics/tree/TypeTree",
+    "sun/reflect/generics/tree/TypeVariableSignature",
+    "sun/reflect/generics/tree/VoidDescriptor",
+    "sun/reflect/generics/tree/Wildcard",
+    "sun/reflect/generics/visitor/Reifier",
+    "sun/reflect/generics/visitor/TypeTreeVisitor",
+    "sun/reflect/generics/visitor/Visitor",
     "sun/util/PreHashedMap",
     "sun/util/calendar/AbstractCalendar",
     "sun/util/calendar/BaseCalendar",
@@ -966,6 +1033,8 @@ final class OnDemandJDKCatalog: @unchecked Sendable {
             module = "java.desktop"
         } else if onDemandXMLClasses.contains(outer) {
             module = "java.xml"
+        } else if onDemandNamingClasses.contains(outer) {
+            module = "java.naming"
         } else {
             return nil
         }
@@ -1325,13 +1394,15 @@ func computeProgramReachability(
     entries: [MethodRef], classes: inout [String: ClassFile], includeObjectToString: Bool = true,
     skipBody: ((MethodRef, MethodInfo) -> Bool)? = nil,
     loadClass: ClassLoadHook? = nil,
-    externalOwnerSites: Bool = true
+    externalOwnerSites: Bool = true,
+    keepsNamedConstructors: Bool = false
 ) -> ReachabilityResult {
     let maximum = maximumFormatSuppression(classes: classes)
     if maximum.isEmpty {
         return computeReachability(
             entries: entries, classes: &classes, includeObjectToString: includeObjectToString,
-            skipBody: skipBody, loadClass: loadClass, externalOwnerSites: externalOwnerSites)
+            skipBody: skipBody, loadClass: loadClass, externalOwnerSites: externalOwnerSites,
+            keepsNamedConstructors: keepsNamedConstructors)
     }
     var dead = maximum
     var includeToString = includeObjectToString
@@ -1339,7 +1410,8 @@ func computeProgramReachability(
         let reachability = computeReachability(
             entries: entries, classes: &classes, includeObjectToString: includeToString,
             skipBody: skipBody, deadInvokes: dead, loadClass: loadClass,
-            externalOwnerSites: externalOwnerSites)
+            externalOwnerSites: externalOwnerSites,
+            keepsNamedConstructors: keepsNamedConstructors)
         if !includeToString && closureNeedsObjectToString(reachability.methods, classes: classes) {
             includeToString = true
             continue
@@ -1355,5 +1427,6 @@ func computeProgramReachability(
     }
     return computeReachability(
         entries: entries, classes: &classes, includeObjectToString: true,
-        skipBody: skipBody, loadClass: loadClass, externalOwnerSites: externalOwnerSites)
+        skipBody: skipBody, loadClass: loadClass, externalOwnerSites: externalOwnerSites,
+            keepsNamedConstructors: keepsNamedConstructors)
 }

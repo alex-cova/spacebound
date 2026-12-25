@@ -23,6 +23,7 @@ private func localeFunction(name: String, descriptor: String) -> String? {
     case ("of", "(\(text)\(text)\(text))\(locale)"): return "spacebound_locale_of3"
     case ("equals", _): return "spacebound_locale_equals"
     case ("hashCode", _): return "spacebound_locale_hash"
+    case ("getAvailableLocales", _): return "spacebound_available_locales"
     case ("forLanguageTag", _): return "spacebound_locale_for_language_tag"
     case ("toLanguageTag", _): return "spacebound_locale_to_language_tag"
     case ("getScript", _): return "spacebound_locale_get_script"

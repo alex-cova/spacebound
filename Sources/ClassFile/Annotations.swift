@@ -1,9 +1,8 @@
 import Foundation
 
-/// One member value from a `RuntimeVisibleAnnotations` attribute. String,
-/// primitive, and `Class` values lower to annotation instances; every other
-/// shape is parsed (so malformed bytes still fail loudly) but marked for a
-/// loud run-time throw when queried.
+/// One member value from a `RuntimeVisibleAnnotations` or an
+/// `AnnotationDefault` attribute. A `className` is a descriptor, the type of
+/// an `enumConst` a binary name.
 public enum AnnotationValue: Sendable {
     case string(String)
     case primitive(tag: UInt8, bits: UInt64)
@@ -53,6 +52,17 @@ public func runtimeAnnotations(
         try reader.expectEnd(attribute: attribute.name)
     }
     return out
+}
+
+/// What a member of an annotation type is when a usage leaves it out.
+public func annotationDefault(
+    of method: MethodInfo, pool: ConstantPool, source: String
+) throws -> AnnotationValue? {
+    guard let attribute = method.attributes.first(where: { $0.name == "AnnotationDefault" }) else { return nil }
+    var reader = AnnotationReader(bytes: [UInt8](attribute.data), pool: pool, source: source)
+    let value = try reader.elementValue()
+    try reader.expectEnd(attribute: attribute.name)
+    return value
 }
 
 /// The runtime-visible annotations of each parameter in the descriptor.

@@ -21,11 +21,11 @@ func loaderFunction(owner: String, name: String, descriptor: String) -> String? 
     case (classLoader, "getPlatformClassLoader"), (classLoader, "getBuiltinPlatformClassLoader"):
         return "spacebound_loader_platform"
     case (bootLoader, "findResource") where descriptor == "(Ljava/lang/String;)Ljava/net/URL;":
-        return "spacebound_loader_find_resource"
+        return "spacebound_loader_resource_url"
     case ("java/lang/Thread", "setContextClassLoader"): return "spacebound_thread_set_context_class_loader"
     case ("java/lang/Class", "getModule"): return "spacebound_class_get_module"
     case ("java/lang/Class", "getResource"), ("java/lang/Class", "getResourceAsStream"):
-        return "spacebound_class_find_resource"
+        return "spacebound_class_resource_url"
     case ("java/lang/Class", "forName") where descriptor.hasSuffix("ZLjava/lang/ClassLoader;)Ljava/lang/Class;"):
         return "spacebound_class_for_name_with"
     case (perfCounter, "increment"): return "spacebound_perf_counter_increment"
@@ -44,6 +44,14 @@ func loaderFunction(owner: String, name: String, descriptor: String) -> String? 
             return "spacebound_service_loader_with"
         default: return nil
         }
+    case ("java/lang/Class", "getDeclaringClass"): return "spacebound_class_declaring_class"
+    case ("java/lang/Class", "getDeclaredClasses"): return "spacebound_class_member_classes"
+    case ("java/lang/Class", "getEnclosingClass"): return "spacebound_class_enclosing_class"
+    case ("java/lang/Class", "getEnclosingMethod"): return "spacebound_class_enclosing_method"
+    case ("java/lang/Class", "getEnclosingConstructor"): return "spacebound_class_enclosing_constructor"
+    case ("java/lang/Class", "isMemberClass"): return "spacebound_class_is_member"
+    case ("java/lang/Class", "isLocalClass"): return "spacebound_class_is_local"
+    case ("java/lang/Class", "isAnonymousClass"): return "spacebound_class_is_anonymous"
     case ("java/lang/Class", "getPackage"): return "spacebound_class_get_package"
     case ("java/lang/Package", _): return packageFunction(name: name, descriptor: descriptor)
     default: return owner == moduleOwner ? moduleFunction(name: name, descriptor: descriptor) : nil
@@ -109,6 +117,8 @@ private let domainClasses = ["java/security/ProtectionDomain", "java/security/Co
 func isNameOnlyClass(_ name: String) -> Bool {
     domainClasses.contains(name) || name.hasPrefix("java/net/InetAddress")
         || name.hasPrefix("java/util/jar/") || name.hasPrefix("java/lang/module/")
+        || name.hasPrefix("org/w3c/dom/") || name.hasPrefix("javax/xml/parsers/")
+        || name.hasPrefix("javax/naming/") && !name.hasSuffix("Exception")
         || ["java/lang/ModuleLayer", "java/net/JarURLConnection", "java/net/HttpURLConnection",
             "java/lang/invoke/MethodHandle", "java/lang/invoke/MethodType", "java/util/ServiceLoader",
             "java/lang/Package", "sun/misc/Unsafe", "java/io/ObjectInputStream", "java/io/ObjectOutputStream",

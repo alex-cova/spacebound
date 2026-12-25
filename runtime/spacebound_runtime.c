@@ -1409,6 +1409,25 @@ static string_view_t *throwable_text(void *obj) {
     return obj ? shielded_call(spacebound_virtual_tostring, obj) : NULL;
 }
 
+static void print_trace_entry(FILE *out, const trace_entry_t *f) {
+    if (f->file && f->line >= 0) {
+        fprintf(out, "\tat %s.%s(%s:%d)\n", f->cls, f->method, f->file, f->line);
+    } else if (f->file) {
+        fprintf(out, "\tat %s.%s(%s)\n", f->cls, f->method, f->file);
+    } else {
+        fprintf(out, "\tat %s.%s(Unknown Source)\n", f->cls, f->method);
+    }
+}
+
+// The calls that led to an abort, innermost first.
+static void print_current_frames(void) {
+    for (size_t i = frame_count; i > 0 && frame_count - i < 40; i--) {
+        const spacebound_frame_t *f = &frames[i - 1];
+        trace_entry_t entry = {.cls = f->cls, .method = f->method, .file = f->file, .line = f->line};
+        print_trace_entry(stderr, &entry);
+    }
+}
+
 // `shared` outermost frames are also in the enclosing trace; the JVM folds
 // them into "... n more". `indent` is the extra tab depth of a suppressed trace.
 // `obj` is null for an exception the runtime threw without an object.
@@ -1428,13 +1447,7 @@ static void report_throwable(void *obj, const char *cls, void *message, const tr
     for (size_t i = count; i > shared; i--) {
         const trace_entry_t *f = &trace[i - 1];
         write_trace_indent(indent);
-        if (f->file && f->line >= 0) {
-            fprintf(stderr, "\tat %s.%s(%s:%d)\n", f->cls, f->method, f->file, f->line);
-        } else if (f->file) {
-            fprintf(stderr, "\tat %s.%s(%s)\n", f->cls, f->method, f->file);
-        } else {
-            fprintf(stderr, "\tat %s.%s(Unknown Source)\n", f->cls, f->method);
-        }
+        print_trace_entry(stderr, f);
     }
     if (shared > 0) {
         write_trace_indent(indent);
@@ -1529,11 +1542,13 @@ void spacebound_trap_abstract(void) {
 
 void spacebound_trap_omitted(void) {
     fprintf(stderr, "spacebound: virtual call reached a method omitted from this closed image\n");
+    print_current_frames();
     abort();
 }
 
 void spacebound_trap_unimplemented_jdk(const char *method) {
     fprintf(stderr, "spacebound: reached JDK method outside the verified subset: %s\n", method);
+    print_current_frames();
     abort();
 }
 
@@ -1648,6 +1663,9 @@ extern spacebound_class_t spacebound_Module_class;
 void *spacebound_module_to_string(void *module);
 void *spacebound_package_to_string(void *package);
 int spacebound_package_hash(void *package);
+void *spacebound_proxy_to_string(void *proxy);
+int spacebound_proxy_equals(void *proxy, void *other);
+int spacebound_proxy_hash(void *proxy);
 
 void *spacebound_object_tostring(void *obj) {
     if (!obj) {
@@ -1704,6 +1722,9 @@ void *spacebound_object_tostring(void *obj) {
     }
     if (meta == &spacebound_Package_class) {
         return spacebound_package_to_string(obj);
+    }
+    if (meta == &spacebound_DynamicProxy_class) {
+        return spacebound_proxy_to_string(obj);
     }
     void *atomic_text = spacebound_atomic_to_string(obj);
     if (atomic_text) {
@@ -1831,6 +1852,9 @@ int spacebound_object_hash(void *obj) {
         }
         if (meta == &spacebound_Package_class) {
             return spacebound_package_hash(obj);
+        }
+        if (meta == &spacebound_DynamicProxy_class) {
+            return spacebound_proxy_hash(obj);
         }
     }
     return (int)((uintptr_t)obj & 0x7fffffffu);
@@ -2853,6 +2877,9 @@ int spacebound_object_equals(void *a, void *b) {
     }
     if (ma == &spacebound_Locale_class) {
         return spacebound_locale_equals(a, b);
+    }
+    if (ma == &spacebound_DynamicProxy_class) {
+        return spacebound_proxy_equals(a, b);
     }
     return is_reflect_member(ma) && spacebound_member_equals(a, b);
 }
@@ -5511,13 +5538,30 @@ void *spacebound_class_for_name_with(void *name, int initialize, void *loader) {
     return found;
 }
 
-// Files of the inputs that are not classes. The image knows their names but
-// not their contents.
-static const char *const *resource_names;
+// Files of the inputs. A program sees them as read-only files below
+// IMAGE_HOME, in a directory for each input.
+#define IMAGE_HOME "/spacebound-image"
+
+static const spacebound_resource_t *resources;
+static const unsigned char *resource_data;
+static char **resource_paths;
 static int resource_count;
 
-void spacebound_register_resources(const char *const *names, int count) {
-    resource_names = names;
+void spacebound_register_resources(const spacebound_resource_t *entries, int count, const unsigned char *data) {
+    resource_paths = malloc(sizeof(char *) * (size_t)count);
+    for (int i = 0; i < count; i++) {
+        size_t size = sizeof(IMAGE_HOME) + strlen(entries[i].root) + strlen(entries[i].name) + 2;
+        char *path = resource_paths ? malloc(size) : NULL;
+        if (!path) {
+            fprintf(stderr, "spacebound: out of memory\n");
+            exit(1);
+        }
+        const char *separator = *entries[i].name ? "/" : "";
+        snprintf(path, size, IMAGE_HOME "/%s%s%s", entries[i].root, separator, entries[i].name);
+        resource_paths[i] = path;
+    }
+    resources = entries;
+    resource_data = data;
     resource_count = count;
 }
 
@@ -5526,22 +5570,33 @@ static int is_below(const char *path, const char *name, size_t length) {
     return strncmp(path, name, length) == 0 && (path[length] == '\0' || path[length] == '/');
 }
 
-// Null for a file that does not exist. The JVM would find the others, so
-// they end the program instead.
-static void check_no_resource(const char *name) {
-    size_t length = strlen(name);
-    while (length > 0 && name[length - 1] == '/') {
+static size_t without_slashes(const char *path) {
+    size_t length = strlen(path);
+    while (length > 0 && path[length - 1] == '/') {
         length--;
     }
-    int exists = length == 0 || (length > 6 && strcmp(name + length - 6, ".class") == 0);
-    for (int i = 0; i < resource_count && !exists; i++) {
-        exists = is_below(resource_names[i], name, length);
+    return length;
+}
+
+static void check_resource_data(int index) {
+    if (resources[index].size == -2) {
+        char what[600];
+        snprintf(what, sizeof(what), "java/lang/ClassLoader.getResource(\"%s\") for a class that is not in the program",
+            resources[index].name);
+        spacebound_trap_unimplemented_jdk(what);
     }
+}
+
+// The JVM would find the files and classes of the JDK, so they end the
+// program instead.
+static void check_no_jdk_resource(const char *name, size_t length) {
+    int is_class = length > 6 && strncmp(name + length - 6, ".class", 6) == 0;
+    int exists = 0;
     for (int i = 0; i < jdk_pkg_count && !exists; i++) {
-        exists = is_below(jdk_pkgs[i].pkg, name, length);
-    }
-    for (reg_t *r = registry; r && !exists; r = r->next) {
-        exists = is_below(r->name, name, length) && r->name[length] == '/';
+        size_t package = strlen(jdk_pkgs[i].pkg);
+        exists = is_below(jdk_pkgs[i].pkg, name, length)
+            || (is_class && strncmp(name, jdk_pkgs[i].pkg, package) == 0 && name[package] == '/'
+                && !memchr(name + package + 1, '/', length - package - 1));
     }
     if (exists) {
         char what[600];
@@ -5550,45 +5605,245 @@ static void check_no_resource(const char *name) {
     }
 }
 
-void *spacebound_loader_find_resource(void *name) {
-    if (!name) {
-        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
-        return NULL;
+// The path of the file or directory with this name in the input that comes
+// at `position` among those that have one. NULL if there are not as many.
+static const char *find_resource(const char *name, int position) {
+    size_t length = without_slashes(name);
+    for (int i = 0; i < resource_count; i++) {
+        const char *other = resources[i].name;
+        if (strncmp(other, name, length) != 0 || other[length] || (name[length] && resources[i].size != -1)) {
+            continue;
+        }
+        if (position-- == 0) {
+            check_resource_data(i);
+            return resource_paths[i];
+        }
     }
-    check_no_resource(((string_t *)name)->data);
+    if (length > 0) {
+        check_no_jdk_resource(name, length);
+    }
     return NULL;
 }
 
-void spacebound_loader_check_resources(void *name) {
-    spacebound_loader_find_resource(name);
+// The name of a resource as a class gives it. Without a leading slash it is
+// relative to the package of the class. The caller frees it.
+static char *resource_name(spacebound_class_t *cls, const char *name) {
+    if (name[0] == '/') {
+        return strdup(name + 1);
+    }
+    const char *binary = cls->name;
+    while (*binary == '[') {
+        binary++;
+    }
+    if (*binary == 'L' && binary != cls->name) {
+        binary++;
+    }
+    const char *slash = strrchr(binary, '/');
+    int package = slash ? (int)(slash - binary) + 1 : 0;
+    size_t size = (size_t)package + strlen(name) + 1;
+    char *path = malloc(size);
+    if (path) {
+        snprintf(path, size, "%.*s%s", package, binary, name);
+    }
+    return path;
 }
 
-// A name without a leading slash is relative to the package of the class.
-void *spacebound_class_find_resource(void *cls, void *name) {
+// As sun.net.www.ParseUtil.encodePath. A name that ends with a slash keeps it.
+static void *resource_url(const char *path, const char *name) {
+    static const char digits[] = "0123456789ABCDEF";
+    static const char scheme[] = "file:";
+    char *text = malloc(sizeof(scheme) + strlen(path) * 3 + 1);
+    if (!text) {
+        fprintf(stderr, "spacebound: out of memory\n");
+        exit(1);
+    }
+    strcpy(text, scheme);
+    char *out = text + sizeof(scheme) - 1;
+    for (const unsigned char *c = (const unsigned char *)path; *c; c++) {
+        if ((*c < 0x80 && isalnum(*c)) || strchr("/-_.!~*'():@&=+$,", *c)) {
+            *out++ = (char)*c;
+        } else {
+            *out++ = '%';
+            *out++ = digits[*c >> 4];
+            *out++ = digits[*c & 15];
+        }
+    }
+    size_t length = strlen(name);
+    if (length == 0 || name[length - 1] == '/') {
+        *out++ = '/';
+    }
+    void *url = spacebound_new_string(text, (int)(out - text));
+    free(text);
+    return url;
+}
+
+void *spacebound_loader_resource_url(void *name, int position) {
     if (!name) {
         spacebound_throw_builtin("java/lang/NullPointerException", NULL);
         return NULL;
     }
     const char *text = ((string_t *)name)->data;
-    if (text[0] == '/') {
-        check_no_resource(text + 1);
-    } else {
-        const char *binary = ((spacebound_class_t *)cls)->name;
-        while (*binary == '[') {
-            binary++;
-        }
-        if (*binary == 'L' && binary != ((spacebound_class_t *)cls)->name) {
-            binary++;
-        }
-        const char *slash = strrchr(binary, '/');
-        int package = slash ? (int)(slash - binary) + 1 : 0;
-        size_t size = (size_t)package + strlen(text) + 1;
-        char *path = malloc(size);
-        snprintf(path, size, "%.*s%s", package, binary, text);
-        check_no_resource(path);
-        free(path);
+    const char *path = find_resource(text, position);
+    return path ? resource_url(path, text) : NULL;
+}
+
+static void *class_resource(void *cls, void *name, int as_url) {
+    if (!name) {
+        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
+        return NULL;
     }
-    return NULL;
+    char *text = resource_name(cls, ((string_t *)name)->data);
+    if (!text) {
+        fprintf(stderr, "spacebound: out of memory\n");
+        exit(1);
+    }
+    const char *path = find_resource(text, 0);
+    void *result = !path ? NULL : as_url ? resource_url(path, text) : spacebound_new_string(path, (int)strlen(path));
+    free(text);
+    return result;
+}
+
+void *spacebound_class_resource_url(void *cls, void *name) {
+    return class_resource(cls, name, 1);
+}
+
+void *spacebound_class_resource_path(void *cls, void *name) {
+    return class_resource(cls, name, 0);
+}
+
+static int is_image_path(const char *path) {
+    return is_below(path, IMAGE_HOME, sizeof(IMAGE_HOME) - 1);
+}
+
+// The index of a file or directory below IMAGE_HOME, -1 for a directory that
+// only its contents name, and -2 if there is nothing.
+static int image_entry(const char *path) {
+    size_t length = without_slashes(path);
+    int found = -2;
+    for (int i = 0; i < resource_count; i++) {
+        if (is_below(resource_paths[i], path, length)) {
+            if (!resource_paths[i][length]) {
+                return i;
+            }
+            found = -1;
+        }
+    }
+    return found;
+}
+
+// stat and access, for the files of the image too.
+static int file_stat(const char *path, struct stat *st) {
+    if (!is_image_path(path)) {
+        return stat(path, st);
+    }
+    int entry = image_entry(path);
+    if (entry == -2) {
+        errno = ENOENT;
+        return -1;
+    }
+    int is_directory = entry == -1 || resources[entry].size == -1;
+    memset(st, 0, sizeof(*st));
+    st->st_mode = is_directory ? S_IFDIR | 0555 : S_IFREG | 0444;
+    st->st_nlink = 1;
+    st->st_ino = (ino_t)(entry + 2);
+    st->st_size = is_directory || resources[entry].size < 0 ? 0 : (off_t)resources[entry].size;
+    return 0;
+}
+
+static int file_access(const char *path, int mode) {
+    if (!is_image_path(path)) {
+        return access(path, mode);
+    }
+    struct stat st;
+    if (file_stat(path, &st) != 0) {
+        return -1;
+    }
+    if ((mode & W_OK) || ((mode & X_OK) && !S_ISDIR(st.st_mode))) {
+        errno = mode & W_OK ? EROFS : EACCES;
+        return -1;
+    }
+    return 0;
+}
+
+static int compare_names(const void *a, const void *b) {
+    return strcmp(*(char *const *)a, *(char *const *)b);
+}
+
+typedef struct {
+    int count;
+    int next;
+    char **names;
+} listing_t;
+
+static void listing_add(listing_t *list, const char *name, size_t length) {
+    if ((list->count & (list->count - 1)) == 0) {
+        size_t capacity = list->count ? (size_t)list->count * 2 : 1;
+        list->names = realloc(list->names, capacity * sizeof(char *));
+    }
+    char *copy = strndup(name, length);
+    if (!list->names || !copy) {
+        fprintf(stderr, "spacebound: out of memory\n");
+        exit(1);
+    }
+    list->names[list->count++] = copy;
+}
+
+static void listing_free(listing_t *list) {
+    for (int i = 0; i < list->count; i++) {
+        free(list->names[i]);
+    }
+    free(list->names);
+    free(list);
+}
+
+// The names in a directory, without "." and "..". NULL and errno if there is
+// no such directory.
+static listing_t *list_directory(const char *path) {
+    struct stat st;
+    DIR *dir = NULL;
+    if (is_image_path(path)) {
+        if (file_stat(path, &st) != 0) {
+            return NULL;
+        }
+        if (!S_ISDIR(st.st_mode)) {
+            errno = ENOTDIR;
+            return NULL;
+        }
+    } else if (!(dir = opendir(path))) {
+        return NULL;
+    }
+    listing_t *list = calloc(1, sizeof(listing_t));
+    if (!list) {
+        fprintf(stderr, "spacebound: out of memory\n");
+        exit(1);
+    }
+    if (dir) {
+        for (struct dirent *entry; (entry = readdir(dir));) {
+            if (strcmp(entry->d_name, ".") != 0 && strcmp(entry->d_name, "..") != 0) {
+                listing_add(list, entry->d_name, strlen(entry->d_name));
+            }
+        }
+        closedir(dir);
+        return list;
+    }
+    size_t length = without_slashes(path);
+    for (int i = 0; i < resource_count; i++) {
+        const char *entry = resource_paths[i];
+        if (is_below(entry, path, length) && entry[length] && entry[length + 1]) {
+            listing_add(list, entry + length + 1, strcspn(entry + length + 1, "/"));
+        }
+    }
+    qsort(list->names, (size_t)list->count, sizeof(char *), compare_names);
+    int kept = 0;
+    for (int i = 0; i < list->count; i++) {
+        if (kept > 0 && strcmp(list->names[kept - 1], list->names[i]) == 0) {
+            free(list->names[i]);
+        } else {
+            list->names[kept++] = list->names[i];
+        }
+    }
+    list->count = kept;
+    return list;
 }
 
 // The class of a service stands in for its ServiceLoader. A provider would
@@ -5619,7 +5874,11 @@ void spacebound_service_check_providers(void *service) {
     for (char *c = path + sizeof(directory) - 1; *c; c++) {
         *c = *c == '/' ? '.' : *c;
     }
-    check_no_resource(path);
+    if (find_resource(path, 0)) {
+        char what[600];
+        snprintf(what, sizeof(what), "java/util/ServiceLoader.iterator() for the providers in %s", path);
+        spacebound_trap_unimplemented_jdk(what);
+    }
     free(path);
 }
 
@@ -7284,7 +7543,7 @@ typedef struct {
 #define NBSP "\xC2\xA0"
 #define SIGN "\xC2\xA4"
 
-static const locale_numbers_t *locale_numbers(void *locale) {
+static const locale_numbers_t *locale_number_table(size_t *count) {
     static const char before[] = SIGN "#,##0.00", spaced[] = SIGN NBSP "#,##0.00", after[] = "#,##0.00" NBSP SIGN;
     static const char before_accounting[] = SIGN "#,##0.00;(" SIGN "#,##0.00)";
     static const char after_accounting[] = "#,##0.00" NBSP SIGN ";(#,##0.00" NBSP SIGN ")";
@@ -7305,12 +7564,39 @@ static const locale_numbers_t *locale_numbers(void *locale) {
         {"es", "MX", '.', ',', tight, before, before, "E", "NaN"},
         {"pt", "BR", ',', '.', tight, spaced, spaced, "E", "NaN"},
     };
+    *count = sizeof(table) / sizeof(table[0]);
+    return table;
+}
+
+// The locales that numbers can be formatted for.
+void *spacebound_available_locales(void) {
+    size_t rows = 0;
+    const locale_numbers_t *table = locale_number_table(&rows);
+    void **found = alloc_refs(rows * 5);
+    int count = 0;
+    for (size_t i = 0; i < rows; i++) {
+        void *language = spacebound_new_string(table[i].lang, (int)strlen(table[i].lang));
+        if (i == 0 || strcmp(table[i].lang, table[i - 1].lang) != 0) {
+            found[count++] = spacebound_locale_of1(language);
+        }
+        for (const char *c = table[i].countries; *c; c += c[2] ? 3 : 2) {
+            found[count++] = spacebound_locale_of2(language, spacebound_new_string(c, 2));
+        }
+    }
+    void *array = spacebound_new_objarray(&spacebound_Locale_class, count);
+    memcpy(ARRAY_DATA(array), found, sizeof(void *) * (size_t)count);
+    return array;
+}
+
+static const locale_numbers_t *locale_numbers(void *locale) {
+    size_t rows = 0;
+    const locale_numbers_t *table = locale_number_table(&rows);
     if (!locale) {
         return &table[0];
     }
     string_t *lang = ((void **)((uint8_t *)locale + 8))[0];
     string_t *country = ((void **)((uint8_t *)locale + 8))[1];
-    for (size_t i = 0; i < sizeof(table) / sizeof(table[0]); i++) {
+    for (size_t i = 0; i < rows; i++) {
         if (strlen(table[i].lang) != (size_t)lang->len
             || memcmp(table[i].lang, lang->data, (size_t)lang->len) != 0) {
             continue;
@@ -8613,16 +8899,43 @@ void *spacebound_jdk_currency_path(void) {
     return spacebound_new_string(path, (int)sizeof(path) - 1);
 }
 
+// Makes the bytes of a file of the inputs an open file. -1 and errno if there
+// is no such file.
+static int image_file(const char *path, jdk_file_t *file) {
+    int entry = image_entry(path);
+    if (entry == -2) {
+        errno = ENOENT;
+        return -1;
+    }
+    if (entry == -1 || resources[entry].size == -1) {
+        errno = EISDIR;
+        return -1;
+    }
+    check_resource_data(entry);
+    *file = (jdk_file_t){NULL, resource_paths[entry], resource_data + resources[entry].offset, resources[entry].size};
+    return 0;
+}
+
 // The number for an open file of the image, or -1 if there is no such file.
 static int jdk_file_open(const char *path) {
     size_t home = strlen(JDK_HOME);
-    if (strncmp(path, JDK_HOME "/", home + 1) != 0) {
+    if (is_image_path(path)) {
+        jdk_file_t file;
+        if (image_file(path, &file) != 0) {
+            return -1;
+        }
+        spacebound_jdk_file(file.path, file.data, file.size);
+        path = file.path;
+        home = 0;
+    } else if (strncmp(path, JDK_HOME "/", home + 1) != 0) {
         return -1;
+    } else {
+        home++;
     }
     int fd = -1;
     pthread_mutex_lock(&jdk_files_lock);
     for (jdk_file_t *file = jdk_files; file && fd < 0; file = file->next) {
-        if (strcmp(file->path, path + home + 1) != 0) {
+        if (strcmp(file->path, path + home) != 0) {
             continue;
         }
         int slot = 0;
@@ -9324,10 +9637,35 @@ NIO_VOID(lchown, (long long path, int uid, int gid), lchown(PATH(path), (uid_t)u
 NIO_VOID(fchown, (int fd, int uid, int gid), fchown(fd, (uid_t)uid, (gid_t)gid))
 NIO_VOID(chmod, (long long path, int mode), chmod(PATH(path), (mode_t)mode))
 NIO_VOID(fchmod, (int fd, int mode), fchmod(fd, (mode_t)mode))
-NIO_VOID(closedir, (long long dir), closedir((DIR *)(intptr_t)dir))
+
+// A channel needs a file of the system, so it gets a copy without a name.
+static int image_copy_open(const char *path, int flags) {
+    jdk_file_t file;
+    if ((flags & O_ACCMODE) != O_RDONLY) {
+        nio_errno = EROFS;
+        return -1;
+    }
+    if (image_file(path, &file) != 0) {
+        nio_errno = errno;
+        return -1;
+    }
+    FILE *copy = tmpfile();
+    int fd = -1;
+    if (copy && fwrite(file.data, 1, (size_t)file.size, copy) == (size_t)file.size && fflush(copy) == 0) {
+        fd = fcntl(fileno(copy), F_DUPFD_CLOEXEC, 0);
+    }
+    nio_errno = fd < 0 || lseek(fd, 0, SEEK_SET) < 0 ? errno : 0;
+    if (copy) {
+        fclose(copy);
+    }
+    return fd;
+}
 
 int spacebound_nio_open(long long path, int flags, int mode) {
     int fd;
+    if (is_image_path(PATH(path))) {
+        return image_copy_open(PATH(path), flags);
+    }
     NIO_CALL(fd, open(PATH(path), flags | O_CLOEXEC, (mode_t)mode));
     return fd;
 }
@@ -9346,7 +9684,7 @@ int spacebound_nio_write(int fd, long long buffer, int length) {
 
 // 0 or the errno; not an exception.
 int spacebound_nio_access(long long path, int mode) {
-    return access(PATH(path), mode) == 0 ? 0 : errno;
+    return file_access(PATH(path), mode) == 0 ? 0 : errno;
 }
 
 void *spacebound_nio_getcwd(void) {
@@ -9370,6 +9708,9 @@ void *spacebound_nio_readlink(long long path) {
 
 void *spacebound_nio_realpath(long long path) {
     char resolved[PATH_MAX + 1];
+    if (is_image_path(PATH(path)) && image_entry(PATH(path)) != -2) {
+        return bytes_of(PATH(path), without_slashes(PATH(path)));
+    }
     if (!realpath(PATH(path), resolved)) {
         nio_errno = errno;
         return NULL;
@@ -9388,21 +9729,25 @@ void *spacebound_nio_strerror(int error) {
 }
 
 long long spacebound_nio_opendir(long long path) {
-    DIR *dir = opendir(PATH(path));
-    if (!dir) {
+    listing_t *list = list_directory(PATH(path));
+    if (!list) {
         nio_errno = errno;
     }
-    return (long long)(intptr_t)dir;
+    return (long long)(intptr_t)list;
+}
+
+void spacebound_nio_closedir(long long dir) {
+    listing_free((listing_t *)(intptr_t)dir);
 }
 
 void *spacebound_nio_readdir(long long dir) {
-    errno = 0;
-    struct dirent *entry = readdir((DIR *)(intptr_t)dir);
-    if (!entry) {
-        nio_errno = errno;
+    listing_t *list = (listing_t *)(intptr_t)dir;
+    if (list->next == list->count) {
+        nio_errno = 0;
         return NULL;
     }
-    return bytes_of(entry->d_name, strlen(entry->d_name));
+    const char *name = list->names[list->next++];
+    return bytes_of(name, strlen(name));
 }
 
 // The fields of UnixFileAttributes, in the order that `emitFileAttributes`
@@ -9447,12 +9792,12 @@ void spacebound_nio_statvfs(long long path, long long *fields) {
 
 int spacebound_nio_stat(long long path) {
     struct stat st;
-    return nio_attributes_of(stat(PATH(path), &st) != 0, &st);
+    return nio_attributes_of(file_stat(PATH(path), &st) != 0, &st);
 }
 
 void spacebound_nio_lstat(long long path) {
     struct stat st;
-    nio_errno = nio_attributes_of(lstat(PATH(path), &st) != 0, &st);
+    nio_errno = nio_attributes_of((is_image_path(PATH(path)) ? file_stat(PATH(path), &st) : lstat(PATH(path), &st)) != 0, &st);
 }
 
 void spacebound_nio_fstat(int fd) {
@@ -9801,7 +10146,7 @@ static const char *path_text(void *path) {
 int spacebound_ufs_attributes(void *system, void *path) {
     (void)system;
     struct stat st;
-    if (stat(path_text(path), &st) != 0) {
+    if (file_stat(path_text(path), &st) != 0) {
         return 0;
     }
     return 1 | (S_ISREG(st.st_mode) ? 2 : 0) | (S_ISDIR(st.st_mode) ? 4 : 0);
@@ -9810,13 +10155,13 @@ int spacebound_ufs_attributes(void *system, void *path) {
 int spacebound_ufs_check_access(void *system, void *path, int access_mode) {
     (void)system;
     int mode = (access_mode & 4 ? R_OK : 0) | (access_mode & 2 ? W_OK : 0) | (access_mode & 1 ? X_OK : 0);
-    return access(path_text(path), mode) == 0;
+    return file_access(path_text(path), mode) == 0;
 }
 
 long long spacebound_ufs_last_modified(void *system, void *path) {
     (void)system;
     struct stat st;
-    if (stat(path_text(path), &st) != 0) {
+    if (file_stat(path_text(path), &st) != 0) {
         return 0;
     }
 #ifdef __APPLE__
@@ -9830,7 +10175,7 @@ long long spacebound_ufs_last_modified(void *system, void *path) {
 long long spacebound_ufs_length(void *system, void *path) {
     (void)system;
     struct stat st;
-    return stat(path_text(path), &st) == 0 ? (long long)st.st_size : 0;
+    return file_stat(path_text(path), &st) == 0 ? (long long)st.st_size : 0;
 }
 
 int spacebound_ufs_set_permission(void *system, void *path, int access_mode, int enable, int owner_only) {
@@ -9838,7 +10183,7 @@ int spacebound_ufs_set_permission(void *system, void *path, int access_mode, int
     int bits = access_mode & 7;
     mode_t change = (mode_t)(owner_only ? bits << 6 : bits << 6 | bits << 3 | bits);
     struct stat st;
-    if (stat(path_text(path), &st) != 0) {
+    if (file_stat(path_text(path), &st) != 0) {
         return 0;
     }
     mode_t mode = (mode_t)(st.st_mode & 07777);
@@ -9868,34 +10213,15 @@ int spacebound_ufs_delete(void *system, void *path) {
 
 void *spacebound_ufs_list(void *system, void *path) {
     (void)system;
-    DIR *dir = opendir(path_text(path));
-    if (!dir) {
+    listing_t *list = list_directory(path_text(path));
+    if (!list) {
         return NULL;
     }
-    int count = 0;
-    int capacity = 16;
-    char **names = malloc((size_t)capacity * sizeof(char *));
-    for (struct dirent *entry; names && (entry = readdir(dir));) {
-        if (strcmp(entry->d_name, ".") == 0 || strcmp(entry->d_name, "..") == 0) {
-            continue;
-        }
-        if (count == capacity) {
-            capacity *= 2;
-            char **more = realloc(names, (size_t)capacity * sizeof(char *));
-            if (!more) {
-                break;
-            }
-            names = more;
-        }
-        names[count++] = strdup(entry->d_name);
+    void *array = spacebound_new_objarray(&spacebound_String_class, list->count);
+    for (int i = 0; i < list->count; i++) {
+        ((void **)ARRAY_DATA(array))[i] = string_of(list->names[i]);
     }
-    closedir(dir);
-    void *array = spacebound_new_objarray(&spacebound_String_class, count);
-    for (int i = 0; i < count; i++) {
-        ((void **)ARRAY_DATA(array))[i] = string_of(names[i]);
-        free(names[i]);
-    }
-    free(names);
+    listing_free(list);
     return array;
 }
 
@@ -9912,7 +10238,7 @@ int spacebound_ufs_rename(void *system, void *from, void *to) {
 int spacebound_ufs_set_last_modified(void *system, void *path, long long millis) {
     (void)system;
     struct stat st;
-    if (stat(path_text(path), &st) != 0) {
+    if (file_stat(path_text(path), &st) != 0) {
         return 0;
     }
     struct timeval times[2] = {{.tv_sec = st.st_atime, .tv_usec = 0}, micros_to_timeval(millis * 1000)};
@@ -11286,9 +11612,10 @@ typedef struct {
     const char *signature;
 } spacebound_reflect_field_entry_t;
 
-// One annotation member value. String/primitive/Class values lower to
-// instances; enum, nested, and array shapes parse but throw loudly when
-// queried (out of the annotation subset).
+// One annotation member value. `ivalue` has a primitive ('Z' to 'D'). `svalue`
+// has a string ('s'), the descriptor of a class ('c'), `type|name` for an enum
+// constant ('e'), and for a nested annotation ('@') or an array ('[') the text
+// that `read_annotation` and `read_annotation_array` parse.
 typedef struct {
     const char *name;
     char tag;
@@ -11298,7 +11625,8 @@ typedef struct {
 
 // One annotation usage: the target (class, method/ctor, or field) plus the
 // annotation type and its member values. `name`/`descriptor` are NULL for
-// class-level usages.
+// class-level usages. An annotation type also has a 'D' row for each of its
+// own members, with the default value if there is one.
 typedef struct {
     uint8_t target;
     const char *name;
@@ -11832,19 +12160,65 @@ void *spacebound_class_get_type_name(void *token) {
     return class_type_name_string(token);
 }
 
+// Classes that are declared inside another one.
+typedef struct nesting {
+    struct nesting *next;
+    spacebound_class_t *cls;
+    const char *enclosing;
+    int kind; // 0 member, 1 local, 2 anonymous
+    const char *method; // around a local or anonymous class, or NULL
+    const char *descriptor;
+} nesting_t;
+
+static const nesting_t *nesting_of(spacebound_class_t *cls);
+
+// The name with a dot in front of each member class. 0 for a local or
+// anonymous class and for a member of one, which have no canonical name.
+static int write_canonical_name(const char *binary, char *out, size_t capacity) {
+    spacebound_class_t *cls = lookup(binary);
+    const nesting_t *nesting = cls ? nesting_of(cls) : NULL;
+    if (!nesting) {
+        snprintf(out, capacity, "%s", binary);
+        for (char *c = out; *c; c++) {
+            if (*c == '/') {
+                *c = '.';
+            }
+        }
+        return 1;
+    }
+    if (nesting->kind != 0 || !write_canonical_name(nesting->enclosing, out, capacity)) {
+        return 0;
+    }
+    size_t used = strlen(out);
+    snprintf(out + used, capacity - used, ".%s", binary + strlen(nesting->enclosing) + 1);
+    return 1;
+}
+
 void *spacebound_class_get_canonical_name(void *token) {
     spacebound_class_t *meta = token;
     if (!meta || !meta->name) {
         spacebound_throw_builtin("java/lang/NullPointerException", NULL);
         return NULL;
     }
-    // Only nested, local, and anonymous classes use `$`; their canonical
-    // spelling needs InnerClasses data, which is out of subset.
-    if (strchr(meta->name, '$')) {
-        spacebound_trap_unimplemented_jdk("java/lang/Class.getCanonicalName");
+    const char *name = meta->name;
+    size_t dimensions = strspn(name, "[");
+    if (!strchr(name, '$')) {
+        return class_type_name_string(token);
+    }
+    char binary[1024];
+    char text[1024];
+    // An array of a class has its descriptor for a name.
+    snprintf(binary, sizeof(binary), "%s", dimensions > 0 ? name + dimensions + 1 : name);
+    if (dimensions > 0) {
+        binary[strcspn(binary, ";")] = '\0';
+    }
+    if (!write_canonical_name(binary, text, sizeof(text) - 2 * dimensions)) {
         return NULL;
     }
-    return class_type_name_string(token);
+    for (size_t i = 0; i < dimensions; i++) {
+        strcat(text, "[]");
+    }
+    return spacebound_new_string(text, (int)strlen(text));
 }
 
 void *spacebound_class_cast(void *token, void *obj) {
@@ -11994,6 +12368,96 @@ void spacebound_register_generic_class(spacebound_class_t *cls) {
     class_set_add(&generic_classes, cls);
 }
 
+// The generic signatures of classes, for `spacebound_generics_t`.
+typedef struct class_signature {
+    struct class_signature *next;
+    spacebound_class_t *cls;
+    const char *text;
+} class_signature_t;
+
+static class_signature_t *class_signatures[1024];
+
+// The classes of the runtime have no class file in the image.
+static const struct {
+    const char *name;
+    const char *text;
+} builtin_signatures[] = {
+    {"java/lang/Boolean",
+        "Ljava/lang/Object;Ljava/io/Serializable;Ljava/lang/Comparable<Ljava/lang/Boolean;>;Ljava/lang/constant/Constable;"},
+    {"java/lang/Byte", "Ljava/lang/Number;Ljava/lang/Comparable<Ljava/lang/Byte;>;Ljava/lang/constant/Constable;"},
+    {"java/lang/Character",
+        "Ljava/lang/Object;Ljava/io/Serializable;Ljava/lang/Comparable<Ljava/lang/Character;>;Ljava/lang/constant/Constable;"},
+    {"java/lang/Class",
+        "<T:Ljava/lang/Object;>Ljava/lang/Object;Ljava/io/Serializable;Ljava/lang/reflect/GenericDeclaration;Ljava/lang/reflect/Type;Ljava/lang/reflect/AnnotatedElement;Ljava/lang/invoke/TypeDescriptor$OfField<Ljava/lang/Class<*>;>;Ljava/lang/constant/Constable;"},
+    {"java/lang/Comparable", "<T:Ljava/lang/Object;>Ljava/lang/Object;"},
+    {"java/lang/Double",
+        "Ljava/lang/Number;Ljava/lang/Comparable<Ljava/lang/Double;>;Ljava/lang/constant/Constable;Ljava/lang/constant/ConstantDesc;"},
+    {"java/lang/Enum",
+        "<E:Ljava/lang/Enum<TE;>;>Ljava/lang/Object;Ljava/lang/constant/Constable;Ljava/lang/Comparable<TE;>;Ljava/io/Serializable;"},
+    {"java/lang/Float",
+        "Ljava/lang/Number;Ljava/lang/Comparable<Ljava/lang/Float;>;Ljava/lang/constant/Constable;Ljava/lang/constant/ConstantDesc;"},
+    {"java/lang/Integer",
+        "Ljava/lang/Number;Ljava/lang/Comparable<Ljava/lang/Integer;>;Ljava/lang/constant/Constable;Ljava/lang/constant/ConstantDesc;"},
+    {"java/lang/Long",
+        "Ljava/lang/Number;Ljava/lang/Comparable<Ljava/lang/Long;>;Ljava/lang/constant/Constable;Ljava/lang/constant/ConstantDesc;"},
+    {"java/lang/Short", "Ljava/lang/Number;Ljava/lang/Comparable<Ljava/lang/Short;>;Ljava/lang/constant/Constable;"},
+    {"java/lang/StackWalker$Option", "Ljava/lang/Enum<Ljava/lang/StackWalker$Option;>;"},
+    {"java/lang/String",
+        "Ljava/lang/Object;Ljava/io/Serializable;Ljava/lang/Comparable<Ljava/lang/String;>;Ljava/lang/CharSequence;Ljava/lang/constant/Constable;Ljava/lang/constant/ConstantDesc;"},
+    {"java/lang/StringBuffer",
+        "Ljava/lang/AbstractStringBuilder;Ljava/lang/Appendable;Ljava/io/Serializable;Ljava/lang/Comparable<Ljava/lang/StringBuffer;>;Ljava/lang/CharSequence;"},
+    {"java/lang/StringBuilder",
+        "Ljava/lang/AbstractStringBuilder;Ljava/lang/Appendable;Ljava/io/Serializable;Ljava/lang/Comparable<Ljava/lang/StringBuilder;>;Ljava/lang/CharSequence;"},
+    {"java/lang/module/ModuleDescriptor",
+        "Ljava/lang/Object;Ljava/lang/Comparable<Ljava/lang/module/ModuleDescriptor;>;"},
+    {"java/lang/reflect/AccessFlag", "Ljava/lang/Enum<Ljava/lang/reflect/AccessFlag;>;"},
+    {"java/lang/reflect/Constructor", "<T:Ljava/lang/Object;>Ljava/lang/reflect/Executable;"},
+    {"java/lang/reflect/TypeVariable",
+        "<D::Ljava/lang/reflect/GenericDeclaration;>Ljava/lang/Object;Ljava/lang/reflect/Type;Ljava/lang/reflect/AnnotatedElement;"},
+    {"java/time/format/FormatStyle", "Ljava/lang/Enum<Ljava/time/format/FormatStyle;>;"},
+    {"java/time/temporal/ChronoUnit",
+        "Ljava/lang/Enum<Ljava/time/temporal/ChronoUnit;>;Ljava/time/temporal/TemporalUnit;"},
+    {"java/util/List", "<E:Ljava/lang/Object;>Ljava/lang/Object;Ljava/util/SequencedCollection<TE;>;"},
+    {"java/util/Locale$Category", "Ljava/lang/Enum<Ljava/util/Locale$Category;>;"},
+    {"java/util/Map", "<K:Ljava/lang/Object;V:Ljava/lang/Object;>Ljava/lang/Object;"},
+    {"java/util/Optional", "<T:Ljava/lang/Object;>Ljava/lang/Object;"},
+    {"java/util/Set", "<E:Ljava/lang/Object;>Ljava/lang/Object;Ljava/util/Collection<TE;>;"},
+    {"java/util/concurrent/TimeUnit", "Ljava/lang/Enum<Ljava/util/concurrent/TimeUnit;>;"},
+    {"java/util/concurrent/atomic/AtomicReference", "<V:Ljava/lang/Object;>Ljava/lang/Object;Ljava/io/Serializable;"},
+    {"java/util/stream/Collector",
+        "<T:Ljava/lang/Object;A:Ljava/lang/Object;R:Ljava/lang/Object;>Ljava/lang/Object;"},
+    {"java/util/stream/Collector$Characteristics", "Ljava/lang/Enum<Ljava/util/stream/Collector$Characteristics;>;"},
+    {"java/util/stream/IntStream",
+        "Ljava/lang/Object;Ljava/util/stream/BaseStream<Ljava/lang/Integer;Ljava/util/stream/IntStream;>;"},
+    {"java/util/stream/Stream",
+        "<T:Ljava/lang/Object;>Ljava/lang/Object;Ljava/util/stream/BaseStream<TT;Ljava/util/stream/Stream<TT;>;>;"},
+};
+
+void spacebound_register_class_signature(spacebound_class_t *cls, const char *text) {
+    class_signature_t *entry = malloc(sizeof(class_signature_t));
+    if (!entry) {
+        fprintf(stderr, "spacebound: out of memory\n");
+        exit(1);
+    }
+    class_signature_t **bucket = &class_signatures[address_hash(cls) & 1023];
+    *entry = (class_signature_t){*bucket, cls, text};
+    *bucket = entry;
+}
+
+static const char *class_signature(spacebound_class_t *cls) {
+    for (class_signature_t *entry = class_signatures[address_hash(cls) & 1023]; entry; entry = entry->next) {
+        if (entry->cls == cls) {
+            return entry->text;
+        }
+    }
+    for (size_t i = 0; i < sizeof(builtin_signatures) / sizeof(builtin_signatures[0]); i++) {
+        if (strcmp(builtin_signatures[i].name, cls->name) == 0) {
+            return builtin_signatures[i].text;
+        }
+    }
+    return NULL;
+}
+
 // HashMap.comparableClassFor and ConcurrentHashMap's copy of it.
 void *spacebound_comparable_class_for(void *key) {
     if (!key) {
@@ -12009,6 +12473,58 @@ void *spacebound_comparable_class_for(void *key) {
         return cls;
     }
     return class_set_contains(&self_comparable, cls) ? cls : NULL;
+}
+
+// The end of the class type that starts at `text` in a signature.
+static const char *signature_type_end(const char *text) {
+    int depth = 0;
+    while (*text && (*text != ';' || depth > 0)) {
+        depth += *text == '<' ? 1 : *text == '>' ? -1 : 0;
+        text++;
+    }
+    return *text ? text + 1 : text;
+}
+
+// The interfaces of a class that the runtime defines, from its signature.
+static void *builtin_class_interfaces(spacebound_class_t *cls) {
+    char what[1200];
+    const char *text = class_signature(cls);
+    // These have no signature and no interfaces.
+    if (!text && (cls == &spacebound_Object_class || cls == &spacebound_Annotation_class)) {
+        text = "Ljava/lang/Object;";
+    }
+    if (!text) {
+        // A closure or a proxy, or a class whose interfaces are not known.
+        snprintf(what, sizeof(what), "java/lang/Class.getInterfaces() for %s", cls->name);
+        spacebound_trap_unimplemented_jdk(what);
+        return NULL;
+    }
+    if (*text == '<') {
+        int depth = 0;
+        do {
+            depth += *text == '<' ? 1 : *text == '>' ? -1 : 0;
+            text++;
+        } while (depth > 0);
+    }
+    text = signature_type_end(text);
+    int count = 0;
+    for (const char *at = text; *at; at = signature_type_end(at)) {
+        count++;
+    }
+    void *array = spacebound_new_objarray(&spacebound_Class_class, count);
+    for (int i = 0; i < count; i++) {
+        char name[512];
+        snprintf(name, sizeof(name), "%.*s", (int)strcspn(text + 1, "<;"), text + 1);
+        text = signature_type_end(text);
+        void *interface = lookup(name);
+        if (!interface) {
+            snprintf(what, sizeof(what), "java/lang/Class.getInterfaces() for %s, whose %s is not in the program",
+                cls->name, name);
+            spacebound_trap_unimplemented_jdk(what);
+        }
+        ((void **)ARRAY_DATA(array))[i] = interface;
+    }
+    return array;
 }
 
 void *spacebound_class_get_interfaces(void *token) {
@@ -12051,9 +12567,7 @@ void *spacebound_class_get_interfaces(void *token) {
         }
     }
     if (!found) {
-        // Builtins, lambdas, and proxies carry no direct-interface metadata.
-        spacebound_trap_unimplemented_jdk("java/lang/Class.getInterfaces");
-        return NULL;
+        return builtin_class_interfaces(meta);
     }
     void *arr = spacebound_new_objarray(classTok, count);
     if (spacebound_pending) {
@@ -12075,24 +12589,93 @@ void *spacebound_class_get_interfaces(void *token) {
     return arr;
 }
 
+// A class that a generic signature names. The image may lack one that only
+// signatures name.
+void *spacebound_class_for_generic_type(void *name, int initialize, void *loader) {
+    (void)initialize;
+    (void)loader;
+    char *binary = strdup(((string_t *)name)->data);
+    for (char *c = binary; *c; c++) {
+        *c = *c == '.' ? '/' : *c;
+    }
+    spacebound_class_t *cls = lookup(binary);
+    if (!cls) {
+        char what[600];
+        snprintf(what, sizeof(what), "the generic type %s, which is not in the program", binary);
+        spacebound_trap_unimplemented_jdk(what);
+    }
+    free(binary);
+    return cls;
+}
+
+static const spacebound_generics_t *generics;
+
+void spacebound_register_generics(const spacebound_generics_t *methods) {
+    generics = methods;
+}
+
+static void require_generics(const char *what) {
+    if (!generics) {
+        spacebound_trap_unimplemented_jdk(what);
+    }
+}
+
+static void *signature_string(const char *text) {
+    return spacebound_new_string(text, (int)strlen(text));
+}
+
+// The ClassRepository of a class with a generic signature, else NULL. Also
+// NULL if an exception is pending.
+static void *class_generics(spacebound_class_t *cls, const char *what) {
+    const char *signature = class_signature(cls);
+    if (!signature) {
+        return NULL;
+    }
+    require_generics(what);
+    void *scope = generics->class_scope(cls);
+    void *factory = spacebound_pending ? NULL : generics->factory(cls, scope);
+    return spacebound_pending ? NULL : generics->class_info(signature_string(signature), factory);
+}
+
+static void *no_type_parameters(const char *what) {
+    spacebound_class_t *variable = lookup("java/lang/reflect/TypeVariable");
+    if (!variable) {
+        spacebound_trap_unimplemented_jdk(what);
+    }
+    return spacebound_new_objarray(variable, 0);
+}
+
 void *spacebound_class_get_type_parameters(void *token) {
-    spacebound_class_t *meta = token;
-    if (!meta) {
+    static const char what[] = "java/lang/Class.getTypeParameters";
+    if (!token) {
         spacebound_throw_builtin("java/lang/NullPointerException", NULL);
         return NULL;
     }
-    spacebound_class_t *tvTok = lookup("java/lang/reflect/TypeVariable");
-    if (!tvTok) {
-        spacebound_trap_unimplemented_jdk("java/lang/Class.getTypeParameters");
+    // Arrays and primitives declare no type variables.
+    void *info = class_token_is_prim(token) || spacebound_is_array_class(token) ? NULL : class_generics(token, what);
+    if (spacebound_pending) {
         return NULL;
     }
-    // Arrays and primitives declare no type variables.
-    if (class_token_is_prim(token) || spacebound_is_array_class(token)) {
-        return spacebound_new_objarray(tvTok, 0);
+    return info ? generics->type_parameters(info) : no_type_parameters(what);
+}
+
+void *spacebound_class_generic_superclass(void *cls) {
+    void *info = class_generics(cls, "java/lang/Class.getGenericSuperclass");
+    if (spacebound_pending) {
+        return NULL;
     }
-    // Generic signatures need the Signature attribute, out of subset.
-    spacebound_trap_unimplemented_jdk("java/lang/Class.getTypeParameters");
-    return NULL;
+    if (!info || spacebound_class_is_interface(cls)) {
+        return spacebound_class_superclass(cls);
+    }
+    return generics->superclass(info);
+}
+
+void *spacebound_class_generic_interfaces(void *cls) {
+    void *info = class_generics(cls, "java/lang/Class.getGenericInterfaces");
+    if (spacebound_pending) {
+        return NULL;
+    }
+    return info ? generics->interfaces(info) : spacebound_class_get_interfaces(cls);
 }
 
 static void *objarray_get(void *array, int index) {
@@ -12225,6 +12808,142 @@ void *spacebound_class_get_declared_fields(void *classToken) {
     }
     return new_reflect_array(&spacebound_Field_class, declaring, reg->bundle.nfields, make_field,
                              reg->bundle.fields, sizeof(spacebound_reflect_field_entry_t));
+}
+
+static nesting_t *nestings[1024];
+
+void spacebound_register_nesting(
+    spacebound_class_t *cls, const char *enclosing, int kind, const char *method, const char *descriptor) {
+    nesting_t *entry = malloc(sizeof(nesting_t));
+    if (!entry) {
+        fprintf(stderr, "spacebound: out of memory\n");
+        exit(1);
+    }
+    nesting_t **bucket = &nestings[address_hash(cls) & 1023];
+    *entry = (nesting_t){*bucket, cls, enclosing, kind, method, descriptor};
+    *bucket = entry;
+}
+
+static const nesting_t *nesting_of(spacebound_class_t *cls) {
+    for (nesting_t *entry = nestings[address_hash(cls) & 1023]; entry; entry = entry->next) {
+        if (entry->cls == cls) {
+            return entry;
+        }
+    }
+    return NULL;
+}
+
+void *spacebound_class_enclosing_class(void *cls) {
+    const nesting_t *nesting = nesting_of(cls);
+    if (!nesting) {
+        return NULL;
+    }
+    void *enclosing = lookup(nesting->enclosing);
+    if (!enclosing) {
+        char what[600];
+        snprintf(what, sizeof(what), "java/lang/Class.getEnclosingClass() for %s, which is not in the program",
+            nesting->enclosing);
+        spacebound_trap_unimplemented_jdk(what);
+    }
+    return enclosing;
+}
+
+typedef struct member_classes {
+    struct member_classes *next;
+    spacebound_class_t *cls;
+    const char *names; // each with a semicolon after it
+} member_classes_t;
+
+static member_classes_t *member_classes[1024];
+
+void spacebound_register_member_classes(spacebound_class_t *cls, const char *names) {
+    member_classes_t *entry = malloc(sizeof(member_classes_t));
+    if (!entry) {
+        fprintf(stderr, "spacebound: out of memory\n");
+        exit(1);
+    }
+    member_classes_t **bucket = &member_classes[address_hash(cls) & 1023];
+    *entry = (member_classes_t){*bucket, cls, names};
+    *bucket = entry;
+}
+
+void *spacebound_class_member_classes(void *cls) {
+    const member_classes_t *entry = member_classes[address_hash(cls) & 1023];
+    while (entry && entry->cls != cls) {
+        entry = entry->next;
+    }
+    const char *names = entry ? entry->names : "";
+    int count = 0;
+    for (const char *c = names; *c; c++) {
+        count += *c == ';';
+    }
+    void *array = spacebound_new_objarray(&spacebound_Class_class, count);
+    for (int i = 0; i < count; i++) {
+        int length = (int)strcspn(names, ";");
+        char name[1024];
+        snprintf(name, sizeof(name), "%.*s", length, names);
+        names += length + 1;
+        void *member = lookup(name);
+        if (!member) {
+            char what[1100];
+            snprintf(what, sizeof(what), "java/lang/Class.getDeclaredClasses() for %s, which is not in the program",
+                name);
+            spacebound_trap_unimplemented_jdk(what);
+        }
+        ((void **)ARRAY_DATA(array))[i] = member;
+    }
+    return array;
+}
+
+int spacebound_class_is_member(void *cls) {
+    const nesting_t *nesting = nesting_of(cls);
+    return nesting && nesting->kind == 0;
+}
+
+int spacebound_class_is_local(void *cls) {
+    const nesting_t *nesting = nesting_of(cls);
+    return nesting && nesting->kind == 1;
+}
+
+int spacebound_class_is_anonymous(void *cls) {
+    const nesting_t *nesting = nesting_of(cls);
+    return nesting && nesting->kind == 2;
+}
+
+void *spacebound_class_declaring_class(void *cls) {
+    return spacebound_class_is_member(cls) ? spacebound_class_enclosing_class(cls) : NULL;
+}
+
+// The method or constructor around a class. Its class needs metadata of it.
+static void *enclosing_executable(void *cls, int constructor) {
+    const nesting_t *nesting = nesting_of(cls);
+    if (!nesting || !nesting->method || (strcmp(nesting->method, "<init>") == 0) != constructor) {
+        return NULL;
+    }
+    spacebound_class_t *enclosing = spacebound_class_enclosing_class(cls);
+    reflect_reg_t *reg = bundle_for(enclosing);
+    int count = !reg ? 0 : constructor ? reg->bundle.nctors : reg->bundle.nmethods;
+    spacebound_reflect_method_entry_t *entries = !reg ? NULL : constructor ? reg->bundle.ctors : reg->bundle.methods;
+    for (int i = 0; i < count; i++) {
+        if (strcmp(entries[i].descriptor, nesting->descriptor) == 0
+            && (constructor || strcmp(entries[i].name, nesting->method) == 0)) {
+            return constructor ? (void *)ctor_from_entry(enclosing, &entries[i], i)
+                               : (void *)method_from_entry(enclosing, &entries[i], i);
+        }
+    }
+    char what[600];
+    snprintf(what, sizeof(what), "java/lang/Class.getEnclosing%s() for %s.%s, which has no metadata",
+        constructor ? "Constructor" : "Method", nesting->enclosing, nesting->method);
+    spacebound_trap_unimplemented_jdk(what);
+    return NULL;
+}
+
+void *spacebound_class_enclosing_method(void *cls) {
+    return enclosing_executable(cls, 0);
+}
+
+void *spacebound_class_enclosing_constructor(void *cls) {
+    return enclosing_executable(cls, 1);
 }
 
 static int token_param_type(spacebound_class_t *meta, const char **out_desc) {
@@ -12499,6 +13218,14 @@ void *spacebound_proxy_new_instance(void *loader, void *interfaceArray, void *ha
     return p;
 }
 
+typedef struct {
+    const char *name;
+    const char *descriptor; // of the member's method, or NULL if the type has none
+    char tag;
+    const char *text;
+    int64_t ivalue;
+} annotation_slot_t;
+
 // Annotation instances share the DynamicProxy class with a NULL handler; the
 // dispatcher is defined with the rest of the annotation machinery below.
 typedef struct {
@@ -12507,8 +13234,9 @@ typedef struct {
     int nifaces;
     spacebound_class_t **ifaces;
     spacebound_class_t *anno_type;
-    spacebound_reflect_anno_entry_t *row;
-    void **values;
+    int nmembers;
+    annotation_slot_t *slots; // in the order of the JVM
+    void **values; // NULL until a member is read
 } spacebound_annotation_t;
 
 static void *annotation_invoke(
@@ -12543,6 +13271,23 @@ void *spacebound_proxy_invoke(void *proxy, const char *ifaceBinary, const char *
         method = m;
     }
     return call_invocation_handler(p->handler, proxy, method, args);
+}
+
+// Methods of Object, which the handler answers too.
+void *spacebound_proxy_to_string(void *proxy) {
+    return spacebound_proxy_invoke(proxy, "java/lang/Object", "toString", "()Ljava/lang/String;", NULL);
+}
+
+int spacebound_proxy_equals(void *proxy, void *other) {
+    void *args = spacebound_new_objarray(&spacebound_Object_class, 1);
+    ((void **)ARRAY_DATA(args))[0] = other;
+    void *result = spacebound_proxy_invoke(proxy, "java/lang/Object", "equals", "(Ljava/lang/Object;)Z", args);
+    return result ? spacebound_boolean_boolean_value(result) : 0;
+}
+
+int spacebound_proxy_hash(void *proxy) {
+    void *result = spacebound_proxy_invoke(proxy, "java/lang/Object", "hashCode", "()I", NULL);
+    return result ? spacebound_integer_intvalue(result) : 0;
 }
 
 // ---- Runtime annotations (RUNTIME retention only) ----
@@ -12655,61 +13400,313 @@ static void *annotation_class_value(const char *descriptor) {
     return spacebound_primitive_class(spacebound_new_string(name, (int)strlen(name)));
 }
 
-static void *annotation_member_value(
-    spacebound_class_t *annoType, spacebound_reflect_anno_member_t *m) {
-    switch (m->tag) {
-    case 's':
-        return spacebound_new_string(
-            m->svalue ? m->svalue : "", m->svalue ? (int)strlen(m->svalue) : 0);
-    case 'Z': return spacebound_boolean_valueof(m->ivalue ? 1 : 0);
-    case 'B': return spacebound_byte_valueof((int)m->ivalue);
-    case 'C': return spacebound_character_valueof((int)m->ivalue);
-    case 'S': return spacebound_short_valueof((int)m->ivalue);
-    case 'I': return spacebound_integer_valueof((int)m->ivalue);
-    case 'J': return spacebound_long_valueof(m->ivalue);
-    case 'F': return spacebound_float_valueof((int)m->ivalue);
-    case 'D': return spacebound_double_valueof(m->ivalue);
-    case 'c': return annotation_class_value(m->svalue);
-    default: {
-        char buf[256];
-        snprintf(
-            buf, sizeof(buf),
-            "%s.%s: annotation members of this kind are not supported",
-            annoType && annoType->name ? annoType->name : "annotation",
-            m->name ? m->name : "?");
-        spacebound_throw_builtin("java/lang/IllegalStateException", buf);
-        return NULL;
-    }
+static void *annotation_box(char tag, int64_t bits) {
+    switch (tag) {
+    case 'Z': return spacebound_boolean_valueof(bits ? 1 : 0);
+    case 'B': return spacebound_byte_valueof((int)bits);
+    case 'C': return spacebound_character_valueof((int)bits);
+    case 'S': return spacebound_short_valueof((int)bits);
+    case 'I': return spacebound_integer_valueof((int)bits);
+    case 'J': return spacebound_long_valueof(bits);
+    case 'F': return spacebound_float_valueof((int)bits);
+    default: return spacebound_double_valueof(bits);
     }
 }
 
-static void *annotation_new_instance(
-    spacebound_class_t *annoType, spacebound_reflect_anno_entry_t *row) {
-    void **values = NULL;
-    if (row->nmembers > 0) {
-        values = alloc_refs((size_t)row->nmembers);
-        for (int i = 0; i < row->nmembers; i++) {
-            values[i] = annotation_member_value(annoType, &row->members[i]);
-            if (spacebound_pending) {
-                return NULL;
+static void *annotation_enum_value(const char *type, int type_length, const char *name, int name_length) {
+    char binary[512];
+    snprintf(binary, sizeof(binary), "%.*s", type_length, type);
+    spacebound_class_t *cls = lookup_class_by_name(binary);
+    if (!cls) {
+        throw_type_not_present(binary);
+        return NULL;
+    }
+    return spacebound_enum_value_of(cls, spacebound_new_string(name, name_length));
+}
+
+// Parts of the text of a value: `<number>;` and `<length>;<bytes>`.
+static int64_t read_annotation_number(const char **at) {
+    char *end = NULL;
+    int64_t value = strtoll(*at, &end, 10);
+    *at = end + 1;
+    return value;
+}
+
+static const char *read_annotation_text(const char **at, int *length) {
+    *length = (int)read_annotation_number(at);
+    const char *text = *at;
+    *at += *length;
+    return text;
+}
+
+static void *new_annotation(spacebound_class_t *type, const annotation_slot_t *given, int count);
+
+static annotation_slot_t *alloc_annotation_slots(int count) {
+    return alloc_kind((int64_t)sizeof(annotation_slot_t) * count, SB_GC_REFS);
+}
+
+static void skip_annotation_value(const char **at) {
+    char tag = *(*at)++;
+    int length = 0;
+    int64_t count = 0;
+    switch (tag) {
+    case 'e':
+        read_annotation_text(at, &length);
+        // fall through
+    case 's':
+    case 'c':
+        read_annotation_text(at, &length);
+        break;
+    case '@':
+        read_annotation_text(at, &length);
+        count = read_annotation_number(at);
+        for (int64_t i = 0; i < count; i++) {
+            read_annotation_text(at, &length);
+            skip_annotation_value(at);
+        }
+        break;
+    case '[':
+        count = read_annotation_number(at);
+        for (int64_t i = 0; i < count; i++) {
+            skip_annotation_value(at);
+        }
+        break;
+    default:
+        read_annotation_number(at);
+    }
+}
+
+static const char *copy_annotation_text(const char *text, int length) {
+    char *copy = alloc_atomic(length + 1);
+    memcpy(copy, text, (size_t)length);
+    copy[length] = '\0';
+    return copy;
+}
+
+// `<type><count>;(<name><value>)*`
+static void *read_annotation(const char **at) {
+    int length = 0;
+    const char *name = read_annotation_text(at, &length);
+    char binary[512];
+    snprintf(binary, sizeof(binary), "%.*s", length, name);
+    int count = (int)read_annotation_number(at);
+    annotation_slot_t *given = alloc_annotation_slots(count + 1);
+    for (int i = 0; i < count; i++) {
+        annotation_slot_t *slot = &given[i];
+        name = read_annotation_text(at, &length);
+        slot->name = copy_annotation_text(name, length);
+        slot->tag = *(*at)++;
+        const char *start = *at;
+        if (slot->tag == 's' || slot->tag == 'c') {
+            const char *text = read_annotation_text(at, &length);
+            slot->text = copy_annotation_text(text, length);
+        } else if (slot->tag == 'e') {
+            int constant_length = 0;
+            const char *type = read_annotation_text(at, &length);
+            const char *constant = read_annotation_text(at, &constant_length);
+            char joined[1024];
+            int n = snprintf(joined, sizeof(joined), "%.*s|%.*s", length, type, constant_length, constant);
+            slot->text = copy_annotation_text(joined, n);
+        } else if (slot->tag == '@' || slot->tag == '[') {
+            slot->text = start;
+            const char *value = start - 1;
+            skip_annotation_value(&value);
+            *at = value;
+        } else {
+            slot->ivalue = read_annotation_number(at);
+        }
+    }
+    spacebound_class_t *type = lookup(binary);
+    if (!type) {
+        throw_type_not_present(binary);
+        return NULL;
+    }
+    return new_annotation(type, given, count);
+}
+
+// `<count>;<value>*`. The method's result has the type of an empty array.
+static void *read_annotation_array(const char **at, const char *descriptor) {
+    int count = (int)read_annotation_number(at);
+    const char *type = descriptor ? strchr(descriptor, ')') : NULL;
+    if (!type || type[1] != '[') {
+        spacebound_throw_builtin("java/lang/IllegalStateException", "array for an annotation member of another type");
+        return NULL;
+    }
+    type += 2;
+    if (*type != 'L') {
+        void *array = spacebound_new_primitive_array(*type, count);
+        for (int i = 0; i < count; i++) {
+            (*at)++;
+            int64_t value = read_annotation_number(at);
+            if (*type == 'J' || *type == 'D') {
+                ((int64_t *)ARRAY_DATA(array))[i] = value;
+            } else {
+                ((int32_t *)ARRAY_DATA(array))[i] = (int32_t)value;
+            }
+        }
+        return array;
+    }
+    char binary[512];
+    snprintf(binary, sizeof(binary), "%.*s", (int)strcspn(type + 1, ";"), type + 1);
+    spacebound_class_t *element = lookup_class_by_name(binary);
+    if (!element) {
+        throw_type_not_present(binary);
+        return NULL;
+    }
+    void *array = spacebound_new_objarray(element, count);
+    for (int i = 0; i < count && !spacebound_pending; i++) {
+        char tag = *(*at)++;
+        int length = 0;
+        int name_length = 0;
+        void *value = NULL;
+        if (tag == '@') {
+            value = read_annotation(at);
+        } else {
+            const char *text = read_annotation_text(at, &length);
+            if (tag == 's') {
+                value = spacebound_new_string(text, length);
+            } else if (tag == 'c') {
+                value = annotation_class_value(copy_annotation_text(text, length));
+            } else {
+                const char *name = read_annotation_text(at, &name_length);
+                value = annotation_enum_value(text, length, name, name_length);
+            }
+        }
+        ((void **)ARRAY_DATA(array))[i] = value;
+    }
+    return spacebound_pending ? NULL : array;
+}
+
+static void *annotation_slot_value(const annotation_slot_t *slot) {
+    const char *text = slot->text ? slot->text : "";
+    switch (slot->tag) {
+    case 's': return spacebound_new_string(text, (int)strlen(text));
+    case 'c': return annotation_class_value(text);
+    case 'e': {
+        const char *bar = strrchr(text, '|');
+        return annotation_enum_value(text, (int)(bar - text), bar + 1, (int)strlen(bar + 1));
+    }
+    case '@': return read_annotation(&text);
+    case '[': return read_annotation_array(&text, slot->descriptor);
+    default: return annotation_box(slot->tag, slot->ivalue);
+    }
+}
+
+static void fill_annotation_slot(annotation_slot_t *slot, const spacebound_reflect_anno_member_t *member) {
+    slot->name = member->name;
+    slot->tag = member->tag;
+    slot->text = member->svalue;
+    slot->ivalue = member->ivalue;
+}
+
+// Adds the defaults of the members that are not given. The JVM has the
+// members with a default first, in the order of a HashMap, then the others in
+// the order they are given.
+static void *new_annotation(spacebound_class_t *type, const annotation_slot_t *given, int count) {
+    reflect_reg_t *reg = bundle_for(type);
+    int ndefaults = 0;
+    for (int i = 0; reg && i < reg->bundle.nannos; i++) {
+        ndefaults += reg->bundle.annos[i].target == 'D' && reg->bundle.annos[i].nmembers > 0;
+    }
+    annotation_slot_t *slots = alloc_annotation_slots(ndefaults + count + 1);
+    unsigned buckets = 1;
+    while (ndefaults > buckets * 3 / 4) {
+        buckets *= 2;
+    }
+    int filled = 0;
+    for (unsigned bucket = 0; ndefaults > 0 && bucket < buckets; bucket++) {
+        for (int i = 0; i < reg->bundle.nannos; i++) {
+            spacebound_reflect_anno_entry_t *row = &reg->bundle.annos[i];
+            if (row->target != 'D' || row->nmembers == 0) {
+                continue;
+            }
+            unsigned hash = (unsigned)spacebound_string_hash(spacebound_new_string(row->name, (int)strlen(row->name)));
+            if (((hash ^ (hash >> 16)) & (buckets - 1)) == bucket) {
+                annotation_slot_t *slot = &slots[filled++];
+                fill_annotation_slot(slot, &row->members[0]);
+                slot->name = row->name;
+                slot->descriptor = row->descriptor;
             }
         }
     }
+    for (int i = 0; i < count; i++) {
+        int at = 0;
+        while (at < filled && strcmp(slots[at].name, given[i].name) != 0) {
+            at++;
+        }
+        const char *descriptor = at < filled ? slots[at].descriptor : NULL;
+        for (int j = 0; !descriptor && reg && j < reg->bundle.nannos; j++) {
+            spacebound_reflect_anno_entry_t *row = &reg->bundle.annos[j];
+            if (row->target == 'D' && strcmp(row->name, given[i].name) == 0) {
+                descriptor = row->descriptor;
+            }
+        }
+        slots[at] = given[i];
+        slots[at].descriptor = descriptor;
+        filled += at == filled;
+    }
+    void **values = alloc_refs((size_t)filled + 1);
     spacebound_class_t **ifaces = calloc(1, sizeof(spacebound_class_t *));
     if (!ifaces) {
         fprintf(stderr, "spacebound: out of memory in annotation instance\n");
         exit(1);
     }
-    ifaces[0] = annoType;
+    ifaces[0] = type;
     spacebound_annotation_t *p = alloc_native(sizeof(spacebound_annotation_t));
     p->cls = &spacebound_DynamicProxy_class;
     p->handler = NULL;
     p->nifaces = 1;
     p->ifaces = ifaces;
-    p->anno_type = annoType;
-    p->row = row;
+    p->anno_type = type;
+    p->nmembers = filled;
+    p->slots = slots;
     p->values = values;
     return p;
+}
+
+static void *annotation_new_instance(
+    spacebound_class_t *annoType, spacebound_reflect_anno_entry_t *row) {
+    annotation_slot_t *given = alloc_annotation_slots(row->nmembers + 1);
+    for (int i = 0; i < row->nmembers; i++) {
+        fill_annotation_slot(&given[i], &row->members[i]);
+    }
+    return new_annotation(annoType, given, row->nmembers);
+}
+
+// The value of a member, which must not be handed out if it is an array. A
+// class that is not in the program throws only when it is read, as on the JVM.
+static void *annotation_value(spacebound_annotation_t *a, int index) {
+    if (!a->values[index]) {
+        a->values[index] = annotation_slot_value(&a->slots[index]);
+    }
+    return a->values[index];
+}
+
+void *spacebound_method_default_value(void *method) {
+    spacebound_method_obj_t *m = method;
+    reflect_reg_t *reg = bundle_for(m->declaring);
+    for (int i = 0; reg && i < reg->bundle.nannos; i++) {
+        spacebound_reflect_anno_entry_t *row = &reg->bundle.annos[i];
+        if (row->target == 'D' && row->nmembers > 0 && strcmp(row->name, m->name) == 0) {
+            annotation_slot_t slot = {0};
+            fill_annotation_slot(&slot, &row->members[0]);
+            slot.descriptor = row->descriptor;
+            return annotation_slot_value(&slot);
+        }
+    }
+    return NULL;
+}
+
+// Whether subclasses have the annotations of this type on their superclass.
+static int annotation_is_inherited(const char *annoType) {
+    reflect_reg_t *r = bundle_for_name(annoType);
+    for (int i = 0; r && i < r->bundle.nannos; i++) {
+        spacebound_reflect_anno_entry_t *row = &r->bundle.annos[i];
+        if (row->target == 'C' && strcmp(row->anno_type, "java/lang/annotation/Inherited") == 0) {
+            return 1;
+        }
+    }
+    return 0;
 }
 
 // Visible annotation row of this type on the target, or NULL. Throws
@@ -12765,73 +13762,123 @@ static void *annotation_get(
     return annotation_new_instance(annoType, row);
 }
 
-static void *annotation_get_all(
-    spacebound_class_t *owner, uint8_t target, const char *name, const char *descriptor) {
-    reflect_reg_t *r = bundle_for(owner);
-    int count = 0;
-    if (r) {
-        for (int i = 0; i < r->bundle.nannos; i++) {
-            spacebound_reflect_anno_entry_t *row = &r->bundle.annos[i];
-            if (row->target != target) {
-                continue;
-            }
-            if (target != 'C') {
-                if (!row->name || !name || strcmp(row->name, name) != 0) {
-                    continue;
-                }
-                if ((row->descriptor || descriptor)
-                    && (!row->descriptor || !descriptor
-                        || strcmp(row->descriptor, descriptor) != 0)) {
-                    continue;
-                }
-            }
-            if (annotation_visibility(row->anno_type) != 1) {
-                continue;
-            }
-            count++;
+// The row on the class, or an inherited one on the closest superclass.
+static spacebound_reflect_anno_entry_t *class_annotation_find(spacebound_class_t *cls, spacebound_class_t *type) {
+    spacebound_reflect_anno_entry_t *row = annotation_find(cls, 'C', NULL, NULL, type);
+    if (row || spacebound_pending || !annotation_is_inherited(type->name)) {
+        return row;
+    }
+    while (!row && (cls = spacebound_class_superclass(cls))) {
+        row = annotation_find(cls, 'C', NULL, NULL, type);
+    }
+    return row;
+}
+
+static int annotation_row_matches(
+    spacebound_reflect_anno_entry_t *row, uint8_t target, const char *name, const char *descriptor) {
+    if (row->target != target) {
+        return 0;
+    }
+    if (target != 'C') {
+        if (!row->name || !name || strcmp(row->name, name) != 0) {
+            return 0;
+        }
+        if ((row->descriptor || descriptor)
+            && (!row->descriptor || !descriptor || strcmp(row->descriptor, descriptor) != 0)) {
+            return 0;
         }
     }
+    return annotation_visibility(row->anno_type) == 1;
+}
+
+static void *annotations_from_rows(spacebound_reflect_anno_entry_t **rows, int count) {
     void *arr = spacebound_new_objarray(&spacebound_Annotation_class, count);
-    if (!r || count == 0) {
-        return arr;
-    }
-    int at = 0;
-    for (int i = 0; i < r->bundle.nannos; i++) {
-        spacebound_reflect_anno_entry_t *row = &r->bundle.annos[i];
-        if (row->target != target) {
-            continue;
-        }
-        if (target != 'C') {
-            if (!row->name || !name || strcmp(row->name, name) != 0) {
-                continue;
-            }
-            if ((row->descriptor || descriptor)
-                && (!row->descriptor || !descriptor
-                    || strcmp(row->descriptor, descriptor) != 0)) {
-                continue;
-            }
-        }
-        if (annotation_visibility(row->anno_type) != 1) {
-            continue;
-        }
-        reflect_reg_t *tb = bundle_for_name(row->anno_type);
-        if (!tb) {
-            throw_type_not_present(row->anno_type);
-            return NULL;
-        }
-        ((void **)arr)[2 + at++] = annotation_new_instance(tb->bundle.declaring, row);
-        if (spacebound_pending) {
-            return NULL;
-        }
+    for (int i = 0; i < count; i++) {
+        ((void **)ARRAY_DATA(arr))[i] =
+            annotation_new_instance(bundle_for_name(rows[i]->anno_type)->bundle.declaring, rows[i]);
     }
     return arr;
 }
 
+static spacebound_reflect_anno_entry_t **annotation_rows(int capacity) {
+    spacebound_reflect_anno_entry_t **rows = malloc(sizeof(*rows) * (size_t)(capacity + 1));
+    if (!rows) {
+        fprintf(stderr, "spacebound: out of memory\n");
+        exit(1);
+    }
+    return rows;
+}
+
+static void *annotation_get_all(
+    spacebound_class_t *owner, uint8_t target, const char *name, const char *descriptor) {
+    reflect_reg_t *r = bundle_for(owner);
+    int count = 0;
+    spacebound_reflect_anno_entry_t **rows = annotation_rows(r ? r->bundle.nannos : 0);
+    for (int i = 0; r && i < r->bundle.nannos; i++) {
+        if (annotation_row_matches(&r->bundle.annos[i], target, name, descriptor)) {
+            rows[count++] = &r->bundle.annos[i];
+        }
+    }
+    void *arr = annotations_from_rows(rows, count);
+    free(rows);
+    return arr;
+}
+
+static int class_annotation_count(spacebound_class_t *cls) {
+    int count = 0;
+    for (; cls; cls = spacebound_class_superclass(cls)) {
+        reflect_reg_t *r = bundle_for(cls);
+        count += r ? r->bundle.nannos : 0;
+    }
+    return count;
+}
+
+// Those of the class and what it inherits. The JVM keeps them in a map: first
+// the inherited ones, each replaced by the class's own of that type.
+static int class_annotation_rows(spacebound_class_t *cls, spacebound_reflect_anno_entry_t **rows) {
+    spacebound_class_t *superclass = spacebound_class_superclass(cls);
+    int count = superclass ? class_annotation_rows(superclass, rows) : 0;
+    int kept = 0;
+    for (int i = 0; i < count; i++) {
+        if (annotation_is_inherited(rows[i]->anno_type)) {
+            rows[kept++] = rows[i];
+        }
+    }
+    count = kept;
+    reflect_reg_t *r = bundle_for(cls);
+    for (int i = 0; r && i < r->bundle.nannos; i++) {
+        spacebound_reflect_anno_entry_t *row = &r->bundle.annos[i];
+        if (!annotation_row_matches(row, 'C', NULL, NULL)) {
+            continue;
+        }
+        int at = 0;
+        while (at < count && strcmp(rows[at]->anno_type, row->anno_type) != 0) {
+            at++;
+        }
+        rows[at] = row;
+        count += at == count;
+    }
+    return count;
+}
+
+static void *class_annotations(spacebound_class_t *cls) {
+    spacebound_reflect_anno_entry_t **rows = annotation_rows(class_annotation_count(cls));
+    int count = class_annotation_rows(cls, rows);
+    void *arr = annotations_from_rows(rows, count);
+    free(rows);
+    return arr;
+}
+
 void *spacebound_class_get_annotation(void *classToken, void *annoToken) {
-    if (!classToken) {
+    if (!classToken || !annoToken) {
         spacebound_throw_builtin("java/lang/NullPointerException", NULL);
         return NULL;
     }
+    spacebound_reflect_anno_entry_t *row = class_annotation_find(classToken, annoToken);
+    return row ? annotation_new_instance(annoToken, row) : NULL;
+}
+
+void *spacebound_class_get_declared_annotation(void *classToken, void *annoToken) {
     return annotation_get(classToken, 'C', NULL, NULL, annoToken);
 }
 
@@ -12840,6 +13887,10 @@ void *spacebound_class_get_annotations(void *classToken) {
         spacebound_throw_builtin("java/lang/NullPointerException", NULL);
         return NULL;
     }
+    return class_annotations(classToken);
+}
+
+void *spacebound_class_get_declared_annotations(void *classToken) {
     return annotation_get_all(classToken, 'C', NULL, NULL);
 }
 
@@ -12848,7 +13899,7 @@ int spacebound_class_is_annotation_present(void *classToken, void *annoToken) {
         spacebound_throw_builtin("java/lang/NullPointerException", NULL);
         return 0;
     }
-    return annotation_find(classToken, 'C', NULL, NULL, annoToken) != NULL;
+    return class_annotation_find(classToken, annoToken) != NULL;
 }
 
 void *spacebound_method_get_annotation(void *method, void *annoToken) {
@@ -12932,96 +13983,53 @@ int spacebound_field_is_annotation_present(void *field, void *annoToken) {
     return annotation_find(f->declaring, 'F', f->name, f->descriptor, annoToken) != NULL;
 }
 
-static int annotation_member_hash(spacebound_reflect_anno_member_t *m, void *value) {
-    switch (m->tag) {
-    case 's':
-        return spacebound_string_hash(value);
-    case 'Z':
-        return m->ivalue ? 1231 : 1237;
-    case 'B':
-    case 'C':
-    case 'S':
-    case 'I':
-        return (int)m->ivalue;
-    case 'J': {
-        uint64_t v = (uint64_t)m->ivalue;
-        return (int)(v ^ (v >> 32));
-    }
-    case 'F':
-        return (int)m->ivalue;
-    case 'D': {
-        uint64_t v = (uint64_t)m->ivalue;
-        return (int)(v ^ (v >> 32));
-    }
-    case 'c':
-        return (int)((uintptr_t)value & 0x7fffffff);
-    default:
-        return 0;
-    }
-}
+static void *annotation_to_string(spacebound_annotation_t *a);
 
-static int annotation_member_equals(spacebound_reflect_anno_member_t *m, void *a, void *b) {
-    if (a == b) {
-        return 1;
-    }
-    if (!a || !b) {
-        return 0;
-    }
-    switch (m->tag) {
-    case 's':
-        return spacebound_string_equals(a, b);
-    case 'c':
-        return a == b;
-    case 'Z':
-    case 'B':
-    case 'C':
-    case 'S':
-    case 'I':
-        return spacebound_reflect_to_int(a) == spacebound_reflect_to_int(b);
-    case 'J':
-        return spacebound_reflect_to_long(a) == spacebound_reflect_to_long(b);
-    case 'F':
-        return spacebound_reflect_to_float_bits(a) == spacebound_reflect_to_float_bits(b);
-    case 'D':
-        return spacebound_reflect_to_double_bits(a) == spacebound_reflect_to_double_bits(b);
-    default:
-        return 0;
-    }
+static int is_array_value(void *value) {
+    const char *name = (*(spacebound_class_t **)value)->name;
+    return name && name[0] == '[';
 }
 
 static int annotation_equals(spacebound_annotation_t *a, void *other) {
-    if ((void *)a == other) {
+    spacebound_annotation_t *b = other;
+    if (a == b) {
         return 1;
     }
-    if (!other || !spacebound_object_is_dynamic_proxy(other)) {
+    // A program's own implementation of the annotation type is not equal.
+    if (!other || !spacebound_object_is_dynamic_proxy(other) || b->handler || b->anno_type != a->anno_type
+        || b->nmembers != a->nmembers) {
         return 0;
     }
-    spacebound_annotation_t *b = other;
-    // Value equality only between same-image instances of the same type;
-    // anything else is identity-only (documented gap).
-    if (!b->handler && b->anno_type == a->anno_type && b->row->nmembers == a->row->nmembers) {
-        for (int i = 0; i < a->row->nmembers; i++) {
-            if (strcmp(a->row->members[i].name, b->row->members[i].name) != 0) {
-                return 0;
-            }
-            if (!annotation_member_equals(&a->row->members[i], a->values[i], b->values[i])) {
-                return 0;
-            }
+    for (int i = 0; i < a->nmembers; i++) {
+        int j = 0;
+        while (j < b->nmembers && strcmp(a->slots[i].name, b->slots[j].name) != 0) {
+            j++;
         }
-        return 1;
+        if (j == b->nmembers) {
+            return 0;
+        }
+        void *left = annotation_value(a, i);
+        void *right = spacebound_pending ? NULL : annotation_value(b, j);
+        if (spacebound_pending
+            || !(is_array_value(left) ? spacebound_arrays_equals(left, right) : spacebound_virtual_equals(left, right))) {
+            return 0;
+        }
     }
-    return 0;
+    return 1;
 }
 
 static int annotation_hash(spacebound_annotation_t *a) {
-    int h = 0;
-    for (int i = 0; i < a->row->nmembers; i++) {
-        spacebound_reflect_anno_member_t *m = &a->row->members[i];
-        void *name = spacebound_new_string(m->name, (int)strlen(m->name));
-        int term = 127 * spacebound_string_hash(name);
-        h += term ^ annotation_member_hash(m, a->values[i]);
+    unsigned h = 0;
+    for (int i = 0; i < a->nmembers; i++) {
+        const char *name = a->slots[i].name;
+        unsigned term = 127u * (unsigned)spacebound_string_hash(spacebound_new_string(name, (int)strlen(name)));
+        void *value = annotation_value(a, i);
+        if (spacebound_pending) {
+            return 0;
+        }
+        h += term ^ (unsigned)(is_array_value(value) ? spacebound_arrays_hash(value) : spacebound_virtual_hash(value));
     }
-    return h;
+    return (int)h;
 }
 
 typedef struct {
@@ -13049,70 +14057,153 @@ static void anno_str_append(anno_str_t *out, const char *s, size_t n) {
     out->data[out->len] = '\0';
 }
 
-static void *annotation_member_string(spacebound_reflect_anno_member_t *m, void *value) {
-    switch (m->tag) {
-    case 's':
-        return value;
-    case 'Z':
-        return spacebound_string_valueof_bool(m->ivalue ? 1 : 0);
-    case 'B':
-    case 'S':
-    case 'I':
-        return spacebound_string_valueof_int((int)m->ivalue);
-    case 'C':
-        return spacebound_string_valueof_char((int)m->ivalue);
-    case 'J':
-        return spacebound_string_valueof_long(m->ivalue);
-    case 'F':
-        return spacebound_string_valueof_float((unsigned)m->ivalue);
-    case 'D':
-        return spacebound_string_valueof_double((unsigned long long)m->ivalue);
-    case 'c': {
-        spacebound_class_t *meta = value;
-        const char *binary = meta && meta->name ? meta->name : "?";
-        char buf[512];
-        snprintf(buf, sizeof(buf), "class %.*s", 500, binary);
-        for (char *p = buf + 6; *p; p++) {
-            if (*p == '/') {
-                *p = '.';
-            }
-        }
-        return spacebound_new_string(buf, (int)strlen(buf));
-    }
+static void anno_str_text(anno_str_t *out, const char *text) {
+    anno_str_append(out, text, strlen(text));
+}
+
+static void anno_str_string(anno_str_t *out, void *string) {
+    string_t *s = string;
+    anno_str_append(out, s->data, (size_t)s->len);
+}
+
+static void anno_str_quoted_char(anno_str_t *out, int c) {
+    char text[8];
+    switch (c) {
+    case '\b': anno_str_text(out, "\\b"); return;
+    case '\f': anno_str_text(out, "\\f"); return;
+    case '\n': anno_str_text(out, "\\n"); return;
+    case '\r': anno_str_text(out, "\\r"); return;
+    case '\t': anno_str_text(out, "\\t"); return;
+    case '\'': anno_str_text(out, "\\'"); return;
+    case '"': anno_str_text(out, "\\\""); return;
+    case '\\': anno_str_text(out, "\\\\"); return;
     default:
-        return spacebound_new_string("?", 1);
+        snprintf(text, sizeof(text), c >= ' ' && c <= '~' ? "%c" : "\\u%04x", c);
+        anno_str_text(out, text);
     }
 }
 
-// `@pkg.Type(member=value, ...)` per the Annotation contract. Class values
-// render from their dotted binary name; strings render raw.
-static void *annotation_to_string(spacebound_annotation_t *a) {
-    char dotted[512];
-    snprintf(dotted, sizeof(dotted), "@%.400s",
-             a->anno_type && a->anno_type->name ? a->anno_type->name : "annotation");
-    for (char *p = dotted; *p; p++) {
-        if (*p == '/') {
-            *p = '.';
-        }
+static void anno_str_floating(anno_str_t *out, double value, int is_float) {
+    const char *suffix = is_float ? "f" : "";
+    char text[64];
+    if (value != value) {
+        snprintf(text, sizeof(text), "0.0%s/0.0%s", suffix, suffix);
+    } else if (value == HUGE_VAL || value == -HUGE_VAL) {
+        snprintf(text, sizeof(text), "%s1.0%s/0.0%s", value < 0 ? "-" : "", suffix, suffix);
+    } else {
+        format_fp(text, sizeof(text), value, is_float);
+        strcat(text, suffix);
     }
-    anno_str_t out = {NULL, 0, 0};
-    anno_str_append(&out, dotted, strlen(dotted));
-    anno_str_append(&out, "(", 1);
-    for (int i = 0; i < a->row->nmembers; i++) {
+    anno_str_text(out, text);
+}
+
+// A value as in source code. `type` is the letter of a primitive, or 'L'.
+static void anno_str_value(anno_str_t *out, char type, int64_t bits, void *value) {
+    char text[32];
+    switch (type) {
+    case 'Z': anno_str_text(out, bits ? "true" : "false"); return;
+    case 'B': snprintf(text, sizeof(text), "(byte)0x%02x", (unsigned)bits & 0xffu); break;
+    case 'C':
+        anno_str_text(out, "'");
+        anno_str_quoted_char(out, (int)bits & 0xffff);
+        anno_str_text(out, "'");
+        return;
+    case 'S':
+    case 'I': snprintf(text, sizeof(text), "%d", (int)bits); break;
+    case 'J': snprintf(text, sizeof(text), "%lldL", (long long)bits); break;
+    case 'F': {
+        uint32_t half = (uint32_t)bits;
+        float number;
+        memcpy(&number, &half, sizeof(number));
+        anno_str_floating(out, number, 1);
+        return;
+    }
+    case 'D': {
+        double number;
+        memcpy(&number, &bits, sizeof(number));
+        anno_str_floating(out, number, 0);
+        return;
+    }
+    default: {
+        spacebound_class_t *cls = *(spacebound_class_t **)value;
+        if (cls == &spacebound_String_class) {
+            anno_str_text(out, "\"");
+            int length = spacebound_string_length(value);
+            for (int i = 0; i < length; i++) {
+                anno_str_quoted_char(out, spacebound_string_charat(value, i));
+            }
+            anno_str_text(out, "\"");
+        } else if (cls == &spacebound_Class_class) {
+            void *name = spacebound_class_get_canonical_name(value);
+            if (name) {
+                anno_str_string(out, name);
+            } else {
+                anno_str_text(out, "<no canonical name>");
+            }
+            anno_str_text(out, ".class");
+        } else if (spacebound_object_is_dynamic_proxy(value)) {
+            void *nested = annotation_to_string(value);
+            if (nested) {
+                anno_str_string(out, nested);
+            }
+        } else {
+            anno_str_string(out, spacebound_enum_name(value));
+        }
+        return;
+    }
+    }
+    anno_str_text(out, text);
+}
+
+static void anno_str_member(anno_str_t *out, const annotation_slot_t *slot, void *value) {
+    if (!is_array_value(value)) {
+        int is_primitive = strchr("ZBCSIJFD", slot->tag) != NULL;
+        anno_str_value(out, is_primitive ? slot->tag : 'L', slot->ivalue, value);
+        return;
+    }
+    char type = (*(spacebound_class_t **)value)->name[1];
+    anno_str_text(out, "{");
+    for (int i = 0; i < array_length_of(value) && !spacebound_pending; i++) {
         if (i > 0) {
-            anno_str_append(&out, ", ", 2);
+            anno_str_text(out, ", ");
         }
-        spacebound_reflect_anno_member_t *m = &a->row->members[i];
-        anno_str_append(&out, m->name, strlen(m->name));
-        anno_str_append(&out, "=", 1);
-        void *text = annotation_member_string(m, a->values[i]);
-        string_t *s = text;
-        if (s && s->data) {
-            anno_str_append(&out, (const char *)s->data, (size_t)s->len);
+        if (type == 'L') {
+            anno_str_value(out, type, 0, objarray_get(value, i));
+        } else if (type == 'J' || type == 'D') {
+            anno_str_value(out, type, ((int64_t *)ARRAY_DATA(value))[i], NULL);
+        } else {
+            anno_str_value(out, type, ((int32_t *)ARRAY_DATA(value))[i], NULL);
         }
     }
-    anno_str_append(&out, ")", 1);
-    void *result = spacebound_new_string(out.data ? out.data : "", (int)out.len);
+    anno_str_text(out, "}");
+}
+
+// `@pkg.Type(member=value, ...)`, as the JDK writes it.
+static void *annotation_to_string(spacebound_annotation_t *a) {
+    anno_str_t out = {NULL, 0, 0};
+    void *type = spacebound_class_get_canonical_name(a->anno_type);
+    anno_str_text(&out, "@");
+    if (type) {
+        anno_str_string(&out, type);
+    } else {
+        anno_str_text(&out, "<no canonical name>");
+    }
+    anno_str_text(&out, "(");
+    for (int i = 0; i < a->nmembers && !spacebound_pending; i++) {
+        if (i > 0) {
+            anno_str_text(&out, ", ");
+        }
+        if (a->nmembers > 1 || strcmp(a->slots[i].name, "value") != 0) {
+            anno_str_text(&out, a->slots[i].name);
+            anno_str_text(&out, "=");
+        }
+        void *value = annotation_value(a, i);
+        if (value) {
+            anno_str_member(&out, &a->slots[i], value);
+        }
+    }
+    anno_str_text(&out, ")");
+    void *result = spacebound_pending ? NULL : spacebound_new_string(out.data, (int)out.len);
     free(out.data);
     return result;
 }
@@ -13134,11 +14225,12 @@ static void *annotation_invoke(
         if (args && array_length_of(args) > 0) {
             other = objarray_get(args, 0);
         }
-        return spacebound_integer_valueof(annotation_equals(a, other));
+        return spacebound_boolean_valueof(annotation_equals(a, other));
     }
-    for (int i = 0; i < a->row->nmembers; i++) {
-        if (strcmp(a->row->members[i].name, name) == 0) {
-            return a->values[i];
+    for (int i = 0; i < a->nmembers; i++) {
+        if (strcmp(a->slots[i].name, name) == 0) {
+            void *value = annotation_value(a, i);
+            return value && is_array_value(value) ? spacebound_array_clone(value) : value;
         }
     }
     spacebound_throw_builtin(
@@ -13250,6 +14342,8 @@ static int reflect_member_accessible(
     return 1;
 }
 
+void spacebound_reflect_wrap_target(void);
+
 void *spacebound_reflect_method_invoke(void *method, void *recv, void *args) {
     spacebound_method_obj_t *m = method;
     if (!m || m->cls != &spacebound_Method_class) {
@@ -13268,6 +14362,16 @@ void *spacebound_reflect_method_invoke(void *method, void *recv, void *args) {
         }
         void *(*invoke)(int, void *, void *) = reg->bundle.invoke;
         return invoke(m->index, recv, args);
+    }
+    // The handler of a proxy, or the values of an annotation, answer without
+    // code for the method.
+    if (recv && spacebound_object_is_dynamic_proxy(recv) && spacebound_instanceof(recv, m->declaring->name)) {
+        void *result = spacebound_proxy_invoke(recv, m->declaring->name, m->name, m->descriptor, args);
+        if (spacebound_pending) {
+            spacebound_reflect_wrap_target();
+            return NULL;
+        }
+        return result;
     }
     if (!m->fn || m->sig_id == SPACEBOUND_SIG_UNSUPPORTED) {
         spacebound_throw_builtin("java/lang/IllegalStateException", "reflect invoke not linked");
@@ -15158,13 +16262,7 @@ static void print_throwable_file(FILE *out, void *exc, const char *prefix, void 
     lookup_exception_trace(exc, &trace, &count);
     for (size_t i = count; i > 0; i--) {
         const trace_entry_t *f = &trace[i - 1];
-        if (f->file && f->line >= 0) {
-            fprintf(out, "\tat %s.%s(%s:%d)\n", f->cls, f->method, f->file, f->line);
-        } else if (f->file) {
-            fprintf(out, "\tat %s.%s(%s)\n", f->cls, f->method, f->file);
-        } else {
-            fprintf(out, "\tat %s.%s(Unknown Source)\n", f->cls, f->method);
-        }
+        print_trace_entry(out, f);
     }
     void *cause = shielded_call(spacebound_virtual_get_cause, exc);
     if (cause) {
@@ -25293,17 +26391,14 @@ static void reject_proxy(void *recv, const char *method) {
 }
 
 void *spacebound_builtin_to_string(void *recv) {
-    reject_proxy(recv, "java/lang/Object.toString");
     return spacebound_default_tostring(recv);
 }
 
 int spacebound_builtin_equals(void *recv, void *other) {
-    reject_proxy(recv, "java/lang/Object.equals");
     return spacebound_object_equals(recv, other);
 }
 
 int spacebound_builtin_hash_code(void *recv) {
-    reject_proxy(recv, "java/lang/Object.hashCode");
     return spacebound_object_hash(recv);
 }
 
@@ -27353,37 +28448,80 @@ int spacebound_executable_is_varargs(void *executable) {
     return executable_view(executable, &view) && (view.modifiers & 0x0080) != 0;
 }
 
-// Without a Signature attribute the generic types are the plain ones.
-void *spacebound_executable_generic_parameter_types(void *executable) {
+// The MethodRepository or ConstructorRepository of a method or constructor
+// with a generic signature, else NULL. Also NULL if an exception is pending.
+static void *executable_generics(void *executable, const char *what) {
     executable_view_t view;
-    if (!executable_view(executable, &view)) {
+    if (!executable_view(executable, &view) || !view.signature) {
         return NULL;
     }
-    if (view.signature) {
-        spacebound_trap_unimplemented_jdk(view.name
-            ? "java/lang/reflect/Method.getGenericParameterTypes"
-            : "java/lang/reflect/Constructor.getGenericParameterTypes");
+    require_generics(what);
+    void *scope = view.name ? generics->method_scope(executable) : generics->constructor_scope(executable);
+    void *factory = spacebound_pending ? NULL : generics->factory(executable, scope);
+    if (spacebound_pending) {
+        return NULL;
     }
-    return spacebound_executable_parameter_types(executable);
+    void *signature = signature_string(view.signature);
+    return view.name ? generics->method_info(signature, factory) : generics->constructor_info(signature, factory);
+}
+
+void *spacebound_executable_type_parameters(void *executable) {
+    static const char what[] = "java/lang/reflect/Executable.getTypeParameters";
+    void *info = executable_generics(executable, what);
+    if (spacebound_pending) {
+        return NULL;
+    }
+    return info ? generics->type_parameters(info) : no_type_parameters(what);
+}
+
+// Without a Signature attribute the generic types are the plain ones. The
+// attribute leaves out parameters that the compiler added.
+void *spacebound_executable_generic_parameter_types(void *executable) {
+    void *info = executable_generics(executable, "java/lang/reflect/Executable.getGenericParameterTypes");
+    void *types = info && !spacebound_pending ? generics->parameter_types(info) : NULL;
+    if (spacebound_pending) {
+        return NULL;
+    }
+    int count = spacebound_executable_parameter_count(executable);
+    return types && ((array_header_t *)types)->length == count ? types : spacebound_executable_parameter_types(executable);
+}
+
+void *spacebound_executable_generic_exception_types(void *executable) {
+    void *info = executable_generics(executable, "java/lang/reflect/Executable.getGenericExceptionTypes");
+    void *types = info && !spacebound_pending ? generics->exception_types(info) : NULL;
+    if (spacebound_pending) {
+        return NULL;
+    }
+    return types && ((array_header_t *)types)->length > 0 ? types : spacebound_executable_exception_types(executable);
 }
 
 void *spacebound_method_generic_return_type(void *method) {
-    spacebound_method_obj_t *m = reflect_method_checked(method);
-    if (!m) {
+    if (!reflect_method_checked(method)) {
         return NULL;
     }
-    if (m->signature) {
-        spacebound_trap_unimplemented_jdk("java/lang/reflect/Method.getGenericReturnType");
+    void *info = executable_generics(method, "java/lang/reflect/Method.getGenericReturnType");
+    if (spacebound_pending) {
+        return NULL;
     }
-    return spacebound_method_get_return_type(method);
+    return info ? generics->return_type(info) : spacebound_method_get_return_type(method);
 }
 
 void *spacebound_field_generic_type(void *field) {
     spacebound_field_obj_t *f = field;
-    if (f->signature) {
-        spacebound_trap_unimplemented_jdk("java/lang/reflect/Field.getGenericType");
+    if (!f->signature) {
+        return spacebound_field_get_type(field);
     }
-    return spacebound_field_get_type(field);
+    require_generics("java/lang/reflect/Field.getGenericType");
+    void *scope = generics->class_scope(f->declaring);
+    void *factory = spacebound_pending ? NULL : generics->factory(f->declaring, scope);
+    void *info = spacebound_pending ? NULL : generics->field_info(signature_string(f->signature), factory);
+    return spacebound_pending ? NULL : generics->field_type(info);
+}
+
+// For a call through GenericDeclaration.
+void *spacebound_declaration_type_parameters(void *declaration) {
+    return *(spacebound_class_t **)declaration == &spacebound_Class_class
+        ? spacebound_class_get_type_parameters(declaration) : spacebound_executable_type_parameters(declaration);
 }
 
 void *spacebound_executable_parameters(void *executable) {
@@ -27725,19 +28863,33 @@ static void annotated_element(void *element, const char *method, annotated_t *ou
     }
 }
 
-void *spacebound_element_annotation(void *element, void *type) {
+void *spacebound_element_declared_annotation(void *element, void *type) {
     annotated_t at;
     annotated_element(element, "getAnnotation", &at);
     return annotation_get(at.owner, at.target, at.name, at.descriptor, type);
 }
 
-void *spacebound_element_annotations(void *element) {
+void *spacebound_element_declared_annotations(void *element) {
     annotated_t at;
     annotated_element(element, "getAnnotations", &at);
     return annotation_get_all(at.owner, at.target, at.name, at.descriptor);
 }
 
+// Only classes inherit annotations.
+void *spacebound_element_annotation(void *element, void *type) {
+    return *(spacebound_class_t **)element == &spacebound_Class_class
+        ? spacebound_class_get_annotation(element, type) : spacebound_element_declared_annotation(element, type);
+}
+
+void *spacebound_element_annotations(void *element) {
+    return *(spacebound_class_t **)element == &spacebound_Class_class
+        ? spacebound_class_get_annotations(element) : spacebound_element_declared_annotations(element);
+}
+
 int spacebound_element_has_annotation(void *element, void *type) {
+    if (*(spacebound_class_t **)element == &spacebound_Class_class) {
+        return spacebound_class_is_annotation_present(element, type);
+    }
     annotated_t at;
     annotated_element(element, "isAnnotationPresent", &at);
     return annotation_find(at.owner, at.target, at.name, at.descriptor, type) != NULL;

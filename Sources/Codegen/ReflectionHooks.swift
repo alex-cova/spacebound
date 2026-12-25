@@ -42,8 +42,11 @@ func reflectionFunction(owner: String, name: String, descriptor: String) -> Stri
     case ("getParameters", "()[Ljava/lang/reflect/Parameter;"): return "spacebound_executable_parameters"
     case ("getGenericParameterTypes", "()[Ljava/lang/reflect/Type;"):
         return "spacebound_executable_generic_parameter_types"
+    case ("getGenericExceptionTypes", "()[Ljava/lang/reflect/Type;"):
+        return "spacebound_executable_generic_exception_types"
     case ("getGenericReturnType", "()Ljava/lang/reflect/Type;"):
         return "spacebound_method_generic_return_type"
+    case ("getDefaultValue", "()Ljava/lang/Object;"): return "spacebound_method_default_value"
     case ("getGenericType", "()Ljava/lang/reflect/Type;"): return "spacebound_field_generic_type"
     case ("getParameterAnnotations", "()[[Ljava/lang/annotation/Annotation;"):
         return "spacebound_executable_parameter_annotations"
@@ -88,28 +91,35 @@ private func recordComponentFunction(name: String, descriptor: String) -> String
 /// interfaces. The runtime looks at the class of the receiver.
 func reflectionSupertypeFunction(name: String, descriptor: String) -> String? {
     switch (name, descriptor) {
+    case ("getTypeParameters", "()[Ljava/lang/reflect/TypeVariable;"):
+        return "spacebound_declaration_type_parameters"
     case ("getName", "()Ljava/lang/String;"): return "spacebound_member_name"
     case ("getDeclaringClass", "()Ljava/lang/Class;"): return "spacebound_member_declaring_class"
     case ("getModifiers", "()I"): return "spacebound_member_modifiers"
     case ("isSynthetic", "()Z"): return "spacebound_member_is_synthetic"
-    case ("getAnnotation", "(Ljava/lang/Class;)Ljava/lang/annotation/Annotation;"),
-        ("getDeclaredAnnotation", "(Ljava/lang/Class;)Ljava/lang/annotation/Annotation;"):
+    case ("getAnnotation", "(Ljava/lang/Class;)Ljava/lang/annotation/Annotation;"):
         return "spacebound_element_annotation"
-    case ("getAnnotations", "()[Ljava/lang/annotation/Annotation;"),
-        ("getDeclaredAnnotations", "()[Ljava/lang/annotation/Annotation;"):
+    case ("getDeclaredAnnotation", "(Ljava/lang/Class;)Ljava/lang/annotation/Annotation;"):
+        return "spacebound_element_declared_annotation"
+    case ("getAnnotations", "()[Ljava/lang/annotation/Annotation;"):
         return "spacebound_element_annotations"
+    case ("getDeclaredAnnotations", "()[Ljava/lang/annotation/Annotation;"):
+        return "spacebound_element_declared_annotations"
     case ("isAnnotationPresent", "(Ljava/lang/Class;)Z"): return "spacebound_element_has_annotation"
     default: return nil
     }
 }
 
 let reflectionSupertypeDeclarations = [
+    "declare ptr @spacebound_declaration_type_parameters(ptr)",
     "declare ptr @spacebound_member_name(ptr)",
     "declare ptr @spacebound_member_declaring_class(ptr)",
     "declare i32 @spacebound_member_modifiers(ptr)",
     "declare i32 @spacebound_member_is_synthetic(ptr)",
     "declare ptr @spacebound_element_annotation(ptr, ptr)",
     "declare ptr @spacebound_element_annotations(ptr)",
+    "declare ptr @spacebound_element_declared_annotation(ptr, ptr)",
+    "declare ptr @spacebound_element_declared_annotations(ptr)",
     "declare i32 @spacebound_element_has_annotation(ptr, ptr)",
 ]
 

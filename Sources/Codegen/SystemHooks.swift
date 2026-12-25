@@ -27,7 +27,7 @@ func isSystemMap(owner: String, name: String, descriptor: String) -> Bool {
 
 extension MethodEmitter {
     /// The linker's name of a method in the image, declared in this module.
-    private mutating func declareMethod(_ method: MethodRef, isStatic: Bool) throws -> String {
+    mutating func declareMethod(_ method: MethodRef, isStatic: Bool) throws -> String {
         let parsed = try parseMethodDescriptor(method.descriptor)
         let function = mangleMethod(className: method.className, name: method.name, descriptor: method.descriptor)
         if method.className != classFile.thisClass {

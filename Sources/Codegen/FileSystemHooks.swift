@@ -124,6 +124,9 @@ func staticProperty(owner: String, name: String) -> String? {
 /// native library, and extended attributes, which are not supported.
 func isFileSystemNoOp(owner: String, name: String) -> Bool {
     switch (owner, name) {
+    // Questions to a security manager.
+    case ("sun/reflect/misc/ReflectUtil", "checkPackageAccess"),
+        ("sun/reflect/misc/ReflectUtil", "conservativeCheckMemberAccess"): return true
     case ("jdk/internal/loader/BootLoader", "loadLibrary"), (bsdNatives, "initIDs"),
         ("java/io/UnixFileSystem", "initIDs"), ("java/io/FileCleanable", "cleanupClose0"),
         ("sun/nio/ch/IOUtil", "initIDs"), ("sun/nio/ch/FileKey", "initIDs"), ("sun/nio/ch/FileDispatcherImpl", "init0"),
@@ -154,6 +157,8 @@ func callerFunction(caller: String, owner: String, name: String) -> String? {
         return "spacebound_header_format_set_zone"
     case (fileURLConnection, "java/text/SimpleDateFormat", "format"): return "spacebound_header_date_format"
     case (fileURLConnection, "java/util/TimeZone", "getTimeZone"): return "spacebound_header_zone"
+    case ("sun/reflect/generics/factory/CoreReflectionFactory", "java/lang/Class", "forName"):
+        return "spacebound_class_for_generic_type"
     default:
         return timeCallerFunction(caller: caller, owner: owner, name: name)
             ?? threadPoolCallerFunction(caller: caller, owner: owner, name: name)
