@@ -51,8 +51,13 @@ extension MethodEmitter {
         if cls != classFile.thisClass { fieldGlobals[meta] = "@\(meta) = external global %spacebound_class_t" }
         try emitGuard(for: cls, at: offset)
         let object = fresh("%jo")
-        emit("  \(object) = call ptr @spacebound_alloc(i64 \(layout.size))")
-        emit("  store ptr @\(meta), ptr \(object)")
+        if extendsThread(cls, hierarchy: context.hierarchy) {
+            declares.insert("declare ptr @spacebound_thread_new(ptr, i64)")
+            emit("  \(object) = call ptr @spacebound_thread_new(ptr @\(meta), i64 \(layout.size))")
+        } else {
+            emit("  \(object) = call ptr @spacebound_alloc(i64 \(layout.size))")
+            emit("  store ptr @\(meta), ptr \(object)")
+        }
         emit("  call void @\(function)(\((["ptr \(object)"] + arguments).joined(separator: ", ")))")
         return object
     }

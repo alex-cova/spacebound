@@ -1,5 +1,7 @@
 import ClassFile
 
+public let threadOwner = "java/lang/Thread"
+
 /// A symbolic reference to one method.
 public struct MethodRef: Hashable, Sendable {
     public let className: String
@@ -75,6 +77,16 @@ public struct ClassHierarchy: Sendable {
             current = superName
         }
         return chain
+    }
+
+    /// `java/lang/Thread` for a method that a class extending it inherits from
+    /// there, else the class itself. A call names the receiver's class, but the
+    /// runtime has the methods of `Thread`.
+    public func threadMethodOwner(_ owner: String, name: String, descriptor: String, kind: InvokeKind) -> String {
+        guard superclassChain(of: owner).dropFirst().contains(threadOwner),
+            case .found(threadOwner, _) = method(in: owner, name: name, descriptor: descriptor, kind: kind)
+        else { return owner }
+        return threadOwner
     }
 
     /// Transitive closure of implemented interfaces (loaded classes only).

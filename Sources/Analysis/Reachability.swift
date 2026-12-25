@@ -30,6 +30,8 @@ public struct ReachabilityResult: Sendable {
     public var namedClasses: Set<String> = []
     /// Their superclasses, whose setters it kept too.
     public var setterClasses: Set<String> = []
+    /// Exceptions whose constructor a `ForkJoinTask` calls through reflection.
+    public var copiedThrowables: Set<String> = []
     /// Interfaces of the JDK that the program names or writes a lambda for.
     public var namedPlatformInterfaces: Set<String> = []
     /// Whether the code makes dynamic proxies.
@@ -189,6 +191,7 @@ public func computeReachability(
     }
 
     func noteClass(_ name: String) {
+        if !usesThreadPool, ThreadPoolUse.isPool(name) { noteThreadPool() }
         ensureLoaded(name)
         if hierarchy.isLoaded(name) {
             if result.classes.insert(name).inserted {
@@ -267,12 +270,14 @@ public func computeReachability(
     func noteInitialized(_ name: String) {
         noteClass(name)
         guard hierarchy.isLoaded(name) else { return }
+        if !usesThreadPool, ThreadPoolUse.isTask(name, hierarchy: hierarchy) { noteThreadPool() }
         if result.initializedClasses.contains(name) { return }
         result.initializedClasses.insert(name)
         // Initializing a class initializes its superclasses first (JVMS §5.5),
         // so their initializers run too.
         enqueueClinit(name)
         enqueueThrowableOverrides(name)
+        if usesThreadPool { keepCopyConstructor(of: name) }
         var current: String? = name
         while let cls = current, let classFile = hierarchy.classes[cls] {
             current = classFile.superClass
@@ -282,6 +287,34 @@ public func computeReachability(
                 enqueueClinit(superName)
             }
         }
+    }
+
+    /// See `ThreadPoolUse`.
+    var usesThreadPool = false
+    var scansBeforePool: [MethodRef] = []
+
+    func noteThreadPool() {
+        guard !usesThreadPool else { return }
+        usesThreadPool = true
+        queue += scansBeforePool
+        for name in result.initializedClasses.sorted() { keepCopyConstructor(of: name) }
+    }
+
+    /// A thread that waits for a task that failed on another throws a new
+    /// exception of the same class, which a constructor with a cause makes, or
+    /// else one without parameters.
+    func keepCopyConstructor(of name: String) {
+        guard let file = classes[name], file.accessFlags & 0x0400 == 0,
+            hierarchy.superclassChain(of: name).contains("java/lang/Throwable")
+        else { return }
+        let descriptor = ["(Ljava/lang/Throwable;)V", "()V"].first { descriptor in
+            file.methods.contains {
+                $0.name == "<init>" && $0.descriptor == descriptor && $0.accessFlags & 0x0001 != 0
+            }
+        }
+        guard let descriptor else { return }
+        result.copiedThrowables.insert(name)
+        noteCall(MethodRef(className: name, name: "<init>", descriptor: descriptor))
     }
 
     /// The report of an uncaught exception calls these without a call in the
@@ -314,6 +347,7 @@ public func computeReachability(
 
     func enqueue(_ ref: MethodRef) {
         if result.methods.contains(ref) { return }
+        if ref.className == "java/math/BigInteger", ref.name.hasPrefix("parallel") { noteThreadPool() }
         result.methods.insert(ref)
         noteClass(ref.className)
         if let classFile = classes[ref.className] {
@@ -553,6 +587,8 @@ public func computeReachability(
             method.code != nil
         else { return }
         if ref.name == "<init>" { noteInitialized(ref.className) }
+        // `valueOf` reads the constants.
+        if ref.name == "valueOf", classes[definingClass]?.superClass == "java/lang/Enum" { noteInitialized(definingClass) }
         enqueue(MethodRef(className: definingClass, name: ref.name, descriptor: ref.descriptor))
     }
 
@@ -565,6 +601,16 @@ public func computeReachability(
         noteHookEdges(owner: ref.className, name: ref.name, descriptor: ref.descriptor)
         if let skipBody, skipBody(ref, method) { return }
         for insn in code.instructions {
+            if !usesThreadPool, let call = ThreadPoolUse(insn, in: classFile, caller: ref) {
+                scansBeforePool.append(ref)
+                if call == .managedBlock {
+                    recordSite(VirtualSite(
+                        receiverRoot: ThreadPoolUse.blocker, name: "isReleasable", descriptor: "()Z", isInterface: true))
+                    recordSite(VirtualSite(
+                        receiverRoot: ThreadPoolUse.blocker, name: "block", descriptor: "()Z", isInterface: true))
+                }
+                continue
+            }
             switch (insn.opcode, insn.operand) {
             case (.invokestatic, .constantPool(let index)),
                 (.invokespecial, .constantPool(let index)),
@@ -580,8 +626,13 @@ public func computeReachability(
                 {
                     continue
                 }
+                ensureLoaded(target.owner)
                 noteHookEdges(
-                    caller: ref.className, owner: target.owner, name: target.name, descriptor: target.descriptor)
+                    caller: ref.className,
+                    owner: insn.opcode == .invokestatic ? target.owner : hierarchy.threadMethodOwner(
+                        target.owner, name: target.name, descriptor: target.descriptor,
+                        kind: insn.opcode == .invokespecial ? .special : .virtual),
+                    name: target.name, descriptor: target.descriptor)
                 noteStandardStreams(caller: classFile, owner: target.owner, descriptor: target.descriptor)
                 if insn.opcode == .invokestatic && target.owner == "java/lang/Enum" && target.name == "valueOf"
                     || target.owner == "java/lang/Class" && target.name == "getEnumConstants"
@@ -891,6 +942,9 @@ public struct MadeObject: Sendable {
     public var check: String?
     /// `argument` gets the receiver of the call.
     public var describesReceiver = false
+    /// All arguments, as they stand in the call. The last argument of the
+    /// replaced call takes the place of nil.
+    public var passed: [String?]?
 }
 
 public func madeObject(caller: String, owner: String, name: String) -> MadeObject? {
@@ -936,6 +990,13 @@ public func madeObject(caller: String, owner: String, name: String) -> MadeObjec
             method: MethodRef(
                 className: "java/util/Set", name: "of", descriptor: "([Ljava/lang/Object;)Ljava/util/Set;"),
             argument: "spacebound_module_parts", describesReceiver: true)
+    // A worker without a security manager; see `isWorkerWithPermissions`.
+    case (_, "java/util/concurrent/ForkJoinPool$DefaultForkJoinWorkerThreadFactory", "newRegularWithACC"):
+        return MadeObject(
+            method: MethodRef(
+                className: "java/util/concurrent/ForkJoinWorkerThread", name: "<init>",
+                descriptor: "(Ljava/lang/ThreadGroup;Ljava/util/concurrent/ForkJoinPool;ZZ)V"),
+            argument: nil, passed: ["ptr null", nil, "i32 1", "i32 0"])
     case (_, "java/lang/Thread", "getState"):
         return MadeObject(
             method: MethodRef(
@@ -1001,9 +1062,6 @@ private func runtimeHookEdges(caller: String?, owner: String, name: String, desc
         ("java/lang/ref/Reference", "isEnqueued"):
         edges.calls.append(MethodRef(
             className: "java/lang/ref/Reference", name: "enqueueFromPending", descriptor: "()V"))
-    case ("java/util/concurrent/ForkJoinPool", "managedBlock"):
-        edges.interface("java/util/concurrent/ForkJoinPool$ManagedBlocker", "isReleasable", "()Z")
-        edges.interface("java/util/concurrent/ForkJoinPool$ManagedBlocker", "block", "()Z")
     case ("java/lang/ref/Cleaner$Cleanable", "clean"):
         edges.interface("java/lang/Runnable", "run", "()V")
     case ("sun/nio/fs/UnixNativeDispatcher", _), ("sun/nio/fs/BsdNativeDispatcher", _):
@@ -1037,9 +1095,14 @@ private func runtimeHookEdges(caller: String?, owner: String, name: String, desc
         edges.sites.append(VirtualSite(
             receiverRoot: println.className, name: println.name, descriptor: println.descriptor,
             isInterface: false))
+    case (threadOwner, "setUncaughtExceptionHandler"), (threadOwner, "setDefaultUncaughtExceptionHandler"):
+        edges.interface(
+            "java/lang/Thread$UncaughtExceptionHandler", "uncaughtException",
+            "(Ljava/lang/Thread;Ljava/lang/Throwable;)V")
     case ("java/lang/Runtime", "addShutdownHook"):
         edges.object("run", "()V")
-    case ("java/lang/Thread", "start") where descriptor == "()V":
+    // The constructor of every class that extends Thread calls it.
+    case ("java/lang/Thread", "<init>"):
         edges.object("run", "()V")
     case ("java/util/Objects", "equals")
     where descriptor == "(Ljava/lang/Object;Ljava/lang/Object;)Z":

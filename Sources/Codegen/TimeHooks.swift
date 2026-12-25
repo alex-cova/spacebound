@@ -151,6 +151,9 @@ extension MethodEmitter {
             arguments.append("ptr \(value)")
         }
         let parameters = try parseMethodDescriptor(made.method.descriptor).parameters.count
+        if let passed = made.passed {
+            arguments = passed.map { $0 ?? "ptr \(popped[0])" }
+        }
         arguments += Array(repeating: "ptr null", count: parameters - arguments.count)
         let object = made.method.name == "<init>"
             ? try emitJavaNew(made.method, arguments, offset: offset)

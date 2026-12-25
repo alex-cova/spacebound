@@ -45,6 +45,8 @@ func streamFunction(owner: String, name: String, descriptor: String) -> String? 
     case ("jdk/internal/misc/Unsafe", "storeFence", _),
         ("jdk/internal/misc/Unsafe", "storeStoreFence", _):
         return "spacebound_store_fence"
+    case ("jdk/internal/misc/Unsafe", "loadFence", _): return "spacebound_load_fence"
+    case (javaLangAccess, "allowSecurityManager", _): return "spacebound_allow_security_manager"
     default: return nil
     }
 }
@@ -75,7 +77,7 @@ func ignoresReceiver(owner: String) -> Bool {
     [
         javaLangAccess, scopedMemoryAccess, "jdk/internal/misc/Unsafe",
         fileDescriptorAccess, "java/lang/ref/Cleaner",
-        javaNioAccess, perfCounter,
+        javaNioAccess, perfCounter, threadContainer,
     ].contains(owner)
 }
 
