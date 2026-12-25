@@ -40,74 +40,14 @@ public enum InvokeKind: Sendable {
 /// external (the JDK, unloaded libraries): assignability through an
 /// external class degrades to identity-or-Object, which stays sound.
 public struct ClassHierarchy: Sendable {
-    private struct MemberKey: Hashable, Sendable {
-        let name: String
-        let descriptor: String
-    }
-
-    // Preserve declaration order (including malformed duplicate signatures)
-    // and never cache a resolved result across a lazy load of a superclass.
-    private struct Members: Sendable {
-        var methods: [MemberKey: [Int]] = [:]
-        var fields: [MemberKey: [Int]] = [:]
-
-        init(_ file: ClassFile) {
-            for (i, method) in file.methods.enumerated() {
-                methods[MemberKey(name: method.name, descriptor: method.descriptor), default: []].append(i)
-            }
-            for (i, field) in file.fields.enumerated() {
-                fields[MemberKey(name: field.name, descriptor: field.descriptor), default: []].append(i)
-            }
-        }
-    }
-
     public private(set) var classes: [String: ClassFile]
-    private var members: [String: Members]
-    private var superclassChains: [String: [String]] = [:]
-    private var interfaceChains: [String: [String]] = [:]
 
     public init(classes: [String: ClassFile] = [:]) {
         self.classes = classes
-        self.members = classes.mapValues(Members.init)
     }
 
     public mutating func add(_ classFile: ClassFile) {
         classes[classFile.thisClass] = classFile
-        members[classFile.thisClass] = Members(classFile)
-        superclassChains.removeAll(keepingCapacity: false)
-        interfaceChains.removeAll(keepingCapacity: false)
-    }
-
-    /// The build verifier and code generator use a frozen hierarchy. Cache
-    /// its closures once; lazy reachability still uses the mutable version,
-    /// and add() invalidates the snapshot if a caller later extends it.
-    public func preparedForRepeatedQueries() -> ClassHierarchy {
-        var result = self
-        result.superclassChains = Dictionary(uniqueKeysWithValues: classes.keys.map { ($0, superclassChain(of: $0)) })
-        result.interfaceChains = Dictionary(uniqueKeysWithValues: classes.keys.map { ($0, orderedInterfaces(of: $0)) })
-        return result
-    }
-
-    public func declaredMethod(in owner: String, name: String, descriptor: String) -> MethodInfo? {
-        declaredMethod(in: owner, name: name, descriptor: descriptor, where: { _ in true })
-    }
-
-    private func declaredMethod(
-        in owner: String, name: String, descriptor: String, where predicate: (MethodInfo) -> Bool
-    ) -> MethodInfo? {
-        let key = MemberKey(name: name, descriptor: descriptor)
-        guard let file = classes[owner], let indexes = members[owner]?.methods[key] else { return nil }
-        for index in indexes where predicate(file.methods[index]) { return file.methods[index] }
-        return nil
-    }
-
-    private func declaredField(
-        in owner: String, name: String, descriptor: String, where predicate: (FieldInfo) -> Bool
-    ) -> FieldInfo? {
-        let key = MemberKey(name: name, descriptor: descriptor)
-        guard let file = classes[owner], let indexes = members[owner]?.fields[key] else { return nil }
-        for index in indexes where predicate(file.fields[index]) { return file.fields[index] }
-        return nil
     }
 
     public func isLoaded(_ name: String) -> Bool {
@@ -130,7 +70,6 @@ public struct ClassHierarchy: Sendable {
     /// Superclass chain, nearest first, ending at the first unloaded class.
     /// The chain always contains `name` itself.
     public func superclassChain(of name: String) -> [String] {
-        if let cached = superclassChains[name] { return cached }
         var chain = [name]
         var current = name
         while let superName = classes[current]?.superClass {
@@ -157,7 +96,6 @@ public struct ClassHierarchy: Sendable {
 
     /// `allInterfaces`, in an order that is the same in every run.
     func orderedInterfaces(of name: String) -> [String] {
-        if let cached = interfaceChains[name] { return cached }
         var seen = Set<String>()
         var order: [String] = []
         var work = directInterfaces(of: name)
@@ -274,8 +212,9 @@ public struct ClassHierarchy: Sendable {
     ) -> ResolvedField {
         var current: String? = className
         while let cls = current, let classFile = classes[cls] {
-            if let field = declaredField(in: cls, name: name, descriptor: descriptor, where: {
-                ($0.accessFlags & 0x0008 != 0) == isStatic
+            if let field = classFile.fields.first(where: {
+                $0.name == name && $0.descriptor == descriptor
+                    && ($0.accessFlags & 0x0008 != 0) == isStatic
             }) {
                 return .found(definingClass: cls, field: field)
             }
@@ -286,7 +225,7 @@ public struct ClassHierarchy: Sendable {
                 let interface = interfaces[next]
                 next += 1
                 guard let file = classes[interface] else { continue }
-                if let field = declaredField(in: interface, name: name, descriptor: descriptor, where: { _ in true }) {
+                if let field = file.fields.first(where: { $0.name == name && $0.descriptor == descriptor }) {
                     return .found(definingClass: interface, field: field)
                 }
                 interfaces += file.interfaces.filter { !interfaces.contains($0) }
@@ -300,7 +239,7 @@ public struct ClassHierarchy: Sendable {
     func findInChain(_ className: String, name: String, descriptor: String) -> (String, MethodInfo)? {
         var current: String? = className
         while let cls = current, let classFile = classes[cls] {
-            if let method = declaredMethod(in: cls, name: name, descriptor: descriptor) {
+            if let method = classFile.methods.first(where: { $0.name == name && $0.descriptor == descriptor }) {
                 return (cls, method)
             }
             current = classFile.superClass
@@ -324,9 +263,11 @@ public struct ClassHierarchy: Sendable {
     ) -> (String, MethodInfo)? {
         var candidates: [(String, MethodInfo)] = []
         for iface in allInterfaces(of: start) {
-            guard isInterface(iface) else { continue }
-            if let method = declaredMethod(in: iface, name: name, descriptor: descriptor, where: {
-                $0.accessFlags & 0x0008 == 0 && $0.accessFlags & 0x0002 == 0
+            guard isInterface(iface), let file = classes[iface] else { continue }
+            if let method = file.methods.first(where: {
+                $0.name == name && $0.descriptor == descriptor
+                    && $0.accessFlags & 0x0008 == 0
+                    && $0.accessFlags & 0x0002 == 0
             }) {
                 candidates.append((iface, method))
             }
@@ -349,7 +290,7 @@ public struct ClassHierarchy: Sendable {
             if seen.contains(next) { continue }
             seen.insert(next)
             guard let classFile = classes[next] else { continue }
-            if let method = declaredMethod(in: next, name: name, descriptor: descriptor) {
+            if let method = classFile.methods.first(where: { $0.name == name && $0.descriptor == descriptor }) {
                 return (next, method)
             }
             work += classFile.interfaces

@@ -39,8 +39,6 @@ struct BuildRecord: Codable {
         stats["cache"] = cache
         stats["clang_invocations"] = 0
         stats["methods_analyzed"] = 0
-        stats["verification_cache_hits"] = 0
-        stats["verification_cache_misses"] = 0
         stats["codegen_modules_attempted"] = 0
         stats["ir_bytes_generated"] = 0
         stats["ir_cache_hits"] = 0

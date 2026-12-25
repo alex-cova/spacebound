@@ -99,11 +99,11 @@ public struct ObjectCache: Sendable {
                 return (url, size, used)
             }
         }
-        for record in files(in: "links") + files(in: "builds") + files(in: "module-index")
+        for record in files(in: "links") + files(in: "builds")
         where now.timeIntervalSince(record.used) > 30 * 24 * 3600 {
             try? FileManager.default.removeItem(at: record.url)
         }
-        let entries = files(in: "objects") + files(in: "verification")
+        let entries = files(in: "objects") + files(in: "module-index")
         var size = entries.reduce(0) { $0 + $1.size }
         guard size > limit else { return }
         // Some room, so that the next build does not have to do this again.

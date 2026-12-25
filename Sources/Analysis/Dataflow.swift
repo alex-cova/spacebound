@@ -1,7 +1,7 @@
 import ClassFile
 
 /// One local-variable slot.
-public enum Slot: Hashable, Sendable, Codable {
+public enum Slot: Hashable, Sendable {
     case unassigned
     /// Second half of a `long`/`double` in the previous slot.
     case top
@@ -14,12 +14,12 @@ public enum Slot: Hashable, Sendable, Codable {
 /// meet at runtime, and the JVM accepts those joins via stack-map
 /// checkpoints. A `.top` read still fails loudly, and stack joins stay
 /// strict, so leniency can never silently miscompile.
-public struct Frame: Hashable, Sendable, Codable {
+public struct Frame: Hashable, Sendable {
     public var locals: [Slot]
     public var stack: [JvmType]
 }
 
-public struct MethodAnalysis: Sendable, Codable {
+public struct MethodAnalysis: Sendable {
     public let blocks: [BasicBlock]
     /// Entry frame per block, keyed by block start offset.
     public let entryFrames: [Int: Frame]

@@ -1,48 +1,49 @@
-# Compiler performance: measurable work for the Spring Boot beta
+# Compiler performance
 
-Baseline source: `068a18770a0b83f5cb46d0ac96a869f51f24cda1`. The historical
-performance audit is in [05_PERFORMANCE_BASELINE.md](audit/beta/05_PERFORMANCE_BASELINE.md).
-Do not publish a speedup from a faster rejection of an unsupported application.
+What a build reuses, when, and how to measure a change to the compiler. The
+older audit is in [05_PERFORMANCE_BASELINE.md](audit/beta/05_PERFORMANCE_BASELINE.md).
 
-## Changes in this branch
+## What a build reuses
 
-- Verifier: ordered basic-block instruction ranges are built once. Exception
-  handlers are indexed by block, preserving exception-table order and exact
-  protected ranges; an oversized index falls back to the old exact scan.
-- Resolution: class-local method/field indexes are maintained when classes
-  load. The static post-reachability hierarchy precomputes superclass/interface
-  closures; adding a class invalidates the snapshot.
-- Verification cache: successful frames, keyed by exact source-class digest,
-  compiler identity and the complete type hierarchy shape. An unrelated
-  method-body edit can reuse frames. A type-set/parent/interface change,
-  unknown source identity or compiler change forces recomputation.
-  `--no-cache` disables reuse. No failed verification is cached.
-- LLVM object index: reuse cached objects before emitting LLVM text, but only
-  for an exact codegen snapshot (class identities, ordered methods, reflection,
-  dispatch layout, compiled set, JDK data, missing-class policy and toolchain).
-  This saves IR generation for output-path or resource-only changes. A class
-  change conservatively invalidates the shortcut; the pre-existing IR-content
-  cache still reuses identical objects. Synthetic/precompiled library metadata
-  and generated Spring inputs deliberately fall back to the regular path.
-- Resources: reuse opened archives from the lazy reader and the existing
-  neighbor index for app reflection. Do not inflate excluded class payloads
-  just to discard their bytes. Resource names, duplicate handling and lookup
-  order remain unchanged. Actual retained archives still carry their contents.
-- Clang: submit large IR modules first within the existing bounded worker
-  pool; link order remains deterministic. Read the subprocess pipe before
-  waiting so a large diagnostic cannot deadlock the compiler.
-- Hashes: use CryptoKit SHA-256 where available with the original portable
-  fallback and identical digest framing; avoid extra byte-array copies.
-- Statistics: preserve successful verifier count before eviction, separate
-  cache hits and misses, count generated IR bytes and metadata modules, and
-  include toolchain, pre/post input digest, Spring generation, layout,
-  resource and launcher work. Layout is a subset of codegen; external wall
-  time remains the final benchmark authority. Unchanged builds report zero
-  work for verification/codegen and still report their fingerprint time.
+All of it is in the cache directory. `--no-cache` turns it off,
+`spacebound clean` deletes it, and a file that is missing or damaged only
+makes the build take longer.
 
-Cache paths are part of `spacebound clean` and the existing pruning policy.
-Caches are disposable and trusted local artifacts, not a distributed cache
-format. No new runtime ABI or library slot numbering is introduced.
+| Reused | If this is unchanged | Saves |
+|---|---|---|
+| The executable (`builds`) | Inputs, options, compiler, Clang, JDK and `-o` | The whole build |
+| All objects (`module-index`) | Everything that code generation reads, of all classes | LLVM IR and Clang |
+| One object (`objects`) | The LLVM IR of the class, the options and Clang | Clang for that class |
+| The link (`links`) | All objects, the runtime, the resources and `-o` | The link |
+
+The key of `module-index` covers the whole program, because the code of a class
+can depend on any other class through vtables, layout and reflection. An edit
+to one class therefore misses. It hits when only the resources or `-o` changed,
+or when the sources are back in an earlier state, for example after a branch
+switch. A new property of `CodegenContext` has to go into that key. Builds with
+`--lib` or generated Spring classes do not use it.
+
+## Timings
+
+The Spring program `shop.Shop` at `-O0` on Linux x86-64 with 4 cores, main at
+1e85ca0 against this change. Not measured on macOS.
+
+| Build | Before | After |
+|---|---|---|
+| Nothing changed | 0.15 s | 0.15 s |
+| Another `-o`, or sources back in an earlier state | 8.9 s | 6.0 s |
+| One class changed | 8.9 s | 9.1 s |
+| Clean | 25 to 29 s | 28 to 30 s |
+
+Clean builds vary by 5 s from run to run, so that difference is not a finding.
+
+## Tried and left out
+
+- **A cache of the verifier's result.** Verifying the 15,681 methods of Shop
+  takes 0.25 s. Reading their frames back took 27 s, and they took 136 MB.
+- **Indexes of the methods and fields of each class.** Reachability took 0.4 s
+  longer, and code generation no less time.
+- **Starting Clang on the largest classes first.** Clean builds took as long.
 
 ## Benchmark protocol
 
@@ -84,11 +85,7 @@ Workload order:
    using their documented Spring/AspectJ versions.
 3. A pinned standard Spring Boot Web executable JAR once it links, starts
    without a runtime JVM, serves expected JSON from a real HTTP request and
-   shuts down cleanly. Boot is the beta gate, not a claim made by this PR.
-
-Suggested targets (not measured speedups): 30% lower cold wall time, 2x
-faster method-body rebuild, unchanged under one second for the chosen
-Spring workload, and no parity regression or unjustified RSS increase.
+   shuts down cleanly.
 
 ## Next experiments, gated by measurements and correctness
 
@@ -98,8 +95,7 @@ Spring workload, and no parity regression or unjustified RSS increase.
   The current driver still runs the existing fixed-point passes.
 - Persist class-archive indexes/parsed summaries only once an eviction and
   exact-input identity policy is proven. For resource images with large
-  retained files, measure a streamed writer; this branch filters excluded
-  class payloads, not all resource buffers.
+  retained files, measure a streamed writer.
 - Trace per-module codegen dependencies (including changes in virtual slots,
   constant/annotation metadata, and call resolution) before narrowing the
   conservative snapshot key for bytecode edits. Compare IR/object digests
@@ -108,24 +104,11 @@ Spring workload, and no parity regression or unjustified RSS increase.
 - Measure Clang process startup versus optimization. A fused pipeline must
   retain deterministic diagnostic aggregation and the guarantee that
   rejected input is not linked; concurrent IR generation and Clang must
-  share CPU/RSS budgets. This branch uses longest-estimated-module-first,
-  not a speculative backend rewrite or LTO.
+  share CPU/RSS budgets.
 - Run the documented `.sbmeta` precompiled-library workflow with pinned
   framework/JDK inputs. Compare against ordinary builds at both optimization
   levels; preserve library ABI/slot consistency and reflection semantics.
 - Spring proxy generation can execute user static initializers. Do not cache
   generated classes across changed inputs unless all external inputs and
   relevant environment are explicitly declared. Measure helper startup
-  separately before changing its lifecycle. This branch does not introduce
-  a new generated-class cache.
-
-## Validation
-
-The PR should run the standard macOS arm64 release build, unit tests,
-all parity scripts and both optimization jobs. Phase 8 now checks verifier
-cache hits/misses for a body edit, IR-cache reuse for a warm different
-output, honest unchanged-build counters and JVM-equivalent output.
-The new unit tests cover block ranges/handler coverage, indexed hierarchy
-replacement, omitted resources and cache invalidation/corruption.
-No speedup claim until the same-machine baseline and candidate results
-have been collected.
+  separately before changing its lifecycle.

@@ -583,67 +583,46 @@ private func buildExecutable(
     }
 
     // Verify every reachable method, collecting every diagnostic.
-    let hierarchy = universe.hierarchy.preparedForRepeatedQueries()
+    let hierarchy = universe.hierarchy
     var analyses: [MethodRef: MethodAnalysis] = [:]
     var diagnostics: [UnsupportedDiagnostic] = []
     let analyzeStarted = Date()
     let sortedMethods = reachability.methods.sorted(by: methodRefLess)
-    let methodsByOwner = Dictionary(grouping: sortedMethods, by: \.className)
-    let verificationCache = VerificationCache(directory: request.cacheDir, hierarchy: hierarchy)
-    struct VerifiedMethod: Sendable {
-        let ref: MethodRef
-        let result: Result<MethodAnalysis, UnsupportedDiagnostic>
-        let cached: Bool
-    }
-    // One cache record per owner avoids a file per method. The class-level
-    // batches remain ordered; diagnostics are still sorted below.
-    let attempts = try parallelMap(items: methodsByOwner.keys.sorted(), width: jobs) { owner -> [VerifiedMethod] in
-        guard let classFile = allClasses[owner], !isRuntimeOwnedClass(owner) else { return [] }
-        let key = verificationCache?.key(for: classFile)
-        var record = key.flatMap { verificationCache?.load($0) }
-        var dirty = false
-        var results: [VerifiedMethod] = []
-        for ref in methodsByOwner[owner] ?? [] {
-            if isIntrinsic(
-                owner: ref.className, name: ref.name, descriptor: ref.descriptor,
-                isStatic: reachableMethodIsStatic(ref, classes: allClasses), isLoaded: hasJDKVersion(ref.className))
-            { continue }
-            guard let method = hierarchy.declaredMethod(in: ref.className, name: ref.name, descriptor: ref.descriptor),
-                  method.code != nil
-            else { continue } // Reported as missing above.
-            let methodKey = record == nil ? "" : VerificationCache.methodKey(ref)
-            if let analysis = record?.analyses[methodKey] {
-                results.append(VerifiedMethod(ref: ref, result: .success(analysis), cached: true))
-                continue
-            }
-            do {
-                let analysis = try analyzeMethod(classFile, method, hierarchy: hierarchy)
-                if record != nil {
-                    record?.analyses[methodKey] = analysis
-                    dirty = true
-                }
-                results.append(VerifiedMethod(ref: ref, result: .success(analysis), cached: false))
-            } catch let error as UnsupportedDiagnostic {
-                results.append(VerifiedMethod(ref: ref, result: .failure(error), cached: false))
-            }
+    let attempts = try parallelMap(items: sortedMethods, width: jobs) {
+        ref -> Result<MethodAnalysis, UnsupportedDiagnostic>? in
+        if isRuntimeOwnedClass(ref.className) {
+            return nil
         }
-        if dirty, let record { verificationCache?.store(record) }
-        return results
+        if isIntrinsic(
+            owner: ref.className, name: ref.name, descriptor: ref.descriptor,
+            isStatic: reachableMethodIsStatic(ref, classes: allClasses), isLoaded: hasJDKVersion(ref.className))
+        {
+            return nil
+        }
+        guard let classFile = allClasses[ref.className],
+            let method = classFile.methods.first(where: { $0.name == ref.name && $0.descriptor == ref.descriptor }),
+            method.code != nil
+        else {
+            return nil // Reported as missing above.
+        }
+        do {
+            return .success(try analyzeMethod(classFile, method, hierarchy: hierarchy))
+        } catch let error as UnsupportedDiagnostic {
+            return .failure(error)
+        }
     }
-    var verificationHits = 0
-    var verificationMisses = 0
-    for attempt in attempts.joined() {
-        if attempt.cached { verificationHits += 1 } else { verificationMisses += 1 }
-        switch attempt.result {
-        case .success(let analysis): analyses[attempt.ref] = analysis
+    for (ref, attempt) in zip(sortedMethods, attempts) {
+        switch attempt {
+        case .success(let analysis): analyses[ref] = analysis
         case .failure(let error):
             // Full-mode reflect-only members stay omitted instead of
             // failing the build; invoking them traps loudly.
-            if baseMethods.contains(attempt.ref) {
+            if baseMethods.contains(ref) {
                 diagnostics.append(error)
             } else {
-                reflectOmitted.append(attempt.ref)
+                reflectOmitted.append(ref)
             }
+        case nil: break
         }
     }
     // Record this before the analysis dictionary is released after codegen.
@@ -690,8 +669,6 @@ private func buildExecutable(
             "classes": classCount,
             "methods_reachable": reachability.methods.count,
             "methods_analyzed": methodsAnalyzed,
-            "verification_cache_hits": verificationHits,
-            "verification_cache_misses": verificationMisses,
             "reachability_outer_passes": reachabilityPasses,
             "metadata_modules": metadataModules,
             "ir_bytes_generated": irBytesGenerated,
@@ -759,7 +736,8 @@ private func buildExecutable(
         {
             continue
         }
-        guard let method = hierarchy.declaredMethod(in: ref.className, name: ref.name, descriptor: ref.descriptor),
+        guard let classFile = allClasses[ref.className],
+            let method = classFile.methods.first(where: { $0.name == ref.name && $0.descriptor == ref.descriptor }),
             method.code != nil, let analysis = analyses[ref]
         else {
             continue
@@ -871,10 +849,11 @@ private func buildExecutable(
     let compiler = ObjectCompiler(
         clang: clang.path, targetTriple: report.targetTriple, optimization: request.optimization,
         keyPrefix: objectKeyPrefix(report), cache: objectCache)
+    let moduleNames = moduleClasses.filter { allClasses[$0] != nil }.sorted()
     let moduleIndex = request.inventory == .full && request.generatedInput == nil
         ? ModuleObjectIndex(
-            cacheDir: request.cacheDir, compilerDigest: verificationCache?.compilerDigest,
-            compiler: compiler, codegen: codegenContext, slots: sharedSlots,
+            cacheDir: request.cacheDir, compiler: compiler, codegen: codegenContext,
+            modules: moduleNames.map { ($0, (byClass[$0] ?? []).map(\.method)) }, slots: sharedSlots,
             reflected: reflectedClasses, reflection: request.reflection, missingMode: request.missingClasses,
             indexedNames: universe.lazyCatalog?.indexedBinaryNames() ?? [])
         : nil
@@ -890,27 +869,23 @@ private func buildExecutable(
         var cached = false
         var irBytes = 0
         var skippedIR = false
-        var alias: String?
         var diagnostics: [UnsupportedDiagnostic] = []
         var llURL: URL
         var oURL: URL
     }
     let moduleMethods = byClass
+    let earlierObjects = Dictionary(uniqueKeysWithValues: zip(moduleNames, moduleIndex?.objects ?? []))
     let generate = { @Sendable (className: String) throws -> GeneratedModule in
         let methods = moduleMethods[className] ?? []
         let base = className.replacingOccurrences(of: "/", with: "_")
         var result = GeneratedModule(
             className: className, methodCount: methods.count,
             llURL: tempDir.appendingPathComponent("\(base).ll"), oURL: tempDir.appendingPathComponent("\(base).o"))
-        if let moduleIndex {
-            let alias = moduleIndex.key(owner: className, orderedMethods: methods.map { $0.method })
-            result.alias = alias
-            if let digest = moduleIndex.lookup(alias), compiler.fetch(digest: digest, output: result.oURL) {
-                result.digest = digest
-                result.cached = true
-                result.skippedIR = true
-                return result
-            }
+        if let digest = earlierObjects[className], compiler.fetch(digest: digest, output: result.oURL) {
+            result.digest = digest
+            result.cached = true
+            result.skippedIR = true
+            return result
         }
         let text: String
         if methods.isEmpty {
@@ -937,7 +912,6 @@ private func buildExecutable(
         }
         return result
     }
-    let moduleNames = moduleClasses.filter { allClasses[$0] != nil }.sorted()
     var modules: [GeneratedModule] = []
     do {
         if request.inventory == .failFast {
@@ -1031,11 +1005,7 @@ private func buildExecutable(
         ] where !compiler.fetch(digest: job.digest, output: job.output) {
             clangJobs.append(job)
         }
-        // Longest estimated jobs first avoids leaving a large module as
-        // the last task on one worker; the link order remains unchanged.
-        clangJobs += modules.filter { !$0.cached }.sorted {
-            $0.irBytes == $1.irBytes ? $0.className < $1.className : $0.irBytes > $1.irBytes
-        }.map { module in
+        clangJobs += modules.filter { !$0.cached }.map { module in
             ClangJob(
                 language: .ir, digest: module.digest,
                 args: [
@@ -1047,11 +1017,7 @@ private func buildExecutable(
         _ = try parallelMap(items: clangJobs, width: jobs) { job in
             try compiler.build(language: job.language, digest: job.digest, args: job.args, output: job.output)
         }
-        if let moduleIndex {
-            for module in modules where !module.skippedIR {
-                if let alias = module.alias { moduleIndex.store(alias, digest: module.digest) }
-            }
-        }
+        if irCacheHits < modules.count { moduleIndex?.store(modules.map(\.digest)) }
     } catch {
         throw try failKeepingTemp(error)
     }
@@ -1069,7 +1035,7 @@ private func buildExecutable(
     let cacheHits = modules.count + 2 - cacheMisses
     var clangInvocations = cacheMisses
     // A few large builds a day would fill a disk in the end.
-    if cacheMisses >= 100 || verificationMisses >= 1_000 { objectCache?.prune() }
+    if cacheMisses >= 100 { objectCache?.prune() }
     let clangSeconds = Date().timeIntervalSince(clangStarted)
 
     // Link to a temp path, then rename over the output. Library archives

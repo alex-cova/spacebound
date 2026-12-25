@@ -1,7 +1,7 @@
 import ClassFile
 
 /// One straight-line block: instruction offsets `[start, end)`.
-public struct BasicBlock: Sendable, Codable {
+public struct BasicBlock: Sendable {
     public let id: Int
     /// Bytecode offset of the first instruction.
     public let start: Int
