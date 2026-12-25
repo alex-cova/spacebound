@@ -3275,7 +3275,9 @@ struct MethodEmitter {
                 emit("  store ptr \(a), ptr \(slot)")
             }
         }
-        let (recipeLabel, recipeLength) = stringConstant(recipe, prefix: ".recipe")
+        // A zero byte ends the recipe, so a zero character is C0 80, as in a class file.
+        let recipeBytes = recipe.utf8.flatMap { $0 == 0 ? [0xC0, 0x80] : [$0] }
+        let (recipeLabel, recipeLength) = stringConstant(recipeBytes, prefix: ".recipe")
         let r = fresh("%r")
         emit("  \(r) = call ptr @spacebound_concat(ptr \(constPtr(recipeLabel, recipeLength)), ptr \(constArray), i32 \(constPtrs.count), ptr \(argArray), i32 \(dynPtrs.count))")
         pushPtr(r, depth: &depth)

@@ -1,22 +1,28 @@
 import java.io.IOException;
 import java.lang.annotation.Annotation;
+import java.lang.reflect.AnnotatedType;
 import java.lang.reflect.Constructor;
+import java.lang.reflect.Executable;
 import java.lang.reflect.Field;
 import java.lang.reflect.GenericArrayType;
 import java.lang.reflect.GenericDeclaration;
 import java.lang.reflect.Method;
+import java.lang.reflect.Parameter;
 import java.lang.reflect.ParameterizedType;
 import java.lang.reflect.Type;
 import java.lang.reflect.TypeVariable;
 import java.lang.reflect.WildcardType;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.function.Supplier;
+import java.util.regex.Pattern;
 
 /** Reads generic signatures. Needs metadata of the members. */
 public class GenericTypes {
@@ -98,8 +104,18 @@ public class GenericTypes {
                     + each.isAnonymousClass() + " " + each.getEnclosingClass() + " " + each.getDeclaringClass());
         }
         System.out.println(anonymous.getClass().getEnclosingMethod().getName());
-        for (Class<?> each : new Class<?>[] {Object.class, Annotation.class, Deprecated.class, List.class, Set.class}) {
+        for (Class<?> each :
+                new Class<?>[] {
+                    Object.class, Annotation.class, Deprecated.class, List.class, Set.class, Boolean.class,
+                    Character.class, Number.class, Enum.class, CharSequence.class, Locale.class, Thread.class,
+                    Throwable.class, Parameter.class, String.class, Integer.class, Class.class, Field.class, Executable.class,
+                    TypeVariable.class, AnnotatedType.class, Pattern.class
+                }) {
             System.out.println(each.getName() + " " + Arrays.toString(each.getInterfaces()));
+            for (Class<?> parent : each.getInterfaces()) {
+                System.out.print(parent.isAssignableFrom(each) + " ");
+            }
+            System.out.println(Collection.class.isAssignableFrom(each));
         }
         for (Class<?> each : new Class<?>[] {GenericTypes.class, Base.class, Local.class, int[].class}) {
             System.out.println(Arrays.toString(each.getDeclaredClasses()));

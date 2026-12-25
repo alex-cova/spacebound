@@ -1,16 +1,18 @@
 # Spring status
 
-Goal: build and run a program that uses Spring's dependency injection. A small one does: the probe below prints the same as on the JVM. This page says how to run it, how it got there, and what is not supported.
+Goal: build and run a program that uses Spring's dependency injection. Three small ones do: the programs below print the same as on the JVM. This page says how to run it, how it got there, and what is not supported.
 
 ## Measuring
-
-The probe is [`fixtures/spring/probe/DiProbe.java`](../fixtures/spring/probe/DiProbe.java): an `AnnotationConfigApplicationContext`, one `@Configuration(proxyBeanMethods = false)` class, and two beans, one injected into the other. It prints `Good day, Spring`.
 
 ```sh
 scripts/spring-inventory.sh <directory with the jars>
 ```
 
-The script builds the probe with `--missing-classes=runtime` and `--reflection=app`, runs it, and fails if the output differs from the JVM's.
+The script builds three programs with `--missing-classes=runtime` and `--reflection=app`, runs them, and fails if one prints something else than on the JVM:
+
+- [`DiProbe`](../fixtures/spring/probe/DiProbe.java): one configuration class and two beans, one injected into the other. The counts below are for this one.
+- [`Shop`](../fixtures/spring/probe/shop/Shop.java): component scanning, `@Autowired` fields, qualifiers, lists and maps of beans, `@Value`, scopes, lazy beans, events, profiles, and methods that run at the start and the end.
+- [`Cafe`](../fixtures/spring/probe/cafe/Cafe.java): imports, a properties file, injection by generic type, `@EventListener`, factory beans, a bean post-processor, messages, and beans that are missing.
 
 The jars are not in the repository. The counts below used `spring-core`, `spring-beans`, `spring-context`, `spring-aop` and `spring-expression` 7.0.12, `commons-logging` 1.3.5 and `jspecify` 1.0.1, with JDK 21 on Linux.
 
@@ -72,7 +74,7 @@ Known limits:
 - `Object.clone` copies objects of compiled classes. It aborts for objects that the runtime implements in C.
 - `Date`, `Calendar`, `TimeZone` and `Currency` are the JDK's own classes. The image holds the JDK's files with the rules of time zones and currencies when it uses them. `Instant.toString`, `DateFormat`, and the Buddhist and Japanese calendars abort. Names of time zones exist for the locales `en`, `en_US` and `en_MX`; other locales abort. Changes to the table of currencies in a file or property are not read.
 - `Locale` has no scripts or extensions, `getAvailableLocales` lists only the locales that numbers can be formatted for, and `forLanguageTag` aborts for a tag with a script, variant or extension.
-- `Pattern` aborts for `CANON_EQ`.
+- `Pattern` aborts for `CANON_EQ`. The names of scripts, blocks and emoji in `\p{...}` are reported as unknown.
 - `java.home` is a fixed text, because there may be no JDK where the program runs.
 - `main` returning ends the program, also when another thread still runs.
 - A `ClassLoader` that the program defines asks its parent, and `Class.forName` asks the loader it gets. Defining a class from bytes aborts, and so do the methods for packages, assertion status and native libraries, and creating a `URLClassLoader`.
@@ -101,12 +103,11 @@ Known limits:
 
 ## What is left
 
-The probe is one configuration class with two beans. On Linux x86-64 at `-O0` it builds in about 90 seconds to an executable of 67 MB, and runs in 0.13 seconds, against 0.4 on the JVM.
+On Linux x86-64 at `-O0` each of the programs builds in about 90 seconds to an executable of 67 MB. The first runs in 0.13 seconds, against 0.4 on the JVM, and the second in 0.24, against 1.05.
 
-It does not cover what larger programs use, and those parts have not been tried:
-
-- Component scanning, `@Autowired` fields, scopes, `@Value`, profiles, events and lifecycle callbacks.
-- Classes that Spring makes at run time with its copy of CGLIB, which cannot work in a native image. The probe avoids them with `proxyBeanMethods = false`.
+- A plain `@Configuration` class aborts. Spring makes a subclass of it at run time with its copy of CGLIB, which cannot work in a native image. Use `proxyBeanMethods = false`. The same goes for aspects on classes without an interface.
+- An expression in `@Value` or `@EventListener` can call the methods of the program's classes, but not those of the JDK, such as `name.toUpperCase()`. Reflection does not find them.
+- Aspects, `@Lazy` parameters and scoped proxies have not been tried.
 - Service providers and `Package.getImplementationVersion`.
 
 An abort of the runtime prints the calls that led to it, so a program that stops names what is missing.
