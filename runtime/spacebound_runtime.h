@@ -241,6 +241,8 @@ void spacebound_exception_init_msg(void *exc, void *message);
 // exception that is not an Error becomes ExceptionInInitializerError with
 // it as the cause. Later uses of the erroneous class throw
 // NoClassDefFoundError("Could not initialize class <name>").
+int spacebound_clinit_begin(void *state);
+void spacebound_clinit_end(void *state, int outcome);
 void spacebound_clinit_failed(void);
 void spacebound_clinit_erroneous(const char *class_name);
 // Resolving a class the build could not find: NoClassDefFoundError with the

@@ -1028,6 +1028,67 @@ static _Thread_local void *eiie_cause_message = NULL;
 static _Thread_local trace_entry_t *eiie_cause_trace = NULL;
 static _Thread_local size_t eiie_cause_count = 0;
 
+// Class initialization, JVMS 5.5. A guard's state is 0 before, 1 while one
+// thread runs the initializer, 2 after it, and 3 when it failed. A thread
+// that needs a class another thread is initializing waits for it; the
+// initializing thread itself goes on.
+typedef struct clinit_frame {
+    _Atomic uint8_t *state;
+    struct clinit_frame *next;
+} clinit_frame_t;
+
+static _Thread_local clinit_frame_t *clinit_running = NULL;
+static pthread_mutex_t clinit_mu = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t clinit_cv = PTHREAD_COND_INITIALIZER;
+
+// 1 when the caller must run the initializer and then call
+// spacebound_clinit_end, 3 when the class is erroneous, else the class can be
+// used.
+int spacebound_clinit_begin(void *guard) {
+    _Atomic uint8_t *state = guard;
+    for (clinit_frame_t *f = clinit_running; f; f = f->next) {
+        if (f->state == state) {
+            return 0;
+        }
+    }
+    clinit_frame_t *frame = malloc(sizeof(clinit_frame_t));
+    if (!frame) {
+        fprintf(stderr, "spacebound: out of memory\n");
+        exit(1);
+    }
+    for (;;) {
+        uint8_t seen = 0;
+        if (atomic_compare_exchange_strong(state, &seen, 1)) {
+            frame->state = state;
+            frame->next = clinit_running;
+            clinit_running = frame;
+            return 1;
+        }
+        if (seen != 1) {
+            free(frame);
+            return seen;
+        }
+        sb_gc_enter_safe();
+        pthread_mutex_lock(&clinit_mu);
+        while (atomic_load(state) == 1) {
+            pthread_cond_wait(&clinit_cv, &clinit_mu);
+        }
+        pthread_mutex_unlock(&clinit_mu);
+        sb_gc_leave_safe();
+    }
+}
+
+void spacebound_clinit_end(void *guard, int outcome) {
+    _Atomic uint8_t *state = guard;
+    clinit_frame_t *frame = clinit_running;
+    clinit_running = frame->next;
+    free(frame);
+    pthread_mutex_lock(&clinit_mu);
+    atomic_store(state, (uint8_t)outcome);
+    pthread_cond_broadcast(&clinit_cv);
+    pthread_mutex_unlock(&clinit_mu);
+}
+
 void spacebound_clinit_failed(void) {
     if (!spacebound_pending || !pending_class || spacebound_is_subclass(pending_class, "java/lang/Error")) {
         return;
