@@ -31,6 +31,24 @@ func hierarchyFixture() -> ClassHierarchy {
 
 @Suite("Hierarchy and resolution")
 struct HierarchyTests {
+    @Test("Frozen hierarchy indexes reset when a class is loaded or replaced")
+    func snapshotInvalidation() throws {
+        let first = Asm().build(thisClass: "Child", superClass: "Middle", methods: [])
+        var hierarchy = ClassHierarchy(classes: ["Child": first]).preparedForRepeatedQueries()
+        #expect(hierarchy.superclassChain(of: "Child") == ["Child", "Middle"])
+        let middle = Asm().build(thisClass: "Middle", superClass: "Base", methods: [])
+        hierarchy.add(middle)
+        #expect(hierarchy.superclassChain(of: "Child") == ["Child", "Middle", "Base"])
+        let base = Asm().build(thisClass: "Base", methods: [
+            Asm.AsmMethod(access: 0x0001, name: "foo", desc: "()I",
+                          maxStack: 1, maxLocals: 1, code: [0x03, 0xAC], handlers: [])
+        ])
+        hierarchy.add(base)
+        #expect(hierarchy.declaredMethod(in: "Base", name: "foo", descriptor: "()I") != nil)
+        hierarchy.add(Asm().build(thisClass: "Base", methods: []))
+        #expect(hierarchy.declaredMethod(in: "Base", name: "foo", descriptor: "()I") == nil)
+    }
+
     @Test("Virtual dispatch finds the override")
     func virtualOverride() {
         let hierarchy = hierarchyFixture()

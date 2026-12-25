@@ -20,6 +20,44 @@ private func staticMethod(
 
 @Suite("Type dataflow")
 struct DataflowTests {
+    @Test("Large branch-heavy methods visit their contiguous instructions")
+    func manyBlocks() throws {
+        let jumps = 3_000
+        var code: [UInt8] = []
+        for _ in 0..<jumps { code += [0xA7, 0x00, 0x03] }
+        code.append(0xB1)
+        let cls = Asm().build(
+            thisClass: "LongMethod", methods: [staticMethod(name: "work", desc: "()V", code: code)])
+        let method = try #require(cls.methods.first)
+        let analysis = try analyze(method, in: cls)
+        #expect(analysis.blocks.count == jumps + 1)
+        #expect(analysis.frames.count == jumps + 1)
+        #expect(analysis.frames[jumps * 3]?.stack == [])
+        let instructions = try #require(method.code).instructions
+        let ranges = blockInstructionRanges(blocks: analysis.blocks, instructions: instructions)
+        #expect(ranges.values.reduce(0) { $0 + $1.count } == instructions.count)
+        #expect(ranges[jumps * 3] == (jumps..<(jumps + 1)))
+    }
+
+    @Test("Handler block indexing preserves order and partial coverage")
+    func handlerIndex() {
+        let blocks = [
+            BasicBlock(id: 0, start: 0, end: 3, successors: [3]),
+            BasicBlock(id: 1, start: 3, end: 6, successors: [6]),
+            BasicBlock(id: 2, start: 6, end: 9, successors: [])
+        ]
+        let handlers = [
+            ExceptionHandler(startPC: 2, endPC: 6, handlerPC: 10, catchType: nil),
+            ExceptionHandler(startPC: 0, endPC: 9, handlerPC: 20, catchType: nil),
+            ExceptionHandler(startPC: 6, endPC: 9, handlerPC: 30, catchType: nil)
+        ]
+        let indexed = blockExceptionHandlers(blocks: blocks, handlers: handlers)
+        #expect(indexed?[0]?.map(\.handlerPC) == [10, 20])
+        #expect(indexed?[3]?.map(\.handlerPC) == [10, 20])
+        #expect(indexed?[6]?.map(\.handlerPC) == [20, 30])
+        #expect(blockExceptionHandlers(blocks: blocks, handlers: handlers, maxCoverage: 1) == nil)
+    }
+
     @Test("Join of two int paths verifies")
     func join() throws {
         let asm = Asm()

@@ -1,4 +1,5 @@
 import Foundation
+import Cache
 
 /// Raw attribute: name resolved, bytes kept for later stages.
 public struct AttributeInfo: Sendable {
@@ -111,6 +112,9 @@ public struct ClassFile: Sendable {
     public let pool: ConstantPool
     /// Parsed `BootstrapMethods` attribute (empty when absent).
     public let bootstrapMethods: [BootstrapMethod]
+    /// Digest of the exact class bytes. Synthetic/modified ClassFiles have
+    /// no source identity and are not eligible for persistent verification reuse.
+    public internal(set) var sourceDigest: String? = nil
 
     /// Parse one class file. Every structural error throws `ClassFileError`
     /// with source and offset.
@@ -143,11 +147,13 @@ public struct ClassFile: Sendable {
         let bootstrapMethods = parseBootstrapMethods(attributes)
         let references = try methodReferenceTargets(
             thisClass: thisClass, bootstrapMethods: bootstrapMethods, pool: pool, source: source)
+        var digest = SHA256.Digest()
+        data.withUnsafeBytes { digest.update($0) }
         return ClassFile(
             minorVersion: minor, majorVersion: major, accessFlags: accessFlags,
             thisClass: thisClass, superClass: superClass, interfaces: interfaces,
             fields: fields, methods: methods + references, attributes: attributes, pool: pool,
-            bootstrapMethods: bootstrapMethods)
+            bootstrapMethods: bootstrapMethods, sourceDigest: digest.finalize())
     }
 
     /// Same class, with a replacement method list. Fields, the superclass,

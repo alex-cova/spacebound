@@ -160,27 +160,52 @@ public func runBuild(_ request: BuildRequest) throws {
             // Asking `java` for its home takes time, so do it once.
             request.jdkHome = resolveJDKHome(explicit: request.jdkHome)
         }
-        guard let cacheDir = request.cacheDir, let wanted = fingerprint(of: request, toolchain: toolchain) else {
-            try buildExecutable(request, toolchain: toolchain, started: started)
+        let toolchainSeconds = Date().timeIntervalSince(started)
+        let fingerprintStarted = Date()
+        let wanted = request.cacheDir == nil ? nil : fingerprint(of: request, toolchain: toolchain)
+        let fingerprintSeconds = Date().timeIntervalSince(fingerprintStarted)
+
+        guard let cacheDir = request.cacheDir, let wanted else {
+            let outcome = try buildExecutable(
+                request, toolchain: toolchain, started: started,
+                toolchainSeconds: toolchainSeconds, fingerprintSeconds: fingerprintSeconds)
+            if let path = request.statsJson {
+                try writeStatsFile(
+                    updateBuildTimings(outcome.stats, total: Date().timeIntervalSince(started), fingerprintAfter: 0),
+                    path: path)
+            }
             return
         }
         let url = BuildRecord.url(cacheDir: cacheDir, output: request.output)
         if let record = BuildRecord.load(url), record.fingerprint == wanted,
             record.output == fileIdentity(request.output),
-            let stats = try? record.repeatedStats(seconds: Date().timeIntervalSince(started))
+            let stats = try? record.repeatedStats(
+                seconds: Date().timeIntervalSince(started),
+                toolchainSeconds: toolchainSeconds, fingerprintSeconds: fingerprintSeconds)
         {
             for warning in record.warnings { fputs(warning, stderr) }
             if let path = request.statsJson { try writeStatsFile(stats, path: path) }
             if request.verbose { print("spacebound: \(request.output) is up to date") }
             return
         }
-        let outcome = try buildExecutable(request, toolchain: toolchain, started: started)
+        let outcome = try buildExecutable(
+            request, toolchain: toolchain, started: started,
+            toolchainSeconds: toolchainSeconds, fingerprintSeconds: fingerprintSeconds)
         // An input that changed during the build may or may not be in it.
-        if let output = fileIdentity(request.output), fingerprint(of: request, toolchain: toolchain) == wanted {
+        let recheckStarted = Date()
+        let output = fileIdentity(request.output)
+        let after = fingerprint(of: request, toolchain: toolchain)
+        let fingerprintAfter = Date().timeIntervalSince(recheckStarted)
+        if let output, after == wanted {
             // Without a record the next build only takes longer.
             try? BuildRecord(
                 fingerprint: wanted, output: output, warnings: outcome.warnings, stats: outcome.stats
             ).save(url)
+        }
+        if let path = request.statsJson {
+            try writeStatsFile(
+                updateBuildTimings(outcome.stats, total: Date().timeIntervalSince(started),
+                                   fingerprintAfter: fingerprintAfter), path: path)
         }
     } catch {
         if FileManager.default.fileExists(atPath: request.output) {
@@ -188,6 +213,20 @@ public func runBuild(_ request: BuildRequest) throws {
         }
         throw error
     }
+}
+
+/// Keep the reported wall time honest: the final fingerprint can hash a
+/// large application again, after compile/link. External wall time also
+/// includes startup and writing this final stats file.
+func updateBuildTimings(_ data: Data, total: Double, fingerprintAfter: Double) throws -> Data {
+    guard var stats = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+          var seconds = stats["seconds"] as? [String: Any] else {
+        throw BuildError.io("cannot read build statistics")
+    }
+    seconds["fingerprint_after"] = fingerprintAfter
+    seconds["total"] = total
+    stats["seconds"] = seconds
+    return try JSONSerialization.data(withJSONObject: stats, options: [.prettyPrinted, .sortedKeys])
 }
 
 private struct BuildOutcome {
@@ -216,16 +255,26 @@ private func missingClassesWarning(_ names: Set<String>) -> String? {
 
 @discardableResult
 private func buildExecutable(
-    _ request: BuildRequest, toolchain report: ToolchainReport, started: Date
+    _ request: BuildRequest, toolchain report: ToolchainReport, started: Date,
+    toolchainSeconds: Double, fingerprintSeconds: Double, springSeconds: Double = 0
 ) throws -> BuildOutcome {
-    if request.springClasses, let directory = try makeSpringClasses(request) {
-        defer { try? FileManager.default.removeItem(at: directory) }
-        var extended = request
-        extended.springClasses = false
-        extended.generatedInput = directory.appendingPathComponent("classes").path
-        extended.inputs.append(extended.generatedInput!)
-        return try buildExecutable(extended, toolchain: report, started: started)
+    var springSeconds = springSeconds
+    if request.springClasses {
+        let generationStarted = Date()
+        if let directory = try makeSpringClasses(request) {
+            springSeconds += Date().timeIntervalSince(generationStarted)
+            defer { try? FileManager.default.removeItem(at: directory) }
+            var extended = request
+            extended.springClasses = false
+            extended.generatedInput = directory.appendingPathComponent("classes").path
+            extended.inputs.append(extended.generatedInput!)
+            return try buildExecutable(
+                extended, toolchain: report, started: started, toolchainSeconds: toolchainSeconds,
+                fingerprintSeconds: fingerprintSeconds, springSeconds: springSeconds)
+        }
+        springSeconds += Date().timeIntervalSince(generationStarted)
     }
+    let loadStarted = Date()
     let jobs = max(1, request.jobs ?? ProcessInfo.processInfo.activeProcessorCount)
 
     let clang = report.clang
@@ -276,7 +325,7 @@ private func buildExecutable(
         javaHomeForShells = nil
     }
     var workingClasses = universe.all
-    let loadSeconds = Date().timeIntervalSince(started)
+    let loadSeconds = Date().timeIntervalSince(loadStarted)
 
     let mainBinaryName = try resolveMain(
         request: request, universe: &universe, workingClasses: &workingClasses)
@@ -335,8 +384,12 @@ private func buildExecutable(
     // The classes whose members reflection reaches, for `ReflectionMode.app`.
     var reflectedClasses = Set<String>()
     if request.reflection == .app {
-        for input in request.inputs where reflectedClasses.isEmpty {
-            reflectedClasses = Set(try ClassSource.neighbors(of: mainBinaryName, inInput: input) ?? [])
+        if let neighbors = universe.lazyCatalog?.neighbors(of: mainBinaryName) {
+            reflectedClasses = Set(neighbors)
+        } else {
+            for input in request.inputs where reflectedClasses.isEmpty {
+                reflectedClasses = Set(try ClassSource.neighbors(of: mainBinaryName, inInput: input) ?? [])
+            }
         }
         if let generated = request.generatedInput {
             for file in try ClassSource.load(path: generated) {
@@ -351,7 +404,9 @@ private func buildExecutable(
             }
         }
     }
-    lazy var serviceProviders = inputServiceProviders(request.inputs)
+    let resourceCatalog = universe.lazyCatalog
+    lazy var serviceProviders = inputServiceProviders(request.inputs, catalog: resourceCatalog)
+    var reachabilityPasses = 1
     var reachability = computeProgramReachability(
         entries: entries, classes: &workingClasses,
         skipBody: skipReflectBody, loadClass: loadClass,
@@ -380,6 +435,7 @@ private func buildExecutable(
                 universe.jdkPinned[name] = classFile
             }
             workingClasses = universe.all
+            reachabilityPasses += 1
             reachability = computeProgramReachability(
                 entries: entries, classes: &workingClasses,
                 skipBody: skipReflectBody, loadClass: loadClass,
@@ -421,6 +477,7 @@ private func buildExecutable(
             }
         }
         extraEntries.sort(by: methodRefLess)
+        reachabilityPasses += 1
         let extra = computeProgramReachability(
             entries: extraEntries, classes: &workingClasses,
             skipBody: skipReflectBody, loadClass: loadClass,
@@ -526,48 +583,77 @@ private func buildExecutable(
     }
 
     // Verify every reachable method, collecting every diagnostic.
-    let hierarchy = universe.hierarchy
+    let hierarchy = universe.hierarchy.preparedForRepeatedQueries()
     var analyses: [MethodRef: MethodAnalysis] = [:]
     var diagnostics: [UnsupportedDiagnostic] = []
     let analyzeStarted = Date()
     let sortedMethods = reachability.methods.sorted(by: methodRefLess)
-    let attempts = try parallelMap(items: sortedMethods, width: jobs) {
-        ref -> Result<MethodAnalysis, UnsupportedDiagnostic>? in
-        if isRuntimeOwnedClass(ref.className) {
-            return nil
-        }
-        if isIntrinsic(
-            owner: ref.className, name: ref.name, descriptor: ref.descriptor,
-            isStatic: reachableMethodIsStatic(ref, classes: allClasses), isLoaded: hasJDKVersion(ref.className))
-        {
-            return nil
-        }
-        guard let classFile = allClasses[ref.className],
-            let method = classFile.methods.first(where: { $0.name == ref.name && $0.descriptor == ref.descriptor }),
-            method.code != nil
-        else {
-            return nil // Reported as missing above.
-        }
-        do {
-            return .success(try analyzeMethod(classFile, method, hierarchy: hierarchy))
-        } catch let error as UnsupportedDiagnostic {
-            return .failure(error)
-        }
+    let methodsByOwner = Dictionary(grouping: sortedMethods, by: \.className)
+    let verificationCache = VerificationCache(directory: request.cacheDir, hierarchy: hierarchy)
+    struct VerifiedMethod: Sendable {
+        let ref: MethodRef
+        let result: Result<MethodAnalysis, UnsupportedDiagnostic>
+        let cached: Bool
     }
-    for (ref, attempt) in zip(sortedMethods, attempts) {
-        switch attempt {
-        case .success(let analysis): analyses[ref] = analysis
+    // One cache record per owner avoids a file per method. The class-level
+    // batches remain ordered; diagnostics are still sorted below.
+    let attempts = try parallelMap(items: methodsByOwner.keys.sorted(), width: jobs) { owner -> [VerifiedMethod] in
+        guard let classFile = allClasses[owner], !isRuntimeOwnedClass(owner) else { return [] }
+        let key = verificationCache?.key(for: classFile)
+        var record = key.flatMap { verificationCache?.load($0) }
+        var dirty = false
+        var results: [VerifiedMethod] = []
+        for ref in methodsByOwner[owner] ?? [] {
+            if isIntrinsic(
+                owner: ref.className, name: ref.name, descriptor: ref.descriptor,
+                isStatic: reachableMethodIsStatic(ref, classes: allClasses), isLoaded: hasJDKVersion(ref.className))
+            { continue }
+            guard let method = hierarchy.declaredMethod(in: ref.className, name: ref.name, descriptor: ref.descriptor),
+                  method.code != nil
+            else { continue } // Reported as missing above.
+            let methodKey = record == nil ? "" : VerificationCache.methodKey(ref)
+            if let analysis = record?.analyses[methodKey] {
+                results.append(VerifiedMethod(ref: ref, result: .success(analysis), cached: true))
+                continue
+            }
+            do {
+                let analysis = try analyzeMethod(classFile, method, hierarchy: hierarchy)
+                if record != nil {
+                    record?.analyses[methodKey] = analysis
+                    dirty = true
+                }
+                results.append(VerifiedMethod(ref: ref, result: .success(analysis), cached: false))
+            } catch let error as UnsupportedDiagnostic {
+                results.append(VerifiedMethod(ref: ref, result: .failure(error), cached: false))
+            }
+        }
+        if dirty, let record { verificationCache?.store(record) }
+        return results
+    }
+    var verificationHits = 0
+    var verificationMisses = 0
+    for attempt in attempts.joined() {
+        if attempt.cached { verificationHits += 1 } else { verificationMisses += 1 }
+        switch attempt.result {
+        case .success(let analysis): analyses[attempt.ref] = analysis
         case .failure(let error):
             // Full-mode reflect-only members stay omitted instead of
             // failing the build; invoking them traps loudly.
-            if baseMethods.contains(ref) {
+            if baseMethods.contains(attempt.ref) {
                 diagnostics.append(error)
             } else {
-                reflectOmitted.append(ref)
+                reflectOmitted.append(attempt.ref)
             }
-        case nil: break
         }
     }
+    // Record this before the analysis dictionary is released after codegen.
+    let methodsAnalyzed = analyses.count
+    var layoutSeconds = 0.0
+    var resourceSeconds = 0.0
+    var irBytesGenerated = 0
+    var metadataModules = 0
+    var irCacheHits = 0
+
     let analyzeSeconds = Date().timeIntervalSince(analyzeStarted)
     diagnostics += missing
 
@@ -603,7 +689,13 @@ private func buildExecutable(
             "libs": request.libs,
             "classes": classCount,
             "methods_reachable": reachability.methods.count,
-            "methods_analyzed": analyses.count,
+            "methods_analyzed": methodsAnalyzed,
+            "verification_cache_hits": verificationHits,
+            "verification_cache_misses": verificationMisses,
+            "reachability_outer_passes": reachabilityPasses,
+            "metadata_modules": metadataModules,
+            "ir_bytes_generated": irBytesGenerated,
+            "ir_cache_hits": irCacheHits,
             "reflect_omitted": reflectOmitted.sorted(by: methodRefLess).map {
                 "\(dotted($0.className)).\($0.name)\($0.descriptor)"
             },
@@ -618,10 +710,17 @@ private func buildExecutable(
             "codegen_modules_attempted": modulesAttempted ?? codegenModulesAttempted,
             "codegen_stopped_early": stoppedEarly ?? codegenStoppedEarly,
             "seconds": [
+                "toolchain": toolchainSeconds,
+                "fingerprint_before": fingerprintSeconds,
+                "spring_classes": springSeconds,
                 "load": loadSeconds,
                 "reachability": reachSeconds,
                 "analyze": analyzeSeconds,
                 "codegen": codegenSeconds,
+                // Layout is a subset of codegen; resource work is excluded
+                // from clang below so the subprocess stage is comparable.
+                "layout": layoutSeconds,
+                "resources_and_launcher": resourceSeconds,
                 "clang": clangSeconds,
                 "link": linkSeconds,
                 "total": Date().timeIntervalSince(started),
@@ -660,8 +759,7 @@ private func buildExecutable(
         {
             continue
         }
-        guard let classFile = allClasses[ref.className],
-            let method = classFile.methods.first(where: { $0.name == ref.name && $0.descriptor == ref.descriptor }),
+        guard let method = hierarchy.declaredMethod(in: ref.className, name: ref.name, descriptor: ref.descriptor),
             method.code != nil, let analysis = analyses[ref]
         else {
             continue
@@ -709,13 +807,15 @@ private func buildExecutable(
             warnings.append(warning)
         }
     }
+    let layoutStarted = Date()
     let slots = vtableSlots(classes: universe.all, reserved: universe.reserved)
     try checkLibrarySlotLayout(universe.librarySlotTables, slots: slots)
+    let sharedSlots = jdkCatalog != nil && universe.libNames.isEmpty
+        ? sharedVtableNumbers(slots: slots, hierarchy: hierarchy) : nil
     let codegenContext = CodegenContext(
         hierarchy: hierarchy, clinits: clinits, targetTriple: report.targetTriple,
         vtableSlots: slots,
-        sharedVtableNumbers: jdkCatalog != nil && universe.libNames.isEmpty
-            ? sharedVtableNumbers(slots: slots, hierarchy: hierarchy) : nil,
+        sharedVtableNumbers: sharedSlots,
         libs: universe.libNames, deadInvokes: reachability.deadInvokes,
         enumClasses: enumClassNames(classes: universe.all),
         compiledMethods: compiledMethods,
@@ -725,6 +825,7 @@ private func buildExecutable(
         makesProxies: reachability.makesProxies,
         missingClasses: missingClasses,
         jdkData: try jdkCatalog?.dataFiles(for: universe.all) ?? [:])
+    layoutSeconds = Date().timeIntervalSince(layoutStarted)
 
     let tempDir = FileManager.default.temporaryDirectory
         .appendingPathComponent("spacebound-build-\(UUID().uuidString)")
@@ -770,6 +871,13 @@ private func buildExecutable(
     let compiler = ObjectCompiler(
         clang: clang.path, targetTriple: report.targetTriple, optimization: request.optimization,
         keyPrefix: objectKeyPrefix(report), cache: objectCache)
+    let moduleIndex = request.inventory == .full && request.generatedInput == nil
+        ? ModuleObjectIndex(
+            cacheDir: request.cacheDir, compilerDigest: verificationCache?.compilerDigest,
+            compiler: compiler, codegen: codegenContext, slots: sharedSlots,
+            reflected: reflectedClasses, reflection: request.reflection, missingMode: request.missingClasses,
+            indexedNames: universe.lazyCatalog?.indexedBinaryNames() ?? [])
+        : nil
     // Generate the modules in parallel, and look for their objects in the
     // cache. Only the LLVM IR of those that are not there goes to a file, so
     // the text is not retained for every class at once. Results are in module
@@ -780,6 +888,9 @@ private func buildExecutable(
         var methodCount: Int
         var digest = ""
         var cached = false
+        var irBytes = 0
+        var skippedIR = false
+        var alias: String?
         var diagnostics: [UnsupportedDiagnostic] = []
         var llURL: URL
         var oURL: URL
@@ -791,6 +902,16 @@ private func buildExecutable(
         var result = GeneratedModule(
             className: className, methodCount: methods.count,
             llURL: tempDir.appendingPathComponent("\(base).ll"), oURL: tempDir.appendingPathComponent("\(base).o"))
+        if let moduleIndex {
+            let alias = moduleIndex.key(owner: className, orderedMethods: methods.map { $0.method })
+            result.alias = alias
+            if let digest = moduleIndex.lookup(alias), compiler.fetch(digest: digest, output: result.oURL) {
+                result.digest = digest
+                result.cached = true
+                result.skippedIR = true
+                return result
+            }
+        }
         let text: String
         if methods.isEmpty {
             do {
@@ -804,6 +925,7 @@ private func buildExecutable(
                 allClasses[className]!, methods: methods, context: codegenContext)
             if !result.diagnostics.isEmpty { return result }
         }
+        result.irBytes = text.utf8.count
         result.digest = compiler.digest(language: .ir, key: ["module", text])
         result.cached = compiler.fetch(digest: result.digest, output: result.oURL)
         if !result.cached {
@@ -833,6 +955,9 @@ private func buildExecutable(
         throw try failKeepingTemp(error)
     }
     codegenModulesAttempted = modules.count
+    metadataModules = modules.filter { $0.methodCount == 0 }.count
+    irBytesGenerated = modules.reduce(0) { $0 + $1.irBytes }
+    irCacheHits = modules.filter(\.skippedIR).count
     let codegenDiagnostics = modules.flatMap(\.diagnostics)
     analyses.removeAll(keepingCapacity: false)
     let codegenSeconds = Date().timeIntervalSince(codegenStarted)
@@ -849,7 +974,7 @@ private func buildExecutable(
     }
 
     // Runtime + launcher go through the same cache.
-    let clangStarted = Date()
+    let resourcesStarted = Date()
     let runtimeURL = URL(fileURLWithPath: request.runtimeDir)
     let runtimeC = runtimeURL.appendingPathComponent("spacebound_runtime.c")
     let runtimeContent = try runtimeSources(runtimeURL)
@@ -858,14 +983,17 @@ private func buildExecutable(
     let launcherC = tempDir.appendingPathComponent("_launcher.c")
     let launcherO = tempDir.appendingPathComponent("_launcher.o")
     let resources = ResourceImage(
-        try reachability.findsResources ? inputResources(request.inputs) : [],
+        try reachability.findsResources
+            ? inputResources(request.inputs, classes: reachability.classes, catalog: resourceCatalog) : [],
         classes: reachability.classes)
     let resourceFile = tempDir.appendingPathComponent("_resources.bin")
     let launcherSource = launcherSource(
         mainMangled: mainMangled,
         mainGuard: initGuardClass(for: mainBinaryName, context: codegenContext).map(mangleGuard),
         context: codegenContext, generics: reachability.readsGenerics, resources: resources)
-    let resourceDigest = SHA256.hex([UInt8](resources.data))
+    var resourceHash = SHA256.Digest()
+    resources.data.withUnsafeBytes { resourceHash.update($0) }
+    let resourceDigest = resourceHash.finalize()
 
     // Compile what the cache does not have, with at most `jobs` Clang jobs in
     // flight. The runtime takes longest by far, so it goes first.
@@ -876,9 +1004,12 @@ private func buildExecutable(
         var output: URL
     }
     var clangJobs: [ClangJob] = []
+    var clangStarted = Date()
     do {
         try launcherSource.write(to: launcherC, atomically: true, encoding: .utf8)
         try resources.data.write(to: resourceFile)
+        resourceSeconds = Date().timeIntervalSince(resourcesStarted)
+        clangStarted = Date()
         for job in [
             ClangJob(
                 language: .c, digest: compiler.digest(language: .c, key: ["file", runtimeContent]),
@@ -900,7 +1031,11 @@ private func buildExecutable(
         ] where !compiler.fetch(digest: job.digest, output: job.output) {
             clangJobs.append(job)
         }
-        clangJobs += modules.filter { !$0.cached }.map { module in
+        // Longest estimated jobs first avoids leaving a large module as
+        // the last task on one worker; the link order remains unchanged.
+        clangJobs += modules.filter { !$0.cached }.sorted {
+            $0.irBytes == $1.irBytes ? $0.className < $1.className : $0.irBytes > $1.irBytes
+        }.map { module in
             ClangJob(
                 language: .ir, digest: module.digest,
                 args: [
@@ -911,6 +1046,11 @@ private func buildExecutable(
         }
         _ = try parallelMap(items: clangJobs, width: jobs) { job in
             try compiler.build(language: job.language, digest: job.digest, args: job.args, output: job.output)
+        }
+        if let moduleIndex {
+            for module in modules where !module.skippedIR {
+                if let alias = module.alias { moduleIndex.store(alias, digest: module.digest) }
+            }
         }
     } catch {
         throw try failKeepingTemp(error)
@@ -929,7 +1069,7 @@ private func buildExecutable(
     let cacheHits = modules.count + 2 - cacheMisses
     var clangInvocations = cacheMisses
     // A few large builds a day would fill a disk in the end.
-    if cacheMisses >= 100 { objectCache?.prune() }
+    if cacheMisses >= 100 || verificationMisses >= 1_000 { objectCache?.prune() }
     let clangSeconds = Date().timeIntervalSince(clangStarted)
 
     // Link to a temp path, then rename over the output. Library archives
@@ -942,7 +1082,9 @@ private func buildExecutable(
     let outputPath = canonicalOutputPath(request.output)
     let archiveDigests: [(String, String)] = universe.archives.map { path in
         let bytes = (try? Data(contentsOf: URL(fileURLWithPath: path))) ?? Data()
-        return (path, SHA256.hex([UInt8](bytes)))
+        var digest = SHA256.Digest()
+        bytes.withUnsafeBytes { digest.update($0) }
+        return (path, digest.finalize())
     }
     let stamp = renderLinkStamp(
         target: report.targetTriple, abi: Toolchain.runtimeABIVersion,
@@ -1111,24 +1253,31 @@ extension MethodRef {
 }
 
 /// The files of the inputs, each below the name of its input.
-private func inputResources(_ inputs: [String]) throws -> [Resource] {
+private func inputResources(
+    _ inputs: [String], classes: Set<String>, catalog: LazyClassCatalog?
+) throws -> [Resource] {
     var roots = Set<String>()
     return try inputs.enumerated().flatMap { index, path in
         let name = URL(fileURLWithPath: path).standardizedFileURL.lastPathComponent
         let root = roots.contains(name) ? "\(index)/\(name)" : name
         roots.insert(root)
-        return try ClassSource.resources(path: path, root: root)
+        if let catalog {
+            return try catalog.resources(path: path, root: root, includeClassBytes: classes)
+        }
+        return try ClassSource.resources(path: path, root: root, includeClassBytes: classes)
     }
 }
 
 /// The classes that files of the inputs name for each service, as `ServiceLoader`
 /// reads them.
-private func inputServiceProviders(_ inputs: [String]) -> [String: [String]] {
+private func inputServiceProviders(_ inputs: [String], catalog: LazyClassCatalog?) -> [String: [String]] {
     let directory = "META-INF/services/"
     var result: [String: [String]] = [:]
     for input in inputs {
         // Their classes were read before, so the files can be too.
-        for resource in (try? ClassSource.resources(path: input, root: "", directory: directory)) ?? [] {
+        let resources = try? (catalog?.resources(path: input, root: "", directory: directory)
+            ?? ClassSource.resources(path: input, root: "", directory: directory))
+        for resource in resources ?? [] {
             guard let data = resource.data else { continue }
             let service = resource.name.dropFirst(directory.count).replacingOccurrences(of: ".", with: "/")
             let names = String(decoding: data, as: UTF8.self).split(whereSeparator: \.isNewline).map {
@@ -1349,9 +1498,9 @@ func runClang(_ clang: String, args: [String]) throws {
     } catch {
         throw BuildError.clangFailed(command: ([clang] + args).joined(separator: " "), output: "\(error)")
     }
+    let data = pipe.fileHandleForReading.readDataToEndOfFile()
     process.waitUntilExit()
     if process.terminationStatus != 0 {
-        let data = pipe.fileHandleForReading.readDataToEndOfFile()
         throw BuildError.clangFailed(
             command: ([clang] + args).joined(separator: " "),
             output: String(data: data, encoding: .utf8) ?? "")

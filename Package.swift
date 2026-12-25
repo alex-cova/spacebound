@@ -15,6 +15,7 @@ let package = Package(
         .target(
             name: "ClassFile",
             dependencies: [
+                "Cache",
                 .product(name: "ZIPFoundation", package: "ZIPFoundation")
             ]
         ),

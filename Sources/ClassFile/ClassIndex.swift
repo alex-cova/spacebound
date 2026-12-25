@@ -23,6 +23,17 @@ public struct ClassIndex: Sendable {
     }
 
     public var count: Int { locations.count }
+
+    /// Class names in the same physical archive as the given class. Use the
+    /// already-built index for reflection roots instead of extracting every
+    /// nested archive again.
+    public func neighbors(of name: String) -> [String]? {
+        func archive(_ location: ClassLocation) -> Substring {
+            location.displayName.prefix(upTo: location.displayName.lastIndex(of: "!") ?? location.displayName.startIndex)
+        }
+        guard let place = locations[name].map(archive) else { return nil }
+        return locations.filter { archive($0.value) == place }.map(\.key)
+    }
 }
 
 extension ClassSource {
@@ -46,12 +57,7 @@ extension ClassSource {
     /// if the input does not hold that class.
     public static func neighbors(of name: String, inInput path: String) throws -> [String]? {
         if path.hasSuffix(".jar") || path.hasSuffix(".zip") {
-            let locations = try buildIndex(path: path).locations
-            func archive(_ location: ClassLocation) -> Substring {
-                location.displayName.prefix(upTo: location.displayName.lastIndex(of: "!") ?? location.displayName.startIndex)
-            }
-            guard let place = locations[name].map(archive) else { return nil }
-            return locations.filter { archive($0.value) == place }.map(\.key)
+            return try buildIndex(path: path).neighbors(of: name)
         }
         let names = try load(path: path).map { try ClassFile.parse($0.data, source: $0.name).thisClass }
         return names.contains(name) ? names : nil
@@ -134,6 +140,19 @@ public final class JarReader {
     private var jars: [String: OpenJar] = [:]
 
     public init() {}
+
+    // Borrow archives already opened for lazy class ingest. Do not retain
+    // additional archives just for an inventory/resource walk.
+    func cachedArchive(path: String, nested: [String]) -> Archive? {
+        jars[([path] + nested).joined(separator: "!")]?.archive
+    }
+
+    public func resources(
+        path: String, root: String, directory: String = "", includeClassBytes: Set<String>? = nil
+    ) throws -> [Resource] {
+        try ClassSource.resources(
+            path: path, root: root, directory: directory, includeClassBytes: includeClassBytes, reader: self)
+    }
 
     public func read(_ location: ClassLocation) throws -> Data {
         guard let bang = location.entryPath.lastIndex(of: "!") else {

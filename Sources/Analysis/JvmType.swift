@@ -1,6 +1,6 @@
 /// JVM verification types, descriptor parsing, and the join lattice
 /// used when control-flow paths merge.
-public indirect enum JvmType: Hashable, Sendable {
+public indirect enum JvmType: Hashable, Sendable, Codable {
     /// byte, short, char, boolean, and int: one slot, one verification type.
     case int
     case float

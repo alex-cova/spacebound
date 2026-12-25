@@ -1,7 +1,7 @@
 import ClassFile
 
 /// One local-variable slot.
-public enum Slot: Hashable, Sendable {
+public enum Slot: Hashable, Sendable, Codable {
     case unassigned
     /// Second half of a `long`/`double` in the previous slot.
     case top
@@ -14,12 +14,12 @@ public enum Slot: Hashable, Sendable {
 /// meet at runtime, and the JVM accepts those joins via stack-map
 /// checkpoints. A `.top` read still fails loudly, and stack joins stay
 /// strict, so leniency can never silently miscompile.
-public struct Frame: Hashable, Sendable {
+public struct Frame: Hashable, Sendable, Codable {
     public var locals: [Slot]
     public var stack: [JvmType]
 }
 
-public struct MethodAnalysis: Sendable {
+public struct MethodAnalysis: Sendable, Codable {
     public let blocks: [BasicBlock]
     /// Entry frame per block, keyed by block start offset.
     public let entryFrames: [Int: Frame]
@@ -45,7 +45,8 @@ public func analyzeMethod(
     let blocks = try buildBasicBlocks(
         code.instructions, context: context, source: classFile.thisClass, handlerPCs: handlerPCs)
     let blockByStart = Dictionary(uniqueKeysWithValues: blocks.map { ($0.start, $0) })
-    let returns = try parseMethodDescriptor(method.descriptor).returns
+    let descriptor = try parseMethodDescriptor(method.descriptor)
+    let returns = descriptor.returns
     let isStatic = method.accessFlags & 0x0008 != 0
 
     var entry: [Int: Frame] = [:]
@@ -72,7 +73,7 @@ public func analyzeMethod(
     if !isStatic {
         initial.locals[0] = .value(.object(classFile.thisClass))
     }
-    for param in try parseMethodDescriptor(method.descriptor).parameters {
+    for param in descriptor.parameters {
         guard slot < code.maxLocals else {
             throw UnsupportedDiagnostic(
                 context: context, offset: 0, message: "parameter overflows locals")
@@ -90,7 +91,10 @@ public func analyzeMethod(
 
     var worklist = [first.start]
     var iterations = 0
-    let byOffset = Dictionary(uniqueKeysWithValues: code.instructions.map { ($0.offset, $0) })
+    // Build the ordered ranges once. Every worklist visit used to scan and
+    // sort the entire instruction dictionary for the current block.
+    let instructionRanges = blockInstructionRanges(blocks: blocks, instructions: code.instructions)
+    let handlersByBlock = blockExceptionHandlers(blocks: blocks, handlers: code.exceptionTable)
     while let start = worklist.popLast() {
         iterations += 1
         if iterations > maxIterations {
@@ -100,10 +104,12 @@ public func analyzeMethod(
         guard let block = blockByStart[start], var frame = entry[start] else { continue }
         // A handler block always enters with the exception on the stack;
         // normal predecessors merge into the same entry separately.
-        for insnOffset in strideOffsets(block: block, byOffset: byOffset) {
-            guard let insn = byOffset[insnOffset] else { continue }
+        guard let range = instructionRanges[block.start] else { continue }
+        let handlers = handlersByBlock.map { $0[block.start] ?? [] } ?? code.exceptionTable
+        for insn in code.instructions[range] {
+            let insnOffset = insn.offset
             pre[insnOffset] = frame
-            for handler in code.exceptionTable where handler.startPC <= insnOffset && insnOffset < handler.endPC {
+            for handler in handlers where handler.startPC <= insnOffset && insnOffset < handler.endPC {
                 let base = handlerLocals[handler.handlerPC] ?? Array(
                     repeating: .unassigned, count: code.maxLocals)
                 // Handler entry locals merge all covered pre-frames leniently:
@@ -146,8 +152,52 @@ public func analyzeMethod(
     return MethodAnalysis(blocks: blocks, entryFrames: entry, frames: pre)
 }
 
-private func strideOffsets(block: BasicBlock, byOffset: [Int: Instruction]) -> [Int] {
-    byOffset.keys.filter { $0 >= block.start && $0 < block.end }.sorted()
+/// Both inputs are in bytecode order. Each instruction belongs to one
+/// contiguous block, so the cursor advances at most once per instruction.
+func blockInstructionRanges(blocks: [BasicBlock], instructions: [Instruction]) -> [Int: Range<Int>] {
+    var ranges: [Int: Range<Int>] = [:]
+    ranges.reserveCapacity(blocks.count)
+    var cursor = 0
+    for block in blocks {
+        while cursor < instructions.count && instructions[cursor].offset < block.start {
+            cursor += 1
+        }
+        let first = cursor
+        while cursor < instructions.count && instructions[cursor].offset < block.end {
+            cursor += 1
+        }
+        ranges[block.start] = first..<cursor
+    }
+    return ranges
+}
+
+/// Filter handler coverage once per block, not once per visit/instruction.
+/// Preserve original table order and exact per-instruction boundary checks.
+func blockExceptionHandlers(
+    blocks: [BasicBlock], handlers: [ExceptionHandler], maxCoverage: Int = 1_000_000
+) -> [Int: [ExceptionHandler]]? {
+    guard !handlers.isEmpty else { return [:] }
+    var result: [Int: [ExceptionHandler]] = [:]
+    var coverage = 0
+    for handler in handlers where handler.startPC < handler.endPC {
+        // The first block whose end is after the start of the protected range.
+        var low = 0
+        var high = blocks.count
+        while low < high {
+            let mid = low + (high - low) / 2
+            if blocks[mid].end <= handler.startPC { low = mid + 1 } else { high = mid }
+        }
+        var index = low
+        while index < blocks.count && blocks[index].start < handler.endPC {
+            // Pathological exception tables can cover nearly every block.
+            // Bound index memory and fall back to the original exact scan.
+            guard coverage < maxCoverage else { return nil }
+            result[blocks[index].start, default: []].append(handler)
+            coverage += 1
+            index += 1
+        }
+    }
+    return result
 }
 
 private func mergeEntry(

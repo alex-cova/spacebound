@@ -23,6 +23,8 @@ public final class LazyClassCatalog: @unchecked Sendable {
         index.locations.keys.sorted()
     }
 
+    func neighbors(of name: String) -> [String]? { index.neighbors(of: name) }
+
     public func snapshot() -> [String: ClassFile] {
         lock.withLock { cache }
     }
@@ -54,6 +56,14 @@ public final class LazyClassCatalog: @unchecked Sendable {
             }
         }
         return lock.withLock { cache[name] }
+    }
+
+    func resources(
+        path: String, root: String, directory: String = "", includeClassBytes: Set<String>? = nil
+    ) throws -> [Resource] {
+        try lock.withLock {
+            try reader.resources(path: path, root: root, directory: directory, includeClassBytes: includeClassBytes)
+        }
     }
 
     public func contains(binary name: String) -> Bool {
