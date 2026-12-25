@@ -6,6 +6,8 @@ func springCallerFunction(caller: String, owner: String, name: String, descripto
     case ("org/springframework/context/annotation/ConfigurationClassEnhancer",
         "org/springframework/aot/AotDetector", "useGeneratedArtifacts"),
         ("org/springframework/aop/framework/CglibAopProxy",
+            "org/springframework/aot/AotDetector", "useGeneratedArtifacts"),
+        ("org/springframework/beans/factory/support/CglibSubclassingInstantiationStrategy$CglibSubclassCreator",
             "org/springframework/aot/AotDetector", "useGeneratedArtifacts"):
         return "spacebound_uses_made_classes"
     case ("org/springframework/cglib/core/AbstractClassGenerator", "java/lang/System", "getProperty")

@@ -69,7 +69,7 @@ struct Build: ParsableCommand {
     var missingClasses: MissingClassesOption = .error
     @Flag(
         name: .customLong("spring-classes"),
-        help: "Run Spring on the JVM during the build, to make the subclasses of @Configuration classes."
+        help: "Run Spring on the JVM during the build, to make its subclasses of configuration classes and beans."
     )
     var springClasses: Bool = false
     @Argument(help: "JAR file(s) or class directorie(s) to compile.")
