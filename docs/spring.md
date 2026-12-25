@@ -63,6 +63,8 @@ Which beans an aspect applies to is known only when the program runs, so every b
 - a `@Bean` method returns it or creates it with `new`, or
 - an `@Import` names it.
 
+A `@Configuration` class whose `@Bean` methods are all static, or that has none, gets two such subclasses. Spring 7 puts an aspect on the class itself, and older versions on the subclass that they made before.
+
 Other beans, such as those that a program registers by hand, work without aspects. Asking for a subclass that was not made throws `UnsupportedOperationException`, whose message names the class. A proxy factory that is frozen, or adds interfaces of its own, asks for one that is not made.
 
 The number at the end of a subclass's name can differ from the JVM, where it depends on the order in which Spring needs them.

@@ -197,6 +197,24 @@ private let springClassMaker = #"""
             }
         }
 
+        /** Whether a class has or inherits a `@Bean` method that is not static. */
+        static boolean hasInstanceBeanMethods(Class<?> type) {
+            if (type == null) {
+                return false;
+            }
+            for (Method method : type.getDeclaredMethods()) {
+                if (!Modifier.isStatic(method.getModifiers()) && AnnotatedElementUtils.isAnnotated(method, Bean.class)) {
+                    return true;
+                }
+            }
+            for (Class<?> parent : type.getInterfaces()) {
+                if (hasInstanceBeanMethods(parent)) {
+                    return true;
+                }
+            }
+            return hasInstanceBeanMethods(type.getSuperclass());
+        }
+
         static boolean canHaveSubclass(Class<?> type) {
             return !type.isInterface() && !type.isPrimitive() && !type.isArray() && !type.isEnum()
                 && !Modifier.isFinal(type.getModifiers()) && type != Object.class
@@ -383,6 +401,7 @@ private let springClassMaker = #"""
             // A bean's class, and the class of its object, which is a subclass if
             // Spring implements some of its methods.
             Map<Class<?>, Class<?>> beans = new LinkedHashMap<>();
+            Set<Class<?>> plainConfigurations = new LinkedHashSet<>();
             Set<Class<?>> scoped = new LinkedHashSet<>();
             Set<Class<?>> lazy = new LinkedHashSet<>();
             for (String name : names) {
@@ -392,6 +411,10 @@ private let springClassMaker = #"""
                     boolean component = !type.isAnnotation() && AnnotatedElementUtils.isAnnotated(type, Component.class);
                     if (configuration != null && configuration.proxyBeanMethods() && !type.isInterface()) {
                         beans.put(type, (Class<?>) enhance.invoke(enhancer, type, loader));
+                        // Spring 7 uses such a class as it is, older versions its subclass.
+                        if (!hasInstanceBeanMethods(type)) {
+                            plainConfigurations.add(type);
+                        }
                     }
                     Set<Executable> members = new LinkedHashSet<>(List.of(type.getDeclaredConstructors()));
                     RootBeanDefinition definition = new RootBeanDefinition(type);
@@ -449,6 +472,9 @@ private let springClassMaker = #"""
                 if (usesAspects && canHaveSubclass(type) && !Modifier.isAbstract(actual.getModifiers())
                     && !type.getName().startsWith("org.springframework.")) {
                     proxy(actual, true);
+                    if (plainConfigurations.contains(type)) {
+                        proxy(type, true);
+                    }
                 }
             });
             for (Class<?> type : scoped) {
