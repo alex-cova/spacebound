@@ -113,20 +113,34 @@ public let defaultBuildJDKAdmits: [String] = {
 /// Outer names of `java.desktop` classes loaded the same way as
 /// `onDemandJDKClasses`. Bean property editors need no other part of it.
 let onDemandDesktopClasses: Set<String> = [
+    "java/beans/BeanDescriptor",
+    "java/beans/BeanInfo",
+    "java/beans/FeatureDescriptor",
+    "java/beans/IntrospectionException",
+    "java/beans/Introspector",
+    "java/beans/JavaBean",
+    "java/beans/MethodRef",
+    "java/beans/NameGenerator",
     "java/beans/PropertyChangeEvent",
     "java/beans/PropertyChangeListener",
+    "java/beans/PropertyDescriptor",
     "java/beans/PropertyEditor",
     "java/beans/PropertyEditorSupport",
+    "java/beans/SimpleBeanInfo",
+    "java/beans/Transient",
+    "javax/swing/SwingContainer",
 ]
 
 /// Outer names of OpenJDK classes that a default build loads, with their
 /// nested classes, when reachable code first names one. Unlike the slice
 /// above they cost nothing in a program that does not use them.
 let onDemandJDKClasses: Set<String> = [
+    "java/io/FileNotFoundException",
     "java/lang/IllegalCallerException",
     "java/lang/IllegalMonitorStateException",
     "java/lang/IncompatibleClassChangeError",
     "java/lang/NoSuchFieldException",
+    "java/lang/SecurityException",
     "java/lang/annotation/Annotation",
     "java/lang/annotation/Documented",
     "java/lang/annotation/ElementType",
@@ -135,6 +149,11 @@ let onDemandJDKClasses: Set<String> = [
     "java/lang/annotation/Retention",
     "java/lang/annotation/RetentionPolicy",
     "java/lang/annotation/Target",
+    "java/lang/ref/FinalReference",
+    "java/lang/ref/PhantomReference",
+    "java/lang/ref/ReferenceQueue",
+    "java/lang/ref/SoftReference",
+    "java/lang/ref/WeakReference",
     "java/lang/reflect/AnnotatedElement",
     "java/lang/reflect/GenericArrayType",
     "java/lang/reflect/GenericDeclaration",
@@ -143,6 +162,12 @@ let onDemandJDKClasses: Set<String> = [
     "java/lang/reflect/TypeVariable",
     "java/lang/reflect/UndeclaredThrowableException",
     "java/lang/reflect/WildcardType",
+    "java/net/MalformedURLException",
+    "java/net/URI",
+    "java/net/URISyntaxException",
+    "java/net/URL",
+    "java/net/URLStreamHandler",
+    "java/net/URLStreamHandlerFactory",
     "java/util/AbstractList",
     "java/util/AbstractMap",
     "java/util/AbstractQueue",
@@ -154,7 +179,10 @@ let onDemandJDKClasses: Set<String> = [
     "java/util/ComparableTimSort",
     "java/util/Comparators",
     "java/util/Deque",
+    "java/util/Dictionary",
     "java/util/Enumeration",
+    "java/util/EventListener",
+    "java/util/EventObject",
     "java/util/HashMap",
     "java/util/Hashtable",
     "java/util/IdentityHashMap",
@@ -172,6 +200,7 @@ let onDemandJDKClasses: Set<String> = [
     "java/util/TimSort",
     "java/util/TreeMap",
     "java/util/TreeSet",
+    "java/util/WeakHashMap",
     "java/util/concurrent/ConcurrentHashMap",
     "java/util/concurrent/ConcurrentMap",
     "java/util/concurrent/CopyOnWriteArrayList",
@@ -185,6 +214,10 @@ let onDemandJDKClasses: Set<String> = [
     "java/util/concurrent/locks/Lock",
     "java/util/concurrent/locks/LockSupport",
     "java/util/concurrent/locks/ReentrantLock",
+    "sun/net/util/IPAddressUtil",
+    "sun/net/www/ParseUtil",
+    "sun/net/www/protocol/file/Handler",
+    "sun/net/www/protocol/jar/Handler",
 ]
 
 /// Loads `onDemandJDKClasses` from a JDK. The jmod is indexed at the first

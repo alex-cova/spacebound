@@ -107,27 +107,75 @@ func isComparableClassFor(owner: String, name: String, descriptor: String) -> Bo
 
 /// True when the class file declares `implements Comparable<ThisClass>`.
 func implementsComparableOfItself(_ classFile: ClassFile) -> Bool {
-    guard classFile.interfaces.contains("java/lang/Comparable"),
-        let attribute = classFile.attributes.first(where: { $0.name == "Signature" })
-    else { return false }
+    guard classFile.interfaces.contains("java/lang/Comparable") else { return false }
+    return classSignature(classFile)?.contains("Ljava/lang/Comparable<L\(classFile.thisClass);>;") == true
+}
+
+func declaresTypeParameters(_ classFile: ClassFile) -> Bool {
+    classSignature(classFile)?.hasPrefix("<") == true
+}
+
+private func classSignature(_ classFile: ClassFile) -> String? {
+    guard let attribute = classFile.attributes.first(where: { $0.name == "Signature" }) else { return nil }
     let bytes = [UInt8](attribute.data)
-    guard bytes.count == 2,
-        let signature = try? classFile.pool.utf8(
-            at: Int(bytes[0]) << 8 | Int(bytes[1]), source: classFile.thisClass)
-    else { return false }
-    return signature.contains("Ljava/lang/Comparable<L\(classFile.thisClass);>;")
+    guard bytes.count == 2 else { return nil }
+    return try? classFile.pool.utf8(
+        at: Int(bytes[0]) << 8 | Int(bytes[1]), source: classFile.thisClass)
+}
+
+/// Parts of `java.beans` that run in the runtime. They resolve generic
+/// signatures or ask a security manager, and there is neither here.
+enum BeanHook {
+    case returnType, parameterTypes, findMethod, packageAccessible
+}
+
+func beanHook(owner: String, name: String) -> BeanHook? {
+    switch (owner, name) {
+    // A call from the subclass names the subclass.
+    case ("java/beans/FeatureDescriptor", "getReturnType"), ("java/beans/PropertyDescriptor", "getReturnType"):
+        return .returnType
+    case ("java/beans/FeatureDescriptor", "getParameterTypes"),
+        ("java/beans/PropertyDescriptor", "getParameterTypes"):
+        return .parameterTypes
+    case ("java/beans/Introspector", "findMethod"): return .findMethod
+    case ("sun/reflect/misc/ReflectUtil", "isPackageAccessible"): return .packageAccessible
+    default: return nil
+    }
 }
 
 /// Initializers that only read a system property no native image can be
 /// given. Their body only stores the `false` the JVM computes without it.
+///
+/// `Reference` also belongs here: past its assertion flag it only sets up the
+/// thread that enqueues cleared references, which the queue does itself. So
+/// does `Introspector`: it registers itself for `getBeanInfo`, which does not
+/// compile.
 func isDefaultedInitializer(owner: String, name: String) -> Bool {
-    name == "<clinit>" && owner == "java/util/Arrays$LegacyMergeSort"
+    name == "<clinit>"
+        && ["java/util/Arrays$LegacyMergeSort", referenceOwner, "java/beans/Introspector"].contains(owner)
+}
+
+let referenceOwner = "java/lang/ref/Reference"
+
+/// The native methods of `Reference`, compiled to plain field accesses.
+func isReferenceNative(owner: String, name: String) -> Bool {
+    (owner == referenceOwner || owner == "java/lang/ref/PhantomReference")
+        && ["get0", "clear0", "refersTo0"].contains(name)
+}
+
+/// Methods that must first see the references the collector cleared.
+func drainsClearedReferences(owner: String, name: String) -> Bool {
+    owner == "java/lang/ref/ReferenceQueue" && (name == "poll" || name == "remove")
+        || owner == referenceOwner && name == "isEnqueued"
 }
 
 /// True for JDK methods that have a body in the class file but run as a
 /// runtime hook, so nothing their body names is needed.
 public func isHookedJDKBody(owner: String, name: String, descriptor: String) -> Bool {
     isComparableClassFor(owner: owner, name: name, descriptor: descriptor)
+        || isThrowableBody(owner: owner, name: name, descriptor: descriptor)
+        || beanHook(owner: owner, name: name) != nil
+        || runtimeFunction(owner: owner, name: name, descriptor: descriptor, isStatic: true) != nil
         || isDefaultedInitializer(owner: owner, name: name)
         || (owner == lockSupportOwner || owner == "java/util/concurrent/ThreadLocalRandom")
             && isIntrinsic(owner: owner, name: name, descriptor: descriptor, isStatic: true)
@@ -521,15 +569,7 @@ public func isIntrinsic(owner: String, name: String, descriptor: String, isStati
         // HotSpot's message for the int constructor.
         if owner == "java/lang/ArrayIndexOutOfBoundsException", descriptor == "(I)V" { return true }
     }
-    if name == "getMessage", descriptor == "()Ljava/lang/String;", !isStatic {
-        return true
-    }
-    if name == "getCause", descriptor == "()Ljava/lang/Throwable;", !isStatic {
-        return true
-    }
-    if name == "getSuppressed", descriptor == "()[Ljava/lang/Throwable;", !isStatic {
-        return true
-    }
+    if !isStatic, isInheritedRuntimeMethod(owner: owner, name: name, descriptor: descriptor) { return true }
     // Object defaults (filled into vtables; overrides compile normally).
     // Closed list: anything else on Object answers false HERE and never
     // reaches the owner-agnostic entries below, so wait/notify must be
@@ -685,6 +725,11 @@ public func isIntrinsic(owner: String, name: String, descriptor: String, isStati
         return lockSupportFunction(name: name, descriptor: descriptor) != nil
             || (name == "setCurrentBlocker" && descriptor == "(Ljava/lang/Object;)V")
     }
+    if isStatic, beanHook(owner: owner, name: name) != nil { return true }
+    if isPlatformHook(owner: owner, name: name, descriptor: descriptor, isStatic: isStatic) { return true }
+    if !isStatic, isReferenceNative(owner: owner, name: name) { return true }
+    // Counts finalizable objects for diagnostics; there is no finalizer.
+    if isStatic, owner == "jdk/internal/misc/VM", name == "addFinalRefCount" { return true }
     if isStatic, owner == "java/lang/reflect/Array" {
         switch (name, descriptor) {
         case ("getLength", "(Ljava/lang/Object;)I"),
@@ -1124,10 +1169,6 @@ public func isIntrinsic(owner: String, name: String, descriptor: String, isStati
         descriptor == "(Ljava/lang/Object;Ljava/lang/String;)Ljava/lang/Object;" {
         return true
     }
-    if !isStatic, name == "addSuppressed",
-        descriptor == "(Ljava/lang/Throwable;)V" {
-        return true
-    }
     if !isStatic, name == "wait",
         descriptor == "()V" || descriptor == "(J)V" || descriptor == "(JI)V" {
         return true
@@ -1335,12 +1376,6 @@ public func isIntrinsic(owner: String, name: String, descriptor: String, isStati
         return true
     }
     if isStatic, owner == "java/lang/Thread", name == "sleep", descriptor == "(J)V" {
-        return true
-    }
-    if !isStatic, name == "printStackTrace", descriptor == "()V" || descriptor == "(Ljava/io/PrintStream;)V" {
-        return true
-    }
-    if !isStatic, name == "initCause", descriptor == "(Ljava/lang/Throwable;)Ljava/lang/Throwable;" {
         return true
     }
     if isStatic, owner == "java/lang/System", name == "nanoTime", descriptor == "()J" {
@@ -1644,13 +1679,6 @@ public func isIntrinsic(owner: String, name: String, descriptor: String, isStati
     if isStatic, owner == "java/util/Objects", name == "checkIndex", descriptor == "(JJ)J" {
         return true
     }
-    if !isStatic, name == "getLocalizedMessage", descriptor == "()Ljava/lang/String;" { return true }
-    if !isStatic, name == "fillInStackTrace", descriptor == "()Ljava/lang/Throwable;" { return true }
-    if !isStatic, name == "compareTo", descriptor == "(Ljava/lang/Enum;)I" { return true }
-    if !isStatic, name == "getDeclaringClass", descriptor == "()Ljava/lang/Class;",
-        owner != "java/lang/reflect/Method" {
-        return true
-    }
     return false
 }
 
@@ -1725,6 +1753,16 @@ public func isIntrinsicException(_ owner: String) -> Bool {
         return true
     default:
         return false
+    }
+}
+
+/// True when `className` is `Throwable` or extends it. A chain that leaves the
+/// loaded classes at an exception the runtime does not know still counts.
+public func isThrowableClass(_ className: String, hierarchy: ClassHierarchy) -> Bool {
+    hierarchy.superclassChain(of: className).contains { name in
+        isIntrinsicException(name)
+            || !hierarchy.isLoaded(name) && isPlatformClassName(name)
+                && (name.hasSuffix("Exception") || name.hasSuffix("Error"))
     }
 }
 
@@ -1902,6 +1940,21 @@ public func referenceOffsets(of className: String, hierarchy: ClassHierarchy) ->
         current = hierarchy.superclassName(of: cls)
     }
     return offsets.sorted()
+}
+
+/// Where the collector finds the referent and the queue of a weak or phantom
+/// reference, or nil for any other class. A soft reference counts as strong:
+/// it must only be cleared before memory runs out, which ends the process.
+func weakReferenceOffsets(of className: String, hierarchy: ClassHierarchy) -> (referent: Int, queue: Int)? {
+    let chain = hierarchy.superclassChain(of: className)
+    guard chain.contains(referenceOwner), !chain.contains("java/lang/ref/SoftReference"),
+        let layout = try? instanceLayout(
+            of: referenceOwner, hierarchy: hierarchy,
+            context: MethodContext(className: referenceOwner, methodName: "", descriptor: "")),
+        let referent = layout.fields["referent:Ljava/lang/Object;"],
+        let queue = layout.fields["queue:Ljava/lang/ref/ReferenceQueue;"]
+    else { return nil }
+    return (referent.byteOffset, queue.byteOffset)
 }
 
 // MARK: - Vtable numbering

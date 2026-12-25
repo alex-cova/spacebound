@@ -23,7 +23,9 @@ typedef struct spacebound_class {
     void **vtable;
     int vtable_len;
     // Where instances hold references: a count, then byte offsets. NULL
-    // makes the collector treat every word as a possible reference.
+    // makes the collector treat every word as a possible reference. In a
+    // weak reference class the count is negated and the byte offsets of the
+    // referent and the queue follow the others.
     const int32_t *gc_refs;
 } spacebound_class_t;
 
@@ -94,6 +96,7 @@ void *spacebound_class_cast(void *token, void *obj);
 void spacebound_register_direct_interfaces(spacebound_class_t *cls, const char **names, int count);
 void *spacebound_class_get_interfaces(void *token);
 void spacebound_register_self_comparable(spacebound_class_t *cls);
+void spacebound_register_generic_class(spacebound_class_t *cls);
 void *spacebound_comparable_class_for(void *key);
 void *spacebound_class_get_type_parameters(void *token);
 
@@ -141,6 +144,8 @@ void spacebound_reflect_wrap_target(void);
 int spacebound_method_get_modifiers(void *method);
 int spacebound_method_get_parameter_count(void *method);
 void *spacebound_method_get_return_type(void *method);
+void *spacebound_bean_return_type(void *base, void *method);
+void *spacebound_bean_parameter_types(void *base, void *method);
 void *spacebound_method_get_parameter_types(void *method);
 void *spacebound_method_get_exception_types(void *method);
 int spacebound_method_is_bridge(void *method);
@@ -212,6 +217,8 @@ extern _Atomic int spacebound_gc_stop;
 void spacebound_gc_start(void);
 void spacebound_gc_register_statics(void ***fields, int count);
 void spacebound_gc_poll(void);
+// A reference the collector cleared whose queue has not heard of it, or NULL.
+void *spacebound_next_cleared_reference(void);
 
 // Shadow stack for traces.
 void spacebound_push_frame(const char *cls, const char *method, const char *file);
@@ -234,6 +241,8 @@ void spacebound_exception_init_msg(void *exc, void *message);
 // exception that is not an Error becomes ExceptionInInitializerError with
 // it as the cause. Later uses of the erroneous class throw
 // NoClassDefFoundError("Could not initialize class <name>").
+int spacebound_clinit_begin(void *state);
+void spacebound_clinit_end(void *state, int outcome);
 void spacebound_clinit_failed(void);
 void spacebound_clinit_erroneous(const char *class_name);
 // Resolving a class the build could not find: NoClassDefFoundError with the
@@ -299,6 +308,11 @@ void *spacebound_thread_context_class_loader(void *thread);
 void *spacebound_get_caller_class(void);
 // toString for intrinsic exception structs (ClassName: message).
 void *spacebound_exception_tostring(void *exc);
+void spacebound_set_throwable_slots(int message_slot, int localized_slot, int cause_slot);
+void *spacebound_exception_get_localized_message(void *exc);
+void *spacebound_virtual_get_message(void *exc);
+void *spacebound_virtual_get_localized_message(void *exc);
+void *spacebound_virtual_get_cause(void *exc);
 // Object.toString, or Throwable.toString when the receiver is a builtin
 // exception. Used when the receiver's vtable is null.
 void *spacebound_default_tostring(void *obj);
@@ -517,6 +531,32 @@ void *spacebound_file_path(void *file);
 void *spacebound_file_absolute_path(void *file);
 void *spacebound_file_new(void);
 void spacebound_file_init(void *file, void *pathname);
+void spacebound_file_init_child(void *file, void *parent, void *child);
+void spacebound_file_init_in(void *file, void *parent, void *child);
+int spacebound_file_exists(void *file);
+int spacebound_file_is_directory(void *file);
+int spacebound_file_is_regular(void *file);
+int spacebound_file_is_absolute(void *file);
+int spacebound_file_can_read(void *file);
+int spacebound_file_can_write(void *file);
+long long spacebound_file_length(void *file);
+long long spacebound_file_last_modified(void *file);
+int spacebound_file_mkdir(void *file);
+int spacebound_file_mkdirs(void *file);
+void *spacebound_file_parent_file(void *file);
+void *spacebound_file_absolute_file(void *file);
+void *spacebound_file_uri_text(void *file);
+void *spacebound_uri_quote(void *text, long long low, long long high);
+void *spacebound_uri_encode(void *text);
+int spacebound_is_system_loader(void *loader);
+void *spacebound_url_decode(void *text);
+void *spacebound_url_handler_provider(void *protocol);
+void *spacebound_system_property(void *key);
+void *spacebound_system_property_or(void *key, void *fallback);
+void *spacebound_uri_decode(void *text, int keep_in_brackets);
+int spacebound_character_is_iso_control(int ch);
+int spacebound_integer_parse_range(void *cs, int begin, int end, int radix);
+int spacebound_integer_parse_radix(void *sv, int radix);
 int spacebound_file_compare(void *file, void *other);
 int spacebound_file_equals(void *file, void *other);
 int spacebound_file_hash(void *file);

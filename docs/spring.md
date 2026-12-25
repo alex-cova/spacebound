@@ -18,6 +18,8 @@ The jars are not in the repository. The counts below used `spring-core`, `spring
 | Reflective arrays, concurrent collections, locks | 500 |
 | Optional libraries (`--missing-classes=runtime`) | 430 |
 | Property editors, sorted maps, linked lists, collection views | 404 |
+| Weak references, bean properties | 360 |
+| URIs, files, URLs | 324 |
 
 The [v9 contract](beta-subset-v9.md) says 681. That probe was never committed, so the numbers are close but not comparable. The count is also not a distance: code behind an unsupported call is not reached, so a fix can reveal new errors. Loading the property editors alone raised the count by 31, because Spring's file and URL editors became reachable.
 
@@ -41,7 +43,11 @@ Known limits:
 - `Unsafe` works for `int`, `long` and reference fields and arrays only.
 - `String.toLowerCase(Locale)` and `toUpperCase(Locale)` abort for Turkish, Azeri and Lithuanian, which have their own case rules.
 - `Condition.await()` needs `ForkJoinPool` and is a build error.
+- `PropertyDescriptor` works out property types from erased types. When a bean inherits an accessor from a generic superclass, the program aborts and names the method. `Introspector.getBeanInfo` does not compile. The accessors of a bean are found by reflection, so they need `--reflection=full` unless the program also calls them.
+- URLs of the `file` and `jar` protocols can be parsed, resolved and compared, but not opened: `openStream` and `openConnection` abort. So does creating an `http`, `https`, `ftp`, `mailto` or `jmod` URL, and comparing URLs with a host. The property `java.protocol.handler.pkgs` is not read.
+- `URI.toASCIIString` aborts for characters from U+0300 on, which may need normalizing.
+- A `java.io.File` path holds up to 511 bytes; a longer one aborts. `list`, `listFiles`, `toPath` and `File(URI)` are build errors.
 
 ## What is left
 
-The largest groups: `java.beans.PropertyDescriptor`, which needs soft references; URLs, URIs and files; `String.formatted` and `String.format` with a format that is not constant; weak and soft references themselves; `java.lang.reflect` (`Executable`, `Parameter`, `Proxy.isProxyClass`, `InvocationTargetException.getTargetException`); and class literals of classes that are not loaded, such as `BigDecimal`.
+The largest groups: `String.formatted` and `String.format` with a format that is not constant; reading files and URLs as streams; `java.nio.file`; `java.lang.reflect` (`Executable`, `Parameter`, `Proxy.isProxyClass`, `InvocationTargetException.getTargetException`); and class literals of classes that are not loaded, such as `BigDecimal`.

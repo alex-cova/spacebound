@@ -181,7 +181,7 @@ scripts/check-gc.sh        # collector unit test, fixtures under forced collecti
 scripts/check-enums.sh     # enums with the default JDK classes
 scripts/check-classes.sh   # Class objects, and interface calls on built-in classes
 scripts/check-streams.sh   # java.util.stream parity and rejections (needs jmods)
-scripts/check-spring.sh    # what Spring needs from the JDK, and missing optional classes
+scripts/check-spring.sh    # what Spring needs from the JDK, exception methods, missing optional classes
 scripts/check-opt-levels.sh # all JVM parity scripts at -O0 and -O2, compared
 ```
 
