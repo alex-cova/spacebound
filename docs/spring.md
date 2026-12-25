@@ -115,10 +115,10 @@ Known limits:
 - `java.home` is a fixed text, because there may be no JDK where the program runs.
 - `main` returning ends the program, also when another thread still runs.
 - A `ClassLoader` that the program defines asks its parent, and `Class.forName` asks the loader it gets. Defining a class from bytes aborts, and so do the methods for packages, assertion status and native libraries. A `URLClassLoader` asks its parent too. It finds no classes or files at its own URLs, and `getURLs` and `close` abort.
-- A program that looks for resources holds the files of all its inputs. Class loaders and `Class.getResource` find them in the order of the inputs. Their URLs start with `file:/spacebound-image/` and the name of the input, for a jar too, where the JVM gives a `jar:` URL. `File`, `Files` and the streams read below that path and cannot write there. The `.class` file of a class that is not in the program, the files of the JDK's own packages and files that name the providers of a service abort. A class loader without a parent finds the same files as the others.
+- A program that looks for resources holds the files of all its inputs. Class loaders and `Class.getResource` find them in the order of the inputs. Their URLs start with `file:/spacebound-image/` and the name of the input, for a jar too, where the JVM gives a `jar:` URL. `File`, `Files` and the streams read below that path and cannot write there. The `.class` file of a class that is not in the program and the files of the JDK's own packages abort. A class loader without a parent finds the same files as the others.
 - `Class.getModule` gives the module of the JDK a class is in, or the unnamed module of the program. `isExported` and `isOpen` answer for code outside the JDK. `ModuleFinder.ofSystem` and the boot layer list the JDK's modules by name only: reading a module's contents aborts.
 - `Class.getPackage` gives the name and the annotations of a package. Its version and vendor abort.
-- `ServiceLoader` finds no providers. When a file in the inputs names one, or the service is a class of the JDK, the lookup aborts.
+- `ServiceLoader` is the JDK's own. It finds the providers that files below `META-INF/services` in the inputs name, and the build keeps the constructors of those whose service the program names. Providers in modules are not found, and a service that has some in the JDK, such as `FileSystemProvider`, aborts. `load` does not check whether the caller has access to the service.
 - `JarFile`, `HttpURLConnection`, `MethodHandle`, `ObjectInputStream`, `sun.misc.Unsafe` and the classes around them exist by name only, so that code that mentions them builds. Creating or calling one aborts and names the method.
 - `String.format` and `formatted` run the JDK's own `Formatter`, compiled on demand. Dates (`%t`) abort. Numbers are formatted for the locale constants of `java.util.Locale`, Spanish and Brazilian Portuguese; any other locale aborts. A build with `--no-default-jdk` still rejects both methods.
 - The JDK's own classes read generic signatures. A type that only a signature names is not in the program, and asking for it aborts. So does asking for the annotations of a type variable. `Class.toGenericString` and `Method.toGenericString` abort.
@@ -144,6 +144,6 @@ On Linux x86-64 at `-O0` each of the programs builds in about 25 seconds with 4 
 
 - An expression in `@Value` or `@EventListener` can call the methods of the program's classes, but not those of the JDK, such as `name.toUpperCase()`. Reflection does not find them.
 - Aspects, `@Lazy` parameters and scoped proxies on interfaces of the JDK.
-- Service providers and `Package.getImplementationVersion`.
+- `Package.getImplementationVersion`.
 
 An abort of the runtime prints the calls that led to it, so a program that stops names what is missing.

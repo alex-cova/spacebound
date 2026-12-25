@@ -34,6 +34,8 @@ public struct ReachabilityResult: Sendable {
     public var copiedThrowables: Set<String> = []
     /// Interfaces of the JDK that the program names or writes a lambda for.
     public var namedPlatformInterfaces: Set<String> = []
+    /// Classes that `ServiceLoader` can make an object of.
+    public var serviceProviders: Set<String> = []
     /// Whether the code makes dynamic proxies.
     public var makesProxies = false
     /// See `proxiedPlatformInterfaces`. Only for `keepsNamedConstructors`.
@@ -117,7 +119,8 @@ public func computeReachability(
     deadInvokes: Set<DeadInvoke> = [],
     loadClass: ClassLoadHook? = nil,
     externalOwnerSites: Bool = true,
-    keepsNamedConstructors: Bool = false
+    keepsNamedConstructors: Bool = false,
+    findServiceProviders: () -> [String: [String]] = { [:] }
 ) -> ReachabilityResult {
     var result = ReachabilityResult()
     result.deadInvokes = deadInvokes
@@ -185,6 +188,27 @@ public func computeReachability(
         }
     }
 
+    /// `ServiceLoader` makes the providers of a service that files of the
+    /// inputs name. The program has the service itself if it asks for one.
+    var loadsServices = false
+    var serviceProviders: [String: [String]] = [:]
+
+    func keepProviders(of service: String) {
+        for provider in serviceProviders[service] ?? [] {
+            ensureLoaded(provider)
+            guard let file = classes[provider] else { continue }
+            noteClass(provider)
+            let constructor = MethodRef(className: provider, name: "<init>", descriptor: "()V")
+            guard file.accessFlags & 0x0400 == 0,
+                file.methods.contains(where: {
+                    $0.name == constructor.name && $0.descriptor == constructor.descriptor && $0.accessFlags & 0x0001 != 0
+                })
+            else { continue }
+            result.serviceProviders.insert(provider)
+            noteCall(constructor)
+        }
+    }
+
     func notePackage(of name: String) {
         guard let slash = name.lastIndex(of: "/"), !name.hasSuffix("/package-info") else { return }
         noteClass(name[...slash] + "package-info")
@@ -199,6 +223,7 @@ public func computeReachability(
                 if usesPackages { notePackage(of: name) }
                 if readsAnnotations { annotated.append(name) }
                 if readsMemberClasses { noteMemberClasses(of: name) }
+                if loadsServices { keepProviders(of: name) }
                 // Register for override matching, and keep the superinterface
                 // chain loaded. Codegen resolves NavigableMap.clear by walking
                 // SortedMap, SequencedMap, and Map. A missing middle class
@@ -457,8 +482,13 @@ public func computeReachability(
     func noteHookEdges(caller: String? = nil, owner: String, name: String, descriptor: String) {
         if owner == "java/lang/Class" && name.hasPrefix("getResource")
             || owner == "jdk/internal/loader/BootLoader" && name.hasPrefix("findResource")
-            || owner == "java/util/ServiceLoader"
+            || owner == serviceLoader && caller != zoneProviders
         { result.findsResources = true }
+        if owner == serviceLoader, caller != zoneProviders, !loadsServices {
+            loadsServices = true
+            serviceProviders = findServiceProviders()
+            for name in classOrder { keepProviders(of: name) }
+        }
         if owner == "java/lang/Class", name == "getPackage", !usesPackages {
             usesPackages = true
             for name in classOrder { notePackage(of: name) }
@@ -624,6 +654,11 @@ public func computeReachability(
                     caller: ref, owner: target.owner, name: target.name,
                     descriptor: target.descriptor) != nil
                 {
+                    continue
+                }
+                if ref.className == zoneProviders, target.owner == serviceLoader {
+                    noteHookEdges(
+                        caller: ref.className, owner: target.owner, name: target.name, descriptor: target.descriptor)
                     continue
                 }
                 ensureLoaded(target.owner)
@@ -940,6 +975,9 @@ public struct MadeObject: Sendable {
     public let argument: String?
     /// A runtime function that gets the last argument of the call first.
     public var check: String?
+    /// If not empty, `check` gets the last of these fields instead: one of the
+    /// receiver, then one of the object in it, and so on.
+    public var checkedFields: [(owner: String, field: String)] = []
     /// `argument` gets the receiver of the call.
     public var describesReceiver = false
     /// All arguments, as they stand in the call. The last argument of the
@@ -965,12 +1003,15 @@ public func madeObject(caller: String, owner: String, name: String) -> MadeObjec
             method: MethodRef(
                 className: "java/util/Collections", name: "emptyIterator", descriptor: "()Ljava/util/Iterator;"),
             argument: nil)
-    // Aborts when the inputs or the JDK have providers of the service.
-    case (_, "java/util/ServiceLoader", "iterator"):
+    // The providers in modules; aborts when the JDK has some.
+    case (_, moduleProviderIterator, "iteratorFor"):
         return MadeObject(
             method: MethodRef(
                 className: "java/util/Collections", name: "emptyIterator", descriptor: "()Ljava/util/Iterator;"),
-            argument: nil, check: "spacebound_service_check_providers")
+            argument: nil, check: "spacebound_service_check_modules",
+            checkedFields: [
+                (moduleProviderIterator, "this$0:Ljava/util/ServiceLoader;"), (serviceLoader, "service:Ljava/lang/Class;"),
+            ])
     // The type and the languages of a provider, which only its lists need.
     case ("java/text/DecimalFormatSymbols", _, "getDecimalFormatSymbolsProvider"):
         return MadeObject(
@@ -1006,6 +1047,12 @@ public func madeObject(caller: String, owner: String, name: String) -> MadeObjec
     default: return nil
     }
 }
+
+public let serviceLoader = "java/util/ServiceLoader"
+public let moduleProviderIterator = "java/util/ServiceLoader$ModuleServicesLookupIterator"
+
+/// Looks for further rules of time zones. There are none; see `madeObject`.
+private let zoneProviders = "java/time/zone/ZoneRulesProvider"
 
 /// Calls that look for a file of the inputs. The boot loader answers for all
 /// of them.
@@ -1086,7 +1133,10 @@ private func runtimeHookEdges(caller: String?, owner: String, name: String, desc
             receiverRoot: "java/lang/ClassLoader", name: "loadClass",
             descriptor: "(Ljava/lang/String;)Ljava/lang/Class;", isInterface: false))
     case ("java/security/AccessController", "doPrivileged"):
-        edges.interface("java/security/PrivilegedAction", "run", "()Ljava/lang/Object;")
+        edges.interface(
+            descriptor.contains("ExceptionAction")
+                ? "java/security/PrivilegedExceptionAction" : "java/security/PrivilegedAction",
+            "run", "()Ljava/lang/Object;")
     case ("java/lang/System", "getProperties"), ("java/lang/System", "getenv"):
         if descriptor.hasPrefix("()") { edges.calls += systemMapMethods(isEnvironment: name == "getenv") }
     case (_, "printStackTrace") where descriptor == "(Ljava/io/PrintWriter;)V":

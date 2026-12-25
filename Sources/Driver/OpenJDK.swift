@@ -687,6 +687,8 @@ let onDemandJDKClasses: Set<String> = [
     "java/util/TimeZone",
     "java/util/TreeMap",
     "java/util/TreeSet",
+    "java/util/ServiceConfigurationError",
+    "java/util/ServiceLoader",
     "java/util/UUID",
     "java/util/UnknownFormatConversionException",
     "java/util/UnknownFormatFlagsException",
@@ -1428,14 +1430,15 @@ func computeProgramReachability(
     skipBody: ((MethodRef, MethodInfo) -> Bool)? = nil,
     loadClass: ClassLoadHook? = nil,
     externalOwnerSites: Bool = true,
-    keepsNamedConstructors: Bool = false
+    keepsNamedConstructors: Bool = false,
+    findServiceProviders: () -> [String: [String]] = { [:] }
 ) -> ReachabilityResult {
     let maximum = maximumFormatSuppression(classes: classes)
     if maximum.isEmpty {
         return computeReachability(
             entries: entries, classes: &classes, includeObjectToString: includeObjectToString,
             skipBody: skipBody, loadClass: loadClass, externalOwnerSites: externalOwnerSites,
-            keepsNamedConstructors: keepsNamedConstructors)
+            keepsNamedConstructors: keepsNamedConstructors, findServiceProviders: findServiceProviders)
     }
     var dead = maximum
     var includeToString = includeObjectToString
@@ -1444,7 +1447,7 @@ func computeProgramReachability(
             entries: entries, classes: &classes, includeObjectToString: includeToString,
             skipBody: skipBody, deadInvokes: dead, loadClass: loadClass,
             externalOwnerSites: externalOwnerSites,
-            keepsNamedConstructors: keepsNamedConstructors)
+            keepsNamedConstructors: keepsNamedConstructors, findServiceProviders: findServiceProviders)
         if !includeToString && closureNeedsObjectToString(reachability.methods, classes: classes) {
             includeToString = true
             continue
@@ -1461,5 +1464,5 @@ func computeProgramReachability(
     return computeReachability(
         entries: entries, classes: &classes, includeObjectToString: true,
         skipBody: skipBody, loadClass: loadClass, externalOwnerSites: externalOwnerSites,
-            keepsNamedConstructors: keepsNamedConstructors)
+            keepsNamedConstructors: keepsNamedConstructors, findServiceProviders: findServiceProviders)
 }
