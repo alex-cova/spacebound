@@ -61,10 +61,11 @@ check tpvars FwClassQueryTPVars
 check methodtp FwClassQueryMethodTP
 check canonical FwClassQueryCanonical
 check annoenum FwAnnoEnum
+check builtiniface FwClassQueryBuiltinIface
 
 # Class queries outside the closed-image metadata abort loudly at run time
 # instead of miscompiling (no JVM diff by design).
-for loud in "builtiniface:FwClassQueryBuiltinIface:java/lang/Class.getInterfaces"; do
+for loud in "domain:FwClassQueryDomain:java/lang/Class.getProtectionDomain"; do
   name=${loud%%:*}
   rest=${loud#*:}
   main=${rest%%:*}
