@@ -4822,6 +4822,13 @@ struct MethodEmitter {
             return
         }
         if let message = streamInvokeRejection(owner: owner, name: name, descriptor: descriptor) {
+            // A wrapper of the JDK that passes the call on. The program's own
+            // call is the one to report.
+            if name == "parallelStream", classFile.thisClass.hasPrefix("java/util/") {
+                _ = try popRefSlot(depth: &depth)
+                emitUnimplementedJDKTrap("\(owner).\(name)", depth: &depth, offset: insn.offset)
+                return
+            }
             throw fail(message)
         }
         if isPropertiesDate(caller: classFile.thisClass, name: owner), name == "<init>", descriptor == "()V" {

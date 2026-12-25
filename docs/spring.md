@@ -1,6 +1,6 @@
 # Spring status
 
-Goal: build a program that uses Spring's dependency injection. It does not build yet. This page says how far it is, how to measure it, and what the work so far added.
+Goal: build and run a program that uses Spring's dependency injection. It builds, starts, and then stops at the first thing the runtime does not have. This page says how far it is, how to measure it, and what the work so far added.
 
 ## Measuring
 
@@ -31,7 +31,7 @@ The jars are not in the repository. The counts below used `spring-core`, `spring
 | `URLClassLoader`, classes that are only named | 74 |
 | `VarHandle`, `CompletableFuture`, concurrent queues | 44 |
 | Stream arrays, iterators and spliterators | 30 |
-| Modules, reflection, text formats, Java 8 class files | @@ |
+| Modules, reflection, text formats, Java 8 class files | 0 |
 
 The [v9 contract](beta-subset-v9.md) says 681. That probe was never committed, so the numbers are close but not comparable. The count is also not a distance: code behind an unsupported call is not reached, so a fix can reveal new errors. Loading the property editors alone raised the count by 31, because Spring's file and URL editors became reachable.
 
@@ -94,13 +94,15 @@ Known limits:
 
 ## What is left
 
-The 74 errors by the feature they name:
+The probe builds with `--missing-classes=runtime`: 2,002 modules in about five minutes, and an executable of 458 MB at `-O0` on Linux x86-64. When it runs, it aborts while Spring looks for the file `META-INF/spring.factories`:
 
-| Group | Errors | Mostly |
-|---|---|---|
-| Concurrency | 29 | `CompletableFuture`, `VarHandle` |
-| Lambdas, streams | 14 | `StreamSupport`, `Stream.toArray` |
-| Modules, method handles | 10 | `ModuleFinder`, `ModuleLayer`, `MethodHandle` |
-| Reflection | 8 | `Proxy`, `RecordComponent` |
-| Files, network | 6 | `HttpURLConnection`, `JarFile` |
-| Other | 7 | `MessageFormat`, `DecimalFormat`, repackaged Objenesis classes compiled for Java 8, which the build does not accept |
+```
+spacebound: reached JDK method outside the verified subset: java/lang/ClassLoader.getResource("META-INF/spring.factories")
+```
+
+Known to be next:
+
+- Files in the inputs, which class loaders cannot read yet.
+- Generic signatures. Spring asks for the type arguments of classes, fields and methods, and the runtime aborts for them.
+- Classes that Spring makes at run time with its copy of CGLIB. The probe avoids them with `proxyBeanMethods = false`.
+- The size of the executable and the time it takes to build.
