@@ -63,6 +63,8 @@ CHECKS+=("MissingClasses MissingClasses $OUT --missing-classes=runtime")
 mkdir -p "$FIX/build/java8"
 javac -Xlint:-options --release 8 -d "$FIX/build/java8" "$FIX"/java8/*.java
 CHECKS+=("Legacy Legacy $FIX/build/java8")
+javac --release 17 -d "$FIX/build/packages" $(find "$FIX/packages" -name '*.java')
+CHECKS+=("Packages shop.Packages $FIX/build/packages")
 # Full reflection compiles every class in the inputs, but not every method of
 # the JDK classes they use.
 for main in ConcurrentMaps CollectionViews BeanProperties Members TypeAnnotations; do

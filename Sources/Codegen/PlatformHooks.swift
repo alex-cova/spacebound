@@ -151,6 +151,8 @@ func isUnimplementedCall(caller: String, owner: String, name: String, descriptor
     case ("java/lang/reflect/Proxy", "getProxyClass"): return true
     case _ where isUnimplementedTimeCall(owner: owner, name: name): return true
     case ("java/lang/invoke/MethodHandles$Lookup", "defineClass"): return true
+    // The runtime has only `System.out` and `System.err`.
+    case ("java/io/PrintStream", "<init>"): return true
     case _ where isNameOnlyClass(owner):
         return !isIgnoredObject(caller: caller, name: owner)
             && loaderFunction(owner: owner, name: name, descriptor: descriptor) == nil

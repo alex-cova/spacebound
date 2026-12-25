@@ -29,8 +29,15 @@ The jars are not in the repository. The counts below used `spring-core`, `spring
 | `System.exit`, shutdown hooks, `System.getProperties`, `System.getenv` | 122 |
 | Class loaders, modules | 94 |
 | `URLClassLoader`, classes that are only named | 74 |
+| `VarHandle`, `CompletableFuture`, concurrent queues | 44 |
+| Stream arrays, iterators and spliterators | 30 |
+| Modules, reflection, text formats, Java 8 class files | @@ |
 
 The [v9 contract](beta-subset-v9.md) says 681. That probe was never committed, so the numbers are close but not comparable. The count is also not a distance: code behind an unsupported call is not reached, so a fix can reveal new errors. Loading the property editors alone raised the count by 31, because Spring's file and URL editors became reachable.
+
+## Class files
+
+The build accepts class files of Java 8 to 21. Libraries often still compile for Java 8: `commons-logging`, `jspecify` and the copy of Objenesis in `spring-core` do. The frozen contracts name 17 and 21 only.
 
 ## Optional libraries
 
@@ -51,11 +58,12 @@ Known limits:
 
 - `Unsafe` works for `int`, `long` and reference fields and arrays only.
 - `String.toLowerCase(Locale)` and `toUpperCase(Locale)` abort for Turkish, Azeri and Lithuanian, which have their own case rules.
-- `Condition.await()` needs `ForkJoinPool` and is a build error.
+- `VarHandle` works for fields and array elements of type `int`, `long` and references. `MethodHandles.Lookup.findVarHandle` needs a constant class and field name.
+- There is no common pool. `CompletableFuture` starts a thread for each asynchronous task, and creating a `ForkJoinPool` aborts.
 - `PropertyDescriptor` works out property types from erased types. When a bean inherits an accessor from a generic superclass, the program aborts and names the method. `Introspector.getBeanInfo` does not compile. The accessors of a bean are found by reflection, so they need `--reflection=full` unless the program also calls them.
 - URLs of the `file` and `jar` protocols can be parsed, resolved and compared. A `file` URL can be opened, but listing a directory that way aborts, and so does opening a `jar` URL. So does creating an `http`, `https`, `ftp`, `mailto` or `jmod` URL, and comparing URLs with a host. The property `java.protocol.handler.pkgs` is not read.
 - `URI.toASCIIString` aborts for characters from U+0300 on, which may need normalizing.
-- `java.io.File` and `java.nio.file` are the JDK's own classes over the system calls of macOS and Linux. File stores, extended attributes, `WatchService`, `SecureDirectoryStream`, `Files.probeContentType` and `ExtendedCopyOption.INTERRUPTIBLE` abort. `Files.list`, `lines`, `walk` and `find` need `StreamSupport` and are build errors. File names are read and written as UTF-8.
+- `java.io.File` and `java.nio.file` are the JDK's own classes over the system calls of macOS and Linux. File stores, extended attributes, `WatchService`, `SecureDirectoryStream`, `Files.probeContentType` and `ExtendedCopyOption.INTERRUPTIBLE` abort. File names are read and written as UTF-8.
 - `FileChannel` reads, writes, copies, truncates and locks. Mapping a file, reading into or writing from several buffers, `ExtendedOpenOption.DIRECT` and `AsynchronousFileChannel` abort. An interrupt does not close a channel that a thread is blocked on.
 - A direct `ByteBuffer` that the program allocates is never freed, and it has no views as another type, such as `asIntBuffer`.
 - `BigInteger` works, except for random numbers and prime numbers, which abort. `parallelMultiply` aborts for numbers large enough to be split.
@@ -67,11 +75,17 @@ Known limits:
 - `main` returning ends the program, also when another thread still runs.
 - A `ClassLoader` that the program defines asks its parent, and `Class.forName` asks the loader it gets. Defining a class from bytes aborts, and so do the methods for packages, assertion status and native libraries, and creating a `URLClassLoader`.
 - Class loaders and `Class.getResource` find no resources. Looking for a file that is in the inputs, a `.class` file or a package aborts and names it; any other name gives null, as on the JVM. The image holds the names of the files next to the classes when the program looks for resources.
-- `Class.getModule` gives the module of the JDK a class is in, or the unnamed module of the program. `isExported` and `isOpen` answer for code outside the JDK. Module layers, descriptors and packages are build errors.
+- `Class.getModule` gives the module of the JDK a class is in, or the unnamed module of the program. `isExported` and `isOpen` answer for code outside the JDK. `ModuleFinder.ofSystem` and the boot layer list the JDK's modules by name only: reading a module's contents aborts.
+- `Class.getPackage` gives the name and the annotations of a package. Its version and vendor abort.
+- `ServiceLoader` finds no providers. When a file in the inputs names one, or the service is a class of the JDK, the lookup aborts.
+- `JarFile`, `HttpURLConnection`, `MethodHandle`, `ObjectInputStream`, `sun.misc.Unsafe` and the classes around them exist by name only, so that code that mentions them builds. Creating or calling one aborts and names the method.
 - `String.format` and `formatted` run the JDK's own `Formatter`, compiled on demand. Dates (`%t`) abort. Numbers are formatted for the locale constants of `java.util.Locale`, Spanish and Brazilian Portuguese; any other locale aborts. A build with `--no-default-jdk` still rejects both methods.
 - `getGenericParameterTypes`, `getGenericReturnType` and `Field.getGenericType` answer for members without a generic signature, and abort for the rest. `Constructor.getParameterAnnotations` of an enum or a local class can have a different length than on the JVM.
-- `AtomicInteger`, `AtomicLong` and `AtomicReference` have no methods that take a function, such as `updateAndGet`.
+- `getAnnotatedType` and `getAnnotatedReturnType` know the annotations on the whole type, not those on array elements or type arguments. A field or parameter whose class nothing else in the program uses throws `NoClassDefFoundError` when its type is asked for.
+- `Class.getRecordComponents` works, except for the annotations of a component. `Proxy.getProxyClass` aborts, because every proxy has the same class.
+- `MessageFormat`, `DecimalFormat`, `NumberFormat` and `ChoiceFormat` are the JDK's own classes, for the locales that `String.format` knows. Dates in a `MessageFormat`, compact numbers, and the symbol of a currency outside its own country abort.
 - The classes of `java.io` and the heap buffers of `java.nio` are the JDK's own. Charsets are the six of `StandardCharsets`; every other name is unsupported, as if `jdk.charsets` were missing. A `FileInputStream` made from a descriptor does not work.
+- Creating a `PrintStream` aborts. Only `System.out` and `System.err` exist.
 - A file that the program does not close stays open until it exits. The JVM closes it when the stream or channel is collected.
 - The streams of a socket read and write one byte at a time.
 - `StringBuffer` is a `StringBuilder` that locks its own monitor.

@@ -36,7 +36,26 @@ func loaderFunction(owner: String, name: String, descriptor: String) -> String? 
     case ("java/lang/module/ModuleReference", "descriptor"): return "spacebound_module_descriptor"
     case ("java/lang/module/ModuleDescriptor", "name"), ("java/lang/module/ResolvedModule", "name"):
         return "spacebound_module_part_name"
+    // The class of the service stands in for the loader.
+    case ("java/util/ServiceLoader", "load"):
+        switch descriptor {
+        case "(Ljava/lang/Class;)Ljava/util/ServiceLoader;": return "spacebound_service_loader"
+        case "(Ljava/lang/Class;Ljava/lang/ClassLoader;)Ljava/util/ServiceLoader;":
+            return "spacebound_service_loader_with"
+        default: return nil
+        }
+    case ("java/lang/Class", "getPackage"): return "spacebound_class_get_package"
+    case ("java/lang/Package", _): return packageFunction(name: name, descriptor: descriptor)
     default: return owner == moduleOwner ? moduleFunction(name: name, descriptor: descriptor) : nil
+    }
+}
+
+private func packageFunction(name: String, descriptor: String) -> String? {
+    switch name {
+    case "getName": return "spacebound_package_name"
+    case "hashCode": return "spacebound_package_hash"
+    case "toString": return "spacebound_package_to_string"
+    default: return reflectionSupertypeFunction(name: name, descriptor: descriptor)
     }
 }
 
@@ -91,7 +110,9 @@ func isNameOnlyClass(_ name: String) -> Bool {
     domainClasses.contains(name) || name.hasPrefix("java/net/InetAddress")
         || name.hasPrefix("java/util/jar/") || name.hasPrefix("java/lang/module/")
         || ["java/lang/ModuleLayer", "java/net/JarURLConnection", "java/net/HttpURLConnection",
-            "java/lang/invoke/MethodHandle", "java/lang/invoke/MethodType"].contains(name)
+            "java/lang/invoke/MethodHandle", "java/lang/invoke/MethodType", "java/util/ServiceLoader",
+            "java/lang/Package", "sun/misc/Unsafe", "java/io/ObjectInputStream", "java/io/ObjectOutputStream",
+            "java/io/ObjectStreamClass"].contains(name)
 }
 
 /// Parts of class loading that need class files, packages or a security

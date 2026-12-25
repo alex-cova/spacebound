@@ -2595,6 +2595,10 @@ struct MethodEmitter {
                     break
                 }
                 guard let token = try emitClassToken(name) else {
+                    if isNameOnlyClass(name) {
+                        emitUnimplementedJDKTrap(name, depth: &depth, offset: insn.offset)
+                        break
+                    }
                     throw fail("class literals need reflection (unsupported): \(dotted(name))")
                 }
                 pushPtr(token)
@@ -6379,8 +6383,11 @@ struct MethodEmitter {
             pushPtr(date, depth: &depth)
             return
         }
-        // The constructor of a class that `isNameOnlyClass` describes aborts.
-        if isIgnoredObject(caller: classFile.thisClass, name: name) || isNameOnlyClass(name) {
+        // The constructor of a class that `isNameOnlyClass` describes aborts,
+        // and so does that of `PrintStream`.
+        if isIgnoredObject(caller: classFile.thisClass, name: name) || isNameOnlyClass(name)
+            || name == "java/io/PrintStream"
+        {
             pushPtr("null", depth: &depth)
             return
         }

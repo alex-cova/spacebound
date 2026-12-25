@@ -110,10 +110,20 @@ public func computeReachability(
     var children: [String: Set<String>] = [:]
     var sitesByRoot: [String: Set<VirtualSite>] = [:]
 
+    /// Whether the program asks for packages, whose annotations are on a
+    /// class named `package-info`.
+    var usesPackages = false
+
+    func notePackage(of name: String) {
+        guard let slash = name.lastIndex(of: "/"), !name.hasSuffix("/package-info") else { return }
+        noteClass(name[...slash] + "package-info")
+    }
+
     func noteClass(_ name: String) {
         ensureLoaded(name)
         if hierarchy.isLoaded(name) {
             if result.classes.insert(name).inserted {
+                if usesPackages { notePackage(of: name) }
                 // Register for override matching, and keep the superinterface
                 // chain loaded. Codegen resolves NavigableMap.clear by walking
                 // SortedMap, SequencedMap, and Map. A missing middle class
@@ -331,7 +341,12 @@ public func computeReachability(
     func noteHookEdges(caller: String? = nil, owner: String, name: String, descriptor: String) {
         if owner == "java/lang/Class" && name.hasPrefix("getResource")
             || owner == "jdk/internal/loader/BootLoader" && name.hasPrefix("findResource")
+            || owner == "java/util/ServiceLoader"
         { result.findsResources = true }
+        if owner == "java/lang/Class", name == "getPackage", !usesPackages {
+            usesPackages = true
+            for name in result.classes { notePackage(of: name) }
+        }
         let edges = runtimeHookEdges(caller: caller, owner: owner, name: name, descriptor: descriptor)
         for site in edges.sites where externalOwnerSites || hierarchy.isLoaded(site.receiverRoot) {
             recordSite(site)
@@ -638,6 +653,12 @@ public func madeObject(caller: String, owner: String, name: String) -> MadeObjec
             method: MethodRef(
                 className: "java/util/Collections", name: "emptyIterator", descriptor: "()Ljava/util/Iterator;"),
             argument: nil)
+    // Aborts when the inputs or the JDK have providers of the service.
+    case (_, "java/util/ServiceLoader", "iterator"):
+        return MadeObject(
+            method: MethodRef(
+                className: "java/util/Collections", name: "emptyIterator", descriptor: "()Ljava/util/Iterator;"),
+            argument: nil, check: "spacebound_service_check_providers")
     // The type and the languages of a provider, which only its lists need.
     case ("java/text/DecimalFormatSymbols", _, "getDecimalFormatSymbolsProvider"):
         return MadeObject(

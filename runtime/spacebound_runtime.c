@@ -131,6 +131,7 @@ int spacebound_locale_hash(void *locale);
 void *spacebound_pattern_text(void *pattern);
 void *spacebound_builtin_append(void *recv, void *cs);
 spacebound_class_t spacebound_Locale_class = {CLASS_HEADER, "java/util/Locale", &spacebound_Object_class, NULL, 0};
+extern spacebound_class_t spacebound_Package_class;
 spacebound_class_t spacebound_ClassNotFoundException_class = {CLASS_HEADER, "java/lang/ClassNotFoundException",
                                                           &spacebound_Exception_class, NULL, 0};
 spacebound_class_t spacebound_AccessibleObject_class = {
@@ -457,6 +458,7 @@ __attribute__((constructor)) static void register_builtins(void) {
     spacebound_register_interfaces(&spacebound_Field_class, field_ifaces, 2);
     spacebound_register_interfaces(&spacebound_Parameter_class, annotated_ifaces, 1);
     spacebound_register_interfaces(&spacebound_AnnotatedType_class, annotated_ifaces, 1);
+    spacebound_register_interfaces(&spacebound_Package_class, annotated_ifaces, 1);
     spacebound_register_interfaces(&spacebound_RecordComponent_class, annotated_ifaces, 1);
     spacebound_register_interfaces(&spacebound_StringBuilder_class, builder_ifaces, 4);
     spacebound_register_interfaces(&spacebound_StringBuffer_class, builder_ifaces, 4);
@@ -1644,6 +1646,8 @@ static int is_reflect_member(spacebound_class_t *meta) {
 
 extern spacebound_class_t spacebound_Module_class;
 void *spacebound_module_to_string(void *module);
+void *spacebound_package_to_string(void *package);
+int spacebound_package_hash(void *package);
 
 void *spacebound_object_tostring(void *obj) {
     if (!obj) {
@@ -1697,6 +1701,9 @@ void *spacebound_object_tostring(void *obj) {
     }
     if (meta == &spacebound_Module_class) {
         return spacebound_module_to_string(obj);
+    }
+    if (meta == &spacebound_Package_class) {
+        return spacebound_package_to_string(obj);
     }
     void *atomic_text = spacebound_atomic_to_string(obj);
     if (atomic_text) {
@@ -1821,6 +1828,9 @@ int spacebound_object_hash(void *obj) {
         }
         if (meta == &spacebound_Locale_class) {
             return spacebound_locale_hash(obj);
+        }
+        if (meta == &spacebound_Package_class) {
+            return spacebound_package_hash(obj);
         }
     }
     return (int)((uintptr_t)obj & 0x7fffffffu);
@@ -5579,6 +5589,90 @@ void *spacebound_class_find_resource(void *cls, void *name) {
         free(path);
     }
     return NULL;
+}
+
+// The class of a service stands in for its ServiceLoader. A provider would
+// be a class that a file of the inputs or a module of the JDK names.
+void *spacebound_service_loader(void *service) {
+    if (!service) {
+        spacebound_throw_builtin("java/lang/NullPointerException", "Service interface cannot be null");
+    }
+    return service;
+}
+
+void *spacebound_service_loader_with(void *service, void *loader) {
+    (void)loader;
+    return spacebound_service_loader(service);
+}
+
+void spacebound_service_check_providers(void *service) {
+    static const char directory[] = "META-INF/services/";
+    const char *binary = ((spacebound_class_t *)service)->name;
+    if (origin_of_binary(binary).module) {
+        char what[600];
+        snprintf(what, sizeof(what), "java/util/ServiceLoader.iterator() for %s", binary);
+        spacebound_trap_unimplemented_jdk(what);
+    }
+    size_t size = sizeof(directory) + strlen(binary);
+    char *path = malloc(size);
+    snprintf(path, size, "%s%s", directory, binary);
+    for (char *c = path + sizeof(directory) - 1; *c; c++) {
+        *c = *c == '/' ? '.' : *c;
+    }
+    check_no_resource(path);
+    free(path);
+}
+
+// ---------------------------------------------------------------------------
+// java.lang.Package. There is one object for each name.
+// ---------------------------------------------------------------------------
+
+typedef struct package {
+    spacebound_class_t *cls;
+    struct package *next;
+    char name[];
+} package_t;
+
+spacebound_class_t spacebound_Package_class = {CLASS_HEADER, "java/lang/Package", &spacebound_Object_class, NULL, 0};
+
+// NULL for an array and a primitive type.
+void *spacebound_class_get_package(void *cls) {
+    static package_t *packages;
+    static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+    const char *binary = ((spacebound_class_t *)cls)->name;
+    if (binary[0] == '[' || spacebound_class_is_primitive(cls)) {
+        return NULL;
+    }
+    const char *slash = strrchr(binary, '/');
+    size_t length = slash ? (size_t)(slash - binary) : 0;
+    pthread_mutex_lock(&lock);
+    package_t *package = packages;
+    while (package && (strncmp(package->name, binary, length) != 0 || package->name[length] != 0)) {
+        package = package->next;
+    }
+    if (!package) {
+        package = calloc(1, sizeof(package_t) + length + 1);
+        package->cls = &spacebound_Package_class;
+        package->next = packages;
+        memcpy(package->name, binary, length);
+        packages = package;
+    }
+    pthread_mutex_unlock(&lock);
+    return package;
+}
+
+void *spacebound_package_name(void *package) {
+    const char *binary = ((package_t *)package)->name;
+    void *name = spacebound_new_string(binary, (int)strlen(binary));
+    return spacebound_string_replace_char(name, '/', '.');
+}
+
+int spacebound_package_hash(void *package) {
+    return spacebound_string_hash(spacebound_package_name(package));
+}
+
+void *spacebound_package_to_string(void *package) {
+    return spacebound_string_concat(spacebound_new_string("package ", 8), spacebound_package_name(package));
 }
 
 void spacebound_perf_counter_add(void *counter, int64_t amount) {
@@ -9977,8 +10071,8 @@ int spacebound_bytes_mismatch(void *a, void *b, int length) {
         spacebound_throw_builtin("java/lang/NullPointerException", NULL);
         return -1;
     }
-    const int32_t *left = ARRAY_DATA(a);
-    const int32_t *right = ARRAY_DATA(b);
+    const int32_t *left = (const int32_t *)ARRAY_DATA(a);
+    const int32_t *right = (const int32_t *)ARRAY_DATA(b);
     for (int i = 0; i < length; i++) {
         if (left[i] != right[i]) {
             return i;
@@ -27585,6 +27679,17 @@ typedef struct {
 static void annotated_element(void *element, const char *method, annotated_t *out) {
     spacebound_class_t *cls = *(spacebound_class_t **)element;
     executable_view_t view;
+    if (cls == &spacebound_Package_class) {
+        const char *package = ((package_t *)element)->name;
+        snprintf(out->parameter, sizeof(out->parameter), "%s/package-info", package);
+        reflect_reg_t *info = bundle_for_name(out->parameter);
+        // Package itself has no annotations.
+        out->owner = info ? info->bundle.declaring : cls;
+        out->target = 'C';
+        out->name = NULL;
+        out->descriptor = NULL;
+        return;
+    }
     if (cls == &spacebound_AnnotatedType_class) {
         annotated_element(((spacebound_annotated_type_t *)element)->element, method, out);
         out->target = 'T';
