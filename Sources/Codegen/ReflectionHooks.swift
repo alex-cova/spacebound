@@ -42,6 +42,8 @@ func reflectionFunction(owner: String, name: String, descriptor: String) -> Stri
     case ("getParameters", "()[Ljava/lang/reflect/Parameter;"): return "spacebound_executable_parameters"
     case ("getGenericParameterTypes", "()[Ljava/lang/reflect/Type;"):
         return "spacebound_executable_generic_parameter_types"
+    case ("getGenericExceptionTypes", "()[Ljava/lang/reflect/Type;"):
+        return "spacebound_executable_generic_exception_types"
     case ("getGenericReturnType", "()Ljava/lang/reflect/Type;"):
         return "spacebound_method_generic_return_type"
     case ("getGenericType", "()Ljava/lang/reflect/Type;"): return "spacebound_field_generic_type"
@@ -88,6 +90,8 @@ private func recordComponentFunction(name: String, descriptor: String) -> String
 /// interfaces. The runtime looks at the class of the receiver.
 func reflectionSupertypeFunction(name: String, descriptor: String) -> String? {
     switch (name, descriptor) {
+    case ("getTypeParameters", "()[Ljava/lang/reflect/TypeVariable;"):
+        return "spacebound_declaration_type_parameters"
     case ("getName", "()Ljava/lang/String;"): return "spacebound_member_name"
     case ("getDeclaringClass", "()Ljava/lang/Class;"): return "spacebound_member_declaring_class"
     case ("getModifiers", "()I"): return "spacebound_member_modifiers"
@@ -104,6 +108,7 @@ func reflectionSupertypeFunction(name: String, descriptor: String) -> String? {
 }
 
 let reflectionSupertypeDeclarations = [
+    "declare ptr @spacebound_declaration_type_parameters(ptr)",
     "declare ptr @spacebound_member_name(ptr)",
     "declare ptr @spacebound_member_declaring_class(ptr)",
     "declare i32 @spacebound_member_modifiers(ptr)",

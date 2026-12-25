@@ -1078,6 +1078,8 @@ struct ModuleGen {
         emit("declare void @spacebound_register_direct_interfaces(ptr, ptr, i32)")
         emit("declare void @spacebound_register_self_comparable(ptr)")
         emit("declare void @spacebound_register_generic_class(ptr)")
+        emit("declare void @spacebound_register_class_signature(ptr, ptr)")
+        emit("declare void @spacebound_register_nesting(ptr, ptr, i32, ptr, ptr)")
         emit("declare ptr @spacebound_bean_return_type(ptr, ptr)")
         emit("declare ptr @spacebound_bean_parameter_types(ptr, ptr)")
         emit("declare ptr @spacebound_comparable_class_for(ptr)")
@@ -1633,36 +1635,10 @@ struct ModuleGen {
     /// An unloaded name came from an `interfaces` entry or an unloaded
     /// superclass; both are valid checkcast targets. `java/lang/Object`
     /// is the superclass walk.
-    /// Effective modifiers for `Class.getModifiers`: a nested (member,
-    /// local, or anonymous) class reports its own InnerClasses entry's
-    /// access flags, not the top-level access flags. The entry usually
-    /// lives in the outer class's attribute, so search every loaded
-    /// classfile deterministically; without an entry the top-level
-    /// flags stand.
+    /// Modifiers for `Class.getModifiers`: a class inside another one has them
+    /// in its own entry of the InnerClasses attribute.
     func effectiveClassModifiers() -> Int {
-        let top = Int(classFile.accessFlags)
-        let thisClass = classFile.thisClass
-        for name in context.hierarchy.classes.keys.sorted() {
-            guard let file = context.hierarchy.classes[name],
-                let attr = file.attributes.first(where: { $0.name == "InnerClasses" })
-            else { continue }
-            let bytes = [UInt8](attr.data)
-            guard bytes.count >= 2 else { continue }
-            let count = Int(bytes[0]) << 8 | Int(bytes[1])
-            var off = 2
-            for _ in 0..<count {
-                guard off + 8 <= bytes.count else { break }
-                let innerIdx = Int(bytes[off]) << 8 | Int(bytes[off + 1])
-                let flags = Int(bytes[off + 6]) << 8 | Int(bytes[off + 7])
-                off += 8
-                guard innerIdx != 0,
-                    let innerName = try? file.pool.className(at: innerIdx, source: name),
-                    innerName == thisClass
-                else { continue }
-                return flags
-            }
-        }
-        return top
+        Int(classFile.nesting?.accessFlags ?? classFile.accessFlags)
     }
 
     func implementedInterfaceNames() -> [String] {
@@ -1895,6 +1871,19 @@ struct ModuleGen {
         }
         if implementsComparableOfItself(classFile) {
             emit("  call void @spacebound_register_self_comparable(ptr @\(meta))")
+        }
+        if let nesting = classFile.nesting, let enclosing = nesting.enclosingClass {
+            func text(_ value: String?) -> String {
+                guard let value else { return "ptr null" }
+                let (label, length) = stringConstant(value, prefix: ".nest")
+                return "ptr \(constPtr(label, length))"
+            }
+            emit(
+                "  call void @spacebound_register_nesting(ptr @\(meta), \(text(enclosing)), i32 \(nesting.kind.rawValue), \(text(nesting.method?.name)), \(text(nesting.method?.descriptor)))")
+        }
+        if context.hierarchy.isLoaded(GenericReflection.repository), let signature = classSignature(classFile) {
+            let (label, length) = stringConstant(signature, prefix: ".sig")
+            emit("  call void @spacebound_register_class_signature(ptr @\(meta), ptr \(constPtr(label, length)))")
         }
         if context.hierarchy.isLoaded("java/beans/FeatureDescriptor"), declaresTypeParameters(classFile) {
             emit("  call void @spacebound_register_generic_class(ptr @\(meta))")
@@ -8525,7 +8514,7 @@ struct MethodEmitter {
         // Constructor and Executable have their own hooks; routing them here
         // would answer with the member object's class instead.
         if insn.opcode != .invokestatic, name == "getDeclaringClass",
-            descriptor == "()Ljava/lang/Class;", !owner.hasPrefix("java/lang/reflect/") {
+            descriptor == "()Ljava/lang/Class;", !owner.hasPrefix("java/lang/reflect/"), owner != "java/lang/Class" {
             let recv = try popReceiverNonNull(depth: &depth, offset: insn.offset)
             let r = fresh("%edc")
             emit("  \(r) = call ptr @spacebound_enum_declaring_class(ptr \(recv))")
@@ -8786,13 +8775,10 @@ struct MethodEmitter {
         if insn.opcode != .invokestatic, owner == "java/lang/Class" {
             let trapped: String?
             switch (name, descriptor) {
-            case ("getEnclosingClass", "()Ljava/lang/Class;"),
-                ("getDeclaredClasses", "()[Ljava/lang/Class;"),
+            case ("getDeclaredClasses", "()[Ljava/lang/Class;"),
                 ("getProtectionDomain", "()Ljava/security/ProtectionDomain;"),
                 ("newInstance", "()Ljava/lang/Object;"),
-                ("getGenericSuperclass", "()Ljava/lang/reflect/Type;"),
                 ("toGenericString", "()Ljava/lang/String;"),
-                ("isAnonymousClass", "()Z"), ("isMemberClass", "()Z"),
                 ("isSealed", "()Z"):
                 trapped = "java/lang/Class.\(name)"
             default:
@@ -8802,8 +8788,7 @@ struct MethodEmitter {
                 switch descriptor {
                 case "()Z", "()I", "()Ljava/lang/String;",
                     "()Ljava/lang/Class;", "()Ljava/security/ProtectionDomain;",
-                    "()[Ljava/lang/Class;",
-                    "()Ljava/lang/reflect/Type;":
+                    "()[Ljava/lang/Class;":
                     _ = try popReceiverNonNull(depth: &depth, offset: insn.offset)
                 // Charsets other than the common six are found by a class name
                 // put together at run time.
@@ -8894,9 +8879,22 @@ struct MethodEmitter {
         }
         if insn.opcode != .invokestatic, owner == "java/lang/Class", name == "getGenericInterfaces",
             descriptor == "()[Ljava/lang/reflect/Type;" {
-            _ = try popReceiverNonNull(depth: &depth, offset: insn.offset)
-            emitUnimplementedJDKTrap(
-                "java/lang/Class.getGenericInterfaces", depth: &depth, offset: insn.offset)
+            let cls = try popReceiverNonNull(depth: &depth, offset: insn.offset)
+            let types = fresh("%cgi")
+            declares.insert("declare ptr @spacebound_class_generic_interfaces(ptr)")
+            emit("  \(types) = call ptr @spacebound_class_generic_interfaces(ptr \(cls))")
+            pushPtr(types, depth: &depth)
+            emitPendingCheck(at: insn.offset)
+            return
+        }
+        if insn.opcode != .invokestatic, owner == "java/lang/Class", name == "getGenericSuperclass",
+            descriptor == "()Ljava/lang/reflect/Type;" {
+            let cls = try popReceiverNonNull(depth: &depth, offset: insn.offset)
+            let type = fresh("%cgs")
+            declares.insert("declare ptr @spacebound_class_generic_superclass(ptr)")
+            emit("  \(type) = call ptr @spacebound_class_generic_superclass(ptr \(cls))")
+            pushPtr(type, depth: &depth)
+            emitPendingCheck(at: insn.offset)
             return
         }
         if insn.opcode != .invokestatic, owner == "jdk/internal/misc/Unsafe", name == "isBigEndian",
@@ -9125,15 +9123,6 @@ struct MethodEmitter {
             emit("  \(r) = call ptr @spacebound_method_get_exception_types(ptr \(m))")
             pushPtr(r, depth: &depth)
             emitPendingCheck(at: insn.offset)
-            return
-        }
-        if insn.opcode != .invokestatic, owner == "java/lang/reflect/Method", name == "getTypeParameters",
-            descriptor == "()[Ljava/lang/reflect/TypeVariable;" {
-            // Generic signatures need the Signature attribute, out of subset.
-            // Reaching it at run time aborts loudly instead of miscompiling.
-            _ = try popReceiverNonNull(depth: &depth, offset: insn.offset)
-            emitUnimplementedJDKTrap(
-                "java/lang/reflect/Method.getTypeParameters", depth: &depth, offset: insn.offset)
             return
         }
         if insn.opcode != .invokestatic, owner == "java/lang/reflect/Method", name == "getParameterCount",

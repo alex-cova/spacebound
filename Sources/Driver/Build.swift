@@ -254,13 +254,9 @@ private func buildExecutable(_ request: BuildRequest) throws {
             // initializers and classes the image never needs.
             switch (ref.className, ref.name, ref.descriptor) {
             case (
-                "java/lang/Class", "getGenericInterfaces",
-                "()[Ljava/lang/reflect/Type;"
+                "jdk/internal/util/ArraysSupport", "utf16hashCode",
+                "(I[BII)I"
             ),
-                (
-                    "jdk/internal/util/ArraysSupport", "utf16hashCode",
-                    "(I[BII)I"
-                ),
                 (
                     "jdk/internal/util/ArraysSupport", "vectorizedMismatch",
                     "(Ljava/lang/Object;JLjava/lang/Object;JII)I"
@@ -348,6 +344,8 @@ private func buildExecutable(_ request: BuildRequest) throws {
         reachability.classes.formUnion(extra.classes)
         reachability.externalClasses.formUnion(extra.externalClasses)
         reachability.dynamicSites.formUnion(extra.dynamicSites)
+        reachability.findsResources = reachability.findsResources || extra.findsResources
+        reachability.readsGenerics = reachability.readsGenerics || extra.readsGenerics
     }
     syncUniverseAfterReachability(universe: &universe, classes: workingClasses)
     pinOnDemandClasses()
@@ -797,7 +795,7 @@ private func buildExecutable(_ request: BuildRequest) throws {
     let launcherSource = launcherSource(
         mainMangled: mainMangled,
         mainGuard: initGuardClass(for: mainBinaryName, context: codegenContext).map(mangleGuard),
-        slots: slots, resources: resources)
+        slots: slots, generics: reachability.readsGenerics, resources: resources)
     do {
         try launcherSource.write(to: launcherC, atomically: true, encoding: .utf8)
         try resources.data.write(to: resourceFile)
@@ -981,6 +979,13 @@ private func cEscape(_ text: String) -> String {
     }.joined()
 }
 
+extension MethodRef {
+    /// Among `GenericReflection.methods`.
+    fileprivate var takesTwoReferences: Bool {
+        descriptor.prefix { $0 != ")" }.filter { $0 == ";" }.count == 2
+    }
+}
+
 /// The files of the inputs, each below the name of its input.
 private func inputResources(_ inputs: [String]) throws -> [Resource] {
     var roots = Set<String>()
@@ -1018,7 +1023,8 @@ private struct ResourceImage {
 }
 
 private func launcherSource(
-    mainMangled: String, mainGuard: String?, slots: [(name: String, descriptor: String)], resources: ResourceImage
+    mainMangled: String, mainGuard: String?, slots: [(name: String, descriptor: String)], generics: Bool,
+    resources: ResourceImage
 ) -> String {
     func slot(_ name: String, _ descriptor: String) -> Int {
         slots.firstIndex { $0.name == name && $0.descriptor == descriptor } ?? -1
@@ -1029,6 +1035,16 @@ private func launcherSource(
     ]
     if let mainGuard {
         lines.append("extern void \(mainGuard)(void);")
+    }
+    if generics {
+        let names = GenericReflection.methods.map {
+            mangleMethod(className: $0.className, name: $0.name, descriptor: $0.descriptor)
+        }
+        // With the prototypes that `spacebound_generics_t` names.
+        lines += zip(GenericReflection.methods, names).map { method, name in
+            "extern void *\(name)(void *\(method.takesTwoReferences ? ", void *" : ""));"
+        }
+        lines.append("static const spacebound_generics_t generics = {\(names.joined(separator: ", "))};")
     }
     if !resources.entries.isEmpty {
         lines += [
@@ -1053,6 +1069,7 @@ private func launcherSource(
         "int main(int argc, char **argv) {",
         "    spacebound_gc_start();",
     ]
+    if generics { lines.append("    spacebound_register_generics(&generics);") }
     if !resources.entries.isEmpty {
         lines.append(
             "    spacebound_register_resources(resources, sizeof(resources) / sizeof(resources[0]), spacebound_resource_data);")

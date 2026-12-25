@@ -44,6 +44,13 @@ func loaderFunction(owner: String, name: String, descriptor: String) -> String? 
             return "spacebound_service_loader_with"
         default: return nil
         }
+    case ("java/lang/Class", "getDeclaringClass"): return "spacebound_class_declaring_class"
+    case ("java/lang/Class", "getEnclosingClass"): return "spacebound_class_enclosing_class"
+    case ("java/lang/Class", "getEnclosingMethod"): return "spacebound_class_enclosing_method"
+    case ("java/lang/Class", "getEnclosingConstructor"): return "spacebound_class_enclosing_constructor"
+    case ("java/lang/Class", "isMemberClass"): return "spacebound_class_is_member"
+    case ("java/lang/Class", "isLocalClass"): return "spacebound_class_is_local"
+    case ("java/lang/Class", "isAnonymousClass"): return "spacebound_class_is_anonymous"
     case ("java/lang/Class", "getPackage"): return "spacebound_class_get_package"
     case ("java/lang/Package", _): return packageFunction(name: name, descriptor: descriptor)
     default: return owner == moduleOwner ? moduleFunction(name: name, descriptor: descriptor) : nil

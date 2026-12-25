@@ -328,6 +328,26 @@ typedef struct {
     long long size;
 } spacebound_resource_t;
 
+// Methods of sun.reflect.generics, which read generic signatures.
+typedef struct {
+    void *(*class_scope)(void *cls);
+    void *(*method_scope)(void *method);
+    void *(*constructor_scope)(void *constructor);
+    void *(*factory)(void *declaration, void *scope);
+    void *(*class_info)(void *signature, void *factory);
+    void *(*method_info)(void *signature, void *factory);
+    void *(*constructor_info)(void *signature, void *factory);
+    void *(*field_info)(void *signature, void *factory);
+    void *(*type_parameters)(void *info);
+    void *(*superclass)(void *class_info);
+    void *(*interfaces)(void *class_info);
+    void *(*return_type)(void *method_info);
+    void *(*parameter_types)(void *info);
+    void *(*exception_types)(void *info);
+    void *(*field_type)(void *field_info);
+} spacebound_generics_t;
+
+void spacebound_register_generics(const spacebound_generics_t *generics);
 void spacebound_register_resources(const spacebound_resource_t *resources, int count, const unsigned char *data);
 void spacebound_report_thread(const char *name);
 

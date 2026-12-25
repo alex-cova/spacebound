@@ -1,0 +1,45 @@
+/// Where a class is declared, if that is inside another one.
+public struct ClassNesting: Sendable {
+    public enum Kind: Int, Sendable {
+        case member, local, anonymous
+    }
+
+    public var kind: Kind
+    public var accessFlags: UInt16
+    public var enclosingClass: String?
+    /// The method around a local or anonymous class. Null for one in an
+    /// initializer.
+    public var method: (name: String, descriptor: String)?
+}
+
+extension ClassFile {
+    /// From the InnerClasses attribute, which names the class itself too, and
+    /// the EnclosingMethod attribute.
+    public var nesting: ClassNesting? {
+        guard let inner = attributes.first(where: { $0.name == "InnerClasses" }) else { return nil }
+        let bytes = [UInt8](inner.data)
+        // count, then { inner_class, outer_class, inner_name, access_flags }
+        for at in stride(from: 2, to: bytes.count - 7, by: 8)
+        where (try? pool.className(at: index(bytes, at), source: thisClass)) == thisClass {
+            let outer = index(bytes, at + 2)
+            var nesting = ClassNesting(
+                kind: outer != 0 ? .member : index(bytes, at + 4) != 0 ? .local : .anonymous,
+                accessFlags: UInt16(index(bytes, at + 6)))
+            if outer != 0 {
+                nesting.enclosingClass = try? pool.className(at: outer, source: thisClass)
+            }
+            if let enclosing = attributes.first(where: { $0.name == "EnclosingMethod" }) {
+                let bytes = [UInt8](enclosing.data)
+                nesting.kind = nesting.kind == .member ? .local : nesting.kind
+                nesting.enclosingClass = try? pool.className(at: index(bytes, 0), source: thisClass)
+                if index(bytes, 2) != 0 {
+                    nesting.method = try? pool.nameAndType(at: index(bytes, 2), source: thisClass)
+                }
+            }
+            return nesting
+        }
+        return nil
+    }
+
+    private func index(_ bytes: [UInt8], _ at: Int) -> Int { Int(bytes[at]) << 8 | Int(bytes[at + 1]) }
+}

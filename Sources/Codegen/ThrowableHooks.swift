@@ -122,7 +122,7 @@ func runtimeOwner(
         let inherits = base == "java/lang/Throwable"
             ? isThrowableClass(owner, hierarchy: hierarchy)
             : inheritsFromEnum(owner, hierarchy: hierarchy)
-                || !hierarchy.isLoaded(owner) && !owner.hasPrefix("java/lang/reflect/")
+                || !hierarchy.isLoaded(owner) && owner != "java/lang/Class" && !owner.hasPrefix("java/lang/reflect/")
         return inherits ? base : owner
     }
 }

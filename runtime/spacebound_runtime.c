@@ -12266,6 +12266,96 @@ void spacebound_register_generic_class(spacebound_class_t *cls) {
     class_set_add(&generic_classes, cls);
 }
 
+// The generic signatures of classes, for `spacebound_generics_t`.
+typedef struct class_signature {
+    struct class_signature *next;
+    spacebound_class_t *cls;
+    const char *text;
+} class_signature_t;
+
+static class_signature_t *class_signatures[1024];
+
+// The classes of the runtime have no class file in the image.
+static const struct {
+    const char *name;
+    const char *text;
+} builtin_signatures[] = {
+    {"java/lang/Boolean",
+        "Ljava/lang/Object;Ljava/io/Serializable;Ljava/lang/Comparable<Ljava/lang/Boolean;>;Ljava/lang/constant/Constable;"},
+    {"java/lang/Byte", "Ljava/lang/Number;Ljava/lang/Comparable<Ljava/lang/Byte;>;Ljava/lang/constant/Constable;"},
+    {"java/lang/Character",
+        "Ljava/lang/Object;Ljava/io/Serializable;Ljava/lang/Comparable<Ljava/lang/Character;>;Ljava/lang/constant/Constable;"},
+    {"java/lang/Class",
+        "<T:Ljava/lang/Object;>Ljava/lang/Object;Ljava/io/Serializable;Ljava/lang/reflect/GenericDeclaration;Ljava/lang/reflect/Type;Ljava/lang/reflect/AnnotatedElement;Ljava/lang/invoke/TypeDescriptor$OfField<Ljava/lang/Class<*>;>;Ljava/lang/constant/Constable;"},
+    {"java/lang/Comparable", "<T:Ljava/lang/Object;>Ljava/lang/Object;"},
+    {"java/lang/Double",
+        "Ljava/lang/Number;Ljava/lang/Comparable<Ljava/lang/Double;>;Ljava/lang/constant/Constable;Ljava/lang/constant/ConstantDesc;"},
+    {"java/lang/Enum",
+        "<E:Ljava/lang/Enum<TE;>;>Ljava/lang/Object;Ljava/lang/constant/Constable;Ljava/lang/Comparable<TE;>;Ljava/io/Serializable;"},
+    {"java/lang/Float",
+        "Ljava/lang/Number;Ljava/lang/Comparable<Ljava/lang/Float;>;Ljava/lang/constant/Constable;Ljava/lang/constant/ConstantDesc;"},
+    {"java/lang/Integer",
+        "Ljava/lang/Number;Ljava/lang/Comparable<Ljava/lang/Integer;>;Ljava/lang/constant/Constable;Ljava/lang/constant/ConstantDesc;"},
+    {"java/lang/Long",
+        "Ljava/lang/Number;Ljava/lang/Comparable<Ljava/lang/Long;>;Ljava/lang/constant/Constable;Ljava/lang/constant/ConstantDesc;"},
+    {"java/lang/Short", "Ljava/lang/Number;Ljava/lang/Comparable<Ljava/lang/Short;>;Ljava/lang/constant/Constable;"},
+    {"java/lang/StackWalker$Option", "Ljava/lang/Enum<Ljava/lang/StackWalker$Option;>;"},
+    {"java/lang/String",
+        "Ljava/lang/Object;Ljava/io/Serializable;Ljava/lang/Comparable<Ljava/lang/String;>;Ljava/lang/CharSequence;Ljava/lang/constant/Constable;Ljava/lang/constant/ConstantDesc;"},
+    {"java/lang/StringBuffer",
+        "Ljava/lang/AbstractStringBuilder;Ljava/lang/Appendable;Ljava/io/Serializable;Ljava/lang/Comparable<Ljava/lang/StringBuffer;>;Ljava/lang/CharSequence;"},
+    {"java/lang/StringBuilder",
+        "Ljava/lang/AbstractStringBuilder;Ljava/lang/Appendable;Ljava/io/Serializable;Ljava/lang/Comparable<Ljava/lang/StringBuilder;>;Ljava/lang/CharSequence;"},
+    {"java/lang/module/ModuleDescriptor",
+        "Ljava/lang/Object;Ljava/lang/Comparable<Ljava/lang/module/ModuleDescriptor;>;"},
+    {"java/lang/reflect/AccessFlag", "Ljava/lang/Enum<Ljava/lang/reflect/AccessFlag;>;"},
+    {"java/lang/reflect/Constructor", "<T:Ljava/lang/Object;>Ljava/lang/reflect/Executable;"},
+    {"java/lang/reflect/TypeVariable",
+        "<D::Ljava/lang/reflect/GenericDeclaration;>Ljava/lang/Object;Ljava/lang/reflect/Type;Ljava/lang/reflect/AnnotatedElement;"},
+    {"java/time/format/FormatStyle", "Ljava/lang/Enum<Ljava/time/format/FormatStyle;>;"},
+    {"java/time/temporal/ChronoUnit",
+        "Ljava/lang/Enum<Ljava/time/temporal/ChronoUnit;>;Ljava/time/temporal/TemporalUnit;"},
+    {"java/util/List", "<E:Ljava/lang/Object;>Ljava/lang/Object;Ljava/util/SequencedCollection<TE;>;"},
+    {"java/util/Locale$Category", "Ljava/lang/Enum<Ljava/util/Locale$Category;>;"},
+    {"java/util/Map", "<K:Ljava/lang/Object;V:Ljava/lang/Object;>Ljava/lang/Object;"},
+    {"java/util/Optional", "<T:Ljava/lang/Object;>Ljava/lang/Object;"},
+    {"java/util/Set", "<E:Ljava/lang/Object;>Ljava/lang/Object;Ljava/util/Collection<TE;>;"},
+    {"java/util/concurrent/TimeUnit", "Ljava/lang/Enum<Ljava/util/concurrent/TimeUnit;>;"},
+    {"java/util/concurrent/atomic/AtomicReference", "<V:Ljava/lang/Object;>Ljava/lang/Object;Ljava/io/Serializable;"},
+    {"java/util/stream/Collector",
+        "<T:Ljava/lang/Object;A:Ljava/lang/Object;R:Ljava/lang/Object;>Ljava/lang/Object;"},
+    {"java/util/stream/Collector$Characteristics", "Ljava/lang/Enum<Ljava/util/stream/Collector$Characteristics;>;"},
+    {"java/util/stream/IntStream",
+        "Ljava/lang/Object;Ljava/util/stream/BaseStream<Ljava/lang/Integer;Ljava/util/stream/IntStream;>;"},
+    {"java/util/stream/Stream",
+        "<T:Ljava/lang/Object;>Ljava/lang/Object;Ljava/util/stream/BaseStream<TT;Ljava/util/stream/Stream<TT;>;>;"},
+};
+
+void spacebound_register_class_signature(spacebound_class_t *cls, const char *text) {
+    class_signature_t *entry = malloc(sizeof(class_signature_t));
+    if (!entry) {
+        fprintf(stderr, "spacebound: out of memory\n");
+        exit(1);
+    }
+    class_signature_t **bucket = &class_signatures[address_hash(cls) & 1023];
+    *entry = (class_signature_t){*bucket, cls, text};
+    *bucket = entry;
+}
+
+static const char *class_signature(spacebound_class_t *cls) {
+    for (class_signature_t *entry = class_signatures[address_hash(cls) & 1023]; entry; entry = entry->next) {
+        if (entry->cls == cls) {
+            return entry->text;
+        }
+    }
+    for (size_t i = 0; i < sizeof(builtin_signatures) / sizeof(builtin_signatures[0]); i++) {
+        if (strcmp(builtin_signatures[i].name, cls->name) == 0) {
+            return builtin_signatures[i].text;
+        }
+    }
+    return NULL;
+}
+
 // HashMap.comparableClassFor and ConcurrentHashMap's copy of it.
 void *spacebound_comparable_class_for(void *key) {
     if (!key) {
@@ -12347,24 +12437,93 @@ void *spacebound_class_get_interfaces(void *token) {
     return arr;
 }
 
+// A class that a generic signature names. The image may lack one that only
+// signatures name.
+void *spacebound_class_for_generic_type(void *name, int initialize, void *loader) {
+    (void)initialize;
+    (void)loader;
+    char *binary = strdup(((string_t *)name)->data);
+    for (char *c = binary; *c; c++) {
+        *c = *c == '.' ? '/' : *c;
+    }
+    spacebound_class_t *cls = lookup(binary);
+    if (!cls) {
+        char what[600];
+        snprintf(what, sizeof(what), "the generic type %s, which is not in the program", binary);
+        spacebound_trap_unimplemented_jdk(what);
+    }
+    free(binary);
+    return cls;
+}
+
+static const spacebound_generics_t *generics;
+
+void spacebound_register_generics(const spacebound_generics_t *methods) {
+    generics = methods;
+}
+
+static void require_generics(const char *what) {
+    if (!generics) {
+        spacebound_trap_unimplemented_jdk(what);
+    }
+}
+
+static void *signature_string(const char *text) {
+    return spacebound_new_string(text, (int)strlen(text));
+}
+
+// The ClassRepository of a class with a generic signature, else NULL. Also
+// NULL if an exception is pending.
+static void *class_generics(spacebound_class_t *cls, const char *what) {
+    const char *signature = class_signature(cls);
+    if (!signature) {
+        return NULL;
+    }
+    require_generics(what);
+    void *scope = generics->class_scope(cls);
+    void *factory = spacebound_pending ? NULL : generics->factory(cls, scope);
+    return spacebound_pending ? NULL : generics->class_info(signature_string(signature), factory);
+}
+
+static void *no_type_parameters(const char *what) {
+    spacebound_class_t *variable = lookup("java/lang/reflect/TypeVariable");
+    if (!variable) {
+        spacebound_trap_unimplemented_jdk(what);
+    }
+    return spacebound_new_objarray(variable, 0);
+}
+
 void *spacebound_class_get_type_parameters(void *token) {
-    spacebound_class_t *meta = token;
-    if (!meta) {
+    static const char what[] = "java/lang/Class.getTypeParameters";
+    if (!token) {
         spacebound_throw_builtin("java/lang/NullPointerException", NULL);
         return NULL;
     }
-    spacebound_class_t *tvTok = lookup("java/lang/reflect/TypeVariable");
-    if (!tvTok) {
-        spacebound_trap_unimplemented_jdk("java/lang/Class.getTypeParameters");
+    // Arrays and primitives declare no type variables.
+    void *info = class_token_is_prim(token) || spacebound_is_array_class(token) ? NULL : class_generics(token, what);
+    if (spacebound_pending) {
         return NULL;
     }
-    // Arrays and primitives declare no type variables.
-    if (class_token_is_prim(token) || spacebound_is_array_class(token)) {
-        return spacebound_new_objarray(tvTok, 0);
+    return info ? generics->type_parameters(info) : no_type_parameters(what);
+}
+
+void *spacebound_class_generic_superclass(void *cls) {
+    void *info = class_generics(cls, "java/lang/Class.getGenericSuperclass");
+    if (spacebound_pending) {
+        return NULL;
     }
-    // Generic signatures need the Signature attribute, out of subset.
-    spacebound_trap_unimplemented_jdk("java/lang/Class.getTypeParameters");
-    return NULL;
+    if (!info || spacebound_class_is_interface(cls)) {
+        return spacebound_class_superclass(cls);
+    }
+    return generics->superclass(info);
+}
+
+void *spacebound_class_generic_interfaces(void *cls) {
+    void *info = class_generics(cls, "java/lang/Class.getGenericInterfaces");
+    if (spacebound_pending) {
+        return NULL;
+    }
+    return info ? generics->interfaces(info) : spacebound_class_get_interfaces(cls);
 }
 
 static void *objarray_get(void *array, int index) {
@@ -12497,6 +12656,105 @@ void *spacebound_class_get_declared_fields(void *classToken) {
     }
     return new_reflect_array(&spacebound_Field_class, declaring, reg->bundle.nfields, make_field,
                              reg->bundle.fields, sizeof(spacebound_reflect_field_entry_t));
+}
+
+// Classes that are declared inside another one.
+typedef struct nesting {
+    struct nesting *next;
+    spacebound_class_t *cls;
+    const char *enclosing;
+    int kind; // 0 member, 1 local, 2 anonymous
+    const char *method; // around a local or anonymous class, or NULL
+    const char *descriptor;
+} nesting_t;
+
+static nesting_t *nestings[1024];
+
+void spacebound_register_nesting(
+    spacebound_class_t *cls, const char *enclosing, int kind, const char *method, const char *descriptor) {
+    nesting_t *entry = malloc(sizeof(nesting_t));
+    if (!entry) {
+        fprintf(stderr, "spacebound: out of memory\n");
+        exit(1);
+    }
+    nesting_t **bucket = &nestings[address_hash(cls) & 1023];
+    *entry = (nesting_t){*bucket, cls, enclosing, kind, method, descriptor};
+    *bucket = entry;
+}
+
+static const nesting_t *nesting_of(spacebound_class_t *cls) {
+    for (nesting_t *entry = nestings[address_hash(cls) & 1023]; entry; entry = entry->next) {
+        if (entry->cls == cls) {
+            return entry;
+        }
+    }
+    return NULL;
+}
+
+void *spacebound_class_enclosing_class(void *cls) {
+    const nesting_t *nesting = nesting_of(cls);
+    if (!nesting) {
+        return NULL;
+    }
+    void *enclosing = lookup(nesting->enclosing);
+    if (!enclosing) {
+        char what[600];
+        snprintf(what, sizeof(what), "java/lang/Class.getEnclosingClass() for %s, which is not in the program",
+            nesting->enclosing);
+        spacebound_trap_unimplemented_jdk(what);
+    }
+    return enclosing;
+}
+
+int spacebound_class_is_member(void *cls) {
+    const nesting_t *nesting = nesting_of(cls);
+    return nesting && nesting->kind == 0;
+}
+
+int spacebound_class_is_local(void *cls) {
+    const nesting_t *nesting = nesting_of(cls);
+    return nesting && nesting->kind == 1;
+}
+
+int spacebound_class_is_anonymous(void *cls) {
+    const nesting_t *nesting = nesting_of(cls);
+    return nesting && nesting->kind == 2;
+}
+
+void *spacebound_class_declaring_class(void *cls) {
+    return spacebound_class_is_member(cls) ? spacebound_class_enclosing_class(cls) : NULL;
+}
+
+// The method or constructor around a class. Its class needs metadata of it.
+static void *enclosing_executable(void *cls, int constructor) {
+    const nesting_t *nesting = nesting_of(cls);
+    if (!nesting || !nesting->method || (strcmp(nesting->method, "<init>") == 0) != constructor) {
+        return NULL;
+    }
+    spacebound_class_t *enclosing = spacebound_class_enclosing_class(cls);
+    reflect_reg_t *reg = bundle_for(enclosing);
+    int count = !reg ? 0 : constructor ? reg->bundle.nctors : reg->bundle.nmethods;
+    spacebound_reflect_method_entry_t *entries = !reg ? NULL : constructor ? reg->bundle.ctors : reg->bundle.methods;
+    for (int i = 0; i < count; i++) {
+        if (strcmp(entries[i].descriptor, nesting->descriptor) == 0
+            && (constructor || strcmp(entries[i].name, nesting->method) == 0)) {
+            return constructor ? (void *)ctor_from_entry(enclosing, &entries[i], i)
+                               : (void *)method_from_entry(enclosing, &entries[i], i);
+        }
+    }
+    char what[600];
+    snprintf(what, sizeof(what), "java/lang/Class.getEnclosing%s() for %s.%s, which has no metadata",
+        constructor ? "Constructor" : "Method", nesting->enclosing, nesting->method);
+    spacebound_trap_unimplemented_jdk(what);
+    return NULL;
+}
+
+void *spacebound_class_enclosing_method(void *cls) {
+    return enclosing_executable(cls, 0);
+}
+
+void *spacebound_class_enclosing_constructor(void *cls) {
+    return enclosing_executable(cls, 1);
 }
 
 static int token_param_type(spacebound_class_t *meta, const char **out_desc) {
@@ -27625,37 +27883,80 @@ int spacebound_executable_is_varargs(void *executable) {
     return executable_view(executable, &view) && (view.modifiers & 0x0080) != 0;
 }
 
-// Without a Signature attribute the generic types are the plain ones.
-void *spacebound_executable_generic_parameter_types(void *executable) {
+// The MethodRepository or ConstructorRepository of a method or constructor
+// with a generic signature, else NULL. Also NULL if an exception is pending.
+static void *executable_generics(void *executable, const char *what) {
     executable_view_t view;
-    if (!executable_view(executable, &view)) {
+    if (!executable_view(executable, &view) || !view.signature) {
         return NULL;
     }
-    if (view.signature) {
-        spacebound_trap_unimplemented_jdk(view.name
-            ? "java/lang/reflect/Method.getGenericParameterTypes"
-            : "java/lang/reflect/Constructor.getGenericParameterTypes");
+    require_generics(what);
+    void *scope = view.name ? generics->method_scope(executable) : generics->constructor_scope(executable);
+    void *factory = spacebound_pending ? NULL : generics->factory(executable, scope);
+    if (spacebound_pending) {
+        return NULL;
     }
-    return spacebound_executable_parameter_types(executable);
+    void *signature = signature_string(view.signature);
+    return view.name ? generics->method_info(signature, factory) : generics->constructor_info(signature, factory);
+}
+
+void *spacebound_executable_type_parameters(void *executable) {
+    static const char what[] = "java/lang/reflect/Executable.getTypeParameters";
+    void *info = executable_generics(executable, what);
+    if (spacebound_pending) {
+        return NULL;
+    }
+    return info ? generics->type_parameters(info) : no_type_parameters(what);
+}
+
+// Without a Signature attribute the generic types are the plain ones. The
+// attribute leaves out parameters that the compiler added.
+void *spacebound_executable_generic_parameter_types(void *executable) {
+    void *info = executable_generics(executable, "java/lang/reflect/Executable.getGenericParameterTypes");
+    void *types = info && !spacebound_pending ? generics->parameter_types(info) : NULL;
+    if (spacebound_pending) {
+        return NULL;
+    }
+    int count = spacebound_executable_parameter_count(executable);
+    return types && ((array_header_t *)types)->length == count ? types : spacebound_executable_parameter_types(executable);
+}
+
+void *spacebound_executable_generic_exception_types(void *executable) {
+    void *info = executable_generics(executable, "java/lang/reflect/Executable.getGenericExceptionTypes");
+    void *types = info && !spacebound_pending ? generics->exception_types(info) : NULL;
+    if (spacebound_pending) {
+        return NULL;
+    }
+    return types && ((array_header_t *)types)->length > 0 ? types : spacebound_executable_exception_types(executable);
 }
 
 void *spacebound_method_generic_return_type(void *method) {
-    spacebound_method_obj_t *m = reflect_method_checked(method);
-    if (!m) {
+    if (!reflect_method_checked(method)) {
         return NULL;
     }
-    if (m->signature) {
-        spacebound_trap_unimplemented_jdk("java/lang/reflect/Method.getGenericReturnType");
+    void *info = executable_generics(method, "java/lang/reflect/Method.getGenericReturnType");
+    if (spacebound_pending) {
+        return NULL;
     }
-    return spacebound_method_get_return_type(method);
+    return info ? generics->return_type(info) : spacebound_method_get_return_type(method);
 }
 
 void *spacebound_field_generic_type(void *field) {
     spacebound_field_obj_t *f = field;
-    if (f->signature) {
-        spacebound_trap_unimplemented_jdk("java/lang/reflect/Field.getGenericType");
+    if (!f->signature) {
+        return spacebound_field_get_type(field);
     }
-    return spacebound_field_get_type(field);
+    require_generics("java/lang/reflect/Field.getGenericType");
+    void *scope = generics->class_scope(f->declaring);
+    void *factory = spacebound_pending ? NULL : generics->factory(f->declaring, scope);
+    void *info = spacebound_pending ? NULL : generics->field_info(signature_string(f->signature), factory);
+    return spacebound_pending ? NULL : generics->field_type(info);
+}
+
+// For a call through GenericDeclaration.
+void *spacebound_declaration_type_parameters(void *declaration) {
+    return *(spacebound_class_t **)declaration == &spacebound_Class_class
+        ? spacebound_class_get_type_parameters(declaration) : spacebound_executable_type_parameters(declaration);
 }
 
 void *spacebound_executable_parameters(void *executable) {

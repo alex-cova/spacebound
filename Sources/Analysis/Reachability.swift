@@ -25,6 +25,8 @@ public struct ReachabilityResult: Sendable {
     public var deadInvokes: Set<DeadInvoke> = []
     /// Whether the code looks for files next to its classes.
     public var findsResources = false
+    /// Whether the code asks for generic signatures.
+    public var readsGenerics = false
 }
 
 /// A recorded virtual/interface call site needing override checks.
@@ -347,20 +349,26 @@ public func computeReachability(
             usesPackages = true
             for name in result.classes { notePackage(of: name) }
         }
+        if caller != nil, GenericReflection.reads(owner: owner, name: name), !result.readsGenerics {
+            result.readsGenerics = true
+            for ref in GenericReflection.methods { noteCall(ref) }
+        }
         let edges = runtimeHookEdges(caller: caller, owner: owner, name: name, descriptor: descriptor)
         for site in edges.sites where externalOwnerSites || hierarchy.isLoaded(site.receiverRoot) {
             recordSite(site)
         }
-        for ref in edges.calls {
-            ensureLoaded(ref.className)
-            guard case .found(let definingClass, let method) = hierarchy.method(
-                in: ref.className, name: ref.name, descriptor: ref.descriptor, kind: .special),
-                method.code != nil
-            else { continue }
-            if ref.name == "<init>" { noteInitialized(ref.className) }
-            enqueue(MethodRef(
-                className: definingClass, name: ref.name, descriptor: ref.descriptor))
-        }
+        for ref in edges.calls { noteCall(ref) }
+    }
+
+    /// A call of a method with a body.
+    func noteCall(_ ref: MethodRef) {
+        ensureLoaded(ref.className)
+        guard case .found(let definingClass, let method) = hierarchy.method(
+            in: ref.className, name: ref.name, descriptor: ref.descriptor, kind: .special),
+            method.code != nil
+        else { return }
+        if ref.name == "<init>" { noteInitialized(ref.className) }
+        enqueue(MethodRef(className: definingClass, name: ref.name, descriptor: ref.descriptor))
     }
 
     func scan(_ ref: MethodRef) {

@@ -124,7 +124,7 @@ func declaresTypeParameters(_ classFile: ClassFile) -> Bool {
     classSignature(classFile)?.hasPrefix("<") == true
 }
 
-private func classSignature(_ classFile: ClassFile) -> String? {
+func classSignature(_ classFile: ClassFile) -> String? {
     guard let attribute = classFile.attributes.first(where: { $0.name == "Signature" }) else { return nil }
     let bytes = [UInt8](attribute.data)
     guard bytes.count == 2 else { return nil }
@@ -632,8 +632,6 @@ public func isIntrinsic(owner: String, name: String, descriptor: String, isStati
         if name == "getName", descriptor == "()Ljava/lang/String;" { return true }
         if name == "isInstance", descriptor == "(Ljava/lang/Object;)Z" { return true }
         if name == "getClassLoader", descriptor == "()Ljava/lang/ClassLoader;" { return true }
-        // Generic signatures need the reflection implementation, which is out
-        // of subset: the runtime aborts loudly instead of miscompiling.
         if name == "getGenericInterfaces", descriptor == "()[Ljava/lang/reflect/Type;" { return true }
         if name == "getDeclaredMethods", descriptor == "()[Ljava/lang/reflect/Method;" { return true }
         if name == "getDeclaredConstructors", descriptor == "()[Ljava/lang/reflect/Constructor;" {
@@ -682,9 +680,6 @@ public func isIntrinsic(owner: String, name: String, descriptor: String, isStati
         if name == "getCanonicalName", descriptor == "()Ljava/lang/String;" { return true }
         if name == "getInterfaces", descriptor == "()[Ljava/lang/Class;" { return true }
         if name == "cast", descriptor == "(Ljava/lang/Object;)Ljava/lang/Object;" { return true }
-        // Type variables need the Signature attribute (out of subset).
-        // Primitives and arrays answer empty; classes and interfaces abort
-        // loudly at run time instead of miscompiling.
         if name == "getTypeParameters", descriptor == "()[Ljava/lang/reflect/TypeVariable;" {
             return true
         }
@@ -709,15 +704,12 @@ public func isIntrinsic(owner: String, name: String, descriptor: String, isStati
         // naming the method instead of miscompiling.
         if !isStatic {
             switch (name, descriptor) {
-            case ("getEnclosingClass", "()Ljava/lang/Class;"),
-                ("getDeclaredClasses", "()[Ljava/lang/Class;"),
+            case ("getDeclaredClasses", "()[Ljava/lang/Class;"),
                 ("getProtectionDomain", "()Ljava/security/ProtectionDomain;"),
                 ("setSigners", "([Ljava/lang/Object;)V"),
                 ("newInstance", "()Ljava/lang/Object;"),
                 ("getGenericSuperclass", "()Ljava/lang/reflect/Type;"),
                 ("toGenericString", "()Ljava/lang/String;"),
-                ("isAnonymousClass", "()Z"),
-                ("isMemberClass", "()Z"),
                 ("isSealed", "()Z"):
                 return true
             default:
@@ -838,12 +830,6 @@ public func isIntrinsic(owner: String, name: String, descriptor: String, isStati
         default:
             break
         }
-    }
-    // Method type variables need the Signature attribute (out of subset);
-    // reaching it at run time aborts loudly instead of miscompiling.
-    if !isStatic, owner == "java/lang/reflect/Method", name == "getTypeParameters",
-        descriptor == "()[Ljava/lang/reflect/TypeVariable;" {
-        return true
     }
     // No @Inherited split in the annotation subset: declared and effective
     // queries share one implementation.
