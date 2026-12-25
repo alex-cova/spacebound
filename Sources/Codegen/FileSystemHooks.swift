@@ -218,7 +218,6 @@ func isUnimplementedFileSystemClass(caller: String, name: String) -> Bool {
     if caller == "java/net/URLConnection" { return name == "java/util/Date" }
     if caller == "jdk/internal/ref/Cleaner" { return name == "java/security/AccessController" }
     if caller == "java/time/Instant" { return name.hasPrefix("java/time/format/") }
-    if caller == "java/time/Duration" { return name == "java/math/BigDecimal" }
     guard
         caller.hasPrefix("java/nio/file/") || caller.hasPrefix("sun/nio/fs/") || caller.hasPrefix("java/nio/channels/")
             || caller.hasPrefix("sun/nio/ch/")

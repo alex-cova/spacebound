@@ -11,14 +11,14 @@ struct RuntimeHookTests {
         #expect(!isStringFormat(owner: "app/Report", name: "format"))
     }
 
-    @Test("Only the formatter's date and big number code is left out")
+    @Test("Only the formatter's date code is left out")
     func formatter() {
         let owner = formatSpecifierOwner
         func leftOut(_ name: String, _ descriptor: String) -> Bool {
             isUnimplementedCall(caller: owner, owner: owner, name: name, descriptor: descriptor)
         }
         #expect(leftOut("printDateTime", "(Ljava/util/Formatter;Ljava/lang/Object;Ljava/util/Locale;)V"))
-        #expect(leftOut("print", "(Ljava/util/Formatter;Ljava/math/BigDecimal;Ljava/util/Locale;)V"))
+        #expect(!leftOut("print", "(Ljava/util/Formatter;Ljava/math/BigDecimal;Ljava/util/Locale;)V"))
         #expect(!leftOut("print", "(Ljava/util/Formatter;DLjava/util/Locale;)V"))
         #expect(isUnimplementedClass(caller: owner, name: "java/text/DecimalFormat"))
         #expect(!isUnimplementedClass(caller: "app/Report", name: "java/text/DecimalFormat"))

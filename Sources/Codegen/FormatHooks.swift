@@ -11,12 +11,11 @@ func isStringFormat(owner: String, name: String) -> Bool {
     owner == "java/lang/String" && (name == "format" || name == "formatted")
 }
 
-/// The parts of the formatter that print dates and big numbers, for which
-/// there is no runtime.
+/// The parts of the formatter that print dates, for which there is no
+/// runtime.
 func isUnimplementedFormat(name: String, descriptor: String) -> Bool {
     switch name {
     case "printDateTime", "getDecimalFormatSymbols": return true
-    case "print": return descriptor.contains("Ljava/math/")
     default: return false
     }
 }
