@@ -260,7 +260,9 @@ spacebound_class_t spacebound_NoSuchElementException_class = {CLASS_HEADER, "jav
 spacebound_class_t spacebound_IOException_class = {CLASS_HEADER, "java/io/IOException", &spacebound_Exception_class, NULL, 0};
 spacebound_class_t spacebound_InterruptedException_class = {CLASS_HEADER, "java/lang/InterruptedException", &spacebound_Exception_class,
                                                         NULL, 0};
-spacebound_class_t spacebound_SocketTimeoutException_class = {CLASS_HEADER, "java/net/SocketTimeoutException", &spacebound_IOException_class,
+spacebound_class_t spacebound_InterruptedIOException_class = {CLASS_HEADER, "java/io/InterruptedIOException", &spacebound_IOException_class,
+                                                          NULL, 0};
+spacebound_class_t spacebound_SocketTimeoutException_class = {CLASS_HEADER, "java/net/SocketTimeoutException", &spacebound_InterruptedIOException_class,
                                                           NULL, 0};
 spacebound_class_t spacebound_SocketException_class = {CLASS_HEADER, "java/net/SocketException", &spacebound_IOException_class, NULL, 0};
 spacebound_class_t spacebound_BindException_class = {CLASS_HEADER, "java/net/BindException", &spacebound_SocketException_class, NULL, 0};
@@ -405,6 +407,7 @@ __attribute__((constructor)) static void register_builtins(void) {
     register_builtin(&spacebound_MatchException_class);
     register_builtin(&spacebound_IOException_class);
     register_builtin(&spacebound_InterruptedException_class);
+    register_builtin(&spacebound_InterruptedIOException_class);
     register_builtin(&spacebound_SocketTimeoutException_class);
     register_builtin(&spacebound_SocketException_class);
     register_builtin(&spacebound_BindException_class);
@@ -1377,6 +1380,7 @@ static int is_builtin_exception_meta(spacebound_class_t *meta) {
         || meta == &spacebound_LinkageError_class || meta == &spacebound_ExceptionInInitializerError_class
         || meta == &spacebound_NoClassDefFoundError_class
         || meta == &spacebound_IOException_class || meta == &spacebound_InterruptedException_class
+        || meta == &spacebound_InterruptedIOException_class
         || meta == &spacebound_SocketTimeoutException_class
         || meta == &spacebound_ClassNotFoundException_class
         || meta == &spacebound_NoSuchMethodException_class
@@ -12905,6 +12909,7 @@ static int builtin_class_modifiers(const char *name) {
         {"java/net/ServerSocket", 0x1},
         {"java/net/Socket", 0x1},
         {"java/net/SocketException", 0x1},
+        {"java/io/InterruptedIOException", 0x1},
         {"java/net/SocketTimeoutException", 0x1},
         {"java/net/UnknownHostException", 0x1},
         {"java/nio/charset/Charset", 0x401},

@@ -1641,6 +1641,7 @@ public func builtinUnloadedSuperMeta(_ superName: String) -> String? {
     case "java/lang/MatchException": return "spacebound_MatchException_class"
     case "java/io/IOException": return "spacebound_IOException_class"
     case "java/lang/InterruptedException": return "spacebound_InterruptedException_class"
+    case "java/io/InterruptedIOException": return "spacebound_InterruptedIOException_class"
     case "java/net/SocketTimeoutException": return "spacebound_SocketTimeoutException_class"
     case "java/lang/ClassNotFoundException": return "spacebound_ClassNotFoundException_class"
     case "java/lang/NoSuchMethodException": return "spacebound_NoSuchMethodException_class"

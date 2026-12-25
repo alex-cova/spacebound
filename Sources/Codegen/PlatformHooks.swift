@@ -165,8 +165,6 @@ func isUnimplementedCall(caller: String, owner: String, name: String, descriptor
     switch (owner, name) {
     case ("java/net/URL", "checkSpecifyHandler"): return true
     case ("java/util/Tripwire", "trip"): return true
-    case ("java/net/URL", "openConnection"):
-        return descriptor != "()Ljava/net/URLConnection;"
     case ("java/lang/reflect/Executable", "toGenericString"): return true
     // Every proxy has the same class.
     case ("java/lang/reflect/Proxy", "getProxyClass"): return true
