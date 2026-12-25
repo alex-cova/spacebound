@@ -4898,10 +4898,12 @@ struct MethodEmitter {
                 insn: insn, owner: owner, name: name, descriptor: descriptor, parsed: parsed, depth: &depth)
             return
         }
-        if isPrivilegedAction(owner: owner, name: name, descriptor: descriptor) {
+        if let action = privilegedAction(
+            caller: classFile.thisClass, owner: owner, name: name, descriptor: descriptor)
+        {
             let run = "()Ljava/lang/Object;"
             try emitVirtualCall(
-                insn: insn, owner: "java/security/PrivilegedAction", name: "run", descriptor: run,
+                insn: insn, owner: action, name: "run", descriptor: run,
                 parsed: try parseMethodDescriptor(run), depth: &depth)
             return
         }

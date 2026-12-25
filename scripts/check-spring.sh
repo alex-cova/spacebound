@@ -73,6 +73,14 @@ javac --release 17 -d "$FIX/build/resources" "$FIX/src/Resources.java"
 cp -R "$FIX/resources/." "$FIX/build/resources"
 jar --create --file "$FIX/build/resources.jar" -C "$FIX/build/resources" .
 CHECKS+=("Resources Resources $FIX/build/resources" "Resources-jar Resources $FIX/build/resources.jar")
+# Providers of services that files name, in a directory and in a jar.
+mkdir -p "$FIX/build/services"
+javac --release 17 -d "$FIX/build/services/lib" "$FIX"/services/lib/codec/*.java
+javac --release 17 -cp "$FIX/build/services/lib" -d "$FIX/build/services/app" "$FIX"/services/app/shop/*.java
+cp -R "$FIX/services/lib-files/." "$FIX/build/services/lib"
+cp -R "$FIX/services/app-files/." "$FIX/build/services/app"
+jar --create --file "$FIX/build/services/lib.jar" -C "$FIX/build/services/lib" .
+CHECKS+=("Services shop.Services $FIX/build/services/app:$FIX/build/services/lib.jar")
 # A framework in a jar that makes the program's objects by reflection.
 mkdir -p "$FIX/build/framework"
 javac --release 17 -d "$FIX/build/framework/lib" "$FIX"/framework/lib/wire/*.java

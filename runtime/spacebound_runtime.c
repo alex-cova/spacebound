@@ -5878,40 +5878,30 @@ static listing_t *list_directory(const char *path) {
     return list;
 }
 
-// The class of a service stands in for its ServiceLoader. A provider would
-// be a class that a file of the inputs or a module of the JDK names.
-void *spacebound_service_loader(void *service) {
-    if (!service) {
-        spacebound_throw_builtin("java/lang/NullPointerException", "Service interface cannot be null");
-    }
-    return service;
-}
-
-void *spacebound_service_loader_with(void *service, void *loader) {
-    (void)loader;
-    return spacebound_service_loader(service);
-}
-
-void spacebound_service_check_providers(void *service) {
-    static const char directory[] = "META-INF/services/";
+// ServiceLoader looks for providers in the JDK's modules first. Those are
+// not in the image. The services that have some, in JDK 21 and later:
+void spacebound_service_check_modules(void *service) {
+    static const char *const provided[] = {
+        "com/sun/jdi/connect/Connector", "com/sun/tools/attach/spi/AttachProvider",
+        "java/net/ContentHandlerFactory", "java/nio/charset/spi/CharsetProvider",
+        "java/nio/file/spi/FileSystemProvider", "java/security/Provider", "java/util/random/RandomGenerator",
+        "java/util/spi/ToolProvider", "javax/management/remote/JMXConnectorProvider",
+        "javax/management/remote/JMXConnectorServerProvider", "javax/naming/spi/InitialContextFactory",
+        "javax/print/PrintServiceLookup", "javax/print/StreamPrintServiceFactory",
+        "javax/security/auth/spi/LoginModule", "javax/sound/midi/spi/MidiDeviceProvider",
+        "javax/sound/midi/spi/MidiFileReader", "javax/sound/midi/spi/MidiFileWriter",
+        "javax/sound/midi/spi/SoundbankReader", "javax/sound/sampled/spi/AudioFileReader",
+        "javax/sound/sampled/spi/AudioFileWriter", "javax/sound/sampled/spi/FormatConversionProvider",
+        "javax/sound/sampled/spi/MixerProvider", "javax/tools/DocumentationTool", "javax/tools/JavaCompiler",
+        "javax/tools/Tool", "jdk/jshell/spi/ExecutionControlProvider"};
     const char *binary = ((spacebound_class_t *)service)->name;
-    if (origin_of_binary(binary).module) {
-        char what[600];
-        snprintf(what, sizeof(what), "java/util/ServiceLoader.iterator() for %s", binary);
-        spacebound_trap_unimplemented_jdk(what);
+    for (size_t i = 0; i < sizeof(provided) / sizeof(provided[0]); i++) {
+        if (strcmp(binary, provided[i]) == 0) {
+            char what[600];
+            snprintf(what, sizeof(what), "java/util/ServiceLoader for %s", binary);
+            spacebound_trap_unimplemented_jdk(what);
+        }
     }
-    size_t size = sizeof(directory) + strlen(binary);
-    char *path = malloc(size);
-    snprintf(path, size, "%s%s", directory, binary);
-    for (char *c = path + sizeof(directory) - 1; *c; c++) {
-        *c = *c == '/' ? '.' : *c;
-    }
-    if (find_resource(path, 0)) {
-        char what[600];
-        snprintf(what, sizeof(what), "java/util/ServiceLoader.iterator() for the providers in %s", path);
-        spacebound_trap_unimplemented_jdk(what);
-    }
-    free(path);
 }
 
 // ---------------------------------------------------------------------------
@@ -13232,12 +13222,36 @@ static int name_equals(void *name, const char *expect) {
     return memcmp(s->data, expect, (size_t)s->len) == 0;
 }
 
+// Without a name, for a constructor.
+static void throw_no_such_method(void *cls, void *name, void *types, int count) {
+    char *text = NULL;
+    size_t size = 0;
+    FILE *out = open_memstream(&text, &size);
+    if (!out) {
+        spacebound_throw_builtin("java/lang/NoSuchMethodException", NULL);
+        return;
+    }
+    string_t *owner = spacebound_class_get_name(cls);
+    string_t *method = name;
+    fprintf(out, "%.*s.", owner->len, owner->data);
+    fprintf(out, "%.*s(", method ? method->len : 6, method ? method->data : "<init>");
+    for (int i = 0; i < count; i++) {
+        void *type = objarray_get(types, i);
+        string_t *type_name = type ? spacebound_class_get_name(type) : NULL;
+        fprintf(out, "%s%.*s", i ? "," : "", type_name ? type_name->len : 4, type_name ? type_name->data : "null");
+    }
+    fprintf(out, ")");
+    fclose(out);
+    spacebound_throw_builtin("java/lang/NoSuchMethodException", text);
+    free(text);
+}
+
 void *spacebound_class_get_declared_method(void *classToken, void *name, void *paramTypes,
                                          int paramCount) {
     spacebound_class_t *declaring = (spacebound_class_t *)classToken;
     reflect_reg_t *reg = bundle_for(declaring);
     if (!reg) {
-        spacebound_throw_builtin("java/lang/NoSuchMethodException", NULL);
+        throw_no_such_method(classToken, name, paramTypes, paramCount);
         return NULL;
     }
     for (int i = 0; i < reg->bundle.nmethods; i++) {
@@ -13250,7 +13264,7 @@ void *spacebound_class_get_declared_method(void *classToken, void *name, void *p
         }
         return method_from_entry(declaring, e, i);
     }
-    spacebound_throw_builtin("java/lang/NoSuchMethodException", NULL);
+    throw_no_such_method(classToken, name, paramTypes, paramCount);
     return NULL;
 }
 
@@ -13258,7 +13272,7 @@ void *spacebound_class_get_declared_constructor(void *classToken, void *paramTyp
     spacebound_class_t *declaring = (spacebound_class_t *)classToken;
     reflect_reg_t *reg = bundle_for(declaring);
     if (!reg) {
-        spacebound_throw_builtin("java/lang/NoSuchMethodException", NULL);
+        throw_no_such_method(classToken, NULL, paramTypes, paramCount);
         return NULL;
     }
     for (int i = 0; i < reg->bundle.nctors; i++) {
@@ -13268,7 +13282,7 @@ void *spacebound_class_get_declared_constructor(void *classToken, void *paramTyp
         }
         return ctor_from_entry(declaring, e, i);
     }
-    spacebound_throw_builtin("java/lang/NoSuchMethodException", NULL);
+    throw_no_such_method(classToken, NULL, paramTypes, paramCount);
     return NULL;
 }
 
@@ -16487,7 +16501,7 @@ void *spacebound_class_get_method(void *classToken, void *name, void *paramTypes
             return method_from_entry(c, e, i);
         }
     }
-    spacebound_throw_builtin("java/lang/NoSuchMethodException", nameBuf);
+    throw_no_such_method(classToken, name, paramTypes, paramCount);
     return NULL;
 }
 
@@ -16533,7 +16547,7 @@ void *spacebound_class_get_constructor(void *classToken, void *paramTypes, int p
     spacebound_class_t *declaring = (spacebound_class_t *)classToken;
     reflect_reg_t *reg = bundle_for(declaring);
     if (!reg) {
-        spacebound_throw_builtin("java/lang/NoSuchMethodException", NULL);
+        throw_no_such_method(classToken, NULL, paramTypes, paramCount);
         return NULL;
     }
     for (int i = 0; i < reg->bundle.nctors; i++) {
@@ -16546,7 +16560,7 @@ void *spacebound_class_get_constructor(void *classToken, void *paramTypes, int p
         }
         return ctor_from_entry(declaring, e, i);
     }
-    spacebound_throw_builtin("java/lang/NoSuchMethodException", NULL);
+    throw_no_such_method(classToken, NULL, paramTypes, paramCount);
     return NULL;
 }
 
