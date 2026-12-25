@@ -1,8 +1,8 @@
-public class FwClassQueryCanonTrap {
+public class FwClassQueryCanonical {
     public static class Nested {}
 
     public static void main(String[] a) {
-        // Nested canonical names need InnerClasses data: loud, never silent.
+        // The canonical name of a nested class has a dot for each `$`.
         System.out.println(Nested.class.getCanonicalName());
     }
 }

@@ -119,6 +119,26 @@ public func computeReachability(
     /// class named `package-info`.
     var usesPackages = false
 
+    /// Whether the program reads annotations. `annotated` has the classes
+    /// whose annotations are still to be followed.
+    var readsAnnotations = false
+    var annotated: [String] = []
+
+    /// Keep the annotation types and the values of a class's annotations.
+    func noteAnnotations(of name: String) {
+        guard !isPlatformClassName(name), let classFile = hierarchy.classes[name] else { return }
+        let names = AnnotationReflection.names(in: classFile)
+        func present(_ names: Set<String>) -> [String] {
+            names.sorted().filter { ensureLoaded($0); return hierarchy.isLoaded($0) }
+        }
+        for type in present(names.types) { noteClass(type) }
+        for type in present(names.enums) { noteInitialized(type) }
+        for type in present(names.classes) {
+            noteClass(type)
+            keepConstructors(of: type)
+        }
+    }
+
     func notePackage(of name: String) {
         guard let slash = name.lastIndex(of: "/"), !name.hasSuffix("/package-info") else { return }
         noteClass(name[...slash] + "package-info")
@@ -129,6 +149,7 @@ public func computeReachability(
         if hierarchy.isLoaded(name) {
             if result.classes.insert(name).inserted {
                 if usesPackages { notePackage(of: name) }
+                if readsAnnotations { annotated.append(name) }
                 // Register for override matching, and keep the superinterface
                 // chain loaded. Codegen resolves NavigableMap.clear by walking
                 // SortedMap, SequencedMap, and Map. A missing middle class
@@ -351,6 +372,10 @@ public func computeReachability(
         if owner == "java/lang/Class", name == "getPackage", !usesPackages {
             usesPackages = true
             for name in result.classes { notePackage(of: name) }
+        }
+        if AnnotationReflection.reads(owner: owner, name: name), !readsAnnotations {
+            readsAnnotations = true
+            annotated = Array(result.classes)
         }
         if caller != nil, GenericReflection.reads(owner: owner, name: name), !result.readsGenerics {
             result.readsGenerics = true
@@ -592,10 +617,15 @@ public func computeReachability(
         noteInitialized(entry.className)
         enqueue(entry)
     }
-    while let next = queue.popLast() {
-        scan(next)
+    while true {
+        if let next = queue.popLast() {
+            scan(next)
+        } else if let next = annotated.popLast() {
+            noteAnnotations(of: next)
+        } else {
+            return result
+        }
     }
-    return result
 }
 
 /// Whether a static call initializes its owner. Admitted JDK initializers

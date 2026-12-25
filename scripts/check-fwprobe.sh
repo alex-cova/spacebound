@@ -3,7 +3,7 @@
 # DI-style injection, proxy-through-reflection, and annotation-driven
 # dispatch must match the JVM byte for byte; non-runtime annotations stay
 # invisible, missing annotation types throw TypeNotPresentException, and
-# unsupported member kinds throw loudly instead of miscompiling.
+# a class member that is not in the program throws when it is read.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -59,11 +59,12 @@ check annomissing FwAnnoMissing
 check classquery FwClassQuery
 check tpvars FwClassQueryTPVars
 check methodtp FwClassQueryMethodTP
+check canonical FwClassQueryCanonical
+check annoenum FwAnnoEnum
 
 # Class queries outside the closed-image metadata abort loudly at run time
 # instead of miscompiling (no JVM diff by design).
-for loud in "canontrap:FwClassQueryCanonTrap:java/lang/Class.getCanonicalName" \
-    "builtiniface:FwClassQueryBuiltinIface:java/lang/Class.getInterfaces"; do
+for loud in "builtiniface:FwClassQueryBuiltinIface:java/lang/Class.getInterfaces"; do
   name=${loud%%:*}
   rest=${loud#*:}
   main=${rest%%:*}
@@ -90,29 +91,8 @@ for loud in "canontrap:FwClassQueryCanonTrap:java/lang/Class.getCanonicalName" \
   if [ "$fail" = 0 ]; then echo "ok $name (loud trap)"; fi
 done
 
-# Enum members are out of the annotation subset: the query must throw
-# loudly at run time instead of miscompiling (no JVM diff by design).
-isolate annoenum FwAnnoEnum
-set +e
-"$SPACEBOUND" build -o "$NATIVE_OUT/annoenum" --main-class FwAnnoEnum --reflection=full \
-  --jdk "$JAVA_HOME" "$NATIVE_OUT/iso-annoenum" >"$NATIVE_OUT/annoenum.build.log" 2>&1
-code=$?
-set -e
-if [ "$code" != 0 ]; then
-  echo "FAIL annoenum: spacebound build failed"; tail -5 "$NATIVE_OUT/annoenum.build.log"; fail=1
-else
-  "$NATIVE_OUT/annoenum" >"$NATIVE_OUT/annoenum.sb.out" 2>&1 || {
-    echo "FAIL annoenum: native run failed"; fail=1
-  }
-  grep -q "are not supported" "$NATIVE_OUT/annoenum.sb.out" || {
-    echo "FAIL annoenum: loud throw missing"; cat "$NATIVE_OUT/annoenum.sb.out"; fail=1
-  }
-  if [ "$fail" = 0 ]; then echo "ok annoenum (loud throw)"; fi
-fi
-
 # A `Class` member naming a type outside the image throws
-# TypeNotPresentException at query time (the JVM degrades instead, so this
-# is a native-only assertion like the enum member above).
+# TypeNotPresentException when it is read.
 isolate missingmember FwAnnoMissingMember
 set +e
 "$SPACEBOUND" build -o "$NATIVE_OUT/missingmember" --main-class FwAnnoMissingMember --reflection=full \

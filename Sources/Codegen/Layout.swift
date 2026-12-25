@@ -694,8 +694,6 @@ public func isIntrinsic(owner: String, name: String, descriptor: String, isStati
         // Private JDK accessor; answers the same application loader as the
         // public getClassLoader hook.
         if name == "getClassLoader0", descriptor == "()Ljava/lang/ClassLoader;" { return true }
-        // No @Inherited split in the annotation subset: declared and
-        // effective queries share one implementation.
         if name == "getDeclaredAnnotation",
             descriptor == "(Ljava/lang/Class;)Ljava/lang/annotation/Annotation;" { return true }
         // No closed-image meaning (protection domains,
@@ -831,8 +829,6 @@ public func isIntrinsic(owner: String, name: String, descriptor: String, isStati
             break
         }
     }
-    // No @Inherited split in the annotation subset: declared and effective
-    // queries share one implementation.
     if !isStatic, owner == "java/lang/reflect/Method", name == "getDeclaredAnnotation",
         descriptor == "(Ljava/lang/Class;)Ljava/lang/annotation/Annotation;" {
         return true
@@ -841,8 +837,7 @@ public func isIntrinsic(owner: String, name: String, descriptor: String, isStati
     // compile and abort loudly naming the method.
     if !isStatic, owner == "java/lang/reflect/Method" {
         switch (name, descriptor) {
-        case ("getDefaultValue", "()Ljava/lang/Object;"),
-            ("toGenericString", "()Ljava/lang/String;"):
+        case ("toGenericString", "()Ljava/lang/String;"):
             return true
         default:
             break
@@ -908,8 +903,7 @@ public func isIntrinsic(owner: String, name: String, descriptor: String, isStati
         descriptor == "(Ljava/lang/ClassLoader;[Ljava/lang/Class;Ljava/lang/reflect/InvocationHandler;)Ljava/lang/Object;" {
         return true
     }
-    // Annotation queries (RUNTIME retention only). Without @Inherited there
-    // is no declared/all split; parameter and TYPE_USE annotations stay out.
+    // Annotation queries (RUNTIME retention only).
     if !isStatic,
         owner == "java/lang/Class" || owner == "java/lang/reflect/Method"
         || owner == "java/lang/reflect/Field" || owner == "java/lang/reflect/Constructor",

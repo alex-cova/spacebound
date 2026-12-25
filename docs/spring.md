@@ -82,6 +82,9 @@ Known limits:
 - `String.format` and `formatted` run the JDK's own `Formatter`, compiled on demand. Dates (`%t`) abort. Numbers are formatted for the locale constants of `java.util.Locale`, Spanish and Brazilian Portuguese; any other locale aborts. A build with `--no-default-jdk` still rejects both methods.
 - The JDK's own classes read generic signatures. A type that only a signature names is not in the program, and asking for it aborts. So does asking for the annotations of a type variable. `Class.toGenericString` and `Method.toGenericString` abort.
 - `Class.getEnclosingMethod` and `getEnclosingConstructor` need metadata of the method. `Class.getDeclaredClasses` aborts.
+- A framework makes the objects of a program by reflection, so it needs `--reflection=app` or `--reflection=full`. `app` keeps the classes that annotations name, but not one that only a text names, such as the class name in a properties file.
+- The value of `@Target` or `@Retention` can be read only if the program uses `ElementType` or `RetentionPolicy` itself. An annotation value that names a class outside the program throws `TypeNotPresentException` when it is read.
+- The classes of `org.w3c.dom`, `javax.xml.parsers` and `javax.naming` exist by name only.
 - `Constructor.getParameterAnnotations` of an enum or a local class can have a different length than on the JVM.
 - `getAnnotatedType` and `getAnnotatedReturnType` know the annotations on the whole type, not those on array elements or type arguments. A field or parameter whose class nothing else in the program uses throws `NoClassDefFoundError` when its type is asked for.
 - `Class.getRecordComponents` works, except for the annotations of a component. `Proxy.getProxyClass` aborts, because every proxy has the same class.

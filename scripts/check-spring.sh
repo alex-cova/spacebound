@@ -39,12 +39,12 @@ compare() { # name program
 
 # Builds a program once, then runs it as usual and while collecting garbage
 # constantly. The names ending in -reflection run only as usual.
-check() { # name main-class classes [build flags...]
+check() { # name main-class classes[:classes...] [build flags...]
   local name=$1 main=$2 classes=$3 want=0; shift 3
   local base="$NATIVE_OUT/$name"
   java -cp "$classes" "$main" >"$base.want.out" 2>"$base.want.err" || want=$?
   echo "$want" >"$base.want.status"
-  if ! "$SPACEBOUND" build -o "$base" --main-class "$main" --jdk "$JAVA_HOME" "$@" "$classes" \
+  if ! "$SPACEBOUND" build -o "$base" --main-class "$main" --jdk "$JAVA_HOME" "$@" ${classes//:/ } \
     >"$base.build.log" 2>&1; then
     echo "FAIL $name: spacebound build failed"; tail -20 "$base.build.log"; return
   fi
@@ -55,7 +55,7 @@ check() { # name main-class classes [build flags...]
   esac
 }
 
-MAINS="ReflectArrays ConcurrentMaps Locks PropertyEditors CollectionViews CauseChain References ExceptionMethods Locations Urls Formats Atomics ByteStreams FileStreams CharSequences ThreadLocals MethodReferences FilePaths FileOperations FileContents FileUrls BigIntegers SmallCollections NumberMethods Decimals Dates Values StaticFields Patterns Locales SystemState ClassLoading Modules InheritedEquals ConcurrentQueues Futures StreamPieces TextFormats InheritedConstants"
+MAINS="ReflectArrays ConcurrentMaps Locks PropertyEditors CollectionViews CauseChain References ExceptionMethods Locations Urls Formats Atomics ByteStreams FileStreams CharSequences ThreadLocals MethodReferences FilePaths FileOperations FileContents FileUrls BigIntegers SmallCollections NumberMethods Decimals Dates Values StaticFields Patterns Locales SystemState ClassLoading Modules InheritedEquals ConcurrentQueues Futures StreamPieces TextFormats InheritedConstants Annotations"
 CHECKS=()
 for main in $MAINS; do CHECKS+=("$main $main $OUT"); done
 CHECKS+=("MissingClasses MissingClasses $OUT --missing-classes=runtime")
@@ -70,6 +70,12 @@ javac --release 17 -d "$FIX/build/resources" "$FIX/src/Resources.java"
 cp -R "$FIX/resources/." "$FIX/build/resources"
 jar --create --file "$FIX/build/resources.jar" -C "$FIX/build/resources" .
 CHECKS+=("Resources Resources $FIX/build/resources" "Resources-jar Resources $FIX/build/resources.jar")
+# A framework in a jar that makes the program's objects by reflection.
+mkdir -p "$FIX/build/framework"
+javac --release 17 -d "$FIX/build/framework/lib" "$FIX"/framework/lib/wire/*.java
+javac --release 17 -cp "$FIX/build/framework/lib" -d "$FIX/build/framework/app" "$FIX"/framework/app/shop/*.java
+jar --create --file "$FIX/build/framework/lib.jar" -C "$FIX/build/framework/lib" .
+CHECKS+=("Framework shop.App $FIX/build/framework/app:$FIX/build/framework/lib.jar --reflection=app")
 # Full reflection compiles every class in the inputs, but not every method of
 # the JDK classes they use.
 for main in ConcurrentMaps CollectionViews BeanProperties Members TypeAnnotations GenericTypes; do

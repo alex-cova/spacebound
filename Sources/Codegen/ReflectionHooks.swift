@@ -46,6 +46,7 @@ func reflectionFunction(owner: String, name: String, descriptor: String) -> Stri
         return "spacebound_executable_generic_exception_types"
     case ("getGenericReturnType", "()Ljava/lang/reflect/Type;"):
         return "spacebound_method_generic_return_type"
+    case ("getDefaultValue", "()Ljava/lang/Object;"): return "spacebound_method_default_value"
     case ("getGenericType", "()Ljava/lang/reflect/Type;"): return "spacebound_field_generic_type"
     case ("getParameterAnnotations", "()[[Ljava/lang/annotation/Annotation;"):
         return "spacebound_executable_parameter_annotations"
@@ -96,12 +97,14 @@ func reflectionSupertypeFunction(name: String, descriptor: String) -> String? {
     case ("getDeclaringClass", "()Ljava/lang/Class;"): return "spacebound_member_declaring_class"
     case ("getModifiers", "()I"): return "spacebound_member_modifiers"
     case ("isSynthetic", "()Z"): return "spacebound_member_is_synthetic"
-    case ("getAnnotation", "(Ljava/lang/Class;)Ljava/lang/annotation/Annotation;"),
-        ("getDeclaredAnnotation", "(Ljava/lang/Class;)Ljava/lang/annotation/Annotation;"):
+    case ("getAnnotation", "(Ljava/lang/Class;)Ljava/lang/annotation/Annotation;"):
         return "spacebound_element_annotation"
-    case ("getAnnotations", "()[Ljava/lang/annotation/Annotation;"),
-        ("getDeclaredAnnotations", "()[Ljava/lang/annotation/Annotation;"):
+    case ("getDeclaredAnnotation", "(Ljava/lang/Class;)Ljava/lang/annotation/Annotation;"):
+        return "spacebound_element_declared_annotation"
+    case ("getAnnotations", "()[Ljava/lang/annotation/Annotation;"):
         return "spacebound_element_annotations"
+    case ("getDeclaredAnnotations", "()[Ljava/lang/annotation/Annotation;"):
+        return "spacebound_element_declared_annotations"
     case ("isAnnotationPresent", "(Ljava/lang/Class;)Z"): return "spacebound_element_has_annotation"
     default: return nil
     }
@@ -115,6 +118,8 @@ let reflectionSupertypeDeclarations = [
     "declare i32 @spacebound_member_is_synthetic(ptr)",
     "declare ptr @spacebound_element_annotation(ptr, ptr)",
     "declare ptr @spacebound_element_annotations(ptr)",
+    "declare ptr @spacebound_element_declared_annotation(ptr, ptr)",
+    "declare ptr @spacebound_element_declared_annotations(ptr)",
     "declare i32 @spacebound_element_has_annotation(ptr, ptr)",
 ]
 

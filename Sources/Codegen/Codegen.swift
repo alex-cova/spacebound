@@ -1097,6 +1097,8 @@ struct ModuleGen {
         emit("declare void @spacebound_reflect_register(ptr, ptr, i32, ptr, i32, ptr, i32, ptr, ptr, ptr, ptr, i32, ptr, ptr, i32)")
         emit("declare ptr @spacebound_class_get_annotation(ptr, ptr)")
         emit("declare ptr @spacebound_class_get_annotations(ptr)")
+        emit("declare ptr @spacebound_class_get_declared_annotation(ptr, ptr)")
+        emit("declare ptr @spacebound_class_get_declared_annotations(ptr)")
         emit("declare i32 @spacebound_class_is_annotation_present(ptr, ptr)")
         emit("declare ptr @spacebound_method_get_annotation(ptr, ptr)")
         emit("declare ptr @spacebound_method_get_annotations(ptr)")
@@ -8749,13 +8751,12 @@ struct MethodEmitter {
             emitPendingCheck(at: insn.offset)
             return
         }
-        // No @Inherited split: same query as getAnnotation.
         if insn.opcode != .invokestatic, owner == "java/lang/Class", name == "getDeclaredAnnotation",
             descriptor == "(Ljava/lang/Class;)Ljava/lang/annotation/Annotation;" {
             let tok = try popRefSlot(depth: &depth)
             let recv = try popReceiverNonNull(depth: &depth, offset: insn.offset)
             let r = fresh("%gda")
-            emit("  \(r) = call ptr @spacebound_class_get_annotation(ptr \(recv), ptr \(tok))")
+            emit("  \(r) = call ptr @spacebound_class_get_declared_annotation(ptr \(recv), ptr \(tok))")
             pushPtr(r, depth: &depth)
             emitPendingCheck(at: insn.offset)
             return
@@ -9181,7 +9182,6 @@ struct MethodEmitter {
             emitPendingCheck(at: insn.offset)
             return
         }
-        // No @Inherited split: same query as getAnnotation.
         if insn.opcode != .invokestatic, owner == "java/lang/reflect/Method",
             name == "getDeclaredAnnotation",
             descriptor == "(Ljava/lang/Class;)Ljava/lang/annotation/Annotation;" {
@@ -9208,15 +9208,14 @@ struct MethodEmitter {
             }
             let trapped: String?
             switch (name, descriptor) {
-            case ("getDefaultValue", "()Ljava/lang/Object;"),
-                ("toGenericString", "()Ljava/lang/String;"):
+            case ("toGenericString", "()Ljava/lang/String;"):
                 trapped = "java/lang/reflect/Method.\(name)"
             default:
                 trapped = nil
             }
             if let trapped {
                 switch descriptor {
-                case "()Ljava/lang/Object;", "()Ljava/lang/String;":
+                case "()Ljava/lang/String;":
                     _ = try popReceiverNonNull(depth: &depth, offset: insn.offset)
                 default:
                     throw fail("internal error: unhandled Method trap \(name)\(descriptor)")
@@ -9311,7 +9310,7 @@ struct MethodEmitter {
             return
         }
         // Annotation queries (RUNTIME retention only; anything else stays
-        // invisible). Without @Inherited there is no declared/all split.
+        // invisible).
         if insn.opcode != .invokestatic,
             (owner == "java/lang/Class" || owner == "java/lang/reflect/Method"
                 || owner == "java/lang/reflect/Constructor" || owner == "java/lang/reflect/Field"),
@@ -9340,7 +9339,9 @@ struct MethodEmitter {
         {
             let fn: String
             switch owner {
-            case "java/lang/Class": fn = "spacebound_class_get_annotations"
+            case "java/lang/Class":
+                fn = name == "getAnnotations"
+                    ? "spacebound_class_get_annotations" : "spacebound_class_get_declared_annotations"
             case "java/lang/reflect/Method": fn = "spacebound_method_get_annotations"
             case "java/lang/reflect/Constructor": fn = "spacebound_ctor_get_annotations"
             default: fn = "spacebound_field_get_annotations"
@@ -13769,6 +13770,17 @@ extension ModuleGen {
                     descriptor: descriptor, annotation: entry.annotation))
             }
         }
+        // A `D` row is a member of an annotation type, with its default value.
+        if classFile.accessFlags & 0x2000 != 0 {
+            for method in classFile.methods where method.name != "<clinit>" {
+                let value = try? annotationDefault(of: method, pool: classFile.pool, source: source)
+                rows.append(ReflectAnnoRow(
+                    target: UInt8(ascii: "D"), name: method.name, descriptor: method.descriptor,
+                    annotation: RuntimeAnnotation(
+                        type: classFile.thisClass,
+                        members: value.map { [AnnotationMember(name: method.name, value: $0)] } ?? [])))
+            }
+        }
         collect(classFile.attributes, target: UInt8(ascii: "C"), name: nil, descriptor: nil)
         for method in classFile.methods {
             collect(
@@ -13784,6 +13796,23 @@ extension ModuleGen {
             collectTypes(field.attributes, name: field.name, descriptor: field.descriptor)
         }
         return rows
+    }
+
+    /// A value as its tag and then `<number>;` for a primitive, and
+    /// `<length>;<bytes>` for each text it has.
+    private func annotationText(_ value: AnnotationValue) -> [UInt8] {
+        func text(_ string: String) -> [UInt8] { Array("\(string.utf8.count);".utf8) + Array(string.utf8) }
+        switch value {
+        case .primitive(let tag, let bits): return [tag] + Array("\(Int64(bitPattern: bits));".utf8)
+        case .string(let string): return [UInt8(ascii: "s")] + text(string)
+        case .className(let descriptor): return [UInt8(ascii: "c")] + text(descriptor)
+        case .enumConst(let type, let name): return [UInt8(ascii: "e")] + text(type) + text(name)
+        case .nested(let annotation):
+            return [UInt8(ascii: "@")] + text(annotation.type) + Array("\(annotation.members.count);".utf8)
+                + annotation.members.flatMap { text($0.name) + annotationText($0.value) }
+        case .array(let values):
+            return [UInt8(ascii: "[")] + Array("\(values.count);".utf8) + values.flatMap(annotationText)
+        }
     }
 
     private mutating func reflectAnnotationArrayLines(stem: String, rows: [ReflectAnnoRow]) -> [String] {
@@ -13813,10 +13842,12 @@ extension ModuleGen {
                     tag = UInt8(ascii: "e")
                     let (sl, slen) = stringConstant("\(type)|\(name)", prefix: ".rfa\(i)v\(j)")
                     sRef = "ptr \(constPtr(sl, slen))"
-                case .nested:
-                    tag = UInt8(ascii: "@")
-                case .array:
-                    tag = UInt8(ascii: "[")
+                case .nested, .array:
+                    // The runtime reads the text after the tag.
+                    let text = annotationText(member.value)
+                    tag = text[0]
+                    let (sl, slen) = stringConstant(Array(text.dropFirst()), prefix: ".rfa\(i)v\(j)")
+                    sRef = "ptr \(constPtr(sl, slen))"
                 }
                 memberEntries.append(
                     "%sb_reflect_anno_member_t { ptr \(constPtr(nameLabel, nameLen)), i8 \(tag), \(sRef), i64 \(ival) }"
