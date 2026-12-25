@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Phase-8 gate (needs javac and java on PATH; scripts/ci.sh runs it).
-# Object cache (--cache-dir), parallel Clang jobs (-j), and clean.
+# Object cache, parallel Clang jobs (-j), and clean.
 # 1. Sequential cold build populates the cache (all misses).
 # 2. Same build again: all hits, only the link runs Clang; the cached
 #    binary runs with JVM parity (proves cached objects are valid).
@@ -8,8 +8,9 @@
 #    the sequential run (proves -j8 == -j1 codegen), binary runs parity-clean.
 #    Final binaries are NOT byte-compared: Apple's linker stamps a random
 #    LC_UUID and the PID tmp path into the ad-hoc signature every link.
-# 4. clean wipes the cache; cleaning twice is fine; clean without a flag
-#    is a usage error.
+# 4. clean wipes the cache; cleaning twice is fine.
+# 5. Without flags: the default cache, a build with nothing to do, an output
+#    that something else changed, clean, and --no-cache.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -126,22 +127,40 @@ set -e
 [ "$code" = 0 ] || { echo "FAIL clean-again: exit $code"; fail=1; }
 grep -q "nothing to clean" "$NATIVE_OUT/clean2.log" || { echo "FAIL clean-again: wrong message"; fail=1; }
 if [ "$fail" = 0 ]; then echo "ok clean-again"; fi
-set +e
-"$SPACEBOUND" clean >"$NATIVE_OUT/clean3.log" 2>&1
-code=$?
-set -e
-[ "$code" = 2 ] || { echo "FAIL clean-noflag: exit $code, want 2"; fail=1; }
 
-# 5. No cache flags: plain build still works.
-set +e
-"$SPACEBOUND" build -o "$NATIVE_OUT/plain" --main-class Main "$OUT" >"$NATIVE_OUT/plain.log" 2>&1
-code=$?
-set -e
-[ "$code" = 0 ] || { echo "FAIL plain: exit $code"; cat "$NATIVE_OUT/plain.log"; fail=1; }
-set +e
-"$NATIVE_OUT/plain" >"$NATIVE_OUT/plain.sb.out" 2>/dev/null
-set -e
-cmp -s "$NATIVE_OUT/jvm.out" "$NATIVE_OUT/plain.sb.out" || { echo "FAIL plain: stdout differs"; fail=1; }
-if [ "$fail" = 0 ]; then echo "ok plain"; fi
+# 5. Without flags a build uses the default cache, which the variable moves.
+export SPACEBOUND_CACHE_DIR="$NATIVE_OUT/cacheD"
+rm -rf "$SPACEBOUND_CACHE_DIR" "$NATIVE_OUT/plain"
+plain() { # name check [build flags...]: build, compare with the JVM, and check the stats
+  local name=$1 check=$2 code=0; shift 2
+  "$SPACEBOUND" build -o "$NATIVE_OUT/plain" --main-class Main --stats-json "$NATIVE_OUT/$name.json" "$@" "$OUT" \
+    >"$NATIVE_OUT/$name.log" 2>&1 || code=$?
+  [ "$code" = 0 ] || { echo "FAIL $name: exit $code"; cat "$NATIVE_OUT/$name.log"; fail=1; return; }
+  "$NATIVE_OUT/plain" >"$NATIVE_OUT/$name.sb.out" 2>/dev/null || true
+  cmp -s "$NATIVE_OUT/jvm.out" "$NATIVE_OUT/$name.sb.out" || { echo "FAIL $name: stdout differs"; fail=1; }
+  if python3 - "$NATIVE_OUT/$name.json" "$OBJECTS" "$check" <<'EOF'
+import json, sys
+s = json.load(open(sys.argv[1]))
+want = int(sys.argv[2])
+hits, misses, clang = s["cache"]["hits"], s["cache"]["misses"], s["clang_invocations"]
+assert eval(sys.argv[3]), s
+EOF
+  then echo "ok $name"; else echo "FAIL $name: stats"; fail=1; fi
+}
+plain plain '(hits, misses, clang) == (0, want, want + 1)'
+[ -d "$SPACEBOUND_CACHE_DIR/objects" ] || { echo "FAIL plain: no default cache"; fail=1; }
+# Nothing changed: the build stops before it reads a class.
+plain up-to-date '(hits, misses, clang) == (want, 0, 0) and s["up_to_date"]'
+# Something else wrote to the output, so it is linked again.
+echo "not a program" >"$NATIVE_OUT/plain"
+plain overwritten '(hits, misses, clang) == (want, 0, 1) and "up_to_date" not in s'
+# A new file in the inputs that no class depends on: checked, but not linked.
+touch "$OUT/unused.txt"
+plain unrelated '(hits, misses, clang) == (want, 0, 0) and "up_to_date" not in s'
+rm "$OUT/unused.txt"
+"$SPACEBOUND" clean >"$NATIVE_OUT/clean3.log" 2>&1 || { echo "FAIL clean-default"; fail=1; }
+[ ! -e "$SPACEBOUND_CACHE_DIR" ] || { echo "FAIL clean-default: still there"; fail=1; }
+plain no-cache '(hits, misses, clang) == (0, want, want + 1)' --no-cache
+[ ! -e "$SPACEBOUND_CACHE_DIR" ] || { echo "FAIL no-cache: made a cache"; fail=1; }
 
 exit "$fail"

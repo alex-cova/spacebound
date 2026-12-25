@@ -5,6 +5,13 @@ import Testing
 
 @Suite("SHA-256")
 struct SHA256Tests {
+    @Test("Padding is right for every length around a block")
+    func lengths() {
+        // The digest of the digests of 0 to 199 bytes, from Python's hashlib.
+        let all = (0 ..< 200).map { SHA256.hex((0 ..< $0).map { UInt8($0) }) }.joined()
+        #expect(SHA256.hex(all) == "7a38a844c9e159de39f0862ee2e28569a8250831150a3fbf0a59c001129b2fb2")
+    }
+
     @Test("NIST vectors")
     func vectors() {
         // Cross-checked against OpenSSL via Python hashlib.
@@ -41,6 +48,69 @@ struct SHA256Tests {
 
 @Suite("Object cache")
 struct ObjectCacheTests {
+    private func withCache(_ body: (ObjectCache, URL) throws -> Void) throws {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("spacebound-cache-test-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        try body(try ObjectCache(dir: dir.appendingPathComponent("cache").path), dir)
+    }
+
+    private func store(_ bytes: [UInt8], key: String, in cache: ObjectCache, _ dir: URL) throws {
+        let source = dir.appendingPathComponent("source.o")
+        try? FileManager.default.removeItem(at: source)
+        try Data(bytes).write(to: source)
+        try cache.store(object: source, key: key)
+    }
+
+    @Test("Storing a key again replaces the object and leaves no other files")
+    func storeTwice() throws {
+        try withCache { cache, dir in
+            let key = cacheKey(parts: ["k"])
+            try store([1], key: key, in: cache, dir)
+            try store([2, 3], key: key, in: cache, dir)
+            // The same file twice: both are links to it.
+            try cache.store(object: dir.appendingPathComponent("source.o"), key: key)
+            let entry = cache.path(forKey: key)
+            #expect(try Data(contentsOf: entry) == Data([2, 3]))
+            #expect(
+                try FileManager.default.contentsOfDirectory(atPath: entry.deletingLastPathComponent().path)
+                    == [entry.lastPathComponent])
+        }
+    }
+
+    @Test("An empty object is a miss")
+    func emptyObject() throws {
+        try withCache { cache, dir in
+            let key = cacheKey(parts: ["k"])
+            try store([], key: key, in: cache, dir)
+            #expect(cache.lookup(key: key) == nil)
+        }
+    }
+
+    @Test("Pruning removes what was unused for longest, but nothing recent")
+    func prune() throws {
+        try withCache { cache, dir in
+            let keys = (0 ..< 4).map { cacheKey(parts: ["\($0)"]) }
+            let now = Date()
+            // 0 is the oldest; 3 was used a minute ago.
+            for (key, hours) in zip(keys, [40.0, 30, 20, 0]) {
+                try store(Array(repeating: 7, count: 100), key: key, in: cache, dir)
+                try FileManager.default.setAttributes(
+                    [.modificationDate: now.addingTimeInterval(-hours * 3600 - 60)],
+                    ofItemAtPath: cache.path(forKey: key).path)
+            }
+            func present() -> [Bool] { keys.map { cache.lookup(key: $0) != nil } }
+            cache.prune(limit: 400, now: now)
+            #expect(present() == [true, true, true, true])
+            // Using the oldest one makes it the newest.
+            try cache.fetch(key: keys[0], to: dir.appendingPathComponent("used.o"))
+            cache.prune(limit: 300, now: now)
+            #expect(present() == [true, false, false, true])
+            cache.prune(limit: 0, now: now)
+            #expect(present() == [true, false, false, true])
+        }
+    }
+
     @Test("Store, lookup, and fetch round-trip")
     func roundTrip() throws {
         let dir = FileManager.default.temporaryDirectory

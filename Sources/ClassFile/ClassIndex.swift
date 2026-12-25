@@ -57,20 +57,6 @@ extension ClassSource {
         return names.contains(name) ? names : nil
     }
 
-    public static func readBytes(location: ClassLocation) throws -> Data {
-        if location.entryPath.contains("!") {
-            return try readNestedBytes(jarPath: location.jarPath, entryPath: location.entryPath)
-        }
-        let archive = try Archive(url: URL(fileURLWithPath: location.jarPath), accessMode: .read)
-        guard let entry = archive[location.entryPath] else {
-            throw ClassSourceError.notFound(
-                "\(location.jarPath):\(location.entryPath)")
-        }
-        var data = Data()
-        _ = try archive.extract(entry, skipCRC32: false, consumer: { data.append($0) })
-        return data
-    }
-
     static func binaryName(fromEntryPath path: String) -> String {
         var p = path
         if p.hasPrefix("BOOT-INF/classes/") {
@@ -133,42 +119,56 @@ extension ClassSource {
             }
         }
     }
+}
 
-    /// Read a class nested inside one or more jars within `jarPath`.
-    static func readNestedBytes(jarPath: String, entryPath: String) throws -> Data {
-        let segments = entryPath.split(separator: "!", omittingEmptySubsequences: false)
-        guard let first = segments.first else {
-            throw ClassSourceError.notFound(entryPath)
+/// Reads classes from jars, and keeps those open: finding an entry in a zip
+/// file reads its whole directory, and a nested jar has to be unpacked first.
+/// Not safe to use from two threads.
+public final class JarReader {
+    private struct OpenJar {
+        let archive: Archive
+        let entries: [String: Entry]
+    }
+
+    /// By path, with `!` before the path of a nested jar.
+    private var jars: [String: OpenJar] = [:]
+
+    public init() {}
+
+    public func read(_ location: ClassLocation) throws -> Data {
+        guard let bang = location.entryPath.lastIndex(of: "!") else {
+            return try read(location.entryPath, inJar: location.jarPath, nested: [])
         }
-        let archive = try Archive(url: URL(fileURLWithPath: jarPath), accessMode: .read)
-        guard let jarEntry = archive[String(first)] else {
-            throw ClassSourceError.notFound("\(jarPath):\(first)")
-        }
-        if segments.count == 1 {
-            var data = Data()
-            _ = try archive.extract(jarEntry, skipCRC32: false, consumer: { data.append($0) })
-            return data
-        }
-        var nestedData = Data()
-        _ = try archive.extract(jarEntry, skipCRC32: false, consumer: { nestedData.append($0) })
-        var current = try Archive(data: nestedData, accessMode: .read)
-        var idx = 1
-        while idx < segments.count - 1 {
-            let seg = String(segments[idx])
-            guard let e = current[seg] else {
-                throw ClassSourceError.notFound("\(jarPath):\(entryPath)")
-            }
-            var nextData = Data()
-            _ = try current.extract(e, skipCRC32: false, consumer: { nextData.append($0) })
-            current = try Archive(data: nextData, accessMode: .read)
-            idx += 1
-        }
-        let classSeg = String(segments[idx])
-        guard let classEntry = current[classSeg] else {
-            throw ClassSourceError.notFound("\(jarPath):\(entryPath)")
+        let nested = location.entryPath[..<bang].split(separator: "!", omittingEmptySubsequences: false).map(String.init)
+        return try read(
+            String(location.entryPath[location.entryPath.index(after: bang)...]), inJar: location.jarPath, nested: nested)
+    }
+
+    private func read(_ path: String, inJar jarPath: String, nested: [String]) throws -> Data {
+        let jar = try open(jarPath, nested: nested)
+        guard let entry = jar.entries[path] else {
+            throw ClassSourceError.notFound((["\(jarPath):"] + nested.map { $0 + "!" } + [path]).joined())
         }
         var data = Data()
-        _ = try current.extract(classEntry, skipCRC32: false, consumer: { data.append($0) })
+        _ = try jar.archive.extract(entry, skipCRC32: false, consumer: { data.append($0) })
         return data
+    }
+
+    private func open(_ jarPath: String, nested: [String]) throws -> OpenJar {
+        let key = ([jarPath] + nested).joined(separator: "!")
+        if let jar = jars[key] { return jar }
+        let archive: Archive
+        if let last = nested.last {
+            archive = try Archive(
+                data: try read(last, inJar: jarPath, nested: nested.dropLast()), accessMode: .read)
+        } else {
+            archive = try Archive(url: URL(fileURLWithPath: jarPath), accessMode: .read)
+        }
+        // The first of two entries with one name counts, as in the index.
+        let jar = OpenJar(
+            archive: archive,
+            entries: Dictionary(archive.map { ($0.path, $0) }, uniquingKeysWith: { first, _ in first }))
+        jars[key] = jar
+        return jar
     }
 }

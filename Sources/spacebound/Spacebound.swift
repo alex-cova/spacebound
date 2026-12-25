@@ -24,6 +24,23 @@ struct ClangOption: ParsableArguments {
     var clang: String?
 }
 
+struct CacheOptions: ParsableArguments {
+    @Option(
+        name: .customLong("cache-dir"),
+        help: "Compilation cache directory (default: SPACEBOUND_CACHE_DIR, or spacebound in the user's cache directory).")
+    var cacheDir: String?
+    @Flag(name: .customLong("no-cache"), help: "Compile everything again, and keep nothing for the next build.")
+    var noCache: Bool = false
+
+    var directory: String? { cacheDirectory(explicit: cacheDir, disabled: noCache) }
+
+    func validate() throws {
+        if noCache, cacheDir != nil {
+            throw ValidationError("--no-cache and --cache-dir exclude each other")
+        }
+    }
+}
+
 struct OptimizationOption: ParsableArguments {
     @Option(
         name: [.customShort("O", allowingJoined: true), .customLong("opt-level")],
@@ -41,8 +58,6 @@ struct Build: ParsableCommand {
     var mainClass: String?
     @Option(name: .customLong("lib"), help: "Precompiled library metadata (.sbmeta). May repeat.")
     var libs: [String] = []
-    @Option(name: .customLong("cache-dir"), help: "Compilation cache directory.")
-    var cacheDir: String?
     @Option(name: .shortAndLong, help: "Maximum parallel Clang jobs.")
     var jobs: Int?
     @Flag(name: .shortAndLong, help: "Verbose progress.")
@@ -75,6 +90,7 @@ struct Build: ParsableCommand {
     @Argument(help: "JAR file(s) or class directorie(s) to compile.")
     var inputs: [String] = []
 
+    @OptionGroup var cacheOptions: CacheOptions
     @OptionGroup var optimizationOption: OptimizationOption
     @OptionGroup var clangOption: ClangOption
 
@@ -89,7 +105,7 @@ struct Build: ParsableCommand {
             output: output,
             mainClass: mainClass,
             libs: libs,
-            cacheDir: cacheDir,
+            cacheDir: cacheOptions.directory,
             jobs: jobs,
             clang: clangOption.clang,
             verbose: verbose,
@@ -164,8 +180,6 @@ struct Lib: ParsableCommand {
     var name: String?
     @Option(name: .customLong("lib"), help: "Precompiled library metadata (.sbmeta) this library builds against. May repeat, dependents first.")
     var libs: [String] = []
-    @Option(name: .customLong("cache-dir"), help: "Compilation cache directory.")
-    var cacheDir: String?
     @Option(name: .shortAndLong, help: "Maximum parallel Clang jobs.")
     var jobs: Int?
     @Flag(name: .shortAndLong, help: "Verbose progress.")
@@ -181,6 +195,7 @@ struct Lib: ParsableCommand {
     @Argument(help: "JAR file(s) or class directorie(s) to precompile.")
     var inputs: [String] = []
 
+    @OptionGroup var cacheOptions: CacheOptions
     @OptionGroup var optimizationOption: OptimizationOption
     @OptionGroup var clangOption: ClangOption
 
@@ -200,7 +215,7 @@ struct Lib: ParsableCommand {
         try runLib(LibRequest(
             name: name,
             libs: libs,
-            cacheDir: cacheDir,
+            cacheDir: cacheOptions.directory,
             jobs: jobs,
             clang: clangOption.clang,
             verbose: verbose,
@@ -256,15 +271,12 @@ struct JdkInventory: ParsableCommand {
 struct Clean: ParsableCommand {
     static let configuration = CommandConfiguration(abstract: "Remove cached compilation artifacts.")
 
-    @Option(name: .customLong("cache-dir"), help: "Compilation cache directory to remove.")
+    @Option(name: .customLong("cache-dir"), help: "Compilation cache directory to remove (default: the one builds use).")
     var cacheDir: String?
 
     func run() throws {
-        guard let cacheDir else {
-            throw ValidationError("need --cache-dir (nothing to clean without a cache directory)")
-        }
-        if FileManager.default.fileExists(atPath: cacheDir) {
-            try FileManager.default.removeItem(atPath: cacheDir)
+        let cacheDir = cacheDir ?? defaultCacheDirectory()
+        if try cleanCache(cacheDir) {
             print("spacebound: cleaned \(cacheDir)")
         } else {
             print("spacebound: nothing to clean at \(cacheDir)")

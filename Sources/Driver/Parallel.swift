@@ -1,46 +1,69 @@
-import Dispatch
 import Foundation
 
-/// Run `work` over `items` with at most `width` in flight, collecting
-/// results in input order. Batches run sequentially and results append in
-/// index order, so output and the first reported error are deterministic;
-/// a failure stops later batches from starting (in-flight work in the
-/// failing batch still finishes, into the temp dir only).
-private final class ParallelBox<R: Sendable>: @unchecked Sendable {
-    var values: [Result<R, Error>?]
-    init(_ n: Int) { values = Array(repeating: nil, count: n) }
-}
+private final class ParallelState<R: Sendable>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var next = 0
+    private var failed = false
+    private var results: [Result<R, Error>?]
 
-func parallelMap<T: Sendable, R: Sendable>(
-    items: [T], width: Int, work: @Sendable @escaping (T) throws -> R
-) throws -> [R] {
-    let step = max(1, width)
-    let box = ParallelBox<R>(items.count)
-    let lock = NSLock()
-    var out: [R] = []
-    out.reserveCapacity(items.count)
-    for base in stride(from: 0, to: items.count, by: step) {
-        let end = min(base + step, items.count)
-        DispatchQueue.concurrentPerform(iterations: end - base) { k in
-            let i = base + k
-            let result: Result<R, Error>
-            do {
-                result = .success(try work(items[i]))
-            } catch {
-                result = .failure(error)
-            }
-            lock.withLock { box.values[i] = result }
+    init(_ count: Int) { results = Array(repeating: nil, count: count) }
+
+    /// The next item to work on, or nil when none are left or one failed.
+    func take() -> Int? {
+        lock.withLock {
+            guard !failed, next < results.count else { return nil }
+            defer { next += 1 }
+            return next
         }
-        for i in base ..< end {
-            switch box.values[i] {
-            case .success(let value):
-                out.append(value)
-            case .failure(let error):
-                throw error
-            case nil:
-                fatalError("parallelMap: missing result for item \(i)")
+    }
+
+    func finish(_ index: Int, _ result: Result<R, Error>) {
+        lock.withLock {
+            results[index] = result
+            if case .failure = result { failed = true }
+        }
+    }
+
+    func collect() throws -> [R] {
+        try lock.withLock {
+            // Items start in order, so everything before a failed one ran.
+            try results.map { result in
+                guard let result else { fatalError("parallelMap: an item before the first failure did not run") }
+                return try result.get()
             }
         }
     }
-    return out
+}
+
+/// Run `work` over `items` with at most `width` in flight, collecting
+/// results in input order. A free worker takes the next item, so a slow one
+/// does not hold up the rest. Output and the reported error (the one of the
+/// first item that fails) are deterministic; after a failure no new items
+/// start, and those in flight finish.
+func parallelMap<T: Sendable, R: Sendable>(
+    items: [T], width: Int, work: @Sendable @escaping (T) throws -> R
+) throws -> [R] {
+    let workers = min(max(1, width), items.count)
+    if workers <= 1 { return try items.map(work) }
+    let state = ParallelState<R>(items.count)
+    let done = DispatchGroup()
+    for _ in 0 ..< workers {
+        done.enter()
+        let thread = Thread {
+            while let index = state.take() {
+                // Darwin's Foundation leaves temporary objects to the pool.
+                #if canImport(ObjectiveC)
+                autoreleasepool { state.finish(index, Result { try work(items[index]) }) }
+                #else
+                state.finish(index, Result { try work(items[index]) })
+                #endif
+            }
+            done.leave()
+        }
+        // Code generation needs more than the 512 KB of a secondary thread.
+        thread.stackSize = 16 << 20
+        thread.start()
+    }
+    done.wait()
+    return try state.collect()
 }

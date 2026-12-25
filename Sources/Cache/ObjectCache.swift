@@ -1,18 +1,28 @@
 import Foundation
 
+#if canImport(Darwin)
+import Darwin
+#elseif canImport(Glibc)
+import Glibc
+#endif
+
 /// Content-addressed store for compiled objects. Keys embed every input
 /// that affects the object (module text or source, target triple, Clang
 /// version, Spacebound version and runtime ABI), so a hit is always valid and
-/// no index or eviction is needed: `spacebound clean` wipes the directory.
+/// no index is needed. `prune` keeps the size bounded, and `spacebound clean`
+/// wipes the directory.
+///
+/// Objects go in and out as hard links where the file system allows it, so
+/// nothing may write to a stored or fetched object in place.
 public struct ObjectCache: Sendable {
     public let dir: URL
+    private let objects: String
 
     public init(dir: String) throws {
         let root = URL(fileURLWithPath: dir)
+        objects = root.path + "/objects"
         do {
-            try FileManager.default.createDirectory(
-                at: root.appendingPathComponent("objects"),
-                withIntermediateDirectories: true)
+            try FileManager.default.createDirectory(atPath: objects, withIntermediateDirectories: true)
         } catch {
             throw CacheError.io("cannot create cache dir \(dir): \(error)")
         }
@@ -21,47 +31,86 @@ public struct ObjectCache: Sendable {
 
     /// Two-level fan-out keeps directory listings small.
     public func path(forKey key: String) -> URL {
-        dir.appendingPathComponent("objects")
-            .appendingPathComponent(String(key.prefix(2)))
-            .appendingPathComponent(String(key.dropFirst(2)) + ".o")
+        URL(fileURLWithPath: "\(objects)/\(key.prefix(2))/\(key.dropFirst(2)).o")
     }
 
+    /// An empty file is what a crash of the machine can leave of an entry.
     public func lookup(key: String) -> URL? {
         let url = path(forKey: key)
-        return FileManager.default.fileExists(atPath: url.path) ? url : nil
+        var info = stat()
+        return stat(url.path, &info) == 0 && info.st_size > 0 ? url : nil
     }
 
     /// Atomically publish `object` under `key` (same content races safely:
     /// keys determine content, so last-writer-wins is exact).
     public func store(object: URL, key: String) throws {
-        let dst = path(forKey: key)
+        let target = path(forKey: key)
+        let parent = target.deletingLastPathComponent()
+        let temporary = parent.appendingPathComponent("tmp-\(UUID().uuidString).o")
         do {
-            try FileManager.default.createDirectory(
-                at: dst.deletingLastPathComponent(), withIntermediateDirectories: true)
-            let tmp = dst.deletingLastPathComponent()
-                .appendingPathComponent("tmp-\(UUID().uuidString).o")
-            try FileManager.default.copyItem(at: object, to: tmp)
-            if FileManager.default.fileExists(atPath: dst.path) {
-                try FileManager.default.removeItem(at: dst)
+            try FileManager.default.createDirectory(at: parent, withIntermediateDirectories: true)
+            try linkOrCopy(object, to: temporary)
+            // Replaces an entry that another build just stored.
+            guard rename(temporary.path, target.path) == 0 else {
+                throw CacheError.io(String(cString: strerror(errno)))
             }
-            try FileManager.default.moveItem(at: tmp, to: dst)
+            // If both are links to one file, `rename` leaves them alone.
+            unlink(temporary.path)
         } catch {
+            unlink(temporary.path)
             throw CacheError.io("cannot store \(key): \(error)")
         }
     }
 
-    /// Copy a cached object to `dst` (overwriting a stale temp file).
+    /// Put a cached object at `dst` (overwriting a stale temp file).
     public func fetch(key: String, to dst: URL) throws {
         guard let src = lookup(key: key) else {
             throw CacheError.io("cache miss for \(key)")
         }
         do {
-            if FileManager.default.fileExists(atPath: dst.path) {
-                try FileManager.default.removeItem(at: dst)
-            }
-            try FileManager.default.copyItem(at: src, to: dst)
+            unlink(dst.path)
+            try linkOrCopy(src, to: dst)
         } catch {
             throw CacheError.io("cannot fetch \(key): \(error)")
+        }
+        // `prune` removes what was not used for the longest time.
+        utimes(src.path, nil)
+    }
+
+    private func linkOrCopy(_ source: URL, to target: URL) throws {
+        if link(source.path, target.path) != 0 {
+            try FileManager.default.copyItem(at: source, to: target)
+        }
+    }
+
+    /// Remove the entries that were not used for the longest time if the
+    /// cache is larger than `limit` bytes, and what builds recorded about
+    /// outputs a month ago. Entries of the last hour stay, because a build
+    /// may be using them.
+    public func prune(limit: Int = 5 << 30, now: Date = Date()) {
+        let keys: Set<URLResourceKey> = [.isRegularFileKey, .fileSizeKey, .contentModificationDateKey]
+        func files(in directory: String) -> [(url: URL, size: Int, used: Date)] {
+            let all = FileManager.default.enumerator(
+                at: dir.appendingPathComponent(directory), includingPropertiesForKeys: Array(keys))
+            return (all?.compactMap { $0 as? URL } ?? []).compactMap { url in
+                guard let values = try? url.resourceValues(forKeys: keys), values.isRegularFile == true,
+                    let size = values.fileSize, let used = values.contentModificationDate
+                else { return nil }
+                return (url, size, used)
+            }
+        }
+        for record in files(in: "links") + files(in: "builds")
+        where now.timeIntervalSince(record.used) > 30 * 24 * 3600 {
+            try? FileManager.default.removeItem(at: record.url)
+        }
+        let entries = files(in: "objects")
+        var size = entries.reduce(0) { $0 + $1.size }
+        guard size > limit else { return }
+        // Some room, so that the next build does not have to do this again.
+        for entry in entries.sorted(by: { $0.used < $1.used }) {
+            if size <= limit / 5 * 4 || now.timeIntervalSince(entry.used) < 3600 { break }
+            try? FileManager.default.removeItem(at: entry.url)
+            size -= entry.size
         }
     }
 }
@@ -69,7 +118,13 @@ public struct ObjectCache: Sendable {
 /// Length-prefixed key over the ordered parts: no ambiguity from
 /// concatenation, no dependence on part contents.
 public func cacheKey(parts: [String]) -> String {
-    SHA256.hex(parts.map { "\($0.count):\($0)" }.joined(separator: "\n"))
+    var digest = SHA256.Digest()
+    for part in parts {
+        digest.update("\(part.utf8.count):")
+        digest.update(part)
+        digest.update("\n")
+    }
+    return digest.finalize()
 }
 
 public enum CacheError: Error, Sendable, CustomStringConvertible {

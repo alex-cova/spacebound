@@ -16,28 +16,29 @@ import Analysis
 // allows in these positions, so this cannot happen.
 
 public func mangleComponent(_ s: String) -> String {
-    var out = ""
-    out.reserveCapacity(s.count)
+    // Bytes, because this makes most of the names in a module.
+    var out: [UInt8] = []
+    out.reserveCapacity(s.utf8.count + 16)
+    func escape(_ letter: Unicode.Scalar) {
+        out.append(UInt8(ascii: "_"))
+        out.append(UInt8(ascii: letter))
+    }
     for scalar in s.unicodeScalars {
         switch scalar {
-        case "_": out += "_u"
-        case "/": out += "_s"
-        case "$": out += "_d"
-        case "<": out += "_l"
-        case ">": out += "_g"
-        case "(": out += "_p"
-        case ")": out += "_q"
-        case "[": out += "_a"
-        case ";": out += "_e"
-        default:
-            if scalar.isASCII && (scalar.properties.isAlphabetic || scalar.value >= 48 && scalar.value <= 57) {
-                out.append(Character(scalar))
-            } else {
-                out += String(format: "_x%x", scalar.value)
-            }
+        case "a" ... "z", "A" ... "Z", "0" ... "9": out.append(UInt8(ascii: scalar))
+        case "_": escape("u")
+        case "/": escape("s")
+        case "$": escape("d")
+        case "<": escape("l")
+        case ">": escape("g")
+        case "(": escape("p")
+        case ")": escape("q")
+        case "[": escape("a")
+        case ";": escape("e")
+        default: out += "_x\(String(scalar.value, radix: 16))".utf8
         }
     }
-    return out
+    return String(decoding: out, as: UTF8.self)
 }
 
 /// `sb_<class>_<method>_<descriptor>`.
@@ -85,20 +86,18 @@ func llvmEscape(_ s: String) -> String {
 }
 
 func llvmEscape(_ bytes: [UInt8]) -> String {
-    var out = ""
+    let digits = Array("0123456789ABCDEF".utf8)
+    var out: [UInt8] = []
+    out.reserveCapacity(bytes.count + 16)
     for byte in bytes {
         switch byte {
         case 0x20 ..< 0x7F where byte != 0x22 && byte != 0x5C:
-            out.append(Character(UnicodeScalar(byte)))
-        case 0x22:
-            out += "\\22"
-        case 0x5C:
-            out += "\\5C"
+            out.append(byte)
         default:
-            out += String(format: "\\%02X", byte)
+            out += [0x5C, digits[Int(byte >> 4)], digits[Int(byte & 15)]]
         }
     }
-    return out
+    return String(decoding: out, as: UTF8.self)
 }
 
 /// Boxing call for a loaded field value of descriptor kind, or nil

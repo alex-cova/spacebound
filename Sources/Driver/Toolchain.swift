@@ -63,10 +63,12 @@ public func probeBuildToolchain(explicitClangPath: String?) throws -> ToolchainR
 
 private func probeToolchain(explicitClangPath: String?, requireTriple: Bool) throws -> ToolchainReport {
     let clang = try Clang.resolve(explicitPath: explicitClangPath)
-    let swiftPath = findOnPath("swift")
+    // Only `spacebound version` shows it, and asking takes time in every build.
     let swiftVersion =
-        swiftPath.flatMap { try? captureOutput($0, ["--version"]).firstLine }
-        ?? "unknown (swift not on PATH)"
+        requireTriple
+        ? "unknown (not asked)"
+        : findOnPath("swift").flatMap { try? captureOutput($0, ["--version"]).firstLine }
+            ?? "unknown (swift not on PATH)"
     let clangVersion =
         (try? captureOutput(clang.path, ["--version"]).firstLine)
         ?? "unknown (clang --version failed)"

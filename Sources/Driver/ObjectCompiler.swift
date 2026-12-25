@@ -36,24 +36,26 @@ struct ObjectCompiler: Sendable {
     /// came from the cache.
     func compile(language: Language, key: [String], args: [String], output: URL) throws -> Bool {
         let digest = digest(language: language, key: key)
-        if let cache {
-            if cache.lookup(key: digest) != nil {
-                do {
-                    try cache.fetch(key: digest, to: output)
-                    return true
-                } catch {
-                    // Lost race or unreadable entry: fall through and rebuild.
-                }
-            }
-        }
-        try runClang(clang, args: optimizationFlags(for: language) + args)
-        if let cache {
-            do {
-                try cache.store(object: output, key: digest)
-            } catch {
-                fputs("spacebound: warning: cache store failed: \(error)\n", stderr)
-            }
-        }
+        if fetch(digest: digest, output: output) { return true }
+        try build(language: language, digest: digest, args: args, output: output)
         return false
+    }
+
+    /// Get an object from the cache, if it is there.
+    func fetch(digest: String, output: URL) -> Bool {
+        // A failure is a lost race or an unreadable entry: compile instead.
+        guard let cache, cache.lookup(key: digest) != nil else { return false }
+        return (try? cache.fetch(key: digest, to: output)) != nil
+    }
+
+    /// Run Clang, and keep the object in the cache.
+    func build(language: Language, digest: String, args: [String], output: URL) throws {
+        try runClang(clang, args: optimizationFlags(for: language) + args)
+        guard let cache else { return }
+        do {
+            try cache.store(object: output, key: digest)
+        } catch {
+            fputs("spacebound: warning: cache store failed: \(error)\n", stderr)
+        }
     }
 }

@@ -5,6 +5,7 @@ import Foundation
 public final class LazyClassCatalog: @unchecked Sendable {
     private let index: ClassIndex
     private let lock = NSLock()
+    private let reader = JarReader()
     private var cache: [String: ClassFile] = [:]
     private var loadOrder: [String] = []
 
@@ -39,7 +40,7 @@ public final class LazyClassCatalog: @unchecked Sendable {
         guard let location = index.locations[name] else {
             return nil
         }
-        let data = try ClassSource.readBytes(location: location)
+        let data = try lock.withLock { try reader.read(location) }
         let parsed = try ClassFile.parse(data, source: location.displayName)
         if parsed.minorVersion == 65535 || !acceptedMajorVersions.contains(parsed.majorVersion) {
             throw ClassFileError(

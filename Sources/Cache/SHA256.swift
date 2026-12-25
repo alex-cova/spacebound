@@ -22,31 +22,39 @@ public enum SHA256 {
         0x510E527F, 0x9B05688C, 0x1F83D9AB, 0x5BE0CD19,
     ]
 
-    private static func compressBlock(_ block: [UInt8], state: inout [UInt32]) {
-        precondition(block.count == 64)
-        var w = [UInt32](repeating: 0, count: 64)
-        for i in 0 ..< 16 {
-            let j = i * 4
-            w[i] = (UInt32(block[j]) << 24) | (UInt32(block[j + 1]) << 16)
-                | (UInt32(block[j + 2]) << 8) | UInt32(block[j + 3])
+    /// Hash whole blocks. Raw buffers keep this fast in a debug build of the
+    /// compiler too: a build hashes hundreds of megabytes of LLVM IR.
+    private static func compress(
+        blocks: UnsafeRawBufferPointer, state: UnsafeMutablePointer<UInt32>
+    ) {
+        k.withUnsafeBufferPointer { k in
+            withUnsafeTemporaryAllocation(of: UInt32.self, capacity: 64) { w in
+                var base = 0
+                while base + 64 <= blocks.count {
+                    for i in 0 ..< 16 {
+                        w[i] = UInt32(bigEndian: blocks.loadUnaligned(fromByteOffset: base + i * 4, as: UInt32.self))
+                    }
+                    for i in 16 ..< 64 {
+                        let s0 = rotateRight(w[i - 15], 7) ^ rotateRight(w[i - 15], 18) ^ (w[i - 15] >> 3)
+                        let s1 = rotateRight(w[i - 2], 17) ^ rotateRight(w[i - 2], 19) ^ (w[i - 2] >> 10)
+                        w[i] = w[i - 16] &+ s0 &+ w[i - 7] &+ s1
+                    }
+                    var (a, b, c, d) = (state[0], state[1], state[2], state[3])
+                    var (e, f, g, h) = (state[4], state[5], state[6], state[7])
+                    for i in 0 ..< 64 {
+                        let s1 = rotateRight(e, 6) ^ rotateRight(e, 11) ^ rotateRight(e, 25)
+                        let ch = (e & f) ^ (~e & g)
+                        let t1 = h &+ s1 &+ ch &+ k[i] &+ w[i]
+                        let s0 = rotateRight(a, 2) ^ rotateRight(a, 13) ^ rotateRight(a, 22)
+                        let maj = (a & b) ^ (a & c) ^ (b & c)
+                        h = g; g = f; f = e; e = d &+ t1; d = c; c = b; b = a; a = t1 &+ s0 &+ maj
+                    }
+                    state[0] &+= a; state[1] &+= b; state[2] &+= c; state[3] &+= d
+                    state[4] &+= e; state[5] &+= f; state[6] &+= g; state[7] &+= h
+                    base += 64
+                }
+            }
         }
-        for i in 16 ..< 64 {
-            let s0 = rotateRight(w[i - 15], 7) ^ rotateRight(w[i - 15], 18) ^ (w[i - 15] >> 3)
-            let s1 = rotateRight(w[i - 2], 17) ^ rotateRight(w[i - 2], 19) ^ (w[i - 2] >> 10)
-            w[i] = w[i - 16] &+ s0 &+ w[i - 7] &+ s1
-        }
-        var (a, b, c, d, e, f, g, hh) = (state[0], state[1], state[2], state[3], state[4], state[5], state[6], state[7])
-        for i in 0 ..< 64 {
-            let s1 = rotateRight(e, 6) ^ rotateRight(e, 11) ^ rotateRight(e, 25)
-            let ch = (e & f) ^ (~e & g)
-            let t1 = hh &+ s1 &+ ch &+ k[i] &+ w[i]
-            let s0 = rotateRight(a, 2) ^ rotateRight(a, 13) ^ rotateRight(a, 22)
-            let maj = (a & b) ^ (a & c) ^ (b & c)
-            let t2 = s0 &+ maj
-            hh = g; g = f; f = e; e = d &+ t1; d = c; c = b; b = a; a = t1 &+ t2
-        }
-        state[0] = state[0] &+ a; state[1] = state[1] &+ b; state[2] = state[2] &+ c; state[3] = state[3] &+ d
-        state[4] = state[4] &+ e; state[5] = state[5] &+ f; state[6] = state[6] &+ g; state[7] = state[7] &+ hh
     }
 
     /// Incremental SHA-256 for large payloads without holding the full message.
@@ -60,35 +68,53 @@ public enum SHA256 {
         }
 
         public mutating func update(_ bytes: [UInt8]) {
-            totalBytes += UInt64(bytes.count)
-            buffer.append(contentsOf: bytes)
-            while buffer.count >= 64 {
-                let block = Array(buffer.prefix(64))
-                buffer.removeFirst(64)
-                SHA256.compressBlock(block, state: &state)
-            }
+            bytes.withUnsafeBytes { update($0) }
         }
 
         public mutating func update(_ string: String) {
-            update(Array(string.utf8))
+            var string = string
+            string.withUTF8 { update(UnsafeRawBufferPointer($0)) }
+        }
+
+        public mutating func update(_ bytes: UnsafeRawBufferPointer) {
+            totalBytes += UInt64(bytes.count)
+            var rest = bytes[...]
+            if !buffer.isEmpty {
+                let taken = min(64 - buffer.count, rest.count)
+                buffer.append(contentsOf: rest.prefix(taken))
+                rest = rest.dropFirst(taken)
+                guard buffer.count == 64 else { return }
+                compress(buffer)
+                buffer.removeAll(keepingCapacity: true)
+            }
+            let whole = rest.count & ~63
+            if whole > 0 {
+                state.withUnsafeMutableBufferPointer {
+                    SHA256.compress(
+                        blocks: UnsafeRawBufferPointer(rebasing: rest.prefix(whole)), state: $0.baseAddress!)
+                }
+            }
+            buffer.append(contentsOf: rest.dropFirst(whole))
+        }
+
+        private mutating func compress(_ blocks: [UInt8]) {
+            blocks.withUnsafeBytes { bytes in
+                state.withUnsafeMutableBufferPointer { SHA256.compress(blocks: bytes, state: $0.baseAddress!) }
+            }
         }
 
         public func finalize() -> String {
-            var state = state
-            var buffer = buffer
-            let bitLength = totalBytes * 8
-            buffer.append(0x80)
-            while buffer.count % 64 != 56 {
-                buffer.append(0)
-            }
+            var copy = self
+            var padding = [UInt8](repeating: 0, count: (buffer.count < 56 ? 56 : 120) - buffer.count)
+            padding[0] = 0x80
             for i in (0 ..< 8).reversed() {
-                buffer.append(UInt8((bitLength >> (i * 8)) & 0xFF))
+                padding.append(UInt8((totalBytes &* 8) >> (i * 8) & 0xFF))
             }
-            for chunk in stride(from: 0, to: buffer.count, by: 64) {
-                let block = Array(buffer[chunk ..< chunk + 64])
-                SHA256.compressBlock(block, state: &state)
-            }
-            return state.map { String(format: "%08x", $0) }.joined()
+            copy.compress(buffer + padding)
+            return copy.state.map { word in
+                let text = String(word, radix: 16)
+                return String(repeating: "0", count: 8 - text.count) + text
+            }.joined()
         }
     }
 
