@@ -46,6 +46,44 @@ struct VtableSlotsTests {
     }
 }
 
+@Suite("Shared vtable numbers")
+struct SharedVtableNumberTests {
+    private func numbers(_ files: [ClassFile]) -> [String: Int] {
+        let classes = Dictionary(uniqueKeysWithValues: files.map { ($0.thisClass, $0) })
+        return sharedVtableNumbers(slots: vtableSlots(classes: classes), hierarchy: ClassHierarchy(classes: classes))
+    }
+
+    @Test("Unrelated classes use the same numbers")
+    func unrelated() {
+        let numbers = numbers([meta("A", methods: ["a", "b"]), meta("B", methods: ["c", "d"])])
+        #expect(Set(numbers.values) == [0, 1])
+        #expect(numbers["a\n()I"] != numbers["b\n()I"])
+        #expect(numbers["c\n()I"] != numbers["d\n()I"])
+    }
+
+    @Test("Methods of one object differ, wherever they are declared")
+    func inherited() {
+        let interface = syntheticClassFile(from: LibClassMeta(
+            name: "I", superClass: "java/lang/Object", interfaces: [], accessFlags: 0x0601, fields: [],
+            methods: [LibMember(name: "i", descriptor: "()I", accessFlags: 0x0401)]))
+        let child = syntheticClassFile(from: LibClassMeta(
+            name: "Child", superClass: "Base", interfaces: ["I"], accessFlags: 0x0021, fields: [],
+            methods: [LibMember(name: "own", descriptor: "()I", accessFlags: 0x0001)]))
+        let numbers = numbers([interface, meta("Base", methods: ["base"]), child])
+        #expect(Set(numbers.values).count == 3)
+    }
+
+    @Test("What the runtime looks up on any object has a number of its own")
+    func universal() {
+        let numbers = numbers([
+            meta("A", methods: ["hashCode"]), meta("B", methods: ["b"]), meta("C", methods: ["c"]),
+        ])
+        #expect(numbers["hashCode\n()I"] == 0)
+        #expect(numbers["b\n()I"] == 1)
+        #expect(numbers["c\n()I"] == 1)
+    }
+}
+
 @Suite("Concrete vtable slots")
 struct ConcreteSlotTests {
     @Test("A concrete library class does not provide an inherited abstract method")

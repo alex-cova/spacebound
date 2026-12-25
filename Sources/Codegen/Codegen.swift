@@ -122,12 +122,14 @@ public struct CodegenContext: Sendable {
     public let hierarchy: ClassHierarchy
     public let clinits: Set<String>
     public let targetTriple: String
-    /// Global vtable numbering: sorted (name, descriptor) of every
-    /// non-static, non-private instance method in loaded code.
+    /// The sorted (name, descriptor) of every non-static, non-private
+    /// instance method in loaded code.
     public let vtableSlots: [(name: String, descriptor: String)]
     /// `name\ndescriptor` → slot. Built once so virtual calls do not scan
     /// the slot table linearly (a full JDK probe would otherwise be quadratic).
     let vtableIndex: [String: Int]
+    /// Whether signatures that no class has both of share a number.
+    let sharesVtableNumbers: Bool
     /// Classes implemented by precompiled archives. Direct calls to their
     /// methods resolve to archive symbols; their bodies are never compiled
     /// here, so `code == nil` is expected, not missing.
@@ -163,6 +165,7 @@ public struct CodegenContext: Sendable {
     public init(
         hierarchy: ClassHierarchy, clinits: Set<String>, targetTriple: String,
         vtableSlots: [(name: String, descriptor: String)] = [],
+        sharedVtableNumbers: [String: Int]? = nil,
         libs: Set<String> = [],
         deadInvokes: Set<DeadInvoke> = [],
         enumClasses: Set<String> = [],
@@ -184,18 +187,23 @@ public struct CodegenContext: Sendable {
         self.assertionsAsDisabled = assertionsAsDisabled
         self.admittedClasses = admittedClasses
         self.isReflected = isReflected
-        var index: [String: Int] = [:]
-        index.reserveCapacity(vtableSlots.count)
-        for (i, slot) in vtableSlots.enumerated() {
-            index["\(slot.name)\n\(slot.descriptor)"] = i
+        sharesVtableNumbers = sharedVtableNumbers != nil
+        if let sharedVtableNumbers {
+            self.vtableIndex = sharedVtableNumbers
+        } else {
+            var index: [String: Int] = [:]
+            index.reserveCapacity(vtableSlots.count)
+            for (i, slot) in vtableSlots.enumerated() {
+                index["\(slot.name)\n\(slot.descriptor)"] = i
+            }
+            self.vtableIndex = index
         }
-        self.vtableIndex = index
         self.libs = libs
         self.deadInvokes = deadInvokes
     }
 }
 
-func vtableIndex(of name: String, descriptor: String, in context: CodegenContext) -> Int? {
+public func vtableIndex(of name: String, descriptor: String, in context: CodegenContext) -> Int? {
     context.vtableIndex["\(name)\n\(descriptor)"]
 }
 
@@ -1486,21 +1494,15 @@ struct ModuleGen {
     /// Class metadata global, vtable, and super references.
     mutating func emitMetaGlobals(fieldGlobals: inout [String: String]) {
         let cls = classFile.thisClass
-        // Vtable entries: most-specific implementation per global slot.
-        var entries: [String] = []
-        for (name, descriptor) in context.vtableSlots {
-            if let impl = vtableImpl(name: name, descriptor: descriptor) {
-                entries.append("ptr \(impl)")
-            } else if let def = throwableDefault(
-                of: cls, name: name, descriptor: descriptor, hierarchy: context.hierarchy)
-            {
-                entries.append("ptr @\(def)")
-            } else if let def = vtableDefault(name: name, descriptor: descriptor) {
-                // Runtime defaults are declared once in every module already.
-                entries.append("ptr \(mangledReference(to: def))")
-            } else {
-                entries.append("ptr @spacebound_trap_abstract")
-            }
+        let context = context
+        // Vtable entries: most-specific implementation per signature.
+        let entries = context.vtableEntries(
+            signatures: dispatchedSignatures(of: cls, hierarchy: context.hierarchy)
+        ) { name, descriptor in
+            if let impl = vtableImpl(name: name, descriptor: descriptor) { return impl }
+            // Runtime defaults are declared once in every module already.
+            return (throwableDefault(of: cls, name: name, descriptor: descriptor, hierarchy: context.hierarchy)
+                ?? vtableDefault(name: name, descriptor: descriptor)).map(mangledReference(to:))
         }
         emit("@\(mangleVtable(className: cls)) = constant [\(entries.count) x ptr] [\(entries.joined(separator: ", "))]")
         // Class name constant.
@@ -1682,21 +1684,16 @@ struct ModuleGen {
                 emit(declare)
             }
         }
+        let context = context
         for lam in lambdas {
             let vtable = mangleVtable(className: lam.className)
-            var entries: [String] = []
-            for (name, descriptor) in context.vtableSlots {
-                if name == lam.samName && descriptor == lam.samDescriptor {
-                    entries.append("ptr @\(lam.trampoline)")
-                } else if let impl = lambdaDefaultImpl(
-                    interfaceName: lam.interfaceName, name: name, descriptor: descriptor)
-                {
-                    entries.append("ptr \(impl)")
-                } else if let def = vtableDefault(name: name, descriptor: descriptor) {
-                    entries.append("ptr @\(def)")
-                } else {
-                    entries.append("ptr @spacebound_trap_abstract")
-                }
+            let entries = context.vtableEntries(
+                signatures: [(lam.samName, lam.samDescriptor)]
+                    + dispatchedSignatures(of: lam.interfaceName, hierarchy: context.hierarchy)
+            ) { name, descriptor in
+                if name == lam.samName && descriptor == lam.samDescriptor { return "@\(lam.trampoline)" }
+                return lambdaDefaultImpl(interfaceName: lam.interfaceName, name: name, descriptor: descriptor)
+                    ?? vtableDefault(name: name, descriptor: descriptor).map(mangledReference(to:))
             }
             let vtableRef: String
             if entries.isEmpty {

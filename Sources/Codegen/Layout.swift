@@ -1946,11 +1946,6 @@ public func vtableSlots(
     return out + fresh + sams
 }
 
-/// Index of a signature in the global numbering, if present.
-public func vtableSlot(of name: String, descriptor: String, in slots: [(name: String, descriptor: String)]) -> Int? {
-    slots.firstIndex { $0.name == name && $0.descriptor == descriptor }
-}
-
 /// Mangled name of the runtime default for an unimplemented slot, if any.
 public func vtableDefault(name: String, descriptor: String) -> String? {
     if name == "toString", descriptor == "()Ljava/lang/String;" {

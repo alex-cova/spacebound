@@ -618,6 +618,8 @@ private func buildExecutable(_ request: BuildRequest) throws {
     let codegenContext = CodegenContext(
         hierarchy: hierarchy, clinits: clinits, targetTriple: report.targetTriple,
         vtableSlots: slots,
+        sharedVtableNumbers: jdkCatalog != nil && universe.libNames.isEmpty
+            ? sharedVtableNumbers(slots: slots, hierarchy: hierarchy) : nil,
         libs: universe.libNames, deadInvokes: reachability.deadInvokes,
         enumClasses: enumClassNames(classes: universe.all),
         compiledMethods: compiledMethods,
@@ -814,7 +816,7 @@ private func buildExecutable(_ request: BuildRequest) throws {
     let launcherSource = launcherSource(
         mainMangled: mainMangled,
         mainGuard: initGuardClass(for: mainBinaryName, context: codegenContext).map(mangleGuard),
-        slots: slots, generics: reachability.readsGenerics, resources: resources)
+        context: codegenContext, generics: reachability.readsGenerics, resources: resources)
     do {
         try launcherSource.write(to: launcherC, atomically: true, encoding: .utf8)
         try resources.data.write(to: resourceFile)
@@ -1042,11 +1044,11 @@ private struct ResourceImage {
 }
 
 private func launcherSource(
-    mainMangled: String, mainGuard: String?, slots: [(name: String, descriptor: String)], generics: Bool,
+    mainMangled: String, mainGuard: String?, context: CodegenContext, generics: Bool,
     resources: ResourceImage
 ) -> String {
     func slot(_ name: String, _ descriptor: String) -> Int {
-        slots.firstIndex { $0.name == name && $0.descriptor == descriptor } ?? -1
+        vtableIndex(of: name, descriptor: descriptor, in: context) ?? -1
     }
     var lines = [
         "#include \"spacebound_runtime.h\"",
