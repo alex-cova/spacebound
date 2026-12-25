@@ -35,6 +35,9 @@ func runtimeFunction(owner: String, name: String, descriptor: String, isStatic: 
         return "spacebound_file_encoding"
     case ("java/util/Properties", "getFormattedTimestamp", "()Ljava/lang/String;", true):
         return "spacebound_formatted_timestamp"
+    case ("java/util/zip/CRC32", "update", "(II)I", true): return "spacebound_crc32_byte"
+    case ("java/lang/Long", "parseLong", "(Ljava/lang/CharSequence;III)J", true):
+        return "spacebound_long_parse_range"
     case ("java/lang/Byte", "compare", "(BB)I", true): return "spacebound_byte_compare"
     case ("java/lang/Double", "toHexString", "(D)Ljava/lang/String;", true):
         return "spacebound_double_to_hex"
@@ -54,12 +57,6 @@ func runtimeFunction(owner: String, name: String, descriptor: String, isStatic: 
         return "spacebound_system_property_or"
     case ("java/lang/Integer", "parseInt", "(Ljava/lang/CharSequence;III)I", true):
         return "spacebound_integer_parse_range"
-    case ("java/util/Locale", "equals", "(Ljava/lang/Object;)Z", false): return "spacebound_locale_equals"
-    case ("java/util/regex/Matcher", "find", "(I)Z", false): return "spacebound_matcher_find_from"
-    case ("java/util/regex/Matcher", "start", "(I)I", false): return "spacebound_matcher_group_start"
-    case ("java/util/regex/Matcher", "end", "(I)I", false): return "spacebound_matcher_group_end"
-    case ("java/util/regex/Matcher", "group", "(I)Ljava/lang/String;", false):
-        return "spacebound_matcher_group_text"
     case ("java/util/Formatter", "getZero", "(Ljava/util/Locale;)C", true):
         return "spacebound_locale_zero_digit"
     case ("java/util/Formatter", "getDecimalSeparator", "(Ljava/util/Locale;)C", true):
@@ -67,7 +64,14 @@ func runtimeFunction(owner: String, name: String, descriptor: String, isStatic: 
     case ("java/util/Formatter", "getGroupingSeparator", "(Ljava/util/Locale;)C", true):
         return "spacebound_locale_grouping_separator"
     default:
-        if let function = fileSystemFunction(owner: owner, name: name, descriptor: descriptor) { return function }
+        if let function = textFunction(owner: owner, name: name, descriptor: descriptor, isStatic: isStatic) {
+            return function
+        }
+        if let function = fileSystemFunction(owner: owner, name: name, descriptor: descriptor)
+            ?? timeFunction(owner: owner, name: name)
+            ?? systemFunction(owner: owner, name: name, descriptor: descriptor)
+            ?? loaderFunction(owner: owner, name: name, descriptor: descriptor)
+        { return function }
         guard !isStatic else { return byteArrayFunction(owner: owner, name: name) }
         return reflectionFunction(owner: owner, name: name, descriptor: descriptor)
             ?? atomicFunction(owner: owner, name: name, descriptor: descriptor)
@@ -117,7 +121,7 @@ func fixedAnswer(owner: String, name: String) -> Int? {
     case ("jdk/internal/misc/ScopedMemoryAccess", "getScopedMemoryAccess"): return 0
     // Loads handler classes by name, from packages a property lists.
     case ("java/net/URL", "lookupViaProperty"): return 0
-    default: return fileSystemAnswer(owner: owner, name: name)
+    default: return fileSystemAnswer(owner: owner, name: name) ?? loaderAnswer(owner: owner, name: name)
     }
 }
 
@@ -130,6 +134,11 @@ func isUnimplementedCall(caller: String, owner: String, name: String, descriptor
     case ("java/net/URL", "openConnection"):
         return descriptor != "()Ljava/net/URLConnection;"
     case ("java/lang/reflect/Executable", "toGenericString"): return true
+    case _ where isUnimplementedTimeCall(owner: owner, name: name): return true
+    case _ where isNameOnlyClass(owner):
+        return !isIgnoredObject(caller: caller, name: owner)
+    case (classLoader, _): return isUnimplementedLoaderCall(caller: caller, owner: owner, name: name)
+    case ("java/util/Locale", "getAvailableLocales"): return true
     // Only between a char buffer and a view of a byte buffer.
     case (scopedMemoryAccess, "copySwapMemory"): return true
     case _ where isUnimplementedFileSystemCall(owner: owner, name: name): return true
@@ -153,7 +162,10 @@ func isUnimplementedClass(caller: String, name: String) -> Bool {
     if caller == "java/math/BigInteger" || caller == "java/math/BitSieve" {
         return ["java/util/Random", "java/util/concurrent/ThreadLocalRandom"].contains(name)
     }
-    if isUnimplementedFileSystemClass(caller: caller, name: name) { return true }
+    if isUnimplementedFileSystemClass(caller: caller, name: name)
+        || isUnimplementedTimeClass(caller: caller, name: name)
+        || isUnimplementedLoaderClass(caller: caller, name: name)
+    { return true }
     if caller.hasPrefix("java/io/") {
         // There is no security manager to ask, and `System.out` cannot be
         // wrapped.
@@ -234,6 +246,7 @@ extension MethodEmitter {
             if parsed.returns == nil { depth -= 1 }
             return
         }
+        if name == "javaHome" { try emitJDKDataFile(offset: offset) }
         let replacement = callerFunction(caller: classFile.thisClass, owner: owner, name: name)
         guard
             let function = replacement
@@ -272,7 +285,7 @@ extension MethodEmitter {
             }
             arguments.insert("ptr \(argument)", at: 0)
         }
-        if function == "spacebound_cleaner_clean", let slot = vtableIndex(of: "run", descriptor: "()V", in: context) {
+        if ["spacebound_cleaner_clean", "spacebound_runtime_add_hook"].contains(function), let slot = vtableIndex(of: "run", descriptor: "()V", in: context) {
             emit("  store i32 \(slot), ptr @spacebound_slot_run")
         }
         let returns = llvmReturn(parsed.returns)

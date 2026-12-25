@@ -23,6 +23,7 @@ func streamFunction(owner: String, name: String, descriptor: String) -> String? 
     case (scopedMemoryAccess, "putByte", _): return "spacebound_memory_put_byte"
     case (javaLangAccess, "getEnumConstantsShared", _): return "spacebound_access_enum_constants"
     case ("java/lang/Class", "getEnumConstants", _): return "spacebound_enum_constants"
+    case (javaLangAccess, "fastUUID", _): return "spacebound_uuid_text"
     case (javaLangAccess, "decodeASCII", _): return "spacebound_decode_ascii"
     case (javaLangAccess, "encodeASCII", _): return "spacebound_encode_ascii"
     case (javaLangAccess, "inflateBytesToChars", _): return "spacebound_inflate_bytes"
@@ -74,7 +75,7 @@ func ignoresReceiver(owner: String) -> Bool {
     [
         javaLangAccess, scopedMemoryAccess, "jdk/internal/misc/Unsafe",
         fileDescriptorAccess, "java/lang/ref/Cleaner",
-        javaNioAccess,
+        javaNioAccess, perfCounter,
     ].contains(owner)
 }
 
@@ -90,8 +91,9 @@ func isStreamNoOp(owner: String, name: String) -> Bool {
     switch (owner, name) {
     case ("java/io/FileInputStream", "initIDs"), ("java/io/FileOutputStream", "initIDs"),
         ("java/io/FileDescriptor", "initIDs"),
+        ("java/util/zip/ZipUtils", "loadLibrary"),
         ("java/io/FileCleanable", "register"), ("java/io/FileCleanable", "unregister"),
-        ("jdk/internal/misc/Blocker", "end"),
+        ("jdk/internal/misc/Blocker", "end"), (classLoader, "registerNatives"),
         ("java/lang/ThreadLocal", "dumpStackIfVirtualThread"):
         return true
     default: return isFileSystemNoOp(owner: owner, name: name)
@@ -123,6 +125,7 @@ extension MethodEmitter {
         case "(Ljava/lang/StringBuilder;)V", "(Ljava/lang/StringBuffer;)V":
             function = "spacebound_string_new_from_builder"
         case "([B)V": function = "spacebound_string_decode"
+        case "([BIII)V": function = "spacebound_string_from_latin1"
         case "([BII)V": function = "spacebound_string_decode_range"
         case "([BLjava/lang/String;)V": function = "spacebound_string_decode_named"
         case "([BIILjava/lang/String;)V": function = "spacebound_string_decode_range_named"

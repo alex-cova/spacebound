@@ -25,6 +25,10 @@ The jars are not in the repository. The counts below used `spring-core`, `spring
 | Streams, charsets, `ThreadLocal`, method references | 197 |
 | `java.io.File`, `java.nio.file`, file URLs, `EnumSet`, `EnumMap`, `BigInteger`, `Number` | 166 |
 | `BigDecimal` | 150 |
+| Dates, time zones, currencies, `UUID`, `Base64`, locales, regular expressions | 135 |
+| `System.exit`, shutdown hooks, `System.getProperties`, `System.getenv` | 122 |
+| Class loaders, modules | 94 |
+| `URLClassLoader`, classes that are only named | 74 |
 
 The [v9 contract](beta-subset-v9.md) says 681. That probe was never committed, so the numbers are close but not comparable. The count is also not a distance: code behind an unsupported call is not reached, so a fix can reveal new errors. Loading the property editors alone raised the count by 31, because Spring's file and URL editors became reachable.
 
@@ -56,7 +60,14 @@ Known limits:
 - A direct `ByteBuffer` that the program allocates is never freed, and it has no views as another type, such as `asIntBuffer`.
 - `BigInteger` works, except for random numbers and prime numbers, which abort. `parallelMultiply` aborts for numbers large enough to be split.
 - `Object.clone` copies objects of compiled classes. It aborts for objects that the runtime implements in C.
-- `Duration` and `Instant` are in the image where `java.nio.file` needs them; `Instant.toString` aborts.
+- `Date`, `Calendar`, `TimeZone` and `Currency` are the JDK's own classes. The image holds the JDK's files with the rules of time zones and currencies when it uses them. `Instant.toString`, `DateFormat`, and the Buddhist and Japanese calendars abort. Names of time zones exist for the locales `en`, `en_US` and `en_MX`; other locales abort. Changes to the table of currencies in a file or property are not read.
+- `Locale` has no scripts, extensions or list of available locales, and `forLanguageTag` aborts for a tag with a script, variant or extension.
+- `Pattern` aborts for `CANON_EQ`.
+- `java.home` is a fixed text, because there may be no JDK where the program runs.
+- `main` returning ends the program, also when another thread still runs.
+- A `ClassLoader` that the program defines asks its parent, and `Class.forName` asks the loader it gets. Defining a class from bytes aborts, and so do the methods for packages, assertion status and native libraries, and creating a `URLClassLoader`.
+- Class loaders and `Class.getResource` find no resources. Looking for a file that is in the inputs, a `.class` file or a package aborts and names it; any other name gives null, as on the JVM. The image holds the names of the files next to the classes when the program looks for resources.
+- `Class.getModule` gives the module of the JDK a class is in, or the unnamed module of the program. `isExported` and `isOpen` answer for code outside the JDK. Module layers, descriptors and packages are build errors.
 - `String.format` and `formatted` run the JDK's own `Formatter`, compiled on demand. Dates (`%t`) abort. Numbers are formatted for the locale constants of `java.util.Locale`, Spanish and Brazilian Portuguese; any other locale aborts. A build with `--no-default-jdk` still rejects both methods.
 - `getGenericParameterTypes`, `getGenericReturnType` and `Field.getGenericType` answer for members without a generic signature, and abort for the rest. `Constructor.getParameterAnnotations` of an enum or a local class can have a different length than on the JVM.
 - `AtomicInteger`, `AtomicLong` and `AtomicReference` have no methods that take a function, such as `updateAndGet`.
@@ -69,14 +80,13 @@ Known limits:
 
 ## What is left
 
-The 150 errors by the feature they name:
+The 74 errors by the feature they name:
 
 | Group | Errors | Mostly |
 |---|---|---|
-| Class loading, modules | 44 | `ClassLoader`, `ProtectionDomain` |
-| Concurrency | 35 | `CompletableFuture`, `VarHandle` |
-| Dates, locales, regular expressions | 25 | `Currency`, `Date`, `TimeZone`, `Pattern` |
+| Concurrency | 29 | `CompletableFuture`, `VarHandle` |
 | Lambdas, streams | 14 | `StreamSupport`, `Stream.toArray` |
-| Files, network | 10 | `JarURLConnection`, `HttpURLConnection`, `JarFile` |
-| Reflection | 10 | `Proxy`, `RecordComponent` |
-| Other | 12 | `Runtime`, `MessageFormat`, repackaged Objenesis classes compiled for Java 8, which the build does not accept |
+| Modules, method handles | 10 | `ModuleFinder`, `ModuleLayer`, `MethodHandle` |
+| Reflection | 8 | `Proxy`, `RecordComponent` |
+| Files, network | 6 | `HttpURLConnection`, `JarFile` |
+| Other | 7 | `MessageFormat`, `DecimalFormat`, repackaged Objenesis classes compiled for Java 8, which the build does not accept |

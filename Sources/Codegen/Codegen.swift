@@ -157,6 +157,8 @@ public struct CodegenContext: Sendable {
     public let fullReflection: Bool
     /// Classes nothing provides, when the build lowers them to run-time errors.
     public let missingClasses: MissingClasses
+    /// Contents of the `jdkDataFiles` that classes of this build read, by path.
+    public let jdkData: [String: [UInt8]]
 
     public init(
         hierarchy: ClassHierarchy, clinits: Set<String>, targetTriple: String,
@@ -168,8 +170,10 @@ public struct CodegenContext: Sendable {
         assertionsAsDisabled: Set<String> = [],
         admittedClasses: Set<String> = [],
         fullReflection: Bool = false,
-        missingClasses: MissingClasses = .none
+        missingClasses: MissingClasses = .none,
+        jdkData: [String: [UInt8]] = [:]
     ) {
+        self.jdkData = jdkData
         self.missingClasses = missingClasses
         self.hierarchy = hierarchy
         self.clinits = clinits
@@ -460,7 +464,7 @@ public func generateMetadataModule(_ classFile: ClassFile, context: CodegenConte
     return try gen.runMetadataOnly()
 }
 
-private struct ModuleGen {
+struct ModuleGen {
     let classFile: ClassFile
     let methods: [(method: MethodInfo, analysis: MethodAnalysis)]
     let context: CodegenContext
@@ -544,6 +548,7 @@ private struct ModuleGen {
         let emittedSet = Set(emitted)
         bodies.append(contentsOf: emitReflectInvoke(emittedBodies: emittedSet))
         bodies.append(contentsOf: emitReflectConstruct(emittedBodies: emittedSet))
+        defineRemainingStatics(fieldGlobals: &fieldGlobals)
         emitMetaGlobals(fieldGlobals: &fieldGlobals)
         // Declares shadowed by a same-module define are redundant;
         // LLVM tolerates them, but skipping keeps modules clean.
@@ -611,6 +616,7 @@ private struct ModuleGen {
         emit("")
         emitRuntimeDeclares()
         var fieldGlobals: [String: String] = [:]
+        defineRemainingStatics(fieldGlobals: &fieldGlobals)
         emitMetaGlobals(fieldGlobals: &fieldGlobals)
         var metaStringStaticInits: [(global: String, value: [UInt8])] = []
         // The guard lives in no other module for a metadata-only class, so
@@ -1268,6 +1274,7 @@ private struct ModuleGen {
         emit("declare ptr @spacebound_atomic_long_new()")
         emit("declare ptr @spacebound_atomic_ref_new()")
         emit("declare ptr @spacebound_secure_random_new()")
+        emit("declare ptr @spacebound_locale_new()")
         emit("declare ptr @spacebound_string_buffer_new()")
         emit("declare ptr @spacebound_server_socket_new()")
         emit("declare ptr @spacebound_socket_new()")
@@ -1339,6 +1346,7 @@ private struct ModuleGen {
         emit("@spacebound_Map_class = external global %spacebound_class_t")
         emit("@spacebound_LoggingLevel_class = external global %spacebound_class_t")
         emit("@spacebound_Locale_class = external global %spacebound_class_t")
+        emit("@spacebound_Pattern_class = external global %spacebound_class_t")
         emit("@spacebound_Method_class = external global %spacebound_class_t")
         emit("@spacebound_Field_class = external global %spacebound_class_t")
         emit("@spacebound_Constructor_class = external global %spacebound_class_t")
@@ -1441,6 +1449,9 @@ private struct ModuleGen {
         emit("@spacebound_gc_stop = external global i32")
         emit("declare void @spacebound_gc_poll()")
         emit("declare void @spacebound_gc_register_statics(ptr, i32)")
+        if classFile.thisClass == classLoader {
+            emit("declare void @spacebound_adopt_loaders(ptr, i64, i64, i64, i64, i32)")
+        }
         emit("")
     }
 
@@ -1553,7 +1564,8 @@ private struct ModuleGen {
     /// to a default. Returns an IR value reference.
     mutating func vtableImpl(name: String, descriptor: String) -> String? {
         var current: String? = classFile.thisClass
-        while let cls = current {
+        // The runtime has the methods of `Object`.
+        while let cls = current, cls != "java/lang/Object" {
             guard let superFile = context.hierarchy.classes[cls] else { break }
             if let method = superFile.methods.first(where: {
                 $0.name == name && $0.descriptor == descriptor
@@ -1888,6 +1900,7 @@ private struct ModuleGen {
                 "  call void @spacebound_enum_bind_constant(ptr @\(meta), ptr \(constPtr(entry.label, entry.len)), i32 \(entry.ord), ptr @\(entry.global))"
             )
         }
+        emitLoaderAdoption(meta: meta)
         for initEntry in stringStaticInits {
             let (label, length) = stringConstant(initEntry.value, prefix: ".strinit")
             emit("  %s\(initEntry.global) = call ptr @spacebound_new_string(ptr \(constPtr(label, length)), i32 \(length - 1))")
@@ -2564,6 +2577,10 @@ struct MethodEmitter {
                 pushPtr(s)
             case .class(let nameIndex):
                 let name = try utf8(at: nameIndex)
+                if isUnusedLiteral(caller: classFile.thisClass, name: name) {
+                    pushPtr("null")
+                    break
+                }
                 if isUnimplementedClass(caller: classFile.thisClass, name: name) {
                     emitUnimplementedJDKTrap(name, depth: &depth, offset: insn.offset)
                     break
@@ -4728,7 +4745,7 @@ struct MethodEmitter {
             return
         }
         // Intrinsics first (JDK methods with runtime implementations).
-        let hookOwner = isStatic ? owner : runtimeOwner(
+        let hookOwner = isStatic ? loaderOwner(owner: owner, name: name) : runtimeOwner(
             owner: owner, name: name, descriptor: descriptor, isSpecial: insn.opcode == .invokespecial,
             hierarchy: context.hierarchy)
         // The runtime knows strings and builders. When the image has another
@@ -4739,6 +4756,25 @@ struct MethodEmitter {
         {
             try emitVirtualCall(
                 insn: insn, owner: owner, name: name, descriptor: descriptor, parsed: parsed, depth: &depth)
+            return
+        }
+        if isPrivilegedAction(owner: owner, name: name, descriptor: descriptor) {
+            let run = "()Ljava/lang/Object;"
+            try emitVirtualCall(
+                insn: insn, owner: "java/security/PrivilegedAction", name: "run", descriptor: run,
+                parsed: try parseMethodDescriptor(run), depth: &depth)
+            return
+        }
+        if isSystemMap(owner: owner, name: name, descriptor: descriptor) {
+            try emitSystemMap(isEnvironment: name == "getenv", depth: &depth, offset: insn.offset)
+            return
+        }
+        if name == "<init>", isIgnoredObject(caller: classFile.thisClass, name: owner) {
+            for _ in 0...parsed.parameters.count { _ = try popSlot(depth: &depth) }
+            return
+        }
+        if let made = madeObject(caller: classFile.thisClass, owner: owner, name: name) {
+            try emitMadeObject(made, parsed: parsed, isStatic: isStatic, depth: &depth, offset: insn.offset)
             return
         }
         if callerFunction(caller: classFile.thisClass, owner: owner, name: name) != nil {
@@ -6201,6 +6237,8 @@ struct MethodEmitter {
             return "@spacebound_LoggingLevel_class"
         case "java/util/Locale":
             return "@spacebound_Locale_class"
+        case "java/util/regex/Pattern":
+            return "@spacebound_Pattern_class"
         case "java/lang/Integer":
             return "@spacebound_Integer_class"
         case "java/lang/Long":
@@ -6266,6 +6304,7 @@ struct MethodEmitter {
         case "java/util/concurrent/atomic/AtomicReference": return "spacebound_atomic_ref_new"
         case stringBufferClass: return "spacebound_string_buffer_new"
         case "java/security/SecureRandom": return "spacebound_secure_random_new"
+        case localeOwner: return "spacebound_locale_new"
         case "java/net/ServerSocket": return "spacebound_server_socket_new"
         case "java/net/Socket": return "spacebound_socket_new"
         case "java/net/InetSocketAddress": return "spacebound_inet_socket_address_new"
@@ -6313,6 +6352,17 @@ struct MethodEmitter {
             declares.insert("declare ptr @spacebound_header_date_new()")
             emit("  \(date) = call ptr @spacebound_header_date_new()")
             pushPtr(date, depth: &depth)
+            return
+        }
+        if isIgnoredObject(caller: classFile.thisClass, name: name) {
+            pushPtr("null", depth: &depth)
+            return
+        }
+        if name == "java/lang/Module" {
+            let module = fresh("%o")
+            declares.insert("declare ptr @spacebound_module_new()")
+            emit("  \(module) = call ptr @spacebound_module_new()")
+            pushPtr(module, depth: &depth)
             return
         }
         if let stub = runtimeStubNew(name: name) {
@@ -8604,7 +8654,7 @@ struct MethodEmitter {
             emitPendingCheck(at: insn.offset)
             return
         }
-        // Closed-image dead ends (modules, resources, protection domains,
+        // Closed-image dead ends (protection domains,
         // signer tables, nest/outer metadata, generic signatures, enum
         // constant tables): compile, then abort loudly naming the method.
         if insn.opcode != .invokestatic, owner == "java/lang/Class",
@@ -8616,22 +8666,12 @@ struct MethodEmitter {
             emitPendingCheck(at: insn.offset, noreturn: true)
             return
         }
-        if owner == "java/lang/Class", name == "getModule", classFile.thisClass == "java/nio/file/Files" {
-            // Whether the path is a class of the JDK. Only then is an array
-            // passed on without a copy, which is safe for any class here.
-            _ = try popReceiverNonNull(depth: &depth, offset: insn.offset)
-            pushPtr("null", depth: &depth)
-            return
-        }
         if insn.opcode != .invokestatic, owner == "java/lang/Class" {
             let trapped: String?
             switch (name, descriptor) {
-            case ("getModule", "()Ljava/lang/Module;"),
-                ("getEnclosingClass", "()Ljava/lang/Class;"),
+            case ("getEnclosingClass", "()Ljava/lang/Class;"),
                 ("getDeclaredClasses", "()[Ljava/lang/Class;"),
                 ("getProtectionDomain", "()Ljava/security/ProtectionDomain;"),
-                ("getResource", "(Ljava/lang/String;)Ljava/net/URL;"),
-                ("getResourceAsStream", "(Ljava/lang/String;)Ljava/io/InputStream;"),
                 ("newInstance", "()Ljava/lang/Object;"),
                 ("getRecordComponents", "()[Ljava/lang/reflect/RecordComponent;"),
                 ("getGenericSuperclass", "()Ljava/lang/reflect/Type;"),
@@ -8644,15 +8684,11 @@ struct MethodEmitter {
             }
             if let trapped {
                 switch descriptor {
-                case "()Z", "()I", "()Ljava/lang/String;", "()Ljava/lang/Module;",
+                case "()Z", "()I", "()Ljava/lang/String;",
                     "()Ljava/lang/Class;", "()Ljava/security/ProtectionDomain;",
                     "()[Ljava/lang/Class;",
                     "()[Ljava/lang/reflect/RecordComponent;",
                     "()Ljava/lang/reflect/Type;":
-                    _ = try popReceiverNonNull(depth: &depth, offset: insn.offset)
-                case "(Ljava/lang/String;)Ljava/net/URL;",
-                    "(Ljava/lang/String;)Ljava/io/InputStream;":
-                    _ = try popRefSlot(depth: &depth)
                     _ = try popReceiverNonNull(depth: &depth, offset: insn.offset)
                 // Charsets other than the common six are found by a class name
                 // put together at run time.
@@ -8815,17 +8851,6 @@ struct MethodEmitter {
             _ = try popIntSlot(depth: &depth)
             let nameArg = try popRefSlot(depth: &depth)
             let cls = fresh("%fn")
-            emit("  \(cls) = call ptr @spacebound_class_for_name(ptr \(nameArg))")
-            pushPtr(cls, depth: &depth)
-            emitPendingCheck(at: insn.offset)
-            return
-        }
-        if insn.opcode == .invokestatic, owner == "java/lang/Class", name == "forName",
-            descriptor == "(Ljava/lang/String;ZLjava/lang/ClassLoader;)Ljava/lang/Class;" {
-            _ = try popRefSlot(depth: &depth)
-            _ = try popIntSlot(depth: &depth)
-            let nameArg = try popRefSlot(depth: &depth)
-            let cls = fresh("%fn3")
             emit("  \(cls) = call ptr @spacebound_class_for_name(ptr \(nameArg))")
             pushPtr(cls, depth: &depth)
             emitPendingCheck(at: insn.offset)
@@ -12791,6 +12816,22 @@ extension ModuleGen {
         case "F": return ("i32", "call i32 @spacebound_reflect_to_float_bits(ptr \(value))")
         case "D": return ("i64", "call i64 @spacebound_reflect_to_double_bits(ptr \(value))")
         default: return ("ptr", "call ptr @spacebound_reflect_check_ref(ptr \(value), ptr \(descPtr))")
+        }
+    }
+
+    /// Static fields that no method of this class uses. Another class may.
+    /// The compiler copies constants into their users, so they stay out.
+    private func defineRemainingStatics(fieldGlobals: inout [String: String]) {
+        for field in classFile.fields
+        where field.accessFlags & 0x0008 != 0 && !field.attributes.contains(where: { $0.name == "ConstantValue" }) {
+            let global = mangleField(
+                className: classFile.thisClass, name: field.name, descriptor: field.descriptor)
+            guard fieldGlobals[global] == nil else { continue }
+            switch field.descriptor {
+            case "J", "D": fieldGlobals[global] = "@\(global) = global i64 0"
+            case let descriptor where descriptor.count > 1: fieldGlobals[global] = "@\(global) = global ptr null"
+            default: fieldGlobals[global] = "@\(global) = global i32 0"
+            }
         }
     }
 

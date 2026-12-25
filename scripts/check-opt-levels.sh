@@ -22,7 +22,8 @@ else
   fi
 fi
 
-swift build
+# A release build of the compiler takes half the time for each program.
+swift build -c release
 rm -rf "$OUT"
 mkdir -p "$OUT"
 
@@ -67,7 +68,7 @@ for level in 0 2; do
   wrapper=.build/spacebound-O$level
   cat >"$wrapper" <<WRAPPER
 #!/usr/bin/env bash
-real="\$(cd "\$(dirname "\$0")" && pwd)/debug/spacebound"
+real="\$(cd "\$(dirname "\$0")" && pwd)/release/spacebound"
 case "\${1:-}" in
   build|lib) command=\$1; shift; exec "\$real" "\$command" -O$level "\$@" ;;
   *) exec "\$real" "\$@" ;;

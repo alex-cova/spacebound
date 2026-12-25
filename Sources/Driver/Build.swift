@@ -360,7 +360,10 @@ private func buildExecutable(_ request: BuildRequest) throws {
     var assertionsAsDisabled = Set<String>()
     if !universe.jdkPinned.isEmpty {
         for name in universe.jdkPinned.keys.sorted() {
-            guard let classFile = universe.jdkPinned[name],
+            guard let classFile = universe.jdkPinned[name] else { continue }
+            // The flag of an interface is in a class of its own.
+            if classFile.accessFlags & 0x0200 != 0 { assertionsAsDisabled.insert(name) }
+            guard
                 classFile.fields.contains(where: { $0.name == "$assertionsDisabled" }),
                 classFile.methods.contains(where: {
                     $0.name == "<clinit>" && $0.descriptor == "()V" && $0.code != nil
@@ -604,7 +607,8 @@ private func buildExecutable(_ request: BuildRequest) throws {
         assertionsAsDisabled: assertionsAsDisabled,
         admittedClasses: Set(universe.jdkPinned.keys),
         fullReflection: request.reflection == .full,
-        missingClasses: missingClasses)
+        missingClasses: missingClasses,
+        jdkData: try jdkCatalog?.dataFiles(for: universe.all) ?? [:])
 
     let tempDir = FileManager.default.temporaryDirectory
         .appendingPathComponent("spacebound-build-\(UUID().uuidString)")
@@ -786,10 +790,11 @@ private func buildExecutable(_ request: BuildRequest) throws {
     let mainMangled = mangleMethod(className: mainBinaryName, name: "main", descriptor: "([Ljava/lang/String;)V")
     let launcherC = tempDir.appendingPathComponent("_launcher.c")
     let launcherO = tempDir.appendingPathComponent("_launcher.o")
+    let resources = reachability.findsResources ? try request.inputs.flatMap(ClassSource.resourceNames) : []
     let launcherSource = launcherSource(
         mainMangled: mainMangled,
         mainGuard: initGuardClass(for: mainBinaryName, context: codegenContext).map(mangleGuard),
-        slots: slots)
+        slots: slots, resources: resources)
     do {
         try launcherSource.write(to: launcherC, atomically: true, encoding: .utf8)
         if try compiler.compile(
@@ -961,8 +966,18 @@ private func runtimeSources(_ runtimeURL: URL) throws -> String {
     return parts.joined(separator: "\n")
 }
 
+/// The text as the contents of a C string literal.
+private func cEscape(_ text: String) -> String {
+    text.utf8.map { byte in
+        switch byte {
+        case 0x20 ..< 0x7F where byte != 0x22 && byte != 0x5C && byte != 0x3F: String(UnicodeScalar(byte))
+        default: "\\" + String(repeating: "0", count: byte < 8 ? 2 : byte < 64 ? 1 : 0) + String(byte, radix: 8)
+        }
+    }.joined()
+}
+
 private func launcherSource(
-    mainMangled: String, mainGuard: String?, slots: [(name: String, descriptor: String)]
+    mainMangled: String, mainGuard: String?, slots: [(name: String, descriptor: String)], resources: [String]
 ) -> String {
     func slot(_ name: String, _ descriptor: String) -> Int {
         slots.firstIndex { $0.name == name && $0.descriptor == descriptor } ?? -1
@@ -974,21 +989,32 @@ private func launcherSource(
     if let mainGuard {
         lines.append("extern void \(mainGuard)(void);")
     }
+    if !resources.isEmpty {
+        lines.append("static const char *const resources[] = {")
+        lines += Set(resources).sorted().map { "    \"\(cEscape($0))\"," }
+        lines.append("};")
+    }
     lines += [
         "int main(int argc, char **argv) {",
         "    spacebound_gc_start();",
+    ]
+    if !resources.isEmpty {
+        lines.append("    spacebound_register_resources(resources, sizeof(resources) / sizeof(resources[0]));")
+    }
+    lines += [
         "    spacebound_set_virtual_slots(\(slot("toString", "()Ljava/lang/String;")), \(slot("equals", "(Ljava/lang/Object;)Z")), \(slot("hashCode", "()I")), \(slot("compareTo", "(Ljava/lang/Object;)I")));",
         "    spacebound_set_throwable_slots(\(slot("getMessage", "()Ljava/lang/String;")), \(slot("getLocalizedMessage", "()Ljava/lang/String;")), \(slot("getCause", "()Ljava/lang/Throwable;")));",
     ]
     if let mainGuard {
         lines += [
             "    \(mainGuard)();",
-            "    if (spacebound_has_pending()) { spacebound_report(); return 1; }",
+            "    if (spacebound_has_pending()) { spacebound_report(); spacebound_shutdown(); return 1; }",
         ]
     }
     lines += [
         "    \(mainMangled)(spacebound_main_args(argc, argv));",
-        "    if (spacebound_has_pending()) { spacebound_report(); return 1; }",
+        "    if (spacebound_has_pending()) { spacebound_report(); spacebound_shutdown(); return 1; }",
+        "    spacebound_shutdown();",
         "    return 0;",
     ]
     lines.append("}")

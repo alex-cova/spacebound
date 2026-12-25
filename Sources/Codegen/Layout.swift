@@ -185,6 +185,9 @@ public func isHookedJDKBody(owner: String, name: String, descriptor: String) -> 
         || fixedAnswer(owner: owner, name: name) != nil || isStreamNoOp(owner: owner, name: name)
         || (owner == formatterOwner || owner == formatSpecifierOwner)
             && isUnimplementedFormat(name: name, descriptor: descriptor)
+        || isUnimplementedTimeCall(owner: owner, name: name)
+        || isNameOnlyClass(owner)
+        || owner == classLoader && isUnimplementedLoaderCall(caller: "", owner: owner, name: name)
         || (owner == lockSupportOwner || owner == "java/util/concurrent/ThreadLocalRandom")
             && isIntrinsic(owner: owner, name: name, descriptor: descriptor, isStatic: true)
 }
@@ -324,7 +327,7 @@ public func isIntrinsic(owner: String, name: String, descriptor: String, isStati
             ("<init>", "([BB)V"), ("<init>", "([C)V"), ("<init>", "([CII)V"),
             ("<init>", "()V"), ("<init>", "(Ljava/lang/String;)V"),
             ("<init>", "(Ljava/lang/StringBuilder;)V"), ("<init>", "(Ljava/lang/StringBuffer;)V"),
-            ("<init>", "([B)V"), ("<init>", "([BII)V"), ("<init>", "([BLjava/lang/String;)V"),
+            ("<init>", "([B)V"), ("<init>", "([BII)V"), ("<init>", "([BIII)V"), ("<init>", "([BLjava/lang/String;)V"),
             ("<init>", "([BIILjava/lang/String;)V"), ("<init>", "([BLjava/nio/charset/Charset;)V"),
             ("<init>", "([BIILjava/nio/charset/Charset;)V"),
             ("toLowerCase", "(Ljava/util/Locale;)Ljava/lang/String;"),
@@ -681,18 +684,15 @@ public func isIntrinsic(owner: String, name: String, descriptor: String, isStati
         // effective queries share one implementation.
         if name == "getDeclaredAnnotation",
             descriptor == "(Ljava/lang/Class;)Ljava/lang/annotation/Annotation;" { return true }
-        // No closed-image meaning (modules, resources, protection domains,
+        // No closed-image meaning (protection domains,
         // signer tables, nest/outer metadata, generic signatures, enum
         // constant tables); these compile and abort loudly at run time
         // naming the method instead of miscompiling.
         if !isStatic {
             switch (name, descriptor) {
-            case ("getModule", "()Ljava/lang/Module;"),
-                ("getEnclosingClass", "()Ljava/lang/Class;"),
+            case ("getEnclosingClass", "()Ljava/lang/Class;"),
                 ("getDeclaredClasses", "()[Ljava/lang/Class;"),
                 ("getProtectionDomain", "()Ljava/security/ProtectionDomain;"),
-                ("getResource", "(Ljava/lang/String;)Ljava/net/URL;"),
-                ("getResourceAsStream", "(Ljava/lang/String;)Ljava/io/InputStream;"),
                 ("setSigners", "([Ljava/lang/Object;)V"),
                 ("newInstance", "()Ljava/lang/Object;"),
                 ("getRecordComponents", "()[Ljava/lang/reflect/RecordComponent;"),
@@ -921,9 +921,6 @@ public func isIntrinsic(owner: String, name: String, descriptor: String, isStati
         }
         if name == "forName", descriptor == "(Ljava/lang/String;)Ljava/lang/Class;" { return true }
         if name == "forName", descriptor == "(Ljava/lang/String;Z)Ljava/lang/Class;" { return true }
-        // The closed image has one loader and eager init; both extras drop.
-        if name == "forName",
-            descriptor == "(Ljava/lang/String;ZLjava/lang/ClassLoader;)Ljava/lang/Class;" { return true }
     }
     if isStatic, owner == "java/lang/Integer", name == "valueOf", descriptor == "(I)Ljava/lang/Integer;" {
         return true

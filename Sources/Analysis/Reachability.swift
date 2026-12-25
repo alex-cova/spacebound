@@ -23,6 +23,8 @@ public struct ReachabilityResult: Sendable {
     public var dynamicSites: Set<DynamicSite> = []
     /// Invokes omitted from this closure. Codegen throws if one is taken.
     public var deadInvokes: Set<DeadInvoke> = []
+    /// Whether the code looks for files next to its classes.
+    public var findsResources = false
 }
 
 /// A recorded virtual/interface call site needing override checks.
@@ -318,8 +320,11 @@ public func computeReachability(
     }
 
     /// Keep what a runtime hook calls behind the bytecode's back.
-    func noteHookEdges(owner: String, name: String, descriptor: String) {
-        let edges = runtimeHookEdges(owner: owner, name: name, descriptor: descriptor)
+    func noteHookEdges(caller: String? = nil, owner: String, name: String, descriptor: String) {
+        if owner == "java/lang/Class" && name.hasPrefix("getResource")
+            || owner == "jdk/internal/loader/BootLoader" && name.hasPrefix("findResource")
+        { result.findsResources = true }
+        let edges = runtimeHookEdges(caller: caller, owner: owner, name: name, descriptor: descriptor)
         for site in edges.sites where externalOwnerSites || hierarchy.isLoaded(site.receiverRoot) {
             recordSite(site)
         }
@@ -360,7 +365,7 @@ public func computeReachability(
                     continue
                 }
                 noteHookEdges(
-                    owner: target.owner, name: target.name, descriptor: target.descriptor)
+                    caller: ref.className, owner: target.owner, name: target.name, descriptor: target.descriptor)
                 if insn.opcode == .invokestatic && target.owner == "java/lang/Enum" && target.name == "valueOf"
                     || target.owner == "java/lang/Class" && target.name == "getEnumConstants"
                     || target.name == "getEnumConstantsShared"
@@ -409,7 +414,7 @@ public func computeReachability(
                     continue
                 }
                 noteHookEdges(
-                    owner: target.owner, name: target.name, descriptor: target.descriptor)
+                    caller: ref.className, owner: target.owner, name: target.name, descriptor: target.descriptor)
                 ensureLoaded(target.owner)
                 let resolved = hierarchy.method(
                     in: target.owner, name: target.name, descriptor: target.descriptor, kind: .interface)
@@ -565,12 +570,75 @@ private struct HookEdges {
     }
 }
 
-private func runtimeHookEdges(owner: String, name: String, descriptor: String) -> HookEdges {
+/// The methods behind `System.getProperties()` and `System.getenv()`, which
+/// make objects of loaded classes.
+public func systemMapMethods(isEnvironment: Bool) -> [MethodRef] {
+    let object = "Ljava/lang/Object;"
+    let text = "Ljava/lang/String;"
+    if isEnvironment {
+        return [
+            MethodRef(className: "java/util/HashMap", name: "<init>", descriptor: "()V"),
+            MethodRef(className: "java/util/HashMap", name: "put", descriptor: "(\(object)\(object))\(object)"),
+            MethodRef(
+                className: "java/util/Collections", name: "unmodifiableMap",
+                descriptor: "(Ljava/util/Map;)Ljava/util/Map;"),
+        ]
+    }
+    let properties = "java/util/Properties"
+    return [
+        MethodRef(className: properties, name: "<init>", descriptor: "()V"),
+        MethodRef(className: properties, name: "getProperty", descriptor: "(\(text))\(text)"),
+        MethodRef(className: properties, name: "setProperty", descriptor: "(\(text)\(text))\(object)"),
+        MethodRef(className: properties, name: "remove", descriptor: "(\(object))\(object)"),
+    ]
+}
+
+/// An object that stands in for the result of a call, because the call needs
+/// class loading.
+public struct MadeObject: Sendable {
+    /// Its constructor, or a static method that returns it.
+    public let method: MethodRef
+    /// The runtime function that makes the only argument.
+    public let argument: String?
+    /// A runtime function that gets the last argument of the call first.
+    public var check: String?
+}
+
+public func madeObject(caller: String, owner: String, name: String) -> MadeObject? {
+    switch (caller, owner, name) {
+    // A resource, which the image holds as a file.
+    case ("java/util/Currency$1", "java/lang/Class", "getResourceAsStream"):
+        return MadeObject(
+            method: MethodRef(
+                className: "java/io/FileInputStream", name: "<init>", descriptor: "(Ljava/lang/String;)V"),
+            argument: "spacebound_jdk_currency_path")
+    // Only the Julian calendar gets here.
+    case ("sun/util/calendar/CalendarSystem", "java/lang/Class", "newInstance"):
+        return MadeObject(
+            method: MethodRef(className: "sun/util/calendar/JulianCalendar", name: "<init>", descriptor: "()V"),
+            argument: nil)
+    // There are no resources to find. The others abort.
+    case ("java/lang/ClassLoader", "jdk/internal/loader/BootLoader", "findResources"):
+        return MadeObject(
+            method: MethodRef(
+                className: "java/util/Collections", name: "emptyEnumeration", descriptor: "()Ljava/util/Enumeration;"),
+            argument: nil, check: "spacebound_loader_check_resources")
+    case ("java/time/zone/ZoneRulesProvider", "java/util/ServiceLoader", "iterator"):
+        return MadeObject(
+            method: MethodRef(
+                className: "java/util/Collections", name: "emptyIterator", descriptor: "()Ljava/util/Iterator;"),
+            argument: nil)
+    default: return nil
+    }
+}
+
+private func runtimeHookEdges(caller: String?, owner: String, name: String, descriptor: String) -> HookEdges {
     var edges = HookEdges()
     // The runtime reads a CharSequence that a class defines as its text.
     if owner.hasPrefix("java/"), descriptor.contains("Ljava/lang/CharSequence;") {
         edges.interface("java/lang/CharSequence", "toString", "()Ljava/lang/String;")
     }
+    if let caller, let made = madeObject(caller: caller, owner: owner, name: name) { edges.calls.append(made.method) }
     switch (owner, name) {
     case ("java/lang/ref/ReferenceQueue", "poll"), ("java/lang/ref/ReferenceQueue", "remove"),
         ("java/lang/ref/Reference", "isEnqueued"):
@@ -595,6 +663,16 @@ private func runtimeHookEdges(owner: String, name: String, descriptor: String) -
             edges.calls.append(MethodRef(
                 className: "java/util/Formatter", name: name, descriptor: descriptor))
         }
+    case ("java/lang/Class", "forName") where descriptor.contains("Ljava/lang/ClassLoader;"):
+        edges.sites.append(VirtualSite(
+            receiverRoot: "java/lang/ClassLoader", name: "loadClass",
+            descriptor: "(Ljava/lang/String;)Ljava/lang/Class;", isInterface: false))
+    case ("java/security/AccessController", "doPrivileged"):
+        edges.interface("java/security/PrivilegedAction", "run", "()Ljava/lang/Object;")
+    case ("java/lang/System", "getProperties"), ("java/lang/System", "getenv"):
+        if descriptor.hasPrefix("()") { edges.calls += systemMapMethods(isEnvironment: name == "getenv") }
+    case ("java/lang/Runtime", "addShutdownHook"):
+        edges.object("run", "()V")
     case ("java/lang/Thread", "start") where descriptor == "()V":
         edges.object("run", "()V")
     case ("java/util/Objects", "equals")

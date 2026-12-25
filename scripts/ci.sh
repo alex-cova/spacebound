@@ -11,7 +11,10 @@ fi
 
 swift build -c release
 swift test
-.build/release/spacebound version
+# The scripts below build several hundred programs. The release build takes
+# half the time of the debug build that they use by default.
+export SPACEBOUND=.build/release/spacebound
+"$SPACEBOUND" version
 
 # Run every gate even after a failure, so one run reports all of them.
 passed=() failed=() skipped=()

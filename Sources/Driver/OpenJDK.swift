@@ -115,6 +115,7 @@ public let defaultBuildJDKAdmits: [String] = {
 let onDemandDesktopClasses: Set<String> = [
     "java/beans/BeanDescriptor",
     "java/beans/BeanInfo",
+    "java/beans/ConstructorProperties",
     "java/beans/FeatureDescriptor",
     "java/beans/IntrospectionException",
     "java/beans/Introspector",
@@ -129,6 +130,11 @@ let onDemandDesktopClasses: Set<String> = [
     "java/beans/SimpleBeanInfo",
     "java/beans/Transient",
     "javax/swing/SwingContainer",
+]
+
+/// The same for `java.xml`. Nothing here parses XML.
+let onDemandXMLClasses: Set<String> = [
+    "org/xml/sax/InputSource",
 ]
 
 /// Outer names of OpenJDK classes that a default build loads, with their
@@ -170,12 +176,15 @@ let onDemandJDKClasses: Set<String> = [
     "java/io/Flushable",
     "java/io/InputStream",
     "java/io/InputStreamReader",
+    "java/io/InvalidObjectException",
+    "java/io/ObjectStreamException",
     "java/io/OutputStream",
     "java/io/OutputStreamWriter",
     "java/io/PrintWriter",
     "java/io/PushbackInputStream",
     "java/io/Reader",
     "java/io/SequenceInputStream",
+    "java/io/StreamCorruptedException",
     "java/io/StringReader",
     "java/io/StringWriter",
     "java/io/SyncFailedException",
@@ -183,13 +192,20 @@ let onDemandJDKClasses: Set<String> = [
     "java/io/UncheckedIOException",
     "java/io/UnixFileSystem",
     "java/io/Writer",
+    "java/lang/ClassLoader",
+    "java/lang/ClassNotFoundException",
+    "java/lang/CompoundEnumeration",
+    "java/lang/IllegalAccessError",
+    "java/lang/IllegalAccessException",
     "java/lang/IllegalCallerException",
     "java/lang/IllegalMonitorStateException",
     "java/lang/IncompatibleClassChangeError",
+    "java/lang/NoClassDefFoundError",
     "java/lang/NoSuchFieldException",
     "java/lang/Number",
     "java/lang/SecurityException",
     "java/lang/ThreadLocal",
+    "java/lang/TypeNotPresentException",
     "java/lang/annotation/Annotation",
     "java/lang/annotation/Documented",
     "java/lang/annotation/ElementType",
@@ -227,10 +243,12 @@ let onDemandJDKClasses: Set<String> = [
     "java/math/RoundingMode",
     "java/math/SignedMutableBigInteger",
     "java/net/FileNameMap",
+    "java/net/InetAddress",
     "java/net/MalformedURLException",
     "java/net/URI",
     "java/net/URISyntaxException",
     "java/net/URL",
+    "java/net/URLClassLoader",
     "java/net/URLConnection",
     "java/net/URLConnection$1",
     "java/net/URLDecoder",
@@ -413,8 +431,12 @@ let onDemandJDKClasses: Set<String> = [
     "java/nio/file/attribute/UserPrincipalLookupService",
     "java/nio/file/attribute/UserPrincipalNotFoundException",
     "java/nio/file/spi/FileSystemProvider",
-    "java/nio/file/spi/FileSystemProvider$1",
     "java/nio/file/spi/FileTypeDetector",
+    "java/security/CodeSource",
+    "java/security/PrivilegedActionException",
+    "java/security/ProtectionDomain",
+    "java/security/SecureClassLoader",
+    "java/security/cert/Certificate",
     "java/time/Clock",
     "java/time/Clock$FixedClock",
     "java/time/Clock$OffsetClock",
@@ -542,11 +564,15 @@ let onDemandJDKClasses: Set<String> = [
     "java/util/ArrayDeque",
     "java/util/ArrayList",
     "java/util/Arrays",
+    "java/util/Base64",
     "java/util/BitSet",
+    "java/util/Calendar",
     "java/util/Collections",
     "java/util/ComparableTimSort",
     "java/util/Comparator",
     "java/util/Comparators",
+    "java/util/Currency",
+    "java/util/Date",
     "java/util/Deque",
     "java/util/Dictionary",
     "java/util/DuplicateFormatFlagsException",
@@ -569,6 +595,7 @@ let onDemandJDKClasses: Set<String> = [
     "java/util/FormattableFlags",
     "java/util/Formatter",
     "java/util/FormatterClosedException",
+    "java/util/GregorianCalendar",
     "java/util/HashMap",
     "java/util/Hashtable",
     "java/util/HexFormat",
@@ -596,6 +623,7 @@ let onDemandJDKClasses: Set<String> = [
     "java/util/Queue",
     "java/util/RegularEnumSet",
     "java/util/RegularEnumSet$EnumSetIterator",
+    "java/util/SimpleTimeZone",
     "java/util/SortedMap",
     "java/util/SortedSet",
     "java/util/Spliterator",
@@ -603,8 +631,10 @@ let onDemandJDKClasses: Set<String> = [
     "java/util/StringJoiner",
     "java/util/StringTokenizer",
     "java/util/TimSort",
+    "java/util/TimeZone",
     "java/util/TreeMap",
     "java/util/TreeSet",
+    "java/util/UUID",
     "java/util/UnknownFormatConversionException",
     "java/util/UnknownFormatFlagsException",
     "java/util/WeakHashMap",
@@ -615,6 +645,8 @@ let onDemandJDKClasses: Set<String> = [
     "java/util/concurrent/CopyOnWriteArraySet",
     "java/util/concurrent/CountDownLatch",
     "java/util/concurrent/ExecutionException",
+    "java/util/concurrent/Executor",
+    "java/util/concurrent/Flow",
     "java/util/concurrent/ForkJoinTask",
     "java/util/concurrent/ForkJoinTask$Aux",
     "java/util/concurrent/Helpers",
@@ -641,6 +673,8 @@ let onDemandJDKClasses: Set<String> = [
     "java/util/function/ToDoubleFunction",
     "java/util/function/ToIntFunction",
     "java/util/function/ToLongFunction",
+    "java/util/zip/CRC32",
+    "java/util/zip/Checksum",
     "jdk/internal/math/DoubleConsts",
     "jdk/internal/math/DoubleToDecimal",
     "jdk/internal/math/FDBigInteger",
@@ -652,7 +686,6 @@ let onDemandJDKClasses: Set<String> = [
     "jdk/internal/misc/ExtendedMapMode",
     "jdk/internal/misc/InternalLock",
     "jdk/internal/ref/Cleaner",
-    "jdk/internal/ref/Cleaner$1",
     "jdk/internal/util/Preconditions",
     "sun/net/util/IPAddressUtil",
     "sun/net/www/MessageHeader",
@@ -725,8 +758,6 @@ let onDemandJDKClasses: Set<String> = [
     "sun/nio/ch/Util",
     "sun/nio/ch/Util$1",
     "sun/nio/ch/Util$2",
-    "sun/nio/ch/Util$3",
-    "sun/nio/ch/Util$4",
     "sun/nio/ch/Util$BufferCache",
     "sun/nio/cs/HistoricallyNamedCharset",
     "sun/nio/cs/ISO_8859_1",
@@ -819,6 +850,27 @@ let onDemandJDKClasses: Set<String> = [
     "sun/nio/fs/UnixUserPrincipals$User",
     "sun/nio/fs/Util",
     "sun/util/PreHashedMap",
+    "sun/util/calendar/AbstractCalendar",
+    "sun/util/calendar/BaseCalendar",
+    "sun/util/calendar/CalendarDate",
+    "sun/util/calendar/CalendarSystem",
+    "sun/util/calendar/CalendarUtils",
+    "sun/util/calendar/Era",
+    "sun/util/calendar/Gregorian",
+    "sun/util/calendar/ImmutableGregorianDate",
+    "sun/util/calendar/JulianCalendar",
+    "sun/util/calendar/LocalGregorianCalendar",
+    "sun/util/calendar/ZoneInfo",
+    "sun/util/calendar/ZoneInfoFile",
+]
+
+/// Privileged actions of those classes that stay unloaded, so they abort if
+/// reached. Their callers never get to run them.
+let leftOutJDKActions: Set<String> = [
+    "java/nio/file/spi/FileSystemProvider$1",
+    "jdk/internal/ref/Cleaner$1",
+    "sun/nio/ch/Util$3",
+    "sun/nio/ch/Util$4",
 ]
 
 /// Loads `onDemandJDKClasses` from a JDK. The jmod is indexed at the first
@@ -834,12 +886,15 @@ final class OnDemandJDKCatalog: @unchecked Sendable {
     }
 
     func load(binary name: String) throws -> ClassFile? {
+        if leftOutJDKActions.contains(name) { return nil }
         let outer = String(name.prefix { $0 != "$" })
         let module: String
         if onDemandJDKClasses.contains(outer) {
             module = "java.base"
         } else if onDemandDesktopClasses.contains(outer) {
             module = "java.desktop"
+        } else if onDemandXMLClasses.contains(outer) {
+            module = "java.xml"
         } else {
             return nil
         }
@@ -851,6 +906,19 @@ final class OnDemandJDKCatalog: @unchecked Sendable {
             let parsed = try ClassFile.parse(item.data, source: item.entry)
             cache[name] = parsed
             return parsed
+        }
+    }
+
+    /// The `jdkDataFiles` that the classes of a build read.
+    func dataFiles(for classes: [String: ClassFile]) throws -> [String: [UInt8]] {
+        let needed = jdkDataFiles.filter { $0.readers.contains { classes[$0] != nil } }
+        guard !needed.isEmpty else { return [:] }
+        return try lock.withLock {
+            let index = try indexes["java.base"] ?? JmodClassIndex(javaHome: javaHome)
+            indexes["java.base"] = index
+            var contents: [String: [UInt8]] = [:]
+            for file in needed { contents[file.path] = try index.readFile(file.path) }
+            return contents
         }
     }
 }
