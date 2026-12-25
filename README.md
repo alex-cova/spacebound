@@ -165,8 +165,8 @@ Sources/
   Driver/      build orchestration, Clang invocation, cache, parallelism
   Library/     .sbmeta archive format
   Cache/       compilation cache, object cache, SHA-256
-runtime/       C runtime linked into every binary
-fixtures/      Java parity fixtures (phase4–phase9, reflection, fwprobe, v9probe, gc, spring, features, jdk)
+runtime/       C runtime linked into every binary, and Java classes that replace some of the JDK's
+fixtures/      Java parity fixtures (phase4–phase9, reflection, fwprobe, v9probe, gc, spring, https, features, jdk)
 scripts/       check-*.sh parity scripts + ci.sh
 docs/          milestone findings, roadmaps, scope ledger
 Tests/         Swift test suites mirroring Sources/
@@ -191,6 +191,7 @@ scripts/check-enums.sh     # enums with the default JDK classes
 scripts/check-classes.sh   # Class objects, and interface calls on built-in classes
 scripts/check-streams.sh   # java.util.stream parity and rejections (needs jmods)
 scripts/check-spring.sh    # what Spring needs from the JDK, exception methods, missing optional classes
+scripts/check-https.sh     # https against servers on this computer (needs OpenSSL on Linux)
 scripts/check-opt-levels.sh # all JVM parity scripts at -O0 and -O2, compared
 ```
 

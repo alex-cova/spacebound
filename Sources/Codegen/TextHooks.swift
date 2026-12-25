@@ -67,3 +67,24 @@ private func matcherFunction(name: String, descriptor: String) -> String? {
     default: return nil
     }
 }
+
+extension MethodEmitter {
+    /// `String.join(delimiter, elements)`: what a stream of the elements collects
+    /// with `Collectors.joining`.
+    mutating func emitJoinIterable(depth: inout Int, offset: Int) throws {
+        syncLine(at: offset)
+        let elements = try popSlot(depth: &depth)
+        let delimiter = try popSlot(depth: &depth)
+        let separator = try emitNullCheck(delimiter, offset: offset)
+        let receiver = try emitNullCheck(elements, offset: offset)
+        let iterator = callbackSlot("iterator", "()Ljava/util/Iterator;")
+        let hasNext = callbackSlot("hasNext", "()Z")
+        let next = callbackSlot("next", "()Ljava/lang/Object;")
+        let text = fresh("%sj")
+        declares.insert("declare ptr @spacebound_string_join_iterable(ptr, ptr, i32, i32, i32)")
+        emit(
+            "  \(text) = call ptr @spacebound_string_join_iterable(ptr \(separator), ptr \(receiver), i32 \(iterator), i32 \(hasNext), i32 \(next))")
+        pushPtr(text, depth: &depth)
+        emitPendingCheck(at: offset)
+    }
+}

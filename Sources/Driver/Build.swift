@@ -281,7 +281,9 @@ private func buildExecutable(
     let mainBinaryName = try resolveMain(
         request: request, universe: &universe, workingClasses: &workingClasses)
     let entry = MethodRef(className: mainBinaryName, name: "main", descriptor: "([Ljava/lang/String;)V")
-    let jdkCatalog = useDefaultJDK ? javaHomeForShells.map(OnDemandJDKCatalog.init) : nil
+    let jdkCatalog = useDefaultJDK ? javaHomeForShells.map {
+        OnDemandJDKCatalog(javaHome: $0, runtimeDirectory: request.runtimeDir)
+    } : nil
     let loadClass: ClassLoadHook?
     if universe.lazyCatalog != nil || jdkCatalog != nil {
         let inputCatalog = universe.lazyCatalog
@@ -433,6 +435,7 @@ private func buildExecutable(
     }
     reflectedClasses.formUnion(reachability.namedClasses.union(reachability.setterClasses))
     reflectedClasses.formUnion(reachability.serviceProviders)
+    reflectedClasses.formUnion(reachability.classesOfJDK)
     reflectedClasses.formUnion(reachability.proxiedPlatformInterfaces)
     reflectedClasses.formUnion(reachability.copiedThrowables)
     syncUniverseAfterReachability(universe: &universe, classes: workingClasses)
@@ -468,6 +471,11 @@ private func buildExecutable(
         throw BuildError.noMainMethod(mainBinaryName)
     }
 
+    let makesPrintStreams = reachability.methods.contains(printStreamMethods[2])
+    @Sendable func hasJDKVersion(_ name: String) -> Bool {
+        allClasses[name] != nil && (name != printStreamClass || makesPrintStreams)
+    }
+
     // Every reachable method needs a loaded implementation, except the
     // runtime intrinsics (handled by codegen directly) and library methods
     // (implemented in their archives; codegen diagnoses calls to methods
@@ -479,7 +487,7 @@ private func buildExecutable(
         }
         if isIntrinsic(
             owner: ref.className, name: ref.name, descriptor: ref.descriptor,
-            isStatic: reachableMethodIsStatic(ref, classes: allClasses))
+            isStatic: reachableMethodIsStatic(ref, classes: allClasses), isLoaded: hasJDKVersion(ref.className))
         {
             continue
         }
@@ -530,7 +538,7 @@ private func buildExecutable(
         }
         if isIntrinsic(
             owner: ref.className, name: ref.name, descriptor: ref.descriptor,
-            isStatic: reachableMethodIsStatic(ref, classes: allClasses))
+            isStatic: reachableMethodIsStatic(ref, classes: allClasses), isLoaded: hasJDKVersion(ref.className))
         {
             return nil
         }
@@ -648,7 +656,7 @@ private func buildExecutable(
         }
         if isIntrinsic(
             owner: ref.className, name: ref.name, descriptor: ref.descriptor,
-            isStatic: reachableMethodIsStatic(ref, classes: allClasses))
+            isStatic: reachableMethodIsStatic(ref, classes: allClasses), isLoaded: hasJDKVersion(ref.className))
         {
             continue
         }

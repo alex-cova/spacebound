@@ -76,7 +76,7 @@ let scopedMemoryAccess = "jdk/internal/misc/ScopedMemoryAccess"
 func ignoresReceiver(owner: String) -> Bool {
     [
         javaLangAccess, scopedMemoryAccess, "jdk/internal/misc/Unsafe",
-        fileDescriptorAccess, "java/lang/ref/Cleaner",
+        fileDescriptorAccess, "java/lang/ref/Cleaner", "sun/util/logging/PlatformLogger",
         javaNioAccess, perfCounter, threadContainer,
     ].contains(owner)
 }
@@ -192,7 +192,7 @@ extension MethodEmitter {
 
 extension MethodEmitter {
     /// Pops `System.out` or `System.err`, and gives the number that the runtime
-    /// knows it by. No other `PrintStream` can exist.
+    /// knows it by.
     mutating func popPrintStream(depth: inout Int, offset: Int) throws -> String {
         let stream = try popReceiverNonNull(depth: &depth, offset: offset)
         return printStreamNumber(stream)
@@ -204,6 +204,92 @@ extension MethodEmitter {
         let number = fresh("%psn")
         emit("  \(number) = load i32, ptr \(field)")
         return number
+    }
+
+    /// Whether the image has the JDK's class instead of a stand-in in the
+    /// runtime. `PrintStream` is loaded for any class in the inputs that extends
+    /// it, but compiled only as `needsPrintStreamClass` says.
+    func hasJDKVersion(_ owner: String) -> Bool {
+        context.hierarchy.isLoaded(owner)
+            && (owner != printStreamClass || context.compiledMethods?.contains(printStreamMethods[2]) ?? true)
+    }
+
+    /// Whether an object, which may be null, is `System.out` or `System.err`.
+    mutating func isStandardStream(_ object: String) -> String {
+        let isOut = fresh("%std")
+        let isErr = fresh("%std")
+        let either = fresh("%std")
+        emit("  \(isOut) = icmp eq ptr \(object), @spacebound_system_out")
+        emit("  \(isErr) = icmp eq ptr \(object), @spacebound_system_err")
+        emit("  \(either) = or i1 \(isOut), \(isErr)")
+        return either
+    }
+
+    /// Runs one of two pieces of code: for `System.out` and `System.err`, or for
+    /// a stream that the program made.
+    mutating func emitForPrintStream(
+        _ stream: String, standard: (inout MethodEmitter) throws -> Void, made: (inout MethodEmitter) throws -> Void
+    ) throws {
+        let isStandard = isStandardStream(stream)
+        let first = fresh("%StdStream")
+        let second = fresh("%OwnStream")
+        let done = fresh("%StdDone")
+        emit("  br i1 \(isStandard), label \(first), label \(second)")
+        emit("\(first.dropFirst()):")
+        try standard(&self)
+        emit("  br label \(done)")
+        emit("\(second.dropFirst()):")
+        try made(&self)
+        emit("  br label \(done)")
+        emit("\(done.dropFirst()):")
+    }
+
+    /// A call on a `PrintStream` in a program that has the JDK's class. The
+    /// runtime prints to `System.out` and `System.err`. For a method that it
+    /// does not have, one of the JDK's streams takes their place.
+    mutating func emitPrintStreamCall(
+        insn: Instruction, name: String, descriptor: String, parsed: ParsedMethodDescriptor, depth: inout Int
+    ) throws {
+        let position = depth - parsed.parameters.count - 1
+        guard position >= 0 else { throw fail("operand stack underflow", at: insn.offset) }
+        let raw = fresh("%std")
+        emit("  \(raw) = load i64, ptr \(slot(position))")
+        let stream = try emitNullCheck(raw, offset: insn.offset)
+        let before = depth
+        func call(_ emitter: inout MethodEmitter, _ depth: inout Int) throws {
+            try emitter.emitVirtualCall(
+                insn: insn, owner: printStreamClass, name: name, descriptor: descriptor, parsed: parsed,
+                depth: &depth)
+        }
+        guard isIntrinsic(owner: printStreamClass, name: name, descriptor: descriptor, isStatic: false) else {
+            let convert = fresh("%StdStream")
+            let done = fresh("%StdDone")
+            let isStandard = isStandardStream(stream)
+            emit("  br i1 \(isStandard), label \(convert), label \(done)")
+            emit("\(convert.dropFirst()):")
+            let file = fresh("%std")
+            let number = printStreamNumber(stream)
+            emit("  \(file) = add i32 \(number), 1")
+            var object = try emitJavaNew(printStreamMethods[0], ["i32 \(file)"], offset: insn.offset)
+            object = try emitJavaNew(printStreamMethods[1], ["ptr \(object)"], offset: insn.offset)
+            object = try emitJavaNew(printStreamMethods[2], ["ptr \(object)", "i32 1"], offset: insn.offset)
+            var top = position
+            pushPtr(object, depth: &top)
+            emit("  br label \(done)")
+            emit("\(done.dropFirst()):")
+            try call(&self, &depth)
+            return
+        }
+        try emitForPrintStream(stream) { emitter in
+            var depth = before
+            try emitter.emitIntrinsic(
+                insn: insn, owner: printStreamClass, name: name, descriptor: descriptor, parsed: parsed,
+                depth: &depth)
+        } made: { emitter in
+            var depth = before
+            try call(&emitter, &depth)
+        }
+        depth = position
     }
 
     /// `System.out` and `System.err` have no methods of `OutputStream`. A call that
@@ -219,11 +305,10 @@ extension MethodEmitter {
             guard stack.indices.contains(position), stack[position] == .object("java/io/PrintStream") else { continue }
             let marker = fresh("%std")
             emit("  \(marker) = load ptr, ptr \(slot(position))")
-            let isNull = fresh("%std")
+            let isMarker = isStandardStream(marker)
             let convert = fresh("%StdStream")
             let done = fresh("%StdDone")
-            emit("  \(isNull) = icmp eq ptr \(marker), null")
-            emit("  br i1 \(isNull), label \(done), label \(convert)")
+            emit("  br i1 \(isMarker), label \(convert), label \(done)")
             emit("\(String(convert.dropFirst())):")
             let number = printStreamNumber(marker)
             let file = fresh("%std")

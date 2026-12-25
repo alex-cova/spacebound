@@ -18,8 +18,8 @@ public enum Toolchain {
     /// 10: weak references in reference maps, and vtable slots for the
     /// methods exceptions inherit from Throwable. 11: System.out and System.err
     /// are objects. 12: classes that extend Thread, whose own fields start after
-    /// the runtime's.
-    public static let runtimeABIVersion = 12
+    /// the runtime's. 13: handlers of URLs are compiled classes.
+    public static let runtimeABIVersion = 13
 }
 
 /// Complete toolchain description reported by `spacebound version` and

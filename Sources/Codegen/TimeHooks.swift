@@ -101,14 +101,14 @@ func isUnimplementedTimeCall(owner: String, name: String) -> Bool {
 }
 
 /// `AccessController.doPrivileged(action)` without a security manager is
-/// `action.run()`. The JDK wraps what an action of the second kind throws, and
-/// `ServiceLoader` unwraps it.
+/// `action.run()`: the interface of the action. The JDK wraps what an action of
+/// the second kind throws, and these classes only unwrap it.
 func privilegedAction(caller: String, owner: String, name: String, descriptor: String) -> String? {
     guard owner == "java/security/AccessController", name == "doPrivileged" else { return nil }
     switch descriptor {
     case "(Ljava/security/PrivilegedAction;)Ljava/lang/Object;": return "java/security/PrivilegedAction"
-    case "(Ljava/security/PrivilegedExceptionAction;)Ljava/lang/Object;" where caller == serviceLoader:
-        return "java/security/PrivilegedExceptionAction"
+    case "(L\(privilegedExceptionAction);)Ljava/lang/Object;" where runsPrivilegedActions(caller):
+        return privilegedExceptionAction
     default: return nil
     }
 }

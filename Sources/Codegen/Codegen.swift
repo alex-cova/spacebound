@@ -1595,6 +1595,7 @@ struct ModuleGen {
             return (throwableDefault(of: cls, name: name, descriptor: descriptor, hierarchy: context.hierarchy)
                 ?? vtableDefault(name: name, descriptor: descriptor)).map(mangledReference(to:))
         }
+        declareAdoptedAddresses(fieldGlobals: &fieldGlobals)
         for (function, descriptor) in threadFunctions where !isDeclaredInEveryModule(function) {
             if let parsed = try? parseMethodDescriptor(descriptor) {
                 // As `emitPlatformHook` writes it, so that a module has one.
@@ -2017,6 +2018,7 @@ struct ModuleGen {
             )
         }
         emitLoaderAdoption(meta: meta)
+        emitAddressAdoption(meta: meta)
         for initEntry in stringStaticInits {
             let (label, length) = stringConstant(initEntry.value, prefix: ".strinit")
             emit("  %s\(initEntry.global) = call ptr @spacebound_new_string(ptr \(constPtr(label, length)), i32 \(length - 1))")
@@ -4086,6 +4088,10 @@ struct MethodEmitter {
                 pushIntValue("\(arrayHeaderSize)", depth: &depth)
                 return
             }
+            if insn.opcode == .getstatic, let constant = networkConstant(owner: owner, name: fieldName) {
+                if constant == "null" { pushPtr(constant, depth: &depth) } else { pushIntValue(constant, depth: &depth) }
+                return
+            }
             // Warns about boxing in spliterators, for the JDK's own tests.
             if owner == "java/util/Tripwire", fieldName == "ENABLED" {
                 pushIntValue("0", depth: &depth)
@@ -4941,6 +4947,20 @@ struct MethodEmitter {
             try emitPoolCounterLookup(name: name, parsed: parsed, depth: &depth, offset: insn.offset)
             return
         }
+        if owner == printStreamClass, insn.opcode == .invokevirtual, hasJDKVersion(owner),
+            classFile.thisClass != owner
+        {
+            try emitPrintStreamCall(insn: insn, name: name, descriptor: descriptor, parsed: parsed, depth: &depth)
+            return
+        }
+        if owner == "java/lang/String", name == "join", descriptor.contains("Ljava/lang/Iterable;") {
+            try emitJoinIterable(depth: &depth, offset: insn.offset)
+            return
+        }
+        if owner == "java/net/URL", name == "lookupViaProviders" {
+            try emitURLHandler(depth: &depth, offset: insn.offset)
+            return
+        }
         if isVarHandleHook(owner: owner, name: name, isStatic: isStatic) {
             try emitVarHandleHook(name: name, owner: owner, parsed: parsed, depth: &depth, offset: insn.offset)
             return
@@ -4967,7 +4987,10 @@ struct MethodEmitter {
                 depth: &depth, offset: insn.offset)
             return
         }
-        if isIntrinsic(owner: hookOwner, name: name, descriptor: descriptor, isStatic: isStatic) {
+        if isIntrinsic(
+            owner: hookOwner, name: name, descriptor: descriptor, isStatic: isStatic,
+            isLoaded: hasJDKVersion(hookOwner))
+        {
             try emitIntrinsic(
                 insn: insn, owner: hookOwner, name: name, descriptor: descriptor,
                 parsed: parsed, depth: &depth)
@@ -5001,7 +5024,9 @@ struct MethodEmitter {
             depth -= 1
             return
         }
-        if owner == "java/net/InetSocketAddress", name == "<init>", descriptor == "(Ljava/lang/String;I)V" {
+        if owner == "java/net/InetSocketAddress", name == "<init>", descriptor == "(Ljava/lang/String;I)V",
+            !context.hierarchy.isLoaded(owner)
+        {
             let port = try popIntSlot(depth: &depth)
             let host = try popRefSlot(depth: &depth)
             let recv = try popRefSlot(depth: &depth)
@@ -5967,6 +5992,9 @@ struct MethodEmitter {
                 if name != classFile.thisClass {
                     fieldGlobals[mangleClassMeta(className: name)] = "@\(mangleClassMeta(className: name)) = external global %spacebound_class_t"
                 }
+            } else if isUnimplementedClass(caller: classFile.thisClass, name: name) {
+                emitUnimplementedJDKTrap(name, depth: &depth, offset: insn.offset)
+                return
             } else {
                 throw fail("cannot allocate array of unloaded class \(dotted(name))")
             }
@@ -6445,6 +6473,7 @@ struct MethodEmitter {
         case stringBufferClass: return "spacebound_string_buffer_new"
         case "java/security/SecureRandom": return "spacebound_secure_random_new"
         case localeOwner: return "spacebound_locale_new"
+        case _ where isRuntimeSocket(name) && context.hierarchy.isLoaded(name): return nil
         case "java/net/ServerSocket": return "spacebound_server_socket_new"
         case "java/net/Socket": return "spacebound_socket_new"
         case "java/net/InetSocketAddress": return "spacebound_inet_socket_address_new"
@@ -6499,7 +6528,7 @@ struct MethodEmitter {
         // The constructor of a class that `isNameOnlyClass` describes aborts,
         // and so does that of `PrintStream`.
         if isIgnoredObject(caller: classFile.thisClass, name: name) || isNameOnlyClass(name)
-            || name == "java/io/PrintStream"
+            || name == printStreamClass && !hasJDKVersion(name)
         {
             pushPtr("null", depth: &depth)
             return
@@ -6720,6 +6749,11 @@ struct MethodEmitter {
             let hasDelimiter = !descriptor.hasPrefix("()")
             let delimiter = hasDelimiter ? try popRefSlot(depth: &depth) : "null"
             emit("  \(r) = call ptr @spacebound_collector_joining(ptr \(delimiter), i32 \(hasDelimiter ? 1 : 0))")
+        case ("java/util/stream/Collectors", "collectingAndThen"):
+            let finisher = try popRefSlot(depth: &depth)
+            let collector = try popRefSlot(depth: &depth)
+            declares.insert("declare ptr @spacebound_collector_and_then(ptr, ptr, i32)")
+            emit("  \(r) = call ptr @spacebound_collector_and_then(ptr \(collector), ptr \(finisher), i32 \(apply))")
         case ("java/util/stream/Collectors", "toCollection"):
             let supplier = try popRefSlot(depth: &depth)
             let add = callbackSlot("add", "(Ljava/lang/Object;)Z")
@@ -8907,8 +8941,9 @@ struct MethodEmitter {
                     "()Ljava/lang/Class;", "()Ljava/security/ProtectionDomain;":
                     _ = try popReceiverNonNull(depth: &depth, offset: insn.offset)
                 // Charsets other than the common six are found by a class name
-                // put together at run time.
-                case "()Ljava/lang/Object;" where classFile.thisClass == "sun/nio/cs/StandardCharsets":
+                // put together at run time, and keys by one that a provider names.
+                case "()Ljava/lang/Object;"
+                    where ["sun/nio/cs/StandardCharsets", "sun/security/x509/X509Key"].contains(classFile.thisClass):
                     _ = try popReceiverNonNull(depth: &depth, offset: insn.offset)
                 default:
                     throw fail("internal error: unhandled Class trap \(name)\(descriptor)")
@@ -10449,9 +10484,28 @@ struct MethodEmitter {
             descriptor == "(Ljava/io/PrintStream;)V" {
             let target = try popSlot(depth: &depth)
             let recv = try popReceiverNonNull(depth: &depth, offset: insn.offset)
-            let stream = printStreamNumber(try emitNullCheck(target, offset: insn.offset))
-            emit("  call void @spacebound_exception_print_stack(ptr \(recv), i32 \(stream))")
-            emitPendingCheck(at: insn.offset)
+            let stream = try emitNullCheck(target, offset: insn.offset)
+            guard hasJDKVersion(printStreamClass) else {
+                emit("  call void @spacebound_exception_print_stack(ptr \(recv), i32 \(printStreamNumber(stream)))")
+                emitPendingCheck(at: insn.offset)
+                return
+            }
+            try emitForPrintStream(stream) { emitter in
+                let number = emitter.printStreamNumber(stream)
+                emitter.emit("  call void @spacebound_exception_print_stack(ptr \(recv), i32 \(number))")
+                emitter.emitPendingCheck(at: insn.offset)
+            } made: { emitter in
+                let text = emitter.fresh("%pst")
+                emitter.declares.insert("declare ptr @spacebound_exception_stack_text(ptr)")
+                emitter.emit("  \(text) = call ptr @spacebound_exception_stack_text(ptr \(recv))")
+                var depth = depth
+                emitter.pushPtr(stream, depth: &depth)
+                emitter.pushPtr(text, depth: &depth)
+                let println = "(Ljava/lang/String;)V"
+                try emitter.emitVirtualCall(
+                    insn: insn, owner: printStreamClass, name: "println", descriptor: println,
+                    parsed: try parseMethodDescriptor(println), depth: &depth)
+            }
             return
         }
         if insn.opcode != .invokestatic, name == "printStackTrace", descriptor == "(Ljava/io/PrintWriter;)V" {
@@ -12034,7 +12088,7 @@ struct MethodEmitter {
             isSpecial: site.implKind == 7, hierarchy: context.hierarchy)
         if isIntrinsic(
             owner: hookOwner, name: site.implName, descriptor: site.implDescriptor,
-            isStatic: site.implIsStatic)
+            isStatic: site.implIsStatic, isLoaded: hasJDKVersion(hookOwner))
         {
             throw fail(
                 "lambda target \(site.implOwner).\(site.implName)\(site.implDescriptor) is a runtime hook",
@@ -12443,7 +12497,7 @@ struct MethodEmitter {
 
 extension MethodEmitter {
     /// `count` instructions that end just before `offset`.
-    private func instructions(before offset: Int, count: Int) -> ArraySlice<Instruction>? {
+    func instructions(before offset: Int, count: Int) -> ArraySlice<Instruction>? {
         guard let index = code.instructions.firstIndex(where: { $0.offset == offset }),
             index >= count
         else { return nil }
@@ -12472,7 +12526,7 @@ extension MethodEmitter {
 
     /// The constant an `ldc` or `ldc_w` pushes, or nil. A local variable of
     /// an initializer that only ever holds one constant counts as that constant.
-    private func loadedConstant(_ insn: Instruction) throws -> ConstantPoolEntry? {
+    func loadedConstant(_ insn: Instruction) throws -> ConstantPoolEntry? {
         if methodContext.methodName == "<clinit>", let local = localLoaded(by: insn) {
             let stores = code.instructions.indices.filter { localStored(by: code.instructions[$0]) == local }
             guard stores.count == 1, let store = stores.first, store > 0 else { return nil }

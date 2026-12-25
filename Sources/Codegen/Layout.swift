@@ -33,6 +33,7 @@ private let streamStaticOperations: Set<String> = [
     "java/util/stream/Stream.of([Ljava/lang/Object;)Ljava/util/stream/Stream;",
     "java/util/stream/Collectors.toList()Ljava/util/stream/Collector;",
     "java/util/stream/Collectors.toSet()Ljava/util/stream/Collector;",
+    "java/util/stream/Collectors.collectingAndThen(Ljava/util/stream/Collector;Ljava/util/function/Function;)Ljava/util/stream/Collector;",
     "java/util/stream/Collectors.joining()Ljava/util/stream/Collector;",
     "java/util/stream/Collectors.joining(Ljava/lang/CharSequence;)Ljava/util/stream/Collector;",
     "java/util/stream/Collectors.toCollection(Ljava/util/function/Supplier;)Ljava/util/stream/Collector;",
@@ -196,6 +197,7 @@ public func isHookedJDKBody(owner: String, name: String, descriptor: String) -> 
         || (owner == formatterOwner || owner == formatSpecifierOwner)
             && isUnimplementedFormat(name: name, descriptor: descriptor)
         || isUnimplementedTimeCall(owner: owner, name: name)
+        || isUnimplementedNetworkCall(owner: owner, name: name)
         || owner == linesSpliterator && isUnimplementedFileSystemCall(owner: owner, name: name)
         || isNameOnlyClass(owner) || isModuleProviderCall(owner: owner, name: name)
         || isWorkerWithPermissions(owner: owner, name: name)
@@ -279,7 +281,10 @@ func unsafeOperation(name: String, descriptor: String) -> UnsafeOperation? {
 
 /// True for calls codegen implements directly (build skips its
 /// no-implementation check, reachability need not follow it).
-public func isIntrinsic(owner: String, name: String, descriptor: String, isStatic: Bool) -> Bool {
+public func isIntrinsic(
+    owner: String, name: String, descriptor: String, isStatic: Bool, isLoaded: Bool = false
+) -> Bool {
+    if isLoaded, isRuntimeSocket(owner) || owner == printStreamClass { return false }
     // println family on System.out.
     if !isStatic, owner == "java/io/PrintStream", name == "println" {
         return descriptor == "()V" || descriptor == "(I)V" || descriptor == "(J)V"
@@ -1637,6 +1642,7 @@ public func builtinUnloadedSuperMeta(_ superName: String) -> String? {
     case "java/lang/MatchException": return "spacebound_MatchException_class"
     case "java/io/IOException": return "spacebound_IOException_class"
     case "java/lang/InterruptedException": return "spacebound_InterruptedException_class"
+    case "java/io/InterruptedIOException": return "spacebound_InterruptedIOException_class"
     case "java/net/SocketTimeoutException": return "spacebound_SocketTimeoutException_class"
     case "java/lang/ClassNotFoundException": return "spacebound_ClassNotFoundException_class"
     case "java/lang/NoSuchMethodException": return "spacebound_NoSuchMethodException_class"

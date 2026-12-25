@@ -69,7 +69,7 @@ func fileSystemFunction(owner: String, name: String, descriptor: String) -> Stri
         default: return nil
         }
     case "jdk/internal/util/StaticProperty":
-        return ["userDir", "userHome", "javaIoTmpDir", "jnuEncoding"].contains(name)
+        return ["userDir", "userHome", "userName", "javaIoTmpDir", "jnuEncoding"].contains(name)
             ? "spacebound_static_property" : nil
     case unsafeOwner:
         switch (name, descriptor) {
@@ -114,6 +114,7 @@ func staticProperty(owner: String, name: String) -> String? {
     switch name {
     case "userDir": return "user.dir"
     case "userHome": return "user.home"
+    case "userName": return "user.name"
     case "javaIoTmpDir": return "java.io.tmpdir"
     case "jnuEncoding": return "sun.jnu.encoding"
     default: return nil
@@ -132,17 +133,22 @@ func isFileSystemNoOp(owner: String, name: String) -> Bool {
         ("sun/nio/ch/IOUtil", "initIDs"), ("sun/nio/ch/FileKey", "initIDs"), ("sun/nio/ch/FileDispatcherImpl", "init0"),
         ("java/nio/Bits", "reserveMemory"), ("java/nio/Bits", "unreserveMemory"),
         // An interrupt does not close the channel a thread is blocked on.
-        ("sun/nio/ch/NativeThread", "signal"),
         ("java/nio/channels/spi/AbstractInterruptibleChannel", "blockedOn"),
         ("sun/nio/fs/UnixUserDefinedFileAttributeView", "copyExtendedAttributes"):
         return true
-    default: return false
+    default: return isNetworkNoOp(owner: owner, name: name)
     }
 }
 
 /// Runtime functions that replace a call only in one class of the JDK. The
 /// receiver, which may be null, comes first.
 func callerFunction(caller: String, owner: String, name: String, descriptor: String) -> String? {
+    if ["java/util/Date", "java/text/SimpleDateFormat", "java/util/TimeZone"].contains(owner),
+        !headerWriters.contains(caller)
+    {
+        return timeCallerFunction(caller: caller, owner: owner, name: name)
+            ?? springCallerFunction(caller: caller, owner: owner, name: name, descriptor: descriptor)
+    }
     switch (caller, owner, name) {
     // `UnixFileSystem` reads its separators from the system properties, which
     // exist only in the runtime.
@@ -150,29 +156,33 @@ func callerFunction(caller: String, owner: String, name: String, descriptor: Str
     // The table of content types is in the runtime, not in a resource.
     case ("java/net/URLConnection$1", "java/net/FileNameMap", "getContentTypeFor"):
         return "spacebound_content_type"
-    // The date a file changed, as a header.
-    case (fileURLConnection, "java/util/Date", "<init>"): return "spacebound_header_date_init"
-    case (fileURLConnection, "java/text/SimpleDateFormat", "<init>"): return "spacebound_header_format_init"
-    case (fileURLConnection, "java/text/SimpleDateFormat", "setTimeZone"):
+    // A date in a header.
+    case (_, "java/util/Date", "<init>"): return "spacebound_header_date_init"
+    case (_, "java/text/SimpleDateFormat", "<init>"): return "spacebound_header_format_init"
+    case (_, "java/text/SimpleDateFormat", "setTimeZone"):
         return "spacebound_header_format_set_zone"
-    case (fileURLConnection, "java/text/SimpleDateFormat", "format"): return "spacebound_header_date_format"
-    case (fileURLConnection, "java/util/TimeZone", "getTimeZone"): return "spacebound_header_zone"
+    case (_, "java/text/SimpleDateFormat", "format"): return "spacebound_header_date_format"
+    case (_, "java/util/TimeZone", "getTimeZone"): return "spacebound_header_zone"
     case ("sun/reflect/generics/factory/CoreReflectionFactory", "java/lang/Class", "forName"):
         return "spacebound_class_for_generic_type"
     default:
         return timeCallerFunction(caller: caller, owner: owner, name: name)
             ?? loaderCallerFunction(caller: caller, owner: owner, name: name)
             ?? threadPoolCallerFunction(caller: caller, owner: owner, name: name)
+            ?? networkCallerFunction(caller: caller, owner: owner, name: name)
             ?? numberFormatCallerFunction(caller: caller, owner: owner, name: name)
             ?? springCallerFunction(caller: caller, owner: owner, name: name, descriptor: descriptor)
     }
 }
 
-private let fileURLConnection = "sun/net/www/protocol/file/FileURLConnection"
+/// They put the date a file changed in a header.
+private let headerWriters = [
+    "sun/net/www/protocol/file/FileURLConnection", "sun/net/www/protocol/http/HttpURLConnection",
+]
 
-/// Whether `new` makes the runtime's date for the header of a file URL.
+/// Whether `new` makes the runtime's date for a header.
 func isHeaderDate(caller: String, name: String) -> Bool {
-    caller == fileURLConnection && ["java/util/Date", "java/text/SimpleDateFormat"].contains(name)
+    headerWriters.contains(caller) && ["java/util/Date", "java/text/SimpleDateFormat"].contains(name)
 }
 
 /// Holds a device and an inode, which its native method finds.

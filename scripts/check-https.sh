@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+# TLS gate (needs the tools of a JDK 21 on PATH, plus that JDK's jmods, and
+# OpenSSL on Linux). Makes certificates, starts servers for them on the JVM, and
+# compares a client with the JVM: stdout, stderr and exit status, also while
+# collecting garbage constantly. Nothing outside this computer is asked.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+SPACEBOUND=${SPACEBOUND:-.build/debug/spacebound}
+FIX=fixtures/https
+OUT=$FIX/build
+NATIVE_OUT=/tmp/spacebound-https
+
+command -v javac >/dev/null || { echo "need javac on PATH"; exit 2; }
+JAVA_HOME=$(java -XshowSettings:properties -version 2>&1 | sed -n 's/^ *java.home = //p')
+[ -n "$JAVA_HOME" ] || { echo "cannot find java.home"; exit 2; }
+
+fail=0
+if scripts/build-runtime-classes.sh --check; then echo "ok runtime-classes"; else echo "FAIL runtime-classes"; fail=1; fi
+
+swift build
+rm -rf "$OUT" "$NATIVE_OUT"
+mkdir -p "$OUT/classes" "$OUT/server" "$NATIVE_OUT"
+javac --release 17 -d "$OUT/classes" "$FIX/HttpsRequests.java"
+javac -d "$OUT/server" "$FIX/Server.java"
+"$FIX/keys.sh" "$OUT/keys"
+
+java -cp "$OUT/server" Server "$OUT/keys" "$OUT/ports" >"$OUT/server.log" 2>&1 &
+server=$!
+trap 'kill "$server" 2>/dev/null || true' EXIT
+for ((i = 0; i < 300; i++)); do
+  [ -f "$OUT/ports" ] && break
+  sleep 0.1
+done
+[ -f "$OUT/ports" ] || { echo "FAIL server: did not start"; cat "$OUT/server.log"; exit 1; }
+
+run() { # name command...
+  local name=$1 code=0
+  shift
+  "$@" >"$NATIVE_OUT/$name.out" 2>"$NATIVE_OUT/$name.err" || code=$?
+  echo "$code" >"$NATIVE_OUT/$name.status"
+}
+
+run HttpsRequests.want java -Djavax.net.ssl.trustStore="$OUT/keys/trust.p12" \
+  -Djavax.net.ssl.trustStorePassword=password -cp "$OUT/classes" HttpsRequests "$OUT/ports"
+if ! "$SPACEBOUND" build -o "$NATIVE_OUT/HttpsRequests" --main-class HttpsRequests --jdk "$JAVA_HOME" \
+  "$OUT/classes" >"$NATIVE_OUT/build.log" 2>&1; then
+  echo "FAIL HttpsRequests: spacebound build failed"; tail -20 "$NATIVE_OUT/build.log"; exit 1
+fi
+export SSL_CERT_FILE=$OUT/keys/authority.pem
+run HttpsRequests.got "$NATIVE_OUT/HttpsRequests" "$OUT/ports"
+SPACEBOUND_GC_STRESS=50 run HttpsRequests-gc-stress.got "$NATIVE_OUT/HttpsRequests" "$OUT/ports"
+for name in HttpsRequests HttpsRequests-gc-stress; do
+  bad=0
+  for part in out err status; do
+    diff -u "$NATIVE_OUT/HttpsRequests.want.$part" "$NATIVE_OUT/$name.got.$part" || bad=1
+  done
+  if [ "$bad" = 0 ]; then echo "ok $name"; else echo "FAIL $name"; fail=1; fi
+done
+exit "$fail"

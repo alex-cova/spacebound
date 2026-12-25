@@ -45,10 +45,18 @@ func threadFunction(name: String, descriptor: String) -> String? {
     }
 }
 
+private func isStripedCounter(_ name: String) -> Bool {
+    ["Striped64", "LongAdder", "DoubleAdder", "LongAccumulator", "DoubleAccumulator"]
+        .contains { name == "java/util/concurrent/atomic/\($0)" }
+}
+
 func threadStaticFunction(owner: String, name: String) -> String? {
     switch (owner, name) {
     case (threadOwner, "setDefaultUncaughtExceptionHandler"): return "spacebound_thread_set_default_handler"
     case (threadOwner, "getDefaultUncaughtExceptionHandler"): return "spacebound_thread_default_handler"
+    // `LongAdder` spreads its count by the same number as `ConcurrentHashMap`.
+    case (_, "getProbe") where isStripedCounter(owner): return "spacebound_thread_probe"
+    case (_, "advanceProbe") where isStripedCounter(owner): return "spacebound_thread_probe_advance"
     default: return nil
     }
 }
