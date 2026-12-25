@@ -322,6 +322,7 @@ static void register_builtin(spacebound_class_t *cls) {
     __atomic_store_n(&registry, r, __ATOMIC_RELEASE);
 }
 
+static void describe_builtin_metadata(void);
 static void register_builtin_enum_tables(void);
 static void register_builtin_logging_levels(void);
 static void register_builtin_locales(void);
@@ -494,6 +495,7 @@ __attribute__((constructor)) static void register_builtins(void) {
         // Only the first four are constants of the class file format.
         spacebound_register_interfaces(boxes[i], box_ifaces, i < 4 ? 4 : 3);
     }
+    describe_builtin_metadata();
 }
 
 void spacebound_register_class(spacebound_class_t *cls) {
@@ -11808,6 +11810,26 @@ static reflect_reg_t *bundle_for(spacebound_class_t *declaring) {
     return NULL;
 }
 
+// A few JDK interfaces, such as Comparable, and Object have metadata here and
+// in the image. The program sees both: a class literal is the one here, and a
+// superclass the other. So reflection has to describe both.
+static void describe_builtin_twin(const reflect_reg_t *reg) {
+    spacebound_class_t *seen = lookup(reg->bundle.declaring->name);
+    if (!reg->bundle.invoke || !seen || bundle_for(seen)
+        || ((reg->bundle.class_modifiers & 0x0200) == 0 && seen != &spacebound_Object_class)) {
+        return;
+    }
+    reflect_reg_t *copy = malloc(sizeof(reflect_reg_t));
+    if (!copy) {
+        fprintf(stderr, "spacebound: out of memory in reflect registry\n");
+        exit(1);
+    }
+    copy->bundle = reg->bundle;
+    copy->bundle.declaring = seen;
+    copy->next = reflect_registry;
+    reflect_registry = copy;
+}
+
 void spacebound_reflect_register(spacebound_class_t *declaring, void *methods, int nmethods, void *ctors,
                                int nctors, void *fields, int nfields, void *rget, void *rset, void *invoke,
                                void *construct, int class_modifiers, const char *nest_host, void *annos,
@@ -11837,6 +11859,14 @@ void spacebound_reflect_register(spacebound_class_t *declaring, void *methods, i
     reg->bundle.nannos = nannos;
     reg->next = reflect_registry;
     reflect_registry = reg;
+    describe_builtin_twin(reg);
+}
+
+// The built-in classes can register before or after the others.
+static void describe_builtin_metadata(void) {
+    for (reflect_reg_t *r = reflect_registry; r; r = r->next) {
+        describe_builtin_twin(r);
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -11961,6 +11991,7 @@ static int builtin_class_modifiers(const char *name) {
         {"java/util/regex/Matcher", 0x11},
         {"java/util/regex/Pattern", 0x11},
         {"java/util/regex/PatternSyntaxException", 0x1},
+        {"java/util/stream/IntStream", 0x601},
         {"java/util/stream/Stream", 0x601},
         {"jdk/internal/loader/ClassLoaders$AppClassLoader", 0xa},
         {"jdk/internal/loader/ClassLoaders$PlatformClassLoader", 0xa},
@@ -13318,6 +13349,68 @@ static void *proxy_class_alloc(size_t size) {
     return p;
 }
 
+typedef struct {
+    int64_t slot;
+    void *fn;
+} proxy_call_t;
+
+typedef struct proxy_calls {
+    spacebound_class_t *type;
+    const proxy_call_t *calls;
+    int count;
+    struct proxy_calls *next;
+} proxy_calls_t;
+
+static proxy_calls_t *proxy_calls = NULL;
+
+// The functions that call the methods of a JDK interface on a proxy, by their
+// numbers in a vtable. Runs before `main`.
+void spacebound_register_proxy_calls(void *type, const void *calls, int count) {
+    proxy_calls_t *e = proxy_class_alloc(sizeof(proxy_calls_t));
+    e->type = type;
+    e->calls = calls;
+    e->count = count;
+    e->next = proxy_calls;
+    proxy_calls = e;
+}
+
+static void set_proxy_call(void **table, int count, int slot, void *fn) {
+    if (slot >= 0 && slot < count && !table[slot]) {
+        table[slot] = fn;
+    }
+}
+
+// Compiled code asks the handler by the name of the method. The table is for
+// the functions here that call a JDK interface. Two methods can share a
+// number if no class of the program has both; the first interface wins.
+static void fill_proxy_table(spacebound_class_t *cls, const char **names, int count) {
+    int size = 0;
+    for (proxy_calls_t *e = proxy_calls; e; e = e->next) {
+        for (int i = 0; i < e->count; i++) {
+            size = e->calls[i].slot >= size ? (int)e->calls[i].slot + 1 : size;
+        }
+    }
+    if (size == 0) {
+        return;
+    }
+    void **table = proxy_class_alloc((size_t)size * sizeof(void *));
+    set_proxy_call(table, size, spacebound_slot_tostring, (void *)spacebound_proxy_to_string);
+    set_proxy_call(table, size, spacebound_slot_equals, (void *)spacebound_proxy_equals);
+    set_proxy_call(table, size, spacebound_slot_hashcode, (void *)spacebound_proxy_hash);
+    for (int i = 0; i < count; i++) {
+        for (proxy_calls_t *e = proxy_calls; e; e = e->next) {
+            for (int j = 0; strcmp(e->type->name, names[i]) == 0 && j < e->count; j++) {
+                set_proxy_call(table, size, (int)e->calls[j].slot, e->calls[j].fn);
+            }
+        }
+    }
+    for (int i = 0; i < size; i++) {
+        set_proxy_call(table, size, i, (void *)spacebound_trap_abstract);
+    }
+    cls->vtable = table;
+    cls->vtable_len = size;
+}
+
 // The class of a proxy: one for each list of interfaces, as on the JVM. It
 // lives as long as the program.
 static spacebound_class_t *proxy_class_for(spacebound_class_t **ifaces, int count) {
@@ -13368,6 +13461,7 @@ static spacebound_class_t *proxy_class_for(spacebound_class_t **ifaces, int coun
         }
     }
     p->cls = (spacebound_class_t){CLASS_HEADER, name, &spacebound_DynamicProxy_class, NULL, 0};
+    fill_proxy_table(&p->cls, names, filled);
     spacebound_register_interfaces(&p->cls, names, filled);
     spacebound_register_direct_interfaces(&p->cls, p->names, count);
     register_builtin(&p->cls);
@@ -13463,6 +13557,63 @@ typedef struct {
 static void *annotation_invoke(
     spacebound_annotation_t *a, const char *name, const char *descriptor, void *args);
 
+static const direct_iface_reg_t *direct_interfaces_of(spacebound_class_t *cls) {
+    for (direct_iface_reg_t *e = direct_iface_regs; e; e = e->next) {
+        if (e->cls == cls) {
+            return e;
+        }
+    }
+    return NULL;
+}
+
+static int declares_method(spacebound_class_t *cls, const char *name, const char *descriptor) {
+    reflect_reg_t *reg = bundle_for(cls);
+    for (int i = 0; reg && i < reg->bundle.nmethods; i++) {
+        spacebound_reflect_method_entry_t *e = &reg->bundle.methods[i];
+        if (!e->is_static && strcmp(e->name, name) == 0 && strcmp(e->descriptor, descriptor) == 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+// The interface nearest to `cls` that declares the method. The first one
+// wins, unless a later one extends it.
+static spacebound_class_t *declaring_interface(
+    spacebound_class_t *cls, const char *name, const char *descriptor) {
+    if (declares_method(cls, name, descriptor)) {
+        return cls;
+    }
+    spacebound_class_t *best = NULL;
+    const direct_iface_reg_t *direct = direct_interfaces_of(cls);
+    for (int i = 0; direct && i < direct->count; i++) {
+        spacebound_class_t *parent = lookup(direct->names[i]);
+        spacebound_class_t *found = parent ? declaring_interface(parent, name, descriptor) : NULL;
+        if (found && (!best || (found != best && spacebound_class_is_assignable_from(best, found)))) {
+            best = found;
+        }
+    }
+    return best;
+}
+
+// The method that a proxy gives its handler: the one of the first of its
+// interfaces that has it, wherever the caller found it. NULL if no reflection
+// data describes it.
+static void *proxy_method(spacebound_class_t *cls, const char *name, const char *descriptor) {
+    if (declares_method(&spacebound_Object_class, name, descriptor)) {
+        return spacebound_reflect_lookup_method(&spacebound_Object_class, name, descriptor);
+    }
+    const direct_iface_reg_t *direct = direct_interfaces_of(cls);
+    for (int i = 0; direct && i < direct->count; i++) {
+        spacebound_class_t *type = lookup(direct->names[i]);
+        spacebound_class_t *found = type ? declaring_interface(type, name, descriptor) : NULL;
+        if (found) {
+            return spacebound_reflect_lookup_method(found, name, descriptor);
+        }
+    }
+    return NULL;
+}
+
 void *spacebound_proxy_invoke(void *proxy, const char *ifaceBinary, const char *name,
                             const char *descriptor, void *args) {
     spacebound_dynamic_proxy_t *p = proxy;
@@ -13474,12 +13625,16 @@ void *spacebound_proxy_invoke(void *proxy, const char *ifaceBinary, const char *
         return annotation_invoke(
             (spacebound_annotation_t *)proxy, name, descriptor, args);
     }
-    spacebound_class_t *declaring = lookup(ifaceBinary);
-    if (!declaring) {
+    // As on the JVM, the call has no array when the method has no parameters.
+    if (args && array_length_of(args) == 0) {
+        args = NULL;
+    }
+    void *method = proxy_method(p->cls, name, descriptor);
+    spacebound_class_t *declaring = method ? NULL : lookup(ifaceBinary);
+    if (!method && !declaring) {
         spacebound_throw_builtin("java/lang/IllegalArgumentException", "proxy interface not in image");
         return NULL;
     }
-    void *method = spacebound_reflect_lookup_method(declaring, name, descriptor);
     if (!method) {
         spacebound_method_obj_t *m = spacebound_alloc(sizeof(spacebound_method_obj_t));
         m->cls = &spacebound_Method_class;
@@ -13492,6 +13647,51 @@ void *spacebound_proxy_invoke(void *proxy, const char *ifaceBinary, const char *
         method = m;
     }
     return call_invocation_handler(p->handler, proxy, method, args);
+}
+
+// What a handler returned for a method whose type is a class other than
+// Object.
+void *spacebound_proxy_result(void *result, const char *type) {
+    if (spacebound_pending) {
+        return NULL;
+    }
+    spacebound_check_cast(result, type);
+    return spacebound_pending ? NULL : result;
+}
+
+// The same for a primitive type, by its letter in a descriptor.
+int64_t spacebound_proxy_primitive(void *result, int kind) {
+    static const struct { char kind; const char *box, *method; } boxes[] = {
+        {'Z', "java/lang/Boolean", "java.lang.Boolean.booleanValue()"},
+        {'B', "java/lang/Byte", "java.lang.Byte.byteValue()"},
+        {'C', "java/lang/Character", "java.lang.Character.charValue()"},
+        {'S', "java/lang/Short", "java.lang.Short.shortValue()"},
+        {'I', "java/lang/Integer", "java.lang.Integer.intValue()"},
+        {'J', "java/lang/Long", "java.lang.Long.longValue()"},
+        {'F', "java/lang/Float", "java.lang.Float.floatValue()"},
+        {'D', "java/lang/Double", "java.lang.Double.doubleValue()"},
+    };
+    size_t i = 0;
+    while (boxes[i].kind != kind) {
+        i++;
+    }
+    if (spacebound_pending) {
+        return 0;
+    }
+    if (!result) {
+        char message[256];
+        snprintf(message, sizeof(message),
+                 "Cannot invoke \"%s\" because the return value of "
+                 "\"java.lang.reflect.InvocationHandler.invoke(Object, java.lang.reflect.Method, Object[])\" is null",
+                 boxes[i].method);
+        spacebound_throw_builtin("java/lang/NullPointerException", message);
+        return 0;
+    }
+    spacebound_check_cast(result, boxes[i].box);
+    if (spacebound_pending) {
+        return 0;
+    }
+    return kind == 'J' || kind == 'D' ? box_i64(result) : box_i32(result);
 }
 
 // Methods of Object, which the handler answers too.

@@ -428,8 +428,10 @@ private func buildExecutable(
         reachability.dynamicSites.formUnion(extra.dynamicSites)
         reachability.findsResources = reachability.findsResources || extra.findsResources
         reachability.readsGenerics = reachability.readsGenerics || extra.readsGenerics
+        reachability.makesProxies = reachability.makesProxies || extra.makesProxies
     }
     reflectedClasses.formUnion(reachability.namedClasses.union(reachability.setterClasses))
+    reflectedClasses.formUnion(reachability.proxiedPlatformInterfaces)
     syncUniverseAfterReachability(universe: &universe, classes: workingClasses)
     pinOnDemandClasses()
     // Admitted JDK classes with assert statements compile asserts as disabled
@@ -709,6 +711,7 @@ private func buildExecutable(
         assertionsAsDisabled: assertionsAsDisabled,
         admittedClasses: Set(universe.jdkPinned.keys),
         isReflected: { [reflectedClasses] in request.reflection == .full || reflectedClasses.contains($0) },
+        makesProxies: reachability.makesProxies,
         missingClasses: missingClasses,
         jdkData: try jdkCatalog?.dataFiles(for: universe.all) ?? [:])
 
