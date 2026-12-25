@@ -17,7 +17,7 @@ struct ProxyCall {
         func text(_ part: String, _ value: String) -> String {
             let bytes = Array(value.utf8) + [0]
             lines.append(
-                "@\(symbol).\(part) = linkonce_odr constant [\(bytes.count) x i8] c\"\(llvmEscape(bytes))\"")
+                "@\(symbol).\(part) = private unnamed_addr constant [\(bytes.count) x i8] c\"\(llvmEscape(bytes))\"")
             return "ptr @\(symbol).\(part)"
         }
         let method = [text("owner", owner), text("name", name), text("descriptor", descriptor)]
