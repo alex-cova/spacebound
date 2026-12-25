@@ -1595,6 +1595,7 @@ struct ModuleGen {
             return (throwableDefault(of: cls, name: name, descriptor: descriptor, hierarchy: context.hierarchy)
                 ?? vtableDefault(name: name, descriptor: descriptor)).map(mangledReference(to:))
         }
+        declareAdoptedAddresses(fieldGlobals: &fieldGlobals)
         for (function, descriptor) in threadFunctions where !isDeclaredInEveryModule(function) {
             if let parsed = try? parseMethodDescriptor(descriptor) {
                 // As `emitPlatformHook` writes it, so that a module has one.
@@ -2017,6 +2018,7 @@ struct ModuleGen {
             )
         }
         emitLoaderAdoption(meta: meta)
+        emitAddressAdoption(meta: meta)
         for initEntry in stringStaticInits {
             let (label, length) = stringConstant(initEntry.value, prefix: ".strinit")
             emit("  %s\(initEntry.global) = call ptr @spacebound_new_string(ptr \(constPtr(label, length)), i32 \(length - 1))")
@@ -4924,10 +4926,12 @@ struct MethodEmitter {
                 insn: insn, owner: owner, name: name, descriptor: descriptor, parsed: parsed, depth: &depth)
             return
         }
-        if isPrivilegedAction(owner: owner, name: name, descriptor: descriptor) {
+        if let action = privilegedAction(
+            caller: classFile.thisClass, owner: owner, name: name, descriptor: descriptor)
+        {
             let run = "()Ljava/lang/Object;"
             try emitVirtualCall(
-                insn: insn, owner: "java/security/PrivilegedAction", name: "run", descriptor: run,
+                insn: insn, owner: action, name: "run", descriptor: run,
                 parsed: try parseMethodDescriptor(run), depth: &depth)
             return
         }
@@ -4937,6 +4941,10 @@ struct MethodEmitter {
         }
         if isPoolCounterLookup(caller: classFile.thisClass, owner: owner, name: name) {
             try emitPoolCounterLookup(name: name, parsed: parsed, depth: &depth, offset: insn.offset)
+            return
+        }
+        if owner == "java/net/URL", name == "lookupViaProviders" {
+            try emitURLHandler(depth: &depth, offset: insn.offset)
             return
         }
         if isVarHandleHook(owner: owner, name: name, isStatic: isStatic) {
@@ -4965,7 +4973,10 @@ struct MethodEmitter {
                 depth: &depth, offset: insn.offset)
             return
         }
-        if isIntrinsic(owner: hookOwner, name: name, descriptor: descriptor, isStatic: isStatic) {
+        if isIntrinsic(
+            owner: hookOwner, name: name, descriptor: descriptor, isStatic: isStatic,
+            isLoaded: context.hierarchy.isLoaded(hookOwner))
+        {
             try emitIntrinsic(
                 insn: insn, owner: hookOwner, name: name, descriptor: descriptor,
                 parsed: parsed, depth: &depth)
@@ -4999,7 +5010,9 @@ struct MethodEmitter {
             depth -= 1
             return
         }
-        if owner == "java/net/InetSocketAddress", name == "<init>", descriptor == "(Ljava/lang/String;I)V" {
+        if owner == "java/net/InetSocketAddress", name == "<init>", descriptor == "(Ljava/lang/String;I)V",
+            !context.hierarchy.isLoaded(owner)
+        {
             let port = try popIntSlot(depth: &depth)
             let host = try popRefSlot(depth: &depth)
             let recv = try popRefSlot(depth: &depth)
@@ -6443,6 +6456,7 @@ struct MethodEmitter {
         case stringBufferClass: return "spacebound_string_buffer_new"
         case "java/security/SecureRandom": return "spacebound_secure_random_new"
         case localeOwner: return "spacebound_locale_new"
+        case _ where isRuntimeSocket(name) && context.hierarchy.isLoaded(name): return nil
         case "java/net/ServerSocket": return "spacebound_server_socket_new"
         case "java/net/Socket": return "spacebound_socket_new"
         case "java/net/InetSocketAddress": return "spacebound_inet_socket_address_new"
@@ -6718,6 +6732,11 @@ struct MethodEmitter {
             let hasDelimiter = !descriptor.hasPrefix("()")
             let delimiter = hasDelimiter ? try popRefSlot(depth: &depth) : "null"
             emit("  \(r) = call ptr @spacebound_collector_joining(ptr \(delimiter), i32 \(hasDelimiter ? 1 : 0))")
+        case ("java/util/stream/Collectors", "collectingAndThen"):
+            let finisher = try popRefSlot(depth: &depth)
+            let collector = try popRefSlot(depth: &depth)
+            declares.insert("declare ptr @spacebound_collector_and_then(ptr, ptr, i32)")
+            emit("  \(r) = call ptr @spacebound_collector_and_then(ptr \(collector), ptr \(finisher), i32 \(apply))")
         case ("java/util/stream/Collectors", "toCollection"):
             let supplier = try popRefSlot(depth: &depth)
             let add = callbackSlot("add", "(Ljava/lang/Object;)Z")
@@ -12032,7 +12051,7 @@ struct MethodEmitter {
             isSpecial: site.implKind == 7, hierarchy: context.hierarchy)
         if isIntrinsic(
             owner: hookOwner, name: site.implName, descriptor: site.implDescriptor,
-            isStatic: site.implIsStatic)
+            isStatic: site.implIsStatic, isLoaded: context.hierarchy.isLoaded(hookOwner))
         {
             throw fail(
                 "lambda target \(site.implOwner).\(site.implName)\(site.implDescriptor) is a runtime hook",
@@ -12441,7 +12460,7 @@ struct MethodEmitter {
 
 extension MethodEmitter {
     /// `count` instructions that end just before `offset`.
-    private func instructions(before offset: Int, count: Int) -> ArraySlice<Instruction>? {
+    func instructions(before offset: Int, count: Int) -> ArraySlice<Instruction>? {
         guard let index = code.instructions.firstIndex(where: { $0.offset == offset }),
             index >= count
         else { return nil }
@@ -12470,7 +12489,7 @@ extension MethodEmitter {
 
     /// The constant an `ldc` or `ldc_w` pushes, or nil. A local variable of
     /// an initializer that only ever holds one constant counts as that constant.
-    private func loadedConstant(_ insn: Instruction) throws -> ConstantPoolEntry? {
+    func loadedConstant(_ insn: Instruction) throws -> ConstantPoolEntry? {
         if methodContext.methodName == "<clinit>", let local = localLoaded(by: insn) {
             let stores = code.instructions.indices.filter { localStored(by: code.instructions[$0]) == local }
             guard stores.count == 1, let store = stores.first, store > 0 else { return nil }

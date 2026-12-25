@@ -63,6 +63,16 @@ extension MethodEmitter {
             emit("  \(lookup) = call ptr @spacebound_method_lookup()")
             pushPtr(lookup, depth: &depth)
         case "findVarHandle":
+            // A field of `Thread`; see `threadStaticFunction`.
+            if classFile.thisClass == "java/util/concurrent/atomic/Striped64",
+                let pushed = instructions(before: offset, count: 3),
+                case .class(let index)? = try loadedConstant(pushed[pushed.startIndex]),
+                try utf8(at: index) == threadOwner
+            {
+                for _ in 0..<4 { _ = try popSlot(depth: &depth) }
+                pushPtr("null", depth: &depth)
+                return
+            }
             let field = try constantField(at: offset, pushed: 3, use: "Lookup.findVarHandle")
             let kind = try accessKind(field.descriptor, offset: offset)
             for _ in 0..<4 { _ = try popSlot(depth: &depth) }

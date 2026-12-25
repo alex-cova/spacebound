@@ -626,6 +626,7 @@ public func computeReachability(
                 {
                     continue
                 }
+                if copiesStackTrace(caller: ref.className, name: target.name) { continue }
                 ensureLoaded(target.owner)
                 noteHookEdges(
                     caller: ref.className,
@@ -904,6 +905,33 @@ public let standardStreamMethods = [
     MethodRef(className: "java/io/FileOutputStream", name: "<init>", descriptor: "(Ljava/io/FileDescriptor;)V"),
 ]
 
+/// The JDK gives an exception the stack trace of another. The runtime does so
+/// without making the trace.
+public func copiesStackTrace(caller: String, name: String) -> Bool {
+    caller == "sun/nio/ch/NioSocketImpl" && ["getStackTrace", "setStackTrace"].contains(name)
+}
+
+/// The JDK finds the handlers of these protocols by the names of their
+/// classes: `http` and `https`.
+public let urlHandlers = ["http", "https"].map {
+    MethodRef(className: "sun/net/www/protocol/\($0)/Handler", name: "<init>", descriptor: "()V")
+}
+
+/// How the runtime makes and reads addresses, for the native methods of the
+/// network classes.
+public let addressMethods = [
+    MethodRef(
+        className: "java/net/InetAddress", name: "getByAddress",
+        descriptor: "(Ljava/lang/String;[B)Ljava/net/InetAddress;"),
+    MethodRef(className: "java/net/Inet4Address", name: "getAddress", descriptor: "()[B"),
+    MethodRef(className: "java/net/Inet6Address", name: "getAddress", descriptor: "()[B"),
+    MethodRef(className: "java/net/Inet6Address", name: "getScopeId", descriptor: "()I"),
+]
+
+/// Names the other end of an accepted connection.
+public let socketAddressConstructor = MethodRef(
+    className: "java/net/InetSocketAddress", name: "<init>", descriptor: "(Ljava/net/InetAddress;I)V")
+
 /// What `Throwable.printStackTrace` calls on the `PrintWriter` it is given.
 public let stackTraceWriterMethod = MethodRef(
     className: "java/io/PrintWriter", name: "println", descriptor: "(Ljava/lang/String;)V")
@@ -959,6 +987,10 @@ public func madeObject(caller: String, owner: String, name: String) -> MadeObjec
     case ("sun/util/calendar/CalendarSystem", "java/lang/Class", "newInstance"):
         return MadeObject(
             method: MethodRef(className: "sun/util/calendar/JulianCalendar", name: "<init>", descriptor: "()V"),
+            argument: nil)
+    case ("java/net/ProxySelector", "java/lang/Class", "newInstance"):
+        return MadeObject(
+            method: MethodRef(className: "sun/net/spi/DefaultProxySelector", name: "<init>", descriptor: "()V"),
             argument: nil)
     case ("java/time/zone/ZoneRulesProvider", "java/util/ServiceLoader", "iterator"):
         return MadeObject(
@@ -1068,6 +1100,9 @@ private func runtimeHookEdges(caller: String?, owner: String, name: String, desc
         // For a system call that fails.
         edges.calls.append(MethodRef(
             className: "sun/nio/fs/UnixException", name: "<init>", descriptor: "(I)V"))
+    case ("java/net/InetAddress", "isIPv6Supported"): edges.calls += addressMethods
+    case ("java/net/URL", "lookupViaProviders"): edges.calls += urlHandlers
+    case ("sun/nio/ch/Net", "accept"): edges.calls.append(socketAddressConstructor)
     case ("java/lang/InheritableThreadLocal", "createMap"):
         // New threads then copy the map.
         edges.calls.append(MethodRef(
@@ -1087,6 +1122,9 @@ private func runtimeHookEdges(caller: String?, owner: String, name: String, desc
             descriptor: "(Ljava/lang/String;)Ljava/lang/Class;", isInterface: false))
     case ("java/security/AccessController", "doPrivileged"):
         edges.interface("java/security/PrivilegedAction", "run", "()Ljava/lang/Object;")
+        if let caller, caller.hasPrefix("java/net/") || caller.hasPrefix("sun/net/") {
+            edges.interface("java/security/PrivilegedExceptionAction", "run", "()Ljava/lang/Object;")
+        }
     case ("java/lang/System", "getProperties"), ("java/lang/System", "getenv"):
         if descriptor.hasPrefix("()") { edges.calls += systemMapMethods(isEnvironment: name == "getenv") }
     case (_, "printStackTrace") where descriptor == "(Ljava/io/PrintWriter;)V":
@@ -1146,6 +1184,9 @@ private func runtimeHookEdges(caller: String?, owner: String, name: String, desc
         edges.container("java/util/HashSet")
     case ("java/util/stream/Collectors", "joining"):
         edges.object("toString", "()Ljava/lang/String;")
+    case ("java/util/stream/Collectors", "collectingAndThen"):
+        edges.interface(
+            "java/util/function/Function", "apply", "(Ljava/lang/Object;)Ljava/lang/Object;")
     case ("java/util/stream/Collectors", "toCollection"):
         edges.interface("java/util/function/Supplier", "get", "()Ljava/lang/Object;")
         edges.interface("java/util/Collection", "add", "(Ljava/lang/Object;)Z")

@@ -631,7 +631,7 @@ void *spacebound_uri_quote(void *text, long long low, long long high);
 void *spacebound_uri_encode(void *text);
 int spacebound_is_system_loader(void *loader);
 void *spacebound_url_decode(void *text);
-void *spacebound_url_handler_provider(void *protocol);
+int spacebound_url_protocol(void *protocol);
 void *spacebound_system_property(void *key);
 void *spacebound_system_property_or(void *key, void *fallback);
 void *spacebound_uri_decode(void *text, int keep_in_brackets);

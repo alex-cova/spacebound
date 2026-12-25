@@ -69,7 +69,7 @@ func fileSystemFunction(owner: String, name: String, descriptor: String) -> Stri
         default: return nil
         }
     case "jdk/internal/util/StaticProperty":
-        return ["userDir", "userHome", "javaIoTmpDir", "jnuEncoding"].contains(name)
+        return ["userDir", "userHome", "userName", "javaIoTmpDir", "jnuEncoding"].contains(name)
             ? "spacebound_static_property" : nil
     case unsafeOwner:
         switch (name, descriptor) {
@@ -114,6 +114,7 @@ func staticProperty(owner: String, name: String) -> String? {
     switch name {
     case "userDir": return "user.dir"
     case "userHome": return "user.home"
+    case "userName": return "user.name"
     case "javaIoTmpDir": return "java.io.tmpdir"
     case "jnuEncoding": return "sun.jnu.encoding"
     default: return nil
@@ -132,11 +133,10 @@ func isFileSystemNoOp(owner: String, name: String) -> Bool {
         ("sun/nio/ch/IOUtil", "initIDs"), ("sun/nio/ch/FileKey", "initIDs"), ("sun/nio/ch/FileDispatcherImpl", "init0"),
         ("java/nio/Bits", "reserveMemory"), ("java/nio/Bits", "unreserveMemory"),
         // An interrupt does not close the channel a thread is blocked on.
-        ("sun/nio/ch/NativeThread", "signal"),
         ("java/nio/channels/spi/AbstractInterruptibleChannel", "blockedOn"),
         ("sun/nio/fs/UnixUserDefinedFileAttributeView", "copyExtendedAttributes"):
         return true
-    default: return false
+    default: return isNetworkNoOp(owner: owner, name: name)
     }
 }
 
@@ -163,6 +163,7 @@ func callerFunction(caller: String, owner: String, name: String, descriptor: Str
         return timeCallerFunction(caller: caller, owner: owner, name: name)
             ?? loaderCallerFunction(caller: caller, owner: owner, name: name)
             ?? threadPoolCallerFunction(caller: caller, owner: owner, name: name)
+            ?? networkCallerFunction(caller: caller, owner: owner, name: name)
             ?? numberFormatCallerFunction(caller: caller, owner: owner, name: name)
             ?? springCallerFunction(caller: caller, owner: owner, name: name, descriptor: descriptor)
     }

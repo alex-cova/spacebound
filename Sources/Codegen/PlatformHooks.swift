@@ -59,8 +59,9 @@ func runtimeFunction(owner: String, name: String, descriptor: String, isStatic: 
         return "spacebound_is_system_loader"
     case ("sun/net/www/ParseUtil", "decode", "(Ljava/lang/String;)Ljava/lang/String;", true):
         return "spacebound_url_decode"
+    // See `emitURLHandler`.
     case ("java/net/URL", "lookupViaProviders", "(Ljava/lang/String;)Ljava/net/URLStreamHandler;", true):
-        return "spacebound_url_handler_provider"
+        return "spacebound_url_protocol"
     case ("sun/security/action/GetPropertyAction", "privilegedGetProperty",
         "(Ljava/lang/String;)Ljava/lang/String;", true):
         return "spacebound_system_property"
@@ -84,6 +85,8 @@ func runtimeFunction(owner: String, name: String, descriptor: String, isStatic: 
             ?? (isCurrencySymbol(owner: owner, name: name, descriptor: descriptor) ? "spacebound_currency_symbol" : nil)
             ?? systemFunction(owner: owner, name: name, descriptor: descriptor)
             ?? loaderFunction(owner: owner, name: name, descriptor: descriptor)
+            ?? (isNetworkFunction(owner: owner, name: name, descriptor: descriptor)
+                ? networkFunction(owner: owner, name: name) : nil)
         { return function }
         guard !isStatic else {
             return byteArrayFunction(owner: owner, name: name) ?? threadStaticFunction(owner: owner, name: name)
@@ -108,7 +111,8 @@ func isPropertiesDate(caller: String, name: String) -> Bool {
 func isAccessRegistration(owner: String, name: String) -> Bool {
     owner == "jdk/internal/access/SharedSecrets"
         && ["setJavaNetUriAccess", "setJavaNetURLAccess", "setJavaNioAccess",
-            "setJavaIOFileDescriptorAccess", "setJavaIOCPrintWriterAccess", "setJavaUtilConcurrentFJPAccess"]
+            "setJavaIOFileDescriptorAccess", "setJavaIOCPrintWriterAccess", "setJavaUtilConcurrentFJPAccess",
+            "setJavaNetInetAddressAccess", "setJavaNetHttpCookieAccess"]
             .contains(name)
 }
 
@@ -145,6 +149,7 @@ func fixedAnswer(owner: String, name: String) -> Int? {
     // Loads handler classes by name, from packages a property lists.
     case ("java/net/URL", "lookupViaProperty"): return 0
     default: return fileSystemAnswer(owner: owner, name: name) ?? loaderAnswer(owner: owner, name: name)
+            ?? networkAnswer(owner: owner, name: name)
     }
 }
 
@@ -175,6 +180,7 @@ func isUnimplementedCall(caller: String, owner: String, name: String, descriptor
     case ("sun/reflect/annotation/TypeAnnotationParser", _), ("sun/reflect/annotation/AnnotationSupport", _),
         ("sun/reflect/annotation/AnnotationType", _): return true
     case _ where isUnimplementedFileSystemCall(owner: owner, name: name): return true
+    case _ where isUnimplementedNetworkCall(owner: owner, name: name): return true
     case (formatterOwner, _), (formatSpecifierOwner, _):
         return isUnimplementedFormat(name: name, descriptor: descriptor)
     default:
@@ -194,6 +200,7 @@ func isUnimplementedClass(caller: String, name: String) -> Bool {
         || isUnimplementedLoaderClass(caller: caller, name: name)
         || isUnimplementedPoolClass(caller: caller, name: name)
         || isUnimplementedNumberFormatClass(caller: caller, name: name)
+        || isUnimplementedNetworkClass(caller: caller, name: name)
     { return true }
     if caller.hasPrefix("org/aspectj/") { return isAspectJWeavingClass(name) }
     if caller.hasPrefix("java/io/") {
@@ -212,7 +219,7 @@ func isUnimplementedClass(caller: String, name: String) -> Bool {
     }
     guard caller.hasPrefix("java/net/URL") || caller.hasPrefix("sun/net/www/protocol/") else { return false }
     return [
-        "java/net/InetAddress", "java/text/Collator",
+        "java/text/Collator",
         "sun/net/www/protocol/jar/JarURLConnection", "sun/net/www/protocol/jrt/Handler",
     ].contains(name)
 }

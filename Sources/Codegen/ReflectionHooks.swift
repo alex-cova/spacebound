@@ -131,7 +131,10 @@ let reflectionSupertypeDeclarations = [
 /// Runtime functions the module prelude declares, which a hook must not
 /// declare again.
 func isDeclaredInEveryModule(_ function: String) -> Bool {
-    ["spacebound_default_tostring", "spacebound_object_tostring", "spacebound_exception_get_cause"].contains(function)
+    [
+        "spacebound_default_tostring", "spacebound_object_tostring", "spacebound_exception_get_cause",
+        "spacebound_thread_probe", "spacebound_thread_probe_advance",
+    ].contains(function)
         || declaredAtomicFunctions.contains(function)
         || reflectionSupertypeDeclarations.contains { $0.contains("@\(function)(") }
 }

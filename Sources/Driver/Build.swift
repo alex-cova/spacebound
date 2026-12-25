@@ -477,7 +477,7 @@ private func buildExecutable(
         }
         if isIntrinsic(
             owner: ref.className, name: ref.name, descriptor: ref.descriptor,
-            isStatic: reachableMethodIsStatic(ref, classes: allClasses))
+            isStatic: reachableMethodIsStatic(ref, classes: allClasses), isLoaded: allClasses[ref.className] != nil)
         {
             continue
         }
@@ -528,7 +528,7 @@ private func buildExecutable(
         }
         if isIntrinsic(
             owner: ref.className, name: ref.name, descriptor: ref.descriptor,
-            isStatic: reachableMethodIsStatic(ref, classes: allClasses))
+            isStatic: reachableMethodIsStatic(ref, classes: allClasses), isLoaded: allClasses[ref.className] != nil)
         {
             return nil
         }
@@ -646,7 +646,7 @@ private func buildExecutable(
         }
         if isIntrinsic(
             owner: ref.className, name: ref.name, descriptor: ref.descriptor,
-            isStatic: reachableMethodIsStatic(ref, classes: allClasses))
+            isStatic: reachableMethodIsStatic(ref, classes: allClasses), isLoaded: allClasses[ref.className] != nil)
         {
             continue
         }

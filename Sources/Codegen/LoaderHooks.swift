@@ -109,6 +109,7 @@ func loaderOwner(owner: String, name: String) -> String {
 /// `loaderCallerFunction`.
 func isIgnoredObject(caller: String, name: String) -> Bool {
     caller == classLoader && domainClasses.contains(name)
+        || isIgnoredPermission(caller: caller, name: name)
         || caller == urlClassLoader && name == "jdk/internal/loader/URLClassPath"
 }
 
@@ -124,11 +125,11 @@ private let domainClasses = ["java/security/ProtectionDomain", "java/security/Co
 /// of them, and what would make one aborts. The JDK's modules answer for their
 /// names; see `loaderFunction`.
 func isNameOnlyClass(_ name: String) -> Bool {
-    domainClasses.contains(name) || name.hasPrefix("java/net/InetAddress")
+    domainClasses.contains(name)
         || name.hasPrefix("java/util/jar/") || name.hasPrefix("java/lang/module/")
         || name.hasPrefix("org/w3c/dom/") || name.hasPrefix("javax/xml/parsers/")
         || name.hasPrefix("javax/naming/") && !name.hasSuffix("Exception")
-        || ["java/lang/ModuleLayer", "java/net/JarURLConnection", "java/net/HttpURLConnection",
+        || ["java/lang/ModuleLayer", "java/net/JarURLConnection", 
             "java/lang/invoke/MethodHandle", "java/lang/invoke/MethodType", "java/util/ServiceLoader",
             "java/lang/Package", "sun/misc/Unsafe", "java/io/ObjectInputStream", "java/io/ObjectOutputStream",
             "java/io/ObjectStreamClass"].contains(name)

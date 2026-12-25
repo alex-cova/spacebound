@@ -102,9 +102,17 @@ func isUnimplementedTimeCall(owner: String, name: String) -> Bool {
 
 /// `AccessController.doPrivileged(action)` without a security manager is
 /// `action.run()`.
-func isPrivilegedAction(owner: String, name: String, descriptor: String) -> Bool {
-    owner == "java/security/AccessController" && name == "doPrivileged"
-        && descriptor == "(Ljava/security/PrivilegedAction;)Ljava/lang/Object;"
+/// The interface of the action, if the call is one.
+func privilegedAction(caller: String, owner: String, name: String, descriptor: String) -> String? {
+    guard owner == "java/security/AccessController", name == "doPrivileged" else { return nil }
+    switch descriptor {
+    case "(Ljava/security/PrivilegedAction;)Ljava/lang/Object;": return "java/security/PrivilegedAction"
+    // Its exceptions pass as they are. These classes only unwrap them.
+    case "(Ljava/security/PrivilegedExceptionAction;)Ljava/lang/Object;"
+    where caller.hasPrefix("java/net/") || caller.hasPrefix("sun/net/"):
+        return "java/security/PrivilegedExceptionAction"
+    default: return nil
+    }
 }
 
 extension MethodEmitter {
