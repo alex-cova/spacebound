@@ -4766,6 +4766,12 @@ struct MethodEmitter {
         let hookOwner = isStatic ? loaderOwner(owner: owner, name: name) : runtimeOwner(
             owner: owner, name: name, descriptor: descriptor, isSpecial: insn.opcode == .invokespecial,
             hierarchy: context.hierarchy)
+        // A class that extends one of these can have its own.
+        if insn.opcode == .invokevirtual, isRuntimeAtomic(hookOwner), name == "toString", parsed.parameters.isEmpty {
+            try emitObjectDynamicDispatch(
+                name: name, descriptor: descriptor, parsed: parsed, depth: &depth, offset: insn.offset)
+            return
+        }
         // The runtime knows strings and builders. When the image has another
         // class with this method, the receiver decides.
         if insn.opcode == .invokeinterface,

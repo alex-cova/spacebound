@@ -97,6 +97,15 @@ func isInheritedRuntimeMethod(owner: String, name: String, descriptor: String) -
 func runtimeOwner(
     owner: String, name: String, descriptor: String, isSpecial: Bool, hierarchy: ClassHierarchy
 ) -> String {
+    // A class that extends `AtomicReference`, say, has its value in the same
+    // place, so the runtime's functions work on it too.
+    if !isRuntimeAtomic(owner), hierarchy.superclassChain(of: owner).contains(where: isRuntimeAtomic),
+        case .found(let atomic, _) = hierarchy.method(
+            in: owner, name: name, descriptor: descriptor, kind: isSpecial ? .special : .virtual),
+        isRuntimeAtomic(atomic)
+    {
+        return atomic
+    }
     let isToString = ThrowableMethod(name: name, descriptor: descriptor) == .toString
     guard let base = isToString ? "java/lang/Throwable" : inheritedRuntimeBase(name: name, descriptor: descriptor),
         owner != base

@@ -10,7 +10,6 @@ func atomicFunction(owner: String, name: String, descriptor: String) -> String? 
         case ("get", "()Z"): return "spacebound_atomic_int_get"
         case ("getAndSet", "(Z)Z"): return "spacebound_atomic_int_swap"
         case ("compareAndSet", "(ZZ)Z"): return "spacebound_atomic_int_cas"
-        case ("toString", "()Ljava/lang/String;"): return "spacebound_atomic_to_string"
         default: return nil
         }
     case "java/util/concurrent/atomic/AtomicInteger":
@@ -23,7 +22,6 @@ func atomicFunction(owner: String, name: String, descriptor: String) -> String? 
         case ("getAndIncrement", "()I"): return "spacebound_atomic_int_get_and_inc"
         case ("getAndDecrement", "()I"): return "spacebound_atomic_int_get_and_dec"
         case ("intValue", "()I"): return "spacebound_atomic_int_get"
-        case ("toString", "()Ljava/lang/String;"): return "spacebound_atomic_to_string"
         default: return nil
         }
     case "java/util/concurrent/atomic/AtomicLong":
@@ -37,14 +35,12 @@ func atomicFunction(owner: String, name: String, descriptor: String) -> String? 
         case ("getAndIncrement", "()J"): return "spacebound_atomic_long_get_and_inc"
         case ("getAndDecrement", "()J"): return "spacebound_atomic_long_get_and_dec"
         case ("longValue", "()J"): return "spacebound_atomic_long_get"
-        case ("toString", "()Ljava/lang/String;"): return "spacebound_atomic_to_string"
         default: return nil
         }
     case "java/util/concurrent/atomic/AtomicReference":
         switch (name, descriptor) {
         case ("lazySet", "(Ljava/lang/Object;)V"): return "spacebound_atomic_ref_init"
         case ("getAndSet", "(Ljava/lang/Object;)Ljava/lang/Object;"): return "spacebound_atomic_ref_swap"
-        case ("toString", "()Ljava/lang/String;"): return "spacebound_atomic_to_string"
         default: return nil
         }
     default: return nil
