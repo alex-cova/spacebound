@@ -40,7 +40,7 @@ check() { # name main-class [build flags...]
   if [ "$bad" = 0 ]; then echo "ok $name"; else fail=1; fi
 }
 
-MAINS="ReflectArrays ConcurrentMaps Locks PropertyEditors CollectionViews CauseChain References ExceptionMethods Locations Urls Formats Atomics"
+MAINS="ReflectArrays ConcurrentMaps Locks PropertyEditors CollectionViews CauseChain References ExceptionMethods Locations Urls Formats Atomics ByteStreams FileStreams CharSequences ThreadLocals MethodReferences"
 for main in $MAINS; do check "$main" "$main"; done
 check MissingClasses MissingClasses --missing-classes=runtime
 # Full reflection compiles every class in the inputs, but not every method of

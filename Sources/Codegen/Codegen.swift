@@ -206,6 +206,18 @@ func builtinReceiverFunction(name: String, descriptor: String) -> String? {
     case ("isEmpty", "()Z"): return "spacebound_builtin_is_empty"
     case ("getTypeName", "()Ljava/lang/String;"): return "spacebound_builtin_get_type_name"
     case ("run", "()V"): return "spacebound_builtin_run"
+    case ("length", "()I"): return "spacebound_builtin_length"
+    case ("charAt", "(I)C"): return "spacebound_builtin_char_at"
+    case ("subSequence", "(II)Ljava/lang/CharSequence;"): return "spacebound_builtin_sub_sequence"
+    case ("append", "(Ljava/lang/CharSequence;)Ljava/lang/Appendable;"): return "spacebound_builtin_append"
+    case ("append", "(Ljava/lang/CharSequence;II)Ljava/lang/Appendable;"):
+        return "spacebound_builtin_append_range"
+    case ("append", "(C)Ljava/lang/Appendable;"): return "spacebound_builtin_append_char"
+    // The streams of a socket.
+    case ("read", "()I"): return "spacebound_builtin_read"
+    case ("write", "(I)V"): return "spacebound_builtin_write"
+    case ("flush", "()V"): return "spacebound_builtin_flush"
+    case ("close", "()V"): return "spacebound_builtin_close"
     default: return reflectionSupertypeFunction(name: name, descriptor: descriptor)
     }
 }
@@ -233,7 +245,7 @@ public func firstCodegenDiagnostic(
             stringConstants: &stringConstants, stringStaticInits: &stringStaticInits)
         return nil
     } catch let error as UnsupportedDiagnostic {
-        return error
+        return methodReferenceDiagnostic(error, in: classFile)
     } catch {
         return UnsupportedDiagnostic(
             context: MethodContext(
@@ -360,18 +372,7 @@ func betaSubsetInvokeRejection(owner: String, name: String) -> String? {
     {
         return "Thread.\(name) is outside the Beta subset"
     }
-    return betaSubsetClassUseRejection(owner)
-}
-
-func betaSubsetClassUseRejection(_ name: String) -> String? {
-    switch name {
-    // AtomicInteger/AtomicLong/AtomicReference lower to C11 atomics, and
-    // ServerSocket/Socket/InetSocketAddress lower to loopback TCP.
-    case "java/io/BufferedReader", "java/io/FileReader":
-        return "\(name) is outside the Beta subset"
-    default:
-        return nil
-    }
+    return nil
 }
 
 /// Preview shapes stay outside the subset. Records lower field-by-field
@@ -517,7 +518,7 @@ private struct ModuleGen {
                     className: classFile.thisClass, name: method.name,
                     descriptor: method.descriptor))
             } catch let error as UnsupportedDiagnostic {
-                diagnostics.append(error)
+                diagnostics.append(methodReferenceDiagnostic(error, in: classFile))
             } catch {
                 diagnostics.append(UnsupportedDiagnostic(
                     context: MethodContext(
@@ -691,6 +692,16 @@ private struct ModuleGen {
         emit("declare i32 @spacebound_builtin_is_empty(ptr)")
         emit("declare ptr @spacebound_builtin_get_type_name(ptr)")
         emit("declare void @spacebound_builtin_run(ptr)")
+        emit("declare i32 @spacebound_builtin_length(ptr)")
+        emit("declare i32 @spacebound_builtin_char_at(ptr, i32)")
+        emit("declare ptr @spacebound_builtin_sub_sequence(ptr, i32, i32)")
+        emit("declare ptr @spacebound_builtin_append(ptr, ptr)")
+        emit("declare ptr @spacebound_builtin_append_range(ptr, ptr, i32, i32)")
+        emit("declare ptr @spacebound_builtin_append_char(ptr, i32)")
+        emit("declare i32 @spacebound_builtin_read(ptr)")
+        emit("declare void @spacebound_builtin_write(ptr, i32)")
+        emit("declare void @spacebound_builtin_flush(ptr)")
+        emit("declare void @spacebound_builtin_close(ptr)")
         for declaration in reflectionSupertypeDeclarations { emit(declaration) }
         emit("declare i32 @spacebound_is_big_endian()")
         emit("declare ptr @spacebound_object_tostring(ptr)")
@@ -1232,17 +1243,10 @@ private struct ModuleGen {
         emit("declare i32 @spacebound_file_hash(ptr)")
         emit("declare ptr @spacebound_file_create_temp(ptr, ptr)")
         emit("declare i32 @spacebound_file_delete(ptr)")
-        emit("declare void @spacebound_file_writer_init(ptr, ptr)")
-        emit("declare void @spacebound_file_writer_write(ptr, ptr)")
-        emit("declare void @spacebound_file_reader_init(ptr, ptr)")
-        emit("declare void @spacebound_buffered_reader_init(ptr, ptr)")
-        emit("declare ptr @spacebound_buffered_reader_readline(ptr)")
         emit("declare ptr @spacebound_path_create_temp(ptr, ptr)")
         emit("declare void @spacebound_path_write(ptr, ptr)")
         emit("declare ptr @spacebound_path_read_all_bytes(ptr)")
         emit("declare i32 @spacebound_path_delete(ptr)")
-        emit("declare ptr @spacebound_utf8_charset()")
-        emit("declare ptr @spacebound_utf8_charset_name(ptr)")
         emit("declare void @spacebound_atomic_int_init(ptr, i32)")
         emit("declare i32 @spacebound_atomic_int_get(ptr)")
         emit("declare i32 @spacebound_atomic_int_inc(ptr)")
@@ -1266,20 +1270,14 @@ private struct ModuleGen {
         emit("declare ptr @spacebound_socket_output_stream(ptr)")
         emit("declare ptr @spacebound_socket_input_stream(ptr)")
         emit("declare void @spacebound_inet_socket_address_init(ptr, ptr, i32)")
-        emit("declare void @spacebound_output_stream_write(ptr, i32)")
-        emit("declare i32 @spacebound_input_stream_read(ptr)")
         emit("declare ptr @spacebound_atomic_int_new()")
         emit("declare ptr @spacebound_atomic_boolean_new()")
         emit("declare ptr @spacebound_atomic_long_new()")
         emit("declare ptr @spacebound_atomic_ref_new()")
-        emit("declare ptr @spacebound_file_writer_new()")
-        emit("declare ptr @spacebound_file_reader_new()")
-        emit("declare ptr @spacebound_buffered_reader_new()")
+        emit("declare ptr @spacebound_string_buffer_new()")
         emit("declare ptr @spacebound_server_socket_new()")
         emit("declare ptr @spacebound_socket_new()")
         emit("declare ptr @spacebound_inet_socket_address_new()")
-        emit("declare ptr @spacebound_output_stream_new()")
-        emit("declare ptr @spacebound_input_stream_new()")
         emit("declare ptr @spacebound_thread_new_empty()")
         emit("declare void @spacebound_arraycopy(ptr, i32, ptr, i32, i32)")
         emit("declare void @spacebound_trap_abstract()")
@@ -1321,6 +1319,8 @@ private struct ModuleGen {
         emit("@spacebound_Enum_class = external global %spacebound_class_t")
         emit("@spacebound_String_class = external global %spacebound_class_t")
         emit("@spacebound_StringBuilder_class = external global %spacebound_class_t")
+        emit("@spacebound_StringBuffer_class = external global %spacebound_class_t")
+        emit("declare i32 @spacebound_is_builder_class(ptr)")
         emit("@spacebound_Thread_class = external global %spacebound_class_t")
         emit("@spacebound_StackWalker_class = external global %spacebound_class_t")
         emit("@spacebound_Optional_class = external global %spacebound_class_t")
@@ -2062,6 +2062,9 @@ struct MethodEmitter {
     var fieldGlobals: [String: String]!
     var stringConstants: [(label: String, value: [UInt8])]!
     var emittedLambdas: [EmittedLambda] = []
+    /// The `StringBuffer` whose monitor the code emitted next still holds.
+    /// The next `emitPendingCheck` releases it.
+    var heldBuilderLock: String?
 
     init(
         classFile: ClassFile, method: MethodInfo, analysis: MethodAnalysis,
@@ -2327,6 +2330,9 @@ struct MethodEmitter {
         let c = fresh("%has")
         let ex = fresh("%Ex")
         let k = fresh("%Cont")
+        if let lock = heldBuilderLock { emit("  call void @spacebound_monitor_exit(ptr \(lock))") }
+        // A throw on a side branch leaves the lock held on the other path.
+        if !noreturn { heldBuilderLock = nil }
         emit("  \(t) = load i32, ptr @spacebound_pending")
         emit("  \(c) = icmp ne i32 \(t), 0")
         emit("  br i1 \(c), label \(ex), label \(k)")
@@ -3775,11 +3781,15 @@ struct MethodEmitter {
             }
             throw fail("System.\(fieldName) is not writable")
         }
-        if isStatic, owner == "java/nio/charset/StandardCharsets", fieldName == "UTF_8",
-            descriptor == "Ljava/nio/charset/Charset;", insn.opcode == .getstatic {
-            let c = fresh("%utf")
-            emit("  \(c) = call ptr @spacebound_utf8_charset()")
-            pushPtr(c, depth: &depth)
+        if insn.opcode == .getstatic, owner == "sun/nio/cs/GB18030", fieldName == "IS_2000" {
+            // A system property would have to ask for the older table.
+            emit("  store i64 0, ptr \(slot(depth))")
+            depth += 1
+            return
+        }
+        if !isStatic, isThreadLocalsField(owner: owner, name: fieldName) {
+            try emitThreadLocalsField(
+                name: fieldName, isStore: insn.opcode == .putfield, depth: &depth, offset: insn.offset)
             return
         }
         if insn.opcode == .getstatic, let separator = fileSeparator(owner: owner, field: fieldName) {
@@ -4712,6 +4722,16 @@ struct MethodEmitter {
         let hookOwner = isStatic ? owner : runtimeOwner(
             owner: owner, name: name, descriptor: descriptor, isSpecial: insn.opcode == .invokespecial,
             hierarchy: context.hierarchy)
+        // The runtime knows strings and builders. When the image has another
+        // class with this method, the receiver decides.
+        if insn.opcode == .invokeinterface,
+            owner == "java/lang/CharSequence" || owner == "java/lang/Appendable",
+            vtableIndex(of: name, descriptor: descriptor, in: context) != nil
+        {
+            try emitVirtualCall(
+                insn: insn, owner: owner, name: name, descriptor: descriptor, parsed: parsed, depth: &depth)
+            return
+        }
         if isIntrinsic(owner: hookOwner, name: name, descriptor: descriptor, isStatic: isStatic) {
             try emitIntrinsic(
                 insn: insn, owner: hookOwner, name: name, descriptor: descriptor,
@@ -5309,7 +5329,9 @@ struct MethodEmitter {
         emit("  br i1 \(isStr), label \(strPath), label \(chkBld)")
         emit("\(String(chkBld.dropFirst())):")
         let isBld = fresh("%isbld")
-        emit("  \(isBld) = icmp eq ptr \(meta), @spacebound_StringBuilder_class")
+        let isBldFlag = fresh("%bld")
+        emit("  \(isBldFlag) = call i32 @spacebound_is_builder_class(ptr \(meta))")
+        emit("  \(isBld) = icmp ne i32 \(isBldFlag), 0")
         emit("  br i1 \(isBld), label \(bldPath), label \(chkArr)")
         emit("\(String(chkArr.dropFirst())):")
         let isArr = fresh("%isarr")
@@ -5570,7 +5592,9 @@ struct MethodEmitter {
         let isStr = fresh("%isstr")
         emit("  \(isStr) = icmp eq ptr \(meta), @spacebound_String_class")
         let isSb = fresh("%issb")
-        emit("  \(isSb) = icmp eq ptr \(meta), @spacebound_StringBuilder_class")
+        let isSbFlag = fresh("%bld")
+        emit("  \(isSbFlag) = call i32 @spacebound_is_builder_class(ptr \(meta))")
+        emit("  \(isSb) = icmp ne i32 \(isSbFlag), 0")
         let strPath = fresh("%VStr")
         let sbBranch = fresh("%VSbBr")
         let sbPath = fresh("%VSb")
@@ -6111,6 +6135,8 @@ struct MethodEmitter {
             return "@spacebound_String_class"
         case "java/lang/StringBuilder":
             return "@spacebound_StringBuilder_class"
+        case "java/lang/StringBuffer":
+            return "@spacebound_StringBuffer_class"
         case "java/lang/Thread":
             return "@spacebound_Thread_class"
         case "java/lang/StackWalker":
@@ -6222,16 +6248,12 @@ struct MethodEmitter {
         case "java/util/concurrent/atomic/AtomicLong": return "spacebound_atomic_long_new"
         case "java/util/concurrent/atomic/AtomicReference": return "spacebound_atomic_ref_new"
         case "java/io/File": return "spacebound_file_new"
-        case "java/io/FileWriter": return "spacebound_file_writer_new"
-        case "java/io/FileReader": return "spacebound_file_reader_new"
-        case "java/io/BufferedReader": return "spacebound_buffered_reader_new"
         case "java/nio/file/Path": return "spacebound_path_new"
+        case stringBufferClass: return "spacebound_string_buffer_new"
         case "java/net/ServerSocket": return "spacebound_server_socket_new"
         case "java/net/Socket": return "spacebound_socket_new"
         case "java/net/InetSocketAddress": return "spacebound_inet_socket_address_new"
         case "java/lang/Thread": return "spacebound_thread_new_empty"
-        case "java/io/OutputStream": return "spacebound_output_stream_new"
-        case "java/io/InputStream": return "spacebound_input_stream_new"
         default: return nil
         }
     }
@@ -6246,9 +6268,6 @@ struct MethodEmitter {
         let entry = try poolEntry(index)
         guard case .class(let nameIndex) = entry else { throw fail("new of non-class constant") }
         let name = try utf8(at: nameIndex)
-        if let message = betaSubsetClassUseRejection(name) {
-            throw fail(message)
-        }
         if isIntrinsicException(name) {
             let (label, length) = stringConstant(name, prefix: ".excnew")
             let obj = fresh("%o")
@@ -6277,7 +6296,7 @@ struct MethodEmitter {
             // including the dup javac leaves behind while it evaluates the
             // arguments. The other constructors have no runtime hook.
             if let descriptor = try nextStringInitDescriptor(after: insn.offset),
-                ["([BB)V", "([C)V", "([CII)V"].contains(descriptor)
+                isIntrinsic(owner: name, name: "<init>", descriptor: descriptor, isStatic: false)
             {
                 let obj = fresh("%o")
                 emit("  \(obj) = call ptr @spacebound_alloc(i64 8)")
@@ -6509,6 +6528,10 @@ struct MethodEmitter {
             UnsupportedDiagnostic(context: methodContext, offset: insn.offset, message: message)
         }
         syncLine(at: insn.offset)
+        if owner == stringBufferClass {
+            try emitStringBufferCall(insn: insn, name: name, descriptor: descriptor, parsed: parsed, depth: &depth)
+            return
+        }
         if owner == "java/io/PrintStream", name == "println" || name == "print" {
             try emitPrintln(descriptor: descriptor, depth: &depth, offset: insn.offset, newline: name == "println")
             return
@@ -6798,6 +6821,18 @@ struct MethodEmitter {
             _ = try popRefSlot(depth: &depth)
             let s = fresh("%s")
             emit("  \(s) = call ptr @spacebound_string_from_latin1_bytes(ptr \(bytes))")
+            pushPtr(s, depth: &depth)
+            emitPendingCheck(at: insn.offset)
+            return
+        }
+        if insn.opcode != .invokestatic, owner == javaLangAccess, name == "newStringNoRepl" {
+            // HexFormat, with ASCII bytes and the ISO 8859-1 charset.
+            let charset = try popRefSlot(depth: &depth)
+            let bytes = try popRefSlot(depth: &depth)
+            _ = try popRefSlot(depth: &depth)
+            let s = fresh("%s")
+            declares.insert("declare ptr @spacebound_string_decode_cs(ptr, ptr)")
+            emit("  \(s) = call ptr @spacebound_string_decode_cs(ptr \(bytes), ptr \(charset))")
             pushPtr(s, depth: &depth)
             emitPendingCheck(at: insn.offset)
             return
@@ -7750,6 +7785,8 @@ struct MethodEmitter {
                 }
                 let dummy = try popRefSlot(depth: &depth)
                 try replaceUninitializedString(dummy, with: real, depth: depth, at: insn.offset)
+            case ("<init>", _):
+                try emitStringInit(descriptor: descriptor, parsed: parsed, depth: &depth, offset: insn.offset)
             case ("toLowerCase", "(Ljava/util/Locale;)Ljava/lang/String;"),
                 ("toUpperCase", "(Ljava/util/Locale;)Ljava/lang/String;"):
                 let locale = try popRefSlot(depth: &depth)
@@ -7823,6 +7860,7 @@ struct MethodEmitter {
                 emit("  call void @spacebound_sb_append_string(ptr \(recv), ptr \(s))")
                 pushPtr(recv, depth: &depth)
             case ("append", "(Ljava/lang/CharSequence;)Ljava/lang/StringBuilder;"),
+                ("append", "(Ljava/lang/StringBuffer;)Ljava/lang/StringBuilder;"),
                 ("append", "(Ljava/lang/CharSequence;)Ljava/lang/Appendable;"):
                 let cs = try popRefSlot(depth: &depth)
                 let recv = try popReceiverNonNull(depth: &depth, offset: insn.offset)
@@ -8086,6 +8124,12 @@ struct MethodEmitter {
                 let offset = try popIntSlot(depth: &depth)
                 let recv = try popReceiverNonNull(depth: &depth, offset: insn.offset)
                 emit("  call void @spacebound_sb_insert_chars(ptr \(recv), i32 \(offset), ptr \(chars), i32 \(start), i32 \(len), i32 1)")
+                pushPtr(recv, depth: &depth)
+            case ("insert", "(ILjava/lang/CharSequence;)Ljava/lang/StringBuilder;"):
+                let text = try emitValueOfObject(try popRefSlot(depth: &depth), offset: insn.offset)
+                let offset = try popIntSlot(depth: &depth)
+                let recv = try popReceiverNonNull(depth: &depth, offset: insn.offset)
+                emit("  call void @spacebound_sb_insert_string(ptr \(recv), i32 \(offset), ptr \(text))")
                 pushPtr(recv, depth: &depth)
             case ("insert", "(ILjava/lang/CharSequence;II)Ljava/lang/StringBuilder;"):
                 let end = try popIntSlot(depth: &depth)
@@ -8573,6 +8617,10 @@ struct MethodEmitter {
                 case "(Ljava/lang/String;)Ljava/net/URL;",
                     "(Ljava/lang/String;)Ljava/io/InputStream;":
                     _ = try popRefSlot(depth: &depth)
+                    _ = try popReceiverNonNull(depth: &depth, offset: insn.offset)
+                // Charsets other than the common six are found by a class name
+                // put together at run time.
+                case "()Ljava/lang/Object;" where classFile.thisClass == "sun/nio/cs/StandardCharsets":
                     _ = try popReceiverNonNull(depth: &depth, offset: insn.offset)
                 default:
                     throw fail("internal error: unhandled Class trap \(name)\(descriptor)")
@@ -10044,13 +10092,6 @@ struct MethodEmitter {
             let recv = try popReceiverNonNull(depth: &depth, offset: insn.offset)
             emit("  call void @spacebound_add_suppressed(ptr \(recv), ptr \(exc))")
             emitPendingCheck(at: insn.offset)
-            return
-        }
-        if insn.opcode != .invokestatic, name == "close", descriptor == "()V",
-            owner == "java/io/OutputStream" || owner == "java/io/InputStream"
-                || owner == "java/io/FileWriter" || owner == "java/io/BufferedReader"
-                || owner == "java/io/Closeable" || owner == "java/io/AutoCloseable" {
-            _ = try popReceiverNonNull(depth: &depth, offset: insn.offset)
             return
         }
         if insn.opcode != .invokestatic, owner == "java/lang/Thread", name == "<init>",
@@ -11554,27 +11595,6 @@ struct MethodEmitter {
             let r = fresh("%fd")
             emit("  \(r) = call i32 @spacebound_file_delete(ptr \(recv))")
             pushIntValue(r, depth: &depth)
-        case ("java/io/FileWriter", "write", "(Ljava/lang/String;)V"):
-            let s = try popRefSlot(depth: &depth)
-            let recv = try popReceiverNonNull(depth: &depth, offset: insn.offset)
-            emit("  call void @spacebound_file_writer_write(ptr \(recv), ptr \(s))")
-        case ("java/io/FileWriter", "<init>", "(Ljava/io/File;)V"):
-            let f = try popRefSlot(depth: &depth)
-            let recv = try popRefSlot(depth: &depth)
-            emit("  call void @spacebound_file_writer_init(ptr \(recv), ptr \(f))")
-        case ("java/io/FileReader", "<init>", "(Ljava/io/File;)V"):
-            let f = try popRefSlot(depth: &depth)
-            let recv = try popRefSlot(depth: &depth)
-            emit("  call void @spacebound_file_reader_init(ptr \(recv), ptr \(f))")
-        case ("java/io/BufferedReader", "<init>", "(Ljava/io/Reader;)V"):
-            let r = try popRefSlot(depth: &depth)
-            let recv = try popRefSlot(depth: &depth)
-            emit("  call void @spacebound_buffered_reader_init(ptr \(recv), ptr \(r))")
-        case ("java/io/BufferedReader", "readLine", "()Ljava/lang/String;"):
-            let recv = try popReceiverNonNull(depth: &depth, offset: insn.offset)
-            let s = fresh("%rl")
-            emit("  \(s) = call ptr @spacebound_buffered_reader_readline(ptr \(recv))")
-            pushPtr(s, depth: &depth)
         case ("java/nio/file/Files", "createTempFile",
             "(Ljava/lang/String;Ljava/lang/String;[Ljava/nio/file/attribute/FileAttribute;)Ljava/nio/file/Path;"):
             _ = try popRefSlot(depth: &depth)
@@ -11604,15 +11624,6 @@ struct MethodEmitter {
             let r = fresh("%pd")
             emit("  \(r) = call i32 @spacebound_path_delete(ptr \(path))")
             pushIntValue(r, depth: &depth)
-        case ("java/nio/charset/StandardCharsets", "UTF_8", "()Ljava/nio/charset/Charset;"):
-            let c = fresh("%utf8")
-            emit("  \(c) = call ptr @spacebound_utf8_charset()")
-            pushPtr(c, depth: &depth)
-        case ("java/nio/charset/Charset", "name", "()Ljava/lang/String;"):
-            let recv = try popReceiverNonNull(depth: &depth, offset: insn.offset)
-            let s = fresh("%cn")
-            emit("  \(s) = call ptr @spacebound_utf8_charset_name(ptr \(recv))")
-            pushPtr(s, depth: &depth)
         case ("java/util/concurrent/atomic/AtomicInteger", "<init>", "()V"):
             _ = try popRefSlot(depth: &depth)
         case ("java/util/concurrent/atomic/AtomicInteger", "<init>", "(I)V"):
@@ -11737,15 +11748,6 @@ struct MethodEmitter {
             let host = try popRefSlot(depth: &depth)
             let recv = try popRefSlot(depth: &depth)
             emit("  call void @spacebound_inet_socket_address_init(ptr \(recv), ptr \(host), i32 \(port))")
-        case ("java/io/OutputStream", "write", "(I)V"):
-            let b = try popIntSlot(depth: &depth)
-            let recv = try popReceiverNonNull(depth: &depth, offset: insn.offset)
-            emit("  call void @spacebound_output_stream_write(ptr \(recv), i32 \(b))")
-        case ("java/io/InputStream", "read", "()I"):
-            let recv = try popReceiverNonNull(depth: &depth, offset: insn.offset)
-            let r = fresh("%rd")
-            emit("  \(r) = call i32 @spacebound_input_stream_read(ptr \(recv))")
-            pushIntValue(r, depth: &depth)
         default:
             throw fail("internal error: unhandled intrinsic")
         }
@@ -11906,7 +11908,7 @@ struct MethodEmitter {
             return try resolveLambdaConstructor(site, at: offset)
         }
         let direct =
-            site.implIsStatic || site.implKind == 7 || (site.implKind == 5 && lambdaImplIsPrivate(site))
+            site.implIsStatic || site.implKind == 7 || lambdaImplIsPrivate(site)
         if direct {
             let kind: InvokeKind = site.implIsStatic ? .static : .special
             let (cls, _) = try requireLambdaBody(site, kind: kind, at: offset)
@@ -12105,9 +12107,43 @@ struct MethodEmitter {
             ir.emit("  \(d) = fpext float \(f) to double")
             ir.emit("  \(b) = bitcast double \(d) to i64")
             return (b, "i64")
+        case .box(let primitive):
+            let r = ir.fresh("%bx")
+            let box = boxFunctionPrefix(primitive)
+            ir.emit("  \(r) = call ptr @spacebound_\(box)_valueof(\(type) \(value))")
+            return (r, "ptr")
+        case .unbox(let primitive, let widening):
+            let isWide = primitive == "J" || primitive == "D"
+            let r = ir.fresh("%ub")
+            let unboxed = isWide ? "i64" : "i32"
+            let function = "spacebound_unbox_\(unboxed)"
+            let (label, length) = stringConstant(boxClassName(primitive), prefix: ".cast")
+            declares.insert("declare \(unboxed) @\(function)(ptr, ptr)")
+            ir.emit(
+                "  \(r) = call \(unboxed) @\(function)(ptr \(value), ptr \(constPtr(label, length)))")
+            lambdaPendingReturn(retZero, ir: &ir)
+            return try adaptLambdaValue(
+                r, type: unboxed, adapt: widening, ir: &ir, retZero: retZero)
         case .drop:
             throw fail("internal error: drop is not an operand adaptation", at: nil)
         }
+    }
+
+    private func boxClassName(_ primitive: String) -> String {
+        switch primitive {
+        case "Z": return "java/lang/Boolean"
+        case "B": return "java/lang/Byte"
+        case "C": return "java/lang/Character"
+        case "S": return "java/lang/Short"
+        case "J": return "java/lang/Long"
+        case "F": return "java/lang/Float"
+        case "D": return "java/lang/Double"
+        default: return "java/lang/Integer"
+        }
+    }
+
+    private func boxFunctionPrefix(_ primitive: String) -> String {
+        boxClassName(primitive).dropFirst("java/lang/".count).lowercased()
     }
 
     func lambdaPendingReturn(_ retZero: String, ir: inout LambdaIR) {
@@ -12307,6 +12343,9 @@ extension MethodEmitter {
         switch name.dropFirst().first {
         case "I", "F": return 4
         case "J", "D", "L", "[": return 8
+        // Buffers count bytes as the JVM does; see `spacebound_memory_copy`.
+        case "B" where classFile.thisClass.hasPrefix("java/nio/"): return 1
+        case "C" where classFile.thisClass.hasPrefix("java/nio/"): return 2
         default: throw fail("Unsafe access to \(name) arrays is not supported", at: offset)
         }
     }
@@ -12634,7 +12673,7 @@ extension ModuleGen {
     mutating func prepareReflectionRegistry(emittedBodies: Set<String>) -> ReflectPrep {
         let stem = mangleComponent(classFile.thisClass)
         var rows: [ReflectRow] = []
-        for method in classFile.methods where method.name != "<clinit>" {
+        for method in classFile.reflectedMethods {
             let mangled = mangleMethod(
                 className: classFile.thisClass, name: method.name, descriptor: method.descriptor)
             let sig = reflectSigId(method: method)
@@ -12745,7 +12784,7 @@ extension ModuleGen {
     /// Symbol names of the generated invoke/construct helpers, when needed.
     var reflectInvokeSymbols: (invoke: String?, construct: String?) {
         let stem = mangleComponent(classFile.thisClass)
-        let rows = classFile.methods.filter { $0.name != "<clinit>" }
+        let rows = classFile.reflectedMethods
         let invoke = rows.contains(where: { $0.name != "<init>" }) ? "sb_\(stem)___invoke" : nil
         let construct = rows.contains(where: { $0.name == "<init>" }) ? "sb_\(stem)___construct" : nil
         return (invoke, construct)
@@ -13160,7 +13199,7 @@ extension ModuleGen {
         }
         var cases: [String] = []
         var blocks: [String] = []
-        let mrows = classFile.methods.filter { $0.name != "<clinit>" && $0.name != "<init>" }
+        let mrows = classFile.reflectedMethods.filter { $0.name != "<init>" }
         for (i, method) in mrows.enumerated() {
             cases.append("i32 \(i), label %M\(i)")
             blocks.append(contentsOf: reflectInvokeCase(

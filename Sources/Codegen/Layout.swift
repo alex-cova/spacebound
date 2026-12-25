@@ -149,10 +149,14 @@ func beanHook(owner: String, name: String) -> BeanHook? {
 /// `Reference` also belongs here: past its assertion flag it only sets up the
 /// thread that enqueues cleared references, which the queue does itself. So
 /// does `Introspector`: it registers itself for `getBeanInfo`, which does not
-/// compile.
+/// compile. The fields of `ArraysSupport` describe raw array memory, which
+/// only methods that are not compiled read.
 func isDefaultedInitializer(owner: String, name: String) -> Bool {
     name == "<clinit>"
-        && ["java/util/Arrays$LegacyMergeSort", referenceOwner, "java/beans/Introspector"].contains(owner)
+        && [
+            "java/util/Arrays$LegacyMergeSort", referenceOwner, "java/beans/Introspector",
+            "jdk/internal/util/ArraysSupport",
+        ].contains(owner)
 }
 
 let referenceOwner = "java/lang/ref/Reference"
@@ -177,6 +181,7 @@ public func isHookedJDKBody(owner: String, name: String, descriptor: String) -> 
         || beanHook(owner: owner, name: name) != nil
         || runtimeFunction(owner: owner, name: name, descriptor: descriptor, isStatic: true) != nil
         || isDefaultedInitializer(owner: owner, name: name)
+        || fixedAnswer(owner: owner, name: name) != nil || isStreamNoOp(owner: owner, name: name)
         || (owner == formatterOwner || owner == formatSpecifierOwner)
             && isUnimplementedFormat(name: name, descriptor: descriptor)
         || (owner == lockSupportOwner || owner == "java/util/concurrent/ThreadLocalRandom")
@@ -316,6 +321,11 @@ public func isIntrinsic(owner: String, name: String, descriptor: String, isStati
             ("translateEscapes", "()Ljava/lang/String;"),
             ("transform", "(Ljava/util/function/Function;)Ljava/lang/Object;"),
             ("<init>", "([BB)V"), ("<init>", "([C)V"), ("<init>", "([CII)V"),
+            ("<init>", "()V"), ("<init>", "(Ljava/lang/String;)V"),
+            ("<init>", "(Ljava/lang/StringBuilder;)V"), ("<init>", "(Ljava/lang/StringBuffer;)V"),
+            ("<init>", "([B)V"), ("<init>", "([BII)V"), ("<init>", "([BLjava/lang/String;)V"),
+            ("<init>", "([BIILjava/lang/String;)V"), ("<init>", "([BLjava/nio/charset/Charset;)V"),
+            ("<init>", "([BIILjava/nio/charset/Charset;)V"),
             ("toLowerCase", "(Ljava/util/Locale;)Ljava/lang/String;"),
             ("toUpperCase", "(Ljava/util/Locale;)Ljava/lang/String;"),
             ("getChars", "(II[CI)V"),
@@ -462,6 +472,9 @@ public func isIntrinsic(owner: String, name: String, descriptor: String, isStati
         descriptor == "([B)Ljava/lang/String;" {
         return true
     }
+    if owner == stringBufferClass {
+        return isStringBufferIntrinsic(name: name, descriptor: descriptor, isStatic: isStatic)
+    }
     // StringBuilder: allocated and driven by the runtime.
     if owner == "java/lang/StringBuilder" {
         if !isStatic, name == "<init>" {
@@ -478,6 +491,7 @@ public func isIntrinsic(owner: String, name: String, descriptor: String, isStati
                 || descriptor == "(C)Ljava/lang/StringBuilder;"
                 || descriptor == "(Ljava/lang/Object;)Ljava/lang/StringBuilder;"
                 || descriptor == "(Ljava/lang/CharSequence;)Ljava/lang/StringBuilder;"
+                || descriptor == "(Ljava/lang/StringBuffer;)Ljava/lang/StringBuilder;"
                 || descriptor == "(Ljava/lang/CharSequence;)Ljava/lang/Appendable;"
                 || descriptor == "([C)Ljava/lang/StringBuilder;"
                 || descriptor == "([CII)Ljava/lang/StringBuilder;"
@@ -535,6 +549,7 @@ public func isIntrinsic(owner: String, name: String, descriptor: String, isStati
                 || descriptor == "(ID)Ljava/lang/StringBuilder;"
                 || descriptor == "(I[C)Ljava/lang/StringBuilder;"
                 || descriptor == "(I[CII)Ljava/lang/StringBuilder;"
+                || descriptor == "(ILjava/lang/CharSequence;)Ljava/lang/StringBuilder;"
                 || descriptor == "(ILjava/lang/CharSequence;II)Ljava/lang/StringBuilder;"
         }
     }
@@ -1237,28 +1252,10 @@ public func isIntrinsic(owner: String, name: String, descriptor: String, isStati
         descriptor == "()Ljava/lang/String;" {
         return true
     }
-    if !isStatic, owner == "java/io/FileWriter" {
-        if name == "write", descriptor == "(Ljava/lang/String;)V" { return true }
-        if name == "<init>", descriptor == "(Ljava/io/File;)V" { return true }
-        if name == "close", descriptor == "()V" { return true }
-    }
-    if !isStatic, owner == "java/io/FileReader", name == "<init>", descriptor == "(Ljava/io/File;)V" { return true }
-    if !isStatic, owner == "java/io/BufferedReader" {
-        if name == "<init>", descriptor == "(Ljava/io/Reader;)V" { return true }
-        if name == "close", descriptor == "()V" { return true }
-    }
-    if !isStatic, owner == "java/io/OutputStream", name == "close", descriptor == "()V" { return true }
-    if !isStatic, owner == "java/io/InputStream", name == "close", descriptor == "()V" { return true }
-    if !isStatic, owner == "java/io/Closeable", name == "close", descriptor == "()V" { return true }
-    if !isStatic, owner == "java/io/AutoCloseable", name == "close", descriptor == "()V" { return true }
     if !isStatic, owner == "java/lang/Throwable" {
         if name == "toString", descriptor == "()Ljava/lang/String;" { return true }
     }
     if !isStatic, isIntrinsicException(owner), name == "toString", descriptor == "()Ljava/lang/String;" {
-        return true
-    }
-    if !isStatic, owner == "java/io/BufferedReader", name == "readLine",
-        descriptor == "()Ljava/lang/String;" {
         return true
     }
     if isStatic, owner == "java/nio/file/Files", name == "createTempFile",
@@ -1275,14 +1272,6 @@ public func isIntrinsic(owner: String, name: String, descriptor: String, isStati
     }
     if isStatic, owner == "java/nio/file/Files", name == "deleteIfExists",
         descriptor == "(Ljava/nio/file/Path;)Z" {
-        return true
-    }
-    if isStatic, owner == "java/nio/charset/StandardCharsets", name == "UTF_8",
-        descriptor == "()Ljava/nio/charset/Charset;" {
-        return true
-    }
-    if !isStatic, owner == "java/nio/charset/Charset", name == "name",
-        descriptor == "()Ljava/lang/String;" {
         return true
     }
     if !isStatic, owner == "java/util/concurrent/atomic/AtomicInteger" {
@@ -1320,13 +1309,6 @@ public func isIntrinsic(owner: String, name: String, descriptor: String, isStati
     }
     if isStatic, owner == "java/net/InetSocketAddress", name == "<init>",
         descriptor == "(Ljava/lang/String;I)V" {
-        return true
-    }
-    if !isStatic, owner == "java/io/OutputStream", name == "write", descriptor == "(I)V" { return true }
-    if !isStatic, owner == "java/io/InputStream", name == "read", descriptor == "()I" { return true }
-    if !isStatic, owner == "java/io/FileReader", name == "<init>", descriptor == "(Ljava/io/File;)V" { return true }
-    if !isStatic, owner == "java/io/BufferedReader", name == "<init>",
-        descriptor == "(Ljava/io/Reader;)V" {
         return true
     }
     if !isStatic, owner == "java/util/concurrent/atomic/AtomicReference" {
@@ -1573,6 +1555,7 @@ public func isIntrinsic(owner: String, name: String, descriptor: String, isStati
         if name == "uncheckedNewStringWithLatin1Bytes", descriptor == "([B)Ljava/lang/String;" {
             return true
         }
+        if name == "newStringNoRepl" { return true }
         // Packed UTF-16 is the JDK coder layout. These calls throw; the
         // Latin-1 arm of the caller is ordinary bytecode.
         if name == "uncheckedPutCharUTF16", descriptor == "([BII)V" { return true }
