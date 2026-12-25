@@ -157,6 +157,7 @@ func callerFunction(caller: String, owner: String, name: String) -> String? {
     default:
         return timeCallerFunction(caller: caller, owner: owner, name: name)
             ?? threadPoolCallerFunction(caller: caller, owner: owner, name: name)
+            ?? numberFormatCallerFunction(caller: caller, owner: owner, name: name)
     }
 }
 

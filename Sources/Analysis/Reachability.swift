@@ -606,7 +606,7 @@ public func systemMapMethods(isEnvironment: Bool) -> [MethodRef] {
 public struct MadeObject: Sendable {
     /// Its constructor, or a static method that returns it.
     public let method: MethodRef
-    /// The runtime function that makes the only argument.
+    /// The runtime function that makes the first argument. Others are null.
     public let argument: String?
     /// A runtime function that gets the last argument of the call first.
     public var check: String?
@@ -637,6 +637,19 @@ public func madeObject(caller: String, owner: String, name: String) -> MadeObjec
         return MadeObject(
             method: MethodRef(
                 className: "java/util/Collections", name: "emptyIterator", descriptor: "()Ljava/util/Iterator;"),
+            argument: nil)
+    // The type and the languages of a provider, which only its lists need.
+    case ("java/text/DecimalFormatSymbols", _, "getDecimalFormatSymbolsProvider"):
+        return MadeObject(
+            method: MethodRef(
+                className: "sun/util/locale/provider/DecimalFormatSymbolsProviderImpl", name: "<init>",
+                descriptor: "(Lsun/util/locale/provider/LocaleProviderAdapter$Type;Ljava/util/Set;)V"),
+            argument: nil)
+    case ("java/text/NumberFormat", _, "getNumberFormatProvider"):
+        return MadeObject(
+            method: MethodRef(
+                className: "sun/util/locale/provider/NumberFormatProviderImpl", name: "<init>",
+                descriptor: "(Lsun/util/locale/provider/LocaleProviderAdapter$Type;Ljava/util/Set;)V"),
             argument: nil)
     // The modules that the runtime knows by name.
     case (_, "java/lang/module/ModuleFinder", "findAll"), (_, "java/lang/module/Configuration", "modules"):

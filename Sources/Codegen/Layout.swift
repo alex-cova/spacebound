@@ -714,12 +714,10 @@ public func isIntrinsic(owner: String, name: String, descriptor: String, isStati
                 ("getProtectionDomain", "()Ljava/security/ProtectionDomain;"),
                 ("setSigners", "([Ljava/lang/Object;)V"),
                 ("newInstance", "()Ljava/lang/Object;"),
-                ("getRecordComponents", "()[Ljava/lang/reflect/RecordComponent;"),
                 ("getGenericSuperclass", "()Ljava/lang/reflect/Type;"),
                 ("toGenericString", "()Ljava/lang/String;"),
                 ("isAnonymousClass", "()Z"),
                 ("isMemberClass", "()Z"),
-                ("isRecord", "()Z"),
                 ("isSealed", "()Z"):
                 return true
             default:
@@ -858,8 +856,7 @@ public func isIntrinsic(owner: String, name: String, descriptor: String, isStati
     if !isStatic, owner == "java/lang/reflect/Method" {
         switch (name, descriptor) {
         case ("getDefaultValue", "()Ljava/lang/Object;"),
-            ("toGenericString", "()Ljava/lang/String;"),
-            ("getAnnotatedReturnType", "()Ljava/lang/reflect/AnnotatedType;"):
+            ("toGenericString", "()Ljava/lang/String;"):
             return true
         default:
             break

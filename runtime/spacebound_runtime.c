@@ -145,6 +145,10 @@ spacebound_class_t spacebound_Constructor_class = {
     CLASS_HEADER, "java/lang/reflect/Constructor", &spacebound_Executable_class, NULL, 0};
 spacebound_class_t spacebound_Parameter_class = {
     CLASS_HEADER, "java/lang/reflect/Parameter", &spacebound_Object_class, NULL, 0};
+spacebound_class_t spacebound_AnnotatedType_class = {
+    CLASS_HEADER, "java/lang/reflect/AnnotatedType", &spacebound_Object_class, NULL, 0};
+spacebound_class_t spacebound_RecordComponent_class = {
+    CLASS_HEADER, "java/lang/reflect/RecordComponent", &spacebound_Object_class, NULL, 0};
 spacebound_class_t spacebound_Annotation_class = {
     CLASS_HEADER, "java/lang/annotation/Annotation", &spacebound_Object_class, NULL, 0};
 spacebound_class_t spacebound_GenericDeclaration_class = {
@@ -356,6 +360,8 @@ __attribute__((constructor)) static void register_builtins(void) {
     register_builtin(&spacebound_Executable_class);
     register_builtin(&spacebound_Method_class);
     register_builtin(&spacebound_Parameter_class);
+    register_builtin(&spacebound_AnnotatedType_class);
+    register_builtin(&spacebound_RecordComponent_class);
     register_builtin(&spacebound_Field_class);
     register_builtin(&spacebound_Constructor_class);
     register_builtin(&spacebound_Annotation_class);
@@ -450,6 +456,8 @@ __attribute__((constructor)) static void register_builtins(void) {
     spacebound_register_interfaces(&spacebound_Executable_class, executable_ifaces, 3);
     spacebound_register_interfaces(&spacebound_Field_class, field_ifaces, 2);
     spacebound_register_interfaces(&spacebound_Parameter_class, annotated_ifaces, 1);
+    spacebound_register_interfaces(&spacebound_AnnotatedType_class, annotated_ifaces, 1);
+    spacebound_register_interfaces(&spacebound_RecordComponent_class, annotated_ifaces, 1);
     spacebound_register_interfaces(&spacebound_StringBuilder_class, builder_ifaces, 4);
     spacebound_register_interfaces(&spacebound_StringBuffer_class, builder_ifaces, 4);
     spacebound_register_interfaces(&spacebound_Enum_class, enum_ifaces, 3);
@@ -1707,14 +1715,16 @@ void *spacebound_object_tostring(void *obj) {
         }
     }
     const char *name = (meta && meta->name) ? meta->name : "java/lang/Object";
-    // Stable per-run hash from the pointer (never compared across runs).
+    int hash = spacebound_virtual_hash(obj);
+    if (spacebound_pending) {
+        return NULL;
+    }
     char buf[256];
     size_t pos = 0;
     for (const char *p = name; *p && pos < sizeof(buf) - 12; p++) {
         buf[pos++] = *p == '/' ? '.' : *p;
     }
-    pos += (size_t)snprintf(buf + pos, sizeof(buf) - pos, "@%x",
-                            (unsigned)((uintptr_t)obj & 0xffffffffu));
+    pos += (size_t)snprintf(buf + pos, sizeof(buf) - pos, "@%x", (unsigned)hash);
     return spacebound_new_string(buf, (int)pos);
 }
 
@@ -7163,45 +7173,61 @@ int spacebound_locale_equals(void *locale, void *other) {
         && spacebound_string_equals(a[2], b[2]);
 }
 
-// The decimal and grouping separators of JDK 21's locale data. All of these
-// locales group by three digits and count from '0'.
-static int locale_number_separator(void *locale, int grouping) {
-    static const struct {
-        const char *lang;
-        const char *countries;
-        int decimal;
-        int grouping;
-    } separators[] = {
-        {"", "", '.', ','},
-        {"en", "US GB CA MX AU", '.', ','},
-        {"ja", "JP", '.', ','},
-        {"ko", "KR", '.', ','},
-        {"zh", "CN TW", '.', ','},
-        {"fr", "FR", ',', 0x202F},
-        {"fr", "CA", ',', 0xA0},
-        {"de", "DE", ',', '.'},
-        {"it", "IT", ',', '.'},
-        {"es", "ES", ',', '.'},
-        {"es", "MX", '.', ','},
-        {"pt", "BR", ',', '.'},
+// The numbers of JDK 21's locale data. All of these locales group by three
+// digits and count from '0'.
+typedef struct {
+    const char *lang;
+    const char *countries;
+    int decimal;
+    int grouping;
+    const char *percent;
+    const char *currency;
+    const char *accounting;
+    const char *exponent;
+    const char *nan;
+} locale_numbers_t;
+
+#define NBSP "\xC2\xA0"
+#define SIGN "\xC2\xA4"
+
+static const locale_numbers_t *locale_numbers(void *locale) {
+    static const char before[] = SIGN "#,##0.00", spaced[] = SIGN NBSP "#,##0.00", after[] = "#,##0.00" NBSP SIGN;
+    static const char before_accounting[] = SIGN "#,##0.00;(" SIGN "#,##0.00)";
+    static const char after_accounting[] = "#,##0.00" NBSP SIGN ";(#,##0.00" NBSP SIGN ")";
+    static const char tight[] = "#,##0%", wide[] = "#,##0" NBSP "%";
+    static const locale_numbers_t table[] = {
+        {"", "", '.', ',', tight, spaced, "", "E", "NaN"},
+        {"en", "US GB CA MX", '.', ',', tight, before, before_accounting, "E", "NaN"},
+        {"en", "AU", '.', ',', tight, before, before_accounting, "e", "NaN"},
+        {"ja", "JP", '.', ',', tight, before, before_accounting, "E", "NaN"},
+        {"ko", "KR", '.', ',', tight, before, before_accounting, "E", "NaN"},
+        {"zh", "CN", '.', ',', tight, before, before_accounting, "E", "NaN"},
+        {"zh", "TW", '.', ',', tight, before, before_accounting, "E", "\u975E\u6578\u503C"},
+        {"fr", "FR", ',', 0x202F, wide, after, after_accounting, "E", "NaN"},
+        {"fr", "CA", ',', 0xA0, wide, after, after_accounting, "E", "NaN"},
+        {"de", "DE", ',', '.', wide, after, after, "E", "NaN"},
+        {"it", "IT", ',', '.', tight, after, after, "E", "NaN"},
+        {"es", "ES", ',', '.', wide, after, after, "E", "NaN"},
+        {"es", "MX", '.', ',', tight, before, before, "E", "NaN"},
+        {"pt", "BR", ',', '.', tight, spaced, spaced, "E", "NaN"},
     };
     if (!locale) {
-        return grouping ? ',' : '.';
+        return &table[0];
     }
     string_t *lang = ((void **)((uint8_t *)locale + 8))[0];
     string_t *country = ((void **)((uint8_t *)locale + 8))[1];
-    for (size_t i = 0; i < sizeof(separators) / sizeof(separators[0]); i++) {
-        if (strlen(separators[i].lang) != (size_t)lang->len
-            || memcmp(separators[i].lang, lang->data, (size_t)lang->len) != 0) {
+    for (size_t i = 0; i < sizeof(table) / sizeof(table[0]); i++) {
+        if (strlen(table[i].lang) != (size_t)lang->len
+            || memcmp(table[i].lang, lang->data, (size_t)lang->len) != 0) {
             continue;
         }
         int found = country->len == 0;
-        for (const char *c = separators[i].countries; !found && country->len == 2 && *c; c++) {
+        for (const char *c = table[i].countries; !found && country->len == 2 && *c; c++) {
             found = memcmp(c, country->data, 2) == 0;
             c += c[2] ? 2 : 1;
         }
         if (found) {
-            return grouping ? separators[i].grouping : separators[i].decimal;
+            return &table[i];
         }
     }
     fprintf(stderr, "spacebound: number format of locale %.*s_%.*s is not supported\n",
@@ -7210,16 +7236,99 @@ static int locale_number_separator(void *locale, int grouping) {
 }
 
 int spacebound_locale_zero_digit(void *locale) {
-    locale_number_separator(locale, 0);
+    locale_numbers(locale);
     return '0';
 }
 
 int spacebound_locale_decimal_separator(void *locale) {
-    return locale_number_separator(locale, 0);
+    return locale_numbers(locale)->decimal;
 }
 
 int spacebound_locale_grouping_separator(void *locale) {
-    return locale_number_separator(locale, 1);
+    return locale_numbers(locale)->grouping;
+}
+
+// The classes of java.text that format numbers get the locale itself as its
+// resources. There is no adapter to ask.
+void *spacebound_no_jre_adapter(void) {
+    return NULL;
+}
+
+void *spacebound_no_adapter_type(void *type) {
+    (void)type;
+    return NULL;
+}
+
+void *spacebound_locale_resources(void *adapter, void *locale) {
+    (void)adapter;
+    return locale;
+}
+
+static void *new_text_array(const char *const *texts, int count) {
+    void *array = spacebound_new_objarray(&spacebound_String_class, count);
+    void **elements = (void **)((uint8_t *)array + sizeof(array_header_t));
+    for (int i = 0; i < count; i++) {
+        elements[i] = spacebound_new_string(texts[i], (int)strlen(texts[i]));
+    }
+    return array;
+}
+
+// The symbols in the order of LocaleResources.getDecimalFormatSymbolsData,
+// and room for the currency.
+void *spacebound_number_symbols(void *locale) {
+    const locale_numbers_t *numbers = locale_numbers(locale);
+    char decimal[4] = {(char)numbers->decimal};
+    char grouping[4] = {(char)numbers->grouping};
+    if (numbers->grouping == 0xA0) {
+        memcpy(grouping, NBSP, 3);
+    } else if (numbers->grouping == 0x202F) {
+        memcpy(grouping, "\xE2\x80\xAF", 4);
+    }
+    const char *texts[] = {decimal, grouping, ";", "%", "0", "#", "-", numbers->exponent,
+                           "\xE2\x80\xB0", "\xE2\x88\x9E", numbers->nan, "", ""};
+    void *array = spacebound_new_objarray(&spacebound_Object_class, 3);
+    ((void **)((uint8_t *)array + sizeof(array_header_t)))[0] = new_text_array(texts, 13);
+    return array;
+}
+
+void *spacebound_number_patterns(void *locale) {
+    const locale_numbers_t *numbers = locale_numbers(locale);
+    const char *texts[] = {"#,##0.###", numbers->currency, numbers->percent, numbers->accounting};
+    return new_text_array(texts, 4);
+}
+
+#undef NBSP
+#undef SIGN
+
+// The symbol of a country's own currency in its locale.
+void *spacebound_currency_symbol(void *code, void *locale) {
+    static const struct {
+        const char *locale;
+        const char *code;
+        const char *symbol;
+    } table[] = {
+        {"en_US", "USD", "$"}, {"en_GB", "GBP", "\u00A3"}, {"en_CA", "CAD", "$"}, {"en_MX", "MXN", "MX$"},
+        {"en_AU", "AUD", "$"}, {"ja_JP", "JPY", "\uFFE5"}, {"ko_KR", "KRW", "\u20A9"}, {"zh_CN", "CNY", "\u00A5"},
+        {"zh_TW", "TWD", "$"}, {"fr_FR", "EUR", "\u20AC"}, {"fr_CA", "CAD", "$"}, {"de_DE", "EUR", "\u20AC"},
+        {"it_IT", "EUR", "\u20AC"}, {"es_ES", "EUR", "\u20AC"}, {"es_MX", "MXN", "$"}, {"pt_BR", "BRL", "R$"},
+    };
+    string_t *language = spacebound_locale_get_language(locale);
+    string_t *country = spacebound_locale_get_country(locale);
+    char name[16];
+    snprintf(name, sizeof(name), "%.*s_%.*s", (int)language->len, (const char *)language->data, (int)country->len,
+        (const char *)country->data);
+    string_t *currency = code;
+    if (strcmp(name, "_") == 0) {
+        return code;
+    }
+    for (size_t i = 0; i < sizeof(table) / sizeof(table[0]); i++) {
+        if (strcmp(name, table[i].locale) == 0 && currency->len == 3 && memcmp(currency->data, table[i].code, 3) == 0) {
+            return spacebound_new_string(table[i].symbol, (int)strlen(table[i].symbol));
+        }
+    }
+    fprintf(stderr, "spacebound: symbol of currency %.*s in locale %s is not supported\n", (int)currency->len,
+        (const char *)currency->data, name);
+    abort();
 }
 
 int spacebound_locale_static_char(const char *field_name) {
@@ -11296,6 +11405,7 @@ static int builtin_class_modifiers(const char *name) {
         {"java/lang/annotation/Annotation", 0x601},
         {"java/lang/reflect/AccessFlag", 0x4011},
         {"java/lang/reflect/AccessibleObject", 0x1},
+        {"java/lang/reflect/AnnotatedType", 0x601},
         {"java/lang/reflect/Constructor", 0x11},
         {"java/lang/reflect/Executable", 0x401},
         {"java/lang/reflect/Field", 0x11},
@@ -11303,6 +11413,7 @@ static int builtin_class_modifiers(const char *name) {
         {"java/lang/reflect/InvocationTargetException", 0x1},
         {"java/lang/reflect/Method", 0x11},
         {"java/lang/reflect/Parameter", 0x11},
+        {"java/lang/reflect/RecordComponent", 0x11},
         {"java/lang/reflect/Type", 0x601},
         {"java/lang/reflect/TypeVariable", 0x601},
         {"java/net/BindException", 0x1},
@@ -27465,9 +27576,20 @@ typedef struct {
     char parameter[1024];
 } annotated_t;
 
+// The type of a field, a method result or a parameter, with its annotations.
+typedef struct {
+    spacebound_class_t *cls;
+    void *element;
+} spacebound_annotated_type_t;
+
 static void annotated_element(void *element, const char *method, annotated_t *out) {
     spacebound_class_t *cls = *(spacebound_class_t **)element;
     executable_view_t view;
+    if (cls == &spacebound_AnnotatedType_class) {
+        annotated_element(((spacebound_annotated_type_t *)element)->element, method, out);
+        out->target = 'T';
+        return;
+    }
     if (cls == &spacebound_Class_class) {
         out->owner = element;
         out->target = 'C';
@@ -27514,4 +27636,106 @@ int spacebound_element_has_annotation(void *element, void *type) {
     annotated_t at;
     annotated_element(element, "isAnnotationPresent", &at);
     return annotation_find(at.owner, at.target, at.name, at.descriptor, type) != NULL;
+}
+
+void *spacebound_member_annotated_type(void *element) {
+    spacebound_annotated_type_t *type = spacebound_alloc(sizeof(spacebound_annotated_type_t));
+    type->cls = &spacebound_AnnotatedType_class;
+    type->element = element;
+    return type;
+}
+
+void *spacebound_annotated_type(void *type) {
+    void *element = ((spacebound_annotated_type_t *)type)->element;
+    spacebound_class_t *cls = *(spacebound_class_t **)element;
+    if (cls == &spacebound_Field_class) {
+        return spacebound_field_generic_type(element);
+    }
+    return cls == &spacebound_Method_class ? spacebound_method_generic_return_type(element)
+                                         : spacebound_parameter_generic_type(element);
+}
+
+// ---------------------------------------------------------------------------
+// Records. The fields of a record's instances are its components, in order.
+// ---------------------------------------------------------------------------
+
+typedef struct {
+    spacebound_class_t *cls;
+    void *field;
+} spacebound_component_t;
+
+int spacebound_class_is_record(void *token) {
+    spacebound_class_t *super = ((spacebound_class_t *)token)->super;
+    return super && super->name && strcmp(super->name, "java/lang/Record") == 0;
+}
+
+void *spacebound_class_record_components(void *token) {
+    if (!spacebound_class_is_record(token)) {
+        return NULL;
+    }
+    reflect_reg_t *reg = bundle_for(token);
+    int count = 0;
+    for (int i = 0; reg && i < reg->bundle.nfields; i++) {
+        count += !reg->bundle.fields[i].is_static;
+    }
+    void *array = spacebound_new_objarray(&spacebound_RecordComponent_class, count);
+    void **elements = (void **)((uint8_t *)array + sizeof(array_header_t));
+    for (int i = 0, at = 0; at < count; i++) {
+        if (reg->bundle.fields[i].is_static) {
+            continue;
+        }
+        spacebound_component_t *component = spacebound_alloc(sizeof(spacebound_component_t));
+        component->cls = &spacebound_RecordComponent_class;
+        elements[at++] = component;
+        component->field = field_from_entry(token, &reg->bundle.fields[i]);
+    }
+    return array;
+}
+
+void *spacebound_component_name(void *component) {
+    return spacebound_field_get_name(((spacebound_component_t *)component)->field);
+}
+
+void *spacebound_component_type(void *component) {
+    return spacebound_field_get_type(((spacebound_component_t *)component)->field);
+}
+
+void *spacebound_component_generic_type(void *component) {
+    return spacebound_field_generic_type(((spacebound_component_t *)component)->field);
+}
+
+void *spacebound_component_record(void *component) {
+    return spacebound_field_get_declaring_class(((spacebound_component_t *)component)->field);
+}
+
+void *spacebound_component_accessor(void *component) {
+    return spacebound_class_get_declared_method(
+        spacebound_component_record(component), spacebound_component_name(component), NULL, 0);
+}
+
+// ---------------------------------------------------------------------------
+// Proxies, and numbers from text.
+// ---------------------------------------------------------------------------
+
+// NULL for an annotation, whose handler is not a Java object.
+void *spacebound_proxy_invocation_handler(void *proxy) {
+    if (!proxy || *(spacebound_class_t **)proxy != &spacebound_DynamicProxy_class) {
+        spacebound_throw_builtin("java/lang/IllegalArgumentException", "not a proxy instance");
+        return NULL;
+    }
+    return ((spacebound_dynamic_proxy_t *)proxy)->handler;
+}
+
+void *spacebound_float_valueof_string(void *text) {
+    float value = spacebound_float_parse(text);
+    int bits;
+    memcpy(&bits, &value, sizeof(bits));
+    return spacebound_pending ? NULL : spacebound_float_valueof(bits);
+}
+
+void *spacebound_double_valueof_string(void *text) {
+    double value = spacebound_double_parse(text);
+    int64_t bits;
+    memcpy(&bits, &value, sizeof(bits));
+    return spacebound_pending ? NULL : spacebound_double_valueof(bits);
 }

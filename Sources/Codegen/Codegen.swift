@@ -5012,7 +5012,7 @@ struct MethodEmitter {
             // unloaded owner stays a hard error so a missing class is not
             // papered over by the Object default.
             if !isStatic, let def = vtableDefault(name: name, descriptor: descriptor) {
-                if owner == "java/lang/Object" || owner.hasPrefix("[") {
+                if insn.opcode == .invokespecial || owner == "java/lang/Object" || owner.hasPrefix("[") {
                     try emitObjectDefault(
                         insn: insn, name: name, parsed: parsed,
                         runtimeFn: def, depth: &depth)
@@ -6863,6 +6863,12 @@ struct MethodEmitter {
             switch (name, descriptor) {
             case ("toString", "()Ljava/lang/String;"), ("hashCode", "()I"),
                 ("equals", "(Ljava/lang/Object;)Z"):
+                if insn.opcode == .invokespecial, let function = vtableDefault(name: name, descriptor: descriptor) {
+                    try emitObjectDefault(
+                        insn: insn, name: name, parsed: parsed, runtimeFn: function, depth: &depth)
+                    emitPendingCheck(at: insn.offset)
+                    return
+                }
                 // Statically Object, dynamically anything: route by runtime
                 // class (String/Builder/array fast paths, else the vtable).
                 try emitObjectDynamicDispatch(
@@ -8760,11 +8766,10 @@ struct MethodEmitter {
                 ("getDeclaredClasses", "()[Ljava/lang/Class;"),
                 ("getProtectionDomain", "()Ljava/security/ProtectionDomain;"),
                 ("newInstance", "()Ljava/lang/Object;"),
-                ("getRecordComponents", "()[Ljava/lang/reflect/RecordComponent;"),
                 ("getGenericSuperclass", "()Ljava/lang/reflect/Type;"),
                 ("toGenericString", "()Ljava/lang/String;"),
                 ("isAnonymousClass", "()Z"), ("isMemberClass", "()Z"),
-                ("isRecord", "()Z"), ("isSealed", "()Z"):
+                ("isSealed", "()Z"):
                 trapped = "java/lang/Class.\(name)"
             default:
                 trapped = nil
@@ -8774,7 +8779,6 @@ struct MethodEmitter {
                 case "()Z", "()I", "()Ljava/lang/String;",
                     "()Ljava/lang/Class;", "()Ljava/security/ProtectionDomain;",
                     "()[Ljava/lang/Class;",
-                    "()[Ljava/lang/reflect/RecordComponent;",
                     "()Ljava/lang/reflect/Type;":
                     _ = try popReceiverNonNull(depth: &depth, offset: insn.offset)
                 // Charsets other than the common six are found by a class name
@@ -9192,16 +9196,14 @@ struct MethodEmitter {
             let trapped: String?
             switch (name, descriptor) {
             case ("getDefaultValue", "()Ljava/lang/Object;"),
-                ("toGenericString", "()Ljava/lang/String;"),
-                ("getAnnotatedReturnType", "()Ljava/lang/reflect/AnnotatedType;"):
+                ("toGenericString", "()Ljava/lang/String;"):
                 trapped = "java/lang/reflect/Method.\(name)"
             default:
                 trapped = nil
             }
             if let trapped {
                 switch descriptor {
-                case "()Ljava/lang/Object;", "()Ljava/lang/String;",
-                    "()Ljava/lang/reflect/AnnotatedType;":
+                case "()Ljava/lang/Object;", "()Ljava/lang/String;":
                     _ = try popReceiverNonNull(depth: &depth, offset: insn.offset)
                 default:
                     throw fail("internal error: unhandled Method trap \(name)\(descriptor)")
@@ -13743,17 +13745,30 @@ extension ModuleGen {
                     annotation: RuntimeAnnotation(type: entry.name ?? "", members: [flags])))
             }
         }
+        // A `T` row annotates the type of a field, a method result or, with
+        // the index before the name, a parameter.
+        func collectTypes(_ attributes: [AttributeInfo], name: String, descriptor: String) {
+            let annotations = (try? runtimeTypeAnnotations(
+                of: attributes, name: name, type: descriptor, in: classFile, source: source)) ?? []
+            for entry in annotations {
+                rows.append(ReflectAnnoRow(
+                    target: UInt8(ascii: "T"), name: entry.parameter.map { "\($0) \(name)" } ?? name,
+                    descriptor: descriptor, annotation: entry.annotation))
+            }
+        }
         collect(classFile.attributes, target: UInt8(ascii: "C"), name: nil, descriptor: nil)
         for method in classFile.methods {
             collect(
                 method.attributes, target: UInt8(ascii: "M"), name: method.name,
                 descriptor: method.descriptor)
             collectParameters(method)
+            collectTypes(method.attributes, name: method.name, descriptor: method.descriptor)
         }
         for field in classFile.fields {
             collect(
                 field.attributes, target: UInt8(ascii: "F"), name: field.name,
                 descriptor: field.descriptor)
+            collectTypes(field.attributes, name: field.name, descriptor: field.descriptor)
         }
         return rows
     }

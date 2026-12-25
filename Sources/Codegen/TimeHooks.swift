@@ -150,6 +150,8 @@ extension MethodEmitter {
             emit("  \(value) = call ptr @\(argument)(\(receiver.map { "ptr \($0)" } ?? ""))")
             arguments.append("ptr \(value)")
         }
+        let parameters = try parseMethodDescriptor(made.method.descriptor).parameters.count
+        arguments += Array(repeating: "ptr null", count: parameters - arguments.count)
         let object = made.method.name == "<init>"
             ? try emitJavaNew(made.method, arguments, offset: offset)
             : try emitJavaCall(made.method, isStatic: true, arguments, offset: offset)
