@@ -116,7 +116,7 @@ func isAccessRegistration(owner: String, name: String) -> Bool {
     owner == "jdk/internal/access/SharedSecrets"
         && ["setJavaNetUriAccess", "setJavaNetURLAccess", "setJavaNioAccess",
             "setJavaIOFileDescriptorAccess", "setJavaIOCPrintWriterAccess", "setJavaUtilConcurrentFJPAccess",
-            "setJavaNetInetAddressAccess", "setJavaNetHttpCookieAccess",
+            "setJavaNetInetAddressAccess", "setJavaNetHttpCookieAccess", "setJavaSecuritySpecAccess",
             "setJavaIOCPrintStreamAccess", "setJavaIOPrintStreamAccess"]
             .contains(name)
 }

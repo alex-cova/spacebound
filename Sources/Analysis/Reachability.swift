@@ -36,6 +36,8 @@ public struct ReachabilityResult: Sendable {
     public var namedPlatformInterfaces: Set<String> = []
     /// Classes that `ServiceLoader` can make an object of.
     public var serviceProviders: Set<String> = []
+    /// Classes of the JDK that its own code finds by name. See `certificateExtensions`.
+    public var classesOfJDK: Set<String> = []
     /// Whether the code makes dynamic proxies.
     public var makesProxies = false
     /// See `proxiedPlatformInterfaces`. Only for `keepsNamedConstructors`.
@@ -528,6 +530,14 @@ public func computeReachability(
         {
             for handler in urlHandlers { noteCall(handler) }
         }
+        if owner == "sun/security/x509/OIDMap", name == "getClass" {
+            for constructor in certificateExtensions
+            where result.classesOfJDK.insert(constructor.className).inserted { noteCall(constructor) }
+        }
+        // It makes the public class for names through reflection.
+        if caller == "sun/security/x509/X500Name",
+            result.classesOfJDK.insert(principalConstructor.className).inserted
+        { noteCall(principalConstructor) }
         let edges = runtimeHookEdges(caller: caller, owner: owner, name: name, descriptor: descriptor)
         for site in edges.sites where externalOwnerSites || hierarchy.isLoaded(site.receiverRoot) {
             recordSite(site)
@@ -971,13 +981,30 @@ public let privilegedExceptionAction = "java/security/PrivilegedExceptionAction"
 /// exceptions that `AccessController` wraps, so that they can pass as they are.
 /// `URLClassLoader` does not get here; see `loaderCallerFunction`.
 public func runsPrivilegedActions(_ name: String) -> Bool {
-    (name.hasPrefix("java/net/") || name.hasPrefix("sun/net/") || name.hasPrefix(serviceLoader)) && !name.hasPrefix("java/net/URLClassLoader")
+    (name.hasPrefix("java/net/") || name.hasPrefix("sun/net/") || name.hasPrefix(serviceLoader)
+        || name == "sun/security/x509/X500Name") && !name.hasPrefix("java/net/URLClassLoader")
 }
 
 /// The JDK finds the handlers of these protocols by the names of their
 /// classes: `http` and `https`.
 public let urlHandlers = ["http", "https"].map {
     MethodRef(className: "sun/net/www/protocol/\($0)/Handler", name: "<init>", descriptor: "()V")
+}
+
+private let principalConstructor = MethodRef(
+    className: "javax/security/auth/x500/X500Principal", name: "<init>",
+    descriptor: "(Lsun/security/x509/X500Name;)V")
+
+/// The JDK makes these objects by reflection, when it reads a certificate.
+let certificateExtensions = [
+    "AuthorityInfoAccess", "AuthorityKeyIdentifier", "BasicConstraints", "CRLDistributionPoints",
+    "CertificatePolicies", "ExtendedKeyUsage", "FreshestCRL", "InhibitAnyPolicy", "IssuerAlternativeName", "KeyUsage",
+    "NameConstraints", "NetscapeCertType", "OCSPNoCheck", "PolicyConstraints", "PolicyMappings", "PrivateKeyUsage",
+    "SubjectAlternativeName", "SubjectInfoAccess", "SubjectKeyIdentifier",
+].map {
+    MethodRef(
+        className: "sun/security/x509/\($0)Extension", name: "<init>",
+        descriptor: "(Ljava/lang/Boolean;Ljava/lang/Object;)V")
 }
 
 /// How the runtime makes and reads addresses, for the native methods of the

@@ -27,6 +27,8 @@
 #include <sys/attr.h>
 #include <sys/sysctl.h>
 #include <sys/clonefile.h>
+#include <Security/Security.h>
+#include <Security/SecureTransport.h>
 #endif
 #include <netinet/in.h>
 #include <arpa/inet.h>
@@ -4919,6 +4921,33 @@ int spacebound_class_is_instance(void *class_token, void *obj) {
     return spacebound_instanceof(obj, cls->name);
 }
 
+// Whether an array may stand where another kind of array is expected, by
+// their names: "[I", "[[Ljava/lang/String;", ...
+static int array_is_assignable(const char *from, const char *to) {
+    while (*from == '[' && *to == '[') {
+        from++;
+        to++;
+    }
+    if (*to != 'L') {
+        return strcmp(from, to) == 0;
+    }
+    // Strip trailing ';' for the subclass check.
+    char wanted[512];
+    snprintf(wanted, sizeof(wanted), "%s", to + 1);
+    wanted[strcspn(wanted, ";")] = '\0';
+    if (*from == '[') {
+        // An array of arrays, where one of objects is expected.
+        return spacebound_is_subclass(from, wanted);
+    }
+    if (*from != 'L') {
+        return 0;
+    }
+    char element[512];
+    snprintf(element, sizeof(element), "%s", from + 1);
+    element[strcspn(element, ";")] = '\0';
+    return spacebound_is_subclass(element, wanted);
+}
+
 int spacebound_instanceof(void *obj, const char *target) {
     if (!obj) {
         return 0;
@@ -4932,27 +4961,7 @@ int spacebound_instanceof(void *obj, const char *target) {
         if (!meta || !meta->name || meta->name[0] != '[') {
             return 0;
         }
-        // Exact dimensionality required; covariance on the element.
-        const char *a = meta->name;
-        const char *b = target;
-        while (*a == '[' && *b == '[') {
-            a++;
-            b++;
-        }
-        if (*a == '[' || *b == '[') {
-            return 0;
-        }
-        if (*a == 'L' && *b == 'L') {
-            // Strip trailing ';' for the subclass check.
-            char an[512];
-            char bn[512];
-            snprintf(an, sizeof(an), "%s", a + 1);
-            snprintf(bn, sizeof(bn), "%s", b + 1);
-            an[strcspn(an, ";")] = '\0';
-            bn[strcspn(bn, ";")] = '\0';
-            return spacebound_is_subclass(an, bn);
-        }
-        return strcmp(a, b) == 0;
+        return array_is_assignable(meta->name, target);
     }
     spacebound_class_t *meta = *(spacebound_class_t **)obj;
     if (!meta || !meta->name) {
@@ -13063,24 +13072,7 @@ int spacebound_class_is_assignable_from(void *a, void *b) {
         if (B->name[0] != '[') {
             return 0;
         }
-        int da = class_name_dims(A->name);
-        int db = class_name_dims(B->name);
-        if (da != db) {
-            return 0;
-        }
-        const char *ea = A->name + da;
-        const char *eb = B->name + db;
-        if (*ea == 'L' && *eb == 'L') {
-            // Covariance on the element type.
-            char an[512];
-            char bn[512];
-            snprintf(an, sizeof(an), "%s", ea + 1);
-            snprintf(bn, sizeof(bn), "%s", eb + 1);
-            an[strcspn(an, ";")] = '\0';
-            bn[strcspn(bn, ";")] = '\0';
-            return spacebound_is_subclass(bn, an);
-        }
-        return strcmp(ea, eb) == 0;
+        return array_is_assignable(B->name, A->name);
     }
     // A plain class or interface: subclass or interface walk. Array sources
     // reach Object, Cloneable, and Serializable through the subclass check.
@@ -30697,3 +30689,5 @@ void *spacebound_double_valueof_string(void *text) {
     memcpy(&bits, &value, sizeof(bits));
     return spacebound_pending ? NULL : spacebound_double_valueof(bits);
 }
+
+#include "sb_tls.h"

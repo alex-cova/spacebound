@@ -8941,8 +8941,9 @@ struct MethodEmitter {
                     "()Ljava/lang/Class;", "()Ljava/security/ProtectionDomain;":
                     _ = try popReceiverNonNull(depth: &depth, offset: insn.offset)
                 // Charsets other than the common six are found by a class name
-                // put together at run time.
-                case "()Ljava/lang/Object;" where classFile.thisClass == "sun/nio/cs/StandardCharsets":
+                // put together at run time, and keys by one that a provider names.
+                case "()Ljava/lang/Object;"
+                    where ["sun/nio/cs/StandardCharsets", "sun/security/x509/X509Key"].contains(classFile.thisClass):
                     _ = try popReceiverNonNull(depth: &depth, offset: insn.offset)
                 default:
                     throw fail("internal error: unhandled Class trap \(name)\(descriptor)")

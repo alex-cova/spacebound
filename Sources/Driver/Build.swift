@@ -281,7 +281,9 @@ private func buildExecutable(
     let mainBinaryName = try resolveMain(
         request: request, universe: &universe, workingClasses: &workingClasses)
     let entry = MethodRef(className: mainBinaryName, name: "main", descriptor: "([Ljava/lang/String;)V")
-    let jdkCatalog = useDefaultJDK ? javaHomeForShells.map(OnDemandJDKCatalog.init) : nil
+    let jdkCatalog = useDefaultJDK ? javaHomeForShells.map {
+        OnDemandJDKCatalog(javaHome: $0, runtimeDirectory: request.runtimeDir)
+    } : nil
     let loadClass: ClassLoadHook?
     if universe.lazyCatalog != nil || jdkCatalog != nil {
         let inputCatalog = universe.lazyCatalog
@@ -433,6 +435,7 @@ private func buildExecutable(
     }
     reflectedClasses.formUnion(reachability.namedClasses.union(reachability.setterClasses))
     reflectedClasses.formUnion(reachability.serviceProviders)
+    reflectedClasses.formUnion(reachability.classesOfJDK)
     reflectedClasses.formUnion(reachability.proxiedPlatformInterfaces)
     reflectedClasses.formUnion(reachability.copiedThrowables)
     syncUniverseAfterReachability(universe: &universe, classes: workingClasses)

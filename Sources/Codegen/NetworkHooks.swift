@@ -47,6 +47,16 @@ func networkFunction(owner: String, name: String) -> String? {
             "getLocalHostName": "spacebound_net_host_name", "getHostByAddr": "spacebound_net_host_of",
             "lookupAllHostAddr": owner.contains("6") ? "spacebound_net_lookup" : "spacebound_net_lookup_ipv4",
         ][name]
+    case "sun/security/ssl/SystemTLS":
+        return [
+            "open": "spacebound_tls_open", "handshake": "spacebound_tls_handshake", "read": "spacebound_tls_read",
+            "write": "spacebound_tls_write", "available": "spacebound_tls_available",
+            "input": "spacebound_tls_input", "output": "spacebound_tls_output",
+            "hasOutput": "spacebound_tls_has_output", "close": "spacebound_tls_close",
+            "free": "spacebound_tls_free", "suite": "spacebound_tls_suite", "version": "spacebound_tls_version",
+            "sessionId": "spacebound_tls_session_id", "certificate": "spacebound_tls_certificate",
+            "failure": "spacebound_tls_failure", "failureText": "spacebound_tls_failure_text",
+        ][name]
     case logger: return name == "isLoggable" ? "spacebound_net_is_logged" : nil
     case "jdk/internal/misc/InnocuousThread":
         return name == "newSystemThread" ? "spacebound_net_system_thread" : nil
@@ -73,6 +83,14 @@ func networkCallerFunction(caller: String, owner: String, name: String) -> Strin
     case _ where copiesStackTrace(caller: caller, name: name):
         return name == "getStackTrace" ? "spacebound_net_trace_of" : "spacebound_net_copy_trace"
     // Only its number for the thread is of use.
+    // A name of a provider for each algorithm. There are no providers.
+    case ("sun/security/x509/AlgorithmId", "java/security/Security", "getProviders"):
+        return "spacebound_no_providers"
+    // Names that are not ASCII count as normal, and compare as they are.
+    case (_, "java/text/Normalizer", "isNormalized") where caller.hasPrefix("sun/security/"):
+        return "spacebound_is_normalized"
+    case (_, "java/text/Normalizer", "normalize") where caller.hasPrefix("sun/security/"):
+        return "spacebound_normalized"
     case ("java/util/concurrent/atomic/Striped64", "java/util/concurrent/ThreadLocalRandom", "current"):
         return "spacebound_thread_probe_ready"
     default: return nil
@@ -136,7 +154,14 @@ func isUnimplementedNetworkCall(owner: String, name: String) -> Bool {
 }
 
 func isUnimplementedNetworkClass(caller: String, name: String) -> Bool {
-    guard caller.hasPrefix("java/net/") || caller.hasPrefix("sun/net/") || caller.hasPrefix("sun/nio/ch/") else {
+    if caller.hasPrefix("sun/security/") {
+        return [
+            // Certificates are only read.
+            "java/text/SimpleDateFormat", "sun/security/pkcs/SigningCertificateInfo", "java/security/Provider",
+            "java/security/Security", "java/lang/InstantiationException",
+        ].contains(name)
+    }
+    guard ["java/net/", "sun/net/", "sun/nio/ch/", "javax/net/"].contains(where: caller.hasPrefix) else {
         return false
     }
     return [
@@ -147,7 +172,7 @@ func isUnimplementedNetworkClass(caller: String, name: String) -> Bool {
         // Authentication by a digest, NTLM and Kerberos.
         "sun/net/www/protocol/http/DigestAuthentication",
         "sun/net/www/protocol/http/DigestAuthentication$Parameters", "sun/net/www/protocol/http/NTLMAuthenticationProxy",
-        "sun/net/www/protocol/http/NegotiateAuthentication", "sun/net/www/protocol/https/HttpsURLConnectionImpl",
+        "sun/net/www/protocol/http/NegotiateAuthentication",
         // Keeps cookies from a program that asks for the header, if it handles cookies.
         "jdk/internal/access/SharedSecrets", "jdk/internal/access/JavaNetHttpCookieAccess",
         "java/net/HttpCookie",
@@ -164,7 +189,7 @@ func isUnimplementedNetworkClass(caller: String, name: String) -> Bool {
 /// Constants of classes that are not in the image.
 func networkConstant(owner: String, name: String) -> String? {
     switch (owner, name) {
-    case ("sun/util/logging/PlatformLogger$Level", _): return "null"
+    case ("sun/util/logging/PlatformLogger$Level", _), ("java/text/Normalizer$Form", _): return "null"
     // Servers that offer it get no answer to that.
     case ("sun/net/www/protocol/http/NTLMAuthenticationProxy", "supported"),
         ("sun/net/www/protocol/http/NTLMAuthenticationProxy", "supportsTransparentAuth"): return "0"
@@ -172,9 +197,10 @@ func networkConstant(owner: String, name: String) -> String? {
     }
 }
 
-/// The JDK makes a permission in the initializer of `InetAddress`.
+/// Permissions that classes of the JDK make in their initializers.
 func isIgnoredPermission(caller: String, name: String) -> Bool {
     caller == inetAddress && name == "java/lang/RuntimePermission"
+        || caller == "sun/security/util/SecurityConstants"
 }
 
 /// The runtime has a small version of these for builds without the JDK's
