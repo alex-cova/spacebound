@@ -34,6 +34,15 @@ typedef struct {
     spacebound_class_t *cls;
 } spacebound_obj_t;
 
+// System.out and System.err. The number says which: 0 is stdout, 1 is stderr.
+typedef struct {
+    spacebound_class_t *cls;
+    int32_t number;
+} spacebound_print_stream_t;
+
+extern spacebound_print_stream_t spacebound_system_out;
+extern spacebound_print_stream_t spacebound_system_err;
+
 // Builtin metadata (used for superclasses and instanceof targets).
 extern spacebound_class_t spacebound_Object_class;
 extern spacebound_class_t spacebound_Cloneable_class;

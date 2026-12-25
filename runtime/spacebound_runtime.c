@@ -6400,6 +6400,10 @@ void spacebound_arraycopy(void *src, int src_pos, void *dst, int dst_pos, int le
 // println.
 // ---------------------------------------------------------------------------
 
+static spacebound_class_t print_stream_class = {CLASS_HEADER, "java/io/PrintStream", &spacebound_Object_class, NULL, 0};
+spacebound_print_stream_t spacebound_system_out = {&print_stream_class, 0};
+spacebound_print_stream_t spacebound_system_err = {&print_stream_class, 1};
+
 static FILE *println_file(int stream) {
     return stream == 1 ? stderr : stdout;
 }
