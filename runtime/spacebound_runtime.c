@@ -1409,6 +1409,25 @@ static string_view_t *throwable_text(void *obj) {
     return obj ? shielded_call(spacebound_virtual_tostring, obj) : NULL;
 }
 
+static void print_trace_entry(FILE *out, const trace_entry_t *f) {
+    if (f->file && f->line >= 0) {
+        fprintf(out, "\tat %s.%s(%s:%d)\n", f->cls, f->method, f->file, f->line);
+    } else if (f->file) {
+        fprintf(out, "\tat %s.%s(%s)\n", f->cls, f->method, f->file);
+    } else {
+        fprintf(out, "\tat %s.%s(Unknown Source)\n", f->cls, f->method);
+    }
+}
+
+// The calls that led to an abort, innermost first.
+static void print_current_frames(void) {
+    for (size_t i = frame_count; i > 0 && frame_count - i < 40; i--) {
+        const spacebound_frame_t *f = &frames[i - 1];
+        trace_entry_t entry = {.cls = f->cls, .method = f->method, .file = f->file, .line = f->line};
+        print_trace_entry(stderr, &entry);
+    }
+}
+
 // `shared` outermost frames are also in the enclosing trace; the JVM folds
 // them into "... n more". `indent` is the extra tab depth of a suppressed trace.
 // `obj` is null for an exception the runtime threw without an object.
@@ -1428,13 +1447,7 @@ static void report_throwable(void *obj, const char *cls, void *message, const tr
     for (size_t i = count; i > shared; i--) {
         const trace_entry_t *f = &trace[i - 1];
         write_trace_indent(indent);
-        if (f->file && f->line >= 0) {
-            fprintf(stderr, "\tat %s.%s(%s:%d)\n", f->cls, f->method, f->file, f->line);
-        } else if (f->file) {
-            fprintf(stderr, "\tat %s.%s(%s)\n", f->cls, f->method, f->file);
-        } else {
-            fprintf(stderr, "\tat %s.%s(Unknown Source)\n", f->cls, f->method);
-        }
+        print_trace_entry(stderr, f);
     }
     if (shared > 0) {
         write_trace_indent(indent);
@@ -1529,11 +1542,13 @@ void spacebound_trap_abstract(void) {
 
 void spacebound_trap_omitted(void) {
     fprintf(stderr, "spacebound: virtual call reached a method omitted from this closed image\n");
+    print_current_frames();
     abort();
 }
 
 void spacebound_trap_unimplemented_jdk(const char *method) {
     fprintf(stderr, "spacebound: reached JDK method outside the verified subset: %s\n", method);
+    print_current_frames();
     abort();
 }
 
@@ -16123,13 +16138,7 @@ static void print_throwable_file(FILE *out, void *exc, const char *prefix, void 
     lookup_exception_trace(exc, &trace, &count);
     for (size_t i = count; i > 0; i--) {
         const trace_entry_t *f = &trace[i - 1];
-        if (f->file && f->line >= 0) {
-            fprintf(out, "\tat %s.%s(%s:%d)\n", f->cls, f->method, f->file, f->line);
-        } else if (f->file) {
-            fprintf(out, "\tat %s.%s(%s)\n", f->cls, f->method, f->file);
-        } else {
-            fprintf(out, "\tat %s.%s(Unknown Source)\n", f->cls, f->method);
-        }
+        print_trace_entry(out, f);
     }
     void *cause = shielded_call(spacebound_virtual_get_cause, exc);
     if (cause) {
