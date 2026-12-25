@@ -191,7 +191,7 @@ Parity scripts compile each fixture with both `java` and Spacebound and diff std
 
 ## Docs
 
-- [`docs/spring.md`](docs/spring.md) — how far Spring dependency injection is from building, and how to measure it
+- [`docs/spring.md`](docs/spring.md) — a Spring dependency injection program that runs, how to build it, and the limits
 - [`docs/garbage-collection.md`](docs/garbage-collection.md) — how the collector works, its settings, and rules for runtime code
 - [`docs/beta-subset-v10.md`](docs/beta-subset-v10.md) — frozen Beta contract (v10, 2026-12-24). Earlier versions, [v1](docs/beta-subset.md) through [v9](docs/beta-subset-v9.md), are kept as history; v10 carries their rows forward
 - [`docs/audit/beta/`](docs/audit/beta/) — Beta readiness audit and evidence

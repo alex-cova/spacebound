@@ -1,14 +1,16 @@
 # Spring status
 
-Goal: build and run a program that uses Spring's dependency injection. It builds, starts, and then stops at the first thing the runtime does not have. This page says how far it is, how to measure it, and what the work so far added.
+Goal: build and run a program that uses Spring's dependency injection. A small one does: the probe below prints the same as on the JVM. This page says how to run it, how it got there, and what is not supported.
 
 ## Measuring
 
-The probe is [`fixtures/spring/probe/DiProbe.java`](../fixtures/spring/probe/DiProbe.java): an `AnnotationConfigApplicationContext`, one `@Configuration(proxyBeanMethods = false)` class, and two beans, one injected into the other. On the JVM it prints `Good day, Spring`.
+The probe is [`fixtures/spring/probe/DiProbe.java`](../fixtures/spring/probe/DiProbe.java): an `AnnotationConfigApplicationContext`, one `@Configuration(proxyBeanMethods = false)` class, and two beans, one injected into the other. It prints `Good day, Spring`.
 
 ```sh
 scripts/spring-inventory.sh <directory with the jars>
 ```
+
+The script builds the probe with `--missing-classes=runtime` and `--reflection=app`, runs it, and fails if the output differs from the JVM's.
 
 The jars are not in the repository. The counts below used `spring-core`, `spring-beans`, `spring-context`, `spring-aop` and `spring-expression` 7.0.12, `commons-logging` 1.3.5 and `jspecify` 1.0.1, with JDK 21 on Linux.
 
@@ -69,7 +71,7 @@ Known limits:
 - `BigInteger` works, except for random numbers and prime numbers, which abort. `parallelMultiply` aborts for numbers large enough to be split.
 - `Object.clone` copies objects of compiled classes. It aborts for objects that the runtime implements in C.
 - `Date`, `Calendar`, `TimeZone` and `Currency` are the JDK's own classes. The image holds the JDK's files with the rules of time zones and currencies when it uses them. `Instant.toString`, `DateFormat`, and the Buddhist and Japanese calendars abort. Names of time zones exist for the locales `en`, `en_US` and `en_MX`; other locales abort. Changes to the table of currencies in a file or property are not read.
-- `Locale` has no scripts, extensions or list of available locales, and `forLanguageTag` aborts for a tag with a script, variant or extension.
+- `Locale` has no scripts or extensions, `getAvailableLocales` lists only the locales that numbers can be formatted for, and `forLanguageTag` aborts for a tag with a script, variant or extension.
 - `Pattern` aborts for `CANON_EQ`.
 - `java.home` is a fixed text, because there may be no JDK where the program runs.
 - `main` returning ends the program, also when another thread still runs.
@@ -99,15 +101,12 @@ Known limits:
 
 ## What is left
 
-The probe builds with `--missing-classes=runtime`: 2,002 modules in about five minutes, and an executable of 458 MB at `-O0` on Linux x86-64. When it runs, it aborts while Spring looks for the file `META-INF/spring.factories`:
+The probe is one configuration class with two beans. On Linux x86-64 at `-O0` it builds in about 90 seconds to an executable of 67 MB, and runs in 0.13 seconds, against 0.4 on the JVM.
 
-```
-spacebound: reached JDK method outside the verified subset: java/lang/ClassLoader.getResource("META-INF/spring.factories")
-```
+It does not cover what larger programs use, and those parts have not been tried:
 
-Known to be next:
+- Component scanning, `@Autowired` fields, scopes, `@Value`, profiles, events and lifecycle callbacks.
+- Classes that Spring makes at run time with its copy of CGLIB, which cannot work in a native image. The probe avoids them with `proxyBeanMethods = false`.
+- Service providers and `Package.getImplementationVersion`.
 
-- Files in the inputs, which class loaders cannot read yet.
-- Generic signatures. Spring asks for the type arguments of classes, fields and methods, and the runtime aborts for them.
-- Classes that Spring makes at run time with its copy of CGLIB. The probe avoids them with `proxyBeanMethods = false`.
-- The size of the executable and the time it takes to build.
+An abort of the runtime prints the calls that led to it, so a program that stops names what is missing.
