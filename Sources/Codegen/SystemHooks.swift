@@ -17,6 +17,11 @@ func systemFunction(owner: String, name: String, descriptor: String) -> String? 
     // The same difference of two numbers.
     case ("java/lang/Short", "compare", _): return "spacebound_byte_compare"
     case ("java/lang/Byte", "intValue", _), ("java/lang/Short", "intValue", _): return "spacebound_small_int_value"
+    case ("java/lang/Short", "toString", "(S)Ljava/lang/String;"), ("java/lang/Byte", "toString", "(B)Ljava/lang/String;"):
+        return "spacebound_small_int_text"
+    case ("java/lang/Double", "toString", "()Ljava/lang/String;"), ("java/lang/Float", "toString", "()Ljava/lang/String;"),
+        ("java/lang/Short", "toString", "()Ljava/lang/String;"), ("java/lang/Byte", "toString", "()Ljava/lang/String;"):
+        return "spacebound_box_text"
     default: return nil
     }
 }

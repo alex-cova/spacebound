@@ -158,8 +158,8 @@ public struct CodegenContext: Sendable {
     /// Bodies compiled in this unit. Nil means every loaded method with
     /// code is compiled. Vtables only reference compiled bodies.
     public let compiledMethods: Set<MethodRef>?
-    /// Admitted OpenJDK classes whose `assert` statements compile as
-    /// disabled (`-ea` is never honored, matching the JVM default). Every
+    /// Admitted OpenJDK classes, and those of AspectJ, whose `assert`
+    /// statements compile as disabled (`-ea` is never honored, matching the JVM default). Every
     /// other class with assert statements is still rejected, because a
     /// silent pass would contradict `-ea` expectations. The driver only
     /// lists classes whose `<clinit>` it also enqueues, so
@@ -4755,7 +4755,7 @@ struct MethodEmitter {
 
     // MARK: - calls
 
-    mutating func emitInvoke(insn: Instruction, frame _: inout Frame, depth: inout Int) throws {
+    mutating func emitInvoke(insn: Instruction, frame: inout Frame, depth: inout Int) throws {
         func fail(_ message: String) -> UnsupportedDiagnostic {
             UnsupportedDiagnostic(context: methodContext, offset: insn.offset, message: message)
         }
@@ -4802,6 +4802,9 @@ struct MethodEmitter {
                 isStatic: isStatic, depth: depth)
             return
         }
+        try emitStandardStreamObjects(
+            parameters: parsed.parameters, owner: isStatic ? nil : owner, stack: frame.stack, depth: depth,
+            offset: insn.offset)
         // Intrinsics first (JDK methods with runtime implementations).
         let hookOwner = isStatic ? loaderOwner(owner: owner, name: name) : runtimeOwner(
             owner: owner, name: name, descriptor: descriptor, isSpecial: insn.opcode == .invokespecial,
@@ -6411,7 +6414,13 @@ struct MethodEmitter {
             return builtin
         }
         guard context.hierarchy.isLoaded(name) else {
-            return nil
+            // The runtime has the common exceptions. Every module declares the
+            // first four.
+            guard isIntrinsicException(name), let meta = builtinUnloadedSuperMeta(name) else { return nil }
+            if !["Throwable", "Exception", "RuntimeException", "Error"].contains(name.dropFirst("java/lang/".count)) {
+                fieldGlobals[meta] = "@\(meta) = external global %spacebound_class_t"
+            }
+            return "@\(meta)"
         }
         let meta = mangleClassMeta(className: name)
         if name != classFile.thisClass {
@@ -6461,7 +6470,9 @@ struct MethodEmitter {
             pushPtr(obj, depth: &depth)
             return
         }
-        if isUnimplementedClass(caller: classFile.thisClass, name: name) {
+        if isUnimplementedClass(caller: classFile.thisClass, name: name),
+            !isIgnoredObject(caller: classFile.thisClass, name: name)
+        {
             emitUnimplementedJDKTrap(name, depth: &depth, offset: insn.offset)
             return
         }
@@ -10479,6 +10490,21 @@ struct MethodEmitter {
             let recv = try popReceiverNonNull(depth: &depth, offset: insn.offset)
             emit("  call void @spacebound_exception_print_stack(ptr \(recv), i32 \(stream))")
             emitPendingCheck(at: insn.offset)
+            return
+        }
+        if insn.opcode != .invokestatic, name == "printStackTrace", descriptor == "(Ljava/io/PrintWriter;)V" {
+            // The writer prints the text, so that a subclass can change how.
+            let writer = try popRefSlot(depth: &depth)
+            let recv = try popReceiverNonNull(depth: &depth, offset: insn.offset)
+            let text = fresh("%pst")
+            declares.insert("declare ptr @spacebound_exception_stack_text(ptr)")
+            emit("  \(text) = call ptr @spacebound_exception_stack_text(ptr \(recv))")
+            pushPtr(writer, depth: &depth)
+            pushPtr(text, depth: &depth)
+            let println = stackTraceWriterMethod
+            try emitVirtualCall(
+                insn: insn, owner: println.className, name: println.name, descriptor: println.descriptor,
+                parsed: try parseMethodDescriptor(println.descriptor), depth: &depth)
             return
         }
         if insn.opcode == .invokestatic, owner == "java/lang/String", name == "join",

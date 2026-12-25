@@ -4,6 +4,7 @@
 # two runs: script status, ok/FAIL lines, and native stdout/stderr. A check
 # that fails at both levels is not an optimization problem; a difference is.
 # Usage: scripts/check-opt-levels.sh [name...]   e.g. phase4 reflection
+# Without names it runs all, except the one that SKIP_SUITE names.
 # phase5 needs JDK 27: it uses SPACEBOUND_JDK27_HOME, and by default is skipped
 # without it. Not run by default: features, which does not build at any level.
 # Exits 1 when a script fails at either level or the levels differ.
@@ -20,6 +21,10 @@ else
   else
     echo "SKIP phase5: set SPACEBOUND_JDK27_HOME"
   fi
+  all=("${SUITES[@]}") SUITES=()
+  for suite in "${all[@]}"; do
+    if [ "$suite" = "${SKIP_SUITE:-}" ]; then echo "SKIP $suite: SKIP_SUITE"; else SUITES+=("$suite"); fi
+  done
 fi
 
 # A release build of the compiler takes half the time for each program.

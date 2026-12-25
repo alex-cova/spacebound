@@ -28,6 +28,8 @@ public struct ReachabilityResult: Sendable {
     /// Classes whose constructors and setters `keepsNamedConstructors` kept,
     /// and interfaces that the program names.
     public var namedClasses: Set<String> = []
+    /// Their superclasses, whose setters it kept too.
+    public var setterClasses: Set<String> = []
     /// Whether the code asks for generic signatures.
     public var readsGenerics = false
 }
@@ -212,6 +214,7 @@ public func computeReachability(
     // initialize, so they wait here until such a call is reachable.
     var enumTokens: Set<String> = []
     var reachesEnumLookup = false
+    var makesStandardStreams = false
 
     func isEnumType(_ name: String) -> Bool {
         (hierarchy.classes[name]?.accessFlags ?? 0) & 0x4000 != 0
@@ -456,6 +459,25 @@ public func computeReachability(
         keepSetters(of: classFile)
     }
 
+    /// The class that `Class.forName` finds when the constant is its argument.
+    /// A class of the program can be named that way only. AspectJ falls back
+    /// to its own way to trace if `java.util.logging` cannot be used.
+    func classForName(
+        _ text: Int, before constant: Instruction, in code: CodeAttribute, of classFile: ClassFile
+    ) -> String? {
+        guard keepsNamedConstructors,
+            let position = code.instructions.firstIndex(where: { $0.offset == constant.offset }),
+            position + 1 < code.instructions.count,
+            case (.invokestatic, .constantPool(let index)) = (
+                code.instructions[position + 1].opcode, code.instructions[position + 1].operand),
+            let target = methodTarget(classFile: classFile, index: index, source: classFile.thisClass),
+            target.owner == "java/lang/Class", target.name == "forName",
+            let name = try? classFile.pool.utf8(at: text, source: classFile.thisClass), !name.hasPrefix("["),
+            name != "org.aspectj.weaver.tools.Jdk14TraceFactory"
+        else { return nil }
+        return name.replacingOccurrences(of: ".", with: "/")
+    }
+
     /// It also sets the properties of those objects, by the names of the
     /// public setters, inherited ones included.
     func keepSetters(of classFile: ClassFile) {
@@ -465,6 +487,7 @@ public func computeReachability(
             where method.accessFlags & 0x0009 == 0x0001 && method.name.hasPrefix("set") && method.name.count > 3 {
                 guard let parsed = try? parseMethodDescriptor(method.descriptor), parsed.parameters.count == 1
                 else { continue }
+                result.setterClasses.insert(current.thisClass)
                 noteCall(MethodRef(
                     className: current.thisClass, name: method.name, descriptor: method.descriptor))
             }
@@ -472,6 +495,19 @@ public func computeReachability(
             ensureLoaded(parent)
             next = hierarchy.classes[parent]
         }
+    }
+
+    /// See `standardStreamMethods`. Only a class that names `PrintStream` in
+    /// a descriptor can have one of the two streams.
+    func noteStandardStreams(caller: ClassFile, owner: String, descriptor: String) {
+        guard !makesStandardStreams, owner == "java/io/OutputStream" || descriptor.contains("Ljava/io/OutputStream;"),
+            caller.pool.allEntries(source: caller.thisClass).contains(where: {
+                if case .utf8(let text) = $0.entry { return text.contains("Ljava/io/PrintStream;") }
+                return false
+            })
+        else { return }
+        makesStandardStreams = true
+        for method in standardStreamMethods { noteCall(method) }
     }
 
     /// A call of a method with a body.
@@ -511,6 +547,7 @@ public func computeReachability(
                 }
                 noteHookEdges(
                     caller: ref.className, owner: target.owner, name: target.name, descriptor: target.descriptor)
+                noteStandardStreams(caller: classFile, owner: target.owner, descriptor: target.descriptor)
                 if insn.opcode == .invokestatic && target.owner == "java/lang/Enum" && target.name == "valueOf"
                     || target.owner == "java/lang/Class" && target.name == "getEnumConstants"
                     || target.name == "getEnumConstantsShared"
@@ -622,6 +659,11 @@ public func computeReachability(
                         noteEnumToken(name)
                         keepConstructors(of: name)
                     }
+                case .string(let text):
+                    if let name = classForName(text, before: insn, in: code, of: classFile) {
+                        noteClass(name)
+                        keepConstructors(of: name)
+                    }
                 case .methodHandle(let kind, let refIndex):
                     recordHandle(
                         kind: kind, refIndex: refIndex, classFile: classFile,
@@ -721,6 +763,17 @@ private struct HookEdges {
             className: className, name: "add", descriptor: "(Ljava/lang/Object;)Z"))
     }
 }
+
+/// Make a stream out of `System.out` or `System.err`, for a call that takes
+/// an `OutputStream`.
+public let standardStreamMethods = [
+    MethodRef(className: "java/io/FileDescriptor", name: "<init>", descriptor: "(I)V"),
+    MethodRef(className: "java/io/FileOutputStream", name: "<init>", descriptor: "(Ljava/io/FileDescriptor;)V"),
+]
+
+/// What `Throwable.printStackTrace` calls on the `PrintWriter` it is given.
+public let stackTraceWriterMethod = MethodRef(
+    className: "java/io/PrintWriter", name: "println", descriptor: "(Ljava/lang/String;)V")
 
 /// The methods behind `System.getProperties()` and `System.getenv()`, which
 /// make objects of loaded classes.
@@ -896,6 +949,12 @@ private func runtimeHookEdges(caller: String?, owner: String, name: String, desc
         edges.interface("java/security/PrivilegedAction", "run", "()Ljava/lang/Object;")
     case ("java/lang/System", "getProperties"), ("java/lang/System", "getenv"):
         if descriptor.hasPrefix("()") { edges.calls += systemMapMethods(isEnvironment: name == "getenv") }
+    case (_, "printStackTrace") where descriptor == "(Ljava/io/PrintWriter;)V":
+        let println = stackTraceWriterMethod
+        edges.calls.append(println)
+        edges.sites.append(VirtualSite(
+            receiverRoot: println.className, name: println.name, descriptor: println.descriptor,
+            isInterface: false))
     case ("java/lang/Runtime", "addShutdownHook"):
         edges.object("run", "()V")
     case ("java/lang/Thread", "start") where descriptor == "()V":

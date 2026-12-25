@@ -188,6 +188,7 @@ func drainsClearedReferences(owner: String, name: String) -> Bool {
 public func isHookedJDKBody(owner: String, name: String, descriptor: String) -> Bool {
     isComparableClassFor(owner: owner, name: name, descriptor: descriptor)
         || isThrowableBody(owner: owner, name: name, descriptor: descriptor)
+        || owner == "java/lang/Throwable" && name == "printStackTrace"
         || beanHook(owner: owner, name: name) != nil
         || runtimeFunction(owner: owner, name: name, descriptor: descriptor, isStatic: true) != nil
         || isDefaultedInitializer(owner: owner, name: name)

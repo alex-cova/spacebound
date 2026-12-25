@@ -104,9 +104,18 @@ func loaderOwner(owner: String, name: String) -> String {
 }
 
 /// Objects that are null here: the domain of the classes that a loader
-/// defines, and where they came from. No loader defines any.
+/// defines, and where they came from. No loader defines any. A
+/// `URLClassLoader` finds what its parent does, and nothing in its files; see
+/// `loaderCallerFunction`.
 func isIgnoredObject(caller: String, name: String) -> Bool {
     caller == classLoader && domainClasses.contains(name)
+        || caller == urlClassLoader && name == "jdk/internal/loader/URLClassPath"
+}
+
+/// The privileged actions of a `URLClassLoader` look for a class or a file.
+func loaderCallerFunction(caller: String, owner: String, name: String) -> String? {
+    (caller, owner, name) == (urlClassLoader, "java/security/AccessController", "doPrivileged")
+        ? "spacebound_loader_no_file" : nil
 }
 
 private let domainClasses = ["java/security/ProtectionDomain", "java/security/CodeSource"]

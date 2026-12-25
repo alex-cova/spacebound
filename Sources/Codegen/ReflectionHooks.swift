@@ -22,6 +22,8 @@ func reflectionFunction(owner: String, name: String, descriptor: String) -> Stri
             return "spacebound_class_record_components"
         default: return nil
         }
+    case "java/lang/reflect/AccessibleObject":
+        return name.contains("Annotation") ? reflectionSupertypeFunction(name: name, descriptor: descriptor) : nil
     case "java/lang/reflect/AnnotatedType":
         if (name, descriptor) == ("getType", "()Ljava/lang/reflect/Type;") { return "spacebound_annotated_type" }
         member = false

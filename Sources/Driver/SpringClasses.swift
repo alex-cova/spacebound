@@ -278,8 +278,14 @@ private let springClassMaker = #"""
             String source = """
                 package org.springframework.cglib.core;
 
+                import java.lang.reflect.Field;
+                import java.lang.reflect.Method;
+                import java.util.ArrayList;
                 import java.util.HashMap;
+                import java.util.List;
                 import java.util.Map;
+                import org.springframework.cglib.proxy.CallbackFilter;
+                import org.springframework.cglib.proxy.Enhancer;
 
                 public final class SpringNamingPolicy implements NamingPolicy {
                     public static final SpringNamingPolicy INSTANCE = new SpringNamingPolicy();
@@ -303,7 +309,39 @@ private let springClassMaker = #"""
                         if (name == null) {
                             throw new UnsupportedOperationException("--spring-classes made no class for " + source + " " + request);
                         }
+                        askFilter(AbstractClassGenerator.getCurrent());
                         return name;
+                    }
+
+                    /**
+                     * Making the class would ask the filter about each method. The one for aspects then
+                     * decides which advice a method gets, while Spring still knows the name of the bean.
+                     */
+                    private static void askFilter(AbstractClassGenerator<?> generator) {
+                        try {
+                            if (!(generator instanceof Enhancer) || !(field("filter", generator) instanceof CallbackFilter filter)) {
+                                return;
+                            }
+                            Class<?> type = (Class<?>) field("superclass", generator);
+                            List<Method> methods = new ArrayList<>();
+                            Enhancer.getMethods(type, (Class<?>[]) field("interfaces", generator), methods);
+                            CollectionUtils.filter(methods, new RejectModifierPredicate(Constants.ACC_STATIC));
+                            CollectionUtils.filter(methods, new VisibilityPredicate(type, true));
+                            CollectionUtils.filter(methods, new DuplicatesPredicate());
+                            CollectionUtils.filter(methods, new RejectModifierPredicate(Constants.ACC_FINAL));
+                            for (Method method : methods) {
+                                filter.accept(method);
+                            }
+                        }
+                        catch (ReflectiveOperationException e) {
+                            throw new IllegalStateException(e);
+                        }
+                    }
+
+                    private static Object field(String name, Object generator) throws ReflectiveOperationException {
+                        Field field = Enhancer.class.getDeclaredField(name);
+                        field.setAccessible(true);
+                        return field.get(generator);
                     }
 
                     PARTS

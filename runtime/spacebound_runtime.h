@@ -312,6 +312,8 @@ void *spacebound_exception_get_cause(void *exc);
 void spacebound_exception_fill_trace(void *obj);
 void *spacebound_exception_init_cause(void *exc, void *cause);
 void spacebound_exception_print_stack(void *exc, int stream);
+// The same text without the last line end, for a PrintWriter.
+void *spacebound_exception_stack_text(void *exc);
 // Records a suppressed throwable. Null throws NPE; self throws IAE.
 void spacebound_add_suppressed(void *exc, void *suppressed);
 void *spacebound_get_suppressed(void *exc);
