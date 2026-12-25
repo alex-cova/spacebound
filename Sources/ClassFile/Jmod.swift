@@ -158,6 +158,7 @@ public enum JmodLoader {
 public final class JmodClassIndex {
     private let archive: Archive
     private let entries: [String: Entry]
+    private let files: [String: Entry]
 
     /// Indexes one module of the JDK at `javaHome`.
     public init(javaHome: String, module: String = "java.base") throws {
@@ -179,23 +180,37 @@ public final class JmodClassIndex {
             throw JmodError.badJmod(url.path)
         }
         var entries: [String: Entry] = [:]
+        var files: [String: Entry] = [:]
         for entry in archive {
             let path = entry.path
-            guard path.hasPrefix("classes/"), path.hasSuffix(".class") else { continue }
+            guard path.hasPrefix("classes/"), path.hasSuffix(".class") else {
+                files[path] = entry
+                continue
+            }
             entries[String(path.dropFirst("classes/".count).dropLast(".class".count))] = entry
         }
         self.entries = entries
+        self.files = files
+    }
+
+    /// Bytes of a file that is not a class, such as `lib/tzdb.dat`.
+    public func readFile(_ path: String) throws -> [UInt8]? {
+        try files[path].map { [UInt8](try extract($0)) }
     }
 
     /// Bytes of `binaryName`, or nil when the module does not have it.
     public func read(_ binaryName: String) throws -> JmodClassBytes? {
         guard let entry = entries[binaryName] else { return nil }
+        return JmodClassBytes(binaryName: binaryName, entry: entry.path, data: try extract(entry))
+    }
+
+    private func extract(_ entry: Entry) throws -> Data {
         var data = Data()
         do {
             _ = try archive.extract(entry, skipCRC32: false, consumer: { data.append($0) })
         } catch {
             throw JmodError.unreadable(entry.path, "\(error)")
         }
-        return JmodClassBytes(binaryName: binaryName, entry: entry.path, data: data)
+        return data
     }
 }

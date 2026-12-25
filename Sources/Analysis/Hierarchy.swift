@@ -95,6 +95,20 @@ public struct ClassHierarchy: Sendable {
         return seen
     }
 
+    /// Whether a value of type `from` may go where `to` is expected. Like the
+    /// JVM's verifier, this accepts any object for an interface: two branches
+    /// can merge to `Object` although both implement it, and calls check the
+    /// receiver.
+    func verifies(from: JvmType, to: JvmType) -> Bool {
+        if case .object(let target) = to, isInterface(target) {
+            switch from {
+            case .object, .array, .null: return true
+            default: return false
+            }
+        }
+        return isAssignable(from: from, to: to)
+    }
+
     public func isAssignable(from: JvmType, to: JvmType) -> Bool {
         if from == to { return true }
         switch (from, to) {

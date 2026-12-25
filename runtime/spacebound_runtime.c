@@ -39,6 +39,7 @@
 #include "sb_jdk21_case.h"
 #include "sb_jdk21_word.h"
 #include "sb_jdk21_casepred.h"
+#include "sb_jdk21_zones.h"
 #include "sb_gc.h"
 
 // Exception and shadow-stack state is per-thread: workers run Java code
@@ -116,6 +117,11 @@ spacebound_class_t spacebound_Set_class = {CLASS_HEADER, "java/util/Set", &space
 spacebound_class_t spacebound_Map_class = {CLASS_HEADER, "java/util/Map", &spacebound_Object_class, NULL, 0};
 spacebound_class_t spacebound_LoggingLevel_class = {
     CLASS_HEADER, "java/util/logging/Level", &spacebound_Object_class, NULL, 0};
+extern int spacebound_slot_run;
+int spacebound_locale_equals(void *locale, void *other);
+int spacebound_locale_hash(void *locale);
+void *spacebound_pattern_text(void *pattern);
+void *spacebound_builtin_append(void *recv, void *cs);
 spacebound_class_t spacebound_Locale_class = {CLASS_HEADER, "java/util/Locale", &spacebound_Object_class, NULL, 0};
 spacebound_class_t spacebound_ClassNotFoundException_class = {CLASS_HEADER, "java/lang/ClassNotFoundException",
                                                           &spacebound_Exception_class, NULL, 0};
@@ -1606,6 +1612,9 @@ static int is_reflect_member(spacebound_class_t *meta) {
         || meta == &spacebound_Field_class || meta == &spacebound_Parameter_class;
 }
 
+extern spacebound_class_t spacebound_Module_class;
+void *spacebound_module_to_string(void *module);
+
 void *spacebound_object_tostring(void *obj) {
     if (!obj) {
         return spacebound_string_null();
@@ -1647,11 +1656,17 @@ void *spacebound_object_tostring(void *obj) {
     if (meta == &spacebound_Locale_class) {
         return spacebound_locale_to_string(obj);
     }
+    if (meta == &spacebound_Pattern_class) {
+        return spacebound_pattern_text(obj);
+    }
     if (meta == &spacebound_Class_class) {
         return spacebound_class_to_string(obj);
     }
     if (is_reflect_member(meta)) {
         return spacebound_member_to_string(obj);
+    }
+    if (meta == &spacebound_Module_class) {
+        return spacebound_module_to_string(obj);
     }
     void *atomic_text = spacebound_atomic_to_string(obj);
     if (atomic_text) {
@@ -1772,6 +1787,9 @@ int spacebound_object_hash(void *obj) {
         if (is_reflect_member(meta)) {
             return spacebound_member_hash(obj);
         }
+        if (meta == &spacebound_Locale_class) {
+            return spacebound_locale_hash(obj);
+        }
     }
     return (int)((uintptr_t)obj & 0x7fffffffu);
 }
@@ -1806,8 +1824,15 @@ spacebound_class_t spacebound_AppClassLoader_class = {
 spacebound_class_t spacebound_PlatformClassLoader_class = {
     CLASS_HEADER, "jdk/internal/loader/ClassLoaders$PlatformClassLoader", &spacebound_Object_class, NULL, 0};
 
-static spacebound_obj_t spacebound_app_class_loader = {&spacebound_AppClassLoader_class};
-static spacebound_obj_t spacebound_platform_class_loader = {&spacebound_PlatformClassLoader_class};
+// The loaders have room for the fields of `ClassLoader`, whose methods they
+// get when the program uses it. The application loader is the first.
+#define LOADER_SIZE 256
+static union {
+    spacebound_obj_t object;
+    char fields[LOADER_SIZE];
+} class_loaders[2] = {{{&spacebound_AppClassLoader_class}}, {{&spacebound_PlatformClassLoader_class}}};
+#define spacebound_app_class_loader class_loaders[0].object
+#define spacebound_platform_class_loader class_loaders[1].object
 
 
 typedef struct {
@@ -2710,6 +2735,10 @@ void *spacebound_thread_context_class_loader(void *thread) {
     return NULL;
 }
 
+void spacebound_thread_set_context_class_loader(void *thread, void *loader) {
+    ((spacebound_thread_obj_t *)thread)->context_class_loader = loader;
+}
+
 static int is_reflection_get_caller(const spacebound_frame_t *f) {
     if (!f || !f->cls || !f->method) {
         return 0;
@@ -2779,6 +2808,9 @@ int spacebound_object_equals(void *a, void *b) {
     }
     if (ma == mb && is_box_meta(ma)) {
         return box_equals(a, b, ma);
+    }
+    if (ma == &spacebound_Locale_class) {
+        return spacebound_locale_equals(a, b);
     }
     return is_reflect_member(ma) && spacebound_member_equals(a, b);
 }
@@ -3995,6 +4027,13 @@ static sysprop_entry_t *sysprop_entries;
 static int sysprop_count;
 static int sysprop_cap;
 
+// The object that System.getProperties returned, if a program asked for it.
+// The properties are in there from then on, and these are its methods.
+static void *properties;
+static void *(*properties_get)(void *properties, void *key);
+static void *(*properties_set)(void *properties, void *key, void *value);
+static void *(*properties_remove)(void *properties, void *key);
+
 static void sysprop_grow(void) {
     int need = sysprop_count + 1;
     if (need <= sysprop_cap) {
@@ -4078,6 +4117,10 @@ void *spacebound_system_get_property(void *key, void *def) {
     if (spacebound_pending) {
         return def;
     }
+    if (properties) {
+        void *value = properties_get(properties, key);
+        return value ? value : def;
+    }
     sysprop_seed();
     for (int i = 0; i < sysprop_count; i++) {
         if (spacebound_string_equals(sysprop_entries[i].key, key)) {
@@ -4089,6 +4132,63 @@ void *spacebound_system_get_property(void *key, void *def) {
 
 void *spacebound_system_get_property0(void *key) {
     return spacebound_system_get_property(key, NULL);
+}
+
+void *spacebound_system_properties(
+    void *fresh, void *(*get)(void *, void *), void *(*set)(void *, void *, void *),
+    void *(*remove)(void *, void *)
+) {
+    if (properties) {
+        return properties;
+    }
+    sysprop_seed();
+    for (int i = 0; i < sysprop_count && !spacebound_pending; i++) {
+        set(fresh, sysprop_entries[i].key, sysprop_entries[i].value);
+    }
+    properties_get = get;
+    properties_set = set;
+    properties_remove = remove;
+    properties = fresh;
+    return fresh;
+}
+
+void *spacebound_system_clear_property(void *key) {
+    sysprop_require_key(key);
+    if (spacebound_pending) {
+        return NULL;
+    }
+    if (properties) {
+        return properties_remove(properties, key);
+    }
+    sysprop_seed();
+    for (int i = 0; i < sysprop_count; i++) {
+        if (spacebound_string_equals(sysprop_entries[i].key, key)) {
+            void *old = sysprop_entries[i].value;
+            sysprop_entries[i] = sysprop_entries[--sysprop_count];
+            return old;
+        }
+    }
+    return NULL;
+}
+
+extern char **environ;
+
+void *spacebound_system_environment(void *map, void *(*put)(void *, void *, void *)) {
+    // Backwards, so that the first of two values with one name stays.
+    int count = 0;
+    while (environ[count]) {
+        count++;
+    }
+    for (int i = count - 1; i >= 0 && !spacebound_pending; i--) {
+        const char *entry = environ[i];
+        // A name can start with "=".
+        const char *equals = entry[0] ? strchr(entry + 1, '=') : NULL;
+        if (equals) {
+            void *name = spacebound_new_string(entry, (int)(equals - entry));
+            put(map, name, spacebound_new_string(equals + 1, (int)strlen(equals + 1)));
+        }
+    }
+    return map;
 }
 
 typedef struct {
@@ -4169,6 +4269,10 @@ void *spacebound_system_set_property(void *key, void *value) {
         spacebound_throw_builtin("java/lang/NullPointerException", NULL);
         return NULL;
     }
+    if (properties) {
+        return properties_set(properties, key, value);
+    }
+    sysprop_seed();
     for (int i = 0; i < sysprop_count; i++) {
         if (spacebound_string_equals(sysprop_entries[i].key, key)) {
             void *old = sysprop_entries[i].value;
@@ -4998,10 +5102,363 @@ void *spacebound_class_for_name(void *nameStr) {
         found = spacebound_array_class(buf);
     }
     if (!found) {
-        spacebound_throw_builtin("java/lang/ClassNotFoundException", buf);
+        throw_builtin_message("java/lang/ClassNotFoundException", nameStr);
         return NULL;
     }
     return found;
+}
+
+void *spacebound_loader_app(void) {
+    return &spacebound_app_class_loader;
+}
+
+void *spacebound_loader_platform(void) {
+    return &spacebound_platform_class_loader;
+}
+
+// Modules of the JDK and the unnamed module of the application. Every class
+// finds its module here, so the same module is always the same object.
+typedef struct {
+    spacebound_class_t *cls;
+    const char *name; // NULL for an unnamed module
+    void *loader;
+} module_t;
+
+spacebound_class_t spacebound_Module_class = {CLASS_HEADER, "java/lang/Module", &spacebound_Object_class, NULL, 0};
+
+static module_t app_module = {&spacebound_Module_class, NULL, &spacebound_app_class_loader};
+
+static module_t *named_module(const char *name, unsigned char loader) {
+    static module_t modules[128];
+    static atomic_int count;
+    static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+    module_t *found = NULL;
+    pthread_mutex_lock(&lock);
+    int n = atomic_load(&count);
+    for (int i = 0; i < n && !found; i++) {
+        if (strcmp(modules[i].name, name) == 0) {
+            found = &modules[i];
+        }
+    }
+    if (!found) {
+        found = &modules[n];
+        *found = (module_t){
+            &spacebound_Module_class, name,
+            loader == 0 ? NULL : loader == 1 ? &spacebound_platform_class_loader : &spacebound_app_class_loader};
+        atomic_store(&count, n + 1);
+    }
+    pthread_mutex_unlock(&lock);
+    return found;
+}
+
+void *spacebound_class_get_module(void *cls) {
+    class_origin_t origin = origin_of_binary(((spacebound_class_t *)cls)->name);
+    return origin.module ? named_module(origin.module, origin.loader) : &app_module;
+}
+
+void *spacebound_module_new(void) {
+    module_t *module = spacebound_alloc(sizeof(module_t));
+    module->cls = &spacebound_Module_class;
+    return module;
+}
+
+void spacebound_module_init(void *module, void *loader) {
+    ((module_t *)module)->loader = loader;
+}
+
+int spacebound_module_is_named(void *module) {
+    return ((module_t *)module)->name != NULL;
+}
+
+void *spacebound_module_get_name(void *module) {
+    const char *name = ((module_t *)module)->name;
+    return name ? spacebound_new_string(name, (int)strlen(name)) : NULL;
+}
+
+void *spacebound_module_get_loader(void *module) {
+    return ((module_t *)module)->loader;
+}
+
+void *spacebound_module_to_string(void *module) {
+    const char *name = ((module_t *)module)->name;
+    char text[128];
+    int n = name ? snprintf(text, sizeof(text), "module %s", name)
+                 : snprintf(text, sizeof(text), "unnamed module @%x", (unsigned)spacebound_identity_hash_code(module));
+    return spacebound_new_string(text, n);
+}
+
+// Packages outside `java` and `javax` that a module of the JDK exports to
+// everyone.
+static const char *const exported_packages[] = {
+    "com/sun/java/accessibility/util", "com/sun/jdi", "com/sun/jdi/connect", "com/sun/jdi/connect/spi",
+    "com/sun/jdi/event", "com/sun/jdi/request", "com/sun/management", "com/sun/net/httpserver",
+    "com/sun/net/httpserver/spi", "com/sun/nio/file", "com/sun/nio/sctp", "com/sun/security/auth",
+    "com/sun/security/auth/callback", "com/sun/security/auth/login", "com/sun/security/auth/module",
+    "com/sun/security/jgss", "com/sun/source/doctree", "com/sun/source/tree", "com/sun/source/util",
+    "com/sun/tools/attach", "com/sun/tools/attach/spi", "com/sun/tools/javac", "com/sun/tools/jconsole",
+    "jdk/dynalink", "jdk/dynalink/beans", "jdk/dynalink/linker", "jdk/dynalink/linker/support",
+    "jdk/dynalink/support", "jdk/incubator/vector", "jdk/javadoc/doclet", "jdk/jfr", "jdk/jfr/consumer",
+    "jdk/jshell", "jdk/jshell/execution", "jdk/jshell/spi", "jdk/jshell/tool", "jdk/management/jfr",
+    "jdk/net", "jdk/nio", "jdk/nio/mapmode", "jdk/security/jarsigner", "jdk/swing/interop",
+    "netscape/javascript", "org/ietf/jgss", "org/w3c/dom", "org/w3c/dom/bootstrap", "org/w3c/dom/css",
+    "org/w3c/dom/events", "org/w3c/dom/html", "org/w3c/dom/ls", "org/w3c/dom/ranges",
+    "org/w3c/dom/stylesheets", "org/w3c/dom/traversal", "org/w3c/dom/views", "org/w3c/dom/xpath",
+    "org/xml/sax", "org/xml/sax/ext", "org/xml/sax/helpers", "sun/misc", "sun/reflect",
+};
+
+static int compare_package(const void *a, const void *b) {
+    return strcmp(a, *(const char *const *)b);
+}
+
+// Whether a module exports or opens a package to `other`, or to everyone
+// when that is NULL.
+static int module_shares(module_t *module, void *package, module_t *other, int opens) {
+    if (!package) {
+        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
+        return 0;
+    }
+    if (!module->name) {
+        return 1;
+    }
+    char name[256];
+    string_t *text = package;
+    int n = 0;
+    for (; n < text->len && n < (int)sizeof(name) - 1; n++) {
+        name[n] = text->data[n] == '.' ? '/' : (char)text->data[n];
+    }
+    name[n] = '\0';
+    const jdk_pkg_t *found = find_jdk_pkg(name);
+    if (!found || strcmp(found->module, module->name) != 0) {
+        return 0;
+    }
+    if (other == module) {
+        return 1;
+    }
+    if (opens) {
+        return strcmp(module->name, "jdk.unsupported") == 0;
+    }
+    if (strncmp(name, "java/", 5) == 0 || strncmp(name, "javax/", 6) == 0
+        || bsearch(
+            name, exported_packages, sizeof(exported_packages) / sizeof(exported_packages[0]),
+            sizeof(exported_packages[0]), compare_package)) {
+        return 1;
+    }
+    if (other && other->name) {
+        // The JDK also exports packages to modules that it lists.
+        spacebound_trap_unimplemented_jdk("java/lang/Module.isExported between two modules of the JDK");
+    }
+    return 0;
+}
+
+int spacebound_module_exports(void *module, void *package) {
+    return module_shares(module, package, NULL, 0);
+}
+
+int spacebound_module_opens(void *module, void *package) {
+    return module_shares(module, package, NULL, 1);
+}
+
+static int module_shares_with(void *module, void *package, void *other, int opens) {
+    if (!other) {
+        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
+        return 0;
+    }
+    return module_shares(module, package, other, opens);
+}
+
+int spacebound_module_exports_to(void *module, void *package, void *other) {
+    return module_shares_with(module, package, other, 0);
+}
+
+int spacebound_module_opens_to(void *module, void *package, void *other) {
+    return module_shares_with(module, package, other, 1);
+}
+
+int spacebound_module_can_read(void *module, void *other) {
+    if (!other) {
+        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
+        return 0;
+    }
+    if (module == other || !((module_t *)module)->name) {
+        return 1;
+    }
+    spacebound_trap_unimplemented_jdk("java/lang/Module.canRead of a module of the JDK");
+    return 0;
+}
+
+// `ClassLoader` is in the image: the runtime's loaders become objects of it.
+static int slot_load_class = -1;
+
+void spacebound_adopt_loaders(
+    spacebound_class_t *loader_class, int64_t size, int64_t parent, int64_t name, int64_t module, int load_class
+) {
+    if (size > LOADER_SIZE) {
+        fprintf(stderr, "spacebound: internal error: ClassLoader has %lld bytes\n", (long long)size);
+        abort();
+    }
+    spacebound_class_t *classes[] = {&spacebound_AppClassLoader_class, &spacebound_PlatformClassLoader_class};
+    const char *names[] = {"app", "platform"};
+    for (int i = 0; i < 2; i++) {
+        classes[i]->super = loader_class;
+        classes[i]->vtable = loader_class->vtable;
+        classes[i]->vtable_len = loader_class->vtable_len;
+        spacebound_register_class(classes[i]);
+        *(void **)(class_loaders[i].fields + name) = spacebound_new_string(names[i], (int)strlen(names[i]));
+    }
+    *(void **)(class_loaders[0].fields + parent) = &spacebound_platform_class_loader;
+    *(void **)(class_loaders[0].fields + module) = &app_module;
+    module_t *platform_module = spacebound_module_new();
+    platform_module->loader = &spacebound_platform_class_loader;
+    *(void **)(class_loaders[1].fields + module) = platform_module;
+    slot_load_class = load_class;
+}
+
+// The class with a name like `java.lang.String` that one of the runtime's
+// loaders knows: the application loader knows all of them, the platform
+// loader and the JVM itself those of the JDK.
+static void *find_loaded(string_t *name, int loader) {
+    char buf[512];
+    if (name->len >= (int)sizeof(buf) || name->len == 0 || name->data[0] == '[') {
+        return NULL;
+    }
+    for (int i = 0; i < name->len; i++) {
+        if (name->data[i] == '/') {
+            return NULL;
+        }
+        buf[i] = name->data[i] == '.' ? '/' : (char)name->data[i];
+    }
+    buf[name->len] = '\0';
+    spacebound_class_t *found = primitive_class_name(buf) ? NULL : lookup(buf);
+    return found && origin_of_binary(found->name).loader <= loader ? found : NULL;
+}
+
+void *spacebound_loader_find_loaded(void *loader, void *name) {
+    if (loader == &spacebound_app_class_loader) {
+        return find_loaded(name, 2);
+    }
+    return loader == &spacebound_platform_class_loader ? find_loaded(name, 1) : NULL;
+}
+
+void *spacebound_loader_find_bootstrap(void *name) {
+    return find_loaded(name, 0);
+}
+
+// `Class.forName` with a loader. Whether to initialize the class makes no
+// difference here.
+void *spacebound_class_for_name_with(void *name, int initialize, void *loader) {
+    (void)initialize;
+    string_t *text = name;
+    if (!text || (text->len > 0 && text->data[0] == '[') || loader == &spacebound_app_class_loader) {
+        return spacebound_class_for_name(name);
+    }
+    void *found = NULL;
+    if (!loader) {
+        found = find_loaded(text, 0);
+    } else if (loader == &spacebound_platform_class_loader) {
+        found = find_loaded(text, 1);
+    } else {
+        void *(*load)(void *, void *) = (void *(*)(void *, void *))vtable_entry(loader, slot_load_class);
+        if (!load) {
+            spacebound_trap_unimplemented_jdk("java/lang/Class.forName");
+        }
+        found = load(loader, name);
+        if (spacebound_pending) {
+            return NULL;
+        }
+    }
+    if (!found) {
+        throw_builtin_message("java/lang/ClassNotFoundException", name);
+    }
+    return found;
+}
+
+// Files of the inputs that are not classes. The image knows their names but
+// not their contents.
+static const char *const *resource_names;
+static int resource_count;
+
+void spacebound_register_resources(const char *const *names, int count) {
+    resource_names = names;
+    resource_count = count;
+}
+
+// Whether a path is a file or directory, or something in that directory.
+static int is_below(const char *path, const char *name, size_t length) {
+    return strncmp(path, name, length) == 0 && (path[length] == '\0' || path[length] == '/');
+}
+
+// Null for a file that does not exist. The JVM would find the others, so
+// they end the program instead.
+static void check_no_resource(const char *name) {
+    size_t length = strlen(name);
+    while (length > 0 && name[length - 1] == '/') {
+        length--;
+    }
+    int exists = length == 0 || (length > 6 && strcmp(name + length - 6, ".class") == 0);
+    for (int i = 0; i < resource_count && !exists; i++) {
+        exists = is_below(resource_names[i], name, length);
+    }
+    for (int i = 0; i < jdk_pkg_count && !exists; i++) {
+        exists = is_below(jdk_pkgs[i].pkg, name, length);
+    }
+    for (reg_t *r = registry; r && !exists; r = r->next) {
+        exists = is_below(r->name, name, length) && r->name[length] == '/';
+    }
+    if (exists) {
+        char what[600];
+        snprintf(what, sizeof(what), "java/lang/ClassLoader.getResource(\"%s\")", name);
+        spacebound_trap_unimplemented_jdk(what);
+    }
+}
+
+void *spacebound_loader_find_resource(void *name) {
+    if (!name) {
+        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
+        return NULL;
+    }
+    check_no_resource(((string_t *)name)->data);
+    return NULL;
+}
+
+void spacebound_loader_check_resources(void *name) {
+    spacebound_loader_find_resource(name);
+}
+
+// A name without a leading slash is relative to the package of the class.
+void *spacebound_class_find_resource(void *cls, void *name) {
+    if (!name) {
+        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
+        return NULL;
+    }
+    const char *text = ((string_t *)name)->data;
+    if (text[0] == '/') {
+        check_no_resource(text + 1);
+    } else {
+        const char *binary = ((spacebound_class_t *)cls)->name;
+        while (*binary == '[') {
+            binary++;
+        }
+        if (*binary == 'L' && binary != ((spacebound_class_t *)cls)->name) {
+            binary++;
+        }
+        const char *slash = strrchr(binary, '/');
+        int package = slash ? (int)(slash - binary) + 1 : 0;
+        size_t size = (size_t)package + strlen(text) + 1;
+        char *path = malloc(size);
+        snprintf(path, size, "%.*s%s", package, binary, text);
+        check_no_resource(path);
+        free(path);
+    }
+    return NULL;
+}
+
+void spacebound_perf_counter_add(void *counter, int64_t amount) {
+    (void)counter;
+    (void)amount;
+}
+
+void spacebound_perf_counter_increment(void *counter) {
+    (void)counter;
 }
 
 void *spacebound_class_get_name(void *token) {
@@ -6443,6 +6900,137 @@ void *spacebound_locale_get_default(void) {
     return locale_default;
 }
 
+void *spacebound_locale_new(void) {
+    void *locale = spacebound_alloc(32);
+    *(spacebound_class_t **)locale = &spacebound_Locale_class;
+    return locale;
+}
+
+// Locale's constructors write the language in lower case and the country in
+// upper case, and replace the old codes of three languages.
+void spacebound_locale_init3(void *locale, void *language, void *country, void *variant) {
+    static const char *const renamed[][2] = {{"iw", "he"}, {"in", "id"}, {"ji", "yi"}};
+    if (!language || !country || !variant) {
+        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
+        return;
+    }
+    void **fields = (void **)((uint8_t *)locale + 8);
+    fields[0] = spacebound_string_lower(language);
+    fields[1] = spacebound_string_upper(country);
+    fields[2] = variant;
+    for (size_t i = 0; i < sizeof(renamed) / sizeof(renamed[0]); i++) {
+        if (strcmp(((string_t *)fields[0])->data, renamed[i][0]) == 0) {
+            fields[0] = spacebound_new_string(renamed[i][1], 2);
+        }
+    }
+}
+
+void spacebound_locale_init2(void *locale, void *language, void *country) {
+    spacebound_locale_init3(locale, language, country, spacebound_new_string("", 0));
+}
+
+void spacebound_locale_init1(void *locale, void *language) {
+    spacebound_locale_init2(locale, language, spacebound_new_string("", 0));
+}
+
+// Locale.of returns the constant if there is one.
+void *spacebound_locale_of3(void *language, void *country, void *variant) {
+    void *locale = spacebound_locale_new();
+    spacebound_locale_init3(locale, language, country, variant);
+    if (spacebound_pending) {
+        return NULL;
+    }
+    for (int i = 0; i < locale_table_len; i++) {
+        void *constant = materialize_locale(i);
+        if (spacebound_locale_equals(locale, constant)) {
+            return constant;
+        }
+    }
+    return locale;
+}
+
+void *spacebound_locale_of2(void *language, void *country) {
+    return spacebound_locale_of3(language, country, spacebound_new_string("", 0));
+}
+
+void *spacebound_locale_of1(void *language) {
+    return spacebound_locale_of2(language, spacebound_new_string("", 0));
+}
+
+static int tag_part_is(const char *part, size_t length, size_t least, size_t most, int digits) {
+    if (length < least || length > most) {
+        return 0;
+    }
+    for (size_t i = 0; i < length; i++) {
+        int letter = (part[i] | 32) >= 'a' && (part[i] | 32) <= 'z';
+        if (digits ? part[i] < '0' || part[i] > '9' : !letter) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+// A language, a country and nothing else. As in the JDK, what follows a part
+// that is not well formed is ignored.
+void *spacebound_locale_for_language_tag(void *tag) {
+    if (!tag) {
+        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
+        return NULL;
+    }
+    const char *text = ((string_t *)tag)->data;
+    size_t language = strcspn(text, "-_");
+    const char *country = "";
+    size_t country_length = 0;
+    if (text[language] == '_' || !tag_part_is(text, language, 2, 8, 0)) {
+        language = 0;
+    } else if (text[language] == '-') {
+        country = text + language + 1;
+        country_length = strcspn(country, "-");
+        if (country[country_length] == '-' || country_length > 3) {
+            fprintf(stderr, "spacebound: language tag %s is not supported\n", text);
+            abort();
+        }
+        if (!tag_part_is(country, country_length, 2, 2, 0) && !tag_part_is(country, country_length, 3, 3, 1)) {
+            country_length = 0;
+        }
+    }
+    if (language == 3 && strncasecmp(text, "und", 3) == 0) {
+        language = 0;
+    }
+    return spacebound_locale_of2(
+        spacebound_new_string(text, (int)language), spacebound_new_string(country, (int)country_length));
+}
+
+void *spacebound_locale_to_language_tag(void *locale) {
+    string_t *language = spacebound_locale_get_language(locale);
+    string_t *country = spacebound_locale_get_country(locale);
+    string_t *variant = spacebound_locale_get_variant(locale);
+    if (variant->len) {
+        fprintf(stderr, "spacebound: language tag of a locale with variant %s is not supported\n", variant->data);
+        abort();
+    }
+    int has_language = tag_part_is(language->data, (size_t)language->len, 2, 8, 0);
+    int has_country = tag_part_is(country->data, (size_t)country->len, 2, 2, 0)
+        || tag_part_is(country->data, (size_t)country->len, 3, 3, 1);
+    char tag[16];
+    snprintf(tag, sizeof(tag), "%s%s%s", has_language ? language->data : "und", has_country ? "-" : "",
+        has_country ? country->data : "");
+    return spacebound_new_string(tag, (int)strlen(tag));
+}
+
+void *spacebound_locale_get_script(void *locale) {
+    (void)locale;
+    return spacebound_new_string("", 0);
+}
+
+int spacebound_locale_hash(void *locale) {
+    void **fields = (void **)((uint8_t *)locale + 8);
+    uint32_t hash = (uint32_t)spacebound_string_hash(fields[0]);
+    // The script, which is empty, is between the language and the country.
+    hash = 31 * (31 * hash) + (uint32_t)spacebound_string_hash(fields[1]);
+    return (int)(31 * hash + (uint32_t)spacebound_string_hash(fields[2]));
+}
+
 int spacebound_locale_equals(void *locale, void *other) {
     if (locale == other) {
         return 1;
@@ -6559,39 +7147,20 @@ void *spacebound_locale_to_string(void *locale) {
         spacebound_throw_builtin("java/lang/NullPointerException", NULL);
         return NULL;
     }
-    void *lang = spacebound_locale_get_language(locale);
-    void *country = spacebound_locale_get_country(locale);
-    void *variant = spacebound_locale_get_variant(locale);
-    if (spacebound_pending) {
-        return NULL;
+    string_t *language = spacebound_locale_get_language(locale);
+    string_t *country = spacebound_locale_get_country(locale);
+    string_t *variant = spacebound_locale_get_variant(locale);
+    void *sb = spacebound_sb_new();
+    spacebound_sb_append_string(sb, language);
+    if (country->len || (language->len && variant->len)) {
+        sb_put(sb, "_", 1);
+        spacebound_sb_append_string(sb, country);
     }
-    string_t *ls = lang;
-    string_t *cs = country;
-    string_t *vs = variant;
-    if (!ls->len && !cs->len && !vs->len) {
-        return spacebound_new_string("", 0);
+    if (variant->len && (language->len || country->len)) {
+        sb_put(sb, "_", 1);
+        spacebound_sb_append_string(sb, variant);
     }
-  char buf[64];
-    int pos = 0;
-    if (ls->len > 0 && ls->len < 16) {
-        memcpy(buf + pos, ls->data, (size_t)ls->len);
-        pos += ls->len;
-    }
-    if (cs->len > 0 && cs->len < 16) {
-        if (pos > 0) {
-            buf[pos++] = '_';
-        }
-        memcpy(buf + pos, cs->data, (size_t)cs->len);
-        pos += cs->len;
-    }
-    if (vs->len > 0 && vs->len < 16) {
-        if (pos > 0) {
-            buf[pos++] = '_';
-        }
-        memcpy(buf + pos, vs->data, (size_t)vs->len);
-        pos += vs->len;
-    }
-    return spacebound_new_string(buf, pos);
+    return spacebound_sb_tostring(sb);
 }
 
 void *spacebound_collections_empty(const char *kind) {
@@ -7663,8 +8232,124 @@ static int fd_is_open(const int32_t *fd) {
     return 0;
 }
 
+// Files of the JDK that the image holds. Compiled code names them before the
+// JDK's classes open them. An open one has a number that no real file gets.
+#define JDK_HOME "/spacebound-jdk"
+#define JDK_FD 0x40000000
+
+typedef struct jdk_file {
+    struct jdk_file *next;
+    const char *path;
+    const unsigned char *data;
+    long long size;
+} jdk_file_t;
+
+typedef struct {
+    const jdk_file_t *file;
+    long long at;
+} jdk_open_t;
+
+static pthread_mutex_t jdk_files_lock = PTHREAD_MUTEX_INITIALIZER;
+static jdk_file_t *jdk_files;
+static jdk_open_t *jdk_open_files;
+static int jdk_open_count;
+
+void spacebound_jdk_file(const char *path, const void *data, long long size) {
+    pthread_mutex_lock(&jdk_files_lock);
+    jdk_file_t *file = jdk_files;
+    while (file && strcmp(file->path, path) != 0) {
+        file = file->next;
+    }
+    if (!file) {
+        file = malloc(sizeof(jdk_file_t));
+        if (!file) {
+            fprintf(stderr, "spacebound: out of memory\n");
+            exit(1);
+        }
+        *file = (jdk_file_t){jdk_files, path, data, size};
+        jdk_files = file;
+    }
+    pthread_mutex_unlock(&jdk_files_lock);
+}
+
+void *spacebound_jdk_home(void) {
+    return spacebound_new_string(JDK_HOME, (int)strlen(JDK_HOME));
+}
+
+void *spacebound_jdk_currency_path(void) {
+    static const char path[] = JDK_HOME "/classes/java/util/currency.data";
+    return spacebound_new_string(path, (int)sizeof(path) - 1);
+}
+
+// The number for an open file of the image, or -1 if there is no such file.
+static int jdk_file_open(const char *path) {
+    size_t home = strlen(JDK_HOME);
+    if (strncmp(path, JDK_HOME "/", home + 1) != 0) {
+        return -1;
+    }
+    int fd = -1;
+    pthread_mutex_lock(&jdk_files_lock);
+    for (jdk_file_t *file = jdk_files; file && fd < 0; file = file->next) {
+        if (strcmp(file->path, path + home + 1) != 0) {
+            continue;
+        }
+        int slot = 0;
+        while (slot < jdk_open_count && jdk_open_files[slot].file) {
+            slot++;
+        }
+        if (slot == jdk_open_count) {
+            jdk_open_t *grown = realloc(jdk_open_files, sizeof(jdk_open_t) * (size_t)(slot + 1));
+            if (!grown) {
+                fprintf(stderr, "spacebound: out of memory\n");
+                exit(1);
+            }
+            jdk_open_files = grown;
+            jdk_open_count++;
+        }
+        jdk_open_files[slot] = (jdk_open_t){file, 0};
+        fd = JDK_FD + slot;
+    }
+    pthread_mutex_unlock(&jdk_files_lock);
+    return fd;
+}
+
+// Moves the position of an open file of the image by up to `count` bytes,
+// copies them if `out` is not NULL, and returns how many there were.
+static long long jdk_file_take(int fd, unsigned char *out, long long count) {
+    pthread_mutex_lock(&jdk_files_lock);
+    jdk_open_t *open_file = &jdk_open_files[fd - JDK_FD];
+    long long left = open_file->file->size - open_file->at;
+    if (count > left) {
+        count = left;
+    }
+    if (out) {
+        memcpy(out, open_file->file->data + open_file->at, (size_t)count);
+    }
+    open_file->at += count;
+    pthread_mutex_unlock(&jdk_files_lock);
+    return count;
+}
+
+static jdk_open_t jdk_file_state(int fd) {
+    pthread_mutex_lock(&jdk_files_lock);
+    jdk_open_t state = jdk_open_files[fd - JDK_FD];
+    pthread_mutex_unlock(&jdk_files_lock);
+    return state;
+}
+
+static void jdk_file_close(int fd) {
+    pthread_mutex_lock(&jdk_files_lock);
+    jdk_open_files[fd - JDK_FD].file = NULL;
+    pthread_mutex_unlock(&jdk_files_lock);
+}
+
 static void fd_open(int32_t *fd, void *path, int flags) {
     string_t *p = path;
+    int in_image = flags == O_RDONLY ? jdk_file_open(p->data) : -1;
+    if (in_image >= 0) {
+        *fd = in_image;
+        return;
+    }
     sb_gc_enter_safe();
     int got;
     do {
@@ -7707,6 +8392,10 @@ void spacebound_fd_close(int32_t *fd) {
         return;
     }
     *fd = -1;
+    if (open_fd >= JDK_FD) {
+        jdk_file_close(open_fd);
+        return;
+    }
     if (open_fd <= 2) {
         // The JDK points the standard streams at /dev/null, so that no later
         // file gets their number.
@@ -7763,12 +8452,17 @@ int spacebound_fd_read(int32_t *fd, void *bytes, int from, int count) {
     }
     int open_fd = *fd;
     ssize_t got;
-    sb_gc_enter_safe();
-    do {
-        got = read(open_fd, buffer, (size_t)count);
-    } while (got < 0 && errno == EINTR);
-    int failure = errno;
-    sb_gc_leave_safe();
+    int failure = 0;
+    if (open_fd >= JDK_FD) {
+        got = (ssize_t)jdk_file_take(open_fd, buffer, count);
+    } else {
+        sb_gc_enter_safe();
+        do {
+            got = read(open_fd, buffer, (size_t)count);
+        } while (got < 0 && errno == EINTR);
+        failure = errno;
+        sb_gc_leave_safe();
+    }
     int32_t *slots = (int32_t *)ARRAY_DATA(bytes) + from;
     for (ssize_t i = 0; i < got; i++) {
         slots[i] = (signed char)buffer[i];
@@ -7790,6 +8484,9 @@ int spacebound_fd_read_byte(int32_t *fd) {
     }
     int open_fd = *fd;
     unsigned char byte = 0;
+    if (open_fd >= JDK_FD) {
+        return jdk_file_take(open_fd, &byte, 1) ? byte : -1;
+    }
     ssize_t got;
     sb_gc_enter_safe();
     do {
@@ -7858,6 +8555,9 @@ long long spacebound_fd_length(int32_t *fd) {
     if (!fd_is_open(fd)) {
         return 0;
     }
+    if (*fd >= JDK_FD) {
+        return jdk_file_state(*fd).file->size;
+    }
     if (fstat(*fd, &st) < 0) {
         throw_errno();
         return 0;
@@ -7878,10 +8578,16 @@ static long long fd_seek(int32_t *fd, long long by, int whence) {
 }
 
 long long spacebound_fd_position(int32_t *fd) {
+    if (*fd >= JDK_FD) {
+        return jdk_file_state(*fd).at;
+    }
     return fd_seek(fd, 0, SEEK_CUR);
 }
 
 long long spacebound_fd_skip(int32_t *fd, long long count) {
+    if (*fd >= JDK_FD) {
+        return count > 0 ? jdk_file_take(*fd, NULL, count) : 0;
+    }
     long long before = fd_seek(fd, 0, SEEK_CUR);
     if (spacebound_pending) {
         return 0;
@@ -7893,6 +8599,10 @@ long long spacebound_fd_skip(int32_t *fd, long long count) {
 int spacebound_fd_available(int32_t *fd) {
     if (!fd_is_open(fd)) {
         return 0;
+    }
+    if (*fd >= JDK_FD) {
+        jdk_open_t state = jdk_file_state(*fd);
+        return (int)(state.file->size - state.at);
     }
     struct stat st;
     long long left = 0;
@@ -8204,6 +8914,16 @@ long long spacebound_secure_random_long(void *random) {
         abort();
     }
     return value;
+}
+
+void spacebound_secure_random_bytes(void *random, void *bytes) {
+    int32_t *slots = (int32_t *)ARRAY_DATA(bytes);
+    int length = ((array_header_t *)bytes)->length;
+    long long pool = 0;
+    for (int i = 0; i < length; i++) {
+        pool = i % 8 ? pool >> 8 : spacebound_secure_random_long(random);
+        slots[i] = (int8_t)pool;
+    }
 }
 
 int spacebound_secure_random_int(void *random) {
@@ -9083,6 +9803,328 @@ void *spacebound_formatted_timestamp(void) {
 void *spacebound_property_of(void *properties, void *key) {
     (void)properties;
     return spacebound_system_property(key);
+}
+
+void *spacebound_property_of_set(void *properties, void *key, void *value) {
+    (void)properties;
+    return spacebound_system_set_property(key, value);
+}
+
+// Time zones and calendars.
+
+void *spacebound_no_adapter(void *provider, void *locale) {
+    (void)provider;
+    (void)locale;
+    return NULL;
+}
+
+void *spacebound_no_calendar_provider(void *adapter) {
+    (void)adapter;
+    return NULL;
+}
+
+// The name of the machine's time zone, or null. As in the JDK, TZ comes first
+// and then the link /etc/localtime.
+void *spacebound_zone_system_id(void *java_home) {
+    (void)java_home;
+    const char *zone = getenv("TZ");
+    char link[1024];
+    if (zone && zone[0] == ':') {
+        zone++;
+    }
+    if (!zone || !zone[0] || strcmp(zone, "localtime") == 0) {
+        ssize_t length = readlink("/etc/localtime", link, sizeof(link) - 1);
+        if (length < 0) {
+            return NULL;
+        }
+        link[length] = 0;
+        zone = strstr(link, "zoneinfo/");
+        if (!zone) {
+            return NULL;
+        }
+        zone += strlen("zoneinfo/");
+    }
+#ifdef __linux__
+    if (strncmp(zone, "posix/", 6) == 0) {
+        zone += 6;
+    }
+#endif
+    return spacebound_new_string(zone, (int)strlen(zone));
+}
+
+void *spacebound_zone_offset_id(void) {
+    time_t now = time(NULL);
+    struct tm local;
+    localtime_r(&now, &local);
+    // The standard offset, without daylight saving time.
+    long offset = local.tm_gmtoff - (local.tm_isdst > 0 ? 3600 : 0);
+    char id[16] = "GMT";
+    if (offset) {
+        long size = offset < 0 ? -offset : offset;
+        snprintf(id, sizeof(id), "GMT%c%02d:%02d", offset < 0 ? '-' : '+', (int)(size / 3600 % 100),
+            (int)(size % 3600 / 60));
+    }
+    return spacebound_new_string(id, (int)strlen(id));
+}
+
+static int has_word(const char *words, const string_t *word) {
+    size_t length = (size_t)word->len;
+    for (const char *at = words; (at = strstr(at, word->data)); at++) {
+        if ((at == words || at[-1] == ' ') && at[length] == ' ') {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+// The name of a zone, or null if it has none and TimeZone makes one from the
+// offset. Only English names are here.
+void *spacebound_zone_display_name(void *id, int summer, int style, void *locale) {
+    string_t *language = spacebound_locale_get_language(locale);
+    string_t *country = spacebound_locale_get_country(locale);
+    if (strcmp(language->data, "en") != 0
+        || (country->len && strcmp(country->data, "US") != 0 && strcmp(country->data, "MX") != 0))
+    {
+        fprintf(stderr, "spacebound: time zone names of locale %s_%s are not supported\n", language->data,
+            country->data);
+        abort();
+    }
+    for (size_t i = 0; i < sizeof(sb_zone_names) / sizeof(sb_zone_names[0]); i++) {
+        if (((string_t *)id)->len && has_word(sb_zone_names[i][0], id)) {
+            const char *name = sb_zone_names[i][1 + (style ? 2 : 0) + (summer ? 1 : 0)];
+            return spacebound_new_string(name, (int)strlen(name));
+        }
+    }
+    return NULL;
+}
+
+static int week_data(void *locale, int minimal) {
+    string_t *country = spacebound_locale_get_country(locale);
+    if (!country->len) {
+        return 1;
+    }
+    for (size_t i = 0; i < sizeof(sb_week_data) / sizeof(sb_week_data[0]); i++) {
+        if (has_word(sb_week_data[i].countries, country)) {
+            return minimal ? sb_week_data[i].minimal : sb_week_data[i].first;
+        }
+    }
+    return minimal ? 1 : 2;
+}
+
+int spacebound_week_first_day(void *locale) {
+    return week_data(locale, 0);
+}
+
+int spacebound_week_minimal_days(void *locale) {
+    return week_data(locale, 1);
+}
+
+int spacebound_locale_has_extensions(void *locale) {
+    (void)locale;
+    return 0;
+}
+
+void *spacebound_locale_unicode_type(void *locale, void *key) {
+    (void)locale;
+    (void)key;
+    return NULL;
+}
+
+// Only a language tag can name another region.
+void *spacebound_locale_region(void *locale) {
+    return locale;
+}
+
+void *spacebound_no_class(void *name) {
+    (void)name;
+    return NULL;
+}
+
+void *spacebound_zone_provider(void *provider_class) {
+    (void)provider_class;
+    spacebound_trap_unimplemented_jdk("java.time.zone.DefaultZoneRulesProvider");
+    return NULL;
+}
+
+void *spacebound_no_loader(void) {
+    return NULL;
+}
+
+void *spacebound_no_service_loader(void *service, void *loader) {
+    (void)service;
+    (void)loader;
+    return NULL;
+}
+
+static void throw_parse_range(string_t *text, int at) {
+    size_t size = (size_t)text->len + 48;
+    char *message = malloc(size);
+    if (!message) {
+        fprintf(stderr, "spacebound: out of memory\n");
+        exit(1);
+    }
+    snprintf(message, size, "Error at index %d in: \"%s\"", at, text->data);
+    spacebound_throw_builtin("java/lang/NumberFormatException", message);
+    free(message);
+}
+
+// Long.parseLong(CharSequence, int, int, int)
+long long spacebound_long_parse_range(void *chars, int from, int to, int radix) {
+    if (!chars) {
+        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
+        return 0;
+    }
+    void *text = spacebound_cs_tostring(chars);
+    if (spacebound_pending) {
+        return 0;
+    }
+    if (from < 0 || from > to || to > spacebound_string_length(text)) {
+        spacebound_throw_builtin("java/lang/IndexOutOfBoundsException", NULL);
+        return 0;
+    }
+    if (from == to) {
+        spacebound_throw_builtin("java/lang/NumberFormatException", "");
+        return 0;
+    }
+    text = spacebound_string_substring(text, from, to);
+    int length = to - from;
+    int first = spacebound_string_charat(text, 0);
+    int at = first == '-' || first == '+' ? 1 : 0;
+    long long limit = first == '-' ? INT64_MIN : -INT64_MAX;
+    long long value = 0;
+    if (at == length) {
+        throw_parse_range(text, at);
+        return 0;
+    }
+    for (; at < length; at++) {
+        int digit = spacebound_character_digit(spacebound_string_charat(text, at), radix);
+        if (digit < 0 || value < limit / radix || value * radix < limit + digit) {
+            throw_parse_range(text, at);
+            return 0;
+        }
+        value = value * radix - digit;
+    }
+    return first == '-' ? value : -value;
+}
+
+// java.util.UUID
+
+void *spacebound_uuid_text(void *access, long long low, long long high) {
+    (void)access;
+    char text[37];
+    unsigned long long h = (unsigned long long)high;
+    unsigned long long l = (unsigned long long)low;
+    snprintf(text, sizeof(text), "%08llx-%04llx-%04llx-%04llx-%012llx", h >> 32, h >> 16 & 0xffff, h & 0xffff,
+        l >> 48, l & 0xffffffffffffull);
+    return spacebound_new_string(text, 36);
+}
+
+void *spacebound_no_digest(void *algorithm) {
+    (void)algorithm;
+    return NULL;
+}
+
+static void md5_block(uint32_t state[4], const uint8_t *block) {
+    static const uint8_t shifts[4][4] = {{7, 12, 17, 22}, {5, 9, 14, 20}, {4, 11, 16, 23}, {6, 10, 15, 21}};
+    uint32_t words[16];
+    for (int i = 0; i < 16; i++) {
+        words[i] = block[4 * i] | (uint32_t)block[4 * i + 1] << 8 | (uint32_t)block[4 * i + 2] << 16
+            | (uint32_t)block[4 * i + 3] << 24;
+    }
+    uint32_t a = state[0], b = state[1], c = state[2], d = state[3];
+    for (int i = 0; i < 64; i++) {
+        uint32_t mix;
+        int word;
+        switch (i / 16) {
+        case 0: mix = (b & c) | (~b & d); word = i; break;
+        case 1: mix = (d & b) | (~d & c); word = (5 * i + 1) % 16; break;
+        case 2: mix = b ^ c ^ d; word = (3 * i + 5) % 16; break;
+        default: mix = c ^ (b | ~d); word = 7 * i % 16; break;
+        }
+        uint32_t sine = (uint32_t)(long long)floor(fabs(sin((double)(i + 1))) * 4294967296.0);
+        uint32_t sum = a + mix + sine + words[word];
+        int shift = shifts[i / 16][i % 4];
+        a = d;
+        d = c;
+        c = b;
+        b += sum << shift | sum >> (32 - shift);
+    }
+    state[0] += a;
+    state[1] += b;
+    state[2] += c;
+    state[3] += d;
+}
+
+// The MD5 digest of a byte[], which UUID.nameUUIDFromBytes uses.
+void *spacebound_md5(void *digest, void *bytes) {
+    (void)digest;
+    if (!bytes) {
+        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
+        return NULL;
+    }
+    int length = ((array_header_t *)bytes)->length;
+    void *result = spacebound_new_primitive_array('B', 16);
+    if (spacebound_pending) {
+        return NULL;
+    }
+    uint32_t state[4] = {0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476};
+    const int32_t *slots = (const int32_t *)ARRAY_DATA(bytes);
+    uint8_t block[64];
+    int used = 0;
+    // The text, the byte 0x80, zeros, and the length in bits.
+    long long padded = ((long long)length + 8) / 64 * 64 + 64;
+    for (long long i = 0; i < padded; i++) {
+        uint8_t byte = 0;
+        if (i < length) {
+            byte = (uint8_t)slots[i];
+        } else if (i == length) {
+            byte = 0x80;
+        } else if (i >= padded - 8) {
+            byte = (uint8_t)((unsigned long long)length * 8 >> 8 * (i - (padded - 8)));
+        }
+        block[used++] = byte;
+        if (used == 64) {
+            md5_block(state, block);
+            used = 0;
+        }
+    }
+    int32_t *out = (int32_t *)ARRAY_DATA(result);
+    for (int i = 0; i < 16; i++) {
+        out[i] = (int8_t)(state[i / 4] >> 8 * (i % 4));
+    }
+    return result;
+}
+
+// java.util.zip.CRC32
+
+static uint32_t crc32_step(uint32_t crc, uint8_t byte) {
+    crc ^= byte;
+    for (int bit = 0; bit < 8; bit++) {
+        crc = crc >> 1 ^ (crc & 1 ? 0xedb88320u : 0);
+    }
+    return crc;
+}
+
+int spacebound_crc32_byte(int crc, int byte) {
+    return (int)~crc32_step(~(uint32_t)crc, (uint8_t)byte);
+}
+
+int spacebound_crc32_bytes(int crc, void *bytes, int from, int count) {
+    const int32_t *slots = (const int32_t *)ARRAY_DATA(bytes) + from;
+    uint32_t state = ~(uint32_t)crc;
+    for (int i = 0; i < count; i++) {
+        state = crc32_step(state, (uint8_t)slots[i]);
+    }
+    return (int)~state;
+}
+
+int spacebound_crc32_memory(int crc, long long address, int from, int count) {
+    const uint8_t *memory = (const uint8_t *)(intptr_t)address + from;
+    uint32_t state = ~(uint32_t)crc;
+    for (int i = 0; i < count; i++) {
+        state = crc32_step(state, memory[i]);
+    }
+    return (int)~state;
 }
 
 // URLConnection.guessContentTypeFromName: the types in the JDK's
@@ -16541,7 +17583,9 @@ static int regex_literal_unit(const uint16_t *p, int n, int *unit) {
     return 0;
 }
 
-void *spacebound_string_split(void *sv, void *regex, int limit) {
+static void rx_set_flags(rx_parse *ps, int flags);
+
+static void *string_split(void *sv, void *regex, int flags, int limit) {
     if (!sv) {
         spacebound_throw_builtin("java/lang/NullPointerException", NULL);
         return NULL;
@@ -16574,7 +17618,7 @@ void *spacebound_string_split(void *sv, void *regex, int limit) {
     } while (0)
 
     int one = 0;
-    if (!pattern_needs_regex(ru, rn) && regex_literal_unit(ru, rn, &one)) {
+    if (!flags && !pattern_needs_regex(ru, rn) && regex_literal_unit(ru, rn, &one)) {
         int off = 0;
         int match_count = 0;
         for (int i = 0; i < sn; i++) {
@@ -16607,6 +17651,7 @@ void *spacebound_string_split(void *sv, void *regex, int limit) {
         memset(&ps, 0, sizeof(ps));
         ps.p = ru;
         ps.n = rn;
+        rx_set_flags(&ps, flags);
         rx_node *root = rx_parse_alt(&ps, 0);
         if (!ps.failed && ps.i != ps.n) {
             rx_fail(&ps, "Unexpected internal error", ps.i);
@@ -16703,6 +17748,10 @@ void *spacebound_string_split(void *sv, void *regex, int limit) {
     free(ru);
     #undef SPLIT_ADD
     return array;
+}
+
+void *spacebound_string_split(void *sv, void *regex, int limit) {
+    return string_split(sv, regex, 0, limit);
 }
 
 void *spacebound_string_get_bytes(void *sv) {
@@ -19949,6 +20998,110 @@ void *spacebound_runtime_get(void) {
     return &spacebound_runtime_singleton;
 }
 
+// Threads to run when the program ends.
+typedef struct shutdown_hook {
+    struct shutdown_hook *next;
+    spacebound_thread_obj_t *thread;
+} shutdown_hook_t;
+
+static pthread_mutex_t shutdown_lock = PTHREAD_MUTEX_INITIALIZER;
+static shutdown_hook_t *shutdown_hooks;
+static int shutting_down;
+
+void spacebound_runtime_add_hook(void *runtime, void *thread) {
+    (void)runtime;
+    const char *problem = NULL;
+    spacebound_thread_obj_t *t = thread;
+    shutdown_hook_t *added = malloc(sizeof(shutdown_hook_t));
+    if (!added) {
+        fprintf(stderr, "spacebound: out of memory\n");
+        exit(1);
+    }
+    pthread_mutex_lock(&shutdown_lock);
+    if (shutting_down) {
+        problem = "Shutdown in progress";
+    }
+    for (shutdown_hook_t *hook = shutdown_hooks; hook && !problem; hook = hook->next) {
+        if (hook->thread == t) {
+            problem = "Hook previously registered";
+        }
+    }
+    if (!problem && t->started) {
+        problem = "Hook already running";
+    }
+    if (!problem) {
+        *added = (shutdown_hook_t){shutdown_hooks, t};
+        t->run_slot = spacebound_slot_run;
+        shutdown_hooks = added;
+    }
+    pthread_mutex_unlock(&shutdown_lock);
+    if (problem) {
+        free(added);
+        int late = strcmp(problem, "Shutdown in progress") == 0;
+        spacebound_throw_builtin(
+            late ? "java/lang/IllegalStateException" : "java/lang/IllegalArgumentException", problem);
+    }
+}
+
+int spacebound_runtime_remove_hook(void *runtime, void *thread) {
+    (void)runtime;
+    int removed = 0;
+    pthread_mutex_lock(&shutdown_lock);
+    int late = shutting_down;
+    for (shutdown_hook_t **at = &shutdown_hooks; *at && !late; at = &(*at)->next) {
+        if ((*at)->thread == thread) {
+            shutdown_hook_t *hook = *at;
+            *at = hook->next;
+            free(hook);
+            removed = 1;
+            break;
+        }
+    }
+    pthread_mutex_unlock(&shutdown_lock);
+    if (late) {
+        spacebound_throw_builtin("java/lang/IllegalStateException", "Shutdown in progress");
+    }
+    return removed;
+}
+
+// Runs the hooks side by side and waits for them. The launcher calls this
+// after main, and System.exit does.
+void spacebound_shutdown(void) {
+    pthread_mutex_lock(&shutdown_lock);
+    int again = shutting_down;
+    shutting_down = 1;
+    pthread_mutex_unlock(&shutdown_lock);
+    if (again) {
+        // Another thread ends the program. This one must not go on.
+        sb_gc_enter_safe();
+        for (;;) {
+            pause();
+        }
+    }
+    for (shutdown_hook_t *hook = shutdown_hooks; hook; hook = hook->next) {
+        spacebound_thread_start(hook->thread, hook->thread->run_slot);
+    }
+    for (shutdown_hook_t *hook = shutdown_hooks; hook; hook = hook->next) {
+        spacebound_thread_join(hook->thread);
+    }
+}
+
+void spacebound_system_exit(int status) {
+    spacebound_shutdown();
+    exit(status);
+}
+
+void spacebound_runtime_exit(void *runtime, int status) {
+    (void)runtime;
+    spacebound_system_exit(status);
+}
+
+void spacebound_runtime_halt(void *runtime, int status) {
+    (void)runtime;
+    fflush(NULL);
+    _exit(status);
+}
+
 int spacebound_runtime_available_processors(void *recv) {
     if (!recv) {
         spacebound_throw_builtin("java/lang/NullPointerException", NULL);
@@ -21484,6 +22637,15 @@ void *spacebound_string_decode(void *bytes) {
     return decode_bytes(bytes, 0, bytes ? ((array_header_t *)bytes)->length : 0, 1);
 }
 
+// The deprecated String constructor that takes the high byte of each char.
+void *spacebound_string_from_latin1(void *bytes, int high, int from, int count) {
+    if (high) {
+        fprintf(stderr, "spacebound: String from bytes with a high byte is not supported\n");
+        abort();
+    }
+    return decode_bytes(bytes, from, count, 2);
+}
+
 void *spacebound_string_decode_range(void *bytes, int from, int count) {
     return decode_bytes(bytes, from, count, 1);
 }
@@ -21523,7 +22685,22 @@ void *spacebound_string_decode_named(void *bytes, void *name) {
         bytes, 0, bytes ? ((array_header_t *)bytes)->length : 0, name);
 }
 
-static int rx_compile(void *regex, rx_parse *ps, rx_node **root, uint16_t **units_out, int *n_out) {
+// The flags of java.util.regex.Pattern.
+enum { RX_FLAG_LITERAL = 16, RX_FLAG_CANON_EQ = 128 };
+
+static void rx_set_flags(rx_parse *ps, int flags) {
+    ps->unix = (flags & 1) != 0;
+    ps->fold = (flags & 2) != 0;
+    ps->comments = (flags & 4) != 0;
+    ps->multi = (flags & 8) != 0;
+    ps->dotall = (flags & 32) != 0;
+    ps->uchar = (flags & 256) != 0;
+    ps->unicode = (flags & 64) != 0 || ps->uchar;
+}
+
+static int rx_compile_flags(
+    void *regex, int flags, rx_parse *ps, rx_node **root, uint16_t **units_out, int *n_out
+) {
     if (!regex) {
         spacebound_throw_builtin(
             "java/lang/NullPointerException",
@@ -21536,6 +22713,7 @@ static int rx_compile(void *regex, rx_parse *ps, rx_node **root, uint16_t **unit
     memset(ps, 0, sizeof(*ps));
     ps->p = ru;
     ps->n = rn;
+    rx_set_flags(ps, flags);
     *root = rx_parse_alt(ps, 0);
     if (!ps->failed && ps->i != ps->n) {
         rx_fail(ps, "Unexpected internal error", ps->i);
@@ -21551,6 +22729,10 @@ static int rx_compile(void *regex, rx_parse *ps, rx_node **root, uint16_t **unit
     *units_out = ru;
     *n_out = rn;
     return 1;
+}
+
+static int rx_compile(void *regex, rx_parse *ps, rx_node **root, uint16_t **units_out, int *n_out) {
+    return rx_compile_flags(regex, 0, ps, root, units_out, n_out);
 }
 
 static void rx_prepare(rx_run *run, const uint16_t *in, int n, int fold) {
@@ -21776,27 +22958,67 @@ spacebound_class_t spacebound_Matcher_class = {CLASS_HEADER, "java/util/regex/Ma
 typedef struct {
     spacebound_class_t *cls;
     void *pattern;
+    // The text that the program gave: `pattern` is a quotation for LITERAL.
+    void *text;
+    int flags;
+    int group_count;
 } spacebound_pattern_t;
 
 typedef struct {
     spacebound_class_t *cls;
     void *pattern;
     void *text;
+    int flags;
+    // Where appendReplacement goes on.
+    int append_at;
     int first;
     int last;
     int from;
-    // Capture spans of the last match, -1 where a group took no part in it.
     int group_count;
+    // Capture spans of the last match, -1 where a group took no part in it.
     int group_start[RX_NGROUP];
     int group_end[RX_NGROUP];
 } spacebound_matcher_t;
 
-void *spacebound_pattern_compile(void *regex) {
+// Pattern.quote: a quotation, with each \E of the text outside of it.
+void *spacebound_pattern_quote(void *text) {
+    if (!text) {
+        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
+        return NULL;
+    }
+    string_t *s = text;
+    void *sb = spacebound_sb_new();
+    sb_put(sb, "\\Q", 2);
+    const char *at = s->data;
+    for (const char *end; (end = strstr(at, "\\E")); at = end + 2) {
+        sb_put(sb, at, (int)(end - at));
+        sb_put(sb, "\\E\\\\E\\Q", 7);
+    }
+    sb_put(sb, at, (int)(s->data + s->len - at));
+    sb_put(sb, "\\E", 2);
+    return spacebound_sb_tostring(sb);
+}
+
+void *spacebound_pattern_compile_flags(void *regex, int flags) {
     rx_parse ps;
     rx_node *root = NULL;
     uint16_t *ru = NULL;
     int rn = 0;
-    if (!rx_compile(regex, &ps, &root, &ru, &rn)) {
+    if (flags & ~0x1ff) {
+        char message[48];
+        snprintf(message, sizeof(message), "Unknown flag 0x%x", (unsigned)flags);
+        spacebound_throw_builtin("java/lang/IllegalArgumentException", message);
+        return NULL;
+    }
+    if (flags & RX_FLAG_CANON_EQ) {
+        fprintf(stderr, "spacebound: Pattern.CANON_EQ is not supported\n");
+        abort();
+    }
+    void *text = regex;
+    if (regex && flags & RX_FLAG_LITERAL) {
+        regex = spacebound_pattern_quote(regex);
+    }
+    if (!rx_compile_flags(regex, flags, &ps, &root, &ru, &rn)) {
         return NULL;
     }
     rx_free(root);
@@ -21804,7 +23026,39 @@ void *spacebound_pattern_compile(void *regex) {
     void *pattern = spacebound_alloc(sizeof(spacebound_pattern_t));
     ((spacebound_pattern_t *)pattern)->cls = &spacebound_Pattern_class;
     ((spacebound_pattern_t *)pattern)->pattern = regex;
+    ((spacebound_pattern_t *)pattern)->text = text;
+    ((spacebound_pattern_t *)pattern)->flags = flags | (flags & 256 ? 64 : 0);
+    ((spacebound_pattern_t *)pattern)->group_count = ps.group;
     return pattern;
+}
+
+void *spacebound_pattern_compile(void *regex) {
+    return spacebound_pattern_compile_flags(regex, 0);
+}
+
+void *spacebound_pattern_text(void *pattern) {
+    return ((spacebound_pattern_t *)pattern)->text;
+}
+
+int spacebound_pattern_flags(void *pattern) {
+    return ((spacebound_pattern_t *)pattern)->flags;
+}
+
+void *spacebound_pattern_split_limit(void *pattern, void *input, int limit) {
+    if (!input) {
+        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
+        return NULL;
+    }
+    void *text = spacebound_cs_tostring(input);
+    if (spacebound_pending) {
+        return NULL;
+    }
+    spacebound_pattern_t *p = pattern;
+    return string_split(text, p->pattern, p->flags, limit);
+}
+
+void *spacebound_pattern_split(void *pattern, void *input) {
+    return spacebound_pattern_split_limit(pattern, input, 0);
 }
 
 void *spacebound_pattern_matcher(void *pattern, void *input) {
@@ -21826,18 +23080,23 @@ void *spacebound_pattern_matcher(void *pattern, void *input) {
     m->cls = &spacebound_Matcher_class;
     m->pattern = ((spacebound_pattern_t *)pattern)->pattern;
     m->text = text;
+    m->flags = ((spacebound_pattern_t *)pattern)->flags;
+    m->group_count = ((spacebound_pattern_t *)pattern)->group_count;
+    m->append_at = 0;
     m->first = -1;
     m->last = 0;
     m->from = 0;
     return matcher;
 }
 
-static int matcher_search(spacebound_matcher_t *m, int from, int require_end) {
+typedef enum { MATCH_FIND, MATCH_ALL, MATCH_START } match_mode_t;
+
+static int matcher_search(spacebound_matcher_t *m, int from, match_mode_t mode) {
     rx_parse ps;
     rx_node *root = NULL;
     uint16_t *ru = NULL;
     int rn = 0;
-    if (!rx_compile(m->pattern, &ps, &root, &ru, &rn)) {
+    if (!rx_compile_flags(m->pattern, m->flags, &ps, &root, &ru, &rn)) {
         return 0;
     }
     string_t *s = m->text;
@@ -21848,15 +23107,17 @@ static int matcher_search(spacebound_matcher_t *m, int from, int require_end) {
     int hit = 0;
     int end = 0;
     int found = 0;
-    if (require_end) {
-        run.steps = 0;
-        int matched = rx_match(&run, root, 0);
-        if (matched == sn) {
-            hit = 0;
-            end = sn;
+    if (mode != MATCH_FIND) {
+        rx_node eol;
+        memset(&eol, 0, sizeof(eol));
+        eol.kind = RX_EOL;
+        eol.a = 1;
+        int matched = mode == MATCH_ALL ? rx_match_cont(&run, root, 0, &eol) : rx_match(&run, root, 0);
+        if (mode == MATCH_ALL ? matched == sn : matched >= 0) {
+            end = matched;
             found = 1;
             run.gs[0] = 0;
-            run.ge[0] = sn;
+            run.ge[0] = end;
         }
     } else if (from <= sn && rx_find(&run, root, from, &hit, &end)) {
         found = 1;
@@ -21871,7 +23132,6 @@ static int matcher_search(spacebound_matcher_t *m, int from, int require_end) {
     m->first = hit;
     m->last = end;
     m->from = end == hit ? end + 1 : end;
-    m->group_count = ps.group;
     memcpy(m->group_start, run.gs, sizeof(m->group_start));
     memcpy(m->group_end, run.ge, sizeof(m->group_end));
     return 1;
@@ -21879,13 +23139,28 @@ static int matcher_search(spacebound_matcher_t *m, int from, int require_end) {
 
 int spacebound_matcher_find(void *matcher) {
     spacebound_matcher_t *m = matcher;
-    return matcher_search(m, m->from, 0);
+    return matcher_search(m, m->from, MATCH_FIND);
 }
 
 int spacebound_matcher_matches(void *matcher) {
     spacebound_matcher_t *m = matcher;
     m->from = 0;
-    return matcher_search(m, 0, 1);
+    return matcher_search(m, 0, MATCH_ALL);
+}
+
+int spacebound_matcher_looking_at(void *matcher) {
+    spacebound_matcher_t *m = matcher;
+    m->from = 0;
+    return matcher_search(m, 0, MATCH_START);
+}
+
+void *spacebound_matcher_reset(void *matcher) {
+    spacebound_matcher_t *m = matcher;
+    m->first = -1;
+    m->last = 0;
+    m->from = 0;
+    m->append_at = 0;
+    return m;
 }
 
 static void matcher_need_match(spacebound_matcher_t *m) {
@@ -21922,7 +23197,8 @@ int spacebound_matcher_find_from(void *matcher, int from) {
         spacebound_throw_builtin("java/lang/IndexOutOfBoundsException", "Illegal start index");
         return 0;
     }
-    return matcher_search(m, from, 0);
+    spacebound_matcher_reset(m);
+    return matcher_search(m, from, MATCH_FIND);
 }
 
 static int matcher_need_group(spacebound_matcher_t *m, int group) {
@@ -21955,6 +23231,62 @@ void *spacebound_matcher_group_text(void *matcher, int group) {
         return NULL;
     }
     return spacebound_string_substring(m->text, m->group_start[group], m->group_end[group]);
+}
+
+int spacebound_matcher_group_count(void *matcher) {
+    return ((spacebound_matcher_t *)matcher)->group_count;
+}
+
+// Without region(), the region is the text.
+int spacebound_matcher_region_start(void *matcher) {
+    (void)matcher;
+    return 0;
+}
+
+int spacebound_matcher_region_end(void *matcher) {
+    return spacebound_string_length(((spacebound_matcher_t *)matcher)->text);
+}
+
+// The number of a named group.
+static int matcher_named_group(spacebound_matcher_t *m, void *name) {
+    if (!name) {
+        spacebound_throw_builtin("java/lang/NullPointerException", "Group name");
+        return -1;
+    }
+    matcher_need_match(m);
+    rx_parse ps;
+    rx_node *root = NULL;
+    uint16_t *ru = NULL;
+    int rn = 0;
+    if (spacebound_pending || !rx_compile_flags(m->pattern, m->flags, &ps, &root, &ru, &rn)) {
+        return -1;
+    }
+    rx_free(root);
+    free(ru);
+    for (int i = 0; i < ps.nnames; i++) {
+        if (strcmp(ps.names[i], ((string_t *)name)->data) == 0) {
+            return ps.name_group[i];
+        }
+    }
+    char message[128];
+    snprintf(message, sizeof(message), "No group with name <%s>", ((string_t *)name)->data);
+    spacebound_throw_builtin("java/lang/IllegalArgumentException", message);
+    return -1;
+}
+
+void *spacebound_matcher_named_text(void *matcher, void *name) {
+    int group = matcher_named_group(matcher, name);
+    return group < 0 ? NULL : spacebound_matcher_group_text(matcher, group);
+}
+
+int spacebound_matcher_named_start(void *matcher, void *name) {
+    int group = matcher_named_group(matcher, name);
+    return group < 0 ? -1 : spacebound_matcher_group_start(matcher, group);
+}
+
+int spacebound_matcher_named_end(void *matcher, void *name) {
+    int group = matcher_named_group(matcher, name);
+    return group < 0 ? -1 : spacebound_matcher_group_end(matcher, group);
 }
 
 int spacebound_pattern_matches(void *regex, void *input) {
@@ -21990,8 +23322,9 @@ static void units_append(uint16_t **buf, int *len, int *cap, const uint16_t *src
     *len += n;
 }
 
-static int expand_replacement(rx_run *run, int group_count, const uint16_t *repl, int rn,
+static int expand_replacement(rx_run *run, const rx_parse *ps, const uint16_t *repl, int rn,
                               uint16_t **buf, int *len, int *cap) {
+    int group_count = ps->group;
     int cursor = 0;
     while (cursor < rn) {
         int next = repl[cursor];
@@ -22059,6 +23392,17 @@ static int expand_replacement(rx_run *run, int group_count, const uint16_t *repl
                     name[i] = (char)repl[begin + i];
                 }
                 name[name_n] = 0;
+                int group = 0;
+                for (int i = 0; i < ps->nnames && !group; i++) {
+                    group = strcmp(ps->names[i], name) == 0 ? ps->name_group[i] : 0;
+                }
+                if (group) {
+                    cursor++;
+                    if (group < RX_NGROUP && run->gs[group] >= 0 && run->ge[group] >= 0) {
+                        units_append(buf, len, cap, run->in + run->gs[group], run->ge[group] - run->gs[group]);
+                    }
+                    continue;
+                }
                 snprintf(msg, sizeof(msg), "No group with name {%s}", name);
                 spacebound_throw_builtin("java/lang/IllegalArgumentException", msg);
                 return 0;
@@ -22099,7 +23443,7 @@ static int expand_replacement(rx_run *run, int group_count, const uint16_t *repl
     return 1;
 }
 
-static void *string_replace_regex(void *sv, void *regex, void *replacement, int first_only) {
+static void *string_replace_regex(void *sv, void *regex, int flags, void *replacement, int first_only) {
     if (!sv) {
         spacebound_throw_builtin("java/lang/NullPointerException", NULL);
         return NULL;
@@ -22108,7 +23452,7 @@ static void *string_replace_regex(void *sv, void *regex, void *replacement, int 
     rx_node *root = NULL;
     uint16_t *ru = NULL;
     int rn = 0;
-    if (!rx_compile(regex, &ps, &root, &ru, &rn)) {
+    if (!rx_compile_flags(regex, flags, &ps, &root, &ru, &rn)) {
         return NULL;
     }
     if (!replacement) {
@@ -22152,7 +23496,7 @@ static void *string_replace_regex(void *sv, void *regex, void *replacement, int 
             break;
         }
         units_append(&out, &out_n, &out_cap, su + append, hit - append);
-        if (!expand_replacement(&run, ps.group, repl, repl_n, &out, &out_n, &out_cap)) {
+        if (!expand_replacement(&run, &ps, repl, repl_n, &out, &out_n, &out_cap)) {
             free(out);
             free(su);
             free(repl);
@@ -22184,11 +23528,91 @@ static void *string_replace_regex(void *sv, void *regex, void *replacement, int 
 }
 
 void *spacebound_string_replace_all(void *sv, void *regex, void *replacement) {
-    return string_replace_regex(sv, regex, replacement, 0);
+    return string_replace_regex(sv, regex, 0, replacement, 0);
 }
 
 void *spacebound_string_replace_first(void *sv, void *regex, void *replacement) {
-    return string_replace_regex(sv, regex, replacement, 1);
+    return string_replace_regex(sv, regex, 0, replacement, 1);
+}
+
+void *spacebound_matcher_replace_all(void *matcher, void *replacement) {
+    spacebound_matcher_t *m = spacebound_matcher_reset(matcher);
+    return string_replace_regex(m->text, m->pattern, m->flags, replacement, 0);
+}
+
+void *spacebound_matcher_replace_first(void *matcher, void *replacement) {
+    spacebound_matcher_t *m = spacebound_matcher_reset(matcher);
+    return string_replace_regex(m->text, m->pattern, m->flags, replacement, 1);
+}
+
+// Matcher.quoteReplacement
+void *spacebound_quote_replacement(void *text) {
+    if (!text) {
+        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
+        return NULL;
+    }
+    string_t *s = text;
+    void *sb = spacebound_sb_new();
+    for (int i = 0; i < s->len; i++) {
+        if (s->data[i] == '\\' || s->data[i] == '$') {
+            sb_put(sb, "\\", 1);
+        }
+        sb_put(sb, s->data + i, 1);
+    }
+    return spacebound_sb_tostring(sb);
+}
+
+void *spacebound_matcher_append_replacement(void *matcher, void *builder, void *replacement) {
+    spacebound_matcher_t *m = matcher;
+    if (m->first < 0) {
+        spacebound_throw_builtin("java/lang/IllegalStateException", "No match found");
+        return NULL;
+    }
+    if (!replacement || !builder) {
+        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
+        return NULL;
+    }
+    rx_parse ps;
+    rx_node *root = NULL;
+    uint16_t *ru = NULL;
+    int rn = 0;
+    if (!rx_compile_flags(m->pattern, m->flags, &ps, &root, &ru, &rn)) {
+        return NULL;
+    }
+    rx_free(root);
+    free(ru);
+    string_t *s = m->text;
+    string_t *repl_s = replacement;
+    int sn = 0;
+    int repl_n = 0;
+    uint16_t *su = utf16_units(s->data, s->len, &sn);
+    uint16_t *repl = utf16_units(repl_s->data, repl_s->len, &repl_n);
+    rx_run run;
+    rx_prepare(&run, su, sn, ps.fold);
+    memcpy(run.gs, m->group_start, sizeof(run.gs));
+    memcpy(run.ge, m->group_end, sizeof(run.ge));
+    uint16_t *out = NULL;
+    int out_n = 0;
+    int out_cap = 0;
+    units_append(&out, &out_n, &out_cap, su + m->append_at, m->first - m->append_at);
+    if (expand_replacement(&run, &ps, repl, repl_n, &out, &out_n, &out_cap)) {
+        spacebound_builtin_append(builder, string_from_units(out, out_n));
+        m->append_at = m->last;
+    }
+    free(out);
+    free(su);
+    free(repl);
+    return m;
+}
+
+void *spacebound_matcher_append_tail(void *matcher, void *builder) {
+    spacebound_matcher_t *m = matcher;
+    if (!builder) {
+        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
+        return NULL;
+    }
+    int length = spacebound_string_length(m->text);
+    return spacebound_builtin_append(builder, spacebound_string_substring(m->text, m->append_at, length));
 }
 
 int spacebound_arrays_mismatch(void *a, void *b) {
@@ -24311,6 +25735,50 @@ int spacebound_integer_compare_to(void *recv, void *other) {
     return spacebound_integer_compare(spacebound_integer_intvalue(recv), spacebound_integer_intvalue(other));
 }
 
+static int decode_narrow(void *text, int least, int most) {
+    int value = spacebound_integer_decode(text);
+    if (!spacebound_pending && (value < least || value > most)) {
+        string_t *s = text;
+        size_t size = (size_t)s->len + 64;
+        char *message = malloc(size);
+        if (!message) {
+            fprintf(stderr, "spacebound: out of memory\n");
+            exit(1);
+        }
+        snprintf(message, size, "Value %d out of range from input %s", value, s->data);
+        spacebound_throw_builtin("java/lang/NumberFormatException", message);
+        free(message);
+    }
+    return value;
+}
+
+int spacebound_small_int_value(void *box) {
+    return spacebound_builtin_int_value(box);
+}
+
+void *spacebound_byte_decode(void *text) {
+    int value = decode_narrow(text, -128, 127);
+    return spacebound_pending ? NULL : spacebound_byte_valueof(value);
+}
+
+void *spacebound_short_decode(void *text) {
+    int value = decode_narrow(text, -32768, 32767);
+    return spacebound_pending ? NULL : spacebound_short_valueof(value);
+}
+
+int spacebound_byte_parse(void *s);
+int spacebound_short_parse(void *s);
+
+void *spacebound_byte_of_text(void *text) {
+    int value = spacebound_byte_parse(text);
+    return spacebound_pending ? NULL : spacebound_byte_valueof(value);
+}
+
+void *spacebound_short_of_text(void *text) {
+    int value = spacebound_short_parse(text);
+    return spacebound_pending ? NULL : spacebound_short_valueof(value);
+}
+
 int spacebound_byte_parse(void *s) {
     int v = spacebound_integer_parse(s);
     if (spacebound_pending) {
@@ -24951,7 +26419,12 @@ static void sb_gc_mark_roots(void) {
         sb_gc_mark((uintptr_t)sysprop_entries[i].key);
         sb_gc_mark((uintptr_t)sysprop_entries[i].value);
     }
+    sb_gc_mark((uintptr_t)properties);
+    for (shutdown_hook_t *hook = shutdown_hooks; hook; hook = hook->next) {
+        sb_gc_mark((uintptr_t)hook->thread);
+    }
     sb_gc_mark((uintptr_t)spacebound_main_thread.context_class_loader);
+    sb_gc_mark_range(class_loaders, (char *)class_loaders + sizeof(class_loaders));
     sb_gc_mark((uintptr_t)spacebound_main_thread.locals[0]);
     sb_gc_mark((uintptr_t)spacebound_main_thread.locals[1]);
     // An owned or contended monitor keeps its object, so that the exit

@@ -713,7 +713,7 @@ private func apply(
         if t == .object("java/lang/Object"), case .object = ret {
             break
         }
-        guard hierarchy.isAssignable(from: t, to: ret) else {
+        guard hierarchy.verifies(from: t, to: ret) else {
             throw fail("areturn of \(t) but method returns \(returns.map(String.init(describing:)) ?? "void")")
         }
     case .return_:
@@ -736,7 +736,7 @@ private func apply(
             push(fieldType)
         case .putstatic:
             let v = try pop()
-            guard hierarchy.isAssignable(from: v, to: fieldType) else {
+            guard hierarchy.verifies(from: v, to: fieldType) else {
                 throw fail("putstatic of \(v) into \(fieldType)")
             }
         case .getfield:
@@ -745,7 +745,7 @@ private func apply(
         case .putfield:
             let v = try pop()
             _ = try popObject()
-            guard hierarchy.isAssignable(from: v, to: fieldType) else {
+            guard hierarchy.verifies(from: v, to: fieldType) else {
                 throw fail("putfield of \(v) into \(fieldType)")
             }
         default:
@@ -767,7 +767,7 @@ private func apply(
         let parsed = try methodDescriptorType(descriptor, context: context, offset: offset)
         for want in parsed.parameters.reversed() {
             let got = try pop()
-            guard hierarchy.isAssignable(from: got, to: want) else {
+            guard hierarchy.verifies(from: got, to: want) else {
                 throw fail("invokedynamic argument \(got) not assignable to \(want)")
             }
         }
@@ -949,7 +949,7 @@ private func applyInvoke(
         if got == .object("java/lang/Object"), case .object = want {
             continue
         }
-        guard hierarchy.isAssignable(from: got, to: want) else {
+        guard hierarchy.verifies(from: got, to: want) else {
             throw fail("argument \(got) not assignable to \(want)")
         }
     }

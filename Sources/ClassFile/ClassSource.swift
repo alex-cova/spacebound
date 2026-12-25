@@ -74,4 +74,32 @@ public enum ClassSource {
         }
         return out.sorted { $0.name < $1.name }
     }
+
+    /// Paths of the files that are not classes, relative to the root of the
+    /// directory or archive that holds them.
+    public static func resourceNames(path: String) throws -> [String] {
+        var isDir: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: path, isDirectory: &isDir) else {
+            throw ClassSourceError.notFound(path)
+        }
+        if isDir.boolValue {
+            return (FileManager.default.enumerator(atPath: path)?.compactMap { $0 as? String } ?? [])
+                .filter { !$0.hasSuffix(".class") }
+        }
+        guard path.hasSuffix(".jar") || path.hasSuffix(".zip") else { return [] }
+        return try resourceNames(in: try Archive(url: URL(fileURLWithPath: path), accessMode: .read), depth: 0)
+    }
+
+    private static func resourceNames(in archive: Archive, depth: Int) throws -> [String] {
+        var out: [String] = []
+        for entry in archive where !entry.path.hasSuffix(".class") {
+            out.append(entry.path)
+            if depth < 8, entry.path.hasSuffix(".jar") || entry.path.hasSuffix(".zip") {
+                var data = Data()
+                _ = try archive.extract(entry, skipCRC32: false, consumer: { data.append($0) })
+                out += try resourceNames(in: try Archive(data: data, accessMode: .read), depth: depth + 1)
+            }
+        }
+        return out
+    }
 }

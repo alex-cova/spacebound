@@ -65,6 +65,7 @@ func fileSystemFunction(owner: String, name: String, descriptor: String) -> Stri
         case ("<init>", "()V"): return "spacebound_secure_random_init"
         case ("nextLong", "()J"): return "spacebound_secure_random_long"
         case ("nextInt", "()I"): return "spacebound_secure_random_int"
+        case ("nextBytes", "([B)V"): return "spacebound_secure_random_bytes"
         default: return nil
         }
     case "jdk/internal/util/StaticProperty":
@@ -153,7 +154,7 @@ func callerFunction(caller: String, owner: String, name: String) -> String? {
         return "spacebound_header_format_set_zone"
     case (fileURLConnection, "java/text/SimpleDateFormat", "format"): return "spacebound_header_date_format"
     case (fileURLConnection, "java/util/TimeZone", "getTimeZone"): return "spacebound_header_zone"
-    default: return nil
+    default: return timeCallerFunction(caller: caller, owner: owner, name: name)
     }
 }
 
@@ -218,7 +219,9 @@ func isUnimplementedFileSystemClass(caller: String, name: String) -> Bool {
     // There is no security manager to ask for permission.
     if caller.hasPrefix("java/io/") { return name == "java/lang/RuntimePermission" }
     if caller == "java/net/URLConnection" { return name == "java/util/Date" }
-    if caller == "jdk/internal/ref/Cleaner" { return name == "java/security/AccessController" }
+    if caller == "jdk/internal/ref/Cleaner" {
+        return name == "java/security/AccessController" || name == "jdk/internal/ref/Cleaner$1"
+    }
     if caller == "java/time/Instant" { return name.hasPrefix("java/time/format/") }
     guard
         caller.hasPrefix("java/nio/file/") || caller.hasPrefix("sun/nio/fs/") || caller.hasPrefix("java/nio/channels/")
@@ -234,6 +237,8 @@ func isUnimplementedFileSystemClass(caller: String, name: String) -> Bool {
         "sun/nio/fs/LinuxUserDefinedFileAttributeView", "sun/nio/fs/BsdUserDefinedFileAttributeView",
         "sun/nio/fs/MimeTypesFileTypeDetector", "sun/nio/fs/UTIFileTypeDetector",
         "sun/nio/fs/UnixSecureDirectoryStream", "sun/nio/fs/MacOSXNativeDispatcher",
+        // Privileged actions. `AccessController` is on this list, so nothing runs them.
+        "sun/nio/ch/Util$3", "sun/nio/ch/Util$4", "java/nio/file/spi/FileSystemProvider$1",
     ].contains(name)
 }
 

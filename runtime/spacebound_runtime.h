@@ -315,6 +315,10 @@ void spacebound_exception_print_stack(void *exc, int stream);
 void spacebound_add_suppressed(void *exc, void *suppressed);
 void *spacebound_get_suppressed(void *exc);
 void spacebound_report(void);
+// Runs the shutdown hooks. The program ends after this.
+void spacebound_shutdown(void);
+// The names of the files in the inputs that are not classes.
+void spacebound_register_resources(const char *const *names, int count);
 void spacebound_report_thread(const char *name);
 
 // Unreachable dispatch (abstract with no override): like AbstractMethodError.

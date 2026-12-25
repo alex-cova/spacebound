@@ -139,7 +139,7 @@ JAR / .class files
 
 Working today: `int`/`long`/`float`/`double` arithmetic (wrapping, `/ by zero` → `ArithmeticException`), locals, branches, loops, `tableswitch`/`lookupswitch`, cross-class static calls, static fields with lazy `<clinit>` guards, objects, strings, arrays, exceptions, lambdas via `LambdaMetafactory.metafactory`, `multianewarray`, and `typeSwitch` lowering. Threads (`start`/`join`, TLS identity, worker-throw containment, interruption, `wait`/`notify`), `synchronized` blocks and methods over reentrant runtime monitors, `AtomicInteger`/`AtomicLong`/`AtomicReference` CAS, records (including record patterns in `switch`), sealed classes, thread-safe `String.intern`, and loopback TCP (`ServerSocket`/`Socket`) also work; see the expansion evidence under [`docs/audit/beta/`](docs/audit/beta/). Unreachable objects are freed by a [garbage collector](docs/garbage-collection.md).
 
-Closed-image reflection works with `--reflection=full`. Members the image has no metadata for (modules, resources, generic signatures, …) abort at run time naming the method.
+Closed-image reflection works with `--reflection=full`. Members the image has no metadata for (resources, generic signatures, …) abort at run time naming the method.
 
 `java.util.stream` runs a fixed set of operations with the JVM's results; every other stream call is a build error. The [v10 contract](docs/beta-subset-v10.md) lists them and the known divergences.
 
