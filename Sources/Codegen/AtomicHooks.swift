@@ -44,6 +44,7 @@ func atomicFunction(owner: String, name: String, descriptor: String) -> String? 
         switch (name, descriptor) {
         case ("lazySet", "(Ljava/lang/Object;)V"): return "spacebound_atomic_ref_init"
         case ("getAndSet", "(Ljava/lang/Object;)Ljava/lang/Object;"): return "spacebound_atomic_ref_swap"
+        case ("toString", "()Ljava/lang/String;"): return "spacebound_atomic_to_string"
         default: return nil
         }
     default: return nil
@@ -55,3 +56,10 @@ let declaredAtomicFunctions: Set<String> = [
     "spacebound_atomic_int_get", "spacebound_atomic_int_cas", "spacebound_atomic_long_get",
     "spacebound_atomic_ref_init",
 ]
+
+/// The runtime makes these objects. The methods it has no function for run as
+/// JDK bytecode on the same object: its value is where the JDK's field is.
+func isRuntimeAtomic(_ owner: String) -> Bool {
+    ["AtomicBoolean", "AtomicInteger", "AtomicLong", "AtomicReference"]
+        .contains { owner == "java/util/concurrent/atomic/\($0)" }
+}

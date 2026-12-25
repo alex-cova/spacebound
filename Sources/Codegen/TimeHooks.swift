@@ -129,7 +129,12 @@ extension MethodEmitter {
         _ made: MadeObject, parsed: ParsedMethodDescriptor, isStatic: Bool, depth: inout Int, offset: Int
     ) throws {
         var popped: [String] = []
-        for _ in 0..<parsed.parameters.count + (isStatic ? 0 : 1) { popped.append(try popRefSlot(depth: &depth)) }
+        for _ in parsed.parameters { popped.append(try popRefSlot(depth: &depth)) }
+        if !isStatic {
+            popped.append(
+                made.describesReceiver
+                    ? try popReceiverNonNull(depth: &depth, offset: offset) : try popRefSlot(depth: &depth))
+        }
         try emitJDKDataFile(offset: offset)
         syncLine(at: offset)
         if let check = made.check {
@@ -139,9 +144,10 @@ extension MethodEmitter {
         }
         var arguments: [String] = []
         if let argument = made.argument {
-            declares.insert("declare ptr @\(argument)()")
+            let receiver = made.describesReceiver ? popped.last : nil
+            declares.insert("declare ptr @\(argument)(\(receiver == nil ? "" : "ptr"))")
             let value = fresh("%mo")
-            emit("  \(value) = call ptr @\(argument)()")
+            emit("  \(value) = call ptr @\(argument)(\(receiver.map { "ptr \($0)" } ?? ""))")
             arguments.append("ptr \(value)")
         }
         let object = made.method.name == "<init>"

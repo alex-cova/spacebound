@@ -205,6 +205,8 @@ enum UnsafeOperation: Equatable {
     case load(type: String, plain: Bool)
     case store(type: String, plain: Bool)
     case compareAndSet(type: String)
+    /// Like `compareAndSet`, but answers the value it found.
+    case compareAndExchange(type: String)
     /// Atomic read-modify-write with an LLVM `atomicrmw` operator.
     case update(type: String, op: String)
     case park
@@ -234,8 +236,15 @@ func unsafeOperation(name: String, descriptor: String) -> UnsafeOperation? {
             ("put\(suffix)Opaque", store):
             return .store(type: type, plain: false)
         case ("compareAndSet\(suffix)", "(Ljava/lang/Object;J\(d)\(d))Z"),
-            ("weakCompareAndSet\(suffix)", "(Ljava/lang/Object;J\(d)\(d))Z"):
+            ("weakCompareAndSet\(suffix)", "(Ljava/lang/Object;J\(d)\(d))Z"),
+            ("weakCompareAndSet\(suffix)Plain", "(Ljava/lang/Object;J\(d)\(d))Z"),
+            ("weakCompareAndSet\(suffix)Acquire", "(Ljava/lang/Object;J\(d)\(d))Z"),
+            ("weakCompareAndSet\(suffix)Release", "(Ljava/lang/Object;J\(d)\(d))Z"):
             return .compareAndSet(type: type)
+        case ("compareAndExchange\(suffix)", "(Ljava/lang/Object;J\(d)\(d))\(d)"),
+            ("compareAndExchange\(suffix)Acquire", "(Ljava/lang/Object;J\(d)\(d))\(d)"),
+            ("compareAndExchange\(suffix)Release", "(Ljava/lang/Object;J\(d)\(d))\(d)"):
+            return .compareAndExchange(type: type)
         case ("getAndSet\(suffix)", update): return .update(type: type, op: "xchg")
         case ("getAndAdd\(suffix)", update) where type != "ptr":
             return .update(type: type, op: "add")
@@ -723,6 +732,8 @@ public func isIntrinsic(owner: String, name: String, descriptor: String, isStati
         descriptor == "()Z" {
         return true
     }
+    if isVarHandleHook(owner: owner, name: name, isStatic: isStatic) { return true }
+    if isStatic, isManagedBlock(owner: owner, name: name) { return true }
     if !isStatic, owner == unsafeOwner, unsafeOperation(name: name, descriptor: descriptor) != nil {
         return true
     }

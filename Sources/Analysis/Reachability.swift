@@ -602,6 +602,8 @@ public struct MadeObject: Sendable {
     public let argument: String?
     /// A runtime function that gets the last argument of the call first.
     public var check: String?
+    /// `argument` gets the receiver of the call.
+    public var describesReceiver = false
 }
 
 public func madeObject(caller: String, owner: String, name: String) -> MadeObject? {
@@ -628,6 +630,12 @@ public func madeObject(caller: String, owner: String, name: String) -> MadeObjec
             method: MethodRef(
                 className: "java/util/Collections", name: "emptyIterator", descriptor: "()Ljava/util/Iterator;"),
             argument: nil)
+    case (_, "java/lang/Thread", "getState"):
+        return MadeObject(
+            method: MethodRef(
+                className: "java/lang/Thread$State", name: "valueOf",
+                descriptor: "(Ljava/lang/String;)Ljava/lang/Thread$State;"),
+            argument: "spacebound_thread_state", describesReceiver: true)
     default: return nil
     }
 }
@@ -644,6 +652,9 @@ private func runtimeHookEdges(caller: String?, owner: String, name: String, desc
         ("java/lang/ref/Reference", "isEnqueued"):
         edges.calls.append(MethodRef(
             className: "java/lang/ref/Reference", name: "enqueueFromPending", descriptor: "()V"))
+    case ("java/util/concurrent/ForkJoinPool", "managedBlock"):
+        edges.interface("java/util/concurrent/ForkJoinPool$ManagedBlocker", "isReleasable", "()Z")
+        edges.interface("java/util/concurrent/ForkJoinPool$ManagedBlocker", "block", "()Z")
     case ("java/lang/ref/Cleaner$Cleanable", "clean"):
         edges.interface("java/lang/Runnable", "run", "()V")
     case ("sun/nio/fs/UnixNativeDispatcher", _), ("sun/nio/fs/BsdNativeDispatcher", _):

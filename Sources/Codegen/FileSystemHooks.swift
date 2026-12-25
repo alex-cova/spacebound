@@ -154,7 +154,9 @@ func callerFunction(caller: String, owner: String, name: String) -> String? {
         return "spacebound_header_format_set_zone"
     case (fileURLConnection, "java/text/SimpleDateFormat", "format"): return "spacebound_header_date_format"
     case (fileURLConnection, "java/util/TimeZone", "getTimeZone"): return "spacebound_header_zone"
-    default: return timeCallerFunction(caller: caller, owner: owner, name: name)
+    default:
+        return timeCallerFunction(caller: caller, owner: owner, name: name)
+            ?? threadPoolCallerFunction(caller: caller, owner: owner, name: name)
     }
 }
 

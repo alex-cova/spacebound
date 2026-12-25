@@ -104,6 +104,8 @@ func fixedAnswer(owner: String, name: String) -> Int? {
     // Readers and writers then lock on an object's monitor.
     case ("jdk/internal/misc/InternalLock", "newLockOrNull"): return 0
     case ("java/lang/ThreadLocal", "traceVirtualThreadLocals"): return 0
+    // Every target has atomic instructions for eight bytes.
+    case ("java/util/concurrent/atomic/AtomicLong", "VMSupportsCS8"): return 1
     // Windows only.
     case ("java/io/FileDescriptor", "getHandle"): return -1
     case ("java/io/FileDescriptor", "getAppend"): return 0

@@ -104,12 +104,12 @@ func llvmEscape(_ bytes: [UInt8]) -> String {
 /// Volatile load as a sequentially-consistent atomic (JLS 17.4). All field
 /// storage is naturally aligned (`instanceLayout`, globals), so the
 /// explicit `align` always matches the address.
-private func atomicLoadLine(result: String, type llvmType: String, address: String) -> String {
+func atomicLoadLine(result: String, type llvmType: String, address: String) -> String {
     "  \(result) = load atomic \(llvmType), ptr \(address) seq_cst, align \(llvmType == "i32" ? 4 : 8)"
 }
 
 /// Volatile store as a sequentially-consistent atomic (JLS 17.4).
-private func atomicStoreLine(type llvmType: String, value: String, address: String) -> String {
+func atomicStoreLine(type llvmType: String, value: String, address: String) -> String {
     "  store atomic \(llvmType) \(value), ptr \(address) seq_cst, align \(llvmType == "i32" ? 4 : 8)"
 }
 
@@ -4765,6 +4765,14 @@ struct MethodEmitter {
                 parsed: try parseMethodDescriptor(run), depth: &depth)
             return
         }
+        if isManagedBlock(owner: owner, name: name) {
+            try emitManagedBlock(depth: &depth, offset: insn.offset)
+            return
+        }
+        if isVarHandleHook(owner: owner, name: name, isStatic: isStatic) {
+            try emitVarHandleHook(name: name, owner: owner, parsed: parsed, depth: &depth, offset: insn.offset)
+            return
+        }
         if isSystemMap(owner: owner, name: name, descriptor: descriptor) {
             try emitSystemMap(isEnvironment: name == "getenv", depth: &depth, offset: insn.offset)
             return
@@ -4866,10 +4874,13 @@ struct MethodEmitter {
                 try emitDirectCall(
                     insn: insn, definingClass: cls, name: name, descriptor: descriptor, parsed: parsed,
                     isStatic: true, depth: &depth)
-            } else if insn.opcode == .invokespecial || target.accessFlags & 0x0002 != 0 {
+            } else if insn.opcode == .invokespecial || target.accessFlags & 0x0002 != 0
+                || isRuntimeAtomic(cls)
+            {
                 // Private instance methods are invoked with invokevirtual
                 // since Java 11 (nestmates) but they have no vtable slot.
-                // Call the resolved body directly, same as invokespecial.
+                // Call the resolved body directly, same as invokespecial. The
+                // runtime's atomic objects have no vtable either.
                 try directTarget()
                 try emitDirectCall(
                     insn: insn, definingClass: cls, name: name, descriptor: descriptor, parsed: parsed,
@@ -12271,10 +12282,24 @@ extension MethodEmitter {
 
     /// `objectFieldOffset(C.class, "field")` as a compile-time constant.
     private func unsafeFieldOffset(at offset: Int) throws -> Int {
-        guard let pushed = instructions(before: offset, count: 2),
+        try constantField(at: offset, pushed: 2, use: "Unsafe.objectFieldOffset").byteOffset
+    }
+
+    /// The array or class constant pushed just before `offset`.
+    func constantClass(before offset: Int) throws -> String? {
+        guard let pushed = instructions(before: offset, count: 1),
+            case .class(let classIndex)? = try loadedConstant(pushed[pushed.startIndex])
+        else { return nil }
+        return try utf8(at: classIndex)
+    }
+
+    /// The instance field that a constant class and name select. They are the
+    /// first of the `pushed` arguments of the call at `offset`.
+    func constantField(at offset: Int, pushed count: Int, use: String) throws -> (descriptor: String, byteOffset: Int) {
+        guard let pushed = instructions(before: offset, count: count),
             case .class(let classIndex)? = try loadedConstant(pushed[pushed.startIndex]),
             case .string(let nameIndex)? = try loadedConstant(pushed[pushed.startIndex + 1])
-        else { throw fail("Unsafe.objectFieldOffset needs a constant class and field name", at: offset) }
+        else { throw fail("\(use) needs a constant class and field name", at: offset) }
         let owner = try utf8(at: classIndex)
         let fieldName = try utf8(at: nameIndex)
         // The runtime lays out Thread itself.
@@ -12286,9 +12311,9 @@ extension MethodEmitter {
                 of: owner, hierarchy: context.hierarchy, context: methodContext
             ).fields["\(fieldName):\(field.descriptor)"]
         else {
-            throw fail("Unsafe.objectFieldOffset: no field layout for \(dotted(owner)).\(fieldName)", at: offset)
+            throw fail("\(use): no field layout for \(dotted(owner)).\(fieldName)", at: offset)
         }
-        return layout.byteOffset
+        return (field.descriptor, layout.byteOffset)
     }
 
     /// Element size of the array class constant pushed just before.
@@ -12359,6 +12384,15 @@ extension MethodEmitter {
             emit(plain
                 ? "  store \(type) \(value), ptr \(address)"
                 : atomicStoreLine(type: type, value: value, address: address))
+        case .compareAndExchange(let type):
+            let new = try popValue(type)
+            let expected = try popValue(type)
+            let address = try popAddress()
+            let pair = fresh("%ucas")
+            let found = fresh("%uold")
+            emit("  \(pair) = cmpxchg ptr \(address), \(type) \(expected), \(type) \(new) seq_cst seq_cst, align \(align(type))")
+            emit("  \(found) = extractvalue { \(type), i1 } \(pair), 0")
+            pushValue(found, type)
         case .compareAndSet(let type):
             let new = try popValue(type)
             let expected = try popValue(type)

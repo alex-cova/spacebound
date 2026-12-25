@@ -638,7 +638,30 @@ let onDemandJDKClasses: Set<String> = [
     "java/util/UnknownFormatConversionException",
     "java/util/UnknownFormatFlagsException",
     "java/util/WeakHashMap",
+    "java/util/concurrent/AbstractExecutorService",
+    "java/util/concurrent/BlockingQueue",
+    "java/util/concurrent/BrokenBarrierException",
+    "java/util/concurrent/Callable",
     "java/util/concurrent/CancellationException",
+    "java/util/concurrent/CompletableFuture",
+    "java/util/concurrent/CompletionException",
+    "java/util/concurrent/CompletionStage",
+    "java/util/concurrent/ConcurrentLinkedDeque",
+    "java/util/concurrent/ConcurrentLinkedQueue",
+    "java/util/concurrent/CyclicBarrier",
+    "java/util/concurrent/ExecutorService",
+    "java/util/concurrent/ForkJoinPool$ManagedBlocker",
+    "java/util/concurrent/Future",
+    "java/util/concurrent/FutureTask",
+    "java/util/concurrent/RunnableFuture",
+    "java/util/concurrent/atomic/AtomicBoolean",
+    "java/util/concurrent/atomic/AtomicInteger",
+    "java/util/concurrent/atomic/AtomicIntegerArray",
+    "java/util/concurrent/atomic/AtomicLong",
+    "java/util/concurrent/atomic/AtomicLongArray",
+    "java/util/concurrent/atomic/AtomicReference",
+    "java/util/concurrent/atomic/AtomicReferenceArray",
+    "java/lang/Thread$State",
     "java/util/concurrent/ConcurrentHashMap",
     "java/util/concurrent/ConcurrentMap",
     "java/util/concurrent/CopyOnWriteArrayList",
@@ -646,6 +669,7 @@ let onDemandJDKClasses: Set<String> = [
     "java/util/concurrent/CountDownLatch",
     "java/util/concurrent/ExecutionException",
     "java/util/concurrent/Executor",
+    "java/util/concurrent/Executors",
     "java/util/concurrent/Flow",
     "java/util/concurrent/ForkJoinTask",
     "java/util/concurrent/ForkJoinTask$Aux",
@@ -889,7 +913,7 @@ final class OnDemandJDKCatalog: @unchecked Sendable {
         if leftOutJDKActions.contains(name) { return nil }
         let outer = String(name.prefix { $0 != "$" })
         let module: String
-        if onDemandJDKClasses.contains(outer) {
+        if onDemandJDKClasses.contains(outer) || onDemandJDKClasses.contains(name) {
             module = "java.base"
         } else if onDemandDesktopClasses.contains(outer) {
             module = "java.desktop"

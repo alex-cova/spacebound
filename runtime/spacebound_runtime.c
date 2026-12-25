@@ -194,6 +194,8 @@ typedef struct {
     pthread_mutex_t sleep_mu;
     pthread_cond_t sleep_cond;
     int finished;
+    // What the thread waits for, a `thread_wait_t`.
+    _Atomic int waits;
     sb_gc_thread_t *gc_thread; // collector record, from start() to exit
     // The Object.wait in progress, guarded by sleep_mu.
     struct monitor_node *waiting_monitor;
@@ -201,6 +203,8 @@ typedef struct {
     // Maps of ThreadLocal and InheritableThreadLocal values.
     void *locals[2];
 } spacebound_thread_obj_t;
+
+typedef enum { RUNS = 0, WAITS, WAITS_WITH_LIMIT, WAITS_FOR_MONITOR } thread_wait_t;
 
 static spacebound_thread_obj_t spacebound_main_thread = {
     .cls = &spacebound_Thread_class,
@@ -7944,6 +7948,7 @@ void spacebound_thread_join(void *thread) {
     spacebound_thread_obj_t *self = spacebound_thread_self();
     int interrupted = 0;
     int reap = 0;
+    atomic_store(&self->waits, WAITS);
     sb_gc_enter_safe();
     pthread_mutex_lock(&t->sleep_mu);
     while (!t->finished && !(interrupted = take_interrupt(self))) {
@@ -7959,6 +7964,7 @@ void spacebound_thread_join(void *thread) {
         pthread_join(t->pthread, NULL);
     }
     sb_gc_leave_safe();
+    atomic_store(&self->waits, RUNS);
     if (interrupted) {
         spacebound_throw_builtin("java/lang/InterruptedException", NULL);
     }
@@ -7993,6 +7999,7 @@ void spacebound_park(long long nanos) {
     if (nanos >= 0) {
         deadline = deadline_after(nanos / 1000000LL, (long)(nanos % 1000000LL));
     }
+    atomic_store(&self->waits, nanos < 0 ? WAITS : WAITS_WITH_LIMIT);
     sb_gc_enter_safe();
     pthread_mutex_lock(&self->sleep_mu);
     while (!self->permit && !atomic_load(&self->interrupted)) {
@@ -8005,6 +8012,7 @@ void spacebound_park(long long nanos) {
     self->permit = 0;
     pthread_mutex_unlock(&self->sleep_mu);
     sb_gc_leave_safe();
+    atomic_store(&self->waits, RUNS);
 }
 
 // parkNanos and parkUntil return at once when the time is up already, and
@@ -8092,11 +8100,14 @@ void spacebound_monitor_enter(void *obj) {
     }
     n->users++;
     pthread_mutex_unlock(&n->mu);
+    _Atomic int *waits = &((spacebound_thread_obj_t *)self)->waits;
+    atomic_store(waits, WAITS_FOR_MONITOR);
     sb_gc_enter_safe();
     pthread_mutex_lock(&n->mu);
     monitor_acquire(n, self, 1);
     pthread_mutex_unlock(&n->mu);
     sb_gc_leave_safe();
+    atomic_store(waits, RUNS);
     n->users--; // not before leaving: a collection may be reading it
 }
 
@@ -8152,6 +8163,7 @@ void spacebound_monitor_wait(void *obj, long long millis, int nanos) {
     monitor_waiter_t waiter = {.notified = 0, .next = NULL};
     pthread_cond_init(&waiter.cond, NULL);
 
+    atomic_store(&self->waits, timed ? WAITS_WITH_LIMIT : WAITS);
     sb_gc_enter_safe();
     pthread_mutex_lock(&self->sleep_mu);
     self->waiting_monitor = n;
@@ -8182,7 +8194,9 @@ void spacebound_monitor_wait(void *obj, long long millis, int nanos) {
             }
         }
     }
+    atomic_store(&self->waits, WAITS_FOR_MONITOR);
     monitor_acquire(n, self, depth);
+    atomic_store(&self->waits, RUNS);
     pthread_mutex_unlock(&n->mu);
 
     pthread_mutex_lock(&self->sleep_mu);
@@ -10488,12 +10502,18 @@ void spacebound_atomic_init_zero(void *obj) {
     (void)obj;
 }
 
+void *spacebound_atomic_ref_get(void *obj);
+
 static void *atomic_to_string(void *obj, spacebound_class_t *cls) {
     if (cls == &spacebound_AtomicBoolean_class) {
         return spacebound_string_valueof_bool(spacebound_atomic_int_get(obj));
     }
     if (cls == &spacebound_AtomicInteger_class) {
         return spacebound_string_valueof_int(spacebound_atomic_int_get(obj));
+    }
+    if (cls == &spacebound_AtomicReference_class) {
+        void *value = spacebound_atomic_ref_get(obj);
+        return value ? spacebound_default_tostring(value) : string_of("null");
     }
     return NULL;
 }
@@ -18843,6 +18863,7 @@ void spacebound_thread_sleep(long long millis) {
     spacebound_thread_obj_t *self = spacebound_thread_self();
     struct timespec deadline = deadline_after(millis, 0);
     int interrupted;
+    atomic_store(&self->waits, WAITS_WITH_LIMIT);
     sb_gc_enter_safe();
     pthread_mutex_lock(&self->sleep_mu);
     // An already-interrupted thread throws without sleeping, and the
@@ -18854,9 +18875,100 @@ void spacebound_thread_sleep(long long millis) {
     }
     pthread_mutex_unlock(&self->sleep_mu);
     sb_gc_leave_safe();
+    atomic_store(&self->waits, RUNS);
     if (interrupted) {
         spacebound_throw_builtin("java/lang/InterruptedException", NULL);
     }
+}
+
+// The name of a Thread.State.
+void *spacebound_thread_state(void *thread) {
+    spacebound_thread_obj_t *t = thread;
+    if (!t->started && t != &spacebound_main_thread) {
+        return string_of("NEW");
+    }
+    pthread_mutex_lock(&t->sleep_mu);
+    int finished = t->finished;
+    pthread_mutex_unlock(&t->sleep_mu);
+    if (finished) {
+        return string_of("TERMINATED");
+    }
+    switch (atomic_load(&t->waits)) {
+        case WAITS: return string_of("WAITING");
+        case WAITS_WITH_LIMIT: return string_of("TIMED_WAITING");
+        case WAITS_FOR_MONITOR: return string_of("BLOCKED");
+        default: return string_of("RUNNABLE");
+    }
+}
+
+// CompletableFuture asks these about the common ForkJoinPool; there is none.
+int spacebound_no_pool_parallelism(void) {
+    return 0;
+}
+
+void *spacebound_no_pool(void) {
+    return NULL;
+}
+
+void spacebound_no_pool_help(void *executor, void *blocker) {
+    (void)executor;
+    (void)blocker;
+}
+
+// ForkJoinPool.managedBlock on a thread outside a pool.
+void spacebound_managed_block(void *blocker, int releasable_slot, int block_slot) {
+    spacebound_class_t *cls = *(spacebound_class_t **)blocker;
+    if (!cls->vtable || releasable_slot < 0 || block_slot < 0 || releasable_slot >= cls->vtable_len
+        || block_slot >= cls->vtable_len) {
+        spacebound_trap_abstract();
+        return;
+    }
+    int (*is_releasable)(void *) = (int (*)(void *))cls->vtable[releasable_slot];
+    int (*block)(void *) = (int (*)(void *))cls->vtable[block_slot];
+    while (!is_releasable(blocker) && !spacebound_pending && !block(blocker) && !spacebound_pending) {
+    }
+}
+
+// VarHandle: the place of a field in its object, or of element 0 in an
+// array. `kind` is I, P or R for int, long and reference fields, and the
+// letter after it for elements of an array.
+typedef struct {
+    spacebound_class_t *cls;
+    long long offset;
+    int kind;
+} var_handle_t;
+
+static spacebound_class_t var_handle_class = {
+    CLASS_HEADER, "java/lang/invoke/VarHandle", &spacebound_Object_class, NULL, 0};
+static spacebound_class_t method_lookup_class = {
+    CLASS_HEADER, "java/lang/invoke/MethodHandles$Lookup", &spacebound_Object_class, NULL, 0};
+
+void *spacebound_var_handle_new(int kind, long long offset) {
+    var_handle_t *handle = spacebound_alloc(sizeof(var_handle_t));
+    handle->cls = &var_handle_class;
+    handle->offset = offset;
+    handle->kind = kind;
+    return handle;
+}
+
+long long spacebound_var_handle_offset(void *object, int kind) {
+    var_handle_t *handle = object;
+    if (!handle) {
+        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
+        return 0;
+    }
+    if (handle->kind != kind) {
+        fprintf(stderr, "spacebound: a VarHandle is used with a type other than its own\n");
+        abort();
+    }
+    return handle->offset;
+}
+
+// Only says where fields are looked up, and every field is found here.
+void *spacebound_method_lookup(void) {
+    void **lookup = spacebound_alloc(sizeof(void *));
+    *lookup = &method_lookup_class;
+    return lookup;
 }
 
 int spacebound_character_digit(int ch, int radix);
