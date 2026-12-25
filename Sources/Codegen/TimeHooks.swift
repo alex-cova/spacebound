@@ -101,13 +101,12 @@ func isUnimplementedTimeCall(owner: String, name: String) -> Bool {
 }
 
 /// `AccessController.doPrivileged(action)` without a security manager is
-/// `action.run()`.
-/// The interface of the action, if the call is one.
+/// `action.run()`: the interface of the action. The JDK wraps what an action of
+/// the second kind throws, and these classes only unwrap it.
 func privilegedAction(caller: String, owner: String, name: String, descriptor: String) -> String? {
     guard owner == "java/security/AccessController", name == "doPrivileged" else { return nil }
     switch descriptor {
     case "(Ljava/security/PrivilegedAction;)Ljava/lang/Object;": return "java/security/PrivilegedAction"
-    // Its exceptions pass as they are. These classes only unwrap them.
     case "(L\(privilegedExceptionAction);)Ljava/lang/Object;" where runsPrivilegedActions(caller):
         return privilegedExceptionAction
     default: return nil
@@ -146,7 +145,14 @@ extension MethodEmitter {
         syncLine(at: offset)
         if let check = made.check {
             declares.insert("declare void @\(check)(ptr)")
-            emit("  call void @\(check)(ptr \(popped[0]))")
+            var checked = popped[0]
+            if !made.checkedFields.isEmpty { checked = popped[popped.count - 1] }
+            for (owner, field) in made.checkedFields {
+                let address = try fieldAddress(field, of: owner, in: checked, offset: offset)
+                checked = fresh("%mf")
+                emit("  \(checked) = load ptr, ptr \(address)")
+            }
+            emit("  call void @\(check)(ptr \(checked))")
             emitPendingCheck(at: offset)
         }
         var arguments: [String] = []

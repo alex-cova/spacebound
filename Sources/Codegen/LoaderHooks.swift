@@ -20,6 +20,7 @@ func loaderFunction(owner: String, name: String, descriptor: String) -> String? 
         return "spacebound_loader_app"
     case (classLoader, "getPlatformClassLoader"), (classLoader, "getBuiltinPlatformClassLoader"):
         return "spacebound_loader_platform"
+    case ("jdk/internal/loader/ClassLoaders", "platformClassLoader"): return "spacebound_loader_platform"
     case (bootLoader, "findResource") where descriptor == "(Ljava/lang/String;)Ljava/net/URL;":
         return "spacebound_loader_resource_url"
     case ("java/lang/Thread", "setContextClassLoader"): return "spacebound_thread_set_context_class_loader"
@@ -36,14 +37,6 @@ func loaderFunction(owner: String, name: String, descriptor: String) -> String? 
     case ("java/lang/module/ModuleReference", "descriptor"): return "spacebound_module_descriptor"
     case ("java/lang/module/ModuleDescriptor", "name"), ("java/lang/module/ResolvedModule", "name"):
         return "spacebound_module_part_name"
-    // The class of the service stands in for the loader.
-    case ("java/util/ServiceLoader", "load"):
-        switch descriptor {
-        case "(Ljava/lang/Class;)Ljava/util/ServiceLoader;": return "spacebound_service_loader"
-        case "(Ljava/lang/Class;Ljava/lang/ClassLoader;)Ljava/util/ServiceLoader;":
-            return "spacebound_service_loader_with"
-        default: return nil
-        }
     case ("java/lang/Class", "getDeclaringClass"): return "spacebound_class_declaring_class"
     case ("java/lang/Class", "getDeclaredClasses"): return "spacebound_class_member_classes"
     case ("java/lang/Class", "getEnclosingClass"): return "spacebound_class_enclosing_class"
@@ -88,6 +81,7 @@ func loaderAnswer(owner: String, name: String) -> Int? {
     // A loader without a lock for each name locks itself.
     case (classLoader, "registerAsParallelCapable"): return 1
     case ("java/lang/ClassLoader$ParallelLoaders", "isRegistered"): return 0
+    case (bootLoader, "hasClassPath"): return 0
     // Nothing looks up native code through a loader.
     case ("jdk/internal/loader/NativeLibraries", "newInstance"): return 0
     // Timers of class loading. Their methods are hooks; see `ignoresReceiver`.
@@ -129,10 +123,9 @@ func isNameOnlyClass(_ name: String) -> Bool {
         || name.hasPrefix("java/util/jar/") || name.hasPrefix("java/lang/module/")
         || name.hasPrefix("org/w3c/dom/") || name.hasPrefix("javax/xml/parsers/")
         || name.hasPrefix("javax/naming/") && !name.hasSuffix("Exception")
-        || ["java/lang/ModuleLayer", "java/net/JarURLConnection", 
-            "java/lang/invoke/MethodHandle", "java/lang/invoke/MethodType", "java/util/ServiceLoader",
-            "java/lang/Package", "sun/misc/Unsafe", "java/io/ObjectInputStream", "java/io/ObjectOutputStream",
-            "java/io/ObjectStreamClass"].contains(name)
+        || ["java/lang/ModuleLayer", "java/net/JarURLConnection",
+            "java/lang/invoke/MethodHandle", "java/lang/invoke/MethodType", "java/lang/Package", "sun/misc/Unsafe",
+            "java/io/ObjectInputStream", "java/io/ObjectOutputStream", "java/io/ObjectStreamClass"].contains(name)
 }
 
 /// Parts of class loading that need class files, packages or a security
@@ -165,6 +158,23 @@ func isUnimplementedLoaderClass(caller: String, name: String) -> Bool {
         ].contains(name)
     default: return false
     }
+}
+
+/// The JDK's own `ServiceLoader` reads the files of the inputs that name the
+/// providers of a service. Its other half looks in modules, and the program
+/// is in none.
+func isModuleProviderCall(owner: String, name: String) -> Bool {
+    owner == moduleProviderIterator && name == "iteratorFor" || owner == serviceLoader && name == "loadProvider"
+        || owner == "java/util/ServiceLoader$LayerLookupIterator" || owner == moduleOwner && name == "getDescriptor"
+}
+
+func isUnimplementedServiceClass(caller: String, name: String) -> Bool {
+    guard caller.hasPrefix(serviceLoader) else { return false }
+    // Without a security manager, the code calls its actions directly. The
+    // platform loader has no class path.
+    return ["java/util/ServiceLoader$LayerLookupIterator", bootLoader].contains(name)
+        || name == "java/security/AccessController" && caller != serviceLoader
+        || name.hasPrefix("jdk/internal/module/ServicesCatalog")
 }
 
 extension ModuleGen {

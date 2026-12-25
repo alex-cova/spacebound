@@ -94,6 +94,8 @@ func isStreamNoOp(owner: String, name: String) -> Bool {
     case ("java/io/FileInputStream", "initIDs"), ("java/io/FileOutputStream", "initIDs"),
         ("java/io/FileDescriptor", "initIDs"),
         ("java/util/zip/ZipUtils", "loadLibrary"),
+        // Asks whether the caller's module names the service.
+        (serviceLoader, "checkCaller"),
         ("java/io/FileCleanable", "register"), ("java/io/FileCleanable", "unregister"),
         ("jdk/internal/misc/Blocker", "end"), (classLoader, "registerNatives"),
         ("java/lang/ThreadLocal", "dumpStackIfVirtualThread"):

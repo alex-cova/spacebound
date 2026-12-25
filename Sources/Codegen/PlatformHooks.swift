@@ -169,6 +169,7 @@ func isUnimplementedCall(caller: String, owner: String, name: String, descriptor
     // Every proxy has the same class.
     case ("java/lang/reflect/Proxy", "getProxyClass"): return true
     case _ where isUnimplementedTimeCall(owner: owner, name: name): return true
+    case _ where isModuleProviderCall(owner: owner, name: name): return true
     case _ where isWorkerWithPermissions(owner: owner, name: name): return true
     case ("java/lang/invoke/MethodHandles$Lookup", "defineClass"): return true
     // The runtime has only `System.out` and `System.err`.
@@ -201,6 +202,7 @@ func isUnimplementedClass(caller: String, name: String) -> Bool {
     if isUnimplementedFileSystemClass(caller: caller, name: name)
         || isUnimplementedTimeClass(caller: caller, name: name)
         || isUnimplementedLoaderClass(caller: caller, name: name)
+        || isUnimplementedServiceClass(caller: caller, name: name)
         || isUnimplementedPoolClass(caller: caller, name: name)
         || isUnimplementedNumberFormatClass(caller: caller, name: name)
         || isUnimplementedNetworkClass(caller: caller, name: name)

@@ -349,10 +349,11 @@ private func buildExecutable(
             }
         }
     }
+    lazy var serviceProviders = inputServiceProviders(request.inputs)
     var reachability = computeProgramReachability(
         entries: entries, classes: &workingClasses,
         skipBody: skipReflectBody, loadClass: loadClass,
-        keepsNamedConstructors: request.reflection == .app)
+        keepsNamedConstructors: request.reflection == .app, findServiceProviders: { serviceProviders })
     if let javaHomeForShells {
         // Lazy jar ingest materializes reachable classes during
         // reachability, after the first shell expansion above. Expand again
@@ -380,7 +381,7 @@ private func buildExecutable(
             reachability = computeProgramReachability(
                 entries: entries, classes: &workingClasses,
                 skipBody: skipReflectBody, loadClass: loadClass,
-                keepsNamedConstructors: request.reflection == .app)
+                keepsNamedConstructors: request.reflection == .app, findServiceProviders: { serviceProviders })
         }
         syncUniverseAfterReachability(universe: &universe, classes: workingClasses)
     }
@@ -421,7 +422,7 @@ private func buildExecutable(
         let extra = computeProgramReachability(
             entries: extraEntries, classes: &workingClasses,
             skipBody: skipReflectBody, loadClass: loadClass,
-                keepsNamedConstructors: request.reflection == .app)
+                keepsNamedConstructors: request.reflection == .app, findServiceProviders: { serviceProviders })
         reachability.methods.formUnion(extra.methods)
         reachability.classes.formUnion(extra.classes)
         reachability.externalClasses.formUnion(extra.externalClasses)
@@ -431,6 +432,7 @@ private func buildExecutable(
         reachability.makesProxies = reachability.makesProxies || extra.makesProxies
     }
     reflectedClasses.formUnion(reachability.namedClasses.union(reachability.setterClasses))
+    reflectedClasses.formUnion(reachability.serviceProviders)
     reflectedClasses.formUnion(reachability.proxiedPlatformInterfaces)
     reflectedClasses.formUnion(reachability.copiedThrowables)
     syncUniverseAfterReachability(universe: &universe, classes: workingClasses)
@@ -1109,6 +1111,25 @@ private func inputResources(_ inputs: [String]) throws -> [Resource] {
         roots.insert(root)
         return try ClassSource.resources(path: path, root: root)
     }
+}
+
+/// The classes that files of the inputs name for each service, as `ServiceLoader`
+/// reads them.
+private func inputServiceProviders(_ inputs: [String]) -> [String: [String]] {
+    let directory = "META-INF/services/"
+    var result: [String: [String]] = [:]
+    for input in inputs {
+        // Their classes were read before, so the files can be too.
+        for resource in (try? ClassSource.resources(path: input, root: "", directory: directory)) ?? [] {
+            guard let data = resource.data else { continue }
+            let service = resource.name.dropFirst(directory.count).replacingOccurrences(of: ".", with: "/")
+            let names = String(decoding: data, as: UTF8.self).split(whereSeparator: \.isNewline).map {
+                $0.prefix { $0 != "#" }.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ".", with: "/")
+            }
+            result[service, default: []] += names.filter { !$0.isEmpty }
+        }
+    }
+    return result
 }
 
 /// The files of the inputs, for a program that looks for them.
