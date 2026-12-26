@@ -9,6 +9,16 @@ public struct BasicBlock: Sendable {
     public let end: Int
     /// Offsets of the first instruction of each successor block.
     public let successors: [Int]
+    /// Whether control can pass the last instruction of the method.
+    public let fallsOffTheEnd: Bool
+
+    public init(id: Int, start: Int, end: Int, successors: [Int], fallsOffTheEnd: Bool = false) {
+        self.id = id
+        self.start = start
+        self.end = end
+        self.successors = successors
+        self.fallsOffTheEnd = fallsOffTheEnd
+    }
 }
 
 /// Split decoded instructions into basic blocks. Branch targets and handler
@@ -51,10 +61,11 @@ public func buildBasicBlocks(
         guard !current.isEmpty else { return }
         let last = current[current.count - 1]
         let end = last.offset + last.length
-        var successors: [Int] = successors(of: last)
-        // A fallthrough past the final instruction ends the method.
-        successors = successors.filter { indexByOffset[$0] != nil }
-        blocks.append(BasicBlock(id: blocks.count, start: currentStart, end: end, successors: successors))
+        let targets = successors(of: last)
+        let successors = targets.filter { indexByOffset[$0] != nil }
+        blocks.append(BasicBlock(
+            id: blocks.count, start: currentStart, end: end, successors: successors,
+            fallsOffTheEnd: successors.count < targets.count))
         current = []
     }
     for insn in instructions {

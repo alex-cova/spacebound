@@ -48,6 +48,17 @@ struct HierarchyTests {
         }
     }
 
+    @Test("A class whose superclass is not loaded can extend anything")
+    func unloadedSuperclass() {
+        let known = hierarchyFixture().classes
+        let lost = Asm().build(thisClass: "Lost", superClass: "Middle", methods: [])
+        let hierarchy = ClassHierarchy(classes: known.merging(["Lost": lost]) { a, _ in a })
+        #expect(hierarchy.isAssignable(from: .object("Derived"), to: .object("Base")))
+        #expect(hierarchy.isAssignable(from: .object("Lost"), to: .object("Base")))
+        #expect(!hierarchy.isAssignable(from: .object("Base"), to: .object("Derived")))
+        #expect(!hierarchy.isAssignable(from: .object("Base"), to: .object("Lost")))
+    }
+
     @Test("Inherited methods resolve through the superclass")
     func inherited() {
         let hierarchy = hierarchyFixture()
@@ -192,8 +203,11 @@ struct HierarchyTests {
         var partial = classes
         partial.removeValue(forKey: "java/util/ImmutableCollections$AbstractImmutableList")
         let broken = ClassHierarchy(classes: partial)
-        #expect(!broken.isAssignable(
+        // Without the class between them, nothing shows that a `ListN` is not a `List`.
+        #expect(broken.isAssignable(
             from: .object("java/util/ImmutableCollections$ListN"), to: .object("java/util/List")))
+        #expect(!broken.isAssignable(
+            from: .object("java/util/Collection"), to: .object("java/util/ImmutableCollections$ListN")))
     }
 }
 

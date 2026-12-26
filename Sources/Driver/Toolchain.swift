@@ -19,7 +19,8 @@ public enum Toolchain {
     /// methods exceptions inherit from Throwable. 11: System.out and System.err
     /// are objects. 12: classes that extend Thread, whose own fields start after
     /// the runtime's. 13: handlers of URLs are compiled classes.
-    public static let runtimeABIVersion = 13
+    /// 14: the class of boolean arrays is a symbol.
+    public static let runtimeABIVersion = 14
 }
 
 /// Complete toolchain description reported by `spacebound version` and

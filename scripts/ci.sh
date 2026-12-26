@@ -27,6 +27,7 @@ gate() { # script [jdk-home]
   ); then passed+=("$script"); else failed+=("$script"); fi
 }
 
+gate check-jvm.sh
 gate check-phase4.sh
 if [ -n "${SPACEBOUND_JDK27_HOME:-}" ]; then
   gate check-phase5.sh "$SPACEBOUND_JDK27_HOME"

@@ -15,3 +15,5 @@ fixtures/streams/build/
 
 fixtures/spring/build/
 fixtures/https/build/
+fixtures/jvm/build/
+fixtures/boot/target/

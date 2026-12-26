@@ -127,6 +127,13 @@ public struct ClassHierarchy: Sendable {
         return isAssignable(from: from, to: to)
     }
 
+    /// Whether a type may stand for a more precise one that a join lost: the
+    /// verifier does not read `StackMapTable`, and joins two types that have
+    /// no common class that is loaded to `Object`.
+    func isWidened(_ type: JvmType) -> Bool {
+        type == .object("java/lang/Object")
+    }
+
     public func isAssignable(from: JvmType, to: JvmType) -> Bool {
         if from == to { return true }
         switch (from, to) {
@@ -157,18 +164,17 @@ public struct ClassHierarchy: Sendable {
     func isClassAssignable(from: String, to: String) -> Bool {
         if from == to { return true }
         if to == "java/lang/Object" { return true }
-        // Through the superclass chain, possibly crossing into an
-        // external class by name.
-        if superclassChain(of: from).contains(to) { return true }
-        // Interfaces, over loaded classes only.
-        if allInterfaces(of: from).contains(to) { return true }
-        // Unknown hierarchy (unloaded classes on either side): assume
-        // assignable. javac already checked the source; this verifier must
-        // not reject what it cannot disprove, and codegen treats all
-        // reference types uniformly (opaque pointers with explicit
-        // conversions), so leniency cannot miscompile.
-        if !isLoaded(from) || !isLoaded(to) { return true }
-        return false
+        let ancestors = [from] + orderedInterfaces(of: from)
+        if ancestors.contains(to) { return true }
+        // An unloaded class may have any superclass, and so may a loaded one
+        // that extends it: assume assignable. javac already checked the
+        // source; this verifier must not reject what it cannot disprove, and
+        // codegen treats all reference types uniformly (opaque pointers with
+        // explicit conversions), so leniency cannot miscompile.
+        if !isLoaded(to) { return true }
+        // An interface that is not loaded cannot make a class extend another.
+        let unknown = isInterface(to) ? ancestors : superclassChain(of: from)
+        return unknown.contains { $0 != "java/lang/Object" && !isLoaded($0) }
     }
 
     public func method(
