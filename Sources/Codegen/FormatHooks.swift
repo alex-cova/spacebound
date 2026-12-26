@@ -15,7 +15,7 @@ func isStringFormat(owner: String, name: String) -> Bool {
 /// runtime.
 func isUnimplementedFormat(name: String, descriptor: String) -> Bool {
     switch name {
-    case "printDateTime", "getDecimalFormatSymbols": return true
+    case "getDecimalFormatSymbols": return true
     default: return false
     }
 }
