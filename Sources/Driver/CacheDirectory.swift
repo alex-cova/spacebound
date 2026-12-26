@@ -41,7 +41,7 @@ public func cacheDirectory(explicit: String?, disabled: Bool) -> String? {
 public func cleanCache(_ dir: String) throws -> Bool {
     let files = FileManager.default
     var found = false
-    for name in ["objects", "links", "builds"] where files.fileExists(atPath: dir + "/" + name) {
+    for name in ["objects", "links", "builds", "module-index"] where files.fileExists(atPath: dir + "/" + name) {
         try files.removeItem(atPath: dir + "/" + name)
         found = true
     }

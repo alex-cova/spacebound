@@ -30,7 +30,7 @@ struct BuildRecord: Codable {
     }
 
     /// The stats for a build that found everything up to date.
-    func repeatedStats(seconds: Double) throws -> Data {
+    func repeatedStats(seconds: Double, toolchainSeconds: Double = 0, fingerprintSeconds: Double = 0) throws -> Data {
         guard var stats = try JSONSerialization.jsonObject(with: stats) as? [String: Any],
             var cache = stats["cache"] as? [String: Any], let phases = stats["seconds"] as? [String: Any]
         else { throw BuildError.io("cannot read the stats of the last build") }
@@ -38,9 +38,18 @@ struct BuildRecord: Codable {
         cache["misses"] = 0
         stats["cache"] = cache
         stats["clang_invocations"] = 0
+        stats["methods_analyzed"] = 0
+        stats["codegen_modules_attempted"] = 0
+        stats["ir_bytes_generated"] = 0
+        stats["ir_cache_hits"] = 0
+        stats["metadata_modules"] = 0
+        stats["reachability_outer_passes"] = 0
         stats["link_skipped"] = true
         stats["up_to_date"] = true
         var times = phases.mapValues { _ in 0.0 }
+        times["toolchain"] = toolchainSeconds
+        times["fingerprint_before"] = fingerprintSeconds
+        times["fingerprint_after"] = 0.0
         times["total"] = seconds
         stats["seconds"] = times
         return try JSONSerialization.data(withJSONObject: stats, options: [.prettyPrinted, .sortedKeys])

@@ -90,7 +90,20 @@ public enum ClassSource {
     /// With `directory`, only the files below it, and with `suffixes`, only
     /// those whose names end in one of them.
     public static func resources(
-        path: String, root: String, directory: String = "", suffixes: [String] = [""]
+        path: String, root: String, directory: String = "", suffixes: [String] = [""],
+        includeClassBytes: Set<String>? = nil
+    ) throws -> [Resource] {
+        try resources(
+            path: path, root: root, directory: directory, suffixes: suffixes,
+            includeClassBytes: includeClassBytes, reader: nil)
+    }
+
+    // A missing class payload is intentional when the caller supplies the
+    // reachable binary names. Its resource name is still returned, so the
+    // image can distinguish an omitted class from a nonexistent file.
+    static func resources(
+        path: String, root: String, directory: String, suffixes: [String],
+        includeClassBytes: Set<String>?, reader: JarReader?
     ) throws -> [Resource] {
         func isIncluded(_ name: String) -> Bool {
             name.hasPrefix(directory) && suffixes.contains { name.hasSuffix($0) }
@@ -108,16 +121,25 @@ public enum ClassSource {
                 _ = FileManager.default.fileExists(atPath: file.path, isDirectory: &isDirectory)
                 return Resource(
                     root: root, name: name,
-                    data: isDirectory.boolValue ? nil : try Data(contentsOf: file))
+                    data: isDirectory.boolValue || omitClassBytes(name, including: includeClassBytes)
+                        ? nil : try Data(contentsOf: file))
             }
         }
         guard path.hasSuffix(".jar") || path.hasSuffix(".zip") else { return [] }
+        let archive = try reader?.cachedArchive(path: path, nested: []) ?? Archive(url: url, accessMode: .read)
         return try resources(
-            in: try Archive(url: url, accessMode: .read), root: root, isIncluded: isIncluded, depth: 0)
+            in: archive, root: root, isIncluded: isIncluded, depth: 0,
+            path: path, nestedPath: [], includeClassBytes: includeClassBytes, reader: reader)
+    }
+
+    private static func omitClassBytes(_ name: String, including classes: Set<String>?) -> Bool {
+        guard let classes, name.hasSuffix(".class") else { return false }
+        return !classes.contains(String(name.dropLast(6)))
     }
 
     private static func resources(
-        in archive: Archive, root: String, isIncluded: (String) -> Bool, depth: Int
+        in archive: Archive, root: String, isIncluded: (String) -> Bool, depth: Int,
+        path: String, nestedPath: [String], includeClassBytes: Set<String>?, reader: JarReader?
     ) throws -> [Resource] {
         var out: [Resource] = []
         var nested: [Resource] = []
@@ -131,16 +153,30 @@ public enum ClassSource {
             let isInClasses = entry.path.hasPrefix(classes)
             let name = isInClasses ? String(entry.path.dropFirst(classes.count)) : entry.path
             let isArchive = depth < 8 && (entry.path.hasSuffix(".jar") || entry.path.hasSuffix(".zip"))
-            guard isArchive || isIncluded(name) else { continue }
-            var data = Data()
-            _ = try archive.extract(entry, skipCRC32: false, consumer: { data.append($0) })
-            if isIncluded(name) {
+            let included = isIncluded(name)
+            guard isArchive || included else { continue }
+            let omitted = omitClassBytes(name, including: includeClassBytes)
+            let nextNested = nestedPath + [entry.path]
+            let cached = isArchive ? reader?.cachedArchive(path: path, nested: nextNested) : nil
+            var data: Data? = nil
+            // In a filtered scan (e.g. META-INF/services), reuse an already
+            // open nested archive without decompressing the container again.
+            if included && !omitted || isArchive && cached == nil {
+                var extracted = Data()
+                _ = try archive.extract(entry, skipCRC32: false, consumer: { extracted.append($0) })
+                data = extracted
+            }
+            if included {
                 out.append(Resource(root: isInClasses ? "\(root)/BOOT-INF/classes" : root, name: name, data: data))
             }
             if isArchive {
+                let inner: Archive
+                if let cached { inner = cached }
+                else if let data { inner = try Archive(data: data, accessMode: .read) }
+                else { throw ClassSourceError.unsupported(entry.path) }
                 nested += try resources(
-                    in: try Archive(data: data, accessMode: .read), root: "\(root)/\(entry.path)",
-                    isIncluded: isIncluded, depth: depth + 1)
+                    in: inner, root: "\(root)/\(entry.path)", isIncluded: isIncluded, depth: depth + 1,
+                    path: path, nestedPath: nextNested, includeClassBytes: includeClassBytes, reader: reader)
             }
         }
         return out + nested

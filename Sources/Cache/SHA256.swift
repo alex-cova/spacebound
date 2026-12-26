@@ -1,3 +1,7 @@
+#if canImport(CryptoKit)
+import CryptoKit
+#endif
+
 /// Minimal SHA-256 (FIPS 180-4) for cache keys. A small self-contained
 /// implementation keeps the cache working on every Swift platform without
 /// new package dependencies.
@@ -58,6 +62,38 @@ public enum SHA256 {
     }
 
     /// Incremental SHA-256 for large payloads without holding the full message.
+    #if canImport(CryptoKit)
+    /// Use the platform implementation on Apple platforms. The fallback is
+    /// kept for other Swift hosts; both produce exactly the same wire digest.
+    public struct Digest: @unchecked Sendable {
+        // CryptoKit exposes this as a value-type incremental hasher. Each
+        // Digest owns its own value; mutating operations require exclusivity.
+        private var hasher = CryptoKit.SHA256()
+
+        public init() {}
+
+        public mutating func update(_ bytes: [UInt8]) {
+            bytes.withUnsafeBytes { update($0) }
+        }
+
+        public mutating func update(_ string: String) {
+            var string = string
+            string.withUTF8 { update(UnsafeRawBufferPointer($0)) }
+        }
+
+        public mutating func update(_ bytes: UnsafeRawBufferPointer) {
+            hasher.update(bufferPointer: bytes)
+        }
+
+        public func finalize() -> String {
+            let snapshot = hasher
+            return snapshot.finalize().map { byte in
+                let text = String(byte, radix: 16)
+                return text.count == 1 ? "0" + text : text
+            }.joined()
+        }
+    }
+    #else
     public struct Digest: Sendable {
         private var state: [UInt32]
         private var buffer: [UInt8] = []
@@ -118,6 +154,8 @@ public enum SHA256 {
         }
     }
 
+    #endif
+
     /// Hex digest of the input bytes.
     public static func hex(_ bytes: [UInt8]) -> String {
         var digest = Digest()
@@ -127,6 +165,8 @@ public enum SHA256 {
 
     /// Hex digest of a UTF-8 string.
     public static func hex(_ string: String) -> String {
-        hex(Array(string.utf8))
+        var digest = Digest()
+        digest.update(string)
+        return digest.finalize()
     }
 }

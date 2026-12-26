@@ -92,7 +92,7 @@ spacebound build [options] <input.jar | classes-dir>...
 
 #### Build cache
 
-Builds keep their objects in `~/Library/Caches/spacebound`, or in `SPACEBOUND_CACHE_DIR` if that is set. All programs share it. After a change, Clang only runs for the classes whose generated code is new. If the inputs, options, compiler, Clang and JDK are those of the last build to the same `-o`, the build ends without reading a class. `--stats-json` then has `"up_to_date": true`.
+Builds keep their objects in `~/Library/Caches/spacebound`, or in `SPACEBOUND_CACHE_DIR` if that is set. All programs share it. After a change, Clang only runs for the classes whose generated code is new. If no class changed since some earlier build, only the resources or `-o`, the build does not generate code at all. If the inputs, options, compiler, Clang and JDK are those of the last build to the same `-o`, the build ends without reading a class. `--stats-json` then has `"up_to_date": true`.
 
 When a build finds more than 5 GB there, it removes the objects that were not used for the longest time. `spacebound clean` removes all of them.
 
@@ -203,6 +203,7 @@ Parity scripts compile each fixture with both `java` and Spacebound and diff std
 
 - [`docs/spring.md`](docs/spring.md) — a Spring dependency injection program that runs, how to build it, and the limits
 - [`docs/garbage-collection.md`](docs/garbage-collection.md) — how the collector works, its settings, and rules for runtime code
+- [`docs/compiler-performance.md`](docs/compiler-performance.md) — what the build caches, when it reuses it, and how to measure a change
 - [`docs/beta-subset-v10.md`](docs/beta-subset-v10.md) — frozen Beta contract (v10, 2026-12-24). Earlier versions, [v1](docs/beta-subset.md) through [v9](docs/beta-subset-v9.md), are kept as history; v10 carries their rows forward
 - [`docs/audit/beta/`](docs/audit/beta/) — Beta readiness audit and evidence
 

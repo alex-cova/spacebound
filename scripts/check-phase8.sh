@@ -56,6 +56,8 @@ assert s["cache"]["hits"] == 0, s["cache"]
 assert s["cache"]["misses"] == want, s["cache"]
 assert s["clang_invocations"] == want + 1, s["clang_invocations"]  # objects + link
 assert s["cache"]["dir"].endswith("cacheA"), s["cache"]
+assert s["methods_analyzed"] > 0
+assert s["seconds"]["total"] >= s["seconds"]["fingerprint_after"] >= 0
 print("ok cold (misses=%d)" % want)
 EOF
 
@@ -73,6 +75,7 @@ want = int(sys.argv[2])
 assert s["cache"]["hits"] == want, s["cache"]
 assert s["cache"]["misses"] == 0, s["cache"]
 assert s["clang_invocations"] == 1, s["clang_invocations"]  # link only
+assert s["ir_cache_hits"] == want - 2 and s["ir_bytes_generated"] == 0, s
 print("ok warm (hits=%d, link-only clang)" % want)
 EOF
 set +e
@@ -150,7 +153,7 @@ EOF
 plain plain '(hits, misses, clang) == (0, want, want + 1)'
 [ -d "$SPACEBOUND_CACHE_DIR/objects" ] || { echo "FAIL plain: no default cache"; fail=1; }
 # Nothing changed: the build stops before it reads a class.
-plain up-to-date '(hits, misses, clang) == (want, 0, 0) and s["up_to_date"]'
+plain up-to-date '(hits, misses, clang) == (want, 0, 0) and s["up_to_date"] and s["methods_analyzed"] == 0 and s["codegen_modules_attempted"] == 0'
 # Something else wrote to the output, so it is linked again.
 echo "not a program" >"$NATIVE_OUT/plain"
 plain overwritten '(hits, misses, clang) == (want, 0, 1) and "up_to_date" not in s'
@@ -158,6 +161,17 @@ plain overwritten '(hits, misses, clang) == (want, 0, 1) and "up_to_date" not in
 touch "$OUT/unused.txt"
 plain unrelated '(hits, misses, clang) == (want, 0, 0) and "up_to_date" not in s'
 rm "$OUT/unused.txt"
+# A changed class generates code again, and what stays the same comes from the
+# cache. Compile into a disposable directory, not the repository's Java sources.
+mkdir -p "$NATIVE_OUT/changed-src"
+sed 's/return a + b;/return a + b + 1;/' "$FIX/src/Alpha.java" >"$NATIVE_OUT/changed-src/Alpha.java"
+javac --release 17 -d "$OUT" "$NATIVE_OUT/changed-src/Alpha.java"
+java -cp "$OUT" Main >"$NATIVE_OUT/jvm.out"
+plain body-edit 's["ir_cache_hits"] == 0 and misses > 0 and hits > 0 and s["ir_bytes_generated"] > 0'
+javac --release 17 -d "$OUT" "$FIX/src/Alpha.java"
+java -cp "$OUT" Main >"$NATIVE_OUT/jvm.out"
+# With the old class back, no code is generated.
+plain edit-back '(hits, misses) == (want, 0) and s["ir_cache_hits"] == want - 2 and s["ir_bytes_generated"] == 0'
 "$SPACEBOUND" clean >"$NATIVE_OUT/clean3.log" 2>&1 || { echo "FAIL clean-default"; fail=1; }
 [ ! -e "$SPACEBOUND_CACHE_DIR" ] || { echo "FAIL clean-default: still there"; fail=1; }
 plain no-cache '(hits, misses, clang) == (0, want, want + 1)' --no-cache

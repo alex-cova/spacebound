@@ -5,13 +5,15 @@ import Foundation
 
 /// The names in the expressions of a program: those of its classes, and those
 /// in the files that Spring reads values and beans from.
-func expressionNames(inputs: [String], classes: [ClassFile]) -> ExpressionNames {
+func expressionNames(inputs: [String], classes: [ClassFile], catalog: LazyClassCatalog?) -> ExpressionNames {
     var names = ExpressionNames()
     for classFile in classes where !isPlatformClassName(classFile.thisClass) { names.add(classFile) }
     let suffixes = [".properties", ".yml", ".yaml", ".xml"]
     for input in inputs {
         // Their classes were read before, so the files can be too.
-        for resource in (try? ClassSource.resources(path: input, root: "", suffixes: suffixes)) ?? [] {
+        let resources = try? (catalog?.resources(path: input, root: "", suffixes: suffixes)
+            ?? ClassSource.resources(path: input, root: "", suffixes: suffixes))
+        for resource in resources ?? [] {
             guard let data = resource.data, data.range(of: Data("#{".utf8)) != nil else { continue }
             names.add(template: String(decoding: data, as: UTF8.self))
         }

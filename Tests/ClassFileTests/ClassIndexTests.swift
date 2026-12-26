@@ -5,6 +5,64 @@ import Testing
 
 @Suite("Class index")
 struct ClassIndexTests {
+    @Test("Resource inventory omits only the bytes of intentionally excluded classes")
+    func resourceBytes() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("resource-filter-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let input = root.appendingPathComponent("input")
+        try FileManager.default.createDirectory(at: input, withIntermediateDirectories: true)
+        try Data([1]).write(to: input.appendingPathComponent("Keep.class"))
+        try Data([2]).write(to: input.appendingPathComponent("Skip.class"))
+        try Data([3]).write(to: input.appendingPathComponent("application.properties"))
+        let resources = try ClassSource.resources(path: input.path, root: "app", includeClassBytes: ["Keep"])
+        #expect(resources.first { $0.name == "Keep.class" }?.data == Data([1]))
+        let omitted = try #require(resources.first { $0.name == "Skip.class" })
+        #expect(omitted.data == nil)
+        #expect(resources.first { $0.name == "application.properties" }?.data == Data([3]))
+        let unfiltered = try ClassSource.resources(path: input.path, root: "app")
+        #expect(unfiltered.first { $0.name == "Skip.class" }?.data == Data([2]))
+    }
+
+    @Test("Cached nested JARs preserve class and service resource lookup")
+    func nestedResourceBytes() throws {
+        let root = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("archive-filter-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let inner = root.appendingPathComponent("inner")
+        let entries = root.appendingPathComponent("entries/BOOT-INF/lib")
+        let services = inner.appendingPathComponent("META-INF/services")
+        try FileManager.default.createDirectory(at: services, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: entries, withIntermediateDirectories: true)
+        try Data([1]).write(to: inner.appendingPathComponent("Keep.class"))
+        try Data([2]).write(to: inner.appendingPathComponent("Skip.class"))
+        try Data("example.Provider\n".utf8).write(to: services.appendingPathComponent("example.Service"))
+        func zip(from: URL, to: URL) throws {
+            let process = Process()
+            process.executableURL = URL(fileURLWithPath: "/usr/bin/zip")
+            process.currentDirectoryURL = from
+            process.arguments = ["-q", "-r", to.path, "."]
+            try process.run()
+            process.waitUntilExit()
+            try #require(process.terminationStatus == 0)
+        }
+        try zip(from: inner, to: entries.appendingPathComponent("lib.jar"))
+        let outer = root.appendingPathComponent("app.jar")
+        try zip(from: root.appendingPathComponent("entries"), to: outer)
+        let index = try ClassSource.buildIndex(path: outer.path)
+        let reader = JarReader()
+        let keep = try #require(index.locations["Keep"])
+        #expect(try reader.read(keep) == Data([1]))
+        #expect(Set(index.neighbors(of: "Keep") ?? []) == ["Keep", "Skip"])
+        let found = try reader.resources(path: outer.path, root: "app", directory: "META-INF/services/")
+        #expect(found.first { $0.name == "META-INF/services/example.Service" }?.data == Data("example.Provider\n".utf8))
+        let named = try reader.resources(path: outer.path, root: "app", suffixes: [".Service", ".xml"])
+        #expect(named.compactMap { $0.data == nil ? nil : $0.name } == ["META-INF/services/example.Service"])
+        let filtered = try reader.resources(path: outer.path, root: "app", includeClassBytes: ["Keep"])
+        #expect(filtered.first { $0.name == "Keep.class" }?.data == Data([1]))
+        let omitted = try #require(filtered.first { $0.name == "Skip.class" })
+        #expect(omitted.data == nil)
+        #expect(filtered.first { $0.name == "BOOT-INF/lib/lib.jar" }?.data != nil)
+    }
+
     @Test("Lazy index matches eager load count for test.jar")
     func testJarIndexCount() throws {
         let root = URL(fileURLWithPath: #filePath)

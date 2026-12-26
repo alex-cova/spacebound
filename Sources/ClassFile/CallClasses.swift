@@ -1,3 +1,4 @@
+import Cache
 import Foundation
 
 /// The runtime implements many methods of the JDK itself, and calls to them
@@ -92,11 +93,18 @@ public enum CallClass {
             }
             try add(fieldPrefix + field.name, "()" + field.descriptor, loads: [], flags: 0, code: [], call: read)
         }
+        var digest = SHA256.Digest()
+        func hash(_ text: String) { Array("\(text.utf8.count):\(text)".utf8).withUnsafeBytes { digest.update($0) } }
+        for part in [name, String(target.accessFlags), pool.text] { hash(part) }
+        for method in result {
+            for part in [method.name, method.descriptor, String(method.accessFlags)] { hash(part) }
+            hash(String(describing: method.code?.code ?? []))
+        }
         return ClassFile(
             // The runtime uses the flags for the class of the JDK, if it has none.
             minorVersion: 0, majorVersion: 61, accessFlags: target.accessFlags & ~0x0600, thisClass: name,
             superClass: "java/lang/Object", interfaces: [], fields: [], methods: result, attributes: [],
-            pool: pool.build(), bootstrapMethods: [])
+            pool: pool.build(), bootstrapMethods: [], sourceDigest: digest.finalize())
     }
 
     private static func returnOpcode(of descriptor: String) -> UInt8 {
@@ -170,6 +178,9 @@ private struct PoolBuilder {
             return index
         }
     }
+
+    /// All entries, to tell two pools apart.
+    var text: String { String(describing: entries) }
 
     func build() -> ConstantPool { ConstantPool(entries: entries, utf8Bytes: bytes) }
 }
