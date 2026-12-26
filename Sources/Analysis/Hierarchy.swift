@@ -95,7 +95,7 @@ public struct ClassHierarchy: Sendable {
     }
 
     /// `allInterfaces`, in an order that is the same in every run.
-    func orderedInterfaces(of name: String) -> [String] {
+    public func orderedInterfaces(of name: String) -> [String] {
         var seen = Set<String>()
         var order: [String] = []
         var work = directInterfaces(of: name)

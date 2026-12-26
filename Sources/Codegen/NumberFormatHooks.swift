@@ -12,7 +12,7 @@ private let localeResources = "sun/util/locale/provider/LocaleResources"
 /// data of a locale, which the runtime has. The locale stands in for its
 /// resources; `madeObject` makes the providers.
 func numberFormatCallerFunction(caller: String, owner: String, name: String) -> String? {
-    guard [symbols, numberFormat, numberProvider].contains(caller) else { return nil }
+    guard [symbols, numberFormat, numberProvider, "java/util/Scanner"].contains(caller) else { return nil }
     switch (owner, name) {
     case (localeProvider, "getAdapter"): return "spacebound_no_adapter"
     case (localeProvider, "forJRE"), (localeProvider, "getResourceBundleBased"): return "spacebound_no_jre_adapter"

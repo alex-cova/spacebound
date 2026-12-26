@@ -128,6 +128,7 @@ extension MethodEmitter {
         case "(Ljava/lang/String;)V": function = "spacebound_string_new_copy"
         case "(Ljava/lang/StringBuilder;)V", "(Ljava/lang/StringBuffer;)V":
             function = "spacebound_string_new_from_builder"
+        case "([III)V": function = "spacebound_string_from_points"
         case "([B)V": function = "spacebound_string_decode"
         case "([BIII)V": function = "spacebound_string_from_latin1"
         case "([BII)V": function = "spacebound_string_decode_range"

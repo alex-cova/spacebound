@@ -669,30 +669,6 @@ int spacebound_character_numeric(int ch);
 unsigned spacebound_math_signum_f(unsigned bits);
 unsigned long long spacebound_math_copysign(unsigned long long a, unsigned long long b);
 unsigned long long spacebound_math_scalb(unsigned long long bits, int scale);
-// Sequential reference streams. Slot arguments are vtable indices.
-void *spacebound_stream_empty(void);
-void *spacebound_stream_of(void *element);
-void *spacebound_arrays_stream(void *array);
-void *spacebound_collection_stream(void *collection, int iterator_slot, int has_next_slot, int next_slot);
-void *spacebound_stream_filter(void *stream, void *predicate, int slot);
-void *spacebound_stream_map(void *stream, void *function, int slot);
-void *spacebound_stream_flat_map(void *stream, void *function, int slot);
-void *spacebound_stream_distinct(void *stream);
-void *spacebound_stream_sorted(void *stream, void *comparator, int slot);
-void *spacebound_stream_skip(void *stream, long long n);
-void spacebound_stream_for_each(void *stream, void *consumer, int slot);
-void *spacebound_stream_to_array(void *stream);
-int spacebound_stream_any_match(void *stream, void *predicate, int slot);
-int spacebound_stream_all_match(void *stream, void *predicate, int slot);
-void *spacebound_stream_find_first(void *stream);
-void *spacebound_stream_collect(void *stream, void *collector);
-void *spacebound_collector_container(
-    spacebound_class_t *cls, int64_t size, void (*init)(void *), int (*add)(void *, void *));
-void *spacebound_collector_joining(void *delimiter, int has_delimiter);
-void *spacebound_collector_to_collection(void *supplier, int get_slot, int add_slot);
-void *spacebound_collector_of(
-    void *supplier, int get_slot, void *accumulator, int accept_slot, void *combiner,
-    void *finisher, int apply_slot, int has_finisher, void *characteristics);
 void *spacebound_log_get_log(void *key);
 void *spacebound_class_to_string(void *token);
 void *spacebound_class_as_subclass(void *token, void *bound);

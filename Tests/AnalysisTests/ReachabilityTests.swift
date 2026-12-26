@@ -270,24 +270,4 @@ struct ReachabilityTests {
         #expect(result.methods.contains(
             MethodRef(className: "Base", name: "more", descriptor: "()V")))
     }
-
-    @Test("A stream operation keeps the callback it dispatches in the runtime")
-    func streamCallbackEdge() {
-        let apply = "(Ljava/lang/Object;)Ljava/lang/Object;"
-        let fn = Asm().build(
-            thisClass: "Fn", interfaces: ["java/util/function/Function"],
-            methods: [method("apply", apply)])
-        let body = MethodRef(className: "Fn", name: "apply", descriptor: apply)
-        let map = "(Ljava/util/function/Function;)Ljava/util/stream/Stream;"
-        #expect(reach([
-            "Main": mainCalling(
-                interface: "java/util/stream/Stream", "map", map, creating: "Fn"), "Fn": fn,
-        ]).methods.contains(body))
-        // skip() calls nothing back.
-        #expect(!reach([
-            "Main": mainCalling(
-                interface: "java/util/stream/Stream", "skip", "(J)Ljava/util/stream/Stream;",
-                creating: "Fn"), "Fn": fn,
-        ]).methods.contains(body))
-    }
 }

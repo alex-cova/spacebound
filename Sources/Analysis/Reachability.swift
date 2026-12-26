@@ -54,14 +54,6 @@ private struct VirtualSite: Hashable {
     let name: String
     let descriptor: String
     let isInterface: Bool
-    /// Matches only methods for which `isProgramSpliterator` holds.
-    var programOnly = false
-}
-
-/// A `spliterator()` that the JVM would read a collection's stream through,
-/// and that may disagree with `iterator()`. Those of the JDK agree.
-public func isProgramSpliterator(owner: String, name: String) -> Bool {
-    name == "spliterator" && !["java/", "jdk/", "sun/"].contains { owner.hasPrefix($0) }
 }
 
 /// Compute the transitive closure from `entry`. Unknown classes resolve to
@@ -583,6 +575,11 @@ public func computeReachability(
         if caller == "sun/security/x509/X500Name",
             result.classesOfJDK.insert(principalConstructor.className).inserted
         { noteCall(principalConstructor) }
+        for isStatic in [false, true] {
+            if let added = addedMethod(
+                caller: caller ?? "", owner: owner, name: name, descriptor: descriptor, isStatic: isStatic)
+            { noteCall(added) }
+        }
         let edges = runtimeHookEdges(caller: caller, owner: owner, name: name, descriptor: descriptor)
         for site in edges.sites where externalOwnerSites || hierarchy.isLoaded(site.receiverRoot) {
             recordSite(site)
@@ -731,6 +728,7 @@ public func computeReachability(
                     continue
                 }
                 if copiesStackTrace(caller: ref.className, name: target.name) { continue }
+                if isThreadProbe(caller: ref.className, owner: target.owner, name: target.name) { continue }
                 if ref.className == zoneProviders, target.owner == serviceLoader {
                     noteHookEdges(
                         caller: ref.className, owner: target.owner, name: target.name, descriptor: target.descriptor)
@@ -979,10 +977,12 @@ public func staticCallInitializes(_ className: String) -> Bool {
     !(className.hasPrefix("java/") || className.hasPrefix("jdk/") || className.hasPrefix("sun/"))
 }
 
-/// Wraps the elements of `Stream.toList()` in the JDK's unmodifiable list.
-public let streamListFactory = MethodRef(
-    className: "java/util/ImmutableCollections", name: "listFromTrustedArrayNullsAllowed",
-    descriptor: "([Ljava/lang/Object;)Ljava/util/List;")
+/// The method behind a call of `JavaUtilCollectionAccess`, with which other
+/// packages make unmodifiable lists of arrays that they no longer change.
+public func trustedListFactory(owner: String, name: String, descriptor: String) -> MethodRef? {
+    guard owner == "jdk/internal/access/JavaUtilCollectionAccess", name.hasPrefix("listFromTrustedArray") else { return nil }
+    return MethodRef(className: "java/util/ImmutableCollections", name: name, descriptor: descriptor)
+}
 
 /// Methods a runtime hook calls itself. The bytecode names only the hook,
 /// so the vtable dispatches and the direct calls behind it need edges here.
@@ -999,12 +999,6 @@ private struct HookEdges {
         sites.append(VirtualSite(
             receiverRoot: "java/lang/Object", name: name, descriptor: descriptor,
             isInterface: false))
-    }
-
-    mutating func container(_ className: String) {
-        calls.append(MethodRef(className: className, name: "<init>", descriptor: "()V"))
-        calls.append(MethodRef(
-            className: className, name: "add", descriptor: "(Ljava/lang/Object;)Z"))
     }
 }
 
@@ -1255,9 +1249,7 @@ private func runtimeHookEdges(caller: String?, owner: String, name: String, desc
     if owner.hasPrefix("java/"), descriptor.contains("Ljava/lang/CharSequence;") {
         edges.interface("java/lang/CharSequence", "toString", "()Ljava/lang/String;")
     }
-    if isProgramSpliterator(owner: owner, name: name) {
-        edges.interface("java/util/Spliterator", "tryAdvance", "(Ljava/util/function/Consumer;)Z")
-    }
+    if let factory = trustedListFactory(owner: owner, name: name, descriptor: descriptor) { edges.calls.append(factory) }
     if let caller, let made = madeObject(caller: caller, owner: owner, name: name) { edges.calls.append(made.method) }
     if let caller, let lookup = ResourceLookup(caller: caller, owner: owner, name: name) { edges.calls += lookup.calls }
     switch (owner, name) {
@@ -1286,11 +1278,6 @@ private func runtimeHookEdges(caller: String?, owner: String, name: String, desc
             edges.calls.append(MethodRef(
                 className: "java/util/Formatter", name: name, descriptor: descriptor))
         }
-    case ("java/lang/String", "join") where descriptor.contains("Ljava/lang/Iterable;"):
-        edges.interface("java/lang/Iterable", "iterator", "()Ljava/util/Iterator;")
-        edges.interface("java/util/Iterator", "hasNext", "()Z")
-        edges.interface("java/util/Iterator", "next", "()Ljava/lang/Object;")
-        edges.object("toString", "()Ljava/lang/String;")
     case ("java/lang/Class", "forName") where descriptor.contains("Ljava/lang/ClassLoader;"):
         edges.sites.append(VirtualSite(
             receiverRoot: "java/lang/ClassLoader", name: "loadClass",
@@ -1321,57 +1308,6 @@ private func runtimeHookEdges(caller: String?, owner: String, name: String, desc
     case ("java/util/Objects", "equals")
     where descriptor == "(Ljava/lang/Object;Ljava/lang/Object;)Z":
         edges.object("equals", "(Ljava/lang/Object;)Z")
-    case ("java/util/Collection", "stream"):
-        edges.interface("java/util/Collection", "iterator", "()Ljava/util/Iterator;")
-        edges.interface("java/util/Iterator", "hasNext", "()Z")
-        edges.interface("java/util/Iterator", "next", "()Ljava/lang/Object;")
-        edges.sites.append(VirtualSite(
-            receiverRoot: "java/util/Collection", name: "spliterator",
-            descriptor: "()Ljava/util/Spliterator;", isInterface: true, programOnly: true))
-    case ("java/util/stream/StreamSupport", "stream"):
-        edges.interface("java/util/Spliterator", "tryAdvance", "(Ljava/util/function/Consumer;)Z")
-    case ("java/util/stream/Stream", "toArray"):
-        edges.interface("java/util/function/IntFunction", "apply", "(I)Ljava/lang/Object;")
-    case ("java/util/stream/Stream", "mapToInt"):
-        edges.interface("java/util/function/ToIntFunction", "applyAsInt", "(Ljava/lang/Object;)I")
-    case ("java/util/stream/Stream", "onClose"):
-        edges.interface("java/lang/Runnable", "run", "()V")
-    case ("java/util/stream/Stream", "sorted") where descriptor.hasPrefix("()"):
-        edges.interface("java/lang/Comparable", "compareTo", "(Ljava/lang/Object;)I")
-    case ("java/util/stream/Stream", "filter"), ("java/util/stream/Stream", "anyMatch"),
-        ("java/util/stream/Stream", "allMatch"):
-        edges.interface("java/util/function/Predicate", "test", "(Ljava/lang/Object;)Z")
-    case ("java/util/stream/Stream", "map"), ("java/util/stream/Stream", "flatMap"):
-        edges.interface(
-            "java/util/function/Function", "apply", "(Ljava/lang/Object;)Ljava/lang/Object;")
-    case ("java/util/stream/Stream", "sorted"):
-        edges.interface(
-            "java/util/Comparator", "compare", "(Ljava/lang/Object;Ljava/lang/Object;)I")
-    case ("java/util/stream/Stream", "forEach"):
-        edges.interface("java/util/function/Consumer", "accept", "(Ljava/lang/Object;)V")
-    case ("java/util/stream/Stream", "distinct"):
-        edges.object("equals", "(Ljava/lang/Object;)Z")
-        edges.object("hashCode", "()I")
-    case ("java/util/stream/Stream", "toList"):
-        edges.calls.append(streamListFactory)
-    case ("java/util/stream/Collectors", "toList"):
-        edges.container("java/util/ArrayList")
-    case ("java/util/stream/Collectors", "toSet"):
-        edges.container("java/util/HashSet")
-    case ("java/util/stream/Collectors", "joining"):
-        edges.object("toString", "()Ljava/lang/String;")
-    case ("java/util/stream/Collectors", "collectingAndThen"):
-        edges.interface(
-            "java/util/function/Function", "apply", "(Ljava/lang/Object;)Ljava/lang/Object;")
-    case ("java/util/stream/Collectors", "toCollection"):
-        edges.interface("java/util/function/Supplier", "get", "()Ljava/lang/Object;")
-        edges.interface("java/util/Collection", "add", "(Ljava/lang/Object;)Z")
-    case ("java/util/stream/Collector", "of"):
-        edges.interface("java/util/function/Supplier", "get", "()Ljava/lang/Object;")
-        edges.interface(
-            "java/util/function/BiConsumer", "accept", "(Ljava/lang/Object;Ljava/lang/Object;)V")
-        edges.interface(
-            "java/util/function/Function", "apply", "(Ljava/lang/Object;)Ljava/lang/Object;")
     default:
         break
     }
@@ -1390,9 +1326,7 @@ private func checkSite(
         site.isInterface && hierarchy.isInterface(className) ? .interface : .virtual
     let resolved = hierarchy.method(
         in: className, name: site.name, descriptor: site.descriptor, kind: kind)
-    if case .found(let definingClass, let targetMethod) = resolved, targetMethod.code != nil,
-        !site.programOnly || isProgramSpliterator(owner: definingClass, name: site.name)
-    {
+    if case .found(let definingClass, let targetMethod) = resolved, targetMethod.code != nil {
         let ref = MethodRef(
             className: definingClass, name: site.name, descriptor: site.descriptor)
         if !result.methods.contains(ref) {

@@ -68,6 +68,9 @@ javac -Xlint:-options --release 8 -d "$FIX/build/java8" "$FIX"/java8/*.java
 CHECKS+=("Legacy Legacy $FIX/build/java8")
 javac --release 17 -d "$FIX/build/packages" $(find "$FIX/packages" -name '*.java')
 CHECKS+=("Packages shop.Packages $FIX/build/packages")
+# Methods that came after Java 17.
+javac --release 21 -d "$FIX/build/java21" "$FIX"/java21/*.java
+for main in EverydayMethods RandomNumbers TextSearch; do CHECKS+=("$main $main $FIX/build/java21"); done
 # Files next to the classes, in a directory and in a jar.
 javac --release 17 -d "$FIX/build/resources" "$FIX/src/Resources.java"
 cp -R "$FIX/resources/." "$FIX/build/resources"

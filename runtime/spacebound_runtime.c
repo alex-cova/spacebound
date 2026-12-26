@@ -109,15 +109,6 @@ static spacebound_class_t thread_group_class = {
     CLASS_HEADER, "java/lang/ThreadGroup", &spacebound_Object_class, NULL, 0};
 spacebound_class_t spacebound_StackWalker_class = {CLASS_HEADER, "java/lang/StackWalker", &spacebound_Object_class, NULL, 0};
 spacebound_class_t spacebound_Optional_class = {CLASS_HEADER, "java/util/Optional", &spacebound_Object_class, NULL, 0};
-spacebound_class_t spacebound_Stream_class = {CLASS_HEADER, "java/util/stream/Stream", &spacebound_Object_class, NULL, 0};
-static spacebound_class_t spacebound_IntStream_class = {
-    CLASS_HEADER, "java/util/stream/IntStream", &spacebound_Object_class, NULL, 0};
-// Iterator of a stream, and the consumer that takes elements from a
-// spliterator.
-static spacebound_class_t stream_iterator_class = {
-    CLASS_HEADER, "java/util/Spliterators$1Adapter", &spacebound_Object_class, NULL, 0};
-static spacebound_class_t stream_consumer_class = {
-    CLASS_HEADER, "java/util/stream/ReferencePipeline$Head", &spacebound_Object_class, NULL, 0};
 spacebound_class_t spacebound_Number_class = {CLASS_HEADER, "java/lang/Number", &spacebound_Object_class, NULL, 0};
 spacebound_class_t spacebound_Integer_class = {CLASS_HEADER, "java/lang/Integer", &spacebound_Number_class, NULL, 0};
 spacebound_class_t spacebound_Long_class = {CLASS_HEADER, "java/lang/Long", &spacebound_Number_class, NULL, 0};
@@ -137,6 +128,7 @@ extern int spacebound_slot_run;
 int spacebound_locale_equals(void *locale, void *other);
 int spacebound_locale_hash(void *locale);
 void *spacebound_pattern_text(void *pattern);
+void *spacebound_matcher_to_string(void *matcher);
 void *spacebound_builtin_append(void *recv, void *cs);
 spacebound_class_t spacebound_Locale_class = {CLASS_HEADER, "java/util/Locale", &spacebound_Object_class, NULL, 0};
 extern spacebound_class_t spacebound_Package_class;
@@ -182,10 +174,6 @@ spacebound_class_t spacebound_Locale_Category_class = {
 spacebound_class_t spacebound_Boolean_class = {CLASS_HEADER, "java/lang/Boolean", &spacebound_Object_class, NULL, 0};
 spacebound_class_t spacebound_Log_class = {
     CLASS_HEADER, "org/apache/commons/logging/Log", &spacebound_Object_class, NULL, 0};
-spacebound_class_t spacebound_Collector_class = {
-    CLASS_HEADER, "java/util/stream/Collector", &spacebound_Object_class, NULL, 0};
-spacebound_class_t spacebound_Collector_Characteristics_class = {
-    CLASS_HEADER, "java/util/stream/Collector$Characteristics", &spacebound_Enum_class, NULL, 0};
 // The superclass of the classes that `proxy_class_for` makes.
 spacebound_class_t spacebound_DynamicProxy_class = {
     CLASS_HEADER, "java/lang/reflect/Proxy", &spacebound_Object_class, NULL, 0};
@@ -329,6 +317,42 @@ static int is_proxy_class(spacebound_class_t *cls) {
 
 // Enums that a program with their class compiles instead. That is the class
 // its constants have, and the one to find by name.
+// The type checks that each thread did last. A program repeats few of them, and
+// each one compares the names of all supertypes.
+typedef struct {
+    const spacebound_class_t *cls;
+    const void *target; // A name that outlives the program's threads, or an array class.
+    uint32_t generation;
+    int32_t result;
+} type_check_t;
+
+#define TYPE_CHECKS 512
+
+static _Thread_local type_check_t type_checks[TYPE_CHECKS];
+static uint32_t type_generation = 1;
+
+// A new class or interface can change the answers.
+static void forget_type_checks(void) {
+    __atomic_add_fetch(&type_generation, 1, __ATOMIC_RELEASE);
+}
+
+// The answer if `known` tells that there is one, or the place for it.
+static inline type_check_t *type_check(const spacebound_class_t *cls, const void *target, int *known) {
+    uintptr_t mixed = ((uintptr_t)cls >> 4) * 31 + (uintptr_t)target;
+    type_check_t *check = &type_checks[(mixed ^ (mixed >> 9)) % TYPE_CHECKS];
+    uint32_t generation = __atomic_load_n(&type_generation, __ATOMIC_ACQUIRE);
+    *known = check->cls == cls && check->target == target && check->generation == generation;
+    if (!*known) {
+        // The answer that follows counts for this generation, even if another
+        // thread adds a class meanwhile.
+        check->cls = cls;
+        check->target = target;
+        check->generation = generation;
+        check->result = 0;
+    }
+    return check;
+}
+
 static int is_replaced_enum(const spacebound_class_t *cls) {
     return cls == &spacebound_TimeUnit_class || cls == &spacebound_ChronoUnit_class
         || cls == &spacebound_FormatStyle_class || cls == &spacebound_AccessFlag_class;
@@ -350,6 +374,7 @@ static void register_builtin(spacebound_class_t *cls) {
     r->next = registry;
     // Other threads read the list when a proxy adds its class.
     __atomic_store_n(&registry, r, __ATOMIC_RELEASE);
+    forget_type_checks();
 }
 
 static void describe_builtin_metadata(void);
@@ -369,10 +394,6 @@ __attribute__((constructor)) static void register_builtins(void) {
     register_builtin(&thread_group_class);
     register_builtin(&spacebound_StackWalker_class);
     register_builtin(&spacebound_Optional_class);
-    register_builtin(&spacebound_Stream_class);
-    register_builtin(&spacebound_IntStream_class);
-    register_builtin(&stream_iterator_class);
-    register_builtin(&stream_consumer_class);
     register_builtin(&spacebound_Number_class);
     register_builtin(&spacebound_Integer_class);
     register_builtin(&spacebound_Long_class);
@@ -416,8 +437,6 @@ __attribute__((constructor)) static void register_builtins(void) {
     register_builtin(&spacebound_Locale_Category_class);
     register_builtin(&spacebound_Boolean_class);
     register_builtin(&spacebound_Log_class);
-    register_builtin(&spacebound_Collector_class);
-    register_builtin(&spacebound_Collector_Characteristics_class);
     register_builtin(&spacebound_DynamicProxy_class);
     register_builtin(&spacebound_MatchException_class);
     register_builtin(&spacebound_IOException_class);
@@ -502,13 +521,6 @@ __attribute__((constructor)) static void register_builtins(void) {
     spacebound_register_interfaces(&spacebound_List_class, list_ifaces, 3);
     spacebound_register_interfaces(&spacebound_String_class, string_ifaces, 5);
     spacebound_register_interfaces(&spacebound_Class_class, class_ifaces, 7);
-    static const char *stream_ifaces[] = {"java/util/stream/BaseStream", "java/lang/AutoCloseable"};
-    static const char *iterator_ifaces[] = {"java/util/Iterator"};
-    static const char *consumer_ifaces[] = {"java/util/function/Consumer"};
-    spacebound_register_interfaces(&spacebound_Stream_class, stream_ifaces, 2);
-    spacebound_register_interfaces(&spacebound_IntStream_class, stream_ifaces, 2);
-    spacebound_register_interfaces(&stream_iterator_class, iterator_ifaces, 1);
-    spacebound_register_interfaces(&stream_consumer_class, consumer_ifaces, 1);
     spacebound_register_interfaces(&spacebound_AccessibleObject_class, annotated_ifaces, 1);
     spacebound_register_interfaces(&spacebound_Executable_class, executable_ifaces, 3);
     spacebound_register_interfaces(&spacebound_Field_class, field_ifaces, 2);
@@ -579,6 +591,7 @@ void spacebound_register_interfaces(spacebound_class_t *cls, const char **names,
     e->count = count;
     e->next = iface_regs;
     __atomic_store_n(&iface_regs, e, __ATOMIC_RELEASE);
+    forget_type_checks();
 }
 
 static int registered_interface(spacebound_class_t *cls, const char *parent) {
@@ -725,9 +738,13 @@ static _Thread_local spacebound_frame_t *frames = NULL;
 static _Thread_local size_t frame_count = 0;
 static _Thread_local size_t frame_capacity = 0;
 
-static void ensure_capacity(void) {
-    if (frame_count < frame_capacity) {
-        return;
+static const char *native_stack_limit(void);
+// The stack of a thread doesn't move, so its first frame looks the limit up.
+static _Thread_local const char *stack_limit = NULL;
+
+static void grow_frames(void) {
+    if (!stack_limit) {
+        stack_limit = native_stack_limit();
     }
     size_t next = frame_capacity == 0 ? 1024 : frame_capacity * 2;
     spacebound_frame_t *grown = realloc(frames, next * sizeof(spacebound_frame_t));
@@ -747,21 +764,13 @@ static const char *native_stack_limit(void) {
     return top - (ptrdiff_t)size + 64 * 1024;
 }
 
-static int native_stack_near_overflow(void) {
-    volatile char probe = 0;
-    (void)probe;
-    return (const char *)&probe < native_stack_limit();
-}
-
 void spacebound_push_frame(const char *cls, const char *method, const char *file) {
     sb_gc_check();
-    ensure_capacity();
-    frames[frame_count].cls = cls;
-    frames[frame_count].method = method;
-    frames[frame_count].file = file;
-    frames[frame_count].line = -1;
-    frame_count++;
-    if (native_stack_near_overflow()) {
+    if (frame_count == frame_capacity) {
+        grow_frames();
+    }
+    frames[frame_count++] = (spacebound_frame_t){.cls = cls, .method = method, .file = file, .line = -1};
+    if ((const char *)__builtin_frame_address(0) < stack_limit) {
         spacebound_throw_builtin("java/lang/StackOverflowError", NULL);
     }
 }
@@ -1815,6 +1824,9 @@ void *spacebound_object_tostring(void *obj) {
     }
     if (meta == &spacebound_Pattern_class) {
         return spacebound_pattern_text(obj);
+    }
+    if (meta == &spacebound_Matcher_class) {
+        return spacebound_matcher_to_string(obj);
     }
     if (meta == &spacebound_Class_class) {
         return spacebound_class_to_string(obj);
@@ -4965,7 +4977,8 @@ static int array_is_assignable(const char *from, const char *to) {
     return spacebound_is_subclass(element, wanted);
 }
 
-int spacebound_instanceof(void *obj, const char *target) {
+// `spacebound_instanceof` for a `target` that may not outlive this call.
+static int instance_of_name(void *obj, const char *target) {
     if (!obj) {
         return 0;
     }
@@ -4985,6 +4998,22 @@ int spacebound_instanceof(void *obj, const char *target) {
         return 0;
     }
     return spacebound_is_subclass(meta->name, target);
+}
+
+int spacebound_instanceof(void *obj, const char *target) {
+    if (!obj) {
+        return 0;
+    }
+    spacebound_class_t *meta = *(spacebound_class_t **)obj;
+    if (!meta) {
+        return 0;
+    }
+    int known;
+    type_check_t *check = type_check(meta, target, &known);
+    if (!known) {
+        check->result = instance_of_name(obj, target);
+    }
+    return check->result;
 }
 
 static void dotted_binary(const char *binary, char *out, size_t outsz) {
@@ -5061,6 +5090,11 @@ void spacebound_check_cast(void *obj, const char *target) {
 // Whether a non-null `value` may be stored into reference array `array`.
 static int array_store_ok(void *array, void *value) {
     spacebound_class_t *meta = *(spacebound_class_t **)array;
+    int known;
+    type_check_t *check = type_check(*(spacebound_class_t **)value, meta, &known);
+    if (known) {
+        return check->result;
+    }
     // Element descriptor sits after the leading '[' (single dimension here;
     // Nested refs use multianewarray or anewarray of an array type).
     const char *elem = (meta && meta->name && meta->name[0] == '[') ? meta->name + 1 : NULL;
@@ -5080,6 +5114,7 @@ static int array_store_ok(void *array, void *value) {
         // rules, but stay strict.
         ok = 0;
     }
+    check->result = ok;
     return ok;
 }
 
@@ -7112,7 +7147,7 @@ int spacebound_type_switch(void *obj, int start, const char **types, int ntypes)
                 return i;
             }
         }
-        if (spacebound_instanceof(obj, normalized)) {
+        if (instance_of_name(obj, normalized)) {
             return i;
         }
     }
@@ -8222,14 +8257,6 @@ static void register_builtin_enum_tables(void) {
 
     static const char *locale_category[] = {"DISPLAY", "FORMAT"};
     register_enum_table(&spacebound_Locale_Category_class, locale_category, 2);
-
-    static const char *collector_characteristics[] = {
-        "CONCURRENT",
-        "UNORDERED",
-        "IDENTITY_FINISH",
-    };
-    register_enum_table(
-        &spacebound_Collector_Characteristics_class, collector_characteristics, 3);
 }
 
 static spacebound_class_t *builtin_enum_meta(const char *binary) {
@@ -8243,8 +8270,6 @@ static spacebound_class_t *builtin_enum_meta(const char *binary) {
         {"java/lang/reflect/AccessFlag", &spacebound_AccessFlag_class},
         {"java/lang/StackWalker$Option", &spacebound_StackWalker_Option_class},
         {"java/util/Locale$Category", &spacebound_Locale_Category_class},
-        {"java/util/stream/Collector$Characteristics",
-         &spacebound_Collector_Characteristics_class},
     };
     for (size_t i = 0; i < sizeof(table) / sizeof(table[0]); i++) {
         if (strcmp(binary, table[i].name) == 0) {
@@ -12553,15 +12578,10 @@ int spacebound_input_stream_read(void *in) {
 
 // `close` through a type such as Closeable. Closing a stream of a socket
 // closes the socket.
-void spacebound_stream_close(void *stream);
-
 void spacebound_builtin_close(void *obj) {
     spacebound_class_t *cls = *(spacebound_class_t **)obj;
     if (cls == &spacebound_InputStream_class || cls == &spacebound_OutputStream_class) {
         obj = ((void **)obj)[1];
-    } else if (cls == &spacebound_Stream_class || cls == &spacebound_IntStream_class) {
-        spacebound_stream_close(obj);
-        return;
     } else if (cls != &spacebound_Socket_class && cls != &spacebound_ServerSocket_class) {
         spacebound_trap_builtin_call(obj, "java/io/Closeable.close");
     }
@@ -16268,7 +16288,7 @@ void *spacebound_reflect_check_ref(void *v, const char *fieldDesc) {
         reflect_iae();
         return NULL;
     }
-    if (!spacebound_instanceof(v, target)) {
+    if (!instance_of_name(v, target)) {
         reflect_iae();
         return NULL;
     }
@@ -16882,6 +16902,18 @@ void spacebound_thread_probe_init(void) {
 }
 
 // ThreadLocalRandom.current, for a caller that needs only the probe.
+int64_t spacebound_no_offset(void *unsafe, void *field) {
+    (void)unsafe;
+    (void)field;
+    return 0;
+}
+
+void *spacebound_no_field(void *cls, void *name) {
+    (void)cls;
+    (void)name;
+    return NULL;
+}
+
 void *spacebound_thread_probe_ready(void) {
     if (!thread_probe) {
         spacebound_thread_probe_init();
@@ -20275,8 +20307,21 @@ typedef struct {
 
 typedef struct {
     const uint16_t *in;
+    // The match can take the units of a region, from `from` to `n`. The text
+    // has `length`.
+    int from;
     int n;
+    int length;
+    // What `^`, `$` and the like take for the ends of the text, and how far
+    // `\\b` and the parts that look ahead or behind can see.
+    int first_edge;
+    int last_edge;
+    int first_seen;
+    int last_seen;
     int anchor;
+    // As in `Matcher`: more input could change the match, or undo it.
+    int hit_end;
+    int require_end;
     rx_groups groups;
     int knows_pairs;
     const char *stack_limit;
@@ -20496,8 +20541,9 @@ static int rx_class_has(rx_node *n, int ch, int fold) {
 
 // The character at an index, and how many units of UTF-16 it takes: 0 at the
 // end of the input.
-static int rx_point_at(const rx_run *rx, int at, int *width) {
+static int rx_point_at(rx_run *rx, int at, int *width) {
     if (at >= rx->n) {
+        rx->hit_end = 1;
         *width = 0;
         return -1;
     }
@@ -20517,6 +20563,7 @@ static int rx_match_one(rx_run *rx, rx_node *node, int at, int *end) {
         return 1;
     case RX_LIT: {
         if (at >= rx->n) {
+            rx->hit_end = 1;
             return 0;
         }
         int width = 1;
@@ -20547,40 +20594,34 @@ static int rx_match_one(rx_run *rx, rx_node *node, int at, int *end) {
     }
     case RX_BOL:
         // With MULTILINE, there is none at the end, not even in an empty input.
-        if (node->multi ? at == rx->n || (at != 0 && !rx_after_term(rx->in, rx->n, at, node->unix)) : at != 0) {
+        if (node->multi && at == rx->last_edge) {
+            rx->hit_end = 1;
+            return 0;
+        }
+        if (at != rx->first_edge && !(node->multi && rx_after_term(rx->in, rx->last_edge, at, node->unix))) {
             return 0;
         }
         *end = at;
         return 1;
     case RX_EOL:
-        if (node->a == 1) {
-            if (at != rx->n) {
-                return 0;
-            }
-        } else if (node->multi) {
-            int mid_crlf = !node->unix && at > 0 && at < rx->n && rx->in[at - 1] == '\r' && rx->in[at] == '\n';
-            if (at != rx->n && (mid_crlf || rx_term_len_at(rx->in, rx->n, at, node->unix) == 0)) {
-                return 0;
-            }
-        } else {
-            int tail = rx_term_len_at(rx->in, rx->n, at, node->unix);
-            int before_final = tail > 0 && at + tail == rx->n;
-            if (!(at > 0 && !node->unix && at < rx->n && rx->in[at - 1] == '\r' && rx->in[at] == '\n')) {
-                if (at != rx->n && !before_final) {
-                    return 0;
-                }
-            } else {
+    case RX_ZEND: {
+        int edge = rx->last_edge;
+        if (node->kind == RX_EOL && node->a == 1) {
+            rx->hit_end |= at == edge;
+            *end = at;
+            return at == edge;
+        }
+        int is_multi = node->kind == RX_EOL && node->multi;
+        if (at != edge) {
+            int tail = rx_term_len_at(rx->in, edge, at, node->unix);
+            int is_inside = !node->unix && at > 0 && rx->in[at - 1] == '\r' && rx->in[at] == '\n';
+            if (tail == 0 || is_inside || (!is_multi && at + tail != edge)) {
                 return 0;
             }
         }
-        *end = at;
-        return 1;
-    case RX_ZEND: {
-        int tail = rx_term_len_at(rx->in, rx->n, at, node->unix);
-        int before_final = tail > 0 && at + tail == rx->n;
-        int mid_crlf = !node->unix && at > 0 && at < rx->n && rx->in[at - 1] == '\r' && rx->in[at] == '\n';
-        if (mid_crlf || (at != rx->n && !before_final)) {
-            return 0;
+        if (at == edge || !is_multi) {
+            rx->hit_end = 1;
+            rx->require_end = 1;
         }
         *end = at;
         return 1;
@@ -20602,9 +20643,11 @@ static int rx_match_one(rx_run *rx, rx_node *node, int at, int *end) {
     }
     case RX_LINEEND:
         if (at >= rx->n) {
+            rx->hit_end = 1;
             return 0;
         }
         if (rx->in[at] == '\r') {
+            rx->hit_end |= at + 1 >= rx->n;
             *end = at + 1 < rx->n && rx->in[at + 1] == '\n' ? at + 2 : at + 1;
             return 1;
         }
@@ -20616,14 +20659,20 @@ static int rx_match_one(rx_run *rx, rx_node *node, int at, int *end) {
         return 0;
     case RX_WB:
     case RX_NWB: {
-        int left_ch = at > 0 ? rx->in[at - 1] : -1;
-        int right_ch = at < rx->n ? rx->in[at] : -1;
+        int first = rx->first_seen;
+        int last = rx->last_seen;
+        int left_ch = at > first ? rx->in[at - 1] : -1;
+        int right_ch = at < last ? rx->in[at] : -1;
+        if (at >= last) {
+            rx->hit_end = 1;
+            rx->require_end = 1;
+        }
         if (node->uchar) {
-            if (at > 0 && rx->in[at - 1] >= 0xDC00 && rx->in[at - 1] <= 0xDFFF && at >= 2
+            if (at > first && rx->in[at - 1] >= 0xDC00 && rx->in[at - 1] <= 0xDFFF && at >= first + 2
                 && rx->in[at - 2] >= 0xD800 && rx->in[at - 2] <= 0xDBFF) {
                 left_ch = 0x10000 + ((rx->in[at - 2] - 0xD800) << 10) + (rx->in[at - 1] - 0xDC00);
             }
-            if (at < rx->n && rx->in[at] >= 0xD800 && rx->in[at] <= 0xDBFF && at + 1 < rx->n
+            if (at < last && rx->in[at] >= 0xD800 && rx->in[at] <= 0xDBFF && at + 1 < last
                 && rx->in[at + 1] >= 0xDC00 && rx->in[at + 1] <= 0xDFFF) {
                 right_ch = 0x10000 + ((rx->in[at] - 0xD800) << 10) + (rx->in[at + 1] - 0xDC00);
             }
@@ -20647,6 +20696,7 @@ static int rx_match_one(rx_run *rx, rx_node *node, int at, int *end) {
         }
         int len = rx->groups.ge[g] - rx->groups.gs[g];
         if (at + len > rx->n) {
+            rx->hit_end = 1;
             return 0;
         }
         for (int i = 0; i < len; i++) {
@@ -20762,6 +20812,38 @@ static int rx_longest(rx_node *node) {
     return total;
 }
 
+// The length of the shortest match of a node and those after it. A back
+// reference counts as empty.
+static int rx_shortest(rx_node *node) {
+    int total = 0;
+    for (; node; node = node->next) {
+        int length = 0;
+        switch (node->kind) {
+        case RX_LIT: case RX_ANY: case RX_CLASS: case RX_PROP: case RX_LINEEND:
+            length = 1;
+            break;
+        case RX_GROUP: case RX_ATOMIC:
+            length = rx_shortest(node->x);
+            break;
+        case RX_REP:
+            length = rx_shortest(node->x);
+            length = length > 0 && node->a > INT_MAX / 4 / length ? INT_MAX / 4 : length * node->a;
+            break;
+        case RX_ALT:
+            length = INT_MAX / 4;
+            for (rx_node *branch = node; branch; branch = branch->kind == RX_ALT ? branch->y : NULL) {
+                int other = rx_shortest(branch->kind == RX_ALT ? branch->x : branch);
+                length = other < length ? other : length;
+            }
+            break;
+        default:
+            break;
+        }
+        total = total > INT_MAX / 4 ? total : total + length;
+    }
+    return total;
+}
+
 // A repetition of a fixed node. If the node is a group, that group is the last
 // repetition's. The JDK leaves the groups inside it as the longest try set them.
 static int rx_repeat_fixed(rx_run *rx, rx_node *rep, int at, const rx_cont *k) {
@@ -20866,18 +20948,25 @@ static int rx_match_apart(rx_run *rx, rx_node *node, int at, const rx_cont *k) {
     int end = at;
     switch (node->kind) {
     case RX_LOOK:
-    case RX_NLOOK:
-        if ((rx_go(rx, node->x, at, &rx_stop) >= 0) != (node->kind == RX_LOOK)) {
+    case RX_NLOOK: {
+        int limit = rx->n;
+        rx->n = rx->last_seen;
+        // More input could match what must not follow.
+        rx->require_end |= node->kind == RX_NLOOK && at >= rx->n;
+        int found = rx_go(rx, node->x, at, &rx_stop) >= 0;
+        rx->n = limit;
+        if (found != (node->kind == RX_LOOK)) {
             return -1;
         }
         break;
+    }
     case RX_BEHIND:
     case RX_NBEHIND: {
         rx_cont here = {.kind = RX_K_AT, .start = at};
         int found = 0;
         int longest = rx_longest(node->x);
-        int first = longest < 0 || longest > at ? 0 : at - longest;
-        for (int from = at; from >= first && !found && !rx->overflow; from--) {
+        int first = longest < 0 || longest > at - rx->first_seen ? rx->first_seen : at - longest;
+        for (int from = at - rx_shortest(node->x); from >= first && !found && !rx->overflow; from--) {
             found = rx_go(rx, node->x, from, &here) >= 0;
         }
         if (found != (node->kind == RX_BEHIND)) {
@@ -20929,7 +21018,7 @@ static int rx_loop(rx_run *rx, rx_node *rep, int at, int count, const rx_cont *k
         }
         if (rep->remembers) {
             if (!rep->failed) {
-                rep->failed = calloc((size_t)(rx->n >> 3) + 1, 1);
+                rep->failed = calloc((size_t)(rx->length >> 3) + 1, 1);
             }
             if (rep->failed) {
                 rep->failed[at >> 3] |= (uint8_t)(1 << (at & 7));
@@ -21077,10 +21166,19 @@ static int rx_knows_pairs(rx_node *node) {
     return 0;
 }
 
+static void rx_forget(rx_node *node) {
+    for (; node; node = node->next) {
+        free(node->failed);
+        node->failed = NULL;
+        rx_forget(node->x);
+        rx_forget(node->y);
+    }
+}
+
 static void rx_prepare(rx_run *run, rx_node *root, const uint16_t *in, int n) {
     memset(run, 0, sizeof(*run));
     run->in = in;
-    run->n = n;
+    run->n = run->length = run->last_edge = run->last_seen = n;
     run->stack_limit = native_stack_limit();
     run->knows_pairs = rx_knows_pairs(root);
     if (rx_depends_on_position(root)) {
@@ -21108,6 +21206,12 @@ static int rx_match(rx_run *run, rx_node *root, int at, const rx_cont *k) {
 static int rx_find(rx_run *run, rx_node *root, int from, int *hit, int *end) {
     run->anchor = from;
     memset(&run->groups, -1, sizeof(run->groups));
+    if (root && root->kind == RX_BOL && !root->multi) {
+        // It matches here or nowhere.
+        *hit = from;
+        *end = rx_match_at(run, root, from, &rx_stop);
+        return *end >= 0;
+    }
     for (int at = from; at <= run->n && !run->overflow; at++) {
         int matched = rx_match_at(run, root, at, &rx_stop);
         if (matched >= 0) {
@@ -21121,6 +21225,7 @@ static int rx_find(rx_run *run, rx_node *root, int from, int *hit, int *end) {
         }
         at += width - 1;
     }
+    run->hit_end = 1;
     return 0;
 }
 
@@ -24831,1202 +24936,9 @@ static void *sam_target(void *fn, int slot) {
 
 static void *sam_call_obj(void *fn, int slot, void *arg, int pass_arg);
 
-static int sam_call_int(void *fn, int slot, void *arg) {
-    void *entry = sam_target(fn, slot);
-    if (!entry || spacebound_pending) {
-        return 0;
-    }
-    int (*pred)(void *, void *) = (int (*)(void *, void *))entry;
-    return pred(fn, arg);
-}
-
-// The IDENTITY_FINISH stand-in singleton, for the characteristics scan.
-static void *identity_finish_value(void) {
-    struct enum_binding *b = find_enum_binding_n(
-        &spacebound_Collector_Characteristics_class, "IDENTITY_FINISH", 15);
-    if (!b) {
-        return NULL;
-    }
-    return enum_binding_value(b);
-}
-
 void spacebound_trap_builtin_call(void *recv, const char *method);
 void spacebound_check_astore(void *array, void *value);
 int spacebound_integer_intvalue(void *box);
-
-// ---------------------------------------------------------------------------
-// java.util.stream (sequential reference streams).
-//
-// A stream is a linked list of stages: one source, then one node per
-// intermediate operation. Nothing runs until a terminal operation wraps the
-// stages in a chain of sinks and pulls elements through it one at a time, so
-// callbacks interleave and short-circuit in the JDK's order. As in the JDK,
-// a stage can be linked or consumed once; a second use throws
-// IllegalStateException.
-//
-// Every callback can leave an exception pending. Each step checks for it and
-// unwinds without touching the remaining elements.
-// ---------------------------------------------------------------------------
-
-typedef enum {
-    STAGE_EMPTY,
-    STAGE_SINGLE,
-    STAGE_ARRAY,
-    STAGE_COLLECTION,
-    STAGE_SPLITERATOR,
-    STAGE_FILTER,
-    STAGE_MAP,
-    STAGE_MAP_TO_INT, // to boxes of the ints
-    STAGE_FLAT_MAP,
-    STAGE_DISTINCT,
-    STAGE_SORTED,
-    STAGE_SKIP,
-} stream_stage_kind_t;
-
-typedef struct spacebound_stream_obj {
-    spacebound_class_t *cls;
-    stream_stage_kind_t kind;
-    int linked_or_consumed;
-    struct spacebound_stream_obj *upstream; // NULL for a source
-    void *arg; // element, array, collection, spliterator, or callback
-    int slot; // callback slot, Collection.iterator, or Spliterator.tryAdvance
-    int has_next_slot;
-    int next_slot;
-    long long skip;
-    struct close_handler *close_handlers; // of a source, last one first
-} spacebound_stream_obj_t;
-
-typedef struct close_handler {
-    struct close_handler *before;
-    void *runnable;
-    void *run_slot; // an int, in a word because the collector scans these
-} close_handler_t;
-
-static spacebound_stream_obj_t *stream_new(
-    stream_stage_kind_t kind, spacebound_stream_obj_t *upstream, void *arg, int slot) {
-    spacebound_stream_obj_t *s = spacebound_alloc(sizeof(spacebound_stream_obj_t));
-    s->cls = &spacebound_Stream_class;
-    s->kind = kind;
-    s->upstream = upstream;
-    s->arg = arg;
-    s->slot = slot;
-    return s;
-}
-
-// Every Stream in the image comes from this file. A foreign implementation
-// (such as a Proxy) has none of these fields, so stop instead of misreading it.
-static spacebound_stream_obj_t *stream_check(void *stream) {
-    if (!stream) {
-        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
-        return NULL;
-    }
-    if (*(spacebound_class_t **)stream != &spacebound_Stream_class
-        && *(spacebound_class_t **)stream != &spacebound_IntStream_class) {
-        spacebound_trap_unimplemented_jdk("a user-defined java/util/stream/Stream");
-    }
-    return stream;
-}
-
-static int stream_claim(spacebound_stream_obj_t *s) {
-    if (s->linked_or_consumed) {
-        spacebound_throw_builtin(
-            "java/lang/IllegalStateException",
-            "stream has already been operated upon or closed");
-        return 0;
-    }
-    s->linked_or_consumed = 1;
-    return 1;
-}
-
-static void *stream_link(void *stream, stream_stage_kind_t kind, void *arg, int slot) {
-    spacebound_stream_obj_t *up = stream_check(stream);
-    if (!up || !stream_claim(up)) {
-        return NULL;
-    }
-    return stream_new(kind, up, arg, slot);
-}
-
-static void *stream_link_callback(void *stream, stream_stage_kind_t kind, void *fn, int slot) {
-    if (!stream_check(stream)) {
-        return NULL;
-    }
-    if (!fn) {
-        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
-        return NULL;
-    }
-    return stream_link(stream, kind, fn, slot);
-}
-
-void *spacebound_stream_empty(void) {
-    return stream_new(STAGE_EMPTY, NULL, NULL, -1);
-}
-
-void *spacebound_stream_of(void *element) {
-    return stream_new(STAGE_SINGLE, NULL, element, -1);
-}
-
-void *spacebound_arrays_stream(void *array) {
-    if (!array) {
-        spacebound_throw_builtin(
-            "java/lang/NullPointerException",
-            "Cannot read the array length because \"array\" is null");
-        return NULL;
-    }
-    return stream_new(STAGE_ARRAY, NULL, array, -1);
-}
-
-// Body of Collection.stream(). The collection is not read until the terminal
-// operation, so elements added in between are seen, as on the JVM.
-void *spacebound_collection_stream(
-    void *collection, int iterator_slot, int has_next_slot, int next_slot) {
-    spacebound_stream_obj_t *s =
-        stream_new(STAGE_COLLECTION, NULL, collection, iterator_slot);
-    s->has_next_slot = has_next_slot;
-    s->next_slot = next_slot;
-    return s;
-}
-
-// StreamSupport.stream. The runtime reads the spliterator one element at a
-// time, which the JDK does too when an operation can stop early.
-void *spacebound_spliterator_stream(void *spliterator, int advance_slot) {
-    if (!spliterator) {
-        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
-        return NULL;
-    }
-    return stream_new(STAGE_SPLITERATOR, NULL, spliterator, advance_slot);
-}
-
-// Collection.stream() for a class of the program with a spliterator() of its
-// own, or NULL. `owners` lists the classes that define one, each followed by
-// a semicolon.
-void *spacebound_own_spliterator_stream(void *collection, const char *owners, int slot, int advance_slot) {
-    for (spacebound_class_t *cls = *(spacebound_class_t **)collection; cls; cls = cls->super) {
-        size_t length = strlen(cls->name);
-        for (const char *at = owners; *at; at = strchr(at, ';') + 1) {
-            if (strncmp(at, cls->name, length) != 0 || at[length] != ';') {
-                continue;
-            }
-            void *spliterator = sam_call_obj(collection, slot, NULL, 0);
-            return spacebound_pending ? NULL : spacebound_spliterator_stream(spliterator, advance_slot);
-        }
-        // Below a class of the JDK there are only others.
-        if (strncmp(cls->name, "java/", 5) == 0) {
-            return NULL;
-        }
-    }
-    return NULL;
-}
-
-void *spacebound_stream_map_to_int(void *stream, void *function, int slot) {
-    spacebound_stream_obj_t *stage = stream_link_callback(stream, STAGE_MAP_TO_INT, function, slot);
-    if (stage) {
-        stage->cls = &spacebound_IntStream_class;
-    }
-    return stage;
-}
-
-static spacebound_stream_obj_t *stream_source(spacebound_stream_obj_t *stage) {
-    while (stage->upstream) {
-        stage = stage->upstream;
-    }
-    return stage;
-}
-
-void *spacebound_stream_on_close(void *stream, void *runnable, int run_slot) {
-    spacebound_stream_obj_t *s = stream_check(stream);
-    if (!s) {
-        return NULL;
-    }
-    if (s->linked_or_consumed) {
-        (void)stream_claim(s); // throws
-        return NULL;
-    }
-    if (!runnable) {
-        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
-        return NULL;
-    }
-    close_handler_t *handler = (close_handler_t *)alloc_refs(sizeof(close_handler_t) / sizeof(void *));
-    spacebound_stream_obj_t *source = stream_source(s);
-    handler->before = source->close_handlers;
-    handler->runnable = runnable;
-    handler->run_slot = (void *)(intptr_t)run_slot;
-    source->close_handlers = handler;
-    return stream;
-}
-
-// Runs every handler, first one first. The first exception leaves, and
-// carries the others.
-static void stream_run_handlers(const close_handler_t *handler) {
-    if (!handler) {
-        return;
-    }
-    stream_run_handlers(handler->before);
-    void *first = spacebound_pending ? pending_obj : NULL;
-    if (spacebound_pending) {
-        spacebound_clear_pending();
-    }
-    spacebound_vtable_invoke_run(handler->runnable, (int)(intptr_t)handler->run_slot);
-    if (!first) {
-        return;
-    }
-    if (spacebound_pending) {
-        void *later = pending_obj;
-        spacebound_clear_pending();
-        if (later != first) {
-            spacebound_add_suppressed(first, later);
-        }
-    }
-    spacebound_throw_obj(first);
-}
-
-void spacebound_stream_close(void *stream) {
-    spacebound_stream_obj_t *s = stream_check(stream);
-    if (!s) {
-        return;
-    }
-    s->linked_or_consumed = 1;
-    spacebound_stream_obj_t *source = stream_source(s);
-    close_handler_t *handlers = source->close_handlers;
-    source->close_handlers = NULL;
-    stream_run_handlers(handlers);
-}
-
-void *spacebound_stream_filter(void *stream, void *predicate, int slot) {
-    return stream_link_callback(stream, STAGE_FILTER, predicate, slot);
-}
-
-void *spacebound_stream_map(void *stream, void *function, int slot) {
-    return stream_link_callback(stream, STAGE_MAP, function, slot);
-}
-
-void *spacebound_stream_flat_map(void *stream, void *function, int slot) {
-    return stream_link_callback(stream, STAGE_FLAT_MAP, function, slot);
-}
-
-void *spacebound_stream_distinct(void *stream) {
-    return stream_link(stream, STAGE_DISTINCT, NULL, -1);
-}
-
-void *spacebound_stream_sorted(void *stream, void *comparator, int slot) {
-    // The JDK links the stage before it null-checks the comparator.
-    void *stage = stream_link(stream, STAGE_SORTED, comparator, slot);
-    if (stage && !comparator) {
-        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
-        return NULL;
-    }
-    return stage;
-}
-
-void *spacebound_stream_sorted_naturally(void *stream) {
-    return stream_link(stream, STAGE_SORTED, NULL, -1);
-}
-
-void *spacebound_stream_skip(void *stream, long long n) {
-    if (!stream_check(stream)) {
-        return NULL;
-    }
-    if (n < 0) {
-        char text[32];
-        snprintf(text, sizeof(text), "%lld", n);
-        spacebound_throw_builtin("java/lang/IllegalArgumentException", text);
-        return NULL;
-    }
-    if (n == 0) {
-        return stream; // The JDK returns `this` without linking it.
-    }
-    spacebound_stream_obj_t *stage = stream_link(stream, STAGE_SKIP, NULL, -1);
-    if (stage) {
-        stage->skip = n;
-    }
-    return stage;
-}
-
-// Growable element buffer. References to Java objects stay in runtime
-// arrays, never in malloc memory, so a collector can find them.
-typedef struct {
-    void *array; // Object[], or NULL while empty
-    int count;
-} stream_buffer_t;
-
-static void **stream_buffer_items(const stream_buffer_t *b) {
-    return b->array ? (void **)ARRAY_DATA(b->array) : NULL;
-}
-
-static int stream_buffer_capacity(const stream_buffer_t *b) {
-    return b->array ? ((array_header_t *)b->array)->length : 0;
-}
-
-static void stream_buffer_push(stream_buffer_t *b, void *value) {
-    int capacity = stream_buffer_capacity(b);
-    if (b->count == capacity) {
-        if (capacity > INT_MAX / 2) {
-            fprintf(stderr, "spacebound: out of memory\n");
-            exit(1);
-        }
-        void *grown = spacebound_new_objarray(&spacebound_Object_class, capacity ? capacity * 2 : 16);
-        if (b->count) {
-            memcpy(ARRAY_DATA(grown), ARRAY_DATA(b->array), (size_t)b->count * sizeof(void *));
-        }
-        b->array = grown;
-    }
-    stream_buffer_items(b)[b->count++] = value;
-}
-
-// Elements seen by distinct(), matched by hashCode then equals like HashSet.
-typedef struct {
-    stream_buffer_t values;
-    int *hashes; // parallel to values
-    int hash_capacity;
-    int *table; // index + 1, 0 when free
-    size_t table_size; // power of two
-} stream_seen_t;
-
-static size_t stream_seen_home(int hash, size_t size) {
-    uint32_t h = (uint32_t)hash * 0x9e3779b1u;
-    return (size_t)(h ^ (h >> 16)) & (size - 1);
-}
-
-static void stream_seen_insert(stream_seen_t *seen, int index) {
-    size_t at = stream_seen_home(seen->hashes[index], seen->table_size);
-    while (seen->table[at]) {
-        at = (at + 1) & (seen->table_size - 1);
-    }
-    seen->table[at] = index + 1;
-}
-
-// True when `value` was not seen before. Check for a pending exception after.
-static int stream_seen_add(stream_seen_t *seen, void *value) {
-    int hash = spacebound_virtual_hash(value);
-    if (spacebound_pending) {
-        return 0;
-    }
-    if (seen->table_size) {
-        size_t at = stream_seen_home(hash, seen->table_size);
-        for (; seen->table[at]; at = (at + 1) & (seen->table_size - 1)) {
-            int index = seen->table[at] - 1;
-            if (seen->hashes[index] != hash) {
-                continue;
-            }
-            int same = spacebound_virtual_equals(value, stream_buffer_items(&seen->values)[index]);
-            if (spacebound_pending || same) {
-                return 0;
-            }
-        }
-    }
-    stream_buffer_push(&seen->values, value);
-    if (seen->hash_capacity < stream_buffer_capacity(&seen->values)) {
-        int *grown = alloc_atomic(stream_buffer_capacity(&seen->values) * (int64_t)sizeof(int));
-        if (seen->hashes) {
-            memcpy(grown, seen->hashes, (size_t)seen->hash_capacity * sizeof(int));
-        }
-        seen->hashes = grown;
-        seen->hash_capacity = stream_buffer_capacity(&seen->values);
-    }
-    seen->hashes[seen->values.count - 1] = hash;
-    if ((size_t)seen->values.count * 2 > seen->table_size) {
-        seen->table_size = seen->table_size ? seen->table_size * 2 : 32;
-        seen->table = alloc_atomic((int64_t)(seen->table_size * sizeof(int)));
-        memset(seen->table, 0, seen->table_size * sizeof(int));
-        for (int i = 0; i < seen->values.count; i++) {
-            stream_seen_insert(seen, i);
-        }
-    } else {
-        stream_seen_insert(seen, seen->values.count - 1);
-    }
-    return 1;
-}
-
-typedef enum {
-    SINK_STAGE, // an intermediate operation; `stage` says which
-    SINK_BUFFER, // toList, and the partial traversal of a nested stream
-    SINK_FOR_EACH,
-    SINK_ANY_MATCH,
-    SINK_ALL_MATCH,
-    SINK_FIND_FIRST,
-    SINK_COLLECT,
-    SINK_SUM,
-    SINK_FORWARD, // feeds a flatMap element stream into the outer pipeline
-} stream_sink_kind_t;
-
-typedef struct {
-    spacebound_class_t *cls;
-    // Creates the container: a compiled class, else a Supplier, else a
-    // string builder for joining.
-    spacebound_class_t *container_class;
-    int64_t container_size;
-    void (*container_init)(void *);
-    void *supplier;
-    int get_slot;
-    // Adds one element: a compiled add, else a BiConsumer, else the
-    // container's own Collection.add.
-    int (*container_add)(void *, void *);
-    void *accumulator;
-    int accept_slot;
-    int add_slot;
-    // NULL when the container is the result.
-    void *finisher;
-    int apply_slot;
-    int joining;
-    void *delimiter;
-    int has_delimiter;
-    // Collectors.collectingAndThen: `finisher` gets what this one makes.
-    void *inner;
-} spacebound_collector_t;
-
-typedef struct stream_sink {
-    stream_sink_kind_t kind;
-    struct stream_sink *down;
-    spacebound_stream_obj_t *stage;
-    int short_circuit;
-    long long to_skip;
-    stream_seen_t seen;
-    stream_buffer_t buffer; // sorted and SINK_BUFFER
-    void *scratch; // Object[] the merge sort alternates with
-    void *fn; // terminal callback
-    int slot;
-    unsigned sum;
-    int done; // a match or first element settled the result
-    void *value; // first element, or the collect container
-    spacebound_collector_t *collector;
-    void *joined_delimiter;
-    int joined_any;
-} stream_sink_t;
-
-static void stream_sink_begin(stream_sink_t *s);
-static void stream_sink_accept(stream_sink_t *s, void *value);
-static void stream_sink_end(stream_sink_t *s);
-static void stream_flat_map_accept(stream_sink_t *s, void *value);
-
-static int stream_sink_cancelled(stream_sink_t *s) {
-    switch (s->kind) {
-    case SINK_STAGE:
-        // sorted() needs every element before the first one leaves it.
-        return s->stage->kind == STAGE_SORTED ? 0 : stream_sink_cancelled(s->down);
-    case SINK_FORWARD:
-        return stream_sink_cancelled(s->down);
-    default:
-        return s->done;
-    }
-}
-
-static void stream_collect_begin(stream_sink_t *s) {
-    spacebound_collector_t *c = s->collector;
-    if (c->joining) {
-        if (c->has_delimiter) {
-            if (!c->delimiter) {
-                spacebound_throw_builtin(
-                    "java/lang/NullPointerException", "The delimiter must not be null");
-                return;
-            }
-            s->joined_delimiter = spacebound_virtual_tostring(c->delimiter);
-            if (spacebound_pending) {
-                return;
-            }
-        }
-        s->value = spacebound_sb_new();
-        return;
-    }
-    if (c->container_class) {
-        s->value = spacebound_alloc(c->container_size);
-        *(spacebound_class_t **)s->value = c->container_class;
-        c->container_init(s->value);
-        return;
-    }
-    if (!c->supplier) {
-        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
-        return;
-    }
-    s->value = sam_call_obj(c->supplier, c->get_slot, NULL, 0);
-}
-
-static void stream_collect_accept(stream_sink_t *s, void *value) {
-    spacebound_collector_t *c = s->collector;
-    if (c->joining) {
-        void *text = spacebound_virtual_tostring(value);
-        if (spacebound_pending) {
-            return;
-        }
-        if (s->joined_any && s->joined_delimiter) {
-            spacebound_sb_append_string(s->value, s->joined_delimiter);
-        }
-        s->joined_any = 1;
-        spacebound_sb_append_string(s->value, text);
-        return;
-    }
-    if (c->accumulator) {
-        void *entry = sam_target(c->accumulator, c->accept_slot);
-        if (entry) {
-            ((void (*)(void *, void *, void *))entry)(c->accumulator, s->value, value);
-        }
-        return;
-    }
-    if (!s->value) {
-        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
-        return;
-    }
-    if (c->container_add) {
-        c->container_add(s->value, value);
-        return;
-    }
-    sam_call_int(s->value, c->add_slot, value);
-}
-
-static void stream_sink_begin(stream_sink_t *s) {
-    if (s->kind == SINK_COLLECT) {
-        stream_collect_begin(s);
-    } else if (s->kind == SINK_STAGE) {
-        s->to_skip = s->stage->skip;
-        if (s->stage->kind != STAGE_SORTED) {
-            stream_sink_begin(s->down);
-        }
-    }
-}
-
-static void stream_sink_accept(stream_sink_t *s, void *value) {
-    switch (s->kind) {
-    case SINK_STAGE:
-        break;
-    case SINK_BUFFER:
-        stream_buffer_push(&s->buffer, value);
-        return;
-    case SINK_FOR_EACH: {
-        void *entry = sam_target(s->fn, s->slot);
-        if (entry) {
-            ((void (*)(void *, void *))entry)(s->fn, value);
-        }
-        return;
-    }
-    case SINK_ANY_MATCH:
-    case SINK_ALL_MATCH:
-        if (!s->done) {
-            int hit = sam_call_int(s->fn, s->slot, value) != 0;
-            s->done = !spacebound_pending && hit == (s->kind == SINK_ANY_MATCH);
-        }
-        return;
-    case SINK_FIND_FIRST:
-        if (!s->done) {
-            s->done = 1;
-            s->value = value;
-        }
-        return;
-    case SINK_COLLECT:
-        stream_collect_accept(s, value);
-        return;
-    case SINK_SUM:
-        s->sum += (unsigned)spacebound_integer_intvalue(value);
-        return;
-    case SINK_FORWARD:
-        stream_sink_accept(s->down, value);
-        return;
-    }
-    switch (s->stage->kind) {
-    case STAGE_FILTER: {
-        int keep = sam_call_int(s->stage->arg, s->stage->slot, value);
-        if (!spacebound_pending && keep) {
-            stream_sink_accept(s->down, value);
-        }
-        return;
-    }
-    case STAGE_MAP: {
-        void *mapped = sam_call_obj(s->stage->arg, s->stage->slot, value, 1);
-        if (!spacebound_pending) {
-            stream_sink_accept(s->down, mapped);
-        }
-        return;
-    }
-    case STAGE_MAP_TO_INT: {
-        int mapped = sam_call_int(s->stage->arg, s->stage->slot, value);
-        if (!spacebound_pending) {
-            stream_sink_accept(s->down, spacebound_integer_valueof(mapped));
-        }
-        return;
-    }
-    case STAGE_FLAT_MAP:
-        stream_flat_map_accept(s, value);
-        return;
-    case STAGE_DISTINCT:
-        if (stream_seen_add(&s->seen, value)) {
-            stream_sink_accept(s->down, value);
-        }
-        return;
-    case STAGE_SORTED:
-        stream_buffer_push(&s->buffer, value);
-        return;
-    case STAGE_SKIP:
-        if (s->to_skip > 0) {
-            s->to_skip--;
-        } else {
-            stream_sink_accept(s->down, value);
-        }
-        return;
-    default:
-        return;
-    }
-}
-
-// Stable merge sort of the sink's buffer, bottom up. Stops early when the
-// comparator throws. The comparator is Java code, so both arrays stay
-// reachable from the sink while it runs.
-static int natural_compare(void *left, void *right, const char *who);
-
-static void stream_sort(stream_sink_t *s) {
-    int n = s->buffer.count;
-    if (n < 2) {
-        return;
-    }
-    // Without a comparator, by Comparable.compareTo.
-    void *comparator = s->stage->arg;
-    void *entry = comparator ? sam_target(comparator, s->stage->slot) : NULL;
-    if (comparator && !entry) {
-        return;
-    }
-    int (*compare)(void *, void *, void *) = (int (*)(void *, void *, void *))entry;
-    s->scratch = spacebound_new_objarray(&spacebound_Object_class, n);
-    for (long long width = 1; width < n; width *= 2) {
-        void **from = stream_buffer_items(&s->buffer);
-        void **to = (void **)ARRAY_DATA(s->scratch);
-        for (long long lo = 0; lo < n; lo += 2 * width) {
-            long long mid = lo + width < n ? lo + width : n;
-            long long hi = lo + 2 * width < n ? lo + 2 * width : n;
-            long long left = lo;
-            long long right = mid;
-            for (long long out = lo; out < hi; out++) {
-                int take_left = right == hi;
-                if (!take_left && left < mid) {
-                    // Like the JDK's sort, ask about the later one.
-                    take_left = compare ? compare(comparator, from[left], from[right]) <= 0
-                                        : natural_compare(from[right], from[left], "c1") >= 0;
-                    if (spacebound_pending) {
-                        return;
-                    }
-                }
-                to[out] = take_left ? from[left++] : from[right++];
-            }
-        }
-        void *swap = s->buffer.array;
-        s->buffer.array = s->scratch;
-        s->scratch = swap;
-    }
-}
-
-static void stream_sink_end(stream_sink_t *s) {
-    if (s->kind != SINK_STAGE) {
-        return;
-    }
-    if (s->stage->kind == STAGE_SORTED) {
-        stream_sort(s);
-        if (spacebound_pending) {
-            return;
-        }
-        stream_sink_begin(s->down);
-        for (int i = 0; i < s->buffer.count && !spacebound_pending; i++) {
-            if (s->short_circuit && stream_sink_cancelled(s->down)) {
-                break;
-            }
-            stream_sink_accept(s->down, stream_buffer_items(&s->buffer)[i]);
-        }
-        if (spacebound_pending) {
-            return;
-        }
-    }
-    stream_sink_end(s->down);
-}
-
-// Position in a source stage.
-typedef struct {
-    spacebound_stream_obj_t *source;
-    int index;
-    void *iterator;
-} stream_cursor_t;
-
-// The consumer that a spliterator gives its next element to.
-typedef struct {
-    spacebound_class_t *cls;
-    void *value;
-    int filled;
-} stream_consumer_t;
-
-void spacebound_builtin_accept(void *object, void *value) {
-    stream_consumer_t *consumer = object;
-    if (consumer->cls != &stream_consumer_class) {
-        spacebound_trap_builtin_call(object, "java/util/function/Consumer.accept");
-    }
-    consumer->value = value;
-    consumer->filled = 1;
-}
-
-static int stream_advance(stream_cursor_t *c, void **out) {
-    spacebound_stream_obj_t *src = c->source;
-    switch (src->kind) {
-    case STAGE_SINGLE:
-        if (c->index) {
-            return 0;
-        }
-        c->index = 1;
-        *out = src->arg;
-        return 1;
-    case STAGE_ARRAY:
-        if (c->index >= ((array_header_t *)src->arg)->length) {
-            return 0;
-        }
-        *out = ((void **)ARRAY_DATA(src->arg))[c->index++];
-        return 1;
-    case STAGE_COLLECTION: {
-        if (!c->iterator) {
-            c->iterator = sam_call_obj(src->arg, src->slot, NULL, 0);
-            if (spacebound_pending) {
-                return 0;
-            }
-            if (!c->iterator) {
-                spacebound_throw_builtin("java/lang/NullPointerException", NULL);
-                return 0;
-            }
-        }
-        void *entry = sam_target(c->iterator, src->has_next_slot);
-        if (!entry || !((int (*)(void *))entry)(c->iterator) || spacebound_pending) {
-            return 0;
-        }
-        *out = sam_call_obj(c->iterator, src->next_slot, NULL, 0);
-        return !spacebound_pending;
-    }
-    case STAGE_SPLITERATOR: {
-        stream_consumer_t *consumer = c->iterator;
-        if (!consumer) {
-            consumer = spacebound_alloc(sizeof(stream_consumer_t));
-            consumer->cls = &stream_consumer_class;
-            c->iterator = consumer;
-        }
-        // One that skips an element says so by returning true without one.
-        consumer->filled = 0;
-        while (sam_call_int(src->arg, src->slot, consumer) && !spacebound_pending) {
-            if (consumer->filled) {
-                *out = consumer->value;
-                consumer->value = NULL;
-                return 1;
-            }
-        }
-        return 0;
-    }
-    default:
-        return 0;
-    }
-}
-
-// A chain of sinks for one evaluation of `last` and its upstream stages.
-typedef struct {
-    stream_sink_t *head;
-    stream_sink_t *sinks;
-    size_t count;
-    stream_cursor_t cursor;
-} stream_run_t;
-
-static void stream_run_open(
-    stream_run_t *run, spacebound_stream_obj_t *last, stream_sink_t *terminal, int short_circuit) {
-    memset(run, 0, sizeof(*run));
-    spacebound_stream_obj_t *stage = last;
-    for (; stage->upstream; stage = stage->upstream) {
-        run->count++;
-    }
-    run->cursor.source = stage;
-    run->head = terminal;
-    if (run->count) {
-        // No class pointer comes first, so the collector scans every word.
-        run->sinks = (stream_sink_t *)alloc_refs(run->count * sizeof(stream_sink_t) / sizeof(void *));
-    }
-    size_t i = 0;
-    for (stage = last; stage->upstream; stage = stage->upstream) {
-        stream_sink_t *s = &run->sinks[i++];
-        s->kind = SINK_STAGE;
-        s->stage = stage;
-        s->down = run->head;
-        s->short_circuit = short_circuit;
-        run->head = s;
-    }
-}
-
-// Pull the already claimed stream through `terminal`.
-static void stream_evaluate(
-    spacebound_stream_obj_t *last, stream_sink_t *terminal, int short_circuit) {
-    stream_run_t run;
-    stream_run_open(&run, last, terminal, short_circuit);
-    stream_sink_begin(run.head);
-    while (!spacebound_pending) {
-        void *value = NULL;
-        if (short_circuit && stream_sink_cancelled(run.head)) {
-            break;
-        }
-        if (!stream_advance(&run.cursor, &value)) {
-            break;
-        }
-        stream_sink_accept(run.head, value);
-    }
-    if (!spacebound_pending) {
-        stream_sink_end(run.head);
-    }
-}
-
-static void stream_flat_map_accept(stream_sink_t *s, void *value) {
-    void *result = sam_call_obj(s->stage->arg, s->stage->slot, value, 1);
-    if (spacebound_pending || !result) {
-        return; // A null element stream counts as empty.
-    }
-    spacebound_stream_obj_t *inner = stream_check(result);
-    if (!inner || !stream_claim(inner)) {
-        return;
-    }
-    if (!s->short_circuit) {
-        stream_sink_t forward = {.kind = SINK_FORWARD, .down = s->down};
-        stream_evaluate(inner, &forward, 0);
-        return;
-    }
-    // The outer pipeline may stop between any two elements. The JDK then
-    // reads the nested stream through a spliterator, which runs one source
-    // element at a time through the nested stages into a buffer.
-    stream_sink_t buffer = {.kind = SINK_BUFFER};
-    stream_run_t run;
-    stream_run_open(&run, inner, &buffer, 1);
-    int at = 0;
-    int started = 0;
-    int finished = 0;
-    while (!spacebound_pending && !stream_sink_cancelled(s->down)) {
-        if (at == buffer.buffer.count) {
-            at = buffer.buffer.count = 0;
-            if (!started) {
-                started = 1;
-                stream_sink_begin(run.head);
-            }
-            while (!spacebound_pending && !finished && buffer.buffer.count == 0) {
-                void *element = NULL;
-                if (stream_advance(&run.cursor, &element)) {
-                    stream_sink_accept(run.head, element);
-                } else if (!spacebound_pending) {
-                    finished = 1;
-                    stream_sink_end(run.head);
-                }
-            }
-            if (spacebound_pending || buffer.buffer.count == 0) {
-                break;
-            }
-        }
-        stream_sink_accept(s->down, stream_buffer_items(&buffer.buffer)[at++]);
-    }
-}
-
-// Terminal operations.
-
-static spacebound_stream_obj_t *stream_terminal(void *stream, void *fn) {
-    spacebound_stream_obj_t *s = stream_check(stream);
-    if (!s) {
-        return NULL;
-    }
-    if (!fn) {
-        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
-        return NULL;
-    }
-    return stream_claim(s) ? s : NULL;
-}
-
-void spacebound_stream_for_each(void *stream, void *consumer, int slot) {
-    spacebound_stream_obj_t *s = stream_terminal(stream, consumer);
-    if (s) {
-        stream_sink_t sink = {.kind = SINK_FOR_EACH, .fn = consumer, .slot = slot};
-        stream_evaluate(s, &sink, 0);
-    }
-}
-
-// Object[] of the elements. Generated code wraps it for Stream.toList().
-void *spacebound_stream_to_array(void *stream) {
-    spacebound_stream_obj_t *s = stream_check(stream);
-    if (!s || !stream_claim(s)) {
-        return NULL;
-    }
-    stream_sink_t sink = {.kind = SINK_BUFFER};
-    stream_evaluate(s, &sink, 0);
-    if (spacebound_pending) {
-        return NULL;
-    }
-    void *array = spacebound_new_objarray(&spacebound_Object_class, sink.buffer.count);
-    if (sink.buffer.count) {
-        memcpy(
-            ARRAY_DATA(array), stream_buffer_items(&sink.buffer),
-            (size_t)sink.buffer.count * sizeof(void *));
-    }
-    return array;
-}
-
-// Stream.toArray(generator).
-void *spacebound_stream_to_made_array(void *stream, void *generator, int slot) {
-    void *elements = spacebound_stream_to_array(stream);
-    if (spacebound_pending) {
-        return NULL;
-    }
-    int count = ((array_header_t *)elements)->length;
-    void *entry = sam_target(generator, slot);
-    if (!entry) {
-        if (!spacebound_pending) {
-            spacebound_throw_builtin("java/lang/NullPointerException", NULL);
-        }
-        return NULL;
-    }
-    void *array = ((void *(*)(void *, int))entry)(generator, count);
-    if (spacebound_pending) {
-        return NULL;
-    }
-    if (!array) {
-        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
-        return NULL;
-    }
-    if (((array_header_t *)array)->length != count) {
-        char text[80];
-        snprintf(text, sizeof(text), "Begin size %d is not equal to fixed size %d", count,
-            ((array_header_t *)array)->length);
-        spacebound_throw_builtin("java/lang/IllegalStateException", text);
-        return NULL;
-    }
-    void **from = (void **)ARRAY_DATA(elements);
-    void **to = (void **)ARRAY_DATA(array);
-    for (int i = 0; i < count; i++) {
-        spacebound_check_astore(array, from[i]);
-        if (spacebound_pending) {
-            return NULL;
-        }
-        to[i] = from[i];
-    }
-    return array;
-}
-
-int spacebound_int_stream_sum(void *stream) {
-    spacebound_stream_obj_t *s = stream_check(stream);
-    if (!s || !stream_claim(s)) {
-        return 0;
-    }
-    stream_sink_t sink = {.kind = SINK_SUM};
-    stream_evaluate(s, &sink, 0);
-    return (int)sink.sum;
-}
-
-// Stream.iterator(). As in the JDK, it runs one source element at a time
-// through the stages and keeps what comes out.
-typedef struct {
-    spacebound_class_t *cls;
-    stream_sink_t buffer;
-    stream_run_t run;
-    int at;
-    int started;
-    int finished;
-} stream_iterator_t;
-
-void *spacebound_stream_iterator(void *stream) {
-    spacebound_stream_obj_t *s = stream_check(stream);
-    if (!s || !stream_claim(s)) {
-        return NULL;
-    }
-    stream_iterator_t *it = spacebound_alloc(sizeof(stream_iterator_t));
-    it->cls = &stream_iterator_class;
-    it->buffer.kind = SINK_BUFFER;
-    stream_run_open(&it->run, s, &it->buffer, 1);
-    return it;
-}
-
-static stream_iterator_t *stream_iterator_check(void *object, const char *method) {
-    if (*(spacebound_class_t **)object != &stream_iterator_class) {
-        spacebound_trap_builtin_call(object, method);
-    }
-    return object;
-}
-
-int spacebound_builtin_has_next(void *object) {
-    stream_iterator_t *it = stream_iterator_check(object, "java/util/Iterator.hasNext");
-    stream_buffer_t *ready = &it->buffer.buffer;
-    if (it->at < ready->count) {
-        return 1;
-    }
-    it->at = ready->count = 0;
-    if (!it->started) {
-        it->started = 1;
-        stream_sink_begin(it->run.head);
-    }
-    while (!spacebound_pending && !it->finished && ready->count == 0) {
-        void *element = NULL;
-        if (!stream_sink_cancelled(it->run.head) && stream_advance(&it->run.cursor, &element)) {
-            stream_sink_accept(it->run.head, element);
-        } else if (!spacebound_pending) {
-            it->finished = 1;
-            stream_sink_end(it->run.head);
-        }
-    }
-    return !spacebound_pending && ready->count > 0;
-}
-
-void *spacebound_builtin_next(void *object) {
-    stream_iterator_t *it = stream_iterator_check(object, "java/util/Iterator.next");
-    if (!spacebound_builtin_has_next(object)) {
-        if (!spacebound_pending) {
-            spacebound_throw_builtin("java/util/NoSuchElementException", NULL);
-        }
-        return NULL;
-    }
-    return stream_buffer_items(&it->buffer.buffer)[it->at++];
-}
-
-void spacebound_builtin_remove(void *object) {
-    (void)stream_iterator_check(object, "java/util/Iterator.remove");
-    spacebound_throw_builtin("java/lang/UnsupportedOperationException", "remove");
-}
-
-int spacebound_stream_any_match(void *stream, void *predicate, int slot) {
-    spacebound_stream_obj_t *s = stream_terminal(stream, predicate);
-    if (!s) {
-        return 0;
-    }
-    stream_sink_t sink = {.kind = SINK_ANY_MATCH, .fn = predicate, .slot = slot};
-    stream_evaluate(s, &sink, 1);
-    return sink.done;
-}
-
-int spacebound_stream_all_match(void *stream, void *predicate, int slot) {
-    spacebound_stream_obj_t *s = stream_terminal(stream, predicate);
-    if (!s) {
-        return 0;
-    }
-    stream_sink_t sink = {.kind = SINK_ALL_MATCH, .fn = predicate, .slot = slot};
-    stream_evaluate(s, &sink, 1);
-    return !sink.done;
-}
-
-void *spacebound_stream_find_first(void *stream) {
-    spacebound_stream_obj_t *s = stream_check(stream);
-    if (!s || !stream_claim(s)) {
-        return NULL;
-    }
-    stream_sink_t sink = {.kind = SINK_FIND_FIRST};
-    stream_evaluate(s, &sink, 1);
-    if (spacebound_pending) {
-        return NULL;
-    }
-    // A null first element throws, as Optional.of does.
-    return sink.done ? spacebound_optional_of(sink.value, 0) : spacebound_optional_empty_ref();
-}
-
-static spacebound_collector_t *collector_new(void) {
-    spacebound_collector_t *c = spacebound_alloc(sizeof(spacebound_collector_t));
-    c->cls = &spacebound_Collector_class;
-    return c;
-}
-
-// Collectors.toList and toSet: codegen passes the compiled ArrayList or
-// HashSet class with its constructor and add method.
-void *spacebound_collector_container(
-    spacebound_class_t *cls, int64_t size, void (*init)(void *), int (*add)(void *, void *)) {
-    spacebound_collector_t *c = collector_new();
-    c->container_class = cls;
-    c->container_size = size;
-    c->container_init = init;
-    c->container_add = add;
-    return c;
-}
-
-void *spacebound_collector_joining(void *delimiter, int has_delimiter) {
-    spacebound_collector_t *c = collector_new();
-    c->joining = 1;
-    c->delimiter = delimiter;
-    c->has_delimiter = has_delimiter;
-    return c;
-}
-
-void *spacebound_collector_to_collection(void *supplier, int get_slot, int add_slot) {
-    spacebound_collector_t *c = collector_new();
-    c->supplier = supplier;
-    c->get_slot = get_slot;
-    c->add_slot = add_slot;
-    return c;
-}
-
-// Collector.of. `finisher` is null only for the overload without one; the
-// combiner is checked but never needed, because every stream is sequential.
-void *spacebound_collector_of(
-    void *supplier, int get_slot, void *accumulator, int accept_slot, void *combiner,
-    void *finisher, int apply_slot, int has_finisher, void *characteristics) {
-    if (!supplier || !accumulator || !combiner || (has_finisher && !finisher) || !characteristics) {
-        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
-        return NULL;
-    }
-    spacebound_collector_t *c = collector_new();
-    c->supplier = supplier;
-    c->get_slot = get_slot;
-    c->accumulator = accumulator;
-    c->accept_slot = accept_slot;
-    c->finisher = finisher;
-    c->apply_slot = apply_slot;
-    void *identity = identity_finish_value();
-    if (spacebound_pending || !identity) {
-        if (!spacebound_pending) {
-            spacebound_throw_builtin("java/lang/InternalError", "characteristics");
-        }
-        return NULL;
-    }
-    void **flags = (void **)ARRAY_DATA(characteristics);
-    for (int i = 0; i < ((array_header_t *)characteristics)->length; i++) {
-        if (!flags[i]) {
-            spacebound_throw_builtin("java/lang/NullPointerException", NULL);
-            return NULL;
-        }
-        if (flags[i] == identity) {
-            c->finisher = NULL; // IDENTITY_FINISH skips the finisher.
-        }
-    }
-    return c;
-}
-
-static void check_collector(void *collector) {
-    if (collector && *(spacebound_class_t **)collector != &spacebound_Collector_class) {
-        spacebound_trap_unimplemented_jdk("a user-defined java/util/stream/Collector");
-    }
-}
-
-void *spacebound_collector_and_then(void *collector, void *finisher, int apply_slot) {
-    check_collector(collector);
-    if (!collector || !finisher) {
-        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
-        return NULL;
-    }
-    spacebound_collector_t *c = collector_new();
-    *c = *(spacebound_collector_t *)collector;
-    c->inner = collector;
-    c->finisher = finisher;
-    c->apply_slot = apply_slot;
-    return c;
-}
-
-static void *finish_collector(spacebound_collector_t *c, void *value) {
-    if (c->inner) {
-        value = finish_collector(c->inner, value);
-    } else if (c->joining) {
-        return spacebound_sb_tostring(value);
-    }
-    return c->finisher && !spacebound_pending ? sam_call_obj(c->finisher, c->apply_slot, value, 1) : value;
-}
-
-void *spacebound_stream_collect(void *stream, void *collector) {
-    check_collector(collector);
-    spacebound_stream_obj_t *s = stream_terminal(stream, collector);
-    if (!s) {
-        return NULL;
-    }
-    spacebound_collector_t *c = collector;
-    stream_sink_t sink = {.kind = SINK_COLLECT, .collector = c};
-    stream_evaluate(s, &sink, 0);
-    if (spacebound_pending) {
-        return NULL;
-    }
-    return finish_collector(c, sink.value);
-}
-
-void *spacebound_string_join_iterable(
-    void *delimiter, void *elements, int iterator_slot, int has_next_slot, int next_slot) {
-    void *stream = spacebound_collection_stream(elements, iterator_slot, has_next_slot, next_slot);
-    return spacebound_pending ? NULL : spacebound_stream_collect(stream, spacebound_collector_joining(delimiter, 1));
-}
 
 void *spacebound_optional_map(void *opt, void *mapper, int slot) {
     if (!opt) {
@@ -26658,6 +25570,45 @@ void *spacebound_string_from_latin1(void *bytes, int high, int from, int count) 
     return decode_bytes(bytes, from, count, 2);
 }
 
+void *spacebound_string_from_points(void *points, int from, int count) {
+    if (!points) {
+        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
+        return NULL;
+    }
+    int length = ((array_header_t *)points)->length;
+    if ((from | count) < 0 || from > length - count) {
+        char message[80];
+        snprintf(message, sizeof(message), "Range [%d, %d + %d) out of bounds for length %d", from, from, count, length);
+        spacebound_throw_builtin("java/lang/StringIndexOutOfBoundsException", message);
+        return NULL;
+    }
+    const int32_t *at = (const int32_t *)ARRAY_DATA(points) + from;
+    uint16_t *units = malloc((size_t)(count ? count : 1) * 2 * sizeof(uint16_t));
+    if (!units) {
+        fprintf(stderr, "spacebound: out of memory\n");
+        exit(1);
+    }
+    int size = 0;
+    for (int i = 0; i < count; i++) {
+        int point = at[i];
+        if (point < 0 || point > 0x10FFFF) {
+            free(units);
+            char message[16];
+            snprintf(message, sizeof(message), "%d", point);
+            spacebound_throw_builtin("java/lang/IllegalArgumentException", message);
+            return NULL;
+        }
+        if (point > 0xFFFF) {
+            units[size++] = (uint16_t)(0xD800 + ((point - 0x10000) >> 10));
+            point = 0xDC00 + (point & 0x3FF);
+        }
+        units[size++] = (uint16_t)point;
+    }
+    void *text = string_from_units(units, size);
+    free(units);
+    return text;
+}
+
 void *spacebound_string_decode_range(void *bytes, int from, int count) {
     return decode_bytes(bytes, from, count, 1);
 }
@@ -26786,14 +25737,29 @@ typedef struct {
 typedef struct {
     spacebound_class_t *cls;
     void *pattern;
+    // The text at the last search, and the program's own object for it.
     void *text;
+    void *input;
+    spacebound_pattern_t *origin;
     int flags;
     // Where appendReplacement goes on.
     int append_at;
+    // The last match. `first` is -1 without one.
     int first;
     int last;
-    int from;
+    // Where the match before it ended, for `\\G`.
+    int old_last;
+    int region_start;
+    int region_end;
+    int8_t transparent;
+    int8_t loose_ends; // useAnchoringBounds(false)
+    int8_t hit_end;
+    int8_t require_end;
     int group_count;
+    // What a search needs of the pattern and the text, or NULL.
+    rx_node *root;
+    uint16_t *units;
+    int unit_count;
     // Capture spans of the last match, -1 where a group took no part in it.
     int group_start[RX_NGROUP];
     int group_end[RX_NGROUP];
@@ -26880,97 +25846,209 @@ void *spacebound_pattern_split(void *pattern, void *input) {
     return spacebound_pattern_split_limit(pattern, input, 0);
 }
 
-void *spacebound_pattern_matcher(void *pattern, void *input) {
-    if (!input) {
+static void matcher_free(spacebound_matcher_t *m) {
+    rx_free(m->root);
+    free(m->units);
+    m->root = NULL;
+    m->units = NULL;
+}
+
+// Takes the text over again, since a CharSequence other than a String can
+// change between two searches.
+static int matcher_read_input(spacebound_matcher_t *m) {
+    if (!m->input) {
         spacebound_throw_builtin("java/lang/NullPointerException",
             "Cannot invoke \"java.lang.CharSequence.length()\" because \"this.text\" is null");
+        return 0;
+    }
+    if (m->input == m->text) {
+        return 1;
+    }
+    void *text = spacebound_cs_tostring(m->input);
+    if (spacebound_pending) {
+        return 0;
+    }
+    m->text = text;
+    free(m->units);
+    m->units = NULL;
+    return 1;
+}
+
+static void matcher_set_pattern(spacebound_matcher_t *m, void *pattern) {
+    m->origin = pattern;
+    m->pattern = m->origin->pattern;
+    m->flags = m->origin->flags;
+    m->group_count = m->origin->group_count;
+}
+
+void *spacebound_matcher_reset(void *matcher) {
+    spacebound_matcher_t *m = matcher;
+    if (!matcher_read_input(m)) {
         return NULL;
     }
-    void *text = input;
-    spacebound_class_t *meta = *(spacebound_class_t **)input;
-    if (meta != &spacebound_String_class) {
-        text = spacebound_cs_tostring(input);
-        if (spacebound_pending) {
-            return NULL;
-        }
-    }
-    void *matcher = spacebound_alloc(sizeof(spacebound_matcher_t));
-    spacebound_matcher_t *m = matcher;
-    m->cls = &spacebound_Matcher_class;
-    m->pattern = ((spacebound_pattern_t *)pattern)->pattern;
-    m->text = text;
-    m->flags = ((spacebound_pattern_t *)pattern)->flags;
-    m->group_count = ((spacebound_pattern_t *)pattern)->group_count;
-    m->append_at = 0;
     m->first = -1;
     m->last = 0;
-    m->from = 0;
+    m->old_last = -1;
+    m->append_at = 0;
+    m->region_start = 0;
+    m->region_end = spacebound_string_length(m->text);
+    return m;
+}
+
+void *spacebound_pattern_matcher(void *pattern, void *input) {
+    spacebound_matcher_t *m = alloc_native(sizeof(spacebound_matcher_t));
+    m->cls = &spacebound_Matcher_class;
+    matcher_set_pattern(m, pattern);
+    m->input = input;
+    return spacebound_matcher_reset(m);
+}
+
+void *spacebound_matcher_reset_input(void *matcher, void *input) {
+    ((spacebound_matcher_t *)matcher)->input = input;
+    return spacebound_matcher_reset(matcher);
+}
+
+void *spacebound_matcher_use_pattern(void *matcher, void *pattern) {
+    spacebound_matcher_t *m = matcher;
+    if (!pattern) {
+        spacebound_throw_builtin("java/lang/IllegalArgumentException", "Pattern cannot be null");
+        return NULL;
+    }
+    if (m->origin != pattern) {
+        rx_free(m->root);
+        m->root = NULL;
+        matcher_set_pattern(m, pattern);
+    }
+    memset(m->group_start, -1, sizeof(m->group_start));
+    memset(m->group_end, -1, sizeof(m->group_end));
+    return m;
+}
+
+void *spacebound_matcher_pattern(void *matcher) {
+    return ((spacebound_matcher_t *)matcher)->origin;
+}
+
+void *spacebound_matcher_region(void *matcher, int start, int end) {
+    spacebound_matcher_t *m = matcher;
+    if (!spacebound_matcher_reset(m)) {
+        return NULL;
+    }
+    int length = m->region_end;
+    const char *wrong = start < 0 || start > length ? "start" : end < 0 || end > length ? "end" : NULL;
+    if (wrong || start > end) {
+        spacebound_throw_builtin("java/lang/IndexOutOfBoundsException", wrong ? wrong : "start > end");
+        return NULL;
+    }
+    m->region_start = start;
+    m->region_end = end;
+    return m;
+}
+
+void *spacebound_matcher_use_transparent(void *matcher, int on) {
+    ((spacebound_matcher_t *)matcher)->transparent = on != 0;
     return matcher;
+}
+
+void *spacebound_matcher_use_anchoring(void *matcher, int on) {
+    ((spacebound_matcher_t *)matcher)->loose_ends = !on;
+    return matcher;
+}
+
+int spacebound_matcher_has_transparent(void *matcher) {
+    return ((spacebound_matcher_t *)matcher)->transparent;
+}
+
+int spacebound_matcher_has_anchoring(void *matcher) {
+    return !((spacebound_matcher_t *)matcher)->loose_ends;
+}
+
+int spacebound_matcher_hit_end(void *matcher) {
+    return ((spacebound_matcher_t *)matcher)->hit_end;
+}
+
+int spacebound_matcher_require_end(void *matcher) {
+    return ((spacebound_matcher_t *)matcher)->require_end;
 }
 
 typedef enum { MATCH_FIND, MATCH_ALL, MATCH_START } match_mode_t;
 
 static int matcher_search(spacebound_matcher_t *m, int from, match_mode_t mode) {
-    rx_parse ps;
-    rx_node *root = NULL;
-    uint16_t *ru = NULL;
-    int rn = 0;
-    if (!rx_compile_flags(m->pattern, m->flags, &ps, &root, &ru, &rn)) {
+    if (!matcher_read_input(m)) {
         return 0;
     }
-    string_t *s = m->text;
-    int sn = 0;
-    uint16_t *su = utf16_units(s->data, s->len, &sn);
+    if (!m->root) {
+        rx_parse ps;
+        uint16_t *ru = NULL;
+        int rn = 0;
+        if (!rx_compile_flags(m->pattern, m->flags, &ps, &m->root, &ru, &rn)) {
+            m->root = NULL;
+            return 0;
+        }
+        free(ru);
+    }
+    if (!m->units) {
+        string_t *text = m->text;
+        m->units = utf16_units(text->data, text->len, &m->unit_count);
+        sb_gc_note_external((size_t)m->unit_count * sizeof(uint16_t));
+    }
     rx_run run;
-    rx_prepare(&run, root, su, sn);
-    int hit = 0;
+    rx_forget(m->root);
+    rx_prepare(&run, m->root, m->units, m->unit_count);
+    run.from = m->region_start;
+    run.n = m->region_end < m->unit_count ? m->region_end : m->unit_count;
+    if (!m->loose_ends) {
+        run.first_edge = run.from;
+        run.last_edge = run.n;
+    }
+    if (!m->transparent) {
+        run.first_seen = run.from;
+        run.last_seen = run.n;
+    }
+    run.anchor = m->old_last < 0 ? from : m->old_last;
+    int hit = from;
     int end = 0;
     int found = 0;
     if (mode != MATCH_FIND) {
-        end = rx_match(&run, root, 0, mode == MATCH_ALL ? &rx_end : &rx_stop);
+        end = rx_match(&run, m->root, from, mode == MATCH_ALL ? &rx_end : &rx_stop);
         found = end >= 0;
-    } else if (from <= sn && rx_find(&run, root, from, &hit, &end)) {
-        found = 1;
+    } else {
+        found = rx_find(&run, m->root, from, &hit, &end);
     }
-    rx_free(root);
-    free(su);
-    free(ru);
-    if (!found) {
-        m->first = -1;
-        return 0;
+    m->hit_end = run.hit_end != 0;
+    m->require_end = run.require_end != 0;
+    m->first = -1;
+    if (found) {
+        m->first = hit;
+        m->last = end;
+        memcpy(m->group_start, run.groups.gs, sizeof(m->group_start));
+        memcpy(m->group_end, run.groups.ge, sizeof(m->group_end));
+    } else {
+        // Most programs search until there is no match, and then drop the matcher.
+        matcher_free(m);
     }
-    m->first = hit;
-    m->last = end;
-    m->from = end == hit ? end + 1 : end;
-    memcpy(m->group_start, run.groups.gs, sizeof(m->group_start));
-    memcpy(m->group_end, run.groups.ge, sizeof(m->group_end));
-    return 1;
+    m->old_last = m->last;
+    return found;
 }
 
 int spacebound_matcher_find(void *matcher) {
     spacebound_matcher_t *m = matcher;
-    return matcher_search(m, m->from, MATCH_FIND);
+    int from = m->last == m->first ? m->last + 1 : m->last;
+    if (from < m->region_start) {
+        from = m->region_start;
+    }
+    if (from > m->region_end) {
+        m->first = -1;
+        return 0;
+    }
+    return matcher_search(m, from, MATCH_FIND);
 }
 
 int spacebound_matcher_matches(void *matcher) {
-    spacebound_matcher_t *m = matcher;
-    m->from = 0;
-    return matcher_search(m, 0, MATCH_ALL);
+    return matcher_search(matcher, ((spacebound_matcher_t *)matcher)->region_start, MATCH_ALL);
 }
 
 int spacebound_matcher_looking_at(void *matcher) {
-    spacebound_matcher_t *m = matcher;
-    m->from = 0;
-    return matcher_search(m, 0, MATCH_START);
-}
-
-void *spacebound_matcher_reset(void *matcher) {
-    spacebound_matcher_t *m = matcher;
-    m->first = -1;
-    m->last = 0;
-    m->from = 0;
-    m->append_at = 0;
-    return m;
+    return matcher_search(matcher, ((spacebound_matcher_t *)matcher)->region_start, MATCH_START);
 }
 
 static void matcher_need_match(spacebound_matcher_t *m) {
@@ -26991,19 +26069,25 @@ int spacebound_matcher_end(void *matcher) {
     return spacebound_pending ? -1 : m->last;
 }
 
+static void *matcher_text(spacebound_matcher_t *m, int start, int end) {
+    return m->units ? string_from_units(m->units + start, end - start) : spacebound_string_substring(m->text, start, end);
+}
+
 void *spacebound_matcher_group(void *matcher) {
     spacebound_matcher_t *m = matcher;
     matcher_need_match(m);
     if (spacebound_pending) {
         return NULL;
     }
-    return spacebound_string_substring(m->text, m->first, m->last);
+    return matcher_text(m, m->first, m->last);
 }
 
 int spacebound_matcher_find_from(void *matcher, int from) {
     spacebound_matcher_t *m = matcher;
-    int length = spacebound_string_length(m->text);
-    if (from < 0 || from > length) {
+    if (!matcher_read_input(m)) {
+        return 0;
+    }
+    if (from < 0 || from > spacebound_string_length(m->text)) {
         spacebound_throw_builtin("java/lang/IndexOutOfBoundsException", "Illegal start index");
         return 0;
     }
@@ -27040,21 +26124,57 @@ void *spacebound_matcher_group_text(void *matcher, int group) {
     if (!matcher_need_group(m, group) || m->group_start[group] < 0) {
         return NULL;
     }
-    return spacebound_string_substring(m->text, m->group_start[group], m->group_end[group]);
+    return matcher_text(m, m->group_start[group], m->group_end[group]);
 }
 
 int spacebound_matcher_group_count(void *matcher) {
     return ((spacebound_matcher_t *)matcher)->group_count;
 }
 
-// Without region(), the region is the text.
+void *spacebound_matcher_to_string(void *matcher) {
+    spacebound_matcher_t *m = matcher;
+    void *sb = spacebound_sb_new();
+    char region[64];
+    snprintf(region, sizeof(region), " region=%d,%d lastmatch=", m->region_start, m->region_end);
+    const char *start = "java.util.regex.Matcher[pattern=";
+    string_t *pattern = m->origin->text;
+    sb_put(sb, start, (int)strlen(start));
+    sb_put(sb, pattern->data, pattern->len);
+    sb_put(sb, region, (int)strlen(region));
+    if (m->first >= 0) {
+        string_t *match = spacebound_matcher_group(m);
+        sb_put(sb, match->data, match->len);
+    }
+    sb_put(sb, "]", 1);
+    return spacebound_sb_tostring(sb);
+}
+
 int spacebound_matcher_region_start(void *matcher) {
-    (void)matcher;
-    return 0;
+    return ((spacebound_matcher_t *)matcher)->region_start;
 }
 
 int spacebound_matcher_region_end(void *matcher) {
-    return spacebound_string_length(((spacebound_matcher_t *)matcher)->text);
+    return ((spacebound_matcher_t *)matcher)->region_end;
+}
+
+// The name of each group of a pattern, null where it has none.
+void *spacebound_pattern_group_names(void *pattern) {
+    spacebound_pattern_t *p = pattern;
+    rx_parse ps;
+    rx_node *root = NULL;
+    uint16_t *ru = NULL;
+    int rn = 0;
+    if (!rx_compile_flags(p->pattern, p->flags, &ps, &root, &ru, &rn)) {
+        return NULL;
+    }
+    rx_free(root);
+    free(ru);
+    void *names = spacebound_new_objarray(&spacebound_String_class, p->group_count + 1);
+    for (int i = 0; i < ps.nnames && !spacebound_pending; i++) {
+        void *name = spacebound_new_string(ps.names[i], (int)strlen(ps.names[i]));
+        ((void **)ARRAY_DATA(names))[ps.name_group[i]] = name;
+    }
+    return names;
 }
 
 // The number of a named group.
@@ -27389,7 +26509,6 @@ void *spacebound_matcher_append_replacement(void *matcher, void *builder, void *
     if (!rx_compile_flags(m->pattern, m->flags, &ps, &root, &ru, &rn)) {
         return NULL;
     }
-    rx_free(root);
     free(ru);
     string_t *s = m->text;
     string_t *repl_s = replacement;
@@ -27409,6 +26528,7 @@ void *spacebound_matcher_append_replacement(void *matcher, void *builder, void *
         spacebound_builtin_append(builder, string_from_units(out, out_n));
         m->append_at = m->last;
     }
+    rx_free(root);
     free(out);
     free(su);
     free(repl);
@@ -30356,6 +29476,8 @@ static void sb_gc_release(void *obj) {
         free((void *)t->name);
     } else if (cls == &spacebound_ServerSocket_class || cls == &spacebound_Socket_class) {
         spacebound_socket_close(obj);
+    } else if (cls == &spacebound_Matcher_class) {
+        matcher_free(obj);
     }
 }
 
