@@ -19438,9 +19438,110 @@ static int rx_take_point(rx_parse *ps) {
     return high;
 }
 
+static int rx_hex_value(int ch);
+
+// The character that an escape stands for, whose letter `e` was just read.
+// Returns 1, or 0 when the letter stands for something else, or -1 after an
+// error. The rules and the places of errors are those of the JDK.
+static int rx_escaped_point(rx_parse *ps, int e, int *point) {
+    int v = 0;
+    switch (e) {
+    case 'n': *point = '\n'; return 1;
+    case 't': *point = '\t'; return 1;
+    case 'r': *point = '\r'; return 1;
+    case 'f': *point = '\f'; return 1;
+    case 'a': *point = 7; return 1;
+    case 'e': *point = 27; return 1;
+    case 'c':
+        if (ps->i >= ps->n) {
+            rx_fail(ps, "Illegal control escape sequence", ps->i - 1);
+            return -1;
+        }
+        *point = rx_take(ps) ^ 64;
+        return 1;
+    case '0':
+        for (int digits = 0; rx_peek(ps) >= '0' && rx_peek(ps) <= '7'; digits++) {
+            // A third digit only if the first is at most 3.
+            if (digits == 3 || (digits == 2 && v > 037)) {
+                break;
+            }
+            v = v << 3 | (rx_take(ps) - '0');
+            e = -1;
+        }
+        if (e == '0') {
+            rx_fail(ps, "Illegal octal escape sequence", ps->i);
+            return -1;
+        }
+        *point = v;
+        return 1;
+    case 'x':
+        if (rx_peek(ps) == '{' && ps->i + 1 < ps->n && rx_hex_value(ps->p[ps->i + 1]) >= 0) {
+            rx_take(ps);
+            while (rx_hex_value(rx_peek(ps)) >= 0) {
+                v = v << 4 | rx_hex_value(rx_take(ps));
+                if (v > 0x10FFFF) {
+                    rx_fail(ps, "Hexadecimal codepoint is too big", ps->i - 1);
+                    return -1;
+                }
+            }
+            if (rx_peek(ps) != '}') {
+                rx_fail(ps, "Unclosed hexadecimal escape sequence", ps->i);
+                return -1;
+            }
+            rx_take(ps);
+            *point = v;
+            return 1;
+        }
+        for (int digits = 0; digits < 2; digits++) {
+            int digit = rx_hex_value(rx_peek(ps));
+            if (digit < 0) {
+                rx_fail(ps, "Illegal hexadecimal escape sequence", ps->i);
+                return -1;
+            }
+            rx_take(ps);
+            v = v << 4 | digit;
+        }
+        *point = v;
+        return 1;
+    case 'u':
+        for (int unit = 0; unit < 2; unit++) {
+            int low = 0;
+            if (unit == 1
+                && !(v >= 0xD800 && v <= 0xDBFF && ps->i + 5 < ps->n && ps->p[ps->i] == '\\'
+                    && ps->p[ps->i + 1] == 'u')) {
+                break;
+            }
+            int at = ps->i + (unit ? 2 : 0);
+            for (int digits = 0; digits < 4; digits++) {
+                int digit = at + digits < ps->n ? rx_hex_value(ps->p[at + digits]) : -1;
+                if (digit < 0) {
+                    rx_fail(ps, "Illegal Unicode escape sequence", at + digits);
+                    return -1;
+                }
+                low = low << 4 | digit;
+            }
+            if (!unit) {
+                v = low;
+                ps->i = at + 4;
+            } else if (low >= 0xDC00 && low <= 0xDFFF) {
+                v = 0x10000 + ((v - 0xD800) << 10) + (low - 0xDC00);
+                ps->i = at + 4;
+            }
+        }
+        *point = v;
+        return 1;
+    default:
+        if ((e >= 'a' && e <= 'z') || (e >= 'A' && e <= 'Z') || (e >= '1' && e <= '9')) {
+            return 0;
+        }
+        *point = e;
+        return 1;
+    }
+}
+
 // Everything up to the closing bracket, which stays. Classes in the class are
 // the list `y`, and what follows && is `x`.
-static rx_node *rx_parse_class_items(rx_parse *ps, int start) {
+static rx_node *rx_parse_class_items(rx_parse *ps) {
     rx_node *cls = rx_new(RX_CLASS);
     rx_note_flags(ps, cls);
     int first = 1;
@@ -19461,7 +19562,7 @@ static rx_node *rx_parse_class_items(rx_parse *ps, int start) {
             if (first) {
                 continue;
             }
-            cls->x = rx_parse_class_items(ps, start);
+            cls->x = rx_parse_class_items(ps);
             break;
         }
         first = 0;
@@ -19476,12 +19577,11 @@ static rx_node *rx_parse_class_items(rx_parse *ps, int start) {
         }
         if (a == '\\') {
             if (ps->i >= ps->n) {
-                rx_fail(ps, "Unclosed character class", start);
+                rx_fail(ps, "Unclosed character class", ps->n - 1);
                 return cls;
             }
             a = rx_take(ps);
-            if (a == 'd' || a == 'D' || a == 's' || a == 'S' || a == 'w' || a == 'W'
-                || a == 'n' || a == 't' || a == 'r' || a == 'f') {
+            if (a == 'd' || a == 'D' || a == 's' || a == 'S' || a == 'w' || a == 'W') {
                 rx_class_escape(ps, cls, a);
                 continue;
             }
@@ -19489,31 +19589,6 @@ static rx_node *rx_parse_class_items(rx_parse *ps, int start) {
                 if (!rx_parse_property(ps, cls, a == 'P')) {
                     return cls;
                 }
-                continue;
-            }
-            if (a == 'x' || a == '0') {
-                int v = 0;
-                if (a == 'x') {
-                    int d1 = rx_hex_value(rx_peek(ps));
-                    int d2 = d1 >= 0 && ps->i + 1 < ps->n ? rx_hex_value(ps->p[ps->i + 1]) : -1;
-                    if (d1 < 0 || d2 < 0) {
-                        rx_fail(ps, "Illegal hexadecimal escape sequence", ps->n);
-                        return cls;
-                    }
-                    rx_take(ps);
-                    rx_take(ps);
-                    v = (d1 << 4) | d2;
-                } else {
-                    int digits = 0;
-                    while (digits < 3 && rx_peek(ps) >= '0' && rx_peek(ps) <= '7') {
-                        v = (v << 3) | (rx_take(ps) - '0');
-                        digits++;
-                        if (digits == 1 && v > 3) {
-                            break;
-                        }
-                    }
-                }
-                rx_add_range(cls, v, v);
                 continue;
             }
             if (a == 'v' || a == 'h') {
@@ -19534,16 +19609,39 @@ static rx_node *rx_parse_class_items(rx_parse *ps, int start) {
                 }
                 continue;
             }
+            int kind = rx_escaped_point(ps, a, &a);
+            if (kind <= 0) {
+                if (!kind) {
+                    rx_fail(ps, "Illegal/unsupported escape sequence", ps->i - 1);
+                }
+                return cls;
+            }
+        }
+        if (rx_peek(ps) == '-' && ps->i + 1 == ps->n) {
+            // The JDK reads its end mark, a zero, as the end of the range.
+            rx_fail(ps, "Illegal character range", ps->n);
+            return cls;
         }
         if (rx_peek(ps) == '-' && ps->i + 1 < ps->n && ps->p[ps->i + 1] != ']' && ps->p[ps->i + 1] != '[') {
             rx_take(ps);
             int b = rx_take_point(ps);
             if (b == '\\') {
                 if (ps->i >= ps->n) {
-                    rx_fail(ps, "Unclosed character class", start);
+                    rx_fail(ps, "Illegal character range", ps->n);
                     return cls;
                 }
-                b = rx_take(ps);
+                // A letter for a set of characters ends no range.
+                int letter = rx_take(ps);
+                int kind = rx_escaped_point(ps, letter, &b);
+                if (!kind && !strchr("dDhHsSvVwW", letter)) {
+                    rx_fail(ps, "Illegal/unsupported escape sequence", ps->i - 1);
+                }
+                if (ps->failed) {
+                    return cls;
+                }
+                if (!kind) {
+                    b = -1;
+                }
             }
             if (a > b) {
                 rx_fail(ps, "Illegal character range", ps->i - 1);
@@ -19556,20 +19654,19 @@ static rx_node *rx_parse_class_items(rx_parse *ps, int start) {
     }
     rx_skip_comments(ps);
     if (rx_peek(ps) != ']') {
-        rx_fail(ps, "Unclosed character class", start);
+        rx_fail(ps, "Unclosed character class", ps->n - 1);
     }
     return cls;
 }
 
 static rx_node *rx_parse_class(rx_parse *ps) {
-    int start = ps->i - 1;
     int negated = 0;
     rx_skip_comments(ps);
     if (rx_peek(ps) == '^') {
         negated = 1;
         rx_take(ps);
     }
-    rx_node *cls = rx_parse_class_items(ps, start);
+    rx_node *cls = rx_parse_class_items(ps);
     if (!ps->failed) {
         rx_take(ps);
     }
@@ -19583,10 +19680,12 @@ static int rx_parse_number(rx_parse *ps, int *out) {
     }
     int v = 0;
     while (rx_digit(rx_peek(ps))) {
-        v = v * 10 + (rx_take(ps) - '0');
-        if (v > 100000) {
-            v = 100000;
+        int digit = rx_take(ps) - '0';
+        if (v > (INT_MAX - digit) / 10) {
+            rx_fail(ps, "Illegal repetition range", ps->i - 1);
+            break;
         }
+        v = v * 10 + digit;
     }
     *out = v;
     return 1;
@@ -20145,71 +20244,12 @@ static rx_node *rx_parse_atom(rx_parse *ps) {
             rx_parse_property(ps, prop, e == 'P');
             return prop;
         }
-        if (e == 'x') {
-            int hex_at = ps->i;
-            int v = 0;
-            if (rx_peek(ps) == '{') {
-                rx_take(ps);
-                int digits = 0;
-                while (rx_hex_value(rx_peek(ps)) >= 0) {
-                    v = (v << 4) | rx_hex_value(rx_take(ps));
-                    digits++;
-                }
-                if (!digits || rx_peek(ps) != '}') {
-                    rx_fail(ps, "Illegal hexadecimal escape sequence", hex_at);
-                    return rx_new(RX_SEQ);
-                }
-                rx_take(ps);
-            } else {
-                int d1 = rx_hex_value(rx_peek(ps));
-                int d2 = d1 >= 0 && ps->i + 1 < ps->n ? rx_hex_value(ps->p[ps->i + 1]) : -1;
-                if (d1 < 0 || d2 < 0) {
-                    rx_fail(ps, "Illegal hexadecimal escape sequence", ps->n);
-                    return rx_new(RX_SEQ);
-                }
-                rx_take(ps);
-                rx_take(ps);
-                v = (d1 << 4) | d2;
+        int kind = rx_escaped_point(ps, e, &e);
+        if (kind <= 0) {
+            if (!kind) {
+                rx_fail(ps, "Illegal/unsupported escape sequence", ps->i - 1);
             }
-            e = v;
-        } else if (e == '0') {
-            int v = 0;
-            int digits = 0;
-            while (digits < 3 && rx_peek(ps) >= '0' && rx_peek(ps) <= '7') {
-                v = (v << 3) | (rx_take(ps) - '0');
-                digits++;
-                if (digits == 1 && v > 3) {
-                    break;
-                }
-            }
-            if (!digits) {
-                rx_fail(ps, "Illegal octal escape sequence", ps->i);
-                return rx_new(RX_SEQ);
-            }
-            e = v;
-        } else if (e == 'n') {
-            e = '\n';
-        } else if (e == 't') {
-            e = '\t';
-        } else if (e == 'r') {
-            e = '\r';
-        } else if (e == 'f') {
-            e = '\f';
-        } else if (e == 'u' && ps->i + 4 <= ps->n) {
-            int v = 0;
-            int ok = 1;
-            for (int k = 0; k < 4; k++) {
-                int h = rx_take(ps);
-                int d = -1;
-                if (h >= '0' && h <= '9') d = h - '0';
-                else if (h >= 'a' && h <= 'f') d = h - 'a' + 10;
-                else if (h >= 'A' && h <= 'F') d = h - 'A' + 10;
-                else ok = 0;
-                v = (v << 4) | (d < 0 ? 0 : d);
-            }
-            if (ok) {
-                e = v;
-            }
+            return rx_new(RX_SEQ);
         }
         rx_node *lit = rx_new(RX_LIT);
         rx_note_flags(ps, lit);
@@ -20260,10 +20300,13 @@ static rx_node *rx_parse_piece(rx_parse *ps) {
         min = 0;
         max = 1;
     } else {
-        int save = ps->i;
+        // Errors name the character that is wrong, as in the JDK.
         rx_take(ps);
         if (!rx_parse_number(ps, &min)) {
-            ps->i = save;
+            rx_fail(ps, "Illegal repetition", ps->i);
+            return head;
+        }
+        if (ps->failed) {
             return head;
         }
         max = min;
@@ -20274,13 +20317,14 @@ static rx_node *rx_parse_piece(rx_parse *ps) {
             }
         }
         if (rx_peek(ps) != '}') {
-            rx_fail(ps, "Illegal repetition", save);
+            rx_fail(ps, "Unclosed counted closure", ps->i);
+            return head;
+        }
+        if (max >= 0 && min > max) {
+            rx_fail(ps, "Illegal repetition range", ps->i);
             return head;
         }
         rx_take(ps);
-        if (max >= 0 && min > max) {
-            rx_fail(ps, "Illegal repetition range", save);
-        }
     }
     int greedy = 1;
     if (rx_peek(ps) == '?') {
