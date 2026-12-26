@@ -99,7 +99,7 @@ private func methodReferenceTarget(
 }
 
 /// The load instruction and slot count of each parameter in `(...`.
-private func argumentLoads(_ parameters: Substring) -> [(opcode: UInt8, slots: Int)]? {
+func argumentLoads(_ parameters: Substring) -> [(opcode: UInt8, slots: Int)]? {
     var out: [(opcode: UInt8, slots: Int)] = []
     var rest = parameters.dropFirst()
     while let first = rest.first {

@@ -38,6 +38,8 @@ public struct ReachabilityResult: Sendable {
     public var serviceProviders: Set<String> = []
     /// Classes of the JDK that its own code finds by name. See `certificateExtensions`.
     public var classesOfJDK: Set<String> = []
+    /// Classes of the JDK with methods that expressions may call.
+    public var classesOfExpressions: Set<String> = []
     /// Whether the code makes dynamic proxies.
     public var makesProxies = false
     /// See `proxiedPlatformInterfaces`. Only for `keepsNamedConstructors`.
@@ -122,6 +124,7 @@ public func computeReachability(
     loadClass: ClassLoadHook? = nil,
     externalOwnerSites: Bool = true,
     keepsNamedConstructors: Bool = false,
+    expressions: ExpressionNames = ExpressionNames(),
     findServiceProviders: () -> [String: [String]] = { [:] }
 ) -> ReachabilityResult {
     var result = ReachabilityResult()
@@ -212,6 +215,47 @@ public func computeReachability(
         }
     }
 
+    /// Keep the methods of the JDK that expressions name, on every public class
+    /// that the program has. Spring calls an override in any other class
+    /// through the public class or interface that declares it.
+    func keepExpressionMethods(of name: String) {
+        guard name.hasPrefix("java/") || name.hasPrefix("javax/"), let file = hierarchy.classes[name],
+            (file.nesting?.accessFlags ?? file.accessFlags) & 0x0001 != 0
+        else { return }
+        let isInterface = file.accessFlags & 0x0200 != 0
+        for method in file.methods
+        where method.accessFlags & 0x0001 != 0 && expressions.methods.contains(method.name) {
+            result.classesOfExpressions.insert(name)
+            if method.accessFlags & 0x0008 == 0 {
+                recordSite(VirtualSite(
+                    receiverRoot: name, name: method.name, descriptor: method.descriptor, isInterface: isInterface))
+            }
+            noteCall(MethodRef(className: name, name: method.name, descriptor: method.descriptor))
+        }
+    }
+
+    /// Keep a class that expressions name: its static fields, and its
+    /// constructors for `new`.
+    func keepExpressionType(_ name: String) {
+        guard isPlatformClassName(name) else { return }
+        ensureLoaded(name)
+        guard let file = classes[name] else {
+            // An expression can write a dot before the name of a member class.
+            if let slash = name.lastIndex(of: "/"),
+                name[..<slash].split(separator: "/").last?.first?.isUppercase == true
+            {
+                keepExpressionType(name.replacingCharacters(in: slash ... slash, with: "$"))
+            }
+            return
+        }
+        noteInitialized(name)
+        result.classesOfJDK.insert(name)
+        guard file.accessFlags & 0x0400 == 0 else { return }
+        for method in file.methods where method.name == "<init>" && method.accessFlags & 0x0001 != 0 {
+            noteCall(MethodRef(className: name, name: method.name, descriptor: method.descriptor))
+        }
+    }
+
     func notePackage(of name: String) {
         guard let slash = name.lastIndex(of: "/"), !name.hasSuffix("/package-info") else { return }
         noteClass(name[...slash] + "package-info")
@@ -255,6 +299,7 @@ public func computeReachability(
                         queue.append(ref)
                     }
                 }
+                if !expressions.methods.isEmpty { keepExpressionMethods(of: name) }
             }
         } else {
             result.externalClasses.insert(name)
@@ -872,6 +917,7 @@ public func computeReachability(
         noteInitialized(entry.className)
         enqueue(entry)
     }
+    for type in expressions.types.sorted() { keepExpressionType(type) }
     let entryClasses = Set(entries.map(\.className))
     while true {
         if let next = queue.popLast() {
