@@ -360,6 +360,7 @@ typedef struct {
 } spacebound_generics_t;
 
 void spacebound_register_generics(const spacebound_generics_t *generics);
+void spacebound_register_calls(void);
 void spacebound_register_resources(const spacebound_resource_t *resources, int count, const unsigned char *data);
 void spacebound_report_thread(const char *name);
 

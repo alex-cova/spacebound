@@ -1343,6 +1343,16 @@ final class OnDemandJDKCatalog: @unchecked Sendable {
         }
     }
 
+    /// A class of `java.base` that the runtime provides instead, for the list
+    /// of its members.
+    func declaration(of name: String) throws -> ClassFile? {
+        try lock.withLock {
+            let index = try indexes["java.base"] ?? JmodClassIndex(javaHome: javaHome)
+            indexes["java.base"] = index
+            return try index.read(name).map { try ClassFile.parse($0.data, source: $0.entry) }
+        }
+    }
+
     /// The `jdkDataFiles` that the classes of a build read.
     func dataFiles(for classes: [String: ClassFile]) throws -> [String: [UInt8]] {
         let needed = jdkDataFiles.filter { $0.readers.contains { classes[$0] != nil } }
@@ -1690,6 +1700,7 @@ func computeProgramReachability(
     loadClass: ClassLoadHook? = nil,
     externalOwnerSites: Bool = true,
     keepsNamedConstructors: Bool = false,
+    expressions: ExpressionNames = ExpressionNames(),
     findServiceProviders: () -> [String: [String]] = { [:] }
 ) -> ReachabilityResult {
     let maximum = maximumFormatSuppression(classes: classes)
@@ -1697,7 +1708,8 @@ func computeProgramReachability(
         return computeReachability(
             entries: entries, classes: &classes, includeObjectToString: includeObjectToString,
             skipBody: skipBody, loadClass: loadClass, externalOwnerSites: externalOwnerSites,
-            keepsNamedConstructors: keepsNamedConstructors, findServiceProviders: findServiceProviders)
+            keepsNamedConstructors: keepsNamedConstructors, expressions: expressions,
+            findServiceProviders: findServiceProviders)
     }
     var dead = maximum
     var includeToString = includeObjectToString
@@ -1706,7 +1718,8 @@ func computeProgramReachability(
             entries: entries, classes: &classes, includeObjectToString: includeToString,
             skipBody: skipBody, deadInvokes: dead, loadClass: loadClass,
             externalOwnerSites: externalOwnerSites,
-            keepsNamedConstructors: keepsNamedConstructors, findServiceProviders: findServiceProviders)
+            keepsNamedConstructors: keepsNamedConstructors, expressions: expressions,
+            findServiceProviders: findServiceProviders)
         if !includeToString && closureNeedsObjectToString(reachability.methods, classes: classes) {
             includeToString = true
             continue
@@ -1723,5 +1736,6 @@ func computeProgramReachability(
     return computeReachability(
         entries: entries, classes: &classes, includeObjectToString: true,
         skipBody: skipBody, loadClass: loadClass, externalOwnerSites: externalOwnerSites,
-            keepsNamedConstructors: keepsNamedConstructors, findServiceProviders: findServiceProviders)
+            keepsNamedConstructors: keepsNamedConstructors, expressions: expressions,
+            findServiceProviders: findServiceProviders)
 }

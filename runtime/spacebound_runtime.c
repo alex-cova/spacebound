@@ -327,7 +327,19 @@ static int is_proxy_class(spacebound_class_t *cls) {
     return cls && cls->super == &spacebound_DynamicProxy_class;
 }
 
+// Enums that a program with their class compiles instead. That is the class
+// its constants have, and the one to find by name.
+static int is_replaced_enum(const spacebound_class_t *cls) {
+    return cls == &spacebound_TimeUnit_class || cls == &spacebound_ChronoUnit_class
+        || cls == &spacebound_FormatStyle_class || cls == &spacebound_AccessFlag_class;
+}
+
 static void register_builtin(spacebound_class_t *cls) {
+    for (reg_t *r = is_replaced_enum(cls) ? registry : NULL; r; r = r->next) {
+        if (strcmp(r->name, cls->name) == 0) {
+            return;
+        }
+    }
     reg_t *r = malloc(sizeof(reg_t));
     if (!r) {
         fprintf(stderr, "spacebound: out of memory in registry\n");
@@ -523,6 +535,9 @@ void spacebound_register_class(spacebound_class_t *cls) {
     // Re-registration (same class linked twice) keeps the first entry.
     for (reg_t *r = registry; r; r = r->next) {
         if (strcmp(r->name, cls->name) == 0) {
+            if (is_replaced_enum(r->cls)) {
+                r->cls = cls;
+            }
             return;
         }
     }
@@ -12718,6 +12733,11 @@ typedef struct {
 
 typedef struct reflect_reg {
     spacebound_reflect_bundle_t bundle;
+    // For a class whose methods the runtime implements, the class that calls
+    // them, and its method for each method, constructor and field.
+    struct reflect_reg *calls;
+    int *call_methods;
+    int *call_ctors;
     struct reflect_reg *next;
 } reflect_reg_t;
 
@@ -12765,6 +12785,8 @@ typedef struct {
     const char *signature;
 } spacebound_ctor_obj_t;
 
+static reflect_reg_t *bundle_for_name(const char *binaryName);
+
 static reflect_reg_t *bundle_for(spacebound_class_t *declaring) {
     for (reflect_reg_t *r = reflect_registry; r; r = r->next) {
         if (r->bundle.declaring == declaring) {
@@ -12774,9 +12796,16 @@ static reflect_reg_t *bundle_for(spacebound_class_t *declaring) {
     return NULL;
 }
 
+// An object that the runtime makes, such as an AtomicInteger, has a class of
+// its own, also in a program that has the compiled one.
+static reflect_reg_t *bundle_of(spacebound_class_t *cls) {
+    reflect_reg_t *reg = bundle_for(cls);
+    return reg || !cls ? reg : bundle_for_name(cls->name);
+}
+
 // A few JDK interfaces, such as Comparable, and Object have metadata here and
-// in the image. The program sees both: a class literal is the one here, and a
-// superclass the other. So reflection has to describe both.
+// in the image. A class literal is the one here, and so is a superclass, but
+// the image has the methods. So reflection has to describe both.
 static void describe_builtin_twin(const reflect_reg_t *reg) {
     spacebound_class_t *seen = lookup(reg->bundle.declaring->name);
     if (!reg->bundle.invoke || !seen || bundle_for(seen)
@@ -12788,10 +12817,123 @@ static void describe_builtin_twin(const reflect_reg_t *reg) {
         fprintf(stderr, "spacebound: out of memory in reflect registry\n");
         exit(1);
     }
-    copy->bundle = reg->bundle;
+    *copy = *reg;
     copy->bundle.declaring = seen;
     copy->next = reflect_registry;
     reflect_registry = copy;
+}
+
+static int builtin_class_modifiers(const char *name);
+
+static void *reflect_table(int count, size_t size) {
+    void *table = calloc((size_t)count + 1, size);
+    if (!table) {
+        fprintf(stderr, "spacebound: out of memory in reflect registry\n");
+        exit(1);
+    }
+    return table;
+}
+
+static char *reflect_text(const char *text, size_t length, const char *rest) {
+    char *copy = reflect_table((int)(length + strlen(rest)), 1);
+    memcpy(copy, text, length);
+    strcpy(copy + length, rest);
+    return copy;
+}
+
+// The compiler adds a class for the methods of a JDK class that the runtime
+// implements and expressions may call. See `CallClass` in the compiler, which
+// makes the names. Reflection describes them as methods of the JDK class.
+static void describe_calls(reflect_reg_t *calls) {
+    static const char prefix[] = "spacebound/calls/";
+    const char *name = calls->bundle.declaring->name;
+    if (strncmp(name, prefix, sizeof(prefix) - 1) != 0) {
+        return;
+    }
+    name += sizeof(prefix) - 1;
+    spacebound_class_t *target = lookup(name);
+    if (!target) {
+        // The runtime has the methods of the class, but no object for it.
+        target = reflect_table(0, sizeof(spacebound_class_t));
+        target->cls = &spacebound_Class_class;
+        target->name = name;
+        target->super = &spacebound_Object_class;
+        spacebound_register_class(target);
+    }
+    if (bundle_for_name(name)) {
+        return;
+    }
+    int count = calls->bundle.nmethods;
+    reflect_reg_t *reg = reflect_table(0, sizeof(reflect_reg_t));
+    reg->calls = calls;
+    reg->bundle.declaring = target;
+    int modifiers = builtin_class_modifiers(name);
+    reg->bundle.class_modifiers = modifiers >= 0 ? modifiers : calls->bundle.class_modifiers;
+    reg->bundle.methods = reflect_table(count, sizeof(*reg->bundle.methods));
+    reg->bundle.ctors = reflect_table(count, sizeof(*reg->bundle.ctors));
+    reg->bundle.fields = reflect_table(count, sizeof(*reg->bundle.fields));
+    reg->call_methods = reflect_table(count, sizeof(int));
+    reg->call_ctors = reflect_table(count, sizeof(int));
+    for (int i = 0; i < count; i++) {
+        const spacebound_reflect_method_entry_t *call = &calls->bundle.methods[i];
+        spacebound_reflect_method_entry_t entry = {
+            .name = call->name, .descriptor = call->descriptor, .is_static = 1,
+            .sig_id = (int8_t)SPACEBOUND_SIG_UNSUPPORTED, .modifiers = 0x0009 | (call->modifiers & 0x0080)};
+        const char *suffix = strrchr(call->name, '$');
+        if (strncmp(call->name, "get$", 4) == 0) {
+            spacebound_reflect_field_entry_t *field = &reg->bundle.fields[reg->bundle.nfields++];
+            field->name = call->name + 4;
+            field->descriptor = strchr(call->descriptor, ')') + 1;
+            field->is_static = 1;
+            field->modifiers = 0x0019;
+            field->index = i;
+        } else if (strcmp(call->name, "new$") == 0) {
+            const char *end = strchr(call->descriptor, ')') + 1;
+            entry.name = "<init>";
+            entry.descriptor = reflect_text(call->descriptor, (size_t)(end - call->descriptor), "V");
+            entry.is_static = 0;
+            entry.modifiers &= ~0x0008;
+            reg->call_ctors[reg->bundle.nctors] = i;
+            reg->bundle.ctors[reg->bundle.nctors++] = entry;
+        } else {
+            if (suffix && strcmp(suffix, "$static") == 0) {
+                entry.name = reflect_text(call->name, (size_t)(suffix - call->name), "");
+            } else {
+                // The first parameter is the receiver.
+                entry.descriptor = reflect_text("(", 1, strchr(call->descriptor, ';') + 1);
+                entry.is_static = 0;
+                entry.modifiers &= ~0x0008;
+            }
+            reg->call_methods[reg->bundle.nmethods] = i;
+            reg->bundle.methods[reg->bundle.nmethods++] = entry;
+        }
+    }
+    reg->next = reflect_registry;
+    reflect_registry = reg;
+}
+
+// Call a method of a class for `describe_calls`, with the receiver before the
+// arguments if there is one.
+static void *call_described(const reflect_reg_t *calls, int index, void *recv, void *args) {
+    void *(*invoke)(int, void *, void *) = calls->bundle.invoke;
+    if (!invoke) {
+        spacebound_throw_builtin("java/lang/IllegalStateException", "reflect invoke not linked");
+        return NULL;
+    }
+    if (!recv) {
+        return invoke(index, NULL, args);
+    }
+    int count = args ? array_length_of(args) : 0;
+    void *all = spacebound_new_objarray(&spacebound_Object_class, count + 1);
+    if (spacebound_pending) {
+        return NULL;
+    }
+    void **slots = (void **)((uint8_t *)all + sizeof(array_header_t));
+    slots[0] = recv;
+    if (count > 0) {
+        memcpy(slots + 1, (uint8_t *)args + sizeof(array_header_t), (size_t)count * sizeof(void *));
+    }
+    return invoke(index, NULL, all);
 }
 
 void spacebound_reflect_register(spacebound_class_t *declaring, void *methods, int nmethods, void *ctors,
@@ -12801,7 +12943,7 @@ void spacebound_reflect_register(spacebound_class_t *declaring, void *methods, i
     if (!declaring) {
         return;
     }
-    reflect_reg_t *reg = malloc(sizeof(reflect_reg_t));
+    reflect_reg_t *reg = calloc(1, sizeof(reflect_reg_t));
     if (!reg) {
         fprintf(stderr, "spacebound: out of memory in reflect registry\n");
         exit(1);
@@ -12824,6 +12966,13 @@ void spacebound_reflect_register(spacebound_class_t *declaring, void *methods, i
     reg->next = reflect_registry;
     reflect_registry = reg;
     describe_builtin_twin(reg);
+}
+
+// The program calls this if it has such classes, once all others registered.
+void spacebound_register_calls(void) {
+    for (reflect_reg_t *r = reflect_registry; r; r = r->next) {
+        describe_calls(r);
+    }
 }
 
 // The built-in classes can register before or after the others.
@@ -13908,7 +14057,7 @@ static void *make_field(spacebound_class_t *declaring, void *entry, int index) {
 
 void *spacebound_class_get_declared_methods(void *classToken) {
     spacebound_class_t *declaring = (spacebound_class_t *)classToken;
-    reflect_reg_t *reg = bundle_for(declaring);
+    reflect_reg_t *reg = bundle_of(declaring);
     if (!reg || reg->bundle.nmethods == 0) {
         return spacebound_new_objarray(&spacebound_Method_class, 0);
     }
@@ -13918,7 +14067,7 @@ void *spacebound_class_get_declared_methods(void *classToken) {
 
 void *spacebound_class_get_declared_constructors(void *classToken) {
     spacebound_class_t *declaring = (spacebound_class_t *)classToken;
-    reflect_reg_t *reg = bundle_for(declaring);
+    reflect_reg_t *reg = bundle_of(declaring);
     if (!reg || reg->bundle.nctors == 0) {
         return spacebound_new_objarray(&spacebound_Constructor_class, 0);
     }
@@ -13928,7 +14077,7 @@ void *spacebound_class_get_declared_constructors(void *classToken) {
 
 void *spacebound_class_get_declared_fields(void *classToken) {
     spacebound_class_t *declaring = (spacebound_class_t *)classToken;
-    reflect_reg_t *reg = bundle_for(declaring);
+    reflect_reg_t *reg = bundle_of(declaring);
     if (!reg || reg->bundle.nfields == 0) {
         return spacebound_new_objarray(&spacebound_Field_class, 0);
     }
@@ -14208,7 +14357,7 @@ static void throw_no_such_method(void *cls, void *name, void *types, int count) 
 void *spacebound_class_get_declared_method(void *classToken, void *name, void *paramTypes,
                                          int paramCount) {
     spacebound_class_t *declaring = (spacebound_class_t *)classToken;
-    reflect_reg_t *reg = bundle_for(declaring);
+    reflect_reg_t *reg = bundle_of(declaring);
     if (!reg) {
         throw_no_such_method(classToken, name, paramTypes, paramCount);
         return NULL;
@@ -14229,7 +14378,7 @@ void *spacebound_class_get_declared_method(void *classToken, void *name, void *p
 
 void *spacebound_class_get_declared_constructor(void *classToken, void *paramTypes, int paramCount) {
     spacebound_class_t *declaring = (spacebound_class_t *)classToken;
-    reflect_reg_t *reg = bundle_for(declaring);
+    reflect_reg_t *reg = bundle_of(declaring);
     if (!reg) {
         throw_no_such_method(classToken, NULL, paramTypes, paramCount);
         return NULL;
@@ -14247,7 +14396,7 @@ void *spacebound_class_get_declared_constructor(void *classToken, void *paramTyp
 
 void *spacebound_reflect_lookup_method(void *classToken, const char *name, const char *descriptor) {
     spacebound_class_t *declaring = (spacebound_class_t *)classToken;
-    reflect_reg_t *reg = bundle_for(declaring);
+    reflect_reg_t *reg = bundle_of(declaring);
     if (!reg) {
         return NULL;
     }
@@ -15070,7 +15219,7 @@ static void *annotation_value(spacebound_annotation_t *a, int index) {
 
 void *spacebound_method_default_value(void *method) {
     spacebound_method_obj_t *m = method;
-    reflect_reg_t *reg = bundle_for(m->declaring);
+    reflect_reg_t *reg = bundle_of(m->declaring);
     for (int i = 0; reg && i < reg->bundle.nannos; i++) {
         spacebound_reflect_anno_entry_t *row = &reg->bundle.annos[i];
         if (row->target == 'D' && row->nmembers > 0 && strcmp(row->name, m->name) == 0) {
@@ -15740,7 +15889,7 @@ void *spacebound_reflect_method_invoke(void *method, void *recv, void *args) {
         spacebound_throw_builtin("java/lang/IllegalAccessException", NULL);
         return NULL;
     }
-    reflect_reg_t *reg = bundle_for(m->declaring);
+    reflect_reg_t *reg = bundle_of(m->declaring);
     if (reg && reg->bundle.invoke) {
         if (!m->is_static && !recv) {
             spacebound_throw_builtin("java/lang/NullPointerException", NULL);
@@ -15748,6 +15897,13 @@ void *spacebound_reflect_method_invoke(void *method, void *recv, void *args) {
         }
         void *(*invoke)(int, void *, void *) = reg->bundle.invoke;
         return invoke(m->index, recv, args);
+    }
+    if (reg && reg->calls) {
+        if (!m->is_static && !recv) {
+            spacebound_throw_builtin("java/lang/NullPointerException", NULL);
+            return NULL;
+        }
+        return call_described(reg->calls, reg->call_methods[m->index], m->is_static ? NULL : recv, args);
     }
     // The handler of a proxy, or the values of an annotation, answer without
     // code for the method.
@@ -15767,6 +15923,7 @@ void *spacebound_reflect_method_invoke(void *method, void *recv, void *args) {
         spacebound_throw_builtin("java/lang/NullPointerException", NULL);
         return NULL;
     }
+    char returns = strchr(m->descriptor, ')')[1];
     switch (m->sig_id) {
     case SPACEBOUND_SIG_STATIC_SS: {
         void *arg = objarray_get(args, 0);
@@ -15782,7 +15939,7 @@ void *spacebound_reflect_method_invoke(void *method, void *recv, void *args) {
         int a = read_int_obj(objarray_get(args, 0));
         int b = read_int_obj(objarray_get(args, 1));
         int32_t (*fn)(void *, int32_t, int32_t) = m->fn;
-        return spacebound_integer_valueof(fn(recv, a, b));
+        return annotation_box(returns, fn(recv, a, b));
     }
     case SPACEBOUND_SIG_INST_V: {
         void (*fn)(void *) = m->fn;
@@ -15791,16 +15948,16 @@ void *spacebound_reflect_method_invoke(void *method, void *recv, void *args) {
     }
     case SPACEBOUND_SIG_STATIC_I: {
         int32_t (*fn)(void) = m->fn;
-        return spacebound_integer_valueof(fn());
+        return annotation_box(returns, fn());
     }
     case SPACEBOUND_SIG_STATIC_II: {
         int a = read_int_obj(objarray_get(args, 0));
         int32_t (*fn)(int32_t) = m->fn;
-        return spacebound_integer_valueof(fn(a));
+        return annotation_box(returns, fn(a));
     }
     case SPACEBOUND_SIG_INST_I: {
         int32_t (*fn)(void *) = m->fn;
-        return spacebound_integer_valueof(fn(recv));
+        return annotation_box(returns, fn(recv));
     }
     case SPACEBOUND_SIG_INST_S_S: {
         void *arg = read_obj_arg(objarray_get(args, 0));
@@ -15815,7 +15972,7 @@ void *spacebound_reflect_method_invoke(void *method, void *recv, void *args) {
     case SPACEBOUND_SIG_STATIC_S_I: {
         void *arg = read_obj_arg(objarray_get(args, 0));
         int32_t (*fn)(void *) = m->fn;
-        return spacebound_integer_valueof(fn(arg));
+        return annotation_box(returns, fn(arg));
     }
     case SPACEBOUND_SIG_INST_S_V: {
         void *arg = read_obj_arg(objarray_get(args, 0));
@@ -15911,10 +16068,13 @@ void *spacebound_reflect_ctor_newInstance(void *ctor, void *args) {
     if (c->sig_id == SPACEBOUND_SIG_THROWABLE) {
         return new_wrapping_throwable(c, args);
     }
-    reflect_reg_t *creg = bundle_for(c->declaring);
+    reflect_reg_t *creg = bundle_of(c->declaring);
     if (creg && creg->bundle.construct) {
         void *(*construct)(int, void *) = creg->bundle.construct;
         return construct(c->index, args);
+    }
+    if (creg && creg->calls) {
+        return call_described(creg->calls, creg->call_ctors[c->index], NULL, args);
     }
     if (!c->fn || c->sig_id != SPACEBOUND_SIG_INIT_V) {
         spacebound_throw_builtin("java/lang/IllegalStateException", "reflect constructor not linked");
@@ -16179,7 +16339,7 @@ typedef void *(*reflect_rget_fn)(int, void *);
 typedef void (*reflect_rset_fn)(int, void *, void *);
 
 static reflect_reg_t *reflect_bundle_checked(spacebound_class_t *declaring) {
-    reflect_reg_t *reg = bundle_for(declaring);
+    reflect_reg_t *reg = bundle_of(declaring);
     if (!reg) {
         spacebound_throw_builtin("java/lang/IllegalStateException", "reflect bundle missing");
         return NULL;
@@ -16201,6 +16361,9 @@ void *spacebound_reflect_field_get(void *field, void *recv) {
         return NULL;
     }
     reflect_reg_t *reg = reflect_bundle_checked(f->declaring);
+    if (reg && reg->calls) {
+        return call_described(reg->calls, f->index, NULL, NULL);
+    }
     if (!reg || !reg->bundle.rget) {
         spacebound_throw_builtin("java/lang/IllegalStateException", "reflect field not linked");
         return NULL;
@@ -16786,7 +16949,7 @@ void *spacebound_class_get_declared_field(void *classToken, void *name) {
         reflect_iae();
         return NULL;
     }
-    reflect_reg_t *reg = bundle_for(declaring);
+    reflect_reg_t *reg = bundle_of(declaring);
     if (reg) {
         for (int i = 0; i < reg->bundle.nfields; i++) {
             if (strcmp(reg->bundle.fields[i].name, nameBuf) == 0) {
@@ -16815,7 +16978,7 @@ void *spacebound_class_get_field(void *classToken, void *name) {
         return NULL;
     }
     for (spacebound_class_t *c = classToken; c; c = c->super) {
-        reflect_reg_t *reg = bundle_for(c);
+        reflect_reg_t *reg = bundle_of(c);
         if (!reg) {
             continue;
         }
@@ -16836,7 +16999,7 @@ void *spacebound_class_get_field(void *classToken, void *name) {
 void *spacebound_class_get_fields(void *classToken) {
     int total = 0;
     for (spacebound_class_t *c = classToken; c; c = c->super) {
-        reflect_reg_t *reg = bundle_for(c);
+        reflect_reg_t *reg = bundle_of(c);
         if (!reg) {
             continue;
         }
@@ -16853,7 +17016,7 @@ void *spacebound_class_get_fields(void *classToken) {
     void **slots = (void **)((uint8_t *)arr + sizeof(array_header_t));
     int at = 0;
     for (spacebound_class_t *c = classToken; c; c = c->super) {
-        reflect_reg_t *reg = bundle_for(c);
+        reflect_reg_t *reg = bundle_of(c);
         if (!reg) {
             continue;
         }
@@ -17522,75 +17685,122 @@ void *spacebound_ctor_get_declaring_class(void *ctor) {
     return c->declaring;
 }
 
-// Public method lookup across loaded superclasses (getMethod), and the
-// array form (getMethods). Interface members are a later step.
+typedef struct {
+    spacebound_class_t *declaring;
+    spacebound_reflect_method_entry_t *entry;
+    int index;
+} public_method_t;
+
+typedef struct {
+    public_method_t *found;
+    int count;
+    int capacity;
+    // How many are of the class and its superclasses, not of an interface.
+    int of_classes;
+} public_methods_t;
+
+static void add_public_methods(public_methods_t *all, spacebound_class_t *cls, int of_interface) {
+    reflect_reg_t *reg = bundle_of(cls);
+    int before = all->count;
+    for (int i = 0; reg && i < reg->bundle.nmethods; i++) {
+        spacebound_reflect_method_entry_t *e = &reg->bundle.methods[i];
+        if ((e->modifiers & 0x0001) == 0 || (of_interface && e->is_static)) {
+            continue;
+        }
+        int hidden = 0;
+        for (int j = 0; j < before && !hidden; j++) {
+            const spacebound_reflect_method_entry_t *other = all->found[j].entry;
+            if (strcmp(other->name, e->name) != 0 || strcmp(other->descriptor, e->descriptor) != 0) {
+                continue;
+            }
+            spacebound_class_t *declaring = all->found[j].declaring;
+            if (j < all->of_classes || declaring == cls || spacebound_class_is_assignable_from(cls, declaring)) {
+                hidden = 1;
+            } else if (spacebound_class_is_assignable_from(declaring, cls)) {
+                // This interface extends the one found before.
+                all->found[j] = (public_method_t){cls, e, i};
+                hidden = 1;
+            }
+        }
+        if (hidden) {
+            continue;
+        }
+        if (all->count == all->capacity) {
+            all->capacity = all->capacity ? all->capacity * 2 : 64;
+            all->found = realloc(all->found, (size_t)all->capacity * sizeof(public_method_t));
+            if (!all->found) {
+                fprintf(stderr, "spacebound: out of memory\n");
+                exit(1);
+            }
+        }
+        all->found[all->count++] = (public_method_t){cls, e, i};
+    }
+}
+
+static void add_interface_methods(public_methods_t *all, spacebound_class_t *cls) {
+    const direct_iface_reg_t *direct = direct_interfaces_of(cls);
+    for (int i = 0; direct && i < direct->count; i++) {
+        spacebound_class_t *interface = lookup(direct->names[i]);
+        if (interface) {
+            add_public_methods(all, interface, 1);
+            add_interface_methods(all, interface);
+        }
+    }
+}
+
+// The public methods of a class, its superclasses and its interfaces, without
+// those that others override.
+static public_methods_t public_methods(spacebound_class_t *cls) {
+    public_methods_t all = {0};
+    for (spacebound_class_t *c = cls; c; c = c->super) {
+        add_public_methods(&all, c, 0);
+        all.of_classes = all.count;
+        if (spacebound_class_is_interface(cls)) {
+            break;
+        }
+    }
+    for (spacebound_class_t *c = cls; c; c = c->super) {
+        add_interface_methods(&all, c);
+    }
+    return all;
+}
+
 void *spacebound_class_get_method(void *classToken, void *name, void *paramTypes, int paramCount) {
     char nameBuf[512];
     if (!reflect_string_bytes(name, nameBuf, sizeof(nameBuf))) {
         reflect_iae();
         return NULL;
     }
-    for (spacebound_class_t *c = classToken; c; c = c->super) {
-        reflect_reg_t *reg = bundle_for(c);
-        if (!reg) {
-            continue;
-        }
-        for (int i = 0; i < reg->bundle.nmethods; i++) {
-            spacebound_reflect_method_entry_t *e = &reg->bundle.methods[i];
-            if ((e->modifiers & 0x0001) == 0 || strcmp(nameBuf, e->name) != 0) {
-                continue;
-            }
-            if (!match_params(e->descriptor, paramTypes, paramCount)) {
-                continue;
-            }
-            return method_from_entry(c, e, i);
+    public_methods_t all = public_methods(classToken);
+    public_method_t found = {0};
+    for (int i = 0; i < all.count && !found.declaring; i++) {
+        const spacebound_reflect_method_entry_t *e = all.found[i].entry;
+        if (strcmp(nameBuf, e->name) == 0 && match_params(e->descriptor, paramTypes, paramCount)) {
+            found = all.found[i];
         }
     }
-    throw_no_such_method(classToken, name, paramTypes, paramCount);
-    return NULL;
+    free(all.found);
+    if (!found.declaring) {
+        throw_no_such_method(classToken, name, paramTypes, paramCount);
+        return NULL;
+    }
+    return method_from_entry(found.declaring, found.entry, found.index);
 }
 
 void *spacebound_class_get_methods(void *classToken) {
-    int total = 0;
-    for (spacebound_class_t *c = classToken; c; c = c->super) {
-        reflect_reg_t *reg = bundle_for(c);
-        if (!reg) {
-            continue;
-        }
-        for (int i = 0; i < reg->bundle.nmethods; i++) {
-            if ((reg->bundle.methods[i].modifiers & 0x0001) != 0) {
-                total++;
-            }
-        }
+    public_methods_t all = public_methods(classToken);
+    void *arr = spacebound_new_objarray(&spacebound_Method_class, all.count);
+    for (int i = 0; i < all.count && !spacebound_pending; i++) {
+        void *method = method_from_entry(all.found[i].declaring, all.found[i].entry, all.found[i].index);
+        ((void **)((uint8_t *)arr + sizeof(array_header_t)))[i] = method;
     }
-    void *arr = spacebound_new_objarray(&spacebound_Method_class, total);
-    if (spacebound_pending || total == 0) {
-        return arr;
-    }
-    void **slots = (void **)((uint8_t *)arr + sizeof(array_header_t));
-    int at = 0;
-    for (spacebound_class_t *c = classToken; c; c = c->super) {
-        reflect_reg_t *reg = bundle_for(c);
-        if (!reg) {
-            continue;
-        }
-        for (int i = 0; i < reg->bundle.nmethods; i++) {
-            if ((reg->bundle.methods[i].modifiers & 0x0001) == 0) {
-                continue;
-            }
-            void *mo = method_from_entry(c, &reg->bundle.methods[i], i);
-            if (spacebound_pending) {
-                return NULL;
-            }
-            slots[at++] = mo;
-        }
-    }
-    return arr;
+    free(all.found);
+    return spacebound_pending ? NULL : arr;
 }
 
 void *spacebound_class_get_constructor(void *classToken, void *paramTypes, int paramCount) {
     spacebound_class_t *declaring = (spacebound_class_t *)classToken;
-    reflect_reg_t *reg = bundle_for(declaring);
+    reflect_reg_t *reg = bundle_of(declaring);
     if (!reg) {
         throw_no_such_method(classToken, NULL, paramTypes, paramCount);
         return NULL;
@@ -17611,7 +17821,7 @@ void *spacebound_class_get_constructor(void *classToken, void *paramTypes, int p
 
 void *spacebound_class_get_constructors(void *classToken) {
     spacebound_class_t *declaring = (spacebound_class_t *)classToken;
-    reflect_reg_t *reg = bundle_for(declaring);
+    reflect_reg_t *reg = bundle_of(declaring);
     if (!reg) {
         return spacebound_new_objarray(&spacebound_Constructor_class, 0);
     }

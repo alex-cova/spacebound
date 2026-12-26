@@ -215,6 +215,12 @@ public struct CodegenContext: Sendable {
     /// Bodies compiled in this unit. Nil means every loaded method with
     /// code is compiled. Vtables only reference compiled bodies.
     public let compiledMethods: Set<MethodRef>?
+    /// The methods that the program reaches without its expressions. Another
+    /// one that Spacebound cannot compile throws when it is called. Nil if
+    /// that fails the build for all of them.
+    public let requiredMethods: Set<MethodRef>?
+    /// Whether the program has a `CallClass`.
+    public var hasCallClasses: Bool { compiledMethods?.contains { CallClass.contains($0.className) } == true }
     /// Admitted OpenJDK classes, and those of AspectJ, whose `assert`
     /// statements compile as disabled (`-ea` is never honored, matching the JVM default). Every
     /// other class with assert statements is still rejected, because a
@@ -230,6 +236,9 @@ public struct CodegenContext: Sendable {
     /// Whether reflection reaches the members of a class: emit accessors for
     /// them. Minimal mode has none, and leaves images unchanged.
     public let isReflected: @Sendable (String) -> Bool
+    /// The methods that expressions may call, on these classes of the JDK.
+    public let expressionMethods: Set<String>
+    public let expressionClasses: Set<String>
     /// Whether the program makes dynamic proxies.
     public let makesProxies: Bool
     /// Classes nothing provides, when the build lowers them to run-time errors.
@@ -245,9 +254,12 @@ public struct CodegenContext: Sendable {
         deadInvokes: Set<DeadInvoke> = [],
         enumClasses: Set<String> = [],
         compiledMethods: Set<MethodRef>? = nil,
+        requiredMethods: Set<MethodRef>? = nil,
         assertionsAsDisabled: Set<String> = [],
         admittedClasses: Set<String> = [],
         isReflected: @escaping @Sendable (String) -> Bool = { _ in false },
+        expressionMethods: Set<String> = [],
+        expressionClasses: Set<String> = [],
         makesProxies: Bool = false,
         missingClasses: MissingClasses = .none,
         jdkData: [String: [UInt8]] = [:]
@@ -260,9 +272,12 @@ public struct CodegenContext: Sendable {
         self.vtableSlots = vtableSlots
         self.enumClasses = enumClasses
         self.compiledMethods = compiledMethods
+        self.requiredMethods = requiredMethods
         self.assertionsAsDisabled = assertionsAsDisabled
         self.admittedClasses = admittedClasses
         self.isReflected = isReflected
+        self.expressionMethods = expressionMethods
+        self.expressionClasses = expressionClasses
         self.makesProxies = makesProxies
         sharesVtableNumbers = sharedVtableNumbers != nil
         if let sharedVtableNumbers {
@@ -542,10 +557,11 @@ public func generateModule(
 /// that by throwing before invoking Clang whenever any diagnostic exists.
 public func generateModuleLenient(
     _ classFile: ClassFile,
-    methods: [(method: MethodInfo, analysis: MethodAnalysis)],
+    methods: [(method: MethodInfo, analysis: MethodAnalysis)], unsupported: [MethodInfo] = [],
     context: CodegenContext
 ) -> (module: String, diagnostics: [UnsupportedDiagnostic]) {
     var gen = ModuleGen(classFile: classFile, methods: methods, context: context)
+    gen.unsupported = unsupported
     return gen.runLenient()
 }
 
@@ -560,6 +576,10 @@ public func generateMetadataModule(_ classFile: ClassFile, context: CodegenConte
 struct ModuleGen {
     let classFile: ClassFile
     let methods: [(method: MethodInfo, analysis: MethodAnalysis)]
+    /// Methods that throw. See `CodegenContext.requiredMethods`.
+    var unsupported: [MethodInfo] = []
+    /// Why, for those that code generation found.
+    var reasons: [String: String] = [:]
     let context: CodegenContext
     let source: String
     var lines: [String] = []
@@ -621,7 +641,14 @@ struct ModuleGen {
                     className: classFile.thisClass, name: method.name,
                     descriptor: method.descriptor))
             } catch let error as UnsupportedDiagnostic {
-                diagnostics.append(methodReferenceDiagnostic(error, in: classFile))
+                if context.requiredMethods?.contains(MethodRef(
+                    className: classFile.thisClass, name: method.name, descriptor: method.descriptor)) == false
+                {
+                    unsupported.append(method)
+                    reasons[method.name + method.descriptor] = error.message
+                } else {
+                    diagnostics.append(methodReferenceDiagnostic(error, in: classFile))
+                }
             } catch {
                 diagnostics.append(UnsupportedDiagnostic(
                     context: MethodContext(
@@ -629,6 +656,28 @@ struct ModuleGen {
                         descriptor: method.descriptor),
                     offset: nil, message: "codegen failed: \(error)"))
             }
+        }
+        for method in unsupported {
+            guard let parsed = try? parseMethodDescriptor(method.descriptor) else { continue }
+            let mangled = mangleMethod(
+                className: classFile.thisClass, name: method.name, descriptor: method.descriptor)
+            let (exception, exceptionLength) = stringConstant(
+                "java/lang/UnsupportedOperationException", prefix: ".unsupported")
+            let name = classFile.thisClass.replacingOccurrences(of: "/", with: ".")
+            let reason = reasons[method.name + method.descriptor].map { ": \($0)" } ?? ""
+            let (message, messageLength) = stringConstant(
+                "Spacebound cannot compile \(name).\(method.name)\(reason)", prefix: ".unsupported")
+            bodies.append(
+                llvmDeclare(
+                    mangled: mangled, returns: parsed.returns, params: parsed.parameters,
+                    isStatic: method.accessFlags & 0x0008 != 0
+                ).replacingOccurrences(of: "declare ", with: "define ") + " {")
+            bodies.append(
+                "  call void @spacebound_throw_builtin(ptr \(constPtr(exception, exceptionLength)), ptr \(constPtr(message, messageLength)))"
+            )
+            bodies.append("  ret \(parsed.returns == nil ? "void" : "\(llvmReturn(parsed.returns)) zeroinitializer")")
+            bodies.append("}")
+            emitted.append(mangled)
         }
         // Full-reflection field accessors. Their static globals join
         // fieldGlobals before those emit below; bodies append after.
@@ -1609,8 +1658,10 @@ struct ModuleGen {
         // Super metadata reference (loaded super, builtin Object, or null).
         let superRef: String
         if let superName = classFile.superClass ?? (cls == "java/lang/Object" ? nil : "java/lang/Object") {
-            if superName == threadOwner {
-                superRef = "ptr @spacebound_Thread_class"
+            if let builtin = builtinClassMetaGlobal(superName) {
+                // The one that a class literal gives, also if the program has
+                // a version of its own.
+                superRef = "ptr \(builtin)"
             } else if context.hierarchy.isLoaded(superName) {
                 let global = mangleClassMeta(className: superName)
                 if superName != cls {
@@ -6342,95 +6393,6 @@ struct MethodEmitter {
     }
 
     // MARK: - objects
-
-    /// Builtin `spacebound_class_t` globals for policy-3a literals and `anewarray`.
-    func builtinClassMetaGlobal(_ name: String) -> String? {
-        switch name {
-        case "java/lang/Object":
-            return "@spacebound_Object_class"
-        case "java/lang/String":
-            return "@spacebound_String_class"
-        case "java/lang/StringBuilder":
-            return "@spacebound_StringBuilder_class"
-        case "java/lang/StringBuffer":
-            return "@spacebound_StringBuffer_class"
-        case "java/lang/Thread":
-            return "@spacebound_Thread_class"
-        case "java/lang/StackWalker":
-            return "@spacebound_StackWalker_class"
-        case "java/util/Optional":
-            return "@spacebound_Optional_class"
-        case "java/util/stream/Stream":
-            return "@spacebound_Stream_class"
-        case "java/lang/Class":
-            return "@spacebound_Class_class"
-        case "java/lang/Void":
-            return "@spacebound_Void_class"
-        case "java/lang/reflect/Method":
-            return "@spacebound_Method_class"
-        case "java/lang/reflect/Field":
-            return "@spacebound_Field_class"
-        case "java/lang/reflect/Constructor":
-            return "@spacebound_Constructor_class"
-        case "java/util/concurrent/atomic/AtomicBoolean":
-            return "@spacebound_AtomicBoolean_class"
-        case let name where name.hasPrefix("java/lang/reflect/")
-            && reflectionClasses.contains(String(name.dropFirst("java/lang/reflect/".count))):
-            return "@spacebound_\(name.dropFirst("java/lang/reflect/".count))_class"
-        case "java/lang/annotation/Annotation":
-            return "@spacebound_Annotation_class"
-        case "java/lang/reflect/GenericDeclaration":
-            return "@spacebound_GenericDeclaration_class"
-        case "java/lang/reflect/Type":
-            return "@spacebound_Type_class"
-        case "java/lang/CharSequence":
-            return "@spacebound_CharSequence_class"
-        case "java/lang/Comparable":
-            return "@spacebound_Comparable_class"
-        case "java/lang/Void":
-            return "@spacebound_Void_class"
-        case "java/util/List":
-            return "@spacebound_List_class"
-        case "java/util/Set":
-            return "@spacebound_Set_class"
-        case "java/util/Map":
-            return "@spacebound_Map_class"
-        case "java/util/logging/Level":
-            return "@spacebound_LoggingLevel_class"
-        case "java/util/Locale":
-            return "@spacebound_Locale_class"
-        case "java/util/regex/Pattern":
-            return "@spacebound_Pattern_class"
-        case "java/lang/Integer":
-            return "@spacebound_Integer_class"
-        case "java/lang/Long":
-            return "@spacebound_Long_class"
-        case "java/lang/Byte":
-            return "@spacebound_Byte_class"
-        case "java/lang/Short":
-            return "@spacebound_Short_class"
-        case "java/lang/Character":
-            return "@spacebound_Character_class"
-        case "java/lang/Float":
-            return "@spacebound_Float_class"
-        case "java/lang/Double":
-            return "@spacebound_Double_class"
-        case "java/lang/Boolean":
-            return "@spacebound_Boolean_class"
-        case "java/lang/Number":
-            return "@spacebound_Number_class"
-        case "java/lang/Throwable":
-            return "@spacebound_Throwable_class"
-        case "java/lang/Exception":
-            return "@spacebound_Exception_class"
-        case "java/lang/RuntimeException":
-            return "@spacebound_RuntimeException_class"
-        case "java/lang/Error":
-            return "@spacebound_Error_class"
-        default:
-            return nil
-        }
-    }
 
     /// Class token for `ldc` of a class constant. Array descriptors intern
     /// the same metadata `anewarray` uses. Object, String, and StringBuilder
@@ -12783,55 +12745,32 @@ private enum ReflectSigId: Int {
 }
 
 private func reflectSigId(method: MethodInfo) -> ReflectSigId {
-    if method.name == "<init>" {
-        if method.descriptor == "()V" { return .initVoid }
-        return .unsupported
+    let string = "Ljava/lang/String;"
+    guard let split = splitRawDescriptor(method.descriptor) else { return .unsupported }
+    // The runtime looks at the descriptor to box a type that the JVM computes
+    // with as an `int`.
+    let returns = ["Z", "B", "C", "S"].contains(split.ret) ? "I" : split.ret
+    let descriptor = "(\(split.params.joined()))\(returns)"
+    if method.accessFlags & 0x0008 != 0 {
+        return switch descriptor {
+        case "(\(string))\(string)": .staticStringString
+        case "()V": .staticVoid
+        case "()I": .staticInt
+        case "(I)I": .staticIntInt
+        case "(\(string))I": .staticStringInt
+        default: .unsupported
+        }
     }
-    let isStatic = method.accessFlags & 0x0008 != 0
-    guard let parsed = try? parseMethodDescriptor(method.descriptor) else {
-        return .unsupported
+    if method.name == "<init>" { return descriptor == "()V" ? .initVoid : .unsupported }
+    return switch descriptor {
+    case "(II)I": .instanceIIInt
+    case "()V": .instanceVoid
+    case "()I": .instanceInt
+    case "(\(string))\(string)": .instanceStringString
+    case "(Ljava/lang/Object;)Ljava/lang/Object;": .instanceObjectObject
+    case "(\(string))V": .instanceStringVoid
+    default: .unsupported
     }
-    if isStatic, parsed.parameters.count == 1, parsed.returns == .object("java/lang/String"),
-        case .object("java/lang/String") = parsed.parameters[0] {
-        return .staticStringString
-    }
-    if isStatic, parsed.parameters.isEmpty, parsed.returns == nil {
-        return .staticVoid
-    }
-    if !isStatic, parsed.parameters.count == 2,
-        parsed.parameters[0] == .int, parsed.parameters[1] == .int,
-        parsed.returns == .int {
-        return .instanceIIInt
-    }
-    if !isStatic, parsed.parameters.isEmpty, parsed.returns == nil {
-        return .instanceVoid
-    }
-    if isStatic, parsed.parameters.isEmpty, parsed.returns == .int {
-        return .staticInt
-    }
-    if isStatic, parsed.parameters.count == 1, parsed.parameters[0] == .int, parsed.returns == .int {
-        return .staticIntInt
-    }
-    if !isStatic, parsed.parameters.isEmpty, parsed.returns == .int {
-        return .instanceInt
-    }
-    if !isStatic, parsed.parameters.count == 1, parsed.returns == .object("java/lang/String"),
-        case .object("java/lang/String") = parsed.parameters[0] {
-        return .instanceStringString
-    }
-    if !isStatic, parsed.parameters.count == 1, parsed.returns == .object("java/lang/Object"),
-        case .object("java/lang/Object") = parsed.parameters[0] {
-        return .instanceObjectObject
-    }
-    if isStatic, parsed.parameters.count == 1, parsed.returns == .int,
-        case .object("java/lang/String") = parsed.parameters[0] {
-        return .staticStringInt
-    }
-    if !isStatic, parsed.parameters.count == 1, parsed.returns == nil,
-        case .object("java/lang/String") = parsed.parameters[0] {
-        return .instanceStringVoid
-    }
-    return .unsupported
 }
 
 /// Exception class names (binary) from a method's Exceptions attribute.
@@ -12888,6 +12827,95 @@ func splitRawDescriptor(_ desc: String) -> (params: [String], ret: String)? {
     let ret = String(rest.dropFirst())
     guard !ret.isEmpty else { return nil }
     return (params, ret)
+}
+
+/// Builtin `spacebound_class_t` globals for policy-3a literals and `anewarray`.
+func builtinClassMetaGlobal(_ name: String) -> String? {
+    switch name {
+    case "java/lang/Object":
+        return "@spacebound_Object_class"
+    case "java/lang/String":
+        return "@spacebound_String_class"
+    case "java/lang/StringBuilder":
+        return "@spacebound_StringBuilder_class"
+    case "java/lang/StringBuffer":
+        return "@spacebound_StringBuffer_class"
+    case "java/lang/Thread":
+        return "@spacebound_Thread_class"
+    case "java/lang/StackWalker":
+        return "@spacebound_StackWalker_class"
+    case "java/util/Optional":
+        return "@spacebound_Optional_class"
+    case "java/util/stream/Stream":
+        return "@spacebound_Stream_class"
+    case "java/lang/Class":
+        return "@spacebound_Class_class"
+    case "java/lang/Void":
+        return "@spacebound_Void_class"
+    case "java/lang/reflect/Method":
+        return "@spacebound_Method_class"
+    case "java/lang/reflect/Field":
+        return "@spacebound_Field_class"
+    case "java/lang/reflect/Constructor":
+        return "@spacebound_Constructor_class"
+    case "java/util/concurrent/atomic/AtomicBoolean":
+        return "@spacebound_AtomicBoolean_class"
+    case let name where name.hasPrefix("java/lang/reflect/")
+        && reflectionClasses.contains(String(name.dropFirst("java/lang/reflect/".count))):
+        return "@spacebound_\(name.dropFirst("java/lang/reflect/".count))_class"
+    case "java/lang/annotation/Annotation":
+        return "@spacebound_Annotation_class"
+    case "java/lang/reflect/GenericDeclaration":
+        return "@spacebound_GenericDeclaration_class"
+    case "java/lang/reflect/Type":
+        return "@spacebound_Type_class"
+    case "java/lang/CharSequence":
+        return "@spacebound_CharSequence_class"
+    case "java/lang/Comparable":
+        return "@spacebound_Comparable_class"
+    case "java/lang/Void":
+        return "@spacebound_Void_class"
+    case "java/util/List":
+        return "@spacebound_List_class"
+    case "java/util/Set":
+        return "@spacebound_Set_class"
+    case "java/util/Map":
+        return "@spacebound_Map_class"
+    case "java/util/logging/Level":
+        return "@spacebound_LoggingLevel_class"
+    case "java/util/Locale":
+        return "@spacebound_Locale_class"
+    case "java/util/regex/Pattern":
+        return "@spacebound_Pattern_class"
+    case "java/lang/Integer":
+        return "@spacebound_Integer_class"
+    case "java/lang/Long":
+        return "@spacebound_Long_class"
+    case "java/lang/Byte":
+        return "@spacebound_Byte_class"
+    case "java/lang/Short":
+        return "@spacebound_Short_class"
+    case "java/lang/Character":
+        return "@spacebound_Character_class"
+    case "java/lang/Float":
+        return "@spacebound_Float_class"
+    case "java/lang/Double":
+        return "@spacebound_Double_class"
+    case "java/lang/Boolean":
+        return "@spacebound_Boolean_class"
+    case "java/lang/Number":
+        return "@spacebound_Number_class"
+    case "java/lang/Throwable":
+        return "@spacebound_Throwable_class"
+    case "java/lang/Exception":
+        return "@spacebound_Exception_class"
+    case "java/lang/RuntimeException":
+        return "@spacebound_RuntimeException_class"
+    case "java/lang/Error":
+        return "@spacebound_Error_class"
+    default:
+        return nil
+    }
 }
 
 /// LLVM value type for one raw descriptor slot.
@@ -13037,8 +13065,15 @@ extension ModuleGen {
     /// Whether this module needs generated invocation helpers: a
     /// reflected class with callable methods or ctors.
     var reflectInvokeNeeded: Bool {
-        guard context.isReflected(classFile.thisClass) else { return false }
+        guard context.isReflected(classFile.thisClass) || context.expressionClasses.contains(classFile.thisClass)
+        else { return false }
         return classFile.methods.contains(where: { $0.name != "<clinit>" })
+    }
+
+    /// Whether reflection can call a method of this class. For a class that
+    /// only expressions reach, those are the ones they name.
+    func isInvoked(_ method: MethodInfo) -> Bool {
+        context.isReflected(classFile.thisClass) || context.expressionMethods.contains(method.name)
     }
 
     /// Symbol names of the generated invoke/construct helpers, when needed.
@@ -13046,7 +13081,8 @@ extension ModuleGen {
         let stem = mangleComponent(classFile.thisClass)
         let rows = classFile.reflectedMethods
         let invoke = rows.contains(where: { $0.name != "<init>" }) ? "sb_\(stem)___invoke" : nil
-        let construct = rows.contains(where: { $0.name == "<init>" }) ? "sb_\(stem)___construct" : nil
+        let construct = context.isReflected(classFile.thisClass) && rows.contains(where: { $0.name == "<init>" })
+            ? "sb_\(stem)___construct" : nil
         return (invoke, construct)
     }
 
@@ -13461,7 +13497,7 @@ extension ModuleGen {
         var cases: [String] = []
         var blocks: [String] = []
         let mrows = classFile.reflectedMethods.filter { $0.name != "<init>" }
-        for (i, method) in mrows.enumerated() {
+        for (i, method) in mrows.enumerated() where isInvoked(method) {
             cases.append("i32 \(i), label %M\(i)")
             blocks.append(contentsOf: reflectInvokeCase(
                 tag: "M\(i)", method: method, emittedBodies: emittedBodies,
@@ -13615,7 +13651,18 @@ extension ModuleGen {
             out.append("\(tag)DoCall:")
         }
         let retTy = llvmReturn(parsed.returns)
-        let direct = (isStatic || isPrivate) && hasBody
+        // A method that the runtime implements, if expressions may call it.
+        let caller = CallClass.method(calling: method, of: classFile.thisClass)
+        let callClass = CallClass.prefix + classFile.thisClass
+        let isCalled = context.compiledMethods?.contains(
+            MethodRef(className: callClass, name: caller.name, descriptor: caller.descriptor)) == true
+        var mangled = mangled
+        if isCalled, let parsed = try? parseMethodDescriptor(caller.descriptor) {
+            mangled = mangleMethod(className: callClass, name: caller.name, descriptor: caller.descriptor)
+            declares.insert(llvmDeclare(
+                mangled: mangled, returns: parsed.returns, params: parsed.parameters, isStatic: true))
+        }
+        let direct = isCalled || (isStatic || isPrivate) && hasBody
         let slotIndex = !isStatic
             ? vtableIndex(of: method.name, descriptor: method.descriptor, in: context) : nil
         if direct {

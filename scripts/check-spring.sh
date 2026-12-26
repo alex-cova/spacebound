@@ -55,7 +55,7 @@ check() { # name main-class classes[:classes...] [build flags...]
   esac
 }
 
-MAINS="ReflectArrays ConcurrentMaps Locks PropertyEditors CollectionViews CauseChain References ExceptionMethods Locations Urls Formats Atomics ByteStreams FileStreams CharSequences ThreadLocals MethodReferences FilePaths FileOperations FileContents FileUrls BigIntegers SmallCollections NumberMethods Decimals Dates Values StaticFields Patterns Locales CharacterClasses SystemState ClassLoading Modules InheritedEquals ConcurrentQueues Futures StreamPieces TextFormats InheritedConstants Annotations ProxyClasses StackTexts StandardStreams StreamObjects ThreadSubclasses ThreadHandlers ForkJoin PoolUsers Addresses Sockets PrintStreams SortedMaps HttpRequests ArrayKinds HostNames"
+MAINS="ReflectArrays ConcurrentMaps Locks PropertyEditors CollectionViews CauseChain References ExceptionMethods Locations Urls Formats Atomics ByteStreams FileStreams CharSequences ThreadLocals MethodReferences FilePaths FileOperations FileContents FileUrls BigIntegers SmallCollections NumberMethods Decimals Dates Values StaticFields Patterns Locales CharacterClasses SystemState ClassLoading Modules InheritedEquals ConcurrentQueues Futures StreamPieces TextFormats InheritedConstants Annotations ProxyClasses StackTexts StandardStreams StreamObjects ThreadSubclasses ThreadHandlers ForkJoin PoolUsers Addresses Sockets PrintStreams SortedMaps HttpRequests ArrayKinds HostNames PublicMethods"
 CHECKS=()
 for main in $MAINS; do CHECKS+=("$main $main $OUT"); done
 # The JDK's own interfaces need reflection data only when proxies have them.
@@ -87,6 +87,11 @@ javac --release 17 -d "$FIX/build/framework/lib" "$FIX"/framework/lib/wire/*.jav
 javac --release 17 -cp "$FIX/build/framework/lib" -d "$FIX/build/framework/app" "$FIX"/framework/app/shop/*.java
 jar --create --file "$FIX/build/framework/lib.jar" -C "$FIX/build/framework/lib" .
 CHECKS+=("Framework shop.App $FIX/build/framework/app:$FIX/build/framework/lib.jar --reflection=app")
+# Expressions name methods of the JDK that no code calls. The class that finds
+# them has the name of Spring's.
+javac --release 17 -d "$FIX/build/expressions" $(find "$FIX/expressions" -name '*.java')
+cp -R "$FIX/expressions-files/." "$FIX/build/expressions"
+CHECKS+=("Expressions shop.Expressions $FIX/build/expressions --reflection=app")
 # Full reflection compiles every class in the inputs, but not every method of
 # the JDK classes they use.
 for main in ConcurrentMaps CollectionViews BeanProperties Members TypeAnnotations GenericTypes; do

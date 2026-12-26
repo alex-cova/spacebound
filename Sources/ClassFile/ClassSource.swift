@@ -87,8 +87,14 @@ public enum ClassSource {
     /// The files of a directory or archive, also of the archives inside it.
     /// `root` stands for the input in their paths.
     ///
-    /// With `directory`, only the files below it.
-    public static func resources(path: String, root: String, directory: String = "") throws -> [Resource] {
+    /// With `directory`, only the files below it, and with `suffixes`, only
+    /// those whose names end in one of them.
+    public static func resources(
+        path: String, root: String, directory: String = "", suffixes: [String] = [""]
+    ) throws -> [Resource] {
+        func isIncluded(_ name: String) -> Bool {
+            name.hasPrefix(directory) && suffixes.contains { name.hasSuffix($0) }
+        }
         var isDir: ObjCBool = false
         guard FileManager.default.fileExists(atPath: path, isDirectory: &isDir) else {
             throw ClassSourceError.notFound(path)
@@ -96,7 +102,7 @@ public enum ClassSource {
         let url = URL(fileURLWithPath: path)
         if isDir.boolValue {
             let names = (FileManager.default.enumerator(atPath: path)?.compactMap { $0 as? String } ?? []).sorted()
-            return try [Resource(root: root, name: "", data: nil)] + names.filter { $0.hasPrefix(directory) }.map { name in
+            return try [Resource(root: root, name: "", data: nil)] + names.filter(isIncluded).map { name in
                 let file = url.appendingPathComponent(name)
                 var isDirectory: ObjCBool = false
                 _ = FileManager.default.fileExists(atPath: file.path, isDirectory: &isDirectory)
@@ -107,11 +113,11 @@ public enum ClassSource {
         }
         guard path.hasSuffix(".jar") || path.hasSuffix(".zip") else { return [] }
         return try resources(
-            in: try Archive(url: url, accessMode: .read), root: root, directory: directory, depth: 0)
+            in: try Archive(url: url, accessMode: .read), root: root, isIncluded: isIncluded, depth: 0)
     }
 
     private static func resources(
-        in archive: Archive, root: String, directory: String, depth: Int
+        in archive: Archive, root: String, isIncluded: (String) -> Bool, depth: Int
     ) throws -> [Resource] {
         var out: [Resource] = []
         var nested: [Resource] = []
@@ -125,16 +131,16 @@ public enum ClassSource {
             let isInClasses = entry.path.hasPrefix(classes)
             let name = isInClasses ? String(entry.path.dropFirst(classes.count)) : entry.path
             let isArchive = depth < 8 && (entry.path.hasSuffix(".jar") || entry.path.hasSuffix(".zip"))
-            guard isArchive || name.hasPrefix(directory) else { continue }
+            guard isArchive || isIncluded(name) else { continue }
             var data = Data()
             _ = try archive.extract(entry, skipCRC32: false, consumer: { data.append($0) })
-            if name.hasPrefix(directory) {
+            if isIncluded(name) {
                 out.append(Resource(root: isInClasses ? "\(root)/BOOT-INF/classes" : root, name: name, data: data))
             }
             if isArchive {
                 nested += try resources(
                     in: try Archive(data: data, accessMode: .read), root: "\(root)/\(entry.path)",
-                    directory: directory, depth: depth + 1)
+                    isIncluded: isIncluded, depth: depth + 1)
             }
         }
         return out + nested
