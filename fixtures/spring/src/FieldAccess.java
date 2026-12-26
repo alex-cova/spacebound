@@ -101,14 +101,14 @@ public class FieldAccess {
         System.out.println("found " + late.getName());
         show("late", () -> late.get(null));
         show("own nest", () -> All.class.getDeclaredField("hidden").get(all));
-        show("other class", () -> Other.read(All.class.getDeclaredField("hidden"), all));
-        show("other class, same package", () -> Other.read(All.class.getDeclaredField("guarded"), all));
+        show("other class", () -> Neighbor.read(All.class.getDeclaredField("hidden"), all));
+        show("other class, same package", () -> Neighbor.read(All.class.getDeclaredField("guarded"), all));
         show("missing", () -> All.class.getDeclaredField("missing"));
         show("missing public", () -> All.class.getField("hidden"));
         System.out.println(count + " | " + fixed + " | " + All.class.getDeclaredField("shared") + " | " + count.equals(All.class.getField("count")) + " " + count.hashCode());
     }
 }
 
-class Other {
+class Neighbor {
     static Object read(Field f, Object on) throws IllegalAccessException { return f.get(on); }
 }
