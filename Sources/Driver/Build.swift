@@ -525,20 +525,14 @@ private func buildExecutable(
         extraEntries.sort(by: methodRefLess)
         reachabilityPasses += 1
         // With the first entries again, because a call in either part can
-        // reach an object that the other one makes.
+        // reach an object that the other one makes. So this finds all that
+        // the first pass did.
         let extra = computeProgramReachability(
             entries: entries + extraEntries, classes: &workingClasses,
             skipBody: skipReflectBody, loadClass: loadClass, needsAllFormats: allFormats,
-                keepsNamedConstructors: request.reflection == .app, hints: hints,
-                findServiceProviders: { serviceProviders }, findClasses: classesNamed)
-        reachability.methods.formUnion(extra.methods)
-        reachability.classes.formUnion(extra.classes)
-        reachability.deadInvokes.formIntersection(extra.deadInvokes)
-        reachability.externalClasses.formUnion(extra.externalClasses)
-        reachability.dynamicSites.formUnion(extra.dynamicSites)
-        reachability.findsResources = reachability.findsResources || extra.findsResources
-        reachability.readsGenerics = reachability.readsGenerics || extra.readsGenerics
-        reachability.makesProxies = reachability.makesProxies || extra.makesProxies
+            expressions: expressions, hints: hints, findServiceProviders: { serviceProviders },
+            findClasses: classesNamed)
+        reachability = extra
     }
     reflectedClasses.formUnion(reachability.namedClasses.union(reachability.setterClasses))
     reflectedClasses.formUnion(reachability.serviceProviders)

@@ -21,6 +21,7 @@ func streamFunction(owner: String, name: String, descriptor: String) -> String? 
     case ("java/lang/ThrowableMethods", "traceLine", _): return "spacebound_trace_line"
     case ("java/lang/ThrowableMethods", "setTrace", _): return "spacebound_trace_set"
     case ("java/lang/ClassMethods", "permittedNames", _): return "spacebound_class_permitted"
+    case ("java/lang/ModuleLayerMethods", "module", _): return "spacebound_module_of_layer"
     case ("java/lang/Packages", "text", _): return "spacebound_package_versions"
     case ("java/lang/Packages", "member", _): return "spacebound_package_member"
     case ("java/lang/Packages", "names", _): return "spacebound_package_names"
@@ -58,6 +59,19 @@ func streamFunction(owner: String, name: String, descriptor: String) -> String? 
     case ("sun/management/VMManagementImpl", "getStartupTime", _): return "spacebound_management_start"
     case ("sun/management/VMManagementImpl", "getProcessId", _): return "spacebound_process_id"
     case ("sun/management/VMManagementImpl", "getAvailableProcessors", _): return "spacebound_management_processors"
+    case ("sun/management/VMManagementImpl", "getLiveThreadCount", _): return "spacebound_management_live_threads"
+    case ("sun/management/VMManagementImpl", "getDaemonThreadCount", _): return "spacebound_management_daemons"
+    case ("sun/management/VMManagementImpl", "getPeakThreadCount", _): return "spacebound_management_peak_threads"
+    case ("sun/management/VMManagementImpl", "getTotalThreadCount", _): return "spacebound_management_all_threads"
+    case ("sun/management/ThreadImpl", "resetPeakThreadCount0", _): return "spacebound_management_reset_peak"
+    // The times and the memory of single threads are not measured, and nothing is printed.
+    case ("sun/management/VMManagementImpl", "isThreadContentionMonitoringEnabled", _),
+        ("sun/management/VMManagementImpl", "isThreadCpuTimeEnabled", _),
+        ("sun/management/VMManagementImpl", "isThreadAllocatedMemoryEnabled", _),
+        ("sun/management/VMManagementImpl", "getVerboseClass", _), ("sun/management/VMManagementImpl", "getVerboseGC", _):
+        return "spacebound_management_off"
+    case ("sun/management/VMManagementImpl", "getTotalClassCount", _): return "spacebound_management_classes"
+    case ("sun/management/VMManagementImpl", "getUnloadedClassCount", _): return "spacebound_management_unloaded"
     // A native program gets no options for a JVM.
     case ("sun/management/VMManagementImpl", "getVmArguments0", _): return "spacebound_management_no_options"
     case ("sun/management/MemoryImpl", "getMemoryPools0", _): return "spacebound_management_no_pools"

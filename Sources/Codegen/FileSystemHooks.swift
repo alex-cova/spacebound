@@ -217,7 +217,6 @@ func fileSystemAnswer(owner: String, name: String) -> Int? {
 func isUnimplementedFileSystemClass(caller: String, name: String) -> Bool {
     // There is no security manager to ask for permission.
     if caller.hasPrefix("java/io/") { return name == "java/lang/RuntimePermission" }
-    if caller == "java/net/URLConnection" { return name == "java/util/Date" }
     if caller == "jdk/internal/ref/Cleaner" {
         return name == "java/security/AccessController" || name == "jdk/internal/ref/Cleaner$1"
     }

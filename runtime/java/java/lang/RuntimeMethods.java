@@ -2,10 +2,14 @@ package java.lang;
 
 import java.io.File;
 import java.util.Objects;
+import java.util.Set;
 import jdk.internal.misc.Signal;
 
 /** Methods of <code>Runtime</code> that the runtime does not have. See the README of these sources. */
 public final class RuntimeMethods {
+    /** The libraries of the JDK whose native methods the runtime has. */
+    private static final Set<String> OF_JDK = Set.of("java", "management", "net", "nio", "zip");
+
     private static Runtime.Version version;
 
     static Runtime.Version version() {
@@ -76,6 +80,9 @@ public final class RuntimeMethods {
     static void loadLibrary(Runtime runtime, String name) {
         if (name.indexOf(File.separatorChar) != -1) {
             throw new UnsatisfiedLinkError("Directory separator should not appear in library name: " + name);
+        }
+        if (OF_JDK.contains(name)) {
+            return;
         }
         throw new UnsatisfiedLinkError("no " + name + " in java.library.path: "
                 + System.getProperty("java.library.path") + " (a native image loads no libraries)");

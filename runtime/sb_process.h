@@ -213,6 +213,61 @@ long long spacebound_management_uptime(void *receiver) {
 
 int spacebound_management_processors(void *receiver) { return spacebound_runtime_available_processors(receiver); }
 
+// sun.management.VMManagementImpl.
+static long long thread_count_of(const int *count) {
+    pthread_mutex_lock(&thread_counts.mu);
+    long long value = count ? *count : thread_counts.all;
+    pthread_mutex_unlock(&thread_counts.mu);
+    return value;
+}
+
+int spacebound_management_live_threads(void *self) {
+    (void)self;
+    return (int)thread_count_of(&thread_counts.live);
+}
+
+int spacebound_management_daemons(void *self) {
+    (void)self;
+    return (int)thread_count_of(&thread_counts.daemons);
+}
+
+int spacebound_management_peak_threads(void *self) {
+    (void)self;
+    return (int)thread_count_of(&thread_counts.peak);
+}
+
+long long spacebound_management_all_threads(void *self) {
+    (void)self;
+    return thread_count_of(NULL);
+}
+
+void spacebound_management_reset_peak(void) {
+    pthread_mutex_lock(&thread_counts.mu);
+    thread_counts.peak = thread_counts.live;
+    pthread_mutex_unlock(&thread_counts.mu);
+}
+
+int spacebound_management_off(void *self) {
+    (void)self;
+    return 0;
+}
+
+long long spacebound_management_classes(void *self) {
+    (void)self;
+    long long count = 0;
+    for (int b = 0; b < CLASS_BUCKETS; b++) {
+        for (reg_t *each = registry[b]; each; each = each->next) {
+            count++;
+        }
+    }
+    return count;
+}
+
+long long spacebound_management_unloaded(void *self) {
+    (void)self;
+    return 0;
+}
+
 // The heap is not divided into pools with managers.
 static void *management_none(const char *name) {
     spacebound_class_t *type = lookup(name);

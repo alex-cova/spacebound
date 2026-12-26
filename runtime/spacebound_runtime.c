@@ -5858,6 +5858,27 @@ void *spacebound_module_configuration(void *layer) {
     return configuration;
 }
 
+// ModuleLayerMethods.module: a module of the JDK in the boot layer, or null.
+void *spacebound_module_of_layer(void *name) {
+    const string_t *wanted = name;
+    for (size_t i = 0; i < sizeof(jdk_modules) / sizeof(jdk_modules[0]); i++) {
+        const char *known = jdk_modules[i].name;
+        if (!jdk_modules[i].in_boot_layer || wanted->len != (int)strlen(known)
+            || memcmp(wanted->data, known, strlen(known)) != 0)
+        {
+            continue;
+        }
+        // Its packages say which loader it has.
+        for (size_t p = 0; p < sizeof(jdk_pkgs) / sizeof(jdk_pkgs[0]); p++) {
+            if (jdk_pkgs[p].module && strcmp(jdk_pkgs[p].module, known) == 0) {
+                return named_module(jdk_pkgs[p].module, jdk_pkgs[p].loader);
+            }
+        }
+        return named_module(known, 1);
+    }
+    return NULL;
+}
+
 // Object[] with a part for each module that the receiver knows.
 void *spacebound_module_parts(void *receiver) {
     int is_finder = *(spacebound_class_t **)receiver == &module_finder_class;
@@ -9071,6 +9092,24 @@ static void end_thread(spacebound_thread_obj_t *t) {
 
 static void count_lasting_thread(int change);
 
+// How many threads run, with the main one, and how many did.
+static struct {
+    pthread_mutex_t mu;
+    int live, daemons, peak;
+    long long all;
+} thread_counts = {PTHREAD_MUTEX_INITIALIZER, 1, 0, 1, 1};
+
+static void count_thread(int is_daemon, int change) {
+    pthread_mutex_lock(&thread_counts.mu);
+    thread_counts.live += change;
+    thread_counts.daemons += is_daemon ? change : 0;
+    if (change > 0) {
+        thread_counts.all++;
+        thread_counts.peak = thread_counts.live > thread_counts.peak ? thread_counts.live : thread_counts.peak;
+    }
+    pthread_mutex_unlock(&thread_counts.mu);
+}
+
 static void *thread_trampoline(void *arg) {
     spacebound_thread_obj_t *t = arg;
     sb_gc_thread_t *gc = t->gc_thread;
@@ -9086,6 +9125,7 @@ static void *thread_trampoline(void *arg) {
     }
     // Afterwards the collector can move on without the object.
     int lasts = !t->daemon;
+    count_thread(!lasts, -1);
     end_thread(t);
     if (lasts) {
         count_lasting_thread(-1);
@@ -9373,7 +9413,9 @@ void spacebound_thread_start(void *thread) {
     if (lasts) {
         count_lasting_thread(1);
     }
+    count_thread(!lasts, 1);
     if (pthread_create(&t->pthread, NULL, thread_trampoline, t) != 0) {
+        count_thread(!lasts, -1);
         if (lasts) {
             count_lasting_thread(-1);
         }
@@ -14465,6 +14507,8 @@ static const char *builtin_supertypes(spacebound_class_t *cls) {
         {&spacebound_Executable_class,
             "Ljava/lang/reflect/AccessibleObject;Ljava/lang/reflect/Member;Ljava/lang/reflect/GenericDeclaration;"},
         {&spacebound_Field_class, "Ljava/lang/reflect/AccessibleObject;Ljava/lang/reflect/Member;"},
+        {&spacebound_AppClassLoader_class, "Ljava/lang/ClassLoader;"},
+        {&spacebound_PlatformClassLoader_class, "Ljava/lang/ClassLoader;"},
     };
     static spacebound_class_t *const none[] = {
         &spacebound_Object_class, &spacebound_Annotation_class, &spacebound_Serializable_class,
@@ -14597,7 +14641,10 @@ void *spacebound_class_for_generic_type(void *name, int initialize, void *loader
         *c = *c == '.' ? '/' : *c;
     }
     spacebound_class_t *cls = lookup(binary);
-    if (!cls) {
+    if (!cls && !origin_of_binary(binary).module) {
+        // The inputs do not have it.
+        spacebound_throw_builtin("java/lang/ClassNotFoundException", ((string_t *)name)->data);
+    } else if (!cls) {
         char what[600];
         snprintf(what, sizeof(what), "the generic type %s, which is not in the program", binary);
         spacebound_trap_unimplemented_jdk(what);
@@ -16646,7 +16693,7 @@ static int reflect_member_accessible(
 void spacebound_reflect_wrap_target(void);
 
 // The program has the name of a member, but not its code.
-static void throw_not_kept(spacebound_class_t *owner, const char *name, const char *descriptor) {
+void spacebound_throw_not_kept(spacebound_class_t *owner, const char *name, const char *descriptor) {
     char message[1024];
     snprintf(message, sizeof(message),
         "Spacebound did not keep %s.%s%s for reflection; name it in the reachability metadata, or build with "
@@ -16691,7 +16738,7 @@ void *spacebound_reflect_method_invoke(void *method, void *recv, void *args) {
         return result;
     }
     if (!m->fn || m->sig_id == SPACEBOUND_SIG_UNSUPPORTED) {
-        throw_not_kept(m->declaring, m->name, m->descriptor);
+        spacebound_throw_not_kept(m->declaring, m->name, m->descriptor);
         return NULL;
     }
     if (!m->is_static && !recv) {
@@ -16852,7 +16899,7 @@ void *spacebound_reflect_ctor_newInstance(void *ctor, void *args) {
         return call_described(creg->calls, creg->call_ctors[c->index], NULL, args);
     }
     if (!c->fn || c->sig_id != SPACEBOUND_SIG_INIT_V) {
-        throw_not_kept(c->declaring, "<init>", c->descriptor);
+        spacebound_throw_not_kept(c->declaring, "<init>", c->descriptor);
         return NULL;
     }
     void *o = spacebound_alloc(8);
@@ -25767,6 +25814,7 @@ static void end_thread(spacebound_thread_obj_t *t);
 // The launcher calls this after main. The thread of main ends like others,
 // and the program goes on until the last one that is not a daemon.
 void spacebound_main_ended(void) {
+    count_thread(0, -1);
     end_thread(&spacebound_main_thread);
     sb_gc_enter_safe();
     pthread_mutex_lock(&lasting_mu);

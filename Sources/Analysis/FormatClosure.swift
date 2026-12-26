@@ -1233,3 +1233,29 @@ func membersFound(by offset: Int, in method: MethodInfo, of classFile: ClassFile
     }
     return nil
 }
+
+/// The constant that code compares the name of a method with, after the call
+/// of `Method.getName` at `offset`. Such code looks through all methods of a
+/// class for one to call.
+func comparedMethodName(after offset: Int, in code: CodeAttribute, of classFile: ClassFile) -> String? {
+    let all = code.instructions
+    guard let call = all.firstIndex(where: { $0.offset == offset }) else { return nil }
+    func text(at index: Int) -> String? {
+        guard all.indices.contains(index), [.ldc, .ldcW].contains(all[index].opcode),
+            case .constantPool(let entry) = all[index].operand,
+            case .one(.constant(let text))? = ldcValue(classFile, index: entry)
+        else { return nil }
+        return text
+    }
+    func compares(at index: Int) -> Bool {
+        guard all.indices.contains(index), all[index].opcode == .invokevirtual,
+            case .constantPool(let entry) = all[index].operand,
+            let target = methodTarget(classFile: classFile, index: entry, source: classFile.thisClass)
+        else { return false }
+        return target.owner == "java/lang/String" && target.name == "equals"
+    }
+    if let name = text(at: call + 1), compares(at: call + 2) { return name }
+    guard compares(at: call + 1) else { return nil }
+    // Before the call is only what loads the method.
+    return (max(0, call - 4) ..< call).reversed().lazy.compactMap(text).first
+}

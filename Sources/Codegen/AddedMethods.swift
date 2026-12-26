@@ -48,6 +48,108 @@ extension MethodEmitter {
     }
 }
 
+extension ModuleGen {
+    /// The body of a method that another one replaces, for calls through the
+    /// table of the class and through reflection: it passes them on.
+    mutating func replacementBody(of method: MethodInfo) throws -> String? {
+        let owner = classFile.thisClass
+        let isStatic = method.accessFlags & 0x0008 != 0
+        guard isReplacedMethod(owner: owner, name: method.name),
+            let added = addedMethod(
+                caller: owner, owner: owner, name: method.name, descriptor: method.descriptor, isStatic: isStatic),
+            case .found = context.hierarchy.method(
+                in: added.className, name: added.name, descriptor: added.descriptor, kind: .static)
+        else { return nil }
+        let parsed = try parseMethodDescriptor(method.descriptor)
+        let target = mangleMethod(className: added.className, name: added.name, descriptor: added.descriptor)
+        let addedParsed = try parseMethodDescriptor(added.descriptor)
+        declares.insert(llvmDeclare(
+            mangled: target, returns: parsed.returns, params: addedParsed.parameters, isStatic: true))
+        let arguments = llvmParamList(parsed.parameters, isStatic: isStatic)
+        var lines = [
+            llvmDeclare(
+                mangled: mangleMethod(className: owner, name: method.name, descriptor: method.descriptor),
+                returns: parsed.returns, params: parsed.parameters, isStatic: isStatic
+            ).replacingOccurrences(of: "declare ", with: "define ") + " {"
+        ]
+        if let initialized = initGuardClass(for: added.className, context: context) {
+            declares.insert("declare void @\(mangleGuard(className: initialized))()")
+            lines.append("  call void @\(mangleGuard(className: initialized))()")
+        }
+        let result = llvmReturn(parsed.returns)
+        if parsed.returns == nil {
+            lines += ["  call void @\(target)(\(arguments))", "  ret void", "}"]
+        } else {
+            lines += ["  %r = call \(result) @\(target)(\(arguments))", "  ret \(result) %r", "}"]
+        }
+        return lines.joined(separator: "\n") + "\n"
+    }
+}
+
+/// Whether the table of a class of the JDK needs a function for this native
+/// method. A direct call becomes one of a runtime function where it stands, but
+/// a call through a superclass or an interface goes through the table.
+func needsNativeCaller(_ method: MethodInfo, of owner: String) -> Bool {
+    method.accessFlags & 0x0100 != 0 && method.accessFlags & 0x000A == 0 && isPlatformClassName(owner)
+        && owner != "java/lang/Object" && owner != threadOwner
+}
+
+extension ModuleGen {
+    private func nativeCaller(of method: MethodInfo, in owner: String) -> String {
+        let caller = CallClass.method(calling: method, of: owner)
+        return mangleMethod(className: CallClass.prefix + owner, name: caller.name, descriptor: caller.descriptor)
+    }
+
+    /// The function for a native method in a table.
+    mutating func nativeCallerReference(to method: MethodInfo, of owner: String) -> String {
+        let function = nativeCaller(of: method, in: owner)
+        if owner != classFile.thisClass, let parsed = try? parseMethodDescriptor(method.descriptor) {
+            declares.insert(llvmDeclare(
+                mangled: function, returns: parsed.returns, params: parsed.parameters, isStatic: false))
+        }
+        return "@" + function
+    }
+
+    /// Those functions for this class. They are weak, because the program can
+    /// have a whole `CallClass` for reflection.
+    mutating func nativeCallers(
+        fieldGlobals: inout [String: String], stringStaticInits: inout [(global: String, value: [UInt8])]
+    ) -> [String] {
+        let owner = classFile.thisClass
+        return classFile.methods.filter { needsNativeCaller($0, of: owner) }.compactMap { method in
+            guard let parsed = try? parseMethodDescriptor(method.descriptor) else { return nil }
+            var globals: [String: String] = [:]
+            var added = declares
+            if let calls = try? CallClass.make(calling: [method], reading: [], of: classFile),
+                let caller = calls.methods.first,
+                let analysis = try? analyzeMethod(calls, caller, hierarchy: context.hierarchy),
+                var emitter = try? MethodEmitter(
+                    classFile: calls, method: caller, analysis: analysis, context: context, source: source),
+                let body = try? emitter.run(
+                    declares: &added, fieldGlobals: &globals, stringConstants: &stringConstants,
+                    stringStaticInits: &stringStaticInits)
+            {
+                declares = added
+                globals[mangleClassMeta(className: owner)] = nil
+                fieldGlobals.merge(globals) { known, _ in known }
+                return body.replacingOccurrences(of: "define ", with: "define weak ")
+            }
+            let (label, length) = stringConstant("\(owner).\(method.name)", prefix: ".unjdk")
+            let result = llvmReturn(parsed.returns)
+            return llvmDeclare(
+                mangled: nativeCaller(of: method, in: owner), returns: parsed.returns, params: parsed.parameters,
+                isStatic: false
+            ).replacingOccurrences(of: "declare ", with: "define weak ") + """
+                 {
+                  call void @spacebound_trap_unimplemented_jdk(ptr \(constPtr(label, length)))
+                  ret \(parsed.returns == nil ? "void" : "\(result) zeroinitializer")
+                }
+
+                """
+        }
+    }
+}
+
 /// The types in a method descriptor as Java writes them, the result last.
 private func javaTypes(in descriptor: String) -> [String] {
     let basic: [Character: String] = [

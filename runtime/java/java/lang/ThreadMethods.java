@@ -7,7 +7,7 @@ import java.util.Objects;
 import jdk.internal.misc.Unsafe;
 
 /** Methods of <code>Thread</code> that the runtime does not have. See the README of these sources. */
-final class ThreadMethods {
+public final class ThreadMethods {
     /** The two groups that the JVM makes for a program. The runtime has no group for a thread of the second. */
     private static final class Groups {
         static final ThreadGroup MAIN = new ThreadGroup(systemGroup(), "main", Thread.MAX_PRIORITY, false);
@@ -49,7 +49,7 @@ final class ThreadMethods {
         return VirtualGroup.GROUP;
     }
 
-    static Thread[] getAllThreads() {
+    public static Thread[] getAllThreads() {
         Thread[] threads = new Thread[16];
         while (true) {
             int count = threads(threads);

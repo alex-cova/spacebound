@@ -78,6 +78,10 @@ final class JavaLangAccessMethods {
         return System.in;
     }
 
+    static Thread[] getAllThreads(JavaLangAccess access) {
+        return ThreadMethods.getAllThreads();
+    }
+
     static void exit(JavaLangAccess access, int status) {
         System.exit(status);
     }

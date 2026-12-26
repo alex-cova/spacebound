@@ -170,6 +170,12 @@ public func computeReachability(
     /// whose annotations are still to be followed.
     var readsAnnotations = false
     var annotated: [String] = []
+    /// The classes of the program whose generic signatures it can ask for, and
+    /// the ones that only a signature names. Those say what they extend, and
+    /// nothing about their members.
+    var signed: [String] = []
+    var knownBySignature = Set<String>()
+    var isReadingSignatures = false
 
     /// Whether the program asks for the interfaces of a class.
     var readsInterfaces = false
@@ -276,8 +282,11 @@ public func computeReachability(
         if !usesThreadPool, ThreadPoolUse.isPool(name) { noteThreadPool() }
         ensureLoaded(name)
         if hierarchy.isLoaded(name) {
+            if !isReadingSignatures, knownBySignature.remove(name) != nil { signed.append(name) }
             if result.classes.insert(name).inserted {
                 classOrder.append(name)
+                if isReadingSignatures { knownBySignature.insert(name) }
+                if result.readsGenerics, !isPlatformClassName(name) { signed.append(name) }
                 conditional += hintsByCondition[name] ?? []
                 if namedByText.contains(name) { noteInitialized(name) }
                 if usesPackages { notePackage(of: name) }
@@ -337,6 +346,7 @@ public func computeReachability(
         guard let file = hierarchy.classes[name], evenIfAbstract || file.accessFlags & 0x0400 == 0 || !externalOwnerSites,
             result.classesWithObjects.insert(name).inserted
         else { return }
+        if !searchedMethods.isEmpty { keepSearchedMethods(searchedMethods, of: name) }
         // The walk stops at a superclass that is not loaded, such as
         // `java/lang/Record`, but every object is an `Object`.
         var seen = Set<String>()
@@ -401,6 +411,8 @@ public func computeReachability(
             where hint.includes(method, inherited: owner != hint.type)
                 && found.insert(method.name + method.descriptor).inserted
             {
+                // The method belongs to the class that declares it.
+                if !isPlatformClassName(owner) { result.namedClasses.insert(owner) }
                 // A call through reflection runs the method of the object.
                 if method.name != "<init>", method.accessFlags & 0x000A == 0 {
                     recordSite(VirtualSite(
@@ -411,6 +423,43 @@ public func computeReachability(
                 }
             }
         }
+    }
+
+    /// Keep the types in the generic signatures of a class, so that reflection
+    /// can answer with them. A type whose superclass or interface is missing
+    /// counts as missing itself, as on the JVM.
+    func noteSignatures(of name: String) {
+        guard let file = hierarchy.classes[name] else { return }
+        isReadingSignatures = true
+        defer { isReadingSignatures = false }
+        for type in file.classesInSignatures(ofMembers: !knownBySignature.contains(name))
+        where !result.classes.contains(type) && isComplete(type) {
+            noteClass(type)
+        }
+    }
+
+    func isComplete(_ name: String) -> Bool {
+        ensureLoaded(name)
+        guard let file = hierarchy.classes[name] else { return isPlatformClassName(name) && hierarchy.isLoaded(name) }
+        return ([file.superClass].compactMap { $0 } + file.interfaces).allSatisfy {
+            $0 == "java/lang/Object" || result.classes.contains($0) || isComplete($0)
+        }
+    }
+
+    /// The names of methods that code picks from all those of a class, to call
+    /// them on an object that it knows nothing about.
+    var searchedMethods = Set<String>()
+
+    func noteSearchedMethod(_ name: String) {
+        guard searchedMethods.insert(name).inserted else { return }
+        for type in result.classesWithObjects.sorted() { keepSearchedMethods([name], of: type) }
+    }
+
+    func keepSearchedMethods(_ names: Set<String>, of type: String) {
+        guard !isPlatformClassName(type) else { return }
+        var hint = ReachabilityHint(type: type)
+        hint.methods = names.sorted().map { .init(name: $0, parameters: nil) }
+        follow(hint)
     }
 
     func noteInitialized(_ name: String, makesObjects: Bool = true) {
@@ -590,8 +639,11 @@ public func computeReachability(
             site.isInterface && hierarchy.isInterface(className) ? .interface : .virtual
         let resolved = hierarchy.method(
             in: className, name: site.name, descriptor: site.descriptor, kind: kind)
-        if case .found(let definingClass, let method) = resolved, method.code != nil {
+        guard case .found(let definingClass, let method) = resolved else { return }
+        if method.code != nil {
             enqueue(MethodRef(className: definingClass, name: site.name, descriptor: site.descriptor))
+        } else if method.accessFlags & 0x0100 != 0 {
+            noteHookEdges(owner: definingClass, name: site.name, descriptor: site.descriptor)
         }
     }
 
@@ -638,6 +690,7 @@ public func computeReachability(
         if caller != nil, GenericReflection.reads(owner: owner, name: name), !result.readsGenerics {
             result.readsGenerics = true
             for ref in GenericReflection.methods { noteCall(ref) }
+            signed = classOrder.filter { !isPlatformClassName($0) }
         }
         // A URL that the JDK makes on its own names a file.
         if let caller, !isPlatformClassName(caller),
@@ -906,6 +959,12 @@ public func computeReachability(
                 {
                     follow(hint)
                 }
+                if target.owner == "java/lang/reflect/Method", target.name == "getName",
+                    !isPlatformClassName(ref.className),
+                    let name = comparedMethodName(after: insn.offset, in: code, of: classFile)
+                {
+                    noteSearchedMethod(name)
+                }
                 if insn.opcode == .invokestatic && target.owner == "java/lang/Enum" && target.name == "valueOf"
                     || target.owner == "java/lang/Class" && target.name == "getEnumConstants"
                     || target.name == "getEnumConstantsShared"
@@ -1128,6 +1187,8 @@ public func computeReachability(
             follow(next)
         } else if let next = annotated.popLast() {
             noteAnnotations(of: next)
+        } else if let next = signed.popLast() {
+            noteSignatures(of: next)
         } else {
             guard keepsNamedConstructors, result.makesProxies else { return result }
             // Reflection answers with all methods of an interface or with
@@ -1559,13 +1620,13 @@ private func ancestors(of name: String, in hierarchy: ClassHierarchy) -> [String
     return out
 }
 
-private struct MemberTarget {
+struct MemberTarget {
     let owner: String
     let name: String
     let descriptor: String
 }
 
-private func methodTarget(classFile: ClassFile, index: Int, source: String) -> MemberTarget? {
+func methodTarget(classFile: ClassFile, index: Int, source: String) -> MemberTarget? {
     guard let entry = try? classFile.pool.entry(at: index, source: source) else { return nil }
     switch entry {
     case .methodref(let owner, let nat), .interfaceMethodref(let owner, let nat):

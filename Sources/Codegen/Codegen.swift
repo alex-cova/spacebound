@@ -694,6 +694,12 @@ struct ModuleGen {
         var lambdas: [EmittedLambda] = []
         for (method, analysis) in methods {
             do {
+                if let body = try replacementBody(of: method) {
+                    bodies.append(body)
+                    emitted.append(mangleMethod(
+                        className: classFile.thisClass, name: method.name, descriptor: method.descriptor))
+                    continue
+                }
                 var emitter = try MethodEmitter(
                     classFile: classFile, method: method, analysis: analysis,
                     context: context, source: source)
@@ -745,6 +751,7 @@ struct ModuleGen {
             bodies.append("}")
             emitted.append(mangled)
         }
+        bodies += nativeCallers(fieldGlobals: &fieldGlobals, stringStaticInits: &stringStaticInits)
         defineReflectedStatics(fieldGlobals: &fieldGlobals, stringStaticInits: &stringStaticInits)
         // Full-reflection invocation helpers.
         let emittedSet = Set(emitted)
@@ -827,6 +834,7 @@ struct ModuleGen {
         // proxy handlers through the receiver vtable. Constructors stay on
         // the loud C fallback (allocation without an init body is useless).
         let metaInvokeBodies = emitReflectInvoke(emittedBodies: [])
+            + nativeCallers(fieldGlobals: &fieldGlobals, stringStaticInits: &metaStringStaticInits)
         for label in declares.sorted() {
             emit(label)
         }
@@ -1786,6 +1794,7 @@ struct ModuleGen {
                 $0.name == name && $0.descriptor == descriptor
                     && $0.accessFlags & 0x0008 == 0 && $0.accessFlags & 0x0002 == 0
             }) {
+                if needsNativeCaller(method, of: cls) { return nativeCallerReference(to: method, of: cls) }
                 // An abstract or native declaration overrides any default.
                 guard method.code != nil || libImplements(
                     className: cls, accessFlags: method.accessFlags, libs: context.libs
@@ -13273,6 +13282,22 @@ extension ModuleGen {
                 declares.insert($0)
             }
             out += dispatch
+            // The table of the class can say that nothing keeps the method.
+            let texts = [method.name, method.descriptor].map { text in
+                let (label, length) = stringConstant(text, prefix: ".kept")
+                return "ptr " + constPtr(label, length)
+            }
+            declares.insert("declare void @spacebound_throw_not_kept(ptr, ptr, ptr)")
+            out += [
+                "  %\(tag)om = icmp eq ptr \(function), @spacebound_trap_omitted",
+                "  br i1 %\(tag)om, label %\(tag)Om, label %\(tag)Has",
+                "\(tag)Om:",
+                "  call void @spacebound_throw_not_kept(ptr @\(mangleClassMeta(className: classFile.thisClass)), "
+                    + "\(texts.joined(separator: ", ")))",
+                "  call void @spacebound_pop_frame()",
+                "  ret ptr null",
+                "\(tag)Has:",
+            ]
             let sig = "(\(llvmArgTypes(parsed.parameters, isStatic: isStatic)))"
             out.append("  %\(tag)typed = bitcast ptr \(function) to \(retTy) \(sig)*")
             if parsed.returns == nil {

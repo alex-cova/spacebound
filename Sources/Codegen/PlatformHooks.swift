@@ -181,7 +181,7 @@ func isUnimplementedCall(caller: String, owner: String, name: String, descriptor
     case _ where isModuleProviderCall(owner: owner, name: name): return true
     case _ where isWorkerWithPermissions(owner: owner, name: name): return true
     case ("java/lang/invoke/MethodHandles$Lookup", "defineClass"): return true
-    case _ where isNameOnlyClass(owner):
+    case _ where isNameOnlyClass(owner) && !isReplacedMethod(owner: owner, name: name):
         return !isIgnoredObject(caller: caller, name: owner)
             && loaderFunction(owner: owner, name: name, descriptor: descriptor) == nil
     case (classLoader, _): return isUnimplementedLoaderCall(caller: caller, owner: owner, name: name)

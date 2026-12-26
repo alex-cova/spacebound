@@ -30,6 +30,12 @@ public class LoaderPackages {
         System.out.println(app.getDefinedPackage("") == LoaderPackages.class.getPackage());
         System.out.println(app.getDefinedPackage("no.such.name") + " " + app.getDefinedPackage("java.util"));
         System.out.println(has(app.getDefinedPackages(), "") + " " + has(app.getDefinedPackages(), "java.lang"));
+        System.out.println(app.getClass().getInterfaces().length + " " + app.getClass().getName());
+        boolean clears = false;
+        for (Class<?> type = app.getClass(); type != null; type = type.getSuperclass()) {
+            clears |= Arrays.stream(type.getDeclaredMethods()).anyMatch(each -> each.getName().equals("clearCache"));
+        }
+        System.out.println(clears);
         Own own = new Own(app);
         Package made = own.define("a.b");
         System.out.println(made + " " + made.getImplementationVersion() + " " + made.getSpecificationVendor());

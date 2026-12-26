@@ -32,6 +32,7 @@ public func referenceHandler(for name: String) -> MethodRef {
 private let replacedMethods: [String: Set<String>] = [
     "java/io/Console": ["instantiateConsole"],
     "java/lang/ClassLoader": ["definePackage", "getDefinedPackage", "getDefinedPackages", "packages"],
+    "java/lang/ModuleLayer": ["findLoader", "findModule", "modules"],
     "java/lang/ThreadBuilders": ["newVirtualThread"],
     "java/net/NetworkInterface": ["getAll", "getByIndex0", "getByInetAddress0", "getByName0"],
     "java/security/AccessController": ["doPrivileged", "doPrivilegedWithCombiner"],
@@ -39,6 +40,8 @@ private let replacedMethods: [String: Set<String>] = [
     "java/util/Locale": ["initDefault"],
     "jdk/internal/access/SharedSecrets": ["ensureClassInitialized"],
     "jdk/internal/misc/TerminatingThreadLocal": ["register"],
+    "sun/management/MemoryImpl": ["getMemoryUsage0"],
+    "sun/management/ThreadImpl": ["getThreads"],
     "sun/reflect/misc/MethodUtil": ["invoke"],
 ]
 
