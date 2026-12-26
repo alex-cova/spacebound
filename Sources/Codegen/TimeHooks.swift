@@ -16,6 +16,9 @@ public let jdkDataFiles = [
     JDKDataFile(
         path: "lib/tzdb.dat", readers: ["sun/util/calendar/ZoneInfoFile$1", "java/time/zone/TzdbZoneRulesProvider"]),
     JDKDataFile(path: "classes/java/util/currency.data", readers: [currencyReader]),
+    JDKDataFile(
+        path: "classes/java/time/chrono/hijrah-config-Hijrah-umalqura_islamic-umalqura.properties",
+        readers: ["java/time/chrono/HijrahChronologyMethods"]),
 ]
 
 private let currencyReader = "java/util/Currency$1"
@@ -55,30 +58,28 @@ func timeFunction(owner: String, name: String) -> String? {
     switch (owner, name) {
     case ("java/util/TimeZone", "getSystemTimeZoneID"): return "spacebound_zone_system_id"
     case ("java/util/TimeZone", "getSystemGMTOffsetID"): return "spacebound_zone_offset_id"
-    case ("sun/util/locale/provider/TimeZoneNameUtility", "retrieveDisplayName"):
-        return "spacebound_zone_display_name"
+    case ("sun/util/resources/LocaleTexts", "unsupported"): return "spacebound_no_locale_texts"
+    case ("sun/util/locale/provider/LocaleServiceProviderPool", "available"): return "spacebound_available_locales"
     case ("sun/util/locale/provider/CalendarDataUtility", "retrieveFirstDayOfWeek"):
         return "spacebound_week_first_day"
     case ("sun/util/locale/provider/CalendarDataUtility", "retrieveMinimalDaysInFirstWeek"):
         return "spacebound_week_minimal_days"
     case ("sun/util/locale/provider/CalendarDataUtility", "findRegionOverride"): return "spacebound_locale_region"
+    case ("jdk/internal/misc/VM", "getNanoTimeAdjustment"): return "spacebound_time_since"
     case ("java/util/zip/CRC32", "updateBytes0"): return "spacebound_crc32_bytes"
     case ("java/util/zip/CRC32", "updateByteBuffer0"): return "spacebound_crc32_memory"
     default: return nil
     }
 }
 
-/// Parts of the date classes that need the names and formats of a locale, or
-/// the calendars of Thailand and Japan.
+/// Parts of the date classes that need the calendars of Thailand and Japan.
 func isUnimplementedTimeClass(caller: String, name: String) -> Bool {
     switch caller {
     case "\(zoneProviders)$1": return name == "java/lang/ClassLoader"
     case "java/util/TimeZone": return ["java/lang/SecurityManager", "java/util/PropertyPermission"].contains(name)
-    case "java/util/Date": return name == "java/text/DateFormat"
     case "java/util/Calendar":
         return [
             "sun/util/spi/CalendarProvider", "sun/util/BuddhistCalendar", "java/util/JapaneseImperialCalendar",
-            "java/text/DateFormatSymbols",
         ].contains(name)
     default: return false
     }
@@ -94,8 +95,9 @@ func isUnimplementedTimeCall(owner: String, name: String) -> Bool {
     switch (owner, name) {
     // Changes to the table of currencies, in a file or a property.
     case ("java/util/Currency", "getValidCurrencyData"), ("java/util/Currency$CurrencyProperty", "info"): return true
-    // The imperial calendar of Japan.
-    case ("sun/util/calendar/LocalGregorianCalendar", "getLocalGregorianCalendar"): return true
+    // Finds classes and files by the name of a locale. The names of dates have
+    // a bundle that needs neither.
+    case ("java/util/ResourceBundle", "getBundle"), ("java/util/ResourceBundle", "clearCache"): return true
     default: return false
     }
 }

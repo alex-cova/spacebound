@@ -12,7 +12,7 @@ private let localeResources = "sun/util/locale/provider/LocaleResources"
 /// data of a locale, which the runtime has. The locale stands in for its
 /// resources; `madeObject` makes the providers.
 func numberFormatCallerFunction(caller: String, owner: String, name: String) -> String? {
-    guard [symbols, numberFormat, numberProvider, "java/util/Scanner"].contains(caller) else { return nil }
+    guard isLocaleAdapterCall(caller: caller, owner: owner) else { return nil }
     switch (owner, name) {
     case (localeProvider, "getAdapter"): return "spacebound_no_adapter"
     case (localeProvider, "forJRE"), (localeProvider, "getResourceBundleBased"): return "spacebound_no_jre_adapter"
@@ -24,11 +24,9 @@ func numberFormatCallerFunction(caller: String, owner: String, name: String) -> 
     }
 }
 
-/// Dates in a `MessageFormat`, short forms such as `12K`, and the names and
-/// lists that need a provider of every locale.
+/// Short forms such as `12K`, and the names and lists that need a provider of every locale.
 func isUnimplementedNumberFormatClass(caller: String, name: String) -> Bool {
     switch caller {
-    case "java/text/MessageFormat": return ["java/text/DateFormat", "java/text/SimpleDateFormat"].contains(name)
     case numberProvider, symbolsProvider: return ["java/text/CompactNumberFormat", localeProvider, localeResources].contains(name)
     case symbols, numberFormat:
         return [localeProvider, localeResources, "sun/util/locale/provider/LocaleServiceProviderPool"].contains(name)

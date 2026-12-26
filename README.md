@@ -150,7 +150,7 @@ Working today: `int`/`long`/`float`/`double` arithmetic (wrapping, `/ by zero` â
 
 Closed-image reflection works with `--reflection=full`. For a program on top of a framework, `--reflection=app` compiles every member of the input that holds the main class, and elsewhere only what the program reaches and the constructors and setters of classes that it names. Members the image has no metadata for (the classes declared in a class, method handles, â€¦) abort at run time naming the method.
 
-`java.util.stream` is the JDK's own, compiled on demand like the rest of `java.util`, so all of its operations and collectors work.
+`java.util.stream` is the JDK's own, compiled on demand like the rest of `java.util`, so all of its operations and collectors work. So is `java.time`, with the names of months, days and time zones in nine languages; see [docs/spring.md](docs/spring.md).
 
 Out of scope (each fails the build with a precise diagnostic): runtime class loading, `LambdaMetafactory.altMetafactory`, method-handle `invoke`/`invokeExact`, `Object.clone`, and unadmitted JDK classes.
 

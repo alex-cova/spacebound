@@ -94,6 +94,10 @@ func isStreamNoOp(owner: String, name: String) -> Bool {
     case ("java/io/FileInputStream", "initIDs"), ("java/io/FileOutputStream", "initIDs"),
         ("java/io/FileDescriptor", "initIDs"),
         ("java/util/zip/ZipUtils", "loadLibrary"),
+        // Calendars that files in the JDK's directory describe.
+        ("java/time/chrono/HijrahChronology", "registerCustomChrono"),
+        // Only prints, for a property.
+        ("sun/util/locale/provider/LocaleResources", "trace"),
         // Asks whether the caller's module names the service.
         (serviceLoader, "checkCaller"),
         ("java/io/FileCleanable", "register"), ("java/io/FileCleanable", "unregister"),

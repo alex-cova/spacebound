@@ -117,7 +117,8 @@ func isAccessRegistration(owner: String, name: String) -> Bool {
         && ["setJavaNetUriAccess", "setJavaNetURLAccess", "setJavaNioAccess",
             "setJavaIOFileDescriptorAccess", "setJavaIOCPrintWriterAccess", "setJavaUtilConcurrentFJPAccess",
             "setJavaNetInetAddressAccess", "setJavaNetHttpCookieAccess", "setJavaSecuritySpecAccess",
-            "setJavaIOCPrintStreamAccess", "setJavaIOPrintStreamAccess"]
+            "setJavaIOCPrintStreamAccess", "setJavaIOPrintStreamAccess",
+            "setJavaUtilResourceBundleAccess"]
             .contains(name)
 }
 
@@ -220,7 +221,8 @@ func isUnimplementedClass(caller: String, name: String) -> Bool {
             || name.hasPrefix("java/nio/Direct") && !name.hasPrefix("java/nio/DirectByteBuffer")
     }
     if caller == formatSpecifierOwner {
-        return name.hasPrefix("java/text/") || name.hasPrefix("sun/util/locale/provider/")
+        return name.hasPrefix("java/text/") && name != "java/text/DateFormatSymbols"
+            || name.hasPrefix("sun/util/locale/provider/")
     }
     guard caller.hasPrefix("java/net/URL") || caller.hasPrefix("sun/net/www/protocol/") else { return false }
     return [
