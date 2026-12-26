@@ -88,6 +88,32 @@ typedef struct reg {
     struct reg *next;
 } reg_t;
 
+// Each line is written at once, so that the file is right whatever way the
+// program ends, and programs can share it.
+void spacebound_cover(char *place) {
+    static _Atomic int file = -1;
+    if (__atomic_exchange_n(place, '1', __ATOMIC_RELAXED) == '1') {
+        return;
+    }
+    int fd = atomic_load(&file);
+    if (fd == -1) {
+        const char *path = getenv("SPACEBOUND_COVERAGE");
+        fd = path ? open(path, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0644) : -2;
+        int none = -1;
+        if (!atomic_compare_exchange_strong(&file, &none, fd)) {
+            if (fd >= 0) {
+                close(fd);
+            }
+            fd = none;
+        }
+    }
+    if (fd >= 0) {
+        struct iovec parts[] = {{place + 1, strlen(place + 1)}, {"\n", 1}};
+        ssize_t written = writev(fd, parts, 2);
+        (void)written;
+    }
+}
+
 // Classes by the hash of their name, the newest first. Threads read a list
 // without a lock while another one adds to it under `class_tables_mu`: arrays
 // and proxies add classes while the program runs.

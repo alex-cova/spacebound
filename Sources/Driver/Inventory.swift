@@ -40,6 +40,44 @@ struct InventoryBlockedMethod: Encodable {
     var message: String
 }
 
+/// How a default build gets a class.
+enum InventoryAdmission: String, Encodable {
+    /// In the slice that every default build loads.
+    case always
+    /// Loaded when reachable code first names it.
+    case onDemand = "on_demand"
+    /// Its methods are implemented in the C runtime, not compiled.
+    case runtime
+    /// Named by no catalog: code that needs it does not build.
+    case notAdmitted = "not_admitted"
+}
+
+/// One class of a probed module. The method lists are complete: together with
+/// `compiled` they hold every method that the class file declares.
+struct InventoryClass: Encodable {
+    var module: String
+    var name: String
+    var admission: InventoryAdmission
+    var compiled: [String] = []
+    var blocked: [String] = []
+    var runtimeHook: [String] = []
+    var nativeBound: [String] = []
+    var nativeUnbound: [String] = []
+    var abstract: [String] = []
+    /// Those of `runtimeHook` and `nativeBound` that end the program when they
+    /// are called, because they exist by name only.
+    var stops: [String] = []
+}
+
+/// The admission of a class with these runtime methods, by the catalogs that
+/// a default build uses.
+func inventoryAdmission(_ name: String, hasRuntimeMethods: Bool) -> InventoryAdmission {
+    if isRuntimeOwnedClass(name) { return .runtime }
+    if defaultBuildJDKAdmits.contains(name) { return .always }
+    if onDemandModule(of: name) != nil { return .onDemand }
+    return hasRuntimeMethods ? .runtime : .notAdmitted
+}
+
 struct InventoryIdentity: Encodable {
     var implementor: String
     var implementorVersion: String
@@ -62,6 +100,8 @@ struct InventoryReport: Encodable {
     var totals: InventoryModule
     var blockerGroups: [InventoryBlockerGroup]
     var blockedMethods: [InventoryBlockedMethod]
+    /// Every class of the probed modules.
+    var classes: [InventoryClass]
 }
 
 /// Inputs for `spacebound jdk-inventory`.
@@ -148,6 +188,7 @@ public func runJDKInventory(_ request: InventoryRequest) throws {
     var kept: [String: ClassFile] = [:]
     var concrete: [ClassifiedMethod] = []
     var probedClassNames = Set<String>()
+    var classRows: [String: InventoryClass] = [:]
 
     for mod in modules {
         var classes = 0
@@ -174,17 +215,27 @@ public func runJDKInventory(_ request: InventoryRequest) throws {
                 if shouldProbe(mod.name) {
                     probedClassNames.insert(parsed.thisClass)
                 }
+                var row = InventoryClass(module: mod.name, name: parsed.thisClass, admission: .notAdmitted)
                 for method in parsed.methods {
+                    let member = method.name + method.descriptor
                     let isStatic = method.accessFlags & 0x0008 != 0
                     let intrinsic = isIntrinsic(
                         owner: parsed.thisClass, name: method.name,
                         descriptor: method.descriptor, isStatic: isStatic)
                     if method.accessFlags & 0x0100 != 0 {
-                        if intrinsic { nativeBound += 1 } else { nativeUnbound += 1 }
+                        if intrinsic {
+                            nativeBound += 1
+                            row.nativeBound.append(member)
+                        } else {
+                            nativeUnbound += 1
+                            row.nativeUnbound.append(member)
+                        }
                     } else if method.code == nil || method.accessFlags & 0x0400 != 0 {
                         abstract += 1
+                        row.abstract.append(member)
                     } else if intrinsic {
                         runtimeHook += 1
+                        row.runtimeHook.append(member)
                     } else {
                         concreteCount += 1
                         if shouldProbe(mod.name) {
@@ -194,6 +245,11 @@ public func runJDKInventory(_ request: InventoryRequest) throws {
                                 kind: .concrete))
                         }
                     }
+                }
+                if shouldProbe(mod.name) {
+                    row.admission = inventoryAdmission(
+                        parsed.thisClass, hasRuntimeMethods: !row.runtimeHook.isEmpty || !row.nativeBound.isEmpty)
+                    classRows[parsed.thisClass] = row
                 }
             }
         } catch let error as JmodError {
@@ -267,8 +323,27 @@ public func runJDKInventory(_ request: InventoryRequest) throws {
                     blocker: inventoryBlockerGroup(message), message: message))
             } else {
                 compiledByModule[ref.module, default: 0] += 1
+                classRows[ref.className]?.compiled.append(ref.name + ref.descriptor)
             }
         }
+        for name in classRows.keys.sorted() {
+            guard let row = classRows[name], let classFile = kept[name] else { continue }
+            let provided = Set(row.runtimeHook + row.nativeBound)
+            let methods = classFile.methods.filter { provided.contains($0.name + $0.descriptor) }
+            guard !methods.isEmpty,
+                let calls = try? CallClass.make(calling: methods, reading: [], of: classFile)
+            else { continue }
+            for method in methods {
+                let caller = CallClass.method(calling: method, of: name)
+                var stops = false
+                guard let call = calls.methods.first(where: { $0.name == caller.name && $0.descriptor == caller.descriptor }),
+                    let analysis = try? analyzeMethod(calls, call, hierarchy: hierarchy)
+                else { continue }
+                _ = codegenProbe(calls, method: call, analysis: analysis, context: context, stops: &stops)
+                if stops { classRows[name]?.stops.append(method.name + method.descriptor) }
+            }
+        }
+        for item in blocked { classRows[item.className]?.blocked.append(item.name + item.descriptor) }
         var blockedByModule: [String: Int] = [:]
         for item in blocked {
             blockedByModule[item.module, default: 0] += 1
@@ -344,7 +419,8 @@ public func runJDKInventory(_ request: InventoryRequest) throws {
             if $0.className != $1.className { return $0.className < $1.className }
             if $0.name != $1.name { return $0.name < $1.name }
             return $0.descriptor < $1.descriptor
-        })
+        },
+        classes: classRows.values.sorted { ($0.module, $0.name) < ($1.module, $1.name) })
 
     printInventory(report, seconds: Date().timeIntervalSince(started))
     if let path = request.statsJson {

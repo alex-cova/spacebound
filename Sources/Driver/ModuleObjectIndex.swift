@@ -35,7 +35,7 @@ struct ModuleObjectIndex: Sendable {
         program.withUnsafeBytes { programDigest.update($0) }
         var parts = [
             "module-index-v1", programDigest.finalize(), codegen.targetTriple, String(describing: reflection),
-            String(describing: missingMode), String(codegen.makesProxies),
+            String(describing: missingMode), String(codegen.makesProxies), String(codegen.recordsCoverage),
         ]
         func append(_ name: String, _ values: [String]) {
             parts += [name, String(values.count)] + values

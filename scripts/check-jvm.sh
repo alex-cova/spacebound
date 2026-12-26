@@ -53,6 +53,14 @@ for seed in $RANDOM_SEEDS; do
   check "Random$seed" "$OUT/random$seed"
 done
 
+# A program built with --coverage prints the same, and tells which methods ran.
+"$SPACEBOUND" build --coverage -o "$NATIVE_OUT/Covered" --main-class Numbers --jdk "$JAVA_HOME" "$OUT/src" >"$NATIVE_OUT/Covered.log" 2>&1 || {
+  echo "FAIL coverage: spacebound build failed"; tail -20 "$NATIVE_OUT/Covered.log"; fail=1; }
+SPACEBOUND_COVERAGE=$NATIVE_OUT/Covered.methods "$NATIVE_OUT/Covered" 2>/dev/null | cmp -s - "$NATIVE_OUT/Numbers.want.out" &&
+  grep -qxF 'compiled Numbers main ([Ljava/lang/String;)V' "$NATIVE_OUT/Covered.methods" &&
+  grep -q '^runtime java/' "$NATIVE_OUT/Covered.methods" && ! sort "$NATIVE_OUT/Covered.methods" | uniq -d | grep -q '^compiled Numbers ' &&
+  echo "ok coverage" || { echo "FAIL coverage"; fail=1; }
+
 # These four build, because the build trusts its input there: it does not track
 # whether an object is initialized, and does not know the superclasses of
 # classes that the runtime implements. See docs/java-base-roadmap.md.

@@ -28,4 +28,13 @@ struct InventoryTests {
                 "class literals need reflection (unsupported): sun.util.spi.CalendarProvider")
                 == "class literals need reflection (unsupported)")
     }
+
+    @Test("Tells how a default build gets a class")
+    func admission() {
+        #expect(inventoryAdmission("java/lang/Thread", hasRuntimeMethods: true) == .runtime)
+        #expect(inventoryAdmission("java/util/ArrayList", hasRuntimeMethods: true) == .always)
+        #expect(inventoryAdmission("java/util/stream/Stream", hasRuntimeMethods: false) == .onDemand)
+        #expect(inventoryAdmission("no/such/Class", hasRuntimeMethods: false) == .notAdmitted)
+        #expect(inventoryAdmission("no/such/Class", hasRuntimeMethods: true) == .runtime)
+    }
 }

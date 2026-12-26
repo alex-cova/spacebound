@@ -27,6 +27,8 @@ public struct BuildRequest: Sendable {
     public var missingClasses: MissingClassesMode
     /// Whether Spring runs on the JVM to make classes; see `makeSpringClasses`.
     public var springClasses: Bool
+    /// Whether the program records the methods that run.
+    public var recordsCoverage: Bool
     /// The directory with those classes, which is also the last input.
     var generatedInput: String?
 
@@ -37,8 +39,10 @@ public struct BuildRequest: Sendable {
         inputs: [String], inventory: BuildInventoryMode = .full,
         jdkHome: String? = nil, admits: [String] = [], defaultJDKAdmits: Bool = true,
         reflection: ReflectionMode = .minimal, optimization: OptimizationLevel = .none,
-        missingClasses: MissingClassesMode = .error, springClasses: Bool = false
+        missingClasses: MissingClassesMode = .error, springClasses: Bool = false,
+        recordsCoverage: Bool = false
     ) {
+        self.recordsCoverage = recordsCoverage
         self.output = output
         self.mainClass = mainClass
         self.libs = libs
@@ -850,7 +854,8 @@ private func buildExecutable(
         expressionMethods: expressions.methods, expressionClasses: reachability.classesOfExpressions,
         makesProxies: reachability.makesProxies,
         missingClasses: missingClasses,
-        jdkData: try jdkCatalog?.dataFiles(for: universe.all) ?? [:])
+        jdkData: try jdkCatalog?.dataFiles(for: universe.all) ?? [:],
+        recordsCoverage: request.recordsCoverage)
     layoutSeconds = Date().timeIntervalSince(layoutStarted)
 
     let tempDir = FileManager.default.temporaryDirectory

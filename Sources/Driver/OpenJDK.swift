@@ -1266,6 +1266,22 @@ let leftOutJDKActions: Set<String> = [
     "sun/nio/ch/Util$4",
 ]
 
+/// The module that a default build loads a class from when reachable code
+/// names it, or nil if no catalog lists the class.
+func onDemandModule(of name: String) -> String? {
+    if leftOutJDKActions.contains(name) { return nil }
+    let outer = String(name.prefix { $0 != "$" })
+    if name.hasPrefix("java/util/stream/") || name.hasPrefix("java/time/") || addedMethodOwner(outer) != nil
+        || onDemandJDKClasses.contains(outer) || onDemandJDKClasses.contains(name)
+    {
+        return "java.base"
+    }
+    if onDemandDesktopClasses.contains(outer) { return "java.desktop" }
+    if onDemandXMLClasses.contains(outer) { return "java.xml" }
+    if onDemandNamingClasses.contains(outer) { return "java.naming" }
+    return nil
+}
+
 /// Loads `onDemandJDKClasses` from a JDK. The jmod is indexed at the first
 /// request, so builds that never ask do not pay for it.
 final class OnDemandJDKCatalog: @unchecked Sendable {
@@ -1283,22 +1299,7 @@ final class OnDemandJDKCatalog: @unchecked Sendable {
     }
 
     func load(binary name: String) throws -> ClassFile? {
-        if leftOutJDKActions.contains(name) { return nil }
-        let outer = String(name.prefix { $0 != "$" })
-        let module: String
-        if name.hasPrefix("java/util/stream/") || name.hasPrefix("java/time/") || addedMethodOwner(outer) != nil || onDemandJDKClasses.contains(outer)
-            || onDemandJDKClasses.contains(name)
-        {
-            module = "java.base"
-        } else if onDemandDesktopClasses.contains(outer) {
-            module = "java.desktop"
-        } else if onDemandXMLClasses.contains(outer) {
-            module = "java.xml"
-        } else if onDemandNamingClasses.contains(outer) {
-            module = "java.naming"
-        } else {
-            return nil
-        }
+        guard let module = onDemandModule(of: name) else { return nil }
         return try lock.withLock {
             if let cached = cache[name] { return cached }
             let replacement = replacements.appendingPathComponent(name + ".class")

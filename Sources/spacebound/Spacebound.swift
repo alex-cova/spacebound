@@ -87,6 +87,8 @@ struct Build: ParsableCommand {
         help: "Run Spring on the JVM during the build, to make its subclasses of configuration classes and beans."
     )
     var springClasses: Bool = false
+    @Flag(help: "Make a program that appends each method it runs to the file SPACEBOUND_COVERAGE names. For tests: it is slow.")
+    var coverage: Bool = false
     @Argument(help: "JAR file(s) or class directorie(s) to compile.")
     var inputs: [String] = []
 
@@ -119,7 +121,8 @@ struct Build: ParsableCommand {
             reflection: reflection.mode,
             optimization: optimizationOption.level.mode,
             missingClasses: missingClasses.mode,
-            springClasses: springClasses))
+            springClasses: springClasses,
+            recordsCoverage: coverage))
     }
 }
 

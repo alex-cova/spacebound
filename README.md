@@ -87,6 +87,7 @@ spacebound build [options] <input.jar | classes-dir>...
 | `--inventory full\|fail-fast` | Diagnostic sweep mode (default `full`) |
 | `--stats-json <file>` | Write build stats (phase timings, classes loaded/parsed) |
 | `-O0`, `-O2` (`--opt-level 0\|2`) | Clang optimization level for generated code and the runtime (default `-O0`) |
+| `--coverage` | The program adds the name of each method it runs to the file that `SPACEBOUND_COVERAGE` names |
 | `--clang <path>` | Clang binary to use |
 | `-v, --verbose` | Verbose progress |
 
@@ -201,6 +202,7 @@ Parity scripts compile each fixture with both `java` and Spacebound and diff std
 
 ## Docs
 
+- [`docs/java-base-roadmap.md`](docs/java-base-roadmap.md) — what of `java.base` is proven to work, what holds the rest back, and what comes next
 - [`docs/spring.md`](docs/spring.md) — a Spring dependency injection program that runs, how to build it, and the limits
 - [`docs/garbage-collection.md`](docs/garbage-collection.md) — how the collector works, its settings, and rules for runtime code
 - [`docs/compiler-performance.md`](docs/compiler-performance.md) — what the build caches, when it reuses it, and how to measure a change
