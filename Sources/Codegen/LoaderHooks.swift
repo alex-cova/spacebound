@@ -3,7 +3,7 @@ import ClassFile
 
 /// Class loaders run the JDK's own `ClassLoader`, compiled when a program
 /// names it. Every class is in the image, so its native methods look there,
-/// and defining a class from bytes aborts. The application and platform
+/// and defining a class from bytes throws. The application and platform
 /// loaders are objects of the runtime with the methods of `ClassLoader`; see
 /// `emitLoaderAdoption`. Modules are objects of the runtime.
 let classLoader = "java/lang/ClassLoader"
@@ -105,14 +105,12 @@ func isUnimplementedLoaderCall(caller: String, owner: String, name: String) -> B
     switch owner {
     case classLoader:
         return [
-            "preDefineClass", "postDefineClass", "defineClassSourceLocation", "defineClass0", "defineClass1",
+            "postDefineClass", "defineClassSourceLocation", "defineClass0", "defineClass1",
             "defineClass2", "getNamedPackage", "checkClassLoaderPermission", "checkCerts",
             "setSigners", "isRegisteredAsParallelCapable", "setDefaultAssertionStatus", "setPackageAssertionStatus",
             "setClassAssertionStatus", "clearAssertionStatus", "desiredAssertionStatus", "initSystemClassLoader",
             "loadLibrary", "findNative", "checkPackageAccess",
         ].contains(name)
-    // It reads class files.
-    case urlClassLoader where name == "defineClass": return true
     default: return isUnimplementedLoaderClass(caller: caller, name: owner)
     }
 }

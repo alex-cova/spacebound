@@ -17,6 +17,9 @@ func lockSupportFunction(name: String, descriptor: String) -> String? {
     case ("parkUntil", "(J)V"), ("parkUntil", "(Ljava/lang/Object;J)V"):
         return "spacebound_park_until"
     case ("unpark", "(Ljava/lang/Thread;)V"): return "spacebound_unpark"
+    case ("getBlocker", "(Ljava/lang/Thread;)Ljava/lang/Object;"): return "spacebound_get_blocker"
+    case ("setCurrentBlocker", "(Ljava/lang/Object;)V"): return "spacebound_set_blocker"
+    case ("getThreadId", "(Ljava/lang/Thread;)J"): return "spacebound_thread_id"
     default: return nil
     }
 }
@@ -722,7 +725,6 @@ public func isIntrinsic(
     if isComparableClassFor(owner: owner, name: name, descriptor: descriptor) { return true }
     if isStatic, owner == lockSupportOwner {
         return lockSupportFunction(name: name, descriptor: descriptor) != nil
-            || (name == "setCurrentBlocker" && descriptor == "(Ljava/lang/Object;)V")
     }
     if isStatic, beanHook(owner: owner, name: name) != nil { return true }
     if isPlatformHook(owner: owner, name: name, descriptor: descriptor, isStatic: isStatic) { return true }
@@ -1923,5 +1925,17 @@ func isIndexConstructor(owner: String, descriptor: String) -> Bool {
         ].contains(owner)
     case "(J)V": return owner == "java/lang/IndexOutOfBoundsException"
     default: return false
+    }
+}
+
+/// The bytes of an element, by the name of the constant that `Unsafe` has for
+/// it. For builds without that class.
+func arrayScale(constant name: String) -> Int? {
+    switch name {
+    case "ARRAY_BOOLEAN_INDEX_SCALE", "ARRAY_BYTE_INDEX_SCALE": return 1
+    case "ARRAY_CHAR_INDEX_SCALE", "ARRAY_SHORT_INDEX_SCALE": return 2
+    case "ARRAY_FLOAT_INDEX_SCALE", "ARRAY_INT_INDEX_SCALE": return 4
+    case "ARRAY_DOUBLE_INDEX_SCALE", "ARRAY_LONG_INDEX_SCALE", "ARRAY_OBJECT_INDEX_SCALE": return 8
+    default: return nil
     }
 }

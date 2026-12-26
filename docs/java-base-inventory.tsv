@@ -289,7 +289,7 @@ com/sun/security/ntlm/NTLM$Writer	IMPLEMENTED_UNVERIFIED	compiled	0	8	0	0	0	0
 com/sun/security/ntlm/NTLMException	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
 com/sun/security/ntlm/Server	IMPLEMENTED_UNVERIFIED	compiled	0	5	0	0	0	1	
 com/sun/security/ntlm/Version	IMPLEMENTED_UNVERIFIED	compiled	0	5	0	0	0	0	
-java/io/BufferedInputStream	PARTIAL	compiled	20	5	0	0	0	0	
+java/io/BufferedInputStream	PARTIAL	compiled	23	2	0	0	0	0	
 java/io/BufferedOutputStream	PARTIAL	compiled	11	1	0	0	0	0	
 java/io/BufferedReader	PARTIAL	compiled	9	15	0	0	0	0	
 java/io/BufferedReader$1	IMPLEMENTED_UNVERIFIED	compiled	0	4	0	0	0	0	
@@ -306,15 +306,15 @@ java/io/Closeable	ABSTRACT		0	0	0	0	0	1
 java/io/Console	PARTIAL	compiled	3	22	0	0	0	0	
 java/io/Console$1	PARTIAL	compiled	2	1	0	0	0	0	
 java/io/DataInput	ABSTRACT		0	0	0	0	0	15	
-java/io/DataInputStream	PARTIAL	compiled	13	7	0	0	0	0	
+java/io/DataInputStream	PARTIAL	compiled	16	4	0	0	0	0	
 java/io/DataOutput	ABSTRACT		0	0	0	0	0	14	
-java/io/DataOutputStream	PARTIAL	compiled	9	10	0	0	0	0	
+java/io/DataOutputStream	PARTIAL	compiled	11	8	0	0	0	0	
 java/io/DefaultFileSystem	PARTIAL	compiled	1	1	0	0	0	0	
-java/io/DeleteOnExitHook	IMPLEMENTED_UNVERIFIED	compiled	0	4	0	0	0	0	
-java/io/DeleteOnExitHook$1	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
+java/io/DeleteOnExitHook	PARTIAL	compiled	3	1	0	0	0	0	
+java/io/DeleteOnExitHook$1	VERIFIED	compiled	2	0	0	0	0	0	
 java/io/EOFException	VERIFIED	compiled	2	0	0	0	0	0	
 java/io/Externalizable	ABSTRACT		0	0	0	0	0	2	
-java/io/File	PARTIAL	compiled	50	14	0	0	0	0	
+java/io/File	PARTIAL	compiled	52	12	0	0	0	0	
 java/io/File$PathStatus	PARTIAL	compiled	3	2	0	0	0	0	
 java/io/File$TempDirectory	PARTIAL	compiled	3	2	0	0	0	0	
 java/io/FileCleanable	PARTIAL	compiled	1	5	0	0	0	0	
@@ -326,8 +326,8 @@ java/io/FileInputStream$1	VERIFIED	compiled	2	0	0	0	0	0
 java/io/FileNotFoundException	PARTIAL	compiled	1	2	0	0	0	0	
 java/io/FileOutputStream	PARTIAL	compiled	15	2	0	0	0	0	
 java/io/FileOutputStream$1	VERIFIED	compiled	2	0	0	0	0	0	
-java/io/FilePermission	IMPLEMENTED_UNVERIFIED	compiled	0	19	0	0	0	0	
-java/io/FilePermission$1	IMPLEMENTED_UNVERIFIED	compiled	0	3	0	0	0	0	
+java/io/FilePermission	PARTIAL	compiled	4	15	0	0	0	0	
+java/io/FilePermission$1	PARTIAL	compiled	1	2	0	0	0	0	
 java/io/FilePermission$2	IMPLEMENTED_UNVERIFIED	compiled	0	3	0	0	0	0	
 java/io/FilePermissionCollection	IMPLEMENTED_UNVERIFIED	compiled	0	8	0	0	0	0	
 java/io/FileReader	PARTIAL	compiled	1	4	0	0	0	0	
@@ -428,7 +428,7 @@ java/io/ProxyingConsole$WrappingReader	IMPLEMENTED_UNVERIFIED	compiled	0	3	0	0	0
 java/io/ProxyingConsole$WrappingWriter	IMPLEMENTED_UNVERIFIED	compiled	0	4	0	0	0	0	
 java/io/PushbackInputStream	PARTIAL	compiled	6	10	0	0	0	0	
 java/io/PushbackReader	PARTIAL	compiled	5	9	0	0	0	0	
-java/io/RandomAccessFile	PARTIAL	compiled	28	27	0	0	0	0	
+java/io/RandomAccessFile	PARTIAL	compiled	29	26	0	0	0	0	
 java/io/RandomAccessFile$1	VERIFIED	compiled	2	0	0	0	0	0	
 java/io/RandomAccessFile$2	PARTIAL	compiled	1	1	0	0	0	0	
 java/io/Reader	PARTIAL	compiled	5	9	0	0	0	2	
@@ -446,7 +446,7 @@ java/io/StringWriter	PARTIAL	compiled	6	13	0	0	0	0
 java/io/SyncFailedException	IMPLEMENTED_UNVERIFIED	compiled	0	1	0	0	0	0	
 java/io/UTFDataFormatException	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
 java/io/UncheckedIOException	IMPLEMENTED_UNVERIFIED	compiled	0	5	0	0	0	0	
-java/io/UnixFileSystem	PARTIAL	compiled	45	5	0	0	0	0	
+java/io/UnixFileSystem	PARTIAL	compiled	46	4	0	0	0	0	
 java/io/UnsupportedEncodingException	IMPLEMENTED_UNVERIFIED	runtime	0	2	0	0	0	0	
 java/io/WriteAbortedException	IMPLEMENTED_UNVERIFIED	compiled	0	3	0	0	0	0	
 java/io/Writer	PARTIAL	compiled	6	10	0	0	0	3	
@@ -462,7 +462,7 @@ java/lang/ArrayStoreException	IMPLEMENTED_UNVERIFIED	runtime	0	2	0	0	0	0
 java/lang/AssertionError	PARTIAL	compiled	3	7	0	0	0	0	
 java/lang/AssertionStatusDirectives	IMPLEMENTED_UNVERIFIED	compiled	0	1	0	0	0	0	
 java/lang/AutoCloseable	ABSTRACT		0	0	0	0	0	1	
-java/lang/BaseVirtualThread	IMPLEMENTED_UNVERIFIED	compiled	0	1	0	0	0	3	
+java/lang/BaseVirtualThread	MISSING	substituted	0	0	1	0	0	3	not in our version of the class (1)
 java/lang/Boolean	PARTIAL	compiled	6	14	0	0	0	0	
 java/lang/BootstrapMethodError	IMPLEMENTED_UNVERIFIED	compiled	0	4	0	0	0	0	
 java/lang/Byte	PARTIAL	runtime	9	3	15	0	0	0	the runtime owns the class and lacks the method (15)
@@ -470,7 +470,7 @@ java/lang/Byte$ByteCache	BLOCKED		0	0	0	2	0	0
 java/lang/CharSequence	PARTIAL	compiled	1	5	0	0	0	4	
 java/lang/CharSequence$1CharIterator	IMPLEMENTED_UNVERIFIED	compiled	0	5	0	0	0	0	
 java/lang/CharSequence$1CodePointIterator	IMPLEMENTED_UNVERIFIED	compiled	0	5	0	0	0	0	
-java/lang/Character	PARTIAL	runtime	34	19	52	0	0	0	the runtime owns the class and lacks the method (52)
+java/lang/Character	PARTIAL	runtime	33	20	52	0	0	0	the runtime owns the class and lacks the method (52)
 java/lang/Character$CharacterCache	BLOCKED		0	0	0	2	0	0	
 java/lang/Character$Subset	BLOCKED		0	0	0	4	0	0	
 java/lang/Character$UnicodeBlock	BLOCKED		0	0	0	7	0	0	
@@ -486,7 +486,7 @@ java/lang/CharacterDataPrivateUse	PARTIAL	compiled	14	12	0	0	0	0
 java/lang/CharacterDataUndefined	IMPLEMENTED_UNVERIFIED	compiled	0	26	0	0	0	0	
 java/lang/CharacterName	IMPLEMENTED_UNVERIFIED	compiled	0	9	0	0	0	0	
 java/lang/CharacterName$1	IMPLEMENTED_UNVERIFIED	compiled	0	3	0	0	0	0	
-java/lang/Class	PARTIAL	runtime	66	2	105	0	0	0	the runtime owns the class and lacks the method (56); native method without an implementation (25); cannot compile call to java/lang/Class.forName0(Ljava/lang/String;ZLjava/lang/ClassLoader;Ljava/lang/Class;)Ljava/lang/Class;: no implementation (2)
+java/lang/Class	PARTIAL	runtime	65	3	105	0	0	0	the runtime owns the class and lacks the method (58); native method without an implementation (25); cannot compile call to java/lang/Class.forName0(Ljava/lang/String;ZLjava/lang/ClassLoader;Ljava/lang/Class;)Ljava/lang/Class;: no implementation (2)
 java/lang/Class$1	BLOCKED		0	0	0	3	0	0	
 java/lang/Class$2	BLOCKED		0	0	0	3	0	0	
 java/lang/Class$3	BLOCKED		0	0	0	3	0	0	
@@ -495,10 +495,10 @@ java/lang/Class$Atomic	BLOCKED		0	0	0	5	0	0
 java/lang/Class$EnclosingMethodInfo	BLOCKED		0	0	0	9	0	0	
 java/lang/Class$Holder	BLOCKED		0	0	0	2	0	0	
 java/lang/Class$ReflectionData	BLOCKED		0	0	0	2	0	0	
-java/lang/ClassCastException	IMPLEMENTED_UNVERIFIED	runtime	0	2	0	0	0	0	
+java/lang/ClassCastException	PARTIAL	runtime	1	1	0	0	0	0	
 java/lang/ClassCircularityError	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
 java/lang/ClassFormatError	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
-java/lang/ClassLoader	PARTIAL	compiled	31	30	32	0	0	0	stops the program when called (30); cannot compile call to java/lang/ClassLoader.retrieveDirectives()Ljava/lang/AssertionStatusDirectives;: no implementation (1); native method without an implementation (1)
+java/lang/ClassLoader	PARTIAL	compiled	39	32	22	0	0	0	stops the program when called (20); cannot compile call to java/lang/ClassLoader.retrieveDirectives()Ljava/lang/AssertionStatusDirectives;: no implementation (1); native method without an implementation (1)
 java/lang/ClassLoader$1	IMPLEMENTED_UNVERIFIED	compiled	0	3	0	0	0	0	
 java/lang/ClassLoader$ParallelLoaders	PARTIAL	compiled	1	3	0	0	0	0	
 java/lang/ClassNotFoundException	PARTIAL	compiled	2	5	0	0	0	0	
@@ -516,7 +516,7 @@ java/lang/ConditionalSpecialCasing$Entry	IMPLEMENTED_UNVERIFIED	compiled	0	6	0	0
 java/lang/Deprecated	ABSTRACT		0	0	0	0	0	2	
 java/lang/Double	PARTIAL	runtime	14	2	19	0	0	0	the runtime owns the class and lacks the method (19)
 java/lang/Enum	PARTIAL	runtime	9	0	7	0	0	0	the runtime owns the class and lacks the method (7)
-java/lang/Enum$EnumDesc	BLOCKED		0	0	0	5	0	0	
+java/lang/Enum$EnumDesc	IMPLEMENTED_UNVERIFIED	compiled	0	5	0	0	0	0	
 java/lang/EnumConstantNotPresentException	IMPLEMENTED_UNVERIFIED	compiled	0	3	0	0	0	0	
 java/lang/Error	PARTIAL	compiled	3	2	0	0	0	0	
 java/lang/Exception	PARTIAL	compiled	4	1	0	0	0	0	
@@ -548,17 +548,17 @@ java/lang/Float	PARTIAL	runtime	10	5	23	0	0	0	the runtime owns the class and lac
 java/lang/FunctionalInterface	ABSTRACT		0	0	0	0	0	0	
 java/lang/IllegalAccessError	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
 java/lang/IllegalAccessException	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
-java/lang/IllegalArgumentException	PARTIAL	runtime	3	1	0	0	0	0	
+java/lang/IllegalArgumentException	VERIFIED	runtime	4	0	0	0	0	0	
 java/lang/IllegalCallerException	PARTIAL	compiled	1	3	0	0	0	0	
 java/lang/IllegalMonitorStateException	PARTIAL	compiled	1	1	0	0	0	0	
 java/lang/IllegalStateException	PARTIAL	runtime	3	1	0	0	0	0	
 java/lang/IllegalThreadStateException	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
 java/lang/IncompatibleClassChangeError	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
-java/lang/IndexOutOfBoundsException	PARTIAL	runtime	2	0	2	0	0	0	the runtime owns the class and lacks the method (2)
-java/lang/InheritableThreadLocal	PARTIAL	compiled	3	1	0	0	0	0	
+java/lang/IndexOutOfBoundsException	PARTIAL	runtime	2	2	0	0	0	0	
+java/lang/InheritableThreadLocal	VERIFIED	compiled	4	0	0	0	0	0	
 java/lang/InstantiationError	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
 java/lang/InstantiationException	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
-java/lang/Integer	PARTIAL	runtime	24	23	18	0	0	0	the runtime owns the class and lacks the method (18)
+java/lang/Integer	PARTIAL	runtime	26	21	18	0	0	0	the runtime owns the class and lacks the method (18)
 java/lang/Integer$IntegerCache	BLOCKED		0	0	0	2	0	0	
 java/lang/InternalError	IMPLEMENTED_UNVERIFIED	runtime	0	4	0	0	0	0	
 java/lang/InterruptedException	PARTIAL	runtime	1	1	0	0	0	0	
@@ -570,7 +570,7 @@ java/lang/LiveStackFrame$PrimitiveSlot	IMPLEMENTED_UNVERIFIED	compiled	0	3	0	0	0
 java/lang/LiveStackFrameInfo	IMPLEMENTED_UNVERIFIED	compiled	0	8	0	0	0	0	
 java/lang/LiveStackFrameInfo$PrimitiveSlot32	IMPLEMENTED_UNVERIFIED	compiled	0	4	0	0	0	0	
 java/lang/LiveStackFrameInfo$PrimitiveSlot64	IMPLEMENTED_UNVERIFIED	compiled	0	4	0	0	0	0	
-java/lang/Long	PARTIAL	runtime	19	18	29	0	0	0	the runtime owns the class and lacks the method (29)
+java/lang/Long	PARTIAL	runtime	20	17	29	0	0	0	the runtime owns the class and lacks the method (29)
 java/lang/Long$LongCache	BLOCKED		0	0	0	2	0	0	
 java/lang/MatchException	IMPLEMENTED_UNVERIFIED	runtime	0	1	0	0	0	0	
 java/lang/Math	PARTIAL	compiled	49	54	0	0	0	0	
@@ -581,24 +581,24 @@ java/lang/Module$1DummyModuleInfo	BLOCKED		0	0	0	1	0	0
 java/lang/Module$ArchivedData	BLOCKED		0	0	0	4	0	0	
 java/lang/Module$EnableNativeAccess	BLOCKED		0	0	0	4	0	0	
 java/lang/Module$ReflectionData	BLOCKED		0	0	0	2	0	0	
-java/lang/ModuleLayer	PARTIAL	runtime	2	0	28	0	0	0	stops the program when called (28)
+java/lang/ModuleLayer	PARTIAL	runtime	2	0	28	0	0	0	stops the program when called (25); the runtime owns the class and lacks the method (2); lambda target java/lang/ModuleLayer.lambda$findModule$2(Ljava/lang/String;Ljava/lang/ModuleLayer;)Ljava/lang/Module; is a runtime hook (1)
 java/lang/ModuleLayer$Controller	BLOCKED		0	0	0	7	0	0	
-java/lang/NamedPackage	IMPLEMENTED_UNVERIFIED	compiled	0	5	0	0	0	0	
+java/lang/NamedPackage	PARTIAL	compiled	3	2	0	0	0	0	
 java/lang/NegativeArraySizeException	IMPLEMENTED_UNVERIFIED	runtime	0	2	0	0	0	0	
 java/lang/NoClassDefFoundError	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
 java/lang/NoSuchFieldError	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
-java/lang/NoSuchFieldException	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
+java/lang/NoSuchFieldException	PARTIAL	compiled	1	1	0	0	0	0	
 java/lang/NoSuchMethodError	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
-java/lang/NoSuchMethodException	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
+java/lang/NoSuchMethodException	PARTIAL	compiled	1	1	0	0	0	0	
 java/lang/NullPointerException	PARTIAL	runtime	2	2	1	0	0	0	native method without an implementation (1)
 java/lang/Number	VERIFIED	compiled	3	0	0	0	0	4	
 java/lang/NumberFormatException	PARTIAL	runtime	1	1	2	0	0	0	the runtime owns the class and lacks the method (2)
 java/lang/Object	PARTIAL	runtime	9	1	3	0	0	0	the runtime owns the class and lacks the method (2); native method without an implementation (1)
 java/lang/OutOfMemoryError	IMPLEMENTED_UNVERIFIED	runtime	0	2	0	0	0	0	
 java/lang/Override	ABSTRACT		0	0	0	0	0	0	
-java/lang/Package	PARTIAL	runtime	5	3	18	0	0	0	stops the program when called (18)
-java/lang/Package$1PackageInfoProxy	BLOCKED		0	0	0	1	0	0	
-java/lang/Package$VersionInfo	BLOCKED		0	0	0	3	0	0	
+java/lang/Package	PARTIAL	compiled	18	8	0	0	0	0	
+java/lang/Package$1PackageInfoProxy	IMPLEMENTED_UNVERIFIED	compiled	0	1	0	0	0	0	
+java/lang/Package$VersionInfo	VERIFIED	compiled	3	0	0	0	0	0	
 java/lang/PinnedThreadPrinter	IMPLEMENTED_UNVERIFIED	compiled	0	14	0	0	0	0	
 java/lang/PinnedThreadPrinter$1	IMPLEMENTED_UNVERIFIED	compiled	0	3	0	0	0	0	
 java/lang/PinnedThreadPrinter$Hashes	IMPLEMENTED_UNVERIFIED	compiled	0	3	0	0	0	0	
@@ -631,9 +631,9 @@ java/lang/ProcessEnvironment$StringValues	IMPLEMENTED_UNVERIFIED	compiled	0	9	0	
 java/lang/ProcessEnvironment$StringValues$1	IMPLEMENTED_UNVERIFIED	compiled	0	5	0	0	0	0	
 java/lang/ProcessEnvironment$Value	IMPLEMENTED_UNVERIFIED	compiled	0	8	0	0	0	0	
 java/lang/ProcessEnvironment$Variable	IMPLEMENTED_UNVERIFIED	compiled	0	8	0	0	0	0	
-java/lang/ProcessHandle	IMPLEMENTED_UNVERIFIED	compiled	0	4	0	0	0	13	
+java/lang/ProcessHandle	PARTIAL	compiled	1	3	0	0	0	13	
 java/lang/ProcessHandle$Info	ABSTRACT		0	0	0	0	0	6	
-java/lang/ProcessHandleImpl	PARTIAL	compiled	0	37	4	0	0	0	cannot compile call to java/lang/ProcessHandleImpl.getProcessPids0(J[J[J[J)I: no implementation (2); native method without an implementation (2)
+java/lang/ProcessHandleImpl	PARTIAL	compiled	8	29	4	0	0	0	cannot compile call to java/lang/ProcessHandleImpl.getProcessPids0(J[J[J[J)I: no implementation (2); native method without an implementation (2)
 java/lang/ProcessHandleImpl$1	PARTIAL	compiled	0	1	1	0	0	0	cannot compile call to java/lang/ProcessHandleImpl.waitForProcessExit0(JZ)I: no implementation (1)
 java/lang/ProcessHandleImpl$ExitCompletion	IMPLEMENTED_UNVERIFIED	compiled	0	1	0	0	0	0	
 java/lang/ProcessHandleImpl$Info	PARTIAL	compiled	0	10	2	0	0	0	cannot compile call to java/lang/ProcessHandleImpl$Info.info0(J)V: no implementation (1); native method without an implementation (1)
@@ -648,9 +648,9 @@ java/lang/PublicMethods$Key	IMPLEMENTED_UNVERIFIED	compiled	0	5	0	0	0	0
 java/lang/PublicMethods$MethodList	IMPLEMENTED_UNVERIFIED	compiled	0	6	0	0	0	0	
 java/lang/Readable	ABSTRACT		0	0	0	0	0	1	
 java/lang/Record	IMPLEMENTED_UNVERIFIED	compiled	0	1	0	0	0	3	
-java/lang/ReflectiveOperationException	PARTIAL	compiled	1	3	0	0	0	0	
+java/lang/ReflectiveOperationException	PARTIAL	compiled	2	2	0	0	0	0	
 java/lang/Runnable	ABSTRACT		0	0	0	0	0	1	
-java/lang/Runtime	PARTIAL	runtime	4	2	18	0	0	0	the runtime owns the class and lacks the method (14); native method without an implementation (4)
+java/lang/Runtime	PARTIAL	runtime	3	2	19	0	0	0	the runtime owns the class and lacks the method (15); native method without an implementation (4)
 java/lang/Runtime$Version	PARTIAL	compiled	14	14	0	0	0	0	
 java/lang/Runtime$VersionPattern	PARTIAL	compiled	1	1	0	0	0	0	
 java/lang/RuntimeException	VERIFIED	compiled	5	0	0	0	0	0	
@@ -681,7 +681,7 @@ java/lang/StackStreamFactory$LiveStackInfoTraverser$LiveStackFrameBuffer	IMPLEME
 java/lang/StackStreamFactory$StackFrameTraverser	IMPLEMENTED_UNVERIFIED	compiled	0	12	0	0	0	0	
 java/lang/StackStreamFactory$StackFrameTraverser$StackFrameBuffer	IMPLEMENTED_UNVERIFIED	compiled	0	9	0	0	0	0	
 java/lang/StackStreamFactory$WalkerState	IMPLEMENTED_UNVERIFIED	compiled	0	5	0	0	0	0	
-java/lang/StackTraceElement	PARTIAL	compiled	10	10	4	0	0	0	native method without an implementation (2); cannot compile call to java/lang/StackTraceElement.initStackTraceElements([Ljava/lang/StackTraceElement;Ljava/lang/Object;I)V: no implementation (1); cannot compile call to java/lang/StackTraceElement.initStackTraceElement(Ljava/lang/StackTraceElement;Ljava/lang/StackFrameInfo;)V: no implementation (1)
+java/lang/StackTraceElement	PARTIAL	compiled	11	9	4	0	0	0	native method without an implementation (2); cannot compile call to java/lang/StackTraceElement.initStackTraceElements([Ljava/lang/StackTraceElement;Ljava/lang/Object;I)V: no implementation (1); cannot compile call to java/lang/StackTraceElement.initStackTraceElement(Ljava/lang/StackTraceElement;Ljava/lang/StackFrameInfo;)V: no implementation (1)
 java/lang/StackTraceElement$HashedModules	IMPLEMENTED_UNVERIFIED	compiled	0	4	0	0	0	0	
 java/lang/StackWalker	PARTIAL	substituted	6	1	22	0	0	0	not in our version of the class (22)
 java/lang/StackWalker$ExtendedOption	IMPLEMENTED_UNVERIFIED	compiled	0	5	0	0	0	0	
@@ -691,12 +691,12 @@ java/lang/StrictMath	PARTIAL	runtime	2	86	14	0	0	0	the runtime owns the class an
 java/lang/StrictMath$RandomNumberGeneratorHolder	BLOCKED		0	0	0	2	0	0	
 java/lang/String	PARTIAL	runtime	76	17	75	0	0	0	the runtime owns the class and lacks the method (75)
 java/lang/String$CaseInsensitiveComparator	BLOCKED		0	0	0	4	0	0	
-java/lang/StringBuffer	PARTIAL	runtime	20	37	44	0	0	0	the runtime owns the class and lacks the method (44)
-java/lang/StringBuilder	PARTIAL	runtime	34	25	38	0	0	0	the runtime owns the class and lacks the method (38)
+java/lang/StringBuffer	PARTIAL	runtime	22	35	44	0	0	0	the runtime owns the class and lacks the method (44)
+java/lang/StringBuilder	PARTIAL	runtime	35	24	38	0	0	0	the runtime owns the class and lacks the method (38)
 java/lang/StringCoding	IMPLEMENTED_UNVERIFIED	compiled	0	5	0	0	0	0	
 java/lang/StringConcatHelper	IMPLEMENTED_UNVERIFIED	compiled	0	36	0	0	0	0	
 java/lang/StringConcatHelper$LateInit	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
-java/lang/StringIndexOutOfBoundsException	PARTIAL	runtime	1	1	1	0	0	0	the runtime owns the class and lacks the method (1)
+java/lang/StringIndexOutOfBoundsException	PARTIAL	runtime	1	2	0	0	0	0	
 java/lang/StringLatin1	IMPLEMENTED_UNVERIFIED	compiled	0	51	0	0	0	0	
 java/lang/StringLatin1$CharsSpliterator	IMPLEMENTED_UNVERIFIED	compiled	0	11	0	0	0	0	
 java/lang/StringLatin1$LinesSpliterator	IMPLEMENTED_UNVERIFIED	compiled	0	10	0	0	0	0	
@@ -713,15 +713,15 @@ java/lang/System$1	BLOCKED		0	0	0	2	0	0
 java/lang/System$2	PARTIAL	compiled	0	0	6	81	0	0	no implementation: java/lang/Class.getConstantPool()Ljdk/internal/reflect/ConstantPool; (1); no implementation: java/lang/Class.getRawAnnotations()[B (1)
 java/lang/System$CallersHolder	BLOCKED		0	0	0	2	0	0	
 java/lang/System$Logger	IMPLEMENTED_UNVERIFIED	compiled	0	6	0	0	0	4	
-java/lang/System$Logger$Level	PARTIAL	compiled	3	4	0	0	0	0	
+java/lang/System$Logger$Level	PARTIAL	compiled	4	3	0	0	0	0	
 java/lang/System$LoggerFinder	PARTIAL	compiled	1	7	0	0	0	1	
 java/lang/Terminator	IMPLEMENTED_UNVERIFIED	compiled	0	4	0	0	0	0	
 java/lang/Terminator$1	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
-java/lang/Thread	PARTIAL	runtime	29	11	74	0	0	0	the runtime owns the class and lacks the method (28); internal error: no layout for field (25); native method without an implementation (16)
+java/lang/Thread	PARTIAL	runtime	33	8	73	0	0	0	the runtime owns the class and lacks the method (28); internal error: no layout for field (24); native method without an implementation (16)
 java/lang/Thread$1	BLOCKED		0	0	0	3	0	0	
 java/lang/Thread$Builder	ABSTRACT		0	0	0	0	0	7	
-java/lang/Thread$Builder$OfPlatform	BLOCKED		0	0	0	5	0	8	
-java/lang/Thread$Builder$OfVirtual	BLOCKED		0	0	0	4	0	4	
+java/lang/Thread$Builder$OfPlatform	PARTIAL	compiled	1	4	0	0	0	8	
+java/lang/Thread$Builder$OfVirtual	IMPLEMENTED_UNVERIFIED	compiled	0	4	0	0	0	4	
 java/lang/Thread$Caches	BLOCKED		0	0	0	2	0	0	
 java/lang/Thread$Caches$1	BLOCKED		0	0	0	3	0	0	
 java/lang/Thread$Constants	BLOCKED		0	0	0	2	0	0	
@@ -732,15 +732,15 @@ java/lang/Thread$ThreadIdentifiers	PARTIAL	compiled	0	0	1	2	0	0	cannot compile c
 java/lang/Thread$ThreadNumbering	BLOCKED		0	0	0	3	0	0	
 java/lang/Thread$UncaughtExceptionHandler	ABSTRACT		0	0	0	0	0	1	
 java/lang/ThreadBuilders	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
-java/lang/ThreadBuilders$BaseThreadBuilder	IMPLEMENTED_UNVERIFIED	compiled	0	10	0	0	0	0	
-java/lang/ThreadBuilders$BaseThreadFactory	IMPLEMENTED_UNVERIFIED	compiled	0	5	0	0	0	0	
+java/lang/ThreadBuilders$BaseThreadBuilder	VERIFIED	compiled	10	0	0	0	0	0	
+java/lang/ThreadBuilders$BaseThreadFactory	VERIFIED	compiled	5	0	0	0	0	0	
 java/lang/ThreadBuilders$BoundVirtualThread	IMPLEMENTED_UNVERIFIED	compiled	0	7	0	0	0	0	
-java/lang/ThreadBuilders$PlatformThreadBuilder	IMPLEMENTED_UNVERIFIED	compiled	0	17	0	0	0	0	
-java/lang/ThreadBuilders$PlatformThreadFactory	IMPLEMENTED_UNVERIFIED	compiled	0	3	0	0	0	0	
-java/lang/ThreadBuilders$VirtualThreadBuilder	IMPLEMENTED_UNVERIFIED	compiled	0	13	0	0	0	0	
-java/lang/ThreadBuilders$VirtualThreadFactory	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
+java/lang/ThreadBuilders$PlatformThreadBuilder	PARTIAL	compiled	8	9	0	0	0	0	
+java/lang/ThreadBuilders$PlatformThreadFactory	VERIFIED	compiled	3	0	0	0	0	0	
+java/lang/ThreadBuilders$VirtualThreadBuilder	PARTIAL	compiled	6	7	0	0	0	0	
+java/lang/ThreadBuilders$VirtualThreadFactory	VERIFIED	compiled	2	0	0	0	0	0	
 java/lang/ThreadDeath	IMPLEMENTED_UNVERIFIED	compiled	0	1	0	0	0	0	
-java/lang/ThreadGroup	IMPLEMENTED_UNVERIFIED	compiled	0	40	0	0	0	0	
+java/lang/ThreadGroup	PARTIAL	compiled	7	33	0	0	0	0	
 java/lang/ThreadLocal	PARTIAL	compiled	16	5	4	0	0	0	cannot compile call to java/lang/Thread.currentCarrierThread()Ljava/lang/Thread;: no implementation (4)
 java/lang/ThreadLocal$StackWalkerHolder	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
 java/lang/ThreadLocal$SuppliedThreadLocal	VERIFIED	compiled	2	0	0	0	0	0	
@@ -757,9 +757,9 @@ java/lang/UnsatisfiedLinkError	PARTIAL	compiled	1	1	0	0	0	0
 java/lang/UnsupportedClassVersionError	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
 java/lang/UnsupportedOperationException	PARTIAL	runtime	2	2	0	0	0	0	
 java/lang/VerifyError	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
-java/lang/VersionProps	PARTIAL	compiled	7	4	0	0	0	0	
+java/lang/VersionProps	PARTIAL	compiled	8	3	0	0	0	0	
 java/lang/VirtualMachineError	IMPLEMENTED_UNVERIFIED	compiled	0	4	0	0	0	0	
-java/lang/VirtualThread	PARTIAL	compiled	0	46	18	0	0	0	internal error: no layout for field (6); native method without an implementation (5); cannot compile call to java/lang/VirtualThread.notifyJvmtiStart()V: no implementation (1)
+java/lang/VirtualThread	PARTIAL	substituted	1	1	62	0	0	0	not in our version of the class (57); native method without an implementation (5)
 java/lang/VirtualThread$VThreadContinuation	IMPLEMENTED_UNVERIFIED	compiled	0	3	0	0	0	0	
 java/lang/VirtualThread$VThreadContinuation$1	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
 java/lang/Void	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
@@ -783,30 +783,30 @@ java/lang/annotation/Retention	ABSTRACT		0	0	0	0	0	1
 java/lang/annotation/RetentionPolicy	IMPLEMENTED_UNVERIFIED	compiled	0	5	0	0	0	0	
 java/lang/annotation/Target	ABSTRACT		0	0	0	0	0	1	
 java/lang/constant/AsTypeMethodHandleDesc	IMPLEMENTED_UNVERIFIED	compiled	0	5	0	0	0	0	
-java/lang/constant/ClassDesc	IMPLEMENTED_UNVERIFIED	compiled	0	17	0	0	0	3	
+java/lang/constant/ClassDesc	PARTIAL	compiled	10	7	0	0	0	3	
 java/lang/constant/Constable	ABSTRACT		0	0	0	0	0	1	
 java/lang/constant/ConstantDesc	ABSTRACT		0	0	0	0	0	1	
-java/lang/constant/ConstantDescs	IMPLEMENTED_UNVERIFIED	compiled	0	4	0	0	0	0	
-java/lang/constant/ConstantUtils	IMPLEMENTED_UNVERIFIED	compiled	0	16	0	0	0	0	
+java/lang/constant/ConstantDescs	PARTIAL	compiled	2	2	0	0	0	0	
+java/lang/constant/ConstantUtils	PARTIAL	compiled	8	8	0	0	0	0	
 java/lang/constant/DirectMethodHandleDesc	ABSTRACT		0	0	0	0	0	6	
-java/lang/constant/DirectMethodHandleDesc$Kind	IMPLEMENTED_UNVERIFIED	compiled	0	10	0	0	0	0	
-java/lang/constant/DirectMethodHandleDescImpl	IMPLEMENTED_UNVERIFIED	compiled	0	15	0	0	0	0	
-java/lang/constant/DirectMethodHandleDescImpl$1	IMPLEMENTED_UNVERIFIED	compiled	0	1	0	0	0	0	
+java/lang/constant/DirectMethodHandleDesc$Kind	PARTIAL	compiled	7	3	0	0	0	0	
+java/lang/constant/DirectMethodHandleDescImpl	PARTIAL	compiled	1	14	0	0	0	0	
+java/lang/constant/DirectMethodHandleDescImpl$1	VERIFIED	compiled	1	0	0	0	0	0	
 java/lang/constant/DynamicCallSiteDesc	IMPLEMENTED_UNVERIFIED	compiled	0	16	0	0	0	0	
-java/lang/constant/DynamicConstantDesc	IMPLEMENTED_UNVERIFIED	compiled	0	22	0	0	0	0	
-java/lang/constant/DynamicConstantDesc$AnonymousDynamicConstantDesc	IMPLEMENTED_UNVERIFIED	compiled	0	1	0	0	0	0	
+java/lang/constant/DynamicConstantDesc	PARTIAL	compiled	2	20	0	0	0	0	
+java/lang/constant/DynamicConstantDesc$AnonymousDynamicConstantDesc	VERIFIED	compiled	1	0	0	0	0	0	
 java/lang/constant/DynamicConstantDesc$CanonicalMapHolder	IMPLEMENTED_UNVERIFIED	compiled	0	8	0	0	0	0	
-java/lang/constant/MethodHandleDesc	IMPLEMENTED_UNVERIFIED	compiled	0	6	0	0	0	3	
-java/lang/constant/MethodHandleDesc$1	IMPLEMENTED_UNVERIFIED	compiled	0	1	0	0	0	0	
-java/lang/constant/MethodTypeDesc	IMPLEMENTED_UNVERIFIED	compiled	0	14	0	0	0	12	
-java/lang/constant/MethodTypeDescImpl	IMPLEMENTED_UNVERIFIED	compiled	0	25	0	0	0	0	
+java/lang/constant/MethodHandleDesc	PARTIAL	compiled	1	5	0	0	0	3	
+java/lang/constant/MethodHandleDesc$1	VERIFIED	compiled	1	0	0	0	0	0	
+java/lang/constant/MethodTypeDesc	PARTIAL	compiled	2	12	0	0	0	12	
+java/lang/constant/MethodTypeDescImpl	PARTIAL	compiled	3	22	0	0	0	0	
 java/lang/constant/MethodTypeDescImpl$1	IMPLEMENTED_UNVERIFIED	compiled	0	3	0	0	0	0	
 java/lang/constant/ModuleDesc	IMPLEMENTED_UNVERIFIED	compiled	0	1	0	0	0	2	
 java/lang/constant/ModuleDescImpl	IMPLEMENTED_UNVERIFIED	compiled	0	5	0	0	0	0	
 java/lang/constant/PackageDesc	IMPLEMENTED_UNVERIFIED	compiled	0	3	0	0	0	2	
 java/lang/constant/PackageDescImpl	IMPLEMENTED_UNVERIFIED	compiled	0	5	0	0	0	0	
-java/lang/constant/PrimitiveClassDescImpl	IMPLEMENTED_UNVERIFIED	compiled	0	5	0	0	0	0	
-java/lang/constant/ReferenceClassDescImpl	IMPLEMENTED_UNVERIFIED	compiled	0	8	0	0	0	0	
+java/lang/constant/PrimitiveClassDescImpl	PARTIAL	compiled	2	3	0	0	0	0	
+java/lang/constant/ReferenceClassDescImpl	PARTIAL	compiled	2	6	0	0	0	0	
 java/lang/foreign/AddressLayout	UNSUPPORTED_BY_DESIGN	compiled	0	0	0	0	7	7	
 java/lang/foreign/Arena	UNSUPPORTED_BY_DESIGN	compiled	0	0	0	0	5	2	
 java/lang/foreign/Arena$1Holder	UNSUPPORTED_BY_DESIGN	compiled	0	0	0	0	2	0	
@@ -880,7 +880,7 @@ java/lang/invoke/ClassSpecializer$1	UNSUPPORTED_BY_DESIGN	compiled	0	0	0	0	2	0
 java/lang/invoke/ClassSpecializer$Factory	UNSUPPORTED_BY_DESIGN	compiled	0	0	0	0	18	0	
 java/lang/invoke/ClassSpecializer$Factory$1Var	UNSUPPORTED_BY_DESIGN	compiled	0	0	0	0	11	0	
 java/lang/invoke/ClassSpecializer$SpeciesData	UNSUPPORTED_BY_DESIGN	compiled	0	0	0	0	21	3	
-java/lang/invoke/ConstantBootstraps	UNSUPPORTED_BY_DESIGN	compiled	0	0	0	0	13	0	
+java/lang/invoke/ConstantBootstraps	PARTIAL	runtime	1	0	0	0	12	0	
 java/lang/invoke/ConstantCallSite	BLOCKED		0	0	0	6	0	0	
 java/lang/invoke/ConstantGroup	BLOCKED		0	0	0	8	0	4	
 java/lang/invoke/ConstantGroup$1	BLOCKED		0	0	0	1	0	0	
@@ -929,8 +929,8 @@ java/lang/invoke/LambdaMetafactory	UNSUPPORTED_BY_DESIGN	compiled	0	0	0	0	6	0
 java/lang/invoke/LambdaProxyClassArchive	PARTIAL	compiled	0	0	4	2	0	0	native method without an implementation (2); cannot compile call to java/lang/invoke/LambdaProxyClassArchive.addToArchive(Ljava/lang/Class;Ljava/lang/String;Ljava/lang/invoke/MethodType;Ljava/lang/invoke/MethodType;Ljava/lang/invoke/MemberName;Ljava/lang/invoke/MethodType;Ljava/lang/Class;)V: no implementation (1)
 java/lang/invoke/MemberName	UNSUPPORTED_BY_DESIGN	compiled	0	0	0	0	83	0	
 java/lang/invoke/MemberName$Factory	UNSUPPORTED_BY_DESIGN	compiled	0	0	0	0	5	0	
-java/lang/invoke/MethodHandle	MISSING	runtime	0	0	59	0	0	2	stops the program when called (59)
-java/lang/invoke/MethodHandle$1	BLOCKED		0	0	0	3	0	0	
+java/lang/invoke/MethodHandle	PARTIAL	substituted	13	3	43	0	0	2	not in our version of the class (37); native method without an implementation (6)
+java/lang/invoke/MethodHandle$1	MISSING	substituted	0	0	3	0	0	0	not in our version of the class (3)
 java/lang/invoke/MethodHandle$PolymorphicSignature	ABSTRACT		0	0	0	0	0	0	
 java/lang/invoke/MethodHandleImpl	UNSUPPORTED_BY_DESIGN	compiled	0	0	0	0	63	0	
 java/lang/invoke/MethodHandleImpl$1	UNSUPPORTED_BY_DESIGN	compiled	0	0	0	0	22	0	
@@ -959,24 +959,24 @@ java/lang/invoke/MethodHandleNatives$Constants	UNSUPPORTED_BY_DESIGN	compiled	0	
 java/lang/invoke/MethodHandleProxies	UNSUPPORTED_BY_DESIGN	compiled	0	0	0	0	12	0	
 java/lang/invoke/MethodHandleProxies$1	UNSUPPORTED_BY_DESIGN	compiled	0	0	0	0	3	0	
 java/lang/invoke/MethodHandleProxies$2	UNSUPPORTED_BY_DESIGN	compiled	0	0	0	0	2	0	
-java/lang/invoke/MethodHandleStatics	BLOCKED		0	0	0	17	0	0	
-java/lang/invoke/MethodHandles	PARTIAL	runtime	4	1	117	0	0	0	the runtime owns the class and lacks the method (117)
-java/lang/invoke/MethodHandles$1	BLOCKED		0	0	0	1	0	0	
-java/lang/invoke/MethodHandles$Lookup	PARTIAL	runtime	2	1	87	0	0	0	the runtime owns the class and lacks the method (86); stops the program when called (1)
-java/lang/invoke/MethodHandles$Lookup$ClassDefiner	BLOCKED		0	0	0	8	0	0	
-java/lang/invoke/MethodHandles$Lookup$ClassFile	BLOCKED		0	0	0	6	0	0	
-java/lang/invoke/MethodHandles$Lookup$ClassOption	BLOCKED		0	0	0	6	0	0	
-java/lang/invoke/MethodType	MISSING	runtime	0	0	80	0	0	0	stops the program when called (80)
-java/lang/invoke/MethodType$1	BLOCKED		0	0	0	3	0	0	
-java/lang/invoke/MethodType$OffsetHolder	BLOCKED		0	0	0	2	0	0	
-java/lang/invoke/MethodTypeForm	BLOCKED		0	0	0	16	0	0	
+java/lang/invoke/MethodHandleStatics	PARTIAL	substituted	0	11	6	0	0	0	not in our version of the class (6)
+java/lang/invoke/MethodHandles	PARTIAL	substituted	24	16	82	0	0	0	not in our version of the class (82)
+java/lang/invoke/MethodHandles$1	MISSING	substituted	0	0	1	0	0	0	not in our version of the class (1)
+java/lang/invoke/MethodHandles$Lookup	PARTIAL	substituted	17	10	63	0	0	0	not in our version of the class (62); stops the program when called (1)
+java/lang/invoke/MethodHandles$Lookup$ClassDefiner	IMPLEMENTED_UNVERIFIED	compiled	0	8	0	0	0	0	
+java/lang/invoke/MethodHandles$Lookup$ClassFile	IMPLEMENTED_UNVERIFIED	compiled	0	6	0	0	0	0	
+java/lang/invoke/MethodHandles$Lookup$ClassOption	IMPLEMENTED_UNVERIFIED	compiled	0	6	0	0	0	0	
+java/lang/invoke/MethodType	PARTIAL	compiled	40	40	0	0	0	0	
+java/lang/invoke/MethodType$1	VERIFIED	compiled	3	0	0	0	0	0	
+java/lang/invoke/MethodType$OffsetHolder	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
+java/lang/invoke/MethodTypeForm	PARTIAL	compiled	9	7	0	0	0	0	
 java/lang/invoke/MutableCallSite	BLOCKED		0	0	0	7	0	0	
 java/lang/invoke/NativeMethodHandle	UNSUPPORTED_BY_DESIGN	compiled	0	0	0	0	10	0	
 java/lang/invoke/NativeMethodHandle$Lazy	UNSUPPORTED_BY_DESIGN	compiled	0	0	0	0	2	0	
 java/lang/invoke/ResolvedMethodName	UNSUPPORTED_BY_DESIGN	compiled	0	0	0	0	1	0	
 java/lang/invoke/SerializedLambda	UNSUPPORTED_BY_DESIGN	compiled	0	0	0	0	14	0	
 java/lang/invoke/SerializedLambda$1	UNSUPPORTED_BY_DESIGN	compiled	0	0	0	0	3	0	
-java/lang/invoke/SimpleMethodHandle	BLOCKED		0	0	0	12	0	0	
+java/lang/invoke/SimpleMethodHandle	PARTIAL	compiled	0	0	4	8	0	0	no implementation: java/lang/invoke/MethodHandle.invokeBasic(Ljava/lang/invoke/MethodType;Ljava/lang/invoke/LambdaForm;I)Ljava/lang/invoke/BoundMethodHandle; (1); no implementation: java/lang/invoke/MethodHandle.invokeBasic(Ljava/lang/invoke/MethodType;Ljava/lang/invoke/LambdaForm;J)Ljava/lang/invoke/BoundMethodHandle; (1)
 java/lang/invoke/StringConcatException	BLOCKED		0	0	0	2	0	0	
 java/lang/invoke/StringConcatFactory	UNSUPPORTED_BY_DESIGN	compiled	0	0	0	0	42	0	
 java/lang/invoke/SwitchPoint	BLOCKED		0	0	0	5	0	0	
@@ -1082,7 +1082,7 @@ java/lang/invoke/VarHandleShorts$FieldStaticReadWrite	UNSUPPORTED_BY_DESIGN	comp
 java/lang/invoke/VarHandles	UNSUPPORTED_BY_DESIGN	compiled	0	0	0	0	30	0	
 java/lang/invoke/VarHandles$1	UNSUPPORTED_BY_DESIGN	compiled	0	0	0	0	1	0	
 java/lang/invoke/VolatileCallSite	BLOCKED		0	0	0	5	0	0	
-java/lang/invoke/WrongMethodTypeException	BLOCKED		0	0	0	4	0	0	
+java/lang/invoke/WrongMethodTypeException	PARTIAL	compiled	1	3	0	0	0	0	
 java/lang/module/Configuration	PARTIAL	runtime	1	0	22	0	0	0	stops the program when called (22)
 java/lang/module/FindException	MISSING	runtime	0	0	4	0	0	0	stops the program when called (4)
 java/lang/module/InvalidModuleDescriptorException	MISSING	runtime	0	0	2	0	0	0	stops the program when called (2)
@@ -1106,8 +1106,8 @@ java/lang/module/ModuleReference	PARTIAL	runtime	1	0	2	0	0	1	stops the program w
 java/lang/module/ResolutionException	MISSING	runtime	0	0	4	0	0	0	stops the program when called (4)
 java/lang/module/ResolvedModule	PARTIAL	runtime	1	0	8	0	0	0	stops the program when called (8)
 java/lang/module/Resolver	MISSING	runtime	0	0	48	0	0	0	stops the program when called (48)
-java/lang/ref/Cleaner	PARTIAL	runtime	1	0	4	0	0	0	the runtime owns the class and lacks the method (4)
-java/lang/ref/Cleaner$1	BLOCKED		0	0	0	3	0	0	
+java/lang/ref/Cleaner	VERIFIED	compiled	5	0	0	0	0	0	
+java/lang/ref/Cleaner$1	VERIFIED	compiled	3	0	0	0	0	0	
 java/lang/ref/Cleaner$Cleanable	ABSTRACT		0	0	0	0	0	1	
 java/lang/ref/FinalReference	IMPLEMENTED_UNVERIFIED	compiled	0	4	0	0	0	0	
 java/lang/ref/Finalizer	PARTIAL	compiled	0	6	4	0	0	0	native method without an implementation (2); cannot compile call to java/lang/ref/Finalizer.reportComplete(Ljava/lang/Object;)V: no implementation (1); cannot compile call to java/lang/ref/Finalizer.isFinalizationEnabled()Z: no implementation (1)
@@ -1119,10 +1119,10 @@ java/lang/ref/FinalizerHistogram$Entry	IMPLEMENTED_UNVERIFIED	compiled	0	3	0	0	0
 java/lang/ref/NativeReferenceQueue	IMPLEMENTED_UNVERIFIED	compiled	0	8	0	0	0	0	
 java/lang/ref/NativeReferenceQueue$Lock	IMPLEMENTED_UNVERIFIED	compiled	0	1	0	0	0	0	
 java/lang/ref/PhantomReference	PARTIAL	compiled	2	2	0	0	0	0	
-java/lang/ref/Reference	PARTIAL	compiled	14	4	5	0	0	0	native method without an implementation (3); cannot compile call to java/lang/ref/Reference.waitForReferencePendingList()V: no implementation (1); cannot compile call to java/lang/ref/Reference.hasReferencePendingList()Z: no implementation (1)
+java/lang/ref/Reference	PARTIAL	compiled	13	5	5	0	0	0	native method without an implementation (3); cannot compile call to java/lang/ref/Reference.waitForReferencePendingList()V: no implementation (1); cannot compile call to java/lang/ref/Reference.hasReferencePendingList()Z: no implementation (1)
 java/lang/ref/Reference$1	IMPLEMENTED_UNVERIFIED	compiled	0	5	0	0	0	0	
 java/lang/ref/Reference$ReferenceHandler	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
-java/lang/ref/ReferenceQueue	PARTIAL	compiled	9	7	0	0	0	0	
+java/lang/ref/ReferenceQueue	PARTIAL	compiled	12	4	0	0	0	0	
 java/lang/ref/ReferenceQueue$Null	VERIFIED	compiled	2	0	0	0	0	0	
 java/lang/ref/SoftReference	VERIFIED	compiled	3	0	0	0	0	0	
 java/lang/ref/WeakReference	VERIFIED	compiled	2	0	0	0	0	0	
@@ -1151,7 +1151,7 @@ java/lang/reflect/AccessFlag$LocationToFlags	IMPLEMENTED_UNVERIFIED	compiled	0	2
 java/lang/reflect/AccessibleObject	PARTIAL	runtime	0	9	20	0	0	0	the runtime owns the class and lacks the method (20)
 java/lang/reflect/AccessibleObject$Cache	BLOCKED		0	0	0	3	0	0	
 java/lang/reflect/AnnotatedArrayType	ABSTRACT		0	0	0	0	0	2	
-java/lang/reflect/AnnotatedElement	IMPLEMENTED_UNVERIFIED	compiled	0	7	0	0	0	3	
+java/lang/reflect/AnnotatedElement	PARTIAL	compiled	1	6	0	0	0	3	
 java/lang/reflect/AnnotatedParameterizedType	ABSTRACT		0	0	0	0	0	2	
 java/lang/reflect/AnnotatedType	IMPLEMENTED_UNVERIFIED	compiled	0	1	0	0	0	4	
 java/lang/reflect/AnnotatedTypeVariable	ABSTRACT		0	0	0	0	0	2	
@@ -1159,7 +1159,7 @@ java/lang/reflect/AnnotatedWildcardType	ABSTRACT		0	0	0	0	0	3
 java/lang/reflect/Array	PARTIAL	runtime	5	0	19	0	0	0	native method without an implementation (18); the runtime owns the class and lacks the method (1)
 java/lang/reflect/ClassFileFormatVersion	IMPLEMENTED_UNVERIFIED	compiled	0	10	0	0	0	0	
 java/lang/reflect/Constructor	PARTIAL	runtime	14	6	25	0	0	0	the runtime owns the class and lacks the method (24); no implementation: java/lang/reflect/Constructor.getTypeAnnotationBytes0()[B (1)
-java/lang/reflect/Executable	PARTIAL	runtime	4	3	25	0	0	18	the runtime owns the class and lacks the method (21); native method without an implementation (2); cannot compile call to java/lang/reflect/Executable.getParameters0()[Ljava/lang/reflect/Parameter;: no implementation (1)
+java/lang/reflect/Executable	PARTIAL	runtime	5	2	25	0	0	18	the runtime owns the class and lacks the method (21); native method without an implementation (2); cannot compile call to java/lang/reflect/Executable.getParameters0()[Ljava/lang/reflect/Parameter;: no implementation (1)
 java/lang/reflect/Executable$ParameterData	BLOCKED		0	0	0	6	0	0	
 java/lang/reflect/Field	PARTIAL	runtime	29	3	22	0	0	0	the runtime owns the class and lacks the method (21); native method without an implementation (1)
 java/lang/reflect/GenericArrayType	ABSTRACT		0	0	0	0	0	1	
@@ -1171,11 +1171,11 @@ java/lang/reflect/InvocationTargetException	PARTIAL	runtime	2	2	1	0	0	0	the runt
 java/lang/reflect/MalformedParameterizedTypeException	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
 java/lang/reflect/MalformedParametersException	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
 java/lang/reflect/Member	IMPLEMENTED_UNVERIFIED	compiled	0	1	0	0	0	4	
-java/lang/reflect/Method	PARTIAL	runtime	25	1	24	0	0	0	the runtime owns the class and lacks the method (24)
-java/lang/reflect/Modifier	PARTIAL	compiled	9	13	0	0	0	0	
+java/lang/reflect/Method	PARTIAL	runtime	24	1	25	0	0	0	the runtime owns the class and lacks the method (25)
+java/lang/reflect/Modifier	PARTIAL	compiled	12	10	0	0	0	0	
 java/lang/reflect/Parameter	PARTIAL	runtime	13	4	6	0	0	0	the runtime owns the class and lacks the method (6)
 java/lang/reflect/ParameterizedType	ABSTRACT		0	0	0	0	0	3	
-java/lang/reflect/Proxy	PARTIAL	runtime	3	0	18	0	0	0	the runtime owns the class and lacks the method (17); stops the program when called (1)
+java/lang/reflect/Proxy	PARTIAL	runtime	4	0	17	0	0	0	the runtime owns the class and lacks the method (17)
 java/lang/reflect/Proxy$1	BLOCKED		0	0	0	3	0	0	
 java/lang/reflect/Proxy$2	BLOCKED		0	0	0	3	0	0	
 java/lang/reflect/Proxy$InvocationException	BLOCKED		0	0	0	3	0	0	
@@ -1246,7 +1246,7 @@ java/net/DatagramSocket	IMPLEMENTED_UNVERIFIED	compiled	0	45	0	0	0	0
 java/net/DatagramSocket$1	IMPLEMENTED_UNVERIFIED	compiled	0	1	0	0	0	0	
 java/net/DatagramSocketImpl	IMPLEMENTED_UNVERIFIED	compiled	0	9	0	0	0	15	
 java/net/DatagramSocketImplFactory	ABSTRACT		0	0	0	0	0	1	
-java/net/DefaultInterface	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
+java/net/DefaultInterface	PARTIAL	compiled	1	1	0	0	0	0	
 java/net/DelegatingSocketImpl	PARTIAL	compiled	10	17	0	0	0	0	
 java/net/FactoryURLClassLoader	IMPLEMENTED_UNVERIFIED	compiled	0	4	0	0	0	0	
 java/net/FileNameMap	ABSTRACT		0	0	0	0	0	1	
@@ -1270,18 +1270,18 @@ java/net/HttpCookie$9	VERIFIED	compiled	2	0	0	0	0	0
 java/net/HttpCookie$CookieAttributeAssignor	ABSTRACT		0	0	0	0	0	1	
 java/net/HttpRetryException	IMPLEMENTED_UNVERIFIED	compiled	0	5	0	0	0	0	
 java/net/HttpURLConnection	PARTIAL	compiled	11	8	0	0	0	2	
-java/net/IDN	PARTIAL	substituted	4	1	11	0	0	0	not in our version of the class (11)
+java/net/IDN	PARTIAL	compiled	15	1	0	0	0	0	
 java/net/IDN$1	IMPLEMENTED_UNVERIFIED	compiled	0	3	0	0	0	0	
 java/net/InMemoryCookieStore	PARTIAL	compiled	8	4	0	0	0	0	
-java/net/Inet4Address	PARTIAL	compiled	13	9	0	0	0	0	
+java/net/Inet4Address	PARTIAL	compiled	14	8	0	0	0	0	
 java/net/Inet4AddressImpl	PARTIAL	compiled	5	3	1	0	0	0	stops the program when called (1)
 java/net/Inet6Address	PARTIAL	compiled	8	29	0	0	0	0	
 java/net/Inet6Address$Inet6AddressHolder	PARTIAL	compiled	6	13	0	0	0	0	
 java/net/Inet6AddressImpl	PARTIAL	compiled	0	8	1	0	0	0	stops the program when called (1)
-java/net/InetAddress	PARTIAL	compiled	25	29	0	0	0	0	
-java/net/InetAddress$1	PARTIAL	compiled	1	3	0	0	0	0	
+java/net/InetAddress	PARTIAL	compiled	26	28	0	0	0	0	
+java/net/InetAddress$1	PARTIAL	compiled	2	2	0	0	0	0	
 java/net/InetAddress$Addresses	ABSTRACT		0	0	0	0	0	1	
-java/net/InetAddress$CachedLocalHost	IMPLEMENTED_UNVERIFIED	compiled	0	1	0	0	0	0	
+java/net/InetAddress$CachedLocalHost	VERIFIED	compiled	1	0	0	0	0	0	
 java/net/InetAddress$CachedLookup	VERIFIED	compiled	6	0	0	0	0	0	
 java/net/InetAddress$HostsFileResolver	BLOCKED		0	0	0	8	0	0	
 java/net/InetAddress$InetAddressHolder	PARTIAL	compiled	4	3	0	0	0	0	
@@ -1291,14 +1291,14 @@ java/net/InetAddress$ValidCachedLookup	IMPLEMENTED_UNVERIFIED	compiled	0	3	0	0	0
 java/net/InetAddressImpl	ABSTRACT		0	0	0	0	0	6	
 java/net/InetSocketAddress	PARTIAL	compiled	16	3	0	0	0	0	
 java/net/InetSocketAddress$InetSocketAddressHolder	VERIFIED	compiled	9	0	0	0	0	0	
-java/net/InterfaceAddress	IMPLEMENTED_UNVERIFIED	compiled	0	7	0	0	0	0	
-java/net/JarURLConnection	MISSING	runtime	0	0	9	0	0	1	stops the program when called (9)
+java/net/InterfaceAddress	PARTIAL	compiled	2	5	0	0	0	0	
+java/net/JarURLConnection	PARTIAL	compiled	7	0	0	2	0	1	
 java/net/MalformedURLException	PARTIAL	compiled	1	1	0	0	0	0	
 java/net/MulticastSocket	IMPLEMENTED_UNVERIFIED	compiled	0	21	0	0	0	0	
 java/net/NetMulticastSocket	IMPLEMENTED_UNVERIFIED	compiled	0	51	0	0	0	0	
 java/net/NetPermission	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
-java/net/NetworkInterface	PARTIAL	compiled	0	34	10	0	0	0	stops the program when called (10)
-java/net/NetworkInterface$1	IMPLEMENTED_UNVERIFIED	compiled	0	3	0	0	0	0	
+java/net/NetworkInterface	PARTIAL	compiled	30	9	5	0	0	0	native method without an implementation (4); cannot compile call to java/net/NetworkInterface.getAll()[Ljava/net/NetworkInterface;: no implementation (1)
+java/net/NetworkInterface$1	VERIFIED	compiled	3	0	0	0	0	0	
 java/net/NoRouteToHostException	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
 java/net/PasswordAuthentication	VERIFIED	compiled	3	0	0	0	0	0	
 java/net/PortUnreachableException	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
@@ -1333,7 +1333,7 @@ java/net/SocksSocketImpl$3	VERIFIED	compiled	3	0	0	0	0	0
 java/net/StandardProtocolFamily	PARTIAL	compiled	3	2	0	0	0	0	
 java/net/StandardSocketOptions	PARTIAL	compiled	1	1	0	0	0	0	
 java/net/StandardSocketOptions$StdSocketOption	PARTIAL	compiled	2	2	0	0	0	0	
-java/net/URI	PARTIAL	compiled	66	10	0	0	0	0	
+java/net/URI	PARTIAL	compiled	67	9	0	0	0	0	
 java/net/URI$1	PARTIAL	compiled	1	1	0	0	0	0	
 java/net/URI$Parser	PARTIAL	compiled	23	2	0	0	0	0	
 java/net/URISyntaxException	VERIFIED	compiled	6	0	0	0	0	0	
@@ -1343,18 +1343,18 @@ java/net/URL$2	IMPLEMENTED_UNVERIFIED	compiled	0	3	0	0	0	0
 java/net/URL$3	PARTIAL	compiled	1	1	0	0	0	0	
 java/net/URL$DefaultFactory	VERIFIED	compiled	2	0	0	0	0	0	
 java/net/URL$ThreadTrackHolder	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
-java/net/URLClassLoader	IMPLEMENTED_UNVERIFIED	compiled	0	22	0	0	0	0	
-java/net/URLClassLoader$1	IMPLEMENTED_UNVERIFIED	compiled	0	3	0	0	0	0	
-java/net/URLClassLoader$2	IMPLEMENTED_UNVERIFIED	compiled	0	3	0	0	0	0	
-java/net/URLClassLoader$3	IMPLEMENTED_UNVERIFIED	compiled	0	5	0	0	0	0	
-java/net/URLClassLoader$3$1	IMPLEMENTED_UNVERIFIED	compiled	0	3	0	0	0	0	
+java/net/URLClassLoader	PARTIAL	compiled	9	13	0	0	0	0	
+java/net/URLClassLoader$1	VERIFIED	compiled	3	0	0	0	0	0	
+java/net/URLClassLoader$2	VERIFIED	compiled	3	0	0	0	0	0	
+java/net/URLClassLoader$3	VERIFIED	compiled	5	0	0	0	0	0	
+java/net/URLClassLoader$3$1	VERIFIED	compiled	3	0	0	0	0	0	
 java/net/URLClassLoader$4	IMPLEMENTED_UNVERIFIED	compiled	0	3	0	0	0	0	
 java/net/URLClassLoader$5	IMPLEMENTED_UNVERIFIED	compiled	0	3	0	0	0	0	
 java/net/URLClassLoader$6	IMPLEMENTED_UNVERIFIED	compiled	0	3	0	0	0	0	
-java/net/URLConnection	PARTIAL	compiled	22	42	0	0	0	1	
+java/net/URLConnection	PARTIAL	compiled	24	40	0	0	0	1	
 java/net/URLConnection$1	VERIFIED	compiled	2	0	0	0	0	0	
 java/net/URLConnection$2	IMPLEMENTED_UNVERIFIED	compiled	0	3	0	0	0	0	
-java/net/URLDecoder	PARTIAL	compiled	2	3	0	0	0	0	
+java/net/URLDecoder	PARTIAL	compiled	3	2	0	0	0	0	
 java/net/URLEncoder	PARTIAL	compiled	2	3	0	0	0	0	
 java/net/URLPermission	IMPLEMENTED_UNVERIFIED	compiled	0	13	0	0	0	0	
 java/net/URLPermission$Authority	IMPLEMENTED_UNVERIFIED	compiled	0	6	0	0	0	0	
@@ -1372,15 +1372,15 @@ java/net/spi/InetAddressResolver$LookupPolicy	VERIFIED	compiled	3	0	0	0	0	0
 java/net/spi/InetAddressResolverProvider	IMPLEMENTED_UNVERIFIED	compiled	0	4	0	0	0	2	
 java/net/spi/InetAddressResolverProvider$Configuration	ABSTRACT		0	0	0	0	0	2	
 java/net/spi/URLStreamHandlerProvider	IMPLEMENTED_UNVERIFIED	compiled	0	3	0	0	0	0	
-java/nio/Bits	PARTIAL	compiled	5	8	0	0	0	0	
-java/nio/Bits$1	IMPLEMENTED_UNVERIFIED	compiled	0	5	0	0	0	0	
-java/nio/Buffer	PARTIAL	compiled	22	7	0	0	0	9	
-java/nio/Buffer$1	PARTIAL	compiled	1	2	0	0	0	0	
-java/nio/Buffer$2	PARTIAL	compiled	1	19	0	0	0	0	
+java/nio/Bits	PARTIAL	compiled	11	2	0	0	0	0	
+java/nio/Bits$1	PARTIAL	compiled	1	4	0	0	0	0	
+java/nio/Buffer	PARTIAL	compiled	24	5	0	0	0	9	
+java/nio/Buffer$1	VERIFIED	compiled	3	0	0	0	0	0	
+java/nio/Buffer$2	PARTIAL	compiled	5	15	0	0	0	0	
 java/nio/BufferMismatch	PARTIAL	compiled	2	7	0	0	0	0	
 java/nio/BufferOverflowException	IMPLEMENTED_UNVERIFIED	compiled	0	1	0	0	0	0	
 java/nio/BufferUnderflowException	IMPLEMENTED_UNVERIFIED	compiled	0	1	0	0	0	0	
-java/nio/ByteBuffer	PARTIAL	compiled	32	22	0	0	0	40	
+java/nio/ByteBuffer	PARTIAL	compiled	36	18	0	0	0	40	
 java/nio/ByteBufferAsCharBufferB	PARTIAL	compiled	5	21	0	0	0	0	
 java/nio/ByteBufferAsCharBufferL	PARTIAL	compiled	9	17	0	0	0	0	
 java/nio/ByteBufferAsCharBufferRB	IMPLEMENTED_UNVERIFIED	compiled	0	21	0	0	0	0	
@@ -1406,14 +1406,14 @@ java/nio/ByteBufferAsShortBufferL	PARTIAL	compiled	5	16	0	0	0	0
 java/nio/ByteBufferAsShortBufferRB	IMPLEMENTED_UNVERIFIED	compiled	0	16	0	0	0	0	
 java/nio/ByteBufferAsShortBufferRL	IMPLEMENTED_UNVERIFIED	compiled	0	16	0	0	0	0	
 java/nio/ByteOrder	VERIFIED	compiled	4	0	0	0	0	0	
-java/nio/CharBuffer	PARTIAL	compiled	30	37	0	0	0	15	
+java/nio/CharBuffer	PARTIAL	compiled	32	35	0	0	0	15	
 java/nio/CharBufferSpliterator	IMPLEMENTED_UNVERIFIED	compiled	0	12	0	0	0	0	
-java/nio/DirectByteBuffer	PARTIAL	compiled	51	22	0	0	0	0	
+java/nio/DirectByteBuffer	PARTIAL	compiled	64	9	0	0	0	0	
 java/nio/DirectByteBuffer$Deallocator	PARTIAL	compiled	3	6	0	0	0	0	
-java/nio/DirectByteBufferR	PARTIAL	compiled	4	41	0	0	0	0	
+java/nio/DirectByteBufferR	PARTIAL	compiled	7	38	0	0	0	0	
 java/nio/DirectCharBufferRS	IMPLEMENTED_UNVERIFIED	compiled	0	24	0	0	0	0	
 java/nio/DirectCharBufferRU	IMPLEMENTED_UNVERIFIED	compiled	0	24	0	0	0	0	
-java/nio/DirectCharBufferS	PARTIAL	compiled	5	27	0	0	0	0	
+java/nio/DirectCharBufferS	PARTIAL	compiled	10	22	0	0	0	0	
 java/nio/DirectCharBufferU	PARTIAL	compiled	5	27	0	0	0	0	
 java/nio/DirectDoubleBufferRS	IMPLEMENTED_UNVERIFIED	compiled	0	16	0	0	0	0	
 java/nio/DirectDoubleBufferRU	IMPLEMENTED_UNVERIFIED	compiled	0	16	0	0	0	0	
@@ -1421,20 +1421,20 @@ java/nio/DirectDoubleBufferS	PARTIAL	compiled	5	17	0	0	0	0
 java/nio/DirectDoubleBufferU	PARTIAL	compiled	5	17	0	0	0	0	
 java/nio/DirectFloatBufferRS	IMPLEMENTED_UNVERIFIED	compiled	0	16	0	0	0	0	
 java/nio/DirectFloatBufferRU	IMPLEMENTED_UNVERIFIED	compiled	0	16	0	0	0	0	
-java/nio/DirectFloatBufferS	PARTIAL	compiled	5	17	0	0	0	0	
-java/nio/DirectFloatBufferU	PARTIAL	compiled	5	17	0	0	0	0	
+java/nio/DirectFloatBufferS	PARTIAL	compiled	8	14	0	0	0	0	
+java/nio/DirectFloatBufferU	PARTIAL	compiled	8	14	0	0	0	0	
 java/nio/DirectIntBufferRS	IMPLEMENTED_UNVERIFIED	compiled	0	16	0	0	0	0	
 java/nio/DirectIntBufferRU	IMPLEMENTED_UNVERIFIED	compiled	0	16	0	0	0	0	
-java/nio/DirectIntBufferS	PARTIAL	compiled	5	17	0	0	0	0	
-java/nio/DirectIntBufferU	PARTIAL	compiled	5	17	0	0	0	0	
+java/nio/DirectIntBufferS	PARTIAL	compiled	8	14	0	0	0	0	
+java/nio/DirectIntBufferU	PARTIAL	compiled	8	14	0	0	0	0	
 java/nio/DirectLongBufferRS	IMPLEMENTED_UNVERIFIED	compiled	0	16	0	0	0	0	
 java/nio/DirectLongBufferRU	IMPLEMENTED_UNVERIFIED	compiled	0	16	0	0	0	0	
-java/nio/DirectLongBufferS	PARTIAL	compiled	5	17	0	0	0	0	
-java/nio/DirectLongBufferU	PARTIAL	compiled	5	17	0	0	0	0	
+java/nio/DirectLongBufferS	PARTIAL	compiled	7	15	0	0	0	0	
+java/nio/DirectLongBufferU	PARTIAL	compiled	7	15	0	0	0	0	
 java/nio/DirectShortBufferRS	IMPLEMENTED_UNVERIFIED	compiled	0	16	0	0	0	0	
 java/nio/DirectShortBufferRU	IMPLEMENTED_UNVERIFIED	compiled	0	16	0	0	0	0	
-java/nio/DirectShortBufferS	PARTIAL	compiled	5	17	0	0	0	0	
-java/nio/DirectShortBufferU	PARTIAL	compiled	5	17	0	0	0	0	
+java/nio/DirectShortBufferS	PARTIAL	compiled	7	15	0	0	0	0	
+java/nio/DirectShortBufferU	PARTIAL	compiled	7	15	0	0	0	0	
 java/nio/DoubleBuffer	PARTIAL	compiled	13	36	0	0	0	11	
 java/nio/FloatBuffer	PARTIAL	compiled	13	36	0	0	0	11	
 java/nio/HeapByteBuffer	PARTIAL	compiled	42	16	0	0	0	0	
@@ -1454,19 +1454,19 @@ java/nio/HeapShortBufferR	IMPLEMENTED_UNVERIFIED	compiled	0	19	0	0	0	0
 java/nio/IntBuffer	PARTIAL	compiled	13	36	0	0	0	11	
 java/nio/InvalidMarkException	IMPLEMENTED_UNVERIFIED	compiled	0	1	0	0	0	0	
 java/nio/LongBuffer	PARTIAL	compiled	13	36	0	0	0	11	
-java/nio/MappedByteBuffer	PARTIAL	compiled	14	25	0	0	0	4	
-java/nio/MappedByteBuffer$1	IMPLEMENTED_UNVERIFIED	compiled	0	5	0	0	0	0	
-java/nio/MappedMemoryUtils	PARTIAL	compiled	0	7	8	0	0	0	native method without an implementation (4); cannot compile call to java/nio/MappedMemoryUtils.isLoaded0(JJJ)Z: no implementation (1); cannot compile call to java/nio/MappedMemoryUtils.load0(JJ)V: no implementation (1)
+java/nio/MappedByteBuffer	PARTIAL	compiled	22	17	0	0	0	4	
+java/nio/MappedByteBuffer$1	PARTIAL	compiled	2	3	0	0	0	0	
+java/nio/MappedMemoryUtils	PARTIAL	compiled	12	3	0	0	0	0	
 java/nio/ReadOnlyBufferException	VERIFIED	compiled	1	0	0	0	0	0	
 java/nio/ShortBuffer	PARTIAL	compiled	13	36	0	0	0	11	
 java/nio/StringCharBuffer	PARTIAL	compiled	2	24	0	0	0	0	
 java/nio/channels/AcceptPendingException	IMPLEMENTED_UNVERIFIED	compiled	0	1	0	0	0	0	
 java/nio/channels/AlreadyBoundException	IMPLEMENTED_UNVERIFIED	compiled	0	1	0	0	0	0	
-java/nio/channels/AlreadyConnectedException	IMPLEMENTED_UNVERIFIED	compiled	0	1	0	0	0	0	
+java/nio/channels/AlreadyConnectedException	VERIFIED	compiled	1	0	0	0	0	0	
 java/nio/channels/AsynchronousByteChannel	ABSTRACT		0	0	0	0	0	4	
 java/nio/channels/AsynchronousChannel	ABSTRACT		0	0	0	0	0	1	
 java/nio/channels/AsynchronousChannelGroup	IMPLEMENTED_UNVERIFIED	compiled	0	5	0	0	0	5	
-java/nio/channels/AsynchronousCloseException	IMPLEMENTED_UNVERIFIED	compiled	0	1	0	0	0	0	
+java/nio/channels/AsynchronousCloseException	VERIFIED	compiled	1	0	0	0	0	0	
 java/nio/channels/AsynchronousFileChannel	IMPLEMENTED_UNVERIFIED	compiled	0	7	0	0	0	10	
 java/nio/channels/AsynchronousServerSocketChannel	IMPLEMENTED_UNVERIFIED	compiled	0	7	0	0	0	5	
 java/nio/channels/AsynchronousSocketChannel	IMPLEMENTED_UNVERIFIED	compiled	0	8	0	0	0	14	
@@ -1479,17 +1479,17 @@ java/nio/channels/Channels$2	IMPLEMENTED_UNVERIFIED	compiled	0	4	0	0	0	0
 java/nio/channels/Channels$ReadableByteChannelImpl	PARTIAL	compiled	2	1	0	0	0	0	
 java/nio/channels/Channels$WritableByteChannelImpl	PARTIAL	compiled	2	1	0	0	0	0	
 java/nio/channels/ClosedByInterruptException	IMPLEMENTED_UNVERIFIED	compiled	0	1	0	0	0	0	
-java/nio/channels/ClosedChannelException	IMPLEMENTED_UNVERIFIED	compiled	0	1	0	0	0	0	
+java/nio/channels/ClosedChannelException	VERIFIED	compiled	1	0	0	0	0	0	
 java/nio/channels/ClosedSelectorException	IMPLEMENTED_UNVERIFIED	compiled	0	1	0	0	0	0	
 java/nio/channels/CompletionHandler	ABSTRACT		0	0	0	0	0	2	
 java/nio/channels/ConnectionPendingException	IMPLEMENTED_UNVERIFIED	compiled	0	1	0	0	0	0	
-java/nio/channels/DatagramChannel	IMPLEMENTED_UNVERIFIED	compiled	0	8	0	0	0	14	
-java/nio/channels/FileChannel	PARTIAL	compiled	5	6	0	0	0	16	
-java/nio/channels/FileChannel$MapMode	IMPLEMENTED_UNVERIFIED	compiled	0	3	0	0	0	0	
+java/nio/channels/DatagramChannel	PARTIAL	compiled	2	6	0	0	0	14	
+java/nio/channels/FileChannel	PARTIAL	compiled	7	4	0	0	0	16	
+java/nio/channels/FileChannel$MapMode	PARTIAL	compiled	2	1	0	0	0	0	
 java/nio/channels/FileLock	PARTIAL	compiled	6	4	0	0	0	2	
 java/nio/channels/FileLockInterruptionException	IMPLEMENTED_UNVERIFIED	compiled	0	1	0	0	0	0	
 java/nio/channels/GatheringByteChannel	ABSTRACT		0	0	0	0	0	2	
-java/nio/channels/IllegalBlockingModeException	IMPLEMENTED_UNVERIFIED	compiled	0	1	0	0	0	0	
+java/nio/channels/IllegalBlockingModeException	VERIFIED	compiled	1	0	0	0	0	0	
 java/nio/channels/IllegalChannelGroupException	IMPLEMENTED_UNVERIFIED	compiled	0	1	0	0	0	0	
 java/nio/channels/IllegalSelectorException	IMPLEMENTED_UNVERIFIED	compiled	0	1	0	0	0	0	
 java/nio/channels/InterruptedByTimeoutException	IMPLEMENTED_UNVERIFIED	compiled	0	1	0	0	0	0	
@@ -1499,38 +1499,38 @@ java/nio/channels/MulticastChannel	ABSTRACT		0	0	0	0	0	3
 java/nio/channels/NetworkChannel	ABSTRACT		0	0	0	0	0	5	
 java/nio/channels/NoConnectionPendingException	IMPLEMENTED_UNVERIFIED	compiled	0	1	0	0	0	0	
 java/nio/channels/NonReadableChannelException	IMPLEMENTED_UNVERIFIED	compiled	0	1	0	0	0	0	
-java/nio/channels/NonWritableChannelException	IMPLEMENTED_UNVERIFIED	compiled	0	1	0	0	0	0	
+java/nio/channels/NonWritableChannelException	VERIFIED	compiled	1	0	0	0	0	0	
 java/nio/channels/NotYetBoundException	IMPLEMENTED_UNVERIFIED	compiled	0	1	0	0	0	0	
-java/nio/channels/NotYetConnectedException	IMPLEMENTED_UNVERIFIED	compiled	0	1	0	0	0	0	
+java/nio/channels/NotYetConnectedException	VERIFIED	compiled	1	0	0	0	0	0	
 java/nio/channels/OverlappingFileLockException	IMPLEMENTED_UNVERIFIED	compiled	0	1	0	0	0	0	
-java/nio/channels/Pipe	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	2	
-java/nio/channels/Pipe$SinkChannel	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
-java/nio/channels/Pipe$SourceChannel	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
+java/nio/channels/Pipe	VERIFIED	compiled	2	0	0	0	0	2	
+java/nio/channels/Pipe$SinkChannel	PARTIAL	compiled	1	1	0	0	0	0	
+java/nio/channels/Pipe$SourceChannel	PARTIAL	compiled	1	1	0	0	0	0	
 java/nio/channels/ReadPendingException	IMPLEMENTED_UNVERIFIED	compiled	0	1	0	0	0	0	
 java/nio/channels/ReadableByteChannel	ABSTRACT		0	0	0	0	0	1	
 java/nio/channels/ScatteringByteChannel	ABSTRACT		0	0	0	0	0	2	
 java/nio/channels/SeekableByteChannel	ABSTRACT		0	0	0	0	0	6	
-java/nio/channels/SelectableChannel	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	8	
-java/nio/channels/SelectionKey	IMPLEMENTED_UNVERIFIED	compiled	0	10	0	0	0	7	
-java/nio/channels/Selector	IMPLEMENTED_UNVERIFIED	compiled	0	8	0	0	0	9	
-java/nio/channels/ServerSocketChannel	IMPLEMENTED_UNVERIFIED	compiled	0	7	0	0	0	5	
+java/nio/channels/SelectableChannel	PARTIAL	compiled	1	1	0	0	0	8	
+java/nio/channels/SelectionKey	PARTIAL	compiled	7	3	0	0	0	7	
+java/nio/channels/Selector	PARTIAL	compiled	3	5	0	0	0	9	
+java/nio/channels/ServerSocketChannel	PARTIAL	compiled	4	3	0	0	0	5	
 java/nio/channels/ShutdownChannelGroupException	IMPLEMENTED_UNVERIFIED	compiled	0	1	0	0	0	0	
-java/nio/channels/SocketChannel	IMPLEMENTED_UNVERIFIED	compiled	0	10	0	0	0	15	
+java/nio/channels/SocketChannel	PARTIAL	compiled	7	3	0	0	0	15	
 java/nio/channels/UnresolvedAddressException	IMPLEMENTED_UNVERIFIED	compiled	0	1	0	0	0	0	
 java/nio/channels/UnsupportedAddressTypeException	IMPLEMENTED_UNVERIFIED	compiled	0	1	0	0	0	0	
 java/nio/channels/WritableByteChannel	ABSTRACT		0	0	0	0	0	1	
 java/nio/channels/WritePendingException	IMPLEMENTED_UNVERIFIED	compiled	0	1	0	0	0	0	
 java/nio/channels/spi/AbstractInterruptibleChannel	VERIFIED	compiled	6	0	0	0	0	1	
 java/nio/channels/spi/AbstractInterruptibleChannel$1	PARTIAL	compiled	1	1	0	0	0	0	
-java/nio/channels/spi/AbstractSelectableChannel	IMPLEMENTED_UNVERIFIED	compiled	0	17	0	0	0	2	
-java/nio/channels/spi/AbstractSelectionKey	IMPLEMENTED_UNVERIFIED	compiled	0	5	0	0	0	0	
-java/nio/channels/spi/AbstractSelector	IMPLEMENTED_UNVERIFIED	compiled	0	10	0	0	0	2	
-java/nio/channels/spi/AbstractSelector$1	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
+java/nio/channels/spi/AbstractSelectableChannel	PARTIAL	compiled	12	5	0	0	0	2	
+java/nio/channels/spi/AbstractSelectionKey	VERIFIED	compiled	5	0	0	0	0	0	
+java/nio/channels/spi/AbstractSelector	PARTIAL	compiled	7	3	0	0	0	2	
+java/nio/channels/spi/AbstractSelector$1	PARTIAL	compiled	1	1	0	0	0	0	
 java/nio/channels/spi/AsynchronousChannelProvider	IMPLEMENTED_UNVERIFIED	compiled	0	4	0	0	0	4	
 java/nio/channels/spi/AsynchronousChannelProvider$ProviderHolder	IMPLEMENTED_UNVERIFIED	compiled	0	5	0	0	0	0	
 java/nio/channels/spi/AsynchronousChannelProvider$ProviderHolder$1	IMPLEMENTED_UNVERIFIED	compiled	0	3	0	0	0	0	
-java/nio/channels/spi/SelectorProvider	IMPLEMENTED_UNVERIFIED	compiled	0	7	0	0	0	6	
-java/nio/channels/spi/SelectorProvider$Holder	IMPLEMENTED_UNVERIFIED	compiled	0	6	0	0	0	0	
+java/nio/channels/spi/SelectorProvider	PARTIAL	compiled	4	3	0	0	0	6	
+java/nio/channels/spi/SelectorProvider$Holder	PARTIAL	compiled	5	1	0	0	0	0	
 java/nio/charset/CharacterCodingException	VERIFIED	compiled	1	0	0	0	0	0	
 java/nio/charset/Charset	PARTIAL	compiled	21	10	0	0	0	3	
 java/nio/charset/Charset$1	IMPLEMENTED_UNVERIFIED	compiled	0	6	0	0	0	0	
@@ -1565,7 +1565,7 @@ java/nio/file/DirectoryNotEmptyException	VERIFIED	compiled	1	0	0	0	0	0
 java/nio/file/DirectoryStream	ABSTRACT		0	0	0	0	0	1	
 java/nio/file/DirectoryStream$Filter	ABSTRACT		0	0	0	0	0	1	
 java/nio/file/FileAlreadyExistsException	VERIFIED	compiled	2	0	0	0	0	0	
-java/nio/file/FileChannelLinesSpliterator	PARTIAL	compiled	9	4	1	0	0	0	stops the program when called (1)
+java/nio/file/FileChannelLinesSpliterator	PARTIAL	compiled	13	1	0	0	0	0	
 java/nio/file/FileChannelLinesSpliterator$1	PARTIAL	compiled	2	2	0	0	0	0	
 java/nio/file/FileStore	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	10	
 java/nio/file/FileSystem	VERIFIED	compiled	1	0	0	0	0	12	
@@ -1636,7 +1636,7 @@ java/nio/file/attribute/FileAttribute	ABSTRACT		0	0	0	0	0	2
 java/nio/file/attribute/FileAttributeView	ABSTRACT		0	0	0	0	0	0	
 java/nio/file/attribute/FileOwnerAttributeView	ABSTRACT		0	0	0	0	0	3	
 java/nio/file/attribute/FileStoreAttributeView	ABSTRACT		0	0	0	0	0	0	
-java/nio/file/attribute/FileTime	PARTIAL	compiled	8	8	0	0	0	0	
+java/nio/file/attribute/FileTime	PARTIAL	compiled	10	6	0	0	0	0	
 java/nio/file/attribute/FileTime$1	VERIFIED	compiled	1	0	0	0	0	0	
 java/nio/file/attribute/GroupPrincipal	ABSTRACT		0	0	0	0	0	0	
 java/nio/file/attribute/PosixFileAttributeView	IMPLEMENTED_UNVERIFIED	compiled	0	1	0	0	0	4	
@@ -1654,22 +1654,22 @@ java/nio/file/spi/FileTypeDetector	IMPLEMENTED_UNVERIFIED	compiled	0	3	0	0	0	1
 java/security/AccessControlContext	IMPLEMENTED_UNVERIFIED	compiled	0	27	0	0	0	0	
 java/security/AccessControlContext$1	IMPLEMENTED_UNVERIFIED	compiled	0	3	0	0	0	0	
 java/security/AccessControlException	IMPLEMENTED_UNVERIFIED	compiled	0	3	0	0	0	0	
-java/security/AccessController	PARTIAL	compiled	0	23	3	0	0	0	cannot compile call to java/security/AccessController.getProtectionDomain(Ljava/lang/Class;)Ljava/security/ProtectionDomain;: no implementation (2); native method without an implementation (1)
+java/security/AccessController	PARTIAL	compiled	1	22	3	0	0	0	cannot compile call to java/security/AccessController.getProtectionDomain(Ljava/lang/Class;)Ljava/security/ProtectionDomain;: no implementation (2); native method without an implementation (1)
 java/security/AccessController$AccHolder	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
 java/security/AlgorithmConstraints	ABSTRACT		0	0	0	0	0	3	
 java/security/AlgorithmParameterGenerator	IMPLEMENTED_UNVERIFIED	compiled	0	11	0	0	0	0	
 java/security/AlgorithmParameterGeneratorSpi	IMPLEMENTED_UNVERIFIED	compiled	0	1	0	0	0	3	
 java/security/AlgorithmParameters	IMPLEMENTED_UNVERIFIED	substituted	0	13	0	0	0	0	
 java/security/AlgorithmParametersSpi	IMPLEMENTED_UNVERIFIED	compiled	0	1	0	0	0	7	
-java/security/AllPermission	IMPLEMENTED_UNVERIFIED	compiled	0	7	0	0	0	0	
-java/security/AllPermissionCollection	IMPLEMENTED_UNVERIFIED	compiled	0	4	0	0	0	0	
+java/security/AllPermission	PARTIAL	compiled	2	5	0	0	0	0	
+java/security/AllPermissionCollection	PARTIAL	compiled	2	2	0	0	0	0	
 java/security/AllPermissionCollection$1	IMPLEMENTED_UNVERIFIED	compiled	0	4	0	0	0	0	
 java/security/AuthProvider	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	3	
 java/security/BasicPermission	PARTIAL	compiled	2	8	0	0	0	0	
 java/security/BasicPermissionCollection	IMPLEMENTED_UNVERIFIED	compiled	0	7	0	0	0	0	
 java/security/Certificate	ABSTRACT		0	0	0	0	0	7	
 java/security/CodeSigner	IMPLEMENTED_UNVERIFIED	compiled	0	7	0	0	0	0	
-java/security/CodeSource	PARTIAL	compiled	1	0	14	0	0	0	stops the program when called (14)
+java/security/CodeSource	PARTIAL	compiled	3	12	0	0	0	0	
 java/security/CryptoPrimitive	IMPLEMENTED_UNVERIFIED	compiled	0	5	0	0	0	0	
 java/security/DigestException	IMPLEMENTED_UNVERIFIED	compiled	0	4	0	0	0	0	
 java/security/DigestInputStream	IMPLEMENTED_UNVERIFIED	compiled	0	7	0	0	0	0	
@@ -1727,9 +1727,9 @@ java/security/MessageDigestSpi	IMPLEMENTED_UNVERIFIED	compiled	0	5	0	0	0	4
 java/security/NoSuchAlgorithmException	PARTIAL	compiled	1	3	0	0	0	0	
 java/security/NoSuchProviderException	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
 java/security/PKCS12Attribute	IMPLEMENTED_UNVERIFIED	compiled	0	11	0	0	0	0	
-java/security/Permission	PARTIAL	compiled	1	4	0	0	0	4	
-java/security/PermissionCollection	IMPLEMENTED_UNVERIFIED	compiled	0	5	0	0	0	3	
-java/security/Permissions	PARTIAL	compiled	0	9	1	0	0	0	no implementation: java/lang/Class.getSigners()[Ljava/lang/Object; (1)
+java/security/Permission	PARTIAL	compiled	2	3	0	0	0	4	
+java/security/PermissionCollection	PARTIAL	compiled	3	2	0	0	0	3	
+java/security/Permissions	PARTIAL	compiled	5	4	1	0	0	0	no implementation: java/lang/Class.getSigners()[Ljava/lang/Object; (1)
 java/security/PermissionsEnumerator	IMPLEMENTED_UNVERIFIED	compiled	0	5	0	0	0	0	
 java/security/PermissionsHash	IMPLEMENTED_UNVERIFIED	compiled	0	7	0	0	0	0	
 java/security/Policy	IMPLEMENTED_UNVERIFIED	compiled	0	21	0	0	0	0	
@@ -1746,11 +1746,11 @@ java/security/PrivateKey	ABSTRACT		0	0	0	0	0	0
 java/security/PrivilegedAction	ABSTRACT		0	0	0	0	0	1	
 java/security/PrivilegedActionException	PARTIAL	compiled	3	3	0	0	0	0	
 java/security/PrivilegedExceptionAction	ABSTRACT		0	0	0	0	0	1	
-java/security/ProtectionDomain	PARTIAL	compiled	1	0	13	0	0	0	stops the program when called (13)
+java/security/ProtectionDomain	PARTIAL	compiled	7	7	0	0	0	0	
 java/security/ProtectionDomain$DebugHolder	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
-java/security/ProtectionDomain$JavaSecurityAccessImpl	IMPLEMENTED_UNVERIFIED	compiled	0	6	0	0	0	0	
+java/security/ProtectionDomain$JavaSecurityAccessImpl	PARTIAL	compiled	1	5	0	0	0	0	
 java/security/ProtectionDomain$JavaSecurityAccessImpl$1	IMPLEMENTED_UNVERIFIED	compiled	0	3	0	0	0	0	
-java/security/ProtectionDomain$Key	IMPLEMENTED_UNVERIFIED	compiled	0	1	0	0	0	0	
+java/security/ProtectionDomain$Key	VERIFIED	compiled	1	0	0	0	0	0	
 java/security/Provider	IMPLEMENTED_UNVERIFIED	compiled	0	66	0	0	0	0	
 java/security/Provider$EngineDescription	IMPLEMENTED_UNVERIFIED	compiled	0	1	0	0	0	0	
 java/security/Provider$OPType	IMPLEMENTED_UNVERIFIED	compiled	0	5	0	0	0	0	
@@ -1759,16 +1759,16 @@ java/security/Provider$ServiceKey	IMPLEMENTED_UNVERIFIED	compiled	0	5	0	0	0	0
 java/security/Provider$UString	IMPLEMENTED_UNVERIFIED	compiled	0	4	0	0	0	0	
 java/security/ProviderException	IMPLEMENTED_UNVERIFIED	compiled	0	4	0	0	0	0	
 java/security/PublicKey	ABSTRACT		0	0	0	0	0	0	
-java/security/SecureClassLoader	IMPLEMENTED_UNVERIFIED	compiled	0	9	0	0	0	0	
+java/security/SecureClassLoader	PARTIAL	compiled	3	6	0	0	0	0	
 java/security/SecureClassLoader$1	IMPLEMENTED_UNVERIFIED	compiled	0	3	0	0	0	0	
 java/security/SecureClassLoader$CodeSourceKey	IMPLEMENTED_UNVERIFIED	compiled	0	5	0	0	0	0	
 java/security/SecureClassLoader$DebugHolder	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
-java/security/SecureRandom	PARTIAL	runtime	2	0	28	0	0	0	the runtime owns the class and lacks the method (28)
-java/security/SecureRandom$StrongPatternHolder	BLOCKED		0	0	0	2	0	0	
+java/security/SecureRandom	PARTIAL	substituted	4	16	10	0	0	0	not in our version of the class (10)
+java/security/SecureRandom$StrongPatternHolder	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
 java/security/SecureRandomParameters	ABSTRACT		0	0	0	0	0	0	
 java/security/SecureRandomSpi	IMPLEMENTED_UNVERIFIED	compiled	0	6	0	0	0	3	
-java/security/Security	IMPLEMENTED_UNVERIFIED	compiled	0	29	0	0	0	0	
-java/security/Security$1	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
+java/security/Security	PARTIAL	compiled	6	23	0	0	0	0	
+java/security/Security$1	PARTIAL	compiled	1	1	0	0	0	0	
 java/security/Security$Criteria	IMPLEMENTED_UNVERIFIED	compiled	0	3	0	0	0	0	
 java/security/Security$ProviderProperty	IMPLEMENTED_UNVERIFIED	compiled	0	1	0	0	0	0	
 java/security/SecurityPermission	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
@@ -1911,9 +1911,9 @@ java/text/CalendarBuilder	PARTIAL	compiled	5	5	0	0	0	0
 java/text/CharacterIterator	ABSTRACT		0	0	0	0	0	10	
 java/text/CharacterIteratorFieldDelegate	IMPLEMENTED_UNVERIFIED	compiled	0	4	0	0	0	0	
 java/text/ChoiceFormat	PARTIAL	compiled	5	14	0	0	0	0	
-java/text/CollationElementIterator	IMPLEMENTED_UNVERIFIED	compiled	0	22	0	0	0	0	
+java/text/CollationElementIterator	PARTIAL	compiled	8	14	0	0	0	0	
 java/text/CollationKey	IMPLEMENTED_UNVERIFIED	compiled	0	3	0	0	0	2	
-java/text/Collator	IMPLEMENTED_UNVERIFIED	compiled	0	13	0	0	0	3	
+java/text/Collator	PARTIAL	compiled	9	4	0	0	0	3	
 java/text/CompactNumberFormat	IMPLEMENTED_UNVERIFIED	compiled	0	72	0	0	0	0	
 java/text/CompactNumberFormat$Patterns	IMPLEMENTED_UNVERIFIED	compiled	0	5	0	0	0	0	
 java/text/DateFormat	PARTIAL	compiled	17	12	0	0	0	2	
@@ -1927,33 +1927,33 @@ java/text/DigitList	PARTIAL	compiled	21	7	0	0	0	0
 java/text/DigitList$1	VERIFIED	compiled	1	0	0	0	0	0	
 java/text/DontCareFieldPosition	VERIFIED	compiled	3	0	0	0	0	0	
 java/text/DontCareFieldPosition$1	VERIFIED	compiled	3	0	0	0	0	0	
-java/text/EntryPair	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
+java/text/EntryPair	VERIFIED	compiled	2	0	0	0	0	0	
 java/text/FieldPosition	PARTIAL	compiled	11	4	0	0	0	0	
 java/text/FieldPosition$Delegate	VERIFIED	compiled	3	0	0	0	0	0	
 java/text/Format	PARTIAL	compiled	3	6	0	0	0	2	
 java/text/Format$Field	VERIFIED	compiled	1	0	0	0	0	0	
 java/text/Format$FieldDelegate	ABSTRACT		0	0	0	0	0	2	
-java/text/MergeCollation	IMPLEMENTED_UNVERIFIED	compiled	0	12	0	0	0	0	
+java/text/MergeCollation	PARTIAL	compiled	7	5	0	0	0	0	
 java/text/MessageFormat	PARTIAL	compiled	13	17	0	0	0	0	
 java/text/MessageFormat$Field	PARTIAL	compiled	2	1	0	0	0	0	
-java/text/Normalizer	PARTIAL	compiled	1	2	0	0	0	0	
+java/text/Normalizer	PARTIAL	compiled	2	1	0	0	0	0	
 java/text/Normalizer$Form	PARTIAL	compiled	4	1	0	0	0	0	
 java/text/NumberFormat	PARTIAL	compiled	27	18	0	0	0	3	
 java/text/NumberFormat$Field	PARTIAL	compiled	2	1	0	0	0	0	
 java/text/NumberFormat$Style	IMPLEMENTED_UNVERIFIED	compiled	0	5	0	0	0	0	
 java/text/ParseException	VERIFIED	compiled	2	0	0	0	0	0	
 java/text/ParsePosition	PARTIAL	compiled	5	3	0	0	0	0	
-java/text/PatternEntry	IMPLEMENTED_UNVERIFIED	compiled	0	12	0	0	0	0	
-java/text/PatternEntry$Parser	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
-java/text/RBCollationTables	IMPLEMENTED_UNVERIFIED	compiled	0	14	0	0	0	0	
-java/text/RBCollationTables$BuildAPI	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
-java/text/RBTableBuilder	IMPLEMENTED_UNVERIFIED	compiled	0	16	0	0	0	0	
+java/text/PatternEntry	PARTIAL	compiled	6	6	0	0	0	0	
+java/text/PatternEntry$Parser	VERIFIED	compiled	2	0	0	0	0	0	
+java/text/RBCollationTables	PARTIAL	compiled	8	6	0	0	0	0	
+java/text/RBCollationTables$BuildAPI	VERIFIED	compiled	2	0	0	0	0	0	
+java/text/RBTableBuilder	VERIFIED	compiled	16	0	0	0	0	0	
 java/text/RuleBasedCollationKey	IMPLEMENTED_UNVERIFIED	compiled	0	6	0	0	0	0	
-java/text/RuleBasedCollator	IMPLEMENTED_UNVERIFIED	compiled	0	12	0	0	0	0	
+java/text/RuleBasedCollator	PARTIAL	compiled	7	5	0	0	0	0	
 java/text/SimpleDateFormat	PARTIAL	compiled	29	15	0	0	0	0	
 java/text/StringCharacterIterator	IMPLEMENTED_UNVERIFIED	compiled	0	16	0	0	0	0	
 java/text/spi/BreakIteratorProvider	IMPLEMENTED_UNVERIFIED	compiled	0	1	0	0	0	4	
-java/text/spi/CollatorProvider	IMPLEMENTED_UNVERIFIED	compiled	0	1	0	0	0	1	
+java/text/spi/CollatorProvider	VERIFIED	compiled	1	0	0	0	0	1	
 java/text/spi/DateFormatProvider	VERIFIED	compiled	1	0	0	0	0	3	
 java/text/spi/DateFormatSymbolsProvider	VERIFIED	compiled	1	0	0	0	0	1	
 java/text/spi/DecimalFormatSymbolsProvider	VERIFIED	compiled	1	0	0	0	0	1	
@@ -1976,7 +1976,7 @@ java/time/Instant$1	VERIFIED	compiled	1	0	0	0	0	0
 java/time/InstantSource	IMPLEMENTED_UNVERIFIED	compiled	0	6	0	0	0	1	
 java/time/LocalDate	PARTIAL	compiled	45	55	0	0	0	0	
 java/time/LocalDate$1	VERIFIED	compiled	1	0	0	0	0	0	
-java/time/LocalDateTime	PARTIAL	compiled	40	60	0	0	0	0	
+java/time/LocalDateTime	PARTIAL	compiled	41	59	0	0	0	0	
 java/time/LocalDateTime$1	IMPLEMENTED_UNVERIFIED	compiled	0	1	0	0	0	0	
 java/time/LocalTime	PARTIAL	compiled	21	49	0	0	0	0	
 java/time/LocalTime$1	VERIFIED	compiled	1	0	0	0	0	0	
@@ -2141,11 +2141,11 @@ java/util/AbstractMap$ViewCollection	PARTIAL	compiled	2	20	0	0	0	1
 java/util/AbstractQueue	PARTIAL	compiled	2	4	0	0	0	0	
 java/util/AbstractSequentialList	PARTIAL	compiled	2	5	0	0	0	1	
 java/util/AbstractSet	PARTIAL	compiled	1	3	0	0	0	0	
-java/util/ArrayDeque	PARTIAL	compiled	42	22	0	0	0	0	
+java/util/ArrayDeque	PARTIAL	compiled	43	21	0	0	0	0	
 java/util/ArrayDeque$DeqIterator	PARTIAL	compiled	3	3	0	0	0	0	
 java/util/ArrayDeque$DeqSpliterator	PARTIAL	compiled	8	1	0	0	0	0	
 java/util/ArrayDeque$DescendingIterator	PARTIAL	compiled	2	2	0	0	0	0	
-java/util/ArrayList	PARTIAL	compiled	37	31	0	0	0	0	
+java/util/ArrayList	PARTIAL	compiled	38	30	0	0	0	0	
 java/util/ArrayList$ArrayListSpliterator	PARTIAL	compiled	6	2	0	0	0	0	
 java/util/ArrayList$Itr	PARTIAL	compiled	5	1	0	0	0	0	
 java/util/ArrayList$ListItr	PARTIAL	compiled	3	4	0	0	0	0	
@@ -2157,7 +2157,7 @@ java/util/ArrayPrefixHelpers$CumulateTask	IMPLEMENTED_UNVERIFIED	compiled	0	3	0	
 java/util/ArrayPrefixHelpers$DoubleCumulateTask	IMPLEMENTED_UNVERIFIED	compiled	0	3	0	0	0	0	
 java/util/ArrayPrefixHelpers$IntCumulateTask	PARTIAL	compiled	2	1	0	0	0	0	
 java/util/ArrayPrefixHelpers$LongCumulateTask	VERIFIED	compiled	3	0	0	0	0	0	
-java/util/Arrays	PARTIAL	compiled	63	186	0	0	0	0	
+java/util/Arrays	PARTIAL	compiled	64	185	0	0	0	0	
 java/util/Arrays$ArrayItr	VERIFIED	compiled	3	0	0	0	0	0	
 java/util/Arrays$ArrayList	PARTIAL	compiled	7	6	0	0	0	0	
 java/util/Arrays$LegacyMergeSort	PARTIAL	compiled	1	1	0	0	0	0	
@@ -2182,9 +2182,9 @@ java/util/Calendar$Builder	IMPLEMENTED_UNVERIFIED	compiled	0	20	0	0	0	0
 java/util/Calendar$CalendarAccessControlContext	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
 java/util/CollSer	IMPLEMENTED_UNVERIFIED	compiled	0	4	0	0	0	0	
 java/util/Collection	PARTIAL	compiled	3	2	0	0	0	15	
-java/util/Collections	PARTIAL	compiled	34	54	0	0	0	0	
+java/util/Collections	PARTIAL	compiled	36	52	0	0	0	0	
 java/util/Collections$1	PARTIAL	compiled	3	2	0	0	0	0	
-java/util/Collections$2	IMPLEMENTED_UNVERIFIED	compiled	0	6	0	0	0	0	
+java/util/Collections$2	PARTIAL	compiled	5	1	0	0	0	0	
 java/util/Collections$3	VERIFIED	compiled	3	0	0	0	0	0	
 java/util/Collections$AsLIFOQueue	IMPLEMENTED_UNVERIFIED	compiled	0	25	0	0	0	0	
 java/util/Collections$CheckedCollection	IMPLEMENTED_UNVERIFIED	compiled	0	25	0	0	0	0	
@@ -2205,17 +2205,17 @@ java/util/Collections$CheckedSortedSet	IMPLEMENTED_UNVERIFIED	compiled	0	7	0	0	0
 java/util/Collections$CopiesList	PARTIAL	compiled	4	15	0	0	0	0	
 java/util/Collections$EmptyEnumeration	PARTIAL	compiled	3	2	0	0	0	0	
 java/util/Collections$EmptyIterator	PARTIAL	compiled	3	3	0	0	0	0	
-java/util/Collections$EmptyList	PARTIAL	compiled	2	17	0	0	0	0	
+java/util/Collections$EmptyList	PARTIAL	compiled	4	15	0	0	0	0	
 java/util/Collections$EmptyListIterator	IMPLEMENTED_UNVERIFIED	compiled	0	8	0	0	0	0	
 java/util/Collections$EmptyMap	PARTIAL	compiled	4	20	0	0	0	0	
-java/util/Collections$EmptySet	PARTIAL	compiled	3	11	0	0	0	0	
+java/util/Collections$EmptySet	PARTIAL	compiled	4	10	0	0	0	0	
 java/util/Collections$ReverseComparator	PARTIAL	compiled	4	2	0	0	0	0	
 java/util/Collections$ReverseComparator2	PARTIAL	compiled	3	3	0	0	0	0	
 java/util/Collections$SequencedSetFromMap	IMPLEMENTED_UNVERIFIED	compiled	0	11	0	0	0	0	
-java/util/Collections$SetFromMap	PARTIAL	compiled	3	20	0	0	0	0	
+java/util/Collections$SetFromMap	PARTIAL	compiled	6	17	0	0	0	0	
 java/util/Collections$SingletonList	PARTIAL	compiled	4	7	0	0	0	0	
-java/util/Collections$SingletonMap	PARTIAL	compiled	3	18	0	0	0	0	
-java/util/Collections$SingletonSet	PARTIAL	compiled	2	6	0	0	0	0	
+java/util/Collections$SingletonMap	PARTIAL	compiled	4	17	0	0	0	0	
+java/util/Collections$SingletonSet	PARTIAL	compiled	4	4	0	0	0	0	
 java/util/Collections$SynchronizedCollection	PARTIAL	compiled	11	12	0	0	0	0	
 java/util/Collections$SynchronizedList	PARTIAL	compiled	1	16	0	0	0	0	
 java/util/Collections$SynchronizedMap	PARTIAL	compiled	5	24	0	0	0	0	
@@ -2225,7 +2225,7 @@ java/util/Collections$SynchronizedRandomAccessList	PARTIAL	compiled	1	3	0	0	0	0
 java/util/Collections$SynchronizedSet	PARTIAL	compiled	2	2	0	0	0	0	
 java/util/Collections$SynchronizedSortedMap	IMPLEMENTED_UNVERIFIED	compiled	0	8	0	0	0	0	
 java/util/Collections$SynchronizedSortedSet	IMPLEMENTED_UNVERIFIED	compiled	0	8	0	0	0	0	
-java/util/Collections$UnmodifiableCollection	PARTIAL	compiled	8	13	0	0	0	0	
+java/util/Collections$UnmodifiableCollection	PARTIAL	compiled	9	12	0	0	0	0	
 java/util/Collections$UnmodifiableCollection$1	PARTIAL	compiled	3	2	0	0	0	0	
 java/util/Collections$UnmodifiableList	PARTIAL	compiled	2	14	0	0	0	0	
 java/util/Collections$UnmodifiableList$1	IMPLEMENTED_UNVERIFIED	compiled	0	11	0	0	0	0	
@@ -2245,7 +2245,7 @@ java/util/Collections$UnmodifiableSequencedSet	IMPLEMENTED_UNVERIFIED	compiled	0
 java/util/Collections$UnmodifiableSet	PARTIAL	compiled	1	2	0	0	0	0	
 java/util/Collections$UnmodifiableSortedMap	IMPLEMENTED_UNVERIFIED	compiled	0	7	0	0	0	0	
 java/util/Collections$UnmodifiableSortedSet	IMPLEMENTED_UNVERIFIED	compiled	0	7	0	0	0	0	
-java/util/ComparableTimSort	PARTIAL	compiled	4	12	0	0	0	0	
+java/util/ComparableTimSort	PARTIAL	compiled	5	11	0	0	0	0	
 java/util/Comparator	PARTIAL	compiled	13	10	0	0	0	2	
 java/util/Comparators	IMPLEMENTED_UNVERIFIED	compiled	0	1	0	0	0	0	
 java/util/Comparators$NaturalOrderComparator	PARTIAL	compiled	6	2	0	0	0	0	
@@ -2281,8 +2281,8 @@ java/util/EnumMap$ValueIterator	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0
 java/util/EnumMap$Values	IMPLEMENTED_UNVERIFIED	compiled	0	6	0	0	0	0	
 java/util/EnumSet	PARTIAL	compiled	13	7	0	0	0	3	
 java/util/EnumSet$SerializationProxy	IMPLEMENTED_UNVERIFIED	compiled	0	3	0	0	0	0	
-java/util/Enumeration	IMPLEMENTED_UNVERIFIED	compiled	0	1	0	0	0	2	
-java/util/Enumeration$1	IMPLEMENTED_UNVERIFIED	compiled	0	3	0	0	0	0	
+java/util/Enumeration	VERIFIED	compiled	1	0	0	0	0	2	
+java/util/Enumeration$1	PARTIAL	compiled	2	1	0	0	0	0	
 java/util/EventListener	ABSTRACT		0	0	0	0	0	0	
 java/util/EventListenerProxy	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
 java/util/EventObject	PARTIAL	compiled	2	1	0	0	0	0	
@@ -2321,16 +2321,16 @@ java/util/HashMap$EntrySpliterator	IMPLEMENTED_UNVERIFIED	compiled	0	6	0	0	0	0
 java/util/HashMap$HashIterator	VERIFIED	compiled	4	0	0	0	0	0	
 java/util/HashMap$HashMapSpliterator	VERIFIED	compiled	3	0	0	0	0	0	
 java/util/HashMap$KeyIterator	VERIFIED	compiled	2	0	0	0	0	0	
-java/util/HashMap$KeySet	PARTIAL	compiled	5	5	0	0	0	0	
+java/util/HashMap$KeySet	PARTIAL	compiled	6	4	0	0	0	0	
 java/util/HashMap$KeySpliterator	PARTIAL	compiled	3	3	0	0	0	0	
 java/util/HashMap$Node	PARTIAL	compiled	4	3	0	0	0	0	
-java/util/HashMap$TreeNode	PARTIAL	compiled	10	7	0	0	0	0	
+java/util/HashMap$TreeNode	PARTIAL	compiled	12	5	0	0	0	0	
 java/util/HashMap$UnsafeHolder	IMPLEMENTED_UNVERIFIED	compiled	0	3	0	0	0	0	
 java/util/HashMap$ValueIterator	VERIFIED	compiled	2	0	0	0	0	0	
-java/util/HashMap$ValueSpliterator	IMPLEMENTED_UNVERIFIED	compiled	0	6	0	0	0	0	
-java/util/HashMap$Values	PARTIAL	compiled	4	5	0	0	0	0	
+java/util/HashMap$ValueSpliterator	PARTIAL	compiled	3	3	0	0	0	0	
+java/util/HashMap$Values	PARTIAL	compiled	5	4	0	0	0	0	
 java/util/HashSet	PARTIAL	compiled	16	4	0	0	0	0	
-java/util/Hashtable	PARTIAL	compiled	20	26	0	0	0	0	
+java/util/Hashtable	PARTIAL	compiled	21	25	0	0	0	0	
 java/util/Hashtable$Entry	PARTIAL	compiled	3	5	0	0	0	0	
 java/util/Hashtable$EntrySet	PARTIAL	compiled	4	4	0	0	0	0	
 java/util/Hashtable$Enumerator	VERIFIED	compiled	6	0	0	0	0	0	
@@ -2339,15 +2339,15 @@ java/util/Hashtable$UnsafeHolder	IMPLEMENTED_UNVERIFIED	compiled	0	3	0	0	0	0
 java/util/Hashtable$ValueCollection	PARTIAL	compiled	3	2	0	0	0	0	
 java/util/HexDigits	IMPLEMENTED_UNVERIFIED	compiled	0	4	0	0	0	0	
 java/util/HexFormat	PARTIAL	compiled	20	25	0	0	0	0	
-java/util/IdentityHashMap	PARTIAL	compiled	14	22	0	0	0	0	
+java/util/IdentityHashMap	PARTIAL	compiled	17	19	0	0	0	0	
 java/util/IdentityHashMap$EntryIterator	PARTIAL	compiled	3	1	0	0	0	0	
 java/util/IdentityHashMap$EntryIterator$Entry	PARTIAL	compiled	2	6	0	0	0	0	
 java/util/IdentityHashMap$EntrySet	PARTIAL	compiled	2	8	0	0	0	0	
 java/util/IdentityHashMap$EntrySpliterator	IMPLEMENTED_UNVERIFIED	compiled	0	6	0	0	0	0	
 java/util/IdentityHashMap$IdentityHashMapIterator	PARTIAL	compiled	3	1	0	0	0	0	
 java/util/IdentityHashMap$IdentityHashMapSpliterator	IMPLEMENTED_UNVERIFIED	compiled	0	3	0	0	0	0	
-java/util/IdentityHashMap$KeyIterator	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
-java/util/IdentityHashMap$KeySet	PARTIAL	compiled	2	9	0	0	0	0	
+java/util/IdentityHashMap$KeyIterator	VERIFIED	compiled	2	0	0	0	0	0	
+java/util/IdentityHashMap$KeySet	PARTIAL	compiled	3	8	0	0	0	0	
 java/util/IdentityHashMap$KeySpliterator	IMPLEMENTED_UNVERIFIED	compiled	0	6	0	0	0	0	
 java/util/IdentityHashMap$ValueIterator	VERIFIED	compiled	2	0	0	0	0	0	
 java/util/IdentityHashMap$ValueSpliterator	IMPLEMENTED_UNVERIFIED	compiled	0	6	0	0	0	0	
@@ -2362,7 +2362,7 @@ java/util/IllegalFormatWidthException	PARTIAL	compiled	2	1	0	0	0	0
 java/util/IllformedLocaleException	IMPLEMENTED_UNVERIFIED	compiled	0	4	0	0	0	0	
 java/util/ImmutableCollections	PARTIAL	compiled	5	2	0	0	0	0	
 java/util/ImmutableCollections$AbstractImmutableCollection	PARTIAL	compiled	2	6	0	0	0	0	
-java/util/ImmutableCollections$AbstractImmutableList	PARTIAL	compiled	6	12	0	0	0	0	
+java/util/ImmutableCollections$AbstractImmutableList	PARTIAL	compiled	7	11	0	0	0	0	
 java/util/ImmutableCollections$AbstractImmutableMap	PARTIAL	compiled	1	14	0	0	0	0	
 java/util/ImmutableCollections$AbstractImmutableSet	PARTIAL	compiled	1	1	0	0	0	1	
 java/util/ImmutableCollections$Access	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
@@ -2387,7 +2387,7 @@ java/util/JapaneseImperialCalendar	IMPLEMENTED_UNVERIFIED	compiled	0	40	0	0	0	0
 java/util/JumboEnumSet	IMPLEMENTED_UNVERIFIED	compiled	0	20	0	0	0	0	
 java/util/JumboEnumSet$EnumSetIterator	IMPLEMENTED_UNVERIFIED	compiled	0	5	0	0	0	0	
 java/util/KeyValueHolder	PARTIAL	compiled	4	3	0	0	0	0	
-java/util/LinkedHashMap	PARTIAL	compiled	20	17	0	0	0	0	
+java/util/LinkedHashMap	PARTIAL	compiled	23	14	0	0	0	0	
 java/util/LinkedHashMap$Entry	VERIFIED	compiled	1	0	0	0	0	0	
 java/util/LinkedHashMap$LinkedEntryIterator	VERIFIED	compiled	3	0	0	0	0	0	
 java/util/LinkedHashMap$LinkedEntrySet	PARTIAL	compiled	8	15	0	0	0	0	
@@ -2408,29 +2408,29 @@ java/util/LinkedList$ReverseOrderLinkedListView	PARTIAL	compiled	2	61	0	0	0	0
 java/util/List	PARTIAL	compiled	12	12	0	0	0	25	
 java/util/ListIterator	ABSTRACT		0	0	0	0	0	9	
 java/util/ListResourceBundle	PARTIAL	compiled	4	1	0	0	0	1	
-java/util/Locale	PARTIAL	runtime	19	1	61	0	0	0	the runtime owns the class and lacks the method (61)
-java/util/Locale$Builder	BLOCKED		0	0	0	14	0	0	
-java/util/Locale$Cache	BLOCKED		0	0	0	4	0	0	
-java/util/Locale$Category	BLOCKED		0	0	0	5	0	0	
+java/util/Locale	PARTIAL	compiled	43	38	0	0	0	0	
+java/util/Locale$Builder	PARTIAL	compiled	6	8	0	0	0	0	
+java/util/Locale$Cache	VERIFIED	compiled	4	0	0	0	0	0	
+java/util/Locale$Category	PARTIAL	compiled	3	2	0	0	0	0	
 java/util/Locale$FilteringMode	PARTIAL	compiled	3	2	0	0	0	0	
-java/util/Locale$IsoCountryCode	BLOCKED		0	0	0	6	0	1	
-java/util/Locale$IsoCountryCode$1	BLOCKED		0	0	0	2	0	0	
-java/util/Locale$IsoCountryCode$2	BLOCKED		0	0	0	2	0	0	
-java/util/Locale$IsoCountryCode$3	BLOCKED		0	0	0	2	0	0	
+java/util/Locale$IsoCountryCode	IMPLEMENTED_UNVERIFIED	compiled	0	6	0	0	0	1	
+java/util/Locale$IsoCountryCode$1	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
+java/util/Locale$IsoCountryCode$2	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
+java/util/Locale$IsoCountryCode$3	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
 java/util/Locale$LanguageRange	PARTIAL	compiled	6	5	0	0	0	0	
-java/util/Locale$LocaleKey	BLOCKED		0	0	0	3	0	0	
-java/util/Locale$LocaleNameGetter	BLOCKED		0	0	0	4	0	0	
+java/util/Locale$LocaleKey	PARTIAL	compiled	2	1	0	0	0	0	
+java/util/Locale$LocaleNameGetter	IMPLEMENTED_UNVERIFIED	compiled	0	4	0	0	0	0	
 java/util/LocaleISOData	IMPLEMENTED_UNVERIFIED	compiled	0	3	0	0	0	0	
 java/util/LongSummaryStatistics	IMPLEMENTED_UNVERIFIED	compiled	0	11	0	0	0	0	
 java/util/Map	PARTIAL	compiled	12	13	0	0	0	14	
 java/util/Map$Entry	PARTIAL	compiled	4	6	0	0	0	5	
 java/util/MissingFormatArgumentException	PARTIAL	compiled	2	1	0	0	0	0	
 java/util/MissingFormatWidthException	PARTIAL	compiled	2	1	0	0	0	0	
-java/util/MissingResourceException	PARTIAL	compiled	2	2	0	0	0	0	
+java/util/MissingResourceException	VERIFIED	compiled	4	0	0	0	0	0	
 java/util/NavigableMap	PARTIAL	compiled	1	2	0	0	0	21	
 java/util/NavigableSet	PARTIAL	compiled	1	5	0	0	0	15	
 java/util/NoSuchElementException	PARTIAL	runtime	1	3	0	0	0	0	
-java/util/Objects	PARTIAL	compiled	12	10	0	0	0	0	
+java/util/Objects	PARTIAL	compiled	13	9	0	0	0	0	
 java/util/Observable	IMPLEMENTED_UNVERIFIED	compiled	0	10	0	0	0	0	
 java/util/Observer	ABSTRACT		0	0	0	0	0	1	
 java/util/OctalDigits	IMPLEMENTED_UNVERIFIED	compiled	0	4	0	0	0	0	
@@ -2445,35 +2445,35 @@ java/util/PrimitiveIterator$OfLong	IMPLEMENTED_UNVERIFIED	compiled	0	6	0	0	0	1
 java/util/PriorityQueue	PARTIAL	compiled	18	29	0	0	0	0	
 java/util/PriorityQueue$Itr	PARTIAL	compiled	3	1	0	0	0	0	
 java/util/PriorityQueue$PriorityQueueSpliterator	PARTIAL	compiled	5	3	0	0	0	0	
-java/util/Properties	PARTIAL	compiled	27	35	0	0	0	0	
+java/util/Properties	PARTIAL	compiled	28	34	0	0	0	0	
 java/util/Properties$EntrySet	PARTIAL	compiled	3	15	0	0	0	0	
 java/util/Properties$LineReader	VERIFIED	compiled	3	0	0	0	0	0	
 java/util/PropertyPermission	IMPLEMENTED_UNVERIFIED	compiled	0	13	0	0	0	0	
 java/util/PropertyPermissionCollection	IMPLEMENTED_UNVERIFIED	compiled	0	8	0	0	0	0	
-java/util/PropertyResourceBundle	PARTIAL	compiled	3	3	0	0	0	0	
+java/util/PropertyResourceBundle	PARTIAL	compiled	5	1	0	0	0	0	
 java/util/Queue	ABSTRACT		0	0	0	0	0	6	
 java/util/Random	PARTIAL	compiled	20	12	0	0	0	0	
 java/util/Random$RandomWrapper	IMPLEMENTED_UNVERIFIED	compiled	0	36	0	0	0	0	
 java/util/RandomAccess	ABSTRACT		0	0	0	0	0	0	
 java/util/RegularEnumSet	PARTIAL	compiled	11	6	0	0	0	0	
 java/util/RegularEnumSet$EnumSetIterator	PARTIAL	compiled	4	1	0	0	0	0	
-java/util/ResourceBundle	PARTIAL	compiled	6	33	10	0	0	2	stops the program when called (10)
-java/util/ResourceBundle$1	PARTIAL	compiled	1	6	0	0	0	0	
+java/util/ResourceBundle	PARTIAL	compiled	38	11	0	0	0	2	
+java/util/ResourceBundle$1	PARTIAL	compiled	2	5	0	0	0	0	
 java/util/ResourceBundle$2	PARTIAL	compiled	1	3	0	0	0	0	
-java/util/ResourceBundle$3	IMPLEMENTED_UNVERIFIED	compiled	0	3	0	0	0	0	
+java/util/ResourceBundle$3	VERIFIED	compiled	3	0	0	0	0	0	
 java/util/ResourceBundle$4	IMPLEMENTED_UNVERIFIED	compiled	0	3	0	0	0	0	
-java/util/ResourceBundle$BundleReference	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
-java/util/ResourceBundle$CacheKey	IMPLEMENTED_UNVERIFIED	compiled	0	17	0	0	0	0	
+java/util/ResourceBundle$BundleReference	VERIFIED	compiled	2	0	0	0	0	0	
+java/util/ResourceBundle$CacheKey	PARTIAL	compiled	14	3	0	0	0	0	
 java/util/ResourceBundle$CacheKeyReference	ABSTRACT		0	0	0	0	0	1	
-java/util/ResourceBundle$Control	IMPLEMENTED_UNVERIFIED	compiled	0	15	0	0	0	0	
-java/util/ResourceBundle$Control$1	IMPLEMENTED_UNVERIFIED	compiled	0	3	0	0	0	0	
-java/util/ResourceBundle$Control$2	IMPLEMENTED_UNVERIFIED	compiled	0	3	0	0	0	0	
-java/util/ResourceBundle$Control$CandidateListCache	IMPLEMENTED_UNVERIFIED	compiled	0	4	0	0	0	0	
-java/util/ResourceBundle$KeyElementReference	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
-java/util/ResourceBundle$NoFallbackControl	IMPLEMENTED_UNVERIFIED	compiled	0	3	0	0	0	0	
-java/util/ResourceBundle$ResourceBundleControlProviderHolder	IMPLEMENTED_UNVERIFIED	compiled	0	6	0	0	0	0	
-java/util/ResourceBundle$ResourceBundleProviderHelper	IMPLEMENTED_UNVERIFIED	compiled	0	9	0	0	0	0	
-java/util/ResourceBundle$SingleFormatControl	IMPLEMENTED_UNVERIFIED	compiled	0	3	0	0	0	0	
+java/util/ResourceBundle$Control	PARTIAL	compiled	13	2	0	0	0	0	
+java/util/ResourceBundle$Control$1	VERIFIED	compiled	3	0	0	0	0	0	
+java/util/ResourceBundle$Control$2	VERIFIED	compiled	3	0	0	0	0	0	
+java/util/ResourceBundle$Control$CandidateListCache	VERIFIED	compiled	4	0	0	0	0	0	
+java/util/ResourceBundle$KeyElementReference	PARTIAL	compiled	1	1	0	0	0	0	
+java/util/ResourceBundle$NoFallbackControl	PARTIAL	compiled	2	1	0	0	0	0	
+java/util/ResourceBundle$ResourceBundleControlProviderHolder	PARTIAL	compiled	3	3	0	0	0	0	
+java/util/ResourceBundle$ResourceBundleProviderHelper	PARTIAL	compiled	6	3	0	0	0	0	
+java/util/ResourceBundle$SingleFormatControl	PARTIAL	compiled	2	1	0	0	0	0	
 java/util/ReverseOrderDequeView	PARTIAL	compiled	5	38	0	0	0	0	
 java/util/ReverseOrderListView	PARTIAL	compiled	4	34	0	0	0	0	
 java/util/ReverseOrderListView$DescendingIterator	PARTIAL	compiled	3	1	0	0	0	0	
@@ -2519,7 +2519,7 @@ java/util/ServiceLoader$ProviderImpl	PARTIAL	compiled	4	4	0	0	0	0
 java/util/ServiceLoader$ProviderImpl$1	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
 java/util/ServiceLoader$ProviderImpl$2	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
 java/util/ServiceLoader$ProviderSpliterator	PARTIAL	compiled	3	2	0	0	0	0	
-java/util/Set	PARTIAL	compiled	7	7	0	0	0	15	
+java/util/Set	PARTIAL	compiled	8	6	0	0	0	15	
 java/util/SimpleTimeZone	PARTIAL	compiled	13	29	0	0	0	0	
 java/util/SimpleTimeZone$Cache	VERIFIED	compiled	1	0	0	0	0	0	
 java/util/SortedMap	IMPLEMENTED_UNVERIFIED	compiled	0	4	0	0	0	9	
@@ -2596,25 +2596,25 @@ java/util/TreeMap$TreeMapSpliterator	VERIFIED	compiled	3	0	0	0	0	0
 java/util/TreeMap$ValueIterator	VERIFIED	compiled	2	0	0	0	0	0	
 java/util/TreeMap$ValueSpliterator	IMPLEMENTED_UNVERIFIED	compiled	0	6	0	0	0	0	
 java/util/TreeMap$Values	PARTIAL	compiled	4	3	0	0	0	0	
-java/util/TreeSet	PARTIAL	compiled	10	27	0	0	0	0	
+java/util/TreeSet	PARTIAL	compiled	12	25	0	0	0	0	
 java/util/Tripwire	MISSING	runtime	0	0	4	0	0	0	the runtime owns the class and lacks the method (3); stops the program when called (1)
 java/util/UUID	PARTIAL	compiled	16	4	0	0	0	0	
 java/util/UUID$Holder	PARTIAL	compiled	1	1	0	0	0	0	
 java/util/UnknownFormatConversionException	PARTIAL	compiled	2	1	0	0	0	0	
 java/util/UnknownFormatFlagsException	IMPLEMENTED_UNVERIFIED	compiled	0	3	0	0	0	0	
-java/util/Vector	PARTIAL	compiled	14	55	0	0	0	0	
+java/util/Vector	PARTIAL	compiled	20	49	0	0	0	0	
 java/util/Vector$1	VERIFIED	compiled	3	0	0	0	0	0	
 java/util/Vector$Itr	PARTIAL	compiled	4	2	0	0	0	0	
 java/util/Vector$ListItr	IMPLEMENTED_UNVERIFIED	compiled	0	7	0	0	0	0	
 java/util/Vector$VectorSpliterator	IMPLEMENTED_UNVERIFIED	compiled	0	7	0	0	0	0	
-java/util/WeakHashMap	PARTIAL	compiled	18	15	0	0	0	0	
-java/util/WeakHashMap$Entry	PARTIAL	compiled	1	6	0	0	0	0	
+java/util/WeakHashMap	PARTIAL	compiled	22	11	0	0	0	0	
+java/util/WeakHashMap$Entry	PARTIAL	compiled	2	5	0	0	0	0	
 java/util/WeakHashMap$EntryIterator	IMPLEMENTED_UNVERIFIED	compiled	0	3	0	0	0	0	
 java/util/WeakHashMap$EntrySet	IMPLEMENTED_UNVERIFIED	compiled	0	10	0	0	0	0	
 java/util/WeakHashMap$EntrySpliterator	IMPLEMENTED_UNVERIFIED	compiled	0	6	0	0	0	0	
-java/util/WeakHashMap$HashIterator	IMPLEMENTED_UNVERIFIED	compiled	0	4	0	0	0	0	
-java/util/WeakHashMap$KeyIterator	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
-java/util/WeakHashMap$KeySet	IMPLEMENTED_UNVERIFIED	compiled	0	7	0	0	0	0	
+java/util/WeakHashMap$HashIterator	PARTIAL	compiled	3	1	0	0	0	0	
+java/util/WeakHashMap$KeyIterator	VERIFIED	compiled	2	0	0	0	0	0	
+java/util/WeakHashMap$KeySet	PARTIAL	compiled	2	5	0	0	0	0	
 java/util/WeakHashMap$KeySpliterator	IMPLEMENTED_UNVERIFIED	compiled	0	6	0	0	0	0	
 java/util/WeakHashMap$ValueIterator	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
 java/util/WeakHashMap$ValueSpliterator	IMPLEMENTED_UNVERIFIED	compiled	0	6	0	0	0	0	
@@ -2669,10 +2669,10 @@ java/util/concurrent/CompletableFuture$UniWhenComplete	VERIFIED	compiled	2	0	0	0
 java/util/concurrent/CompletionException	PARTIAL	compiled	2	2	0	0	0	0	
 java/util/concurrent/CompletionService	ABSTRACT		0	0	0	0	0	5	
 java/util/concurrent/CompletionStage	IMPLEMENTED_UNVERIFIED	compiled	0	14	0	0	0	38	
-java/util/concurrent/ConcurrentHashMap	PARTIAL	compiled	53	42	0	0	0	0	
+java/util/concurrent/ConcurrentHashMap	PARTIAL	compiled	56	39	0	0	0	0	
 java/util/concurrent/ConcurrentHashMap$BaseIterator	PARTIAL	compiled	3	1	0	0	0	0	
 java/util/concurrent/ConcurrentHashMap$BulkTask	PARTIAL	compiled	2	2	0	0	0	0	
-java/util/concurrent/ConcurrentHashMap$CollectionView	PARTIAL	compiled	3	8	0	0	0	3	
+java/util/concurrent/ConcurrentHashMap$CollectionView	PARTIAL	compiled	4	7	0	0	0	3	
 java/util/concurrent/ConcurrentHashMap$CounterCell	VERIFIED	compiled	1	0	0	0	0	0	
 java/util/concurrent/ConcurrentHashMap$EntryIterator	VERIFIED	compiled	3	0	0	0	0	0	
 java/util/concurrent/ConcurrentHashMap$EntrySetView	PARTIAL	compiled	2	10	0	0	0	0	
@@ -2687,7 +2687,7 @@ java/util/concurrent/ConcurrentHashMap$ForEachTransformedValueTask	IMPLEMENTED_U
 java/util/concurrent/ConcurrentHashMap$ForEachValueTask	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
 java/util/concurrent/ConcurrentHashMap$ForwardingNode	PARTIAL	compiled	1	1	0	0	0	0	
 java/util/concurrent/ConcurrentHashMap$KeyIterator	PARTIAL	compiled	2	1	0	0	0	0	
-java/util/concurrent/ConcurrentHashMap$KeySetView	PARTIAL	compiled	6	7	0	0	0	0	
+java/util/concurrent/ConcurrentHashMap$KeySetView	PARTIAL	compiled	8	5	0	0	0	0	
 java/util/concurrent/ConcurrentHashMap$KeySpliterator	PARTIAL	compiled	3	4	0	0	0	0	
 java/util/concurrent/ConcurrentHashMap$MapEntry	PARTIAL	compiled	4	3	0	0	0	0	
 java/util/concurrent/ConcurrentHashMap$MapReduceEntriesTask	IMPLEMENTED_UNVERIFIED	compiled	0	3	0	0	0	0	
@@ -2718,7 +2718,7 @@ java/util/concurrent/ConcurrentHashMap$SearchValuesTask	IMPLEMENTED_UNVERIFIED	c
 java/util/concurrent/ConcurrentHashMap$Segment	IMPLEMENTED_UNVERIFIED	compiled	0	1	0	0	0	0	
 java/util/concurrent/ConcurrentHashMap$TableStack	IMPLEMENTED_UNVERIFIED	compiled	0	1	0	0	0	0	
 java/util/concurrent/ConcurrentHashMap$Traverser	PARTIAL	compiled	2	2	0	0	0	0	
-java/util/concurrent/ConcurrentHashMap$TreeBin	PARTIAL	compiled	11	3	0	0	0	0	
+java/util/concurrent/ConcurrentHashMap$TreeBin	PARTIAL	compiled	12	2	0	0	0	0	
 java/util/concurrent/ConcurrentHashMap$TreeNode	PARTIAL	compiled	2	1	0	0	0	0	
 java/util/concurrent/ConcurrentHashMap$ValueIterator	PARTIAL	compiled	2	1	0	0	0	0	
 java/util/concurrent/ConcurrentHashMap$ValueSpliterator	IMPLEMENTED_UNVERIFIED	compiled	0	7	0	0	0	0	
@@ -2779,7 +2779,7 @@ java/util/concurrent/Executor	ABSTRACT		0	0	0	0	0	1
 java/util/concurrent/ExecutorCompletionService	IMPLEMENTED_UNVERIFIED	compiled	0	9	0	0	0	0	
 java/util/concurrent/ExecutorCompletionService$QueueingFuture	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
 java/util/concurrent/ExecutorService	IMPLEMENTED_UNVERIFIED	compiled	0	1	0	0	0	12	
-java/util/concurrent/Executors	PARTIAL	compiled	2	23	0	0	0	0	
+java/util/concurrent/Executors	PARTIAL	compiled	6	19	0	0	0	0	
 java/util/concurrent/Executors$1	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
 java/util/concurrent/Executors$2	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
 java/util/concurrent/Executors$AutoShutdownDelegatedExecutorService	IMPLEMENTED_UNVERIFIED	compiled	0	5	0	0	0	0	
@@ -2837,7 +2837,7 @@ java/util/concurrent/LinkedBlockingQueue	IMPLEMENTED_UNVERIFIED	compiled	0	41	0	
 java/util/concurrent/LinkedBlockingQueue$Itr	IMPLEMENTED_UNVERIFIED	compiled	0	5	0	0	0	0	
 java/util/concurrent/LinkedBlockingQueue$LBQSpliterator	IMPLEMENTED_UNVERIFIED	compiled	0	6	0	0	0	0	
 java/util/concurrent/LinkedBlockingQueue$Node	IMPLEMENTED_UNVERIFIED	compiled	0	1	0	0	0	0	
-java/util/concurrent/LinkedTransferQueue	IMPLEMENTED_UNVERIFIED	compiled	0	51	0	0	0	0	
+java/util/concurrent/LinkedTransferQueue	PARTIAL	compiled	2	49	0	0	0	0	
 java/util/concurrent/LinkedTransferQueue$DualNode	IMPLEMENTED_UNVERIFIED	compiled	0	10	0	0	0	0	
 java/util/concurrent/LinkedTransferQueue$Itr	IMPLEMENTED_UNVERIFIED	compiled	0	6	0	0	0	0	
 java/util/concurrent/LinkedTransferQueue$LTQSpliterator	IMPLEMENTED_UNVERIFIED	compiled	0	8	0	0	0	0	
@@ -2871,26 +2871,26 @@ java/util/concurrent/StructuredTaskScope$Subtask$State	IMPLEMENTED_UNVERIFIED	co
 java/util/concurrent/StructuredTaskScope$SubtaskImpl	IMPLEMENTED_UNVERIFIED	compiled	0	8	0	0	0	0	
 java/util/concurrent/StructuredTaskScope$SubtaskImpl$AltResult	IMPLEMENTED_UNVERIFIED	compiled	0	7	0	0	0	0	
 java/util/concurrent/SubmissionPublisher	PARTIAL	compiled	8	17	0	0	0	0	
-java/util/concurrent/SubmissionPublisher$BufferedSubscription	PARTIAL	compiled	19	14	0	0	0	0	
+java/util/concurrent/SubmissionPublisher$BufferedSubscription	PARTIAL	compiled	20	13	0	0	0	0	
 java/util/concurrent/SubmissionPublisher$ConsumerSubscriber	IMPLEMENTED_UNVERIFIED	compiled	0	6	0	0	0	0	
 java/util/concurrent/SubmissionPublisher$ConsumerTask	PARTIAL	compiled	2	5	0	0	0	0	
 java/util/concurrent/SubmissionPublisher$ThreadPerTaskExecutor	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
-java/util/concurrent/SynchronousQueue	IMPLEMENTED_UNVERIFIED	compiled	0	28	0	0	0	0	
+java/util/concurrent/SynchronousQueue	PARTIAL	compiled	2	26	0	0	0	0	
 java/util/concurrent/SynchronousQueue$FifoWaitQueue	IMPLEMENTED_UNVERIFIED	compiled	0	1	0	0	0	0	
 java/util/concurrent/SynchronousQueue$LifoWaitQueue	IMPLEMENTED_UNVERIFIED	compiled	0	1	0	0	0	0	
-java/util/concurrent/SynchronousQueue$Transferer	IMPLEMENTED_UNVERIFIED	compiled	0	3	0	0	0	0	
+java/util/concurrent/SynchronousQueue$Transferer	PARTIAL	compiled	1	2	0	0	0	0	
 java/util/concurrent/SynchronousQueue$WaitQueue	IMPLEMENTED_UNVERIFIED	compiled	0	1	0	0	0	0	
 java/util/concurrent/ThreadFactory	ABSTRACT		0	0	0	0	0	1	
 java/util/concurrent/ThreadLocalRandom	PARTIAL	substituted	7	2	31	0	0	0	not in our version of the class (31)
 java/util/concurrent/ThreadLocalRandom$Access	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
 java/util/concurrent/ThreadLocalRandom$Access$1	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
 java/util/concurrent/ThreadLocalRandom$ThreadLocalRandomProxy	IMPLEMENTED_UNVERIFIED	compiled	0	5	0	0	0	0	
-java/util/concurrent/ThreadPerTaskExecutor	IMPLEMENTED_UNVERIFIED	compiled	0	33	0	0	0	0	
-java/util/concurrent/ThreadPerTaskExecutor$AnyResultHolder	IMPLEMENTED_UNVERIFIED	compiled	0	7	0	0	0	0	
-java/util/concurrent/ThreadPerTaskExecutor$TaskRunner	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
-java/util/concurrent/ThreadPerTaskExecutor$ThreadBoundFuture	IMPLEMENTED_UNVERIFIED	compiled	0	3	0	0	0	0	
-java/util/concurrent/ThreadPoolExecutor	IMPLEMENTED_UNVERIFIED	compiled	0	64	0	0	0	0	
-java/util/concurrent/ThreadPoolExecutor$AbortPolicy	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
+java/util/concurrent/ThreadPerTaskExecutor	PARTIAL	compiled	23	10	0	0	0	0	
+java/util/concurrent/ThreadPerTaskExecutor$AnyResultHolder	PARTIAL	compiled	5	2	0	0	0	0	
+java/util/concurrent/ThreadPerTaskExecutor$TaskRunner	VERIFIED	compiled	2	0	0	0	0	0	
+java/util/concurrent/ThreadPerTaskExecutor$ThreadBoundFuture	VERIFIED	compiled	3	0	0	0	0	0	
+java/util/concurrent/ThreadPoolExecutor	PARTIAL	compiled	4	60	0	0	0	0	
+java/util/concurrent/ThreadPoolExecutor$AbortPolicy	PARTIAL	compiled	1	1	0	0	0	0	
 java/util/concurrent/ThreadPoolExecutor$CallerRunsPolicy	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
 java/util/concurrent/ThreadPoolExecutor$DiscardOldestPolicy	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
 java/util/concurrent/ThreadPoolExecutor$DiscardPolicy	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
@@ -2929,7 +2929,7 @@ java/util/concurrent/atomic/LongAccumulator	PARTIAL	compiled	4	8	0	0	0	0
 java/util/concurrent/atomic/LongAccumulator$SerializationProxy	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
 java/util/concurrent/atomic/LongAdder	PARTIAL	compiled	5	9	0	0	0	0	
 java/util/concurrent/atomic/LongAdder$SerializationProxy	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
-java/util/concurrent/atomic/Striped64	PARTIAL	compiled	8	2	0	0	0	0	
+java/util/concurrent/atomic/Striped64	PARTIAL	compiled	9	1	0	0	0	0	
 java/util/concurrent/atomic/Striped64$1	VERIFIED	compiled	3	0	0	0	0	0	
 java/util/concurrent/atomic/Striped64$Cell	PARTIAL	compiled	3	3	0	0	0	0	
 java/util/concurrent/locks/AbstractOwnableSynchronizer	VERIFIED	compiled	3	0	0	0	0	0	
@@ -2939,7 +2939,7 @@ java/util/concurrent/locks/AbstractQueuedLongSynchronizer$ConditionObject	IMPLEM
 java/util/concurrent/locks/AbstractQueuedLongSynchronizer$ExclusiveNode	IMPLEMENTED_UNVERIFIED	compiled	0	1	0	0	0	0	
 java/util/concurrent/locks/AbstractQueuedLongSynchronizer$Node	IMPLEMENTED_UNVERIFIED	compiled	0	8	0	0	0	0	
 java/util/concurrent/locks/AbstractQueuedLongSynchronizer$SharedNode	IMPLEMENTED_UNVERIFIED	compiled	0	1	0	0	0	0	
-java/util/concurrent/locks/AbstractQueuedSynchronizer	PARTIAL	compiled	22	22	0	0	0	0	
+java/util/concurrent/locks/AbstractQueuedSynchronizer	PARTIAL	compiled	23	21	0	0	0	0	
 java/util/concurrent/locks/AbstractQueuedSynchronizer$ConditionNode	VERIFIED	compiled	3	0	0	0	0	0	
 java/util/concurrent/locks/AbstractQueuedSynchronizer$ConditionObject	PARTIAL	compiled	11	6	0	0	0	0	
 java/util/concurrent/locks/AbstractQueuedSynchronizer$ExclusiveNode	VERIFIED	compiled	1	0	0	0	0	0	
@@ -2947,21 +2947,21 @@ java/util/concurrent/locks/AbstractQueuedSynchronizer$Node	PARTIAL	compiled	6	2	
 java/util/concurrent/locks/AbstractQueuedSynchronizer$SharedNode	VERIFIED	compiled	1	0	0	0	0	0	
 java/util/concurrent/locks/Condition	ABSTRACT		0	0	0	0	0	7	
 java/util/concurrent/locks/Lock	ABSTRACT		0	0	0	0	0	6	
-java/util/concurrent/locks/LockSupport	PARTIAL	compiled	7	6	0	0	0	0	
+java/util/concurrent/locks/LockSupport	PARTIAL	compiled	9	4	0	0	0	0	
 java/util/concurrent/locks/ReadWriteLock	ABSTRACT		0	0	0	0	0	2	
 java/util/concurrent/locks/ReentrantLock	PARTIAL	compiled	11	10	0	0	0	0	
 java/util/concurrent/locks/ReentrantLock$FairSync	PARTIAL	compiled	2	1	0	0	0	0	
 java/util/concurrent/locks/ReentrantLock$NonfairSync	VERIFIED	compiled	3	0	0	0	0	0	
 java/util/concurrent/locks/ReentrantLock$Sync	PARTIAL	compiled	10	2	0	0	0	1	
-java/util/concurrent/locks/ReentrantReadWriteLock	PARTIAL	compiled	3	20	0	0	0	0	
+java/util/concurrent/locks/ReentrantReadWriteLock	PARTIAL	compiled	6	17	0	0	0	0	
 java/util/concurrent/locks/ReentrantReadWriteLock$FairSync	VERIFIED	compiled	3	0	0	0	0	0	
-java/util/concurrent/locks/ReentrantReadWriteLock$NonfairSync	IMPLEMENTED_UNVERIFIED	compiled	0	3	0	0	0	0	
+java/util/concurrent/locks/ReentrantReadWriteLock$NonfairSync	PARTIAL	compiled	2	1	0	0	0	0	
 java/util/concurrent/locks/ReentrantReadWriteLock$ReadLock	PARTIAL	compiled	3	5	0	0	0	0	
-java/util/concurrent/locks/ReentrantReadWriteLock$Sync	PARTIAL	compiled	8	12	0	0	0	2	
-java/util/concurrent/locks/ReentrantReadWriteLock$Sync$HoldCounter	IMPLEMENTED_UNVERIFIED	compiled	0	1	0	0	0	0	
-java/util/concurrent/locks/ReentrantReadWriteLock$Sync$ThreadLocalHoldCounter	PARTIAL	compiled	1	2	0	0	0	0	
+java/util/concurrent/locks/ReentrantReadWriteLock$Sync	PARTIAL	compiled	11	9	0	0	0	2	
+java/util/concurrent/locks/ReentrantReadWriteLock$Sync$HoldCounter	VERIFIED	compiled	1	0	0	0	0	0	
+java/util/concurrent/locks/ReentrantReadWriteLock$Sync$ThreadLocalHoldCounter	VERIFIED	compiled	3	0	0	0	0	0	
 java/util/concurrent/locks/ReentrantReadWriteLock$WriteLock	PARTIAL	compiled	3	7	0	0	0	0	
-java/util/concurrent/locks/StampedLock	PARTIAL	compiled	17	35	0	0	0	0	
+java/util/concurrent/locks/StampedLock	PARTIAL	compiled	19	33	0	0	0	0	
 java/util/concurrent/locks/StampedLock$Node	IMPLEMENTED_UNVERIFIED	compiled	0	8	0	0	0	0	
 java/util/concurrent/locks/StampedLock$ReadLockView	IMPLEMENTED_UNVERIFIED	compiled	0	7	0	0	0	0	
 java/util/concurrent/locks/StampedLock$ReadWriteLockView	IMPLEMENTED_UNVERIFIED	compiled	0	3	0	0	0	0	
@@ -3011,20 +3011,20 @@ java/util/function/ToIntFunction	ABSTRACT		0	0	0	0	0	1
 java/util/function/ToLongBiFunction	ABSTRACT		0	0	0	0	0	1	
 java/util/function/ToLongFunction	ABSTRACT		0	0	0	0	0	1	
 java/util/function/UnaryOperator	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
-java/util/jar/Attributes	IMPLEMENTED_UNVERIFIED	compiled	0	25	0	0	0	0	
-java/util/jar/Attributes$Name	IMPLEMENTED_UNVERIFIED	compiled	0	8	0	0	0	0	
-java/util/jar/JarEntry	IMPLEMENTED_UNVERIFIED	compiled	0	7	0	0	0	0	
+java/util/jar/Attributes	PARTIAL	compiled	14	11	0	0	0	0	
+java/util/jar/Attributes$Name	VERIFIED	compiled	8	0	0	0	0	0	
+java/util/jar/JarEntry	PARTIAL	compiled	3	4	0	0	0	0	
 java/util/jar/JarException	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
-java/util/jar/JarFile	IMPLEMENTED_UNVERIFIED	compiled	0	36	0	0	0	0	
-java/util/jar/JarFile$JarFileEntry	IMPLEMENTED_UNVERIFIED	compiled	0	9	0	0	0	0	
+java/util/jar/JarFile	PARTIAL	compiled	17	19	0	0	0	0	
+java/util/jar/JarFile$JarFileEntry	PARTIAL	compiled	1	8	0	0	0	0	
 java/util/jar/JarFile$ThreadTrackHolder	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
 java/util/jar/JarInputStream	IMPLEMENTED_UNVERIFIED	compiled	0	8	0	0	0	0	
-java/util/jar/JarOutputStream	IMPLEMENTED_UNVERIFIED	compiled	0	6	0	0	0	0	
+java/util/jar/JarOutputStream	PARTIAL	compiled	3	3	0	0	0	0	
 java/util/jar/JarVerifier	IMPLEMENTED_UNVERIFIED	compiled	0	12	0	0	0	0	
 java/util/jar/JarVerifier$VerifierStream	IMPLEMENTED_UNVERIFIED	compiled	0	6	0	0	0	0	
-java/util/jar/JavaUtilJarAccessImpl	IMPLEMENTED_UNVERIFIED	compiled	0	6	0	0	0	0	
-java/util/jar/Manifest	IMPLEMENTED_UNVERIFIED	compiled	0	22	0	0	0	0	
-java/util/jar/Manifest$FastInputStream	IMPLEMENTED_UNVERIFIED	compiled	0	11	0	0	0	0	
+java/util/jar/JavaUtilJarAccessImpl	PARTIAL	compiled	3	3	0	0	0	0	
+java/util/jar/Manifest	PARTIAL	compiled	12	10	0	0	0	0	
+java/util/jar/Manifest$FastInputStream	PARTIAL	compiled	6	5	0	0	0	0	
 java/util/random/RandomGenerator	PARTIAL	compiled	5	29	0	0	0	1	
 java/util/random/RandomGenerator$ArbitrarilyJumpableGenerator	IMPLEMENTED_UNVERIFIED	compiled	0	9	0	0	0	3	
 java/util/random/RandomGenerator$JumpableGenerator	IMPLEMENTED_UNVERIFIED	compiled	0	6	0	0	0	3	
@@ -3109,9 +3109,9 @@ java/util/spi/ResourceBundleProvider	ABSTRACT		0	0	0	0	0	1
 java/util/spi/TimeZoneNameProvider	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	1	
 java/util/spi/ToolProvider	IMPLEMENTED_UNVERIFIED	compiled	0	5	0	0	0	2	
 java/util/stream/AbstractPipeline	PARTIAL	compiled	23	8	0	0	0	8	
-java/util/stream/AbstractShortCircuitTask	IMPLEMENTED_UNVERIFIED	compiled	0	10	0	0	0	1	
+java/util/stream/AbstractShortCircuitTask	VERIFIED	compiled	10	0	0	0	0	1	
 java/util/stream/AbstractSpinedBuffer	PARTIAL	compiled	3	2	0	0	0	1	
-java/util/stream/AbstractTask	PARTIAL	compiled	12	4	0	0	0	2	
+java/util/stream/AbstractTask	PARTIAL	compiled	15	1	0	0	0	2	
 java/util/stream/BaseStream	ABSTRACT		0	0	0	0	0	8	
 java/util/stream/Collector	VERIFIED	compiled	2	0	0	0	0	5	
 java/util/stream/Collector$Characteristics	PARTIAL	compiled	3	2	0	0	0	0	
@@ -3152,13 +3152,13 @@ java/util/stream/DoubleStream$2	IMPLEMENTED_UNVERIFIED	compiled	0	5	0	0	0	0
 java/util/stream/DoubleStream$Builder	IMPLEMENTED_UNVERIFIED	compiled	0	1	0	0	0	2	
 java/util/stream/DoubleStream$DoubleMapMultiConsumer	ABSTRACT		0	0	0	0	0	1	
 java/util/stream/FindOps	PARTIAL	compiled	1	4	0	0	0	0	
-java/util/stream/FindOps$FindOp	PARTIAL	compiled	3	2	0	0	0	0	
+java/util/stream/FindOps$FindOp	PARTIAL	compiled	4	1	0	0	0	0	
 java/util/stream/FindOps$FindSink	VERIFIED	compiled	3	0	0	0	0	0	
 java/util/stream/FindOps$FindSink$OfDouble	IMPLEMENTED_UNVERIFIED	compiled	0	7	0	0	0	0	
 java/util/stream/FindOps$FindSink$OfInt	IMPLEMENTED_UNVERIFIED	compiled	0	7	0	0	0	0	
 java/util/stream/FindOps$FindSink$OfLong	IMPLEMENTED_UNVERIFIED	compiled	0	7	0	0	0	0	
-java/util/stream/FindOps$FindSink$OfRef	PARTIAL	compiled	4	1	0	0	0	0	
-java/util/stream/FindOps$FindTask	IMPLEMENTED_UNVERIFIED	compiled	0	8	0	0	0	0	
+java/util/stream/FindOps$FindSink$OfRef	VERIFIED	compiled	5	0	0	0	0	0	
+java/util/stream/FindOps$FindTask	VERIFIED	compiled	8	0	0	0	0	0	
 java/util/stream/ForEachOps	PARTIAL	compiled	1	4	0	0	0	0	
 java/util/stream/ForEachOps$ForEachOp	PARTIAL	compiled	4	4	0	0	0	0	
 java/util/stream/ForEachOps$ForEachOp$OfDouble	IMPLEMENTED_UNVERIFIED	compiled	0	6	0	0	0	0	
@@ -3189,7 +3189,7 @@ java/util/stream/IntPipeline$7$1	IMPLEMENTED_UNVERIFIED	compiled	0	5	0	0	0	0
 java/util/stream/IntPipeline$8	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
 java/util/stream/IntPipeline$8$1	IMPLEMENTED_UNVERIFIED	compiled	0	3	0	0	0	0	
 java/util/stream/IntPipeline$9	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
-java/util/stream/IntPipeline$Head	PARTIAL	compiled	3	9	0	0	0	0	
+java/util/stream/IntPipeline$Head	PARTIAL	compiled	4	8	0	0	0	0	
 java/util/stream/IntPipeline$StatefulOp	PARTIAL	compiled	3	6	0	0	0	1	
 java/util/stream/IntPipeline$StatelessOp	PARTIAL	compiled	3	6	0	0	0	0	
 java/util/stream/IntStream	PARTIAL	compiled	5	14	0	0	0	35	
@@ -3234,7 +3234,7 @@ java/util/stream/MatchOps$BooleanTerminalSink	VERIFIED	compiled	3	0	0	0	0	0
 java/util/stream/MatchOps$MatchKind	PARTIAL	compiled	3	2	0	0	0	0	
 java/util/stream/MatchOps$MatchOp	PARTIAL	compiled	4	3	0	0	0	0	
 java/util/stream/MatchOps$MatchTask	IMPLEMENTED_UNVERIFIED	compiled	0	8	0	0	0	0	
-java/util/stream/Node	PARTIAL	compiled	1	4	0	0	0	5	
+java/util/stream/Node	PARTIAL	compiled	4	1	0	0	0	5	
 java/util/stream/Node$Builder	ABSTRACT		0	0	0	0	0	1	
 java/util/stream/Node$Builder$OfDouble	IMPLEMENTED_UNVERIFIED	compiled	0	1	0	0	0	1	
 java/util/stream/Node$Builder$OfInt	IMPLEMENTED_UNVERIFIED	compiled	0	1	0	0	0	1	
@@ -3243,17 +3243,17 @@ java/util/stream/Node$OfDouble	IMPLEMENTED_UNVERIFIED	compiled	0	10	0	0	0	0
 java/util/stream/Node$OfInt	IMPLEMENTED_UNVERIFIED	compiled	0	10	0	0	0	0	
 java/util/stream/Node$OfLong	IMPLEMENTED_UNVERIFIED	compiled	0	10	0	0	0	0	
 java/util/stream/Node$OfPrimitive	IMPLEMENTED_UNVERIFIED	compiled	0	5	0	0	0	6	
-java/util/stream/Nodes	PARTIAL	compiled	12	15	0	0	0	0	
-java/util/stream/Nodes$1	IMPLEMENTED_UNVERIFIED	compiled	0	1	0	0	0	0	
-java/util/stream/Nodes$AbstractConcNode	IMPLEMENTED_UNVERIFIED	compiled	0	4	0	0	0	0	
-java/util/stream/Nodes$ArrayNode	PARTIAL	compiled	3	5	0	0	0	0	
+java/util/stream/Nodes	PARTIAL	compiled	16	11	0	0	0	0	
+java/util/stream/Nodes$1	VERIFIED	compiled	1	0	0	0	0	0	
+java/util/stream/Nodes$AbstractConcNode	VERIFIED	compiled	4	0	0	0	0	0	
+java/util/stream/Nodes$ArrayNode	PARTIAL	compiled	5	3	0	0	0	0	
 java/util/stream/Nodes$CollectionNode	IMPLEMENTED_UNVERIFIED	compiled	0	7	0	0	0	0	
 java/util/stream/Nodes$CollectorTask	IMPLEMENTED_UNVERIFIED	compiled	0	7	0	0	0	0	
 java/util/stream/Nodes$CollectorTask$OfDouble	IMPLEMENTED_UNVERIFIED	compiled	0	5	0	0	0	0	
 java/util/stream/Nodes$CollectorTask$OfInt	IMPLEMENTED_UNVERIFIED	compiled	0	5	0	0	0	0	
 java/util/stream/Nodes$CollectorTask$OfLong	IMPLEMENTED_UNVERIFIED	compiled	0	5	0	0	0	0	
 java/util/stream/Nodes$CollectorTask$OfRef	IMPLEMENTED_UNVERIFIED	compiled	0	5	0	0	0	0	
-java/util/stream/Nodes$ConcNode	IMPLEMENTED_UNVERIFIED	compiled	0	7	0	0	0	0	
+java/util/stream/Nodes$ConcNode	PARTIAL	compiled	3	4	0	0	0	0	
 java/util/stream/Nodes$ConcNode$OfDouble	IMPLEMENTED_UNVERIFIED	compiled	0	4	0	0	0	0	
 java/util/stream/Nodes$ConcNode$OfInt	IMPLEMENTED_UNVERIFIED	compiled	0	4	0	0	0	0	
 java/util/stream/Nodes$ConcNode$OfLong	IMPLEMENTED_UNVERIFIED	compiled	0	4	0	0	0	0	
@@ -3261,21 +3261,21 @@ java/util/stream/Nodes$ConcNode$OfPrimitive	IMPLEMENTED_UNVERIFIED	compiled	0	6	
 java/util/stream/Nodes$DoubleArrayNode	PARTIAL	compiled	3	10	0	0	0	0	
 java/util/stream/Nodes$DoubleFixedNodeBuilder	PARTIAL	compiled	7	1	0	0	0	0	
 java/util/stream/Nodes$DoubleSpinedNodeBuilder	IMPLEMENTED_UNVERIFIED	compiled	0	16	0	0	0	0	
-java/util/stream/Nodes$EmptyNode	IMPLEMENTED_UNVERIFIED	compiled	0	5	0	0	0	0	
-java/util/stream/Nodes$EmptyNode$OfDouble	IMPLEMENTED_UNVERIFIED	compiled	0	6	0	0	0	0	
-java/util/stream/Nodes$EmptyNode$OfInt	IMPLEMENTED_UNVERIFIED	compiled	0	6	0	0	0	0	
-java/util/stream/Nodes$EmptyNode$OfLong	IMPLEMENTED_UNVERIFIED	compiled	0	6	0	0	0	0	
-java/util/stream/Nodes$EmptyNode$OfRef	IMPLEMENTED_UNVERIFIED	compiled	0	4	0	0	0	0	
+java/util/stream/Nodes$EmptyNode	PARTIAL	compiled	1	4	0	0	0	0	
+java/util/stream/Nodes$EmptyNode$OfDouble	PARTIAL	compiled	1	5	0	0	0	0	
+java/util/stream/Nodes$EmptyNode$OfInt	PARTIAL	compiled	1	5	0	0	0	0	
+java/util/stream/Nodes$EmptyNode$OfLong	PARTIAL	compiled	1	5	0	0	0	0	
+java/util/stream/Nodes$EmptyNode$OfRef	PARTIAL	compiled	1	3	0	0	0	0	
 java/util/stream/Nodes$FixedNodeBuilder	PARTIAL	compiled	6	1	0	0	0	0	
 java/util/stream/Nodes$IntArrayNode	PARTIAL	compiled	3	10	0	0	0	0	
 java/util/stream/Nodes$IntFixedNodeBuilder	PARTIAL	compiled	7	1	0	0	0	0	
 java/util/stream/Nodes$IntSpinedNodeBuilder	PARTIAL	compiled	11	5	0	0	0	0	
-java/util/stream/Nodes$InternalNodeSpliterator	IMPLEMENTED_UNVERIFIED	compiled	0	7	0	0	0	0	
+java/util/stream/Nodes$InternalNodeSpliterator	VERIFIED	compiled	7	0	0	0	0	0	
 java/util/stream/Nodes$InternalNodeSpliterator$OfDouble	IMPLEMENTED_UNVERIFIED	compiled	0	4	0	0	0	0	
 java/util/stream/Nodes$InternalNodeSpliterator$OfInt	IMPLEMENTED_UNVERIFIED	compiled	0	4	0	0	0	0	
 java/util/stream/Nodes$InternalNodeSpliterator$OfLong	IMPLEMENTED_UNVERIFIED	compiled	0	4	0	0	0	0	
 java/util/stream/Nodes$InternalNodeSpliterator$OfPrimitive	IMPLEMENTED_UNVERIFIED	compiled	0	4	0	0	0	0	
-java/util/stream/Nodes$InternalNodeSpliterator$OfRef	IMPLEMENTED_UNVERIFIED	compiled	0	3	0	0	0	0	
+java/util/stream/Nodes$InternalNodeSpliterator$OfRef	PARTIAL	compiled	2	1	0	0	0	0	
 java/util/stream/Nodes$LongArrayNode	PARTIAL	compiled	3	10	0	0	0	0	
 java/util/stream/Nodes$LongFixedNodeBuilder	PARTIAL	compiled	7	1	0	0	0	0	
 java/util/stream/Nodes$LongSpinedNodeBuilder	IMPLEMENTED_UNVERIFIED	compiled	0	16	0	0	0	0	
@@ -3284,7 +3284,7 @@ java/util/stream/Nodes$SizedCollectorTask$OfDouble	IMPLEMENTED_UNVERIFIED	compil
 java/util/stream/Nodes$SizedCollectorTask$OfInt	IMPLEMENTED_UNVERIFIED	compiled	0	5	0	0	0	0	
 java/util/stream/Nodes$SizedCollectorTask$OfLong	IMPLEMENTED_UNVERIFIED	compiled	0	5	0	0	0	0	
 java/util/stream/Nodes$SizedCollectorTask$OfRef	VERIFIED	compiled	5	0	0	0	0	0	
-java/util/stream/Nodes$SpinedNodeBuilder	PARTIAL	compiled	8	2	0	0	0	0	
+java/util/stream/Nodes$SpinedNodeBuilder	PARTIAL	compiled	9	1	0	0	0	0	
 java/util/stream/Nodes$ToArrayTask	IMPLEMENTED_UNVERIFIED	compiled	0	3	0	0	0	2	
 java/util/stream/Nodes$ToArrayTask$OfDouble	IMPLEMENTED_UNVERIFIED	compiled	0	1	0	0	0	0	
 java/util/stream/Nodes$ToArrayTask$OfInt	IMPLEMENTED_UNVERIFIED	compiled	0	1	0	0	0	0	
@@ -3332,7 +3332,7 @@ java/util/stream/ReduceOps$CountingSink$OfLong	IMPLEMENTED_UNVERIFIED	compiled	0
 java/util/stream/ReduceOps$CountingSink$OfRef	PARTIAL	compiled	3	1	0	0	0	0	
 java/util/stream/ReduceOps$ReduceOp	PARTIAL	compiled	3	1	0	0	0	1	
 java/util/stream/ReduceOps$ReduceTask	VERIFIED	compiled	7	0	0	0	0	0	
-java/util/stream/ReferencePipeline	PARTIAL	compiled	39	14	0	0	0	0	
+java/util/stream/ReferencePipeline	PARTIAL	compiled	40	13	0	0	0	0	
 java/util/stream/ReferencePipeline$1	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
 java/util/stream/ReferencePipeline$10	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
 java/util/stream/ReferencePipeline$10$1	IMPLEMENTED_UNVERIFIED	compiled	0	5	0	0	0	0	
@@ -3373,8 +3373,8 @@ java/util/stream/Sink$ChainedReference	VERIFIED	compiled	4	0	0	0	0	0
 java/util/stream/Sink$OfDouble	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	1	
 java/util/stream/Sink$OfInt	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	1	
 java/util/stream/Sink$OfLong	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	1	
-java/util/stream/SliceOps	PARTIAL	compiled	4	6	0	0	0	0	
-java/util/stream/SliceOps$1	PARTIAL	compiled	3	3	0	0	0	0	
+java/util/stream/SliceOps	PARTIAL	compiled	5	5	0	0	0	0	
+java/util/stream/SliceOps$1	PARTIAL	compiled	4	2	0	0	0	0	
 java/util/stream/SliceOps$1$1	VERIFIED	compiled	4	0	0	0	0	0	
 java/util/stream/SliceOps$2	PARTIAL	compiled	3	4	0	0	0	0	
 java/util/stream/SliceOps$2$1	VERIFIED	compiled	4	0	0	0	0	0	
@@ -3383,7 +3383,7 @@ java/util/stream/SliceOps$3$1	IMPLEMENTED_UNVERIFIED	compiled	0	4	0	0	0	0
 java/util/stream/SliceOps$4	IMPLEMENTED_UNVERIFIED	compiled	0	7	0	0	0	0	
 java/util/stream/SliceOps$4$1	IMPLEMENTED_UNVERIFIED	compiled	0	4	0	0	0	0	
 java/util/stream/SliceOps$5	IMPLEMENTED_UNVERIFIED	compiled	0	1	0	0	0	0	
-java/util/stream/SliceOps$SliceTask	IMPLEMENTED_UNVERIFIED	compiled	0	13	0	0	0	0	
+java/util/stream/SliceOps$SliceTask	PARTIAL	compiled	8	5	0	0	0	0	
 java/util/stream/SortedOps	PARTIAL	compiled	3	3	0	0	0	0	
 java/util/stream/SortedOps$AbstractDoubleSortingSink	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
 java/util/stream/SortedOps$AbstractIntSortingSink	PARTIAL	compiled	1	1	0	0	0	0	
@@ -3402,7 +3402,7 @@ java/util/stream/SortedOps$SizedIntSortingSink	VERIFIED	compiled	4	0	0	0	0	0
 java/util/stream/SortedOps$SizedLongSortingSink	IMPLEMENTED_UNVERIFIED	compiled	0	4	0	0	0	0	
 java/util/stream/SortedOps$SizedRefSortingSink	VERIFIED	compiled	4	0	0	0	0	0	
 java/util/stream/SpinedBuffer	PARTIAL	compiled	10	6	0	0	0	0	
-java/util/stream/SpinedBuffer$1Splitr	PARTIAL	compiled	5	2	0	0	0	0	
+java/util/stream/SpinedBuffer$1Splitr	PARTIAL	compiled	6	1	0	0	0	0	
 java/util/stream/SpinedBuffer$OfDouble	IMPLEMENTED_UNVERIFIED	compiled	0	18	0	0	0	0	
 java/util/stream/SpinedBuffer$OfDouble$1Splitr	IMPLEMENTED_UNVERIFIED	compiled	0	10	0	0	0	0	
 java/util/stream/SpinedBuffer$OfInt	PARTIAL	compiled	6	12	0	0	0	0	
@@ -3418,7 +3418,7 @@ java/util/stream/Stream$Builder	IMPLEMENTED_UNVERIFIED	compiled	0	1	0	0	0	2
 java/util/stream/StreamOpFlag	PARTIAL	compiled	12	9	0	0	0	0	
 java/util/stream/StreamOpFlag$MaskBuilder	VERIFIED	compiled	6	0	0	0	0	0	
 java/util/stream/StreamOpFlag$Type	PARTIAL	compiled	4	1	0	0	0	0	
-java/util/stream/StreamShape	PARTIAL	compiled	3	2	0	0	0	0	
+java/util/stream/StreamShape	PARTIAL	compiled	4	1	0	0	0	0	
 java/util/stream/StreamSpliterators	IMPLEMENTED_UNVERIFIED	compiled	0	1	0	0	0	0	
 java/util/stream/StreamSpliterators$AbstractWrappingSpliterator	PARTIAL	compiled	5	6	0	0	0	2	
 java/util/stream/StreamSpliterators$ArrayBuffer	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
@@ -3510,48 +3510,48 @@ java/util/stream/WhileOps$UnorderedWhileSpliterator$OfRef	IMPLEMENTED_UNVERIFIED
 java/util/stream/WhileOps$UnorderedWhileSpliterator$OfRef$Dropping	IMPLEMENTED_UNVERIFIED	compiled	0	4	0	0	0	0	
 java/util/stream/WhileOps$UnorderedWhileSpliterator$OfRef$Taking	IMPLEMENTED_UNVERIFIED	compiled	0	5	0	0	0	0	
 java/util/zip/Adler32	PARTIAL	compiled	5	5	0	0	0	0	
-java/util/zip/CRC32	PARTIAL	compiled	9	5	0	0	0	0	
+java/util/zip/CRC32	PARTIAL	compiled	10	4	0	0	0	0	
 java/util/zip/CRC32C	PARTIAL	compiled	5	4	0	0	0	0	
 java/util/zip/CheckedInputStream	PARTIAL	compiled	3	2	0	0	0	0	
 java/util/zip/CheckedOutputStream	IMPLEMENTED_UNVERIFIED	compiled	0	4	0	0	0	0	
 java/util/zip/Checksum	PARTIAL	compiled	2	1	0	0	0	4	
 java/util/zip/Checksum$1	VERIFIED	compiled	1	0	0	0	0	0	
 java/util/zip/DataFormatException	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
-java/util/zip/Deflater	IMPLEMENTED_UNVERIFIED	compiled	0	39	0	0	0	0	
-java/util/zip/Deflater$DeflaterZStreamRef	IMPLEMENTED_UNVERIFIED	compiled	0	4	0	0	0	0	
+java/util/zip/Deflater	PARTIAL	compiled	17	22	0	0	0	0	
+java/util/zip/Deflater$DeflaterZStreamRef	VERIFIED	compiled	4	0	0	0	0	0	
 java/util/zip/DeflaterInputStream	IMPLEMENTED_UNVERIFIED	compiled	0	12	0	0	0	0	
-java/util/zip/DeflaterOutputStream	IMPLEMENTED_UNVERIFIED	compiled	0	12	0	0	0	0	
+java/util/zip/DeflaterOutputStream	PARTIAL	compiled	6	6	0	0	0	0	
 java/util/zip/GZIPInputStream	IMPLEMENTED_UNVERIFIED	compiled	0	12	0	0	0	0	
 java/util/zip/GZIPInputStream$1	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
 java/util/zip/GZIPOutputStream	IMPLEMENTED_UNVERIFIED	compiled	0	10	0	0	0	0	
-java/util/zip/Inflater	IMPLEMENTED_UNVERIFIED	compiled	0	36	0	0	0	0	
-java/util/zip/Inflater$InflaterZStreamRef	IMPLEMENTED_UNVERIFIED	compiled	0	4	0	0	0	0	
-java/util/zip/InflaterInputStream	IMPLEMENTED_UNVERIFIED	compiled	0	13	0	0	0	0	
+java/util/zip/Inflater	PARTIAL	compiled	16	20	0	0	0	0	
+java/util/zip/Inflater$InflaterZStreamRef	VERIFIED	compiled	4	0	0	0	0	0	
+java/util/zip/InflaterInputStream	PARTIAL	compiled	4	9	0	0	0	0	
 java/util/zip/InflaterOutputStream	IMPLEMENTED_UNVERIFIED	compiled	0	9	0	0	0	0	
-java/util/zip/ZipCoder	IMPLEMENTED_UNVERIFIED	compiled	0	16	0	0	0	0	
-java/util/zip/ZipCoder$Comparison	IMPLEMENTED_UNVERIFIED	compiled	0	5	0	0	0	0	
-java/util/zip/ZipCoder$UTF8ZipCoder	IMPLEMENTED_UNVERIFIED	compiled	0	7	0	0	0	0	
+java/util/zip/ZipCoder	PARTIAL	compiled	4	12	0	0	0	0	
+java/util/zip/ZipCoder$Comparison	PARTIAL	compiled	4	1	0	0	0	0	
+java/util/zip/ZipCoder$UTF8ZipCoder	VERIFIED	compiled	7	0	0	0	0	0	
 java/util/zip/ZipConstants	ABSTRACT		0	0	0	0	0	0	
 java/util/zip/ZipConstants64	IMPLEMENTED_UNVERIFIED	compiled	0	1	0	0	0	0	
-java/util/zip/ZipEntry	IMPLEMENTED_UNVERIFIED	compiled	0	30	0	0	0	0	
+java/util/zip/ZipEntry	PARTIAL	compiled	9	21	0	0	0	0	
 java/util/zip/ZipError	IMPLEMENTED_UNVERIFIED	compiled	0	1	0	0	0	0	
 java/util/zip/ZipException	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
-java/util/zip/ZipFile	IMPLEMENTED_UNVERIFIED	compiled	0	29	0	0	0	0	
-java/util/zip/ZipFile$1	IMPLEMENTED_UNVERIFIED	compiled	0	11	0	0	0	0	
-java/util/zip/ZipFile$2	IMPLEMENTED_UNVERIFIED	compiled	0	1	0	0	0	0	
-java/util/zip/ZipFile$CleanableResource	IMPLEMENTED_UNVERIFIED	compiled	0	5	0	0	0	0	
+java/util/zip/ZipFile	PARTIAL	compiled	14	15	0	0	0	0	
+java/util/zip/ZipFile$1	PARTIAL	compiled	2	9	0	0	0	0	
+java/util/zip/ZipFile$2	VERIFIED	compiled	1	0	0	0	0	0	
+java/util/zip/ZipFile$CleanableResource	VERIFIED	compiled	5	0	0	0	0	0	
 java/util/zip/ZipFile$EntrySpliterator	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
-java/util/zip/ZipFile$InflaterCleanupAction	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
-java/util/zip/ZipFile$Source	IMPLEMENTED_UNVERIFIED	compiled	0	26	0	0	0	0	
-java/util/zip/ZipFile$Source$End	IMPLEMENTED_UNVERIFIED	compiled	0	1	0	0	0	0	
-java/util/zip/ZipFile$Source$Key	IMPLEMENTED_UNVERIFIED	compiled	0	3	0	0	0	0	
+java/util/zip/ZipFile$InflaterCleanupAction	VERIFIED	compiled	2	0	0	0	0	0	
+java/util/zip/ZipFile$Source	PARTIAL	compiled	19	7	0	0	0	0	
+java/util/zip/ZipFile$Source$End	VERIFIED	compiled	1	0	0	0	0	0	
+java/util/zip/ZipFile$Source$Key	VERIFIED	compiled	3	0	0	0	0	0	
 java/util/zip/ZipFile$ZipEntryIterator	IMPLEMENTED_UNVERIFIED	compiled	0	8	0	0	0	0	
-java/util/zip/ZipFile$ZipFileInflaterInputStream	IMPLEMENTED_UNVERIFIED	compiled	0	5	0	0	0	0	
-java/util/zip/ZipFile$ZipFileInputStream	IMPLEMENTED_UNVERIFIED	compiled	0	9	0	0	0	0	
+java/util/zip/ZipFile$ZipFileInflaterInputStream	PARTIAL	compiled	4	1	0	0	0	0	
+java/util/zip/ZipFile$ZipFileInputStream	PARTIAL	compiled	4	5	0	0	0	0	
 java/util/zip/ZipInputStream	IMPLEMENTED_UNVERIFIED	compiled	0	19	0	0	0	0	
-java/util/zip/ZipOutputStream	IMPLEMENTED_UNVERIFIED	compiled	0	25	0	0	0	0	
-java/util/zip/ZipOutputStream$XEntry	IMPLEMENTED_UNVERIFIED	compiled	0	1	0	0	0	0	
-java/util/zip/ZipUtils	PARTIAL	compiled	1	65	0	0	0	0	
+java/util/zip/ZipOutputStream	PARTIAL	compiled	20	5	0	0	0	0	
+java/util/zip/ZipOutputStream$XEntry	VERIFIED	compiled	1	0	0	0	0	0	
+java/util/zip/ZipUtils	PARTIAL	compiled	31	35	0	0	0	0	
 javax/crypto/AEADBadTagException	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
 javax/crypto/BadPaddingException	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
 javax/crypto/Cipher	IMPLEMENTED_UNVERIFIED	compiled	0	58	0	0	0	0	
@@ -3787,7 +3787,7 @@ jdk/internal/access/JavaUtilResourceBundleAccess	ABSTRACT		0	0	0	0	0	6
 jdk/internal/access/JavaUtilZipFileAccess	ABSTRACT		0	0	0	0	0	10	
 jdk/internal/access/JavaxCryptoSealedObjectAccess	ABSTRACT		0	0	0	0	0	1	
 jdk/internal/access/JavaxCryptoSpecAccess	ABSTRACT		0	0	0	0	0	1	
-jdk/internal/access/SharedSecrets	PARTIAL	compiled	20	52	0	0	0	0	
+jdk/internal/access/SharedSecrets	PARTIAL	compiled	30	42	0	0	0	0	
 jdk/internal/access/foreign/UnmapperProxy	ABSTRACT		0	0	0	0	0	4	
 jdk/internal/classfile/AccessFlags	UNSUPPORTED_BY_DESIGN	compiled	0	0	0	0	6	4	
 jdk/internal/classfile/Annotation	UNSUPPORTED_BY_DESIGN	compiled	0	0	0	0	5	2	
@@ -4653,54 +4653,54 @@ jdk/internal/foreign/layout/ValueLayouts$OfFloatImpl	UNSUPPORTED_BY_DESIGN	compi
 jdk/internal/foreign/layout/ValueLayouts$OfIntImpl	UNSUPPORTED_BY_DESIGN	compiled	0	0	0	0	18	0	
 jdk/internal/foreign/layout/ValueLayouts$OfLongImpl	UNSUPPORTED_BY_DESIGN	compiled	0	0	0	0	18	0	
 jdk/internal/foreign/layout/ValueLayouts$OfShortImpl	UNSUPPORTED_BY_DESIGN	compiled	0	0	0	0	18	0	
-jdk/internal/icu/impl/BMPSet	IMPLEMENTED_UNVERIFIED	compiled	0	9	0	0	0	0	
-jdk/internal/icu/impl/CharTrie	IMPLEMENTED_UNVERIFIED	compiled	0	5	0	0	0	0	
+jdk/internal/icu/impl/BMPSet	PARTIAL	compiled	7	2	0	0	0	0	
+jdk/internal/icu/impl/CharTrie	PARTIAL	compiled	3	2	0	0	0	0	
 jdk/internal/icu/impl/CharacterIteratorWrapper	IMPLEMENTED_UNVERIFIED	compiled	0	9	0	0	0	0	
-jdk/internal/icu/impl/ICUBinary	PARTIAL	compiled	7	5	0	0	0	0	
+jdk/internal/icu/impl/ICUBinary	PARTIAL	compiled	9	3	0	0	0	0	
 jdk/internal/icu/impl/ICUBinary$1	VERIFIED	compiled	3	0	0	0	0	0	
 jdk/internal/icu/impl/ICUBinary$Authenticate	ABSTRACT		0	0	0	0	0	1	
 jdk/internal/icu/impl/ICUBinary$IsAcceptable	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
 jdk/internal/icu/impl/Norm2AllModes	VERIFIED	compiled	5	0	0	0	0	0	
-jdk/internal/icu/impl/Norm2AllModes$ComposeNormalizer2	PARTIAL	compiled	3	3	0	0	0	0	
-jdk/internal/icu/impl/Norm2AllModes$DecomposeNormalizer2	PARTIAL	compiled	3	2	0	0	0	0	
+jdk/internal/icu/impl/Norm2AllModes$ComposeNormalizer2	PARTIAL	compiled	5	1	0	0	0	0	
+jdk/internal/icu/impl/Norm2AllModes$DecomposeNormalizer2	PARTIAL	compiled	4	1	0	0	0	0	
 jdk/internal/icu/impl/Norm2AllModes$NFCSingleton	PARTIAL	compiled	1	1	0	0	0	0	
 jdk/internal/icu/impl/Norm2AllModes$NFKCSingleton	PARTIAL	compiled	1	1	0	0	0	0	
-jdk/internal/icu/impl/Norm2AllModes$NoopNormalizer2	PARTIAL	compiled	1	8	0	0	0	0	
+jdk/internal/icu/impl/Norm2AllModes$NoopNormalizer2	PARTIAL	compiled	3	6	0	0	0	0	
 jdk/internal/icu/impl/Norm2AllModes$Norm2AllModesSingleton	VERIFIED	compiled	1	0	0	0	0	0	
-jdk/internal/icu/impl/Norm2AllModes$Normalizer2WithImpl	PARTIAL	compiled	4	5	0	0	0	2	
-jdk/internal/icu/impl/NormalizerImpl	PARTIAL	compiled	23	45	0	0	0	0	
-jdk/internal/icu/impl/NormalizerImpl$Hangul	IMPLEMENTED_UNVERIFIED	compiled	0	4	0	0	0	0	
+jdk/internal/icu/impl/Norm2AllModes$Normalizer2WithImpl	PARTIAL	compiled	7	2	0	0	0	2	
+jdk/internal/icu/impl/NormalizerImpl	PARTIAL	compiled	43	25	0	0	0	0	
+jdk/internal/icu/impl/NormalizerImpl$Hangul	PARTIAL	compiled	1	3	0	0	0	0	
 jdk/internal/icu/impl/NormalizerImpl$IsAcceptable	VERIFIED	compiled	2	0	0	0	0	0	
 jdk/internal/icu/impl/NormalizerImpl$NextCCArgs	IMPLEMENTED_UNVERIFIED	compiled	0	1	0	0	0	0	
 jdk/internal/icu/impl/NormalizerImpl$PrevArgs	IMPLEMENTED_UNVERIFIED	compiled	0	1	0	0	0	0	
-jdk/internal/icu/impl/NormalizerImpl$ReorderingBuffer	PARTIAL	compiled	7	16	0	0	0	0	
-jdk/internal/icu/impl/NormalizerImpl$UTF16Plus	PARTIAL	compiled	1	3	0	0	0	0	
-jdk/internal/icu/impl/Punycode	IMPLEMENTED_UNVERIFIED	compiled	0	10	0	0	0	0	
-jdk/internal/icu/impl/ReplaceableUCharacterIterator	IMPLEMENTED_UNVERIFIED	compiled	0	10	0	0	0	0	
-jdk/internal/icu/impl/StringPrepDataReader	IMPLEMENTED_UNVERIFIED	compiled	0	7	0	0	0	0	
-jdk/internal/icu/impl/Trie	IMPLEMENTED_UNVERIFIED	compiled	0	8	0	0	0	1	
+jdk/internal/icu/impl/NormalizerImpl$ReorderingBuffer	PARTIAL	compiled	18	5	0	0	0	0	
+jdk/internal/icu/impl/NormalizerImpl$UTF16Plus	PARTIAL	compiled	2	2	0	0	0	0	
+jdk/internal/icu/impl/Punycode	PARTIAL	compiled	7	3	0	0	0	0	
+jdk/internal/icu/impl/ReplaceableUCharacterIterator	PARTIAL	compiled	9	1	0	0	0	0	
+jdk/internal/icu/impl/StringPrepDataReader	VERIFIED	compiled	7	0	0	0	0	0	
+jdk/internal/icu/impl/Trie	PARTIAL	compiled	3	5	0	0	0	1	
 jdk/internal/icu/impl/Trie$DataManipulate	ABSTRACT		0	0	0	0	0	1	
 jdk/internal/icu/impl/Trie$DefaultGetFoldingOffset	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
-jdk/internal/icu/impl/Trie2	PARTIAL	compiled	3	7	0	0	0	2	
-jdk/internal/icu/impl/Trie2$1	PARTIAL	compiled	1	1	0	0	0	0	
-jdk/internal/icu/impl/Trie2$Range	IMPLEMENTED_UNVERIFIED	compiled	0	3	0	0	0	0	
-jdk/internal/icu/impl/Trie2$Trie2Iterator	IMPLEMENTED_UNVERIFIED	compiled	0	5	0	0	0	0	
+jdk/internal/icu/impl/Trie2	PARTIAL	compiled	6	4	0	0	0	2	
+jdk/internal/icu/impl/Trie2$1	VERIFIED	compiled	2	0	0	0	0	0	
+jdk/internal/icu/impl/Trie2$Range	PARTIAL	compiled	1	2	0	0	0	0	
+jdk/internal/icu/impl/Trie2$Trie2Iterator	VERIFIED	compiled	5	0	0	0	0	0	
 jdk/internal/icu/impl/Trie2$UTrie2Header	VERIFIED	compiled	1	0	0	0	0	0	
 jdk/internal/icu/impl/Trie2$ValueMapper	ABSTRACT		0	0	0	0	0	1	
-jdk/internal/icu/impl/Trie2_16	PARTIAL	compiled	4	3	0	0	0	0	
+jdk/internal/icu/impl/Trie2_16	VERIFIED	compiled	7	0	0	0	0	0	
 jdk/internal/icu/impl/UBiDiProps	PARTIAL	compiled	5	10	0	0	0	0	
 jdk/internal/icu/impl/UBiDiProps$IsAcceptable	VERIFIED	compiled	2	0	0	0	0	0	
-jdk/internal/icu/impl/UCharacterProperty	IMPLEMENTED_UNVERIFIED	compiled	0	15	0	0	0	0	
-jdk/internal/icu/impl/UCharacterProperty$1	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
-jdk/internal/icu/impl/UCharacterProperty$BiDiIntProperty	IMPLEMENTED_UNVERIFIED	compiled	0	1	0	0	0	0	
+jdk/internal/icu/impl/UCharacterProperty	PARTIAL	compiled	5	10	0	0	0	0	
+jdk/internal/icu/impl/UCharacterProperty$1	PARTIAL	compiled	1	1	0	0	0	0	
+jdk/internal/icu/impl/UCharacterProperty$BiDiIntProperty	VERIFIED	compiled	1	0	0	0	0	0	
 jdk/internal/icu/impl/UCharacterProperty$CombiningClassIntProperty	IMPLEMENTED_UNVERIFIED	compiled	0	1	0	0	0	0	
-jdk/internal/icu/impl/UCharacterProperty$IntProperty	IMPLEMENTED_UNVERIFIED	compiled	0	3	0	0	0	0	
-jdk/internal/icu/impl/UCharacterProperty$IsAcceptable	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
+jdk/internal/icu/impl/UCharacterProperty$IntProperty	PARTIAL	compiled	1	2	0	0	0	0	
+jdk/internal/icu/impl/UCharacterProperty$IsAcceptable	VERIFIED	compiled	2	0	0	0	0	0	
 jdk/internal/icu/impl/UCharacterProperty$NormQuickCheckIntProperty	IMPLEMENTED_UNVERIFIED	compiled	0	1	0	0	0	0	
 jdk/internal/icu/impl/UnicodeSetStringSpan	IMPLEMENTED_UNVERIFIED	compiled	0	16	0	0	0	0	
 jdk/internal/icu/impl/UnicodeSetStringSpan$OffsetList	IMPLEMENTED_UNVERIFIED	compiled	0	11	0	0	0	0	
 jdk/internal/icu/impl/Utility	IMPLEMENTED_UNVERIFIED	compiled	0	7	0	0	0	0	
-jdk/internal/icu/lang/UCharacter	IMPLEMENTED_UNVERIFIED	compiled	0	12	0	0	0	0	
+jdk/internal/icu/lang/UCharacter	PARTIAL	compiled	4	8	0	0	0	0	
 jdk/internal/icu/lang/UCharacter$HangulSyllableType	ABSTRACT		0	0	0	0	0	0	
 jdk/internal/icu/lang/UCharacter$JoiningGroup	ABSTRACT		0	0	0	0	0	0	
 jdk/internal/icu/lang/UCharacter$NumericType	ABSTRACT		0	0	0	0	0	0	
@@ -4724,44 +4724,44 @@ jdk/internal/icu/text/BidiBase$TextAttributeConstants$1	IMPLEMENTED_UNVERIFIED	c
 jdk/internal/icu/text/BidiLine	IMPLEMENTED_UNVERIFIED	compiled	0	13	0	0	0	0	
 jdk/internal/icu/text/BidiRun	PARTIAL	compiled	2	3	0	0	0	0	
 jdk/internal/icu/text/BidiWriter	IMPLEMENTED_UNVERIFIED	compiled	0	7	0	0	0	0	
-jdk/internal/icu/text/FilteredNormalizer2	IMPLEMENTED_UNVERIFIED	compiled	0	12	0	0	0	0	
-jdk/internal/icu/text/Normalizer2	PARTIAL	compiled	4	3	0	0	0	8	
-jdk/internal/icu/text/NormalizerBase	PARTIAL	compiled	4	26	0	0	0	0	
+jdk/internal/icu/text/FilteredNormalizer2	PARTIAL	compiled	2	10	0	0	0	0	
+jdk/internal/icu/text/Normalizer2	PARTIAL	compiled	6	1	0	0	0	8	
+jdk/internal/icu/text/NormalizerBase	PARTIAL	compiled	18	12	0	0	0	0	
 jdk/internal/icu/text/NormalizerBase$1	VERIFIED	compiled	1	0	0	0	0	0	
 jdk/internal/icu/text/NormalizerBase$Mode	VERIFIED	compiled	1	0	0	0	0	1	
 jdk/internal/icu/text/NormalizerBase$ModeImpl	VERIFIED	compiled	1	0	0	0	0	0	
 jdk/internal/icu/text/NormalizerBase$NFC32ModeImpl	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
-jdk/internal/icu/text/NormalizerBase$NFCMode	PARTIAL	compiled	1	1	0	0	0	0	
-jdk/internal/icu/text/NormalizerBase$NFCModeImpl	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
+jdk/internal/icu/text/NormalizerBase$NFCMode	VERIFIED	compiled	2	0	0	0	0	0	
+jdk/internal/icu/text/NormalizerBase$NFCModeImpl	PARTIAL	compiled	1	1	0	0	0	0	
 jdk/internal/icu/text/NormalizerBase$NFD32ModeImpl	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
 jdk/internal/icu/text/NormalizerBase$NFDMode	VERIFIED	compiled	2	0	0	0	0	0	
 jdk/internal/icu/text/NormalizerBase$NFDModeImpl	PARTIAL	compiled	1	1	0	0	0	0	
-jdk/internal/icu/text/NormalizerBase$NFKC32ModeImpl	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
+jdk/internal/icu/text/NormalizerBase$NFKC32ModeImpl	PARTIAL	compiled	1	1	0	0	0	0	
 jdk/internal/icu/text/NormalizerBase$NFKCMode	VERIFIED	compiled	2	0	0	0	0	0	
 jdk/internal/icu/text/NormalizerBase$NFKCModeImpl	PARTIAL	compiled	1	1	0	0	0	0	
 jdk/internal/icu/text/NormalizerBase$NFKD32ModeImpl	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
-jdk/internal/icu/text/NormalizerBase$NFKDMode	PARTIAL	compiled	1	1	0	0	0	0	
-jdk/internal/icu/text/NormalizerBase$NFKDModeImpl	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
-jdk/internal/icu/text/NormalizerBase$NONEMode	PARTIAL	compiled	1	1	0	0	0	0	
-jdk/internal/icu/text/NormalizerBase$Unicode32	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
+jdk/internal/icu/text/NormalizerBase$NFKDMode	VERIFIED	compiled	2	0	0	0	0	0	
+jdk/internal/icu/text/NormalizerBase$NFKDModeImpl	PARTIAL	compiled	1	1	0	0	0	0	
+jdk/internal/icu/text/NormalizerBase$NONEMode	VERIFIED	compiled	2	0	0	0	0	0	
+jdk/internal/icu/text/NormalizerBase$Unicode32	PARTIAL	compiled	1	1	0	0	0	0	
 jdk/internal/icu/text/Replaceable	ABSTRACT		0	0	0	0	0	3	
-jdk/internal/icu/text/ReplaceableString	IMPLEMENTED_UNVERIFIED	compiled	0	5	0	0	0	0	
-jdk/internal/icu/text/StringPrep	IMPLEMENTED_UNVERIFIED	compiled	0	8	0	0	0	0	
-jdk/internal/icu/text/StringPrep$StringPrepTrieImpl	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
-jdk/internal/icu/text/StringPrep$Values	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
-jdk/internal/icu/text/UCharacterIterator	IMPLEMENTED_UNVERIFIED	compiled	0	11	0	0	0	6	
-jdk/internal/icu/text/UTF16	PARTIAL	compiled	3	13	0	0	0	0	
-jdk/internal/icu/text/UnicodeSet	IMPLEMENTED_UNVERIFIED	compiled	0	39	0	0	0	0	
+jdk/internal/icu/text/ReplaceableString	VERIFIED	compiled	5	0	0	0	0	0	
+jdk/internal/icu/text/StringPrep	VERIFIED	compiled	8	0	0	0	0	0	
+jdk/internal/icu/text/StringPrep$StringPrepTrieImpl	PARTIAL	compiled	1	1	0	0	0	0	
+jdk/internal/icu/text/StringPrep$Values	VERIFIED	compiled	2	0	0	0	0	0	
+jdk/internal/icu/text/UCharacterIterator	PARTIAL	compiled	9	2	0	0	0	6	
+jdk/internal/icu/text/UTF16	PARTIAL	compiled	8	8	0	0	0	0	
+jdk/internal/icu/text/UnicodeSet	PARTIAL	compiled	21	18	0	0	0	0	
 jdk/internal/icu/text/UnicodeSet$Filter	ABSTRACT		0	0	0	0	0	1	
-jdk/internal/icu/text/UnicodeSet$SpanCondition	IMPLEMENTED_UNVERIFIED	compiled	0	5	0	0	0	0	
-jdk/internal/icu/text/UnicodeSet$VersionFilter	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
+jdk/internal/icu/text/UnicodeSet$SpanCondition	PARTIAL	compiled	3	2	0	0	0	0	
+jdk/internal/icu/text/UnicodeSet$VersionFilter	VERIFIED	compiled	2	0	0	0	0	0	
 jdk/internal/icu/util/CodePointMap	PARTIAL	compiled	2	3	0	0	0	2	
 jdk/internal/icu/util/CodePointMap$Range	IMPLEMENTED_UNVERIFIED	compiled	0	5	0	0	0	0	
 jdk/internal/icu/util/CodePointMap$RangeIterator	IMPLEMENTED_UNVERIFIED	compiled	0	5	0	0	0	0	
 jdk/internal/icu/util/CodePointMap$RangeOption	IMPLEMENTED_UNVERIFIED	compiled	0	5	0	0	0	0	
 jdk/internal/icu/util/CodePointMap$StringIterator	IMPLEMENTED_UNVERIFIED	compiled	0	7	0	0	0	0	
 jdk/internal/icu/util/CodePointMap$ValueFilter	ABSTRACT		0	0	0	0	0	1	
-jdk/internal/icu/util/CodePointTrie	PARTIAL	compiled	4	8	0	0	0	2	
+jdk/internal/icu/util/CodePointTrie	PARTIAL	compiled	6	6	0	0	0	2	
 jdk/internal/icu/util/CodePointTrie$Data	VERIFIED	compiled	1	0	0	0	0	4	
 jdk/internal/icu/util/CodePointTrie$Data16	PARTIAL	compiled	3	2	0	0	0	0	
 jdk/internal/icu/util/CodePointTrie$Data32	IMPLEMENTED_UNVERIFIED	compiled	0	5	0	0	0	0	
@@ -4779,10 +4779,10 @@ jdk/internal/icu/util/CodePointTrie$Small8	IMPLEMENTED_UNVERIFIED	compiled	0	2	0
 jdk/internal/icu/util/CodePointTrie$Type	PARTIAL	compiled	3	2	0	0	0	0	
 jdk/internal/icu/util/CodePointTrie$ValueWidth	PARTIAL	compiled	3	2	0	0	0	0	
 jdk/internal/icu/util/OutputInt	IMPLEMENTED_UNVERIFIED	compiled	0	1	0	0	0	0	
-jdk/internal/icu/util/VersionInfo	PARTIAL	compiled	4	2	0	0	0	0	
+jdk/internal/icu/util/VersionInfo	VERIFIED	compiled	6	0	0	0	0	0	
 jdk/internal/io/JdkConsole	ABSTRACT		0	0	0	0	0	10	
-jdk/internal/io/JdkConsoleImpl	PARTIAL	compiled	0	17	2	0	0	0	cannot compile call to jdk/internal/io/JdkConsoleImpl.echo(Z)Z: no implementation (1); native method without an implementation (1)
-jdk/internal/io/JdkConsoleImpl$1	PARTIAL	compiled	0	1	1	0	0	0	cannot compile call to jdk/internal/io/JdkConsoleImpl.echo(Z)Z: no implementation (1)
+jdk/internal/io/JdkConsoleImpl	IMPLEMENTED_UNVERIFIED	compiled	0	19	0	0	0	0	
+jdk/internal/io/JdkConsoleImpl$1	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
 jdk/internal/io/JdkConsoleImpl$2	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
 jdk/internal/io/JdkConsoleImpl$LineReader	IMPLEMENTED_UNVERIFIED	compiled	0	5	0	0	0	0	
 jdk/internal/io/JdkConsoleProvider	ABSTRACT		0	0	0	0	0	1	
@@ -4873,7 +4873,7 @@ jdk/internal/loader/ClassLoaders	PARTIAL	runtime	1	0	6	0	0	0	the runtime owns th
 jdk/internal/loader/ClassLoaders$AppClassLoader	BLOCKED		0	0	0	7	0	0	
 jdk/internal/loader/ClassLoaders$BootClassLoader	BLOCKED		0	0	0	2	0	0	
 jdk/internal/loader/ClassLoaders$PlatformClassLoader	BLOCKED		0	0	0	2	0	0	
-jdk/internal/loader/FileURLMapper	BLOCKED		0	0	0	3	0	0	
+jdk/internal/loader/FileURLMapper	VERIFIED	compiled	3	0	0	0	0	0	
 jdk/internal/loader/Loader	BLOCKED		0	0	0	33	0	0	
 jdk/internal/loader/Loader$1	BLOCKED		0	0	0	3	0	0	
 jdk/internal/loader/Loader$2	BLOCKED		0	0	0	3	0	0	
@@ -4896,18 +4896,18 @@ jdk/internal/loader/NativeLibrary	PARTIAL	compiled	0	0	1	2	0	2	native method wit
 jdk/internal/loader/RawNativeLibraries	PARTIAL	compiled	0	0	2	5	0	0	native method without an implementation (2)
 jdk/internal/loader/RawNativeLibraries$1	BLOCKED		0	0	0	3	0	0	
 jdk/internal/loader/RawNativeLibraries$RawNativeLibraryImpl	PARTIAL	compiled	0	0	3	2	0	0	cannot compile call to jdk/internal/loader/RawNativeLibraries$RawNativeLibraryImpl.findEntry0(JLjava/lang/String;)J: no implementation (1); cannot compile call to jdk/internal/loader/RawNativeLibraries.load0(Ljdk/internal/loader/RawNativeLibraries$RawNativeLibraryImpl;Ljava/lang/String;)Z: no implementation (1)
-jdk/internal/loader/Resource	IMPLEMENTED_UNVERIFIED	compiled	0	8	0	0	0	5	
-jdk/internal/loader/URLClassPath	BLOCKED		0	0	0	21	0	0	
-jdk/internal/loader/URLClassPath$1	BLOCKED		0	0	0	5	0	0	
-jdk/internal/loader/URLClassPath$2	BLOCKED		0	0	0	5	0	0	
-jdk/internal/loader/URLClassPath$3	BLOCKED		0	0	0	3	0	0	
-jdk/internal/loader/URLClassPath$FileLoader	BLOCKED		0	0	0	3	0	0	
-jdk/internal/loader/URLClassPath$FileLoader$1	BLOCKED		0	0	0	6	0	0	
-jdk/internal/loader/URLClassPath$JarLoader	BLOCKED		0	0	0	19	0	0	
-jdk/internal/loader/URLClassPath$JarLoader$1	BLOCKED		0	0	0	3	0	0	
-jdk/internal/loader/URLClassPath$JarLoader$2	BLOCKED		0	0	0	11	0	0	
-jdk/internal/loader/URLClassPath$Loader	BLOCKED		0	0	0	7	0	0	
-jdk/internal/loader/URLClassPath$Loader$1	BLOCKED		0	0	0	6	0	0	
+jdk/internal/loader/Resource	PARTIAL	compiled	1	7	0	0	0	5	
+jdk/internal/loader/URLClassPath	PARTIAL	compiled	12	9	0	0	0	0	
+jdk/internal/loader/URLClassPath$1	VERIFIED	compiled	5	0	0	0	0	0	
+jdk/internal/loader/URLClassPath$2	IMPLEMENTED_UNVERIFIED	compiled	0	5	0	0	0	0	
+jdk/internal/loader/URLClassPath$3	VERIFIED	compiled	3	0	0	0	0	0	
+jdk/internal/loader/URLClassPath$FileLoader	VERIFIED	compiled	3	0	0	0	0	0	
+jdk/internal/loader/URLClassPath$FileLoader$1	PARTIAL	compiled	2	4	0	0	0	0	
+jdk/internal/loader/URLClassPath$JarLoader	PARTIAL	compiled	12	7	0	0	0	0	
+jdk/internal/loader/URLClassPath$JarLoader$1	VERIFIED	compiled	3	0	0	0	0	0	
+jdk/internal/loader/URLClassPath$JarLoader$2	PARTIAL	compiled	2	9	0	0	0	0	
+jdk/internal/loader/URLClassPath$Loader	PARTIAL	compiled	4	3	0	0	0	0	
+jdk/internal/loader/URLClassPath$Loader$1	IMPLEMENTED_UNVERIFIED	compiled	0	6	0	0	0	0	
 jdk/internal/logger/AbstractLoggerWrapper	IMPLEMENTED_UNVERIFIED	compiled	0	31	0	0	0	2	
 jdk/internal/logger/BootstrapLogger	PARTIAL	compiled	5	38	0	0	0	0	
 jdk/internal/logger/BootstrapLogger$BootstrapExecutors	PARTIAL	compiled	1	9	0	0	0	0	
@@ -4934,11 +4934,11 @@ jdk/internal/logger/LoggerFinderLoader$ErrorPolicy	IMPLEMENTED_UNVERIFIED	compil
 jdk/internal/logger/LoggerFinderLoader$TemporaryLoggerFinder	IMPLEMENTED_UNVERIFIED	compiled	0	3	0	0	0	0	
 jdk/internal/logger/LoggerFinderLoader$TemporaryLoggerFinder$1	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
 jdk/internal/logger/LoggerWrapper	IMPLEMENTED_UNVERIFIED	compiled	0	30	0	0	0	0	
-jdk/internal/logger/SimpleConsoleLogger	IMPLEMENTED_UNVERIFIED	compiled	0	41	0	0	0	0	
+jdk/internal/logger/SimpleConsoleLogger	PARTIAL	compiled	2	39	0	0	0	0	
 jdk/internal/logger/SimpleConsoleLogger$CallerFinder	IMPLEMENTED_UNVERIFIED	compiled	0	7	0	0	0	0	
 jdk/internal/logger/SimpleConsoleLogger$CallerFinder$1	IMPLEMENTED_UNVERIFIED	compiled	0	3	0	0	0	0	
 jdk/internal/logger/SimpleConsoleLogger$Formatting	PARTIAL	compiled	3	2	0	0	0	0	
-jdk/internal/logger/SurrogateLogger	PARTIAL	compiled	2	5	0	0	0	0	
+jdk/internal/logger/SurrogateLogger	PARTIAL	compiled	3	4	0	0	0	0	
 jdk/internal/math/DoubleConsts	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
 jdk/internal/math/DoubleToDecimal	PARTIAL	compiled	6	15	0	0	0	0	
 jdk/internal/math/FDBigInteger	PARTIAL	compiled	6	29	0	0	0	0	
@@ -4955,7 +4955,7 @@ jdk/internal/math/FloatingDecimal$HexFloatPattern	IMPLEMENTED_UNVERIFIED	compile
 jdk/internal/math/FloatingDecimal$PreparedASCIIToBinaryBuffer	PARTIAL	compiled	1	2	0	0	0	0	
 jdk/internal/math/FormattedFPDecimal	PARTIAL	compiled	21	1	0	0	0	0	
 jdk/internal/math/MathUtils	PARTIAL	compiled	7	1	0	0	0	0	
-jdk/internal/misc/Blocker	PARTIAL	compiled	2	4	0	0	0	0	
+jdk/internal/misc/Blocker	PARTIAL	compiled	3	3	0	0	0	0	
 jdk/internal/misc/Blocker$ForkJoinPools	IMPLEMENTED_UNVERIFIED	compiled	0	4	0	0	0	0	
 jdk/internal/misc/CDS	PARTIAL	runtime	2	0	0	0	23	0	
 jdk/internal/misc/CDS$UnregisteredClassLoader	UNSUPPORTED_BY_DESIGN	compiled	0	0	0	0	4	0	
@@ -4964,10 +4964,10 @@ jdk/internal/misc/CDS$UnregisteredClassLoader$JarSource	UNSUPPORTED_BY_DESIGN	co
 jdk/internal/misc/CDS$UnregisteredClassLoader$Source	ABSTRACT		0	0	0	0	0	1	
 jdk/internal/misc/CarrierThread	IMPLEMENTED_UNVERIFIED	compiled	0	9	0	0	0	0	
 jdk/internal/misc/CarrierThread$1	IMPLEMENTED_UNVERIFIED	compiled	0	3	0	0	0	0	
-jdk/internal/misc/CarrierThreadLocal	IMPLEMENTED_UNVERIFIED	compiled	0	6	0	0	0	0	
-jdk/internal/misc/ExtendedMapMode	IMPLEMENTED_UNVERIFIED	compiled	0	4	0	0	0	0	
+jdk/internal/misc/CarrierThreadLocal	PARTIAL	substituted	1	1	4	0	0	0	not in our version of the class (4)
+jdk/internal/misc/ExtendedMapMode	PARTIAL	compiled	1	3	0	0	0	0	
 jdk/internal/misc/FileSystemOption	IMPLEMENTED_UNVERIFIED	compiled	0	6	0	0	0	0	
-jdk/internal/misc/InnocuousThread	PARTIAL	substituted	4	7	4	0	0	0	not in our version of the class (4)
+jdk/internal/misc/InnocuousThread	PARTIAL	substituted	6	6	3	0	0	0	not in our version of the class (3)
 jdk/internal/misc/InnocuousThread$1	IMPLEMENTED_UNVERIFIED	compiled	0	3	0	0	0	0	
 jdk/internal/misc/InnocuousThread$2	IMPLEMENTED_UNVERIFIED	compiled	0	3	0	0	0	0	
 jdk/internal/misc/InnocuousThread$3	IMPLEMENTED_UNVERIFIED	compiled	0	3	0	0	0	0	
@@ -4976,22 +4976,22 @@ jdk/internal/misc/InternalLock	PARTIAL	compiled	6	2	0	0	0	0
 jdk/internal/misc/MainMethodFinder	IMPLEMENTED_UNVERIFIED	compiled	0	6	0	0	0	0	
 jdk/internal/misc/OSEnvironment	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
 jdk/internal/misc/PreviewFeatures	PARTIAL	compiled	0	3	2	0	0	0	cannot compile call to jdk/internal/misc/PreviewFeatures.isPreviewEnabled()Z: no implementation (1); native method without an implementation (1)
-jdk/internal/misc/ScopedMemoryAccess	PARTIAL	compiled	17	359	2	0	0	0	no implementation: jdk/internal/misc/ScopedMemoryAccess.closeScope0(Ljdk/internal/foreign/MemorySessionImpl;)Z (1); native method without an implementation (1)
+jdk/internal/misc/ScopedMemoryAccess	PARTIAL	compiled	30	346	2	0	0	0	no implementation: jdk/internal/misc/ScopedMemoryAccess.closeScope0(Ljdk/internal/foreign/MemorySessionImpl;)Z (1); native method without an implementation (1)
 jdk/internal/misc/ScopedMemoryAccess$Scoped	ABSTRACT		0	0	0	0	0	0	
 jdk/internal/misc/ScopedMemoryAccess$ScopedAccessError	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
-jdk/internal/misc/Signal	PARTIAL	compiled	0	7	6	0	0	0	native method without an implementation (3); cannot compile call to jdk/internal/misc/Signal.findSignal0(Ljava/lang/String;)I: no implementation (1); cannot compile call to jdk/internal/misc/Signal.handle0(IJ)J: no implementation (1)
+jdk/internal/misc/Signal	PARTIAL	substituted	9	1	3	0	0	0	native method without an implementation (3)
 jdk/internal/misc/Signal$1	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
-jdk/internal/misc/Signal$Handler	IMPLEMENTED_UNVERIFIED	compiled	0	1	0	0	0	1	
-jdk/internal/misc/Signal$NativeHandler	IMPLEMENTED_UNVERIFIED	compiled	0	4	0	0	0	0	
-jdk/internal/misc/TerminatingThreadLocal	IMPLEMENTED_UNVERIFIED	compiled	0	9	0	0	0	0	
-jdk/internal/misc/TerminatingThreadLocal$1	IMPLEMENTED_UNVERIFIED	compiled	0	3	0	0	0	0	
+jdk/internal/misc/Signal$Handler	VERIFIED	substituted	1	0	0	0	0	1	
+jdk/internal/misc/Signal$NativeHandler	PARTIAL	substituted	1	1	2	0	0	0	not in our version of the class (2)
+jdk/internal/misc/TerminatingThreadLocal	PARTIAL	compiled	5	4	0	0	0	0	
+jdk/internal/misc/TerminatingThreadLocal$1	VERIFIED	compiled	3	0	0	0	0	0	
 jdk/internal/misc/ThreadFlock	IMPLEMENTED_UNVERIFIED	compiled	0	26	0	0	0	0	
 jdk/internal/misc/ThreadFlock$ThreadContainerImpl	IMPLEMENTED_UNVERIFIED	compiled	0	13	0	0	0	0	
 jdk/internal/misc/ThreadTracker	IMPLEMENTED_UNVERIFIED	compiled	0	6	0	0	0	0	
 jdk/internal/misc/ThreadTracker$ThreadRef	IMPLEMENTED_UNVERIFIED	compiled	0	5	0	0	0	0	
-jdk/internal/misc/Unsafe	PARTIAL	compiled	87	313	10	0	0	0	native method without an implementation (8); cannot compile call to jdk/internal/misc/Unsafe.writebackPreSync0()V: no implementation (1); no implementation: jdk/internal/misc/Unsafe.defineClass0(Ljava/lang/String;[BIILjava/lang/ClassLoader;Ljava/security/ProtectionDomain;)Ljava/lang/Class; (1)
+jdk/internal/misc/Unsafe	PARTIAL	compiled	102	299	9	0	0	0	native method without an implementation (5); stops the program when called (3); no implementation: jdk/internal/misc/Unsafe.defineClass0(Ljava/lang/String;[BIILjava/lang/ClassLoader;Ljava/security/ProtectionDomain;)Ljava/lang/Class; (1)
 jdk/internal/misc/UnsafeConstants	PARTIAL	compiled	1	1	0	0	0	0	
-jdk/internal/misc/VM	PARTIAL	compiled	5	21	9	0	0	0	native method without an implementation (6); no implementation: java/lang/Runtime.maxMemory()J (1); cannot compile call to jdk/internal/misc/VM.latestUserDefinedLoader0()Ljava/lang/ClassLoader;: no implementation (1)
+jdk/internal/misc/VM	PARTIAL	compiled	6	20	9	0	0	0	native method without an implementation (6); no implementation: java/lang/Runtime.maxMemory()J (1); cannot compile call to jdk/internal/misc/VM.latestUserDefinedLoader0()Ljava/lang/ClassLoader;: no implementation (1)
 jdk/internal/misc/VM$BufferPool	ABSTRACT		0	0	0	0	0	4	
 jdk/internal/misc/VM$BufferPoolsHolder	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
 jdk/internal/misc/VirtualThreads	IMPLEMENTED_UNVERIFIED	compiled	0	6	0	0	0	0	
@@ -5219,7 +5219,7 @@ jdk/internal/org/xml/sax/helpers/DefaultHandler	PARTIAL	compiled	5	13	0	0	0	0
 jdk/internal/perf/Perf	PARTIAL	compiled	0	4	9	0	0	0	native method without an implementation (6); no implementation: jdk/internal/perf/Perf.createByteArray(Ljava/lang/String;II[BI)Ljava/nio/ByteBuffer; (2); cannot compile call to jdk/internal/perf/Perf.attach0(I)Ljava/nio/ByteBuffer;: no implementation (1)
 jdk/internal/perf/Perf$CleanerAction	PARTIAL	compiled	0	2	1	0	0	0	cannot compile call to jdk/internal/perf/Perf.detach(Ljava/nio/ByteBuffer;)V: no implementation (1)
 jdk/internal/perf/Perf$GetPerfAction	IMPLEMENTED_UNVERIFIED	compiled	0	3	0	0	0	0	
-jdk/internal/perf/PerfCounter	PARTIAL	compiled	6	10	1	0	0	0	no implementation: jdk/internal/perf/Perf.createLong(Ljava/lang/String;IIJ)Ljava/nio/ByteBuffer; (1)
+jdk/internal/perf/PerfCounter	PARTIAL	compiled	8	8	1	0	0	0	no implementation: jdk/internal/perf/Perf.createLong(Ljava/lang/String;IIJ)Ljava/nio/ByteBuffer; (1)
 jdk/internal/perf/PerfCounter$CoreCounters	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
 jdk/internal/platform/CgroupInfo	IMPLEMENTED_UNVERIFIED	compiled	0	11	0	0	0	0	
 jdk/internal/platform/CgroupMetrics	PARTIAL	compiled	0	27	8	0	0	0	native method without an implementation (4); cannot compile call to jdk/internal/platform/CgroupMetrics.getTotalMemorySize0()J: no implementation (2); cannot compile call to jdk/internal/platform/CgroupMetrics.isContainerized0()Z: no implementation (1)
@@ -5240,13 +5240,13 @@ jdk/internal/platform/cgroupv2/CgroupV2Subsystem	IMPLEMENTED_UNVERIFIED	compiled
 jdk/internal/platform/cgroupv2/CgroupV2SubsystemController	IMPLEMENTED_UNVERIFIED	compiled	0	4	0	0	0	0	
 jdk/internal/ref/Cleaner	VERIFIED	compiled	6	0	0	0	0	0	
 jdk/internal/ref/Cleaner$1	BLOCKED		0	0	0	3	0	0	
-jdk/internal/ref/CleanerFactory	PARTIAL	compiled	1	2	0	0	0	0	
-jdk/internal/ref/CleanerFactory$1	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
-jdk/internal/ref/CleanerImpl	IMPLEMENTED_UNVERIFIED	compiled	0	6	0	0	0	0	
-jdk/internal/ref/CleanerImpl$CleanerCleanable	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
-jdk/internal/ref/CleanerImpl$InnocuousThreadFactory	IMPLEMENTED_UNVERIFIED	compiled	0	4	0	0	0	0	
-jdk/internal/ref/CleanerImpl$PhantomCleanableRef	IMPLEMENTED_UNVERIFIED	compiled	0	5	0	0	0	0	
-jdk/internal/ref/PhantomCleanable	IMPLEMENTED_UNVERIFIED	compiled	0	9	0	0	0	1	
+jdk/internal/ref/CleanerFactory	PARTIAL	compiled	2	1	0	0	0	0	
+jdk/internal/ref/CleanerFactory$1	VERIFIED	compiled	2	0	0	0	0	0	
+jdk/internal/ref/CleanerImpl	VERIFIED	compiled	6	0	0	0	0	0	
+jdk/internal/ref/CleanerImpl$CleanerCleanable	PARTIAL	compiled	1	1	0	0	0	0	
+jdk/internal/ref/CleanerImpl$InnocuousThreadFactory	VERIFIED	compiled	4	0	0	0	0	0	
+jdk/internal/ref/CleanerImpl$PhantomCleanableRef	PARTIAL	compiled	3	2	0	0	0	0	
+jdk/internal/ref/PhantomCleanable	PARTIAL	compiled	6	3	0	0	0	1	
 jdk/internal/reflect/AccessorGenerator	UNSUPPORTED_BY_DESIGN	compiled	0	0	0	0	20	0	
 jdk/internal/reflect/AccessorUtils	BLOCKED		0	0	0	3	0	0	
 jdk/internal/reflect/BootstrapConstructorAccessorImpl	BLOCKED		0	0	0	2	0	0	
@@ -5296,7 +5296,7 @@ jdk/internal/reflect/MethodHandleObjectFieldAccessorImpl	BLOCKED		0	0	0	20	0	0
 jdk/internal/reflect/MethodHandleShortFieldAccessorImpl	BLOCKED		0	0	0	20	0	0	
 jdk/internal/reflect/NativeConstructorAccessorImpl	PARTIAL	compiled	0	0	2	3	0	0	no implementation: java/lang/Class.isHidden()Z (1); native method without an implementation (1)
 jdk/internal/reflect/NativeMethodAccessorImpl	PARTIAL	compiled	0	0	2	3	0	0	no implementation: java/lang/Class.isHidden()Z (1); native method without an implementation (1)
-jdk/internal/reflect/Reflection	PARTIAL	compiled	9	14	0	0	0	0	
+jdk/internal/reflect/Reflection	PARTIAL	compiled	10	13	0	0	0	0	
 jdk/internal/reflect/ReflectionFactory	PARTIAL	compiled	0	0	2	38	0	0	no implementation: java/lang/Class.isHidden()Z (2)
 jdk/internal/reflect/ReflectionFactory$Config	BLOCKED		0	0	0	9	0	0	
 jdk/internal/reflect/ReflectionFactory$GetReflectionFactoryAction	BLOCKED		0	0	0	3	0	0	
@@ -5344,8 +5344,8 @@ jdk/internal/reflect/UnsafeStaticLongFieldAccessorImpl	BLOCKED		0	0	0	19	0	0
 jdk/internal/reflect/UnsafeStaticObjectFieldAccessorImpl	BLOCKED		0	0	0	19	0	0	
 jdk/internal/reflect/UnsafeStaticShortFieldAccessorImpl	BLOCKED		0	0	0	19	0	0	
 jdk/internal/util/Architecture	IMPLEMENTED_UNVERIFIED	compiled	0	25	0	0	0	0	
-jdk/internal/util/ArraysSupport	PARTIAL	compiled	6	25	0	0	0	0	
-jdk/internal/util/ByteArray	PARTIAL	compiled	9	13	1	0	0	0	MethodHandles.byteArrayViewVarHandle needs a constant array class (1)
+jdk/internal/util/ArraysSupport	PARTIAL	compiled	7	24	0	0	0	0	
+jdk/internal/util/ByteArray	PARTIAL	compiled	10	12	1	0	0	0	MethodHandles.byteArrayViewVarHandle needs a constant array class (1)
 jdk/internal/util/ByteArrayLittleEndian	PARTIAL	compiled	0	22	1	0	0	0	MethodHandles.byteArrayViewVarHandle needs a constant array class (1)
 jdk/internal/util/ClassFileDumper	IMPLEMENTED_UNVERIFIED	compiled	0	11	0	0	0	0	
 jdk/internal/util/ClassFileDumper$1	IMPLEMENTED_UNVERIFIED	compiled	0	3	0	0	0	0	
@@ -5355,20 +5355,20 @@ jdk/internal/util/NullableKeyValueHolder	PARTIAL	compiled	2	7	0	0	0	0
 jdk/internal/util/OSVersion	IMPLEMENTED_UNVERIFIED	compiled	0	15	0	0	0	0	
 jdk/internal/util/OperatingSystem	IMPLEMENTED_UNVERIFIED	compiled	0	11	0	0	0	0	
 jdk/internal/util/PlatformProps	IMPLEMENTED_UNVERIFIED	compiled	0	1	0	0	0	0	
-jdk/internal/util/Preconditions	PARTIAL	compiled	4	13	0	0	0	0	
+jdk/internal/util/Preconditions	PARTIAL	compiled	7	10	0	0	0	0	
 jdk/internal/util/Preconditions$1	PARTIAL	compiled	1	2	0	0	0	0	
 jdk/internal/util/Preconditions$2	PARTIAL	compiled	1	2	0	0	0	0	
 jdk/internal/util/Preconditions$3	PARTIAL	compiled	1	2	0	0	0	0	
-jdk/internal/util/Preconditions$4	PARTIAL	compiled	1	2	0	0	0	0	
+jdk/internal/util/Preconditions$4	VERIFIED	compiled	3	0	0	0	0	0	
 jdk/internal/util/ReferenceKey	ABSTRACT		0	0	0	0	0	2	
-jdk/internal/util/ReferencedKeyMap	IMPLEMENTED_UNVERIFIED	compiled	0	33	0	0	0	0	
-jdk/internal/util/ReferencedKeySet	IMPLEMENTED_UNVERIFIED	compiled	0	14	0	0	0	0	
+jdk/internal/util/ReferencedKeyMap	PARTIAL	compiled	10	23	0	0	0	0	
+jdk/internal/util/ReferencedKeySet	PARTIAL	compiled	4	10	0	0	0	0	
 jdk/internal/util/SoftReferenceKey	IMPLEMENTED_UNVERIFIED	compiled	0	5	0	0	0	0	
-jdk/internal/util/StaticProperty	PARTIAL	compiled	8	13	0	0	0	0	
-jdk/internal/util/StrongReferenceKey	IMPLEMENTED_UNVERIFIED	compiled	0	6	0	0	0	0	
+jdk/internal/util/StaticProperty	PARTIAL	compiled	9	12	0	0	0	0	
+jdk/internal/util/StrongReferenceKey	PARTIAL	compiled	4	2	0	0	0	0	
 jdk/internal/util/SystemProps	IMPLEMENTED_UNVERIFIED	compiled	0	7	0	0	0	0	
 jdk/internal/util/SystemProps$Raw	PARTIAL	compiled	0	1	4	0	0	0	native method without an implementation (2); cannot compile call to jdk/internal/util/SystemProps$Raw.platformProperties()[Ljava/lang/String;: no implementation (1); cannot compile call to jdk/internal/util/SystemProps$Raw.vmProperties()[Ljava/lang/String;: no implementation (1)
-jdk/internal/util/WeakReferenceKey	IMPLEMENTED_UNVERIFIED	compiled	0	5	0	0	0	0	
+jdk/internal/util/WeakReferenceKey	PARTIAL	compiled	2	3	0	0	0	0	
 jdk/internal/util/random/RandomSupport	PARTIAL	compiled	16	14	0	0	0	0	
 jdk/internal/util/random/RandomSupport$AbstractArbitrarilyJumpableGenerator	IMPLEMENTED_UNVERIFIED	compiled	0	15	0	0	0	1	
 jdk/internal/util/random/RandomSupport$AbstractArbitrarilyJumpableGenerator$RandomArbitraryJumpsSpliterator	IMPLEMENTED_UNVERIFIED	compiled	0	4	0	0	0	0	
@@ -5419,8 +5419,8 @@ jdk/internal/vm/ScopedValueContainer$BindingsSnapshot	BLOCKED		0	0	0	6	0	0
 jdk/internal/vm/SharedThreadContainer	PARTIAL	runtime	3	1	9	0	0	0	the runtime owns the class and lacks the method (9)
 jdk/internal/vm/StackChunk	BLOCKED		0	0	0	4	0	0	
 jdk/internal/vm/StackableScope	BLOCKED		0	0	0	17	0	0	
-jdk/internal/vm/ThreadContainer	BLOCKED		0	0	0	10	0	1	
-jdk/internal/vm/ThreadContainers	BLOCKED		0	0	0	16	0	0	
+jdk/internal/vm/ThreadContainer	PARTIAL	substituted	3	4	3	0	0	1	not in our version of the class (3)
+jdk/internal/vm/ThreadContainers	PARTIAL	substituted	2	1	13	0	0	0	not in our version of the class (13)
 jdk/internal/vm/ThreadContainers$RootContainer	BLOCKED		0	0	0	7	0	0	
 jdk/internal/vm/ThreadContainers$RootContainer$CountingRootContainer	BLOCKED		0	0	0	6	0	0	
 jdk/internal/vm/ThreadContainers$RootContainer$TrackingRootContainer	BLOCKED		0	0	0	7	0	0	
@@ -5472,7 +5472,7 @@ jdk/internal/vm/vector/VectorSupport$VectorSpecies	UNSUPPORTED_BY_DESIGN	compile
 module-info	ABSTRACT		0	0	0	0	0	0	
 sun/invoke/WrapperInstance	ABSTRACT		0	0	0	0	0	2	
 sun/invoke/empty/Empty	IMPLEMENTED_UNVERIFIED	compiled	0	1	0	0	0	0	
-sun/invoke/util/BytecodeDescriptor	IMPLEMENTED_UNVERIFIED	compiled	0	10	0	0	0	0	
+sun/invoke/util/BytecodeDescriptor	PARTIAL	compiled	5	5	0	0	0	0	
 sun/invoke/util/BytecodeName	IMPLEMENTED_UNVERIFIED	compiled	0	22	0	0	0	0	
 sun/invoke/util/ValueConversions	IMPLEMENTED_UNVERIFIED	compiled	0	101	0	0	0	0	
 sun/invoke/util/ValueConversions$1	IMPLEMENTED_UNVERIFIED	compiled	0	1	0	0	0	0	
@@ -5481,8 +5481,8 @@ sun/invoke/util/ValueConversions$WrapperCache	IMPLEMENTED_UNVERIFIED	compiled	0	
 sun/invoke/util/VerifyAccess	IMPLEMENTED_UNVERIFIED	compiled	0	16	0	0	0	0	
 sun/invoke/util/VerifyAccess$1	IMPLEMENTED_UNVERIFIED	compiled	0	3	0	0	0	0	
 sun/invoke/util/VerifyType	IMPLEMENTED_UNVERIFIED	compiled	0	4	0	0	0	0	
-sun/invoke/util/Wrapper	IMPLEMENTED_UNVERIFIED	compiled	0	56	0	0	0	0	
-sun/invoke/util/Wrapper$Format	IMPLEMENTED_UNVERIFIED	compiled	0	7	0	0	0	0	
+sun/invoke/util/Wrapper	PARTIAL	compiled	25	31	0	0	0	0	
+sun/invoke/util/Wrapper$Format	PARTIAL	compiled	6	1	0	0	0	0	
 sun/launcher/LauncherHelper	UNSUPPORTED_BY_DESIGN	compiled	0	0	0	0	59	0	
 sun/launcher/LauncherHelper$FXHelper	UNSUPPORTED_BY_DESIGN	compiled	0	0	0	0	4	0	
 sun/launcher/LauncherHelper$JrtFirstComparator	UNSUPPORTED_BY_DESIGN	compiled	0	0	0	0	4	0	
@@ -5518,7 +5518,7 @@ sun/net/PlatformSocketImpl	ABSTRACT		0	0	0	0	0	0
 sun/net/PortConfig	PARTIAL	compiled	0	3	3	0	0	0	native method without an implementation (2); cannot compile call to sun/net/PortConfig.getLower0()I: no implementation (1)
 sun/net/PortConfig$1	IMPLEMENTED_UNVERIFIED	compiled	0	1	0	0	0	0	
 sun/net/ResolverProviderConfiguration	IMPLEMENTED_UNVERIFIED	compiled	0	3	0	0	0	0	
-sun/net/ResourceManager	IMPLEMENTED_UNVERIFIED	compiled	0	4	0	0	0	0	
+sun/net/ResourceManager	PARTIAL	compiled	3	1	0	0	0	0	
 sun/net/SocksProxy	IMPLEMENTED_UNVERIFIED	compiled	0	3	0	0	0	0	
 sun/net/TelnetInputStream	IMPLEMENTED_UNVERIFIED	compiled	0	5	0	0	0	0	
 sun/net/TelnetOutputStream	IMPLEMENTED_UNVERIFIED	compiled	0	4	0	0	0	0	
@@ -5531,7 +5531,7 @@ sun/net/dns/ResolverConfigurationImpl	PARTIAL	compiled	0	7	2	0	0	0	cannot compil
 sun/net/dns/ResolverConfigurationImpl$1	IMPLEMENTED_UNVERIFIED	compiled	0	3	0	0	0	0	
 sun/net/dns/ResolverConfigurationImpl$2	IMPLEMENTED_UNVERIFIED	compiled	0	3	0	0	0	0	
 sun/net/dns/ResolverConfigurationImpl$3	IMPLEMENTED_UNVERIFIED	compiled	0	3	0	0	0	0	
-sun/net/ext/ExtendedSocketOptions	PARTIAL	compiled	6	8	0	0	0	2	
+sun/net/ext/ExtendedSocketOptions	PARTIAL	compiled	8	6	0	0	0	2	
 sun/net/ext/ExtendedSocketOptions$NoExtendedSocketOptions	PARTIAL	compiled	1	2	0	0	0	0	
 sun/net/ftp/FtpClient	IMPLEMENTED_UNVERIFIED	compiled	0	9	0	0	0	55	
 sun/net/ftp/FtpClient$TransferType	IMPLEMENTED_UNVERIFIED	compiled	0	5	0	0	0	0	
@@ -5569,7 +5569,7 @@ sun/net/util/IPAddressUtil$MASKS	PARTIAL	compiled	1	1	0	0	0	0
 sun/net/util/ProxyUtil	PARTIAL	compiled	1	1	0	0	0	0	
 sun/net/util/SocketExceptions	PARTIAL	compiled	1	5	0	0	0	0	
 sun/net/util/SocketExceptions$1	IMPLEMENTED_UNVERIFIED	compiled	0	3	0	0	0	0	
-sun/net/util/URLUtil	IMPLEMENTED_UNVERIFIED	compiled	0	4	0	0	0	0	
+sun/net/util/URLUtil	PARTIAL	compiled	1	3	0	0	0	0	
 sun/net/www/HeaderParser	PARTIAL	compiled	8	5	0	0	0	0	
 sun/net/www/HeaderParser$ParserIterator	PARTIAL	compiled	4	1	0	0	0	0	
 sun/net/www/MessageHeader	PARTIAL	compiled	26	5	0	0	0	0	
@@ -5581,7 +5581,7 @@ sun/net/www/MimeTable$1	IMPLEMENTED_UNVERIFIED	compiled	0	3	0	0	0	0
 sun/net/www/MimeTable$2	IMPLEMENTED_UNVERIFIED	compiled	0	3	0	0	0	0	
 sun/net/www/MimeTable$DefaultInstanceHolder	IMPLEMENTED_UNVERIFIED	compiled	0	3	0	0	0	0	
 sun/net/www/MimeTable$DefaultInstanceHolder$1	IMPLEMENTED_UNVERIFIED	compiled	0	3	0	0	0	0	
-sun/net/www/ParseUtil	PARTIAL	compiled	14	8	0	0	0	0	
+sun/net/www/ParseUtil	PARTIAL	compiled	17	5	0	0	0	0	
 sun/net/www/URLConnection	PARTIAL	compiled	6	14	0	0	0	0	
 sun/net/www/content/text/Generic	IMPLEMENTED_UNVERIFIED	compiled	0	1	0	0	0	0	
 sun/net/www/content/text/PlainTextInputStream	IMPLEMENTED_UNVERIFIED	compiled	0	1	0	0	0	0	
@@ -5607,7 +5607,7 @@ sun/net/www/http/KeepAliveStreamCleaner	PARTIAL	compiled	2	6	0	0	0	0
 sun/net/www/http/KeepAliveStreamCleaner$1	VERIFIED	compiled	3	0	0	0	0	0	
 sun/net/www/http/KeepAliveStreamCleaner$2	VERIFIED	compiled	3	0	0	0	0	0	
 sun/net/www/http/PosterOutputStream	PARTIAL	compiled	3	2	0	0	0	0	
-sun/net/www/protocol/file/FileURLConnection	PARTIAL	compiled	10	5	0	0	0	0	
+sun/net/www/protocol/file/FileURLConnection	PARTIAL	compiled	11	4	0	0	0	0	
 sun/net/www/protocol/file/Handler	VERIFIED	compiled	6	0	0	0	0	0	
 sun/net/www/protocol/ftp/FtpURLConnection	IMPLEMENTED_UNVERIFIED	compiled	0	17	0	0	0	0	
 sun/net/www/protocol/ftp/FtpURLConnection$1	IMPLEMENTED_UNVERIFIED	compiled	0	3	0	0	0	0	
@@ -5659,14 +5659,14 @@ sun/net/www/protocol/https/DelegateHttpsURLConnection	PARTIAL	compiled	3	1	0	0	0
 sun/net/www/protocol/https/Handler	PARTIAL	compiled	4	1	0	0	0	0	
 sun/net/www/protocol/https/HttpsClient	PARTIAL	compiled	18	11	0	0	0	0	
 sun/net/www/protocol/https/HttpsURLConnectionImpl	PARTIAL	compiled	24	48	0	0	0	0	
-sun/net/www/protocol/jar/Handler	PARTIAL	compiled	10	2	0	0	0	0	
-sun/net/www/protocol/jar/JarFileFactory	IMPLEMENTED_UNVERIFIED	compiled	0	13	0	0	0	0	
-sun/net/www/protocol/jar/JarURLConnection	IMPLEMENTED_UNVERIFIED	compiled	0	24	0	0	0	0	
-sun/net/www/protocol/jar/JarURLConnection$JarURLInputStream	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
-sun/net/www/protocol/jar/URLJarFile	IMPLEMENTED_UNVERIFIED	compiled	0	14	0	0	0	0	
+sun/net/www/protocol/jar/Handler	PARTIAL	compiled	11	1	0	0	0	0	
+sun/net/www/protocol/jar/JarFileFactory	PARTIAL	compiled	11	2	0	0	0	0	
+sun/net/www/protocol/jar/JarURLConnection	PARTIAL	compiled	13	11	0	0	0	0	
+sun/net/www/protocol/jar/JarURLConnection$JarURLInputStream	VERIFIED	compiled	2	0	0	0	0	0	
+sun/net/www/protocol/jar/URLJarFile	PARTIAL	compiled	8	6	0	0	0	0	
 sun/net/www/protocol/jar/URLJarFile$1	IMPLEMENTED_UNVERIFIED	compiled	0	3	0	0	0	0	
 sun/net/www/protocol/jar/URLJarFile$URLJarFileCloseController	ABSTRACT		0	0	0	0	0	1	
-sun/net/www/protocol/jar/URLJarFile$URLJarFileEntry	IMPLEMENTED_UNVERIFIED	compiled	0	4	0	0	0	0	
+sun/net/www/protocol/jar/URLJarFile$URLJarFileEntry	PARTIAL	compiled	2	2	0	0	0	0	
 sun/net/www/protocol/jar/URLJarFileCallBack	ABSTRACT		0	0	0	0	0	1	
 sun/net/www/protocol/jmod/Handler	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
 sun/net/www/protocol/jrt/Handler	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
@@ -5675,7 +5675,7 @@ sun/net/www/protocol/jrt/JavaRuntimeURLConnection$1	IMPLEMENTED_UNVERIFIED	compi
 sun/net/www/protocol/mailto/Handler	IMPLEMENTED_UNVERIFIED	compiled	0	4	0	0	0	0	
 sun/net/www/protocol/mailto/MailToURLConnection	IMPLEMENTED_UNVERIFIED	compiled	0	9	0	0	0	0	
 sun/nio/ByteBuffered	ABSTRACT		0	0	0	0	0	1	
-sun/nio/ch/AllocatedNativeObject	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
+sun/nio/ch/AllocatedNativeObject	PARTIAL	compiled	1	1	0	0	0	0	
 sun/nio/ch/AsynchronousChannelGroupImpl	IMPLEMENTED_UNVERIFIED	compiled	0	22	0	0	0	6	
 sun/nio/ch/AsynchronousChannelGroupImpl$1	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
 sun/nio/ch/AsynchronousChannelGroupImpl$2	IMPLEMENTED_UNVERIFIED	compiled	0	3	0	0	0	0	
@@ -5691,37 +5691,37 @@ sun/nio/ch/Cancellable	ABSTRACT		0	0	0	0	0	1
 sun/nio/ch/ChannelInputStream	PARTIAL	compiled	9	3	0	0	0	0	
 sun/nio/ch/ChannelOutputStream	PARTIAL	compiled	5	1	0	0	0	0	
 sun/nio/ch/CompletedFuture	IMPLEMENTED_UNVERIFIED	compiled	0	9	0	0	0	0	
-sun/nio/ch/DatagramChannelImpl	PARTIAL	compiled	0	67	8	0	0	0	native method without an implementation (3); cannot compile call to sun/nio/ch/Net.setInterface6(Ljava/io/FileDescriptor;I)V: no implementation (1); cannot compile call to sun/nio/ch/Net.getInterface4(Ljava/io/FileDescriptor;)I: no implementation (1)
+sun/nio/ch/DatagramChannelImpl	PARTIAL	compiled	38	37	0	0	0	0	
 sun/nio/ch/DatagramChannelImpl$AbstractSelectableChannels	IMPLEMENTED_UNVERIFIED	compiled	0	4	0	0	0	0	
 sun/nio/ch/DatagramChannelImpl$DatagramPackets	IMPLEMENTED_UNVERIFIED	compiled	0	5	0	0	0	0	
 sun/nio/ch/DatagramChannelImpl$DefaultOptionsHolder	IMPLEMENTED_UNVERIFIED	compiled	0	3	0	0	0	0	
-sun/nio/ch/DatagramDispatcher	PARTIAL	compiled	0	2	10	0	0	0	native method without an implementation (5); cannot compile call to sun/nio/ch/DatagramDispatcher.read0(Ljava/io/FileDescriptor;JI)I: no implementation (1); cannot compile call to sun/nio/ch/DatagramDispatcher.readv0(Ljava/io/FileDescriptor;JI)J: no implementation (1)
+sun/nio/ch/DatagramDispatcher	PARTIAL	compiled	4	8	0	0	0	0	
 sun/nio/ch/DatagramSocketAdaptor	IMPLEMENTED_UNVERIFIED	compiled	0	60	0	0	0	0	
 sun/nio/ch/DatagramSocketAdaptor$DatagramSockets	IMPLEMENTED_UNVERIFIED	compiled	0	3	0	0	0	0	
 sun/nio/ch/DatagramSocketAdaptor$NetworkInterfaces	IMPLEMENTED_UNVERIFIED	compiled	0	5	0	0	0	0	
 sun/nio/ch/DefaultAsynchronousChannelProvider	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
 sun/nio/ch/DefaultPollerProvider	IMPLEMENTED_UNVERIFIED	compiled	0	3	0	0	0	0	
-sun/nio/ch/DefaultSelectorProvider	IMPLEMENTED_UNVERIFIED	compiled	0	3	0	0	0	0	
+sun/nio/ch/DefaultSelectorProvider	PARTIAL	compiled	2	1	0	0	0	0	
 sun/nio/ch/DirectBuffer	ABSTRACT		0	0	0	0	0	3	
 sun/nio/ch/DummySocketImpl	IMPLEMENTED_UNVERIFIED	compiled	0	23	0	0	0	0	
-sun/nio/ch/EPoll	PARTIAL	compiled	0	6	7	0	0	0	native method without an implementation (6); cannot compile call to sun/nio/ch/EPoll.eventSize()I: no implementation (1)
-sun/nio/ch/EPollPoller	PARTIAL	compiled	0	1	4	0	0	0	cannot compile call to sun/nio/ch/EPoll.ctl(IIII)I: no implementation (2); cannot compile call to sun/nio/ch/EPoll.create()I: no implementation (1); cannot compile call to sun/nio/ch/EPoll.wait(IJII)I: no implementation (1)
-sun/nio/ch/EPollPort	PARTIAL	compiled	0	3	4	0	0	0	cannot compile call to sun/nio/ch/EPoll.create()I: no implementation (1); cannot compile call to sun/nio/ch/FileDispatcherImpl.closeIntFD(I)V: no implementation (1); cannot compile call to sun/nio/ch/IOUtil.write1(IB)I: no implementation (1)
+sun/nio/ch/EPoll	PARTIAL	compiled	12	1	0	0	0	0	
+sun/nio/ch/EPollPoller	IMPLEMENTED_UNVERIFIED	compiled	0	5	0	0	0	0	
+sun/nio/ch/EPollPort	IMPLEMENTED_UNVERIFIED	compiled	0	7	0	0	0	0	
 sun/nio/ch/EPollPort$Event	IMPLEMENTED_UNVERIFIED	compiled	0	3	0	0	0	0	
-sun/nio/ch/EPollPort$EventHandlerTask	PARTIAL	compiled	0	2	1	0	0	0	cannot compile call to sun/nio/ch/EPoll.wait(IJII)I: no implementation (1)
-sun/nio/ch/EPollSelectorImpl	PARTIAL	compiled	0	5	6	0	0	0	cannot compile call to sun/nio/ch/EPoll.ctl(IIII)I: no implementation (2); cannot compile call to sun/nio/ch/EPoll.create()I: no implementation (1); cannot compile call to sun/nio/ch/EPoll.wait(IJII)I: no implementation (1)
-sun/nio/ch/EPollSelectorProvider	IMPLEMENTED_UNVERIFIED	compiled	0	3	0	0	0	0	
-sun/nio/ch/EventFD	PARTIAL	compiled	0	2	6	0	0	0	native method without an implementation (2); cannot compile call to sun/nio/ch/EventFD.eventfd0()I: no implementation (1); cannot compile call to sun/nio/ch/EventFD.set0(I)I: no implementation (1)
+sun/nio/ch/EPollPort$EventHandlerTask	IMPLEMENTED_UNVERIFIED	compiled	0	3	0	0	0	0	
+sun/nio/ch/EPollSelectorImpl	VERIFIED	compiled	11	0	0	0	0	0	
+sun/nio/ch/EPollSelectorProvider	PARTIAL	compiled	2	1	0	0	0	0	
+sun/nio/ch/EventFD	VERIFIED	compiled	8	0	0	0	0	0	
 sun/nio/ch/ExtendedSocketOption	PARTIAL	compiled	1	1	0	0	0	0	
 sun/nio/ch/ExtendedSocketOption$1	PARTIAL	compiled	2	2	0	0	0	0	
-sun/nio/ch/FileChannelImpl	PARTIAL	compiled	30	16	0	0	0	0	
+sun/nio/ch/FileChannelImpl	PARTIAL	compiled	37	9	0	0	0	0	
 sun/nio/ch/FileChannelImpl$1	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
 sun/nio/ch/FileChannelImpl$2	IMPLEMENTED_UNVERIFIED	compiled	0	5	0	0	0	0	
 sun/nio/ch/FileChannelImpl$3	IMPLEMENTED_UNVERIFIED	compiled	0	5	0	0	0	0	
 sun/nio/ch/FileChannelImpl$Closer	VERIFIED	compiled	2	0	0	0	0	0	
-sun/nio/ch/FileChannelImpl$DefaultUnmapper	IMPLEMENTED_UNVERIFIED	compiled	0	4	0	0	0	0	
+sun/nio/ch/FileChannelImpl$DefaultUnmapper	VERIFIED	compiled	4	0	0	0	0	0	
 sun/nio/ch/FileChannelImpl$SyncUnmapper	IMPLEMENTED_UNVERIFIED	compiled	0	4	0	0	0	0	
-sun/nio/ch/FileChannelImpl$Unmapper	IMPLEMENTED_UNVERIFIED	compiled	0	7	0	0	0	2	
+sun/nio/ch/FileChannelImpl$Unmapper	VERIFIED	compiled	7	0	0	0	0	2	
 sun/nio/ch/FileDispatcher	VERIFIED	compiled	1	0	0	0	0	17	
 sun/nio/ch/FileDispatcherImpl	PARTIAL	compiled	6	2	0	0	0	0	
 sun/nio/ch/FileKey	PARTIAL	compiled	6	1	0	0	0	0	
@@ -5729,13 +5729,13 @@ sun/nio/ch/FileLockImpl	PARTIAL	compiled	5	1	0	0	0	0
 sun/nio/ch/FileLockTable	PARTIAL	compiled	7	2	0	0	0	0	
 sun/nio/ch/FileLockTable$FileLockReference	PARTIAL	compiled	1	1	0	0	0	0	
 sun/nio/ch/Groupable	ABSTRACT		0	0	0	0	0	1	
-sun/nio/ch/IOStatus	PARTIAL	compiled	3	4	0	0	0	0	
-sun/nio/ch/IOUtil	PARTIAL	compiled	18	17	6	0	0	0	native method without an implementation (6)
+sun/nio/ch/IOStatus	PARTIAL	compiled	4	3	0	0	0	0	
+sun/nio/ch/IOUtil	PARTIAL	compiled	30	10	1	0	0	0	native method without an implementation (1)
 sun/nio/ch/IOUtil$LinkedRunnable	IMPLEMENTED_UNVERIFIED	compiled	0	8	0	0	0	0	
 sun/nio/ch/IOUtil$Releaser	IMPLEMENTED_UNVERIFIED	compiled	0	8	0	0	0	0	
-sun/nio/ch/IOVecWrapper	IMPLEMENTED_UNVERIFIED	compiled	0	12	0	0	0	0	
-sun/nio/ch/IOVecWrapper$Deallocator	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
-sun/nio/ch/InheritedChannel	PARTIAL	compiled	0	6	14	0	0	0	native method without an implementation (10); cannot compile call to sun/nio/ch/InheritedChannel.dup2(II)V: no implementation (1); cannot compile call to sun/nio/ch/InheritedChannel.dup(I)I: no implementation (1)
+sun/nio/ch/IOVecWrapper	VERIFIED	compiled	12	0	0	0	0	0	
+sun/nio/ch/IOVecWrapper$Deallocator	PARTIAL	compiled	1	1	0	0	0	0	
+sun/nio/ch/InheritedChannel	IMPLEMENTED_UNVERIFIED	compiled	0	20	0	0	0	0	
 sun/nio/ch/InheritedChannel$InheritedDatagramChannelImpl	IMPLEMENTED_UNVERIFIED	compiled	0	27	0	0	0	0	
 sun/nio/ch/InheritedChannel$InheritedServerSocketChannelImpl	IMPLEMENTED_UNVERIFIED	compiled	0	16	0	0	0	0	
 sun/nio/ch/InheritedChannel$InheritedSocketChannelImpl	IMPLEMENTED_UNVERIFIED	compiled	0	26	0	0	0	0	
@@ -5752,11 +5752,11 @@ sun/nio/ch/MembershipKeyImpl$Type6	IMPLEMENTED_UNVERIFIED	compiled	0	4	0	0	0	0
 sun/nio/ch/MembershipRegistry	IMPLEMENTED_UNVERIFIED	compiled	0	6	0	0	0	0	
 sun/nio/ch/MembershipRegistry$ThrowingConsumer	ABSTRACT		0	0	0	0	0	1	
 sun/nio/ch/NativeDispatcher	PARTIAL	compiled	4	4	0	0	0	5	
-sun/nio/ch/NativeObject	IMPLEMENTED_UNVERIFIED	compiled	0	26	0	0	0	0	
-sun/nio/ch/NativeSocketAddress	PARTIAL	compiled	0	18	13	0	0	0	native method without an implementation (12); cannot compile call to sun/nio/ch/NativeSocketAddress.AFINET()I: no implementation (1)
-sun/nio/ch/NativeThread	PARTIAL	compiled	7	4	1	0	0	0	native method without an implementation (1)
+sun/nio/ch/NativeObject	PARTIAL	compiled	4	22	0	0	0	0	
+sun/nio/ch/NativeSocketAddress	PARTIAL	compiled	26	5	0	0	0	0	
+sun/nio/ch/NativeThread	PARTIAL	compiled	9	3	0	0	0	0	
 sun/nio/ch/NativeThreadSet	VERIFIED	compiled	5	0	0	0	0	0	
-sun/nio/ch/Net	PARTIAL	compiled	44	34	17	0	0	0	native method without an implementation (9); cannot compile call to sun/nio/ch/Net.joinOrDrop4(ZLjava/io/FileDescriptor;III)I: no implementation (2); cannot compile call to sun/nio/ch/Net.blockOrUnblock4(ZLjava/io/FileDescriptor;III)I: no implementation (2)
+sun/nio/ch/Net	PARTIAL	compiled	49	45	1	0	0	0	native method without an implementation (1)
 sun/nio/ch/Net$1	PARTIAL	compiled	1	1	0	0	0	0	
 sun/nio/ch/Net$2	IMPLEMENTED_UNVERIFIED	compiled	0	3	0	0	0	0	
 sun/nio/ch/NioSocketImpl	PARTIAL	compiled	48	8	0	0	0	0	
@@ -5764,8 +5764,8 @@ sun/nio/ch/NioSocketImpl$1	PARTIAL	compiled	3	2	0	0	0	0
 sun/nio/ch/NioSocketImpl$2	PARTIAL	compiled	2	2	0	0	0	0	
 sun/nio/ch/OptionKey	VERIFIED	compiled	3	0	0	0	0	0	
 sun/nio/ch/PendingFuture	IMPLEMENTED_UNVERIFIED	compiled	0	21	0	0	0	0	
-sun/nio/ch/PipeImpl	PARTIAL	compiled	0	2	1	0	0	0	cannot compile call to sun/nio/ch/IOUtil.makePipe(Z)J: no implementation (1)
-sun/nio/ch/PollSelectorImpl	PARTIAL	compiled	0	18	6	0	0	0	cannot compile call to sun/nio/ch/IOUtil.makePipe(Z)J: no implementation (1); cannot compile call to sun/nio/ch/PollSelectorImpl.poll(JII)I: no implementation (1); cannot compile call to sun/nio/ch/FileDispatcherImpl.closeIntFD(I)V: no implementation (1)
+sun/nio/ch/PipeImpl	VERIFIED	compiled	3	0	0	0	0	0	
+sun/nio/ch/PollSelectorImpl	PARTIAL	compiled	0	22	2	0	0	0	cannot compile call to sun/nio/ch/PollSelectorImpl.poll(JII)I: no implementation (1); native method without an implementation (1)
 sun/nio/ch/PollSelectorProvider	IMPLEMENTED_UNVERIFIED	compiled	0	3	0	0	0	0	
 sun/nio/ch/Poller	IMPLEMENTED_UNVERIFIED	compiled	0	30	0	0	0	3	
 sun/nio/ch/Poller$Request	IMPLEMENTED_UNVERIFIED	compiled	0	4	0	0	0	0	
@@ -5777,48 +5777,48 @@ sun/nio/ch/Reflect	IMPLEMENTED_UNVERIFIED	compiled	0	13	0	0	0	0
 sun/nio/ch/Reflect$1	IMPLEMENTED_UNVERIFIED	compiled	0	3	0	0	0	0	
 sun/nio/ch/Reflect$ReflectionError	IMPLEMENTED_UNVERIFIED	compiled	0	1	0	0	0	0	
 sun/nio/ch/SelChImpl	IMPLEMENTED_UNVERIFIED	compiled	0	3	0	0	0	6	
-sun/nio/ch/SelectionKeyImpl	IMPLEMENTED_UNVERIFIED	compiled	0	26	0	0	0	0	
-sun/nio/ch/SelectorImpl	IMPLEMENTED_UNVERIFIED	compiled	0	20	0	0	0	4	
-sun/nio/ch/SelectorProviderImpl	IMPLEMENTED_UNVERIFIED	compiled	0	9	0	0	0	1	
+sun/nio/ch/SelectionKeyImpl	PARTIAL	compiled	16	10	0	0	0	0	
+sun/nio/ch/SelectorImpl	PARTIAL	compiled	17	3	0	0	0	4	
+sun/nio/ch/SelectorProviderImpl	PARTIAL	compiled	5	4	0	0	0	1	
 sun/nio/ch/ServerSocketAdaptor	IMPLEMENTED_UNVERIFIED	compiled	0	22	0	0	0	0	
-sun/nio/ch/ServerSocketChannelImpl	IMPLEMENTED_UNVERIFIED	compiled	0	41	0	0	0	0	
+sun/nio/ch/ServerSocketChannelImpl	PARTIAL	compiled	27	14	0	0	0	0	
 sun/nio/ch/ServerSocketChannelImpl$DefaultOptionsHolder	IMPLEMENTED_UNVERIFIED	compiled	0	4	0	0	0	0	
 sun/nio/ch/SimpleAsynchronousFileChannelImpl	IMPLEMENTED_UNVERIFIED	compiled	0	12	0	0	0	0	
 sun/nio/ch/SimpleAsynchronousFileChannelImpl$1	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
 sun/nio/ch/SimpleAsynchronousFileChannelImpl$2	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
 sun/nio/ch/SimpleAsynchronousFileChannelImpl$3	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
 sun/nio/ch/SimpleAsynchronousFileChannelImpl$DefaultExecutorHolder	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
-sun/nio/ch/SinkChannelImpl	IMPLEMENTED_UNVERIFIED	compiled	0	22	0	0	0	0	
+sun/nio/ch/SinkChannelImpl	PARTIAL	compiled	10	12	0	0	0	0	
 sun/nio/ch/SocketAdaptor	IMPLEMENTED_UNVERIFIED	compiled	0	53	0	0	0	0	
-sun/nio/ch/SocketChannelImpl	IMPLEMENTED_UNVERIFIED	compiled	0	69	0	0	0	0	
-sun/nio/ch/SocketChannelImpl$DefaultOptionsHolder	IMPLEMENTED_UNVERIFIED	compiled	0	4	0	0	0	0	
-sun/nio/ch/SocketDispatcher	PARTIAL	compiled	6	2	2	0	0	0	stops the program when called (2)
+sun/nio/ch/SocketChannelImpl	PARTIAL	compiled	39	30	0	0	0	0	
+sun/nio/ch/SocketChannelImpl$DefaultOptionsHolder	PARTIAL	compiled	3	1	0	0	0	0	
+sun/nio/ch/SocketDispatcher	VERIFIED	compiled	10	0	0	0	0	0	
 sun/nio/ch/SocketInputStream	IMPLEMENTED_UNVERIFIED	compiled	0	7	0	0	0	0	
 sun/nio/ch/SocketOptionRegistry	PARTIAL	compiled	1	1	0	0	0	0	
 sun/nio/ch/SocketOptionRegistry$LazyInitialization	PARTIAL	compiled	2	1	0	0	0	0	
 sun/nio/ch/SocketOptionRegistry$RegistryKey	VERIFIED	compiled	3	0	0	0	0	0	
 sun/nio/ch/SocketOutputStream	IMPLEMENTED_UNVERIFIED	compiled	0	5	0	0	0	0	
-sun/nio/ch/SourceChannelImpl	IMPLEMENTED_UNVERIFIED	compiled	0	22	0	0	0	0	
+sun/nio/ch/SourceChannelImpl	PARTIAL	compiled	11	11	0	0	0	0	
 sun/nio/ch/Streams	PARTIAL	compiled	2	1	0	0	0	0	
 sun/nio/ch/ThreadPool	IMPLEMENTED_UNVERIFIED	compiled	0	14	0	0	0	0	
 sun/nio/ch/ThreadPool$DefaultThreadPoolHolder	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
 sun/nio/ch/UnixAsynchronousServerSocketChannelImpl	IMPLEMENTED_UNVERIFIED	compiled	0	8	0	0	0	0	
 sun/nio/ch/UnixAsynchronousServerSocketChannelImpl$1	IMPLEMENTED_UNVERIFIED	compiled	0	3	0	0	0	0	
-sun/nio/ch/UnixAsynchronousSocketChannelImpl	PARTIAL	compiled	0	16	2	0	0	0	cannot compile call to sun/nio/ch/UnixAsynchronousSocketChannelImpl.checkConnect(I)V: no implementation (1); native method without an implementation (1)
+sun/nio/ch/UnixAsynchronousSocketChannelImpl	IMPLEMENTED_UNVERIFIED	compiled	0	18	0	0	0	0	
 sun/nio/ch/UnixAsynchronousSocketChannelImpl$1	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
 sun/nio/ch/UnixAsynchronousSocketChannelImpl$2	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
 sun/nio/ch/UnixAsynchronousSocketChannelImpl$OpType	IMPLEMENTED_UNVERIFIED	compiled	0	5	0	0	0	0	
 sun/nio/ch/UnixDispatcher	VERIFIED	compiled	8	0	0	0	0	0	
-sun/nio/ch/UnixDomainSockets	PARTIAL	compiled	0	11	12	0	0	0	native method without an implementation (6); cannot compile call to sun/nio/ch/UnixDomainSockets.localAddress0(Ljava/io/FileDescriptor;)[B: no implementation (1); cannot compile call to sun/nio/ch/UnixDomainSockets.socket0()I: no implementation (1)
+sun/nio/ch/UnixDomainSockets	IMPLEMENTED_UNVERIFIED	compiled	0	23	0	0	0	0	
 sun/nio/ch/UnixDomainSockets$UnnamedHolder	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
 sun/nio/ch/UnixDomainSocketsUtil	IMPLEMENTED_UNVERIFIED	compiled	0	4	0	0	0	0	
-sun/nio/ch/UnixFileDispatcherImpl	PARTIAL	compiled	23	14	6	0	0	0	stops the program when called (6)
-sun/nio/ch/Util	PARTIAL	compiled	6	19	0	0	0	0	
-sun/nio/ch/Util$1	IMPLEMENTED_UNVERIFIED	compiled	0	5	0	0	0	0	
-sun/nio/ch/Util$2	IMPLEMENTED_UNVERIFIED	compiled	0	17	0	0	0	0	
-sun/nio/ch/Util$3	BLOCKED		0	0	0	3	0	0	
-sun/nio/ch/Util$4	BLOCKED		0	0	0	3	0	0	
-sun/nio/ch/Util$BufferCache	IMPLEMENTED_UNVERIFIED	compiled	0	8	0	0	0	0	
+sun/nio/ch/UnixFileDispatcherImpl	PARTIAL	compiled	35	7	1	0	0	0	stops the program when called (1)
+sun/nio/ch/Util	PARTIAL	compiled	15	10	0	0	0	0	
+sun/nio/ch/Util$1	VERIFIED	compiled	5	0	0	0	0	0	
+sun/nio/ch/Util$2	PARTIAL	compiled	2	15	0	0	0	0	
+sun/nio/ch/Util$3	VERIFIED	compiled	3	0	0	0	0	0	
+sun/nio/ch/Util$4	VERIFIED	compiled	3	0	0	0	0	0	
+sun/nio/ch/Util$BufferCache	VERIFIED	compiled	8	0	0	0	0	0	
 sun/nio/cs/ArrayDecoder	IMPLEMENTED_UNVERIFIED	compiled	0	3	0	0	0	1	
 sun/nio/cs/ArrayEncoder	IMPLEMENTED_UNVERIFIED	compiled	0	3	0	0	0	1	
 sun/nio/cs/Big5	IMPLEMENTED_UNVERIFIED	compiled	0	5	0	0	0	0	
@@ -5999,7 +5999,7 @@ sun/nio/cs/UTF_32Coder$Encoder	IMPLEMENTED_UNVERIFIED	compiled	0	4	0	0	0	0
 sun/nio/cs/UTF_32LE	IMPLEMENTED_UNVERIFIED	compiled	0	5	0	0	0	0	
 sun/nio/cs/UTF_32LE_BOM	IMPLEMENTED_UNVERIFIED	compiled	0	5	0	0	0	0	
 sun/nio/cs/UTF_8	PARTIAL	compiled	6	1	0	0	0	0	
-sun/nio/cs/UTF_8$Decoder	PARTIAL	compiled	9	9	0	0	0	0	
+sun/nio/cs/UTF_8$Decoder	PARTIAL	compiled	11	7	0	0	0	0	
 sun/nio/cs/UTF_8$Encoder	VERIFIED	compiled	9	0	0	0	0	0	
 sun/nio/cs/Unicode	VERIFIED	compiled	2	0	0	0	0	0	
 sun/nio/cs/UnicodeDecoder	PARTIAL	compiled	4	1	0	0	0	0	
@@ -6042,10 +6042,10 @@ sun/nio/fs/LinuxWatchService$LinuxWatchKey	IMPLEMENTED_UNVERIFIED	compiled	0	5	0
 sun/nio/fs/LinuxWatchService$Poller	IMPLEMENTED_UNVERIFIED	compiled	0	12	0	0	0	0	
 sun/nio/fs/MimeTypesFileTypeDetector	IMPLEMENTED_UNVERIFIED	compiled	0	5	0	0	0	0	
 sun/nio/fs/MimeTypesFileTypeDetector$1	IMPLEMENTED_UNVERIFIED	compiled	0	3	0	0	0	0	
-sun/nio/fs/NativeBuffer	PARTIAL	compiled	6	3	0	0	0	0	
-sun/nio/fs/NativeBuffer$Deallocator	PARTIAL	compiled	1	1	0	0	0	0	
+sun/nio/fs/NativeBuffer	VERIFIED	compiled	9	0	0	0	0	0	
+sun/nio/fs/NativeBuffer$Deallocator	VERIFIED	compiled	2	0	0	0	0	0	
 sun/nio/fs/NativeBuffers	PARTIAL	compiled	7	1	0	0	0	0	
-sun/nio/fs/NativeBuffers$1	IMPLEMENTED_UNVERIFIED	compiled	0	3	0	0	0	0	
+sun/nio/fs/NativeBuffers$1	VERIFIED	compiled	3	0	0	0	0	0	
 sun/nio/fs/UnixChannelFactory	PARTIAL	compiled	4	2	0	0	0	0	
 sun/nio/fs/UnixChannelFactory$1	VERIFIED	compiled	1	0	0	0	0	0	
 sun/nio/fs/UnixChannelFactory$Flags	VERIFIED	compiled	2	0	0	0	0	0	
@@ -6059,7 +6059,7 @@ sun/nio/fs/UnixFileAttributeViews$Posix	PARTIAL	compiled	9	8	0	0	0	0
 sun/nio/fs/UnixFileAttributeViews$Unix	IMPLEMENTED_UNVERIFIED	compiled	0	5	0	0	0	0	
 sun/nio/fs/UnixFileAttributes	PARTIAL	compiled	19	11	0	0	0	0	
 sun/nio/fs/UnixFileAttributes$UnixAsBasicFileAttributes	PARTIAL	compiled	8	3	0	0	0	0	
-sun/nio/fs/UnixFileKey	PARTIAL	compiled	1	3	0	0	0	0	
+sun/nio/fs/UnixFileKey	PARTIAL	compiled	2	2	0	0	0	0	
 sun/nio/fs/UnixFileModeAttribute	PARTIAL	compiled	2	1	0	0	0	0	
 sun/nio/fs/UnixFileModeAttribute$1	VERIFIED	compiled	1	0	0	0	0	0	
 sun/nio/fs/UnixFileStore	IMPLEMENTED_UNVERIFIED	compiled	0	26	0	0	0	1	
@@ -6087,7 +6087,7 @@ sun/nio/fs/UnixSecureDirectoryStream$BasicFileAttributeViewImpl	IMPLEMENTED_UNVE
 sun/nio/fs/UnixSecureDirectoryStream$PosixFileAttributeViewImpl	IMPLEMENTED_UNVERIFIED	compiled	0	12	0	0	0	0	
 sun/nio/fs/UnixUriUtils	PARTIAL	compiled	9	1	0	0	0	0	
 sun/nio/fs/UnixUserDefinedFileAttributeView	PARTIAL	compiled	1	20	0	0	0	1	
-sun/nio/fs/UnixUserPrincipals	PARTIAL	compiled	1	7	0	0	0	0	
+sun/nio/fs/UnixUserPrincipals	PARTIAL	compiled	3	5	0	0	0	0	
 sun/nio/fs/UnixUserPrincipals$Group	IMPLEMENTED_UNVERIFIED	compiled	0	1	0	0	0	0	
 sun/nio/fs/UnixUserPrincipals$User	PARTIAL	compiled	3	5	0	0	0	0	
 sun/nio/fs/Util	PARTIAL	compiled	7	2	0	0	0	0	
@@ -6116,7 +6116,7 @@ sun/reflect/annotation/TypeAnnotation$TypeAnnotationTarget	IMPLEMENTED_UNVERIFIE
 sun/reflect/annotation/TypeAnnotation$TypeAnnotationTargetInfo	IMPLEMENTED_UNVERIFIED	compiled	0	7	0	0	0	0	
 sun/reflect/annotation/TypeAnnotationParser	MISSING	runtime	0	0	17	0	0	0	stops the program when called (17)
 sun/reflect/annotation/TypeNotPresentExceptionProxy	IMPLEMENTED_UNVERIFIED	compiled	0	5	0	0	0	0	
-sun/reflect/generics/factory/CoreReflectionFactory	PARTIAL	compiled	14	7	0	0	0	0	
+sun/reflect/generics/factory/CoreReflectionFactory	PARTIAL	compiled	16	5	0	0	0	0	
 sun/reflect/generics/factory/GenericsFactory	ABSTRACT		0	0	0	0	0	15	
 sun/reflect/generics/parser/SignatureParser	PARTIAL	compiled	38	2	0	0	0	0	
 sun/reflect/generics/reflectiveObjects/GenericArrayTypeImpl	PARTIAL	compiled	4	2	0	0	0	0	
@@ -6133,9 +6133,9 @@ sun/reflect/generics/repository/GenericDeclRepository	VERIFIED	compiled	4	0	0	0	
 sun/reflect/generics/repository/MethodRepository	VERIFIED	compiled	4	0	0	0	0	0	
 sun/reflect/generics/scope/AbstractScope	VERIFIED	compiled	4	0	0	0	0	1	
 sun/reflect/generics/scope/ClassScope	VERIFIED	compiled	3	0	0	0	0	0	
-sun/reflect/generics/scope/ConstructorScope	PARTIAL	compiled	2	2	0	0	0	0	
+sun/reflect/generics/scope/ConstructorScope	VERIFIED	compiled	4	0	0	0	0	0	
 sun/reflect/generics/scope/DummyScope	IMPLEMENTED_UNVERIFIED	compiled	0	4	0	0	0	0	
-sun/reflect/generics/scope/MethodScope	PARTIAL	compiled	2	2	0	0	0	0	
+sun/reflect/generics/scope/MethodScope	VERIFIED	compiled	4	0	0	0	0	0	
 sun/reflect/generics/scope/Scope	ABSTRACT		0	0	0	0	0	1	
 sun/reflect/generics/tree/ArrayTypeSignature	VERIFIED	compiled	4	0	0	0	0	0	
 sun/reflect/generics/tree/BaseType	ABSTRACT		0	0	0	0	0	0	
@@ -6145,7 +6145,7 @@ sun/reflect/generics/tree/ByteSignature	IMPLEMENTED_UNVERIFIED	compiled	0	4	0	0	
 sun/reflect/generics/tree/CharSignature	IMPLEMENTED_UNVERIFIED	compiled	0	4	0	0	0	0	
 sun/reflect/generics/tree/ClassSignature	PARTIAL	compiled	5	1	0	0	0	0	
 sun/reflect/generics/tree/ClassTypeSignature	VERIFIED	compiled	4	0	0	0	0	0	
-sun/reflect/generics/tree/DoubleSignature	IMPLEMENTED_UNVERIFIED	compiled	0	4	0	0	0	0	
+sun/reflect/generics/tree/DoubleSignature	VERIFIED	compiled	4	0	0	0	0	0	
 sun/reflect/generics/tree/FieldTypeSignature	ABSTRACT		0	0	0	0	0	0	
 sun/reflect/generics/tree/FloatSignature	IMPLEMENTED_UNVERIFIED	compiled	0	4	0	0	0	0	
 sun/reflect/generics/tree/FormalTypeParameter	VERIFIED	compiled	5	0	0	0	0	0	
@@ -6161,9 +6161,9 @@ sun/reflect/generics/tree/TypeArgument	ABSTRACT		0	0	0	0	0	0
 sun/reflect/generics/tree/TypeSignature	ABSTRACT		0	0	0	0	0	0	
 sun/reflect/generics/tree/TypeTree	ABSTRACT		0	0	0	0	0	1	
 sun/reflect/generics/tree/TypeVariableSignature	VERIFIED	compiled	4	0	0	0	0	0	
-sun/reflect/generics/tree/VoidDescriptor	PARTIAL	compiled	3	1	0	0	0	0	
+sun/reflect/generics/tree/VoidDescriptor	VERIFIED	compiled	4	0	0	0	0	0	
 sun/reflect/generics/tree/Wildcard	VERIFIED	compiled	6	0	0	0	0	0	
-sun/reflect/generics/visitor/Reifier	PARTIAL	compiled	14	9	0	0	0	0	
+sun/reflect/generics/visitor/Reifier	PARTIAL	compiled	16	7	0	0	0	0	
 sun/reflect/generics/visitor/TypeTreeVisitor	ABSTRACT		0	0	0	0	0	17	
 sun/reflect/generics/visitor/Visitor	ABSTRACT		0	0	0	0	0	2	
 sun/reflect/misc/ConstructorUtil	IMPLEMENTED_UNVERIFIED	compiled	0	3	0	0	0	0	
@@ -7110,7 +7110,7 @@ sun/security/ssl/TrustStoreManager	IMPLEMENTED_UNVERIFIED	compiled	0	4	0	0	0	0
 sun/security/ssl/TrustStoreManager$TrustAnchorManager	IMPLEMENTED_UNVERIFIED	compiled	0	5	0	0	0	0	
 sun/security/ssl/TrustStoreManager$TrustStoreDescriptor	IMPLEMENTED_UNVERIFIED	compiled	0	5	0	0	0	0	
 sun/security/ssl/TrustStoreManager$TrustStoreDescriptor$1	IMPLEMENTED_UNVERIFIED	compiled	0	3	0	0	0	0	
-sun/security/ssl/Utilities	PARTIAL	compiled	1	13	0	0	0	0	
+sun/security/ssl/Utilities	PARTIAL	compiled	2	12	0	0	0	0	
 sun/security/ssl/X509Authentication	IMPLEMENTED_UNVERIFIED	compiled	0	12	0	0	0	0	
 sun/security/ssl/X509Authentication$X509Credentials	IMPLEMENTED_UNVERIFIED	compiled	0	1	0	0	0	0	
 sun/security/ssl/X509Authentication$X509Possession	IMPLEMENTED_UNVERIFIED	compiled	0	3	0	0	0	0	
@@ -7222,7 +7222,7 @@ sun/security/util/Event	IMPLEMENTED_UNVERIFIED	compiled	0	4	0	0	0	0
 sun/security/util/Event$Reporter	ABSTRACT		0	0	0	0	0	1	
 sun/security/util/Event$ReporterCategory	IMPLEMENTED_UNVERIFIED	compiled	0	5	0	0	0	0	
 sun/security/util/FilePaths	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
-sun/security/util/FilePermCompat	IMPLEMENTED_UNVERIFIED	compiled	0	4	0	0	0	0	
+sun/security/util/FilePermCompat	PARTIAL	compiled	1	3	0	0	0	0	
 sun/security/util/GCMParameters	IMPLEMENTED_UNVERIFIED	compiled	0	8	0	0	0	0	
 sun/security/util/HexDumpEncoder	IMPLEMENTED_UNVERIFIED	compiled	0	17	0	0	0	0	
 sun/security/util/HostnameChecker	PARTIAL	compiled	12	2	0	0	0	0	
@@ -7291,10 +7291,10 @@ sun/security/util/Resources_zh_CN	IMPLEMENTED_UNVERIFIED	compiled	0	3	0	0	0	0
 sun/security/util/Resources_zh_HK	IMPLEMENTED_UNVERIFIED	compiled	0	3	0	0	0	0	
 sun/security/util/Resources_zh_TW	IMPLEMENTED_UNVERIFIED	compiled	0	3	0	0	0	0	
 sun/security/util/SafeDHParameterSpec	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
-sun/security/util/SecurityConstants	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
-sun/security/util/SecurityProperties	IMPLEMENTED_UNVERIFIED	compiled	0	7	0	0	0	0	
+sun/security/util/SecurityConstants	PARTIAL	compiled	1	1	0	0	0	0	
+sun/security/util/SecurityProperties	PARTIAL	compiled	4	3	0	0	0	0	
 sun/security/util/SecurityProviderConstants	IMPLEMENTED_UNVERIFIED	compiled	0	7	0	0	0	0	
-sun/security/util/SignatureFileVerifier	IMPLEMENTED_UNVERIFIED	compiled	0	23	0	0	0	0	
+sun/security/util/SignatureFileVerifier	PARTIAL	compiled	2	21	0	0	0	0	
 sun/security/util/SignatureUtil	IMPLEMENTED_UNVERIFIED	compiled	0	20	0	0	0	0	
 sun/security/util/SignatureUtil$EdDSADigestAlgHolder	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
 sun/security/util/SignatureUtil$PSSParamsHolder	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
@@ -7426,20 +7426,20 @@ sun/security/x509/X509CertImpl	PARTIAL	compiled	17	64	0	0	0	0
 sun/security/x509/X509CertInfo	PARTIAL	compiled	9	24	0	0	0	0	
 sun/security/x509/X509Key	PARTIAL	compiled	12	10	0	0	0	0	
 sun/text/BreakDictionary	IMPLEMENTED_UNVERIFIED	compiled	0	7	0	0	0	0	
-sun/text/CollatorUtilities	IMPLEMENTED_UNVERIFIED	compiled	0	4	0	0	0	0	
+sun/text/CollatorUtilities	PARTIAL	compiled	2	2	0	0	0	0	
 sun/text/CompactByteArray	IMPLEMENTED_UNVERIFIED	compiled	0	15	0	0	0	0	
-sun/text/ComposedCharIter	IMPLEMENTED_UNVERIFIED	compiled	0	4	0	0	0	0	
+sun/text/ComposedCharIter	VERIFIED	compiled	4	0	0	0	0	0	
 sun/text/DictionaryBasedBreakIterator	IMPLEMENTED_UNVERIFIED	compiled	0	11	0	0	0	0	
-sun/text/IntHashtable	IMPLEMENTED_UNVERIFIED	compiled	0	18	0	0	0	0	
-sun/text/Normalizer	IMPLEMENTED_UNVERIFIED	compiled	0	4	0	0	0	0	
+sun/text/IntHashtable	PARTIAL	compiled	6	12	0	0	0	0	
+sun/text/Normalizer	PARTIAL	compiled	1	3	0	0	0	0	
 sun/text/RuleBasedBreakIterator	IMPLEMENTED_UNVERIFIED	compiled	0	32	0	0	0	0	
 sun/text/RuleBasedBreakIterator$SafeCharIterator	IMPLEMENTED_UNVERIFIED	compiled	0	11	0	0	0	0	
 sun/text/SupplementaryCharacterData	IMPLEMENTED_UNVERIFIED	compiled	0	4	0	0	0	0	
-sun/text/UCompactIntArray	IMPLEMENTED_UNVERIFIED	compiled	0	8	0	0	0	0	
+sun/text/UCompactIntArray	PARTIAL	compiled	6	2	0	0	0	0	
 sun/text/resources/BreakIteratorInfo	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
 sun/text/resources/BreakIteratorInfoProvider	ABSTRACT		0	0	0	0	0	0	
 sun/text/resources/BreakIteratorResources	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
-sun/text/resources/CollationData	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
+sun/text/resources/CollationData	VERIFIED	compiled	2	0	0	0	0	0	
 sun/text/resources/CollationDataProvider	ABSTRACT		0	0	0	0	0	0	
 sun/text/resources/FormatData	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
 sun/text/resources/FormatDataProvider	ABSTRACT		0	0	0	0	0	0	
@@ -7460,8 +7460,8 @@ sun/util/PreHashedMap$1$1	IMPLEMENTED_UNVERIFIED	compiled	0	6	0	0	0	0
 sun/util/PreHashedMap$2	IMPLEMENTED_UNVERIFIED	compiled	0	3	0	0	0	0	
 sun/util/PreHashedMap$2$1	IMPLEMENTED_UNVERIFIED	compiled	0	5	0	0	0	0	
 sun/util/PreHashedMap$2$1$1	IMPLEMENTED_UNVERIFIED	compiled	0	7	0	0	0	0	
-sun/util/PropertyResourceBundleCharset	IMPLEMENTED_UNVERIFIED	compiled	0	5	0	0	0	0	
-sun/util/PropertyResourceBundleCharset$PropertiesFileDecoder	IMPLEMENTED_UNVERIFIED	compiled	0	3	0	0	0	0	
+sun/util/PropertyResourceBundleCharset	PARTIAL	compiled	3	2	0	0	0	0	
+sun/util/PropertyResourceBundleCharset$PropertiesFileDecoder	VERIFIED	compiled	3	0	0	0	0	0	
 sun/util/ResourceBundleEnumeration	IMPLEMENTED_UNVERIFIED	compiled	0	4	0	0	0	0	
 sun/util/calendar/AbstractCalendar	PARTIAL	compiled	13	5	0	0	0	3	
 sun/util/calendar/BaseCalendar	PARTIAL	compiled	15	4	0	0	0	0	
@@ -7490,24 +7490,24 @@ sun/util/cldr/CLDRCalendarNameProviderImpl	IMPLEMENTED_UNVERIFIED	compiled	0	2	0
 sun/util/cldr/CLDRLocaleProviderAdapter	IMPLEMENTED_UNVERIFIED	compiled	0	24	0	0	0	0	
 sun/util/cldr/CLDRTimeZoneNameProviderImpl	IMPLEMENTED_UNVERIFIED	compiled	0	10	0	0	0	0	
 sun/util/cldr/CLDRTimeZoneNameProviderImpl$AVAILABLE_IDS	IMPLEMENTED_UNVERIFIED	compiled	0	3	0	0	0	0	
-sun/util/locale/BaseLocale	IMPLEMENTED_UNVERIFIED	compiled	0	12	0	0	0	0	
-sun/util/locale/BaseLocale$Cache	IMPLEMENTED_UNVERIFIED	compiled	0	6	0	0	0	0	
-sun/util/locale/BaseLocale$Key	IMPLEMENTED_UNVERIFIED	compiled	0	7	0	0	0	0	
-sun/util/locale/Extension	IMPLEMENTED_UNVERIFIED	compiled	0	7	0	0	0	0	
-sun/util/locale/InternalLocaleBuilder	IMPLEMENTED_UNVERIFIED	compiled	0	21	0	0	0	0	
-sun/util/locale/InternalLocaleBuilder$CaseInsensitiveChar	IMPLEMENTED_UNVERIFIED	compiled	0	5	0	0	0	0	
-sun/util/locale/InternalLocaleBuilder$CaseInsensitiveString	IMPLEMENTED_UNVERIFIED	compiled	0	4	0	0	0	0	
-sun/util/locale/LanguageTag	IMPLEMENTED_UNVERIFIED	compiled	0	41	0	0	0	0	
+sun/util/locale/BaseLocale	PARTIAL	compiled	11	1	0	0	0	0	
+sun/util/locale/BaseLocale$Cache	VERIFIED	compiled	6	0	0	0	0	0	
+sun/util/locale/BaseLocale$Key	VERIFIED	compiled	7	0	0	0	0	0	
+sun/util/locale/Extension	PARTIAL	compiled	6	1	0	0	0	0	
+sun/util/locale/InternalLocaleBuilder	PARTIAL	compiled	14	7	0	0	0	0	
+sun/util/locale/InternalLocaleBuilder$CaseInsensitiveChar	VERIFIED	compiled	5	0	0	0	0	0	
+sun/util/locale/InternalLocaleBuilder$CaseInsensitiveString	PARTIAL	compiled	3	1	0	0	0	0	
+sun/util/locale/LanguageTag	PARTIAL	compiled	32	9	0	0	0	0	
 sun/util/locale/LocaleEquivalentMaps	PARTIAL	compiled	1	1	0	0	0	0	
-sun/util/locale/LocaleExtensions	IMPLEMENTED_UNVERIFIED	compiled	0	17	0	0	0	0	
-sun/util/locale/LocaleMatcher	PARTIAL	compiled	15	6	0	0	0	0	
-sun/util/locale/LocaleObjectCache	IMPLEMENTED_UNVERIFIED	compiled	0	6	0	0	0	1	
-sun/util/locale/LocaleObjectCache$CacheEntry	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
+sun/util/locale/LocaleExtensions	PARTIAL	compiled	10	7	0	0	0	0	
+sun/util/locale/LocaleMatcher	PARTIAL	compiled	18	3	0	0	0	0	
+sun/util/locale/LocaleObjectCache	PARTIAL	compiled	5	1	0	0	0	1	
+sun/util/locale/LocaleObjectCache$CacheEntry	PARTIAL	compiled	1	1	0	0	0	0	
 sun/util/locale/LocaleSyntaxException	IMPLEMENTED_UNVERIFIED	compiled	0	3	0	0	0	0	
-sun/util/locale/LocaleUtils	IMPLEMENTED_UNVERIFIED	compiled	0	20	0	0	0	0	
-sun/util/locale/ParseStatus	IMPLEMENTED_UNVERIFIED	compiled	0	6	0	0	0	0	
-sun/util/locale/StringTokenIterator	IMPLEMENTED_UNVERIFIED	compiled	0	11	0	0	0	0	
-sun/util/locale/UnicodeLocaleExtension	IMPLEMENTED_UNVERIFIED	compiled	0	14	0	0	0	0	
+sun/util/locale/LocaleUtils	PARTIAL	compiled	18	2	0	0	0	0	
+sun/util/locale/ParseStatus	PARTIAL	compiled	3	3	0	0	0	0	
+sun/util/locale/StringTokenIterator	PARTIAL	compiled	9	2	0	0	0	0	
+sun/util/locale/UnicodeLocaleExtension	PARTIAL	compiled	11	3	0	0	0	0	
 sun/util/locale/provider/AuxLocaleProviderAdapter	IMPLEMENTED_UNVERIFIED	compiled	0	19	0	0	0	1	
 sun/util/locale/provider/AuxLocaleProviderAdapter$NullProvider	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
 sun/util/locale/provider/AvailableLanguageTags	ABSTRACT		0	0	0	0	0	1	
@@ -7516,7 +7516,7 @@ sun/util/locale/provider/BreakIteratorProviderImpl	IMPLEMENTED_UNVERIFIED	compil
 sun/util/locale/provider/BreakIteratorProviderImpl$CharacterIteratorCharSequence	IMPLEMENTED_UNVERIFIED	compiled	0	4	0	0	0	0	
 sun/util/locale/provider/BreakIteratorProviderImpl$GraphemeBreakIterator	IMPLEMENTED_UNVERIFIED	compiled	0	13	0	0	0	0	
 sun/util/locale/provider/CalendarDataProviderImpl	IMPLEMENTED_UNVERIFIED	compiled	0	6	0	0	0	0	
-sun/util/locale/provider/CalendarDataUtility	PARTIAL	compiled	8	2	0	0	0	0	
+sun/util/locale/provider/CalendarDataUtility	PARTIAL	compiled	9	1	0	0	0	0	
 sun/util/locale/provider/CalendarDataUtility$CalendarFieldValueNameGetter	VERIFIED	compiled	4	0	0	0	0	0	
 sun/util/locale/provider/CalendarDataUtility$CalendarFieldValueNamesMapGetter	VERIFIED	compiled	4	0	0	0	0	0	
 sun/util/locale/provider/CalendarDataUtility$CalendarWeekParameterGetter	IMPLEMENTED_UNVERIFIED	compiled	0	4	0	0	0	0	
@@ -7524,7 +7524,7 @@ sun/util/locale/provider/CalendarNameProviderImpl	PARTIAL	compiled	13	3	0	0	0	0
 sun/util/locale/provider/CalendarNameProviderImpl$LengthBasedComparator	VERIFIED	compiled	4	0	0	0	0	0	
 sun/util/locale/provider/CalendarProviderImpl	IMPLEMENTED_UNVERIFIED	compiled	0	5	0	0	0	0	
 sun/util/locale/provider/CollationRules	IMPLEMENTED_UNVERIFIED	compiled	0	1	0	0	0	0	
-sun/util/locale/provider/CollatorProviderImpl	IMPLEMENTED_UNVERIFIED	compiled	0	5	0	0	0	0	
+sun/util/locale/provider/CollatorProviderImpl	PARTIAL	compiled	2	3	0	0	0	0	
 sun/util/locale/provider/CurrencyNameProviderImpl	IMPLEMENTED_UNVERIFIED	compiled	0	6	0	0	0	0	
 sun/util/locale/provider/DateFormatProviderImpl	PARTIAL	compiled	5	5	0	0	0	0	
 sun/util/locale/provider/DateFormatSymbolsProviderImpl	PARTIAL	compiled	2	3	0	0	0	0	
@@ -7539,9 +7539,9 @@ sun/util/locale/provider/LocaleDataMetaInfo	IMPLEMENTED_UNVERIFIED	compiled	0	2	
 sun/util/locale/provider/LocaleNameProviderImpl	IMPLEMENTED_UNVERIFIED	compiled	0	11	0	0	0	0	
 sun/util/locale/provider/LocaleProviderAdapter	PARTIAL	substituted	6	1	5	0	0	17	not in our version of the class (5)
 sun/util/locale/provider/LocaleProviderAdapter$Type	PARTIAL	substituted	2	2	5	0	0	0	not in our version of the class (5)
-sun/util/locale/provider/LocaleResources	PARTIAL	compiled	28	15	0	0	0	0	
+sun/util/locale/provider/LocaleResources	PARTIAL	compiled	29	14	0	0	0	0	
 sun/util/locale/provider/LocaleResources$ResourceReference	PARTIAL	compiled	1	1	0	0	0	0	
-sun/util/locale/provider/LocaleServiceProviderPool	PARTIAL	substituted	3	1	10	0	0	0	not in our version of the class (10)
+sun/util/locale/provider/LocaleServiceProviderPool	PARTIAL	substituted	4	1	9	0	0	0	not in our version of the class (9)
 sun/util/locale/provider/LocaleServiceProviderPool$AllAvailableLocales	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
 sun/util/locale/provider/LocaleServiceProviderPool$LocalizedObjectGetter	ABSTRACT		0	0	0	0	0	1	
 sun/util/locale/provider/NumberFormatProviderImpl	PARTIAL	compiled	7	4	0	0	0	0	
@@ -7563,14 +7563,14 @@ sun/util/locale/provider/SPILocaleProviderAdapter$TimeZoneNameProviderDelegate	I
 sun/util/locale/provider/TimeZoneNameProviderImpl	IMPLEMENTED_UNVERIFIED	compiled	0	8	0	0	0	0	
 sun/util/locale/provider/TimeZoneNameUtility	PARTIAL	substituted	6	2	3	0	0	0	not in our version of the class (3)
 sun/util/locale/provider/TimeZoneNameUtility$TimeZoneNameGetter	IMPLEMENTED_UNVERIFIED	compiled	0	6	0	0	0	0	
-sun/util/logging/PlatformLogger	PARTIAL	runtime	2	0	28	0	0	0	stops the program when called (28)
+sun/util/logging/PlatformLogger	PARTIAL	compiled	4	0	26	0	0	0	stops the program when called (26)
 sun/util/logging/PlatformLogger$Bridge	IMPLEMENTED_UNVERIFIED	compiled	0	1	0	0	0	17	
 sun/util/logging/PlatformLogger$ConfigurableBridge	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
 sun/util/logging/PlatformLogger$ConfigurableBridge$LoggerConfiguration	IMPLEMENTED_UNVERIFIED	compiled	0	1	0	0	0	2	
 sun/util/logging/PlatformLogger$Level	PARTIAL	compiled	3	5	0	0	0	0	
 sun/util/resources/BreakIteratorResourceBundle	IMPLEMENTED_UNVERIFIED	compiled	0	7	0	0	0	1	
-sun/util/resources/Bundles	IMPLEMENTED_UNVERIFIED	compiled	0	12	0	0	0	0	
-sun/util/resources/Bundles$1	IMPLEMENTED_UNVERIFIED	compiled	0	4	0	0	0	0	
+sun/util/resources/Bundles	PARTIAL	compiled	2	10	0	0	0	0	
+sun/util/resources/Bundles$1	PARTIAL	compiled	1	3	0	0	0	0	
 sun/util/resources/Bundles$2	IMPLEMENTED_UNVERIFIED	compiled	0	3	0	0	0	0	
 sun/util/resources/Bundles$BundleReference	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
 sun/util/resources/Bundles$CacheKey	IMPLEMENTED_UNVERIFIED	compiled	0	14	0	0	0	0	
@@ -7582,7 +7582,7 @@ sun/util/resources/CalendarData_en	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0
 sun/util/resources/CurrencyNames	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
 sun/util/resources/CurrencyNamesProvider	ABSTRACT		0	0	0	0	0	0	
 sun/util/resources/CurrencyNames_en_US	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
-sun/util/resources/LocaleData	PARTIAL	substituted	1	1	13	0	0	0	not in our version of the class (13)
+sun/util/resources/LocaleData	PARTIAL	substituted	2	1	12	0	0	0	not in our version of the class (12)
 sun/util/resources/LocaleData$1	IMPLEMENTED_UNVERIFIED	compiled	0	3	0	0	0	0	
 sun/util/resources/LocaleData$2	IMPLEMENTED_UNVERIFIED	compiled	0	3	0	0	0	0	
 sun/util/resources/LocaleData$CommonResourceBundleProvider	IMPLEMENTED_UNVERIFIED	compiled	0	1	0	0	0	0	

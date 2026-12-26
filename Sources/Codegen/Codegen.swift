@@ -4202,6 +4202,10 @@ struct MethodEmitter {
                 pushIntValue("\(arrayHeaderSize)", depth: &depth)
                 return
             }
+            if owner == unsafeOwner, let scale = arrayScale(constant: fieldName) {
+                pushIntValue("\(scale)", depth: &depth)
+                return
+            }
             if insn.opcode == .getstatic, let constant = networkConstant(owner: owner, name: fieldName) {
                 if constant == "null" { pushPtr(constant, depth: &depth) } else { pushIntValue(constant, depth: &depth) }
                 return
@@ -6097,9 +6101,6 @@ struct MethodEmitter {
         syncLine(at: insn.offset)
         switch insn.operand {
         case .arrayElement(let element):
-            // Sub-word primitives share a 4-byte slot, but the array class
-            // name keeps the real descriptor (`[C`, `[B`, ...) so a later
-            // aastore into an array of those arrays can check the component.
             let code: Int
             switch element {
             case .boolean: code = 90 // Z
@@ -10162,7 +10163,7 @@ struct MethodEmitter {
             return
         }
         if insn.opcode == .invokestatic, owner == lockSupportOwner {
-            try emitLockSupport(name: name, descriptor: descriptor, depth: &depth)
+            try emitLockSupport(name: name, descriptor: descriptor, depth: &depth, offset: insn.offset)
             return
         }
         if insn.opcode != .invokestatic, owner == "java/lang/Class", name == "descriptorString" {
@@ -12483,22 +12484,42 @@ extension MethodEmitter {
         return computedValue(old, type)
     }
 
-    mutating func emitLockSupport(name: String, descriptor: String, depth: inout Int) throws {
+    mutating func emitLockSupport(name: String, descriptor: String, depth: inout Int, offset: Int) throws {
         guard let function = lockSupportFunction(name: name, descriptor: descriptor) else {
-            _ = try popSlot(depth: &depth) // setCurrentBlocker
-            return
+            throw fail("internal error: unhandled LockSupport.\(name)\(descriptor)", at: offset)
         }
+        declares.formUnion([
+            "declare void @spacebound_set_blocker(ptr)", "declare ptr @spacebound_get_blocker(ptr)",
+            "declare i64 @spacebound_thread_id(ptr)",
+        ])
+        func setBlocker(_ blocker: String) -> String { "  call void @spacebound_set_blocker(ptr \(blocker))" }
         switch name {
         case "park":
-            if descriptor != "()V" { _ = try popSlot(depth: &depth) }
+            let blocker = descriptor == "()V" ? nil : try popRefSlot(depth: &depth)
+            if let blocker { emit(setBlocker(blocker)) }
             emit("  call void @\(function)(i64 -1)")
-        case "unpark":
+            if blocker != nil { emit(setBlocker("null")) }
+        case "unpark", "setCurrentBlocker":
+            let argument = try popRefSlot(depth: &depth)
+            emit("  call void @\(function)(ptr \(argument))")
+        case "getBlocker":
             let thread = try popRefSlot(depth: &depth)
-            emit("  call void @\(function)(ptr \(thread))")
+            let r = fresh("%blk")
+            emit("  \(r) = call ptr @\(function)(ptr \(thread))")
+            pushPtr(r, depth: &depth)
+            emitPendingCheck(at: offset)
+        case "getThreadId":
+            let thread = try popRefSlot(depth: &depth)
+            let r = fresh("%tid")
+            emit("  \(r) = call i64 @\(function)(ptr \(thread))")
+            emit("  store i64 \(r), ptr \(slot(depth))")
+            depth += 1
         default:
             let time = try popLongSlot(depth: &depth)
-            if descriptor != "(J)V" { _ = try popSlot(depth: &depth) }
+            let blocker = descriptor == "(J)V" ? nil : try popRefSlot(depth: &depth)
+            if let blocker { emit(setBlocker(blocker)) }
             emit("  call void @\(function)(i64 \(time))")
+            if blocker != nil { emit(setBlocker("null")) }
         }
     }
 

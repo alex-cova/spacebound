@@ -31,7 +31,7 @@ public func referenceHandler(for name: String) -> MethodRef {
 /// Methods of the JDK's own classes that ones of `<class>Methods` replace.
 private let replacedMethods: [String: Set<String>] = [
     "java/io/Console": ["instantiateConsole"],
-    "java/lang/ClassLoader": ["definePackage", "getDefinedPackage", "getDefinedPackages", "packages"],
+    "java/lang/ClassLoader": ["definePackage", "getDefinedPackage", "getDefinedPackages", "packages", "preDefineClass"],
     "java/lang/ModuleLayer": ["findLoader", "findModule", "modules"],
     "java/lang/ThreadBuilders": ["newVirtualThread"],
     "java/net/NetworkInterface": ["getAll", "getByIndex0", "getByInetAddress0", "getByName0"],

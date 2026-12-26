@@ -710,6 +710,11 @@ public func computeReachability(
             if let added = addedMethod(
                 caller: caller ?? "", owner: owner, name: name, descriptor: descriptor, isStatic: isStatic)
             {
+                ensureLoaded(added.className)
+                let declares = hierarchy.classes[added.className]?.methods.contains {
+                    $0.name == added.name && $0.descriptor == added.descriptor
+                }
+                guard declares == true else { continue }
                 noteCall(added)
                 noteInitialized(added.className, makesObjects: false)
             }

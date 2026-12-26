@@ -100,7 +100,14 @@ typedef struct {
     int parent;
     int zombie;
     long long started; // in milliseconds, or 0 if not known
+    long long age;     // in milliseconds
 } process_t;
+
+static long long clock_millis(clockid_t clock) {
+    struct timespec now;
+    clock_gettime(clock, &now);
+    return now.tv_sec * 1000LL + now.tv_nsec / 1000000;
+}
 
 static int read_process(long long pid, process_t *process) {
 #ifdef __APPLE__
@@ -114,6 +121,7 @@ static int read_process(long long pid, process_t *process) {
     process->zombie = info.kp_proc.p_stat == SZOMB;
     process->started =
         info.kp_proc.p_starttime.tv_sec * 1000LL + info.kp_proc.p_starttime.tv_usec / 1000;
+    process->age = clock_millis(CLOCK_REALTIME) - process->started;
     return 1;
 #else
     char path[64], text[1024];
@@ -151,7 +159,10 @@ static int read_process(long long pid, process_t *process) {
             fclose(system);
         }
     }
-    process->started = booted * 1000 + (long long)(ticks * 1000 / (unsigned long long)sysconf(_SC_CLK_TCK));
+    long long after_boot = (long long)(ticks * 1000 / (unsigned long long)sysconf(_SC_CLK_TCK));
+    // The system tells the second in which it started, and no more.
+    process->started = booted * 1000 + after_boot;
+    process->age = clock_millis(CLOCK_BOOTTIME) - after_boot;
     return 1;
 #endif
 }
@@ -202,13 +213,19 @@ void *spacebound_management_version(void) { return spacebound_new_string("4.0", 
 
 long long spacebound_management_start(void *receiver) {
     (void)receiver;
-    return spacebound_process_start(getpid());
+    static _Atomic long long started;
+    long long known = atomic_load(&started);
+    process_t process;
+    if (!known && read_process(getpid(), &process)
+        && atomic_compare_exchange_strong(&started, &known, clock_millis(CLOCK_REALTIME) - process.age))
+    {
+        known = atomic_load(&started);
+    }
+    return known;
 }
 
 long long spacebound_management_uptime(void *receiver) {
-    struct timespec now;
-    clock_gettime(CLOCK_REALTIME, &now);
-    return now.tv_sec * 1000LL + now.tv_nsec / 1000000 - spacebound_management_start(receiver);
+    return clock_millis(CLOCK_REALTIME) - spacebound_management_start(receiver);
 }
 
 int spacebound_management_processors(void *receiver) { return spacebound_runtime_available_processors(receiver); }

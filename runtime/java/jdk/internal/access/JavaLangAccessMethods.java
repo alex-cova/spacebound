@@ -9,11 +9,14 @@ import jdk.internal.vm.ThreadContainer;
 
 /** Methods of <code>JavaLangAccess</code>, whose object is null. See the README of these sources. */
 final class JavaLangAccessMethods {
-    private static final Map<ClassLoader, ConcurrentHashMap<?, ?>> VALUES = new WeakHashMap<>();
+    /** Apart, so that a program without class loaders does not get a map. */
+    private static final class Loaders {
+        static final Map<ClassLoader, ConcurrentHashMap<?, ?>> VALUES = new WeakHashMap<>();
+    }
 
     static ConcurrentHashMap<?, ?> createOrGetClassLoaderValueMap(JavaLangAccess access, ClassLoader loader) {
-        synchronized (VALUES) {
-            return VALUES.computeIfAbsent(loader, key -> new ConcurrentHashMap<>());
+        synchronized (Loaders.VALUES) {
+            return Loaders.VALUES.computeIfAbsent(loader, key -> new ConcurrentHashMap<>());
         }
     }
 

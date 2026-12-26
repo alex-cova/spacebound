@@ -271,6 +271,7 @@ typedef struct {
     void *handler; // for exceptions that nothing catches
     void *group; // NULL for the group of the main thread
     void *exit_action; // what its container does at the end
+    void *_Atomic blocker; // what LockSupport.getBlocker answers
 } spacebound_thread_obj_t;
 
 // `threadObjectSize` in ThreadHooks.swift. Fields of a class that extends
@@ -1384,6 +1385,8 @@ void spacebound_clinit_end(void *guard, int outcome) {
 typedef struct clinit_failure {
     const char *class_name;
     char *text;
+    trace_entry_t *trace;
+    size_t count;
     struct clinit_failure *next;
 } clinit_failure_t;
 
@@ -1411,6 +1414,11 @@ static void record_clinit_failure(const char *class_name) {
     snprintf(failure->text + used, size - (size_t)used, "%s%.*s [in thread \"%s\"]", message ? ": " : "", length,
         message ? message : "", thread);
     failure->class_name = class_name;
+    failure->count = captured_count;
+    failure->trace = malloc((captured_count + 1) * sizeof(trace_entry_t));
+    if (failure->trace && captured_count) {
+        memcpy(failure->trace, captured, captured_count * sizeof(trace_entry_t));
+    }
     failure->next = atomic_load(&clinit_failures);
     while (!atomic_compare_exchange_weak(&clinit_failures, &failure->next, failure)) {
     }
@@ -1469,6 +1477,7 @@ void spacebound_clinit_erroneous(const char *class_name) {
             void *wrapper = spacebound_new_builtin_exception("java/lang/ExceptionInInitializerError");
             spacebound_exception_init_msg(
                 wrapper, spacebound_new_string(failure->text, (int)strlen(failure->text)));
+            remember_exception_trace_mode(wrapper, failure->trace, failure->trace ? failure->count : 0, 1);
             spacebound_exception_set_cause(ncdfe, wrapper);
             break;
         }
@@ -8598,12 +8607,19 @@ typedef struct enum_binding {
     void **global_slot;
     void *cached;
     struct enum_binding *next;
+    // The next one in the bucket of the class.
+    struct enum_binding *beside;
 } enum_binding_t;
 
 static enum_binding_t *enum_bindings = NULL;
+static enum_binding_t *enum_binding_buckets[CLASS_BUCKETS];
+
+static enum_binding_t **enum_binding_bucket(const spacebound_class_t *cls) {
+    return &enum_binding_buckets[address_hash(cls) % CLASS_BUCKETS];
+}
 
 static enum_binding_t *find_enum_binding(spacebound_class_t *cls, const char *name) {
-    for (enum_binding_t *b = enum_bindings; b; b = b->next) {
+    for (enum_binding_t *b = *enum_binding_bucket(cls); b; b = b->beside) {
         if (b->cls == cls && b->const_name && name && strcmp(b->const_name, name) == 0) {
             return b;
         }
@@ -8667,6 +8683,8 @@ void spacebound_enum_bind_constant(spacebound_class_t *cls, const char *name, in
     b->cached = NULL;
     b->next = enum_bindings;
     enum_bindings = b;
+    b->beside = *enum_binding_bucket(cls);
+    *enum_binding_bucket(cls) = b;
 }
 
 typedef struct enum_init {
@@ -8675,7 +8693,7 @@ typedef struct enum_init {
     struct enum_init *next;
 } enum_init_t;
 
-static enum_init_t *enum_inits = NULL;
+static enum_init_t *enum_inits[CLASS_BUCKETS];
 
 void spacebound_enum_bind_init(spacebound_class_t *cls, void (*guard)(void)) {
     enum_init_t *e = malloc(sizeof(enum_init_t));
@@ -8685,8 +8703,9 @@ void spacebound_enum_bind_init(spacebound_class_t *cls, void (*guard)(void)) {
     }
     e->cls = cls;
     e->guard = guard;
-    e->next = enum_inits;
-    enum_inits = e;
+    enum_init_t **bucket = &enum_inits[address_hash(cls) % CLASS_BUCKETS];
+    e->next = *bucket;
+    *bucket = e;
 }
 
 static void register_lazy_enum(spacebound_class_t *cls, const char *name, int ordinal) {
@@ -8775,7 +8794,7 @@ void *spacebound_enum_constant_str(const char *enum_binary, const char *field_na
 }
 
 static enum_binding_t *find_enum_binding_n(spacebound_class_t *cls, const char *name, int len) {
-    for (enum_binding_t *b = enum_bindings; b; b = b->next) {
+    for (enum_binding_t *b = *enum_binding_bucket(cls); b; b = b->beside) {
         if (b->cls == cls && b->const_name && (int)strlen(b->const_name) == len
             && memcmp(b->const_name, name, (size_t)len) == 0) {
             return b;
@@ -8788,7 +8807,7 @@ static enum_binding_t *find_enum_binding_n(spacebound_class_t *cls, const char *
 // is enough. An array class has none.
 static void initialize_class(spacebound_class_t *cls) {
     for (spacebound_class_t *c = cls; c; c = c->super) {
-        for (enum_init_t *e = enum_inits; e; e = e->next) {
+        for (enum_init_t *e = enum_inits[address_hash(c) % CLASS_BUCKETS]; e; e = e->next) {
             if (e->cls == c) {
                 if (!e->guard) {
                     char name[512];
@@ -8860,11 +8879,11 @@ void *spacebound_enum_constants(void *class_token) {
         return NULL;
     }
     int count = 0;
-    for (enum_binding_t *b = enum_bindings; b; b = b->next) {
+    for (enum_binding_t *b = *enum_binding_bucket(cls); b; b = b->beside) {
         count += b->cls == cls;
     }
     void *array = spacebound_new_objarray(cls, count);
-    for (enum_binding_t *b = enum_bindings; b && !spacebound_pending; b = b->next) {
+    for (enum_binding_t *b = *enum_binding_bucket(cls); b && !spacebound_pending; b = b->beside) {
         if (b->cls == cls && b->ordinal >= 0 && b->ordinal < count) {
             ((void **)ARRAY_DATA(array))[b->ordinal] = enum_binding_value(b);
         }
@@ -9630,6 +9649,18 @@ void spacebound_park(long long nanos) {
 
 // parkNanos and parkUntil return at once when the time is up already, and
 // then leave the permit.
+void spacebound_set_blocker(void *blocker) {
+    atomic_store_explicit(&spacebound_thread_self()->blocker, blocker, memory_order_relaxed);
+}
+
+void *spacebound_get_blocker(void *thread) {
+    if (!thread) {
+        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
+        return NULL;
+    }
+    return atomic_load_explicit(&((spacebound_thread_obj_t *)thread)->blocker, memory_order_relaxed);
+}
+
 void spacebound_park_nanos(long long nanos) {
     if (nanos > 0) {
         spacebound_park(nanos);
@@ -13495,9 +13526,32 @@ typedef struct reflect_reg {
     int *call_methods;
     int *call_ctors;
     struct reflect_reg *next;
+    // The next ones in the bucket of the class, and in that of its name.
+    struct reflect_reg *by_class;
+    struct reflect_reg *by_name;
 } reflect_reg_t;
 
 static reflect_reg_t *reflect_registry = NULL;
+static reflect_reg_t *reflect_by_class[CLASS_BUCKETS];
+static reflect_reg_t *reflect_by_name[CLASS_BUCKETS];
+
+static reflect_reg_t **reflect_name_bucket(const char *name) {
+    return &reflect_by_name[name_hash(NAME_HASH_START, name, strlen(name)) % CLASS_BUCKETS];
+}
+
+static void add_reflection(reflect_reg_t *reg) {
+    const spacebound_class_t *cls = reg->bundle.declaring;
+    reg->next = reflect_registry;
+    reflect_registry = reg;
+    reflect_reg_t **bucket = &reflect_by_class[address_hash(cls) % CLASS_BUCKETS];
+    reg->by_class = *bucket;
+    *bucket = reg;
+    if (cls->name) {
+        bucket = reflect_name_bucket(cls->name);
+        reg->by_name = *bucket;
+        *bucket = reg;
+    }
+}
 
 typedef struct {
     spacebound_class_t *cls;
@@ -13545,7 +13599,7 @@ typedef struct {
 static reflect_reg_t *bundle_for_name(const char *binaryName);
 
 static reflect_reg_t *bundle_for(spacebound_class_t *declaring) {
-    for (reflect_reg_t *r = reflect_registry; r; r = r->next) {
+    for (reflect_reg_t *r = reflect_by_class[address_hash(declaring) % CLASS_BUCKETS]; r; r = r->by_class) {
         if (r->bundle.declaring == declaring) {
             return r;
         }
@@ -13576,8 +13630,7 @@ static void describe_builtin_twin(const reflect_reg_t *reg) {
     }
     *copy = *reg;
     copy->bundle.declaring = seen;
-    copy->next = reflect_registry;
-    reflect_registry = copy;
+    add_reflection(copy);
 }
 
 static int builtin_class_modifiers(const char *name);
@@ -13665,8 +13718,7 @@ static void describe_calls(reflect_reg_t *calls) {
             reg->bundle.methods[reg->bundle.nmethods++] = entry;
         }
     }
-    reg->next = reflect_registry;
-    reflect_registry = reg;
+    add_reflection(reg);
 }
 
 // Call a method of a class for `describe_calls`, with the receiver before the
@@ -13718,8 +13770,7 @@ void spacebound_reflect_register(spacebound_class_t *declaring, void *methods, i
     reg->bundle.nest_host = nest_host;
     reg->bundle.annos = annos;
     reg->bundle.nannos = nannos;
-    reg->next = reflect_registry;
-    reflect_registry = reg;
+    add_reflection(reg);
     describe_builtin_twin(reg);
 }
 
@@ -14295,7 +14346,16 @@ typedef struct direct_iface_reg {
     struct direct_iface_reg *next;
 } direct_iface_reg_t;
 
-static direct_iface_reg_t *direct_iface_regs = NULL;
+static direct_iface_reg_t *direct_iface_regs[CLASS_BUCKETS];
+
+static const direct_iface_reg_t *direct_interfaces_of(const spacebound_class_t *cls) {
+    const direct_iface_reg_t *e =
+        __atomic_load_n(&direct_iface_regs[address_hash(cls) % CLASS_BUCKETS], __ATOMIC_ACQUIRE);
+    while (e && e->cls != cls) {
+        e = e->next;
+    }
+    return e;
+}
 
 void spacebound_register_direct_interfaces(spacebound_class_t *cls, const char **names, int count) {
     if (!cls) {
@@ -14309,8 +14369,9 @@ void spacebound_register_direct_interfaces(spacebound_class_t *cls, const char *
     e->cls = cls;
     e->names = names;
     e->count = count;
-    e->next = direct_iface_regs;
-    __atomic_store_n(&direct_iface_regs, e, __ATOMIC_RELEASE);
+    direct_iface_reg_t **bucket = &direct_iface_regs[address_hash(cls) % CLASS_BUCKETS];
+    e->next = *bucket;
+    __atomic_store_n(bucket, e, __ATOMIC_RELEASE);
 }
 
 // Open-addressed sets of classes. Filled by module constructors, read-only
@@ -14597,20 +14658,12 @@ void *spacebound_class_get_interfaces(void *token) {
         }
         return arr;
     }
-    const char **names = NULL;
-    int count = 0;
-    int found = 0;
-    for (direct_iface_reg_t *e = direct_iface_regs; e; e = e->next) {
-        if (e->cls == meta) {
-            names = e->names;
-            count = e->count;
-            found = 1;
-            break;
-        }
-    }
-    if (!found) {
+    const direct_iface_reg_t *direct = direct_interfaces_of(meta);
+    if (!direct) {
         return builtin_class_interfaces(meta);
     }
+    const char **names = direct->names;
+    int count = direct->count;
     void *arr = spacebound_new_objarray(classTok, count);
     if (spacebound_pending) {
         return NULL;
@@ -15482,15 +15535,6 @@ typedef struct {
 static void *annotation_invoke(
     spacebound_annotation_t *a, const char *name, const char *descriptor, void *args);
 
-static const direct_iface_reg_t *direct_interfaces_of(spacebound_class_t *cls) {
-    for (direct_iface_reg_t *e = direct_iface_regs; e; e = e->next) {
-        if (e->cls == cls) {
-            return e;
-        }
-    }
-    return NULL;
-}
-
 static int declares_method(spacebound_class_t *cls, const char *name, const char *descriptor) {
     reflect_reg_t *reg = bundle_for(cls);
     for (int i = 0; reg && i < reg->bundle.nmethods; i++) {
@@ -15655,9 +15699,8 @@ static reflect_reg_t *bundle_for_name(const char *binaryName) {
     if (!binaryName) {
         return NULL;
     }
-    for (reflect_reg_t *r = reflect_registry; r; r = r->next) {
-        if (r->bundle.declaring && r->bundle.declaring->name
-            && strcmp(r->bundle.declaring->name, binaryName) == 0) {
+    for (reflect_reg_t *r = *reflect_name_bucket(binaryName); r; r = r->by_name) {
+        if (strcmp(r->bundle.declaring->name, binaryName) == 0) {
             return r;
         }
     }

@@ -1,6 +1,7 @@
 package java.lang;
 
 import java.net.URL;
+import java.security.ProtectionDomain;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -45,6 +46,19 @@ public final class ClassLoaderMethods {
             throw new IllegalArgumentException(name);
         }
         return made;
+    }
+
+    /** Comes before any class that a loader makes from bytes. The program only has compiled classes. */
+    static ProtectionDomain preDefineClass(ClassLoader loader, String name, ProtectionDomain domain) {
+        if (name != null && (name.isEmpty() || name.indexOf('/') != -1 || name.charAt(0) == '[')) {
+            throw new NoClassDefFoundError("IllegalName: " + name);
+        }
+        if (name != null && name.startsWith("java.") && loader != ClassLoader.getPlatformClassLoader()) {
+            throw new SecurityException("Prohibited package name: " + name.substring(0, name.lastIndexOf('.')));
+        }
+        throw new UnsupportedOperationException(
+                "Spacebound compiles classes ahead of time and cannot define " + (name == null ? "a class" : name)
+                        + " while the program runs");
     }
 
     /** For the loader of the JVM itself. */
