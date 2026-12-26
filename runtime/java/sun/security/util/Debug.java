@@ -26,7 +26,7 @@ public class Debug {
 
     public void println() {}
 
-    public static void println(String prefix, String message) {}
+    public void println(String prefix, String message) {}
 
     public PrintStream getPrintStream() {
         return System.err;

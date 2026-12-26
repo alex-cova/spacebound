@@ -1,12 +1,11 @@
 methods_held_back	blocker	example
-23488	class not in the catalog	com/sun/crypto/provider/AESCipher.checkKeySize(Ljava/security/Key;I)V
-2016	the runtime owns the class and lacks the method	java/lang/Byte.describeConstable()Ljava/util/Optional;
-1019	stops the program when called	java/io/ObjectInputStream.<init>(Ljava/io/InputStream;)V
-354	native method without an implementation	java/io/Console.encoding()Ljava/lang/String;
-202	not in our version of the class	java/net/IDN.toASCIIInternal(Ljava/lang/String;I)Ljava/lang/String;
+3066	class not in the catalog	java/io/ObjectInputStream$1.<init>(Ljava/lang/Class;)V
+1390	the runtime owns the class and lacks the method	java/lang/Byte.describeConstable()Ljava/util/Optional;
+859	stops the program when called	java/io/ObjectInputStream.<init>(Ljava/io/InputStream;)V
+298	native method without an implementation	java/lang/Class.forName0(Ljava/lang/String;ZLjava/lang/ClassLoader;Ljava/lang/Class;)Ljava/lang/Class;
+228	not in our version of the class	java/lang/StackWalker.getInstance(Ljdk/internal/vm/ContinuationScope;)Ljava/lang/StackWalker;
 31	internal error: no layout for field	java/lang/Thread.scopedValueBindings()Ljava/lang/Object;
 15	no implementation: jdk/internal/misc/Unsafe.getShort(Ljava/lang/Object;J)S	jdk/internal/misc/ScopedMemoryAccess.getShortInternal(Ljdk/internal/foreign/MemorySessionImpl;Ljava/lang/Object;J)S
-13	internal error: unhandled Class trap newInstance()Ljava/lang/Object;	java/net/URLConnection.lookupContentHandlerClassFor(Ljava/lang/String;)Ljava/net/ContentHandler;
 11	no implementation: jdk/internal/misc/Unsafe.getByte(Ljava/lang/Object;J)B	jdk/internal/misc/ScopedMemoryAccess.getByteInternal(Ljdk/internal/foreign/MemorySessionImpl;Ljava/lang/Object;J)B
 10	no implementation: jdk/internal/misc/Unsafe.getByteVolatile(Ljava/lang/Object;J)B	jdk/internal/misc/ScopedMemoryAccess.getByteVolatileInternal(Ljdk/internal/foreign/MemorySessionImpl;Ljava/lang/Object;J)B
 10	no implementation: jdk/internal/misc/Unsafe.getShortVolatile(Ljava/lang/Object;J)S	jdk/internal/misc/ScopedMemoryAccess.getShortVolatileInternal(Ljdk/internal/foreign/MemorySessionImpl;Ljava/lang/Object;J)S
@@ -31,23 +30,16 @@ methods_held_back	blocker	example
 5	no implementation: jdk/internal/misc/Unsafe.getFloatVolatile(Ljava/lang/Object;J)F	jdk/internal/misc/ScopedMemoryAccess.getFloatVolatileInternal(Ljdk/internal/foreign/MemorySessionImpl;Ljava/lang/Object;J)F
 5	no implementation: jdk/internal/misc/Unsafe.putBoolean(Ljava/lang/Object;JZ)V	java/io/ObjectStreamClass$FieldReflector.setPrimFieldValues(Ljava/lang/Object;[B)V
 4	a VarHandle for Z values is not supported, only for int, long and references	java/nio/channels/spi/AbstractSelectionKey.<clinit>()V
-4	cannot compile call to java/security/AccessController.getStackAccessControlContext()Ljava/security/AccessControlContext;: no implementation	java/security/AccessController.doPrivilegedWithCombiner(Ljava/security/PrivilegedAction;)Ljava/lang/Object;
 4	cannot compile call to sun/nio/ch/FileDispatcherImpl.closeIntFD(I)V: no implementation	sun/nio/ch/EPollPort.implClose()V
 4	no implementation: jdk/internal/misc/Unsafe.getDouble(Ljava/lang/Object;J)D	jdk/internal/misc/ScopedMemoryAccess.getDoubleInternal(Ljdk/internal/foreign/MemorySessionImpl;Ljava/lang/Object;J)D
 4	no implementation: jdk/internal/misc/Unsafe.getFloat(Ljava/lang/Object;J)F	jdk/internal/misc/ScopedMemoryAccess.getFloatInternal(Ljdk/internal/foreign/MemorySessionImpl;Ljava/lang/Object;J)F
-3	cannot compile call to java/lang/ProcessHandleImpl.isAlive0(J)J: no implementation	java/lang/ProcessHandleImpl.get(J)Ljava/util/Optional;
-3	cannot compile call to java/lang/Thread.ensureMaterializedForStackWalk(Ljava/lang/Object;)V: no implementation	java/lang/ScopedValue$Carrier.runWith(Ljava/lang/ScopedValue$Snapshot;Ljava/util/concurrent/Callable;)Ljava/lang/Object;
 3	cannot compile call to jdk/internal/reflect/DirectMethodHandleAccessor$NativeAccessor.invoke0(Ljava/lang/reflect/Method;Ljava/lang/Object;[Ljava/lang/Object;)Ljava/lang/Object;: no implementation	jdk/internal/reflect/DirectMethodHandleAccessor$NativeAccessor.invoke(Ljava/lang/Object;[Ljava/lang/Object;)Ljava/lang/Object;
 3	cannot compile call to jdk/internal/reflect/Reflection.getClassAccessFlags(Ljava/lang/Class;)I: no implementation	jdk/internal/reflect/Reflection.verifyMemberAccess(Ljava/lang/Class;Ljava/lang/Class;Ljava/lang/Class;I)Z
 3	cannot compile call to sun/nio/ch/EPoll.create()I: no implementation	sun/nio/ch/EPollPoller.<init>(Z)V
 3	cannot compile call to sun/nio/ch/EPoll.wait(IJII)I: no implementation	sun/nio/ch/EPollPoller.poll(I)I
 3	no implementation: java/lang/Class.getRawTypeAnnotations()[B	java/lang/Class.getAnnotatedSuperclass()Ljava/lang/reflect/AnnotatedType;
 3	no implementation: jdk/internal/misc/Unsafe.getBoolean(Ljava/lang/Object;J)Z	java/io/ObjectStreamClass$FieldReflector.getPrimFieldValues(Ljava/lang/Object;[B)V
-2	Lookup.findVarHandle needs a constant class and field name	java/util/concurrent/LinkedTransferQueue.<clinit>()V
-2	Unsafe access to [S arrays is not supported	java/nio/HeapShortBuffer.<clinit>()V
-2	Unsafe.objectFieldOffset needs a constant class and field name	java/lang/ClassLoader.trySetObjectField(Ljava/lang/String;Ljava/lang/Object;)Z
-2	VarHandle.get is supported for int, long and reference values only	jdk/internal/util/ByteArrayLittleEndian.getFloatRaw([BI)F
-2	VarHandle.set is supported for int, long and reference values only	jdk/internal/util/ByteArrayLittleEndian.setFloatRaw([BIF)V
+2	MethodHandles.byteArrayViewVarHandle needs a constant array class	jdk/internal/util/ByteArray.create(Ljava/lang/Class;)Ljava/lang/invoke/VarHandle;
 2	cannot compile call to java/lang/Class.forName0(Ljava/lang/String;ZLjava/lang/ClassLoader;Ljava/lang/Class;)Ljava/lang/Class;: no implementation	java/lang/Class.forName(Ljava/lang/String;Ljava/lang/Class;)Ljava/lang/Class;
 2	cannot compile call to java/lang/Class.getEnclosingMethod0()[Ljava/lang/Object;: no implementation	java/lang/Class.getEnclosingMethodInfo()Ljava/lang/Class$EnclosingMethodInfo;
 2	cannot compile call to java/lang/Module.addExports0(Ljava/lang/Module;Ljava/lang/String;Ljava/lang/Module;)V: no implementation	java/lang/Module.initExports(Ljava/lang/Module;Ljava/util/Map;)V
@@ -59,8 +51,6 @@ methods_held_back	blocker	example
 2	cannot compile call to java/lang/Thread.setScopedValueCache([Ljava/lang/Object;)V: no implementation	java/lang/ScopedValue.setScopedValueCache([Ljava/lang/Object;)V
 2	cannot compile call to java/lang/Thread.sleep0(J)V: no implementation	java/lang/Thread.sleep(JI)V
 2	cannot compile call to java/lang/invoke/MethodHandleNatives.copyOutBootstrapArguments(Ljava/lang/Class;[III[Ljava/lang/Object;IZLjava/lang/Object;)V: no implementation	java/lang/invoke/BootstrapMethodInvoker$VM_BSCI.copyConstants(II[Ljava/lang/Object;I)I
-2	cannot compile call to java/security/AccessController.ensureMaterializedForStackWalk(Ljava/lang/Object;)V: no implementation	java/security/AccessController.executePrivileged(Ljava/security/PrivilegedAction;Ljava/security/AccessControlContext;Ljava/lang/Class;)Ljava/lang/Object;
-2	cannot compile call to java/security/AccessController.getInheritedAccessControlContext()Ljava/security/AccessControlContext;: no implementation	java/security/AccessControlContext.getAssignedCombiner()Ljava/security/DomainCombiner;
 2	cannot compile call to java/security/AccessController.getProtectionDomain(Ljava/lang/Class;)Ljava/security/ProtectionDomain;: no implementation	java/security/AccessController.createWrapper(Ljava/security/DomainCombiner;Ljava/lang/Class;Ljava/security/AccessControlContext;Ljava/security/AccessControlContext;[Ljava/security/Permission;)Ljava/security/AccessControlContext;
 2	cannot compile call to jdk/internal/io/JdkConsoleImpl.echo(Z)Z: no implementation	jdk/internal/io/JdkConsoleImpl.readPassword0(ZLjava/lang/String;[Ljava/lang/Object;)[C
 2	cannot compile call to jdk/internal/loader/NativeLibraries.unload(Ljava/lang/String;ZJ)V: no implementation	jdk/internal/loader/NativeLibraries$NativeLibraryImpl.close()V
@@ -73,25 +63,17 @@ methods_held_back	blocker	example
 2	cannot compile call to sun/nio/ch/Net.blockOrUnblock6(ZLjava/io/FileDescriptor;[BI[B)I: no implementation	sun/nio/ch/Net.block6(Ljava/io/FileDescriptor;[BI[B)I
 2	cannot compile call to sun/nio/ch/Net.joinOrDrop4(ZLjava/io/FileDescriptor;III)I: no implementation	sun/nio/ch/Net.join4(Ljava/io/FileDescriptor;III)I
 2	cannot compile call to sun/nio/ch/Net.joinOrDrop6(ZLjava/io/FileDescriptor;[BI[B)I: no implementation	sun/nio/ch/Net.join6(Ljava/io/FileDescriptor;[BI[B)I
-2	no implementation: java/io/RandomAccessFile.getFilePointer()J	java/io/RandomAccessFile.skipBytes(I)I
 2	no implementation: java/lang/Class.getRawAnnotations()[B	java/lang/Class.createAnnotationData(I)Ljava/lang/Class$AnnotationData;
 2	no implementation: jdk/internal/misc/Unsafe.unpark(Ljava/lang/Object;)V	java/lang/ThreadBuilders$BoundVirtualThread.unpark()V
 2	no implementation: jdk/internal/perf/Perf.createByteArray(Ljava/lang/String;II[BI)Ljava/nio/ByteBuffer;	jdk/internal/perf/Perf.createString(Ljava/lang/String;IILjava/lang/String;I)Ljava/nio/ByteBuffer;
+1	System.in is not writable	java/lang/System.<clinit>()V
 1	Unsafe access to [B arrays is not supported	sun/nio/ch/NativeSocketAddress.<clinit>()V
+1	Unsafe access to [Z arrays is not supported	jdk/internal/misc/Unsafe.<clinit>()V
+1	Unsafe.objectFieldOffset needs a constant class and field name	java/lang/ClassLoader.trySetObjectField(Ljava/lang/String;Ljava/lang/Object;)Z
 1	Unsafe.objectFieldOffset: no field layout for java.lang.Thread.contextClassLoader	jdk/internal/misc/CarrierThread.<clinit>()V
 1	Unsafe.objectFieldOffset: no field layout for java.lang.Thread.parkBlocker	java/util/concurrent/locks/LockSupport.<clinit>()V
 1	VarHandle.compareAndSet is supported for instance fields and array elements only	jdk/internal/event/EventHelper.isLoggingSecurity()Z
 1	VarHandle.get is supported for instance fields and array elements only	sun/nio/ch/DatagramSocketAdaptor$DatagramSockets.<clinit>()V
-1	cannot compile call to java/io/Console.ttyStatus()I: no implementation	java/io/Console.<clinit>()V
-1	cannot compile call to java/io/RandomAccessFile.initIDs()V: no implementation	java/io/RandomAccessFile.<clinit>()V
-1	cannot compile call to java/io/RandomAccessFile.length0()J: no implementation	java/io/RandomAccessFile.length()J
-1	cannot compile call to java/io/RandomAccessFile.open0(Ljava/lang/String;I)V: no implementation	java/io/RandomAccessFile.open(Ljava/lang/String;I)V
-1	cannot compile call to java/io/RandomAccessFile.read0()I: no implementation	java/io/RandomAccessFile.read()I
-1	cannot compile call to java/io/RandomAccessFile.readBytes0([BII)I: no implementation	java/io/RandomAccessFile.readBytes([BII)I
-1	cannot compile call to java/io/RandomAccessFile.seek0(J)V: no implementation	java/io/RandomAccessFile.seek(J)V
-1	cannot compile call to java/io/RandomAccessFile.setLength0(J)V: no implementation	java/io/RandomAccessFile.setLength(J)V
-1	cannot compile call to java/io/RandomAccessFile.write0(I)V: no implementation	java/io/RandomAccessFile.write(I)V
-1	cannot compile call to java/io/RandomAccessFile.writeBytes0([BII)V: no implementation	java/io/RandomAccessFile.writeBytes([BII)V
 1	cannot compile call to java/lang/Class.getClassAccessFlagsRaw0()I: no implementation	java/lang/Class.getClassAccessFlagsRaw()I
 1	cannot compile call to java/lang/Class.getClassFileVersion0()I: no implementation	java/lang/Class.getClassFileVersion()I
 1	cannot compile call to java/lang/Class.getDeclaredConstructors0(Z)[Ljava/lang/reflect/Constructor;: no implementation	java/lang/Class.privateGetDeclaredConstructors(Z)[Ljava/lang/reflect/Constructor;
@@ -105,17 +87,12 @@ methods_held_back	blocker	example
 1	cannot compile call to java/lang/Class.getPermittedSubclasses0()[Ljava/lang/Class;: no implementation	java/lang/Class.getPermittedSubclasses()[Ljava/lang/Class;
 1	cannot compile call to java/lang/Class.getProtectionDomain0()Ljava/security/ProtectionDomain;: no implementation	java/lang/Class.protectionDomain()Ljava/security/ProtectionDomain;
 1	cannot compile call to java/lang/Class.getSimpleBinaryName0()Ljava/lang/String;: no implementation	java/lang/Class.getSimpleBinaryName()Ljava/lang/String;
-1	cannot compile call to java/lang/Class.registerNatives()V: no implementation	java/lang/Class.<clinit>()V
 1	cannot compile call to java/lang/ClassLoader.retrieveDirectives()Ljava/lang/AssertionStatusDirectives;: no implementation	java/lang/ClassLoader.initializeJavaAssertionMaps()V
 1	cannot compile call to java/lang/Module.addExportsToAll0(Ljava/lang/Module;Ljava/lang/String;)V: no implementation	java/lang/Module.implAddExportsOrOpens(Ljava/lang/String;Ljava/lang/Module;ZZ)V
 1	cannot compile call to java/lang/Module.addExportsToAllUnnamed0(Ljava/lang/Module;Ljava/lang/String;)V: no implementation	java/lang/Module.implAddOpensToAllUnnamed(Ljava/util/Set;Ljava/util/Map;)V
 1	cannot compile call to java/lang/Module.defineModule0(Ljava/lang/Module;ZLjava/lang/String;Ljava/lang/String;[Ljava/lang/Object;)V: no implementation	java/lang/Module.<init>(Ljava/lang/ModuleLayer;Ljava/lang/ClassLoader;Ljava/lang/module/ModuleDescriptor;Ljava/net/URI;)V
 1	cannot compile call to java/lang/ProcessEnvironment.environ()[[B: no implementation	java/lang/ProcessEnvironment.<clinit>()V
 1	cannot compile call to java/lang/ProcessHandleImpl$Info.info0(J)V: no implementation	java/lang/ProcessHandleImpl$Info.info(JJ)Ljava/lang/ProcessHandle$Info;
-1	cannot compile call to java/lang/ProcessHandleImpl$Info.initIDs()V: no implementation	java/lang/ProcessHandleImpl$Info.<clinit>()V
-1	cannot compile call to java/lang/ProcessHandleImpl.destroy0(JJZ)Z: no implementation	java/lang/ProcessHandleImpl.destroyProcess(Z)Z
-1	cannot compile call to java/lang/ProcessHandleImpl.initNative()V: no implementation	java/lang/ProcessHandleImpl.<clinit>()V
-1	cannot compile call to java/lang/ProcessHandleImpl.parent0(JJ)J: no implementation	java/lang/ProcessHandleImpl.parent()Ljava/util/Optional;
 1	cannot compile call to java/lang/ProcessHandleImpl.waitForProcessExit0(JZ)I: no implementation	java/lang/ProcessHandleImpl$1.run()V
 1	cannot compile call to java/lang/ProcessImpl.forkAndExec(I[B[B[BI[BI[B[IZ)I: no implementation	java/lang/ProcessImpl.<init>([B[BI[BI[B[IZZ)V
 1	cannot compile call to java/lang/ProcessImpl.init()V: no implementation	java/lang/ProcessImpl.<clinit>()V
@@ -128,19 +105,16 @@ methods_held_back	blocker	example
 1	cannot compile call to java/lang/StackTraceElement.initStackTraceElement(Ljava/lang/StackTraceElement;Ljava/lang/StackFrameInfo;)V: no implementation	java/lang/StackTraceElement.of(Ljava/lang/StackFrameInfo;)Ljava/lang/StackTraceElement;
 1	cannot compile call to java/lang/StackTraceElement.initStackTraceElements([Ljava/lang/StackTraceElement;Ljava/lang/Object;I)V: no implementation	java/lang/StackTraceElement.of(Ljava/lang/Object;I)[Ljava/lang/StackTraceElement;
 1	cannot compile call to java/lang/System.mapLibraryName(Ljava/lang/String;)Ljava/lang/String;: no implementation	jdk/internal/loader/NativeLibraries.findFromPaths([Ljava/lang/String;Ljava/lang/Class;Ljava/lang/String;)Ljdk/internal/loader/NativeLibrary;
-1	cannot compile call to java/lang/System.registerNatives()V: no implementation	java/lang/System.<clinit>()V
 1	cannot compile call to java/lang/System.setErr0(Ljava/io/PrintStream;)V: no implementation	java/lang/System.setErr(Ljava/io/PrintStream;)V
 1	cannot compile call to java/lang/System.setOut0(Ljava/io/PrintStream;)V: no implementation	java/lang/System.setOut(Ljava/io/PrintStream;)V
 1	cannot compile call to java/lang/Thread.findScopedValueBindings()Ljava/lang/Object;: no implementation	java/lang/ScopedValue.scopedValueBindings()Ljava/lang/ScopedValue$Snapshot;
 1	cannot compile call to java/lang/Thread.getNextThreadIdOffset()J: no implementation	java/lang/Thread$ThreadIdentifiers.<clinit>()V
 1	cannot compile call to java/lang/Thread.getStackTrace0()Ljava/lang/Object;: no implementation	java/lang/Thread.asyncGetStackTrace()[Ljava/lang/StackTraceElement;
-1	cannot compile call to java/lang/Thread.registerNatives()V: no implementation	java/lang/Thread.<clinit>()V
 1	cannot compile call to java/lang/VirtualThread.currentThread()Ljava/lang/Thread;: no implementation	java/lang/VirtualThread.afterYield()V
 1	cannot compile call to java/lang/VirtualThread.notifyJvmtiHideFrames(Z)V: no implementation	java/lang/VirtualThread.switchToCarrierThread()V
 1	cannot compile call to java/lang/VirtualThread.notifyJvmtiMount(Z)V: no implementation	java/lang/VirtualThread.mount()V
 1	cannot compile call to java/lang/VirtualThread.notifyJvmtiStart()V: no implementation	java/lang/VirtualThread.run(Ljava/lang/Runnable;)V
 1	cannot compile call to java/lang/VirtualThread.notifyJvmtiUnmount(Z)V: no implementation	java/lang/VirtualThread.yieldContinuation()Z
-1	cannot compile call to java/lang/VirtualThread.registerNatives()V: no implementation	java/lang/VirtualThread.<clinit>()V
 1	cannot compile call to java/lang/invoke/LambdaProxyClassArchive.addToArchive(Ljava/lang/Class;Ljava/lang/String;Ljava/lang/invoke/MethodType;Ljava/lang/invoke/MethodType;Ljava/lang/invoke/MemberName;Ljava/lang/invoke/MethodType;Ljava/lang/Class;)V: no implementation	java/lang/invoke/LambdaProxyClassArchive.register(Ljava/lang/Class;Ljava/lang/String;Ljava/lang/invoke/MethodType;Ljava/lang/invoke/MethodType;Ljava/lang/invoke/MethodHandle;Ljava/lang/invoke/MethodType;Z[Ljava/lang/Class;[Ljava/lang/invoke/MethodType;Ljava/lang/Class;)Z
 1	cannot compile call to java/lang/invoke/LambdaProxyClassArchive.findFromArchive(Ljava/lang/Class;Ljava/lang/String;Ljava/lang/invoke/MethodType;Ljava/lang/invoke/MethodType;Ljava/lang/invoke/MemberName;Ljava/lang/invoke/MethodType;)Ljava/lang/Class;: no implementation	java/lang/invoke/LambdaProxyClassArchive.find(Ljava/lang/Class;Ljava/lang/String;Ljava/lang/invoke/MethodType;Ljava/lang/invoke/MethodType;Ljava/lang/invoke/MethodHandle;Ljava/lang/invoke/MethodType;Z[Ljava/lang/Class;[Ljava/lang/invoke/MethodType;)Ljava/lang/Class;
 1	cannot compile call to java/lang/invoke/MethodHandleNatives.setCallSiteTargetNormal(Ljava/lang/invoke/CallSite;Ljava/lang/invoke/MethodHandle;)V: no implementation	java/lang/invoke/CallSite.setTargetNormal(Ljava/lang/invoke/MethodHandle;)V
@@ -154,26 +128,6 @@ methods_held_back	blocker	example
 1	cannot compile call to java/nio/MappedMemoryUtils.isLoaded0(JJJ)Z: no implementation	java/nio/MappedMemoryUtils.isLoaded(JZJ)Z
 1	cannot compile call to java/nio/MappedMemoryUtils.load0(JJ)V: no implementation	java/nio/MappedMemoryUtils.load(JZJ)V
 1	cannot compile call to java/nio/MappedMemoryUtils.unload0(JJ)V: no implementation	java/nio/MappedMemoryUtils.unload(JZJ)V
-1	cannot compile call to java/util/zip/Adler32.update(II)I: no implementation	java/util/zip/Adler32.update(I)V
-1	cannot compile call to java/util/zip/Adler32.updateByteBuffer(IJII)I: no implementation	java/util/zip/Adler32.update(Ljava/nio/ByteBuffer;)V
-1	cannot compile call to java/util/zip/Adler32.updateBytes(I[BII)I: no implementation	java/util/zip/Adler32.update([BII)V
-1	cannot compile call to java/util/zip/Deflater.deflateBytesBuffer(J[BIIJIII)J: no implementation	java/util/zip/Deflater.deflate(Ljava/nio/ByteBuffer;I)I
-1	cannot compile call to java/util/zip/Deflater.deflateBytesBytes(J[BII[BIIII)J: no implementation	java/util/zip/Deflater.deflate([BIII)I
-1	cannot compile call to java/util/zip/Deflater.end(J)V: no implementation	java/util/zip/Deflater$DeflaterZStreamRef.run()V
-1	cannot compile call to java/util/zip/Deflater.getAdler(J)I: no implementation	java/util/zip/Deflater.getAdler()I
-1	cannot compile call to java/util/zip/Deflater.init(IIZ)J: no implementation	java/util/zip/Deflater.<init>(IZ)V
-1	cannot compile call to java/util/zip/Deflater.reset(J)V: no implementation	java/util/zip/Deflater.reset()V
-1	cannot compile call to java/util/zip/Deflater.setDictionary(J[BII)V: no implementation	java/util/zip/Deflater.setDictionary([BII)V
-1	cannot compile call to java/util/zip/Deflater.setDictionaryBuffer(JJI)V: no implementation	java/util/zip/Deflater.setDictionary(Ljava/nio/ByteBuffer;)V
-1	cannot compile call to java/util/zip/Inflater.end(J)V: no implementation	java/util/zip/Inflater$InflaterZStreamRef.run()V
-1	cannot compile call to java/util/zip/Inflater.getAdler(J)I: no implementation	java/util/zip/Inflater.getAdler()I
-1	cannot compile call to java/util/zip/Inflater.inflateBytesBuffer(J[BIIJI)J: no implementation	java/util/zip/Inflater.inflate(Ljava/nio/ByteBuffer;)I
-1	cannot compile call to java/util/zip/Inflater.inflateBytesBytes(J[BII[BII)J: no implementation	java/util/zip/Inflater.inflate([BII)I
-1	cannot compile call to java/util/zip/Inflater.init(Z)J: no implementation	java/util/zip/Inflater.<init>(Z)V
-1	cannot compile call to java/util/zip/Inflater.initIDs()V: no implementation	java/util/zip/Inflater.<clinit>()V
-1	cannot compile call to java/util/zip/Inflater.reset(J)V: no implementation	java/util/zip/Inflater.reset()V
-1	cannot compile call to java/util/zip/Inflater.setDictionary(J[BII)V: no implementation	java/util/zip/Inflater.setDictionary([BII)V
-1	cannot compile call to java/util/zip/Inflater.setDictionaryBuffer(JJI)V: no implementation	java/util/zip/Inflater.setDictionary(Ljava/nio/ByteBuffer;)V
 1	cannot compile call to jdk/internal/loader/BootLoader.getSystemPackageLocation(Ljava/lang/String;)Ljava/lang/String;: no implementation	jdk/internal/loader/BootLoader.getDefinedPackage(Ljava/lang/String;)Ljava/lang/Package;
 1	cannot compile call to jdk/internal/loader/BootLoader.getSystemPackageNames()[Ljava/lang/String;: no implementation	jdk/internal/loader/BootLoader.packages()Ljava/util/stream/Stream;
 1	cannot compile call to jdk/internal/loader/BootLoader.setBootLoaderUnnamedModule0(Ljava/lang/Module;)V: no implementation	jdk/internal/loader/BootLoader.<clinit>()V
@@ -185,7 +139,6 @@ methods_held_back	blocker	example
 1	cannot compile call to jdk/internal/loader/RawNativeLibraries.unload0(Ljava/lang/String;J)V: no implementation	jdk/internal/loader/RawNativeLibraries$RawNativeLibraryImpl.close()V
 1	cannot compile call to jdk/internal/misc/CDS.defineArchivedModules(Ljava/lang/ClassLoader;Ljava/lang/ClassLoader;)V: no implementation	jdk/internal/module/ModuleBootstrap.boot()Ljava/lang/ModuleLayer;
 1	cannot compile call to jdk/internal/misc/PreviewFeatures.isPreviewEnabled()Z: no implementation	jdk/internal/misc/PreviewFeatures.<clinit>()V
-1	cannot compile call to jdk/internal/misc/ScopedMemoryAccess.registerNatives()V: no implementation	jdk/internal/misc/ScopedMemoryAccess.<clinit>()V
 1	cannot compile call to jdk/internal/misc/Signal.findSignal0(Ljava/lang/String;)I: no implementation	jdk/internal/misc/Signal.<init>(Ljava/lang/String;)V
 1	cannot compile call to jdk/internal/misc/Signal.handle0(IJ)J: no implementation	jdk/internal/misc/Signal.handle(Ljdk/internal/misc/Signal;Ljdk/internal/misc/Signal$Handler;)Ljdk/internal/misc/Signal$Handler;
 1	cannot compile call to jdk/internal/misc/Signal.raise0(I)V: no implementation	jdk/internal/misc/Signal.raise(Ljdk/internal/misc/Signal;)V
@@ -194,18 +147,15 @@ methods_held_back	blocker	example
 1	cannot compile call to jdk/internal/misc/Unsafe.ensureClassInitialized0(Ljava/lang/Class;)V: no implementation	jdk/internal/misc/Unsafe.ensureClassInitialized(Ljava/lang/Class;)V
 1	cannot compile call to jdk/internal/misc/Unsafe.getLoadAverage0([DI)I: no implementation	jdk/internal/misc/Unsafe.getLoadAverage([DI)I
 1	cannot compile call to jdk/internal/misc/Unsafe.objectFieldOffset0(Ljava/lang/reflect/Field;)J: no implementation	jdk/internal/misc/Unsafe.objectFieldOffset(Ljava/lang/reflect/Field;)J
-1	cannot compile call to jdk/internal/misc/Unsafe.registerNatives()V: no implementation	jdk/internal/misc/Unsafe.<clinit>()V
 1	cannot compile call to jdk/internal/misc/Unsafe.setMemory0(Ljava/lang/Object;JJB)V: no implementation	jdk/internal/misc/Unsafe.setMemory(Ljava/lang/Object;JJB)V
 1	cannot compile call to jdk/internal/misc/Unsafe.shouldBeInitialized0(Ljava/lang/Class;)Z: no implementation	jdk/internal/misc/Unsafe.shouldBeInitialized(Ljava/lang/Class;)Z
 1	cannot compile call to jdk/internal/misc/Unsafe.staticFieldBase0(Ljava/lang/reflect/Field;)Ljava/lang/Object;: no implementation	jdk/internal/misc/Unsafe.staticFieldBase(Ljava/lang/reflect/Field;)Ljava/lang/Object;
 1	cannot compile call to jdk/internal/misc/Unsafe.staticFieldOffset0(Ljava/lang/reflect/Field;)J: no implementation	jdk/internal/misc/Unsafe.staticFieldOffset(Ljava/lang/reflect/Field;)J
 1	cannot compile call to jdk/internal/misc/Unsafe.writebackPreSync0()V: no implementation	jdk/internal/misc/Unsafe.writebackMemory(JJ)V
 1	cannot compile call to jdk/internal/misc/VM.getuid()J: no implementation	jdk/internal/misc/VM.isSetUID()Z
-1	cannot compile call to jdk/internal/misc/VM.initialize()V: no implementation	jdk/internal/misc/VM.<clinit>()V
 1	cannot compile call to jdk/internal/misc/VM.latestUserDefinedLoader0()Ljava/lang/ClassLoader;: no implementation	jdk/internal/misc/VM.latestUserDefinedLoader()Ljava/lang/ClassLoader;
 1	cannot compile call to jdk/internal/perf/Perf.attach0(I)Ljava/nio/ByteBuffer;: no implementation	jdk/internal/perf/Perf.attach(I)Ljava/nio/ByteBuffer;
 1	cannot compile call to jdk/internal/perf/Perf.detach(Ljava/nio/ByteBuffer;)V: no implementation	jdk/internal/perf/Perf$CleanerAction.run()V
-1	cannot compile call to jdk/internal/perf/Perf.registerNatives()V: no implementation	jdk/internal/perf/Perf.<clinit>()V
 1	cannot compile call to jdk/internal/platform/CgroupMetrics.isContainerized0()Z: no implementation	jdk/internal/platform/CgroupMetrics.isContainerized()Z
 1	cannot compile call to jdk/internal/platform/CgroupMetrics.isUseContainerSupport()Z: no implementation	jdk/internal/platform/CgroupMetrics.getInstance()Ljdk/internal/platform/Metrics;
 1	cannot compile call to jdk/internal/reflect/ConstantPool.getClassAt0(Ljava/lang/Object;I)Ljava/lang/Class;: no implementation	jdk/internal/reflect/ConstantPool.getClassAt(I)Ljava/lang/Class;
@@ -232,7 +182,6 @@ methods_held_back	blocker	example
 1	cannot compile call to jdk/internal/vm/Continuation.doYield()I: no implementation	jdk/internal/vm/Continuation.yield0(Ljdk/internal/vm/ContinuationScope;Ljdk/internal/vm/Continuation;)Z
 1	cannot compile call to jdk/internal/vm/Continuation.enterSpecial(Ljdk/internal/vm/Continuation;ZZ)V: no implementation	jdk/internal/vm/Continuation.run()V
 1	cannot compile call to jdk/internal/vm/Continuation.isPinned0(Ljdk/internal/vm/ContinuationScope;)I: no implementation	jdk/internal/vm/Continuation.isPinned(Ljdk/internal/vm/ContinuationScope;)Z
-1	cannot compile call to jdk/internal/vm/Continuation.registerNatives()V: no implementation	jdk/internal/vm/Continuation.<clinit>()V
 1	cannot compile call to jdk/internal/vm/ContinuationSupport.isSupported0()Z: no implementation	jdk/internal/vm/ContinuationSupport.<clinit>()V
 1	cannot compile call to jdk/internal/vm/ForeignLinkerSupport.isSupported0()Z: no implementation	jdk/internal/vm/ForeignLinkerSupport.<clinit>()V
 1	cannot compile call to sun/net/PortConfig.getLower0()I: no implementation	sun/net/PortConfig.<clinit>()V
@@ -253,7 +202,6 @@ methods_held_back	blocker	example
 1	cannot compile call to sun/nio/ch/IOUtil.fdLimit()I: no implementation	sun/nio/ch/EPollSelectorImpl.<clinit>()V
 1	cannot compile call to sun/nio/ch/InheritedChannel.dup(I)I: no implementation	sun/nio/ch/InheritedChannel.createChannel()Ljava/nio/channels/Channel;
 1	cannot compile call to sun/nio/ch/InheritedChannel.dup2(II)V: no implementation	sun/nio/ch/InheritedChannel.detachIOStreams()V
-1	cannot compile call to sun/nio/ch/InheritedChannel.initIDs()V: no implementation	sun/nio/ch/InheritedChannel.<clinit>()V
 1	cannot compile call to sun/nio/ch/InheritedChannel.open0(Ljava/lang/String;I)I: no implementation	sun/nio/ch/InheritedChannel.getChannel()Ljava/nio/channels/Channel;
 1	cannot compile call to sun/nio/ch/InheritedChannel.unixPeerAddress0(I)[B: no implementation	sun/nio/ch/InheritedChannel.unixPeerAddress(I)Ljava/lang/String;
 1	cannot compile call to sun/nio/ch/Net.getInterface4(Ljava/io/FileDescriptor;)I: no implementation	sun/nio/ch/DatagramChannelImpl.getOption(Ljava/net/SocketOption;)Ljava/lang/Object;

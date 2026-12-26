@@ -20,6 +20,12 @@ func threadFunction(name: String, descriptor: String) -> String? {
     case ("<init>", "(Ljava/lang/String;)V"): return "spacebound_thread_init_name"
     case ("<init>", "(Ljava/lang/Runnable;)V"): return "spacebound_thread_init_task"
     case ("<init>", "(Ljava/lang/Runnable;Ljava/lang/String;)V"): return "spacebound_thread_init_task_name"
+    case ("<init>", "(Ljava/lang/ThreadGroup;Ljava/lang/String;)V"): return "spacebound_thread_init_group_name"
+    case ("<init>", "(Ljava/lang/ThreadGroup;Ljava/lang/Runnable;)V"): return "spacebound_thread_init_group_task"
+    case ("<init>", "(Ljava/lang/ThreadGroup;Ljava/lang/Runnable;Ljava/lang/String;)V"):
+        return "spacebound_thread_init_group_task_name"
+    case ("<init>", "(Ljava/lang/ThreadGroup;Ljava/lang/Runnable;Ljava/lang/String;J)V"):
+        return "spacebound_thread_init_group_stack"
     case ("<init>", "(Ljava/lang/ThreadGroup;Ljava/lang/Runnable;Ljava/lang/String;JZ)V"):
         return "spacebound_thread_init_group"
     case ("run", "()V"): return "spacebound_thread_run"

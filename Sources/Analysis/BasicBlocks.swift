@@ -106,7 +106,7 @@ private func successors(of last: Instruction) -> [Int] {
     }
 }
 
-private func branchTargets(of insn: Instruction) -> [Int] {
+func branchTargets(of insn: Instruction) -> [Int] {
     switch insn.operand {
     case .branch(let target): return [target]
     case .tableSwitch(let defaultTarget, _, _, let targets): return targets + [defaultTarget]

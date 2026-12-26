@@ -58,8 +58,6 @@ func networkFunction(owner: String, name: String) -> String? {
             "failure": "spacebound_tls_failure", "failureText": "spacebound_tls_failure_text",
         ][name]
     case logger: return name == "isLoggable" ? "spacebound_net_is_logged" : nil
-    case "jdk/internal/misc/InnocuousThread":
-        return name == "newSystemThread" ? "spacebound_net_system_thread" : nil
     case "java/net/NetworkInterface":
         return name == "boundInetAddress0" ? "spacebound_net_is_bound" : nil
     default: return nil
@@ -163,6 +161,10 @@ func isUnimplementedNetworkClass(caller: String, name: String) -> Bool {
             "java/text/SimpleDateFormat", "sun/security/pkcs/SigningCertificateInfo", "java/security/Provider",
             "java/security/Security", "java/lang/InstantiationException",
         ].contains(name)
+    }
+    // Cookies are the business of the program that asks for them.
+    if ["java/net/HttpCookie", "java/net/Cookie", "java/net/InMemoryCookieStore"].contains(where: caller.hasPrefix) {
+        return false
     }
     guard ["java/net/", "sun/net/", "sun/nio/ch/", "javax/net/"].contains(where: caller.hasPrefix) else {
         return false

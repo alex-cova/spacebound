@@ -198,7 +198,11 @@ func unsafeOperation(name: String, descriptor: String) -> UnsafeOperation? {
 public func isIntrinsic(
     owner: String, name: String, descriptor: String, isStatic: Bool, isLoaded: Bool = false
 ) -> Bool {
-    if isLoaded, isRuntimeSocket(owner) || owner == printStreamClass { return false }
+    // The runtime has a small version of these, for builds without the classes.
+    if isLoaded,
+        isRuntimeSocket(owner) || owner == printStreamClass || owner == loggingLevelOwner
+            || owner == "org/apache/commons/logging/Log" || owner == "org/apache/commons/logging/LogFactory"
+    { return false }
     // println family on System.out.
     if !isStatic, owner == "java/io/PrintStream", name == "println" {
         return descriptor == "()V" || descriptor == "(I)V" || descriptor == "(J)V"
@@ -377,10 +381,8 @@ public func isIntrinsic(
             break
         }
     }
-    // Commons-logging ships Java-8 bytecode (major 52), below the frozen
-    // 61/65 gate, so its classes never load. Spring calls it pervasively
-    // for field-initializer logging; the closed image has no logging
-    // backend, so level checks answer false and all writes are no-ops.
+    // Spring calls commons-logging all over. Without the library among the
+    // inputs, nothing is logged.
     if !isStatic, owner == "org/apache/commons/logging/Log" {
         switch (name, descriptor) {
         case ("isDebugEnabled", "()Z"), ("isInfoEnabled", "()Z"),
@@ -514,7 +516,9 @@ public func isIntrinsic(
     if isIntrinsicException(owner), !isStatic, name == "<init>" {
         if descriptor == "()V" || descriptor == "(Ljava/lang/String;)V"
             || descriptor == "(Ljava/lang/Throwable;)V"
-            || descriptor == "(Ljava/lang/String;Ljava/lang/Throwable;)V" {
+            || descriptor == "(Ljava/lang/String;Ljava/lang/Throwable;)V"
+            || descriptor == "(Ljava/lang/String;Ljava/lang/Throwable;ZZ)V"
+        {
             return true
         }
         // JDK AssertionError(long) is String.valueOf of the long. The
@@ -645,7 +649,7 @@ public func isIntrinsic(
     // answers null and no operation reads its receiver. isBigEndian answers
     // from a byte-order probe, and the operations in `unsafeOperation` compile
     // to plain or atomic memory accesses. Any other Unsafe use is rejected.
-    if !isStatic, owner == "jdk/internal/misc/Unsafe", name == "isBigEndian",
+    if !isStatic, owner == "jdk/internal/misc/Unsafe", name == "isBigEndian" || name == "unalignedAccess",
         descriptor == "()Z" {
         return true
     }
@@ -1236,11 +1240,11 @@ public func isIntrinsic(
         descriptor == "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;" {
         return true
     }
-    if isStatic, owner == "java/lang/StackWalker", name == "getInstance",
+    if isStatic, owner == "java/lang/StackWalker", name == "getInstance", !isLoaded,
         descriptor == "(Ljava/lang/StackWalker$Option;)Ljava/lang/StackWalker;" {
         return true
     }
-    if !isStatic, owner == "java/lang/StackWalker", name == "walk",
+    if !isStatic, owner == "java/lang/StackWalker", name == "walk", !isLoaded,
         descriptor == "(Ljava/util/function/Function;)Ljava/lang/Object;" {
         return true
     }
@@ -1587,7 +1591,6 @@ public func isIntrinsicException(_ owner: String) -> Bool {
         "java/net/SocketTimeoutException",
         "java/lang/InterruptedException",
         "java/util/NoSuchElementException",
-        "java/util/regex/PatternSyntaxException",
         "java/io/UnsupportedEncodingException",
         invocationTargetException:
         return true

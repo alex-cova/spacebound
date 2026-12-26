@@ -71,6 +71,14 @@ public struct Instruction: Sendable {
     /// When true the `wide` prefix (0xC4) widened this instruction.
     public let wide: Bool
     public let length: Int
+
+    public init(offset: Int, opcode: Opcode, operand: InstructionOperand, wide: Bool, length: Int) {
+        self.offset = offset
+        self.opcode = opcode
+        self.operand = operand
+        self.wide = wide
+        self.length = length
+    }
 }
 
 /// Decode raw `Code` bytes. Throws `ClassFileError` naming the offending

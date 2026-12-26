@@ -13,17 +13,16 @@ Spring Boot to get it through.
 | Phase | State |
 |---|---|
 | 1. JVM fundamentals | Done on Linux. See [below](#phase-1-jvm-fundamentals) for the exceptions |
-| 2. Object model | Started: three differences found |
+| 2. Object model | Done on Linux. See [below](#phase-2-object-model) for the exceptions |
 | 3. Core `java.lang` | Not started. Much of it works, see the inventory |
 | 4. Collections and utilities | Not started |
 | 5. Concurrency | Not started |
-| 6. Reflection and dynamic features | Not started |
+| 6. Reflection and dynamic features | Started: any class of `java.base` loads. Method handles are next |
 | 7. The rest of `java.base` | Not started |
-| 8. Spring Boot | The program and its check exist. 548 build errors |
+| 8. Spring Boot | The program and its check exist. It builds without errors and stops at its start |
 
-**Next:** let a default build load every class of `java.base`. A list in
-`Sources/Driver/OpenJDK.swift` names the classes that it may load, and that
-list alone holds back 23,488 methods. No other single gap comes close.
+**Next:** one and two bytes for `byte`, `char` and `short` in memory, with
+`Unsafe` and `VarHandle` for all kinds of values. Then method handles.
 
 ## The words
 
@@ -43,34 +42,35 @@ none of these numbers.
 ## Inventory of java.base
 
 OpenJDK 21.0.13.1+2-LTS (Corretto) for Linux x86-64: 7,616 classes and 67,589
-methods, 3,963 of them abstract. Counted on main at 2d9dac8, with #35 and #36.
+methods, 3,963 of them abstract. "Before" is main at 2d9dac8, "Now" is with
+every class of `java.base` open to a default build.
 
-| Status | Methods |
-|---|---|
-| `VERIFIED` | 9,493 |
-| `IMPLEMENTED_UNVERIFIED` | 15,055 |
-| `MISSING` | 4,121 |
-| `BLOCKED` | 23,488 |
-| `UNSUPPORTED_BY_DESIGN` | 11,469 |
+| Status | Before | Now |
+|---|---|---|
+| `VERIFIED` | 9,493 | 10,387 |
+| `IMPLEMENTED_UNVERIFIED` | 15,055 | 35,477 |
+| `MISSING` | 4,121 | 3,227 |
+| `BLOCKED` | 23,488 | 3,066 |
+| `UNSUPPORTED_BY_DESIGN` | 11,469 | 11,469 |
 
-The 24,548 methods of the first two rows come from:
+The 45,864 methods of the first two rows come from:
 
 | Source | Methods | Verified |
 |---|---|---|
-| OpenJDK's bytecode, compiled | 22,653 | 8,327 |
-| The C runtime or code that the compiler writes | 1,696 | 1,090 |
-| Our own version of the class, in `runtime/java` | 199 | 76 |
+| OpenJDK's bytecode, compiled | 43,878 | 9,185 |
+| The C runtime or code that the compiler writes | 1,764 | 1,115 |
+| Our own version of the class, in `runtime/java` | 222 | 87 |
 
 What holds the others back:
 
 | Methods | Reason |
 |---|---|
-| 23,488 | The list of classes does not name the class |
-| 2,016 | The C runtime has the class, but not the method: `Class`, `ClassLoader`, `Module`, `String`, the boxes and others |
-| 1,019 | The method exists by name only, and stops the program with a message when called |
-| 354 | A native method without an implementation |
-| 202 | Our own version of the class lacks it |
-| 530 | The compiler rejects it. Most need `Unsafe` or a `VarHandle` for `byte`, `short`, `char`, `boolean`, `float` or `double` |
+| 3,066 | `withheldJDKPackages` or `runtimeJDKClasses` leaves the class out |
+| 1,390 | The C runtime has the class, but not the method: `Class`, `ClassLoader`, `Module`, the boxes and others |
+| 859 | The method exists by name only, and stops the program with a message when called |
+| 298 | A native method without an implementation |
+| 228 | Our own version of the class lacks it |
+| 452 | The compiler rejects it. Most need `Unsafe` for `byte`, `short`, `char`, `boolean`, `float` or `double` |
 
 What is unsupported by design:
 
@@ -173,6 +173,45 @@ Exceptions that remain:
   verifier, and an element takes four bytes in memory.
 - `ldc` of a dynamic constant is a build error. `javac` 21 does not write one.
 
+## Phase 2: object model
+
+Four programs of `fixtures/jvm` compare with the JVM: which method a call runs
+(`Dispatch`, `one.Leaf`), types, arrays and identity (`Identity`), and when
+initializers run (`Startup`).
+
+What differed, now fixed:
+
+| Defect | Effect |
+|---|---|
+| Package-private methods of two packages were one method | A call could run the wrong one |
+| `Class.forName` with a constant name did not initialize the class | Its static block ran later or never |
+| Interfaces with default methods were never initialized | Their constants could be null |
+| Every cast to `Serializable` or `Cloneable` succeeded | No `ClassCastException` |
+| A lambda with a second interface did not have it | A cast to it failed |
+| The second use of a class that failed to start | Wrong exception text |
+
+Exceptions that remain: a library that was compiled before (`spacebound lib`)
+keeps one place for a package-private method's name and types, and a lambda
+with bridge methods is a build error.
+
+## Every class of java.base
+
+This is phase 6 work done early, because the phases above it need it. A
+default build used to name each class of the JDK that it may load. Now it
+loads any class of `java.base` that reachable code names, and
+`withheldJDKPackages` and `runtimeJDKClasses` in `Sources/Driver/OpenJDK.swift`
+name the exceptions with their reasons.
+
+That alone would make programs large, so the compiler also learned to leave
+more out: methods of classes that never have an object, branches on constants,
+and conversions that no format string of the program uses. Together:
+
+| Program, `-O0`, Linux | Before | After |
+|---|---|---|
+| Prints a line | 0.33 MB | 0.39 MB |
+| One `String.format` | 6.4 MB | 3.3 MB |
+| A map, a stream and a collector | 13.2 MB | 3.9 MB |
+
 ## Spring Boot
 
 [`fixtures/boot`](../fixtures/boot) is a web program of Spring Boot 4.0.11:
@@ -188,22 +227,20 @@ questions on the JVM and natively, with two profiles, and compares.
 | Without those, main at a1049be | 5, all from the verifier, before it looks further |
 | After phase 1 | 682 |
 | With dates as text (#35) | 548 |
-| Experiment before #35: any class of `java.base` may load | 454 |
+| Any class of `java.base` loads | 0 |
 
-The experiment is not in the repository. What is left in it: classes of other
-modules (`java.desktop` for beans, `java.logging`, `java.management`,
-`java.naming`, `java.xml`, `java.sql`), classes that the runtime owns, natives
-of `epoll`, natives of Tomcat's optional library, assertions in libraries, and
-a `VarHandle` for `boolean`.
+The program now builds, at 153 MB with `-O0`, and stops at its start: files of
+Spring Boot name classes that it makes by reflection, and the build does not
+keep them yet. The same files describe them to other ahead-of-time compilers
+(`reflect-config.json` and `reachability-metadata.json`), so the next step is
+to read those.
 
 ## Next, in this order
 
-1. Load every class of `java.base` unless there is a reason against it, and
-   write the reason down. This is phase 6 work done early, because everything
-   above needs it.
-2. The object model (phase 2): package-private methods across packages, the
-   interfaces of arrays, and errors in the start of a class.
-3. `Unsafe` and `VarHandle` for all kinds of values.
-4. Jars of Spring Boot as they are: `Start-Class`, nested jars, module
+1. One and two bytes for `byte`, `char` and `short` in arrays and fields, and
+   `Unsafe` and `VarHandle` for all kinds of values. The JDK's own classes for
+   buffers, strings and hashes expect that layout.
+2. Method handles, channels and sealed classes.
+3. Jars of Spring Boot as they are: `Start-Class`, nested jars, module
    descriptors, and classes for later releases.
-5. The other modules that Spring Boot reaches.
+4. The other modules that Spring Boot reaches.

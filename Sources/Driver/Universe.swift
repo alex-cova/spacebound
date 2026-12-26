@@ -169,7 +169,7 @@ func prepareUniverse(
             for entry in try loadClasses(path: input) {
                 let parsed: ClassFile
                 do {
-                    parsed = try ClassFile.parse(entry.data, source: entry.name)
+                    parsed = withoutDeadBranches(try ClassFile.parse(entry.data, source: entry.name))
                 } catch let error as ClassFileError {
                     throw BuildError.io(error.description)
                 }
@@ -195,7 +195,7 @@ func prepareUniverse(
             for entry in try loadClasses(path: input) {
                 let parsed: ClassFile
                 do {
-                    parsed = try ClassFile.parse(entry.data, source: entry.name)
+                    parsed = withoutDeadBranches(try ClassFile.parse(entry.data, source: entry.name))
                 } catch let error as ClassFileError {
                     throw BuildError.io(error.description)
                 }

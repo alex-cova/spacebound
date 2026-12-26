@@ -4,15 +4,21 @@ import ClassFile
 /// The others are Java methods of `<class>Methods`, whose sources are in
 /// `runtime/java`. They are static, and take the object first.
 private let runtimeClasses: Set<String> = [
-    "java/lang/Byte", "java/lang/CharSequence", "java/lang/Character", "java/lang/Double", "java/lang/Enum",
-    "java/lang/Float", "java/lang/Integer", "java/lang/Long", "java/lang/Short", "java/lang/StrictMath",
-    "java/lang/String", "java/util/Optional", "java/util/regex/MatchResult", "java/util/regex/Matcher",
-    "java/util/regex/Pattern",
+    "java/lang/Byte", "java/lang/CharSequence", "java/lang/Character", "java/lang/Class", "java/lang/Double",
+    "java/lang/Enum", "java/lang/Float", "java/lang/Integer", "java/lang/Long", "java/lang/Module",
+    "java/lang/Runtime", "java/lang/Short", "java/lang/StrictMath", "java/lang/String", "java/lang/System",
+    "java/lang/Thread", "java/lang/Throwable", "java/lang/invoke/MethodHandles$Lookup", "java/util/Locale", "java/util/Optional",
+    "java/util/regex/MatchResult", "java/util/regex/Matcher", "java/util/regex/Pattern",
+    "jdk/internal/access/JavaLangAccess", "jdk/internal/loader/BootLoader",
 ]
 
 /// Methods of the JDK's own classes that ones of `<class>Methods` replace.
 private let replacedMethods: [String: Set<String>] = [
-    "java/time/chrono/HijrahChronology": ["readConfigProperties"]
+    "java/io/Console": ["instantiateConsole"],
+    "java/security/AccessController": ["doPrivileged"],
+    "java/time/chrono/HijrahChronology": ["readConfigProperties"],
+    "jdk/internal/access/SharedSecrets": ["ensureClassInitialized"],
+    "sun/reflect/misc/MethodUtil": ["invoke"],
 ]
 
 public func isReplacedMethod(owner: String, name: String) -> Bool {
@@ -30,6 +36,12 @@ public func addedMethod(caller: String, owner: String, name: String, descriptor:
     if caller == added, type == "java/util/regex/MatchResult" { return nil }
     return MethodRef(
         className: added, name: name, descriptor: isStatic ? descriptor : "(L\(type);" + descriptor.dropFirst())
+}
+
+/// The class that has the static fields of `owner` which the runtime does not.
+/// The caller asks whether it declares one.
+public func addedFields(owner: String) -> String? {
+    runtimeClasses.contains(owner) ? owner + "Methods" : nil
 }
 
 /// The number of a thread that `ConcurrentHashMap` and the adders spread their

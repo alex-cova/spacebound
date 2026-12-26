@@ -1280,6 +1280,7 @@ struct ModuleGen {
         emit("declare ptr @spacebound_class_get_declared_fields(ptr)")
         emit("declare ptr @spacebound_reflect_method_invoke(ptr, ptr, ptr)")
         emit("declare ptr @spacebound_reflect_ctor_newInstance(ptr, ptr)")
+        emit("declare ptr @spacebound_class_new_instance(ptr)")
         emit("declare i32 @spacebound_reflect_args_len(ptr)")
         emit("declare ptr @spacebound_reflect_args_elem(ptr, i32)")
         emit("declare ptr @spacebound_method_get_name(ptr)")
@@ -1605,6 +1606,9 @@ struct ModuleGen {
         if classFile.thisClass == classLoader {
             emit("declare void @spacebound_adopt_loaders(ptr, i64, i64, i64, i64, i32)")
         }
+        if classFile.thisClass == patternErrorConstructor.className {
+            emit("declare void @spacebound_adopt_pattern_error(ptr, ptr, i64)")
+        }
         emit("")
     }
 
@@ -1644,6 +1648,7 @@ struct ModuleGen {
                 ?? vtableDefault(name: name, descriptor: descriptor)).map(mangledReference(to:))
         }
         declareAdoptedAddresses(fieldGlobals: &fieldGlobals)
+        declareJDKDataFiles(fieldGlobals: &fieldGlobals)
         for (function, descriptor) in threadFunctions where !isDeclaredInEveryModule(function) {
             if let parsed = try? parseMethodDescriptor(descriptor) {
                 // As `emitPlatformHook` writes it, so that a module has one.
@@ -1657,7 +1662,7 @@ struct ModuleGen {
         // Super metadata reference (loaded super, builtin Object, or null).
         let superRef: String
         if let superName = classFile.superClass ?? (cls == "java/lang/Object" ? nil : "java/lang/Object") {
-            if let builtin = builtinClassMetaGlobal(superName) {
+            if let builtin = builtinClassMetaGlobal(superName, in: context.hierarchy) {
                 // The one that a class literal gives, also if the program has
                 // a version of its own.
                 superRef = "ptr \(builtin)"
@@ -2093,6 +2098,8 @@ struct ModuleGen {
         }
         emitLoaderAdoption(meta: meta)
         emitAddressAdoption(meta: meta)
+        emitPatternErrorAdoption(meta: meta)
+        emitJDKDataFiles()
         for initEntry in stringStaticInits {
             let (label, length) = stringConstant(initEntry.value, prefix: ".strinit")
             emit("  %s\(initEntry.global) = call ptr @spacebound_new_string(ptr \(constPtr(label, length)), i32 \(length - 1))")
@@ -3964,9 +3971,15 @@ struct MethodEmitter {
         guard case .fieldref(let ownerIndex, let natIndex) = entry else {
             throw fail("\(insn.opcode.mnemonic) of non-field constant")
         }
-        let owner = try className(at: ownerIndex)
+        var owner = try className(at: ownerIndex)
         let (fieldName, descriptor) = try nameAndType(at: natIndex)
         let isStatic = insn.opcode == .getstatic || insn.opcode == .putstatic
+        if insn.opcode == .getstatic, let added = addedFields(owner: owner),
+            case .found(let definer, _) = context.hierarchy.field(
+                in: added, name: fieldName, descriptor: descriptor, isStatic: true)
+        {
+            owner = definer
+        }
         if owner == "java/lang/System", isStatic,
             fieldName == "out" || fieldName == "err" || fieldName == "in"
         {
@@ -3989,6 +4002,10 @@ struct MethodEmitter {
             // A system property would have to ask for the older table.
             emit("  store i64 0, ptr \(slot(depth))")
             depth += 1
+            return
+        }
+        if !isStatic, isClassValueField(owner: owner, name: fieldName) {
+            try emitClassValueField(isStore: insn.opcode == .putfield, depth: &depth, offset: insn.offset)
             return
         }
         if !isStatic, isThreadLocalsField(owner: owner, name: fieldName) {
@@ -4431,7 +4448,7 @@ struct MethodEmitter {
         let prettyOwner = npeTypeName(owner)
         let signature = npeMethodSignature(name: name, descriptor: descriptor)
         let because = nullBecause(at: offset, receiverFromTop: parsedParameterCount(descriptor))
-        return "Cannot invoke \"\(prettyOwner).\(signature)\" because \(because)"
+        return "Cannot invoke \"\(prettyOwner).\(signature)\"\(because)"
     }
 
     /// HotSpot prints `Object` and `String`, and the dotted name for every other type.
@@ -4502,23 +4519,21 @@ struct MethodEmitter {
 
     /// Full helpful-NPE sentence, or nil when the bytecode is not an invoke.
     func nullActionMessage(at offset: Int, action: String, receiverFromTop: Int) -> String {
-        "\(action) because \(nullBecause(at: offset, receiverFromTop: receiverFromTop))"
+        "\(action)\(nullBecause(at: offset, receiverFromTop: receiverFromTop))"
     }
 
     /// HotSpot because-clause for the reference `receiverFromTop` slots below
     /// the top of the stack before `offset`.
+    /// Empty where the JVM cannot tell what was null either.
     func nullBecause(at offset: Int, receiverFromTop: Int) -> String {
-        guard let frame = analysis.frames[offset] else {
-            return "\"null\" is null"
-        }
+        guard let frame = analysis.frames[offset] else { return "" }
         let slot = frame.stack.count - 1 - receiverFromTop
-        guard slot >= 0, let expr = nullExpression(slot: slot, before: offset, depth: 0) else {
-            return "\"null\" is null"
-        }
+        guard slot >= 0, let expr = nullExpression(slot: slot, before: offset, depth: 0)
+        else { return "" }
         if expr.hasPrefix("the return value of ") {
-            return "\(expr) is null"
+            return " because \(expr) is null"
         }
-        return "\"\(expr)\" is null"
+        return " because \"\(expr)\" is null"
     }
 
     /// Expression text for one operand-stack slot, walking backward to its producer.
@@ -4538,6 +4553,11 @@ struct MethodEmitter {
             }
             if insn.opcode == .dup, slot == pre.stack.count, postCount == pre.stack.count + 1 {
                 slot = pre.stack.count - 1
+                i -= 1
+                continue
+            }
+            if insn.opcode == .dup2, slot >= pre.stack.count, slot < postCount {
+                slot -= postCount - pre.stack.count
                 i -= 1
                 continue
             }
@@ -4630,6 +4650,11 @@ struct MethodEmitter {
             }
             if insn.opcode == .dup, slot == pre.stack.count, postCount == pre.stack.count + 1 {
                 slot = pre.stack.count - 1
+                i -= 1
+                continue
+            }
+            if insn.opcode == .dup2, slot >= pre.stack.count, slot < postCount {
+                slot -= postCount - pre.stack.count
                 i -= 1
                 continue
             }
@@ -5034,7 +5059,8 @@ struct MethodEmitter {
             return
         }
         if isVarHandleHook(owner: owner, name: name, isStatic: isStatic) {
-            try emitVarHandleHook(name: name, owner: owner, parsed: parsed, depth: &depth, offset: insn.offset)
+            try emitVarHandleHook(
+                name: name, descriptor: descriptor, parsed: parsed, depth: &depth, offset: insn.offset)
             return
         }
         if isSystemMap(owner: owner, name: name, descriptor: descriptor) {
@@ -5068,7 +5094,18 @@ struct MethodEmitter {
                 parsed: parsed, depth: &depth)
             return
         }
-        if try emitAddedMethod(insn: insn, owner: owner, name: name, descriptor: descriptor, depth: &depth) { return }
+        let addedOwner = isTraceMethod(name: name, descriptor: descriptor)
+            ? context.hierarchy.threadMethodOwner(
+                owner, name: name, descriptor: descriptor, kind: insn.opcode == .invokespecial ? .special : .virtual)
+            : owner
+        if try emitAddedMethod(insn: insn, owner: addedOwner, name: name, descriptor: descriptor, depth: &depth) { return }
+        // Its object is null, which must not look like a mistake of the program.
+        if owner == javaLangAccess, insn.opcode == .invokeinterface {
+            for _ in 0...parsed.parameters.count { _ = try popSlot(depth: &depth) }
+            emitUnimplementedJDKTrap("\(owner).\(name)", depth: &depth, offset: insn.offset)
+            if parsed.returns == nil { depth -= 1 }
+            return
+        }
         if isPropertiesDate(caller: classFile.thisClass, name: owner), name == "<init>", descriptor == "()V" {
             _ = try popRefSlot(depth: &depth)
             return
@@ -5133,15 +5170,30 @@ struct MethodEmitter {
             // Direct calls need a body: concrete library methods resolve to
             // archive symbols, but anything else codeless (abstract, native)
             // truly has no implementation.
-            func directTarget() throws -> Void {
+            /// Whether there is a body to call. The error for a native method is emitted here.
+            func directTarget() throws -> Bool {
                 guard target.code != nil || libImplements(
                     className: cls, accessFlags: target.accessFlags, libs: context.libs
                 ) else {
+                    if target.accessFlags & 0x0100 != 0, !isPlatformClassName(cls) {
+                        try emitMissingNative(
+                            owner: cls, name: name, descriptor: descriptor, parsed: parsed, isStatic: isStatic, depth: &depth,
+                            offset: insn.offset)
+                        return false
+                    }
                     throw fail("cannot compile call to \(owner).\(name)\(descriptor): no implementation")
                 }
+                // The runtime has this class in C, without the method.
+                if cls == threadOwner {
+                    for _ in 0..<(parsed.parameters.count + (isStatic ? 0 : 1)) { _ = try popSlot(depth: &depth) }
+                    emitUnimplementedJDKTrap("\(cls).\(name)\(descriptor)", depth: &depth, offset: insn.offset)
+                    if parsed.returns == nil { depth -= 1 }
+                    return false
+                }
+                return true
             }
             if isStatic {
-                try directTarget()
+                guard try directTarget() else { return }
                 try emitDirectCall(
                     insn: insn, definingClass: cls, name: name, descriptor: descriptor, parsed: parsed,
                     isStatic: true, depth: &depth)
@@ -5167,7 +5219,7 @@ struct MethodEmitter {
                         return
                     }
                 }
-                try directTarget()
+                guard try directTarget() else { return }
                 try emitDirectCall(
                     insn: insn, definingClass: cls, name: name, descriptor: descriptor, parsed: parsed,
                     isStatic: false, depth: &depth)
@@ -6043,7 +6095,7 @@ struct MethodEmitter {
                 return
             }
             let elemMeta: String
-            if let builtin = builtinClassMetaGlobal(name) {
+            if let builtin = builtinClassMetaGlobal(name, in: context.hierarchy) {
                 elemMeta = builtin
             } else if name == "java/nio/file/attribute/FileAttribute" || name == "java/nio/file/OpenOption" {
                 elemMeta = "@spacebound_Object_class"
@@ -6429,7 +6481,7 @@ struct MethodEmitter {
             emit("  \(p) = call ptr @spacebound_array_class(ptr \(constPtr(label, length)))")
             return p
         }
-        if let builtin = builtinClassMetaGlobal(name) {
+        if let builtin = builtinClassMetaGlobal(name, in: context.hierarchy) {
             return builtin
         }
         guard context.hierarchy.isLoaded(name) else {
@@ -8313,6 +8365,17 @@ struct MethodEmitter {
                 emit("  call void @spacebound_exception_fill_trace(ptr \(recv))")
                 emit("  call void @spacebound_exception_init_msg(ptr \(recv), ptr \(msg))")
                 emit("  call void @spacebound_exception_set_cause(ptr \(recv), ptr \(cause))")
+            } else if descriptor == "(Ljava/lang/String;Ljava/lang/Throwable;ZZ)V" {
+                let isTraced = try popIntSlot(depth: &depth)
+                let isSuppressible = try popIntSlot(depth: &depth)
+                let cause = try popRefSlot(depth: &depth)
+                let msg = try popRefSlot(depth: &depth)
+                let recv = try popRefSlot(depth: &depth)
+                declares.insert("declare void @spacebound_exception_init_flags(ptr, i32, i32)")
+                emit(
+                    "  call void @spacebound_exception_init_flags(ptr \(recv), i32 \(isSuppressible), i32 \(isTraced))")
+                emit("  call void @spacebound_exception_init_msg(ptr \(recv), ptr \(msg))")
+                emit("  call void @spacebound_exception_set_cause(ptr \(recv), ptr \(cause))")
             } else if descriptor == "(J)V", owner == "java/lang/AssertionError" {
                 // AssertionError(long) stores String.valueOf(detailMessage).
                 let bits = try popLongSlot(depth: &depth)
@@ -8401,7 +8464,9 @@ struct MethodEmitter {
             descriptor == "()Ljava/lang/Throwable;" {
             let recv = try popReceiverNonNull(depth: &depth, offset: insn.offset)
             let r = fresh("%fist")
-            emit("  \(r) = call ptr @spacebound_throwable_fill(ptr \(recv))")
+            let isSuper = insn.opcode == .invokespecial
+            if !isSuper { declares.insert("declare ptr @spacebound_virtual_fill_trace(ptr)") }
+            emit("  \(r) = call ptr @\(isSuper ? "spacebound_throwable_fill" : "spacebound_virtual_fill_trace")(ptr \(recv))")
             pushPtr(r, depth: &depth)
             emitPendingCheck(at: insn.offset)
             return
@@ -8680,7 +8745,6 @@ struct MethodEmitter {
             let trapped: String?
             switch (name, descriptor) {
             case ("getProtectionDomain", "()Ljava/security/ProtectionDomain;"),
-                ("newInstance", "()Ljava/lang/Object;"),
                 ("toGenericString", "()Ljava/lang/String;"):
                 trapped = "java/lang/Class.\(name)"
             default:
@@ -8690,11 +8754,6 @@ struct MethodEmitter {
                 switch descriptor {
                 case "()Z", "()I", "()Ljava/lang/String;",
                     "()Ljava/lang/Class;", "()Ljava/security/ProtectionDomain;":
-                    _ = try popReceiverNonNull(depth: &depth, offset: insn.offset)
-                // Charsets other than the common six are found by a class name
-                // put together at run time, and keys by one that a provider names.
-                case "()Ljava/lang/Object;"
-                    where ["sun/nio/cs/StandardCharsets", "sun/security/x509/X509Key"].contains(classFile.thisClass):
                     _ = try popReceiverNonNull(depth: &depth, offset: insn.offset)
                 default:
                     throw fail("internal error: unhandled Class trap \(name)\(descriptor)")
@@ -8797,6 +8856,12 @@ struct MethodEmitter {
             emit("  \(type) = call ptr @spacebound_class_generic_superclass(ptr \(cls))")
             pushPtr(type, depth: &depth)
             emitPendingCheck(at: insn.offset)
+            return
+        }
+        // x86-64 and arm64 read a number from any address.
+        if insn.opcode != .invokestatic, owner == "jdk/internal/misc/Unsafe", name == "unalignedAccess" {
+            _ = try popRefSlot(depth: &depth)
+            pushIntValue("1", depth: &depth)
             return
         }
         if insn.opcode != .invokestatic, owner == "jdk/internal/misc/Unsafe", name == "isBigEndian",
@@ -8911,6 +8976,15 @@ struct MethodEmitter {
             emit(
                 "  \(r) = call ptr @spacebound_class_get_declared_method(ptr \(recv), ptr \(nm), ptr \(params), i32 \(len))"
             )
+            pushPtr(r, depth: &depth)
+            emitPendingCheck(at: insn.offset)
+            return
+        }
+        if insn.opcode != .invokestatic, owner == "java/lang/Class", name == "newInstance",
+            descriptor == "()Ljava/lang/Object;" {
+            let recv = try popReceiverNonNull(depth: &depth, offset: insn.offset)
+            let r = fresh("%cni")
+            emit("  \(r) = call ptr @spacebound_class_new_instance(ptr \(recv))")
             pushPtr(r, depth: &depth)
             emitPendingCheck(at: insn.offset)
             return
@@ -9650,7 +9724,7 @@ struct MethodEmitter {
             emitPendingCheck(at: insn.offset)
             return
         }
-        if insn.opcode == .invokestatic, owner == "java/lang/StackWalker", name == "getInstance",
+        if insn.opcode == .invokestatic, owner == "java/lang/StackWalker", name == "getInstance", !hasJDKVersion(owner),
             descriptor == "(Ljava/lang/StackWalker$Option;)Ljava/lang/StackWalker;"
         {
             _ = try popRefSlot(depth: &depth)
@@ -9659,7 +9733,7 @@ struct MethodEmitter {
             pushPtr(w, depth: &depth)
             return
         }
-        if insn.opcode != .invokestatic, owner == "java/lang/StackWalker", name == "walk",
+        if insn.opcode != .invokestatic, owner == "java/lang/StackWalker", name == "walk", !hasJDKVersion(owner),
             descriptor == "(Ljava/util/function/Function;)Ljava/lang/Object;"
         {
             _ = try popRefSlot(depth: &depth)
@@ -12269,11 +12343,17 @@ extension MethodEmitter {
         }
     }
 
-    /// The constant an `ldc` or `ldc_w` pushes, or nil. A local variable of
-    /// an initializer that only ever holds one constant counts as that constant.
+    /// The constant an `ldc` or `ldc_w` pushes, or nil. A local variable of an
+    /// initializer counts as the constant that it holds there.
     func loadedConstant(_ insn: Instruction) throws -> ConstantPoolEntry? {
         if methodContext.methodName == "<clinit>", let local = localLoaded(by: insn) {
-            let stores = code.instructions.indices.filter { localStored(by: code.instructions[$0]) == local }
+            var stores = code.instructions.indices.filter { localStored(by: code.instructions[$0]) == local }
+            // Of several, the last one before the load in its straight line of code.
+            if stores.count > 1, let block = analysis.blocks.first(where: { $0.start <= insn.offset && insn.offset < $0.end }) {
+                stores = stores.filter {
+                    (block.start..<insn.offset).contains(code.instructions[$0].offset)
+                }.suffix(1)
+            }
             guard stores.count == 1, let store = stores.first, store > 0 else { return nil }
             let pushed = code.instructions[store - 1]
             return localLoaded(by: pushed) == nil ? try loadedConstant(pushed) : nil
@@ -12331,7 +12411,9 @@ extension MethodEmitter {
         case "J", "D", "L", "[": return 8
         // Buffers count bytes as the JVM does; see `spacebound_memory_copy`.
         case "B" where classFile.thisClass.hasPrefix("java/nio/"): return 1
-        case "C" where classFile.thisClass.hasPrefix("java/nio/"): return 2
+        case "C" where classFile.thisClass.hasPrefix("java/nio/"),
+            "S" where classFile.thisClass.hasPrefix("java/nio/"):
+            return 2
         default: throw fail("Unsafe access to \(name) arrays is not supported", at: offset)
         }
     }
@@ -12613,7 +12695,7 @@ func splitRawDescriptor(_ desc: String) -> (params: [String], ret: String)? {
 }
 
 /// Builtin `spacebound_class_t` globals for policy-3a literals and `anewarray`.
-func builtinClassMetaGlobal(_ name: String) -> String? {
+func builtinClassMetaGlobal(_ name: String, in hierarchy: ClassHierarchy) -> String? {
     switch name {
     case "java/lang/Object":
         return "@spacebound_Object_class"
@@ -12625,7 +12707,7 @@ func builtinClassMetaGlobal(_ name: String) -> String? {
         return "@spacebound_StringBuffer_class"
     case "java/lang/Thread":
         return "@spacebound_Thread_class"
-    case "java/lang/StackWalker":
+    case "java/lang/StackWalker" where !hierarchy.isLoaded(name):
         return "@spacebound_StackWalker_class"
     case "java/util/Optional":
         return "@spacebound_Optional_class"

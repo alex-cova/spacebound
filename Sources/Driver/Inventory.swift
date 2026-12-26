@@ -74,7 +74,7 @@ struct InventoryClass: Encodable {
 func inventoryAdmission(_ name: String, hasRuntimeMethods: Bool) -> InventoryAdmission {
     if isRuntimeOwnedClass(name) { return .runtime }
     if defaultBuildJDKAdmits.contains(name) { return .always }
-    if onDemandModule(of: name) != nil { return .onDemand }
+    if !onDemandModules(of: name).isEmpty { return .onDemand }
     return hasRuntimeMethods ? .runtime : .notAdmitted
 }
 

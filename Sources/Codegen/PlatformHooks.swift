@@ -94,11 +94,14 @@ func runtimeFunction(owner: String, name: String, descriptor: String, isStatic: 
         { return function }
         guard !isStatic else {
             return byteArrayFunction(owner: owner, name: name) ?? threadStaticFunction(owner: owner, name: name)
+                ?? zipFunction(owner: owner, name: name, descriptor: descriptor)
+                ?? streamFunction(owner: owner, name: name, descriptor: descriptor)
         }
         if owner == threadOwner, let function = threadFunction(name: name, descriptor: descriptor) { return function }
         return reflectionFunction(owner: owner, name: name, descriptor: descriptor)
             ?? atomicFunction(owner: owner, name: name, descriptor: descriptor)
             ?? streamFunction(owner: owner, name: name, descriptor: descriptor)
+            ?? zipFunction(owner: owner, name: name, descriptor: descriptor)
             ?? threadPoolFunction(owner: owner, name: name, descriptor: descriptor)
     }
 }
@@ -127,11 +130,18 @@ func fixedAnswer(owner: String, name: String) -> Int? {
     switch (owner, name) {
     // There is never a security manager, and the image starts booted.
     case ("java/lang/System", "getSecurityManager"): return 0
-    case ("java/security/AccessController", "getContext"): return 0
+    case ("java/security/AccessController", "getContext"),
+        // Null says that every caller may do everything.
+        ("java/security/AccessController", "getStackAccessControlContext"),
+        ("java/security/AccessController", "getInheritedAccessControlContext"): return 0
     case ("jdk/internal/misc/VM", "isBooted"): return 1
+    // `SYSTEM_BOOTED`.
+    case ("jdk/internal/misc/VM", "initLevel"): return 4
     // Readers and writers then lock on an object's monitor.
     case ("jdk/internal/misc/InternalLock", "newLockOrNull"): return 0
     case ("java/lang/ThreadLocal", "traceVirtualThreadLocals"): return 0
+    // Memory outside the heap has no limit of its own.
+    case ("jdk/internal/misc/VM", "maxDirectMemory"): return .max
     case ("java/util/spi/LocaleServiceProvider", "checkPermission"): return 0
     // Every target has atomic instructions for eight bytes.
     case ("java/util/concurrent/atomic/AtomicLong", "VMSupportsCS8"): return 1
@@ -169,20 +179,17 @@ func isUnimplementedCall(caller: String, owner: String, name: String, descriptor
     case ("java/net/URL", "checkSpecifyHandler"): return true
     case ("java/util/Tripwire", "trip"): return true
     case ("java/lang/reflect/Executable", "toGenericString"): return true
+    case (_, "getAnnotatedParameterTypes") where owner.hasPrefix("java/lang/reflect/"): return true
     // Every proxy has the same class.
     case ("java/lang/reflect/Proxy", "getProxyClass"): return true
     case _ where isUnimplementedTimeCall(owner: owner, name: name): return true
     case _ where isModuleProviderCall(owner: owner, name: name): return true
     case _ where isWorkerWithPermissions(owner: owner, name: name): return true
     case ("java/lang/invoke/MethodHandles$Lookup", "defineClass"): return true
-    // The runtime has only `System.out` and `System.err`.
-    case ("java/io/PrintStream", "<init>"): return true
     case _ where isNameOnlyClass(owner):
         return !isIgnoredObject(caller: caller, name: owner)
             && loaderFunction(owner: owner, name: name, descriptor: descriptor) == nil
     case (classLoader, _): return isUnimplementedLoaderCall(caller: caller, owner: owner, name: name)
-    // Only between a char buffer and a view of a byte buffer.
-    case (scopedMemoryAccess, "copySwapMemory"): return true
     // Annotations of type variables and their bounds.
     case ("sun/reflect/annotation/TypeAnnotationParser", _), ("sun/reflect/annotation/AnnotationSupport", _),
         ("sun/reflect/annotation/AnnotationType", _): return true
@@ -195,7 +202,21 @@ func isUnimplementedCall(caller: String, owner: String, name: String, descriptor
     }
 }
 
-func isUnimplementedClass(caller: String, name: String) -> Bool {
+/// Whether code of `caller` that uses a class, or this method of it, ends the
+/// program there. The search for reachable code does not go on after that.
+public func endsProgram(caller: String, owner: String, member: (name: String, descriptor: String)?) -> Bool {
+    guard let member else { return isUnimplementedClass(caller: caller, name: owner) }
+    return callerFunction(caller: caller, owner: owner, name: member.name, descriptor: member.descriptor) == nil
+        && isUnimplementedCall(caller: caller, owner: owner, name: member.name, descriptor: member.descriptor)
+}
+
+/// Whether the runtime has the method, though the class has Java code for it.
+public func hasRuntimeBody(_ method: MethodRef) -> Bool {
+    isThrowableBody(owner: method.className, name: method.name, descriptor: method.descriptor)
+}
+
+/// Whether code of `caller` that uses the class `name` ends the program there.
+public func isUnimplementedClass(caller: String, name: String) -> Bool {
     // Buffers that need cleanup when a thread ends.
     if caller == "java/lang/ThreadLocal", name == "jdk/internal/misc/TerminatingThreadLocal" { return true }
     // Seeds from the system, for a property that `fixedAnswer` says is not set.
@@ -216,9 +237,7 @@ func isUnimplementedClass(caller: String, name: String) -> Bool {
             || ["java/io/OutputStreamWriter", "java/io/PrintWriter"].contains(caller) && name == "java/io/PrintStream"
     }
     if caller.hasPrefix("java/nio/") || caller.hasPrefix("sun/nio/cs/") {
-        // Of the buffers outside the heap, only those of bytes exist.
         return name.hasPrefix("jdk/internal/foreign/")
-            || name.hasPrefix("java/nio/Direct") && !name.hasPrefix("java/nio/DirectByteBuffer")
     }
     if caller == formatSpecifierOwner {
         return name.hasPrefix("java/text/") && name != "java/text/DateFormatSymbols"
@@ -295,7 +314,6 @@ extension MethodEmitter {
             if parsed.returns == nil { depth -= 1 }
             return
         }
-        if name == "javaHome" { try emitJDKDataFile(offset: offset) }
         guard
             let function = replacement
                 ?? runtimeFunction(owner: owner, name: name, descriptor: descriptor, isStatic: isStatic)
@@ -324,7 +342,11 @@ extension MethodEmitter {
             let receiver = replacement != nil || ignoresReceiver(owner: owner)
                 ? try popRefSlot(depth: &depth) : try popReceiverNonNull(depth: &depth, offset: offset)
             let argument: String
-            if passesDescriptor(owner: owner) {
+            if passesInflaterCounts(owner: owner, name: name) {
+                let made = try fieldAddress("outputConsumed:I", of: owner, in: receiver, offset: offset)
+                arguments.insert("ptr \(made)", at: 0)
+                argument = try fieldAddress("inputConsumed:I", of: owner, in: receiver, offset: offset)
+            } else if passesDescriptor(owner: owner) {
                 argument = try descriptorAddress(receiver: receiver, owner: owner, offset: offset)
             } else if owner == fileKey {
                 argument = try fieldAddress("st_dev:J", of: fileKey, in: receiver, offset: offset)

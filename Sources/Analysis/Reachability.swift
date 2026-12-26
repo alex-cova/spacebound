@@ -15,6 +15,9 @@ public struct DynamicSite: Sendable, Hashable {
 /// whose layout matters, classes needing `<clinit>`, and external names.
 public struct ReachabilityResult: Sendable {
     public var methods: Set<MethodRef> = []
+    /// The method that the search was in when it first found each of them. For
+    /// a virtual call, that has the call or makes the object.
+    public var foundIn: [MethodRef: MethodRef] = [:]
     public var classes: Set<String> = []
     /// Loaded classes that are actively used (instantiated or touched
     /// statically) and therefore need their `<clinit>` run.
@@ -96,6 +99,8 @@ private let runtimeClassInterfaces = [
 
 /// `deadInvokes` are calls a constant-format proof says cannot run. They
 /// are not enqueued and do not record a virtual site.
+/// `stopsAt` tells whether code of one class that uses another ends the program
+/// there, so that nothing of the other class is needed.
 /// `externalOwnerSites` records a virtual call whose owner is not loaded
 /// (`Object.hashCode` without the JDK) so loaded overrides are compiled.
 /// Rooted libraries turn it off: their closure is what the roots reach,
@@ -121,6 +126,10 @@ public func computeReachability(
     externalOwnerSites: Bool = true,
     keepsNamedConstructors: Bool = false,
     expressions: ExpressionNames = ExpressionNames(),
+    stopsAt: (_ caller: String, _ owner: String, _ member: (name: String, descriptor: String)?) -> Bool = {
+        _, _, _ in false
+    },
+    hasRuntimeBody: (MethodRef) -> Bool = { _ in false },
     findServiceProviders: () -> [String: [String]] = { [:] }
 ) -> ReachabilityResult {
     var result = ReachabilityResult()
@@ -261,6 +270,13 @@ public func computeReachability(
                 if usesPackages { notePackage(of: name) }
                 // The loaders of the runtime have the methods of this class.
                 if name == "java/lang/ClassLoader" { noteObjects(of: name, evenIfAbstract: true) }
+                // The runtime throws it once the program has it.
+                if name == patternErrorConstructor.className { noteCall(patternErrorConstructor) }
+                if name == "java/util/logging/LogManager" {
+                    for made in logManagerObjects where result.classesOfJDK.insert(made).inserted {
+                        noteCall(MethodRef(className: made, name: "<init>", descriptor: "()V"))
+                    }
+                }
                 if readsAnnotations { annotated.append(name) }
                 if readsMemberClasses { noteMemberClasses(of: name) }
                 if loadsServices { keepProviders(of: name) }
@@ -434,7 +450,8 @@ public func computeReachability(
             for method in hierarchy.classes[cls]?.methods ?? [] where method.code != nil {
                 switch (method.name, method.descriptor) {
                 case ("getMessage", "()Ljava/lang/String;"), ("getLocalizedMessage", "()Ljava/lang/String;"),
-                    ("toString", "()Ljava/lang/String;"), ("getCause", "()Ljava/lang/Throwable;"):
+                    ("toString", "()Ljava/lang/String;"), ("getCause", "()Ljava/lang/Throwable;"),
+                    ("fillInStackTrace", "()Ljava/lang/Throwable;"):
                     enqueue(MethodRef(
                         className: cls, name: method.name, descriptor: method.descriptor))
                 default: break
@@ -452,9 +469,10 @@ public func computeReachability(
     }
 
     func enqueue(_ ref: MethodRef) {
-        if result.methods.contains(ref) { return }
+        if result.methods.contains(ref) || hasRuntimeBody(ref) { return }
         if ref.className == "java/math/BigInteger", ref.name.hasPrefix("parallel") { noteThreadPool() }
         result.methods.insert(ref)
+        result.foundIn[ref] = scanned
         noteClass(ref.className)
         if let classFile = classes[ref.className] {
             for interface in classFile.interfaces {
@@ -633,22 +651,52 @@ public func computeReachability(
         keepSetters(of: classFile)
     }
 
-    /// The class that `Class.forName` finds when the constant is its argument.
-    /// A class of the program can be named that way only. AspectJ falls back
+    /// The class that a text constant names. A class of the program can be
+    /// made by that name only. One of the JDK counts if the constant is an
+    /// argument of `Class.forName`. AspectJ falls back
     /// to its own way to trace if `java.util.logging` cannot be used.
     func classForName(
         _ text: Int, before constant: Instruction, in code: CodeAttribute, of classFile: ClassFile
     ) -> String? {
+        guard let text = try? classFile.pool.utf8(at: text, source: classFile.thisClass), !text.hasPrefix("["),
+            text != "org.aspectj.weaver.tools.Jdk14TraceFactory"
+        else { return nil }
+        let name = text.replacingOccurrences(of: ".", with: "/")
+        // The program can pass the name on before something looks it up.
+        if keepsNamedConstructors, !text.contains("/"), hierarchy.isLoaded(name), !isPlatformClassName(name) { return name }
+        guard let position = code.instructions.firstIndex(where: { $0.offset == constant.offset }) else { return nil }
+        // `forName(name, initialize, loader)` has the other arguments in between.
+        for insn in code.instructions[(position + 1)...].prefix(6) {
+            switch (insn.opcode, insn.operand) {
+            case (.invokestatic, .constantPool(let index)):
+                guard let target = methodTarget(classFile: classFile, index: index, source: classFile.thisClass)
+                else { return nil }
+                if target.owner == "java/lang/Class", target.name == "forName" { return name }
+                guard target.descriptor.hasPrefix("()") else { return nil }
+            case (.invokevirtual, .constantPool(let index)):
+                guard let target = methodTarget(classFile: classFile, index: index, source: classFile.thisClass),
+                    target.descriptor == "()Ljava/lang/ClassLoader;"
+                else { return nil }
+            case (.ldc, .constantPool(let index)), (.ldcW, .constantPool(let index)):
+                guard case .class = try? classFile.pool.entry(at: index, source: classFile.thisClass) else { return nil }
+            case (.iconst0, _), (.iconst1, _), (.aconstNull, _), (.aload, _), (.aload0, _), (.aload1, _), (.aload2, _),
+                (.aload3, _), (.getstatic, _), (.getfield, _): break
+            default: return nil
+            }
+        }
+        return nil
+    }
+
+    /// Whether the class constant is the argument of a method of the JDK that
+    /// initializes a class.
+    func isInitializedByCall(after constant: Instruction, in code: CodeAttribute, of classFile: ClassFile) -> Bool {
         guard let position = code.instructions.firstIndex(where: { $0.offset == constant.offset }),
             position + 1 < code.instructions.count,
-            case (.invokestatic, .constantPool(let index)) = (
-                code.instructions[position + 1].opcode, code.instructions[position + 1].operand),
-            let target = methodTarget(classFile: classFile, index: index, source: classFile.thisClass),
-            target.owner == "java/lang/Class", target.name == "forName",
-            let name = try? classFile.pool.utf8(at: text, source: classFile.thisClass), !name.hasPrefix("["),
-            name != "org.aspectj.weaver.tools.Jdk14TraceFactory"
-        else { return nil }
-        return name.replacingOccurrences(of: ".", with: "/")
+            case .constantPool(let index) = code.instructions[position + 1].operand,
+            let target = methodTarget(classFile: classFile, index: index, source: classFile.thisClass)
+        else { return false }
+        return target.name == "ensureClassInitialized" || target.name == "ensureInitialized"
+            && target.owner == "java/lang/invoke/MethodHandles$Lookup"
     }
 
     /// It also sets the properties of those objects, by the names of the
@@ -696,7 +744,10 @@ public func computeReachability(
         enqueue(MethodRef(className: definingClass, name: ref.name, descriptor: ref.descriptor))
     }
 
+    var scanned: MethodRef?
+
     func scan(_ ref: MethodRef) {
+        scanned = ref
         guard let classFile = classes[ref.className] else { return }
         guard let method = classFile.methods.first(where: {
             $0.name == ref.name && $0.descriptor == ref.descriptor
@@ -732,6 +783,11 @@ public func computeReachability(
                     continue
                 }
                 if copiesStackTrace(caller: ref.className, name: target.name) { continue }
+                if stopsAt(ref.className, target.owner, (target.name, target.descriptor)) {
+                    noteHookEdges(
+                        caller: ref.className, owner: target.owner, name: target.name, descriptor: target.descriptor)
+                    continue
+                }
                 if isThreadProbe(caller: ref.className, owner: target.owner, name: target.name) { continue }
                 if ref.className == zoneProviders && target.owner == serviceLoader
                     || isLocaleAdapterCall(caller: ref.className, owner: target.owner)
@@ -770,6 +826,12 @@ public func computeReachability(
                     if kind == .static, staticCallInitializes(definingClass) {
                         noteInitialized(definingClass, makesObjects: false)
                     }
+                    // The call throws, because no library is there to have it.
+                    if targetMethod.accessFlags & 0x0100 != 0, !isPlatformClassName(definingClass) {
+                        noteCall(MethodRef(
+                            className: "java/lang/UnsatisfiedLinkError", name: "<init>",
+                            descriptor: "(Ljava/lang/String;)V"))
+                    }
                     // Abstract bodies have no code to enqueue; the recorded
                     // site still discovers overrides, and the vtable holds
                     // a trap for the undispatched case. A virtual call runs
@@ -805,6 +867,7 @@ public func computeReachability(
                 }
                 noteHookEdges(
                     caller: ref.className, owner: target.owner, name: target.name, descriptor: target.descriptor)
+                if stopsAt(ref.className, target.owner, (target.name, target.descriptor)) { continue }
                 ensureLoaded(target.owner)
                 let resolved = hierarchy.method(
                     in: target.owner, name: target.name, descriptor: target.descriptor, kind: .interface)
@@ -824,9 +887,15 @@ public func computeReachability(
                     descriptor: target.descriptor, isInterface: true))
             case (.getstatic, .constantPool(let index)),
                 (.putstatic, .constantPool(let index)):
-                if let field = fieldTarget(
-                    classFile: classFile, index: index, source: ref.className)
+                if var field = fieldTarget(
+                    classFile: classFile, index: index, source: ref.className), !stopsAt(ref.className, field.owner, nil)
                 {
+                    if let added = addedFields(owner: field.owner) {
+                        ensureLoaded(added)
+                        if hierarchy.classes[added]?.fields.contains(where: { $0.name == field.name }) == true {
+                            field = MemberTarget(owner: added, name: field.name, descriptor: field.descriptor)
+                        }
+                    }
                     noteInitialized(field.owner, makesObjects: false)
                     noteConstantOwner(of: field)
                 }
@@ -839,7 +908,7 @@ public func computeReachability(
                 }
             case (.new_, .constantPool(let index)):
                 if let name = classTarget(
-                    classFile: classFile, index: index, source: ref.className)
+                    classFile: classFile, index: index, source: ref.className), !stopsAt(ref.className, name, nil)
                 {
                     noteInitialized(name)
                 }
@@ -866,6 +935,7 @@ public func computeReachability(
                         noteClass(name)
                         noteEnumToken(name)
                         keepConstructors(of: name)
+                        if isInitializedByCall(after: insn, in: code, of: classFile) { noteInitialized(name) }
                     }
                 case .string(let text):
                     if let name = classForName(text, before: insn, in: code, of: classFile) {
@@ -1077,6 +1147,15 @@ public let addressMethods = [
     MethodRef(className: "java/net/Inet6Address", name: "getScopeId", descriptor: "()I"),
 ]
 
+/// Classes that `conf/logging.properties` of the JDK names. `LogManager` makes
+/// objects of them by reflection.
+let logManagerObjects = ["java/util/logging/ConsoleHandler", "java/util/logging/SimpleFormatter"]
+
+/// What is wrong with a regular expression.
+public let patternErrorConstructor = MethodRef(
+    className: "java/util/regex/PatternSyntaxException", name: "<init>",
+    descriptor: "(Ljava/lang/String;Ljava/lang/String;I)V")
+
 /// Names the other end of an accepted connection.
 public let socketAddressConstructor = MethodRef(
     className: "java/net/InetSocketAddress", name: "<init>", descriptor: "(Ljava/net/InetAddress;I)V")
@@ -1152,6 +1231,10 @@ public struct MadeObject: Sendable {
 
 public func madeObject(caller: String, owner: String, name: String) -> MadeObject? {
     switch (caller, owner, name) {
+    // The JVM makes this group with a private constructor.
+    case (_, "java/lang/ThreadMethods", "systemGroup"):
+        return MadeObject(
+            method: MethodRef(className: "java/lang/ThreadGroup", name: "<init>", descriptor: "()V"), argument: nil)
     // A resource, which the image holds as a file.
     case ("java/util/Currency$1", "java/lang/Class", "getResourceAsStream"):
         return MadeObject(
@@ -1284,6 +1367,10 @@ private func runtimeHookEdges(caller: String?, owner: String, name: String, desc
             className: "sun/nio/fs/UnixException", name: "<init>", descriptor: "(I)V"))
     case ("java/net/InetAddress", "isIPv6Supported"): edges.calls += addressMethods
     case ("sun/nio/ch/Net", "accept"): edges.calls.append(socketAddressConstructor)
+    case ("java/util/zip/Inflater", _) where name.hasPrefix("inflateB"):
+        // For data that is not compressed.
+        edges.calls.append(MethodRef(
+            className: "java/util/zip/DataFormatException", name: "<init>", descriptor: "(Ljava/lang/String;)V"))
     case ("java/lang/InheritableThreadLocal", "createMap"):
         // New threads then copy the map.
         edges.calls.append(MethodRef(
@@ -1315,7 +1402,8 @@ private func runtimeHookEdges(caller: String?, owner: String, name: String, desc
     case (_, "printStackTrace") where descriptor == "(Ljava/io/PrintStream;)V":
         edges.sites.append(VirtualSite(
             receiverRoot: printStreamClass, name: "println", descriptor: "(Ljava/lang/String;)V", isInterface: false))
-    case (threadOwner, "setUncaughtExceptionHandler"), (threadOwner, "setDefaultUncaughtExceptionHandler"):
+    case (threadOwner, "setUncaughtExceptionHandler"), (threadOwner, "setDefaultUncaughtExceptionHandler"),
+        (_, "systemGroup") where owner == threadOwner || owner == "java/lang/ThreadMethods":
         edges.interface(
             "java/lang/Thread$UncaughtExceptionHandler", "uncaughtException",
             "(Ljava/lang/Thread;Ljava/lang/Throwable;)V")

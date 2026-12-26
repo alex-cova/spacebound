@@ -70,7 +70,7 @@ javac --release 17 -d "$FIX/build/packages" $(find "$FIX/packages" -name '*.java
 CHECKS+=("Packages shop.Packages $FIX/build/packages")
 # Methods that came after Java 17.
 javac --release 21 -d "$FIX/build/java21" "$FIX"/java21/*.java
-for main in DateFormats EverydayMethods RandomNumbers TextSearch \
+for main in DateFormats EverydayMethods RandomNumbers TextSearch OpenConcurrency OpenStreams OpenText OpenBuffers OpenFiles OpenSystem OpenWalk \
   FormatArguments FormatByReference FormatByInterface FormatInField FormatInLambda; do CHECKS+=("$main $main $FIX/build/java21"); done
 # Files next to the classes, in a directory and in a jar.
 javac --release 17 -d "$FIX/build/resources" "$FIX/src/Resources.java"
@@ -91,6 +91,11 @@ javac --release 17 -d "$FIX/build/framework/lib" "$FIX"/framework/lib/wire/*.jav
 javac --release 17 -cp "$FIX/build/framework/lib" -d "$FIX/build/framework/app" "$FIX"/framework/app/shop/*.java
 jar --create --file "$FIX/build/framework/lib.jar" -C "$FIX/build/framework/lib" .
 CHECKS+=("Framework shop.App $FIX/build/framework/app:$FIX/build/framework/lib.jar --reflection=app")
+javac -Xlint:-deprecation --release 17 -d "$FIX/build/new-instance" "$FIX"/new-instance/*.java
+CHECKS+=("NewInstance NewInstance $FIX/build/new-instance --reflection=app")
+# The default build also takes `java.util.logging` from the JDK.
+javac --release 17 -d "$FIX/build/logging" "$FIX"/logging/*.java
+CHECKS+=("Logging Logging $FIX/build/logging")
 # Expressions name methods of the JDK that no code calls. The class that finds
 # them has the name of Spring's.
 javac --release 17 -d "$FIX/build/expressions" $(find "$FIX/expressions" -name '*.java')

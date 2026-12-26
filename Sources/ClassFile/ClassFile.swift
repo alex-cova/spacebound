@@ -156,6 +156,24 @@ public struct ClassFile: Sendable {
             bootstrapMethods: bootstrapMethods, sourceDigest: digest.finalize())
     }
 
+    /// The same class with other code for the methods that `replacement` gives
+    /// one for. It has to depend on nothing but the class, because the digest
+    /// stays.
+    public func withCode(_ replacement: (MethodInfo) -> CodeAttribute?) -> ClassFile {
+        var changed = false
+        let methods = methods.map { method -> MethodInfo in
+            guard let code = replacement(method) else { return method }
+            changed = true
+            return MethodInfo(
+                accessFlags: method.accessFlags, name: method.name, descriptor: method.descriptor,
+                attributes: method.attributes, code: code)
+        }
+        guard changed else { return self }
+        var file = withMethods(methods)
+        file.sourceDigest = sourceDigest
+        return file
+    }
+
     /// Same class, with a replacement method list. Fields, the superclass,
     /// and the constant pool stay so instance layout and the compiled
     /// bodies still resolve. Used to publish only methods an archive

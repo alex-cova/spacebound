@@ -120,9 +120,8 @@ private let domainClasses = ["java/security/ProtectionDomain", "java/security/Co
 /// names; see `loaderFunction`.
 func isNameOnlyClass(_ name: String) -> Bool {
     domainClasses.contains(name)
-        || name.hasPrefix("java/util/jar/") || name.hasPrefix("java/lang/module/")
+        || name.hasPrefix("java/lang/module/")
         || name.hasPrefix("org/w3c/dom/") || name.hasPrefix("javax/xml/parsers/")
-        || name.hasPrefix("javax/naming/") && !name.hasSuffix("Exception")
         || ["java/lang/ModuleLayer", "java/net/JarURLConnection",
             "java/lang/invoke/MethodHandle", "java/lang/invoke/MethodType", "java/lang/Package", "sun/misc/Unsafe",
             "java/io/ObjectInputStream", "java/io/ObjectOutputStream", "java/io/ObjectStreamClass"].contains(name)
@@ -141,6 +140,8 @@ func isUnimplementedLoaderCall(caller: String, owner: String, name: String) -> B
             "setClassAssertionStatus", "clearAssertionStatus", "desiredAssertionStatus", "initSystemClassLoader",
             "loadLibrary", "findNative", "checkPackageAccess",
         ].contains(name)
+    // It reads class files.
+    case urlClassLoader where name == "defineClass": return true
     default: return isUnimplementedLoaderClass(caller: caller, name: owner)
     }
 }

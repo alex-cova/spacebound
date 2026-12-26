@@ -109,6 +109,21 @@ func methodRefLess(_ a: MethodRef, _ b: MethodRef) -> Bool {
     return a.descriptor < b.descriptor
 }
 
+/// For each method with a problem, the calls that lead to it.
+func printPaths(to diagnostics: [UnsupportedDiagnostic], foundIn: [MethodRef: MethodRef]) {
+    let refs = Set(diagnostics.map {
+        MethodRef(className: $0.context.className, name: $0.context.methodName, descriptor: $0.context.descriptor)
+    })
+    for ref in refs.sorted(by: methodRefLess) {
+        print("spacebound: \(ref.className).\(ref.name)\(ref.descriptor) is here because of")
+        var next = foundIn[ref]
+        while let caller = next {
+            print("    \(caller.className).\(caller.name)\(caller.descriptor)")
+            next = foundIn[caller]
+        }
+    }
+}
+
 /// Classes the runtime implements wholesale: layout, metadata, and every
 /// method body. Reachability still loads them for hierarchy and vtable-slot
 /// queries, but no body is ever scanned, analyzed, or emitted. Call sites
@@ -312,10 +327,12 @@ private func buildExecutable(
     // Shells for late-loaded classes are expanded again after reachability
     // below; nil here keeps `--no-default-jdk` builds JDK-free.
     let javaHomeForShells: String?
+    var jdkRelease: JDKRelease?
     if !resolvedAdmitNames.isEmpty {
         let javaHome = try resolveJDKHomeForBuild(request: request)
         let admission = try admitJDKClasses(
             javaHome: javaHome, names: resolvedAdmitNames, into: &universe)
+        jdkRelease = admission?.release
         try expandJDKHierarchyShells(javaHome: javaHome, into: &universe)
         for (name, classFile) in universe.app where name.hasPrefix("java/") || name.hasPrefix("jdk/") {
             universe.jdkPinned[name] = classFile
@@ -762,6 +779,7 @@ private func buildExecutable(
                     codegenSeconds: 0, clangSeconds: 0, linkSeconds: 0),
                 path: path)
         }
+        if request.verbose { printPaths(to: diagnostics, foundIn: reachability.foundIn) }
         throw BuildError.diagnostics(diagnostics.sorted { $0.description < $1.description })
     }
 
@@ -1000,6 +1018,7 @@ private func buildExecutable(
                     clangInvocations: 0, codegenSeconds: codegenSeconds, clangSeconds: 0, linkSeconds: 0),
                 path: path)
         }
+        if request.verbose { printPaths(to: codegenDiagnostics, foundIn: reachability.foundIn) }
         throw BuildError.diagnostics(
             codegenDiagnostics.sorted { $0.description < $1.description })
     }
@@ -1021,7 +1040,8 @@ private func buildExecutable(
     let launcherSource = launcherSource(
         mainMangled: mainMangled,
         mainGuard: initGuardClass(for: mainBinaryName, context: codegenContext).map(mangleGuard),
-        context: codegenContext, generics: reachability.readsGenerics, resources: resources)
+        context: codegenContext, generics: reachability.readsGenerics, resources: resources,
+        release: jdkRelease)
     var resourceHash = SHA256.Digest()
     resources.data.withUnsafeBytes { resourceHash.update($0) }
     let resourceDigest = resourceHash.finalize()
@@ -1340,7 +1360,7 @@ private struct ResourceImage {
 
 private func launcherSource(
     mainMangled: String, mainGuard: String?, context: CodegenContext, generics: Bool,
-    resources: ResourceImage
+    resources: ResourceImage, release: JDKRelease?
 ) -> String {
     func slot(_ name: String, _ descriptor: String) -> Int {
         vtableIndex(of: name, descriptor: descriptor, in: context) ?? -1
@@ -1381,10 +1401,18 @@ private func launcherSource(
         }
         lines.append("};")
     }
+    if let release {
+        let texts = [
+            release.javaVersion, release.javaRuntimeVersion, release.javaVersionDate, release.implementor,
+            release.implementorVersion,
+        ].map { "\"\(cEscape($0))\"" }
+        lines.append("static const spacebound_java_release_t java_release = {\(texts.joined(separator: ", "))};")
+    }
     lines += [
         "int main(int argc, char **argv) {",
         "    spacebound_gc_start();",
     ]
+    if release != nil { lines.append("    spacebound_set_java_release(&java_release);") }
     if generics { lines.append("    spacebound_register_generics(&generics);") }
     if context.hasCallClasses { lines.append("    spacebound_register_calls();") }
     if !resources.entries.isEmpty {
@@ -1395,7 +1423,7 @@ private func launcherSource(
         "    spacebound_set_virtual_slots(\(slot("toString", "()Ljava/lang/String;")), \(slot("equals", "(Ljava/lang/Object;)Z")), \(slot("hashCode", "()I")), \(slot("compareTo", "(Ljava/lang/Object;)I")));",
         "    spacebound_slot_run = \(slot("run", "()V"));",
         "    spacebound_slot_uncaught = \(slot("uncaughtException", "(Ljava/lang/Thread;Ljava/lang/Throwable;)V"));",
-        "    spacebound_set_throwable_slots(\(slot("getMessage", "()Ljava/lang/String;")), \(slot("getLocalizedMessage", "()Ljava/lang/String;")), \(slot("getCause", "()Ljava/lang/Throwable;")));",
+        "    spacebound_set_throwable_slots(\(slot("getMessage", "()Ljava/lang/String;")), \(slot("getLocalizedMessage", "()Ljava/lang/String;")), \(slot("getCause", "()Ljava/lang/Throwable;")), \(slot("fillInStackTrace", "()Ljava/lang/Throwable;")));",
     ]
     if let mainGuard {
         lines += [

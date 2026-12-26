@@ -89,7 +89,7 @@ spacebound build [options] <input.jar | classes-dir>...
 | `-O0`, `-O2` (`--opt-level 0\|2`) | Clang optimization level for generated code and the runtime (default `-O0`) |
 | `--coverage` | The program adds the name of each method it runs to the file that `SPACEBOUND_COVERAGE` names |
 | `--clang <path>` | Clang binary to use |
-| `-v, --verbose` | Verbose progress |
+| `-v, --verbose` | Verbose progress, and for each method that cannot be compiled, the calls that lead to it |
 
 #### Build cache
 

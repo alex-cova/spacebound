@@ -93,13 +93,13 @@ Two differences from the JVM remain:
 
 ## JDK classes loaded on demand
 
-`onDemandJDKClasses` and `onDemandDesktopClasses` in [`OpenJDK.swift`](../Sources/Driver/OpenJDK.swift) list classes that a default build compiles from the JDK when reachable code first names them. A program that does not use them does not carry them. Add a class there, with a fixture in `fixtures/spring/src`, when it compiles and matches the JVM.
+A default build compiles any class of `java.base` from the JDK when reachable code first names it. A program that does not use a class does not carry it. `withheldJDKPackages` and `runtimeJDKClasses` in [`OpenJDK.swift`](../Sources/Driver/OpenJDK.swift) name the ones it leaves out, and why. `onDemandJDKModules` lists the packages of other modules that load the same way: logging, naming, management, SQL, XML and beans. If a build fails in a class of the JDK, `--verbose` prints which calls lead there.
 
 Known limits:
 
 - `Unsafe` works for `int`, `long` and reference fields and arrays only.
 - `String.toLowerCase(Locale)` and `toUpperCase(Locale)` abort for Turkish, Azeri and Lithuanian, which have their own case rules.
-- `VarHandle` works for fields and array elements of type `int`, `long` and references. `MethodHandles.Lookup.findVarHandle` needs a constant class and field name.
+- `VarHandle` works for fields and array elements of type `int`, `long` and references. `MethodHandles.Lookup.findVarHandle` needs a constant class and field name. `MethodHandles.byteArrayViewVarHandle` reads and writes numbers in a `byte[]`; a view of a buffer aborts.
 - `ForkJoinPool` and its common pool are the JDK's own. `ForkJoinTask.get` and `join` throw a new exception with the original as its cause, as on the JVM, but the trace of the new one has no lines for the reflection that makes it.
 - `PropertyDescriptor` works out property types from erased types. When a bean inherits an accessor from a generic superclass, the program aborts and names the method. `Introspector.getBeanInfo` does not compile. The accessors of a bean are found by reflection, so they need `--reflection=full` unless the program also calls them.
 - URLs of the `file`, `jar`, `http` and `https` protocols can be parsed, resolved and compared. A `file` URL can be opened, but listing a directory that way aborts, and so does opening a `jar` URL. Creating an `ftp`, `mailto` or `jmod` URL aborts. The property `java.protocol.handler.pkgs` is not read.
@@ -110,7 +110,7 @@ Known limits:
 - `URI.toASCIIString` aborts for characters from U+0300 on, which may need normalizing.
 - `java.io.File` and `java.nio.file` are the JDK's own classes over the system calls of macOS and Linux. File stores, extended attributes, `WatchService`, `SecureDirectoryStream`, `Files.probeContentType` and `ExtendedCopyOption.INTERRUPTIBLE` abort. File names are read and written as UTF-8.
 - `FileChannel` reads, writes, copies, truncates and locks. Mapping a file, reading into or writing from several buffers, `ExtendedOpenOption.DIRECT` and `AsynchronousFileChannel` abort. An interrupt does not close a channel that a thread is blocked on.
-- A direct `ByteBuffer` that the program allocates is never freed, and it has no views as another type, such as `asIntBuffer`.
+- A direct `ByteBuffer` that the program allocates is never freed.
 - `BigInteger` works, except for random numbers and prime numbers, which abort.
 - `Object.clone` copies objects of compiled classes. It aborts for objects that the runtime implements in C.
 - `Date`, `Calendar`, `TimeZone` and `Currency` are the JDK's own classes. The image holds the JDK's files with the rules of time zones and currencies when it uses them. The Buddhist and Japanese calendars that `Calendar.getInstance` gives for Thailand and `ja_JP_JP` abort. Changes to the table of currencies in a file or property are not read.
@@ -124,14 +124,17 @@ Known limits:
 - `Class.getModule` gives the module of the JDK a class is in, or the unnamed module of the program. `isExported` and `isOpen` answer for code outside the JDK. `ModuleFinder.ofSystem` and the boot layer list the JDK's modules by name only: reading a module's contents aborts.
 - `Class.getPackage` gives the name and the annotations of a package. Its version and vendor abort.
 - `ServiceLoader` is the JDK's own. It finds the providers that files below `META-INF/services` in the inputs name, and the build keeps the constructors of those whose service the program names. Providers in modules are not found, and a service that has some in the JDK, such as `FileSystemProvider`, aborts. `load` does not check whether the caller has access to the service.
-- `JarFile`, `MethodHandle`, `ObjectInputStream`, `sun.misc.Unsafe` and the classes around them exist by name only, so that code that mentions them builds. Creating or calling one aborts and names the method.
+- `MethodHandle`, `ObjectInputStream`, `sun.misc.Unsafe` and the classes around them exist by name only, so that code that mentions them builds. Creating or calling one aborts and names the method.
 - `String.format` and `formatted` run the JDK's own `Formatter`, compiled on demand. Numbers are formatted for English, French, German, Italian, Japanese, Korean, Portuguese, Spanish and Chinese, in every country; any other language aborts. A build with `--no-default-jdk` still rejects both methods.
 - The JDK's own classes read generic signatures. A type that only a signature names is not in the program, and asking for it aborts. So does asking for the annotations of a type variable. `Class.toGenericString` and `Method.toGenericString` abort.
 - `Class.getEnclosingMethod` and `getEnclosingConstructor` need metadata of the method. `Class.getDeclaredClasses` aborts.
-- A framework makes the objects of a program by reflection, so it needs `--reflection=app` or `--reflection=full`. `app` keeps the classes that annotations name, and one that a constant in a call of `Class.forName` names, but not one that only another text names, such as the class name in a properties file. In a library it keeps the constructors and public setters of the classes that reachable code names.
+- A framework makes the objects of a program by reflection, so it needs `--reflection=app` or `--reflection=full`. `app` keeps the classes that annotations name, and one that a constant in a call of `Class.forName` names, or a text constant that is the name of a class in the inputs, but not one that only another text names, such as the class name in a properties file. In a library it keeps the constructors and public setters of the classes that reachable code names.
 - A Spring expression, as in `@Value("#{user.name.toUpperCase()}")`, can call the methods of the JDK. The build reads the names in the expressions of a program, and keeps the methods and properties with these names on the public classes of the JDK that the program has, and the classes in `T(...)` and after `new`. It finds expressions in annotations, in the strings of a class that uses `org.springframework.expression`, and between `#{` and `}` in the `.properties`, `.yml`, `.yaml` and `.xml` files of the inputs. One that the program puts together, or that comes from outside, such as an environment variable, may name a method that is not kept. A method of the JDK that Spacebound cannot compile, such as `String.describeConstable`, throws `UnsupportedOperationException` when an expression calls it.
 - The value of `@Target` or `@Retention` can be read only if the program uses `ElementType` or `RetentionPolicy` itself. An annotation value that names a class outside the program throws `TypeNotPresentException` when it is read.
-- The classes of `org.w3c.dom`, `javax.xml.parsers` and `javax.naming` exist by name only.
+- The parsers and transformers of `java.xml` do not build yet. Code that only names `org.w3c.dom`, `javax.xml.parsers` or `javax.naming` does.
+- `java.util.logging` is the JDK's own. Its configuration comes from the properties that name one, or from the defaults of the JDK's `logging.properties`.
+- `StackWalker` and `Throwable.getStackTrace` read the trace that the program keeps. They give no lambda or reflection frames, and `StackFrame.getMethodType` throws `UnsupportedOperationException`.
+- The properties of the system describe the machine that the program runs on and the JDK it was built with. `user.language` and `user.country` are always `en` and `MX`.
 - `Constructor.getParameterAnnotations` of an enum or a local class can have a different length than on the JVM.
 - `getAnnotatedType` and `getAnnotatedReturnType` know the annotations on the whole type, not those on array elements or type arguments. A field or parameter whose class nothing else in the program uses throws `NoClassDefFoundError` when its type is asked for.
 - `Class.getRecordComponents` works, except for the annotations of a component. `Proxy.getProxyClass` aborts. Proxies with the same interfaces share a class, as on the JVM, but the number in its name can differ, and it lists no methods or constructors. When a handler throws a checked exception that the method does not declare, the caller gets that exception, not an `UndeclaredThrowableException`.
@@ -142,7 +145,7 @@ Known limits:
 - `StringBuffer` is a `StringBuilder` that locks its own monitor.
 - `String`, the boxes and `Character` have the public methods of JDK 21, except `describeConstable`, `resolveConstantDesc`, `Character.getName` and `codePointOf`, and the deprecated constructors such as `new Integer(5)`. `Matcher.hitEnd` and `requireEnd` can differ from the JVM where the JDK takes a shortcut.
 - A serializable lambda compiles, but cannot be serialized.
-- A class can extend `Thread`. There is one group of threads: `Thread.getThreadGroup` is not supported, and a group given to a constructor is ignored.
+- A class can extend `Thread`. `Thread.getAllStackTraces` aborts, and a call of `Thread.ofVirtual` does not build.
 
 ## What is left
 

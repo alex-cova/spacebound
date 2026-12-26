@@ -1,3 +1,4 @@
+import Analysis
 import ClassFile
 import Foundation
 
@@ -43,7 +44,7 @@ public final class LazyClassCatalog: @unchecked Sendable {
             return nil
         }
         let data = try lock.withLock { try reader.read(location) }
-        let parsed = try ClassFile.parse(data, source: location.displayName)
+        let parsed = withoutDeadBranches(try ClassFile.parse(data, source: location.displayName))
         if parsed.minorVersion == 65535 || !acceptedMajorVersions.contains(parsed.majorVersion) {
             throw ClassFileError(
                 source: location.displayName, offset: 6,

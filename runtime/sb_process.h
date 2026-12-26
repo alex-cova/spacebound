@@ -1,0 +1,223 @@
+// Stack traces as objects, processes and what java.lang.management asks.
+// Included by spacebound_runtime.c.
+
+// Texts that outlive the strings they come from. Each is kept once.
+static const char *keep_text(void *string) {
+    typedef struct kept {
+        struct kept *next;
+        char text[];
+    } kept_t;
+    static kept_t *table[256];
+    static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+    if (!string) {
+        return NULL;
+    }
+    const string_t *s = string;
+    unsigned hash = 0;
+    for (int i = 0; i < s->len; i++) {
+        hash = hash * 31 + (unsigned char)s->data[i];
+    }
+    pthread_mutex_lock(&lock);
+    kept_t *k = table[hash % 256];
+    while (k && strcmp(k->text, s->data) != 0) {
+        k = k->next;
+    }
+    if (!k) {
+        k = malloc(sizeof *k + (size_t)s->len + 1);
+        if (!k) {
+            fprintf(stderr, "spacebound: out of memory\n");
+            exit(1);
+        }
+        memcpy(k->text, s->data, (size_t)s->len + 1);
+        k->next = table[hash % 256];
+        table[hash % 256] = k;
+    }
+    pthread_mutex_unlock(&lock);
+    return k->text;
+}
+
+int spacebound_trace_length(void *error) {
+    const trace_entry_t *trace = NULL;
+    size_t count = 0;
+    fill_trace_now(error, 0);
+    lookup_exception_trace(error, &trace, &count);
+    return (int)count;
+}
+
+// The runtime keeps the innermost frame last.
+static const trace_entry_t *trace_frame(void *error, int frame) {
+    const trace_entry_t *trace = NULL;
+    size_t count = 0;
+    lookup_exception_trace(error, &trace, &count);
+    return &trace[count - 1 - (size_t)frame];
+}
+
+void *spacebound_trace_text(void *error, int frame, int part) {
+    const trace_entry_t *entry = trace_frame(error, frame);
+    const char *text = part == 0 ? entry->cls : part == 1 ? entry->method : entry->file;
+    if (!text) {
+        return NULL;
+    }
+    size_t length = strlen(text);
+    if (part != 0) {
+        return spacebound_new_string(text, (int)length);
+    }
+    char *dotted = strdup(text);
+    for (char *p = dotted; *p; p++) {
+        if (*p == '/') {
+            *p = '.';
+        }
+    }
+    void *name = spacebound_new_string(dotted, (int)length);
+    free(dotted);
+    return name;
+}
+
+int spacebound_trace_line(void *error, int frame) {
+    int line = trace_frame(error, frame)->line;
+    return line > 0 || line == -2 ? line : -1;
+}
+
+void spacebound_trace_set(void *error, void *texts, void *lines) {
+    int count = ((array_header_t *)lines)->length;
+    trace_entry_t *trace = calloc((size_t)count + 1, sizeof(trace_entry_t));
+    for (int i = 0; i < count; i++) {
+        trace_entry_t *entry = &trace[count - 1 - i];
+        entry->cls = keep_text(objarray_get(texts, 3 * i));
+        entry->method = keep_text(objarray_get(texts, 3 * i + 1));
+        entry->file = keep_text(objarray_get(texts, 3 * i + 2));
+        entry->line = ((int32_t *)ARRAY_DATA(lines))[i];
+    }
+    remember_exception_trace_mode(error, trace, (size_t)count, 1);
+    free(trace);
+}
+
+void spacebound_throw_missing_native(const char *signature) {
+    spacebound_throw_builtin("java/lang/UnsatisfiedLinkError", signature);
+}
+
+typedef struct {
+    int parent;
+    int zombie;
+    long long started; // in milliseconds, or 0 if not known
+} process_t;
+
+static int read_process(long long pid, process_t *process) {
+#ifdef __APPLE__
+    struct kinfo_proc info;
+    size_t size = sizeof info;
+    int name[] = {CTL_KERN, KERN_PROC, KERN_PROC_PID, (int)pid};
+    if (sysctl(name, 4, &info, &size, NULL, 0) != 0 || size == 0) {
+        return 0;
+    }
+    process->parent = info.kp_eproc.e_ppid;
+    process->zombie = info.kp_proc.p_stat == SZOMB;
+    process->started =
+        info.kp_proc.p_starttime.tv_sec * 1000LL + info.kp_proc.p_starttime.tv_usec / 1000;
+    return 1;
+#else
+    char path[64], text[1024];
+    snprintf(path, sizeof path, "/proc/%lld/stat", pid);
+    FILE *file = fopen(path, "r");
+    if (!file) {
+        return 0;
+    }
+    size_t length = fread(text, 1, sizeof text - 1, file);
+    fclose(file);
+    text[length] = 0;
+    // The name of the program is in parentheses, and can hold any character.
+    const char *after = strrchr(text, ')');
+    char state = 0;
+    unsigned long long ticks = 0;
+    if (!after
+        || sscanf(
+               after + 1, " %c %d %*d %*d %*d %*d %*u %*u %*u %*u %*u %*u %*u %*d %*d %*d %*d %*d %*d %llu", &state,
+               &process->parent, &ticks)
+            != 3)
+    {
+        return 0;
+    }
+    process->zombie = state == 'Z' || state == 'X';
+    static long long booted;
+    if (!booted) {
+        FILE *system = fopen("/proc/stat", "r");
+        char line[256];
+        while (system && fgets(line, sizeof line, system)) {
+            if (sscanf(line, "btime %lld", &booted) == 1) {
+                break;
+            }
+        }
+        if (system) {
+            fclose(system);
+        }
+    }
+    process->started = booted * 1000 + (long long)(ticks * 1000 / (unsigned long long)sysconf(_SC_CLK_TCK));
+    return 1;
+#endif
+}
+
+long long spacebound_process_current(void) { return getpid(); }
+
+int spacebound_process_id(void *receiver) {
+    (void)receiver;
+    return getpid();
+}
+
+// When a running process started, 0 if that is not known, and -1 if it does
+// not run.
+long long spacebound_process_start(long long pid) {
+    process_t process;
+    if (!read_process(pid, &process) || process.zombie) {
+        return -1;
+    }
+    return process.started;
+}
+
+// Another process can get the number of one that ended.
+static int is_same_process(const process_t *process, long long started) {
+    return started == 0 || process->started == 0 || process->started == started;
+}
+
+long long spacebound_process_parent(long long pid, long long started) {
+    if (pid == getpid()) {
+        return getppid();
+    }
+    process_t process;
+    if (!read_process(pid, &process) || !is_same_process(&process, started)) {
+        return -1;
+    }
+    return process.parent;
+}
+
+int spacebound_process_signal(long long pid, long long started, int force) {
+    process_t process;
+    if (!read_process(pid, &process) || !is_same_process(&process, started)) {
+        return 0;
+    }
+    return kill((pid_t)pid, force ? SIGKILL : SIGTERM) == 0;
+}
+
+// The version of the management interface, not of the JVM.
+void *spacebound_management_version(void) { return spacebound_new_string("4.0", 3); }
+
+long long spacebound_management_start(void *receiver) {
+    (void)receiver;
+    return spacebound_process_start(getpid());
+}
+
+long long spacebound_management_uptime(void *receiver) {
+    struct timespec now;
+    clock_gettime(CLOCK_REALTIME, &now);
+    return now.tv_sec * 1000LL + now.tv_nsec / 1000000 - spacebound_management_start(receiver);
+}
+
+int spacebound_management_processors(void *receiver) { return spacebound_runtime_available_processors(receiver); }
+
+// The heap is not divided into pools with managers.
+static void *management_none(const char *name) {
+    spacebound_class_t *type = lookup(name);
+    return spacebound_new_objarray(type ? type : &spacebound_Object_class, 0);
+}
+
+void *spacebound_management_no_pools(void) { return management_none("java/lang/management/MemoryPoolMXBean"); }
+void *spacebound_management_no_managers(void) { return management_none("java/lang/management/MemoryManagerMXBean"); }

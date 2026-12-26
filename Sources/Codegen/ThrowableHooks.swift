@@ -52,15 +52,21 @@ enum ThrowableMethod: CaseIterable {
 func throwableDefault(
     of className: String, name: String, descriptor: String, hierarchy: ClassHierarchy
 ) -> String? {
-    guard let method = ThrowableMethod(name: name, descriptor: descriptor),
-        isThrowableClass(className, hierarchy: hierarchy)
-    else { return nil }
-    return method.implementation
+    let method = ThrowableMethod(name: name, descriptor: descriptor)
+    let fills = isFillInStackTrace(name: name, descriptor: descriptor)
+    guard method != nil || fills, isThrowableClass(className, hierarchy: hierarchy) else { return nil }
+    return method?.implementation ?? "spacebound_throwable_fill"
+}
+
+private func isFillInStackTrace(name: String, descriptor: String) -> Bool {
+    name == "fillInStackTrace" && descriptor == "()Ljava/lang/Throwable;"
 }
 
 /// True for a body of `Throwable` that `ThrowableMethod` replaces.
 func isThrowableBody(owner: String, name: String, descriptor: String) -> Bool {
-    owner == "java/lang/Throwable" && ThrowableMethod(name: name, descriptor: descriptor) != nil
+    owner == throwableOwner
+        && (ThrowableMethod(name: name, descriptor: descriptor) != nil || isTraceMethod(name: name, descriptor: descriptor)
+            || isFillInStackTrace(name: name, descriptor: descriptor))
 }
 
 /// The JDK class whose method runs in the runtime for any class inheriting it.

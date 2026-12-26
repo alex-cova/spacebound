@@ -16,6 +16,36 @@ func streamFunction(owner: String, name: String, descriptor: String) -> String? 
     case ("java/io/FileOutputStream", "open0", _): return "spacebound_fd_open_write"
     case ("java/io/FileOutputStream", "write", "(IZ)V"): return "spacebound_fd_write_byte"
     case ("java/io/FileOutputStream", "writeBytes", _): return "spacebound_fd_write"
+    case ("java/lang/ThrowableMethods", "traceLength", _): return "spacebound_trace_length"
+    case ("java/lang/ThrowableMethods", "traceText", _): return "spacebound_trace_text"
+    case ("java/lang/ThrowableMethods", "traceLine", _): return "spacebound_trace_line"
+    case ("java/lang/ThrowableMethods", "setTrace", _): return "spacebound_trace_set"
+    case ("java/lang/ThreadMethods", "setMainGroup", _): return "spacebound_thread_set_main_group"
+    case ("java/lang/ThreadMethods", "group", _): return "spacebound_thread_group"
+    case ("java/lang/ThreadMethods", "isTerminated", _): return "spacebound_thread_is_terminated"
+    case ("java/lang/ThreadMethods", "threads", _): return "spacebound_thread_list"
+    case ("java/lang/ProcessHandleImpl", "getCurrentPid0", _): return "spacebound_process_current"
+    case ("java/lang/ProcessHandleImpl", "isAlive0", _): return "spacebound_process_start"
+    case ("java/lang/ProcessHandleImpl", "parent0", _): return "spacebound_process_parent"
+    case ("java/lang/ProcessHandleImpl", "destroy0", _): return "spacebound_process_signal"
+    case ("sun/management/VMManagementImpl", "getVersion0", _): return "spacebound_management_version"
+    case ("sun/management/VMManagementImpl", "getUptime0", _): return "spacebound_management_uptime"
+    case ("sun/management/VMManagementImpl", "getStartupTime", _): return "spacebound_management_start"
+    case ("sun/management/VMManagementImpl", "getProcessId", _): return "spacebound_process_id"
+    case ("sun/management/VMManagementImpl", "getAvailableProcessors", _): return "spacebound_management_processors"
+    case ("sun/management/MemoryImpl", "getMemoryPools0", _): return "spacebound_management_no_pools"
+    case ("sun/management/MemoryImpl", "getMemoryManagers0", _): return "spacebound_management_no_managers"
+    case ("java/io/Console", "ttyStatus", _): return "spacebound_console_status"
+    case ("java/io/Console", "encoding", _): return "spacebound_console_encoding"
+    case ("java/io/RandomAccessFile", "open0", _): return "spacebound_fd_open_random"
+    case ("java/io/RandomAccessFile", "read0", _): return "spacebound_fd_read_byte"
+    case ("java/io/RandomAccessFile", "readBytes0", _): return "spacebound_fd_read"
+    case ("java/io/RandomAccessFile", "write0", _): return "spacebound_fd_write_random_byte"
+    case ("java/io/RandomAccessFile", "writeBytes0", _): return "spacebound_fd_write_random"
+    case ("java/io/RandomAccessFile", "getFilePointer", _): return "spacebound_fd_position"
+    case ("java/io/RandomAccessFile", "seek0", _): return "spacebound_fd_seek"
+    case ("java/io/RandomAccessFile", "length0", _): return "spacebound_fd_length"
+    case ("java/io/RandomAccessFile", "setLength0", _): return "spacebound_fd_set_length"
     case ("java/io/FileDescriptor", "sync0", _): return "spacebound_fd_sync"
     case ("java/io/FileDescriptor", "close0", _): return "spacebound_fd_close"
     case (javaLangAccess, "getBytesNoRepl", _): return "spacebound_access_get_bytes"
@@ -27,7 +57,15 @@ func streamFunction(owner: String, name: String, descriptor: String) -> String? 
     case (javaLangAccess, "decodeASCII", _): return "spacebound_decode_ascii"
     case (javaLangAccess, "encodeASCII", _): return "spacebound_encode_ascii"
     case (javaLangAccess, "inflateBytesToChars", _): return "spacebound_inflate_bytes"
+    case (scopedMemoryAccess, "getShort", _): return "spacebound_memory_read_short"
+    case (scopedMemoryAccess, "getChar", _): return "spacebound_memory_read_char"
+    case (scopedMemoryAccess, "getInt", _), (scopedMemoryAccess, "getFloat", _): return "spacebound_memory_read_int"
+    case (scopedMemoryAccess, "getLong", _), (scopedMemoryAccess, "getDouble", _): return "spacebound_memory_read_long"
+    case (scopedMemoryAccess, "putShort", _), (scopedMemoryAccess, "putChar", _): return "spacebound_memory_write_short"
+    case (scopedMemoryAccess, "putInt", _), (scopedMemoryAccess, "putFloat", _): return "spacebound_memory_write_int"
+    case (scopedMemoryAccess, "putLong", _), (scopedMemoryAccess, "putDouble", _): return "spacebound_memory_write_long"
     case (scopedMemoryAccess, "copyMemory", _): return "spacebound_memory_copy"
+    case (scopedMemoryAccess, "copySwapMemory", _): return "spacebound_memory_copy_swapped"
     case (scopedMemoryAccess, "vectorizedMismatch", _): return "spacebound_memory_mismatch"
     case (scopedMemoryAccess, "getShortUnaligned", _): return "spacebound_memory_get_short"
     case (scopedMemoryAccess, "getCharUnaligned", _): return "spacebound_memory_get_char"
@@ -84,24 +122,34 @@ func ignoresReceiver(owner: String) -> Bool {
 /// Native methods of these classes work on the number in a `FileDescriptor`:
 /// the receiver, or the object in its `fd` field.
 func passesDescriptor(owner: String) -> Bool {
-    ["java/io/FileInputStream", "java/io/FileOutputStream", "java/io/FileDescriptor"].contains(owner)
+    [
+        "java/io/FileInputStream", "java/io/FileOutputStream", "java/io/FileDescriptor", "java/io/RandomAccessFile",
+    ].contains(owner)
 }
 
 /// Static methods with nothing to do in a native image: field IDs for JNI,
 /// support for virtual threads, and cleanup for a file whose stream was dropped without `close`.
 func isStreamNoOp(owner: String, name: String) -> Bool {
+    // They tell the JVM where the native code of a class and its fields are.
+    if ["registerNatives", "initIDs"].contains(name), isPlatformClassName(owner) { return true }
+    // What the native code would tell the class about itself stays as it is.
+    if owner == "java/lang/ProcessHandleImpl" && name == "initNative"
+        || owner == "sun/management/VMManagementImpl" && name == "initOptionalSupportFields"
+    { return true }
     switch (owner, name) {
-    case ("java/io/FileInputStream", "initIDs"), ("java/io/FileOutputStream", "initIDs"),
-        ("java/io/FileDescriptor", "initIDs"),
-        ("java/util/zip/ZipUtils", "loadLibrary"),
+    case ("java/util/zip/ZipUtils", "loadLibrary"),
+        // Keeps an object in a register for the JVM's walk over the stack.
+        ("java/security/AccessController", "ensureMaterializedForStackWalk"),
+        ("java/lang/Thread", "ensureMaterializedForStackWalk"),
+        ("jdk/internal/misc/VM", "initialize"),
         // Calendars that files in the JDK's directory describe.
         ("java/time/chrono/HijrahChronology", "registerCustomChrono"),
         // Only prints, for a property.
-        ("sun/util/locale/provider/LocaleResources", "trace"),
+        ("sun/util/locale/provider/LocaleResources", "trace"), ("java/util/ResourceBundle", "trace"),
         // Asks whether the caller's module names the service.
         (serviceLoader, "checkCaller"),
         ("java/io/FileCleanable", "register"), ("java/io/FileCleanable", "unregister"),
-        ("jdk/internal/misc/Blocker", "end"), (classLoader, "registerNatives"),
+        ("jdk/internal/misc/Blocker", "end"),
         ("java/lang/ThreadLocal", "dumpStackIfVirtualThread"):
         return true
     default: return isFileSystemNoOp(owner: owner, name: name)
@@ -162,6 +210,28 @@ extension MethodEmitter {
 /// `Thread` itself.
 func isThreadLocalsField(owner: String, name: String) -> Bool {
     owner == "java/lang/Thread" && (name == "threadLocals" || name == "inheritableThreadLocals")
+}
+
+/// The map that `ClassValue` keeps in a field of `Class`.
+func isClassValueField(owner: String, name: String) -> Bool {
+    owner == "java/lang/Class" && name == "classValueMap"
+}
+
+extension MethodEmitter {
+    mutating func emitClassValueField(isStore: Bool, depth: inout Int, offset: Int) throws {
+        if isStore {
+            let map = try popRefSlot(depth: &depth)
+            let type = try popReceiverNonNull(depth: &depth, offset: offset)
+            declares.insert("declare void @spacebound_class_set_value_map(ptr, ptr)")
+            emit("  call void @spacebound_class_set_value_map(ptr \(type), ptr \(map))")
+        } else {
+            let type = try popReceiverNonNull(depth: &depth, offset: offset)
+            let map = fresh("%cvm")
+            declares.insert("declare ptr @spacebound_class_value_map(ptr)")
+            emit("  \(map) = call ptr @spacebound_class_value_map(ptr \(type))")
+            pushPtr(map, depth: &depth)
+        }
+    }
 }
 
 extension MethodEmitter {
