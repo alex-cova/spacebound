@@ -2,6 +2,8 @@
 // follows java_props_md.c and java_props_macosx.c of JDK 21.
 
 #ifdef __APPLE__
+#include <dlfcn.h>
+
 // Programs do not link the library.
 #define CF_FUNCTIONS(X)                                                                                              \
     X(CFStringGetCString) X(CFLocaleCopyCurrent) X(CFLocaleGetIdentifier) X(CFLocaleCopyPreferredLanguages)          \
