@@ -333,3 +333,44 @@ struct DataflowTests {
         #expect(blocks[2].successors == [])
     }
 }
+
+@Suite("Copies of stack values")
+struct StackCopyTests {
+    private func copy(_ opcode: Opcode, _ stack: [JvmType]) -> [Int]? {
+        StackCopy(opcode, stack: stack).map { [$0.copied, $0.skipped] }
+    }
+
+    @Test("Every form of JVMS 6.5, with a long as one value")
+    func forms() {
+        #expect(copy(.dup, [.int]) == [1, 0])
+        #expect(copy(.dupX1, [.int, .float]) == [1, 1])
+        #expect(copy(.dupX2, [.int, .int, .int]) == [1, 2])
+        #expect(copy(.dupX2, [.long, .int]) == [1, 1])
+        #expect(copy(.dup2, [.int, .int]) == [2, 0])
+        #expect(copy(.dup2, [.double]) == [1, 0])
+        #expect(copy(.dup2X1, [.int, .int, .int]) == [2, 1])
+        #expect(copy(.dup2X1, [.int, .long]) == [1, 1])
+        #expect(copy(.dup2X2, [.int, .int, .int, .int]) == [2, 2])
+        #expect(copy(.dup2X2, [.int, .int, .long]) == [1, 2])
+        #expect(copy(.dup2X2, [.long, .int, .int]) == [2, 1])
+        #expect(copy(.dup2X2, [.long, .double]) == [1, 1])
+    }
+
+    @Test("A long is never split")
+    func split() {
+        #expect(copy(.dup, [.long]) == nil)
+        #expect(copy(.dupX1, [.long, .int]) == nil)
+        #expect(copy(.dup2, [.long, .int]) == nil)
+        #expect(copy(.dupX2, [.long, .int, .int]) == nil)
+        #expect(copy(.dup2X2, [.int, .long]) == nil)
+        #expect(copy(.dup2X2, [.int]) == nil)
+    }
+
+    @Test("Control must not pass the last instruction")
+    func fallsOff() throws {
+        let cls = Asm().build(
+            thisClass: "FallsOff", methods: [staticMethod(name: "work", desc: "()V", code: [0x04, 0x57])])
+        let method = try #require(cls.methods.first)
+        #expect(throws: UnsupportedDiagnostic.self) { try analyze(method, in: cls) }
+    }
+}

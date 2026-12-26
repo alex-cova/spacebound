@@ -1437,6 +1437,7 @@ struct ModuleGen {
         emit("@spacebound_Enum_class = external global %spacebound_class_t")
         emit("@spacebound_String_class = external global %spacebound_class_t")
         emit("@spacebound_StringBuilder_class = external global %spacebound_class_t")
+        emit("@spacebound_boolean_array_class = external global %spacebound_class_t")
         emit("@spacebound_StringBuffer_class = external global %spacebound_class_t")
         emit("declare i32 @spacebound_is_builder_class(ptr)")
         emit("@spacebound_Thread_class = external global %spacebound_class_t")
@@ -3167,9 +3168,10 @@ struct MethodEmitter {
             let (v, _) = try pop()
             let r = fresh("%r")
             emit("  \(r) = trunc i64 \(v) to i32")
+            let result = narrowed(r, to: String(method.descriptor.suffix(1)), before: offset)
             emitSyncMethodExit()
             emit("  call void @spacebound_pop_frame()")
-            emit("  ret i32 \(r)")
+            emit("  ret i32 \(result)")
         case .lreturn:
             let (v, _) = try pop()
             emitSyncMethodExit()
@@ -3226,12 +3228,16 @@ struct MethodEmitter {
             // Null monitors throw NPE inside the runtime; a set pending flag
             // after enter takes the method's pending path like any throw.
             let (mv, _) = try pop()
-            let mobj = fresh("%mon")
-            emit("  \(mobj) = inttoptr i64 \(mv) to ptr")
             if insn.opcode == .monitorenter {
+                let mobj = try emitNullCheck(
+                    mv, offset: offset,
+                    message: nullActionMessage(
+                        at: offset, action: "Cannot enter synchronized block", receiverFromTop: 0))
                 emit("  call void @spacebound_monitor_enter(ptr \(mobj))")
                 emitPendingCheck(at: offset)
             } else {
+                let mobj = fresh("%mon")
+                emit("  \(mobj) = inttoptr i64 \(mv) to ptr")
                 emit("  call void @spacebound_monitor_exit(ptr \(mobj))")
             }
         case .wide:
@@ -3767,6 +3773,58 @@ struct MethodEmitter {
         }
     }
 
+    // MARK: - small types
+
+    /// Cuts an int to a boolean, byte, char or short, which JVMS §6.5 asks of
+    /// `ireturn`, `putfield` and `putstatic`. javac converts the value itself,
+    /// so most of the time the instruction before shows that it fits.
+    mutating func narrowed(_ value: String, to descriptor: String, before offset: Int) -> String {
+        let result = fresh("%n")
+        switch descriptor {
+        case "Z":
+            if isBoolean(before: offset) { return value }
+            emit("  \(result) = and i32 \(value), 1")
+        case "C":
+            if producer(before: offset)?.opcode == .i2c { return value }
+            emit("  \(result) = and i32 \(value), 65535")
+        case "B", "S":
+            if producer(before: offset)?.opcode == (descriptor == "B" ? .i2b : .i2s) { return value }
+            let bits = descriptor == "B" ? 24 : 16
+            let shifted = fresh("%sh")
+            emit("  \(shifted) = shl i32 \(value), \(bits)")
+            emit("  \(result) = ashr i32 \(shifted), \(bits)")
+        default: return value
+        }
+        return result
+    }
+
+    /// The instruction before this one, unless a branch can come between them.
+    private func producer(before offset: Int) -> Instruction? {
+        guard analysis.entryFrames[offset] == nil else { return nil }
+        var low = 0, high = code.instructions.count
+        while low < high {
+            let middle = (low + high) / 2
+            if code.instructions[middle].offset < offset { low = middle + 1 } else { high = middle }
+        }
+        return low > 0 ? code.instructions[low - 1] : nil
+    }
+
+    /// Whether the value on top of the stack is surely 0 or 1.
+    private func isBoolean(before offset: Int) -> Bool {
+        guard let insn = producer(before: offset) else { return false }
+        switch insn.opcode {
+        case .iconst0, .iconst1, .instanceof: return true
+        case .invokevirtual, .invokespecial, .invokestatic, .invokeinterface:
+            return invokeTarget(insn)?.2.hasSuffix(")Z") ?? false
+        case .getfield, .getstatic:
+            guard case .constantPool(let index) = insn.operand, let entry = try? poolEntry(index),
+                case .fieldref(_, let nat) = entry, let (_, descriptor) = try? nameAndType(at: nat)
+            else { return false }
+            return descriptor == "Z"
+        default: return false
+        }
+    }
+
     // MARK: - stack ops
 
     /// dup/pop/swap element moves on i64 slots. Forms follow JVMS §6.5;
@@ -3798,113 +3856,17 @@ struct MethodEmitter {
                 guard depth >= 2, !stack[depth - 2].isCategory2 else { throw fail("bad pop2") }
                 depth -= 2
             }
-        case .dup:
-            guard depth >= 1, !stack[depth - 1].isCategory2 else { throw fail("bad dup") }
-            storeSlot(depth, loadSlot(depth - 1))
-            depth += 1
-        case .dupX1:
-            guard depth >= 2, !stack[depth - 1].isCategory2, !stack[depth - 2].isCategory2 else {
-                throw fail("bad dup_x1")
+        case .dup, .dupX1, .dupX2, .dup2, .dup2X1, .dup2X2:
+            guard let copy = StackCopy(opcode, stack: stack.prefix(depth)) else {
+                throw fail("bad \(opcode.mnemonic)")
             }
-            let a = loadSlot(depth - 1)
-            let b = loadSlot(depth - 2)
-            storeSlot(depth - 2, a)
-            storeSlot(depth - 1, b)
-            storeSlot(depth, a)
-            depth += 1
-        case .dupX2:
-            guard depth >= 2, !stack[depth - 1].isCategory2 else { throw fail("bad dup_x2") }
-            let a = loadSlot(depth - 1)
-            if depth >= 3, !stack[depth - 2].isCategory2, !stack[depth - 3].isCategory2 {
-                let b = loadSlot(depth - 2)
-                let c = loadSlot(depth - 3)
-                storeSlot(depth - 3, a)
-                storeSlot(depth - 2, c)
-                storeSlot(depth - 1, b)
-                storeSlot(depth, a)
-                depth += 1
-            } else if stack[depth - 2].isCategory2 {
-                let b = loadSlot(depth - 2)
-                storeSlot(depth - 2, a)
-                storeSlot(depth - 1, b)
-                storeSlot(depth, a)
-                depth += 1
-            } else {
-                throw fail("bad dup_x2")
+            let first = depth - copy.copied - copy.skipped
+            let skipped = (first ..< first + copy.skipped).map(loadSlot)
+            let copied = (first + copy.skipped ..< depth).map(loadSlot)
+            for (index, value) in (copied + skipped + copied).enumerated() {
+                storeSlot(first + index, value)
             }
-        case .dup2:
-            guard depth >= 1 else { throw fail("bad dup2") }
-            if stack[depth - 1].isCategory2 {
-                storeSlot(depth, loadSlot(depth - 1))
-                depth += 1
-            } else {
-                guard depth >= 2, !stack[depth - 2].isCategory2 else { throw fail("bad dup2") }
-                let a = loadSlot(depth - 1)
-                let b = loadSlot(depth - 2)
-                storeSlot(depth, b)
-                storeSlot(depth + 1, a)
-                depth += 2
-            }
-        case .dup2X1:
-            guard depth >= 2 else { throw fail("bad dup2_x1") }
-            if stack[depth - 1].isCategory2 {
-                guard !stack[depth - 2].isCategory2 else { throw fail("bad dup2_x1") }
-                let a = loadSlot(depth - 1)
-                let b = loadSlot(depth - 2)
-                storeSlot(depth - 2, a)
-                storeSlot(depth - 1, b)
-                storeSlot(depth, a)
-                depth += 1
-            } else {
-                guard depth >= 3, !stack[depth - 2].isCategory2, !stack[depth - 3].isCategory2 else {
-                    throw fail("bad dup2_x1")
-                }
-                let a = loadSlot(depth - 1)
-                let b = loadSlot(depth - 2)
-                let c = loadSlot(depth - 3)
-                storeSlot(depth - 3, b)
-                storeSlot(depth - 2, a)
-                storeSlot(depth - 1, c)
-                storeSlot(depth, b)
-                storeSlot(depth + 1, a)
-                depth += 2
-            }
-        case .dup2X2:
-            guard depth >= 2 else { throw fail("bad dup2_x2") }
-            if stack[depth - 1].isCategory2 {
-                let a = loadSlot(depth - 1)
-                // Insert below: exactly one value underneath in valid code.
-                let b = loadSlot(depth - 2)
-                storeSlot(depth - 2, a)
-                storeSlot(depth - 1, b)
-                storeSlot(depth, a)
-                depth += 1
-            } else {
-                guard depth >= 3, !stack[depth - 2].isCategory2 else { throw fail("bad dup2_x2") }
-                let a = loadSlot(depth - 1)
-                let b = loadSlot(depth - 2)
-                if depth >= 4, !stack[depth - 3].isCategory2, !stack[depth - 4].isCategory2 {
-                    let c = loadSlot(depth - 3)
-                    let d = loadSlot(depth - 4)
-                    storeSlot(depth - 4, b)
-                    storeSlot(depth - 3, a)
-                    storeSlot(depth - 2, d)
-                    storeSlot(depth - 1, c)
-                    storeSlot(depth, b)
-                    storeSlot(depth + 1, a)
-                    depth += 2
-                } else if stack[depth - 3].isCategory2 {
-                    let c = loadSlot(depth - 3)
-                    storeSlot(depth - 3, b)
-                    storeSlot(depth - 2, a)
-                    storeSlot(depth - 1, c)
-                    storeSlot(depth, b)
-                    storeSlot(depth + 1, a)
-                    depth += 2
-                } else {
-                    throw fail("bad dup2_x2")
-                }
-            }
+            depth += copy.copied
         case .swap:
             guard depth >= 2, !stack[depth - 1].isCategory2, !stack[depth - 2].isCategory2 else {
                 throw fail("bad swap")
@@ -4205,8 +4167,9 @@ struct MethodEmitter {
             try emitGuard(for: definingClass, at: insn.offset)
             switch fieldType {
             case .int, .float:
-                let t = fresh("%t")
-                emit("  \(t) = trunc i64 \(raw) to i32")
+                let cut = fresh("%t")
+                emit("  \(cut) = trunc i64 \(raw) to i32")
+                let t = narrowed(cut, to: descriptor, before: insn.offset)
                 if isVolatileField {
                     emit(atomicStoreLine(type: "i32", value: t, address: "@\(global)"))
                 } else {
@@ -4314,8 +4277,9 @@ struct MethodEmitter {
             let addr = fresh("%f")
             emit("  \(addr) = getelementptr i8, ptr \(recv), i64 \(field.byteOffset)")
             if fieldType == .int || fieldType == .float {
-                let t = fresh("%t")
-                emit("  \(t) = trunc i64 \(rawV) to i32")
+                let cut = fresh("%t")
+                emit("  \(cut) = trunc i64 \(rawV) to i32")
+                let t = narrowed(cut, to: descriptor, before: insn.offset)
                 if isVolatile {
                     emit(atomicStoreLine(type: "i32", value: t, address: addr))
                 } else {
@@ -6272,8 +6236,22 @@ struct MethodEmitter {
             emit("  \(t) = trunc i64 \(rawV) to i32")
             let sh = fresh("%sh")
             emit("  \(sh) = shl i32 \(t), 24")
+            let byte = fresh("%n")
+            emit("  \(byte) = ashr i32 \(sh), 24")
+            // The same instruction stores into arrays of booleans. A value
+            // that is a boolean needs no look at the class of the array.
+            if isBoolean(before: offset) {
+                emit("  store i32 \(byte), ptr \(elem)")
+                return
+            }
+            let cls = fresh("%cls")
+            emit("  \(cls) = load ptr, ptr \(arr)")
+            let booleans = fresh("%z")
+            emit("  \(booleans) = icmp eq ptr \(cls), @spacebound_boolean_array_class")
+            let bit = fresh("%n")
+            emit("  \(bit) = and i32 \(t), 1")
             let n = fresh("%n")
-            emit("  \(n) = ashr i32 \(sh), 24")
+            emit("  \(n) = select i1 \(booleans), i32 \(bit), i32 \(byte)")
             emit("  store i32 \(n), ptr \(elem)")
         case .castore:
             // JVMS castore: truncate to 16 bits, zero-extended on load.

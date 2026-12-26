@@ -88,7 +88,34 @@ typedef struct reg {
     struct reg *next;
 } reg_t;
 
-static reg_t *registry = NULL;
+// Classes by the hash of their name, the newest first. Threads read a list
+// without a lock while another one adds to it under `class_tables_mu`: arrays
+// and proxies add classes while the program runs.
+#define CLASS_BUCKETS 8192
+static reg_t *registry[CLASS_BUCKETS];
+static pthread_mutex_t class_tables_mu = PTHREAD_MUTEX_INITIALIZER;
+
+#define NAME_HASH_START 2166136261u
+
+static uint32_t name_hash(uint32_t hash, const char *text, size_t length) {
+    for (size_t i = 0; i < length; i++) {
+        hash = (hash ^ (uint8_t)text[i]) * 16777619u;
+    }
+    return hash;
+}
+
+static reg_t **registry_bucket(const char *name) {
+    return &registry[name_hash(NAME_HASH_START, name, strlen(name)) % CLASS_BUCKETS];
+}
+
+static reg_t *find_registered(const char *name) {
+    for (reg_t *r = __atomic_load_n(registry_bucket(name), __ATOMIC_ACQUIRE); r; r = r->next) {
+        if (strcmp(r->name, name) == 0) {
+            return r;
+        }
+    }
+    return NULL;
+}
 
 // Every class is itself a java.lang.Class object, so it starts with that class.
 #define CLASS_HEADER &spacebound_Class_class
@@ -359,10 +386,8 @@ static int is_replaced_enum(const spacebound_class_t *cls) {
 }
 
 static void register_builtin(spacebound_class_t *cls) {
-    for (reg_t *r = is_replaced_enum(cls) ? registry : NULL; r; r = r->next) {
-        if (strcmp(r->name, cls->name) == 0) {
-            return;
-        }
+    if (is_replaced_enum(cls) && find_registered(cls->name)) {
+        return;
     }
     reg_t *r = malloc(sizeof(reg_t));
     if (!r) {
@@ -371,13 +396,16 @@ static void register_builtin(spacebound_class_t *cls) {
     }
     r->name = cls->name;
     r->cls = cls;
-    r->next = registry;
-    // Other threads read the list when a proxy adds its class.
-    __atomic_store_n(&registry, r, __ATOMIC_RELEASE);
+    reg_t **bucket = registry_bucket(r->name);
+    pthread_mutex_lock(&class_tables_mu);
+    r->next = *bucket;
+    __atomic_store_n(bucket, r, __ATOMIC_RELEASE);
+    pthread_mutex_unlock(&class_tables_mu);
     forget_type_checks();
 }
 
 static void describe_builtin_metadata(void);
+static void register_primitive_arrays(void);
 static void register_builtin_enum_tables(void);
 static void register_builtin_logging_levels(void);
 static void register_builtin_locales(void);
@@ -484,6 +512,7 @@ __attribute__((constructor)) static void register_builtins(void) {
     register_builtin(&spacebound_PatternSyntaxException_class);
     register_builtin(&spacebound_UnsupportedEncodingException_class);
     register_builtin(&spacebound_Runtime_class);
+    register_primitive_arrays();
     register_builtin_enum_tables();
     // JDK supertypes of the builtin value classes, for instanceof,
     // checkcast, and array stores.
@@ -545,24 +574,19 @@ __attribute__((constructor)) static void register_builtins(void) {
 
 void spacebound_register_class(spacebound_class_t *cls) {
     // Re-registration (same class linked twice) keeps the first entry.
-    for (reg_t *r = registry; r; r = r->next) {
-        if (strcmp(r->name, cls->name) == 0) {
-            if (is_replaced_enum(r->cls)) {
-                r->cls = cls;
-            }
-            return;
+    reg_t *known = find_registered(cls->name);
+    if (known) {
+        if (is_replaced_enum(known->cls)) {
+            known->cls = cls;
         }
+        return;
     }
     register_builtin(cls);
 }
 
 static spacebound_class_t *lookup(const char *name) {
-    for (reg_t *r = registry; r; r = r->next) {
-        if (strcmp(r->name, name) == 0) {
-            return r->cls;
-        }
-    }
-    return NULL;
+    reg_t *r = find_registered(name);
+    return r ? r->cls : NULL;
 }
 
 // Interface names registered with the class metadata. The class struct
@@ -575,7 +599,23 @@ typedef struct iface_reg {
     struct iface_reg *next;
 } iface_reg_t;
 
-static iface_reg_t *iface_regs = NULL;
+static iface_reg_t *iface_regs[CLASS_BUCKETS];
+
+static size_t address_hash(const void *p) {
+    uint64_t h = (uint64_t)(uintptr_t)p >> 4;
+    h *= 0x9E3779B97F4A7C15ull;
+    return (size_t)(h ^ (h >> 32));
+}
+
+// The next entry of a class after `after`, or its first one.
+static iface_reg_t *next_interfaces(const spacebound_class_t *cls, const iface_reg_t *after) {
+    iface_reg_t *e = after ? after->next
+                           : __atomic_load_n(&iface_regs[address_hash(cls) % CLASS_BUCKETS], __ATOMIC_ACQUIRE);
+    while (e && e->cls != cls) {
+        e = e->next;
+    }
+    return e;
+}
 
 void spacebound_register_interfaces(spacebound_class_t *cls, const char **names, int count) {
     if (!cls || !names || count <= 0) {
@@ -589,22 +629,20 @@ void spacebound_register_interfaces(spacebound_class_t *cls, const char **names,
     e->cls = cls;
     e->names = names;
     e->count = count;
-    e->next = iface_regs;
-    __atomic_store_n(&iface_regs, e, __ATOMIC_RELEASE);
+    iface_reg_t **bucket = &iface_regs[address_hash(cls) % CLASS_BUCKETS];
+    pthread_mutex_lock(&class_tables_mu);
+    e->next = *bucket;
+    __atomic_store_n(bucket, e, __ATOMIC_RELEASE);
+    pthread_mutex_unlock(&class_tables_mu);
     forget_type_checks();
 }
 
 static int registered_interface(spacebound_class_t *cls, const char *parent) {
-    for (iface_reg_t *e = iface_regs; e; e = e->next) {
-        if (e->cls != cls) {
-            continue;
+    iface_reg_t *e = next_interfaces(cls, NULL);
+    for (int i = 0; e && i < e->count; i++) {
+        if (e->names[i] && strcmp(e->names[i], parent) == 0) {
+            return 1;
         }
-        for (int i = 0; i < e->count; i++) {
-            if (e->names[i] && strcmp(e->names[i], parent) == 0) {
-                return 1;
-            }
-        }
-        return 0;
     }
     return 0;
 }
@@ -939,12 +977,6 @@ static size_t exception_count = 0;
 // Guards the table shape and first writes. No allocation from the
 // collected heap happens under it.
 static pthread_mutex_t exception_memo_mu = PTHREAD_MUTEX_INITIALIZER;
-
-static size_t address_hash(const void *p) {
-    uint64_t h = (uint64_t)(uintptr_t)p >> 4;
-    h *= 0x9E3779B97F4A7C15ull;
-    return (size_t)(h ^ (h >> 32));
-}
 
 // Caller holds exception_memo_mu.
 static exception_record_t *exception_record_locked(void *obj, int create) {
@@ -4778,60 +4810,104 @@ long long spacebound_nano_time(void) {
     return (long long)ts.tv_sec * 1000000000LL + (long long)ts.tv_nsec;
 }
 
+// Arrays of one dimension of the primitive types, so that making one needs no
+// search. Every other array class is made at its first use.
+#define PRIMITIVE_ARRAY(name) {CLASS_HEADER, name, &spacebound_Object_class, NULL, 0}
+spacebound_class_t spacebound_boolean_array_class = PRIMITIVE_ARRAY("[Z");
+static spacebound_class_t byte_array_class = PRIMITIVE_ARRAY("[B");
+static spacebound_class_t char_array_class = PRIMITIVE_ARRAY("[C");
+static spacebound_class_t short_array_class = PRIMITIVE_ARRAY("[S");
+static spacebound_class_t int_array_class = PRIMITIVE_ARRAY("[I");
+static spacebound_class_t long_array_class = PRIMITIVE_ARRAY("[J");
+static spacebound_class_t float_array_class = PRIMITIVE_ARRAY("[F");
+static spacebound_class_t double_array_class = PRIMITIVE_ARRAY("[D");
+
+static spacebound_class_t *primitive_array_class(int code) {
+    switch (code) {
+    case 'Z': return &spacebound_boolean_array_class;
+    case 'B': return &byte_array_class;
+    case 'C': return &char_array_class;
+    case 'S': return &short_array_class;
+    case 'I': return &int_array_class;
+    case 'J': return &long_array_class;
+    case 'F': return &float_array_class;
+    case 'D': return &double_array_class;
+    default: return NULL;
+    }
+}
+
+static void register_primitive_arrays(void) {
+    for (const char *code = "ZBCSIJFD"; *code; code++) {
+        register_builtin(primitive_array_class(*code));
+    }
+}
+
 typedef struct arrayclass {
     spacebound_class_t base;
     struct arrayclass *next;
+    uint32_t hash;
+    // "[[J", "[Ljava/lang/String;", ...
+    char name[];
 } arrayclass_t;
 
-static arrayclass_t *array_classes = NULL;
+static arrayclass_t *array_classes[CLASS_BUCKETS];
 
-static spacebound_class_t *array_class_for(const char *elem_desc, int is_ref, int dims) {
-    // Canonical name: "[I", "[[J", "[Ljava/lang/String;", ...
-    char name[512];
-    int pos = 0;
-    for (int i = 0; i < dims && pos < 500; i++) {
-        name[pos++] = '[';
-    }
-    if (is_ref) {
-        pos += snprintf(name + pos, sizeof(name) - (size_t)pos, "L%s;", elem_desc);
-    } else {
-        name[pos++] = elem_desc[0];
-    }
-    name[pos] = '\0';
-    for (arrayclass_t *c = array_classes; c; c = c->next) {
-        if (strcmp(c->base.name, name) == 0) {
-            return &c->base;
+static arrayclass_t *find_array_class(uint32_t hash, const char *elem, size_t elem_length, int is_ref, int dims) {
+    size_t length = (size_t)dims + elem_length + (is_ref ? 2 : 0);
+    for (arrayclass_t *c = __atomic_load_n(&array_classes[hash % CLASS_BUCKETS], __ATOMIC_ACQUIRE); c; c = c->next) {
+        if (c->hash == hash && strlen(c->name) == length && c->name[dims - 1] == '[' && c->name[dims] != '['
+            && memcmp(c->name + dims + (is_ref ? 1 : 0), elem, elem_length) == 0)
+        {
+            return c;
         }
     }
-    arrayclass_t *c = malloc(sizeof(arrayclass_t) + (size_t)pos + 1);
+    return NULL;
+}
+
+// There is one class for each type of array, whichever thread asks first.
+static spacebound_class_t *array_class_for(const char *elem, int is_ref, int dims) {
+    if (!is_ref && dims == 1) {
+        return primitive_array_class(elem[0]);
+    }
+    size_t elem_length = is_ref ? strlen(elem) : 1;
+    uint32_t hash = name_hash(NAME_HASH_START + (uint32_t)dims * 31 + (uint32_t)is_ref, elem, elem_length);
+    arrayclass_t *c = find_array_class(hash, elem, elem_length, is_ref, dims);
+    if (c) {
+        return &c->base;
+    }
+    size_t length = (size_t)dims + elem_length + (is_ref ? 2 : 0);
+    c = malloc(sizeof(arrayclass_t) + length + 1);
     if (!c) {
         fprintf(stderr, "spacebound: out of memory\n");
         exit(1);
     }
-    char *stored = (char *)(c + 1);
-    memcpy(stored, name, (size_t)pos + 1);
-    c->base.cls = CLASS_HEADER;
-    c->base.name = stored;
-    c->base.super = &spacebound_Object_class;
-    c->base.vtable = NULL;
-    c->base.vtable_len = 0;
-    c->base.gc_refs = NULL;
-    c->next = array_classes;
-    array_classes = c;
-    // Register for subclass walks.
+    memset(c->name, '[', (size_t)dims);
+    snprintf(c->name + dims, length + 1 - (size_t)dims, is_ref ? "L%.*s;" : "%.*s", (int)elem_length, elem);
+    c->hash = hash;
+    c->base = (spacebound_class_t){CLASS_HEADER, c->name, &spacebound_Object_class, NULL, 0};
+    static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+    pthread_mutex_lock(&lock);
+    arrayclass_t *other = find_array_class(hash, elem, elem_length, is_ref, dims);
+    if (other) {
+        pthread_mutex_unlock(&lock);
+        free(c);
+        return &other->base;
+    }
+    // Type checks look the class up by its name, so it is registered first.
     spacebound_register_class(&c->base);
+    c->next = array_classes[hash % CLASS_BUCKETS];
+    __atomic_store_n(&array_classes[hash % CLASS_BUCKETS], c, __ATOMIC_RELEASE);
+    pthread_mutex_unlock(&lock);
     return &c->base;
 }
 
-// True for synthesized array classes (all have NULL vtables and answer
-// the Object defaults for toString/hashCode/equals, matching the JVM).
+static int class_token_is_prim(void *p);
+
+// True for array classes (all have NULL vtables and answer the Object
+// defaults for toString/hashCode/equals, matching the JVM).
 int spacebound_is_array_class(void *meta) {
-    for (arrayclass_t *c = array_classes; c; c = c->next) {
-        if (meta == &c->base) {
-            return 1;
-        }
-    }
-    return 0;
+    return meta && !class_token_is_prim(meta) && ((spacebound_class_t *)meta)->name
+        && ((spacebound_class_t *)meta)->name[0] == '[';
 }
 
 void *spacebound_new_primitive_array(int code, int length) {
@@ -4859,8 +4935,7 @@ void *spacebound_new_primitive_array(int code, int length) {
         spacebound_throw_builtin("java/lang/InternalError", "bad primitive array");
         return NULL;
     }
-    char desc[2] = {(char)code, '\0'};
-    spacebound_class_t *cls = array_class_for(desc, 0, 1);
+    spacebound_class_t *cls = primitive_array_class(code);
     uint8_t *mem = alloc_atomic((int64_t)(sizeof(array_header_t) + (size_t)elem_size * (size_t)length));
     ((array_header_t *)mem)->cls = cls;
     ((array_header_t *)mem)->length = length;
@@ -4882,8 +4957,7 @@ void *spacebound_new_objarray(spacebound_class_t *elem, int length) {
         throw_negative_array_size(length);
         return NULL;
     }
-    spacebound_class_t *cls = array_class_for(
-        elem ? elem->name : "java/lang/Object", elem != NULL, 1);
+    spacebound_class_t *cls = array_class_for(elem ? elem->name : "java/lang/Object", 1, 1);
     uint8_t *mem = spacebound_alloc(sizeof(array_header_t) + sizeof(void *) * (size_t)length);
     ((array_header_t *)mem)->cls = cls;
     ((array_header_t *)mem)->length = length;
@@ -8283,12 +8357,8 @@ static spacebound_class_t *lookup_class_by_name(const char *binary) {
     if (!binary) {
         return NULL;
     }
-    for (reg_t *r = registry; r; r = r->next) {
-        if (r->cls && r->cls->name && strcmp(r->cls->name, binary) == 0) {
-            return r->cls;
-        }
-    }
-    return builtin_enum_meta(binary);
+    spacebound_class_t *found = lookup(binary);
+    return found ? found : builtin_enum_meta(binary);
 }
 
 void *spacebound_enum_constant_str(const char *enum_binary, const char *field_name) {
@@ -14586,8 +14656,8 @@ static spacebound_class_t *proxy_class_for(spacebound_class_t **ifaces, int coun
             package = name;
             package_len = slash ? (int)(slash - name) + 1 : 0;
         }
-        for (iface_reg_t *e = iface_regs; e; e = e->next) {
-            all += e->cls == ifaces[i] ? e->count : 0;
+        for (iface_reg_t *e = next_interfaces(ifaces[i], NULL); e; e = next_interfaces(ifaces[i], e)) {
+            all += e->count;
         }
     }
     size_t size = (size_t)package_len + 24;
@@ -14598,8 +14668,8 @@ static spacebound_class_t *proxy_class_for(spacebound_class_t **ifaces, int coun
     int filled = 0;
     for (int i = 0; i < count; i++) {
         names[filled++] = p->names[i];
-        for (iface_reg_t *e = iface_regs; e; e = e->next) {
-            for (int j = 0; e->cls == ifaces[i] && j < e->count && filled < all; j++) {
+        for (iface_reg_t *e = next_interfaces(ifaces[i], NULL); e; e = next_interfaces(ifaces[i], e)) {
+            for (int j = 0; j < e->count && filled < all; j++) {
                 names[filled++] = e->names[j];
             }
         }

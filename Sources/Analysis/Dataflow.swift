@@ -140,6 +140,10 @@ public func analyzeMethod(
                     message: "operand stack overflow (\(frame.stack.count) > max \(code.maxStack))")
             }
         }
+        if block.fallsOffTheEnd {
+            throw UnsupportedDiagnostic(
+                context: context, offset: block.start, message: "control falls off the end of the code")
+        }
         for successor in block.successors {
             if try mergeEntry(
                 &entry, at: successor, with: frame,
@@ -335,19 +339,22 @@ private func apply(
         }
         return t
     }
-    func popArray() throws -> JvmType {
+    /// An array whose elements an instruction reads or writes as `element`.
+    /// The arrays of boolean, byte, char, short and int count as one kind.
+    func popArray(of element: JvmType) throws {
         let t = try pop()
-        guard t.isReference else {
-            throw fail("expected array, found \(t)")
+        switch t {
+        case .array(element, dimensions: 1), .null: return
+        case _ where hierarchy.isWidened(t): return
+        default: throw fail("\(insn.opcode.mnemonic) on \(t)")
         }
-        return t
     }
-    func popObject() throws -> JvmType {
+    /// A reference that can stand where `type` is expected.
+    func popObject(_ type: String) throws {
         let t = try pop()
-        guard t.isReference else {
-            throw fail("expected object reference, found \(t)")
+        guard t.isReference, hierarchy.isWidened(t) || hierarchy.isAssignable(from: t, to: .object(type)) else {
+            throw fail("\(insn.opcode.mnemonic) needs a \(type), found \(t)")
         }
-        return t
     }
 
     switch insn.opcode {
@@ -434,24 +441,24 @@ private func apply(
         push(t)
     case .iaload, .baload, .caload, .saload:
         try popInt()
-        _ = try popArray()
+        try popArray(of: .int)
         push(.int)
     case .laload:
         try popInt()
-        _ = try popArray()
+        try popArray(of: .long)
         push(.long)
     case .faload:
         try popInt()
-        _ = try popArray()
+        try popArray(of: .float)
         push(.float)
     case .daload:
         try popInt()
-        _ = try popArray()
+        try popArray(of: .double)
         push(.double)
     case .aaload:
         try popInt()
-        switch try popArray() {
-        case .array(let element, let dims):
+        switch try popReference() {
+        case .array(let element, let dims) where dims > 1 || element.isReference:
             // Array types flatten dimensions: loading from `T[][]`
             // yields `T[]`, and from `T[]` yields `T`.
             push(dims > 1 ? .array(element, dimensions: dims - 1) : element)
@@ -502,26 +509,31 @@ private func apply(
     case .iastore, .bastore, .castore, .sastore:
         try popInt()
         try popInt()
-        _ = try popArray()
+        try popArray(of: .int)
     case .lastore:
         let t = try pop()
         guard t == .long else { throw fail("lastore of non-long (\(t))") }
         try popInt()
-        _ = try popArray()
+        try popArray(of: .long)
     case .fastore:
         let t = try pop()
         guard t == .float else { throw fail("fastore of non-float (\(t))") }
         try popInt()
-        _ = try popArray()
+        try popArray(of: .float)
     case .dastore:
         let t = try pop()
         guard t == .double else { throw fail("dstore of non-double (\(t))") }
         try popInt()
-        _ = try popArray()
+        try popArray(of: .double)
     case .aastore:
         _ = try popReference()
         try popInt()
-        _ = try popArray()
+        switch try popReference() {
+        case .array(let element, let dims) where dims > 1 || element.isReference: break
+        case .null: break
+        case let other where hierarchy.isWidened(other): break
+        case let other: throw fail("aastore on \(other)")
+        }
     case .pop:
         let t = try pop()
         if t.isCategory2 { throw fail("pop of category-2 value") }
@@ -535,84 +547,13 @@ private func apply(
                 throw fail("pop2 across category-2 values")
             }
         }
-    case .dup:
-        guard let top = frame.stack.last, !top.isCategory2 else {
-            throw fail("dup of missing or category-2 value")
+    case .dup, .dupX1, .dupX2, .dup2, .dup2X1, .dup2X2:
+        guard let copy = StackCopy(insn.opcode, stack: frame.stack) else {
+            throw fail("\(insn.opcode.mnemonic) with invalid value forms")
         }
-        push(top)
-    case .dupX1:
-        guard frame.stack.count >= 2 else { throw fail("dup_x1 underflow") }
-        let a = frame.stack[frame.stack.count - 1]
-        let b = frame.stack[frame.stack.count - 2]
-        guard !a.isCategory2 && !b.isCategory2 else { throw fail("dup_x1 of category-2 values") }
-        frame.stack.insert(a, at: frame.stack.count - 2)
-    case .dupX2:
-        guard frame.stack.count >= 2 else { throw fail("dup_x2 underflow") }
-        let a = frame.stack[frame.stack.count - 1]
-        guard !a.isCategory2 else { throw fail("dup_x2 of category-2 value") }
-        if frame.stack.count >= 3,
-            !frame.stack[frame.stack.count - 2].isCategory2,
-            !frame.stack[frame.stack.count - 3].isCategory2
-        {
-            frame.stack.insert(a, at: frame.stack.count - 3)
-        } else if frame.stack.count >= 2, frame.stack[frame.stack.count - 2].isCategory2 {
-            frame.stack.insert(a, at: frame.stack.count - 2)
-        } else {
-            throw fail("dup_x2 with invalid value forms")
-        }
-    case .dup2:
-        guard let top = frame.stack.last else { throw fail("dup2 underflow") }
-        if top.isCategory2 {
-            push(top)
-        } else {
-            guard frame.stack.count >= 2, !frame.stack[frame.stack.count - 2].isCategory2 else {
-                throw fail("dup2 with invalid value forms")
-            }
-            let b = frame.stack[frame.stack.count - 2]
-            push(b)
-            push(top)
-        }
-    case .dup2X1:
-        guard frame.stack.count >= 2 else { throw fail("dup2_x1 underflow") }
-        let a = frame.stack[frame.stack.count - 1]
-        if a.isCategory2 {
-            let b = frame.stack[frame.stack.count - 2]
-            guard !b.isCategory2 else { throw fail("dup2_x1 with invalid value forms") }
-            frame.stack.insert(a, at: frame.stack.count - 2)
-        } else {
-            guard frame.stack.count >= 3,
-                !frame.stack[frame.stack.count - 2].isCategory2,
-                !frame.stack[frame.stack.count - 3].isCategory2
-            else {
-                throw fail("dup2_x1 with invalid value forms")
-            }
-            let b = frame.stack[frame.stack.count - 2]
-            frame.stack.insert(contentsOf: [b, a], at: frame.stack.count - 3)
-        }
-    case .dup2X2:
-        guard frame.stack.count >= 2 else { throw fail("dup2_x2 underflow") }
-        let a = frame.stack[frame.stack.count - 1]
-        if a.isCategory2 {
-            guard frame.stack.count >= 3 else { throw fail("dup2_x2 underflow") }
-            let below = frame.stack[frame.stack.count - 2]
-            _ = below
-            frame.stack.insert(a, at: frame.stack.count - 2)
-        } else {
-            guard frame.stack.count >= 3, !frame.stack[frame.stack.count - 2].isCategory2 else {
-                throw fail("dup2_x2 with invalid value forms")
-            }
-            let b = frame.stack[frame.stack.count - 2]
-            if frame.stack.count >= 4,
-                !frame.stack[frame.stack.count - 3].isCategory2,
-                !frame.stack[frame.stack.count - 4].isCategory2
-            {
-                frame.stack.insert(contentsOf: [b, a], at: frame.stack.count - 4)
-            } else if frame.stack[frame.stack.count - 3].isCategory2 {
-                frame.stack.insert(contentsOf: [b, a], at: frame.stack.count - 3)
-            } else {
-                throw fail("dup2_x2 with invalid value forms")
-            }
-        }
+        frame.stack.insert(
+            contentsOf: Array(frame.stack.suffix(copy.copied)),
+            at: frame.stack.count - copy.copied - copy.skipped)
     case .swap:
         guard frame.stack.count >= 2 else { throw fail("swap underflow") }
         let a = frame.stack[frame.stack.count - 1]
@@ -790,11 +731,11 @@ private func apply(
                 throw fail("putstatic of \(v) into \(fieldType)")
             }
         case .getfield:
-            _ = try popObject()
+            try popObject(owner)
             push(fieldType)
         case .putfield:
             let v = try pop()
-            _ = try popObject()
+            try popObject(owner)
             guard hierarchy.verifies(from: v, to: fieldType) else {
                 throw fail("putfield of \(v) into \(fieldType)")
             }
@@ -850,10 +791,7 @@ private func apply(
         }
         push(.int)
     case .athrow:
-        let t = try pop()
-        guard t.isReference else {
-            throw fail("athrow of non-reference (\(t))")
-        }
+        try popObject("java/lang/Throwable")
     case .checkcast:
         guard case .constantPool(let index) = insn.operand else { throw fail("checkcast without constant") }
         let t = try pop()

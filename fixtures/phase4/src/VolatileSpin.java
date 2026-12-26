@@ -7,10 +7,15 @@
 public class VolatileSpin {
     static volatile boolean ready;
     static volatile long count;
+    /** The reader sets it in its loop, so it always spins at least once. */
+    static volatile boolean spinning;
     static int data;
 
     static class WriteTask implements Runnable {
         public void run() {
+            while (!spinning) {
+                Thread.onSpinWait();
+            }
             data = 42;
             count = 7L;
             ready = true;
@@ -26,6 +31,7 @@ public class VolatileSpin {
         int spins = 0;
         while (!ready) {
             spins++;
+            spinning = true;
             if (spins > 100000000) {
                 System.out.println("SPIN-TIMEOUT");
                 return;

@@ -49,6 +49,8 @@ extern spacebound_class_t spacebound_Cloneable_class;
 extern spacebound_class_t spacebound_Serializable_class;
 extern spacebound_class_t spacebound_String_class;
 extern spacebound_class_t spacebound_StringBuilder_class;
+// Storing into an array of booleans keeps only the lowest bit.
+extern spacebound_class_t spacebound_boolean_array_class;
 extern spacebound_class_t spacebound_Enum_class;
 extern spacebound_class_t spacebound_Thread_class;
 extern spacebound_class_t spacebound_Integer_class;
