@@ -6013,6 +6013,65 @@ void spacebound_adopt_loaders(
     slot_load_class = load_class;
 }
 
+// How long the name of the package is in the name of a class of this loader,
+// or -1 for the class of another loader and for a type without a package.
+static long package_length(const spacebound_class_t *cls, int loader) {
+    const char *name = cls->name;
+    if (name[0] == '[' || primitive_class_name(name) || origin_of_binary(name).loader != loader) {
+        return -1;
+    }
+    const char *last = strrchr(name, '/');
+    return last ? last - name : 0;
+}
+
+// Packages.member and Packages.names.
+void *spacebound_package_member(int loader, void *package) {
+    const string_t *wanted = package;
+    for (int b = 0; b < CLASS_BUCKETS; b++) {
+        for (reg_t *each = registry[b]; each; each = each->next) {
+            long length = package_length(each->cls, loader);
+            if (length != wanted->len) {
+                continue;
+            }
+            long same = 0;
+            while (same < length && wanted->data[same] == (each->cls->name[same] == '/' ? '.' : each->cls->name[same])) {
+                same++;
+            }
+            if (same == length) {
+                return each->cls;
+            }
+        }
+    }
+    return NULL;
+}
+
+void *spacebound_package_names(int loader) {
+    char *text = NULL;
+    size_t length = 0;
+    FILE *out = open_memstream(&text, &length);
+    for (int b = 0; out && b < CLASS_BUCKETS; b++) {
+        for (reg_t *each = registry[b]; each; each = each->next) {
+            long count = package_length(each->cls, loader);
+            if (count < 0) {
+                continue;
+            }
+            fputc('=', out);
+            for (long i = 0; i < count; i++) {
+                fputc(each->cls->name[i] == '/' ? '.' : each->cls->name[i], out);
+            }
+            fputc('\n', out);
+        }
+    }
+    if (!out || fclose(out) != 0) {
+        free(text);
+        spacebound_throw_builtin("java/lang/OutOfMemoryError", NULL);
+        return NULL;
+    }
+    void *names = spacebound_new_string(text, (int)length);
+    free(text);
+    return names;
+}
+
 // The class with a name like `java.lang.String` that one of the runtime's
 // loaders knows: the application loader knows all of them, the platform
 // loader and the JVM itself those of the JDK.
@@ -8851,12 +8910,14 @@ void *spacebound_enum_value_of(void *class_token, void *name) {
     return enum_binding_value(b);
 }
 
+void spacebound_thread_run(void *thread);
+
 void spacebound_vtable_invoke_run(void *runnable, int slot) {
-    // Thread.run() on a plain Thread runs its target on the calling thread.
-    while (runnable && *(spacebound_class_t **)runnable == &spacebound_Thread_class) {
-        runnable = ((spacebound_thread_obj_t *)runnable)->target;
-    }
     if (!runnable) {
+        return;
+    }
+    if (*(spacebound_class_t **)runnable == &spacebound_Thread_class) {
+        spacebound_thread_run(runnable);
         return;
     }
     spacebound_class_t *meta = *(spacebound_class_t **)runnable;
@@ -9230,9 +9291,11 @@ void spacebound_thread_init_group_task(void *thread, void *group, void *target) 
 // Thread.run() itself, which a class that extends Thread can inherit or call.
 void spacebound_thread_run(void *thread) {
     void *target = ((spacebound_thread_obj_t *)thread)->target;
+    spacebound_push_frame("java.lang.Thread", "run", "Thread.java");
     if (target) {
         spacebound_vtable_invoke_run(target, spacebound_slot_run);
     }
+    spacebound_pop_frame();
 }
 
 void spacebound_thread_set_name(void *thread, void *name) {
@@ -11546,6 +11609,10 @@ static void net_handle_wake(void) {
     sigaction(NET_WAKE_SIGNAL, &action, NULL);
 }
 
+static const char *path_text(void *path) {
+    return ((string_t *)path)->data;
+}
+
 #include "sb_channels.h"
 
 long long spacebound_net_current_thread(void) {
@@ -11801,10 +11868,6 @@ int spacebound_page_size(void) {
 }
 
 // java.io.UnixFileSystem. A File arrives as its path.
-
-static const char *path_text(void *path) {
-    return ((string_t *)path)->data;
-}
 
 int spacebound_ufs_attributes(void *system, void *path) {
     (void)system;
@@ -15034,6 +15097,17 @@ static void throw_no_such_method(void *cls, void *name, void *types, int count) 
     fclose(out);
     spacebound_throw_builtin("java/lang/NoSuchMethodException", text);
     free(text);
+}
+
+// Method.invoke and Constructor.newInstance.
+void spacebound_throw_argument_count(int given, int expected) {
+    char message[80];
+    snprintf(message, sizeof(message), "wrong number of arguments: %d expected: %d", given < 0 ? 0 : given, expected);
+    spacebound_throw_builtin("java/lang/IllegalArgumentException", message);
+}
+
+int spacebound_array_length_or_zero(const void *array) {
+    return array ? ((const array_header_t *)array)->length : 0;
 }
 
 void *spacebound_class_get_declared_method(void *classToken, void *name, void *paramTypes,
@@ -25589,6 +25663,37 @@ static pthread_mutex_t shutdown_lock = PTHREAD_MUTEX_INITIALIZER;
 static shutdown_hook_t *shutdown_hooks;
 static int shutting_down;
 
+// What the JDK's own classes do at the end, after the threads: the order is
+// that of the numbers.
+enum { SYSTEM_HOOKS = 10 };
+static void *_Atomic system_hooks[SYSTEM_HOOKS];
+static int running_system_hook = -1;
+
+// JavaLangAccess.registerShutdownHook.
+void spacebound_runtime_add_system_hook(int number, int even_late, void *task) {
+    const char *error = NULL;
+    char message[64];
+    if (number < 0 || number >= SYSTEM_HOOKS) {
+        snprintf(message, sizeof(message), "Index %d out of bounds for length %d", number, SYSTEM_HOOKS);
+        spacebound_throw_builtin("java/lang/ArrayIndexOutOfBoundsException", message);
+        return;
+    }
+    pthread_mutex_lock(&shutdown_lock);
+    if (atomic_load(&system_hooks[number])) {
+        error = "java/lang/InternalError";
+        snprintf(message, sizeof(message), "Shutdown hook at slot %d already registered", number);
+    } else if (shutting_down && (!even_late || number <= running_system_hook)) {
+        error = "java/lang/IllegalStateException";
+        snprintf(message, sizeof(message), "Shutdown in progress");
+    } else {
+        atomic_store(&system_hooks[number], task);
+    }
+    pthread_mutex_unlock(&shutdown_lock);
+    if (error) {
+        spacebound_throw_builtin(error, message);
+    }
+}
+
 void spacebound_runtime_add_hook(void *thread) {
     const char *problem = NULL;
     spacebound_thread_obj_t *t = thread;
@@ -25719,6 +25824,17 @@ void spacebound_shutdown(void) {
     }
     for (shutdown_hook_t *hook = shutdown_hooks; hook; hook = hook->next) {
         spacebound_thread_join(hook->thread);
+    }
+    for (int i = 0; i < SYSTEM_HOOKS; i++) {
+        pthread_mutex_lock(&shutdown_lock);
+        running_system_hook = i;
+        void *task = atomic_load(&system_hooks[i]);
+        pthread_mutex_unlock(&shutdown_lock);
+        if (task) {
+            spacebound_vtable_invoke_run(task, spacebound_slot_run);
+            // The JVM drops what a hook throws, too.
+            spacebound_clear_pending();
+        }
     }
 }
 
@@ -30196,6 +30312,9 @@ static void sb_gc_mark_roots(void) {
     sb_gc_mark((uintptr_t)properties);
     for (shutdown_hook_t *hook = shutdown_hooks; hook; hook = hook->next) {
         sb_gc_mark((uintptr_t)hook->thread);
+    }
+    for (int i = 0; i < SYSTEM_HOOKS; i++) {
+        sb_gc_mark((uintptr_t)atomic_load(&system_hooks[i]));
     }
     sb_gc_mark((uintptr_t)spacebound_main_thread.context_class_loader);
     sb_gc_mark_range(class_loaders, (char *)class_loaders + sizeof(class_loaders));

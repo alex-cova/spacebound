@@ -34,4 +34,22 @@ final class AccessControllerMethods {
             throws PrivilegedActionException {
         return doPrivileged(action);
     }
+
+    static <T> T doPrivilegedWithCombiner(PrivilegedAction<T> action) {
+        return action.run();
+    }
+
+    static <T> T doPrivilegedWithCombiner(PrivilegedAction<T> action, AccessControlContext context, Permission... permissions) {
+        return action.run();
+    }
+
+    static <T> T doPrivilegedWithCombiner(PrivilegedExceptionAction<T> action) throws PrivilegedActionException {
+        return doPrivileged(action);
+    }
+
+    static <T> T doPrivilegedWithCombiner(
+            PrivilegedExceptionAction<T> action, AccessControlContext context, Permission... permissions)
+            throws PrivilegedActionException {
+        return doPrivileged(action);
+    }
 }

@@ -1,5 +1,6 @@
 package jdk.internal.access;
 
+import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
 import java.util.WeakHashMap;
@@ -67,6 +68,14 @@ final class JavaLangAccessMethods {
 
     static void setCause(JavaLangAccess access, Throwable error, Throwable cause) {
         error.initCause(cause);
+    }
+
+    static void registerShutdownHook(JavaLangAccess access, int number, boolean evenLate, Runnable task) {
+        RuntimeMethods.registerShutdownHook(number, evenLate, task);
+    }
+
+    static InputStream initialSystemIn(JavaLangAccess access) {
+        return System.in;
     }
 
     static void exit(JavaLangAccess access, int status) {

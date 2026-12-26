@@ -794,16 +794,6 @@ public func isIntrinsic(
         descriptor == "(Ljava/lang/Class;)Ljava/lang/annotation/Annotation;" {
         return true
     }
-    // Signature and AnnotatedType data live outside the subset; these
-    // compile and abort loudly naming the method.
-    if !isStatic, owner == "java/lang/reflect/Method" {
-        switch (name, descriptor) {
-        case ("toGenericString", "()Ljava/lang/String;"):
-            return true
-        default:
-            break
-        }
-    }
     if !isStatic, owner == "java/lang/reflect/Constructor" {
         switch (name, descriptor) {
         case ("getName", "()Ljava/lang/String;"),

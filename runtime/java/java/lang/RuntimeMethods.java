@@ -1,10 +1,11 @@
 package java.lang;
 
 import java.io.File;
+import java.util.Objects;
 import jdk.internal.misc.Signal;
 
 /** Methods of <code>Runtime</code> that the runtime does not have. See the README of these sources. */
-final class RuntimeMethods {
+public final class RuntimeMethods {
     private static Runtime.Version version;
 
     static Runtime.Version version() {
@@ -37,6 +38,14 @@ final class RuntimeMethods {
 
     static void addShutdownHook(Runtime runtime, Thread hook) {
         addHook(hook);
+        Terminator.start();
+    }
+
+    private static native void addSystemHook(int number, boolean evenLate, Runnable task);
+
+    /** What a class of the JDK does at the end, after the threads. */
+    public static void registerShutdownHook(int number, boolean evenLate, Runnable task) {
+        addSystemHook(number, evenLate, Objects.requireNonNull(task));
         Terminator.start();
     }
 

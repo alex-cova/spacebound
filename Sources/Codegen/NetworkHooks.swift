@@ -129,7 +129,12 @@ func networkFunction(owner: String, name: String) -> String? {
         ][name]
     case logger: return name == "isLoggable" ? "spacebound_net_is_logged" : nil
     case "java/net/NetworkInterface":
-        return name == "boundInetAddress0" ? "spacebound_net_is_bound" : nil
+        return [
+            "boundInetAddress0": "spacebound_net_is_bound", "isUp0": "spacebound_net_if_up",
+            "isLoopback0": "spacebound_net_if_loopback", "supportsMulticast0": "spacebound_net_if_multicast",
+            "isP2P0": "spacebound_net_if_point_to_point", "getMTU0": "spacebound_net_if_mtu",
+            "getMacAddr0": "spacebound_net_if_hardware",
+        ][name]
     default: return nil
     }
 }
@@ -143,7 +148,8 @@ func isNetworkFunction(owner: String, name: String, descriptor: String) -> Bool 
 func networkCallerFunction(caller: String, owner: String, name: String) -> String? {
     switch (caller, owner, name) {
     // The system properties exist only in the runtime.
-    case (_, "java/util/Properties", "getProperty") where caller.hasPrefix("sun/net/www/"):
+    case (_, "java/util/Properties", "getProperty")
+        where caller.hasPrefix("sun/net/www/") || caller == "jdk/internal/loader/URLClassPath":
         return "spacebound_property_of"
     // The first call answers the exception instead of its trace.
     case _ where copiesStackTrace(caller: caller, name: name):
@@ -212,8 +218,6 @@ func networkAnswer(owner: String, name: String) -> Int? {
 func isUnimplementedNetworkCall(owner: String, name: String) -> Bool {
     switch owner {
     case "java/net/Inet4AddressImpl", "java/net/Inet6AddressImpl": return name == "isReachable0"
-    case "java/net/NetworkInterface":
-        return name.hasSuffix("0") && name != "boundInetAddress0" || name == "getAll"
     // The network classes find no logger, and do not log.
     case logger: return !["isLoggable", "toPlatformLevel", "<clinit>"].contains(name)
     case "sun/net/spi/DefaultProxySelector": return name == "getSystemProxies"
@@ -235,12 +239,9 @@ func isUnimplementedNetworkClass(caller: String, name: String) -> Bool {
     guard ["java/net/", "sun/net/", "sun/nio/ch/", "javax/net/"].contains(where: caller.hasPrefix) else {
         return false
     }
-    // Selectors and pipes start as privileged actions.
-    if caller.hasPrefix("sun/nio/ch/"), name == "java/security/AccessController" { return false }
     return [
         // There is no security manager to ask for permission.
         "java/lang/SecurityManager", "java/lang/RuntimePermission", "java/net/NetPermission",
-        "java/security/AccessController",
         "java/net/SocketPermission", "java/security/Permission", "sun/security/util/SecurityConstants",
         // Authentication by a digest, NTLM and Kerberos.
         "sun/net/www/protocol/http/DigestAuthentication",

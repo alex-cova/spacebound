@@ -190,9 +190,10 @@ private let admittedAnyway: Set<String> = [
     "sun/util/logging/PlatformLogger$Level",
 ]
 
-/// Method handles, with the classes nested in them. The first two are in
-/// `runtime/java`.
-private let methodHandleClasses: Set<String> = [
+/// The path of a `URLClassLoader`, and method handles, with the classes nested
+/// in them. `MethodHandle` and `MethodHandles` are in `runtime/java`.
+private let admittedWithNested: Set<String> = [
+    "jdk/internal/loader/URLClassPath", "jdk/internal/loader/FileURLMapper",
     "java/lang/invoke/MethodHandle", "java/lang/invoke/MethodHandles", "java/lang/invoke/MethodType",
     "java/lang/invoke/MethodHandleStatics", "java/lang/invoke/MethodTypeForm",
     "java/lang/invoke/WrongMethodTypeException",
@@ -279,7 +280,7 @@ let leftOutJDKActions: Set<String> = [
 func withheldReason(for name: String) -> String? {
     let outer = String(name.prefix { $0 != "$" })
     if leftOutJDKActions.contains(name) { return "a privileged action that never runs" }
-    if admittedAnyway.contains(name) || methodHandleClasses.contains(outer) { return nil }
+    if admittedAnyway.contains(name) || admittedWithNested.contains(outer) { return nil }
     if runtimeJDKClasses.contains(outer) { return "the runtime has it in C" }
     return withheldJDKPackages.first { name.hasPrefix($0.prefix) }?.reason
 }

@@ -174,7 +174,6 @@ func isUnimplementedCall(caller: String, owner: String, name: String, descriptor
     // For memory that keeps its contents without power, which is never enabled.
     case ("jdk/internal/misc/Unsafe", "writeback0"), ("jdk/internal/misc/Unsafe", "writebackPreSync0"),
         ("jdk/internal/misc/Unsafe", "writebackPostSync0"): return true
-    case ("java/lang/reflect/Executable", "toGenericString"): return true
     case (_, "getAnnotatedParameterTypes") where owner.hasPrefix("java/lang/reflect/"): return true
     // Every proxy has the same class.
     case ("java/lang/reflect/Proxy", "getProxyClass"): return true
@@ -237,11 +236,8 @@ public func isUnimplementedClass(caller: String, name: String) -> Bool {
         return name.hasPrefix("java/text/") && name != "java/text/DateFormatSymbols"
             || name.hasPrefix("sun/util/locale/provider/")
     }
-    guard caller.hasPrefix("java/net/URL") || caller.hasPrefix("sun/net/www/protocol/") else { return false }
-    return [
-        "java/text/Collator",
-        "sun/net/www/protocol/jar/JarURLConnection", "sun/net/www/protocol/jrt/Handler",
-    ].contains(name)
+    // The files of a JDK's own modules.
+    return caller.hasPrefix("java/net/URL") && name == "sun/net/www/protocol/jrt/Handler"
 }
 
 /// The text of a `File` separator constant on macOS and Linux.

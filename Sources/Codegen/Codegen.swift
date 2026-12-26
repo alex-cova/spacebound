@@ -1286,6 +1286,7 @@ struct ModuleGen {
         emit("declare ptr @spacebound_class_get_declared_constructors(ptr)")
         emit("declare ptr @spacebound_class_get_declared_constructor(ptr, ptr, i32)")
         emit("declare ptr @spacebound_class_get_method(ptr, ptr, ptr, i32)")
+        emit("declare i32 @spacebound_array_length_or_zero(ptr)")
         emit("declare ptr @spacebound_class_get_methods(ptr)")
         emit("declare ptr @spacebound_class_get_constructor(ptr, ptr, i32)")
         emit("declare ptr @spacebound_class_get_constructors(ptr)")
@@ -8926,10 +8927,9 @@ struct MethodEmitter {
             let params = try popRefSlot(depth: &depth)
             let nm = try popRefSlot(depth: &depth)
             let recv = try popReceiverNonNull(depth: &depth, offset: insn.offset)
-            let lenp = fresh("%plenp")
-            emit("  \(lenp) = getelementptr i8, ptr \(params), i64 8")
+            // `null` stands for no parameters.
             let len = fresh("%plen")
-            emit("  \(len) = load i32, ptr \(lenp)")
+            emit("  \(len) = call i32 @spacebound_array_length_or_zero(ptr \(params))")
             let r = fresh("%gm")
             emit(
                 "  \(r) = call ptr @spacebound_class_get_declared_method(ptr \(recv), ptr \(nm), ptr \(params), i32 \(len))"
@@ -8951,10 +8951,9 @@ struct MethodEmitter {
             descriptor == "([Ljava/lang/Class;)Ljava/lang/reflect/Constructor;" {
             let params = try popRefSlot(depth: &depth)
             let recv = try popReceiverNonNull(depth: &depth, offset: insn.offset)
-            let lenp = fresh("%clenp")
-            emit("  \(lenp) = getelementptr i8, ptr \(params), i64 8")
-            let len = fresh("%clen")
-            emit("  \(len) = load i32, ptr \(lenp)")
+            // `null` stands for no parameters.
+            let len = fresh("%plen")
+            emit("  \(len) = call i32 @spacebound_array_length_or_zero(ptr \(params))")
             let r = fresh("%gc")
             emit(
                 "  \(r) = call ptr @spacebound_class_get_declared_constructor(ptr \(recv), ptr \(params), i32 \(len))"
@@ -8968,10 +8967,9 @@ struct MethodEmitter {
             let params = try popRefSlot(depth: &depth)
             let nm = try popRefSlot(depth: &depth)
             let recv = try popReceiverNonNull(depth: &depth, offset: insn.offset)
-            let lenp = fresh("%plenp")
-            emit("  \(lenp) = getelementptr i8, ptr \(params), i64 8")
+            // `null` stands for no parameters.
             let len = fresh("%plen")
-            emit("  \(len) = load i32, ptr \(lenp)")
+            emit("  \(len) = call i32 @spacebound_array_length_or_zero(ptr \(params))")
             let r = fresh("%gm2")
             emit(
                 "  \(r) = call ptr @spacebound_class_get_method(ptr \(recv), ptr \(nm), ptr \(params), i32 \(len))"
@@ -8993,10 +8991,9 @@ struct MethodEmitter {
             descriptor == "([Ljava/lang/Class;)Ljava/lang/reflect/Constructor;" {
             let params = try popRefSlot(depth: &depth)
             let recv = try popReceiverNonNull(depth: &depth, offset: insn.offset)
-            let lenp = fresh("%clenp")
-            emit("  \(lenp) = getelementptr i8, ptr \(params), i64 8")
-            let len = fresh("%clen")
-            emit("  \(len) = load i32, ptr \(lenp)")
+            // `null` stands for no parameters.
+            let len = fresh("%plen")
+            emit("  \(len) = call i32 @spacebound_array_length_or_zero(ptr \(params))")
             let r = fresh("%gc2")
             emit(
                 "  \(r) = call ptr @spacebound_class_get_constructor(ptr \(recv), ptr \(params), i32 \(len))"
@@ -9125,37 +9122,6 @@ struct MethodEmitter {
             pushPtr(r, depth: &depth)
             emitPendingCheck(at: insn.offset)
             return
-        }
-        // Signature and AnnotatedType data live outside the subset: compile,
-        // then abort loudly naming the method.
-        if insn.opcode != .invokestatic, owner == "java/lang/reflect/Method" {
-            if name == "toGenericString", classFile.thisClass == "java/beans/MethodRef" {
-                // A key to find the same method again; the erased text is
-                // as unique within a class.
-                let method = try popReceiverNonNull(depth: &depth, offset: insn.offset)
-                let r = fresh("%mts")
-                emit("  \(r) = call ptr @spacebound_method_to_string(ptr \(method))")
-                pushPtr(r, depth: &depth)
-                emitPendingCheck(at: insn.offset)
-                return
-            }
-            let trapped: String?
-            switch (name, descriptor) {
-            case ("toGenericString", "()Ljava/lang/String;"):
-                trapped = "java/lang/reflect/Method.\(name)"
-            default:
-                trapped = nil
-            }
-            if let trapped {
-                switch descriptor {
-                case "()Ljava/lang/String;":
-                    _ = try popReceiverNonNull(depth: &depth, offset: insn.offset)
-                default:
-                    throw fail("internal error: unhandled Method trap \(name)\(descriptor)")
-                }
-                emitUnimplementedJDKTrap(trapped, depth: &depth, offset: insn.offset)
-                return
-            }
         }
         if insn.opcode != .invokestatic, owner == "java/lang/reflect/Constructor", name == "getName",
             descriptor == "()Ljava/lang/String;" {
@@ -13176,9 +13142,6 @@ extension ModuleGen {
         // Varargs take no special path: like the JDK, arity is strict and
         // the trailing array actual passes through the ordinary reference
         // check (null included).
-        let (arLabel, arLen) = stringConstant(
-            "wrong number of arguments", prefix: ".rvin\(tag)ar")
-        let arPtr = constPtr(arLabel, arLen)
         let (rvLabel, rvLen) = stringConstant(
             "object is not an instance of declaring class", prefix: ".rvin\(tag)rv")
         // Receiver checks for instance methods: null first (NPE), then
@@ -13234,7 +13197,8 @@ extension ModuleGen {
             }
         }
         b.append("\(tag)Ar:")
-        b.append("  call void @spacebound_throw_builtin(ptr \(iaePtr), ptr \(arPtr))")
+        declares.insert("declare void @spacebound_throw_argument_count(i32, i32)")
+        b.append("  call void @spacebound_throw_argument_count(i32 %\(tag)n, i32 \(split.params.count))")
         b.append("  call void @spacebound_pop_frame()")
         b.append("  ret ptr null")
         b.append("\(tag)Rv:")

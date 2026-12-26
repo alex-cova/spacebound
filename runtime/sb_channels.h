@@ -9,6 +9,12 @@
 #ifdef __APPLE__
 #include <sys/event.h>
 #endif
+#include <ifaddrs.h>
+#include <net/if.h>
+#ifdef __APPLE__
+#include <net/if_dl.h>
+#endif
+#include <sys/ioctl.h>
 #include <sys/resource.h>
 #include <sys/uio.h>
 #include <sys/un.h>
@@ -758,4 +764,156 @@ void spacebound_map_force(void *descriptor, long long address, long long length)
     int error = errno;
     sb_gc_leave_safe();
     channels_result(result, error, 0);
+}
+
+// java.net.NetworkInterface.
+
+static size_t put_digits(char *text, const void *bytes, size_t count) {
+    for (size_t i = 0; i < count; i++) {
+        snprintf(text + 2 * i, 3, "%02x", ((const unsigned char *)bytes)[i]);
+    }
+    return 2 * count;
+}
+
+static int prefix_length(const unsigned char *mask, size_t count) {
+    int length = 0;
+    for (size_t i = 0; i < count; i++) {
+        length += __builtin_popcount(mask[i]);
+    }
+    return length;
+}
+
+// The lines that NetworkInterfaceMethods.describe answers: those of IPv4
+// come first, as in the JDK.
+void *spacebound_net_interfaces(void) {
+    struct ifaddrs *all;
+    if (getifaddrs(&all) != 0) {
+        net_throw(errno);
+        return NULL;
+    }
+    char *text = NULL;
+    size_t length = 0;
+    FILE *out = open_memstream(&text, &length);
+    static const int families[] = {AF_INET, AF_INET6};
+    for (int f = 0; out && f < 2; f++) {
+        for (struct ifaddrs *each = all; each; each = each->ifa_next) {
+            if (!each->ifa_addr || each->ifa_addr->sa_family != families[f]) {
+                continue;
+            }
+            char address[33];
+            char broadcast[9] = "";
+            int prefix;
+            if (families[f] == AF_INET) {
+                const struct sockaddr_in *in = (const void *)each->ifa_addr;
+                put_digits(address, &in->sin_addr, 4);
+                const struct sockaddr_in *mask = (const void *)each->ifa_netmask;
+                prefix = mask ? prefix_length((const void *)&mask->sin_addr, 4) : 32;
+                const struct sockaddr_in *to = (const void *)each->ifa_broadaddr;
+                if ((each->ifa_flags & IFF_BROADCAST) && to) {
+                    put_digits(broadcast, &to->sin_addr, 4);
+                }
+            } else {
+                struct in6_addr in = ((const struct sockaddr_in6 *)(const void *)each->ifa_addr)->sin6_addr;
+#ifdef __APPLE__
+                // The kernel keeps the number of the interface in the address.
+                if (IN6_IS_ADDR_LINKLOCAL(&in)) {
+                    in.s6_addr[2] = in.s6_addr[3] = 0;
+                }
+#endif
+                put_digits(address, &in, 16);
+                const struct sockaddr_in6 *mask = (const void *)each->ifa_netmask;
+                prefix = mask ? prefix_length((const void *)&mask->sin6_addr, 16) : 128;
+            }
+            unsigned index = if_nametoindex(each->ifa_name);
+            fprintf(out, "%s %u %s %d %s\n", each->ifa_name, index, address, prefix, broadcast);
+        }
+    }
+    freeifaddrs(all);
+    if (!out || fclose(out) != 0) {
+        free(text);
+        net_throw(ENOMEM);
+        return NULL;
+    }
+    void *result = spacebound_new_string(text, (int)length);
+    free(text);
+    return result;
+}
+
+// Asks the system about the interface with this name.
+static int ask_interface(void *name, unsigned long question, struct ifreq *answer) {
+    memset(answer, 0, sizeof(*answer));
+    snprintf(answer->ifr_name, sizeof(answer->ifr_name), "%s", path_text(name));
+    int fd = socket(AF_INET, SOCK_DGRAM, 0);
+    int error = fd < 0 || ioctl(fd, question, answer) < 0 ? errno : 0;
+    if (fd >= 0) {
+        close(fd);
+    }
+    if (error) {
+        net_throw(error);
+    }
+    return !error;
+}
+
+static int has_flags(void *name, int wanted) {
+    struct ifreq answer;
+    return ask_interface(name, SIOCGIFFLAGS, &answer) && (answer.ifr_flags & wanted) == wanted;
+}
+
+int spacebound_net_if_up(void *name, int index) {
+    (void)index;
+    return has_flags(name, IFF_UP | IFF_RUNNING);
+}
+
+int spacebound_net_if_loopback(void *name, int index) {
+    (void)index;
+    return has_flags(name, IFF_LOOPBACK);
+}
+
+int spacebound_net_if_multicast(void *name, int index) {
+    (void)index;
+    return has_flags(name, IFF_MULTICAST);
+}
+
+int spacebound_net_if_point_to_point(void *name, int index) {
+    (void)index;
+    return has_flags(name, IFF_POINTOPOINT);
+}
+
+int spacebound_net_if_mtu(void *name, int index) {
+    (void)index;
+    struct ifreq answer;
+    return ask_interface(name, SIOCGIFMTU, &answer) ? answer.ifr_mtu : 0;
+}
+
+// The hardware address, or null if there is none.
+void *spacebound_net_if_hardware(void *address, void *name, int index) {
+    (void)address;
+    (void)index;
+    unsigned char found[6] = {0};
+#ifdef __APPLE__
+    const char *text = path_text(name);
+    struct ifaddrs *all = NULL;
+    if (getifaddrs(&all) == 0) {
+        for (struct ifaddrs *each = all; each; each = each->ifa_next) {
+            if (each->ifa_addr && each->ifa_addr->sa_family == AF_LINK && strcmp(each->ifa_name, text) == 0) {
+                const struct sockaddr_dl *link = (const void *)each->ifa_addr;
+                if (link->sdl_alen == sizeof(found)) {
+                    memcpy(found, LLADDR(link), sizeof(found));
+                }
+            }
+        }
+        freeifaddrs(all);
+    }
+#else
+    struct ifreq answer;
+    if (!ask_interface(name, SIOCGIFHWADDR, &answer)) {
+        return NULL;
+    }
+    memcpy(found, answer.ifr_hwaddr.sa_data, sizeof(found));
+#endif
+    static const unsigned char none[6] = {0};
+    if (memcmp(found, none, sizeof(found)) == 0) {
+        return NULL;
+    }
+    return net_bytes(found, sizeof(found));
 }

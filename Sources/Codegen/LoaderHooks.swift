@@ -82,19 +82,10 @@ func loaderAnswer(owner: String, name: String) -> Int? {
 let perfCounter = "jdk/internal/perf/PerfCounter"
 
 /// Objects that are null here: the domain of the classes that a loader
-/// defines, and where they came from. No loader defines any. A
-/// `URLClassLoader` finds what its parent does, and nothing in its files; see
-/// `loaderCallerFunction`.
+/// defines, and where they came from. No loader defines any.
 func isIgnoredObject(caller: String, name: String) -> Bool {
     caller == classLoader && domainClasses.contains(name)
         || isIgnoredPermission(caller: caller, name: name)
-        || caller == urlClassLoader && name == "jdk/internal/loader/URLClassPath"
-}
-
-/// The privileged actions of a `URLClassLoader` look for a class or a file.
-func loaderCallerFunction(caller: String, owner: String, name: String) -> String? {
-    (caller, owner, name) == (urlClassLoader, "java/security/AccessController", "doPrivileged")
-        ? "spacebound_loader_no_file" : nil
 }
 
 private let domainClasses = ["java/security/ProtectionDomain", "java/security/CodeSource"]
@@ -105,8 +96,7 @@ private let domainClasses = ["java/security/ProtectionDomain", "java/security/Co
 func isNameOnlyClass(_ name: String) -> Bool {
     name.hasPrefix("java/lang/module/")
         || name.hasPrefix("org/w3c/dom/") || name.hasPrefix("javax/xml/parsers/")
-        || ["java/lang/ModuleLayer", "java/net/JarURLConnection",
-            "java/io/ObjectInputStream", "java/io/ObjectOutputStream", "java/io/ObjectStreamClass"].contains(name)
+        || ["java/lang/ModuleLayer", "java/io/ObjectInputStream", "java/io/ObjectOutputStream", "java/io/ObjectStreamClass"].contains(name)
 }
 
 /// Parts of class loading that need class files, packages or a security
@@ -116,8 +106,7 @@ func isUnimplementedLoaderCall(caller: String, owner: String, name: String) -> B
     case classLoader:
         return [
             "preDefineClass", "postDefineClass", "defineClassSourceLocation", "defineClass0", "defineClass1",
-            "defineClass2", "getNamedPackage", "definePackage", "getDefinedPackage", "getDefinedPackages",
-            "getPackage", "getPackages", "packages", "resources", "checkClassLoaderPermission", "checkCerts",
+            "defineClass2", "getNamedPackage", "checkClassLoaderPermission", "checkCerts",
             "setSigners", "isRegisteredAsParallelCapable", "setDefaultAssertionStatus", "setPackageAssertionStatus",
             "setClassAssertionStatus", "clearAssertionStatus", "desiredAssertionStatus", "initSystemClassLoader",
             "loadLibrary", "findNative", "checkPackageAccess",
@@ -132,13 +121,9 @@ func isUnimplementedLoaderClass(caller: String, name: String) -> Bool {
     if name == moduleOwner { return false }
     switch caller {
     case classLoader: return ["java/lang/SecurityManager", "java/lang/RuntimePermission"].contains(name)
-    // A loader that reads class files from a path.
+    // It asks a security manager, and there is none.
     case _ where caller.hasPrefix(urlClassLoader):
-        return [
-            "java/security/AccessController", "java/lang/SecurityManager", "java/lang/RuntimePermission",
-            "jdk/internal/loader/URLClassPath", "java/net/JarURLConnection", "java/util/jar/Manifest",
-            "java/util/jar/Attributes",
-        ].contains(name)
+        return ["java/lang/SecurityManager", "java/lang/RuntimePermission"].contains(name)
     default: return false
     }
 }

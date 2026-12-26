@@ -1,6 +1,8 @@
 package jdk.internal.loader;
 
+import java.lang.ClassLoaderMethods;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.stream.Stream;
 
 /** Methods of <code>BootLoader</code>, for classes of the JDK. See the README of these sources. */
 final class BootLoaderMethods {
@@ -13,6 +15,14 @@ final class BootLoaderMethods {
     /** The program has one unnamed module. */
     static Module getUnnamedModule() {
         return ClassLoader.getSystemClassLoader().getUnnamedModule();
+    }
+
+    static Package getDefinedPackage(String name) {
+        return ClassLoaderMethods.bootPackage(name);
+    }
+
+    static Stream<Package> packages() {
+        return ClassLoaderMethods.bootPackages();
     }
 
     static Class<?> loadClassOrNull(String name) {

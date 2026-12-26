@@ -1,7 +1,11 @@
 package java.lang;
 
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 /** The packages that a program asked for: one object for each name, as with the loaders of the JVM. */
@@ -19,6 +23,36 @@ final class Packages {
         }
         return found;
     }
+
+    /** The number of a loader of the JVM: its own, the platform's and the program's. */
+    static int number(ClassLoader loader) {
+        return loader == null ? 0 : loader == ClassLoader.getPlatformClassLoader() ? 1
+                : loader == ClassLoader.getSystemClassLoader() ? 2 : -1;
+    }
+
+    /** The package with this name that has classes of the loader, or null. */
+    static Package of(int loader, String name) {
+        Class<?> member = member(loader, name);
+        return member == null ? null : of(member);
+    }
+
+    /** All packages with classes of the loader. */
+    static List<Package> all(int loader) {
+        Set<String> names = new HashSet<>();
+        List<Package> all = new ArrayList<>();
+        for (String line : names(loader).split("\n")) {
+            if (!line.isEmpty() && names.add(line)) {
+                all.add(of(loader, line.substring(1)));
+            }
+        }
+        return all;
+    }
+
+    /** Any class of the program in this package. */
+    private static native Class<?> member(int loader, String name);
+
+    /** An equals sign and the package of each class of the loader, on lines of their own. */
+    private static native String names(int loader);
 
     private static Package make(String name, Class<?> type) {
         Module module = type.getModule();

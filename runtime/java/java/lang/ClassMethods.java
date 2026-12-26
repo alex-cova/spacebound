@@ -12,7 +12,7 @@ import java.util.Objects;
 import java.util.Optional;
 
 /** Methods of <code>Class</code> that the runtime does not have. See the README of these sources. */
-final class ClassMethods {
+public final class ClassMethods {
     static Class<?> forName(Module module, String name) {
         Objects.requireNonNull(module);
         Objects.requireNonNull(name);
@@ -68,7 +68,8 @@ final class ClassMethods {
         return text.append(before.equals(",") ? ">" : "").append("[]".repeat(depth)).toString();
     }
 
-    static String typeVarBounds(TypeVariable<?> variable) {
+    /** A type variable as it is declared. */
+    public static String typeVarBounds(TypeVariable<?> variable) {
         Type[] bounds = variable.getBounds();
         if (bounds.length == 1 && bounds[0].equals(Object.class)) {
             return variable.getName();

@@ -1225,7 +1225,7 @@ public let privilegedExceptionAction = "java/security/PrivilegedExceptionAction"
 
 /// Whether this class of the JDK, or the one it is nested in, only unwraps the
 /// exceptions that `AccessController` wraps, so that they can pass as they are.
-/// `URLClassLoader` does not get here; see `loaderCallerFunction`.
+/// `URLClassLoader` unwraps them itself.
 public func runsPrivilegedActions(_ name: String) -> Bool {
     (name.hasPrefix("java/net/") || name.hasPrefix("sun/net/") || name.hasPrefix(serviceLoader)
         || name == "sun/security/x509/X500Name") && !name.hasPrefix("java/net/URLClassLoader")
