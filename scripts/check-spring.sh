@@ -55,7 +55,7 @@ check() { # name main-class classes[:classes...] [build flags...]
   esac
 }
 
-MAINS="ReflectArrays ConcurrentMaps Locks PropertyEditors CollectionViews CauseChain References ExceptionMethods Locations Urls Formats Atomics ByteStreams FileStreams CharSequences ThreadLocals MethodReferences FilePaths FileOperations FileContents FileUrls BigIntegers SmallCollections NumberMethods Decimals Dates Values StaticFields Patterns PatternMatches PatternEscapes Locales CharacterClasses SystemState ClassLoading Modules InheritedEquals ConcurrentQueues Futures StreamPieces TextFormats InheritedConstants Annotations ProxyClasses StackTexts StandardStreams StreamObjects ThreadSubclasses ThreadHandlers ForkJoin PoolUsers Addresses Sockets PrintStreams SortedMaps HttpRequests ArrayKinds HostNames PublicMethods PatternNames FieldAccess VariableHandles RawMemory DirectBuffers"
+MAINS="ReflectArrays ConcurrentMaps Locks PropertyEditors CollectionViews CauseChain References ExceptionMethods Locations Urls Formats Atomics ByteStreams FileStreams CharSequences ThreadLocals MethodReferences FilePaths FileOperations FileContents FileUrls BigIntegers SmallCollections NumberMethods Decimals Dates Values StaticFields Patterns PatternMatches PatternEscapes Locales CharacterClasses SystemState ClassLoading Modules InheritedEquals ConcurrentQueues Futures StreamPieces TextFormats InheritedConstants Annotations ProxyClasses StackTexts StandardStreams StreamObjects ThreadSubclasses ThreadHandlers ForkJoin PoolUsers Addresses Sockets PrintStreams SortedMaps HttpRequests ArrayKinds HostNames PublicMethods PatternNames FieldAccess VariableHandles NormalForms ClassObjects ClassTexts RawMemory DirectBuffers MethodHandleCalls"
 CHECKS=()
 for main in $MAINS; do CHECKS+=("$main $main $OUT"); done
 # The JDK's own interfaces need reflection data only when proxies have them.
@@ -67,10 +67,13 @@ mkdir -p "$FIX/build/java8"
 javac -Xlint:-options --release 8 -d "$FIX/build/java8" "$FIX"/java8/*.java
 CHECKS+=("Legacy Legacy $FIX/build/java8")
 javac --release 17 -d "$FIX/build/packages" $(find "$FIX/packages" -name '*.java')
-CHECKS+=("Packages shop.Packages $FIX/build/packages")
+# The manifest of a jar has the versions of its packages.
+jar --create --file "$FIX/build/packages.jar" --manifest "$FIX/packages/manifest.txt" -C "$FIX/build/packages" .
+CHECKS+=("Packages shop.Packages $FIX/build/packages" "Packages-jar shop.Packages $FIX/build/packages.jar")
 # Methods that came after Java 17.
 javac --release 21 -d "$FIX/build/java21" "$FIX"/java21/*.java
-for main in DateFormats EverydayMethods RandomNumbers TextSearch OpenConcurrency OpenStreams OpenText OpenBuffers OpenFiles OpenSystem OpenWalk \
+cp -R "$FIX/java21/words" "$FIX/build/java21"
+for main in DateFormats EverydayMethods RandomNumbers TextSearch OpenConcurrency OpenStreams OpenText OpenBuffers OpenFiles OpenSystem OpenWalk Channels Cleaners MappedFiles VirtualThreads ProgramEnd LocaleParts Bundles ThreadTraces \
   FormatArguments FormatByReference FormatByInterface FormatInField FormatInLambda; do CHECKS+=("$main $main $FIX/build/java21"); done
 # Files next to the classes, in a directory and in a jar.
 javac --release 17 -d "$FIX/build/resources" "$FIX/src/Resources.java"

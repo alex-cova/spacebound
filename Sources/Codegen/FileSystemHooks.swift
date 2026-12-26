@@ -31,8 +31,6 @@ func fileSystemFunction(owner: String, name: String, descriptor: String) -> Stri
         case "clonefile0", "setattrlist0", "fsetattrlist0": return "spacebound_nio_\(name.dropLast())"
         default: return nil
         }
-    case "sun/nio/fs/NativeBuffers":
-        return name == "releaseNativeBuffer" ? "spacebound_native_buffer_free" : nil
     case "sun/nio/fs/UnixFileSystem": return name == "bufferedCopy0" ? "spacebound_nio_buffered_copy" : nil
     case "java/io/UnixFileSystem": return unixFileSystemFunction(name)
     case "sun/nio/ch/UnixFileDispatcherImpl":
@@ -43,6 +41,14 @@ func fileSystemFunction(owner: String, name: String, descriptor: String) -> Stri
             "truncate0": "spacebound_channel_truncate", "size0": "spacebound_channel_size",
             "lock0": "spacebound_channel_lock", "release0": "spacebound_channel_release",
             "closeIntFD": "spacebound_channel_close",
+            "readv0": "spacebound_channels_readv", "writev0": "spacebound_channels_writev",
+            "allocationGranularity0": "spacebound_page_size_long", "map0": "spacebound_map_file",
+            "unmap0": "spacebound_unmap_file",
+        ][name]
+    case "java/nio/MappedMemoryUtils":
+        return [
+            "isLoaded0": "spacebound_map_is_loaded", "load0": "spacebound_map_load", "unload0": "spacebound_map_unload",
+            "force0": "spacebound_map_force",
         ][name]
     // On macOS, with F_FULLFSYNC.
     case "sun/nio/ch/FileDispatcherImpl": return name == "force0" ? "spacebound_channel_force" : nil
@@ -58,16 +64,7 @@ func fileSystemFunction(owner: String, name: String, descriptor: String) -> Stri
     // Corretto's own addition: it fills memory in steps.
     case "java/nio/Bits" where name == "setMemory": return "spacebound_bits_set_memory"
     case "sun/nio/ch/Util", "java/nio/Bits": return name == "pageSize" ? "spacebound_page_size" : nil
-    case "java/lang/ref/Cleaner": return name == "register" ? "spacebound_cleaner_register" : nil
-    case "java/lang/ref/Cleaner$Cleanable": return name == "clean" ? "spacebound_cleaner_clean" : nil
-    case "java/security/SecureRandom":
-        switch (name, descriptor) {
-        case ("<init>", "()V"): return "spacebound_secure_random_init"
-        case ("nextLong", "()J"): return "spacebound_secure_random_long"
-        case ("nextInt", "()I"): return "spacebound_secure_random_int"
-        case ("nextBytes", "([B)V"): return "spacebound_secure_random_bytes"
-        default: return nil
-        }
+    case "java/security/SecureRandom": return name == "fill" ? "spacebound_secure_random_fill" : nil
     case "jdk/internal/util/StaticProperty":
         return ["userDir", "userHome", "userName", "javaIoTmpDir", "jnuEncoding"].contains(name)
             ? "spacebound_static_property" : nil
@@ -181,7 +178,6 @@ let fileKey = "sun/nio/ch/FileKey"
 /// `IOUtil` asks for the memory of a buffer this way. The object is null, and
 /// its methods are hooks; see `ignoresReceiver`.
 /// Reads `Files.lines`.
-let linesSpliterator = "java/nio/file/FileChannelLinesSpliterator"
 
 let javaNioAccess = "jdk/internal/access/JavaNioAccess"
 
@@ -198,19 +194,12 @@ func fileSystemAnswer(owner: String, name: String) -> Int? {
     // another class.
     case ("jdk/internal/misc/VM", "isModuleSystemInited"): return 0
     case ("java/nio/file/FileSystems$DefaultFileSystemHolder", "defaultFileSystem"): return 0
-    // Each buffer is freed after use instead of kept for the thread.
-    case ("sun/nio/fs/NativeBuffers", "getNativeBufferFromCache"): return 0
-    case ("jdk/internal/ref/CleanerFactory", "cleaner"): return 0
     // See `callerFunction`.
     case ("sun/net/www/MimeTable", "loadTable"): return 0
     // See `callerFunction`.
     case ("sun/security/action/GetPropertyAction", "privilegedGetProperties"): return 0
-    // Buffers outside the heap for one read or write are not kept either.
-    case ("sun/nio/ch/Util", "isBufferTooLarge"): return 1
     case ("jdk/internal/misc/VM", "isDirectMemoryPageAligned"): return 0
     case ("java/nio/Bits", "unaligned"): return 1
-    case ("sun/nio/ch/NativeThread", "current"), ("sun/nio/ch/NativeThread", "current0"): return 0
-    case ("jdk/internal/access/SharedSecrets", "getJavaNioAccess"): return 0
     // The most buffers and bytes that one call can write.
     case ("sun/nio/ch/IOUtil", "iovMax"): return 1024
     case ("sun/nio/ch/IOUtil", "writevMax"): return Int(Int32.max)
@@ -233,22 +222,20 @@ func isUnimplementedFileSystemClass(caller: String, name: String) -> Bool {
     if caller == "jdk/internal/ref/Cleaner" {
         return name == "java/security/AccessController" || name == "jdk/internal/ref/Cleaner$1"
     }
-    guard
-        caller.hasPrefix("java/nio/file/") || caller.hasPrefix("sun/nio/fs/") || caller.hasPrefix("java/nio/channels/")
-            || caller.hasPrefix("sun/nio/ch/")
-    else { return false }
+    let isChannel = caller.hasPrefix("java/nio/channels/") || caller.hasPrefix("sun/nio/ch/")
+    guard isChannel || caller.hasPrefix("java/nio/file/") || caller.hasPrefix("sun/nio/fs/") else { return false }
+    // Channels find their provider as a service.
+    if isChannel, ["java/util/ServiceLoader", "java/security/AccessController"].contains(name) { return false }
     return [
         "java/lang/SecurityManager", "java/lang/RuntimePermission", "java/security/AccessController",
-        "java/util/ServiceLoader", "java/io/FilePermission", "sun/nio/ch/SocketInputStream",
-        "sun/nio/ch/SocketOutputStream", "sun/nio/ch/SocketChannelImpl", "java/nio/channels/SelectableChannel",
-        "sun/nio/ch/AsynchronousFileChannelImpl", "sun/nio/ch/IOVecWrapper",
-        "jdk/internal/misc/TerminatingThreadLocal", "sun/nio/fs/LinuxFileStore", "sun/nio/fs/BsdFileStore",
+        "java/util/ServiceLoader", "java/io/FilePermission",
+        "sun/nio/fs/LinuxFileStore", "sun/nio/fs/BsdFileStore",
         "sun/nio/fs/LinuxWatchService", "sun/nio/fs/PollingWatchService", "sun/nio/fs/LinuxDosFileAttributeView",
         "sun/nio/fs/LinuxUserDefinedFileAttributeView", "sun/nio/fs/BsdUserDefinedFileAttributeView",
         "sun/nio/fs/MimeTypesFileTypeDetector", "sun/nio/fs/UTIFileTypeDetector",
         "sun/nio/fs/UnixSecureDirectoryStream", "sun/nio/fs/MacOSXNativeDispatcher",
         // Privileged actions. `AccessController` is on this list, so nothing runs them.
-        "sun/nio/ch/Util$3", "sun/nio/ch/Util$4", "java/nio/file/spi/FileSystemProvider$1",
+        "java/nio/file/spi/FileSystemProvider$1",
     ].contains(name)
 }
 
@@ -262,11 +249,9 @@ func isUnimplementedFileSystemCall(owner: String, name: String) -> Bool {
             "fgetxattr0", "fsetxattr0", "fremovexattr0", "flistxattr",
         ].contains(name)
     case "sun/nio/ch/UnixFileDispatcherImpl":
-        return ["readv0", "writev0", "allocationGranularity0", "map0", "unmap0", "setDirect0"].contains(name)
+        return name == "setDirect0"
     // A copy on another thread, for `ExtendedCopyOption.INTERRUPTIBLE`.
     case "sun/nio/fs/Cancellable": return name == "runInterruptibly"
-    // Only to split `Files.lines` between threads.
-    case linesSpliterator: return name == "getMappedByteBuffer"
     case "sun/nio/fs/LinuxNativeDispatcher": return !["posix_fadvise", "directCopy0"].contains(name)
     case bsdNatives: return ["getfsstat", "fsstatEntry", "endfsstat", "getmntonname0"].contains(name)
     default: return false

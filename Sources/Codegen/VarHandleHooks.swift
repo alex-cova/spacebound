@@ -64,13 +64,17 @@ private let varHandleFences: Set<String> = [
 private let varHandleBehaviors: Set<String> = ["withInvokeBehavior", "withInvokeExactBehavior"]
 
 /// `VarHandle` and the ways to make one that need no method handles.
-/// Anything else in `java.lang.invoke` fails the build.
-func isVarHandleHook(owner: String, name: String, isStatic: Bool) -> Bool {
+/// `isLoaded` says that the program has the class of method handles too, which
+/// makes objects of its own for `lookup`.
+func isVarHandleHook(owner: String, name: String, isStatic: Bool, isLoaded: Bool) -> Bool {
     switch owner {
     case varHandleOwner:
         return isStatic ? varHandleFences.contains(name) : varHandleAccess(name) != nil || varHandleBehaviors.contains(name)
     case "java/lang/invoke/MethodHandles":
-        return isStatic && ["lookup", "privateLookupIn", "arrayElementVarHandle", "byteArrayViewVarHandle"].contains(name)
+        return isStatic && (["arrayElementVarHandle", "byteArrayViewVarHandle"].contains(name)
+            || !isLoaded && ["lookup", "privateLookupIn"].contains(name))
+    case "java/lang/invoke/ConstantBootstraps":
+        return isStatic && ["fieldVarHandle", "staticFieldVarHandle", "arrayVarHandle"].contains(name)
     case "java/lang/invoke/MethodHandles$Lookup":
         return !isStatic && ["findVarHandle", "findStaticVarHandle", "unreflectVarHandle"].contains(name)
     default: return false
@@ -112,6 +116,26 @@ extension MethodEmitter {
             emitNewVarHandle(field.descriptor, shape: 0, byteOffset: field.byteOffset, depth: &depth)
         case "findStaticVarHandle":
             try emitFindVarHandle(isStatic: true, depth: &depth, offset: offset)
+        case "fieldVarHandle", "staticFieldVarHandle":
+            let type = try popRefSlot(depth: &depth)
+            let owner = try popRefSlot(depth: &depth)
+            // `VarHandle.class`
+            _ = try popRefSlot(depth: &depth)
+            let field = try popRefSlot(depth: &depth)
+            _ = try popRefSlot(depth: &depth)
+            declares.insert("declare ptr @spacebound_var_handle_find(ptr, ptr, ptr, i32)")
+            let handle = fresh("%vhb")
+            emit("  \(handle) = call ptr @spacebound_var_handle_find(ptr \(owner), ptr \(field), ptr \(type), i32 \(name == "fieldVarHandle" ? 0 : 1))")
+            pushPtr(handle, depth: &depth)
+            emitPendingCheck(at: offset)
+        case "arrayVarHandle":
+            let array = try popRefSlot(depth: &depth)
+            for _ in 0..<3 { _ = try popRefSlot(depth: &depth) }
+            declares.insert("declare ptr @spacebound_var_handle_of_array(ptr)")
+            let handle = fresh("%vhe")
+            emit("  \(handle) = call ptr @spacebound_var_handle_of_array(ptr \(array))")
+            pushPtr(handle, depth: &depth)
+            emitPendingCheck(at: offset)
         case "unreflectVarHandle":
             let field = try popRefSlot(depth: &depth)
             _ = try popRefSlot(depth: &depth)
@@ -202,6 +226,20 @@ extension MethodEmitter {
         let moved = valueCount == 0 ? types.ret : types.params.last ?? ""
         guard moved != "V" else { throw fail("VarHandle.\(name) needs a result type") }
         let type = MemoryType(moved)
+        let shape = isArray ? varHandleOfArray : places == 0 ? varHandleOfStatic : 0
+        let kind = shape + Int(type.handleKind)
+        let start = depth
+        var done: String?
+        if !isArray {
+            done = try emitConvertingAccess(
+                access, types: types, kind: kind, hasObject: places == 1, depth: start, offset: offset)
+        }
+        defer {
+            if let done {
+                emit("  br label %\(done)")
+                emit("\(done):")
+            }
+        }
         var values: [String] = []
         for _ in 0..<valueCount { values.insert(try popMemoryValue(type, depth: &depth), at: 0) }
         let object: String
@@ -214,10 +252,7 @@ extension MethodEmitter {
         let handle = try popRefSlot(depth: &depth)
         declares.insert("declare i64 @spacebound_var_handle_offset(ptr, i32)")
         let fieldOffset = fresh("%vho")
-        let shape = isArray ? varHandleOfArray : places == 0 ? varHandleOfStatic : 0
-        emit(
-            "  \(fieldOffset) = call i64 @spacebound_var_handle_offset(ptr \(handle), i32 \(shape + Int(type.handleKind)))"
-        )
+        emit("  \(fieldOffset) = call i64 @spacebound_var_handle_offset(ptr \(handle), i32 \(kind))")
         emitPendingCheck(at: offset)
         var address = object
         if !isArray {
@@ -253,6 +288,56 @@ extension MethodEmitter {
         // javac gives a call whose result is unused no result.
         guard types.ret != "V" else { return }
         pushMemoryValue(result, access == .compareAndSet ? MemoryType("Z") : type, depth: &depth)
+    }
+
+    /// The types of the call can differ from that of the field, as in
+    /// `COUNTER.getAndAdd(this, 1)` for a `long`. The runtime converts the
+    /// values then. Leaves the emitter where the types are the same; the
+    /// code there ends with a jump to the label that this returns.
+    private mutating func emitConvertingAccess(
+        _ access: VarHandleAccess, types: (params: [String], ret: String), kind: Int, hasObject: Bool, depth: Int,
+        offset: Int
+    ) throws -> String {
+        let operation: Int
+        switch access {
+        case .get: operation = 0
+        case .set: operation = 1
+        case .compareAndSet: operation = 2
+        case .compareAndExchange: operation = 3
+        case .update(let name): operation = 4 + (["xchg", "add", "and", "or", "xor"].firstIndex(of: name) ?? 0)
+        }
+        func letter(_ type: String) -> Int { type == "V" ? Int(UInt8(ascii: "V")) : Int(MemoryType(type).handleKind) }
+        let bottom = depth - types.params.count - 1
+        let same = fresh("vhsame"), other = fresh("vhother"), done = fresh("vhdone")
+        let handle = fresh("%vhc"), matches = fresh("%vhm"), isSame = fresh("%vhi")
+        declares.insert("declare i32 @spacebound_var_handle_matches(ptr, i32)")
+        declares.insert("declare i64 @spacebound_var_handle_convert(ptr, ptr, i32, i32, i64, i64)")
+        emit("  \(handle) = load ptr, ptr \(slot(bottom))")
+        emit("  \(matches) = call i32 @spacebound_var_handle_matches(ptr \(handle), i32 \(kind))")
+        emit("  \(isSame) = icmp ne i32 \(matches), 0")
+        emit("  br i1 \(isSame), label %\(same), label %\(other)")
+        emit("\(other):")
+        var object = "null"
+        if hasObject {
+            object = fresh("%vhj")
+            emit("  \(object) = load ptr, ptr \(slot(bottom + 1))")
+        }
+        var values = ["0", "0"], letters = operation
+        for (index, type) in types.params.dropFirst(hasObject ? 1 : 0).enumerated() {
+            values[index] = fresh("%vhw")
+            emit("  \(values[index]) = load i64, ptr \(slot(bottom + 1 + (hasObject ? 1 : 0) + index))")
+            letters |= letter(type) << (8 * (index + 1))
+        }
+        letters |= letter(types.ret) << 24
+        let result = fresh("%vhx")
+        emit(
+            "  \(result) = call i64 @spacebound_var_handle_convert(ptr \(handle), ptr \(object), i32 \(kind & ~0xff), i32 \(letters), i64 \(values[0]), i64 \(values[1]))"
+        )
+        if types.ret != "V" { emit("  store i64 \(result), ptr \(slot(bottom))") }
+        emitPendingCheck(at: offset)
+        emit("  br label %\(done)")
+        emit("\(same):")
+        return done
     }
 
     /// What a handle on numbers in a `byte[]` holds.

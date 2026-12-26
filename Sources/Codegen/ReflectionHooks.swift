@@ -18,6 +18,8 @@ func reflectionFunction(owner: String, name: String, descriptor: String) -> Stri
         switch (name, descriptor) {
         case ("isSealed", "()Z"): return "spacebound_class_is_sealed"
         case ("isRecord", "()Z"): return "spacebound_class_is_record"
+        case ("getNestHost", "()Ljava/lang/Class;"): return "spacebound_class_nest_host"
+        case ("isNestmateOf", "(Ljava/lang/Class;)Z"): return "spacebound_class_are_nest_mates"
         case ("getRecordComponents", "()[Ljava/lang/reflect/RecordComponent;"):
             return "spacebound_class_record_components"
         default: return nil

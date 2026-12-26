@@ -1,6 +1,7 @@
 package java.lang;
 
 import java.io.File;
+import jdk.internal.misc.Signal;
 
 /** Methods of <code>Runtime</code> that the runtime does not have. See the README of these sources. */
 final class RuntimeMethods {
@@ -19,6 +20,41 @@ final class RuntimeMethods {
             version = known = Runtime.Version.parse(text.toString());
         }
         return known;
+    }
+
+    /** Has the signals that end a process end the program, after its hooks. */
+    private static final class Terminator {
+        static {
+            for (String name : new String[] {"HUP", "INT", "TERM"}) {
+                Signal.handle(new Signal(name), signal -> System.exit(signal.getNumber() + 128));
+            }
+        }
+
+        static void start() {}
+    }
+
+    private static native void addHook(Thread hook);
+
+    static void addShutdownHook(Runtime runtime, Thread hook) {
+        addHook(hook);
+        Terminator.start();
+    }
+
+    private static native long heapSize();
+
+    private static native long heapUsed();
+
+    static long totalMemory(Runtime runtime) {
+        return heapSize();
+    }
+
+    static long freeMemory(Runtime runtime) {
+        return heapSize() - heapUsed();
+    }
+
+    /** Only the system limits the heap. */
+    static long maxMemory(Runtime runtime) {
+        return Long.MAX_VALUE;
     }
 
     static void load(Runtime runtime, String path) {

@@ -1,3 +1,4 @@
+import java.beans.IndexedPropertyDescriptor;
 import java.beans.IntrospectionException;
 import java.beans.PropertyDescriptor;
 import java.lang.reflect.Method;
@@ -7,6 +8,10 @@ public class BeanProperties {
     public static class Person {
         private String name = "none";
         private int age;
+
+        public String getChild(int index) {
+            return "child " + index;
+        }
 
         public String getName() { return name; }
         public void setName(String name) { this.name = name; }
@@ -62,6 +67,11 @@ public class BeanProperties {
         name.setValue("order", 1);
         System.out.println(name.getShortDescription() + " " + name.getValue("order") + " " + name.getValue("none"));
         System.out.println(name.equals(new PropertyDescriptor("name", getName, setName)) + " " + name.equals(age));
+
+        IndexedPropertyDescriptor child = new IndexedPropertyDescriptor(
+            "child", null, null, Person.class.getMethod("getChild", int.class), null);
+        System.out.println(child.getIndexedPropertyType() + " " + child.getPropertyType()
+            + " " + child.getIndexedReadMethod().invoke(person, 2));
 
         try {
             new PropertyDescriptor("name", getName, setAge);

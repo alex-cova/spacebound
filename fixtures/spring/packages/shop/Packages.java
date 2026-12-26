@@ -19,6 +19,15 @@ public class Packages {
         AnnotatedElement element = owner;
         System.out.println(owner.getName() + ", " + owner + ", " + owner.isAnnotationPresent(Checked.class) + " "
             + element.getAnnotations().length + " " + (owner.hashCode() == owner.getName().hashCode()));
+        System.out.println(owner.getSpecificationTitle() + "|" + owner.getSpecificationVersion() + "|" + owner.getSpecificationVendor()
+            + "|" + owner.getImplementationTitle() + "|" + owner.getImplementationVersion() + "|" + owner.getImplementationVendor());
+        for (String version : new String[] {"2.1", "2.10.1", ""}) {
+            try {
+                System.out.println(version + " " + owner.isCompatibleWith(version));
+            } catch (NumberFormatException e) {
+                System.out.println(e.getMessage());
+            }
+        }
         for (Annotation annotation : owner.getAnnotations()) {
             System.out.println(annotation.annotationType().getName() + " " + owner.getAnnotation(Checked.class).value());
         }

@@ -55,12 +55,8 @@ enum BeanHook {
 
 func beanHook(owner: String, name: String) -> BeanHook? {
     switch (owner, name) {
-    // A call from the subclass names the subclass.
-    case ("java/beans/FeatureDescriptor", "getReturnType"), ("java/beans/PropertyDescriptor", "getReturnType"):
-        return .returnType
-    case ("java/beans/FeatureDescriptor", "getParameterTypes"),
-        ("java/beans/PropertyDescriptor", "getParameterTypes"):
-        return .parameterTypes
+    case ("java/beans/FeatureDescriptor", "getReturnType"): return .returnType
+    case ("java/beans/FeatureDescriptor", "getParameterTypes"): return .parameterTypes
     case ("java/beans/Introspector", "findMethod"): return .findMethod
     case ("sun/reflect/misc/ReflectUtil", "isPackageAccessible"): return .packageAccessible
     default: return nil
@@ -78,7 +74,6 @@ func isDefaultedInitializer(owner: String, name: String) -> Bool {
     name == "<clinit>"
         && [
             "java/util/Arrays$LegacyMergeSort", referenceOwner, "java/beans/Introspector",
-            "sun/nio/fs/NativeBuffers", "sun/nio/ch/Util",
             "jdk/internal/misc/ExtendedMapMode", "java/math/BigInteger$RecursiveOp",
         ].contains(owner)
 }
@@ -100,7 +95,9 @@ func drainsClearedReferences(owner: String, name: String) -> Bool {
 /// True for JDK methods that have a body in the class file but run as a
 /// runtime hook, so nothing their body names is needed.
 public func isHookedJDKBody(owner: String, name: String, descriptor: String) -> Bool {
-    isComparableClassFor(owner: owner, name: name, descriptor: descriptor)
+    // A program that has the class runs all of it.
+    if owner == localeOwner { return isReplacedMethod(owner: owner, name: name) }
+    return isComparableClassFor(owner: owner, name: name, descriptor: descriptor)
         || isThrowableBody(owner: owner, name: name, descriptor: descriptor)
         || owner == "java/lang/Throwable" && name == "printStackTrace"
         || beanHook(owner: owner, name: name) != nil
@@ -111,7 +108,6 @@ public func isHookedJDKBody(owner: String, name: String, descriptor: String) -> 
             && isUnimplementedFormat(name: name, descriptor: descriptor)
         || isUnimplementedTimeCall(owner: owner, name: name) || isReplacedMethod(owner: owner, name: name)
         || isUnimplementedNetworkCall(owner: owner, name: name)
-        || owner == linesSpliterator && isUnimplementedFileSystemCall(owner: owner, name: name)
         || isNameOnlyClass(owner) || isModuleProviderCall(owner: owner, name: name)
         || isWorkerWithPermissions(owner: owner, name: name)
         || owner == classLoader && isUnimplementedLoaderCall(caller: "", owner: owner, name: name)
@@ -259,7 +255,7 @@ public func isIntrinsic(
 ) -> Bool {
     // The runtime has a small version of these, for builds without the classes.
     if isLoaded,
-        isRuntimeSocket(owner) || owner == printStreamClass || owner == loggingLevelOwner
+        isRuntimeSocket(owner) || owner == printStreamClass || owner == loggingLevelOwner || owner == localeOwner
             || owner == unsafeOwner && name == "getUnsafe" || owner == "org/apache/commons/logging/Log" || owner == "org/apache/commons/logging/LogFactory"
     { return false }
     // println family on System.out.
@@ -586,8 +582,7 @@ public func isIntrinsic(
         if owner == "java/lang/AssertionError", descriptor == "(J)V" { return true }
         if owner == "java/lang/AssertionError", descriptor == "(I)V" { return true }
         if owner == "java/lang/AssertionError", descriptor == "(Ljava/lang/Object;)V" { return true }
-        // HotSpot's message for the int constructor.
-        if owner == "java/lang/ArrayIndexOutOfBoundsException", descriptor == "(I)V" { return true }
+        if isIndexConstructor(owner: owner, descriptor: descriptor) { return true }
     }
     if !isStatic, isInheritedRuntimeMethod(owner: owner, name: name, descriptor: descriptor) { return true }
     // Object defaults (filled into vtables; overrides compile normally).
@@ -686,11 +681,9 @@ public func isIntrinsic(
         // naming the method instead of miscompiling.
         if !isStatic {
             switch (name, descriptor) {
-            case ("getProtectionDomain", "()Ljava/security/ProtectionDomain;"),
-                ("setSigners", "([Ljava/lang/Object;)V"),
+            case ("setSigners", "([Ljava/lang/Object;)V"),
                 ("newInstance", "()Ljava/lang/Object;"),
-                ("getGenericSuperclass", "()Ljava/lang/reflect/Type;"),
-                ("toGenericString", "()Ljava/lang/String;"):
+                ("getGenericSuperclass", "()Ljava/lang/reflect/Type;"):
                 return true
             default:
                 break
@@ -712,7 +705,8 @@ public func isIntrinsic(
         descriptor == "()Z" {
         return true
     }
-    if isVarHandleHook(owner: owner, name: name, isStatic: isStatic) { return true }
+    if isMethodHandleCall(owner: owner, name: name) { return true }
+    if isVarHandleHook(owner: owner, name: name, isStatic: isStatic, isLoaded: isLoaded) { return true }
     if !isStatic, unsafeOperation(owner: owner, name: name, descriptor: descriptor) != nil {
         return true
     }
@@ -1929,4 +1923,15 @@ public func vtableDefault(name: String, descriptor: String) -> String? {
     return nil
 }
 
-
+/// A constructor that makes its message of an index.
+func isIndexConstructor(owner: String, descriptor: String) -> Bool {
+    switch descriptor {
+    case "(I)V":
+        return [
+            "java/lang/IndexOutOfBoundsException", "java/lang/ArrayIndexOutOfBoundsException",
+            "java/lang/StringIndexOutOfBoundsException",
+        ].contains(owner)
+    case "(J)V": return owner == "java/lang/IndexOutOfBoundsException"
+    default: return false
+    }
+}

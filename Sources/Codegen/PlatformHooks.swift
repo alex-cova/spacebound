@@ -9,8 +9,6 @@ func runtimeFunction(owner: String, name: String, descriptor: String, isStatic: 
     switch (owner, name, descriptor, isStatic) {
     case ("java/net/URI", "quote", "(Ljava/lang/String;JJ)Ljava/lang/String;", true):
         return "spacebound_uri_quote"
-    case ("java/net/URI", "encode", "(Ljava/lang/String;)Ljava/lang/String;", true):
-        return "spacebound_uri_encode"
     case ("java/net/URI", "decode", "(Ljava/lang/String;Z)Ljava/lang/String;", true):
         return "spacebound_uri_decode"
     case ("java/lang/Character", "isISOControl", "(C)Z", true),
@@ -31,8 +29,6 @@ func runtimeFunction(owner: String, name: String, descriptor: String, isStatic: 
     case ("jdk/internal/util/ArraysSupport", "vectorizedHashCode", _, true): return "spacebound_vectorized_hash"
     case ("jdk/internal/util/ArraysSupport", "utf16hashCode", _, true): return "spacebound_utf16_hash"
     case ("java/lang/Thread", "holdsLock", "(Ljava/lang/Object;)Z", true): return "spacebound_thread_holds_lock"
-    // It never maps the file; see `isUnimplementedFileSystemCall`.
-    case (linesSpliterator, "unmap", "()V", _): return "spacebound_lines_unmap"
     case ("java/lang/ExceptionInInitializerError", "getException", "()Ljava/lang/Throwable;", false):
         return "spacebound_initializer_error_cause"
     case ("java/lang/Object", "clone", "()Ljava/lang/Object;", false): return "spacebound_object_clone"
@@ -116,16 +112,12 @@ func isPropertiesDate(caller: String, name: String) -> Bool {
     caller == "java/util/Properties" && name == "java/util/Date"
 }
 
-/// Registers the JDK's own way into package-private parts of `URI` and
-/// `URL`, which nothing outside the JDK can ask for.
+/// Registers the JDK's own way into package-private parts of a class whose
+/// methods are hooks or have no use here.
 func isAccessRegistration(owner: String, name: String) -> Bool {
     owner == "jdk/internal/access/SharedSecrets"
-        && ["setJavaNetUriAccess", "setJavaNetURLAccess", "setJavaNioAccess",
-            "setJavaIOFileDescriptorAccess", "setJavaIOCPrintWriterAccess", "setJavaUtilConcurrentFJPAccess",
-            "setJavaNetInetAddressAccess", "setJavaNetHttpCookieAccess", "setJavaSecuritySpecAccess",
-            "setJavaIOCPrintStreamAccess", "setJavaIOPrintStreamAccess",
-            "setJavaUtilResourceBundleAccess"]
-            .contains(name)
+        && ["setJavaIOFileDescriptorAccess", "setJavaIOCPrintWriterAccess",
+            "setJavaIOCPrintStreamAccess", "setJavaIOPrintStreamAccess"].contains(name)
 }
 
 /// Static questions with one answer in a native image.
@@ -143,8 +135,6 @@ func fixedAnswer(owner: String, name: String) -> Int? {
     // Readers and writers then lock on an object's monitor.
     case ("jdk/internal/misc/InternalLock", "newLockOrNull"): return 0
     case ("java/lang/ThreadLocal", "traceVirtualThreadLocals"): return 0
-    // Memory outside the heap has no limit of its own.
-    case ("jdk/internal/misc/VM", "maxDirectMemory"): return .max
     case ("java/util/spi/LocaleServiceProvider", "checkPermission"): return 0
     // Every target has atomic instructions for eight bytes.
     case ("java/util/concurrent/atomic/AtomicLong", "VMSupportsCS8"): return 1
@@ -179,6 +169,11 @@ func isUnimplementedCall(caller: String, owner: String, name: String, descriptor
     switch (owner, name) {
     case ("java/net/URL", "checkSpecifyHandler"): return true
     case ("java/util/Tripwire", "trip"): return true
+    // What another thread does and waits for.
+    case ("sun/management/ThreadImpl", "getThreadInfo1"), ("sun/management/ThreadImpl", "dumpThreads0"): return true
+    // For memory that keeps its contents without power, which is never enabled.
+    case ("jdk/internal/misc/Unsafe", "writeback0"), ("jdk/internal/misc/Unsafe", "writebackPreSync0"),
+        ("jdk/internal/misc/Unsafe", "writebackPostSync0"): return true
     case ("java/lang/reflect/Executable", "toGenericString"): return true
     case (_, "getAnnotatedParameterTypes") where owner.hasPrefix("java/lang/reflect/"): return true
     // Every proxy has the same class.
@@ -218,8 +213,6 @@ public func hasRuntimeBody(_ method: MethodRef) -> Bool {
 
 /// Whether code of `caller` that uses the class `name` ends the program there.
 public func isUnimplementedClass(caller: String, name: String) -> Bool {
-    // Buffers that need cleanup when a thread ends.
-    if caller == "java/lang/ThreadLocal", name == "jdk/internal/misc/TerminatingThreadLocal" { return true }
     // Seeds from the system, for a property that `fixedAnswer` says is not set.
     if caller == "jdk/internal/util/random/RandomSupport", name == "java/security/SecureRandom" { return true }
     if isUnimplementedFileSystemClass(caller: caller, name: name)

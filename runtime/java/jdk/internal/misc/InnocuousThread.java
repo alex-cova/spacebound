@@ -53,6 +53,8 @@ public final class InnocuousThread extends Thread {
         return thread;
     }
 
+    public native void eraseThreadLocals();
+
     private static String newName() {
         return "InnocuousThread-" + NUMBER.getAndIncrement();
     }

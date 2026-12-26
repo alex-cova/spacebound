@@ -1,6 +1,9 @@
 package java.lang;
 
 import java.io.Console;
+import java.io.IOException;
+import java.nio.channels.Channel;
+import java.nio.channels.spi.SelectorProvider;
 import java.util.Objects;
 import java.util.ResourceBundle;
 import jdk.internal.access.SharedSecrets;
@@ -23,6 +26,10 @@ final class SystemMethods {
         Objects.requireNonNull(name);
         return new LocalizedLoggerWrapper<>(
                 LazyLoggers.getLogger(name, Reflection.getCallerClass().getModule()), bundle);
+    }
+
+    static Channel inheritedChannel() throws IOException {
+        return SelectorProvider.provider().inheritedChannel();
     }
 
     static Console console() {

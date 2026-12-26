@@ -335,6 +335,7 @@ void *spacebound_get_suppressed(void *exc);
 void spacebound_report(void);
 // Runs the shutdown hooks. The program ends after this.
 void spacebound_shutdown(void);
+void spacebound_main_ended(void);
 // The names of the files in the inputs that are not classes.
 
 // A file of the inputs that the image holds. `root` is the input. The size is
@@ -576,7 +577,7 @@ void *spacebound_string_join(void *prefix, void *suffix, void *delim, void *elts
 // Shallow copy of a Spacebound array (header, length, and payload).
 void *spacebound_array_clone(void *array);
 // ArrayIndexOutOfBoundsException(int): "Array index out of range: N".
-void spacebound_aioobe_init_index(void *exc, int index);
+void spacebound_index_exception_init(void *exc, long long index);
 // Implicit array bounds failure: "Index i out of bounds for length n".
 void spacebound_throw_aioobe(int index, int length);
 // Appendable.append for a StringBuilder receiver. A null CharSequence appends
@@ -635,7 +636,6 @@ void *spacebound_boolean_tostring(int v);
 void spacebound_system_gc(void);
 void spacebound_thread_sleep(long long millis);
 void *spacebound_uri_quote(void *text, long long low, long long high);
-void *spacebound_uri_encode(void *text);
 int spacebound_is_system_loader(void *loader);
 void *spacebound_url_decode(void *text);
 int spacebound_url_protocol(void *protocol, int handlers);

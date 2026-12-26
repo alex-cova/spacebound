@@ -28,6 +28,8 @@ func threadFunction(name: String, descriptor: String) -> String? {
         return "spacebound_thread_init_group_stack"
     case ("<init>", "(Ljava/lang/ThreadGroup;Ljava/lang/Runnable;Ljava/lang/String;JZ)V"):
         return "spacebound_thread_init_group"
+    case ("<init>", "(Ljava/lang/ThreadGroup;Ljava/lang/String;ILjava/lang/Runnable;JLjava/security/AccessControlContext;)V"):
+        return "spacebound_thread_init_builder"
     case ("run", "()V"): return "spacebound_thread_run"
     case ("start", "()V"): return "spacebound_thread_start"
     case ("join", "(J)V"): return "spacebound_thread_join_millis"

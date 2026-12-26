@@ -15,7 +15,7 @@ extension MethodEmitter {
                 in: added.className, name: name, descriptor: added.descriptor, kind: .static)
         else { return false }
         let parsed = try parseMethodDescriptor(added.descriptor)
-        if !isStatic, owner != javaLangAccess {
+        if !isStatic, !ignoresReceiver(owner: owner) {
             let receiver = fresh("%recv")
             emit("  \(receiver) = load i64, ptr \(slot(depth - parsed.parameters.count))")
             _ = try emitNullCheck(receiver, offset: insn.offset, message: invokeNullMessage(at: insn.offset))

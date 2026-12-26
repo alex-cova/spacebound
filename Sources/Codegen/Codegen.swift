@@ -572,10 +572,10 @@ func betaSubsetClassRejection(
 ) -> String? {
     // javac lowers `assert` to `$assertionsDisabled` plus `AssertionError`.
     // The disabled-status hook alone stays available: AssertHook matched the JVM.
-    // `-ea` cannot be honored, so a class that contains assert statements is rejected.
-    // Admitted OpenJDK classes are the exception: the JDK itself runs them with
-    // assertions disabled by default, the driver guarantees their `<clinit>`
-    // runs so `$assertionsDisabled` is true, and `-ea` is never honored here.
+    // `-ea` cannot be honored, so a class that contains assert statements is
+    // rejected, unless the driver takes them as disabled, as the JVM does
+    // without `-ea`. It guarantees that their `<clinit>` runs, so that
+    // `$assertionsDisabled` is true.
     if classUsesAssertStatements(classFile), !assertionsAsDisabled.contains(classFile.thisClass) {
         return "assertions are outside the Beta subset"
     }
@@ -875,7 +875,6 @@ struct ModuleGen {
         emit("declare ptr @spacebound_throw_obj(ptr)")
         emit("declare void @spacebound_throw_builtin(ptr, ptr)")
         emit("declare void @spacebound_throw_missing_class(ptr)")
-        emit("declare ptr @spacebound_next_cleared_reference()")
         emit("declare void @spacebound_throw_aioobe(i32, i32)")
         emit("declare ptr @spacebound_new_builtin_exception(ptr)")
         emit("declare void @spacebound_exception_init_msg(ptr, ptr)")
@@ -1210,7 +1209,7 @@ struct ModuleGen {
         emit("declare void @spacebound_reject_utf16()")
         emit("declare ptr @spacebound_string_join(ptr, ptr, ptr, ptr, i32)")
         emit("declare ptr @spacebound_array_clone(ptr)")
-        emit("declare void @spacebound_aioobe_init_index(ptr, i32)")
+        emit("declare void @spacebound_index_exception_init(ptr, i64)")
         emit("declare void @spacebound_sb_append_charsequence(ptr, ptr)")
         emit("declare void @spacebound_sb_append_appendable_char(ptr, i32)")
         emit("declare ptr @spacebound_line_separator()")
@@ -1250,6 +1249,7 @@ struct ModuleGen {
         emit("declare void @spacebound_register_class_signature(ptr, ptr)")
         emit("declare void @spacebound_register_nesting(ptr, ptr, i32, ptr, ptr)")
         emit("declare void @spacebound_register_member_classes(ptr, ptr)")
+        emit("declare void @spacebound_register_permitted_classes(ptr, ptr)")
         emit("declare ptr @spacebound_bean_return_type(ptr, ptr)")
         emit("declare ptr @spacebound_bean_parameter_types(ptr, ptr)")
         emit("declare ptr @spacebound_comparable_class_for(ptr)")
@@ -1458,7 +1458,6 @@ struct ModuleGen {
         emit("declare ptr @spacebound_atomic_boolean_new()")
         emit("declare ptr @spacebound_atomic_long_new()")
         emit("declare ptr @spacebound_atomic_ref_new()")
-        emit("declare ptr @spacebound_secure_random_new()")
         emit("declare ptr @spacebound_locale_new()")
         emit("declare ptr @spacebound_string_buffer_new()")
         emit("declare ptr @spacebound_server_socket_new()")
@@ -1637,6 +1636,9 @@ struct ModuleGen {
         emit("declare void @spacebound_gc_register_statics(ptr, i32)")
         if classFile.thisClass == classLoader {
             emit("declare void @spacebound_adopt_loaders(ptr, i64, i64, i64, i64, i32)")
+        }
+        if classFile.thisClass == localeOwner {
+            emit("declare void @spacebound_adopt_locale(ptr, i64, i64, i64, i64)")
         }
         if classFile.thisClass == patternErrorConstructor.className {
             emit("declare void @spacebound_adopt_pattern_error(ptr, ptr, i64)")
@@ -2087,6 +2089,11 @@ struct ModuleGen {
             emit(
                 "  call void @spacebound_register_nesting(ptr @\(meta), \(text(enclosing)), i32 \(nesting.kind.rawValue), \(text(nesting.method?.name)), \(text(nesting.method?.descriptor)))")
         }
+        let permitted = classFile.permittedSubclasses
+        if !permitted.isEmpty {
+            let (label, length) = stringConstant(permitted.map { "\($0);" }.joined(), prefix: ".permitted")
+            emit("  call void @spacebound_register_permitted_classes(ptr @\(meta), ptr \(constPtr(label, length)))")
+        }
         let members = classFile.memberClasses
         if !members.isEmpty {
             let (label, length) = stringConstant(members.map { "\($0);" }.joined(), prefix: ".members")
@@ -2125,6 +2132,7 @@ struct ModuleGen {
             )
         }
         emitLoaderAdoption(meta: meta)
+        emitLocaleAdoption(meta: meta)
         emitAddressAdoption(meta: meta)
         emitPatternErrorAdoption(meta: meta)
         emitJDKDataFiles()
@@ -4929,6 +4937,25 @@ struct MethodEmitter {
 
     // MARK: - calls
 
+    /// The class whose name says whether the runtime has a method. A call can
+    /// name a subclass of the class that declares it.
+    func hookOwner(of opcode: Opcode, owner: String, name: String, descriptor: String) -> String {
+        let isStatic = opcode == .invokestatic
+        let isSpecial = opcode == .invokespecial
+        if isStatic || isSpecial, name != "<init>",
+            case .found(let declaring, _) = context.hierarchy.method(
+                in: owner, name: name, descriptor: descriptor, kind: isStatic ? .static : .special),
+            declaring != owner,
+            isIntrinsic(
+                owner: declaring, name: name, descriptor: descriptor, isStatic: isStatic,
+                isLoaded: hasJDKVersion(declaring))
+        {
+            return declaring
+        }
+        return isStatic ? owner : runtimeOwner(
+            owner: owner, name: name, descriptor: descriptor, isSpecial: isSpecial, hierarchy: context.hierarchy)
+    }
+
     mutating func emitInvoke(insn: Instruction, frame: inout Frame, depth: inout Int) throws {
         func fail(_ message: String) -> UnsupportedDiagnostic {
             UnsupportedDiagnostic(context: methodContext, offset: insn.offset, message: message)
@@ -4964,9 +4991,7 @@ struct MethodEmitter {
         }
         if context.recordsCoverage {
             // A call that the runtime answers has no compiled method to report it.
-            let target = isStatic ? loaderOwner(owner: owner, name: name) : runtimeOwner(
-                owner: owner, name: name, descriptor: descriptor, isSpecial: insn.opcode == .invokespecial,
-                hierarchy: context.hierarchy)
+            let target = hookOwner(of: insn.opcode, owner: owner, name: name, descriptor: descriptor)
             if isIntrinsic(
                 owner: target, name: name, descriptor: descriptor, isStatic: isStatic, isLoaded: hasJDKVersion(target))
             {
@@ -4996,9 +5021,7 @@ struct MethodEmitter {
                 kind: insn.opcode == .invokespecial ? .special : .virtual)
         }
         // Intrinsics first (JDK methods with runtime implementations).
-        let hookOwner = isStatic ? loaderOwner(owner: owner, name: name) : runtimeOwner(
-            owner: owner, name: name, descriptor: descriptor, isSpecial: insn.opcode == .invokespecial,
-            hierarchy: context.hierarchy)
+        let hookOwner = self.hookOwner(of: insn.opcode, owner: owner, name: name, descriptor: descriptor)
         if insn.opcode == .invokevirtual, hookOwner == threadOwner,
             isOverriddenThreadMethod(name: name, descriptor: descriptor, hierarchy: context.hierarchy)
         {
@@ -5053,7 +5076,13 @@ struct MethodEmitter {
             try emitURLHandler(depth: &depth, offset: insn.offset)
             return
         }
-        if isVarHandleHook(owner: owner, name: name, isStatic: isStatic) {
+        if isMethodHandleCall(owner: owner, name: name) {
+            try emitMethodHandleCall(
+                name: name, descriptor: descriptor, parsed: parsed, depth: &depth, offset: insn.offset)
+            return
+        }
+        if isVarHandleHook(
+            owner: owner, name: name, isStatic: isStatic, isLoaded: context.hierarchy.isLoaded(owner)) {
             try emitVarHandleHook(
                 name: name, descriptor: descriptor, parsed: parsed, depth: &depth, offset: insn.offset)
             return
@@ -5074,7 +5103,9 @@ struct MethodEmitter {
             try emitMadeObject(made, parsed: parsed, isStatic: isStatic, depth: &depth, offset: insn.offset)
             return
         }
-        if callerFunction(caller: classFile.thisClass, owner: owner, name: name, descriptor: descriptor) != nil {
+        if callerFunction(caller: classFile.thisClass, owner: owner, name: name, descriptor: descriptor) != nil
+            || isGroupSizeQuestion(caller: classFile.thisClass, owner: owner, name: name)
+        {
             try emitPlatformHook(
                 owner: owner, name: name, descriptor: descriptor, parsed: parsed, isStatic: isStatic,
                 depth: &depth, offset: insn.offset)
@@ -5095,7 +5126,7 @@ struct MethodEmitter {
             : owner
         if try emitAddedMethod(insn: insn, owner: addedOwner, name: name, descriptor: descriptor, depth: &depth) { return }
         // Its object is null, which must not look like a mistake of the program.
-        if owner == javaLangAccess, insn.opcode == .invokeinterface {
+        if owner == javaLangAccess || owner == javaLangRefAccess, insn.opcode == .invokeinterface {
             for _ in 0...parsed.parameters.count { _ = try popSlot(depth: &depth) }
             emitUnimplementedJDKTrap("\(owner).\(name)", depth: &depth, offset: insn.offset)
             if parsed.returns == nil { depth -= 1 }
@@ -6443,7 +6474,7 @@ struct MethodEmitter {
         }
         guard context.hierarchy.isLoaded(name) else {
             // The runtime has their methods, and makes the class when asked.
-            if ["java/lang/Module", "java/lang/System", "java/lang/Runtime"].contains(name) {
+            if ["java/lang/Module", "java/lang/System", "java/lang/Runtime", varHandleOwner].contains(name) {
                 let (label, length) = stringConstant(name, prefix: ".rtcls")
                 let found = fresh("%rc")
                 declares.insert("declare ptr @spacebound_runtime_class(ptr)")
@@ -6452,7 +6483,7 @@ struct MethodEmitter {
             }
             // The runtime has the common exceptions. Every module declares the
             // first four.
-            guard isIntrinsicException(name), let meta = builtinUnloadedSuperMeta(name) else { return nil }
+            guard isIntrinsicException(name) || name == "java/lang/Enum", let meta = builtinUnloadedSuperMeta(name) else { return nil }
             if !["Throwable", "Exception", "RuntimeException", "Error"].contains(name.dropFirst("java/lang/".count)) {
                 fieldGlobals[meta] = "@\(meta) = external global %spacebound_class_t"
             }
@@ -6473,8 +6504,7 @@ struct MethodEmitter {
         case "java/util/concurrent/atomic/AtomicLong": return "spacebound_atomic_long_new"
         case "java/util/concurrent/atomic/AtomicReference": return "spacebound_atomic_ref_new"
         case stringBufferClass: return "spacebound_string_buffer_new"
-        case "java/security/SecureRandom": return "spacebound_secure_random_new"
-        case localeOwner: return "spacebound_locale_new"
+        case localeOwner where !context.hierarchy.isLoaded(name): return "spacebound_locale_new"
         case _ where isRuntimeSocket(name) && context.hierarchy.isLoaded(name): return nil
         case "java/net/ServerSocket": return "spacebound_server_socket_new"
         case "java/net/Socket": return "spacebound_socket_new"
@@ -8369,13 +8399,19 @@ struct MethodEmitter {
                 emit("  call void @spacebound_exception_fill_trace(ptr \(recv))")
                 let msg = try emitValueOfObject(arg, offset: insn.offset)
                 emit("  call void @spacebound_exception_init_msg(ptr \(recv), ptr \(msg))")
-            } else if descriptor == "(I)V", owner == "java/lang/ArrayIndexOutOfBoundsException" {
-                let index = try popIntSlot(depth: &depth)
+            } else if isIndexConstructor(owner: owner, descriptor: descriptor) {
+                let index: String
+                if descriptor == "(I)V" {
+                    index = fresh("%ix")
+                    emit("  \(index) = sext i32 \(try popIntSlot(depth: &depth)) to i64")
+                } else {
+                    index = try popLongSlot(depth: &depth)
+                }
                 let rawRecv = try popSlot(depth: &depth)
                 let recv = fresh("%o")
                 emit("  \(recv) = inttoptr i64 \(rawRecv) to ptr")
                 emit("  call void @spacebound_exception_fill_trace(ptr \(recv))")
-                emit("  call void @spacebound_aioobe_init_index(ptr \(recv), i32 \(index))")
+                emit("  call void @spacebound_index_exception_init(ptr \(recv), i64 \(index))")
             } else if owner == invocationTargetException, descriptor == "(Ljava/lang/Throwable;)V" {
                 // Unlike other exceptions, it has no message.
                 let cause = try popRefSlot(depth: &depth)
@@ -8705,27 +8741,6 @@ struct MethodEmitter {
             emit("  call void @spacebound_trap_unimplemented_jdk(ptr \(constPtr(label, length)))")
             emitPendingCheck(at: insn.offset, noreturn: true)
             return
-        }
-        if insn.opcode != .invokestatic, owner == "java/lang/Class" {
-            let trapped: String?
-            switch (name, descriptor) {
-            case ("getProtectionDomain", "()Ljava/security/ProtectionDomain;"),
-                ("toGenericString", "()Ljava/lang/String;"):
-                trapped = "java/lang/Class.\(name)"
-            default:
-                trapped = nil
-            }
-            if let trapped {
-                switch descriptor {
-                case "()Z", "()I", "()Ljava/lang/String;",
-                    "()Ljava/lang/Class;", "()Ljava/security/ProtectionDomain;":
-                    _ = try popReceiverNonNull(depth: &depth, offset: insn.offset)
-                default:
-                    throw fail("internal error: unhandled Class trap \(name)\(descriptor)")
-                }
-                emitUnimplementedJDKTrap(trapped, depth: &depth, offset: insn.offset)
-                return
-            }
         }
         // Modifier bit tests are pure integer ops: no class metadata needed.
         if insn.opcode == .invokestatic, owner == "java/lang/reflect/Modifier",
@@ -12733,7 +12748,7 @@ func builtinClassMetaGlobal(_ name: String, in hierarchy: ClassHierarchy) -> Str
         return "@spacebound_Map_class"
     case "java/util/logging/Level":
         return "@spacebound_LoggingLevel_class"
-    case "java/util/Locale":
+    case "java/util/Locale" where !hierarchy.isLoaded(name):
         return "@spacebound_Locale_class"
     case "java/util/regex/Pattern":
         return "@spacebound_Pattern_class"

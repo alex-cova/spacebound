@@ -4,7 +4,7 @@
 /// of these. A few mistakes in a pointcut do, and end the program.
 func isAspectJWeavingClass(_ name: String) -> Bool {
     name.hasPrefix("java/util/zip/Zip") || name.hasPrefix("org/xml/sax/")
-        || ["java/sql/SQLException", "java/util/ResourceBundle", "java/text/SimpleDateFormat"].contains(name)
+        || ["java/sql/SQLException", "java/text/SimpleDateFormat"].contains(name)
 }
 
 /// Spring makes subclasses at run time, unless it finds them made already. It

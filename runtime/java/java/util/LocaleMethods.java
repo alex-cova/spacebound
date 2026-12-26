@@ -1,54 +1,23 @@
 package java.util;
 
-import sun.util.locale.BaseLocale;
-import sun.util.locale.LocaleExtensions;
-import sun.util.locale.LocaleMatcher;
-
-/** Methods of <code>Locale</code> that the runtime does not have. See the README of these sources. */
+/** Methods of <code>Locale</code> that replace those of the JDK. See the README of these sources. */
 final class LocaleMethods {
-    static BaseLocale getBaseLocale(Locale locale) {
-        return BaseLocale.getInstance(locale.getLanguage(), locale.getScript(), locale.getCountry(), locale.getVariant());
+    /** The JDK reads all properties for the default locale. This reads those that name it. */
+    static Locale initDefault() {
+        return named("");
     }
 
-    static Locale getInstance(String language, String country, String variant) {
-        return new Locale(language, country, variant);
+    static Locale initDefault(Locale.Category category) {
+        return named(category == Locale.Category.DISPLAY ? ".display" : ".format");
     }
 
-    static Locale getInstance(String language, String script, String country, String variant, LocaleExtensions extensions) {
-        if (!script.isEmpty() || extensions != null) {
-            throw new UnsupportedOperationException(
-                    "Spacebound has no locales with a script or extensions: " + language + " " + script);
-        }
-        return new Locale(language, country, variant);
+    private static Locale named(String category) {
+        return Locale.getInstance(property("user.language", category, "en"), property("user.script", category, ""),
+                property("user.country", category, ""), property("user.variant", category, ""), null);
     }
 
-    static Locale getInstance(BaseLocale base, LocaleExtensions extensions) {
-        return getInstance(base.getLanguage(), base.getScript(), base.getRegion(), base.getVariant(), extensions);
-    }
-
-    static List<Locale> filter(
-            List<Locale.LanguageRange> ranges, Collection<Locale> locales, Locale.FilteringMode mode) {
-        return LocaleMatcher.filter(ranges, locales, mode);
-    }
-
-    static List<Locale> filter(List<Locale.LanguageRange> ranges, Collection<Locale> locales) {
-        return filter(ranges, locales, Locale.FilteringMode.AUTOSELECT_FILTERING);
-    }
-
-    static List<String> filterTags(
-            List<Locale.LanguageRange> ranges, Collection<String> tags, Locale.FilteringMode mode) {
-        return LocaleMatcher.filterTags(ranges, tags, mode);
-    }
-
-    static List<String> filterTags(List<Locale.LanguageRange> ranges, Collection<String> tags) {
-        return filterTags(ranges, tags, Locale.FilteringMode.AUTOSELECT_FILTERING);
-    }
-
-    static Locale lookup(List<Locale.LanguageRange> ranges, Collection<Locale> locales) {
-        return LocaleMatcher.lookup(ranges, locales);
-    }
-
-    static String lookupTag(List<Locale.LanguageRange> ranges, Collection<String> tags) {
-        return LocaleMatcher.lookupTag(ranges, tags);
+    private static String property(String name, String category, String missing) {
+        String value = category.isEmpty() ? null : System.getProperty(name + category);
+        return value != null ? value : System.getProperty(name, missing);
     }
 }

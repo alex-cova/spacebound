@@ -10,6 +10,11 @@ final class BootLoaderMethods {
         return VALUES;
     }
 
+    /** The program has one unnamed module. */
+    static Module getUnnamedModule() {
+        return ClassLoader.getSystemClassLoader().getUnnamedModule();
+    }
+
     static Class<?> loadClassOrNull(String name) {
         try {
             return Class.forName(name, false, null);

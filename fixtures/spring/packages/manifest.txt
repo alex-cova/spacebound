@@ -1,0 +1,8 @@
+Implementation-Title: the cart
+Implementation-Version: 1.2
+Implementation-Vendor: a shop
+
+Name: plain/
+Specification-Title: items
+Specification-Version: 2.5
+Implementation-Version: 7

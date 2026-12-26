@@ -4,6 +4,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.Map;
 import java.util.WeakHashMap;
 import java.util.concurrent.ConcurrentHashMap;
+import jdk.internal.vm.ThreadContainer;
 
 /** Methods of <code>JavaLangAccess</code>, whose object is null. See the README of these sources. */
 final class JavaLangAccessMethods {
@@ -70,5 +71,9 @@ final class JavaLangAccessMethods {
 
     static void exit(JavaLangAccess access, int status) {
         System.exit(status);
+    }
+
+    static void start(JavaLangAccess access, Thread thread, ThreadContainer container) {
+        ContainedThreads.start(thread, container);
     }
 }

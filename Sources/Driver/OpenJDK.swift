@@ -117,13 +117,20 @@ public let defaultBuildJDKAdmits: [String] = {
 /// needs native libraries.
 let onDemandJDKModules: [(module: String, packages: [String])] = [
     ("java.logging", ["java/util/logging/", "sun/logging/", "sun/util/logging/", "sun/net/www/protocol/http/logging/"]),
+    ("jdk.localedata", ["sun/text/resources/ext/CollationData"]),
+    ("java.security.jgss", ["org/ietf/jgss/", "sun/security/jgss/", "sun/security/krb5/", "javax/security/auth/kerberos/"]),
+    ("java.instrument", ["java/lang/instrument/"]),
     ("java.naming", ["javax/naming/", "com/sun/naming/", "com/sun/jndi/"]),
     ("java.management", ["java/lang/management/", "javax/management/", "sun/management/", "com/sun/jmx/"]),
     ("java.xml", ["javax/xml/", "org/w3c/dom/", "org/xml/sax/", "com/sun/org/apache/", "com/sun/java_cup/", "jdk/xml/internal/"]),
     ("java.sql", ["java/sql/", "javax/sql/"]),
     ("java.transaction.xa", ["javax/transaction/xa/"]),
-    ("jdk.unsupported", ["sun/misc/Unsafe"]),
-    ("java.desktop", ["java/beans/", "com/sun/beans/", "javax/swing/SwingContainer"]),
+    ("jdk.unsupported", ["sun/misc/Unsafe", "sun/misc/Signal"]),
+    // Beans look for classes that extend `Component`.
+    ("java.desktop", [
+        "java/beans/", "com/sun/beans/", "javax/swing/SwingContainer", "java/awt/Component", "java/awt/MenuContainer",
+        "java/awt/image/ImageObserver",
+    ]),
 ]
 
 /// Classes of `java.base` that a default build leaves out, by the start of
@@ -148,16 +155,24 @@ let withheldJDKPackages: [(prefix: String, reason: String)] = [
 
 /// Those that load all the same.
 private let admittedAnyway: Set<String> = [
+    // Buffers name these types. There are no objects of them.
+    "java/lang/foreign/MemorySegment",
+    "jdk/internal/foreign/MemorySessionImpl",
+    "java/lang/Enum$EnumDesc",
     "java/lang/Runtime$Version",
     "java/lang/Runtime$VersionPattern",
     "java/lang/System$Logger",
     "java/lang/System$Logger$Level",
     "java/lang/System$LoggerFinder",
+    "java/lang/Thread$Builder",
+    "java/lang/Thread$Builder$OfPlatform",
+    "java/lang/Thread$Builder$OfVirtual",
     "java/lang/Thread$State",
     "java/lang/Thread$UncaughtExceptionHandler",
     "java/lang/invoke/SerializedLambda",
     "java/lang/invoke/TypeDescriptor",
     "java/lang/invoke/TypeDescriptor$OfField",
+    "java/util/Locale$Builder",
     "java/util/Locale$FilteringMode",
     "java/util/Locale$LanguageRange",
     "jdk/internal/loader/AbstractClassLoaderValue",
@@ -167,10 +182,20 @@ private let admittedAnyway: Set<String> = [
     "jdk/internal/loader/ClassLoaderValue",
     "jdk/internal/loader/Resource",
     "jdk/internal/reflect/Reflection",
+    "jdk/internal/vm/ThreadContainer",
+    "jdk/internal/vm/ThreadContainers",
     "sun/util/logging/PlatformLogger$Bridge",
     "sun/util/logging/PlatformLogger$ConfigurableBridge",
     "sun/util/logging/PlatformLogger$ConfigurableBridge$LoggerConfiguration",
     "sun/util/logging/PlatformLogger$Level",
+]
+
+/// Method handles, with the classes nested in them. The first two are in
+/// `runtime/java`.
+private let methodHandleClasses: Set<String> = [
+    "java/lang/invoke/MethodHandle", "java/lang/invoke/MethodHandles", "java/lang/invoke/MethodType",
+    "java/lang/invoke/MethodHandleStatics", "java/lang/invoke/MethodTypeForm",
+    "java/lang/invoke/WrongMethodTypeException",
 ]
 
 /// Classes of `java.base` that the runtime has in C, with the classes nested
@@ -208,7 +233,6 @@ let runtimeJDKClasses: Set<String> = [
     "java/lang/NumberFormatException",
     "java/lang/Object",
     "java/lang/OutOfMemoryError",
-    "java/lang/Package",
     "java/lang/Runtime",
     "java/lang/Short",
     "java/lang/StackOverflowError",
@@ -220,7 +244,6 @@ let runtimeJDKClasses: Set<String> = [
     "java/lang/System",
     "java/lang/Thread",
     "java/lang/UnsupportedOperationException",
-    "java/lang/ref/Cleaner",
     "java/lang/reflect/AccessibleObject",
     "java/lang/reflect/Array",
     "java/lang/reflect/Constructor",
@@ -233,8 +256,6 @@ let runtimeJDKClasses: Set<String> = [
     "java/lang/reflect/RecordComponent",
     "java/net/JarURLConnection",
     "java/net/SocketTimeoutException",
-    "java/security/SecureRandom",
-    "java/util/Locale",
     "java/util/NoSuchElementException",
     "java/util/Optional",
     "java/util/Tripwire",
@@ -244,7 +265,6 @@ let runtimeJDKClasses: Set<String> = [
     "sun/reflect/annotation/AnnotationSupport",
     "sun/reflect/annotation/AnnotationType",
     "sun/reflect/annotation/TypeAnnotationParser",
-    "sun/util/logging/PlatformLogger",
 ]
 
 /// Privileged actions of those classes that stay unloaded, so they abort if
@@ -253,15 +273,13 @@ let leftOutJDKActions: Set<String> = [
     "java/net/InetAddress$HostsFileResolver",
     "java/nio/file/spi/FileSystemProvider$1",
     "jdk/internal/ref/Cleaner$1",
-    "sun/nio/ch/Util$3",
-    "sun/nio/ch/Util$4",
 ]
 
 /// Why a default build does not load a class of `java.base`, or nil if it does.
 func withheldReason(for name: String) -> String? {
     let outer = String(name.prefix { $0 != "$" })
     if leftOutJDKActions.contains(name) { return "a privileged action that never runs" }
-    if admittedAnyway.contains(name) { return nil }
+    if admittedAnyway.contains(name) || methodHandleClasses.contains(outer) { return nil }
     if runtimeJDKClasses.contains(outer) { return "the runtime has it in C" }
     return withheldJDKPackages.first { name.hasPrefix($0.prefix) }?.reason
 }
@@ -324,7 +342,7 @@ final class OnDemandJDKCatalog: @unchecked Sendable {
 
     /// The `jdkDataFiles` that the classes of a build read.
     func dataFiles(for classes: [String: ClassFile]) throws -> [String: [UInt8]] {
-        let needed = jdkDataFiles.filter { $0.readers.contains { classes[$0] != nil } }
+        let needed = jdkDataFiles.filter { !$0.isMade && $0.readers.contains { classes[$0] != nil } }
         guard !needed.isEmpty else { return [:] }
         return try lock.withLock {
             var contents: [String: [UInt8]] = [:]
@@ -333,11 +351,29 @@ final class OnDemandJDKCatalog: @unchecked Sendable {
                 indexes[file.module] = index
                 let paths = index.filePaths.filter(file.matches)
                 if paths.isEmpty { throw BuildError.io("the JDK has no file \(file.path) in \(file.module)") }
-                for path in paths { contents[path] = try index.readFile(path) }
+                for path in paths {
+                    let data = try index.readFile(path)
+                    contents[path] = path.hasPrefix("conf/") ? data.map(withoutComments) : data
+                }
             }
             return contents
         }
     }
+}
+
+/// The lines of a properties file that say something. Most of the JDK's are
+/// comments.
+func withoutComments(_ text: [UInt8]) -> [UInt8] {
+    var kept: [UInt8] = []
+    var continues = false
+    for line in text.split(separator: UInt8(ascii: "\n"), omittingEmptySubsequences: false) {
+        let first = line.first { ![UInt8(ascii: " "), UInt8(ascii: "\t"), UInt8(ascii: "\r")].contains($0) }
+        guard continues || (first != nil && first != UInt8(ascii: "#") && first != UInt8(ascii: "!")) else { continue }
+        kept += line
+        kept.append(UInt8(ascii: "\n"))
+        continues = !line.reversed().prefix { $0 == UInt8(ascii: "\\") }.count.isMultiple(of: 2)
+    }
+    return kept
 }
 
 /// Explicit `--jdk`, then `JAVA_HOME`, then `java -XshowSettings:properties`.
@@ -682,7 +718,9 @@ func computeProgramReachability(
     needsAllFormats: Bool = false,
     keepsNamedConstructors: Bool = false,
     expressions: ExpressionNames = ExpressionNames(),
-    findServiceProviders: () -> [String: [String]] = { [:] }
+    hints: [ReachabilityHint] = [],
+    findServiceProviders: () -> [String: [String]] = { [:] },
+    findClasses: (_ prefix: String) -> [String] = { _ in [] }
 ) -> ReachabilityResult {
     // The formatter loads on demand. Its body tells which calls can go, before
     // the first pass loads what they need.
@@ -694,9 +732,9 @@ func computeProgramReachability(
         return computeReachability(
             entries: entries, classes: &classes, includeObjectToString: includeObjectToString,
             skipBody: skipBody, loadClass: loadClass, externalOwnerSites: externalOwnerSites,
-            keepsNamedConstructors: keepsNamedConstructors, expressions: expressions,
+            keepsNamedConstructors: keepsNamedConstructors, expressions: expressions, hints: hints,
             stopsAt: endsProgram(caller:owner:member:), hasRuntimeBody: hasRuntimeBody,
-            findServiceProviders: findServiceProviders)
+            findServiceProviders: findServiceProviders, findClasses: findClasses)
     }
     var dead = maximum
     var includeToString = includeObjectToString
@@ -705,9 +743,9 @@ func computeProgramReachability(
             entries: entries, classes: &classes, includeObjectToString: includeToString,
             skipBody: skipBody, deadInvokes: dead, loadClass: loadClass,
             externalOwnerSites: externalOwnerSites,
-            keepsNamedConstructors: keepsNamedConstructors, expressions: expressions,
+            keepsNamedConstructors: keepsNamedConstructors, expressions: expressions, hints: hints,
             stopsAt: endsProgram(caller:owner:member:), hasRuntimeBody: hasRuntimeBody,
-            findServiceProviders: findServiceProviders)
+            findServiceProviders: findServiceProviders, findClasses: findClasses)
         if !includeToString && closureNeedsObjectToString(reachability.methods, classes: classes) {
             includeToString = true
             continue
@@ -727,7 +765,7 @@ func computeProgramReachability(
     return computeReachability(
         entries: entries, classes: &classes, includeObjectToString: true,
         skipBody: skipBody, loadClass: loadClass, externalOwnerSites: externalOwnerSites,
-            keepsNamedConstructors: keepsNamedConstructors, expressions: expressions,
+            keepsNamedConstructors: keepsNamedConstructors, expressions: expressions, hints: hints,
             stopsAt: endsProgram(caller:owner:member:), hasRuntimeBody: hasRuntimeBody,
-            findServiceProviders: findServiceProviders)
+            findServiceProviders: findServiceProviders, findClasses: findClasses)
 }

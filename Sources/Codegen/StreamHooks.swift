@@ -20,10 +20,31 @@ func streamFunction(owner: String, name: String, descriptor: String) -> String? 
     case ("java/lang/ThrowableMethods", "traceText", _): return "spacebound_trace_text"
     case ("java/lang/ThrowableMethods", "traceLine", _): return "spacebound_trace_line"
     case ("java/lang/ThrowableMethods", "setTrace", _): return "spacebound_trace_set"
+    case ("java/lang/ClassMethods", "permittedNames", _): return "spacebound_class_permitted"
+    case ("java/lang/Packages", "text", _): return "spacebound_package_versions"
+    case ("java/lang/ProgramDomains", "executable", _): return "spacebound_program_path"
+    case ("jdk/internal/misc/TerminatingThreadLocalMethods", "atExit", _): return "spacebound_thread_at_exit"
+    case ("jdk/internal/misc/InnocuousThread", "eraseThreadLocals", _): return "spacebound_thread_erase_locals"
+    case ("java/lang/ref/ReferenceMethods", "nextCleared", _): return "spacebound_next_cleared_reference"
+    case ("java/lang/ref/ReferenceMethods", "openPending", _): return "spacebound_open_cleared_references"
+    case ("java/lang/ref/ReferenceMethods", "waitForPending", _): return "spacebound_wait_for_cleared_reference"
+    case ("jdk/internal/misc/VM", "maxDirectMemory", _): return "spacebound_max_direct_memory"
+    case ("java/lang/RuntimeMethods", "addHook", _): return "spacebound_runtime_add_hook"
+    case ("jdk/internal/misc/Signal", "number", _): return "spacebound_signal_number"
+    case ("jdk/internal/misc/Signal", "install", _): return "spacebound_signal_install"
+    case ("jdk/internal/misc/Signal", "send", _): return "spacebound_signal_send"
+    case ("jdk/internal/misc/Signal", "open", _): return "spacebound_signal_open"
+    case ("jdk/internal/misc/Signal", "await", _): return "spacebound_signal_await"
+    case ("java/lang/RuntimeMethods", "heapSize", _): return "spacebound_heap_size"
+    case ("java/lang/RuntimeMethods", "heapUsed", _): return "spacebound_heap_used"
     case ("java/lang/ThreadMethods", "setMainGroup", _): return "spacebound_thread_set_main_group"
+    case ("java/lang/ThreadMethods", "nextName", _): return "spacebound_thread_next_name"
+    case ("jdk/internal/io/JdkConsoleImpl", "echo", _): return "spacebound_console_echo"
+    case ("java/lang/ContainedThreads", "atExit", _): return "spacebound_thread_set_exit_action"
     case ("java/lang/ThreadMethods", "group", _): return "spacebound_thread_group"
     case ("java/lang/ThreadMethods", "isTerminated", _): return "spacebound_thread_is_terminated"
     case ("java/lang/ThreadMethods", "threads", _): return "spacebound_thread_list"
+    case ("java/lang/ThreadMethods", "takeTrace", _): return "spacebound_thread_take_trace"
     case ("java/lang/ProcessHandleImpl", "getCurrentPid0", _): return "spacebound_process_current"
     case ("java/lang/ProcessHandleImpl", "isAlive0", _): return "spacebound_process_start"
     case ("java/lang/ProcessHandleImpl", "parent0", _): return "spacebound_process_parent"
@@ -33,6 +54,8 @@ func streamFunction(owner: String, name: String, descriptor: String) -> String? 
     case ("sun/management/VMManagementImpl", "getStartupTime", _): return "spacebound_management_start"
     case ("sun/management/VMManagementImpl", "getProcessId", _): return "spacebound_process_id"
     case ("sun/management/VMManagementImpl", "getAvailableProcessors", _): return "spacebound_management_processors"
+    // A native program gets no options for a JVM.
+    case ("sun/management/VMManagementImpl", "getVmArguments0", _): return "spacebound_management_no_options"
     case ("sun/management/MemoryImpl", "getMemoryPools0", _): return "spacebound_management_no_pools"
     case ("sun/management/MemoryImpl", "getMemoryManagers0", _): return "spacebound_management_no_managers"
     case ("java/io/Console", "ttyStatus", _): return "spacebound_console_status"
@@ -100,14 +123,15 @@ func byteArrayFunction(owner: String, name: String) -> String? {
 }
 
 let javaLangAccess = "jdk/internal/access/JavaLangAccess"
+let javaLangRefAccess = "jdk/internal/access/JavaLangRefAccess"
 let scopedMemoryAccess = "jdk/internal/misc/ScopedMemoryAccess"
 
 /// These objects are null here: their methods are hooks that take the place
 /// of a call through the object.
 func ignoresReceiver(owner: String) -> Bool {
     [
-        javaLangAccess, scopedMemoryAccess, "jdk/internal/misc/Unsafe",
-        fileDescriptorAccess, "java/lang/ref/Cleaner", "sun/util/logging/PlatformLogger",
+        javaLangAccess, javaLangRefAccess, scopedMemoryAccess, "jdk/internal/misc/Unsafe",
+        fileDescriptorAccess, "sun/util/logging/PlatformLogger",
         javaNioAccess, perfCounter, threadContainer,
     ].contains(owner)
 }

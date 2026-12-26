@@ -87,6 +87,8 @@ typedef struct sb_gc_thread {
     void **roots[SB_GC_THREAD_ROOTS]; // addresses of thread-local references
     int nroots;
     uintptr_t registers[SB_GC_REGISTERS];
+    void *trace; // where the thread keeps the trace of its calls
+    size_t *trace_length;
 } sb_gc_thread_t;
 
 // Provided by the including file. All run while the world is stopped.
@@ -689,6 +691,31 @@ __attribute__((noinline)) static void sb_gc_collect(void) {
                 allocated >> 10, sb_gc_live >> 10,
                 (double)(t1.tv_sec - t0.tv_sec) * 1e3 + (double)(t1.tv_nsec - t0.tv_nsec) / 1e6);
     }
+    pthread_mutex_unlock(&sb_gc_world_mu);
+}
+
+// Stops the other threads for a moment, as a collection does. 0 if there is no
+// collector to stop them.
+static int sb_gc_pause_world(void) {
+    if (!sb_gc_enabled || !sb_gc_self) {
+        return 0;
+    }
+    pthread_mutex_lock(&sb_gc_world_mu);
+    while (sb_gc_collecting) {
+        pthread_mutex_unlock(&sb_gc_world_mu);
+        spacebound_gc_poll();
+        pthread_mutex_lock(&sb_gc_world_mu);
+    }
+    sb_gc_collecting = 1;
+    atomic_store(&spacebound_gc_stop, 1);
+    sb_gc_await_stop();
+    return 1;
+}
+
+static void sb_gc_resume_world(void) {
+    sb_gc_collecting = 0;
+    atomic_store(&spacebound_gc_stop, 0);
+    pthread_cond_broadcast(&sb_gc_world_cv);
     pthread_mutex_unlock(&sb_gc_world_mu);
 }
 

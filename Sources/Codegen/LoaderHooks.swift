@@ -45,18 +45,7 @@ func loaderFunction(owner: String, name: String, descriptor: String) -> String? 
     case ("java/lang/Class", "isMemberClass"): return "spacebound_class_is_member"
     case ("java/lang/Class", "isLocalClass"): return "spacebound_class_is_local"
     case ("java/lang/Class", "isAnonymousClass"): return "spacebound_class_is_anonymous"
-    case ("java/lang/Class", "getPackage"): return "spacebound_class_get_package"
-    case ("java/lang/Package", _): return packageFunction(name: name, descriptor: descriptor)
     default: return owner == moduleOwner ? moduleFunction(name: name, descriptor: descriptor) : nil
-    }
-}
-
-private func packageFunction(name: String, descriptor: String) -> String? {
-    switch name {
-    case "getName": return "spacebound_package_name"
-    case "hashCode": return "spacebound_package_hash"
-    case "toString": return "spacebound_package_to_string"
-    default: return reflectionSupertypeFunction(name: name, descriptor: descriptor)
     }
 }
 
@@ -92,11 +81,6 @@ func loaderAnswer(owner: String, name: String) -> Int? {
 
 let perfCounter = "jdk/internal/perf/PerfCounter"
 
-/// A loader calls this method through its own class.
-func loaderOwner(owner: String, name: String) -> String {
-    name == "registerAsParallelCapable" ? classLoader : owner
-}
-
 /// Objects that are null here: the domain of the classes that a loader
 /// defines, and where they came from. No loader defines any. A
 /// `URLClassLoader` finds what its parent does, and nothing in its files; see
@@ -119,11 +103,9 @@ private let domainClasses = ["java/security/ProtectionDomain", "java/security/Co
 /// of them, and what would make one aborts. The JDK's modules answer for their
 /// names; see `loaderFunction`.
 func isNameOnlyClass(_ name: String) -> Bool {
-    domainClasses.contains(name)
-        || name.hasPrefix("java/lang/module/")
+    name.hasPrefix("java/lang/module/")
         || name.hasPrefix("org/w3c/dom/") || name.hasPrefix("javax/xml/parsers/")
         || ["java/lang/ModuleLayer", "java/net/JarURLConnection",
-            "java/lang/invoke/MethodHandle", "java/lang/invoke/MethodType", "java/lang/Package",
             "java/io/ObjectInputStream", "java/io/ObjectOutputStream", "java/io/ObjectStreamClass"].contains(name)
 }
 
@@ -194,5 +176,20 @@ extension ModuleGen {
         emit(
             "  call void @spacebound_adopt_loaders(ptr @\(meta), i64 \(layout.size), \(offsets.joined(separator: ", ")), i32 \(load))"
         )
+    }
+    /// Functions of the runtime read the language and the country of a locale.
+    mutating func emitLocaleAdoption(meta: String) {
+        let base = "sun/util/locale/BaseLocale"
+        guard classFile.thisClass == localeOwner else { return }
+        func offset(of field: String, in owner: String) -> Int {
+            let layout = try? instanceLayout(
+                of: owner, hierarchy: context.hierarchy,
+                context: MethodContext(className: owner, methodName: "<clinit>", descriptor: "()V"))
+            return layout?.fields[field]?.byteOffset ?? 0
+        }
+        let offsets = ["language", "region", "variant"].map { offset(of: "\($0):Ljava/lang/String;", in: base) }
+        emit(
+            "  call void @spacebound_adopt_locale(ptr @\(meta), i64 \(offset(of: "baseLocale:L\(base);", in: localeOwner)), "
+                + offsets.map { "i64 \($0)" }.joined(separator: ", ") + ")")
     }
 }

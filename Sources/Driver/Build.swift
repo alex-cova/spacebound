@@ -415,6 +415,10 @@ private func buildExecutable(
     }
     let resourceCatalog = universe.lazyCatalog
     lazy var serviceProviders = inputServiceProviders(request.inputs, catalog: resourceCatalog)
+    let hints = request.reflection == .minimal ? [] : try reachabilityHints(request.inputs, catalog: resourceCatalog)
+    let givenNames = Set(workingClasses.keys)
+    lazy var inputNames = givenNames.union(resourceCatalog?.indexedBinaryNames() ?? [])
+    func classesNamed(_ prefix: String) -> [String] { inputNames.filter { $0.hasPrefix(prefix) } }
     var expressions = ExpressionNames()
     var reachabilityPasses = 0
     var allFormats = false
@@ -424,8 +428,8 @@ private func buildExecutable(
             let result = computeProgramReachability(
                 entries: entries, classes: &workingClasses,
                 skipBody: skipReflectBody, loadClass: loadClass, needsAllFormats: allFormats,
-                keepsNamedConstructors: request.reflection == .app, expressions: expressions,
-                findServiceProviders: { serviceProviders })
+                keepsNamedConstructors: request.reflection == .app, expressions: expressions, hints: hints,
+                findServiceProviders: { serviceProviders }, findClasses: classesNamed)
             allFormats = needsAllFormats(result)
             return result
         }
@@ -525,7 +529,8 @@ private func buildExecutable(
         let extra = computeProgramReachability(
             entries: entries + extraEntries, classes: &workingClasses,
             skipBody: skipReflectBody, loadClass: loadClass, needsAllFormats: allFormats,
-                keepsNamedConstructors: request.reflection == .app, findServiceProviders: { serviceProviders })
+                keepsNamedConstructors: request.reflection == .app, hints: hints,
+                findServiceProviders: { serviceProviders }, findClasses: classesNamed)
         reachability.methods.formUnion(extra.methods)
         reachability.classes.formUnion(extra.classes)
         reachability.deadInvokes.formIntersection(extra.deadInvokes)
@@ -563,9 +568,10 @@ private func buildExecutable(
             assertionsAsDisabled.insert(name)
         }
     }
-    // AspectJ is a library that Spring calls. A program's own assert
-    // statements stay rejected.
-    assertionsAsDisabled.formUnion(universe.app.keys.filter { $0.hasPrefix("org/aspectj/") })
+    // Without `-ea`, the JVM skips assert statements, and so does the image.
+    // The subset of `--no-default-jdk` stays strict, except for AspectJ, a
+    // library that Spring calls.
+    assertionsAsDisabled.formUnion(universe.app.keys.filter { useDefaultJDK || $0.hasPrefix("org/aspectj/") })
     let classes = universe.app
     let allClasses = universe.all
     let reachSeconds = Date().timeIntervalSince(reachStarted)
@@ -868,7 +874,8 @@ private func buildExecutable(
         expressionMethods: expressions.methods, expressionClasses: reachability.classesOfExpressions,
         makesProxies: reachability.makesProxies,
         missingClasses: missingClasses,
-        jdkData: try jdkCatalog?.dataFiles(for: universe.all) ?? [:],
+        jdkData: try (jdkCatalog?.dataFiles(for: universe.all) ?? [:]).merging(
+            packageVersions(of: universe.all, catalog: resourceCatalog), uniquingKeysWith: { data, _ in data }),
         recordsCoverage: request.recordsCoverage)
     layoutSeconds = Date().timeIntervalSince(layoutStarted)
 
@@ -1422,13 +1429,13 @@ private func launcherSource(
     if let mainGuard {
         lines += [
             "    \(mainGuard)();",
-            "    if (spacebound_has_pending()) { spacebound_report(); spacebound_shutdown(); return 1; }",
+            "    if (spacebound_has_pending()) { spacebound_report(); spacebound_main_ended(); return 1; }",
         ]
     }
     lines += [
         "    \(mainMangled)(spacebound_main_args(argc, argv));",
-        "    if (spacebound_has_pending()) { spacebound_report(); spacebound_shutdown(); return 1; }",
-        "    spacebound_shutdown();",
+        "    if (spacebound_has_pending()) { spacebound_report(); spacebound_main_ended(); return 1; }",
+        "    spacebound_main_ended();",
         "    return 0;",
     ]
     lines.append("}")
@@ -1502,35 +1509,8 @@ private func hasMain(_ classFile: ClassFile) -> Bool {
 }
 
 private func readManifestEntry(jar: String, key: String) -> String? {
-    guard let archive = try? Archive(url: URL(fileURLWithPath: jar), accessMode: .read),
-        let entry = archive["META-INF/MANIFEST.MF"]
-    else {
-        return nil
-    }
-    var data = Data()
-    guard (try? archive.extract(entry, consumer: { data.append($0) })) != nil,
-        let text = String(data: data, encoding: .utf8)
-    else {
-        return nil
-    }
-    // Unfold continuation lines, then find the requested key.
-    var logical: [String] = []
-    for rawLine in text.components(separatedBy: "\n") {
-        let line = rawLine.hasSuffix("\r") ? String(rawLine.dropLast()) : rawLine
-        if line.hasPrefix(" "), let last = logical.indices.last {
-            logical[last] += String(line.dropFirst())
-        } else {
-            logical.append(line)
-        }
-    }
-    let prefix = key + ":"
-    for line in logical where line.hasPrefix(prefix) {
-        let value = line.dropFirst(prefix.count).trimmingCharacters(in: .whitespaces)
-        if !value.isEmpty {
-            return value.replacingOccurrences(of: ".", with: "/")
-        }
-    }
-    return nil
+    guard let archive = try? Archive(url: URL(fileURLWithPath: jar), accessMode: .read) else { return nil }
+    return (try? ClassSource.manifest(of: archive))?[key]?.replacingOccurrences(of: ".", with: "/")
 }
 
 func runClang(_ clang: String, args: [String]) throws {

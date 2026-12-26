@@ -164,6 +164,10 @@ public class ClassLoading {
         System.out.println(ClassLoading.class.getResource("missing.txt"));
         System.out.println(ClassLoading.class.getResourceAsStream("/missing.txt"));
 
+        // A subclass can name the methods that it inherits.
+        System.out.println(Plain.getSystemClassLoader() == app);
+        System.out.println(Renaming.getPlatformClassLoader() == ClassLoader.getPlatformClassLoader());
+
         Thread.currentThread().setContextClassLoader(plain);
         System.out.println(Thread.currentThread().getContextClassLoader() == plain);
         System.out.println(Used.count);

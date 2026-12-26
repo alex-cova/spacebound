@@ -219,5 +219,98 @@ static void *management_none(const char *name) {
     return spacebound_new_objarray(type ? type : &spacebound_Object_class, 0);
 }
 
+void *spacebound_management_no_options(void *self) {
+    (void)self;
+    return management_none("java/lang/String");
+}
+
 void *spacebound_management_no_pools(void) { return management_none("java/lang/management/MemoryPoolMXBean"); }
 void *spacebound_management_no_managers(void) { return management_none("java/lang/management/MemoryManagerMXBean"); }
+
+// jdk.internal.misc.Signal.
+
+static int signal_pipe[2] = {-1, -1};
+
+void spacebound_signal_open(void) {
+    if (pipe(signal_pipe) != 0) {
+        fprintf(stderr, "spacebound: cannot wait for signals: %s\n", strerror(errno));
+        exit(1);
+    }
+    for (int i = 0; i < 2; i++) {
+        fcntl(signal_pipe[i], F_SETFD, FD_CLOEXEC);
+    }
+    fcntl(signal_pipe[1], F_SETFL, O_NONBLOCK);
+}
+
+static void pass_signal(int number) {
+    int error = errno;
+    unsigned char byte = (unsigned char)number;
+    if (write(signal_pipe[1], &byte, 1) < 0) {
+        // The thread that reads has many of them to do already.
+    }
+    errno = error;
+}
+
+int spacebound_signal_await(void) {
+    unsigned char byte = 0;
+    sb_gc_enter_safe();
+    while (read(signal_pipe[0], &byte, 1) != 1) {
+    }
+    sb_gc_leave_safe();
+    return byte;
+}
+
+int spacebound_signal_number(void *name) {
+    static const struct {
+        const char *name;
+        int number;
+    } known[] = {
+        {"HUP", SIGHUP}, {"INT", SIGINT}, {"QUIT", SIGQUIT}, {"ILL", SIGILL}, {"TRAP", SIGTRAP}, {"ABRT", SIGABRT},
+        {"FPE", SIGFPE}, {"KILL", SIGKILL}, {"BUS", SIGBUS}, {"SEGV", SIGSEGV}, {"SYS", SIGSYS}, {"PIPE", SIGPIPE},
+        {"ALRM", SIGALRM}, {"TERM", SIGTERM}, {"URG", SIGURG}, {"STOP", SIGSTOP}, {"TSTP", SIGTSTP},
+        {"CONT", SIGCONT}, {"CHLD", SIGCHLD}, {"TTIN", SIGTTIN}, {"TTOU", SIGTTOU}, {"IO", SIGIO},
+        {"XCPU", SIGXCPU}, {"XFSZ", SIGXFSZ}, {"VTALRM", SIGVTALRM}, {"PROF", SIGPROF}, {"WINCH", SIGWINCH},
+        {"USR1", SIGUSR1}, {"USR2", SIGUSR2}};
+    const char *text = ((string_t *)name)->data;
+    for (size_t i = 0; i < sizeof(known) / sizeof(known[0]); i++) {
+        if (strcmp(text, known[i].name) == 0) {
+            return known[i].number;
+        }
+    }
+    return -1;
+}
+
+// 0 is the way of the system, 1 ignores the signal, and 2 has the dispatcher
+// know. Answers what it was before, or -1 for a signal that belongs to the
+// JVM or the system.
+long long spacebound_signal_install(int number, long long kind) {
+    if (number == SIGFPE || number == SIGILL || number == SIGSEGV || number == SIGQUIT) {
+        return -1;
+    }
+    struct sigaction now = {.sa_flags = SA_RESTART}, before;
+    now.sa_handler = kind == 0 ? SIG_DFL : kind == 1 ? SIG_IGN : pass_signal;
+    if (sigaction(number, &now, &before) != 0) {
+        return -1;
+    }
+    return before.sa_handler == SIG_DFL ? 0
+        : before.sa_handler == SIG_IGN  ? 1
+        : before.sa_handler == pass_signal ? 2 : (long long)(intptr_t)before.sa_handler;
+}
+
+void spacebound_signal_send(int number) { raise(number); }
+
+// The file of the program, for java.lang.ProgramDomains.
+void *spacebound_program_path(void) {
+    char path[4096] = "";
+#ifdef __APPLE__
+    uint32_t size = sizeof(path);
+    char found[4096];
+    if (_NSGetExecutablePath(found, &size) != 0 || !realpath(found, path)) {
+        path[0] = 0;
+    }
+#else
+    ssize_t length = readlink("/proc/self/exe", path, sizeof(path) - 1);
+    path[length < 0 ? 0 : length] = 0;
+#endif
+    return spacebound_new_string(path, (int)strlen(path));
+}

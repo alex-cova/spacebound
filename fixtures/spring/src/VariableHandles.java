@@ -75,6 +75,33 @@ public class VariableHandles {
             + " " + Cell.sharedByte + " " + (String) SHARED_TEXT.getAndSet("ten") + " " + Cell.sharedText);
     }
 
+    /** The types of a call can differ from those of the field. */
+    static void conversions() {
+        Cell c = new Cell();
+        System.out.println((long) TOTAL.getAndAdd(c, 1) + " " + c.total + " " + (long) TOTAL.getAndSet(c, 'x') + " " + c.total);
+        System.out.println(TOTAL.compareAndSet(c, 120, (short) -1) + " " + c.total + " " + (double) TOTAL.get(c));
+        System.out.println((long) COUNT.get(c) + " " + (long) SMALL.get(c) + " " + (int) LETTER.get(c) + " " + (float) SHARED_BYTE.get());
+        SHARE.set(c, 7);
+        RATIO.set(c, 3L);
+        System.out.println(c.share + " " + c.ratio + " " + (double) RATIO.getAndAdd(c, 1) + " " + c.ratio);
+        Object boxed = COUNT.get(c);
+        TOTAL.setVolatile(c, Integer.valueOf(9));
+        System.out.println(boxed + " " + boxed.getClass() + " " + c.total + " " + (Object) TOTAL.compareAndExchange(c, (Object) 9L, 10)
+            + " " + c.total + " " + TOTAL.get(c));
+        try {
+            COUNT.set(c, (Object) "text");
+        } catch (ClassCastException e) {
+            System.out.println("not a number");
+        }
+        try {
+            COUNT.set(c, (Object) null);
+        } catch (NullPointerException e) {
+            System.out.println("null");
+        }
+        SHARED.set(1);
+        System.out.println((long) SHARED.getAndAdd((byte) 2) + " " + Cell.shared);
+    }
+
     static void elements() {
         VarHandle bytes = MethodHandles.arrayElementVarHandle(byte[].class);
         VarHandle flags = MethodHandles.arrayElementVarHandle(boolean[].class);
@@ -178,6 +205,7 @@ public class VariableHandles {
 
     public static void main(String[] args) throws Exception {
         fields();
+        conversions();
         elements();
         views();
         updaters();

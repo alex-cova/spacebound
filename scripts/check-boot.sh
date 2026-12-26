@@ -53,15 +53,11 @@ for profile in "" formal; do
 done
 echo "ok on the JVM"
 
-# The compiler does not read the layout of a Spring Boot jar yet: classes and
-# libraries inside the jar, module descriptors, and classes for later releases.
-unzip -q "$JAR" -d "$OUT/app"
-for lib in "$OUT"/app/BOOT-INF/lib/*.jar; do
-  zip -qd "$lib" 'module-info.class' 'META-INF/versions/*' >/dev/null 2>&1 || true
-done
-echo 'spring.aot.enabled=true' >"$OUT/app/BOOT-INF/classes/spring.properties"
-if "$SPACEBOUND" build -o "$OUT/beta" --main-class com.example.beta.BetaApplication --missing-classes=runtime --reflection=app "$@" \
-  "$OUT/app/BOOT-INF/classes" "$OUT"/app/BOOT-INF/lib/*.jar >"$OUT/build.log" 2>&1; then
+# The JVM gets this as an option. A native program has no such options, so
+# Spring reads it from a file.
+echo 'spring.aot.enabled=true' >"$OUT/app/spring.properties"
+if "$SPACEBOUND" build -o "$OUT/beta" --missing-classes=runtime --reflection=app "$@" \
+  "$OUT/app" "$JAR" >"$OUT/build.log" 2>&1; then
   fail=0
   for profile in "" formal; do
     name=${profile:-default}

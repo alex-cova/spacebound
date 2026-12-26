@@ -5,19 +5,37 @@ import ClassFile
 /// `runtime/java`. They are static, and take the object first.
 private let runtimeClasses: Set<String> = [
     "java/lang/Byte", "java/lang/CharSequence", "java/lang/Character", "java/lang/Class", "java/lang/Double",
-    "java/lang/Enum", "java/lang/Float", "java/lang/Integer", "java/lang/Long", "java/lang/Module",
+    "java/lang/Enum", "java/lang/Float", "java/lang/Integer", "java/lang/Long", "java/lang/Module", "java/lang/NumberFormatException",
     "java/lang/Runtime", "java/lang/Short", "java/lang/StrictMath", "java/lang/String", "java/lang/System",
-    "java/lang/Thread", "java/lang/Throwable", "java/lang/invoke/MethodHandles$Lookup", "java/util/Locale", "java/util/Optional",
+    "java/lang/Thread", "java/lang/Throwable", "java/lang/reflect/Array", "java/util/Optional",
     "java/util/regex/MatchResult", "java/util/regex/Matcher", "java/util/regex/Pattern",
-    "jdk/internal/access/JavaLangAccess", "jdk/internal/loader/BootLoader",
+    "jdk/internal/access/JavaLangAccess", "jdk/internal/access/JavaLangRefAccess", "jdk/internal/loader/BootLoader",
 ]
+
+/// What a call of `invokeExact` or `invoke` becomes. The class is in
+/// `runtime/java`.
+public let methodHandleLink = MethodRef(
+    className: "java/lang/invoke/MethodHandle", name: "link",
+    descriptor:
+        "(Ljava/lang/invoke/MethodHandle;[Ljava/lang/Object;Ljava/lang/String;Ljava/lang/Class;Z)Ljava/lang/Object;")
+
+/// Hands the references that the collector cleared to their queues, or has a
+/// thread do so when `name` is a method that waits for one.
+public func referenceHandler(for name: String) -> MethodRef {
+    MethodRef(
+        className: "java/lang/ref/ReferenceMethods", name: name == "remove" ? "handlePending" : "processPending",
+        descriptor: name == "remove" ? "()V" : "()Z")
+}
 
 /// Methods of the JDK's own classes that ones of `<class>Methods` replace.
 private let replacedMethods: [String: Set<String>] = [
     "java/io/Console": ["instantiateConsole"],
+    "java/lang/ThreadBuilders": ["newVirtualThread"],
     "java/security/AccessController": ["doPrivileged"],
     "java/time/chrono/HijrahChronology": ["readConfigProperties"],
+    "java/util/Locale": ["initDefault"],
     "jdk/internal/access/SharedSecrets": ["ensureClassInitialized"],
+    "jdk/internal/misc/TerminatingThreadLocal": ["register"],
     "sun/reflect/misc/MethodUtil": ["invoke"],
 ]
 
