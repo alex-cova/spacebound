@@ -17,10 +17,20 @@ public enum OptimizationLevel: String, Sendable, Codable, CaseIterable {
     /// - `-fwrapv`: Java integer arithmetic wraps.
     /// - `-ffp-contract=off`: fusing `a * b + c` skips a rounding step the
     ///   JVM performs, and arm64 always has the instruction.
+    ///
+    /// A section for each function and each variable lets the linker leave out
+    /// what a program doesn't use. See `unusedCodeFlags`.
     var cFlags: [String] {
-        switch self {
-        case .none: ["-O0"]
-        case .speed: ["-O2", "-fno-strict-aliasing", "-fwrapv", "-ffp-contract=off"]
+        let sections = ["-ffunction-sections", "-fdata-sections"]
+        return switch self {
+        case .none: ["-O0"] + sections
+        case .speed: ["-O2", "-fno-strict-aliasing", "-fwrapv", "-ffp-contract=off"] + sections
         }
     }
+}
+
+/// The linker flag that leaves out functions and variables that nothing
+/// refers to. A small program uses about a quarter of the runtime.
+func unusedCodeFlags(targetTriple: String) -> [String] {
+    [targetTriple.contains("apple") ? "-Wl,-dead_strip" : "-Wl,--gc-sections"]
 }

@@ -1652,11 +1652,18 @@ func closureNeedsObjectToString(_ methods: Set<MethodRef>, classes: [String: Cla
     return false
 }
 
+/// Whether the program that `result` is for has a format string that is not a
+/// constant. It still does with more entries, so asking again is not needed.
+func needsAllFormats(_ result: ReachabilityResult) -> Bool {
+    result.deadInvokes.isEmpty && reachesFormatPrint(result.methods)
+}
+
 /// Reachability that drops `FormatSpecifier` arms a constant format string
 /// never takes. Starts from every optional arm so a format string inside a
 /// dead arm cannot force that arm back on. A non-constant format string
-/// clears the set and matches an unspecialized closure. `includeObjectToString`
-/// still turns on when the closure calls `Object.toString` or `valueOf`.
+/// clears the set and matches an unspecialized closure: see
+/// `needsAllFormats`. `includeObjectToString` still turns on when the closure
+/// calls `Object.toString` or `valueOf`.
 func computeProgramReachability(
     entries: [MethodRef], classes: [String: ClassFile], includeObjectToString: Bool = true,
     skipBody: ((MethodRef, MethodInfo) -> Bool)? = nil,
@@ -1673,12 +1680,18 @@ func computeProgramReachability(
     skipBody: ((MethodRef, MethodInfo) -> Bool)? = nil,
     loadClass: ClassLoadHook? = nil,
     externalOwnerSites: Bool = true,
+    needsAllFormats: Bool = false,
     keepsNamedConstructors: Bool = false,
     expressions: ExpressionNames = ExpressionNames(),
     findServiceProviders: () -> [String: [String]] = { [:] }
 ) -> ReachabilityResult {
-    let maximum = maximumFormatSuppression(classes: classes)
-    if maximum.isEmpty {
+    // The formatter loads on demand. Its body tells which calls can go, before
+    // the first pass loads what they need.
+    let specifier = "java/util/Formatter$FormatSpecifier"
+    let formatter = classes[specifier] ?? (try? loadClass?(specifier)) ?? nil
+    let maximum = maximumFormatSuppression(classes: formatter.map { [specifier: $0] } ?? classes)
+    let formatsInExpressions = !expressions.methods.isDisjoint(with: ["format", "formatted", "printf"])
+    if maximum.isEmpty || formatsInExpressions || needsAllFormats {
         return computeReachability(
             entries: entries, classes: &classes, includeObjectToString: includeObjectToString,
             skipBody: skipBody, loadClass: loadClass, externalOwnerSites: externalOwnerSites,
@@ -1698,7 +1711,10 @@ func computeProgramReachability(
             includeToString = true
             continue
         }
-        switch formatSuppression(methods: reachability.methods, classes: classes) {
+        if !reachesFormatPrint(reachability.methods) { return reachability }
+        switch formatSuppression(
+            methods: reachability.methods, classes: classes, entries: Set(entries))
+        {
         case .unknown:
             if dead.isEmpty { return reachability }
             dead = []

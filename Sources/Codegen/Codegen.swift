@@ -813,7 +813,7 @@ struct ModuleGen {
     mutating func emitStringConstants(_ constants: [(label: String, value: [UInt8])]) {
         for (label, value) in constants {
             // `spacebound_cover` marks the places that it has seen.
-            let kind = label.hasPrefix(".cover") ? "global" : "constant"
+            let kind = label.hasPrefix(".cover") ? "global" : "unnamed_addr constant"
             emit("@\(label) = private \(kind) [\(value.count + 1) x i8] c\"\(llvmEscape(value))\\00\"")
         }
     }
@@ -1844,7 +1844,7 @@ struct ModuleGen {
             let bytes = Array(lam.className.utf8)
             let nameLabel = "sb_lname_\(mangleComponent(lam.className))"
             emit(
-                "@\(nameLabel) = private constant [\(bytes.count + 1) x i8] c\"\(llvmEscape(lam.className))\\00\""
+                "@\(nameLabel) = private unnamed_addr constant [\(bytes.count + 1) x i8] c\"\(llvmEscape(lam.className))\\00\""
             )
             let meta = mangleClassMeta(className: lam.className)
             // Captures are 8-byte slots after the header.
@@ -1887,7 +1887,7 @@ struct ModuleGen {
                 let label = "sb_iface_\(stem)_\(i)"
                 let bytes = Array(name.utf8)
                 emit(
-                    "@\(label) = private constant [\(bytes.count + 1) x i8] c\"\(llvmEscape(name))\\00\""
+                    "@\(label) = private unnamed_addr constant [\(bytes.count + 1) x i8] c\"\(llvmEscape(name))\\00\""
                 )
                 ptrs.append("ptr \(constPtr(label, bytes.count + 1))")
             }
@@ -1912,7 +1912,7 @@ struct ModuleGen {
                 let label = "sb_diface_\(stem)_\(i)"
                 let bytes = Array(name.utf8)
                 emit(
-                    "@\(label) = private constant [\(bytes.count + 1) x i8] c\"\(llvmEscape(name))\\00\""
+                    "@\(label) = private unnamed_addr constant [\(bytes.count + 1) x i8] c\"\(llvmEscape(name))\\00\""
                 )
                 ptrs.append("ptr \(constPtr(label, bytes.count + 1))")
             }
@@ -1929,7 +1929,7 @@ struct ModuleGen {
             for (index, name) in names.enumerated() {
                 let label = "sb_liface_\(stem)_\(index)"
                 let count = name.utf8.count + 1
-                emit("@\(label) = private constant [\(count) x i8] c\"\(llvmEscape(name))\\00\"")
+                emit("@\(label) = private unnamed_addr constant [\(count) x i8] c\"\(llvmEscape(name))\\00\"")
                 pointers.append("ptr \(constPtr(label, count))")
             }
             let array = "sb_lifaces_\(stem)"
@@ -1956,7 +1956,7 @@ struct ModuleGen {
                 let label = "sb_enum_const_\(stem)_\(mangleComponent(constName))"
                 let bytes = Array(constName.utf8)
                 emit(
-                    "@\(label) = private constant [\(bytes.count + 1) x i8] c\"\(llvmEscape(constName))\\00\""
+                    "@\(label) = private unnamed_addr constant [\(bytes.count + 1) x i8] c\"\(llvmEscape(constName))\\00\""
                 )
                 enumConstLabels.append((label, bytes.count + 1, global, ord))
             }
@@ -2099,7 +2099,7 @@ struct ModuleGen {
         }
         // Declares and string constants are already out; emit our own.
         let nameLabel = ".clinit.name"
-        emit("@\(nameLabel) = private constant [\(Array(cls.utf8).count + 1) x i8] c\"\(llvmEscape(cls))\\00\"")
+        emit("@\(nameLabel) = private unnamed_addr constant [\(Array(cls.utf8).count + 1) x i8] c\"\(llvmEscape(cls))\\00\"")
         let name = constPtr(nameLabel, Array(cls.utf8).count + 1)
         emit("@\(state) = global i8 0")
         if let superGuard {

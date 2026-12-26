@@ -70,7 +70,8 @@ javac --release 17 -d "$FIX/build/packages" $(find "$FIX/packages" -name '*.java
 CHECKS+=("Packages shop.Packages $FIX/build/packages")
 # Methods that came after Java 17.
 javac --release 21 -d "$FIX/build/java21" "$FIX"/java21/*.java
-for main in DateFormats EverydayMethods RandomNumbers TextSearch; do CHECKS+=("$main $main $FIX/build/java21"); done
+for main in DateFormats EverydayMethods RandomNumbers TextSearch \
+  FormatArguments FormatByReference FormatByInterface FormatInField FormatInLambda; do CHECKS+=("$main $main $FIX/build/java21"); done
 # Files next to the classes, in a directory and in a jar.
 javac --release 17 -d "$FIX/build/resources" "$FIX/src/Resources.java"
 cp -R "$FIX/resources/." "$FIX/build/resources"
@@ -120,6 +121,16 @@ for ((i = 0; i < ${#CHECKS[@]}; i++)); do
   cat "$NATIVE_OUT/report.$i"
   # A check that ended early printed neither.
   if grep -q '^FAIL' "$NATIVE_OUT/report.$i" || ! grep -q '^ok' "$NATIVE_OUT/report.$i"; then fail=1; fi
+done
+
+# Without a format for dates, a program has none of the code that prints them.
+for main in FormatArguments FormatInField; do
+  dates=$(nm "$NATIVE_OUT/$main" | grep -c 'java_stime_sformat_' || true)
+  if { [ "$main" = FormatArguments ] && [ "$dates" = 0 ]; } || { [ "$main" != FormatArguments ] && [ "$dates" != 0 ]; }; then
+    echo "ok $main-size"
+  else
+    echo "FAIL $main-size: $dates symbols of java.time.format"; fail=1
+  fi
 done
 
 # Without the option a class that nothing provides still fails the build.
