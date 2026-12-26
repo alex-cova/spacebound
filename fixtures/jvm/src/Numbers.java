@@ -93,6 +93,9 @@ public class Numbers {
         for (float a : FLOATS) for (float b : FLOATS) { add(a * b); add(a / b); }
         done("fmul fdiv");
         for (float a : FLOATS) for (float b : FLOATS) add(a % b);
+        // An optimizer may look at constant operands, and at a dividend that is never infinite.
+        for (int i : INTS) { float f = i; double d = i; add(f % Float.NaN); add(d % Double.NaN); }
+        for (float a : FLOATS) { add(a % Float.NaN); add(Float.NaN % a); add(a % 0f); add(Float.POSITIVE_INFINITY % a); add(a % Float.NEGATIVE_INFINITY); }
         done("frem");
         for (float a : FLOATS) add(-a);
         done("fneg");
@@ -111,6 +114,7 @@ public class Numbers {
         for (double a : DOUBLES) for (double b : DOUBLES) { add(a * b); add(a / b); }
         done("dmul ddiv");
         for (double a : DOUBLES) for (double b : DOUBLES) add(a % b);
+        for (double a : DOUBLES) { add(a % Double.NaN); add(Double.NaN % a); add(a % 0d); add(Double.POSITIVE_INFINITY % a); add(a % Double.NEGATIVE_INFINITY); }
         done("drem");
         for (double a : DOUBLES) add(-a);
         done("dneg");

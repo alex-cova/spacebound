@@ -1420,8 +1420,6 @@ struct ModuleGen {
         emit("declare i64 @spacebound_f2l(i32)")
         emit("declare i32 @spacebound_d2i(i64)")
         emit("declare i64 @spacebound_d2l(i64)")
-        emit("declare float @fmodf(float, float)")
-        emit("declare double @fmod(double, double)")
         emit("declare double @floor(double)")
         emit("declare double @ceil(double)")
         emit("declare double @log(double)")
@@ -2915,8 +2913,10 @@ struct MethodEmitter {
             let fa = asFloat(try popFloat())
             let fr = fresh("%r")
             if insn.opcode == .frem {
-                // JVM remainder matches fmod, not LLVM's IEEE frem.
-                emit("  \(fr) = call float @fmodf(float \(fa), float \(fb))")
+                // `frem` is C's fmod, like the JVM's remainder. A call to fmod
+                // is not the same: LLVM 21 takes its result for undefined
+                // when it can be NaN.
+                emit("  \(fr) = frem float \(fa), \(fb)")
             } else {
                 let op: String
                 switch insn.opcode {
@@ -2934,7 +2934,7 @@ struct MethodEmitter {
             let da = asDouble(try popDouble())
             let dr = fresh("%r")
             if insn.opcode == .drem {
-                emit("  \(dr) = call double @fmod(double \(da), double \(db))")
+                emit("  \(dr) = frem double \(da), \(db)")
             } else {
                 let op: String
                 switch insn.opcode {
