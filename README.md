@@ -150,7 +150,7 @@ Working today: `int`/`long`/`float`/`double` arithmetic (wrapping, `/ by zero` â
 
 Closed-image reflection works with `--reflection=full`. For a program on top of a framework, `--reflection=app` compiles every member of the input that holds the main class, and elsewhere only what the program reaches and the constructors and setters of classes that it names. Members the image has no metadata for (the classes declared in a class, method handles, â€¦) abort at run time naming the method.
 
-`java.util.stream` runs a fixed set of operations with the JVM's results; every other stream call is a build error. The [v10 contract](docs/beta-subset-v10.md) lists them and the known divergences.
+`java.util.stream` is the JDK's own, compiled on demand like the rest of `java.util`, so all of its operations and collectors work.
 
 Out of scope (each fails the build with a precise diagnostic): runtime class loading, `LambdaMetafactory.altMetafactory`, method-handle `invoke`/`invokeExact`, `Object.clone`, and unadmitted JDK classes.
 
@@ -189,7 +189,7 @@ scripts/check-v9.sh        # the probes behind the v9 contract
 scripts/check-gc.sh        # collector unit test, fixtures under forced collection
 scripts/check-enums.sh     # enums with the default JDK classes
 scripts/check-classes.sh   # Class objects, and interface calls on built-in classes
-scripts/check-streams.sh   # java.util.stream parity and rejections (needs jmods)
+scripts/check-streams.sh   # java.util.stream parity (needs jmods)
 scripts/check-spring.sh    # what Spring needs from the JDK, exception methods, missing optional classes
 scripts/check-https.sh     # https against servers on this computer (needs OpenSSL on Linux)
 scripts/check-opt-levels.sh # all JVM parity scripts at -O0 and -O2, compared

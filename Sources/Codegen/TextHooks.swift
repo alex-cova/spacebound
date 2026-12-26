@@ -4,6 +4,7 @@ func textFunction(owner: String, name: String, descriptor: String, isStatic: Boo
     switch owner {
     case localeOwner: return localeFunction(name: name, descriptor: descriptor)
     case "java/util/regex/Pattern": return patternFunction(name: name, descriptor: descriptor)
+    case "java/util/regex/PatternMethods": return name == "groupNames" ? "spacebound_pattern_group_names" : nil
     case "java/util/regex/Matcher": return matcherFunction(name: name, descriptor: descriptor)
     default: return nil
     }
@@ -59,32 +60,22 @@ private func matcherFunction(name: String, descriptor: String) -> String? {
     case ("regionStart", _): return "spacebound_matcher_region_start"
     case ("regionEnd", _): return "spacebound_matcher_region_end"
     case ("reset", "()\(matcher)"): return "spacebound_matcher_reset"
+    case ("reset", _): return "spacebound_matcher_reset_input"
+    case ("region", _): return "spacebound_matcher_region"
+    case ("pattern", _): return "spacebound_matcher_pattern"
+    case ("usePattern", _): return "spacebound_matcher_use_pattern"
+    case ("useTransparentBounds", _): return "spacebound_matcher_use_transparent"
+    case ("useAnchoringBounds", _): return "spacebound_matcher_use_anchoring"
+    case ("hasTransparentBounds", _): return "spacebound_matcher_has_transparent"
+    case ("hasAnchoringBounds", _): return "spacebound_matcher_has_anchoring"
+    case ("toString", _): return "spacebound_matcher_to_string"
+    case ("hitEnd", _): return "spacebound_matcher_hit_end"
+    case ("requireEnd", _): return "spacebound_matcher_require_end"
     case ("quoteReplacement", _): return "spacebound_quote_replacement"
     case ("replaceAll", "(\(text))\(text)"): return "spacebound_matcher_replace_all"
     case ("replaceFirst", "(\(text))\(text)"): return "spacebound_matcher_replace_first"
     case ("appendReplacement", _): return "spacebound_matcher_append_replacement"
     case ("appendTail", _): return "spacebound_matcher_append_tail"
     default: return nil
-    }
-}
-
-extension MethodEmitter {
-    /// `String.join(delimiter, elements)`: what a stream of the elements collects
-    /// with `Collectors.joining`.
-    mutating func emitJoinIterable(depth: inout Int, offset: Int) throws {
-        syncLine(at: offset)
-        let elements = try popSlot(depth: &depth)
-        let delimiter = try popSlot(depth: &depth)
-        let separator = try emitNullCheck(delimiter, offset: offset)
-        let receiver = try emitNullCheck(elements, offset: offset)
-        let iterator = callbackSlot("iterator", "()Ljava/util/Iterator;")
-        let hasNext = callbackSlot("hasNext", "()Z")
-        let next = callbackSlot("next", "()Ljava/lang/Object;")
-        let text = fresh("%sj")
-        declares.insert("declare ptr @spacebound_string_join_iterable(ptr, ptr, i32, i32, i32)")
-        emit(
-            "  \(text) = call ptr @spacebound_string_join_iterable(ptr \(separator), ptr \(receiver), i32 \(iterator), i32 \(hasNext), i32 \(next))")
-        pushPtr(text, depth: &depth)
-        emitPendingCheck(at: offset)
     }
 }

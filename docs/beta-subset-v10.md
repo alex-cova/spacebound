@@ -34,6 +34,8 @@ Unchanged from v9, except:
 
 ### Streams
 
+This was the state of v10. Now the JDK's own `java.util.stream` is compiled, and none of its calls is rejected.
+
 Sequential `java.util.stream.Stream` over references. Callbacks run lazily, one element at a time, in the JDK's order, with the JDK's short-circuiting. A stream used twice throws `IllegalStateException`.
 
 | Kind | Supported |

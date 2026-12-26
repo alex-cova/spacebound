@@ -6,7 +6,7 @@ import java.util.function.Supplier;
 import java.util.stream.Collector;
 import java.util.stream.Stream;
 
-/** The runtime collects through its own Collector objects only. */
+/** A Collector of the program. */
 public class OwnCollector implements Collector<String, StringBuilder, String> {
     public Supplier<StringBuilder> supplier() { return () -> new StringBuilder(); }
     public BiConsumer<StringBuilder, String> accumulator() { return (sb, s) -> sb.append(s); }

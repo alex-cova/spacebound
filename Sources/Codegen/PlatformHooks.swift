@@ -140,7 +140,9 @@ func fixedAnswer(owner: String, name: String) -> Int? {
     case ("java/io/FileDescriptor", "getHandle"): return -1
     case ("java/io/FileDescriptor", "getAppend"): return 0
     // Its methods are hooks; see `ignoresReceiver`.
-    case ("jdk/internal/access/SharedSecrets", "getJavaIOFileDescriptorAccess"): return 0
+    case ("jdk/internal/access/SharedSecrets", "getJavaIOFileDescriptorAccess"),
+        ("jdk/internal/access/SharedSecrets", "getJavaUtilCollectionAccess"): return 0
+    case ("jdk/internal/util/random/RandomSupport", "secureRandomSeedRequested"): return 0
     // The property that fixes the date in a stored `Properties` file.
     case ("jdk/internal/util/StaticProperty", "javaPropertiesDate"): return 0
     // Only tells the scheduler of virtual threads.
@@ -195,10 +197,8 @@ func isUnimplementedCall(caller: String, owner: String, name: String, descriptor
 func isUnimplementedClass(caller: String, name: String) -> Bool {
     // Buffers that need cleanup when a thread ends.
     if caller == "java/lang/ThreadLocal", name == "jdk/internal/misc/TerminatingThreadLocal" { return true }
-    // Prime numbers and random bits.
-    if caller == "java/math/BigInteger" || caller == "java/math/BitSieve" {
-        return ["java/util/Random", "java/util/concurrent/ThreadLocalRandom"].contains(name)
-    }
+    // Seeds from the system, for a property that `fixedAnswer` says is not set.
+    if caller == "jdk/internal/util/random/RandomSupport", name == "java/security/SecureRandom" { return true }
     if isUnimplementedFileSystemClass(caller: caller, name: name)
         || isUnimplementedTimeClass(caller: caller, name: name)
         || isUnimplementedLoaderClass(caller: caller, name: name)

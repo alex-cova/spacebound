@@ -1,92 +1,6 @@
 import ClassFile
 import Analysis
 
-// MARK: - Stream table
-
-private let streamInstanceOperations: Set<String> = [
-    "filter(Ljava/util/function/Predicate;)Ljava/util/stream/Stream;",
-    "map(Ljava/util/function/Function;)Ljava/util/stream/Stream;",
-    "flatMap(Ljava/util/function/Function;)Ljava/util/stream/Stream;",
-    "distinct()Ljava/util/stream/Stream;",
-    "sorted(Ljava/util/Comparator;)Ljava/util/stream/Stream;",
-    "sorted()Ljava/util/stream/Stream;",
-    "mapToInt(Ljava/util/function/ToIntFunction;)Ljava/util/stream/IntStream;",
-    "onClose(Ljava/lang/Runnable;)Ljava/util/stream/BaseStream;",
-    "close()V",
-    "iterator()Ljava/util/Iterator;",
-    "toArray()[Ljava/lang/Object;",
-    "toArray(Ljava/util/function/IntFunction;)[Ljava/lang/Object;",
-    "skip(J)Ljava/util/stream/Stream;",
-    "forEach(Ljava/util/function/Consumer;)V",
-    "toList()Ljava/util/List;",
-    "anyMatch(Ljava/util/function/Predicate;)Z",
-    "allMatch(Ljava/util/function/Predicate;)Z",
-    "findFirst()Ljava/util/Optional;",
-    "collect(Ljava/util/stream/Collector;)Ljava/lang/Object;",
-]
-
-private let streamStaticOperations: Set<String> = [
-    "java/util/Arrays.stream([Ljava/lang/Object;)Ljava/util/stream/Stream;",
-    "java/util/stream/StreamSupport.stream(Ljava/util/Spliterator;Z)Ljava/util/stream/Stream;",
-    "java/util/stream/Stream.empty()Ljava/util/stream/Stream;",
-    "java/util/stream/Stream.of(Ljava/lang/Object;)Ljava/util/stream/Stream;",
-    "java/util/stream/Stream.of([Ljava/lang/Object;)Ljava/util/stream/Stream;",
-    "java/util/stream/Collectors.toList()Ljava/util/stream/Collector;",
-    "java/util/stream/Collectors.toSet()Ljava/util/stream/Collector;",
-    "java/util/stream/Collectors.collectingAndThen(Ljava/util/stream/Collector;Ljava/util/function/Function;)Ljava/util/stream/Collector;",
-    "java/util/stream/Collectors.joining()Ljava/util/stream/Collector;",
-    "java/util/stream/Collectors.joining(Ljava/lang/CharSequence;)Ljava/util/stream/Collector;",
-    "java/util/stream/Collectors.toCollection(Ljava/util/function/Supplier;)Ljava/util/stream/Collector;",
-    "java/util/stream/Collector.of(Ljava/util/function/Supplier;Ljava/util/function/BiConsumer;Ljava/util/function/BinaryOperator;[Ljava/util/stream/Collector$Characteristics;)Ljava/util/stream/Collector;",
-    "java/util/stream/Collector.of(Ljava/util/function/Supplier;Ljava/util/function/BiConsumer;Ljava/util/function/BinaryOperator;Ljava/util/function/Function;[Ljava/util/stream/Collector$Characteristics;)Ljava/util/stream/Collector;",
-]
-
-/// Stream calls the runtime pipeline implements. `Collection.stream` is not
-/// here: it is a virtual method with a replaced body.
-func isStreamIntrinsic(owner: String, name: String, descriptor: String, isStatic: Bool) -> Bool {
-    isStatic
-        ? streamStaticOperations.contains("\(owner).\(name)\(descriptor)")
-        : owner == "java/util/stream/Stream" && streamInstanceOperations.contains(name + descriptor)
-            || owner == "java/util/stream/IntStream" && name == "sum"
-}
-
-func isCollectionStream(owner: String, name: String, descriptor: String) -> Bool {
-    owner == "java/util/Collection" && name == "stream"
-        && descriptor == "()Ljava/util/stream/Stream;"
-}
-
-/// JDK methods whose bytecode is not compiled because it builds the JDK's
-/// own pipeline out of spliterators. Reachability must not scan them.
-public func isReplacedStreamBody(className: String, name: String, descriptor: String) -> Bool {
-    switch (className, name) {
-    case ("java/util/Collection", "stream"), ("java/util/Collection", "parallelStream"),
-        ("java/util/Arrays", "stream"):
-        return true
-    default:
-        return false
-    }
-}
-
-/// Diagnostic for a JDK stream call outside the supported set, or nil.
-func streamInvokeRejection(owner: String, name: String, descriptor: String) -> String? {
-    let isStreamClass = owner.hasPrefix("java/util/stream/")
-    let returnsStream =
-        descriptor.contains(")Ljava/util/stream/") && descriptor.hasSuffix("Stream;")
-    guard isStreamClass || name == "parallelStream" && returnsStream
-        || owner == "java/util/Arrays" && name == "stream"
-    else { return nil }
-    if !isStreamClass,
-        isStreamIntrinsic(owner: owner, name: name, descriptor: descriptor, isStatic: true)
-    {
-        return nil
-    }
-    let dottedOwner = owner.replacingOccurrences(of: "/", with: ".")
-    let supported = Set(streamInstanceOperations.map { String($0.prefix { $0 != "(" }) }).sorted()
-        .joined(separator: ", ")
-    return "stream call \(dottedOwner).\(name)\(descriptor) is not supported "
-        + "(supported Stream operations: \(supported))"
-}
-
 // MARK: - Unsafe
 
 let unsafeOwner = "jdk/internal/misc/Unsafe"
@@ -353,7 +267,7 @@ public func isIntrinsic(
             ("<init>", "([BB)V"), ("<init>", "([C)V"), ("<init>", "([CII)V"),
             ("<init>", "()V"), ("<init>", "(Ljava/lang/String;)V"),
             ("<init>", "(Ljava/lang/StringBuilder;)V"), ("<init>", "(Ljava/lang/StringBuffer;)V"),
-            ("<init>", "([B)V"), ("<init>", "([BII)V"), ("<init>", "([BIII)V"), ("<init>", "([BLjava/lang/String;)V"),
+            ("<init>", "([B)V"), ("<init>", "([BII)V"), ("<init>", "([BIII)V"), ("<init>", "([III)V"), ("<init>", "([BLjava/lang/String;)V"),
             ("<init>", "([BIILjava/lang/String;)V"), ("<init>", "([BLjava/nio/charset/Charset;)V"),
             ("<init>", "([BIILjava/nio/charset/Charset;)V"),
             ("toLowerCase", "(Ljava/util/Locale;)Ljava/lang/String;"),
@@ -1371,9 +1285,6 @@ public func isIntrinsic(
         descriptor == "()I" {
         return true
     }
-    if isStreamIntrinsic(owner: owner, name: name, descriptor: descriptor, isStatic: isStatic) {
-        return true
-    }
     if isStatic, owner == "jdk/internal/misc/VM", name == "getSavedProperty",
         descriptor == "(Ljava/lang/String;)Ljava/lang/String;" {
         return true
@@ -1499,6 +1410,7 @@ public func isIntrinsic(
     }
     // BigDecimal.layoutChars calls this on a null JavaLangAccess. The
     // bytes are the same Latin-1 representation as String.newStringWithLatin1Bytes.
+    if !isStatic, trustedListFactory(owner: owner, name: name, descriptor: descriptor) != nil { return true }
     if !isStatic, owner == "jdk/internal/access/JavaLangAccess" {
         if name == "uncheckedNewStringWithLatin1Bytes", descriptor == "([B)Ljava/lang/String;" {
             return true
@@ -1778,9 +1690,6 @@ public let unloadedEnumBinaries: Set<String> = [
     "java/lang/reflect/AccessFlag",
     "java/lang/StackWalker$Option",
     "java/util/Locale$Category",
-    // Collector characteristics ride along unread: collect dispatches on
-    // the recorded kind, never on these flags.
-    "java/util/stream/Collector$Characteristics",
 ]
 
 // MARK: - Instance layout

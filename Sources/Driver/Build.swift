@@ -349,11 +349,6 @@ private func buildExecutable(
             if isRuntimeOwnedClass(ref.className) {
                 return true
             }
-            if isReplacedStreamBody(
-                className: ref.className, name: ref.name, descriptor: ref.descriptor)
-            {
-                return true
-            }
             if isHookedJDKBody(
                 owner: ref.className, name: ref.name, descriptor: ref.descriptor)
             {

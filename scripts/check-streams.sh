@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # Stream gate (dev-only: needs javac, java, and a JDK with jmods).
-# Supported operations must match the JVM byte for byte. Every unsupported
-# call must fail the build with a diagnostic naming the calling method.
+# The programs must match the JVM byte for byte.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -27,7 +26,7 @@ build() { # main source-dir; compiles that one source into its own directory
     >"$NATIVE_OUT/$1.log" 2>&1
 }
 
-for main in StreamOps StreamOrder StreamTypes OwnSpliterator; do
+for main in StreamOps StreamOrder StreamTypes OwnSpliterator OwnCollector StreamCalls; do
   if ! build "$main" "$FIX/src"; then
     echo "FAIL $main: spacebound build failed"; cat "$NATIVE_OUT/$main.log"; fail=1; continue
   fi
@@ -43,28 +42,5 @@ for main in StreamOps StreamOrder StreamTypes OwnSpliterator; do
   [ "$jvm_exit" = "$sb_exit" ] || { echo "FAIL $main: exit $jvm_exit (JVM) vs $sb_exit (spacebound)"; ok=0; }
   if [ "$ok" = 1 ]; then echo "ok $main (exit $sb_exit)"; else fail=1; fi
 done
-
-reject() { # main; then one fixed string per expected diagnostic
-  local main=$1; shift
-  if build "$main" "$FIX/reject"; then
-    echo "FAIL $main: build succeeded, expected a diagnostic"; fail=1; return
-  fi
-  local ok=1 want
-  for want in "$@"; do
-    grep -qF -- "$want" "$NATIVE_OUT/$main.log" || { echo "FAIL $main: no diagnostic for: $want"; ok=0; }
-  done
-  # Nothing else may be reported, least of all JDK internals.
-  if grep -vE "^(Error: )?$main[.:].*(is not supported|implementing .* is not supported)" "$NATIVE_OUT/$main.log" \
-    | grep -v "keeping temp files" | grep .; then
-    echo "FAIL $main: unexpected output above"; ok=0
-  fi
-  if [ "$ok" = 1 ]; then echo "ok $main ($# rejected)"; else fail=1; fi
-}
-
-methods=()
-while read -r method; do methods+=("StreamRejects.$method("); done \
-  < <(sed -n 's/^ *static Object \([A-Za-z0-9]*\)() {.*/\1/p' "$FIX/reject/StreamRejects.java")
-reject StreamRejects "${methods[@]}"
-reject OwnCollector "implementing java.util.stream.Collector is not supported"
 
 exit $fail

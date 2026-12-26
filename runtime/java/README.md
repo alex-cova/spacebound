@@ -1,7 +1,14 @@
-Java classes of Spacebound that replace JDK classes with the same names.
+Java classes of Spacebound. Most replace JDK classes with the same names.
 
+- The runtime has some classes in C, such as `String`, `Double` and `Matcher`,
+  without all of their methods. A call of one that is missing goes to the static
+  method of the same name in `StringMethods`, `DoubleMethods` and so on, which
+  takes the object first. To add a method, declare it there; a new class also
+  needs its name in `Sources/Analysis/RuntimeMethods.swift`.
 - `javax/net/ssl` and `sun/security/ssl` put the TLS library of the system in
   place of the JDK's own implementation of TLS.
+- `java/util/concurrent/ThreadLocalRandom` keeps a generator for each thread
+  without the fields of the JDK's `Thread`.
 - The others are small versions of classes that need security providers, tables
   of Unicode or files of a JDK. They hold what reading a certificate needs.
 

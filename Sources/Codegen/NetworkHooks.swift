@@ -91,6 +91,9 @@ func networkCallerFunction(caller: String, owner: String, name: String) -> Strin
         return "spacebound_is_normalized"
     case (_, "java/text/Normalizer", "normalize") where caller.hasPrefix("sun/security/"):
         return "spacebound_normalized"
+    // Only reading a serialized one uses the offset.
+    case ("java/util/Random", unsafeOwner, "objectFieldOffset"): return "spacebound_no_offset"
+    case ("java/util/Random", "java/lang/Class", "getDeclaredField"): return "spacebound_no_field"
     case ("java/util/concurrent/atomic/Striped64", "java/util/concurrent/ThreadLocalRandom", "current"):
         return "spacebound_thread_probe_ready"
     default: return nil
