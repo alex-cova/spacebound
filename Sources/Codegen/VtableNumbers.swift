@@ -19,6 +19,10 @@ func dispatchedSignatures(of name: String, hierarchy: ClassHierarchy) -> [(name:
             if seen.insert("\(method.name)\n\(method.descriptor)").inserted {
                 out.append((method.name, method.descriptor))
             }
+            if isPackagePrivate(method) {
+                let slot = packageSlotName(of: owner, method: method.name)
+                if seen.insert("\(slot)\n\(method.descriptor)").inserted { out.append((slot, method.descriptor)) }
+            }
         }
     }
     return out
@@ -48,9 +52,11 @@ public func sharedVtableNumbers(
                 guard case .invokeDynamic(let index) = insn.operand,
                     case .site(let site) = parseLambdaMetafactory(classFile: classFile, invokeDynamicIndex: index)
                 else { continue }
-                let declared = dispatchedSignatures(of: site.interfaceName, hierarchy: hierarchy)
-                // The class of the closure has the interface's methods too.
-                if !declared.contains(where: { $0.name == site.samName && $0.descriptor == site.samDescriptor }) {
+                let declared = ([site.interfaceName] + site.markers).flatMap {
+                    dispatchedSignatures(of: $0, hierarchy: hierarchy)
+                }
+                // The class of the closure has the methods of its interfaces too.
+                if !site.markers.isEmpty || !declared.contains(where: { $0.name == site.samName && $0.descriptor == site.samDescriptor }) {
                     groups.append(
                         declared.map { "\($0.name)\n\($0.descriptor)" } + ["\(site.samName)\n\(site.samDescriptor)"])
                 }
@@ -90,6 +96,15 @@ public func sharedVtableNumbers(
 }
 
 extension CodegenContext {
+    /// The entry that a call of a method reads, which `owner` declares.
+    func vtableIndex(ofMethodIn owner: String, name: String, descriptor: String) -> Int? {
+        if let method = hierarchy.classes[owner]?.methods.first(where: { $0.name == name && $0.descriptor == descriptor }),
+            isPackagePrivate(method),
+            let number = vtableIndex["\(packageSlotName(of: owner, method: name))\n\(descriptor)"]
+        { return number }
+        return vtableIndex["\(name)\n\(descriptor)"]
+    }
+
     /// The entries of a vtable: `implementation` for the signatures that
     /// objects of the class have, and a trap elsewhere.
     func vtableEntries(

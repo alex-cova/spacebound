@@ -838,7 +838,7 @@ private func buildExecutable(
         }
     }
     let layoutStarted = Date()
-    let slots = vtableSlots(classes: universe.all, reserved: universe.reserved)
+    let slots = vtableSlots(classes: universe.all, reserved: universe.reserved, libraries: universe.libNames)
     try checkLibrarySlotLayout(universe.librarySlotTables, slots: slots)
     let sharedSlots = jdkCatalog != nil && universe.libNames.isEmpty
         ? sharedVtableNumbers(slots: slots, hierarchy: hierarchy) : nil

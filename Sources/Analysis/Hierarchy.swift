@@ -67,6 +67,22 @@ public struct ClassHierarchy: Sendable {
         classes[name]?.interfaces ?? []
     }
 
+    /// The interfaces that the initialization of a class initializes after the
+    /// superclass: those that declare a method with a body, superinterfaces
+    /// first (JVMS 5.5). An interface initializes none.
+    public func initializedInterfaces(of name: String) -> [String] {
+        guard let classFile = classes[name], classFile.accessFlags & 0x0200 == 0 else { return [] }
+        var seen = Set<String>()
+        var out: [String] = []
+        func visit(_ interface: String) {
+            guard seen.insert(interface).inserted, let file = classes[interface] else { return }
+            file.interfaces.forEach(visit)
+            if file.methods.contains(where: { $0.accessFlags & 0x0408 == 0 }) { out.append(interface) }
+        }
+        classFile.interfaces.forEach(visit)
+        return out
+    }
+
     /// Superclass chain, nearest first, ending at the first unloaded class.
     /// The chain always contains `name` itself.
     public func superclassChain(of name: String) -> [String] {

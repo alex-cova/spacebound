@@ -121,6 +121,8 @@ With `--admit` (taken from a pinned JDK's `java.base.jmod`), `--jdk` and at leas
 
 Each `.sbmeta` is validated before use: target triple and runtime ABI must match, the `.a` must hash to the recorded SHA-256, vtable slot indexes must agree, and a class may come from only one library.
 
+A package-private method of a library keeps one place for its name and types, so a method of the same signature in another package overrides it, which the JVM does not do.
+
 ### Other commands
 
 | Command | Description |

@@ -1809,9 +1809,10 @@ func weakReferenceOffsets(of className: String, hierarchy: ClassHierarchy) -> (r
 /// their own tables, so consumers reproduce those slots first (in `--lib`
 /// order, deduplicated), then append new methods. Libraries must be built
 /// in dependency order with their deps' metadata, or independently-assigned
-/// slots collide.
+/// slots collide. `libraries` names their classes; see `packageSlots`.
 public func vtableSlots(
-    classes: [String: ClassFile], reserved: [(name: String, descriptor: String)] = []
+    classes: [String: ClassFile], reserved: [(name: String, descriptor: String)] = [],
+    libraries: Set<String> = []
 ) -> [(name: String, descriptor: String)] {
     var seen = Set<String>()
     var out: [(String, String)] = []
@@ -1832,6 +1833,10 @@ public func vtableSlots(
                 fresh.append((method.name, method.descriptor))
             }
         }
+    }
+    for slot in packageSlots(classes: classes, libraries: libraries)
+    where seen.insert("\(slot.name)\n\(slot.descriptor)").inserted {
+        fresh.append(slot)
     }
     fresh.sort(by: { (a: (name: String, descriptor: String), b: (name: String, descriptor: String)) -> Bool in
         if a.name != b.name {

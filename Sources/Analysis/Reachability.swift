@@ -56,6 +56,8 @@ private struct VirtualSite: Hashable {
     let name: String
     let descriptor: String
     let isInterface: Bool
+    /// The package of a package-private method, which others do not override.
+    var package: Substring?
 }
 
 /// Compute the transitive closure from `entry`. Unknown classes resolve to
@@ -247,12 +249,15 @@ public func computeReachability(
         noteClass(name[...slash] + "package-info")
     }
 
+    /// The classes that the program looks for by a constant name.
+    var namedByText = Set<String>()
     func noteClass(_ name: String) {
         if !usesThreadPool, ThreadPoolUse.isPool(name) { noteThreadPool() }
         ensureLoaded(name)
         if hierarchy.isLoaded(name) {
             if result.classes.insert(name).inserted {
                 classOrder.append(name)
+                if namedByText.contains(name) { noteInitialized(name) }
                 if usesPackages { notePackage(of: name) }
                 // The loaders of the runtime have the methods of this class.
                 if name == "java/lang/ClassLoader" { noteObjects(of: name, evenIfAbstract: true) }
@@ -364,15 +369,23 @@ public func computeReachability(
             noteCall(MethodRef(className: name, name: "run", descriptor: "()Ljava/lang/Object;"))
         }
         if usesThreadPool { keepCopyConstructor(of: name) }
+        enqueueInterfaceClinits(of: name)
         var current: String? = name
         while let cls = current, let classFile = hierarchy.classes[cls] {
             current = classFile.superClass
             if let superName = current {
+                enqueueInterfaceClinits(of: superName)
                 noteClass(superName)
                 result.initializedClasses.insert(superName)
                 enqueueClinit(superName)
             }
         }
+    }
+
+    /// The interfaces of a class that its initialization initializes too.
+    func enqueueInterfaceClinits(of name: String) {
+        for interface in classes[name]?.interfaces ?? [] { noteClass(interface) }
+        for interface in hierarchy.initializedInterfaces(of: name) { enqueueClinit(interface) }
     }
 
     /// See `needsPrintStreamClass`.
@@ -458,7 +471,7 @@ public func computeReachability(
     /// interface targets also record a site so overrides are compiled.
     /// Invalid bootstraps are not followed; codegen reports them.
     func followLambda(_ site: LambdaSite) {
-        noteObjects(of: site.interfaceName, evenIfAbstract: true)
+        for name in [site.interfaceName] + site.markers { noteObjects(of: name, evenIfAbstract: true) }
         if site.isConstructor || (site.implIsStatic && staticCallInitializes(site.implOwner)) {
             noteInitialized(site.implOwner, makesObjects: site.isConstructor)
         } else {
@@ -482,14 +495,25 @@ public func computeReachability(
             result.externalClasses.insert(extRef.className)
         }
         if site.implKind == 5 || site.implKind == 9 {
+            var package: Substring?
+            if case .found(let owner, let method) = resolved, isPackagePrivate(method) {
+                package = packageName(of: owner)
+            }
             recordSite(VirtualSite(
                 receiverRoot: site.implOwner, name: site.implName,
-                descriptor: site.implDescriptor, isInterface: site.implKind == 9))
+                descriptor: site.implDescriptor, isInterface: site.implKind == 9, package: package))
         }
     }
 
     /// Keep the method that a call reaches on an object of this class.
     func keepTarget(of site: VirtualSite, in className: String) {
+        if let package = site.package {
+            if let target = hierarchy.packageMethod(
+                in: className, package: package, name: site.name, descriptor: site.descriptor),
+                target.method.code != nil
+            { enqueue(MethodRef(className: target.className, name: site.name, descriptor: site.descriptor)) }
+            return
+        }
         // A class answers an interface call with whatever its superclass chain
         // provides, even when the superclass does not implement the interface:
         // HashMap$KeyIterator gets Iterator.hasNext from HashMap$HashIterator.
@@ -615,8 +639,7 @@ public func computeReachability(
     func classForName(
         _ text: Int, before constant: Instruction, in code: CodeAttribute, of classFile: ClassFile
     ) -> String? {
-        guard keepsNamedConstructors,
-            let position = code.instructions.firstIndex(where: { $0.offset == constant.offset }),
+        guard let position = code.instructions.firstIndex(where: { $0.offset == constant.offset }),
             position + 1 < code.instructions.count,
             case (.invokestatic, .constantPool(let index)) = (
                 code.instructions[position + 1].opcode, code.instructions[position + 1].operand),
@@ -763,9 +786,13 @@ public func computeReachability(
                 // An unloaded owner (`Object.hashCode` without the JDK) still
                 // dispatches to loaded overrides.
                 if kind == .virtual, externalOwnerSites || hierarchy.isLoaded(target.owner) {
+                    var package: Substring?
+                    if case .found(let owner, let method) = resolved, isPackagePrivate(method) {
+                        package = packageName(of: owner)
+                    }
                     recordSite(VirtualSite(
                         receiverRoot: target.owner, name: target.name,
-                        descriptor: target.descriptor, isInterface: false))
+                        descriptor: target.descriptor, isInterface: false, package: package))
                 }
             case (.invokeinterface, .invokeInterface(let index, _)):
                 guard let target = methodTarget(
@@ -842,8 +869,13 @@ public func computeReachability(
                     }
                 case .string(let text):
                     if let name = classForName(text, before: insn, in: code, of: classFile) {
-                        noteClass(name)
-                        keepConstructors(of: name)
+                        if keepsNamedConstructors {
+                            noteClass(name)
+                            keepConstructors(of: name)
+                        }
+                        // It runs the initializer too, if the class is in the program.
+                        namedByText.insert(name)
+                        if result.classes.contains(name) { noteInitialized(name) }
                     }
                 case .methodHandle(let kind, let refIndex):
                     recordHandle(

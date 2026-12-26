@@ -141,7 +141,7 @@ Known limits:
 - A file that the program does not close stays open until it exits. The JVM closes it when the stream or channel is collected.
 - `StringBuffer` is a `StringBuilder` that locks its own monitor.
 - `String`, the boxes and `Character` have the public methods of JDK 21, except `describeConstable`, `resolveConstantDesc`, `Character.getName` and `codePointOf`, and the deprecated constructors such as `new Integer(5)`. `Matcher.hitEnd` and `requireEnd` can differ from the JVM where the JDK takes a shortcut.
-- A lambda that implements marker interfaces (`(Runnable & Marker) () -> ...`) is a build error. A serializable lambda compiles, but cannot be serialized.
+- A serializable lambda compiles, but cannot be serialized.
 - A class can extend `Thread`. There is one group of threads: `Thread.getThreadGroup` is not supported, and a group given to a constructor is ignored.
 
 ## What is left
