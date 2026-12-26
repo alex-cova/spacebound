@@ -19,11 +19,11 @@ Spring Boot to get it through.
 | 5. Concurrency | Not started |
 | 6. Reflection and dynamic features | Not started |
 | 7. The rest of `java.base` | Not started |
-| 8. Spring Boot | The program and its check exist. 682 build errors |
+| 8. Spring Boot | The program and its check exist. 548 build errors |
 
 **Next:** let a default build load every class of `java.base`. A list in
 `Sources/Driver/OpenJDK.swift` names the classes that it may load, and that
-list alone holds back 24,379 methods. No other single gap comes close.
+list alone holds back 23,488 methods. No other single gap comes close.
 
 ## The words
 
@@ -43,34 +43,34 @@ none of these numbers.
 ## Inventory of java.base
 
 OpenJDK 21.0.13.1+2-LTS (Corretto) for Linux x86-64: 7,616 classes and 67,589
-methods, 3,963 of them abstract.
+methods, 3,963 of them abstract. Counted on main at 2d9dac8, with #35 and #36.
 
 | Status | Methods |
 |---|---|
-| `VERIFIED` | 8,669 |
-| `IMPLEMENTED_UNVERIFIED` | 15,008 |
-| `MISSING` | 4,101 |
-| `BLOCKED` | 24,379 |
+| `VERIFIED` | 9,493 |
+| `IMPLEMENTED_UNVERIFIED` | 15,055 |
+| `MISSING` | 4,121 |
+| `BLOCKED` | 23,488 |
 | `UNSUPPORTED_BY_DESIGN` | 11,469 |
 
-The 23,677 methods of the first two rows come from:
+The 24,548 methods of the first two rows come from:
 
 | Source | Methods | Verified |
 |---|---|---|
-| OpenJDK's bytecode, compiled | 21,810 | 7,538 |
-| The C runtime or code that the compiler writes | 1,693 | 1,073 |
-| Our own version of the class, in `runtime/java` | 174 | 58 |
+| OpenJDK's bytecode, compiled | 22,653 | 8,327 |
+| The C runtime or code that the compiler writes | 1,696 | 1,090 |
+| Our own version of the class, in `runtime/java` | 199 | 76 |
 
 What holds the others back:
 
 | Methods | Reason |
 |---|---|
-| 24,379 | The list of classes does not name the class |
-| 2,034 | The C runtime has the class, but not the method: `Class`, `ClassLoader`, `Module`, `String`, the boxes and others |
-| 1,011 | The method exists by name only, and stops the program with a message when called |
-| 355 | A native method without an implementation |
-| 166 | Our own version of the class lacks it |
-| 535 | The compiler rejects it. Most need `Unsafe` or a `VarHandle` for `byte`, `short`, `char`, `boolean`, `float` or `double` |
+| 23,488 | The list of classes does not name the class |
+| 2,016 | The C runtime has the class, but not the method: `Class`, `ClassLoader`, `Module`, `String`, the boxes and others |
+| 1,019 | The method exists by name only, and stops the program with a message when called |
+| 354 | A native method without an implementation |
+| 202 | Our own version of the class lacks it |
+| 530 | The compiler rejects it. Most need `Unsafe` or a `VarHandle` for `byte`, `short`, `char`, `boolean`, `float` or `double` |
 
 What is unsupported by design:
 
@@ -122,6 +122,11 @@ missing header `xlocale.h`, define `_GNU_SOURCE` and link `-lm -ldl -lpthread`.
 They are not in the repository. So evidence from Linux is about the compiler's
 logic and the shared runtime, and CI is the evidence for macOS.
 
+### Program size
+
+A program that prints one `String.format` is 7.7 MB at a1049be and 15.9 MB with
+dates as text (#35), at `-O0` on Linux.
+
 ### Build times
 
 `shop.Shop` of [spring.md](spring.md) at `-O0` with `scripts/benchmark-compiler.py`,
@@ -149,6 +154,7 @@ What differed, now fixed:
 |---|---|
 | `dup2_x2` and its relatives with `long` and `double` | Values swapped or lost |
 | `boolean`, `byte`, `char` and `short` not narrowed on return and store | Values outside of the type's range |
+| `%` with a NaN divisor at `-O2` with LLVM 21 | The whole method returned 0 |
 | Array classes made twice under load | `a.getClass() == b.getClass()` false, at random |
 | The verifier let wrong types through | 23 of the 27 bad classes are now build errors |
 | The verifier rejected classes with a superclass that is not loaded | The Spring Boot libraries did not get past it |
@@ -181,7 +187,8 @@ questions on the JVM and natively, with two profiles, and compares.
 | Unpacked | Every library has a `module-info`, taken for one class twice |
 | Without those, main at a1049be | 5, all from the verifier, before it looks further |
 | After phase 1 | 682 |
-| Experiment: any class of `java.base` may load | 454 |
+| With dates as text (#35) | 548 |
+| Experiment before #35: any class of `java.base` may load | 454 |
 
 The experiment is not in the repository. What is left in it: classes of other
 modules (`java.desktop` for beans, `java.logging`, `java.management`,

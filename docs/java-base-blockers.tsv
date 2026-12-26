@@ -1,9 +1,9 @@
 methods_held_back	blocker	example
-24379	class not in the catalog	com/sun/crypto/provider/AESCipher.checkKeySize(Ljava/security/Key;I)V
-2034	the runtime owns the class and lacks the method	java/lang/Byte.describeConstable()Ljava/util/Optional;
-1011	stops the program when called	java/io/ObjectInputStream.<init>(Ljava/io/InputStream;)V
-355	native method without an implementation	java/io/Console.encoding()Ljava/lang/String;
-166	not in our version of the class	java/net/IDN.toASCIIInternal(Ljava/lang/String;I)Ljava/lang/String;
+23488	class not in the catalog	com/sun/crypto/provider/AESCipher.checkKeySize(Ljava/security/Key;I)V
+2016	the runtime owns the class and lacks the method	java/lang/Byte.describeConstable()Ljava/util/Optional;
+1019	stops the program when called	java/io/ObjectInputStream.<init>(Ljava/io/InputStream;)V
+354	native method without an implementation	java/io/Console.encoding()Ljava/lang/String;
+202	not in our version of the class	java/net/IDN.toASCIIInternal(Ljava/lang/String;I)Ljava/lang/String;
 31	internal error: no layout for field	java/lang/Thread.scopedValueBindings()Ljava/lang/Object;
 15	no implementation: jdk/internal/misc/Unsafe.getShort(Ljava/lang/Object;J)S	jdk/internal/misc/ScopedMemoryAccess.getShortInternal(Ljdk/internal/foreign/MemorySessionImpl;Ljava/lang/Object;J)S
 13	internal error: unhandled Class trap newInstance()Ljava/lang/Object;	java/net/URLConnection.lookupContentHandlerClassFor(Ljava/lang/String;)Ljava/net/ContentHandler;
@@ -24,7 +24,6 @@ methods_held_back	blocker	example
 6	no implementation: jdk/internal/misc/Unsafe.putBooleanVolatile(Ljava/lang/Object;JZ)V	jdk/internal/misc/Unsafe.putBooleanRelease(Ljava/lang/Object;JZ)V
 6	no implementation: jdk/internal/misc/Unsafe.putChar(Ljava/lang/Object;JC)V	jdk/internal/misc/ScopedMemoryAccess.putCharInternal(Ljdk/internal/foreign/MemorySessionImpl;Ljava/lang/Object;JC)V
 6	no implementation: jdk/internal/misc/Unsafe.putDouble(Ljava/lang/Object;JD)V	jdk/internal/misc/ScopedMemoryAccess.putDoubleInternal(Ljdk/internal/foreign/MemorySessionImpl;Ljava/lang/Object;JD)V
-5	cannot compile call to jdk/internal/misc/VM.getNanoTimeAdjustment(J)J: no implementation	java/time/Clock.currentInstant()Ljava/time/Instant;
 5	cannot compile call to sun/nio/ch/EPoll.ctl(IIII)I: no implementation	sun/nio/ch/EPollPoller.implRegister(I)V
 5	no implementation: jdk/internal/misc/Unsafe.getBooleanVolatile(Ljava/lang/Object;J)Z	java/lang/Module$EnableNativeAccess.isNativeAccessEnabled(Ljava/lang/Module;)Z
 5	no implementation: jdk/internal/misc/Unsafe.getCharVolatile(Ljava/lang/Object;J)C	jdk/internal/misc/ScopedMemoryAccess.getCharVolatileInternal(Ljdk/internal/foreign/MemorySessionImpl;Ljava/lang/Object;J)C
