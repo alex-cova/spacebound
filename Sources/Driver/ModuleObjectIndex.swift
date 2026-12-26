@@ -19,11 +19,12 @@ struct ModuleObjectIndex: Sendable {
     private let file: URL
 
     /// Nil if a part of the input has no digest. `modules` has the methods of
-    /// each module in the order in which it defines them. A new input of code
+    /// each module in the order in which it defines them, and those that only
+    /// throw because Spacebound cannot compile them. A new input of code
     /// generation, such as a property of `CodegenContext`, belongs in the key.
     init?(
         cacheDir: String?, compiler: ObjectCompiler, codegen: CodegenContext,
-        modules: [(name: String, methods: [MethodInfo])], slots: [String: Int]?, reflected: Set<String>,
+        modules: [(name: String, methods: [MethodInfo], unsupported: [MethodInfo])], slots: [String: Int]?, reflected: Set<String>,
         reflection: ReflectionMode, missingMode: MissingClassesMode, indexedNames: [String]
     ) {
         // A library has only the names of its methods, not their code.
@@ -46,7 +47,13 @@ struct ModuleObjectIndex: Sendable {
         }
         // These are also the `compiledMethods` of the context.
         for module in modules {
-            append("module", [module.name] + module.methods.flatMap { [$0.name, $0.descriptor] })
+            // One that is not required throws if code generation fails for it.
+            append("module", [module.name] + module.methods.flatMap { method in
+                let ref = MethodRef(className: module.name, name: method.name, descriptor: method.descriptor)
+                let isRequired = codegen.requiredMethods?.contains(ref) != false
+                return [method.name, method.descriptor, String(isRequired)]
+            })
+            append("unsupported", module.unsupported.flatMap { [$0.name, $0.descriptor] })
         }
         append("indexed", indexedNames)
         append("clinits", codegen.clinits.sorted())
@@ -54,6 +61,8 @@ struct ModuleObjectIndex: Sendable {
         append("admitted", codegen.admittedClasses.sorted())
         append("assertions", codegen.assertionsAsDisabled.sorted())
         append("reflected", reflected.sorted())
+        append("expression-methods", codegen.expressionMethods.sorted())
+        append("expression-classes", codegen.expressionClasses.sorted())
         append("dead", codegen.deadInvokes.map {
             cacheKey(parts: [
                 $0.caller.className, $0.caller.name, $0.caller.descriptor,

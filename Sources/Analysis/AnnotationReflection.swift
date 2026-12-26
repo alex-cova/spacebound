@@ -14,6 +14,7 @@ enum AnnotationReflection {
         var types: Set<String> = []
         var enums: Set<String> = []
         var classes: Set<String> = []
+        var strings: [String] = []
 
         fileprivate mutating func add(_ annotation: RuntimeAnnotation) {
             types.insert(annotation.type)
@@ -25,7 +26,8 @@ enum AnnotationReflection {
 
         fileprivate mutating func add(_ value: AnnotationValue) {
             switch value {
-            case .string, .primitive: break
+            case .string(let text): strings.append(text)
+            case .primitive: break
             case .className(let descriptor):
                 let element = descriptor.drop { $0 == "[" }
                 if element.hasPrefix("L") { classes.insert(String(element.dropFirst().dropLast())) }

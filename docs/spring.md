@@ -128,6 +128,7 @@ Known limits:
 - The JDK's own classes read generic signatures. A type that only a signature names is not in the program, and asking for it aborts. So does asking for the annotations of a type variable. `Class.toGenericString` and `Method.toGenericString` abort.
 - `Class.getEnclosingMethod` and `getEnclosingConstructor` need metadata of the method. `Class.getDeclaredClasses` aborts.
 - A framework makes the objects of a program by reflection, so it needs `--reflection=app` or `--reflection=full`. `app` keeps the classes that annotations name, and one that a constant in a call of `Class.forName` names, but not one that only another text names, such as the class name in a properties file. In a library it keeps the constructors and public setters of the classes that reachable code names.
+- A Spring expression, as in `@Value("#{user.name.toUpperCase()}")`, can call the methods of the JDK. The build reads the names in the expressions of a program, and keeps the methods and properties with these names on the public classes of the JDK that the program has, and the classes in `T(...)` and after `new`. It finds expressions in annotations, in the strings of a class that uses `org.springframework.expression`, and between `#{` and `}` in the `.properties`, `.yml`, `.yaml` and `.xml` files of the inputs. One that the program puts together, or that comes from outside, such as an environment variable, may name a method that is not kept. A method of the JDK that Spacebound cannot compile, such as `String.chars`, throws `UnsupportedOperationException` when an expression calls it.
 - The value of `@Target` or `@Retention` can be read only if the program uses `ElementType` or `RetentionPolicy` itself. An annotation value that names a class outside the program throws `TypeNotPresentException` when it is read.
 - The classes of `org.w3c.dom`, `javax.xml.parsers` and `javax.naming` exist by name only.
 - `Constructor.getParameterAnnotations` of an enum or a local class can have a different length than on the JVM.
@@ -145,7 +146,6 @@ Known limits:
 
 On Linux x86-64 at `-O0` each of the programs builds in about 25 seconds with 4 cores to an executable of 67 MB, and in about 7 after a change to one class. The first runs in 0.13 seconds, against 0.4 on the JVM, and the second in 0.24, against 1.05.
 
-- An expression in `@Value` or `@EventListener` can call the methods of the program's classes, but not those of the JDK, such as `name.toUpperCase()`. Reflection does not find them.
 - Aspects, `@Lazy` parameters and scoped proxies on interfaces of the JDK.
 - `Package.getImplementationVersion`.
 

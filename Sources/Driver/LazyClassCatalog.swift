@@ -59,10 +59,13 @@ public final class LazyClassCatalog: @unchecked Sendable {
     }
 
     func resources(
-        path: String, root: String, directory: String = "", includeClassBytes: Set<String>? = nil
+        path: String, root: String, directory: String = "", suffixes: [String] = [""],
+        includeClassBytes: Set<String>? = nil
     ) throws -> [Resource] {
         try lock.withLock {
-            try reader.resources(path: path, root: root, directory: directory, includeClassBytes: includeClassBytes)
+            try reader.resources(
+                path: path, root: root, directory: directory, suffixes: suffixes,
+                includeClassBytes: includeClassBytes)
         }
     }
 

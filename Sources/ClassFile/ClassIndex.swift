@@ -148,10 +148,12 @@ public final class JarReader {
     }
 
     public func resources(
-        path: String, root: String, directory: String = "", includeClassBytes: Set<String>? = nil
+        path: String, root: String, directory: String = "", suffixes: [String] = [""],
+        includeClassBytes: Set<String>? = nil
     ) throws -> [Resource] {
         try ClassSource.resources(
-            path: path, root: root, directory: directory, includeClassBytes: includeClassBytes, reader: self)
+            path: path, root: root, directory: directory, suffixes: suffixes,
+            includeClassBytes: includeClassBytes, reader: self)
     }
 
     public func read(_ location: ClassLocation) throws -> Data {

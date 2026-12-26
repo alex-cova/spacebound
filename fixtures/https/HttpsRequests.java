@@ -266,14 +266,16 @@ public class HttpsRequests {
                 failed("closed", e);
             }
         }
-        // Closing it ends a read on another thread.
+        // Closing it ends a read on another thread. On the JVM that read
+        // throws or finds the end, whichever comes first.
         SSLSocket blocked = (SSLSocket) factory.createSocket("localhost", PORTS.get("trusted"));
         blocked.startHandshake();
         Thread reader = new Thread(() -> {
             try {
-                System.out.println("read " + blocked.getInputStream().read());
+                int read = blocked.getInputStream().read();
+                System.out.println(read < 0 ? "the read ended" : "read " + read);
             } catch (IOException e) {
-                System.out.println("the read failed");
+                System.out.println("the read ended");
             }
         });
         reader.start();

@@ -406,12 +406,19 @@ private func buildExecutable(
     }
     let resourceCatalog = universe.lazyCatalog
     lazy var serviceProviders = inputServiceProviders(request.inputs, catalog: resourceCatalog)
-    var reachabilityPasses = 1
-    var reachability = computeProgramReachability(
-        entries: entries, classes: &workingClasses,
-        skipBody: skipReflectBody, loadClass: loadClass,
-        keepsNamedConstructors: request.reflection == .app, findServiceProviders: { serviceProviders })
-    if let javaHomeForShells {
+    var expressions = ExpressionNames()
+    var reachabilityPasses = 0
+    func findReachable() throws -> ReachabilityResult {
+        func compute() -> ReachabilityResult {
+            reachabilityPasses += 1
+            return computeProgramReachability(
+                entries: entries, classes: &workingClasses,
+                skipBody: skipReflectBody, loadClass: loadClass,
+                keepsNamedConstructors: request.reflection == .app, expressions: expressions,
+                findServiceProviders: { serviceProviders })
+        }
+        var reachability = compute()
+        guard let javaHomeForShells else { return reachability }
         // Lazy jar ingest materializes reachable classes during
         // reachability, after the first shell expansion above. Expand again
         // over the discovered closure and re-run reachability so late-loaded
@@ -435,13 +442,36 @@ private func buildExecutable(
                 universe.jdkPinned[name] = classFile
             }
             workingClasses = universe.all
-            reachabilityPasses += 1
-            reachability = computeProgramReachability(
-                entries: entries, classes: &workingClasses,
-                skipBody: skipReflectBody, loadClass: loadClass,
-                keepsNamedConstructors: request.reflection == .app, findServiceProviders: { serviceProviders })
+            reachability = compute()
         }
         syncUniverseAfterReachability(universe: &universe, classes: workingClasses)
+        return reachability
+    }
+    var reachability = try findReachable()
+    // The first search finds the classes whose annotations have expressions,
+    // and the second one the methods of the JDK that these name.
+    var requiredMethods: Set<MethodRef>?
+    if let jdkCatalog, request.reflection != .minimal,
+        reachability.classes.contains("org/springframework/expression/ExpressionParser")
+    {
+        expressions = expressionNames(
+            inputs: request.inputs, classes: reachability.classes.sorted().compactMap { workingClasses[$0] },
+            catalog: resourceCatalog)
+        if !expressions.isEmpty {
+            requiredMethods = reachability.methods
+            reachability = try findReachable()
+            let calls = try callClasses(
+                for: expressions, classes: workingClasses.filter { reachability.classes.contains($0.key) },
+                catalog: jdkCatalog)
+            for call in calls {
+                workingClasses[call.thisClass] = call
+                reflectedClasses.insert(call.thisClass)
+                entries += call.methods.map {
+                    MethodRef(className: call.thisClass, name: $0.name, descriptor: $0.descriptor)
+                }
+            }
+            if !calls.isEmpty { reachability = try findReachable() }
+        }
     }
     // Classes the JDK catalog supplied count as admitted, like the rest of
     // the JDK: full reflection must not root all of their methods.
@@ -586,6 +616,7 @@ private func buildExecutable(
     let hierarchy = universe.hierarchy
     var analyses: [MethodRef: MethodAnalysis] = [:]
     var diagnostics: [UnsupportedDiagnostic] = []
+    var unsupported = Set<MethodRef>()
     let analyzeStarted = Date()
     let sortedMethods = reachability.methods.sorted(by: methodRefLess)
     let attempts = try parallelMap(items: sortedMethods, width: jobs) {
@@ -617,7 +648,9 @@ private func buildExecutable(
         case .failure(let error):
             // Full-mode reflect-only members stay omitted instead of
             // failing the build; invoking them traps loudly.
-            if baseMethods.contains(ref) {
+            if requiredMethods?.contains(ref) == false {
+                unsupported.insert(ref)
+            } else if baseMethods.contains(ref) {
                 diagnostics.append(error)
             } else {
                 reflectOmitted.append(ref)
@@ -634,7 +667,13 @@ private func buildExecutable(
     var irCacheHits = 0
 
     let analyzeSeconds = Date().timeIntervalSince(analyzeStarted)
-    diagnostics += missing
+    // What only expressions reach never fails the build.
+    for diagnostic in missing {
+        let context = diagnostic.context
+        let ref = MethodRef(
+            className: context.className, name: context.methodName, descriptor: context.descriptor)
+        if requiredMethods?.contains(ref) == false { unsupported.insert(ref) } else { diagnostics.append(diagnostic) }
+    }
 
     // Stats are written on every exit (best-effort when failing): at
     // full-jar scale the load/reach/analyze timings of a rejected build
@@ -771,6 +810,14 @@ private func buildExecutable(
                 className: className, name: entry.method.name, descriptor: entry.method.descriptor))
         }
     }
+    var unsupportedMethods: [String: [MethodInfo]] = [:]
+    for ref in unsupported.sorted(by: methodRefLess) {
+        guard let method = allClasses[ref.className]?.methods.first(where: {
+            $0.name == ref.name && $0.descriptor == ref.descriptor
+        }) else { continue }
+        unsupportedMethods[ref.className, default: []].append(method)
+        compiledMethods.insert(ref)
+    }
     var warnings: [String] = []
     var missingClasses = MissingClasses.none
     if request.missingClasses == .runtime {
@@ -797,9 +844,11 @@ private func buildExecutable(
         libs: universe.libNames, deadInvokes: reachability.deadInvokes,
         enumClasses: enumClassNames(classes: universe.all),
         compiledMethods: compiledMethods,
+        requiredMethods: requiredMethods,
         assertionsAsDisabled: assertionsAsDisabled,
         admittedClasses: Set(universe.jdkPinned.keys),
         isReflected: { [reflectedClasses] in request.reflection == .full || reflectedClasses.contains($0) },
+        expressionMethods: expressions.methods, expressionClasses: reachability.classesOfExpressions,
         makesProxies: reachability.makesProxies,
         missingClasses: missingClasses,
         jdkData: try jdkCatalog?.dataFiles(for: universe.all) ?? [:])
@@ -829,8 +878,8 @@ private func buildExecutable(
     // Library classes are dropped at the end: their registrations and
     // bodies live in the archives, and emitting them again would duplicate
     // symbols at link time.
-    var moduleClasses = Set(byClass.keys)
-    for className in byClass.keys {
+    var moduleClasses = Set(byClass.keys).union(unsupportedMethods.keys)
+    for className in moduleClasses {
         var current = hierarchy.superclassName(of: className)
         while let superName = current, allClasses[superName] != nil {
             moduleClasses.insert(superName)
@@ -853,7 +902,7 @@ private func buildExecutable(
     let moduleIndex = request.inventory == .full && request.generatedInput == nil
         ? ModuleObjectIndex(
             cacheDir: request.cacheDir, compiler: compiler, codegen: codegenContext,
-            modules: moduleNames.map { ($0, (byClass[$0] ?? []).map(\.method)) }, slots: sharedSlots,
+            modules: moduleNames.map { ($0, (byClass[$0] ?? []).map(\.method), unsupportedMethods[$0] ?? []) }, slots: sharedSlots,
             reflected: reflectedClasses, reflection: request.reflection, missingMode: request.missingClasses,
             indexedNames: universe.lazyCatalog?.indexedBinaryNames() ?? [])
         : nil
@@ -875,8 +924,10 @@ private func buildExecutable(
     }
     let moduleMethods = byClass
     let earlierObjects = Dictionary(uniqueKeysWithValues: zip(moduleNames, moduleIndex?.objects ?? []))
+    let throwingMethods = unsupportedMethods
     let generate = { @Sendable (className: String) throws -> GeneratedModule in
         let methods = moduleMethods[className] ?? []
+        let unsupported = throwingMethods[className] ?? []
         let base = className.replacingOccurrences(of: "/", with: "_")
         var result = GeneratedModule(
             className: className, methodCount: methods.count,
@@ -888,7 +939,7 @@ private func buildExecutable(
             return result
         }
         let text: String
-        if methods.isEmpty {
+        if methods.isEmpty, unsupported.isEmpty {
             do {
                 text = try generateMetadataModule(allClasses[className]!, context: codegenContext)
             } catch let error as UnsupportedDiagnostic {
@@ -897,7 +948,7 @@ private func buildExecutable(
             }
         } else {
             (text, result.diagnostics) = generateModuleLenient(
-                allClasses[className]!, methods: methods, context: codegenContext)
+                allClasses[className]!, methods: methods, unsupported: unsupported, context: codegenContext)
             if !result.diagnostics.isEmpty { return result }
         }
         result.irBytes = text.utf8.count
@@ -1328,6 +1379,7 @@ private func launcherSource(
         "    spacebound_gc_start();",
     ]
     if generics { lines.append("    spacebound_register_generics(&generics);") }
+    if context.hasCallClasses { lines.append("    spacebound_register_calls();") }
     if !resources.entries.isEmpty {
         lines.append(
             "    spacebound_register_resources(resources, sizeof(resources) / sizeof(resources[0]), spacebound_resource_data);")

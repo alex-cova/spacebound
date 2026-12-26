@@ -54,6 +54,8 @@ struct ClassIndexTests {
         #expect(Set(index.neighbors(of: "Keep") ?? []) == ["Keep", "Skip"])
         let found = try reader.resources(path: outer.path, root: "app", directory: "META-INF/services/")
         #expect(found.first { $0.name == "META-INF/services/example.Service" }?.data == Data("example.Provider\n".utf8))
+        let named = try reader.resources(path: outer.path, root: "app", suffixes: [".Service", ".xml"])
+        #expect(named.compactMap { $0.data == nil ? nil : $0.name } == ["META-INF/services/example.Service"])
         let filtered = try reader.resources(path: outer.path, root: "app", includeClassBytes: ["Keep"])
         #expect(filtered.first { $0.name == "Keep.class" }?.data == Data([1]))
         let omitted = try #require(filtered.first { $0.name == "Skip.class" })

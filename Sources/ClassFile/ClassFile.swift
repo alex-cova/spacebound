@@ -112,8 +112,8 @@ public struct ClassFile: Sendable {
     public let pool: ConstantPool
     /// Parsed `BootstrapMethods` attribute (empty when absent).
     public let bootstrapMethods: [BootstrapMethod]
-    /// Digest of the exact class bytes. Synthetic/modified ClassFiles have
-    /// no source identity and are not eligible for persistent verification reuse.
+    /// Digest of the exact class bytes, or for a `CallClass` of what is in it.
+    /// Other synthetic or modified ClassFiles have no source identity.
     public internal(set) var sourceDigest: String? = nil
 
     /// Parse one class file. Every structural error throws `ClassFileError`
