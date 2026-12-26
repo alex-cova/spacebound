@@ -9,6 +9,12 @@ Java classes of Spacebound. Most replace JDK classes with the same names.
   place of the JDK's own implementation of TLS.
 - `java/util/concurrent/ThreadLocalRandom` keeps a generator for each thread
   without the fields of the JDK's `Thread`.
+- `sun/util/resources/DateTexts` and `ZoneTexts` hold the names of dates and
+  time zones, which `scripts/GenerateDateTexts.java` copies from a JDK. The
+  classes next to them, and those in `sun/util/locale/provider`, give them to
+  the JDK's own classes that format dates.
+- `java/time/chrono/HijrahChronologyMethods` replaces a method of the JDK's
+  class of that name without the suffix.
 - The others are small versions of classes that need security providers, tables
   of Unicode or files of a JDK. They hold what reading a certificate needs.
 
