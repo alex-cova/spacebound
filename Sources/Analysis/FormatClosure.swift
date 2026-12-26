@@ -157,30 +157,41 @@ public func maximumFormatSuppression(classes: [String: ClassFile]) -> Set<DeadIn
 
 /// Constant format strings executed by `methods`, or nil when any format
 /// argument is not a compile-time constant. An empty array means no format
-/// call was seen.
+/// call was seen. `entries` are methods that code outside of `methods` calls
+/// too, so nothing is known about their arguments.
 public func constantFormatStrings(
-    methods: Set<MethodRef>, classes: [String: ClassFile]
+    methods: Set<MethodRef>, classes: [String: ClassFile], entries: Set<MethodRef> = []
 ) -> [String]? {
+    // Most programs have a format string that is not a constant, or have only
+    // constants. The few methods with a call of `format` tell.
+    let callers = methods.filter { classes[$0.className].map(namesFormat) ?? false }
+    let direct = collectFormatUses(methods: callers, classes: classes)
+    if direct.unknown { return nil }
+    var strings = Set<String>()
+    var isPassed = false
+    for site in direct.sites {
+        switch site.arg {
+        case .unknown: return nil
+        case .constant(let string): strings.insert(string)
+        case .param: isPassed = true
+        }
+    }
+    if !isPassed { return strings.sorted() }
     let collected = collectFormatUses(methods: methods, classes: classes)
     if collected.unknown { return nil }
-    return resolveFormatStrings(sites: collected.sites, calls: collected.calls)?.sorted()
+    return resolveFormatStrings(
+        sites: collected.sites, calls: collected.calls, entries: entries, classes: classes)?.sorted()
 }
 
 /// Arms `methods` cannot take, given the constant format strings they execute.
 /// A non-constant format string, or `FormatSpecifier.print` reached without
 /// any visible format call, yields `.unknown` (no suppression).
 public func formatSuppression(
-    methods: Set<MethodRef>, classes: [String: ClassFile]
+    methods: Set<MethodRef>, classes: [String: ClassFile], entries: Set<MethodRef> = []
 ) -> FormatSuppression {
-    let collected = collectFormatUses(methods: methods, classes: classes)
-    if collected.unknown { return .unknown }
-    if collected.sites.isEmpty {
-        if reachesFormatPrint(methods) { return .unknown }
-        return .suppress([])
-    }
-    guard let strings = resolveFormatStrings(sites: collected.sites, calls: collected.calls) else {
-        return .unknown
-    }
+    guard let strings = constantFormatStrings(methods: methods, classes: classes, entries: entries)
+    else { return .unknown }
+    if strings.isEmpty { return reachesFormatPrint(methods) ? .unknown : .suppress([]) }
     var needs = FormatNeeds()
     for string in strings {
         guard let part = parseFormatNeeds(string) else { return .unknown }
@@ -319,7 +330,7 @@ extension ArmKind {
     }
 }
 
-private func reachesFormatPrint(_ methods: Set<MethodRef>) -> Bool {
+public func reachesFormatPrint(_ methods: Set<MethodRef>) -> Bool {
     methods.contains {
         $0.name == "print" && $0.descriptor == printObjectDescriptor
             && isFormatSpecifierClass($0.className)
@@ -399,6 +410,43 @@ private struct RecordedCall {
     var hasReceiver: Bool
 }
 
+/// Whether the constants of `classFile` name a method that takes a format
+/// string.
+private func namesFormat(_ classFile: ClassFile) -> Bool {
+    let source = classFile.thisClass
+    return classFile.pool.allEntries(source: source).contains { _, entry in
+        guard case .methodref(let owner, let nameAndType) = entry,
+            let (name, descriptor) = try? classFile.pool.nameAndType(at: nameAndType, source: source),
+            name == "format" || name == "formatted",
+            let owner = try? classFile.pool.className(at: owner, source: source)
+        else { return false }
+        return formatSpec(owner: owner, name: name, descriptor: descriptor) != nil
+    }
+}
+
+/// Methods that the method references and lambdas of `insn` call, with
+/// arguments that only the library knows.
+private func handledMethods(_ insn: Instruction, _ classFile: ClassFile) -> [MethodRef] {
+    let source = classFile.thisClass
+    guard case .invokeDynamic(let index) = insn.operand,
+        case .invokeDynamic(let bootstrap, _)? = try? classFile.pool.entry(at: index, source: source),
+        classFile.bootstrapMethods.indices.contains(bootstrap)
+    else { return [] }
+    return classFile.bootstrapMethods[bootstrap].argumentIndices.compactMap { argument in
+        guard case .methodHandle(_, let reference)? = try? classFile.pool.entry(at: argument, source: source),
+            let entry = try? classFile.pool.entry(at: reference, source: source)
+        else { return nil }
+        switch entry {
+        case .methodref(let owner, let nameAndType), .interfaceMethodref(let owner, let nameAndType):
+            guard let owner = try? classFile.pool.className(at: owner, source: source),
+                let (name, descriptor) = try? classFile.pool.nameAndType(at: nameAndType, source: source)
+            else { return nil }
+            return MethodRef(className: owner, name: name, descriptor: descriptor)
+        default: return nil
+        }
+    }
+}
+
 private struct FormatCollection {
     var sites: [FormatSite]
     var calls: [RecordedCall]
@@ -442,10 +490,38 @@ private func collectFormatUses(
                 let outcome = sim.apply(insn, classFile: classFile)
                 switch outcome {
                 case .ok(let call):
+                    if insn.opcode == .invokedynamic {
+                        for callee in handledMethods(insn, classFile) {
+                            if formatSpec(
+                                owner: callee.className, name: callee.name,
+                                descriptor: callee.descriptor) != nil
+                            {
+                                sites.append(FormatSite(caller: ref, arg: .unknown))
+                            }
+                            calls.append(RecordedCall(
+                                caller: ref, callee: callee, operands: [], trusted: false,
+                                hasReceiver: false))
+                        }
+                    }
                     if let call {
                         calls.append(RecordedCall(
                             caller: ref, callee: call.callee, operands: call.operands,
                             trusted: !sim.tainted, hasReceiver: call.hasReceiver))
+                        if call.callee.className == "java/lang/String",
+                            call.callee.name == "format" || call.callee.name == "formatted"
+                        {
+                            // `String` has no body here. The code generator makes this call.
+                            let descriptor = "(Ljava/lang/String;[Ljava/lang/Object;)Ljava/util/Formatter;"
+                            let hasLocale = call.callee.descriptor.hasPrefix("(Ljava/util/Locale;")
+                            calls.append(RecordedCall(
+                                caller: ref,
+                                callee: MethodRef(
+                                    className: "java/util/Formatter", name: "format",
+                                    descriptor: hasLocale
+                                        ? "(Ljava/util/Locale;" + descriptor.dropFirst() : descriptor),
+                                operands: [.other] + call.operands, trusted: !sim.tainted,
+                                hasReceiver: true))
+                        }
                         if let spec = formatSpec(
                             owner: call.callee.className, name: call.callee.name,
                             descriptor: call.callee.descriptor)
@@ -481,8 +557,28 @@ private enum ResolveResult {
     case unknown
 }
 
-private func resolveFormatStrings(sites: [FormatSite], calls: [RecordedCall]) -> [String]? {
+/// The strings that reach `sites`. A call with a receiver counts for every
+/// method with the same name and descriptor, whatever its class, because it
+/// can reach an override. Constructors and static methods have none.
+private func resolveFormatStrings(
+    sites: [FormatSite], calls: [RecordedCall], entries: Set<MethodRef>, classes: [String: ClassFile]
+) -> [String]? {
+    let hierarchy = ClassHierarchy(classes: classes)
     var memo: [String: ResolveResult] = [:]
+    let callsOfName = Dictionary(grouping: calls) { $0.callee.name + $0.callee.descriptor }
+    // Reflection can call every method and constructor of the program. The JDK
+    // passes a format to none of them by itself.
+    func isJDK(_ method: MethodRef) -> Bool {
+        ["java/", "jdk/", "sun/"].contains { method.className.hasPrefix($0) }
+    }
+    let reflects = calls.contains {
+        let name = $0.callee.className + "." + $0.callee.name
+        return (name == "java/lang/reflect/Method.invoke" || name == "java/lang/reflect/Constructor.newInstance")
+            && !isJDK($0.caller)
+    }
+    func isOpen(_ method: MethodRef) -> Bool {
+        entries.contains(method) || (reflects && !isJDK(method))
+    }
     var visiting = Set<String>()
 
     func passed(to callee: MethodRef, slot: Int) -> ResolveResult {
@@ -491,11 +587,13 @@ private func resolveFormatStrings(sites: [FormatSite], calls: [RecordedCall]) ->
         if visiting.contains(key) { return .unknown }
         visiting.insert(key)
         defer { visiting.remove(key) }
-        let matches = calls.filter {
-            $0.callee.className == callee.className && $0.callee.name == callee.name
-                && $0.callee.descriptor == callee.descriptor
+        let matches = (callsOfName[callee.name + callee.descriptor] ?? []).filter {
+            if $0.callee.className == callee.className { return true }
+            if callee.name == "<init>" { return false }
+            return $0.hasReceiver || !$0.trusted
+                || hierarchy.superclassChain(of: $0.callee.className).contains(callee.className)
         }
-        if matches.isEmpty {
+        if matches.isEmpty || isOpen(callee) {
             memo[key] = .unknown
             return .unknown
         }

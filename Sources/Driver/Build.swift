@@ -403,14 +403,17 @@ private func buildExecutable(
     lazy var serviceProviders = inputServiceProviders(request.inputs, catalog: resourceCatalog)
     var expressions = ExpressionNames()
     var reachabilityPasses = 0
+    var allFormats = false
     func findReachable() throws -> ReachabilityResult {
         func compute() -> ReachabilityResult {
             reachabilityPasses += 1
-            return computeProgramReachability(
+            let result = computeProgramReachability(
                 entries: entries, classes: &workingClasses,
-                skipBody: skipReflectBody, loadClass: loadClass,
+                skipBody: skipReflectBody, loadClass: loadClass, needsAllFormats: allFormats,
                 keepsNamedConstructors: request.reflection == .app, expressions: expressions,
                 findServiceProviders: { serviceProviders })
+            allFormats = needsAllFormats(result)
+            return result
         }
         var reachability = compute()
         guard let javaHomeForShells else { return reachability }
@@ -507,10 +510,11 @@ private func buildExecutable(
         // reach an object that the other one makes.
         let extra = computeProgramReachability(
             entries: entries + extraEntries, classes: &workingClasses,
-            skipBody: skipReflectBody, loadClass: loadClass,
+            skipBody: skipReflectBody, loadClass: loadClass, needsAllFormats: allFormats,
                 keepsNamedConstructors: request.reflection == .app, findServiceProviders: { serviceProviders })
         reachability.methods.formUnion(extra.methods)
         reachability.classes.formUnion(extra.classes)
+        reachability.deadInvokes.formIntersection(extra.deadInvokes)
         reachability.externalClasses.formUnion(extra.externalClasses)
         reachability.dynamicSites.formUnion(extra.dynamicSites)
         reachability.findsResources = reachability.findsResources || extra.findsResources
@@ -1134,7 +1138,8 @@ private func buildExecutable(
         do {
             try runClang(
                 clang.path,
-                args: objectFiles + [runtimeO.path, launcherO.path] + archiveArgs + ["-o", tmpOut])
+                args: objectFiles + [runtimeO.path, launcherO.path] + archiveArgs
+                    + unusedCodeFlags(targetTriple: report.targetTriple) + ["-o", tmpOut])
             clangInvocations += 1
         } catch {
             throw try failKeepingTemp(error)

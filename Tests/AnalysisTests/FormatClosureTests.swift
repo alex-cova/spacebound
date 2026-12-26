@@ -103,6 +103,39 @@ struct FormatClosureTests {
         #expect(strings == nil)
     }
 
+    /// `Helper.log(String)` formats its argument. `Caller.m()` passes a constant
+    /// to `callee`, a method with the same name.
+    private func helperAndCaller(callee: String, _ literal: String) -> [String: ClassFile] {
+        let formatDesc = "(Ljava/lang/String;[Ljava/lang/Object;)Ljava/lang/String;"
+        let helperAsm = Asm()
+        let format = helperAsm.methodref(owner: "java/lang/String", name: "format", desc: formatDesc)
+        let helper = helperAsm.build(
+            thisClass: "Helper",
+            methods: [Asm.AsmMethod(
+                access: 0x0001, name: "log", desc: "(Ljava/lang/String;)V", maxStack: 2, maxLocals: 2,
+                code: [0x2B, 0x01, 0xB8, UInt8(format >> 8), UInt8(format & 0xFF), 0x57, 0xB1], handlers: [])])
+        let callerAsm = Asm()
+        let log = callerAsm.methodref(owner: callee, name: "log", desc: "(Ljava/lang/String;)V")
+        let constant = callerAsm.string(literal)
+        let caller = callerAsm.build(
+            thisClass: "Caller",
+            methods: [Asm.AsmMethod(
+                access: 0x0009, name: "m", desc: "()V", maxStack: 2, maxLocals: 1,
+                code: [0x01, 0x12, UInt8(constant), 0xB6, UInt8(log >> 8), UInt8(log & 0xFF), 0xB1], handlers: [])])
+        return ["Helper": helper, "Caller": caller]
+    }
+
+    @Test("A constant counts where it can reach an override, and says nothing about an entry")
+    func passedFormats() {
+        let log = MethodRef(className: "Helper", name: "log", descriptor: "(Ljava/lang/String;)V")
+        let methods: Set = [log, MethodRef(className: "Caller", name: "m", descriptor: "()V")]
+        for callee in ["Helper", "SuperclassOfHelper"] {
+            let classes = helperAndCaller(callee: callee, "%d")
+            #expect(constantFormatStrings(methods: methods, classes: classes) == ["%d"])
+            #expect(constantFormatStrings(methods: methods, classes: classes, entries: [log]) == nil)
+        }
+    }
+
     @Test("%s keeps printString and drops printDateTime")
     func suppressesDateTimeForString() throws {
         let classes = try specifierAndCaller("%s")
