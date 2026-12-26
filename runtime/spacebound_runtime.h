@@ -116,7 +116,7 @@ void *spacebound_class_get_type_parameters(void *token);
 
 // Closed-image reflection (Method / Field / Constructor shells).
 void spacebound_reflect_register(spacebound_class_t *declaring, void *methods, int nmethods, void *ctors,
-                               int nctors, void *fields, int nfields, void *rget, void *rset, void *invoke,
+                               int nctors, void *fields, int nfields, void *invoke,
                                void *construct, int class_modifiers, const char *nest_host, void *annos,
                                int nannos);
 void *spacebound_class_get_declared_methods(void *classToken);
@@ -450,19 +450,19 @@ int spacebound_string_isblank(void *s);
 int spacebound_string_indexof(void *s, int ch, int from);
 // Copy of [begin, end). Bad bounds throw StringIndexOutOfBoundsException.
 void *spacebound_string_substring(void *s, int begin, int end);
-// Byte array at this runtime's stride (4), low 8 bits. Empty interns "".
+// Latin-1 values. Empty interns "".
 void *spacebound_string_from_latin1_bytes(void *array);
 // JDK String(byte[], byte coder). Coder 0 is Latin-1, re-encoded as UTF-8.
 // Coder 1 is packed UTF-16 and throws InternalError: this runtime does not
 // use the JDK value/coder layout.
 void *spacebound_string_from_bytes_and_coder(void *array, int coder);
-// UTF-16 code units of a Spacebound string, one i32 slot per char.
+// UTF-16 code units of a Spacebound string.
 // JDK String.toCharArray reads the byte[] value field; this is that
 // operation on the runtime representation. Unpaired surrogates are
 // already replaced when the class file is decoded.
 void *spacebound_string_to_chars(void *s);
 // DecimalDigits.uncheckedPutCharLatin1 stores one Latin-1 byte through
-// Unsafe. Byte arrays here are stride 4, so the store is a runtime hook.
+// Unsafe.
 void spacebound_digits_put_latin1(void *array, int index, int value);
 void *spacebound_string_valueof_int(int v);
 void *spacebound_string_valueof_long(long long v);
@@ -532,7 +532,7 @@ void *spacebound_sb_new(void);
 void spacebound_sb_init_capacity(void *sb, int capacity);
 // StringBuilder(String). Null throws the JDK length NPE. Capacity is length+16.
 void spacebound_sb_init_string(void *sb, void *text);
-// char[] elements are stride-4 UTF-16 units. A high surrogate followed by a
+// char[] elements are UTF-16 units. A high surrogate followed by a
 // low one appends one supplementary code point.
 void spacebound_sb_append_chars(void *sb, void *chars);
 // AbstractStringBuilder.append(char[], int, int). Bounds use the same

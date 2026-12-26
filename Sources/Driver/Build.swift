@@ -29,6 +29,8 @@ public struct BuildRequest: Sendable {
     public var springClasses: Bool
     /// Whether the program records the methods that run.
     public var recordsCoverage: Bool
+    /// Methods to explain, as `java.util.HashMap.put`: which calls lead there.
+    public var why: [String]
     /// The directory with those classes, which is also the last input.
     var generatedInput: String?
 
@@ -40,8 +42,9 @@ public struct BuildRequest: Sendable {
         jdkHome: String? = nil, admits: [String] = [], defaultJDKAdmits: Bool = true,
         reflection: ReflectionMode = .minimal, optimization: OptimizationLevel = .none,
         missingClasses: MissingClassesMode = .error, springClasses: Bool = false,
-        recordsCoverage: Bool = false
+        recordsCoverage: Bool = false, why: [String] = []
     ) {
+        self.why = why
         self.recordsCoverage = recordsCoverage
         self.output = output
         self.mainClass = mainClass
@@ -111,9 +114,25 @@ func methodRefLess(_ a: MethodRef, _ b: MethodRef) -> Bool {
 
 /// For each method with a problem, the calls that lead to it.
 func printPaths(to diagnostics: [UnsupportedDiagnostic], foundIn: [MethodRef: MethodRef]) {
-    let refs = Set(diagnostics.map {
-        MethodRef(className: $0.context.className, name: $0.context.methodName, descriptor: $0.context.descriptor)
-    })
+    printPaths(
+        to: Set(diagnostics.map {
+            MethodRef(className: $0.context.className, name: $0.context.methodName, descriptor: $0.context.descriptor)
+        }), foundIn: foundIn)
+}
+
+/// The answers to `--why`, for a method or all of a class.
+func explain(_ names: [String], in reachability: ReachabilityResult) {
+    for name in names {
+        let found = reachability.methods.filter {
+            let owner = dotted($0.className)
+            return owner == name || "\(owner).\($0.name)" == name
+        }
+        if found.isEmpty { print("spacebound: \(name) is not in the program") }
+        printPaths(to: found, foundIn: reachability.foundIn)
+    }
+}
+
+private func printPaths(to refs: Set<MethodRef>, foundIn: [MethodRef: MethodRef]) {
     for ref in refs.sorted(by: methodRefLess) {
         print("spacebound: \(ref.className).\(ref.name)\(ref.descriptor) is here because of")
         var next = foundIn[ref]
@@ -365,37 +384,11 @@ private func buildExecutable(
     }
     let reachStarted = Date()
     let skipReflectBody = { (ref: MethodRef, _: MethodInfo) -> Bool in
-            // Runtime-owned bodies never run, so scanning them would only
-            // pull initializers and classes the image never needs.
-            if isRuntimeOwnedClass(ref.className) {
-                return true
-            }
-            if isHookedJDKBody(
-                owner: ref.className, name: ref.name, descriptor: ref.descriptor)
-            {
-                return true
-            }
-            // JDK helpers lowered to loud traps (see emitUnimplementedJDKTrap):
-            // their bodies never run, so scanning them would only pull
-            // initializers and classes the image never needs.
-            switch (ref.className, ref.name, ref.descriptor) {
-            case (
-                "jdk/internal/util/ArraysSupport", "utf16hashCode",
-                "(I[BII)I"
-            ),
-                (
-                    "jdk/internal/util/ArraysSupport", "vectorizedMismatch",
-                    "(Ljava/lang/Object;JLjava/lang/Object;JII)I"
-                ),
-                (
-                    "jdk/internal/util/ArraysSupport", "vectorizedHashCode",
-                    "(Ljava/lang/Object;IIII)I"
-                ):
-                return true
-            default:
-                return false
-            }
-        }
+        // Runtime-owned bodies never run, so scanning them would only
+        // pull initializers and classes the image never needs.
+        isRuntimeOwnedClass(ref.className)
+            || isHookedJDKBody(owner: ref.className, name: ref.name, descriptor: ref.descriptor)
+    }
     var entries = [entry]
     // The classes whose members reflection reaches, for `ReflectionMode.app`.
     var reflectedClasses = Set<String>()
@@ -771,6 +764,7 @@ private func buildExecutable(
         }
     }
 
+    explain(request.why, in: reachability)
     if !diagnostics.isEmpty {
         if let path = request.statsJson {
             try? writeStatsFile(

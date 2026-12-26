@@ -174,16 +174,62 @@ private func dispatchLines(
     return (lines, "\(tag).target")
 }
 
-/// Volatile load as a sequentially-consistent atomic (JLS 17.4). All field
-/// storage is naturally aligned (`instanceLayout`, globals), so the
-/// explicit `align` always matches the address.
-func atomicLoadLine(result: String, type llvmType: String, address: String) -> String {
-    "  \(result) = load atomic \(llvmType), ptr \(address) seq_cst, align \(llvmType == "i32" ? 4 : 8)"
-}
+/// How a value of a type is kept in fields and arrays, and what a method
+/// computes with. The sizes are those of the JVM, which `Unsafe` and
+/// `VarHandle` callers count on.
+struct MemoryType: Equatable {
+    /// First letter of the descriptor.
+    let kind: Character
 
-/// Volatile store as a sequentially-consistent atomic (JLS 17.4).
-func atomicStoreLine(type llvmType: String, value: String, address: String) -> String {
-    "  store atomic \(llvmType) \(value), ptr \(address) seq_cst, align \(llvmType == "i32" ? 4 : 8)"
+    init(_ descriptor: String) { kind = descriptor.first ?? "L" }
+
+    var bytes: Int {
+        switch kind {
+        case "Z", "B": return 1
+        case "C", "S": return 2
+        case "I", "F": return 4
+        default: return 8
+        }
+    }
+
+    /// The LLVM type in memory.
+    var stored: String {
+        switch kind {
+        case "J", "D": return "i64"
+        case "L", "[": return "ptr"
+        default: return "i\(bytes * 8)"
+        }
+    }
+
+    /// The LLVM type that a method computes with.
+    var computed: String { bytes < 4 ? "i32" : stored }
+
+    /// Lines that turn a stored value into one that a method computes with.
+    func widened(_ value: String, as result: String) -> String {
+        "  \(result) = \(kind == "Z" || kind == "C" ? "zext" : "sext") \(stored) \(value) to i32"
+    }
+
+    /// Lines that read memory. A volatile read is a sequentially consistent
+    /// atomic (JLS 17.4). Fields and elements are naturally aligned.
+    func loadLines(into result: String, from address: String, isVolatile: Bool = false) -> [String] {
+        let value = bytes < 4 ? "\(result).s" : result
+        let load =
+            isVolatile
+            ? "  \(value) = load atomic \(stored), ptr \(address) seq_cst, align \(bytes)"
+            : "  \(value) = load \(stored), ptr \(address)"
+        return bytes < 4 ? [load, widened(value, as: result)] : [load]
+    }
+
+    /// Lines that write memory. `temporary` is an unused name.
+    func storeLines(_ value: String, to address: String, temporary: String, isVolatile: Bool = false) -> [String] {
+        let narrow = bytes < 4 ? ["  \(temporary) = trunc i32 \(value) to \(stored)"] : []
+        let kept = bytes < 4 ? temporary : value
+        return narrow + [
+            isVolatile
+                ? "  store atomic \(stored) \(kept), ptr \(address) seq_cst, align \(bytes)"
+                : "  store \(stored) \(kept), ptr \(address)"
+        ]
+    }
 }
 
 // MARK: - Context
@@ -699,14 +745,8 @@ struct ModuleGen {
             bodies.append("}")
             emitted.append(mangled)
         }
-        // Full-reflection field accessors. Their static globals join
-        // fieldGlobals before those emit below; bodies append after.
-        let reflectBodies = emitReflectAccessors(
-            fieldGlobals: &fieldGlobals, stringStaticInits: &stringStaticInits,
-            definesGuard: context.clinits.contains(classFile.thisClass))
-        bodies.append(contentsOf: reflectBodies)
-        // Full-reflection invocation helpers, emitted after the field
-        // accessors so shared string constants stay ordered.
+        defineReflectedStatics(fieldGlobals: &fieldGlobals, stringStaticInits: &stringStaticInits)
+        // Full-reflection invocation helpers.
         let emittedSet = Set(emitted)
         bodies.append(contentsOf: emitReflectInvoke(emittedBodies: emittedSet))
         bodies.append(contentsOf: emitReflectConstruct(emittedBodies: emittedSet))
@@ -723,7 +763,7 @@ struct ModuleGen {
         for (_, line) in fieldGlobals.sorted(by: { $0.key < $1.key }) {
             emit(line)
         }
-        let reflectPrep = prepareReflectionRegistry(emittedBodies: Set(emitted))
+        let reflectPrep = prepareReflectionRegistry(emittedBodies: Set(emitted), statics: Set(fieldGlobals.keys))
         for line in reflectPrep.tableLines {
             emit(line)
         }
@@ -731,10 +771,8 @@ struct ModuleGen {
             emitGuard()
         }
         emitLambdaArtifacts(lambdas)
-        let fieldSyms = reflectAccessorsNeeded ? reflectAccessorSymbols : nil
         let callSyms = reflectInvokeNeeded ? reflectInvokeSymbols : (nil, nil)
-        let accSyms: (rget: String?, rset: String?, invoke: String?, construct: String?) = (
-            fieldSyms?.rget, fieldSyms?.rset, callSyms.0, callSyms.1)
+        let accSyms: (invoke: String?, construct: String?) = (callSyms.0, callSyms.1)
         emitRegistration(
             fieldGlobals: fieldGlobals, stringStaticInits: stringStaticInits, lambdas: lambdas, reflect: reflectPrep.info,
             reflectAccessors: accSyms, classModifiers: effectiveClassModifiers())
@@ -752,15 +790,16 @@ struct ModuleGen {
         return (lines.joined(separator: "\n") + "\n", diagnostics)
     }
 
+    private var isJDKClass: Bool {
+        ["java/", "jdk/", "sun/"].contains { classFile.thisClass.hasPrefix($0) }
+    }
+
     /// Metadata-only module: no methods, just registration material.
     mutating func runMetadataOnly() throws -> String {
         // No bodies are emitted here, so body-guarding sweeps (asserts,
         // synchronized/monitors, records/sealed layout) cannot miscompile
         // anything. JDK hierarchy classes pulled in for assignability still
         // skip them; application classes stay strict.
-        let isJDKClass =
-            classFile.thisClass.hasPrefix("java/") || classFile.thisClass.hasPrefix("jdk/")
-            || classFile.thisClass.hasPrefix("sun/")
         if !isJDKClass,
             let message = betaSubsetClassRejection(
                 classFile, assertionsAsDisabled: context.assertionsAsDisabled,
@@ -782,9 +821,7 @@ struct ModuleGen {
         // The guard lives in no other module for a metadata-only class, so
         // define it here when one exists; its clinit traps as omitted.
         let metaDefinesGuard = context.clinits.contains(classFile.thisClass)
-        let metaReflectBodies = emitReflectAccessors(
-            fieldGlobals: &fieldGlobals, stringStaticInits: &metaStringStaticInits,
-            definesGuard: metaDefinesGuard)
+        defineReflectedStatics(fieldGlobals: &fieldGlobals, stringStaticInits: &metaStringStaticInits)
         // Interfaces and body-less classes still dispatch virtually: with no
         // bodies every direct arm traps, but slot arms resolve overrides and
         // proxy handlers through the receiver vtable. Constructors stay on
@@ -796,14 +833,12 @@ struct ModuleGen {
         for (_, line) in fieldGlobals.sorted(by: { $0.key < $1.key }) {
             emit(line)
         }
-        let reflectPrep = prepareReflectionRegistry(emittedBodies: [])
+        let reflectPrep = prepareReflectionRegistry(emittedBodies: [], statics: Set(fieldGlobals.keys))
         for line in reflectPrep.tableLines {
             emit(line)
         }
-        let metaFieldSyms = reflectAccessorsNeeded ? reflectAccessorSymbols : nil
         let metaCallSyms = reflectInvokeNeeded ? reflectInvokeSymbols : (nil, nil)
-        let metaAccSyms: (rget: String?, rset: String?, invoke: String?, construct: String?) = (
-            metaFieldSyms?.rget, metaFieldSyms?.rset, metaCallSyms.0, nil)
+        let metaAccSyms: (invoke: String?, construct: String?) = (metaCallSyms.0, nil)
         if metaDefinesGuard {
             emitGuard()
         }
@@ -813,9 +848,6 @@ struct ModuleGen {
         // Same late flush as the full path: static String initializers
         // are interned while the register body emits.
         emitStringConstants(stringConstants)
-        for body in metaReflectBodies {
-            emit(body)
-        }
         for body in metaInvokeBodies {
             emit(body)
         }
@@ -1233,7 +1265,7 @@ struct ModuleGen {
         emit("declare ptr @spacebound_class_to_string(ptr)")
         emit("declare ptr @spacebound_class_as_subclass(ptr, ptr)")
         emit("declare ptr @spacebound_class_get_name(ptr)")
-        emit("declare void @spacebound_reflect_register(ptr, ptr, i32, ptr, i32, ptr, i32, ptr, ptr, ptr, ptr, i32, ptr, ptr, i32)")
+        emit("declare void @spacebound_reflect_register(ptr, ptr, i32, ptr, i32, ptr, i32, ptr, ptr, i32, ptr, ptr, i32)")
         emit("declare ptr @spacebound_class_get_annotation(ptr, ptr)")
         emit("declare ptr @spacebound_class_get_annotations(ptr)")
         emit("declare ptr @spacebound_class_get_declared_annotation(ptr, ptr)")
@@ -1595,7 +1627,7 @@ struct ModuleGen {
         emit("@spacebound_system_out = external global %spacebound_print_stream_t")
         emit("@spacebound_system_err = external global %spacebound_print_stream_t")
         emit("%sb_reflect_method_t = type { ptr, ptr, i8, i8, ptr, i32, ptr, i32, ptr }")
-        emit("%sb_reflect_field_t = type { ptr, ptr, i8, i32, i32, ptr }")
+        emit("%sb_reflect_field_t = type { ptr, ptr, i8, i32, i32, ptr, ptr }")
         emit("%sb_reflect_anno_member_t = type { ptr, i8, ptr, i64 }")
         emit("%sb_reflect_anno_t = type { i8, ptr, ptr, ptr, ptr, i32 }")
         emit("%spacebound_class_t = type { ptr, ptr, ptr, ptr, i32, ptr }")
@@ -1905,9 +1937,7 @@ struct ModuleGen {
             methodCount: Int, ctorCount: Int, fieldCount: Int, annoCount: Int,
             methodsArray: String?, ctorsArray: String?, fieldsArray: String?, annosArray: String?
         ),
-        reflectAccessors: (rget: String?, rset: String?, invoke: String?, construct: String?) = (
-            nil, nil, nil, nil
-        ),
+        reflectAccessors: (invoke: String?, construct: String?) = (nil, nil),
         classModifiers: Int = 0
     ) {
         let ifaces = implementedInterfaceNames()
@@ -2021,7 +2051,7 @@ struct ModuleGen {
             nestRef = "ptr null"
         }
         emit(
-            "  call void @spacebound_reflect_register(ptr @\(meta), \(mPtr), i32 \(reflect.methodCount), \(cPtr), i32 \(reflect.ctorCount), \(fPtr), i32 \(reflect.fieldCount), \(reflectAccessors.rget.map { "ptr @\($0)" } ?? "ptr null"), \(reflectAccessors.rset.map { "ptr @\($0)" } ?? "ptr null"), \(reflectAccessors.invoke.map { "ptr @\($0)" } ?? "ptr null"), \(reflectAccessors.construct.map { "ptr @\($0)" } ?? "ptr null"), i32 \(classModifiers), \(nestRef), \(aPtr), i32 \(reflect.annoCount))"
+            "  call void @spacebound_reflect_register(ptr @\(meta), \(mPtr), i32 \(reflect.methodCount), \(cPtr), i32 \(reflect.ctorCount), \(fPtr), i32 \(reflect.fieldCount), \(reflectAccessors.invoke.map { "ptr @\($0)" } ?? "ptr null"), \(reflectAccessors.construct.map { "ptr @\($0)" } ?? "ptr null"), i32 \(classModifiers), \(nestRef), \(aPtr), i32 \(reflect.annoCount))"
         )
         if let table = proxyCallTable(of: classFile, context: context) {
             emit("  call void @spacebound_register_proxy_calls(ptr @\(meta), ptr @\(table.symbol), i32 \(table.count))")
@@ -2084,9 +2114,7 @@ struct ModuleGen {
             emit(
                 "  call void @spacebound_enum_bind_init(ptr @\(meta), ptr @\(mangleGuard(className: classFile.thisClass)))"
             )
-        } else if classFile.methods.contains(where: { $0.name == "<clinit>" }),
-            !context.clinits.contains(classFile.thisClass)
-        {
+        } else if classFile.methods.contains(where: { $0.name == "<clinit>" }) {
             // Nothing that the build follows initializes the class. A name that
             // the program puts together can still ask for it.
             emit("  call void @spacebound_enum_bind_init(ptr @\(meta), ptr null)")
@@ -3641,7 +3669,7 @@ struct MethodEmitter {
             let recv = try popRefSlot(depth: &depth)
             let (classLabel, classLen) = stringConstant(recordClass, prefix: ".ome")
             var offsets: [Int] = []
-            var kinds: [Int] = [] // 0=int 1=ref 2=long 3=float 4=double
+            var kinds: [Int] = [] // 0=int 1=ref 2=long 3=float 4=double 5=byte 6=short
             for getter in getters {
                 let key = "\(getter.name):\(getter.descriptor)"
                 guard let field = layout.fields[key] else {
@@ -3652,7 +3680,10 @@ struct MethodEmitter {
                 case "J": kinds.append(2)
                 case "F": kinds.append(3)
                 case "D": kinds.append(4)
-                default: kinds.append(field.llvmType == "i32" ? 0 : 1)
+                case "I": kinds.append(0)
+                case "Z", "B": kinds.append(5)
+                case "C", "S": kinds.append(6)
+                default: kinds.append(1)
                 }
             }
             let offArr = fresh("%eqoff")
@@ -3708,7 +3739,7 @@ struct MethodEmitter {
                 emit("  \(elt) = getelementptr i8, ptr \(recv), i64 \(field.byteOffset)")
                 if ["I", "S", "B"].contains(getter.descriptor) {
                     let v = fresh("%tv")
-                    emit("  \(v) = load i32, ptr \(elt)")
+                    MemoryType(getter.descriptor).loadLines(into: v, from: elt).forEach { emit($0) }
                     emit("  call void @spacebound_sb_append_int(ptr \(sb), i32 \(v))")
                 } else {
                     let v = emitComponentObject(descriptor: getter.descriptor, field: field, address: elt)
@@ -3733,7 +3764,7 @@ struct MethodEmitter {
     /// and the text of its wrapper.
     private mutating func emitComponentObject(descriptor: String, field: FieldLayout, address: String) -> String {
         let value = fresh("%cv")
-        emit("  \(value) = load \(field.llvmType), ptr \(address)")
+        MemoryType(descriptor).loadLines(into: value, from: address).forEach { emit($0) }
         guard let kind = descriptor.first, let box = reflectBoxCall(kind: kind, value: value) else { return value }
         let object = fresh("%co")
         emit("  \(object) = \(box)")
@@ -4187,12 +4218,8 @@ struct MethodEmitter {
         } else {
             isVolatileField = false
         }
-        let llvmType: String
-        switch fieldType {
-        case .int, .float: llvmType = "i32"
-        case .long, .double: llvmType = "i64"
-        default: llvmType = "ptr"
-        }
+        let memory = MemoryType(descriptor)
+        let llvmType = memory.stored
         let global = mangleField(className: definingClass, name: fieldName, descriptor: descriptor)
         if fieldGlobals[global] == nil {
             if definingClass == classFile.thisClass {
@@ -4225,11 +4252,7 @@ struct MethodEmitter {
         case .getstatic:
             try emitGuard(for: definingClass, at: insn.offset)
             let v = fresh("%v")
-            if isVolatileField {
-                emit(atomicLoadLine(result: v, type: llvmType, address: "@\(global)"))
-            } else {
-                emit("  \(v) = load \(llvmType), ptr @\(global)")
-            }
+            memory.loadLines(into: v, from: "@\(global)", isVolatile: isVolatileField).forEach { emit($0) }
             switch fieldType {
             case .int:
                 let e = fresh("%e")
@@ -4257,41 +4280,37 @@ struct MethodEmitter {
             case .int, .float:
                 let cut = fresh("%t")
                 emit("  \(cut) = trunc i64 \(raw) to i32")
-                let t = narrowed(cut, to: descriptor, before: insn.offset)
-                if isVolatileField {
-                    emit(atomicStoreLine(type: "i32", value: t, address: "@\(global)"))
-                } else {
-                    emit("  store i32 \(t), ptr @\(global)")
-                }
+                let t = platformConstant(owner: definingClass, name: fieldName)
+                    ?? narrowed(cut, to: descriptor, before: insn.offset)
+                memory.storeLines(t, to: "@\(global)", temporary: fresh("%s"), isVolatile: isVolatileField).forEach { emit($0) }
             case .long, .double:
-                if isVolatileField {
-                    emit(atomicStoreLine(type: "i64", value: raw, address: "@\(global)"))
-                } else {
-                    emit("  store i64 \(raw), ptr @\(global)")
-                }
+                memory.storeLines(raw, to: "@\(global)", temporary: fresh("%s"), isVolatile: isVolatileField).forEach { emit($0) }
             default:
                 let p = fresh("%p")
                 emit("  \(p) = inttoptr i64 \(raw) to ptr")
-                if isVolatileField {
-                    emit(atomicStoreLine(type: "ptr", value: p, address: "@\(global)"))
-                } else {
-                    emit("  store ptr \(p), ptr @\(global)")
-                }
+                memory.storeLines(p, to: "@\(global)", temporary: fresh("%s"), isVolatile: isVolatileField).forEach { emit($0) }
             }
         case .getfield, .putfield:
             try emitInstanceField(
                 insn: insn, owner: definingClass, name: fieldName, descriptor: descriptor,
-                fieldType: fieldType, llvmType: llvmType, isVolatile: isVolatileField, depth: &depth)
+                fieldType: fieldType, memory: memory, isVolatile: isVolatileField, depth: &depth)
         default:
             throw fail("internal error")
         }
+    }
+
+    /// What the JVM puts in the fields of `UnsafeConstants`, which have zeros in
+    /// the class file. x86-64 and arm64 read a number from any address.
+    private func platformConstant(owner: String, name: String) -> String? {
+        guard owner == "jdk/internal/misc/UnsafeConstants" else { return nil }
+        return ["ADDRESS_SIZE0": "8", "UNALIGNED_ACCESS": "1"][name]
     }
 
     /// Instance field access via the computed layout. Null receivers throw
     /// NullPointerException, matching the JVM.
     mutating func emitInstanceField(
         insn: Instruction, owner: String, name: String, descriptor: String,
-        fieldType: JvmType, llvmType: String, isVolatile: Bool, depth: inout Int
+        fieldType: JvmType, memory: MemoryType, isVolatile: Bool, depth: inout Int
     ) throws {
         func fail(_ message: String) -> UnsupportedDiagnostic {
             UnsupportedDiagnostic(context: methodContext, offset: insn.offset, message: message)
@@ -4318,11 +4337,7 @@ struct MethodEmitter {
             emit("  \(addr) = getelementptr i8, ptr \(recv), i64 \(field.byteOffset)")
             if fieldType == .int || fieldType == .float {
                 let v = fresh("%v")
-                if isVolatile {
-                    emit(atomicLoadLine(result: v, type: "i32", address: addr))
-                } else {
-                    emit("  \(v) = load i32, ptr \(addr)")
-                }
+                memory.loadLines(into: v, from: addr, isVolatile: isVolatile).forEach { emit($0) }
                 let e = fresh("%e")
                 if fieldType == .float {
                     emit("  \(e) = zext i32 \(v) to i64")
@@ -4332,19 +4347,11 @@ struct MethodEmitter {
                 emit("  store i64 \(e), ptr \(slot(depth))")
             } else if fieldType == .long || fieldType == .double {
                 let v = fresh("%v")
-                if isVolatile {
-                    emit(atomicLoadLine(result: v, type: "i64", address: addr))
-                } else {
-                    emit("  \(v) = load i64, ptr \(addr)")
-                }
+                memory.loadLines(into: v, from: addr, isVolatile: isVolatile).forEach { emit($0) }
                 emit("  store i64 \(v), ptr \(slot(depth))")
             } else {
                 let v = fresh("%v")
-                if isVolatile {
-                    emit(atomicLoadLine(result: v, type: "ptr", address: addr))
-                } else {
-                    emit("  \(v) = load ptr, ptr \(addr)")
-                }
+                memory.loadLines(into: v, from: addr, isVolatile: isVolatile).forEach { emit($0) }
                 let p = fresh("%p")
                 emit("  \(p) = ptrtoint ptr \(v) to i64")
                 emit("  store i64 \(p), ptr \(slot(depth))")
@@ -4368,25 +4375,13 @@ struct MethodEmitter {
                 let cut = fresh("%t")
                 emit("  \(cut) = trunc i64 \(rawV) to i32")
                 let t = narrowed(cut, to: descriptor, before: insn.offset)
-                if isVolatile {
-                    emit(atomicStoreLine(type: "i32", value: t, address: addr))
-                } else {
-                    emit("  store i32 \(t), ptr \(addr)")
-                }
+                memory.storeLines(t, to: addr, temporary: fresh("%s"), isVolatile: isVolatile).forEach { emit($0) }
             } else if fieldType == .long || fieldType == .double {
-                if isVolatile {
-                    emit(atomicStoreLine(type: "i64", value: rawV, address: addr))
-                } else {
-                    emit("  store i64 \(rawV), ptr \(addr)")
-                }
+                memory.storeLines(rawV, to: addr, temporary: fresh("%s"), isVolatile: isVolatile).forEach { emit($0) }
             } else {
                 let p = fresh("%p")
                 emit("  \(p) = inttoptr i64 \(rawV) to ptr")
-                if isVolatile {
-                    emit(atomicStoreLine(type: "ptr", value: p, address: addr))
-                } else {
-                    emit("  store ptr \(p), ptr \(addr)")
-                }
+                memory.storeLines(p, to: addr, temporary: fresh("%s"), isVolatile: isVolatile).forEach { emit($0) }
             }
         }
     }
@@ -5432,8 +5427,7 @@ struct MethodEmitter {
             depth -= 1
             let rawRecv = fresh("%o")
             emit("  \(rawRecv) = load i64, ptr \(slot(depth))")
-            let recv = try emitNullCheck(
-                rawRecv, offset: insn.offset, message: invokeNullMessage(at: insn.offset))
+            let recv = try emitReceiverCheck(rawRecv, offset: insn.offset)
             syncLine(at: insn.offset)
             var callArgs = ["ptr \(recv)"]
             callArgs += argValues
@@ -5523,8 +5517,7 @@ struct MethodEmitter {
         depth -= 1
         let rawRecv = fresh("%o")
         emit("  \(rawRecv) = load i64, ptr \(slot(depth))")
-        let recv = try emitNullCheck(
-            rawRecv, offset: insn.offset, message: invokeNullMessage(at: insn.offset))
+        let recv = try emitReceiverCheck(rawRecv, offset: insn.offset)
         syncLine(at: insn.offset)
         let (dispatch, fn) = dispatchTarget(
             receiver: recv, slot: slotIndex, owner: owner, name: name, descriptor: descriptor,
@@ -5566,8 +5559,7 @@ struct MethodEmitter {
         depth -= 1
         let rawRecv = fresh("%o")
         emit("  \(rawRecv) = load i64, ptr \(slot(depth))")
-        let recv = try emitNullCheck(
-            rawRecv, offset: insn.offset, message: invokeNullMessage(at: insn.offset))
+        let recv = try emitReceiverCheck(rawRecv, offset: insn.offset)
         syncLine(at: insn.offset)
         // Re-load the (single) argument for equals after the null check.
         if name == "equals" {
@@ -5636,8 +5628,7 @@ struct MethodEmitter {
         depth -= 1
         let rawRecv = fresh("%o")
         emit("  \(rawRecv) = load i64, ptr \(slot(depth))")
-        let recv = try emitNullCheck(
-            rawRecv, offset: offset, message: invokeNullMessage(at: offset))
+        let recv = try emitReceiverCheck(rawRecv, offset: offset)
         syncLine(at: offset)
         let returnsInt = parsed.returns == .int
         let outAlloca = fresh("%rs")
@@ -5830,7 +5821,12 @@ struct MethodEmitter {
     /// Pop a receiver with a JVM null check.
     mutating func popReceiverNonNull(depth: inout Int, offset: Int) throws -> String {
         let v = try popSlot(depth: &depth)
-        return try emitNullCheck(v, offset: offset, message: invokeNullMessage(at: offset))
+        return try emitReceiverCheck(v, offset: offset)
+    }
+
+    /// The receiver of the call at `offset`, once it is known not to be null.
+    mutating func emitReceiverCheck(_ raw: String, offset: Int) throws -> String {
+        return try emitNullCheck(raw, offset: offset, message: invokeNullMessage(at: offset))
     }
 
     /// Loud abort for a reached JDK helper the verified subset never
@@ -6037,9 +6033,9 @@ struct MethodEmitter {
             UnsupportedDiagnostic(context: methodContext, offset: offset, message: message)
         }
         switch opcode {
-        case .baload, .bastore, .caload, .castore, .saload, .sastore, .iaload, .iastore,
-            .faload, .fastore:
-            return 4
+        case .baload, .bastore: return 1
+        case .caload, .castore, .saload, .sastore: return 2
+        case .iaload, .iastore, .faload, .fastore: return 4
         case .laload, .lastore, .daload, .dastore, .aaload, .aastore:
             return 8
         default:
@@ -6199,28 +6195,18 @@ struct MethodEmitter {
         emit("\(String(trapOut(offset: offset, tag: "OOB").dropFirst())):")
         emitThrowIndexOutOfBounds(index: idx, length: len, offset: offset)
         emit("\(String(ok.dropFirst())):")
-        let scaled: String
-        if size == 8 {
-            scaled = fresh("%sc")
-            emit("  \(scaled) = sext i32 \(idx) to i64")
-        } else {
-            scaled = idx
-        }
+        return (elementAddress(array: arr, index: idx, size: size), size, isRef)
+    }
+
+    /// The address of an element whose index is in range.
+    mutating func elementAddress(array: String, index: String, size: Int) -> String {
         let base = fresh("%base")
-        emit("  \(base) = getelementptr i8, ptr \(arr), i64 16")
-        let elem = fresh("%elem")
-        if size == 1 {
-            emit("  \(elem) = getelementptr i8, ptr \(base), i32 \(idx)")
-        } else if size == 4 {
-            let off = fresh("%off")
-            emit("  \(off) = shl i32 \(idx), 2")
-            emit("  \(elem) = getelementptr i8, ptr \(base), i32 \(off)")
-        } else {
-            let off = fresh("%off")
-            emit("  \(off) = shl i64 \(scaled), 3")
-            emit("  \(elem) = getelementptr i8, ptr \(base), i64 \(off)")
-        }
-        return (elem, size, isRef)
+        emit("  \(base) = getelementptr i8, ptr \(array), i64 16")
+        let wide = fresh("%sc")
+        emit("  \(wide) = zext i32 \(index) to i64")
+        let element = fresh("%elem")
+        emit("  \(element) = getelementptr i\(size * 8), ptr \(base), i64 \(wide)")
+        return element
     }
 
     func trapOut(offset: Int, tag: String) -> String {
@@ -6269,8 +6255,7 @@ struct MethodEmitter {
             return
         }
         let v = fresh("%v")
-        let bits = size == 8 ? "i64" : "i32"
-        emit("  \(v) = load \(bits), ptr \(ptr)")
+        emit("  \(v) = load i\(size * 8), ptr \(ptr)")
         switch opcode {
         case .iaload, .laload, .faload, .daload:
             if size == 8 {
@@ -6284,13 +6269,13 @@ struct MethodEmitter {
                 emit("  \(e) = sext i32 \(v) to i64")
                 emit("  store i64 \(e), ptr \(slot(depth))")
             }
-        case .baload:
+        case .baload, .saload:
             let e = fresh("%e")
-            emit("  \(e) = sext i32 \(v) to i64")
+            emit("  \(e) = sext i\(size * 8) \(v) to i64")
             emit("  store i64 \(e), ptr \(slot(depth))")
-        case .caload, .saload:
+        case .caload:
             let e = fresh("%e")
-            emit("  \(e) = zext i32 \(v) to i64")
+            emit("  \(e) = zext i16 \(v) to i64")
             emit("  store i64 \(e), ptr \(slot(depth))")
         default:
             throw fail("internal error")
@@ -6339,18 +6324,7 @@ struct MethodEmitter {
         emitThrowIndexOutOfBounds(index: idx, length: len, offset: offset)
         emit("\(String(cont.dropFirst())):")
         // Element address.
-        let base = fresh("%base")
-        emit("  \(base) = getelementptr i8, ptr \(arr), i64 16")
-        let elem = fresh("%elem")
-        if size == 8 {
-            let off = fresh("%off")
-            emit("  \(off) = shl i64 \(rawIdx), 3")
-            emit("  \(elem) = getelementptr i8, ptr \(base), i64 \(off)")
-        } else {
-            let off = fresh("%off")
-            emit("  \(off) = shl i32 \(idx), 2")
-            emit("  \(elem) = getelementptr i8, ptr \(base), i32 \(off)")
-        }
+        let elem = elementAddress(array: arr, index: idx, size: size)
         if isRef {
             let p = fresh("%p")
             emit("  \(p) = inttoptr i64 \(rawV) to ptr")
@@ -6365,17 +6339,12 @@ struct MethodEmitter {
             emit("  \(t) = trunc i64 \(rawV) to i32")
             emit("  store i32 \(t), ptr \(elem)")
         case .bastore:
-            // JVMS bastore: truncate the int value to a signed byte.
-            let t = fresh("%t")
-            emit("  \(t) = trunc i64 \(rawV) to i32")
-            let sh = fresh("%sh")
-            emit("  \(sh) = shl i32 \(t), 24")
             let byte = fresh("%n")
-            emit("  \(byte) = ashr i32 \(sh), 24")
+            emit("  \(byte) = trunc i64 \(rawV) to i8")
             // The same instruction stores into arrays of booleans. A value
             // that is a boolean needs no look at the class of the array.
             if isBoolean(before: offset) {
-                emit("  store i32 \(byte), ptr \(elem)")
+                emit("  store i8 \(byte), ptr \(elem)")
                 return
             }
             let cls = fresh("%cls")
@@ -6383,26 +6352,14 @@ struct MethodEmitter {
             let booleans = fresh("%z")
             emit("  \(booleans) = icmp eq ptr \(cls), @spacebound_boolean_array_class")
             let bit = fresh("%n")
-            emit("  \(bit) = and i32 \(t), 1")
+            emit("  \(bit) = and i8 \(byte), 1")
             let n = fresh("%n")
-            emit("  \(n) = select i1 \(booleans), i32 \(bit), i32 \(byte)")
-            emit("  store i32 \(n), ptr \(elem)")
-        case .castore:
-            // JVMS castore: truncate to 16 bits, zero-extended on load.
-            let t = fresh("%t")
-            emit("  \(t) = trunc i64 \(rawV) to i32")
+            emit("  \(n) = select i1 \(booleans), i8 \(bit), i8 \(byte)")
+            emit("  store i8 \(n), ptr \(elem)")
+        case .castore, .sastore:
             let n = fresh("%n")
-            emit("  \(n) = and i32 \(t), 65535")
-            emit("  store i32 \(n), ptr \(elem)")
-        case .sastore:
-            // JVMS sastore: truncate to a signed short.
-            let t = fresh("%t")
-            emit("  \(t) = trunc i64 \(rawV) to i32")
-            let sh = fresh("%sh")
-            emit("  \(sh) = shl i32 \(t), 16")
-            let n = fresh("%n")
-            emit("  \(n) = ashr i32 \(sh), 16")
-            emit("  store i32 \(n), ptr \(elem)")
+            emit("  \(n) = trunc i64 \(rawV) to i16")
+            emit("  store i16 \(n), ptr \(elem)")
         case .lastore, .dastore:
             emit("  store i64 \(rawV), ptr \(elem)")
         default:
@@ -6485,6 +6442,14 @@ struct MethodEmitter {
             return builtin
         }
         guard context.hierarchy.isLoaded(name) else {
+            // The runtime has their methods, and makes the class when asked.
+            if ["java/lang/Module", "java/lang/System", "java/lang/Runtime"].contains(name) {
+                let (label, length) = stringConstant(name, prefix: ".rtcls")
+                let found = fresh("%rc")
+                declares.insert("declare ptr @spacebound_runtime_class(ptr)")
+                emit("  \(found) = call ptr @spacebound_runtime_class(ptr \(constPtr(label, length)))")
+                return found
+            }
             // The runtime has the common exceptions. Every module declares the
             // first four.
             guard isIntrinsicException(name), let meta = builtinUnloadedSuperMeta(name) else { return nil }
@@ -8895,28 +8860,6 @@ struct MethodEmitter {
             emitPendingCheck(at: insn.offset)
             return
         }
-        if insn.opcode == .invokestatic, owner == "jdk/internal/util/ArraysSupport",
-            name == "utf16hashCode", descriptor == "(I[BII)I" {
-            _ = try popIntSlot(depth: &depth)
-            _ = try popIntSlot(depth: &depth)
-            _ = try popRefSlot(depth: &depth)
-            _ = try popIntSlot(depth: &depth)
-            emitUnimplementedJDKTrap(
-                "jdk/internal/util/ArraysSupport.utf16hashCode", depth: &depth, offset: insn.offset)
-            return
-        }
-        if insn.opcode == .invokestatic, owner == "jdk/internal/util/ArraysSupport",
-            name == "vectorizedHashCode", descriptor == "(Ljava/lang/Object;IIII)I" {
-            _ = try popIntSlot(depth: &depth)
-            _ = try popIntSlot(depth: &depth)
-            _ = try popIntSlot(depth: &depth)
-            _ = try popIntSlot(depth: &depth)
-            _ = try popRefSlot(depth: &depth)
-            emitUnimplementedJDKTrap(
-                "jdk/internal/util/ArraysSupport.vectorizedHashCode", depth: &depth,
-                offset: insn.offset)
-            return
-        }
         if insn.opcode == .invokestatic, owner == "java/lang/Class", name == "forName",
             descriptor == "(Ljava/lang/String;)Ljava/lang/Class;" {
             let nameArg = try popRefSlot(depth: &depth)
@@ -9637,7 +9580,7 @@ struct MethodEmitter {
             return
         }
         if insn.opcode == .invokestatic, owner == "jdk/internal/misc/Unsafe", name == "getUnsafe",
-            descriptor == "()Ljdk/internal/misc/Unsafe;" {
+            descriptor == "()Ljdk/internal/misc/Unsafe;", !context.hierarchy.isLoaded(unsafeOwner) {
             // Unsafe operations are hooks that never read their receiver.
             emit("  store i64 0, ptr \(slot(depth))")
             depth += 1
@@ -10243,10 +10186,10 @@ struct MethodEmitter {
             try emitReflectArray(name: name, descriptor: descriptor, depth: &depth, offset: insn.offset)
             return
         }
-        if insn.opcode != .invokestatic, owner == unsafeOwner,
-            let operation = unsafeOperation(name: name, descriptor: descriptor)
+        if insn.opcode != .invokestatic,
+            let operation = unsafeOperation(owner: owner, name: name, descriptor: descriptor)
         {
-            try emitUnsafe(operation, insn: insn, depth: &depth)
+            try emitUnsafe(operation, inSession: owner == scopedMemoryAccess, insn: insn, depth: &depth)
             return
         }
         if insn.opcode == .invokestatic, owner == "java/lang/Thread", name == "onSpinWait",
@@ -12400,96 +12343,74 @@ extension MethodEmitter {
         return (field.descriptor, layout.byteOffset)
     }
 
-    /// Element size of the array class constant pushed just before.
-    private func unsafeArrayScale(at offset: Int) throws -> Int {
-        guard let pushed = instructions(before: offset, count: 1),
-            case .class(let classIndex)? = try loadedConstant(pushed[pushed.startIndex])
-        else { throw fail("Unsafe array access needs a constant array class", at: offset) }
-        let name = try utf8(at: classIndex)
-        switch name.dropFirst().first {
-        case "I", "F": return 4
-        case "J", "D", "L", "[": return 8
-        // Buffers count bytes as the JVM does; see `spacebound_memory_copy`.
-        case "B" where classFile.thisClass.hasPrefix("java/nio/"): return 1
-        case "C" where classFile.thisClass.hasPrefix("java/nio/"),
-            "S" where classFile.thisClass.hasPrefix("java/nio/"):
-            return 2
-        default: throw fail("Unsafe access to \(name) arrays is not supported", at: offset)
-        }
-    }
-
     mutating func emitUnsafe(
-        _ operation: UnsafeOperation, insn: Instruction, depth: inout Int
+        _ operation: UnsafeOperation, inSession: Bool, insn: Instruction, depth: inout Int
     ) throws {
-        func align(_ type: String) -> Int { type == "i32" ? 4 : 8 }
-        func popValue(_ type: String) throws -> String {
-            switch type {
-            case "i32": return try popIntSlot(depth: &depth)
-            case "i64": return try popLongSlot(depth: &depth)
-            default: return try popRefSlot(depth: &depth)
-            }
-        }
-        /// Pops offset, object, and the unused Unsafe receiver.
+        /// Pops offset, object, the session if there is one, and the unused
+        /// receiver.
         func popAddress() throws -> String {
             let offset = try popLongSlot(depth: &depth)
             let object = try popRefSlot(depth: &depth)
-            _ = try popSlot(depth: &depth)
+            for _ in 0..<(inSession ? 2 : 1) { _ = try popSlot(depth: &depth) }
             let address = fresh("%ua")
             emit("  \(address) = getelementptr i8, ptr \(object), i64 \(offset)")
             return address
         }
-        func pushValue(_ value: String, _ type: String) {
-            switch type {
-            case "i32": pushIntValue(value, depth: &depth)
-            case "i64":
-                emit("  store i64 \(value), ptr \(slot(depth))")
-                depth += 1
-            default: pushPtr(value, depth: &depth)
-            }
-        }
         switch operation {
         case .fieldOffset:
-            let offset = try unsafeFieldOffset(at: insn.offset)
-            for _ in 0 ..< 3 { _ = try popSlot(depth: &depth) }
-            pushValue("\(offset)", "i64")
-        case .arrayBase, .arrayScale:
-            let scale = try unsafeArrayScale(at: insn.offset)
+            if let offset = try? unsafeFieldOffset(at: insn.offset) {
+                for _ in 0 ..< 3 { _ = try popSlot(depth: &depth) }
+                pushMemoryValue("\(offset)", MemoryType("J"), depth: &depth)
+                return
+            }
+            let name = try popRefSlot(depth: &depth)
+            let owner = try popRefSlot(depth: &depth)
+            _ = try popSlot(depth: &depth)
+            declares.insert("declare i64 @spacebound_unsafe_named_field_offset(ptr, ptr)")
+            let offset = fresh("%uo")
+            emit("  \(offset) = call i64 @spacebound_unsafe_named_field_offset(ptr \(owner), ptr \(name))")
+            pushMemoryValue(offset, MemoryType("J"), depth: &depth)
+            emitPendingCheck(at: insn.offset)
+        case .arrayBase:
             for _ in 0 ..< 2 { _ = try popSlot(depth: &depth) }
-            // `array_header_t`: class pointer, length, padding.
-            pushValue(operation == .arrayBase ? "16" : "\(scale)", "i32")
+            pushIntValue("\(arrayHeaderSize)", depth: &depth)
+        case .arrayScale:
+            if let array = try constantClass(before: insn.offset), array.hasPrefix("[") {
+                for _ in 0 ..< 2 { _ = try popSlot(depth: &depth) }
+                pushIntValue("\(MemoryType(String(array.dropFirst())).bytes)", depth: &depth)
+                return
+            }
+            let array = try popRefSlot(depth: &depth)
+            _ = try popSlot(depth: &depth)
+            declares.insert("declare i32 @spacebound_unsafe_array_scale(ptr)")
+            let scale = fresh("%us")
+            emit("  \(scale) = call i32 @spacebound_unsafe_array_scale(ptr \(array))")
+            pushIntValue(scale, depth: &depth)
+            emitPendingCheck(at: insn.offset)
         case .load(let type, let plain):
             let address = try popAddress()
             let value = fresh("%uv")
-            emit(plain
-                ? "  \(value) = load \(type), ptr \(address)"
-                : atomicLoadLine(result: value, type: type, address: address))
-            pushValue(value, type)
+            type.loadLines(into: value, from: address, isVolatile: !plain).forEach { emit($0) }
+            pushMemoryValue(value, type, depth: &depth)
         case .store(let type, let plain):
-            let value = try popValue(type)
+            let value = try popMemoryValue(type, depth: &depth)
             let address = try popAddress()
-            emit(plain
-                ? "  store \(type) \(value), ptr \(address)"
-                : atomicStoreLine(type: type, value: value, address: address))
+            type.storeLines(value, to: address, temporary: fresh("%un"), isVolatile: !plain).forEach { emit($0) }
         case .compareAndExchange(let type):
-            let new = try popValue(type)
-            let expected = try popValue(type)
+            let new = try popMemoryValue(type, depth: &depth)
+            let expected = try popMemoryValue(type, depth: &depth)
             let address = try popAddress()
-            let pair = fresh("%ucas")
-            let found = fresh("%uold")
-            emit("  \(pair) = cmpxchg ptr \(address), \(type) \(expected), \(type) \(new) seq_cst seq_cst, align \(align(type))")
-            emit("  \(found) = extractvalue { \(type), i1 } \(pair), 0")
-            pushValue(found, type)
+            let found = emitCompareAndSwap(type, at: address, expected: expected, new: new, answersFound: true)
+            pushMemoryValue(found, type, depth: &depth)
         case .compareAndSet(let type):
-            let new = try popValue(type)
-            let expected = try popValue(type)
+            let new = try popMemoryValue(type, depth: &depth)
+            let expected = try popMemoryValue(type, depth: &depth)
             let address = try popAddress()
-            let pair = fresh("%ucas")
-            let bit = fresh("%uok")
-            let ok = fresh("%uoki")
-            emit("  \(pair) = cmpxchg ptr \(address), \(type) \(expected), \(type) \(new) seq_cst seq_cst, align \(align(type))")
-            emit("  \(bit) = extractvalue { \(type), i1 } \(pair), 1")
-            emit("  \(ok) = zext i1 \(bit) to i32")
-            pushIntValue(ok, depth: &depth)
+            pushIntValue(
+                emitCompareAndSwap(type, at: address, expected: expected, new: new, answersFound: false), depth: &depth)
+        case .fence:
+            _ = try popSlot(depth: &depth)
+            emit("  fence seq_cst")
         case .park:
             // Relative times are nanoseconds with 0 for no limit; absolute
             // times are milliseconds since the epoch.
@@ -12498,12 +12419,72 @@ extension MethodEmitter {
             _ = try popSlot(depth: &depth)
             emit("  call void @spacebound_unsafe_park(i32 \(isAbsolute), i64 \(time))")
         case .update(let type, let op):
-            let operand = try popValue(type)
+            let operand = try popMemoryValue(type, depth: &depth)
             let address = try popAddress()
-            let old = fresh("%urmw")
-            emit("  \(old) = atomicrmw \(op) ptr \(address), \(type) \(operand) seq_cst, align \(align(type))")
-            pushValue(old, type)
+            pushMemoryValue(emitUpdate(op, of: type, at: address, by: operand), type, depth: &depth)
         }
+    }
+
+    // MARK: Memory accesses of `Unsafe` and `VarHandle`
+
+    mutating func popMemoryValue(_ type: MemoryType, depth: inout Int) throws -> String {
+        switch type.computed {
+        case "i32": return try popIntSlot(depth: &depth)
+        case "i64": return try popLongSlot(depth: &depth)
+        default: return try popRefSlot(depth: &depth)
+        }
+    }
+
+    mutating func pushMemoryValue(_ value: String, _ type: MemoryType, depth: inout Int) {
+        switch type.computed {
+        case "i32": pushIntValue(value, depth: &depth)
+        case "i64":
+            emit("  store i64 \(value), ptr \(slot(depth))")
+            depth += 1
+        default: pushPtr(value, depth: &depth)
+        }
+    }
+
+    /// A value that a method computed with, in the size it has in memory.
+    private mutating func storedValue(_ value: String, _ type: MemoryType) -> String {
+        guard type.bytes < 4 else { return value }
+        let narrow = fresh("%mn")
+        emit("  \(narrow) = trunc i32 \(value) to \(type.stored)")
+        return narrow
+    }
+
+    private mutating func computedValue(_ value: String, _ type: MemoryType) -> String {
+        guard type.bytes < 4 else { return value }
+        let wide = fresh("%mw")
+        emit(type.widened(value, as: wide))
+        return wide
+    }
+
+    /// Answers the value in memory before the call, or whether it was the
+    /// expected one.
+    mutating func emitCompareAndSwap(
+        _ type: MemoryType, at address: String, expected: String, new: String, answersFound: Bool
+    ) -> String {
+        let (old, value) = (storedValue(expected, type), storedValue(new, type))
+        let pair = fresh("%cas")
+        emit(
+            "  \(pair) = cmpxchg ptr \(address), \(type.stored) \(old), \(type.stored) \(value) seq_cst seq_cst, align \(type.bytes)"
+        )
+        let part = fresh("%casp")
+        emit("  \(part) = extractvalue { \(type.stored), i1 } \(pair), \(answersFound ? 0 : 1)")
+        if answersFound { return computedValue(part, type) }
+        let ok = fresh("%casb")
+        emit("  \(ok) = zext i1 \(part) to i32")
+        return ok
+    }
+
+    /// Changes memory with an LLVM `atomicrmw` operator. Answers the value
+    /// before the change.
+    mutating func emitUpdate(_ op: String, of type: MemoryType, at address: String, by operand: String) -> String {
+        let value = storedValue(operand, type)
+        let old = fresh("%rmw")
+        emit("  \(old) = atomicrmw \(op) ptr \(address), \(type.stored) \(value) seq_cst, align \(type.bytes)")
+        return computedValue(old, type)
     }
 
     mutating func emitLockSupport(name: String, descriptor: String, depth: inout Int) throws {
@@ -12820,7 +12801,7 @@ extension ModuleGen {
 
     /// Queues reflection name/descriptor strings, then returns LLVM table lines
     /// (emit those after the string-constant pass).
-    mutating func prepareReflectionRegistry(emittedBodies: Set<String>) -> ReflectPrep {
+    mutating func prepareReflectionRegistry(emittedBodies: Set<String>, statics: Set<String>) -> ReflectPrep {
         let stem = mangleComponent(classFile.thisClass)
         var rows: [ReflectRow] = []
         for method in classFile.reflectedMethods {
@@ -12838,7 +12819,7 @@ extension ModuleGen {
         var tableLines: [String] = []
         tableLines.append(contentsOf: reflectMemberArrayLines(stem: stem, tag: "m", rows: methods))
         tableLines.append(contentsOf: reflectMemberArrayLines(stem: stem, tag: "c", rows: ctors))
-        if let line = reflectFieldArrayLine(stem: stem) {
+        if let line = reflectFieldArrayLine(stem: stem, statics: statics) {
             tableLines.append(line)
         }
         let annoRows = reflectAnnotationRows()
@@ -12912,19 +12893,6 @@ extension ModuleGen {
         ]
     }
 
-    /// Whether this module needs generated field accessors: a
-    /// reflected class that declares fields.
-    var reflectAccessorsNeeded: Bool {
-        // The runtime has its own fields for a thread.
-        context.isReflected(classFile.thisClass) && !classFile.fields.isEmpty && classFile.thisClass != threadOwner
-    }
-
-    /// Symbol names of the generated field accessors, when needed.
-    var reflectAccessorSymbols: (rget: String, rset: String) {
-        let stem = mangleComponent(classFile.thisClass)
-        return ("sb_\(stem)___rget", "sb_\(stem)___rset")
-    }
-
     /// Whether this module needs generated invocation helpers: a
     /// reflected class with callable methods or ctors.
     var reflectInvokeNeeded: Bool {
@@ -12979,16 +12947,6 @@ extension ModuleGen {
         return nil
     }
 
-    /// LLVM type for a field's storage. Mirrors ordinary field access:
-    /// every sub-int kind stores i32, long/double i64, refs ptr.
-    private func reflectStorageType(_ fieldType: JvmType) -> String {
-        switch fieldType {
-        case .int, .float: return "i32"
-        case .long, .double: return "i64"
-        default: return "ptr"
-        }
-    }
-
     /// Unboxing call lowering a boxed value to a field of descriptor
     /// kind: `(resultType, call)`. References go through check_ref.
     private func reflectUnboxCall(kind: Character, value: String, descPtr: String) -> (String, String)? {
@@ -13013,11 +12971,8 @@ extension ModuleGen {
             let global = mangleField(
                 className: classFile.thisClass, name: field.name, descriptor: field.descriptor)
             guard fieldGlobals[global] == nil else { continue }
-            switch field.descriptor {
-            case "J", "D": fieldGlobals[global] = "@\(global) = global i64 0"
-            case let descriptor where descriptor.count > 1: fieldGlobals[global] = "@\(global) = global ptr null"
-            default: fieldGlobals[global] = "@\(global) = global i32 0"
-            }
+            let stored = MemoryType(field.descriptor).stored
+            fieldGlobals[global] = "@\(global) = global \(stored) \(stored == "ptr" ? "null" : "0")"
         }
     }
 
@@ -13088,238 +13043,23 @@ extension ModuleGen {
         return nil
     }
 
-    /// Emits `___rget`/`__rset` bodies: per-field switches over the bundle
-    /// index that read/write through the same typed, guarded paths as
-    /// ordinary field access, boxing on the way out and unboxing with JVM
-    /// widening on the way in. Fields that cannot be laid out or typed
-    /// are left to the trap arm. Returns body lines.
-    mutating func emitReflectAccessors(
-        fieldGlobals: inout [String: String],
-        stringStaticInits: inout [(global: String, value: [UInt8])],
-        definesGuard: Bool = false
-    ) -> [String] {
-        guard reflectAccessorsNeeded else { return [] }
-        let (rget, rset) = reflectAccessorSymbols
-        let dotted = classFile.thisClass.replacingOccurrences(of: "/", with: ".")
-        let file = reflectSourceFile() ?? ""
-        let (cl, clen) = stringConstant(dotted, prefix: ".rgcls")
-        let (fl, flen) = stringConstant(file, prefix: ".rgfile")
-        // Per-tag method names keep one frame triple per accessor.
-        let (mGet, mGetLen) = stringConstant("__rget", prefix: ".rgmtd")
-        let (mSet, mSetLen) = stringConstant("__rset", prefix: ".rgmtd")
-        let frameGet =
-            "call void @spacebound_push_frame(ptr \(constPtr(cl, clen)), ptr \(constPtr(mGet, mGetLen)), ptr \(constPtr(fl, flen)))"
-        let frameSet =
-            "call void @spacebound_push_frame(ptr \(constPtr(cl, clen)), ptr \(constPtr(mSet, mSetLen)), ptr \(constPtr(fl, flen)))"
-        let (npeLabel, npeLen) = stringConstant("java/lang/NullPointerException", prefix: ".rgexc")
-        let npePtr = constPtr(npeLabel, npeLen)
-        let (ieLabel, ieLen) = stringConstant("java/lang/InternalError", prefix: ".rgexc")
-        let (ieMsg, ieMsgLen) = stringConstant("bad reflect field index", prefix: ".rgmsg")
-        // Instance layout once; fields missing from it use the trap arm.
-        let layout: [String: FieldLayout]
-        do {
-            layout = try instanceLayout(
-                of: classFile.thisClass, hierarchy: context.hierarchy,
-                context: MethodContext(
-                    className: classFile.thisClass, methodName: "__rget",
-                    descriptor: "(I)Ljava/lang/Object;")
-            ).fields
-        } catch {
-            return []
+    /// Reflection reads a static field at its address, also a constant, which
+    /// the compiler copies into its users. A text needs an object when the
+    /// program starts, so the JDK's stay out unless its class is reflected.
+    private mutating func defineReflectedStatics(
+        fieldGlobals: inout [String: String], stringStaticInits: inout [(global: String, value: [UInt8])]
+    ) {
+        let keepsTexts = context.isReflected(classFile.thisClass) || !isJDKClass
+        for field in classFile.fields
+        where field.accessFlags & 0x0008 != 0 && (keepsTexts || field.descriptor != "Ljava/lang/String;") {
+            let global = mangleField(
+                className: classFile.thisClass, name: field.name, descriptor: field.descriptor)
+            guard fieldGlobals[global] == nil,
+                let defined = try? reflectStaticGlobalLine(field: field, llvmType: MemoryType(field.descriptor).stored)
+            else { continue }
+            fieldGlobals[global] = defined.line
+            if let text = defined.strInit { stringStaticInits.append((global: text.0, value: text.1)) }
         }
-        var guardName: String? = nil
-        if let g = initGuardClass(for: classFile.thisClass, context: context) {
-            // Metadata-only modules never define the guard; it lives in
-            // the full module or the archive, so they must declare it even
-            // when it is their own.
-            if !definesGuard || g != classFile.thisClass {
-                declares.insert("declare void @\(mangleGuard(className: g))()")
-            }
-            guardName = mangleGuard(className: g)
-        }
-        var getCases: [String] = []
-        var setCases: [String] = []
-        var getBlocks: [String] = []
-        var setBlocks: [String] = []
-        for (i, field) in classFile.fields.enumerated() {
-            guard let fieldType = try? parseFieldDescriptor(field.descriptor) else { continue }
-            let kind = field.descriptor.first ?? "L"
-            let isStatic = field.accessFlags & 0x0008 != 0
-            let isVolatileField = field.accessFlags & 0x0040 != 0
-            let llvmType = reflectStorageType(fieldType)
-            getCases.append("i32 \(i), label %F\(i)")
-            setCases.append("i32 \(i), label %S\(i)")
-            if isStatic {
-                let global = mangleField(
-                    className: classFile.thisClass, name: field.name, descriptor: field.descriptor)
-                if fieldGlobals[global] == nil {
-                    guard let defined = try? reflectStaticGlobalLine(field: field, llvmType: llvmType)
-                    else { continue }
-                    fieldGlobals[global] = defined.line
-                    if let strInit = defined.strInit {
-                        stringStaticInits.append((global: strInit.0, value: strInit.1))
-                    }
-                }
-                // Static read.
-                var gb: [String] = ["F\(i):"]
-                if let g = guardName {
-                    gb.append("  call void @\(g)()")
-                }
-                if isVolatileField {
-                    gb.append(atomicLoadLine(result: "%v\(i)", type: llvmType, address: "@\(global)"))
-                } else {
-                    gb.append("  %v\(i) = load \(llvmType), ptr @\(global)")
-                }
-                if let box = reflectBoxCall(kind: kind, value: "%v\(i)") {
-                    gb.append("  %b\(i) = \(box)")
-                    gb.append("  call void @spacebound_pop_frame()")
-                    gb.append("  ret ptr %b\(i)")
-                } else {
-                    gb.append("  call void @spacebound_pop_frame()")
-                    gb.append("  ret ptr %v\(i)")
-                }
-                getBlocks.append(contentsOf: gb)
-                // Static write.
-                var sb: [String] = ["S\(i):"]
-                if let unbox = reflectUnboxCall(kind: kind, value: "%val", descPtr: "ptr null") {
-                    // Reference check needs the descriptor constant.
-                    let (storeTy, call): (String, String)
-                    if kind == "L" || kind == "[" {
-                        let (dl, dlen) = stringConstant(field.descriptor, prefix: ".rgd\(i)")
-                        (storeTy, call) = ("ptr", "call ptr @spacebound_reflect_check_ref(ptr %val, ptr \(constPtr(dl, dlen)))")
-                    } else {
-                        (storeTy, call) = unbox
-                    }
-                    sb.append("  %u\(i) = \(call)")
-                    sb.append("  %pend\(i) = load i32, ptr @spacebound_pending")
-                    sb.append("  %has\(i) = icmp ne i32 %pend\(i), 0")
-                    sb.append("  br i1 %has\(i), label %Ex\(i), label %Cont\(i)")
-                    sb.append("Ex\(i):")
-                    sb.append("  call void @spacebound_pop_frame()")
-                    sb.append("  ret void")
-                    sb.append("Cont\(i):")
-                    if let g = guardName {
-                        sb.append("  call void @\(g)()")
-                    }
-                    if isVolatileField {
-                        sb.append(atomicStoreLine(type: storeTy, value: "%u\(i)", address: "@\(global)"))
-                    } else {
-                        sb.append("  store \(storeTy) %u\(i), ptr @\(global)")
-                    }
-                    sb.append("  call void @spacebound_pop_frame()")
-                    sb.append("  ret void")
-                } else {
-                    sb.append("  br label %BadS")
-                }
-                setBlocks.append(contentsOf: sb)
-            } else {
-                guard let fieldLayout = layout["\(field.name):\(field.descriptor)"] else { continue }
-                // Instance read.
-                var gb: [String] = [
-                    "F\(i):",
-                    "  %nz\(i) = icmp eq ptr %recv, null",
-                    "  br i1 %nz\(i), label %NPE\(i), label %Rd\(i)",
-                    "NPE\(i):",
-                    "  call void @spacebound_throw_builtin(ptr \(npePtr), ptr null)",
-                    "  call void @spacebound_pop_frame()",
-                    "  ret ptr null",
-                    "Rd\(i):",
-                    "  %p\(i) = getelementptr i8, ptr %recv, i64 \(fieldLayout.byteOffset)",
-                ]
-                if isVolatileField {
-                    gb.append(atomicLoadLine(result: "%v\(i)", type: llvmType, address: "%p\(i)"))
-                } else {
-                    gb.append("  %v\(i) = load \(llvmType), ptr %p\(i)")
-                }
-                if let box = reflectBoxCall(kind: kind, value: "%v\(i)") {
-                    gb.append("  %b\(i) = \(box)")
-                    gb.append("  call void @spacebound_pop_frame()")
-                    gb.append("  ret ptr %b\(i)")
-                } else {
-                    gb.append("  call void @spacebound_pop_frame()")
-                    gb.append("  ret ptr %v\(i)")
-                }
-                getBlocks.append(contentsOf: gb)
-                // Instance write.
-                var sb: [String] = [
-                    "S\(i):",
-                    "  %snz\(i) = icmp eq ptr %recv, null",
-                    "  br i1 %snz\(i), label %SNPE\(i), label %SWr\(i)",
-                    "SNPE\(i):",
-                    "  call void @spacebound_throw_builtin(ptr \(npePtr), ptr null)",
-                    "  call void @spacebound_pop_frame()",
-                    "  ret void",
-                    "SWr\(i):",
-                ]
-                if kind == "L" || kind == "[" {
-                    let (dl, dlen) = stringConstant(field.descriptor, prefix: ".rgd\(i)")
-                    sb.append("  %u\(i) = call ptr @spacebound_reflect_check_ref(ptr %val, ptr \(constPtr(dl, dlen)))")
-                    sb.append("  %pend\(i) = load i32, ptr @spacebound_pending")
-                    sb.append("  %has\(i) = icmp ne i32 %pend\(i), 0")
-                    sb.append("  br i1 %has\(i), label %Ex\(i), label %Cont\(i)")
-                    sb.append("Ex\(i):")
-                    sb.append("  call void @spacebound_pop_frame()")
-                    sb.append("  ret void")
-                    sb.append("Cont\(i):")
-                    sb.append("  %q\(i) = getelementptr i8, ptr %recv, i64 \(fieldLayout.byteOffset)")
-                    if isVolatileField {
-                        sb.append(atomicStoreLine(type: "ptr", value: "%u\(i)", address: "%q\(i)"))
-                    } else {
-                        sb.append("  store ptr %u\(i), ptr %q\(i)")
-                    }
-                    sb.append("  call void @spacebound_pop_frame()")
-                    sb.append("  ret void")
-                } else if let (storeTy, call) = reflectUnboxCall(kind: kind, value: "%val", descPtr: "ptr null") {
-                    sb.append("  %u\(i) = \(call)")
-                    sb.append("  %pend\(i) = load i32, ptr @spacebound_pending")
-                    sb.append("  %has\(i) = icmp ne i32 %pend\(i), 0")
-                    sb.append("  br i1 %has\(i), label %Ex\(i), label %Cont\(i)")
-                    sb.append("Ex\(i):")
-                    sb.append("  call void @spacebound_pop_frame()")
-                    sb.append("  ret void")
-                    sb.append("Cont\(i):")
-                    sb.append("  %q\(i) = getelementptr i8, ptr %recv, i64 \(fieldLayout.byteOffset)")
-                    if isVolatileField {
-                        sb.append(atomicStoreLine(type: storeTy, value: "%u\(i)", address: "%q\(i)"))
-                    } else {
-                        sb.append("  store \(storeTy) %u\(i), ptr %q\(i)")
-                    }
-                    sb.append("  call void @spacebound_pop_frame()")
-                    sb.append("  ret void")
-                } else {
-                    sb.append("  br label %BadS")
-                }
-                setBlocks.append(contentsOf: sb)
-            }
-        }
-        var out: [String] = []
-        out.append("define ptr @\(rget)(i32 %id, ptr %recv) {")
-        out.append("entry:")
-        out.append("  \(frameGet)")
-        out.append("  switch i32 %id, label %Bad [")
-        for c in getCases { out.append("    \(c)") }
-        out.append("  ]")
-        out.append(contentsOf: getBlocks)
-        out.append("Bad:")
-        out.append(
-            "  call void @spacebound_throw_builtin(ptr \(constPtr(ieLabel, ieLen)), ptr \(constPtr(ieMsg, ieMsgLen)))")
-        out.append("  call void @spacebound_pop_frame()")
-        out.append("  ret ptr null")
-        out.append("}")
-        out.append("define void @\(rset)(i32 %id, ptr %recv, ptr %val) {")
-        out.append("entry:")
-        out.append("  \(frameSet)")
-        out.append("  switch i32 %id, label %BadS [")
-        for c in setCases { out.append("    \(c)") }
-        out.append("  ]")
-        out.append(contentsOf: setBlocks)
-        out.append("BadS:")
-        out.append(
-            "  call void @spacebound_throw_builtin(ptr \(constPtr(ieLabel, ieLen)), ptr \(constPtr(ieMsg, ieMsgLen)))")
-        out.append("  call void @spacebound_pop_frame()")
-        out.append("  ret void")
-        out.append("}")
-        return out
     }
 
     /// Emits the `__invoke` body: a per-method switch over the bundle
@@ -13907,8 +13647,14 @@ extension ModuleGen {
         return preamble
     }
 
-    private mutating func reflectFieldArrayLine(stem: String) -> String? {
+    /// Every field with its place: the offset in an object, or the address of
+    /// a static one.
+    private mutating func reflectFieldArrayLine(stem: String, statics: Set<String>) -> String? {
         guard !classFile.fields.isEmpty else { return nil }
+        let layout = try? instanceLayout(
+            of: classFile.thisClass, hierarchy: context.hierarchy,
+            context: MethodContext(className: classFile.thisClass, methodName: "<init>", descriptor: "()V")
+        ).fields
         let arrayName = "sb_refl_f_\(stem)"
         var entries: [String] = []
         for (i, field) in classFile.fields.enumerated() {
@@ -13918,6 +13664,16 @@ extension ModuleGen {
             let modifiers = Int(field.accessFlags)
             let nameRef = "ptr \(constPtr(nameLabel, nameLen))"
             let descRef = "ptr \(constPtr(descLabel, descLen))"
+            var place = "ptr null"
+            let global = mangleField(
+                className: classFile.thisClass, name: field.name, descriptor: field.descriptor)
+            if isStatic == 1 {
+                if statics.contains(global) { place = "ptr @\(global)" }
+            } else if classFile.thisClass != "java/lang/Thread",
+                let offset = layout?["\(field.name):\(field.descriptor)"]?.byteOffset
+            {
+                place = "ptr inttoptr (i64 \(offset) to ptr)"
+            }
             let sigRef: String
             if let sig = reflectSignatureString(attributes: field.attributes, classFile: classFile) {
                 let (sl, slen) = stringConstant(sig, prefix: ".rfs\(i)")
@@ -13926,7 +13682,7 @@ extension ModuleGen {
                 sigRef = "ptr null"
             }
             entries.append(
-                "%sb_reflect_field_t { \(nameRef), \(descRef), i8 \(isStatic), i32 \(modifiers), i32 \(i), \(sigRef) }"
+                "%sb_reflect_field_t { \(nameRef), \(descRef), i8 \(isStatic), i32 \(modifiers), i32 \(i), \(sigRef), \(place) }"
             )
         }
         return

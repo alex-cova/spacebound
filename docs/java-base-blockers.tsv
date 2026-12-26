@@ -1,44 +1,18 @@
 methods_held_back	blocker	example
-3066	class not in the catalog	java/io/ObjectInputStream$1.<init>(Ljava/lang/Class;)V
-1390	the runtime owns the class and lacks the method	java/lang/Byte.describeConstable()Ljava/util/Optional;
-859	stops the program when called	java/io/ObjectInputStream.<init>(Ljava/io/InputStream;)V
-298	native method without an implementation	java/lang/Class.forName0(Ljava/lang/String;ZLjava/lang/ClassLoader;Ljava/lang/Class;)Ljava/lang/Class;
+3144	class not in the catalog	java/io/ObjectInputStream$1.<init>(Ljava/lang/Class;)V
+1183	the runtime owns the class and lacks the method	java/lang/Byte.describeConstable()Ljava/util/Optional;
+857	stops the program when called	java/io/ObjectInputStream.<init>(Ljava/io/InputStream;)V
+256	native method without an implementation	java/lang/Class.forName0(Ljava/lang/String;ZLjava/lang/ClassLoader;Ljava/lang/Class;)Ljava/lang/Class;
 228	not in our version of the class	java/lang/StackWalker.getInstance(Ljdk/internal/vm/ContinuationScope;)Ljava/lang/StackWalker;
 31	internal error: no layout for field	java/lang/Thread.scopedValueBindings()Ljava/lang/Object;
-15	no implementation: jdk/internal/misc/Unsafe.getShort(Ljava/lang/Object;J)S	jdk/internal/misc/ScopedMemoryAccess.getShortInternal(Ljdk/internal/foreign/MemorySessionImpl;Ljava/lang/Object;J)S
-11	no implementation: jdk/internal/misc/Unsafe.getByte(Ljava/lang/Object;J)B	jdk/internal/misc/ScopedMemoryAccess.getByteInternal(Ljdk/internal/foreign/MemorySessionImpl;Ljava/lang/Object;J)B
-10	no implementation: jdk/internal/misc/Unsafe.getByteVolatile(Ljava/lang/Object;J)B	jdk/internal/misc/ScopedMemoryAccess.getByteVolatileInternal(Ljdk/internal/foreign/MemorySessionImpl;Ljava/lang/Object;J)B
-10	no implementation: jdk/internal/misc/Unsafe.getShortVolatile(Ljava/lang/Object;J)S	jdk/internal/misc/ScopedMemoryAccess.getShortVolatileInternal(Ljdk/internal/foreign/MemorySessionImpl;Ljava/lang/Object;J)S
-9	no implementation: jdk/internal/misc/Unsafe.putShort(Ljava/lang/Object;JS)V	jdk/internal/misc/ScopedMemoryAccess.putShortInternal(Ljdk/internal/foreign/MemorySessionImpl;Ljava/lang/Object;JS)V
-8	no implementation: jdk/internal/misc/Unsafe.putByte(Ljava/lang/Object;JB)V	jdk/internal/misc/ScopedMemoryAccess.putByteInternal(Ljdk/internal/foreign/MemorySessionImpl;Ljava/lang/Object;JB)V
-8	no implementation: jdk/internal/misc/Unsafe.putFloat(Ljava/lang/Object;JF)V	java/util/HashMap$UnsafeHolder.putLoadFactor(Ljava/util/HashMap;F)V
 7	cannot compile call to java/lang/Thread.currentCarrierThread()Ljava/lang/Thread;: no implementation	java/lang/System$2.currentCarrierThread()Ljava/lang/Thread;
 7	no implementation: java/lang/Class.isHidden()Z	java/lang/Class.getCanonicalName0()Ljava/lang/String;
-7	no implementation: jdk/internal/misc/Unsafe.putByteVolatile(Ljava/lang/Object;JB)V	jdk/internal/misc/ScopedMemoryAccess.putByteVolatileInternal(Ljdk/internal/foreign/MemorySessionImpl;Ljava/lang/Object;JB)V
-7	no implementation: jdk/internal/misc/Unsafe.putCharVolatile(Ljava/lang/Object;JC)V	jdk/internal/misc/ScopedMemoryAccess.putCharVolatileInternal(Ljdk/internal/foreign/MemorySessionImpl;Ljava/lang/Object;JC)V
-7	no implementation: jdk/internal/misc/Unsafe.putDoubleVolatile(Ljava/lang/Object;JD)V	jdk/internal/misc/ScopedMemoryAccess.putDoubleVolatileInternal(Ljdk/internal/foreign/MemorySessionImpl;Ljava/lang/Object;JD)V
-7	no implementation: jdk/internal/misc/Unsafe.putFloatVolatile(Ljava/lang/Object;JF)V	jdk/internal/misc/ScopedMemoryAccess.putFloatVolatileInternal(Ljdk/internal/foreign/MemorySessionImpl;Ljava/lang/Object;JF)V
-7	no implementation: jdk/internal/misc/Unsafe.putShortVolatile(Ljava/lang/Object;JS)V	jdk/internal/misc/ScopedMemoryAccess.putShortVolatileInternal(Ljdk/internal/foreign/MemorySessionImpl;Ljava/lang/Object;JS)V
-6	no implementation: jdk/internal/misc/Unsafe.getChar(Ljava/lang/Object;J)C	jdk/internal/misc/ScopedMemoryAccess.getCharInternal(Ljdk/internal/foreign/MemorySessionImpl;Ljava/lang/Object;J)C
-6	no implementation: jdk/internal/misc/Unsafe.putBooleanVolatile(Ljava/lang/Object;JZ)V	jdk/internal/misc/Unsafe.putBooleanRelease(Ljava/lang/Object;JZ)V
-6	no implementation: jdk/internal/misc/Unsafe.putChar(Ljava/lang/Object;JC)V	jdk/internal/misc/ScopedMemoryAccess.putCharInternal(Ljdk/internal/foreign/MemorySessionImpl;Ljava/lang/Object;JC)V
-6	no implementation: jdk/internal/misc/Unsafe.putDouble(Ljava/lang/Object;JD)V	jdk/internal/misc/ScopedMemoryAccess.putDoubleInternal(Ljdk/internal/foreign/MemorySessionImpl;Ljava/lang/Object;JD)V
 5	cannot compile call to sun/nio/ch/EPoll.ctl(IIII)I: no implementation	sun/nio/ch/EPollPoller.implRegister(I)V
-5	no implementation: jdk/internal/misc/Unsafe.getBooleanVolatile(Ljava/lang/Object;J)Z	java/lang/Module$EnableNativeAccess.isNativeAccessEnabled(Ljava/lang/Module;)Z
-5	no implementation: jdk/internal/misc/Unsafe.getCharVolatile(Ljava/lang/Object;J)C	jdk/internal/misc/ScopedMemoryAccess.getCharVolatileInternal(Ljdk/internal/foreign/MemorySessionImpl;Ljava/lang/Object;J)C
-5	no implementation: jdk/internal/misc/Unsafe.getDoubleVolatile(Ljava/lang/Object;J)D	jdk/internal/misc/ScopedMemoryAccess.getDoubleVolatileInternal(Ljdk/internal/foreign/MemorySessionImpl;Ljava/lang/Object;J)D
-5	no implementation: jdk/internal/misc/Unsafe.getFloatVolatile(Ljava/lang/Object;J)F	jdk/internal/misc/ScopedMemoryAccess.getFloatVolatileInternal(Ljdk/internal/foreign/MemorySessionImpl;Ljava/lang/Object;J)F
-5	no implementation: jdk/internal/misc/Unsafe.putBoolean(Ljava/lang/Object;JZ)V	java/io/ObjectStreamClass$FieldReflector.setPrimFieldValues(Ljava/lang/Object;[B)V
-4	a VarHandle for Z values is not supported, only for int, long and references	java/nio/channels/spi/AbstractSelectionKey.<clinit>()V
 4	cannot compile call to sun/nio/ch/FileDispatcherImpl.closeIntFD(I)V: no implementation	sun/nio/ch/EPollPort.implClose()V
-4	no implementation: jdk/internal/misc/Unsafe.getDouble(Ljava/lang/Object;J)D	jdk/internal/misc/ScopedMemoryAccess.getDoubleInternal(Ljdk/internal/foreign/MemorySessionImpl;Ljava/lang/Object;J)D
-4	no implementation: jdk/internal/misc/Unsafe.getFloat(Ljava/lang/Object;J)F	jdk/internal/misc/ScopedMemoryAccess.getFloatInternal(Ljdk/internal/foreign/MemorySessionImpl;Ljava/lang/Object;J)F
 3	cannot compile call to jdk/internal/reflect/DirectMethodHandleAccessor$NativeAccessor.invoke0(Ljava/lang/reflect/Method;Ljava/lang/Object;[Ljava/lang/Object;)Ljava/lang/Object;: no implementation	jdk/internal/reflect/DirectMethodHandleAccessor$NativeAccessor.invoke(Ljava/lang/Object;[Ljava/lang/Object;)Ljava/lang/Object;
-3	cannot compile call to jdk/internal/reflect/Reflection.getClassAccessFlags(Ljava/lang/Class;)I: no implementation	jdk/internal/reflect/Reflection.verifyMemberAccess(Ljava/lang/Class;Ljava/lang/Class;Ljava/lang/Class;I)Z
 3	cannot compile call to sun/nio/ch/EPoll.create()I: no implementation	sun/nio/ch/EPollPoller.<init>(Z)V
 3	cannot compile call to sun/nio/ch/EPoll.wait(IJII)I: no implementation	sun/nio/ch/EPollPoller.poll(I)I
 3	no implementation: java/lang/Class.getRawTypeAnnotations()[B	java/lang/Class.getAnnotatedSuperclass()Ljava/lang/reflect/AnnotatedType;
-3	no implementation: jdk/internal/misc/Unsafe.getBoolean(Ljava/lang/Object;J)Z	java/io/ObjectStreamClass$FieldReflector.getPrimFieldValues(Ljava/lang/Object;[B)V
 2	MethodHandles.byteArrayViewVarHandle needs a constant array class	jdk/internal/util/ByteArray.create(Ljava/lang/Class;)Ljava/lang/invoke/VarHandle;
 2	cannot compile call to java/lang/Class.forName0(Ljava/lang/String;ZLjava/lang/ClassLoader;Ljava/lang/Class;)Ljava/lang/Class;: no implementation	java/lang/Class.forName(Ljava/lang/String;Ljava/lang/Class;)Ljava/lang/Class;
 2	cannot compile call to java/lang/Class.getEnclosingMethod0()[Ljava/lang/Object;: no implementation	java/lang/Class.getEnclosingMethodInfo()Ljava/lang/Class$EnclosingMethodInfo;
@@ -55,7 +29,6 @@ methods_held_back	blocker	example
 2	cannot compile call to jdk/internal/io/JdkConsoleImpl.echo(Z)Z: no implementation	jdk/internal/io/JdkConsoleImpl.readPassword0(ZLjava/lang/String;[Ljava/lang/Object;)[C
 2	cannot compile call to jdk/internal/loader/NativeLibraries.unload(Ljava/lang/String;ZJ)V: no implementation	jdk/internal/loader/NativeLibraries$NativeLibraryImpl.close()V
 2	cannot compile call to jdk/internal/platform/CgroupMetrics.getTotalMemorySize0()J: no implementation	jdk/internal/platform/CgroupMetrics.getMemoryLimit()J
-2	cannot compile call to jdk/internal/reflect/Reflection.areNestMates(Ljava/lang/Class;Ljava/lang/Class;)Z: no implementation	jdk/internal/reflect/ReflectionFactory.superHasAccessibleConstructor(Ljava/lang/Class;)Z
 2	cannot compile call to sun/nio/ch/IOUtil.drain(I)Z: no implementation	sun/nio/ch/EventFD.reset()V
 2	cannot compile call to sun/nio/ch/IOUtil.makePipe(Z)J: no implementation	sun/nio/ch/PipeImpl.<init>(Ljava/nio/channels/spi/SelectorProvider;)V
 2	cannot compile call to sun/nio/ch/IOUtil.write1(IB)I: no implementation	sun/nio/ch/EPollPort.wakeup()V
@@ -64,16 +37,8 @@ methods_held_back	blocker	example
 2	cannot compile call to sun/nio/ch/Net.joinOrDrop4(ZLjava/io/FileDescriptor;III)I: no implementation	sun/nio/ch/Net.join4(Ljava/io/FileDescriptor;III)I
 2	cannot compile call to sun/nio/ch/Net.joinOrDrop6(ZLjava/io/FileDescriptor;[BI[B)I: no implementation	sun/nio/ch/Net.join6(Ljava/io/FileDescriptor;[BI[B)I
 2	no implementation: java/lang/Class.getRawAnnotations()[B	java/lang/Class.createAnnotationData(I)Ljava/lang/Class$AnnotationData;
-2	no implementation: jdk/internal/misc/Unsafe.unpark(Ljava/lang/Object;)V	java/lang/ThreadBuilders$BoundVirtualThread.unpark()V
 2	no implementation: jdk/internal/perf/Perf.createByteArray(Ljava/lang/String;II[BI)Ljava/nio/ByteBuffer;	jdk/internal/perf/Perf.createString(Ljava/lang/String;IILjava/lang/String;I)Ljava/nio/ByteBuffer;
 1	System.in is not writable	java/lang/System.<clinit>()V
-1	Unsafe access to [B arrays is not supported	sun/nio/ch/NativeSocketAddress.<clinit>()V
-1	Unsafe access to [Z arrays is not supported	jdk/internal/misc/Unsafe.<clinit>()V
-1	Unsafe.objectFieldOffset needs a constant class and field name	java/lang/ClassLoader.trySetObjectField(Ljava/lang/String;Ljava/lang/Object;)Z
-1	Unsafe.objectFieldOffset: no field layout for java.lang.Thread.contextClassLoader	jdk/internal/misc/CarrierThread.<clinit>()V
-1	Unsafe.objectFieldOffset: no field layout for java.lang.Thread.parkBlocker	java/util/concurrent/locks/LockSupport.<clinit>()V
-1	VarHandle.compareAndSet is supported for instance fields and array elements only	jdk/internal/event/EventHelper.isLoggingSecurity()Z
-1	VarHandle.get is supported for instance fields and array elements only	sun/nio/ch/DatagramSocketAdaptor$DatagramSockets.<clinit>()V
 1	cannot compile call to java/lang/Class.getClassAccessFlagsRaw0()I: no implementation	java/lang/Class.getClassAccessFlagsRaw()I
 1	cannot compile call to java/lang/Class.getClassFileVersion0()I: no implementation	java/lang/Class.getClassFileVersion()I
 1	cannot compile call to java/lang/Class.getDeclaredConstructors0(Z)[Ljava/lang/reflect/Constructor;: no implementation	java/lang/Class.privateGetDeclaredConstructors(Z)[Ljava/lang/reflect/Constructor;
@@ -142,15 +107,6 @@ methods_held_back	blocker	example
 1	cannot compile call to jdk/internal/misc/Signal.findSignal0(Ljava/lang/String;)I: no implementation	jdk/internal/misc/Signal.<init>(Ljava/lang/String;)V
 1	cannot compile call to jdk/internal/misc/Signal.handle0(IJ)J: no implementation	jdk/internal/misc/Signal.handle(Ljdk/internal/misc/Signal;Ljdk/internal/misc/Signal$Handler;)Ljdk/internal/misc/Signal$Handler;
 1	cannot compile call to jdk/internal/misc/Signal.raise0(I)V: no implementation	jdk/internal/misc/Signal.raise(Ljdk/internal/misc/Signal;)V
-1	cannot compile call to jdk/internal/misc/Unsafe.allocateMemory0(J)J: no implementation	jdk/internal/misc/Unsafe.reallocateMemory(JJ)J
-1	cannot compile call to jdk/internal/misc/Unsafe.copySwapMemory0(Ljava/lang/Object;JLjava/lang/Object;JJJ)V: no implementation	jdk/internal/misc/Unsafe.copySwapMemory(Ljava/lang/Object;JLjava/lang/Object;JJJ)V
-1	cannot compile call to jdk/internal/misc/Unsafe.ensureClassInitialized0(Ljava/lang/Class;)V: no implementation	jdk/internal/misc/Unsafe.ensureClassInitialized(Ljava/lang/Class;)V
-1	cannot compile call to jdk/internal/misc/Unsafe.getLoadAverage0([DI)I: no implementation	jdk/internal/misc/Unsafe.getLoadAverage([DI)I
-1	cannot compile call to jdk/internal/misc/Unsafe.objectFieldOffset0(Ljava/lang/reflect/Field;)J: no implementation	jdk/internal/misc/Unsafe.objectFieldOffset(Ljava/lang/reflect/Field;)J
-1	cannot compile call to jdk/internal/misc/Unsafe.setMemory0(Ljava/lang/Object;JJB)V: no implementation	jdk/internal/misc/Unsafe.setMemory(Ljava/lang/Object;JJB)V
-1	cannot compile call to jdk/internal/misc/Unsafe.shouldBeInitialized0(Ljava/lang/Class;)Z: no implementation	jdk/internal/misc/Unsafe.shouldBeInitialized(Ljava/lang/Class;)Z
-1	cannot compile call to jdk/internal/misc/Unsafe.staticFieldBase0(Ljava/lang/reflect/Field;)Ljava/lang/Object;: no implementation	jdk/internal/misc/Unsafe.staticFieldBase(Ljava/lang/reflect/Field;)Ljava/lang/Object;
-1	cannot compile call to jdk/internal/misc/Unsafe.staticFieldOffset0(Ljava/lang/reflect/Field;)J: no implementation	jdk/internal/misc/Unsafe.staticFieldOffset(Ljava/lang/reflect/Field;)J
 1	cannot compile call to jdk/internal/misc/Unsafe.writebackPreSync0()V: no implementation	jdk/internal/misc/Unsafe.writebackMemory(JJ)V
 1	cannot compile call to jdk/internal/misc/VM.getuid()J: no implementation	jdk/internal/misc/VM.isSetUID()Z
 1	cannot compile call to jdk/internal/misc/VM.latestUserDefinedLoader0()Ljava/lang/ClassLoader;: no implementation	jdk/internal/misc/VM.latestUserDefinedLoader()Ljava/lang/ClassLoader;
@@ -204,6 +160,7 @@ methods_held_back	blocker	example
 1	cannot compile call to sun/nio/ch/InheritedChannel.dup2(II)V: no implementation	sun/nio/ch/InheritedChannel.detachIOStreams()V
 1	cannot compile call to sun/nio/ch/InheritedChannel.open0(Ljava/lang/String;I)I: no implementation	sun/nio/ch/InheritedChannel.getChannel()Ljava/nio/channels/Channel;
 1	cannot compile call to sun/nio/ch/InheritedChannel.unixPeerAddress0(I)[B: no implementation	sun/nio/ch/InheritedChannel.unixPeerAddress(I)Ljava/lang/String;
+1	cannot compile call to sun/nio/ch/NativeSocketAddress.AFINET()I: no implementation	sun/nio/ch/NativeSocketAddress.<clinit>()V
 1	cannot compile call to sun/nio/ch/Net.getInterface4(Ljava/io/FileDescriptor;)I: no implementation	sun/nio/ch/DatagramChannelImpl.getOption(Ljava/net/SocketOption;)Ljava/lang/Object;
 1	cannot compile call to sun/nio/ch/Net.setInterface6(Ljava/io/FileDescriptor;I)V: no implementation	sun/nio/ch/DatagramChannelImpl.setOption(Ljava/net/SocketOption;Ljava/lang/Object;)Ljava/nio/channels/DatagramChannel;
 1	cannot compile call to sun/nio/ch/PollSelectorImpl.poll(JII)I: no implementation	sun/nio/ch/PollSelectorImpl.doSelect(Ljava/util/function/Consumer;J)I
@@ -221,7 +178,5 @@ methods_held_back	blocker	example
 1	no implementation: java/lang/Thread.setCurrentThread(Ljava/lang/Thread;)V	java/lang/VirtualThread.unmount()V
 1	no implementation: java/lang/reflect/Constructor.getTypeAnnotationBytes0()[B	java/lang/reflect/Constructor.getAnnotatedReceiverType()Ljava/lang/reflect/AnnotatedType;
 1	no implementation: jdk/internal/misc/ScopedMemoryAccess.closeScope0(Ljdk/internal/foreign/MemorySessionImpl;)Z	jdk/internal/misc/ScopedMemoryAccess.closeScope(Ljdk/internal/foreign/MemorySessionImpl;)Z
-1	no implementation: jdk/internal/misc/Unsafe.allocateInstance(Ljava/lang/Class;)Ljava/lang/Object;	jdk/internal/reflect/BootstrapConstructorAccessorImpl.newInstance([Ljava/lang/Object;)Ljava/lang/Object;
 1	no implementation: jdk/internal/misc/Unsafe.defineClass0(Ljava/lang/String;[BIILjava/lang/ClassLoader;Ljava/security/ProtectionDomain;)Ljava/lang/Class;	jdk/internal/misc/Unsafe.defineClass(Ljava/lang/String;[BIILjava/lang/ClassLoader;Ljava/security/ProtectionDomain;)Ljava/lang/Class;
-1	no implementation: jdk/internal/misc/Unsafe.throwException(Ljava/lang/Throwable;)V	jdk/internal/vm/ScopedValueContainer.throwIfFailed(Ljava/lang/Throwable;Z)V
 1	no implementation: jdk/internal/perf/Perf.createLong(Ljava/lang/String;IIJ)Ljava/nio/ByteBuffer;	jdk/internal/perf/PerfCounter.<init>(Ljava/lang/String;I)V

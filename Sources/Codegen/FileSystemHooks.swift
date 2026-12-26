@@ -72,17 +72,7 @@ func fileSystemFunction(owner: String, name: String, descriptor: String) -> Stri
         return ["userDir", "userHome", "userName", "javaIoTmpDir", "jnuEncoding"].contains(name)
             ? "spacebound_static_property" : nil
     case unsafeOwner:
-        switch (name, descriptor) {
-        case ("allocateMemory", "(J)J"): return "spacebound_unsafe_allocate"
-        case ("freeMemory", "(J)V"): return "spacebound_unsafe_free"
-        case ("getByte", "(J)B"): return "spacebound_unsafe_get_byte"
-        case ("putByte", "(JB)V"): return "spacebound_unsafe_put_byte"
-        case ("setMemory", "(JJB)V"): return "spacebound_unsafe_set_memory"
-        case ("copyMemory", "(Ljava/lang/Object;JLjava/lang/Object;JJ)V"):
-            return "spacebound_unsafe_copy_memory"
-        case ("pageSize", "()I"): return "spacebound_unsafe_page_size"
-        default: return nil
-        }
+        return unsafeFunction(name: name, descriptor: descriptor)
     default: return nil
     }
 }
@@ -221,8 +211,6 @@ func fileSystemAnswer(owner: String, name: String) -> Int? {
     case ("java/nio/Bits", "unaligned"): return 1
     case ("sun/nio/ch/NativeThread", "current"), ("sun/nio/ch/NativeThread", "current0"): return 0
     case ("jdk/internal/access/SharedSecrets", "getJavaNioAccess"): return 0
-    // Mapped persistent memory.
-    case (unsafeOwner, "isWritebackEnabled"): return 0
     // The most buffers and bytes that one call can write.
     case ("sun/nio/ch/IOUtil", "iovMax"): return 1024
     case ("sun/nio/ch/IOUtil", "writevMax"): return Int(Int32.max)

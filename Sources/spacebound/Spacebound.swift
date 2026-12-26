@@ -62,6 +62,8 @@ struct Build: ParsableCommand {
     var jobs: Int?
     @Flag(name: .shortAndLong, help: "Verbose progress.")
     var verbose: Bool = false
+    @Option(help: "Print the calls that bring a method, such as java.util.HashMap.put, or a class into the program (repeatable).")
+    var why: [String] = []
     @Option(name: .customLong("stats-json"), help: "Write build stats JSON to this file.")
     var statsJson: String?
     @Option(name: .customLong("inventory"), help: "Diagnostic sweep: full (default) or fail-fast.")
@@ -122,7 +124,7 @@ struct Build: ParsableCommand {
             optimization: optimizationOption.level.mode,
             missingClasses: missingClasses.mode,
             springClasses: springClasses,
-            recordsCoverage: coverage))
+            recordsCoverage: coverage, why: why))
     }
 }
 

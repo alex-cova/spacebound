@@ -26,6 +26,10 @@ func runtimeFunction(owner: String, name: String, descriptor: String, isStatic: 
         return "spacebound_character_is_high_surrogate"
     case ("java/lang/Character", "isLowSurrogate", "(C)Z", true): return "spacebound_character_is_low_surrogate"
     case ("java/lang/Character", "toCodePoint", "(CC)I", true): return "spacebound_character_to_code_point"
+    case ("jdk/internal/reflect/Reflection", "getClassAccessFlags", _, true): return "spacebound_class_access_flags"
+    case ("jdk/internal/reflect/Reflection", "areNestMates", _, true): return "spacebound_class_are_nest_mates"
+    case ("jdk/internal/util/ArraysSupport", "vectorizedHashCode", _, true): return "spacebound_vectorized_hash"
+    case ("jdk/internal/util/ArraysSupport", "utf16hashCode", _, true): return "spacebound_utf16_hash"
     case ("java/lang/Thread", "holdsLock", "(Ljava/lang/Object;)Z", true): return "spacebound_thread_holds_lock"
     // It never maps the file; see `isUnimplementedFileSystemCall`.
     case (linesSpliterator, "unmap", "()V", _): return "spacebound_lines_unmap"
@@ -35,7 +39,6 @@ func runtimeFunction(owner: String, name: String, descriptor: String, isStatic: 
     case ("org/springframework/objenesis/SpringObjenesis", "newInstance", "(Ljava/lang/Class;Z)Ljava/lang/Object;", false):
         return "spacebound_instance_without_constructor"
     case ("jdk/internal/util/ArraysSupport", "mismatch", "([B[BI)I", true): return "spacebound_bytes_mismatch"
-    case ("jdk/internal/util/ArraysSupport", "vectorizedMismatch", _, true): return "spacebound_vectorized_mismatch"
     // UTF-8 unless a property says otherwise, since JDK 18.
     case ("jdk/internal/util/StaticProperty", "fileEncoding", "()Ljava/lang/String;", true):
         return "spacebound_file_encoding"
@@ -162,8 +165,6 @@ func fixedAnswer(owner: String, name: String) -> Int? {
     case ("java/nio/charset/Charset", "lookupViaProviders"),
         ("java/nio/charset/Charset", "lookupExtendedCharset"),
         ("java/nio/charset/spi/CharsetProvider", "checkPermission"): return 0
-    // Array memory needs no access checks.
-    case ("jdk/internal/misc/ScopedMemoryAccess", "getScopedMemoryAccess"): return 0
     // Loads handler classes by name, from packages a property lists.
     case ("java/net/URL", "lookupViaProperty"): return 0
     default: return fileSystemAnswer(owner: owner, name: name) ?? loaderAnswer(owner: owner, name: name)

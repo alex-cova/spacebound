@@ -97,9 +97,8 @@ A default build compiles any class of `java.base` from the JDK when reachable co
 
 Known limits:
 
-- `Unsafe` works for `int`, `long` and reference fields and arrays only.
 - `String.toLowerCase(Locale)` and `toUpperCase(Locale)` abort for Turkish, Azeri and Lithuanian, which have their own case rules.
-- `VarHandle` works for fields and array elements of type `int`, `long` and references. `MethodHandles.Lookup.findVarHandle` needs a constant class and field name. `MethodHandles.byteArrayViewVarHandle` reads and writes numbers in a `byte[]`; a view of a buffer aborts.
+- `VarHandle` works for fields and array elements of every type. Handles for views of a `ByteBuffer` abort, and so do the methods that turn a handle into others.
 - `ForkJoinPool` and its common pool are the JDK's own. `ForkJoinTask.get` and `join` throw a new exception with the original as its cause, as on the JVM, but the trace of the new one has no lines for the reflection that makes it.
 - `PropertyDescriptor` works out property types from erased types. When a bean inherits an accessor from a generic superclass, the program aborts and names the method. `Introspector.getBeanInfo` does not compile. The accessors of a bean are found by reflection, so they need `--reflection=full` unless the program also calls them.
 - URLs of the `file`, `jar`, `http` and `https` protocols can be parsed, resolved and compared. A `file` URL can be opened, but listing a directory that way aborts, and so does opening a `jar` URL. Creating an `ftp`, `mailto` or `jmod` URL aborts. The property `java.protocol.handler.pkgs` is not read.
@@ -124,7 +123,7 @@ Known limits:
 - `Class.getModule` gives the module of the JDK a class is in, or the unnamed module of the program. `isExported` and `isOpen` answer for code outside the JDK. `ModuleFinder.ofSystem` and the boot layer list the JDK's modules by name only: reading a module's contents aborts.
 - `Class.getPackage` gives the name and the annotations of a package. Its version and vendor abort.
 - `ServiceLoader` is the JDK's own. It finds the providers that files below `META-INF/services` in the inputs name, and the build keeps the constructors of those whose service the program names. Providers in modules are not found, and a service that has some in the JDK, such as `FileSystemProvider`, aborts. `load` does not check whether the caller has access to the service.
-- `MethodHandle`, `ObjectInputStream`, `sun.misc.Unsafe` and the classes around them exist by name only, so that code that mentions them builds. Creating or calling one aborts and names the method.
+- `MethodHandle`, `ObjectInputStream` and the classes around them exist by name only, so that code that mentions them builds. Creating or calling one aborts and names the method.
 - `String.format` and `formatted` run the JDK's own `Formatter`, compiled on demand. Numbers are formatted for English, French, German, Italian, Japanese, Korean, Portuguese, Spanish and Chinese, in every country; any other language aborts. A build with `--no-default-jdk` still rejects both methods.
 - The JDK's own classes read generic signatures. A type that only a signature names is not in the program, and asking for it aborts. So does asking for the annotations of a type variable. `Class.toGenericString` and `Method.toGenericString` abort.
 - `Class.getEnclosingMethod` and `getEnclosingConstructor` need metadata of the method. `Class.getDeclaredClasses` aborts.

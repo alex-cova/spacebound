@@ -404,7 +404,7 @@ java/io/ObjectStreamClass$DeserializationConstructorsCache$Key	BLOCKED		0	0	0	3	
 java/io/ObjectStreamClass$DeserializationConstructorsCache$Key$Impl	BLOCKED		0	0	0	4	0	0	
 java/io/ObjectStreamClass$DeserializationConstructorsCache$Key$Lookup	BLOCKED		0	0	0	4	0	0	
 java/io/ObjectStreamClass$ExceptionInfo	BLOCKED		0	0	0	2	0	0	
-java/io/ObjectStreamClass$FieldReflector	PARTIAL	compiled	0	0	2	7	0	0	no implementation: jdk/internal/misc/Unsafe.getBoolean(Ljava/lang/Object;J)Z (1); no implementation: jdk/internal/misc/Unsafe.putBoolean(Ljava/lang/Object;JZ)V (1)
+java/io/ObjectStreamClass$FieldReflector	BLOCKED		0	0	0	9	0	0	
 java/io/ObjectStreamClass$FieldReflectorKey	BLOCKED		0	0	0	3	0	0	
 java/io/ObjectStreamClass$MemberSignature	BLOCKED		0	0	0	3	0	0	
 java/io/ObjectStreamClass$RecordSupport	BLOCKED		0	0	0	6	0	0	
@@ -419,7 +419,7 @@ java/io/PipedInputStream	PARTIAL	compiled	9	7	0	0	0	0
 java/io/PipedOutputStream	PARTIAL	compiled	4	3	0	0	0	0	
 java/io/PipedReader	IMPLEMENTED_UNVERIFIED	compiled	0	13	0	0	0	0	
 java/io/PipedWriter	IMPLEMENTED_UNVERIFIED	compiled	0	7	0	0	0	0	
-java/io/PrintStream	PARTIAL	compiled	49	22	0	0	0	0	
+java/io/PrintStream	PARTIAL	compiled	50	21	0	0	0	0	
 java/io/PrintStream$1	PARTIAL	compiled	1	1	0	0	0	0	
 java/io/PrintWriter	PARTIAL	compiled	23	44	0	0	0	0	
 java/io/PrintWriter$1	PARTIAL	compiled	1	1	0	0	0	0	
@@ -463,7 +463,7 @@ java/lang/AssertionError	PARTIAL	compiled	3	7	0	0	0	0
 java/lang/AssertionStatusDirectives	IMPLEMENTED_UNVERIFIED	compiled	0	1	0	0	0	0	
 java/lang/AutoCloseable	ABSTRACT		0	0	0	0	0	1	
 java/lang/BaseVirtualThread	IMPLEMENTED_UNVERIFIED	compiled	0	1	0	0	0	3	
-java/lang/Boolean	PARTIAL	compiled	9	11	0	0	0	0	
+java/lang/Boolean	PARTIAL	compiled	6	14	0	0	0	0	
 java/lang/BootstrapMethodError	IMPLEMENTED_UNVERIFIED	compiled	0	4	0	0	0	0	
 java/lang/Byte	PARTIAL	runtime	9	3	15	0	0	0	the runtime owns the class and lacks the method (15)
 java/lang/Byte$ByteCache	BLOCKED		0	0	0	2	0	0	
@@ -486,7 +486,7 @@ java/lang/CharacterDataPrivateUse	PARTIAL	compiled	14	12	0	0	0	0
 java/lang/CharacterDataUndefined	IMPLEMENTED_UNVERIFIED	compiled	0	26	0	0	0	0	
 java/lang/CharacterName	IMPLEMENTED_UNVERIFIED	compiled	0	9	0	0	0	0	
 java/lang/CharacterName$1	IMPLEMENTED_UNVERIFIED	compiled	0	3	0	0	0	0	
-java/lang/Class	PARTIAL	runtime	67	1	105	0	0	0	the runtime owns the class and lacks the method (56); native method without an implementation (25); cannot compile call to java/lang/Class.forName0(Ljava/lang/String;ZLjava/lang/ClassLoader;Ljava/lang/Class;)Ljava/lang/Class;: no implementation (2)
+java/lang/Class	PARTIAL	runtime	66	2	105	0	0	0	the runtime owns the class and lacks the method (56); native method without an implementation (25); cannot compile call to java/lang/Class.forName0(Ljava/lang/String;ZLjava/lang/ClassLoader;Ljava/lang/Class;)Ljava/lang/Class;: no implementation (2)
 java/lang/Class$1	BLOCKED		0	0	0	3	0	0	
 java/lang/Class$2	BLOCKED		0	0	0	3	0	0	
 java/lang/Class$3	BLOCKED		0	0	0	3	0	0	
@@ -498,7 +498,7 @@ java/lang/Class$ReflectionData	BLOCKED		0	0	0	2	0	0
 java/lang/ClassCastException	IMPLEMENTED_UNVERIFIED	runtime	0	2	0	0	0	0	
 java/lang/ClassCircularityError	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
 java/lang/ClassFormatError	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
-java/lang/ClassLoader	PARTIAL	compiled	31	29	33	0	0	0	stops the program when called (30); cannot compile call to java/lang/ClassLoader.retrieveDirectives()Ljava/lang/AssertionStatusDirectives;: no implementation (1); Unsafe.objectFieldOffset needs a constant class and field name (1)
+java/lang/ClassLoader	PARTIAL	compiled	31	30	32	0	0	0	stops the program when called (30); cannot compile call to java/lang/ClassLoader.retrieveDirectives()Ljava/lang/AssertionStatusDirectives;: no implementation (1); native method without an implementation (1)
 java/lang/ClassLoader$1	IMPLEMENTED_UNVERIFIED	compiled	0	3	0	0	0	0	
 java/lang/ClassLoader$ParallelLoaders	PARTIAL	compiled	1	3	0	0	0	0	
 java/lang/ClassNotFoundException	PARTIAL	compiled	2	5	0	0	0	0	
@@ -579,7 +579,7 @@ java/lang/Module	PARTIAL	runtime	8	2	62	0	0	0	the runtime owns the class and lac
 java/lang/Module$1	BLOCKED		0	0	0	3	0	0	
 java/lang/Module$1DummyModuleInfo	BLOCKED		0	0	0	1	0	0	
 java/lang/Module$ArchivedData	BLOCKED		0	0	0	4	0	0	
-java/lang/Module$EnableNativeAccess	PARTIAL	compiled	0	0	1	3	0	0	no implementation: jdk/internal/misc/Unsafe.getBooleanVolatile(Ljava/lang/Object;J)Z (1)
+java/lang/Module$EnableNativeAccess	BLOCKED		0	0	0	4	0	0	
 java/lang/Module$ReflectionData	BLOCKED		0	0	0	2	0	0	
 java/lang/ModuleLayer	PARTIAL	runtime	2	0	28	0	0	0	stops the program when called (28)
 java/lang/ModuleLayer$Controller	BLOCKED		0	0	0	7	0	0	
@@ -734,7 +734,7 @@ java/lang/Thread$UncaughtExceptionHandler	ABSTRACT		0	0	0	0	0	1
 java/lang/ThreadBuilders	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
 java/lang/ThreadBuilders$BaseThreadBuilder	IMPLEMENTED_UNVERIFIED	compiled	0	10	0	0	0	0	
 java/lang/ThreadBuilders$BaseThreadFactory	IMPLEMENTED_UNVERIFIED	compiled	0	5	0	0	0	0	
-java/lang/ThreadBuilders$BoundVirtualThread	PARTIAL	compiled	0	6	1	0	0	0	no implementation: jdk/internal/misc/Unsafe.unpark(Ljava/lang/Object;)V (1)
+java/lang/ThreadBuilders$BoundVirtualThread	IMPLEMENTED_UNVERIFIED	compiled	0	7	0	0	0	0	
 java/lang/ThreadBuilders$PlatformThreadBuilder	IMPLEMENTED_UNVERIFIED	compiled	0	17	0	0	0	0	
 java/lang/ThreadBuilders$PlatformThreadFactory	IMPLEMENTED_UNVERIFIED	compiled	0	3	0	0	0	0	
 java/lang/ThreadBuilders$VirtualThreadBuilder	IMPLEMENTED_UNVERIFIED	compiled	0	13	0	0	0	0	
@@ -759,7 +759,7 @@ java/lang/UnsupportedOperationException	PARTIAL	runtime	2	2	0	0	0	0
 java/lang/VerifyError	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
 java/lang/VersionProps	PARTIAL	compiled	7	4	0	0	0	0	
 java/lang/VirtualMachineError	IMPLEMENTED_UNVERIFIED	compiled	0	4	0	0	0	0	
-java/lang/VirtualThread	PARTIAL	compiled	0	45	19	0	0	0	internal error: no layout for field (6); native method without an implementation (5); cannot compile call to java/lang/VirtualThread.notifyJvmtiStart()V: no implementation (1)
+java/lang/VirtualThread	PARTIAL	compiled	0	46	18	0	0	0	internal error: no layout for field (6); native method without an implementation (5); cannot compile call to java/lang/VirtualThread.notifyJvmtiStart()V: no implementation (1)
 java/lang/VirtualThread$VThreadContinuation	IMPLEMENTED_UNVERIFIED	compiled	0	3	0	0	0	0	
 java/lang/VirtualThread$VThreadContinuation$1	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
 java/lang/Void	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
@@ -962,7 +962,7 @@ java/lang/invoke/MethodHandleProxies$2	UNSUPPORTED_BY_DESIGN	compiled	0	0	0	0	2	
 java/lang/invoke/MethodHandleStatics	BLOCKED		0	0	0	17	0	0	
 java/lang/invoke/MethodHandles	PARTIAL	runtime	4	1	117	0	0	0	the runtime owns the class and lacks the method (117)
 java/lang/invoke/MethodHandles$1	BLOCKED		0	0	0	1	0	0	
-java/lang/invoke/MethodHandles$Lookup	PARTIAL	runtime	1	0	89	0	0	0	the runtime owns the class and lacks the method (88); stops the program when called (1)
+java/lang/invoke/MethodHandles$Lookup	PARTIAL	runtime	2	1	87	0	0	0	the runtime owns the class and lacks the method (86); stops the program when called (1)
 java/lang/invoke/MethodHandles$Lookup$ClassDefiner	BLOCKED		0	0	0	8	0	0	
 java/lang/invoke/MethodHandles$Lookup$ClassFile	BLOCKED		0	0	0	6	0	0	
 java/lang/invoke/MethodHandles$Lookup$ClassOption	BLOCKED		0	0	0	6	0	0	
@@ -1161,7 +1161,7 @@ java/lang/reflect/ClassFileFormatVersion	IMPLEMENTED_UNVERIFIED	compiled	0	10	0	
 java/lang/reflect/Constructor	PARTIAL	runtime	14	6	25	0	0	0	the runtime owns the class and lacks the method (24); no implementation: java/lang/reflect/Constructor.getTypeAnnotationBytes0()[B (1)
 java/lang/reflect/Executable	PARTIAL	runtime	4	3	25	0	0	18	the runtime owns the class and lacks the method (21); native method without an implementation (2); cannot compile call to java/lang/reflect/Executable.getParameters0()[Ljava/lang/reflect/Parameter;: no implementation (1)
 java/lang/reflect/Executable$ParameterData	BLOCKED		0	0	0	6	0	0	
-java/lang/reflect/Field	PARTIAL	runtime	21	11	22	0	0	0	the runtime owns the class and lacks the method (21); native method without an implementation (1)
+java/lang/reflect/Field	PARTIAL	runtime	29	3	22	0	0	0	the runtime owns the class and lacks the method (21); native method without an implementation (1)
 java/lang/reflect/GenericArrayType	ABSTRACT		0	0	0	0	0	1	
 java/lang/reflect/GenericDeclaration	ABSTRACT		0	0	0	0	0	1	
 java/lang/reflect/GenericSignatureFormatError	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
@@ -1172,7 +1172,7 @@ java/lang/reflect/MalformedParameterizedTypeException	IMPLEMENTED_UNVERIFIED	com
 java/lang/reflect/MalformedParametersException	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
 java/lang/reflect/Member	IMPLEMENTED_UNVERIFIED	compiled	0	1	0	0	0	4	
 java/lang/reflect/Method	PARTIAL	runtime	25	1	24	0	0	0	the runtime owns the class and lacks the method (24)
-java/lang/reflect/Modifier	PARTIAL	compiled	7	15	0	0	0	0	
+java/lang/reflect/Modifier	PARTIAL	compiled	9	13	0	0	0	0	
 java/lang/reflect/Parameter	PARTIAL	runtime	13	4	6	0	0	0	the runtime owns the class and lacks the method (6)
 java/lang/reflect/ParameterizedType	ABSTRACT		0	0	0	0	0	3	
 java/lang/reflect/Proxy	PARTIAL	runtime	3	0	18	0	0	0	the runtime owns the class and lacks the method (17); stops the program when called (1)
@@ -1523,8 +1523,8 @@ java/nio/channels/WritePendingException	IMPLEMENTED_UNVERIFIED	compiled	0	1	0	0	
 java/nio/channels/spi/AbstractInterruptibleChannel	VERIFIED	compiled	6	0	0	0	0	1	
 java/nio/channels/spi/AbstractInterruptibleChannel$1	PARTIAL	compiled	1	1	0	0	0	0	
 java/nio/channels/spi/AbstractSelectableChannel	IMPLEMENTED_UNVERIFIED	compiled	0	17	0	0	0	2	
-java/nio/channels/spi/AbstractSelectionKey	PARTIAL	compiled	0	4	1	0	0	0	a VarHandle for Z values is not supported, only for int, long and references (1)
-java/nio/channels/spi/AbstractSelector	PARTIAL	compiled	0	9	1	0	0	2	a VarHandle for Z values is not supported, only for int, long and references (1)
+java/nio/channels/spi/AbstractSelectionKey	IMPLEMENTED_UNVERIFIED	compiled	0	5	0	0	0	0	
+java/nio/channels/spi/AbstractSelector	IMPLEMENTED_UNVERIFIED	compiled	0	10	0	0	0	2	
 java/nio/channels/spi/AbstractSelector$1	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
 java/nio/channels/spi/AsynchronousChannelProvider	IMPLEMENTED_UNVERIFIED	compiled	0	4	0	0	0	4	
 java/nio/channels/spi/AsynchronousChannelProvider$ProviderHolder	IMPLEMENTED_UNVERIFIED	compiled	0	5	0	0	0	0	
@@ -1744,7 +1744,7 @@ java/security/PolicySpi	IMPLEMENTED_UNVERIFIED	compiled	0	4	0	0	0	1
 java/security/Principal	IMPLEMENTED_UNVERIFIED	compiled	0	1	0	0	0	4	
 java/security/PrivateKey	ABSTRACT		0	0	0	0	0	0	
 java/security/PrivilegedAction	ABSTRACT		0	0	0	0	0	1	
-java/security/PrivilegedActionException	IMPLEMENTED_UNVERIFIED	compiled	0	6	0	0	0	0	
+java/security/PrivilegedActionException	PARTIAL	compiled	3	3	0	0	0	0	
 java/security/PrivilegedExceptionAction	ABSTRACT		0	0	0	0	0	1	
 java/security/ProtectionDomain	PARTIAL	compiled	1	0	13	0	0	0	stops the program when called (13)
 java/security/ProtectionDomain$DebugHolder	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
@@ -2325,7 +2325,7 @@ java/util/HashMap$KeySet	PARTIAL	compiled	5	5	0	0	0	0
 java/util/HashMap$KeySpliterator	PARTIAL	compiled	3	3	0	0	0	0	
 java/util/HashMap$Node	PARTIAL	compiled	4	3	0	0	0	0	
 java/util/HashMap$TreeNode	PARTIAL	compiled	10	7	0	0	0	0	
-java/util/HashMap$UnsafeHolder	PARTIAL	compiled	0	2	1	0	0	0	no implementation: jdk/internal/misc/Unsafe.putFloat(Ljava/lang/Object;JF)V (1)
+java/util/HashMap$UnsafeHolder	IMPLEMENTED_UNVERIFIED	compiled	0	3	0	0	0	0	
 java/util/HashMap$ValueIterator	VERIFIED	compiled	2	0	0	0	0	0	
 java/util/HashMap$ValueSpliterator	IMPLEMENTED_UNVERIFIED	compiled	0	6	0	0	0	0	
 java/util/HashMap$Values	PARTIAL	compiled	4	5	0	0	0	0	
@@ -2335,7 +2335,7 @@ java/util/Hashtable$Entry	PARTIAL	compiled	3	5	0	0	0	0
 java/util/Hashtable$EntrySet	PARTIAL	compiled	4	4	0	0	0	0	
 java/util/Hashtable$Enumerator	VERIFIED	compiled	6	0	0	0	0	0	
 java/util/Hashtable$KeySet	PARTIAL	compiled	4	2	0	0	0	0	
-java/util/Hashtable$UnsafeHolder	PARTIAL	compiled	0	2	1	0	0	0	no implementation: jdk/internal/misc/Unsafe.putFloat(Ljava/lang/Object;JF)V (1)
+java/util/Hashtable$UnsafeHolder	IMPLEMENTED_UNVERIFIED	compiled	0	3	0	0	0	0	
 java/util/Hashtable$ValueCollection	PARTIAL	compiled	3	2	0	0	0	0	
 java/util/HexDigits	IMPLEMENTED_UNVERIFIED	compiled	0	4	0	0	0	0	
 java/util/HexFormat	PARTIAL	compiled	20	25	0	0	0	0	
@@ -2422,7 +2422,7 @@ java/util/Locale$LocaleKey	BLOCKED		0	0	0	3	0	0
 java/util/Locale$LocaleNameGetter	BLOCKED		0	0	0	4	0	0	
 java/util/LocaleISOData	IMPLEMENTED_UNVERIFIED	compiled	0	3	0	0	0	0	
 java/util/LongSummaryStatistics	IMPLEMENTED_UNVERIFIED	compiled	0	11	0	0	0	0	
-java/util/Map	PARTIAL	compiled	11	14	0	0	0	14	
+java/util/Map	PARTIAL	compiled	12	13	0	0	0	14	
 java/util/Map$Entry	PARTIAL	compiled	4	6	0	0	0	5	
 java/util/MissingFormatArgumentException	PARTIAL	compiled	2	1	0	0	0	0	
 java/util/MissingFormatWidthException	PARTIAL	compiled	2	1	0	0	0	0	
@@ -2669,11 +2669,11 @@ java/util/concurrent/CompletableFuture$UniWhenComplete	VERIFIED	compiled	2	0	0	0
 java/util/concurrent/CompletionException	PARTIAL	compiled	2	2	0	0	0	0	
 java/util/concurrent/CompletionService	ABSTRACT		0	0	0	0	0	5	
 java/util/concurrent/CompletionStage	IMPLEMENTED_UNVERIFIED	compiled	0	14	0	0	0	38	
-java/util/concurrent/ConcurrentHashMap	PARTIAL	compiled	52	43	0	0	0	0	
+java/util/concurrent/ConcurrentHashMap	PARTIAL	compiled	53	42	0	0	0	0	
 java/util/concurrent/ConcurrentHashMap$BaseIterator	PARTIAL	compiled	3	1	0	0	0	0	
 java/util/concurrent/ConcurrentHashMap$BulkTask	PARTIAL	compiled	2	2	0	0	0	0	
 java/util/concurrent/ConcurrentHashMap$CollectionView	PARTIAL	compiled	3	8	0	0	0	3	
-java/util/concurrent/ConcurrentHashMap$CounterCell	IMPLEMENTED_UNVERIFIED	compiled	0	1	0	0	0	0	
+java/util/concurrent/ConcurrentHashMap$CounterCell	VERIFIED	compiled	1	0	0	0	0	0	
 java/util/concurrent/ConcurrentHashMap$EntryIterator	VERIFIED	compiled	3	0	0	0	0	0	
 java/util/concurrent/ConcurrentHashMap$EntrySetView	PARTIAL	compiled	2	10	0	0	0	0	
 java/util/concurrent/ConcurrentHashMap$EntrySpliterator	IMPLEMENTED_UNVERIFIED	compiled	0	7	0	0	0	0	
@@ -2902,23 +2902,23 @@ java/util/concurrent/TransferQueue	ABSTRACT		0	0	0	0	0	5
 java/util/concurrent/atomic/AtomicBoolean	PARTIAL	compiled	13	10	0	0	0	0	
 java/util/concurrent/atomic/AtomicInteger	PARTIAL	compiled	20	17	0	0	0	0	
 java/util/concurrent/atomic/AtomicIntegerArray	PARTIAL	compiled	7	27	0	0	0	0	
-java/util/concurrent/atomic/AtomicIntegerFieldUpdater	IMPLEMENTED_UNVERIFIED	compiled	0	13	0	0	0	5	
-java/util/concurrent/atomic/AtomicIntegerFieldUpdater$AtomicIntegerFieldUpdaterImpl	IMPLEMENTED_UNVERIFIED	compiled	0	18	0	0	0	0	
-java/util/concurrent/atomic/AtomicIntegerFieldUpdater$AtomicIntegerFieldUpdaterImpl$1	IMPLEMENTED_UNVERIFIED	compiled	0	3	0	0	0	0	
+java/util/concurrent/atomic/AtomicIntegerFieldUpdater	PARTIAL	compiled	3	10	0	0	0	5	
+java/util/concurrent/atomic/AtomicIntegerFieldUpdater$AtomicIntegerFieldUpdaterImpl	PARTIAL	compiled	7	11	0	0	0	0	
+java/util/concurrent/atomic/AtomicIntegerFieldUpdater$AtomicIntegerFieldUpdaterImpl$1	VERIFIED	compiled	3	0	0	0	0	0	
 java/util/concurrent/atomic/AtomicLong	PARTIAL	compiled	22	16	0	0	0	0	
 java/util/concurrent/atomic/AtomicLongArray	PARTIAL	compiled	14	20	0	0	0	0	
-java/util/concurrent/atomic/AtomicLongFieldUpdater	IMPLEMENTED_UNVERIFIED	compiled	0	15	0	0	0	5	
-java/util/concurrent/atomic/AtomicLongFieldUpdater$CASUpdater	IMPLEMENTED_UNVERIFIED	compiled	0	16	0	0	0	0	
-java/util/concurrent/atomic/AtomicLongFieldUpdater$CASUpdater$1	IMPLEMENTED_UNVERIFIED	compiled	0	3	0	0	0	0	
+java/util/concurrent/atomic/AtomicLongFieldUpdater	PARTIAL	compiled	2	13	0	0	0	5	
+java/util/concurrent/atomic/AtomicLongFieldUpdater$CASUpdater	PARTIAL	compiled	5	11	0	0	0	0	
+java/util/concurrent/atomic/AtomicLongFieldUpdater$CASUpdater$1	VERIFIED	compiled	3	0	0	0	0	0	
 java/util/concurrent/atomic/AtomicLongFieldUpdater$LockedUpdater	IMPLEMENTED_UNVERIFIED	compiled	0	9	0	0	0	0	
 java/util/concurrent/atomic/AtomicLongFieldUpdater$LockedUpdater$1	IMPLEMENTED_UNVERIFIED	compiled	0	3	0	0	0	0	
 java/util/concurrent/atomic/AtomicMarkableReference	PARTIAL	compiled	6	4	0	0	0	0	
 java/util/concurrent/atomic/AtomicMarkableReference$Pair	VERIFIED	compiled	2	0	0	0	0	0	
 java/util/concurrent/atomic/AtomicReference	PARTIAL	compiled	15	12	0	0	0	0	
 java/util/concurrent/atomic/AtomicReferenceArray	PARTIAL	compiled	6	24	0	0	0	0	
-java/util/concurrent/atomic/AtomicReferenceFieldUpdater	IMPLEMENTED_UNVERIFIED	compiled	0	7	0	0	0	5	
-java/util/concurrent/atomic/AtomicReferenceFieldUpdater$AtomicReferenceFieldUpdaterImpl	IMPLEMENTED_UNVERIFIED	compiled	0	14	0	0	0	0	
-java/util/concurrent/atomic/AtomicReferenceFieldUpdater$AtomicReferenceFieldUpdaterImpl$1	IMPLEMENTED_UNVERIFIED	compiled	0	3	0	0	0	0	
+java/util/concurrent/atomic/AtomicReferenceFieldUpdater	PARTIAL	compiled	2	5	0	0	0	5	
+java/util/concurrent/atomic/AtomicReferenceFieldUpdater$AtomicReferenceFieldUpdaterImpl	PARTIAL	compiled	6	8	0	0	0	0	
+java/util/concurrent/atomic/AtomicReferenceFieldUpdater$AtomicReferenceFieldUpdaterImpl$1	VERIFIED	compiled	3	0	0	0	0	0	
 java/util/concurrent/atomic/AtomicStampedReference	PARTIAL	compiled	4	6	0	0	0	0	
 java/util/concurrent/atomic/AtomicStampedReference$Pair	VERIFIED	compiled	2	0	0	0	0	0	
 java/util/concurrent/atomic/DoubleAccumulator	IMPLEMENTED_UNVERIFIED	compiled	0	12	0	0	0	0	
@@ -2929,7 +2929,7 @@ java/util/concurrent/atomic/LongAccumulator	PARTIAL	compiled	4	8	0	0	0	0
 java/util/concurrent/atomic/LongAccumulator$SerializationProxy	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
 java/util/concurrent/atomic/LongAdder	PARTIAL	compiled	5	9	0	0	0	0	
 java/util/concurrent/atomic/LongAdder$SerializationProxy	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
-java/util/concurrent/atomic/Striped64	PARTIAL	compiled	9	1	0	0	0	0	
+java/util/concurrent/atomic/Striped64	PARTIAL	compiled	8	2	0	0	0	0	
 java/util/concurrent/atomic/Striped64$1	VERIFIED	compiled	3	0	0	0	0	0	
 java/util/concurrent/atomic/Striped64$Cell	PARTIAL	compiled	3	3	0	0	0	0	
 java/util/concurrent/locks/AbstractOwnableSynchronizer	VERIFIED	compiled	3	0	0	0	0	0	
@@ -2947,7 +2947,7 @@ java/util/concurrent/locks/AbstractQueuedSynchronizer$Node	PARTIAL	compiled	6	2	
 java/util/concurrent/locks/AbstractQueuedSynchronizer$SharedNode	VERIFIED	compiled	1	0	0	0	0	0	
 java/util/concurrent/locks/Condition	ABSTRACT		0	0	0	0	0	7	
 java/util/concurrent/locks/Lock	ABSTRACT		0	0	0	0	0	6	
-java/util/concurrent/locks/LockSupport	PARTIAL	compiled	7	5	1	0	0	0	Unsafe.objectFieldOffset: no field layout for java.lang.Thread.parkBlocker (1)
+java/util/concurrent/locks/LockSupport	PARTIAL	compiled	7	6	0	0	0	0	
 java/util/concurrent/locks/ReadWriteLock	ABSTRACT		0	0	0	0	0	2	
 java/util/concurrent/locks/ReentrantLock	PARTIAL	compiled	11	10	0	0	0	0	
 java/util/concurrent/locks/ReentrantLock$FairSync	PARTIAL	compiled	2	1	0	0	0	0	
@@ -4433,7 +4433,7 @@ jdk/internal/classfile/instruction/ThrowInstruction	UNSUPPORTED_BY_DESIGN	compil
 jdk/internal/classfile/instruction/TypeCheckInstruction	UNSUPPORTED_BY_DESIGN	compiled	0	0	0	0	2	1	
 jdk/internal/event/DeserializationEvent	IMPLEMENTED_UNVERIFIED	compiled	0	1	0	0	0	0	
 jdk/internal/event/Event	IMPLEMENTED_UNVERIFIED	compiled	0	7	0	0	0	0	
-jdk/internal/event/EventHelper	PARTIAL	compiled	0	10	1	0	0	0	VarHandle.compareAndSet is supported for instance fields and array elements only (1)
+jdk/internal/event/EventHelper	IMPLEMENTED_UNVERIFIED	compiled	0	11	0	0	0	0	
 jdk/internal/event/EventHelper$ThreadTrackHolder	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
 jdk/internal/event/ProcessStartEvent	IMPLEMENTED_UNVERIFIED	compiled	0	1	0	0	0	0	
 jdk/internal/event/SecurityPropertyModificationEvent	IMPLEMENTED_UNVERIFIED	compiled	0	1	0	0	0	0	
@@ -4962,7 +4962,7 @@ jdk/internal/misc/CDS$UnregisteredClassLoader	UNSUPPORTED_BY_DESIGN	compiled	0	0
 jdk/internal/misc/CDS$UnregisteredClassLoader$DirSource	UNSUPPORTED_BY_DESIGN	compiled	0	0	0	0	3	0	
 jdk/internal/misc/CDS$UnregisteredClassLoader$JarSource	UNSUPPORTED_BY_DESIGN	compiled	0	0	0	0	2	0	
 jdk/internal/misc/CDS$UnregisteredClassLoader$Source	ABSTRACT		0	0	0	0	0	1	
-jdk/internal/misc/CarrierThread	PARTIAL	compiled	0	8	1	0	0	0	Unsafe.objectFieldOffset: no field layout for java.lang.Thread.contextClassLoader (1)
+jdk/internal/misc/CarrierThread	IMPLEMENTED_UNVERIFIED	compiled	0	9	0	0	0	0	
 jdk/internal/misc/CarrierThread$1	IMPLEMENTED_UNVERIFIED	compiled	0	3	0	0	0	0	
 jdk/internal/misc/CarrierThreadLocal	IMPLEMENTED_UNVERIFIED	compiled	0	6	0	0	0	0	
 jdk/internal/misc/ExtendedMapMode	IMPLEMENTED_UNVERIFIED	compiled	0	4	0	0	0	0	
@@ -4976,7 +4976,7 @@ jdk/internal/misc/InternalLock	PARTIAL	compiled	6	2	0	0	0	0
 jdk/internal/misc/MainMethodFinder	IMPLEMENTED_UNVERIFIED	compiled	0	6	0	0	0	0	
 jdk/internal/misc/OSEnvironment	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
 jdk/internal/misc/PreviewFeatures	PARTIAL	compiled	0	3	2	0	0	0	cannot compile call to jdk/internal/misc/PreviewFeatures.isPreviewEnabled()Z: no implementation (1); native method without an implementation (1)
-jdk/internal/misc/ScopedMemoryAccess	PARTIAL	compiled	14	342	22	0	0	0	no implementation: jdk/internal/misc/ScopedMemoryAccess.closeScope0(Ljdk/internal/foreign/MemorySessionImpl;)Z (1); no implementation: jdk/internal/misc/Unsafe.getByte(Ljava/lang/Object;J)B (1); no implementation: jdk/internal/misc/Unsafe.putByte(Ljava/lang/Object;JB)V (1)
+jdk/internal/misc/ScopedMemoryAccess	PARTIAL	compiled	17	359	2	0	0	0	no implementation: jdk/internal/misc/ScopedMemoryAccess.closeScope0(Ljdk/internal/foreign/MemorySessionImpl;)Z (1); native method without an implementation (1)
 jdk/internal/misc/ScopedMemoryAccess$Scoped	ABSTRACT		0	0	0	0	0	0	
 jdk/internal/misc/ScopedMemoryAccess$ScopedAccessError	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
 jdk/internal/misc/Signal	PARTIAL	compiled	0	7	6	0	0	0	native method without an implementation (3); cannot compile call to jdk/internal/misc/Signal.findSignal0(Ljava/lang/String;)I: no implementation (1); cannot compile call to jdk/internal/misc/Signal.handle0(IJ)J: no implementation (1)
@@ -4985,12 +4985,12 @@ jdk/internal/misc/Signal$Handler	IMPLEMENTED_UNVERIFIED	compiled	0	1	0	0	0	1
 jdk/internal/misc/Signal$NativeHandler	IMPLEMENTED_UNVERIFIED	compiled	0	4	0	0	0	0	
 jdk/internal/misc/TerminatingThreadLocal	IMPLEMENTED_UNVERIFIED	compiled	0	9	0	0	0	0	
 jdk/internal/misc/TerminatingThreadLocal$1	IMPLEMENTED_UNVERIFIED	compiled	0	3	0	0	0	0	
-jdk/internal/misc/ThreadFlock	PARTIAL	compiled	0	25	1	0	0	0	a VarHandle for Z values is not supported, only for int, long and references (1)
+jdk/internal/misc/ThreadFlock	IMPLEMENTED_UNVERIFIED	compiled	0	26	0	0	0	0	
 jdk/internal/misc/ThreadFlock$ThreadContainerImpl	IMPLEMENTED_UNVERIFIED	compiled	0	13	0	0	0	0	
 jdk/internal/misc/ThreadTracker	IMPLEMENTED_UNVERIFIED	compiled	0	6	0	0	0	0	
 jdk/internal/misc/ThreadTracker$ThreadRef	IMPLEMENTED_UNVERIFIED	compiled	0	5	0	0	0	0	
-jdk/internal/misc/Unsafe	PARTIAL	runtime	36	40	334	0	0	0	the runtime owns the class and lacks the method (206); native method without an implementation (48); no implementation: jdk/internal/misc/Unsafe.getShort(Ljava/lang/Object;J)S (12)
-jdk/internal/misc/UnsafeConstants	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
+jdk/internal/misc/Unsafe	PARTIAL	compiled	87	313	10	0	0	0	native method without an implementation (8); cannot compile call to jdk/internal/misc/Unsafe.writebackPreSync0()V: no implementation (1); no implementation: jdk/internal/misc/Unsafe.defineClass0(Ljava/lang/String;[BIILjava/lang/ClassLoader;Ljava/security/ProtectionDomain;)Ljava/lang/Class; (1)
+jdk/internal/misc/UnsafeConstants	PARTIAL	compiled	1	1	0	0	0	0	
 jdk/internal/misc/VM	PARTIAL	compiled	5	21	9	0	0	0	native method without an implementation (6); no implementation: java/lang/Runtime.maxMemory()J (1); cannot compile call to jdk/internal/misc/VM.latestUserDefinedLoader0()Ljava/lang/ClassLoader;: no implementation (1)
 jdk/internal/misc/VM$BufferPool	ABSTRACT		0	0	0	0	0	4	
 jdk/internal/misc/VM$BufferPoolsHolder	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
@@ -5249,7 +5249,7 @@ jdk/internal/ref/CleanerImpl$PhantomCleanableRef	IMPLEMENTED_UNVERIFIED	compiled
 jdk/internal/ref/PhantomCleanable	IMPLEMENTED_UNVERIFIED	compiled	0	9	0	0	0	1	
 jdk/internal/reflect/AccessorGenerator	UNSUPPORTED_BY_DESIGN	compiled	0	0	0	0	20	0	
 jdk/internal/reflect/AccessorUtils	BLOCKED		0	0	0	3	0	0	
-jdk/internal/reflect/BootstrapConstructorAccessorImpl	PARTIAL	compiled	0	0	1	1	0	0	no implementation: jdk/internal/misc/Unsafe.allocateInstance(Ljava/lang/Class;)Ljava/lang/Object; (1)
+jdk/internal/reflect/BootstrapConstructorAccessorImpl	BLOCKED		0	0	0	2	0	0	
 jdk/internal/reflect/ByteVector	ABSTRACT		0	0	0	0	0	6	
 jdk/internal/reflect/ByteVectorFactory	UNSUPPORTED_BY_DESIGN	compiled	0	0	0	0	3	0	
 jdk/internal/reflect/ByteVectorImpl	UNSUPPORTED_BY_DESIGN	compiled	0	0	0	0	9	0	
@@ -5296,55 +5296,55 @@ jdk/internal/reflect/MethodHandleObjectFieldAccessorImpl	BLOCKED		0	0	0	20	0	0
 jdk/internal/reflect/MethodHandleShortFieldAccessorImpl	BLOCKED		0	0	0	20	0	0	
 jdk/internal/reflect/NativeConstructorAccessorImpl	PARTIAL	compiled	0	0	2	3	0	0	no implementation: java/lang/Class.isHidden()Z (1); native method without an implementation (1)
 jdk/internal/reflect/NativeMethodAccessorImpl	PARTIAL	compiled	0	0	2	3	0	0	no implementation: java/lang/Class.isHidden()Z (1); native method without an implementation (1)
-jdk/internal/reflect/Reflection	PARTIAL	compiled	1	18	4	0	0	0	cannot compile call to jdk/internal/reflect/Reflection.getClassAccessFlags(Ljava/lang/Class;)I: no implementation (2); native method without an implementation (2)
-jdk/internal/reflect/ReflectionFactory	PARTIAL	compiled	0	0	3	37	0	0	no implementation: java/lang/Class.isHidden()Z (2); cannot compile call to jdk/internal/reflect/Reflection.areNestMates(Ljava/lang/Class;Ljava/lang/Class;)Z: no implementation (1)
+jdk/internal/reflect/Reflection	PARTIAL	compiled	9	14	0	0	0	0	
+jdk/internal/reflect/ReflectionFactory	PARTIAL	compiled	0	0	2	38	0	0	no implementation: java/lang/Class.isHidden()Z (2)
 jdk/internal/reflect/ReflectionFactory$Config	BLOCKED		0	0	0	9	0	0	
 jdk/internal/reflect/ReflectionFactory$GetReflectionFactoryAction	BLOCKED		0	0	0	3	0	0	
 jdk/internal/reflect/SerializationConstructorAccessorImpl	BLOCKED		0	0	0	1	0	0	
 jdk/internal/reflect/UTF8	UNSUPPORTED_BY_DESIGN	compiled	0	0	0	0	3	0	
-jdk/internal/reflect/UnsafeBooleanFieldAccessorImpl	PARTIAL	compiled	0	0	3	16	0	0	no implementation: jdk/internal/misc/Unsafe.putBoolean(Ljava/lang/Object;JZ)V (2); no implementation: jdk/internal/misc/Unsafe.getBoolean(Ljava/lang/Object;J)Z (1)
-jdk/internal/reflect/UnsafeByteFieldAccessorImpl	PARTIAL	compiled	0	0	3	16	0	0	no implementation: jdk/internal/misc/Unsafe.putByte(Ljava/lang/Object;JB)V (2); no implementation: jdk/internal/misc/Unsafe.getByte(Ljava/lang/Object;J)B (1)
-jdk/internal/reflect/UnsafeCharacterFieldAccessorImpl	PARTIAL	compiled	0	0	3	16	0	0	no implementation: jdk/internal/misc/Unsafe.putChar(Ljava/lang/Object;JC)V (2); no implementation: jdk/internal/misc/Unsafe.getChar(Ljava/lang/Object;J)C (1)
-jdk/internal/reflect/UnsafeDoubleFieldAccessorImpl	PARTIAL	compiled	0	0	3	16	0	0	no implementation: jdk/internal/misc/Unsafe.putDouble(Ljava/lang/Object;JD)V (2); no implementation: jdk/internal/misc/Unsafe.getDouble(Ljava/lang/Object;J)D (1)
+jdk/internal/reflect/UnsafeBooleanFieldAccessorImpl	BLOCKED		0	0	0	19	0	0	
+jdk/internal/reflect/UnsafeByteFieldAccessorImpl	BLOCKED		0	0	0	19	0	0	
+jdk/internal/reflect/UnsafeCharacterFieldAccessorImpl	BLOCKED		0	0	0	19	0	0	
+jdk/internal/reflect/UnsafeDoubleFieldAccessorImpl	BLOCKED		0	0	0	19	0	0	
 jdk/internal/reflect/UnsafeFieldAccessorFactory	BLOCKED		0	0	0	2	0	0	
 jdk/internal/reflect/UnsafeFieldAccessorImpl	BLOCKED		0	0	0	2	0	0	
-jdk/internal/reflect/UnsafeFloatFieldAccessorImpl	PARTIAL	compiled	0	0	3	16	0	0	no implementation: jdk/internal/misc/Unsafe.putFloat(Ljava/lang/Object;JF)V (2); no implementation: jdk/internal/misc/Unsafe.getFloat(Ljava/lang/Object;J)F (1)
+jdk/internal/reflect/UnsafeFloatFieldAccessorImpl	BLOCKED		0	0	0	19	0	0	
 jdk/internal/reflect/UnsafeIntegerFieldAccessorImpl	BLOCKED		0	0	0	19	0	0	
 jdk/internal/reflect/UnsafeLongFieldAccessorImpl	BLOCKED		0	0	0	19	0	0	
 jdk/internal/reflect/UnsafeObjectFieldAccessorImpl	BLOCKED		0	0	0	19	0	0	
-jdk/internal/reflect/UnsafeQualifiedBooleanFieldAccessorImpl	PARTIAL	compiled	0	0	3	16	0	0	no implementation: jdk/internal/misc/Unsafe.putBooleanVolatile(Ljava/lang/Object;JZ)V (2); no implementation: jdk/internal/misc/Unsafe.getBooleanVolatile(Ljava/lang/Object;J)Z (1)
-jdk/internal/reflect/UnsafeQualifiedByteFieldAccessorImpl	PARTIAL	compiled	0	0	3	16	0	0	no implementation: jdk/internal/misc/Unsafe.putByteVolatile(Ljava/lang/Object;JB)V (2); no implementation: jdk/internal/misc/Unsafe.getByteVolatile(Ljava/lang/Object;J)B (1)
-jdk/internal/reflect/UnsafeQualifiedCharacterFieldAccessorImpl	PARTIAL	compiled	0	0	3	16	0	0	no implementation: jdk/internal/misc/Unsafe.putCharVolatile(Ljava/lang/Object;JC)V (2); no implementation: jdk/internal/misc/Unsafe.getCharVolatile(Ljava/lang/Object;J)C (1)
-jdk/internal/reflect/UnsafeQualifiedDoubleFieldAccessorImpl	PARTIAL	compiled	0	0	3	16	0	0	no implementation: jdk/internal/misc/Unsafe.putDoubleVolatile(Ljava/lang/Object;JD)V (2); no implementation: jdk/internal/misc/Unsafe.getDoubleVolatile(Ljava/lang/Object;J)D (1)
+jdk/internal/reflect/UnsafeQualifiedBooleanFieldAccessorImpl	BLOCKED		0	0	0	19	0	0	
+jdk/internal/reflect/UnsafeQualifiedByteFieldAccessorImpl	BLOCKED		0	0	0	19	0	0	
+jdk/internal/reflect/UnsafeQualifiedCharacterFieldAccessorImpl	BLOCKED		0	0	0	19	0	0	
+jdk/internal/reflect/UnsafeQualifiedDoubleFieldAccessorImpl	BLOCKED		0	0	0	19	0	0	
 jdk/internal/reflect/UnsafeQualifiedFieldAccessorImpl	BLOCKED		0	0	0	1	0	0	
-jdk/internal/reflect/UnsafeQualifiedFloatFieldAccessorImpl	PARTIAL	compiled	0	0	3	16	0	0	no implementation: jdk/internal/misc/Unsafe.putFloatVolatile(Ljava/lang/Object;JF)V (2); no implementation: jdk/internal/misc/Unsafe.getFloatVolatile(Ljava/lang/Object;J)F (1)
+jdk/internal/reflect/UnsafeQualifiedFloatFieldAccessorImpl	BLOCKED		0	0	0	19	0	0	
 jdk/internal/reflect/UnsafeQualifiedIntegerFieldAccessorImpl	BLOCKED		0	0	0	19	0	0	
 jdk/internal/reflect/UnsafeQualifiedLongFieldAccessorImpl	BLOCKED		0	0	0	19	0	0	
 jdk/internal/reflect/UnsafeQualifiedObjectFieldAccessorImpl	BLOCKED		0	0	0	19	0	0	
-jdk/internal/reflect/UnsafeQualifiedShortFieldAccessorImpl	PARTIAL	compiled	0	0	3	16	0	0	no implementation: jdk/internal/misc/Unsafe.putShortVolatile(Ljava/lang/Object;JS)V (2); no implementation: jdk/internal/misc/Unsafe.getShortVolatile(Ljava/lang/Object;J)S (1)
-jdk/internal/reflect/UnsafeQualifiedStaticBooleanFieldAccessorImpl	PARTIAL	compiled	0	0	3	16	0	0	no implementation: jdk/internal/misc/Unsafe.putBooleanVolatile(Ljava/lang/Object;JZ)V (2); no implementation: jdk/internal/misc/Unsafe.getBooleanVolatile(Ljava/lang/Object;J)Z (1)
-jdk/internal/reflect/UnsafeQualifiedStaticByteFieldAccessorImpl	PARTIAL	compiled	0	0	3	16	0	0	no implementation: jdk/internal/misc/Unsafe.putByteVolatile(Ljava/lang/Object;JB)V (2); no implementation: jdk/internal/misc/Unsafe.getByteVolatile(Ljava/lang/Object;J)B (1)
-jdk/internal/reflect/UnsafeQualifiedStaticCharacterFieldAccessorImpl	PARTIAL	compiled	0	0	3	16	0	0	no implementation: jdk/internal/misc/Unsafe.putCharVolatile(Ljava/lang/Object;JC)V (2); no implementation: jdk/internal/misc/Unsafe.getCharVolatile(Ljava/lang/Object;J)C (1)
-jdk/internal/reflect/UnsafeQualifiedStaticDoubleFieldAccessorImpl	PARTIAL	compiled	0	0	3	16	0	0	no implementation: jdk/internal/misc/Unsafe.putDoubleVolatile(Ljava/lang/Object;JD)V (2); no implementation: jdk/internal/misc/Unsafe.getDoubleVolatile(Ljava/lang/Object;J)D (1)
+jdk/internal/reflect/UnsafeQualifiedShortFieldAccessorImpl	BLOCKED		0	0	0	19	0	0	
+jdk/internal/reflect/UnsafeQualifiedStaticBooleanFieldAccessorImpl	BLOCKED		0	0	0	19	0	0	
+jdk/internal/reflect/UnsafeQualifiedStaticByteFieldAccessorImpl	BLOCKED		0	0	0	19	0	0	
+jdk/internal/reflect/UnsafeQualifiedStaticCharacterFieldAccessorImpl	BLOCKED		0	0	0	19	0	0	
+jdk/internal/reflect/UnsafeQualifiedStaticDoubleFieldAccessorImpl	BLOCKED		0	0	0	19	0	0	
 jdk/internal/reflect/UnsafeQualifiedStaticFieldAccessorImpl	BLOCKED		0	0	0	1	0	0	
-jdk/internal/reflect/UnsafeQualifiedStaticFloatFieldAccessorImpl	PARTIAL	compiled	0	0	3	16	0	0	no implementation: jdk/internal/misc/Unsafe.putFloatVolatile(Ljava/lang/Object;JF)V (2); no implementation: jdk/internal/misc/Unsafe.getFloatVolatile(Ljava/lang/Object;J)F (1)
+jdk/internal/reflect/UnsafeQualifiedStaticFloatFieldAccessorImpl	BLOCKED		0	0	0	19	0	0	
 jdk/internal/reflect/UnsafeQualifiedStaticIntegerFieldAccessorImpl	BLOCKED		0	0	0	19	0	0	
 jdk/internal/reflect/UnsafeQualifiedStaticLongFieldAccessorImpl	BLOCKED		0	0	0	19	0	0	
 jdk/internal/reflect/UnsafeQualifiedStaticObjectFieldAccessorImpl	BLOCKED		0	0	0	19	0	0	
-jdk/internal/reflect/UnsafeQualifiedStaticShortFieldAccessorImpl	PARTIAL	compiled	0	0	3	16	0	0	no implementation: jdk/internal/misc/Unsafe.putShortVolatile(Ljava/lang/Object;JS)V (2); no implementation: jdk/internal/misc/Unsafe.getShortVolatile(Ljava/lang/Object;J)S (1)
-jdk/internal/reflect/UnsafeShortFieldAccessorImpl	PARTIAL	compiled	0	0	3	16	0	0	no implementation: jdk/internal/misc/Unsafe.putShort(Ljava/lang/Object;JS)V (2); no implementation: jdk/internal/misc/Unsafe.getShort(Ljava/lang/Object;J)S (1)
-jdk/internal/reflect/UnsafeStaticBooleanFieldAccessorImpl	PARTIAL	compiled	0	0	3	16	0	0	no implementation: jdk/internal/misc/Unsafe.putBoolean(Ljava/lang/Object;JZ)V (2); no implementation: jdk/internal/misc/Unsafe.getBoolean(Ljava/lang/Object;J)Z (1)
-jdk/internal/reflect/UnsafeStaticByteFieldAccessorImpl	PARTIAL	compiled	0	0	3	16	0	0	no implementation: jdk/internal/misc/Unsafe.putByte(Ljava/lang/Object;JB)V (2); no implementation: jdk/internal/misc/Unsafe.getByte(Ljava/lang/Object;J)B (1)
-jdk/internal/reflect/UnsafeStaticCharacterFieldAccessorImpl	PARTIAL	compiled	0	0	3	16	0	0	no implementation: jdk/internal/misc/Unsafe.putChar(Ljava/lang/Object;JC)V (2); no implementation: jdk/internal/misc/Unsafe.getChar(Ljava/lang/Object;J)C (1)
-jdk/internal/reflect/UnsafeStaticDoubleFieldAccessorImpl	PARTIAL	compiled	0	0	3	16	0	0	no implementation: jdk/internal/misc/Unsafe.putDouble(Ljava/lang/Object;JD)V (2); no implementation: jdk/internal/misc/Unsafe.getDouble(Ljava/lang/Object;J)D (1)
+jdk/internal/reflect/UnsafeQualifiedStaticShortFieldAccessorImpl	BLOCKED		0	0	0	19	0	0	
+jdk/internal/reflect/UnsafeShortFieldAccessorImpl	BLOCKED		0	0	0	19	0	0	
+jdk/internal/reflect/UnsafeStaticBooleanFieldAccessorImpl	BLOCKED		0	0	0	19	0	0	
+jdk/internal/reflect/UnsafeStaticByteFieldAccessorImpl	BLOCKED		0	0	0	19	0	0	
+jdk/internal/reflect/UnsafeStaticCharacterFieldAccessorImpl	BLOCKED		0	0	0	19	0	0	
+jdk/internal/reflect/UnsafeStaticDoubleFieldAccessorImpl	BLOCKED		0	0	0	19	0	0	
 jdk/internal/reflect/UnsafeStaticFieldAccessorImpl	BLOCKED		0	0	0	2	0	0	
-jdk/internal/reflect/UnsafeStaticFloatFieldAccessorImpl	PARTIAL	compiled	0	0	3	16	0	0	no implementation: jdk/internal/misc/Unsafe.putFloat(Ljava/lang/Object;JF)V (2); no implementation: jdk/internal/misc/Unsafe.getFloat(Ljava/lang/Object;J)F (1)
+jdk/internal/reflect/UnsafeStaticFloatFieldAccessorImpl	BLOCKED		0	0	0	19	0	0	
 jdk/internal/reflect/UnsafeStaticIntegerFieldAccessorImpl	BLOCKED		0	0	0	19	0	0	
 jdk/internal/reflect/UnsafeStaticLongFieldAccessorImpl	BLOCKED		0	0	0	19	0	0	
 jdk/internal/reflect/UnsafeStaticObjectFieldAccessorImpl	BLOCKED		0	0	0	19	0	0	
-jdk/internal/reflect/UnsafeStaticShortFieldAccessorImpl	PARTIAL	compiled	0	0	3	16	0	0	no implementation: jdk/internal/misc/Unsafe.putShort(Ljava/lang/Object;JS)V (2); no implementation: jdk/internal/misc/Unsafe.getShort(Ljava/lang/Object;J)S (1)
+jdk/internal/reflect/UnsafeStaticShortFieldAccessorImpl	BLOCKED		0	0	0	19	0	0	
 jdk/internal/util/Architecture	IMPLEMENTED_UNVERIFIED	compiled	0	25	0	0	0	0	
-jdk/internal/util/ArraysSupport	PARTIAL	compiled	5	24	2	0	0	0	stops the program when called (2)
+jdk/internal/util/ArraysSupport	PARTIAL	compiled	6	25	0	0	0	0	
 jdk/internal/util/ByteArray	PARTIAL	compiled	9	13	1	0	0	0	MethodHandles.byteArrayViewVarHandle needs a constant array class (1)
 jdk/internal/util/ByteArrayLittleEndian	PARTIAL	compiled	0	22	1	0	0	0	MethodHandles.byteArrayViewVarHandle needs a constant array class (1)
 jdk/internal/util/ClassFileDumper	IMPLEMENTED_UNVERIFIED	compiled	0	11	0	0	0	0	
@@ -5414,9 +5414,9 @@ jdk/internal/vm/ContinuationScope	BLOCKED		0	0	0	6	0	0
 jdk/internal/vm/ContinuationSupport	PARTIAL	compiled	0	0	2	3	0	0	cannot compile call to jdk/internal/vm/ContinuationSupport.isSupported0()Z: no implementation (1); native method without an implementation (1)
 jdk/internal/vm/FillerObject	BLOCKED		0	0	0	1	0	0	
 jdk/internal/vm/ForeignLinkerSupport	PARTIAL	compiled	0	0	2	2	0	0	cannot compile call to jdk/internal/vm/ForeignLinkerSupport.isSupported0()Z: no implementation (1); native method without an implementation (1)
-jdk/internal/vm/ScopedValueContainer	PARTIAL	compiled	0	0	1	11	0	0	no implementation: jdk/internal/misc/Unsafe.throwException(Ljava/lang/Throwable;)V (1)
+jdk/internal/vm/ScopedValueContainer	BLOCKED		0	0	0	12	0	0	
 jdk/internal/vm/ScopedValueContainer$BindingsSnapshot	BLOCKED		0	0	0	6	0	0	
-jdk/internal/vm/SharedThreadContainer	PARTIAL	runtime	3	1	9	0	0	0	the runtime owns the class and lacks the method (8); a VarHandle for Z values is not supported, only for int, long and references (1)
+jdk/internal/vm/SharedThreadContainer	PARTIAL	runtime	3	1	9	0	0	0	the runtime owns the class and lacks the method (9)
 jdk/internal/vm/StackChunk	BLOCKED		0	0	0	4	0	0	
 jdk/internal/vm/StackableScope	BLOCKED		0	0	0	17	0	0	
 jdk/internal/vm/ThreadContainer	BLOCKED		0	0	0	10	0	1	
@@ -5478,7 +5478,7 @@ sun/invoke/util/ValueConversions	IMPLEMENTED_UNVERIFIED	compiled	0	101	0	0	0	0
 sun/invoke/util/ValueConversions$1	IMPLEMENTED_UNVERIFIED	compiled	0	1	0	0	0	0	
 sun/invoke/util/ValueConversions$Handles	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
 sun/invoke/util/ValueConversions$WrapperCache	IMPLEMENTED_UNVERIFIED	compiled	0	3	0	0	0	0	
-sun/invoke/util/VerifyAccess	PARTIAL	compiled	0	14	2	0	0	0	cannot compile call to jdk/internal/reflect/Reflection.areNestMates(Ljava/lang/Class;Ljava/lang/Class;)Z: no implementation (1); cannot compile call to jdk/internal/reflect/Reflection.getClassAccessFlags(Ljava/lang/Class;)I: no implementation (1)
+sun/invoke/util/VerifyAccess	IMPLEMENTED_UNVERIFIED	compiled	0	16	0	0	0	0	
 sun/invoke/util/VerifyAccess$1	IMPLEMENTED_UNVERIFIED	compiled	0	3	0	0	0	0	
 sun/invoke/util/VerifyType	IMPLEMENTED_UNVERIFIED	compiled	0	4	0	0	0	0	
 sun/invoke/util/Wrapper	IMPLEMENTED_UNVERIFIED	compiled	0	56	0	0	0	0	
@@ -5697,7 +5697,7 @@ sun/nio/ch/DatagramChannelImpl$DatagramPackets	IMPLEMENTED_UNVERIFIED	compiled	0
 sun/nio/ch/DatagramChannelImpl$DefaultOptionsHolder	IMPLEMENTED_UNVERIFIED	compiled	0	3	0	0	0	0	
 sun/nio/ch/DatagramDispatcher	PARTIAL	compiled	0	2	10	0	0	0	native method without an implementation (5); cannot compile call to sun/nio/ch/DatagramDispatcher.read0(Ljava/io/FileDescriptor;JI)I: no implementation (1); cannot compile call to sun/nio/ch/DatagramDispatcher.readv0(Ljava/io/FileDescriptor;JI)J: no implementation (1)
 sun/nio/ch/DatagramSocketAdaptor	IMPLEMENTED_UNVERIFIED	compiled	0	60	0	0	0	0	
-sun/nio/ch/DatagramSocketAdaptor$DatagramSockets	PARTIAL	compiled	0	2	1	0	0	0	VarHandle.get is supported for instance fields and array elements only (1)
+sun/nio/ch/DatagramSocketAdaptor$DatagramSockets	IMPLEMENTED_UNVERIFIED	compiled	0	3	0	0	0	0	
 sun/nio/ch/DatagramSocketAdaptor$NetworkInterfaces	IMPLEMENTED_UNVERIFIED	compiled	0	5	0	0	0	0	
 sun/nio/ch/DefaultAsynchronousChannelProvider	IMPLEMENTED_UNVERIFIED	compiled	0	2	0	0	0	0	
 sun/nio/ch/DefaultPollerProvider	IMPLEMENTED_UNVERIFIED	compiled	0	3	0	0	0	0	
@@ -5753,7 +5753,7 @@ sun/nio/ch/MembershipRegistry	IMPLEMENTED_UNVERIFIED	compiled	0	6	0	0	0	0
 sun/nio/ch/MembershipRegistry$ThrowingConsumer	ABSTRACT		0	0	0	0	0	1	
 sun/nio/ch/NativeDispatcher	PARTIAL	compiled	4	4	0	0	0	5	
 sun/nio/ch/NativeObject	IMPLEMENTED_UNVERIFIED	compiled	0	26	0	0	0	0	
-sun/nio/ch/NativeSocketAddress	PARTIAL	compiled	0	18	13	0	0	0	native method without an implementation (12); Unsafe access to [B arrays is not supported (1)
+sun/nio/ch/NativeSocketAddress	PARTIAL	compiled	0	18	13	0	0	0	native method without an implementation (12); cannot compile call to sun/nio/ch/NativeSocketAddress.AFINET()I: no implementation (1)
 sun/nio/ch/NativeThread	PARTIAL	compiled	7	4	1	0	0	0	native method without an implementation (1)
 sun/nio/ch/NativeThreadSet	VERIFIED	compiled	5	0	0	0	0	0	
 sun/nio/ch/Net	PARTIAL	compiled	44	34	17	0	0	0	native method without an implementation (9); cannot compile call to sun/nio/ch/Net.joinOrDrop4(ZLjava/io/FileDescriptor;III)I: no implementation (2); cannot compile call to sun/nio/ch/Net.blockOrUnblock4(ZLjava/io/FileDescriptor;III)I: no implementation (2)
@@ -5965,7 +5965,7 @@ sun/nio/cs/StandardCharsets$Cache	VERIFIED	compiled	2	0	0	0	0	0
 sun/nio/cs/StandardCharsets$Classes	VERIFIED	compiled	2	0	0	0	0	0	
 sun/nio/cs/StreamDecoder	PARTIAL	compiled	16	12	0	0	0	0	
 sun/nio/cs/StreamEncoder	PARTIAL	compiled	24	8	0	0	0	0	
-sun/nio/cs/StringUTF16	PARTIAL	compiled	0	2	1	0	0	0	no implementation: jdk/internal/misc/Unsafe.getChar(Ljava/lang/Object;J)C (1)
+sun/nio/cs/StringUTF16	IMPLEMENTED_UNVERIFIED	compiled	0	3	0	0	0	0	
 sun/nio/cs/Surrogate	IMPLEMENTED_UNVERIFIED	compiled	0	9	0	0	0	0	
 sun/nio/cs/Surrogate$Generator	IMPLEMENTED_UNVERIFIED	compiled	0	5	0	0	0	0	
 sun/nio/cs/Surrogate$Parser	PARTIAL	compiled	5	4	0	0	0	0	
@@ -6170,7 +6170,7 @@ sun/reflect/misc/ConstructorUtil	IMPLEMENTED_UNVERIFIED	compiled	0	3	0	0	0	0
 sun/reflect/misc/FieldUtil	IMPLEMENTED_UNVERIFIED	compiled	0	3	0	0	0	0	
 sun/reflect/misc/MethodUtil	IMPLEMENTED_UNVERIFIED	compiled	0	11	0	0	0	0	
 sun/reflect/misc/MethodUtil$1	IMPLEMENTED_UNVERIFIED	compiled	0	3	0	0	0	0	
-sun/reflect/misc/ReflectUtil	PARTIAL	compiled	3	13	0	0	0	0	
+sun/reflect/misc/ReflectUtil	PARTIAL	compiled	4	12	0	0	0	0	
 sun/reflect/misc/Trampoline	IMPLEMENTED_UNVERIFIED	compiled	0	4	0	0	0	0	
 sun/security/action/GetBooleanAction	VERIFIED	compiled	4	0	0	0	0	0	
 sun/security/action/GetIntegerAction	PARTIAL	compiled	4	2	0	0	0	0	

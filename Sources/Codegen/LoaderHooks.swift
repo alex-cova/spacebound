@@ -123,7 +123,7 @@ func isNameOnlyClass(_ name: String) -> Bool {
         || name.hasPrefix("java/lang/module/")
         || name.hasPrefix("org/w3c/dom/") || name.hasPrefix("javax/xml/parsers/")
         || ["java/lang/ModuleLayer", "java/net/JarURLConnection",
-            "java/lang/invoke/MethodHandle", "java/lang/invoke/MethodType", "java/lang/Package", "sun/misc/Unsafe",
+            "java/lang/invoke/MethodHandle", "java/lang/invoke/MethodType", "java/lang/Package",
             "java/io/ObjectInputStream", "java/io/ObjectOutputStream", "java/io/ObjectStreamClass"].contains(name)
 }
 

@@ -21,8 +21,7 @@ Spring Boot to get it through.
 | 7. The rest of `java.base` | Not started |
 | 8. Spring Boot | The program and its check exist. It builds without errors and stops at its start |
 
-**Next:** one and two bytes for `byte`, `char` and `short` in memory, with
-`Unsafe` and `VarHandle` for all kinds of values. Then method handles.
+**Next:** method handles, channels and sealed classes.
 
 ## The words
 
@@ -42,35 +41,36 @@ none of these numbers.
 ## Inventory of java.base
 
 OpenJDK 21.0.13.1+2-LTS (Corretto) for Linux x86-64: 7,616 classes and 67,589
-methods, 3,963 of them abstract. "Before" is main at 2d9dac8, "Now" is with
-every class of `java.base` open to a default build.
+methods, 3,963 of them abstract. "Before" is main at 2d9dac8, "Open" is with
+every class of `java.base` open to a default build, and "Now" has memory laid out
+as on the JVM too.
 
-| Status | Before | Now |
-|---|---|---|
-| `VERIFIED` | 9,493 | 10,387 |
-| `IMPLEMENTED_UNVERIFIED` | 15,055 | 35,477 |
-| `MISSING` | 4,121 | 3,227 |
-| `BLOCKED` | 23,488 | 3,066 |
-| `UNSUPPORTED_BY_DESIGN` | 11,469 | 11,469 |
+| Status | Before | Open | Now |
+|---|---|---|---|
+| `VERIFIED` | 9,493 | 10,387 | 10,499 |
+| `IMPLEMENTED_UNVERIFIED` | 15,055 | 35,477 | 35,732 |
+| `MISSING` | 4,121 | 3,227 | 2,782 |
+| `BLOCKED` | 23,488 | 3,066 | 3,144 |
+| `UNSUPPORTED_BY_DESIGN` | 11,469 | 11,469 | 11,469 |
 
-The 45,864 methods of the first two rows come from:
+The 46,231 methods of the first two rows come from:
 
 | Source | Methods | Verified |
 |---|---|---|
-| OpenJDK's bytecode, compiled | 43,878 | 9,185 |
-| The C runtime or code that the compiler writes | 1,764 | 1,115 |
+| OpenJDK's bytecode, compiled | 44,059 | 9,261 |
+| The C runtime or code that the compiler writes | 1,950 | 1,151 |
 | Our own version of the class, in `runtime/java` | 222 | 87 |
 
 What holds the others back:
 
 | Methods | Reason |
 |---|---|
-| 3,066 | `withheldJDKPackages` or `runtimeJDKClasses` leaves the class out |
-| 1,390 | The C runtime has the class, but not the method: `Class`, `ClassLoader`, `Module`, the boxes and others |
-| 859 | The method exists by name only, and stops the program with a message when called |
-| 298 | A native method without an implementation |
+| 3,144 | `withheldJDKPackages` or `runtimeJDKClasses` leaves the class out |
+| 1,183 | The C runtime has the class, but not the method: `Class`, `ClassLoader`, `Module`, the boxes and others |
+| 857 | The method exists by name only, and stops the program with a message when called |
+| 256 | A native method without an implementation |
 | 228 | Our own version of the class lacks it |
-| 452 | The compiler rejects it. Most need `Unsafe` for `byte`, `short`, `char`, `boolean`, `float` or `double` |
+| 258 | The compiler rejects it, mostly for a call of one of the methods above |
 
 What is unsupported by design:
 
@@ -170,7 +170,7 @@ Exceptions that remain:
   the receiver of a field. `javac` cannot produce such code, and a class file
   from another source is trusted not to have it.
 - Arrays of `byte`, `boolean`, `char`, `short` and `int` are one kind to the
-  verifier, and an element takes four bytes in memory.
+  verifier.
 - `ldc` of a dynamic constant is a build error. `javac` 21 does not write one.
 
 ## Phase 2: object model
@@ -212,6 +212,19 @@ and conversions that no format string of the program uses. Together:
 | One `String.format` | 6.4 MB | 3.3 MB |
 | A map, a stream and a collector | 13.2 MB | 3.9 MB |
 
+## Memory as the JVM has it
+
+Elements of arrays and fields take the bytes of their type: one for `byte` and
+`boolean`, two for `char` and `short`. Before, each took at least four. The
+JDK's own classes for buffers, texts and hashes work on the bytes of an array,
+so they expect that layout. With it the JDK's `Unsafe` is compiled as it is,
+and `VarHandle` and `sun.misc.Unsafe` work for every type. `FieldAccess`,
+`VariableHandles` and `RawMemory` in `fixtures/spring` compare with the JVM.
+
+Reflection now reads and writes a field at its address instead of through code
+made for each class. That follows the JVM's rules for conversions, final fields
+and messages, and works without `--reflection`.
+
 ## Spring Boot
 
 [`fixtures/boot`](../fixtures/boot) is a web program of Spring Boot 4.0.11:
@@ -237,10 +250,7 @@ to read those.
 
 ## Next, in this order
 
-1. One and two bytes for `byte`, `char` and `short` in arrays and fields, and
-   `Unsafe` and `VarHandle` for all kinds of values. The JDK's own classes for
-   buffers, strings and hashes expect that layout.
-2. Method handles, channels and sealed classes.
-3. Jars of Spring Boot as they are: `Start-Class`, nested jars, module
+1. Method handles, channels and sealed classes.
+2. Jars of Spring Boot as they are: `Start-Class`, nested jars, module
    descriptors, and classes for later releases.
-4. The other modules that Spring Boot reaches.
+3. The other modules that Spring Boot reaches.

@@ -15,6 +15,10 @@ final class ClassMethods {
         }
     }
 
+    static boolean isHidden(Class<?> type) {
+        return false;
+    }
+
     /** Classes in a native program have no signatures. */
     static Object[] getSigners(Class<?> type) {
         return null;

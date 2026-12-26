@@ -122,6 +122,7 @@ let onDemandJDKModules: [(module: String, packages: [String])] = [
     ("java.xml", ["javax/xml/", "org/w3c/dom/", "org/xml/sax/", "com/sun/org/apache/", "com/sun/java_cup/", "jdk/xml/internal/"]),
     ("java.sql", ["java/sql/", "javax/sql/"]),
     ("java.transaction.xa", ["javax/transaction/xa/"]),
+    ("jdk.unsupported", ["sun/misc/Unsafe"]),
     ("java.desktop", ["java/beans/", "com/sun/beans/", "javax/swing/SwingContainer"]),
 ]
 
@@ -240,7 +241,6 @@ let runtimeJDKClasses: Set<String> = [
     "java/util/regex/Matcher",
     "java/util/regex/Pattern",
     "jdk/internal/misc/CDS",
-    "jdk/internal/misc/Unsafe",
     "sun/reflect/annotation/AnnotationSupport",
     "sun/reflect/annotation/AnnotationType",
     "sun/reflect/annotation/TypeAnnotationParser",

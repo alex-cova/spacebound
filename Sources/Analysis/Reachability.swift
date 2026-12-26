@@ -688,15 +688,22 @@ public func computeReachability(
     }
 
     /// Whether the class constant is the argument of a method of the JDK that
-    /// initializes a class.
+    /// initializes a class, or what a field is looked up in: reading a static
+    /// one by reflection initializes the class.
     func isInitializedByCall(after constant: Instruction, in code: CodeAttribute, of classFile: ClassFile) -> Bool {
-        guard let position = code.instructions.firstIndex(where: { $0.offset == constant.offset }),
-            position + 1 < code.instructions.count,
-            case .constantPool(let index) = code.instructions[position + 1].operand,
-            let target = methodTarget(classFile: classFile, index: index, source: classFile.thisClass)
-        else { return false }
-        return target.name == "ensureClassInitialized" || target.name == "ensureInitialized"
-            && target.owner == "java/lang/invoke/MethodHandles$Lookup"
+        guard let position = code.instructions.firstIndex(where: { $0.offset == constant.offset }) else { return false }
+        for insn in code.instructions[(position + 1)...].prefix(2) {
+            // The name of the field.
+            if [.ldc, .ldcW, .aload, .aload0, .aload1, .aload2, .aload3].contains(insn.opcode) { continue }
+            guard case .constantPool(let index) = insn.operand,
+                let target = methodTarget(classFile: classFile, index: index, source: classFile.thisClass)
+            else { return false }
+            return target.name == "ensureClassInitialized" || target.name == "ensureInitialized"
+                && target.owner == "java/lang/invoke/MethodHandles$Lookup"
+                || target.owner == "java/lang/Class"
+                    && ["getDeclaredField", "getField", "getDeclaredFields", "getFields"].contains(target.name)
+        }
+        return false
     }
 
     /// It also sets the properties of those objects, by the names of the
@@ -935,7 +942,9 @@ public func computeReachability(
                         noteClass(name)
                         noteEnumToken(name)
                         keepConstructors(of: name)
-                        if isInitializedByCall(after: insn, in: code, of: classFile) { noteInitialized(name) }
+                        if isInitializedByCall(after: insn, in: code, of: classFile) {
+                            noteInitialized(name, makesObjects: false)
+                        }
                     }
                 case .string(let text):
                     if let name = classForName(text, before: insn, in: code, of: classFile) {

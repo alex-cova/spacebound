@@ -3,7 +3,7 @@
 // spacebound_runtime.c.
 
 int spacebound_adler32_bytes(int adler, void *bytes, int from, int count) {
-    const int32_t *slots = (const int32_t *)ARRAY_DATA(bytes) + from;
+    const int8_t *slots = (const int8_t *)ARRAY_DATA(bytes) + from;
     uint32_t low = (uint32_t)adler & 0xffff, high = (uint32_t)adler >> 16;
     for (int i = 0; i < count; i++) {
         low = (low + (uint8_t)slots[i]) % 65521;
@@ -37,7 +37,7 @@ static uint32_t crc32c_step(uint32_t crc, uint8_t byte) {
 
 // Unlike those of CRC32, these take the state itself, and an end.
 int spacebound_crc32c_bytes(int crc, void *bytes, int from, int end) {
-    const int32_t *slots = (const int32_t *)ARRAY_DATA(bytes);
+    const int8_t *slots = (const int8_t *)ARRAY_DATA(bytes);
     for (int i = from; i < end; i++) {
         crc = (int)crc32c_step((uint32_t)crc, (uint8_t)slots[i]);
     }
@@ -155,33 +155,18 @@ long long spacebound_deflater_init(int level, int strategy, int nowrap) {
 
 #define ZIP_STREAM(address) ((zip_stream_t *)(intptr_t)(address))
 
-// One side of a call: memory, or a part of a byte[]. Elements of that are 32
-// bits wide, so its bytes move through a buffer.
+// One side of a call: memory, or a part of a byte[].
 typedef struct {
     unsigned char *bytes;
     int count;
-    int32_t *slots;
 } zip_side_t;
 
 static zip_side_t zip_memory(long long address, int count) {
-    return (zip_side_t){(unsigned char *)(intptr_t)address, count, NULL};
+    return (zip_side_t){(unsigned char *)(intptr_t)address, count};
 }
 
 static zip_side_t zip_array(void *array, int from, int count) {
-    zip_side_t side = {malloc((size_t)count + 1), count, (int32_t *)ARRAY_DATA(array) + from};
-    if (!side.bytes) {
-        fprintf(stderr, "spacebound: out of memory\n");
-        exit(1);
-    }
-    return side;
-}
-
-static zip_side_t zip_array_in(void *array, int from, int count) {
-    zip_side_t side = zip_array(array, from, count);
-    for (int i = 0; i < count; i++) {
-        side.bytes[i] = (unsigned char)side.slots[i];
-    }
-    return side;
+    return (zip_side_t){(unsigned char *)ARRAY_DATA(array) + from, count};
 }
 
 typedef struct {
@@ -198,15 +183,6 @@ static zip_step_t zip_step(
     stream->avail_out = (unsigned)out.count;
     int result = run(stream, flush, params);
     zip_step_t step = {result, in.count - (int)stream->avail_in, out.count - (int)stream->avail_out};
-    if (out.slots) {
-        for (int i = 0; i < step.made; i++) {
-            out.slots[i] = (signed char)out.bytes[i];
-        }
-        free(out.bytes);
-    }
-    if (in.slots) {
-        free(in.bytes);
-    }
     return step;
 }
 
@@ -243,12 +219,12 @@ static long long zip_inflate(int32_t *used, int32_t *made, long long address, zi
 long long spacebound_inflate_bytes_bytes(
     int32_t *used, int32_t *made, long long stream, void *in, int in_from, int in_count, void *out, int out_from,
     int out_count) {
-    return zip_inflate(used, made, stream, zip_array_in(in, in_from, in_count), zip_array(out, out_from, out_count));
+    return zip_inflate(used, made, stream, zip_array(in, in_from, in_count), zip_array(out, out_from, out_count));
 }
 
 long long spacebound_inflate_bytes_buffer(
     int32_t *used, int32_t *made, long long stream, void *in, int in_from, int in_count, long long out, int out_count) {
-    return zip_inflate(used, made, stream, zip_array_in(in, in_from, in_count), zip_memory(out, out_count));
+    return zip_inflate(used, made, stream, zip_array(in, in_from, in_count), zip_memory(out, out_count));
 }
 
 long long spacebound_inflate_buffer_bytes(
@@ -284,14 +260,14 @@ long long spacebound_deflate_bytes_bytes(
     int flush, int params) {
     (void)receiver;
     return zip_deflate(
-        stream, zip_array_in(in, in_from, in_count), zip_array(out, out_from, out_count), flush, params);
+        stream, zip_array(in, in_from, in_count), zip_array(out, out_from, out_count), flush, params);
 }
 
 long long spacebound_deflate_bytes_buffer(
     void *receiver, long long stream, void *in, int in_from, int in_count, long long out, int out_count, int flush,
     int params) {
     (void)receiver;
-    return zip_deflate(stream, zip_array_in(in, in_from, in_count), zip_memory(out, out_count), flush, params);
+    return zip_deflate(stream, zip_array(in, in_from, in_count), zip_memory(out, out_count), flush, params);
 }
 
 long long spacebound_deflate_buffer_bytes(
@@ -316,9 +292,8 @@ static void zip_check(zip_stream_t *stream, int result) {
 }
 
 void spacebound_inflater_dictionary(long long stream, void *bytes, int from, int count) {
-    zip_side_t side = zip_array_in(bytes, from, count);
+    zip_side_t side = zip_array(bytes, from, count);
     zip_check(ZIP_STREAM(stream), zip_library.inflateSetDictionary(ZIP_STREAM(stream), side.bytes, (unsigned)count));
-    free(side.bytes);
 }
 
 void spacebound_inflater_dictionary_memory(long long stream, long long address, int count) {
@@ -328,9 +303,8 @@ void spacebound_inflater_dictionary_memory(long long stream, long long address, 
 }
 
 void spacebound_deflater_dictionary(long long stream, void *bytes, int from, int count) {
-    zip_side_t side = zip_array_in(bytes, from, count);
+    zip_side_t side = zip_array(bytes, from, count);
     zip_check(ZIP_STREAM(stream), zip_library.deflateSetDictionary(ZIP_STREAM(stream), side.bytes, (unsigned)count));
-    free(side.bytes);
 }
 
 void spacebound_deflater_dictionary_memory(long long stream, long long address, int count) {
