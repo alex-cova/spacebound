@@ -51,6 +51,9 @@ extern spacebound_class_t spacebound_String_class;
 extern spacebound_class_t spacebound_StringBuilder_class;
 // Storing into an array of booleans keeps only the lowest bit.
 extern spacebound_class_t spacebound_boolean_array_class;
+// Called where a program built with --coverage enters a method, or calls one
+// that the runtime implements. The text starts with '0' until the first call.
+void spacebound_cover(char *place);
 extern spacebound_class_t spacebound_Enum_class;
 extern spacebound_class_t spacebound_Thread_class;
 extern spacebound_class_t spacebound_Integer_class;

@@ -5,7 +5,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-SPACEBOUND=.build/debug/spacebound
+SPACEBOUND=${SPACEBOUND:-.build/debug/spacebound}
 OUT=/tmp/spacebound-jdk-inventory
 
 command -v java >/dev/null || { echo "need java on PATH"; exit 2; }
@@ -66,7 +66,7 @@ if [ "$fail" = 0 ]; then
     echo "FAIL classify text does not say not attempted"; fail=1
   fi
   python3 - "$OUT/classify.json" "$JAVA_HOME/release" "$OUT/classify.txt" <<'PY' || fail=1
-import json, sys
+import json, re, sys
 report = json.load(open(sys.argv[1]))
 release = {}
 for line in open(sys.argv[2]):
@@ -90,7 +90,8 @@ expect = {
 for field, key in expect.items():
     if jdk[field] != release.get(key, ""):
         raise SystemExit(f"identity {field}={jdk[field]!r} release {release.get(key)!r}")
-if report["runtime_abi"] != 2:
+abi = int(re.search(r"runtimeABIVersion = (\d+)", open("Sources/Driver/Toolchain.swift").read()).group(1))
+if report["runtime_abi"] != abi:
     raise SystemExit(f"runtime ABI {report['runtime_abi']}")
 if report["probe"] is not False:
     raise SystemExit("probe flag set on classification")

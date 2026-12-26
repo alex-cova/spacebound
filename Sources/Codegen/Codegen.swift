@@ -245,6 +245,8 @@ public struct CodegenContext: Sendable {
     public let missingClasses: MissingClasses
     /// Contents of the `jdkDataFiles` that classes of this build read, by path.
     public let jdkData: [String: [UInt8]]
+    /// Whether the program records which methods ran; see `emitCoverage`.
+    public let recordsCoverage: Bool
 
     public init(
         hierarchy: ClassHierarchy, clinits: Set<String>, targetTriple: String,
@@ -262,8 +264,10 @@ public struct CodegenContext: Sendable {
         expressionClasses: Set<String> = [],
         makesProxies: Bool = false,
         missingClasses: MissingClasses = .none,
-        jdkData: [String: [UInt8]] = [:]
+        jdkData: [String: [UInt8]] = [:],
+        recordsCoverage: Bool = false
     ) {
+        self.recordsCoverage = recordsCoverage
         self.jdkData = jdkData
         self.missingClasses = missingClasses
         self.hierarchy = hierarchy
@@ -343,6 +347,15 @@ public func firstCodegenDiagnostic(
     analysis: MethodAnalysis,
     context: CodegenContext
 ) -> UnsupportedDiagnostic? {
+    var stops = false
+    return codegenProbe(classFile, method: method, analysis: analysis, context: context, stops: &stops)
+}
+
+/// `firstCodegenDiagnostic`. `stops` tells whether the code has a call that
+/// ends the program, because the method called exists by name only.
+public func codegenProbe(
+    _ classFile: ClassFile, method: MethodInfo, analysis: MethodAnalysis, context: CodegenContext, stops: inout Bool
+) -> UnsupportedDiagnostic? {
     let source = classFile.thisClass
     do {
         var emitter = try MethodEmitter(
@@ -352,9 +365,10 @@ public func firstCodegenDiagnostic(
         var fieldGlobals: [String: String] = [:]
         var stringConstants: [(label: String, value: [UInt8])] = []
         var stringStaticInits: [(global: String, value: [UInt8])] = []
-        _ = try emitter.run(
+        let text = try emitter.run(
             declares: &declares, fieldGlobals: &fieldGlobals,
             stringConstants: &stringConstants, stringStaticInits: &stringStaticInits)
+        stops = text.contains("@spacebound_trap_unimplemented_jdk")
         return nil
     } catch let error as UnsupportedDiagnostic {
         return methodReferenceDiagnostic(error, in: classFile)
@@ -711,9 +725,7 @@ struct ModuleGen {
         // String definitions flush after registration: the register body
         // interns static String initializers while emitting, so flushing
         // earlier leaves those labels undefined.
-        for (label, value) in stringConstants {
-            emit("@\(label) = private constant [\(value.count + 1) x i8] c\"\(llvmEscape(value))\\00\"")
-        }
+        emitStringConstants(stringConstants)
         emit("")
         for body in bodies {
             emit(body)
@@ -784,9 +796,7 @@ struct ModuleGen {
             reflectAccessors: metaAccSyms, classModifiers: effectiveClassModifiers())
         // Same late flush as the full path: static String initializers
         // are interned while the register body emits.
-        for (label, value) in stringConstants {
-            emit("@\(label) = private constant [\(value.count + 1) x i8] c\"\(llvmEscape(value))\\00\"")
-        }
+        emitStringConstants(stringConstants)
         for body in metaReflectBodies {
             emit(body)
         }
@@ -800,8 +810,17 @@ struct ModuleGen {
         lines.append(s)
     }
 
+    mutating func emitStringConstants(_ constants: [(label: String, value: [UInt8])]) {
+        for (label, value) in constants {
+            // `spacebound_cover` marks the places that it has seen.
+            let kind = label.hasPrefix(".cover") ? "global" : "constant"
+            emit("@\(label) = private \(kind) [\(value.count + 1) x i8] c\"\(llvmEscape(value))\\00\"")
+        }
+    }
+
     mutating func emitRuntimeDeclares() {
         emit("declare void @spacebound_push_frame(ptr, ptr, ptr)")
+        emit("declare void @spacebound_cover(ptr)")
         emit("declare void @spacebound_pop_frame()")
         emit("declare void @spacebound_set_line(i32)")
         emit("declare void @spacebound_throw_arith(ptr)")
@@ -2318,6 +2337,7 @@ struct MethodEmitter {
         let (clsLabel, mtdLabel, fileLabel) = frameStrings()
         emit("  call void @spacebound_push_frame(ptr \(clsLabel), ptr \(mtdLabel), ptr \(fileLabel))")
         emitPendingCheck(at: 0)
+        emitCoverage(kind: "compiled", owner: classFile.thisClass, name: method.name, descriptor: method.descriptor)
         lastLine = nil
         guard let first = analysis.blocks.first else {
             // No code (abstract/native slipped through): return a default.
@@ -2371,6 +2391,14 @@ struct MethodEmitter {
     }
 
     // MARK: helpers
+
+    /// With `--coverage`, records that control came here, once per place.
+    mutating func emitCoverage(kind: String, owner: String, name: String, descriptor: String) {
+        guard context.recordsCoverage else { return }
+        // The first byte becomes 1 when the place was reached.
+        let (label, length) = stringConstant([48] + Array("\(kind) \(owner) \(name) \(descriptor)".utf8), prefix: ".cover")
+        emit("  call void @spacebound_cover(ptr \(constPtr(label, length)))")
+    }
 
     mutating func emit(_ s: String) {
         if let index = allocaInsertIndex, s.contains(" = alloca ") {
@@ -4870,6 +4898,17 @@ struct MethodEmitter {
         }
         if let message = betaSubsetInvokeRejection(owner: owner, name: name) {
             throw fail(message)
+        }
+        if context.recordsCoverage {
+            // A call that the runtime answers has no compiled method to report it.
+            let target = isStatic ? loaderOwner(owner: owner, name: name) : runtimeOwner(
+                owner: owner, name: name, descriptor: descriptor, isSpecial: insn.opcode == .invokespecial,
+                hierarchy: context.hierarchy)
+            if isIntrinsic(
+                owner: target, name: name, descriptor: descriptor, isStatic: isStatic, isLoaded: hasJDKVersion(target))
+            {
+                emitCoverage(kind: "runtime", owner: target, name: name, descriptor: descriptor)
+            }
         }
         // A constant format string never takes this edge. Throw instead of
         // compiling the callee. This runs before the intrinsic short-circuit

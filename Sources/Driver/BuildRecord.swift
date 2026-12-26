@@ -82,7 +82,7 @@ func fingerprint(of request: BuildRequest, toolchain: ToolchainReport) -> String
         toolchain.targetTriple,
         canonicalOutputPath(request.output), request.mainClass ?? "", request.inventory.rawValue,
         String(request.defaultJDKAdmits), "\(request.reflection)", "\(request.optimization)",
-        "\(request.missingClasses)", String(request.springClasses), request.jdkHome ?? "",
+        "\(request.missingClasses)", String(request.springClasses), String(request.recordsCoverage), request.jdkHome ?? "",
     ]
     for list in [clangEnvironment, request.admits, request.libs, request.inputs] {
         parts.append(String(list.count))
