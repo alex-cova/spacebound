@@ -96,8 +96,57 @@ struct ReachabilityTests {
         let result = computeReachability(
             entry: MethodRef(className: "Main", name: "main", descriptor: "()V"),
             classes: ["Main": main, "Base": base, "Derived": derived])
-        #expect(result.methods.contains(MethodRef(className: "Base", name: "foo", descriptor: "()V")))
         #expect(result.methods.contains(MethodRef(className: "Derived", name: "foo", descriptor: "()V")))
+        // No object is a plain `Base`.
+        #expect(!result.methods.contains(MethodRef(className: "Base", name: "foo", descriptor: "()V")))
+    }
+
+    /// `main` calls `Base.foo` on a parameter, before and after `rest`.
+    private func overrides(rest: (Asm) -> [UInt8], isLibrary: Bool = false) throws -> Set<String> {
+        func foo(_ name: String, extends superClass: String) -> ClassFile {
+            let asm = Asm()
+            let method = { (access: UInt16, name: String) in
+                Asm.AsmMethod(access: access, name: name, desc: "()V", maxStack: 0, maxLocals: 1, code: [0xB1], handlers: [])
+            }
+            return asm.build(
+                thisClass: name, superClass: superClass,
+                methods: [method(0x0001, "foo"), method(0x0009, "helper"), method(0x0001, "<init>")])
+        }
+        let asm = Asm()
+        let call = asm.methodref(owner: "Base", name: "foo", desc: "()V")
+        let invoke: [UInt8] = [0x01, 0xB6, UInt8(call >> 8), UInt8(call & 0xFF)]
+        let main = asm.build(
+            thisClass: "Main",
+            methods: [Asm.AsmMethod(
+                access: 0x0009, name: "main", desc: "()V", maxStack: 2, maxLocals: 1,
+                code: invoke + rest(asm) + [0xB1], handlers: [])])
+        let result = computeReachability(
+            entries: [MethodRef(className: "Main", name: "main", descriptor: "()V")],
+            classes: [
+                "Main": main, "Base": foo("Base", extends: "java/lang/Object"),
+                "Middle": foo("Middle", extends: "Base"), "Leaf": foo("Leaf", extends: "Middle"),
+            ], externalOwnerSites: !isLibrary)
+        return Set(result.methods.filter { $0.name == "foo" }.map(\.className))
+    }
+
+    @Test("A virtual call reaches only classes that have objects")
+    func classesWithObjects() throws {
+        func use(_ opcode: UInt8, _ name: String) -> (Asm) -> [UInt8] {
+            { asm in let index = asm.klass(name); return [0x01, opcode, UInt8(index >> 8), UInt8(index & 0xFF), 0x57] }
+        }
+        // `checkcast` and an array name the class, and make no object of it.
+        #expect(try overrides(rest: use(0xC0, "Leaf")) == [])
+        #expect(try overrides(rest: use(0xBD, "Leaf")) == [])
+        // A static method runs without one too.
+        #expect(try overrides(rest: { asm in
+            let index = asm.methodref(owner: "Leaf", name: "helper", desc: "()V")
+            return [0xB8, UInt8(index >> 8), UInt8(index & 0xFF)]
+        }) == [])
+        // An object made after the call may have been there before it.
+        #expect(try overrides(rest: use(0xBB, "Leaf")) == ["Leaf"])
+        #expect(try overrides(rest: use(0xBB, "Middle")) == ["Middle"])
+        // Those who use a library make objects that it does not.
+        #expect(try overrides(rest: use(0xC0, "Leaf"), isLibrary: true) == ["Base", "Middle", "Leaf"])
     }
 
     @Test("Object-rooted sites reach overrides under unloaded supers")

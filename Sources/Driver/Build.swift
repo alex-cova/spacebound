@@ -503,8 +503,10 @@ private func buildExecutable(
         }
         extraEntries.sort(by: methodRefLess)
         reachabilityPasses += 1
+        // With the first entries again, because a call in either part can
+        // reach an object that the other one makes.
         let extra = computeProgramReachability(
-            entries: extraEntries, classes: &workingClasses,
+            entries: entries + extraEntries, classes: &workingClasses,
             skipBody: skipReflectBody, loadClass: loadClass,
                 keepsNamedConstructors: request.reflection == .app, findServiceProviders: { serviceProviders })
         reachability.methods.formUnion(extra.methods)
