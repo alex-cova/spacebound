@@ -115,7 +115,7 @@ Known limits:
 - `Object.clone` copies objects of compiled classes. It aborts for objects that the runtime implements in C.
 - `Date`, `Calendar`, `TimeZone` and `Currency` are the JDK's own classes. The image holds the JDK's files with the rules of time zones and currencies when it uses them. `Instant.toString`, `DateFormat`, and the Buddhist and Japanese calendars abort. Names of time zones exist for the locales `en`, `en_US` and `en_MX`; other locales abort. Changes to the table of currencies in a file or property are not read.
 - `Locale` has no scripts or extensions, `getAvailableLocales` lists only the locales that numbers can be formatted for, and `forLanguageTag` aborts for a tag with a script, variant or extension.
-- `Pattern` aborts for `CANON_EQ`. The names of scripts, blocks and emoji in `\p{...}` are reported as unknown.
+- `Pattern` aborts for `CANON_EQ`. The names of scripts, blocks and emoji in `\p{...}` are reported as unknown. A pattern can have 63 groups; `group` throws `IndexOutOfBoundsException` for those after them. Each `find` reads the whole input again, so looking for many matches in a text of a megabyte takes seconds.
 - `java.home` is a fixed text, because there may be no JDK where the program runs.
 - `main` returning ends the program, also when another thread still runs.
 - A `ClassLoader` that the program defines asks its parent, and `Class.forName` asks the loader it gets. Defining a class from bytes aborts, and so do the methods for packages, assertion status and native libraries. A `URLClassLoader` asks its parent too. It finds no classes or files at its own URLs, and `getURLs` and `close` abort.

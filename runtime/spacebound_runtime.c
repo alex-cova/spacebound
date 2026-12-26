@@ -739,16 +739,18 @@ static void ensure_capacity(void) {
     frame_capacity = next;
 }
 
-static int native_stack_near_overflow(void) {
+static const char *native_stack_limit(void) {
     pthread_t self = pthread_self();
     char *top = (char *)pthread_get_stackaddr_np(self);
     size_t size = pthread_get_stacksize_np(self);
-    volatile char probe = 0;
-    char *sp = (char *)&probe;
-    (void)probe;
     // Leave a margin so the throw path itself still has stack.
-    char *limit = top - (ptrdiff_t)size + 64 * 1024;
-    return sp < limit;
+    return top - (ptrdiff_t)size + 64 * 1024;
+}
+
+static int native_stack_near_overflow(void) {
+    volatile char probe = 0;
+    (void)probe;
+    return (const char *)&probe < native_stack_limit();
 }
 
 void spacebound_push_frame(const char *cls, const char *method, const char *file) {
@@ -19084,7 +19086,7 @@ static int regex_meta(int c) {
 enum {
     RX_LIT, RX_ANY, RX_CLASS, RX_BOL, RX_EOL, RX_SEQ, RX_ALT, RX_REP,
     RX_GROUP, RX_BACK, RX_WB, RX_NWB, RX_LOOK, RX_NLOOK, RX_BEHIND, RX_NBEHIND,
-    RX_CAPEND, RX_LINEEND, RX_ZEND, RX_PROP, RX_G
+    RX_ATOMIC, RX_LINEEND, RX_ZEND, RX_PROP, RX_G
 };
 
 // One \p{...} or \P{...}: general categories as bits, or a test of its own.
@@ -19113,6 +19115,13 @@ typedef struct rx_node {
     struct rx_node *x;
     struct rx_node *y;
     struct rx_node *next;
+    // Answers of `rx_captures` and `rx_is_fixed`: 0 before the first question,
+    // then 1 or -1.
+    int8_t captures;
+    int8_t fixed;
+    // For `rx_loop`: a bit for each position.
+    int8_t remembers;
+    uint8_t *failed;
 } rx_node;
 
 typedef struct {
@@ -19174,6 +19183,7 @@ static void rx_free(rx_node *n) {
     rx_free(n->next);
     free(n->lo);
     free(n->hi);
+    free(n->failed);
     while (n->properties) {
         rx_property *next = n->properties->next;
         free(n->properties);
@@ -19700,6 +19710,18 @@ static int rx_has_property(const rx_node *node, int ch) {
     return 0;
 }
 
+// A character of the pattern. A surrogate pair is one, so that what repeats it
+// repeats both units.
+static rx_node *rx_new_literal(rx_parse *ps, int unit) {
+    rx_node *lit = rx_new(RX_LIT);
+    rx_note_flags(ps, lit);
+    if (unit >= 0xD800 && unit <= 0xDBFF && ps->i < ps->n && ps->p[ps->i] >= 0xDC00 && ps->p[ps->i] <= 0xDFFF) {
+        unit = 0x10000 + ((unit - 0xD800) << 10) + (rx_take(ps) - 0xDC00);
+    }
+    lit->a = unit;
+    return lit;
+}
+
 static rx_node *rx_parse_atom(rx_parse *ps) {
     rx_skip_comments(ps);
     int c = rx_take(ps);
@@ -19728,6 +19750,7 @@ static rx_node *rx_parse_atom(rx_parse *ps) {
         int at = ps->i - 1;
         int capturing = 1;
         int look = 0;
+        int atomic = 0;
         int behind = 0;
         int neg = 0;
         int scoped = 0;
@@ -19743,6 +19766,9 @@ static rx_node *rx_parse_atom(rx_parse *ps) {
             int k = rx_take(ps);
             if (k == ':') {
                 capturing = 0;
+            } else if (k == '>') {
+                capturing = 0;
+                atomic = 1;
             } else if (k == '=') {
                 capturing = 0;
                 look = 1;
@@ -19863,7 +19889,7 @@ static rx_node *rx_parse_atom(rx_parse *ps) {
         } else {
             rx_take(ps);
         }
-        rx_node *g = rx_new(look ? (behind ? (neg ? RX_NBEHIND : RX_BEHIND) : (neg ? RX_NLOOK : RX_LOOK)) : RX_GROUP);
+        rx_node *g = rx_new(look ? (behind ? (neg ? RX_NBEHIND : RX_BEHIND) : (neg ? RX_NLOOK : RX_LOOK)) : atomic ? RX_ATOMIC : RX_GROUP);
         g->a = gid;
         g->x = inner;
         if (scoped) {
@@ -19897,9 +19923,7 @@ static rx_node *rx_parse_atom(rx_parse *ps) {
                     ps->i += 2;
                     break;
                 }
-                rx_node *lit = rx_new(RX_LIT);
-                rx_note_flags(ps, lit);
-                lit->a = rx_take(ps);
+                rx_node *lit = rx_new_literal(ps, rx_take(ps));
                 if (!head) {
                     head = lit;
                 } else {
@@ -19990,6 +20014,10 @@ static rx_node *rx_parse_atom(rx_parse *ps) {
             rx_node *b = rx_new(RX_BACK);
             rx_note_flags(ps, b);
             b->a = e - '0';
+            // More digits belong to the number as long as there is such a group.
+            while (rx_peek(ps) >= '0' && rx_peek(ps) <= '9' && b->a * 10 + rx_peek(ps) - '0' <= ps->group) {
+                b->a = b->a * 10 + rx_take(ps) - '0';
+            }
             return b;
         }
         if (e == 'd' || e == 'D' || e == 's' || e == 'S' || e == 'w' || e == 'W'
@@ -20110,10 +20138,7 @@ static rx_node *rx_parse_atom(rx_parse *ps) {
         }
         return rx_new(RX_SEQ);
     }
-    rx_node *lit = rx_new(RX_LIT);
-    rx_note_flags(ps, lit);
-    lit->a = c;
-    return lit;
+    return rx_new_literal(ps, c);
 }
 
 static rx_node *rx_parse_piece(rx_parse *ps) {
@@ -20244,16 +20269,19 @@ static rx_node *rx_parse_alt(rx_parse *ps, int in_group) {
 #define RX_NGROUP 64
 
 typedef struct {
-    const uint16_t *in;
-    int n;
-    int fold;
-    int anchor;
     int gs[RX_NGROUP];
     int ge[RX_NGROUP];
-    int steps;
-} rx_run;
+} rx_groups;
 
-static int rx_match(rx_run *rx, rx_node *node, int at);
+typedef struct {
+    const uint16_t *in;
+    int n;
+    int anchor;
+    rx_groups groups;
+    int knows_pairs;
+    const char *stack_limit;
+    int overflow;
+} rx_run;
 
 static int rx_ascii_lower(int c) {
     return (c >= 'A' && c <= 'Z') ? c - 'A' + 'a' : c;
@@ -20465,7 +20493,6 @@ static int rx_class_has(rx_node *n, int ch, int fold) {
     return n->a ? !hit : hit;
 }
 
-static int rx_match_rep(rx_run *rx, rx_node *node, int at, int count);
 
 // The character at an index, and how many units of UTF-16 it takes: 0 at the
 // end of the input.
@@ -20484,9 +20511,6 @@ static int rx_point_at(const rx_run *rx, int at, int *width) {
 }
 
 static int rx_match_one(rx_run *rx, rx_node *node, int at, int *end) {
-    if (++rx->steps > 2000000) {
-        return 0;
-    }
     switch (node->kind) {
     case RX_SEQ:
         *end = at;
@@ -20495,11 +20519,12 @@ static int rx_match_one(rx_run *rx, rx_node *node, int at, int *end) {
         if (at >= rx->n) {
             return 0;
         }
-        int ch = rx->in[at];
+        int width = 1;
+        int ch = node->a > 0xFFFF ? rx_point_at(rx, at, &width) : rx->in[at];
         if (!rx_ci_eq(ch, node->a, node->fold, node->unicode)) {
             return 0;
         }
-        *end = at + 1;
+        *end = at + width;
         return 1;
     }
     case RX_ANY: {
@@ -20521,7 +20546,8 @@ static int rx_match_one(rx_run *rx, rx_node *node, int at, int *end) {
         return 1;
     }
     case RX_BOL:
-        if (at != 0 && !(node->multi && at < rx->n && rx_after_term(rx->in, rx->n, at, node->unix))) {
+        // With MULTILINE, there is none at the end, not even in an empty input.
+        if (node->multi ? at == rx->n || (at != 0 && !rx_after_term(rx->in, rx->n, at, node->unix)) : at != 0) {
             return 0;
         }
         *end = at;
@@ -20614,198 +20640,488 @@ static int rx_match_one(rx_run *rx, rx_node *node, int at, int *end) {
         *end = at;
         return 1;
     }
-    case RX_GROUP: {
-        int save_s = node->a > 0 && node->a < RX_NGROUP ? rx->gs[node->a] : -1;
-        int save_e = node->a > 0 && node->a < RX_NGROUP ? rx->ge[node->a] : -1;
-        if (node->a > 0 && node->a < RX_NGROUP) {
-            rx->gs[node->a] = at;
-        }
-        int end_inner = rx_match(rx, node->x, at);
-        if (end_inner < 0) {
-            if (node->a > 0 && node->a < RX_NGROUP) {
-                rx->gs[node->a] = save_s;
-                rx->ge[node->a] = save_e;
-            }
-            return 0;
-        }
-        if (node->a > 0 && node->a < RX_NGROUP) {
-            rx->ge[node->a] = end_inner;
-        }
-        *end = end_inner;
-        return 1;
-    }
     case RX_BACK: {
         int g = node->a;
-        if (g <= 0 || g >= RX_NGROUP || rx->gs[g] < 0) {
+        if (g <= 0 || g >= RX_NGROUP || rx->groups.gs[g] < 0) {
             return 0;
         }
-        int len = rx->ge[g] - rx->gs[g];
+        int len = rx->groups.ge[g] - rx->groups.gs[g];
         if (at + len > rx->n) {
             return 0;
         }
         for (int i = 0; i < len; i++) {
-            if (!rx_ci_eq(rx->in[at + i], rx->in[rx->gs[g] + i], node->fold, node->unicode)) {
+            if (!rx_ci_eq(rx->in[at + i], rx->in[rx->groups.gs[g] + i], node->fold, node->unicode)) {
                 return 0;
             }
         }
         *end = at + len;
         return 1;
     }
-    case RX_LOOK:
-    case RX_NLOOK: {
-        int end_inner = rx_match(rx, node->x, at);
-        int ok = end_inner >= 0;
-        if (node->kind == RX_NLOOK) {
-            ok = !ok;
-        }
-        if (!ok) {
-            return 0;
-        }
-        *end = at;
-        return 1;
-    }
-    case RX_BEHIND:
-    case RX_NBEHIND: {
-        // Fixed-width lookbehind is not measured; try every start that can reach `at`.
-        int ok = 0;
-        for (int s = at; s >= 0; s--) {
-            int end_inner = rx_match(rx, node->x, s);
-            if (end_inner == at) {
-                ok = 1;
-                break;
-            }
-        }
-        if (node->kind == RX_NBEHIND) {
-            ok = !ok;
-        }
-        if (!ok) {
-            return 0;
-        }
-        *end = at;
-        return 1;
-    }
-    case RX_REP: {
-        int end_rep = rx_match_rep(rx, node, at, 0);
-        if (end_rep < 0) {
-            return 0;
-        }
-        *end = end_rep;
-        return 1;
-    }
-    case RX_ALT: {
-        rx_node *branch = node;
-        while (branch) {
-            rx_node *body = branch->kind == RX_ALT ? branch->x : branch;
-            int end_alt = rx_match(rx, body, at);
-            if (end_alt >= 0) {
-                *end = end_alt;
-                return 1;
-            }
-            branch = branch->kind == RX_ALT ? branch->y : NULL;
-        }
-        return 0;
-    }
     default:
         return 0;
     }
 }
 
-static int rx_match(rx_run *rx, rx_node *node, int at) {
-    if (!node) {
-        return at;
-    }
-    if (node->kind == RX_ALT) {
-        // A branch that matches is not final until the rest of the pattern
-        // matches, so a failed continuation tries the next alternative.
-        rx_node *branch = node;
-        while (branch) {
-            rx_node *body = branch->kind == RX_ALT ? branch->x : branch;
-            int save_s[RX_NGROUP];
-            int save_e[RX_NGROUP];
-            memcpy(save_s, rx->gs, sizeof(save_s));
-            memcpy(save_e, rx->ge, sizeof(save_e));
-            int end_alt = rx_match(rx, body, at);
-            if (end_alt >= 0) {
-                int rest = rx_match(rx, node->next, end_alt);
-                if (rest >= 0) {
-                    return rest;
-                }
-            }
-            memcpy(rx->gs, save_s, sizeof(save_s));
-            memcpy(rx->ge, save_e, sizeof(save_e));
-            branch = branch->kind == RX_ALT ? branch->y : NULL;
+// What is left to match after the end of a part of the pattern. Each is on the
+// stack of the call that started the part.
+typedef struct rx_cont {
+    enum {
+        RX_K_STOP, // Nothing: any end is a match.
+        RX_K_END, // A match has to end where the input does.
+        RX_K_AT, // A match has to end at `start`.
+        RX_K_NEXT, // Go on with `node`.
+        RX_K_GROUP, // A group that began at `start` ends.
+        RX_K_LOOP // Repetition number `count`, which began at `start`, ends.
+    } kind;
+    rx_node *node;
+    int start;
+    int count;
+    const struct rx_cont *up;
+} rx_cont;
+
+static const rx_cont rx_stop = {.kind = RX_K_STOP};
+static const rx_cont rx_end = {.kind = RX_K_END};
+
+static int rx_go(rx_run *rx, rx_node *node, int at, const rx_cont *k);
+
+// Whether a match of the node can set a group.
+static int rx_captures(rx_node *node) {
+    if (!node->captures) {
+        int found = node->kind == RX_GROUP && node->a > 0;
+        for (rx_node *inner = node->x; inner && !found; inner = inner->next) {
+            found = rx_captures(inner);
         }
-        return -1;
+        for (rx_node *branch = node->kind == RX_ALT ? node->y : NULL; branch && !found; branch = branch->next) {
+            found = rx_captures(branch);
+        }
+        node->captures = found ? 1 : -1;
     }
-    if (node->kind == RX_REP) {
-        // The repetition owns backtracking into the rest of this sequence.
-        return rx_match_rep(rx, node, at, 0);
-    }
-    int end = 0;
-    if (!rx_match_one(rx, node, at, &end)) {
-        return -1;
-    }
-    return rx_match(rx, node->next, end);
+    return node->captures > 0;
 }
 
-static int rx_match_rep(rx_run *rx, rx_node *node, int at, int count) {
-    int max = node->b < 0 ? 100000 : node->b;
-    if (node->c == 0) {
-        // Reluctant: prefer fewer repetitions, but still satisfy the minimum.
-        if (count >= node->a) {
-            int rest = rx_match(rx, node->next, at);
-            if (rest >= 0) {
-                return rest;
+// Whether the node matches in one way at most, so that a repetition of it
+// needs no stack.
+static int rx_is_fixed(rx_node *node) {
+    if (!node->fixed) {
+        int fixed = 1;
+        switch (node->kind) {
+        case RX_GROUP:
+            for (rx_node *inner = node->x; inner && fixed; inner = inner->next) {
+                fixed = rx_is_fixed(inner);
             }
+            break;
+        case RX_REP:
+            fixed = node->a == node->b && node->c != 2 && rx_is_fixed(node->x);
+            break;
+        case RX_ALT: case RX_BACK: case RX_ATOMIC:
+            fixed = 0;
+            break;
+        default:
+            break;
         }
-        if (count >= max) {
+        node->fixed = fixed ? 1 : -1;
+    }
+    return node->fixed > 0;
+}
+
+// The length of the longest match of a node and those after it, or -1 if there
+// is no limit.
+static int rx_longest(rx_node *node) {
+    int total = 0;
+    for (; node; node = node->next) {
+        int length = 0;
+        switch (node->kind) {
+        case RX_LIT: case RX_ANY: case RX_CLASS: case RX_PROP: case RX_LINEEND:
+            length = 2;
+            break;
+        case RX_BACK:
+            return -1;
+        case RX_GROUP: case RX_ATOMIC:
+            length = rx_longest(node->x);
+            break;
+        case RX_REP:
+            length = rx_longest(node->x);
+            if (length != 0) {
+                length = node->b < 0 || length < 0 || node->b > INT_MAX / 4 / length ? -1 : length * node->b;
+            }
+            break;
+        case RX_ALT:
+            for (rx_node *branch = node; branch && length >= 0; branch = branch->kind == RX_ALT ? branch->y : NULL) {
+                int other = rx_longest(branch->kind == RX_ALT ? branch->x : branch);
+                length = other < 0 || other > length ? other : length;
+            }
+            break;
+        default:
+            break;
+        }
+        if (length < 0 || total > INT_MAX / 2 - length) {
             return -1;
         }
-        int end = 0;
-        if (!rx_match_one(rx, node->x, at, &end)) {
+        total += length;
+    }
+    return total;
+}
+
+// A repetition of a fixed node. If the node is a group, that group is the last
+// repetition's. The JDK leaves the groups inside it as the longest try set them.
+static int rx_repeat_fixed(rx_run *rx, rx_node *rep, int at, const rx_cont *k) {
+    int group = rep->x->kind == RX_GROUP && rep->x->a < RX_NGROUP ? rep->x->a : 0;
+    int *start = &rx->groups.gs[group];
+    int *stop = &rx->groups.ge[group];
+    int old_start = *start;
+    int old_stop = *stop;
+    int count = 0;
+    int pos = at;
+    int end = -1;
+    if (rep->c == 0) {
+        for (;;) {
+            if (count >= rep->a) {
+                end = rx_go(rx, rep->next, pos, k);
+                if (end >= 0 || rx->overflow) {
+                    return end;
+                }
+            }
+            int next = rep->b >= 0 && count >= rep->b ? -1 : rx_go(rx, rep->x, pos, &rx_stop);
+            if (next == pos && count < rep->a) {
+                // An empty one can be repeated as often as necessary.
+                end = rx_go(rx, rep->next, pos, k);
+            }
+            if (next <= pos) {
+                break;
+            }
+            pos = next;
+            count++;
+        }
+        if (end < 0) {
+            *start = old_start;
+            *stop = old_stop;
+        }
+        return end;
+    }
+    // Surrogate pairs can make some repetitions longer than others. Only then
+    // is there a list of where they began.
+    int width = 0;
+    int *starts = NULL;
+    int capacity = 0;
+    int least = rep->a;
+    while (rep->b < 0 || count < rep->b) {
+        int last_start = *start;
+        int last_stop = *stop;
+        int next = rx_go(rx, rep->x, pos, &rx_stop);
+        if (next < 0) {
+            break;
+        }
+        if (next == pos) {
+            if (count < least) {
+                least = count;
+            } else if (rep->c != 2) {
+                *start = last_start;
+                *stop = last_stop;
+            }
+            break;
+        }
+        if (count == 0) {
+            width = next - pos;
+        }
+        if (starts || next - pos != width) {
+            if (count >= capacity) {
+                int first = !starts;
+                capacity = count * 2 + 16;
+                starts = realloc(starts, (size_t)capacity * sizeof(int));
+                if (!starts) {
+                    fprintf(stderr, "spacebound: out of memory\n");
+                    exit(1);
+                }
+                for (int i = 0; first && i < count; i++) {
+                    starts[i] = at + i * width;
+                }
+            }
+            starts[count] = pos;
+        }
+        pos = next;
+        count++;
+    }
+    while (count >= least) {
+        end = rx_go(rx, rep->next, pos, k);
+        if (end >= 0 || rx->overflow || rep->c == 2 || count == least) {
+            break;
+        }
+        count--;
+        pos = starts ? starts[count] : pos - width;
+        *start = count == 0 ? old_start : starts ? starts[count - 1] : pos - width;
+        *stop = count == 0 ? old_stop : pos;
+    }
+    free(starts);
+    if (end < 0 && rep->c != 2) {
+        *start = old_start;
+        *stop = old_stop;
+    }
+    return end;
+}
+
+// The parts that a match cannot go back into once they matched, and the
+// repetitions above. As in the JDK, these parts keep the groups that they set
+// even if what follows them does not match.
+static int rx_match_apart(rx_run *rx, rx_node *node, int at, const rx_cont *k) {
+    int end = at;
+    switch (node->kind) {
+    case RX_LOOK:
+    case RX_NLOOK:
+        if ((rx_go(rx, node->x, at, &rx_stop) >= 0) != (node->kind == RX_LOOK)) {
             return -1;
         }
-        if (end == at) {
-            if (count + 1 < node->a) {
+        break;
+    case RX_BEHIND:
+    case RX_NBEHIND: {
+        rx_cont here = {.kind = RX_K_AT, .start = at};
+        int found = 0;
+        int longest = rx_longest(node->x);
+        int first = longest < 0 || longest > at ? 0 : at - longest;
+        for (int from = at; from >= first && !found && !rx->overflow; from--) {
+            found = rx_go(rx, node->x, from, &here) >= 0;
+        }
+        if (found != (node->kind == RX_BEHIND)) {
+            return -1;
+        }
+        break;
+    }
+    case RX_ATOMIC:
+        end = rx_go(rx, node->x, at, &rx_stop);
+        break;
+    default:
+        if (rx_is_fixed(node->x)) {
+            return rx_repeat_fixed(rx, node, at, k);
+        }
+        // Possessive: only the longest repetition counts.
+        for (int count = 0; node->b < 0 || count < node->b; count++) {
+            int next = rx_go(rx, node->x, end, &rx_stop);
+            if (next < 0 && count < node->a) {
                 return -1;
             }
-            return rx_match(rx, node->next, at);
-        }
-        return rx_match_rep(rx, node, end, count + 1);
-    }
-    // Greedy, including possessive: take as many as possible, then back off.
-    int ends[512];
-    int nend = 0;
-    int pos = at;
-    ends[nend++] = pos;
-    while (nend - 1 < max && nend < 511) {
-        int end = 0;
-        if (!rx_match_one(rx, node->x, pos, &end)) {
-            break;
-        }
-        if (end == pos) {
-            if (nend - 1 < max) {
-                ends[nend++] = pos;
+            if (next <= end) {
+                break;
             }
+            end = next;
+        }
+        break;
+    }
+    return end < 0 || rx->overflow ? -1 : rx_go(rx, node->next, end, k);
+}
+
+// A repetition that the match can go back into, after `count` of them.
+static int rx_loop(rx_run *rx, rx_node *rep, int at, int count, const rx_cont *k) {
+    rx_cont again = {.kind = RX_K_LOOP, .node = rep, .start = at, .count = count + 1, .up = k};
+    if (count < rep->a) {
+        return rx_go(rx, rep->x, at, &again);
+    }
+    int is_last = rep->b >= 0 && count >= rep->b;
+    if (rep->c == 0) {
+        int end = rx_go(rx, rep->next, at, k);
+        return end >= 0 || is_last || rx->overflow ? end : rx_go(rx, rep->x, at, &again);
+    }
+    // Where one more repetition failed before, it fails again. Trying it each
+    // time takes exponential time for a pattern such as `(a+)+b`.
+    int has_failed = rep->failed && (rep->failed[at >> 3] >> (at & 7) & 1);
+    if (!is_last && !has_failed) {
+        int end = rx_go(rx, rep->x, at, &again);
+        if (end >= 0 || rx->overflow) {
+            return end;
+        }
+        if (rep->remembers) {
+            if (!rep->failed) {
+                rep->failed = calloc((size_t)(rx->n >> 3) + 1, 1);
+            }
+            if (rep->failed) {
+                rep->failed[at >> 3] |= (uint8_t)(1 << (at & 7));
+            }
+        }
+    }
+    return rx_go(rx, rep->next, at, k);
+}
+
+// Matches the node and those after it, and then `k`. Returns where the match
+// ends, or -1. Groups are then as before, except those that a part above
+// keeps.
+static int rx_go(rx_run *rx, rx_node *node, int at, const rx_cont *k) {
+    if ((char *)__builtin_frame_address(0) < rx->stack_limit) {
+        rx->overflow = 1;
+    }
+    if (rx->overflow) {
+        return -1;
+    }
+    for (;;) {
+        while (!node) {
+            switch (k->kind) {
+            case RX_K_STOP:
+                return at;
+            case RX_K_END:
+                return at == rx->n ? at : -1;
+            case RX_K_AT:
+                return at == k->start ? at : -1;
+            case RX_K_NEXT:
+                node = k->node;
+                k = k->up;
+                break;
+            case RX_K_GROUP: {
+                int group = k->node->a;
+                int start = rx->groups.gs[group];
+                int end = rx->groups.ge[group];
+                rx->groups.gs[group] = k->start;
+                rx->groups.ge[group] = at;
+                int found = rx_go(rx, k->node->next, at, k->up);
+                if (found < 0) {
+                    rx->groups.gs[group] = start;
+                    rx->groups.ge[group] = end;
+                }
+                return found;
+            }
+            case RX_K_LOOP:
+                if (at != k->start) {
+                    return rx_loop(rx, k->node, at, k->count, k->up);
+                }
+                // An empty repetition is the last one.
+                node = k->node->next;
+                k = k->up;
+                break;
+            }
+        }
+        switch (node->kind) {
+        case RX_GROUP: {
+            if (node->a > 0 && node->a < RX_NGROUP) {
+                rx_cont end = {.kind = RX_K_GROUP, .node = node, .start = at, .up = k};
+                return rx_go(rx, node->x, at, &end);
+            }
+            if (node->next) {
+                rx_cont next = {.kind = RX_K_NEXT, .node = node->next, .up = k};
+                return rx_go(rx, node->x, at, &next);
+            }
+            node = node->x;
             break;
         }
-        pos = end;
-        ends[nend++] = pos;
-    }
-    int taken = nend - 1;
-    if (node->c == 2) {
-        if (taken < node->a) {
+        case RX_ALT: {
+            rx_cont next = {.kind = RX_K_NEXT, .node = node->next, .up = k};
+            for (rx_node *branch = node; branch; branch = branch->kind == RX_ALT ? branch->y : NULL) {
+                int end = rx_go(rx, branch->kind == RX_ALT ? branch->x : branch, at, node->next ? &next : k);
+                if (end >= 0 || rx->overflow) {
+                    return end;
+                }
+            }
             return -1;
         }
-        return rx_match(rx, node->next, ends[taken]);
-    }
-    for (int k = taken; k >= node->a; k--) {
-        int rest = rx_match(rx, node->next, ends[k]);
-        if (rest >= 0) {
-            return rest;
+        case RX_REP:
+            // With `?`, the groups inside are as before when it is given up.
+            if (node->c != 2 && (!rx_is_fixed(node->x) || (node->b == 1 && rx_captures(node->x)))) {
+                return rx_loop(rx, node, at, 0, k);
+            }
+            // fallthrough
+        case RX_LOOK: case RX_NLOOK: case RX_BEHIND: case RX_NBEHIND: case RX_ATOMIC:
+            return rx_match_apart(rx, node, at, k);
+        case RX_LINEEND:
+            if (at + 1 < rx->n && rx->in[at] == '\r' && rx->in[at + 1] == '\n') {
+                int end = rx_go(rx, node->next, at + 2, k);
+                if (end >= 0 || rx->overflow) {
+                    return end;
+                }
+                node = node->next;
+                at++;
+                break;
+            }
+            // fallthrough
+        default:
+            if (!rx_match_one(rx, node, at, &at)) {
+                return -1;
+            }
+            node = node->next;
+            break;
         }
     }
-    return -1;
+}
+
+// Whether a repetition can remember where it failed: what follows it has to be
+// the same each time, and must not depend on anything but the position.
+static int rx_depends_on_position(rx_node *node) {
+    for (; node; node = node->next) {
+        if (node->kind == RX_BACK || node->kind == RX_G || node->kind == RX_BEHIND || node->kind == RX_NBEHIND
+            || !rx_depends_on_position(node->x) || !rx_depends_on_position(node->y)) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+static void rx_let_remember(rx_node *node) {
+    for (; node; node = node->next) {
+        if (node->kind == RX_REP) {
+            node->remembers = node->b < 0 && node->c == 1;
+        } else {
+            rx_let_remember(node->x);
+            rx_let_remember(node->y);
+        }
+    }
+}
+
+// Whether a part of the pattern other than `.` can match a surrogate pair. Only
+// then does the JDK not look for a match between the two units of one.
+static int rx_knows_pairs(rx_node *node) {
+    for (; node; node = node->next) {
+        int found = node->kind == RX_PROP || (node->kind == RX_LIT && node->a > 0xFFFF)
+            || ((node->kind == RX_LIT || node->kind == RX_CLASS) && node->fold && node->unicode)
+            || (node->kind == RX_CLASS && (node->a || node->b || node->properties));
+        for (int i = 0; node->kind == RX_CLASS && i < node->nrange; i++) {
+            found |= node->lo[i] > 0xFFFF || node->hi[i] > 0xFFFF;
+        }
+        if (found || rx_knows_pairs(node->x) || rx_knows_pairs(node->y)) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static void rx_prepare(rx_run *run, rx_node *root, const uint16_t *in, int n) {
+    memset(run, 0, sizeof(*run));
+    run->in = in;
+    run->n = n;
+    run->stack_limit = native_stack_limit();
+    run->knows_pairs = rx_knows_pairs(root);
+    if (rx_depends_on_position(root)) {
+        rx_let_remember(root);
+    }
+}
+
+static int rx_match_at(rx_run *run, rx_node *root, int at, const rx_cont *k) {
+    int end = rx_go(run, root, at, k);
+    if (run->overflow) {
+        spacebound_throw_builtin("java/lang/StackOverflowError", NULL);
+        return -1;
+    }
+    run->groups.gs[0] = end < 0 ? -1 : at;
+    run->groups.ge[0] = end;
+    return end;
+}
+
+// Matches at one position. `k` says where the match has to end.
+static int rx_match(rx_run *run, rx_node *root, int at, const rx_cont *k) {
+    memset(&run->groups, -1, sizeof(run->groups));
+    return rx_match_at(run, root, at, k);
+}
+
+static int rx_find(rx_run *run, rx_node *root, int from, int *hit, int *end) {
+    run->anchor = from;
+    memset(&run->groups, -1, sizeof(run->groups));
+    for (int at = from; at <= run->n && !run->overflow; at++) {
+        int matched = rx_match_at(run, root, at, &rx_stop);
+        if (matched >= 0) {
+            *hit = at;
+            *end = matched;
+            return 1;
+        }
+        int width = 1;
+        if (run->knows_pairs && at < run->n) {
+            rx_point_at(run, at, &width);
+        }
+        at += width - 1;
+    }
+    return 0;
 }
 
 static void throw_pattern_syntax(const char *desc, int index, string_t *pattern, int unmatched) {
@@ -20930,14 +21246,7 @@ static void *string_split(void *sv, void *regex, int flags, int limit) {
             return NULL;
         }
         rx_run run;
-        memset(&run, 0, sizeof(run));
-        run.in = su;
-        run.n = sn;
-        run.fold = ps.fold;
-        for (int g = 0; g < RX_NGROUP; g++) {
-            run.gs[g] = -1;
-            run.ge[g] = -1;
-        }
+        rx_prepare(&run, root, su, sn);
         int last = 0;
         int first = -1;
         int match_count = 0;
@@ -20953,17 +21262,7 @@ static void *string_split(void *sv, void *regex, int flags, int limit) {
             }
             int hit = -1;
             int end = -1;
-            run.anchor = next;
-            for (int at = next; at <= sn; at++) {
-                run.steps = 0;
-                int matched = rx_match(&run, root, at);
-                if (matched >= 0) {
-                    hit = at;
-                    end = matched;
-                    break;
-                }
-            }
-            if (hit < 0) {
+            if (!rx_find(&run, root, next, &hit, &end)) {
                 break;
             }
             found_any = 1;
@@ -26448,195 +26747,6 @@ static int rx_compile(void *regex, rx_parse *ps, rx_node **root, uint16_t **unit
     return rx_compile_flags(regex, 0, ps, root, units_out, n_out);
 }
 
-static void rx_prepare(rx_run *run, const uint16_t *in, int n, int fold) {
-    memset(run, 0, sizeof(*run));
-    run->in = in;
-    run->n = n;
-    run->fold = fold;
-    for (int g = 0; g < RX_NGROUP; g++) {
-        run->gs[g] = -1;
-        run->ge[g] = -1;
-    }
-}
-
-static int rx_find(rx_run *run, rx_node *root, int from, int *hit, int *end) {
-    run->anchor = from;
-    for (int at = from; at <= run->n; at++) {
-        run->steps = 0;
-        for (int g = 0; g < RX_NGROUP; g++) {
-            run->gs[g] = -1;
-            run->ge[g] = -1;
-        }
-        int matched = rx_match(run, root, at);
-        if (matched >= 0) {
-            *hit = at;
-            *end = matched;
-            run->gs[0] = at;
-            run->ge[0] = matched;
-            return 1;
-        }
-    }
-    return 0;
-}
-
-static int rx_match_cont(rx_run *rx, rx_node *node, int at, rx_node *cont);
-
-static int rx_chain_cont(rx_node *next, rx_node *cont, rx_node **after) {
-    if (next) {
-        *after = cont;
-        return 0;
-    }
-    *after = NULL;
-    return 1;
-}
-
-static int rx_match_rep_cont(rx_run *rx, rx_node *node, int at, int count, rx_node *cont) {
-    int max = node->b < 0 ? 100000 : node->b;
-    rx_node *after = NULL;
-    int use_cont = rx_chain_cont(node->next, cont, &after);
-    rx_node *next = use_cont ? cont : node->next;
-    if (node->c == 0) {
-        if (count >= node->a) {
-            int rest = rx_match_cont(rx, next, at, after);
-            if (rest >= 0) {
-                return rest;
-            }
-        }
-        if (count >= max) {
-            return -1;
-        }
-        int end = 0;
-        if (!rx_match_one(rx, node->x, at, &end)) {
-            return -1;
-        }
-        if (end == at) {
-            if (count + 1 < node->a) {
-                return -1;
-            }
-            return rx_match_cont(rx, next, at, after);
-        }
-        return rx_match_rep_cont(rx, node, end, count + 1, cont);
-    }
-    int ends[512];
-    int nend = 0;
-    int pos = at;
-    ends[nend++] = pos;
-    while (nend - 1 < max && nend < 511) {
-        int end = 0;
-        if (!rx_match_one(rx, node->x, pos, &end)) {
-            break;
-        }
-        if (end == pos) {
-            if (nend - 1 < max) {
-                ends[nend++] = pos;
-            }
-            break;
-        }
-        pos = end;
-        ends[nend++] = pos;
-    }
-    int taken = nend - 1;
-    if (node->c == 2) {
-        if (taken < node->a) {
-            return -1;
-        }
-        return rx_match_cont(rx, next, ends[taken], after);
-    }
-    for (int k = taken; k >= node->a; k--) {
-        int rest = rx_match_cont(rx, next, ends[k], after);
-        if (rest >= 0) {
-            return rest;
-        }
-    }
-    return -1;
-}
-
-static int rx_match_cont(rx_run *rx, rx_node *node, int at, rx_node *cont) {
-    if (!node) {
-        return at;
-    }
-    if (node->kind == RX_ALT) {
-        rx_node *after = NULL;
-        int use_cont = rx_chain_cont(node->next, cont, &after);
-        rx_node *next = use_cont ? cont : node->next;
-        rx_node *branch = node;
-        while (branch) {
-            rx_node *body = branch->kind == RX_ALT ? branch->x : branch;
-            int save_s[RX_NGROUP];
-            int save_e[RX_NGROUP];
-            memcpy(save_s, rx->gs, sizeof(save_s));
-            memcpy(save_e, rx->ge, sizeof(save_e));
-            int end_alt = rx_match_cont(rx, body, at, next);
-            if (end_alt >= 0) {
-                int rest = after ? rx_match_cont(rx, after, end_alt, NULL) : end_alt;
-                if (rest >= 0) {
-                    return rest;
-                }
-            }
-            memcpy(rx->gs, save_s, sizeof(save_s));
-            memcpy(rx->ge, save_e, sizeof(save_e));
-            branch = branch->kind == RX_ALT ? branch->y : NULL;
-        }
-        return -1;
-    }
-    if (node->kind == RX_REP) {
-        return rx_match_rep_cont(rx, node, at, 0, cont);
-    }
-    if (node->kind == RX_CAPEND) {
-        // The group body is matched with the following pattern as its
-        // continuation, so a backreference in that continuation must see the
-        // capture end here, before the continuation runs.
-        int capturing = node->a > 0 && node->a < RX_NGROUP;
-        int save_e = capturing ? rx->ge[node->a] : -1;
-        if (capturing) {
-            rx->ge[node->a] = at;
-        }
-        int rest = rx_match_cont(rx, node->x, at, cont);
-        if (rest < 0 && capturing) {
-            rx->ge[node->a] = save_e;
-        }
-        return rest;
-    }
-    if (node->kind == RX_GROUP) {
-        rx_node *after = NULL;
-        int use_cont = rx_chain_cont(node->next, cont, &after);
-        rx_node *next = use_cont ? cont : node->next;
-        int capturing = node->a > 0 && node->a < RX_NGROUP;
-        int save_s = capturing ? rx->gs[node->a] : -1;
-        int save_e = capturing ? rx->ge[node->a] : -1;
-        if (capturing) {
-            rx->gs[node->a] = at;
-        }
-        rx_node cap;
-        rx_node *body_cont = next;
-        if (capturing) {
-            memset(&cap, 0, sizeof(cap));
-            cap.kind = RX_CAPEND;
-            cap.a = node->a;
-            cap.x = next;
-            body_cont = &cap;
-        }
-        int end_inner = rx_match_cont(rx, node->x, at, body_cont);
-        if (end_inner < 0) {
-            if (capturing) {
-                rx->gs[node->a] = save_s;
-                rx->ge[node->a] = save_e;
-            }
-            return -1;
-        }
-        return after ? rx_match_cont(rx, after, end_inner, NULL) : end_inner;
-    }
-    int end = 0;
-    if (!rx_match_one(rx, node, at, &end)) {
-        return -1;
-    }
-    rx_node *after = NULL;
-    int use_cont = rx_chain_cont(node->next, cont, &after);
-    rx_node *next = use_cont ? cont : node->next;
-    int rest = rx_match_cont(rx, next, end, after);
-    return rest;
-}
-
 int spacebound_string_matches(void *sv, void *regex) {
     if (!sv) {
         spacebound_throw_builtin("java/lang/NullPointerException", NULL);
@@ -26652,13 +26762,9 @@ int spacebound_string_matches(void *sv, void *regex) {
     string_t *s = sv;
     int sn = 0;
     uint16_t *su = utf16_units(s->data, s->len, &sn);
-    rx_node eol;
-    memset(&eol, 0, sizeof(eol));
-    eol.kind = RX_EOL;
-    eol.a = 1;
     rx_run run;
-    rx_prepare(&run, su, sn, ps.fold);
-    int end = rx_match_cont(&run, root, 0, &eol);
+    rx_prepare(&run, root, su, sn);
+    int end = rx_match(&run, root, 0, &rx_end);
     rx_free(root);
     free(su);
     free(ru);
@@ -26816,22 +26922,13 @@ static int matcher_search(spacebound_matcher_t *m, int from, match_mode_t mode) 
     int sn = 0;
     uint16_t *su = utf16_units(s->data, s->len, &sn);
     rx_run run;
-    rx_prepare(&run, su, sn, ps.fold);
+    rx_prepare(&run, root, su, sn);
     int hit = 0;
     int end = 0;
     int found = 0;
     if (mode != MATCH_FIND) {
-        rx_node eol;
-        memset(&eol, 0, sizeof(eol));
-        eol.kind = RX_EOL;
-        eol.a = 1;
-        int matched = mode == MATCH_ALL ? rx_match_cont(&run, root, 0, &eol) : rx_match(&run, root, 0);
-        if (mode == MATCH_ALL ? matched == sn : matched >= 0) {
-            end = matched;
-            found = 1;
-            run.gs[0] = 0;
-            run.ge[0] = end;
-        }
+        end = rx_match(&run, root, 0, mode == MATCH_ALL ? &rx_end : &rx_stop);
+        found = end >= 0;
     } else if (from <= sn && rx_find(&run, root, from, &hit, &end)) {
         found = 1;
     }
@@ -26845,8 +26942,8 @@ static int matcher_search(spacebound_matcher_t *m, int from, match_mode_t mode) 
     m->first = hit;
     m->last = end;
     m->from = end == hit ? end + 1 : end;
-    memcpy(m->group_start, run.gs, sizeof(m->group_start));
-    memcpy(m->group_end, run.ge, sizeof(m->group_end));
+    memcpy(m->group_start, run.groups.gs, sizeof(m->group_start));
+    memcpy(m->group_end, run.groups.ge, sizeof(m->group_end));
     return 1;
 }
 
@@ -27111,8 +27208,8 @@ static int expand_replacement(rx_run *run, const rx_parse *ps, const uint16_t *r
                 }
                 if (group) {
                     cursor++;
-                    if (group < RX_NGROUP && run->gs[group] >= 0 && run->ge[group] >= 0) {
-                        units_append(buf, len, cap, run->in + run->gs[group], run->ge[group] - run->gs[group]);
+                    if (group < RX_NGROUP && run->groups.gs[group] >= 0 && run->groups.ge[group] >= 0) {
+                        units_append(buf, len, cap, run->in + run->groups.gs[group], run->groups.ge[group] - run->groups.gs[group]);
                     }
                     continue;
                 }
@@ -27144,8 +27241,8 @@ static int expand_replacement(rx_run *run, const rx_parse *ps, const uint16_t *r
                 spacebound_throw_builtin("java/lang/IndexOutOfBoundsException", msg);
                 return 0;
             }
-            if (ref < RX_NGROUP && run->gs[ref] >= 0 && run->ge[ref] >= 0) {
-                units_append(buf, len, cap, run->in + run->gs[ref], run->ge[ref] - run->gs[ref]);
+            if (ref < RX_NGROUP && run->groups.gs[ref] >= 0 && run->groups.ge[ref] >= 0) {
+                units_append(buf, len, cap, run->in + run->groups.gs[ref], run->groups.ge[ref] - run->groups.gs[ref]);
             }
         } else {
             uint16_t ch = (uint16_t)next;
@@ -27187,7 +27284,7 @@ static void *string_replace_regex(void *sv, void *regex, int flags, void *replac
     uint16_t *su = utf16_units(s->data, s->len, &sn);
     uint16_t *repl = utf16_units(repl_s->data, repl_s->len, &repl_n);
     rx_run run;
-    rx_prepare(&run, su, sn, ps.fold);
+    rx_prepare(&run, root, su, sn);
     int last = 0;
     int first = -1;
     int append = 0;
@@ -27301,9 +27398,9 @@ void *spacebound_matcher_append_replacement(void *matcher, void *builder, void *
     uint16_t *su = utf16_units(s->data, s->len, &sn);
     uint16_t *repl = utf16_units(repl_s->data, repl_s->len, &repl_n);
     rx_run run;
-    rx_prepare(&run, su, sn, ps.fold);
-    memcpy(run.gs, m->group_start, sizeof(run.gs));
-    memcpy(run.ge, m->group_end, sizeof(run.ge));
+    rx_prepare(&run, root, su, sn);
+    memcpy(run.groups.gs, m->group_start, sizeof(run.groups.gs));
+    memcpy(run.groups.ge, m->group_end, sizeof(run.groups.ge));
     uint16_t *out = NULL;
     int out_n = 0;
     int out_cap = 0;
@@ -27808,14 +27905,7 @@ void *spacebound_string_split_delims(void *sv, void *regex, int limit) {
             return NULL;
         }
         rx_run run;
-        memset(&run, 0, sizeof(run));
-        run.in = su;
-        run.n = sn;
-        run.fold = ps.fold;
-        for (int g = 0; g < RX_NGROUP; g++) {
-            run.gs[g] = -1;
-            run.ge[g] = -1;
-        }
+        rx_prepare(&run, root, su, sn);
         int search = 0;
         int first = -1;
         int last = 0;
@@ -27830,17 +27920,7 @@ void *spacebound_string_split_delims(void *sv, void *regex, int limit) {
             }
             int hit = -1;
             int end = -1;
-            run.anchor = next;
-            for (int at = next; at <= sn; at++) {
-                run.steps = 0;
-                int matched = rx_match(&run, root, at);
-                if (matched >= 0) {
-                    hit = at;
-                    end = matched;
-                    break;
-                }
-            }
-            if (hit < 0) {
+            if (!rx_find(&run, root, next, &hit, &end)) {
                 break;
             }
             found_any = 1;

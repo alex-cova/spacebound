@@ -638,6 +638,7 @@ let onDemandJDKClasses: Set<String> = [
     "java/time/chrono/ThaiBuddhistDate",
     "java/time/chrono/ThaiBuddhistDate$1",
     "java/time/chrono/ThaiBuddhistEra",
+    "java/time/format/DateTimeParseException",
     "java/time/temporal/ChronoField",
     "java/time/temporal/ChronoUnit",
     "java/time/temporal/IsoFields",
