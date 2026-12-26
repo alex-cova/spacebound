@@ -19,6 +19,8 @@ public struct ReachabilityResult: Sendable {
     /// Loaded classes that are actively used (instantiated or touched
     /// statically) and therefore need their `<clinit>` run.
     public var initializedClasses: Set<String> = []
+    /// Classes that the program can have objects of.
+    public var classesWithObjects: Set<String> = []
     public var externalClasses: Set<String> = []
     public var dynamicSites: Set<DynamicSite> = []
     /// Invokes omitted from this closure. Codegen throws if one is taken.
@@ -132,24 +134,16 @@ public func computeReachability(
     }
     var queue: [MethodRef] = []
     // Override matching in both directions without quadratic scans:
-    // `children` maps a loaded class/interface to its direct reachable
-    // children; `sitesByRoot` maps a receiver root to its call sites.
+    // `objectsByRoot` maps a class or interface to the classes of the objects
+    // that a variable of its type can hold; `sitesByRoot` maps a receiver root
+    // to its call sites.
     // What is found depends on the order of the search in places. These keep
     // the order of discovery, because a `Set` has another one in every run,
     // and a rebuild would then compile other methods than the build before.
-    var children: [String: [String]] = [:]
+    var objectsByRoot: [String: [String]] = [:]
     var sitesByRoot: [String: [VirtualSite]] = [:]
     var knownSites = Set<VirtualSite>()
     var classOrder: [String] = []
-
-    /// The sites that `enqueue` compared with a class: the first `counts` of
-    /// each of `roots`, when `loadedClasses` were loaded.
-    struct MatchedSites {
-        var loadedClasses: Int
-        var roots: [String]
-        var counts: [Int]
-    }
-    var matchedSites: [String: MatchedSites] = [:]
 
     /// Whether the program asks for packages, whose annotations are on a
     /// class named `package-info`.
@@ -260,6 +254,8 @@ public func computeReachability(
             if result.classes.insert(name).inserted {
                 classOrder.append(name)
                 if usesPackages { notePackage(of: name) }
+                // The loaders of the runtime have the methods of this class.
+                if name == "java/lang/ClassLoader" { noteObjects(of: name, evenIfAbstract: true) }
                 if readsAnnotations { annotated.append(name) }
                 if readsMemberClasses { noteMemberClasses(of: name) }
                 if loadsServices { keepProviders(of: name) }
@@ -269,11 +265,9 @@ public func computeReachability(
                 // makes that lookup fail even though Map declares clear.
                 if let superName = hierarchy.superclassName(of: name) {
                     if superName == printStreamClass { notePrintStreams() }
-                    children[superName, default: []].append(name)
                     noteClass(superName)
                 }
                 for interface in hierarchy.directInterfaces(of: name) {
-                    children[interface, default: []].append(name)
                     noteClass(interface)
                 }
                 if let cf = hierarchy.classes[name],
@@ -292,9 +286,30 @@ public func computeReachability(
                     }
                 }
                 if !expressions.methods.isEmpty { keepExpressionMethods(of: name) }
+                if !externalOwnerSites { noteObjects(of: name) }
             }
         } else {
             result.externalClasses.insert(name)
+        }
+    }
+
+    /// The program can have objects of this class, so a virtual call can reach
+    /// the methods they have. A class without objects answers no call, however
+    /// often the program names it. The users of a library can make objects of
+    /// any of its classes, so there every class counts.
+    func noteObjects(of name: String, evenIfAbstract: Bool = false) {
+        noteClass(name)
+        guard let file = hierarchy.classes[name], evenIfAbstract || file.accessFlags & 0x0400 == 0 || !externalOwnerSites,
+            result.classesWithObjects.insert(name).inserted
+        else { return }
+        // The walk stops at a superclass that is not loaded, such as
+        // `java/lang/Record`, but every object is an `Object`.
+        var seen = Set<String>()
+        for root in ancestors(of: name, in: hierarchy) + ["java/lang/Object"] where seen.insert(root).inserted {
+            objectsByRoot[root, default: []].append(name)
+            for site in sitesByRoot[root] ?? [] {
+                keepTarget(of: site, in: name)
+            }
         }
     }
 
@@ -333,9 +348,11 @@ public func computeReachability(
         enumTokens = []
     }
 
-    func noteInitialized(_ name: String) {
+    /// `makesObjects` is false when only a static member is used.
+    func noteInitialized(_ name: String, makesObjects: Bool = true) {
         noteClass(name)
         guard hierarchy.isLoaded(name) else { return }
+        if makesObjects { noteObjects(of: name) }
         if !usesThreadPool, ThreadPoolUse.isTask(name, hierarchy: hierarchy) { noteThreadPool() }
         if result.initializedClasses.contains(name) { return }
         result.initializedClasses.insert(name)
@@ -435,44 +452,15 @@ public func computeReachability(
             }
         }
         queue.append(ref)
-        // A newly reachable class may override a recorded virtual site:
-        // walk its ancestors and match their sites against this class.
-        // Every loaded class is an Object descendant, but the ancestor
-        // walk stops at the first unloaded superclass (records under
-        // `java/lang/Record`, enums under `java/lang/Enum`), and the
-        // child walk below cannot cross those gaps either. Match
-        // Object-rooted sites (a receiver typed `Object` really can reach
-        // any loaded override) against every newly reachable class.
-        //
-        // The answers only change when a class is loaded, so until then the
-        // next method of this class has only the sites recorded since.
-        var matched: MatchedSites
-        if let last = matchedSites[ref.className], last.loadedClasses == hierarchy.classes.count {
-            matched = last
-        } else {
-            let roots = ancestors(of: ref.className, in: hierarchy) + ["java/lang/Object"]
-            matched = MatchedSites(
-                loadedClasses: hierarchy.classes.count, roots: roots, counts: Array(repeating: 0, count: roots.count))
-        }
-        for (index, root) in matched.roots.enumerated() {
-            guard let sites = sitesByRoot[root], sites.count > matched.counts[index] else { continue }
-            for site in sites[matched.counts[index]...] {
-                checkSite(
-                    site, in: ref.className, hierarchy: hierarchy,
-                    result: &result, queue: &queue)
-            }
-            matched.counts[index] = sites.count
-        }
-        matchedSites[ref.className] = matched
     }
 
     /// Enqueue the method a metafactory closure calls. Virtual and
     /// interface targets also record a site so overrides are compiled.
     /// Invalid bootstraps are not followed; codegen reports them.
     func followLambda(_ site: LambdaSite) {
-        noteClass(site.interfaceName)
+        noteObjects(of: site.interfaceName, evenIfAbstract: true)
         if site.isConstructor || (site.implIsStatic && staticCallInitializes(site.implOwner)) {
-            noteInitialized(site.implOwner)
+            noteInitialized(site.implOwner, makesObjects: site.isConstructor)
         } else {
             noteClass(site.implOwner)
         }
@@ -500,32 +488,25 @@ public func computeReachability(
         }
     }
 
+    /// Keep the method that a call reaches on an object of this class.
+    func keepTarget(of site: VirtualSite, in className: String) {
+        // A class answers an interface call with whatever its superclass chain
+        // provides, even when the superclass does not implement the interface:
+        // HashMap$KeyIterator gets Iterator.hasNext from HashMap$HashIterator.
+        let kind: InvokeKind =
+            site.isInterface && hierarchy.isInterface(className) ? .interface : .virtual
+        let resolved = hierarchy.method(
+            in: className, name: site.name, descriptor: site.descriptor, kind: kind)
+        if case .found(let definingClass, let method) = resolved, method.code != nil {
+            enqueue(MethodRef(className: definingClass, name: site.name, descriptor: site.descriptor))
+        }
+    }
+
     func recordSite(_ site: VirtualSite) {
         guard knownSites.insert(site).inserted else { return }
         sitesByRoot[site.receiverRoot, default: []].append(site)
-        // A newly recorded site may match an already reachable subclass:
-        // walk the receiver's reachable descendants.
-        var seen = Set<String>([site.receiverRoot])
-        var work = [site.receiverRoot]
-        while let next = work.popLast() {
-            for child in children[next] ?? [] where !seen.contains(child) {
-                seen.insert(child)
-                work.append(child)
-                checkSite(
-                    site, in: child, hierarchy: hierarchy,
-                    result: &result, queue: &queue)
-            }
-        }
-        // Object-rooted sites reach every loaded override, including
-        // classes the child walk above cannot reach through unloaded
-        // middles (`Record`, `Enum`). Match the already-noted classes
-        // directly (snapshot: matching enqueues, which notes more).
-        if site.receiverRoot == "java/lang/Object" {
-            for className in classOrder {
-                checkSite(
-                    site, in: className, hierarchy: hierarchy,
-                    result: &result, queue: &queue)
-            }
+        for name in objectsByRoot[site.receiverRoot] ?? [] {
+            keepTarget(of: site, in: name)
         }
     }
 
@@ -596,7 +577,7 @@ public func computeReachability(
             ensureLoaded(names[next])
             guard let file = hierarchy.classes[names[next]] else { return }
             if file.fields.contains(where: { $0.name == field.name && $0.descriptor == field.descriptor }) {
-                if next > 0 { noteInitialized(names[next]) }
+                if next > 0 { noteInitialized(names[next], makesObjects: false) }
                 return
             }
             next += 1
@@ -764,12 +745,15 @@ public func computeReachability(
                     noteClass(definingClass)
                     noteClass(target.owner)
                     if kind == .static, staticCallInitializes(definingClass) {
-                        noteInitialized(definingClass)
+                        noteInitialized(definingClass, makesObjects: false)
                     }
                     // Abstract bodies have no code to enqueue; the recorded
                     // site still discovers overrides, and the vtable holds
-                    // a trap for the undispatched case.
-                    if targetMethod.code != nil {
+                    // a trap for the undispatched case. A virtual call runs
+                    // this body only if an object has it, which the site
+                    // below finds out.
+                    let isVirtual = kind == .virtual && targetMethod.accessFlags & 0x0002 == 0 && externalOwnerSites
+                    if targetMethod.code != nil, !isVirtual {
                         enqueue(MethodRef(
                             className: definingClass, name: target.name, descriptor: target.descriptor))
                     }
@@ -816,7 +800,7 @@ public func computeReachability(
                 if let field = fieldTarget(
                     classFile: classFile, index: index, source: ref.className)
                 {
-                    noteInitialized(field.owner)
+                    noteInitialized(field.owner, makesObjects: false)
                     noteConstantOwner(of: field)
                 }
             case (.getfield, .constantPool(let index)),
@@ -1315,28 +1299,6 @@ private func runtimeHookEdges(caller: String?, owner: String, name: String, desc
         break
     }
     return edges
-}
-
-/// Match one call site against one candidate class, enqueueing any override.
-private func checkSite(
-    _ site: VirtualSite, in className: String, hierarchy: ClassHierarchy,
-    result: inout ReachabilityResult, queue: inout [MethodRef]
-) {
-    // A class answers an interface call with whatever its superclass chain
-    // provides, even when the superclass does not implement the interface:
-    // HashMap$KeyIterator gets Iterator.hasNext from HashMap$HashIterator.
-    let kind: InvokeKind =
-        site.isInterface && hierarchy.isInterface(className) ? .interface : .virtual
-    let resolved = hierarchy.method(
-        in: className, name: site.name, descriptor: site.descriptor, kind: kind)
-    if case .found(let definingClass, let targetMethod) = resolved, targetMethod.code != nil {
-        let ref = MethodRef(
-            className: definingClass, name: site.name, descriptor: site.descriptor)
-        if !result.methods.contains(ref) {
-            result.methods.insert(ref)
-            queue.append(ref)
-        }
-    }
 }
 
 /// Superclass chain (by name, crossing into unloaded supers like
