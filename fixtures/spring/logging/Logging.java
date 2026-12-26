@@ -15,10 +15,12 @@ public class Logging {
         }
     }
 
+    /** The JDK only keeps a weak reference to a logger, and so to its handlers. */
+    private static final Logger log = Logger.getLogger("shop.cart");
+
     public static void main(String[] args) throws Exception {
         // For the handler that prints to the console, whose own format has the time.
         System.setProperty("java.util.logging.SimpleFormatter.format", "%4$s %2$s: %5$s%6$s%n");
-        Logger log = Logger.getLogger("shop.cart");
         System.out.println(log.getName() + " " + log.getLevel() + " " + log.isLoggable(Level.INFO) + " " + log.isLoggable(Level.FINE));
         System.out.println((log == Logger.getLogger("shop.cart")) + " " + log.getParent().getName().isEmpty()
                 + " " + log.getParent().getHandlers().length + " " + LogManager.getLogManager().getProperty("handlers"));

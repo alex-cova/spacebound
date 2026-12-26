@@ -222,7 +222,9 @@ extension MethodEmitter {
         var address = object
         if !isArray {
             address = fresh("%vha")
-            emit("  \(address) = getelementptr i8, ptr \(object), i64 \(fieldOffset)")
+            // The offset of a static field is its address.
+            emit(places == 0 ? "  \(address) = inttoptr i64 \(fieldOffset) to ptr"
+                : "  \(address) = getelementptr i8, ptr \(object), i64 \(fieldOffset)")
         }
         let result: String
         switch access {

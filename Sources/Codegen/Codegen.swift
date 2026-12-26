@@ -12352,8 +12352,14 @@ extension MethodEmitter {
             let offset = try popLongSlot(depth: &depth)
             let object = try popRefSlot(depth: &depth)
             for _ in 0..<(inSession ? 2 : 1) { _ = try popSlot(depth: &depth) }
+            // For memory outside the heap the object is null, and LLVM takes
+            // an address made from null as proof that no code gets there.
+            let base = fresh("%ub")
+            let sum = fresh("%us")
             let address = fresh("%ua")
-            emit("  \(address) = getelementptr i8, ptr \(object), i64 \(offset)")
+            emit("  \(base) = ptrtoint ptr \(object) to i64")
+            emit("  \(sum) = add i64 \(base), \(offset)")
+            emit("  \(address) = inttoptr i64 \(sum) to ptr")
             return address
         }
         switch operation {
