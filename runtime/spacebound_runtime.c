@@ -803,13 +803,12 @@ static _Thread_local size_t frame_count = 0;
 static _Thread_local size_t frame_capacity = 0;
 
 static const char *native_stack_limit(void);
-// The stack of a thread doesn't move, so its first frame looks the limit up.
+// The stack of a thread doesn't move, so the thread looks the limit up once.
+// On Linux, that reads a file for the main thread.
 static _Thread_local const char *stack_limit = NULL;
 
 static void grow_frames(void) {
-    if (!stack_limit) {
-        stack_limit = native_stack_limit();
-    }
+    (void)native_stack_limit();
     size_t next = frame_capacity == 0 ? 1024 : frame_capacity * 2;
     spacebound_frame_t *grown = realloc(frames, next * sizeof(spacebound_frame_t));
     if (!grown) {
@@ -821,11 +820,14 @@ static void grow_frames(void) {
 }
 
 static const char *native_stack_limit(void) {
-    pthread_t self = pthread_self();
-    char *top = (char *)pthread_get_stackaddr_np(self);
-    size_t size = pthread_get_stacksize_np(self);
-    // Leave a margin so the throw path itself still has stack.
-    return top - (ptrdiff_t)size + 64 * 1024;
+    if (!stack_limit) {
+        pthread_t self = pthread_self();
+        char *top = (char *)pthread_get_stackaddr_np(self);
+        size_t size = pthread_get_stacksize_np(self);
+        // Leave a margin so the throw path itself still has stack.
+        stack_limit = top - (ptrdiff_t)size + 64 * 1024;
+    }
+    return stack_limit;
 }
 
 void spacebound_push_frame(const char *cls, const char *method, const char *file) {
@@ -19207,6 +19209,8 @@ enum {
 typedef struct rx_property {
     uint32_t categories;
     int (*test)(int ch);
+    int (*number_of)(int ch); // the block or the script of a character, for `number`
+    int number;
     int negated;
     struct rx_property *next;
 } rx_property;
@@ -19769,6 +19773,83 @@ static int rx_noncharacter(int ch) { return (ch & 0xFFFE) == 0xFFFE || (ch >= 0x
 
 typedef struct {
     const char *name;
+    int number;
+} rx_named_number;
+
+#include "sb_jdk21_blocks.h"
+
+#define RX_COUNT(rows) ((int)(sizeof(rows) / sizeof((rows)[0])))
+
+// The last pair whose first number is not above `ch`, or -1.
+static int rx_pair_before(const uint32_t (*pairs)[2], int count, int ch) {
+    int low = 0;
+    int high = count;
+    while (low < high) {
+        int middle = (low + high) / 2;
+        if (pairs[middle][0] <= (uint32_t)ch) {
+            low = middle + 1;
+        } else {
+            high = middle;
+        }
+    }
+    return low - 1;
+}
+
+static int rx_in_ranges(const uint32_t (*ranges)[2], int count, int ch) {
+    int at = rx_pair_before(ranges, count, ch);
+    return at >= 0 && (uint32_t)ch <= ranges[at][1];
+}
+
+#define RX_RANGE_TEST(name) \
+    static int name##_hit(int ch) { return rx_in_ranges(name, RX_COUNT(name), ch); }
+RX_RANGE_TEST(rx_emoji)
+RX_RANGE_TEST(rx_emoji_presentation)
+RX_RANGE_TEST(rx_emoji_modifier)
+RX_RANGE_TEST(rx_emoji_modifier_base)
+RX_RANGE_TEST(rx_emoji_component)
+RX_RANGE_TEST(rx_extended_pictographic)
+RX_RANGE_TEST(rx_ideographic)
+#undef RX_RANGE_TEST
+
+static int rx_block_of(int ch) {
+    int at = rx_pair_before(rx_blocks, RX_COUNT(rx_blocks), ch);
+    return at >= 0 && (uint32_t)ch <= rx_blocks[at][1] ? at : -2;
+}
+
+static int rx_script_of(int ch) {
+    return (int)rx_scripts[rx_pair_before(rx_scripts, RX_COUNT(rx_scripts), ch)][1];
+}
+
+// The names are in upper case, in the order of `strcmp`.
+static int rx_compare_name(const char *name, const char *upper) {
+    while (*name && toupper((unsigned char)*name) == *upper) {
+        name++;
+        upper++;
+    }
+    return toupper((unsigned char)*name) - (unsigned char)*upper;
+}
+
+static int rx_find_number(const rx_named_number *rows, int count, const char *name, int *found) {
+    int low = 0;
+    int high = count - 1;
+    while (low <= high) {
+        int middle = (low + high) / 2;
+        int order = rx_compare_name(name, rows[middle].name);
+        if (order == 0) {
+            *found = rows[middle].number;
+            return 1;
+        }
+        if (order < 0) {
+            high = middle - 1;
+        } else {
+            low = middle + 1;
+        }
+    }
+    return 0;
+}
+
+typedef struct {
+    const char *name;
     uint32_t categories;
     int (*test)(int ch);
 } rx_property_row;
@@ -19783,8 +19864,17 @@ static const rx_property_row *rx_property_named(const rx_property_row *rows, siz
     return NULL;
 }
 
-// The names of java.util.regex.CharPredicates, without scripts, blocks and
-// emoji.
+static int rx_find_block(const char *name, rx_property *found) {
+    found->number_of = rx_block_of;
+    return rx_find_number(rx_block_names, RX_COUNT(rx_block_names), name, &found->number);
+}
+
+static int rx_find_script(const char *name, rx_property *found) {
+    found->number_of = rx_script_of;
+    return rx_find_number(rx_script_names, RX_COUNT(rx_script_names), name, &found->number);
+}
+
+// The names of java.util.regex.CharPredicates.
 static int rx_find_property(rx_parse *ps, const char *name, rx_property *found) {
     static const rx_property_row general[] = {
         {"Cn", 1u, NULL}, {"Lu", 1u << 1, NULL}, {"Ll", 1u << 2, NULL}, {"Lt", 1u << 3, NULL},
@@ -19831,7 +19921,10 @@ static int rx_find_property(rx_parse *ps, const char *name, rx_property *found) 
         {"NoncharacterCodePoint", 0, rx_noncharacter}, {"Digit", 0, spacebound_character_is_digit},
         {"Alnum", 0, rx_unicode_alnum}, {"Blank", 0, rx_unicode_blank}, {"Graph", 0, rx_unicode_graph},
         {"Print", 0, rx_unicode_print}, {"Word", 0, rx_uword}, {"Join_Control", 0, rx_join_control},
-        {"JoinControl", 0, rx_join_control},
+        {"JoinControl", 0, rx_join_control}, {"Ideographic", 0, rx_ideographic_hit}, {"Emoji", 0, rx_emoji_hit},
+        {"Emoji_Presentation", 0, rx_emoji_presentation_hit}, {"Emoji_Modifier", 0, rx_emoji_modifier_hit},
+        {"Emoji_Modifier_Base", 0, rx_emoji_modifier_base_hit}, {"Emoji_Component", 0, rx_emoji_component_hit},
+        {"Extended_Pictographic", 0, rx_extended_pictographic_hit},
     };
 #define RX_ROWS(rows) rows, sizeof(rows) / sizeof(rows[0])
     const rx_property_row *row = NULL;
@@ -19841,11 +19934,22 @@ static int rx_find_property(rx_parse *ps, const char *name, rx_property *found) 
         if ((key == 2 && strncasecmp(name, "gc", key) == 0)
             || (key == 16 && strncasecmp(name, "general_category", key) == 0)) {
             row = rx_property_named(RX_ROWS(general), value + 1, 0);
+        } else if ((key == 2 && strncasecmp(name, "sc", key) == 0)
+            || (key == 6 && strncasecmp(name, "script", key) == 0)) {
+            return rx_find_script(value + 1, found);
+        } else if ((key == 3 && strncasecmp(name, "blk", key) == 0)
+            || (key == 5 && strncasecmp(name, "block", key) == 0)) {
+            return rx_find_block(value + 1, found);
         }
+    } else if (strncmp(name, "In", 2) == 0) {
+        return rx_find_block(name + 2, found);
     } else if (strncmp(name, "Is", 2) == 0) {
         row = rx_property_named(RX_ROWS(binary), name + 2, 1);
         if (!row) {
             row = rx_property_named(RX_ROWS(general), name + 2, 0);
+        }
+        if (!row) {
+            return rx_find_script(name + 2, found);
         }
     } else {
         row = ps->uchar ? rx_property_named(RX_ROWS(posix), name, 1) : NULL;
@@ -19905,8 +20009,17 @@ static int rx_parse_property(rx_parse *ps, rx_node *node, int negated) {
     property->next = node->properties;
     node->properties = property;
     if (!rx_find_property(ps, name, property)) {
-        char msg[96];
-        snprintf(msg, sizeof(msg), "Unknown character property name {%s}", name);
+        char msg[160];
+        char *value = strchr(name, '=');
+        if (value) {
+            *value = 0;
+            for (char *c = name; *c; c++) {
+                *c = (char)tolower((unsigned char)*c);
+            }
+            snprintf(msg, sizeof(msg), "Unknown Unicode property {name=<%s>, value=<%s>}", name, value + 1);
+        } else {
+            snprintf(msg, sizeof(msg), "Unknown character property name {%s}", name);
+        }
         rx_fail(ps, msg, ps->i - 1);
         return 0;
     }
@@ -19915,7 +20028,8 @@ static int rx_parse_property(rx_parse *ps, rx_node *node, int negated) {
 
 static int rx_has_property(const rx_node *node, int ch) {
     for (const rx_property *p = node->properties; p; p = p->next) {
-        int hit = p->test ? p->test(ch) != 0 : (int)(p->categories >> spacebound_character_get_type(ch) & 1);
+        int hit = p->number_of ? p->number_of(ch) == p->number
+            : p->test ? p->test(ch) != 0 : (int)(p->categories >> spacebound_character_get_type(ch) & 1);
         if (hit != p->negated) {
             return 1;
         }
