@@ -1,3 +1,4 @@
+import Analysis
 import ClassFile
 import Foundation
 
@@ -8,6 +9,7 @@ public final class LazyClassCatalog: @unchecked Sendable {
     private let reader = JarReader()
     private var cache: [String: ClassFile] = [:]
     private var loadOrder: [String] = []
+    private var manifests: [String: JarManifest?] = [:]
 
     public init(index: ClassIndex, preloaded: [String: ClassFile] = [:]) {
         self.index = index
@@ -43,7 +45,7 @@ public final class LazyClassCatalog: @unchecked Sendable {
             return nil
         }
         let data = try lock.withLock { try reader.read(location) }
-        let parsed = try ClassFile.parse(data, source: location.displayName)
+        let parsed = withoutDeadBranches(try ClassFile.parse(data, source: location.displayName))
         if parsed.minorVersion == 65535 || !acceptedMajorVersions.contains(parsed.majorVersion) {
             throw ClassFileError(
                 source: location.displayName, offset: 6,
@@ -56,6 +58,22 @@ public final class LazyClassCatalog: @unchecked Sendable {
             }
         }
         return lock.withLock { cache[name] }
+    }
+
+    /// The manifest of the jar that holds a class. Nil for a class that is not
+    /// in the index, and for a jar without one.
+    func manifest(ofClass name: String) throws -> JarManifest? {
+        guard let location = index.locations[name] else { return nil }
+        let directory = location.entryPath.lastIndex(of: "!").map { location.entryPath[...$0] } ?? ""
+        let path = directory + "META-INF/MANIFEST.MF"
+        return try lock.withLock {
+            let key = "\(location.jarPath)!\(path)"
+            if let known = manifests[key] { return known }
+            let data = try? reader.read(
+                ClassLocation(displayName: key, jarPath: location.jarPath, entryPath: String(path)))
+            manifests[key] = .some(data.map { JarManifest($0) })
+            return data.map { JarManifest($0) }
+        }
     }
 
     func resources(

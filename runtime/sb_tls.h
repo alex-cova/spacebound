@@ -46,7 +46,7 @@ static void tls_check_input(tls_failure_t *failure, const unsigned char *bytes, 
 static void *tls_byte_array(const unsigned char *bytes, int length) {
     void *array = spacebound_new_primitive_array('B', length);
     for (int i = 0; i < length; i++) {
-        ((int32_t *)ARRAY_DATA(array))[i] = (signed char)bytes[i];
+        ((int8_t *)ARRAY_DATA(array))[i] = (signed char)bytes[i];
     }
     return array;
 }
@@ -645,11 +645,10 @@ int spacebound_tls_handshake(int64_t address) {
     return tls->failure.kind ? TLS_FAILED : tls_handshake(tls);
 }
 
-// A byte of an array has four bytes.
 int spacebound_tls_read(int64_t address, void *array, int offset, int length) {
     unsigned char bytes[16384];
     int count = tls_read(TLS_OF(address), bytes, length < (int)sizeof(bytes) ? length : (int)sizeof(bytes));
-    int32_t *data = (int32_t *)ARRAY_DATA(array) + offset;
+    int8_t *data = (int8_t *)ARRAY_DATA(array) + offset;
     for (int i = 0; i < count; i++) {
         data[i] = (signed char)bytes[i];
     }
@@ -658,7 +657,7 @@ int spacebound_tls_read(int64_t address, void *array, int offset, int length) {
 
 int spacebound_tls_write(int64_t address, void *array, int offset, int length) {
     unsigned char bytes[16384];
-    const int32_t *data = (int32_t *)ARRAY_DATA(array) + offset;
+    const int8_t *data = (int8_t *)ARRAY_DATA(array) + offset;
     for (int i = 0; i < length; i++) {
         bytes[i] = (unsigned char)data[i];
     }
@@ -669,7 +668,7 @@ int spacebound_tls_available(int64_t address) { return tls_available(TLS_OF(addr
 
 void spacebound_tls_input(int64_t address, void *array, int length) {
     unsigned char bytes[4096];
-    const int32_t *data = (int32_t *)ARRAY_DATA(array);
+    const int8_t *data = (int8_t *)ARRAY_DATA(array);
     tls_t *tls = TLS_OF(address);
     for (int done = 0; done < length;) {
         int part = length - done < (int)sizeof(bytes) ? length - done : (int)sizeof(bytes);
@@ -684,7 +683,7 @@ void spacebound_tls_input(int64_t address, void *array, int length) {
 
 int spacebound_tls_output(int64_t address, void *array) {
     unsigned char bytes[4096];
-    int32_t *data = (int32_t *)ARRAY_DATA(array);
+    int8_t *data = (int8_t *)ARRAY_DATA(array);
     int length = ((array_header_t *)array)->length;
     int done = 0;
     while (done < length) {

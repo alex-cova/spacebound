@@ -16,11 +16,80 @@ func streamFunction(owner: String, name: String, descriptor: String) -> String? 
     case ("java/io/FileOutputStream", "open0", _): return "spacebound_fd_open_write"
     case ("java/io/FileOutputStream", "write", "(IZ)V"): return "spacebound_fd_write_byte"
     case ("java/io/FileOutputStream", "writeBytes", _): return "spacebound_fd_write"
+    case ("java/lang/ThrowableMethods", "traceLength", _): return "spacebound_trace_length"
+    case ("java/lang/ThrowableMethods", "traceText", _): return "spacebound_trace_text"
+    case ("java/lang/ThrowableMethods", "traceLine", _): return "spacebound_trace_line"
+    case ("java/lang/ThrowableMethods", "setTrace", _): return "spacebound_trace_set"
+    case ("java/lang/ClassMethods", "permittedNames", _): return "spacebound_class_permitted"
+    case ("java/lang/ModuleLayerMethods", "module", _): return "spacebound_module_of_layer"
+    case ("java/lang/Packages", "text", _): return "spacebound_package_versions"
+    case ("java/lang/Packages", "member", _): return "spacebound_package_member"
+    case ("java/lang/Packages", "names", _): return "spacebound_package_names"
+    case ("java/lang/ProgramDomains", "executable", _): return "spacebound_program_path"
+    case ("jdk/internal/misc/TerminatingThreadLocalMethods", "atExit", _): return "spacebound_thread_at_exit"
+    case ("jdk/internal/misc/InnocuousThread", "eraseThreadLocals", _): return "spacebound_thread_erase_locals"
+    case ("java/lang/ref/ReferenceMethods", "nextCleared", _): return "spacebound_next_cleared_reference"
+    case ("java/lang/ref/ReferenceMethods", "openPending", _): return "spacebound_open_cleared_references"
+    case ("java/lang/ref/ReferenceMethods", "waitForPending", _): return "spacebound_wait_for_cleared_reference"
+    case ("jdk/internal/misc/VM", "maxDirectMemory", _): return "spacebound_max_direct_memory"
+    case ("java/net/NetworkInterfaceMethods", "describe", _): return "spacebound_net_interfaces"
+    case ("java/lang/RuntimeMethods", "addHook", _): return "spacebound_runtime_add_hook"
+    case ("java/lang/RuntimeMethods", "addSystemHook", _): return "spacebound_runtime_add_system_hook"
+    case ("jdk/internal/misc/Signal", "number", _): return "spacebound_signal_number"
+    case ("jdk/internal/misc/Signal", "install", _): return "spacebound_signal_install"
+    case ("jdk/internal/misc/Signal", "send", _): return "spacebound_signal_send"
+    case ("jdk/internal/misc/Signal", "open", _): return "spacebound_signal_open"
+    case ("jdk/internal/misc/Signal", "await", _): return "spacebound_signal_await"
+    case ("java/lang/RuntimeMethods", "heapSize", _): return "spacebound_heap_size"
+    case ("java/lang/RuntimeMethods", "heapUsed", _): return "spacebound_heap_used"
+    case ("java/lang/ThreadMethods", "setMainGroup", _): return "spacebound_thread_set_main_group"
+    case ("java/lang/ThreadMethods", "nextName", _): return "spacebound_thread_next_name"
+    case ("jdk/internal/io/JdkConsoleImpl", "echo", _): return "spacebound_console_echo"
+    case ("java/lang/ContainedThreads", "atExit", _): return "spacebound_thread_set_exit_action"
+    case ("java/lang/ThreadMethods", "group", _): return "spacebound_thread_group"
+    case ("java/lang/ThreadMethods", "isTerminated", _): return "spacebound_thread_is_terminated"
+    case ("java/lang/ThreadMethods", "threads", _): return "spacebound_thread_list"
+    case ("java/lang/ThreadMethods", "takeTrace", _): return "spacebound_thread_take_trace"
+    case ("java/lang/ProcessHandleImpl", "getCurrentPid0", _): return "spacebound_process_current"
+    case ("java/lang/ProcessHandleImpl", "isAlive0", _): return "spacebound_process_start"
+    case ("java/lang/ProcessHandleImpl", "parent0", _): return "spacebound_process_parent"
+    case ("java/lang/ProcessHandleImpl", "destroy0", _): return "spacebound_process_signal"
+    case ("sun/management/VMManagementImpl", "getVersion0", _): return "spacebound_management_version"
+    case ("sun/management/VMManagementImpl", "getUptime0", _): return "spacebound_management_uptime"
+    case ("sun/management/VMManagementImpl", "getStartupTime", _): return "spacebound_management_start"
+    case ("sun/management/VMManagementImpl", "getProcessId", _): return "spacebound_process_id"
+    case ("sun/management/VMManagementImpl", "getAvailableProcessors", _): return "spacebound_management_processors"
+    case ("sun/management/VMManagementImpl", "getLiveThreadCount", _): return "spacebound_management_live_threads"
+    case ("sun/management/VMManagementImpl", "getDaemonThreadCount", _): return "spacebound_management_daemons"
+    case ("sun/management/VMManagementImpl", "getPeakThreadCount", _): return "spacebound_management_peak_threads"
+    case ("sun/management/VMManagementImpl", "getTotalThreadCount", _): return "spacebound_management_all_threads"
+    case ("sun/management/ThreadImpl", "resetPeakThreadCount0", _): return "spacebound_management_reset_peak"
+    // The times and the memory of single threads are not measured, and nothing is printed.
+    case ("sun/management/VMManagementImpl", "isThreadContentionMonitoringEnabled", _),
+        ("sun/management/VMManagementImpl", "isThreadCpuTimeEnabled", _),
+        ("sun/management/VMManagementImpl", "isThreadAllocatedMemoryEnabled", _),
+        ("sun/management/VMManagementImpl", "getVerboseClass", _), ("sun/management/VMManagementImpl", "getVerboseGC", _):
+        return "spacebound_management_off"
+    case ("sun/management/VMManagementImpl", "getTotalClassCount", _): return "spacebound_management_classes"
+    case ("sun/management/VMManagementImpl", "getUnloadedClassCount", _): return "spacebound_management_unloaded"
+    // A native program gets no options for a JVM.
+    case ("sun/management/VMManagementImpl", "getVmArguments0", _): return "spacebound_management_no_options"
+    case ("sun/management/MemoryImpl", "getMemoryPools0", _): return "spacebound_management_no_pools"
+    case ("sun/management/MemoryImpl", "getMemoryManagers0", _): return "spacebound_management_no_managers"
+    case ("java/io/Console", "ttyStatus", _): return "spacebound_console_status"
+    case ("java/io/Console", "encoding", _): return "spacebound_console_encoding"
+    case ("java/io/RandomAccessFile", "open0", _): return "spacebound_fd_open_random"
+    case ("java/io/RandomAccessFile", "read0", _): return "spacebound_fd_read_byte"
+    case ("java/io/RandomAccessFile", "readBytes0", _): return "spacebound_fd_read"
+    case ("java/io/RandomAccessFile", "write0", _): return "spacebound_fd_write_random_byte"
+    case ("java/io/RandomAccessFile", "writeBytes0", _): return "spacebound_fd_write_random"
+    case ("java/io/RandomAccessFile", "getFilePointer", _): return "spacebound_fd_position"
+    case ("java/io/RandomAccessFile", "seek0", _): return "spacebound_fd_seek"
+    case ("java/io/RandomAccessFile", "length0", _): return "spacebound_fd_length"
+    case ("java/io/RandomAccessFile", "setLength0", _): return "spacebound_fd_set_length"
     case ("java/io/FileDescriptor", "sync0", _): return "spacebound_fd_sync"
     case ("java/io/FileDescriptor", "close0", _): return "spacebound_fd_close"
     case (javaLangAccess, "getBytesNoRepl", _): return "spacebound_access_get_bytes"
-    case (scopedMemoryAccess, "getByte", _): return "spacebound_memory_get_byte"
-    case (scopedMemoryAccess, "putByte", _): return "spacebound_memory_put_byte"
     case (javaLangAccess, "getEnumConstantsShared", _): return "spacebound_access_enum_constants"
     case ("java/lang/Class", "getEnumConstants", _): return "spacebound_enum_constants"
     case (javaLangAccess, "fastUUID", _): return "spacebound_uuid_text"
@@ -28,6 +97,7 @@ func streamFunction(owner: String, name: String, descriptor: String) -> String? 
     case (javaLangAccess, "encodeASCII", _): return "spacebound_encode_ascii"
     case (javaLangAccess, "inflateBytesToChars", _): return "spacebound_inflate_bytes"
     case (scopedMemoryAccess, "copyMemory", _): return "spacebound_memory_copy"
+    case (scopedMemoryAccess, "copySwapMemory", _): return "spacebound_memory_copy_swapped"
     case (scopedMemoryAccess, "vectorizedMismatch", _): return "spacebound_memory_mismatch"
     case (scopedMemoryAccess, "getShortUnaligned", _): return "spacebound_memory_get_short"
     case (scopedMemoryAccess, "getCharUnaligned", _): return "spacebound_memory_get_char"
@@ -37,8 +107,10 @@ func streamFunction(owner: String, name: String, descriptor: String) -> String? 
         return "spacebound_memory_put_short"
     case (scopedMemoryAccess, "putIntUnaligned", _): return "spacebound_memory_put_int"
     case (scopedMemoryAccess, "putLongUnaligned", _): return "spacebound_memory_put_long"
-    case (fileDescriptorAccess, "get", _), (fileDescriptorAccess, "getAppend", _): return "spacebound_fd_access_get"
-    case (fileDescriptorAccess, "set", _), (fileDescriptorAccess, "setAppend", _): return "spacebound_fd_access_set"
+    case (fileDescriptorAccess, "get", _): return "spacebound_fd_access_get"
+    case (fileDescriptorAccess, "set", _): return "spacebound_fd_access_set"
+    case (fileDescriptorAccess, "getAppend", _): return "spacebound_fd_access_get_append"
+    case (fileDescriptorAccess, "setAppend", _): return "spacebound_fd_access_set_append"
     case (fileDescriptorAccess, "close", _): return "spacebound_fd_access_close"
     // Only platform threads exist.
     case ("java/lang/Thread", "isVirtual", _): return "spacebound_thread_is_virtual"
@@ -69,14 +141,15 @@ func byteArrayFunction(owner: String, name: String) -> String? {
 }
 
 let javaLangAccess = "jdk/internal/access/JavaLangAccess"
+let javaLangRefAccess = "jdk/internal/access/JavaLangRefAccess"
 let scopedMemoryAccess = "jdk/internal/misc/ScopedMemoryAccess"
 
 /// These objects are null here: their methods are hooks that take the place
 /// of a call through the object.
 func ignoresReceiver(owner: String) -> Bool {
     [
-        javaLangAccess, scopedMemoryAccess, "jdk/internal/misc/Unsafe",
-        fileDescriptorAccess, "java/lang/ref/Cleaner", "sun/util/logging/PlatformLogger",
+        javaLangAccess, javaLangRefAccess, scopedMemoryAccess, "jdk/internal/misc/Unsafe",
+        fileDescriptorAccess, "sun/util/logging/PlatformLogger",
         javaNioAccess, perfCounter, threadContainer,
     ].contains(owner)
 }
@@ -84,24 +157,34 @@ func ignoresReceiver(owner: String) -> Bool {
 /// Native methods of these classes work on the number in a `FileDescriptor`:
 /// the receiver, or the object in its `fd` field.
 func passesDescriptor(owner: String) -> Bool {
-    ["java/io/FileInputStream", "java/io/FileOutputStream", "java/io/FileDescriptor"].contains(owner)
+    [
+        "java/io/FileInputStream", "java/io/FileOutputStream", "java/io/FileDescriptor", "java/io/RandomAccessFile",
+    ].contains(owner)
 }
 
 /// Static methods with nothing to do in a native image: field IDs for JNI,
 /// support for virtual threads, and cleanup for a file whose stream was dropped without `close`.
 func isStreamNoOp(owner: String, name: String) -> Bool {
+    // They tell the JVM where the native code of a class and its fields are.
+    if ["registerNatives", "initIDs"].contains(name), isPlatformClassName(owner) { return true }
+    // What the native code would tell the class about itself stays as it is.
+    if owner == "java/lang/ProcessHandleImpl" && name == "initNative"
+        || owner == "sun/management/VMManagementImpl" && name == "initOptionalSupportFields"
+    { return true }
     switch (owner, name) {
-    case ("java/io/FileInputStream", "initIDs"), ("java/io/FileOutputStream", "initIDs"),
-        ("java/io/FileDescriptor", "initIDs"),
-        ("java/util/zip/ZipUtils", "loadLibrary"),
+    case ("java/util/zip/ZipUtils", "loadLibrary"),
+        // Keeps an object in a register for the JVM's walk over the stack.
+        ("java/security/AccessController", "ensureMaterializedForStackWalk"),
+        ("java/lang/Thread", "ensureMaterializedForStackWalk"),
+        ("jdk/internal/misc/VM", "initialize"),
         // Calendars that files in the JDK's directory describe.
         ("java/time/chrono/HijrahChronology", "registerCustomChrono"),
         // Only prints, for a property.
-        ("sun/util/locale/provider/LocaleResources", "trace"),
+        ("sun/util/locale/provider/LocaleResources", "trace"), ("java/util/ResourceBundle", "trace"),
         // Asks whether the caller's module names the service.
         (serviceLoader, "checkCaller"),
         ("java/io/FileCleanable", "register"), ("java/io/FileCleanable", "unregister"),
-        ("jdk/internal/misc/Blocker", "end"), (classLoader, "registerNatives"),
+        ("jdk/internal/misc/Blocker", "end"),
         ("java/lang/ThreadLocal", "dumpStackIfVirtualThread"):
         return true
     default: return isFileSystemNoOp(owner: owner, name: name)
@@ -162,6 +245,28 @@ extension MethodEmitter {
 /// `Thread` itself.
 func isThreadLocalsField(owner: String, name: String) -> Bool {
     owner == "java/lang/Thread" && (name == "threadLocals" || name == "inheritableThreadLocals")
+}
+
+/// The map that `ClassValue` keeps in a field of `Class`.
+func isClassValueField(owner: String, name: String) -> Bool {
+    owner == "java/lang/Class" && name == "classValueMap"
+}
+
+extension MethodEmitter {
+    mutating func emitClassValueField(isStore: Bool, depth: inout Int, offset: Int) throws {
+        if isStore {
+            let map = try popRefSlot(depth: &depth)
+            let type = try popReceiverNonNull(depth: &depth, offset: offset)
+            declares.insert("declare void @spacebound_class_set_value_map(ptr, ptr)")
+            emit("  call void @spacebound_class_set_value_map(ptr \(type), ptr \(map))")
+        } else {
+            let type = try popReceiverNonNull(depth: &depth, offset: offset)
+            let map = fresh("%cvm")
+            declares.insert("declare ptr @spacebound_class_value_map(ptr)")
+            emit("  \(map) = call ptr @spacebound_class_value_map(ptr \(type))")
+            pushPtr(map, depth: &depth)
+        }
+    }
 }
 
 extension MethodEmitter {

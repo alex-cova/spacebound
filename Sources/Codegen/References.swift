@@ -34,29 +34,15 @@ extension MethodEmitter {
         depth += 1
     }
 
-    /// Enqueue everything the collector cleared since the last call. The JVM
-    /// does this on its reference handler thread.
+    /// Enqueue everything the collector cleared since the last call, or start
+    /// the thread that does.
     mutating func emitDrainClearedReferences() {
-        let enqueue = mangleMethod(
-            className: referenceOwner, name: "enqueueFromPending", descriptor: "()V")
-        if classFile.thisClass != referenceOwner {
-            declares.insert(llvmDeclare(mangled: enqueue, returns: nil, params: [], isStatic: false))
-        }
-        let loop = fresh("%Drain")
-        let some = fresh("%Clr")
-        let done = fresh("%Drained")
-        let reference = fresh("%cr")
-        let isNull = fresh("%z")
-        emit("  br label \(loop)")
-        emit("\(String(loop.dropFirst())):")
-        emit("  \(reference) = call ptr @spacebound_next_cleared_reference()")
-        emit("  \(isNull) = icmp eq ptr \(reference), null")
-        emit("  br i1 \(isNull), label \(done), label \(some)")
-        emit("\(String(some.dropFirst())):")
-        emit("  call void @\(enqueue)(ptr \(reference))")
+        let handler = referenceHandler(for: method.name)
+        let mangled = mangleMethod(className: handler.className, name: handler.name, descriptor: handler.descriptor)
+        let waits = handler.descriptor.hasSuffix("V")
+        declares.insert(llvmDeclare(mangled: mangled, returns: waits ? nil : .int, params: [], isStatic: true))
+        emit(waits ? "  call void @\(mangled)()" : "  \(fresh("%Drained")) = call i32 @\(mangled)()")
         emitPendingCheck(at: 0)
-        emit("  br label \(loop)")
-        emit("\(String(done.dropFirst())):")
     }
 
     /// True for the store to `$assertionsDisabled`, which is always true here.

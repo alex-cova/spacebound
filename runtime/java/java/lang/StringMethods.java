@@ -1,5 +1,6 @@
 package java.lang;
 
+import java.util.Comparator;
 import java.util.Objects;
 import java.util.Spliterator;
 import java.util.Spliterators;
@@ -11,6 +12,8 @@ import java.util.stream.StreamSupport;
 
 /** Methods of <code>String</code> that the runtime does not have. See the README of these sources. */
 final class StringMethods {
+    static final Comparator<String> CASE_INSENSITIVE_ORDER = new CaseInsensitiveComparator();
+
     static String join(CharSequence delimiter, Iterable<? extends CharSequence> elements) {
         Objects.requireNonNull(elements);
         StringJoiner text = new StringJoiner(delimiter);
@@ -54,6 +57,16 @@ final class StringMethods {
         }
         for (int i = begin; i < end; i++) {
             bytes[at++] = (byte) text.charAt(i);
+        }
+    }
+
+    private static final class CaseInsensitiveComparator implements Comparator<String>, java.io.Serializable {
+        @java.io.Serial
+        private static final long serialVersionUID = 8575799808933029326L;
+
+        @Override
+        public int compare(String first, String second) {
+            return first.compareToIgnoreCase(second);
         }
     }
 

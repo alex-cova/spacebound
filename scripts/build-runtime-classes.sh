@@ -1,13 +1,17 @@
 #!/bin/bash
-# Compiles runtime/java to runtime/classes. Run it with JDK 21 after a change
+# Compiles runtime/java, for java.base, and runtime/java.management to runtime/classes. Run it with JDK 21 after a change
 # to those sources. With --check, it only tells whether the classes are current.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 OUT=$(mktemp -d)
 trap 'rm -rf "$OUT"' EXIT
-find runtime/java -name '*.java' -print0 | sort -z | xargs -0 javac -g:source,lines -nowarn -Xlint:-options \
-    --patch-module java.base=runtime/java -d "$OUT"
+compile() {
+    find "$2" -name '*.java' -print0 | sort -z | xargs -0 javac -g:source,lines -nowarn -Xlint:-options \
+        --patch-module "$1=$2" -d "$OUT"
+}
+compile java.base runtime/java
+compile java.management runtime/java.management
 
 if [ "${1:-}" = "--check" ]; then
     diff -r "$OUT" runtime/classes || {

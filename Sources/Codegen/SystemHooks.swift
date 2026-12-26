@@ -8,7 +8,6 @@ func systemFunction(owner: String, name: String, descriptor: String) -> String? 
     case ("java/lang/System", "clearProperty", _): return "spacebound_system_clear_property"
     case ("java/lang/Runtime", "exit", _): return "spacebound_runtime_exit"
     case ("java/lang/Runtime", "halt", _): return "spacebound_runtime_halt"
-    case ("java/lang/Runtime", "addShutdownHook", _): return "spacebound_runtime_add_hook"
     case ("java/lang/Runtime", "removeShutdownHook", _): return "spacebound_runtime_remove_hook"
     case ("java/lang/Byte", "decode", _): return "spacebound_byte_decode"
     case ("java/lang/Short", "decode", _): return "spacebound_short_decode"

@@ -116,7 +116,7 @@ void *spacebound_class_get_type_parameters(void *token);
 
 // Closed-image reflection (Method / Field / Constructor shells).
 void spacebound_reflect_register(spacebound_class_t *declaring, void *methods, int nmethods, void *ctors,
-                               int nctors, void *fields, int nfields, void *rget, void *rset, void *invoke,
+                               int nctors, void *fields, int nfields, void *invoke,
                                void *construct, int class_modifiers, const char *nest_host, void *annos,
                                int nannos);
 void *spacebound_class_get_declared_methods(void *classToken);
@@ -126,6 +126,7 @@ void *spacebound_class_get_declared_constructor(void *classToken, void *paramTyp
 void *spacebound_class_get_declared_fields(void *classToken);
 void *spacebound_reflect_method_invoke(void *method, void *recv, void *args);
 void *spacebound_reflect_ctor_newInstance(void *ctor, void *args);
+void *spacebound_class_new_instance(void *cls);
 void *spacebound_reflect_field_get(void *field, void *recv);
 void spacebound_reflect_field_set(void *field, void *recv, void *value);
 int spacebound_reflect_field_get_boolean(void *field, void *recv);
@@ -334,6 +335,7 @@ void *spacebound_get_suppressed(void *exc);
 void spacebound_report(void);
 // Runs the shutdown hooks. The program ends after this.
 void spacebound_shutdown(void);
+void spacebound_main_ended(void);
 // The names of the files in the inputs that are not classes.
 
 // A file of the inputs that the image holds. `root` is the input. The size is
@@ -415,7 +417,7 @@ void *spacebound_thread_context_class_loader(void *thread);
 void *spacebound_get_caller_class(void);
 // toString for intrinsic exception structs (ClassName: message).
 void *spacebound_exception_tostring(void *exc);
-void spacebound_set_throwable_slots(int message_slot, int localized_slot, int cause_slot);
+void spacebound_set_throwable_slots(int message_slot, int localized_slot, int cause_slot, int fill_slot);
 void *spacebound_exception_get_localized_message(void *exc);
 void *spacebound_virtual_get_message(void *exc);
 void *spacebound_virtual_get_localized_message(void *exc);
@@ -449,19 +451,19 @@ int spacebound_string_isblank(void *s);
 int spacebound_string_indexof(void *s, int ch, int from);
 // Copy of [begin, end). Bad bounds throw StringIndexOutOfBoundsException.
 void *spacebound_string_substring(void *s, int begin, int end);
-// Byte array at this runtime's stride (4), low 8 bits. Empty interns "".
+// Latin-1 values. Empty interns "".
 void *spacebound_string_from_latin1_bytes(void *array);
 // JDK String(byte[], byte coder). Coder 0 is Latin-1, re-encoded as UTF-8.
 // Coder 1 is packed UTF-16 and throws InternalError: this runtime does not
 // use the JDK value/coder layout.
 void *spacebound_string_from_bytes_and_coder(void *array, int coder);
-// UTF-16 code units of a Spacebound string, one i32 slot per char.
+// UTF-16 code units of a Spacebound string.
 // JDK String.toCharArray reads the byte[] value field; this is that
 // operation on the runtime representation. Unpaired surrogates are
 // already replaced when the class file is decoded.
 void *spacebound_string_to_chars(void *s);
 // DecimalDigits.uncheckedPutCharLatin1 stores one Latin-1 byte through
-// Unsafe. Byte arrays here are stride 4, so the store is a runtime hook.
+// Unsafe.
 void spacebound_digits_put_latin1(void *array, int index, int value);
 void *spacebound_string_valueof_int(int v);
 void *spacebound_string_valueof_long(long long v);
@@ -531,7 +533,7 @@ void *spacebound_sb_new(void);
 void spacebound_sb_init_capacity(void *sb, int capacity);
 // StringBuilder(String). Null throws the JDK length NPE. Capacity is length+16.
 void spacebound_sb_init_string(void *sb, void *text);
-// char[] elements are stride-4 UTF-16 units. A high surrogate followed by a
+// char[] elements are UTF-16 units. A high surrogate followed by a
 // low one appends one supplementary code point.
 void spacebound_sb_append_chars(void *sb, void *chars);
 // AbstractStringBuilder.append(char[], int, int). Bounds use the same
@@ -575,7 +577,7 @@ void *spacebound_string_join(void *prefix, void *suffix, void *delim, void *elts
 // Shallow copy of a Spacebound array (header, length, and payload).
 void *spacebound_array_clone(void *array);
 // ArrayIndexOutOfBoundsException(int): "Array index out of range: N".
-void spacebound_aioobe_init_index(void *exc, int index);
+void spacebound_index_exception_init(void *exc, long long index);
 // Implicit array bounds failure: "Index i out of bounds for length n".
 void spacebound_throw_aioobe(int index, int length);
 // Appendable.append for a StringBuilder receiver. A null CharSequence appends
@@ -634,7 +636,6 @@ void *spacebound_boolean_tostring(int v);
 void spacebound_system_gc(void);
 void spacebound_thread_sleep(long long millis);
 void *spacebound_uri_quote(void *text, long long low, long long high);
-void *spacebound_uri_encode(void *text);
 int spacebound_is_system_loader(void *loader);
 void *spacebound_url_decode(void *text);
 int spacebound_url_protocol(void *protocol, int handlers);
@@ -774,6 +775,14 @@ void spacebound_thread_init(void *thread);
 void spacebound_thread_init_name(void *thread, void *name);
 void spacebound_thread_init_task(void *thread, void *target);
 void spacebound_thread_init_task_name(void *thread, void *target, void *name);
+void spacebound_thread_set_main_group(void *group, long long priority_offset, long long name_offset);
+void *spacebound_thread_group(void *thread);
+int spacebound_thread_is_terminated(void *thread);
+int spacebound_thread_list(void *array);
+void spacebound_thread_init_group_stack(void *thread, void *group, void *target, void *name, long long stack_size);
+void spacebound_thread_init_group_task_name(void *thread, void *group, void *target, void *name);
+void spacebound_thread_init_group_name(void *thread, void *group, void *name);
+void spacebound_thread_init_group_task(void *thread, void *group, void *target);
 void spacebound_thread_init_group(
     void *thread, void *group, void *target, void *name, long long stack_size, int inherits_locals);
 void spacebound_thread_run(void *thread);
@@ -1041,5 +1050,11 @@ int spacebound_enum_compare(void *recv, void *other);
 void *spacebound_enum_declaring_class(void *recv);
 void spacebound_print_chars(int stream, void *chars, int newline);
 void spacebound_print_flush(int stream);
+
+/// The JDK that the program was built with; the launcher gives it.
+typedef struct {
+    const char *version, *runtime_version, *date, *vendor, *vendor_version;
+} spacebound_java_release_t;
+void spacebound_set_java_release(const spacebound_java_release_t *release);
 
 #endif

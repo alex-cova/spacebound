@@ -3,7 +3,7 @@ import ClassFile
 
 /// Class loaders run the JDK's own `ClassLoader`, compiled when a program
 /// names it. Every class is in the image, so its native methods look there,
-/// and defining a class from bytes aborts. The application and platform
+/// and defining a class from bytes throws. The application and platform
 /// loaders are objects of the runtime with the methods of `ClassLoader`; see
 /// `emitLoaderAdoption`. Modules are objects of the runtime.
 let classLoader = "java/lang/ClassLoader"
@@ -45,18 +45,7 @@ func loaderFunction(owner: String, name: String, descriptor: String) -> String? 
     case ("java/lang/Class", "isMemberClass"): return "spacebound_class_is_member"
     case ("java/lang/Class", "isLocalClass"): return "spacebound_class_is_local"
     case ("java/lang/Class", "isAnonymousClass"): return "spacebound_class_is_anonymous"
-    case ("java/lang/Class", "getPackage"): return "spacebound_class_get_package"
-    case ("java/lang/Package", _): return packageFunction(name: name, descriptor: descriptor)
     default: return owner == moduleOwner ? moduleFunction(name: name, descriptor: descriptor) : nil
-    }
-}
-
-private func packageFunction(name: String, descriptor: String) -> String? {
-    switch name {
-    case "getName": return "spacebound_package_name"
-    case "hashCode": return "spacebound_package_hash"
-    case "toString": return "spacebound_package_to_string"
-    default: return reflectionSupertypeFunction(name: name, descriptor: descriptor)
     }
 }
 
@@ -92,25 +81,11 @@ func loaderAnswer(owner: String, name: String) -> Int? {
 
 let perfCounter = "jdk/internal/perf/PerfCounter"
 
-/// A loader calls this method through its own class.
-func loaderOwner(owner: String, name: String) -> String {
-    name == "registerAsParallelCapable" ? classLoader : owner
-}
-
 /// Objects that are null here: the domain of the classes that a loader
-/// defines, and where they came from. No loader defines any. A
-/// `URLClassLoader` finds what its parent does, and nothing in its files; see
-/// `loaderCallerFunction`.
+/// defines, and where they came from. No loader defines any.
 func isIgnoredObject(caller: String, name: String) -> Bool {
     caller == classLoader && domainClasses.contains(name)
         || isIgnoredPermission(caller: caller, name: name)
-        || caller == urlClassLoader && name == "jdk/internal/loader/URLClassPath"
-}
-
-/// The privileged actions of a `URLClassLoader` look for a class or a file.
-func loaderCallerFunction(caller: String, owner: String, name: String) -> String? {
-    (caller, owner, name) == (urlClassLoader, "java/security/AccessController", "doPrivileged")
-        ? "spacebound_loader_no_file" : nil
 }
 
 private let domainClasses = ["java/security/ProtectionDomain", "java/security/CodeSource"]
@@ -119,13 +94,9 @@ private let domainClasses = ["java/security/ProtectionDomain", "java/security/Co
 /// of them, and what would make one aborts. The JDK's modules answer for their
 /// names; see `loaderFunction`.
 func isNameOnlyClass(_ name: String) -> Bool {
-    domainClasses.contains(name)
-        || name.hasPrefix("java/util/jar/") || name.hasPrefix("java/lang/module/")
+    name.hasPrefix("java/lang/module/")
         || name.hasPrefix("org/w3c/dom/") || name.hasPrefix("javax/xml/parsers/")
-        || name.hasPrefix("javax/naming/") && !name.hasSuffix("Exception")
-        || ["java/lang/ModuleLayer", "java/net/JarURLConnection",
-            "java/lang/invoke/MethodHandle", "java/lang/invoke/MethodType", "java/lang/Package", "sun/misc/Unsafe",
-            "java/io/ObjectInputStream", "java/io/ObjectOutputStream", "java/io/ObjectStreamClass"].contains(name)
+        || ["java/lang/ModuleLayer", "java/io/ObjectInputStream", "java/io/ObjectOutputStream", "java/io/ObjectStreamClass"].contains(name)
 }
 
 /// Parts of class loading that need class files, packages or a security
@@ -134,9 +105,8 @@ func isUnimplementedLoaderCall(caller: String, owner: String, name: String) -> B
     switch owner {
     case classLoader:
         return [
-            "preDefineClass", "postDefineClass", "defineClassSourceLocation", "defineClass0", "defineClass1",
-            "defineClass2", "getNamedPackage", "definePackage", "getDefinedPackage", "getDefinedPackages",
-            "getPackage", "getPackages", "packages", "resources", "checkClassLoaderPermission", "checkCerts",
+            "postDefineClass", "defineClassSourceLocation", "defineClass0", "defineClass1",
+            "defineClass2", "getNamedPackage", "checkClassLoaderPermission", "checkCerts",
             "setSigners", "isRegisteredAsParallelCapable", "setDefaultAssertionStatus", "setPackageAssertionStatus",
             "setClassAssertionStatus", "clearAssertionStatus", "desiredAssertionStatus", "initSystemClassLoader",
             "loadLibrary", "findNative", "checkPackageAccess",
@@ -149,13 +119,9 @@ func isUnimplementedLoaderClass(caller: String, name: String) -> Bool {
     if name == moduleOwner { return false }
     switch caller {
     case classLoader: return ["java/lang/SecurityManager", "java/lang/RuntimePermission"].contains(name)
-    // A loader that reads class files from a path.
+    // It asks a security manager, and there is none.
     case _ where caller.hasPrefix(urlClassLoader):
-        return [
-            "java/security/AccessController", "java/lang/SecurityManager", "java/lang/RuntimePermission",
-            "jdk/internal/loader/URLClassPath", "java/net/JarURLConnection", "java/util/jar/Manifest",
-            "java/util/jar/Attributes",
-        ].contains(name)
+        return ["java/lang/SecurityManager", "java/lang/RuntimePermission"].contains(name)
     default: return false
     }
 }
@@ -193,5 +159,20 @@ extension ModuleGen {
         emit(
             "  call void @spacebound_adopt_loaders(ptr @\(meta), i64 \(layout.size), \(offsets.joined(separator: ", ")), i32 \(load))"
         )
+    }
+    /// Functions of the runtime read the language and the country of a locale.
+    mutating func emitLocaleAdoption(meta: String) {
+        let base = "sun/util/locale/BaseLocale"
+        guard classFile.thisClass == localeOwner else { return }
+        func offset(of field: String, in owner: String) -> Int {
+            let layout = try? instanceLayout(
+                of: owner, hierarchy: context.hierarchy,
+                context: MethodContext(className: owner, methodName: "<clinit>", descriptor: "()V"))
+            return layout?.fields[field]?.byteOffset ?? 0
+        }
+        let offsets = ["language", "region", "variant"].map { offset(of: "\($0):Ljava/lang/String;", in: base) }
+        emit(
+            "  call void @spacebound_adopt_locale(ptr @\(meta), i64 \(offset(of: "baseLocale:L\(base);", in: localeOwner)), "
+                + offsets.map { "i64 \($0)" }.joined(separator: ", ") + ")")
     }
 }

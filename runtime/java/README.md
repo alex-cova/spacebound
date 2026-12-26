@@ -13,6 +13,14 @@ Java classes of Spacebound. Most replace JDK classes with the same names.
   time zones, which `scripts/GenerateDateTexts.java` copies from a JDK. The
   classes next to them, and those in `sun/util/locale/provider`, give them to
   the JDK's own classes that format dates.
+- `java/lang/StackWalker` walks over the trace of an exception, because there
+  are no frames of a JVM.
+- `jdk/internal/misc/InnocuousThread` is a thread of the runtime, for the helpers
+  of the JDK.
+- `java/lang/invoke/MethodHandle` and `MethodHandles` call members through
+  reflection and combine calls with objects. The JDK makes classes for that.
+- `java/lang/VirtualThread`, `jdk/internal/vm/ThreadContainer` and
+  `jdk/internal/misc/Signal` stand for parts of the JVM.
 - `java/time/chrono/HijrahChronologyMethods` replaces a method of the JDK's
   class of that name without the suffix.
 - The others are small versions of classes that need security providers, tables

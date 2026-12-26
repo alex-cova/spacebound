@@ -1,0 +1,49 @@
+import ClassFile
+
+/// What one entry of a program's reachability metadata says that reflection
+/// needs. The format is the one of GraalVM, and libraries have such files for
+/// themselves. Spring writes one for a program during its build.
+public struct ReachabilityHint: Sendable {
+    public struct Method: Sendable {
+        public var name: String
+        /// Such as `(Ljava/lang/String;I)`, or nil for every method of the name.
+        public var parameters: String?
+
+        public init(name: String, parameters: String?) {
+            self.name = name
+            self.parameters = parameters
+        }
+    }
+
+    /// The class, with slashes.
+    public var type: String
+    /// The entry counts once this class is in the program.
+    public var condition: String?
+    public var allConstructors = false
+    public var publicConstructors = false
+    /// Those of the class itself, and the public ones it inherits.
+    public var allMethods = false
+    public var publicMethods = false
+    public var methods: [Method] = []
+
+    public init(type: String, condition: String? = nil) {
+        self.type = type
+        self.condition = condition
+    }
+
+    /// Whether the entry names this method of the class or of `inherited`.
+    func includes(_ method: MethodInfo, inherited: Bool) -> Bool {
+        let isPublic = method.accessFlags & 0x0001 != 0
+        if method.name == "<init>" {
+            if !inherited, allConstructors || publicConstructors && isPublic { return true }
+        } else if method.name == "<clinit>" {
+            return false
+        } else if publicMethods && isPublic || allMethods && !inherited {
+            return true
+        }
+        guard !inherited || method.name != "<init>" else { return false }
+        return methods.contains {
+            $0.name == method.name && $0.parameters.map(method.descriptor.hasPrefix) != false
+        }
+    }
+}

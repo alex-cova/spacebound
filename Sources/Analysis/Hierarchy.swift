@@ -98,7 +98,15 @@ public struct ClassHierarchy: Sendable {
     /// `java/lang/Thread` for a method that a class extending it inherits from
     /// there, else the class itself. A call names the receiver's class, but the
     /// runtime has the methods of `Thread`.
+    /// So it is for the traces of `java/lang/Throwable`.
     public func threadMethodOwner(_ owner: String, name: String, descriptor: String, kind: InvokeKind) -> String {
+        if isTraceMethod(name: name, descriptor: descriptor), owner != throwableOwner {
+            switch method(in: owner, name: name, descriptor: descriptor, kind: kind) {
+            case .found(let definer, _): return definer == throwableOwner ? throwableOwner : owner
+            // An exception of the runtime.
+            case .external: return throwableOwner
+            }
+        }
         guard superclassChain(of: owner).dropFirst().contains(threadOwner),
             case .found(threadOwner, _) = method(in: owner, name: name, descriptor: descriptor, kind: kind)
         else { return owner }
@@ -409,4 +417,12 @@ extension ClassHierarchy {
             context: context, offset: offset,
             message: "incompatible types at control-flow join: \(a) vs \(b)")
     }
+}
+
+public let throwableOwner = "java/lang/Throwable"
+
+/// `getStackTrace` and `setStackTrace`; see `ThrowableMethods`.
+public func isTraceMethod(name: String, descriptor: String) -> Bool {
+    name == "getStackTrace" && descriptor == "()[Ljava/lang/StackTraceElement;"
+        || name == "setStackTrace" && descriptor == "([Ljava/lang/StackTraceElement;)V"
 }

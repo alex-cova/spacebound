@@ -26,13 +26,83 @@ func networkFunction(owner: String, name: String) -> String? {
             "available": "spacebound_net_available", "sendOOB": "spacebound_net_send_urgent",
             "shouldSetBothIPv4AndIPv6Options0": "spacebound_net_sets_both_options",
             "canUseIPv6OptionsWithIPv4LocalAddress0": "spacebound_net_mixes_options",
+            "joinOrDrop4": "spacebound_net_group", "joinOrDrop6": "spacebound_net_group6",
+            "blockOrUnblock4": "spacebound_net_block", "blockOrUnblock6": "spacebound_net_block6",
+            "getInterface4": "spacebound_net_get_interface", "setInterface4": "spacebound_net_set_interface",
+            "getInterface6": "spacebound_net_get_interface6", "setInterface6": "spacebound_net_set_interface6",
         ][name]
     case "sun/nio/ch/SocketDispatcher":
-        return ["read0": "spacebound_net_read", "write0": "spacebound_net_write"][name]
+        return [
+            "read0": "spacebound_net_read", "write0": "spacebound_net_write",
+            "readv0": "spacebound_channels_readv", "writev0": "spacebound_channels_writev",
+        ][name]
     case "sun/nio/ch/UnixDispatcher":
         return ["close0": "spacebound_net_close", "preClose0": "spacebound_net_pre_close"][name]
-    case "sun/nio/ch/IOUtil": return name == "configureBlocking" ? "spacebound_net_configure_blocking" : nil
-    case nativeThread: return name == "signal" ? "spacebound_net_wake" : nil
+    case "sun/nio/ch/IOUtil":
+        return [
+            "configureBlocking": "spacebound_net_configure_blocking", "makePipe": "spacebound_channels_pipe",
+            "write1": "spacebound_channels_write_byte", "drain": "spacebound_channels_drain",
+            "drain1": "spacebound_channels_drain_byte", "fdLimit": "spacebound_channels_limit",
+        ][name]
+    case "sun/nio/ch/FileDispatcherImpl": return name == "closeIntFD" ? "spacebound_channel_close" : nil
+    case "sun/nio/ch/EventFD":
+        return ["eventfd0": "spacebound_channels_event_fd", "set0": "spacebound_channels_event_set"][name]
+    // The one of the JDK's system is there.
+    case "sun/nio/ch/EPoll":
+        return [
+            "eventSize": "spacebound_epoll_size", "eventsOffset": "spacebound_epoll_events",
+            "dataOffset": "spacebound_epoll_data", "create": "spacebound_epoll_create",
+            "ctl": "spacebound_epoll_ctl", "wait": "spacebound_epoll_wait",
+        ][name]
+    case "sun/nio/ch/KQueue":
+        return [
+            "keventSize": "spacebound_kqueue_size", "identOffset": "spacebound_kqueue_ident",
+            "filterOffset": "spacebound_kqueue_filter", "flagsOffset": "spacebound_kqueue_flags",
+            "create": "spacebound_kqueue_create", "register": "spacebound_kqueue_register",
+            "poll": "spacebound_kqueue_poll",
+        ][name]
+    case "sun/nio/ch/DatagramChannelImpl":
+        return [
+            "receive0": "spacebound_datagram_receive", "send0": "spacebound_datagram_send",
+            "disconnect0": "spacebound_datagram_disconnect",
+        ][name]
+    case "sun/nio/ch/DatagramDispatcher":
+        return [
+            "read0": "spacebound_datagram_read", "readv0": "spacebound_datagram_readv",
+            "write0": "spacebound_datagram_write", "writev0": "spacebound_datagram_writev",
+            "dup0": "spacebound_datagram_dup",
+        ][name]
+    case "sun/nio/ch/NativeSocketAddress":
+        return [
+            "AFINET": "spacebound_datagram_family4", "AFINET6": "spacebound_datagram_family6",
+            "sizeofSockAddr4": "spacebound_datagram_size4", "sizeofSockAddr6": "spacebound_datagram_size6",
+            "sizeofFamily": "spacebound_datagram_family_size", "offsetFamily": "spacebound_datagram_family_at",
+            "offsetSin4Port": "spacebound_datagram_port4", "offsetSin4Addr": "spacebound_datagram_address4",
+            "offsetSin6Port": "spacebound_datagram_port6", "offsetSin6Addr": "spacebound_datagram_address6",
+            "offsetSin6ScopeId": "spacebound_datagram_scope6", "offsetSin6FlowInfo": "spacebound_datagram_flow6",
+        ][name]
+    case "sun/nio/ch/UnixDomainSockets":
+        return [
+            "init": "spacebound_unix_socket_supported", "socket0": "spacebound_unix_socket",
+            "bind0": "spacebound_unix_bind", "connect0": "spacebound_unix_connect",
+            "accept0": "spacebound_unix_accept", "localAddress0": "spacebound_unix_local_address",
+        ][name]
+    case "sun/nio/ch/UnixAsynchronousSocketChannelImpl":
+        return name == "checkConnect" ? "spacebound_net_check_connect" : nil
+    case "sun/nio/ch/InheritedChannel":
+        return [
+            "dup": "spacebound_inherited_dup", "dup2": "spacebound_inherited_dup2",
+            "open0": "spacebound_inherited_open", "close0": "spacebound_inherited_close",
+            "soType0": "spacebound_inherited_type", "addressFamily": "spacebound_inherited_family",
+            "inetPeerAddress0": "spacebound_inherited_peer", "peerPort0": "spacebound_inherited_peer_port",
+            "unixPeerAddress0": "spacebound_inherited_peer_path", "isConnected": "spacebound_inherited_connected",
+        ][name]
+    // `close` on another thread wakes one that is blocked.
+    case nativeThread:
+        return [
+            "signal": "spacebound_net_wake", "signal0": "spacebound_net_wake",
+            "current": "spacebound_net_current_thread", "current0": "spacebound_net_current_thread",
+        ][name]
     case inetAddress:
         return [
             "isIPv4Available": "spacebound_net_ipv4", "isIPv6Supported": "spacebound_net_ipv6",
@@ -58,10 +128,13 @@ func networkFunction(owner: String, name: String) -> String? {
             "failure": "spacebound_tls_failure", "failureText": "spacebound_tls_failure_text",
         ][name]
     case logger: return name == "isLoggable" ? "spacebound_net_is_logged" : nil
-    case "jdk/internal/misc/InnocuousThread":
-        return name == "newSystemThread" ? "spacebound_net_system_thread" : nil
     case "java/net/NetworkInterface":
-        return name == "boundInetAddress0" ? "spacebound_net_is_bound" : nil
+        return [
+            "boundInetAddress0": "spacebound_net_is_bound", "isUp0": "spacebound_net_if_up",
+            "isLoopback0": "spacebound_net_if_loopback", "supportsMulticast0": "spacebound_net_if_multicast",
+            "isP2P0": "spacebound_net_if_point_to_point", "getMTU0": "spacebound_net_if_mtu",
+            "getMacAddr0": "spacebound_net_if_hardware",
+        ][name]
     default: return nil
     }
 }
@@ -75,10 +148,9 @@ func isNetworkFunction(owner: String, name: String, descriptor: String) -> Bool 
 func networkCallerFunction(caller: String, owner: String, name: String) -> String? {
     switch (caller, owner, name) {
     // The system properties exist only in the runtime.
-    case (_, "java/util/Properties", "getProperty") where caller.hasPrefix("sun/net/www/"):
+    case (_, "java/util/Properties", "getProperty")
+        where caller.hasPrefix("sun/net/www/") || caller == "jdk/internal/loader/URLClassPath":
         return "spacebound_property_of"
-    // `close` on another thread wakes this one, if it is blocked.
-    case ("sun/nio/ch/NioSocketImpl", nativeThread, "current"): return "spacebound_net_current_thread"
     // The first call answers the exception instead of its trace.
     case _ where copiesStackTrace(caller: caller, name: name):
         return name == "getStackTrace" ? "spacebound_net_trace_of" : "spacebound_net_copy_trace"
@@ -103,12 +175,11 @@ func networkCallerFunction(caller: String, owner: String, name: String) -> Strin
 func isNetworkNoOp(owner: String, name: String) -> Bool {
     switch (owner, name) {
     case (inetAddress, "init"), ("java/net/Inet4Address", "init"), ("java/net/Inet6Address", "init"),
-        ("java/net/NetworkInterface", "init"), (net, "initIDs"), ("sun/nio/ch/UnixDispatcher", "init"),
+        ("java/net/NetworkInterface", "init"), (net, "initIDs"), ("sun/nio/ch/InheritedChannel", "initIDs"),
+        ("sun/nio/ch/DatagramChannelImpl", "initIDs"), ("sun/nio/ch/UnixDispatcher", "init"),
         (nativeThread, "init"),
         // Sockets Direct Protocol, by a configuration file of the JDK on Linux.
-        ("sun/net/NetHooks", "beforeTcpBind"), ("sun/net/NetHooks", "beforeTcpConnect"),
-        // A file of the JDK. The classes that read it have the same defaults.
-        ("sun/net/NetProperties", "loadDefaultProperties"):
+        ("sun/net/NetHooks", "beforeTcpBind"), ("sun/net/NetHooks", "beforeTcpConnect"):
         return true
     default: return false
     }
@@ -147,22 +218,23 @@ func networkAnswer(owner: String, name: String) -> Int? {
 func isUnimplementedNetworkCall(owner: String, name: String) -> Bool {
     switch owner {
     case "java/net/Inet4AddressImpl", "java/net/Inet6AddressImpl": return name == "isReachable0"
-    case "java/net/NetworkInterface":
-        return name.hasSuffix("0") && name != "boundInetAddress0" || name == "getAll"
-    case logger: return name != "isLoggable"
+    // The network classes find no logger, and do not log.
+    case logger: return !["isLoggable", "toPlatformLevel", "<clinit>"].contains(name)
     case "sun/net/spi/DefaultProxySelector": return name == "getSystemProxies"
-    case "sun/nio/ch/SocketDispatcher": return name == "readv0" || name == "writev0"
     default: return false
     }
 }
 
 func isUnimplementedNetworkClass(caller: String, name: String) -> Bool {
-    if caller.hasPrefix("sun/security/") {
+    if caller.hasPrefix("sun/security/x509/") || caller.hasPrefix("sun/security/pkcs/") {
         return [
             // Certificates are only read.
-            "java/text/SimpleDateFormat", "sun/security/pkcs/SigningCertificateInfo", "java/security/Provider",
-            "java/security/Security", "java/lang/InstantiationException",
+            "java/text/SimpleDateFormat", "sun/security/pkcs/SigningCertificateInfo",
         ].contains(name)
+    }
+    // Cookies are the business of the program that asks for them.
+    if ["java/net/HttpCookie", "java/net/Cookie", "java/net/InMemoryCookieStore"].contains(where: caller.hasPrefix) {
+        return false
     }
     guard ["java/net/", "sun/net/", "sun/nio/ch/", "javax/net/"].contains(where: caller.hasPrefix) else {
         return false
@@ -170,15 +242,11 @@ func isUnimplementedNetworkClass(caller: String, name: String) -> Bool {
     return [
         // There is no security manager to ask for permission.
         "java/lang/SecurityManager", "java/lang/RuntimePermission", "java/net/NetPermission",
-        "java/security/AccessController",
         "java/net/SocketPermission", "java/security/Permission", "sun/security/util/SecurityConstants",
         // Authentication by a digest, NTLM and Kerberos.
         "sun/net/www/protocol/http/DigestAuthentication",
         "sun/net/www/protocol/http/DigestAuthentication$Parameters", "sun/net/www/protocol/http/NTLMAuthenticationProxy",
         "sun/net/www/protocol/http/NegotiateAuthentication",
-        // Keeps cookies from a program that asks for the header, if it handles cookies.
-        "jdk/internal/access/SharedSecrets", "jdk/internal/access/JavaNetHttpCookieAccess",
-        "java/net/HttpCookie",
         // Writes all traffic to a file that a property names.
         "sun/net/www/http/HttpCapture", "sun/net/www/http/HttpCaptureInputStream",
         "sun/net/www/http/HttpCaptureOutputStream", "java/net/URLPermission",
@@ -192,7 +260,6 @@ func isUnimplementedNetworkClass(caller: String, name: String) -> Bool {
 /// Constants of classes that are not in the image.
 func networkConstant(owner: String, name: String) -> String? {
     switch (owner, name) {
-    case ("sun/util/logging/PlatformLogger$Level", _), ("java/text/Normalizer$Form", _): return "null"
     // Servers that offer it get no answer to that.
     case ("sun/net/www/protocol/http/NTLMAuthenticationProxy", "supported"),
         ("sun/net/www/protocol/http/NTLMAuthenticationProxy", "supportsTransparentAuth"): return "0"

@@ -74,19 +74,60 @@ extension ClassSource {
         return p
     }
 
+    /// The Java release that a program is built for. It selects the classes of
+    /// a jar with some for later releases.
+    private static let release = 21
+
+    /// The class files of a jar and the names of their classes. A jar whose
+    /// manifest says `Multi-Release: true` has classes for later releases
+    /// under `META-INF/versions`. Module descriptors are no classes.
+    static func classEntries(of archive: Archive) throws -> [(name: String, entry: Entry)] {
+        let versions = "META-INF/versions/"
+        var found: [(name: String, entry: Entry)] = []
+        var versioned: [String: (release: Int, entry: Entry)] = [:]
+        var isMultiRelease: Bool?
+        for entry in archive where entry.path.hasSuffix(".class") {
+            let name = binaryName(fromEntryPath: entry.path)
+            guard !name.isEmpty, name != "module-info", !name.hasSuffix("/module-info") else { continue }
+            guard name.hasPrefix(versions) else {
+                found.append((name, entry))
+                continue
+            }
+            let rest = name.dropFirst(versions.count)
+            guard let slash = rest.firstIndex(of: "/"), let release = Int(rest[..<slash]), release <= Self.release
+            else { continue }
+            if isMultiRelease == nil {
+                isMultiRelease = try manifest(of: archive)["Multi-Release"]?.lowercased() == "true"
+            }
+            let binary = String(rest[rest.index(after: slash)...])
+            if isMultiRelease == true, release > versioned[binary]?.release ?? 8 { versioned[binary] = (release, entry) }
+        }
+        for index in found.indices {
+            if let newer = versioned.removeValue(forKey: found[index].name) { found[index].entry = newer.entry }
+        }
+        return found + versioned.sorted { $0.key < $1.key }.map { ($0.key, $0.value.entry) }
+    }
+
+    /// The main attributes of a jar's manifest.
+    public static func manifest(of archive: Archive) throws -> [String: String] {
+        guard let entry = archive["META-INF/MANIFEST.MF"] else { return [:] }
+        var data = Data()
+        _ = try archive.extract(entry, consumer: { data.append($0) })
+        return JarManifest(data).main
+    }
+
     static func indexArchive(
         _ archive: Archive, jarPath: String, prefix: String, depth: Int,
         into locations: inout [String: ClassLocation]
     ) throws {
+        for (binary, entry) in try classEntries(of: archive) where locations[binary] == nil {
+            locations[binary] = ClassLocation(
+                displayName: prefix + entry.path,
+                jarPath: jarPath,
+                entryPath: entry.path)
+        }
         for entry in archive {
-            if entry.path.hasSuffix(".class") {
-                let binary = binaryName(fromEntryPath: entry.path)
-                guard !binary.isEmpty, locations[binary] == nil else { continue }
-                locations[binary] = ClassLocation(
-                    displayName: prefix + entry.path,
-                    jarPath: jarPath,
-                    entryPath: entry.path)
-            } else if depth < 8, entry.path.hasSuffix(".jar") || entry.path.hasSuffix(".zip") {
+            if depth < 8, entry.path.hasSuffix(".jar") || entry.path.hasSuffix(".zip") {
                 var data = Data()
                 _ = try archive.extract(entry, skipCRC32: false, consumer: { data.append($0) })
                 let nested = try Archive(data: data, accessMode: .read)
@@ -104,16 +145,14 @@ extension ClassSource {
         _ nested: Archive, outerJarPath: String, nestedEntryPath: String,
         displayPrefix: String, depth: Int, into locations: inout [String: ClassLocation]
     ) throws {
+        for (binary, entry) in try classEntries(of: nested) where locations[binary] == nil {
+            locations[binary] = ClassLocation(
+                displayName: displayPrefix + entry.path,
+                jarPath: outerJarPath,
+                entryPath: nestedEntryPath + "!" + entry.path)
+        }
         for entry in nested {
-            if entry.path.hasSuffix(".class") {
-                let binary = binaryName(fromEntryPath: entry.path)
-                guard !binary.isEmpty, locations[binary] == nil else { continue }
-                let storagePath = nestedEntryPath + "!" + entry.path
-                locations[binary] = ClassLocation(
-                    displayName: displayPrefix + entry.path,
-                    jarPath: outerJarPath,
-                    entryPath: storagePath)
-            } else if depth < 8, entry.path.hasSuffix(".jar") || entry.path.hasSuffix(".zip") {
+            if depth < 8, entry.path.hasSuffix(".jar") || entry.path.hasSuffix(".zip") {
                 var data = Data()
                 _ = try nested.extract(entry, skipCRC32: false, consumer: { data.append($0) })
                 let inner = try Archive(data: data, accessMode: .read)

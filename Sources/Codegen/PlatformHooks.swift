@@ -9,8 +9,6 @@ func runtimeFunction(owner: String, name: String, descriptor: String, isStatic: 
     switch (owner, name, descriptor, isStatic) {
     case ("java/net/URI", "quote", "(Ljava/lang/String;JJ)Ljava/lang/String;", true):
         return "spacebound_uri_quote"
-    case ("java/net/URI", "encode", "(Ljava/lang/String;)Ljava/lang/String;", true):
-        return "spacebound_uri_encode"
     case ("java/net/URI", "decode", "(Ljava/lang/String;Z)Ljava/lang/String;", true):
         return "spacebound_uri_decode"
     case ("java/lang/Character", "isISOControl", "(C)Z", true),
@@ -26,16 +24,17 @@ func runtimeFunction(owner: String, name: String, descriptor: String, isStatic: 
         return "spacebound_character_is_high_surrogate"
     case ("java/lang/Character", "isLowSurrogate", "(C)Z", true): return "spacebound_character_is_low_surrogate"
     case ("java/lang/Character", "toCodePoint", "(CC)I", true): return "spacebound_character_to_code_point"
+    case ("jdk/internal/reflect/Reflection", "getClassAccessFlags", _, true): return "spacebound_class_access_flags"
+    case ("jdk/internal/reflect/Reflection", "areNestMates", _, true): return "spacebound_class_are_nest_mates"
+    case ("jdk/internal/util/ArraysSupport", "vectorizedHashCode", _, true): return "spacebound_vectorized_hash"
+    case ("jdk/internal/util/ArraysSupport", "utf16hashCode", _, true): return "spacebound_utf16_hash"
     case ("java/lang/Thread", "holdsLock", "(Ljava/lang/Object;)Z", true): return "spacebound_thread_holds_lock"
-    // It never maps the file; see `isUnimplementedFileSystemCall`.
-    case (linesSpliterator, "unmap", "()V", _): return "spacebound_lines_unmap"
     case ("java/lang/ExceptionInInitializerError", "getException", "()Ljava/lang/Throwable;", false):
         return "spacebound_initializer_error_cause"
     case ("java/lang/Object", "clone", "()Ljava/lang/Object;", false): return "spacebound_object_clone"
     case ("org/springframework/objenesis/SpringObjenesis", "newInstance", "(Ljava/lang/Class;Z)Ljava/lang/Object;", false):
         return "spacebound_instance_without_constructor"
     case ("jdk/internal/util/ArraysSupport", "mismatch", "([B[BI)I", true): return "spacebound_bytes_mismatch"
-    case ("jdk/internal/util/ArraysSupport", "vectorizedMismatch", _, true): return "spacebound_vectorized_mismatch"
     // UTF-8 unless a property says otherwise, since JDK 18.
     case ("jdk/internal/util/StaticProperty", "fileEncoding", "()Ljava/lang/String;", true):
         return "spacebound_file_encoding"
@@ -94,11 +93,14 @@ func runtimeFunction(owner: String, name: String, descriptor: String, isStatic: 
         { return function }
         guard !isStatic else {
             return byteArrayFunction(owner: owner, name: name) ?? threadStaticFunction(owner: owner, name: name)
+                ?? zipFunction(owner: owner, name: name, descriptor: descriptor)
+                ?? streamFunction(owner: owner, name: name, descriptor: descriptor)
         }
         if owner == threadOwner, let function = threadFunction(name: name, descriptor: descriptor) { return function }
         return reflectionFunction(owner: owner, name: name, descriptor: descriptor)
             ?? atomicFunction(owner: owner, name: name, descriptor: descriptor)
             ?? streamFunction(owner: owner, name: name, descriptor: descriptor)
+            ?? zipFunction(owner: owner, name: name, descriptor: descriptor)
             ?? threadPoolFunction(owner: owner, name: name, descriptor: descriptor)
     }
 }
@@ -110,16 +112,12 @@ func isPropertiesDate(caller: String, name: String) -> Bool {
     caller == "java/util/Properties" && name == "java/util/Date"
 }
 
-/// Registers the JDK's own way into package-private parts of `URI` and
-/// `URL`, which nothing outside the JDK can ask for.
+/// Registers the JDK's own way into package-private parts of a class whose
+/// methods are hooks or have no use here.
 func isAccessRegistration(owner: String, name: String) -> Bool {
     owner == "jdk/internal/access/SharedSecrets"
-        && ["setJavaNetUriAccess", "setJavaNetURLAccess", "setJavaNioAccess",
-            "setJavaIOFileDescriptorAccess", "setJavaIOCPrintWriterAccess", "setJavaUtilConcurrentFJPAccess",
-            "setJavaNetInetAddressAccess", "setJavaNetHttpCookieAccess", "setJavaSecuritySpecAccess",
-            "setJavaIOCPrintStreamAccess", "setJavaIOPrintStreamAccess",
-            "setJavaUtilResourceBundleAccess"]
-            .contains(name)
+        && ["setJavaIOFileDescriptorAccess", "setJavaIOCPrintWriterAccess",
+            "setJavaIOCPrintStreamAccess", "setJavaIOPrintStreamAccess"].contains(name)
 }
 
 /// Static questions with one answer in a native image.
@@ -127,8 +125,13 @@ func fixedAnswer(owner: String, name: String) -> Int? {
     switch (owner, name) {
     // There is never a security manager, and the image starts booted.
     case ("java/lang/System", "getSecurityManager"): return 0
-    case ("java/security/AccessController", "getContext"): return 0
+    case ("java/security/AccessController", "getContext"),
+        // Null says that every caller may do everything.
+        ("java/security/AccessController", "getStackAccessControlContext"),
+        ("java/security/AccessController", "getInheritedAccessControlContext"): return 0
     case ("jdk/internal/misc/VM", "isBooted"): return 1
+    // `SYSTEM_BOOTED`.
+    case ("jdk/internal/misc/VM", "initLevel"): return 4
     // Readers and writers then lock on an object's monitor.
     case ("jdk/internal/misc/InternalLock", "newLockOrNull"): return 0
     case ("java/lang/ThreadLocal", "traceVirtualThreadLocals"): return 0
@@ -152,8 +155,6 @@ func fixedAnswer(owner: String, name: String) -> Int? {
     case ("java/nio/charset/Charset", "lookupViaProviders"),
         ("java/nio/charset/Charset", "lookupExtendedCharset"),
         ("java/nio/charset/spi/CharsetProvider", "checkPermission"): return 0
-    // Array memory needs no access checks.
-    case ("jdk/internal/misc/ScopedMemoryAccess", "getScopedMemoryAccess"): return 0
     // Loads handler classes by name, from packages a property lists.
     case ("java/net/URL", "lookupViaProperty"): return 0
     default: return fileSystemAnswer(owner: owner, name: name) ?? loaderAnswer(owner: owner, name: name)
@@ -168,21 +169,22 @@ func isUnimplementedCall(caller: String, owner: String, name: String, descriptor
     switch (owner, name) {
     case ("java/net/URL", "checkSpecifyHandler"): return true
     case ("java/util/Tripwire", "trip"): return true
-    case ("java/lang/reflect/Executable", "toGenericString"): return true
+    // What another thread does and waits for.
+    case ("sun/management/ThreadImpl", "getThreadInfo1"), ("sun/management/ThreadImpl", "dumpThreads0"): return true
+    // For memory that keeps its contents without power, which is never enabled.
+    case ("jdk/internal/misc/Unsafe", "writeback0"), ("jdk/internal/misc/Unsafe", "writebackPreSync0"),
+        ("jdk/internal/misc/Unsafe", "writebackPostSync0"): return true
+    case (_, "getAnnotatedParameterTypes") where owner.hasPrefix("java/lang/reflect/"): return true
     // Every proxy has the same class.
     case ("java/lang/reflect/Proxy", "getProxyClass"): return true
     case _ where isUnimplementedTimeCall(owner: owner, name: name): return true
     case _ where isModuleProviderCall(owner: owner, name: name): return true
     case _ where isWorkerWithPermissions(owner: owner, name: name): return true
     case ("java/lang/invoke/MethodHandles$Lookup", "defineClass"): return true
-    // The runtime has only `System.out` and `System.err`.
-    case ("java/io/PrintStream", "<init>"): return true
-    case _ where isNameOnlyClass(owner):
+    case _ where isNameOnlyClass(owner) && !isReplacedMethod(owner: owner, name: name):
         return !isIgnoredObject(caller: caller, name: owner)
             && loaderFunction(owner: owner, name: name, descriptor: descriptor) == nil
     case (classLoader, _): return isUnimplementedLoaderCall(caller: caller, owner: owner, name: name)
-    // Only between a char buffer and a view of a byte buffer.
-    case (scopedMemoryAccess, "copySwapMemory"): return true
     // Annotations of type variables and their bounds.
     case ("sun/reflect/annotation/TypeAnnotationParser", _), ("sun/reflect/annotation/AnnotationSupport", _),
         ("sun/reflect/annotation/AnnotationType", _): return true
@@ -195,9 +197,21 @@ func isUnimplementedCall(caller: String, owner: String, name: String, descriptor
     }
 }
 
-func isUnimplementedClass(caller: String, name: String) -> Bool {
-    // Buffers that need cleanup when a thread ends.
-    if caller == "java/lang/ThreadLocal", name == "jdk/internal/misc/TerminatingThreadLocal" { return true }
+/// Whether code of `caller` that uses a class, or this method of it, ends the
+/// program there. The search for reachable code does not go on after that.
+public func endsProgram(caller: String, owner: String, member: (name: String, descriptor: String)?) -> Bool {
+    guard let member else { return isUnimplementedClass(caller: caller, name: owner) }
+    return callerFunction(caller: caller, owner: owner, name: member.name, descriptor: member.descriptor) == nil
+        && isUnimplementedCall(caller: caller, owner: owner, name: member.name, descriptor: member.descriptor)
+}
+
+/// Whether the runtime has the method, though the class has Java code for it.
+public func hasRuntimeBody(_ method: MethodRef) -> Bool {
+    isThrowableBody(owner: method.className, name: method.name, descriptor: method.descriptor)
+}
+
+/// Whether code of `caller` that uses the class `name` ends the program there.
+public func isUnimplementedClass(caller: String, name: String) -> Bool {
     // Seeds from the system, for a property that `fixedAnswer` says is not set.
     if caller == "jdk/internal/util/random/RandomSupport", name == "java/security/SecureRandom" { return true }
     if isUnimplementedFileSystemClass(caller: caller, name: name)
@@ -216,19 +230,14 @@ func isUnimplementedClass(caller: String, name: String) -> Bool {
             || ["java/io/OutputStreamWriter", "java/io/PrintWriter"].contains(caller) && name == "java/io/PrintStream"
     }
     if caller.hasPrefix("java/nio/") || caller.hasPrefix("sun/nio/cs/") {
-        // Of the buffers outside the heap, only those of bytes exist.
         return name.hasPrefix("jdk/internal/foreign/")
-            || name.hasPrefix("java/nio/Direct") && !name.hasPrefix("java/nio/DirectByteBuffer")
     }
     if caller == formatSpecifierOwner {
         return name.hasPrefix("java/text/") && name != "java/text/DateFormatSymbols"
             || name.hasPrefix("sun/util/locale/provider/")
     }
-    guard caller.hasPrefix("java/net/URL") || caller.hasPrefix("sun/net/www/protocol/") else { return false }
-    return [
-        "java/text/Collator",
-        "sun/net/www/protocol/jar/JarURLConnection", "sun/net/www/protocol/jrt/Handler",
-    ].contains(name)
+    // The files of a JDK's own modules.
+    return caller.hasPrefix("java/net/URL") && name == "sun/net/www/protocol/jrt/Handler"
 }
 
 /// The text of a `File` separator constant on macOS and Linux.
@@ -295,7 +304,6 @@ extension MethodEmitter {
             if parsed.returns == nil { depth -= 1 }
             return
         }
-        if name == "javaHome" { try emitJDKDataFile(offset: offset) }
         guard
             let function = replacement
                 ?? runtimeFunction(owner: owner, name: name, descriptor: descriptor, isStatic: isStatic)
@@ -324,7 +332,11 @@ extension MethodEmitter {
             let receiver = replacement != nil || ignoresReceiver(owner: owner)
                 ? try popRefSlot(depth: &depth) : try popReceiverNonNull(depth: &depth, offset: offset)
             let argument: String
-            if passesDescriptor(owner: owner) {
+            if passesInflaterCounts(owner: owner, name: name) {
+                let made = try fieldAddress("outputConsumed:I", of: owner, in: receiver, offset: offset)
+                arguments.insert("ptr \(made)", at: 0)
+                argument = try fieldAddress("inputConsumed:I", of: owner, in: receiver, offset: offset)
+            } else if passesDescriptor(owner: owner) {
                 argument = try descriptorAddress(receiver: receiver, owner: owner, offset: offset)
             } else if owner == fileKey {
                 argument = try fieldAddress("st_dev:J", of: fileKey, in: receiver, offset: offset)

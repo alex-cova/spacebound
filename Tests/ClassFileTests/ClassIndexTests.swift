@@ -63,6 +63,44 @@ struct ClassIndexTests {
         #expect(filtered.first { $0.name == "BOOT-INF/lib/lib.jar" }?.data != nil)
     }
 
+    @Test("A jar with classes for later releases gives those for Java 21")
+    func multiReleaseJar() throws {
+        let root = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("releases-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        func jar(_ name: String, manifest: String) throws -> [String: Data] {
+            let entries = root.appendingPathComponent(name)
+            let files: [String: UInt8] = [
+                "a/Same.class": 1, "a/Newer.class": 2, "META-INF/versions/9/a/Newer.class": 3,
+                "META-INF/versions/21/a/Newer.class": 4, "META-INF/versions/22/a/Newer.class": 5,
+                "META-INF/versions/11/a/Added.class": 6, "module-info.class": 7,
+                "META-INF/versions/9/module-info.class": 8,
+            ]
+            for (path, byte) in files {
+                let file = entries.appendingPathComponent(path)
+                try FileManager.default.createDirectory(
+                    at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try Data([byte]).write(to: file)
+            }
+            try Data(manifest.utf8).write(to: entries.appendingPathComponent("META-INF/MANIFEST.MF"))
+            let process = Process()
+            process.executableURL = URL(fileURLWithPath: "/usr/bin/zip")
+            process.currentDirectoryURL = entries
+            let archive = root.appendingPathComponent(name + ".jar")
+            process.arguments = ["-q", "-r", archive.path, "."]
+            try process.run()
+            process.waitUntilExit()
+            try #require(process.terminationStatus == 0)
+            let reader = JarReader()
+            let found = try ClassSource.buildIndex(path: archive.path).locations.mapValues { try reader.read($0) }
+            #expect(try ClassSource.load(path: archive.path).count == found.count)
+            return found
+        }
+        let releases = try jar("releases", manifest: "Manifest-Version: 1.0\r\nMulti-Re\r\n lease: true\r\n\r\n")
+        #expect(releases == ["a/Same": Data([1]), "a/Newer": Data([4]), "a/Added": Data([6])])
+        let plain = try jar("plain", manifest: "Manifest-Version: 1.0\n\nName: a/\nMulti-Release: true\n")
+        #expect(plain == ["a/Same": Data([1]), "a/Newer": Data([2])])
+    }
+
     @Test("Lazy index matches eager load count for test.jar")
     func testJarIndexCount() throws {
         let root = URL(fileURLWithPath: #filePath)

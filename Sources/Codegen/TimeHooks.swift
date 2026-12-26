@@ -4,12 +4,19 @@ import ClassFile
 /// Files of the JDK that its classes read at run time. The image holds the
 /// files that its classes need, because there may be no JDK where it runs.
 public struct JDKDataFile: Sendable {
-    /// The path in the module `java.base`, such as `lib/tzdb.dat`.
+    /// The path in its module, such as `lib/tzdb.dat`. A `*` stands for the
+    /// name of one directory, which has the version of the data in it.
     public let path: String
+    public var module = "java.base"
+    /// Whether the build makes it; see `packageVersions`.
+    public var isMade = false
     /// Classes that read the file. No other class can.
     public let readers: Set<String>
 
-    var symbol: String { "spacebound_data_\(mangleComponent(path))" }
+    public func matches(_ other: String) -> Bool {
+        let parts = path.split(separator: "/"), others = other.split(separator: "/")
+        return parts.count == others.count && zip(parts, others).allSatisfy { $0 == "*" || $0 == $1 }
+    }
 }
 
 public let jdkDataFiles = [
@@ -19,8 +26,20 @@ public let jdkDataFiles = [
     JDKDataFile(
         path: "classes/java/time/chrono/hijrah-config-Hijrah-umalqura_islamic-umalqura.properties",
         readers: ["java/time/chrono/HijrahChronologyMethods"]),
+    JDKDataFile(path: "classes/java/lang/uniName.dat", readers: ["java/lang/CharacterName"]),
+    JDKDataFile(path: "\(icuData)/ubidi.icu", readers: ["jdk/internal/icu/impl/UBiDiProps"]),
+    JDKDataFile(path: "\(icuData)/uprops.icu", readers: ["jdk/internal/icu/impl/UCharacterProperty"]),
+    JDKDataFile(path: "\(icuData)/nfc.nrm", readers: ["jdk/internal/icu/impl/Norm2AllModes$NFCSingleton"]),
+    JDKDataFile(path: "\(icuData)/nfkc.nrm", readers: ["jdk/internal/icu/impl/Norm2AllModes$NFKCSingleton"]),
+    JDKDataFile(path: "classes/sun/net/idn/uidna.spp", readers: ["java/net/IDN", "java/net/IDN$1"]),
+    JDKDataFile(path: "conf/security/java.security", readers: ["java/security/Security"]),
+    JDKDataFile(path: "conf/net.properties", readers: ["sun/net/NetProperties"]),
+    JDKDataFile(path: packageVersionsFile, isMade: true, readers: ["java/lang/Packages"]),
+    JDKDataFile(path: "conf/logging.properties", module: "java.logging", readers: ["java/util/logging/LogManager"]),
 ]
 
+public let packageVersionsFile = "packages"
+private let icuData = "classes/jdk/internal/icu/impl/data/*"
 private let currencyReader = "java/util/Currency$1"
 private let zoneProviders = "java/time/zone/ZoneRulesProvider"
 private let staticProperty = "jdk/internal/util/StaticProperty"
@@ -59,12 +78,11 @@ func timeFunction(owner: String, name: String) -> String? {
     case ("java/util/TimeZone", "getSystemTimeZoneID"): return "spacebound_zone_system_id"
     case ("java/util/TimeZone", "getSystemGMTOffsetID"): return "spacebound_zone_offset_id"
     case ("sun/util/resources/LocaleTexts", "unsupported"): return "spacebound_no_locale_texts"
-    case ("sun/util/locale/provider/LocaleServiceProviderPool", "available"): return "spacebound_available_locales"
+    case ("sun/util/locale/provider/LocaleServiceProviderPool", "availableNames"): return "spacebound_available_locales"
     case ("sun/util/locale/provider/CalendarDataUtility", "retrieveFirstDayOfWeek"):
         return "spacebound_week_first_day"
     case ("sun/util/locale/provider/CalendarDataUtility", "retrieveMinimalDaysInFirstWeek"):
         return "spacebound_week_minimal_days"
-    case ("sun/util/locale/provider/CalendarDataUtility", "findRegionOverride"): return "spacebound_locale_region"
     case ("jdk/internal/misc/VM", "getNanoTimeAdjustment"): return "spacebound_time_since"
     case ("java/util/zip/CRC32", "updateBytes0"): return "spacebound_crc32_bytes"
     case ("java/util/zip/CRC32", "updateByteBuffer0"): return "spacebound_crc32_memory"
@@ -95,9 +113,6 @@ func isUnimplementedTimeCall(owner: String, name: String) -> Bool {
     switch (owner, name) {
     // Changes to the table of currencies, in a file or a property.
     case ("java/util/Currency", "getValidCurrencyData"), ("java/util/Currency$CurrencyProperty", "info"): return true
-    // Finds classes and files by the name of a locale. The names of dates have
-    // a bundle that needs neither.
-    case ("java/util/ResourceBundle", "getBundle"), ("java/util/ResourceBundle", "clearCache"): return true
     default: return false
     }
 }
@@ -117,21 +132,6 @@ func privilegedAction(caller: String, owner: String, name: String, descriptor: S
 
 extension MethodEmitter {
     /// Tells the runtime about the file that this class is about to read.
-    mutating func emitJDKDataFile(offset: Int) throws {
-        guard let file = jdkDataFiles.first(where: { $0.readers.contains(classFile.thisClass) }) else { return }
-        guard let bytes = context.jdkData[file.path] else {
-            throw UnsupportedDiagnostic(
-                context: methodContext, offset: offset, message: "the JDK has no file \(file.path)")
-        }
-        // Two classes may read the file, and the linker keeps one copy.
-        fieldGlobals[file.symbol] =
-            "@\(file.symbol) = linkonce_odr constant [\(bytes.count) x i8] c\"\(llvmEscape(bytes))\""
-        let (label, length) = stringConstant(file.path, prefix: ".jdk")
-        declares.insert("declare void @spacebound_jdk_file(ptr, ptr, i64)")
-        emit(
-            "  call void @spacebound_jdk_file(ptr \(constPtr(label, length)), ptr @\(file.symbol), i64 \(bytes.count))")
-    }
-
     /// See `madeObject`.
     mutating func emitMadeObject(
         _ made: MadeObject, parsed: ParsedMethodDescriptor, isStatic: Bool, depth: inout Int, offset: Int
@@ -143,7 +143,6 @@ extension MethodEmitter {
                 made.describesReceiver
                     ? try popReceiverNonNull(depth: &depth, offset: offset) : try popRefSlot(depth: &depth))
         }
-        try emitJDKDataFile(offset: offset)
         syncLine(at: offset)
         if let check = made.check {
             declares.insert("declare void @\(check)(ptr)")
@@ -175,5 +174,35 @@ extension MethodEmitter {
             : try emitJavaCall(made.method, isStatic: true, arguments, offset: offset)
         pushPtr(object, depth: &depth)
         emitPendingCheck(at: offset)
+    }
+}
+
+extension ModuleGen {
+    /// The files of the JDK that this class reads.
+    private var jdkFiles: [(path: String, bytes: [UInt8], symbol: String)] {
+        let files = jdkDataFiles.filter { $0.readers.contains(classFile.thisClass) }
+        guard !files.isEmpty else { return [] }
+        return context.jdkData.sorted(by: { $0.key < $1.key }).compactMap { path, bytes in
+            guard files.contains(where: { $0.matches(path) }) else { return nil }
+            return (path, bytes, "spacebound_data_\(mangleComponent(path))")
+        }
+    }
+
+    mutating func emitJDKDataFiles() {
+        for (path, bytes, symbol) in jdkFiles {
+            let (label, length) = stringConstant(path, prefix: ".jdk")
+            emit("  call void @spacebound_jdk_file(ptr \(constPtr(label, length)), ptr @\(symbol), i64 \(bytes.count))")
+        }
+    }
+
+    /// The contents behind `emitJDKDataFiles`. Two classes may read the same
+    /// file, and the linker keeps one copy.
+    mutating func declareJDKDataFiles(fieldGlobals: inout [String: String]) {
+        let files = jdkFiles
+        guard !files.isEmpty else { return }
+        declares.insert("declare void @spacebound_jdk_file(ptr, ptr, i64)")
+        for (_, bytes, symbol) in files {
+            fieldGlobals[symbol] = "@\(symbol) = linkonce_odr constant [\(bytes.count) x i8] c\"\(llvmEscape(bytes))\""
+        }
     }
 }

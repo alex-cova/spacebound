@@ -386,6 +386,8 @@ private func formatSpec(owner: String, name: String, descriptor: String) -> Form
 
 private enum StackVal: Sendable {
     case constant(String)
+    /// A class constant, with its name.
+    case type(String)
     case param(Int)
     case other
 }
@@ -548,7 +550,7 @@ private func formatArgument(operands: [StackVal], index: Int, tainted: Bool) -> 
     switch operands[index] {
     case .constant(let string): return .constant(string)
     case .param(let slot): return .param(slot)
-    case .other: return .unknown
+    case .type, .other: return .unknown
     }
 }
 
@@ -613,7 +615,7 @@ private func resolveFormatStrings(
                 return .unknown
             }
             switch call.operands[index] {
-            case .other:
+            case .type, .other:
                 memo[key] = .unknown
                 return .unknown
             case .constant(let string):
@@ -945,7 +947,13 @@ private struct BlockSim {
             topFirst.reserveCapacity(effect.pop)
             for _ in 0 ..< effect.pop { topFirst.append(pop()) }
             let operands = Array(topFirst.reversed())
-            for _ in 0 ..< effect.push { push(.other) }
+            if symbol.owner == "java/lang/Class", symbol.name == "forName", case .constant(let name)? = operands.first,
+                !name.hasPrefix("[")
+            {
+                push(.type(name.replacingOccurrences(of: ".", with: "/")))
+            } else {
+                for _ in 0 ..< effect.push { push(.other) }
+            }
             if insn.opcode == .invokedynamic { return .ok(nil) }
             let callee = MethodRef(
                 className: symbol.owner, name: symbol.name, descriptor: symbol.descriptor)
@@ -994,7 +1002,10 @@ private func ldcValue(_ classFile: ClassFile, index: Int) -> LdcValue? {
             return nil
         }
         return .one(.constant(value))
-    case .integer, .float, .class, .methodHandle, .methodType:
+    case .class(let nameIndex):
+        let name = try? classFile.pool.utf8(at: nameIndex, source: classFile.thisClass)
+        return .one(name.map { .type($0) } ?? .other)
+    case .integer, .float, .methodHandle, .methodType:
         return .one(.other)
     case .long, .double:
         return .two
@@ -1163,4 +1174,88 @@ private func isUpperASCII(_ character: Character) -> Bool {
 private func lowerASCII(_ character: Character) -> Character {
     guard isUpperASCII(character), let scalar = character.unicodeScalars.first else { return character }
     return Character(UnicodeScalar(scalar.value + 32)!)
+}
+
+// MARK: - members found by name
+
+/// Methods that find methods or constructors of a class.
+private let memberLookups: [String: Set<String>] = [
+    "java/lang/Class": [
+        "getMethod", "getDeclaredMethod", "getConstructor", "getDeclaredConstructor", "getMethods",
+        "getDeclaredMethods", "getConstructors", "getDeclaredConstructors",
+    ],
+    "java/lang/invoke/MethodHandles$Lookup": ["findVirtual", "findStatic", "findSpecial", "findConstructor"],
+]
+
+func isMemberLookup(owner: String, name: String) -> Bool {
+    memberLookups[owner]?.contains(name) == true
+}
+
+/// What the call at `offset` finds, if a constant of the same block says in
+/// which class. The program can then call it, so its code has to be there.
+func membersFound(by offset: Int, in method: MethodInfo, of classFile: ClassFile) -> ReachabilityHint? {
+    guard let code = method.code,
+        let blocks = try? buildBasicBlocks(
+            code.instructions,
+            context: MethodContext(
+                className: classFile.thisClass, methodName: method.name, descriptor: method.descriptor),
+            source: classFile.thisClass, handlerPCs: code.exceptionTable.map(\.handlerPC)),
+        let block = blocks.first(where: { $0.start <= offset && offset < $0.end })
+    else { return nil }
+    var sim = BlockSim(
+        parameters: referenceParameterSlots(method), assignedAnywhere: assignedLocalSlots(code.instructions))
+    for insn in code.instructions where insn.offset >= block.start && insn.offset <= offset {
+        guard case .ok(let call) = sim.apply(insn, classFile: classFile) else { return nil }
+        guard insn.offset == offset, let call else { continue }
+        // A lookup takes the class after itself.
+        var operands = call.operands[...]
+        if call.callee.className != "java/lang/Class" { operands = operands.dropFirst() }
+        guard case .type(let type)? = operands.popFirst(), !type.hasPrefix("[") else { return nil }
+        var hint = ReachabilityHint(type: type)
+        switch call.callee.name {
+        case "getConstructor", "getDeclaredConstructor", "findConstructor", "getDeclaredConstructors":
+            hint.allConstructors = true
+        case "getConstructors": hint.publicConstructors = true
+        case "getDeclaredMethods": hint.allMethods = true
+        case "getMethods": hint.publicMethods = true
+        default:
+            if case .constant(let name)? = operands.first {
+                hint.methods = [ReachabilityHint.Method(name: name, parameters: nil)]
+            } else if !isPlatformClassName(type) {
+                // The name can be that of any method.
+                hint.allMethods = true
+                hint.publicMethods = true
+            } else {
+                return nil
+            }
+        }
+        return hint
+    }
+    return nil
+}
+
+/// The constant that code compares the name of a method with, after the call
+/// of `Method.getName` at `offset`. Such code looks through all methods of a
+/// class for one to call.
+func comparedMethodName(after offset: Int, in code: CodeAttribute, of classFile: ClassFile) -> String? {
+    let all = code.instructions
+    guard let call = all.firstIndex(where: { $0.offset == offset }) else { return nil }
+    func text(at index: Int) -> String? {
+        guard all.indices.contains(index), [.ldc, .ldcW].contains(all[index].opcode),
+            case .constantPool(let entry) = all[index].operand,
+            case .one(.constant(let text))? = ldcValue(classFile, index: entry)
+        else { return nil }
+        return text
+    }
+    func compares(at index: Int) -> Bool {
+        guard all.indices.contains(index), all[index].opcode == .invokevirtual,
+            case .constantPool(let entry) = all[index].operand,
+            let target = methodTarget(classFile: classFile, index: entry, source: classFile.thisClass)
+        else { return false }
+        return target.owner == "java/lang/String" && target.name == "equals"
+    }
+    if let name = text(at: call + 1), compares(at: call + 2) { return name }
+    guard compares(at: call + 1) else { return nil }
+    // Before the call is only what loads the method.
+    return (max(0, call - 4) ..< call).reversed().lazy.compactMap(text).first
 }

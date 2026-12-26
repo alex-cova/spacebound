@@ -61,7 +61,8 @@ public enum ClassSource {
             throw ClassSourceError.notFound(path)
         }
         var out: [ClassEntry] = []
-        for case let url as URL in enumerator where url.path.hasSuffix(".class") {
+        for case let url as URL in enumerator
+        where url.path.hasSuffix(".class") && url.lastPathComponent != "module-info.class" {
             out.append(ClassEntry(name: url.path, data: try Data(contentsOf: url)))
         }
         return out.sorted { $0.name < $1.name }
@@ -69,12 +70,13 @@ public enum ClassSource {
 
     static func loadArchive(_ archive: Archive, prefix: String, depth: Int) throws -> [ClassEntry] {
         var out: [ClassEntry] = []
+        for (_, entry) in try classEntries(of: archive) {
+            var data = Data()
+            _ = try archive.extract(entry, skipCRC32: false, consumer: { data.append($0) })
+            out.append(ClassEntry(name: prefix + entry.path, data: data))
+        }
         for entry in archive {
-            if entry.path.hasSuffix(".class") {
-                var data = Data()
-                _ = try archive.extract(entry, skipCRC32: false, consumer: { data.append($0) })
-                out.append(ClassEntry(name: prefix + entry.path, data: data))
-            } else if depth < 8, entry.path.hasSuffix(".jar") || entry.path.hasSuffix(".zip") {
+            if depth < 8, entry.path.hasSuffix(".jar") || entry.path.hasSuffix(".zip") {
                 var data = Data()
                 _ = try archive.extract(entry, skipCRC32: false, consumer: { data.append($0) })
                 let nested = try Archive(data: data, accessMode: .read)

@@ -17,6 +17,9 @@ func lockSupportFunction(name: String, descriptor: String) -> String? {
     case ("parkUntil", "(J)V"), ("parkUntil", "(Ljava/lang/Object;J)V"):
         return "spacebound_park_until"
     case ("unpark", "(Ljava/lang/Thread;)V"): return "spacebound_unpark"
+    case ("getBlocker", "(Ljava/lang/Thread;)Ljava/lang/Object;"): return "spacebound_get_blocker"
+    case ("setCurrentBlocker", "(Ljava/lang/Object;)V"): return "spacebound_set_blocker"
+    case ("getThreadId", "(Ljava/lang/Thread;)J"): return "spacebound_thread_id"
     default: return nil
     }
 }
@@ -55,12 +58,8 @@ enum BeanHook {
 
 func beanHook(owner: String, name: String) -> BeanHook? {
     switch (owner, name) {
-    // A call from the subclass names the subclass.
-    case ("java/beans/FeatureDescriptor", "getReturnType"), ("java/beans/PropertyDescriptor", "getReturnType"):
-        return .returnType
-    case ("java/beans/FeatureDescriptor", "getParameterTypes"),
-        ("java/beans/PropertyDescriptor", "getParameterTypes"):
-        return .parameterTypes
+    case ("java/beans/FeatureDescriptor", "getReturnType"): return .returnType
+    case ("java/beans/FeatureDescriptor", "getParameterTypes"): return .parameterTypes
     case ("java/beans/Introspector", "findMethod"): return .findMethod
     case ("sun/reflect/misc/ReflectUtil", "isPackageAccessible"): return .packageAccessible
     default: return nil
@@ -73,13 +72,11 @@ func beanHook(owner: String, name: String) -> BeanHook? {
 /// `Reference` also belongs here: past its assertion flag it only sets up the
 /// thread that enqueues cleared references, which the queue does itself. So
 /// does `Introspector`: it registers itself for `getBeanInfo`, which does not
-/// compile. The fields of `ArraysSupport` describe raw array memory, which
-/// only methods that are not compiled read.
+/// compile.
 func isDefaultedInitializer(owner: String, name: String) -> Bool {
     name == "<clinit>"
         && [
             "java/util/Arrays$LegacyMergeSort", referenceOwner, "java/beans/Introspector",
-            "jdk/internal/util/ArraysSupport", "sun/nio/fs/NativeBuffers", "sun/nio/ch/Util",
             "jdk/internal/misc/ExtendedMapMode", "java/math/BigInteger$RecursiveOp",
         ].contains(owner)
 }
@@ -101,7 +98,9 @@ func drainsClearedReferences(owner: String, name: String) -> Bool {
 /// True for JDK methods that have a body in the class file but run as a
 /// runtime hook, so nothing their body names is needed.
 public func isHookedJDKBody(owner: String, name: String, descriptor: String) -> Bool {
-    isComparableClassFor(owner: owner, name: name, descriptor: descriptor)
+    // A program that has the class runs all of it.
+    if owner == localeOwner { return isReplacedMethod(owner: owner, name: name) }
+    return isComparableClassFor(owner: owner, name: name, descriptor: descriptor)
         || isThrowableBody(owner: owner, name: name, descriptor: descriptor)
         || owner == "java/lang/Throwable" && name == "printStackTrace"
         || beanHook(owner: owner, name: name) != nil
@@ -112,78 +111,137 @@ public func isHookedJDKBody(owner: String, name: String, descriptor: String) -> 
             && isUnimplementedFormat(name: name, descriptor: descriptor)
         || isUnimplementedTimeCall(owner: owner, name: name) || isReplacedMethod(owner: owner, name: name)
         || isUnimplementedNetworkCall(owner: owner, name: name)
-        || owner == linesSpliterator && isUnimplementedFileSystemCall(owner: owner, name: name)
         || isNameOnlyClass(owner) || isModuleProviderCall(owner: owner, name: name)
         || isWorkerWithPermissions(owner: owner, name: name)
         || owner == classLoader && isUnimplementedLoaderCall(caller: "", owner: owner, name: name)
         || (owner == lockSupportOwner || owner == "java/util/concurrent/ThreadLocalRandom")
             && isIntrinsic(owner: owner, name: name, descriptor: descriptor, isStatic: true)
+        || unsafeOperation(owner: owner, name: name, descriptor: descriptor) != nil
 }
 
-/// The `Unsafe` operations with a direct equivalent in this object model.
-/// Field offsets come from `instanceLayout`; int, long and reference
-/// elements have their JDK sizes. Narrower elements do not (a `byte[]`
-/// here has stride 4), so no byte, short, char or boolean access is listed.
+/// The `Unsafe` operations that compile to memory accesses or constants. A
+/// type is the first letter of its descriptor. Fields and elements have the
+/// sizes of the JVM, so an operation works on any address that the JDK
+/// computes. An address outside the heap is an offset from no object.
+/// The rest of `Unsafe` is the JDK's own code on top of these, or a function
+/// of the runtime; see `unsafeFunction`.
 enum UnsafeOperation: Equatable {
-    /// Offset of the field named by the two constants pushed just before.
+    /// Offset of the field that a class and a name select.
     case fieldOffset
-    /// Offset of element 0, or the element size, of the array class
-    /// constant pushed just before.
+    /// Offset of element 0, or the element size, of an array class.
     case arrayBase, arrayScale
-    case load(type: String, plain: Bool)
-    case store(type: String, plain: Bool)
-    case compareAndSet(type: String)
+    case load(MemoryType, plain: Bool)
+    case store(MemoryType, plain: Bool)
+    case compareAndSet(MemoryType)
     /// Like `compareAndSet`, but answers the value it found.
-    case compareAndExchange(type: String)
+    case compareAndExchange(MemoryType)
     /// Atomic read-modify-write with an LLVM `atomicrmw` operator.
-    case update(type: String, op: String)
+    case update(MemoryType, op: String)
+    case fence
     case park
+
+    /// Whether it reads or writes the memory at an object and an offset.
+    var isAccess: Bool {
+        switch self {
+        case .fieldOffset, .arrayBase, .arrayScale, .fence, .park: return false
+        case .load, .store, .compareAndSet, .compareAndExchange, .update: return true
+        }
+    }
 }
 
-func unsafeOperation(name: String, descriptor: String) -> UnsafeOperation? {
+func unsafeOperation(owner: String, name: String, descriptor: String) -> UnsafeOperation? {
+    if owner == scopedMemoryAccess {
+        // Buffers use it with the session of the memory segment that they
+        // show. There are no segments, so there is none to check.
+        guard descriptor.hasPrefix(memorySession) else { return nil }
+        switch unsafeOperation(
+            owner: unsafeOwner, name: name, descriptor: "(" + descriptor.dropFirst(memorySession.count))
+        {
+        case let operation? where operation.isAccess: return operation
+        default: return nil
+        }
+    }
+    guard owner == unsafeOwner else { return nil }
     switch (name, descriptor) {
     case ("objectFieldOffset", "(Ljava/lang/Class;Ljava/lang/String;)J"): return .fieldOffset
     case ("arrayBaseOffset", "(Ljava/lang/Class;)I"): return .arrayBase
     case ("arrayIndexScale", "(Ljava/lang/Class;)I"): return .arrayScale
+    case ("fullFence", "()V"): return .fence
     case ("park", "(ZJ)V"): return .park
     default: break
     }
-    for (suffix, d, type) in [
-        ("Int", "I", "i32"), ("Long", "J", "i64"), ("Reference", "Ljava/lang/Object;", "ptr"),
-    ] {
+    for (suffix, d) in unsafeTypes where name.contains(suffix) {
+        let type = MemoryType(d)
         let load = "(Ljava/lang/Object;J)\(d)"
         let store = "(Ljava/lang/Object;J\(d))V"
         let update = "(Ljava/lang/Object;J\(d))\(d)"
+        // The JDK compares a boolean as a byte and a floating-point number by
+        // its bits, and adds to those in a loop.
+        let isAtomic = !["Z", "F", "D"].contains(d)
+        let isNumber = isAtomic && d.count == 1
         switch (name, descriptor) {
-        case ("get\(suffix)", load): return .load(type: type, plain: true)
+        case ("get\(suffix)", load): return .load(type, plain: true)
         case ("get\(suffix)Volatile", load), ("get\(suffix)Acquire", load),
             ("get\(suffix)Opaque", load):
-            return .load(type: type, plain: false)
-        case ("put\(suffix)", store): return .store(type: type, plain: true)
+            return .load(type, plain: false)
+        case ("put\(suffix)", store): return .store(type, plain: true)
         case ("put\(suffix)Volatile", store), ("put\(suffix)Release", store),
             ("put\(suffix)Opaque", store):
-            return .store(type: type, plain: false)
-        case ("compareAndSet\(suffix)", "(Ljava/lang/Object;J\(d)\(d))Z"),
-            ("weakCompareAndSet\(suffix)", "(Ljava/lang/Object;J\(d)\(d))Z"),
-            ("weakCompareAndSet\(suffix)Plain", "(Ljava/lang/Object;J\(d)\(d))Z"),
-            ("weakCompareAndSet\(suffix)Acquire", "(Ljava/lang/Object;J\(d)\(d))Z"),
-            ("weakCompareAndSet\(suffix)Release", "(Ljava/lang/Object;J\(d)\(d))Z"):
-            return .compareAndSet(type: type)
-        case ("compareAndExchange\(suffix)", "(Ljava/lang/Object;J\(d)\(d))\(d)"),
-            ("compareAndExchange\(suffix)Acquire", "(Ljava/lang/Object;J\(d)\(d))\(d)"),
-            ("compareAndExchange\(suffix)Release", "(Ljava/lang/Object;J\(d)\(d))\(d)"):
-            return .compareAndExchange(type: type)
-        case ("getAndSet\(suffix)", update): return .update(type: type, op: "xchg")
-        case ("getAndAdd\(suffix)", update) where type != "ptr":
-            return .update(type: type, op: "add")
-        case ("getAndBitwiseAnd\(suffix)", update) where type != "ptr":
-            return .update(type: type, op: "and")
-        case ("getAndBitwiseOr\(suffix)", update) where type != "ptr":
-            return .update(type: type, op: "or")
+            return .store(type, plain: false)
+        case ("compareAndSet\(suffix)", "(Ljava/lang/Object;J\(d)\(d))Z") where isAtomic,
+            ("weakCompareAndSet\(suffix)", "(Ljava/lang/Object;J\(d)\(d))Z") where isAtomic,
+            ("weakCompareAndSet\(suffix)Plain", "(Ljava/lang/Object;J\(d)\(d))Z") where isAtomic,
+            ("weakCompareAndSet\(suffix)Acquire", "(Ljava/lang/Object;J\(d)\(d))Z") where isAtomic,
+            ("weakCompareAndSet\(suffix)Release", "(Ljava/lang/Object;J\(d)\(d))Z") where isAtomic:
+            return .compareAndSet(type)
+        case ("compareAndExchange\(suffix)", "(Ljava/lang/Object;J\(d)\(d))\(d)") where isAtomic,
+            ("compareAndExchange\(suffix)Acquire", "(Ljava/lang/Object;J\(d)\(d))\(d)") where isAtomic,
+            ("compareAndExchange\(suffix)Release", "(Ljava/lang/Object;J\(d)\(d))\(d)") where isAtomic:
+            return .compareAndExchange(type)
+        case ("getAndSet\(suffix)", update) where isAtomic: return .update(type, op: "xchg")
+        case ("getAndAdd\(suffix)", update) where isNumber: return .update(type, op: "add")
+        case ("getAndBitwiseAnd\(suffix)", update) where isNumber: return .update(type, op: "and")
+        case ("getAndBitwiseOr\(suffix)", update) where isNumber: return .update(type, op: "or")
+        case ("getAndBitwiseXor\(suffix)", update) where isNumber: return .update(type, op: "xor")
         default: continue
         }
     }
     return nil
+}
+
+private let memorySession = "(Ljdk/internal/foreign/MemorySessionImpl;"
+
+private let unsafeTypes = [
+    ("Boolean", "Z"), ("Byte", "B"), ("Short", "S"), ("Char", "C"), ("Int", "I"), ("Long", "J"), ("Float", "F"),
+    ("Double", "D"), ("Reference", "Ljava/lang/Object;"),
+]
+
+/// The native methods of `Unsafe` that the runtime has.
+func unsafeFunction(name: String, descriptor: String) -> String? {
+    switch (name, descriptor) {
+    case ("allocateMemory0", _): return "spacebound_unsafe_allocate"
+    case ("reallocateMemory0", _): return "spacebound_unsafe_reallocate"
+    case ("freeMemory0", _): return "spacebound_unsafe_free"
+    case ("setMemory0", _): return "spacebound_unsafe_set_memory"
+    case ("copyMemory0", _): return "spacebound_unsafe_copy_memory"
+    // The initializers of `NativeBuffers` and `sun.nio.ch.Util` do not run, so
+    // they call these without an object; see `ignoresReceiver`.
+    case ("copyMemory", "(Ljava/lang/Object;JLjava/lang/Object;JJ)V"): return "spacebound_unsafe_copy_memory"
+    case ("putByte", "(JB)V"): return "spacebound_unsafe_put_byte"
+    case ("getByte", "(J)B"): return "spacebound_unsafe_get_byte"
+    case ("setMemory", "(JJB)V"): return "spacebound_unsafe_set_bytes"
+    case ("copySwapMemory0", _): return "spacebound_unsafe_copy_swapped"
+    case ("pageSize", "()I"): return "spacebound_unsafe_page_size"
+    case ("objectFieldOffset0", _), ("staticFieldOffset0", _): return "spacebound_unsafe_field_offset"
+    case ("staticFieldBase0", _): return "spacebound_unsafe_static_base"
+    case ("shouldBeInitialized0", _): return "spacebound_unsafe_should_be_initialized"
+    case ("ensureClassInitialized0", _): return "spacebound_unsafe_initialize"
+    case ("allocateInstance", _): return "spacebound_unsafe_allocate_instance"
+    case ("throwException", _): return "spacebound_unsafe_throw"
+    case ("unpark", _): return "spacebound_unsafe_unpark"
+    case ("getLoadAverage0", _): return "spacebound_unsafe_load_average"
+    default: return nil
+    }
 }
 
 // MARK: - Intrinsic table
@@ -198,7 +256,11 @@ func unsafeOperation(name: String, descriptor: String) -> UnsafeOperation? {
 public func isIntrinsic(
     owner: String, name: String, descriptor: String, isStatic: Bool, isLoaded: Bool = false
 ) -> Bool {
-    if isLoaded, isRuntimeSocket(owner) || owner == printStreamClass { return false }
+    // The runtime has a small version of these, for builds without the classes.
+    if isLoaded,
+        isRuntimeSocket(owner) || owner == printStreamClass || owner == loggingLevelOwner || owner == localeOwner
+            || owner == unsafeOwner && name == "getUnsafe" || owner == "org/apache/commons/logging/Log" || owner == "org/apache/commons/logging/LogFactory"
+    { return false }
     // println family on System.out.
     if !isStatic, owner == "java/io/PrintStream", name == "println" {
         return descriptor == "()V" || descriptor == "(I)V" || descriptor == "(J)V"
@@ -377,10 +439,8 @@ public func isIntrinsic(
             break
         }
     }
-    // Commons-logging ships Java-8 bytecode (major 52), below the frozen
-    // 61/65 gate, so its classes never load. Spring calls it pervasively
-    // for field-initializer logging; the closed image has no logging
-    // backend, so level checks answer false and all writes are no-ops.
+    // Spring calls commons-logging all over. Without the library among the
+    // inputs, nothing is logged.
     if !isStatic, owner == "org/apache/commons/logging/Log" {
         switch (name, descriptor) {
         case ("isDebugEnabled", "()Z"), ("isInfoEnabled", "()Z"),
@@ -514,7 +574,9 @@ public func isIntrinsic(
     if isIntrinsicException(owner), !isStatic, name == "<init>" {
         if descriptor == "()V" || descriptor == "(Ljava/lang/String;)V"
             || descriptor == "(Ljava/lang/Throwable;)V"
-            || descriptor == "(Ljava/lang/String;Ljava/lang/Throwable;)V" {
+            || descriptor == "(Ljava/lang/String;Ljava/lang/Throwable;)V"
+            || descriptor == "(Ljava/lang/String;Ljava/lang/Throwable;ZZ)V"
+        {
             return true
         }
         // JDK AssertionError(long) is String.valueOf of the long. The
@@ -523,8 +585,7 @@ public func isIntrinsic(
         if owner == "java/lang/AssertionError", descriptor == "(J)V" { return true }
         if owner == "java/lang/AssertionError", descriptor == "(I)V" { return true }
         if owner == "java/lang/AssertionError", descriptor == "(Ljava/lang/Object;)V" { return true }
-        // HotSpot's message for the int constructor.
-        if owner == "java/lang/ArrayIndexOutOfBoundsException", descriptor == "(I)V" { return true }
+        if isIndexConstructor(owner: owner, descriptor: descriptor) { return true }
     }
     if !isStatic, isInheritedRuntimeMethod(owner: owner, name: name, descriptor: descriptor) { return true }
     // Object defaults (filled into vtables; overrides compile normally).
@@ -623,11 +684,9 @@ public func isIntrinsic(
         // naming the method instead of miscompiling.
         if !isStatic {
             switch (name, descriptor) {
-            case ("getProtectionDomain", "()Ljava/security/ProtectionDomain;"),
-                ("setSigners", "([Ljava/lang/Object;)V"),
+            case ("setSigners", "([Ljava/lang/Object;)V"),
                 ("newInstance", "()Ljava/lang/Object;"),
-                ("getGenericSuperclass", "()Ljava/lang/reflect/Type;"),
-                ("toGenericString", "()Ljava/lang/String;"):
+                ("getGenericSuperclass", "()Ljava/lang/reflect/Type;"):
                 return true
             default:
                 break
@@ -645,12 +704,13 @@ public func isIntrinsic(
     // answers null and no operation reads its receiver. isBigEndian answers
     // from a byte-order probe, and the operations in `unsafeOperation` compile
     // to plain or atomic memory accesses. Any other Unsafe use is rejected.
-    if !isStatic, owner == "jdk/internal/misc/Unsafe", name == "isBigEndian",
+    if !isStatic, owner == "jdk/internal/misc/Unsafe", name == "isBigEndian" || name == "unalignedAccess",
         descriptor == "()Z" {
         return true
     }
-    if isVarHandleHook(owner: owner, name: name, isStatic: isStatic) { return true }
-    if !isStatic, owner == unsafeOwner, unsafeOperation(name: name, descriptor: descriptor) != nil {
+    if isMethodHandleCall(owner: owner, name: name) { return true }
+    if isVarHandleHook(owner: owner, name: name, isStatic: isStatic, isLoaded: isLoaded) { return true }
+    if !isStatic, unsafeOperation(owner: owner, name: name, descriptor: descriptor) != nil {
         return true
     }
     // Per-thread probe that ConcurrentHashMap uses to spread its counters.
@@ -665,7 +725,6 @@ public func isIntrinsic(
     if isComparableClassFor(owner: owner, name: name, descriptor: descriptor) { return true }
     if isStatic, owner == lockSupportOwner {
         return lockSupportFunction(name: name, descriptor: descriptor) != nil
-            || (name == "setCurrentBlocker" && descriptor == "(Ljava/lang/Object;)V")
     }
     if isStatic, beanHook(owner: owner, name: name) != nil { return true }
     if isPlatformHook(owner: owner, name: name, descriptor: descriptor, isStatic: isStatic) { return true }
@@ -687,21 +746,6 @@ public func isIntrinsic(
     // below reports the platform fact so the class initializes correctly.
     if isStatic, owner == "java/lang/StringUTF16", name == "isBigEndian",
         descriptor == "()Z" {
-        return true
-    }
-    // ArraysSupport.utf16hashCode is reached from StringUTF16 hashing paths
-    // the verified subset never executes (all String hashing goes through
-    // hooks). It stays a loud trap so any new caller is caught, not
-    // miscompiled.
-    if isStatic, owner == "jdk/internal/util/ArraysSupport", name == "utf16hashCode",
-        descriptor == "(I[BII)I" {
-        return true
-    }
-    // String hashing funnels through here past the Latin-1/UTF-16 entry
-    // points; the actual hash comes from hooks, so reaching this at run
-    // time means unverified input and aborts loudly.
-    if isStatic, owner == "jdk/internal/util/ArraysSupport", name == "vectorizedHashCode",
-        descriptor == "(Ljava/lang/Object;IIII)I" {
         return true
     }
     if !isStatic, owner == "java/lang/reflect/Method",
@@ -751,16 +795,6 @@ public func isIntrinsic(
     if !isStatic, owner == "java/lang/reflect/Method", name == "getDeclaredAnnotation",
         descriptor == "(Ljava/lang/Class;)Ljava/lang/annotation/Annotation;" {
         return true
-    }
-    // Signature and AnnotatedType data live outside the subset; these
-    // compile and abort loudly naming the method.
-    if !isStatic, owner == "java/lang/reflect/Method" {
-        switch (name, descriptor) {
-        case ("toGenericString", "()Ljava/lang/String;"):
-            return true
-        default:
-            break
-        }
     }
     if !isStatic, owner == "java/lang/reflect/Constructor" {
         switch (name, descriptor) {
@@ -1236,11 +1270,11 @@ public func isIntrinsic(
         descriptor == "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;" {
         return true
     }
-    if isStatic, owner == "java/lang/StackWalker", name == "getInstance",
+    if isStatic, owner == "java/lang/StackWalker", name == "getInstance", !isLoaded,
         descriptor == "(Ljava/lang/StackWalker$Option;)Ljava/lang/StackWalker;" {
         return true
     }
-    if !isStatic, owner == "java/lang/StackWalker", name == "walk",
+    if !isStatic, owner == "java/lang/StackWalker", name == "walk", !isLoaded,
         descriptor == "(Ljava/util/function/Function;)Ljava/lang/Object;" {
         return true
     }
@@ -1587,7 +1621,6 @@ public func isIntrinsicException(_ owner: String) -> Bool {
         "java/net/SocketTimeoutException",
         "java/lang/InterruptedException",
         "java/util/NoSuchElementException",
-        "java/util/regex/PatternSyntaxException",
         "java/io/UnsupportedEncodingException",
         invocationTargetException:
         return true
@@ -1697,7 +1730,7 @@ public let unloadedEnumBinaries: Set<String> = [
 /// One instance field's codegen layout.
 public struct FieldLayout: Sendable {
     public let byteOffset: Int
-    public let llvmType: String // i32, i64, or ptr
+    public let llvmType: String // i8, i16, i32, i64, or ptr
     public let type: JvmType
 }
 
@@ -1748,15 +1781,11 @@ public func instanceLayout(
                     context: context, offset: nil,
                     message: "malformed field descriptor `\(field.descriptor)`")
             }
-            let (size, llvm): (Int, String)
-            switch type {
-            case .int, .float: size = 4; llvm = "i32"
-            case .long, .double: size = 8; llvm = "i64"
-            case .object, .array, .null: size = 8; llvm = "ptr"
-            }
+            let memory = MemoryType(field.descriptor)
+            let size = memory.bytes
             offset = (offset + size - 1) / size * size
             fields[key] = FieldLayout(
-                byteOffset: offset, llvmType: llvm, type: type)
+                byteOffset: offset, llvmType: memory.stored, type: type)
             offset += size
         }
     }
@@ -1886,4 +1915,27 @@ public func vtableDefault(name: String, descriptor: String) -> String? {
     return nil
 }
 
+/// A constructor that makes its message of an index.
+func isIndexConstructor(owner: String, descriptor: String) -> Bool {
+    switch descriptor {
+    case "(I)V":
+        return [
+            "java/lang/IndexOutOfBoundsException", "java/lang/ArrayIndexOutOfBoundsException",
+            "java/lang/StringIndexOutOfBoundsException",
+        ].contains(owner)
+    case "(J)V": return owner == "java/lang/IndexOutOfBoundsException"
+    default: return false
+    }
+}
 
+/// The bytes of an element, by the name of the constant that `Unsafe` has for
+/// it. For builds without that class.
+func arrayScale(constant name: String) -> Int? {
+    switch name {
+    case "ARRAY_BOOLEAN_INDEX_SCALE", "ARRAY_BYTE_INDEX_SCALE": return 1
+    case "ARRAY_CHAR_INDEX_SCALE", "ARRAY_SHORT_INDEX_SCALE": return 2
+    case "ARRAY_FLOAT_INDEX_SCALE", "ARRAY_INT_INDEX_SCALE": return 4
+    case "ARRAY_DOUBLE_INDEX_SCALE", "ARRAY_LONG_INDEX_SCALE", "ARRAY_OBJECT_INDEX_SCALE": return 8
+    default: return nil
+    }
+}

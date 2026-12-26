@@ -55,5 +55,14 @@ extension ClassFile {
         }
     }
 
+    /// The classes that may extend a sealed class, none for any other.
+    public var permittedSubclasses: [String] {
+        guard let permitted = attributes.first(where: { $0.name == "PermittedSubclasses" }) else { return [] }
+        let bytes = [UInt8](permitted.data)
+        return stride(from: 2, to: bytes.count - 1, by: 2).compactMap {
+            try? pool.className(at: index(bytes, $0), source: thisClass)
+        }
+    }
+
     private func index(_ bytes: [UInt8], _ at: Int) -> Int { Int(bytes[at]) << 8 | Int(bytes[at + 1]) }
 }

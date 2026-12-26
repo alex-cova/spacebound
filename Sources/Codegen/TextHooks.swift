@@ -1,3 +1,6 @@
+import Analysis
+import ClassFile
+
 /// Runtime functions for `java.util.Locale` and `java.util.regex`, which the
 /// runtime implements.
 func textFunction(owner: String, name: String, descriptor: String, isStatic: Bool) -> String? {
@@ -24,7 +27,6 @@ private func localeFunction(name: String, descriptor: String) -> String? {
     case ("of", "(\(text)\(text)\(text))\(locale)"): return "spacebound_locale_of3"
     case ("equals", _): return "spacebound_locale_equals"
     case ("hashCode", _): return "spacebound_locale_hash"
-    case ("getAvailableLocales", _): return "spacebound_available_locales"
     case ("forLanguageTag", _): return "spacebound_locale_for_language_tag"
     case ("toLanguageTag", _): return "spacebound_locale_to_language_tag"
     case ("getScript", _): return "spacebound_locale_get_script"
@@ -77,5 +79,21 @@ private func matcherFunction(name: String, descriptor: String) -> String? {
     case ("appendReplacement", _): return "spacebound_matcher_append_replacement"
     case ("appendTail", _): return "spacebound_matcher_append_tail"
     default: return nil
+    }
+}
+
+extension ModuleGen {
+    /// The runtime reads regular expressions, and throws the JDK's exception for
+    /// a wrong one if the program names that class.
+    mutating func emitPatternErrorAdoption(meta: String) {
+        let constructor = patternErrorConstructor
+        guard classFile.thisClass == constructor.className, context.compiledMethods?.contains(constructor) ?? true,
+            let layout = try? instanceLayout(
+                of: constructor.className, hierarchy: context.hierarchy,
+                context: MethodContext(className: constructor.className, methodName: "<clinit>", descriptor: "()V"))
+        else { return }
+        let function = mangleMethod(
+            className: constructor.className, name: constructor.name, descriptor: constructor.descriptor)
+        emit("  call void @spacebound_adopt_pattern_error(ptr @\(meta), ptr @\(function), i64 \(layout.size))")
     }
 }

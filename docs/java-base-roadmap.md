@@ -6,24 +6,22 @@ with the JVM, from the bottom up. A Spring Boot program is built all along, to
 show which gaps matter, but nothing in the compiler or the runtime may know of
 Spring Boot to get it through.
 
-**No Beta claim yet:** the Spring Boot program does not build.
+**The Spring Boot program runs** on Linux and answers as on the JVM, see
+[below](#spring-boot). That is one small web program. What it does not use is
+still open, and the table says how far each part is.
 
 ## Where it stands
 
 | Phase | State |
 |---|---|
 | 1. JVM fundamentals | Done on Linux. See [below](#phase-1-jvm-fundamentals) for the exceptions |
-| 2. Object model | Started: three differences found |
+| 2. Object model | Done on Linux. See [below](#phase-2-object-model) for the exceptions |
 | 3. Core `java.lang` | Not started. Much of it works, see the inventory |
 | 4. Collections and utilities | Not started |
 | 5. Concurrency | Not started |
-| 6. Reflection and dynamic features | Not started |
-| 7. The rest of `java.base` | Not started |
-| 8. Spring Boot | The program and its check exist. 548 build errors |
-
-**Next:** let a default build load every class of `java.base`. A list in
-`Sources/Driver/OpenJDK.swift` names the classes that it may load, and that
-list alone holds back 23,488 methods. No other single gap comes close.
+| 6. Reflection and dynamic features | Mostly there: any class of `java.base` loads, and method handles, proxies, generic types, class loaders and reachability metadata work. See [below](#phase-6-reflection-and-dynamic-features) |
+| 7. The rest of `java.base` | Started with what Spring Boot needs: channels, mapped files, `jar:` URLs, security providers, resource bundles |
+| 8. Spring Boot | The first program passes its check on Linux. PetClinic is not tried yet |
 
 ## The words
 
@@ -43,41 +41,43 @@ none of these numbers.
 ## Inventory of java.base
 
 OpenJDK 21.0.13.1+2-LTS (Corretto) for Linux x86-64: 7,616 classes and 67,589
-methods, 3,963 of them abstract. Counted on main at 2d9dac8, with #35 and #36.
+methods, 3,963 of them abstract. "Before" is main at 2d9dac8, "Open" is with
+every class of `java.base` open to a default build, "Memory" has memory laid out
+as on the JVM too, and "Now" is with what Spring Boot needed.
 
-| Status | Methods |
-|---|---|
-| `VERIFIED` | 9,493 |
-| `IMPLEMENTED_UNVERIFIED` | 15,055 |
-| `MISSING` | 4,121 |
-| `BLOCKED` | 23,488 |
-| `UNSUPPORTED_BY_DESIGN` | 11,469 |
+| Status | Before | Open | Memory | Now |
+|---|---|---|---|---|
+| `VERIFIED` | 9,493 | 10,387 | 10,499 | 12,716 |
+| `IMPLEMENTED_UNVERIFIED` | 15,055 | 35,477 | 35,732 | 34,165 |
+| `MISSING` | 4,121 | 3,227 | 2,782 | 2,390 |
+| `BLOCKED` | 23,488 | 3,066 | 3,144 | 2,887 |
+| `UNSUPPORTED_BY_DESIGN` | 11,469 | 11,469 | 11,469 | 11,468 |
 
-The 24,548 methods of the first two rows come from:
+The 46,881 methods of the first two rows come from:
 
 | Source | Methods | Verified |
 |---|---|---|
-| OpenJDK's bytecode, compiled | 22,653 | 8,327 |
-| The C runtime or code that the compiler writes | 1,696 | 1,090 |
-| Our own version of the class, in `runtime/java` | 199 | 76 |
+| OpenJDK's bytecode, compiled | 44,528 | 11,348 |
+| The C runtime or code that the compiler writes | 2,004 | 1,212 |
+| Our own version of the class, in `runtime/java` | 349 | 156 |
 
 What holds the others back:
 
 | Methods | Reason |
 |---|---|
-| 23,488 | The list of classes does not name the class |
-| 2,016 | The C runtime has the class, but not the method: `Class`, `ClassLoader`, `Module`, `String`, the boxes and others |
-| 1,019 | The method exists by name only, and stops the program with a message when called |
-| 354 | A native method without an implementation |
-| 202 | Our own version of the class lacks it |
-| 530 | The compiler rejects it. Most need `Unsafe` or a `VarHandle` for `byte`, `short`, `char`, `boolean`, `float` or `double` |
+| 2,887 | `withheldJDKPackages` or `runtimeJDKClasses` leaves the class out |
+| 890 | The C runtime has the class, but not the method: `Class`, `ClassLoader`, `Module`, the boxes and others |
+| 622 | The method exists by name only, and stops the program with a message when called |
+| 199 | A native method without an implementation |
+| 495 | Our own version of the class lacks it |
+| 184 | The compiler rejects it, mostly for a call of one of the methods above |
 
 What is unsupported by design:
 
 | Methods | Reason |
 |---|---|
 | 5,668 | Writes class files (ASM and `jdk.internal.classfile`), and there is no JVM to load them |
-| 3,036 | The JVM's machinery behind `invokedynamic`, method handles and variable handles. The compiler does this work |
+| 3,035 | The JVM's machinery behind `invokedynamic`, method handles and variable handles. The compiler does this work |
 | 1,951 | `java.lang.foreign`, a preview feature in Java 21 |
 | 586 | Reads the JDK's runtime image, which a native program does not have |
 | 191 | Starts or serves a JVM |
@@ -170,8 +170,64 @@ Exceptions that remain:
   the receiver of a field. `javac` cannot produce such code, and a class file
   from another source is trusted not to have it.
 - Arrays of `byte`, `boolean`, `char`, `short` and `int` are one kind to the
-  verifier, and an element takes four bytes in memory.
+  verifier.
 - `ldc` of a dynamic constant is a build error. `javac` 21 does not write one.
+
+## Phase 2: object model
+
+Four programs of `fixtures/jvm` compare with the JVM: which method a call runs
+(`Dispatch`, `one.Leaf`), types, arrays and identity (`Identity`), and when
+initializers run (`Startup`).
+
+What differed, now fixed:
+
+| Defect | Effect |
+|---|---|
+| Package-private methods of two packages were one method | A call could run the wrong one |
+| `Class.forName` with a constant name did not initialize the class | Its static block ran later or never |
+| Interfaces with default methods were never initialized | Their constants could be null |
+| Every cast to `Serializable` or `Cloneable` succeeded | No `ClassCastException` |
+| A lambda with a second interface did not have it | A cast to it failed |
+| The second use of a class that failed to start | Wrong exception text |
+
+Exceptions that remain: a library that was compiled before (`spacebound lib`)
+keeps one place for a package-private method's name and types, and a lambda
+with bridge methods is a build error.
+
+## Every class of java.base
+
+This is phase 6 work done early, because the phases above it need it. A
+default build used to name each class of the JDK that it may load. Now it
+loads any class of `java.base` that reachable code names, and
+`withheldJDKPackages` and `runtimeJDKClasses` in `Sources/Driver/OpenJDK.swift`
+name the exceptions with their reasons.
+
+That alone would make programs large, so the compiler also learned to leave
+more out: methods of classes that never have an object, branches on constants,
+and conversions that no format string of the program uses. Together:
+
+| Program, `-O0`, Linux | Before | After |
+|---|---|---|
+| Prints a line | 0.33 MB | 0.39 MB |
+| One `String.format` | 6.4 MB | 3.3 MB |
+| A map, a stream and a collector | 13.2 MB | 3.9 MB |
+
+Later the program with `String.format` was at 1.3 MB, and it is at 2.7 MB with
+the JDK's own `Locale`, which brings `ConcurrentHashMap` and the system
+properties with it.
+
+## Memory as the JVM has it
+
+Elements of arrays and fields take the bytes of their type: one for `byte` and
+`boolean`, two for `char` and `short`. Before, each took at least four. The
+JDK's own classes for buffers, texts and hashes work on the bytes of an array,
+so they expect that layout. With it the JDK's `Unsafe` is compiled as it is,
+and `VarHandle` and `sun.misc.Unsafe` work for every type. `FieldAccess`,
+`VariableHandles` and `RawMemory` in `fixtures/spring` compare with the JVM.
+
+Reflection now reads and writes a field at its address instead of through code
+made for each class. That follows the JVM's rules for conversions, final fields
+and messages, and works without `--reflection`.
 
 ## Spring Boot
 
@@ -188,22 +244,55 @@ questions on the JVM and natively, with two profiles, and compares.
 | Without those, main at a1049be | 5, all from the verifier, before it looks further |
 | After phase 1 | 682 |
 | With dates as text (#35) | 548 |
-| Experiment before #35: any class of `java.base` may load | 454 |
+| Any class of `java.base` loads | 0, but it stopped at its start |
+| Method handles, channels and what the metadata of the libraries names | 0, and it answers as on the JVM |
 
-The experiment is not in the repository. What is left in it: classes of other
-modules (`java.desktop` for beans, `java.logging`, `java.management`,
-`java.naming`, `java.xml`, `java.sql`), classes that the runtime owns, natives
-of `epoll`, natives of Tomcat's optional library, assertions in libraries, and
-a `VarHandle` for `boolean`.
+The check asks for greetings, settings, orders as JSON, what validation and
+unknown pages answer, and thirty orders at once, then ends the program with
+`SIGTERM`. The answers and the exit status are those of the JVM, at `-O0` and
+at `-O2`. The program links the C library and nothing of Java.
+
+Measured on Linux with four cores, from the start to the first answer:
+
+| | JVM 21, with Spring's ahead-of-time classes | `-O0` | `-O2` |
+|---|---|---|---|
+| Start | 1.9 s | 0.7 s | 0.3 s |
+| Memory after it | 170 to 220 MB | 245 MB | 158 MB |
+| Program | 20 MB, and a JVM | 330 MB | 224 MB |
+| Build | | 55 s | 280 s |
+
+The build reads the jar of Spring Boot as it is, with its `Start-Class`, nested
+jars and classes for later releases. The classes that reflection needs come
+from the files that Spring and the libraries write for any ahead-of-time
+compiler (`reflect-config.json` and `reachability-metadata.json`). Nothing in
+the compiler or the runtime was made for this program. The hooks in
+`SpringHooks.swift`, for Spring without Boot, are older than it.
+
+One difference is by design: the JVM gets `spring.aot.enabled` as an option,
+and the native program reads it from `spring.properties`.
+
+## Phase 6: reflection and dynamic features
+
+Each has a program in `fixtures/spring` that compares with the JVM.
+
+| Part | Programs |
+|---|---|
+| Method handles and variable handles, with the conversions of a call | `MethodHandleCalls`, `VariableHandles` |
+| Generic types, also ones that only a signature names | `SignatureTypes`, `GenericTexts` |
+| Methods that a program finds by comparing names | `NamedMethods` |
+| Sealed classes, module layers, interfaces of the runtime's classes | `ClassObjects`, `ModuleLayers`, `Interfaces` |
+| Class loaders with packages, resources and `jar:` URLs | `ClassLoading`, `LoaderPackages`, `JarConnections` |
+| Resource bundles, also as classes | `Bundles` |
+| Files that say what reflection reaches | `Packages`, and the Spring Boot program |
+
+A class that a program makes while it runs, from bytes, is not possible in an
+ahead-of-time compiler without an interpreter. `defineClass` throws an
+`UnsupportedOperationException` that names the class.
 
 ## Next, in this order
 
-1. Load every class of `java.base` unless there is a reason against it, and
-   write the reason down. This is phase 6 work done early, because everything
-   above needs it.
-2. The object model (phase 2): package-private methods across packages, the
-   interfaces of arrays, and errors in the start of a class.
-3. `Unsafe` and `VarHandle` for all kinds of values.
-4. Jars of Spring Boot as they are: `Start-Class`, nested jars, module
-   descriptors, and classes for later releases.
-5. The other modules that Spring Boot reaches.
+1. Phases 3 to 5: verify core `java.lang`, collections and concurrency class by
+   class from the inventory. Most of it is compiled and not yet verified.
+2. What still stops a program when it is called: object streams, the XML
+   parsers of `java.xml`, and the details of other threads.
+3. PetClinic, with its database and templates.

@@ -89,7 +89,8 @@ spacebound build [options] <input.jar | classes-dir>...
 | `-O0`, `-O2` (`--opt-level 0\|2`) | Clang optimization level for generated code and the runtime (default `-O0`) |
 | `--coverage` | The program adds the name of each method it runs to the file that `SPACEBOUND_COVERAGE` names |
 | `--clang <path>` | Clang binary to use |
-| `-v, --verbose` | Verbose progress |
+| `--why <class.method>` | Print the calls that bring a method, such as `java.util.HashMap.put`, or a whole class into the program (repeatable) |
+| `-v, --verbose` | Verbose progress, and for each method that cannot be compiled, the calls that lead to it |
 
 #### Build cache
 
@@ -200,7 +201,7 @@ scripts/check-opt-levels.sh # all JVM parity scripts at -O0 and -O2, compared
 
 Parity scripts compile each fixture with both `java` and Spacebound and diff stdout, stderr, and exit status byte-for-byte. A few cases check a native-only expectation instead, where the contract documents a divergence.
 
-`scripts/ci.sh` needs macOS arm64 and a JDK 21 that ships `jmods`. `check-phase5.sh` runs only when `SPACEBOUND_JDK27_HOME` points at a JDK 27, because its internal-API fixtures do not compile on 21; otherwise it is reported as skipped. The same script runs on GitHub Actions for pull requests and pushes to `main` ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)). A second job there runs `check-opt-levels.sh`, which compares `-O2` with `-O0` and with the JVM. Not part of either: `check-features.sh` (still fails to build, see the [v7 contract](docs/beta-subset-v7.md)), the Spring Boot jar checks (they need a `test.jar` that is not in the repository), and `check-jdk-inventory.sh`.
+`scripts/ci.sh` needs macOS arm64 and a JDK 21 that ships `jmods`. `check-phase5.sh` runs only when `SPACEBOUND_JDK27_HOME` points at a JDK 27, because its internal-API fixtures do not compile on 21; otherwise it is reported as skipped. The same script runs on GitHub Actions for pull requests and pushes to `main` ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)). A second job there runs `check-opt-levels.sh`, which compares `-O2` with `-O0` and with the JVM, and another one runs `check-boot.sh`, which builds a Spring Boot program with Maven and compares its answers. Not part of either: `check-features.sh` (still fails to build, see the [v7 contract](docs/beta-subset-v7.md)), the Spring Boot jar checks (they need a `test.jar` that is not in the repository), and `check-jdk-inventory.sh`.
 
 ## Docs
 
@@ -213,4 +214,4 @@ Parity scripts compile each fixture with both `java` and Spacebound and diff std
 
 ## Status
 
-Under active development toward Beta. The Beta path (`build --no-default-jdk`) handles the frozen subset in [`docs/beta-subset-v10.md`](docs/beta-subset-v10.md) end-to-end and reports precise per-method diagnostics for anything outside it. Default builds additionally compile plain `ArrayList`/`HashMap` use (iterators included), threads, `synchronized` blocks, atomics, loopback sockets, and `--reflection=full` native reflection (methods, constructors, fields, access control, member metadata) with JVM-matching behavior; see the expansion evidence in [`docs/audit/beta/evidence/`](docs/audit/beta/evidence/) (`08-expansion` for collections, `09-threads`, `10-monitors`, `11-atomics`, `12-sockets`, `16-reflection`). Spring Boot fat jars remain out of subset and diagnose at build time.
+Under active development toward Beta. The Beta path (`build --no-default-jdk`) handles the frozen subset in [`docs/beta-subset-v10.md`](docs/beta-subset-v10.md) end-to-end and reports precise per-method diagnostics for anything outside it. Default builds additionally compile plain `ArrayList`/`HashMap` use (iterators included), threads, `synchronized` blocks, atomics, loopback sockets, and `--reflection=full` native reflection (methods, constructors, fields, access control, member metadata) with JVM-matching behavior; see the expansion evidence in [`docs/audit/beta/evidence/`](docs/audit/beta/evidence/) (`08-expansion` for collections, `09-threads`, `10-monitors`, `11-atomics`, `12-sockets`, `16-reflection`). A small Spring Boot web program builds from its jar and answers as on the JVM; see the [roadmap](docs/java-base-roadmap.md#spring-boot).

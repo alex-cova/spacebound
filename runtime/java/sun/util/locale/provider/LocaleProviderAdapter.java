@@ -1,5 +1,6 @@
 package sun.util.locale.provider;
 
+import java.text.spi.CollatorProvider;
 import java.text.spi.DateFormatProvider;
 import java.text.spi.DateFormatSymbolsProvider;
 import java.util.List;
@@ -57,6 +58,10 @@ public final class LocaleProviderAdapter implements ResourceBundleBasedAdapter {
 
     public DateFormatSymbolsProvider getDateFormatSymbolsProvider() {
         return new DateFormatSymbolsProviderImpl(Type.CLDR, Set.of());
+    }
+
+    public CollatorProvider getCollatorProvider() {
+        return new CollatorProviderImpl(Type.CLDR, Set.of());
     }
 
     public CalendarNameProvider getCalendarNameProvider() {

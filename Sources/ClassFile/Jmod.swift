@@ -193,6 +193,9 @@ public final class JmodClassIndex {
         self.files = files
     }
 
+    /// The files that are not classes.
+    public var filePaths: [String] { Array(files.keys) }
+
     /// Bytes of a file that is not a class, such as `lib/tzdb.dat`.
     public func readFile(_ path: String) throws -> [UInt8]? {
         try files[path].map { [UInt8](try extract($0)) }

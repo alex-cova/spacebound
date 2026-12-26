@@ -29,6 +29,8 @@ public struct BuildRequest: Sendable {
     public var springClasses: Bool
     /// Whether the program records the methods that run.
     public var recordsCoverage: Bool
+    /// Methods to explain, as `java.util.HashMap.put`: which calls lead there.
+    public var why: [String]
     /// The directory with those classes, which is also the last input.
     var generatedInput: String?
 
@@ -40,8 +42,9 @@ public struct BuildRequest: Sendable {
         jdkHome: String? = nil, admits: [String] = [], defaultJDKAdmits: Bool = true,
         reflection: ReflectionMode = .minimal, optimization: OptimizationLevel = .none,
         missingClasses: MissingClassesMode = .error, springClasses: Bool = false,
-        recordsCoverage: Bool = false
+        recordsCoverage: Bool = false, why: [String] = []
     ) {
+        self.why = why
         self.recordsCoverage = recordsCoverage
         self.output = output
         self.mainClass = mainClass
@@ -107,6 +110,37 @@ func methodRefLess(_ a: MethodRef, _ b: MethodRef) -> Bool {
     if a.className != b.className { return a.className < b.className }
     if a.name != b.name { return a.name < b.name }
     return a.descriptor < b.descriptor
+}
+
+/// For each method with a problem, the calls that lead to it.
+func printPaths(to diagnostics: [UnsupportedDiagnostic], foundIn: [MethodRef: MethodRef]) {
+    printPaths(
+        to: Set(diagnostics.map {
+            MethodRef(className: $0.context.className, name: $0.context.methodName, descriptor: $0.context.descriptor)
+        }), foundIn: foundIn)
+}
+
+/// The answers to `--why`, for a method or all of a class.
+func explain(_ names: [String], in reachability: ReachabilityResult) {
+    for name in names {
+        let found = reachability.methods.filter {
+            let owner = dotted($0.className)
+            return owner == name || "\(owner).\($0.name)" == name
+        }
+        if found.isEmpty { print("spacebound: \(name) is not in the program") }
+        printPaths(to: found, foundIn: reachability.foundIn)
+    }
+}
+
+private func printPaths(to refs: Set<MethodRef>, foundIn: [MethodRef: MethodRef]) {
+    for ref in refs.sorted(by: methodRefLess) {
+        print("spacebound: \(ref.className).\(ref.name)\(ref.descriptor) is here because of")
+        var next = foundIn[ref]
+        while let caller = next {
+            print("    \(caller.className).\(caller.name)\(caller.descriptor)")
+            next = foundIn[caller]
+        }
+    }
 }
 
 /// Classes the runtime implements wholesale: layout, metadata, and every
@@ -312,10 +346,12 @@ private func buildExecutable(
     // Shells for late-loaded classes are expanded again after reachability
     // below; nil here keeps `--no-default-jdk` builds JDK-free.
     let javaHomeForShells: String?
+    var jdkRelease: JDKRelease?
     if !resolvedAdmitNames.isEmpty {
         let javaHome = try resolveJDKHomeForBuild(request: request)
         let admission = try admitJDKClasses(
             javaHome: javaHome, names: resolvedAdmitNames, into: &universe)
+        jdkRelease = admission?.release
         try expandJDKHierarchyShells(javaHome: javaHome, into: &universe)
         for (name, classFile) in universe.app where name.hasPrefix("java/") || name.hasPrefix("jdk/") {
             universe.jdkPinned[name] = classFile
@@ -348,37 +384,11 @@ private func buildExecutable(
     }
     let reachStarted = Date()
     let skipReflectBody = { (ref: MethodRef, _: MethodInfo) -> Bool in
-            // Runtime-owned bodies never run, so scanning them would only
-            // pull initializers and classes the image never needs.
-            if isRuntimeOwnedClass(ref.className) {
-                return true
-            }
-            if isHookedJDKBody(
-                owner: ref.className, name: ref.name, descriptor: ref.descriptor)
-            {
-                return true
-            }
-            // JDK helpers lowered to loud traps (see emitUnimplementedJDKTrap):
-            // their bodies never run, so scanning them would only pull
-            // initializers and classes the image never needs.
-            switch (ref.className, ref.name, ref.descriptor) {
-            case (
-                "jdk/internal/util/ArraysSupport", "utf16hashCode",
-                "(I[BII)I"
-            ),
-                (
-                    "jdk/internal/util/ArraysSupport", "vectorizedMismatch",
-                    "(Ljava/lang/Object;JLjava/lang/Object;JII)I"
-                ),
-                (
-                    "jdk/internal/util/ArraysSupport", "vectorizedHashCode",
-                    "(Ljava/lang/Object;IIII)I"
-                ):
-                return true
-            default:
-                return false
-            }
-        }
+        // Runtime-owned bodies never run, so scanning them would only
+        // pull initializers and classes the image never needs.
+        isRuntimeOwnedClass(ref.className)
+            || isHookedJDKBody(owner: ref.className, name: ref.name, descriptor: ref.descriptor)
+    }
     var entries = [entry]
     // The classes whose members reflection reaches, for `ReflectionMode.app`.
     var reflectedClasses = Set<String>()
@@ -405,6 +415,10 @@ private func buildExecutable(
     }
     let resourceCatalog = universe.lazyCatalog
     lazy var serviceProviders = inputServiceProviders(request.inputs, catalog: resourceCatalog)
+    let hints = request.reflection == .minimal ? [] : try reachabilityHints(request.inputs, catalog: resourceCatalog)
+    let givenNames = Set(workingClasses.keys)
+    lazy var inputNames = givenNames.union(resourceCatalog?.indexedBinaryNames() ?? [])
+    func classesNamed(_ prefix: String) -> [String] { inputNames.filter { $0.hasPrefix(prefix) } }
     var expressions = ExpressionNames()
     var reachabilityPasses = 0
     var allFormats = false
@@ -414,8 +428,8 @@ private func buildExecutable(
             let result = computeProgramReachability(
                 entries: entries, classes: &workingClasses,
                 skipBody: skipReflectBody, loadClass: loadClass, needsAllFormats: allFormats,
-                keepsNamedConstructors: request.reflection == .app, expressions: expressions,
-                findServiceProviders: { serviceProviders })
+                keepsNamedConstructors: request.reflection == .app, expressions: expressions, hints: hints,
+                findServiceProviders: { serviceProviders }, findClasses: classesNamed)
             allFormats = needsAllFormats(result)
             return result
         }
@@ -511,19 +525,14 @@ private func buildExecutable(
         extraEntries.sort(by: methodRefLess)
         reachabilityPasses += 1
         // With the first entries again, because a call in either part can
-        // reach an object that the other one makes.
+        // reach an object that the other one makes. So this finds all that
+        // the first pass did.
         let extra = computeProgramReachability(
             entries: entries + extraEntries, classes: &workingClasses,
             skipBody: skipReflectBody, loadClass: loadClass, needsAllFormats: allFormats,
-                keepsNamedConstructors: request.reflection == .app, findServiceProviders: { serviceProviders })
-        reachability.methods.formUnion(extra.methods)
-        reachability.classes.formUnion(extra.classes)
-        reachability.deadInvokes.formIntersection(extra.deadInvokes)
-        reachability.externalClasses.formUnion(extra.externalClasses)
-        reachability.dynamicSites.formUnion(extra.dynamicSites)
-        reachability.findsResources = reachability.findsResources || extra.findsResources
-        reachability.readsGenerics = reachability.readsGenerics || extra.readsGenerics
-        reachability.makesProxies = reachability.makesProxies || extra.makesProxies
+            expressions: expressions, hints: hints, findServiceProviders: { serviceProviders },
+            findClasses: classesNamed)
+        reachability = extra
     }
     reflectedClasses.formUnion(reachability.namedClasses.union(reachability.setterClasses))
     reflectedClasses.formUnion(reachability.serviceProviders)
@@ -553,9 +562,10 @@ private func buildExecutable(
             assertionsAsDisabled.insert(name)
         }
     }
-    // AspectJ is a library that Spring calls. A program's own assert
-    // statements stay rejected.
-    assertionsAsDisabled.formUnion(universe.app.keys.filter { $0.hasPrefix("org/aspectj/") })
+    // Without `-ea`, the JVM skips assert statements, and so does the image.
+    // The subset of `--no-default-jdk` stays strict, except for AspectJ, a
+    // library that Spring calls.
+    assertionsAsDisabled.formUnion(universe.app.keys.filter { useDefaultJDK || $0.hasPrefix("org/aspectj/") })
     let classes = universe.app
     let allClasses = universe.all
     let reachSeconds = Date().timeIntervalSince(reachStarted)
@@ -754,6 +764,7 @@ private func buildExecutable(
         }
     }
 
+    explain(request.why, in: reachability)
     if !diagnostics.isEmpty {
         if let path = request.statsJson {
             try? writeStatsFile(
@@ -762,6 +773,7 @@ private func buildExecutable(
                     codegenSeconds: 0, clangSeconds: 0, linkSeconds: 0),
                 path: path)
         }
+        if request.verbose { printPaths(to: diagnostics, foundIn: reachability.foundIn) }
         throw BuildError.diagnostics(diagnostics.sorted { $0.description < $1.description })
     }
 
@@ -856,7 +868,8 @@ private func buildExecutable(
         expressionMethods: expressions.methods, expressionClasses: reachability.classesOfExpressions,
         makesProxies: reachability.makesProxies,
         missingClasses: missingClasses,
-        jdkData: try jdkCatalog?.dataFiles(for: universe.all) ?? [:],
+        jdkData: try (jdkCatalog?.dataFiles(for: universe.all) ?? [:]).merging(
+            packageVersions(of: universe.all, catalog: resourceCatalog), uniquingKeysWith: { data, _ in data }),
         recordsCoverage: request.recordsCoverage)
     layoutSeconds = Date().timeIntervalSince(layoutStarted)
 
@@ -1000,6 +1013,7 @@ private func buildExecutable(
                     clangInvocations: 0, codegenSeconds: codegenSeconds, clangSeconds: 0, linkSeconds: 0),
                 path: path)
         }
+        if request.verbose { printPaths(to: codegenDiagnostics, foundIn: reachability.foundIn) }
         throw BuildError.diagnostics(
             codegenDiagnostics.sorted { $0.description < $1.description })
     }
@@ -1021,7 +1035,8 @@ private func buildExecutable(
     let launcherSource = launcherSource(
         mainMangled: mainMangled,
         mainGuard: initGuardClass(for: mainBinaryName, context: codegenContext).map(mangleGuard),
-        context: codegenContext, generics: reachability.readsGenerics, resources: resources)
+        context: codegenContext, generics: reachability.readsGenerics, resources: resources,
+        release: jdkRelease)
     var resourceHash = SHA256.Digest()
     resources.data.withUnsafeBytes { resourceHash.update($0) }
     let resourceDigest = resourceHash.finalize()
@@ -1340,7 +1355,7 @@ private struct ResourceImage {
 
 private func launcherSource(
     mainMangled: String, mainGuard: String?, context: CodegenContext, generics: Bool,
-    resources: ResourceImage
+    resources: ResourceImage, release: JDKRelease?
 ) -> String {
     func slot(_ name: String, _ descriptor: String) -> Int {
         vtableIndex(of: name, descriptor: descriptor, in: context) ?? -1
@@ -1381,10 +1396,18 @@ private func launcherSource(
         }
         lines.append("};")
     }
+    if let release {
+        let texts = [
+            release.javaVersion, release.javaRuntimeVersion, release.javaVersionDate, release.implementor,
+            release.implementorVersion,
+        ].map { "\"\(cEscape($0))\"" }
+        lines.append("static const spacebound_java_release_t java_release = {\(texts.joined(separator: ", "))};")
+    }
     lines += [
         "int main(int argc, char **argv) {",
         "    spacebound_gc_start();",
     ]
+    if release != nil { lines.append("    spacebound_set_java_release(&java_release);") }
     if generics { lines.append("    spacebound_register_generics(&generics);") }
     if context.hasCallClasses { lines.append("    spacebound_register_calls();") }
     if !resources.entries.isEmpty {
@@ -1395,18 +1418,18 @@ private func launcherSource(
         "    spacebound_set_virtual_slots(\(slot("toString", "()Ljava/lang/String;")), \(slot("equals", "(Ljava/lang/Object;)Z")), \(slot("hashCode", "()I")), \(slot("compareTo", "(Ljava/lang/Object;)I")));",
         "    spacebound_slot_run = \(slot("run", "()V"));",
         "    spacebound_slot_uncaught = \(slot("uncaughtException", "(Ljava/lang/Thread;Ljava/lang/Throwable;)V"));",
-        "    spacebound_set_throwable_slots(\(slot("getMessage", "()Ljava/lang/String;")), \(slot("getLocalizedMessage", "()Ljava/lang/String;")), \(slot("getCause", "()Ljava/lang/Throwable;")));",
+        "    spacebound_set_throwable_slots(\(slot("getMessage", "()Ljava/lang/String;")), \(slot("getLocalizedMessage", "()Ljava/lang/String;")), \(slot("getCause", "()Ljava/lang/Throwable;")), \(slot("fillInStackTrace", "()Ljava/lang/Throwable;")));",
     ]
     if let mainGuard {
         lines += [
             "    \(mainGuard)();",
-            "    if (spacebound_has_pending()) { spacebound_report(); spacebound_shutdown(); return 1; }",
+            "    if (spacebound_has_pending()) { spacebound_report(); spacebound_main_ended(); return 1; }",
         ]
     }
     lines += [
         "    \(mainMangled)(spacebound_main_args(argc, argv));",
-        "    if (spacebound_has_pending()) { spacebound_report(); spacebound_shutdown(); return 1; }",
-        "    spacebound_shutdown();",
+        "    if (spacebound_has_pending()) { spacebound_report(); spacebound_main_ended(); return 1; }",
+        "    spacebound_main_ended();",
         "    return 0;",
     ]
     lines.append("}")
@@ -1480,41 +1503,29 @@ private func hasMain(_ classFile: ClassFile) -> Bool {
 }
 
 private func readManifestEntry(jar: String, key: String) -> String? {
-    guard let archive = try? Archive(url: URL(fileURLWithPath: jar), accessMode: .read),
-        let entry = archive["META-INF/MANIFEST.MF"]
-    else {
-        return nil
-    }
-    var data = Data()
-    guard (try? archive.extract(entry, consumer: { data.append($0) })) != nil,
-        let text = String(data: data, encoding: .utf8)
-    else {
-        return nil
-    }
-    // Unfold continuation lines, then find the requested key.
-    var logical: [String] = []
-    for rawLine in text.components(separatedBy: "\n") {
-        let line = rawLine.hasSuffix("\r") ? String(rawLine.dropLast()) : rawLine
-        if line.hasPrefix(" "), let last = logical.indices.last {
-            logical[last] += String(line.dropFirst())
-        } else {
-            logical.append(line)
-        }
-    }
-    let prefix = key + ":"
-    for line in logical where line.hasPrefix(prefix) {
-        let value = line.dropFirst(prefix.count).trimmingCharacters(in: .whitespaces)
-        if !value.isEmpty {
-            return value.replacingOccurrences(of: ".", with: "/")
-        }
-    }
-    return nil
+    guard let archive = try? Archive(url: URL(fileURLWithPath: jar), accessMode: .read) else { return nil }
+    return (try? ClassSource.manifest(of: archive))?[key]?.replacingOccurrences(of: ".", with: "/")
+}
+
+/// Arguments in the form of a file that Clang reads with `@`.
+func responseFile(_ args: [String]) -> String {
+    args.map {
+        "\"" + $0.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"") + "\"\n"
+    }.joined()
 }
 
 func runClang(_ clang: String, args: [String]) throws {
     let process = Process()
     process.executableURL = URL(fileURLWithPath: clang)
     process.arguments = args
+    // On macOS, a process gets at most 4,096 arguments. A large program has
+    // an object file for each of its classes.
+    let file = FileManager.default.temporaryDirectory.appendingPathComponent("spacebound-args-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: file) }
+    if args.count > 1000 {
+        try responseFile(args).write(to: file, atomically: true, encoding: .utf8)
+        process.arguments = ["@" + file.path]
+    }
     let pipe = Pipe()
     process.standardOutput = pipe
     process.standardError = pipe
