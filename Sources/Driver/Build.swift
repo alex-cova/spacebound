@@ -1507,10 +1507,25 @@ private func readManifestEntry(jar: String, key: String) -> String? {
     return (try? ClassSource.manifest(of: archive))?[key]?.replacingOccurrences(of: ".", with: "/")
 }
 
+/// Arguments in the form of a file that Clang reads with `@`.
+func responseFile(_ args: [String]) -> String {
+    args.map {
+        "\"" + $0.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"") + "\"\n"
+    }.joined()
+}
+
 func runClang(_ clang: String, args: [String]) throws {
     let process = Process()
     process.executableURL = URL(fileURLWithPath: clang)
     process.arguments = args
+    // On macOS, a process gets at most 4,096 arguments. A large program has
+    // an object file for each of its classes.
+    let file = FileManager.default.temporaryDirectory.appendingPathComponent("spacebound-args-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: file) }
+    if args.count > 1000 {
+        try responseFile(args).write(to: file, atomically: true, encoding: .utf8)
+        process.arguments = ["@" + file.path]
+    }
     let pipe = Pipe()
     process.standardOutput = pipe
     process.standardError = pipe
