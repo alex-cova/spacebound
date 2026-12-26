@@ -246,7 +246,7 @@ public func runLib(_ request: LibRequest) throws {
         }
         clinits = rootedClinits.union(libClinits)
         codegenHierarchy = ClassHierarchy(classes: layoutClasses)
-        slots = vtableSlots(classes: layoutClasses, reserved: universe.reserved)
+        slots = vtableSlots(classes: layoutClasses, reserved: universe.reserved, libraries: universe.libNames)
     } else {
         var analyzed: [MethodRef: MethodAnalysis] = [:]
         var diagnostics: [UnsupportedDiagnostic] = []
@@ -278,7 +278,7 @@ public func runLib(_ request: LibRequest) throws {
         }
         clinits = appClinits.union(libClinits)
         codegenHierarchy = universe.hierarchy
-        slots = vtableSlots(classes: universe.all, reserved: universe.reserved)
+        slots = vtableSlots(classes: universe.all, reserved: universe.reserved, libraries: universe.libNames)
         deadInvokes = []
     }
 

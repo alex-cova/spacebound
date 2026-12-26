@@ -45,6 +45,9 @@ public struct LambdaSite: Sendable, Equatable {
     /// Constructor sites convert the new instance to the SAM return.
     public let returnAdapt: LambdaAdapt?
     public let samReturnDescriptor: String
+    /// The other interfaces of the closure, which a cast to several types
+    /// gives it: `(Runnable & Serializable) () -> run()`.
+    public let markers: [String]
 
     public var isConstructor: Bool { implKind == 8 }
     public var implTakesReceiver: Bool { implKind == 5 || implKind == 7 || implKind == 9 }
@@ -111,19 +114,9 @@ private func linkLambda(
     guard arguments.count == 3 || isAlternative && arguments.count > 3 else {
         throw LambdaSiteError(message: "lambda metafactory has \(arguments.count) arguments")
     }
+    var markers: [String] = []
     if isAlternative {
-        // Flag 1 makes the lambda serializable, which nothing here can use.
-        // Flag 2 adds interfaces and flag 4 adds bridge methods; javac sets
-        // 4 with a count of 0 on every serializable lambda.
-        let options = arguments.dropFirst(3).map { index -> Int32? in
-            guard case .integer(let value)? = try? classFile.pool.entry(at: index, source: source) else {
-                return nil
-            }
-            return value
-        }
-        guard options == [1] || options == [5, 0] else {
-            throw LambdaSiteError(message: "lambda with extra interfaces or bridge methods is not supported")
-        }
+        markers = try lambdaMarkers(classFile, options: arguments.dropFirst(3))
     }
     let samDescriptor = try methodTypeDescriptor(classFile, index: bootstrap.argumentIndices[0], source: source)
     let instantiated = try methodTypeDescriptor(classFile, index: bootstrap.argumentIndices[2], source: source)
@@ -190,10 +183,7 @@ private func linkLambda(
     }
     let returnAdapt: LambdaAdapt?
     if kind == 8 {
-        if sam.ret == "V" {
-            throw LambdaSiteError(message: "lambda constructor sam returns void")
-        }
-        returnAdapt = try lambdaAdapt(from: "L\(implOwner);", to: sam.ret)
+        returnAdapt = sam.ret == "V" ? .drop : try lambdaAdapt(from: "L\(implOwner);", to: sam.ret)
     } else if sam.ret == "V" && impl.ret == "V" {
         returnAdapt = nil
     } else if sam.ret == "V" {
@@ -207,7 +197,35 @@ private func linkLambda(
         samName: samName, samDescriptor: samDescriptor, interfaceName: interfaceName,
         implKind: kind, implOwner: implOwner, implName: implName, implDescriptor: implDescriptor,
         captureDescriptors: factory.params, operands: operands, returnAdapt: returnAdapt,
-        samReturnDescriptor: sam.ret)
+        samReturnDescriptor: sam.ret, markers: markers)
+}
+
+/// The interfaces that the options of `altMetafactory` add: flags, then a
+/// count and the interfaces for flag 2, then a count and the bridge methods
+/// for flag 4. Flag 1 makes the closure `Serializable`.
+private func lambdaMarkers(_ classFile: ClassFile, options: ArraySlice<Int>) throws -> [String] {
+    var rest = options
+    func nextNumber() throws -> Int {
+        guard let index = rest.popFirst(),
+            case .integer(let value)? = try? classFile.pool.entry(at: index, source: classFile.thisClass)
+        else { throw LambdaSiteError(message: "malformed options of a lambda") }
+        return Int(value)
+    }
+    let flags = try nextNumber()
+    var markers = flags & 1 != 0 ? ["java/io/Serializable"] : []
+    if flags & 2 != 0 {
+        for _ in 0..<(try nextNumber()) {
+            guard let index = rest.popFirst(),
+                let name = try? classFile.pool.className(at: index, source: classFile.thisClass)
+            else { throw LambdaSiteError(message: "malformed options of a lambda") }
+            if !markers.contains(name) { markers.append(name) }
+        }
+    }
+    // javac sets the flag with a count of 0 on every serializable lambda.
+    if flags & 4 != 0, try nextNumber() != 0 {
+        throw LambdaSiteError(message: "lambda with bridge methods is not supported")
+    }
+    return markers
 }
 
 private func methodTypeDescriptor(_ classFile: ClassFile, index: Int, source: String) throws -> String {

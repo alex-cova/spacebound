@@ -23,7 +23,7 @@ JAVA_HOME=$(java -XshowSettings:properties -version 2>&1 | sed -n 's/^ *java.hom
 swift build
 rm -rf "$OUT" "$NATIVE_OUT"
 mkdir -p "$OUT/src" "$OUT/gen" "$OUT/code" "$OUT/bad" "$NATIVE_OUT"
-javac --release 21 -d "$OUT/src" "$FIX"/src/*.java
+find "$FIX/src" -name "*.java" -print0 | sort -z | xargs -0 javac --release 21 -d "$OUT/src"
 javac -nowarn --add-exports "$ASM" -d "$OUT/gen" "$FIX"/gen/*.java 2>/dev/null
 generate() { java --add-exports "$ASM" -cp "$OUT/gen" "$@"; }
 
@@ -43,7 +43,7 @@ check() { # main-class classes
   if [ "$bad" = 0 ]; then echo "ok $main"; else fail=1; fi
 }
 
-for main in Numbers Arrays1 Flow ArrayClasses; do check "$main" "$OUT/src"; done
+for main in Numbers Arrays1 Flow ArrayClasses Dispatch Identity Startup one.Leaf; do check "$main" "$OUT/src"; done
 
 generate RawCode "$OUT/code"
 check Raw "$OUT/code"

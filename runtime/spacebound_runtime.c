@@ -430,6 +430,9 @@ static void register_builtin(spacebound_class_t *cls) {
     forget_type_checks();
 }
 
+extern spacebound_class_t spacebound_AtomicBoolean_class;
+static spacebound_class_t spacebound_AtomicReference_class;
+
 static void describe_builtin_metadata(void);
 static void register_primitive_arrays(void);
 static void register_builtin_enum_tables(void);
@@ -558,8 +561,9 @@ __attribute__((constructor)) static void register_builtins(void) {
     static const char *annotated_ifaces[] = {"java/lang/reflect/AnnotatedElement"};
     static const char *box_ifaces[] = {"java/io/Serializable", "java/lang/Comparable", "java/lang/constant/Constable",
                                        "java/lang/constant/ConstantDesc"};
-    static const char *set_ifaces[] = {"java/util/Collection", "java/lang/Iterable"};
-    static const char *list_ifaces[] = {"java/util/SequencedCollection", "java/util/Collection", "java/lang/Iterable"};
+    static const char *set_ifaces[] = {"java/util/Collection", "java/lang/Iterable", "java/io/Serializable"};
+    static const char *list_ifaces[] = {"java/util/SequencedCollection", "java/util/Collection", "java/lang/Iterable",
+                                        "java/io/Serializable"};
     static const char *type_variable_ifaces[] = {"java/lang/reflect/Type", "java/lang/reflect/AnnotatedElement"};
     static const char *locale_ifaces[] = {"java/lang/Cloneable", "java/io/Serializable"};
     static const char *thread_ifaces[] = {"java/lang/Runnable"};
@@ -571,9 +575,11 @@ __attribute__((constructor)) static void register_builtins(void) {
     spacebound_register_interfaces(&spacebound_Matcher_class, matcher_ifaces, 1);
     spacebound_register_interfaces(&spacebound_Throwable_class, number_ifaces, 1);
     spacebound_register_interfaces(&spacebound_Pattern_class, number_ifaces, 1);
+    spacebound_register_interfaces(&spacebound_AtomicBoolean_class, number_ifaces, 1);
+    spacebound_register_interfaces(&spacebound_AtomicReference_class, number_ifaces, 1);
     spacebound_register_interfaces(&spacebound_LoggingLevel_class, number_ifaces, 1);
-    spacebound_register_interfaces(&spacebound_Set_class, set_ifaces, 2);
-    spacebound_register_interfaces(&spacebound_List_class, list_ifaces, 3);
+    spacebound_register_interfaces(&spacebound_Set_class, set_ifaces, 3);
+    spacebound_register_interfaces(&spacebound_List_class, list_ifaces, 4);
     spacebound_register_interfaces(&spacebound_String_class, string_ifaces, 5);
     spacebound_register_interfaces(&spacebound_Class_class, class_ifaces, 7);
     spacebound_register_interfaces(&spacebound_AccessibleObject_class, annotated_ifaces, 1);
@@ -1298,7 +1304,52 @@ void spacebound_clinit_end(void *guard, int outcome) {
     pthread_mutex_unlock(&clinit_mu);
 }
 
-void spacebound_clinit_failed(void) {
+// What the cause of a later NoClassDefFoundError says, for each class whose
+// initialization failed. There are few, and they stay.
+typedef struct clinit_failure {
+    const char *class_name;
+    char *text;
+    struct clinit_failure *next;
+} clinit_failure_t;
+
+static _Atomic(clinit_failure_t *) clinit_failures = NULL;
+
+static const char *current_thread_name(void);
+static const char *string_bytes(void *string, int *length);
+
+static void record_clinit_failure(const char *class_name) {
+    int length = 0;
+    const char *message = pending_message ? string_bytes(pending_message, &length) : NULL;
+    const char *thread = current_thread_name();
+    clinit_failure_t *failure = malloc(sizeof(clinit_failure_t));
+    size_t size = strlen(pending_class) + (size_t)length + strlen(thread) + 40;
+    if (!failure || !(failure->text = malloc(size))) {
+        fprintf(stderr, "spacebound: out of memory\n");
+        exit(1);
+    }
+    int used = snprintf(failure->text, size, "Exception %s", pending_class);
+    for (int i = 0; i < used; i++) {
+        if (failure->text[i] == '/') {
+            failure->text[i] = '.';
+        }
+    }
+    snprintf(failure->text + used, size - (size_t)used, "%s%.*s [in thread \"%s\"]", message ? ": " : "", length,
+        message ? message : "", thread);
+    failure->class_name = class_name;
+    failure->next = atomic_load(&clinit_failures);
+    while (!atomic_compare_exchange_weak(&clinit_failures, &failure->next, failure)) {
+    }
+}
+
+// The pending exception ended the initialization of a class. It comes from the
+// initializer of the class itself, or from one that had to run before.
+void spacebound_clinit_failed(const char *class_name, int is_own) {
+    if (spacebound_pending && pending_class) {
+        record_clinit_failure(class_name);
+    }
+    if (!is_own) {
+        return;
+    }
     if (!spacebound_pending || !pending_class || spacebound_is_subclass(pending_class, "java/lang/Error")) {
         return;
     }
@@ -1338,35 +1389,14 @@ void spacebound_clinit_erroneous(const char *class_name) {
     spacebound_exception_init_msg(ncdfe, msg);
     // JDK 21 records a fresh ExceptionInInitializerError as the cause.
     // That wrapper's message names the original failure; its own cause is null.
-    if (eiie_obj) {
-        void *cause = spacebound_exception_get_cause(eiie_obj);
-        void *cause_text = cause ? spacebound_default_tostring(cause) : NULL;
-        // string_t is declared with the string runtime, below this function.
-        typedef struct {
-            void *cls;
-            int len;
-            int units;
-            char data[];
-        } cause_text_t;
-        cause_text_t *text = cause_text;
-        int text_len = text ? text->len : 0;
-        // "Exception " + cause + " [in thread \"main\"]"
-        int cap = text_len + 40;
-        char *detail = malloc((size_t)cap);
-        if (!detail) {
-            fprintf(stderr, "spacebound: out of memory\n");
-            exit(1);
+    for (clinit_failure_t *failure = atomic_load(&clinit_failures); failure; failure = failure->next) {
+        if (strcmp(failure->class_name, class_name) == 0) {
+            void *wrapper = spacebound_new_builtin_exception("java/lang/ExceptionInInitializerError");
+            spacebound_exception_init_msg(
+                wrapper, spacebound_new_string(failure->text, (int)strlen(failure->text)));
+            spacebound_exception_set_cause(ncdfe, wrapper);
+            break;
         }
-        int dn;
-        if (text) {
-            dn = snprintf(detail, (size_t)cap, "Exception %.*s [in thread \"main\"]", text->len, text->data);
-        } else {
-            dn = snprintf(detail, (size_t)cap, "Exception [in thread \"main\"]");
-        }
-        void *wrapper = spacebound_new_builtin_exception("java/lang/ExceptionInInitializerError");
-        spacebound_exception_init_msg(wrapper, spacebound_new_string(detail, dn));
-        free(detail);
-        spacebound_exception_set_cause(ncdfe, wrapper);
     }
     spacebound_throw_obj(ncdfe);
 }
@@ -3115,6 +3145,11 @@ typedef struct {
     int units; // UTF-16 length, or -1 until first computed
     char data[];
 } string_t;
+
+static const char *string_bytes(void *string, int *length) {
+    *length = ((string_t *)string)->len;
+    return ((string_t *)string)->data;
+}
 
 static string_t *string_alloc(int len) {
     string_t *s = alloc_atomic((int64_t)(sizeof(string_t) + (size_t)len + 1));
@@ -8410,6 +8445,14 @@ static void initialize_class(spacebound_class_t *cls) {
     for (spacebound_class_t *c = cls; c; c = c->super) {
         for (enum_init_t *e = enum_inits; e; e = e->next) {
             if (e->cls == c) {
+                if (!e->guard) {
+                    char name[512];
+                    dotted_binary(c->name, name, sizeof(name));
+                    fprintf(stderr,
+                        "spacebound: Class.forName cannot initialize %s, because the build found no use of the class"
+                        " that does. Its static initializer is not in the program.\n", name);
+                    abort();
+                }
                 e->guard();
                 return;
             }
@@ -8937,6 +8980,11 @@ static spacebound_thread_obj_t *spacebound_thread_self(void) {
     return spacebound_cur_thread_obj ? spacebound_cur_thread_obj : &spacebound_main_thread;
 }
 
+static const char *current_thread_name(void) {
+    const char *name = spacebound_thread_self()->name;
+    return name ? name : "main";
+}
+
 // Consume a pending interrupt of the current thread.
 static int take_interrupt(spacebound_thread_obj_t *self) {
     int expected = 1;
@@ -9159,21 +9207,21 @@ int spacebound_thread_holds_lock(void *obj) {
 
 // The node if this thread owns the monitor of `obj`. Otherwise throws and
 // returns NULL. Only the owner stores its own identity, so no lock.
-static monitor_node_t *monitor_owned(void *obj) {
+static monitor_node_t *monitor_owned(void *obj, const char *message) {
     if (!obj) {
         spacebound_throw_builtin("java/lang/NullPointerException", NULL);
         return NULL;
     }
     monitor_node_t *n = spacebound_monitor_for(obj);
     if (atomic_load(&n->owner) != (void *)spacebound_thread_self()) {
-        spacebound_throw_builtin("java/lang/IllegalMonitorStateException", NULL);
+        spacebound_throw_builtin("java/lang/IllegalMonitorStateException", message);
         return NULL;
     }
     return n;
 }
 
 void spacebound_monitor_exit(void *obj) {
-    monitor_node_t *n = monitor_owned(obj);
+    monitor_node_t *n = monitor_owned(obj, NULL);
     if (!n || --n->depth > 0) {
         return;
     }
@@ -9191,7 +9239,7 @@ void spacebound_monitor_wait(void *obj, long long millis, int nanos) {
         spacebound_throw_builtin("java/lang/IllegalArgumentException", "timeout value is negative");
         return;
     }
-    monitor_node_t *n = monitor_owned(obj);
+    monitor_node_t *n = monitor_owned(obj, "current thread is not owner");
     if (!n) {
         return;
     }
@@ -9252,7 +9300,7 @@ void spacebound_monitor_wait(void *obj, long long millis, int nanos) {
 }
 
 void spacebound_monitor_notify(void *obj, int all) {
-    monitor_node_t *n = monitor_owned(obj);
+    monitor_node_t *n = monitor_owned(obj, "current thread is not owner");
     if (!n) {
         return;
     }
@@ -12242,11 +12290,11 @@ typedef struct {
 } spacebound_atomic_int_t;
 
 static spacebound_class_t spacebound_AtomicInteger_class = {CLASS_HEADER, "java/util/concurrent/atomic/AtomicInteger",
-                                                        &spacebound_Object_class, NULL, 0};
+                                                        &spacebound_Number_class, NULL, 0};
 spacebound_class_t spacebound_AtomicBoolean_class = {
     CLASS_HEADER, "java/util/concurrent/atomic/AtomicBoolean", &spacebound_Object_class, NULL, 0};
 static spacebound_class_t spacebound_AtomicLong_class = {CLASS_HEADER, "java/util/concurrent/atomic/AtomicLong",
-                                                      &spacebound_Object_class, NULL, 0};
+                                                      &spacebound_Number_class, NULL, 0};
 static spacebound_class_t spacebound_AtomicReference_class = {
     CLASS_HEADER, "java/util/concurrent/atomic/AtomicReference", &spacebound_Object_class, NULL, 0};
 

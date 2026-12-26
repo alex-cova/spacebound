@@ -194,6 +194,10 @@ func atomicStoreLine(type llvmType: String, value: String, address: String) -> S
 public struct CodegenContext: Sendable {
     public let hierarchy: ClassHierarchy
     public let clinits: Set<String>
+    /// For classes of this unit, the interfaces whose initializers run before
+    /// their own; see `initializedInterfaces`. A class that has some and no
+    /// initializer is in `clinits` as well.
+    let interfaceClinits: [String: [String]]
     public let targetTriple: String
     /// The sorted (name, descriptor) of every non-static, non-private
     /// instance method in loaded code.
@@ -271,7 +275,16 @@ public struct CodegenContext: Sendable {
         self.jdkData = jdkData
         self.missingClasses = missingClasses
         self.hierarchy = hierarchy
-        self.clinits = clinits
+        var interfaceClinits: [String: [String]] = [:]
+        // Few interfaces have constants to compute and methods with a body.
+        if clinits.contains(where: { hierarchy.isInterface($0) }) {
+            for name in hierarchy.classes.keys where !libs.contains(name) {
+                let interfaces = hierarchy.initializedInterfaces(of: name).filter(clinits.contains)
+                if !interfaces.isEmpty { interfaceClinits[name] = interfaces }
+            }
+        }
+        self.interfaceClinits = interfaceClinits
+        self.clinits = clinits.union(interfaceClinits.keys)
         self.targetTriple = targetTriple
         self.vtableSlots = vtableSlots
         self.enumClasses = enumClasses
@@ -449,12 +462,15 @@ func interfaceDefaultProvider(
 struct EmittedLambda {
     let className: String
     let interfaceName: String
+    /// See `LambdaSite.markers`.
+    let markers: [String]
     let samName: String
     let samDescriptor: String
     let trampoline: String
     let captureDescriptors: [String]
     let functionIR: String
     var captureCount: Int { captureDescriptors.count }
+    var interfaces: [String] { [interfaceName] + markers }
 }
 
 /// SSA names for a trampoline. Separate from the caller's `fresh` counter
@@ -1421,7 +1437,7 @@ struct ModuleGen {
         emit("declare void @spacebound_trap_omitted()")
         emit("declare i32 @spacebound_clinit_begin(ptr)")
         emit("declare void @spacebound_clinit_end(ptr, i32)")
-        emit("declare void @spacebound_clinit_failed()")
+        emit("declare void @spacebound_clinit_failed(ptr, i32)")
         emit("declare void @spacebound_clinit_erroneous(ptr)")
         emit("declare void @spacebound_register_class(ptr)")
         emit("declare void @spacebound_register_interfaces(ptr, ptr, i32)")
@@ -1713,6 +1729,15 @@ struct ModuleGen {
     /// was left out of this image traps as omitted rather than falling back
     /// to a default. Returns an IR value reference.
     mutating func vtableImpl(name: String, descriptor: String) -> String? {
+        if let slot = packageSlot(name) {
+            guard let target = context.hierarchy.packageMethod(
+                in: classFile.thisClass, package: slot.package, name: slot.method, descriptor: descriptor),
+                target.className != threadOwner,
+                target.method.code != nil || libImplements(
+                    className: target.className, accessFlags: target.method.accessFlags, libs: context.libs)
+            else { return nil }
+            return compiledReference(toMethodOn: target.className, name: slot.method, descriptor: descriptor)
+        }
         var current: String? = classFile.thisClass
         // The runtime has the methods of `Object` and `Thread`.
         while let cls = current, cls != "java/lang/Object", cls != threadOwner {
@@ -1826,11 +1851,15 @@ struct ModuleGen {
             let vtable = mangleVtable(className: lam.className)
             let entries = context.vtableEntries(
                 signatures: [(lam.samName, lam.samDescriptor)]
-                    + dispatchedSignatures(of: lam.interfaceName, hierarchy: context.hierarchy)
+                    + lam.interfaces.flatMap { dispatchedSignatures(of: $0, hierarchy: context.hierarchy) }
             ) { name, descriptor in
                 if name == lam.samName && descriptor == lam.samDescriptor { return "@\(lam.trampoline)" }
-                return lambdaDefaultImpl(interfaceName: lam.interfaceName, name: name, descriptor: descriptor)
-                    ?? vtableDefault(name: name, descriptor: descriptor).map(mangledReference(to:))
+                for interface in lam.interfaces {
+                    if let body = lambdaDefaultImpl(interfaceName: interface, name: name, descriptor: descriptor) {
+                        return body
+                    }
+                }
+                return vtableDefault(name: name, descriptor: descriptor).map(mangledReference(to:))
             }
             let vtableRef: String
             if entries.isEmpty {
@@ -1924,7 +1953,7 @@ struct ModuleGen {
         for lam in lambdas {
             let stem = mangleComponent(lam.className)
             // The first one is the interface of the lambda itself.
-            let names = [lam.interfaceName] + context.hierarchy.orderedInterfaces(of: lam.interfaceName)
+            let names = lam.interfaces.flatMap { [$0] + context.hierarchy.orderedInterfaces(of: $0) }
             var pointers: [String] = []
             for (index, name) in names.enumerated() {
                 let label = "sb_liface_\(stem)_\(index)"
@@ -2044,10 +2073,18 @@ struct ModuleGen {
             emit("  call void @spacebound_register_instance_size(ptr @\(meta), i64 \(layout.size))")
         }
         // `Class.forName` runs the initializer, and so do the constants of an enum.
-        if enumInit || methods.contains(where: { $0.method.name == "<clinit>" }) {
+        if enumInit || methods.contains(where: { $0.method.name == "<clinit>" })
+            || context.interfaceClinits[classFile.thisClass] != nil
+        {
             emit(
                 "  call void @spacebound_enum_bind_init(ptr @\(meta), ptr @\(mangleGuard(className: classFile.thisClass)))"
             )
+        } else if classFile.methods.contains(where: { $0.name == "<clinit>" }),
+            !context.clinits.contains(classFile.thisClass)
+        {
+            // Nothing that the build follows initializes the class. A name that
+            // the program puts together can still ask for it.
+            emit("  call void @spacebound_enum_bind_init(ptr @\(meta), ptr null)")
         }
         for entry in enumConstLabels {
             emit(
@@ -2082,7 +2119,7 @@ struct ModuleGen {
 
     /// JVMS §5.5 initialization state: 0 not started, 1 in progress (a
     /// recursive request returns), 2 done, 3 erroneous. The superclass is
-    /// initialized first; a failure there marks this class erroneous and
+    /// initialized first, then interfaces with methods; a failure there marks this class erroneous and
     /// propagates unchanged. A failing `<clinit>` is wrapped in
     /// ExceptionInInitializerError unless it threw an Error; later uses
     /// throw NoClassDefFoundError.
@@ -2091,19 +2128,21 @@ struct ModuleGen {
         let state = mangleClinitDone(className: cls)
         let guardName = mangleGuard(className: cls)
         let compiled = methods.contains { $0.method.name == "<clinit>" && $0.method.descriptor == "()V" }
+        let hasInitializer = classFile.methods.contains { $0.name == "<clinit>" && $0.descriptor == "()V" }
         let clinit = compiled
             ? mangleMethod(className: cls, name: "<clinit>", descriptor: "()V")
             : "spacebound_trap_omitted"
         let superGuard = context.hierarchy.classes[cls]?.superClass.flatMap {
             initGuardClass(for: $0, context: context)
         }
+        let guards = (superGuard.map { [$0] } ?? []) + (context.interfaceClinits[cls] ?? [])
         // Declares and string constants are already out; emit our own.
         let nameLabel = ".clinit.name"
         emit("@\(nameLabel) = private unnamed_addr constant [\(Array(cls.utf8).count + 1) x i8] c\"\(llvmEscape(cls))\\00\"")
         let name = constPtr(nameLabel, Array(cls.utf8).count + 1)
         emit("@\(state) = global i8 0")
-        if let superGuard {
-            let declare = "declare void @\(mangleGuard(className: superGuard))()"
+        for other in guards {
+            let declare = "declare void @\(mangleGuard(className: other))()"
             if !declares.contains(declare) {
                 emit(declare)
             }
@@ -2119,17 +2158,15 @@ struct ModuleGen {
         emit("  %turn = call i32 @spacebound_clinit_begin(ptr @\(state))")
         emit("  switch i32 %turn, label %done [i32 1, label %run i32 3, label %erroneous]")
         emit("run:")
-        if let superGuard {
-            emit("  call void @\(mangleGuard(className: superGuard))()")
-            emit("  %sp = load i32, ptr @spacebound_pending")
-            emit("  %sf = icmp ne i32 %sp, 0")
-            emit("  br i1 %sf, label %superfailed, label %body")
-            emit("superfailed:")
-            emit("  call void @spacebound_clinit_end(ptr @\(state), i32 3)")
-            emit("  ret void")
-            emit("body:")
+        for (number, other) in guards.enumerated() {
+            emit("  call void @\(mangleGuard(className: other))()")
+            emit("  %sp\(number) = load i32, ptr @spacebound_pending")
+            emit("  %sf\(number) = icmp ne i32 %sp\(number), 0")
+            emit("  br i1 %sf\(number), label %superfailed, label %body\(number)")
+            emit("body\(number):")
         }
-        emit("  call void @\(clinit)()")
+        // A class can be here for its interfaces only.
+        if hasInitializer { emit("  call void @\(clinit)()") }
         emit("  %p = load i32, ptr @spacebound_pending")
         emit("  %f = icmp ne i32 %p, 0")
         emit("  br i1 %f, label %failed, label %ok")
@@ -2137,9 +2174,15 @@ struct ModuleGen {
         emit("  call void @spacebound_clinit_end(ptr @\(state), i32 2)")
         emit("  ret void")
         emit("failed:")
+        emit("  call void @spacebound_clinit_failed(ptr \(name), i32 1)")
         emit("  call void @spacebound_clinit_end(ptr @\(state), i32 3)")
-        emit("  call void @spacebound_clinit_failed()")
         emit("  ret void")
+        if !guards.isEmpty {
+            emit("superfailed:")
+            emit("  call void @spacebound_clinit_failed(ptr \(name), i32 0)")
+            emit("  call void @spacebound_clinit_end(ptr @\(state), i32 3)")
+            emit("  ret void")
+        }
         emit("erroneous:")
         emit("  call void @spacebound_clinit_erroneous(ptr \(name))")
         emit("  ret void")
@@ -5400,7 +5443,7 @@ struct MethodEmitter {
         func fail(_ message: String) -> UnsupportedDiagnostic {
             UnsupportedDiagnostic(context: methodContext, offset: insn.offset, message: message)
         }
-        guard let slotIndex = vtableIndex(of: name, descriptor: descriptor, in: context) else {
+        guard let slotIndex = context.vtableIndex(ofMethodIn: owner, name: name, descriptor: descriptor) else {
             throw fail("no vtable slot for \(name)\(descriptor)")
         }
         // Pop arguments, then the receiver.
@@ -6326,7 +6369,7 @@ struct MethodEmitter {
         let entry = try poolEntry(index)
         guard case .class(let nameIndex) = entry else { throw fail("check of non-class constant") }
         let target = try utf8(at: nameIndex)
-        if target == "java/lang/Object" || target == "java/io/Serializable" || target == "java/lang/Cloneable" {
+        if target == "java/lang/Object" {
             // Everything is an Object; checkcast is a no-op, instanceof is true.
             if insn.opcode == .instanceof {
                 guard depth > 0 else { throw fail("operand stack underflow") }
@@ -11739,7 +11782,7 @@ struct MethodEmitter {
         let functionIR = try lambdaTrampoline(
             site: site, className: className, trampoline: trampoline, at: offset)
         emittedLambdas.append(EmittedLambda(
-            className: className, interfaceName: site.interfaceName,
+            className: className, interfaceName: site.interfaceName, markers: site.markers,
             samName: site.samName, samDescriptor: site.samDescriptor,
             trampoline: trampoline, captureDescriptors: site.captureDescriptors, functionIR: functionIR))
     }
@@ -11816,7 +11859,14 @@ struct MethodEmitter {
             return .direct(definingClass: cls, isStatic: site.implIsStatic, guardClass: guardClass)
         }
         if site.implKind == 5 || site.implKind == 9 {
-            if let slot = vtableIndex(of: site.implName, descriptor: site.implDescriptor, in: context) {
+            var owner = site.implOwner
+            if case .found(let definingClass, _) = context.hierarchy.method(
+                in: owner, name: site.implName, descriptor: site.implDescriptor,
+                kind: site.implKind == 9 ? .interface : .virtual)
+            { owner = definingClass }
+            if let slot = context.vtableIndex(
+                ofMethodIn: owner, name: site.implName, descriptor: site.implDescriptor)
+            {
                 return .virtual(slot: slot)
             }
             if !context.hierarchy.isLoaded(site.implOwner) {
@@ -13395,7 +13445,8 @@ extension ModuleGen {
         }
         let direct = isCalled || (isStatic || isPrivate) && hasBody
         let slotIndex = !isStatic
-            ? vtableIndex(of: method.name, descriptor: method.descriptor, in: context) : nil
+            ? context.vtableIndex(ofMethodIn: classFile.thisClass, name: method.name, descriptor: method.descriptor)
+            : nil
         if direct {
             if parsed.returns == nil {
                 out.append("  call void @\(mangled)(\(callArgs.joined(separator: ", ")))")

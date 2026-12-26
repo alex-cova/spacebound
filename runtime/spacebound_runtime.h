@@ -304,7 +304,7 @@ void spacebound_exception_init_msg(void *exc, void *message);
 // NoClassDefFoundError("Could not initialize class <name>").
 int spacebound_clinit_begin(void *state);
 void spacebound_clinit_end(void *state, int outcome);
-void spacebound_clinit_failed(void);
+void spacebound_clinit_failed(const char *class_name, int is_own);
 void spacebound_clinit_erroneous(const char *class_name);
 // Resolving a class the build could not find: NoClassDefFoundError with the
 // slash name, caused by ClassNotFoundException with the dotted name. For an
