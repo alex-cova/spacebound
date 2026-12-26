@@ -45,7 +45,7 @@
 #include "sb_jdk21_case.h"
 #include "sb_jdk21_word.h"
 #include "sb_jdk21_casepred.h"
-#include "sb_jdk21_zones.h"
+#include "sb_jdk21_locales.h"
 #include "sb_gc.h"
 
 // Exception and shadow-stack state is per-thread: workers run Java code
@@ -7659,6 +7659,11 @@ void *spacebound_locale_for_language_tag(void *tag) {
         return NULL;
     }
     const char *text = ((string_t *)tag)->data;
+    // The JDK uses this one. The variant means the same calendar.
+    if (strcmp(text, "ja-JP-u-ca-japanese") == 0) {
+        void *country = spacebound_new_string("JP", 2);
+        return spacebound_locale_of3(spacebound_new_string("ja", 2), country, country);
+    }
     size_t language = strcspn(text, "-_");
     const char *country = "";
     size_t country_length = 0;
@@ -7725,89 +7730,67 @@ int spacebound_locale_equals(void *locale, void *other) {
         && spacebound_string_equals(a[2], b[2]);
 }
 
-// The numbers of JDK 21's locale data. All of these locales group by three
-// digits and count from '0'.
-typedef struct {
-    const char *lang;
-    const char *countries;
-    int decimal;
-    int grouping;
-    const char *percent;
-    const char *currency;
-    const char *accounting;
-    const char *exponent;
-    const char *nan;
-} locale_numbers_t;
-
-#define NBSP "\xC2\xA0"
-#define SIGN "\xC2\xA4"
-
-static const locale_numbers_t *locale_number_table(size_t *count) {
-    static const char before[] = SIGN "#,##0.00", spaced[] = SIGN NBSP "#,##0.00", after[] = "#,##0.00" NBSP SIGN;
-    static const char before_accounting[] = SIGN "#,##0.00;(" SIGN "#,##0.00)";
-    static const char after_accounting[] = "#,##0.00" NBSP SIGN ";(#,##0.00" NBSP SIGN ")";
-    static const char tight[] = "#,##0%", wide[] = "#,##0" NBSP "%";
-    static const locale_numbers_t table[] = {
-        {"", "", '.', ',', tight, spaced, "", "E", "NaN"},
-        {"en", "US GB CA MX", '.', ',', tight, before, before_accounting, "E", "NaN"},
-        {"en", "AU", '.', ',', tight, before, before_accounting, "e", "NaN"},
-        {"ja", "JP", '.', ',', tight, before, before_accounting, "E", "NaN"},
-        {"ko", "KR", '.', ',', tight, before, before_accounting, "E", "NaN"},
-        {"zh", "CN", '.', ',', tight, before, before_accounting, "E", "NaN"},
-        {"zh", "TW", '.', ',', tight, before, before_accounting, "E", "\u975E\u6578\u503C"},
-        {"fr", "FR", ',', 0x202F, wide, after, after_accounting, "E", "NaN"},
-        {"fr", "CA", ',', 0xA0, wide, after, after_accounting, "E", "NaN"},
-        {"de", "DE", ',', '.', wide, after, after, "E", "NaN"},
-        {"it", "IT", ',', '.', tight, after, after, "E", "NaN"},
-        {"es", "ES", ',', '.', wide, after, after, "E", "NaN"},
-        {"es", "MX", '.', ',', tight, before, before, "E", "NaN"},
-        {"pt", "BR", ',', '.', tight, spaced, spaced, "E", "NaN"},
-    };
-    *count = sizeof(table) / sizeof(table[0]);
-    return table;
-}
+#define LOCALE_NUMBERS (sizeof(sb_locale_numbers) / sizeof(sb_locale_numbers[0]))
 
 // The locales that numbers can be formatted for.
 void *spacebound_available_locales(void) {
-    size_t rows = 0;
-    const locale_numbers_t *table = locale_number_table(&rows);
-    void **found = alloc_refs(rows * 5);
     int count = 0;
-    for (size_t i = 0; i < rows; i++) {
-        void *language = spacebound_new_string(table[i].lang, (int)strlen(table[i].lang));
-        if (i == 0 || strcmp(table[i].lang, table[i - 1].lang) != 0) {
-            found[count++] = spacebound_locale_of1(language);
+    void *array = NULL;
+    // The first round counts them.
+    for (int round = 0; round < 2; round++) {
+        if (round) {
+            array = spacebound_new_objarray(&spacebound_Locale_class, count);
+            count = 0;
         }
-        for (const char *c = table[i].countries; *c; c += c[2] ? 3 : 2) {
-            found[count++] = spacebound_locale_of2(language, spacebound_new_string(c, 2));
+        for (size_t i = 0; i < LOCALE_NUMBERS; i++) {
+            const locale_numbers_t *row = &sb_locale_numbers[i];
+            void *language = round ? spacebound_new_string(row->lang, (int)strlen(row->lang)) : NULL;
+            if (i == 0 || strcmp(row->lang, row[-1].lang) != 0) {
+                if (round) {
+                    ((void **)ARRAY_DATA(array))[count] = spacebound_locale_of1(language);
+                }
+                count++;
+            }
+            for (const char *c = row->countries; *c; count++) {
+                size_t length = strcspn(c, " ");
+                if (round) {
+                    ((void **)ARRAY_DATA(array))[count] =
+                        spacebound_locale_of2(language, spacebound_new_string(c, (int)length));
+                }
+                c += length + (c[length] == ' ');
+            }
         }
     }
-    void *array = spacebound_new_objarray(&spacebound_Locale_class, count);
-    memcpy(ARRAY_DATA(array), found, sizeof(void *) * (size_t)count);
     return array;
 }
 
+// A language that has no rows ends the program. A country that has none gets
+// the first row of its language.
 static const locale_numbers_t *locale_numbers(void *locale) {
-    size_t rows = 0;
-    const locale_numbers_t *table = locale_number_table(&rows);
     if (!locale) {
-        return &table[0];
+        return &sb_locale_numbers[0];
     }
     string_t *lang = ((void **)((uint8_t *)locale + 8))[0];
     string_t *country = ((void **)((uint8_t *)locale + 8))[1];
-    for (size_t i = 0; i < rows; i++) {
-        if (strlen(table[i].lang) != (size_t)lang->len
-            || memcmp(table[i].lang, lang->data, (size_t)lang->len) != 0) {
+    const locale_numbers_t *first = NULL;
+    for (size_t i = 0; i < LOCALE_NUMBERS; i++) {
+        const locale_numbers_t *row = &sb_locale_numbers[i];
+        if (strcmp(row->lang, lang->data) != 0) {
             continue;
         }
-        int found = country->len == 0;
-        for (const char *c = table[i].countries; !found && country->len == 2 && *c; c++) {
-            found = memcmp(c, country->data, 2) == 0;
-            c += c[2] ? 2 : 1;
+        if (!first) {
+            first = row;
         }
-        if (found) {
-            return &table[i];
+        for (const char *c = row->countries; country->len && *c;) {
+            size_t length = strcspn(c, " ");
+            if (length == (size_t)country->len && memcmp(c, country->data, length) == 0) {
+                return row;
+            }
+            c += length + (c[length] == ' ');
         }
+    }
+    if (first) {
+        return first;
     }
     fprintf(stderr, "spacebound: number format of locale %.*s_%.*s is not supported\n",
         (int)lang->len, (const char *)lang->data, (int)country->len, (const char *)country->data);
@@ -7852,19 +7835,32 @@ static void *new_text_array(const char *const *texts, int count) {
     return array;
 }
 
+static void write_symbol(char text[4], int symbol) {
+    int length = 0;
+    if (symbol >= 0x800) {
+        text[length++] = (char)(0xE0 | symbol >> 12);
+        text[length++] = (char)(0x80 | (symbol >> 6 & 0x3F));
+        text[length++] = (char)(0x80 | (symbol & 0x3F));
+    } else if (symbol >= 0x80) {
+        text[length++] = (char)(0xC0 | symbol >> 6);
+        text[length++] = (char)(0x80 | (symbol & 0x3F));
+    } else if (symbol) {
+        text[length++] = (char)symbol;
+    }
+    text[length] = 0;
+}
+
 // The symbols in the order of LocaleResources.getDecimalFormatSymbolsData,
 // and room for the currency.
 void *spacebound_number_symbols(void *locale) {
     const locale_numbers_t *numbers = locale_numbers(locale);
-    char decimal[4] = {(char)numbers->decimal};
-    char grouping[4] = {(char)numbers->grouping};
-    if (numbers->grouping == 0xA0) {
-        memcpy(grouping, NBSP, 3);
-    } else if (numbers->grouping == 0x202F) {
-        memcpy(grouping, "\xE2\x80\xAF", 4);
-    }
+    char decimal[4], grouping[4], money_decimal[4], money_grouping[4];
+    write_symbol(decimal, numbers->decimal);
+    write_symbol(grouping, numbers->grouping);
+    write_symbol(money_decimal, numbers->money_decimal);
+    write_symbol(money_grouping, numbers->money_grouping);
     const char *texts[] = {decimal, grouping, ";", "%", "0", "#", "-", numbers->exponent,
-                           "\xE2\x80\xB0", "\xE2\x88\x9E", numbers->nan, "", ""};
+                           "\u2030", "\u221E", numbers->nan, money_decimal, money_grouping};
     void *array = spacebound_new_objarray(&spacebound_Object_class, 3);
     ((void **)((uint8_t *)array + sizeof(array_header_t)))[0] = new_text_array(texts, 13);
     return array;
@@ -7872,12 +7868,9 @@ void *spacebound_number_symbols(void *locale) {
 
 void *spacebound_number_patterns(void *locale) {
     const locale_numbers_t *numbers = locale_numbers(locale);
-    const char *texts[] = {"#,##0.###", numbers->currency, numbers->percent, numbers->accounting};
+    const char *texts[] = {numbers->number, numbers->currency, numbers->percent, numbers->accounting};
     return new_text_array(texts, 4);
 }
-
-#undef NBSP
-#undef SIGN
 
 // The symbol of a country's own currency in its locale.
 void *spacebound_currency_symbol(void *code, void *locale) {
@@ -11682,25 +11675,18 @@ static int has_word(const char *words, const string_t *word) {
     return 0;
 }
 
-// The name of a zone, or null if it has none and TimeZone makes one from the
-// offset. Only English names are here.
-void *spacebound_zone_display_name(void *id, int summer, int style, void *locale) {
-    string_t *language = spacebound_locale_get_language(locale);
-    string_t *country = spacebound_locale_get_country(locale);
-    if (strcmp(language->data, "en") != 0
-        || (country->len && strcmp(country->data, "US") != 0 && strcmp(country->data, "MX") != 0))
-    {
-        fprintf(stderr, "spacebound: time zone names of locale %s_%s are not supported\n", language->data,
-            country->data);
-        abort();
-    }
-    for (size_t i = 0; i < sizeof(sb_zone_names) / sizeof(sb_zone_names[0]); i++) {
-        if (((string_t *)id)->len && has_word(sb_zone_names[i][0], id)) {
-            const char *name = sb_zone_names[i][1 + (style ? 2 : 0) + (summer ? 1 : 0)];
-            return spacebound_new_string(name, (int)strlen(name));
-        }
-    }
-    return NULL;
+// The nanoseconds since a second of the epoch.
+long long spacebound_time_since(long long second) {
+    struct timespec now;
+    clock_gettime(CLOCK_REALTIME, &now);
+    return ((long long)now.tv_sec - second) * 1000000000LL + now.tv_nsec;
+}
+
+// Names of dates and time zones are in runtime/java/sun/util/resources.
+void spacebound_no_locale_texts(void *locale) {
+    string_t *name = spacebound_locale_to_string(locale);
+    fprintf(stderr, "spacebound: dates of locale %.*s are not supported\n", (int)name->len, (const char *)name->data);
+    abort();
 }
 
 static int week_data(void *locale, int minimal) {

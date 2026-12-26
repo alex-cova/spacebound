@@ -729,7 +729,10 @@ public func computeReachability(
                 }
                 if copiesStackTrace(caller: ref.className, name: target.name) { continue }
                 if isThreadProbe(caller: ref.className, owner: target.owner, name: target.name) { continue }
-                if ref.className == zoneProviders, target.owner == serviceLoader {
+                if ref.className == zoneProviders && target.owner == serviceLoader
+                    || isLocaleAdapterCall(caller: ref.className, owner: target.owner)
+                    || isReplacedMethod(owner: target.owner, name: target.name)
+                {
                     noteHookEdges(
                         caller: ref.className, owner: target.owner, name: target.name, descriptor: target.descriptor)
                     continue

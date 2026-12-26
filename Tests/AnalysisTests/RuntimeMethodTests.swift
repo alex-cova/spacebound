@@ -30,6 +30,23 @@ struct RuntimeMethodTests {
         #expect(added(caller: result + "Methods", result, "start", "()I") == nil)
     }
 
+    @Test("A method of the JDK's own class can be replaced")
+    func replaced() {
+        let owner = "java/time/chrono/HijrahChronology"
+        #expect(isReplacedMethod(owner: owner, name: "readConfigProperties"))
+        #expect(added(owner, "readConfigProperties", "()V", isStatic: true)?.className == owner + "Methods")
+        #expect(added(owner, "getId", "()Ljava/lang/String;") == nil)
+        #expect(addedMethodOwner(owner + "Methods") == owner)
+    }
+
+    @Test("Only the formats of numbers and calendars go without an adapter")
+    func adapters() {
+        let adapter = "sun/util/locale/provider/LocaleProviderAdapter"
+        #expect(isLocaleAdapterCall(caller: "java/text/DecimalFormat", owner: adapter))
+        #expect(!isLocaleAdapterCall(caller: "java/text/DateFormat", owner: adapter))
+        #expect(!isLocaleAdapterCall(caller: "java/text/DecimalFormat", owner: "java/util/Locale"))
+    }
+
     @Test("A stack trace names the class that has the method in the JDK")
     func owner() {
         #expect(addedMethodOwner("java/lang/StringMethods") == "java/lang/String")

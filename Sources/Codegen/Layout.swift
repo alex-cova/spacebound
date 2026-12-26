@@ -110,7 +110,7 @@ public func isHookedJDKBody(owner: String, name: String, descriptor: String) -> 
         || fixedAnswer(owner: owner, name: name) != nil || isStreamNoOp(owner: owner, name: name)
         || (owner == formatterOwner || owner == formatSpecifierOwner)
             && isUnimplementedFormat(name: name, descriptor: descriptor)
-        || isUnimplementedTimeCall(owner: owner, name: name)
+        || isUnimplementedTimeCall(owner: owner, name: name) || isReplacedMethod(owner: owner, name: name)
         || isUnimplementedNetworkCall(owner: owner, name: name)
         || owner == linesSpliterator && isUnimplementedFileSystemCall(owner: owner, name: name)
         || isNameOnlyClass(owner) || isModuleProviderCall(owner: owner, name: name)
