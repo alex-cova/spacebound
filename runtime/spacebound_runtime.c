@@ -9627,6 +9627,50 @@ void spacebound_register_instance_size(spacebound_class_t *cls, int64_t size) {
     instance_sizes = e;
 }
 
+// Serialization hooks declared by a class or one of its serializable
+// superclasses. Recorded by the compiler because a default image need not
+// keep the methods themselves.
+typedef struct serial_hooks_entry {
+    const char *name;
+    int flags;
+    struct serial_hooks_entry *next;
+} serial_hooks_entry_t;
+
+static serial_hooks_entry_t *serial_hooks_registry = NULL;
+
+void spacebound_register_serialization_hooks(spacebound_class_t *cls, int flags) {
+    const char *name = cls && cls->name ? cls->name : "";
+    for (serial_hooks_entry_t *e = serial_hooks_registry; e; e = e->next) {
+        if (strcmp(e->name, name) == 0) {
+            e->flags |= flags;
+            return;
+        }
+    }
+    serial_hooks_entry_t *e = malloc(sizeof(serial_hooks_entry_t));
+    if (!e) {
+        fprintf(stderr, "spacebound: out of memory\n");
+        exit(1);
+    }
+    *e = (serial_hooks_entry_t){name, flags, serial_hooks_registry};
+    serial_hooks_registry = e;
+}
+
+int spacebound_serialization_hooks(void *cls) {
+    int flags = 0;
+    for (spacebound_class_t *c = cls; c; c = c->super) {
+        if (!c->name) {
+            continue;
+        }
+        for (serial_hooks_entry_t *e = serial_hooks_registry; e; e = e->next) {
+            if (strcmp(e->name, c->name) == 0) {
+                flags |= e->flags;
+                break;
+            }
+        }
+    }
+    return flags;
+}
+
 // SpringObjenesis.newInstance. Spring calls the constructor if this throws.
 void *spacebound_instance_without_constructor(void *objenesis, void *cls, int use_cache) {
     (void)objenesis;
@@ -9646,11 +9690,7 @@ void *spacebound_instance_without_constructor(void *objenesis, void *cls, int us
     return NULL;
 }
 
-// ObjectInputStream allocates a Serializable instance without running a
-// constructor when no no-argument constructor is kept in the image.
-void *spacebound_serialization_allocate(void *cls) {
-    return spacebound_instance_without_constructor(NULL, cls, 0);
-}
+// Defined with the reflection tables, where constructor entries live.
 
 // Class.getEnumConstants: a new array in the order of declaration, or NULL
 // for a class that is not an enum.
@@ -18064,6 +18104,48 @@ static void *new_wrapping_throwable(const spacebound_ctor_obj_t *ctor, void *arg
         spacebound_exception_set_cause(made, cause);
     }
     return made;
+}
+
+// ObjectInputStream creates a Serializable instance without running its own
+// constructors. Only the no-argument constructor of its first
+// non-serializable superclass runs, as on the JVM.
+void *spacebound_serialization_allocate(void *cls) {
+    if (!cls) {
+        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
+        return NULL;
+    }
+    spacebound_class_t *first = (spacebound_class_t *)cls;
+    while (first && first->name && spacebound_is_subclass(first->name, "java/io/Serializable")) {
+        first = first->super;
+    }
+    void *object = spacebound_instance_without_constructor(NULL, cls, 0);
+    if (!object || spacebound_pending) {
+        return NULL;
+    }
+    if (!first || !first->name || strcmp(first->name, "java/lang/Object") == 0) {
+        return object;
+    }
+    reflect_reg_t *reg = bundle_of(first);
+    spacebound_reflect_method_entry_t *ctor = NULL;
+    for (int i = 0; reg && i < reg->bundle.nctors; i++) {
+        spacebound_reflect_method_entry_t *e = &reg->bundle.ctors[i];
+        if (strcmp(e->descriptor, "()V") == 0) {
+            ctor = e;
+            break;
+        }
+    }
+    if (!ctor || !ctor->fn) {
+        char message[600];
+        snprintf(message, sizeof(message), "%s; no valid constructor", first->name);
+        spacebound_throw_builtin("java/io/InvalidClassException", message);
+        return NULL;
+    }
+    void (*construct)(void *) = ctor->fn;
+    construct(object);
+    if (spacebound_pending) {
+        return NULL;
+    }
+    return object;
 }
 
 void *spacebound_reflect_ctor_newInstance(void *ctor, void *args) {

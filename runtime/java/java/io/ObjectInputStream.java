@@ -1,7 +1,6 @@
 package java.io;
 
 import java.lang.reflect.Array;
-import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -507,17 +506,11 @@ public class ObjectInputStream extends InputStream {
     }
 
     private static Object newInstance(Class<?> clazz) throws IOException {
-        try {
-            Constructor<?> constructor = clazz.getDeclaredConstructor();
-            constructor.setAccessible(true);
-            return constructor.newInstance();
-        } catch (Exception e) {
-            Object made = allocateInstance(clazz);
-            if (made != null) {
-                return made;
-            }
-            throw new InvalidClassException(clazz.getName(), "cannot create instance: " + e);
+        Object made = allocateInstance(clazz);
+        if (made == null) {
+            throw new InvalidClassException(clazz.getName(), "cannot create instance");
         }
+        return made;
     }
 
     private static List<Object> newList(String className) throws IOException {

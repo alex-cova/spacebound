@@ -36,6 +36,8 @@ func runtimeFunction(owner: String, name: String, descriptor: String, isStatic: 
         return "spacebound_instance_without_constructor"
     case ("java/io/ObjectInputStream", "allocateInstance", "(Ljava/lang/Class;)Ljava/lang/Object;", true):
         return "spacebound_serialization_allocate"
+    case ("java/io/ObjectOutputStream", "serializationHooks", "(Ljava/lang/Class;)I", true):
+        return "spacebound_serialization_hooks"
     case ("jdk/internal/util/ArraysSupport", "mismatch", "([B[BI)I", true): return "spacebound_bytes_mismatch"
     case ("jdk/internal/reflect/DirectMethodHandleAccessor$NativeAccessor", "invoke0",
         "(Ljava/lang/reflect/Method;Ljava/lang/Object;[Ljava/lang/Object;)Ljava/lang/Object;", true):
@@ -482,4 +484,45 @@ extension MethodEmitter {
         }
         emitPendingCheck(at: offset)
     }
+}
+
+/// Serialization hooks declared by a class or its superclasses, as a bitmask
+/// that the runtime reads through `ObjectOutputStream.serializationHooks`.
+func serializationHookFlags(of classFile: ClassFile, in hierarchy: ClassHierarchy) -> Int {
+    func conformsTo(_ name: String, _ target: String, seen: inout Set<String>) -> Bool {
+        guard seen.insert(name).inserted else { return false }
+        if name == target { return true }
+        guard let file = hierarchy.classes[name] else { return false }
+        if file.interfaces.contains(where: { conformsTo($0, target, seen: &seen) }) { return true }
+        if let superName = file.superClass, conformsTo(superName, target, seen: &seen) { return true }
+        return false
+    }
+    var seen = Set<String>()
+    guard conformsTo(classFile.thisClass, "java/io/Serializable", seen: &seen) else { return 0 }
+    var flags = 0
+    let methods = classFile.methods
+    if methods.contains(where: {
+        $0.name == "writeObject" && $0.descriptor == "(Ljava/io/ObjectOutputStream;)V"
+            && $0.accessFlags & 0x0008 == 0
+    }) { flags |= 1 }
+    if methods.contains(where: {
+        $0.name == "readObject" && $0.descriptor == "(Ljava/io/ObjectInputStream;)V"
+            && $0.accessFlags & 0x0008 == 0
+    }) { flags |= 2 }
+    if methods.contains(where: {
+        $0.name == "readObjectNoData" && $0.descriptor == "()V" && $0.accessFlags & 0x0008 == 0
+    }) { flags |= 4 }
+    if methods.contains(where: {
+        $0.name == "writeReplace" && $0.descriptor == "()Ljava/lang/Object;"
+            && $0.accessFlags & 0x0008 == 0
+    }) { flags |= 8 }
+    if methods.contains(where: {
+        $0.name == "readResolve" && $0.descriptor == "()Ljava/lang/Object;"
+            && $0.accessFlags & 0x0008 == 0
+    }) { flags |= 16 }
+    if classFile.fields.contains(where: { $0.name == "serialPersistentFields" }) { flags |= 32 }
+    var externalizableSeen = Set<String>()
+    if conformsTo(classFile.thisClass, "java/io/Externalizable", seen: &externalizableSeen) { flags |= 64 }
+    if classFile.superClass == "java/lang/Record" { flags |= 128 }
+    return flags
 }

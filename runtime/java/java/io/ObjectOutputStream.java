@@ -5,6 +5,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.SortedMap;
+import java.util.SortedSet;
 
 /**
  * Spacebound's basic object serializer. The wire format is documented as
@@ -104,6 +106,71 @@ public class ObjectOutputStream extends OutputStream {
     public void useProtocolVersion(int version) throws IOException {
         if (version != 1 && version != 2) {
             throw new IllegalArgumentException("unsupported protocol version: " + version);
+        }
+    }
+
+    /** Hook flags recorded by the compiler for this class hierarchy. */
+    private static int serializationHooks(Class<?> type) {
+        return 0;
+    }
+
+    private static boolean isBuiltInCollection(String name) {
+        switch (name) {
+            case "java.util.ArrayList":
+            case "java.util.LinkedList":
+            case "java.util.Vector":
+            case "java.util.Stack":
+            case "java.util.concurrent.CopyOnWriteArrayList":
+            case "java.util.HashSet":
+            case "java.util.LinkedHashSet":
+            case "java.util.TreeSet":
+            case "java.util.concurrent.CopyOnWriteArraySet":
+            case "java.util.HashMap":
+            case "java.util.LinkedHashMap":
+            case "java.util.TreeMap":
+            case "java.util.Hashtable":
+            case "java.util.IdentityHashMap":
+            case "java.util.concurrent.ConcurrentHashMap":
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    private static String hookNames(int hooks) {
+        StringBuilder names = new StringBuilder();
+        if ((hooks & 1) != 0) names.append("writeObject, ");
+        if ((hooks & 2) != 0) names.append("readObject, ");
+        if ((hooks & 4) != 0) names.append("readObjectNoData, ");
+        if ((hooks & 8) != 0) names.append("writeReplace, ");
+        if ((hooks & 16) != 0) names.append("readResolve, ");
+        if ((hooks & 32) != 0) names.append("serialPersistentFields, ");
+        if ((hooks & 64) != 0) names.append("Externalizable, ");
+        if ((hooks & 128) != 0) names.append("record, ");
+        if (names.length() == 0) {
+            return null;
+        }
+        names.setLength(names.length() - 2);
+        return names.toString();
+    }
+
+    private static void checkSupported(Object value, Class<?> clazz) throws IOException {
+        String name = clazz.getName();
+        int hooks = serializationHooks(clazz);
+        String hook = hookNames(hooks);
+        if (hook != null && !isBuiltInCollection(name)) {
+            throw new NotSerializableException(
+                    name + ": custom serialization hooks (" + hook + ") are not supported");
+        }
+        if (value instanceof SortedMap
+                && ((SortedMap<?, ?>) value).comparator() != null) {
+            throw new NotSerializableException(
+                    name + ": sorted collections with a comparator are not supported");
+        }
+        if (value instanceof SortedSet
+                && ((SortedSet<?>) value).comparator() != null) {
+            throw new NotSerializableException(
+                    name + ": sorted collections with a comparator are not supported");
         }
     }
 
@@ -302,6 +369,7 @@ public class ObjectOutputStream extends OutputStream {
             }
             return;
         }
+        checkSupported(value, value.getClass());
         if (value instanceof List) {
             List<?> list = (List<?>) value;
             data.writeByte(LIST);

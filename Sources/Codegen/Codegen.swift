@@ -1276,6 +1276,7 @@ struct ModuleGen {
         emit("declare ptr @spacebound_class_as_subclass(ptr, ptr)")
         emit("declare ptr @spacebound_class_get_name(ptr)")
         emit("declare void @spacebound_reflect_register(ptr, ptr, i32, ptr, i32, ptr, i32, ptr, ptr, i32, ptr, ptr, i32)")
+        emit("declare void @spacebound_register_serialization_hooks(ptr, i32)")
         emit("declare ptr @spacebound_class_get_annotation(ptr, ptr)")
         emit("declare ptr @spacebound_class_get_annotations(ptr)")
         emit("declare ptr @spacebound_class_get_declared_annotation(ptr, ptr)")
@@ -2053,6 +2054,10 @@ struct ModuleGen {
             emit("  call void @spacebound_gc_register_statics(ptr @.gcroots, i32 \(staticRoots.count))")
         }
         emit("  call void @spacebound_register_class(ptr @\(meta))")
+        let serializationFlags = serializationHookFlags(of: classFile, in: context.hierarchy)
+        if serializationFlags != 0 {
+            emit("  call void @spacebound_register_serialization_hooks(ptr @\(meta), i32 \(serializationFlags))")
+        }
         let mPtr = reflect.methodsArray.map { "ptr @\($0)" } ?? "ptr null"
         let cPtr = reflect.ctorsArray.map { "ptr @\($0)" } ?? "ptr null"
         let fPtr = reflect.fieldsArray.map { "ptr @\($0)" } ?? "ptr null"

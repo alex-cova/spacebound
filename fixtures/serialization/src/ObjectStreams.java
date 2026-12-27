@@ -26,6 +26,26 @@ public class ObjectStreams {
         }
     }
 
+    static class PlainBase {
+        int baseFromCtor;
+        static int ctorCalls;
+
+        PlainBase() {
+            baseFromCtor = 41;
+            ctorCalls++;
+        }
+    }
+
+    static class DeserializedChild extends PlainBase implements Serializable {
+        int own;
+        transient int transientState = 77;
+
+        DeserializedChild(int own) {
+            this.own = own;
+            this.transientState = 123;
+        }
+    }
+
     enum Color { RED, GREEN, BLUE }
 
     static Object roundTrip(Object value) throws Exception {
@@ -114,6 +134,15 @@ public class ObjectStreams {
         shared.add(marker);
         List<?> sharedCopy = (List<?>) roundTrip(shared);
         System.out.println("shared:" + (sharedCopy.get(0) == sharedCopy.get(1)));
+    }
+
+    static void creation() throws Exception {
+        DeserializedChild before = new DeserializedChild(9);
+        int started = PlainBase.ctorCalls;
+        DeserializedChild after = (DeserializedChild) roundTrip(before);
+        System.out.println("child:" + after.baseFromCtor + " " + after.own + " "
+                + after.transientState + " " + (PlainBase.ctorCalls - started));
+        System.out.println("before:" + before.baseFromCtor + " " + before.own + " " + before.transientState);
     }
 
     static void primitives() throws Exception {
@@ -206,6 +235,7 @@ public class ObjectStreams {
         values();
         collections();
         objects();
+        creation();
         primitives();
         errors();
         variants();

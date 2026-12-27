@@ -337,6 +337,7 @@ public func computeReachability(
                 keepThymeleafExpressionType(of: name)
                 keepJacksonAccessors(of: name)
                 keepSpringDataRepositoryMethods(of: name)
+                keepSerializationConstructor(of: name)
                 if readsAnnotations { annotated.append(name) }
                 if readsMemberClasses { noteMemberClasses(of: name) }
                 if readsPermittedClasses { notePermittedClasses(of: name) }
@@ -372,6 +373,48 @@ public func computeReachability(
             }
         } else {
             result.externalClasses.insert(name)
+        }
+    }
+
+    /// Deserialization allocates a serializable class without running its own
+    /// constructors, then invokes the no-argument constructor of its first
+    /// non-serializable superclass. Keep that constructor in the image.
+    var serializationConstructorsKept = Set<String>()
+    func implementsSerializationInterface(_ name: String, _ target: String) -> Bool {
+        var seen = Set<String>()
+        func visit(_ current: String) -> Bool {
+            guard seen.insert(current).inserted else { return false }
+            if current == target { return true }
+            ensureLoaded(current)
+            guard let file = hierarchy.classes[current] else { return false }
+            if file.interfaces.contains(target) { return true }
+            for interface in file.interfaces where visit(interface) { return true }
+            if let superName = file.superClass, visit(superName) { return true }
+            return false
+        }
+        return visit(name)
+    }
+
+    func keepSerializationConstructor(of name: String) {
+        guard let file = hierarchy.classes[name], file.accessFlags & 0x0600 == 0,
+            implementsSerializationInterface(name, "java/io/Serializable")
+        else { return }
+        var current = name
+        while let superName = hierarchy.classes[current]?.superClass {
+            ensureLoaded(superName)
+            if implementsSerializationInterface(superName, "java/io/Serializable") {
+                current = superName
+                continue
+            }
+            guard superName != "java/lang/Object", superName != "java/lang/Record" else { return }
+            guard serializationConstructorsKept.insert(superName).inserted else { return }
+            guard let first = hierarchy.classes[superName],
+                first.methods.contains(where: {
+                    $0.name == "<init>" && $0.descriptor == "()V" && $0.code != nil
+                })
+            else { return }
+            noteCall(MethodRef(className: superName, name: "<init>", descriptor: "()V"))
+            return
         }
     }
 
