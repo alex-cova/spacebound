@@ -5,8 +5,12 @@
 The goal is a real Spring Boot program that runs natively with no JVM. The way
 there is `java.base` of OpenJDK 21, compiled from its own bytecode and compared
 with the JVM, from the bottom up. A Spring Boot program is built all along, to
-show which gaps matter, but nothing in the compiler or the runtime may know of
-Spring Boot to get it through.
+show which gaps matter. The compiler does have explicit framework rules: the
+Spring, Thymeleaf and Jackson reflection conventions live in
+[`Sources/Analysis/FrameworkRules.swift`](../Sources/Analysis/FrameworkRules.swift),
+and `--spring-classes` runs part of Spring on the JVM at build time for its
+generated subclasses. Beyond those named rules, nothing in the compiler or the
+runtime knows of Spring Boot to get it through.
 
 **The Spring Boot program runs** on Linux and answers as on the JVM, see
 [below](#spring-boot). That is one small web program. What it does not use is

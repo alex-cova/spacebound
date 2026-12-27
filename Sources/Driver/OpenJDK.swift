@@ -842,8 +842,8 @@ func computeProgramReachability(
     sameArchive: ((String, String) -> Bool)? = nil,
     expressions: ExpressionNames = ExpressionNames(),
     hints: [ReachabilityHint] = [],
-    findServiceProviders: () -> [String: [String]] = { [:] },
-    findClasses: (_ prefix: String) -> [String] = { _ in [] }
+    findServiceProviders: @escaping () -> [String: [String]] = { [:] },
+    findClasses: @escaping (_ prefix: String) -> [String] = { _ in [] }
 ) -> ReachabilityResult {
     // The formatter loads on demand. Its body tells which calls can go, before
     // the first pass loads what they need.

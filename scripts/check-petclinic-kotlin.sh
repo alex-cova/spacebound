@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# PetClinic Kotlin gate: clone spring-petclinic-kotlin, build its Boot jar,
-# build it with Spacebound, then query the native web server.
+# PetClinic Kotlin gate: check out spring-petclinic-kotlin at a pinned commit,
+# build its Boot jar, build it with Spacebound, then query the native server.
 # With JDK 21, --missing-classes=runtime and --reflection=app the jar compiles and
 # links with 0 diagnostics, starts, and serves the home and owner search pages,
 # vets views, owner search/details/forms and validation, pet/visit forms,
@@ -15,6 +15,7 @@ cd "$(dirname "$0")/.."
 
 SPACEBOUND=${SPACEBOUND:-.build/debug/spacebound}
 REPO=https://github.com/spring-petclinic/spring-petclinic-kotlin
+PETCLINIC_COMMIT=${PETCLINIC_COMMIT:-a2a84574c73051783dbe6ef8dc02490a47ebc0c0}
 CLONE_DIR=${PETCLINIC_DIR:-/tmp/spring-petclinic-kotlin}
 NATIVE_OUT=${NATIVE_OUT:-/tmp/spacebound-petclinic}
 
@@ -28,12 +29,19 @@ SPACEBOUND_JDK=${SPACEBOUND_JDK_HOME:-$(java -XshowSettings:properties -version 
 swift build 2>&1 | grep -E "^.*error:" && exit 1 || true
 mkdir -p "$NATIVE_OUT"
 
-if [ -d "$CLONE_DIR/.git" ]; then
-  echo "updating $CLONE_DIR"
-  git -C "$CLONE_DIR" pull --ff-only 2>&1 | tail -n 3
-else
-  echo "cloning $REPO -> $CLONE_DIR"
-  git clone "$REPO" "$CLONE_DIR" 2>&1 | tail -n 3
+if [ "$(git -C "$CLONE_DIR" rev-parse HEAD 2>/dev/null || true)" != "$PETCLINIC_COMMIT" ]; then
+  if [ -d "$CLONE_DIR/.git" ]; then
+    echo "checking out $PETCLINIC_COMMIT in $CLONE_DIR"
+    git -C "$CLONE_DIR" fetch origin "$PETCLINIC_COMMIT" 2>&1 | tail -n 3 || true
+    git -C "$CLONE_DIR" checkout --detach "$PETCLINIC_COMMIT" 2>&1 | tail -n 3
+  else
+    echo "cloning $REPO at $PETCLINIC_COMMIT -> $CLONE_DIR"
+    mkdir -p "$CLONE_DIR"
+    git -C "$CLONE_DIR" init -q
+    git -C "$CLONE_DIR" remote add origin "$REPO" 2>/dev/null || true
+    git -C "$CLONE_DIR" fetch --depth 1 origin "$PETCLINIC_COMMIT" 2>&1 | tail -n 3
+    git -C "$CLONE_DIR" checkout --detach FETCH_HEAD 2>&1 | tail -n 3
+  fi
 fi
 
 echo "building Boot jar (tests skipped)"
