@@ -90,6 +90,56 @@ func callClasses(
     return result
 }
 
+/// Call classes for runtime-owned JDK classes that code names, so reflection
+/// can discover and invoke the methods the runtime implements for them.
+func runtimeReflectionCallClasses(
+    for names: Set<String>, reflectedMethods: [String: Set<String>], catalog: OnDemandJDKCatalog,
+    existingClasses: [String: ClassFile]
+) throws -> [ClassFile] {
+    var result: [ClassFile] = []
+    var declarations: [String: ClassFile] = [:]
+    func adds(_ added: MethodRef) -> Bool {
+        let cls: ClassFile?
+        if let known = declarations[added.className] {
+            cls = known
+        } else if let loaded = try? catalog.load(binary: added.className) {
+            declarations[added.className] = loaded
+            cls = loaded
+        } else {
+            cls = nil
+        }
+        return cls?.methods.contains { $0.name == added.name && $0.descriptor == added.descriptor } == true
+    }
+    for name in names.sorted() where runtimeJDKClasses.contains(String(name.prefix { $0 != "$" })) {
+        let callName = CallClass.prefix + name
+        guard let file = try? catalog.declaration(of: name) else { continue }
+        let present = existingClasses[callName].map { calls in
+            Set(calls.methods.map { $0.name + "\t" + $0.descriptor })
+        } ?? []
+        let needed = reflectedMethods[name] ?? []
+        let methods = file.methods.filter { method in
+            let isStatic = method.accessFlags & 0x0008 != 0
+            let caller = CallClass.method(calling: method, of: name)
+            if present.contains(caller.name + "\t" + caller.descriptor) { return true }
+            guard needed.contains(method.name), method.accessFlags & 0x0001 != 0,
+                method.name != "<init>"
+            else { return false }
+            if isIntrinsic(
+                owner: name, name: method.name, descriptor: method.descriptor, isStatic: isStatic, isLoaded: false)
+            {
+                return true
+            }
+            guard let added = addedMethod(
+                caller: callName, owner: name, name: method.name, descriptor: method.descriptor, isStatic: isStatic)
+            else { return false }
+            return adds(added)
+        }
+        guard !methods.isEmpty else { continue }
+        result.append(try CallClass.make(calling: methods, reading: [], of: file))
+    }
+    return result
+}
+
 /// The name and parameters of a method.
 private func signature(_ method: MethodInfo) -> String {
     method.name + method.descriptor.prefix { $0 != ")" }

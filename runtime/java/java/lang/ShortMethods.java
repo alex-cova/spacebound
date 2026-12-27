@@ -1,7 +1,16 @@
 package java.lang;
 
+import java.lang.constant.ConstantDescs;
+import java.lang.constant.DynamicConstantDesc;
+import java.util.Optional;
+
 /** Methods of <code>Short</code> that the runtime does not have. See the README of these sources. */
 final class ShortMethods {
+    static Optional<DynamicConstantDesc<Short>> describeConstable(Short value) {
+        return Optional.of(DynamicConstantDesc.ofNamed(ConstantDescs.BSM_EXPLICIT_CAST, "_",
+                ConstantDescs.CD_short, Integer.valueOf((int) value.shortValue())));
+    }
+
     static byte byteValue(Short value) {
         return (byte) value.shortValue();
     }

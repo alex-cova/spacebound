@@ -1,0 +1,11 @@
+PetClinic Kotlin 4.2.0 native gate — 2026-12-27 (macOS arm64)
+JVM source commit: a2a84574c73051783dbe6ef8dc02490a47ebc0c0
+JVM baseline: evidence 18 (GET / and /owners/find both 200, title "PetClinic :: a Spring Framework demonstration")
+Gate: scripts/check-petclinic-kotlin.sh (JAVA_HOME=Temurin 17, SPACEBOUND_JDK_HOME=Corretto 21.0.11)
+Build result: linked=True diagnostics=0
+Stats: classes_loaded=37799 classes_parsed=34662 classes=26624 methods_reachable=210905 codegen_modules_attempted=34616
+Binary: 1,004,911,344 bytes (958 MiB)
+Native status: / = 200, /owners/find = 200
+Titles: both "PetClinic :: a Spring Framework demonstration"
+Runtime logs: started PetClinicApplicationKt in 4.885 seconds, Tomcat on port 18083, JPA EntityManagerFactory initialized
+Build warning: 1501 classes are not in the inputs; using them throws NoClassDefFoundError (expected optional dependency paths)

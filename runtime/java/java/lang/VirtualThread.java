@@ -10,6 +10,36 @@ final class VirtualThread extends BaseVirtualThread {
     }
 
     @Override
+    public void start() {
+        super.start();
+    }
+
+    @Override
+    public void run() {
+        super.run();
+    }
+
+    @Override
+    public void interrupt() {
+        super.interrupt();
+    }
+
+    @Override
+    public boolean isInterrupted() {
+        return super.isInterrupted();
+    }
+
+    @Override
+    public int hashCode() {
+        return (int) threadId();
+    }
+
+    @Override
+    public boolean equals(Object other) {
+        return other == this;
+    }
+
+    @Override
     public String toString() {
         StringBuilder text = new StringBuilder("VirtualThread[#").append(threadId());
         if (!getName().isEmpty()) {

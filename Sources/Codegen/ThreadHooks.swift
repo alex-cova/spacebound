@@ -62,6 +62,7 @@ func threadStaticFunction(owner: String, name: String) -> String? {
     switch (owner, name) {
     case (threadOwner, "setDefaultUncaughtExceptionHandler"): return "spacebound_thread_set_default_handler"
     case (threadOwner, "getDefaultUncaughtExceptionHandler"): return "spacebound_thread_default_handler"
+    case (threadOwner, "sleep0"): return "spacebound_thread_sleep"
     // `LongAdder` spreads its count by the same number as `ConcurrentHashMap`.
     case (_, "getProbe") where isStripedCounter(owner): return "spacebound_thread_probe"
     case (_, "advanceProbe") where isStripedCounter(owner): return "spacebound_thread_probe_advance"

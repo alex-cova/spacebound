@@ -24,6 +24,8 @@ private func knownAnswer(_ insn: Instruction, in file: ClassFile) -> Known? {
     // Nothing records events, and nothing logs what security code does.
     case (_, "isTurnedOn") where owner.hasPrefix("jdk/internal/event/"): return .int(0)
     case ("jdk/internal/event/EventHelper", "isLoggingSecurity"): return .int(0)
+    // The module system's tables are the runtime's, not the boot layer's.
+    case ("jdk/internal/misc/VM", "isModuleSystemInited"): return .int(0)
     // Assertions are off, as on a JVM without `-ea`.
     case (file.thisClass, "$assertionsDisabled") where isPlatformClassName(owner): return .int(1)
     default: return nil

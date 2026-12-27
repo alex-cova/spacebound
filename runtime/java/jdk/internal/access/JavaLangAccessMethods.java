@@ -92,4 +92,21 @@ final class JavaLangAccessMethods {
     static void start(JavaLangAccess access, Thread thread, ThreadContainer container) {
         ContainedThreads.start(thread, container);
     }
+
+    /** Type annotations are not kept in the image; callers see an untagged type. */
+    static byte[] getRawClassAnnotations(JavaLangAccess access, Class<?> type) {
+        return null;
+    }
+
+    static byte[] getRawClassTypeAnnotations(JavaLangAccess access, Class<?> type) {
+        return null;
+    }
+
+    static byte[] getRawExecutableTypeAnnotations(JavaLangAccess access, java.lang.reflect.Executable executable) {
+        return null;
+    }
+
+    static jdk.internal.reflect.ConstantPool getConstantPool(JavaLangAccess access, Class<?> type) {
+        return null;
+    }
 }

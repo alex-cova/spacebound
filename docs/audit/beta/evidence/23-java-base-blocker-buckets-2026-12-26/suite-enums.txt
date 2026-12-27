@@ -1,0 +1,12 @@
+Building for debugging...
+[Computing dependencies]
+Build complete! (0.40 sec)
+ok EnumBasics
+ok EnumBasics-reflection
+ok EnumDispatch
+ok EnumDispatch-reflection
+ok EnumInit
+ok EnumInit-reflection
+ok EnumToken
+ok EnumToken-reflection
+ENUMS PASSED

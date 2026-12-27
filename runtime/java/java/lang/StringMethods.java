@@ -1,7 +1,9 @@
 package java.lang;
 
+import java.lang.invoke.MethodHandles;
 import java.util.Comparator;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Spliterator;
 import java.util.Spliterators;
 import java.util.StringJoiner;
@@ -38,6 +40,19 @@ final class StringMethods {
         }
         return StreamSupport.intStream(
                 Spliterators.spliterator(points, 0, count, Spliterator.ORDERED | Spliterator.IMMUTABLE), false);
+    }
+
+    static Optional<String> describeConstable(String text) {
+        return Optional.of(text);
+    }
+
+    static String resolveConstantDesc(String text, MethodHandles.Lookup lookup) {
+        Objects.requireNonNull(lookup);
+        return text;
+    }
+
+    static int compareTo(String text, Object other) {
+        return text.compareTo((String) other);
     }
 
     static Stream<String> lines(String text) {

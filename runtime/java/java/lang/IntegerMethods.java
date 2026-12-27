@@ -1,7 +1,18 @@
 package java.lang;
 
+import java.lang.invoke.MethodHandles;
+import java.util.Optional;
+
 /** Methods of <code>Integer</code> that the runtime does not have. See the README of these sources. */
 final class IntegerMethods {
+    static Optional<Integer> describeConstable(Integer value) {
+        return Optional.of(value);
+    }
+
+    static Integer resolveConstantDesc(Integer value, MethodHandles.Lookup lookup) {
+        return value;
+    }
+
     static int compress(int value, int mask) {
         int result = 0;
         for (int from = 0, to = 0; from < 32; from++) {

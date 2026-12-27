@@ -1,0 +1,56 @@
+{
+  "cache" : {
+    "dir" : "\/Users\/alex\/Library\/Caches\/spacebound",
+    "hits" : 0,
+    "misses" : 0
+  },
+  "clang" : "\/usr\/bin\/clang",
+  "clang_explicit" : false,
+  "clang_invocations" : 0,
+  "classes" : 4164,
+  "classes_loaded" : 37799,
+  "classes_parsed" : 5294,
+  "codegen_modules_attempted" : 5284,
+  "codegen_stopped_early" : false,
+  "diagnostics" : 87,
+  "dynamic_sites" : 2161,
+  "external_classes" : 430,
+  "inventory" : "full",
+  "ir_bytes_generated" : 800536788,
+  "ir_cache_hits" : 0,
+  "jdk_classes_compiled" : [
+
+  ],
+  "libs" : [
+
+  ],
+  "link_skipped" : false,
+  "linked" : false,
+  "main_class" : "org.springframework.samples.petclinic.PetClinicApplicationKt",
+  "metadata_modules" : 1120,
+  "methods_analyzed" : 30116,
+  "methods_reachable" : 30479,
+  "opt_level" : "0",
+  "output" : "\/tmp\/spacebound-petclinic\/petclinic",
+  "reachability_outer_passes" : 2,
+  "reflect_omitted" : [
+
+  ],
+  "runtime_abi_version" : 15,
+  "seconds" : {
+    "analyze" : 0.21727204322814941,
+    "clang" : 0,
+    "codegen" : 3.7083840370178223,
+    "fingerprint_before" : 0.061589956283569336,
+    "layout" : 0.26204204559326172,
+    "link" : 0,
+    "load" : 0.3794100284576416,
+    "reachability" : 6.5034860372543335,
+    "resources_and_launcher" : 0,
+    "spring_classes" : 0,
+    "toolchain" : 0.13152098655700684,
+    "total" : 11.130403995513916
+  },
+  "spacebound_version" : "0.1.0",
+  "target" : "arm64-apple-darwin27.3.0"
+}

@@ -7,8 +7,9 @@ private let runtimeClasses: Set<String> = [
     "java/lang/Byte", "java/lang/CharSequence", "java/lang/Character", "java/lang/Class", "java/lang/Double",
     "java/lang/Enum", "java/lang/Float", "java/lang/Integer", "java/lang/Long", "java/lang/Module", "java/lang/NumberFormatException",
     "java/lang/Runtime", "java/lang/Short", "java/lang/StrictMath", "java/lang/String", "java/lang/System",
-    "java/lang/Thread", "java/lang/Throwable", "java/lang/reflect/Array", "java/lang/reflect/Constructor",
-    "java/lang/reflect/Executable", "java/lang/reflect/Method", "java/util/Optional",
+    "java/lang/Thread", "java/lang/Throwable", "java/lang/reflect/AccessibleObject", "java/lang/reflect/Array",
+    "java/lang/reflect/Constructor", "java/lang/reflect/Executable", "java/lang/reflect/Field",
+    "java/lang/reflect/Method", "java/lang/reflect/Parameter", "java/lang/reflect/RecordComponent", "java/util/Optional",
     "java/util/regex/MatchResult", "java/util/regex/Matcher", "java/util/regex/Pattern",
     "jdk/internal/access/JavaLangAccess", "jdk/internal/access/JavaLangRefAccess", "jdk/internal/loader/BootLoader",
 ]
@@ -31,22 +32,41 @@ public func referenceHandler(for name: String) -> MethodRef {
 /// Methods of the JDK's own classes that ones of `<class>Methods` replace.
 private let replacedMethods: [String: Set<String>] = [
     "java/io/Console": ["instantiateConsole"],
-    "java/lang/ClassLoader": ["definePackage", "getDefinedPackage", "getDefinedPackages", "packages", "preDefineClass"],
-    "java/lang/ModuleLayer": ["findLoader", "findModule", "modules"],
+    "java/lang/ClassLoader": [
+        "definePackage", "getDefinedPackage", "getDefinedPackages", "packages", "preDefineClass",
+        "getNamedPackage", "checkPackageAccess", "defineClassSourceLocation", "postDefineClass", "checkCerts",
+        "setSigners", "isRegisteredAsParallelCapable", "initSystemClassLoader", "checkClassLoaderPermission",
+        "setDefaultAssertionStatus", "setPackageAssertionStatus", "setClassAssertionStatus", "clearAssertionStatus",
+        "desiredAssertionStatus", "defineClass1", "defineClass2", "defineClass0", "initializeJavaAssertionMaps",
+        "retrieveDirectives",
+    ],
+    "java/lang/ModuleLayer": [
+        "findLoader", "findModule", "modules", "parents", "toString", "empty",
+        "defineModulesWithOneLoader", "defineModulesWithManyLoaders", "defineModules",
+    ],
     "java/lang/ThreadBuilders": ["newVirtualThread"],
     "java/net/NetworkInterface": ["getAll", "getByIndex0", "getByInetAddress0", "getByName0"],
-    "java/security/AccessController": ["doPrivileged", "doPrivilegedWithCombiner"],
+    "java/lang/SecurityManager": ["addNonExportedPackages"],
+    "java/security/AccessController": ["doPrivileged", "doPrivilegedWithCombiner", "getProtectionDomain"],
+    "java/net/URL": ["checkSpecifyHandler"],
     "java/time/chrono/HijrahChronology": ["readConfigProperties"],
     "java/util/Locale": ["initDefault"],
     "jdk/internal/access/SharedSecrets": ["ensureClassInitialized"],
     "jdk/internal/misc/TerminatingThreadLocal": ["register"],
     "sun/management/MemoryImpl": ["getMemoryUsage0"],
-    "sun/management/ThreadImpl": ["getThreads"],
+    "sun/management/ThreadImpl": ["getThreads", "findDeadlockedThreads", "findMonitorDeadlockedThreads"],
     "sun/reflect/misc/MethodUtil": ["invoke"],
 ]
 
 public func isReplacedMethod(owner: String, name: String) -> Bool {
     replacedMethods[owner]?.contains(name) == true
+}
+
+/// Whether the runtime has a class of the JDK in C, with or without replacing
+/// some of its methods. It is present even when no class file is loaded.
+public func isRuntimeJDKClass(_ name: String) -> Bool {
+    let outer = String(name.prefix { $0 != "$" })
+    return runtimeClasses.contains(name) || runtimeClasses.contains(outer) || replacedMethods[outer] != nil
 }
 
 /// The methods that can stand in for a call of `owner`, by their class. The

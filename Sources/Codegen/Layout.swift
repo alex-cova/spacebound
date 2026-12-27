@@ -102,7 +102,6 @@ public func isHookedJDKBody(owner: String, name: String, descriptor: String) -> 
     if owner == localeOwner { return isReplacedMethod(owner: owner, name: name) }
     return isComparableClassFor(owner: owner, name: name, descriptor: descriptor)
         || isThrowableBody(owner: owner, name: name, descriptor: descriptor)
-        || owner == "java/lang/Throwable" && name == "printStackTrace"
         || beanHook(owner: owner, name: name) != nil
         || runtimeFunction(owner: owner, name: name, descriptor: descriptor, isStatic: true) != nil
         || isDefaultedInitializer(owner: owner, name: name)
@@ -111,7 +110,7 @@ public func isHookedJDKBody(owner: String, name: String, descriptor: String) -> 
             && isUnimplementedFormat(name: name, descriptor: descriptor)
         || isUnimplementedTimeCall(owner: owner, name: name) || isReplacedMethod(owner: owner, name: name)
         || isUnimplementedNetworkCall(owner: owner, name: name)
-        || isNameOnlyClass(owner) || isModuleProviderCall(owner: owner, name: name)
+        || isNameOnlyClass(owner) || isModuleProviderCall(caller: owner, owner: owner, name: name)
         || isWorkerWithPermissions(owner: owner, name: name)
         || owner == classLoader && isUnimplementedLoaderCall(caller: "", owner: owner, name: name)
         || (owner == lockSupportOwner || owner == "java/util/concurrent/ThreadLocalRandom")
@@ -233,6 +232,13 @@ func unsafeFunction(name: String, descriptor: String) -> String? {
     case ("copySwapMemory0", _): return "spacebound_unsafe_copy_swapped"
     case ("pageSize", "()I"): return "spacebound_unsafe_page_size"
     case ("objectFieldOffset0", _), ("staticFieldOffset0", _): return "spacebound_unsafe_field_offset"
+    case ("objectFieldOffset1", _): return "spacebound_unsafe_named_field_offset0"
+    case ("arrayBaseOffset0", _): return "spacebound_unsafe_array_base_offset0"
+    case ("arrayIndexScale0", _): return "spacebound_unsafe_array_scale0"
+    case ("getUncompressedObject", _): return "spacebound_unsafe_get_uncompressed_object"
+    case ("defineClass0", _): return "spacebound_unsafe_define_class"
+    case ("writeback0", _): return "spacebound_unsafe_writeback"
+    case ("writebackPreSync0", _), ("writebackPostSync0", _): return "spacebound_unsafe_writeback_sync"
     case ("staticFieldBase0", _): return "spacebound_unsafe_static_base"
     case ("shouldBeInitialized0", _): return "spacebound_unsafe_should_be_initialized"
     case ("ensureClassInitialized0", _): return "spacebound_unsafe_initialize"
@@ -251,6 +257,37 @@ func unsafeFunction(name: String, descriptor: String) -> String? {
 // OpenJDK; anything else that resolves outside loaded code fails the build
 // with a no-implementation diagnostic.
 
+/// The box classes the runtime owns in C.
+func isRuntimeBox(_ name: String) -> Bool {
+    switch name {
+    case "java/lang/Byte", "java/lang/Short", "java/lang/Character", "java/lang/Integer",
+        "java/lang/Long", "java/lang/Float", "java/lang/Double":
+        return true
+    default:
+        return false
+    }
+}
+
+/// The constructors that `emitBoxConstructor` fills directly.
+func isBoxConstructor(owner: String, name: String, descriptor: String) -> Bool {
+    guard isRuntimeBox(owner), name == "<init>" else { return false }
+    switch owner {
+    case "java/lang/Byte", "java/lang/Short", "java/lang/Integer":
+        return descriptor == "(B)V" || descriptor == "(S)V" || descriptor == "(I)V"
+            || descriptor == "(Ljava/lang/String;)V"
+    case "java/lang/Character":
+        return descriptor == "(C)V"
+    case "java/lang/Long":
+        return descriptor == "(J)V" || descriptor == "(Ljava/lang/String;)V"
+    case "java/lang/Float":
+        return descriptor == "(F)V" || descriptor == "(D)V" || descriptor == "(Ljava/lang/String;)V"
+    case "java/lang/Double":
+        return descriptor == "(D)V" || descriptor == "(Ljava/lang/String;)V"
+    default:
+        return false
+    }
+}
+
 /// True for calls codegen implements directly (build skips its
 /// no-implementation check, reachability need not follow it).
 public func isIntrinsic(
@@ -261,6 +298,11 @@ public func isIntrinsic(
         isRuntimeSocket(owner) || owner == printStreamClass || owner == loggingLevelOwner || owner == localeOwner
             || owner == unsafeOwner && name == "getUnsafe" || owner == "org/apache/commons/logging/Log" || owner == "org/apache/commons/logging/LogFactory"
     { return false }
+    // Runtime-owned constructors that allocate and fill memory directly.
+    if !isStatic, owner == "java/lang/Object", name == "<init>", descriptor == "()V" { return true }
+    if !isStatic, isBoxConstructor(owner: owner, name: name, descriptor: descriptor) { return true }
+    if !isStatic, owner == "java/lang/reflect/InvocationTargetException", name == "<init>",
+        descriptor == "(Ljava/lang/Throwable;Ljava/lang/String;)V" { return true }
     // println family on System.out.
     if !isStatic, owner == "java/io/PrintStream", name == "println" {
         return descriptor == "()V" || descriptor == "(I)V" || descriptor == "(J)V"
@@ -329,7 +371,7 @@ public func isIntrinsic(
             ("<init>", "([BB)V"), ("<init>", "([C)V"), ("<init>", "([CII)V"),
             ("<init>", "()V"), ("<init>", "(Ljava/lang/String;)V"),
             ("<init>", "(Ljava/lang/StringBuilder;)V"), ("<init>", "(Ljava/lang/StringBuffer;)V"),
-            ("<init>", "([B)V"), ("<init>", "([BII)V"), ("<init>", "([BIII)V"), ("<init>", "([III)V"), ("<init>", "([BLjava/lang/String;)V"),
+            ("<init>", "([B)V"), ("<init>", "([BI)V"), ("<init>", "([BII)V"), ("<init>", "([BIII)V"), ("<init>", "([III)V"), ("<init>", "([BLjava/lang/String;)V"),
             ("<init>", "([BIILjava/lang/String;)V"), ("<init>", "([BLjava/nio/charset/Charset;)V"),
             ("<init>", "([BIILjava/nio/charset/Charset;)V"),
             ("toLowerCase", "(Ljava/util/Locale;)Ljava/lang/String;"),
@@ -670,6 +712,8 @@ public func isIntrinsic(
         if name == "isEnum", descriptor == "()Z" { return true }
         if name == "isSynthetic", descriptor == "()Z" { return true }
         if name == "toString", descriptor == "()Ljava/lang/String;" { return true }
+        if name == "hashCode", descriptor == "()I" { return true }
+        if name == "equals", descriptor == "(Ljava/lang/Object;)Z" { return true }
         // Checked downcast of the token itself; the runtime throws
         // ClassCastException on mismatch like the JDK.
         if name == "asSubclass", descriptor == "(Ljava/lang/Class;)Ljava/lang/Class;" { return true }

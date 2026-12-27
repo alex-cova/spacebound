@@ -413,11 +413,93 @@ private func buildExecutable(
             }
         }
     }
+    // Code of the main input is the application; its text may name classes
+    // that a framework later loads by that name. Library text can do the
+    // same only in a direct `Class.forName` call.
+    let applicationClasses = reflectedClasses
     let resourceCatalog = universe.lazyCatalog
     lazy var serviceProviders = inputServiceProviders(request.inputs, catalog: resourceCatalog)
-    let hints = request.reflection == .minimal ? [] : try reachabilityHints(request.inputs, catalog: resourceCatalog)
+    let metadataHints = request.reflection == .minimal ? [] : try reachabilityHints(request.inputs, catalog: resourceCatalog)
     let givenNames = Set(workingClasses.keys)
     lazy var inputNames = givenNames.union(resourceCatalog?.indexedBinaryNames() ?? [])
+    // Spring names factory and auto-configuration classes in resources, not
+    // bytecode. Keep only the classes of the factories the framework reads,
+    // and of auto-configurations whose classpath conditions can hold.
+    lazy var springHints: [ReachabilityHint] = {
+        guard request.reflection != .minimal else { return [] }
+        let resources = loadSpringResources(request.inputs, catalog: resourceCatalog)
+        func provided(_ binary: String) -> Bool {
+            inputNames.contains(binary) || isPlatformClassName(binary)
+        }
+        let hasServlet = provided("jakarta/servlet/Servlet") || provided("javax/servlet/Servlet")
+        let hasReactive = provided("reactor/core/publisher/Flux")
+            || provided("org/springframework/web/reactive/DispatcherHandler")
+        let importReader = "org/springframework/boot/context/annotation/ImportCandidates"
+        var hints: [ReachabilityHint] = []
+        // A factory implementation is needed only when code asks for its
+        // factory type: the type's class literal is in that code, while the
+        // implementations are only in the resource.
+        for key in resources.factories.keys.sorted() {
+            for name in resources.factories[key] ?? [] {
+                var hint = ReachabilityHint(type: name, condition: key)
+                hint.allConstructors = true
+                hint.allMethods = true
+                hints.append(hint)
+            }
+        }
+        func classFile(_ name: String) -> ClassFile? {
+            if let loaded = workingClasses[name] { return loaded }
+            return (try? resourceCatalog?.load(binary: name)) ?? nil
+        }
+        func configurationPossible(_ name: String) -> Bool {
+            springBootConfigurationIsPossible(
+                name, resources: resources, hasClass: provided,
+                hasServlet: hasServlet, hasReactive: hasReactive)
+        }
+        for stem in resources.imports.keys.sorted() where !stem.contains(".test.") {
+            let listed = resources.imports[stem] ?? []
+            for name in listed where provided(name) {
+                var hint = ReachabilityHint(type: name, condition: importReader)
+                hint.presentOnly = true
+                hints.append(hint)
+            }
+            var pending = listed.filter(configurationPossible)
+            var configurations = Set<String>()
+            while let name = pending.popLast() {
+                guard configurations.insert(name).inserted, provided(name), configurationPossible(name)
+                else { continue }
+                guard let file = classFile(name) else { continue }
+                let entryPoints = springEntryPointMethods(of: file)
+                for imported in springImportedClasses(of: file) where provided(imported) {
+                    pending.append(imported)
+                }
+                let nested = file.memberClasses.filter { member in
+                    guard provided(member), !configurations.contains(member),
+                        configurationPossible(member), let memberFile = classFile(member)
+                    else { return false }
+                    let nestedAnnotations = (try? runtimeAnnotations(
+                        of: memberFile.attributes, pool: memberFile.pool, source: member)) ?? []
+                    let isConfiguration = nestedAnnotations.contains { annotation in
+                        [
+                            "org/springframework/context/annotation/Configuration",
+                            "org/springframework/boot/autoconfigure/AutoConfiguration",
+                            "org/springframework/context/annotation/Import",
+                            "org/springframework/context/annotation/ImportResource",
+                            "org/springframework/stereotype/Component",
+                        ].contains(annotation.type)
+                    }
+                    return isConfiguration || !springEntryPointMethods(of: memberFile).isEmpty
+                }
+                pending += nested
+                var hint = ReachabilityHint(type: name, condition: importReader)
+                hint.allConstructors = true
+                hint.methods = entryPoints
+                hints.append(hint)
+            }
+        }
+        return hints
+    }()
+    lazy var hints: [ReachabilityHint] = metadataHints + springHints
     func classesNamed(_ prefix: String) -> [String] { inputNames.filter { $0.hasPrefix(prefix) } }
     var expressions = ExpressionNames()
     var reachabilityPasses = 0
@@ -428,7 +510,10 @@ private func buildExecutable(
             let result = computeProgramReachability(
                 entries: entries, classes: &workingClasses,
                 skipBody: skipReflectBody, loadClass: loadClass, needsAllFormats: allFormats,
-                keepsNamedConstructors: request.reflection == .app, expressions: expressions, hints: hints,
+                keepsNamedConstructors: request.reflection == .app,
+                namedTextClasses: request.reflection == .app ? applicationClasses : nil,
+                sameArchive: resourceCatalog.map { catalog in { catalog.sameArchive($0, $1) } },
+                expressions: expressions, hints: hints,
                 findServiceProviders: { serviceProviders }, findClasses: classesNamed)
             allFormats = needsAllFormats(result)
             return result
@@ -488,6 +573,20 @@ private func buildExecutable(
             }
             if !calls.isEmpty { reachability = try findReachable() }
         }
+    }
+    if let jdkCatalog, request.reflection != .minimal {
+        let calls = try runtimeReflectionCallClasses(
+            for: Set(reachability.reflectedExternalMethods.keys),
+            reflectedMethods: reachability.reflectedExternalMethods,
+            catalog: jdkCatalog, existingClasses: workingClasses)
+        for call in calls {
+            workingClasses[call.thisClass] = call
+            reflectedClasses.insert(call.thisClass)
+            entries += call.methods.map {
+                MethodRef(className: call.thisClass, name: $0.name, descriptor: $0.descriptor)
+            }
+        }
+        if !calls.isEmpty { reachability = try findReachable() }
     }
     // Classes the JDK catalog supplied count as admitted, like the rest of
     // the JDK: full reflection must not root all of their methods.
@@ -578,13 +677,19 @@ private func buildExecutable(
         allClasses[name] != nil && (name != printStreamClass || makesPrintStreams)
     }
 
+    // A method handle or reflection can call this one by name, so its body is
+    // compiled even though direct calls are hooks.
+    @Sendable func compilesIntrinsicBody(_ ref: MethodRef) -> Bool {
+        ref.className == "java/lang/Thread" && ref.name == "isVirtual"
+    }
+
     // Every reachable method needs a loaded implementation, except the
     // runtime intrinsics (handled by codegen directly) and library methods
     // (implemented in their archives; codegen diagnoses calls to methods
     // the library itself could not compile).
     var missing: [UnsupportedDiagnostic] = []
     for ref in reachability.methods.sorted(by: methodRefLess) {
-        if isRuntimeOwnedClass(ref.className) {
+        if isRuntimeOwnedClass(ref.className), !compilesIntrinsicBody(ref) {
             continue
         }
         if isIntrinsic(
@@ -636,12 +741,13 @@ private func buildExecutable(
     let sortedMethods = reachability.methods.sorted(by: methodRefLess)
     let attempts = try parallelMap(items: sortedMethods, width: jobs) {
         ref -> Result<MethodAnalysis, UnsupportedDiagnostic>? in
-        if isRuntimeOwnedClass(ref.className) {
+        if isRuntimeOwnedClass(ref.className), !compilesIntrinsicBody(ref) {
             return nil
         }
         if isIntrinsic(
             owner: ref.className, name: ref.name, descriptor: ref.descriptor,
-            isStatic: reachableMethodIsStatic(ref, classes: allClasses), isLoaded: hasJDKVersion(ref.className))
+            isStatic: reachableMethodIsStatic(ref, classes: allClasses), isLoaded: hasJDKVersion(ref.className)),
+            !compilesIntrinsicBody(ref)
         {
             return nil
         }
@@ -783,12 +889,13 @@ private func buildExecutable(
     let codegenStarted = Date()
     var byClass: [String: [(method: MethodInfo, analysis: MethodAnalysis)]] = [:]
     for ref in reachability.methods.sorted(by: methodRefLess) {
-        if isRuntimeOwnedClass(ref.className) {
+        if isRuntimeOwnedClass(ref.className), !compilesIntrinsicBody(ref) {
             continue
         }
         if isIntrinsic(
             owner: ref.className, name: ref.name, descriptor: ref.descriptor,
-            isStatic: reachableMethodIsStatic(ref, classes: allClasses), isLoaded: hasJDKVersion(ref.className))
+            isStatic: reachableMethodIsStatic(ref, classes: allClasses), isLoaded: hasJDKVersion(ref.className)),
+            !compilesIntrinsicBody(ref)
         {
             continue
         }
@@ -841,7 +948,12 @@ private func buildExecutable(
         let inputCatalog = universe.lazyCatalog
         missingClasses = MissingClasses(
             hierarchy: hierarchy,
-            provided: { inputCatalog?.contains(binary: $0) == true })
+            provided: { inputCatalog?.contains(binary: $0) == true },
+            platformMissing: { name in
+                guard isOptionalPlatformClass(name), !isRuntimeJDKClass(name) else { return false }
+                return jdkCatalog?.canProvide(binary: name) == false
+            },
+            permitsMissingMethods: true)
         if let warning = missingClassesWarning(reachability.externalClasses.filter({
             !$0.hasPrefix("[") && missingClasses.cause(ofLoading: $0) == $0
         })) {
@@ -996,7 +1108,7 @@ private func buildExecutable(
             modules = try parallelMap(items: moduleNames, width: jobs, work: generate)
         }
     } catch {
-        throw try failKeepingTemp(error)
+        try failKeepingTemp(error)
     }
     codegenModulesAttempted = modules.count
     metadataModules = modules.filter { $0.methodCount == 0 }.count
@@ -1027,10 +1139,13 @@ private func buildExecutable(
     let mainMangled = mangleMethod(className: mainBinaryName, name: "main", descriptor: "([Ljava/lang/String;)V")
     let launcherC = tempDir.appendingPathComponent("_launcher.c")
     let launcherO = tempDir.appendingPathComponent("_launcher.o")
-    let resources = ResourceImage(
-        try reachability.findsResources
-            ? inputResources(request.inputs, classes: reachability.classes, catalog: resourceCatalog) : [],
-        classes: reachability.classes)
+    let resourceClasses = reachability.classes.union(applicationClasses)
+    var resourceInputs: [Resource] = reachability.findsResources
+        ? try inputResources(request.inputs, classes: resourceClasses, catalog: resourceCatalog) : []
+    if reachability.findsResources, let jdkCatalog {
+        resourceInputs += try jdkCatalog.classResources(for: universe.all)
+    }
+    let resources = ResourceImage(resourceInputs, classes: resourceClasses)
     let resourceFile = tempDir.appendingPathComponent("_resources.bin")
     let launcherSource = launcherSource(
         mainMangled: mainMangled,
@@ -1091,7 +1206,7 @@ private func buildExecutable(
         }
         if irCacheHits < modules.count { moduleIndex?.store(modules.map(\.digest)) }
     } catch {
-        throw try failKeepingTemp(error)
+        try failKeepingTemp(error)
     }
     if request.verbose {
         for module in modules {
@@ -1162,7 +1277,7 @@ private func buildExecutable(
                     + unusedCodeFlags(targetTriple: report.targetTriple) + ["-o", tmpOut])
             clangInvocations += 1
         } catch {
-            throw try failKeepingTemp(error)
+            try failKeepingTemp(error)
         }
         do {
             if FileManager.default.fileExists(atPath: request.output) {
@@ -1170,7 +1285,7 @@ private func buildExecutable(
             }
             try FileManager.default.moveItem(atPath: tmpOut, toPath: request.output)
         } catch {
-            throw try failKeepingTemp(BuildError.io("cannot publish \(request.output): \(error)"))
+            try failKeepingTemp(BuildError.io("cannot publish \(request.output): \(error)"))
         }
         if let stampURL {
             do {
@@ -1292,6 +1407,13 @@ extension MethodRef {
 }
 
 /// The files of the inputs, each below the name of its input.
+/// Services whose provider cannot run in a native image. Hibernate's ByteBuddy
+/// provider defines proxy classes at runtime; without its registration,
+/// Hibernate uses its no-proxy BytecodeProvider.
+private let suppressedServiceResources: Set<String> = [
+    "META-INF/services/org.hibernate.bytecode.spi.BytecodeProvider"
+]
+
 private func inputResources(
     _ inputs: [String], classes: Set<String>, catalog: LazyClassCatalog?
 ) throws -> [Resource] {
@@ -1300,10 +1422,13 @@ private func inputResources(
         let name = URL(fileURLWithPath: path).standardizedFileURL.lastPathComponent
         let root = roots.contains(name) ? "\(index)/\(name)" : name
         roots.insert(root)
+        let resources: [Resource]
         if let catalog {
-            return try catalog.resources(path: path, root: root, includeClassBytes: classes)
+            resources = try catalog.resources(path: path, root: root, includeClassBytes: classes)
+        } else {
+            resources = try ClassSource.resources(path: path, root: root, includeClassBytes: classes)
         }
-        return try ClassSource.resources(path: path, root: root, includeClassBytes: classes)
+        return resources.filter { !suppressedServiceResources.contains($0.name) }
     }
 }
 
@@ -1316,7 +1441,7 @@ private func inputServiceProviders(_ inputs: [String], catalog: LazyClassCatalog
         // Their classes were read before, so the files can be too.
         let resources = try? (catalog?.resources(path: input, root: "", directory: directory)
             ?? ClassSource.resources(path: input, root: "", directory: directory))
-        for resource in resources ?? [] {
+        for resource in resources ?? [] where !suppressedServiceResources.contains(resource.name) {
             guard let data = resource.data else { continue }
             let service = resource.name.dropFirst(directory.count).replacingOccurrences(of: ".", with: "/")
             let names = String(decoding: data, as: UTF8.self).split(whereSeparator: \.isNewline).map {

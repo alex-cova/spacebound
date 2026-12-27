@@ -1,0 +1,72 @@
+Building for production...
+[Computing dependencies]
+[10 / 32] ArgumentParserToolInfo
+[14 / 49] Library
+[18 / 50] Cache
+[22 / 52] ArgumentParserToolInfo
+[25 / 54] ArgumentParser
+[27 / 55] Cache
+[29 / 51] ZIPFoundation
+[32 / 53] ClassFile
+[34 / 54] ArgumentParser
+[36 / 50] ClassFile
+[40 / 53] SpaceboundTestSupport
+[43 / 55] SpaceboundTestSupport
+/Users/alex/Developer/spacebound/Sources/Analysis/Dataflow.swift:724:13: warning: initialization of immutable value 'isStatic' was never used; consider replacing with assignment to '_' or removing it [#NoUsage]
+722 |         let fieldType = try fieldDescriptorType(
+723 |             descriptor, context: context, offset: offset)
+724 |         let isStatic = insn.opcode == .getstatic || insn.opcode == .putstatic
+    |             `- warning: initialization of immutable value 'isStatic' was never used; consider replacing with assignment to '_' or removing it [#NoUsage]
+725 |         switch insn.opcode {
+726 |         case .getstatic:
+
+[#NoUsage]: <https://docs.swift.org/compiler/documentation/diagnostics/no-usage>
+[44 / 54] Analysis
+[47 / 56] Codegen
+/Users/alex/Developer/spacebound/Sources/Codegen/Codegen.swift:3270:27: warning: case is already handled by previous patterns; consider removing it
+ 3268 |         case .goto_, .gotoW:
+ 3269 |             emit("  br label %L\(branchTarget(insn))")
+ 3270 |         case .jsr, .jsrW, .ret:
+      |                           `- warning: case is already handled by previous patterns; consider removing it
+ 3271 |             throw fail("subroutines (\(insn.opcode.mnemonic)) are not supported")
+ 3272 |         case .tableswitch, .lookupswitch:
+
+/Users/alex/Developer/spacebound/Sources/Codegen/Codegen.swift:12755:10: warning: literal value is already handled by previous pattern; consider removing it
+12730 |     case "java/lang/Class":
+12731 |         return "@spacebound_Class_class"
+12732 |     case "java/lang/Void":
+      |          `- note: first occurrence of identical literal pattern is here
+12733 |         return "@spacebound_Void_class"
+12734 |     case "java/lang/reflect/Method":
+      :
+12753 |     case "java/lang/Comparable":
+12754 |         return "@spacebound_Comparable_class"
+12755 |     case "java/lang/Void":
+      |          `- warning: literal value is already handled by previous pattern; consider removing it
+12756 |         return "@spacebound_Void_class"
+12757 |     case "java/util/List":
+[49 / 57] Codegen
+[53 / 60] Driver
+/Users/alex/Developer/spacebound/Sources/Driver/Build.swift:1508:30: warning: 'init(url:accessMode:preferredEncoding:)' is deprecated: Please use the throwing initializer. [#DeprecatedDeclaration]
+1506 | 
+1507 | private func readManifestEntry(jar: String, key: String) -> String? {
+1508 |     guard let archive = try? Archive(url: URL(fileURLWithPath: jar), accessMode: .read) else { return nil }
+     |                              `- warning: 'init(url:accessMode:preferredEncoding:)' is deprecated: Please use the throwing initializer. [#DeprecatedDeclaration]
+1509 |     return (try? ClassSource.manifest(of: archive))?[key]?.replacingOccurrences(of: ".", with: "/")
+1510 | }
+
+/Users/alex/Developer/spacebound/Sources/Driver/Build.swift:1508:25: warning: no calls to throwing functions occur within 'try' expression [#UnnecessaryEffectMarker]
+1506 | 
+1507 | private func readManifestEntry(jar: String, key: String) -> String? {
+1508 |     guard let archive = try? Archive(url: URL(fileURLWithPath: jar), accessMode: .read) else { return nil }
+     |                         `- warning: no calls to throwing functions occur within 'try' expression [#UnnecessaryEffectMarker]
+1509 |     return (try? ClassSource.manifest(of: archive))?[key]?.replacingOccurrences(of: ".", with: "/")
+1510 | }
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[#UnnecessaryEffectMarker]: <https://docs.swift.org/compiler/documentation/diagnostics/unnecessary-effect-marker>
+[55 / 61] Driver
+Build complete! (104.41 sec)
+-O0 javabase: exit 0, 8 ok, 0 failed
+-O2 javabase: exit 0, 8 ok, 0 failed
+same javabase

@@ -1,0 +1,9 @@
+Building for debugging...
+[Computing dependencies]
+[1 / 1]
+Build complete! (0.60 sec)
+ok ClassMetadata
+ok HostLocale
+ok OptionalReflection
+ok ThreadCarrier
+JAVABASE PASSED

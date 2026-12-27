@@ -77,6 +77,10 @@ public final class TimeZoneNameUtility {
         return Optional.empty();
     }
 
+    public static Optional<String> canonicalTZID(String id) {
+        return Optional.ofNullable(id);
+    }
+
     public static String explicitDstOffset(String id) {
         return LocaleData.summerOffset(id);
     }

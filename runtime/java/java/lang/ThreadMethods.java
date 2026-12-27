@@ -1,5 +1,6 @@
 package java.lang;
 
+import java.time.Duration;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Map;
@@ -123,4 +124,125 @@ public final class ThreadMethods {
     }
 
     static void checkAccess(Thread thread) {}
+
+    /** Every thread is its own carrier thread. */
+    static Thread currentCarrierThread() {
+        return Thread.currentThread();
+    }
+
+    static void setCurrentThread(Thread thread, Thread replacement) {}
+
+    static Object findScopedValueBindings() {
+        return null;
+    }
+
+    static Object[] scopedValueCache() {
+        return null;
+    }
+
+    static void setScopedValueCache(Object[] cache) {}
+
+    static void sleep0(long millis) throws InterruptedException {
+        if (millis > 0) {
+            Thread.sleep(millis);
+        }
+    }
+
+    static void yield0() {
+        Thread.yield();
+    }
+
+    static Object getStackTrace0(Thread thread) {
+        return getStackTrace(thread);
+    }
+
+    static Thread[] getThreads() {
+        return getAllThreads();
+    }
+
+    static long getNextThreadIdOffset() {
+        return 0L;
+    }
+
+    private static native String state(Thread thread);
+
+    static Thread.State getState(Thread thread) {
+        return Thread.State.valueOf(state(thread));
+    }
+
+    static void sleep(long millis, int nanos) throws InterruptedException {
+        if (millis < 0) {
+            throw new IllegalArgumentException("timeout value is negative");
+        }
+        if (nanos < 0 || nanos > 999999) {
+            throw new IllegalArgumentException("nanosecond timeout value out of range");
+        }
+        if (nanos >= 500000 || (nanos != 0 && millis == 0)) {
+            millis++;
+        }
+        sleep0(millis);
+    }
+
+    static void sleep(Duration duration) throws InterruptedException {
+        Objects.requireNonNull(duration);
+        long nanos = duration.toNanos();
+        if (nanos < 0) {
+            return;
+        }
+        sleep(nanos / 1_000_000L, (int) (nanos % 1_000_000L));
+    }
+
+    static void join(Thread thread, long millis, int nanos) throws InterruptedException {
+        if (millis < 0) {
+            throw new IllegalArgumentException("timeout value is negative");
+        }
+        if (nanos < 0 || nanos > 999999) {
+            throw new IllegalArgumentException("nanosecond timeout value out of range");
+        }
+        if (nanos > 0) {
+            millis = millis == Long.MAX_VALUE ? millis : millis + 1;
+        }
+        thread.join(millis);
+    }
+
+    static boolean join(Thread thread, Duration duration) throws InterruptedException {
+        Objects.requireNonNull(duration);
+        Thread.State state = getState(thread);
+        if (state == Thread.State.NEW) {
+            throw new IllegalThreadStateException("Thread not started");
+        }
+        if (state == Thread.State.TERMINATED) {
+            return true;
+        }
+        long nanos = duration.toNanos();
+        if (nanos <= 0) {
+            return false;
+        }
+        long millis = nanos / 1_000_000L;
+        if (nanos % 1_000_000L != 0) {
+            millis++;
+        }
+        thread.join(millis);
+        return getState(thread) == Thread.State.TERMINATED;
+    }
+
+    static void stop(Thread thread) {
+        throw new UnsupportedOperationException();
+    }
+
+    static void suspend(Thread thread) {
+        throw new UnsupportedOperationException();
+    }
+
+    static void resume(Thread thread) {
+        throw new UnsupportedOperationException();
+    }
+
+    static int countStackFrames(Thread thread) {
+        throw new UnsupportedOperationException();
+    }
+
+    static void dumpStack() {
+        new Exception("Stack trace").printStackTrace();
+    }
 }

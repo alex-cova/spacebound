@@ -1,0 +1,72 @@
+#!/usr/bin/env bash
+# Focused java.base gaps: Class metadata, the host locale adapter's display
+# strings, Optional/reflection/method handles, String/builder/Pattern APIs,
+# virtual-thread state paths, Module access and ConstantPool explicit rejection.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+SPACEBOUND=${SPACEBOUND:-.build/debug/spacebound}
+FIX=fixtures/javabase
+OUT=$FIX/build
+NATIVE_OUT=/tmp/spacebound-javabase
+
+command -v javac >/dev/null || { echo "need javac on PATH"; exit 2; }
+command -v java >/dev/null || { echo "need java on PATH"; exit 2; }
+JAVA_HOME=$(java -XshowSettings:properties -version 2>&1 | sed -n 's/^ *java.home = //p')
+[ -n "$JAVA_HOME" ] || { echo "cannot find java.home"; exit 2; }
+
+swift build
+rm -rf "$OUT" "$NATIVE_OUT"
+mkdir -p "$OUT/plain" "$OUT/host" "$OUT/carrier" "$OUT/base" "$OUT/app" "$NATIVE_OUT"
+
+javac --release 21 -d "$OUT/plain" "$FIX"/src/ClassMetadata.java "$FIX"/src/OptionalReflection.java "$FIX"/src/ApiGaps.java "$FIX"/src/VirtualThreadPaths.java "$FIX"/src/RuntimeApis.java
+javac --release 21 --patch-module java.base="$FIX/src/modulebase" -d "$OUT/base" \
+  "$FIX"/src/modulebase/java/lang/ModuleAccessBase.java
+javac --release 21 -cp "$OUT/base" -d "$OUT/app" "$FIX"/src/moduleapp/fixture/app/ModuleAccess.java
+EXPORTS="--add-exports java.base/sun.util.locale.provider=ALL-UNNAMED --add-exports java.base/sun.text.spi=ALL-UNNAMED --add-exports java.base/sun.util.spi=ALL-UNNAMED"
+javac -source 21 -target 21 $EXPORTS -d "$OUT/host" "$FIX"/src/HostLocale.java
+CARRIER_EXPORTS="--add-exports java.base/jdk.internal.misc=ALL-UNNAMED"
+javac -source 21 -target 21 $CARRIER_EXPORTS -d "$OUT/carrier" "$FIX"/src/ThreadCarrier.java
+
+fail=0
+check() { # name main-class classes-dir [jvm flags...]
+  local name=$1 main=$2 classes=$3 want=0 got=0 part bad=0; shift 3
+  local base="$NATIVE_OUT/$name"
+  java "$@" -cp "$classes" "$main" >"$base.want.out" 2>"$base.want.err" || want=$?
+  if ! "$SPACEBOUND" build -o "$base" --main-class "$main" --jdk "$JAVA_HOME" ${classes//:/ } \
+    >"$base.build.log" 2>&1; then
+    echo "FAIL $name: spacebound build failed"; tail -20 "$base.build.log"; fail=1; return
+  fi
+  "$base" >"$base.got.out" 2>"$base.got.err" || got=$?
+  for part in out err; do
+    diff -u "$base.want.$part" "$base.got.$part" || { echo "FAIL $name: std$part differs"; bad=1; }
+  done
+  [ "$want" = "$got" ] || { echo "FAIL $name: exit $want (JVM) vs $got (spacebound)"; bad=1; }
+  if [ "$bad" = 0 ]; then echo "ok $name"; else fail=1; fi
+}
+
+check ClassMetadata ClassMetadata "$OUT/plain"
+check HostLocale HostLocale "$OUT/host" $EXPORTS
+check OptionalReflection OptionalReflection "$OUT/plain"
+check ThreadCarrier ThreadCarrier "$OUT/carrier" $CARRIER_EXPORTS
+check ApiGaps ApiGaps "$OUT/plain"
+check VirtualThreadPaths VirtualThreadPaths "$OUT/plain"
+check RuntimeApis RuntimeApis "$OUT/plain"
+check ModuleAccess fixture.app.ModuleAccess "$OUT/base:$OUT/app" \
+  --patch-module "java.base=$OUT/base"
+
+mkdir -p "$OUT/cp"
+javac -source 21 -target 21 --add-exports java.base/jdk.internal.reflect=ALL-UNNAMED \
+  -d "$OUT/cp" "$FIX"/src/ConstantPoolProbe.java
+if ! "$SPACEBOUND" build -o "$NATIVE_OUT/ConstantPoolProbe" --main-class ConstantPoolProbe \
+  --jdk "$JAVA_HOME" "$OUT/cp" >"$NATIVE_OUT/ConstantPoolProbe.build.log" 2>&1; then
+  echo "FAIL ConstantPoolProbe: spacebound build failed"; tail -20 "$NATIVE_OUT/ConstantPoolProbe.build.log"; fail=1
+elif "$NATIVE_OUT/ConstantPoolProbe" >"$NATIVE_OUT/ConstantPoolProbe.out" 2>&1 &&
+  grep -q "unsupported=jdk.internal.reflect.ConstantPool is not available in a native image" \
+    "$NATIVE_OUT/ConstantPoolProbe.out"; then
+  echo "ok ConstantPoolProbe"
+else
+  echo "FAIL ConstantPoolProbe: unexpected output"; cat "$NATIVE_OUT/ConstantPoolProbe.out"; fail=1
+fi
+
+if [ "$fail" = 0 ]; then echo "JAVABASE PASSED"; else echo "JAVABASE FAILED"; exit 1; fi

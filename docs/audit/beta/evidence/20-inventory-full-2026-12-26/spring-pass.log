@@ -1,0 +1,317 @@
+Building for debugging...
+[Computing dependencies]
+[1 / 1]
+Build complete! (0.45 sec)
+fixtures/spring/src/RawMemory.java:3: warning: Unsafe is internal proprietary API and may be removed in a future release
+import sun.misc.Unsafe;
+               ^
+fixtures/spring/src/RawMemory.java:21: warning: Unsafe is internal proprietary API and may be removed in a future release
+        Field f = Unsafe.class.getDeclaredField("theUnsafe");
+                  ^
+fixtures/spring/src/RawMemory.java:23: warning: Unsafe is internal proprietary API and may be removed in a future release
+        Unsafe u = (Unsafe) f.get(null);
+        ^
+fixtures/spring/src/RawMemory.java:23: warning: Unsafe is internal proprietary API and may be removed in a future release
+        Unsafe u = (Unsafe) f.get(null);
+                    ^
+fixtures/spring/src/RawMemory.java:24: warning: Unsafe is internal proprietary API and may be removed in a future release
+        System.out.println(u.addressSize() + " " + (u.pageSize() >= 4096) + " " + Unsafe.ARRAY_BYTE_INDEX_SCALE + " "
+                                                                                  ^
+fixtures/spring/src/RawMemory.java:25: warning: Unsafe is internal proprietary API and may be removed in a future release
+            + Unsafe.ARRAY_CHAR_INDEX_SCALE + " " + Unsafe.ARRAY_LONG_INDEX_SCALE + " " + u.arrayBaseOffset(byte[].class));
+              ^
+fixtures/spring/src/RawMemory.java:25: warning: Unsafe is internal proprietary API and may be removed in a future release
+            + Unsafe.ARRAY_CHAR_INDEX_SCALE + " " + Unsafe.ARRAY_LONG_INDEX_SCALE + " " + u.arrayBaseOffset(byte[].class));
+                                                    ^
+fixtures/spring/src/RawMemory.java:44: warning: Unsafe is internal proprietary API and may be removed in a future release
+        long base = Unsafe.ARRAY_BYTE_BASE_OFFSET;
+                    ^
+fixtures/spring/src/RawMemory.java:49: warning: Unsafe is internal proprietary API and may be removed in a future release
+        System.out.println(u.getInt(chars, Unsafe.ARRAY_CHAR_BASE_OFFSET + 2));
+                                           ^
+fixtures/spring/src/RawMemory.java:67: warning: [removal] ensureClassInitialized(Class<?>) in Unsafe has been deprecated and marked for removal
+        u.ensureClassInitialized(NoConstructor.class);
+         ^
+Note: fixtures/spring/src/References.java uses or overrides a deprecated API.
+Note: Recompile with -Xlint:deprecation for details.
+Note: fixtures/spring/src/MethodReferences.java uses unchecked or unsafe operations.
+Note: Recompile with -Xlint:unchecked for details.
+10 warnings
+fixtures/spring/java21/ProgramEnd.java:3: warning: Signal is internal proprietary API and may be removed in a future release
+import sun.misc.Signal;
+               ^
+fixtures/spring/java21/GenericTexts.java:30: warning: [strictfp] as of release 17, all floating-point expressions are evaluated strictly and 'strictfp' is not required
+        public final synchronized strictfp Map.Entry<String, T[]> entry(long a, double[][] b) {
+                                                                  ^
+fixtures/spring/java21/ProgramEnd.java:18: warning: Signal is internal proprietary API and may be removed in a future release
+        Signal.handle(new Signal("USR1"), signal -> {
+                          ^
+fixtures/spring/java21/ProgramEnd.java:18: warning: Signal is internal proprietary API and may be removed in a future release
+        Signal.handle(new Signal("USR1"), signal -> {
+        ^
+warning: Signal is internal proprietary API and may be removed in a future release
+fixtures/spring/java21/ProgramEnd.java:22: warning: Signal is internal proprietary API and may be removed in a future release
+        Signal.raise(new Signal("USR1"));
+                         ^
+fixtures/spring/java21/ProgramEnd.java:22: warning: Signal is internal proprietary API and may be removed in a future release
+        Signal.raise(new Signal("USR1"));
+        ^
+fixtures/spring/java21/ProgramEnd.java:25: warning: Signal is internal proprietary API and may be removed in a future release
+            Signal.handle(new Signal("SEGV"), signal -> { });
+                              ^
+fixtures/spring/java21/ProgramEnd.java:25: warning: Signal is internal proprietary API and may be removed in a future release
+            Signal.handle(new Signal("SEGV"), signal -> { });
+            ^
+warning: Signal is internal proprietary API and may be removed in a future release
+fixtures/spring/java21/ProgramEnd.java:30: warning: Signal is internal proprietary API and may be removed in a future release
+            new Signal("NOTHING");
+                ^
+fixtures/spring/java21/ProgramEnd.java:49: warning: Signal is internal proprietary API and may be removed in a future release
+                Signal.raise(new Signal("TERM"));
+                                 ^
+fixtures/spring/java21/ProgramEnd.java:49: warning: Signal is internal proprietary API and may be removed in a future release
+                Signal.raise(new Signal("TERM"));
+                ^
+Note: Some input files use or override a deprecated API.
+Note: Recompile with -Xlint:deprecation for details.
+13 warnings
+ok ReflectArrays
+ok ReflectArrays-gc-stress
+ok ConcurrentMaps
+ok ConcurrentMaps-gc-stress
+ok Locks
+ok Locks-gc-stress
+ok PropertyEditors
+ok PropertyEditors-gc-stress
+ok CollectionViews
+ok CollectionViews-gc-stress
+ok CauseChain
+ok CauseChain-gc-stress
+ok References
+ok References-gc-stress
+ok ExceptionMethods
+ok ExceptionMethods-gc-stress
+ok Locations
+ok Locations-gc-stress
+ok Urls
+ok Urls-gc-stress
+ok Formats
+ok Formats-gc-stress
+ok Atomics
+ok Atomics-gc-stress
+ok ByteStreams
+ok ByteStreams-gc-stress
+ok FileStreams
+ok FileStreams-gc-stress
+ok CharSequences
+ok CharSequences-gc-stress
+ok ThreadLocals
+ok ThreadLocals-gc-stress
+ok MethodReferences
+ok MethodReferences-gc-stress
+ok FilePaths
+ok FilePaths-gc-stress
+ok FileOperations
+ok FileOperations-gc-stress
+ok FileContents
+ok FileContents-gc-stress
+ok FileUrls
+ok FileUrls-gc-stress
+ok BigIntegers
+ok BigIntegers-gc-stress
+ok SmallCollections
+ok SmallCollections-gc-stress
+ok NumberMethods
+ok NumberMethods-gc-stress
+ok Decimals
+ok Decimals-gc-stress
+ok Dates
+ok Dates-gc-stress
+ok Values
+ok Values-gc-stress
+ok StaticFields
+ok StaticFields-gc-stress
+ok Patterns
+ok Patterns-gc-stress
+ok PatternMatches
+ok PatternMatches-gc-stress
+ok PatternEscapes
+ok PatternEscapes-gc-stress
+ok Locales
+ok Locales-gc-stress
+ok CharacterClasses
+ok CharacterClasses-gc-stress
+ok SystemState
+ok SystemState-gc-stress
+ok ClassLoading
+ok ClassLoading-gc-stress
+ok Modules
+ok Modules-gc-stress
+ok InheritedEquals
+ok InheritedEquals-gc-stress
+ok ConcurrentQueues
+ok ConcurrentQueues-gc-stress
+ok Futures
+ok Futures-gc-stress
+ok StreamPieces
+ok StreamPieces-gc-stress
+ok TextFormats
+ok TextFormats-gc-stress
+ok InheritedConstants
+ok InheritedConstants-gc-stress
+ok Annotations
+ok Annotations-gc-stress
+ok ProxyClasses
+ok ProxyClasses-gc-stress
+ok StackTexts
+ok StackTexts-gc-stress
+ok StandardStreams
+ok StandardStreams-gc-stress
+ok StreamObjects
+ok StreamObjects-gc-stress
+ok ThreadSubclasses
+ok ThreadSubclasses-gc-stress
+ok ThreadHandlers
+ok ThreadHandlers-gc-stress
+ok ForkJoin
+ok ForkJoin-gc-stress
+ok PoolUsers
+ok PoolUsers-gc-stress
+ok Addresses
+ok Addresses-gc-stress
+ok Sockets
+ok Sockets-gc-stress
+ok PrintStreams
+ok PrintStreams-gc-stress
+ok SortedMaps
+ok SortedMaps-gc-stress
+ok HttpRequests
+ok HttpRequests-gc-stress
+ok ArrayKinds
+ok ArrayKinds-gc-stress
+ok HostNames
+ok HostNames-gc-stress
+ok PublicMethods
+ok PublicMethods-gc-stress
+ok PatternNames
+ok PatternNames-gc-stress
+ok FieldAccess
+ok FieldAccess-gc-stress
+ok VariableHandles
+ok VariableHandles-gc-stress
+ok NormalForms
+ok NormalForms-gc-stress
+ok ClassObjects
+ok ClassObjects-gc-stress
+ok ClassTexts
+ok ClassTexts-gc-stress
+ok RawMemory
+ok RawMemory-gc-stress
+ok DirectBuffers
+ok DirectBuffers-gc-stress
+ok MethodHandleCalls
+ok MethodHandleCalls-gc-stress
+ok PlatformProxies
+ok PlatformProxies-gc-stress
+ok MissingClasses
+ok MissingClasses-gc-stress
+ok Legacy
+ok Legacy-gc-stress
+ok Packages
+ok Packages-gc-stress
+ok Packages-jar
+ok Packages-jar-gc-stress
+ok DateFormats
+ok DateFormats-gc-stress
+ok EverydayMethods
+ok EverydayMethods-gc-stress
+ok RandomNumbers
+ok RandomNumbers-gc-stress
+ok TextSearch
+ok TextSearch-gc-stress
+ok OpenConcurrency
+ok OpenConcurrency-gc-stress
+ok OpenStreams
+ok OpenStreams-gc-stress
+ok OpenText
+ok OpenText-gc-stress
+ok OpenBuffers
+ok OpenBuffers-gc-stress
+ok OpenFiles
+ok OpenFiles-gc-stress
+ok OpenSystem
+ok OpenSystem-gc-stress
+ok OpenWalk
+ok OpenWalk-gc-stress
+ok Channels
+ok Channels-gc-stress
+ok Cleaners
+ok Cleaners-gc-stress
+ok MappedFiles
+ok MappedFiles-gc-stress
+ok VirtualThreads
+ok VirtualThreads-gc-stress
+ok ProgramEnd
+ok ProgramEnd-gc-stress
+ok LocaleParts
+ok LocaleParts-gc-stress
+ok Bundles
+ok Bundles-gc-stress
+ok ThreadTraces
+ok ThreadTraces-gc-stress
+ok NoParameters
+ok NoParameters-gc-stress
+ok EndingFiles
+ok EndingFiles-gc-stress
+ok JarConnections
+ok JarConnections-gc-stress
+ok GenericTexts
+ok GenericTexts-gc-stress
+ok Interfaces
+ok Interfaces-gc-stress
+ok LoaderPackages
+ok LoaderPackages-gc-stress
+ok NamedMethods
+ok NamedMethods-gc-stress
+ok Management
+ok Management-gc-stress
+ok ModuleLayers
+ok ModuleLayers-gc-stress
+ok SignatureTypes
+ok SignatureTypes-gc-stress
+ok SharedReads
+ok SharedReads-gc-stress
+ok FormatArguments
+ok FormatArguments-gc-stress
+ok FormatByReference
+ok FormatByReference-gc-stress
+ok FormatByInterface
+ok FormatByInterface-gc-stress
+ok FormatInField
+ok FormatInField-gc-stress
+ok FormatInLambda
+ok FormatInLambda-gc-stress
+ok Resources
+ok Resources-gc-stress
+ok Resources-jar
+ok Resources-jar-gc-stress
+ok Services
+ok Services-gc-stress
+ok Framework
+ok Framework-gc-stress
+ok NewInstance
+ok NewInstance-gc-stress
+ok Logging
+ok Logging-gc-stress
+ok Expressions
+ok Expressions-gc-stress
+ok ConcurrentMaps-reflection
+ok CollectionViews-reflection
+ok BeanProperties-reflection
+ok Members-reflection
+ok TypeAnnotations-reflection
+ok GenericTypes-reflection
+ok FormatArguments-size
+ok FormatInField-size
+ok missing-error
+SPRING PASSED

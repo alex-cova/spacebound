@@ -4,9 +4,11 @@ import java.lang.annotation.ElementType;
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
+import java.lang.constant.MethodHandleDesc;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import sun.invoke.util.Wrapper;
 
 /**
@@ -28,6 +30,10 @@ public abstract class MethodHandle {
 
     public MethodType type() {
         return type;
+    }
+
+    public Optional<MethodHandleDesc> describeConstable() {
+        return Optional.empty();
     }
 
     public final native @PolymorphicSignature Object invokeExact(Object... args) throws Throwable;

@@ -1,0 +1,10 @@
+87 diagnostics (exit 1, linked=false)
+30 unloaded Kotlin/Kotlinx classes
+23 unloaded optional framework classes (javax/money, groovy, org/osgi, org/crac, io/micrometer)
+22 unloaded reactive/stream classes (reactor, org/reactivestreams, io/smallrye, io/reactivex)
+8 class literals need reflection
+1 unloaded java/lang/Class
+1 field of unloaded kotlinx/coroutines/Job
+1 field of unloaded kotlinx/coroutines/GlobalScope
+1 field of unloaded io/reactivex/rxjava3/core/...
+Most common callers: ReactiveAdapterRegistry 29, CoroutinesUtils 9, GroovyBeanDefinitionReader 7, JSR-354 money formatters 9, SpringFactoriesLoader 3

@@ -9,9 +9,11 @@ import java.util.HexFormat;
 public class Interfaces {
     static void show(NetworkInterface each, String indent) throws Exception {
         byte[] hardware = each.getHardwareAddress();
+        // The exact bytes are virtualized differently by macOS privacy and
+        // the JVM's own resolver; compare presence and length, not the host MAC.
         System.out.println(indent + each + " " + each.getDisplayName() + " " + each.getIndex() + " " + each.isUp() + " "
                 + each.isLoopback() + " " + each.isPointToPoint() + " " + each.supportsMulticast() + " " + each.getMTU() + " "
-                + (hardware == null ? "none" : HexFormat.of().formatHex(hardware)) + " " + each.isVirtual());
+                + (hardware == null ? "none" : "hw:" + hardware.length) + " " + each.isVirtual());
         for (InterfaceAddress address : each.getInterfaceAddresses()) {
             System.out.println(indent + "  " + address);
         }

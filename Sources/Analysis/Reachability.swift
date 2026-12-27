@@ -1,5 +1,6 @@
 import ClassFile
 
+
 /// A call site the static analysis cannot resolve: `invokedynamic`
 /// (lambdas, string concatenation, pattern switches) or a
 /// dynamically-computed constant. Recorded for diagnostics and for
@@ -51,6 +52,9 @@ public struct ReachabilityResult: Sendable {
     public var proxiedPlatformInterfaces: Set<String> = []
     /// Whether the code asks for generic signatures.
     public var readsGenerics = false
+    /// Methods of classes that are not loaded (such as runtime-owned JDK
+    /// classes) that `Class.getMethod` names and reflection may call.
+    public var reflectedExternalMethods: [String: Set<String>] = [:]
 }
 
 /// A recorded virtual/interface call site needing override checks.
@@ -86,6 +90,15 @@ public func computeReachability(
 /// the code that runs, so they stay out of the closure.
 /// Load a class referenced from bytecode when jar indexing deferred ingest.
 public typealias ClassLoadHook = @Sendable (String) throws -> ClassFile?
+
+/// Thymeleaf builds these expression objects and delegates from template
+/// expression names, and Spring EL invokes their public methods by reflection.
+private let thymeleafExpressionClasses: Set<String> = [
+    "org/thymeleaf/spring6/expression/Fields",
+    "org/thymeleaf/spring6/expression/Mvc",
+    "org/thymeleaf/spring6/expression/RequestDataValues",
+    "org/thymeleaf/spring6/expression/Themes",
+]
 
 /// The interfaces of the classes that the runtime has instead of class files,
 /// which `Class.getInterfaces` answers from a table.
@@ -125,6 +138,8 @@ public func computeReachability(
     loadClass: ClassLoadHook? = nil,
     externalOwnerSites: Bool = true,
     keepsNamedConstructors: Bool = false,
+    namedTextClasses: Set<String>? = nil,
+    sameArchive: ((String, String) -> Bool)? = nil,
     expressions: ExpressionNames = ExpressionNames(),
     hints: [ReachabilityHint] = [],
     stopsAt: (_ caller: String, _ owner: String, _ member: (name: String, descriptor: String)?) -> Bool = {
@@ -144,6 +159,11 @@ public func computeReachability(
         guard let classFile = try? loadClass(name) else { return }
         classes[name] = classFile
         hierarchy.add(classFile)
+        // Method resolution walks the superclass and interface chains, and
+        // layout reads inherited fields. Load those shells when a class is
+        // loaded just to resolve a call as well as when it is reachable.
+        if let superName = classFile.superClass { ensureLoaded(superName) }
+        for interface in classFile.interfaces { ensureLoaded(interface) }
     }
     var queue: [MethodRef] = []
     // Override matching in both directions without quadratic scans:
@@ -278,15 +298,22 @@ public func computeReachability(
 
     /// The classes that the program looks for by a constant name.
     var namedByText = Set<String>()
+    var notedThreadIsVirtual = false
     func noteClass(_ name: String) {
         if !usesThreadPool, ThreadPoolUse.isPool(name) { noteThreadPool() }
         ensureLoaded(name)
         if hierarchy.isLoaded(name) {
+            // Frameworks ask whether a thread is virtual through reflection
+            // or a method handle; the body is one check of BaseVirtualThread.
+            if name == "java/lang/Thread", !notedThreadIsVirtual {
+                notedThreadIsVirtual = true
+                noteCall(MethodRef(className: name, name: "isVirtual", descriptor: "()Z"))
+            }
             if !isReadingSignatures, knownBySignature.remove(name) != nil { signed.append(name) }
             if result.classes.insert(name).inserted {
                 classOrder.append(name)
                 if isReadingSignatures { knownBySignature.insert(name) }
-                if result.readsGenerics, !isPlatformClassName(name) { signed.append(name) }
+                if result.readsGenerics { signed.append(name) }
                 conditional += hintsByCondition[name] ?? []
                 if namedByText.contains(name) { noteInitialized(name) }
                 if usesPackages { notePackage(of: name) }
@@ -299,6 +326,17 @@ public func computeReachability(
                         noteCall(MethodRef(className: made, name: "<init>", descriptor: "()V"))
                     }
                 }
+                if let file = hierarchy.classes[name],
+                    file.attributes.contains(where: { $0.name == "RuntimeVisibleAnnotations" })
+                        || file.methods.contains(where: { method in
+                            method.attributes.contains { $0.name == "RuntimeVisibleAnnotations" }
+                        })
+                {
+                    rootHandlerMethods(of: name)
+                }
+                keepThymeleafExpressionType(of: name)
+                keepJacksonAccessors(of: name)
+                keepSpringDataRepositoryMethods(of: name)
                 if readsAnnotations { annotated.append(name) }
                 if readsMemberClasses { noteMemberClasses(of: name) }
                 if readsPermittedClasses { notePermittedClasses(of: name) }
@@ -393,14 +431,412 @@ public func computeReachability(
         enumTokens = []
     }
 
+    /// The classes in a descriptor, including arrays and member classes.
+    func descriptorClassNames(_ descriptor: String) -> [String] {
+        descriptor.split(separator: ";").compactMap { part in
+            part.firstIndex(of: "L").map { String(part[part.index(after: $0)...]) }
+        }
+    }
+
+    /// Reflection on a class resolves the classes in its members' descriptors
+    /// and signatures, even when no bytecode names them.
+    var notedMemberTypes = Set<String>()
+    func noteMemberTypes(of name: String) {
+        ensureLoaded(name)
+        guard let file = hierarchy.classes[name],
+            notedMemberTypes.insert(name).inserted
+        else { return }
+        var names = Set<String>()
+        for field in file.fields { names.formUnion(descriptorClassNames(field.descriptor)) }
+        for method in file.methods { names.formUnion(descriptorClassNames(method.descriptor)) }
+        names.formUnion(file.classesInSignatures(ofMembers: true))
+        for type in names.sorted() where type != name {
+            ensureLoaded(type)
+            if hierarchy.isLoaded(type) {
+                noteClass(type)
+                result.namedClasses.insert(type)
+            }
+        }
+    }
+
+    /// Keep the public methods that a framework calls through reflection or a
+    /// method lookup on an object of this class.
+    func keepReflectivePublicMethods(of name: String) {
+        ensureLoaded(name)
+        guard let file = hierarchy.classes[name], !isPlatformClassName(name) else { return }
+        result.namedClasses.insert(name)
+        noteMemberTypes(of: name)
+        for method in file.methods
+        where method.name != "<init>" && method.name != "<clinit>"
+            && method.accessFlags & 0x0001 != 0 && method.code != nil
+        {
+            noteCall(MethodRef(className: name, name: method.name, descriptor: method.descriptor))
+        }
+    }
+
+    /// Thymeleaf's template expressions call expression objects such as
+    /// `#fields` and `#temporals` through Spring EL by reflection. Its `#mvc`
+    /// object also builds delegate classes by name and makes them with
+    /// `Class.getDeclaredConstructor`.
+    func keepThymeleafExpressionType(of name: String) {
+        guard name.hasPrefix("org/thymeleaf/expression/")
+            || thymeleafExpressionClasses.contains(name)
+        else { return }
+        guard let file = hierarchy.classes[name] else { return }
+        keepReflectivePublicMethods(of: name)
+        if name == "org/thymeleaf/spring6/expression/Mvc" {
+            for member in file.memberClasses where member.hasPrefix(name + "$") {
+                ensureLoaded(member)
+                guard let memberFile = hierarchy.classes[member] else { continue }
+                noteClass(member)
+                noteMemberTypes(of: member)
+                for method in memberFile.methods where method.name == "<init>" && method.code != nil {
+                    noteCall(MethodRef(className: member, name: method.name, descriptor: method.descriptor))
+                }
+            }
+        }
+    }
+
+    /// Jackson serializes actuator response types (endpoints, health, metrics,
+    /// caches, mappings) by discovering their public accessors. The DTOs live
+    /// in the framework's jars, so their methods are not otherwise reachable
+    /// from bytecode.
+    func keepJacksonAccessors(of name: String) {
+        guard name.hasPrefix("org/springframework/boot/")
+                && (name.contains("/actuate/") || name.contains("/health/")),
+            let file = hierarchy.classes[name]
+        else { return }
+        result.namedClasses.insert(name)
+        noteMemberTypes(of: name)
+        for method in file.methods
+        where method.name != "<init>" && method.name != "<clinit>"
+            && method.accessFlags & 0x0009 == 0x0001 && method.code != nil
+            && method.descriptor.hasPrefix("()")
+            && method.descriptor != "()V"
+        {
+            noteCall(MethodRef(className: name, name: method.name, descriptor: method.descriptor))
+        }
+    }
+
+    /// Spring Data type graph membership, cached for the many calls scanned.
+    var springDataRepositoryTypes: [String: Bool] = [:]
+    func conformsToSpringDataRepository(_ name: String) -> Bool {
+        if let known = springDataRepositoryTypes[name] { return known }
+        var seen = Set<String>()
+        var pending = [name]
+        var found = false
+        while let next = pending.popLast() {
+            guard seen.insert(next).inserted else { continue }
+            if next == "org/springframework/data/repository/Repository" {
+                found = true
+                break
+            }
+            if isPlatformClassName(next) { continue }
+            if let known = springDataRepositoryTypes[next] {
+                if known { found = true; break }
+                continue
+            }
+            ensureLoaded(next)
+            guard let file = hierarchy.classes[next] else { continue }
+            pending += file.interfaces
+            if let superName = file.superClass, !isPlatformClassName(superName) {
+                pending.append(superName)
+            }
+        }
+        springDataRepositoryTypes[name] = found
+        return found
+    }
+
+    var repositoryMethodNames = Set<String>()
+    var repositoryImplementationClasses = Set<String>()
+
+    /// Spring Data invokes the public method of a generated repository proxy on
+    /// its target fragment class (usually `SimpleJpaRepository`) through
+    /// `Method.invoke`. A call through a repository interface names the method;
+    /// keep the matching public implementation methods.
+    func keepRepositoryMethods(named names: Set<String>, of name: String) {
+        ensureLoaded(name)
+        guard let file = hierarchy.classes[name], !isPlatformClassName(name) else { return }
+        result.namedClasses.insert(name)
+        noteMemberTypes(of: name)
+        for method in file.methods
+        where method.name != "<init>" && method.name != "<clinit>"
+            && method.accessFlags & 0x0001 != 0 && method.code != nil
+            && names.contains(method.name)
+        {
+            noteCall(MethodRef(className: name, name: method.name, descriptor: method.descriptor))
+        }
+    }
+
+    func keepRepositoryMethods(onImplementation name: String, named names: Set<String>) {
+        var current: String? = name
+        while let cls = current, !isPlatformClassName(cls) {
+            keepRepositoryMethods(named: names, of: cls)
+            current = hierarchy.classes[cls]?.superClass
+        }
+    }
+
+    func noteSpringDataRepositoryCall(owner: String, name: String) {
+        guard keepsNamedConstructors, !isPlatformClassName(owner),
+            conformsToSpringDataRepository(owner)
+        else { return }
+        guard repositoryMethodNames.insert(name).inserted else { return }
+        for implementation in repositoryImplementationClasses.sorted() {
+            keepRepositoryMethods(onImplementation: implementation, named: [name])
+        }
+    }
+
+    func keepSpringDataRepositoryMethods(of name: String) {
+        guard keepsNamedConstructors, !isPlatformClassName(name),
+            let file = hierarchy.classes[name], file.accessFlags & 0x0400 == 0,
+            conformsToSpringDataRepository(name)
+        else { return }
+        repositoryImplementationClasses.insert(name)
+        if !repositoryMethodNames.isEmpty {
+            keepRepositoryMethods(onImplementation: name, named: repositoryMethodNames)
+        }
+    }
+
+    /// A class that Spring MVC finds as a controller has handler methods
+    /// called by reflection. Root them, inherited ones too.
+    var rootedHandlerClasses = Set<String>()
+    func rootHandlerMethods(of name: String) {
+        guard rootedHandlerClasses.insert(name).inserted else { return }
+        ensureLoaded(name)
+        guard let file = hierarchy.classes[name], !isPlatformClassName(name) else { return }
+        let classAnnotations = (try? runtimeAnnotations(
+            of: file.attributes, pool: file.pool, source: name)) ?? []
+        let isReflective = classAnnotations.contains {
+            $0.type == "org/springframework/aot/hint/annotation/Reflective"
+        }
+        let isController = isReflective || classAnnotations.contains { annotation in
+            [
+                "org/springframework/stereotype/Controller",
+                "org/springframework/web/bind/annotation/RestController",
+                "org/springframework/web/bind/annotation/RequestMapping",
+                "org/springframework/boot/actuate/endpoint/annotation/Endpoint",
+            ].contains(annotation.type)
+        }
+        let handlerAnnotations: Set<String> = [
+            "org/springframework/web/bind/annotation/RequestMapping",
+            "org/springframework/web/bind/annotation/GetMapping",
+            "org/springframework/web/bind/annotation/PostMapping",
+            "org/springframework/web/bind/annotation/PutMapping",
+            "org/springframework/web/bind/annotation/DeleteMapping",
+            "org/springframework/web/bind/annotation/PatchMapping",
+            "org/springframework/web/bind/annotation/ExceptionHandler",
+            "org/springframework/web/bind/annotation/InitBinder",
+            "org/springframework/web/bind/annotation/ModelAttribute",
+            "org/springframework/aot/hint/annotation/Reflective",
+            "org/springframework/web/bind/annotation/ResponseBody",
+            "org/springframework/boot/actuate/endpoint/annotation/ReadOperation",
+            "org/springframework/boot/actuate/endpoint/annotation/WriteOperation",
+            "org/springframework/boot/actuate/endpoint/annotation/DeleteOperation",
+            "org/springframework/boot/actuate/endpoint/annotation/Selector",
+            "org/springframework/boot/actuate/endpoint/annotation/Endpoint",
+        ]
+        var classes: [(String, ClassFile)] = []
+        var current: String? = name
+        var seen = Set<String>()
+        while let cls = current, seen.insert(cls).inserted, let owner = hierarchy.classes[cls] {
+            classes.append((cls, owner))
+            current = owner.superClass
+        }
+        for (cls, owner) in classes {
+            for method in owner.methods where method.name != "<init>" && method.name != "<clinit>" {
+                let annotations = (try? runtimeAnnotations(
+                    of: method.attributes, pool: owner.pool, source: cls)) ?? []
+                guard isController || annotations.contains(where: { handlerAnnotations.contains($0.type) }) else {
+                    continue
+                }
+                result.namedClasses.insert(cls)
+                noteMemberTypes(of: cls)
+                noteCall(MethodRef(className: cls, name: method.name, descriptor: method.descriptor))
+            }
+        }
+    }
+
+    /// Methods that a framework calls reflectively on a configuration class,
+    /// including an inherited one.
+    var rootedConfigurationClasses = Set<String>()
+    func rootConfigurationMethods(of name: String) {
+        guard rootedConfigurationClasses.insert(name).inserted else { return }
+        var classes: [(String, ClassFile)] = []
+        var current: String? = name
+        var seen = Set<String>()
+        while let cls = current, seen.insert(cls).inserted, let file = hierarchy.classes[cls] {
+            classes.append((cls, file))
+            current = file.superClass
+        }
+        let entryAnnotations: Set<String> = [
+            "org/springframework/context/annotation/Bean",
+            "org/springframework/context/annotation/Lookup",
+            "org/springframework/beans/factory/annotation/Autowired",
+            "org/springframework/beans/factory/annotation/Value",
+            "org/springframework/context/event/EventListener",
+            "jakarta/annotation/PostConstruct",
+            "jakarta/annotation/PreDestroy",
+        ]
+        var entries = Set<String>()
+        for (cls, file) in classes {
+            for method in file.methods where method.name != "<init>" && method.name != "<clinit>" {
+                let annotations = (try? runtimeAnnotations(
+                    of: method.attributes, pool: file.pool, source: cls)) ?? []
+                if annotations.contains(where: { entryAnnotations.contains($0.type) }) {
+                    entries.insert(method.name + method.descriptor)
+                }
+            }
+        }
+        for (cls, file) in classes {
+            result.namedClasses.insert(cls)
+            noteMemberTypes(of: cls)
+            for method in file.methods where method.name == "<init>" {
+                noteCall(MethodRef(className: cls, name: method.name, descriptor: method.descriptor))
+            }
+            for method in file.methods where method.name != "<init>" && method.name != "<clinit>" {
+                let annotations = (try? runtimeAnnotations(
+                    of: method.attributes, pool: file.pool, source: cls)) ?? []
+                guard annotations.contains(where: { entryAnnotations.contains($0.type) })
+                    || entries.contains(method.name + method.descriptor)
+                else { continue }
+                noteCall(MethodRef(className: cls, name: method.name, descriptor: method.descriptor))
+            }
+            for member in file.memberClasses {
+                ensureLoaded(member)
+                guard hierarchy.isLoaded(member), !isPlatformClassName(member),
+                    let memberFile = hierarchy.classes[member]
+                else { continue }
+                let annotations = (try? runtimeAnnotations(
+                    of: memberFile.attributes, pool: memberFile.pool, source: member)) ?? []
+                let configuration = annotations.contains { annotation in
+                    [
+                        "org/springframework/context/annotation/Configuration",
+                        "org/springframework/boot/autoconfigure/AutoConfiguration",
+                        "org/springframework/context/annotation/Import",
+                        "org/springframework/context/annotation/ImportResource",
+                        "org/springframework/stereotype/Component",
+                    ].contains(annotation.type)
+                }
+                if configuration {
+                    rootConfigurationMethods(of: member)
+                }
+            }
+        }
+    }
+
+    /// A `Class.getMethod` call names a method and often a class nearby. Root
+    /// the method on the non-platform classes that the same class names and
+    /// that share its archive, as Hibernate's validation integrator does.
+    func keepReflectionGetMethod(
+        target: MemberTarget, insn: Instruction, code: CodeAttribute, classFile: ClassFile
+    ) {
+        guard target.owner == "java/lang/Class",
+            ["getMethod", "getDeclaredMethod"].contains(target.name),
+            target.descriptor.hasPrefix("(Ljava/lang/String;"),
+            let position = code.instructions.firstIndex(where: { $0.offset == insn.offset })
+        else { return }
+        var methodName: String?
+        var receiverClasses = Set<String>()
+        var passedCall = false
+        for earlier in code.instructions[..<position].suffix(32).reversed() {
+            if passedCall { break }
+            switch earlier.opcode {
+            case .invokevirtual, .invokestatic, .invokespecial, .invokeinterface, .invokedynamic:
+                if methodName != nil { passedCall = true }
+                continue
+            default:
+                break
+            }
+            guard case .constantPool(let index) = earlier.operand,
+                let entry = try? classFile.pool.entry(at: index, source: classFile.thisClass)
+            else { continue }
+            switch entry {
+            case .class(let nameIndex):
+                if methodName != nil,
+                    let name = try? classFile.pool.utf8(at: nameIndex, source: classFile.thisClass),
+                    !name.hasPrefix("[")
+                {
+                    receiverClasses.insert(name)
+                }
+            case .string(let textIndex):
+                if methodName == nil,
+                    let text = try? classFile.pool.utf8(at: textIndex, source: classFile.thisClass),
+                    !text.isEmpty, !isQualifiedName(text), text.count < 160
+                {
+                    methodName = text
+                }
+            default:
+                break
+            }
+        }
+        guard let methodName else { return }
+        var candidates = Set<String>()
+        for index in 1 ..< max(1, classFile.pool.count) {
+            guard let entry = try? classFile.pool.entry(at: index, source: classFile.thisClass) else { continue }
+            let text: String?
+            switch entry {
+            case .class(let nameIndex):
+                text = try? classFile.pool.utf8(at: nameIndex, source: classFile.thisClass)
+            case .string(let textIndex):
+                text = try? classFile.pool.utf8(at: textIndex, source: classFile.thisClass)
+            default:
+                text = nil
+            }
+            guard let text, text.count < 200, !text.hasPrefix("[") else { continue }
+            let name = text.contains("/") ? text : text.replacingOccurrences(of: ".", with: "/")
+            guard isQualifiedName(text) || text.contains("/") else { continue }
+            candidates.insert(name)
+        }
+        for candidate in candidates.sorted() {
+            let platform = isPlatformClassName(candidate)
+            if !platform, let sameArchive, !sameArchive(classFile.thisClass, candidate) { continue }
+            ensureLoaded(candidate)
+            guard hierarchy.isLoaded(candidate) else {
+                if receiverClasses.contains(candidate) {
+                    result.reflectedExternalMethods[candidate, default: []].insert(methodName)
+                }
+                continue
+            }
+            keepNamedMethod(on: candidate, named: methodName)
+        }
+    }
+
+    /// Spring definitions can name a factory method by text and class literal.
+    /// Keep that method on the class and its ancestors.
+    var keptNamedMethods = Set<String>()
+    func keepNamedMethod(on className: String, named methodName: String) {
+        ensureLoaded(className)
+        guard hierarchy.isLoaded(className),
+            keptNamedMethods.insert(className + "\0" + methodName).inserted
+        else { return }
+        result.namedClasses.insert(className)
+        let chain = [className] + hierarchy.superclassChain(of: className).dropFirst()
+            + hierarchy.orderedInterfaces(of: className)
+        for owner in chain {
+            guard let file = hierarchy.classes[owner] else { continue }
+            noteMemberTypes(of: owner)
+            for method in file.methods where method.name == methodName {
+                result.namedClasses.insert(owner)
+                noteCall(MethodRef(className: owner, name: method.name, descriptor: method.descriptor))
+            }
+        }
+    }
+
     /// `makesObjects` is false when only a static member is used.
     /// See `ReachabilityHint`. A class that metadata names can be found by
     /// name, which runs its initializer.
     func follow(_ hint: ReachabilityHint) {
         ensureLoaded(hint.type)
         guard hierarchy.isLoaded(hint.type) else { return }
+        noteMemberTypes(of: hint.type)
+        if hint.presentOnly {
+            noteClass(hint.type)
+            result.namedClasses.insert(hint.type)
+            return
+        }
         noteInitialized(hint.type, makesObjects: false)
         result.namedClasses.insert(hint.type)
+        if hint.allConstructors { rootConfigurationMethods(of: hint.type) }
         guard hint.allConstructors || hint.publicConstructors || hint.allMethods || hint.publicMethods
             || !hint.methods.isEmpty
         else { return }
@@ -690,7 +1126,7 @@ public func computeReachability(
         if caller != nil, GenericReflection.reads(owner: owner, name: name), !result.readsGenerics {
             result.readsGenerics = true
             for ref in GenericReflection.methods { noteCall(ref) }
-            signed = classOrder.filter { !isPlatformClassName($0) }
+            signed = classOrder
         }
         // A URL that the JDK makes on its own names a file.
         if let caller, !isPlatformClassName(caller),
@@ -743,6 +1179,42 @@ public func computeReachability(
         }
     }
 
+    /// Classes whose constructors `keepConstructors` already handled. A type
+    /// can enter `namedClasses` as a member type before an annotation asks for
+    /// its constructors.
+    var keptConstructors = Set<String>()
+
+    /// Configuration-property classes and their nested property types, whose
+    /// constructors and accessors Spring's binder finds by reflection.
+    var keptPropertyTypes = Set<String>()
+    func keepPropertyType(of name: String, topLevel: String, isTop: Bool = false) {
+        ensureLoaded(name)
+        guard let file = hierarchy.classes[name], !isPlatformClassName(name),
+            keptPropertyTypes.insert(name).inserted
+        else { return }
+        noteClass(name)
+        result.namedClasses.insert(name)
+        noteMemberTypes(of: name)
+        for method in file.methods where method.name == "<init>" || (
+            method.accessFlags & 0x0009 == 0x0001 && method.code != nil)
+        {
+            noteCall(MethodRef(className: name, name: method.name, descriptor: method.descriptor))
+        }
+        var nested = Set<String>()
+        for field in file.fields { nested.formUnion(descriptorClassNames(field.descriptor)) }
+        nested.formUnion(file.classesInSignatures(ofMembers: true))
+        let prefix = topLevel + "$"
+        for type in nested.sorted() where type != name && type.hasPrefix(prefix) {
+            keepPropertyType(of: type, topLevel: topLevel)
+        }
+    }
+
+    func isConfigurationProperties(_ file: ClassFile) -> Bool {
+        let annotations = (try? runtimeAnnotations(
+            of: file.attributes, pool: file.pool, source: file.thisClass)) ?? []
+        return annotations.contains { $0.type == "org/springframework/boot/context/properties/ConfigurationProperties" }
+    }
+
     /// A framework makes objects of the classes it names.
     func keepConstructors(of name: String) {
         guard keepsNamedConstructors else { return }
@@ -751,20 +1223,27 @@ public func computeReachability(
             return
         }
         ensureLoaded(name)
-        guard let classFile = hierarchy.classes[name], !result.namedClasses.contains(name) else { return }
+        guard let classFile = hierarchy.classes[name], !keptConstructors.contains(name) else { return }
+        noteMemberTypes(of: name)
         // The handler of a proxy calls the methods of an interface by
         // reflection. The calls that reach the proxy keep their code.
         if classFile.accessFlags & 0x2200 == 0x0200 {
+            keptConstructors.insert(name)
             result.namedClasses.insert(name)
             for parent in classFile.interfaces { keepConstructors(of: parent) }
             return
         }
         guard classFile.accessFlags & 0x0600 == 0 else { return }
+        keptConstructors.insert(name)
         result.namedClasses.insert(name)
         for method in classFile.methods where method.name == "<init>" {
             noteCall(MethodRef(className: name, name: method.name, descriptor: method.descriptor))
         }
+        rootConfigurationMethods(of: name)
         keepSetters(of: classFile)
+        if isConfigurationProperties(classFile) {
+            keepPropertyType(of: name, topLevel: name)
+        }
     }
 
     /// `ResourceBundle.getBundle` makes objects of the classes that have the
@@ -772,11 +1251,23 @@ public func computeReachability(
     func followBundles(_ text: Int, before constant: Instruction, in code: CodeAttribute, of classFile: ClassFile) {
         guard let position = code.instructions.firstIndex(where: { $0.offset == constant.offset }),
             code.instructions[(position + 1)...].prefix(8).contains(where: { insn in
-                guard insn.opcode == .invokestatic, case .constantPool(let index) = insn.operand,
-                    let target = methodTarget(classFile: classFile, index: index, source: classFile.thisClass)
+                let index: Int
+                switch insn.operand {
+                case .constantPool(let ix): index = ix
+                default: return false
+                }
+                guard let target = methodTarget(classFile: classFile, index: index, source: classFile.thisClass)
                 else { return false }
-                return target.owner == "java/util/ResourceBundle" && target.name == "getBundle"
-            }), let text = try? classFile.pool.utf8(at: text, source: classFile.thisClass)
+                if target.owner == "java/util/ResourceBundle" && target.name == "getBundle" { return true }
+                if target.owner == "jdk/xml/internal/SecuritySupport" && target.name == "getResourceBundle" {
+                    return true
+                }
+                // The serializer's `Messages(String)` keeps the bundle class name.
+                return insn.opcode == .invokespecial && target.name == "<init>"
+                    && target.owner.hasSuffix("/Messages")
+                    && target.descriptor.hasPrefix("(Ljava/lang/String;)")
+            }), let text = try? classFile.pool.utf8(at: text, source: classFile.thisClass),
+            !text.isEmpty, !text.hasPrefix("[")
         else { return }
         let base = text.replacingOccurrences(of: ".", with: "/")
         ensureLoaded(base)
@@ -799,9 +1290,16 @@ public func computeReachability(
         else { return nil }
         let name = text.replacingOccurrences(of: ".", with: "/")
         // The program can pass the name on before something looks it up.
+        // A framework library often contains class names as plain text, such
+        // as security blacklists. Only application code gets this broad
+        // lookup; library code must name the class right where it loads it.
         if keepsNamedConstructors, isQualifiedName(text), !isPlatformClassName(name) {
-            ensureLoaded(name)
-            if hierarchy.isLoaded(name) { return name }
+            let fromApplication = namedTextClasses?.contains(classFile.thisClass) ?? true
+            let sameInput = sameArchive?(classFile.thisClass, name) ?? false
+            if fromApplication || sameInput {
+                ensureLoaded(name)
+                if hierarchy.isLoaded(name) { return name }
+            }
         }
         guard let position = code.instructions.firstIndex(where: { $0.offset == constant.offset }) else { return nil }
         // `forName(name, initialize, loader)` has the other arguments in between.
@@ -813,14 +1311,66 @@ public func computeReachability(
                 if target.owner == "java/lang/Class", target.name == "forName" { return name }
                 guard target.descriptor.hasPrefix("()") else { return nil }
             case (.invokevirtual, .constantPool(let index)):
-                guard let target = methodTarget(classFile: classFile, index: index, source: classFile.thisClass),
-                    target.descriptor == "()Ljava/lang/ClassLoader;"
+                guard let target = methodTarget(classFile: classFile, index: index, source: classFile.thisClass)
                 else { return nil }
+                if target.owner == "java/lang/ClassLoader", target.name == "loadClass",
+                    target.descriptor.hasPrefix("(Ljava/lang/String;")
+                {
+                    return name
+                }
+                guard target.descriptor == "()Ljava/lang/ClassLoader;" else { return nil }
             case (.ldc, .constantPool(let index)), (.ldcW, .constantPool(let index)):
                 guard case .class = try? classFile.pool.entry(at: index, source: classFile.thisClass) else { return nil }
             case (.iconst0, _), (.iconst1, _), (.aconstNull, _), (.aload, _), (.aload0, _), (.aload1, _), (.aload2, _),
                 (.aload3, _), (.getstatic, _), (.getfield, _): break
             default: return nil
+            }
+        }
+        return nil
+    }
+
+    /// The provider class that a JAXP factory names as the fallback of
+    /// `FactoryFinder` (for example
+    /// `com.sun.org.apache.xerces.internal.jaxp.DocumentBuilderFactoryImpl`).
+    /// The name is a string constant passed to a `FactoryFinder` method, so the
+    /// normal reachability scan would never load the provider class; keep the
+    /// class, its public constructor and its initializer reachable instead.
+    func factoryProviderClass(
+        _ text: Int, before constant: Instruction, in code: CodeAttribute, of classFile: ClassFile
+    ) -> String? {
+        guard let text = try? classFile.pool.utf8(at: text, source: classFile.thisClass),
+            text.contains("."), !text.hasPrefix("["), isQualifiedName(text)
+        else { return nil }
+        let name = text.replacingOccurrences(of: ".", with: "/")
+        guard isPlatformClassName(name), let position = code.instructions.firstIndex(where: { $0.offset == constant.offset })
+        else { return nil }
+        for insn in code.instructions[(position + 1)...].prefix(6) {
+            switch (insn.opcode, insn.operand) {
+            case (.invokestatic, .constantPool(let index)):
+                guard let target = methodTarget(classFile: classFile, index: index, source: classFile.thisClass)
+                else { return nil }
+                let isFinder = target.owner.hasSuffix("FactoryFinder")
+                    || target.owner == "javax/xml/validation/SchemaFactoryFinder"
+                    || target.owner == "javax/xml/xpath/XPathFactoryFinder"
+                let isFactory = target.owner.hasPrefix("javax/xml/") && target.name == "newInstance"
+                    && target.descriptor.hasPrefix("(Ljava/lang/String;")
+                let isSchemaDVFactory = target.owner
+                    == "com/sun/org/apache/xerces/internal/impl/dv/SchemaDVFactory"
+                    && target.name == "getInstance" && target.descriptor.hasPrefix("(Ljava/lang/String;)")
+                let isObjectFactory = target.owner
+                    == "com/sun/org/apache/xerces/internal/utils/ObjectFactory"
+                    && target.name == "newInstance" && target.descriptor.hasPrefix("(Ljava/lang/String;")
+                if (isFinder && ["find", "newInstance", "newFactory", "createInstance"].contains(target.name))
+                    || isFactory || isSchemaDVFactory || isObjectFactory {
+                    return name
+                }
+                return nil
+            case (.ldc, _), (.ldcW, _), (.iconst0, _), (.iconst1, _), (.aconstNull, _),
+                (.aload, _), (.aload0, _), (.aload1, _), (.aload2, _), (.aload3, _),
+                (.getstatic, _), (.getfield, _):
+                continue
+            default:
+                return nil
             }
         }
         return nil
@@ -936,6 +1486,77 @@ public func computeReachability(
                 {
                     continue
                 }
+                noteSpringDataRepositoryCall(owner: target.owner, name: target.name)
+                let isBeanDefinitionFactory =
+                    (target.owner.hasSuffix("BeanDefinitionBuilder") || target.owner.hasSuffix("RootBeanDefinition"))
+                    && (["rootBeanDefinition", "genericBeanDefinition", "<init>"].contains(target.name)
+                        || target.owner.hasSuffix("BeanDefinitionBuilder") && target.name == "setFactoryMethod")
+                    && target.descriptor.contains("Ljava/lang/String;")
+                if isBeanDefinitionFactory {
+                    var namedClass: String?
+                    var namedMethod: String?
+                    let position = code.instructions.firstIndex(where: { $0.offset == insn.offset }) ?? 0
+                    let previous = code.instructions[..<position].suffix(48).reversed()
+                    var sawMethodString = false
+                    for earlier in previous {
+                        guard case .constantPool(let poolIndex) = earlier.operand,
+                            let entry = try? classFile.pool.entry(at: poolIndex, source: classFile.thisClass)
+                        else { continue }
+                        switch entry {
+                        case .class(let nameIndex) where namedClass == nil:
+                            if let text = try? classFile.pool.utf8(at: nameIndex, source: classFile.thisClass) {
+                                namedClass = text
+                            }
+                        case .string(let textIndex):
+                            guard let text = try? classFile.pool.utf8(at: textIndex, source: classFile.thisClass),
+                                !text.isEmpty, text.count < 160
+                            else { continue }
+                            if target.name == "setFactoryMethod" {
+                                if !sawMethodString {
+                                    namedMethod = text
+                                    sawMethodString = true
+                                } else if namedClass == nil, isQualifiedName(text) {
+                                    let candidate = text.replacingOccurrences(of: ".", with: "/")
+                                    ensureLoaded(candidate)
+                                    if hierarchy.isLoaded(candidate) { namedClass = candidate }
+                                }
+                            } else if namedMethod == nil, !isQualifiedName(text) {
+                                namedMethod = text
+                            }
+                        default: break
+                        }
+                    }
+                    if let namedClass, let namedMethod {
+                        keepNamedMethod(on: namedClass, named: namedMethod)
+                    }
+                }
+                keepReflectionGetMethod(target: target, insn: insn, code: code, classFile: classFile)
+                if (target.owner == "org/jboss/logging/Logger" && target.name == "getMessageLogger")
+                    || (target.owner == "org/jboss/logging/Messages" && target.name == "getBundle")
+                {
+                    var types = Set<String>()
+                    let position = code.instructions.firstIndex(where: { $0.offset == insn.offset }) ?? 0
+                    for previous in code.instructions[..<position].suffix(16) {
+                        guard case .constantPool(let poolIndex) = previous.operand,
+                            case .class(let nameIndex)? = try? classFile.pool.entry(
+                                at: poolIndex, source: classFile.thisClass),
+                            let type = try? classFile.pool.utf8(at: nameIndex, source: classFile.thisClass)
+                        else { continue }
+                        types.insert(type)
+                    }
+                    for type in types.sorted() {
+                        for name in findClasses(type + "_") where name.contains("$logger") || name.contains("$bundle") {
+                            ensureLoaded(name)
+                            guard let file = hierarchy.classes[name] else { continue }
+                            result.namedClasses.insert(name)
+                            noteClass(name)
+                            noteMemberTypes(of: name)
+                            for method in file.methods where method.name == "<init>" {
+                                noteCall(MethodRef(className: name, name: method.name, descriptor: method.descriptor))
+                            }
+                        }
+                    }
+                }
                 if copiesStackTrace(caller: ref.className, name: target.name) { continue }
                 if stopsAt(ref.className, target.owner, (target.name, target.descriptor)) {
                     noteHookEdges(
@@ -1034,6 +1655,7 @@ public func computeReachability(
                 {
                     continue
                 }
+                noteSpringDataRepositoryCall(owner: target.owner, name: target.name)
                 noteHookEdges(
                     caller: ref.className, owner: target.owner, name: target.name, descriptor: target.descriptor)
                 if stopsAt(ref.className, target.owner, (target.name, target.descriptor)) { continue }
@@ -1104,12 +1726,60 @@ public func computeReachability(
                         noteClass(name)
                         noteEnumToken(name)
                         keepConstructors(of: name)
+                        // `MBeanServerFactory` makes the default builder with
+                        // `Class.newInstance`, so its constructor is reflected.
+                        if keepsNamedConstructors, name == "javax/management/MBeanServerBuilder" {
+                            let ctor = MethodRef(className: name, name: "<init>", descriptor: "()V")
+                            if hierarchy.classes[name]?.methods.contains(where: {
+                                $0.name == ctor.name && $0.descriptor == ctor.descriptor && $0.code != nil
+                            }) == true {
+                                noteCall(ctor)
+                            }
+                        }
+                        // XPath's built-in function table makes each function
+                        // class with its public no-arg constructor through
+                        // reflection.
+                        var keepsPublicConstructor =
+                            ref.className == "com/sun/org/apache/xpath/internal/compiler/FunctionTable"
+                        // `ObjectPool(Class)` stores a class literal and
+                        // calls its public no-arg constructor through
+                        // reflection (StringBufferPool and friends).
+                        if !keepsPublicConstructor,
+                            let position = code.instructions.firstIndex(where: { $0.offset == insn.offset })
+                        {
+                            for next in code.instructions[(position + 1)...].prefix(6) {
+                                guard case .constantPool(let ctorIndex) = next.operand,
+                                    let target = methodTarget(
+                                        classFile: classFile, index: ctorIndex, source: ref.className),
+                                    target.owner.hasSuffix("/ObjectPool"), target.name == "<init>",
+                                    target.descriptor.hasPrefix("(Ljava/lang/Class;")
+                                else { continue }
+                                keepsPublicConstructor = true
+                                break
+                            }
+                        }
+                        if keepsPublicConstructor {
+                            let ctor = MethodRef(className: name, name: "<init>", descriptor: "()V")
+                            if hierarchy.classes[name]?.methods.contains(where: {
+                                $0.name == ctor.name && $0.descriptor == ctor.descriptor && $0.code != nil
+                            }) == true {
+                                noteCall(ctor)
+                            }
+                        }
                         if isInitializedByCall(after: insn, in: code, of: classFile) {
                             noteInitialized(name, makesObjects: false)
                         }
                     }
                 case .string(let text):
                     followBundles(text, before: insn, in: code, of: classFile)
+                    if let provider = factoryProviderClass(text, before: insn, in: code, of: classFile) {
+                        ensureLoaded(provider)
+                        if hierarchy.isLoaded(provider) {
+                            noteClass(provider)
+                            noteCall(MethodRef(className: provider, name: "<init>", descriptor: "()V"))
+                            noteInitialized(provider)
+                        }
+                    }
                     if let name = classForName(text, before: insn, in: code, of: classFile) {
                         if keepsNamedConstructors {
                             noteClass(name)
@@ -1447,6 +2117,12 @@ public func madeObject(caller: String, owner: String, name: String) -> MadeObjec
             checkedFields: [
                 (moduleProviderIterator, "this$0:Ljava/util/ServiceLoader;"), (serviceLoader, "service:Ljava/lang/Class;"),
             ])
+    // The providers in an explicit module layer; none are in the image.
+    case (_, "java/util/ServiceLoader$LayerLookupIterator", "providers"):
+        return MadeObject(
+            method: MethodRef(
+                className: "java/util/Collections", name: "emptyIterator", descriptor: "()Ljava/util/Iterator;"),
+            argument: nil)
     // The type and the languages of a provider, which only its lists need.
     case ("java/text/DecimalFormatSymbols", _, "getDecimalFormatSymbolsProvider"):
         return MadeObject(
@@ -1467,7 +2143,8 @@ public func madeObject(caller: String, owner: String, name: String) -> MadeObjec
                 className: "java/util/Set", name: "of", descriptor: "([Ljava/lang/Object;)Ljava/util/Set;"),
             argument: "spacebound_module_parts", describesReceiver: true)
     // A worker without a security manager; see `isWorkerWithPermissions`.
-    case (_, "java/util/concurrent/ForkJoinPool$DefaultForkJoinWorkerThreadFactory", "newRegularWithACC"):
+    case (_, "java/util/concurrent/ForkJoinPool$DefaultForkJoinWorkerThreadFactory", "newRegularWithACC"),
+        (_, "java/util/concurrent/ForkJoinPool$DefaultForkJoinWorkerThreadFactory", "newCommonWithACC"):
         return MadeObject(
             method: MethodRef(
                 className: "java/util/concurrent/ForkJoinWorkerThread", name: "<init>",

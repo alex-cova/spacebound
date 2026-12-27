@@ -9,7 +9,9 @@ import java.lang.reflect.Member;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.nio.ByteOrder;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Objects;
 import jdk.internal.reflect.CallerSensitive;
@@ -50,6 +52,21 @@ public class MethodHandles {
         return new Lookup(targetClass, Lookup.FULL_POWER_MODES & ~Lookup.ORIGINAL);
     }
 
+    public static <T> T classData(Lookup lookup, String name, Class<T> type) throws IllegalAccessException {
+        if (!"_".equals(name)) {
+            throw new IllegalArgumentException("name must be \"_\": " + name);
+        }
+        return null;
+    }
+
+    public static <T> T classDataAt(Lookup lookup, String name, Class<T> type, int index)
+            throws IllegalAccessException {
+        if (!"_".equals(name)) {
+            throw new IllegalArgumentException("name must be \"_\": " + name);
+        }
+        return null;
+    }
+
     public static <T extends Member> T reflectAs(Class<T> expected, MethodHandle target) {
         if (target instanceof OfMember member) {
             return expected.cast(member.member);
@@ -63,6 +80,11 @@ public class MethodHandles {
 
     /** The rules for the access that one class has to members of others. */
     public static final class Lookup {
+        public enum ClassOption {
+            NESTMATE,
+            STRONG
+        }
+
         public static final int PUBLIC = Modifier.PUBLIC;
         public static final int PRIVATE = Modifier.PRIVATE;
         public static final int PROTECTED = Modifier.PROTECTED;
@@ -163,6 +185,48 @@ public class MethodHandles {
                 case FULL_POWER_MODES: return name;
                 default: return name + "/" + Integer.toHexString(modes);
             }
+        }
+
+        public Class<?> defineClass(byte[] bytes) throws IllegalAccessException {
+            throw new UnsupportedOperationException(
+                    "MethodHandles.Lookup.defineClass is not supported: a native image has no JVM to load class bytes");
+        }
+
+        public Lookup defineHiddenClass(byte[] bytes, boolean initialize, ClassOption... options)
+                throws IllegalAccessException {
+            throw new UnsupportedOperationException(
+                    "MethodHandles.Lookup.defineHiddenClass is not supported: a native image has no JVM to load class bytes");
+        }
+
+        public Lookup defineHiddenClassWithClassData(
+                byte[] bytes, Object classData, boolean initialize, ClassOption... options)
+                throws IllegalAccessException {
+            throw new UnsupportedOperationException(
+                    "MethodHandles.Lookup.defineHiddenClassWithClassData is not supported: a native image has no JVM to load class bytes");
+        }
+
+        public MethodHandle findSpecial(Class<?> refc, String name, MethodType type, Class<?> specialCaller)
+                throws NoSuchMethodException, IllegalAccessException {
+            Objects.requireNonNull(refc);
+            Objects.requireNonNull(name);
+            Objects.requireNonNull(type);
+            Objects.requireNonNull(specialCaller);
+            Method method = find(refc, name, type, "/invokeSpecial");
+            if (Modifier.isStatic(method.getModifiers())) {
+                throw new IllegalAccessException("no such method: " + text(refc, name, type) + "/invokeSpecial");
+            }
+            return ofMethod(method, refc);
+        }
+
+        public MethodHandle unreflectSpecial(Method m, Class<?> specialCaller) throws IllegalAccessException {
+            Objects.requireNonNull(m);
+            Objects.requireNonNull(specialCaller);
+            return unreflect(m);
+        }
+
+        public MethodHandleInfo revealDirect(MethodHandle target) {
+            throw new UnsupportedOperationException(
+                    "MethodHandles.Lookup.revealDirect is not supported for combined method handles");
         }
 
         public Class<?> findClass(String name) throws ClassNotFoundException, IllegalAccessException {
@@ -478,6 +542,351 @@ public class MethodHandles {
             field.set(object, args[isStatic ? 0 : 1]);
             return null;
         }
+    }
+
+    public static VarHandle byteBufferViewVarHandle(Class<?> viewArrayClass, ByteOrder byteOrder) {
+        throw new UnsupportedOperationException(
+                "MethodHandles.byteBufferViewVarHandle is not supported; use byteArrayViewVarHandle");
+    }
+
+    public static VarHandle memorySegmentViewVarHandle(Object layout) {
+        throw new UnsupportedOperationException(
+                "MethodHandles.memorySegmentViewVarHandle is not supported (java.lang.foreign is a preview API)");
+    }
+
+    public static MethodHandle varHandleExactInvoker(VarHandle.AccessMode accessMode, MethodType type) {
+        throw new UnsupportedOperationException("MethodHandles.varHandleExactInvoker is not supported");
+    }
+
+    public static MethodHandle varHandleInvoker(VarHandle.AccessMode accessMode, MethodType type) {
+        throw new UnsupportedOperationException("MethodHandles.varHandleInvoker is not supported");
+    }
+
+    private static VarHandle unsupportedVarHandle(String method) {
+        throw new UnsupportedOperationException("MethodHandles." + method + " is not supported");
+    }
+
+    public static VarHandle filterValue(VarHandle target, MethodHandle filterToTarget, MethodHandle filterFromTarget) {
+        throw new UnsupportedOperationException("MethodHandles.filterValue is not supported");
+    }
+
+    public static VarHandle filterCoordinates(VarHandle target, int pos, MethodHandle... filters) {
+        throw new UnsupportedOperationException("MethodHandles.filterCoordinates is not supported");
+    }
+
+    public static VarHandle insertCoordinates(VarHandle target, int pos, Object... values) {
+        throw new UnsupportedOperationException("MethodHandles.insertCoordinates is not supported");
+    }
+
+    public static VarHandle permuteCoordinates(VarHandle target, List<Class<?>> newCoordinates, int... reorder) {
+        throw new UnsupportedOperationException("MethodHandles.permuteCoordinates is not supported");
+    }
+
+    public static VarHandle collectCoordinates(VarHandle target, int pos, MethodHandle filter) {
+        throw new UnsupportedOperationException("MethodHandles.collectCoordinates is not supported");
+    }
+
+    public static VarHandle dropCoordinates(VarHandle target, int pos, Class<?>... valueTypes) {
+        throw new UnsupportedOperationException("MethodHandles.dropCoordinates is not supported");
+    }
+
+    private static List<Class<?>> parameterList(MethodHandle handle) {
+        return Arrays.asList(handle.type().ptypes());
+    }
+
+    private static boolean effectivelyIdenticalParameters(MethodHandle handle, int skip, List<Class<?>> full) {
+        List<Class<?>> actual = parameterList(handle);
+        if (skip > actual.size() || actual.size() - skip > full.size()) {
+            return false;
+        }
+        List<Class<?>> mine = actual.subList(skip, actual.size());
+        return mine.equals(full.subList(0, mine.size()));
+    }
+
+    private static List<Class<?>> longestParameterList(List<MethodHandle> handles, int skip) {
+        List<Class<?>> longest = List.of();
+        for (MethodHandle handle : handles) {
+            if (handle == null) {
+                continue;
+            }
+            List<Class<?>> params = parameterList(handle);
+            if (params.size() > skip && params.size() - skip > longest.size()) {
+                longest = new ArrayList<>(params.subList(skip, params.size()));
+            }
+        }
+        return longest;
+    }
+
+    private static List<Class<?>> commonSuffix(
+            List<MethodHandle> init, List<MethodHandle> step, List<MethodHandle> pred,
+            List<MethodHandle> fini, int prefixSize) {
+        List<MethodHandle> clauses = new ArrayList<>(step);
+        clauses.addAll(pred);
+        clauses.addAll(fini);
+        List<Class<?>> first = longestParameterList(clauses, prefixSize);
+        List<Class<?>> second = longestParameterList(init, 0);
+        return first.size() >= second.size() ? first : second;
+    }
+
+    private static List<MethodHandle> fillParameterTypes(List<MethodHandle> handles, List<Class<?>> target) {
+        List<MethodHandle> out = new ArrayList<>();
+        for (MethodHandle handle : handles) {
+            int count = handle.type().parameterCount();
+            out.add(count < target.size()
+                    ? dropArguments(handle, count, target.subList(count, target.size())) : handle);
+        }
+        return out;
+    }
+
+    private static List<MethodHandle> fixedArities(List<MethodHandle> handles) {
+        List<MethodHandle> out = new ArrayList<>();
+        for (MethodHandle handle : handles) {
+            out.add(handle.asFixedArity());
+        }
+        return out;
+    }
+
+    private static MethodHandle identityOrVoid(Class<?> type) {
+        return type == void.class ? empty(MethodType.methodType(void.class)) : identity(type);
+    }
+
+    private static Object[] concatenate(Object[] first, Object[] second) {
+        Object[] all = new Object[first.length + second.length];
+        System.arraycopy(first, 0, all, 0, first.length);
+        System.arraycopy(second, 0, all, first.length, second.length);
+        return all;
+    }
+
+    public static MethodHandle loop(MethodHandle[]... clauses) {
+        if (clauses == null || clauses.length == 0) {
+            throw new IllegalArgumentException("null or no clauses passed");
+        }
+        List<MethodHandle> init = new ArrayList<>();
+        List<MethodHandle> step = new ArrayList<>();
+        List<MethodHandle> pred = new ArrayList<>();
+        List<MethodHandle> fini = new ArrayList<>();
+        for (MethodHandle[] clause : clauses) {
+            if (clause == null) {
+                throw new IllegalArgumentException("null clauses are not allowed");
+            }
+            if (clause.length > 4) {
+                throw new IllegalArgumentException(
+                        "All loop clauses must be represented as MethodHandle arrays with at most 4 elements.");
+            }
+            boolean any = false;
+            for (MethodHandle handle : clause) {
+                if (handle != null) {
+                    any = true;
+                    break;
+                }
+            }
+            if (!any) {
+                continue;
+            }
+            init.add(clause[0]);
+            step.add(clause.length <= 1 ? null : clause[1]);
+            pred.add(clause.length <= 2 ? null : clause[2]);
+            fini.add(clause.length <= 3 ? null : clause[3]);
+        }
+        if (init.isEmpty()) {
+            throw new IllegalArgumentException("null or no clauses passed");
+        }
+        List<Class<?>> prefix = new ArrayList<>();
+        for (int i = 0; i < init.size(); i++) {
+            MethodHandle in = init.get(i);
+            MethodHandle st = step.get(i);
+            if (in == null && st == null) {
+                prefix.add(void.class);
+            } else if (in != null && st != null) {
+                if (in.type().returnType() != st.type().returnType()) {
+                    throw new IllegalArgumentException("clause " + i + ": init and step return types differ");
+                }
+                prefix.add(in.type().returnType());
+            } else {
+                prefix.add(in != null ? in.type().returnType() : st.type().returnType());
+            }
+        }
+        List<Class<?>> commonPrefix = new ArrayList<>();
+        for (Class<?> type : prefix) {
+            if (type != void.class) {
+                commonPrefix.add(type);
+            }
+        }
+        List<Class<?>> suffix = commonSuffix(init, step, pred, fini, commonPrefix.size());
+        for (MethodHandle handle : init) {
+            if (handle != null && !effectivelyIdenticalParameters(handle, 0, suffix)) {
+                throw new IllegalArgumentException("init parameter types do not match: " + handle + ", " + suffix);
+            }
+        }
+        Class<?> returnType = void.class;
+        boolean haveFinalizer = false;
+        for (MethodHandle handle : fini) {
+            if (handle == null) {
+                continue;
+            }
+            if (!haveFinalizer) {
+                returnType = handle.type().returnType();
+                haveFinalizer = true;
+            } else if (handle.type().returnType() != returnType) {
+                throw new IllegalArgumentException("finalizer return types differ");
+            }
+        }
+        boolean havePredicate = false;
+        for (MethodHandle handle : pred) {
+            if (handle != null) {
+                havePredicate = true;
+                if (handle.type().returnType() != boolean.class) {
+                    throw new IllegalArgumentException("predicates must have boolean return type");
+                }
+            }
+        }
+        if (!havePredicate) {
+            throw new IllegalArgumentException("no predicate found");
+        }
+        List<Class<?>> sequence = new ArrayList<>(commonPrefix);
+        sequence.addAll(suffix);
+        for (List<MethodHandle> group : List.of(step, pred, fini)) {
+            for (MethodHandle handle : group) {
+                if (handle != null && !effectivelyIdenticalParameters(handle, 0, sequence)) {
+                    throw new IllegalArgumentException("parameter types do not match: " + handle + ", " + sequence);
+                }
+            }
+        }
+        List<MethodHandle> finalInit = new ArrayList<>();
+        List<MethodHandle> finalStep = new ArrayList<>();
+        List<MethodHandle> finalPred = new ArrayList<>();
+        List<MethodHandle> finalFini = new ArrayList<>();
+        for (int i = 0; i < init.size(); i++) {
+            Class<?> type = prefix.get(i);
+            MethodHandle in = init.get(i);
+            MethodHandle st = step.get(i);
+            MethodHandle pr = pred.get(i);
+            MethodHandle fn = fini.get(i);
+            finalInit.add(in != null ? in : empty(MethodType.methodType(type, suffix.toArray(new Class<?>[0]))));
+            finalStep.add(st != null ? st
+                    : dropArgumentsToMatch(identityOrVoid(type), 0, sequence, i));
+            finalPred.add(pr != null ? pr : dropArguments(constant(boolean.class, true), 0, sequence));
+            finalFini.add(fn != null ? fn
+                    : empty(MethodType.methodType(returnType, sequence.toArray(new Class<?>[0]))));
+        }
+        List<MethodHandle> fInit = fixedArities(fillParameterTypes(finalInit, suffix));
+        List<MethodHandle> fStep = fixedArities(fillParameterTypes(finalStep, sequence));
+        List<MethodHandle> fPred = fixedArities(fillParameterTypes(finalPred, sequence));
+        List<MethodHandle> fFini = fixedArities(fillParameterTypes(finalFini, sequence));
+        int finalizerAt = -1;
+        for (int i = 0; i < fini.size(); i++) {
+            if (fini.get(i) != null) {
+                finalizerAt = i;
+                break;
+            }
+        }
+        final int chosenFinalizer = finalizerAt;
+        final Class<?> resultType = returnType;
+        MethodType loopType = MethodType.methodType(returnType, suffix.toArray(new Class<?>[0]));
+        return new Combined(loopType) {
+            @Override
+            Object call(Object[] args) throws Throwable {
+                Object[] vars = new Object[fInit.size()];
+                for (int i = 0; i < vars.length; i++) {
+                    vars[i] = fInit.get(i).call(args.clone());
+                }
+                while (true) {
+                    Object[] state = concatenate(vars, args);
+                    boolean keepGoing = true;
+                    for (int i = 0; i < vars.length; i++) {
+                        if (!((Boolean) fPred.get(i).call(state.clone()))) {
+                            keepGoing = false;
+                            break;
+                        }
+                    }
+                    if (!keepGoing) {
+                        break;
+                    }
+                    for (int i = 0; i < vars.length; i++) {
+                        state = concatenate(vars, args);
+                        vars[i] = fStep.get(i).call(state);
+                    }
+                }
+                Object[] state = concatenate(vars, args);
+                if (chosenFinalizer >= 0) {
+                    return fFini.get(chosenFinalizer).call(state);
+                }
+                return resultType == void.class ? null
+                        : resultType.isPrimitive() ? Wrapper.forPrimitiveType(resultType).zero() : null;
+            }
+        };
+    }
+
+    public static MethodHandle iteratedLoop(MethodHandle iterator, MethodHandle init, MethodHandle body) {
+        Objects.requireNonNull(body);
+        MethodType bodyType = body.type();
+        Class<?> returnType = bodyType.returnType();
+        List<Class<?>> bodyParams = parameterList(body);
+        int valueCount = returnType == void.class ? 0 : 1;
+        if (valueCount == 1 && (bodyParams.isEmpty() || bodyParams.get(0) != returnType)) {
+            throw new IllegalArgumentException("body function must accept its return type first: " + bodyType);
+        }
+        if (bodyParams.size() <= valueCount) {
+            throw new IllegalArgumentException("body function must accept the iterated element type: " + bodyType);
+        }
+        List<Class<?>> external = new ArrayList<>(bodyParams.subList(valueCount + 1, bodyParams.size()));
+        if (iterator != null) {
+            MethodType iteratorType = iterator.type();
+            if (!Iterator.class.isAssignableFrom(iteratorType.returnType())) {
+                throw new IllegalArgumentException("iteratedLoop first argument must have Iterator return type");
+            }
+            if (external.isEmpty()) {
+                external = new ArrayList<>(parameterList(iterator));
+            }
+            if (!effectivelyIdenticalParameters(iterator, 0, external)) {
+                throw new IllegalArgumentException("iterator parameters do not match: " + iteratorType + ", " + external);
+            }
+        } else {
+            if (external.isEmpty()) {
+                external = new ArrayList<>(List.of(Iterable.class));
+            } else if (!Iterable.class.isAssignableFrom(external.get(0))) {
+                throw new IllegalArgumentException(
+                        "inferred first loop argument must inherit from Iterable: " + external.get(0));
+            }
+        }
+        if (init != null) {
+            if (init.type().returnType() != returnType || !effectivelyIdenticalParameters(init, 0, external)) {
+                throw new IllegalArgumentException("loop initializer does not match: " + init.type());
+            }
+        }
+        final List<Class<?>> externalParams = external;
+        final MethodHandle startIterator = iterator;
+        final MethodHandle initializer = init;
+        final MethodHandle loopBody = body;
+        final int bodyExternalCount = bodyParams.size() - valueCount - 1;
+        final int initParams = init == null ? 0 : init.type().parameterCount();
+        final int iteratorParams = iterator == null ? external.size() : iterator.type().parameterCount();
+        return new Combined(MethodType.methodType(returnType, externalParams.toArray(new Class<?>[0]))) {
+            @Override
+            Object call(Object[] args) throws Throwable {
+                Iterator<?> it;
+                if (startIterator != null) {
+                    it = (Iterator<?>) startIterator.call(Arrays.copyOf(args, iteratorParams));
+                } else {
+                    it = ((Iterable<?>) args[0]).iterator();
+                }
+                Object value = initializer != null ? initializer.call(Arrays.copyOf(args, initParams))
+                        : returnType == void.class ? null
+                        : returnType.isPrimitive() ? Wrapper.forPrimitiveType(returnType).zero() : null;
+                while (it != null && it.hasNext()) {
+                    Object element = it.next();
+                    Object[] bodyArgs = returnType == void.class
+                            ? concatenate(new Object[] {element}, Arrays.copyOf(args, bodyExternalCount))
+                            : concatenate(new Object[] {value, element}, Arrays.copyOf(args, bodyExternalCount));
+                    if (returnType == void.class) {
+                        loopBody.call(bodyArgs);
+                    } else {
+                        value = loopBody.call(bodyArgs);
+                    }
+                }
+                return value;
+            }
+        };
     }
 
     // Handles that combine others.

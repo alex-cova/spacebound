@@ -1,7 +1,18 @@
 package java.lang;
 
+import java.lang.invoke.MethodHandles;
+import java.util.Optional;
+
 /** Methods of <code>Float</code> that the runtime does not have. See the README of these sources. */
 final class FloatMethods {
+    static Optional<Float> describeConstable(Float value) {
+        return Optional.of(value);
+    }
+
+    static Float resolveConstantDesc(Float value, MethodHandles.Lookup lookup) {
+        return value;
+    }
+
     static byte byteValue(Float value) {
         return (byte) value.floatValue();
     }

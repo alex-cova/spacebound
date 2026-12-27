@@ -1,6 +1,13 @@
 package java.lang;
 
+import java.lang.annotation.Annotation;
 import java.lang.constant.ClassDesc;
+import java.lang.reflect.Constructor;
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
+import java.lang.reflect.RecordComponent;
+import java.lang.reflect.ReflectionAnnotations;
+import java.lang.reflect.AccessFlag;
 import java.lang.reflect.Modifier;
 import java.lang.reflect.Type;
 import java.lang.reflect.TypeVariable;
@@ -10,6 +17,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 
 /** Methods of <code>Class</code> that the runtime does not have. See the README of these sources. */
 public final class ClassMethods {
@@ -24,6 +32,11 @@ public final class ClassMethods {
         }
     }
 
+    static Class<?> forName0(String name, boolean initialize, ClassLoader loader, Class<?> caller)
+            throws ClassNotFoundException {
+        return Class.forName(name, initialize, loader);
+    }
+
     static Optional<ClassDesc> describeConstable(Class<?> type) {
         return Optional.of(ClassDesc.ofDescriptor(type.descriptorString()));
     }
@@ -35,6 +48,10 @@ public final class ClassMethods {
     static ProtectionDomain getProtectionDomain(Class<?> type) {
         return type.getModule().isNamed() || type.isPrimitive() || type.isArray()
                 ? ProgramDomains.OfJDK.DOMAIN : ProgramDomains.OfProgram.DOMAIN;
+    }
+
+    static ProtectionDomain getProtectionDomain0(Class<?> type) {
+        return getProtectionDomain(type);
     }
 
     static String toGenericString(Class<?> type) {
@@ -109,12 +126,221 @@ public final class ClassMethods {
         return permitted.toArray(new Class<?>[0]);
     }
 
+    static Class<?>[] getPermittedSubclasses0(Class<?> type) {
+        return getPermittedSubclasses(type);
+    }
+
     static boolean isHidden(Class<?> type) {
         return false;
+    }
+
+    static boolean isUnnamedClass(Class<?> type) {
+        return !type.getModule().isNamed();
+    }
+
+    static <T extends Annotation> T[] getAnnotationsByType(Class<?> type, Class<T> annotationClass) {
+        return ReflectionAnnotations.byType(type.getAnnotations(), annotationClass);
+    }
+
+    static <T extends Annotation> T[] getDeclaredAnnotationsByType(Class<?> type, Class<T> annotationClass) {
+        return ReflectionAnnotations.byType(type.getDeclaredAnnotations(), annotationClass);
     }
 
     /** Classes in a native program have no signatures. */
     static Object[] getSigners(Class<?> type) {
         return null;
+    }
+
+    static Class<?>[] getInterfaces0(Class<?> type) {
+        return type.getInterfaces();
+    }
+
+    static Class<?> getDeclaringClass0(Class<?> type) {
+        return type.getDeclaringClass();
+    }
+
+    static String getSimpleBinaryName0(Class<?> type) {
+        if (type.isArray() || type.isPrimitive() || type.getEnclosingClass() == null) {
+            return null;
+        }
+        return type.getSimpleName();
+    }
+
+    static String getGenericSignature0(Class<?> type) {
+        return genericSignature(type);
+    }
+
+    private static native String genericSignature(Class<?> type);
+
+    static int getClassAccessFlagsRaw0(Class<?> type) {
+        return rawAccessFlags(type);
+    }
+
+    private static native int rawAccessFlags(Class<?> type);
+
+    static int getClassFileVersion0(Class<?> type) {
+        return 65;
+    }
+
+    static Field[] getDeclaredFields0(Class<?> type, boolean publicOnly) {
+        Field[] all = type.getDeclaredFields();
+        if (!publicOnly) {
+            return all;
+        }
+        List<Field> out = new ArrayList<>();
+        for (Field field : all) {
+            if (Modifier.isPublic(field.getModifiers())) {
+                out.add(field);
+            }
+        }
+        return out.toArray(new Field[0]);
+    }
+
+    static Method[] getDeclaredMethods0(Class<?> type, boolean publicOnly) {
+        Method[] all = type.getDeclaredMethods();
+        if (!publicOnly) {
+            return all;
+        }
+        List<Method> out = new ArrayList<>();
+        for (Method method : all) {
+            if (Modifier.isPublic(method.getModifiers())) {
+                out.add(method);
+            }
+        }
+        return out.toArray(new Method[0]);
+    }
+
+    static Constructor<?>[] getDeclaredConstructors0(Class<?> type, boolean publicOnly) {
+        Constructor<?>[] all = type.getDeclaredConstructors();
+        if (!publicOnly) {
+            return all;
+        }
+        List<Constructor<?>> out = new ArrayList<>();
+        for (Constructor<?> constructor : all) {
+            if (Modifier.isPublic(constructor.getModifiers())) {
+                out.add(constructor);
+            }
+        }
+        return out.toArray(new Constructor<?>[0]);
+    }
+
+    static Class<?>[] getDeclaredClasses0(Class<?> type) {
+        return type.getDeclaredClasses();
+    }
+
+    static byte[] getRawAnnotations(Class<?> type) {
+        return null;
+    }
+
+    static byte[] getRawTypeAnnotations(Class<?> type) {
+        return null;
+    }
+
+    static jdk.internal.reflect.ConstantPool getConstantPool(Class<?> type) {
+        return null;
+    }
+
+    /**
+     * The enclosing method (or constructor) information as the JVM returns it:
+     * the declaring class, the name, and the descriptor, or null when the
+     * class is not local or anonymous.
+     */
+    static Object[] getEnclosingMethod0(Class<?> type) {
+        Method method = type.getEnclosingMethod();
+        if (method != null) {
+            return new Object[] {
+                method.getDeclaringClass(),
+                method.getName(),
+                descriptor(method.getReturnType(), method.getParameterTypes())
+            };
+        }
+        Constructor<?> constructor = type.getEnclosingConstructor();
+        if (constructor != null) {
+            return new Object[] {
+                constructor.getDeclaringClass(),
+                "<init>",
+                descriptor(void.class, constructor.getParameterTypes())
+            };
+        }
+        return null;
+    }
+
+    private static String descriptor(Class<?> result, Class<?>... parameters) {
+        StringBuilder text = new StringBuilder("(");
+        for (Class<?> parameter : parameters) {
+            appendDescriptor(text, parameter);
+        }
+        return text.append(')').toString().concat(singleDescriptor(result));
+    }
+
+    private static String singleDescriptor(Class<?> type) {
+        StringBuilder text = new StringBuilder();
+        appendDescriptor(text, type);
+        return text.toString();
+    }
+
+    private static void appendDescriptor(StringBuilder text, Class<?> type) {
+        if (type == void.class) {
+            text.append('V');
+        } else if (type == boolean.class) {
+            text.append('Z');
+        } else if (type == byte.class) {
+            text.append('B');
+        } else if (type == char.class) {
+            text.append('C');
+        } else if (type == short.class) {
+            text.append('S');
+        } else if (type == int.class) {
+            text.append('I');
+        } else if (type == long.class) {
+            text.append('J');
+        } else if (type == float.class) {
+            text.append('F');
+        } else if (type == double.class) {
+            text.append('D');
+        } else if (type.isArray()) {
+            text.append(type.getName().replace('.', '/'));
+        } else {
+            text.append('L').append(type.getName().replace('.', '/')).append(';');
+        }
+    }
+
+    static Class<?> getNestHost0(Class<?> type) {
+        return type.getNestHost();
+    }
+
+    static Class<?>[] getNestMembers0(Class<?> type) {
+        return type.getNestMembers();
+    }
+
+    static RecordComponent[] getRecordComponents0(Class<?> type) {
+        return type.getRecordComponents();
+    }
+
+    static boolean isRecord0(Class<?> type) {
+        return type.isRecord();
+    }
+
+    static boolean desiredAssertionStatus0(Class<?> type) {
+        return false;
+    }
+
+    static Set<AccessFlag> accessFlags(Class<?> type) {
+        boolean inner = type.isMemberClass() || type.isLocalClass() || type.isAnonymousClass() || type.isArray();
+        AccessFlag.Location location = inner ? AccessFlag.Location.INNER_CLASS : AccessFlag.Location.CLASS;
+        int flags = inner ? type.getModifiers() : rawAccessFlags(type);
+        return AccessFlag.maskToAccessFlags(flags, location);
+    }
+
+    static Class<?>[] getClasses(Class<?> type) {
+        List<Class<?>> out = new ArrayList<>();
+        for (Class<?> current = type; current != null; current = current.getSuperclass()) {
+            for (Class<?> member : current.getDeclaredClasses()) {
+                if (Modifier.isPublic(member.getModifiers())) {
+                    out.add(member);
+                }
+            }
+        }
+        return out.toArray(new Class<?>[0]);
     }
 }

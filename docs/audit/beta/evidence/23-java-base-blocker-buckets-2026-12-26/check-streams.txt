@@ -1,0 +1,6 @@
+ok StreamOps (exit 0)
+ok StreamOrder (exit 0)
+ok StreamTypes (exit 0)
+ok OwnSpliterator (exit 0)
+ok OwnCollector (exit 0)
+ok StreamCalls (exit 0)

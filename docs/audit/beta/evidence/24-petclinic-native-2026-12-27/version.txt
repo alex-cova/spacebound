@@ -1,0 +1,8 @@
+spacebound 0.1.0
+runtime ABI version: 15
+swift: swift-driver version: 1.168.6 Apple Swift version 6.4.4 (swiftlang-6.4.4.3.6 clang-2100.5.3.3)
+clang: /usr/bin/clang
+clang version: Apple clang version 21.0.0 (clang-2100.5.3.3)
+target: arm64-apple-darwin27.3.0
+JDK: Amazon Corretto 21.0.11 (with jmods)
+Gradle toolchain: Temurin 17.0.21.1

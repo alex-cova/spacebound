@@ -1,0 +1,18 @@
+Building for debugging...
+[Computing dependencies]
+[1 / 1] Codegen
+Build complete! (0.42 sec)
+ok ClassPrint
+ok ClassPrint-reflection
+ok ClassUse
+ok ClassUse-reflection
+ok BuiltinInterfaces
+ok BuiltinInterfaces-reflection
+ok RecordValues
+ok RecordValues-reflection
+ok InitRace
+ok InitRace-reflection
+ok ClassPrint-gc-stress
+ok BuiltinInterfaces-gc-stress
+ok InitRace-gc-stress
+CLASSES PASSED

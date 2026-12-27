@@ -1,7 +1,18 @@
 package java.lang;
 
+import java.lang.invoke.MethodHandles;
+import java.util.Optional;
+
 /** Methods of <code>Double</code> that the runtime does not have. See the README of these sources. */
 final class DoubleMethods {
+    static Optional<Double> describeConstable(Double value) {
+        return Optional.of(value);
+    }
+
+    static Double resolveConstantDesc(Double value, MethodHandles.Lookup lookup) {
+        return value;
+    }
+
     static byte byteValue(Double value) {
         return (byte) value.doubleValue();
     }

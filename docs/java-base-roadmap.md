@@ -1,5 +1,7 @@
 # Roadmap: java.base, then a Spring Boot program
 
+> **Platform note:** the supported target and CI are macOS 14+ arm64. The Linux runs in this file are historical measurements made with local wrappers that are not checked into the repository (see [Baseline](#baseline)); they document compiler logic, not an out-of-the-box Linux build.
+
 The goal is a real Spring Boot program that runs natively with no JVM. The way
 there is `java.base` of OpenJDK 21, compiled from its own bytecode and compared
 with the JVM, from the bottom up. A Spring Boot program is built all along, to
@@ -16,12 +18,12 @@ still open, and the table says how far each part is.
 |---|---|
 | 1. JVM fundamentals | Done on Linux. See [below](#phase-1-jvm-fundamentals) for the exceptions |
 | 2. Object model | Done on Linux. See [below](#phase-2-object-model) for the exceptions |
-| 3. Core `java.lang` | Not started. Much of it works, see the inventory |
-| 4. Collections and utilities | Not started |
-| 5. Concurrency | Not started |
+| 3. Core `java.lang` | Started: `scripts/check-core.sh` (`LangCore`, GC-stress variant) matches the JVM; full class-by-class inventory still to do |
+| 4. Collections and utilities | Started: `check-core.sh` (`CollectionsCore`) matches; full inventory still to be verified |
+| 5. Concurrency | Started: `check-core.sh` (`ConcurrencyCore`) matches; full inventory still to be verified |
 | 6. Reflection and dynamic features | Mostly there: any class of `java.base` loads, and method handles, proxies, generic types, class loaders and reachability metadata work. See [below](#phase-6-reflection-and-dynamic-features) |
-| 7. The rest of `java.base` | Started with what Spring Boot needs: channels, mapped files, `jar:` URLs, security providers, resource bundles |
-| 8. Spring Boot | The first program passes its check on Linux. PetClinic is not tried yet |
+| 7. The rest of `java.base` | Started with what Spring Boot needs: channels, mapped files, `jar:` URLs, security providers, resource bundles; `java.xml` has a verified DOM/SAX/XPath/Transformer/StAX and W3C XML Schema validation baseline (`scripts/check-xml.sh`) |
+| 8. Spring Boot | The fixture web program passes on Linux. PetClinic Kotlin 4.2.0 now runs natively on macOS arm64: with JDK 21, `--missing-classes=runtime` and `--reflection=app`, Spacebound compiles and links it with 0 diagnostics (37,799 classes loaded, 210,905 reachable methods) and serves `/` and `/owners/find` with HTTP 200 and the PetClinic title; `scripts/check-petclinic-kotlin.sh` is the gate, evidence in `docs/audit/beta/evidence/24-petclinic-native-2026-12-27/` (earlier `SpringFactoriesLoader` blocker in `22-roadmap-followup-2026-12-26/`, initial 87-diagnostic rejection in `18-petclinic-2026-12-26/`) |
 
 ## The words
 
@@ -32,6 +34,7 @@ still open, and the table says how far each part is.
 | `MISSING` | A default build loads the class, but this method has no code, does not compile, or only stops the program |
 | `BLOCKED` | No default build loads its class |
 | `UNSUPPORTED_BY_DESIGN` | Of no use in a program compiled ahead of time |
+| `WITHHELD` | Deliberately left out of the catalog: a withheld package, or a nested class of a runtime-replaced class |
 | `PARTIAL` | Of a class: its methods have more than one of these |
 
 `VERIFIED` says that a method ran and that the program was right. It does not
@@ -92,16 +95,55 @@ The full tables, for programs too:
 `scripts/java-base-inventory.sh` renews them. `scripts/java-base-inventory.py
 probe.json coverage... --methods MISSING` lists single methods.
 
-### How it is measured
+### Regenerated inventory (2026-12-26, top blocker buckets, full 18-suite run)
 
-`spacebound jdk-inventory --probe` runs the verifier and the code generator on
-every method. `spacebound build --coverage` makes a program that adds the name
-of each method it enters, compiled or in the runtime, to the file that
-`SPACEBOUND_COVERAGE` names. Without the option the generated code is the same
-as before. The run behind these numbers used the suites jvm, spring, phase4,
-phase5, phase6, phase9, classes, enums, fwprobe, gc, https, reflection, streams
-and v9, all passing. phase7 and phase8 compile libraries and are not in it, so
-the count of verified methods is a lower bound.
+A fresh local run on macOS arm64 with OpenJDK 21.0.11-amzn regenerated
+`docs/java-base-*.tsv` with all 18 suites: `jvm`, `core`, `javabase`, `xml`,
+`serialization`, `spring`, `reflection`, `phase9`, `classes`, `streams`, `gc`,
+`v9`, `fwprobe`, `phase6`, `enums`, `https`, `phase4` and `phase5` (with JDK
+27), plus the JDK inventory probe. The `javabase` suite now covers 9 programs,
+including the new `RuntimeApis` fixture (box constructors/constables,
+`Character.getName`/`codePointOf`, class-loader state, `ModuleLayer.empty`,
+reflection parameter types and `Runtime.gc`) alongside Class metadata, host
+locale adapter, Thread carrier, Optional/reflection, method handles,
+`ApiGaps`, `VirtualThreadPaths`, `ModuleAccess` and `ConstantPoolProbe`; XML
+Schema validation/custom providers and serialization variants are included in
+the coverage.
+
+| Status | Methods (18 suites) |
+|---|---|
+| `VERIFIED` | 13,645 |
+| `IMPLEMENTED_UNVERIFIED` | 33,553 |
+| `MISSING` | 3 |
+| `BLOCKED` | 0 |
+| `WITHHELD` | 3,006 |
+| `UNSUPPORTED_BY_DESIGN` | 12,770 |
+| Abstract | 3,942 |
+
+Built from compiled 44,304 (11,918 verified), runtime 2,412 (1,510 verified),
+and substituted 482 (217 verified). Compared with the previous 18-suite run
+(evidence `22-roadmap-followup-2026-12-26`), `MISSING` fell from 346 to 3 and
+`BLOCKED` from 65 to 0; the top blocker rows shrank from 44 to 2:
+
+| Blocker | Previous | Now |
+|---|---:|---:|
+| Stops the program when called | 112 | 1 |
+| Not in our version of the class | 73 | 2 |
+| Class not in the catalog | 65 | 0 |
+| The runtime owns the class and lacks the method | 62 | 0 |
+| Native method without an implementation | 59 | 0 |
+
+The three remaining methods are `Formatter.getDecimalFormatSymbols` (held back
+by the expected runtime-hook test) and the two `MethodHandle` version gaps
+(`MethodHandle$1.apply(LambdaForm)` and the preview
+`MethodHandles.memorySegmentViewVarHandle(ValueLayout)` descriptor).
+`WITHHELD` is 3,006 and `UNSUPPORTED_BY_DESIGN` is 12,770; non-API members of
+runtime-replaced classes are accounted as `UNSUPPORTED_BY_DESIGN`. Evidence and
+suite logs are in
+[`docs/audit/beta/evidence/23-java-base-blocker-buckets-2026-12-26/`](audit/beta/evidence/23-java-base-blocker-buckets-2026-12-26/);
+the previous 18-suite baseline is kept in
+`22-roadmap-followup-2026-12-26/` and the old Module/ConstantPool baseline in
+`21-java-base-blockers-2026-12-26/`.
 
 ## Baseline
 
@@ -292,7 +334,29 @@ ahead-of-time compiler without an interpreter. `defineClass` throws an
 ## Next, in this order
 
 1. Phases 3 to 5: verify core `java.lang`, collections and concurrency class by
-   class from the inventory. Most of it is compiled and not yet verified.
-2. What still stops a program when it is called: object streams, the XML
-   parsers of `java.xml`, and the details of other threads.
-3. PetClinic, with its database and templates.
+   class from the inventory. `scripts/check-core.sh` now gates representative
+   core programs for all three phases (`LangCore`, `CollectionsCore`,
+   `ConcurrencyCore`); most of the inventory is still compiled but not yet
+   verified.
+2. Remaining limits in the inventory and runtime: the three JDK 21 probe
+   gaps above, the details of other threads, runtime class definition, and the
+   remaining object-stream surface (custom hooks, `Externalizable`, JVM wire
+   compatibility). The JDK's DOM, SAX, XPath, Transformer and StAX baseline
+   plus W3C XML Schema validation and custom `SchemaFactory` providers are
+   verified by `scripts/check-xml.sh`, and basic
+   `ObjectInputStream`/`ObjectOutputStream` round-trips (including reset,
+   `readLine`, protocol 2 and basic `ObjectStreamClass` descriptors) are
+   verified by `scripts/check-serialization.sh`; DTD/XInclude, catalogs and
+   localized messages remain open.
+3. PetClinic, with its database and templates, now passes its native gate:
+   `scripts/check-petclinic-kotlin.sh` builds the Kotlin jar with JDK 21
+   `--missing-classes=runtime --reflection=app` with 0 diagnostics (37,799
+   classes loaded, 210,905 reachable methods) and verifies `/` and
+   `/owners/find` return HTTP 200 with the PetClinic title; see
+   `docs/audit/beta/evidence/24-petclinic-native-2026-12-27/`. The build keeps
+   Spring metadata resource classes narrowly by reachable factory/auto-config
+   conditions, restores `BOOT-INF/classes` resources, and retains only the
+   needed controller, actuator, Thymeleaf and Hibernate entry points. Hibernate
+   runs with its no-proxy `BytecodeProvider` (runtime class definition is not
+   supported); the earlier `SpringFactoriesLoader` blocker and broad-rooting
+   experiments remain recorded in `22-roadmap-followup-2026-12-26/`.

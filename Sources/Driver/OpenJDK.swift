@@ -121,8 +121,11 @@ let onDemandJDKModules: [(module: String, packages: [String])] = [
     ("java.security.jgss", ["org/ietf/jgss/", "sun/security/jgss/", "sun/security/krb5/", "javax/security/auth/kerberos/"]),
     ("java.instrument", ["java/lang/instrument/"]),
     ("java.naming", ["javax/naming/", "com/sun/naming/", "com/sun/jndi/"]),
+    ("java.scripting", ["javax/script/"]),
+    ("java.compiler", ["javax/lang/model/"]),
+    ("jdk.management", ["com/sun/management/"]),
     ("java.management", ["java/lang/management/", "javax/management/", "sun/management/", "com/sun/jmx/"]),
-    ("java.xml", ["javax/xml/", "org/w3c/dom/", "org/xml/sax/", "com/sun/org/apache/", "com/sun/java_cup/", "jdk/xml/internal/"]),
+    ("java.xml", ["javax/xml/", "org/w3c/dom/", "org/xml/sax/", "com/sun/org/apache/", "com/sun/java_cup/", "com/sun/xml/internal/", "jdk/xml/internal/"]),
     ("java.sql", ["java/sql/", "javax/sql/"]),
     ("java.transaction.xa", ["javax/transaction/xa/"]),
     ("jdk.unsupported", ["sun/misc/Unsafe", "sun/misc/Signal"]),
@@ -169,6 +172,8 @@ private let admittedAnyway: Set<String> = [
     "java/lang/Thread$Builder$OfVirtual",
     "java/lang/Thread$State",
     "java/lang/Thread$UncaughtExceptionHandler",
+    "java/lang/Character$Subset",
+    "java/lang/Character$UnicodeBlock",
     "java/lang/invoke/SerializedLambda",
     "java/lang/invoke/TypeDescriptor",
     "java/lang/invoke/TypeDescriptor$OfField",
@@ -182,6 +187,8 @@ private let admittedAnyway: Set<String> = [
     "jdk/internal/loader/ClassLoaderValue",
     "jdk/internal/loader/Resource",
     "jdk/internal/reflect/Reflection",
+    "jdk/internal/reflect/ConstantPool",
+    "jdk/internal/reflect/ConstantPool$Tag",
     "jdk/internal/vm/ThreadContainer",
     "jdk/internal/vm/ThreadContainers",
     "sun/util/logging/PlatformLogger$Bridge",
@@ -204,9 +211,6 @@ private let admittedWithNested: Set<String> = [
 let runtimeJDKClasses: Set<String> = [
     "java/io/IOException",
     "java/io/InterruptedIOException",
-    "java/io/ObjectInputStream",
-    "java/io/ObjectOutputStream",
-    "java/io/ObjectStreamClass",
     "java/io/UnsupportedEncodingException",
     "java/lang/ArithmeticException",
     "java/lang/ArrayIndexOutOfBoundsException",
@@ -255,7 +259,6 @@ let runtimeJDKClasses: Set<String> = [
     "java/lang/reflect/Parameter",
     "java/lang/reflect/Proxy",
     "java/lang/reflect/RecordComponent",
-    "java/net/JarURLConnection",
     "java/net/SocketTimeoutException",
     "java/util/NoSuchElementException",
     "java/util/Optional",
@@ -263,18 +266,11 @@ let runtimeJDKClasses: Set<String> = [
     "java/util/regex/Matcher",
     "java/util/regex/Pattern",
     "jdk/internal/misc/CDS",
-    "sun/reflect/annotation/AnnotationSupport",
-    "sun/reflect/annotation/AnnotationType",
-    "sun/reflect/annotation/TypeAnnotationParser",
 ]
 
 /// Privileged actions of those classes that stay unloaded, so they abort if
 /// reached. Their callers never get to run them.
-let leftOutJDKActions: Set<String> = [
-    "java/net/InetAddress$HostsFileResolver",
-    "java/nio/file/spi/FileSystemProvider$1",
-    "jdk/internal/ref/Cleaner$1",
-]
+let leftOutJDKActions: Set<String> = []
 
 /// Why a default build does not load a class of `java.base`, or nil if it does.
 func withheldReason(for name: String) -> String? {
@@ -283,6 +279,42 @@ func withheldReason(for name: String) -> String? {
     if admittedAnyway.contains(name) || admittedWithNested.contains(outer) { return nil }
     if runtimeJDKClasses.contains(outer) { return "the runtime has it in C" }
     return withheldJDKPackages.first { name.hasPrefix($0.prefix) }?.reason
+}
+
+/// Packages of optional JDK modules that a default build does not carry.
+/// Under `--missing-classes=runtime`, a reference to one of their classes
+/// compiles to the `NoClassDefFoundError` the JVM would throw if the module
+/// were absent; PetClinic's optional JAXB/H2 code paths need none of them.
+let optionalPlatformPrefixes = [
+    "java/awt/", "sun/awt/", "javax/imageio/", "javax/swing/", "javax/tools/",
+    "javax/lang/model/", "javax/script/", "jdk/net/", "javax/security/sasl/",
+    "jdk/internal/module/",
+]
+
+func isOptionalPlatformClass(_ name: String) -> Bool {
+    isPlatformClassName(name) && optionalPlatformPrefixes.contains { name.hasPrefix($0) }
+}
+
+/// Why a package is deliberately withheld from a default build, or nil for a
+/// runtime-owned class (which has its own catalog) and for admitted classes.
+func withheldPolicyReason(for name: String) -> String? {
+    let outer = String(name.prefix { $0 != "$" })
+    if leftOutJDKActions.contains(name) || admittedAnyway.contains(name)
+        || admittedWithNested.contains(outer) || runtimeJDKClasses.contains(outer)
+    {
+        return nil
+    }
+    return withheldJDKPackages.first { name.hasPrefix($0.prefix) }?.reason
+}
+
+/// A nested class of a class whose body the runtime replaces wholesale.
+/// None of its JDK internals load in a default build.
+func isNestedOfRuntimeClass(_ name: String) -> Bool {
+    let outer = String(name.prefix { $0 != "$" })
+    guard outer != name, !admittedAnyway.contains(name), !admittedWithNested.contains(outer) else {
+        return false
+    }
+    return runtimeJDKClasses.contains(outer)
 }
 
 /// The modules in which a default build looks for a class that reachable code
@@ -331,6 +363,31 @@ final class OnDemandJDKCatalog: @unchecked Sendable {
         }
     }
 
+    /// Whether a class of a JDK module is available to load. Used to tell
+    /// optional JDK modules (whose classes the JVM has but the image may not
+    /// carry) from classes of the supported modules.
+    func canProvide(binary name: String) -> Bool {
+        let outer = String(name.prefix { $0 != "$" })
+        if runtimeJDKClasses.contains(outer) { return true }
+        let modules = onDemandModules(of: name)
+        guard !modules.isEmpty else { return false }
+        return (try? lock.withLock { () -> Bool in
+            let replacement = replacements.appendingPathComponent(name + ".class")
+            if FileManager.default.fileExists(atPath: replacement.path) { return true }
+            for module in modules {
+                let index: JmodClassIndex
+                if let known = indexes[module] {
+                    index = known
+                } else {
+                    index = try JmodClassIndex(javaHome: javaHome, module: module)
+                    indexes[module] = index
+                }
+                if index.contains(name) { return true }
+            }
+            return false
+        }) ?? false
+    }
+
     /// A class of `java.base` that the runtime provides instead, for the list
     /// of its members.
     func declaration(of name: String) throws -> ClassFile? {
@@ -358,6 +415,31 @@ final class OnDemandJDKCatalog: @unchecked Sendable {
                 }
             }
             return contents
+        }
+    }
+
+    /// Non-class files of on-demand JDK modules that compiled JDK code reads
+    /// through the class loader, for the image's resource table. The XML
+    /// stack loads message and entity tables from its module; include the
+    /// module's non-class files when any of its classes are in the program.
+    func classResources(for classes: [String: ClassFile]) throws -> [Resource] {
+        let xmlPrefixes = [
+            "javax/xml/", "com/sun/org/apache/", "com/sun/xml/internal/", "com/sun/java_cup/",
+            "org/w3c/dom/", "org/xml/sax/", "jdk/xml/internal/",
+        ]
+        guard classes.keys.contains(where: { name in xmlPrefixes.contains { name.hasPrefix($0) } }) else {
+            return []
+        }
+        return try lock.withLock {
+            let index = try indexes["java.xml"] ?? JmodClassIndex(javaHome: javaHome, module: "java.xml")
+            indexes["java.xml"] = index
+            var out: [Resource] = []
+            for path in index.filePaths.sorted() where path.hasPrefix("classes/") {
+                let name = String(path.dropFirst("classes/".count))
+                guard let bytes = try index.readFile(path) else { continue }
+                out.append(Resource(root: "java.xml", name: name, data: Data(bytes)))
+            }
+            return out
         }
     }
 }
@@ -718,6 +800,8 @@ func computeProgramReachability(
     externalOwnerSites: Bool = true,
     needsAllFormats: Bool = false,
     keepsNamedConstructors: Bool = false,
+    namedTextClasses: Set<String>? = nil,
+    sameArchive: ((String, String) -> Bool)? = nil,
     expressions: ExpressionNames = ExpressionNames(),
     hints: [ReachabilityHint] = [],
     findServiceProviders: () -> [String: [String]] = { [:] },
@@ -733,7 +817,8 @@ func computeProgramReachability(
         return computeReachability(
             entries: entries, classes: &classes, includeObjectToString: includeObjectToString,
             skipBody: skipBody, loadClass: loadClass, externalOwnerSites: externalOwnerSites,
-            keepsNamedConstructors: keepsNamedConstructors, expressions: expressions, hints: hints,
+            keepsNamedConstructors: keepsNamedConstructors, namedTextClasses: namedTextClasses,
+            sameArchive: sameArchive, expressions: expressions, hints: hints,
             stopsAt: endsProgram(caller:owner:member:), hasRuntimeBody: hasRuntimeBody,
             findServiceProviders: findServiceProviders, findClasses: findClasses)
     }
@@ -744,7 +829,8 @@ func computeProgramReachability(
             entries: entries, classes: &classes, includeObjectToString: includeToString,
             skipBody: skipBody, deadInvokes: dead, loadClass: loadClass,
             externalOwnerSites: externalOwnerSites,
-            keepsNamedConstructors: keepsNamedConstructors, expressions: expressions, hints: hints,
+            keepsNamedConstructors: keepsNamedConstructors, namedTextClasses: namedTextClasses,
+            sameArchive: sameArchive, expressions: expressions, hints: hints,
             stopsAt: endsProgram(caller:owner:member:), hasRuntimeBody: hasRuntimeBody,
             findServiceProviders: findServiceProviders, findClasses: findClasses)
         if !includeToString && closureNeedsObjectToString(reachability.methods, classes: classes) {
@@ -766,7 +852,8 @@ func computeProgramReachability(
     return computeReachability(
         entries: entries, classes: &classes, includeObjectToString: true,
         skipBody: skipBody, loadClass: loadClass, externalOwnerSites: externalOwnerSites,
-            keepsNamedConstructors: keepsNamedConstructors, expressions: expressions, hints: hints,
+            keepsNamedConstructors: keepsNamedConstructors, namedTextClasses: namedTextClasses,
+            sameArchive: sameArchive, expressions: expressions, hints: hints,
             stopsAt: endsProgram(caller:owner:member:), hasRuntimeBody: hasRuntimeBody,
             findServiceProviders: findServiceProviders, findClasses: findClasses)
 }

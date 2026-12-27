@@ -152,9 +152,18 @@ extension MethodEmitter {
             pushPtr(handle, depth: &depth)
             emitPendingCheck(at: offset)
         case "byteArrayViewVarHandle":
-            let kind = try byteViewKind(offset: offset)
-            for _ in 0..<2 { _ = try popSlot(depth: &depth) }
-            emitNewVarHandle(kind: kind, byteOffset: 0, depth: &depth)
+            if let kind = try? byteViewKind(offset: offset) {
+                for _ in 0..<2 { _ = try popSlot(depth: &depth) }
+                emitNewVarHandle(kind: kind, byteOffset: 0, depth: &depth)
+            } else {
+                let order = try popRefSlot(depth: &depth)
+                let view = try popRefSlot(depth: &depth)
+                declares.insert("declare ptr @spacebound_var_handle_of_byte_view(ptr, ptr)")
+                let handle = fresh("%vhb")
+                emit("  \(handle) = call ptr @spacebound_var_handle_of_byte_view(ptr \(view), ptr \(order))")
+                pushPtr(handle, depth: &depth)
+                emitPendingCheck(at: offset)
+            }
         case _ where varHandleBehaviors.contains(name):
             break
         case _ where varHandleFences.contains(name):

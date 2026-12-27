@@ -5,4 +5,19 @@ public class CarrierThreadLocal<T> extends ThreadLocal<T> {
     public boolean isPresent() {
         return ThreadLocalMethods.isPresent(this);
     }
+
+    @Override
+    public T get() {
+        return super.get();
+    }
+
+    @Override
+    public void set(T value) {
+        super.set(value);
+    }
+
+    @Override
+    public void remove() {
+        super.remove();
+    }
 }

@@ -4,7 +4,7 @@ public func isPlatformClassName(_ name: String) -> Bool {
     if name.hasPrefix("javax/") { return platformExtensions.contains { name.dropFirst("javax/".count).hasPrefix($0) } }
     let prefixes = [
         "java/", "jdk/", "sun/", "com/sun/", "netscape/javascript/",
-        "org/ietf/jgss/", "org/w3c/dom/", "org/xml/sax/", "org/jcp/xml/dsig/",
+        "org/ietf/jgss/", "org/w3c/dom/", "org/xml/sax/", "org/jcp/xml/dsig/", "apple/",
     ]
     return prefixes.contains { name.hasPrefix($0) }
 }

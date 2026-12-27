@@ -20,6 +20,7 @@ extension MethodEmitter {
             emit("  \(receiver) = load i64, ptr \(slot(depth - parsed.parameters.count))")
             _ = try emitNullCheck(receiver, offset: insn.offset, message: invokeNullMessage(at: insn.offset))
         }
+        emitCoverage(kind: "runtime", owner: owner, name: name, descriptor: descriptor)
         try emitDirectCall(
             insn: insn, definingClass: definer, name: name, descriptor: added.descriptor, parsed: parsed,
             isStatic: true, depth: &depth)
@@ -151,7 +152,7 @@ extension ModuleGen {
 }
 
 /// The types in a method descriptor as Java writes them, the result last.
-private func javaTypes(in descriptor: String) -> [String] {
+func javaTypes(in descriptor: String) -> [String] {
     let basic: [Character: String] = [
         "B": "byte", "C": "char", "D": "double", "F": "float", "I": "int", "J": "long", "S": "short", "V": "void",
         "Z": "boolean",

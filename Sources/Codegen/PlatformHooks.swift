@@ -34,7 +34,21 @@ func runtimeFunction(owner: String, name: String, descriptor: String, isStatic: 
     case ("java/lang/Object", "clone", "()Ljava/lang/Object;", false): return "spacebound_object_clone"
     case ("org/springframework/objenesis/SpringObjenesis", "newInstance", "(Ljava/lang/Class;Z)Ljava/lang/Object;", false):
         return "spacebound_instance_without_constructor"
+    case ("java/io/ObjectInputStream", "allocateInstance", "(Ljava/lang/Class;)Ljava/lang/Object;", true):
+        return "spacebound_serialization_allocate"
     case ("jdk/internal/util/ArraysSupport", "mismatch", "([B[BI)I", true): return "spacebound_bytes_mismatch"
+    case ("jdk/internal/reflect/DirectMethodHandleAccessor$NativeAccessor", "invoke0",
+        "(Ljava/lang/reflect/Method;Ljava/lang/Object;[Ljava/lang/Object;)Ljava/lang/Object;", true):
+        return "spacebound_reflect_method_invoke"
+    case ("jdk/internal/reflect/DirectConstructorHandleAccessor$NativeAccessor", "newInstance0",
+        "(Ljava/lang/reflect/Constructor;[Ljava/lang/Object;)Ljava/lang/Object;", true):
+        return "spacebound_reflect_ctor_newInstance"
+    case ("jdk/internal/reflect/NativeMethodAccessorImpl", "invoke0",
+        "(Ljava/lang/reflect/Method;Ljava/lang/Object;[Ljava/lang/Object;)Ljava/lang/Object;", true):
+        return "spacebound_reflect_method_invoke"
+    case ("jdk/internal/reflect/NativeConstructorAccessorImpl", "newInstance0",
+        "(Ljava/lang/reflect/Constructor;[Ljava/lang/Object;)Ljava/lang/Object;", true):
+        return "spacebound_reflect_ctor_newInstance"
     // UTF-8 unless a property says otherwise, since JDK 18.
     case ("jdk/internal/util/StaticProperty", "fileEncoding", "()Ljava/lang/String;", true):
         return "spacebound_file_encoding"
@@ -54,8 +68,101 @@ func runtimeFunction(owner: String, name: String, descriptor: String, isStatic: 
         return "spacebound_float_valueof_string"
     case ("java/lang/Double", "valueOf", "(Ljava/lang/String;)Ljava/lang/Double;", true):
         return "spacebound_double_valueof_string"
+    // A native image has no class file or constant pool at run time.
+    case ("jdk/internal/reflect/ConstantPool", "getSize0", _, false),
+        ("jdk/internal/reflect/ConstantPool", "getClassRefIndexAt0", _, false),
+        ("jdk/internal/reflect/ConstantPool", "getNameAndTypeRefIndexAt0", _, false),
+        ("jdk/internal/reflect/ConstantPool", "getIntAt0", _, false),
+        ("jdk/internal/reflect/ConstantPool", "getFloatAt0", _, false),
+        ("jdk/internal/reflect/ConstantPool", "getTagAt0", _, false):
+        return "spacebound_constant_pool_unsupported_int"
+    case ("jdk/internal/reflect/ConstantPool", "getLongAt0", _, false),
+        ("jdk/internal/reflect/ConstantPool", "getDoubleAt0", _, false):
+        return "spacebound_constant_pool_unsupported_long"
+    case ("jdk/internal/reflect/ConstantPool", "getClassAt0", _, false),
+        ("jdk/internal/reflect/ConstantPool", "getClassAtIfLoaded0", _, false),
+        ("jdk/internal/reflect/ConstantPool", "getMethodAt0", _, false),
+        ("jdk/internal/reflect/ConstantPool", "getMethodAtIfLoaded0", _, false),
+        ("jdk/internal/reflect/ConstantPool", "getFieldAt0", _, false),
+        ("jdk/internal/reflect/ConstantPool", "getFieldAtIfLoaded0", _, false),
+        ("jdk/internal/reflect/ConstantPool", "getMemberRefInfoAt0", _, false),
+        ("jdk/internal/reflect/ConstantPool", "getNameAndTypeRefInfoAt0", _, false),
+        ("jdk/internal/reflect/ConstantPool", "getStringAt0", _, false),
+        ("jdk/internal/reflect/ConstantPool", "getUTF8At0", _, false):
+        return "spacebound_constant_pool_unsupported_ptr"
     case ("jdk/internal/misc/VM", "isSystemDomainLoader", "(Ljava/lang/ClassLoader;)Z", true):
         return "spacebound_is_system_loader"
+    case ("java/lang/ClassLoader", "loadLibrary", _, true):
+        return "spacebound_classloader_load_library"
+    case ("java/lang/ClassLoader", "findNative", _, true):
+        return "spacebound_classloader_find_native"
+
+    case ("apple/security/KeychainStore", "_getEncodedKeyData", _, false):
+        return "spacebound_keychain_encoded_key"
+    case ("apple/security/KeychainStore", "_addItemToKeychain", _, false):
+        return "spacebound_keychain_add_item"
+    case ("apple/security/KeychainStore", "_removeItemFromKeychain", _, false):
+        return "spacebound_keychain_remove_item"
+    case ("apple/security/KeychainStore", "_releaseKeychainItemRef", _, false):
+        return "spacebound_keychain_release_item"
+    case ("apple/security/KeychainStore", "_scanKeychain", _, false):
+        return "spacebound_keychain_scan"
+    case ("java/lang/ProcessEnvironment", "environ", _, true):
+        return "spacebound_process_environ"
+    case ("java/lang/ProcessHandleImpl", "getProcessPids0", _, true):
+        return "spacebound_process_get_pids"
+    case ("java/lang/ProcessHandleImpl", "waitForProcessExit0", _, true):
+        return "spacebound_process_wait_exit"
+    case ("java/lang/ProcessHandleImpl$Info", "info0", _, false):
+        return "spacebound_process_info"
+    case ("java/lang/ProcessImpl", "init", _, true):
+        return "spacebound_process_init"
+    case ("java/lang/ProcessImpl", "forkAndExec", _, false):
+        return "spacebound_process_fork_exec"
+    case ("java/lang/Shutdown", "beforeHalt", _, true):
+        return "spacebound_shutdown_before_halt"
+    case ("java/lang/Shutdown", "halt0", _, true):
+        return "spacebound_shutdown_halt"
+    case ("java/lang/SecurityManager", "getClassContext", _, false):
+        return "spacebound_security_class_context"
+    case ("java/lang/Throwable", "fillInStackTrace", "(I)Ljava/lang/Throwable;", false):
+        return "spacebound_throwable_fill_depth"
+    case ("jdk/internal/misc/PreviewFeatures", "isPreviewEnabled", _, true):
+        return "spacebound_preview_feature"
+    case ("jdk/internal/misc/VM", "getuid", _, true): return "spacebound_vm_uid"
+    case ("jdk/internal/misc/VM", "geteuid", _, true): return "spacebound_vm_euid"
+    case ("jdk/internal/misc/VM", "getgid", _, true): return "spacebound_vm_gid"
+    case ("jdk/internal/misc/VM", "getegid", _, true): return "spacebound_vm_egid"
+    case ("jdk/internal/misc/VM", "latestUserDefinedLoader0", _, true):
+        return "spacebound_vm_latest_loader"
+    case ("jdk/internal/misc/VM", "getRuntimeArguments", _, true):
+        return "spacebound_vm_arguments"
+    case ("jdk/internal/misc/ScopedMemoryAccess", "closeScope0", _, false):
+        return "spacebound_scoped_close_scope"
+    case ("java/lang/StackTraceElement", "initStackTraceElements", _, true):
+        return "spacebound_stack_trace_init_elements"
+    case ("java/lang/StackTraceElement", "initStackTraceElement", _, true):
+        return "spacebound_stack_trace_init_element"
+    case ("java/lang/StackStreamFactory", "checkStackWalkModes", _, true):
+        return "spacebound_stack_check_modes"
+    case ("java/lang/StackStreamFactory$AbstractStackWalker", "callStackWalk", _, false):
+        return "spacebound_stack_call_walk"
+    case ("java/lang/StackStreamFactory$AbstractStackWalker", "fetchStackFrames", _, false):
+        return "spacebound_stack_fetch_frames"
+    case ("java/lang/StackStreamFactory$AbstractStackWalker", "setContinuation", _, false):
+        return "spacebound_stack_set_continuation"
+    case ("sun/net/spi/DefaultProxySelector", "getSystemProxies", _, false):
+        return "spacebound_proxy_system"
+    case ("java/util/ServiceLoader", "loadProvider", _, false):
+        return "spacebound_layer_iterator_providers"
+    case ("java/util/ServiceLoader$LayerLookupIterator", "providers", _, false):
+        return "spacebound_layer_iterator_providers"
+    case ("java/lang/ref/Reference", "getAndClearReferencePendingList", _, true):
+        return "spacebound_reference_get_and_clear"
+    case ("java/lang/ref/Reference", "hasReferencePendingList", _, true):
+        return "spacebound_reference_has_pending"
+    case ("java/lang/ref/Reference", "waitForReferencePendingList", _, true):
+        return "spacebound_reference_wait_pending"
     case ("sun/net/www/ParseUtil", "decode", "(Ljava/lang/String;)Ljava/lang/String;", true):
         return "spacebound_url_decode"
     // See `emitURLHandler`.
@@ -80,6 +187,11 @@ func runtimeFunction(owner: String, name: String, descriptor: String, isStatic: 
     case ("java/util/Formatter", "getGroupingSeparator", "(Ljava/util/Locale;)C", true):
         return "spacebound_locale_grouping_separator"
     default:
+        if owner == "sun/util/locale/provider/HostLocaleProviderAdapterImpl",
+            let function = hostLocaleFunction(name: name, descriptor: descriptor)
+        {
+            return function
+        }
         if let function = textFunction(owner: owner, name: name, descriptor: descriptor, isStatic: isStatic) {
             return function
         }
@@ -145,10 +257,13 @@ func fixedAnswer(owner: String, name: String) -> Int? {
     case ("java/io/FileDescriptor", "getAppend"): return 0
     // Its methods are hooks; see `ignoresReceiver`.
     case ("jdk/internal/access/SharedSecrets", "getJavaIOFileDescriptorAccess"),
-        ("jdk/internal/access/SharedSecrets", "getJavaUtilCollectionAccess"): return 0
+        ("jdk/internal/access/SharedSecrets", "getJavaUtilCollectionAccess"),
+        ("jdk/internal/access/SharedSecrets", "getJavaIOPrintStreamAccess"),
+        ("jdk/internal/access/SharedSecrets", "getJavaIOPrintWriterAccess"): return 0
     case ("jdk/internal/util/random/RandomSupport", "secureRandomSeedRequested"): return 0
     // The property that fixes the date in a stored `Properties` file.
     case ("jdk/internal/util/StaticProperty", "javaPropertiesDate"): return 0
+    case ("java/lang/ref/Finalizer", "isFinalizationEnabled"): return 0
     // Only tells the scheduler of virtual threads.
     case ("jdk/internal/misc/Blocker", "begin"): return 0
     // No providers of further charsets.
@@ -167,27 +282,18 @@ func fixedAnswer(owner: String, name: String) -> Int? {
 /// the rest of the class can run, and abort if reached.
 func isUnimplementedCall(caller: String, owner: String, name: String, descriptor: String) -> Bool {
     switch (owner, name) {
-    case ("java/net/URL", "checkSpecifyHandler"): return true
     case ("java/util/Tripwire", "trip"): return true
     // What another thread does and waits for.
     case ("sun/management/ThreadImpl", "getThreadInfo1"), ("sun/management/ThreadImpl", "dumpThreads0"): return true
-    // For memory that keeps its contents without power, which is never enabled.
-    case ("jdk/internal/misc/Unsafe", "writeback0"), ("jdk/internal/misc/Unsafe", "writebackPreSync0"),
-        ("jdk/internal/misc/Unsafe", "writebackPostSync0"): return true
-    case (_, "getAnnotatedParameterTypes") where owner.hasPrefix("java/lang/reflect/"): return true
     // Every proxy has the same class.
     case ("java/lang/reflect/Proxy", "getProxyClass"): return true
     case _ where isUnimplementedTimeCall(owner: owner, name: name): return true
-    case _ where isModuleProviderCall(owner: owner, name: name): return true
+    case _ where isModuleProviderCall(caller: caller, owner: owner, name: name): return true
     case _ where isWorkerWithPermissions(owner: owner, name: name): return true
-    case ("java/lang/invoke/MethodHandles$Lookup", "defineClass"): return true
     case _ where isNameOnlyClass(owner) && !isReplacedMethod(owner: owner, name: name):
         return !isIgnoredObject(caller: caller, name: owner)
             && loaderFunction(owner: owner, name: name, descriptor: descriptor) == nil
     case (classLoader, _): return isUnimplementedLoaderCall(caller: caller, owner: owner, name: name)
-    // Annotations of type variables and their bounds.
-    case ("sun/reflect/annotation/TypeAnnotationParser", _), ("sun/reflect/annotation/AnnotationSupport", _),
-        ("sun/reflect/annotation/AnnotationType", _): return true
     case _ where isUnimplementedFileSystemCall(owner: owner, name: name): return true
     case _ where isUnimplementedNetworkCall(owner: owner, name: name): return true
     case (formatterOwner, _), (formatSpecifierOwner, _):

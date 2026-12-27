@@ -1,0 +1,24 @@
+methods with code or native: 62977, abstract: 3942
+VERIFIED                  13645
+IMPLEMENTED_UNVERIFIED    33553
+MISSING                       3
+BLOCKED                       0
+WITHHELD                   3006
+UNSUPPORTED_BY_DESIGN     12770
+classes: IMPLEMENTED_UNVERIFIED 3435, PARTIAL 1472, UNSUPPORTED_BY_DESIGN 1223, ABSTRACT 561, VERIFIED 484, WITHHELD 342
+built from: compiled 44304 (11918 verified), runtime 2412 (1510 verified), substituted 482 (217 verified)
+  by design   5668 writes class files, and there is no JVM to load them
+  by design   3035 the JVM's own machinery behind invokedynamic and handles; the compiler does this work
+  by design   1951 a preview feature in Java 21
+  by design   1302 the runtime replaces the class and its internals
+  by design    586 reads the JDK's runtime image, which a native program does not have
+  by design    191 starts or serves a JVM
+  by design     37 an incubator feature in Java 21
+  withheld    1058 the runtime calls methods for reflection
+  withheld     834 the runtime knows the modules of the JDK by name
+  withheld     406 the runtime replaces the class and its internals
+  withheld     272 the compiler does the work of method handles and variable handles
+  withheld     255 a native program loads no classes
+  withheld     181 stacks and threads are the runtime's
+  holds back      2 not in our version of the class
+  holds back      1 stops the program when called

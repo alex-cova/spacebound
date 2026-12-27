@@ -48,6 +48,27 @@ public class SecureRandom extends Random {
         throw new NoSuchAlgorithmException(algorithm + " SecureRandom not available");
     }
 
+    public static SecureRandom getInstance(String algorithm, SecureRandomParameters params)
+            throws NoSuchAlgorithmException {
+        Objects.requireNonNull(algorithm, "null algorithm name");
+        if (params == null) throw new IllegalArgumentException("params cannot be null");
+        return getInstance(algorithm);
+    }
+
+    public static SecureRandom getInstance(String algorithm, SecureRandomParameters params, String provider)
+            throws NoSuchAlgorithmException, NoSuchProviderException {
+        Objects.requireNonNull(algorithm, "null algorithm name");
+        if (params == null) throw new IllegalArgumentException("params cannot be null");
+        return getInstance(algorithm, provider);
+    }
+
+    public static SecureRandom getInstance(String algorithm, SecureRandomParameters params, Provider provider)
+            throws NoSuchAlgorithmException {
+        Objects.requireNonNull(algorithm, "null algorithm name");
+        if (params == null) throw new IllegalArgumentException("params cannot be null");
+        return getInstance(algorithm, provider);
+    }
+
     public static SecureRandom getInstance(String algorithm, String provider)
             throws NoSuchAlgorithmException, NoSuchProviderException {
         if (provider == null || provider.isEmpty()) {

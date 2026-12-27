@@ -10,6 +10,10 @@ fixtures/v9probe/build/
 fixtures/gc/build/
 fixtures/enums/build/
 fixtures/classes/build/
+fixtures/core/build/
+fixtures/javabase/build/
+fixtures/xml/build/
+fixtures/serialization/build/
 fixtures/phase9/build/
 fixtures/streams/build/
 

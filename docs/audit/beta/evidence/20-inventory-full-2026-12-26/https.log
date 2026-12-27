@@ -1,0 +1,21 @@
+Note: runtime/java/java/lang/invoke/MethodHandles.java uses or overrides a deprecated API.
+Note: Recompile with -Xlint:deprecation for details.
+Note: runtime/java/java/security/AccessControllerMethods.java uses or overrides a deprecated API that is marked for removal.
+Note: Recompile with -Xlint:removal for details.
+runtime/classes matches its sources
+ok runtime-classes
+Another instance of SwiftPM (PID: 62992) is already running using '/Users/alex/Developer/spacebound/.build', waiting until that process has finished execution...warning: 'zipfoundation': /Users/alex/Developer/spacebound/.build/checkouts/ZIPFoundation/Package@swift-5.9.swift:23:61: warning: 'v4' is deprecated: watchOS 9.0 is the oldest supported version [#DeprecatedDeclaration]
+21 |     name: "ZIPFoundation",
+22 |     platforms: [
+23 |         .macOS(.v10_13), .iOS(.v12), .tvOS(.v12), .watchOS(.v4), .visionOS(.v1)
+   |                                                             `- warning: 'v4' is deprecated: watchOS 9.0 is the oldest supported version [#DeprecatedDeclaration]
+24 |     ],
+25 |     products: [
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+Building for debugging...
+[Computing dependencies]
+[1 / 3] spacebound_spacebound
+Build complete! (0.45 sec)
+ok HttpsRequests
+ok HttpsRequests-gc-stress

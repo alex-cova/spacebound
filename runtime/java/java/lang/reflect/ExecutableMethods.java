@@ -1,10 +1,29 @@
 package java.lang.reflect;
 
 import java.lang.ClassMethods;
+import java.lang.annotation.Annotation;
+import java.lang.reflect.AccessFlag;
+import java.util.Set;
 import java.util.StringJoiner;
 
 /** Methods of <code>Executable</code> that the runtime does not have. See the README of these sources. */
 final class ExecutableMethods {
+    static Parameter[] getParameters0(Executable executable) {
+        return executable.getParameters();
+    }
+
+    static Set<AccessFlag> accessFlags(Executable executable) {
+        return AccessFlag.maskToAccessFlags(executable.getModifiers(), AccessFlag.Location.METHOD);
+    }
+
+    static AnnotatedType getAnnotatedReceiverType(Executable executable) {
+        return null;
+    }
+
+    static <T extends Annotation> T[] getAnnotationsByType(Executable executable, Class<T> type) {
+        return ReflectionAnnotations.byType(executable.getAnnotations(), type);
+    }
+
     static String toGenericString(Executable executable) {
         StringBuilder text = new StringBuilder();
         boolean isMethod = executable instanceof Method;

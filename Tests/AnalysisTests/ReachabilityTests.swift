@@ -319,4 +319,138 @@ struct ReachabilityTests {
         #expect(result.methods.contains(
             MethodRef(className: "Base", name: "more", descriptor: "()V")))
     }
+
+    @Test("Only application text names classes outside Class.forName")
+    func textNamedClasses() {
+        func program(by textClass: String, named: Set<String>) -> ReachabilityResult {
+            let asm = Asm()
+            let text = asm.string("pkg.Target")
+            let main = asm.build(
+                thisClass: textClass,
+                methods: [Asm.AsmMethod(
+                    access: 0x0009, name: "main", desc: "()V", maxStack: 1, maxLocals: 1,
+                    code: [0x12, UInt8(text), 0x57, 0xB1], handlers: [])])
+            let target = Asm().build(
+                thisClass: "pkg/Target",
+                methods: [Asm.AsmMethod(
+                    access: 0x0001, name: "<init>", desc: "()V", maxStack: 1, maxLocals: 1,
+                    code: [0xB1], handlers: [])])
+            var classes = [textClass: main, "pkg/Target": target]
+            let result = computeReachability(
+                entries: [MethodRef(className: textClass, name: "main", descriptor: "()V")],
+                classes: &classes, keepsNamedConstructors: true, namedTextClasses: named)
+            return result
+        }
+        #expect(program(by: "Main", named: ["Main"]).namedClasses.contains("pkg/Target"))
+        #expect(!program(by: "Library", named: ["Main"]).namedClasses.contains("pkg/Target"))
+    }
+
+    @Test("Thymeleaf expression objects keep their public methods")
+    func thymeleafExpressionObjects() {
+        let temporalsClass = "org/thymeleaf/expression/Temporals"
+        let asm = Asm()
+        let temporals = asm.klass(temporalsClass)
+        let main = asm.build(
+            thisClass: "Main",
+            methods: [Asm.AsmMethod(
+                access: 0x0009, name: "main", desc: "()V", maxStack: 1, maxLocals: 1,
+                code: [0x12, UInt8(temporals), 0x57, 0xB1], handlers: [])])
+        let temporalsClassFile = Asm().build(
+            thisClass: temporalsClass,
+            methods: [
+                Asm.AsmMethod(
+                    access: 0x0001, name: "format", desc: "(Ljava/time/temporal/Temporal;Ljava/lang/String;)Ljava/lang/String;",
+                    maxStack: 1, maxLocals: 4, code: [0x01, 0xB0], handlers: []),
+                method("helper", "()V"),
+            ])
+        let result = reach(["Main": main, temporalsClass: temporalsClassFile])
+        #expect(result.methods.contains(MethodRef(
+            className: temporalsClass, name: "format",
+            descriptor: "(Ljava/time/temporal/Temporal;Ljava/lang/String;)Ljava/lang/String;")))
+        #expect(result.methods.contains(MethodRef(
+            className: temporalsClass, name: "helper", descriptor: "()V")))
+        #expect(result.namedClasses.contains(temporalsClass))
+    }
+
+    @Test("Jackson keeps public accessors of actuator and health response types")
+    func jacksonAccessors() {
+        let linkClass = "org/springframework/boot/actuate/endpoint/web/Link"
+        let statusClass = "org/springframework/boot/health/contributor/Status"
+        let asm = Asm()
+        let link = asm.klass(linkClass)
+        let status = asm.klass(statusClass)
+        let main = asm.build(
+            thisClass: "Main",
+            methods: [Asm.AsmMethod(
+                access: 0x0009, name: "main", desc: "()V", maxStack: 1, maxLocals: 1,
+                code: [0x12, UInt8(link), 0x57, 0x12, UInt8(status), 0x57, 0xB1], handlers: [])])
+        let linkClassFile = Asm().build(
+            thisClass: linkClass,
+            methods: [
+                Asm.AsmMethod(
+                    access: 0x0001, name: "getHref", desc: "()Ljava/lang/String;",
+                    maxStack: 1, maxLocals: 1, code: [0x01, 0xB0], handlers: []),
+                method("hidden", "()V", access: 0x0002),
+            ])
+        let statusClassFile = Asm().build(
+            thisClass: statusClass,
+            methods: [Asm.AsmMethod(
+                access: 0x0001, name: "getDescription", desc: "()Ljava/lang/String;",
+                maxStack: 1, maxLocals: 1, code: [0x01, 0xB0], handlers: [])])
+        let result = reach([
+            "Main": main, linkClass: linkClassFile, statusClass: statusClassFile,
+        ])
+        #expect(result.methods.contains(MethodRef(
+            className: linkClass, name: "getHref", descriptor: "()Ljava/lang/String;")))
+        #expect(result.methods.contains(MethodRef(
+            className: statusClass, name: "getDescription", descriptor: "()Ljava/lang/String;")))
+        #expect(!result.methods.contains(MethodRef(
+            className: linkClass, name: "hidden", descriptor: "()V")))
+    }
+
+    @Test("Spring Data repository implementations keep called interface methods")
+    func springDataRepositoryMethods() {
+        let implClass = "org/springframework/data/jpa/repository/support/SimpleJpaRepository"
+        let repoClass = "org/springframework/data/repository/Repository"
+        let appRepo = "shop/VetRepository"
+        let asm = Asm()
+        let call = asm.interfaceMethodref(owner: appRepo, name: "findAll", desc: "()Ljava/util/List;")
+        let impl = asm.klass(implClass)
+        let main = asm.build(
+            thisClass: "Main",
+            methods: [Asm.AsmMethod(
+                access: 0x0009, name: "main", desc: "()V", maxStack: 2, maxLocals: 1,
+                code: [
+                    0x01,
+                    0xB9, UInt8(call >> 8), UInt8(call & 0xFF), 0x01, 0x00,
+                    0x57,
+                    0x12, UInt8(impl), 0x57,
+                    0xB1,
+                ], handlers: [])])
+        let repository = Asm().build(
+            thisClass: repoClass, superClass: nil, access: 0x0601, methods: [])
+        let vetRepository = Asm().build(
+            thisClass: appRepo, superClass: nil, interfaces: [repoClass], access: 0x0601,
+            methods: [Asm.AsmMethod(
+                access: 0x0401, name: "findAll", desc: "()Ljava/util/List;",
+                maxStack: 0, maxLocals: 1, code: [], handlers: [])])
+        let implClassFile = Asm().build(
+            thisClass: implClass, interfaces: [appRepo],
+            methods: [
+                Asm.AsmMethod(
+                    access: 0x0001, name: "findAll", desc: "()Ljava/util/List;",
+                    maxStack: 1, maxLocals: 1, code: [0x01, 0xB0], handlers: []),
+                method("deleteAll", "()V"),
+            ])
+        var classes = [
+            "Main": main, repoClass: repository, appRepo: vetRepository, implClass: implClassFile,
+        ]
+        let result = computeReachability(
+            entries: [MethodRef(className: "Main", name: "main", descriptor: "()V")],
+            classes: &classes, keepsNamedConstructors: true)
+        #expect(result.methods.contains(MethodRef(
+            className: implClass, name: "findAll", descriptor: "()Ljava/util/List;")))
+        #expect(!result.methods.contains(MethodRef(
+            className: implClass, name: "deleteAll", descriptor: "()V")))
+    }
 }

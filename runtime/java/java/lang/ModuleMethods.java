@@ -2,19 +2,132 @@ package java.lang;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.lang.annotation.Annotation;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.IdentityHashMap;
+import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
 /** Methods of <code>Module</code> that the runtime does not have. See the README of these sources. */
 final class ModuleMethods {
+    private static final class Uses {
+        static final Map<Module, Set<Class<?>>> BY_MODULE =
+                Collections.synchronizedMap(new IdentityHashMap<>());
+    }
+
+    private static native Module callerModule();
+
+    private static native void addReads0(Module module, Module other);
+
+    private static native void addExports0(Module module, String pkg, Module other);
+
+    private static native void addOpens0(Module module, String pkg, Module other);
+
+    private static native void addExportsToAll0(Module module, String pkg);
+
+    private static native void addExportsToAllUnnamed0(Module module, String pkg);
+
+    private static native boolean hasPackage(Module module, String pkg);
+
+    private static native String[] packageNames(Module module);
+
     /** The build finds the providers of a service that a class names, wherever it is. */
     static boolean canUse(Module module, Class<?> service) {
         Objects.requireNonNull(service);
-        return true;
+        if (!module.isNamed()) {
+            return true;
+        }
+        Set<Class<?>> found = Uses.BY_MODULE.get(module);
+        return found != null && found.contains(service);
     }
 
     static Module addUses(Module module, Class<?> service) {
         Objects.requireNonNull(service);
+        if (module.isNamed()) {
+            checkNativeCaller(module);
+            Set<Class<?>> found = Uses.BY_MODULE.get(module);
+            if (found == null) {
+                found = Collections.synchronizedSet(Collections.newSetFromMap(new IdentityHashMap<>()));
+                Uses.BY_MODULE.put(module, found);
+            }
+            found.add(service);
+        }
         return module;
+    }
+
+    private static void checkNativeCaller(Module module) {
+        Module caller = callerModule();
+        if (caller != module) {
+            throw new IllegalCallerException(caller + " != " + module);
+        }
+    }
+
+    static Module addReads(Module module, Module other) {
+        Objects.requireNonNull(other);
+        if (module.isNamed()) {
+            checkNativeCaller(module);
+            addReads0(module, other);
+        }
+        return module;
+    }
+
+    static Module addExports(Module module, String pkg, Module other) {
+        if (pkg == null) {
+            throw new IllegalArgumentException("package is null");
+        }
+        Objects.requireNonNull(other);
+        if (module.isNamed()) {
+            checkNativeCaller(module);
+            if (!hasPackage(module, pkg)) {
+                throw new IllegalArgumentException("package " + pkg + " not in contents");
+            }
+            addExports0(module, pkg, other);
+        }
+        return module;
+    }
+
+    static Module addOpens(Module module, String pkg, Module other) {
+        if (pkg == null) {
+            throw new IllegalArgumentException("package is null");
+        }
+        Objects.requireNonNull(other);
+        if (module.isNamed()) {
+            checkNativeCaller(module);
+            if (!hasPackage(module, pkg)) {
+                throw new IllegalArgumentException("package " + pkg + " not in contents");
+            }
+            addOpens0(module, pkg, other);
+        }
+        return module;
+    }
+
+    static boolean isNativeAccessEnabled(Module module) {
+        return module.isNamed() && "java.base".equals(module.getName());
+    }
+
+    @SuppressWarnings("unchecked")
+    static <T extends Annotation> T getAnnotation(Module module, Class<T> type) {
+        Objects.requireNonNull(type);
+        return null;
+    }
+
+    static Annotation[] getAnnotations(Module module) {
+        return new Annotation[0];
+    }
+
+    static Annotation[] getDeclaredAnnotations(Module module) {
+        return new Annotation[0];
+    }
+
+    static Set<String> getPackages(Module module) {
+        String[] names = packageNames(module);
+        Set<String> packages = new HashSet<>();
+        for (String name : names) {
+            packages.add(name);
+        }
+        return Collections.unmodifiableSet(packages);
     }
 
     static ModuleLayer getLayer(Module module) {

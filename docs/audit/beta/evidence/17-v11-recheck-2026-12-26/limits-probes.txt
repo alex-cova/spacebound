@@ -1,0 +1,60 @@
+=== ObjectRoundTrip source ===
+import java.io.*;
+import java.util.*;
+public class ObjectRoundTrip {
+    public static void main(String[] a) throws Exception {
+        HashMap<String,Integer> m = new HashMap<>();
+        m.put("one", 1); m.put("two", 2);
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        try (ObjectOutputStream out = new ObjectOutputStream(bytes)) { out.writeObject(m); }
+        System.out.println(bytes.size());
+        try (ObjectInputStream in = new ObjectInputStream(new ByteArrayInputStream(bytes.toByteArray()))) {
+            System.out.println(in.readObject());
+        }
+    }
+}
+=== ObjectRoundTrip JVM ===
+181
+{one=1, two=2}
+exit=0
+=== ObjectRoundTrip Spacebound build ===
+build=0
+=== ObjectRoundTrip Spacebound run ===
+79
+{one=1, two=2}
+exit=0
+=== NOTE: map output matches; byte count differs because the format is Spacebound-specific (documented divergence in beta-subset-v11.md).
+=== XmlParse source ===
+import java.io.*;
+import javax.xml.parsers.*;
+import javax.xml.transform.*;
+import javax.xml.transform.dom.*;
+import javax.xml.transform.stream.*;
+import org.w3c.dom.*;
+import org.xml.sax.*;
+public class XmlParse {
+    public static void main(String[] a) throws Exception {
+        DocumentBuilderFactory f = DocumentBuilderFactory.newInstance();
+        f.setNamespaceAware(true);
+        DocumentBuilder b = f.newDocumentBuilder();
+        Document d = b.parse(new InputSource(new StringReader("<r><x k='1'>hi</x><x k='2'>yo</x></r>")));
+        NodeList l = d.getElementsByTagName("x");
+        System.out.println(l.getLength() + " " + l.item(0).getTextContent() + " " + ((Element)l.item(1)).getAttribute("k"));
+        TransformerFactory tf = TransformerFactory.newInstance();
+        StringWriter w = new StringWriter();
+        tf.newTransformer().transform(new DOMSource(d), new StreamResult(w));
+        System.out.println(w.toString().trim());
+        SAXParserFactory sf = SAXParserFactory.newInstance();
+        sf.newSAXParser().parse(new InputSource(new StringReader("<r/>")), new org.xml.sax.helpers.DefaultHandler());
+    }
+}
+=== XmlParse JVM ===
+2 hi 2
+<?xml version="1.0" encoding="UTF-8" standalone="no"?><r><x k="1">hi</x><x k="2">yo</x></r>
+exit=0
+=== XmlParse Spacebound build ===
+build=0
+=== XmlParse Spacebound run ===
+2 hi 2
+<?xml version="1.0" encoding="UTF-8" standalone="no"?><r><x k="1">hi</x><x k="2">yo</x></r>
+exit=0

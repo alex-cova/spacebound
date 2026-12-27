@@ -226,6 +226,22 @@ public final class SSLSocketImpl extends BaseSSLSocketImpl {
         super.setSoTimeout(timeout);
     }
 
+    public String getPeerHost() {
+        return peerHost;
+    }
+
+    public int getPeerPort() {
+        return getPort();
+    }
+
+    public boolean useDelegatedTask() {
+        return false;
+    }
+
+    public void shutdown() throws IOException {
+        close();
+    }
+
     // The handshake
 
     @Override

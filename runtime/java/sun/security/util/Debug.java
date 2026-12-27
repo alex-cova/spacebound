@@ -4,6 +4,8 @@ import java.io.PrintStream;
 
 /** The JDK's class writes what security code does, if a property asks for it. This one never does. */
 public class Debug {
+    public static void Help() {}
+
     public static Debug getInstance(String option) {
         return null;
     }

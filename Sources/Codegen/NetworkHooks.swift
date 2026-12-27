@@ -14,23 +14,7 @@ private let nativeThread = "sun/nio/ch/NativeThread"
 /// `fileSystemArgument`.
 func networkFunction(owner: String, name: String) -> String? {
     switch owner {
-    case net:
-        return [
-            "isIPv6Available0": "spacebound_net_ipv6", "socket0": "spacebound_net_socket",
-            "bind0": "spacebound_net_bind", "listen": "spacebound_net_listen", "connect0": "spacebound_net_connect",
-            "accept": "spacebound_net_accept", "shutdown": "spacebound_net_shutdown",
-            "localPort": "spacebound_net_local_port", "localInetAddress": "spacebound_net_local_address",
-            "remotePort": "spacebound_net_remote_port", "remoteInetAddress": "spacebound_net_remote_address",
-            "getIntOption0": "spacebound_net_get_option", "setIntOption0": "spacebound_net_set_option",
-            "poll": "spacebound_net_poll", "pollConnect": "spacebound_net_poll_connect",
-            "available": "spacebound_net_available", "sendOOB": "spacebound_net_send_urgent",
-            "shouldSetBothIPv4AndIPv6Options0": "spacebound_net_sets_both_options",
-            "canUseIPv6OptionsWithIPv4LocalAddress0": "spacebound_net_mixes_options",
-            "joinOrDrop4": "spacebound_net_group", "joinOrDrop6": "spacebound_net_group6",
-            "blockOrUnblock4": "spacebound_net_block", "blockOrUnblock6": "spacebound_net_block6",
-            "getInterface4": "spacebound_net_get_interface", "setInterface4": "spacebound_net_set_interface",
-            "getInterface6": "spacebound_net_get_interface6", "setInterface6": "spacebound_net_set_interface6",
-        ][name]
+    case net: return networkSocketFunction(name: name)
     case "sun/nio/ch/SocketDispatcher":
         return [
             "read0": "spacebound_net_read", "write0": "spacebound_net_write",
@@ -43,6 +27,7 @@ func networkFunction(owner: String, name: String) -> String? {
             "configureBlocking": "spacebound_net_configure_blocking", "makePipe": "spacebound_channels_pipe",
             "write1": "spacebound_channels_write_byte", "drain": "spacebound_channels_drain",
             "drain1": "spacebound_channels_drain_byte", "fdLimit": "spacebound_channels_limit",
+            "randomBytes": "spacebound_channel_random_bytes",
         ][name]
     case "sun/nio/ch/FileDispatcherImpl": return name == "closeIntFD" ? "spacebound_channel_close" : nil
     case "sun/nio/ch/EventFD":
@@ -113,6 +98,9 @@ func networkFunction(owner: String, name: String) -> String? {
     case "sun/net/util/SocketExceptions": return name == "of" ? "spacebound_net_same_exception" : nil
     // `InetAddressImpl` is the interface that both implement.
     case "java/net/Inet4AddressImpl", "java/net/Inet6AddressImpl", "java/net/InetAddressImpl":
+        if name == "isReachable0" {
+            return owner.contains("6") ? "spacebound_inet6_reachable" : "spacebound_inet4_reachable"
+        }
         return [
             "getLocalHostName": "spacebound_net_host_name", "getHostByAddr": "spacebound_net_host_of",
             "lookupAllHostAddr": owner.contains("6") ? "spacebound_net_lookup" : "spacebound_net_lookup_ipv4",
@@ -127,6 +115,16 @@ func networkFunction(owner: String, name: String) -> String? {
             "sessionId": "spacebound_tls_session_id", "certificate": "spacebound_tls_certificate",
             "failure": "spacebound_tls_failure", "failureText": "spacebound_tls_failure_text",
         ][name]
+    case "sun/nio/ch/PollSelectorImpl": return name == "poll" ? "spacebound_net_poll_selector" : nil
+    case "sun/net/dns/ResolverConfigurationImpl":
+        return name == "fallbackDomain0" ? "spacebound_net_fallback_domain" : nil
+    case "sun/net/sdp/SdpSupport":
+        return name == "create0" ? "spacebound_sdp_create"
+            : name == "convert0" ? "spacebound_sdp_convert" : nil
+    case "sun/nio/fs/MacOSXNativeDispatcher":
+        return name == "normalizepath" ? "spacebound_nio_normalize_path" : nil
+    case "sun/nio/fs/UTIFileTypeDetector":
+        return name == "probe0" ? "spacebound_nio_probe_type" : nil
     case logger: return name == "isLoggable" ? "spacebound_net_is_logged" : nil
     case "java/net/NetworkInterface":
         return [
@@ -135,6 +133,40 @@ func networkFunction(owner: String, name: String) -> String? {
             "isP2P0": "spacebound_net_if_point_to_point", "getMTU0": "spacebound_net_if_mtu",
             "getMacAddr0": "spacebound_net_if_hardware",
         ][name]
+    default: return nil
+    }
+}
+
+private func networkSocketFunction(name: String) -> String? {
+    switch name {
+    case "isIPv6Available0": return "spacebound_net_ipv6"
+    case "socket0": return "spacebound_net_socket"
+    case "bind0": return "spacebound_net_bind"
+    case "listen": return "spacebound_net_listen"
+    case "connect0": return "spacebound_net_connect"
+    case "accept": return "spacebound_net_accept"
+    case "shutdown": return "spacebound_net_shutdown"
+    case "localPort": return "spacebound_net_local_port"
+    case "localInetAddress": return "spacebound_net_local_address"
+    case "remotePort": return "spacebound_net_remote_port"
+    case "remoteInetAddress": return "spacebound_net_remote_address"
+    case "getIntOption0": return "spacebound_net_get_option"
+    case "setIntOption0": return "spacebound_net_set_option"
+    case "poll": return "spacebound_net_poll"
+    case "pollConnect": return "spacebound_net_poll_connect"
+    case "available": return "spacebound_net_available"
+    case "sendOOB": return "spacebound_net_send_urgent"
+    case "shouldSetBothIPv4AndIPv6Options0": return "spacebound_net_sets_both_options"
+    case "canUseIPv6OptionsWithIPv4LocalAddress0": return "spacebound_net_mixes_options"
+    case "joinOrDrop4": return "spacebound_net_group"
+    case "joinOrDrop6": return "spacebound_net_group6"
+    case "blockOrUnblock4": return "spacebound_net_block"
+    case "blockOrUnblock6": return "spacebound_net_block6"
+    case "getInterface4": return "spacebound_net_get_interface"
+    case "setInterface4": return "spacebound_net_set_interface"
+    case "getInterface6": return "spacebound_net_get_interface6"
+    case "setInterface6": return "spacebound_net_set_interface6"
+    case "discardOOB": return "spacebound_net_discard_oob"
     default: return nil
     }
 }
@@ -210,6 +242,8 @@ func networkAnswer(owner: String, name: String) -> Int? {
     case ("sun/net/www/protocol/http/NegotiateAuthentication", "isSupported"): return 0
     // The proxies in the settings of the desktop, which are off by default.
     case ("sun/net/spi/DefaultProxySelector", "init"): return 0
+    case ("sun/net/PortConfig", "getLower0"): return 49152
+    case ("sun/net/PortConfig", "getUpper0"): return 65535
     default: return nil
     }
 }
@@ -217,10 +251,8 @@ func networkAnswer(owner: String, name: String) -> Int? {
 /// Parts of the network classes that abort if reached.
 func isUnimplementedNetworkCall(owner: String, name: String) -> Bool {
     switch owner {
-    case "java/net/Inet4AddressImpl", "java/net/Inet6AddressImpl": return name == "isReachable0"
-    // The network classes find no logger, and do not log.
-    case logger: return !["isLoggable", "toPlatformLevel", "<clinit>"].contains(name)
-    case "sun/net/spi/DefaultProxySelector": return name == "getSystemProxies"
+    // PlatformLogger compiles against the JDK's System.Logger backend.
+    case logger: return false
     default: return false
     }
 }
@@ -252,8 +284,6 @@ func isUnimplementedNetworkClass(caller: String, name: String) -> Bool {
         "sun/net/www/http/HttpCaptureOutputStream", "java/net/URLPermission",
         // Waits for virtual threads.
         "sun/nio/ch/Poller",
-        // Reads the file that a property names instead of asking for hosts.
-        "java/net/InetAddress$HostsFileResolver",
     ].contains(name)
 }
 

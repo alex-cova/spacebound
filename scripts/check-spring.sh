@@ -88,6 +88,13 @@ cp -R "$FIX/services/lib-files/." "$FIX/build/services/lib"
 cp -R "$FIX/services/app-files/." "$FIX/build/services/app"
 jar --create --file "$FIX/build/services/lib.jar" -C "$FIX/build/services/lib" .
 CHECKS+=("Services shop.Services $FIX/build/services/app:$FIX/build/services/lib.jar")
+# Classes named by META-INF/spring.factories, not by bytecode.
+mkdir -p "$FIX/build/factories"
+javac --release 17 -d "$FIX/build/factories/lib" "$FIX/factories/lib/org/springframework/core/io/support/SpringFactoriesLoader.java"
+javac --release 17 -cp "$FIX/build/factories/lib" -d "$FIX/build/factories/app" "$FIX"/factories/app/shop/*.java
+cp -R "$FIX/factories/lib-files/." "$FIX/build/factories/lib"
+jar --create --file "$FIX/build/factories/lib.jar" -C "$FIX/build/factories/lib" .
+CHECKS+=("Factories shop.Factories $FIX/build/factories/app:$FIX/build/factories/lib.jar --reflection=app --missing-classes=runtime")
 # A framework in a jar that makes the program's objects by reflection.
 mkdir -p "$FIX/build/framework"
 javac --release 17 -d "$FIX/build/framework/lib" "$FIX"/framework/lib/wire/*.java

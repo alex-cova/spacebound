@@ -738,6 +738,8 @@ int spacebound_character_charvalue(void *obj);
 void *spacebound_float_valueof(int ieee_bits);
 int spacebound_float_floatvalue(void *obj);
 void *spacebound_double_valueof(long long ieee_bits);
+void spacebound_box_init_text(void *box, void *text, int kind);
+void spacebound_box_init_float_double(void *box, long long double_bits);
 long long spacebound_double_doublevalue(void *obj);
 int spacebound_wrapper_getstatic_int(const char *owner, const char *field);
 long long spacebound_wrapper_getstatic_long(const char *owner, const char *field);

@@ -1,0 +1,153 @@
+warning: 'zipfoundation': /Users/alex/Developer/spacebound/.build/checkouts/ZIPFoundation/Package@swift-5.9.swift:23:61: warning: 'v4' is deprecated: watchOS 9.0 is the oldest supported version [#DeprecatedDeclaration]
+21 |     name: "ZIPFoundation",
+22 |     platforms: [
+23 |         .macOS(.v10_13), .iOS(.v12), .tvOS(.v12), .watchOS(.v4), .visionOS(.v1)
+   |                                                             `- warning: 'v4' is deprecated: watchOS 9.0 is the oldest supported version [#DeprecatedDeclaration]
+24 |     ],
+25 |     products: [
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+Building for production...
+[Computing dependencies]
+[12 / 46] spacebound_spacebound
+[12 / 47]
+[19 / 53] Library
+[24 / 54] ArgumentParserToolInfo
+[27 / 56] ArgumentParser
+[29 / 57] Cache
+[31 / 53] ZIPFoundation
+[34 / 56] ClassFile
+[36 / 56] ArgumentParser
+[38 / 52] ClassFile
+[42 / 55] SpaceboundTestSupport
+[45 / 57] SpaceboundTestSupport
+/Users/alex/Developer/spacebound/Sources/Analysis/Dataflow.swift:724:13: warning: initialization of immutable value 'isStatic' was never used; consider replacing with assignment to '_' or removing it [#NoUsage]
+722 |         let fieldType = try fieldDescriptorType(
+723 |             descriptor, context: context, offset: offset)
+724 |         let isStatic = insn.opcode == .getstatic || insn.opcode == .putstatic
+    |             `- warning: initialization of immutable value 'isStatic' was never used; consider replacing with assignment to '_' or removing it [#NoUsage]
+725 |         switch insn.opcode {
+726 |         case .getstatic:
+
+[#NoUsage]: <https://docs.swift.org/compiler/documentation/diagnostics/no-usage>
+[46 / 56] Analysis
+[50 / 59] Codegen
+/Users/alex/Developer/spacebound/Sources/Codegen/Codegen.swift:3270:27: warning: case is already handled by previous patterns; consider removing it
+ 3268 |         case .goto_, .gotoW:
+ 3269 |             emit("  br label %L\(branchTarget(insn))")
+ 3270 |         case .jsr, .jsrW, .ret:
+      |                           `- warning: case is already handled by previous patterns; consider removing it
+ 3271 |             throw fail("subroutines (\(insn.opcode.mnemonic)) are not supported")
+ 3272 |         case .tableswitch, .lookupswitch:
+
+/Users/alex/Developer/spacebound/Sources/Codegen/Codegen.swift:12827:10: warning: literal value is already handled by previous pattern; consider removing it
+12802 |     case "java/lang/Class":
+12803 |         return "@spacebound_Class_class"
+12804 |     case "java/lang/Void":
+      |          `- note: first occurrence of identical literal pattern is here
+12805 |         return "@spacebound_Void_class"
+12806 |     case "java/lang/reflect/Method":
+      :
+12825 |     case "java/lang/Comparable":
+12826 |         return "@spacebound_Comparable_class"
+12827 |     case "java/lang/Void":
+      |          `- warning: literal value is already handled by previous pattern; consider removing it
+12828 |         return "@spacebound_Void_class"
+12829 |     case "java/util/List":
+[52 / 60] Codegen
+[56 / 63] Driver
+[58 / 64] Driver
+/Users/alex/Developer/spacebound/Sources/Driver/Build.swift:1508:30: warning: 'init(url:accessMode:preferredEncoding:)' is deprecated: Please use the throwing initializer. [#DeprecatedDeclaration]
+1506 | 
+1507 | private func readManifestEntry(jar: String, key: String) -> String? {
+1508 |     guard let archive = try? Archive(url: URL(fileURLWithPath: jar), accessMode: .read) else { return nil }
+     |                              `- warning: 'init(url:accessMode:preferredEncoding:)' is deprecated: Please use the throwing initializer. [#DeprecatedDeclaration]
+1509 |     return (try? ClassSource.manifest(of: archive))?[key]?.replacingOccurrences(of: ".", with: "/")
+1510 | }
+
+/Users/alex/Developer/spacebound/Sources/Driver/Build.swift:1508:25: warning: no calls to throwing functions occur within 'try' expression [#UnnecessaryEffectMarker]
+1506 | 
+1507 | private func readManifestEntry(jar: String, key: String) -> String? {
+1508 |     guard let archive = try? Archive(url: URL(fileURLWithPath: jar), accessMode: .read) else { return nil }
+     |                         `- warning: no calls to throwing functions occur within 'try' expression [#UnnecessaryEffectMarker]
+1509 |     return (try? ClassSource.manifest(of: archive))?[key]?.replacingOccurrences(of: ".", with: "/")
+1510 | }
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[#UnnecessaryEffectMarker]: <https://docs.swift.org/compiler/documentation/diagnostics/unnecessary-effect-marker>
+[64 / 65] spacebound-product
+[65 / 65] spacebound-product
+Build complete! (113.86 sec)
+ok jvm
+ok core
+ok javabase
+ok xml
+ok serialization
+ok spring
+ok reflection
+ok phase9
+ok classes
+ok streams
+ok gc
+ok v9
+ok fwprobe
+ok phase6
+ok enums
+ok https
+ok phase4
+ok phase5
+spacebound: probing 60318 concrete methods (7517 classes)
+spacebound: probed 2000/60318
+spacebound: probed 4000/60318
+spacebound: probed 6000/60318
+spacebound: probed 8000/60318
+spacebound: probed 10000/60318
+spacebound: probed 12000/60318
+spacebound: probed 14000/60318
+spacebound: probed 16000/60318
+spacebound: probed 18000/60318
+spacebound: probed 20000/60318
+spacebound: probed 22000/60318
+spacebound: probed 24000/60318
+spacebound: probed 26000/60318
+spacebound: probed 28000/60318
+spacebound: probed 30000/60318
+spacebound: probed 32000/60318
+spacebound: probed 34000/60318
+spacebound: probed 36000/60318
+spacebound: probed 38000/60318
+spacebound: probed 40000/60318
+spacebound: probed 42000/60318
+spacebound: probed 44000/60318
+spacebound: probed 46000/60318
+spacebound: probed 48000/60318
+spacebound: probed 50000/60318
+spacebound: probed 52000/60318
+spacebound: probed 54000/60318
+spacebound: probed 56000/60318
+spacebound: probed 58000/60318
+spacebound: probed 60000/60318
+methods with code or native: 62977, abstract: 3942
+VERIFIED                  13645
+IMPLEMENTED_UNVERIFIED    33553
+MISSING                       3
+BLOCKED                       0
+WITHHELD                   3006
+UNSUPPORTED_BY_DESIGN     12770
+classes: IMPLEMENTED_UNVERIFIED 3435, PARTIAL 1472, UNSUPPORTED_BY_DESIGN 1223, ABSTRACT 561, VERIFIED 484, WITHHELD 342
+built from: compiled 44304 (11918 verified), runtime 2412 (1510 verified), substituted 482 (217 verified)
+  by design   5668 writes class files, and there is no JVM to load them
+  by design   3035 the JVM's own machinery behind invokedynamic and handles; the compiler does this work
+  by design   1951 a preview feature in Java 21
+  by design   1302 the runtime replaces the class and its internals
+  by design    586 reads the JDK's runtime image, which a native program does not have
+  by design    191 starts or serves a JVM
+  by design     37 an incubator feature in Java 21
+  withheld    1058 the runtime calls methods for reflection
+  withheld     834 the runtime knows the modules of the JDK by name
+  withheld     406 the runtime replaces the class and its internals
+  withheld     272 the compiler does the work of method handles and variable handles
+  withheld     255 a native program loads no classes
+  withheld     181 stacks and threads are the runtime's
+  holds back      2 not in our version of the class
+  holds back      1 stops the program when called

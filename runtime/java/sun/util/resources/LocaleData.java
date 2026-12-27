@@ -1,10 +1,64 @@
 package sun.util.resources;
 
+import java.util.ListResourceBundle;
 import java.util.Locale;
 import java.util.ResourceBundle;
+import sun.util.locale.provider.LocaleProviderAdapter;
 
 /** The data of locales. A JDK has it in classes that it finds by name. */
 public class LocaleData {
+    private static final ResourceBundle EMPTY = new EmptyBundle();
+
+    public LocaleData() {}
+
+    public LocaleData(LocaleProviderAdapter.Type type) {}
+
+    private static final class EmptyBundle extends ListResourceBundle {
+        @Override
+        protected Object[][] getContents() {
+            return new Object[0][0];
+        }
+    }
+
+    private static final class EmptyTimeZoneNames extends TimeZoneNamesBundle {
+        @Override
+        protected Object[][] getContents() {
+            return new Object[0][0];
+        }
+    }
+
+    public ResourceBundle getCalendarData(Locale locale) {
+        return LocaleTexts.dates(locale);
+    }
+
+    public OpenListResourceBundle getCurrencyNames(Locale locale) {
+        return new CurrencyNames();
+    }
+
+    public OpenListResourceBundle getLocaleNames(Locale locale) {
+        return new LocaleNames();
+    }
+
+    public TimeZoneNamesBundle getTimeZoneNames(Locale locale) {
+        return new EmptyTimeZoneNames();
+    }
+
+    public ResourceBundle getBreakIteratorInfo(Locale locale) {
+        return EMPTY;
+    }
+
+    public ResourceBundle getBreakIteratorResources(Locale locale) {
+        return EMPTY;
+    }
+
+    public ResourceBundle getNumberFormatData(Locale locale) {
+        return EMPTY;
+    }
+
+    public static ResourceBundle getBundle(String baseName, Locale locale) {
+        return ResourceBundle.getBundle(baseName, locale);
+    }
+
     public ResourceBundle getDateFormatData(Locale locale) {
         return LocaleTexts.dates(locale);
     }

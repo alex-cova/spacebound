@@ -1,0 +1,16 @@
+ok inject (exit 0)
+ok proxy (exit 0)
+ok anno (exit 0)
+ok annoclass (exit 0)
+ok annomissing (exit 0)
+ok classquery (exit 0)
+ok tpvars (exit 0)
+ok methodtp (exit 0)
+ok canonical (exit 0)
+ok annoenum (exit 0)
+ok builtiniface (exit 0)
+ok domain (exit 0)
+scripts/check-fwprobe.sh: line 69: 16476 Abort trap: 6           "$NATIVE_OUT/$name" > "$NATIVE_OUT/$name.sb.out" 2>&1
+ok proxyclass (loud trap)
+ok missingmember (TNP)
+FWPROBE PASSED

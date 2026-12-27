@@ -1,0 +1,42 @@
+Another instance of SwiftPM (PID: 11108) is already running using '/Users/alex/Developer/spacebound/.build', waiting until that process has finished execution...Building for debugging...
+[Computing dependencies]
+[3 / 31]
+Build complete! (0.56 sec)
+ok Numbers
+ok Arrays1
+ok Flow
+ok ArrayClasses
+ok Thrown
+ok Dispatch
+ok Identity
+ok Startup
+ok one.Leaf
+ok Raw
+ok Random1
+ok Random2
+ok Random3
+ok coverage
+ok ArrayKind (rejected)
+ok ArrayStoreKind (rejected)
+ok FallsOff (rejected)
+ok HalfLong (rejected)
+ok IntAsObject (rejected)
+ok LengthOfString (rejected)
+ok LocalTooFar (rejected)
+ok LongAsInt (rejected)
+ok MixedJoin (rejected)
+ok NeverInit (rejected)
+ok NoSuchField (rejected)
+ok NoSuchMethod (rejected)
+ok NotStatic (rejected)
+ok ObjectAsInt (rejected)
+ok Overflow (rejected)
+ok SplitsLong (rejected)
+ok SwapsLong (rejected)
+ok Underflow (rejected)
+ok UnevenJoin (rejected)
+ok UnsetLocal (rejected)
+ok WrongArgument (rejected)
+ok WrongField (rejected)
+ok WrongReturn (rejected)
+JVM PASSED

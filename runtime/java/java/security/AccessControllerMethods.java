@@ -52,4 +52,8 @@ final class AccessControllerMethods {
             throws PrivilegedActionException {
         return doPrivileged(action);
     }
+
+    static ProtectionDomain getProtectionDomain(Class<?> type) {
+        return type.getProtectionDomain();
+    }
 }

@@ -36,6 +36,8 @@ struct InventoryTests {
         #expect(inventoryAdmission("java/util/stream/Stream", hasRuntimeMethods: false) == .onDemand)
         #expect(inventoryAdmission("no/such/Class", hasRuntimeMethods: false) == .notAdmitted)
         #expect(inventoryAdmission("no/such/Class", hasRuntimeMethods: true) == .runtime)
+        #expect(inventoryAdmission("jdk/internal/module/ModuleBootstrap", hasRuntimeMethods: false) == .withheld)
+        #expect(inventoryAdmission("java/lang/String$CaseInsensitiveComparator", hasRuntimeMethods: false) == .withheld)
         // Every class of java.base loads unless there is a reason against it.
         #expect(withheldReason(for: "java/util/concurrent/Semaphore$NonfairSync") == nil)
         #expect(withheldReason(for: "java/lang/invoke/LambdaForm$Name") != nil)

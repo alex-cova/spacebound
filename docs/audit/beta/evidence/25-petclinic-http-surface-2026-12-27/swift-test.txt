@@ -1,0 +1,465 @@
+Building for debugging...
+[Computing dependencies]
+[20 / 81] Cache
+[25 / 71] ArgumentParser
+[29 / 66] ClassFile
+[33 / 64] SpaceboundTestSupport
+/Users/alex/Developer/spacebound/Sources/Analysis/Dataflow.swift:724:13: warning: initialization of immutable value 'isStatic' was never used; consider replacing with assignment to '_' or removing it [#NoUsage]
+722 |         let fieldType = try fieldDescriptorType(
+723 |             descriptor, context: context, offset: offset)
+724 |         let isStatic = insn.opcode == .getstatic || insn.opcode == .putstatic
+    |             `- warning: initialization of immutable value 'isStatic' was never used; consider replacing with assignment to '_' or removing it [#NoUsage]
+725 |         switch insn.opcode {
+726 |         case .getstatic:
+
+/Users/alex/Developer/spacebound/Sources/Analysis/Reachability.swift:1443:9: warning: variable 'scanned' was written to, but never read
+1441 |     }
+1442 | 
+1443 |     var scanned: MethodRef?
+     |         `- warning: variable 'scanned' was written to, but never read
+1444 | 
+1445 |     func scan(_ ref: MethodRef) {
+
+[#NoUsage]: <https://docs.swift.org/compiler/documentation/diagnostics/no-usage>
+[37 / 65] Analysis
+[41 / 63] Codegen
+/Users/alex/Developer/spacebound/Sources/Codegen/Codegen.swift:3272:27: warning: case is already handled by previous patterns; consider removing it
+ 3270 |         case .goto_, .gotoW:
+ 3271 |             emit("  br label %L\(branchTarget(insn))")
+ 3272 |         case .jsr, .jsrW, .ret:
+      |                           `- warning: case is already handled by previous patterns; consider removing it
+ 3273 |             throw fail("subroutines (\(insn.opcode.mnemonic)) are not supported")
+ 3274 |         case .tableswitch, .lookupswitch:
+[43 / 64] Codegen
+[47 / 66] CodegenTests-product
+[51 / 69] CodegenTests-product
+[57 / 73] CodegenTests-product
+[63 / 66] spacebound_spacebound
+[63 / 64] DriverTests-product
+Build complete! (3.71 sec)
+Test Suite 'All tests' started at 2026-12-27 12:39:10.865.
+Test Suite 'All tests' passed at 2026-12-27 12:39:10.866.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.001) seconds
+Test Suite 'All tests' started at 2026-12-27 12:39:11.020.
+Test Suite 'All tests' passed at 2026-12-27 12:39:11.021.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.001) seconds
+Test Suite 'All tests' started at 2026-12-27 12:39:11.113.
+Test Suite 'All tests' passed at 2026-12-27 12:39:11.114.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.001) seconds
+Test Suite 'All tests' started at 2026-12-27 12:39:11.207.
+Test Suite 'All tests' passed at 2026-12-27 12:39:11.208.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.001) seconds
+Test Suite 'All tests' started at 2026-12-27 12:39:11.300.
+Test Suite 'All tests' passed at 2026-12-27 12:39:11.301.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.001) seconds
+􀟈  Test run started.
+􀄵  Testing Library Version: 2503
+􀄵  Target Platform: arm64e-apple-macos14.0
+􀟈  Suite "Spring resources" started.
+􀟈  Suite "JDK inventory" started.
+􀟈  Suite "Parallel map" started.
+􀟈  Suite "Clang discovery" started.
+􀟈  Suite "Build inventory mode" started.
+􀟈  Suite "Lib jar policy" started.
+􀟈  Suite "Optimization level" started.
+􀟈  Test "Tells how a default build gets a class" started.
+􀟈  Suite "Default cache" started.
+􀟈  Test "Nested factory class names use the binary name from the index" started.
+􀟈  Suite "Index of the objects of earlier builds" started.
+􀟈  Test "Groups blockers that one fix unlocks" started.
+􀟈  Test "Throws the first failure by index" started.
+􀟈  Test "fail-fast stops codegen before full inventory" started.
+􀟈  Suite "Lazy jar hierarchy shells" started.
+􀟈  Test "Maps in order at any width" started.
+􀟈  Test "Reads factories, imports and auto-configuration conditions" started.
+􀟈  Test "A slow item does not hold up the others" started.
+􀟈  Test "Rejects a missing explicit path" started.
+􀟈  Test "Unrooted lib over a directory still allowed" started.
+􀟈  Test "Unrooted lib over a jar is rejected" started.
+􀟈  Test "Honors an explicit path" started.
+􀟈  Test "Resolves clang from PATH by default" started.
+􀟈  Test "Empty input maps to empty output" started.
+􀟈  Test "Passes thousands of arguments, also ones with spaces, quotes and backslashes" started.
+􀟈  Test "Probes version and target triple" started.
+􀟈  Test "Changing the level invalidates the link stamp" started.
+􀟈  Test "-O2 rebuilds and relinks, and divides MIN_VALUE by -1 like the JVM" started.
+􀟈  Test "A cached -O0 object is not reused at -O2" started.
+􀟈  Test "Levels never share a cache key" started.
+􀟈  Test "Requests default to -O0" started.
+􀟈  Test "-O2 keeps the C runtime's aliasing, overflow, and rounding rules" started.
+􀟈  Test "Cleaning leaves files that are not from a build" started.
+􀟈  Test "The fingerprint covers inputs, options and the runtime" started.
+􀟈  Test "The linker leaves out what nothing refers to" started.
+􀟈  Test "SPACEBOUND_CACHE_DIR wins over the user's cache directory" started.
+􀟈  Test "A damaged index is a miss" started.
+􀟈  Test "Shell expansion skips supers outside java.base" started.
+􀟈  Test "Lazy jar ingest sees the same JDK supers as eager dirs" started.
+􁁛  Test "Groups blockers that one fix unlocks" passed after 0.004 seconds.
+􁁛  Test "Throws the first failure by index" passed after 0.004 seconds.
+􁁛  Test "A slow item does not hold up the others" passed after 0.004 seconds.
+􁁛  Test "Unrooted lib over a jar is rejected" passed after 0.004 seconds.
+􁁛  Test "Empty input maps to empty output" passed after 0.004 seconds.
+􁁛  Test "Tells how a default build gets a class" passed after 0.004 seconds.
+􁁛  Test "Honors an explicit path" passed after 0.004 seconds.
+􁁛  Test "Changing the level invalidates the link stamp" passed after 0.004 seconds.
+􁁛  Test "Resolves clang from PATH by default" passed after 0.004 seconds.
+􁁛  Test "Levels never share a cache key" passed after 0.004 seconds.
+􁁛  Test "Requests default to -O0" passed after 0.004 seconds.
+􁁛  Test "-O2 keeps the C runtime's aliasing, overflow, and rounding rules" passed after 0.004 seconds.
+􁁛  Test "Rejects a missing explicit path" passed after 0.004 seconds.
+􁁛  Test "Cleaning leaves files that are not from a build" passed after 0.004 seconds.
+􁁛  Test "Nested factory class names use the binary name from the index" passed after 0.008 seconds.
+􁁛  Test "The linker leaves out what nothing refers to" passed after 0.007 seconds.
+􁁛  Test "SPACEBOUND_CACHE_DIR wins over the user's cache directory" passed after 0.007 seconds.
+􁁛  Test "Maps in order at any width" passed after 0.008 seconds.
+􁁛  Test "Reads factories, imports and auto-configuration conditions" passed after 0.008 seconds.
+􁁛  Test "A damaged index is a miss" passed after 0.007 seconds.
+􁁛  Suite "JDK inventory" passed after 0.008 seconds.
+􁁛  Suite "Parallel map" passed after 0.008 seconds.
+􁁛  Suite "Spring resources" passed after 0.008 seconds.
+􁁛  Suite "Index of the objects of earlier builds" passed after 0.008 seconds.
+􁁛  Test "Unrooted lib over a directory still allowed" passed after 0.010 seconds.
+􁁛  Suite "Lib jar policy" passed after 0.010 seconds.
+􁁛  Test "The fingerprint covers inputs, options and the runtime" passed after 0.018 seconds.
+􁁛  Suite "Default cache" passed after 0.018 seconds.
+􁁛  Test "Passes thousands of arguments, also ones with spaces, quotes and backslashes" passed after 0.049 seconds.
+􁁛  Test "A cached -O0 object is not reused at -O2" passed after 0.124 seconds.
+􁁛  Test "Probes version and target triple" passed after 0.169 seconds.
+􁁛  Suite "Clang discovery" passed after 0.170 seconds.
+􁁛  Test "Shell expansion skips supers outside java.base" passed after 0.184 seconds.
+Error: InvSunA.touchA()V @0: class literals need reflection (unsupported): sun.util.spi.CalendarProvider
+InvSunB.touch()V @0: class literals need reflection (unsupported): sun.util.calendar.BaseCalendar
+Error: InvSunA.touchA()V @0: class literals need reflection (unsupported): sun.util.spi.CalendarProvider
+􁁛  Test "fail-fast stops codegen before full inventory" passed after 0.412 seconds.
+􁁛  Suite "Build inventory mode" passed after 0.413 seconds.
+􁁛  Test "Lazy jar ingest sees the same JDK supers as eager dirs" passed after 2.021 seconds.
+􁁛  Suite "Lazy jar hierarchy shells" passed after 2.025 seconds.
+􁁛  Test "-O2 rebuilds and relinks, and divides MIN_VALUE by -1 like the JVM" passed after 5.794 seconds.
+􁁛  Suite "Optimization level" passed after 5.794 seconds.
+􁁛  Test run with 29 tests in 10 suites passed after 5.794 seconds.
+􀟈  Test run started.
+􀄵  Testing Library Version: 2503
+􀄵  Target Platform: arm64e-apple-macos14.0
+􀟈  Suite "Methods inherited from Throwable and Enum" started.
+􀟈  Suite "Missing classes" started.
+􀟈  Suite "Vtable slot numbering" started.
+􀟈  Test "A class fails with the first supertype that cannot load" started.
+􀟈  Suite "Concrete vtable slots" started.
+􀟈  Test "Inherited methods run in the runtime" started.
+􀟈  Suite "JDK methods that are one runtime call" started.
+􀟈  Suite "Reference maps" started.
+􀟈  Test "Arrays report their own name when the element is missing" started.
+􀟈  Test "Builds that do not ask for it have no missing classes" started.
+􀟈  Test "Descriptors resolve parameters first, then the return type" started.
+􀟈  Suite "Mangling" started.
+􀟈  Suite "Shared vtable numbers" started.
+􀟈  Test "Hooks do not claim methods that only share a name" started.
+􀟈  Test "Only classes nothing provides are missing" started.
+􀟈  Test "Only exceptions get Throwable's vtable entries" started.
+􀟈  Suite "Weak references in the reference map" started.
+􀟈  Test "Duplicate reservations collapse to first occurrence" started.
+􀟈  Test "Reserved slots come first, new methods append sorted" started.
+􀟈  Test "A class keeps a method it declares or inherits from the program" started.
+􀟈  Test "A concrete library class does not provide an inherited abstract method" started.
+􀟈  Test "A unique interface default provides the slot" started.
+􀟈  Test "The more specific interface default wins" started.
+􀟈  Test "An abstract class method overrides an interface default" started.
+􀟈  Test "Bytecode in this compilation provides the slot" started.
+􀟈  Test "Only instance reference fields are listed" started.
+􀟈  Test "Two unrelated defaults leave the slot empty" started.
+􀟈  Test "The formatter prints dates and numbers, and only its symbols of a locale are left out" started.
+􀟈  Test "Without reservation the table is fully sorted" started.
+􀟈  Test "An unknown superclass means the whole object is scanned" started.
+􀟈  Test "A field that hides an inherited one adds a slot" started.
+􀟈  Test "Both ways to format a string are hooked, for String only" started.
+􀟈  Test "Reflection and atomic hooks do not claim program classes" started.
+􀟈  Test "A hook declares its function unless every module does" started.
+􀟈  Test "SharedSecrets stream and writer accessors are null hooks" started.
+􀟈  Test "Inherited references and arrays are listed" started.
+􀟈  Test "Main entry mangles as documented" started.
+􀟈  Test "Escape keeps distinct names distinct" started.
+􀟈  Test "Slashes and dollars survive readably" started.
+􀟈  Test "Field, guard, and done-flag names" started.
+􀟈  Test "Methods of one object differ, wherever they are declared" started.
+􀟈  Test "What the runtime looks up on any object has a number of its own" started.
+􀟈  Test "Unrelated classes use the same numbers" started.
+􀟈  Test "Soft references are strong" started.
+􀟈  Test "Subclasses keep the offsets of Reference, not of their own fields" started.
+􁁛  Test "Only exceptions get Throwable's vtable entries" passed after 0.001 seconds.
+􁁛  Test "Only classes nothing provides are missing" passed after 0.001 seconds.
+􁁛  Test "Builds that do not ask for it have no missing classes" passed after 0.001 seconds.
+􁁛  Test "A class fails with the first supertype that cannot load" passed after 0.001 seconds.
+􁁛  Test "An abstract class method overrides an interface default" passed after 0.001 seconds.
+􁁛  Test "Arrays report their own name when the element is missing" passed after 0.001 seconds.
+􁁛  Test "A concrete library class does not provide an inherited abstract method" passed after 0.001 seconds.
+􁁛  Test "Bytecode in this compilation provides the slot" passed after 0.001 seconds.
+􁁛  Test "Inherited methods run in the runtime" passed after 0.001 seconds.
+􁁛  Test "The more specific interface default wins" passed after 0.001 seconds.
+􁁛  Test "Reserved slots come first, new methods append sorted" passed after 0.001 seconds.
+􁁛  Test "Without reservation the table is fully sorted" passed after 0.001 seconds.
+􁁛  Test "A unique interface default provides the slot" passed after 0.001 seconds.
+􁁛  Test "A class keeps a method it declares or inherits from the program" passed after 0.001 seconds.
+􁁛  Test "Two unrelated defaults leave the slot empty" passed after 0.001 seconds.
+􁁛  Test "Descriptors resolve parameters first, then the return type" passed after 0.001 seconds.
+􁁛  Test "Both ways to format a string are hooked, for String only" passed after 0.001 seconds.
+􁁛  Test "Duplicate reservations collapse to first occurrence" passed after 0.001 seconds.
+􁁛  Test "SharedSecrets stream and writer accessors are null hooks" passed after 0.001 seconds.
+􁁛  Test "Reflection and atomic hooks do not claim program classes" passed after 0.001 seconds.
+􁁛  Test "A hook declares its function unless every module does" passed after 0.001 seconds.
+􁁛  Test "Main entry mangles as documented" passed after 0.001 seconds.
+􁁛  Test "An unknown superclass means the whole object is scanned" passed after 0.001 seconds.
+􁁛  Test "Field, guard, and done-flag names" passed after 0.001 seconds.
+􁁛  Test "The formatter prints dates and numbers, and only its symbols of a locale are left out" passed after 0.001 seconds.
+􁁛  Test "A field that hides an inherited one adds a slot" passed after 0.001 seconds.
+􁁛  Test "Escape keeps distinct names distinct" passed after 0.001 seconds.
+􁁛  Test "Slashes and dollars survive readably" passed after 0.001 seconds.
+􁁛  Test "Inherited references and arrays are listed" passed after 0.001 seconds.
+􁁛  Test "Only instance reference fields are listed" passed after 0.001 seconds.
+􁁛  Test "Hooks do not claim methods that only share a name" passed after 0.001 seconds.
+􁁛  Suite "Missing classes" passed after 0.002 seconds.
+􁁛  Suite "Concrete vtable slots" passed after 0.002 seconds.
+􁁛  Suite "JDK methods that are one runtime call" passed after 0.001 seconds.
+􁁛  Suite "Vtable slot numbering" passed after 0.002 seconds.
+􁁛  Suite "Reference maps" passed after 0.001 seconds.
+􁁛  Suite "Methods inherited from Throwable and Enum" passed after 0.002 seconds.
+􁁛  Suite "Mangling" passed after 0.001 seconds.
+􁁛  Test "Soft references are strong" passed after 0.001 seconds.
+􁁛  Test "What the runtime looks up on any object has a number of its own" passed after 0.001 seconds.
+􁁛  Test "Subclasses keep the offsets of Reference, not of their own fields" passed after 0.001 seconds.
+􁁛  Suite "Weak references in the reference map" passed after 0.001 seconds.
+􁁛  Test "Methods of one object differ, wherever they are declared" passed after 0.001 seconds.
+􁁛  Test "Unrelated classes use the same numbers" passed after 0.001 seconds.
+􁁛  Suite "Shared vtable numbers" passed after 0.002 seconds.
+􁁛  Test run with 36 tests in 9 suites passed after 0.002 seconds.
+􀟈  Test run started.
+􀄵  Testing Library Version: 2503
+􀄵  Target Platform: arm64e-apple-macos14.0
+􀟈  Suite "Opcode table" started.
+􀟈  Suite "Runtime annotations" started.
+􀟈  Suite "Disassembler edge cases" started.
+􀟈  Suite "Class index" started.
+􀟈  Test "An inner class constructor has an unlisted outer instance" started.
+􀟈  Suite "Class-file parsing" started.
+􀟈  Test "Method parameters may lack a name" started.
+􀟈  Test "Invisible annotations are skipped" started.
+􀟈  Test "Every byte 0x00...0xC9 decodes; 0xCA...0xFF does not" started.
+􀟈  Test "Mnemonics match javap" started.
+􀟈  Test "String member parses with binary type name" started.
+􀟈  Test "Truncated bytes fail loudly" started.
+􀟈  Test "Parameter annotations keep the parameter they belong to" started.
+􀟈  Test "Rejects unknown opcodes with offset" started.
+􀟈  Test "Primitive, class, and enum members parse" started.
+􀟈  Test "Lazy index matches eager load count for test.jar" started.
+􀟈  Suite JarManifestTests started.
+􀟈  Test "Rejects truncated code with offset" started.
+􀟈  Test "Integrated: parse hand-built class and check every instruction" started.
+􀟈  Test "Cached nested JARs preserve class and service resource lookup" started.
+􀟈  Test "Resource inventory omits only the bytes of intentionally excluded classes" started.
+􀟈  Test "Parses every top-level class in test.jar" started.
+􀟈  Test "Rejects bad magic" started.
+􀟈  Test "A jar with classes for later releases gives those for Java 21" started.
+􀟈  Test "Parses every class in test.jar, including nested jars" started.
+􁁛  Test "Every byte 0x00...0xC9 decodes; 0xCA...0xFF does not" passed after 0.001 seconds.
+􁁛  Test "Lazy index matches eager load count for test.jar" passed after 0.001 seconds.
+􀟈  Test withoutAnEmptyLineAtTheEnd() started.
+􁁛  Test "Invisible annotations are skipped" passed after 0.001 seconds.
+􀟈  Test attributesOfPackages() started.
+􁁛  Test "Mnemonics match javap" passed after 0.001 seconds.
+􁁛  Test "Method parameters may lack a name" passed after 0.001 seconds.
+􁁛  Test "Parameter annotations keep the parameter they belong to" passed after 0.001 seconds.
+􁁛  Test "An inner class constructor has an unlisted outer instance" passed after 0.001 seconds.
+􁁛  Test "Primitive, class, and enum members parse" passed after 0.001 seconds.
+􁁛  Test "String member parses with binary type name" passed after 0.001 seconds.
+􁁛  Test "Parses every top-level class in test.jar" passed after 0.001 seconds.
+􁁛  Test "Parses every class in test.jar, including nested jars" passed after 0.001 seconds.
+􁁛  Test "Truncated bytes fail loudly" passed after 0.001 seconds.
+􁁛  Suite "Opcode table" passed after 0.001 seconds.
+􁁛  Test "Rejects bad magic" passed after 0.001 seconds.
+􁁛  Suite "Runtime annotations" passed after 0.001 seconds.
+􁁛  Test "Rejects truncated code with offset" passed after 0.001 seconds.
+􁁛  Test "Integrated: parse hand-built class and check every instruction" passed after 0.001 seconds.
+􁁛  Suite "Class-file parsing" passed after 0.001 seconds.
+􁁛  Test "Rejects unknown opcodes with offset" passed after 0.001 seconds.
+􁁛  Suite "Disassembler edge cases" passed after 0.001 seconds.
+􁁛  Test withoutAnEmptyLineAtTheEnd() passed after 0.001 seconds.
+􁁛  Test attributesOfPackages() passed after 0.001 seconds.
+􁁛  Suite JarManifestTests passed after 0.001 seconds.
+􁁛  Test "Resource inventory omits only the bytes of intentionally excluded classes" passed after 0.004 seconds.
+􁁛  Test "Cached nested JARs preserve class and service resource lookup" passed after 0.010 seconds.
+􁁛  Test "A jar with classes for later releases gives those for Java 21" passed after 0.019 seconds.
+􁁛  Suite "Class index" passed after 0.020 seconds.
+􁁛  Test run with 21 tests in 6 suites passed after 0.020 seconds.
+􀟈  Test run started.
+􀄵  Testing Library Version: 2503
+􀄵  Target Platform: arm64e-apple-macos14.0
+􀟈  Suite "Object cache" started.
+􀟈  Suite "SHA-256" started.
+􀟈  Test "Storing a key again replaces the object and leaves no other files" started.
+􀟈  Test "An empty object is a miss" started.
+􀟈  Test "Store, lookup, and fetch round-trip" started.
+􀟈  Test "Pruning removes what was unused for longest, but nothing recent" started.
+􀟈  Test "Padding is right for every length around a block" started.
+􀟈  Test "NIST vectors" started.
+􀟈  Test "Keys separate ambiguous part boundaries" started.
+􀟈  Test "Incremental digest matches one-shot hex" started.
+􁁛  Test "Incremental digest matches one-shot hex" passed after 0.001 seconds.
+􁁛  Test "NIST vectors" passed after 0.001 seconds.
+􁁛  Test "Keys separate ambiguous part boundaries" passed after 0.001 seconds.
+􁁛  Test "An empty object is a miss" passed after 0.003 seconds.
+􁁛  Test "Store, lookup, and fetch round-trip" passed after 0.004 seconds.
+􁁛  Test "Padding is right for every length around a block" passed after 0.004 seconds.
+􁁛  Suite "SHA-256" passed after 0.004 seconds.
+􁁛  Test "Storing a key again replaces the object and leaves no other files" passed after 0.006 seconds.
+􁁛  Test "Pruning removes what was unused for longest, but nothing recent" passed after 0.010 seconds.
+􁁛  Suite "Object cache" passed after 0.010 seconds.
+􁁛  Test run with 8 tests in 2 suites passed after 0.010 seconds.
+􀟈  Test run started.
+􀄵  Testing Library Version: 2503
+􀄵  Target Platform: arm64e-apple-macos14.0
+􀟈  Suite "Reachability" started.
+􀟈  Suite "Type dataflow" started.
+􀟈  Test signaturesNameTheirClasses() started.
+􀟈  Suite "Added methods of runtime classes" started.
+􀟈  Suite "Dead branches" started.
+􀟈  Suite "Copies of stack values" started.
+􀟈  Suite ExpressionNamesTests started.
+􀟈  Suite "Format closure" started.
+􀟈  Test "A reached interface keeps its superinterfaces" started.
+􀟈  Test "An interface call reaches a body inherited from a superclass outside the interface" started.
+􀟈  Test "Virtual calls discover overrides in instantiated subclasses" started.
+􀟈  Test "Calls to unloaded classes are recorded external" started.
+􀟈  Suite "Hierarchy and resolution" started.
+􀟈  Test "A virtual call reaches only classes that have objects" started.
+􀟈  Test "Jackson keeps public accessors of actuator and health response types" started.
+􀟈  Test "Static calls and instantiation pull in targets and clinits" started.
+􀟈  Test "Interface calls resolve through the receiver hierarchy" started.
+􀟈  Test "Only application text names classes outside Class.forName" started.
+􀟈  Test "Object-rooted sites reach overrides under unloaded supers" started.
+􀟈  Test "Thymeleaf expression objects keep their public methods" started.
+􀟈  Test "Large branch-heavy methods visit their contiguous instructions" started.
+􀟈  Test "Least upper bound of siblings is their common superclass" started.
+􀟈  Test "Join of two int paths verifies" started.
+􀟈  Test "Unknown hierarchy assumes assignability; loaded stays strict" started.
+􀟈  Test "Spring Data repository implementations keep called interface methods" started.
+􀟈  Test "long and double occupy two slots" started.
+􀟈  Test "Handler block indexing preserves order and partial coverage" started.
+􀟈  Test "invokedynamic is recorded, not followed" started.
+􀟈  Test "Inconsistent stack depth at a join fails with offset" started.
+􀟈  Test "Conflicting locals degrade to top instead of failing" started.
+􀟈  Test "Basic blocks split at branches with right successors" started.
+􀟈  Test "jsr/ret are reported with offset" started.
+􀟈  Test "Incompatible stack merge (int vs reference) fails" started.
+􀟈  Test "aaload on a multi-dimensional array drops one dimension" started.
+􀟈  Test "Exception handler enters with the catch type on the stack" started.
+􀟈  Test "A method of the JDK's own class can be replaced" started.
+􀟈  Test "Handler merges are lenient where normal joins are strict" started.
+􀟈  Test "The number of a thread needs no random numbers" started.
+􀟈  Test "The object is the first argument" started.
+􀟈  Test "Only the formats of numbers and calendars go without an adapter" started.
+􀟈  Test "A stack trace names the class that has the method in the JDK" started.
+􀟈  Test "Other classes, constructors and the class itself have none" started.
+􀟈  Test "Only the JDK's own threads are known to exist" started.
+􀟈  Test "There is no security manager to ask" started.
+􀟈  Test "A variable that another path sets decides nothing" started.
+􀟈  Test "The boot module layer is not initialized" started.
+􀟈  Test "Every form of JVMS 6.5, with a long as one value" started.
+􀟈  Test "A long is never split" started.
+􀟈  Test "Control must not pass the last instruction" started.
+􀟈  Test callsAndProperties() started.
+􀟈  Test whatLooksLikeAnExpression() started.
+􀟈  Test templates() started.
+􀟈  Test classes() started.
+􀟈  Test variablesBeansAndOperators() started.
+􀟈  Test "A parameter passed through String.format stays the caller's constant" started.
+􀟈  Test "A constant counts where it can reach an override, and says nothing about an entry" started.
+􀟈  Test "A format parameter with no constant caller is not specialized" started.
+􀟈  Test "Unknown conversion syntax disables suppression" started.
+􀟈  Test "%t keeps printDateTime and drops printString" started.
+􀟈  Test "outOfBoundsMessage constants survive the real bytecode" started.
+􀟈  Test "A dead invoke is not enqueued and does not mark the owner external" started.
+􀟈  Test "%s keeps printString and drops printDateTime" started.
+􀟈  Test "Preconditions format strings are string conversions" started.
+􀟈  Test "Unknown classes resolve external" started.
+􀟈  Test "Join of unknown types is order-independent" started.
+􀟈  Test "Join prefers the loaded side when exactly one side is unknown" started.
+􀟈  Test "Join of incompatible primitive arrays falls back to Object" started.
+􀟈  Test "JDK 21+ List subtyping through SequencedCollection and immutable lists" started.
+􀟈  Test "Virtual dispatch finds the override" started.
+􀟈  Test "invokespecial on an interface finds the superinterface default" started.
+􀟈  Test "Inherited methods resolve through the superclass" started.
+􀟈  Test "Subtyping through loaded and external links" started.
+􀟈  Test "A class whose superclass is not loaded can extend anything" started.
+􁁛  Test "Object-rooted sites reach overrides under unloaded supers" passed after 0.006 seconds.
+􁁛  Test signaturesNameTheirClasses() passed after 0.006 seconds.
+􁁛  Test "A reached interface keeps its superinterfaces" passed after 0.006 seconds.
+􁁛  Test "Interface calls resolve through the receiver hierarchy" passed after 0.006 seconds.
+􁁛  Test "Calls to unloaded classes are recorded external" passed after 0.006 seconds.
+􁁛  Test "Virtual calls discover overrides in instantiated subclasses" passed after 0.006 seconds.
+􁁛  Test "Static calls and instantiation pull in targets and clinits" passed after 0.006 seconds.
+􁁛  Test "An interface call reaches a body inherited from a superclass outside the interface" passed after 0.006 seconds.
+􁁛  Test "Jackson keeps public accessors of actuator and health response types" passed after 0.006 seconds.
+􁁛  Test "Unknown hierarchy assumes assignability; loaded stays strict" passed after 0.006 seconds.
+􁁛  Test "Handler block indexing preserves order and partial coverage" passed after 0.006 seconds.
+􁁛  Test "Thymeleaf expression objects keep their public methods" passed after 0.006 seconds.
+􁁛  Test "Join of two int paths verifies" passed after 0.006 seconds.
+􁁛  Test "long and double occupy two slots" passed after 0.006 seconds.
+􁁛  Test "invokedynamic is recorded, not followed" passed after 0.006 seconds.
+􁁛  Test "Only application text names classes outside Class.forName" passed after 0.006 seconds.
+􁁛  Test "Inconsistent stack depth at a join fails with offset" passed after 0.006 seconds.
+􁁛  Test "Least upper bound of siblings is their common superclass" passed after 0.007 seconds.
+􁁛  Test "Basic blocks split at branches with right successors" passed after 0.007 seconds.
+􁁛  Test "A method of the JDK's own class can be replaced" passed after 0.007 seconds.
+􁁛  Test "Conflicting locals degrade to top instead of failing" passed after 0.007 seconds.
+􁁛  Test "jsr/ret are reported with offset" passed after 0.007 seconds.
+􁁛  Test "aaload on a multi-dimensional array drops one dimension" passed after 0.007 seconds.
+􁁛  Test "Exception handler enters with the catch type on the stack" passed after 0.007 seconds.
+􁁛  Test "The object is the first argument" passed after 0.007 seconds.
+􁁛  Test "A stack trace names the class that has the method in the JDK" passed after 0.007 seconds.
+􁁛  Test "Only the formats of numbers and calendars go without an adapter" passed after 0.007 seconds.
+􁁛  Test "Other classes, constructors and the class itself have none" passed after 0.007 seconds.
+􁁛  Test "The number of a thread needs no random numbers" passed after 0.007 seconds.
+􁁛  Test "Handler merges are lenient where normal joins are strict" passed after 0.007 seconds.
+􁁛  Test "A long is never split" passed after 0.003 seconds.
+􁁛  Test "Spring Data repository implementations keep called interface methods" passed after 0.007 seconds.
+􁁛  Test callsAndProperties() passed after 0.003 seconds.
+􁁛  Test "Every form of JVMS 6.5, with a long as one value" passed after 0.003 seconds.
+􁁛  Test "The boot module layer is not initialized" passed after 0.003 seconds.
+􁁛  Test whatLooksLikeAnExpression() passed after 0.002 seconds.
+􁁛  Test templates() passed after 0.002 seconds.
+􁁛  Test variablesBeansAndOperators() passed after 0.002 seconds.
+􁁛  Test classes() passed after 0.002 seconds.
+􁁛  Test "Control must not pass the last instruction" passed after 0.003 seconds.
+􁁛  Test "Only the JDK's own threads are known to exist" passed after 0.003 seconds.
+􁁛  Test "Incompatible stack merge (int vs reference) fails" passed after 0.007 seconds.
+􁁛  Test "There is no security manager to ask" passed after 0.003 seconds.
+􁁛  Test "Unknown conversion syntax disables suppression" passed after 0.002 seconds.
+􁁛  Test "A variable that another path sets decides nothing" passed after 0.003 seconds.
+􁁛  Test "A format parameter with no constant caller is not specialized" passed after 0.002 seconds.
+􁁛  Test "Preconditions format strings are string conversions" passed after 0.002 seconds.
+􁁛  Test "A dead invoke is not enqueued and does not mark the owner external" passed after 0.002 seconds.
+􁁛  Test "Unknown classes resolve external" passed after 0.002 seconds.
+􁁛  Test "Join prefers the loaded side when exactly one side is unknown" passed after 0.002 seconds.
+􁁛  Test "Join of unknown types is order-independent" passed after 0.002 seconds.
+􁁛  Test "%s keeps printString and drops printDateTime" passed after 0.002 seconds.
+􁁛  Test "A parameter passed through String.format stays the caller's constant" passed after 0.002 seconds.
+􁁛  Test "Join of incompatible primitive arrays falls back to Object" passed after 0.002 seconds.
+􁁛  Test "invokespecial on an interface finds the superinterface default" passed after 0.002 seconds.
+􁁛  Test "Virtual dispatch finds the override" passed after 0.002 seconds.
+􁁛  Test "%t keeps printDateTime and drops printString" passed after 0.002 seconds.
+􁁛  Test "Inherited methods resolve through the superclass" passed after 0.002 seconds.
+􁁛  Test "Subtyping through loaded and external links" passed after 0.002 seconds.
+􁁛  Test "A class whose superclass is not loaded can extend anything" passed after 0.002 seconds.
+􁁛  Suite "Added methods of runtime classes" passed after 0.008 seconds.
+􁁛  Suite "Copies of stack values" passed after 0.008 seconds.
+􁁛  Suite ExpressionNamesTests passed after 0.008 seconds.
+􁁛  Suite "Dead branches" passed after 0.008 seconds.
+􁁛  Test "A virtual call reaches only classes that have objects" passed after 0.008 seconds.
+􁁛  Suite "Reachability" passed after 0.008 seconds.
+􁁛  Test "A constant counts where it can reach an override, and says nothing about an entry" passed after 0.003 seconds.
+􁁛  Test "Large branch-heavy methods visit their contiguous instructions" passed after 0.025 seconds.
+􁁛  Suite "Type dataflow" passed after 0.025 seconds.
+􁁛  Test "outOfBoundsMessage constants survive the real bytecode" passed after 0.074 seconds.
+􁁛  Suite "Format closure" passed after 0.079 seconds.
+􁁛  Test "JDK 21+ List subtyping through SequencedCollection and immutable lists" passed after 0.074 seconds.
+􁁛  Suite "Hierarchy and resolution" passed after 0.080 seconds.
+􁁛  Test run with 65 tests in 8 suites passed after 0.080 seconds.

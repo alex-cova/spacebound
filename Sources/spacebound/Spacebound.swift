@@ -264,12 +264,16 @@ struct JdkInventory: ParsableCommand {
         if !modules.isEmpty && !probe {
             throw ValidationError("--module requires --probe (classification always covers every JMOD)")
         }
+        guard let runtimeDir = Bundle.module.url(forResource: "runtime", withExtension: nil)?.path else {
+            throw ExitCode(1)
+        }
         try runJDKInventory(InventoryRequest(
             jdkHome: jdk,
             statsJson: statsJson,
             modules: modules,
             probe: probe,
-            clang: clangOption.clang))
+            clang: clangOption.clang,
+            runtimeDir: runtimeDir))
     }
 }
 

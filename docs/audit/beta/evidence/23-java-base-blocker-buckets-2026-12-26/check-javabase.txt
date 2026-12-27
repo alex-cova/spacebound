@@ -1,0 +1,47 @@
+Building for debugging...
+[Computing dependencies]
+[1 / 2]
+Build complete! (0.45 sec)
+fixtures/javabase/src/VirtualThreadPaths.java:53: warning: [removal] countStackFrames() in Thread has been deprecated and marked for removal
+        try { fresh.countStackFrames(); } catch (UnsupportedOperationException e) { System.out.println("frames=unsupported"); }
+                   ^
+fixtures/javabase/src/RuntimeApis.java:9: warning: [removal] Byte(byte) in Byte has been deprecated and marked for removal
+        System.out.println(new Byte((byte) -3) + " " + new Short((short) 1234) + " " + new Integer("42")
+                           ^
+fixtures/javabase/src/RuntimeApis.java:9: warning: [removal] Short(short) in Short has been deprecated and marked for removal
+        System.out.println(new Byte((byte) -3) + " " + new Short((short) 1234) + " " + new Integer("42")
+                                                       ^
+fixtures/javabase/src/RuntimeApis.java:9: warning: [removal] Integer(String) in Integer has been deprecated and marked for removal
+        System.out.println(new Byte((byte) -3) + " " + new Short((short) 1234) + " " + new Integer("42")
+                                                                                       ^
+fixtures/javabase/src/RuntimeApis.java:10: warning: [removal] Long(String) in Long has been deprecated and marked for removal
+                + " " + new Long("-77") + " " + new Float("1.5") + " " + new Double("2.25") + " " + new Character('Z'));
+                        ^
+fixtures/javabase/src/RuntimeApis.java:10: warning: [removal] Float(String) in Float has been deprecated and marked for removal
+                + " " + new Long("-77") + " " + new Float("1.5") + " " + new Double("2.25") + " " + new Character('Z'));
+                                                ^
+fixtures/javabase/src/RuntimeApis.java:10: warning: [removal] Double(String) in Double has been deprecated and marked for removal
+                + " " + new Long("-77") + " " + new Float("1.5") + " " + new Double("2.25") + " " + new Character('Z'));
+                                                                         ^
+fixtures/javabase/src/RuntimeApis.java:10: warning: [removal] Character(char) in Character has been deprecated and marked for removal
+                + " " + new Long("-77") + " " + new Float("1.5") + " " + new Double("2.25") + " " + new Character('Z'));
+                                                                                                    ^
+fixtures/javabase/src/RuntimeApis.java:11: warning: [removal] Float(double) in Float has been deprecated and marked for removal
+        System.out.println(new Float(1.5d) + " " + new Character('q'));
+                           ^
+fixtures/javabase/src/RuntimeApis.java:11: warning: [removal] Character(char) in Character has been deprecated and marked for removal
+        System.out.println(new Float(1.5d) + " " + new Character('q'));
+                                                   ^
+Note: fixtures/javabase/src/ApiGaps.java uses or overrides a deprecated API.
+Note: Recompile with -Xlint:deprecation for details.
+10 warnings
+ok ClassMetadata
+ok HostLocale
+ok OptionalReflection
+ok ThreadCarrier
+ok ApiGaps
+ok VirtualThreadPaths
+ok RuntimeApis
+ok ModuleAccess
+ok ConstantPoolProbe
+JAVABASE PASSED

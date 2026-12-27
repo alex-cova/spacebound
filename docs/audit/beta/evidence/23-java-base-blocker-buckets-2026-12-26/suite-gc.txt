@@ -1,0 +1,43 @@
+collector core tests passed
+ok core
+ok GcGraph off
+ok GcGraph on
+ok GcGraph stress=1000
+ok GcGraph stress=97
+ok GcArrays off
+ok GcArrays on
+ok GcArrays stress=1000
+ok GcArrays stress=13
+ok GcRuntime off
+ok GcRuntime on
+ok GcRuntime stress=1000
+ok GcRuntime stress=97
+ok GcThreads off
+ok GcThreads on
+ok GcThreads stress=1000
+ok GcThreads stress=97
+ok GcSockets off
+ok GcSockets on
+ok GcSockets stress=1000
+ok GcSockets stress=7
+ok AllocDrop off
+ok AllocDrop on
+ok AllocDrop stress=20000
+ok StreamOps off
+ok StreamOps on
+ok StreamOps stress=1000
+ok StreamOps stress=7
+ok StreamOps stress=1
+ok StreamOrder off
+ok StreamOrder on
+ok StreamOrder stress=1000
+ok StreamOrder stress=7
+ok StreamOrder stress=1
+ok StreamTypes off
+ok StreamTypes on
+ok StreamTypes stress=1000
+ok StreamTypes stress=7
+ok StreamTypes stress=1
+peak: 73 MB
+ok peak memory
+GC PASSED

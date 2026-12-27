@@ -1,0 +1,3 @@
+ok ObjectStreams
+SERIALIZATION PASSED
+exit=0

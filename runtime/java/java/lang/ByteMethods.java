@@ -1,7 +1,16 @@
 package java.lang;
 
+import java.lang.constant.ConstantDescs;
+import java.lang.constant.DynamicConstantDesc;
+import java.util.Optional;
+
 /** Methods of <code>Byte</code> that the runtime does not have. See the README of these sources. */
 final class ByteMethods {
+    static Optional<DynamicConstantDesc<Byte>> describeConstable(Byte value) {
+        return Optional.of(DynamicConstantDesc.ofNamed(ConstantDescs.BSM_EXPLICIT_CAST, "_",
+                ConstantDescs.CD_byte, Integer.valueOf((int) value.byteValue())));
+    }
+
     static short shortValue(Byte value) {
         return (short) value.byteValue();
     }

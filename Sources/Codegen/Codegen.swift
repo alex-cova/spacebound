@@ -378,6 +378,7 @@ func builtinReceiverFunction(name: String, descriptor: String) -> String? {
     case ("floatValue", "()F"): return "spacebound_builtin_float_value"
     case ("isEmpty", "()Z"): return "spacebound_builtin_is_empty"
     case ("getTypeName", "()Ljava/lang/String;"): return "spacebound_builtin_get_type_name"
+    case ("typeName", "()Ljava/lang/String;"): return "spacebound_builtin_type_name"
     case ("run", "()V"): return "spacebound_builtin_run"
     case ("length", "()I"): return "spacebound_builtin_length"
     case ("charAt", "(I)C"): return "spacebound_builtin_char_at"
@@ -911,6 +912,7 @@ struct ModuleGen {
         emit("declare i32 @spacebound_builtin_compare_to(ptr, ptr)")
         emit("declare i32 @spacebound_builtin_is_empty(ptr)")
         emit("declare ptr @spacebound_builtin_get_type_name(ptr)")
+        emit("declare ptr @spacebound_builtin_type_name(ptr)")
         emit("declare void @spacebound_builtin_run(ptr)")
         emit("declare i32 @spacebound_builtin_length(ptr)")
         emit("declare i32 @spacebound_builtin_char_at(ptr, i32)")
@@ -2116,11 +2118,11 @@ struct ModuleGen {
         if context.hierarchy.isLoaded("java/beans/FeatureDescriptor"), declaresTypeParameters(classFile) {
             emit("  call void @spacebound_register_generic_class(ptr @\(meta))")
         }
-        // Spring creates the objects of its subclasses without a constructor.
-        if classFile.interfaces.contains("org/springframework/cglib/proxy/Factory"),
-            let layout = try? instanceLayout(
-                of: classFile.thisClass, hierarchy: context.hierarchy,
-                context: MethodContext(className: classFile.thisClass, methodName: "<init>", descriptor: "()V"))
+        // Reflection and Spring create objects of a compiled class without
+        // a generated __construct allocation. Record the JVM-like layout size.
+        if let layout = try? instanceLayout(
+            of: classFile.thisClass, hierarchy: context.hierarchy,
+            context: MethodContext(className: classFile.thisClass, methodName: "<init>", descriptor: "()V"))
         {
             emit("  call void @spacebound_register_instance_size(ptr @\(meta), i64 \(layout.size))")
         }
@@ -5052,6 +5054,7 @@ struct MethodEmitter {
         // class with this method, the receiver decides.
         if insn.opcode == .invokeinterface,
             owner == "java/lang/CharSequence" || owner == "java/lang/Appendable",
+            name != "getClass",
             vtableIndex(of: name, descriptor: descriptor, in: context) != nil
         {
             // A method that the runtime does not have for them does not ask
@@ -5402,6 +5405,12 @@ struct MethodEmitter {
                 return
             }
             if context.hierarchy.isLoaded(owner) {
+                if context.missingClasses.permitsMissingMethods {
+                    try emitMissingMethod(
+                        "java/lang/NoSuchMethodError", insn: insn, parsed: parsed,
+                        isStatic: insn.opcode == .invokestatic, depth: &depth)
+                    return
+                }
                 throw fail("no implementation: \(owner).\(name)\(descriptor)")
             }
             throw fail("cannot compile call to unloaded class \(owner)")
@@ -5410,10 +5419,11 @@ struct MethodEmitter {
 
     /// A `super` call that has no method to run fails when it is reached.
     mutating func emitMissingMethod(
-        _ error: String, insn: Instruction, parsed: ParsedMethodDescriptor, depth: inout Int
+        _ error: String, insn: Instruction, parsed: ParsedMethodDescriptor,
+        isStatic: Bool = false, depth: inout Int
     ) throws {
         for _ in parsed.parameters { _ = try popSlot(depth: &depth) }
-        _ = try popReceiverNonNull(depth: &depth, offset: insn.offset)
+        if !isStatic { _ = try popReceiverNonNull(depth: &depth, offset: insn.offset) }
         let (label, length) = stringConstant(error, prefix: ".exc")
         emit("  call void @spacebound_throw_builtin(ptr \(constPtr(label, length)), ptr null)")
         emitPendingCheck(at: insn.offset, noreturn: true)
@@ -6525,6 +6535,52 @@ struct MethodEmitter {
         }
     }
 
+    /// Fills a box that `new` allocated. Primitive values go straight into
+    /// offset 8; text parses through the same runtime routine as `valueOf`.
+    mutating func emitBoxConstructor(owner: String, descriptor: String, depth: inout Int, offset: Int) throws {
+        if descriptor == "(Ljava/lang/String;)V" {
+            let text = try popRefSlot(depth: &depth)
+            let recv = try popRefSlot(depth: &depth)
+            let kind: Int
+            switch owner {
+            case "java/lang/Byte": kind = 0
+            case "java/lang/Short": kind = 1
+            case "java/lang/Integer": kind = 2
+            case "java/lang/Long": kind = 3
+            case "java/lang/Float": kind = 4
+            case "java/lang/Double": kind = 5
+            default: throw fail("internal error: no box text constructor for \(owner)", at: offset)
+            }
+            declares.insert("declare void @spacebound_box_init_text(ptr, ptr, i32)")
+            emit("  call void @spacebound_box_init_text(ptr \(recv), ptr \(text), i32 \(kind))")
+            emitPendingCheck(at: offset)
+            return
+        }
+        if owner == "java/lang/Float", descriptor == "(D)V" {
+            let bits = try popLongSlot(depth: &depth)
+            let recv = try popRefSlot(depth: &depth)
+            declares.insert("declare void @spacebound_box_init_float_double(ptr, i64)")
+            emit("  call void @spacebound_box_init_float_double(ptr \(recv), i64 \(bits))")
+            return
+        }
+        let bits: String
+        switch descriptor {
+        case "(J)V", "(D)V":
+            bits = try popLongSlot(depth: &depth)
+        case "(B)V", "(S)V", "(C)V", "(I)V", "(F)V":
+            let value = try popIntSlot(depth: &depth)
+            let extended = fresh("%bsext")
+            emit("  \(extended) = sext i32 \(value) to i64")
+            bits = extended
+        default:
+            throw fail("internal error: no box constructor \(owner)\(descriptor)", at: offset)
+        }
+        let recv = try popRefSlot(depth: &depth)
+        let address = fresh("%bxv")
+        emit("  \(address) = getelementptr i8, ptr \(recv), i64 8")
+        emit("  store i64 \(bits), ptr \(address)")
+    }
+
     /// `new`: intrinsic exceptions and StringBuilder allocate via the
     /// runtime; loaded classes allocate instance structs with metadata.
     mutating func emitNew(insn: Instruction, depth: inout Int) throws {
@@ -6581,6 +6637,15 @@ struct MethodEmitter {
             declares.insert("declare ptr @spacebound_module_new()")
             emit("  \(module) = call ptr @spacebound_module_new()")
             pushPtr(module, depth: &depth)
+            return
+        }
+        if isRuntimeBox(name), let meta = builtinClassMetaGlobal(name, in: context.hierarchy) {
+            // A box holds its class pointer and one value, which its
+            // constructor fills. Cached valueOf boxes stay immutable.
+            let mem = fresh("%m")
+            emit("  \(mem) = call ptr @spacebound_alloc(i64 16)")
+            emit("  store ptr \(meta), ptr \(mem)")
+            pushPtr(mem, depth: &depth)
             return
         }
         if let stub = runtimeStubNew(name: name) {
@@ -6653,6 +6718,14 @@ struct MethodEmitter {
             UnsupportedDiagnostic(context: methodContext, offset: insn.offset, message: message)
         }
         syncLine(at: insn.offset)
+        if insn.opcode != .invokestatic, owner == "java/lang/Object", name == "<init>", descriptor == "()V" {
+            _ = try popRefSlot(depth: &depth)
+            return
+        }
+        if insn.opcode != .invokestatic, isBoxConstructor(owner: owner, name: name, descriptor: descriptor) {
+            try emitBoxConstructor(owner: owner, descriptor: descriptor, depth: &depth, offset: insn.offset)
+            return
+        }
         if owner == stringBufferClass {
             try emitStringBufferCall(insn: insn, name: name, descriptor: descriptor, parsed: parsed, depth: &depth)
             return
@@ -8423,6 +8496,15 @@ struct MethodEmitter {
                 emit("  \(recv) = inttoptr i64 \(rawRecv) to ptr")
                 emit("  call void @spacebound_exception_fill_trace(ptr \(recv))")
                 emit("  call void @spacebound_index_exception_init(ptr \(recv), i64 \(index))")
+            } else if owner == invocationTargetException, descriptor == "(Ljava/lang/Throwable;Ljava/lang/String;)V" {
+                let msg = try popRefSlot(depth: &depth)
+                let cause = try popRefSlot(depth: &depth)
+                let rawRecv = try popSlot(depth: &depth)
+                let recv = fresh("%o")
+                emit("  \(recv) = inttoptr i64 \(rawRecv) to ptr")
+                emit("  call void @spacebound_exception_fill_trace(ptr \(recv))")
+                emit("  call void @spacebound_exception_init_msg(ptr \(recv), ptr \(msg))")
+                emit("  call void @spacebound_exception_set_cause(ptr \(recv), ptr \(cause))")
             } else if owner == invocationTargetException, descriptor == "(Ljava/lang/Throwable;)V" {
                 // Unlike other exceptions, it has no message.
                 let cause = try popRefSlot(depth: &depth)
@@ -8701,6 +8783,23 @@ struct MethodEmitter {
             emit("  store i64 \(ext), ptr \(slot(depth))")
             depth += 1
             emitPendingCheck(at: insn.offset)
+            return
+        }
+        if insn.opcode != .invokestatic, owner == "java/lang/Class", name == "hashCode",
+            descriptor == "()I" {
+            let recv = try popReceiverNonNull(depth: &depth, offset: insn.offset)
+            let r = fresh("%chl")
+            emit("  \(r) = call i32 @spacebound_object_hash(ptr \(recv))")
+            pushIntValue(r, depth: &depth)
+            return
+        }
+        if insn.opcode != .invokestatic, owner == "java/lang/Class", name == "equals",
+            descriptor == "(Ljava/lang/Object;)Z" {
+            let other = try popRefSlot(depth: &depth)
+            let recv = try popReceiverNonNull(depth: &depth, offset: insn.offset)
+            let r = fresh("%che")
+            emit("  \(r) = call i32 @spacebound_object_equals(ptr \(recv), ptr \(other))")
+            pushIntValue(r, depth: &depth)
             return
         }
         if insn.opcode != .invokestatic, owner == "java/lang/Class", name == "toString",
@@ -11797,6 +11896,7 @@ struct MethodEmitter {
 
     enum LambdaTarget {
         case direct(definingClass: String, isStatic: Bool, guardClass: String?)
+        case missingNative(owner: String, isStatic: Bool)
         case virtual(slot: Int)
         case constructor(meta: String, size: Int, guardClass: String?, initMangled: String?)
     }
@@ -11852,6 +11952,14 @@ struct MethodEmitter {
             site.implIsStatic || site.implKind == 7 || lambdaImplIsPrivate(site)
         if direct {
             let kind: InvokeKind = site.implIsStatic ? .static : .special
+            if case .found(let cls, let method) = context.hierarchy.method(
+                in: site.implOwner, name: site.implName, descriptor: site.implDescriptor, kind: kind),
+                method.code == nil, method.accessFlags & 0x0100 != 0,
+                !libImplements(className: cls, accessFlags: method.accessFlags, libs: context.libs),
+                !isPlatformClassName(cls)
+            {
+                return .missingNative(owner: cls, isStatic: site.implIsStatic)
+            }
             let (cls, _) = try requireLambdaBody(site, kind: kind, at: offset)
             let parsed = try parseMethodDescriptor(site.implDescriptor)
             let mangled = mangleMethod(
@@ -12152,6 +12260,18 @@ struct MethodEmitter {
             lambdaPendingReturn(retZero, ir: &ir)
             try finishLambdaReturn(
                 site: site, value: result, ir: &ir, retZero: retZero, samParsed: samParsed)
+        case .missingNative(let owner, let isStatic):
+            if !isStatic, let recv = prepared.receiver {
+                lambdaNullCheck(recv, retZero: retZero, ir: &ir)
+            }
+            let types = javaTypes(in: site.implDescriptor)
+            let signature = "'\(types.last ?? "void") \(owner.replacingOccurrences(of: "/", with: "."))."
+                + "\(site.implName)(" + types.dropLast().joined(separator: ", ") + ")'"
+            let (label, length) = stringConstant(signature, prefix: ".native")
+            declares.insert("declare void @spacebound_throw_missing_native(ptr)")
+            ir.emit("  call void @spacebound_throw_missing_native(ptr \(constPtr(label, length)))")
+            lambdaPendingReturn(retZero, ir: &ir)
+            ir.emit("  unreachable")
         case .virtual(let slot):
             guard let recv = prepared.receiver else {
                 throw fail("internal error: lambda virtual target has no receiver", at: nil)
@@ -13280,7 +13400,8 @@ extension ModuleGen {
             declares.insert(llvmDeclare(
                 mangled: mangled, returns: parsed.returns, params: parsed.parameters, isStatic: true))
         }
-        let direct = isCalled || (isStatic || isPrivate) && hasBody
+        let isFinal = method.accessFlags & 0x0010 != 0
+        let direct = isCalled || (isStatic || isPrivate || isFinal) && hasBody
         let slotIndex = !isStatic
             ? context.vtableIndex(ofMethodIn: classFile.thisClass, name: method.name, descriptor: method.descriptor)
             : nil

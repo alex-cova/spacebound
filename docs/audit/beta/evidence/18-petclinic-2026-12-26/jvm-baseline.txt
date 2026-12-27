@@ -1,0 +1,6 @@
+commit a2a84574c73051783dbe6ef8dc02490a47ebc0c0
+jar /tmp/spring-petclinic-kotlin/build/libs/spring-petclinic-kotlin-4.2.0.jar
+jvm root status: 200
+root title: <title>PetClinic :: a Spring Framework demonstration
+owners/find status: 200
+owners title: <title>PetClinic :: a Spring Framework demonstration

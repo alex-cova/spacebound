@@ -8,14 +8,15 @@ private let stringBuilderClass = "java/lang/StringBuilder"
 /// A `StringBuffer` is a `StringBuilder` of another class whose methods hold
 /// its monitor, so its calls compile as the builder's.
 func builderDescriptor(_ descriptor: String) -> String {
-    descriptor.replacingOccurrences(of: "(L\(stringBufferClass);)", with: "(Ljava/lang/CharSequence;)")
+    if descriptor == "(L\(stringBufferClass);)I" {
+        return "(L\(stringBuilderClass);)I"
+    }
+    return descriptor.replacingOccurrences(of: "(L\(stringBufferClass);)", with: "(Ljava/lang/CharSequence;)")
         .replacingOccurrences(of: stringBufferClass, with: stringBuilderClass)
 }
 
 func isStringBufferIntrinsic(name: String, descriptor: String, isStatic: Bool) -> Bool {
-    // `compareTo` would hold one monitor of two.
-    name != "compareTo"
-        && isIntrinsic(
+    isIntrinsic(
             owner: stringBuilderClass, name: name, descriptor: builderDescriptor(descriptor), isStatic: isStatic)
 }
 

@@ -2,6 +2,7 @@ package jdk.internal.vm;
 
 import java.util.stream.Stream;
 
+
 /**
  * Something that owns threads and hears when they start and end. The JDK's class also has them in a tree, for thread
  * dumps. See the README of these sources.
@@ -10,6 +11,18 @@ public abstract class ThreadContainer {
     protected ThreadContainer(boolean shared) {}
 
     public String name() {
+        return null;
+    }
+
+    public ThreadContainer parent() {
+        return null;
+    }
+
+    public Stream<Thread> children() {
+        return Stream.empty();
+    }
+
+    public ScopedValueContainer.BindingsSnapshot scopedValueBindings() {
         return null;
     }
 

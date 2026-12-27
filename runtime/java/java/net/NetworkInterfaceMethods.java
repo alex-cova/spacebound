@@ -150,7 +150,21 @@ final class NetworkInterfaceMethods {
     }
 
     static NetworkInterface getByInetAddress0(InetAddress address) throws SocketException {
+        int scope = -1;
+        if (address instanceof Inet6Address) {
+            int id = ((Inet6Address) address).getScopeId();
+            if (id > 0) {
+                scope = id;
+            }
+        }
         for (Found each : find()) {
+            // Two interfaces can share a link-local address (awdl0 and llw0
+            // on macOS). The scope id selects the interface the address
+            // belongs to; without it Inet6Address.equals cannot tell them
+            // apart.
+            if (scope > 0 && each.made.getIndex() != scope) {
+                continue;
+            }
             if (each.addresses.contains(address)) {
                 return each.finish();
             }

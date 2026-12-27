@@ -1,0 +1,12 @@
+Building for debugging...
+[Computing dependencies]
+[1 / 1]
+Build complete! (0.60 sec)
+ok ClsProbe
+ok MethProbe
+ok StmProbe
+ok CofProbe
+ok DefProbe
+ok ClsLoader0Probe
+ok LogProbe
+V9 PASSED

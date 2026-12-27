@@ -372,7 +372,7 @@ public func runLib(_ request: LibRequest) throws {
                 codegenDiagnostics.append(error)
                 continue
             } catch {
-                throw try failKeepingTemp(error)
+                try failKeepingTemp(error)
             }
         } else {
             let (text, moduleDiagnostics) = generateModuleLenient(
@@ -392,7 +392,7 @@ public func runLib(_ request: LibRequest) throws {
         do {
             try module.write(to: llURL, atomically: true, encoding: .utf8)
         } catch {
-            throw try failKeepingTemp(BuildError.io("cannot write \(llURL.path): \(error)"))
+            try failKeepingTemp(BuildError.io("cannot write \(llURL.path): \(error)"))
         }
         pending.append(PendingLibModule(
             className: className, methodCount: methods.count, llURL: llURL, oURL: oURL))
@@ -425,7 +425,7 @@ public func runLib(_ request: LibRequest) throws {
                 className: item.className, methodCount: item.methodCount, oPath: item.oURL.path)
         }
     } catch {
-        throw try failKeepingTemp(error)
+        try failKeepingTemp(error)
     }
     var objectFiles: [String] = []
     for item in compiled {
@@ -441,7 +441,7 @@ public func runLib(_ request: LibRequest) throws {
     } else if let first = request.inputs.first {
         base = URL(fileURLWithPath: first).deletingPathExtension().lastPathComponent
     } else {
-        throw try failKeepingTemp(BuildError.io("spacebound: need --name when the library has no class inputs"))
+        try failKeepingTemp(BuildError.io("spacebound: need --name when the library has no class inputs"))
     }
     let archiveURL = URL(fileURLWithPath: base + ".a")
     let metaURL = URL(fileURLWithPath: base + ".sbmeta")
@@ -454,7 +454,7 @@ public func runLib(_ request: LibRequest) throws {
         try runAr(archive: archiveURL.path, objects: objectFiles)
         archiveSha256 = SHA256.hex([UInt8](try Data(contentsOf: archiveURL)))
     } catch {
-        throw try failKeepingTemp(error)
+        try failKeepingTemp(error)
     }
 
     let packagedProvenance = (admission?.provenance ?? [:])
@@ -492,7 +492,7 @@ public func runLib(_ request: LibRequest) throws {
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         try encoder.encode(meta).write(to: metaURL, options: .atomic)
     } catch {
-        throw try failKeepingTemp(BuildError.io("cannot write \(metaURL.path): \(error)"))
+        try failKeepingTemp(BuildError.io("cannot write \(metaURL.path): \(error)"))
     }
     if request.verbose {
         print("spacebound: wrote \(archiveURL.path) + \(metaURL.path) (\(emitClasses.count) classes)")
@@ -513,7 +513,7 @@ public func runLib(_ request: LibRequest) throws {
             let data = try JSONSerialization.data(withJSONObject: stats, options: [.prettyPrinted, .sortedKeys])
             try data.write(to: URL(fileURLWithPath: statsPath), options: .atomic)
         } catch {
-            throw try failKeepingTemp(BuildError.io("cannot write stats JSON: \(error)"))
+            try failKeepingTemp(BuildError.io("cannot write stats JSON: \(error)"))
         }
     }
 }

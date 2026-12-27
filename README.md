@@ -18,14 +18,14 @@ swift build -c release
 - **Arrays** — single- and reference-type arrays with bounds, null, and store checks.
 - **Exceptions** — `try`/`catch`/`finally`, `throw`, implicit throws (`NullPointerException`, `ArithmeticException`, …) with JVM-accurate messages and stack traces.
 - **Garbage collection** — stop-the-world mark-sweep, cycles included; see [`docs/garbage-collection.md`](docs/garbage-collection.md).
-- **Precompiled libraries** — `spacebound lib` produces a static archive plus metadata (`.sbmeta`); apps link against it without recompiling it. Libraries chain.
+- **Precompiled libraries** — `spacebound lib` produces a static archive plus metadata (`.sbmeta`) for runtime ABI 15; apps link against it without recompiling it. Libraries chain.
 - **Fast rebuilds** — objects are cached by default, keyed on module text plus toolchain versions; a build with nothing to do stops at once; code generation and Clang run in parallel (`-j`).
-- **Selected OpenJDK bytecode** — admit real JDK classes (e.g. `java.util.ArrayList`) from a pinned JDK's `java.base.jmod` and compile them with the same pipeline.
+- **On-demand OpenJDK bytecode** — compile any reachable `java.base` class from a pinned JDK's `jmods` with the same pipeline (withheld packages listed in `Sources/Driver/OpenJDK.swift`), plus on-demand modules such as `java.logging`, `java.sql` and `java.management`.
 - **Precise diagnostics** — unsupported bytecode fails the build naming the exact class, method, and offset instead of miscompiling.
 
 ## Requirements
 
-- macOS 14+ on arm64 with Swift 6.0+. Linux is not supported: the C runtime includes the macOS header `xlocale.h`, so native binaries do not build there
+- macOS 14+ on arm64 with Swift 6.0+ (the supported platform). Linux is not supported out of the repository: the C runtime includes the macOS header `xlocale.h`, so native binaries do not build there; Linux figures in the roadmap used local untracked wrappers and are historical only.
 - Clang on `PATH` (or pass `--clang <path>`)
 - Java (`javac`/`java`) for the fixture parity scripts. Default `spacebound build` also reads the JDK's `jmods`; jlink-only runtimes (e.g. Temurin) don't ship them — use `--no-default-jdk` or `--jdk <JDK-with-jmods>`
 - Python 3 for some check scripts
@@ -120,7 +120,7 @@ spacebound build --lib foo.sbmeta app.jar -o app
 
 With `--admit` (taken from a pinned JDK's `java.base.jmod`), `--jdk` and at least one `--root owner.name(descriptor)` are required; the archive then contains only the reachable closure. JAR inputs additionally require `--root` so lazy indexing doesn't load the whole archive.
 
-Each `.sbmeta` is validated before use: target triple and runtime ABI must match, the `.a` must hash to the recorded SHA-256, vtable slot indexes must agree, and a class may come from only one library.
+Each `.sbmeta` is validated before use: target triple and runtime ABI (currently **15**) must match, the `.a` must hash to the recorded SHA-256, vtable slot indexes must agree, and a class may come from only one library. Libraries built for earlier ABI versions must be rebuilt.
 
 A package-private method of a library keeps one place for its name and types, so a method of the same signature in another package overrides it, which the JVM does not do.
 
@@ -146,17 +146,19 @@ JAR / .class files
 
 - **Name mangling** — every Java entity maps to one flat LLVM symbol: `sb_<class>_<member>_<descriptor>`, with `_` → `_u`, `/` → `_s`, `$` → `_d`, `<` → `_l`, `>` → `_g`, `(` → `_p`, `)` → `_q`, `[` → `_a`, `;` → `_e` (other non-alphanumerics become `_x<hex>`). The encoding is injective, so symbols never collide. Example: `Calc.add(II)I` → `sb_Calc_add__pII_qI`.
 - **Runtime** — allocation, strings, arrays, exceptions, and traces live in [`runtime/`](runtime/) (`spacebound_runtime.c/.h`). JDK methods that are VM or platform operations (I/O, `arraycopy`, bit casts, …) are intrinsics backed by this runtime rather than compiled bytecode.
-- **JDK interop** — ordinary JDK bytecode is compiled only when admitted from a pinned OpenJDK. The default slice covers `ArrayList` and related `java.util`/`java.lang` classes; pass `--no-default-jdk` to disable or `--admit` to add more. A class that no input provides is a build error; `--missing-classes=runtime` compiles it to the `NoClassDefFoundError` the JVM throws, for optional dependencies that are left out. `--spring-classes` runs a part of Spring on the JVM during the build, for `@Configuration` classes, aspects, scoped proxies and `@Lazy`; see [docs/spring.md](docs/spring.md#configuration-classes).
+- **JDK interop** — a default build compiles any reachable `java.base` class (and the on-demand module packages listed in `Sources/Driver/OpenJDK.swift`) from a pinned OpenJDK; withheld packages are listed there with reasons. Pass `--no-default-jdk` to disable or `--admit` to add more. A class that no input provides is a build error; `--missing-classes=runtime` compiles it to the `NoClassDefFoundError` the JVM throws, for optional dependencies that are left out. `--spring-classes` runs a part of Spring on the JVM during the build, for `@Configuration` classes, aspects, scoped proxies and `@Lazy`; see [docs/spring.md](docs/spring.md#configuration-classes).
 
 ## Supported subset
 
-Working today: `int`/`long`/`float`/`double` arithmetic (wrapping, `/ by zero` → `ArithmeticException`), locals, branches, loops, `tableswitch`/`lookupswitch`, cross-class static calls, static fields with lazy `<clinit>` guards, objects, strings, arrays, exceptions, lambdas via `LambdaMetafactory.metafactory`, `multianewarray`, and `typeSwitch` lowering. Threads (`start`/`join`, TLS identity, worker-throw containment, interruption, `wait`/`notify`), `synchronized` blocks and methods over reentrant runtime monitors, `AtomicInteger`/`AtomicLong`/`AtomicReference` CAS, records (including record patterns in `switch`), sealed classes, thread-safe `String.intern`, and loopback TCP (`ServerSocket`/`Socket`) also work; see the expansion evidence under [`docs/audit/beta/`](docs/audit/beta/). Unreachable objects are freed by a [garbage collector](docs/garbage-collection.md).
+Working today: `int`/`long`/`float`/`double` arithmetic (wrapping, `/ by zero` → `ArithmeticException`), locals, branches, loops, `tableswitch`/`lookupswitch`, cross-class static calls, static fields with lazy `<clinit>` guards, objects, strings, arrays, exceptions, lambdas via `LambdaMetafactory.metafactory`, `multianewarray`, and `typeSwitch` lowering. Threads (`start`/`join`, TLS identity, worker-throw containment, interruption, `wait`/`notify`), `synchronized` blocks and methods over reentrant runtime monitors, locks, executors/futures, atomics and concurrent collections, records (including record patterns in `switch`), sealed classes, thread-safe `String.intern`, loopback TCP (`ServerSocket`/`Socket`), weak/soft/phantom references, and JVM-compatible field/array layout for `Unsafe`/`VarHandle` also work. Full `java.base` classes load on demand when reachable; see the frozen contract [`docs/beta-subset-v11.md`](docs/beta-subset-v11.md) and evidence under [`docs/audit/beta/`](docs/audit/beta/). Unreachable objects are freed by a [garbage collector](docs/garbage-collection.md).
+
+Box constructors, `Character.getName`/`codePointOf` and the `Constable`/`ConstantDesc` box methods are implemented in the runtime; class loaders answer assertion-status and package queries without a security manager, and the boot module layer exposes its empty parent layer. `Runtime.exec`, `ProcessBuilder.start` and `System.setIn`/`setOut`/`setErr` fail explicitly with `UnsupportedOperationException`; `InetAddress.isReachable` uses an unprivileged ICMP echo.
 
 Closed-image reflection works with `--reflection=full`. For a program on top of a framework, `--reflection=app` compiles every member of the input that holds the main class, and elsewhere only what the program reaches and the constructors and setters of classes that it names. Members the image has no metadata for (the classes declared in a class, method handles, …) abort at run time naming the method.
 
 `java.util.stream` is the JDK's own, compiled on demand like the rest of `java.util`, so all of its operations and collectors work. So is `java.time`, with the names of months, days and time zones in nine languages; see [docs/spring.md](docs/spring.md).
 
-Out of scope (each fails the build with a precise diagnostic): runtime class loading, `LambdaMetafactory.altMetafactory`, method-handle `invoke`/`invokeExact`, `Object.clone`, and unadmitted JDK classes.
+JDK XML baseline: the JDK's own DOM, SAX, XPath, StAX and identity Transformer classes, W3C XML Schema validation and custom `SchemaFactory` providers are compiled on demand (see `scripts/check-xml.sh`); DTD validation, catalogs and non-English XML message bundles are not verified. Basic `ObjectInputStream`/`ObjectOutputStream` round-trips are supported by runtime classes with a Spacebound-specific wire format (not JVM- or Java-serialization-compatible; see `scripts/check-serialization.sh`), including reset, `readLine`, protocol version 2 and the basic `ObjectStreamClass` descriptor surface. Out of scope (each fails the build or traps at run time naming the call): runtime class definition from bytes (`defineClass`), `LambdaMetafactory.altMetafactory`, `Proxy.getProxyClass`, `ObjectStreamClass.getSerialVersionUID`/`toString`, and withheld or unloaded JDK classes. See [`docs/beta-subset-v11.md`](docs/beta-subset-v11.md) and [`docs/spring.md`](docs/spring.md) for the exact limits.
 
 ## Project layout
 
@@ -193,6 +195,9 @@ scripts/check-v9.sh        # the probes behind the v9 contract
 scripts/check-gc.sh        # collector unit test, fixtures under forced collection
 scripts/check-enums.sh     # enums with the default JDK classes
 scripts/check-classes.sh   # Class objects, and interface calls on built-in classes
+scripts/check-core.sh      # core java.lang, collections and concurrency parity (phase 3-5)
+scripts/check-xml.sh       # DOM, SAX, XPath, Transformer, StAX parity (needs jmods)
+scripts/check-serialization.sh # basic ObjectInputStream/ObjectOutputStream round-trips
 scripts/check-streams.sh   # java.util.stream parity (needs jmods)
 scripts/check-spring.sh    # what Spring needs from the JDK, exception methods, missing optional classes
 scripts/check-https.sh     # https against servers on this computer (needs OpenSSL on Linux)
@@ -201,7 +206,7 @@ scripts/check-opt-levels.sh # all JVM parity scripts at -O0 and -O2, compared
 
 Parity scripts compile each fixture with both `java` and Spacebound and diff stdout, stderr, and exit status byte-for-byte. A few cases check a native-only expectation instead, where the contract documents a divergence.
 
-`scripts/ci.sh` needs macOS arm64 and a JDK 21 that ships `jmods`. `check-phase5.sh` runs only when `SPACEBOUND_JDK27_HOME` points at a JDK 27, because its internal-API fixtures do not compile on 21; otherwise it is reported as skipped. The same script runs on GitHub Actions for pull requests and pushes to `main` ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)). A second job there runs `check-opt-levels.sh`, which compares `-O2` with `-O0` and with the JVM, and another one runs `check-boot.sh`, which builds a Spring Boot program with Maven and compares its answers. Not part of either: `check-features.sh` (still fails to build, see the [v7 contract](docs/beta-subset-v7.md)), the Spring Boot jar checks (they need a `test.jar` that is not in the repository), and `check-jdk-inventory.sh`.
+`scripts/ci.sh` needs macOS arm64 and a JDK 21 that ships `jmods`. `check-phase5.sh` runs only when `SPACEBOUND_JDK27_HOME` points at a JDK 27, because its internal-API fixtures do not compile on 21; otherwise it is reported as skipped. The same script runs on GitHub Actions for pull requests and pushes to `main` ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)). A second job there runs `check-opt-levels.sh`, which compares `-O2` with `-O0` and with the JVM; another one runs `check-boot.sh`, which builds the Spring Boot program in `fixtures/boot` with Maven and compares its answers. Not part of either: `check-features.sh` (still fails to build, see the [v7 contract](docs/beta-subset-v7.md)), `check-jdk-inventory.sh`, and `spring-inventory.sh` (needs external Spring/AspectJ jars) and PetClinic.
 
 ## Docs
 
@@ -209,9 +214,9 @@ Parity scripts compile each fixture with both `java` and Spacebound and diff std
 - [`docs/spring.md`](docs/spring.md) — a Spring dependency injection program that runs, how to build it, and the limits
 - [`docs/garbage-collection.md`](docs/garbage-collection.md) — how the collector works, its settings, and rules for runtime code
 - [`docs/compiler-performance.md`](docs/compiler-performance.md) — what the build caches, when it reuses it, and how to measure a change
-- [`docs/beta-subset-v10.md`](docs/beta-subset-v10.md) — frozen Beta contract (v10, 2026-12-24). Earlier versions, [v1](docs/beta-subset.md) through [v9](docs/beta-subset-v9.md), are kept as history; v10 carries their rows forward
+- [`docs/beta-subset-v11.md`](docs/beta-subset-v11.md) — frozen Beta contract (v11, 2026-12-26): ABI 15, 151 tests, on-demand `java.base`, streams, JVM memory layout, Spring Boot, explicit limits. Earlier versions, [v1](docs/beta-subset.md) through [v10](docs/beta-subset-v10.md), are kept as history; v11 carries their rows forward
 - [`docs/audit/beta/`](docs/audit/beta/) — Beta readiness audit and evidence
 
 ## Status
 
-Under active development toward Beta. The Beta path (`build --no-default-jdk`) handles the frozen subset in [`docs/beta-subset-v10.md`](docs/beta-subset-v10.md) end-to-end and reports precise per-method diagnostics for anything outside it. Default builds additionally compile plain `ArrayList`/`HashMap` use (iterators included), threads, `synchronized` blocks, atomics, loopback sockets, and `--reflection=full` native reflection (methods, constructors, fields, access control, member metadata) with JVM-matching behavior; see the expansion evidence in [`docs/audit/beta/evidence/`](docs/audit/beta/evidence/) (`08-expansion` for collections, `09-threads`, `10-monitors`, `11-atomics`, `12-sockets`, `16-reflection`). A small Spring Boot web program builds from its jar and answers as on the JVM; see the [roadmap](docs/java-base-roadmap.md#spring-boot).
+Under active development toward Beta. The frozen contract is [`docs/beta-subset-v11.md`](docs/beta-subset-v11.md) (2026-12-26): `build --no-default-jdk` handles the narrow Beta path with precise diagnostics, while default builds compile reachable `java.base` classes on demand and cover core `java.lang`/collections/concurrency, streams, the JDK XML baseline (DOM/SAX/XPath/Transformer/StAX), basic object serialization (Spacebound wire format), JVM memory layout, weak references, class loaders/modules, `--reflection=full`/`app`, and the Spring Boot web program in `fixtures/boot`. Local re-verification for v11 is in [`docs/audit/beta/evidence/17-v11-recheck-2026-12-26/`](docs/audit/beta/evidence/17-v11-recheck-2026-12-26/). Still explicitly limited: Linux, XML DTD/catalog features beyond the verified JAXP baseline, JVM-compatible/custom serialization and `ObjectStreamClass.getSerialVersionUID`/`toString`, and runtime class definition. Spring PetClinic Kotlin 4.2.0 now runs natively: `scripts/check-petclinic-kotlin.sh` builds it with JDK 21 `--missing-classes=runtime --reflection=app` with 0 diagnostics and verifies the home and owner search pages, vets views, owner search/details/forms and validation, pet/visit forms and saves, `/oups`, and `/actuator` plus `/actuator/health`; see `docs/audit/beta/evidence/25-petclinic-http-surface-2026-12-27/` (Hibernate runs with its no-proxy `BytecodeProvider`). See the contract and [`docs/spring.md`](docs/spring.md).

@@ -27,6 +27,15 @@ public final class LazyClassCatalog: @unchecked Sendable {
 
     func neighbors(of name: String) -> [String]? { index.neighbors(of: name) }
 
+    /// Whether two classes come from the same archive (or nested jar).
+    func sameArchive(_ first: String, _ second: String) -> Bool {
+        guard let a = index.locations[first], let b = index.locations[second] else { return false }
+        func archive(_ location: ClassLocation) -> Substring {
+            location.displayName.prefix(upTo: location.displayName.lastIndex(of: "!") ?? location.displayName.startIndex)
+        }
+        return archive(a) == archive(b)
+    }
+
     public func snapshot() -> [String: ClassFile] {
         lock.withLock { cache }
     }
@@ -49,7 +58,7 @@ public final class LazyClassCatalog: @unchecked Sendable {
         if parsed.minorVersion == 65535 || !acceptedMajorVersions.contains(parsed.majorVersion) {
             throw ClassFileError(
                 source: location.displayName, offset: 6,
-                message: "class-file version \(parsed.majorVersion).\(parsed.minorVersion) is unsupported; Java 8 (52) to 21 (65) only")
+                message: "class-file version \(parsed.majorVersion).\(parsed.minorVersion) is unsupported; Java 5 (49) to 21 (65) only")
         }
         lock.withLock {
             if cache[name] == nil {
@@ -66,7 +75,7 @@ public final class LazyClassCatalog: @unchecked Sendable {
         guard let location = index.locations[name] else { return nil }
         let directory = location.entryPath.lastIndex(of: "!").map { location.entryPath[...$0] } ?? ""
         let path = directory + "META-INF/MANIFEST.MF"
-        return try lock.withLock {
+        return lock.withLock {
             let key = "\(location.jarPath)!\(path)"
             if let known = manifests[key] { return known }
             let data = try? reader.read(

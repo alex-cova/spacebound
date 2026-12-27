@@ -1,0 +1,4 @@
+ok XmlCore
+ok XmlCore-documents
+ok XmlCore-no-default-jdk (rejected)
+XML PASSED

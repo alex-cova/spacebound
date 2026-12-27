@@ -1,5 +1,7 @@
 # Compiler performance
 
+> Platform note: CI and the supported target are macOS 14+ arm64. Timings in this file and in the older audit that are labelled Linux x86-64 were measured with local wrappers not in the repository and are historical.
+
 What a build reuses, when, and how to measure a change to the compiler. The
 older audit is in [05_PERFORMANCE_BASELINE.md](audit/beta/05_PERFORMANCE_BASELINE.md).
 

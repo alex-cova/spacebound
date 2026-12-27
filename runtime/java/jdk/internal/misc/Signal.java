@@ -26,6 +26,13 @@ public final class Signal {
         public void handle(Signal signal) {
             throw new UnsupportedOperationException("invoking native signal handle not supported");
         }
+
+        @Override
+        public String toString() {
+            if (this == Handler.SIG_DFL) return "SIG_DFL";
+            if (this == Handler.SIG_IGN) return "SIG_IGN";
+            return super.toString();
+        }
     }
 
     private static final class Dispatcher implements Runnable {

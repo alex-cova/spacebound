@@ -83,6 +83,14 @@ final class ArrayMethods {
         doubles[index] = value;
     }
 
+    static Object newArray(Class<?> componentType, int length) {
+        return Array.newInstance(componentType, length);
+    }
+
+    static Object multiNewArray(Class<?> componentType, int[] dimensions) {
+        return Array.newInstance(componentType, dimensions);
+    }
+
     private static RuntimeException wrong(Object array) {
         if (array == null) return new NullPointerException();
         return new IllegalArgumentException(

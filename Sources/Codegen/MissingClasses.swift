@@ -10,19 +10,32 @@ public struct MissingClasses: Sendable {
     /// classes appear here when a superclass or an interface is missing.
     private let causes: [String: String]
     private let isMissing: @Sendable (String) -> Bool
+    /// Whether a call to a method that a loaded class does not have compiles
+    /// to `NoSuchMethodError` at run time rather than a diagnostic. Optional
+    /// framework branches can name methods of a newer library than the one in
+    /// the inputs; the JVM resolves them only when it executes the call.
+    public let permitsMissingMethods: Bool
 
     public static let none = MissingClasses()
 
     private init() {
         causes = [:]
         isMissing = { _ in false }
+        permitsMissingMethods = false
     }
 
     /// `provided` answers for classes that exist but are not loaded, such as
-    /// one the build rejected. Those keep their diagnostic.
-    public init(hierarchy: ClassHierarchy, provided: @escaping @Sendable (String) -> Bool) {
+    /// one the build rejected. Those keep their diagnostic. `platformMissing`
+    /// names classes of optional JDK modules left out of the image.
+    public init(
+        hierarchy: ClassHierarchy, provided: @escaping @Sendable (String) -> Bool,
+        platformMissing: @escaping @Sendable (String) -> Bool = { _ in false },
+        permitsMissingMethods: Bool = false
+    ) {
+        self.permitsMissingMethods = permitsMissingMethods
         let isMissing: @Sendable (String) -> Bool = { name in
-            !hierarchy.isLoaded(name) && !isPlatformClassName(name) && !provided(name)
+            !hierarchy.isLoaded(name) && !provided(name)
+                && (!isPlatformClassName(name) || platformMissing(name))
         }
         var causes: [String: String] = [:]
         var visited = Set<String>()

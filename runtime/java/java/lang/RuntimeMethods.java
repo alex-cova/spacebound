@@ -88,6 +88,48 @@ public final class RuntimeMethods {
                 + System.getProperty("java.library.path") + " (a native image loads no libraries)");
     }
 
+    static void gc(Runtime runtime) {
+        System.gc();
+    }
+
+    private static UnsupportedOperationException unsupportedProcess() {
+        return new UnsupportedOperationException("Spacebound does not start external processes");
+    }
+
+    static Process exec(Runtime runtime, String command) {
+        Objects.requireNonNull(command);
+        throw unsupportedProcess();
+    }
+
+    static Process exec(Runtime runtime, String command, String[] environment) {
+        Objects.requireNonNull(command);
+        Objects.requireNonNull(environment);
+        throw unsupportedProcess();
+    }
+
+    static Process exec(Runtime runtime, String command, String[] environment, File directory) {
+        Objects.requireNonNull(command);
+        Objects.requireNonNull(environment);
+        throw unsupportedProcess();
+    }
+
+    static Process exec(Runtime runtime, String[] command) {
+        Objects.requireNonNull(command);
+        throw unsupportedProcess();
+    }
+
+    static Process exec(Runtime runtime, String[] command, String[] environment) {
+        Objects.requireNonNull(command);
+        Objects.requireNonNull(environment);
+        throw unsupportedProcess();
+    }
+
+    static Process exec(Runtime runtime, String[] command, String[] environment, File directory) {
+        Objects.requireNonNull(command);
+        Objects.requireNonNull(environment);
+        throw unsupportedProcess();
+    }
+
     @Deprecated
     static void runFinalization(Runtime runtime) {}
 }

@@ -1,0 +1,17 @@
+PetClinic Kotlin 4.2.0 follow-up — 2026-12-26 (macOS arm64)
+JVM source commit: a2a84574c73051783dbe6ef8dc02490a47ebc0c0 (Gradle jar built with JDK 17 toolchain)
+jar: /tmp/spring-petclinic-kotlin/build/libs/spring-petclinic-kotlin-4.2.0.jar
+jar sha256: b3d797a2501f83047f95ebbfc01ea9f704904116cd1a63de34d23738c2055511
+JVM baseline: evidence 18 (GET / and /owners/find both 200, title "PetClinic :: a Spring Framework demonstration")
+
+Build command:
+  export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.11-amzn
+  .build/debug/spacebound build <jar> -o /tmp/spacebound-petclinic5/petclinic \
+    --jdk "$JAVA_HOME" --missing-classes=runtime --reflection=app \
+    --stats-json /tmp/spacebound-petclinic5/stats.json
+
+result: linked=True diagnostics=0 classes_loaded=37799 classes_parsed=11641 classes_compiled=9264 methods_reachable=66450 codegen_modules_attempted=11632 total_seconds=220.0
+binary: /tmp/spacebound-petclinic5/petclinic (355514400 bytes)
+build warning: 368 classes are not in the inputs; using them throws NoClassDefFoundError (petclinic-build.log)
+Runtime: SERVER_PORT=18083 /tmp/spacebound-petclinic5/petclinic
+Startup failure: java.lang.IllegalArgumentException: Unable to instantiate factory class [org.springframework.boot.webmvc.WebMvcWebApplicationTypeDeducer] for factory type [org.springframework.boot.WebApplicationType$Deducer]; caused by ClassNotFoundException (see petclinic-startup.log).

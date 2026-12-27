@@ -111,8 +111,6 @@ func isUnusedLiteral(caller: String, name: String) -> Bool {
 
 func isUnimplementedTimeCall(owner: String, name: String) -> Bool {
     switch (owner, name) {
-    // Changes to the table of currencies, in a file or a property.
-    case ("java/util/Currency", "getValidCurrencyData"), ("java/util/Currency$CurrencyProperty", "info"): return true
     default: return false
     }
 }

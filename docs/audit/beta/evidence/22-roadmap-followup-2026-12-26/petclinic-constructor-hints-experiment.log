@@ -1,0 +1,57 @@
+spacebound: warning: 1218 classes are not in the inputs; using them throws NoClassDefFoundError: android.os.Build$VERSION, apple.security.AppleProvider, ch.qos.logback.classic.boolex.package-info, ch.qos.logback.classic.encoder.package-info, ch.qos.logback.classic.filter.package-info, ch.qos.logback.classic.joran.action.package-info, ch.qos.logback.classic.joran.package-info, ch.qos.logback.classic.joran.sanity.package-info, ch.qos.logback.classic.joran.serializedModel.package-info, ch.qos.logback.classic.jul.package-info and 1208 more
+Error: com/mysql/cj/jdbc/result/ResultSetImpl.getObject(I)Ljava/lang/Object; @389: cannot compile new java.lang.Float: no implementation
+com/mysql/cj/jdbc/result/ResultSetImpl.getObjectStoredProc(II)Ljava/lang/Object; @392: cannot compile new java.lang.Float: no implementation
+com/mysql/cj/protocol/a/authentication/AuthenticationKerberosClient.lambda$nextAuthenticationStep$1(Ljava/lang/String;Ljava/lang/String;)Ljavax/security/sasl/SaslClient; @14: cannot compile call to unloaded class javax/security/sasl/Sasl
+com/mysql/cj/protocol/a/authentication/AuthenticationKerberosClient.lambda$nextAuthenticationStep$2(Lcom/mysql/cj/protocol/a/NativePacketPayload;Ljava/util/List;)Ljava/lang/Void; @11: cannot compile call to unloaded class javax/security/sasl/SaslClient
+com/mysql/cj/protocol/a/authentication/AuthenticationLdapSaslClientPlugin.lambda$nextAuthenticationStep$1(Ljava/lang/String;)Ljavax/security/sasl/SaslClient; @20: cannot compile call to unloaded class javax/security/sasl/Sasl
+com/mysql/cj/protocol/a/authentication/AuthenticationLdapSaslClientPlugin.lambda$nextAuthenticationStep$2(Lcom/mysql/cj/protocol/a/NativePacketPayload;Ljava/util/List;)Ljava/lang/Void; @11: cannot compile call to unloaded class javax/security/sasl/SaslClient
+com/mysql/cj/protocol/a/authentication/AuthenticationLdapSaslClientPlugin.nextAuthenticationStep(Lcom/mysql/cj/protocol/a/NativePacketPayload;Ljava/util/List;)Z @420: cannot compile call to unloaded class javax/security/sasl/Sasl
+java/awt/Component.<clinit>()V @93: cannot compile call to unloaded class java/awt/Toolkit
+java/awt/Component.<init>()V @130: cannot compile call to unloaded class sun/awt/AppContext
+java/lang/ProcessEnvironment.<clinit>()V @0: cannot compile call to java/lang/ProcessEnvironment.environ()[[B: no implementation
+java/lang/ProcessHandleImpl$1.run()V @48: cannot compile call to java/lang/ProcessHandleImpl.waitForProcessExit0(JZ)I: no implementation
+java/lang/ProcessImpl.<clinit>()V @65: cannot compile call to java/lang/ProcessImpl.init()V: no implementation
+java/lang/ProcessImpl.<init>([B[BI[BI[B[IZZ)V @52: cannot compile call to java/lang/ProcessImpl.forkAndExec(I[B[B[BI[BI[B[IZ)I: no implementation
+java/lang/SecurityManager.addNonExportedPackages(Ljava/lang/ModuleLayer;)V @0: cannot compile call to unloaded class jdk/internal/module/ModuleLoaderMap
+javax/net/ssl/SSLServerSocketFactory$DefaultFactoryHolder.<clinit>()V @4: no implementation: javax/net/ssl/SSLSocketFactory.getSecurityProperty(Ljava/lang/String;)Ljava/lang/String;
+javax/net/ssl/SSLServerSocketFactory$DefaultFactoryHolder.log(Ljava/lang/String;)V @0: cannot access field of unloaded class javax/net/ssl/SSLSocketFactory
+net/bytebuddy/description/type/TypeDescription$Generic$AnnotationReader$Delegator$ForLoadedExecutableExceptionType.equals(Ljava/lang/Object;)Z @53: cannot compile call to unloaded class java/lang/reflect/AccessibleObject
+net/bytebuddy/description/type/TypeDescription$Generic$AnnotationReader$Delegator$ForLoadedExecutableExceptionType.hashCode()I @14: cannot compile call to unloaded class java/lang/reflect/AccessibleObject
+net/bytebuddy/description/type/TypeDescription$Generic$AnnotationReader$Delegator$ForLoadedExecutableParameterType.equals(Ljava/lang/Object;)Z @53: cannot compile call to unloaded class java/lang/reflect/AccessibleObject
+net/bytebuddy/description/type/TypeDescription$Generic$AnnotationReader$Delegator$ForLoadedExecutableParameterType.hashCode()I @14: cannot compile call to unloaded class java/lang/reflect/AccessibleObject
+net/bytebuddy/utility/privilege/SetAccessibleAction.equals(Ljava/lang/Object;)Z @37: cannot compile call to unloaded class java/lang/reflect/AccessibleObject
+net/bytebuddy/utility/privilege/SetAccessibleAction.hashCode()I @14: cannot compile call to unloaded class java/lang/reflect/AccessibleObject
+org/apache/catalina/startup/Catalina.initStreams()V @10: cannot compile call to unloaded class java/lang/System
+org/glassfish/jaxb/runtime/v2/model/impl/RuntimeBuiltinLeafInfoImpl$10.convertToBufferedImage(Ljava/awt/Image;)Ljava/awt/image/BufferedImage; @12: cannot compile new java.awt.MediaTracker: no implementation
+org/glassfish/jaxb/runtime/v2/model/impl/RuntimeBuiltinLeafInfoImpl$10.parse(Ljava/lang/CharSequence;)Ljava/awt/Image; @31: cannot compile call to unloaded class javax/imageio/ImageIO
+org/glassfish/jaxb/runtime/v2/model/impl/RuntimeBuiltinLeafInfoImpl$10.print(Ljava/awt/Image;)Lorg/glassfish/jaxb/runtime/v2/runtime/unmarshaller/Base64Data; @39: cannot compile call to unloaded class javax/imageio/ImageIO
+org/glassfish/jaxb/runtime/v2/model/impl/RuntimeBuiltinLeafInfoImpl.<clinit>()V @445: class literals need reflection (unsupported): java.awt.Image
+org/glassfish/jaxb/runtime/v2/runtime/reflect/Accessor.isValueTypeAbstractable()Z @4: class literals need reflection (unsupported): java.awt.Image
+org/h2/schema/TriggerObject.loadFromSource()Lorg/h2/api/Trigger; @46: cannot compile call to unloaded class javax/script/CompiledScript
+org/h2/store/fs/disk/FilePathDisk.freeMemoryAndFinalize()V @25: cannot compile call to unloaded class java/lang/Runtime
+org/h2/tools/Server.openBrowser(Ljava/lang/String;)V @130: cannot compile call to unloaded class java/lang/Runtime
+org/h2/util/Profiler.exec([Ljava/lang/String;)Ljava/lang/String; @20: cannot compile call to unloaded class java/lang/Runtime
+org/h2/util/SourceCompiler$ClassFileManager.<init>(Ljavax/tools/StandardJavaFileManager;)V @2: cannot compile call to unloaded class javax/tools/ForwardingJavaFileManager
+org/h2/util/SourceCompiler$StringJavaFileObject.<init>(Ljava/lang/String;Ljava/lang/String;)V @9: cannot access field of unloaded class javax/tools/JavaFileObject$Kind
+org/h2/util/SourceCompiler.<clinit>()V @10: cannot compile call to unloaded class javax/tools/ToolProvider
+org/h2/util/SourceCompiler.getCompiledScript(Ljava/lang/String;)Ljavax/script/CompiledScript; @72: cannot compile new javax.script.ScriptEngineManager: no implementation
+org/h2/util/SourceCompiler.javacSun(Ljava/nio/file/Path;)V @24: cannot compile call to unloaded class java/lang/System
+org/h2/util/SourceCompiler.javaxToolsJavac(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Ljava/lang/Class; @28: cannot compile call to unloaded class javax/tools/JavaCompiler
+org/h2/util/Utils.collectGarbage()V @17: cannot compile call to unloaded class java/lang/Runtime
+org/h2/util/Utils10.setTcpQuickack(Ljava/net/Socket;Z)Z @1: cannot access field of unloaded class jdk/net/ExtendedSocketOptions
+org/hibernate/models/internal/jdk/JdkRecordComponentDetails.<init>(Ljava/lang/reflect/RecordComponent;Lorg/hibernate/models/spi/ClassDetails;Lorg/hibernate/models/spi/ModelsContext;)V @7: cannot compile call to unloaded class java/lang/reflect/RecordComponent
+org/hibernate/property/access/spi/GetterFieldImpl.get(Ljava/lang/Object;)Ljava/lang/Object; @29: cannot compile call to unloaded class java/lang/reflect/Field
+org/hibernate/validator/internal/engine/scripting/DefaultScriptEvaluatorFactory.createNewScriptEvaluator(Ljava/lang/String;)Lorg/hibernate/validator/spi/scripting/ScriptEvaluator; @5: cannot compile call to unloaded class javax/script/ScriptEngineManager
+org/hibernate/validator/internal/engine/scripting/DefaultScriptEvaluatorFactory.getScriptEngineManager()Ljavax/script/ScriptEngineManager; @19: cannot compile new javax.script.ScriptEngineManager: no implementation
+org/hibernate/validator/internal/engine/scripting/DefaultScriptEvaluatorFactory.getThreadContextClassLoaderScriptEngineManager()Ljavax/script/ScriptEngineManager; @19: cannot compile new javax.script.ScriptEngineManager: no implementation
+org/hibernate/validator/spi/scripting/ScriptEngineScriptEvaluator.doEvaluate(Ljava/lang/String;Ljava/util/Map;)Ljava/lang/Object; @5: cannot compile new javax.script.SimpleBindings: no implementation
+org/hibernate/validator/spi/scripting/ScriptEngineScriptEvaluator.engineAllowsParallelAccessFromMultipleThreads()Z @4: cannot compile call to unloaded class javax/script/ScriptEngine
+org/slf4j/helpers/Util$ClassContextSecurityManager.getClassContext()[Ljava/lang/Class; @1: cannot compile call to java/lang/SecurityManager.getClassContext()[Ljava/lang/Class;: no implementation
+org/springframework/aot/hint/SimpleTypeReference.isValidClassName(Ljava/lang/String;)Z @43: cannot compile call to unloaded class javax/lang/model/SourceVersion
+org/springframework/core/metrics/jfr/FlightRecorderStartupEvent.<init>(JLjava/lang/String;J)V @1: cannot compile call to unloaded class jdk/jfr/Event
+org/springframework/core/metrics/jfr/FlightRecorderStartupStep.<init>(JLjava/lang/String;JLjava/util/function/Consumer;)V @34: no implementation: org/springframework/core/metrics/jfr/FlightRecorderStartupEvent.begin()V
+org/springframework/core/metrics/jfr/FlightRecorderStartupStep.end()V @4: no implementation: org/springframework/core/metrics/jfr/FlightRecorderStartupEvent.end()V
+org/springframework/validation/beanvalidation/HibernateValidator92Delegate.adaptClassLoaderAndBeanProvider(Ljakarta/validation/Configuration;Lorg/springframework/context/ApplicationContext;)Z @39: no implementation: org/hibernate/validator/HibernateValidatorConfiguration.beanProvider(Lorg/hibernate/validator/spi/bean/BeanProvider;)Lorg/hibernate/validator/BaseHibernateValidatorConfiguration;
+sun/management/ThreadImpl.findDeadlockedThreads()[J @20: cannot compile call to sun/management/ThreadImpl.findDeadlockedThreads0()[Ljava/lang/Thread;: no implementation
+sun/util/locale/provider/LocaleResources.getCurrencyName(Ljava/lang/String;)Ljava/lang/String; @81: no implementation: sun/util/resources/LocaleData.getCurrencyNames(Ljava/util/Locale;)Lsun/util/resources/OpenListResourceBundle;
+sun/util/locale/provider/LocaleResources.getLocaleName(Ljava/lang/String;)Ljava/lang/String; @81: no implementation: sun/util/resources/LocaleData.getLocaleNames(Ljava/util/Locale;)Lsun/util/resources/OpenListResourceBundle;

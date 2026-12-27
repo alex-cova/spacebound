@@ -60,6 +60,11 @@ public final class InnocuousThread extends Thread {
     }
 
     @Override
+    public void run() {
+        super.run();
+    }
+
+    @Override
     public void setUncaughtExceptionHandler(UncaughtExceptionHandler handler) {
         // The thread ignores it.
     }

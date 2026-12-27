@@ -14,8 +14,12 @@ public class Management {
                 + (Math.abs(System.currentTimeMillis() - runtime.getStartTime()) < 60_000));
         System.out.println((runtime.getClassPath() != null) + " "
                 + runtime.getSystemProperties().get("java.specification.version"));
+        // Some JDK 21 builds report zero heap-used until enough allocation
+        // has happened; keep a live 4 MB array so the usage figure is real.
+        byte[] keep = new byte[4 * 1024 * 1024];
+        keep[0] = 1;
         MemoryUsage heap = ManagementFactory.getMemoryMXBean().getHeapMemoryUsage();
-        System.out.println((heap.getUsed() > 0) + " " + (heap.getUsed() <= heap.getCommitted()));
+        System.out.println((heap.getUsed() > 0) + " " + (heap.getUsed() <= heap.getCommitted()) + " " + (keep[0] == 1));
         OperatingSystemMXBean system = ManagementFactory.getOperatingSystemMXBean();
         System.out.println(system.getName().equals(System.getProperty("os.name")) + " "
                 + (system.getAvailableProcessors() == Runtime.getRuntime().availableProcessors()));

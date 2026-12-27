@@ -1,0 +1,15 @@
+updating /tmp/spring-petclinic-kotlin
+Already up to date.
+building Boot jar (tests skipped)
+For more on this, please refer to https://docs.gradle.org/9.9.4/userguide/command_line_interface.html#sec:command_line_warnings in the Gradle documentation.
+
+BUILD SUCCESSFUL in 697ms
+4 actionable tasks: 4 up-to-date
+Consider enabling configuration cache to speed up this build: https://docs.gradle.org/9.9.4/userguide/configuration_cache_enabling.html
+jar: /tmp/spring-petclinic-kotlin/build/libs/spring-petclinic-kotlin-4.2.0.jar ( 67M)
+spacebound build exit: 0
+main_class=org.springframework.samples.petclinic.PetClinicApplicationKt classes_loaded=37799 methods_reachable=210905 diagnostics=0 linked=True
+trying native executable on port 18083
+native / status: 200; native /owners/find status: 200
+ok PetClinic natively
+GATE_EXIT=0

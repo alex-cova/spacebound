@@ -19,6 +19,9 @@ public struct ReachabilityHint: Sendable {
     public var type: String
     /// The entry counts once this class is in the program.
     public var condition: String?
+    /// Keep the class and its resource bytes, but run none of its code. Spring
+    /// reads the metadata of auto-configurations that its conditions exclude.
+    public var presentOnly = false
     public var allConstructors = false
     public var publicConstructors = false
     /// Those of the class itself, and the public ones it inherits.

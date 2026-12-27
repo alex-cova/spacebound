@@ -1,0 +1,12 @@
+Building for debugging...
+[Computing dependencies]
+[3 / 31]
+Build complete! (0.56 sec)
+ok LangCore
+ok CollectionsCore
+ok ConcurrencyCore
+ok LangCore-gc-stress
+ok CollectionsCore-gc-stress
+ok ConcurrencyCore-gc-stress
+CORE PASSED
+check-core exit=0

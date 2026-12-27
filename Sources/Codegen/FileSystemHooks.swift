@@ -21,7 +21,8 @@ func fileSystemFunction(owner: String, name: String, descriptor: String) -> Stri
             "realpath0", "symlink0", "stat0", "lstat0", "fstat0", "access0", "chown0", "lchown0", "fchown0",
             "chmod0", "fchmod0", "utimes0", "futimes0", "futimens0", "lutimes0", "opendir0", "closedir",
             "readdir0", "read0", "write0", "getpwuid", "getgrgid", "getpwnam0", "getgrnam0", "strerror", "init",
-            "statvfs0",
+            "statvfs0", "dup", "openat0", "rewind", "getlinelen", "unlinkat0", "mknod0", "renameat0",
+            "fstatat0", "fdopendir", "fgetxattr0", "fsetxattr0", "fremovexattr0", "flistxattr",
         ]
         // `close`, `chown` and others also name the Java method that calls
         // the native one; `fchown0` and `closedir` do not differ that way.
@@ -29,12 +30,17 @@ func fileSystemFunction(owner: String, name: String, descriptor: String) -> Stri
     case bsdNatives:
         switch name {
         case "clonefile0", "setattrlist0", "fsetattrlist0": return "spacebound_nio_\(name.dropLast())"
+        case "getfsstat": return "spacebound_nio_getfsstat"
+        case "fsstatEntry": return "spacebound_nio_fsstat_entry"
+        case "endfsstat": return "spacebound_nio_endfsstat"
+        case "getmntonname0": return "spacebound_nio_getmntonname"
         default: return nil
         }
     case "sun/nio/fs/UnixFileSystem": return name == "bufferedCopy0" ? "spacebound_nio_buffered_copy" : nil
     case "java/io/UnixFileSystem": return unixFileSystemFunction(name)
     case "sun/nio/ch/UnixFileDispatcherImpl":
         return [
+            "setDirect0": "spacebound_channel_set_direct",
             "read0": "spacebound_channel_read", "pread0": "spacebound_channel_pread",
             "write0": "spacebound_channel_write", "pwrite0": "spacebound_channel_pwrite",
             "force0": "spacebound_channel_force", "seek0": "spacebound_channel_seek",
@@ -217,9 +223,7 @@ func fileSystemAnswer(owner: String, name: String) -> Int? {
 func isUnimplementedFileSystemClass(caller: String, name: String) -> Bool {
     // There is no security manager to ask for permission.
     if caller.hasPrefix("java/io/") { return name == "java/lang/RuntimePermission" }
-    if caller == "jdk/internal/ref/Cleaner" {
-        return name == "java/security/AccessController" || name == "jdk/internal/ref/Cleaner$1"
-    }
+    if caller == "jdk/internal/ref/Cleaner" { return false }
     let isChannel = caller.hasPrefix("java/nio/channels/") || caller.hasPrefix("sun/nio/ch/")
     guard isChannel || caller.hasPrefix("java/nio/file/") || caller.hasPrefix("sun/nio/fs/") else { return false }
     // Channels find their provider as a service.
@@ -227,13 +231,10 @@ func isUnimplementedFileSystemClass(caller: String, name: String) -> Bool {
     return [
         "java/lang/SecurityManager", "java/lang/RuntimePermission", "java/security/AccessController",
         "java/util/ServiceLoader", "java/io/FilePermission",
-        "sun/nio/fs/LinuxFileStore", "sun/nio/fs/BsdFileStore",
         "sun/nio/fs/LinuxWatchService", "sun/nio/fs/PollingWatchService", "sun/nio/fs/LinuxDosFileAttributeView",
         "sun/nio/fs/LinuxUserDefinedFileAttributeView", "sun/nio/fs/BsdUserDefinedFileAttributeView",
-        "sun/nio/fs/MimeTypesFileTypeDetector", "sun/nio/fs/UTIFileTypeDetector",
-        "sun/nio/fs/UnixSecureDirectoryStream", "sun/nio/fs/MacOSXNativeDispatcher",
-        // Privileged actions. `AccessController` is on this list, so nothing runs them.
-        "java/nio/file/spi/FileSystemProvider$1",
+        "sun/nio/fs/MimeTypesFileTypeDetector",
+        "sun/nio/fs/UnixSecureDirectoryStream",
     ].contains(name)
 }
 
@@ -242,16 +243,11 @@ func isUnimplementedFileSystemClass(caller: String, name: String) -> Bool {
 func isUnimplementedFileSystemCall(owner: String, name: String) -> Bool {
     switch owner {
     case unixNatives:
-        return [
-            "dup", "rewind", "getlinelen", "openat0", "unlinkat0", "renameat0", "fstatat0", "mknod0", "fdopendir",
-            "fgetxattr0", "fsetxattr0", "fremovexattr0", "flistxattr",
-        ].contains(name)
+        return false
     case "sun/nio/ch/UnixFileDispatcherImpl":
-        return name == "setDirect0"
-    // A copy on another thread, for `ExtendedCopyOption.INTERRUPTIBLE`.
-    case "sun/nio/fs/Cancellable": return name == "runInterruptibly"
+        return false
     case "sun/nio/fs/LinuxNativeDispatcher": return !["posix_fadvise", "directCopy0"].contains(name)
-    case bsdNatives: return ["getfsstat", "fsstatEntry", "endfsstat", "getmntonname0"].contains(name)
+    case bsdNatives: return false
     default: return false
     }
 }

@@ -5,4 +5,12 @@ final class ConstructorMethods {
     static String toGenericString(Constructor<?> constructor) {
         return ExecutableMethods.toGenericString(constructor);
     }
+
+    static byte[] getTypeAnnotationBytes0(Constructor<?> constructor) {
+        return null;
+    }
+
+    static AnnotatedType getAnnotatedReceiverType(Constructor<?> constructor) {
+        return null;
+    }
 }

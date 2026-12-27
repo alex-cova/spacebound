@@ -50,6 +50,9 @@ enum InventoryAdmission: String, Encodable {
     case runtime
     /// Named by no catalog: code that needs it does not build.
     case notAdmitted = "not_admitted"
+    /// Deliberately left out of the catalog: a withheld package, or a nested
+    /// class of a class whose body the runtime replaces.
+    case withheld
 }
 
 /// One class of a probed module. The method lists are complete: together with
@@ -67,6 +70,11 @@ struct InventoryClass: Encodable {
     /// Those of `runtimeHook` and `nativeBound` that end the program when they
     /// are called, because they exist by name only.
     var stops: [String] = []
+    /// Members that are not public API: private/package helpers, and the
+    /// synthetic bridges javac adds. A runtime-owned class replaces these too.
+    var nonApi: [String] = []
+    /// Why a `withheld` class is left out of the catalog.
+    var withheldReason: String? = nil
 }
 
 /// The admission of a class with these runtime methods, by the catalogs that
@@ -75,6 +83,7 @@ func inventoryAdmission(_ name: String, hasRuntimeMethods: Bool) -> InventoryAdm
     if isRuntimeOwnedClass(name) { return .runtime }
     if defaultBuildJDKAdmits.contains(name) { return .always }
     if !onDemandModules(of: name).isEmpty { return .onDemand }
+    if withheldPolicyReason(for: name) != nil || isNestedOfRuntimeClass(name) { return .withheld }
     return hasRuntimeMethods ? .runtime : .notAdmitted
 }
 
@@ -114,17 +123,44 @@ public struct InventoryRequest: Sendable {
     public var modules: [String]
     public var probe: Bool
     public var clang: String?
+    /// The runtime directory, whose `classes` are the methods that replace
+    /// or add to a JDK class in a default build.
+    public var runtimeDir: String?
 
     public init(
         jdkHome: String, statsJson: String? = nil, modules: [String] = [],
-        probe: Bool = false, clang: String? = nil
+        probe: Bool = false, clang: String? = nil, runtimeDir: String? = nil
     ) {
         self.jdkHome = jdkHome
         self.statsJson = statsJson
         self.modules = modules
         self.probe = probe
         self.clang = clang
+        self.runtimeDir = runtimeDir
     }
+}
+
+/// Classes of `runtime/classes`: replacements of JDK classes and the
+/// `<Class>Methods` classes that add methods to runtime-owned ones.
+private func loadRuntimeOverlay(directory: String) -> [String: ClassFile] {
+    let root = URL(fileURLWithPath: directory).appendingPathComponent("classes")
+    guard let enumerator = FileManager.default.enumerator(
+        at: root, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]
+    ) else { return [:] }
+    var out: [String: ClassFile] = [:]
+    for case let url as URL in enumerator where url.pathExtension == "class" {
+        // The `<Class>Methods` additions supply methods the runtime-owned
+        // class lacks. `Perf` is a small public replacement whose callers only
+        // use its methods and static singleton.
+        let simple = url.deletingPathExtension().lastPathComponent
+        let stableReplacement = simple == "Perf" && url.path.contains("/jdk/internal/perf/")
+        guard simple.hasSuffix("Methods") || stableReplacement else { continue }
+        guard let data = try? Data(contentsOf: url),
+            let parsed = try? withoutDeadBranches(ClassFile.parse(data, source: url.path))
+        else { continue }
+        out[parsed.thisClass] = parsed
+    }
+    return out
 }
 
 private struct ClassifiedMethod {
@@ -218,6 +254,9 @@ public func runJDKInventory(_ request: InventoryRequest) throws {
                 var row = InventoryClass(module: mod.name, name: parsed.thisClass, admission: .notAdmitted)
                 for method in parsed.methods {
                     let member = method.name + method.descriptor
+                    if method.accessFlags & 0x0001 == 0 || method.accessFlags & 0x1000 != 0 {
+                        row.nonApi.append(member)
+                    }
                     let isStatic = method.accessFlags & 0x0008 != 0
                     let intrinsic = isIntrinsic(
                         owner: parsed.thisClass, name: method.name,
@@ -249,6 +288,10 @@ public func runJDKInventory(_ request: InventoryRequest) throws {
                 if shouldProbe(mod.name) {
                     row.admission = inventoryAdmission(
                         parsed.thisClass, hasRuntimeMethods: !row.runtimeHook.isEmpty || !row.nativeBound.isEmpty)
+                    if row.admission == .withheld {
+                        row.withheldReason = withheldPolicyReason(for: parsed.thisClass)
+                            ?? "the runtime replaces the class and its internals"
+                    }
                     classRows[parsed.thisClass] = row
                 }
             }
@@ -274,14 +317,18 @@ public func runJDKInventory(_ request: InventoryRequest) throws {
             "spacebound: probing \(concrete.count) concrete methods "
                 + "(\(probedClassNames.count) classes)\n",
             stderr)
-        let hierarchy = ClassHierarchy(classes: kept)
+        // A default build resolves calls against the runtime's replacements
+        // and its `<Class>Methods` additions, not only the JMOD bytes.
+        let overlay = request.runtimeDir.map(loadRuntimeOverlay(directory:)) ?? [:]
+        let probeClasses = kept.merging(overlay) { _, runtime in runtime }
+        let hierarchy = ClassHierarchy(classes: probeClasses)
         var clinits = Set<String>()
-        for (name, classFile) in kept where classFile.methods.contains(where: {
+        for (name, classFile) in probeClasses where classFile.methods.contains(where: {
             $0.name == "<clinit>" && $0.descriptor == "()V" && $0.code != nil
         }) {
             clinits.insert(name)
         }
-        let slots = vtableSlots(classes: kept)
+        let slots = vtableSlots(classes: probeClasses)
         let context = CodegenContext(
             hierarchy: hierarchy, clinits: clinits,
             targetTriple: reportToolchain.targetTriple, vtableSlots: slots)

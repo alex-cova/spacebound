@@ -1,0 +1,17 @@
+Exception in thread "main" java.lang.IllegalArgumentException: Unable to instantiate factory class [org.springframework.boot.webmvc.WebMvcWebApplicationTypeDeducer] for factory type [org.springframework.boot.WebApplicationType$Deducer]
+	at org.springframework.core.io.support.SpringFactoriesLoader$FailureHandler.spacebound$ref$8$122(SpringFactoriesLoader.java)
+	at org.springframework.core.io.support.SpringFactoriesLoader$FailureHandler.lambda$throwing$0(SpringFactoriesLoader.java:621)
+	at org.springframework.core.io.support.SpringFactoriesLoader$FailureHandler.lambda$handleMessage$0(SpringFactoriesLoader.java:645)
+	at org.springframework.core.io.support.SpringFactoriesLoader.instantiateFactory(SpringFactoriesLoader.java:214)
+	at org.springframework.core.io.support.SpringFactoriesLoader.load(SpringFactoriesLoader.java:190)
+	at org.springframework.core.io.support.SpringFactoriesLoader.load(SpringFactoriesLoader.java:129)
+	at org.springframework.boot.WebApplicationType.deduce(WebApplicationType.java:53)
+	at org.springframework.boot.SpringApplication.<init>(SpringApplication.java:267)
+	at org.springframework.boot.SpringApplication.<init>(SpringApplication.java:249)
+	at org.springframework.boot.SpringApplication.run(SpringApplication.java:1355)
+	at org.springframework.boot.SpringApplication.run(SpringApplication.java:1344)
+	at org.springframework.samples.petclinic.PetClinicApplicationKt.main(PetClinicApplication.kt:34)
+Caused by: java.lang.ClassNotFoundException: org.springframework.boot.webmvc.WebMvcWebApplicationTypeDeducer
+	at org.springframework.util.ClassUtils.forName(ClassUtils.java:297)
+	at org.springframework.core.io.support.SpringFactoriesLoader.instantiateFactory(SpringFactoriesLoader.java:207)
+	... 8 more

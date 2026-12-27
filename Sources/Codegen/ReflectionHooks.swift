@@ -19,13 +19,24 @@ func reflectionFunction(owner: String, name: String, descriptor: String) -> Stri
         case ("isSealed", "()Z"): return "spacebound_class_is_sealed"
         case ("isRecord", "()Z"): return "spacebound_class_is_record"
         case ("getNestHost", "()Ljava/lang/Class;"): return "spacebound_class_nest_host"
+        case ("getNestMembers", "()[Ljava/lang/Class;"): return "spacebound_class_nest_members"
+        case ("getAnnotatedSuperclass", "()Ljava/lang/reflect/AnnotatedType;"):
+            return "spacebound_class_annotated_superclass"
+        case ("getAnnotatedInterfaces", "()[Ljava/lang/reflect/AnnotatedType;"):
+            return "spacebound_class_annotated_interfaces"
         case ("isNestmateOf", "(Ljava/lang/Class;)Z"): return "spacebound_class_are_nest_mates"
         case ("getRecordComponents", "()[Ljava/lang/reflect/RecordComponent;"):
             return "spacebound_class_record_components"
         default: return nil
         }
     case "java/lang/reflect/AccessibleObject":
-        return name.contains("Annotation") ? reflectionSupertypeFunction(name: name, descriptor: descriptor) : nil
+        switch (name, descriptor) {
+        case ("equals", "(Ljava/lang/Object;)Z"): return "spacebound_member_equals"
+        case ("hashCode", "()I"): return "spacebound_member_hash"
+        case ("toString", "()Ljava/lang/String;"): return "spacebound_member_to_string"
+        default:
+            return name.contains("Annotation") ? reflectionSupertypeFunction(name: name, descriptor: descriptor) : nil
+        }
     case "java/lang/reflect/AnnotatedType":
         if (name, descriptor) == ("getType", "()Ljava/lang/reflect/Type;") { return "spacebound_annotated_type" }
         member = false
@@ -60,6 +71,10 @@ func reflectionFunction(owner: String, name: String, descriptor: String) -> Stri
     case ("getAnnotatedType", "()Ljava/lang/reflect/AnnotatedType;"),
         ("getAnnotatedReturnType", "()Ljava/lang/reflect/AnnotatedType;"):
         return "spacebound_member_annotated_type"
+    case ("getAnnotatedExceptionTypes", "()[Ljava/lang/reflect/AnnotatedType;"):
+        return "spacebound_executable_annotated_exception_types"
+    case ("getAnnotatedParameterTypes", "()[Ljava/lang/reflect/AnnotatedType;"):
+        return "spacebound_executable_annotated_parameter_types"
     case ("getName", _), ("getDeclaringClass", _), ("getModifiers", _), ("isSynthetic", _):
         return member ? reflectionSupertypeFunction(name: name, descriptor: descriptor) : nil
     default:
@@ -90,6 +105,14 @@ private func recordComponentFunction(name: String, descriptor: String) -> String
     case ("getGenericType", "()Ljava/lang/reflect/Type;"): return "spacebound_component_generic_type"
     case ("getAccessor", "()Ljava/lang/reflect/Method;"): return "spacebound_component_accessor"
     case ("getDeclaringRecord", "()Ljava/lang/Class;"): return "spacebound_component_record"
+    case ("getGenericSignature", "()Ljava/lang/String;"): return "spacebound_component_generic_signature"
+    case ("getAnnotatedType", "()Ljava/lang/reflect/AnnotatedType;"): return "spacebound_component_annotated_type"
+    case ("getAnnotation", "(Ljava/lang/Class;)Ljava/lang/annotation/Annotation;"):
+        return "spacebound_component_annotation"
+    case ("getAnnotations", "()[Ljava/lang/annotation/Annotation;"): return "spacebound_component_annotations"
+    case ("getDeclaredAnnotations", "()[Ljava/lang/annotation/Annotation;"):
+        return "spacebound_component_declared_annotations"
+    case ("toString", "()Ljava/lang/String;"): return "spacebound_component_to_string"
     default: return nil
     }
 }

@@ -1,8 +1,11 @@
 package java.lang;
 
 import java.net.URL;
+import java.nio.ByteBuffer;
+import java.security.CodeSource;
 import java.security.ProtectionDomain;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -68,5 +71,83 @@ public final class ClassLoaderMethods {
 
     public static Stream<Package> bootPackages() {
         return Packages.all(0).stream();
+    }
+
+    private static final Map<ClassLoader, Map<String, NamedPackage>> NAMED = new WeakHashMap<>();
+
+    static NamedPackage getNamedPackage(ClassLoader loader, String name, Module module) {
+        Objects.requireNonNull(name);
+        Objects.requireNonNull(module);
+        synchronized (NAMED) {
+            Map<String, NamedPackage> packages = NAMED.computeIfAbsent(loader, key -> new HashMap<>());
+            return packages.computeIfAbsent(name, key -> new NamedPackage(key, module));
+        }
+    }
+
+    static void checkPackageAccess(ClassLoader loader, Class<?> type, ProtectionDomain domain) {}
+
+    static String defineClassSourceLocation(ClassLoader loader, ProtectionDomain domain) {
+        return null;
+    }
+
+    static void postDefineClass(ClassLoader loader, Class<?> type, ProtectionDomain domain) {}
+
+    static void checkCerts(ClassLoader loader, String name, CodeSource source) {}
+
+    static void setSigners(ClassLoader loader, Class<?> type, Object[] signers) {}
+
+    static boolean isRegisteredAsParallelCapable(ClassLoader loader) {
+        return loader == ClassLoader.getSystemClassLoader() || loader == ClassLoader.getPlatformClassLoader();
+    }
+
+    static ClassLoader initSystemClassLoader() {
+        return ClassLoader.getSystemClassLoader();
+    }
+
+    static void checkClassLoaderPermission(ClassLoader target, Class<?> caller) {}
+
+    static void setDefaultAssertionStatus(ClassLoader loader, boolean enabled) {}
+
+    static void setPackageAssertionStatus(ClassLoader loader, String name, boolean enabled) {}
+
+    static void setClassAssertionStatus(ClassLoader loader, String name, boolean enabled) {}
+
+    static void clearAssertionStatus(ClassLoader loader) {}
+
+    static boolean desiredAssertionStatus(ClassLoader loader, String name) {
+        return false;
+    }
+
+    private static UnsupportedOperationException defineUnsupported(String name) {
+        return new UnsupportedOperationException(
+                "Spacebound compiles classes ahead of time and cannot define "
+                        + (name == null ? "a class" : name) + " while the program runs");
+    }
+
+    static Class<?> defineClass1(ClassLoader loader, String name, byte[] bytes, int offset, int length,
+            ProtectionDomain domain, String source) {
+        throw defineUnsupported(name);
+    }
+
+    static Class<?> defineClass2(ClassLoader loader, String name, ByteBuffer bytes, int offset, int length,
+            ProtectionDomain domain, String source) {
+        throw defineUnsupported(name);
+    }
+
+    static Class<?> defineClass0(ClassLoader loader, Class<?> type, String name, byte[] bytes, int offset,
+            int length, ProtectionDomain domain, boolean initialize, int flags, Object classData) {
+        throw defineUnsupported(name);
+    }
+
+    static void initializeJavaAssertionMaps(ClassLoader loader) {}
+
+    static AssertionStatusDirectives retrieveDirectives() {
+        AssertionStatusDirectives directives = new AssertionStatusDirectives();
+        directives.classes = new String[0];
+        directives.classEnabled = new boolean[0];
+        directives.packages = new String[0];
+        directives.packageEnabled = new boolean[0];
+        directives.deflt = false;
+        return directives;
     }
 }

@@ -1,0 +1,7 @@
+ok ops (exit 0)
+ok divzero (exit 1)
+ok divzeronest (exit 1)
+ok volops (exit 0)
+ok volspin (exit 0)
+ok volpub (exit 0)
+ok nomain (rejected)

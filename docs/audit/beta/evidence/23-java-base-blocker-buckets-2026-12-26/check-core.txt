@@ -1,0 +1,11 @@
+Building for debugging...
+[Computing dependencies]
+[1 / 19] Codegen
+Build complete! (0.43 sec)
+ok LangCore
+ok CollectionsCore
+ok ConcurrencyCore
+ok LangCore-gc-stress
+ok CollectionsCore-gc-stress
+ok ConcurrencyCore-gc-stress
+CORE PASSED

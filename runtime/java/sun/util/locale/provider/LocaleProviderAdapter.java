@@ -17,7 +17,19 @@ import sun.util.resources.LocaleData;
 public final class LocaleProviderAdapter implements ResourceBundleBasedAdapter {
     public enum Type {
         JRE,
-        CLDR
+        CLDR;
+
+        public String getAdapterClassName() {
+            return "sun.util.locale.provider." + name() + "LocaleProviderAdapter";
+        }
+
+        public String getUtilResourcesPackage() {
+            return "sun.util.resources";
+        }
+
+        public String getTextResourcesPackage() {
+            return "sun.text.resources";
+        }
     }
 
     private static final LocaleProviderAdapter INSTANCE = new LocaleProviderAdapter();
@@ -29,6 +41,14 @@ public final class LocaleProviderAdapter implements ResourceBundleBasedAdapter {
 
     public static LocaleProviderAdapter forType(Type type) {
         return INSTANCE;
+    }
+
+    public static List<Type> getAdapterPreference() {
+        return List.of(Type.values());
+    }
+
+    public static Locale[] toLocaleArray(Set<String> tags) {
+        return tags.stream().map(tag -> Locale.forLanguageTag(tag.replace('_', '-'))).toArray(Locale[]::new);
     }
 
     public static LocaleProviderAdapter forJRE() {

@@ -21,7 +21,20 @@ func streamFunction(owner: String, name: String, descriptor: String) -> String? 
     case ("java/lang/ThrowableMethods", "traceLine", _): return "spacebound_trace_line"
     case ("java/lang/ThrowableMethods", "setTrace", _): return "spacebound_trace_set"
     case ("java/lang/ClassMethods", "permittedNames", _): return "spacebound_class_permitted"
+    case ("java/lang/ClassMethods", "genericSignature", _): return "spacebound_class_generic_signature"
+    case ("java/lang/ClassMethods", "rawAccessFlags", _): return "spacebound_class_access_flags_raw"
     case ("java/lang/ModuleLayerMethods", "module", _): return "spacebound_module_of_layer"
+    case ("java/lang/ModuleLayerMethods", "emptyLayer", _): return "spacebound_module_layer_empty"
+    case ("java/lang/ModuleLayerMethods", "isBoot", _): return "spacebound_module_layer_is_boot"
+    case ("java/lang/ModuleMethods", "callerModule", _): return "spacebound_module_caller"
+    case ("java/lang/ModuleMethods", "addReads0", _): return "spacebound_module_add_reads0"
+    case ("java/lang/ModuleMethods", "addExports0", _): return "spacebound_module_add_exports0"
+    case ("java/lang/ModuleMethods", "addOpens0", _): return "spacebound_module_add_opens0"
+    case ("java/lang/ModuleMethods", "addExportsToAll0", _): return "spacebound_module_add_exports_to_all0"
+    case ("java/lang/ModuleMethods", "addExportsToAllUnnamed0", _):
+        return "spacebound_module_add_exports_to_all_unnamed0"
+    case ("java/lang/ModuleMethods", "hasPackage", _): return "spacebound_module_has_package"
+    case ("java/lang/ModuleMethods", "packageNames", _): return "spacebound_module_packages"
     case ("java/lang/Packages", "text", _): return "spacebound_package_versions"
     case ("java/lang/Packages", "member", _): return "spacebound_package_member"
     case ("java/lang/Packages", "names", _): return "spacebound_package_names"
@@ -44,12 +57,14 @@ func streamFunction(owner: String, name: String, descriptor: String) -> String? 
     case ("java/lang/RuntimeMethods", "heapUsed", _): return "spacebound_heap_used"
     case ("java/lang/ThreadMethods", "setMainGroup", _): return "spacebound_thread_set_main_group"
     case ("java/lang/ThreadMethods", "nextName", _): return "spacebound_thread_next_name"
+    case ("java/lang/ThreadMethods", "state", _): return "spacebound_thread_state"
     case ("jdk/internal/io/JdkConsoleImpl", "echo", _): return "spacebound_console_echo"
     case ("java/lang/ContainedThreads", "atExit", _): return "spacebound_thread_set_exit_action"
     case ("java/lang/ThreadMethods", "group", _): return "spacebound_thread_group"
     case ("java/lang/ThreadMethods", "isTerminated", _): return "spacebound_thread_is_terminated"
     case ("java/lang/ThreadMethods", "threads", _): return "spacebound_thread_list"
     case ("java/lang/ThreadMethods", "takeTrace", _): return "spacebound_thread_take_trace"
+    case ("java/lang/SystemMethods", "setProperties0", _): return "spacebound_system_set_properties"
     case ("java/lang/ProcessHandleImpl", "getCurrentPid0", _): return "spacebound_process_current"
     case ("java/lang/ProcessHandleImpl", "isAlive0", _): return "spacebound_process_start"
     case ("java/lang/ProcessHandleImpl", "parent0", _): return "spacebound_process_parent"
@@ -185,7 +200,8 @@ func isStreamNoOp(owner: String, name: String) -> Bool {
         (serviceLoader, "checkCaller"),
         ("java/io/FileCleanable", "register"), ("java/io/FileCleanable", "unregister"),
         ("jdk/internal/misc/Blocker", "end"),
-        ("java/lang/ThreadLocal", "dumpStackIfVirtualThread"):
+        ("java/lang/ThreadLocal", "dumpStackIfVirtualThread"),
+        ("java/lang/ref/Finalizer", "reportComplete"):
         return true
     default: return isFileSystemNoOp(owner: owner, name: name)
     }
@@ -217,6 +233,7 @@ extension MethodEmitter {
             function = "spacebound_string_new_from_builder"
         case "([III)V": function = "spacebound_string_from_points"
         case "([B)V": function = "spacebound_string_decode"
+        case "([BI)V": function = "spacebound_string_from_high_byte"
         case "([BIII)V": function = "spacebound_string_from_latin1"
         case "([BII)V": function = "spacebound_string_decode_range"
         case "([BLjava/lang/String;)V": function = "spacebound_string_decode_named"

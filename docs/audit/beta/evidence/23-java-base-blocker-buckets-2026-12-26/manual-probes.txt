@@ -1,0 +1,46 @@
+== ServiceLoader.load(ModuleLayer, S) ==
+-- JVM --
+false
+0
+java.util.NoSuchElementException
+-- native --
+false
+0
+java.util.NoSuchElementException
+-- diff --
+diff exit=0
+
+== FileSystems.getDefault().getFileStores() ==
+-- diff --
+diff exit=0
+-- native output --
+/dev/disk3s3s1 | apfs | / (/dev/disk3s3s1)
+devfs | devfs | /dev (devfs)
+/dev/disk3s6 | apfs | /System/Volumes/VM (/dev/disk3s6)
+/dev/disk3s4 | apfs | /System/Volumes/Preboot (/dev/disk3s4)
+/dev/disk3s2 | apfs | /System/Volumes/Update (/dev/disk3s2)
+/dev/disk1s2 | apfs | /System/Volumes/xarts (/dev/disk1s2)
+/dev/disk1s1 | apfs | /System/Volumes/iSCPreboot (/dev/disk1s1)
+/dev/disk1s3 | apfs | /System/Volumes/Hardware (/dev/disk1s3)
+/dev/disk3s1 | apfs | /System/Volumes/Data (/dev/disk3s1)
+map auto_home | autofs | /System/Volumes/Data/home (map auto_home)
+/dev/disk3s5 | apfs | /Volumes/Recovery (/dev/disk3s5)
+/dev/disk7s1 | apfs | /private/var/run/com.apple.security.cryptexd/mnt/com.apple.iPhoneOS.SimulatorRuntime-v24.1.434.0.ajVk8a (/dev/disk7s1)
+devices -- file:///Users/alex/Library/Containers/com.apple.CoreDevice.CoreDeviceService/Data/ | devicefs | /Users/alex/Library/Developer/CoreDevice/DeviceFS (devices -- file:///Users/alex/Library/Containers/com.apple.CoreDevice.CoreDeviceService/Data/)
+/dev/disk5s1 | apfs | /private/var/run/com.apple.security.cryptexd/mnt/com.apple.MobileAsset.MetalToolchain-v27.3.47.0.R28ebg (/dev/disk5s1)
+count>==14
+
+== jdk.net.hosts.file ==
+-- JVM --
+192.0.2.55
+test.example
+-- native --
+192.0.2.55
+test.example
+-- diff --
+diff exit=0
+
+== Runtime.exec / ProcessBuilder.start (native) ==
+java.lang.UnsupportedOperationException: Spacebound does not start external processes
+java.lang.UnsupportedOperationException: Spacebound does not start external processes
+false

@@ -44,6 +44,7 @@ public enum GenericReflection {
         return [
             "getTypeParameters", "getGenericSuperclass", "getGenericInterfaces", "getGenericType",
             "getGenericReturnType", "getGenericParameterTypes", "getGenericExceptionTypes", "getParameterizedType",
+            "getAnnotatedSuperclass", "getAnnotatedInterfaces",
         ].contains(name)
     }
 }

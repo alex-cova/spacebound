@@ -15,6 +15,7 @@ VERIFIED                ran natively in a passing suite
 IMPLEMENTED_UNVERIFIED  a default build has it, but no suite has run it
 MISSING                 a default build loads the class, not this method
 BLOCKED                 no default build loads its class yet
+WITHHELD                deliberately left out of the catalog (withheld package or replacement internals)
 UNSUPPORTED_BY_DESIGN   of no use in a program compiled ahead of time
 ABSTRACT                has no code; counted apart
 
@@ -42,8 +43,9 @@ BY_DESIGN = [
      r"SerializationConstructorAccessorGenerator|AccessorGenerator)", "writes class files, and there is no JVM to load them"),
 ]
 NOT_LOADED = "class not in the catalog"
+NON_API = "the runtime replaces the class and its internals"
 BY_DESIGN = [(re.compile(p), reason) for p, reason in BY_DESIGN]
-STATUSES = ["VERIFIED", "IMPLEMENTED_UNVERIFIED", "MISSING", "BLOCKED", "UNSUPPORTED_BY_DESIGN"]
+STATUSES = ["VERIFIED", "IMPLEMENTED_UNVERIFIED", "MISSING", "BLOCKED", "WITHHELD", "UNSUPPORTED_BY_DESIGN"]
 
 
 def declared(path):
@@ -92,13 +94,37 @@ def main():
                 ran[parts[1]].add(parts[2] + parts[3])
     own = pathlib.Path(__file__).resolve().parent.parent / "runtime/classes"
     substitutes = {str(p.relative_to(own))[:-6]: p for p in own.rglob("*.class")}
+    # The static methods of `<Class>Methods` add methods to a class the
+    # runtime owns (an instance method takes the receiver first) or replace
+    # ones that a compiled class cannot run here.
+    report_names = {row["name"] for row in report["classes"]}
+    added = collections.defaultdict(set)
+    for name, path in substitutes.items():
+        simple = name.rsplit("/", 1)[-1]
+        if not simple.endswith("Methods") or "$" in simple:
+            continue
+        owner = name[:-len("Methods")]
+        if owner not in report_names:
+            continue
+        receiver = "L" + owner + ";"
+        for member in declared(path):
+            paren = member.find("(")
+            if paren <= 0:
+                continue
+            method, descriptor = member[:paren], member[paren:]
+            if method in ("<init>", "<clinit>"):
+                continue
+            added[owner].add(member)
+            if descriptor.startswith("(" + receiver):
+                added[owner].add(method + "(" + descriptor[1 + len(receiver):])
     diagnostics = {(b["class_name"], b["name"] + b["descriptor"]): b["blocker"] for b in report["blocked_methods"]}
 
-    totals, how, classes, reasons, held = (collections.Counter() for _ in range(5))
+    totals, how, classes, reasons, held, withheld_reasons = (collections.Counter() for _ in range(6))
     abstract, packages, examples, rows, listed = 0, collections.defaultdict(collections.Counter), {}, [], []
     for row in report["classes"]:
         name, admission = row["name"], row["admission"]
         design = next((reason for pattern, reason in BY_DESIGN if pattern.match(name)), None)
+        non_api = set(row.get("non_api", []))
         source, provided = "compiled", None
         if name in substitutes:
             source, provided = "substituted", declared(substitutes[name])
@@ -115,14 +141,21 @@ def main():
                     status = "VERIFIED"
                 elif design:
                     status, why = "UNSUPPORTED_BY_DESIGN", design
+                elif admission == "withheld":
+                    status = "WITHHELD"
+                    why = row.get("withheld_reason") or "withheld by the runtime's catalog"
+                elif (admission == "runtime" or provided is not None) and member in non_api:
+                    status, why = "UNSUPPORTED_BY_DESIGN", NON_API
                 elif kind == "hook":
                     status = "MISSING" if member in stops else "IMPLEMENTED_UNVERIFIED"
                     why = "stops the program when called" if member in stops else None
-                elif kind == "unbound":
-                    status, why = "MISSING", "native method without an implementation"
                 elif provided is not None:
                     status = "IMPLEMENTED_UNVERIFIED" if member in provided else "MISSING"
                     why = None if member in provided else "not in our version of the class"
+                elif member in added.get(name, ()):
+                    status = "IMPLEMENTED_UNVERIFIED"
+                elif kind == "unbound":
+                    status, why = "MISSING", "native method without an implementation"
                 elif kind == "blocked":
                     status, why = "MISSING", diagnostics[name, member]
                 elif admission == "not_admitted":
@@ -133,7 +166,9 @@ def main():
                     status = "IMPLEMENTED_UNVERIFIED"
                 counts[status] += 1
                 if status == "UNSUPPORTED_BY_DESIGN":
-                    reasons[design] += 1
+                    reasons[why or design] += 1
+                elif status == "WITHHELD":
+                    withheld_reasons[why] += 1
                 elif why:
                     blockers[why] += 1
                     held[why] += 1
@@ -149,7 +184,7 @@ def main():
         overall = "ABSTRACT" if not counts else next(iter(counts)) if len(counts) == 1 else "PARTIAL"
         classes[overall] += 1
         packages[name.rpartition("/")[0]].update(counts)
-        rows.append((name, overall, source if counts and overall != "BLOCKED" else "", *(counts[s] for s in STATUSES), len(row["abstract"]),
+        rows.append((name, overall, source if counts and overall not in ("BLOCKED", "WITHHELD") else "", *(counts[s] for s in STATUSES), len(row["abstract"]),
                      "; ".join(f"{why} ({n})" for why, n in blockers.most_common(3) if why != NOT_LOADED)))
 
     if args.methods:
@@ -162,6 +197,8 @@ def main():
     print("built from:", ", ".join(f"{k} {how[k]} ({how['verified ' + k]} verified)" for k in ("compiled", "runtime", "substituted")))
     for reason, n in reasons.most_common():
         print(f"  by design {n:6} {reason}")
+    for reason, n in withheld_reasons.most_common():
+        print(f"  withheld {n:7} {reason}")
     for why, n in held.most_common(15):
         print(f"  holds back {n:6} {why}")
     if not args.out:

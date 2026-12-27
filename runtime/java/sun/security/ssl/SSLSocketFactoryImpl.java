@@ -9,6 +9,10 @@ import javax.net.ssl.SSLSocketFactory;
 public final class SSLSocketFactoryImpl extends SSLSocketFactory {
     private final SSLContextImpl context;
 
+    public SSLSocketFactoryImpl() throws Exception {
+        this(SSLContextImpl.of("Default"));
+    }
+
     SSLSocketFactoryImpl(SSLContextImpl context) {
         this.context = context;
     }

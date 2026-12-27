@@ -1,6 +1,8 @@
 package sun.util.locale.provider;
 
+import java.util.Arrays;
 import java.util.Locale;
+import java.util.stream.Stream;
 import java.util.spi.CalendarNameProvider;
 import java.util.spi.LocaleServiceProvider;
 
@@ -23,6 +25,10 @@ public final class LocaleServiceProviderPool {
     }
 
     /** The locales that numbers and dates have texts for. */
+    public Stream<Locale> streamAllAvailableLocales() {
+        return Arrays.stream(getAllAvailableLocales());
+    }
+
     public static Locale[] getAllAvailableLocales() {
         String names = availableNames();
         Locale[] locales = new Locale[(int) names.chars().filter(c -> c == ' ').count()];
@@ -43,6 +49,18 @@ public final class LocaleServiceProviderPool {
     @SuppressWarnings("unchecked")
     public <P extends LocaleServiceProvider, S> S getLocalizedObject(
             LocalizedObjectGetter<P, S> getter, Locale locale, String key, Object... parameters) {
+        return getter.getObject((P) names, locale, key, parameters);
+    }
+
+    @SuppressWarnings("unchecked")
+    public <P extends LocaleServiceProvider, S> S getLocalizedObject(
+            LocalizedObjectGetter<P, S> getter, Locale locale, Object... parameters) {
+        return getter.getObject((P) names, locale, null, parameters);
+    }
+
+    @SuppressWarnings("unchecked")
+    public <P extends LocaleServiceProvider, S> S getLocalizedObject(
+            LocalizedObjectGetter<P, S> getter, Locale locale, Boolean isAvailable, String key, Object... parameters) {
         return getter.getObject((P) names, locale, key, parameters);
     }
 

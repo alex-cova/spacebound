@@ -1,0 +1,186 @@
+warning: 'zipfoundation': /Users/alex/Developer/spacebound/.build/checkouts/ZIPFoundation/Package@swift-5.9.swift:23:61: warning: 'v4' is deprecated: watchOS 9.0 is the oldest supported version [#DeprecatedDeclaration]
+21 |     name: "ZIPFoundation",
+22 |     platforms: [
+23 |         .macOS(.v10_13), .iOS(.v12), .tvOS(.v12), .watchOS(.v4), .visionOS(.v1)
+   |                                                             `- warning: 'v4' is deprecated: watchOS 9.0 is the oldest supported version [#DeprecatedDeclaration]
+24 |     ],
+25 |     products: [
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+Building for production...
+[Computing dependencies]
+[11 / 46]
+[18 / 52] Library
+[23 / 53] ArgumentParserToolInfo
+[26 / 55] ArgumentParser
+[28 / 56] Cache
+[30 / 52] ZIPFoundation
+[35 / 55] ArgumentParser
+[37 / 51] ClassFile
+[41 / 54] SpaceboundTestSupport
+[44 / 56] SpaceboundTestSupport
+/Users/alex/Developer/spacebound/Sources/Analysis/Dataflow.swift:724:13: warning: initialization of immutable value 'isStatic' was never used; consider replacing with assignment to '_' or removing it [#NoUsage]
+722 |         let fieldType = try fieldDescriptorType(
+723 |             descriptor, context: context, offset: offset)
+724 |         let isStatic = insn.opcode == .getstatic || insn.opcode == .putstatic
+    |             `- warning: initialization of immutable value 'isStatic' was never used; consider replacing with assignment to '_' or removing it [#NoUsage]
+725 |         switch insn.opcode {
+726 |         case .getstatic:
+
+[#NoUsage]: <https://docs.swift.org/compiler/documentation/diagnostics/no-usage>
+[45 / 55] Analysis
+[48 / 57] Codegen
+/Users/alex/Developer/spacebound/Sources/Codegen/Codegen.swift:3270:27: warning: case is already handled by previous patterns; consider removing it
+ 3268 |         case .goto_, .gotoW:
+ 3269 |             emit("  br label %L\(branchTarget(insn))")
+ 3270 |         case .jsr, .jsrW, .ret:
+      |                           `- warning: case is already handled by previous patterns; consider removing it
+ 3271 |             throw fail("subroutines (\(insn.opcode.mnemonic)) are not supported")
+ 3272 |         case .tableswitch, .lookupswitch:
+
+/Users/alex/Developer/spacebound/Sources/Codegen/Codegen.swift:12737:10: warning: literal value is already handled by previous pattern; consider removing it
+12712 |     case "java/lang/Class":
+12713 |         return "@spacebound_Class_class"
+12714 |     case "java/lang/Void":
+      |          `- note: first occurrence of identical literal pattern is here
+12715 |         return "@spacebound_Void_class"
+12716 |     case "java/lang/reflect/Method":
+      :
+12735 |     case "java/lang/Comparable":
+12736 |         return "@spacebound_Comparable_class"
+12737 |     case "java/lang/Void":
+      |          `- warning: literal value is already handled by previous pattern; consider removing it
+12738 |       [50 / 58] Codegen
+  return "@spacebound_Void_class"
+12739 |     case "java/util/List":
+[53 / 60] Driver
+[55 / 61] Driver
+/Users/alex/Developer/spacebound/Sources/Driver/Build.swift:1506:30: warning: 'init(url:accessMode:preferredEncoding:)' is deprecated: Please use the throwing initializer. [#DeprecatedDeclaration]
+1504 | 
+1505 | private func readManifestEntry(jar: String, key: String) -> String? {
+1506 |     guard let archive = try? Archive(url: URL(fileURLWithPath: jar), accessMode: .read) else { return nil }
+     |                              `- warning: 'init(url:accessMode:preferredEncoding:)' is deprecated: Please use the throwing initializer. [#DeprecatedDeclaration]
+1507 |     return (try? ClassSource.manifest(of: archive))?[key]?.replacingOccurrences(of: ".", with: "/")
+1508 | }
+
+/Users/alex/Developer/spacebound/Sources/Driver/Build.swift:1506:25: warning: no calls to throwing functions occur within 'try' expression [#UnnecessaryEffectMarker]
+1504 | 
+1505 | private func readManifestEntry(jar: String, key: String) -> String? {
+1506 |     guard let archive = try? Archive(url: URL(fileURLWithPath: jar), accessMode: .read) else { return nil }
+     |                         `- warning: no calls to throwing functions occur within 'try' expression [#UnnecessaryEffectMarker]
+1507 |     return (try? ClassSource.manifest(of: archive))?[key]?.replacingOccurrences(of: ".", with: "/")
+1508 | }
+
+/Users/alex/Developer/spacebound/Sources/Driver/LazyClassCatalog.swift:69:16: warning: no calls to throwing functions occur within 'try' expression [#UnnecessaryEffectMarker]
+67 |         let directory = location.entryPath.lastIndex(of: "!").map { location.entryPath[...$0] } ?? ""
+68 |         let path = directory + "META-INF/MANIFEST.MF"
+69 |         return try lock.withLock {
+   |                `- warning: no calls to throwing functions occur within 'try' expression [#UnnecessaryEffectMarker]
+70 |             let key = "\(location.jarPath)!\(path)"
+71 |             if let known = manifests[key] { return known }
+
+/Users/alex/Developer/spacebound/Sources/Driver/Build.swift:999:9: warning: will never be executed
+ 997 |         }
+ 998 |     } catch {
+ 999 |         throw try failKeepingTemp(error)
+     |         |         `- note: a call to a never-returning function
+     |         `- warning: will never be executed
+1000 |     }
+1001 |     codegenModulesAttempted = modules.count
+
+/Users/alex/Developer/spacebound/Sources/Driver/Build.swift:1094:9: warning: will never be executed
+1092 |         if irCacheHits < modules.count { moduleIndex?.store(modules.map(\.digest)) }
+1093 |     } catch {
+1094 |         throw try failKeepingTemp(error)
+     |         |         `- note: a call to a never-returning function
+     |         `- warning: will never be executed
+1095 |     }
+1096 |     if request.verbose {
+
+/Users/alex/Developer/spacebound/Sources/Driver/Build.swift:1165:13: warning: will never be executed
+1163 |             clangInvocations += 1
+1164 |         } catch {
+1165 |             throw try failKeepingTemp(error)
+     |             |         `- note: a call to a never-returning function
+     |             `- warning: will never be executed
+1166 |         }
+1167 |         do {
+
+/Users/alex/Developer/spacebound/Sources/Driver/Build.swift:1173:13: warning: will never be executed
+1171 |             try FileManager.default.moveItem(atPath: tmpOut, toPath: request.output)
+1172 |         } catch {
+1173 |             throw try failKeepingTemp(BuildError.io("cannot publish \(request.output): \(error)"))
+     |             |         `- note: a call to a never-returning function
+     |             `- warning: will never be executed
+1174 |         }
+1175 |         if let stampURL {
+
+/Users/alex/Developer/spacebound/Sources/Driver/Lib.swift:444:9: warning: will never be executed
+442 |         base = URL(fileURLWithPath: first).deletingPathExtension().lastPathComponent
+443 |     } else {
+444 |         throw try failKeepingTemp(BuildError.io("spacebound: need --name when the library has no class inputs"))
+    |         |         `- note: a call to a never-returning function
+    |         `- warning: will never be executed
+445 |     }
+446 |     let archiveURL = URL(fileURLWithPath: base + ".a")
+
+/Users/alex/Developer/spacebound/Sources/Driver/Lib.swift:375:17: warning: will never be executed
+373 |                 continue
+374 |             } catch {
+375 |                 throw try failKeepingTemp(error)
+    |                 |         `- note: a call to a never-returning function
+    |                 `- warning: will never be executed
+376 |             }
+377 |         } else {
+
+/Users/alex/Developer/spacebound/Sources/Driver/Lib.swift:395:13: warning: will never be executed
+393 |             try module.write(to: llURL, atomically: true, encoding: .utf8)
+394 |         } catch {
+395 |             throw try failKeepingTemp(BuildError.io("cannot write \(llURL.path): \(error)"))
+    |             |         `- note: a call to a never-returning function
+    |             `- warning: will never be executed
+396 |         }
+397 |         pending.append(PendingLibModule(
+
+/Users/alex/Developer/spacebound/Sources/Driver/Lib.swift:428:9: warning: will never be executed
+426 |         }
+427 |     } catch {
+428 |         throw try failKeepingTemp(error)
+    |         |         `- note: a call to a never-returning function
+    |         `- warning: will never be executed
+429 |     }
+430 |     var objectFiles: [String] = []
+
+/Users/alex/Developer/spacebound/Sources/Driver/Lib.swift:457:9: warning: will never be executed
+455 |         archiveSha256 = SHA256.hex([UInt8](try Data(contentsOf: archiveURL)))
+456 |     } catch {
+457 |         throw try failKeepingTemp(error)
+    |         |         `- note: a call to a never-returning function
+    |         `- warning: will never be executed
+458 |     }
+459 | 
+
+/Users/alex/Developer/spacebound/Sources/Driver/Lib.swift:495:9: warning: will never be executed
+493 |         try encoder.encode(meta).write(to: metaURL, options: .atomic)
+494 |     } catch {
+495 |         throw try failKeepingTemp(BuildError.io("cannot write \(metaURL.path): \(error)"))
+    |         |         `- note: a call to a never-returning function
+    |         `- warning: will never be executed
+496 |     }
+497 |     if request.verbose {
+
+/Users/alex/Developer/spacebound/Sources/Driver/Lib.swift:516:13: warning: will never be executed
+514 |             try data.write(to: URL(fileURLWithPath: statsPath), options: .atomic)
+515 |         } catch {
+516 |             throw try failKeepingTemp(BuildError.io("cannot write stats JSON: \(error)"))
+    |             |         `- note: a call to a never-returning function
+    |             `- warning: will never be executed
+517 |         }
+518 |     }
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[#UnnecessaryEffectMarker]: <https://docs.swift.org/compiler/documentation/diagnostics/unnecessary-effect-marker>
+Build complete! (96.55 sec)
+-O0 core: exit 0, 6 ok, 0 failed
+-O2 core: exit 0, 6 ok, 0 failed
+same core

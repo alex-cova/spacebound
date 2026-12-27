@@ -193,6 +193,11 @@ public final class JmodClassIndex {
         self.files = files
     }
 
+    /// Whether the module contains this class.
+    public func contains(_ binaryName: String) -> Bool {
+        entries[binaryName] != nil
+    }
+
     /// The files that are not classes.
     public var filePaths: [String] { Array(files.keys) }
 

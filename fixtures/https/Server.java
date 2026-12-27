@@ -32,9 +32,24 @@ public class Server {
         ports.add("other=" + secure(keys, "other"));
         ports.add("expired=" + secure(keys, "expired"));
         ports.add("untrusted=" + secure(keys, "untrusted"));
-        HttpServer plain = HttpServer.create(local(), 0);
-        serve(plain);
-        ports.add("plain=" + plain.getAddress().getPort());
+        // A plain server that answers an unexpected TLS ClientHello with an
+        // HTTP 400 at once. The JDK HTTPS client then reports the protocol
+        // mismatch instead of waiting for a request line that never comes.
+        ServerSocket plain = new ServerSocket(0, 50, InetAddress.getLoopbackAddress());
+        start(() -> {
+            while (true) {
+                Socket socket = plain.accept();
+                start(() -> {
+                    try (Socket closing = socket) {
+                        closing.getOutputStream().write(
+                                "HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".getBytes());
+                    } catch (IOException e) {
+                        // The client went away.
+                    }
+                });
+            }
+        });
+        ports.add("plain=" + plain.getLocalPort());
         ServerSocket closing = new ServerSocket(0, 50, InetAddress.getLoopbackAddress());
         start(() -> {
             while (true) {

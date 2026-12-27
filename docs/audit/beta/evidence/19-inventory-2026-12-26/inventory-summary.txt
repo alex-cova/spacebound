@@ -1,0 +1,29 @@
+methods with code or native: 62977, abstract: 3942
+VERIFIED                   4228
+IMPLEMENTED_UNVERIFIED    42135
+MISSING                    2384
+BLOCKED                    2761
+UNSUPPORTED_BY_DESIGN     11469
+classes: IMPLEMENTED_UNVERIFIED 4495, UNSUPPORTED_BY_DESIGN 1219, PARTIAL 729, ABSTRACT 561, BLOCKED 336, VERIFIED 150, MISSING 27
+built from: compiled 43968 (3541 verified), runtime 2002 (653 verified), substituted 393 (34 verified)
+  by design   5668 writes class files, and there is no JVM to load them
+  by design   3036 the JVM's own machinery behind invokedynamic and handles; the compiler does this work
+  by design   1951 a preview feature in Java 21
+  by design    586 reads the JDK's runtime image, which a native program does not have
+  by design    191 starts or serves a JVM
+  by design     37 an incubator feature in Java 21
+  holds back   2761 class not in the catalog
+  holds back    890 the runtime owns the class and lacks the method
+  holds back    572 not in our version of the class
+  holds back    496 stops the program when called
+  holds back    220 native method without an implementation
+  holds back     24 internal error: no layout for field
+  holds back      7 no implementation: java/lang/Class.isHidden()Z
+  holds back      7 cannot compile call to sun/util/locale/provider/HostLocaleProviderAdapterImpl.getCalendarID(Ljava/lang/String;)Ljava/lang/String;: no implementation
+  holds back      6 cannot compile call to java/lang/Thread.currentCarrierThread()Ljava/lang/Thread;: no implementation
+  holds back      6 cannot compile call to sun/util/locale/provider/HostLocaleProviderAdapterImpl.getDisplayString(Ljava/lang/String;ILjava/lang/String;)Ljava/lang/String;: no implementation
+  holds back      3 no implementation: java/lang/Class.getRawTypeAnnotations()[B
+  holds back      3 cannot compile call to jdk/internal/reflect/DirectMethodHandleAccessor$NativeAccessor.invoke0(Ljava/lang/reflect/Method;Ljava/lang/Object;[Ljava/lang/Object;)Ljava/lang/Object;: no implementation
+  holds back      2 cannot compile call to java/lang/Class.forName0(Ljava/lang/String;ZLjava/lang/ClassLoader;Ljava/lang/Class;)Ljava/lang/Class;: no implementation
+  holds back      2 cannot compile call to java/lang/Class.getEnclosingMethod0()[Ljava/lang/Object;: no implementation
+  holds back      2 no implementation: java/lang/Class.getRawAnnotations()[B

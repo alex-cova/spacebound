@@ -61,6 +61,18 @@ private func moduleFunction(name: String, descriptor: String) -> String? {
     case ("isOpen", "(Ljava/lang/String;)Z"): return "spacebound_module_opens"
     case ("isOpen", "(Ljava/lang/String;\(moduleClass))Z"): return "spacebound_module_opens_to"
     case ("canRead", _): return "spacebound_module_can_read"
+    case ("getDescriptor", "()Ljava/lang/module/ModuleDescriptor;"):
+        return "spacebound_module_get_descriptor"
+    case ("addReads0", "(Ljava/lang/Module;Ljava/lang/Module;)V"):
+        return "spacebound_module_add_reads0"
+    case ("addExports0", "(Ljava/lang/Module;Ljava/lang/String;Ljava/lang/Module;)V"):
+        return "spacebound_module_add_exports0"
+    case ("addExportsToAll0", "(Ljava/lang/Module;Ljava/lang/String;)V"):
+        return "spacebound_module_add_exports_to_all0"
+    case ("addExportsToAllUnnamed0", "(Ljava/lang/Module;Ljava/lang/String;)V"):
+        return "spacebound_module_add_exports_to_all_unnamed0"
+    case ("defineModule0", "(Ljava/lang/Module;ZLjava/lang/String;Ljava/lang/String;[Ljava/lang/Object;)V"):
+        return "spacebound_module_define_module0"
     default: return nil
     }
 }
@@ -95,8 +107,7 @@ private let domainClasses = ["java/security/ProtectionDomain", "java/security/Co
 /// names; see `loaderFunction`.
 func isNameOnlyClass(_ name: String) -> Bool {
     name.hasPrefix("java/lang/module/")
-        || name.hasPrefix("org/w3c/dom/") || name.hasPrefix("javax/xml/parsers/")
-        || ["java/lang/ModuleLayer", "java/io/ObjectInputStream", "java/io/ObjectOutputStream", "java/io/ObjectStreamClass"].contains(name)
+        || name == "java/lang/ModuleLayer"
 }
 
 /// Parts of class loading that need class files, packages or a security
@@ -104,13 +115,7 @@ func isNameOnlyClass(_ name: String) -> Bool {
 func isUnimplementedLoaderCall(caller: String, owner: String, name: String) -> Bool {
     switch owner {
     case classLoader:
-        return [
-            "postDefineClass", "defineClassSourceLocation", "defineClass0", "defineClass1",
-            "defineClass2", "getNamedPackage", "checkClassLoaderPermission", "checkCerts",
-            "setSigners", "isRegisteredAsParallelCapable", "setDefaultAssertionStatus", "setPackageAssertionStatus",
-            "setClassAssertionStatus", "clearAssertionStatus", "desiredAssertionStatus", "initSystemClassLoader",
-            "loadLibrary", "findNative", "checkPackageAccess",
-        ].contains(name)
+        return false
     default: return isUnimplementedLoaderClass(caller: caller, name: owner)
     }
 }
@@ -129,18 +134,18 @@ func isUnimplementedLoaderClass(caller: String, name: String) -> Bool {
 /// The JDK's own `ServiceLoader` reads the files of the inputs that name the
 /// providers of a service. Its other half looks in modules, and the program
 /// is in none.
-func isModuleProviderCall(owner: String, name: String) -> Bool {
-    owner == moduleProviderIterator && name == "iteratorFor" || owner == serviceLoader && name == "loadProvider"
-        || owner == "java/util/ServiceLoader$LayerLookupIterator" || owner == moduleOwner && name == "getDescriptor"
+func isModuleProviderCall(caller: String, owner: String, name: String) -> Bool {
+    owner == moduleProviderIterator && name == "iteratorFor"
+        || owner == moduleOwner && name == "getDescriptor"
+            && [serviceLoader, moduleProviderIterator].contains(caller)
 }
 
 func isUnimplementedServiceClass(caller: String, name: String) -> Bool {
     guard caller.hasPrefix(serviceLoader) else { return false }
     // Without a security manager, the code calls its actions directly. The
     // platform loader has no class path.
-    return ["java/util/ServiceLoader$LayerLookupIterator", bootLoader].contains(name)
+    return [bootLoader].contains(name)
         || name == "java/security/AccessController" && caller != serviceLoader
-        || name.hasPrefix("jdk/internal/module/ServicesCatalog")
 }
 
 extension ModuleGen {

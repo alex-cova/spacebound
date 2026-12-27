@@ -1,0 +1,197 @@
+spacebound: probing 60174 concrete methods (7517 classes)
+spacebound: probed 2000/60174
+spacebound: probed 4000/60174
+spacebound: probed 6000/60174
+spacebound: probed 8000/60174
+spacebound: probed 10000/60174
+spacebound: probed 12000/60174
+spacebound: probed 14000/60174
+spacebound: probed 16000/60174
+spacebound: probed 18000/60174
+spacebound: probed 20000/60174
+spacebound: probed 22000/60174
+spacebound: probed 24000/60174
+spacebound: probed 26000/60174
+spacebound: probed 28000/60174
+spacebound: probed 30000/60174
+spacebound: probed 32000/60174
+spacebound: probed 34000/60174
+spacebound: probed 36000/60174
+spacebound: probed 38000/60174
+spacebound: probed 40000/60174
+spacebound: probed 42000/60174
+spacebound: probed 44000/60174
+spacebound: probed 46000/60174
+spacebound: probed 48000/60174
+spacebound: probed 50000/60174
+spacebound: probed 52000/60174
+spacebound: probed 54000/60174
+spacebound: probed 56000/60174
+spacebound: probed 58000/60174
+spacebound: probed 60000/60174
+OpenJDK: 21.0.11+10-LTS (Amazon.com Inc.)
+implementor_version: Corretto-21.0.11.10.1
+java_version: 21.0.11
+source: .:git:867f343e1b40+
+os: Darwin aarch64
+java_home: /Users/alex/.sdkman/candidates/java/21.0.11-amzn
+target: arm64-apple-darwin27.3.0
+runtime ABI: 15
+spacebound: 0.1.0
+probe: 1 module(s)
+
+module                        classes  methods abstract nat_bind  nat_unb     hook concrete compiled  blocked  not_att
+java.base                        7517    66919     3942      456      268     2079    60174    59785      389        0
+java.compiler                     145      744      278        0        0        0      466        0        0      466
+java.datatransfer                  25      217       16        0        0        0      201        0        0      201
+java.desktop                     5827    50149     3000       63      507        4    46575        0        0    46575
+java.instrument                    12      101       17        0       13        0       71        0        0       71
+java.logging                       66      544       10        0        0        3      531        0        0      531
+java.management                   476     4063      640       23       43        0     3357        0        0     3357
+java.management.rmi                35      307       37        0        0        0      270        0        0      270
+java.naming                       247     2378      238        0        0        0     2140        0        0     2140
+java.net.http                     350     3283      227        0        0        0     3056        0        0     3056
+java.prefs                         47      324       49        0       17        0      258        0        0      258
+java.rmi                          166      932       70        0        1        0      861        0        0      861
+java.scripting                     18      168       54        0        0        0      114        0        0      114
+java.se                             1        0        0        0        0        0        0        0        0        0
+java.security.jgss                250     2604      207        0       33        0     2364        0        0     2364
+java.security.sasl                 36      274       22        0        0        0      252        0        0      252
+java.smartcardio                   32      212       21        0       11        0      180        0        0      180
+java.sql                           79     1296      975        0        0        0      321        0        0      321
+java.sql.rowset                    59     1752      114        0        0        0     1638        0        0     1638
+java.transaction.xa                 4       16       13        0        0        0        3        0        0        3
+java.xml                         2220    22447     2153        0        0        0    20294        0        0    20294
+java.xml.crypto                   401     2764      179        0        0        0     2585        0        0     2585
+jdk.accessibility                  24      292        3        0        0        0      289        0        0      289
+jdk.attach                         16      114       15        0        9        0       90        0        0       90
+jdk.charsets                      336     1231        2        0        0        0     1229        0        0     1229
+jdk.compiler                     1588    13941      741        0        0        0    13200        0        0    13200
+jdk.crypto.cryptoki               145     1209       13        0       70        0     1126        0        0     1126
+jdk.crypto.ec                      92      520       22        0        0        0      498        0        0      498
+jdk.dynalink                       92      645       36        0        0        0      609        0        0      609
+jdk.editpad                         4       16        0        0        0        0       16        0        0       16
+jdk.hotspot.agent                1671    11059     1215        1       41        0     9802        0        0     9802
+jdk.httpserver                     93      677       55        0        0        0      622        0        0      622
+jdk.incubator.vector              190     9551      559        0        0        0     8992        0        0     8992
+jdk.internal.ed                     4       15        2        0        0        0       13        0        0       13
+jdk.internal.jvmstat               65      349       48        0        0        0      301        0        0      301
+jdk.internal.le                   185     2185      201        1        5        0     1978        0        0     1978
+jdk.internal.opt                   63      431       38        0        0        0      393        0        0      393
+jdk.internal.vm.ci                299     2654      341        1      123        0     2189        0        0     2189
+jdk.internal.vm.compiler            1        0        0        0        0        0        0        0        0        0
+jdk.internal.vm.compiler.management        1        0        0        0        0        0        0        0        0        0
+jdk.jartool                        69      425        5        0        0        0      420        0        0      420
+jdk.javadoc                       597     4705      315        0        0        0     4390        0        0     4390
+jdk.jcmd                           51      280        6        0        0        0      274        0        0      274
+jdk.jconsole                      221     1250       25        0        0        0     1225        0        0     1225
+jdk.jdeps                         412     2896      134        0        0        0     2762        0        0     2762
+jdk.jdi                           549     3338      552        0        0        0     2786        0        0     2786
+jdk.jdwp.agent                      1        0        0        0        0        0        0        0        0        0
+jdk.jfr                           458     3534      116        1       64        0     3353        0        0     3353
+jdk.jlink                         188     1411       54        0        0        0     1357        0        0     1357
+jdk.jpackage                       89      911       28        0        0        0      883        0        0      883
+jdk.jshell                        300     2384      115        0        0        0     2269        0        0     2269
+jdk.jsobject                        3       11        7        0        0        0        4        0        0        4
+jdk.jstatd                         14       60        7        0        0        0       53        0        0       53
+jdk.localedata                   1877     3758        0        0        0        0     3758        0        0     3758
+jdk.management                     40      310       25        0       32        0      253        0        0      253
+jdk.management.agent               43      198       12        0        1        0      185        0        0      185
+jdk.management.jfr                 26      249       19        0        0        0      230        0        0      230
+jdk.naming.dns                     26      258        2        0        0        0      256        0        0      256
+jdk.naming.rmi                     13       97        1        0        0        0       96        0        0       96
+jdk.net                            15      110        2        0       11        0       97        0        0       97
+jdk.nio.mapmode                     2        2        0        0        0        0        2        0        0        2
+jdk.random                         11       85        0        0        0        0       85        0        0       85
+jdk.sctp                           28      194       63        0        0        0      131        0        0      131
+jdk.security.auth                  26      173        1        0        3        0      169        0        0      169
+jdk.security.jgss                  17       57        4        0        0        0       53        0        0       53
+jdk.unsupported                    12      145        1        0        0        0      144        0        0      144
+jdk.unsupported.desktop            12      110       34        0        0        0       76        0        0       76
+jdk.xml.dom                        90      923      922        0        0        0        1        0        0        1
+jdk.zipfs                          36      514        6        0        0        0      508        0        0      508
+TOTAL                           28108   234771    18009      546     1252     2086   212878    59785      389   152704
+elapsed: 61.329s
+
+blocker groups: 264
+  30	internal error: no layout for field
+    e.g. java/lang/Thread.scopedValueBindings()Ljava/lang/Object; @3
+  21	VarHandle.get is supported for fields and array elements only
+    e.g. java/lang/foreign/MemorySegment.get(Ljava/lang/foreign/ValueLayout$OfByte;J)B @9
+  19	VarHandle.set is supported for fields and array elements only
+    e.g. java/lang/foreign/MemorySegment.set(Ljava/lang/foreign/ValueLayout$OfByte;JB)V @11
+  11	no implementation: java/lang/Class.isHidden()Z
+    e.g. java/lang/Class.getCanonicalName0()Ljava/lang/String; @31
+  7	cannot compile call to java/lang/Thread.currentCarrierThread()Ljava/lang/Thread;: no implementation
+    e.g. java/lang/System$2.currentCarrierThread()Ljava/lang/Thread; @0
+  7	cannot compile call to sun/util/locale/provider/HostLocaleProviderAdapterImpl.getCalendarID(Ljava/lang/String;)Ljava/lang/String;: no implementation
+    e.g. sun/util/locale/provider/HostLocaleProviderAdapterImpl$1.getDateTimePattern(IILjava/util/Locale;)Ljava/lang/String; @103
+  6	cannot compile call to sun/util/locale/provider/HostLocaleProviderAdapterImpl.getDisplayString(Ljava/lang/String;ILjava/lang/String;)Ljava/lang/String;: no implementation
+    e.g. sun/util/locale/provider/HostLocaleProviderAdapterImpl$10.getDisplayLanguage(Ljava/lang/String;Ljava/util/Locale;)Ljava/lang/String; @6
+  3	cannot compile call to java/lang/invoke/MethodHandleNatives.init(Ljava/lang/invoke/MemberName;Ljava/lang/Object;)V: no implementation
+    e.g. java/lang/invoke/MemberName.<init>(Ljava/lang/reflect/Method;Z)V @11
+  3	cannot compile call to jdk/internal/reflect/DirectMethodHandleAccessor$NativeAccessor.invoke0(Ljava/lang/reflect/Method;Ljava/lang/Object;[Ljava/lang/Object;)Ljava/lang/Object;: no implementation
+    e.g. jdk/internal/reflect/DirectMethodHandleAccessor$NativeAccessor.invoke(Ljava/lang/Object;[Ljava/lang/Object;)Ljava/lang/Object; @27
+  3	no implementation: java/lang/Class.getRawTypeAnnotations()[B
+    e.g. java/lang/Class.getAnnotatedSuperclass()Ljava/lang/reflect/AnnotatedType; @37
+  2	MethodHandles.byteArrayViewVarHandle needs a constant array class
+    e.g. jdk/internal/util/ByteArray.create(Ljava/lang/Class;)Ljava/lang/invoke/VarHandle; @4
+  2	cannot compile call to java/lang/Class.forName0(Ljava/lang/String;ZLjava/lang/ClassLoader;Ljava/lang/Class;)Ljava/lang/Class;: no implementation
+    e.g. java/lang/Class.forName(Ljava/lang/String;Ljava/lang/Class;)Ljava/lang/Class; @19
+  2	cannot compile call to java/lang/Class.getEnclosingMethod0()[Ljava/lang/Object;: no implementation
+    e.g. java/lang/Class.getEnclosingMethodInfo()Ljava/lang/Class$EnclosingMethodInfo; @1
+  2	cannot compile call to java/lang/Module.addExports0(Ljava/lang/Module;Ljava/lang/String;Ljava/lang/Module;)V: no implementation
+    e.g. java/lang/Module.initExports(Ljava/lang/Module;Ljava/util/Map;)V @122
+  2	cannot compile call to java/lang/Module.addReads0(Ljava/lang/Module;Ljava/lang/Module;)V: no implementation
+    e.g. java/lang/Module.implAddReads(Ljava/lang/Module;Z)V @26
+  2	cannot compile call to java/lang/ProcessHandleImpl.getProcessPids0(J[J[J[J)I: no implementation
+    e.g. java/lang/ProcessHandleImpl.children(J)Ljava/util/stream/Stream; @58
+  2	cannot compile call to java/lang/System.mapLibraryName(Ljava/lang/String;)Ljava/lang/String;: no implementation
+    e.g. jdk/internal/foreign/SystemLookup.jdkLibraryPath(Ljava/lang/String;)Ljava/nio/file/Path; @28
+  2	cannot compile call to java/lang/System.setIn0(Ljava/io/InputStream;)V: no implementation
+    e.g. java/lang/System.setIn(Ljava/io/InputStream;)V @4
+  2	cannot compile call to java/lang/Thread.getThreads()[Ljava/lang/Thread;: no implementation
+    e.g. java/lang/Thread.getAllStackTraces()Ljava/util/Map; @22
+  2	cannot compile call to java/lang/Thread.scopedValueCache()[Ljava/lang/Object;: no implementation
+    e.g. java/lang/ScopedValue.scopedValueCache()[Ljava/lang/Object; @0
+  2	cannot compile call to java/lang/Thread.setScopedValueCache([Ljava/lang/Object;)V: no implementation
+    e.g. java/lang/ScopedValue.setScopedValueCache([Ljava/lang/Object;)V @1
+  2	cannot compile call to java/lang/Thread.sleep0(J)V: no implementation
+    e.g. java/lang/Thread.sleep(JI)V @93
+  2	cannot compile call to java/lang/invoke/MethodHandleNatives.copyOutBootstrapArguments(Ljava/lang/Class;[III[Ljava/lang/Object;IZLjava/lang/Object;)V: no implementation
+    e.g. java/lang/invoke/BootstrapMethodInvoker$VM_BSCI.copyConstants(II[Ljava/lang/Object;I)I @154
+  2	cannot compile call to java/lang/invoke/MethodHandleNatives.staticFieldBase(Ljava/lang/invoke/MemberName;)Ljava/lang/Object;: no implementation
+    e.g. java/lang/invoke/ClassSpecializer$Factory.readSpeciesDataFromCode(Ljava/lang/Class;)Ljava/lang/invoke/ClassSpecializer$SpeciesData; @24
+  2	cannot compile call to java/net/NetworkInterface.getAll()[Ljava/net/NetworkInterface;: no implementation
+    e.g. java/net/NetworkInterface.getNetworkInterfaces()Ljava/util/Enumeration; @0
+  2	cannot compile call to java/security/AccessController.getProtectionDomain(Ljava/lang/Class;)Ljava/security/ProtectionDomain;: no implementation
+    e.g. java/security/AccessController.createWrapper(Ljava/security/DomainCombiner;Ljava/lang/Class;Ljava/security/AccessControlContext;Ljava/security/AccessControlContext;[Ljava/security/Permission;)Ljava/security/AccessControlContext; @1
+  2	cannot compile call to jdk/internal/loader/NativeLibraries.unload(Ljava/lang/String;ZJ)V: no implementation
+    e.g. jdk/internal/loader/NativeLibraries$NativeLibraryImpl.close()V @12
+  2	cannot compile call to jdk/internal/misc/CDS.logLambdaFormInvoker(Ljava/lang/String;)V: no implementation
+    e.g. jdk/internal/misc/CDS.traceLambdaFormInvoker(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V @47
+  2	cannot compile call to sun/util/locale/provider/HostLocaleProviderAdapterImpl.getCalendarDisplayStrings(Ljava/lang/String;II)[Ljava/lang/String;: no implementation
+    e.g. sun/util/locale/provider/HostLocaleProviderAdapterImpl$7.getDisplayName(Ljava/lang/String;IIILjava/util/Locale;)Ljava/lang/String; @8
+  2	cannot compile call to sun/util/locale/provider/HostLocaleProviderAdapterImpl.getCalendarInt(Ljava/lang/String;I)I: no implementation
+    e.g. sun/util/locale/provider/HostLocaleProviderAdapterImpl$6.getFirstDayOfWeek(Ljava/util/Locale;)I @5
+  2	no implementation: java/lang/Class.getRawAnnotations()[B
+    e.g. java/lang/Class.createAnnotationData(I)Ljava/lang/Class$AnnotationData; @1
+  2	no implementation: java/lang/Runtime.maxMemory()J
+    e.g. jdk/internal/misc/VM.saveProperties(Ljava/util/Map;)V @61
+  2	no implementation: java/lang/invoke/MethodHandle.invokeBasic(Ljava/lang/invoke/MethodHandle;[Ljava/lang/Object;)Ljava/lang/Object;
+    e.g. java/lang/invoke/LambdaForm$NamedFunction.invokeWithArguments([Ljava/lang/Object;)Ljava/lang/Object; @21
+  2	no implementation: java/lang/invoke/MethodHandle.invokeBasic(Ljava/lang/invoke/MethodType;Ljava/lang/invoke/LambdaForm;Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/invoke/BoundMethodHandle;
+    e.g. java/lang/invoke/MethodHandleImpl.makeTryFinally(Ljava/lang/invoke/MethodHandle;Ljava/lang/invoke/MethodHandle;Ljava/lang/Class;[Ljava/lang/Class;)Ljava/lang/invoke/MethodHandle; @67
+  2	no implementation: jdk/internal/perf/Perf.createByteArray(Ljava/lang/String;II[BI)Ljava/nio/ByteBuffer;
+    e.g. jdk/internal/perf/Perf.createString(Ljava/lang/String;IILjava/lang/String;I)Ljava/nio/ByteBuffer; @52
+  1	System.in is not writable
+    e.g. java/lang/System.<clinit>()V @4
+  1	cannot compile call to java/lang/Class.getClassAccessFlagsRaw0()I: no implementation
+    e.g. java/lang/Class.getClassAccessFlagsRaw()I @17
+  1	cannot compile call to java/lang/Class.getClassFileVersion0()I: no implementation
+    e.g. java/lang/Class.getClassFileVersion()I @17
+  1	cannot compile call to java/lang/Class.getDeclaredConstructors0(Z)[Ljava/lang/reflect/Constructor;: no implementation
+    e.g. java/lang/Class.privateGetDeclaredConstructors(Z)[Ljava/lang/reflect/Constructor; @52
+  1	cannot compile call to java/lang/Class.getDeclaredFields0(Z)[Ljava/lang/reflect/Field;: no implementation
+    e.g. java/lang/Class.privateGetDeclaredFields(Z)[Ljava/lang/reflect/Field; @34
+  … 224 more groups in --stats-json

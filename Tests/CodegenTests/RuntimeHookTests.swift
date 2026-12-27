@@ -44,4 +44,13 @@ struct RuntimeHookTests {
         #expect(!isDeclaredInEveryModule("spacebound_member"))
         #expect(!isDeclaredInEveryModule("spacebound_parameter_name"))
     }
+
+    @Test("SharedSecrets stream and writer accessors are null hooks")
+    func sharedSecretsAccessors() {
+        let owner = "jdk/internal/access/SharedSecrets"
+        #expect(fixedAnswer(owner: owner, name: "getJavaIOPrintStreamAccess") == 0)
+        #expect(fixedAnswer(owner: owner, name: "getJavaIOPrintWriterAccess") == 0)
+        #expect(isAccessRegistration(owner: owner, name: "setJavaIOCPrintWriterAccess"))
+        #expect(isAccessRegistration(owner: owner, name: "setJavaIOCPrintStreamAccess"))
+    }
 }

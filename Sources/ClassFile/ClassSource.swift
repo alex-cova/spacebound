@@ -15,6 +15,12 @@ public struct Resource: Sendable {
     public let name: String
     /// Nil for a directory.
     public let data: Data?
+
+    public init(root: String, name: String, data: Data?) {
+        self.root = root
+        self.name = name
+        self.data = data
+    }
 }
 
 public enum ClassSourceError: Error, CustomStringConvertible, Sendable {
@@ -146,13 +152,20 @@ public enum ClassSource {
         var out: [Resource] = []
         var nested: [Resource] = []
         for entry in archive {
-            if entry.path.hasSuffix("/") {
-                out.append(Resource(root: root, name: String(entry.path.dropLast()), data: nil))
-                continue
-            }
             // As the launcher of Spring Boot does.
             let classes = "BOOT-INF/classes/"
             let isInClasses = entry.path.hasPrefix(classes)
+            if entry.path.hasSuffix("/") {
+                if isInClasses {
+                    let name = String(entry.path.dropFirst(classes.count).dropLast())
+                    if !name.isEmpty {
+                        out.append(Resource(root: "\(root)/BOOT-INF/classes", name: name, data: nil))
+                    }
+                } else {
+                    out.append(Resource(root: root, name: String(entry.path.dropLast()), data: nil))
+                }
+                continue
+            }
             let name = isInClasses ? String(entry.path.dropFirst(classes.count)) : entry.path
             let isArchive = depth < 8 && (entry.path.hasSuffix(".jar") || entry.path.hasSuffix(".zip"))
             let included = isIncluded(name)

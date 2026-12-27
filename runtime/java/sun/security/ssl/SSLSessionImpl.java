@@ -5,6 +5,7 @@ import java.security.Principal;
 import java.security.cert.Certificate;
 import java.security.cert.CertificateException;
 import java.security.cert.X509Certificate;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
@@ -203,6 +204,43 @@ final class SSLSessionImpl extends ExtendedSSLSession {
 
     @Override
     public List<byte[]> getStatusResponses() {
+        return Collections.emptyList();
+    }
+
+    public boolean isPSK() {
+        return false;
+    }
+
+    @Override
+    public int hashCode() {
+        return System.identityHashCode(this);
+    }
+
+    @Override
+    public boolean equals(Object other) {
+        return this == other;
+    }
+
+    public X509Certificate[] getCertificateChain() throws SSLPeerUnverifiedException {
+        if (encoded.length == 0) {
+            throw new SSLPeerUnverifiedException("peer not authenticated");
+        }
+        try {
+            return certificates().clone();
+        } catch (CertificateException e) {
+            throw new SSLPeerUnverifiedException(e.getMessage());
+        }
+    }
+
+    public long getTicketCreationTime() {
+        return 0L;
+    }
+
+    public java.net.InetAddress getPeerAddress() {
+        return null;
+    }
+
+    public Collection<sun.security.ssl.SignatureScheme> getLocalSupportedSignatureSchemes() {
         return Collections.emptyList();
     }
 

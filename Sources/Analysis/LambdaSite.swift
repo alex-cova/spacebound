@@ -318,8 +318,12 @@ private func lambdaAdapt(from: String, to: String, boxedAs: String? = nil) throw
         if to == "Ljava/lang/Object;" { return .same }
         return .checkcast(referenceName(to))
     case (.reference, _):
-        guard let primitive = primitiveOfBox[boxedAs ?? from] else { break }
-        return .unbox(primitive, try lambdaAdapt(from: primitive, to: to))
+        if let primitive = primitiveOfBox[boxedAs ?? from] {
+            return .unbox(primitive, try lambdaAdapt(from: primitive, to: to))
+        }
+        // LambdaMetafactory casts a reference result to the wrapper of the
+        // primitive the instantiated type asks for, then unboxes it.
+        return .unbox(to, .same)
     case (_, .reference):
         return .box(from)
     case (.int32, .int32):

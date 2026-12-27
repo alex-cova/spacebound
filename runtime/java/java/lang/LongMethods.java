@@ -1,7 +1,18 @@
 package java.lang;
 
+import java.lang.invoke.MethodHandles;
+import java.util.Optional;
+
 /** Methods of <code>Long</code> that the runtime does not have. See the README of these sources. */
 final class LongMethods {
+    static Optional<Long> describeConstable(Long value) {
+        return Optional.of(value);
+    }
+
+    static Long resolveConstantDesc(Long value, MethodHandles.Lookup lookup) {
+        return value;
+    }
+
     static byte byteValue(Long value) {
         return (byte) value.longValue();
     }

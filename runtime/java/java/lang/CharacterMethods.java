@@ -1,7 +1,56 @@
 package java.lang;
 
+import java.lang.constant.ConstantDescs;
+import java.lang.constant.DynamicConstantDesc;
+import java.util.Locale;
+import java.util.Optional;
+
 /** Methods of <code>Character</code> that the runtime does not have. See the README of these sources. */
 final class CharacterMethods {
+    static Optional<DynamicConstantDesc<Character>> describeConstable(Character value) {
+        return Optional.of(DynamicConstantDesc.ofNamed(ConstantDescs.BSM_EXPLICIT_CAST, "_",
+                ConstantDescs.CD_char, Integer.valueOf((int) value.charValue())));
+    }
+
+    static String getName(int point) {
+        if (!Character.isValidCodePoint(point)) {
+            throw new IllegalArgumentException(String.format("Not a valid Unicode code point: 0x%X", point));
+        }
+        String name = CharacterName.getInstance().getName(point);
+        if (name != null) {
+            return name;
+        }
+        if (Character.getType(point) == Character.UNASSIGNED) {
+            return null;
+        }
+        Character.UnicodeBlock block = Character.UnicodeBlock.of(point);
+        if (block != null) {
+            return block.toString().replace('_', ' ') + " "
+                    + Integer.toHexString(point).toUpperCase(Locale.ROOT);
+        }
+        return Integer.toHexString(point).toUpperCase(Locale.ROOT);
+    }
+
+    static int codePointOf(String name) {
+        String upper = name.trim().toUpperCase(Locale.ROOT);
+        int point = CharacterName.getInstance().getCodePoint(upper);
+        if (point != -1) {
+            return point;
+        }
+        int space = upper.lastIndexOf(' ');
+        if (space != -1) {
+            try {
+                point = Integer.parseInt(upper, space + 1, upper.length(), 16);
+                if (Character.isValidCodePoint(point) && upper.equals(getName(point))) {
+                    return point;
+                }
+            } catch (Exception ignored) {
+                // Not a generated name.
+            }
+        }
+        throw new IllegalArgumentException("Unrecognized character name :" + upper);
+    }
+
     static boolean isEmoji(int point) {
         return CharacterData.of(point).isEmoji(point);
     }

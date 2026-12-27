@@ -1,0 +1,27 @@
+warning: 'zipfoundation': /Users/alex/Developer/spacebound/.build/checkouts/ZIPFoundation/Package@swift-5.9.swift:23:61: warning: 'v4' is deprecated: watchOS 9.0 is the oldest supported version [#DeprecatedDeclaration]
+21 |     name: "ZIPFoundation",
+22 |     platforms: [
+23 |         .macOS(.v10_13), .iOS(.v12), .tvOS(.v12), .watchOS(.v4), .visionOS(.v1)
+   |                                                             `- warning: 'v4' is deprecated: watchOS 9.0 is the oldest supported version [#DeprecatedDeclaration]
+24 |     ],
+25 |     products: [
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+Building for debugging...
+[Computing dependencies]
+[1 / 1]
+Build complete! (0.44 sec)
+ok ClassPrint
+ok ClassPrint-reflection
+ok ClassUse
+ok ClassUse-reflection
+ok BuiltinInterfaces
+ok BuiltinInterfaces-reflection
+ok RecordValues
+ok RecordValues-reflection
+ok InitRace
+ok InitRace-reflection
+ok ClassPrint-gc-stress
+ok BuiltinInterfaces-gc-stress
+ok InitRace-gc-stress
+CLASSES PASSED

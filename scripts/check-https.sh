@@ -35,9 +35,24 @@ done
 [ -f "$OUT/ports" ] || { echo "FAIL server: did not start"; cat "$OUT/server.log"; exit 1; }
 
 run() { # name command...
-  local name=$1 code=0
-  shift
-  "$@" >"$NATIVE_OUT/$name.out" 2>"$NATIVE_OUT/$name.err" || code=$?
+  local name=$1 code=0; shift
+  "$@" >"$NATIVE_OUT/$name.out" 2>"$NATIVE_OUT/$name.err" &
+  local child=$! seconds=0
+  while kill -0 "$child" 2>/dev/null; do
+    if [ "$seconds" -ge 60 ]; then
+      kill -9 "$child" 2>/dev/null || true
+      echo "FAIL $name: timed out after 60s" >>"$NATIVE_OUT/$name.err"
+      code=124
+      break
+    fi
+    sleep 1
+    seconds=$((seconds + 1))
+  done
+  if [ "$code" = 0 ]; then
+    wait "$child" || code=$?
+  else
+    wait "$child" 2>/dev/null || true
+  fi
   echo "$code" >"$NATIVE_OUT/$name.status"
 }
 
