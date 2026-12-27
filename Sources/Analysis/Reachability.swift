@@ -173,6 +173,9 @@ public final class ReachabilitySession {
     var makesStandardStreams = false
     var notedMemberTypes = Set<String>()
     var searchedMethods = Set<String>()
+    /// Whether the program serializes objects, and the classes found before.
+    var makesObjectStreams = false
+    var serializableLater: [String] = []
     private var searchedMethodsByType: [String: Set<String>] = [:]
     private var methodNameIndex: [String: [String: [Int]]] = [:]
     private var sortedObjectTypes: [String] = []
@@ -563,8 +566,17 @@ public final class ReachabilitySession {
 
     /// Keep the custom serialization methods declared by a reachable
     /// serializable class: its hooks, Externalizable methods and no-argument
-    /// constructor, and a record's canonical constructor.
+    /// constructor, and a record's canonical constructor. Only the object
+    /// streams call them, so a class waits until the program makes one.
     func keepSerializationHooks(of name: String) {
+        guard makesObjectStreams else {
+            serializableLater.append(name)
+            return
+        }
+        // The hooks of these would call classes that the image leaves out. The
+        // compiler does the work of method handles, and `Component` is there
+        // for its name: nothing makes one.
+        guard !name.hasPrefix("java/lang/invoke/"), !name.hasPrefix("java/awt/") else { return }
         guard let file = hierarchy.classes[name], file.accessFlags & 0x0200 == 0,
             implementsSerializationInterface(name, "java/io/Serializable")
         else { return }
@@ -963,6 +975,13 @@ public final class ReachabilitySession {
         guard result.methods.insert(ref).inserted else { return }
         result.foundIn[ref] = scanned
         noteClass(ref.className)
+        if ref.name == "<init>", !makesObjectStreams,
+            ref.className == "java/io/ObjectOutputStream" || ref.className == "java/io/ObjectInputStream"
+        {
+            makesObjectStreams = true
+            for name in serializableLater { keepSerializationHooks(of: name) }
+            serializableLater = []
+        }
         if let classFile = workingClasses[ref.className] {
             for interface in classFile.interfaces {
                 noteClass(interface)
