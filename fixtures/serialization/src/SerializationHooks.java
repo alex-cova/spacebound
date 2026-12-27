@@ -182,7 +182,7 @@ public class SerializationHooks {
         List<String> list = cast(roundTrip(List.of("a", "b")));
         System.out.println("list=" + list + " " + list.getClass().getName());
         Set<String> set = cast(roundTrip(Set.of("x", "y")));
-        System.out.println("set=" + set + " " + set.getClass().getName());
+        System.out.println("set=" + new TreeSet<>(set) + " " + set.getClass().getName());
         Map<String, String> map = cast(roundTrip(Map.of("k", "v")));
         System.out.println("map=" + map + " " + map.getClass().getName());
 
