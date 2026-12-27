@@ -167,7 +167,8 @@ mkdir -p "$NATIVE_OUT/changed-src"
 sed 's/return a + b;/return a + b + 1;/' "$FIX/src/Alpha.java" >"$NATIVE_OUT/changed-src/Alpha.java"
 javac --release 17 -d "$OUT" "$NATIVE_OUT/changed-src/Alpha.java"
 java -cp "$OUT" Main >"$NATIVE_OUT/jvm.out"
-plain body-edit 's["ir_cache_hits"] == 0 and misses > 0 and hits > 0 and s["ir_bytes_generated"] > 0'
+# Only the edited class generates IR now; the other modules are reused.
+plain body-edit 'misses == 1 and hits == want - 1 and s["ir_cache_hits"] == want - 3 and 0 < s["ir_bytes_generated"] < 10000'
 javac --release 17 -d "$OUT" "$FIX/src/Alpha.java"
 java -cp "$OUT" Main >"$NATIVE_OUT/jvm.out"
 # With the old class back, no code is generated.

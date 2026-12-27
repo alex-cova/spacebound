@@ -26,8 +26,8 @@ public enum ConstantPoolEntry: Sendable {
 public struct ConstantPool: Sendable {
     /// Index 0 is always nil; valid entries live at 1 ..< count.
     private let entries: [ConstantPoolEntry?]
-    /// Runtime bytes for Utf8 entries. Unpaired surrogates stay intact here;
-    /// the `String` view replaces them with U+FFFD because Swift cannot store them.
+    /// Runtime bytes only for Utf8 entries whose bytes are not the UTF-8 of
+    /// their `String` view: text with surrogates. ASCII needs no copy.
     private let utf8Bytes: [Int: [UInt8]]
 
     public var count: Int { entries.count }
@@ -58,13 +58,8 @@ public struct ConstantPool: Sendable {
 
     /// Generalized UTF-8 bytes for a Utf8 constant, preserving unpaired surrogates.
     public func utf8Bytes(at index: Int, source: String) throws -> [UInt8] {
-        _ = try utf8(at: index, source: source)
-        guard let bytes = utf8Bytes[index] else {
-            throw ClassFileError(
-                source: source, offset: nil,
-                message: "constant pool #\(index) is missing Utf8 bytes")
-        }
-        return bytes
+        if let bytes = utf8Bytes[index] { return bytes }
+        return Array(try utf8(at: index, source: source).utf8)
     }
 
     /// Binary name, e.g. `com/foo/Bar`.
@@ -118,9 +113,16 @@ public struct ConstantPool: Sendable {
             case 1:
                 let length = Int(try reader.readU16())
                 let bytes = try reader.readBytes(length)
-                let decoded = try decodeModifiedUTF8Bytes(bytes, source: reader.source, offset: reader.offset)
-                utf8Bytes[i] = decoded
-                entry = .utf8(stringFromRuntimeUTF8(decoded))
+                // Identifiers and descriptors are almost always plain ASCII,
+                // which Modified UTF-8 and runtime UTF-8 share byte for byte.
+                if bytes.allSatisfy({ $0 > 0 && $0 < 0x80 }) {
+                    entry = .utf8(String(decoding: bytes, as: UTF8.self))
+                } else {
+                    let decoded = try decodeModifiedUTF8Bytes(bytes, source: reader.source, offset: reader.offset)
+                    let text = stringFromRuntimeUTF8(decoded)
+                    if !text.utf8.elementsEqual(decoded) { utf8Bytes[i] = decoded }
+                    entry = .utf8(text)
+                }
             case 3:
                 entry = .integer(Int32(bitPattern: try reader.readU32()))
             case 4:
@@ -290,6 +292,9 @@ private func appendRuntimeUTF8(_ cp: UInt32, to out: inout [UInt8]) {
 
 /// Swift String view of runtime bytes. Unpaired surrogates become U+FFFD.
 func stringFromRuntimeUTF8(_ bytes: [UInt8]) -> String {
+    if bytes.allSatisfy({ $0 < 0x80 }) {
+        return String(decoding: bytes, as: UTF8.self)
+    }
     var scalars: [UnicodeScalar] = []
     scalars.reserveCapacity(bytes.count)
     var i = 0

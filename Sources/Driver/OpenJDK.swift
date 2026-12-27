@@ -851,26 +851,48 @@ func computeProgramReachability(
     let formatter = classes[specifier] ?? (try? loadClass?(specifier)) ?? nil
     let maximum = maximumFormatSuppression(classes: formatter.map { [specifier: $0] } ?? classes)
     let formatsInExpressions = !expressions.methods.isDisjoint(with: ["format", "formatted", "printf"])
-    if maximum.isEmpty || formatsInExpressions || needsAllFormats {
-        return computeReachability(
-            entries: entries, classes: &classes, includeObjectToString: includeObjectToString,
-            skipBody: skipBody, loadClass: loadClass, externalOwnerSites: externalOwnerSites,
-            keepsNamedConstructors: keepsNamedConstructors, namedTextClasses: namedTextClasses,
-            sameArchive: sameArchive, expressions: expressions, hints: hints,
-            stopsAt: endsProgram(caller:owner:member:), hasRuntimeBody: hasRuntimeBody,
-            findServiceProviders: findServiceProviders, findClasses: findClasses)
-    }
-    var dead = maximum
-    var includeToString = includeObjectToString
-    for _ in 0 ..< 8 {
-        let reachability = computeReachability(
-            entries: entries, classes: &classes, includeObjectToString: includeToString,
+
+    func makeSession(
+        classes: [String: ClassFile], dead: Set<DeadInvoke>, includeToString: Bool
+    ) -> ReachabilitySession {
+        ReachabilitySession(
+            entries: entries, classes: classes, includeObjectToString: includeToString,
             skipBody: skipBody, deadInvokes: dead, loadClass: loadClass,
             externalOwnerSites: externalOwnerSites,
             keepsNamedConstructors: keepsNamedConstructors, namedTextClasses: namedTextClasses,
             sameArchive: sameArchive, expressions: expressions, hints: hints,
             stopsAt: endsProgram(caller:owner:member:), hasRuntimeBody: hasRuntimeBody,
             findServiceProviders: findServiceProviders, findClasses: findClasses)
+    }
+
+    if maximum.isEmpty || formatsInExpressions || needsAllFormats {
+        let session = ReachabilitySession(
+            entries: entries, classes: classes, includeObjectToString: includeObjectToString,
+            skipBody: skipBody, deadInvokes: [], loadClass: loadClass,
+            externalOwnerSites: externalOwnerSites,
+            keepsNamedConstructors: keepsNamedConstructors, namedTextClasses: namedTextClasses,
+            sameArchive: sameArchive, expressions: expressions, hints: hints,
+            stopsAt: endsProgram(caller:owner:member:), hasRuntimeBody: hasRuntimeBody,
+            findServiceProviders: findServiceProviders, findClasses: findClasses)
+        let result = session.run(deadInvokes: [], includeObjectToString: includeObjectToString)!
+        classes = session.loadedClasses
+        return result
+    }
+    var dead = maximum
+    var includeToString = includeObjectToString
+    var session = makeSession(classes: classes, dead: dead, includeToString: includeToString)
+    for _ in 0 ..< 8 {
+        // A suppression set that only shrinks adds edges, and turning on
+        // `Object.toString` adds a site: continue the same session. Anything
+        // removed starts over, because a reachable method would have to go.
+        let reachability: ReachabilityResult
+        if let continued = session.run(deadInvokes: dead, includeObjectToString: includeToString) {
+            reachability = continued
+        } else {
+            session = makeSession(classes: classes, dead: dead, includeToString: includeToString)
+            reachability = session.run(deadInvokes: dead, includeObjectToString: includeToString)!
+        }
+        classes = session.loadedClasses
         if !includeToString && closureNeedsObjectToString(reachability.methods, classes: classes) {
             includeToString = true
             continue
@@ -887,11 +909,8 @@ func computeProgramReachability(
             dead = next
         }
     }
-    return computeReachability(
-        entries: entries, classes: &classes, includeObjectToString: true,
-        skipBody: skipBody, loadClass: loadClass, externalOwnerSites: externalOwnerSites,
-            keepsNamedConstructors: keepsNamedConstructors, namedTextClasses: namedTextClasses,
-            sameArchive: sameArchive, expressions: expressions, hints: hints,
-            stopsAt: endsProgram(caller:owner:member:), hasRuntimeBody: hasRuntimeBody,
-            findServiceProviders: findServiceProviders, findClasses: findClasses)
+    let finalSession = makeSession(classes: classes, dead: [], includeToString: true)
+    let result = finalSession.run(deadInvokes: [], includeObjectToString: true)!
+    classes = finalSession.loadedClasses
+    return result
 }

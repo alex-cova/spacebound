@@ -31,6 +31,8 @@ public struct BuildRequest: Sendable {
     public var recordsCoverage: Bool
     /// Methods to explain, as `java.util.HashMap.put`: which calls lead there.
     public var why: [String]
+    /// Regenerate every module and fail if a reused object would differ.
+    public var verifyModuleIndex: Bool
     /// The directory with those classes, which is also the last input.
     var generatedInput: String?
 
@@ -42,10 +44,11 @@ public struct BuildRequest: Sendable {
         jdkHome: String? = nil, admits: [String] = [], defaultJDKAdmits: Bool = true,
         reflection: ReflectionMode = .minimal, optimization: OptimizationLevel = .none,
         missingClasses: MissingClassesMode = .error, springClasses: Bool = false,
-        recordsCoverage: Bool = false, why: [String] = []
+        recordsCoverage: Bool = false, why: [String] = [], verifyModuleIndex: Bool = false
     ) {
         self.why = why
         self.recordsCoverage = recordsCoverage
+        self.verifyModuleIndex = verifyModuleIndex
         self.output = output
         self.mainClass = mainClass
         self.libs = libs
@@ -1051,11 +1054,14 @@ private func buildExecutable(
         var irBytes = 0
         var skippedIR = false
         var diagnostics: [UnsupportedDiagnostic] = []
+        var dependencies: [String]?
         var llURL: URL
         var oURL: URL
     }
     let moduleMethods = byClass
-    let earlierObjects = Dictionary(uniqueKeysWithValues: zip(moduleNames, moduleIndex?.objects ?? []))
+    let earlierObjects = moduleIndex?.objects ?? [:]
+    let verifyModuleIndex = request.verifyModuleIndex
+        || ProcessInfo.processInfo.environment["SPACEBOUND_VERIFY_MODULE_INDEX"] != nil
     let throwingMethods = unsupportedMethods
     let generate = { @Sendable (className: String) throws -> GeneratedModule in
         let methods = moduleMethods[className] ?? []
@@ -1064,7 +1070,9 @@ private func buildExecutable(
         var result = GeneratedModule(
             className: className, methodCount: methods.count,
             llURL: tempDir.appendingPathComponent("\(base).ll"), oURL: tempDir.appendingPathComponent("\(base).o"))
-        if let digest = earlierObjects[className], compiler.fetch(digest: digest, output: result.oURL) {
+        if !verifyModuleIndex, let digest = earlierObjects[className],
+            compiler.fetch(digest: digest, output: result.oURL)
+        {
             result.digest = digest
             result.cached = true
             result.skippedIR = true
@@ -1085,6 +1093,11 @@ private func buildExecutable(
         }
         result.irBytes = text.utf8.count
         result.digest = compiler.digest(language: .ir, key: ["module", text])
+        if verifyModuleIndex, let expected = earlierObjects[className], expected != result.digest {
+            throw BuildError.io(
+                "module-index check failed for \(dotted(className)): reused object would differ")
+        }
+        result.dependencies = moduleIndex?.dependencies(in: text)
         result.cached = compiler.fetch(digest: result.digest, output: result.oURL)
         if !result.cached {
             do {
@@ -1158,12 +1171,39 @@ private func buildExecutable(
     let resourceDigest = resourceHash.finalize()
 
     // Compile what the cache does not have, with at most `jobs` Clang jobs in
-    // flight. The runtime takes longest by far, so it goes first.
+    // flight. The runtime takes longest by far, so it goes first. Several
+    // classes share one LLVM compile: a process is a fixed cost, while the
+    // object and its cache entry stay per class.
     struct ClangJob: Sendable {
         var language: ObjectCompiler.Language
         var digest: String
         var args: [String]
         var output: URL
+    }
+    enum ClangTask: Sendable {
+        case single(ClangJob)
+        case batch([ObjectCompiler.IRJob])
+    }
+    func balancedBatches<T>(
+        _ items: [(item: T, bytes: Int)], maxCount: Int = 16
+    ) -> [[T]] {
+        guard !items.isEmpty else { return [] }
+        let batchCount = (items.count + maxCount - 1) / maxCount
+        var bins = Array(repeating: [T](), count: batchCount)
+        var loads = Array(repeating: 0, count: batchCount)
+        let ordered = items.enumerated().sorted { left, right in
+            if left.element.bytes != right.element.bytes { return left.element.bytes > right.element.bytes }
+            return left.offset < right.offset
+        }
+        for (_, entry) in ordered {
+            var best = -1
+            for i in 0 ..< batchCount where bins[i].count < maxCount {
+                if best == -1 || loads[i] < loads[best] { best = i }
+            }
+            bins[best].append(entry.item)
+            loads[best] += entry.bytes
+        }
+        return bins
     }
     var clangJobs: [ClangJob] = []
     var clangStarted = Date()
@@ -1193,19 +1233,30 @@ private func buildExecutable(
         ] where !compiler.fetch(digest: job.digest, output: job.output) {
             clangJobs.append(job)
         }
-        clangJobs += modules.filter { !$0.cached }.map { module in
-            ClangJob(
-                language: .ir, digest: module.digest,
-                args: [
-                    "-c", "-x", "ir", module.llURL.path, "-o", module.oURL.path,
-                    "--target=\(report.targetTriple)",
-                ],
-                output: module.oURL)
+        let uncachedModules = modules.filter { !$0.cached }
+        let irBatches = balancedBatches(
+            uncachedModules.map { (item: $0, bytes: $0.irBytes) }, maxCount: 16)
+        var tasks = clangJobs.map(ClangTask.single)
+        tasks += irBatches.map { batch in
+            .batch(batch.map { module in
+                ObjectCompiler.IRJob(digest: module.digest, input: module.llURL, output: module.oURL)
+            })
         }
-        _ = try parallelMap(items: clangJobs, width: jobs) { job in
-            try compiler.build(language: job.language, digest: job.digest, args: job.args, output: job.output)
+        _ = try parallelMap(items: tasks, width: jobs) { task in
+            switch task {
+            case .single(let job):
+                try compiler.build(language: job.language, digest: job.digest, args: job.args, output: job.output)
+            case .batch(let jobs):
+                try compiler.compileIRBatch(jobs, workingDirectory: tempDir)
+            }
         }
-        if irCacheHits < modules.count { moduleIndex?.store(modules.map(\.digest)) }
+        if irCacheHits < modules.count {
+            var updates: [String: (digest: String, dependencies: [String])] = [:]
+            for module in modules where !module.skippedIR {
+                updates[module.className] = (module.digest, module.dependencies ?? [])
+            }
+            moduleIndex?.store(updates: updates)
+        }
     } catch {
         try failKeepingTemp(error)
     }
@@ -1219,7 +1270,7 @@ private func buildExecutable(
         }
     }
     let objectFiles = modules.map(\.oURL.path)
-    let cacheMisses = clangJobs.count
+    let cacheMisses = clangJobs.count + modules.filter { !$0.cached }.count
     let cacheHits = modules.count + 2 - cacheMisses
     var clangInvocations = cacheMisses
     // A few large builds a day would fill a disk in the end.
@@ -1644,10 +1695,11 @@ func responseFile(_ args: [String]) -> String {
     }.joined()
 }
 
-func runClang(_ clang: String, args: [String]) throws {
+func runClang(_ clang: String, args: [String], directory: URL? = nil) throws {
     let process = Process()
     process.executableURL = URL(fileURLWithPath: clang)
     process.arguments = args
+    process.currentDirectoryURL = directory
     // On macOS, a process gets at most 4,096 arguments. A large program has
     // an object file for each of its classes.
     let file = FileManager.default.temporaryDirectory.appendingPathComponent("spacebound-args-\(UUID().uuidString)")

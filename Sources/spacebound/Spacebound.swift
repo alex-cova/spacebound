@@ -66,6 +66,11 @@ struct Build: ParsableCommand {
     var why: [String] = []
     @Option(name: .customLong("stats-json"), help: "Write build stats JSON to this file.")
     var statsJson: String?
+    @Flag(
+        name: .customLong("verify-module-index"),
+        help: "Regenerate every module and fail if a reused object would differ (also SPACEBOUND_VERIFY_MODULE_INDEX)."
+    )
+    var verifyModuleIndex: Bool = false
     @Option(name: .customLong("inventory"), help: "Diagnostic sweep: full (default) or fail-fast.")
     var inventory: BuildInventory = .full
     @Option(name: .customLong("jdk"), help: "JAVA_HOME of the pinned OpenJDK for --admit and default JDK slices.")
@@ -124,7 +129,8 @@ struct Build: ParsableCommand {
             optimization: optimizationOption.level.mode,
             missingClasses: missingClasses.mode,
             springClasses: springClasses,
-            recordsCoverage: coverage, why: why))
+            recordsCoverage: coverage, why: why,
+            verifyModuleIndex: verifyModuleIndex))
     }
 }
 

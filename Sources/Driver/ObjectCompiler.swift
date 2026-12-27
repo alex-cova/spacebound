@@ -48,14 +48,53 @@ struct ObjectCompiler: Sendable {
         return (try? cache.fetch(key: digest, to: output)) != nil
     }
 
+    /// One LLVM module of a batch, with the cache key of its object.
+    struct IRJob: Sendable {
+        let digest: String
+        let input: URL
+        let output: URL
+    }
+
     /// Run Clang, and keep the object in the cache.
     func build(language: Language, digest: String, args: [String], output: URL) throws {
         try runClang(clang, args: optimizationFlags(for: language) + args)
+        store(digest: digest, output: output)
+    }
+
+    private func store(digest: String, output: URL) {
         guard let cache else { return }
         do {
             try cache.store(object: output, key: digest)
         } catch {
             fputs("spacebound: warning: cache store failed: \(error)\n", stderr)
+        }
+    }
+
+    /// Compile several LLVM modules with one Clang process. Clang writes each
+    /// object beside its input when no `-o` is given, so `workingDirectory`
+    /// must be the directory that holds the `.ll` files. If the batch fails,
+    /// compile its files one by one so the error names the class.
+    func compileIRBatch(_ jobs: [IRJob], workingDirectory: URL) throws {
+        guard !jobs.isEmpty else { return }
+        let inputs = jobs.map(\.input.path)
+        let args = optimizationFlags(for: .ir)
+            + ["-c", "-x", "ir"] + inputs + ["--target=\(targetTriple)"]
+        do {
+            try runClang(clang, args: args, directory: workingDirectory)
+        } catch {
+            for job in jobs {
+                try build(
+                    language: .ir, digest: job.digest,
+                    args: [
+                        "-c", "-x", "ir", job.input.path, "-o", job.output.path,
+                        "--target=\(targetTriple)",
+                    ],
+                    output: job.output)
+            }
+            return
+        }
+        for job in jobs {
+            store(digest: job.digest, output: job.output)
         }
     }
 }

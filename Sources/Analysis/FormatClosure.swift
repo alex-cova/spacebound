@@ -163,8 +163,16 @@ public func constantFormatStrings(
     methods: Set<MethodRef>, classes: [String: ClassFile], entries: Set<MethodRef> = []
 ) -> [String]? {
     // Most programs have a format string that is not a constant, or have only
-    // constants. The few methods with a call of `format` tell.
-    let callers = methods.filter { classes[$0.className].map(namesFormat) ?? false }
+    // constants. The few methods with a call of `format` tell. Whether a class
+    // names a format method is a property of the class, not of the method.
+    var namesFormatByClass: [String: Bool] = [:]
+    func classNamesFormat(_ name: String) -> Bool {
+        if let cached = namesFormatByClass[name] { return cached }
+        let result = classes[name].map(namesFormat) ?? false
+        namesFormatByClass[name] = result
+        return result
+    }
+    let callers = methods.filter { classNamesFormat($0.className) }
     let direct = collectFormatUses(methods: callers, classes: classes)
     if direct.unknown { return nil }
     var strings = Set<String>()
@@ -485,10 +493,18 @@ private func collectFormatUses(
             }
             continue
         }
+        // Blocks are ordered and partition the instruction list. Walk each
+        // instruction once instead of filtering the whole method per block.
+        let instructions = code.instructions
+        var cursor = 0
         for block in blocks {
+            while cursor < instructions.count && instructions[cursor].offset < block.start {
+                cursor += 1
+            }
             var sim = BlockSim(parameters: parameters, assignedAnywhere: assigned)
-            let insns = code.instructions.filter { $0.offset >= block.start && $0.offset < block.end }
-            for insn in insns {
+            while cursor < instructions.count && instructions[cursor].offset < block.end {
+                let insn = instructions[cursor]
+                cursor += 1
                 let outcome = sim.apply(insn, classFile: classFile)
                 switch outcome {
                 case .ok(let call):
