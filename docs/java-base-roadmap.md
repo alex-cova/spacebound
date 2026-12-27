@@ -1,5 +1,7 @@
 # Roadmap: java.base, then a Spring Boot program
 
+> **Contract:** the frozen subset is [`docs/beta-subset-v12.md`](beta-subset-v12.md) (v12, 2026-12-27).
+>
 > **Platform note:** the supported target and CI are macOS 14+ arm64. The Linux runs in this file are historical measurements made with local wrappers that are not checked into the repository (see [Baseline](#baseline)); they document compiler logic, not an out-of-the-box Linux build.
 
 The goal is a real Spring Boot program that runs natively with no JVM. The way
@@ -27,7 +29,7 @@ still open, and the table says how far each part is.
 | 5. Concurrency | Started: `check-core.sh` (`ConcurrencyCore`) matches; full inventory still to be verified |
 | 6. Reflection and dynamic features | Mostly there: any class of `java.base` loads, and method handles, proxies, generic types, class loaders and reachability metadata work. See [below](#phase-6-reflection-and-dynamic-features) |
 | 7. The rest of `java.base` | Started with what Spring Boot needs: channels, mapped files, `jar:` URLs, security providers, resource bundles; `java.xml` has a verified DOM/SAX/XPath/Transformer/StAX and W3C XML Schema validation baseline (`scripts/check-xml.sh`) |
-| 8. Spring Boot | The fixture web program passes on Linux. PetClinic Kotlin 4.2.0 now runs natively on macOS arm64: with JDK 21, `--missing-classes=runtime` and `--reflection=app`, Spacebound compiles and links it with 0 diagnostics (37,799 classes loaded, 210,905 reachable methods) and serves `/` and `/owners/find` with HTTP 200 and the PetClinic title; `scripts/check-petclinic-kotlin.sh` is the gate, evidence in `docs/audit/beta/evidence/24-petclinic-native-2026-12-27/` (earlier `SpringFactoriesLoader` blocker in `22-roadmap-followup-2026-12-26/`, initial 87-diagnostic rejection in `18-petclinic-2026-12-26/`) |
+| 8. Spring Boot | The fixture web program passes in CI. PetClinic Kotlin 4.2.0 at pinned commit `a2a84574` runs natively on macOS arm64: with JDK 21 `--missing-classes=runtime --reflection=app`, Spacebound compiles and links it with 0 diagnostics (37,799 classes loaded, 212,571 reachable methods) and serves the home/search pages, vets views, owner/pet/visit forms and validation, `/oups`, and actuator endpoints; `scripts/check-petclinic-kotlin.sh` is the gate and `.github/workflows/petclinic.yml` is manual for now (JDK 17 Gradle, JDK 21 Spacebound), evidence in `docs/audit/beta/evidence/25-petclinic-http-surface-2026-12-27/`; frozen contract [`docs/beta-subset-v12.md`](beta-subset-v12.md) |
 
 ## The words
 
@@ -344,23 +346,24 @@ ahead-of-time compiler without an interpreter. `defineClass` throws an
    verified.
 2. Remaining limits in the inventory and runtime: the three JDK 21 probe
    gaps above, the details of other threads, runtime class definition, and the
-   remaining object-stream surface (custom hooks, `Externalizable`, JVM wire
-   compatibility). The JDK's DOM, SAX, XPath, Transformer and StAX baseline
+   remaining object-stream surface (JVM wire compatibility, comparator
+   preservation, class evolution). The JDK's DOM, SAX, XPath, Transformer and StAX baseline
    plus W3C XML Schema validation and custom `SchemaFactory` providers are
    verified by `scripts/check-xml.sh`, and basic
    `ObjectInputStream`/`ObjectOutputStream` round-trips (including reset,
    `readLine`, protocol 2 and basic `ObjectStreamClass` descriptors) are
    verified by `scripts/check-serialization.sh`; DTD/XInclude, catalogs and
    localized messages remain open.
-3. PetClinic, with its database and templates, now passes its native gate:
-   `scripts/check-petclinic-kotlin.sh` builds the Kotlin jar with JDK 21
-   `--missing-classes=runtime --reflection=app` with 0 diagnostics (37,799
-   classes loaded, 210,905 reachable methods) and verifies `/` and
-   `/owners/find` return HTTP 200 with the PetClinic title; see
-   `docs/audit/beta/evidence/24-petclinic-native-2026-12-27/`. The build keeps
-   Spring metadata resource classes narrowly by reachable factory/auto-config
-   conditions, restores `BOOT-INF/classes` resources, and retains only the
-   needed controller, actuator, Thymeleaf and Hibernate entry points. Hibernate
-   runs with its no-proxy `BytecodeProvider` (runtime class definition is not
-   supported); the earlier `SpringFactoriesLoader` blocker and broad-rooting
-   experiments remain recorded in `22-roadmap-followup-2026-12-26/`.
+3. PetClinic, with its database and templates, passes its native gate at
+   pinned commit `a2a84574`: `scripts/check-petclinic-kotlin.sh` builds the
+   Kotlin jar with JDK 21 `--missing-classes=runtime --reflection=app` with 0
+   diagnostics (37,799 classes loaded, 212,571 reachable methods) and verifies
+   the home/search pages, vets views, owner/pet/visit forms and validation,
+   `/oups` and actuator endpoints; see
+   `docs/audit/beta/evidence/25-petclinic-http-surface-2026-12-27/`. The manual
+   `.github/workflows/petclinic.yml` uses JDK 17 for Gradle and JDK 21 for
+   Spacebound; nightly scheduling follows once its runner time and disk use are
+   known. Framework reflection rules live in `Sources/Analysis/FrameworkRules.swift`.
+   The build keeps Spring metadata resource classes narrowly by reachable
+   factory/auto-config conditions and Hibernate runs with its no-proxy
+   `BytecodeProvider` (runtime class definition is not supported).
