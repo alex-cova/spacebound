@@ -338,6 +338,7 @@ public func computeReachability(
                 keepJacksonAccessors(of: name)
                 keepSpringDataRepositoryMethods(of: name)
                 keepSerializationConstructor(of: name)
+                keepSerializationHooks(of: name)
                 if readsAnnotations { annotated.append(name) }
                 if readsMemberClasses { noteMemberClasses(of: name) }
                 if readsPermittedClasses { notePermittedClasses(of: name) }
@@ -373,6 +374,55 @@ public func computeReachability(
             }
         } else {
             result.externalClasses.insert(name)
+        }
+    }
+
+    /// Keep the custom serialization methods declared by a reachable
+    /// serializable class: its hooks, Externalizable methods and no-argument
+    /// constructor, and a record's canonical constructor.
+    func keepSerializationHooks(of name: String) {
+        guard let file = hierarchy.classes[name], file.accessFlags & 0x0200 == 0,
+            implementsSerializationInterface(name, "java/io/Serializable")
+        else { return }
+        if file.superClass == "java/lang/Record" {
+            let fields = file.fields.filter { $0.accessFlags & 0x0088 == 0 }
+            let descriptor = "(" + fields.map(\.descriptor).joined() + ")V"
+            if file.methods.contains(where: {
+                $0.name == "<init>" && $0.descriptor == descriptor && $0.code != nil
+            }) {
+                noteCall(MethodRef(className: name, name: "<init>", descriptor: descriptor))
+            }
+            return
+        }
+        for method in file.methods where method.code != nil {
+            let keep: Bool
+            switch (method.name, method.descriptor) {
+            case ("writeObject", "(Ljava/io/ObjectOutputStream;)V"),
+                ("readObject", "(Ljava/io/ObjectInputStream;)V"),
+                ("readObjectNoData", "()V"),
+                ("writeReplace", "()Ljava/lang/Object;"),
+                ("readResolve", "()Ljava/lang/Object;"):
+                keep = true
+            default:
+                keep = false
+            }
+            if keep {
+                noteCall(MethodRef(className: name, name: method.name, descriptor: method.descriptor))
+            }
+        }
+        if implementsSerializationInterface(name, "java/io/Externalizable") {
+            for method in file.methods where method.code != nil {
+                if (method.name == "writeExternal" && method.descriptor == "(Ljava/io/ObjectOutput;)V")
+                    || (method.name == "readExternal" && method.descriptor == "(Ljava/io/ObjectInput;)V")
+                {
+                    noteCall(MethodRef(className: name, name: method.name, descriptor: method.descriptor))
+                }
+            }
+            if file.methods.contains(where: {
+                $0.name == "<init>" && $0.descriptor == "()V" && $0.code != nil
+            }) {
+                noteCall(MethodRef(className: name, name: "<init>", descriptor: "()V"))
+            }
         }
     }
 

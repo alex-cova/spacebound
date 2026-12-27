@@ -1,7 +1,9 @@
 package java.io;
 
 import java.lang.reflect.Array;
+import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
+import java.lang.reflect.RecordComponent;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -21,12 +23,12 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CopyOnWriteArraySet;
 
 /**
- * Reader for the basic format written by Spacebound's ObjectOutputStream.
- * Streams in the JVM's serialization protocol are rejected with
- * StreamCorruptedException; the wire format is intentionally an explicit
- * documented divergence in beta-subset-v11.md.
+ * Reader for the format written by Spacebound's ObjectOutputStream. Streams
+ * in the JVM's serialization protocol are rejected with
+ * StreamCorruptedException; the wire format is an explicit documented
+ * divergence in the beta subset contracts.
  */
-public class ObjectInputStream extends InputStream {
+public class ObjectInputStream extends InputStream implements ObjectInput {
     private static final int MAGIC = 0x53425231;
     private static final int NULL = 0;
     private static final int REF = 1;
@@ -54,10 +56,15 @@ public class ObjectInputStream extends InputStream {
     private static final int OBJECT = 23;
     private static final int ENUM = 24;
     private static final int RESET = 25;
+    private static final int RECORD = 26;
+    private static final int CLASS = 27;
+    private static final int THROWABLE = 28;
 
     private final PushbackInputStream pushback;
     private final DataInputStream data;
     private final ArrayList<Object> handles = new ArrayList<>();
+    private final ArrayList<Class<?>> activeClasses = new ArrayList<>();
+    private final ArrayList<Object> activeObjects = new ArrayList<>();
     private final ArrayList<Validation> validations = new ArrayList<>();
     private ObjectInputFilter filter;
     private int depth;
@@ -177,19 +184,24 @@ public class ObjectInputStream extends InputStream {
     }
 
     public void defaultReadObject() throws IOException, ClassNotFoundException {
-        if (depth == 0) {
+        if (activeClasses.isEmpty()) {
             throw new NotActiveException("not in call to readObject");
         }
-        throw new UnsupportedOperationException(
-                "ObjectInputStream.defaultReadObject is not supported by Spacebound's serialization format");
+        ArrayList<FieldEntry> entries = readFieldEntries();
+        applyFieldEntries(activeObjects.get(activeObjects.size() - 1), entries);
     }
 
     public GetField readFields() throws IOException, ClassNotFoundException {
-        if (depth == 0) {
+        if (activeClasses.isEmpty()) {
             throw new NotActiveException("not in call to readObject");
         }
-        throw new UnsupportedOperationException(
-                "ObjectInputStream.readFields is not supported by Spacebound's serialization format");
+        ArrayList<FieldEntry> entries = readFieldEntries();
+        LinkedHashMap<String, Object> values = new LinkedHashMap<>();
+        for (int i = 0; i < entries.size(); i++) {
+            FieldEntry entry = entries.get(i);
+            values.put(entry.fieldName, entry.value);
+        }
+        return new GetFieldImpl(activeClasses.get(activeClasses.size() - 1), values);
     }
 
     public void registerValidation(ObjectInputValidation obj, int prio)
@@ -255,6 +267,80 @@ public class ObjectInputStream extends InputStream {
         public abstract Object get(String name, Object val) throws IOException, ClassNotFoundException;
     }
 
+    private static final class GetFieldImpl extends GetField {
+        private final Class<?> declaring;
+        private final Map<String, Object> values;
+
+        GetFieldImpl(Class<?> declaring, Map<String, Object> values) {
+            this.declaring = declaring;
+            this.values = values;
+        }
+
+        public ObjectStreamClass getObjectStreamClass() {
+            return ObjectStreamClass.lookupAny(declaring);
+        }
+
+        public boolean defaulted(String name) {
+            return !values.containsKey(name);
+        }
+
+        public Object get(String name, Object val) {
+            return values.containsKey(name) ? values.get(name) : val;
+        }
+
+        public boolean get(String name, boolean val) {
+            Object v = values.get(name);
+            return v == null ? val : ((Boolean) v).booleanValue();
+        }
+
+        public byte get(String name, byte val) {
+            Object v = values.get(name);
+            return v == null ? val : ((Number) v).byteValue();
+        }
+
+        public char get(String name, char val) {
+            Object v = values.get(name);
+            return v == null ? val : ((Character) v).charValue();
+        }
+
+        public short get(String name, short val) {
+            Object v = values.get(name);
+            return v == null ? val : ((Number) v).shortValue();
+        }
+
+        public int get(String name, int val) {
+            Object v = values.get(name);
+            return v == null ? val : ((Number) v).intValue();
+        }
+
+        public long get(String name, long val) {
+            Object v = values.get(name);
+            return v == null ? val : ((Number) v).longValue();
+        }
+
+        public float get(String name, float val) {
+            Object v = values.get(name);
+            return v == null ? val : ((Number) v).floatValue();
+        }
+
+        public double get(String name, double val) {
+            Object v = values.get(name);
+            return v == null ? val : ((Number) v).doubleValue();
+        }
+    }
+
+    private static final class FieldEntry {
+        final String declaringName;
+        final String fieldName;
+        final Object value;
+
+        FieldEntry(String declaringName, String fieldName, Object value) {
+            this.declaringName = declaringName;
+            this.fieldName = fieldName;
+            this.value = value;
+        }
+    }
+
     public void close() throws IOException {
         if (!closed) {
             closed = true;
@@ -285,6 +371,60 @@ public class ObjectInputStream extends InputStream {
             throw new StreamCorruptedException("invalid handle " + id);
         }
         return handles.get(id);
+    }
+
+    /** Hook flags recorded by the compiler for this class hierarchy. */
+    private static int serializationHooks(Class<?> type) {
+        return 0;
+    }
+
+    /** Hook flags recorded by the compiler for this class itself. */
+    private static int serializationOwnHooks(Class<?> type) {
+        return 0;
+    }
+
+    /** Invokes a serialization hook on `obj`; see the runtime implementation. */
+    private static Object invokeSerializationHook(
+            Class<?> type, Object obj, int hook, Object arg) {
+        return null;
+    }
+
+    /** Allocates an instance without running its own constructor; see runtime. */
+    private static Object allocateInstance(Class<?> clazz) {
+        return null;
+    }
+
+    /** Allocates an Externalizable instance through its no-argument constructor. */
+    private static Object allocateExternalizable(Class<?> clazz) {
+        return null;
+    }
+
+    /** Allocates a Throwable through the runtime's exception representation. */
+    private static Object allocateThrowable(Class<?> clazz) {
+        return null;
+    }
+
+    /** Restores a Throwable's message, cause and suppressed exceptions. */
+    private static void restoreThrowable(
+            Throwable target, Object message, Throwable cause, Throwable[] suppressed) {
+    }
+
+    private static Class<?> findHookOwner(Class<?> clazz, int flag) {
+        for (Class<?> c = clazz; c != null; c = c.getSuperclass()) {
+            if ((serializationOwnHooks(c) & flag) != 0) {
+                return c;
+            }
+        }
+        return null;
+    }
+
+    private Object applyReadResolve(Object value, Class<?> clazz)
+            throws IOException, ClassNotFoundException {
+        Class<?> owner = findHookOwner(clazz, 16);
+        if (owner == null) {
+            return value;
+        }
+        return invokeSerializationHook(owner, value, 5, null);
     }
 
     private Object readAny() throws IOException, ClassNotFoundException {
@@ -457,6 +597,12 @@ public class ObjectInputStream extends InputStream {
             }
             return map;
         }
+        if (tag == CLASS) {
+            String className = readStringValue();
+            Class<?> value = Class.forName(className);
+            handles.add(value);
+            return value;
+        }
         if (tag == ENUM) {
             String className = readStringValue();
             String name = readStringValue();
@@ -466,31 +612,156 @@ public class ObjectInputStream extends InputStream {
             handles.add(value);
             return value;
         }
+        if (tag == RECORD) {
+            String className = readStringValue();
+            Class<?> clazz = Class.forName(className);
+            int handleIndex = handles.size();
+            handles.add(null);
+            int count = readLength();
+            Object[] values = new Object[count];
+            for (int i = 0; i < count; i++) {
+                values[i] = readAny();
+            }
+            RecordComponent[] components = clazz.getRecordComponents();
+            if (components == null || components.length != count) {
+                throw new InvalidClassException(className, "record components do not match stream");
+            }
+            Class<?>[] types = new Class<?>[count];
+            for (int i = 0; i < count; i++) {
+                types[i] = components[i].getType();
+            }
+            Object value;
+            try {
+                Constructor<?> constructor = clazz.getDeclaredConstructor(types);
+                constructor.setAccessible(true);
+                value = constructor.newInstance(values);
+            } catch (Exception e) {
+                throw new IOException("cannot deserialize record " + className + ": " + e);
+            }
+            handles.set(handleIndex, value);
+            Object resolved = applyReadResolve(value, clazz);
+            if (resolved != value) {
+                handles.set(handleIndex, resolved);
+            }
+            return resolved;
+        }
+        if (tag == THROWABLE) {
+            String className = readStringValue();
+            Class<?> clazz = Class.forName(className);
+            if (!Throwable.class.isAssignableFrom(clazz)) {
+                throw new InvalidClassException(className, "class invalid for deserialization");
+            }
+            Object value = allocateThrowable(clazz);
+            if (value == null) {
+                throw new InvalidClassException(className, "cannot create instance");
+            }
+            int handleIndex = handles.size();
+            handles.add(value);
+            for (Class<?> c = clazz; c != null && !c.getName().equals("java.lang.Throwable"); c = c.getSuperclass()) {
+                if (!Serializable.class.isAssignableFrom(c)) {
+                    break;
+                }
+                int own = serializationOwnHooks(c);
+                if ((own & 2) != 0) {
+                    activeClasses.add(c);
+                    activeObjects.add(value);
+                    try {
+                        invokeSerializationHook(c, value, 2, this);
+                    } finally {
+                        activeClasses.remove(activeClasses.size() - 1);
+                        activeObjects.remove(activeObjects.size() - 1);
+                    }
+                } else {
+                    ArrayList<FieldEntry> entries = readFieldEntries();
+                    applyFieldEntries(value, entries);
+                }
+            }
+            Object message = readAny();
+            Object cause = readAny();
+            Object trace = readAny();
+            Object suppressed = readAny();
+            restoreThrowable((Throwable) value, message, (Throwable) cause, (Throwable[]) suppressed);
+            if (trace != null) {
+                ((Throwable) value).setStackTrace((StackTraceElement[]) trace);
+            }
+            Object resolved = applyReadResolve(value, clazz);
+            if (resolved != value) {
+                handles.set(handleIndex, resolved);
+            }
+            return resolved;
+        }
         if (tag == OBJECT) {
             String className = readStringValue();
             Class<?> clazz = Class.forName(className);
             if (!Serializable.class.isAssignableFrom(clazz)) {
                 throw new InvalidClassException(className, "class invalid for deserialization");
             }
-            Object value = newInstance(clazz);
+            boolean externalizable = (serializationHooks(clazz) & 64) != 0;
+            Object value = externalizable ? allocateExternalizable(clazz) : newInstance(clazz);
+            int handleIndex = handles.size();
             handles.add(value);
-            int count = readLength();
-            for (int i = 0; i < count; i++) {
-                String declaringName = readStringValue();
-                String fieldName = readStringValue();
-                Object fieldValue = readAny();
-                Class<?> declaring = Class.forName(declaringName);
-                try {
-                    Field field = declaring.getDeclaredField(fieldName);
-                    field.setAccessible(true);
-                    field.set(value, fieldValue);
-                } catch (Exception e) {
-                    throw new IOException("cannot deserialize field " + declaringName + "." + fieldName + ": " + e);
+            for (Class<?> c = clazz; c != null; c = c.getSuperclass()) {
+                if (!Serializable.class.isAssignableFrom(c)) {
+                    break;
+                }
+                int own = serializationOwnHooks(c);
+                if ((own & 64) != 0) {
+                    activeClasses.add(c);
+                    activeObjects.add(value);
+                    try {
+                        invokeSerializationHook(c, value, 7, this);
+                    } finally {
+                        activeClasses.remove(activeClasses.size() - 1);
+                        activeObjects.remove(activeObjects.size() - 1);
+                    }
+                } else if ((own & 2) != 0) {
+                    activeClasses.add(c);
+                    activeObjects.add(value);
+                    try {
+                        invokeSerializationHook(c, value, 2, this);
+                    } finally {
+                        activeClasses.remove(activeClasses.size() - 1);
+                        activeObjects.remove(activeObjects.size() - 1);
+                    }
+                } else {
+                    ArrayList<FieldEntry> entries = readFieldEntries();
+                    applyFieldEntries(value, entries);
                 }
             }
-            return value;
+            Object resolved = applyReadResolve(value, clazz);
+            if (resolved != value) {
+                handles.set(handleIndex, resolved);
+            }
+            return resolved;
         }
         throw new StreamCorruptedException("unknown serialization tag " + tag);
+    }
+
+    private ArrayList<FieldEntry> readFieldEntries() throws IOException, ClassNotFoundException {
+        int count = readLength();
+        ArrayList<FieldEntry> entries = new ArrayList<>(count);
+        for (int i = 0; i < count; i++) {
+            String declaringName = readStringValue();
+            String fieldName = readStringValue();
+            Object value = readAny();
+            entries.add(new FieldEntry(declaringName, fieldName, value));
+        }
+        return entries;
+    }
+
+    private void applyFieldEntries(Object target, ArrayList<FieldEntry> entries) throws IOException {
+        for (int i = 0; i < entries.size(); i++) {
+            FieldEntry entry = entries.get(i);
+            try {
+                Class<?> declaring = Class.forName(entry.declaringName);
+                Field field = declaring.getDeclaredField(entry.fieldName);
+                field.setAccessible(true);
+                field.set(target, entry.value);
+            } catch (Exception e) {
+                throw new IOException(
+                        "cannot deserialize field " + entry.declaringName + "." + entry.fieldName + ": " + e);
+            }
+        }
     }
 
     private int readLength() throws IOException {
@@ -499,10 +770,6 @@ public class ObjectInputStream extends InputStream {
             throw new StreamCorruptedException("invalid length " + length);
         }
         return length;
-    }
-
-    private static Object allocateInstance(Class<?> clazz) {
-        return null;
     }
 
     private static Object newInstance(Class<?> clazz) throws IOException {

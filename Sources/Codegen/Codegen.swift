@@ -12948,7 +12948,7 @@ extension ModuleGen {
             let mangled = mangleMethod(
                 className: classFile.thisClass, name: method.name, descriptor: method.descriptor)
             let sig = reflectSigId(method: method)
-            let fnLinked = emittedBodies.contains(mangled) && sig != .unsupported
+            let fnLinked = emittedBodies.contains(mangled)
             rows.append(
                 ReflectRow(
                     method: method, isCtor: method.name == "<init>", mangled: mangled, sig: sig,
@@ -13035,8 +13035,13 @@ extension ModuleGen {
 
     /// Whether this module needs generated invocation helpers: a
     /// reflected class with callable methods or ctors.
+    var isRecordClassFile: Bool {
+        classFile.superClass == "java/lang/Record"
+    }
+
     var reflectInvokeNeeded: Bool {
         guard context.isReflected(classFile.thisClass) || context.expressionClasses.contains(classFile.thisClass)
+            || isRecordClassFile
         else { return false }
         return classFile.methods.contains(where: { $0.name != "<clinit>" })
     }
@@ -13052,7 +13057,8 @@ extension ModuleGen {
         let stem = mangleComponent(classFile.thisClass)
         let rows = classFile.reflectedMethods
         let invoke = rows.contains(where: { $0.name != "<init>" }) ? "sb_\(stem)___invoke" : nil
-        let construct = context.isReflected(classFile.thisClass) && rows.contains(where: { $0.name == "<init>" })
+        let construct = (context.isReflected(classFile.thisClass) || isRecordClassFile)
+            && rows.contains(where: { $0.name == "<init>" })
             ? "sb_\(stem)___construct" : nil
         return (invoke, construct)
     }

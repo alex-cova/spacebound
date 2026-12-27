@@ -36,8 +36,27 @@ func runtimeFunction(owner: String, name: String, descriptor: String, isStatic: 
         return "spacebound_instance_without_constructor"
     case ("java/io/ObjectInputStream", "allocateInstance", "(Ljava/lang/Class;)Ljava/lang/Object;", true):
         return "spacebound_serialization_allocate"
-    case ("java/io/ObjectOutputStream", "serializationHooks", "(Ljava/lang/Class;)I", true):
+    case ("java/io/ObjectOutputStream", "serializationHooks", "(Ljava/lang/Class;)I", true),
+        ("java/io/ObjectInputStream", "serializationHooks", "(Ljava/lang/Class;)I", true):
         return "spacebound_serialization_hooks"
+    case ("java/io/ObjectOutputStream", "serializationOwnHooks", "(Ljava/lang/Class;)I", true),
+        ("java/io/ObjectInputStream", "serializationOwnHooks", "(Ljava/lang/Class;)I", true):
+        return "spacebound_serialization_own_hooks"
+    case ("java/io/ObjectOutputStream", "invokeSerializationHook",
+        "(Ljava/lang/Class;Ljava/lang/Object;ILjava/lang/Object;)Ljava/lang/Object;", true),
+        ("java/io/ObjectInputStream", "invokeSerializationHook",
+        "(Ljava/lang/Class;Ljava/lang/Object;ILjava/lang/Object;)Ljava/lang/Object;", true):
+        return "spacebound_serialization_invoke"
+    case ("java/io/ObjectInputStream", "allocateExternalizable", "(Ljava/lang/Class;)Ljava/lang/Object;", true):
+        return "spacebound_serialization_allocate_externalizable"
+    case ("java/io/ObjectInputStream", "allocateThrowable", "(Ljava/lang/Class;)Ljava/lang/Object;", true):
+        return "spacebound_serialization_allocate_throwable"
+    case ("java/io/ObjectInputStream", "restoreThrowable",
+        "(Ljava/lang/Throwable;Ljava/lang/Object;Ljava/lang/Throwable;[Ljava/lang/Throwable;)V", true):
+        return "spacebound_serialization_restore_throwable"
+    case ("jdk/internal/access/JavaObjectInputStreamAccess", "checkArray",
+        "(Ljava/io/ObjectInputStream;Ljava/lang/Class;I)V", false):
+        return "spacebound_serialization_check_array"
     case ("jdk/internal/util/ArraysSupport", "mismatch", "([B[BI)I", true): return "spacebound_bytes_mismatch"
     case ("jdk/internal/reflect/DirectMethodHandleAccessor$NativeAccessor", "invoke0",
         "(Ljava/lang/reflect/Method;Ljava/lang/Object;[Ljava/lang/Object;)Ljava/lang/Object;", true):
@@ -261,7 +280,8 @@ func fixedAnswer(owner: String, name: String) -> Int? {
     case ("jdk/internal/access/SharedSecrets", "getJavaIOFileDescriptorAccess"),
         ("jdk/internal/access/SharedSecrets", "getJavaUtilCollectionAccess"),
         ("jdk/internal/access/SharedSecrets", "getJavaIOPrintStreamAccess"),
-        ("jdk/internal/access/SharedSecrets", "getJavaIOPrintWriterAccess"): return 0
+        ("jdk/internal/access/SharedSecrets", "getJavaIOPrintWriterAccess"),
+        ("jdk/internal/access/SharedSecrets", "getJavaObjectInputStreamAccess"): return 0
     case ("jdk/internal/util/random/RandomSupport", "secureRandomSeedRequested"): return 0
     // The property that fixes the date in a stored `Properties` file.
     case ("jdk/internal/util/StaticProperty", "javaPropertiesDate"): return 0
@@ -503,22 +523,23 @@ func serializationHookFlags(of classFile: ClassFile, in hierarchy: ClassHierarch
     let methods = classFile.methods
     if methods.contains(where: {
         $0.name == "writeObject" && $0.descriptor == "(Ljava/io/ObjectOutputStream;)V"
-            && $0.accessFlags & 0x0008 == 0
+            && $0.accessFlags & 0x0008 == 0 && $0.code != nil
     }) { flags |= 1 }
     if methods.contains(where: {
         $0.name == "readObject" && $0.descriptor == "(Ljava/io/ObjectInputStream;)V"
-            && $0.accessFlags & 0x0008 == 0
+            && $0.accessFlags & 0x0008 == 0 && $0.code != nil
     }) { flags |= 2 }
     if methods.contains(where: {
         $0.name == "readObjectNoData" && $0.descriptor == "()V" && $0.accessFlags & 0x0008 == 0
+            && $0.code != nil
     }) { flags |= 4 }
     if methods.contains(where: {
         $0.name == "writeReplace" && $0.descriptor == "()Ljava/lang/Object;"
-            && $0.accessFlags & 0x0008 == 0
+            && $0.accessFlags & 0x0008 == 0 && $0.code != nil
     }) { flags |= 8 }
     if methods.contains(where: {
         $0.name == "readResolve" && $0.descriptor == "()Ljava/lang/Object;"
-            && $0.accessFlags & 0x0008 == 0
+            && $0.accessFlags & 0x0008 == 0 && $0.code != nil
     }) { flags |= 16 }
     if classFile.fields.contains(where: { $0.name == "serialPersistentFields" }) { flags |= 32 }
     var externalizableSeen = Set<String>()

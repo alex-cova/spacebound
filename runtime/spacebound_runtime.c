@@ -9671,6 +9671,26 @@ int spacebound_serialization_hooks(void *cls) {
     return flags;
 }
 
+int spacebound_serialization_own_hooks(void *cls) {
+    spacebound_class_t *c = cls;
+    if (!c || !c->name) {
+        return 0;
+    }
+    for (serial_hooks_entry_t *e = serial_hooks_registry; e; e = e->next) {
+        if (strcmp(e->name, c->name) == 0) {
+            return e->flags;
+        }
+    }
+    return 0;
+}
+
+void spacebound_serialization_check_array(void *recv, void *stream, void *type, int length) {
+    (void)recv;
+    (void)stream;
+    (void)type;
+    (void)length;
+}
+
 // SpringObjenesis.newInstance. Spring calls the constructor if this throws.
 void *spacebound_instance_without_constructor(void *objenesis, void *cls, int use_cache) {
     (void)objenesis;
@@ -18104,6 +18124,149 @@ static void *new_wrapping_throwable(const spacebound_ctor_obj_t *ctor, void *arg
         spacebound_exception_set_cause(made, cause);
     }
     return made;
+}
+
+// ObjectInputStream creates an Externalizable instance through its public
+// no-argument constructor.
+void *spacebound_serialization_allocate_externalizable(void *cls) {
+    if (!cls) {
+        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
+        return NULL;
+    }
+    void *object = spacebound_instance_without_constructor(NULL, cls, 0);
+    if (!object || spacebound_pending) {
+        return NULL;
+    }
+    spacebound_class_t *meta = (spacebound_class_t *)cls;
+    reflect_reg_t *reg = bundle_of(meta);
+    spacebound_reflect_method_entry_t *ctor = NULL;
+    for (int i = 0; reg && i < reg->bundle.nctors; i++) {
+        spacebound_reflect_method_entry_t *e = &reg->bundle.ctors[i];
+        if (strcmp(e->descriptor, "()V") == 0) {
+            ctor = e;
+            break;
+        }
+    }
+    if (!ctor || !ctor->fn) {
+        char message[600];
+        snprintf(message, sizeof(message), "%s; no valid constructor",
+                 meta && meta->name ? meta->name : "?");
+        spacebound_throw_builtin("java/io/InvalidClassException", message);
+        return NULL;
+    }
+    void (*construct)(void *) = ctor->fn;
+    construct(object);
+    if (spacebound_pending) {
+        return NULL;
+    }
+    return object;
+}
+
+// ObjectInputStream allocates a Throwable through the runtime's exception
+// representation (or the subclass layout when it has fields).
+void *spacebound_serialization_allocate_throwable(void *cls) {
+    if (!cls) {
+        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
+        return NULL;
+    }
+    spacebound_class_t *meta = (spacebound_class_t *)cls;
+    const char *name = meta->name ? meta->name : "";
+    int64_t size = 16;
+    for (instance_size_t *e = instance_sizes; e; e = e->next) {
+        if (e->cls && e->cls->name && strcmp(e->cls->name, name) == 0) {
+            size = e->size;
+            break;
+        }
+    }
+    spacebound_class_t *registered = lookup(name);
+    if (!registered) {
+        registered = meta;
+    }
+    initialize_class(registered);
+    if (spacebound_pending) {
+        return NULL;
+    }
+    spacebound_obj_t *object = spacebound_alloc(size);
+    object->cls = registered;
+    return object;
+}
+
+void spacebound_serialization_restore_throwable(void *exc, void *message, void *cause, void *suppressed) {
+    if (!exc) {
+        return;
+    }
+    spacebound_exception_init_msg(exc, message);
+    spacebound_exception_set_cause(exc, cause);
+    if (suppressed) {
+        int count = array_length_of(suppressed);
+        void **items = (void **)ARRAY_DATA(suppressed);
+        for (int i = 0; i < count; i++) {
+            spacebound_add_suppressed(exc, items[i]);
+        }
+    }
+}
+
+// Calls a serialization hook declared by `type` on `obj`.
+// hook: 1 writeObject, 2 readObject, 3 readObjectNoData, 4 writeReplace,
+// 5 readResolve, 6 writeExternal, 7 readExternal.
+void *spacebound_serialization_invoke(void *type, void *obj, int hook, void *arg) {
+    spacebound_class_t *cls = (spacebound_class_t *)type;
+    if (!cls || !cls->name || !obj) {
+        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
+        return NULL;
+    }
+    const char *name = "";
+    const char *descriptor = "";
+    switch (hook) {
+    case 1: name = "writeObject"; descriptor = "(Ljava/io/ObjectOutputStream;)V"; break;
+    case 2: name = "readObject"; descriptor = "(Ljava/io/ObjectInputStream;)V"; break;
+    case 3: name = "readObjectNoData"; descriptor = "()V"; break;
+    case 4: name = "writeReplace"; descriptor = "()Ljava/lang/Object;"; break;
+    case 5: name = "readResolve"; descriptor = "()Ljava/lang/Object;"; break;
+    case 6: name = "writeExternal"; descriptor = "(Ljava/io/ObjectOutput;)V"; break;
+    case 7: name = "readExternal"; descriptor = "(Ljava/io/ObjectInput;)V"; break;
+    default:
+        spacebound_throw_builtin("java/lang/InternalError", "unknown serialization hook");
+        return NULL;
+    }
+    reflect_reg_t *reg = bundle_for_name(cls->name);
+    spacebound_reflect_method_entry_t *found = NULL;
+    for (int i = 0; reg && i < reg->bundle.nmethods; i++) {
+        spacebound_reflect_method_entry_t *e = &reg->bundle.methods[i];
+        if (strcmp(e->name, name) == 0 && strcmp(e->descriptor, descriptor) == 0) {
+            found = e;
+            break;
+        }
+    }
+    if (!found || !found->fn) {
+        char message[600];
+        snprintf(message, sizeof(message), "%s.%s%s is not kept in the image",
+                 cls->name, name, descriptor);
+        spacebound_throw_builtin("java/lang/InternalError", message);
+        return NULL;
+    }
+    switch (hook) {
+    case 1:
+    case 2:
+    case 6:
+    case 7: {
+        void (*fn)(void *, void *) = found->fn;
+        fn(obj, arg);
+        return NULL;
+    }
+    case 3: {
+        void (*fn)(void *) = found->fn;
+        fn(obj);
+        return NULL;
+    }
+    case 4:
+    case 5: {
+        void *(*fn)(void *) = found->fn;
+        return fn(obj);
+    }
+    default:
+        return NULL;
+    }
 }
 
 // ObjectInputStream creates a Serializable instance without running its own

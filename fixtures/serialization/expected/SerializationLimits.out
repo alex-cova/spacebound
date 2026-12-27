@@ -1,17 +1,2 @@
-bigdecimal: java.math.BigDecimal: custom serialization hooks (writeObject, readObject, readObjectNoData) are not supported
-localdate: java.time.LocalDate: custom serialization hooks (readObject, writeReplace) are not supported
-list-of: java.util.ImmutableCollections$List12: custom serialization hooks (readObject, writeReplace) are not supported
-enummap: java.util.EnumMap: custom serialization hooks (writeObject, readObject) are not supported
-priorityqueue: java.util.PriorityQueue: custom serialization hooks (writeObject, readObject) are not supported
-exception: java.lang.RuntimeException: custom serialization hooks (writeObject, readObject) are not supported
-record: SerializationLimits$Point: custom serialization hooks (record) are not supported
 treemap-comparator: java.util.TreeMap: sorted collections with a comparator are not supported
 treeset-comparator: java.util.TreeSet: sorted collections with a comparator are not supported
-write-hook: SerializationLimits$WriteHook: custom serialization hooks (writeObject) are not supported
-super-hook: SerializationLimits$SuperHook: custom serialization hooks (writeObject) are not supported
-read-hook: SerializationLimits$ReadHook: custom serialization hooks (readObject) are not supported
-nodata-hook: SerializationLimits$NoDataHook: custom serialization hooks (readObjectNoData) are not supported
-replace-hook: SerializationLimits$ReplaceHook: custom serialization hooks (writeReplace) are not supported
-resolve-hook: SerializationLimits$ResolveHook: custom serialization hooks (readResolve) are not supported
-persistent-fields: SerializationLimits$PersistentFieldsHook: custom serialization hooks (serialPersistentFields) are not supported
-externalizable: SerializationLimits$Externalized: custom serialization hooks (Externalizable) are not supported
