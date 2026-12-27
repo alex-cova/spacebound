@@ -350,7 +350,8 @@ private func buildExecutable(
     if !resolvedAdmitNames.isEmpty {
         let javaHome = try resolveJDKHomeForBuild(request: request)
         let admission = try admitJDKClasses(
-            javaHome: javaHome, names: resolvedAdmitNames, into: &universe)
+            javaHome: javaHome, names: resolvedAdmitNames, into: &universe,
+            requireDefaultJDK: useDefaultJDK)
         jdkRelease = admission?.release
         try expandJDKHierarchyShells(javaHome: javaHome, into: &universe)
         for (name, classFile) in universe.app where name.hasPrefix("java/") || name.hasPrefix("jdk/") {
@@ -1628,8 +1629,12 @@ private func hasMain(_ classFile: ClassFile) -> Bool {
 }
 
 private func readManifestEntry(jar: String, key: String) -> String? {
-    guard let archive = try? Archive(url: URL(fileURLWithPath: jar), accessMode: .read) else { return nil }
-    return (try? ClassSource.manifest(of: archive))?[key]?.replacingOccurrences(of: ".", with: "/")
+    do {
+        let archive = try Archive(url: URL(fileURLWithPath: jar), accessMode: .read)
+        return (try? ClassSource.manifest(of: archive))?[key]?.replacingOccurrences(of: ".", with: "/")
+    } catch {
+        return nil
+    }
 }
 
 /// Arguments in the form of a file that Clang reads with `@`.

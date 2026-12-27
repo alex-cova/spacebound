@@ -721,7 +721,6 @@ private func apply(
         let (_, descriptor) = try classFile.pool.nameAndType(at: natIndex, source: source)
         let fieldType = try fieldDescriptorType(
             descriptor, context: context, offset: offset)
-        let isStatic = insn.opcode == .getstatic || insn.opcode == .putstatic
         switch insn.opcode {
         case .getstatic:
             push(fieldType)

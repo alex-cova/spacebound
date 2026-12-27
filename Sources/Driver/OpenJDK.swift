@@ -548,7 +548,10 @@ func canonicalRoot(_ ref: MethodRef) -> String {
 
 /// Load admitted classes from `java.base` and merge them into the universe
 /// as ordinary compilable classes. Returns nil when nothing was admitted.
-func admitJDKClasses(javaHome: String?, names: [String], into universe: inout Universe) throws -> JDKAdmission? {
+func admitJDKClasses(
+    javaHome: String?, names: [String], into universe: inout Universe,
+    requireDefaultJDK: Bool = false
+) throws -> JDKAdmission? {
     if names.isEmpty {
         return nil
     }
@@ -557,6 +560,9 @@ func admitJDKClasses(javaHome: String?, names: [String], into universe: inout Un
     }
     let home = URL(fileURLWithPath: javaHome).resolvingSymlinksInPath().path
     let release = try readJDKRelease(javaHome: home)
+    if requireDefaultJDK {
+        try requireDefaultBuildJDK(release)
+    }
     let binaries = names.map(binaryClassName).filter { !$0.isEmpty }
     if binaries.isEmpty {
         throw BuildError.io("spacebound: --admit did not name a class")
@@ -677,7 +683,8 @@ func readJDKRelease(javaHome: String) throws -> JDKRelease {
     do {
         text = try String(contentsOfFile: path, encoding: .utf8)
     } catch {
-        throw BuildError.io("spacebound: --jdk has no release file at \(path)")
+        throw BuildError.io(
+            "spacebound: cannot read the JDK release file at \(path); default builds need JDK 21; pass --jdk <JDK 21>")
     }
     var fields: [String: String] = [:]
     for raw in text.split(whereSeparator: \.isNewline) {
@@ -698,6 +705,37 @@ func readJDKRelease(javaHome: String) throws -> JDKRelease {
         javaRuntimeVersion: field("JAVA_RUNTIME_VERSION"), javaVersion: field("JAVA_VERSION"), javaVersionDate: field("JAVA_VERSION_DATE"),
         osArch: field("OS_ARCH"), osName: field("OS_NAME"), source: field("SOURCE"),
         javaHome: javaHome, jmodPath: "")
+}
+
+/// The major version in a JDK `release` file's `JAVA_VERSION`.
+func javaMajorVersion(_ version: String) -> Int? {
+    let text = version.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !text.isEmpty else { return nil }
+    let parts = text.split(separator: ".", omittingEmptySubsequences: false)
+    if parts.first == "1", parts.count > 1, let major = Int(parts[1]), major > 0 {
+        return major
+    }
+    guard let first = parts.first, let major = Int(first), major > 0 else { return nil }
+    return major
+}
+
+/// Default builds compile `java.base` from a JDK 21 whose class files and
+/// runtime behavior the compiler is tested against.
+func requireDefaultBuildJDK(_ release: JDKRelease) throws {
+    let shown = release.javaVersion.isEmpty ? release.javaRuntimeVersion : release.javaVersion
+    guard !release.javaVersion.isEmpty, let major = javaMajorVersion(release.javaVersion) else {
+        let found = shown.isEmpty ? "no JAVA_VERSION" : "JAVA_VERSION=\(shown)"
+        throw BuildError.io(
+            "spacebound: cannot read the JDK version at \(release.javaHome) (\(found) in its release file); "
+                + "default builds require JDK 21; pass --jdk <JDK 21>")
+    }
+    guard major == 21 else {
+        let full = release.javaRuntimeVersion.isEmpty
+            ? release.javaVersion : "\(release.javaVersion), runtime \(release.javaRuntimeVersion)"
+        throw BuildError.io(
+            "spacebound: default builds require JDK 21, but \(release.javaHome) is JDK \(major) (\(full)); "
+                + "pass --jdk <JDK 21> or --no-default-jdk")
+    }
 }
 
 /// True when a reached method can dispatch `toString` on an arbitrary

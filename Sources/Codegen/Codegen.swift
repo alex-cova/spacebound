@@ -3274,7 +3274,7 @@ struct MethodEmitter {
             emit("  br i1 \(c), label %L\(target), label %\(falseLabel)")
         case .goto_, .gotoW:
             emit("  br label %L\(branchTarget(insn))")
-        case .jsr, .jsrW, .ret:
+        case .jsr, .jsrW:
             throw fail("subroutines (\(insn.opcode.mnemonic)) are not supported")
         case .tableswitch, .lookupswitch:
             let (v, _) = try pop()
@@ -12859,8 +12859,6 @@ func builtinClassMetaGlobal(_ name: String, in hierarchy: ClassHierarchy) -> Str
         return "@spacebound_CharSequence_class"
     case "java/lang/Comparable":
         return "@spacebound_Comparable_class"
-    case "java/lang/Void":
-        return "@spacebound_Void_class"
     case "java/util/List":
         return "@spacebound_List_class"
     case "java/util/Set":

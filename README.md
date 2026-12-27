@@ -27,7 +27,7 @@ swift build -c release
 
 - macOS 14+ on arm64 with Swift 6.0+ (the supported platform). Linux is not supported out of the repository: the C runtime includes the macOS header `xlocale.h`, so native binaries do not build there; Linux figures in the roadmap used local untracked wrappers and are historical only.
 - Clang on `PATH` (or pass `--clang <path>`)
-- Java (`javac`/`java`) for the fixture parity scripts. Default `spacebound build` also reads the JDK's `jmods`; jlink-only runtimes (e.g. Temurin) don't ship them — use `--no-default-jdk` or `--jdk <JDK-with-jmods>`
+- JDK 21 (`javac`/`java`) with `jmods` for the fixture parity scripts and default `spacebound build`. Another major version is rejected with a clear error; pass `--jdk <JDK 21>`, or `--no-default-jdk` to build without the default JDK classes (e.g. under JDK 27). Jlink-only runtimes (e.g. Temurin) don't ship `jmods`; use `--no-default-jdk` or `--jdk <JDK-with-jmods>`
 - Python 3 for some check scripts
 
 ## Install
