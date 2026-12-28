@@ -34,7 +34,9 @@ for number, (member, answer) in stable.items():
 members = {member for member, _ in stable.values()}
 expected = [member for member in differing if member in known]
 unexpected = [member for member in differing if member not in known]
-fixed = [member for member in known if member in members and member not in differing]
+# Not where a call was left out: that one can be the call that differs.
+left_out = {member for number, (member, _) in jvm.items() if number not in stable}
+fixed = [member for member in known if member in members - left_out and member not in differing]
 
 print(
     f"{'FAIL' if unexpected or fixed else 'ok'}   {group}: {len(stable)} calls of {len(members)} members, "
