@@ -131,6 +131,8 @@ struct ModuleObjectIndex: Sendable {
         append("compiler", compiler.keyPrefix + compiler.optimizationFlags(for: .ir))
         let classes = codegen.hierarchy.classes
         append("class-names", classes.keys.sorted())
+        // Which calls need no table depends on every class below the receiver's.
+        append("superclasses", classes.sorted { $0.key < $1.key }.flatMap { [$0.key, $0.value.superClass ?? ""] })
         for module in modules {
             append("module", [module.name] + module.methods.flatMap { method in
                 let ref = MethodRef(className: module.name, name: method.name, descriptor: method.descriptor)
