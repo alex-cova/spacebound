@@ -218,7 +218,7 @@ extension CodegenContext {
         ]
         out += tail("%method")
         out.append("}")
-        return out
+        return LineTable.inlinable(out)
     }
 }
 

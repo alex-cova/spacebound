@@ -57,7 +57,7 @@ struct ProxyCall {
             lines.append("  ret \(result) \(result == "i32" ? "%n" : "%p")")
         }
         lines.append("}")
-        definition = lines.joined(separator: "\n")
+        definition = LineTable.inlinable(lines).joined(separator: "\n")
     }
 }
 
