@@ -8,6 +8,7 @@ import java.util.Spliterator;
 import java.util.Spliterators;
 import java.util.StringJoiner;
 import java.util.function.Consumer;
+import java.util.regex.Pattern;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import java.util.stream.StreamSupport;
@@ -23,6 +24,89 @@ final class StringMethods {
             text.add(element);
         }
         return text.toString();
+    }
+
+    static boolean matches(String text, String regex) {
+        return Pattern.matches(regex, text);
+    }
+
+    static String replaceAll(String text, String regex, String replacement) {
+        return Pattern.compile(regex).matcher(text).replaceAll(replacement);
+    }
+
+    static String replaceFirst(String text, String regex, String replacement) {
+        return Pattern.compile(regex).matcher(text).replaceFirst(replacement);
+    }
+
+    static String[] split(String text, String regex) {
+        return split(text, regex, 0);
+    }
+
+    static String[] split(String text, String regex, int limit) {
+        int unit = onlyUnit(regex);
+        return unit < 0 ? Pattern.compile(regex).split(text, limit) : split(text, (char) unit, limit, false);
+    }
+
+    static String[] splitWithDelimiters(String text, String regex, int limit) {
+        int unit = onlyUnit(regex);
+        return unit < 0
+                ? Pattern.compile(regex).splitWithDelimiters(text, limit)
+                : split(text, (char) unit, limit, true);
+    }
+
+    /** The one unit that a simple expression matches, or -1. It needs no <code>Pattern</code>. */
+    private static int onlyUnit(String regex) {
+        if (regex == null) {
+            throw new NullPointerException("Cannot invoke \"String.length()\" because \"regex\" is null");
+        }
+        int length = regex.length();
+        if (length == 0 || length > 2) {
+            return -1;
+        }
+        char unit = regex.charAt(length - 1);
+        if (Character.isSurrogate(unit)) {
+            return -1;
+        }
+        if (length == 1) {
+            return ".$|()[{^?*+\\".indexOf(unit) < 0 ? unit : -1;
+        }
+        boolean named = unit >= '0' && unit <= '9' || unit >= 'a' && unit <= 'z' || unit >= 'A' && unit <= 'Z';
+        return regex.charAt(0) == '\\' && !named ? unit : -1;
+    }
+
+    private static String[] split(String text, char unit, int limit, boolean withDelimiters) {
+        int found = 0;
+        for (int at = text.indexOf(unit); at >= 0 && (limit <= 0 || found + 1 < limit); at = text.indexOf(unit, at + 1)) {
+            found++;
+        }
+        if (found == 0) {
+            return new String[] {text};
+        }
+        String[] parts = new String[(withDelimiters ? 2 * found : found) + 1];
+        String delimiter = withDelimiters ? String.valueOf(unit) : null;
+        int count = 0;
+        int start = 0;
+        for (int i = 0; i < found; i++) {
+            int end = text.indexOf(unit, start);
+            parts[count++] = text.substring(start, end);
+            if (withDelimiters) {
+                parts[count++] = delimiter;
+            }
+            start = end + 1;
+        }
+        parts[count++] = text.substring(start);
+        if (limit != 0) {
+            return parts;
+        }
+        while (count > 0 && parts[count - 1].isEmpty()) {
+            count--;
+        }
+        if (count == parts.length) {
+            return parts;
+        }
+        String[] shorter = new String[count];
+        System.arraycopy(parts, 0, shorter, 0, count);
+        return shorter;
     }
 
     static IntStream chars(String text) {

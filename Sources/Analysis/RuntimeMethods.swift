@@ -10,7 +10,6 @@ private let runtimeClasses: Set<String> = [
     "java/lang/Thread", "java/lang/Throwable", "java/lang/reflect/AccessibleObject", "java/lang/reflect/Array",
     "java/lang/reflect/Constructor", "java/lang/reflect/Executable", "java/lang/reflect/Field",
     "java/lang/reflect/Method", "java/lang/reflect/Parameter", "java/lang/reflect/RecordComponent", "java/util/Optional",
-    "java/util/regex/MatchResult", "java/util/regex/Matcher", "java/util/regex/Pattern",
     "jdk/internal/access/JavaLangAccess", "jdk/internal/access/JavaLangRefAccess", "jdk/internal/loader/BootLoader",
 ]
 
@@ -80,8 +79,6 @@ public func addedMethod(caller: String, owner: String, name: String, descriptor:
     let type = isBuilder ? "java/lang/CharSequence" : owner
     guard runtimeClasses.contains(type) || isReplacedMethod(owner: owner, name: name), name != "<init>" else { return nil }
     let added = type + "Methods"
-    // That class passes the call on to objects of other classes.
-    if caller == added, type == "java/util/regex/MatchResult" { return nil }
     return MethodRef(
         className: added, name: name, descriptor: isStatic ? descriptor : "(L\(type);" + descriptor.dropFirst())
 }

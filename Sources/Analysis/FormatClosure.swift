@@ -1,6 +1,7 @@
 import ClassFile
 
-/// One invoke the constant-format proof says this closure never takes.
+/// One invoke that the proof about constant formats, or the one about
+/// constant regular expressions, says this closure never takes.
 /// Reachability does not enqueue it. Codegen throws if it is taken.
 /// Matching is the caller method plus the symbolic callee, not a bytecode offset.
 public struct DeadInvoke: Hashable, Sendable {
@@ -8,7 +9,8 @@ public struct DeadInvoke: Hashable, Sendable {
     public let owner: String
     public let name: String
     public let descriptor: String
-    /// Short name of the conversion, used in the trap message.
+    /// Short name of the conversion, or of the part of a regular expression,
+    /// used in the trap message.
     public let conversion: String
 
     public init(
@@ -168,27 +170,29 @@ public func constantFormatStrings(
     var namesFormatByClass: [String: Bool] = [:]
     func classNamesFormat(_ name: String) -> Bool {
         if let cached = namesFormatByClass[name] { return cached }
-        let result = classes[name].map(namesFormat) ?? false
+        let result = classes[name].map(formatCalls.areNamed(by:)) ?? false
         namesFormatByClass[name] = result
         return result
     }
     let callers = methods.filter { classNamesFormat($0.className) }
     let direct = collectFormatUses(methods: callers, classes: classes)
     if direct.unknown { return nil }
-    var strings = Set<String>()
-    var isPassed = false
-    for site in direct.sites {
-        switch site.arg {
-        case .unknown: return nil
-        case .constant(let string): strings.insert(string)
-        case .param: isPassed = true
-        }
-    }
-    if !isPassed { return strings.sorted() }
+    if let strings = constants(of: direct.sites) { return strings.sorted() }
+    if direct.sites.contains(where: { $0.arg == .unknown }) { return nil }
     let collected = collectFormatUses(methods: methods, classes: classes)
     if collected.unknown { return nil }
     return resolveFormatStrings(
         sites: collected.sites, calls: collected.calls, entries: entries, classes: classes)?.sorted()
+}
+
+/// The strings of `sites`, or nil if one is not a constant in its method.
+func constants(of sites: [FormatSite]) -> Set<String>? {
+    var strings = Set<String>()
+    for site in sites {
+        guard case .constant(let string) = site.arg else { return nil }
+        strings.insert(string)
+    }
+    return strings
 }
 
 /// Arms `methods` cannot take, given the constant format strings they execute.
@@ -244,6 +248,9 @@ private let lineSeparatorDescriptor = "()Ljava/lang/String;"
 private func isFormatSpecifierClass(_ name: String) -> Bool {
     name.hasSuffix("Formatter$FormatSpecifier")
 }
+
+/// Whether the invoke is one of an optional arm, not of a regular expression.
+public func isFormatArm(_ invoke: DeadInvoke) -> Bool { isFormatSpecifierClass(invoke.caller.className) }
 
 private func optionalArms(classes: [String: ClassFile]) -> [OptionalArm] {
     var arms: [OptionalArm] = []
@@ -357,12 +364,50 @@ private func loadedClassImplementsFormattable(_ classes: [String: ClassFile]) ->
 
 // MARK: - format calls
 
-private struct FormatSpec {
+/// A call that takes a text whose constants matter.
+struct FormatSpec {
     var owner: String
     var name: String
     var descriptor: String
     /// Index of the format string among the invoke's operands, receiver included.
     var operandIndex: Int
+}
+
+/// The calls that a proof is about.
+struct TextCalls {
+    var specs: [FormatSpec]
+    /// The compiled method behind a call that the code generator makes itself,
+    /// and what that method gets before the operands of the call.
+    var compiled: @Sendable (_ callee: MethodRef) -> (method: MethodRef, before: [StackVal])?
+
+    func spec(owner: String, name: String, descriptor: String) -> FormatSpec? {
+        specs.first { $0.name == name && $0.owner == owner && $0.descriptor == descriptor }
+    }
+
+    /// Whether the constants of `classFile` name one of the calls.
+    func areNamed(by classFile: ClassFile) -> Bool {
+        let source = classFile.thisClass
+        let names = Set(specs.map(\.name))
+        return classFile.pool.allEntries(source: source).contains { _, entry in
+            guard case .methodref(let owner, let nameAndType) = entry,
+                let (name, descriptor) = try? classFile.pool.nameAndType(at: nameAndType, source: source),
+                names.contains(name), let owner = try? classFile.pool.className(at: owner, source: source)
+            else { return false }
+            return spec(owner: owner, name: name, descriptor: descriptor) != nil
+        }
+    }
+}
+
+let formatCalls = TextCalls(specs: formatSpecs) { callee in
+    // `String` has no body here. The code generator makes this call.
+    guard callee.className == "java/lang/String", callee.name == "format" || callee.name == "formatted" else { return nil }
+    let descriptor = "(Ljava/lang/String;[Ljava/lang/Object;)Ljava/util/Formatter;"
+    let hasLocale = callee.descriptor.hasPrefix("(Ljava/util/Locale;")
+    return (
+        MethodRef(
+            className: "java/util/Formatter", name: "format",
+            descriptor: hasLocale ? "(Ljava/util/Locale;" + descriptor.dropFirst() : descriptor), [.other]
+    )
 }
 
 private let formatSpecs: [FormatSpec] = [
@@ -388,50 +433,35 @@ private let formatSpecs: [FormatSpec] = [
         operandIndex: 2),
 ]
 
-private func formatSpec(owner: String, name: String, descriptor: String) -> FormatSpec? {
-    formatSpecs.first { $0.owner == owner && $0.name == name && $0.descriptor == descriptor }
-}
-
-private enum StackVal: Sendable {
+enum StackVal: Sendable {
     case constant(String)
+    case number(Int)
     /// A class constant, with its name.
     case type(String)
     case param(Int)
     case other
 }
 
-private enum FormatArg: Sendable {
+enum FormatArg: Equatable, Sendable {
     case constant(String)
     case param(Int)
     case unknown
 }
 
-private struct FormatSite {
+struct FormatSite {
     var caller: MethodRef
+    /// The name of the method that takes the text.
+    var name: String
     var arg: FormatArg
 }
 
-private struct RecordedCall {
+struct RecordedCall {
     var caller: MethodRef
     var callee: MethodRef
     var operands: [StackVal]
     var trusted: Bool
     /// True when the invoke passes a receiver. Static calls do not.
     var hasReceiver: Bool
-}
-
-/// Whether the constants of `classFile` name a method that takes a format
-/// string.
-private func namesFormat(_ classFile: ClassFile) -> Bool {
-    let source = classFile.thisClass
-    return classFile.pool.allEntries(source: source).contains { _, entry in
-        guard case .methodref(let owner, let nameAndType) = entry,
-            let (name, descriptor) = try? classFile.pool.nameAndType(at: nameAndType, source: source),
-            name == "format" || name == "formatted",
-            let owner = try? classFile.pool.className(at: owner, source: source)
-        else { return false }
-        return formatSpec(owner: owner, name: name, descriptor: descriptor) != nil
-    }
 }
 
 /// Methods that the method references and lambdas of `insn` call, with
@@ -457,7 +487,7 @@ private func handledMethods(_ insn: Instruction, _ classFile: ClassFile) -> [Met
     }
 }
 
-private struct FormatCollection {
+struct FormatCollection {
     var sites: [FormatSite]
     var calls: [RecordedCall]
     var unknown: Bool
@@ -467,8 +497,8 @@ private struct FormatCollection {
 /// arrived from a predecessor is `.other`. An `ldc` of a string in the block
 /// stays a constant through `dup`, array stores, and other modeled ops.
 /// An unmodeled opcode taints the rest of the block.
-private func collectFormatUses(
-    methods: Set<MethodRef>, classes: [String: ClassFile]
+func collectFormatUses(
+    methods: Set<MethodRef>, classes: [String: ClassFile], of textCalls: TextCalls = formatCalls
 ) -> FormatCollection {
     var sites: [FormatSite] = []
     var calls: [RecordedCall] = []
@@ -488,7 +518,7 @@ private func collectFormatUses(
             code.instructions, context: context, source: classFile.thisClass,
             handlerPCs: code.exceptionTable.map(\.handlerPC))
         guard let blocks else {
-            if containsFormatInvoke(code.instructions, classFile: classFile) {
+            if contains(textCalls, code.instructions, classFile: classFile) {
                 unknown = true
             }
             continue
@@ -510,11 +540,11 @@ private func collectFormatUses(
                 case .ok(let call):
                     if insn.opcode == .invokedynamic {
                         for callee in handledMethods(insn, classFile) {
-                            if formatSpec(
+                            if textCalls.spec(
                                 owner: callee.className, name: callee.name,
                                 descriptor: callee.descriptor) != nil
                             {
-                                sites.append(FormatSite(caller: ref, arg: .unknown))
+                                sites.append(FormatSite(caller: ref, name: callee.name, arg: .unknown))
                             }
                             calls.append(RecordedCall(
                                 caller: ref, callee: callee, operands: [], trusted: false,
@@ -525,27 +555,17 @@ private func collectFormatUses(
                         calls.append(RecordedCall(
                             caller: ref, callee: call.callee, operands: call.operands,
                             trusted: !sim.tainted, hasReceiver: call.hasReceiver))
-                        if call.callee.className == "java/lang/String",
-                            call.callee.name == "format" || call.callee.name == "formatted"
-                        {
-                            // `String` has no body here. The code generator makes this call.
-                            let descriptor = "(Ljava/lang/String;[Ljava/lang/Object;)Ljava/util/Formatter;"
-                            let hasLocale = call.callee.descriptor.hasPrefix("(Ljava/util/Locale;")
+                        if let (method, before) = textCalls.compiled(call.callee) {
                             calls.append(RecordedCall(
-                                caller: ref,
-                                callee: MethodRef(
-                                    className: "java/util/Formatter", name: "format",
-                                    descriptor: hasLocale
-                                        ? "(Ljava/util/Locale;" + descriptor.dropFirst() : descriptor),
-                                operands: [.other] + call.operands, trusted: !sim.tainted,
-                                hasReceiver: true))
+                                caller: ref, callee: method, operands: before + call.operands,
+                                trusted: !sim.tainted, hasReceiver: !before.isEmpty))
                         }
-                        if let spec = formatSpec(
+                        if let spec = textCalls.spec(
                             owner: call.callee.className, name: call.callee.name,
                             descriptor: call.callee.descriptor)
                         {
                             sites.append(FormatSite(
-                                caller: ref,
+                                caller: ref, name: spec.name,
                                 arg: formatArgument(
                                     operands: call.operands, index: spec.operandIndex,
                                     tainted: sim.tainted)))
@@ -566,7 +586,7 @@ private func formatArgument(operands: [StackVal], index: Int, tainted: Bool) -> 
     switch operands[index] {
     case .constant(let string): return .constant(string)
     case .param(let slot): return .param(slot)
-    case .type, .other: return .unknown
+    case .number, .type, .other: return .unknown
     }
 }
 
@@ -578,7 +598,7 @@ private enum ResolveResult {
 /// The strings that reach `sites`. A call with a receiver counts for every
 /// method with the same name and descriptor, whatever its class, because it
 /// can reach an override. Constructors and static methods have none.
-private func resolveFormatStrings(
+func resolveFormatStrings(
     sites: [FormatSite], calls: [RecordedCall], entries: Set<MethodRef>, classes: [String: ClassFile]
 ) -> [String]? {
     let hierarchy = ClassHierarchy(classes: classes)
@@ -631,7 +651,7 @@ private func resolveFormatStrings(
                 return .unknown
             }
             switch call.operands[index] {
-            case .type, .other:
+            case .number, .type, .other:
                 memo[key] = .unknown
                 return .unknown
             case .constant(let string):
@@ -722,9 +742,11 @@ private struct BlockSim {
         switch insn.opcode {
         case .nop:
             return .ok(nil)
-        case .aconstNull, .iconstM1, .iconst0, .iconst1, .iconst2, .iconst3, .iconst4, .iconst5,
-            .fconst0, .fconst1, .fconst2, .bipush, .sipush:
+        case .aconstNull, .fconst0, .fconst1, .fconst2:
             push(.other)
+            return .ok(nil)
+        case .iconstM1, .iconst0, .iconst1, .iconst2, .iconst3, .iconst4, .iconst5, .bipush, .sipush:
+            push(intConstant(insn).map { .number($0) } ?? .other)
             return .ok(nil)
         case .lconst0, .lconst1, .dconst0, .dconst1:
             push(.other)
@@ -1003,6 +1025,14 @@ private struct BlockSim {
     }
 }
 
+/// The number that `iconst`, `bipush` or `sipush` pushes.
+private func intConstant(_ insn: Instruction) -> Int? {
+    if case .immediate(let value) = insn.operand { return Int(value) }
+    let first = Int(Opcode.iconst0.rawValue)
+    let number = Int(insn.opcode.rawValue) - first
+    return (-1...5).contains(number) ? number : nil
+}
+
 private enum LdcValue {
     case one(StackVal)
     case two
@@ -1021,7 +1051,9 @@ private func ldcValue(_ classFile: ClassFile, index: Int) -> LdcValue? {
     case .class(let nameIndex):
         let name = try? classFile.pool.utf8(at: nameIndex, source: classFile.thisClass)
         return .one(name.map { .type($0) } ?? .other)
-    case .integer, .float, .methodHandle, .methodType:
+    case .integer(let value):
+        return .one(.number(Int(value)))
+    case .float, .methodHandle, .methodType:
         return .one(.other)
     case .long, .double:
         return .two
@@ -1161,10 +1193,10 @@ private func isInvokeOpcode(_ opcode: Opcode) -> Bool {
     }
 }
 
-private func containsFormatInvoke(_ instructions: [Instruction], classFile: ClassFile) -> Bool {
+private func contains(_ textCalls: TextCalls, _ instructions: [Instruction], classFile: ClassFile) -> Bool {
     for insn in instructions {
         guard let symbol = invokeSymbol(classFile, insn) else { continue }
-        if formatSpec(owner: symbol.owner, name: symbol.name, descriptor: symbol.descriptor) != nil {
+        if textCalls.spec(owner: symbol.owner, name: symbol.name, descriptor: symbol.descriptor) != nil {
             return true
         }
     }

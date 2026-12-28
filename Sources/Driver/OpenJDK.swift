@@ -184,8 +184,6 @@ private let admittedAnyway: Set<String> = [
     "java/util/Locale$Builder",
     "java/util/Locale$FilteringMode",
     "java/util/Locale$LanguageRange",
-    // One of Spacebound.
-    "java/util/regex/Matcher$ImmutableMatchResult",
     "jdk/internal/loader/AbstractClassLoaderValue",
     "jdk/internal/loader/AbstractClassLoaderValue$Memoizer",
     "jdk/internal/loader/AbstractClassLoaderValue$Memoizer$RecursiveInvocationException",
@@ -271,8 +269,6 @@ let runtimeJDKClasses: Set<String> = [
     "java/util/NoSuchElementException",
     "java/util/Optional",
     "java/util/Tripwire",
-    "java/util/regex/Matcher",
-    "java/util/regex/Pattern",
     "jdk/internal/misc/CDS",
 ]
 
@@ -816,18 +812,32 @@ func closureNeedsObjectToString(_ methods: Set<MethodRef>, classes: [String: Cla
     return false
 }
 
-/// Whether the program that `result` is for has a format string that is not a
-/// constant. It still does with more entries, so asking again is not needed.
-func needsAllFormats(_ result: ReachabilityResult) -> Bool {
-    result.deadInvokes.isEmpty && reachesFormatPrint(result.methods)
+/// Texts of which a program has some that are no constants, so that everything
+/// they can lead to is part of it.
+struct OpenTexts: OptionSet {
+    let rawValue: Int
+    static let formats = OpenTexts(rawValue: 1)
+    static let patterns = OpenTexts(rawValue: 2)
+
+    init(rawValue: Int) { self.rawValue = rawValue }
+
+    /// Those of the program that `result` is for. It still has them with more
+    /// entries, so asking again is not needed.
+    init(_ result: ReachabilityResult) {
+        self = []
+        if reachesFormatPrint(result.methods), !result.deadInvokes.contains(where: isFormatArm) { insert(.formats) }
+        if reachesPattern(result.methods), result.deadInvokes.isDisjoint(with: maximumPatternSuppression) {
+            insert(.patterns)
+        }
+    }
 }
 
 /// Reachability that drops `FormatSpecifier` arms a constant format string
-/// never takes. Starts from every optional arm so a format string inside a
-/// dead arm cannot force that arm back on. A non-constant format string
-/// clears the set and matches an unspecialized closure: see
-/// `needsAllFormats`. `includeObjectToString` still turns on when the closure
-/// calls `Object.toString` or `valueOf`.
+/// never takes, and what constant regular expressions don't use. Starts from
+/// every optional arm so a format string inside a dead arm cannot force that
+/// arm back on. A text that is not a constant clears its set and matches an
+/// unspecialized closure: see `OpenTexts`. `includeObjectToString` still turns
+/// on when the closure calls `Object.toString` or `valueOf`.
 func computeProgramReachability(
     entries: [MethodRef], classes: [String: ClassFile], includeObjectToString: Bool = true,
     skipBody: ((MethodRef, MethodInfo) -> Bool)? = nil,
@@ -844,7 +854,7 @@ func computeProgramReachability(
     skipBody: ((MethodRef, MethodInfo) -> Bool)? = nil,
     loadClass: ClassLoadHook? = nil,
     externalOwnerSites: Bool = true,
-    needsAllFormats: Bool = false,
+    openTexts: OpenTexts = [],
     keepsNamedConstructors: Bool = false,
     namedTextClasses: Set<String>? = nil,
     sameArchive: ((String, String) -> Bool)? = nil,
@@ -857,8 +867,12 @@ func computeProgramReachability(
     // the first pass loads what they need.
     let specifier = "java/util/Formatter$FormatSpecifier"
     let formatter = classes[specifier] ?? (try? loadClass?(specifier)) ?? nil
-    let maximum = maximumFormatSuppression(classes: formatter.map { [specifier: $0] } ?? classes)
-    let formatsInExpressions = !expressions.methods.isDisjoint(with: ["format", "formatted", "printf"])
+    var formats = maximumFormatSuppression(classes: formatter.map { [specifier: $0] } ?? classes)
+    if openTexts.contains(.formats) || !expressions.methods.isDisjoint(with: ["format", "formatted", "printf"]) {
+        formats = []
+    }
+    // An expression of Spring can have a regular one, and its own operator for it.
+    let patterns = openTexts.contains(.patterns) || !expressions.isEmpty ? [] : maximumPatternSuppression
 
     func makeSession(
         classes: [String: ClassFile], dead: Set<DeadInvoke>, includeToString: Bool
@@ -873,7 +887,7 @@ func computeProgramReachability(
             findServiceProviders: findServiceProviders, findClasses: findClasses)
     }
 
-    if maximum.isEmpty || formatsInExpressions || needsAllFormats {
+    if formats.isEmpty && patterns.isEmpty {
         let session = ReachabilitySession(
             entries: entries, classes: classes, includeObjectToString: includeObjectToString,
             skipBody: skipBody, deadInvokes: [], loadClass: loadClass,
@@ -886,7 +900,7 @@ func computeProgramReachability(
         classes = session.loadedClasses
         return result
     }
-    var dead = maximum
+    var dead = formats.union(patterns)
     var includeToString = includeObjectToString
     var session = makeSession(classes: classes, dead: dead, includeToString: includeToString)
     for _ in 0 ..< 8 {
@@ -905,17 +919,27 @@ func computeProgramReachability(
             includeToString = true
             continue
         }
-        if !reachesFormatPrint(reachability.methods) { return reachability }
-        switch formatSuppression(
-            methods: reachability.methods, classes: classes, entries: Set(entries))
-        {
-        case .unknown:
-            if dead.isEmpty { return reachability }
-            dead = []
-        case .suppress(let next):
-            if next == dead { return reachability }
-            dead = next
+        var next = Set<DeadInvoke>()
+        if !formats.isEmpty {
+            if !reachesFormatPrint(reachability.methods) {
+                next.formUnion(formats)
+            } else if case .suppress(let arms) = formatSuppression(
+                methods: reachability.methods, classes: classes, entries: Set(entries))
+            {
+                next.formUnion(arms)
+            }
         }
+        if !patterns.isEmpty {
+            if !reachesPattern(reachability.methods) {
+                next.formUnion(patterns)
+            } else if case .suppress(let parts) = patternSuppression(
+                methods: reachability.methods, classes: classes, entries: Set(entries))
+            {
+                next.formUnion(parts)
+            }
+        }
+        if next == dead { return reachability }
+        dead = next
     }
     let finalSession = makeSession(classes: classes, dead: [], includeToString: true)
     let result = finalSession.run(deadInvokes: [], includeObjectToString: true)!
