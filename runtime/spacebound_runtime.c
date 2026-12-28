@@ -33309,6 +33309,8 @@ static const char *sb_gc_name(void *obj) {
     return cls && cls->name ? cls->name : "an object";
 }
 
+static void library_visit_references(void); // in sb_library.h
+
 static void sb_gc_mark_roots(void) {
     forget_text_places();
     for (static_roots_t *e = static_roots; e; e = e->next) {
@@ -33357,6 +33359,7 @@ static void sb_gc_mark_roots(void) {
             }
         }
     }
+    library_visit_references();
 }
 
 static void visit_exception_record(exception_record_t *n) {
