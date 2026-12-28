@@ -360,7 +360,7 @@ private func buildExecutable(
             javaHome: javaHome, names: resolvedAdmitNames, into: &universe,
             requireDefaultJDK: useDefaultJDK)
         jdkRelease = admission?.release
-        try expandJDKHierarchyShells(javaHome: javaHome, into: &universe)
+        try expandJDKHierarchyShells(javaHome: javaHome, runtimeDirectory: request.runtimeDir, into: &universe)
         for (name, classFile) in universe.app where name.hasPrefix("java/") || name.hasPrefix("jdk/") {
             universe.jdkPinned[name] = classFile
         }
@@ -549,7 +549,8 @@ private func buildExecutable(
             rounds += 1
             syncUniverseAfterReachability(universe: &universe, classes: workingClasses)
             let appCount = universe.app.count
-            try expandJDKHierarchyShells(javaHome: javaHomeForShells, into: &universe)
+            try expandJDKHierarchyShells(
+                javaHome: javaHomeForShells, runtimeDirectory: request.runtimeDir, into: &universe)
             if universe.app.count == appCount { break }
             for (name, classFile) in universe.app
             where name.hasPrefix("java/") || name.hasPrefix("jdk/")

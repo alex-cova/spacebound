@@ -37,6 +37,8 @@ public struct ConstantPool: Sendable {
         self.utf8Bytes = utf8Bytes
     }
 
+    var contents: (entries: [ConstantPoolEntry?], utf8Bytes: [Int: [UInt8]]) { (entries, utf8Bytes) }
+
     public func entry(at index: Int, source: String) throws -> ConstantPoolEntry {
         guard index >= 1 && index < entries.count, let entry = entries[index] else {
             throw ClassFileError(

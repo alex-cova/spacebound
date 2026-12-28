@@ -124,6 +124,11 @@ func argumentLoads(_ parameters: Substring) -> [(opcode: UInt8, slots: Int)]? {
 extension ClassFile {
     /// The methods that reflection can find.
     public var reflectedMethods: [MethodInfo] {
-        methods.filter { $0.name != "<clinit>" && !$0.name.hasPrefix(methodReferencePrefix) }
+        methods.filter {
+            $0.name != "<clinit>" && !$0.name.hasPrefix(methodReferencePrefix) && !$0.name.hasPrefix(dynamicSitePrefix)
+        }
     }
+
+    /// The fields that reflection can find.
+    public var reflectedFields: [FieldInfo] { fields.filter { !$0.name.hasPrefix(dynamicSitePrefix) } }
 }

@@ -47,6 +47,8 @@ for main in Numbers Arrays1 Flow ArrayClasses Thrown Dispatch Identity Startup S
 
 generate RawCode "$OUT/code"
 check Raw "$OUT/code"
+generate DynamicCode "$OUT/src"
+check Dynamic "$OUT/src"
 for seed in $RANDOM_SEEDS; do
   mkdir -p "$OUT/random$seed"
   generate RandomCode "$OUT/random$seed" "$seed" 4 25

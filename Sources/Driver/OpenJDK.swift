@@ -196,7 +196,7 @@ private let admittedAnyway: Set<String> = [
     "java/lang/Thread$UncaughtExceptionHandler",
     "java/lang/Character$Subset",
     "java/lang/Character$UnicodeBlock",
-    "java/lang/invoke/SerializedLambda", "java/lang/invoke/SerializedLambdas", "java/lang/invoke/MethodHandleInfo",
+    "java/lang/invoke/SerializedLambda",
     "java/lang/invoke/TypeDescriptor",
     "java/lang/invoke/TypeDescriptor$OfField",
     "java/lang/invoke/VarHandle$VarHandleDesc",
@@ -241,7 +241,8 @@ private let admittedWithNested: Set<String> = [
     "java/lang/invoke/VolatileCallSite", "java/lang/invoke/LambdaMetafactory", "java/lang/invoke/MethodHandleProxies",
     "java/lang/invoke/LambdaConversionException",
     // `readResolve` makes a nested PrivilegedExceptionAction.
-    "java/lang/invoke/SerializedLambda",
+    "java/lang/invoke/SerializedLambda", "java/lang/invoke/SerializedLambdas", "java/lang/invoke/MethodHandleInfo",
+    "java/lang/invoke/DynamicSites",
 ]
 
 /// Classes of `java.base` that the runtime has in C, with the classes nested
@@ -678,7 +679,7 @@ func admitJDKClasses(
 
 /// Load missing superclasses and superinterfaces of admitted JDK classes so
 /// assignability can walk loaded chains (e.g. `ListN` → `List`).
-func expandJDKHierarchyShells(javaHome: String, into universe: inout Universe) throws {
+func expandJDKHierarchyShells(javaHome: String, runtimeDirectory: String, into universe: inout Universe) throws {
     let home = URL(fileURLWithPath: javaHome).resolvingSymlinksInPath().path
     var pending = Set<String>()
     func consider(_ name: String?) {
@@ -703,7 +704,15 @@ func expandJDKHierarchyShells(javaHome: String, into universe: inout Universe) t
         // load here, so it stays external instead of failing the build.
         // Each retry drops at least one name, so this terminates.
         var remaining = batch
-        var fetched: [JmodClassBytes]? = nil
+        // The runtime has classes of its own for some of the JDK's.
+        var shells: [(data: Data, source: String)] = []
+        remaining.removeAll { name in
+            let path = runtimeDirectory + "/classes/" + name + ".class"
+            guard let data = FileManager.default.contents(atPath: path) else { return false }
+            shells.append((data, path))
+            return true
+        }
+        var fetched: [JmodClassBytes]? = remaining.isEmpty ? [] : nil
         while fetched == nil {
             do {
                 fetched = try JmodLoader.loadJavaBase(javaHome: home, binaryNames: remaining).classes
@@ -716,11 +725,11 @@ func expandJDKHierarchyShells(javaHome: String, into universe: inout Universe) t
                 throw BuildError.io(error.description)
             }
         }
-        let loaded = fetched ?? []
-        for item in loaded {
+        shells += (fetched ?? []).map { ($0.data, $0.entry) }
+        for shell in shells {
             let parsed: ClassFile
             do {
-                parsed = withoutDeadBranches(try ClassFile.parse(item.data, source: item.entry))
+                parsed = withoutDeadBranches(try ClassFile.parse(shell.data, source: shell.source))
             } catch let error as ClassFileError {
                 throw BuildError.io(error.description)
             }

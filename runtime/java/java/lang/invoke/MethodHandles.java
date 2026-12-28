@@ -224,8 +224,15 @@ public class MethodHandles {
         }
 
         public MethodHandleInfo revealDirect(MethodHandle target) {
-            throw new UnsupportedOperationException(
-                    "MethodHandles.Lookup.revealDirect is not supported for combined method handles");
+            if (!(target.asFixedArity() instanceof OfMember direct)) {
+                throw new IllegalArgumentException("not a direct method handle");
+            }
+            try {
+                check(direct.member, direct.member.getDeclaringClass(), false);
+            } catch (IllegalAccessException e) {
+                throw new IllegalArgumentException(e);
+            }
+            return new Revealed(direct);
         }
 
         public Class<?> findClass(String name) throws ClassNotFoundException, IllegalAccessException {
@@ -489,6 +496,57 @@ public class MethodHandles {
             super(type);
             this.member = member;
         }
+
+        abstract int referenceKind();
+    }
+
+    /** Tells which member a handle calls. */
+    private static final class Revealed implements MethodHandleInfo {
+        private final OfMember handle;
+        private final Member member;
+
+        Revealed(OfMember handle) {
+            this.handle = handle;
+            this.member = handle.member;
+        }
+
+        @Override
+        public int getReferenceKind() {
+            return handle.referenceKind();
+        }
+
+        @Override
+        public Class<?> getDeclaringClass() {
+            return member.getDeclaringClass();
+        }
+
+        @Override
+        public String getName() {
+            return member instanceof Constructor ? "<init>" : member.getName();
+        }
+
+        @Override
+        public MethodType getMethodType() {
+            if (member instanceof Constructor) {
+                return handle.type().changeReturnType(void.class);
+            }
+            return Modifier.isStatic(member.getModifiers()) ? handle.type() : handle.type().dropParameterTypes(0, 1);
+        }
+
+        @Override
+        public <T extends Member> T reflectAs(Class<T> expected, Lookup lookup) {
+            return expected.cast(lookup.revealDirect(handle) == null ? null : member);
+        }
+
+        @Override
+        public int getModifiers() {
+            return member.getModifiers();
+        }
+
+        @Override
+        public String toString() {
+            return MethodHandleInfo.toString(getReferenceKind(), getDeclaringClass(), getName(), getMethodType());
+        }
     }
 
     private static final class OfMethod extends OfMember {
@@ -506,6 +564,14 @@ public class MethodHandles {
         private static MethodType typeOf(Method method, Class<?> receiver) {
             MethodType type = MethodType.methodType(method.getReturnType(), method.getParameterTypes());
             return Modifier.isStatic(method.getModifiers()) ? type : type.insertParameterTypes(0, receiver);
+        }
+
+        @Override
+        int referenceKind() {
+            boolean isInterface = method.getDeclaringClass().isInterface();
+            return receiver == null ? MethodHandleInfo.REF_invokeStatic
+                    : isSpecial ? MethodHandleInfo.REF_invokeSpecial
+                    : isInterface ? MethodHandleInfo.REF_invokeInterface : MethodHandleInfo.REF_invokeVirtual;
         }
 
         @Override
@@ -529,6 +595,11 @@ public class MethodHandles {
         OfConstructor(Constructor<?> constructor) {
             super(MethodType.methodType(constructor.getDeclaringClass(), constructor.getParameterTypes()), constructor);
             this.constructor = constructor;
+        }
+
+        @Override
+        int referenceKind() {
+            return MethodHandleInfo.REF_newInvokeSpecial;
         }
 
         @Override
@@ -557,6 +628,13 @@ public class MethodHandles {
             MethodType type = isSetter
                     ? MethodType.methodType(void.class, field.getType()) : MethodType.methodType(field.getType());
             return Modifier.isStatic(field.getModifiers()) ? type : type.insertParameterTypes(0, receiver);
+        }
+
+        @Override
+        int referenceKind() {
+            return isSetter
+                    ? isStatic ? MethodHandleInfo.REF_putStatic : MethodHandleInfo.REF_putField
+                    : isStatic ? MethodHandleInfo.REF_getStatic : MethodHandleInfo.REF_getField;
         }
 
         @Override

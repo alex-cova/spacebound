@@ -13450,10 +13450,10 @@ extension ModuleGen {
         let annoRows = reflectAnnotationRows()
         tableLines.append(contentsOf: reflectAnnotationArrayLines(stem: stem, rows: annoRows))
         let info = (
-            methods.count, ctors.count, classFile.fields.count, annoRows.count,
+            methods.count, ctors.count, classFile.reflectedFields.count, annoRows.count,
             methods.isEmpty ? nil : "sb_refl_m_\(stem)",
             ctors.isEmpty ? nil : "sb_refl_c_\(stem)",
-            classFile.fields.isEmpty ? nil : "sb_refl_f_\(stem)",
+            classFile.reflectedFields.isEmpty ? nil : "sb_refl_f_\(stem)",
             annoRows.isEmpty ? nil : "sb_refl_a_\(stem)")
         return ReflectPrep(info: info, tableLines: tableLines)
     }
@@ -13682,7 +13682,7 @@ extension ModuleGen {
         fieldGlobals: inout [String: String], stringStaticInits: inout [(global: String, value: [UInt8])]
     ) {
         let keepsTexts = context.isReflected(classFile.thisClass) || !isJDKClass
-        for field in classFile.fields
+        for field in classFile.reflectedFields
         where field.accessFlags & 0x0008 != 0 && (keepsTexts || field.descriptor != "Ljava/lang/String;") {
             // A list has no values but those in the class file.
             if MemberClass.contains(classFile.thisClass), !field.attributes.contains(where: { $0.name == "ConstantValue" }) {
@@ -14221,7 +14221,7 @@ extension ModuleGen {
             collectParameters(method)
             collectTypes(method.attributes, name: method.name, descriptor: method.descriptor)
         }
-        for field in classFile.fields {
+        for field in classFile.reflectedFields {
             collect(
                 field.attributes, target: UInt8(ascii: "F"), name: field.name,
                 descriptor: field.descriptor)
@@ -14321,14 +14321,14 @@ extension ModuleGen {
     /// Every field with its place: the offset in an object, or the address of
     /// a static one.
     private mutating func reflectFieldArrayLine(stem: String, statics: Set<String>) -> String? {
-        guard !classFile.fields.isEmpty else { return nil }
+        guard !classFile.reflectedFields.isEmpty else { return nil }
         let layout = try? instanceLayout(
             of: classFile.thisClass, hierarchy: context.hierarchy,
             context: MethodContext(className: classFile.thisClass, methodName: "<init>", descriptor: "()V")
         ).fields
         let arrayName = "sb_refl_f_\(stem)"
         var entries: [String] = []
-        for (i, field) in classFile.fields.enumerated() {
+        for (i, field) in classFile.reflectedFields.enumerated() {
             let (nameLabel, nameLen) = stringConstant(field.name, prefix: ".rfl\(i)")
             let (descLabel, descLen) = stringConstant(field.descriptor, prefix: ".rft\(i)")
             let isStatic: Int = field.accessFlags & 0x0008 != 0 ? 1 : 0
