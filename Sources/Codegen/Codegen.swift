@@ -543,8 +543,8 @@ struct EmittedLambda {
     /// See `LambdaSite.markers`.
     let markers: [String]
     let samName: String
-    let samDescriptor: String
-    let trampoline: String
+    /// The function for each descriptor of the method.
+    let trampolines: [String: String]
     let captureDescriptors: [String]
     let functionIR: String
     var captureCount: Int { captureDescriptors.count }
@@ -1390,7 +1390,7 @@ struct ModuleGen {
         emit("declare void @spacebound_thread_probe_init()")
         emit("declare i32 @spacebound_thread_probe_advance(i32)")
         emit("declare ptr @spacebound_multianewarray(ptr, i32, ptr)")
-        emit("declare i32 @spacebound_type_switch(ptr, i32, ptr, i32)")
+        emit("declare i32 @spacebound_type_switch(ptr, i32, ptr, ptr)")
         emit("declare ptr @spacebound_integer_valueof(i32)")
         emit("declare i32 @spacebound_integer_intvalue(ptr)")
         emit("declare i32 @spacebound_integer_equals(ptr, ptr)")
@@ -1688,7 +1688,7 @@ struct ModuleGen {
             emit("declare void @spacebound_adopt_loaders(ptr, i64, i64, i64, i64, i32)")
         }
         if classFile.thisClass == localeOwner {
-            emit("declare void @spacebound_adopt_locale(ptr, i64, i64, i64, i64)")
+            emit("declare void @spacebound_adopt_locale(ptr, i64, i64, i64, i64, i64, i64, i64)")
         }
         if classFile.thisClass == patternErrorConstructor.className {
             emit("declare void @spacebound_adopt_pattern_error(ptr, ptr, i64)")
@@ -1950,10 +1950,10 @@ struct ModuleGen {
         for lam in lambdas {
             let vtable = mangleVtable(className: lam.className)
             let entries = context.vtableEntries(
-                signatures: [(lam.samName, lam.samDescriptor)]
+                signatures: lam.trampolines.keys.sorted().map { (lam.samName, $0) }
                     + lam.interfaces.flatMap { dispatchedSignatures(of: $0, hierarchy: context.hierarchy) }
             ) { name, descriptor in
-                if name == lam.samName && descriptor == lam.samDescriptor { return "@\(lam.trampoline)" }
+                if name == lam.samName, let trampoline = lam.trampolines[descriptor] { return "@\(trampoline)" }
                 for interface in lam.interfaces {
                     if let body = lambdaDefaultImpl(interfaceName: interface, name: name, descriptor: descriptor) {
                         return body
@@ -3769,10 +3769,10 @@ struct MethodEmitter {
         }
         let bsmOwnerName = try className(at: bsmOwner)
         let (bsmName, bsmDesc) = try nameAndType(at: bsmNat)
-        if bsmOwnerName == "java/lang/runtime/SwitchBootstraps", bsmName == "typeSwitch" {
+        if bsmOwnerName == "java/lang/runtime/SwitchBootstraps", bsmName == "typeSwitch" || bsmName == "enumSwitch" {
             // Type tests, guards, and record patterns (nested included)
             // lower through the runtime selector.
-            try emitTypeSwitch(insn: insn, bootstrap: bootstrap, depth: &depth)
+            try emitTypeSwitch(insn: insn, bootstrap: bootstrap, isEnum: bsmName == "enumSwitch", depth: &depth)
             return
         }
         if bsmOwnerName == "java/lang/runtime/ObjectMethods", bsmName == "bootstrap" {
@@ -3867,36 +3867,89 @@ struct MethodEmitter {
         emitPendingCheck(at: insn.offset)
     }
 
+    /// The enum constant of a label. `javac` writes it as constants that make an
+    /// `EnumDesc`: `EnumDesc.of(ClassDesc.of(type), name)`.
+    func enumLabel(at index: Int) -> (type: String, name: [UInt8])? {
+        func call(at index: Int) -> (method: String, arguments: [Int])? {
+            guard case .dynamic(let number, _)? = try? poolEntry(index), number < classFile.bootstrapMethods.count,
+                case let bootstrap = classFile.bootstrapMethods[number],
+                case .methodHandle(_, let maker)? = try? poolEntry(bootstrap.methodHandleIndex),
+                memberName(at: maker) == "java/lang/invoke/ConstantBootstraps.invoke",
+                let first = bootstrap.argumentIndices.first, case .methodHandle(_, let method)? = try? poolEntry(first),
+                let name = memberName(at: method)
+            else { return nil }
+            return (name, Array(bootstrap.argumentIndices.dropFirst()))
+        }
+        func text(at index: Int) -> [UInt8]? {
+            guard case .string(let text)? = try? poolEntry(index) else { return nil }
+            return try? utf8Bytes(at: text)
+        }
+        guard let label = call(at: index), label.method == "java/lang/Enum$EnumDesc.of", label.arguments.count == 2,
+            let type = call(at: label.arguments[0]), type.method == "java/lang/constant/ClassDesc.of",
+            type.arguments.count == 1, let typeName = text(at: type.arguments[0]), let name = text(at: label.arguments[1])
+        else { return nil }
+        return (String(decoding: typeName, as: UTF8.self).replacingOccurrences(of: ".", with: "/"), name)
+    }
+
+    /// `owner.name` of the method of a method handle.
+    func memberName(at index: Int) -> String? {
+        let member: (owner: Int, nameAndType: Int)
+        switch try? poolEntry(index) {
+        case .methodref(let owner, let nat): member = (owner, nat)
+        case .interfaceMethodref(let owner, let nat): member = (owner, nat)
+        default: return nil
+        }
+        guard let owner = try? className(at: member.owner), let (name, _) = try? nameAndType(at: member.nameAndType)
+        else { return nil }
+        return owner + "." + name
+    }
+
+    /// The labels of `typeSwitch` and `enumSwitch`: a class, a text, a number,
+    /// or an enum constant, which `enumSwitch` names alone.
     mutating func emitTypeSwitch(
-        insn: Instruction, bootstrap: BootstrapMethod, depth: inout Int
+        insn: Instruction, bootstrap: BootstrapMethod, isEnum: Bool, depth: inout Int
     ) throws {
         func fail(_ message: String) -> UnsupportedDiagnostic {
             UnsupportedDiagnostic(context: methodContext, offset: insn.offset, message: message)
         }
         let start = try popIntSlot(depth: &depth)
         let obj = try popRefSlot(depth: &depth)
-        var typePtrs: [String] = []
-        for argIndex in bootstrap.argumentIndices {
-            let name = try classFile.pool.className(at: argIndex, source: source)
+        var kinds = ""
+        var values: [String] = []
+        func classText(_ name: String) -> String {
             let (label, length) = stringConstant(name, prefix: ".tsw")
-            typePtrs.append(constPtr(label, length))
+            return constPtr(label, length)
         }
-        let typeArray: String
-        if typePtrs.isEmpty {
-            typeArray = "null"
-        } else {
-            typeArray = fresh("%tsa")
-            emit("  \(typeArray) = alloca ptr, i32 \(typePtrs.count)")
-            for (i, c) in typePtrs.enumerated() {
-                let slotp = fresh("%tss")
-                emit("  \(slotp) = getelementptr ptr, ptr \(typeArray), i32 \(i)")
-                emit("  store ptr \(c), ptr \(slotp)")
+        for argIndex in bootstrap.argumentIndices {
+            switch try poolEntry(argIndex) {
+            case .class(let name):
+                kinds += "c"
+                values += [classText(try utf8(at: name)), "null"]
+            case .string(let text):
+                kinds += isEnum ? "n" : "s"
+                values += [emitLiteral(try utf8Bytes(at: text)), "null"]
+            case .integer(let number):
+                kinds += "i"
+                values += ["inttoptr (i64 \(number) to ptr)", "null"]
+            case .dynamic:
+                guard let constant = enumLabel(at: argIndex) else { throw fail("unsupported label of a pattern switch") }
+                kinds += "e"
+                values += [classText(constant.type), emitLiteral(constant.name)]
+            default: throw fail("unsupported label of a pattern switch")
             }
         }
+        let labels = fresh("%tsa")
+        emit("  \(labels) = alloca ptr, i32 \(max(values.count, 1))")
+        for (i, value) in values.enumerated() {
+            let place = fresh("%tss")
+            emit("  \(place) = getelementptr ptr, ptr \(labels), i32 \(i)")
+            emit("  store ptr \(value), ptr \(place)")
+        }
+        let (kindLabel, kindLength) = stringConstant(kinds, prefix: ".tsk")
         syncLine(at: insn.offset)
         let r = fresh("%tsr")
         emit(
-            "  \(r) = call i32 @spacebound_type_switch(ptr \(obj), i32 \(start), ptr \(typeArray), i32 \(typePtrs.count))"
+            "  \(r) = call i32 @spacebound_type_switch(ptr \(obj), i32 \(start), ptr \(constPtr(kindLabel, kindLength)), ptr \(labels))"
         )
         pushIntValue(r, depth: &depth)
         emitPendingCheck(at: insn.offset)
@@ -12033,8 +12086,6 @@ struct MethodEmitter {
     mutating func emitLambda(site: LambdaSite, at offset: Int, depth: inout Int) throws {
         let className =
             "spacebound/lambda/\(classFile.thisClass)$\(method.name)$\(method.descriptor)$\(offset)"
-        let trampoline = mangleMethod(
-            className: className, name: site.samName, descriptor: site.samDescriptor)
         let captureCount = site.captureDescriptors.count
         var caps: [String] = []
         for _ in 0 ..< captureCount {
@@ -12060,12 +12111,18 @@ struct MethodEmitter {
             }
         }
         pushPtr(obj, depth: &depth)
-        let functionIR = try lambdaTrampoline(
-            site: site, className: className, trampoline: trampoline, at: offset)
+        var trampolines: [String: String] = [:]
+        var functions: [String] = []
+        for site in [site] + site.bridges where trampolines[site.samDescriptor] == nil {
+            let trampoline = mangleMethod(className: className, name: site.samName, descriptor: site.samDescriptor)
+            trampolines[site.samDescriptor] = trampoline
+            functions.append(try lambdaTrampoline(
+                site: site, className: className, trampoline: trampoline, at: offset))
+        }
         emittedLambdas.append(EmittedLambda(
             className: className, interfaceName: site.interfaceName, markers: site.markers,
-            samName: site.samName, samDescriptor: site.samDescriptor,
-            trampoline: trampoline, captureDescriptors: site.captureDescriptors, functionIR: functionIR))
+            samName: site.samName, trampolines: trampolines,
+            captureDescriptors: site.captureDescriptors, functionIR: functions.joined(separator: "\n")))
     }
 
     enum LambdaTarget {

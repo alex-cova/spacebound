@@ -17,6 +17,20 @@ public class ArrayClasses {
         };
     }
 
+    /** Arrays of another depth, or of other numbers, meet in one variable. */
+    static String joined(Object[][] deep, int[][] ints, long[][] longs, Integer[] few, int way) {
+        Object[] shallow = deep;
+        if (way == 1) {
+            shallow = deep[0];
+        }
+        Object[] rows = way == 0 ? ints : longs;
+        Object[] mixed = way == 0 ? ints : few;
+        Object any = way == 0 ? ints[0] : longs;
+        Cloneable[] copies = way == 0 ? new int[2][3] : new String[4][1][1];
+        return shallow[0] + " " + shallow.length + " " + rows[0].getClass().getName() + " " + mixed[1] + " "
+                + any.getClass().getName() + " " + copies.length + copies[0].getClass().getName();
+    }
+
     public static void main(String[] args) throws Exception {
         int threads = 4;
         Class<?>[][] seen = new Class<?>[32][threads];
@@ -44,5 +58,8 @@ public class ArrayClasses {
         long sum = 0;
         for (int i = 0; i < 2_000_000; i++) sum += new int[i & 3].length + new Object[2].length;
         System.out.println(sum);
+        String[][] deep = {{"a", "b"}, {"c"}};
+        System.out.println(joined(new Object[][] {{"x"}, deep}, new int[][] {{1}, null}, new long[1][1], new Integer[] {1, 2}, 1));
+        System.out.println(joined(new Object[][] {null, deep}, new int[][] {{1}, null}, new long[1][1], null, 0));
     }
 }

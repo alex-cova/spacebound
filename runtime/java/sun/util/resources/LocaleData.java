@@ -60,14 +60,17 @@ public class LocaleData {
         return LocaleTexts.zones(locale);
     }
 
-    /** The zones that have names. Each is before a "=", a key and the end of a line. */
+    /**
+     * The zones that have names, each with a ":", the key of its names and a space after it. Two
+     * spaces are after those that a JDK lists.
+     */
     public static String zones() {
-        return ZoneTexts.ZONES;
+        return LocaleTexts.zones(Locale.ROOT).getString("zones");
     }
 
-    /** The offset at which a zone has the names of summer time, or null if its rules tell. */
-    public static String summerOffset(String id) {
-        return ZoneTexts.summerOffset(id);
+    /** The offsets at which zones have the names of summer time where their rules don't tell. */
+    public static String summerOffsets() {
+        return LocaleTexts.zones(Locale.ROOT).getString("summerOffsets");
     }
 
     /** The order of letters, from the classes that the JDK has for a language and few countries. */

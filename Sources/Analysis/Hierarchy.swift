@@ -367,20 +367,18 @@ extension ClassHierarchy {
             }
             return other
         case (.array(let ea, let da), .array(let eb, let db)):
-            if da == db {
-                do {
-                    return .array(try join(ea, eb, context: context, offset: offset), dimensions: da)
-                } catch {
-                    // Primitive arrays of different kinds (e.g. `double[]`
-                    // vs `long[]`) have no pairwise LUB. Valid bytecode
-                    // reaches such joins via a `StackMapTable` frame both
-                    // predecessors are assignable to; `Object` is the least
-                    // such supertype, matching the object fallback below.
-                    // Sound for codegen: all references share one slot shape.
-                    return .object("java/lang/Object")
-                }
+            if da == db, ea.isReference, eb.isReference {
+                return .array(try join(ea, eb, context: context, offset: offset), dimensions: da)
             }
-            return .object("java/lang/Object")
+            // JVMS §4.10.1.2: an `Object[][]` and an `Object[]` are both an
+            // `Object[]`, and an `int[][]` and a `long[][]` are too.
+            let (element, dimensions) = da < db ? (ea, da) : (eb, db)
+            if element.isReference {
+                let isShared = isAssignable(from: .array(.int, dimensions: 1), to: element)
+                return .array(isShared ? element : .object("java/lang/Object"), dimensions: dimensions)
+            }
+            return dimensions > 1
+                ? .array(.object("java/lang/Object"), dimensions: dimensions - 1) : .object("java/lang/Object")
         default:
             break
         }
