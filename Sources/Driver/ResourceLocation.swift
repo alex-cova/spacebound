@@ -1,11 +1,15 @@
 import Foundation
 #if canImport(Compression)
 import Compression
+#else
+import ZIPFoundation
 #endif
 
 struct ResourceLocation {
     let offset: Int
     var compressedSize = 0
+    /// What the archive says that the compressed bytes expand to.
+    var expanded: (size: Int, checksum: UInt32) = (0, 0)
 
     // Archive offsets are only hints. The normal loader's extracted bytes
     // remain authoritative even for duplicate names or unusual ZIP layouts.
@@ -25,7 +29,9 @@ struct ResourceLocation {
             return count == bytes.count && bytes.elementsEqual(UnsafeBufferPointer(start: buffer, count: count))
         }
         #else
-        return false
+        // The loader found that the entry it read has this checksum.
+        guard compressedSize <= image.count - offset, bytes.count == expanded.size else { return false }
+        return bytes.crc32(checksum: 0) == expanded.checksum
         #endif
     }
 }
@@ -56,7 +62,9 @@ func indexArchive(_ archive: Data, root: String, base: Int, members: inout [Stri
             let start = local + 30 + u16(local + 26) + u16(local + 28)
             guard start + length <= footer else { continue }
             let name = String(decoding: raw[(p + 46)..<nameEnd], as: UTF8.self)
-            members[root + "/" + name] = ResourceLocation(offset: base + start, compressedSize: method == 8 ? length : 0)
+            members[root + "/" + name] = ResourceLocation(
+                offset: base + start, compressedSize: method == 8 ? length : 0,
+                expanded: (u32(p + 24), UInt32(u32(p + 16))))
         }
     }
 }
