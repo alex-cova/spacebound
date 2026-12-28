@@ -22,8 +22,9 @@ public enum Toolchain {
     /// 14: the class of boolean arrays is a symbol. 15: elements of arrays and
     /// fields take the bytes of their type, and reflection reads fields at
     /// their address. 16: each place with a literal keeps its String. 18: a call
-    /// that can meet a proxy goes through a function of the interface.
-    public static let runtimeABIVersion = 18
+    /// that can meet a proxy goes through a function of the interface. 19: a
+    /// concatenation passes its values as they are.
+    public static let runtimeABIVersion = 19
 }
 
 /// Complete toolchain description reported by `spacebound version` and
