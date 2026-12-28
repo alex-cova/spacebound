@@ -56,9 +56,10 @@ public func sharedVtableNumbers(
                     dispatchedSignatures(of: $0, hierarchy: hierarchy)
                 }
                 // The class of the closure has the methods of its interfaces too.
-                if !site.markers.isEmpty || !declared.contains(where: { $0.name == site.samName && $0.descriptor == site.samDescriptor }) {
+                if !site.markers.isEmpty || !site.bridges.isEmpty || !declared.contains(where: { $0.name == site.samName && $0.descriptor == site.samDescriptor }) {
                     groups.append(
-                        declared.map { "\($0.name)\n\($0.descriptor)" } + ["\(site.samName)\n\(site.samDescriptor)"])
+                        declared.map { "\($0.name)\n\($0.descriptor)" }
+                            + ([site] + site.bridges).map { "\($0.samName)\n\($0.samDescriptor)" })
                 }
             }
         }
