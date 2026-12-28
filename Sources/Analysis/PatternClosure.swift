@@ -63,10 +63,13 @@ struct PatternNeeds: Equatable {
 }
 
 /// Whether `split` needs no `Pattern` for this expression. The rule of
-/// `StringMethods.onlyUnit`.
+/// `StringMethods.onlyUnit`. A constant has U+FFFD for half of a surrogate pair,
+/// which does need one.
 func isSplitUnit(_ expression: String) -> Bool {
     let units = Array(expression.utf16)
-    guard let last = units.last, units.count <= 2, !(0xD800...0xDFFF).contains(last) else { return false }
+    guard let last = units.last, units.count <= 2, !(0xD800...0xDFFF).contains(last), last != 0xFFFD else {
+        return false
+    }
     if units.count == 1 { return !".$|()[{^?*+\\".utf16.contains(last) }
     let isNamed = (0x30...0x39).contains(last) || (0x41...0x5A).contains(last) || (0x61...0x7A).contains(last)
     return units[0] == 0x5C && !isNamed

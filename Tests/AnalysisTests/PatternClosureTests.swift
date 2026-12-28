@@ -68,6 +68,6 @@ struct PatternClosureTests {
         #expect(needs("\\s", owner: "java/lang/String", name: "split")?.split == true)
         #expect(isSplitUnit("\\."))
         #expect(isSplitUnit("}"))
-        for expression in ["", ".", "|", "\\d", "ab", "\\", "\u{1F600}"] { #expect(!isSplitUnit(expression)) }
+        for expression in ["", ".", "|", "\\d", "ab", "\\", "\u{1F600}", "\u{FFFD}"] { #expect(!isSplitUnit(expression)) }
     }
 }
