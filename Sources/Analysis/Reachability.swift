@@ -1561,6 +1561,15 @@ public final class ReachabilitySession {
                     noteDeadSkipped(ref)
                     continue
                 }
+                // One method makes formats of every kind, and only one of its
+                // callers asks for a compact one.
+                if ref.className == "java/text/NumberFormat", target.name == compactFormats || ref.name == compactFormats {
+                    if ref.name != compactFormats { continue }
+                    recordSite(VirtualSite(
+                        receiverRoot: "java/text/spi/NumberFormatProvider", name: compactFormats,
+                        descriptor: "(Ljava/util/Locale;Ljava/text/NumberFormat$Style;)Ljava/text/NumberFormat;",
+                        isInterface: false))
+                }
                 rules.noteSpringDataRepositoryCall(owner: target.owner, name: target.name)
                 rules.keepSpringBeanDefinitionFactory(
                     target: target, insn: insn, code: code, classFile: classFile)
@@ -2212,6 +2221,8 @@ public func madeObject(caller: String, owner: String, name: String) -> MadeObjec
     default: return nil
     }
 }
+
+private let compactFormats = "getCompactNumberInstance"
 
 /// Classes of Spacebound that make the JDK's tables of texts in a language.
 private let languageTables: Set<String> = [

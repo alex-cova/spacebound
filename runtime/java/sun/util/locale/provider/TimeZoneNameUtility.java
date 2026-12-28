@@ -2,6 +2,7 @@ package sun.util.locale.provider;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -18,19 +19,25 @@ public final class TimeZoneNameUtility {
     /** The zones that a JDK lists. */
     private static final List<String> LISTED = new ArrayList<>();
 
+    /** The offsets of the zones that need one. */
+    private static final Map<String, String> SUMMER_OFFSETS = new HashMap<>();
+
     static {
         String zones = LocaleData.zones();
-        int listed = zones.indexOf("\n\n");
-        for (int start = 0; start < zones.length(); ) {
-            int end = zones.indexOf('\n', start);
-            int equals = zones.indexOf('=', start);
-            if (start < end) {
-                String id = zones.substring(start, equals);
-                KEYS.put(id, zones.substring(equals + 1, end));
-                if (start < listed) {
-                    LISTED.add(id);
-                }
-            }
+        int listed = zones.indexOf("  ") + 1;
+        add(zones.substring(0, listed), KEYS);
+        LISTED.addAll(KEYS.keySet());
+        add(zones.substring(listed + 1), KEYS);
+        add(LocaleData.summerOffsets(), SUMMER_OFFSETS);
+    }
+
+    /** Adds each ID and the text after its ":". */
+    private static void add(String zones, Map<String, String> map) {
+        int start = 0;
+        while (start < zones.length()) {
+            int colon = zones.indexOf(':', start);
+            int end = zones.indexOf(' ', colon);
+            map.put(zones.substring(start, colon), zones.substring(colon + 1, end));
             start = end + 1;
         }
     }
@@ -82,6 +89,6 @@ public final class TimeZoneNameUtility {
     }
 
     public static String explicitDstOffset(String id) {
-        return LocaleData.summerOffset(id);
+        return SUMMER_OFFSETS.get(id);
     }
 }

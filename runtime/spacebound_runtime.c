@@ -1825,6 +1825,7 @@ static int was_printed(printed_t *printed, void *obj) {
             exit(1);
         }
     }
+    sb_gc_stay(obj); // the list compares addresses
     printed->objects[printed->count++] = obj;
     return 0;
 }
@@ -2273,6 +2274,7 @@ int spacebound_object_hash(void *obj) {
             return spacebound_proxy_hash(obj);
         }
     }
+    sb_gc_stay(obj);
     return (int)((uintptr_t)obj & 0x7fffffffu);
 }
 
@@ -2280,6 +2282,7 @@ int spacebound_identity_hash_code(void *obj) {
     if (!obj) {
         return 0;
     }
+    sb_gc_stay(obj);
     return (int)((uintptr_t)obj & 0x7fffffffu);
 }
 
@@ -5463,19 +5466,29 @@ static arrayclass_t *find_array_class(uint32_t hash, const char *elem, size_t el
 
 // There is one class for each type of array, whichever thread asks first.
 static spacebound_class_t *array_class_for(const char *elem, int is_ref, int dims) {
+    size_t elem_length = is_ref ? strlen(elem) : 1;
+    // An element that is itself an array: "[Ljava/lang/Object;" is one more
+    // dimension of java/lang/Object.
+    if (is_ref && elem[0] == '[') {
+        size_t nested = strspn(elem, "[");
+        dims += (int)nested;
+        elem += nested;
+        elem_length -= nested;
+        is_ref = elem[0] == 'L';
+        if (is_ref) {
+            elem++;
+            elem_length -= 2;
+        }
+    }
     if (!is_ref && dims == 1) {
         return primitive_array_class(elem[0]);
     }
-    size_t elem_length = is_ref ? strlen(elem) : 1;
     uint32_t hash = name_hash(NAME_HASH_START + (uint32_t)dims * 31 + (uint32_t)is_ref, elem, elem_length);
     arrayclass_t *c = find_array_class(hash, elem, elem_length, is_ref, dims);
     if (c) {
         return &c->base;
     }
-    // An element that is itself an array already has its descriptor; another
-    // dimension simply adds a `[`, without the `L...;` of a class name.
-    int nested = is_ref && elem_length > 0 && elem[0] == '[';
-    size_t length = (size_t)dims + elem_length + ((is_ref && !nested) ? 2 : 0);
+    size_t length = (size_t)dims + elem_length + (is_ref ? 2 : 0);
     c = malloc(sizeof(arrayclass_t) + length + 1);
     if (!c) {
         fprintf(stderr, "spacebound: out of memory\n");
@@ -5483,7 +5496,7 @@ static spacebound_class_t *array_class_for(const char *elem, int is_ref, int dim
     }
     memset(c->name, '[', (size_t)dims);
     snprintf(c->name + dims, length + 1 - (size_t)dims,
-        (is_ref && !nested) ? "L%.*s;" : "%.*s", (int)elem_length, elem);
+        is_ref ? "L%.*s;" : "%.*s", (int)elem_length, elem);
     c->hash = hash;
     c->base = (spacebound_class_t){CLASS_HEADER, c->name, &spacebound_Object_class, NULL, 0};
     static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
@@ -8620,32 +8633,54 @@ void spacebound_print_string(int stream, void *s) {
     fflush(out);
 }
 
-int spacebound_type_switch(void *obj, int start, const char **types, int ntypes) {
+static int is_of_type(void *obj, const char *type) {
+    spacebound_class_t *meta = *(spacebound_class_t **)obj;
+    const char *obj_name = (meta && meta->name) ? meta->name : "";
+    char normalized[512];
+    normalize_class_target(type, normalized, sizeof(normalized));
+    if (strcmp(obj_name, normalized) == 0) {
+        return 1;
+    }
+    spacebound_class_t *target = lookup(normalized);
+    for (spacebound_class_t *s = meta; s; s = s->super) {
+        if (s == target) {
+            return 1;
+        }
+    }
+    return instance_of_name(obj, normalized);
+}
+
+// The first label from `start` that the object has. Each has a kind and two
+// values: 'c' is a class, 's' a string, 'i' a number, 'n' the name of an enum
+// constant, and 'e' its class and name.
+int spacebound_type_switch(void *obj, int start, const char *kinds, void **labels) {
     if (!obj) {
         return -1;
     }
-    spacebound_class_t *meta = *(spacebound_class_t **)obj;
-    const char *obj_name = (meta && meta->name) ? meta->name : "";
-    for (int i = start; i < ntypes; i++) {
-        if (!types[i]) {
-            continue;
+    int count = (int)strlen(kinds);
+    for (int i = start; i < count; i++) {
+        void *label = labels[2 * i];
+        int found;
+        switch (kinds[i]) {
+        case 's': found = spacebound_string_equals(label, obj); break;
+        case 'i': {
+            const char *name = (*(spacebound_class_t **)obj)->name;
+            found = (strcmp(name, "java/lang/Integer") == 0 || strcmp(name, "java/lang/Character") == 0
+                     || strcmp(name, "java/lang/Short") == 0 || strcmp(name, "java/lang/Byte") == 0)
+                && (int32_t)((int64_t *)obj)[1] == (int32_t)(intptr_t)label;
+            break;
         }
-        char normalized[512];
-        normalize_class_target(types[i], normalized, sizeof(normalized));
-        if (strcmp(obj_name, normalized) == 0) {
-            return i;
+        case 'n': found = spacebound_string_equals(label, spacebound_enum_name(obj)); break;
+        case 'e':
+            found = is_of_type(obj, label) && spacebound_string_equals(labels[2 * i + 1], spacebound_enum_name(obj));
+            break;
+        default: found = is_of_type(obj, label);
         }
-        spacebound_class_t *target = lookup(normalized);
-        for (spacebound_class_t *s = meta; s; s = s->super) {
-            if (s == target) {
-                return i;
-            }
-        }
-        if (instance_of_name(obj, normalized)) {
+        if (found) {
             return i;
         }
     }
-    return ntypes;
+    return count;
 }
 
 static void *fill_number_box(void *o, spacebound_class_t *meta, int64_t bits) {
@@ -8904,16 +8939,24 @@ static void *locale_default;
 static struct {
     spacebound_class_t *cls;
     long long base;
-    long long parts[3];
+    // The language, country, variant and script.
+    long long parts[4];
+    // Where a locale has its extensions and these their text, or 0.
+    long long extensions;
+    long long extension_text;
 } jdk_locale;
 
 void spacebound_adopt_locale(
-    spacebound_class_t *cls, long long base, long long language, long long country, long long variant) {
+    spacebound_class_t *cls, long long base, long long language, long long country, long long variant,
+    long long script, long long extensions, long long extension_text) {
     jdk_locale.cls = cls;
     jdk_locale.base = base;
     jdk_locale.parts[0] = language;
     jdk_locale.parts[1] = country;
     jdk_locale.parts[2] = variant;
+    jdk_locale.parts[3] = script;
+    jdk_locale.extensions = extensions;
+    jdk_locale.extension_text = extension_text;
 }
 
 // 0 is the language, 1 the country and 2 the variant.
@@ -8923,6 +8966,20 @@ static void *locale_part(void *locale, int part) {
         return *(void **)(base + jdk_locale.parts[part]);
     }
     return ((void **)((uint8_t *)locale + 8))[part];
+}
+
+// NULL for a locale of the runtime, which has none.
+static void *locale_script(void *locale) {
+    return *(spacebound_class_t **)locale == jdk_locale.cls ? locale_part(locale, 3) : NULL;
+}
+
+// Such as "u-nu-latn", or NULL.
+static void *locale_extensions(void *locale) {
+    if (!jdk_locale.extensions || !jdk_locale.extension_text || *(spacebound_class_t **)locale != jdk_locale.cls) {
+        return NULL;
+    }
+    char *extensions = *(char **)((char *)locale + jdk_locale.extensions);
+    return extensions ? *(void **)(extensions + jdk_locale.extension_text) : NULL;
 }
 
 static int locale_index(const char *field) {
@@ -9175,77 +9232,6 @@ int spacebound_locale_equals(void *locale, void *other) {
         && spacebound_string_equals(a[2], b[2]);
 }
 
-#define LOCALE_NUMBERS (sizeof(sb_locale_numbers) / sizeof(sb_locale_numbers[0]))
-
-// The names of the locales that numbers can be formatted for, with a space
-// after each.
-void *spacebound_available_locales(void) {
-    void *sb = spacebound_sb_new();
-    for (size_t i = 0; i < LOCALE_NUMBERS; i++) {
-        const locale_numbers_t *row = &sb_locale_numbers[i];
-        int length = (int)strlen(row->lang);
-        if (i == 0 || strcmp(row->lang, row[-1].lang) != 0) {
-            sb_put(sb, row->lang, length);
-            sb_put(sb, " ", 1);
-        }
-        for (const char *c = row->countries; *c;) {
-            int country = (int)strcspn(c, " ");
-            sb_put(sb, row->lang, length);
-            sb_put(sb, "_", 1);
-            sb_put(sb, c, country);
-            sb_put(sb, " ", 1);
-            c += country + (c[country] == ' ');
-        }
-    }
-    return spacebound_sb_tostring(sb);
-}
-
-// A language that has no rows ends the program. A country that has none gets
-// the first row of its language.
-static const locale_numbers_t *locale_numbers(void *locale) {
-    if (!locale) {
-        return &sb_locale_numbers[0];
-    }
-    string_t *lang = locale_part(locale, 0);
-    string_t *country = locale_part(locale, 1);
-    const locale_numbers_t *first = NULL;
-    for (size_t i = 0; i < LOCALE_NUMBERS; i++) {
-        const locale_numbers_t *row = &sb_locale_numbers[i];
-        if (strcmp(row->lang, lang->data) != 0) {
-            continue;
-        }
-        if (!first) {
-            first = row;
-        }
-        for (const char *c = row->countries; country->len && *c;) {
-            size_t length = strcspn(c, " ");
-            if (length == (size_t)country->len && memcmp(c, country->data, length) == 0) {
-                return row;
-            }
-            c += length + (c[length] == ' ');
-        }
-    }
-    if (first) {
-        return first;
-    }
-    fprintf(stderr, "spacebound: number format of locale %.*s_%.*s is not supported\n",
-        (int)lang->len, (const char *)lang->data, (int)country->len, (const char *)country->data);
-    abort();
-}
-
-int spacebound_locale_zero_digit(void *locale) {
-    locale_numbers(locale);
-    return '0';
-}
-
-int spacebound_locale_decimal_separator(void *locale) {
-    return locale_numbers(locale)->decimal;
-}
-
-int spacebound_locale_grouping_separator(void *locale) {
-    return locale_numbers(locale)->grouping;
-}
-
 // The classes of java.text that format numbers get the locale itself as its
 // resources. There is no adapter to ask.
 void *spacebound_no_jre_adapter(void) {
@@ -9262,87 +9248,7 @@ void *spacebound_locale_resources(void *adapter, void *locale) {
     return locale;
 }
 
-static void *new_text_array(const char *const *texts, int count) {
-    void *array = spacebound_new_objarray(&spacebound_String_class, count);
-    void **elements = (void **)((uint8_t *)array + sizeof(array_header_t));
-    for (int i = 0; i < count; i++) {
-        elements[i] = spacebound_new_string(texts[i], (int)strlen(texts[i]));
-    }
-    return array;
-}
-
-static void write_symbol(char text[4], int symbol) {
-    int length = 0;
-    if (symbol >= 0x800) {
-        text[length++] = (char)(0xE0 | symbol >> 12);
-        text[length++] = (char)(0x80 | (symbol >> 6 & 0x3F));
-        text[length++] = (char)(0x80 | (symbol & 0x3F));
-    } else if (symbol >= 0x80) {
-        text[length++] = (char)(0xC0 | symbol >> 6);
-        text[length++] = (char)(0x80 | (symbol & 0x3F));
-    } else if (symbol) {
-        text[length++] = (char)symbol;
-    }
-    text[length] = 0;
-}
-
-// The symbols in the order of LocaleResources.getDecimalFormatSymbolsData,
-// and room for the currency.
-void *spacebound_number_symbols(void *locale) {
-    const locale_numbers_t *numbers = locale_numbers(locale);
-    char decimal[4], grouping[4], money_decimal[4], money_grouping[4];
-    write_symbol(decimal, numbers->decimal);
-    write_symbol(grouping, numbers->grouping);
-    write_symbol(money_decimal, numbers->money_decimal);
-    write_symbol(money_grouping, numbers->money_grouping);
-    const char *texts[] = {decimal, grouping, ";", "%", "0", "#", "-", numbers->exponent,
-                           "\u2030", "\u221E", numbers->nan, money_decimal, money_grouping};
-    void *array = spacebound_new_objarray(&spacebound_Object_class, 3);
-    ((void **)((uint8_t *)array + sizeof(array_header_t)))[0] = new_text_array(texts, 13);
-    return array;
-}
-
-void *spacebound_number_patterns(void *locale) {
-    const locale_numbers_t *numbers = locale_numbers(locale);
-    const char *texts[] = {numbers->number, numbers->currency, numbers->percent, numbers->accounting};
-    return new_text_array(texts, 4);
-}
-
-// The symbol of a code in one row, or NULL.
-static const char *currency_symbol(const char *lang, const char *country, const char *code, size_t *length) {
-    for (size_t i = 0; i < sizeof(sb_currency_symbols) / sizeof(sb_currency_symbols[0]); i++) {
-        if (strcmp(sb_currency_symbols[i].lang, lang) != 0 || strcmp(sb_currency_symbols[i].country, country) != 0) {
-            continue;
-        }
-        for (const char *symbol = sb_currency_symbols[i].symbols; *symbol; symbol += *length + 1) {
-            *length = strcspn(symbol, "|");
-            if (memcmp(symbol, code, 3) == 0) {
-                *length -= 3;
-                return symbol + 3;
-            }
-        }
-        return NULL;
-    }
-    return NULL;
-}
-
-// A country that has nothing of its own has the symbols of its language.
-void *spacebound_currency_symbol(void *code, void *locale) {
-    if (!code || !locale) {
-        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
-        return NULL;
-    }
-    locale_numbers(locale);
-    const char *lang = (const char *)((string_t *)locale_part(locale, 0))->data;
-    const char *country = (const char *)((string_t *)locale_part(locale, 1))->data;
-    size_t length;
-    const char *currency = (const char *)((string_t *)code)->data;
-    const char *symbol = currency_symbol(lang, country, currency, &length);
-    if (!symbol && *country) {
-        symbol = currency_symbol(lang, "", currency, &length);
-    }
-    return symbol ? spacebound_new_string(symbol, (int)length) : code;
-}
+#include "sb_languages.h"
 
 int spacebound_locale_static_char(const char *field_name) {
     if (!field_name) {
@@ -21211,11 +21117,36 @@ static int string_compare_ci_units(const uint16_t *a, int aoff, int alen,
     return alen - blen;
 }
 
+static int units_are_latin1(const uint16_t *units, int n) {
+    for (int i = 0; i < n; i++) {
+        if (units[i] > 0xFF) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+// The JDK keeps a text of Latin-1 characters in bytes, and compares one with
+// another text unit by unit. Two others it compares by their code points.
+static int string_compare_ci_ranges(const uint16_t *a, int an, int aoff, int alen,
+                                    const uint16_t *b, int bn, int boff, int blen) {
+    if (!units_are_latin1(a, an) && !units_are_latin1(b, bn)) {
+        return string_compare_ci_units(a, aoff, alen, b, boff, blen);
+    }
+    for (int i = 0; i < alen && i < blen; i++) {
+        int diff = a[aoff + i] == b[boff + i] ? 0 : compare_code_point_ci(a[aoff + i], b[boff + i]);
+        if (diff) {
+            return diff;
+        }
+    }
+    return alen - blen;
+}
+
 static int string_compare_ci(string_t *s, string_t *o) {
     int sn = 0, on = 0;
     uint16_t *su = utf16_units(s->data, s->len, &sn);
     uint16_t *ou = utf16_units(o->data, o->len, &on);
-    int diff = string_compare_ci_units(su, 0, sn, ou, 0, on);
+    int diff = string_compare_ci_ranges(su, sn, 0, sn, ou, on, 0, on);
     free(su);
     free(ou);
     return diff;
@@ -21696,7 +21627,9 @@ long long spacebound_math_round_d(unsigned long long bits) {
     if (a <= -9223372036854775808.0) {
         return (-9223372036854775807LL - 1);
     }
-    return (long long)floor(a + 0.5);
+    // a + 0.5 is not exact for the number below 0.5, nor for large odd ones.
+    double below = floor(a);
+    return (long long)below + (a - below >= 0.5);
 }
 
 long long spacebound_math_pow(unsigned long long ab, unsigned long long bb) {
@@ -22337,6 +22270,28 @@ static int rx_escaped_point(rx_parse *ps, int e, int *point) {
     }
 }
 
+static int rx_at_escape(const rx_parse *ps, int letter) {
+    return ps->i + 1 < ps->n && ps->p[ps->i] == '\\' && ps->p[ps->i + 1] == letter;
+}
+
+// Adds what is between \Q and \E to a class. The last character can start a
+// range, so it is the result if a '-' follows, or else -1.
+static int rx_parse_quoted_items(rx_parse *ps, rx_node *cls) {
+    ps->i += 2;
+    while (ps->i < ps->n && !rx_at_escape(ps, 'E')) {
+        int point = rx_take_point(ps);
+        if (rx_at_escape(ps, 'E') && ps->i + 2 < ps->n && ps->p[ps->i + 2] == '-') {
+            ps->i += 2;
+            return point;
+        }
+        rx_add_range(cls, point, point);
+    }
+    if (ps->i < ps->n) {
+        ps->i += 2;
+    }
+    return -1;
+}
+
 // Everything up to the closing bracket, which stays. Classes in the class are
 // the list `y`, and what follows && is `x`.
 static rx_node *rx_parse_class_items(rx_parse *ps) {
@@ -22348,11 +22303,16 @@ static rx_node *rx_parse_class_items(rx_parse *ps) {
         if (!(ps->i < ps->n && (rx_peek(ps) != ']' || first))) {
             break;
         }
-        int a = rx_take_point(ps);
+        int is_quoted = rx_at_escape(ps, 'Q');
+        int a = is_quoted ? rx_parse_quoted_items(ps, cls) : rx_take_point(ps);
+        if (is_quoted && a < 0) {
+            first = 0;
+            continue;
+        }
         if (a < 0) {
             break;
         }
-        if (a == '&' && rx_peek(ps) == '&') {
+        if (!is_quoted && a == '&' && rx_peek(ps) == '&') {
             rx_take(ps);
             if (rx_peek(ps) == ']') {
                 break;
@@ -22364,7 +22324,7 @@ static rx_node *rx_parse_class_items(rx_parse *ps) {
             break;
         }
         first = 0;
-        if (a == '[') {
+        if (!is_quoted && a == '[') {
             rx_node *nested = rx_parse_class(ps);
             nested->next = cls->y;
             cls->y = nested;
@@ -22373,7 +22333,7 @@ static rx_node *rx_parse_class_items(rx_parse *ps) {
             }
             continue;
         }
-        if (a == '\\') {
+        if (!is_quoted && a == '\\') {
             if (ps->i >= ps->n) {
                 rx_fail(ps, "Unclosed character class", ps->n - 1);
                 return cls;
@@ -24506,8 +24466,9 @@ int spacebound_string_region_matches(void *sv, int toffset, void *other, int oof
     }
     string_t *s = sv;
     string_t *o = other;
-    if (toffset < 0 || ooffset < 0 || len < 0 || toffset > string_unit_len(s) - len
-        || ooffset > string_unit_len(o) - len) {
+    // A negative length matches, as on the JVM.
+    if (toffset < 0 || ooffset < 0 || toffset > (long long)string_unit_len(s) - len
+        || ooffset > (long long)string_unit_len(o) - len) {
         return 0;
     }
     for (int i = 0; i < len; i++) {
@@ -24676,12 +24637,13 @@ long long spacebound_math_unary(unsigned long long bits, int op) {
     case 1: r = sin(a); break;
     case 2: r = cos(a); break;
     case 3: r = tan(a); break;
-    case 4: r = log10(a); break;
+    // That of glibc can be off by more than the one unit in the last place that Java allows.
+    case 4: r = (double)log10l(a); break;
     case 5: r = exp(a); break;
     case 6: r = cbrt(a); break;
     case 7: r = a > 0 ? 1.0 : (a < 0 ? -1.0 : a); break;
-    case 8: r = a * 3.14159265358979323846 / 180.0; break;
-    case 9: r = a * 180.0 / 3.14159265358979323846; break;
+    case 8: r = a * 0.017453292519943295; break;
+    case 9: r = a * 57.29577951308232; break;
     case 10: r = asin(a); break;
     case 11: r = acos(a); break;
     case 12: r = atan(a); break;
@@ -24712,7 +24674,8 @@ int spacebound_math_round_f(unsigned bits) {
     if (a <= -2147483648.0f) {
         return -2147483647 - 1;
     }
-    return (int)floorf(a + 0.5f);
+    float below = floorf(a);
+    return (int)below + (a - below >= 0.5f);
 }
 
 static void append_bytes(char **buf, int *len, int *cap, const char *text, int n) {
@@ -26802,6 +26765,9 @@ int spacebound_character_digit(int ch, int radix) {
     if (ch >= '0' && ch <= '9') v = ch - '0';
     else if (ch >= 'a' && ch <= 'z') v = ch - 'a' + 10;
     else if (ch >= 'A' && ch <= 'Z') v = ch - 'A' + 10;
+    // The wide letters of East Asian text.
+    else if (ch >= 0xFF21 && ch <= 0xFF3A) v = ch - 0xFF21 + 10;
+    else if (ch >= 0xFF41 && ch <= 0xFF5A) v = ch - 0xFF41 + 10;
     else {
         for (int i = 0; i < sb_digit_ranges_n; i++) {
             if (ch >= sb_digit_ranges[i][0] && ch <= sb_digit_ranges[i][1]) {
@@ -26894,14 +26860,15 @@ int spacebound_string_region_matches_fold(void *sv, int ignore, int toffset, voi
     }
     string_t *s = sv;
     string_t *o = other;
-    if (toffset < 0 || ooffset < 0 || len < 0 || toffset > string_unit_len(s) - len
-        || ooffset > string_unit_len(o) - len) {
+    // A negative length matches, as on the JVM.
+    if (toffset < 0 || ooffset < 0 || toffset > (long long)string_unit_len(s) - len
+        || ooffset > (long long)string_unit_len(o) - len) {
         return 0;
     }
     int sn = 0, on = 0;
     uint16_t *su = utf16_units(s->data, s->len, &sn);
     uint16_t *ou = utf16_units(o->data, o->len, &on);
-    int same = string_compare_ci_units(su, toffset, len, ou, ooffset, len) == 0;
+    int same = len <= 0 || string_compare_ci_ranges(su, sn, toffset, len, ou, on, ooffset, len) == 0;
     free(su);
     free(ou);
     return same;
@@ -28759,7 +28726,7 @@ void *spacebound_string_get_bytes_charset(void *sv, void *charset) {
     unsigned char *buf = NULL;
     int len = 0;
     int cap = 0;
-    if (kind == 4) {
+    if (kind == 4 && n) {
         bytes_add(&buf, &len, &cap, 0xfe);
         bytes_add(&buf, &len, &cap, 0xff);
     }
@@ -28788,6 +28755,9 @@ void *spacebound_string_get_bytes_charset(void *sv, void *charset) {
         } else if (kind == 3) {
             bytes_add(&buf, &len, &cap, (!pair && cp <= 0x7f) ? (int)cp : '?');
         } else {
+            if (!pair && cp >= 0xd800 && cp <= 0xdfff) {
+                cp = 0xfffd;
+            }
             uint16_t hi = pair ? (uint16_t)(0xd800 + ((cp - 0x10000) >> 10)) : (uint16_t)cp;
             uint16_t lo = pair ? (uint16_t)(0xdc00 + ((cp - 0x10000) & 0x3ff)) : 0;
             int units_out = pair ? 2 : 1;
@@ -32841,6 +32811,16 @@ static void **weak_field(void *obj, int which) {
 #define WEAK_REFERENT 0
 #define WEAK_QUEUE 1
 
+// Words of a reference array or of a struct of the runtime. Only those of an
+// array are references for sure. Unused cell space is zero.
+static void sb_gc_scan_words(const spacebound_class_t *cls, const char *from, const char *to) {
+    if (cls && cls->name && cls->name[0] == '[') {
+        sb_gc_visit_range(from, to);
+    } else {
+        sb_gc_mark_range(from, to);
+    }
+}
+
 static void sb_gc_scan_object(void *obj, size_t cell) {
     spacebound_class_t *cls = *(spacebound_class_t **)obj;
     const char *end = (char *)obj + cell;
@@ -32850,18 +32830,21 @@ static void sb_gc_scan_object(void *obj, size_t cell) {
         int32_t count = refs[0];
         if (count < 0) {
             count = -count;
-            reference_list_push(&met_references, obj);
+            if (sb_gc_updating) {
+                count += 2; // the referent, too, can have moved
+            } else {
+                reference_list_push(&met_references, obj);
+            }
         }
         for (int32_t i = 1; i <= count; i++) {
-            const char *slot = (char *)obj + refs[i];
+            char *slot = (char *)obj + refs[i];
             if (slot + sizeof(void *) <= end) {
-                sb_gc_mark(*(const uintptr_t *)slot);
+                sb_gc_visit(slot);
             }
         }
         return;
     }
-    // Reference arrays and runtime structs. Unused cell space is zero.
-    sb_gc_mark_range((char *)obj + sizeof(void *), end);
+    sb_gc_scan_words(cls, (char *)obj + sizeof(void *), end);
 }
 
 static void sb_gc_scan_part(void *obj, size_t cell, const char *from, const char *to) {
@@ -32873,7 +32856,7 @@ static void sb_gc_scan_part(void *obj, size_t cell, const char *from, const char
     // An array can be much larger than the part that changed.
     const char *first = (char *)obj + sizeof(void *);
     const char *end = (char *)obj + cell;
-    sb_gc_mark_range(from > first ? from : first, to < end ? to : end);
+    sb_gc_scan_words(cls, from > first ? from : first, to < end ? to : end);
 }
 
 static const char *sb_gc_name(void *obj) {
@@ -32888,7 +32871,7 @@ static const char *sb_gc_name(void *obj) {
 static void sb_gc_mark_roots(void) {
     for (static_roots_t *e = static_roots; e; e = e->next) {
         for (int i = 0; i < e->count; i++) {
-            sb_gc_mark((uintptr_t)*e->fields[i]);
+            sb_gc_visit(e->fields[i]);
         }
     }
     for (immortal_t *n = atomic_load(&immortals); n; n = n->next) {
@@ -32929,6 +32912,44 @@ static void sb_gc_mark_roots(void) {
     }
 }
 
+static void visit_exception_record(exception_record_t *n) {
+    sb_gc_visit(&n->message);
+    sb_gc_visit(&n->cause);
+    for (size_t i = 0; i < n->suppressed_count; i++) {
+        sb_gc_visit(&n->suppressed[i]);
+    }
+}
+
+// The tables of exceptions and monitors find an object by its address.
+static void sb_gc_pin_keys(void) {
+    for (size_t i = 0; i < exception_buckets; i++) {
+        for (exception_record_t *n = exception_records[i]; n; n = n->next) {
+            sb_gc_pin(n->obj);
+        }
+    }
+    for (size_t i = 0; i < monitor_buckets; i++) {
+        for (monitor_node_t *n = monitor_table[i]; n; n = n->next) {
+            sb_gc_pin(n->obj);
+        }
+    }
+}
+
+static void sb_gc_visit_weak(void) {
+    for (size_t i = 0; i < exception_buckets; i++) {
+        for (exception_record_t *n = exception_records[i]; n; n = n->next) {
+            visit_exception_record(n);
+        }
+    }
+    for (size_t i = 0; i < cleared_references.count; i++) {
+        sb_gc_visit(&cleared_references.items[i]);
+    }
+    for (size_t i = 0; i < interned.size; i++) {
+        for (intern_t *e = interned.buckets[i]; e; e = e->next) {
+            sb_gc_visit(&e->s);
+        }
+    }
+}
+
 static int sb_gc_mark_weak(void) {
     int any = 0;
     // A queue that is still in use will hand out its cleared references.
@@ -32946,11 +32967,7 @@ static int sb_gc_mark_weak(void) {
             }
             n->marked = 1;
             any = 1;
-            sb_gc_mark((uintptr_t)n->message);
-            sb_gc_mark((uintptr_t)n->cause);
-            for (size_t k = 0; k < n->suppressed_count; k++) {
-                sb_gc_mark((uintptr_t)n->suppressed[k]);
-            }
+            visit_exception_record(n);
         }
     }
     return any;
