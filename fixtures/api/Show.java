@@ -20,31 +20,36 @@ import java.util.stream.BaseStream;
 public final class Show {
     /**
      * On the JVM, the numbers of calls that take long or use up its memory go to standard error. For one that does
-     * not come back, that is the number of the call before it.
+     * not come back, that is the number of the call before it. Any program ends at such a call and says so, though
+     * it waits longer.
      */
     private static final boolean FINDS_UNFIT = System.getProperty("unfit") != null;
+
+    private static final long PATIENCE = FINDS_UNFIT ? 3_000_000_000L : 60_000_000_000L;
 
     private static volatile long last = System.nanoTime();
     private static volatile int id = -1;
 
     static {
-        if (FINDS_UNFIT) {
-            Thread watch = new Thread(() -> {
-                while (true) {
-                    if (System.nanoTime() - last > 3_000_000_000L) {
-                        System.err.println(">" + id);
-                        Runtime.getRuntime().halt(3);
+        Thread caller = Thread.currentThread();
+        Thread watch = new Thread(() -> {
+            while (true) {
+                if (System.nanoTime() - last > PATIENCE) {
+                    System.err.println(">" + id);
+                    for (StackTraceElement element : caller.getStackTrace()) {
+                        System.err.println("\tat " + element);
                     }
-                    try {
-                        Thread.sleep(200);
-                    } catch (InterruptedException e) {
-                        return;
-                    }
+                    Runtime.getRuntime().halt(3);
                 }
-            });
-            watch.setDaemon(true);
-            watch.start();
-        }
+                try {
+                    Thread.sleep(200);
+                } catch (InterruptedException e) {
+                    return;
+                }
+            }
+        });
+        watch.setDaemon(true);
+        watch.start();
     }
 
     private Show() {}
@@ -63,11 +68,11 @@ public final class Show {
             if (isUnfit || System.nanoTime() - last > 300_000_000L) {
                 System.err.println(number);
             }
-            last = System.nanoTime();
-            id = number;
-            return;
+        } else {
+            System.out.println(number + " " + text);
         }
-        System.out.println(number + " " + text);
+        last = System.nanoTime();
+        id = number;
     }
 
     static void value(int number, Object value) {
