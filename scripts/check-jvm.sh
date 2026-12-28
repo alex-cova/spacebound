@@ -57,6 +57,15 @@ for seed in $RANDOM_SEEDS; do
   check "Random$seed" "$OUT/random$seed"
 done
 
+check one.two_Leaf "$OUT/src"
+
+mkdir -p "$OUT/edges"
+generate EdgeCode "$OUT/edges"
+check Edges "$OUT/edges"
+
+# Positions in long texts, which take the square of the length if counted from the start.
+check LongTexts "$OUT/src"
+
 # The messages of null pointers, with and without the names of local variables.
 check NullCauses "$OUT/src"
 mkdir -p "$OUT/named"

@@ -45,6 +45,7 @@ check() { # name main-class [classes]
 
 check fields ReflFields
 check lookups ReflLookups
+check many-parameters ReflManyParameters
 check invoke ReflInvoke
 check inherited ReflInherited
 rm -rf "$NATIVE_OUT/parameters"
