@@ -43,7 +43,7 @@ compare() { # name program
 }
 
 # Builds a program once, then runs it as usual and while collecting garbage
-# constantly. The names ending in -reflection run only as usual.
+# constantly. The names ending in -reflection or -once run only as usual.
 check() { # name main-class classes[:classes...] [build flags...]
   local name=$1 main=$2 classes=$3 want=0; shift 3
   local base="$NATIVE_OUT/$name"
@@ -58,7 +58,7 @@ check() { # name main-class classes[:classes...] [build flags...]
   fi
   compare "$name" "$name"
   case "$name" in
-    *-reflection) ;;
+    *-reflection | *-once) ;;
     *) SPACEBOUND_GC_STRESS=50 compare "$name-gc-stress" "$name" ;;
   esac
 }
@@ -92,6 +92,9 @@ CHECKS+=("NamedCalls NamedCalls $FIX/build/java21 --reflection=app")
 # A jar gives a class only when something needs it.
 jar --create --file "$FIX/build/never-made.jar" -C "$FIX/build/java21" .
 CHECKS+=("NeverMade-jar NeverMade $FIX/build/never-made.jar")
+CHECKS+=("QuotedClasses QuotedClasses $FIX/build/java21")
+# Its 1,080 locales make too many objects for the other run.
+CHECKS+=("AllLanguages-once AllLanguages $FIX/build/java21")
 # A library with metadata for one of the methods of a class that the program makes by name.
 mkdir -p "$FIX/build/named-library"
 javac --release 17 -d "$FIX/build/named-library/lib" "$FIX"/named-library/lib/stock/*.java

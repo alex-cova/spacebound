@@ -8850,16 +8850,24 @@ static void *locale_default;
 static struct {
     spacebound_class_t *cls;
     long long base;
-    long long parts[3];
+    // The language, country, variant and script.
+    long long parts[4];
+    // Where a locale has its extensions and these their text, or 0.
+    long long extensions;
+    long long extension_text;
 } jdk_locale;
 
 void spacebound_adopt_locale(
-    spacebound_class_t *cls, long long base, long long language, long long country, long long variant) {
+    spacebound_class_t *cls, long long base, long long language, long long country, long long variant,
+    long long script, long long extensions, long long extension_text) {
     jdk_locale.cls = cls;
     jdk_locale.base = base;
     jdk_locale.parts[0] = language;
     jdk_locale.parts[1] = country;
     jdk_locale.parts[2] = variant;
+    jdk_locale.parts[3] = script;
+    jdk_locale.extensions = extensions;
+    jdk_locale.extension_text = extension_text;
 }
 
 // 0 is the language, 1 the country and 2 the variant.
@@ -8869,6 +8877,20 @@ static void *locale_part(void *locale, int part) {
         return *(void **)(base + jdk_locale.parts[part]);
     }
     return ((void **)((uint8_t *)locale + 8))[part];
+}
+
+// NULL for a locale of the runtime, which has none.
+static void *locale_script(void *locale) {
+    return *(spacebound_class_t **)locale == jdk_locale.cls ? locale_part(locale, 3) : NULL;
+}
+
+// Such as "u-nu-latn", or NULL.
+static void *locale_extensions(void *locale) {
+    if (!jdk_locale.extensions || !jdk_locale.extension_text || *(spacebound_class_t **)locale != jdk_locale.cls) {
+        return NULL;
+    }
+    char *extensions = *(char **)((char *)locale + jdk_locale.extensions);
+    return extensions ? *(void **)(extensions + jdk_locale.extension_text) : NULL;
 }
 
 static int locale_index(const char *field) {
@@ -9121,77 +9143,6 @@ int spacebound_locale_equals(void *locale, void *other) {
         && spacebound_string_equals(a[2], b[2]);
 }
 
-#define LOCALE_NUMBERS (sizeof(sb_locale_numbers) / sizeof(sb_locale_numbers[0]))
-
-// The names of the locales that numbers can be formatted for, with a space
-// after each.
-void *spacebound_available_locales(void) {
-    void *sb = spacebound_sb_new();
-    for (size_t i = 0; i < LOCALE_NUMBERS; i++) {
-        const locale_numbers_t *row = &sb_locale_numbers[i];
-        int length = (int)strlen(row->lang);
-        if (i == 0 || strcmp(row->lang, row[-1].lang) != 0) {
-            sb_put(sb, row->lang, length);
-            sb_put(sb, " ", 1);
-        }
-        for (const char *c = row->countries; *c;) {
-            int country = (int)strcspn(c, " ");
-            sb_put(sb, row->lang, length);
-            sb_put(sb, "_", 1);
-            sb_put(sb, c, country);
-            sb_put(sb, " ", 1);
-            c += country + (c[country] == ' ');
-        }
-    }
-    return spacebound_sb_tostring(sb);
-}
-
-// A language that has no rows ends the program. A country that has none gets
-// the first row of its language.
-static const locale_numbers_t *locale_numbers(void *locale) {
-    if (!locale) {
-        return &sb_locale_numbers[0];
-    }
-    string_t *lang = locale_part(locale, 0);
-    string_t *country = locale_part(locale, 1);
-    const locale_numbers_t *first = NULL;
-    for (size_t i = 0; i < LOCALE_NUMBERS; i++) {
-        const locale_numbers_t *row = &sb_locale_numbers[i];
-        if (strcmp(row->lang, lang->data) != 0) {
-            continue;
-        }
-        if (!first) {
-            first = row;
-        }
-        for (const char *c = row->countries; country->len && *c;) {
-            size_t length = strcspn(c, " ");
-            if (length == (size_t)country->len && memcmp(c, country->data, length) == 0) {
-                return row;
-            }
-            c += length + (c[length] == ' ');
-        }
-    }
-    if (first) {
-        return first;
-    }
-    fprintf(stderr, "spacebound: number format of locale %.*s_%.*s is not supported\n",
-        (int)lang->len, (const char *)lang->data, (int)country->len, (const char *)country->data);
-    abort();
-}
-
-int spacebound_locale_zero_digit(void *locale) {
-    locale_numbers(locale);
-    return '0';
-}
-
-int spacebound_locale_decimal_separator(void *locale) {
-    return locale_numbers(locale)->decimal;
-}
-
-int spacebound_locale_grouping_separator(void *locale) {
-    return locale_numbers(locale)->grouping;
-}
-
 // The classes of java.text that format numbers get the locale itself as its
 // resources. There is no adapter to ask.
 void *spacebound_no_jre_adapter(void) {
@@ -9208,87 +9159,7 @@ void *spacebound_locale_resources(void *adapter, void *locale) {
     return locale;
 }
 
-static void *new_text_array(const char *const *texts, int count) {
-    void *array = spacebound_new_objarray(&spacebound_String_class, count);
-    void **elements = (void **)((uint8_t *)array + sizeof(array_header_t));
-    for (int i = 0; i < count; i++) {
-        elements[i] = spacebound_new_string(texts[i], (int)strlen(texts[i]));
-    }
-    return array;
-}
-
-static void write_symbol(char text[4], int symbol) {
-    int length = 0;
-    if (symbol >= 0x800) {
-        text[length++] = (char)(0xE0 | symbol >> 12);
-        text[length++] = (char)(0x80 | (symbol >> 6 & 0x3F));
-        text[length++] = (char)(0x80 | (symbol & 0x3F));
-    } else if (symbol >= 0x80) {
-        text[length++] = (char)(0xC0 | symbol >> 6);
-        text[length++] = (char)(0x80 | (symbol & 0x3F));
-    } else if (symbol) {
-        text[length++] = (char)symbol;
-    }
-    text[length] = 0;
-}
-
-// The symbols in the order of LocaleResources.getDecimalFormatSymbolsData,
-// and room for the currency.
-void *spacebound_number_symbols(void *locale) {
-    const locale_numbers_t *numbers = locale_numbers(locale);
-    char decimal[4], grouping[4], money_decimal[4], money_grouping[4];
-    write_symbol(decimal, numbers->decimal);
-    write_symbol(grouping, numbers->grouping);
-    write_symbol(money_decimal, numbers->money_decimal);
-    write_symbol(money_grouping, numbers->money_grouping);
-    const char *texts[] = {decimal, grouping, ";", "%", "0", "#", "-", numbers->exponent,
-                           "\u2030", "\u221E", numbers->nan, money_decimal, money_grouping};
-    void *array = spacebound_new_objarray(&spacebound_Object_class, 3);
-    ((void **)((uint8_t *)array + sizeof(array_header_t)))[0] = new_text_array(texts, 13);
-    return array;
-}
-
-void *spacebound_number_patterns(void *locale) {
-    const locale_numbers_t *numbers = locale_numbers(locale);
-    const char *texts[] = {numbers->number, numbers->currency, numbers->percent, numbers->accounting};
-    return new_text_array(texts, 4);
-}
-
-// The symbol of a code in one row, or NULL.
-static const char *currency_symbol(const char *lang, const char *country, const char *code, size_t *length) {
-    for (size_t i = 0; i < sizeof(sb_currency_symbols) / sizeof(sb_currency_symbols[0]); i++) {
-        if (strcmp(sb_currency_symbols[i].lang, lang) != 0 || strcmp(sb_currency_symbols[i].country, country) != 0) {
-            continue;
-        }
-        for (const char *symbol = sb_currency_symbols[i].symbols; *symbol; symbol += *length + 1) {
-            *length = strcspn(symbol, "|");
-            if (memcmp(symbol, code, 3) == 0) {
-                *length -= 3;
-                return symbol + 3;
-            }
-        }
-        return NULL;
-    }
-    return NULL;
-}
-
-// A country that has nothing of its own has the symbols of its language.
-void *spacebound_currency_symbol(void *code, void *locale) {
-    if (!code || !locale) {
-        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
-        return NULL;
-    }
-    locale_numbers(locale);
-    const char *lang = (const char *)((string_t *)locale_part(locale, 0))->data;
-    const char *country = (const char *)((string_t *)locale_part(locale, 1))->data;
-    size_t length;
-    const char *currency = (const char *)((string_t *)code)->data;
-    const char *symbol = currency_symbol(lang, country, currency, &length);
-    if (!symbol && *country) {
-        symbol = currency_symbol(lang, "", currency, &length);
-    }
-    return symbol ? spacebound_new_string(symbol, (int)length) : code;
-}
+#include "sb_languages.h"
 
 int spacebound_locale_static_char(const char *field_name) {
     if (!field_name) {
@@ -22243,6 +22114,28 @@ static int rx_escaped_point(rx_parse *ps, int e, int *point) {
     }
 }
 
+static int rx_at_escape(const rx_parse *ps, int letter) {
+    return ps->i + 1 < ps->n && ps->p[ps->i] == '\\' && ps->p[ps->i + 1] == letter;
+}
+
+// Adds what is between \Q and \E to a class. The last character can start a
+// range, so it is the result if a '-' follows, or else -1.
+static int rx_parse_quoted_items(rx_parse *ps, rx_node *cls) {
+    ps->i += 2;
+    while (ps->i < ps->n && !rx_at_escape(ps, 'E')) {
+        int point = rx_take_point(ps);
+        if (rx_at_escape(ps, 'E') && ps->i + 2 < ps->n && ps->p[ps->i + 2] == '-') {
+            ps->i += 2;
+            return point;
+        }
+        rx_add_range(cls, point, point);
+    }
+    if (ps->i < ps->n) {
+        ps->i += 2;
+    }
+    return -1;
+}
+
 // Everything up to the closing bracket, which stays. Classes in the class are
 // the list `y`, and what follows && is `x`.
 static rx_node *rx_parse_class_items(rx_parse *ps) {
@@ -22254,11 +22147,16 @@ static rx_node *rx_parse_class_items(rx_parse *ps) {
         if (!(ps->i < ps->n && (rx_peek(ps) != ']' || first))) {
             break;
         }
-        int a = rx_take_point(ps);
+        int is_quoted = rx_at_escape(ps, 'Q');
+        int a = is_quoted ? rx_parse_quoted_items(ps, cls) : rx_take_point(ps);
+        if (is_quoted && a < 0) {
+            first = 0;
+            continue;
+        }
         if (a < 0) {
             break;
         }
-        if (a == '&' && rx_peek(ps) == '&') {
+        if (!is_quoted && a == '&' && rx_peek(ps) == '&') {
             rx_take(ps);
             if (rx_peek(ps) == ']') {
                 break;
@@ -22270,7 +22168,7 @@ static rx_node *rx_parse_class_items(rx_parse *ps) {
             break;
         }
         first = 0;
-        if (a == '[') {
+        if (!is_quoted && a == '[') {
             rx_node *nested = rx_parse_class(ps);
             nested->next = cls->y;
             cls->y = nested;
@@ -22279,7 +22177,7 @@ static rx_node *rx_parse_class_items(rx_parse *ps) {
             }
             continue;
         }
-        if (a == '\\') {
+        if (!is_quoted && a == '\\') {
             if (ps->i >= ps->n) {
                 rx_fail(ps, "Unclosed character class", ps->n - 1);
                 return cls;
