@@ -1,5 +1,10 @@
 # Spacebound
 
+
+<p align="center"><img width="200" src="https://github.com/alex-cova/spacebound/blob/main/Spacebound-Mission-Patch.png" alt="description" /></p>
+
+> Turn your JAR into a space bound rocket ship
+
 Ahead-of-time compiler from JVM bytecode to native executables, written in Swift 6 with Clang as the backend.
 
 Spacebound takes a JAR (or a directory of `.class` files), verifies and compiles the reachable bytecode to LLVM IR, and links it with a small C runtime into a self-contained native binary — no JVM at run time.
