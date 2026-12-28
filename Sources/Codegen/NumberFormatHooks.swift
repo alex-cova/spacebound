@@ -20,15 +20,16 @@ func numberFormatCallerFunction(caller: String, owner: String, name: String) -> 
     case (localeProvider, "getLocaleResources"): return "spacebound_locale_resources"
     case (localeResources, "getDecimalFormatSymbolsData"): return "spacebound_number_symbols"
     case (localeResources, "getNumberPatterns"): return "spacebound_number_patterns"
+    case (localeResources, "getCNPatterns"): return "spacebound_compact_patterns"
+    case (localeResources, "getRules"): return "spacebound_plural_rules"
     default: return nil
     }
 }
 
-/// Short forms such as `12K`, and the names that need a provider of every locale.
+/// The names that need a provider of every locale.
 func isUnimplementedNumberFormatClass(caller: String, name: String) -> Bool {
     switch caller {
-    case numberProvider, symbolsProvider: return ["java/text/CompactNumberFormat", localeProvider, localeResources].contains(name)
-    case symbols, numberFormat:
+    case numberProvider, symbolsProvider, symbols, numberFormat:
         return [localeProvider, localeResources].contains(name)
     default: return false
     }

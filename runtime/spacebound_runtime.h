@@ -744,7 +744,7 @@ void spacebound_unsafe_park(int is_absolute, long long time);
 void spacebound_unpark(void *thread);
 void *spacebound_class_descriptor(void *cls);
 void *spacebound_multianewarray(const char *desc, int ndims, const int *dims);
-int spacebound_type_switch(void *obj, int start, const char **types, int ntypes);
+int spacebound_type_switch(void *obj, int start, const char *kinds, void **labels);
 void *spacebound_integer_valueof(int value);
 int spacebound_integer_intvalue(void *obj);
 int spacebound_integer_equals(void *recv, void *other);
