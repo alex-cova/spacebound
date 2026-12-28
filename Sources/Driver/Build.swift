@@ -571,17 +571,22 @@ private func buildExecutable(
         if !expressions.isEmpty {
             requiredMethods = reachability.methods
             reachability = try findReachable()
-            let calls = try callClasses(
-                for: expressions, classes: workingClasses.filter { reachability.classes.contains($0.key) },
-                catalog: jdkCatalog)
-            for call in calls {
-                workingClasses[call.thisClass] = call
-                reflectedClasses.insert(call.thisClass)
-                entries += call.methods.map {
-                    MethodRef(className: call.thisClass, name: $0.name, descriptor: $0.descriptor)
-                }
+        }
+    }
+    if let jdkCatalog, !expressions.isEmpty || !reachability.namedMembers.isEmpty {
+        let calls = try callClasses(
+            for: expressions, found: reachability.namedMembers,
+            classes: workingClasses.filter { reachability.classes.contains($0.key) }, catalog: jdkCatalog)
+        for call in calls {
+            workingClasses[call.thisClass] = call
+            reflectedClasses.insert(call.thisClass)
+            entries += call.methods.map {
+                MethodRef(className: call.thisClass, name: $0.name, descriptor: $0.descriptor)
             }
-            if !calls.isEmpty { reachability = try findReachable() }
+        }
+        if !calls.isEmpty {
+            requiredMethods = requiredMethods ?? reachability.methods
+            reachability = try findReachable()
         }
     }
     if let jdkCatalog, request.reflection != .minimal {
@@ -800,7 +805,7 @@ private func buildExecutable(
     var irCacheHits = 0
 
     let analyzeSeconds = Date().timeIntervalSince(analyzeStarted)
-    // What only expressions reach never fails the build.
+    // What only expressions and names reach never fails the build.
     for diagnostic in missing {
         let context = diagnostic.context
         let ref = MethodRef(
@@ -991,7 +996,8 @@ private func buildExecutable(
         assertionsAsDisabled: assertionsAsDisabled,
         admittedClasses: Set(universe.jdkPinned.keys),
         isReflected: { [reflectedClasses] in request.reflection == .full || reflectedClasses.contains($0) },
-        expressionMethods: expressions.methods, expressionClasses: reachability.classesOfExpressions,
+        expressionMethods: expressions.methods,
+        expressionClasses: reachability.classesOfExpressions,
         makesProxies: reachability.makesProxies,
         missingClasses: missingClasses,
         jdkData: try (jdkCatalog?.dataFiles(for: universe.all) ?? [:]).merging(
@@ -1175,7 +1181,8 @@ private func buildExecutable(
     let launcherSource = launcherSource(
         mainMangled: mainMangled,
         mainGuard: initGuardClass(for: mainBinaryName, context: codegenContext).map(mangleGuard),
-        context: codegenContext, generics: reachability.readsGenerics, resources: resources,
+        context: codegenContext, generics: reachability.readsGenerics,
+        charsets: reachability.convertsCharsets, resources: resources,
         release: jdkRelease)
     var resourceHash = SHA256.Digest()
     resources.data.withUnsafeBytes { resourceHash.update($0) }
@@ -1544,7 +1551,7 @@ private struct ResourceImage {
 }
 
 private func launcherSource(
-    mainMangled: String, mainGuard: String?, context: CodegenContext, generics: Bool,
+    mainMangled: String, mainGuard: String?, context: CodegenContext, generics: Bool, charsets: Bool,
     resources: ResourceImage, release: JDKRelease?
 ) -> String {
     func slot(_ name: String, _ descriptor: String) -> Int {
@@ -1566,6 +1573,12 @@ private func launcherSource(
             "extern void *\(name)(void *\(method.takesTwoReferences ? ", void *" : ""));"
         }
         lines.append("static const spacebound_generics_t generics = {\(names.joined(separator: ", "))};")
+    }
+    let converters = StringCharsets.methods.map {
+        mangleMethod(className: $0.className, name: $0.name, descriptor: $0.descriptor)
+    }
+    if charsets {
+        lines.append("extern void *\(converters[0])(void *, void *), *\(converters[1])(void *, int, int, void *);")
     }
     if !resources.entries.isEmpty {
         lines += [
@@ -1599,6 +1612,7 @@ private func launcherSource(
     ]
     if release != nil { lines.append("    spacebound_set_java_release(&java_release);") }
     if generics { lines.append("    spacebound_register_generics(&generics);") }
+    if charsets { lines.append("    spacebound_register_charsets(\(converters.joined(separator: ", ")));") }
     if context.hasCallClasses { lines.append("    spacebound_register_calls();") }
     if !resources.entries.isEmpty {
         lines.append(

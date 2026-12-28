@@ -34,6 +34,9 @@ public struct ReachabilityResult: Sendable {
     /// Classes whose constructors and setters `keepsNamedConstructors` kept,
     /// and interfaces that the program names.
     public var namedClasses: Set<String> = []
+    /// Members of classes of the JDK that the program finds by name. The
+    /// runtime may have them instead of a body; see `callClasses`.
+    public var namedMembers: [String: Set<String>] = [:]
     /// Their superclasses, whose setters it kept too.
     public var setterClasses: Set<String> = []
     /// Exceptions whose constructor a `ForkJoinTask` calls through reflection.
@@ -44,6 +47,8 @@ public struct ReachabilityResult: Sendable {
     public var serviceProviders: Set<String> = []
     /// Classes of the JDK that its own code finds by name. See `certificateExtensions`.
     public var classesOfJDK: Set<String> = []
+    /// Whether the program can get a charset that the runtime does not know.
+    public var convertsCharsets = false
     /// Classes of the JDK with methods that expressions may call.
     public var classesOfExpressions: Set<String> = []
     /// Whether the code makes dynamic proxies.
@@ -424,19 +429,21 @@ public final class ReachabilitySession {
     /// inputs name. The program has the service itself if it asks for one.
 
     func keepProviders(of service: String) {
-        for provider in serviceProviders[service] ?? [] {
-            ensureLoaded(provider)
-            guard let file = workingClasses[provider] else { continue }
-            noteClass(provider)
-            let constructor = MethodRef(className: provider, name: "<init>", descriptor: "()V")
-            guard file.accessFlags & 0x0400 == 0,
-                file.methods.contains(where: {
-                    $0.name == constructor.name && $0.descriptor == constructor.descriptor && $0.accessFlags & 0x0001 != 0
-                })
-            else { continue }
-            result.serviceProviders.insert(provider)
-            noteCall(constructor)
-        }
+        for provider in serviceProviders[service] ?? [] { keepProvider(provider) }
+    }
+
+    func keepProvider(_ provider: String) {
+        ensureLoaded(provider)
+        guard let file = workingClasses[provider] else { return }
+        noteClass(provider)
+        let constructor = MethodRef(className: provider, name: "<init>", descriptor: "()V")
+        guard file.accessFlags & 0x0400 == 0,
+            file.methods.contains(where: {
+                $0.name == constructor.name && $0.descriptor == constructor.descriptor && $0.accessFlags & 0x0001 != 0
+            })
+        else { return }
+        result.serviceProviders.insert(provider)
+        noteCall(constructor)
     }
 
     /// Keep the methods of the JDK that expressions name, on every public class
@@ -759,6 +766,11 @@ public final class ReachabilitySession {
     /// See `ReachabilityHint`. A class that metadata names can be found by
     /// name, which runs its initializer.
     func follow(_ hint: ReachabilityHint) {
+        if isPlatformClassName(hint.type) {
+            var names = Set(hint.methods.map(\.name))
+            if hint.allConstructors || hint.publicConstructors { names.insert("<init>") }
+            if !names.isEmpty { result.namedMembers[hint.type, default: []].formUnion(names) }
+        }
         ensureLoaded(hint.type)
         guard hierarchy.isLoaded(hint.type) else { return }
         noteMemberTypes(of: hint.type)
@@ -1071,6 +1083,9 @@ public final class ReachabilitySession {
             serviceProviders = findServiceProviders()
             for name in classOrder { keepProviders(of: name) }
         }
+        if owner == fileSystemProvider, name == "loadInstalledProviders" {
+            keepProvider(jdkFileSystemProvider)
+        }
         if owner == "java/lang/Class", name == "getPackage", !usesPackages {
             usesPackages = true
             for name in classOrder { notePackage(of: name) }
@@ -1146,6 +1161,29 @@ public final class ReachabilitySession {
             next += 1
             names += (file.interfaces + [file.superClass].compactMap { $0 }).filter { !names.contains($0) }
         }
+    }
+
+    /// The JDK finds a charset by name in a table, which has the names of
+    /// classes. Those that `StandardCharsets` has fields for are there anyway.
+    var keepsCharsets = false
+    func keepCharsets() {
+        let table = "sun/nio/cs/StandardCharsets$Classes"
+        keepsCharsets = true
+        ensureLoaded(table)
+        guard let file = hierarchy.classes[table] else { return }
+        for index in 1 ..< file.pool.count {
+            guard case .string(let text)? = try? file.pool.entry(at: index, source: table),
+                let name = try? file.pool.utf8(at: text, source: table)
+            else { continue }
+            let type = "sun/nio/cs/" + name
+            ensureLoaded(type)
+            guard hierarchy.isLoaded(type) else { continue }
+            var hint = ReachabilityHint(type: type)
+            hint.publicConstructors = true
+            follow(hint)
+        }
+        result.convertsCharsets = true
+        for ref in StringCharsets.methods { noteCall(ref) }
     }
 
     /// `ResourceBundle.getBundle` makes objects of the classes that have the
@@ -1423,6 +1461,12 @@ public final class ReachabilitySession {
                 {
                     follow(hint)
                 }
+                if !keepsCharsets, takesCharsetName(owner: target.owner, name: target.name, descriptor: target.descriptor),
+                    !isPlatformClassName(ref.className) || ref.className.hasPrefix("com/sun/"),
+                    !namesStandardCharset(byCallAt: insn.offset, in: method, of: classFile)
+                {
+                    keepCharsets()
+                }
                 if target.owner == "java/lang/reflect/Method", target.name == "getName",
                     !isPlatformClassName(ref.className),
                     let name = comparedMethodName(after: insn.offset, in: code, of: classFile)
@@ -1615,8 +1659,8 @@ public final class ReachabilitySession {
                             noteClass(name)
                             rules.keepConstructors(of: name)
                         }
-                        // It makes the tables of a language by their names.
-                        if ref.className == "sun/util/resources/LocaleData" {
+                        // They make the tables of a language by their names.
+                        if languageTables.contains(ref.className) {
                             var hint = ReachabilityHint(type: name)
                             hint.publicConstructors = true
                             follow(hint)
@@ -1804,8 +1848,8 @@ public func runsPrivilegedActions(_ name: String) -> Bool {
 }
 
 /// The JDK finds the handlers of these protocols by the names of their
-/// classes: `http` and `https`.
-public let urlHandlers = ["http", "https"].map {
+/// classes. The order is that of `spacebound_url_protocol`.
+public let urlHandlers = ["http", "https", "mailto", "jmod"].map {
     MethodRef(className: "sun/net/www/protocol/\($0)/Handler", name: "<init>", descriptor: "()V")
 }
 
@@ -1908,9 +1952,10 @@ public struct MadeObject: Sendable {
     public let argument: String?
     /// A runtime function that gets the last argument of the call first.
     public var check: String?
-    /// If not empty, `check` gets the last of these fields instead: one of the
-    /// receiver, then one of the object in it, and so on.
-    public var checkedFields: [(owner: String, field: String)] = []
+    /// If not empty, the last of these fields and the last argument of the call
+    /// are the arguments. The first is one of the receiver, the next one of the
+    /// object in it, and so on.
+    public var firstFields: [(owner: String, field: String)] = []
     /// `argument` gets the receiver of the call.
     public var describesReceiver = false
     /// All arguments, as they stand in the call. The last argument of the
@@ -1944,13 +1989,14 @@ public func madeObject(caller: String, owner: String, name: String) -> MadeObjec
             method: MethodRef(
                 className: "java/util/Collections", name: "emptyIterator", descriptor: "()Ljava/util/Iterator;"),
             argument: nil)
-    // The providers in modules; aborts when the JDK has some.
+    // The providers in modules of the JDK.
     case (_, moduleProviderIterator, "iteratorFor"):
         return MadeObject(
             method: MethodRef(
-                className: "java/util/Collections", name: "emptyIterator", descriptor: "()Ljava/util/Iterator;"),
-            argument: nil, check: "spacebound_service_check_modules",
-            checkedFields: [
+                className: "java/util/ServiceLoaderMethods", name: "providers",
+                descriptor: "(Ljava/lang/Class;Ljava/lang/ClassLoader;)Ljava/util/Iterator;"),
+            argument: nil,
+            firstFields: [
                 (moduleProviderIterator, "this$0:Ljava/util/ServiceLoader;"), (serviceLoader, "service:Ljava/lang/Class;"),
             ])
     // The providers in an explicit module layer; none are in the image.
@@ -1996,7 +2042,17 @@ public func madeObject(caller: String, owner: String, name: String) -> MadeObjec
     }
 }
 
+/// Classes of Spacebound that make the JDK's tables of texts in a language.
+private let languageTables: Set<String> = [
+    "sun/util/resources/LocaleData", "sun/util/resources/LocaleNameTexts", "sun/util/resources/CurrencyNameTexts",
+]
+
 public let serviceLoader = "java/util/ServiceLoader"
+/// The file system of a zip file comes from a module, as a service. See
+/// `spacebound_service_module_provider`.
+private let fileSystemProvider = "java/nio/file/spi/FileSystemProvider"
+private let jdkFileSystemProvider = "jdk/nio/zipfs/ZipFileSystemProvider"
+
 public let moduleProviderIterator = "java/util/ServiceLoader$ModuleServicesLookupIterator"
 
 /// Looks for further rules of time zones. There are none; see `madeObject`.

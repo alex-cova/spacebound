@@ -177,8 +177,6 @@ func runtimeFunction(owner: String, name: String, descriptor: String, isStatic: 
         return "spacebound_stack_set_continuation"
     case ("sun/net/spi/DefaultProxySelector", "getSystemProxies", _, false):
         return "spacebound_proxy_system"
-    case ("java/util/ServiceLoader", "loadProvider", _, false):
-        return "spacebound_layer_iterator_providers"
     case ("java/util/ServiceLoader$LayerLookupIterator", "providers", _, false):
         return "spacebound_layer_iterator_providers"
     case ("java/lang/ref/Reference", "getAndClearReferencePendingList", _, true):

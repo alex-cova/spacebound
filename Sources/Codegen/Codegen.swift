@@ -1892,6 +1892,16 @@ struct ModuleGen {
         return compiledReference(toMethodOn: provider.className, name: name, descriptor: descriptor)
     }
 
+    /// What the class of a lambda is called, such as `Main$$Lambda+0x…`, as on
+    /// the JVM. `Class.getName` shows a slash for the `+`.
+    private func hiddenName(of className: String) -> String {
+        let owner = addedMethodOwner(classFile.thisClass) ?? classFile.thisClass
+        var hash: UInt64 = 0xCBF2_9CE4_8422_2325
+        for byte in className.utf8 { hash = (hash ^ UInt64(byte)) &* 0x100_0000_01B3 }
+        let number = String(hash & 0xFFFF_FFFF_FFFF, radix: 16)
+        return "\(owner)$$Lambda+0x" + String(repeating: "0", count: 16 - number.count) + number
+    }
+
     /// Vtable, metadata, and the non-capturing singleton for each closure
     /// lowered in this module. The SAM slot points at that closure's
     /// trampoline. Other slots are inherited interface defaults, Object
@@ -1928,10 +1938,11 @@ struct ModuleGen {
                 )
                 vtableRef = "ptr @\(vtable)"
             }
-            let bytes = Array(lam.className.utf8)
+            let name = hiddenName(of: lam.className)
+            let bytes = Array(name.utf8)
             let nameLabel = "sb_lname_\(mangleComponent(lam.className))"
             emit(
-                "@\(nameLabel) = private unnamed_addr constant [\(bytes.count + 1) x i8] c\"\(llvmEscape(lam.className))\\00\""
+                "@\(nameLabel) = private unnamed_addr constant [\(bytes.count + 1) x i8] c\"\(llvmEscape(name))\\00\""
             )
             let meta = mangleClassMeta(className: lam.className)
             // Captures are 8-byte slots after the header.
@@ -2005,11 +2016,11 @@ struct ModuleGen {
             emit("@\(array) = private constant [\(directIfaces.count) x ptr] [\(ptrs.joined(separator: ", "))]")
             directIfaceArray = array
         }
-        var lambdaArrays: [(meta: String, array: String, count: Int, singleton: String?)] = []
+        var lambdaArrays: [(meta: String, array: String, count: Int, direct: Int, singleton: String?)] = []
         for lam in lambdas {
             let stem = mangleComponent(lam.className)
-            // The first one is the interface of the lambda itself.
-            let names = lam.interfaces.flatMap { [$0] + context.hierarchy.orderedInterfaces(of: $0) }
+            // First those of the lambda itself.
+            let names = lam.interfaces + lam.interfaces.flatMap { context.hierarchy.orderedInterfaces(of: $0) }
             var pointers: [String] = []
             for (index, name) in names.enumerated() {
                 let label = "sb_liface_\(stem)_\(index)"
@@ -2023,7 +2034,7 @@ struct ModuleGen {
                 ? mangleLambdaSingleton(className: lam.className) : nil
             lambdaArrays.append((
                 meta: mangleClassMeta(className: lam.className), array: array, count: names.count,
-                singleton: singleton))
+                direct: lam.interfaces.count, singleton: singleton))
         }
         let registerFn = mangleRegister(className: classFile.thisClass)
         let meta = mangleClassMeta(className: classFile.thisClass)
@@ -2170,7 +2181,7 @@ struct ModuleGen {
                 "  call void @spacebound_register_interfaces(ptr @\(lam.meta), ptr @\(lam.array), i32 \(lam.count))"
             )
             emit(
-                "  call void @spacebound_register_direct_interfaces(ptr @\(lam.meta), ptr @\(lam.array), i32 1)"
+                "  call void @spacebound_register_direct_interfaces(ptr @\(lam.meta), ptr @\(lam.array), i32 \(lam.direct))"
             )
             if let singleton = lam.singleton {
                 emit("  %lam\(i) = call ptr @spacebound_alloc(i64 8)")
@@ -5451,15 +5462,6 @@ struct MethodEmitter {
             try emitPlatformHook(
                 owner: owner, name: name, descriptor: descriptor, parsed: parsed, isStatic: isStatic,
                 depth: &depth, offset: insn.offset)
-            return
-        }
-        if classFile.thisClass == "java/util/TreeMap", owner == "java/io/ObjectInputStream" {
-            // Building a tree from a serialized stream. The code shares a
-            // method with the copy constructor, and only deserialization,
-            // which has no runtime, passes a stream.
-            for _ in parsed.parameters { _ = try popSlot(depth: &depth) }
-            _ = try popSlot(depth: &depth)
-            emitUnimplementedJDKTrap("\(dotted(owner)).\(name)", depth: &depth, offset: insn.offset)
             return
         }
         let kind: InvokeKind
@@ -8767,8 +8769,10 @@ struct MethodEmitter {
                 emit("  call void @spacebound_exception_fill_trace(ptr \(recv))")
                 emit("  call void @spacebound_exception_init_msg(ptr \(recv), ptr \(msg))")
                 emit("  call void @spacebound_exception_set_cause(ptr \(recv), ptr \(cause))")
-            } else if owner == invocationTargetException, descriptor == "(Ljava/lang/Throwable;)V" {
-                // Unlike other exceptions, it has no message.
+            } else if owner == invocationTargetException || owner == "java/lang/ExceptionInInitializerError",
+                descriptor == "(Ljava/lang/Throwable;)V"
+            {
+                // Unlike other exceptions, they have no message.
                 let cause = try popRefSlot(depth: &depth)
                 let rawRecv = try popSlot(depth: &depth)
                 let recv = fresh("%o")
@@ -11181,7 +11185,9 @@ struct MethodEmitter {
             let v = try popIntSlot(depth: &depth)
             let r = fresh("%itr")
             let radix = name == "toBinaryString" ? 2 : 8
-            emit("  \(r) = call ptr @spacebound_integer_to_radix(i32 \(v), i32 \(radix))")
+            let bits = fresh("%itu")
+            emit("  \(bits) = zext i32 \(v) to i64")
+            emit("  \(r) = call ptr @spacebound_long_to_radix(i64 \(bits), i32 \(radix))")
             pushPtr(r, depth: &depth)
             return
         }
@@ -13420,7 +13426,7 @@ extension ModuleGen {
             let index = (Int(bytes[0]) << 8) | Int(bytes[1])
             guard let entry = try? classFile.pool.entry(at: index, source: source) else { continue }
             switch entry {
-            case .integer(let v): if field.descriptor == "I" { return "\(v)" }
+            case .integer(let v): if "IZBCS".contains(field.descriptor) { return "\(v)" }
             case .long(let v): if field.descriptor == "J" { return "\(v)" }
             case .float(let v): if field.descriptor == "F" { return "\(Int32(bitPattern: v.bitPattern))" }
             case .double(let v): if field.descriptor == "D" { return "\(Int64(bitPattern: v.bitPattern))" }

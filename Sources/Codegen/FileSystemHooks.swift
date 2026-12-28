@@ -226,8 +226,8 @@ func isUnimplementedFileSystemClass(caller: String, name: String) -> Bool {
     if caller == "jdk/internal/ref/Cleaner" { return false }
     let isChannel = caller.hasPrefix("java/nio/channels/") || caller.hasPrefix("sun/nio/ch/")
     guard isChannel || caller.hasPrefix("java/nio/file/") || caller.hasPrefix("sun/nio/fs/") else { return false }
-    // Channels find their provider as a service.
-    if isChannel, ["java/util/ServiceLoader", "java/security/AccessController"].contains(name) { return false }
+    // Channels find their provider as a service, and so do file systems.
+    if isChannel || caller.hasPrefix("java/nio/file/spi/FileSystemProvider"), ["java/util/ServiceLoader", "java/security/AccessController"].contains(name) { return false }
     return [
         "java/lang/SecurityManager", "java/lang/RuntimePermission", "java/security/AccessController",
         "java/util/ServiceLoader", "java/io/FilePermission",

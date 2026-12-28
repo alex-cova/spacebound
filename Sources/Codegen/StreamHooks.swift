@@ -23,6 +23,8 @@ func streamFunction(owner: String, name: String, descriptor: String) -> String? 
     case ("java/lang/ClassMethods", "permittedNames", _): return "spacebound_class_permitted"
     case ("java/lang/ClassMethods", "genericSignature", _): return "spacebound_class_generic_signature"
     case ("java/lang/ClassMethods", "rawAccessFlags", _): return "spacebound_class_access_flags_raw"
+    case ("java/lang/ClassMethods", "hasHiddenName", _): return "spacebound_class_is_hidden"
+    case ("java/util/ServiceLoaderMethods", "provider", _): return "spacebound_service_module_provider"
     case ("java/lang/ModuleLayerMethods", "module", _): return "spacebound_module_of_layer"
     case ("java/lang/ModuleLayerMethods", "emptyLayer", _): return "spacebound_module_layer_empty"
     case ("java/lang/ModuleLayerMethods", "isBoot", _): return "spacebound_module_layer_is_boot"

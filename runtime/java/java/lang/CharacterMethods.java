@@ -216,9 +216,7 @@ final class CharacterMethods {
     }
 
     static int codePointCount(char[] units, int offset, int count) {
-        if (count > units.length - offset || offset < 0 || count < 0) {
-            throw new IndexOutOfBoundsException();
-        }
+        java.util.Objects.checkFromIndexSize(offset, count, units.length);
         int points = count;
         for (int i = offset; i + 1 < offset + count; i++) {
             if (isSurrogatePair(units[i], units[i + 1])) {
@@ -249,9 +247,7 @@ final class CharacterMethods {
     }
 
     static int codePointCount(CharSequence text, int begin, int end) {
-        if (begin < 0 || end > text.length() || begin > end) {
-            throw new IndexOutOfBoundsException();
-        }
+        java.util.Objects.checkFromToIndex(begin, end, text.length());
         return text.toString().codePointCount(begin, end);
     }
 
