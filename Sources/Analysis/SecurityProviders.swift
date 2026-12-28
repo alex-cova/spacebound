@@ -12,6 +12,11 @@ private let providerTables: Set<String> = [
 /// `spacebound_service_module_provider`.
 let ellipticCurveProvider = "sun/security/ec/SunEC"
 
+/// Its contexts and signatures are not those of the JDK: `runtime/java` has a
+/// context over the TLS library of the system. Its trust managers are.
+private let secureSocketsProvider = "sun/security/ssl/SunJSSE"
+private let algorithmsOfManagers: Set<String> = ["PKIX", "SunX509"]
+
 let keyStoreClass = "java/security/KeyStore"
 /// In place of the name of a class: the condition that the program itself, not
 /// only the JDK, calls `KeyStore`. The JDK looks for the certificates in the
@@ -36,7 +41,8 @@ func providedServices(by method: MethodRef, in classFile: ClassFile, code: CodeA
     if method.name == "<init>", classFile.superClass == "sun/security/util/KeyStoreDelegator" {
         return keyStores(namedIn: code, of: classFile)
     }
-    guard providerTables.contains(method.className) else { return [] }
+    let isSecureSockets = method.className == secureSocketsProvider
+    guard isSecureSockets || providerTables.contains(method.className) else { return [] }
     var kind: String?
     var hints: [ReachabilityHint] = []
     for insn in code.instructions {
@@ -53,7 +59,9 @@ func providedServices(by method: MethodRef, in classFile: ClassFile, code: CodeA
                 hint.publicConstructors = true
                 hints.append(hint)
             }
-        } else if let known = serviceKinds[text] {
+        } else if isSecureSockets, text.first?.isUppercase == true, !algorithmsOfManagers.contains(text) {
+            kind = text.hasSuffix("ManagerFactory") ? "javax/net/ssl/" + text : nil
+        } else if !isSecureSockets, let known = serviceKinds[text] {
             kind = known
         }
     }

@@ -5,6 +5,7 @@ import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.ReadOnlyBufferException;
 import java.nio.charset.StandardCharsets;
+import java.security.AlgorithmConstraints;
 import java.security.cert.CertificateException;
 import java.util.ArrayList;
 import java.util.List;
@@ -64,6 +65,8 @@ final class SSLEngineImpl extends SSLEngine {
     private String[] applicationProtocols = new String[0];
     private String identification;
     private List<SNIServerName> serverNames;
+    /** For the trust manager. The library does not know them. */
+    private AlgorithmConstraints constraints;
     private boolean createsSessions = true;
     private String sentName;
     private String applicationProtocol;
@@ -400,6 +403,7 @@ final class SSLEngineImpl extends SSLEngine {
         SSLParameters parameters = new SSLParameters(getEnabledCipherSuites(), getEnabledProtocols());
         if (identification != null) parameters.setEndpointIdentificationAlgorithm(identification);
         if (serverNames != null) parameters.setServerNames(serverNames);
+        parameters.setAlgorithmConstraints(constraints);
         parameters.setApplicationProtocols(applicationProtocols);
         return parameters;
     }
@@ -412,6 +416,7 @@ final class SSLEngineImpl extends SSLEngine {
             identification = parameters.getEndpointIdentificationAlgorithm();
         }
         if (parameters.getServerNames() != null) serverNames = parameters.getServerNames();
+        constraints = parameters.getAlgorithmConstraints();
         applicationProtocols = parameters.getApplicationProtocols();
     }
 

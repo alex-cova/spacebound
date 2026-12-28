@@ -189,7 +189,12 @@ final class SSLSessionImpl extends ExtendedSSLSession {
 
     @Override
     public String[] getLocalSupportedSignatureAlgorithms() {
-        return new String[0];
+        // Those of the JDK. A trust manager allows no others.
+        return encoded.length == 0 ? new String[0] : new String[] {
+            "SHA256withECDSA", "SHA384withECDSA", "SHA512withECDSA", "Ed25519", "Ed448", "RSASSA-PSS", "RSASSA-PSS",
+            "RSASSA-PSS", "RSASSA-PSS", "RSASSA-PSS", "RSASSA-PSS", "SHA256withRSA", "SHA384withRSA", "SHA512withRSA",
+            "SHA1withECDSA", "SHA1withRSA",
+        };
     }
 
     @Override

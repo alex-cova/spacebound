@@ -10,6 +10,7 @@ import java.net.Socket;
 import java.net.SocketAddress;
 import java.net.SocketException;
 import java.net.UnknownHostException;
+import java.security.AlgorithmConstraints;
 import java.security.cert.CertificateException;
 import java.util.ArrayList;
 import java.util.List;
@@ -57,6 +58,8 @@ public final class SSLSocketImpl extends BaseSSLSocketImpl {
     private String[] suites;
     private String identification;
     private List<SNIServerName> serverNames;
+    /** For the trust manager. The library does not know them. */
+    private AlgorithmConstraints constraints;
     private boolean createsSessions = true;
     private volatile SSLSessionImpl session = new SSLSessionImpl();
     private SSLSessionImpl handshakeSession;
@@ -162,6 +165,7 @@ public final class SSLSocketImpl extends BaseSSLSocketImpl {
         SSLParameters parameters = new SSLParameters(getEnabledCipherSuites(), getEnabledProtocols());
         if (identification != null) parameters.setEndpointIdentificationAlgorithm(identification);
         if (serverNames != null) parameters.setServerNames(serverNames);
+        parameters.setAlgorithmConstraints(constraints);
         return parameters;
     }
 
@@ -173,6 +177,7 @@ public final class SSLSocketImpl extends BaseSSLSocketImpl {
             identification = parameters.getEndpointIdentificationAlgorithm();
         }
         if (parameters.getServerNames() != null) serverNames = parameters.getServerNames();
+        constraints = parameters.getAlgorithmConstraints();
     }
 
     @Override

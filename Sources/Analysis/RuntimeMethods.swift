@@ -94,6 +94,7 @@ private let replacedMethods: [String: Set<String>] = [
     "jdk/internal/misc/TerminatingThreadLocal": ["register"],
     "sun/management/MemoryImpl": ["getMemoryUsage0", "setVerboseGC"],
     "javax/crypto/JceSecurity": ["getCodeBase", "getVerificationResult", "setupJurisdictionPolicies"],
+    "sun/security/ssl/SSLAlgorithmConstraints": ["getUserSpecifiedConstraints"],
     "sun/management/ThreadImpl": [
         "dumpThreads0", "findDeadlockedThreads0", "findMonitorDeadlockedThreads0", "getThreadInfo1",
         "getThreadTotalCpuTime0", "getThreadTotalCpuTime1", "getThreadUserCpuTime0", "getThreadUserCpuTime1", "getThreads",
