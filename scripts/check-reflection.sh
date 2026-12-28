@@ -51,5 +51,6 @@ check inherited ReflInherited
 rm -rf "$NATIVE_OUT/parameters"
 javac -parameters -d "$NATIVE_OUT/parameters" "$FIX/src/ReflInherited.java"
 check inherited-parameters ReflInherited "$NATIVE_OUT/parameters"
+check calls ReflectCalls
 
 if [ "$fail" = 0 ]; then echo "REFLECTION PASSED"; else echo "REFLECTION FAILED"; exit 1; fi

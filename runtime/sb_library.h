@@ -52,6 +52,9 @@ static void library_set_frame(sb_gc_thread_t *gc, void *frame) {
         sb_gc_wait_for_world();
     }
     gc->stack_base = frame;
+    // A trace ends here too: the functions of the program further out may keep
+    // something else than their frame in the register for it.
+    stack_base = frame;
     sb_gc_set_stopped(gc, frame == NULL);
     pthread_mutex_unlock(&sb_gc_world_mu);
 }
@@ -78,6 +81,8 @@ static void library_make_key(void) {
 
 static void library_join_thread(void *frame) {
     sb_gc_thread_t *gc = sb_gc_add_thread(NULL);
+    measure_stack();
+    stack_base = frame;
     sb_gc_thread_begin(gc, frame);
     gc_add_thread_locals(gc);
     spacebound_thread_obj_t *t = spacebound_thread_new_empty();

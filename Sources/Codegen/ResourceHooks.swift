@@ -9,7 +9,6 @@ extension MethodEmitter {
         _ lookup: ResourceLookup, isStatic: Bool, depth: inout Int, offset: Int
     ) throws {
         let name = try popRefSlot(depth: &depth)
-        syncLine(at: offset)
         switch lookup {
         case .url:
             try emitResource(

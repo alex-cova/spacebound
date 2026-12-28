@@ -852,35 +852,244 @@ void spacebound_gc_register_statics(void ***fields, int count) {
 }
 
 // ---------------------------------------------------------------------------
-// Shadow stack and pending exception.
+// The calls on the stack, and the pending exception.
 // ---------------------------------------------------------------------------
+
+// Compiled methods keep no record of themselves. The frame pointers lead from
+// each function to its caller and to the place in it where the call returns,
+// and the compiler's tables say which method and line that place is. See
+// LineTables.swift for what is in them. An address in a table is the distance
+// to it from the field, so the loader has nothing to do.
+typedef struct {
+    int32_t code;
+    int32_t place;
+} spacebound_method_t;
+
+typedef struct {
+    int32_t number;
+    int32_t unit;
+    char name[];
+} method_place_t;
+
+typedef struct {
+    int32_t lines;
+    int32_t file; // where in `text` it is; 0 if the class doesn't tell
+    char text[]; // the class, and then the file
+} method_unit_t;
+
+#define FROM_FIELD(field) ((const char *)&(field) + (field))
+
+// The compiler's sections. The linker names where they start and end.
+#ifdef __APPLE__
+extern const spacebound_method_t methods_start[] __asm("section$start$__TEXT$__sb_methods");
+extern const spacebound_method_t methods_end[] __asm("section$end$__TEXT$__sb_methods");
+#else
+extern const spacebound_method_t methods_start[] __asm("__start_sb_methods") __attribute__((weak, visibility("hidden")));
+extern const spacebound_method_t methods_end[] __asm("__stop_sb_methods") __attribute__((weak, visibility("hidden")));
+#endif
 
 typedef struct {
     const char *cls;
     const char *method;
     const char *file;
-    int line;
-} spacebound_frame_t;
+    int line; // -1 if not known, -2 for a native method
+} call_place_t;
 
-static _Thread_local spacebound_frame_t *frames = NULL;
-static _Thread_local size_t frame_count = 0;
-static _Thread_local size_t frame_capacity = 0;
+// All methods, by address. Linkers keep the order of the code in the table, so
+// the table itself mostly does.
+static struct {
+    pthread_once_t once;
+    const spacebound_method_t **sorted;
+    size_t count;
+} method_table = {PTHREAD_ONCE_INIT, NULL, 0};
 
-static const char *native_stack_limit(void);
-// The stack of a thread doesn't move, so the thread looks the limit up once.
-// On Linux, that reads a file for the main thread.
-static _Thread_local const char *stack_limit = NULL;
+static int compare_methods(const void *a, const void *b) {
+    const char *x = FROM_FIELD((*(const spacebound_method_t *const *)a)->code);
+    const char *y = FROM_FIELD((*(const spacebound_method_t *const *)b)->code);
+    return x < y ? -1 : x > y;
+}
 
-static void grow_frames(void) {
-    (void)native_stack_limit();
-    size_t next = frame_capacity == 0 ? 1024 : frame_capacity * 2;
-    spacebound_frame_t *grown = realloc(frames, next * sizeof(spacebound_frame_t));
-    if (!grown) {
-        fprintf(stderr, "spacebound: out of memory in shadow stack\n");
+static void find_methods(void) {
+    size_t count = methods_start ? (size_t)(methods_end - methods_start) : 0;
+    method_table.count = count;
+    int in_order = 1;
+    for (size_t i = 1; i < count && in_order; i++) {
+        in_order = FROM_FIELD(methods_start[i - 1].code) <= FROM_FIELD(methods_start[i].code);
+    }
+    if (in_order) {
+        return;
+    }
+    method_table.sorted = malloc(count * sizeof(*method_table.sorted));
+    if (!method_table.sorted) {
+        fprintf(stderr, "spacebound: out of memory\n");
         exit(1);
     }
-    frames = grown;
-    frame_capacity = next;
+    for (size_t i = 0; i < count; i++) {
+        method_table.sorted[i] = &methods_start[i];
+    }
+    qsort(method_table.sorted, count, sizeof(*method_table.sorted), compare_methods);
+}
+
+static uint64_t read_leb(const uint8_t **at, int is_signed) {
+    uint64_t value = 0;
+    int shift = 0;
+    uint8_t byte;
+    do {
+        byte = *(*at)++;
+        value |= (uint64_t)(byte & 0x7F) << shift;
+        shift += 7;
+    } while (byte & 0x80);
+    if (is_signed && (byte & 0x40) && shift < 64) {
+        value |= ~(uint64_t)0 << shift;
+    }
+    return value;
+}
+
+// The compiled method with the call that returns to `address`, and how far into
+// its code that is. NULL if the code there is something else.
+static const method_place_t *find_method(uintptr_t address, size_t *offset) {
+    pthread_once(&method_table.once, find_methods);
+    // The call is right before the place where it returns to.
+    const char *code = (const char *)address - 1;
+    size_t low = 0;
+    size_t high = method_table.count;
+    while (low < high) {
+        size_t middle = (low + high) / 2;
+        const spacebound_method_t *m = method_table.sorted ? method_table.sorted[middle] : &methods_start[middle];
+        if (FROM_FIELD(m->code) <= code) {
+            low = middle + 1;
+        } else {
+            high = middle;
+        }
+    }
+    if (low == 0) {
+        return NULL;
+    }
+    const spacebound_method_t *m = method_table.sorted ? method_table.sorted[low - 1] : &methods_start[low - 1];
+    const method_place_t *method = (const method_place_t *)FROM_FIELD(m->place);
+    const method_unit_t *unit = (const method_unit_t *)FROM_FIELD(method->unit);
+    const uint32_t *lines = (const uint32_t *)FROM_FIELD(unit->lines);
+    *offset = (size_t)(code - FROM_FIELD(m->code));
+    return *offset < lines[2 * method->number + 1] ? method : NULL;
+}
+
+static call_place_t find_place(uintptr_t address) {
+    size_t offset = 0;
+    const method_place_t *method = find_method(address, &offset);
+    if (!method) {
+        return (call_place_t){"", "", NULL, -1};
+    }
+    const method_unit_t *unit = (const method_unit_t *)FROM_FIELD(method->unit);
+    const char *lines = FROM_FIELD(unit->lines);
+    const uint8_t *row = (const uint8_t *)lines + ((const uint32_t *)lines)[2 * method->number];
+    size_t at = 0;
+    int64_t line = 0;
+    int64_t found = 1;
+    uint64_t skipped;
+    while ((skipped = read_leb(&row, 0)) != 0) {
+        at += (size_t)skipped - 1;
+        if (at > offset) {
+            break;
+        }
+        line += (int64_t)read_leb(&row, 1);
+        found = line;
+    }
+    return (call_place_t){unit->text, method->name, unit->file ? unit->text + unit->file : NULL, (int)found - 2};
+}
+
+// Thread.run is a function of the runtime. The ones that run are in this list.
+typedef struct run_call {
+    uintptr_t frame;
+    struct run_call *outer;
+} run_call_t;
+
+static _Thread_local run_call_t *run_calls = NULL;
+
+// A call in a trace: the address that it returns to, or a place for Thread.run
+// and for what the program made up.
+typedef struct {
+    uintptr_t address;
+    const call_place_t *given;
+} trace_entry_t;
+
+static const call_place_t thread_run_place = {"java.lang.Thread", "run", "Thread.java", -1};
+
+static call_place_t place_of(const trace_entry_t *entry) {
+    return entry->given ? *entry->given : find_place(entry->address);
+}
+
+// Goes from a function of the runtime outwards.
+typedef struct {
+    uintptr_t frame;
+    const char *base; // of the stack
+    const run_call_t *runs;
+} call_walk_t;
+
+static _Thread_local const char *stack_base = NULL;
+
+#define WALK_FROM_HERE() ((call_walk_t){(uintptr_t)__builtin_frame_address(0), stack_base, run_calls})
+
+// The next compiled method, with its place if `place` is not NULL. 0 at the
+// end of the stack.
+static int next_call(call_walk_t *walk, trace_entry_t *entry, call_place_t *place) {
+    size_t offset;
+    while (walk->frame && walk->frame % sizeof(void *) == 0 && (const char *)walk->frame + 2 * sizeof(void *) <= walk->base) {
+        uintptr_t frame = walk->frame;
+        if (walk->runs && walk->runs->frame == frame) {
+            *entry = (trace_entry_t){0, &thread_run_place};
+            if (place) {
+                *place = thread_run_place;
+            }
+            walk->runs = walk->runs->outer;
+            return 1;
+        }
+        const uintptr_t *link = (const uintptr_t *)frame;
+        uintptr_t outer = link[0];
+        uintptr_t address = link[1];
+        walk->frame = outer > frame ? outer : 0;
+        if (find_method(address, &offset)) {
+            *entry = (trace_entry_t){address, NULL};
+            if (place) {
+                *place = find_place(address);
+            }
+            return 1;
+        }
+    }
+    walk->frame = 0;
+    return 0;
+}
+
+// All calls of a walk, the outermost first. The caller frees them. Keeps the
+// innermost `most`.
+static trace_entry_t *list_calls(call_walk_t walk, size_t most, size_t *count) {
+    trace_entry_t some[64];
+    trace_entry_t *all = some;
+    size_t room = sizeof(some) / sizeof(some[0]);
+    size_t used = 0;
+    while (used < most && next_call(&walk, &all[used], NULL)) {
+        if (++used == room) {
+            room *= 2;
+            trace_entry_t *grown = malloc(room * sizeof(trace_entry_t));
+            if (!grown) {
+                fprintf(stderr, "spacebound: out of memory\n");
+                exit(1);
+            }
+            memcpy(grown, all, used * sizeof(trace_entry_t));
+            if (all != some) {
+                free(all);
+            }
+            all = grown;
+        }
+    }
+    *count = used;
+    trace_entry_t *list = used ? malloc(used * sizeof(trace_entry_t)) : NULL;
+    for (size_t i = 0; list && i < used; i++) {
+        list[i] = all[used - 1 - i];
+    }
+    if (all != some) {
+        free(all);
+    }
+    return list;
 }
 
 #ifdef __APPLE__
@@ -904,53 +1113,44 @@ static void native_stack_bounds(void **top, size_t *size) {
 }
 #endif
 
-static void *native_stack_top(void) {
+// What compiled methods compare their frame with. To stop the threads, a
+// collection sets that of each above all addresses.
+_Thread_local _Atomic(const char *) spacebound_stack_limit = NULL;
+// The real one. The stack of a thread doesn't move, so the thread looks it up
+// once, before it runs compiled code. On Linux, that reads a file for the main
+// thread.
+static _Thread_local const char *stack_limit = NULL;
+
+// The bounds of the stack that runs this. Returns its base.
+static void *measure_stack(void) {
     void *top = NULL;
     size_t size = 0;
     native_stack_bounds(&top, &size);
+    stack_base = top;
+    // Leave a margin so the throw path itself still has stack.
+    stack_limit = (char *)top - (ptrdiff_t)size + 64 * 1024;
+    atomic_store(&spacebound_stack_limit, stack_limit);
     return top;
 }
 
-static const char *native_stack_limit(void) {
-    if (!stack_limit) {
-        void *top = NULL;
-        size_t size = 0;
-        native_stack_bounds(&top, &size);
-        // Leave a margin so the throw path itself still has stack.
-        stack_limit = (char *)top - (ptrdiff_t)size + 64 * 1024;
+// Sets the limit to what it has to be now. Other threads change it only when
+// they change the flag.
+static void follow_stop(void) {
+    atomic_store(&spacebound_stack_limit, stack_limit);
+    if (atomic_load(&spacebound_gc_stop)) {
+        atomic_store(&spacebound_stack_limit, (const char *)UINTPTR_MAX);
     }
-    return stack_limit;
 }
 
-void spacebound_push_frame(const char *cls, const char *method, const char *file) {
+// The start of a method comes here when a collection waits for this thread or
+// the stack is nearly full.
+void spacebound_enter_slow(void) {
     sb_gc_check();
-    if (frame_count == frame_capacity) {
-        grow_frames();
-    }
-    frames[frame_count++] = (spacebound_frame_t){.cls = cls, .method = method, .file = file, .line = -1};
+    follow_stop();
     if ((const char *)__builtin_frame_address(0) < stack_limit) {
         spacebound_throw_builtin("java/lang/StackOverflowError", NULL);
     }
 }
-
-void spacebound_pop_frame(void) {
-    if (frame_count > 0) {
-        frame_count--;
-    }
-}
-
-void spacebound_set_line(int line) {
-    if (frame_count > 0) {
-        frames[frame_count - 1].line = line;
-    }
-}
-
-typedef struct {
-    const char *cls;
-    const char *method;
-    const char *file;
-    int line;
-} trace_entry_t;
 
 static _Thread_local void *pending_obj = NULL;
 static _Thread_local const char *pending_class = NULL;
@@ -976,7 +1176,7 @@ static void *new_text(const char *utf8, int len);
         known ? known : spacebound_literal(&literal_slot, "" text, (int)sizeof(text) - 1);         \
     })
 
-static void capture(const char *class_name, void *message, void *obj) {
+__attribute__((noinline)) static void capture(const char *class_name, void *message, void *obj) {
     pending_obj = obj;
     pending_class = class_name;
     pending_message = message;
@@ -997,18 +1197,7 @@ static void capture(const char *class_name, void *message, void *obj) {
         spacebound_pending = 1;
         return;
     }
-    if (frame_count > 0) {
-        captured = malloc(frame_count * sizeof(trace_entry_t));
-        if (captured) {
-            for (size_t i = 0; i < frame_count; i++) {
-                captured[i].cls = frames[i].cls;
-                captured[i].method = frames[i].method;
-                captured[i].file = frames[i].file;
-                captured[i].line = frames[i].line;
-            }
-            captured_count = frame_count;
-        }
-    }
+    captured = list_calls(WALK_FROM_HERE(), SIZE_MAX, &captured_count);
     remember_exception_trace(obj, captured, captured_count);
     spacebound_pending = 1;
 }
@@ -1209,12 +1398,13 @@ static int lookup_exception_trace(void *obj, const trace_entry_t **trace, size_t
 // True for the constructors running on `obj` itself. The JVM leaves them out
 // of the trace.
 static int is_own_constructor(void *obj, const trace_entry_t *frame) {
-    if (strcmp(frame->method, "<init>") != 0) {
+    call_place_t place = place_of(frame);
+    if (strcmp(place.method, "<init>") != 0) {
         return 0;
     }
     for (spacebound_class_t *meta = *(spacebound_class_t **)obj; meta && meta->name; meta = meta->super) {
         const char *a = meta->name;
-        const char *b = frame->cls;
+        const char *b = place.cls;
         while (*a && (*a == *b || (*a == '/' && *b == '.'))) {
             a++;
             b++;
@@ -1228,7 +1418,7 @@ static int is_own_constructor(void *obj, const trace_entry_t *frame) {
 
 // Throwable constructors fill the stack before any throw. printStackTrace
 // of an exception that was never thrown still has to show those frames.
-static void fill_trace_now(void *obj, int replace) {
+__attribute__((noinline)) static void fill_trace_now(void *obj, int replace) {
     if (!obj) {
         return;
     }
@@ -1237,28 +1427,14 @@ static void fill_trace_now(void *obj, int replace) {
     if (!replace && lookup_exception_trace(obj, &existing, &existing_count)) {
         return;
     }
-    trace_entry_t *copy = NULL;
     size_t count = 0;
-    if (frame_count > 0) {
-        copy = malloc(frame_count * sizeof(trace_entry_t));
-        if (!copy) {
-            fprintf(stderr, "spacebound: out of memory\n");
-            exit(1);
-        }
-        for (size_t i = 0; i < frame_count; i++) {
-            copy[i].cls = frames[i].cls;
-            copy[i].method = frames[i].method;
-            copy[i].file = frames[i].file;
-            copy[i].line = frames[i].line;
-        }
-        count = frame_count;
-        // A class can have its own `fillInStackTrace`, which the constructor calls.
-        while (count > 0 && strcmp(copy[count - 1].method, "fillInStackTrace") == 0) {
-            count--;
-        }
-        while (count > 0 && is_own_constructor(obj, &copy[count - 1])) {
-            count--;
-        }
+    trace_entry_t *copy = list_calls(WALK_FROM_HERE(), SIZE_MAX, &count);
+    // A class can have its own `fillInStackTrace`, which the constructor calls.
+    while (count > 0 && strcmp(place_of(&copy[count - 1]).method, "fillInStackTrace") == 0) {
+        count--;
+    }
+    while (count > 0 && is_own_constructor(obj, &copy[count - 1])) {
+        count--;
     }
     remember_exception_trace_mode(obj, copy, count, replace);
     free(copy);
@@ -1358,16 +1534,9 @@ void spacebound_throw_aioobe(int index, int length) {
     spacebound_throw_builtin("java/lang/ArrayIndexOutOfBoundsException", buf);
 }
 
-// What compiled code calls where it finds a null or an index out of range:
-// one call each, since nearly every method has such places.
-void spacebound_throw_null(int line, const char *message) {
-    spacebound_set_line(line);
+// What compiled code calls where it finds a null.
+void spacebound_throw_null(const char *message) {
     spacebound_throw_builtin("java/lang/NullPointerException", message);
-}
-
-void spacebound_throw_index(int line, int index, int length) {
-    spacebound_set_line(line);
-    spacebound_throw_aioobe(index, length);
 }
 
 static void throw_negative_array_size(int length) {
@@ -1677,7 +1846,12 @@ static void print_dotted(FILE *out, const char *binary_name) {
 }
 
 static int same_frame(const trace_entry_t *a, const trace_entry_t *b) {
-    return a->cls == b->cls && a->method == b->method && a->line == b->line;
+    if (a->address == b->address && a->given == b->given) {
+        return 1;
+    }
+    call_place_t x = place_of(a);
+    call_place_t y = place_of(b);
+    return x.line == y.line && strcmp(x.cls, y.cls) == 0 && strcmp(x.method, y.method) == 0;
 }
 
 static void write_trace_indent(FILE *out, int indent) {
@@ -1738,7 +1912,9 @@ static string_view_t *throwable_text(void *obj) {
 
 static const char *module_of_dotted(const char *class_name);
 
-static void print_trace_entry(FILE *out, const trace_entry_t *f) {
+static void print_trace_entry(FILE *out, const trace_entry_t *entry) {
+    call_place_t place = place_of(entry);
+    const call_place_t *f = &place;
     const char *module = module_of_dotted(f->cls);
     fprintf(out, "\tat %s%s%s.%s(", module ? module : "", module ? "/" : "", f->cls, f->method);
     if (f->line == -2) {
@@ -1751,10 +1927,10 @@ static void print_trace_entry(FILE *out, const trace_entry_t *f) {
 }
 
 // The calls that led to an abort, innermost first.
-static void print_current_frames(void) {
-    for (size_t i = frame_count; i > 0 && frame_count - i < 40; i--) {
-        const spacebound_frame_t *f = &frames[i - 1];
-        trace_entry_t entry = {.cls = f->cls, .method = f->method, .file = f->file, .line = f->line};
+__attribute__((noinline)) static void print_current_frames(void) {
+    call_walk_t walk = WALK_FROM_HERE();
+    trace_entry_t entry;
+    for (int i = 0; i < 40 && next_call(&walk, &entry, NULL); i++) {
         print_trace_entry(stderr, &entry);
     }
 }
@@ -3217,10 +3393,7 @@ void spacebound_thread_set_context_class_loader(void *thread, void *loader) {
     ((spacebound_thread_obj_t *)thread)->context_class_loader = loader;
 }
 
-static int is_reflection_get_caller(const spacebound_frame_t *f) {
-    if (!f || !f->cls || !f->method) {
-        return 0;
-    }
+static int is_reflection_get_caller(const call_place_t *f) {
     return strcmp(f->cls, "jdk.internal.reflect.Reflection") == 0
         && strcmp(f->method, "getCallerClass") == 0;
 }
@@ -3239,31 +3412,20 @@ static void dotted_to_binary(const char *dotted, char *out, size_t out_len) {
     out[pos] = '\0';
 }
 
-void *spacebound_get_caller_class(void) {
-    if (frame_count == 0) {
-        return NULL;
-    }
-    size_t idx = frame_count;
-    while (idx > 0) {
-        idx--;
-        if (is_reflection_get_caller(&frames[idx])) {
-            continue;
+__attribute__((noinline)) void *spacebound_get_caller_class(void) {
+    call_walk_t walk = WALK_FROM_HERE();
+    trace_entry_t entry;
+    call_place_t pick;
+    do {
+        if (!next_call(&walk, &entry, &pick)) {
+            return NULL;
         }
-        break;
-    }
-    if (idx >= frame_count) {
-        return NULL;
-    }
-    const spacebound_frame_t *site = &frames[idx];
-    const spacebound_frame_t *pick = site;
-    if (is_jdk_frame_class(site->cls) && idx > 0) {
-        pick = &frames[idx - 1];
-    }
-    if (!pick->cls) {
-        return NULL;
+    } while (is_reflection_get_caller(&pick));
+    if (is_jdk_frame_class(pick.cls)) {
+        next_call(&walk, &entry, &pick);
     }
     char binary[512];
-    dotted_to_binary(pick->cls, binary, sizeof(binary));
+    dotted_to_binary(pick.cls, binary, sizeof(binary));
     spacebound_class_t *meta = lookup(binary);
     if (meta) {
         return meta;
@@ -6852,14 +7014,12 @@ void *spacebound_module_packages(void *moduleObj) {
 }
 
 // The module of the class that called a Module method through ModuleMethods.
-void *spacebound_module_caller(void) {
-    size_t idx = frame_count;
-    while (idx > 0) {
-        idx--;
-        const spacebound_frame_t *f = &frames[idx];
-        if (!f || !f->cls || !f->method) {
-            continue;
-        }
+__attribute__((noinline)) void *spacebound_module_caller(void) {
+    call_walk_t walk = WALK_FROM_HERE();
+    trace_entry_t entry;
+    call_place_t place;
+    while (next_call(&walk, &entry, &place)) {
+        const call_place_t *f = &place;
         if (is_reflection_get_caller(f)) {
             continue;
         }
@@ -10070,8 +10230,10 @@ typedef struct {
 } worker_arg_t;
 
 static void gc_add_thread_locals(sb_gc_thread_t *gc) {
-    gc->trace = &frames;
-    gc->trace_length = &frame_count;
+    gc->runs = (void **)&run_calls;
+    gc->stack_limit = stack_limit;
+    gc->stack_check = &spacebound_stack_limit;
+    follow_stop();
     sb_gc_add_thread_root(gc, &pending_obj);
     sb_gc_add_thread_root(gc, &pending_message);
     sb_gc_add_thread_root(gc, &eiie_obj);
@@ -10089,7 +10251,7 @@ static void ignore_signal(int number) {
 void spacebound_gc_start(void) {
     struct sigaction pipes = {.sa_handler = ignore_signal, .sa_flags = SA_RESTART};
     sigaction(SIGPIPE, &pipes, NULL);
-    sb_gc_start(native_stack_top());
+    sb_gc_start(measure_stack());
     gc_add_thread_locals(sb_gc_self);
 }
 
@@ -10228,7 +10390,7 @@ static void leave_java(spacebound_thread_obj_t *t);
 static void *thread_trampoline(void *arg) {
     spacebound_thread_obj_t *t = arg;
     sb_gc_thread_t *gc = t->gc_thread;
-    sb_gc_thread_begin(gc, native_stack_top());
+    sb_gc_thread_begin(gc, measure_stack());
 #ifdef __linux__
     t->task = gettid();
 #endif
@@ -10256,10 +10418,6 @@ static void leave_java(spacebound_thread_obj_t *t) {
     if (lasts) {
         count_lasting_thread(-1);
     }
-    // A thread that Java didn't start can come back, and then finds none.
-    free(frames);
-    frames = NULL;
-    frame_capacity = 0;
     free(captured);
     captured = NULL;
     free(eiie_cause_trace);
@@ -10459,13 +10617,14 @@ void spacebound_thread_init_group_task(void *thread, void *group, void *target) 
 }
 
 // Thread.run() itself, which a class that extends Thread can inherit or call.
-void spacebound_thread_run(void *thread) {
+__attribute__((noinline)) void spacebound_thread_run(void *thread) {
     void *target = ((spacebound_thread_obj_t *)thread)->target;
-    spacebound_push_frame("java.lang.Thread", "run", "Thread.java");
+    run_call_t call = {(uintptr_t)__builtin_frame_address(0), run_calls};
+    run_calls = &call;
     if (target) {
         spacebound_vtable_invoke_run(target, spacebound_slot_run);
     }
-    spacebound_pop_frame();
+    run_calls = call.outer;
 }
 
 void spacebound_thread_set_name(void *thread, void *name) {
@@ -14956,6 +15115,11 @@ typedef struct {
     const char *descriptor;
     uint8_t is_static;
     int8_t sig_id;
+    // The place of the method in the table of its class, or one of these.
+    int32_t slot;
+#define REFLECT_CALLED_DIRECTLY -1
+#define REFLECT_NOT_CALLED -2
+    // Its code, if the program has it.
     void *fn;
     int32_t modifiers;
     const char **exceptions;
@@ -15006,8 +15170,17 @@ typedef struct {
     int nctors;
     spacebound_reflect_field_entry_t *fields;
     int nfields;
-    void *invoke;
-    void *construct;
+    // Whether reflection can call the members: see sb_reflect_call.h.
+    int32_t calls;
+#define REFLECT_CALLS_METHODS 1
+#define REFLECT_CALLS_CTORS 2
+    // The objects are threads.
+#define REFLECT_THREAD 4
+    // Runs the initializer of the class, if there is one.
+    void (*guard)(void);
+    // For a type of which a proxy or the runtime has objects, the function
+    // that calls each method on any of them.
+    void **dispatch;
     int32_t class_modifiers;
     const char *nest_host;
     spacebound_reflect_anno_entry_t *annos;
@@ -15123,7 +15296,7 @@ static reflect_reg_t *bundle_of(spacebound_class_t *cls) {
 // the image has the methods. So reflection has to describe both.
 static void describe_builtin_twin(const reflect_reg_t *reg) {
     spacebound_class_t *seen = lookup(reg->bundle.declaring->name);
-    if (!reg->bundle.invoke || !seen || bundle_for(seen)
+    if (!(reg->bundle.calls & REFLECT_CALLS_METHODS) || !seen || bundle_for(seen)
         || ((reg->bundle.class_modifiers & 0x0200) == 0 && seen != &spacebound_Object_class)) {
         return;
     }
@@ -15300,16 +15473,18 @@ static void describe_calls(reflect_reg_t *calls) {
     add_reflection(reg);
 }
 
+static void *call_method(const reflect_reg_t *reg, int index, void *self, void *args, int exactly);
+static void *call_constructor(const reflect_reg_t *reg, int index, void *args);
+
 // Call a method of a class for `describe_calls`, with the receiver before the
 // arguments if there is one.
 static void *call_described(const reflect_reg_t *calls, int index, void *recv, void *args) {
-    void *(*invoke)(int, void *, void *) = calls->bundle.invoke;
-    if (!invoke) {
+    if (!(calls->bundle.calls & REFLECT_CALLS_METHODS)) {
         spacebound_throw_builtin("java/lang/IllegalStateException", "reflect invoke not linked");
         return NULL;
     }
     if (!recv) {
-        return invoke(index, NULL, args);
+        return call_method(calls, index, NULL, args, 0);
     }
     int count = args ? array_length_of(args) : 0;
     void *all = spacebound_new_objarray(&spacebound_Object_class, count + 1);
@@ -15321,12 +15496,12 @@ static void *call_described(const reflect_reg_t *calls, int index, void *recv, v
     if (count > 0) {
         memcpy(slots + 1, (uint8_t *)args + sizeof(array_header_t), (size_t)count * sizeof(void *));
     }
-    return invoke(index, NULL, all);
+    return call_method(calls, index, NULL, all, 0);
 }
 
 void spacebound_reflect_register(spacebound_class_t *declaring, void *methods, int nmethods, void *ctors,
-                               int nctors, void *fields, int nfields, void *invoke,
-                               void *construct, int class_modifiers, const char *nest_host, void *annos,
+                               int nctors, void *fields, int nfields, int calls, void (*guard)(void),
+                               void **dispatch, int class_modifiers, const char *nest_host, void *annos,
                                int nannos) {
     if (!declaring) {
         return;
@@ -15343,8 +15518,9 @@ void spacebound_reflect_register(spacebound_class_t *declaring, void *methods, i
     reg->bundle.nctors = nctors;
     reg->bundle.fields = fields;
     reg->bundle.nfields = nfields;
-    reg->bundle.invoke = invoke;
-    reg->bundle.construct = construct;
+    reg->bundle.calls = calls;
+    reg->bundle.guard = guard;
+    reg->bundle.dispatch = dispatch;
     reg->bundle.class_modifiers = class_modifiers;
     reg->bundle.nest_host = nest_host;
     reg->bundle.annos = annos;
@@ -18595,33 +18771,20 @@ int spacebound_class_are_nest_mates(void *a, void *b) {
     return a == b || same_nest(a, b);
 }
 
-// Caller one frame above generated reflection trampolines (__invoke,
-// __construct), or NULL when none is found. Never throws:
-// unknown callers simply fail nest checks.
-static void *reflect_caller_class(void) {
-    if (frame_count == 0) {
-        return NULL;
-    }
-    size_t idx = frame_count;
-    while (idx > 0) {
-        idx--;
-        const spacebound_frame_t *f = &frames[idx];
-        if (!f || !f->cls || !f->method) {
+// The class that called the function of the runtime which wants to know, or
+// NULL. The code that reflection calls methods with is in no trace. Never
+// throws: unknown callers simply fail nest checks.
+__attribute__((noinline)) static void *reflect_caller_class(void) {
+    call_walk_t walk = WALK_FROM_HERE();
+    trace_entry_t entry;
+    call_place_t place;
+    do {
+        if (!next_call(&walk, &entry, &place)) {
             return NULL;
         }
-        if (is_reflection_get_caller(f)) {
-            continue;
-        }
-        if (strcmp(f->method, "__invoke") == 0 || strcmp(f->method, "__construct") == 0) {
-            continue;
-        }
-        break;
-    }
-    if (idx >= frame_count || !frames[idx].cls) {
-        return NULL;
-    }
+    } while (is_reflection_get_caller(&place));
     char binary[512];
-    dotted_to_binary(frames[idx].cls, binary, sizeof(binary));
+    dotted_to_binary(place.cls, binary, sizeof(binary));
     return lookup(binary);
 }
 
@@ -18748,9 +18911,8 @@ void *spacebound_reflect_call_exactly(void *method, void *recv, void *args) {
         return NULL;
     }
     reflect_reg_t *reg = bundle_of(m->declaring);
-    if (reg && reg->bundle.invoke) {
-        void *(*invoke)(int, void *, void *) = reg->bundle.invoke;
-        return invoke(m->index | 1 << 24, recv, args);
+    if (reg && reg->bundle.calls & REFLECT_CALLS_METHODS) {
+        return call_method(reg, m->index, recv, args, 1);
     }
     char text[1024];
     snprintf(text, sizeof(text), "a call of exactly %s.%s%s through reflection", m->declaring->name, m->name, m->descriptor);
@@ -18779,13 +18941,8 @@ void *spacebound_reflect_method_invoke(void *method, void *recv, void *args) {
         return NULL;
     }
     reflect_reg_t *reg = bundle_of(m->declaring);
-    if (reg && reg->bundle.invoke) {
-        if (!m->is_static && !recv) {
-            spacebound_throw_builtin("java/lang/NullPointerException", NULL);
-            return NULL;
-        }
-        void *(*invoke)(int, void *, void *) = reg->bundle.invoke;
-        return invoke(m->index, recv, args);
+    if (reg && reg->bundle.calls & REFLECT_CALLS_METHODS) {
+        return call_method(reg, m->index, recv, args, 0);
     }
     if (reg && reg->calls) {
         if (!m->is_static && !recv) {
@@ -18961,9 +19118,8 @@ void *spacebound_reflect_ctor_newInstance(void *ctor, void *args) {
         return new_wrapping_throwable(c, args);
     }
     reflect_reg_t *creg = bundle_of(c->declaring);
-    if (creg && creg->bundle.construct) {
-        void *(*construct)(int, void *) = creg->bundle.construct;
-        return construct(c->index, args);
+    if (creg && creg->bundle.calls & REFLECT_CALLS_CTORS) {
+        return call_constructor(creg, c->index, args);
     }
     if (creg && creg->calls && creg->call_ctors[c->index] >= 0) {
         return call_described(creg->calls, creg->call_ctors[c->index], NULL, args);
@@ -19228,6 +19384,7 @@ long long spacebound_unsafe_field_offset(void *access, void *field);
 int spacebound_class_is_record(void *token);
 
 #include "sb_fields.h"
+#include "sb_reflect_call.h"
 
 // The arguments of a call, which has checked them, with numbers of the types
 // that the method has.
@@ -20773,16 +20930,6 @@ void *spacebound_class_get_constructors(void *classToken) {
     return arr;
 }
 
-// Argument-vector accessors for generated __invoke/__construct bodies.
-// args_len returns -1 for a null actuals array; args_elem loads one slot
-// and assumes the caller already range-checked the index.
-int32_t spacebound_reflect_args_len(void *argsArray) {
-    if (!argsArray) {
-        return -1;
-    }
-    return ((array_header_t *)argsArray)->length;
-}
-
 void *spacebound_reflect_args_elem(void *argsArray, int32_t index) {
     return ((void **)((uint8_t *)argsArray + sizeof(array_header_t)))[index];
 }
@@ -20790,7 +20937,7 @@ void *spacebound_reflect_args_elem(void *argsArray, int32_t index) {
 // NOTE: Method/Constructor varargs take no packing path. Measured JDK
 // behavior is strict: the trailing array actual passes through the
 // ordinary reference check, and any other arity is IllegalArgument, so
-// generated bodies never repack.
+// nothing repacks them.
 
 // ---------------------------------------------------------------------------
 // Ordinary String, builder, Math, box, and exception hooks.
@@ -26107,20 +26254,14 @@ void spacebound_main_ended(void) {
 void spacebound_thread_take_trace(void *thread, void *error) {
     // The JVM keeps no more either.
     enum { MOST = 1024 };
-    trace_entry_t *copy = malloc(MOST * sizeof(trace_entry_t));
+    trace_entry_t *copy = NULL;
     size_t count = 0;
-    if (copy && sb_gc_pause_world()) {
+    if (sb_gc_pause_world()) {
         for (sb_gc_thread_t *t = sb_gc_threads; t; t = t->next) {
             void *object = t->object ? t->object : &spacebound_main_thread;
-            if (object != thread || !t->trace) {
-                continue;
-            }
-            const spacebound_frame_t *calls = *(spacebound_frame_t **)t->trace;
-            size_t depth = *t->trace_length;
-            count = depth < MOST ? depth : MOST;
-            for (size_t i = 0; i < count; i++) {
-                const spacebound_frame_t *call = &calls[depth - count + i];
-                copy[i] = (trace_entry_t){.cls = call->cls, .method = call->method, .file = call->file, .line = call->line};
+            if (object == thread && t->runs && t->stack_base) {
+                free(copy);
+                copy = list_calls((call_walk_t){t->frame, t->stack_base, *(run_call_t **)t->runs}, MOST, &count);
             }
         }
         sb_gc_resume_world();
