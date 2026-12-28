@@ -120,8 +120,8 @@ void *spacebound_class_get_type_parameters(void *token);
 
 // Closed-image reflection (Method / Field / Constructor shells).
 void spacebound_reflect_register(spacebound_class_t *declaring, void *methods, int nmethods, void *ctors,
-                               int nctors, void *fields, int nfields, void *invoke,
-                               void *construct, int class_modifiers, const char *nest_host, void *annos,
+                               int nctors, void *fields, int nfields, int calls, void (*guard)(void),
+                               void **dispatch, int class_modifiers, const char *nest_host, void *annos,
                                int nannos);
 void *spacebound_class_get_declared_methods(void *classToken);
 void *spacebound_class_get_declared_method(void *classToken, void *name, void *paramTypes, int paramCount);
@@ -180,7 +180,6 @@ void *spacebound_class_get_method(void *classToken, void *name, void *paramTypes
 void *spacebound_class_get_methods(void *classToken);
 void *spacebound_class_get_constructor(void *classToken, void *paramTypes, int paramCount);
 void *spacebound_class_get_constructors(void *classToken);
-int32_t spacebound_reflect_args_len(void *argsArray);
 void *spacebound_reflect_args_elem(void *argsArray, int32_t index);
 void *spacebound_class_get_declared_field(void *classToken, void *name);
 void *spacebound_class_get_field(void *classToken, void *name);
@@ -286,9 +285,7 @@ void spacebound_gc_poll(void);
 void *spacebound_next_cleared_reference(void);
 
 // Shadow stack for traces.
-void spacebound_push_frame(const char *cls, const char *method, const char *file);
-void spacebound_pop_frame(void);
-void spacebound_set_line(int line);
+void spacebound_enter_slow(void);
 
 // Throw paths. All capture the shadow stack and set spacebound_pending.
 // - throw_obj: athrow of any heap value (reads class from metadata).
@@ -602,8 +599,7 @@ void *spacebound_array_clone(void *array);
 void spacebound_index_exception_init(void *exc, long long index);
 // Implicit array bounds failure: "Index i out of bounds for length n".
 void spacebound_throw_aioobe(int index, int length);
-void spacebound_throw_null(int line, const char *message);
-void spacebound_throw_index(int line, int index, int length);
+void spacebound_throw_null(const char *message);
 // Appendable.append for a StringBuilder receiver. A null CharSequence appends
 // "null". A String or StringBuilder is appended as bytes. Any other receiver
 // or argument throws InternalError naming that class.

@@ -183,6 +183,25 @@ func dotted(_ binary: String) -> String {
     binary.replacingOccurrences(of: "/", with: ".")
 }
 
+/// The runtime has room for this many bytes of a name, and for what the
+/// descriptor of an array of the class adds to it.
+private let longestClassName = 500
+
+/// The name of the files that a class becomes on the way. Two classes can differ
+/// in what these cannot show, as `a/b_C` and `a_b/C`, or `a/C` and `a/c` on a Mac,
+/// and the name of a class can be longer than that of a file.
+func temporaryName(for className: String) -> String {
+    var start = className.replacingOccurrences(of: "/", with: "_").prefix(150)
+    while start.utf8.count > 150 { start.removeLast() }
+    var digest = SHA256.Digest()
+    digest.update(className)
+    return "\(start)-\(digest.finalize().prefix(16))"
+}
+
+/// What an object of a class is found by in the cache. Not "module": under that,
+/// builds from before `temporaryName` can have kept the object of another class.
+func moduleKey(_ text: String) -> [String] { ["class", text] }
+
 private func resolveJDKHomeForBuild(request: BuildRequest) throws -> String {
     guard let home = resolveJDKHome(explicit: request.jdkHome) else {
         throw BuildError.io(
@@ -1120,10 +1139,18 @@ private func buildExecutable(
     let generate = { @Sendable (className: String) throws -> GeneratedModule in
         let methods = moduleMethods[className] ?? []
         let unsupported = throwingMethods[className] ?? []
-        let base = className.replacingOccurrences(of: "/", with: "_")
+        let base = temporaryName(for: className)
         var result = GeneratedModule(
             className: className, methodCount: methods.count,
             llURL: tempDir.appendingPathComponent("\(base).ll"), oURL: tempDir.appendingPathComponent("\(base).o"))
+        if className.utf8.count > longestClassName {
+            result.diagnostics = [
+                UnsupportedDiagnostic(
+                    context: MethodContext(className: className, methodName: "", descriptor: ""), offset: nil,
+                    message: "the name of this class is longer than \(longestClassName) bytes")
+            ]
+            return result
+        }
         if !verifyModuleIndex, let digest = earlierObjects[className],
             compiler.fetch(digest: digest, output: result.oURL)
         {
@@ -1146,7 +1173,7 @@ private func buildExecutable(
             if !result.diagnostics.isEmpty { return result }
         }
         result.irBytes = text.utf8.count
-        result.digest = compiler.digest(language: .ir, key: ["module", text])
+        result.digest = compiler.digest(language: .ir, key: moduleKey(text))
         if verifyModuleIndex, let expected = earlierObjects[className], expected != result.digest {
             throw BuildError.io(
                 "module-index check failed for \(dotted(className)): reused object would differ")
