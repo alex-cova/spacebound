@@ -94,9 +94,12 @@ func loaderAnswer(owner: String, name: String) -> Int? {
 let perfCounter = "jdk/internal/perf/PerfCounter"
 
 /// Objects that are null here: the domain of the classes that a loader
-/// defines, and where they came from. No loader defines any.
+/// defines, and where they came from. No loader defines any. The address of
+/// `JceSecurity` stands for a class without a place, in a method that
+/// `JceSecurityMethods` replaces.
 func isIgnoredObject(caller: String, name: String) -> Bool {
     caller == classLoader && domainClasses.contains(name)
+        || caller == "javax/crypto/JceSecurity" && name == "java/net/URL"
         || isIgnoredPermission(caller: caller, name: name)
 }
 

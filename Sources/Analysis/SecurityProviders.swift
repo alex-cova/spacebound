@@ -5,12 +5,37 @@ import ClassFile
 /// other. `Provider.Service` makes the objects by the name of the class.
 private let providerTables: Set<String> = [
     "sun/security/provider/SunEntries", "sun/security/rsa/SunRsaSignEntries", "com/sun/crypto/provider/SunJCE",
+    ellipticCurveProvider,
 ]
+
+/// The provider of `jdk.crypto.ec`, which the JDK finds as a service. See
+/// `spacebound_service_module_provider`.
+let ellipticCurveProvider = "sun/security/ec/SunEC"
+
+let keyStoreClass = "java/security/KeyStore"
+/// In place of the name of a class: the condition that the program itself, not
+/// only the JDK, calls `KeyStore`. The JDK looks for the certificates in the
+/// directory of a JDK, and goes on without them.
+let keyStoreUse = "use of " + keyStoreClass
+
+/// Whether the call can ask for a service of that provider. The JDK's own code
+/// names most kinds of service, to check signed jars: a program that only
+/// makes digests would have the arithmetic of all curves.
+func usesEllipticCurves(caller: String, owner: String) -> Bool {
+    guard !isPlatformClassName(caller) || caller.hasPrefix("sun/security/ssl/") || caller.hasPrefix("javax/net/ssl/")
+    else { return false }
+    return owner == "java/security/Security" || owner.hasPrefix(keyStoreClass) || owner.hasPrefix("java/security/cert/")
+        || serviceKinds.values.contains(owner)
+            && !["java/security/MessageDigest", "javax/crypto/Mac", "javax/crypto/KeyGenerator"].contains(owner)
+}
 
 /// The classes that a method of such a list names. Each counts once the
 /// program has the class that gives out its kind of service, such as
 /// `java.security.MessageDigest`.
 func providedServices(by method: MethodRef, in classFile: ClassFile, code: CodeAttribute) -> [ReachabilityHint] {
+    if method.name == "<init>", classFile.superClass == "sun/security/util/KeyStoreDelegator" {
+        return keyStores(namedIn: code, of: classFile)
+    }
     guard providerTables.contains(method.className) else { return [] }
     var kind: String?
     var hints: [ReachabilityHint] = []
@@ -21,9 +46,13 @@ func providedServices(by method: MethodRef, in classFile: ClassFile, code: CodeA
         else { continue }
         if text.hasPrefix("sun.security.") || text.hasPrefix("com.sun.crypto.") {
             guard let kind else { continue }
-            var hint = ReachabilityHint(type: text.replacingOccurrences(of: ".", with: "/"), condition: kind)
-            hint.publicConstructors = true
-            hints.append(hint)
+            // A property decides how the name of one class ends.
+            for ending in text.hasSuffix("$") ? ["Current", "Legacy"] : [""] {
+                let type = text.replacingOccurrences(of: ".", with: "/") + ending
+                var hint = ReachabilityHint(type: type, condition: kind)
+                hint.publicConstructors = true
+                hints.append(hint)
+            }
         } else if let known = serviceKinds[text] {
             kind = known
         }
@@ -31,15 +60,29 @@ func providedServices(by method: MethodRef, in classFile: ClassFile, code: CodeA
     return hints
 }
 
+/// A key store that reads two formats passes the classes of both on, and makes
+/// the objects by reflection.
+private func keyStores(namedIn code: CodeAttribute, of classFile: ClassFile) -> [ReachabilityHint] {
+    code.instructions.compactMap { insn in
+        guard insn.opcode == .ldc || insn.opcode == .ldcW, case .constantPool(let index) = insn.operand,
+            case .class(let place) = try? classFile.pool.entry(at: index, source: classFile.thisClass),
+            let type = try? classFile.pool.utf8(at: place, source: classFile.thisClass)
+        else { return nil }
+        var hint = ReachabilityHint(type: type, condition: keyStoreUse)
+        hint.publicConstructors = true
+        return hint
+    }
+}
+
 /// `SecureRandom` is missing: the runtime has its own.
 private let serviceKinds: [String: String] = {
     let security = [
         "Signature", "KeyPairGenerator", "MessageDigest", "AlgorithmParameterGenerator", "AlgorithmParameters",
-        "KeyFactory", "KeyStore",
+        "KeyFactory",
     ]
     let certificates = ["CertificateFactory", "CertPathBuilder", "CertPathValidator", "CertStore"]
     let crypto = ["Cipher", "KeyAgreement", "KeyGenerator", "Mac", "SecretKeyFactory", "KEM"]
     return Dictionary(uniqueKeysWithValues:
-        security.map { ($0, "java/security/\($0)") } + certificates.map { ($0, "java/security/cert/\($0)") }
+        [("KeyStore", keyStoreUse)] + security.map { ($0, "java/security/\($0)") } + certificates.map { ($0, "java/security/cert/\($0)") }
             + crypto.map { ($0, "javax/crypto/\($0)") })
 }()
