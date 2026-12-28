@@ -8914,11 +8914,15 @@ static struct {
     spacebound_class_t *cls;
     long long base;
     long long parts[3];
+    // The field with the default locale.
+    void **default_place;
 } jdk_locale;
 
 void spacebound_adopt_locale(
-    spacebound_class_t *cls, long long base, long long language, long long country, long long variant) {
+    spacebound_class_t *cls, long long base, long long language, long long country, long long variant,
+    void **default_place) {
     jdk_locale.cls = cls;
+    jdk_locale.default_place = default_place;
     jdk_locale.base = base;
     jdk_locale.parts[0] = language;
     jdk_locale.parts[1] = country;
@@ -9041,6 +9045,8 @@ void *spacebound_locale_new(void) {
     return locale;
 }
 
+static void *string_map_case(void *v, int upper, char language);
+
 // Locale's constructors write the language in lower case and the country in
 // upper case, and replace the old codes of three languages.
 void spacebound_locale_init3(void *locale, void *language, void *country, void *variant) {
@@ -9050,8 +9056,8 @@ void spacebound_locale_init3(void *locale, void *language, void *country, void *
         return;
     }
     void **fields = (void **)((uint8_t *)locale + 8);
-    fields[0] = spacebound_string_lower(language);
-    fields[1] = spacebound_string_upper(country);
+    fields[0] = string_map_case(language, 0, 0);
+    fields[1] = string_map_case(country, 1, 0);
     fields[2] = variant;
     for (size_t i = 0; i < sizeof(renamed) / sizeof(renamed[0]); i++) {
         if (strcmp(((string_t *)fields[0])->data, renamed[i][0]) == 0) {
@@ -17388,6 +17394,25 @@ static void *proxy_method(spacebound_class_t *cls, const char *name, const char 
     return NULL;
 }
 
+// A handler can throw any exception. The caller of a method gets one that the
+// method does not declare inside an UndeclaredThrowableException.
+static void wrap_undeclared(spacebound_method_obj_t *method) {
+    spacebound_class_t *thrown = *(spacebound_class_t **)pending_obj;
+    if (is_subclass_of(thrown, lookup("java/lang/RuntimeException")) || is_subclass_of(thrown, lookup("java/lang/Error"))) {
+        return;
+    }
+    for (int i = 0; i < method->nexceptions; i++) {
+        spacebound_class_t *declared = lookup(method->exceptions[i]);
+        if (declared && is_subclass_of(thrown, declared)) {
+            return;
+        }
+    }
+    void *target = pending_obj;
+    spacebound_clear_pending();
+    spacebound_throw_builtin("java/lang/reflect/UndeclaredThrowableException", NULL);
+    spacebound_exception_init_cause(pending_obj, target);
+}
+
 void *spacebound_proxy_invoke(void *proxy, const char *ifaceBinary, const char *name,
                             const char *descriptor, void *args) {
     spacebound_dynamic_proxy_t *p = proxy;
@@ -17404,6 +17429,7 @@ void *spacebound_proxy_invoke(void *proxy, const char *ifaceBinary, const char *
         args = NULL;
     }
     void *method = proxy_method(p->cls, name, descriptor);
+    int is_described = method != NULL;
     spacebound_class_t *declaring = method ? NULL : lookup(ifaceBinary);
     if (!method && !declaring) {
         spacebound_throw_builtin("java/lang/IllegalArgumentException", "proxy interface not in image");
@@ -17420,7 +17446,11 @@ void *spacebound_proxy_invoke(void *proxy, const char *ifaceBinary, const char *
         m->fn = NULL;
         method = m;
     }
-    return call_invocation_handler(p->handler, proxy, method, args);
+    void *result = call_invocation_handler(p->handler, proxy, method, args);
+    if (spacebound_pending && is_described) {
+        wrap_undeclared(method);
+    }
+    return result;
 }
 
 // What a handler returned for a method whose type is a class other than
@@ -18542,7 +18572,8 @@ static int class_visible(spacebound_class_t *caller, spacebound_class_t *cls) {
         return 0;
     }
     module_t *from = spacebound_class_get_module(caller), *module = spacebound_class_get_module(cls);
-    return from == module || !module || !module->name || module_shares(module, package_of(cls), from, 0);
+    // The modules of the JDK export more to each other than to a program.
+    return (from && from->name) || !module || !module->name || module_shares(module, package_of(cls), from, 0);
 }
 
 static int reflect_member_accessible(
@@ -21378,7 +21409,40 @@ static void case_emit_cp(uint16_t *out, int *w, int cp) {
     }
 }
 
-static void *string_map_case(void *v, int upper) {
+#include "sb_case.h"
+
+// The rules that a language has of its own: `t` for Turkish and Azeri, `l` for
+// Lithuanian, 0 for all others.
+static char case_rules(const char *language, int length) {
+    if (length != 2) {
+        return 0;
+    }
+    return memcmp(language, "tr", 2) == 0 || memcmp(language, "az", 2) == 0 ? 't' : memcmp(language, "lt", 2) == 0 ? 'l' : 0;
+}
+
+static char case_rules_of(void *locale) {
+    string_t *language = spacebound_locale_get_language(locale);
+    return language ? case_rules(language->data, language->len) : 0;
+}
+
+// Those of Locale.getDefault(), which is the one of the host until the program
+// changes it.
+static char default_case_rules(void) {
+    void *locale = jdk_locale.default_place ? *jdk_locale.default_place : locale_default;
+    if (locale) {
+        return case_rules_of(locale);
+    }
+    static _Atomic(signed char) host = -1;
+    signed char rules = atomic_load(&host);
+    if (rules < 0) {
+        const char *language = host_locale(0).language;
+        rules = case_rules(language, (int)strlen(language));
+        atomic_store(&host, rules);
+    }
+    return rules;
+}
+
+static void *string_map_case(void *v, int upper, char language) {
     string_t *s = v;
     int n = 0;
     uint16_t *u = utf16_units(s->data, s->len, &n);
@@ -21393,7 +21457,16 @@ static void *string_map_case(void *v, int upper) {
         int advance = 1;
         int cp = wb_code_point_at(u, n, i, &advance);
         int mapped[3];
-        int mapped_n = 1;
+        int mapped_n = language ? case_of_language(language, u, n, i, cp, upper, mapped) : -1;
+        if (mapped_n >= 0) {
+            changed = 1;
+            for (int k = 0; k < mapped_n; k++) {
+                case_emit_cp(out, &w, mapped[k]);
+            }
+            i += advance;
+            continue;
+        }
+        mapped_n = 1;
         if (!upper && cp == 0x0130) {
             mapped[0] = 0x0069;
             mapped[1] = 0x0307;
@@ -21432,28 +21505,19 @@ static void *string_map_case(void *v, int upper) {
 }
 
 void *spacebound_string_lower(void *v) {
-    return string_map_case(v, 0);
+    return string_map_case(v, 0, default_case_rules());
 }
 
 void *spacebound_string_upper(void *v) {
-    return string_map_case(v, 1);
+    return string_map_case(v, 1, default_case_rules());
 }
 
-// Turkish, Azeri and Lithuanian have their own case rules, which this
-// runtime does not have.
 void *spacebound_string_case_locale(void *v, void *locale, int upper) {
     if (!locale) {
         spacebound_throw_builtin("java/lang/NullPointerException", NULL);
         return NULL;
     }
-    string_t *language = spacebound_locale_get_language(locale);
-    if (language && language->len == 2
-        && (memcmp(language->data, "tr", 2) == 0 || memcmp(language->data, "az", 2) == 0
-            || memcmp(language->data, "lt", 2) == 0))
-    {
-        spacebound_trap_unimplemented_jdk("java/lang/String case mapping for tr, az and lt");
-    }
-    return string_map_case(v, upper);
+    return string_map_case(v, upper, case_rules_of(locale));
 }
 
 void *spacebound_string_replace_char(void *v, int old_ch, int new_ch) {

@@ -1697,7 +1697,7 @@ struct ModuleGen {
             emit("declare void @spacebound_adopt_loaders(ptr, i64, i64, i64, i64, i32)")
         }
         if classFile.thisClass == localeOwner {
-            emit("declare void @spacebound_adopt_locale(ptr, i64, i64, i64, i64)")
+            emit("declare void @spacebound_adopt_locale(ptr, i64, i64, i64, i64, ptr)")
         }
         if classFile.thisClass == patternErrorConstructor.className {
             emit("declare void @spacebound_adopt_pattern_error(ptr, ptr, i64)")
@@ -2214,7 +2214,7 @@ struct ModuleGen {
             )
         }
         emitLoaderAdoption(meta: meta)
-        emitLocaleAdoption(meta: meta)
+        emitLocaleAdoption(meta: meta, fieldGlobals: fieldGlobals)
         emitAddressAdoption(meta: meta)
         emitPatternErrorAdoption(meta: meta)
         emitJDKDataFiles()

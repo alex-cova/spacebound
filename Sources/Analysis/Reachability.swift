@@ -1222,7 +1222,13 @@ public final class ReachabilitySession {
             readsPermittedClasses = true
             for name in classOrder { notePermittedClasses(of: name) }
         }
-        if owner == "java/lang/reflect/Proxy", name == "newProxyInstance" { result.makesProxies = true }
+        if owner == "java/lang/reflect/Proxy", name == "newProxyInstance" {
+            result.makesProxies = true
+            // What the runtime throws for an exception that the method does not declare.
+            noteCall(MethodRef(
+                className: "java/lang/reflect/UndeclaredThrowableException", name: "<init>",
+                descriptor: "(Ljava/lang/Throwable;)V"))
+        }
         if owner == "java/lang/Class", name == "getInterfaces", !readsInterfaces {
             readsInterfaces = true
             for name in runtimeClassInterfaces { noteClass(name) }

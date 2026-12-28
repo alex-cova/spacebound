@@ -168,8 +168,10 @@ extension ModuleGen {
             "  call void @spacebound_adopt_loaders(ptr @\(meta), i64 \(layout.size), \(offsets.joined(separator: ", ")), i32 \(load))"
         )
     }
-    /// Functions of the runtime read the language and the country of a locale.
-    mutating func emitLocaleAdoption(meta: String) {
+
+    /// Functions of the runtime read the language and the country of a locale,
+    /// and which one is the default.
+    mutating func emitLocaleAdoption(meta: String, fieldGlobals: [String: String]) {
         let base = "sun/util/locale/BaseLocale"
         guard classFile.thisClass == localeOwner else { return }
         func offset(of field: String, in owner: String) -> Int {
@@ -178,9 +180,11 @@ extension ModuleGen {
                 context: MethodContext(className: owner, methodName: "<clinit>", descriptor: "()V"))
             return layout?.fields[field]?.byteOffset ?? 0
         }
+        let defaultLocale = mangleField(className: localeOwner, name: "defaultLocale", descriptor: "L\(localeOwner);")
         let offsets = ["language", "region", "variant"].map { offset(of: "\($0):Ljava/lang/String;", in: base) }
         emit(
             "  call void @spacebound_adopt_locale(ptr @\(meta), i64 \(offset(of: "baseLocale:L\(base);", in: localeOwner)), "
-                + offsets.map { "i64 \($0)" }.joined(separator: ", ") + ")")
+                + offsets.map { "i64 \($0)" }.joined(separator: ", ")
+                + ", ptr \(fieldGlobals[defaultLocale] == nil ? "null" : "@\(defaultLocale)"))")
     }
 }

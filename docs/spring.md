@@ -105,7 +105,6 @@ A default build compiles any class of `java.base` from the JDK when reachable co
 
 Known limits:
 
-- `String.toLowerCase(Locale)` and `toUpperCase(Locale)` abort for Turkish, Azeri and Lithuanian, which have their own case rules.
 - `VarHandle` works for fields and array elements of every type, and converts the values of a call as the JVM does. For an element of an array, the types of the call must be those of the array. `MethodHandles.byteArrayViewVarHandle` and `byteBufferViewVarHandle` lead to the numbers in a `byte[]` and in a `ByteBuffer`, with all operations.
 - `ForkJoinPool` and its common pool are the JDK's own. `ForkJoinTask.get` and `join` throw a new exception with the original as its cause, as on the JVM, but the trace of the new one has no lines for the reflection that makes it.
 - `PropertyDescriptor` works out property types from erased types. When a bean inherits an accessor from a generic superclass, the program aborts and names the method. `Introspector.getBeanInfo` does not compile. The accessors of a bean are found by reflection, so they need `--reflection=full` unless the program also calls them.
