@@ -112,6 +112,34 @@ private func binaryName(_ name: String) -> String {
     name.replacingOccurrences(of: ".", with: "/")
 }
 
+/// The classes that a class names in a `.properties` file beside it, which has
+/// its name: interfaces, each with the classes to make for it. The library of
+/// Spring for SOAP does so, for instance. They are needed once the class is.
+public func neighborHints(
+    _ inputs: [String], names: Set<String>, catalog: SpringCatalog?
+) -> [ReachabilityHint] {
+    var hints: [ReachabilityHint] = []
+    let suffix = ".properties"
+    for input in inputs {
+        let files = (try? catalog?.springResources(path: input, root: "", directory: "", suffixes: [suffix]))
+            ?? (try? ClassSource.resources(path: input, root: "", directory: "", suffixes: [suffix])) ?? []
+        for file in files {
+            let owner = String(file.name.dropLast(suffix.count))
+            guard names.contains(owner), let data = file.data else { continue }
+            for (key, value) in parseProperties(String(decoding: data, as: UTF8.self)) where names.contains(binaryName(key)) {
+                for name in value.split(separator: ",") {
+                    let type = binaryName(name.trimmingCharacters(in: .whitespacesAndNewlines))
+                    guard names.contains(type) else { continue }
+                    var hint = ReachabilityHint(type: type, condition: owner)
+                    hint.allConstructors = true
+                    hints.append(hint)
+                }
+            }
+        }
+    }
+    return hints
+}
+
 /// `java.util.Properties`-style lines: comments, continuation lines with a
 /// trailing backslash, and `key=value`. Spring's files use no escapes in
 /// class names or keys.

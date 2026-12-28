@@ -911,6 +911,7 @@ private func buildExecutable(
             })
     }()
     lazy var hints: [ReachabilityHint] = metadataHints + springHints
+        + (request.reflection == .minimal ? [] : neighborHints(request.inputs, names: inputNames, catalog: resourceCatalog))
     func classesNamed(_ prefix: String) -> [String] { inputNames.filter { $0.hasPrefix(prefix) } }
     var expressions = ExpressionNames()
     var reachabilityPasses = 0
