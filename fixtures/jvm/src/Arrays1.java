@@ -27,6 +27,26 @@ public class Arrays1 {
         types();
         copies();
         order();
+        sorting();
+    }
+
+    /** Half a million values, which take minutes where the time is the square of the length. */
+    static void sorting() {
+        int n = 500000;
+        long seed = 1;
+        int[] ints = new int[n]; long[] longs = new long[n]; short[] shorts = new short[n]; char[] chars = new char[n];
+        byte[] bytes = new byte[n]; float[] floats = new float[n]; double[] doubles = new double[n]; String[] texts = new String[n];
+        for (int i = 0; i < n; i++) {
+            seed = seed * 6364136223846793005L + 1442695040888963407L;
+            ints[i] = (int) (seed >> 20); longs[i] = seed; shorts[i] = (short) (seed >> 30); chars[i] = (char) (seed >> 30);
+            bytes[i] = (byte) (seed >> 40); floats[i] = (float) seed / 7; doubles[i] = seed / 1e9; texts[i] = Long.toString(seed, 36);
+        }
+        floats[1] = Float.NaN; floats[2] = -0f; floats[3] = 0f; doubles[1] = Double.NaN; doubles[2] = -0.0; doubles[3] = 0.0; longs[4] = Long.MIN_VALUE; longs[5] = Long.MAX_VALUE;
+        Arrays.sort(ints); Arrays.sort(longs); Arrays.sort(shorts); Arrays.sort(chars); Arrays.sort(bytes); Arrays.sort(floats); Arrays.sort(doubles); Arrays.sort(texts);
+        System.out.println(Arrays.hashCode(ints) + " " + Arrays.hashCode(longs) + " " + Arrays.hashCode(shorts) + " " + Arrays.hashCode(chars)
+            + " " + Arrays.hashCode(bytes) + " " + Arrays.hashCode(floats) + " " + Arrays.hashCode(doubles) + " " + Arrays.hashCode(texts));
+        Arrays.sort(longs); Arrays.sort(bytes);
+        System.out.println(longs[0] + " " + longs[n / 2] + " " + longs[n - 1] + " " + bytes[0] + " " + bytes[n - 1] + " " + Arrays.binarySearch(longs, longs[777]));
     }
 
     static void stores() {
