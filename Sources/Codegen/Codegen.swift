@@ -533,8 +533,8 @@ struct EmittedLambda {
     /// See `LambdaSite.markers`.
     let markers: [String]
     let samName: String
-    let samDescriptor: String
-    let trampoline: String
+    /// The function for each descriptor of the method.
+    let trampolines: [String: String]
     let captureDescriptors: [String]
     let functionIR: String
     var captureCount: Int { captureDescriptors.count }
@@ -1939,10 +1939,10 @@ struct ModuleGen {
         for lam in lambdas {
             let vtable = mangleVtable(className: lam.className)
             let entries = context.vtableEntries(
-                signatures: [(lam.samName, lam.samDescriptor)]
+                signatures: lam.trampolines.keys.sorted().map { (lam.samName, $0) }
                     + lam.interfaces.flatMap { dispatchedSignatures(of: $0, hierarchy: context.hierarchy) }
             ) { name, descriptor in
-                if name == lam.samName && descriptor == lam.samDescriptor { return "@\(lam.trampoline)" }
+                if name == lam.samName, let trampoline = lam.trampolines[descriptor] { return "@\(trampoline)" }
                 for interface in lam.interfaces {
                     if let body = lambdaDefaultImpl(interfaceName: interface, name: name, descriptor: descriptor) {
                         return body
@@ -12245,8 +12245,6 @@ struct MethodEmitter {
     mutating func emitLambda(site: LambdaSite, at offset: Int, depth: inout Int) throws {
         let className =
             "spacebound/lambda/\(classFile.thisClass)$\(method.name)$\(method.descriptor)$\(offset)"
-        let trampoline = mangleMethod(
-            className: className, name: site.samName, descriptor: site.samDescriptor)
         let captureCount = site.captureDescriptors.count
         var caps: [String] = []
         for _ in 0 ..< captureCount {
@@ -12272,12 +12270,18 @@ struct MethodEmitter {
             }
         }
         pushPtr(obj, depth: &depth)
-        let functionIR = try lambdaTrampoline(
-            site: site, className: className, trampoline: trampoline, at: offset)
+        var trampolines: [String: String] = [:]
+        var functions: [String] = []
+        for site in [site] + site.bridges where trampolines[site.samDescriptor] == nil {
+            let trampoline = mangleMethod(className: className, name: site.samName, descriptor: site.samDescriptor)
+            trampolines[site.samDescriptor] = trampoline
+            functions.append(try lambdaTrampoline(
+                site: site, className: className, trampoline: trampoline, at: offset))
+        }
         emittedLambdas.append(EmittedLambda(
             className: className, interfaceName: site.interfaceName, markers: site.markers,
-            samName: site.samName, samDescriptor: site.samDescriptor,
-            trampoline: trampoline, captureDescriptors: site.captureDescriptors, functionIR: functionIR))
+            samName: site.samName, trampolines: trampolines,
+            captureDescriptors: site.captureDescriptors, functionIR: functions.joined(separator: "\n")))
     }
 
     enum LambdaTarget {
