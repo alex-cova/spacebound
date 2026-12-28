@@ -56,6 +56,13 @@ public class Identity {
         System.out.println(int.class.getSuperclass() + " " + Runnable.class.getSuperclass() + " " + Object.class.getSuperclass() + " " + int[][].class.getSuperclass() + " " + Runnable.class + " " + int.class + " " + int[].class);
         System.out.println(new Pair(1, 2) + " " + new Pair(1, 2).equals(new Pair(1, 2)) + " " + new Pair("a", 2).hashCode() + " " + new Pair(null, -1).hashCode() + " " + Color.RED + Color.valueOf("BLUE").compareTo(Color.RED));
 
+        // Arrays of arrays that the runtime makes have one class too. With a new one for each, this took minutes.
+        var method = Identity.class.getMethod("main", String[].class);
+        long before = System.nanoTime(), sum = 0;
+        for (int i = 0; i < 100_000; i++) sum += method.getParameterAnnotations().length;
+        System.out.println(sum + " " + (method.getParameterAnnotations().getClass() == java.lang.annotation.Annotation[][].class)
+            + " " + (System.nanoTime() - before < 10_000_000_000L));
+
         Object lock = new Object();
         attempt("notify", lock::notify); attempt("notifyAll", lock::notifyAll);
         attempt("wait", () -> { try { lock.wait(1); } catch (InterruptedException e) { System.out.println(e); } });
