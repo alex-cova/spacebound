@@ -591,6 +591,8 @@ void *spacebound_array_clone(void *array);
 void spacebound_index_exception_init(void *exc, long long index);
 // Implicit array bounds failure: "Index i out of bounds for length n".
 void spacebound_throw_aioobe(int index, int length);
+void spacebound_throw_null(int line, const char *message);
+void spacebound_throw_index(int line, int index, int length);
 // Appendable.append for a StringBuilder receiver. A null CharSequence appends
 // "null". A String or StringBuilder is appended as bytes. Any other receiver
 // or argument throws InternalError naming that class.
