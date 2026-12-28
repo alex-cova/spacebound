@@ -241,6 +241,8 @@ public struct CodegenContext: Sendable {
     /// Bodies compiled in this unit. Nil means every loaded method with
     /// code is compiled. Vtables only reference compiled bodies.
     public let compiledMethods: Set<MethodRef>?
+    /// Methods of the JDK without code that calls through a table reach.
+    public let hookedTargets: Set<MethodRef>
     /// The methods that the program reaches without its expressions. Another
     /// one that Spacebound cannot compile throws when it is called. Nil if
     /// that fails the build for all of them.
@@ -318,6 +320,7 @@ public struct CodegenContext: Sendable {
         deadInvokes: Set<DeadInvoke> = [],
         enumClasses: Set<String> = [],
         compiledMethods: Set<MethodRef>? = nil,
+        hookedTargets: Set<MethodRef> = [],
         requiredMethods: Set<MethodRef>? = nil,
         assertionsAsDisabled: Set<String> = [],
         admittedClasses: Set<String> = [],
@@ -356,6 +359,7 @@ public struct CodegenContext: Sendable {
         self.vtableSlots = vtableSlots
         self.enumClasses = enumClasses
         self.compiledMethods = compiledMethods
+        self.hookedTargets = hookedTargets
         self.requiredMethods = requiredMethods
         self.assertionsAsDisabled = assertionsAsDisabled
         self.admittedClasses = admittedClasses
@@ -769,6 +773,8 @@ struct ModuleGen {
     /// Registration records emitted for this module, kept by @llvm.compiler.used.
     var registrationSymbols: [String] = []
     private var inlined: [String: String] = [:]
+    /// By their names, the functions of `hookCallerReference` and what they call.
+    var hookCallers: [String: (owner: String, method: MethodInfo, exactly: Bool)] = [:]
 
     init(classFile: ClassFile, methods: [(method: MethodInfo, analysis: MethodAnalysis)], context: CodegenContext) {
         self.classFile = classFile
@@ -963,7 +969,13 @@ struct ModuleGen {
         emitMetaGlobals(fieldGlobals: &fieldGlobals)
         // Declares shadowed by a same-module define are redundant;
         // LLVM tolerates them, but skipping keeps modules clean.
-        let defined: Set<String> = Set(emitted).union(inlined.keys)
+        var defined: Set<String> = Set(emitted).union(inlined.keys)
+        for hook in hookCallerBodies(
+            besides: defined, fieldGlobals: &fieldGlobals, stringStaticInits: &stringStaticInits)
+        {
+            bodies.append(hook.body)
+            defined.insert(hook.name)
+        }
         for label in declares.sorted() {
             let name = label.split(separator: "@", maxSplits: 1).last?.split(separator: "(").first.map(String.init) ?? ""
             if defined.contains(name) { continue }
@@ -1097,7 +1109,11 @@ struct ModuleGen {
         // implement or a proxy answers.
         prepareReflectCalls(emitted: [], hasBodies: false, fieldGlobals: &fieldGlobals)
         let callers = nativeCallers(fieldGlobals: &fieldGlobals, stringStaticInits: &metaStringStaticInits)
+        let hooks = hookCallerBodies(
+            besides: [], fieldGlobals: &fieldGlobals, stringStaticInits: &metaStringStaticInits)
+        let hooked = Set(hooks.map(\.name))
         for label in declares.sorted() {
+            if hooked.contains(label.split(separator: "@", maxSplits: 1).last?.split(separator: "(").first.map(String.init) ?? "") { continue }
             emit(label)
         }
         for (_, line) in fieldGlobals.sorted(by: { $0.key < $1.key }) {
@@ -1122,7 +1138,7 @@ struct ModuleGen {
             emit("@llvm.used = appending global [\(registrationSymbols.count) x ptr] ["
                 + registrationSymbols.map { "ptr \($0)" }.joined(separator: ", ") + "], section \"llvm.metadata\"")
         }
-        for body in callers {
+        for body in callers + hooks.map(\.body) {
             emit(body)
         }
         return trimUnusedIRDeclarations(output.bytes, preludeOffset: preludeOffset)
@@ -1192,6 +1208,7 @@ struct ModuleGen {
             }
             return (throwableDefault(of: cls, name: name, descriptor: descriptor, hierarchy: context.hierarchy)
                 ?? vtableDefault(name: name, descriptor: descriptor)).map(mangledReference(to:))
+                ?? inheritedCallerReference(name: name, descriptor: descriptor)
         }
         declareAdoptedAddresses(fieldGlobals: &fieldGlobals)
         declareJDKDataFiles(fieldGlobals: &fieldGlobals)
@@ -1283,7 +1300,15 @@ struct ModuleGen {
     /// to a default. Returns an IR value reference.
     mutating func vtableImpl(name: String, descriptor: String) -> String? {
         switch context.tableMethod(of: classFile.thisClass, name: name, descriptor: descriptor) {
-        case .method(let ref): return compiledReference(toMethodOn: ref.className, name: ref.name, descriptor: descriptor)
+        case .method(let ref):
+            // A method that compiled code writes where it is called.
+            if let owner = context.hierarchy.classes[ref.className], owner.accessFlags & 0x0200 == 0,
+                let method = owner.methods.first(where: { $0.name == ref.name && $0.descriptor == descriptor }),
+                let caller = hookCallerReference(to: method, of: ref.className)
+            {
+                return caller
+            }
+            return compiledReference(toMethodOn: ref.className, name: ref.name, descriptor: descriptor)
         case .native(let method, let owner): return nativeCallerReference(to: method, of: owner)
         case nil: return nil
         }

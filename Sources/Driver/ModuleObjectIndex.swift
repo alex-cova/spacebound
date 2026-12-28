@@ -214,6 +214,7 @@ struct ModuleObjectIndex: Sendable {
             append(label, [digest.finalize()])
         }
         appendMethodSet("compiled", codegen.compiledMethods)
+        appendMethodSet("hooked", codegen.hookedTargets)
         appendMethodSet("required", codegen.requiredMethods)
         append("vtable", codegen.vtableSlots.flatMap { [$0.name, $0.descriptor] })
         append(slots == nil ? "own slots" : "shared slots", (slots ?? [:]).sorted { $0.key < $1.key }.flatMap {

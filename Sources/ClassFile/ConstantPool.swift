@@ -32,6 +32,8 @@ public struct ConstantPool: Sendable {
 
     public var count: Int { entries.count }
 
+    var contents: (entries: [ConstantPoolEntry?], utf8Bytes: [Int: [UInt8]]) { (entries, utf8Bytes) }
+
     init(entries: [ConstantPoolEntry?], utf8Bytes: [Int: [UInt8]] = [:]) {
         self.entries = entries
         self.utf8Bytes = utf8Bytes

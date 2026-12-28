@@ -29,7 +29,7 @@ public enum CallClass {
     /// With `declaration`, a call goes to the method of a superclass or an
     /// interface instead, which can have another descriptor.
     public static func make(
-        calling methods: [MethodInfo], reading fields: [FieldInfo], of target: ClassFile,
+        calling methods: [MethodInfo], reading fields: [FieldInfo], of target: ClassFile, exactly: Bool = false,
         declaration: (MethodInfo) -> (owner: ClassFile, descriptor: String)? = { _ in nil }
     ) throws -> ClassFile {
         var pool = PoolBuilder()
@@ -75,7 +75,7 @@ public enum CallClass {
             } else {
                 loads.insert((0x19, 1), at: 0)
                 call = isInterface
-                    ? [0xB9] + operand + [UInt8(loads.reduce(0) { $0 + $1.slots }), 0] : [0xB6] + operand
+                    ? [0xB9] + operand + [UInt8(loads.reduce(0) { $0 + $1.slots }), 0] : [exactly ? 0xB7 : 0xB6] + operand
             }
             let caller = CallClass.method(calling: method, of: target.thisClass)
             // The runtime copies whether the last parameter takes any number of
@@ -125,6 +125,11 @@ struct PoolBuilder {
     private var entries: [ConstantPoolEntry?] = [nil]
     private var bytes: [Int: [UInt8]] = [:]
     private var texts: [String: Int] = [:]
+
+    init() {}
+
+    /// A pool to add entries to.
+    init(_ pool: ConstantPool) { (entries, bytes) = pool.contents }
 
     private mutating func add(_ entry: ConstantPoolEntry) -> Int {
         entries.append(entry)

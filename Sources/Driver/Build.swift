@@ -1697,6 +1697,13 @@ private func buildExecutable(
         deadInvokes: reachability.deadInvokes,
         enumClasses: layoutData.enumClasses,
         compiledMethods: compiledMethods,
+        hookedTargets: reachability.platformTargets.filter {
+            // The runtime has `Thread` in C.
+            $0.className == threadOwner || !compiledMethods.contains($0)
+                && (isHookedJDKBody(owner: $0.className, name: $0.name, descriptor: $0.descriptor)
+                || isIntrinsic(
+                    owner: $0.className, name: $0.name, descriptor: $0.descriptor, isStatic: false, isLoaded: true))
+        },
         requiredMethods: requiredMethods,
         assertionsAsDisabled: assertionsAsDisabled,
         admittedClasses: Set(universe.jdkPinned.keys),
