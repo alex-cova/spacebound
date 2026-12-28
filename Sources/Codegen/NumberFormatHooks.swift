@@ -24,12 +24,12 @@ func numberFormatCallerFunction(caller: String, owner: String, name: String) -> 
     }
 }
 
-/// Short forms such as `12K`, and the names and lists that need a provider of every locale.
+/// Short forms such as `12K`, and the names that need a provider of every locale.
 func isUnimplementedNumberFormatClass(caller: String, name: String) -> Bool {
     switch caller {
     case numberProvider, symbolsProvider: return ["java/text/CompactNumberFormat", localeProvider, localeResources].contains(name)
     case symbols, numberFormat:
-        return [localeProvider, localeResources, "sun/util/locale/provider/LocaleServiceProviderPool"].contains(name)
+        return [localeProvider, localeResources].contains(name)
     default: return false
     }
 }

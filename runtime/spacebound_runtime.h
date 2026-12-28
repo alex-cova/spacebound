@@ -368,6 +368,10 @@ typedef struct {
 } spacebound_generics_t;
 
 void spacebound_register_generics(const spacebound_generics_t *generics);
+
+// `StringCharsets`, for the charsets that the runtime does not know itself. The
+// last argument is a charset or its name.
+void spacebound_register_charsets(void *(*encode)(void *, void *), void *(*decode)(void *, int, int, void *));
 void spacebound_register_calls(void);
 void spacebound_register_resources(const spacebound_resource_t *resources, int count, const unsigned char *data);
 void spacebound_report_thread(const char *name);

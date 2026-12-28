@@ -197,6 +197,98 @@ static void test_large(void) {
     check(!start_of(p), "a dead large object is unmapped");
 }
 
+#define WORKERS 4
+#define LIST 2000
+
+// Two threads that own cells of one chunk must never get the same one, also
+// while others start, finish and collect.
+static _Atomic int damaged;
+
+static node_t *numbered_list(int64_t seed) {
+    node_t *head = NULL;
+    for (int i = 0; i < LIST; i++) {
+        size_t extra = (size_t)(i % 5) * 24;
+        node_t *n = sb_gc_alloc(sizeof(node_t) + extra, SB_GC_OBJECT);
+        damaged |= !all_zero((char *)n, sizeof(node_t) + extra);
+        n->next = head;
+        n->value = seed + i;
+        head = n;
+        sb_gc_alloc((size_t)(i % 700), SB_GC_ATOMIC);
+    }
+    return head;
+}
+
+static void *worker(void *arg) {
+    sb_gc_thread_t *t = arg;
+    void *volatile base = NULL;
+    sb_gc_thread_begin(t, (char *)__builtin_frame_address(0) + 2 * sizeof(void *));
+    for (int round = 0; round < 40; round++) {
+        int64_t seed = (int64_t)(uintptr_t)t + round;
+        node_t *volatile list = numbered_list(seed);
+        base = list;
+        if (round % 10 == 9) {
+            sb_gc_collect();
+        }
+        numbered_list(-1);
+        int i = LIST;
+        for (node_t *n = base; n; n = n->next) {
+            damaged |= n->value != seed + --i;
+        }
+        damaged |= i != 0;
+    }
+    sb_gc_remove_thread(t);
+    return NULL;
+}
+
+static size_t cache_count(void) {
+    size_t n = 0;
+    for (sb_gc_cache_t *c = sb_gc_caches; c; c = c->next) {
+        n++;
+    }
+    return n;
+}
+
+static void test_threads(void) {
+    sb_gc_self->stack_base = NULL;
+    for (int batch = 0; batch < 3; batch++) {
+        pthread_t threads[WORKERS];
+        for (int i = 0; i < WORKERS; i++) {
+            if (pthread_create(&threads[i], NULL, worker, sb_gc_add_thread(NULL)) != 0) {
+                check(0, "threads start");
+                return;
+            }
+        }
+        sb_gc_enter_safe();
+        for (int i = 0; i < WORKERS; i++) {
+            pthread_join(threads[i], NULL);
+        }
+        sb_gc_leave_safe();
+    }
+    check(!damaged, "threads never share a cell, and get zeroed ones");
+    check(cache_count() <= WORKERS + 2, "a new thread takes over what a finished one allocated from");
+    collect();
+    check(sb_gc_live == 0, "cells that threads owned and did not use are free again");
+}
+
+// Threads that end early must not hide memory from the threshold.
+static void test_budget(void) {
+    collect();
+    sb_gc_enabled = 0;
+    sb_gc_alloc(16, SB_GC_ATOMIC);
+    size_t before = atomic_load(&sb_gc_since);
+    check(before >= SB_GC_MIN_QUANTUM / 2, "cells count from when a thread takes them");
+    size_t sum = 0;
+    while (sum < ((size_t)8 << 20)) {
+        sb_gc_alloc(48, SB_GC_ATOMIC);
+        sum += 48;
+    }
+    size_t counted = atomic_load(&sb_gc_since) - before;
+    check(counted + SB_GC_MAX_QUANTUM >= sum && counted <= sum + 2 * SB_GC_MAX_QUANTUM,
+        "the count follows what is allocated");
+    sb_gc_enabled = 1;
+    collect();
+}
+
 int main(void) {
     setenv("SPACEBOUND_GC", "1", 1);
     unsetenv("SPACEBOUND_GC_STRESS");
@@ -207,6 +299,8 @@ int main(void) {
     test_long_list();
     test_weak_and_native();
     test_large();
+    test_threads();
+    test_budget();
     if (failures) {
         return 1;
     }

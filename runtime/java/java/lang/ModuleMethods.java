@@ -94,7 +94,11 @@ final class ModuleMethods {
         }
         Objects.requireNonNull(other);
         if (module.isNamed()) {
-            checkNativeCaller(module);
+            // A package that is open to the program is open to all of it.
+            Module caller = callerModule();
+            if (caller != module && !module.isOpen(pkg, caller)) {
+                throw new IllegalCallerException(pkg + " is not open to " + caller);
+            }
             if (!hasPackage(module, pkg)) {
                 throw new IllegalArgumentException("package " + pkg + " not in contents");
             }

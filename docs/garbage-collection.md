@@ -6,12 +6,13 @@ The [v10 contract](beta-subset-v10.md) includes the collector.
 
 ## Design
 
+- **Each thread allocates from cells of its own.** It takes a range of free cells of one size from the shared chunks under a lock, 8 KB at first and up to 64 KB as it goes on, and then hands them out by advancing a pointer. Most allocations therefore take no lock and write no shared memory. Objects above 32 KB get memory of their own under the lock. A range counts as allocated from the moment a thread takes it. Each collection takes back the cells that threads have not used, and a finished thread leaves its cells to the next one that starts.
 - **Stop-the-world mark-sweep.** One collection runs at a time while every other Java thread is stopped. It starts when the program has allocated as much as survived the last collection, and at least 32 MB.
 - **Objects never move.** The identity hash is the address, and monitors and exception records are keyed by it.
 - **Stacks and registers are scanned conservatively.** Any word that points into an object, also into its middle, keeps it. Compiled code therefore needs no stack maps, at any optimization level. The cost is that a stale word can keep garbage for longer.
 - **Objects are scanned by type.** The compiler emits the offsets of the reference fields of each class (`gc_refs`), and each module registers its static reference fields. A class with an unknown superclass has no map and every word is scanned.
 - **Weak and phantom references are cleared after marking.** Their map has a negative count and names the referent and the queue at the end, so marking skips the referent. A cleared reference that has a queue waits in the collector, and the queue enqueues it at the next `poll`, `remove` or `isEnqueued`; there is no reference handler thread. Soft references are strong: the JVM only promises to clear them before it runs out of memory. Because stacks are scanned conservatively, a stale word can delay clearing.
-- **Threads stop themselves.** They check a flag on method entry, on allocation, and at backward branches. A thread that blocks (monitor, `wait`, `sleep`, `join`, socket or stdin I/O) counts as stopped until it returns.
+- **Threads stop themselves.** They check a flag on method entry, at backward branches, and when an allocation needs more cells, which is at least every 64 allocations of one size. A thread that blocks (monitor, `wait`, `sleep`, `join`, socket or stdin I/O) counts as stopped until it returns.
 
 There is no heap limit option. `OutOfMemoryError` handling is unchanged: running out of memory ends the process. Finalizers and `Cleaner` get no support from the collector. An unreachable open file or socket is closed when it is freed.
 

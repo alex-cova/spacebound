@@ -4,9 +4,9 @@ import ClassFile
 /// The others are Java methods of `<class>Methods`, whose sources are in
 /// `runtime/java`. They are static, and take the object first.
 private let runtimeClasses: Set<String> = [
-    "java/lang/Byte", "java/lang/CharSequence", "java/lang/Character", "java/lang/Class", "java/lang/Double",
+    "java/lang/Boolean", "java/lang/Byte", "java/lang/CharSequence", "java/lang/Character", "java/lang/Class", "java/lang/Double",
     "java/lang/Enum", "java/lang/Float", "java/lang/Integer", "java/lang/Long", "java/lang/Module", "java/lang/NumberFormatException",
-    "java/lang/Runtime", "java/lang/Short", "java/lang/StrictMath", "java/lang/String", "java/lang/System",
+    "java/lang/Runtime", "java/lang/Short", "java/lang/String", "java/lang/System",
     "java/lang/Thread", "java/lang/Throwable", "java/lang/reflect/AccessibleObject", "java/lang/reflect/Array",
     "java/lang/reflect/Constructor", "java/lang/reflect/Executable", "java/lang/reflect/Field",
     "java/lang/reflect/Method", "java/lang/reflect/Parameter", "java/lang/reflect/RecordComponent", "java/util/Optional",
@@ -50,7 +50,9 @@ private let replacedMethods: [String: Set<String>] = [
     "java/security/AccessController": ["doPrivileged", "doPrivilegedWithCombiner", "getProtectionDomain"],
     "java/net/URL": ["checkSpecifyHandler"],
     "java/time/chrono/HijrahChronology": ["readConfigProperties"],
-    "java/util/Locale": ["initDefault"],
+    "java/util/Currency": ["getDisplayName"],
+    "java/util/Locale": ["getDisplayString", "initDefault"],
+    "java/util/ServiceLoader": ["findStaticProviderMethod", "inExplicitModule"],
     "jdk/internal/access/SharedSecrets": ["ensureClassInitialized"],
     "jdk/internal/misc/TerminatingThreadLocal": ["register"],
     "sun/management/MemoryImpl": ["getMemoryUsage0"],

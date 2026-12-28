@@ -78,9 +78,10 @@ public enum CallClass {
                     ? [0xB9] + operand + [UInt8(loads.reduce(0) { $0 + $1.slots }), 0] : [0xB6] + operand
             }
             let caller = CallClass.method(calling: method, of: target.thisClass)
-            // The runtime copies whether the last parameter takes any number of arguments.
+            // The runtime copies whether the last parameter takes any number of
+            // arguments, and whether the method is private.
             try add(
-                caller.name, caller.descriptor, loads: loads, flags: method.accessFlags & 0x0080, code: start, call: call)
+                caller.name, caller.descriptor, loads: loads, flags: method.accessFlags & 0x0082, code: start, call: call)
         }
         for field in fields {
             let read: [UInt8]

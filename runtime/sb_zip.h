@@ -71,7 +71,7 @@ typedef struct {
     unsigned long reserved;
 } zip_stream_t;
 
-enum { ZIP_OK = 0, ZIP_STREAM_END = 1, ZIP_NEED_DICT = 2, ZIP_DATA_ERROR = -3, ZIP_MEM_ERROR = -4, ZIP_BUF_ERROR = -5 };
+enum { ZIP_OK = 0, ZIP_STREAM_END = 1, ZIP_NEED_DICT = 2, ZIP_STREAM_ERROR = -2, ZIP_DATA_ERROR = -3, ZIP_MEM_ERROR = -4, ZIP_BUF_ERROR = -5 };
 enum { ZIP_NO_FLUSH = 0, ZIP_PARTIAL_FLUSH = 1, ZIP_FINISH = 4, ZIP_DEFLATED = 8, ZIP_WINDOW = 15, ZIP_MEMORY = 8 };
 
 #define ZIP_FUNCTIONS(F)                                                                                             \
@@ -130,6 +130,11 @@ static zip_stream_t *zip_new_stream(void) {
 static long long zip_made(zip_stream_t *stream, int result) {
     if (result == ZIP_OK) {
         return (long long)(intptr_t)stream;
+    }
+    if (result == ZIP_STREAM_ERROR) {
+        spacebound_throw_builtin("java/lang/IllegalArgumentException", NULL);
+        free(stream);
+        return 0;
     }
     spacebound_throw_builtin(
         result == ZIP_MEM_ERROR ? "java/lang/OutOfMemoryError" : "java/lang/InternalError", stream->msg);

@@ -76,8 +76,17 @@ CHECKS+=("Packages shop.Packages $FIX/build/packages" "Packages-jar shop.Package
 # Methods that came after Java 17.
 javac --release 21 -d "$FIX/build/java21" "$FIX"/java21/*.java
 cp -R "$FIX/java21/words" "$FIX/build/java21"
-for main in DateFormats EverydayMethods RandomNumbers TextSearch OpenConcurrency OpenStreams OpenText OpenBuffers OpenFiles OpenSystem OpenWalk Channels Cleaners MappedFiles VirtualThreads ProgramEnd LocaleParts Bundles ThreadTraces NoParameters EndingFiles JarConnections GenericTexts Interfaces LoaderPackages NamedMethods Management ModuleLayers SignatureTypes SharedReads \
-  FormatArguments FormatByReference FormatByInterface FormatInField FormatInLambda; do CHECKS+=("$main $main $FIX/build/java21"); done
+for main in DateFormats EverydayMethods RandomNumbers TextSearch OpenConcurrency OpenStreams OpenText OpenBuffers OpenFiles OpenSystem OpenWalk Channels Cleaners MappedFiles VirtualThreads ProgramEnd LocaleParts Bundles ThreadTraces NoParameters EndingFiles JarConnections GenericTexts Interfaces LoaderPackages NamedMethods Management ModuleLayers ModuleChanges ConstantFields SignatureTypes SharedReads \
+  FormatArguments FormatByReference FormatByInterface FormatInField FormatInLambda LambdaClasses ZipFileSystems Charsets DisplayNames; do CHECKS+=("$main $main $FIX/build/java21"); done
+# A jar gives a class only when something needs it.
+jar --create --file "$FIX/build/never-made.jar" -C "$FIX/build/java21" .
+CHECKS+=("NeverMade-jar NeverMade $FIX/build/never-made.jar")
+# A library with metadata for one of the methods of a class that the program makes by name.
+mkdir -p "$FIX/build/named-library"
+javac --release 17 -d "$FIX/build/named-library/lib" "$FIX"/named-library/lib/stock/*.java
+javac --release 17 -Xlint:-deprecation -d "$FIX/build/named-library/app" "$FIX"/named-library/app/*.java
+jar --create --file "$FIX/build/named-library/lib.jar" -C "$FIX/build/named-library/lib" . -C "$FIX/named-library/lib-files" .
+CHECKS+=("NamedLibrary NamedLibrary $FIX/build/named-library/app:$FIX/build/named-library/lib.jar --reflection=app")
 # Files next to the classes, in a directory and in a jar.
 mkdir -p "$FIX/build/nested/BOOT-INF/lib" "$FIX/build/members"
 cp "$OUT/NestedResources.class" "$FIX/build/nested/"

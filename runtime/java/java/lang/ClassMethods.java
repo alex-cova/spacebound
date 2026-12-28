@@ -131,7 +131,7 @@ public final class ClassMethods {
     }
 
     static boolean isHidden(Class<?> type) {
-        return false;
+        return hasHiddenName(type);
     }
 
     static boolean isUnnamedClass(Class<?> type) {
@@ -145,6 +145,8 @@ public final class ClassMethods {
     static <T extends Annotation> T[] getDeclaredAnnotationsByType(Class<?> type, Class<T> annotationClass) {
         return ReflectionAnnotations.byType(type.getDeclaredAnnotations(), annotationClass);
     }
+
+    private static native boolean hasHiddenName(Class<?> type);
 
     /** Classes in a native program have no signatures. */
     static Object[] getSigners(Class<?> type) {
