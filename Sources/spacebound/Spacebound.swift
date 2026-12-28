@@ -190,15 +190,13 @@ struct SwiftLibraryCommand: ParsableCommand {
         guard let runtimeDir = Bundle.module.url(forResource: "runtime", withExtension: nil)?.path else {
             throw ExitCode(1)
         }
-        let directory = output ?? name
         // `runBuild` puts the archive where the package has it.
         try runBuild(BuildRequest(
             output: "", cacheDir: cacheOptions.directory, jobs: jobs, clang: clangOption.clang, verbose: verbose,
             statsJson: statsJson, runtimeDir: runtimeDir, inputs: inputs, jdkHome: jdk,
             defaultJDKAdmits: !noDefaultJDK, reflection: reflection.mode, optimization: optimizationOption.level.mode,
             missingClasses: missingClasses.mode,
-            swiftLibrary: SwiftLibrary(name: name, exports: export, directory: directory)))
-        print("spacebound: made the Swift package \(directory)")
+            swiftLibrary: SwiftLibrary(name: name, exports: export, directory: output ?? name)))
     }
 }
 

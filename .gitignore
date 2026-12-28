@@ -21,3 +21,6 @@ fixtures/spring/build/
 fixtures/https/build/
 fixtures/jvm/build/
 fixtures/boot/target/
+fixtures/swift/build/
+examples/swift/classes/
+examples/swift/TextTools/

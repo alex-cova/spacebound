@@ -15,7 +15,7 @@ OUT=/tmp/spacebound-opt-levels
 if [ "$#" -gt 0 ]; then
   SUITES=("$@")
 else
-  SUITES=(jvm core javabase xml serialization phase4 phase6 phase7 phase8 phase9 reflection fwprobe v9 gc enums classes streams https spring)
+  SUITES=(jvm core javabase xml serialization phase4 phase6 phase7 phase8 phase9 reflection fwprobe v9 gc enums classes streams https swift spring)
   if [ -n "${SPACEBOUND_JDK27_HOME:-}" ]; then
     SUITES+=(phase5)
   else
@@ -75,7 +75,7 @@ for level in 0 2; do
 #!/usr/bin/env bash
 real="\$(cd "\$(dirname "\$0")" && pwd)/release/spacebound"
 case "\${1:-}" in
-  build|lib) command=\$1; shift; exec "\$real" "\$command" -O$level "\$@" ;;
+  build|lib|swift) command=\$1; shift; exec "\$real" "\$command" -O$level "\$@" ;;
   *) exec "\$real" "\$@" ;;
 esac
 WRAPPER
