@@ -1885,13 +1885,17 @@ static void write_trace_indent(FILE *out, int indent) {
     }
 }
 
-// The head of string_t, which is declared further down.
+// Strings and builders hold generalized UTF-8: a supplementary code point
+// is one 4-byte sequence (two UTF-16 units) and an unpaired surrogate is a
+// 3-byte sequence (one unit). Java indexes, lengths, and hashes count
+// UTF-16 units, so every index-taking API maps units to bytes.
 typedef struct {
-    void *cls;
-    int32_t len;
-    int32_t units;
+    spacebound_class_t *cls;
+    int len; // bytes
+    int units; // UTF-16 length, or -1 until first computed
+    _Atomic(int32_t) hash; // Java's hash code, or 0 until first computed, as in the JVM
     char data[];
-} string_view_t;
+} string_t;
 
 static const char *throwable_class_name(void *obj, const char *fallback) {
     if (obj) {
@@ -1931,7 +1935,7 @@ static void *shielded_call(void *(*function)(void *), void *obj) {
     return result;
 }
 
-static string_view_t *throwable_text(void *obj) {
+static string_t *throwable_text(void *obj) {
     return obj ? shielded_call(spacebound_virtual_tostring, obj) : NULL;
 }
 
@@ -1965,13 +1969,13 @@ __attribute__((noinline)) static void print_current_frames(void) {
 // `obj` is null for an exception the runtime threw without an object.
 static void report_throwable(FILE *out, void *obj, const char *cls, void *message, const trace_entry_t *trace,
                              size_t count, size_t shared, int indent) {
-    string_view_t *text = throwable_text(obj);
+    string_t *text = throwable_text(obj);
     if (text) {
         fprintf(out, "%.*s", text->len, text->data);
     } else {
         print_dotted(out, throwable_class_name(obj, cls));
         if (message) {
-            string_view_t *m = message;
+            string_t *m = message;
             fprintf(out, ": %.*s", m->len, m->data);
         }
     }
@@ -2043,7 +2047,7 @@ static void report_enclosed(FILE *out, void *obj, const char *caption, const tra
     write_trace_indent(out, indent);
     fprintf(out, "%s", caption);
     if (was_printed(printed, obj)) {
-        string_view_t *text = throwable_text(obj);
+        string_t *text = throwable_text(obj);
         fprintf(out, "[CIRCULAR REFERENCE: %.*s]\n", text ? text->len : 0, text ? text->data : "");
         return;
     }
@@ -2400,6 +2404,10 @@ static int unboxable(void *obj, const char *box) {
     if (!obj) {
         spacebound_throw_builtin("java/lang/NullPointerException", NULL);
         return 0;
+    }
+    // Only the name of Integer has an I there.
+    if (*(spacebound_class_t **)obj == &spacebound_Integer_class && box[sizeof("java/lang/") - 1] == 'I') {
+        return 1;
     }
     spacebound_check_cast(obj, box);
     return !spacebound_pending;
@@ -3504,7 +3512,7 @@ void *spacebound_exception_tostring(void *exc) {
         }
     }
     size_t nlen = strlen(name);
-    size_t mlen = stored ? (size_t)((string_view_t *)stored)->len : 0;
+    size_t mlen = stored ? (size_t)((string_t *)stored)->len : 0;
     char *buf = malloc(nlen + 2 + mlen + 1);
     if (!buf) {
         fprintf(stderr, "spacebound: out of memory\n");
@@ -3515,7 +3523,7 @@ void *spacebound_exception_tostring(void *exc) {
         buf[pos++] = name[i] == '/' ? '.' : name[i];
     }
     if (stored) {
-        string_view_t *sv = stored;
+        string_t *sv = stored;
         buf[pos++] = ':';
         buf[pos++] = ' ';
         memcpy(buf + pos, sv->data, (size_t)sv->len);
@@ -3542,17 +3550,6 @@ void *spacebound_default_tostring(void *obj) {
 // ---------------------------------------------------------------------------
 // Strings.
 // ---------------------------------------------------------------------------
-
-// Strings and builders hold generalized UTF-8: a supplementary code point
-// is one 4-byte sequence (two UTF-16 units) and an unpaired surrogate is a
-// 3-byte sequence (one unit). Java indexes, lengths, and hashes count
-// UTF-16 units, so every index-taking API maps units to bytes.
-typedef struct {
-    spacebound_class_t *cls;
-    int len; // bytes
-    int units; // UTF-16 length, or -1 until first computed
-    char data[];
-} string_t;
 
 static void *thread_text(spacebound_thread_obj_t *t) {
     int finished = spacebound_thread_is_terminated(t);
@@ -3582,6 +3579,7 @@ static string_t *string_alloc(int len) {
     s->cls = &spacebound_String_class;
     s->len = len;
     s->units = -1;
+    atomic_init(&s->hash, 0);
     s->data[len] = '\0';
     return s;
 }
@@ -3895,6 +3893,7 @@ void *spacebound_literal(void **slot, const char *utf8, int len) {
             s->cls = &spacebound_String_class;
             s->len = len;
             s->units = -1;
+            atomic_init(&s->hash, 0);
             memcpy(s->data, utf8, (size_t)len);
         }
         intern_add(&literals, s, hash);
@@ -3929,23 +3928,57 @@ static void *string_of(const char *cstr) {
     return spacebound_new_string(cstr, (int)strlen(cstr));
 }
 
+// Copies `n` bytes that don't overlap. Most texts are a few bytes, where a call
+// of memcpy takes longer than the copy.
+static inline void copy_text(char *to, const char *from, size_t n) {
+    if (n > 16) {
+        memcpy(to, from, n);
+    } else if (n >= 8) {
+        uint64_t first, last;
+        memcpy(&first, from, 8);
+        memcpy(&last, from + n - 8, 8);
+        memcpy(to, &first, 8);
+        memcpy(to + n - 8, &last, 8);
+    } else if (n >= 4) {
+        uint32_t first, last;
+        memcpy(&first, from, 4);
+        memcpy(&last, from + n - 4, 4);
+        memcpy(to, &first, 4);
+        memcpy(to + n - 4, &last, 4);
+    } else if (n > 0) {
+        to[0] = from[0];
+        to[n / 2] = from[n / 2];
+        to[n - 1] = from[n - 1];
+    }
+}
+
 // Writes a number in decimal, without a zero byte, and returns its length.
 static int put_decimal(char out[20], long long value) {
+    static const char pairs[] =
+        "00010203040506070809101112131415161718192021222324252627282930313233343536373839404142434445464748"
+        "49505152535455565758596061626364656667686970717273747576777879808182838485868788899091929394959697"
+        "9899";
     char digits[20];
-    int n = 0;
+    int at = 20;
     unsigned long long rest = value < 0 ? 0 - (unsigned long long)value : (unsigned long long)value;
-    do {
-        digits[n++] = (char)('0' + rest % 10);
-        rest /= 10;
-    } while (rest);
-    int length = 0;
-    if (value < 0) {
-        out[length++] = '-';
+    while (rest >= 100) {
+        unsigned pair = (unsigned)(rest % 100) * 2;
+        rest /= 100;
+        at -= 2;
+        digits[at] = pairs[pair];
+        digits[at + 1] = pairs[pair + 1];
     }
-    while (n > 0) {
-        out[length++] = digits[--n];
+    if (rest >= 10) {
+        at -= 2;
+        digits[at] = pairs[rest * 2];
+        digits[at + 1] = pairs[rest * 2 + 1];
+    } else {
+        digits[--at] = (char)('0' + rest);
     }
-    return length;
+    int sign = value < 0;
+    out[0] = '-';
+    copy_text(out + sign, digits + at, (size_t)(20 - at));
+    return sign + 20 - at;
 }
 
 int spacebound_string_length(void *v) {
@@ -4122,21 +4155,26 @@ int spacebound_string_hash(void *v) {
     if (!s) {
         return 0;
     }
+    int32_t known = atomic_load_explicit(&s->hash, memory_order_relaxed);
+    if (known) {
+        return known;
+    }
     uint32_t h = 0;
     if (string_units(s) == s->len) {
         for (int i = 0; i < s->len; i++) {
             h = 31 * h + (unsigned char)s->data[i];
         }
-        return (int)h;
-    }
-    for (int i = 0; i < s->len;) {
-        int width = seq_len_at(s->data + i, s->len - i);
-        h = 31 * h + (uint32_t)unit_of_place(s->data, s->len, (text_place_t){i, 0});
-        if (width == 4) {
-            h = 31 * h + (uint32_t)unit_of_place(s->data, s->len, (text_place_t){i, 1});
+    } else {
+        for (int i = 0; i < s->len;) {
+            int width = seq_len_at(s->data + i, s->len - i);
+            h = 31 * h + (uint32_t)unit_of_place(s->data, s->len, (text_place_t){i, 0});
+            if (width == 4) {
+                h = 31 * h + (uint32_t)unit_of_place(s->data, s->len, (text_place_t){i, 1});
+            }
+            i += width;
         }
-        i += width;
     }
+    atomic_store_explicit(&s->hash, (int32_t)h, memory_order_relaxed);
     return (int)h;
 }
 
@@ -4225,9 +4263,9 @@ void *spacebound_string_null(void) {
     return LITERAL("null");
 }
 
-// Concatenation. In the recipe, 1 and a letter stand for the next argument,
-// 2 comes before a byte that is a 1 or a 2 itself, and C0 80 is a zero
-// character. `emitInvokeDynamic` in Codegen.swift writes it.
+// Concatenation. The recipe has a letter for each argument, which says what it
+// is, and before a constant text a `t` and its length, or a `u` where the text
+// is not ASCII. `emitInvokeDynamic` in Codegen.swift writes it.
 //
 // The new String is the only object that this makes: numbers are written to
 // the stack first.
@@ -4241,16 +4279,19 @@ void *spacebound_concat(const char *recipe, const int64_t *args, int count) {
     char numbers[count * WIDEST + 1];
     size_t total = 0;
     int used = 0;
+    int ascii = 1;
     for (const char *p = recipe; *p; p++) {
-        if (*p != '\001') {
-            p += *p == '\002' || *p == '\xC0';
-            total++;
+        if (*p == 't' || *p == 'u') {
+            ascii &= *p == 't';
+            size_t length = (unsigned char)*++p;
+            total += length;
+            p += length;
             continue;
         }
         int64_t value = args[used];
         char *number = numbers + used * WIDEST;
         piece_t piece = {number, 0};
-        switch (*++p) {
+        switch (*p) {
         case 'I':
             piece.len = put_decimal(number, (int)value);
             break;
@@ -4259,6 +4300,7 @@ void *spacebound_concat(const char *recipe, const int64_t *args, int count) {
             break;
         case 'C':
             piece.len = encode_code_point((uint32_t)value & 0xffffu, number);
+            ascii &= piece.len == 1;
             break;
         case 'Z':
             piece = value & 1 ? (piece_t){"true", 4} : (piece_t){"false", 5};
@@ -4279,8 +4321,9 @@ void *spacebound_concat(const char *recipe, const int64_t *args, int count) {
             break;
         }
         default: {
-            const string_t *s = (const string_t *)(uintptr_t)value;
+            string_t *s = (string_t *)(uintptr_t)value;
             piece = s ? (piece_t){s->data, s->len} : (piece_t){"null", 4};
+            ascii &= !s || string_units(s) == s->len;
         }
         }
         pieces[used++] = piece;
@@ -4290,19 +4333,22 @@ void *spacebound_concat(const char *recipe, const int64_t *args, int count) {
     char *dst = out->data;
     used = 0;
     for (const char *p = recipe; *p; p++) {
-        if (*p == '\001') {
-            memcpy(dst, pieces[used].data, (size_t)pieces[used].len);
-            dst += pieces[used++].len;
-            p++;
-        } else if (*p == '\xC0') {
-            *dst++ = '\0';
-            p++;
+        size_t length;
+        if (*p == 't' || *p == 'u') {
+            length = (unsigned char)*++p;
+            copy_text(dst, p + 1, length);
+            p += length;
         } else {
-            p += *p == '\002';
-            *dst++ = *p;
+            length = (size_t)pieces[used].len;
+            copy_text(dst, pieces[used++].data, length);
         }
+        dst += length;
     }
-    *dst = '\0';
+    if (ascii) {
+        out->units = out->len;
+        return out;
+    }
+    // Two halves of a character can meet here.
     return joined(out);
 }
 
@@ -4366,14 +4412,7 @@ static inline void sb_put_units(sb_t *sb, const char *bytes, int n, int units) {
     if (n > sb->cap - sb->len) {
         sb_reserve(sb, n);
     }
-    char *to = sb->buf + sb->len;
-    if (n < 8) {
-        for (int i = 0; i < n; i++) {
-            to[i] = bytes[i];
-        }
-    } else {
-        memcpy(to, bytes, (size_t)n);
-    }
+    copy_text(sb->buf + sb->len, bytes, (size_t)n);
     sb->len += n;
     sb->units += units;
     sb->ascii &= units == n;
@@ -5964,6 +6003,35 @@ int spacebound_instanceof(void *obj, const char *target) {
     return check->result;
 }
 
+// The two checks that compiled code makes itself for the class that passed
+// last, which `seen` has. `obj` is not null.
+//
+// Each thread notes a class once, when the class at this place is new to its own
+// table of checks. So a place that sees many classes doesn't write all the time
+// to memory that all threads read, and goes by the table.
+static int is_a(void *obj, const char *target, spacebound_class_t **seen) {
+    spacebound_class_t *meta = *(spacebound_class_t **)obj;
+    int known;
+    type_check_t *check = type_check(meta, seen, &known);
+    if (!known) {
+        check->result = instance_of_name(obj, target);
+        if (check->result) {
+            __atomic_store_n(seen, meta, __ATOMIC_RELAXED);
+        }
+    }
+    return check->result;
+}
+
+int spacebound_is_a(void *obj, const char *target, spacebound_class_t **seen) {
+    return is_a(obj, target, seen);
+}
+
+void spacebound_cast_to(void *obj, const char *target, spacebound_class_t **seen) {
+    if (!is_a(obj, target, seen)) {
+        spacebound_check_cast(obj, target);
+    }
+}
+
 static void dotted_binary(const char *binary, char *out, size_t outsz) {
     size_t i = 0;
     if (!binary || outsz == 0) {
@@ -6073,6 +6141,15 @@ void spacebound_check_astore(void *array, void *value) {
     if (!array) {
         spacebound_throw_builtin("java/lang/NullPointerException", NULL);
         return;
+    }
+    // Most arrays hold any object, or objects of exactly their class.
+    spacebound_class_t *meta = *(spacebound_class_t **)array;
+    if (meta->name[1] == 'L') {
+        const spacebound_class_t *element =
+            atomic_load_explicit(&((arrayclass_t *)meta)->element, memory_order_relaxed);
+        if (element && (element == &spacebound_Object_class || element == *(spacebound_class_t **)value)) {
+            return;
+        }
     }
     if (!array_store_ok(array, value)) {
         // The JVM names the stored value's class: "java.lang.Integer", "[I".
