@@ -1,6 +1,7 @@
 import java.text.DecimalFormatSymbols;
 import java.util.ArrayList;
 import java.util.Calendar;
+import java.util.Currency;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -25,6 +26,7 @@ public class GenerateLocaleData {
                         + ". Do not edit.");
         weeks();
         numbers();
+        currencies();
     }
 
     static void weeks() {
@@ -110,6 +112,51 @@ public class GenerateLocaleData {
                                             + "},"));
         }
         System.out.println("};");
+    }
+
+    /** The row of a country has only what differs from its language, whose row comes first. */
+    static void currencies() {
+        System.out.println(
+                """
+
+                // The symbols of currencies that are not their codes.
+                static const struct {
+                    const char *lang;
+                    const char *country;
+                    const char *symbols;
+                } sb_currency_symbols[] = {""");
+        for (String language : LANGUAGES) {
+            var first = currencies(Locale.of(language), new TreeMap<>());
+            currencies(language, "", first);
+            for (String country : language.isEmpty() ? new String[0] : Locale.getISOCountries()) {
+                var own = currencies(Locale.of(language, country), first);
+                if (!own.isEmpty()) {
+                    currencies(language, country, own);
+                }
+            }
+        }
+        System.out.println("};");
+    }
+
+    static TreeMap<String, String> currencies(Locale locale, TreeMap<String, String> parent) {
+        var symbols = new TreeMap<String, String>();
+        for (Currency currency : Currency.getAvailableCurrencies()) {
+            String code = currency.getCurrencyCode();
+            String symbol = currency.getSymbol(locale);
+            if (symbol.contains("|")) {
+                throw new IllegalStateException(symbol);
+            }
+            if (!symbol.equals(parent.getOrDefault(code, code))) {
+                symbols.put(code, symbol);
+            }
+        }
+        return symbols;
+    }
+
+    static void currencies(String language, String country, TreeMap<String, String> symbols) {
+        var row = new StringBuilder();
+        symbols.forEach((code, symbol) -> row.append(code).append(symbol).append('|'));
+        System.out.println("    {\"" + language + "\", \"" + country + "\", " + quoted(row.toString()) + "},");
     }
 
     static String numbers(Locale locale) {

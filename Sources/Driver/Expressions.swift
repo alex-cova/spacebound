@@ -35,10 +35,10 @@ private let runtimeValueClasses =
         "concurrent/atomic/AtomicInteger", "concurrent/atomic/AtomicLong", "concurrent/atomic/AtomicReference",
     ].map { "java/util/" + $0 } + ["java/time/temporal/ChronoUnit", "java/nio/file/Path"]
 
-/// Classes that call the methods of the JDK that expressions name and the
-/// runtime implements. See `CallClass`.
+/// Classes that call the methods of the JDK that the runtime implements, and
+/// that expressions name or the program finds by name. See `CallClass`.
 func callClasses(
-    for names: ExpressionNames, classes: [String: ClassFile], catalog: OnDemandJDKCatalog
+    for names: ExpressionNames, found: [String: Set<String>], classes: [String: ClassFile], catalog: OnDemandJDKCatalog
 ) throws -> [ClassFile] {
     var result: [ClassFile] = []
     // Their methods are called on objects of many classes, so more of them work.
@@ -46,8 +46,17 @@ func callClasses(
         try catalog.declaration(of: "java/lang/" + $0)
     }
     func add(_ target: ClassFile, isLoaded: Bool) throws {
+        let foundNames = found[target.thisClass] ?? []
         func isCalled(_ method: MethodInfo) -> Bool {
-            guard method.accessFlags & 0x0001 != 0 else { return false }
+            if foundNames.contains(method.name) {
+                let isStatic = method.accessFlags & 0x0008 != 0
+                return !isLoaded
+                    || isIntrinsic(
+                        owner: target.thisClass, name: method.name, descriptor: method.descriptor, isStatic: isStatic,
+                        isLoaded: true)
+                    || isHookedJDKBody(owner: target.thisClass, name: method.name, descriptor: method.descriptor)
+            }
+            guard target.thisClass.hasPrefix("java/"), method.accessFlags & 0x0001 != 0 else { return false }
             if method.name == "<init>" {
                 return !isLoaded && target.accessFlags & 0x0400 == 0 && names.types.contains(target.thisClass)
             }
@@ -79,11 +88,13 @@ func callClasses(
             return owner.map { ($0, descriptor) }
         })
     }
-    for name in classes.keys.sorted() where name.hasPrefix("java/") {
-        guard let file = classes[name], (file.nesting?.accessFlags ?? file.accessFlags) & 0x0001 != 0 else { continue }
+    for name in classes.keys.sorted() where name.hasPrefix("java/") || found[name] != nil {
+        guard let file = classes[name],
+            found[name] != nil || (file.nesting?.accessFlags ?? file.accessFlags) & 0x0001 != 0
+        else { continue }
         try add(file, isLoaded: true)
     }
-    for name in Set(runtimeValueClasses).union(names.types).sorted()
+    for name in Set(names.isEmpty ? [] : runtimeValueClasses).union(names.types).union(found.keys).sorted()
     where classes[name] == nil && name.hasPrefix("java/") {
         if let file = try catalog.declaration(of: name) { try add(file, isLoaded: false) }
     }

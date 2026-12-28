@@ -24,9 +24,9 @@ still open, and the table says how far each part is.
 |---|---|
 | 1. JVM fundamentals | Done on Linux. See [below](#phase-1-jvm-fundamentals) for the exceptions |
 | 2. Object model | Done on Linux. See [below](#phase-2-object-model) for the exceptions |
-| 3. Core `java.lang` | Started: `scripts/check-core.sh` (`LangCore`, GC-stress variant) matches the JVM; full class-by-class inventory still to do |
-| 4. Collections and utilities | Started: `check-core.sh` (`CollectionsCore`) matches; full inventory still to be verified |
-| 5. Concurrency | Started: `check-core.sh` (`ConcurrencyCore`) matches; full inventory still to be verified |
+| 3. Core `java.lang` | The public methods of its values, strings, boxes and exceptions give the JVM's answers, see [below](#phases-3-to-5-calls-with-sample-values), and `scripts/check-core.sh` (`LangCore`, GC-stress variant) matches. `Thread`, `Class` and `Process` are compared by programs only |
+| 4. Collections and utilities | The public methods of the collections, `java.math`, `java.time`, `java.text`, regular expressions and streams give the JVM's answers, and `check-core.sh` (`CollectionsCore`) matches |
+| 5. Concurrency | The atomics, locks, queues and futures give the JVM's answers for calls of one thread, and `check-core.sh` (`ConcurrencyCore`) matches. Programs of many threads are fewer |
 | 6. Reflection and dynamic features | Mostly there: any class of `java.base` loads, and method handles, proxies, generic types, class loaders and reachability metadata work. See [below](#phase-6-reflection-and-dynamic-features) |
 | 7. The rest of `java.base` | Started with what Spring Boot needs: channels, mapped files, `jar:` URLs, security providers, resource bundles; `java.xml` has a verified DOM/SAX/XPath/Transformer/StAX and W3C XML Schema validation baseline (`scripts/check-xml.sh`) |
 | 8. Spring Boot | The fixture web program passes in CI. PetClinic Kotlin 4.2.0 at pinned commit `a2a84574` runs natively on macOS arm64: with JDK 21 `--missing-classes=runtime --reflection=app`, Spacebound compiles and links it with 0 diagnostics (37,799 classes loaded, 212,571 reachable methods) and serves the home/search pages, vets views, owner/pet/visit forms and validation, `/oups`, and actuator endpoints; `scripts/check-petclinic-kotlin.sh` is the gate and `.github/workflows/petclinic.yml` is manual for now (JDK 17 Gradle, JDK 21 Spacebound), evidence in `docs/audit/beta/evidence/25-petclinic-http-surface-2026-12-27/`; frozen contract [`docs/beta-subset-v12.md`](beta-subset-v12.md) |
@@ -337,13 +337,44 @@ A class that a program makes while it runs, from bytes, is not possible in an
 ahead-of-time compiler without an interpreter. `defineClass` throws an
 `UnsupportedOperationException` that names the class.
 
+## Phases 3 to 5: calls with sample values
+
+`scripts/check-api.sh` calls the public methods and constructors of the JDK's
+classes with sample values, on the JVM and natively, and compares each answer,
+exceptions and their messages included. `fixtures/api/samples.txt` has the
+classes, in nine groups, and the values. A generator writes a call for each
+member with several combinations of them.
+
+| Group | Calls | Members |
+|---|---|---|
+| `lang` | 4,979 | 946 |
+| `math` | 755 | 146 |
+| `util` | 1,890 | 431 |
+| `collections` | 4,523 | 1,005 |
+| `text`, with regular expressions | 1,657 | 413 |
+| `time` | 4,115 | 882 |
+| `streams` | 908 | 325 |
+| `concurrency` | 2,398 | 591 |
+| `io`, with buffers, charsets, paths and URLs | 2,255 | 553 |
+
+All 23,480 answers are the JVM's, except for those of three members.
+`fixtures/api/differences.txt` lists them with the reason. The comparison found
+what programs written by hand had missed: `Arrays.compare` of bytes, ranges of
+`copyOfRange`, `String` methods in a case or two each, the symbols of
+currencies, the names of lambda classes, `StrictMath` and others.
+
+The script leaves out methods whose answer changes from run to run or that wait
+for another thread, and `samples.txt` names the few that it avoids. It says
+nothing about programs in which many threads work at once.
+
 ## Next, in this order
 
 1. Phases 3 to 5: verify core `java.lang`, collections and concurrency class by
    class from the inventory. `scripts/check-core.sh` now gates representative
    core programs for all three phases (`LangCore`, `CollectionsCore`,
-   `ConcurrencyCore`); most of the inventory is still compiled but not yet
-   verified.
+   `ConcurrencyCore`), and `scripts/check-api.sh` the public methods of about
+   200 classes. What is left are the classes that `samples.txt` does not have
+   yet, and more programs of many threads.
 2. Remaining limits in the inventory and runtime: the three JDK 21 probe
    gaps above, the details of other threads, runtime class definition, and the
    remaining object-stream surface (JVM wire compatibility, comparator

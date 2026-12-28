@@ -144,17 +144,19 @@ extension MethodEmitter {
         syncLine(at: offset)
         if let check = made.check {
             declares.insert("declare void @\(check)(ptr)")
-            var checked = popped[0]
-            if !made.checkedFields.isEmpty { checked = popped[popped.count - 1] }
-            for (owner, field) in made.checkedFields {
-                let address = try fieldAddress(field, of: owner, in: checked, offset: offset)
-                checked = fresh("%mf")
-                emit("  \(checked) = load ptr, ptr \(address)")
-            }
-            emit("  call void @\(check)(ptr \(checked))")
+            emit("  call void @\(check)(ptr \(popped[0]))")
             emitPendingCheck(at: offset)
         }
         var arguments: [String] = []
+        if !made.firstFields.isEmpty {
+            var first = popped[popped.count - 1]
+            for (owner, field) in made.firstFields {
+                let address = try fieldAddress(field, of: owner, in: first, offset: offset)
+                first = fresh("%mf")
+                emit("  \(first) = load ptr, ptr \(address)")
+            }
+            arguments = ["ptr \(first)", "ptr \(popped[0])"]
+        }
         if let argument = made.argument {
             let receiver = made.describesReceiver ? popped.last : nil
             declares.insert("declare ptr @\(argument)(\(receiver == nil ? "" : "ptr"))")
