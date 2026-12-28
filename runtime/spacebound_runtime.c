@@ -51,6 +51,7 @@
 #include <termios.h>
 #include <strings.h>
 #include <errno.h>
+#include <float.h>
 #include <fcntl.h>
 #include <stdatomic.h>
 
@@ -4328,6 +4329,8 @@ static uint64_t sb_stamp(sb_t *sb) {
     return sb->stamp;
 }
 
+static int sb_splice(sb_t *sb, int begin, int end, const char *bytes, int n, int units);
+
 static int sb_unit_at(sb_t *sb, int index) {
     if (sb->ascii) {
         return (unsigned char)sb->buf[index];
@@ -4434,24 +4437,9 @@ void spacebound_sb_set_charat(void *v, int index, int ch) {
         sb->buf[index] = (char)ch;
         return;
     }
-    text_place_t place = {index, 0};
-    if (!sb->ascii) {
-        place = text_place(sb->buf, sb->len, sb_stamp(sb), 1, index);
-    }
-    int old = seq_len_at(sb->buf + place.byte, sb->len - place.byte);
-    uint32_t unit = (uint32_t)ch & 0xffff;
-    if (old < 4 && (unit < 0xD800 || unit > 0xDFFF)) {
-        char bytes[4];
-        int width = encode_code_point(unit, bytes);
-        if (width != old) {
-            sb_reserve(sb, width);
-            char *rest = sb->buf + place.byte + old;
-            memmove(rest + width - old, rest, (size_t)(sb->buf + sb->len - rest));
-            sb->len += width - old;
-            sb->stamp = sb->ascii ? 0 : cut_builder(sb->stamp, place.byte, index);
-            sb->ascii = sb->len == sb->units;
-        }
-        memcpy(sb->buf + place.byte, bytes, (size_t)width);
+    char bytes[4];
+    int width = encode_code_point((uint32_t)ch & 0xffff, bytes);
+    if (sb_splice(sb, index, index + 1, bytes, width, 1)) {
         return;
     }
     int n = 0;
@@ -8486,7 +8474,23 @@ static void format_fp(char *buf, size_t buflen, double value, int is_float) {
     int min_len = 0;
     char best[64];
     best[0] = '\0';
-    for (int n = 1; n <= max_sig; n++) {
+    int first = 1;
+    int sure = is_float ? 6 : 15;
+    if (fabs(value) >= (is_float ? (double)FLT_MIN : DBL_MIN)) {
+        // A number of so few digits is the only one of them that leads to its
+        // value. So it shows as itself, with zeros behind, when written with
+        // all of them. Any other value needs more.
+        first = sure + 1;
+        if (fp_pick_digits(best, sizeof(best), value, is_float, sure)) {
+            uint64_t digits = 0;
+            int exponent = 0;
+            fp_decimal_significand(best, &digits, &exponent);
+            for (first = sure; first > 1 && digits % 10 == 0; first--) {
+                digits /= 10;
+            }
+        }
+    }
+    for (int n = first; n <= max_sig; n++) {
         if (fp_pick_digits(best, sizeof(best), value, is_float, n)) {
             min_len = n;
             break;
@@ -14037,36 +14041,71 @@ void *spacebound_md5(void *digest, void *bytes) {
     return result;
 }
 
-// java.util.zip.CRC32
+// java.util.zip.CRC32 and CRC32C
 
-static uint32_t crc32_step(uint32_t crc, uint8_t byte) {
+static uint32_t crc_step(uint32_t crc, uint8_t byte, uint32_t polynomial) {
     crc ^= byte;
     for (int bit = 0; bit < 8; bit++) {
-        crc = crc >> 1 ^ (crc & 1 ? 0xedb88320u : 0);
+        crc = crc >> 1 ^ (crc & 1 ? polynomial : 0);
     }
     return crc;
 }
 
+// What a byte does to the state when 0 to 7 more bytes follow it, so that eight
+// bytes take eight look-ups.
+typedef struct {
+    uint32_t polynomial;
+    pthread_once_t once;
+    uint32_t after[8][256];
+} crc_table;
+
+static crc_table crc32_table = {0xedb88320u, PTHREAD_ONCE_INIT, {{0}}};
+static crc_table crc32c_table = {0x82f63b78u, PTHREAD_ONCE_INIT, {{0}}};
+
+static void fill_crc_table(crc_table *table) {
+    for (int byte = 0; byte < 256; byte++) {
+        uint32_t state = crc_step(0, (uint8_t)byte, table->polynomial);
+        for (int more = 0; more < 8; more++) {
+            table->after[more][byte] = state;
+            state = crc_step(state, 0, table->polynomial);
+        }
+    }
+}
+
+static void fill_crc32_table(void) { fill_crc_table(&crc32_table); }
+static void fill_crc32c_table(void) { fill_crc_table(&crc32c_table); }
+
+static uint32_t crc_of(uint32_t state, const uint8_t *memory, int count, crc_table *table) {
+    if (count < 16) {
+        while (count-- > 0) {
+            state = crc_step(state, *memory++, table->polynomial);
+        }
+        return state;
+    }
+    pthread_once(&table->once, table == &crc32_table ? fill_crc32_table : fill_crc32c_table);
+    for (; count >= 8; count -= 8, memory += 8) {
+        state ^= memory[0] | (uint32_t)memory[1] << 8 | (uint32_t)memory[2] << 16 | (uint32_t)memory[3] << 24;
+        state = table->after[7][state & 0xff] ^ table->after[6][state >> 8 & 0xff]
+            ^ table->after[5][state >> 16 & 0xff] ^ table->after[4][state >> 24]
+            ^ table->after[3][memory[4]] ^ table->after[2][memory[5]]
+            ^ table->after[1][memory[6]] ^ table->after[0][memory[7]];
+    }
+    while (count-- > 0) {
+        state = state >> 8 ^ table->after[0][(state ^ *memory++) & 0xff];
+    }
+    return state;
+}
+
 int spacebound_crc32_byte(int crc, int byte) {
-    return (int)~crc32_step(~(uint32_t)crc, (uint8_t)byte);
+    return (int)~crc_step(~(uint32_t)crc, (uint8_t)byte, crc32_table.polynomial);
 }
 
 int spacebound_crc32_bytes(int crc, void *bytes, int from, int count) {
-    const int8_t *slots = (const int8_t *)ARRAY_DATA(bytes) + from;
-    uint32_t state = ~(uint32_t)crc;
-    for (int i = 0; i < count; i++) {
-        state = crc32_step(state, (uint8_t)slots[i]);
-    }
-    return (int)~state;
+    return (int)~crc_of(~(uint32_t)crc, (const uint8_t *)ARRAY_DATA(bytes) + from, count, &crc32_table);
 }
 
 int spacebound_crc32_memory(int crc, long long address, int from, int count) {
-    const uint8_t *memory = (const uint8_t *)(intptr_t)address + from;
-    uint32_t state = ~(uint32_t)crc;
-    for (int i = 0; i < count; i++) {
-        state = crc32_step(state, memory[i]);
-    }
-    return (int)~state;
+    return (int)~crc_of(~(uint32_t)crc, (const uint8_t *)(intptr_t)address + from, count, &crc32_table);
 }
 
 // URLConnection.guessContentTypeFromName: the types in the JDK's
@@ -17094,6 +17133,9 @@ void *spacebound_method_get_name(void *method) {
     if (!m || m->cls != &spacebound_Method_class || !m->name) {
         return LITERAL("");
     }
+    if (m->index < 0) {
+        return spacebound_new_string(m->name, (int)strlen(m->name));
+    }
     void *known = reflect_memo(m->declaring, MEMO_METHOD_NAME, m->index);
     return known ? known : keep_reflect_memo(m->declaring, MEMO_METHOD_NAME, m->index,
         spacebound_new_string(m->name, (int)strlen(m->name)));
@@ -17495,6 +17537,7 @@ void *spacebound_proxy_invoke(void *proxy, const char *ifaceBinary, const char *
         m->is_static = 0;
         m->sig_id = SPACEBOUND_SIG_UNSUPPORTED;
         m->fn = NULL;
+        m->index = -1;
         method = m;
     }
     void *result = call_invocation_handler(p->handler, proxy, method, args);
@@ -18683,10 +18726,27 @@ void spacebound_throw_not_kept(spacebound_class_t *owner, const char *name, cons
 void *spacebound_reflect_call_without_code(
     spacebound_class_t *owner, const char *name, const char *descriptor, void *recv, void *args);
 
+// A call of a method that has no entry (`index` -1).
+static void *call_without_entry(spacebound_method_obj_t *m, void *recv, void *args) {
+    if (!recv || !spacebound_object_is_dynamic_proxy(recv) || !spacebound_instanceof(recv, m->declaring->name)) {
+        return spacebound_reflect_call_without_code(m->declaring, m->name, m->descriptor, recv, args);
+    }
+    void *result = spacebound_proxy_invoke(recv, m->declaring->name, m->name, m->descriptor, args);
+    if (spacebound_pending) {
+        spacebound_reflect_wrap_target();
+        return NULL;
+    }
+    return result;
+}
+
 // Calls the method itself, also where the class of the receiver overrides it.
 // The caller has checked that it may, and that the receiver is not null.
 void *spacebound_reflect_call_exactly(void *method, void *recv, void *args) {
     spacebound_method_obj_t *m = method;
+    if (m->index < 0) {
+        spacebound_throw_not_kept(m->declaring, m->name, m->descriptor);
+        return NULL;
+    }
     reflect_reg_t *reg = bundle_of(m->declaring);
     if (reg && reg->bundle.invoke) {
         void *(*invoke)(int, void *, void *) = reg->bundle.invoke;
@@ -18710,6 +18770,9 @@ void *spacebound_reflect_method_invoke(void *method, void *recv, void *args) {
                 ? "Cannot invoke \"Object.getClass()\" because \"o\" is null"
                 : "Cannot invoke \"Object.getClass()\" because \"obj\" is null");
         return NULL;
+    }
+    if (m->index < 0) {
+        return call_without_entry(m, recv, args);
     }
     if (!reflect_member_accessible(m->declaring, m->modifiers, m->accessible, recv, m->is_static)) {
         member_refused(m->declaring, m->modifiers);
@@ -20222,7 +20285,8 @@ int spacebound_accessible_is_accessible(void *obj) {
 }
 
 // `Method.equals`: same declaring class and same bundle entry. Entries are
-// shared statics, so entry identity is structural identity.
+// shared statics, so entry identity is structural identity. A method that a
+// proxy gives its handler can be without an entry (`index` -1).
 int spacebound_method_equals(void *method, void *other) {
     spacebound_method_obj_t *m = reflect_method_checked(method);
     if (!m || !other) {
@@ -20232,7 +20296,8 @@ int spacebound_method_equals(void *method, void *other) {
     if (o->cls != &spacebound_Method_class) {
         return 0;
     }
-    return m->declaring == o->declaring && m->index == o->index;
+    return m->declaring == o->declaring && m->index == o->index
+        && (m->index >= 0 || (strcmp(m->name, o->name) == 0 && strcmp(m->descriptor, o->descriptor) == 0));
 }
 
 int spacebound_method_hash(void *method) {
@@ -21640,6 +21705,33 @@ void *spacebound_string_replace_seq(void *v, void *target, void *replacement) {
     return made;
 }
 
+// Puts `n` bytes, which are `units` characters of Java, in place of the
+// characters from `begin` to `end`. Returns 0 if one of these is the second
+// half of a pair.
+static int sb_splice(sb_t *sb, int begin, int end, const char *bytes, int n, int units) {
+    text_place_t from = {begin, 0};
+    text_place_t to = {end, 0};
+    if (!sb->ascii) {
+        uint64_t stamp = sb_stamp(sb);
+        from = text_place(sb->buf, sb->len, stamp, 1, begin);
+        to = text_place(sb->buf, sb->len, stamp, 1, end);
+        if (from.inside || to.inside) {
+            return 0;
+        }
+        sb->stamp = cut_builder(stamp, from.byte, begin);
+    } else {
+        sb->stamp = 0;
+    }
+    sb_reserve(sb, n);
+    memmove(sb->buf + from.byte + n, sb->buf + to.byte, (size_t)(sb->len - to.byte));
+    memcpy(sb->buf + from.byte, bytes, (size_t)n);
+    sb->len += n - (to.byte - from.byte);
+    sb->units += units - (end - begin);
+    sb->ascii = sb->len == sb->units;
+    sb_note_units(sb);
+    return 1;
+}
+
 void spacebound_sb_insert_string(void *v, int offset, void *text) {
     sb_t *sb = v;
     if (!sb) {
@@ -21654,10 +21746,15 @@ void spacebound_sb_insert_string(void *v, int offset, void *text) {
     }
     const char *bytes = "null";
     int blen = 4;
+    int units = 4;
     if (text) {
         string_t *s = text;
         bytes = s->data;
         blen = s->len;
+        units = string_units(s);
+    }
+    if (sb_splice(sb, offset, offset, bytes, blen, units)) {
+        return;
     }
     int n = 0;
     uint16_t *cur = utf16_units(sb->buf, sb->len, &n);
@@ -21685,6 +21782,9 @@ void spacebound_sb_delete_char(void *v, int index) {
     }
     if (index < 0 || index >= sb->units) {
         throw_string_index(index, sb->units);
+        return;
+    }
+    if (sb_splice(sb, index, index + 1, "", 0, 0)) {
         return;
     }
     int n = 0;
@@ -22241,14 +22341,7 @@ void *spacebound_sb_substring(void *v, int begin, int end) {
         return NULL;
     }
     sb_t *sb = v;
-    if (is_outside_builder(sb, begin, end)) {
-        return NULL;
-    }
-    int n = 0;
-    uint16_t *u = utf16_units(sb->buf, sb->len, &n);
-    string_t *out = string_from_units(u + begin, end - begin);
-    free(u);
-    return out;
+    return is_outside_builder(sb, begin, end) ? NULL : spacebound_cs_subsequence(sb, begin, end);
 }
 
 int spacebound_sb_indexof(void *v, void *part) {
@@ -22269,7 +22362,7 @@ void spacebound_sb_delete(void *v, int begin, int end) {
     if (end > sb->units) {
         end = sb->units;
     }
-    if (is_outside_builder(sb, begin, end) || begin == end) {
+    if (is_outside_builder(sb, begin, end) || begin == end || sb_splice(sb, begin, end, "", 0, 0)) {
         return;
     }
     int n = 0;
@@ -24466,23 +24559,19 @@ int spacebound_sb_compare(void *sb, void *other) {
     return spacebound_string_compare(spacebound_sb_tostring(sb), spacebound_sb_tostring(other));
 }
 
+static int cmp_long(const void *a, const void *b) {
+    int64_t x = *(const int64_t *)a;
+    int64_t y = *(const int64_t *)b;
+    return (x > y) - (x < y);
+}
+
 void spacebound_arrays_sort_long(void *array) {
     if (!array) {
         spacebound_throw_builtin("java/lang/NullPointerException",
             "Cannot read the array length because \"a\" is null");
         return;
     }
-    array_header_t *header = array;
-    int64_t *slots = (int64_t *)ARRAY_DATA(array);
-    for (int i = 1; i < header->length; i++) {
-        int64_t key = slots[i];
-        int j = i - 1;
-        while (j >= 0 && slots[j] > key) {
-            slots[j + 1] = slots[j];
-            j--;
-        }
-        slots[j + 1] = key;
-    }
+    qsort(ARRAY_DATA(array), (size_t)((array_header_t *)array)->length, sizeof(int64_t), cmp_long);
 }
 
 static unsigned long long double_to_long_bits(unsigned long long bits) {
@@ -25710,16 +25799,14 @@ void spacebound_arrays_sort_byte(void *array) {
             "Cannot read the array length because \"a\" is null");
         return;
     }
-    array_header_t *header = array;
     int8_t *slots = (int8_t *)ARRAY_DATA(array);
-    for (int i = 1; i < header->length; i++) {
-        int key = (signed char)slots[i];
-        int j = i - 1;
-        while (j >= 0 && (signed char)slots[j] > key) {
-            slots[j + 1] = slots[j];
-            j--;
-        }
-        slots[j + 1] = key;
+    int counts[256] = {0};
+    for (int i = 0; i < ((array_header_t *)array)->length; i++) {
+        counts[slots[i] + 128]++;
+    }
+    for (int value = 0; value < 256; value++) {
+        memset(slots, value - 128, (size_t)counts[value]);
+        slots += counts[value];
     }
 }
 
