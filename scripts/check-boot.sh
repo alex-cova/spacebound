@@ -66,6 +66,8 @@ if "$SPACEBOUND" build -o "$OUT/beta" --missing-classes=runtime --reflection=app
       echo "FAIL natively, profile $name"; tail -20 "$OUT/native-$name.log"; fail=1
     fi
   done
+  # The larger application, unless this run has flags of its own.
+  [ $# -gt 0 ] || SPACEBOUND=$SPACEBOUND scripts/check-clinic.sh || fail=1
   exit $fail
 fi
 sed 's/^Error: //' "$OUT/build.log" | grep -E '^[^ ]+\([^ ]*\)[^ ]*( @[0-9]+)?: ' >"$OUT/errors" || { tail -20 "$OUT/build.log"; exit 1; }
