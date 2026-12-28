@@ -79,6 +79,6 @@ func proxyCallTable(of classFile: ClassFile, context: CodegenContext) -> (symbol
     guard !entries.isEmpty else { return nil }
     let symbol = "sb_pxt_" + mangleComponent(classFile.thisClass)
     definitions.append(
-        "@\(symbol) = constant [\(entries.count) x { i64, ptr }] [\(entries.joined(separator: ", "))]")
+        "@\(symbol) = private constant [\(entries.count) x { i64, ptr }] [\(entries.joined(separator: ", "))]")
     return (symbol, entries.count, definitions)
 }
