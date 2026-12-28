@@ -155,6 +155,21 @@ func runtimeReflectionCallClasses(
     return result
 }
 
+/// Whether nothing implements this method of a class of the JDK: the runtime
+/// has the class in C, and neither this method nor one in Java for it.
+func isMissingInRuntime(_ method: MethodRef, isStatic: Bool, catalog: OnDemandJDKCatalog) throws -> Bool {
+    let (owner, name, descriptor) = (method.className, method.name, method.descriptor)
+    if owner == "java/lang/Thread", ["stop", "suspend", "resume"].contains(name) { return true }
+    if try catalog.load(binary: owner) != nil { return false }
+    if isIntrinsic(owner: owner, name: name, descriptor: descriptor, isStatic: isStatic) { return false }
+    guard let added = addedMethod(caller: "", owner: owner, name: name, descriptor: descriptor, isStatic: isStatic) else {
+        return true
+    }
+    return try catalog.load(binary: added.className)?.methods.contains {
+        $0.name == added.name && $0.descriptor == added.descriptor
+    } != true
+}
+
 /// The name and parameters of a method.
 private func signature(_ method: MethodInfo) -> String {
     method.name + method.descriptor.prefix { $0 != ")" }

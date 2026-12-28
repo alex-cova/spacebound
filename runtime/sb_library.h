@@ -7,8 +7,10 @@
 // between two calls belongs to the program: the thread counts as stopped then,
 // so a collection doesn't wait for it, and its stack isn't read.
 //
-// Memory. Nothing of the heap leaves it. Texts and byte arrays are copied, so
-// the collector can free and move objects as in any other program.
+// Memory. Nothing of the heap leaves it. Texts and arrays are copied. For any
+// other object, the program gets a reference: a small struct outside of the
+// heap that has the object's address. The collector starts from all of them
+// and corrects them, so it can move objects as in any other program.
 #ifndef SB_LIBRARY_H
 #define SB_LIBRARY_H
 
@@ -117,11 +119,150 @@ void spacebound_library_enter(void (*start)(void), void *frame) {
     }
 }
 
+static void library_out_of_memory(void) {
+    fprintf(stderr, "spacebound: out of memory\n");
+    exit(1);
+}
+
+// What a program has for an object, until it gives it back.
+typedef struct library_reference {
+    // Which class of the library's Swift types the object has, or -1. The
+    // program reads it.
+    int32_t type;
+    void *object; // NULL while nobody has the reference
+    struct library_reference *next; // among those that nobody has
+} library_reference_t;
+
+#define LIBRARY_REFERENCES 1000
+typedef struct library_block {
+    struct library_block *next;
+    library_reference_t references[LIBRARY_REFERENCES];
+} library_block_t;
+
+// Guards the two below. The threads that take it are in Java, so none has it
+// during a collection.
+static pthread_mutex_t library_references_mu = PTHREAD_MUTEX_INITIALIZER;
+static library_block_t *library_blocks = NULL;
+static library_reference_t *library_free_references = NULL;
+// Those that the program gave back. It can do so at any time and on any thread,
+// also in the middle of a collection, so all that it does is add them here.
+static _Atomic(library_reference_t *) library_returned = NULL;
+
+void spacebound_library_release(void *reference) {
+    library_reference_t *r = reference;
+    if (!r) {
+        return;
+    }
+    r->next = atomic_load_explicit(&library_returned, memory_order_relaxed);
+    while (!atomic_compare_exchange_weak_explicit(
+        &library_returned, &r->next, r, memory_order_release, memory_order_relaxed)) {
+    }
+}
+
+// Those that came back are free. The caller has the mutex, or the world is
+// stopped.
+static void library_take_returned(void) {
+    library_reference_t *r = atomic_exchange_explicit(&library_returned, NULL, memory_order_acquire);
+    while (r) {
+        library_reference_t *next = r->next;
+        r->object = NULL;
+        r->next = library_free_references;
+        library_free_references = r;
+        r = next;
+    }
+}
+
+// The collector starts here too, and comes again when objects have moved.
+static void library_visit_references(void) {
+    library_take_returned();
+    for (library_block_t *block = library_blocks; block; block = block->next) {
+        for (int i = 0; i < LIBRARY_REFERENCES; i++) {
+            if (block->references[i].object) {
+                sb_gc_visit(&block->references[i].object);
+            }
+        }
+    }
+}
+
+// The names of the classes and interfaces that are types in Swift, sorted.
+static const char *const *library_types = NULL;
+static int library_type_count = 0;
+
+void spacebound_library_set_types(const char *const *names, int count) {
+    library_types = names;
+    library_type_count = count;
+}
+
+// The type of an object of this class: that of the class, or of the closest
+// superclass that has one.
+static int32_t library_type_of(spacebound_class_t *cls) {
+    // The class and its type plus one, in the low 16 bits.
+    static _Atomic uint64_t known[256];
+    _Atomic uint64_t *slot = &known[((uintptr_t)cls >> 4) % 256];
+    uint64_t entry = atomic_load_explicit(slot, memory_order_relaxed);
+    if (entry >> 16 == (uint64_t)(uintptr_t)cls && entry != 0) {
+        return (int32_t)(entry & 0xFFFF) - 1;
+    }
+    int32_t type = -1;
+    for (spacebound_class_t *c = cls; c && c->name && type < 0; c = c->super) {
+        int from = 0, to = library_type_count;
+        while (from < to) {
+            int middle = (from + to) / 2;
+            int order = strcmp(library_types[middle], c->name);
+            if (order == 0) {
+                type = middle;
+                break;
+            }
+            if (order < 0) {
+                from = middle + 1;
+            } else {
+                to = middle;
+            }
+        }
+    }
+    atomic_store_explicit(slot, (uint64_t)(uintptr_t)cls << 16 | (uint64_t)(type + 1), memory_order_relaxed);
+    return type;
+}
+
+// A new reference to the object, or NULL for null.
+void *spacebound_library_reference(void *object) {
+    if (!object) {
+        return NULL;
+    }
+    int32_t type = library_type_of(*(spacebound_class_t **)object);
+    pthread_mutex_lock(&library_references_mu);
+    if (!library_free_references) {
+        library_take_returned();
+    }
+    if (!library_free_references) {
+        library_block_t *block = calloc(1, sizeof(library_block_t));
+        if (!block) {
+            library_out_of_memory();
+        }
+        for (int i = LIBRARY_REFERENCES - 1; i >= 0; i--) {
+            block->references[i].next = library_free_references;
+            library_free_references = &block->references[i];
+        }
+        block->next = library_blocks;
+        library_blocks = block;
+    }
+    library_reference_t *r = library_free_references;
+    library_free_references = r->next;
+    r->object = object;
+    r->type = type;
+    pthread_mutex_unlock(&library_references_mu);
+    return r;
+}
+
+// The object of a reference. The thread has to be in Java.
+void *spacebound_library_object(void *reference) {
+    return reference ? ((library_reference_t *)reference)->object : NULL;
+}
+
 static unsigned char *library_copy(const void *data, size_t length, int64_t *copied) {
     unsigned char *copy = malloc(length ? length : 1);
     if (!copy) {
-        fprintf(stderr, "spacebound: out of memory\n");
-        exit(1);
+        library_out_of_memory();
     }
     memcpy(copy, data, length);
     *copied = (int64_t)length;
@@ -134,8 +275,10 @@ unsigned char *spacebound_library_text(void *string, int64_t *length) {
     return s ? library_copy(s->data, (size_t)s->len, length) : NULL;
 }
 
-unsigned char *spacebound_library_bytes(void *array, int64_t *length) {
-    return array ? library_copy(ARRAY_DATA(array), (size_t)((array_header_t *)array)->length, length) : NULL;
+// The numbers of an array, or NULL for null. The length is in bytes.
+unsigned char *spacebound_library_numbers(void *array, char kind, int64_t *length) {
+    size_t width = (size_t)primitive_width(kind);
+    return array ? library_copy(ARRAY_DATA(array), (size_t)((array_header_t *)array)->length * width, length) : NULL;
 }
 
 // Whether an argument fits in an object. Throws if not.
@@ -152,13 +295,13 @@ void *spacebound_library_string(const unsigned char *text, int64_t length) {
     return length < 0 || !library_length_fits(length) ? NULL : new_text((const char *)text, (int)length);
 }
 
-void *spacebound_library_byte_array(const unsigned char *bytes, int64_t length) {
+void *spacebound_library_number_array(const void *numbers, char kind, int64_t length) {
     if (length < 0 || !library_length_fits(length)) {
         return NULL;
     }
-    void *array = spacebound_new_primitive_array('B', (int)length);
-    if (length > 0) {
-        memcpy(ARRAY_DATA(array), bytes, (size_t)length);
+    void *array = spacebound_new_primitive_array(kind, (int)length);
+    if (length > 0 && array) {
+        memcpy(ARRAY_DATA(array), numbers, (size_t)length * (size_t)primitive_width(kind));
     }
     return array;
 }
@@ -172,8 +315,7 @@ static unsigned char *library_class_names(void *exception, int64_t *length) {
     }
     char *names = malloc(size + 1);
     if (!names) {
-        fprintf(stderr, "spacebound: out of memory\n");
-        exit(1);
+        library_out_of_memory();
     }
     char *out = names;
     for (spacebound_class_t *cls = first; cls && cls->name; cls = cls->super) {
@@ -189,7 +331,7 @@ static unsigned char *library_class_names(void *exception, int64_t *length) {
 // The end of an exported function: what it threw goes to `error`, if the
 // caller wants it, and the thread belongs to the program again.
 void spacebound_library_leave(spacebound_library_error_t *error) {
-    spacebound_library_error_t thrown = {{NULL, 0}, {NULL, 0}, {NULL, 0}};
+    spacebound_library_error_t thrown = {{NULL, 0}, {NULL, 0}, {NULL, 0}, NULL};
     if (spacebound_pending) {
         void *exception = spacebound_catch_value();
         if (error) {
@@ -199,6 +341,7 @@ void spacebound_library_leave(spacebound_library_error_t *error) {
             void *trace = shielded_call(spacebound_exception_stack_text, exception);
             thrown.trace.data = spacebound_library_text(trace, &thrown.trace.length);
             thrown.classes.data = library_class_names(exception, &thrown.classes.length);
+            thrown.object = library_types ? spacebound_library_reference(exception) : NULL;
         }
         spacebound_clear_pending();
     }
@@ -206,6 +349,134 @@ void spacebound_library_leave(spacebound_library_error_t *error) {
         *error = thrown;
     }
     library_set_frame(sb_gc_self, NULL);
+}
+
+// What Swift does with objects of any class. These are whole calls, with the
+// start and the end of the ones above.
+
+// Another reference to an object of this class or interface, which is one of
+// the types, or to any object if the type is -1. NULL if it is not of the type.
+void *spacebound_library_cast(void (*start)(void), void *reference, int32_t type) {
+    spacebound_library_enter(start, __builtin_frame_address(0));
+    void *object = spacebound_library_object(reference);
+    int fits = object && (type < 0 || spacebound_instanceof(object, library_types[type]));
+    void *result = fits ? spacebound_library_reference(object) : NULL;
+    spacebound_library_leave(NULL);
+    return result;
+}
+
+int spacebound_library_same(void (*start)(void), void *a, void *b) {
+    spacebound_library_enter(start, __builtin_frame_address(0));
+    int same = spacebound_library_object(a) == spacebound_library_object(b);
+    spacebound_library_leave(NULL);
+    return same;
+}
+
+// The name of the object's class, with dots.
+unsigned char *spacebound_library_class_name(void (*start)(void), void *reference, int64_t *length) {
+    spacebound_library_enter(start, __builtin_frame_address(0));
+    void *object = spacebound_library_object(reference);
+    const char *name = object ? (*(spacebound_class_t **)object)->name : "";
+    unsigned char *copy = library_copy(name, strlen(name), length);
+    for (int64_t i = 0; i < *length; i++) {
+        copy[i] = copy[i] == '/' ? '.' : copy[i];
+    }
+    spacebound_library_leave(NULL);
+    return copy;
+}
+
+void *spacebound_library_new_string(
+    void (*start)(void), const unsigned char *text, int64_t length, spacebound_library_error_t *error) {
+    spacebound_library_enter(start, __builtin_frame_address(0));
+    void *result = spacebound_library_reference(spacebound_library_string(text, length));
+    spacebound_library_leave(error);
+    return result;
+}
+
+// The text of a String, and NULL for any other object.
+unsigned char *spacebound_library_string_text(void (*start)(void), void *reference, int64_t *length) {
+    spacebound_library_enter(start, __builtin_frame_address(0));
+    void *object = spacebound_library_object(reference);
+    int is_string = object && *(spacebound_class_t **)object == &spacebound_String_class;
+    unsigned char *copy = is_string ? spacebound_library_text(object, length) : NULL;
+    spacebound_library_leave(NULL);
+    return copy;
+}
+
+// `kind` is the letter of a primitive type in descriptors.
+void *spacebound_library_box(void (*start)(void), char kind, int64_t bits) {
+    spacebound_library_enter(start, __builtin_frame_address(0));
+    void *result = spacebound_library_reference(value_boxed((field_value_t){kind, bits}));
+    spacebound_library_leave(NULL);
+    return result;
+}
+
+// The kind of the number in an Integer, a Boolean and so on, or 0.
+char spacebound_library_unbox(void (*start)(void), void *reference, int64_t *bits) {
+    spacebound_library_enter(start, __builtin_frame_address(0));
+    field_value_t value = value_unboxed(spacebound_library_object(reference));
+    *bits = value.bits;
+    spacebound_library_leave(NULL);
+    return value.kind;
+}
+
+void *spacebound_library_new_numbers(
+    void (*start)(void), char kind, const void *numbers, int64_t length, spacebound_library_error_t *error) {
+    spacebound_library_enter(start, __builtin_frame_address(0));
+    void *result = spacebound_library_reference(spacebound_library_number_array(numbers, kind, length));
+    spacebound_library_leave(error);
+    return result;
+}
+
+// The numbers of an array of this kind, and NULL for any other object.
+unsigned char *spacebound_library_array_numbers(void (*start)(void), void *reference, char kind, int64_t *length) {
+    spacebound_library_enter(start, __builtin_frame_address(0));
+    void *object = spacebound_library_object(reference);
+    int fits = object && *(spacebound_class_t **)object == primitive_array_class(kind);
+    unsigned char *copy = fits ? spacebound_library_numbers(object, kind, length) : NULL;
+    spacebound_library_leave(NULL);
+    return copy;
+}
+
+// An array of objects. `descriptor` is that of the array.
+void *spacebound_library_new_array(
+    void (*start)(void), const char *descriptor, void *const *references, int64_t length,
+    spacebound_library_error_t *error) {
+    spacebound_library_enter(start, __builtin_frame_address(0));
+    void *result = NULL;
+    if (library_length_fits(length)) {
+        void **array = spacebound_new_objarray(NULL, (int)length);
+        ((array_header_t *)array)->cls = spacebound_array_class(descriptor);
+        void **elements = (void **)ARRAY_DATA(array);
+        for (int64_t i = 0; i < length; i++) {
+            elements[i] = spacebound_library_object(references[i]);
+        }
+        result = spacebound_library_reference(array);
+    }
+    spacebound_library_leave(error);
+    return result;
+}
+
+// References to the elements of an array of objects, which the caller releases
+// one by one, and then frees the result. NULL for any other object.
+void **spacebound_library_elements(void (*start)(void), void *reference, int64_t *length) {
+    spacebound_library_enter(start, __builtin_frame_address(0));
+    void **result = NULL;
+    void *array = spacebound_library_object(reference);
+    const char *name = array ? (*(spacebound_class_t **)array)->name : NULL;
+    if (name && name[0] == '[' && (name[1] == 'L' || name[1] == '[')) {
+        int count = ((array_header_t *)array)->length;
+        result = malloc(sizeof(void *) * (size_t)(count ? count : 1));
+        if (!result) {
+            library_out_of_memory();
+        }
+        for (int i = 0; i < count; i++) {
+            result[i] = spacebound_library_reference(((void **)ARRAY_DATA(array))[i]);
+        }
+        *length = count;
+    }
+    spacebound_library_leave(NULL);
+    return result;
 }
 
 #endif
