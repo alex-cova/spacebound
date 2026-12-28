@@ -146,8 +146,7 @@ typedef struct sb_gc_thread {
     int nroots;
     uintptr_t registers[SB_GC_REGISTERS];
     struct sb_gc_cache *cache; // what it allocates from
-    void *trace; // where the thread keeps the trace of its calls
-    size_t *trace_length;
+    void *trace; // where the thread keeps its innermost call
 } sb_gc_thread_t;
 
 // Provided by the including file. All run while the world is stopped.

@@ -283,9 +283,7 @@ void spacebound_gc_poll(void);
 void *spacebound_next_cleared_reference(void);
 
 // Shadow stack for traces.
-void spacebound_push_frame(const char *cls, const char *method, const char *file);
-void spacebound_pop_frame(void);
-void spacebound_set_line(int line);
+void spacebound_enter_slow(void);
 
 // Throw paths. All capture the shadow stack and set spacebound_pending.
 // - throw_obj: athrow of any heap value (reads class from metadata).

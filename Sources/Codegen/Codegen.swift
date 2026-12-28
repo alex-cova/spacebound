@@ -892,10 +892,8 @@ struct ModuleGen {
     }
 
     mutating func emitRuntimeDeclares() {
-        emit("declare void @spacebound_push_frame(ptr, ptr, ptr)")
+        emit("declare void @spacebound_enter_slow()")
         emit("declare void @spacebound_cover(ptr)")
-        emit("declare void @spacebound_pop_frame()")
-        emit("declare void @spacebound_set_line(i32)")
         emit("declare void @spacebound_throw_arith(ptr)")
         emit("declare ptr @spacebound_throw_obj(ptr)")
         emit("declare void @spacebound_throw_builtin(ptr, ptr)")
@@ -1526,7 +1524,10 @@ struct ModuleGen {
         emit("declare void @spacebound_print_bool(i32, i32)")
         emit("declare void @spacebound_print_char(i32, i32)")
         emit("declare void @spacebound_print_string(i32, ptr)")
-        emit("@spacebound_pending = external thread_local global i32")
+        emit("@spacebound_pending = external thread_local(localexec) global i32")
+        emit("@spacebound_top_frame = external thread_local(localexec) global ptr")
+        emit("@spacebound_stack_limit = external thread_local(localexec) global ptr")
+        emit("%spacebound_frame_t = type { ptr, ptr, i32 }")
         emit("@spacebound_Object_class = external global %spacebound_class_t")
         emit("@spacebound_Enum_class = external global %spacebound_class_t")
         emit("@spacebound_String_class = external global %spacebound_class_t")
@@ -2573,6 +2574,34 @@ func llvmArgTypes(_ types: [JvmType], isStatic: Bool) -> String {
 
 // MARK: - Method emission
 
+// The record that a call keeps on the stack for traces. Its layout is
+// `spacebound_frame_t` in the runtime.
+let frameAlloca = "  %frame = alloca %spacebound_frame_t, align 8"
+let frameExit = "  store ptr %frame.caller, ptr @spacebound_top_frame"
+
+/// The names that a trace shows, laid out as `spacebound_method_t`: where the
+/// method and the file start, then the three texts.
+func frameConstant(_ label: String, cls: String, name: String, file: String?) -> String {
+    let start = cls.utf8.count + 1
+    let text = Array("\(cls)\0\(name)\0".utf8)
+    let fileStart = file == nil ? 0 : text.count
+    let bytes = text + (file.map { Array("\($0)\0".utf8) } ?? [])
+    return "@\(label) = private unnamed_addr constant { i16, i16, [\(bytes.count) x i8] } "
+        + "{ i16 \(start), i16 \(fileStart), [\(bytes.count) x i8] c\"\(llvmEscape(bytes))\" }"
+}
+
+func frameEntry(_ method: String) -> [String] {
+    [
+        "  %frame.caller = load ptr, ptr @spacebound_top_frame",
+        "  store ptr %frame.caller, ptr %frame",
+        "  %frame.method = getelementptr inbounds %spacebound_frame_t, ptr %frame, i32 0, i32 1",
+        "  store ptr @\(method), ptr %frame.method",
+        "  %frame.line = getelementptr inbounds %spacebound_frame_t, ptr %frame, i32 0, i32 2",
+        "  store i32 -1, ptr %frame.line",
+        "  store ptr %frame, ptr @spacebound_top_frame",
+    ]
+}
+
 struct MethodEmitter {
     let classFile: ClassFile
     let method: MethodInfo
@@ -2585,6 +2614,8 @@ struct MethodEmitter {
     /// An alloca in a loop body would grow the stack every iteration.
     var allocaInsertIndex: Int? = nil
     var lastLine: Int? = nil
+    /// Where `lines` has the code of `emitFrameEntry`.
+    var frameEntryLines: Range<Int>? = nil
     // Cached per-method data.
     let methodContext: MethodContext
     let parsed: ParsedMethodDescriptor
@@ -2663,6 +2694,7 @@ struct MethodEmitter {
         for i in 0 ..< maxStack {
             emit("  %s\(i) = alloca i64")
         }
+        emit(frameAlloca)
         allocaInsertIndex = lines.count
         // Parameters: int/long convert to the i64 slot model, the rest
         // arrive as opaque pointers (only moves and supported uses allowed).
@@ -2704,15 +2736,13 @@ struct MethodEmitter {
                 emit("  call void @spacebound_monitor_enter(ptr %this)")
             }
         }
-        let (clsLabel, mtdLabel, fileLabel) = frameStrings()
-        emit("  call void @spacebound_push_frame(ptr \(clsLabel), ptr \(mtdLabel), ptr \(fileLabel))")
-        emitPendingCheck(at: 0)
+        emitFrameEntry()
         emitCoverage(kind: "compiled", owner: classFile.thisClass, name: method.name, descriptor: method.descriptor)
         lastLine = nil
         guard let first = analysis.blocks.first else {
             // No code (abstract/native slipped through): return a default.
             emitSyncMethodExit()
-            emit("  call void @spacebound_pop_frame()")
+            emit(frameExit)
             emit("  \(defaultReturn())")
             emit("}")
             return lines.joined(separator: "\n")
@@ -2757,10 +2787,51 @@ struct MethodEmitter {
             }
         }
         emit("}")
+        dropUnseenFrame()
         return lines.joined(separator: "\n")
     }
 
     // MARK: helpers
+
+    var frameLabel: String {
+        ".frame." + mangleMethod(className: classFile.thisClass, name: method.name, descriptor: method.descriptor)
+    }
+
+    /// Puts the record of this call in front of the caller's, which the
+    /// runtime reads for stack traces. It leaves the way through the runtime to
+    /// a waiting collection and to a stack that is nearly full.
+    mutating func emitFrameEntry() {
+        let start = lines.count
+        fieldGlobals[frameLabel] = frameConstant(frameLabel)
+        for line in frameEntry(frameLabel) { emit(line) }
+        emit("  %frame.stop = load atomic i32, ptr @spacebound_gc_stop monotonic, align 4")
+        emit("  %frame.stops = icmp ne i32 %frame.stop, 0")
+        emit("  %frame.limit = load ptr, ptr @spacebound_stack_limit")
+        emit("  %frame.low = icmp ult ptr %frame, %frame.limit")
+        emit("  %frame.slow = or i1 %frame.stops, %frame.low")
+        declares.insert("declare i1 @llvm.expect.i1(i1, i1)")
+        emit("  %frame.unusual = call i1 @llvm.expect.i1(i1 %frame.slow, i1 false)")
+        emit("  br i1 %frame.unusual, label %FrameSlow, label %FrameReady")
+        emit("FrameSlow:")
+        emit("  call void @spacebound_enter_slow()")
+        emitPendingCheck(at: 0)
+        emit("  br label %FrameReady")
+        emit("FrameReady:")
+        frameEntryLines = start ..< lines.count
+    }
+
+    /// Nobody can see the record of a method that calls nothing. It cannot
+    /// throw either, since that takes a call.
+    mutating func dropUnseenFrame() {
+        guard let entry = frameEntryLines,
+            !lines.indices.contains(where: { !entry.contains($0) && lines[$0].contains("call ") })
+        else { return }
+        frameEntryLines = nil
+        fieldGlobals[frameLabel] = nil
+        lines = lines.indices.filter { index in
+            !entry.contains(index) && !lines[index].contains("%frame")
+        }.map { lines[$0] }
+    }
 
     /// With `--coverage`, records that control came here, once per place.
     mutating func emitCoverage(kind: String, owner: String, name: String, descriptor: String) {
@@ -2774,6 +2845,7 @@ struct MethodEmitter {
         if let index = allocaInsertIndex, s.contains(" = alloca ") {
             lines.insert(s, at: index)
             allocaInsertIndex = index + 1
+            if let entry = frameEntryLines { frameEntryLines = entry.lowerBound + 1 ..< entry.upperBound + 1 }
             return
         }
         lines.append(s)
@@ -2835,27 +2907,11 @@ struct MethodEmitter {
         }
     }
 
-    mutating func frameStrings() -> (String, String, String) {
+    func frameConstant(_ label: String) -> String {
         let owner = addedMethodOwner(classFile.thisClass)
         let dotted = (owner ?? classFile.thisClass).replacingOccurrences(of: "/", with: ".")
-        let clsLabel = ".fcls\(stringConstants.count)"
-        stringConstants.append((clsLabel, Array(dotted.utf8)))
-        let mtdLabel = ".fmtd\(stringConstants.count)"
-        stringConstants.append((mtdLabel, Array(method.name.utf8)))
-        let fileLabel: String
-        if let file = owner.map({ $0.split(separator: "/").last! + ".java" }) ?? sourceFile() {
-            let label = ".ffile\(stringConstants.count)"
-            stringConstants.append((label, Array(file.utf8)))
-            fileLabel = label
-        } else {
-            fileLabel = "null"
-        }
-        func ref(_ label: String) -> String {
-            if label == "null" { return "null" }
-            let count = stringConstants.first { $0.label == label }!.value.count + 1
-            return "getelementptr ([\(count) x i8], ptr @\(label), i32 0, i32 0)"
-        }
-        return (ref(clsLabel), ref(mtdLabel), ref(fileLabel))
+        let file = owner.map { $0.split(separator: "/").last! + ".java" } ?? sourceFile()
+        return Codegen.frameConstant(label, cls: dotted, name: method.name, file: file)
     }
 
     func sourceFile() -> String? {
@@ -2871,14 +2927,14 @@ struct MethodEmitter {
         return nil
     }
 
-    /// Emit `spacebound_set_line` for this throw point. The throw reads the
-    /// top frame's line. Always emit: a compile-time "line unchanged" skip is
+    /// Note the line of this throw point. The throw reads the top frame's
+    /// line. Always emit: a compile-time "line unchanged" skip is
     /// wrong after a branch, because the other arm may have set a different
     /// line that this path never executed.
     mutating func syncLine(at offset: Int) {
         let line = code.lineNumber(at: offset) ?? -1
         lastLine = line
-        emit("  call void @spacebound_set_line(i32 \(line))")
+        emit("  store i32 \(line), ptr %frame.line")
     }
 
     /// Pending-flag check after an operation that can throw. When set,
@@ -2935,7 +2991,7 @@ struct MethodEmitter {
 
     mutating func emitUnwind() {
         emitSyncMethodExit()
-        emit("  call void @spacebound_pop_frame()")
+        emit(frameExit)
         emit("  \(defaultReturn())")
     }
 
@@ -3590,33 +3646,33 @@ struct MethodEmitter {
             emit("  \(r) = trunc i64 \(v) to i32")
             let result = narrowed(r, to: String(method.descriptor.suffix(1)), before: offset)
             emitSyncMethodExit()
-            emit("  call void @spacebound_pop_frame()")
+            emit(frameExit)
             emit("  ret i32 \(result)")
         case .lreturn:
             let (v, _) = try pop()
             emitSyncMethodExit()
-            emit("  call void @spacebound_pop_frame()")
+            emit(frameExit)
             emit("  ret i64 \(v)")
         case .freturn:
             let frb = try popFloat()
             emitSyncMethodExit()
-            emit("  call void @spacebound_pop_frame()")
+            emit(frameExit)
             emit("  ret i32 \(frb)")
         case .dreturn:
             let drb = try popDouble()
             emitSyncMethodExit()
-            emit("  call void @spacebound_pop_frame()")
+            emit(frameExit)
             emit("  ret i64 \(drb)")
         case .areturn:
             let (v, _) = try pop()
             let obj = fresh("%o")
             emit("  \(obj) = inttoptr i64 \(v) to ptr")
             emitSyncMethodExit()
-            emit("  call void @spacebound_pop_frame()")
+            emit(frameExit)
             emit("  ret ptr \(obj)")
         case .return_:
             emitSyncMethodExit()
-            emit("  call void @spacebound_pop_frame()")
+            emit(frameExit)
             emit("  ret void")
         case .getstatic, .putstatic, .getfield, .putfield:
             try emitField(insn: insn, frame: &frame, depth: &depth)
@@ -13521,12 +13577,8 @@ extension ModuleGen {
         guard reflectInvokeNeeded, let sym = reflectInvokeSymbols.invoke else { return [] }
         if let table = proxyCallTable(of: classFile, context: context) { declares.formUnion(table.definitions) }
         let dotted = classFile.thisClass.replacingOccurrences(of: "/", with: ".")
-        let file = reflectSourceFile() ?? ""
-        let (cl, clen) = stringConstant(dotted, prefix: ".rvincls")
-        let (fl, flen) = stringConstant(file, prefix: ".rvinfile")
-        let (mName, mNameLen) = stringConstant("__invoke", prefix: ".rvinmtd")
-        let frame =
-            "call void @spacebound_push_frame(ptr \(constPtr(cl, clen)), ptr \(constPtr(mName, mNameLen)), ptr \(constPtr(fl, flen)))"
+        let frame = ".frame.__invoke"
+        let frameGlobal = frameConstant(frame, cls: dotted, name: "__invoke", file: reflectSourceFile() ?? "")
         let (npeLabel, npeLen) = stringConstant(
             "java/lang/NullPointerException", prefix: ".rvinexc")
         let npePtr = constPtr(npeLabel, npeLen)
@@ -13552,13 +13604,15 @@ extension ModuleGen {
             cases.append("i32 \(i), label %M\(i)")
             blocks.append(contentsOf: reflectInvokeCase(
                 tag: "M\(i)", method: method, emittedBodies: emittedBodies,
-                frame: frame, npePtr: npePtr, iaePtr: iaePtr, selfPtr: selfPtr,
+                npePtr: npePtr, iaePtr: iaePtr, selfPtr: selfPtr,
                 guardName: guardName, wantReceiver: true))
         }
         var out: [String] = []
+        out.append(frameGlobal)
         out.append("define ptr @\(sym)(i32 %id, ptr %obj, ptr %args) {")
         out.append("entry:")
-        out.append("  \(frame)")
+        out.append(frameAlloca)
+        out += frameEntry(frame)
         out.append("  switch i32 %id, label %Bad [")
         for c in cases { out.append("    \(c)") }
         out.append("  ]")
@@ -13567,7 +13621,7 @@ extension ModuleGen {
         out.append(
             "  call void @spacebound_throw_builtin(ptr \(constPtr(ieLabel, ieLen)), ptr \(constPtr(ieMsg, ieMsgLen)))"
         )
-        out.append("  call void @spacebound_pop_frame()")
+        out.append(frameExit)
         out.append("  ret ptr null")
         out.append("}")
         return out
@@ -13577,7 +13631,7 @@ extension ModuleGen {
     /// checks, arity check, per-argument unboxing, then a slot or direct
     /// call. `tag` prefixes every label of the case.
     private mutating func reflectInvokeCase(
-        tag: String, method: MethodInfo, emittedBodies: Set<String>, frame _: String,
+        tag: String, method: MethodInfo, emittedBodies: Set<String>,
         npePtr: String, iaePtr: String, selfPtr: String, guardName: String?,
         wantReceiver: Bool, isCtor: Bool = false, ctorTrap: String? = nil,
         allocSize: Int? = nil, metaGlobal: String? = nil
@@ -13613,7 +13667,7 @@ extension ModuleGen {
             b.append("  br i1 %\(tag)nz, label %\(tag)NPE, label %\(tag)Recv")
             b.append("\(tag)NPE:")
             b.append("  call void @spacebound_throw_builtin(ptr \(npePtr), ptr null)")
-            b.append("  call void @spacebound_pop_frame()")
+            b.append(frameExit)
             b.append("  ret ptr null")
             b.append("\(tag)Recv:")
             b.append("  %\(tag)inst = call i32 @spacebound_instanceof(ptr %obj, ptr \(selfPtr))")
@@ -13660,24 +13714,24 @@ extension ModuleGen {
         b.append("\(tag)Ar:")
         declares.insert("declare void @spacebound_throw_argument_count(i32, i32)")
         b.append("  call void @spacebound_throw_argument_count(i32 %\(tag)n, i32 \(split.params.count))")
-        b.append("  call void @spacebound_pop_frame()")
+        b.append(frameExit)
         b.append("  ret ptr null")
         b.append("\(tag)Rv:")
         b.append(
             "  call void @spacebound_throw_builtin(ptr \(iaePtr), ptr \(constPtr(rvLabel, rvLen)))"
         )
-        b.append("  call void @spacebound_pop_frame()")
+        b.append(frameExit)
         b.append("  ret ptr null")
         b.append("\(tag)IAE:")
         b.append("  call void @spacebound_throw_builtin(ptr \(iaePtr), ptr null)")
-        b.append("  call void @spacebound_pop_frame()")
+        b.append(frameExit)
         b.append("  ret ptr null")
         b.append("\(tag)ExU:")
-        b.append("  call void @spacebound_pop_frame()")
+        b.append(frameExit)
         b.append("  ret ptr null")
         b.append("\(tag)ExC:")
         b.append("  call void @spacebound_reflect_wrap_target()")
-        b.append("  call void @spacebound_pop_frame()")
+        b.append(frameExit)
         b.append("  ret ptr null")
         return b
     }
@@ -13747,7 +13801,7 @@ extension ModuleGen {
                 "\(tag)Om:",
                 "  call void @spacebound_throw_not_kept(ptr @\(mangleClassMeta(className: classFile.thisClass)), "
                     + "\(texts.joined(separator: ", ")))",
-                "  call void @spacebound_pop_frame()",
+                frameExit,
                 "  ret ptr null",
                 "\(tag)Has:",
             ]
@@ -13769,14 +13823,14 @@ extension ModuleGen {
         out.append("  br i1 %\(tag)chas, label %\(tag)ExC, label %\(tag)Cont")
         out.append("\(tag)Cont:")
         if retKind == "V" {
-            out.append("  call void @spacebound_pop_frame()")
+            out.append(frameExit)
             out.append("  ret ptr null")
         } else if let box = reflectBoxCall(kind: retKind, value: "%\(tag)r") {
             out.append("  %\(tag)b = \(box)")
-            out.append("  call void @spacebound_pop_frame()")
+            out.append(frameExit)
             out.append("  ret ptr %\(tag)b")
         } else {
-            out.append("  call void @spacebound_pop_frame()")
+            out.append(frameExit)
             out.append("  ret ptr %\(tag)r")
         }
         return out
@@ -13814,7 +13868,7 @@ extension ModuleGen {
         out.append("  %\(tag)chas = icmp ne i32 %\(tag)cpend, 0")
         out.append("  br i1 %\(tag)chas, label %\(tag)ExC, label %\(tag)Cont")
         out.append("\(tag)Cont:")
-        out.append("  call void @spacebound_pop_frame()")
+        out.append(frameExit)
         out.append("  ret ptr %\(tag)mem")
         return out
     }
@@ -13825,12 +13879,8 @@ extension ModuleGen {
     mutating func emitReflectConstruct(emittedBodies: Set<String>) -> [String] {
         guard reflectInvokeNeeded, let sym = reflectInvokeSymbols.construct else { return [] }
         let dotted = classFile.thisClass.replacingOccurrences(of: "/", with: ".")
-        let file = reflectSourceFile() ?? ""
-        let (cl, clen) = stringConstant(dotted, prefix: ".rvccls")
-        let (fl, flen) = stringConstant(file, prefix: ".rvcfile")
-        let (mName, mNameLen) = stringConstant("__construct", prefix: ".rvcmtd")
-        let frame =
-            "call void @spacebound_push_frame(ptr \(constPtr(cl, clen)), ptr \(constPtr(mName, mNameLen)), ptr \(constPtr(fl, flen)))"
+        let frame = ".frame.__construct"
+        let frameGlobal = frameConstant(frame, cls: dotted, name: "__construct", file: reflectSourceFile() ?? "")
         let (npeLabel, npeLen) = stringConstant(
             "java/lang/NullPointerException", prefix: ".rvcexc")
         let npePtr = constPtr(npeLabel, npeLen)
@@ -13877,14 +13927,16 @@ extension ModuleGen {
             cases.append("i32 \(i), label %C\(i)")
             blocks.append(contentsOf: reflectInvokeCase(
                 tag: "C\(i)", method: method, emittedBodies: emittedBodies,
-                frame: frame, npePtr: npePtr, iaePtr: iaePtr, selfPtr: "",
+                npePtr: npePtr, iaePtr: iaePtr, selfPtr: "",
                 guardName: guardName, wantReceiver: false, isCtor: true,
                 ctorTrap: ctorTrap, allocSize: allocSize, metaGlobal: metaGlobal))
         }
         var out: [String] = []
+        out.append(frameGlobal)
         out.append("define ptr @\(sym)(i32 %id, ptr %args) {")
         out.append("entry:")
-        out.append("  \(frame)")
+        out.append(frameAlloca)
+        out += frameEntry(frame)
         out.append("  switch i32 %id, label %Bad [")
         for c in cases { out.append("    \(c)") }
         out.append("  ]")
@@ -13893,17 +13945,17 @@ extension ModuleGen {
         out.append(
             "  call void @spacebound_throw_builtin(ptr \(constPtr(ieLabel, ieLen)), ptr \(constPtr(ieMsg, ieMsgLen)))"
         )
-        out.append("  call void @spacebound_pop_frame()")
+        out.append(frameExit)
         out.append("  ret ptr null")
         out.append("AbsTrap:")
         out.append("  call void @spacebound_throw_builtin(ptr \(instPtr), ptr null)")
-        out.append("  call void @spacebound_pop_frame()")
+        out.append(frameExit)
         out.append("  ret ptr null")
         out.append("EnumTrap:")
         out.append(
             "  call void @spacebound_throw_builtin(ptr \(iaePtr), ptr \(constPtr(enumMsg, enumMsgLen)))"
         )
-        out.append("  call void @spacebound_pop_frame()")
+        out.append(frameExit)
         out.append("  ret ptr null")
         out.append("}")
         return out
