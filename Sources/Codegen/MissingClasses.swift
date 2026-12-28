@@ -156,7 +156,6 @@ extension MethodEmitter {
 
         let (label, length) = stringConstant(cause, prefix: ".missing")
         let throwCall = "  call void @spacebound_throw_missing_class(ptr \(constPtr(label, length)))"
-        syncLine(at: insn.offset)
         if nullPasses {
             // Null stays null for the cast and reads as 0 for `instanceof`.
             let value = fresh("%v")
