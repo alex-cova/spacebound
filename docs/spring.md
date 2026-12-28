@@ -106,6 +106,7 @@ A default build compiles any class of `java.base` from the JDK when reachable co
 Known limits:
 
 - `VarHandle` works for fields and array elements of every type, and converts the values of a call as the JVM does. For an element of an array, the types of the call must be those of the array. `MethodHandles.byteArrayViewVarHandle` and `byteBufferViewVarHandle` lead to the numbers in a `byte[]` and in a `ByteBuffer`, with all operations.
+- The compiler does the work of a lambda expression in a class file. A program can also call `LambdaMetafactory` itself, or `MethodHandleProxies`, and gets a proxy of the interface. The proxy calls the handle through its arguments in an array, so it is slower than a lambda expression. Call sites that a program makes itself (`ConstantCallSite`, `MutableCallSite`, `VolatileCallSite`) work too. Other bootstrap methods of `invokedynamic` than the JDK's are not called.
 - `ForkJoinPool` and its common pool are the JDK's own. `ForkJoinTask.get` and `join` throw a new exception with the original as its cause, as on the JVM, but the trace of the new one has no lines for the reflection that makes it.
 - `java.beans` is the JDK's own. The accessors of a bean are found by reflection, so they need `--reflection=full` or `app` unless the program also calls them.
 - URLs of the `file`, `jar`, `http` and `https` protocols can be parsed, resolved and compared. `file` and `jar` URLs open as on the JVM, with the JDK's own `JarURLConnection`. Creating an `ftp` URL aborts. The property `java.protocol.handler.pkgs` is not read.

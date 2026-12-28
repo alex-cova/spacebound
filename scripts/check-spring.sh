@@ -97,6 +97,7 @@ CHECKS+=("ClosedMembers-jar ClosedMembers $FIX/build/opens.jar")
 # Its many locales make too many objects for the other run.
 CHECKS+=("AllLanguages-once AllLanguages $FIX/build/java21")
 CHECKS+=("BeanDescriptions BeanDescriptions $FIX/build/java21 --reflection=app")
+CHECKS+=("MadeLambdas MadeLambdas $FIX/build/java21 --reflection=app")
 CHECKS+=("MemberLists MemberLists $FIX/build/java21 --reflection=app")
 CHECKS+=("NamedCalls NamedCalls $FIX/build/java21 --reflection=app")
 # A jar gives a class only when something needs it.

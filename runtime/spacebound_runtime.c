@@ -11810,20 +11810,11 @@ NIO_VOID(fchown, (int fd, int uid, int gid), fchown(fd, (uid_t)uid, (gid_t)gid))
 NIO_VOID(chmod, (long long path, int mode), chmod(PATH(path), (mode_t)mode))
 NIO_VOID(fchmod, (int fd, int mode), fchmod(fd, (mode_t)mode))
 
-// A channel needs a file of the system, so it gets a copy without a name.
-static int image_copy_open(const char *path, int flags) {
-    jdk_file_t file;
-    if ((flags & O_ACCMODE) != O_RDONLY) {
-        nio_errno = EROFS;
-        return -1;
-    }
-    if (image_file(path, &file) != 0) {
-        nio_errno = errno;
-        return -1;
-    }
+// A file without a name that has those bytes, for reading.
+static int nameless_file(const void *data, size_t size) {
     FILE *copy = tmpfile();
     int fd = -1;
-    if (copy && fwrite(file.data, 1, (size_t)file.size, copy) == (size_t)file.size && fflush(copy) == 0) {
+    if (copy && fwrite(data, 1, size, copy) == size && fflush(copy) == 0) {
         fd = fcntl(fileno(copy), F_DUPFD_CLOEXEC, 0);
     }
     nio_errno = fd < 0 || lseek(fd, 0, SEEK_SET) < 0 ? errno : 0;
@@ -11831,6 +11822,44 @@ static int image_copy_open(const char *path, int flags) {
         fclose(copy);
     }
     return fd;
+}
+
+#define IMAGE_DIRECTORY "\0directory of the image\0"
+
+// A channel needs a file of the system, so it gets a copy without a name. The
+// file for a directory has its path; see `image_directory`.
+static int image_copy_open(const char *path, int flags) {
+    jdk_file_t file;
+    if ((flags & O_ACCMODE) != O_RDONLY) {
+        nio_errno = EROFS;
+        return -1;
+    }
+    if (image_file(path, &file) == 0) {
+        return nameless_file(file.data, (size_t)file.size);
+    }
+    char text[sizeof(IMAGE_DIRECTORY) + PATH_MAX];
+    size_t length = strlen(path);
+    if (errno != EISDIR || length > PATH_MAX) {
+        nio_errno = errno;
+        return -1;
+    }
+    memcpy(text, IMAGE_DIRECTORY, sizeof(IMAGE_DIRECTORY));
+    memcpy(text + sizeof(IMAGE_DIRECTORY), path, length);
+    return nameless_file(text, sizeof(IMAGE_DIRECTORY) + length);
+}
+
+// The path of the directory in the image that a descriptor stands for, and a
+// name below it. 0 if it stands for something else, with the error of a file
+// that is no directory.
+static int image_directory(int fd, const char *name, char path[2 * PATH_MAX]) {
+    char text[sizeof(IMAGE_DIRECTORY) + PATH_MAX];
+    ssize_t length = pread(fd, text, sizeof(text), 0) - (ssize_t)sizeof(IMAGE_DIRECTORY);
+    if (length <= 0 || memcmp(text, IMAGE_DIRECTORY, sizeof(IMAGE_DIRECTORY)) != 0) {
+        errno = ENOTDIR;
+        return 0;
+    }
+    snprintf(path, 2 * PATH_MAX, "%.*s%s%s", (int)length, text + sizeof(IMAGE_DIRECTORY), *name ? "/" : "", name);
+    return 1;
 }
 
 int spacebound_nio_open(long long path, int flags, int mode) {
@@ -11985,7 +12014,11 @@ int spacebound_nio_dup(int fd) {
 
 int spacebound_nio_openat(int dirfd, long long path, int flags, int mode) {
     int fd;
-    NIO_CALL(fd, openat(dirfd, PATH(path), flags, (mode_t)mode));
+    char inside[2 * PATH_MAX];
+    NIO_CALL(fd, openat(dirfd, PATH(path), flags | O_CLOEXEC, (mode_t)mode));
+    if (fd == -1 && nio_errno == ENOTDIR && image_directory(dirfd, PATH(path), inside)) {
+        return image_copy_open(inside, flags);
+    }
     return fd;
 }
 
@@ -12007,7 +12040,11 @@ void spacebound_nio_renameat(int olddir, long long oldpath, int newdir, long lon
 void spacebound_nio_fstatat(int dirfd, long long path, int flags, void *attributes) {
     (void)attributes;
     struct stat st;
+    char inside[2 * PATH_MAX];
     int failed = fstatat(dirfd, PATH(path), &st, flags) != 0;
+    if (failed && errno == ENOTDIR && image_directory(dirfd, PATH(path), inside)) {
+        failed = file_stat(inside, &st) != 0;
+    }
     nio_errno = nio_attributes_of(failed, &st);
 }
 
@@ -12026,10 +12063,16 @@ int spacebound_nio_getlinelen(long long file) {
 }
 
 long long spacebound_nio_fdopendir(int fd) {
+    char inside[2 * PATH_MAX];
     DIR *dir = fdopendir(fd);
     if (!dir) {
-        nio_errno = errno;
-        return 0;
+        listing_t *list = errno == ENOTDIR && image_directory(fd, "", inside) ? list_directory(inside) : NULL;
+        if (list) {
+            close(fd);
+        } else {
+            nio_errno = errno;
+        }
+        return (long long)(intptr_t)list;
     }
     listing_t *list = calloc(1, sizeof(listing_t));
     if (!list) {
