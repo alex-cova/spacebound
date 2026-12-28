@@ -13286,11 +13286,13 @@ extension ModuleGen {
     /// Whether this class keeps its member and annotation reflection tables.
     /// In `app` mode a class outside the reflected set still registers its
     /// modifiers and nesting, but its tables are empty. Annotation types stay,
-    /// because visibility asks for their own `@Retention` row.
+    /// because visibility asks for their own `@Retention` row. A `MemberClass`
+    /// is there for its tables.
     private var keepsReflectionTables: Bool {
         guard context.reflectionTablesForReflectedOnly else { return true }
         return context.isReflected(classFile.thisClass)
             || context.expressionClasses.contains(classFile.thisClass)
+            || MemberClass.contains(classFile.thisClass)
             || classFile.accessFlags & 0x2000 != 0
     }
 
