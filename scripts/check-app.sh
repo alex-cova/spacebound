@@ -24,7 +24,7 @@ ask() {
   local method=$1 path=$2; shift 2
   echo "== $method $path $*" | sed -E 's/eyJ[^ ]*/TOKEN/'
   curl -s -m 10 -X "$method" "$@" -w '\n%{http_code} %{content_type} %{redirect_url}\n' "http://127.0.0.1:$PORT$path" |
-    sed -E 's/"timestamp\\?":\\?"[^"]*"/"timestamp":"-"/; s/(on|created) [A-Z][a-z]{2} [A-Z][a-z]{2} .*20[0-9]{2}/\1 -/; s/(issuedAt=|"time":"|expired at )20[^]", ]*/\1-/g; s/"(total|free)":[0-9]+/"\1":0/g; s/^(Date|Last-Modified): .*/\1: -/'
+    sed -E 's/"timestamp\\?":\\?"[^"]*"/"timestamp":"-"/; s/(on|created) [A-Z][a-z]{2} [A-Z][a-z]{2} .*20[0-9]{2}/\1 -/; s/(issuedAt=|"time":"|expired at )20[^]", ]*/\1-/g; s/"(total|free)":[0-9]+/"\1":0/g; s/^(Date|Last-Modified|Set-Cookie): .*/\1: -/'
 }
 # answers NAME COMMAND...: start it, ask, and stop it with SIGTERM.
 answers() {
