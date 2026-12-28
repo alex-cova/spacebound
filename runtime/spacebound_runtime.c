@@ -176,10 +176,12 @@ spacebound_class_t spacebound_Serializable_class = {CLASS_HEADER, "java/io/Seria
 spacebound_class_t spacebound_String_class = {CLASS_HEADER, "java/lang/String", &spacebound_Object_class, NULL, 0};
 static spacebound_class_t AbstractStringBuilder_class = {
     CLASS_HEADER, "java/lang/AbstractStringBuilder", &spacebound_Object_class, NULL, 0};
+#define BUILDER_BUFFER_OFFSET 16
+static const int32_t builder_refs[] = {1, BUILDER_BUFFER_OFFSET};
 spacebound_class_t spacebound_StringBuilder_class = {
-    CLASS_HEADER, "java/lang/StringBuilder", &AbstractStringBuilder_class, NULL, 0};
+    CLASS_HEADER, "java/lang/StringBuilder", &AbstractStringBuilder_class, NULL, 0, builder_refs};
 spacebound_class_t spacebound_StringBuffer_class = {
-    CLASS_HEADER, "java/lang/StringBuffer", &AbstractStringBuilder_class, NULL, 0};
+    CLASS_HEADER, "java/lang/StringBuffer", &AbstractStringBuilder_class, NULL, 0, builder_refs};
 
 int spacebound_is_builder_class(void *cls) {
     return cls == &spacebound_StringBuilder_class || cls == &spacebound_StringBuffer_class;
@@ -3645,7 +3647,24 @@ static int encode_code_point(uint32_t cp, char *out) {
     return 4;
 }
 
+static int is_ascii(const char *p, int n) {
+    uint64_t seen = 0;
+    int i = 0;
+    for (; i + 8 <= n; i += 8) {
+        uint64_t word;
+        memcpy(&word, p + i, sizeof(word));
+        seen |= word;
+    }
+    for (; i < n; i++) {
+        seen |= (unsigned char)p[i];
+    }
+    return (seen & 0x8080808080808080u) == 0;
+}
+
 static int utf16_count(const char *p, int n) {
+    if (is_ascii(p, n)) {
+        return n;
+    }
     int units = 0;
     for (int i = 0; i < n;) {
         int k = seq_len_at(p + i, n - i);
@@ -4302,6 +4321,7 @@ typedef struct {
     int ccap; // Java capacity, in UTF-16 units
     uint64_t stamp; // names the text for `text_place` while it only grows, or 0
 } sb_t;
+_Static_assert(offsetof(sb_t, buf) == BUILDER_BUFFER_OFFSET, "where the collector finds the buffer");
 
 static void sb_note_units(sb_t *sb) {
     if (sb->units <= sb->ccap) {
@@ -4315,48 +4335,55 @@ static void sb_note_units(sb_t *sb) {
 }
 
 static void sb_recount(sb_t *sb) {
-    sb->ascii = 1;
-    for (int i = 0; i < sb->len; i++) {
-        if ((unsigned char)sb->buf[i] >= 0x80) {
-            sb->ascii = 0;
-            break;
-        }
-    }
+    sb->ascii = is_ascii(sb->buf, sb->len);
     sb->units = sb->ascii ? sb->len : utf16_count(sb->buf, sb->len);
+}
+
+// The buffer is a cell of the heap that only this builder points to.
+static void sb_grow(sb_t *sb, int capacity) {
+    char *grown = alloc_atomic(capacity);
+    if (sb->len > 0) {
+        memcpy(grown, sb->buf, (size_t)sb->len);
+    }
+    sb->buf = grown;
+    sb->cap = capacity;
+    sb_gc_touch((void **)&sb->buf);
 }
 
 static void sb_reserve(sb_t *sb, int extra) {
     if (sb->len + extra <= sb->cap) {
         return;
     }
-    int next = sb->cap == 0 ? 16 : sb->cap * 2;
+    int next = sb->cap == 0 ? 64 : sb->cap * 2;
     while (next < sb->len + extra) {
         next *= 2;
     }
-    char *grown = realloc(sb->buf, (size_t)next);
-    if (!grown) {
-        fprintf(stderr, "spacebound: out of memory\n");
-        exit(1);
+    sb_grow(sb, next);
+}
+
+// Adds `n` bytes that are `units` characters of Java.
+static inline void sb_put_units(sb_t *sb, const char *bytes, int n, int units) {
+    if (n > sb->cap - sb->len) {
+        sb_reserve(sb, n);
     }
-    sb->buf = grown;
-    sb->cap = next;
-    sb_gc_note_external((size_t)next);
+    char *to = sb->buf + sb->len;
+    if (n < 8) {
+        for (int i = 0; i < n; i++) {
+            to[i] = bytes[i];
+        }
+    } else {
+        memcpy(to, bytes, (size_t)n);
+    }
+    sb->len += n;
+    sb->units += units;
+    sb->ascii &= units == n;
+    if (sb->units > sb->ccap) {
+        sb_note_units(sb);
+    }
 }
 
 static void sb_put(sb_t *sb, const char *bytes, int n) {
-    sb_reserve(sb, n);
-    memcpy(sb->buf + sb->len, bytes, (size_t)n);
-    sb->len += n;
-    int ascii = 1;
-    for (int i = 0; i < n; i++) {
-        if ((unsigned char)bytes[i] >= 0x80) {
-            ascii = 0;
-            break;
-        }
-    }
-    sb->units += ascii ? n : utf16_count(bytes, n);
-    sb->ascii = sb->ascii && ascii;
-    sb_note_units(sb);
+    sb_put_units(sb, bytes, n, utf16_count(bytes, n));
 }
 
 // Replace the contents with `n` UTF-16 units.
@@ -4372,17 +4399,13 @@ static void sb_set_units(sb_t *sb, const uint16_t *units, int n) {
 }
 
 void *spacebound_sb_new(void) {
-    sb_t *sb = alloc_native(sizeof(sb_t));
+    sb_t *sb = spacebound_alloc(sizeof(sb_t));
     // Builders carry metadata so Object-typed dynamic dispatch can
     // recognize them; they still have no vtable (see below).
     sb->cls = &spacebound_StringBuilder_class;
     sb->len = 0;
-    sb->cap = 16;
-    sb->buf = malloc(16);
-    if (!sb->buf) {
-        fprintf(stderr, "spacebound: out of memory\n");
-        exit(1);
-    }
+    sb->cap = 0; // the first text brings the buffer
+    sb->buf = NULL;
     sb->units = 0;
     sb->ascii = 1;
     sb->ccap = 16;
@@ -4411,17 +4434,8 @@ void spacebound_sb_init_capacity(void *sb, int capacity) {
     if (capacity == 0) {
         return;
     }
-    if (capacity <= s->cap) {
-        return;
-    }
-    char *buf = realloc(s->buf, (size_t)capacity);
-    if (!buf) {
-        spacebound_throw_builtin("java/lang/OutOfMemoryError", "StringBuilder");
-        return;
-    }
-    s->buf = buf;
-    s->cap = capacity;
-    sb_gc_note_external((size_t)capacity);
+    // A program can ask for far more than it writes.
+    sb_reserve(s, capacity < 1 << 20 ? capacity : 1 << 20);
 }
 
 void spacebound_sb_init_string(void *sb, void *text) {
@@ -4441,14 +4455,7 @@ void spacebound_sb_init_string(void *sb, void *text) {
     sb_t *b = sb;
     b->ccap = cap;
     if (cap > b->cap) {
-        char *buf = realloc(b->buf, (size_t)cap);
-        if (!buf) {
-            fprintf(stderr, "spacebound: out of memory\n");
-            exit(1);
-        }
-        b->buf = buf;
-        b->cap = cap;
-        sb_gc_note_external((size_t)cap);
+        sb_grow(b, cap);
     }
     spacebound_sb_append_string(sb, text);
 }
@@ -4457,20 +4464,22 @@ void spacebound_sb_append_string(void *v, void *s) {
     sb_t *sb = v;
     string_t *x = s;
     if (!x) {
-        sb_put(sb, "null", 4);
+        sb_put_units(sb, "null", 4, 4);
     } else {
-        sb_put(sb, x->data, x->len);
+        sb_put_units(sb, x->data, x->len, string_units(x));
     }
 }
 
 void spacebound_sb_append_int(void *v, int x) {
     char buf[20];
-    sb_put(v, buf, put_decimal(buf, x));
+    int n = put_decimal(buf, x);
+    sb_put_units(v, buf, n, n);
 }
 
 void spacebound_sb_append_long(void *v, long long x) {
     char buf[20];
-    sb_put(v, buf, put_decimal(buf, x));
+    int n = put_decimal(buf, x);
+    sb_put_units(v, buf, n, n);
 }
 
 void spacebound_sb_append_bool(void *v, int x) {
@@ -4494,7 +4503,7 @@ void spacebound_sb_append_char(void *v, int x) {
     }
     char buf[4];
     int n = encode_code_point(unit, buf);
-    sb_put(sb, buf, n);
+    sb_put_units(sb, buf, n, 1);
 }
 
 void spacebound_sb_append_object(void *v, void *o) {
@@ -4504,8 +4513,7 @@ void spacebound_sb_append_object(void *v, void *o) {
     }
     spacebound_class_t *meta = *(spacebound_class_t **)o;
     if (meta == &spacebound_String_class) {
-        string_t *x = o;
-        sb_put(v, x->data, x->len);
+        spacebound_sb_append_string(v, o);
         return;
     }
     // Only Object.toString's default shape is reachable here; overrides
@@ -31322,14 +31330,9 @@ void spacebound_sb_ensure_capacity(void *v, int minimum) {
         next = minimum;
     }
     sb->ccap = next;
-    if (next > sb->cap) {
-        char *buf = realloc(sb->buf, (size_t)next * 4u);
-        if (!buf) {
-            fprintf(stderr, "spacebound: out of memory\n");
-            exit(1);
-        }
-        sb->buf = buf;
-        sb->cap = next * 4;
+    int room = next < 1 << 20 ? next : 1 << 20;
+    if (room > sb->cap) {
+        sb_grow(sb, room);
     }
 }
 
@@ -33632,6 +33635,8 @@ static const char *sb_gc_name(void *obj) {
     return cls && cls->name ? cls->name : "an object";
 }
 
+static void library_visit_references(void); // in sb_library.h
+
 static void sb_gc_mark_roots(void) {
     forget_text_places();
     for (static_roots_t *e = static_roots; e; e = e->next) {
@@ -33680,6 +33685,7 @@ static void sb_gc_mark_roots(void) {
             }
         }
     }
+    library_visit_references();
 }
 
 static void visit_exception_record(exception_record_t *n) {
@@ -33823,9 +33829,7 @@ static void sb_gc_clear_weak(void) {
 
 static void sb_gc_release(void *obj) {
     spacebound_class_t *cls = *(spacebound_class_t **)obj;
-    if (spacebound_is_builder_class(cls)) {
-        free(((sb_t *)obj)->buf);
-    } else if (is_thread_class(cls)) {
+    if (is_thread_class(cls)) {
         spacebound_thread_obj_t *t = obj;
         if (t->started && !t->joined) {
             pthread_detach(t->pthread);
