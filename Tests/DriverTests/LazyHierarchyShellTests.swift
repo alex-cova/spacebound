@@ -60,7 +60,7 @@ struct LazyHierarchyShellTests {
             archives: [], all: ["Fake": fake, "Fake2": fake2],
             hierarchy: ClassHierarchy(classes: ["Fake": fake, "Fake2": fake2]),
             reserved: [], lazyCatalog: nil, indexedClassCount: nil)
-        try expandJDKHierarchyShells(javaHome: jdkHome, into: &universe)
+        try expandJDKHierarchyShells(javaHome: jdkHome, runtimeDirectory: "", into: &universe)
         #expect(universe.app["Fake"] != nil)
         #expect(universe.app["java/beans/PropertyDescriptor"] == nil)
         #expect(universe.app["java/util/Map"] != nil)
