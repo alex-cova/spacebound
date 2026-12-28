@@ -1,0 +1,12 @@
+even(I)I throws
+keep(Ljava/lang/Object;)V escapes=0 writes
+keepThrough(Ljava/lang/Object;)V escapes=0 writes
+lock()V locks=0 throws writes
+locked()V throws writes
+odd(I)I throws
+pure(I)I
+read(LSummaries;)I throws
+same(Ljava/lang/Object;)Ljava/lang/Object; returns=0
+store(Ljava/lang/Object;)V escapes=1 throws writes
+through(Ljava/lang/Object;)Ljava/lang/Object; returns=0
+unknown(Ljava/lang/Object;)V escapes=0 throws writes allocates unknown

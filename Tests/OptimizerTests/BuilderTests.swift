@@ -130,3 +130,36 @@ struct BuilderTests {
         #expect(found[10] == [0, 10])
     }
 }
+
+@Suite("Summaries")
+struct SummaryTests {
+    private let keep = MethodRef(className: "T", name: "keep", descriptor: "")
+    private let pass = MethodRef(className: "T", name: "pass", descriptor: "")
+
+    @Test("A parameter that is returned or stored says so")
+    func parameters() throws {
+        // static Object m(Object a, Object b) { return b; }
+        let built = try function("(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;", code: [0x2B, 0xB0])
+        let summary = summarize([keep: SummaryInput(function: built)])[keep]!
+        #expect(summary.returns == [1])
+        #expect(summary.escapes.isEmpty)
+        #expect(!summary.mayThrow && !summary.writesHeap)
+    }
+
+    @Test("A call of an unknown method may do anything with its arguments")
+    func unknownCall() throws {
+        var built = try function("(Ljava/lang/Object;)V", code: [0x2A, 0xBF])  // aload_0; athrow
+        #expect(summarize([keep: SummaryInput(function: built)])[keep]!.escapes == [0])
+        built = try function("(Ljava/lang/Object;)V", code: [0xB1])
+        let call = JavaOperation(
+            kind: .call, offset: 9, operands: [built.parameters[0]], result: nil, checks: [], handlers: [])
+        built.blocks[0].operations = [.java(call)]
+        let unknown = summarize([pass: SummaryInput(function: built)])[pass]!
+        #expect(unknown.escapes == [0] && unknown.runsUnknownCode && unknown.mayThrow)
+        // Of a method that is known to keep nothing, though it calls itself.
+        let known = summarize([pass: SummaryInput(function: built, targets: [9: pass])])[pass]!
+        #expect(known.escapes.isEmpty && !known.runsUnknownCode && known.makesCalls)
+        // It can still run out of stack.
+        #expect(known.mayThrow)
+    }
+}

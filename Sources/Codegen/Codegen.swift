@@ -808,7 +808,7 @@ struct ModuleGen {
     /// The method in the optimizer's IR, or nil if the direct emitter has to
     /// compile it: the IR doesn't cover it, or the emitter changes what some of
     /// its instructions do.
-    private func javaIR(of method: MethodInfo, analysis: MethodAnalysis) -> Function? {
+    func javaIR(of method: MethodInfo, analysis: MethodAnalysis) -> Function? {
         guard context.usesJavaIR,
             !isDefaultedInitializer(owner: classFile.thisClass, name: method.name),
             !drainsClearedReferences(owner: classFile.thisClass, name: method.name)
@@ -2687,6 +2687,11 @@ struct MethodEmitter {
     /// those that the instruction just lowered has initialized on every path.
     var initializedClasses: Set<String> = []
     var provenClasses: Set<String> = []
+    /// For summaries, by instruction offset: the calls that run one compiled
+    /// method, those that do nothing, and what may run a class initializer.
+    var directTargets: [Int: MethodRef] = [:]
+    var inertCalls: Set<Int> = []
+    var initializerCalls: Set<Int> = []
 
     init(
         classFile: ClassFile, method: MethodInfo, analysis: MethodAnalysis,
@@ -5206,6 +5211,7 @@ struct MethodEmitter {
         // A held lock is released by the check that follows the call.
         if initializedClasses.contains(cls), heldBuilderLock == nil { return }
         if proves { provenClasses.insert(cls) }
+        initializerCalls.insert(offset)
         let guardName = mangleGuard(className: cls)
         if cls != classFile.thisClass {
             declares.insert("declare void @\(guardName)()")
@@ -5423,11 +5429,13 @@ struct MethodEmitter {
             let v = fresh("%v")
             emit("  \(v) = load i64, ptr \(slot(depth))")
             _ = v
+            inertCalls.insert(insn.offset)
             return
         }
         if owner == "java/lang/Record", name == "<init>", descriptor == "()V" {
             guard depth > 0 else { throw fail("operand stack underflow") }
             depth -= 1
+            inertCalls.insert(insn.offset)
             return
         }
         if owner == "java/net/InetSocketAddress", name == "<init>", descriptor == "(Ljava/lang/String;I)V",
@@ -5502,6 +5510,7 @@ struct MethodEmitter {
                 try emitDirectCall(
                     insn: insn, definingClass: cls, name: name, descriptor: descriptor, parsed: parsed,
                     isStatic: true, depth: &depth)
+                directTargets[insn.offset] = MethodRef(className: cls, name: name, descriptor: descriptor)
             } else if insn.opcode == .invokespecial || target.accessFlags & 0x0002 != 0
                 || isRuntimeAtomic(cls)
             {
@@ -5528,12 +5537,14 @@ struct MethodEmitter {
                 try emitDirectCall(
                     insn: insn, definingClass: cls, name: name, descriptor: descriptor, parsed: parsed,
                     isStatic: false, depth: &depth)
+                directTargets[insn.offset] = MethodRef(className: cls, name: name, descriptor: descriptor)
             } else if insn.opcode == .invokevirtual,
                 context.onlyTarget(owner: owner, declaredBy: cls, method: target)
             {
                 try emitDirectCall(
                     insn: insn, definingClass: cls, name: name, descriptor: descriptor, parsed: parsed,
                     isStatic: false, depth: &depth)
+                directTargets[insn.offset] = MethodRef(className: cls, name: name, descriptor: descriptor)
             } else if let receiver = context.hierarchy.classes[owner],
                 receiver.accessFlags & 0x0400 == 0, receiver.accessFlags & 0x0200 == 0,
                 !concreteSlotProvided(
@@ -7018,6 +7029,7 @@ struct MethodEmitter {
         }
         if insn.opcode != .invokestatic, owner == "java/lang/Object", name == "<init>", descriptor == "()V" {
             _ = try popRefSlot(depth: &depth)
+            inertCalls.insert(insn.offset)
             return
         }
         if insn.opcode != .invokestatic, isBoxConstructor(owner: owner, name: name, descriptor: descriptor) {

@@ -34,6 +34,16 @@ Before lowering, `optimize` folds integer constants, turns decided branches and 
 
 The lowering leaves out a null check or class initialization that was already done on every path to it. It counts only what the emitter proved: a null check that it wrote, an `ifnull` or `ifnonnull` branch, and the class guards of `getstatic`, `putstatic`, `invokestatic` and `new`. A call into a runtime hook proves nothing by itself.
 
+## Summaries
+
+`summarize` says for each method the IR covers which parameters may escape, be returned or be locked, and whether it may throw, write to the heap, allocate or run code that isn't known. It works on the call graph until nothing changes, so recursion settles.
+
+A call counts as known only where the direct emitter makes a plain call of one compiled method: the emitter records those, so its runtime hooks need no second list. Virtual calls with more than one target, interface calls, hooks, `invokedynamic`, libraries, methods left to the direct emitter and anything that may run a class initializer are unknown. `Object.<init>` does nothing.
+
+Escaping is shallow: it is about the object passed, not what it refers to. Volatile reads are not counted as effects.
+
+Nothing is optimized with summaries yet. A build makes them only for `--stats-json` (`java_ir_summaries`) or `SPACEBOUND_JAVA_IR_LOG=1`, which prints one line per method. Each method is lowered once more to hear the emitter, which took 0.8 s for 659 methods in a debug build of the compiler. `scripts/check-java-ir.sh` compares the summaries of `fixtures/javair/src/Summaries.java` with `fixtures/javair/summaries.txt`.
+
 ## With `--java-ir`
 
 The same benchmarks, after the cleanup. Run times and binary sizes are as they were after Step 1: the cleanup makes no measurable difference on these.

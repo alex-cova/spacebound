@@ -1,6 +1,7 @@
 import Cache
 import ClassFile
 import Codegen
+import Optimizer
 import Analysis
 import Foundation
 import ZIPFoundation
@@ -1033,6 +1034,7 @@ private func buildExecutable(
     var reflectionMetadataBytes = 0
     var methodsEmitted = 0
     var methodsViaJavaIR = 0
+    var javaIRSummaries: [String: Any] = [:]
 
     let analyzeSeconds = Date().timeIntervalSince(analyzeStarted)
     // What only expressions and names reach never fails the build.
@@ -1076,6 +1078,7 @@ private func buildExecutable(
             "target": report.targetTriple,
             "opt_level": request.optimization.rawValue,
             "methods_via_java_ir": methodsViaJavaIR,
+            "java_ir_summaries": javaIRSummaries,
             "output": request.output,
             "main_class": dotted(mainBinaryName),
             "classes_loaded": universe.indexedClassCount ?? universe.all.count,
@@ -1306,6 +1309,18 @@ private func buildExecutable(
         clang: clang.path, targetTriple: report.targetTriple, optimization: request.optimization,
         keyPrefix: objectKeyPrefix(report), cache: objectCache)
     let moduleNames = moduleClasses.filter { allClasses[$0] != nil }.sorted()
+    // Nothing is optimized with the summaries yet, so they are only made to
+    // be reported.
+    let logsSummaries = ProcessInfo.processInfo.environment["SPACEBOUND_JAVA_IR_LOG"] != nil
+    if request.javaIR, request.statsJson != nil || logsSummaries {
+        let summariesStarted = Date()
+        let summaries = methodSummaries(
+            moduleNames.compactMap { name in byClass[name].map { (allClasses[name]!, $0) } },
+            context: codegenContext)
+        javaIRSummaries = summaryStats(summaries)
+        javaIRSummaries["seconds"] = Date().timeIntervalSince(summariesStarted)
+        if logsSummaries { writeStandardError(summaryLog(summaries)) }
+    }
     let moduleIndex = request.inventory == .full && request.generatedInput == nil
         ? ModuleObjectIndex(
             cacheDir: request.cacheDir, compiler: compiler, codegen: codegenContext,
@@ -2120,4 +2135,32 @@ func reflectionMetadataBytesEstimate(_ text: String) -> Int {
 private func arrayCount(_ line: Substring) -> Int? {
     guard let open = line.firstIndex(of: "["), let space = line[open...].firstIndex(of: " ") else { return nil }
     return Int(line[line.index(after: open) ..< space])
+}
+
+private func summaryStats(_ summaries: [MethodRef: Summary]) -> [String: Any] {
+    let all = summaries.values
+    return [
+        "methods": all.count,
+        "no_unknown_code": all.count { !$0.runsUnknownCode },
+        "no_throw": all.count { !$0.mayThrow },
+        "no_heap_write": all.count { !$0.writesHeap },
+    ]
+}
+
+/// One line for each method, in order.
+private func summaryLog(_ summaries: [MethodRef: Summary]) -> String {
+    summaries.map { method, summary in
+        var parts = ["size=\(summary.size)"]
+        for (name, set) in [("escapes", summary.escapes), ("returns", summary.returns), ("locks", summary.locks)]
+        where !set.isEmpty {
+            parts.append("\(name)=\(set.sorted().map(String.init).joined(separator: ","))")
+        }
+        for (name, holds) in [
+            ("throws", summary.mayThrow), ("writes", summary.writesHeap), ("allocates", summary.allocates),
+            ("unknown", summary.runsUnknownCode),
+        ] where holds {
+            parts.append(name)
+        }
+        return "java-ir: summary \(method.className).\(method.name)\(method.descriptor) \(parts.joined(separator: " "))\n"
+    }.sorted().joined()
 }

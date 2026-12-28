@@ -13,7 +13,7 @@ swift build >"$OUT/swift-build.log" 2>&1 || { grep error: "$OUT/swift-build.log"
 "$JAVA_HOME/bin/javac" --release 21 -d "$OUT/classes" fixtures/javair/src/*.java
 
 fail=0
-for main in LeafOps Shapes Cleanup; do
+for main in LeafOps Shapes Cleanup Summaries; do
   # Shapes ends with an uncaught exception, so both runs have to fail alike.
   code=0
   "$JAVA_HOME/bin/java" -cp "$OUT/classes" "$main" >"$OUT/$main.jvm.out" 2>/dev/null || code=$?
@@ -34,5 +34,11 @@ for main in LeafOps Shapes Cleanup; do
     grep -E '"methods_(via_java_ir|emitted)"' "$OUT/$main.json" || true
   done
 done
+
+# What the summaries say about some methods of Summaries, sizes aside.
+SPACEBOUND_JAVA_IR_LOG=1 "$SPACEBOUND" build --java-ir --no-cache --jdk "$JAVA_HOME" --main-class Summaries \
+  -o "$OUT/Summaries" "$OUT/classes" 2>&1 | grep '^java-ir: summary Summaries\.' |
+  grep -v '\.\(main\|<init>\)(' | sed 's/^java-ir: summary Summaries\.//; s/ size=[0-9]*//' >"$OUT/summaries.got" || true
+if diff fixtures/javair/summaries.txt "$OUT/summaries.got"; then echo "ok summaries"; else echo "FAIL summaries"; fail=1; fi
 
 if [ "$fail" = 0 ]; then echo "JAVA IR PASSED"; else echo "JAVA IR FAILED"; exit 1; fi

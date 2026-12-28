@@ -23,7 +23,7 @@ let package = Package(
         .target(name: "Optimizer", dependencies: ["ClassFile", "Analysis"]),
         .target(name: "Codegen", dependencies: ["ClassFile", "Analysis", "Optimizer"]),
         .target(name: "Cache"),
-        .target(name: "Driver", dependencies: ["Cache", "ClassFile", "Analysis", "Codegen"]),
+        .target(name: "Driver", dependencies: ["Cache", "ClassFile", "Analysis", "Codegen", "Optimizer"]),
         .target(name: "Library"),
         .executableTarget(
             name: "spacebound",
