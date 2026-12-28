@@ -1,4 +1,4 @@
-# Binary size: the 962 MiB PetClinic executable
+# PetClinic binary size
 
 ## What was measured
 
@@ -164,25 +164,37 @@ between `-O0` and `-O2`. Evidence is in
 
 ### Why `__TEXT,__const` barely moved: a 213 MB resource blob
 
-The biggest remaining single item is not reflection metadata. Inspecting the
-launcher object in the cache showed `_spacebound_resource_data` is
-**213,020,097 bytes**, essentially all of `__TEXT,__const`. `ResourceImage`
-embeds every input resource plus every reachable class's `.class` bytes; for
-a Spring Boot fat jar that also includes the raw nested `.jar` entries
-(~69.9 MB stored) *and* the unpacked entries inside them, so the image stores
-both the archives and their contents. This is why the app-mode table filter
-shows up in `__DATA_CONST,__const`/`__cstring` rather than `__TEXT,__const`.
-The next large size reduction should target the resource image (avoid raw
-nested archive entries or deduplicate stored resources and class bytes).
+Before archive sharing, the launcher stored both the raw nested JARs and
+their extracted entries. The resource payload occupied 213,020,096 bytes.
+The previous symbol measurement includes an additional sentinel byte.
 
-## What is left (not done here)
+### Sharing nested archive bytes
 
-The remaining bytes are code, the embedded resource image, and data:
+The compiler now shares identical file contents without changing resource
+names, roots or lookup order. It keeps each raw archive accessible. For
+ordinary ZIP entries it checks the candidate payload against the bytes
+returned by the regular loader. Stored entries can point directly into the
+archive. On macOS, DEFLATE entries can point to the compressed stream.
+The runtime expands those entries on first open and keeps the resulting
+buffers for the life of the process. Memory use can grow as more files open.
+Other platforms retain extracted copies of compressed files. Unsupported
+layouts and failed byte comparisons fall back to separate storage.
 
-- The 213 MB resource image above is the largest single lever and is not
-  changed by optimization level or reflection tables.
-- `-O2` saves 33.7% at +41% build time, as measured. LTO or a fused link could
-  shrink further but multiplies compile time and memory.
+The PetClinic resource image fell to **73,283,208 bytes** (down 65.6%).
+The following measurements use the same JAR and reflection flags as the
+previous comparison. Startup measures one launch through the first complete
+homepage response. Peak RSS covers that launch through shutdown.
+
+| Build | Before | After | Reduction | Startup | Peak RSS |
+|---|---:|---:|---:|---:|---:|
+| `-O0` | 767.9 MiB | 633.9 MiB | 17.4% | 5.18 s | 506.9 MiB |
+| `-O2` | 508.9 MiB | 375.0 MiB | 26.3% | 3.80 s | 368.7 MiB |
+
+Both builds passed the PetClinic HTTP gate. See the
+[measurements and reproduction steps](audit/beta/evidence/28-resource-image-2026-12-27/NOTES.md).
+
+## Remaining opportunities
+
 - General cross-module methods, class metadata, static fields and guards still
   use global linkage because another module can name them; only the symbols
   shown above were internalized. Whole-program internalization would need a

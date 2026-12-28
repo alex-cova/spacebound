@@ -26,7 +26,7 @@ final class MatcherMethods {
     }
 
     static MatchResult toMatchResult(Matcher matcher) {
-        return new MatchSnapshot(matcher);
+        return new Matcher$ImmutableMatchResult(matcher);
     }
 
     static Stream<MatchResult> results(Matcher matcher) {
