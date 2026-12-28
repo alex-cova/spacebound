@@ -58,7 +58,28 @@ struct ObjectCompiler: Sendable {
     /// Run Clang, and keep the object in the cache.
     func build(language: Language, digest: String, args: [String], output: URL) throws {
         try runClang(clang, args: optimizationFlags(for: language) + args)
+        if language == .ir {
+            try fillLineTable(of: output, args: optimizationFlags(for: language) + args)
+        }
         store(digest: digest, output: output)
+    }
+
+    /// See `LineTableFiller`. Codegen left room for as many lines as calls
+    /// usually have. Where Clang moved the code around so much that they need
+    /// more, compile the module once more with that.
+    private func fillLineTable(of object: URL, args: @autoclosure () -> [String]) throws {
+        do {
+            try LineTableFiller.fill(object)
+        } catch let error as LineTableFiller.NoRoom {
+            let args = args()
+            guard let input = args.firstIndex(of: "ir").map({ URL(fileURLWithPath: args[$0 + 1]) }) else { throw error }
+            let module = try String(contentsOf: input, encoding: .utf8)
+            guard let room = module.range(of: #"(?<=\n@sb_line_rows = internal constant \[)\d+"#, options: .regularExpression)
+            else { throw error }
+            try module.replacingCharacters(in: room, with: "\(error.needed)").write(to: input, atomically: true, encoding: .utf8)
+            try runClang(clang, args: args)
+            try LineTableFiller.fill(object)
+        }
     }
 
     private func store(digest: String, output: URL) {
@@ -94,6 +115,11 @@ struct ObjectCompiler: Sendable {
             return
         }
         for job in jobs {
+            try fillLineTable(
+                of: job.output,
+                args: optimizationFlags(for: .ir) + [
+                    "-c", "-x", "ir", job.input.path, "-o", job.output.path, "--target=\(targetTriple)",
+                ])
             store(digest: job.digest, output: job.output)
         }
     }

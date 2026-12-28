@@ -57,7 +57,6 @@ extension MethodEmitter {
     mutating func emitManagedBlock(depth: inout Int, offset: Int) throws {
         let blocker = try popReceiverNonNull(depth: &depth, offset: offset)
         declares.insert("declare void @spacebound_managed_block(ptr, i32, i32)")
-        syncLine(at: offset)
         emit(
             "  call void @spacebound_managed_block(ptr \(blocker), i32 \(callbackSlot("isReleasable", "()Z")), i32 \(callbackSlot("block", "()Z")))"
         )
