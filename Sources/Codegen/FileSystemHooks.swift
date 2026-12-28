@@ -163,6 +163,8 @@ func callerFunction(caller: String, owner: String, name: String, descriptor: Str
     // The table of content types is in the runtime, not in a resource.
     case ("java/net/URLConnection$1", "java/net/FileNameMap", "getContentTypeFor"):
         return "spacebound_content_type"
+    case (fieldReflector, "jdk/internal/misc/Unsafe", "putByte"): return "spacebound_serial_put_byte"
+    case (fieldReflector, "jdk/internal/misc/Unsafe", "putShort"): return "spacebound_serial_put_short"
     // A date in a header.
     case (_, "java/util/Date", "<init>"): return "spacebound_header_date_init"
     case (_, "java/text/SimpleDateFormat", "<init>"): return "spacebound_header_format_init"

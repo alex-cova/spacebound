@@ -16,6 +16,17 @@ func streamFunction(owner: String, name: String, descriptor: String) -> String? 
     case ("java/io/FileOutputStream", "open0", _): return "spacebound_fd_open_write"
     case ("java/io/FileOutputStream", "write", "(IZ)V"): return "spacebound_fd_write_byte"
     case ("java/io/FileOutputStream", "writeBytes", _): return "spacebound_fd_write"
+    case ("java/io/ObjectStreamClassMethods", "numberOfMembers", _): return "spacebound_serial_default_number"
+    case ("java/io/ObjectStreamClassMethods", "numberOfBuiltin", _): return "spacebound_serial_builtin_number"
+    case ("java/io/ObjectStreamClassMethods", "onlyField", _): return "spacebound_serial_only_field"
+    case ("jdk/internal/reflect/ReflectionFactory", "partialConstructor", _): return "spacebound_partial_constructor"
+    case ("java/lang/invoke/SerializedLambdas", "form", _): return "spacebound_lambda_form"
+    case ("java/lang/invoke/SerializedLambdas", "captured", _): return "spacebound_lambda_captured"
+    case ("jdk/internal/reflect/ReflectionFactory", "hasStaticInitializer", _): return "spacebound_serial_has_initializer"
+    case ("java/lang/ThrowableMethods", "serialMessage", _): return "spacebound_throwable_serial_message"
+    case ("java/lang/ThrowableMethods", "serialCause", _): return "spacebound_throwable_serial_cause"
+    case ("java/lang/ThrowableMethods", "hasNoSuppressed", _): return "spacebound_throwable_is_unsuppressed"
+    case ("java/lang/ThrowableMethods", "restore", _): return "spacebound_throwable_restore"
     case ("java/lang/ThrowableMethods", "traceLength", _): return "spacebound_trace_length"
     case ("java/lang/ThrowableMethods", "traceText", _): return "spacebound_trace_text"
     case ("java/lang/ThrowableMethods", "traceLine", _): return "spacebound_trace_line"
@@ -24,6 +35,7 @@ func streamFunction(owner: String, name: String, descriptor: String) -> String? 
     case ("java/lang/ClassMethods", "genericSignature", _): return "spacebound_class_generic_signature"
     case ("java/lang/ClassMethods", "rawAccessFlags", _): return "spacebound_class_access_flags_raw"
     case ("java/lang/reflect/RecordComponentMethods", "signature", _): return "spacebound_component_signature"
+    case ("java/lang/reflect/ProxyMethods", "handler", _): return "spacebound_proxy_invocation_handler"
     case ("java/lang/reflect/MethodMethods", "callExactly", _): return "spacebound_reflect_call_exactly"
     case ("java/lang/ClassMethods", "nestNames", _): return "spacebound_class_nest_members"
     case ("sun/reflect/annotation/TypeAnnotationParserMethods", "found", _): return "spacebound_element_type_annotations"
@@ -186,7 +198,6 @@ func ignoresReceiver(owner: String) -> Bool {
         javaLangAccess, javaLangRefAccess, scopedMemoryAccess, "jdk/internal/misc/Unsafe",
         fileDescriptorAccess, "sun/util/logging/PlatformLogger",
         javaNioAccess, perfCounter, threadContainer,
-        "jdk/internal/access/JavaObjectInputStreamAccess",
     ].contains(owner)
 }
 

@@ -377,14 +377,11 @@ nothing about programs in which many threads work at once.
    200 classes. What is left are the classes that `samples.txt` does not have
    yet, and more programs of many threads.
 2. Remaining limits in the inventory and runtime: the three JDK 21 probe
-   gaps above, the details of other threads, runtime class definition, and the
-   remaining object-stream surface (JVM wire compatibility, comparator
-   preservation, class evolution). The JDK's DOM, SAX, XPath, Transformer and StAX baseline
+   gaps above, the details of other threads, and runtime class definition. The JDK's DOM, SAX, XPath, Transformer and StAX baseline
    plus W3C XML Schema validation and custom `SchemaFactory` providers are
-   verified by `scripts/check-xml.sh`, and basic
-   `ObjectInputStream`/`ObjectOutputStream` round-trips (including reset,
-   `readLine`, protocol 2 and basic `ObjectStreamClass` descriptors) are
-   verified by `scripts/check-serialization.sh`; DTD/XInclude, catalogs and
+   verified by `scripts/check-xml.sh`. The JDK's own object streams write the
+   same bytes as on the JVM, and each reads what the other wrote; see
+   `scripts/check-serialization.sh`. DTD/XInclude, catalogs and
    localized messages remain open.
 3. PetClinic, with its database and templates, passes its native gate at
    pinned commit `a2a84574`: `scripts/check-petclinic-kotlin.sh` builds the

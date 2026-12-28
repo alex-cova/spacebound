@@ -53,6 +53,8 @@ check() { # name main-class classes[:classes...] [build flags...]
   # Options with one meaning on both sides, and the manifest of a program's jar.
   for flag in "$@"; do case "$flag" in --add-*) jvm_run+=("$flag") ;; esac; done
   if [ "$name" = ClosedMembers-jar ]; then jvm_run+=(-jar "$classes"); else jvm_run+=(-cp "$jvm_classes" "$main"); fi
+  # A native program has no flight recorder.
+  if [ "$main" = NoRecorder ]; then jvm_run=(-Djfr.unsupported.vm=true "${jvm_run[@]}"); fi
   java "${jvm_run[@]}" >"$base.want.out" 2>"$base.want.err" <"$(input_of "$main")" || want=$?
   echo "$want" >"$base.want.status"
   if ! "$SPACEBOUND" build -o "$base" --main-class "$main" --jdk "$JAVA_HOME" "$@" ${classes//:/ } \
@@ -89,7 +91,7 @@ CHECKS+=("Packages shop.Packages $FIX/build/packages" "Packages-jar shop.Package
 javac --release 21 -d "$FIX/build/java21" "$FIX"/java21/*.java
 cp -R "$FIX/java21/words" "$FIX/build/java21"
 for main in DateFormats EverydayMethods RandomNumbers TextSearch OpenConcurrency OpenStreams OpenText OpenBuffers OpenFiles OpenSystem OpenWalk Channels Cleaners MappedFiles VirtualThreads ProgramEnd LocaleParts Bundles ThreadTraces NoParameters EndingFiles JarConnections GenericTexts Interfaces LoaderPackages NamedMethods Management ModuleLayers ModuleChanges ConstantFields SignatureTypes SharedReads \
-  FormatArguments FormatByReference FormatByInterface FormatInField FormatInLambda LambdaClasses ZipFileSystems Charsets DisplayNames SystemStreams StandardInput Processes Deadlocks InheritedFields ParentTypes SpecialCalls ObjectCalls Encryption PublicKeys ThreadDetails HttpClients ArrayTypes SystemFigures ResourceTimes FastArithmetic WebServers OtherModules ByteViews UnsafeMembers ClosedMembers NamedStatics InheritedByInterface InterfaceSuper CaseRules FileWatching MoreServices QuotedClasses; do CHECKS+=("$main $main $FIX/build/java21"); done
+  FormatArguments FormatByReference FormatByInterface FormatInField FormatInLambda LambdaClasses ZipFileSystems Charsets DisplayNames SystemStreams StandardInput Processes Deadlocks InheritedFields ParentTypes SpecialCalls ObjectCalls Encryption PublicKeys ThreadDetails HttpClients ArrayTypes SystemFigures ResourceTimes FastArithmetic WebServers OtherModules ByteViews UnsafeMembers ClosedMembers NamedStatics InheritedByInterface InterfaceSuper CaseRules FileWatching MoreServices QuotedClasses NetworkPermissions NoRecorder RecordedEvents; do CHECKS+=("$main $main $FIX/build/java21"); done
 CHECKS+=("ClosedMembers-options ClosedMembers $FIX/build/java21 --add-opens=java.base/java.lang=ALL-UNNAMED --add-exports=java.base/jdk.internal.misc=ALL-UNNAMED")
 printf 'Main-Class: ClosedMembers\nAdd-Opens: java.base/java.util java.base/jdk.internal.misc\n' > "$FIX/build/opens.txt"
 jar --create --file "$FIX/build/opens.jar" --manifest "$FIX/build/opens.txt" -C "$FIX/build/java21" .
@@ -99,6 +101,8 @@ CHECKS+=("AllLanguages-once AllLanguages $FIX/build/java21")
 CHECKS+=("BeanDescriptions BeanDescriptions $FIX/build/java21 --reflection=app")
 CHECKS+=("MadeLambdas MadeLambdas $FIX/build/java21 --reflection=app")
 CHECKS+=("MoreCharsets-once MoreCharsets $FIX/build/java21" "SocketExtras SocketExtras $FIX/build/java21")
+# Threads of the JDK keep calling for a program with remote objects.
+CHECKS+=("Remotes-once Remotes $FIX/build/java21")
 CHECKS+=("NamesByDns NamesByDns $FIX/build/java21")
 # A program brings its own charset, as a service.
 mkdir -p "$FIX/build/charsets"

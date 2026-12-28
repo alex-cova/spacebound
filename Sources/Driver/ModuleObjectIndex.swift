@@ -146,6 +146,8 @@ struct ModuleObjectIndex: Sendable {
         append("assertions", codegen.assertionsAsDisabled.sorted())
         append("reflected", reflected.sorted())
         append("expression-methods", codegen.expressionMethods.sorted())
+        append("serial-classes", codegen.serialClasses.sorted())
+        append("writes-lambdas", [String(codegen.writesLambdas)])
         append("expression-classes", codegen.expressionClasses.sorted())
         append("dead", codegen.deadInvokes.map {
             cacheKey(parts: [

@@ -51,6 +51,11 @@ public struct ReachabilityResult: Sendable {
     public var convertsCharsets = false
     /// Classes of the JDK with methods that expressions may call.
     public var classesOfExpressions: Set<String> = []
+    /// Classes whose objects the program can write to an object stream or read
+    /// from one.
+    public var serialClasses: Set<String> = []
+    /// Whether `lambdaWriter` is there.
+    public var writesLambdas = false
     /// Whether the code makes dynamic proxies.
     public var makesProxies = false
     /// See `proxiedPlatformInterfaces`. Only for `keepsNamedConstructors`.
@@ -192,15 +197,11 @@ public final class ReachabilitySession {
     var serviceProviders: [String: [String]] = [:]
     var namedByText = Set<String>()
     var notedThreadIsVirtual = false
-    var serializationConstructorsKept = Set<String>()
     var enumTokens: Set<String> = []
     var reachesEnumLookup = false
     var makesStandardStreams = false
     var notedMemberTypes = Set<String>()
     var searchedMethods = Set<String>()
-    /// Whether the program serializes objects, and the classes found before.
-    var makesObjectStreams = false
-    var serializableLater: [String] = []
     private var searchedMethodsByType: [String: Set<String>] = [:]
     private var methodNameIndex: [String: [String: [Int]]] = [:]
     private var sortedObjectTypes: [String] = []
@@ -543,6 +544,25 @@ public final class ReachabilitySession {
         }
     }
 
+    /// RMI finds a method of a remote interface by a number, and calls it by
+    /// reflection. The JDK's own remote objects have a class at each end, whose
+    /// name it makes from theirs.
+    func keepRemoteCalls(to name: String) {
+        if name == "sun/rmi/transport/DGCImpl" || name == "sun/rmi/registry/RegistryImpl" {
+            for end in ["_Stub", "_Skel"] {
+                var hint = ReachabilityHint(type: name + end)
+                hint.allConstructors = true
+                follow(hint)
+            }
+        } else if !isPlatformClassName(name), let file = hierarchy.classes[name], file.accessFlags & 0x0200 != 0,
+            orderedInterfaces(of: name).contains("java/rmi/Remote")
+        {
+            var hint = ReachabilityHint(type: name)
+            hint.allMethods = true
+            follow(hint)
+        }
+    }
+
     func notePackage(of name: String) {
         guard let slash = name.lastIndex(of: "/"), !name.hasSuffix("/package-info") else { return }
         noteClass(name[...slash] + "package-info")
@@ -566,6 +586,9 @@ public final class ReachabilitySession {
                 if result.readsGenerics { signed.append(name) }
                 conditional += hintsByCondition[name] ?? []
                 if namedByText.contains(name) { noteInitialized(name) }
+                keepRemoteCalls(to: name)
+                if writesObjects { keepLambdaReader(of: name) }
+                if name == "java/lang/invoke/SerializedLambda" { noteLambdaWriter() }
                 if usesPackages { notePackage(of: name) }
                 // The loaders of the runtime have the methods of this class.
                 if name == "java/lang/ClassLoader" { noteObjects(of: name, evenIfAbstract: true) }
@@ -588,8 +611,6 @@ public final class ReachabilitySession {
                 rules.keepThymeleafExpressionType(of: name)
                 rules.keepJacksonAccessors(of: name)
                 rules.keepSpringDataRepositoryMethods(of: name)
-                keepSerializationConstructor(of: name)
-                keepSerializationHooks(of: name)
                 if readsAnnotations || readsTypeAnnotations { annotated.append(name) }
                 if readsMemberClasses { noteMemberClasses(of: name) }
                 if readsInheritedClasses { noteInheritedClasses(of: name) }
@@ -627,6 +648,8 @@ public final class ReachabilitySession {
                 }
                 if !expressions.methods.isEmpty { keepExpressionMethods(of: name) }
                 if !externalOwnerSites { noteObjects(of: name) }
+                // The program may only read such objects, and never make one.
+                if writesObjects, !isPlatformClassName(name) { keepSerialForm(of: name) }
             }
         } else {
             result.externalClasses.insert(name)
@@ -647,105 +670,47 @@ public final class ReachabilitySession {
         }
     }
 
-    /// Keep the custom serialization methods declared by a reachable
-    /// serializable class: its hooks, Externalizable methods and no-argument
-    /// constructor, and a record's canonical constructor. Only the object
-    /// streams call them, so a class waits until the program makes one. There
-    /// are objects of an abstract class only if it has a subclass that isn't.
-    func keepSerializationHooks(of name: String, asSuperclass: Bool = false) {
-        guard makesObjectStreams else {
-            serializableLater.append(name)
-            return
-        }
-        guard let file = hierarchy.classes[name], file.accessFlags & 0x0200 == 0,
-            asSuperclass || file.accessFlags & 0x0400 == 0,
-            implementsSerializationInterface(name, "java/io/Serializable")
-        else { return }
-        if !asSuperclass {
-            for base in ancestors(of: name) where (hierarchy.classes[base]?.accessFlags ?? 0) & 0x0400 != 0 {
-                keepSerializationHooks(of: base, asSuperclass: true)
-            }
-        }
-        if file.superClass == "java/lang/Record" {
-            let fields = file.fields.filter { $0.accessFlags & 0x0088 == 0 }
-            let descriptor = "(" + fields.map(\.descriptor).joined() + ")V"
-            if file.methods.contains(where: {
-                $0.name == "<init>" && $0.descriptor == descriptor && $0.code != nil
-            }) {
-                noteCall(MethodRef(className: name, name: "<init>", descriptor: descriptor))
-            }
-            return
-        }
-        for method in file.methods where method.code != nil {
-            let keep: Bool
-            switch (method.name, method.descriptor) {
-            case ("writeObject", "(Ljava/io/ObjectOutputStream;)V"),
-                ("readObject", "(Ljava/io/ObjectInputStream;)V"),
-                ("readObjectNoData", "()V"),
-                ("writeReplace", "()Ljava/lang/Object;"),
-                ("readResolve", "()Ljava/lang/Object;"):
-                keep = true
-            default:
-                keep = false
-            }
-            if keep {
-                noteCall(MethodRef(className: name, name: method.name, descriptor: method.descriptor))
-            }
-        }
-        if implementsSerializationInterface(name, "java/io/Externalizable") {
-            for method in file.methods where method.code != nil {
-                if (method.name == "writeExternal" && method.descriptor == "(Ljava/io/ObjectOutput;)V")
-                    || (method.name == "readExternal" && method.descriptor == "(Ljava/io/ObjectInput;)V")
-                {
-                    noteCall(MethodRef(className: name, name: method.name, descriptor: method.descriptor))
-                }
-            }
-            if file.methods.contains(where: {
-                $0.name == "<init>" && $0.descriptor == "()V" && $0.code != nil
-            }) {
-                noteCall(MethodRef(className: name, name: "<init>", descriptor: "()V"))
-            }
+    /// Whether the program has object streams.
+    var writesObjects = false
+
+    func noteObjectStreams() {
+        guard !writesObjects else { return }
+        writesObjects = true
+        noteLambdaWriter()
+        for name in classOrder {
+            if !isPlatformClassName(name) || result.classesWithObjects.contains(name) { keepSerialForm(of: name) }
+            keepLambdaReader(of: name)
         }
     }
 
-    /// Deserialization allocates a serializable class without running its own
-    /// constructors, then invokes the no-argument constructor of its first
-    /// non-serializable superclass. Keep that constructor in the image.
-    func implementsSerializationInterface(_ name: String, _ target: String) -> Bool {
-        var seen = Set<String>()
-        func visit(_ current: String) -> Bool {
-            guard seen.insert(current).inserted else { return false }
-            if current == target { return true }
-            ensureLoaded(current)
-            guard let file = hierarchy.classes[current] else { return false }
-            if file.interfaces.contains(target) { return true }
-            for interface in file.interfaces where visit(interface) { return true }
-            if let superName = file.superClass, visit(superName) { return true }
-            return false
-        }
-        return visit(name)
+    func noteLambdaWriter() {
+        guard !result.writesLambdas else { return }
+        result.writesLambdas = true
+        noteCall(lambdaWriter)
     }
 
-    func keepSerializationConstructor(of name: String) {
-        guard let file = hierarchy.classes[name], file.accessFlags & 0x0600 == 0,
-            implementsSerializationInterface(name, "java/io/Serializable")
-        else { return }
-        var current = name
-        while let superName = hierarchy.classes[current]?.superClass {
-            ensureLoaded(superName)
-            if implementsSerializationInterface(superName, "java/io/Serializable") {
-                current = superName
-                continue
+    func keepLambdaReader(of name: String) {
+        guard let method = hierarchy.classes[name]?.methods.first(where: { $0.name == lambdaReader }) else { return }
+        result.classesOfExpressions.insert(name)
+        noteCall(MethodRef(className: name, name: method.name, descriptor: method.descriptor))
+    }
+
+    func keepSerialForm(of name: String) {
+        guard !result.serialClasses.contains(name), let serial = SerialClass(name, hierarchy: hierarchy) else { return }
+        result.serialClasses.insert(name)
+        noteInitialized(name)
+        if let hint = serial.constructors { follow(hint) }
+        // Streams describe its superclasses too.
+        if let parent = hierarchy.classes[name]?.superClass { keepSerialForm(of: parent) }
+        for owner in ancestors(of: name) {
+            for method in hierarchy.classes[owner]?.methods ?? [] where isSerialMethod(method) {
+                result.classesOfExpressions.insert(owner)
+                noteCall(MethodRef(className: owner, name: method.name, descriptor: method.descriptor))
             }
-            guard superName != "java/lang/Object", superName != "java/lang/Record" else { return }
-            guard serializationConstructorsKept.insert(superName).inserted else { return }
-            guard let first = hierarchy.classes[superName],
-                first.methods.contains(where: {
-                    $0.name == "<init>" && $0.descriptor == "()V" && $0.code != nil
-                })
-            else { return }
-            noteCall(MethodRef(className: superName, name: "<init>", descriptor: "()V"))
-            return
+        }
+        if let parent = serial.parent {
+            result.classesOfExpressions.insert(parent)
+            noteCall(MethodRef(className: parent, name: "<init>", descriptor: "()V"))
         }
     }
 
@@ -760,6 +725,7 @@ public final class ReachabilitySession {
         else { return }
         sortedObjectTypesDirty = true
         if !searchedMethods.isEmpty { keepSearchedMethods(searchedMethods, of: name) }
+        if writesObjects { keepSerialForm(of: name) }
         // The walk stops at a superclass that is not loaded, such as
         // `java/lang/Record`, but every object is an `Object`.
         var seen = Set<String>()
@@ -974,6 +940,7 @@ public final class ReachabilitySession {
         if makesObjects { noteObjects(of: name) }
         if !usesThreadPool, ThreadPoolUse.isTask(name, hierarchy: hierarchy) { noteThreadPool() }
         guard result.initializedClasses.insert(name).inserted else { return }
+        if name == objectStreamClass { noteObjectStreams() }
         // Initializing a class initializes its superclasses first (JVMS §5.5),
         // so their initializers run too.
         enqueueClinit(name)
@@ -1077,13 +1044,6 @@ public final class ReachabilitySession {
         guard result.methods.insert(ref).inserted else { return }
         result.foundIn[ref] = scanned
         noteClass(ref.className)
-        if ref.name == "<init>", !makesObjectStreams,
-            ref.className == "java/io/ObjectOutputStream" || ref.className == "java/io/ObjectInputStream"
-        {
-            makesObjectStreams = true
-            for name in serializableLater { keepSerializationHooks(of: name) }
-            serializableLater = []
-        }
         if let classFile = workingClasses[ref.className] {
             for interface in classFile.interfaces {
                 noteClass(interface)
@@ -2464,7 +2424,7 @@ private func runtimeHookEdges(caller: String?, owner: String, name: String, desc
 
 /// Superclass chain (by name, crossing into unloaded supers like
 /// `java/lang/Object`) plus transitive loaded interfaces.
-private func ancestors(of name: String, in hierarchy: ClassHierarchy) -> [String] {
+func ancestors(of name: String, in hierarchy: ClassHierarchy) -> [String] {
     var out = [name]
     var current: String? = name
     while let cls = current, hierarchy.isLoaded(cls) {

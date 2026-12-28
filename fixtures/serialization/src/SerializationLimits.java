@@ -1,7 +1,7 @@
 import java.io.*;
 import java.util.*;
 
-/** Cases that deliberately diverge from the JVM: they throw a clear error. */
+/** Objects with a part that is not serializable. */
 public class SerializationLimits {
     static void check(String label, Object value) {
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();

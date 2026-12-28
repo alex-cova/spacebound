@@ -1009,8 +1009,9 @@ private func buildExecutable(
         assertionsAsDisabled: assertionsAsDisabled,
         admittedClasses: Set(universe.jdkPinned.keys),
         isReflected: { [reflectedClasses] in request.reflection == .full || reflectedClasses.contains($0) },
-        expressionMethods: expressions.methods,
+        expressionMethods: expressions.methods.union(reachability.serialClasses.isEmpty ? [] : serialMethods),
         expressionClasses: reachability.classesOfExpressions,
+        serialClasses: reachability.serialClasses, writesLambdas: reachability.writesLambdas,
         makesProxies: reachability.makesProxies,
         missingClasses: missingClasses,
         jdkData: try (jdkCatalog?.dataFiles(for: universe.all) ?? [:]).merging(

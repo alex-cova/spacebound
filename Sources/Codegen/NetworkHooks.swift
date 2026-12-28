@@ -275,6 +275,8 @@ func isUnimplementedNetworkClass(caller: String, name: String) -> Bool {
     }
     // It has one in a field.
     if caller == "sun/nio/ch/UnixDomainSockets", name == "java/net/NetPermission" { return false }
+    // The permissions themselves, for a program or RMI that makes some.
+    if caller.hasPrefix("java/net/SocketPermission") || caller.hasPrefix("java/net/NetPermission") { return false }
     return [
         // There is no security manager to ask for permission.
         "java/lang/SecurityManager", "java/lang/RuntimePermission", "java/net/NetPermission",

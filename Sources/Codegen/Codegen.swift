@@ -309,6 +309,9 @@ public struct CodegenContext: Sendable {
     public let isReflected: @Sendable (String) -> Bool
     /// The methods that expressions may call, on these classes of the JDK.
     public let expressionMethods: Set<String>
+    /// Classes whose objects the program can write to an object stream.
+    public let serialClasses: Set<String>
+    public let writesLambdas: Bool
     public let expressionClasses: Set<String>
     /// Whether the program makes dynamic proxies.
     public let makesProxies: Bool
@@ -342,6 +345,8 @@ public struct CodegenContext: Sendable {
         isReflected: @escaping @Sendable (String) -> Bool = { _ in false },
         expressionMethods: Set<String> = [],
         expressionClasses: Set<String> = [],
+        serialClasses: Set<String> = [],
+        writesLambdas: Bool = false,
         makesProxies: Bool = false,
         missingClasses: MissingClasses = .none,
         jdkData: [String: [UInt8]] = [:],
@@ -375,6 +380,8 @@ public struct CodegenContext: Sendable {
         self.admittedClasses = admittedClasses
         self.isReflected = isReflected
         self.expressionMethods = expressionMethods
+        self.serialClasses = serialClasses
+        self.writesLambdas = writesLambdas
         self.expressionClasses = expressionClasses
         self.makesProxies = makesProxies
         sharesVtableNumbers = sharedVtableNumbers != nil
@@ -551,6 +558,8 @@ struct EmittedLambda {
     let trampoline: String
     let captureDescriptors: [String]
     let functionIR: String
+    /// See `serialForm(of:)`.
+    let serialForm: String?
     var captureCount: Int { captureDescriptors.count }
     var interfaces: [String] { [interfaceName] + markers }
 }
@@ -1317,7 +1326,9 @@ struct ModuleGen {
         emit("declare ptr @spacebound_class_as_subclass(ptr, ptr)")
         emit("declare ptr @spacebound_class_get_name(ptr)")
         emit("declare void @spacebound_reflect_register(ptr, ptr, i32, ptr, i32, ptr, i32, ptr, ptr, i32, ptr, ptr, i32)")
-        emit("declare void @spacebound_register_serialization_hooks(ptr, i32)")
+        emit("declare void @spacebound_register_serial_form(ptr, ptr, i32, i32)")
+        emit("declare void @spacebound_register_lambda_form(ptr, ptr, ptr)")
+        if context.writesLambdas, classFile.thisClass != lambdaWriter.className { emit("declare ptr @\(describeLambda)(ptr)") }
         emit("declare ptr @spacebound_class_get_annotation(ptr, ptr)")
         emit("declare ptr @spacebound_class_get_annotations(ptr)")
         emit("declare ptr @spacebound_class_get_declared_annotation(ptr, ptr)")
@@ -2056,6 +2067,7 @@ struct ModuleGen {
             emit("@\(array) = private constant [\(directIfaces.count) x ptr] [\(ptrs.joined(separator: ", "))]")
             directIfaceArray = array
         }
+        var lambdaForms: [(meta: String, text: (label: String, length: Int))] = []
         var lambdaArrays: [(meta: String, array: String, count: Int, direct: Int, singleton: String?)] = []
         for lam in lambdas {
             let stem = mangleComponent(lam.className)
@@ -2075,6 +2087,9 @@ struct ModuleGen {
             lambdaArrays.append((
                 meta: mangleClassMeta(className: lam.className), array: array, count: names.count,
                 direct: lam.interfaces.count, singleton: singleton))
+            if let form = lam.serialForm {
+                lambdaForms.append((mangleClassMeta(className: lam.className), stringConstant(form, prefix: ".lambda")))
+            }
         }
         let registerFn = mangleRegister(className: classFile.thisClass)
         let meta = mangleClassMeta(className: classFile.thisClass)
@@ -2111,10 +2126,6 @@ struct ModuleGen {
             emit("  call void @spacebound_gc_register_statics(ptr @.gcroots, i32 \(staticRoots.count))")
         }
         emit("  call void @spacebound_register_class(ptr @\(meta))")
-        let serializationFlags = serializationHookFlags(of: classFile, in: context.hierarchy)
-        if serializationFlags != 0 {
-            emit("  call void @spacebound_register_serialization_hooks(ptr @\(meta), i32 \(serializationFlags))")
-        }
         let mPtr = reflect.methodsArray.map { "ptr @\($0)" } ?? "ptr null"
         let cPtr = reflect.ctorsArray.map { "ptr @\($0)" } ?? "ptr null"
         let fPtr = reflect.fieldsArray.map { "ptr @\($0)" } ?? "ptr null"
@@ -2182,6 +2193,7 @@ struct ModuleGen {
             let (label, length) = stringConstant(signature, prefix: ".sig")
             emit("  call void @spacebound_register_class_signature(ptr @\(meta), ptr \(constPtr(label, length)))")
         }
+        emitSerialForm(meta: meta)
         // Reflection and Spring create objects of a compiled class without
         // a generated __construct allocation. Record the JVM-like layout size.
         if let layout = try? instanceLayout(
@@ -2216,6 +2228,10 @@ struct ModuleGen {
             let (label, length) = stringConstant(initEntry.value, prefix: ".strinit")
             emit("  %s\(initEntry.global) = call ptr @spacebound_new_string(ptr \(constPtr(label, length)), i32 \(length - 1))")
             emit("  store ptr %s\(initEntry.global), ptr @\(initEntry.global)")
+        }
+        for form in lambdaForms {
+            emit("  call void @spacebound_register_lambda_form(ptr @\(form.meta), "
+                + "ptr \(constPtr(form.text.label, form.text.length)), ptr @\(describeLambda))")
         }
         for (i, lam) in lambdaArrays.enumerated() {
             emit("  call void @spacebound_register_class(ptr @\(lam.meta))")
@@ -12264,7 +12280,8 @@ struct MethodEmitter {
         emittedLambdas.append(EmittedLambda(
             className: className, interfaceName: site.interfaceName, markers: site.markers,
             samName: site.samName, samDescriptor: site.samDescriptor,
-            trampoline: trampoline, captureDescriptors: site.captureDescriptors, functionIR: functionIR))
+            trampoline: trampoline, captureDescriptors: site.captureDescriptors, functionIR: functionIR,
+            serialForm: serialForm(of: site)))
     }
 
     enum LambdaTarget {
@@ -13341,6 +13358,7 @@ extension ModuleGen {
         guard context.reflectionTablesForReflectedOnly else { return true }
         return context.isReflected(classFile.thisClass)
             || context.expressionClasses.contains(classFile.thisClass)
+            || context.serialClasses.contains(classFile.thisClass)
             || MemberClass.contains(classFile.thisClass)
             || classFile.accessFlags & 0x2000 != 0
     }

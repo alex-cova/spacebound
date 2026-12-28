@@ -68,6 +68,8 @@ public func referenceHandler(for name: String) -> MethodRef {
 /// Methods of the JDK's own classes that ones of `<class>Methods` replace.
 private let replacedMethods: [String: Set<String>] = [
     "java/io/Console": ["instantiateConsole"],
+    "java/io/ObjectStreamClass": ["computeDefaultSUID", "getDeclaredSUID", "getDefaultSerialFields", "initNative"],
+    "java/lang/Throwable": ["readObject", "writeObject"],
     "java/lang/ClassLoader": [
         "definePackage", "getDefinedPackage", "getDefinedPackages", "packages", "preDefineClass",
         "getNamedPackage", "checkPackageAccess", "defineClassSourceLocation", "postDefineClass", "checkCerts",

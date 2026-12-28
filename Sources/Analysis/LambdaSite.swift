@@ -48,6 +48,19 @@ public struct LambdaSite: Sendable, Equatable {
     /// The other interfaces of the closure, which a cast to several types
     /// gives it: `(Runnable & Serializable) () -> run()`.
     public let markers: [String]
+    /// The types that the lambda has in place of those of `samDescriptor`.
+    public let instantiatedDescriptor: String
+    /// The method in the class file, before `methodReferenceName` replaces it.
+    public let namedImplementation: (kind: UInt8, owner: String, name: String, descriptor: String)
+
+    public static func == (a: LambdaSite, b: LambdaSite) -> Bool {
+        a.samName == b.samName && a.samDescriptor == b.samDescriptor && a.interfaceName == b.interfaceName
+            && a.implKind == b.implKind && a.implOwner == b.implOwner && a.implName == b.implName
+            && a.implDescriptor == b.implDescriptor && a.captureDescriptors == b.captureDescriptors
+            && a.operands == b.operands && a.returnAdapt == b.returnAdapt
+            && a.samReturnDescriptor == b.samReturnDescriptor && a.markers == b.markers
+            && a.instantiatedDescriptor == b.instantiatedDescriptor && a.namedImplementation == b.namedImplementation
+    }
 
     public var isConstructor: Bool { implKind == 8 }
     public var implTakesReceiver: Bool { implKind == 5 || implKind == 7 || implKind == 9 }
@@ -143,6 +156,7 @@ private func linkLambda(
     var kind = handleKind
     var implOwner = try classFile.pool.className(at: ownerIndex, source: source)
     var (implName, implDescriptor) = try classFile.pool.nameAndType(at: natIndex, source: source)
+    let named = (kind: kind, owner: implOwner, name: implName, descriptor: implDescriptor)
     let referenceName = methodReferenceName(kind: handleKind, refIndex: refIndex)
     if let reference = classFile.methods.first(where: { $0.name == referenceName }) {
         (kind, implOwner) = (6, classFile.thisClass)
@@ -197,7 +211,8 @@ private func linkLambda(
         samName: samName, samDescriptor: samDescriptor, interfaceName: interfaceName,
         implKind: kind, implOwner: implOwner, implName: implName, implDescriptor: implDescriptor,
         captureDescriptors: factory.params, operands: operands, returnAdapt: returnAdapt,
-        samReturnDescriptor: sam.ret, markers: markers)
+        samReturnDescriptor: sam.ret, markers: markers,
+        instantiatedDescriptor: instantiated, namedImplementation: named)
 }
 
 /// The interfaces that the options of `altMetafactory` add: flags, then a

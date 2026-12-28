@@ -24,6 +24,31 @@ func reachabilityHints(_ inputs: [String], catalog: LazyClassCatalog?) throws ->
                 if let hint = ReachabilityHint(entry) { hints.append(hint) }
             }
         }
+        let mailcaps = try catalog?.resources(path: input, root: "", directory: "META-INF/", suffixes: mailcapNames)
+            ?? ClassSource.resources(path: input, root: "", directory: "META-INF/", suffixes: mailcapNames)
+        for file in mailcaps { hints += contentHandlers(in: file.data ?? Data()) }
+    }
+    return hints
+}
+
+private let mailcapNames = ["/mailcap", "/mailcap.default", "/jakarta.mailcap", "/jakarta.mailcap.default"]
+
+/// The classes in a `mailcap` file, which says for each type of content how a
+/// program shows or reads it. JavaMail and other users of the activation
+/// framework make the objects by these names.
+func contentHandlers(in data: Data) -> [ReachabilityHint] {
+    var hints: [ReachabilityHint] = []
+    for line in String(decoding: data, as: UTF8.self).split(whereSeparator: \.isNewline) where line.first != "#" {
+        for field in line.split(separator: ";") {
+            let parts = field.split(separator: "=", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
+            guard parts.count == 2, parts[0].hasPrefix("x-java-"), parts[1].contains(".") else { continue }
+            for framework in ["jakarta", "javax"] {
+                var hint = ReachabilityHint(
+                    type: binaryName(parts[1]), condition: "\(framework)/activation/MailcapCommandMap")
+                hint.publicConstructors = true
+                hints.append(hint)
+            }
+        }
     }
     return hints
 }

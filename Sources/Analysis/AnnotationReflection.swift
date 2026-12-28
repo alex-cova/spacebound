@@ -21,8 +21,10 @@ enum AnnotationReflection {
         fileprivate mutating func add(_ annotation: RuntimeAnnotation) {
             types.insert(annotation.type)
             // Reading what is said about an annotation type is rare, and
-            // would keep enums of the JDK in every such program.
-            guard !annotation.type.hasPrefix("java/lang/annotation/") else { return }
+            // would keep enums of the JDK in every such program. The class
+            // that holds repeated ones is what `getAnnotationsByType` reads.
+            guard !annotation.type.hasPrefix("java/lang/annotation/") || annotation.type.hasSuffix("/Repeatable")
+            else { return }
             for member in annotation.members { add(member.value) }
         }
 

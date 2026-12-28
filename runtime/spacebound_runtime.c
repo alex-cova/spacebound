@@ -9781,70 +9781,6 @@ static int64_t registered_instance_size(const spacebound_class_t *cls) {
     return 0;
 }
 
-// Serialization hooks declared by a class or one of its serializable
-// superclasses. Recorded by the compiler because a default image need not
-// keep the methods themselves.
-typedef struct serial_hooks_entry {
-    const char *name;
-    int flags;
-    struct serial_hooks_entry *next;
-} serial_hooks_entry_t;
-
-static serial_hooks_entry_t *serial_hooks_registry = NULL;
-
-void spacebound_register_serialization_hooks(spacebound_class_t *cls, int flags) {
-    const char *name = cls && cls->name ? cls->name : "";
-    for (serial_hooks_entry_t *e = serial_hooks_registry; e; e = e->next) {
-        if (strcmp(e->name, name) == 0) {
-            e->flags |= flags;
-            return;
-        }
-    }
-    serial_hooks_entry_t *e = malloc(sizeof(serial_hooks_entry_t));
-    if (!e) {
-        fprintf(stderr, "spacebound: out of memory\n");
-        exit(1);
-    }
-    *e = (serial_hooks_entry_t){name, flags, serial_hooks_registry};
-    serial_hooks_registry = e;
-}
-
-int spacebound_serialization_hooks(void *cls) {
-    int flags = 0;
-    for (spacebound_class_t *c = cls; c; c = c->super) {
-        if (!c->name) {
-            continue;
-        }
-        for (serial_hooks_entry_t *e = serial_hooks_registry; e; e = e->next) {
-            if (strcmp(e->name, c->name) == 0) {
-                flags |= e->flags;
-                break;
-            }
-        }
-    }
-    return flags;
-}
-
-int spacebound_serialization_own_hooks(void *cls) {
-    spacebound_class_t *c = cls;
-    if (!c || !c->name) {
-        return 0;
-    }
-    for (serial_hooks_entry_t *e = serial_hooks_registry; e; e = e->next) {
-        if (strcmp(e->name, c->name) == 0) {
-            return e->flags;
-        }
-    }
-    return 0;
-}
-
-void spacebound_serialization_check_array(void *recv, void *stream, void *type, int length) {
-    (void)recv;
-    (void)stream;
-    (void)type;
-    (void)length;
-}
-
 // SpringObjenesis.newInstance. Spring calls the constructor if this throws.
 void *spacebound_instance_without_constructor(void *objenesis, void *cls, int use_cache) {
     (void)objenesis;
@@ -14953,6 +14889,9 @@ typedef struct {
     const char **exceptions;
     int32_t nexceptions;
     const char *signature;
+    // For ReflectionFactory: makes an object of this class, and calls the
+    // constructor of a superclass.
+    spacebound_class_t *made;
 } spacebound_ctor_obj_t;
 
 static reflect_reg_t *bundle_for_name(const char *binaryName);
@@ -18721,6 +18660,8 @@ void *spacebound_throwable_constructors(void *exception_class) {
     return found;
 }
 
+static void *new_partial_object(const spacebound_ctor_obj_t *constructor);
+
 static void *new_wrapping_throwable(const spacebound_ctor_obj_t *ctor, void *args) {
     void *made = spacebound_new_builtin_exception(ctor->declaring->name);
     spacebound_throwable_fill(made);
@@ -18732,193 +18673,14 @@ static void *new_wrapping_throwable(const spacebound_ctor_obj_t *ctor, void *arg
     return made;
 }
 
-// ObjectInputStream creates an Externalizable instance through its public
-// no-argument constructor.
-void *spacebound_serialization_allocate_externalizable(void *cls) {
-    if (!cls) {
-        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
-        return NULL;
-    }
-    void *object = spacebound_instance_without_constructor(NULL, cls, 0);
-    if (!object || spacebound_pending) {
-        return NULL;
-    }
-    spacebound_class_t *meta = (spacebound_class_t *)cls;
-    reflect_reg_t *reg = bundle_of(meta);
-    spacebound_reflect_method_entry_t *ctor = NULL;
-    for (int i = 0; reg && i < reg->bundle.nctors; i++) {
-        spacebound_reflect_method_entry_t *e = &reg->bundle.ctors[i];
-        if (strcmp(e->descriptor, "()V") == 0) {
-            ctor = e;
-            break;
-        }
-    }
-    if (!ctor || !ctor->fn) {
-        char message[600];
-        snprintf(message, sizeof(message), "%s; no valid constructor",
-                 meta && meta->name ? meta->name : "?");
-        spacebound_throw_builtin("java/io/InvalidClassException", message);
-        return NULL;
-    }
-    void (*construct)(void *) = ctor->fn;
-    construct(object);
-    if (spacebound_pending) {
-        return NULL;
-    }
-    return object;
-}
-
-// ObjectInputStream allocates a Throwable through the runtime's exception
-// representation (or the subclass layout when it has fields).
-void *spacebound_serialization_allocate_throwable(void *cls) {
-    if (!cls) {
-        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
-        return NULL;
-    }
-    spacebound_class_t *meta = (spacebound_class_t *)cls;
-    const char *name = meta->name ? meta->name : "";
-    spacebound_class_t *registered = lookup(name);
-    if (!registered) {
-        registered = meta;
-    }
-    int64_t size = registered_instance_size(registered);
-    if (!size) {
-        size = 16;
-    }
-    initialize_class(registered);
-    if (spacebound_pending) {
-        return NULL;
-    }
-    spacebound_obj_t *object = spacebound_alloc(size);
-    object->cls = registered;
-    return object;
-}
-
-void spacebound_serialization_restore_throwable(void *exc, void *message, void *cause, void *suppressed) {
-    if (!exc) {
-        return;
-    }
-    spacebound_exception_init_msg(exc, message);
-    spacebound_exception_set_cause(exc, cause);
-    if (suppressed) {
-        int count = array_length_of(suppressed);
-        void **items = (void **)ARRAY_DATA(suppressed);
-        for (int i = 0; i < count; i++) {
-            spacebound_add_suppressed(exc, items[i]);
-        }
-    }
-}
-
-// Calls a serialization hook declared by `type` on `obj`.
-// hook: 1 writeObject, 2 readObject, 3 readObjectNoData, 4 writeReplace,
-// 5 readResolve, 6 writeExternal, 7 readExternal.
-void *spacebound_serialization_invoke(void *type, void *obj, int hook, void *arg) {
-    spacebound_class_t *cls = (spacebound_class_t *)type;
-    if (!cls || !cls->name || !obj) {
-        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
-        return NULL;
-    }
-    const char *name = "";
-    const char *descriptor = "";
-    switch (hook) {
-    case 1: name = "writeObject"; descriptor = "(Ljava/io/ObjectOutputStream;)V"; break;
-    case 2: name = "readObject"; descriptor = "(Ljava/io/ObjectInputStream;)V"; break;
-    case 3: name = "readObjectNoData"; descriptor = "()V"; break;
-    case 4: name = "writeReplace"; descriptor = "()Ljava/lang/Object;"; break;
-    case 5: name = "readResolve"; descriptor = "()Ljava/lang/Object;"; break;
-    case 6: name = "writeExternal"; descriptor = "(Ljava/io/ObjectOutput;)V"; break;
-    case 7: name = "readExternal"; descriptor = "(Ljava/io/ObjectInput;)V"; break;
-    default:
-        spacebound_throw_builtin("java/lang/InternalError", "unknown serialization hook");
-        return NULL;
-    }
-    reflect_reg_t *reg = bundle_for_name(cls->name);
-    spacebound_reflect_method_entry_t *found = NULL;
-    for (int i = 0; reg && i < reg->bundle.nmethods; i++) {
-        spacebound_reflect_method_entry_t *e = &reg->bundle.methods[i];
-        if (strcmp(e->name, name) == 0 && strcmp(e->descriptor, descriptor) == 0) {
-            found = e;
-            break;
-        }
-    }
-    if (!found || !found->fn) {
-        char message[600];
-        snprintf(message, sizeof(message), "%s.%s%s is not kept in the image",
-                 cls->name, name, descriptor);
-        spacebound_throw_builtin("java/lang/InternalError", message);
-        return NULL;
-    }
-    switch (hook) {
-    case 1:
-    case 2:
-    case 6:
-    case 7: {
-        void (*fn)(void *, void *) = found->fn;
-        fn(obj, arg);
-        return NULL;
-    }
-    case 3: {
-        void (*fn)(void *) = found->fn;
-        fn(obj);
-        return NULL;
-    }
-    case 4:
-    case 5: {
-        void *(*fn)(void *) = found->fn;
-        return fn(obj);
-    }
-    default:
-        return NULL;
-    }
-}
-
-// ObjectInputStream creates a Serializable instance without running its own
-// constructors. Only the no-argument constructor of its first
-// non-serializable superclass runs, as on the JVM.
-void *spacebound_serialization_allocate(void *cls) {
-    if (!cls) {
-        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
-        return NULL;
-    }
-    spacebound_class_t *first = (spacebound_class_t *)cls;
-    while (first && first->name && spacebound_is_subclass(first->name, "java/io/Serializable")) {
-        first = first->super;
-    }
-    void *object = spacebound_instance_without_constructor(NULL, cls, 0);
-    if (!object || spacebound_pending) {
-        return NULL;
-    }
-    if (!first || !first->name || strcmp(first->name, "java/lang/Object") == 0) {
-        return object;
-    }
-    reflect_reg_t *reg = bundle_of(first);
-    spacebound_reflect_method_entry_t *ctor = NULL;
-    for (int i = 0; reg && i < reg->bundle.nctors; i++) {
-        spacebound_reflect_method_entry_t *e = &reg->bundle.ctors[i];
-        if (strcmp(e->descriptor, "()V") == 0) {
-            ctor = e;
-            break;
-        }
-    }
-    if (!ctor || !ctor->fn) {
-        char message[600];
-        snprintf(message, sizeof(message), "%s; no valid constructor", first->name);
-        spacebound_throw_builtin("java/io/InvalidClassException", message);
-        return NULL;
-    }
-    void (*construct)(void *) = ctor->fn;
-    construct(object);
-    if (spacebound_pending) {
-        return NULL;
-    }
-    return object;
-}
-
 void *spacebound_reflect_ctor_newInstance(void *ctor, void *args) {
     spacebound_ctor_obj_t *c = ctor;
     if (!c || c->cls != &spacebound_Constructor_class) {
         spacebound_throw_builtin("java/lang/IllegalArgumentException", NULL);
         return NULL;
+    }
+    if (c->made) {
+        return new_partial_object(c);
     }
     // Instantiation checks precede access checks (measured JDK order):
     // abstract and interface classes throw InstantiationException, enums
@@ -34023,6 +33785,7 @@ void spacebound_box_init_float_double(void *box, long long double_bits) {
 }
 
 #include "sb_options.h"
+#include "sb_serial.h"
 #include "sb_tls.h"
 #include "sb_zip.h"
 #include "sb_process.h"

@@ -2,8 +2,8 @@
 # Basic object serialization gate (needs javac/java and a JDK 21 with jmods).
 # Round-trips values, arrays, collections, Serializable objects/cycles,
 # primitive stream methods, reset/readLine/protocol-v2 and ObjectStreamClass
-# descriptors in Spacebound's own documented wire format, and compares stdout,
-# stderr and exit status with the JVM.
+# descriptors, proxies and lambdas with the JDK's own object streams, and compares stdout, stderr and
+# exit status with the JVM. A JVM and a native program also read each other's files.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -44,21 +44,24 @@ check() { # name main-class [build flags...]
 check ObjectStreams ObjectStreams
 check SerializationHooks SerializationHooks
 
-check_expected() { # name main expected-output
-  local name=$1 main=$2 expected=$3 bad=0
-  local base="$NATIVE_OUT/$name"
-  if ! "$SPACEBOUND" build -o "$base" --main-class "$main" --jdk "$JAVA_HOME" "$OUT" \
-    >"$base.build.log" 2>&1; then
-    echo "FAIL $name: spacebound build failed"; tail -20 "$base.build.log"; fail=1; return
-  fi
-  if ! "$base" >"$base.got.out" 2>"$base.got.err"; then
-    echo "FAIL $name: nonzero exit"; cat "$base.got.err"; fail=1; return
-  fi
-  if ! diff -u "$expected" "$base.got.out"; then echo "FAIL $name: output differs"; bad=1; fi
-  if [ -s "$base.got.err" ]; then echo "FAIL $name: unexpected stderr"; cat "$base.got.err"; bad=1; fi
-  if [ "$bad" = 0 ]; then echo "ok $name"; else fail=1; fi
-}
+check SerializationLimits SerializationLimits
+for name in StreamedClasses ProxyObjects WrittenLambdas NamedByLambda; do check $name $name; done
 
-check_expected SerializationLimits SerializationLimits "$FIX/expected/SerializationLimits.out"
+exchange() {
+  local base="$NATIVE_OUT/ExchangedObjects" by
+  if ! "$SPACEBOUND" build -o "$base" --main-class ExchangedObjects --jdk "$JAVA_HOME" "$OUT" >"$base.build.log" 2>&1; then
+    echo "FAIL ExchangedObjects: spacebound build failed"; tail -20 "$base.build.log"; fail=1; return
+  fi
+  java -cp "$OUT" ExchangedObjects write "$base.jvm"
+  "$base" write "$base.native" || { echo "FAIL ExchangedObjects: nothing written"; fail=1; return; }
+  if ! cmp "$base.jvm" "$base.native"; then echo "FAIL ExchangedObjects: other bytes than the JVM's"; fail=1; return; fi
+  for by in jvm native; do
+    java -cp "$OUT" ExchangedObjects read "$base.$by" >"$base.want"
+    "$base" read "$base.$by" >"$base.got" 2>&1 || true
+    diff -u "$base.want" "$base.got" || { echo "FAIL ExchangedObjects: read from the $by file"; fail=1; return; }
+  done
+  echo "ok ExchangedObjects"
+}
+exchange
 
 if [ "$fail" = 0 ]; then echo "SERIALIZATION PASSED"; else echo "SERIALIZATION FAILED"; exit 1; fi
