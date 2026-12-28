@@ -17018,6 +17018,9 @@ void *spacebound_method_get_name(void *method) {
     if (!m || m->cls != &spacebound_Method_class || !m->name) {
         return LITERAL("");
     }
+    if (m->index < 0) {
+        return spacebound_new_string(m->name, (int)strlen(m->name));
+    }
     void *known = reflect_memo(m->declaring, MEMO_METHOD_NAME, m->index);
     return known ? known : keep_reflect_memo(m->declaring, MEMO_METHOD_NAME, m->index,
         spacebound_new_string(m->name, (int)strlen(m->name)));
@@ -17399,6 +17402,7 @@ void *spacebound_proxy_invoke(void *proxy, const char *ifaceBinary, const char *
         m->is_static = 0;
         m->sig_id = SPACEBOUND_SIG_UNSUPPORTED;
         m->fn = NULL;
+        m->index = -1;
         method = m;
     }
     return call_invocation_handler(p->handler, proxy, method, args);
@@ -18548,10 +18552,28 @@ void spacebound_throw_not_kept(spacebound_class_t *owner, const char *name, cons
     spacebound_throw_builtin("java/lang/IllegalStateException", message);
 }
 
+// A call of a method that has no entry (`index` -1): only a proxy can answer.
+static void *call_without_entry(spacebound_method_obj_t *m, void *recv, void *args) {
+    if (!recv || !spacebound_object_is_dynamic_proxy(recv) || !spacebound_instanceof(recv, m->declaring->name)) {
+        spacebound_throw_not_kept(m->declaring, m->name, m->descriptor);
+        return NULL;
+    }
+    void *result = spacebound_proxy_invoke(recv, m->declaring->name, m->name, m->descriptor, args);
+    if (spacebound_pending) {
+        spacebound_reflect_wrap_target();
+        return NULL;
+    }
+    return result;
+}
+
 // Calls the method itself, also where the class of the receiver overrides it.
 // The caller has checked that it may, and that the receiver is not null.
 void *spacebound_reflect_call_exactly(void *method, void *recv, void *args) {
     spacebound_method_obj_t *m = method;
+    if (m->index < 0) {
+        spacebound_throw_not_kept(m->declaring, m->name, m->descriptor);
+        return NULL;
+    }
     reflect_reg_t *reg = bundle_of(m->declaring);
     if (reg && reg->bundle.invoke) {
         void *(*invoke)(int, void *, void *) = reg->bundle.invoke;
@@ -18573,6 +18595,9 @@ void *spacebound_reflect_method_invoke(void *method, void *recv, void *args) {
         spacebound_throw_builtin(
             "java/lang/NullPointerException", "Cannot invoke \"Object.getClass()\" because \"obj\" is null");
         return NULL;
+    }
+    if (m->index < 0) {
+        return call_without_entry(m, recv, args);
     }
     if (!reflect_member_accessible(m->declaring, m->modifiers, m->accessible, recv, m->is_static)) {
         member_refused(m->declaring, m->modifiers);
@@ -20172,7 +20197,8 @@ int spacebound_accessible_is_accessible(void *obj) {
 }
 
 // `Method.equals`: same declaring class and same bundle entry. Entries are
-// shared statics, so entry identity is structural identity.
+// shared statics, so entry identity is structural identity. A method that a
+// proxy gives its handler can be without an entry (`index` -1).
 int spacebound_method_equals(void *method, void *other) {
     spacebound_method_obj_t *m = reflect_method_checked(method);
     if (!m || !other) {
@@ -20182,7 +20208,8 @@ int spacebound_method_equals(void *method, void *other) {
     if (o->cls != &spacebound_Method_class) {
         return 0;
     }
-    return m->declaring == o->declaring && m->index == o->index;
+    return m->declaring == o->declaring && m->index == o->index
+        && (m->index >= 0 || (strcmp(m->name, o->name) == 0 && strcmp(m->descriptor, o->descriptor) == 0));
 }
 
 int spacebound_method_hash(void *method) {
