@@ -141,7 +141,6 @@ extension MethodEmitter {
                 made.describesReceiver
                     ? try popReceiverNonNull(depth: &depth, offset: offset) : try popRefSlot(depth: &depth))
         }
-        syncLine(at: offset)
         if let check = made.check {
             declares.insert("declare void @\(check)(ptr)")
             emit("  call void @\(check)(ptr \(popped[0]))")

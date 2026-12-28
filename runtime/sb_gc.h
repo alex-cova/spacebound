@@ -130,8 +130,11 @@ typedef struct sb_gc_thread {
     int nroots;
     uintptr_t registers[SB_GC_REGISTERS];
     struct sb_gc_cache *cache; // what it allocates from
-    void *trace; // where the thread keeps the trace of its calls
-    size_t *trace_length;
+    // For traces, and to stop the thread. See spacebound_enter_slow.
+    void **runs;
+    uintptr_t frame; // where it stopped
+    const char *stack_limit;
+    _Atomic(const char *) *stack_check;
 } sb_gc_thread_t;
 
 // Provided by the including file. All run while the world is stopped.
@@ -846,6 +849,16 @@ __attribute__((noinline)) static void sb_gc_save_context(sb_gc_thread_t *t) {
     t->stack_top = __builtin_frame_address(0);
 }
 
+// Compiled code looks at the flag in loops and at the limit in calls.
+static void sb_gc_ask_to_stop(int stop) {
+    for (sb_gc_thread_t *t = sb_gc_threads; t; t = t->next) {
+        if (t->stack_check) {
+            atomic_store_explicit(t->stack_check, stop ? (const char *)UINTPTR_MAX : t->stack_limit, memory_order_relaxed);
+        }
+    }
+    atomic_store(&spacebound_gc_stop, stop);
+}
+
 static void sb_gc_wait_for_world(void) {
     while (sb_gc_collecting) {
         pthread_cond_wait(&sb_gc_world_cv, &sb_gc_world_mu);
@@ -869,6 +882,7 @@ __attribute__((noinline)) void spacebound_gc_poll(void) {
     pthread_mutex_lock(&sb_gc_world_mu);
     if (sb_gc_collecting) {
         sb_gc_save_context(t);
+        t->frame = (uintptr_t)__builtin_frame_address(0);
         sb_gc_set_stopped(t, 1);
         sb_gc_wait_for_world();
         sb_gc_set_stopped(t, 0);
@@ -889,6 +903,8 @@ __attribute__((noinline)) static void sb_gc_enter_safe(void) {
     }
     pthread_mutex_lock(&sb_gc_world_mu);
     sb_gc_save_context(t);
+    // This function returns while the thread waits, but its caller doesn't.
+    t->frame = *(uintptr_t *)__builtin_frame_address(0);
     sb_gc_set_stopped(t, 1);
     pthread_mutex_unlock(&sb_gc_world_mu);
 }
@@ -1071,7 +1087,7 @@ __attribute__((noinline)) static void sb_gc_collect_some(void) {
     struct timespec t0, t1;
     clock_gettime(CLOCK_MONOTONIC, &t0);
     sb_gc_collecting = 1;
-    atomic_store(&spacebound_gc_stop, 1);
+    sb_gc_ask_to_stop(1);
     sb_gc_save_context(self);
     sb_gc_await_stop();
     sb_gc_empty_caches();
@@ -1104,7 +1120,7 @@ __attribute__((noinline)) static void sb_gc_collect_some(void) {
     sb_gc_cycles++;
 
     sb_gc_collecting = 0;
-    atomic_store(&spacebound_gc_stop, 0);
+    sb_gc_ask_to_stop(0);
     pthread_cond_broadcast(&sb_gc_world_cv);
     if (sb_gc_log) {
         clock_gettime(CLOCK_MONOTONIC, &t1);
@@ -1140,14 +1156,14 @@ static int sb_gc_pause_world(void) {
         pthread_mutex_lock(&sb_gc_world_mu);
     }
     sb_gc_collecting = 1;
-    atomic_store(&spacebound_gc_stop, 1);
+    sb_gc_ask_to_stop(1);
     sb_gc_await_stop();
     return 1;
 }
 
 static void sb_gc_resume_world(void) {
     sb_gc_collecting = 0;
-    atomic_store(&spacebound_gc_stop, 0);
+    sb_gc_ask_to_stop(0);
     pthread_cond_broadcast(&sb_gc_world_cv);
     pthread_mutex_unlock(&sb_gc_world_mu);
 }

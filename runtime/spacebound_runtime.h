@@ -288,9 +288,7 @@ void spacebound_gc_poll(void);
 void *spacebound_next_cleared_reference(void);
 
 // Shadow stack for traces.
-void spacebound_push_frame(const char *cls, const char *method, const char *file);
-void spacebound_pop_frame(void);
-void spacebound_set_line(int line);
+void spacebound_enter_slow(void);
 
 // Throw paths. All capture the shadow stack and set spacebound_pending.
 // - throw_obj: athrow of any heap value (reads class from metadata).
@@ -591,8 +589,7 @@ void *spacebound_array_clone(void *array);
 void spacebound_index_exception_init(void *exc, long long index);
 // Implicit array bounds failure: "Index i out of bounds for length n".
 void spacebound_throw_aioobe(int index, int length);
-void spacebound_throw_null(int line, const char *message);
-void spacebound_throw_index(int line, int index, int length);
+void spacebound_throw_null(const char *message);
 // Appendable.append for a StringBuilder receiver. A null CharSequence appends
 // "null". A String or StringBuilder is appended as bytes. Any other receiver
 // or argument throws InternalError naming that class.

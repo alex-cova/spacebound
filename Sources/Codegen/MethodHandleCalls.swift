@@ -27,7 +27,7 @@ private struct MethodHandleCall {
             + kinds.enumerated().map { "\(reflectSlotLLVMType($1) ?? "ptr") %a\($0)" }
         var lines = [
             "@\(symbol).type = private unnamed_addr constant [\(text.count) x i8] c\"\(llvmEscape(text))\"",
-            "define linkonce_odr \(result) @\(symbol)(\(parameters.joined(separator: ", "))) nounwind {",
+            "define linkonce_odr \(result) @\(symbol)(\(parameters.joined(separator: ", "))) \(LineTable.caller) {",
             "  %args = call ptr @spacebound_new_objarray(ptr @spacebound_Object_class, i32 \(kinds.count))",
         ]
         for (i, kind) in kinds.enumerated() {
@@ -82,7 +82,6 @@ extension MethodEmitter {
             values.insert("\(type.computed) \(try popMemoryValue(type, depth: &depth))", at: 0)
         }
         let handle = try popReceiverNonNull(depth: &depth, offset: offset)
-        syncLine(at: offset)
         let arguments = (["ptr \(handle)", "ptr \(caller)", "i32 \(name == "invokeExact" ? 1 : 0)"] + values)
             .joined(separator: ", ")
         if returned == "V" {

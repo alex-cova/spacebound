@@ -139,7 +139,6 @@ extension MethodEmitter {
     mutating func emitThrowableCall(
         _ method: ThrowableMethod, insn: Instruction, depth: inout Int
     ) throws {
-        syncLine(at: insn.offset)
         let receiver = try popReceiverNonNull(depth: &depth, offset: insn.offset)
         let function = insn.opcode == .invokespecial ? method.implementation : method.dispatcher
         let result = fresh("%thr")
