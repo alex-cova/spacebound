@@ -226,10 +226,17 @@ int spacebound_process_wait(long long pid, int reap) {
     siginfo_t info;
     memset(&info, 0, sizeof info);
     int status = 0;
+    int failure = 0;
+    sb_gc_enter_safe();
     while (reap ? waitpid((pid_t)pid, &status, 0) < 0 : waitid(P_PID, (id_t)pid, &info, WEXITED | WNOWAIT) < 0) {
         if (errno != EINTR) {
-            return errno == ECHILD ? EXEC_NOT_A_CHILD : -1;
+            failure = errno;
+            break;
         }
+    }
+    sb_gc_leave_safe();
+    if (failure) {
+        return failure == ECHILD ? EXEC_NOT_A_CHILD : -1;
     }
     if (reap) {
         return WIFEXITED(status) ? WEXITSTATUS(status) : WIFSIGNALED(status) ? 0x80 + WTERMSIG(status) : status;
