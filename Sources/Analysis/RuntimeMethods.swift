@@ -86,6 +86,7 @@ private let replacedMethods: [String: Set<String>] = [
     "jdk/internal/access/SharedSecrets": ["ensureClassInitialized"],
     "jdk/internal/misc/TerminatingThreadLocal": ["register"],
     "sun/management/MemoryImpl": ["getMemoryUsage0"],
+    "javax/crypto/JceSecurity": ["getCodeBase", "getVerificationResult", "setupJurisdictionPolicies"],
     "sun/management/ThreadImpl": ["findDeadlockedThreads0", "findMonitorDeadlockedThreads0", "getThreads"],
     "sun/management/VMManagementImpl": ["isSynchronizerUsageSupported"],
     "sun/reflect/annotation/TypeAnnotationParser": ["parseAllTypeAnnotations", "parseTypeAnnotations"],
@@ -121,7 +122,11 @@ public func addedMethod(caller: String, owner: String, name: String, descriptor:
 /// The class that has the static fields of `owner` which the runtime does not.
 /// The caller asks whether it declares one.
 public func addedFields(owner: String) -> String? {
-    owner == "java/lang/System" ? "java/lang/StandardInput" : runtimeClasses.contains(owner) ? owner + "Methods" : nil
+    switch owner {
+    case "java/lang/System": "java/lang/StandardInput"
+    case "javax/crypto/JceSecurity": owner + "Methods"
+    default: runtimeClasses.contains(owner) ? owner + "Methods" : nil
+    }
 }
 
 /// The number of a thread that `ConcurrentHashMap` and the adders spread their
