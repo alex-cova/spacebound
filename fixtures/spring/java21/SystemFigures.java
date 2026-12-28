@@ -98,6 +98,7 @@ public class SystemFigures {
         }, "owner");
         owner.start();
         taken.await();
+        while (owner.getState() != Thread.State.WAITING) Thread.onSpinWait();
         for (ThreadInfo info : ManagementFactory.getThreadMXBean().dumpAllThreads(true, true)) {
             if (!info.getThreadName().equals("owner") && !info.getThreadName().equals("main")) continue;
             List<String> names = new ArrayList<>();
