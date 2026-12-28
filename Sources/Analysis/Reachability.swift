@@ -1627,6 +1627,17 @@ public final class ReachabilitySession {
                         let name = methodNameFound(by: insn.offset, in: method, of: classFile)
                     {
                         noteSearchedMethod(name)
+                        for type in classesNamed(in: code, of: classFile) {
+                            ensureLoaded(type)
+                            // A class of the runtime is not loaded, and the build looks for its methods.
+                            let hasMethod = hierarchy.isLoaded(type)
+                                ? ancestors(of: type).contains { hierarchy.classes[$0]?.methods.contains { $0.name == name } == true }
+                                : isPlatformClassName(type)
+                            guard hasMethod else { continue }
+                            var hint = ReachabilityHint(type: type)
+                            hint.methods = [ReachabilityHint.Method(name: name, parameters: nil)]
+                            follow(hint)
+                        }
                     }
                 }
                 if !keepsCharsets, takesCharsetName(owner: target.owner, name: target.name, descriptor: target.descriptor),
@@ -1667,7 +1678,7 @@ public final class ReachabilitySession {
                         noteInitialized(definingClass, makesObjects: false)
                     }
                     // The call throws, because no library is there to have it.
-                    if targetMethod.accessFlags & 0x0100 != 0, !isPlatformClassName(definingClass) {
+                    if targetMethod.accessFlags & 0x0100 != 0, hasNoNativeLibrary(definingClass) {
                         noteCall(MethodRef(
                             className: "java/lang/UnsatisfiedLinkError", name: "<init>",
                             descriptor: "(Ljava/lang/String;)V"))

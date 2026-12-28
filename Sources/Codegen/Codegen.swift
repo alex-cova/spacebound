@@ -5565,7 +5565,7 @@ struct MethodEmitter {
                 guard target.code != nil || libImplements(
                     className: cls, accessFlags: target.accessFlags, libs: context.libs
                 ) else {
-                    if target.accessFlags & 0x0100 != 0, !isPlatformClassName(cls) {
+                    if target.accessFlags & 0x0100 != 0, hasNoNativeLibrary(cls) {
                         try emitMissingNative(
                             owner: cls, name: name, descriptor: descriptor, parsed: parsed, isStatic: isStatic, depth: &depth,
                             offset: insn.offset)
@@ -12327,7 +12327,7 @@ struct MethodEmitter {
                 in: site.implOwner, name: site.implName, descriptor: site.implDescriptor, kind: kind),
                 method.code == nil, method.accessFlags & 0x0100 != 0,
                 !libImplements(className: cls, accessFlags: method.accessFlags, libs: context.libs),
-                !isPlatformClassName(cls)
+                hasNoNativeLibrary(cls)
             {
                 return .missingNative(owner: cls, isStatic: site.implIsStatic)
             }
