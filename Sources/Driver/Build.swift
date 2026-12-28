@@ -1312,6 +1312,7 @@ private func buildExecutable(
         return (path, digest.finalize())
     }
     let linkFlags = unusedCodeFlags(targetTriple: report.targetTriple)
+        + (report.targetTriple.contains("apple") ? ["-lcompression"] : [])
     let stamp = renderLinkStamp(
         target: report.targetTriple, abi: Toolchain.runtimeABIVersion,
         version: Toolchain.version, clang: clang.path, optimization: request.optimization,
@@ -1528,7 +1529,7 @@ private func inputServiceProviders(_ inputs: [String], catalog: LazyClassCatalog
 }
 
 /// The files of the inputs, for a program that looks for them.
-private struct ResourceImage {
+struct ResourceImage {
     struct Entry {
         let root: String
         let name: String
@@ -1536,6 +1537,7 @@ private struct ResourceImage {
         /// -1 for a directory, and -2 for the file of a class that is not
         /// part of the program.
         let size: Int
+        let compressedSize: Int
     }
 
     private(set) var entries: [Entry] = []
@@ -1543,11 +1545,28 @@ private struct ResourceImage {
 
     init(_ resources: [Resource], classes: Set<String>) {
         var seen = Set<String>()
+        var locations = [Data: ResourceLocation]()
+        var members = [String: ResourceLocation]()
         for resource in resources where seen.insert("\(resource.root)/\(resource.name)").inserted {
             let isLeftOut = resource.name.hasSuffix(".class") && !classes.contains(String(resource.name.dropLast(6)))
             let size = isLeftOut ? -2 : resource.data?.count ?? -1
-            entries.append(Entry(root: resource.root, name: resource.name, offset: data.count, size: size))
-            if !isLeftOut, let bytes = resource.data { data.append(bytes) }
+            let path = "\(resource.root)/\(resource.name)"
+            var location = ResourceLocation(offset: data.count)
+            if size > 0, let bytes = resource.data {
+                if let existing = locations[bytes] {
+                    location = existing
+                } else if let member = members[path], member.matches(bytes, in: data) {
+                    location = member
+                } else {
+                    data.append(bytes)
+                }
+                locations[bytes] = location
+                if location.compressedSize == 0 && (path.hasSuffix(".jar") || path.hasSuffix(".zip")) {
+                    indexArchive(bytes, root: path, base: location.offset, members: &members)
+                }
+            }
+            entries.append(Entry(root: resource.root, name: resource.name, offset: location.offset,
+                                 size: size, compressedSize: location.compressedSize))
         }
     }
 }
@@ -1597,7 +1616,7 @@ private func launcherSource(
             "static const spacebound_resource_t resources[] = {",
         ]
         lines += resources.entries.map {
-            "    {\"\(cEscape($0.root))\", \"\(cEscape($0.name))\", \($0.offset), \($0.size)},"
+            "    {\"\(cEscape($0.root))\", \"\(cEscape($0.name))\", \($0.offset), \($0.size), \($0.compressedSize)},"
         }
         lines.append("};")
     }

@@ -2,6 +2,9 @@
 #ifndef _GNU_SOURCE
 #define _GNU_SOURCE
 #endif
+#ifdef __APPLE__
+#include <compression.h>
+#endif
 #include <ctype.h>
 #include <limits.h>
 #include <locale.h>
@@ -10891,7 +10894,37 @@ static int image_file(const char *path, jdk_file_t *file) {
         return -1;
     }
     check_resource_data(entry);
-    *file = (jdk_file_t){NULL, resource_paths[entry], resource_data + resources[entry].offset, resources[entry].size};
+    const spacebound_resource_t *resource = &resources[entry];
+    const unsigned char *bytes = resource_data + resource->offset;
+#ifdef __APPLE__
+    // Open files retain their backing pointer for the life of the image.
+    // Publish each expanded entry once, including for concurrent first opens.
+    if (resource->compressed_size) {
+        static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+        static unsigned char **expanded;
+        pthread_mutex_lock(&lock);
+        if (!expanded) expanded = calloc((size_t)resource_count, sizeof(*expanded));
+        if (expanded && !expanded[entry]) {
+            size_t size = (size_t)resource->size;
+            unsigned char *buffer = malloc(size + 1);
+            if (buffer && compression_decode_buffer(buffer, size + 1, bytes,
+                    (size_t)resource->compressed_size, NULL, COMPRESSION_ZLIB) != size) {
+                free(buffer);
+                pthread_mutex_unlock(&lock);
+                errno = EIO;
+                return -1;
+            }
+            expanded[entry] = buffer;
+        }
+        bytes = expanded ? expanded[entry] : NULL;
+        pthread_mutex_unlock(&lock);
+        if (!bytes) {
+            errno = ENOMEM;
+            return -1;
+        }
+    }
+#endif
+    *file = (jdk_file_t){NULL, resource_paths[entry], bytes, resource->size};
     return 0;
 }
 
