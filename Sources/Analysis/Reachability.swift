@@ -223,6 +223,11 @@ public final class ReachabilitySession {
     var makesObjectStreams = false
     var serializableLater: [String] = []
     private var searchedMethodsByType: [String: Set<String>] = [:]
+    private var ownersOfAnnotated = Set<String>()
+    /// See `noteTextCall`. The keys are names and descriptors.
+    private var textCalls: [String: [TextCall]] = [:]
+    /// The methods that look for a method by a name that they get, and its slot.
+    private var nameArguments: [String: [(MethodRef, Int)]] = [:]
     private var methodNameIndex: [String: [String: [Int]]] = [:]
     private var sortedObjectTypes: [String] = []
     private var sortedObjectTypesDirty = true
@@ -1155,6 +1160,7 @@ public final class ReachabilitySession {
             }
             enqueue(finalize)
         }
+        if keepsNamedConstructors { keepAnnotatedMethods(of: name) }
         // The walk stops at a superclass that is not loaded, such as
         // `java/lang/Record`, but every object is an `Object`.
         var seen = Set<String>()
@@ -1406,9 +1412,6 @@ public final class ReachabilitySession {
         }
     }
 
-    /// The names of methods that code picks from all those of a class, to call
-    /// them on an object that it knows nothing about.
-
     func noteSearchedMethod(_ name: String) {
         record(.noteSearchedMethod(name)) {
         guard searchedMethods.insert(name).inserted else { return }
@@ -1439,6 +1442,76 @@ public final class ReachabilitySession {
         }
     }
 
+    /// An annotation that a program can see on a method is there for code that
+    /// finds the method by it, and often calls it. The ones of the JDK, such as
+    /// `Deprecated`, are for people and tools. A class that stands in for an
+    /// annotation, as JAXB has them, is read like one, member by member.
+    func keepAnnotatedMethods(of name: String) {
+        // The supertypes may not be loaded yet.
+        var pending = [name]
+        while let owner = pending.popLast() {
+            guard !isPlatformClassName(owner), ownersOfAnnotated.insert(owner).inserted else { continue }
+            ensureLoaded(owner)
+            guard let file = hierarchy.classes[owner] else { continue }
+            pending += [file.superClass].compactMap { $0 } + file.interfaces
+            let isAnnotation = file.accessFlags & 0x2000 != 0
+            for method in file.methods where method.accessFlags & 0x0008 == 0 && method.name != "<init>" {
+                let annotations = try? runtimeAnnotations(of: method.attributes, pool: file.pool, source: owner)
+                guard isAnnotation || annotations?.contains(where: { !isPlatformClassName($0.type) }) == true
+                else { continue }
+                result.namedClasses.insert(owner)
+                recordSite(VirtualSite(
+                    receiverRoot: owner, name: method.name, descriptor: method.descriptor,
+                    isInterface: hierarchy.isInterface(owner)))
+            }
+        }
+    }
+
+    /// Remembers a call that passes a text, in case the method that it reaches
+    /// looks for a method of this name. Which method that is depends on the
+    /// object, so only the name and the types count.
+    func noteTextCall(_ target: MemberTarget, at offset: Int, in caller: MethodRef) {
+        guard keepsNamedConstructors, target.descriptor.contains("Ljava/lang/String;"),
+            !isPlatformClassName(target.owner), !isPlatformClassName(caller.className)
+        else { return }
+        record(.textCall(owner: target.owner, name: target.name, descriptor: target.descriptor, offset: offset)) {
+            let key = target.name + target.descriptor
+            let call = TextCall(owner: target.owner, caller: caller, offset: offset)
+            textCalls[key, default: []].append(call)
+            for (searcher, slot) in nameArguments[key] ?? [] { followName(slot, to: searcher, from: call) }
+        }
+    }
+
+    /// A method looks for a method by this name, which can come from its callers.
+    func notePassedName(_ name: PassedName, in ref: MethodRef, _ method: MethodInfo) {
+        switch name {
+        case .constant(let name): noteSearchedMethod(name)
+        case .argument(let slot):
+            record(.passedName(slot: slot)) {
+                let key = ref.name + ref.descriptor
+                guard keepsNamedConstructors, nameArguments[key]?.contains(where: { $0 == (ref, slot) }) != true
+                else { return }
+                nameArguments[key, default: []].append((ref, slot))
+                for call in textCalls[key] ?? [] { followName(slot, to: ref, from: call) }
+            }
+        }
+    }
+
+    /// A call that names another class than the one with the method can reach it
+    /// too, but only counts within a library, because others have methods with
+    /// the same name and types by chance.
+    private func followName(_ slot: Int, to searcher: MethodRef, from call: TextCall) {
+        let caller = call.caller
+        guard call.owner == searcher.className || sameArchive?(searcher.className, caller.className) != false,
+            let file = workingClasses[caller.className],
+            let method = file.methods.first(where: { $0.name == caller.name && $0.descriptor == caller.descriptor }),
+            let name = namePassed(byCallAt: call.offset, slot: slot, in: method, of: file)
+        else { return }
+        notePassedName(name, in: caller, method)
+    }
+
+    /// The names of methods that code picks from all those of a class, to call
+    /// them on an object that it knows nothing about.
     func keepSearchedMethods(_ names: Set<String>, of type: String) {
         guard !isPlatformClassName(type) else { return }
         var seen = searchedMethodsByType[type] ?? []
@@ -2157,6 +2230,9 @@ public final class ReachabilitySession {
         case .follow(let hint): follow(hint)
         case .noteMemberTypes(let name): noteMemberTypes(of: name)
         case .noteSearchedMethod(let name): noteSearchedMethod(name)
+        case .textCall(let owner, let name, let descriptor, let offset):
+            noteTextCall(MemberTarget(owner: owner, name: name, descriptor: descriptor), at: offset, in: ref)
+        case .passedName(let slot): notePassedName(.argument(slot), in: ref, method)
         case .noteEnumLookup(let target): noteEnumLookup(caller: target)
         case .noteEnumToken(let name): noteEnumToken(name)
         case .noteConstantOwner(let owner, let name, let descriptor):
@@ -2334,6 +2410,7 @@ public final class ReachabilitySession {
                 keepSpringBeanDefinitionFactory(
                     target: target, insn: insn, code: code, classFile: classFile)
                 keepReflectionGetMethod(target: target, insn: insn, code: code, classFile: classFile)
+                noteTextCall(target, at: insn.offset, in: ref)
                 if (target.owner == "org/jboss/logging/Logger" && target.name == "getMessageLogger")
                     || (target.owner == "org/jboss/logging/Messages" && target.name == "getBundle")
                 {
@@ -2393,19 +2470,21 @@ public final class ReachabilitySession {
                     if let hint = membersFound(by: insn.offset, in: method, of: classFile) {
                         follow(hint)
                     } else if !isPlatformClassName(ref.className),
-                        let name = methodNameFound(by: insn.offset, in: method, of: classFile)
+                        let passed = methodNameFound(by: insn.offset, in: method, of: classFile)
                     {
-                        noteSearchedMethod(name)
-                        for type in classesNamed(in: code, of: classFile) {
-                            ensureLoaded(type)
-                            // A class of the runtime is not loaded, and the build looks for its methods.
-                            let hasMethod = hierarchy.isLoaded(type)
-                                ? ancestors(of: type).contains { hierarchy.classes[$0]?.methods.contains { $0.name == name } == true }
-                                : isPlatformClassName(type)
-                            guard hasMethod else { continue }
-                            var hint = ReachabilityHint(type: type)
-                            hint.methods = [ReachabilityHint.Method(name: name, parameters: nil)]
-                            follow(hint)
+                        notePassedName(passed, in: ref, method)
+                        if case .constant(let name) = passed {
+                            for type in classesNamed(in: code, of: classFile) {
+                                ensureLoaded(type)
+                                // A class of the runtime is not loaded, and the build looks for its methods.
+                                let hasMethod = hierarchy.isLoaded(type)
+                                    ? ancestors(of: type).contains { hierarchy.classes[$0]?.methods.contains { $0.name == name } == true }
+                                    : isPlatformClassName(type)
+                                guard hasMethod else { continue }
+                                var hint = ReachabilityHint(type: type)
+                                hint.methods = [ReachabilityHint.Method(name: name, parameters: nil)]
+                                follow(hint)
+                            }
                         }
                     }
                 }
@@ -2486,6 +2565,7 @@ public final class ReachabilitySession {
                     continue
                 }
                 springDataRepositoryCall(owner: target.owner, name: target.name)
+                noteTextCall(target, at: insn.offset, in: ref)
                 noteHookEdges(
                     caller: ref.className, owner: target.owner, name: target.name, descriptor: target.descriptor)
                 if stopsAt(ref.className, target.owner, (target.name, target.descriptor)) { continue }
@@ -3257,4 +3337,11 @@ private func recordHandle(
 func isQualifiedName(_ text: String) -> Bool {
     text.utf8.contains(UInt8(ascii: ".")) && !text.hasPrefix(".") && !text.hasSuffix(".")
         && text.unicodeScalars.allSatisfy { $0 == "." || $0 == "_" || $0 == "$" || $0.properties.isAlphabetic || $0.properties.numericType != nil }
+}
+
+/// A call that passes a text. See `noteTextCall`.
+struct TextCall {
+    let owner: String
+    let caller: MethodRef
+    let offset: Int
 }

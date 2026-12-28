@@ -140,6 +140,8 @@ let onDemandJDKModules: [(module: String, packages: [String])] = [
     ("java.desktop", [
         "java/beans/", "com/sun/beans/", "javax/swing/SwingContainer", "java/awt/Component", "java/awt/MenuContainer",
         "java/awt/image/ImageObserver",
+        // The parts of a FreeMarker template are tree nodes, for its viewer.
+        "javax/swing/tree/MutableTreeNode", "javax/swing/tree/TreeNode",
     ]),
 ]
 
@@ -172,6 +174,8 @@ private let admittedAnyway: Set<String> = [
     "java/lang/Character$UnicodeBlock",
     "java/lang/Character$UnicodeScript",
     "java/lang/Enum$EnumDesc",
+    // The runtime has one layer, and nothing makes a controller.
+    "java/lang/ModuleLayer$Controller",
     "java/lang/Runtime$Version",
     "java/lang/Runtime$VersionPattern",
     "java/lang/System$Logger",

@@ -43,6 +43,8 @@ enum ScanAction: Sendable {
     case reflectionGetMethod(owner: String, name: String, descriptor: String, offset: Int, caller: String)
     case keepConstructors(String)
     case reflectionInference(MethodRef)
+    case textCall(owner: String, name: String, descriptor: String, offset: Int)
+    case passedName(slot: Int)
 }
 
 /// Stable key for everything that changes which actions one method scan
@@ -53,7 +55,7 @@ public func reachabilitySummaryConfigKey(
     namedTextClasses: Set<String>?, inferenceClasses: Set<String>?
 ) -> String {
     var parts = [
-        "reachability-summary-v3",
+        "reachability-summary-v4",
         "keepsNamed=\(keepsNamedConstructors)",
         "externalOwnerSites=\(externalOwnerSites)",
         "inferReflection=\(inferReflection)",
@@ -413,6 +415,10 @@ private func writeAction(_ action: ScanAction, to writer: inout SummaryWriter) {
         writer.u8(32); writer.string(name)
     case .reflectionInference(let ref):
         writer.u8(33); writer.methodRef(ref)
+    case .textCall(let owner, let name, let descriptor, let offset):
+        writer.u8(34); writer.string(owner); writer.string(name); writer.string(descriptor); writer.int(offset)
+    case .passedName(let slot):
+        writer.u8(35); writer.int(slot)
     }
 }
 
@@ -526,6 +532,14 @@ private func decodeAction(_ reader: inout SummaryReader) -> ScanAction? {
     case 33:
         guard let ref = reader.methodRef() else { return nil }
         return .reflectionInference(ref)
+    case 34:
+        guard let owner = reader.string(), let name = reader.string(), let descriptor = reader.string(),
+            let offset = reader.int()
+        else { return nil }
+        return .textCall(owner: owner, name: name, descriptor: descriptor, offset: offset)
+    case 35:
+        guard let slot = reader.int() else { return nil }
+        return .passedName(slot: slot)
     default:
         return nil
     }
