@@ -53,7 +53,7 @@ struct DataflowTests {
         let cls = Asm().build(
             thisClass: "Conditions",
             methods: [Asm.AsmMethod(
-                access: 0x0009, name: "work", desc: "(I)V", maxStack: 1, maxLocals: UInt16(conditions + 1),
+                access: 0x0009, name: "work", desc: "(I)V", maxStack: 1, maxLocals: conditions + 1,
                 code: code, handlers: [])])
         let analysis = try analyze(try #require(cls.methods.first), in: cls)
         #expect(analysis.blocks.count == 2 * conditions + 1)
