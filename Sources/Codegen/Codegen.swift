@@ -274,6 +274,8 @@ public struct CodegenContext: Sendable {
     /// Bodies compiled in this unit. Nil means every loaded method with
     /// code is compiled. Vtables only reference compiled bodies.
     public let compiledMethods: Set<MethodRef>?
+    /// Methods of the JDK without code that calls through a table reach.
+    public let hookedTargets: Set<MethodRef>
     /// The methods that the program reaches without its expressions. Another
     /// one that Spacebound cannot compile throws when it is called. Nil if
     /// that fails the build for all of them.
@@ -333,6 +335,7 @@ public struct CodegenContext: Sendable {
         deadInvokes: Set<DeadInvoke> = [],
         enumClasses: Set<String> = [],
         compiledMethods: Set<MethodRef>? = nil,
+        hookedTargets: Set<MethodRef> = [],
         requiredMethods: Set<MethodRef>? = nil,
         assertionsAsDisabled: Set<String> = [],
         admittedClasses: Set<String> = [],
@@ -366,6 +369,7 @@ public struct CodegenContext: Sendable {
         self.vtableSlots = vtableSlots
         self.enumClasses = enumClasses
         self.compiledMethods = compiledMethods
+        self.hookedTargets = hookedTargets
         self.requiredMethods = requiredMethods
         self.assertionsAsDisabled = assertionsAsDisabled
         self.admittedClasses = admittedClasses
@@ -683,6 +687,8 @@ struct ModuleGen {
     var lines: [String] = []
     var declares: Set<String> = []
     var stringConstants: [(label: String, value: [UInt8])] = []
+    /// By their names, the functions of `hookCallerReference` and what they call.
+    var hookCallers: [String: (owner: String, method: MethodInfo, exactly: Bool)] = [:]
 
     init(classFile: ClassFile, methods: [(method: MethodInfo, analysis: MethodAnalysis)], context: CodegenContext) {
         self.classFile = classFile
@@ -794,7 +800,10 @@ struct ModuleGen {
         defineRemainingStatics(fieldGlobals: &fieldGlobals)
         emitMetaGlobals(fieldGlobals: &fieldGlobals)
         // LLVM refuses a declaration of a function that the module defines.
-        let defined = Set(emitted).union(callers.map(functionName))
+        var defined = Set(emitted).union(callers.map(functionName))
+        let hookBodies = hookCallerBodies(besides: defined, fieldGlobals: &fieldGlobals)
+        bodies += hookBodies
+        defined.formUnion(hookBodies.map(functionName))
         for label in declares.sorted() where !defined.contains(functionName(label)) {
             emit(label)
         }
@@ -865,7 +874,8 @@ struct ModuleGen {
         // proxy handlers through the receiver vtable. Constructors stay on
         // the loud C fallback (allocation without an init body is useless).
         let metaInvokeBodies = emitReflectInvoke(emittedBodies: [])
-        let metaCallers = nativeCallers(fieldGlobals: &fieldGlobals, stringStaticInits: &metaStringStaticInits)
+        var metaCallers = nativeCallers(fieldGlobals: &fieldGlobals, stringStaticInits: &metaStringStaticInits)
+        metaCallers += hookCallerBodies(besides: Set(metaCallers.map(functionName)), fieldGlobals: &fieldGlobals)
         let metaDefined = Set(metaCallers.map(functionName))
         for label in declares.sorted() where !metaDefined.contains(functionName(label)) {
             emit(label)
@@ -1729,6 +1739,7 @@ struct ModuleGen {
             }
             return (throwableDefault(of: cls, name: name, descriptor: descriptor, hierarchy: context.hierarchy)
                 ?? vtableDefault(name: name, descriptor: descriptor)).map(mangledReference(to:))
+                ?? inheritedCallerReference(name: name, descriptor: descriptor)
         }
         declareAdoptedAddresses(fieldGlobals: &fieldGlobals)
         declareJDKDataFiles(fieldGlobals: &fieldGlobals)
@@ -1840,6 +1851,7 @@ struct ModuleGen {
                     className: cls, accessFlags: method.accessFlags, libs: context.libs
                 ) else { return nil }
                 if isThrowableBody(owner: cls, name: name, descriptor: descriptor) { return nil }
+                if let caller = hookCallerReference(to: method, of: cls) { return caller }
                 return compiledReference(toMethodOn: cls, name: name, descriptor: descriptor)
             }
             current = superFile.superClass

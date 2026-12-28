@@ -59,6 +59,9 @@ public struct ReachabilityResult: Sendable {
     public var readsGenerics = false
     /// Methods of classes that are not loaded (such as runtime-owned JDK
     /// classes) that `Class.getMethod` names and reflection may call.
+    /// Methods of the JDK that calls through a table reach. Some have no code
+    /// in the program, because the runtime has something else for them.
+    public var platformTargets: Set<MethodRef> = []
     public var reflectedExternalMethods: [String: Set<String>] = [:]
 }
 
@@ -1141,7 +1144,15 @@ public final class ReachabilitySession {
             in: className, name: site.name, descriptor: site.descriptor, kind: kind)
         guard case .found(let definingClass, let method) = resolved else { return }
         if method.code != nil {
-            enqueue(MethodRef(className: definingClass, name: site.name, descriptor: site.descriptor))
+            let target = MethodRef(className: definingClass, name: site.name, descriptor: site.descriptor)
+            enqueue(target)
+            if isPlatformClassName(definingClass) {
+                result.platformTargets.insert(target)
+                // The table has a function that does what a call of it becomes.
+                if skipBody?(target, method) == true {
+                    noteHookEdges(owner: definingClass, name: site.name, descriptor: site.descriptor)
+                }
+            }
         } else if method.accessFlags & 0x0100 != 0 {
             noteHookEdges(owner: definingClass, name: site.name, descriptor: site.descriptor)
         }

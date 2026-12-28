@@ -116,43 +116,97 @@ extension ModuleGen {
         return "@" + function
     }
 
-    /// Those functions for this class. They are weak, because the program can
-    /// have a whole `CallClass` for reflection.
+    /// Those functions for this class.
     mutating func nativeCallers(
         fieldGlobals: inout [String: String], stringStaticInits: inout [(global: String, value: [UInt8])]
     ) -> [String] {
-        let owner = classFile.thisClass
-        return classFile.methods.filter { needsNativeCaller($0, of: owner) }.compactMap { method in
-            guard let parsed = try? parseMethodDescriptor(method.descriptor) else { return nil }
-            var globals: [String: String] = [:]
-            var added = declares
-            if let calls = try? CallClass.make(calling: [method], reading: [], of: classFile),
-                let caller = calls.methods.first,
-                let analysis = try? analyzeMethod(calls, caller, hierarchy: context.hierarchy),
-                var emitter = try? MethodEmitter(
-                    classFile: calls, method: caller, analysis: analysis, context: context, source: source),
-                let body = try? emitter.run(
-                    declares: &added, fieldGlobals: &globals, stringConstants: &stringConstants,
-                    stringStaticInits: &stringStaticInits)
-            {
-                declares = added
-                globals[mangleClassMeta(className: owner)] = nil
-                fieldGlobals.merge(globals) { known, _ in known }
-                return body.replacingOccurrences(of: "define ", with: "define weak ")
-            }
-            let (label, length) = stringConstant("\(owner).\(method.name)", prefix: ".unjdk")
-            let result = llvmReturn(parsed.returns)
-            return llvmDeclare(
-                mangled: nativeCaller(of: method, in: owner), returns: parsed.returns, params: parsed.parameters,
-                isStatic: false
-            ).replacingOccurrences(of: "declare ", with: "define weak ") + " nounwind" + """
-                 {
-                  call void @spacebound_trap_unimplemented_jdk(ptr \(constPtr(label, length)))
-                  ret \(parsed.returns == nil ? "void" : "\(result) zeroinitializer")
-                }
-
-                """
+        let owner = classFile
+        return owner.methods.filter { needsNativeCaller($0, of: owner.thisClass) }.compactMap {
+            nativeCaller(for: $0, of: owner, fieldGlobals: &fieldGlobals, stringStaticInits: &stringStaticInits)
         }
+    }
+
+    /// The function in a table for a method of the JDK that has no code in the
+    /// program, because every call of it becomes something else where it
+    /// stands. A class can still have it for a method of an interface, as with
+    /// a subclass of `AtomicReference` and an interface with a `get`.
+    /// With `exactly`, it does not call a method that overrides that one.
+    mutating func hookCallerReference(to method: MethodInfo, of owner: String, exactly: Bool = false) -> String? {
+        guard context.hookedTargets.contains(MethodRef(
+            className: owner, name: method.name, descriptor: method.descriptor))
+        else { return nil }
+        let function = nativeCaller(of: method, in: owner)
+        hookCallers[function] = (owner, method, exactly)
+        return "@" + function
+    }
+
+    /// That function for what `Thread`, `Throwable` or `Enum` has, where an
+    /// interface of this class asks for it. Other calls name the class.
+    mutating func inheritedCallerReference(name: String, descriptor: String) -> String? {
+        let hierarchy = context.hierarchy
+        func declares(_ type: String) -> MethodInfo? {
+            hierarchy.classes[type]?.methods.first {
+                $0.name == name && $0.descriptor == descriptor && $0.accessFlags & 0x000A == 0
+            }
+        }
+        guard hierarchy.orderedInterfaces(of: classFile.thisClass).contains(where: { declares($0) != nil }) else { return nil }
+        var current = classFile.superClass
+        while let type = current {
+            if let method = declares(type) { return hookCallerReference(to: method, of: type, exactly: true) }
+            current = hierarchy.classes[type]?.superClass
+        }
+        return nil
+    }
+
+    /// Those functions for the table of this class, in the module of the table.
+    mutating func hookCallerBodies(besides defined: Set<String>, fieldGlobals: inout [String: String]) -> [String] {
+        var stringStaticInits: [(global: String, value: [UInt8])] = []
+        return hookCallers.sorted { $0.key < $1.key }.compactMap { function, target in
+            guard !defined.contains(function), let owner = context.hierarchy.classes[target.owner] else { return nil }
+            return nativeCaller(
+                for: target.method, of: owner, exactly: target.exactly, fieldGlobals: &fieldGlobals,
+                stringStaticInits: &stringStaticInits)
+        }
+    }
+
+    /// A function that calls a method which has none, and with `exactly` not
+    /// one that overrides it. It is weak, because
+    /// several modules can have it, or the program a whole `CallClass` for
+    /// reflection.
+    private mutating func nativeCaller(
+        for method: MethodInfo, of target: ClassFile, exactly: Bool = false, fieldGlobals: inout [String: String],
+        stringStaticInits: inout [(global: String, value: [UInt8])]
+    ) -> String? {
+        let owner = target.thisClass
+        guard let parsed = try? parseMethodDescriptor(method.descriptor) else { return nil }
+        var globals: [String: String] = [:]
+        var added = declares
+        if let calls = try? CallClass.make(calling: [method], reading: [], of: target, exactly: exactly),
+            let caller = calls.methods.first,
+            let analysis = try? analyzeMethod(calls, caller, hierarchy: context.hierarchy),
+            var emitter = try? MethodEmitter(
+                classFile: calls, method: caller, analysis: analysis, context: context, source: source),
+            let body = try? emitter.run(
+                declares: &added, fieldGlobals: &globals, stringConstants: &stringConstants,
+                stringStaticInits: &stringStaticInits)
+        {
+            declares = added
+            globals[mangleClassMeta(className: classFile.thisClass)] = nil
+            fieldGlobals.merge(globals) { known, _ in known }
+            return body.replacingOccurrences(of: "define ", with: "define weak ")
+        }
+        let (label, length) = stringConstant("\(owner).\(method.name)", prefix: ".unjdk")
+        let result = llvmReturn(parsed.returns)
+        return llvmDeclare(
+            mangled: nativeCaller(of: method, in: owner), returns: parsed.returns, params: parsed.parameters,
+            isStatic: false
+        ).replacingOccurrences(of: "declare ", with: "define weak ") + " nounwind" + """
+             {
+              call void @spacebound_trap_unimplemented_jdk(ptr \(constPtr(label, length)))
+              ret \(parsed.returns == nil ? "void" : "\(result) zeroinitializer")
+            }
+
+            """
     }
 }
 

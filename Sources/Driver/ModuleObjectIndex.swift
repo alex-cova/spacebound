@@ -156,6 +156,9 @@ struct ModuleObjectIndex: Sendable {
         append("compiled", (codegen.compiledMethods ?? []).map {
             cacheKey(parts: [$0.className, $0.name, $0.descriptor])
         }.sorted())
+        append("hooked", codegen.hookedTargets.map {
+            cacheKey(parts: [$0.className, $0.name, $0.descriptor])
+        }.sorted())
         append("required", (codegen.requiredMethods ?? []).map {
             cacheKey(parts: [$0.className, $0.name, $0.descriptor])
         }.sorted())
