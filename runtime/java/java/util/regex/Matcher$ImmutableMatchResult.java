@@ -3,13 +3,13 @@ package java.util.regex;
 import java.util.Map;
 
 /** What <code>Matcher.toMatchResult</code> returns. */
-final class MatchSnapshot implements MatchResult {
+final class Matcher$ImmutableMatchResult implements MatchResult {
     private final int[] starts;
     private final int[] ends;
     private final String[] groups;
     private final Map<String, Integer> names;
 
-    MatchSnapshot(Matcher matcher) {
+    Matcher$ImmutableMatchResult(Matcher matcher) {
         int count = matcher.groupCount() + 1;
         names = matcher.namedGroups();
         if (matcher.hasMatch()) {

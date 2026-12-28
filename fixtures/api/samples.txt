@@ -1,0 +1,317 @@
+# The values that GenerateCalls passes, by type, and the classes whose methods
+# it calls, by group. " | " separates two values.
+
+[samples]
+boolean = true | false
+byte = 0 | 1 | -1 | 127 | -128 | 65
+short = 0 | 1 | -1 | 32767 | -32768 | 300
+char = 'a' | 'Z' | '0' | ' ' | '\u00e9' | '\ud83d' | '\ude00' | '\u20ac'
+int = 0 | 1 | -1 | 2 | 3 | 7 | 10 | 16 | 65 | 0x1F600 | Integer.MAX_VALUE | Integer.MIN_VALUE
+long = 0L | 1L | -1L | 3L | 10L | 1234567890123L | Long.MAX_VALUE | Long.MIN_VALUE
+float = 0f | -0f | 1.5f | -2.75f | 1e10f | Float.NaN | Float.POSITIVE_INFINITY | Float.MIN_VALUE
+double = 0.0 | -0.0 | 0.5 | 1.5 | -2.75 | 1e20 | 1234.5678 | Double.NaN | Double.NEGATIVE_INFINITY | Double.MIN_VALUE | Math.PI
+java.lang.String = "" | "abc" | "Hello, World" | "  pad\t" | "12" | "-3.5" | "\u00e9t\u00e9" | "a\ud83d\ude00b" | "l" | "o" | "a,b,,c" | "true" | "ABC"
+java.lang.StringBuilder = new StringBuilder("builder") | new StringBuilder("\u20ac5")
+java.lang.StringBuffer = new StringBuffer("buffer") | new StringBuffer()
+java.lang.Object = "text" | Integer.valueOf(5) | null | Double.valueOf(2.5) | java.util.List.of(1, 2)
+java.lang.Boolean = Boolean.TRUE | Boolean.FALSE
+java.lang.Byte = Byte.valueOf((byte) 5) | Byte.valueOf((byte) -128)
+java.lang.Short = Short.valueOf((short) 5) | Short.valueOf((short) -300)
+java.lang.Character = Character.valueOf('x') | Character.valueOf('\u00df')
+java.lang.Integer = Integer.valueOf(5) | Integer.valueOf(-70000) | Integer.valueOf(Integer.MIN_VALUE)
+java.lang.Long = Long.valueOf(5L) | Long.valueOf(-1L << 40)
+java.lang.Float = Float.valueOf(2.5f) | Float.valueOf(Float.NaN)
+java.lang.Double = Double.valueOf(2.5) | Double.valueOf(-0.0) | Double.valueOf(1e300)
+java.lang.Class = String.class | int.class | int[].class | java.util.Map.Entry.class | Thread.State.class
+java.lang.Throwable = new IllegalStateException("state") | new java.io.IOException("io", new RuntimeException("cause"))
+java.lang.Exception = new IllegalStateException("state")
+java.lang.Runnable = (Runnable) () -> { }
+java.lang.ClassLoader = null
+java.lang.Runtime$Version = Runtime.Version.parse("21.0.1+12-LTS") | Runtime.Version.parse("11")
+java.lang.StackTraceElement = new StackTraceElement("a.B", "run", "B.java", 7) | new StackTraceElement("C", "main", null, -2)
+java.lang.StackTraceElement[] = new StackTraceElement[] {new StackTraceElement("a.B", "run", "B.java", 7)}
+java.lang.invoke.MethodHandles$Lookup = java.lang.invoke.MethodHandles.lookup()
+java.util.Map$Entry[] = new java.util.Map.Entry[] {java.util.Map.entry("key", 5)} | new java.util.Map.Entry[0]
+java.lang.Iterable = java.util.List.of("p", "q") | java.util.List.of()
+java.lang.CharSequence[] = new CharSequence[] {"x", "yy"} | new CharSequence[0]
+java.lang.String[] = new String[] {"b", "a", "c"} | new String[0] | new String[] {null, "z"}
+java.lang.Object[] = new Object[] {"b", 2, null} | new Integer[] {3, 1, 2} | new Object[0] | new String[] {"q", "p"}
+java.lang.Comparable[] = new Integer[] {3, 1, 2}
+java.lang.Class[] = new Class[] {String.class} | new Class[0]
+boolean[] = new boolean[] {true, false, true} | new boolean[0]
+byte[] = new byte[] {65, 66, -61, -87, 0} | new byte[0] | new byte[] {1, 2, 3, 4, 5, 6, 7, 8}
+char[] = "chars".toCharArray() | new char[] {'\ud83d', '\ude00', 'x'} | new char[0]
+short[] = new short[] {3, -1, 2} | new short[0]
+int[] = new int[] {97, 98, 0x1F600} | new int[] {3, 1, 2, 1} | new int[0]
+long[] = new long[] {3, 1, 2, 1} | new long[0]
+float[] = new float[] {1.5f, -0f, Float.NaN} | new float[0]
+double[] = new double[] {1.5, -0.0, Double.NaN} | new double[] {3, 1, 2} | new double[0]
+java.math.BigInteger = java.math.BigInteger.ZERO | java.math.BigInteger.TEN | new java.math.BigInteger("-123456789012345678901234567890") | java.math.BigInteger.valueOf(97)
+java.math.BigDecimal = java.math.BigDecimal.ONE | new java.math.BigDecimal("12.50") | new java.math.BigDecimal("-1E+10") | new java.math.BigDecimal("0.000")
+java.math.MathContext = java.math.MathContext.DECIMAL32 | new java.math.MathContext(3, java.math.RoundingMode.DOWN)
+java.nio.charset.Charset = java.nio.charset.StandardCharsets.UTF_8 | java.nio.charset.StandardCharsets.ISO_8859_1 | java.nio.charset.StandardCharsets.UTF_16
+java.util.Locale = java.util.Locale.ROOT | java.util.Locale.US | java.util.Locale.GERMANY
+java.util.Random = new java.util.Random(42)
+java.util.random.RandomGenerator = new java.util.Random(42)
+java.util.Comparator = java.util.Comparator.naturalOrder() | java.util.Comparator.comparing(String::valueOf) | null
+java.util.List = java.util.List.of("p", "q", "r") | new java.util.ArrayList<>(java.util.List.of("c", "a", "b")) | new java.util.LinkedList<>(java.util.List.of(3, 1, 2)) | java.util.Collections.emptyList()
+java.util.Collection = java.util.List.of("p", "q", "r") | new java.util.ArrayList<>(java.util.List.of("c", "a", "b")) | new java.util.TreeSet<>(java.util.List.of("s", "t"))
+java.util.Set = java.util.Set.of("one") | new java.util.TreeSet<>(java.util.List.of("s", "t")) | new java.util.LinkedHashSet<>(java.util.List.of("z", "y"))
+java.util.SortedSet = new java.util.TreeSet<>(java.util.List.of("s", "t"))
+java.util.NavigableSet = new java.util.TreeSet<>(java.util.List.of("s", "t"))
+java.util.Map = java.util.Map.of("k", 1) | new java.util.TreeMap<>(java.util.Map.of("b", 2, "a", 1)) | new java.util.HashMap<>(java.util.Map.of("x", "y"))
+java.util.SortedMap = new java.util.TreeMap<>(java.util.Map.of("b", 2, "a", 1))
+java.util.NavigableMap = new java.util.TreeMap<>(java.util.Map.of("b", 2, "a", 1))
+java.util.Map$Entry = java.util.Map.entry("key", 5) | new java.util.AbstractMap.SimpleEntry<>("m", null)
+java.util.Queue = new java.util.ArrayDeque<>(java.util.List.of("h", "t"))
+java.util.Deque = new java.util.ArrayDeque<>(java.util.List.of("h", "t"))
+java.util.Iterator = java.util.List.of("i", "j").iterator()
+java.util.Enumeration = java.util.Collections.enumeration(java.util.List.of("i", "j"))
+java.util.Spliterator = java.util.List.of("i", "j", "k").spliterator()
+java.util.function.Function = (java.util.function.Function<Object, Object>) x -> x + "!" | (java.util.function.Function<Object, Object>) x -> x
+java.util.function.BiFunction = (java.util.function.BiFunction<Object, Object, Object>) (x, y) -> x + "" + y | (java.util.function.BiFunction<Object, Object, Object>) (x, y) -> null
+java.util.function.UnaryOperator = (java.util.function.UnaryOperator<Object>) x -> x + "?"
+java.util.function.BinaryOperator = (java.util.function.BinaryOperator<Object>) (x, y) -> x + "" + y
+java.util.function.Predicate = (java.util.function.Predicate<Object>) x -> x != null && x.hashCode() % 2 == 0 | (java.util.function.Predicate<Object>) x -> true
+java.util.function.Consumer = (java.util.function.Consumer<Object>) x -> { }
+java.util.function.BiConsumer = (java.util.function.BiConsumer<Object, Object>) (x, y) -> { }
+java.util.function.Supplier = (java.util.function.Supplier<Object>) () -> "supplied"
+java.util.function.IntFunction = (java.util.function.IntFunction<Object>) x -> new String[Math.min(Math.abs(x), 9)]
+java.util.function.IntUnaryOperator = (java.util.function.IntUnaryOperator) x -> x * 2
+java.util.function.LongUnaryOperator = (java.util.function.LongUnaryOperator) x -> x * 2
+java.util.function.IntBinaryOperator = (java.util.function.IntBinaryOperator) (x, y) -> x + y
+java.util.function.LongBinaryOperator = (java.util.function.LongBinaryOperator) (x, y) -> x + y
+java.util.function.DoubleBinaryOperator = (java.util.function.DoubleBinaryOperator) (x, y) -> x + y
+java.util.function.IntToLongFunction = (java.util.function.IntToLongFunction) x -> x * 3L
+java.util.function.IntToDoubleFunction = (java.util.function.IntToDoubleFunction) x -> x / 2.0
+java.util.function.ToIntBiFunction = (java.util.function.ToIntBiFunction<Object, Object>) (x, y) -> String.valueOf(x).length()
+java.util.function.ToLongBiFunction = (java.util.function.ToLongBiFunction<Object, Object>) (x, y) -> String.valueOf(y).length()
+java.util.function.ToDoubleBiFunction = (java.util.function.ToDoubleBiFunction<Object, Object>) (x, y) -> 2.5
+java.util.function.ToIntFunction = (java.util.function.ToIntFunction<Object>) x -> String.valueOf(x).length()
+java.util.function.ToLongFunction = (java.util.function.ToLongFunction<Object>) x -> String.valueOf(x).length()
+java.util.function.ToDoubleFunction = (java.util.function.ToDoubleFunction<Object>) x -> String.valueOf(x).length() / 2.0
+java.time.LocalDate = java.time.LocalDate.of(2024, 2, 29) | java.time.LocalDate.of(1969, 12, 31) | java.time.LocalDate.MIN
+java.time.LocalTime = java.time.LocalTime.of(13, 5, 9, 120_000_000) | java.time.LocalTime.MIDNIGHT
+java.time.LocalDateTime = java.time.LocalDateTime.of(2024, 3, 31, 2, 30) | java.time.LocalDateTime.of(1999, 12, 31, 23, 59, 59, 5)
+java.time.ZoneOffset = java.time.ZoneOffset.UTC | java.time.ZoneOffset.ofHoursMinutes(5, 30)
+java.time.ZoneId = java.time.ZoneId.of("Europe/Madrid") | java.time.ZoneOffset.ofHours(-6) | java.time.ZoneId.of("UTC")
+java.time.ZonedDateTime = java.time.ZonedDateTime.of(2024, 10, 27, 2, 30, 0, 0, java.time.ZoneId.of("Europe/Madrid"))
+java.time.OffsetDateTime = java.time.OffsetDateTime.of(2024, 7, 4, 9, 8, 7, 6, java.time.ZoneOffset.ofHours(2))
+java.time.OffsetTime = java.time.OffsetTime.of(9, 8, 7, 6, java.time.ZoneOffset.ofHours(-2))
+java.time.Instant = java.time.Instant.EPOCH | java.time.Instant.ofEpochSecond(1_700_000_000L, 123_456_789) | java.time.Instant.MAX
+java.time.Duration = java.time.Duration.ZERO | java.time.Duration.ofSeconds(-3725, 5) | java.time.Duration.ofDays(2)
+java.time.Period = java.time.Period.of(1, -14, 40) | java.time.Period.ZERO
+java.time.Year = java.time.Year.of(2024) | java.time.Year.of(-44)
+java.time.YearMonth = java.time.YearMonth.of(2024, 2)
+java.time.MonthDay = java.time.MonthDay.of(2, 29)
+java.time.Clock = java.time.Clock.fixed(java.time.Instant.ofEpochSecond(1_700_000_000L), java.time.ZoneOffset.UTC)
+java.time.temporal.TemporalUnit = java.time.temporal.ChronoUnit.DAYS | java.time.temporal.ChronoUnit.SECONDS | java.time.temporal.ChronoUnit.MONTHS | java.time.temporal.IsoFields.QUARTER_YEARS
+java.time.temporal.TemporalField = java.time.temporal.ChronoField.DAY_OF_MONTH | java.time.temporal.ChronoField.HOUR_OF_DAY | java.time.temporal.ChronoField.EPOCH_DAY | java.time.temporal.ChronoField.YEAR | java.time.temporal.IsoFields.QUARTER_OF_YEAR
+java.time.temporal.TemporalAdjuster = java.time.temporal.TemporalAdjusters.lastDayOfMonth() | java.time.LocalDate.of(2001, 1, 1) | java.time.DayOfWeek.FRIDAY
+java.time.temporal.TemporalQuery = java.time.temporal.TemporalQueries.precision() | java.time.temporal.TemporalQueries.localDate()
+java.time.format.DateTimeFormatter = java.time.format.DateTimeFormatter.ISO_LOCAL_DATE | java.time.format.DateTimeFormatter.ofPattern("EEE d MMM uuuu HH:mm:ss", java.util.Locale.US) | java.time.format.DateTimeFormatter.ISO_DATE_TIME
+java.util.TimeZone = java.util.TimeZone.getTimeZone("UTC") | java.util.TimeZone.getTimeZone("America/New_York")
+java.util.Date = new java.util.Date(0L) | new java.util.Date(1_700_000_000_000L)
+java.text.DecimalFormatSymbols = new java.text.DecimalFormatSymbols(java.util.Locale.US) | new java.text.DecimalFormatSymbols(java.util.Locale.GERMANY)
+java.text.NumberFormat = java.text.NumberFormat.getInstance(java.util.Locale.US) | java.text.NumberFormat.getPercentInstance(java.util.Locale.GERMANY) | java.text.NumberFormat.getCurrencyInstance(java.util.Locale.US)
+java.text.DecimalFormat = new java.text.DecimalFormat("#,##0.00", new java.text.DecimalFormatSymbols(java.util.Locale.US)) | new java.text.DecimalFormat("0.###E0", new java.text.DecimalFormatSymbols(java.util.Locale.GERMANY))
+java.text.DateFormat = new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.US)
+java.text.SimpleDateFormat = new java.text.SimpleDateFormat("EEE, d MMM yyyy", java.util.Locale.US)
+java.text.MessageFormat = new java.text.MessageFormat("{0} of {1,number}", java.util.Locale.US)
+java.text.ParsePosition = new java.text.ParsePosition(0) | new java.text.ParsePosition(2)
+java.text.FieldPosition = new java.text.FieldPosition(0)
+java.text.CharacterIterator = new java.text.StringCharacterIterator("iterate", 2)
+java.util.Currency = java.util.Currency.getInstance("EUR") | java.util.Currency.getInstance("JPY")
+java.util.regex.Pattern = java.util.regex.Pattern.compile("(\\w)(\\d*)") | java.util.regex.Pattern.compile("[,;]\\s*") | java.util.regex.Pattern.compile("(?<first>a+)|b", java.util.regex.Pattern.CASE_INSENSITIVE)
+java.util.regex.Matcher = java.util.regex.Pattern.compile("(\\w)(\\d*)").matcher("a1 b22, c") | java.util.regex.Pattern.compile("x").matcher("abc")
+java.util.regex.MatchResult = java.util.regex.Pattern.compile("(\\w)(\\d*)").matcher("a1 b22, c").results().toList().get(1)
+java.util.stream.Stream = java.util.stream.Stream.of("s", "tt", "u", "s") | java.util.stream.Stream.empty()
+java.util.stream.IntStream = java.util.stream.IntStream.of(5, 3, 5, 8) | java.util.stream.IntStream.rangeClosed(1, 4)
+java.util.stream.LongStream = java.util.stream.LongStream.of(5, 3, 5, 8)
+java.util.stream.DoubleStream = java.util.stream.DoubleStream.of(1.5, -2, 1.5)
+java.util.stream.Collector = java.util.stream.Collectors.toList() | java.util.stream.Collectors.counting() | (java.util.stream.Collector) java.util.stream.Collectors.joining("+")
+java.util.Spliterator$OfInt = java.util.stream.IntStream.of(5, 3).spliterator()
+java.util.Spliterator$OfLong = java.util.stream.LongStream.of(5, 3).spliterator()
+java.util.Spliterator$OfDouble = java.util.stream.DoubleStream.of(5, 3).spliterator()
+java.util.function.IntPredicate = (java.util.function.IntPredicate) x -> x > 3
+java.util.function.LongPredicate = (java.util.function.LongPredicate) x -> x > 3
+java.util.function.DoublePredicate = (java.util.function.DoublePredicate) x -> x > 0
+java.util.function.IntConsumer = (java.util.function.IntConsumer) x -> { }
+java.util.function.LongConsumer = (java.util.function.LongConsumer) x -> { }
+java.util.function.DoubleConsumer = (java.util.function.DoubleConsumer) x -> { }
+java.util.function.LongFunction = (java.util.function.LongFunction<Object>) x -> "l" + x
+java.util.function.DoubleFunction = (java.util.function.DoubleFunction<Object>) x -> "d" + x
+java.util.function.LongToIntFunction = (java.util.function.LongToIntFunction) x -> (int) x
+java.util.function.LongToDoubleFunction = (java.util.function.LongToDoubleFunction) x -> x
+java.util.function.DoubleToIntFunction = (java.util.function.DoubleToIntFunction) x -> (int) x
+java.util.function.DoubleToLongFunction = (java.util.function.DoubleToLongFunction) x -> (long) x
+java.util.function.DoubleUnaryOperator = (java.util.function.DoubleUnaryOperator) x -> x / 2
+java.util.function.IntSupplier = (java.util.function.IntSupplier) () -> 7
+java.util.function.LongSupplier = (java.util.function.LongSupplier) () -> 7
+java.util.function.DoubleSupplier = (java.util.function.DoubleSupplier) () -> 7
+java.util.function.BooleanSupplier = (java.util.function.BooleanSupplier) () -> true
+java.util.function.BiPredicate = (java.util.function.BiPredicate<Object, Object>) (x, y) -> x == y
+java.util.function.ObjIntConsumer = (java.util.function.ObjIntConsumer<Object>) (x, y) -> { }
+java.util.function.ObjLongConsumer = (java.util.function.ObjLongConsumer<Object>) (x, y) -> { }
+java.util.function.ObjDoubleConsumer = (java.util.function.ObjDoubleConsumer<Object>) (x, y) -> { }
+java.util.concurrent.Callable = (java.util.concurrent.Callable<Object>) () -> "called"
+java.util.concurrent.Executor = (java.util.concurrent.Executor) Runnable::run
+java.util.concurrent.CompletableFuture = java.util.concurrent.CompletableFuture.completedFuture("done") | java.util.concurrent.CompletableFuture.failedFuture(new IllegalStateException("failed"))
+java.util.concurrent.TimeUnit = java.util.concurrent.TimeUnit.MILLISECONDS | java.util.concurrent.TimeUnit.NANOSECONDS | java.util.concurrent.TimeUnit.HOURS
+java.util.concurrent.atomic.AtomicInteger = new java.util.concurrent.atomic.AtomicInteger(5)
+java.util.concurrent.atomic.AtomicLong = new java.util.concurrent.atomic.AtomicLong(5)
+java.util.concurrent.atomic.AtomicIntegerArray = new java.util.concurrent.atomic.AtomicIntegerArray(new int[] {4, 5, 6})
+java.util.concurrent.atomic.AtomicLongArray = new java.util.concurrent.atomic.AtomicLongArray(new long[] {4, 5, 6})
+java.util.concurrent.atomic.AtomicReferenceArray = new java.util.concurrent.atomic.AtomicReferenceArray<>(new Object[] {"x", null})
+java.io.InputStream = new java.io.ByteArrayInputStream(new byte[] {0, 5, 104, 101, 108, 108, 111, 13, 10, 90}) | new java.io.ByteArrayInputStream(new byte[0])
+java.io.OutputStream = new java.io.ByteArrayOutputStream()
+java.io.Reader = new java.io.StringReader("line one\nline two\r\n3") | new java.io.StringReader("")
+java.io.Writer = new java.io.StringWriter()
+java.io.File = new java.io.File("/no/such/../dir/file.txt") | new java.io.File("relative") | new java.io.File("/")
+java.nio.file.Path = java.nio.file.Path.of("/a/b/../c.txt") | java.nio.file.Path.of("d", "e") | java.nio.file.Path.of("")
+java.net.URI = java.net.URI.create("http://user@host:81/a/../b?q=1#f") | java.net.URI.create("c/d") | java.net.URI.create("mailto:a@b")
+java.nio.ByteBuffer = java.nio.ByteBuffer.wrap(new byte[] {1, 2, 3, 4, 5, 6, 7, 8, 9, 10}) | java.nio.ByteBuffer.allocateDirect(6)
+java.nio.CharBuffer = java.nio.CharBuffer.wrap("buffer") | java.nio.CharBuffer.allocate(3)
+java.nio.ByteOrder = java.nio.ByteOrder.BIG_ENDIAN | java.nio.ByteOrder.LITTLE_ENDIAN
+
+[avoid]
+# The JVM and the platform's library may differ in the last bit of these.
+java.lang.Math.sin
+java.lang.Math.cos
+java.lang.Math.tan
+java.lang.Math.exp
+java.lang.Math.log
+java.lang.Math.log10
+java.lang.Math.pow
+*.wait
+*.notify
+*.notifyAll
+java.lang.Object.hashCode
+# These wait for another thread.
+*.acquire
+*.acquireUninterruptibly
+*.take
+*.takeFirst
+*.takeLast
+*.sleep
+*.timedJoin
+*.timedWait
+java.util.concurrent.CountDownLatch.await
+# The message of an exception depends on the thread that runs the task.
+java.util.Arrays.parallelSetAll
+java.util.concurrent.CompletableFuture.get
+java.util.concurrent.CompletableFuture.join
+java.util.concurrent.FutureTask.get
+java.util.concurrent.SynchronousQueue.put
+# Those of enum constants and keys are part of it.
+java.math.MathContext.hashCode
+java.util.IdentityHashMap.hashCode
+java.text.DecimalFormatSymbols.hashCode
+java.util.Currency.getAvailableCurrencies
+java.text.SimpleDateFormat.get2DigitYearStart
+java.io.File.getFreeSpace
+java.io.File.getUsableSpace
+java.lang.Math.random
+java.lang.StrictMath.random
+java.lang.Throwable.printStackTrace
+java.lang.Throwable.getStackTrace
+java.lang.Throwable.fillInStackTrace
+*.now
+*.systemDefault
+*.systemDefaultZone
+*.systemUTC
+*.system
+*.tickMillis
+*.tickSeconds
+*.tickMinutes
+java.util.TimeZone.setDefault
+java.util.concurrent.TimeUnit.sleep
+java.util.concurrent.ArrayBlockingQueue.take
+java.util.concurrent.LinkedBlockingQueue.take
+java.util.concurrent.LinkedBlockingDeque.take
+java.util.concurrent.LinkedBlockingDeque.takeFirst
+java.util.concurrent.LinkedBlockingDeque.takeLast
+java.util.concurrent.PriorityBlockingQueue.take
+java.util.concurrent.SynchronousQueue.take
+java.util.concurrent.SynchronousQueue.put
+java.util.concurrent.locks.ReentrantLock.newCondition
+java.util.concurrent.TimeUnit.timedJoin
+java.util.concurrent.TimeUnit.timedWait
+
+# Not in a native program yet; see "Limits" in docs/spring.md.
+*.getAvailableLocales
+*.availableLocales
+java.util.Locale.getDisplayName
+java.util.Locale.getDisplayLanguage
+java.util.Locale.getDisplayCountry
+java.util.Locale.getDisplayVariant
+java.util.Locale.getDisplayScript
+java.util.Currency.getDisplayName
+java.text.NumberFormat.getCompactNumberInstance
+
+[lang]
+java.lang.Boolean java.lang.Byte java.lang.Short java.lang.Character java.lang.Integer java.lang.Long java.lang.Float java.lang.Double
+java.lang.Math java.lang.StrictMath java.lang.Number java.lang.Object java.lang.Comparable java.lang.CharSequence java.lang.Iterable
+java.lang.String java.lang.StringBuilder java.lang.StringBuffer java.lang.StackTraceElement java.lang.Runtime$Version
+java.lang.Throwable java.lang.Exception java.lang.RuntimeException java.lang.Error java.lang.AssertionError java.lang.ArithmeticException
+java.lang.ArrayIndexOutOfBoundsException java.lang.StringIndexOutOfBoundsException java.lang.IndexOutOfBoundsException
+java.lang.NumberFormatException java.lang.IllegalArgumentException java.lang.IllegalStateException java.lang.ClassNotFoundException
+java.lang.EnumConstantNotPresentException java.lang.TypeNotPresentException java.lang.ExceptionInInitializerError
+java.lang.Character$UnicodeBlock java.lang.Character$UnicodeScript
+
+[math]
+java.math.BigInteger java.math.BigDecimal java.math.MathContext java.math.RoundingMode
+
+[util]
+java.util.Arrays java.util.Collections java.util.Objects java.util.Optional java.util.OptionalInt java.util.OptionalLong java.util.OptionalDouble
+java.util.StringJoiner java.util.BitSet java.util.UUID java.util.HexFormat java.util.Base64 java.util.Base64$Encoder java.util.Base64$Decoder
+java.util.StringTokenizer java.util.Random java.util.SplittableRandom
+
+[collections]
+java.util.ArrayList java.util.LinkedList java.util.ArrayDeque java.util.PriorityQueue java.util.Vector java.util.Stack
+java.util.HashMap java.util.LinkedHashMap java.util.TreeMap java.util.Hashtable java.util.IdentityHashMap java.util.WeakHashMap
+java.util.HashSet java.util.LinkedHashSet java.util.TreeSet java.util.List java.util.Set java.util.Map java.util.Collection
+java.util.Map$Entry java.util.Queue java.util.Deque java.util.SortedMap java.util.NavigableMap java.util.SortedSet java.util.NavigableSet
+java.util.Iterator java.util.Spliterator java.util.Comparator
+java.util.concurrent.ConcurrentHashMap java.util.concurrent.ConcurrentSkipListMap java.util.concurrent.ConcurrentSkipListSet
+java.util.concurrent.CopyOnWriteArrayList java.util.concurrent.CopyOnWriteArraySet java.util.concurrent.ConcurrentLinkedQueue
+java.util.concurrent.ConcurrentLinkedDeque
+
+[text]
+java.text.DecimalFormat java.text.DecimalFormatSymbols java.text.NumberFormat java.text.DateFormat java.text.SimpleDateFormat
+java.text.MessageFormat java.text.ChoiceFormat java.text.StringCharacterIterator java.text.Normalizer java.text.DateFormatSymbols
+java.text.ParsePosition java.text.FieldPosition java.text.ParseException
+java.util.Locale java.util.Currency java.util.Formatter java.util.regex.Pattern java.util.regex.Matcher java.util.regex.MatchResult
+
+[time]
+java.time.LocalDate java.time.LocalTime java.time.LocalDateTime java.time.ZonedDateTime java.time.OffsetDateTime java.time.OffsetTime
+java.time.Instant java.time.Duration java.time.Period java.time.Year java.time.YearMonth java.time.MonthDay java.time.DayOfWeek
+java.time.Month java.time.ZoneId java.time.ZoneOffset java.time.Clock java.time.temporal.ChronoUnit java.time.temporal.ChronoField
+java.time.temporal.TemporalAdjusters java.time.temporal.ValueRange java.time.temporal.WeekFields
+java.time.format.DateTimeFormatter java.util.Date java.util.TimeZone java.util.SimpleTimeZone java.util.GregorianCalendar
+
+[streams]
+java.util.stream.Stream java.util.stream.IntStream java.util.stream.LongStream java.util.stream.DoubleStream java.util.stream.Collectors
+java.util.stream.StreamSupport java.util.function.Function java.util.function.BiFunction java.util.function.UnaryOperator
+java.util.function.BinaryOperator java.util.function.Predicate java.util.function.BiPredicate java.util.function.Consumer
+java.util.function.BiConsumer java.util.function.IntPredicate java.util.function.IntUnaryOperator java.util.function.DoubleUnaryOperator
+java.util.function.LongUnaryOperator java.util.IntSummaryStatistics java.util.LongSummaryStatistics java.util.DoubleSummaryStatistics
+java.util.Spliterators
+
+[concurrency]
+java.util.concurrent.atomic.AtomicInteger java.util.concurrent.atomic.AtomicLong java.util.concurrent.atomic.AtomicBoolean
+java.util.concurrent.atomic.AtomicReference java.util.concurrent.atomic.AtomicIntegerArray java.util.concurrent.atomic.AtomicLongArray
+java.util.concurrent.atomic.AtomicReferenceArray java.util.concurrent.atomic.AtomicStampedReference
+java.util.concurrent.atomic.AtomicMarkableReference java.util.concurrent.atomic.LongAdder java.util.concurrent.atomic.DoubleAdder
+java.util.concurrent.atomic.LongAccumulator java.util.concurrent.TimeUnit java.util.concurrent.CompletableFuture
+java.util.concurrent.Semaphore java.util.concurrent.CountDownLatch java.util.concurrent.locks.ReentrantLock
+java.util.concurrent.locks.StampedLock java.util.concurrent.ArrayBlockingQueue java.util.concurrent.LinkedBlockingQueue
+java.util.concurrent.LinkedBlockingDeque java.util.concurrent.PriorityBlockingQueue java.util.concurrent.SynchronousQueue
+java.util.concurrent.FutureTask java.util.concurrent.Executors
+
+[io]
+java.io.ByteArrayInputStream java.io.ByteArrayOutputStream java.io.DataInputStream java.io.DataOutputStream java.io.BufferedReader
+java.io.StringReader java.io.StringWriter java.io.PushbackReader java.io.PushbackInputStream java.io.LineNumberReader
+java.io.StreamTokenizer java.io.CharArrayReader java.io.CharArrayWriter java.io.PrintWriter java.io.SequenceInputStream java.io.File
+java.nio.file.Path java.nio.ByteBuffer java.nio.CharBuffer java.nio.ByteOrder java.net.URI java.net.URLEncoder java.net.URLDecoder
+java.nio.charset.Charset java.util.zip.CRC32 java.util.zip.Adler32 java.util.zip.Deflater java.util.zip.Inflater

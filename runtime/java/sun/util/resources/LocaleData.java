@@ -31,14 +31,6 @@ public class LocaleData {
         return LocaleTexts.dates(locale);
     }
 
-    public OpenListResourceBundle getCurrencyNames(Locale locale) {
-        return new CurrencyNames();
-    }
-
-    public OpenListResourceBundle getLocaleNames(Locale locale) {
-        return new LocaleNames();
-    }
-
     public TimeZoneNamesBundle getTimeZoneNames(Locale locale) {
         return new EmptyTimeZoneNames();
     }
@@ -134,6 +126,14 @@ public class LocaleData {
             case "nb", "nn" -> Class.forName("sun.text.resources.ext.CollationData_no");
             default -> Class.forName("sun.text.resources.CollationData");
         };
+    }
+
+    public OpenListResourceBundle getLocaleNames(Locale locale) {
+        return LocaleNameTexts.of(locale);
+    }
+
+    public OpenListResourceBundle getCurrencyNames(Locale locale) {
+        return CurrencyNameTexts.of(locale);
     }
 
     /** Dates of java.time have the same data as the others. */
