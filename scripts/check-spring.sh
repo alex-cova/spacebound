@@ -42,7 +42,10 @@ compare() { # name program
 check() { # name main-class classes[:classes...] [build flags...]
   local name=$1 main=$2 classes=$3 want=0; shift 3
   local base="$NATIVE_OUT/$name"
-  java -cp "$classes" "$main" >"$base.want.out" 2>"$base.want.err" || want=$?
+  local jvm_classes=$classes
+  # A plain JVM needs the inner archive explicitly on its classpath.
+  if [ "$name" = NestedResources ]; then jvm_classes="$classes:$FIX/build/nested/BOOT-INF/lib/inner.jar"; fi
+  java -cp "$jvm_classes" "$main" >"$base.want.out" 2>"$base.want.err" || want=$?
   echo "$want" >"$base.want.status"
   if ! "$SPACEBOUND" build -o "$base" --main-class "$main" --jdk "$JAVA_HOME" "$@" ${classes//:/ } \
     >"$base.build.log" 2>&1; then
@@ -76,6 +79,14 @@ cp -R "$FIX/java21/words" "$FIX/build/java21"
 for main in DateFormats EverydayMethods RandomNumbers TextSearch OpenConcurrency OpenStreams OpenText OpenBuffers OpenFiles OpenSystem OpenWalk Channels Cleaners MappedFiles VirtualThreads ProgramEnd LocaleParts Bundles ThreadTraces NoParameters EndingFiles JarConnections GenericTexts Interfaces LoaderPackages NamedMethods Management ModuleLayers SignatureTypes SharedReads \
   FormatArguments FormatByReference FormatByInterface FormatInField FormatInLambda; do CHECKS+=("$main $main $FIX/build/java21"); done
 # Files next to the classes, in a directory and in a jar.
+mkdir -p "$FIX/build/nested/BOOT-INF/lib" "$FIX/build/members"
+cp "$OUT/NestedResources.class" "$FIX/build/nested/"
+printf '%044000d' 0 > "$FIX/build/members/message"
+touch "$FIX/build/members/empty"
+jar cf "$FIX/build/nested/BOOT-INF/lib/inner.jar" -C "$FIX/build/members" .
+jar cf "$FIX/build/outer.jar" -C "$FIX/build/nested" .
+CHECKS+=("NestedResources NestedResources $FIX/build/outer.jar")
+
 javac --release 17 -d "$FIX/build/resources" "$FIX/src/Resources.java"
 cp -R "$FIX/resources/." "$FIX/build/resources"
 jar --create --file "$FIX/build/resources.jar" -C "$FIX/build/resources" .

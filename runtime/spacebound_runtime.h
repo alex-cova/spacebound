@@ -345,6 +345,7 @@ typedef struct {
     const char *name;
     long long offset;
     long long size;
+    long long compressed_size; // Raw DEFLATE length, or zero for directly mapped bytes.
 } spacebound_resource_t;
 
 // Methods of sun.reflect.generics, which read generic signatures.
