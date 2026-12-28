@@ -21,7 +21,7 @@ JAVA_HOME=$(java -XshowSettings:properties -version 2>&1 | sed -n 's/^ *java.hom
 swift build 2>&1 | grep -E "^.*error:" && exit 1 || true
 rm -rf "$OUT" "$NATIVE_OUT"
 mkdir -p "$OUT" "$NATIVE_OUT"
-javac -d "$OUT" "$FIX"/src/*.java "$FIX"/src/*/*.java
+javac -parameters -d "$OUT" "$FIX"/src/*.java "$FIX"/src/*/*.java
 case $SPACEBOUND in /*) ;; *) SPACEBOUND=$PWD/$SPACEBOUND ;; esac
 CLASSES=$PWD/$OUT
 
@@ -48,6 +48,14 @@ spacebound: not exported: demo.Numbers.list(): Swift can't have java.util.List y
 EOF
 if cmp -s "$NATIVE_OUT/skipped" "$NATIVE_OUT/Demo.log"; then ok "skipped methods"; else bad "skipped methods"; cat "$NATIVE_OUT/Demo.log"; fi
 library Second demo.Numbers.count "demo.Numbers.counted()I" || { bad "second library"; cat "$NATIVE_OUT/Second.log"; }
+
+# Names come from the class files: here of `javac -parameters`, in the example
+# of `javac -g`.
+if grep -qF 'public static func `init`(_ `in`: String?) throws -> String! {' "$NATIVE_OUT/Demo/Sources/Demo/Demo.swift"; then
+  ok "names"
+else
+  bad "names"
+fi
 
 header=$(find "$NATIVE_OUT/Demo" -name CDemo.h)
 if clang -x c -std=c11 -Wall -Wextra -Werror -pedantic -fsyntax-only "$header" &&
@@ -106,7 +114,8 @@ run "stress=1000" SPACEBOUND_GC_STRESS=1000 ROUNDS=20
 run "calls and threads" ROUNDS=200
 
 if SPACEBOUND="$SPACEBOUND" examples/swift/run.sh >"$NATIVE_OUT/example.out" 2>"$NATIVE_OUT/example.err" &&
-  cmp -s examples/swift/expected.txt "$NATIVE_OUT/example.out"; then
+  cmp -s examples/swift/expected.txt "$NATIVE_OUT/example.out" &&
+  grep -qF 'func slug(_ title: String?)' examples/swift/TextTools/Sources/TextTools/TextTools.swift; then
   ok "example"
 else
   bad "example"; diff examples/swift/expected.txt "$NATIVE_OUT/example.out" || true; tail -5 "$NATIVE_OUT/example.err"

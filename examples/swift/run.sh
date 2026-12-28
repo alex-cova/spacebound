@@ -6,6 +6,6 @@ cd "$(dirname "$0")"
 SPACEBOUND=${SPACEBOUND:-../../.build/release/spacebound}
 
 mkdir -p classes
-javac -d classes java/com/example/Text.java
+javac -g -d classes java/com/example/Text.java
 "$SPACEBOUND" swift --name TextTools --export com.example.Text classes
 swift run --package-path App -c release App

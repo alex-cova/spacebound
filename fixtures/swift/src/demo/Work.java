@@ -46,6 +46,7 @@ public class Work {
 
     public static String threadName() { return Thread.currentThread().getName(); }
     public static boolean alive() { return Thread.currentThread().isAlive() && !Thread.currentThread().isDaemon(); }
+    public static int threads() { return Thread.getAllStackTraces().size(); }
     public static void collect() { System.gc(); }
     public static void pause(int ms) throws InterruptedException { Thread.sleep(ms); }
 }
