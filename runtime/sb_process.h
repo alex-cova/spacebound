@@ -45,16 +45,16 @@ int spacebound_trace_length(void *error) {
 }
 
 // The runtime keeps the innermost frame last.
-static const trace_entry_t *trace_frame(void *error, int frame) {
+static call_place_t trace_frame(void *error, int frame) {
     const trace_entry_t *trace = NULL;
     size_t count = 0;
     lookup_exception_trace(error, &trace, &count);
-    return &trace[count - 1 - (size_t)frame];
+    return place_of(&trace[count - 1 - (size_t)frame]);
 }
 
 void *spacebound_trace_text(void *error, int frame, int part) {
-    const trace_entry_t *entry = trace_frame(error, frame);
-    const char *text = part == 0 ? entry->cls : part == 1 ? entry->method : entry->file;
+    call_place_t entry = trace_frame(error, frame);
+    const char *text = part == 0 ? entry.cls : part == 1 ? entry.method : entry.file;
     if (!text) {
         return NULL;
     }
@@ -74,19 +74,49 @@ void *spacebound_trace_text(void *error, int frame, int part) {
 }
 
 int spacebound_trace_line(void *error, int frame) {
-    int line = trace_frame(error, frame)->line;
+    int line = trace_frame(error, frame).line;
     return line > 0 || line == -2 ? line : -1;
+}
+
+// A place that a program made up, kept as `keep_text` keeps its texts.
+static const call_place_t *keep_place(call_place_t place) {
+    typedef struct kept_place {
+        call_place_t place;
+        struct kept_place *next;
+    } kept_place_t;
+    static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+    static kept_place_t *table[256];
+    size_t hash = (((uintptr_t)place.cls ^ (uintptr_t)place.method * 31) >> 4) + (size_t)place.line;
+    pthread_mutex_lock(&lock);
+    kept_place_t *k = table[hash % 256];
+    while (k && (k->place.cls != place.cls || k->place.method != place.method || k->place.file != place.file
+               || k->place.line != place.line)) {
+        k = k->next;
+    }
+    if (!k) {
+        k = malloc(sizeof *k);
+        if (!k) {
+            fprintf(stderr, "spacebound: out of memory\n");
+            exit(1);
+        }
+        k->place = place;
+        k->next = table[hash % 256];
+        table[hash % 256] = k;
+    }
+    pthread_mutex_unlock(&lock);
+    return &k->place;
 }
 
 void spacebound_trace_set(void *error, void *texts, void *lines) {
     int count = ((array_header_t *)lines)->length;
     trace_entry_t *trace = calloc((size_t)count + 1, sizeof(trace_entry_t));
     for (int i = 0; i < count; i++) {
-        trace_entry_t *entry = &trace[count - 1 - i];
-        entry->cls = keep_text(objarray_get(texts, 3 * i));
-        entry->method = keep_text(objarray_get(texts, 3 * i + 1));
-        entry->file = keep_text(objarray_get(texts, 3 * i + 2));
-        entry->line = ((int32_t *)ARRAY_DATA(lines))[i];
+        trace[count - 1 - i].given = keep_place((call_place_t){
+            .cls = keep_text(objarray_get(texts, 3 * i)),
+            .method = keep_text(objarray_get(texts, 3 * i + 1)),
+            .file = keep_text(objarray_get(texts, 3 * i + 2)),
+            .line = ((int32_t *)ARRAY_DATA(lines))[i],
+        });
     }
     remember_exception_trace_mode(error, trace, (size_t)count, 1);
     free(trace);

@@ -21,7 +21,7 @@ struct OptimizationLevelTests {
         #expect(OptimizationLevel.none.irFlags == ["-O0", "-ffunction-sections"])
         #expect(
             OptimizationLevel.none.cFlags
-                == ["-O0", "-ffunction-sections", "-fdata-sections", "-fno-unwind-tables",
+                == ["-O0", "-ffunction-sections", "-fdata-sections", "-fno-omit-frame-pointer", "-fno-unwind-tables",
                     "-fno-asynchronous-unwind-tables"])
     }
 
