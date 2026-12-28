@@ -1043,18 +1043,25 @@ public final class ReachabilitySession {
     /// Keep the custom serialization methods declared by a reachable
     /// serializable class: its hooks, Externalizable methods and no-argument
     /// constructor, and a record's canonical constructor. Only the object
-    /// streams call them, so a class waits until the program makes one.
-    func keepSerializationHooks(of name: String) {
+    /// streams call them, so a class waits until the program makes one. There
+    /// are objects of an abstract class only if it has a subclass that isn't.
+    func keepSerializationHooks(of name: String, asSuperclass: Bool = false) {
         guard makesObjectStreams else {
             serializableLater.append(name)
             return
         }
         guard let file = hierarchy.classes[name], file.accessFlags & 0x0200 == 0,
+            asSuperclass || file.accessFlags & 0x0400 == 0,
             implementsSerializationInterface(name, "java/io/Serializable"),
             // Beans look for classes that extend `Component`, but AWT does not run, so there is
             // none to write or read.
             !name.hasPrefix("java/awt/")
         else { return }
+        if !asSuperclass {
+            for base in ancestors(of: name) where (hierarchy.classes[base]?.accessFlags ?? 0) & 0x0400 != 0 {
+                keepSerializationHooks(of: base, asSuperclass: true)
+            }
+        }
         if file.superClass == "java/lang/Record" {
             let fields = file.fields.filter { $0.accessFlags & 0x0088 == 0 }
             let descriptor = "(" + fields.map(\.descriptor).joined() + ")V"

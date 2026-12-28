@@ -104,6 +104,7 @@ CHECKS+=("ClosedMembers-options ClosedMembers $FIX/build/java21 --add-opens=java
 printf 'Main-Class: ClosedMembers\nAdd-Opens: java.base/java.util java.base/jdk.internal.misc\n' > "$FIX/build/opens.txt"
 jar --create --file "$FIX/build/opens.jar" --manifest "$FIX/build/opens.txt" -C "$FIX/build/java21" .
 CHECKS+=("ClosedMembers-jar ClosedMembers $FIX/build/opens.jar")
+CHECKS+=("MadeLambdas MadeLambdas $FIX/build/java21 --reflection=app")
 CHECKS+=("MemberLists MemberLists $FIX/build/java21 --reflection=app")
 CHECKS+=("NamedCalls NamedCalls $FIX/build/java21 --reflection=app")
 # A jar gives a class only when something needs it.

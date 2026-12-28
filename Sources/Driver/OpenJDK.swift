@@ -229,12 +229,15 @@ private let admittedAnyway: Set<String> = [
 ]
 
 /// The path of a `URLClassLoader`, and method handles, with the classes nested
-/// in them. `MethodHandle` and `MethodHandles` are in `runtime/java`.
+/// in them. Those with a source in `runtime/java` are Spacebound's.
 private let admittedWithNested: Set<String> = [
     "jdk/internal/loader/URLClassPath", "jdk/internal/loader/FileURLMapper",
     "java/lang/invoke/MethodHandle", "java/lang/invoke/MethodHandles", "java/lang/invoke/MethodType",
     "java/lang/invoke/MethodHandleStatics", "java/lang/invoke/MethodTypeForm",
-    "java/lang/invoke/WrongMethodTypeException",
+    "java/lang/invoke/WrongMethodTypeException", "java/lang/invoke/InterfaceObjects",
+    "java/lang/invoke/CallSite", "java/lang/invoke/ConstantCallSite", "java/lang/invoke/MutableCallSite",
+    "java/lang/invoke/VolatileCallSite", "java/lang/invoke/LambdaMetafactory", "java/lang/invoke/MethodHandleProxies",
+    "java/lang/invoke/LambdaConversionException",
     // `readResolve` makes a nested PrivilegedExceptionAction.
     "java/lang/invoke/SerializedLambda",
 ]
