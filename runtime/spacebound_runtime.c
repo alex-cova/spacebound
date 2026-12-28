@@ -294,6 +294,10 @@ typedef struct {
     void *group; // NULL for the group of the main thread
     void *exit_action; // what its container does at the end
     void *_Atomic blocker; // what LockSupport.getBlocker answers
+    void *joining; // the thread whose end it waits for, guarded by sleep_mu
+    _Atomic int64_t blocked_count; // waits to lock a monitor
+    _Atomic int64_t waited_count; // all other waits
+    int task; // its number for the system; Linux only
 } spacebound_thread_obj_t;
 
 // `threadObjectSize` in ThreadHooks.swift. Fields of a class that extends
@@ -301,6 +305,11 @@ typedef struct {
 _Static_assert(sizeof(spacebound_thread_obj_t) <= 512, "the fields of Thread subclasses overlap the runtime's");
 
 typedef enum { RUNS = 0, WAITS, WAITS_WITH_LIMIT, WAITS_FOR_MONITOR } thread_wait_t;
+
+static void begin_waiting(spacebound_thread_obj_t *self, thread_wait_t what) {
+    atomic_store(&self->waits, what);
+    atomic_fetch_add(what == WAITS_FOR_MONITOR ? &self->blocked_count : &self->waited_count, 1);
+}
 
 static spacebound_thread_obj_t spacebound_main_thread = {
     .cls = &spacebound_Thread_class,
@@ -10435,6 +10444,9 @@ static void *thread_trampoline(void *arg) {
     spacebound_thread_obj_t *t = arg;
     sb_gc_thread_t *gc = t->gc_thread;
     sb_gc_thread_begin(gc, measure_stack());
+#ifdef __linux__
+    t->task = gettid();
+#endif
     // Only now: until it runs, a collection can read this thread's entry.
     gc_add_thread_locals(gc);
     spacebound_cur_thread_obj = t;
@@ -10878,7 +10890,11 @@ void spacebound_thread_join_millis(void *thread, long long millis) {
     spacebound_thread_obj_t *self = spacebound_thread_self();
     int interrupted = 0;
     int reap = 0;
-    atomic_store(&self->waits, limit ? WAITS_WITH_LIMIT : WAITS);
+    begin_waiting(self, limit ? WAITS_WITH_LIMIT : WAITS);
+    pthread_mutex_lock(&self->sleep_mu);
+    self->joining = t;
+    sb_gc_touch(&self->joining);
+    pthread_mutex_unlock(&self->sleep_mu);
     sb_gc_enter_safe();
     pthread_mutex_lock(&t->sleep_mu);
     while (!t->finished && !(interrupted = take_interrupt(self))) {
@@ -10903,6 +10919,9 @@ void spacebound_thread_join_millis(void *thread, long long millis) {
         pthread_join(t->pthread, NULL);
     }
     sb_gc_leave_safe();
+    pthread_mutex_lock(&self->sleep_mu);
+    self->joining = NULL;
+    pthread_mutex_unlock(&self->sleep_mu);
     atomic_store(&self->waits, RUNS);
     if (interrupted) {
         spacebound_throw_builtin("java/lang/InterruptedException", NULL);
@@ -10942,7 +10961,7 @@ void spacebound_park(long long nanos) {
     if (nanos >= 0) {
         deadline = deadline_after(nanos / 1000000LL, (long)(nanos % 1000000LL));
     }
-    atomic_store(&self->waits, nanos < 0 ? WAITS : WAITS_WITH_LIMIT);
+    begin_waiting(self, nanos < 0 ? WAITS : WAITS_WITH_LIMIT);
     sb_gc_enter_safe();
     pthread_mutex_lock(&self->sleep_mu);
     while (!self->permit && !atomic_load(&self->interrupted)) {
@@ -11051,6 +11070,37 @@ void *spacebound_management_monitor_holder(void *thread) {
     return owner == t ? NULL : owner;
 }
 
+// What a thread waits for: the object whose monitor it waits to enter, whose
+// `wait` it called, or the thread whose end it waits for. NULL if nothing.
+void *spacebound_management_monitor_awaited(void *thread) {
+    spacebound_thread_obj_t *t = thread;
+    pthread_mutex_lock(&t->sleep_mu);
+    monitor_node_t *n = t->wanted_monitor ? t->wanted_monitor : t->waiting_monitor;
+    void *obj = n ? n->obj : t->joining;
+    pthread_mutex_unlock(&t->sleep_mu);
+    return obj;
+}
+
+// The object with this number of those that a thread has locked, or NULL.
+void *spacebound_management_monitor_of(void *thread, int index) {
+    void *obj = NULL;
+    pthread_mutex_lock(&spacebound_monitors_mu);
+    for (size_t i = 0; i < monitor_buckets && !obj; i++) {
+        for (monitor_node_t *n = monitor_table[i]; n && !obj; n = n->next) {
+            if (atomic_load(&n->owner) == thread && index-- == 0) {
+                obj = n->obj;
+            }
+        }
+    }
+    pthread_mutex_unlock(&spacebound_monitors_mu);
+    return obj;
+}
+
+int64_t spacebound_management_waits(void *thread, int to_lock) {
+    spacebound_thread_obj_t *t = thread;
+    return atomic_load(to_lock ? &t->blocked_count : &t->waited_count);
+}
+
 void spacebound_monitor_enter(void *obj) {
     if (!obj) {
         spacebound_throw_builtin("java/lang/NullPointerException", NULL);
@@ -11070,8 +11120,7 @@ void spacebound_monitor_enter(void *obj) {
     }
     n->users++;
     pthread_mutex_unlock(&n->mu);
-    _Atomic int *waits = &((spacebound_thread_obj_t *)self)->waits;
-    atomic_store(waits, WAITS_FOR_MONITOR);
+    begin_waiting(self, WAITS_FOR_MONITOR);
     set_wanted_monitor(self, n);
     sb_gc_enter_safe();
     pthread_mutex_lock(&n->mu);
@@ -11079,7 +11128,7 @@ void spacebound_monitor_enter(void *obj) {
     pthread_mutex_unlock(&n->mu);
     sb_gc_leave_safe();
     set_wanted_monitor(self, NULL);
-    atomic_store(waits, RUNS);
+    atomic_store(&((spacebound_thread_obj_t *)self)->waits, RUNS);
     n->users--; // not before leaving: a collection may be reading it
 }
 
@@ -11135,7 +11184,7 @@ void spacebound_monitor_wait(void *obj, long long millis, int nanos) {
     monitor_waiter_t waiter = {.notified = 0, .next = NULL};
     pthread_cond_init(&waiter.cond, NULL);
 
-    atomic_store(&self->waits, timed ? WAITS_WITH_LIMIT : WAITS);
+    begin_waiting(self, timed ? WAITS_WITH_LIMIT : WAITS);
     sb_gc_enter_safe();
     pthread_mutex_lock(&self->sleep_mu);
     self->waiting_monitor = n;
@@ -25941,7 +25990,7 @@ void spacebound_thread_sleep(long long millis) {
     spacebound_thread_obj_t *self = spacebound_thread_self();
     struct timespec deadline = deadline_after(millis, 0);
     int interrupted;
-    atomic_store(&self->waits, WAITS_WITH_LIMIT);
+    begin_waiting(self, WAITS_WITH_LIMIT);
     sb_gc_enter_safe();
     pthread_mutex_lock(&self->sleep_mu);
     // An already-interrupted thread throws without sleeping, and the

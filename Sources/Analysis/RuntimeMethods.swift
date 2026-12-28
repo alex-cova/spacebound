@@ -21,6 +21,13 @@ let memberQueries: Set<String> = [
     "getDeclaredFields", "getDeclaredMethod", "getDeclaredMethods", "getField", "getFields", "getMethod", "getMethods",
 ]
 
+/// Whether this class can ask one of the classes that the runtime has in C for
+/// its members. In the JDK, those that describe beans do, for `Integer.TYPE`
+/// for example.
+func asksAnyClassForMembers(_ caller: String) -> Bool {
+    !isPlatformClassName(caller) || ["com/sun/jmx/", "java/beans/", "com/sun/beans/"].contains(where: caller.hasPrefix)
+}
+
 /// The classes that the runtime has in C, and whose members reflection lists
 /// from the class file of the JDK. See `MemberClass`.
 public let classesWithMembers: [String] = [
@@ -85,10 +92,18 @@ private let replacedMethods: [String: Set<String>] = [
     "java/util/ServiceLoader": ["findStaticProviderMethod", "inExplicitModule"],
     "jdk/internal/access/SharedSecrets": ["ensureClassInitialized"],
     "jdk/internal/misc/TerminatingThreadLocal": ["register"],
-    "sun/management/MemoryImpl": ["getMemoryUsage0"],
+    "sun/management/MemoryImpl": ["getMemoryUsage0", "setVerboseGC"],
     "javax/crypto/JceSecurity": ["getCodeBase", "getVerificationResult", "setupJurisdictionPolicies"],
-    "sun/management/ThreadImpl": ["findDeadlockedThreads0", "findMonitorDeadlockedThreads0", "getThreads"],
-    "sun/management/VMManagementImpl": ["isSynchronizerUsageSupported"],
+    "sun/management/ThreadImpl": [
+        "dumpThreads0", "findDeadlockedThreads0", "findMonitorDeadlockedThreads0", "getThreadInfo1",
+        "getThreadTotalCpuTime0", "getThreadTotalCpuTime1", "getThreadUserCpuTime0", "getThreadUserCpuTime1", "getThreads",
+        "resetContentionTimes0", "setThreadContentionMonitoringEnabled0", "setThreadCpuTimeEnabled0",
+    ],
+    "sun/management/ClassLoadingImpl": ["setVerboseClass"],
+    "sun/management/VMManagementImpl": [
+        "isCurrentThreadCpuTimeSupported", "isObjectMonitorUsageSupported", "isOtherThreadCpuTimeSupported",
+        "isSynchronizerUsageSupported",
+    ],
     "sun/reflect/annotation/TypeAnnotationParser": ["parseAllTypeAnnotations", "parseTypeAnnotations"],
     "sun/reflect/misc/MethodUtil": ["invoke"],
 ]

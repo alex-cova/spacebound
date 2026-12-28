@@ -302,8 +302,6 @@ func fixedAnswer(owner: String, name: String) -> Int? {
 func isUnimplementedCall(caller: String, owner: String, name: String, descriptor: String) -> Bool {
     switch (owner, name) {
     case ("java/util/Tripwire", "trip"): return true
-    // What another thread does and waits for.
-    case ("sun/management/ThreadImpl", "getThreadInfo1"), ("sun/management/ThreadImpl", "dumpThreads0"): return true
     case _ where isUnimplementedTimeCall(owner: owner, name: name): return true
     case _ where isModuleProviderCall(caller: caller, owner: owner, name: name): return true
     case _ where isWorkerWithPermissions(owner: owner, name: name): return true

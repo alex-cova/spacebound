@@ -79,6 +79,11 @@ func streamFunction(owner: String, name: String, descriptor: String) -> String? 
     case ("java/lang/ProcessHandleImpl$InfoMethods", "start", _): return "spacebound_process_start"
     case ("java/lang/ProcessHandleImpl$InfoMethods", "time", _): return "spacebound_process_time"
     case ("sun/management/ThreadImplMethods", "monitorHolder", _): return "spacebound_management_monitor_holder"
+    case ("sun/management/ThreadImplMethods", "monitorAwaited", _): return "spacebound_management_monitor_awaited"
+    case ("sun/management/ThreadImplMethods", "monitorOf", _): return "spacebound_management_monitor_of"
+    case ("sun/management/ThreadImplMethods", "cpuTime", "(Ljava/lang/Thread;Z)J"):
+        return "spacebound_management_cpu_time"
+    case ("sun/management/ThreadImplMethods", "waits", _): return "spacebound_management_waits"
     case ("sun/management/VMManagementImpl", "getVersion0", _): return "spacebound_management_version"
     case ("sun/management/VMManagementImpl", "getUptime0", _): return "spacebound_management_uptime"
     case ("sun/management/VMManagementImpl", "getStartupTime", _): return "spacebound_management_start"
@@ -89,10 +94,9 @@ func streamFunction(owner: String, name: String, descriptor: String) -> String? 
     case ("sun/management/VMManagementImpl", "getPeakThreadCount", _): return "spacebound_management_peak_threads"
     case ("sun/management/VMManagementImpl", "getTotalThreadCount", _): return "spacebound_management_all_threads"
     case ("sun/management/ThreadImpl", "resetPeakThreadCount0", _): return "spacebound_management_reset_peak"
-    case ("sun/management/ThreadImplMethods", "monitorHolder", _): return "spacebound_management_monitor_holder"
-    // The times and the memory of single threads are not measured, and nothing is printed.
+    case ("sun/management/VMManagementImpl", "isThreadCpuTimeEnabled", _): return "spacebound_management_on"
+    // The times of waiting and the memory of single threads are not measured, and nothing is printed.
     case ("sun/management/VMManagementImpl", "isThreadContentionMonitoringEnabled", _),
-        ("sun/management/VMManagementImpl", "isThreadCpuTimeEnabled", _),
         ("sun/management/VMManagementImpl", "isThreadAllocatedMemoryEnabled", _),
         ("sun/management/VMManagementImpl", "getVerboseClass", _), ("sun/management/VMManagementImpl", "getVerboseGC", _):
         return "spacebound_management_off"
