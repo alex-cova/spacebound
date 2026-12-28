@@ -23,7 +23,7 @@ COMPILER="${SPACEBOUND:-.build/release/spacebound}"
 OUT="${OUT:-$(mktemp -d)}"
 mkdir -p "$OUT/generator"
 OUT=$(cd "$OUT" && pwd)
-[ $# -gt 0 ] || set -- $(sed -n 's/^\[\(.*\)\]$/\1/p' "$FIXTURE/samples.txt" | grep -v 'samples$\|avoid$\|arguments$')
+[ $# -gt 0 ] || set -- $(sed -n 's/^\[\(.*\)\]$/\1/p' "$FIXTURE/samples.txt" | grep -Ev '(samples|avoid|arguments)$')
 
 export JAVA_TOOL_OPTIONS=
 javac -d "$OUT/generator" "$FIXTURE/GenerateCalls.java" 2>&1 | { grep -v JAVA_TOOL_OPTIONS || true; }
