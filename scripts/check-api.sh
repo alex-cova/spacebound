@@ -59,9 +59,11 @@ generate() { # GROUP
     local at="$OUT/$1"
     rm -rf "$at/source" "$at/classes"
     mkdir -p "$at/classes"
-    java -cp "$OUT/generator" GenerateCalls "$FIXTURE/samples.txt" "$1" "$at/source" "$at/skipped" 2>/dev/null
+    # The JVM has hung here too, on a Mac.
+    limited java -cp "$OUT/generator" GenerateCalls "$FIXTURE/samples.txt" "$1" "$at/source" "$at/skipped" 2>/dev/null ||
+        limited java -cp "$OUT/generator" GenerateCalls "$FIXTURE/samples.txt" "$1" "$at/source" "$at/skipped" 2>/dev/null
     cp "$FIXTURE/Show.java" "$FIXTURE/Shapes.java" "$at/source/"
-    javac -nowarn -d "$at/classes" "$at"/source/*.java 2>&1 | { grep "error" || true; }
+    limited javac -nowarn -d "$at/classes" "$at"/source/*.java 2>&1 | { grep "error" || true; }
 }
 
 status=0
