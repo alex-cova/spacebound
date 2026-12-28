@@ -386,7 +386,7 @@ public func runLib(_ request: LibRequest) throws {
         }
         firstModuleInDigest = false
         moduleDigest.update(module)
-        let base = className.replacingOccurrences(of: "/", with: "_")
+        let base = temporaryName(for: className)
         let llURL = tempDir.appendingPathComponent("\(base).ll")
         let oURL = tempDir.appendingPathComponent("\(base).o")
         do {
@@ -415,7 +415,7 @@ public func runLib(_ request: LibRequest) throws {
         compiled = try parallelMap(items: pending, width: jobs) { item in
             let moduleText = try String(contentsOf: item.llURL, encoding: .utf8)
             _ = try compiler.compile(
-                language: .ir, key: ["module", moduleText],
+                language: .ir, key: moduleKey(moduleText),
                 args: [
                     "-c", "-x", "ir", item.llURL.path, "-o", item.oURL.path,
                     "--target=\(report.targetTriple)",

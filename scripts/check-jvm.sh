@@ -54,6 +54,11 @@ for seed in $RANDOM_SEEDS; do
 done
 
 check HiddenMethods "$OUT/src"
+check one.two_Leaf "$OUT/src"
+
+mkdir -p "$OUT/edges"
+generate EdgeCode "$OUT/edges"
+check Edges "$OUT/edges"
 
 # The messages of null pointers, with and without the names of local variables.
 check NullCauses "$OUT/src"
