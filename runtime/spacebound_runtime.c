@@ -1,3 +1,7 @@
+// glibc declares newlocale/fgetxattr/lutimes and friends with this.
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE
+#endif
 #include <ctype.h>
 #include <limits.h>
 #include <locale.h>
@@ -12,7 +16,9 @@
 #include <time.h>
 #include <unistd.h>
 #include <limits.h>
+#ifdef __APPLE__
 #include <xlocale.h>
+#endif
 #include <dirent.h>
 #include <grp.h>
 #include <pwd.h>
@@ -44,6 +50,11 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <stdatomic.h>
+
+// Linux compilers predefine `unix` and `linux` as macros, which collide with
+// identifiers in the regex engine below.
+#undef unix
+#undef linux
 
 #include "spacebound_runtime.h"
 #include "sb_jdk21_char.h"
@@ -856,13 +867,41 @@ static void grow_frames(void) {
     frame_capacity = next;
 }
 
+#ifdef __APPLE__
+static void native_stack_bounds(void **top, size_t *size) {
+    pthread_t self = pthread_self();
+    *top = pthread_get_stackaddr_np(self);
+    *size = pthread_get_stacksize_np(self);
+}
+#else
+static void native_stack_bounds(void **top, size_t *size) {
+    pthread_attr_t attr;
+    void *base = NULL;
+    *top = __builtin_frame_address(0);
+    *size = 0;
+    if (pthread_getattr_np(pthread_self(), &attr) == 0) {
+        if (pthread_attr_getstack(&attr, &base, size) == 0 && base) {
+            *top = (char *)base + *size;
+        }
+        pthread_attr_destroy(&attr);
+    }
+}
+#endif
+
+static void *native_stack_top(void) {
+    void *top = NULL;
+    size_t size = 0;
+    native_stack_bounds(&top, &size);
+    return top;
+}
+
 static const char *native_stack_limit(void) {
     if (!stack_limit) {
-        pthread_t self = pthread_self();
-        char *top = (char *)pthread_get_stackaddr_np(self);
-        size_t size = pthread_get_stacksize_np(self);
+        void *top = NULL;
+        size_t size = 0;
+        native_stack_bounds(&top, &size);
         // Leave a margin so the throw path itself still has stack.
-        stack_limit = top - (ptrdiff_t)size + 64 * 1024;
+        stack_limit = (char *)top - (ptrdiff_t)size + 64 * 1024;
     }
     return stack_limit;
 }
@@ -8459,7 +8498,7 @@ int spacebound_integer_equals(void *recv, void *other) {
     return spacebound_integer_intvalue(recv) == spacebound_integer_intvalue(other);
 }
 
-void *spacebound_long_valueof(int64_t value) {
+void *spacebound_long_valueof(long long value) {
     if (value >= -128 && value <= 127) {
         static void *cache[256];
         int idx = (int)value + 128;
@@ -8471,7 +8510,7 @@ void *spacebound_long_valueof(int64_t value) {
     return alloc_number_box(&spacebound_Long_class, value);
 }
 
-int64_t spacebound_long_longvalue(void *obj) {
+long long spacebound_long_longvalue(void *obj) {
     if (!obj) {
         spacebound_throw_builtin("java/lang/NullPointerException", NULL);
         return 0;
@@ -8550,11 +8589,11 @@ int spacebound_float_floatvalue(void *obj) {
     return ((int32_t *)((uint8_t *)obj + 8))[0];
 }
 
-void *spacebound_double_valueof(int64_t ieee_bits) {
+void *spacebound_double_valueof(long long ieee_bits) {
     return alloc_number_box(&spacebound_Double_class, ieee_bits);
 }
 
-int64_t spacebound_double_doublevalue(void *obj) {
+long long spacebound_double_doublevalue(void *obj) {
     if (!obj) {
         spacebound_throw_builtin("java/lang/NullPointerException", NULL);
         return 0;
@@ -9283,7 +9322,7 @@ int spacebound_wrapper_getstatic_int(const char *owner, const char *field) {
     return 0;
 }
 
-int64_t spacebound_wrapper_getstatic_long(const char *owner, const char *field) {
+long long spacebound_wrapper_getstatic_long(const char *owner, const char *field) {
     if (!owner || !field) {
         spacebound_throw_builtin("java/lang/NullPointerException", NULL);
         return 0;
@@ -9627,6 +9666,70 @@ void spacebound_register_instance_size(spacebound_class_t *cls, int64_t size) {
     instance_sizes = e;
 }
 
+// Serialization hooks declared by a class or one of its serializable
+// superclasses. Recorded by the compiler because a default image need not
+// keep the methods themselves.
+typedef struct serial_hooks_entry {
+    const char *name;
+    int flags;
+    struct serial_hooks_entry *next;
+} serial_hooks_entry_t;
+
+static serial_hooks_entry_t *serial_hooks_registry = NULL;
+
+void spacebound_register_serialization_hooks(spacebound_class_t *cls, int flags) {
+    const char *name = cls && cls->name ? cls->name : "";
+    for (serial_hooks_entry_t *e = serial_hooks_registry; e; e = e->next) {
+        if (strcmp(e->name, name) == 0) {
+            e->flags |= flags;
+            return;
+        }
+    }
+    serial_hooks_entry_t *e = malloc(sizeof(serial_hooks_entry_t));
+    if (!e) {
+        fprintf(stderr, "spacebound: out of memory\n");
+        exit(1);
+    }
+    *e = (serial_hooks_entry_t){name, flags, serial_hooks_registry};
+    serial_hooks_registry = e;
+}
+
+int spacebound_serialization_hooks(void *cls) {
+    int flags = 0;
+    for (spacebound_class_t *c = cls; c; c = c->super) {
+        if (!c->name) {
+            continue;
+        }
+        for (serial_hooks_entry_t *e = serial_hooks_registry; e; e = e->next) {
+            if (strcmp(e->name, c->name) == 0) {
+                flags |= e->flags;
+                break;
+            }
+        }
+    }
+    return flags;
+}
+
+int spacebound_serialization_own_hooks(void *cls) {
+    spacebound_class_t *c = cls;
+    if (!c || !c->name) {
+        return 0;
+    }
+    for (serial_hooks_entry_t *e = serial_hooks_registry; e; e = e->next) {
+        if (strcmp(e->name, c->name) == 0) {
+            return e->flags;
+        }
+    }
+    return 0;
+}
+
+void spacebound_serialization_check_array(void *recv, void *stream, void *type, int length) {
+    (void)recv;
+    (void)stream;
+    (void)type;
+    (void)length;
+}
+
 // SpringObjenesis.newInstance. Spring calls the constructor if this throws.
 void *spacebound_instance_without_constructor(void *objenesis, void *cls, int use_cache) {
     (void)objenesis;
@@ -9646,11 +9749,7 @@ void *spacebound_instance_without_constructor(void *objenesis, void *cls, int us
     return NULL;
 }
 
-// ObjectInputStream allocates a Serializable instance without running a
-// constructor when no no-argument constructor is kept in the image.
-void *spacebound_serialization_allocate(void *cls) {
-    return spacebound_instance_without_constructor(NULL, cls, 0);
-}
+// Defined with the reflection tables, where constructor entries live.
 
 // Class.getEnumConstants: a new array in the order of declaration, or NULL
 // for a class that is not an enum.
@@ -9784,7 +9883,7 @@ static void ignore_signal(int number) {
 void spacebound_gc_start(void) {
     struct sigaction pipes = {.sa_handler = ignore_signal, .sa_flags = SA_RESTART};
     sigaction(SIGPIPE, &pipes, NULL);
-    sb_gc_start(pthread_get_stackaddr_np(pthread_self()));
+    sb_gc_start(native_stack_top());
     gc_add_thread_locals(sb_gc_self);
 }
 
@@ -9921,7 +10020,7 @@ static void count_thread(int is_daemon, int change) {
 static void *thread_trampoline(void *arg) {
     spacebound_thread_obj_t *t = arg;
     sb_gc_thread_t *gc = t->gc_thread;
-    sb_gc_thread_begin(gc, pthread_get_stackaddr_np(pthread_self()));
+    sb_gc_thread_begin(gc, native_stack_top());
     // Only now: until it runs, a collection can read this thread's entry.
     gc_add_thread_locals(gc);
     spacebound_cur_thread_obj = t;
@@ -11742,23 +11841,39 @@ long long spacebound_nio_fdopendir(int fd) {
 
 int spacebound_nio_fgetxattr(int fd, long long name, long long value, int size) {
     int result;
+#ifdef __APPLE__
     NIO_CALL(result, (int)fgetxattr(fd, PATH(name), (void *)(intptr_t)value, (size_t)size, 0, 0));
+#else
+    NIO_CALL(result, (int)fgetxattr(fd, PATH(name), (void *)(intptr_t)value, (size_t)size));
+#endif
     return result;
 }
 
 void spacebound_nio_fsetxattr(int fd, long long name, long long value, int size) {
     long long result;
+#ifdef __APPLE__
     NIO_CALL(result, fsetxattr(fd, PATH(name), (const void *)(intptr_t)value, (size_t)size, 0, 0));
+#else
+    NIO_CALL(result, fsetxattr(fd, PATH(name), (const void *)(intptr_t)value, (size_t)size, 0));
+#endif
 }
 
 void spacebound_nio_fremovexattr(int fd, long long name) {
     long long result;
+#ifdef __APPLE__
     NIO_CALL(result, fremovexattr(fd, PATH(name), 0));
+#else
+    NIO_CALL(result, fremovexattr(fd, PATH(name)));
+#endif
 }
 
 int spacebound_nio_flistxattr(int fd, long long value, int size) {
     int result;
+#ifdef __APPLE__
     NIO_CALL(result, (int)flistxattr(fd, (char *)(intptr_t)value, (size_t)size, 0));
+#else
+    NIO_CALL(result, (int)flistxattr(fd, (char *)(intptr_t)value, (size_t)size));
+#endif
     return result;
 }
 
@@ -12723,10 +12838,10 @@ void spacebound_net_wake(long long thread) {
     }
 }
 
+// Kept for libraries built before InetAddress.resolver() was compiled from
+// the JDK, so that they still link and use the built-in resolver. New builds
+// run the JDK's own ServiceLoader path, including user providers.
 void *spacebound_net_resolver(void) {
-    if (find_resource("META-INF/services/java.net.spi.InetAddressResolverProvider", 0)) {
-        spacebound_trap_unimplemented_jdk("a provider of java/net/spi/InetAddressResolverProvider");
-    }
     return *net.resolver;
 }
 
@@ -16512,13 +16627,12 @@ static spacebound_class_t *proxy_class_for(spacebound_class_t **ifaces, int coun
     return &p->cls;
 }
 
-void *spacebound_proxy_new_instance(void *loader, void *interfaceArray, void *handler) {
-    if (!handler) {
-        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
-        return NULL;
-    }
+/// Validates an interface array for `Proxy.getProxyClass` and
+/// `Proxy.newProxyInstance`, then returns the one shared proxy class for it.
+/// Sets an exception and returns NULL on invalid input.
+static spacebound_class_t *proxy_class_from_array(void *loader, void *interfaceArray) {
     if (!interfaceArray) {
-        spacebound_throw_builtin("java/lang/IllegalArgumentException", "null interface array");
+        spacebound_throw_builtin("java/lang/NullPointerException", "interfaces");
         return NULL;
     }
     int n = array_length_of(interfaceArray);
@@ -16528,25 +16642,46 @@ void *spacebound_proxy_new_instance(void *loader, void *interfaceArray, void *ha
     }
     spacebound_class_t **ifaces = calloc((size_t)n, sizeof(spacebound_class_t *));
     if (!ifaces) {
-        fprintf(stderr, "spacebound: out of memory in proxy_new_instance\n");
+        fprintf(stderr, "spacebound: out of memory in proxy class validation\n");
         exit(1);
     }
     int valid = 0;
     for (int i = 0; i < n; i++) {
         void *tok = objarray_get(interfaceArray, i);
         if (!tok) {
-            continue;
+            free(ifaces);
+            spacebound_throw_builtin("java/lang/NullPointerException", "interfaces");
+            return NULL;
         }
         spacebound_class_t *meta = (spacebound_class_t *)tok;
         if (!meta || !meta->name) {
-            continue;
+            free(ifaces);
+            spacebound_throw_builtin("java/lang/IllegalArgumentException", "not an interface");
+            return NULL;
+        }
+        char name[512];
+        size_t used = 0;
+        for (const char *q = meta->name; *q && used + 1 < sizeof(name); q++) {
+            name[used++] = *q == '/' ? '.' : *q;
+        }
+        name[used] = '\0';
+        if (!spacebound_class_is_interface(meta)) {
+            free(ifaces);
+            char message[640];
+            snprintf(message, sizeof(message), "%s is not an interface", name);
+            spacebound_throw_builtin("java/lang/IllegalArgumentException", message);
+            return NULL;
+        }
+        for (int j = 0; j < valid; j++) {
+            if (ifaces[j] == meta) {
+                free(ifaces);
+                char message[640];
+                snprintf(message, sizeof(message), "repeated interface: %s", name);
+                spacebound_throw_builtin("java/lang/IllegalArgumentException", message);
+                return NULL;
+            }
         }
         ifaces[valid++] = meta;
-    }
-    if (valid == 0) {
-        free(ifaces);
-        spacebound_throw_builtin("java/lang/IllegalArgumentException", "no interface class tokens");
-        return NULL;
     }
     if (!loader) {
         for (int i = 0; i < valid; i++) {
@@ -16570,6 +16705,22 @@ void *spacebound_proxy_new_instance(void *loader, void *interfaceArray, void *ha
     }
     spacebound_class_t *cls = proxy_class_for(ifaces, valid);
     free(ifaces);
+    return cls;
+}
+
+void *spacebound_proxy_class(void *loader, void *interfaceArray) {
+    return proxy_class_from_array(loader, interfaceArray);
+}
+
+void *spacebound_proxy_new_instance(void *loader, void *interfaceArray, void *handler) {
+    if (!handler) {
+        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
+        return NULL;
+    }
+    spacebound_class_t *cls = proxy_class_from_array(loader, interfaceArray);
+    if (!cls || spacebound_pending) {
+        return NULL;
+    }
     spacebound_dynamic_proxy_t *p = spacebound_alloc(sizeof(spacebound_dynamic_proxy_t));
     p->cls = cls;
     p->handler = handler;
@@ -18064,6 +18215,191 @@ static void *new_wrapping_throwable(const spacebound_ctor_obj_t *ctor, void *arg
         spacebound_exception_set_cause(made, cause);
     }
     return made;
+}
+
+// ObjectInputStream creates an Externalizable instance through its public
+// no-argument constructor.
+void *spacebound_serialization_allocate_externalizable(void *cls) {
+    if (!cls) {
+        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
+        return NULL;
+    }
+    void *object = spacebound_instance_without_constructor(NULL, cls, 0);
+    if (!object || spacebound_pending) {
+        return NULL;
+    }
+    spacebound_class_t *meta = (spacebound_class_t *)cls;
+    reflect_reg_t *reg = bundle_of(meta);
+    spacebound_reflect_method_entry_t *ctor = NULL;
+    for (int i = 0; reg && i < reg->bundle.nctors; i++) {
+        spacebound_reflect_method_entry_t *e = &reg->bundle.ctors[i];
+        if (strcmp(e->descriptor, "()V") == 0) {
+            ctor = e;
+            break;
+        }
+    }
+    if (!ctor || !ctor->fn) {
+        char message[600];
+        snprintf(message, sizeof(message), "%s; no valid constructor",
+                 meta && meta->name ? meta->name : "?");
+        spacebound_throw_builtin("java/io/InvalidClassException", message);
+        return NULL;
+    }
+    void (*construct)(void *) = ctor->fn;
+    construct(object);
+    if (spacebound_pending) {
+        return NULL;
+    }
+    return object;
+}
+
+// ObjectInputStream allocates a Throwable through the runtime's exception
+// representation (or the subclass layout when it has fields).
+void *spacebound_serialization_allocate_throwable(void *cls) {
+    if (!cls) {
+        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
+        return NULL;
+    }
+    spacebound_class_t *meta = (spacebound_class_t *)cls;
+    const char *name = meta->name ? meta->name : "";
+    int64_t size = 16;
+    for (instance_size_t *e = instance_sizes; e; e = e->next) {
+        if (e->cls && e->cls->name && strcmp(e->cls->name, name) == 0) {
+            size = e->size;
+            break;
+        }
+    }
+    spacebound_class_t *registered = lookup(name);
+    if (!registered) {
+        registered = meta;
+    }
+    initialize_class(registered);
+    if (spacebound_pending) {
+        return NULL;
+    }
+    spacebound_obj_t *object = spacebound_alloc(size);
+    object->cls = registered;
+    return object;
+}
+
+void spacebound_serialization_restore_throwable(void *exc, void *message, void *cause, void *suppressed) {
+    if (!exc) {
+        return;
+    }
+    spacebound_exception_init_msg(exc, message);
+    spacebound_exception_set_cause(exc, cause);
+    if (suppressed) {
+        int count = array_length_of(suppressed);
+        void **items = (void **)ARRAY_DATA(suppressed);
+        for (int i = 0; i < count; i++) {
+            spacebound_add_suppressed(exc, items[i]);
+        }
+    }
+}
+
+// Calls a serialization hook declared by `type` on `obj`.
+// hook: 1 writeObject, 2 readObject, 3 readObjectNoData, 4 writeReplace,
+// 5 readResolve, 6 writeExternal, 7 readExternal.
+void *spacebound_serialization_invoke(void *type, void *obj, int hook, void *arg) {
+    spacebound_class_t *cls = (spacebound_class_t *)type;
+    if (!cls || !cls->name || !obj) {
+        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
+        return NULL;
+    }
+    const char *name = "";
+    const char *descriptor = "";
+    switch (hook) {
+    case 1: name = "writeObject"; descriptor = "(Ljava/io/ObjectOutputStream;)V"; break;
+    case 2: name = "readObject"; descriptor = "(Ljava/io/ObjectInputStream;)V"; break;
+    case 3: name = "readObjectNoData"; descriptor = "()V"; break;
+    case 4: name = "writeReplace"; descriptor = "()Ljava/lang/Object;"; break;
+    case 5: name = "readResolve"; descriptor = "()Ljava/lang/Object;"; break;
+    case 6: name = "writeExternal"; descriptor = "(Ljava/io/ObjectOutput;)V"; break;
+    case 7: name = "readExternal"; descriptor = "(Ljava/io/ObjectInput;)V"; break;
+    default:
+        spacebound_throw_builtin("java/lang/InternalError", "unknown serialization hook");
+        return NULL;
+    }
+    reflect_reg_t *reg = bundle_for_name(cls->name);
+    spacebound_reflect_method_entry_t *found = NULL;
+    for (int i = 0; reg && i < reg->bundle.nmethods; i++) {
+        spacebound_reflect_method_entry_t *e = &reg->bundle.methods[i];
+        if (strcmp(e->name, name) == 0 && strcmp(e->descriptor, descriptor) == 0) {
+            found = e;
+            break;
+        }
+    }
+    if (!found || !found->fn) {
+        char message[600];
+        snprintf(message, sizeof(message), "%s.%s%s is not kept in the image",
+                 cls->name, name, descriptor);
+        spacebound_throw_builtin("java/lang/InternalError", message);
+        return NULL;
+    }
+    switch (hook) {
+    case 1:
+    case 2:
+    case 6:
+    case 7: {
+        void (*fn)(void *, void *) = found->fn;
+        fn(obj, arg);
+        return NULL;
+    }
+    case 3: {
+        void (*fn)(void *) = found->fn;
+        fn(obj);
+        return NULL;
+    }
+    case 4:
+    case 5: {
+        void *(*fn)(void *) = found->fn;
+        return fn(obj);
+    }
+    default:
+        return NULL;
+    }
+}
+
+// ObjectInputStream creates a Serializable instance without running its own
+// constructors. Only the no-argument constructor of its first
+// non-serializable superclass runs, as on the JVM.
+void *spacebound_serialization_allocate(void *cls) {
+    if (!cls) {
+        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
+        return NULL;
+    }
+    spacebound_class_t *first = (spacebound_class_t *)cls;
+    while (first && first->name && spacebound_is_subclass(first->name, "java/io/Serializable")) {
+        first = first->super;
+    }
+    void *object = spacebound_instance_without_constructor(NULL, cls, 0);
+    if (!object || spacebound_pending) {
+        return NULL;
+    }
+    if (!first || !first->name || strcmp(first->name, "java/lang/Object") == 0) {
+        return object;
+    }
+    reflect_reg_t *reg = bundle_of(first);
+    spacebound_reflect_method_entry_t *ctor = NULL;
+    for (int i = 0; reg && i < reg->bundle.nctors; i++) {
+        spacebound_reflect_method_entry_t *e = &reg->bundle.ctors[i];
+        if (strcmp(e->descriptor, "()V") == 0) {
+            ctor = e;
+            break;
+        }
+    }
+    if (!ctor || !ctor->fn) {
+        char message[600];
+        snprintf(message, sizeof(message), "%s; no valid constructor", first->name);
+        spacebound_throw_builtin("java/io/InvalidClassException", message);
+        return NULL;
+    }
+    void (*construct)(void *) = ctor->fn;
+    construct(object);
+    if (spacebound_pending) {
+        return NULL;
+    }
+    return object;
 }
 
 void *spacebound_reflect_ctor_newInstance(void *ctor, void *args) {

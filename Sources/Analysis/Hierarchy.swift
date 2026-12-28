@@ -7,11 +7,25 @@ public struct MethodRef: Hashable, Sendable {
     public let className: String
     public let name: String
     public let descriptor: String
+    private let cachedHash: Int
 
     public init(className: String, name: String, descriptor: String) {
         self.className = className
         self.name = name
         self.descriptor = descriptor
+        var hasher = Hasher()
+        hasher.combine(className)
+        hasher.combine(name)
+        hasher.combine(descriptor)
+        cachedHash = hasher.finalize()
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(cachedHash)
+    }
+
+    public static func == (lhs: MethodRef, rhs: MethodRef) -> Bool {
+        lhs.className == rhs.className && lhs.name == rhs.name && lhs.descriptor == rhs.descriptor
     }
 }
 
@@ -29,7 +43,7 @@ public enum ResolvedField: Sendable {
     case external(owner: String, name: String, type: JvmType, isStatic: Bool)
 }
 
-public enum InvokeKind: Sendable {
+public enum InvokeKind: Hashable, Sendable {
     case `static`
     case special
     case virtual

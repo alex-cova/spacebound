@@ -76,7 +76,7 @@ set +e
 java --patch-module java.base="$OUT/latin1" java.lang.Latin1New >"$NATIVE_OUT/latin1.jvm.out" 2>"$NATIVE_OUT/latin1.jvm.err"
 jvm_exit=$?
 set -e
-"$SPACEBOUND" build -o "$NATIVE_OUT/latin1" --main-class java.lang.Latin1New "$OUT/latin1" >"$NATIVE_OUT/latin1.build.log" 2>&1 || {
+"$SPACEBOUND" build -o "$NATIVE_OUT/latin1" --main-class java.lang.Latin1New --no-default-jdk "$OUT/latin1" >"$NATIVE_OUT/latin1.build.log" 2>&1 || {
   echo "FAIL latin1: spacebound build failed"; cat "$NATIVE_OUT/latin1.build.log"; fail=1
 }
 if [ "$fail" = 0 ]; then
@@ -105,7 +105,7 @@ javac -source 17 -target 17 --patch-module java.base="$FIX/latin1" -d "$OUT/lati
 javac -source 17 -target 17 --add-exports java.base/jdk.internal.access=ALL-UNNAMED -d "$OUT/access" "$FIX"/access/AccessHook.java
 spacebound_only() {
   local name=$1 main=$2 cp=$3 expected=$4
-  "$SPACEBOUND" build -o "$NATIVE_OUT/$name" --main-class "$main" "$cp" >"$NATIVE_OUT/$name.build.log" 2>&1 || {
+  "$SPACEBOUND" build -o "$NATIVE_OUT/$name" --main-class "$main" --no-default-jdk "$cp" >"$NATIVE_OUT/$name.build.log" 2>&1 || {
     echo "FAIL $name: spacebound build failed"; cat "$NATIVE_OUT/$name.build.log"; fail=1; return
   }
   set +e

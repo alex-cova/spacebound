@@ -204,6 +204,8 @@ private let admittedWithNested: Set<String> = [
     "java/lang/invoke/MethodHandle", "java/lang/invoke/MethodHandles", "java/lang/invoke/MethodType",
     "java/lang/invoke/MethodHandleStatics", "java/lang/invoke/MethodTypeForm",
     "java/lang/invoke/WrongMethodTypeException",
+    // `readResolve` makes a nested PrivilegedExceptionAction.
+    "java/lang/invoke/SerializedLambda",
 ]
 
 /// Classes of `java.base` that the runtime has in C, with the classes nested
@@ -286,7 +288,7 @@ func withheldReason(for name: String) -> String? {
 /// compiles to the `NoClassDefFoundError` the JVM would throw if the module
 /// were absent; PetClinic's optional JAXB/H2 code paths need none of them.
 let optionalPlatformPrefixes = [
-    "java/awt/", "sun/awt/", "javax/imageio/", "javax/swing/", "javax/tools/",
+    "java/awt/", "sun/awt/", "javax/imageio/", "javax/swing/", "sun/swing/", "javax/tools/",
     "javax/lang/model/", "javax/script/", "jdk/net/", "javax/security/sasl/",
     "jdk/internal/module/",
 ]
@@ -548,7 +550,10 @@ func canonicalRoot(_ ref: MethodRef) -> String {
 
 /// Load admitted classes from `java.base` and merge them into the universe
 /// as ordinary compilable classes. Returns nil when nothing was admitted.
-func admitJDKClasses(javaHome: String?, names: [String], into universe: inout Universe) throws -> JDKAdmission? {
+func admitJDKClasses(
+    javaHome: String?, names: [String], into universe: inout Universe,
+    requireDefaultJDK: Bool = false
+) throws -> JDKAdmission? {
     if names.isEmpty {
         return nil
     }
@@ -557,6 +562,9 @@ func admitJDKClasses(javaHome: String?, names: [String], into universe: inout Un
     }
     let home = URL(fileURLWithPath: javaHome).resolvingSymlinksInPath().path
     let release = try readJDKRelease(javaHome: home)
+    if requireDefaultJDK {
+        try requireDefaultBuildJDK(release)
+    }
     let binaries = names.map(binaryClassName).filter { !$0.isEmpty }
     if binaries.isEmpty {
         throw BuildError.io("spacebound: --admit did not name a class")
@@ -677,7 +685,8 @@ func readJDKRelease(javaHome: String) throws -> JDKRelease {
     do {
         text = try String(contentsOfFile: path, encoding: .utf8)
     } catch {
-        throw BuildError.io("spacebound: --jdk has no release file at \(path)")
+        throw BuildError.io(
+            "spacebound: cannot read the JDK release file at \(path); default builds need JDK 21; pass --jdk <JDK 21>")
     }
     var fields: [String: String] = [:]
     for raw in text.split(whereSeparator: \.isNewline) {
@@ -698,6 +707,37 @@ func readJDKRelease(javaHome: String) throws -> JDKRelease {
         javaRuntimeVersion: field("JAVA_RUNTIME_VERSION"), javaVersion: field("JAVA_VERSION"), javaVersionDate: field("JAVA_VERSION_DATE"),
         osArch: field("OS_ARCH"), osName: field("OS_NAME"), source: field("SOURCE"),
         javaHome: javaHome, jmodPath: "")
+}
+
+/// The major version in a JDK `release` file's `JAVA_VERSION`.
+func javaMajorVersion(_ version: String) -> Int? {
+    let text = version.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !text.isEmpty else { return nil }
+    let parts = text.split(separator: ".", omittingEmptySubsequences: false)
+    if parts.first == "1", parts.count > 1, let major = Int(parts[1]), major > 0 {
+        return major
+    }
+    guard let first = parts.first, let major = Int(first), major > 0 else { return nil }
+    return major
+}
+
+/// Default builds compile `java.base` from a JDK 21 whose class files and
+/// runtime behavior the compiler is tested against.
+func requireDefaultBuildJDK(_ release: JDKRelease) throws {
+    let shown = release.javaVersion.isEmpty ? release.javaRuntimeVersion : release.javaVersion
+    guard !release.javaVersion.isEmpty, let major = javaMajorVersion(release.javaVersion) else {
+        let found = shown.isEmpty ? "no JAVA_VERSION" : "JAVA_VERSION=\(shown)"
+        throw BuildError.io(
+            "spacebound: cannot read the JDK version at \(release.javaHome) (\(found) in its release file); "
+                + "default builds require JDK 21; pass --jdk <JDK 21>")
+    }
+    guard major == 21 else {
+        let full = release.javaRuntimeVersion.isEmpty
+            ? release.javaVersion : "\(release.javaVersion), runtime \(release.javaRuntimeVersion)"
+        throw BuildError.io(
+            "spacebound: default builds require JDK 21, but \(release.javaHome) is JDK \(major) (\(full)); "
+                + "pass --jdk <JDK 21> or --no-default-jdk")
+    }
 }
 
 /// True when a reached method can dispatch `toString` on an arbitrary
@@ -804,8 +844,8 @@ func computeProgramReachability(
     sameArchive: ((String, String) -> Bool)? = nil,
     expressions: ExpressionNames = ExpressionNames(),
     hints: [ReachabilityHint] = [],
-    findServiceProviders: () -> [String: [String]] = { [:] },
-    findClasses: (_ prefix: String) -> [String] = { _ in [] }
+    findServiceProviders: @escaping () -> [String: [String]] = { [:] },
+    findClasses: @escaping (_ prefix: String) -> [String] = { _ in [] }
 ) -> ReachabilityResult {
     // The formatter loads on demand. Its body tells which calls can go, before
     // the first pass loads what they need.
@@ -813,26 +853,48 @@ func computeProgramReachability(
     let formatter = classes[specifier] ?? (try? loadClass?(specifier)) ?? nil
     let maximum = maximumFormatSuppression(classes: formatter.map { [specifier: $0] } ?? classes)
     let formatsInExpressions = !expressions.methods.isDisjoint(with: ["format", "formatted", "printf"])
-    if maximum.isEmpty || formatsInExpressions || needsAllFormats {
-        return computeReachability(
-            entries: entries, classes: &classes, includeObjectToString: includeObjectToString,
-            skipBody: skipBody, loadClass: loadClass, externalOwnerSites: externalOwnerSites,
-            keepsNamedConstructors: keepsNamedConstructors, namedTextClasses: namedTextClasses,
-            sameArchive: sameArchive, expressions: expressions, hints: hints,
-            stopsAt: endsProgram(caller:owner:member:), hasRuntimeBody: hasRuntimeBody,
-            findServiceProviders: findServiceProviders, findClasses: findClasses)
-    }
-    var dead = maximum
-    var includeToString = includeObjectToString
-    for _ in 0 ..< 8 {
-        let reachability = computeReachability(
-            entries: entries, classes: &classes, includeObjectToString: includeToString,
+
+    func makeSession(
+        classes: [String: ClassFile], dead: Set<DeadInvoke>, includeToString: Bool
+    ) -> ReachabilitySession {
+        ReachabilitySession(
+            entries: entries, classes: classes, includeObjectToString: includeToString,
             skipBody: skipBody, deadInvokes: dead, loadClass: loadClass,
             externalOwnerSites: externalOwnerSites,
             keepsNamedConstructors: keepsNamedConstructors, namedTextClasses: namedTextClasses,
             sameArchive: sameArchive, expressions: expressions, hints: hints,
             stopsAt: endsProgram(caller:owner:member:), hasRuntimeBody: hasRuntimeBody,
             findServiceProviders: findServiceProviders, findClasses: findClasses)
+    }
+
+    if maximum.isEmpty || formatsInExpressions || needsAllFormats {
+        let session = ReachabilitySession(
+            entries: entries, classes: classes, includeObjectToString: includeObjectToString,
+            skipBody: skipBody, deadInvokes: [], loadClass: loadClass,
+            externalOwnerSites: externalOwnerSites,
+            keepsNamedConstructors: keepsNamedConstructors, namedTextClasses: namedTextClasses,
+            sameArchive: sameArchive, expressions: expressions, hints: hints,
+            stopsAt: endsProgram(caller:owner:member:), hasRuntimeBody: hasRuntimeBody,
+            findServiceProviders: findServiceProviders, findClasses: findClasses)
+        let result = session.run(deadInvokes: [], includeObjectToString: includeObjectToString)!
+        classes = session.loadedClasses
+        return result
+    }
+    var dead = maximum
+    var includeToString = includeObjectToString
+    var session = makeSession(classes: classes, dead: dead, includeToString: includeToString)
+    for _ in 0 ..< 8 {
+        // A suppression set that only shrinks adds edges, and turning on
+        // `Object.toString` adds a site: continue the same session. Anything
+        // removed starts over, because a reachable method would have to go.
+        let reachability: ReachabilityResult
+        if let continued = session.run(deadInvokes: dead, includeObjectToString: includeToString) {
+            reachability = continued
+        } else {
+            session = makeSession(classes: classes, dead: dead, includeToString: includeToString)
+            reachability = session.run(deadInvokes: dead, includeObjectToString: includeToString)!
+        }
+        classes = session.loadedClasses
         if !includeToString && closureNeedsObjectToString(reachability.methods, classes: classes) {
             includeToString = true
             continue
@@ -849,11 +911,8 @@ func computeProgramReachability(
             dead = next
         }
     }
-    return computeReachability(
-        entries: entries, classes: &classes, includeObjectToString: true,
-        skipBody: skipBody, loadClass: loadClass, externalOwnerSites: externalOwnerSites,
-            keepsNamedConstructors: keepsNamedConstructors, namedTextClasses: namedTextClasses,
-            sameArchive: sameArchive, expressions: expressions, hints: hints,
-            stopsAt: endsProgram(caller:owner:member:), hasRuntimeBody: hasRuntimeBody,
-            findServiceProviders: findServiceProviders, findClasses: findClasses)
+    let finalSession = makeSession(classes: classes, dead: [], includeToString: true)
+    let result = finalSession.run(deadInvokes: [], includeObjectToString: true)!
+    classes = finalSession.loadedClasses
+    return result
 }

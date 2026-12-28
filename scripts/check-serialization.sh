@@ -42,5 +42,23 @@ check() { # name main-class [build flags...]
 }
 
 check ObjectStreams ObjectStreams
+check SerializationHooks SerializationHooks
+
+check_expected() { # name main expected-output
+  local name=$1 main=$2 expected=$3 bad=0
+  local base="$NATIVE_OUT/$name"
+  if ! "$SPACEBOUND" build -o "$base" --main-class "$main" --jdk "$JAVA_HOME" "$OUT" \
+    >"$base.build.log" 2>&1; then
+    echo "FAIL $name: spacebound build failed"; tail -20 "$base.build.log"; fail=1; return
+  fi
+  if ! "$base" >"$base.got.out" 2>"$base.got.err"; then
+    echo "FAIL $name: nonzero exit"; cat "$base.got.err"; fail=1; return
+  fi
+  if ! diff -u "$expected" "$base.got.out"; then echo "FAIL $name: output differs"; bad=1; fi
+  if [ -s "$base.got.err" ]; then echo "FAIL $name: unexpected stderr"; cat "$base.got.err"; bad=1; fi
+  if [ "$bad" = 0 ]; then echo "ok $name"; else fail=1; fi
+}
+
+check_expected SerializationLimits SerializationLimits "$FIX/expected/SerializationLimits.out"
 
 if [ "$fail" = 0 ]; then echo "SERIALIZATION PASSED"; else echo "SERIALIZATION FAILED"; exit 1; fi

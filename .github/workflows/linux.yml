@@ -1,0 +1,52 @@
+name: Linux
+
+# Linux arm64/x86_64 smoke gate. The supported release platform is macOS
+# arm64; this job keeps the Linux build and the portable gates working.
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: linux-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    container: swift:6.0-noble
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install JDK 21 and tools
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            openjdk-21-jdk-headless python3 zip
+      - name: Show toolchain
+        run: |
+          uname -a
+          swift --version
+          clang --version | head -1
+          java -version
+          ls "$(java -XshowSettings:properties -version 2>&1 | sed -n 's/^ *java.home = //p')/jmods/java.base.jmod"
+      - name: Build and run unit tests
+        env:
+          LANG: C.UTF-8
+        run: |
+          swift build -c release
+          swift test
+      - name: Run portable gates
+        env:
+          LANG: C.UTF-8
+          SPACEBOUND: .build/release/spacebound
+        run: |
+          "$SPACEBOUND" version
+          scripts/check-phase4.sh
+          scripts/check-phase8.sh
+          scripts/check-serialization.sh
+          scripts/check-fwprobe.sh

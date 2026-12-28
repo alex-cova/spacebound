@@ -166,6 +166,7 @@ func ignoresReceiver(owner: String) -> Bool {
         javaLangAccess, javaLangRefAccess, scopedMemoryAccess, "jdk/internal/misc/Unsafe",
         fileDescriptorAccess, "sun/util/logging/PlatformLogger",
         javaNioAccess, perfCounter, threadContainer,
+        "jdk/internal/access/JavaObjectInputStreamAccess",
     ].contains(owner)
 }
 

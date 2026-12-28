@@ -1,0 +1,23 @@
+Segment __PAGEZERO: 4294967296 (zero fill) 
+Segment __TEXT: 750895104
+	Section __text: 447445124
+	Section __stubs: 2592
+	Section __init_offsets: 138892
+	Section __const: 215296337
+	Section __cstring: 66384267
+	Section __unwind_info: 3939944
+	Section __eh_frame: 17685452
+	total 750892608
+Segment __DATA_CONST: 53100544
+	Section __const: 53090144
+	Section __got: 1768
+	total 53091912
+Segment __DATA: 3653632
+	Section __data: 2156320
+	Section __thread_vars: 600
+	Section __thread_bss: 13088 (zerofill)
+	Section __common: 629804 (zerofill)
+	Section __bss: 843632 (zerofill)
+	total 3643444
+Segment __LINKEDIT: 7159808
+total 5109776384

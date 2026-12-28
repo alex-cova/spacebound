@@ -297,6 +297,10 @@ public struct CodegenContext: Sendable {
     public let jdkData: [String: [UInt8]]
     /// Whether the program records which methods ran; see `emitCoverage`.
     public let recordsCoverage: Bool
+    /// Whether the inputs supply a `java.net.spi.InetAddressResolverProvider`.
+    /// Then `InetAddress.resolver()` runs the JDK's ServiceLoader path instead
+    /// of the built-in resolver hook.
+    public let hasHostResolverProvider: Bool
 
     public init(
         hierarchy: ClassHierarchy, clinits: Set<String>, targetTriple: String,
@@ -315,9 +319,11 @@ public struct CodegenContext: Sendable {
         makesProxies: Bool = false,
         missingClasses: MissingClasses = .none,
         jdkData: [String: [UInt8]] = [:],
-        recordsCoverage: Bool = false
+        recordsCoverage: Bool = false,
+        hasHostResolverProvider: Bool = false
     ) {
         self.recordsCoverage = recordsCoverage
+        self.hasHostResolverProvider = hasHostResolverProvider
         self.jdkData = jdkData
         self.missingClasses = missingClasses
         self.hierarchy = hierarchy
@@ -795,7 +801,7 @@ struct ModuleGen {
         for lam in lambdas {
             emit(lam.functionIR)
         }
-        return (lines.joined(separator: "\n") + "\n", diagnostics)
+        return (trimUnusedIRDeclarations(lines), diagnostics)
     }
 
     private var isJDKClass: Bool {
@@ -860,7 +866,7 @@ struct ModuleGen {
         for body in metaInvokeBodies {
             emit(body)
         }
-        return lines.joined(separator: "\n") + "\n"
+        return trimUnusedIRDeclarations(lines)
     }
 
     mutating func emit(_ s: String) {
@@ -1276,6 +1282,7 @@ struct ModuleGen {
         emit("declare ptr @spacebound_class_as_subclass(ptr, ptr)")
         emit("declare ptr @spacebound_class_get_name(ptr)")
         emit("declare void @spacebound_reflect_register(ptr, ptr, i32, ptr, i32, ptr, i32, ptr, ptr, i32, ptr, ptr, i32)")
+        emit("declare void @spacebound_register_serialization_hooks(ptr, i32)")
         emit("declare ptr @spacebound_class_get_annotation(ptr, ptr)")
         emit("declare ptr @spacebound_class_get_annotations(ptr)")
         emit("declare ptr @spacebound_class_get_declared_annotation(ptr, ptr)")
@@ -2053,6 +2060,10 @@ struct ModuleGen {
             emit("  call void @spacebound_gc_register_statics(ptr @.gcroots, i32 \(staticRoots.count))")
         }
         emit("  call void @spacebound_register_class(ptr @\(meta))")
+        let serializationFlags = serializationHookFlags(of: classFile, in: context.hierarchy)
+        if serializationFlags != 0 {
+            emit("  call void @spacebound_register_serialization_hooks(ptr @\(meta), i32 \(serializationFlags))")
+        }
         let mPtr = reflect.methodsArray.map { "ptr @\($0)" } ?? "ptr null"
         let cPtr = reflect.ctorsArray.map { "ptr @\($0)" } ?? "ptr null"
         let fPtr = reflect.fieldsArray.map { "ptr @\($0)" } ?? "ptr null"
@@ -2245,6 +2256,257 @@ struct ModuleGen {
         emit("  ret void")
         emit("}")
     }
+}
+
+/// Remove declarations and private globals that nothing in the module
+/// refers to. `emitRuntimeDeclares` lists every runtime entry point in every
+/// module, but a module calls only a handful of them. A much smaller module
+/// is cheaper to write, hash, read and parse in Clang, and the object is the
+/// same because LLVM ignores unreferenced declarations. Unreferenced private
+/// constants are dropped too; LLVM would have emitted some of them into the
+/// object even though no code could read them.
+private func trimUnusedIRDeclarations(_ lines: [String]) -> String {
+    let raw = lines.joined(separator: "\n")
+    var bytes = Array(raw.utf8)
+    bytes.append(10)
+    let count = bytes.count
+
+    var candidateOffsets: [Int] = []
+    var candidateLineEnds: [Int] = []
+    var symbolStarts: [Int] = []
+    var symbolEnds: [Int] = []
+    var symbolBytes: [UInt8] = []
+    let extPattern = Array(" = external ".utf8)
+    let privPattern = Array(" = private ".utf8)
+    let internalPattern = Array(" = internal ".utf8)
+    let declarePattern = Array("declare ".utf8)
+
+    @inline(__always) func matches(_ pattern: [UInt8], at offset: Int) -> Bool {
+        guard offset + pattern.count <= count else { return false }
+        var i = 0
+        while i < pattern.count {
+            if bytes[offset + i] != pattern[i] { return false }
+            i += 1
+        }
+        return true
+    }
+    @inline(__always) func contains(_ pattern: [UInt8], from: Int, to: Int) -> Bool {
+        var i = from
+        let limit = to - pattern.count
+        while i <= limit {
+            if matches(pattern, at: i) { return true }
+            i += 1
+        }
+        return false
+    }
+    @inline(__always) func symbolEndInBytes(from at: Int) -> Int {
+        var i = at + 1
+        if i < count && bytes[i] == 34 {
+            i += 1
+            while i < count && bytes[i] != 34 { i += 1 }
+            return min(i + 1, count)
+        }
+        while i < count {
+            let b = bytes[i]
+            if (b >= 48 && b <= 57) || (b >= 65 && b <= 90) || (b >= 97 && b <= 122)
+                || b == 36 || b == 46 || b == 95 || b == 45
+            {
+                i += 1
+            } else {
+                break
+            }
+        }
+        return i
+    }
+
+    var lineStart = 0
+    while lineStart < count {
+        var lineEnd = lineStart
+        while lineEnd < count && bytes[lineEnd] != 10 { lineEnd += 1 }
+        let isDeclaration = lineEnd - lineStart >= 8 && matches(declarePattern, at: lineStart)
+        let isGlobalCandidate = !isDeclaration && lineStart < lineEnd && bytes[lineStart] == 64
+            && (contains(extPattern, from: lineStart, to: lineEnd)
+                || contains(privPattern, from: lineStart, to: lineEnd)
+                || contains(internalPattern, from: lineStart, to: lineEnd))
+        if isDeclaration || isGlobalCandidate {
+            var symbolStart = lineStart
+            if isDeclaration {
+                symbolStart += 8
+                while symbolStart < lineEnd && bytes[symbolStart] != 64 { symbolStart += 1 }
+            }
+            if symbolStart < lineEnd && bytes[symbolStart] == 64 {
+                let symbolEnd = symbolEndInBytes(from: symbolStart)
+                if symbolEnd > symbolStart + 1 {
+                    candidateOffsets.append(lineStart)
+                    candidateLineEnds.append(min(lineEnd + 1, count))
+                    symbolStarts.append(symbolBytes.count)
+                    symbolBytes.append(contentsOf: bytes[symbolStart..<symbolEnd])
+                    symbolEnds.append(symbolBytes.count)
+                }
+            }
+        }
+        lineStart = lineEnd + 1
+    }
+    guard !candidateOffsets.isEmpty else { return raw + "\n" }
+
+    let candidateCount = candidateOffsets.count
+    var tableSize = 64
+    while tableSize < candidateCount * 2 { tableSize <<= 1 }
+    let mask = tableSize - 1
+    var tableHashes = [UInt64](repeating: 0, count: tableSize)
+    var tableIndices = [Int](repeating: -1, count: tableSize)
+    @inline(__always) func symbolHash(_ start: Int, _ end: Int) -> UInt64 {
+        var hash: UInt64 = 14_695_981_039_346_656_037
+        var i = start
+        while i < end {
+            hash ^= UInt64(symbolBytes[i])
+            hash = hash &* 1_099_511_628_211
+            i += 1
+        }
+        return hash
+    }
+    for candidate in 0 ..< candidateCount {
+        let start = symbolStarts[candidate]
+        let end = symbolEnds[candidate]
+        let length = end - start
+        let hash = symbolHash(start, end)
+        var slot = Int(truncatingIfNeeded: hash) & mask
+        while tableIndices[slot] != -1 {
+            let other = tableIndices[slot]
+            if tableHashes[slot] == hash && symbolEnds[other] - symbolStarts[other] == length {
+                var equal = true
+                var j = 0
+                while j < length {
+                    if symbolBytes[symbolStarts[other] + j] != symbolBytes[start + j] { equal = false; break }
+                    j += 1
+                }
+                if equal { break }
+            }
+            slot = (slot + 1) & mask
+        }
+        if tableIndices[slot] == -1 {
+            tableHashes[slot] = hash
+            tableIndices[slot] = candidate
+        }
+    }
+
+    // Each candidate's own definition offset, for telling it apart from a
+    // reference on the same line (a class metadata line uses its own name).
+    var definitionOffsets = [Int](repeating: 0, count: candidateCount)
+    for candidate in 0 ..< candidateCount {
+        let ls = candidateOffsets[candidate]
+        let le = candidateLineEnds[candidate] - 1
+        var p = ls
+        while p < le && bytes[p] != 64 { p += 1 }
+        definitionOffsets[candidate] = p
+    }
+    let definitionOrder = (0 ..< candidateCount).sorted { definitionOffsets[$0] < definitionOffsets[$1] }
+
+    var live = [Bool](repeating: false, count: candidateCount)
+    var definitionCursor = 0
+    var definitionCursorOffset = definitionOffsets[definitionOrder[0]]
+    bytes.withUnsafeBufferPointer { buffer in
+        var i = 0
+        var inString = false
+        var inComment = false
+        @inline(__always) func isDefinition(at start: Int) -> Bool {
+            if start == definitionCursorOffset {
+                definitionCursor += 1
+                if definitionCursor < candidateCount {
+                    definitionCursorOffset = definitionOffsets[definitionOrder[definitionCursor]]
+                } else {
+                    definitionCursorOffset = -1
+                }
+                return true
+            }
+            return false
+        }
+        while i < count {
+            let byte = buffer[i]
+            if inComment {
+                if byte == 10 { inComment = false }
+                i += 1
+                continue
+            }
+            if inString {
+                if byte == 92 { i += 2; continue }
+                if byte == 34 { inString = false }
+                i += 1
+                continue
+            }
+            if byte == 34 { inString = true; i += 1; continue }
+            if byte == 59 { inComment = true; i += 1; continue }
+            if byte != 64 { i += 1; continue }
+            let start = i
+            i += 1
+            if i < count && buffer[i] == 34 {
+                i += 1
+                while i < count && buffer[i] != 34 { i += 1 }
+                if i < count { i += 1 }
+                continue
+            }
+            while i < count {
+                let b = buffer[i]
+                if (b >= 48 && b <= 57) || (b >= 65 && b <= 90) || (b >= 97 && b <= 122)
+                    || b == 36 || b == 46 || b == 95 || b == 45
+                {
+                    i += 1
+                } else {
+                    break
+                }
+            }
+            if i <= start + 1 { continue }
+            var hash: UInt64 = 14_695_981_039_346_656_037
+            var j = start
+            while j < i {
+                hash ^= UInt64(buffer[j])
+                hash = hash &* 1_099_511_628_211
+                j += 1
+            }
+            var slot = Int(truncatingIfNeeded: hash) & mask
+            var matched: Int? = nil
+            while tableIndices[slot] != -1 {
+                let candidate = tableIndices[slot]
+                if tableHashes[slot] == hash {
+                    let s = symbolStarts[candidate]
+                    let e = symbolEnds[candidate]
+                    if e - s == i - start {
+                        var equal = true
+                        var k = 0
+                        while k < i - start {
+                            if symbolBytes[s + k] != buffer[start + k] { equal = false; break }
+                            k += 1
+                        }
+                        if equal { matched = candidate; break }
+                    }
+                }
+                slot = (slot + 1) & mask
+            }
+            guard let matched else { continue }
+            if isDefinition(at: start) { continue }
+            live[matched] = true
+        }
+    }
+
+    var output: [UInt8] = []
+    output.reserveCapacity(count)
+    var candidateIndex = 0
+    lineStart = 0
+    while lineStart < count {
+        var lineEnd = lineStart
+        while lineEnd < count && bytes[lineEnd] != 10 { lineEnd += 1 }
+        let afterLine = min(lineEnd + 1, count)
+        if candidateIndex < candidateCount && candidateOffsets[candidateIndex] == lineStart {
+            if live[candidateIndex] {
+                output.append(contentsOf: bytes[lineStart..<afterLine])
+            }
+            candidateIndex += 1
+        } else {
+            output.append(contentsOf: bytes[lineStart..<afterLine])
+        }
+        lineStart = afterLine
+    }
+    return String(decoding: output, as: UTF8.self)
 }
 
 func llvmReturn(_ type: JvmType?) -> String {
@@ -3269,7 +3531,7 @@ struct MethodEmitter {
             emit("  br i1 \(c), label %L\(target), label %\(falseLabel)")
         case .goto_, .gotoW:
             emit("  br label %L\(branchTarget(insn))")
-        case .jsr, .jsrW, .ret:
+        case .jsr, .jsrW:
             throw fail("subroutines (\(insn.opcode.mnemonic)) are not supported")
         case .tableswitch, .lookupswitch:
             let (v, _) = try pop()
@@ -12854,8 +13116,6 @@ func builtinClassMetaGlobal(_ name: String, in hierarchy: ClassHierarchy) -> Str
         return "@spacebound_CharSequence_class"
     case "java/lang/Comparable":
         return "@spacebound_Comparable_class"
-    case "java/lang/Void":
-        return "@spacebound_Void_class"
     case "java/util/List":
         return "@spacebound_List_class"
     case "java/util/Set":
@@ -12945,7 +13205,7 @@ extension ModuleGen {
             let mangled = mangleMethod(
                 className: classFile.thisClass, name: method.name, descriptor: method.descriptor)
             let sig = reflectSigId(method: method)
-            let fnLinked = emittedBodies.contains(mangled) && sig != .unsupported
+            let fnLinked = emittedBodies.contains(mangled)
             rows.append(
                 ReflectRow(
                     method: method, isCtor: method.name == "<init>", mangled: mangled, sig: sig,
@@ -13032,8 +13292,13 @@ extension ModuleGen {
 
     /// Whether this module needs generated invocation helpers: a
     /// reflected class with callable methods or ctors.
+    var isRecordClassFile: Bool {
+        classFile.superClass == "java/lang/Record"
+    }
+
     var reflectInvokeNeeded: Bool {
         guard context.isReflected(classFile.thisClass) || context.expressionClasses.contains(classFile.thisClass)
+            || isRecordClassFile
         else { return false }
         return classFile.methods.contains(where: { $0.name != "<clinit>" })
     }
@@ -13049,7 +13314,8 @@ extension ModuleGen {
         let stem = mangleComponent(classFile.thisClass)
         let rows = classFile.reflectedMethods
         let invoke = rows.contains(where: { $0.name != "<init>" }) ? "sb_\(stem)___invoke" : nil
-        let construct = context.isReflected(classFile.thisClass) && rows.contains(where: { $0.name == "<init>" })
+        let construct = (context.isReflected(classFile.thisClass) || isRecordClassFile)
+            && rows.contains(where: { $0.name == "<init>" })
             ? "sb_\(stem)___construct" : nil
         return (invoke, construct)
     }
