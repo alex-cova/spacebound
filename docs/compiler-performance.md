@@ -28,6 +28,9 @@ recursive superclass/interface digest). The index keeps earlier records for a
 module too, so switching back to an earlier source state still reuses its
 object. A new property of `CodegenContext` has to go into the shared context
 key. Builds with `--lib` or generated Spring classes do not use the index.
+The superclass of every class is in that key, because a call is direct when no
+class below the receiver's overrides the method: a class that starts to extend
+another one regenerates all modules, as an added class does.
 `--verify-module-index` (or `SPACEBOUND_VERIFY_MODULE_INDEX=1`) regenerates
 every module and fails if any reused object would differ.
 

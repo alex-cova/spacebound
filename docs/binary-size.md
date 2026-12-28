@@ -226,6 +226,43 @@ gate passed all nine groups. Details, raw section sizes, GC/startup profiling
 and the upstream branch review are in
 [`docs/audit/beta/evidence/29-post-merge-audit-2026-12-27/`](audit/beta/evidence/29-post-merge-audit-2026-12-27/NOTES.md).
 
+## Direct calls and shared exits (2026-12-28)
+
+Code that nearly every method had, at the place of each call or check, now
+stands once:
+
+- **Direct calls.** The compiler knows the whole program. `invokevirtual` of a
+  method that no compiled class below the type of its receiver overrides calls
+  it without the table. Classes of which the runtime makes objects keep the
+  table lookup, because those objects have none.
+- **One function per interface method.** A call through an interface has to ask
+  first whether the object is a dynamic proxy or one of the runtime. That test,
+  about 40 instructions, was at every call. Now the module of the interface has
+  one function for each method that does it and jumps on (`sb_vc_…`).
+- **Shared exits.** A method leaves with an exception through one block, and
+  places with the same handlers share one search for the handler.
+- **Null checks only where a null can be.** `this`, new objects, literals and
+  values that the same block already checked need none.
+
+Linux x86-64, `7eee8e5` before and after. PetClinic's pages were the same.
+
+| Program | Before | After | Change |
+|---|---:|---:|---:|
+| PetClinic `-O0` | 953,520,392 B | 774,078,728 B | **-18.8%** |
+| PetClinic `-O0`, `.text` | 535,339,522 B | 369,197,970 B | -31.0% |
+| PetClinic `-O0`, LLVM IR | 5,037 MB | 3,608 MB | -28.4% |
+| Spring Boot program of `fixtures/boot`, `-O0` | 330,742,840 B | 259,611,704 B | **-21.5%** |
+| The same at `-O2` | 207,772,192 B | 194,742,816 B | **-6.3%** |
+| A clean build of it, `-O0` | 195 s | 180 s | |
+
+A program of the benchmark that calls through an interface takes 253 ms instead
+of 302 at `-O0` and 107 instead of 145 at `-O2`. Calls as such cost as much as
+before, because each still writes its record for stack traces.
+
+Functions of the generated code now have sections of their own, so the linker of
+Linux leaves out those that nothing refers to, as the one of macOS does. That is
+1 MB of the Spring Boot program.
+
 ## Remaining opportunities
 
 - General cross-module methods, class metadata, static fields and guards still
