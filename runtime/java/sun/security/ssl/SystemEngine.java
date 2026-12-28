@@ -29,7 +29,7 @@ import jdk.internal.ref.CleanerFactory;
  * One side of a connection, that of a client, without a network: the caller
  * moves the bytes. The TLS library of the system makes and reads the records.
  */
-final class SSLEngineImpl extends SSLEngine {
+final class SystemEngine extends SSLEngine {
     /** The type, the version and the length before each record. */
     private static final int HEADER = 5;
     /** What each record has at least besides the data. */
@@ -48,7 +48,7 @@ final class SSLEngineImpl extends SSLEngine {
 
     private enum Phase { NEW, HANDSHAKE, CONNECTED }
 
-    private final SSLContextImpl context;
+    private final SystemContext context;
     private final Library library = new Library();
     private Phase phase = Phase.NEW;
     /** Whether the library waits for the peer to go on with the handshake. */
@@ -70,11 +70,11 @@ final class SSLEngineImpl extends SSLEngine {
     private boolean createsSessions = true;
     private String sentName;
     private String applicationProtocol;
-    private SSLSessionImpl session = new SSLSessionImpl();
-    private SSLSessionImpl handshakeSession;
+    private SystemSession session = new SystemSession();
+    private SystemSession handshakeSession;
     private byte[] buffer = new byte[16384 + 512];
 
-    SSLEngineImpl(SSLContextImpl context, String host, int port) {
+    SystemEngine(SystemContext context, String host, int port) {
         super(host, port);
         this.context = context;
         this.protocols = context.protocols();
@@ -124,7 +124,7 @@ final class SSLEngineImpl extends SSLEngine {
         if (step != SystemTLS.DONE) return;
         List<byte[]> chain = new ArrayList<>();
         for (byte[] one; (one = SystemTLS.certificate(library.tls, chain.size())) != null;) chain.add(one);
-        SSLSessionImpl made = new SSLSessionImpl(
+        SystemSession made = new SystemSession(
             SystemTLS.suiteName(SystemTLS.suite(library.tls)),
             SystemTLS.version(library.tls) == 13 ? "TLSv1.3" : "TLSv1.2", getPeerHost(), getPeerPort(),
             SystemTLS.sessionId(library.tls), chain.toArray(new byte[0][]));
@@ -384,7 +384,7 @@ final class SSLEngineImpl extends SSLEngine {
 
     @Override
     public String[] getSupportedProtocols() {
-        return SSLContextImpl.SUPPORTED_PROTOCOLS.clone();
+        return SystemContext.SUPPORTED_PROTOCOLS.clone();
     }
 
     @Override
@@ -394,7 +394,7 @@ final class SSLEngineImpl extends SSLEngine {
 
     @Override
     public synchronized void setEnabledProtocols(String[] names) {
-        SSLSocketImpl.checkProtocols(names);
+        SystemSocket.checkProtocols(names);
         protocols = names.clone();
     }
 

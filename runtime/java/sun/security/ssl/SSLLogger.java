@@ -28,4 +28,9 @@ public final class SSLLogger {
     public static boolean logWarning(String option, String message) {
         return false;
     }
+
+    /** Descriptions of messages use it, which only the log asks for. */
+    static String toString(Object... parameters) {
+        return "";
+    }
 }

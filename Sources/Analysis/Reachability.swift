@@ -175,7 +175,8 @@ public final class ReachabilitySession {
     /// See `noteManagementBean`.
     var introspectsBeans = false
     var beanTypes = Set<String>()
-    var keepsKeyStores = false
+    /// What the program itself uses, for which the build keeps more. See `keyStoreUse`.
+    var uses = Set<String>()
     var readsAnnotations = false
     var annotated: [String] = []
     var signed: [String] = []
@@ -1146,6 +1147,11 @@ public final class ReachabilitySession {
         }
     }
 
+    private func noteUse(_ use: String) {
+        guard uses.insert(use).inserted else { return }
+        conditional += hintsByCondition.removeValue(forKey: use) ?? []
+    }
+
     private func recordSite(_ site: VirtualSite) {
         guard knownSites.insert(site).inserted else { return }
         sitesByRoot[site.receiverRoot, default: []].append(site)
@@ -1184,11 +1190,9 @@ public final class ReachabilitySession {
                 keepsEllipticCurves = true
                 keepProvider(ellipticCurveProvider)
             }
-            if owner.hasPrefix(keyStoreClass), !keepsKeyStores {
-                keepsKeyStores = true
-                conditional += hintsByCondition.removeValue(forKey: keyStoreUse) ?? []
-            }
+            if owner.hasPrefix(keyStoreClass) { noteUse(keyStoreUse) }
         }
+        if let caller, usesKeysWithTLS(caller: caller, owner: owner, name: name) { noteUse(secureServerUse) }
         if owner == "java/lang/Class", name == "getPackage", !usesPackages {
             usesPackages = true
             for name in classOrder { notePackage(of: name) }
@@ -1523,7 +1527,7 @@ public final class ReachabilitySession {
         if let skipBody, skipBody(ref, method) { return }
         for hint in providedServices(by: ref, in: classFile, code: code) {
             guard let condition = hint.condition else { continue }
-            if result.classes.contains(condition) || condition == keyStoreUse && keepsKeyStores {
+            if result.classes.contains(condition) || uses.contains(condition) {
                 conditional.append(hint)
             } else {
                 hintsByCondition[condition, default: []].append(hint)

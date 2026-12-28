@@ -33841,6 +33841,7 @@ void spacebound_box_init_float_double(void *box, long long double_bits) {
 #include "sb_process.h"
 #include "sb_exec.h"
 #include "sb_system.h"
+#include "sb_fast.h"
 
 // Runtime.totalMemory and freeMemory. The collector next runs when as much as
 // the threshold is in use on top of what it left.

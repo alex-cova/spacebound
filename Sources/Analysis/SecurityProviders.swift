@@ -12,16 +12,29 @@ private let providerTables: Set<String> = [
 /// `spacebound_service_module_provider`.
 let ellipticCurveProvider = "sun/security/ec/SunEC"
 
-/// Its contexts and signatures are not those of the JDK: `runtime/java` has a
-/// context over the TLS library of the system. Its trust managers are.
+/// Its contexts are for programs with keys. For the others `runtime/java` has
+/// one over the TLS library of the system.
 private let secureSocketsProvider = "sun/security/ssl/SunJSSE"
-private let algorithmsOfManagers: Set<String> = ["PKIX", "SunX509"]
+private let secureSocketsKinds: [String: String] = [
+    "KeyManagerFactory": "javax/net/ssl/KeyManagerFactory", "TrustManagerFactory": "javax/net/ssl/TrustManagerFactory",
+    "SSLContext": secureServerUse, "Signature": secureServerUse, "KeyStore": keyStoreUse,
+]
 
 let keyStoreClass = "java/security/KeyStore"
 /// In place of the name of a class: the condition that the program itself, not
 /// only the JDK, calls `KeyStore`. The JDK looks for the certificates in the
 /// directory of a JDK, and goes on without them.
 let keyStoreUse = "use of " + keyStoreClass
+/// The condition that the program can have keys for its connections with TLS.
+let secureServerUse = "use of keys with TLS"
+
+/// Whether the program's call is about its own keys, or about sockets that
+/// only a server has.
+func usesKeysWithTLS(caller: String, owner: String, name: String) -> Bool {
+    guard !isPlatformClassName(caller), owner.hasPrefix("javax/net/ssl/") else { return false }
+    return owner == "javax/net/ssl/KeyManagerFactory" || owner == "javax/net/ssl/X509ExtendedKeyManager"
+        || owner.hasPrefix("javax/net/ssl/SSLServerSocket") || name.hasPrefix("getServer")
+}
 
 /// Whether the call can ask for a service of that provider. The JDK's own code
 /// names most kinds of service, to check signed jars: a program that only
@@ -59,9 +72,9 @@ func providedServices(by method: MethodRef, in classFile: ClassFile, code: CodeA
                 hint.publicConstructors = true
                 hints.append(hint)
             }
-        } else if isSecureSockets, text.first?.isUppercase == true, !algorithmsOfManagers.contains(text) {
-            kind = text.hasSuffix("ManagerFactory") ? "javax/net/ssl/" + text : nil
-        } else if !isSecureSockets, let known = serviceKinds[text] {
+        } else if isSecureSockets {
+            kind = secureSocketsKinds[text] ?? kind
+        } else if let known = serviceKinds[text] {
             kind = known
         }
     }

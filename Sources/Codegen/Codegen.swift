@@ -2743,6 +2743,7 @@ struct MethodEmitter {
             }
             paramIndex += type.isCategory2 ? 2 : 1
         }
+        try emitFastMethod(name: method.name, returns: parsed.returns, parameters: parsed.parameters)
         // Synchronized methods hold the monitor from before any throwing
         // operation, so every unwind path below releases exactly what entry
         // acquired. Instance methods lock `this`; static methods lock the

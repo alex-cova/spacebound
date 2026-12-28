@@ -6,7 +6,7 @@ import java.security.NoSuchProviderException;
 import java.security.Provider;
 import java.security.SecureRandom;
 
-import sun.security.ssl.SSLContextImpl;
+import sun.security.ssl.SystemContext;
 
 /** The JDK's class asks security providers for an implementation. This one has a single one. */
 public class SSLContext {
@@ -38,7 +38,7 @@ public class SSLContext {
 
     public static SSLContext getInstance(String protocol) throws NoSuchAlgorithmException {
         if (protocol == null) throw new NullPointerException("null protocol name");
-        SSLContextImpl implementation = SSLContextImpl.of(protocol);
+        SystemContext implementation = SystemContext.of(protocol);
         if (implementation == null) {
             throw new NoSuchAlgorithmException(protocol + " SSLContext not available");
         }

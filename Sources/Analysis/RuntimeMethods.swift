@@ -108,7 +108,6 @@ private let replacedMethods: [String: Set<String>] = [
     ],
     "sun/management/GarbageCollectorImpl": ["getCollectionTime"],
     "javax/crypto/JceSecurity": ["getCodeBase", "getVerificationResult", "setupJurisdictionPolicies"],
-    "sun/security/ssl/SSLAlgorithmConstraints": ["getUserSpecifiedConstraints"],
     "sun/management/ThreadImpl": [
         "dumpThreads0", "findDeadlockedThreads0", "findMonitorDeadlockedThreads0", "getThreadInfo1",
         "getThreadAllocatedMemory0", "getThreadAllocatedMemory1", "getTotalThreadAllocatedMemory",

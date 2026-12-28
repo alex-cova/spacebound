@@ -33,8 +33,8 @@ import javax.net.ssl.X509TrustManager;
  * The network below it is a socket of the JDK, so timeouts and `close` work as
  * they do there.
  */
-public final class SSLSocketImpl extends BaseSSLSocketImpl {
-    private final SSLContextImpl context;
+public final class SystemSocket extends BaseSSLSocketImpl {
+    private final SystemContext context;
     private final boolean closesSocket;
 
     /** Held during a handshake, and to read, with the buffer for input. */
@@ -61,18 +61,18 @@ public final class SSLSocketImpl extends BaseSSLSocketImpl {
     /** For the trust manager. The library does not know them. */
     private AlgorithmConstraints constraints;
     private boolean createsSessions = true;
-    private volatile SSLSessionImpl session = new SSLSessionImpl();
-    private SSLSessionImpl handshakeSession;
+    private volatile SystemSession session = new SystemSession();
+    private SystemSession handshakeSession;
     private final List<HandshakeCompletedListener> listeners = new ArrayList<>();
 
-    SSLSocketImpl(SSLContextImpl context) {
+    SystemSocket(SystemContext context) {
         super();
         this.context = context;
         this.closesSocket = true;
         this.protocols = context.protocols();
     }
 
-    SSLSocketImpl(SSLContextImpl context, String host, int port, InetAddress localAddress, int localPort)
+    SystemSocket(SystemContext context, String host, int port, InetAddress localAddress, int localPort)
             throws IOException {
         this(context);
         peerHost = host;
@@ -81,13 +81,13 @@ public final class SSLSocketImpl extends BaseSSLSocketImpl {
             : new InetSocketAddress(host, port), localAddress, localPort);
     }
 
-    SSLSocketImpl(SSLContextImpl context, InetAddress address, int port, InetAddress localAddress, int localPort)
+    SystemSocket(SystemContext context, InetAddress address, int port, InetAddress localAddress, int localPort)
             throws IOException {
         this(context);
         connect(new InetSocketAddress(address, port), localAddress, localPort);
     }
 
-    SSLSocketImpl(SSLContextImpl context, Socket socket, String host, boolean closesSocket) throws IOException {
+    SystemSocket(SystemContext context, Socket socket, String host, boolean closesSocket) throws IOException {
         super(socket);
         if (!socket.isConnected()) throw new SocketException("Underlying socket is not connected");
         this.context = context;
@@ -122,7 +122,7 @@ public final class SSLSocketImpl extends BaseSSLSocketImpl {
         if (names == null) throw new IllegalArgumentException("Protocols cannot be null");
         for (String name : names) {
             boolean isKnown = false;
-            for (String known : SSLContextImpl.SUPPORTED_PROTOCOLS) isKnown |= known.equals(name);
+            for (String known : SystemContext.SUPPORTED_PROTOCOLS) isKnown |= known.equals(name);
             if (!isKnown) throw new IllegalArgumentException("Unsupported protocol: " + name);
         }
     }
@@ -146,7 +146,7 @@ public final class SSLSocketImpl extends BaseSSLSocketImpl {
 
     @Override
     public String[] getSupportedProtocols() {
-        return SSLContextImpl.SUPPORTED_PROTOCOLS.clone();
+        return SystemContext.SUPPORTED_PROTOCOLS.clone();
     }
 
     @Override
@@ -327,12 +327,12 @@ public final class SSLSocketImpl extends BaseSSLSocketImpl {
                 throw ended;
             }
         }
-        SSLSessionImpl made;
+        SystemSession made;
         synchronized (library) {
             checkLibrary();
             List<byte[]> chain = new ArrayList<>();
             for (byte[] one; (one = SystemTLS.certificate(tls, chain.size())) != null;) chain.add(one);
-            made = new SSLSessionImpl(
+            made = new SystemSession(
                 SystemTLS.suiteName(SystemTLS.suite(tls)), SystemTLS.version(tls) == 13 ? "TLSv1.3" : "TLSv1.2",
                 peerHost, getPort(), SystemTLS.sessionId(tls), chain.toArray(new byte[0][]));
         }
@@ -350,7 +350,7 @@ public final class SSLSocketImpl extends BaseSSLSocketImpl {
     }
 
     /** The checks that the library does not do. */
-    private void checkPeer(SSLSessionImpl made, X509TrustManager manager, String name) throws CertificateException {
+    private void checkPeer(SystemSession made, X509TrustManager manager, String name) throws CertificateException {
         if (manager instanceof X509ExtendedTrustManager) {
             ((X509ExtendedTrustManager) manager).checkServerTrusted(made.certificates().clone(), made.authType(), this);
             return;
@@ -542,17 +542,17 @@ public final class SSLSocketImpl extends BaseSSLSocketImpl {
 
         @Override
         public int read(byte[] bytes, int offset, int length) throws IOException {
-            return SSLSocketImpl.this.read(bytes, offset, length);
+            return SystemSocket.this.read(bytes, offset, length);
         }
 
         @Override
         public int available() throws IOException {
-            return SSLSocketImpl.this.available();
+            return SystemSocket.this.available();
         }
 
         @Override
         public void close() throws IOException {
-            SSLSocketImpl.this.close();
+            SystemSocket.this.close();
         }
     }
 
@@ -564,12 +564,12 @@ public final class SSLSocketImpl extends BaseSSLSocketImpl {
 
         @Override
         public void write(byte[] bytes, int offset, int length) throws IOException {
-            SSLSocketImpl.this.write(bytes, offset, length);
+            SystemSocket.this.write(bytes, offset, length);
         }
 
         @Override
         public void close() throws IOException {
-            SSLSocketImpl.this.close();
+            SystemSocket.this.close();
         }
     }
 

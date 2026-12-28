@@ -19,7 +19,7 @@ import javax.net.ssl.SSLSessionContext;
 
 import sun.security.x509.X509CertImpl;
 
-final class SSLSessionImpl extends ExtendedSSLSession {
+final class SystemSession extends ExtendedSSLSession {
     private final String suite;
     private final String protocol;
     private final String host;
@@ -32,11 +32,11 @@ final class SSLSessionImpl extends ExtendedSSLSession {
     private boolean isInvalidated;
 
     /** The session of a socket before its handshake. */
-    SSLSessionImpl() {
+    SystemSession() {
         this("SSL_NULL_WITH_NULL_NULL", "NONE", null, -1, new byte[0], new byte[0][]);
     }
 
-    SSLSessionImpl(String suite, String protocol, String host, int port, byte[] id, byte[][] certificates) {
+    SystemSession(String suite, String protocol, String host, int port, byte[] id, byte[][] certificates) {
         this.suite = suite;
         this.protocol = protocol;
         this.host = host;

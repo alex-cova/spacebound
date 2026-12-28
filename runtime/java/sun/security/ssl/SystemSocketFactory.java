@@ -6,30 +6,30 @@ import java.net.InetAddress;
 import java.net.Socket;
 import javax.net.ssl.SSLSocketFactory;
 
-public final class SSLSocketFactoryImpl extends SSLSocketFactory {
-    private final SSLContextImpl context;
+public final class SystemSocketFactory extends SSLSocketFactory {
+    private final SystemContext context;
 
-    public SSLSocketFactoryImpl() throws Exception {
-        this(SSLContextImpl.of("Default"));
+    public SystemSocketFactory() throws Exception {
+        this(SystemContext.of("Default"));
     }
 
-    SSLSocketFactoryImpl(SSLContextImpl context) {
+    SystemSocketFactory(SystemContext context) {
         this.context = context;
     }
 
     @Override
     public Socket createSocket() {
-        return new SSLSocketImpl(context);
+        return new SystemSocket(context);
     }
 
     @Override
     public Socket createSocket(String host, int port) throws IOException {
-        return new SSLSocketImpl(context, host, port, null, 0);
+        return new SystemSocket(context, host, port, null, 0);
     }
 
     @Override
     public Socket createSocket(Socket socket, String host, int port, boolean autoClose) throws IOException {
-        return new SSLSocketImpl(context, socket, host, autoClose);
+        return new SystemSocket(context, socket, host, autoClose);
     }
 
     @Override
@@ -40,18 +40,18 @@ public final class SSLSocketFactoryImpl extends SSLSocketFactory {
 
     @Override
     public Socket createSocket(InetAddress address, int port) throws IOException {
-        return new SSLSocketImpl(context, address, port, null, 0);
+        return new SystemSocket(context, address, port, null, 0);
     }
 
     @Override
     public Socket createSocket(String host, int port, InetAddress localAddress, int localPort) throws IOException {
-        return new SSLSocketImpl(context, host, port, localAddress, localPort);
+        return new SystemSocket(context, host, port, localAddress, localPort);
     }
 
     @Override
     public Socket createSocket(InetAddress address, int port, InetAddress localAddress, int localPort)
             throws IOException {
-        return new SSLSocketImpl(context, address, port, localAddress, localPort);
+        return new SystemSocket(context, address, port, localAddress, localPort);
     }
 
     @Override
