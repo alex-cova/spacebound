@@ -16,16 +16,17 @@ typedef struct node {
 static void *root;
 static void *weak_key, *weak_value;
 static int weak_marked;
+static void *pinned_key;
 static int released;
 static int failures;
 
 static void sb_gc_scan_object(void *obj, size_t cell) {
-    sb_gc_mark_range((char *)obj + sizeof(void *), (char *)obj + cell);
+    sb_gc_visit_range((char *)obj + sizeof(void *), (char *)obj + cell);
 }
 
 static void sb_gc_scan_part(void *obj, size_t cell, const char *from, const char *to) {
     (void)cell;
-    sb_gc_mark_range(from > (char *)obj ? from : (char *)obj, to);
+    sb_gc_visit_range(from > (char *)obj ? from : (char *)obj + sizeof(void *), to);
 }
 
 static const char *sb_gc_name(void *obj) {
@@ -34,7 +35,7 @@ static const char *sb_gc_name(void *obj) {
 }
 
 static void sb_gc_mark_roots(void) {
-    sb_gc_mark((uintptr_t)root);
+    sb_gc_visit(&root);
 }
 
 static int sb_gc_mark_weak(void) {
@@ -42,7 +43,7 @@ static int sb_gc_mark_weak(void) {
         return 0;
     }
     weak_marked = 1;
-    sb_gc_mark((uintptr_t)weak_value);
+    sb_gc_visit(&weak_value);
     return 1;
 }
 
@@ -51,6 +52,15 @@ static void sb_gc_clear_weak(void) {
         weak_key = weak_value = NULL;
     }
     weak_marked = 0;
+}
+
+static void sb_gc_pin_keys(void) {
+    sb_gc_pin(pinned_key);
+}
+
+static void sb_gc_visit_weak(void) {
+    sb_gc_visit(&weak_key);
+    sb_gc_visit(&weak_value);
 }
 
 static void sb_gc_release(void *obj) {
@@ -282,6 +292,105 @@ static void test_young(void) {
     check(sb_gc_live == 0, "nothing old is left");
 }
 
+// Keep one node of every 100 in a list, and drop the others.
+static node_t *sparse_list(int kept) {
+    node_t *head = NULL;
+    sb_gc_enabled = 0;
+    for (int i = 0; i < kept * 100; i++) {
+        node_t *n = new_node();
+        n->value = i;
+        if (i % 100 == 0) {
+            n->next = head;
+            head = n;
+        }
+    }
+    sb_gc_enabled = 1;
+    return head;
+}
+
+static int is_sparse_list(node_t *p, int kept) {
+    for (int i = kept - 1; i >= 0; i--, p = p->next) {
+        if (!p || start_of(p) != p || p->value != i * 100) {
+            return 0;
+        }
+    }
+    return !p;
+}
+
+static size_t busy_chunks(void) {
+    size_t n = 0;
+    for (sb_gc_chunk_t *c = sb_gc_chunks; c; c = c->next) {
+        n += c->live != 0;
+    }
+    return n;
+}
+
+static void test_moving(void) {
+    const int kept = 20000; // two and a half chunks of them, spread over 250
+    sb_gc_moves = 1;
+    root = NULL;
+    collect();
+    for (int young = 0; young < 2; young++) {
+        node_t *before = root = sparse_list(kept);
+        if (young) {
+            collect_young();
+        } else {
+            collect();
+        }
+        check(root != before && !start_of(before), "survivors leave a chunk that is nearly empty");
+        check(is_sparse_list(root, kept), "references follow the survivors");
+        check(busy_chunks() < 8, "survivors share a few chunks");
+    }
+
+    // An old object refers to new ones, by a card.
+    node_t *old = root;
+    node_t *fresh = sparse_list(kept);
+    old->other = fresh;
+    sb_gc_touch(&old->other);
+    collect_young();
+    check(root == old, "a young collection leaves old objects in place");
+    check(old->other != fresh && is_sparse_list(old->other, kept), "a card finds a reference to correct");
+
+    // Pinned objects stay, and so do those that share their chunk.
+    void *stack[1];
+    root = NULL;
+    collect();
+    node_t *list = root = sparse_list(kept);
+    node_t *third = list->next->next;
+    stack[0] = &third->value;
+    sb_gc_self->stack_base = (char *)(stack + 1);
+    sb_gc_self->stack_top = stack;
+    sb_gc_collect();
+    check(is_sparse_list(root, kept), "references to pinned and moved objects are both right");
+    check(start_of(third) == third && third->value == (kept - 3) * 100, "an object that a stack points into stays");
+    pinned_key = sparse_list(1);
+    collect();
+    check(sb_gc_live == (size_t)kept * sizeof(node_t), "a pin keeps nothing alive");
+    pinned_key = NULL;
+    list = root = sparse_list(kept);
+    node_t *last = list;
+    while (last->next) {
+        last = last->next;
+    }
+    sb_gc_stay(last);
+    for (int i = 0; i < 3; i++) {
+        collect();
+    }
+    check(start_of(last) == last && is_sparse_list(root, kept), "an object that must stay does");
+
+    // The keys and values of weak tables.
+    list = root = sparse_list(kept);
+    weak_key = list->next;
+    weak_value = sparse_list(1);
+    void *value = weak_value;
+    collect();
+    check(weak_key == ((node_t *)root)->next && weak_value != value, "weak tables follow the objects");
+    root = weak_key = weak_value = NULL;
+    collect();
+    check(sb_gc_live == 0, "nothing is left after moving");
+    sb_gc_moves = 0;
+}
+
 static void test_old_limit(void) {
     size_t cycles = sb_gc_cycles;
     node_t *head = NULL;
@@ -398,12 +507,14 @@ int main(void) {
     unsetenv("SPACEBOUND_GC_STRESS");
     unsetenv("SPACEBOUND_GC_LOG");
     sb_gc_start(NULL);
+    sb_gc_moves = 0; // most tests know objects by their address
     test_cells();
     test_graph();
     test_long_list();
     test_weak_and_native();
     test_large();
     test_young();
+    test_moving();
     test_old_limit();
     test_threads();
     test_budget();

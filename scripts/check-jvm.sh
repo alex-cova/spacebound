@@ -57,6 +57,14 @@ for seed in $RANDOM_SEEDS; do
   check "Random$seed" "$OUT/random$seed"
 done
 
+check HiddenMethods "$OUT/src"
+
+# The messages of null pointers, with and without the names of local variables.
+check NullCauses "$OUT/src"
+mkdir -p "$OUT/named"
+javac -g -d "$OUT/named" "$FIX/src/NullCauses.java"
+check NullCauses "$OUT/named"
+
 # A program built with --coverage prints the same, and tells which methods ran.
 "$SPACEBOUND" build --coverage -o "$NATIVE_OUT/Covered" --main-class Numbers --jdk "$JAVA_HOME" "$OUT/src" >"$NATIVE_OUT/Covered.log" 2>&1 || {
   echo "FAIL coverage: spacebound build failed"; tail -20 "$NATIVE_OUT/Covered.log"; fail=1; }

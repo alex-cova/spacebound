@@ -1825,6 +1825,7 @@ static int was_printed(printed_t *printed, void *obj) {
             exit(1);
         }
     }
+    sb_gc_stay(obj); // the list compares addresses
     printed->objects[printed->count++] = obj;
     return 0;
 }
@@ -2273,6 +2274,7 @@ int spacebound_object_hash(void *obj) {
             return spacebound_proxy_hash(obj);
         }
     }
+    sb_gc_stay(obj);
     return (int)((uintptr_t)obj & 0x7fffffffu);
 }
 
@@ -2280,6 +2282,7 @@ int spacebound_identity_hash_code(void *obj) {
     if (!obj) {
         return 0;
     }
+    sb_gc_stay(obj);
     return (int)((uintptr_t)obj & 0x7fffffffu);
 }
 
@@ -20991,11 +20994,36 @@ static int string_compare_ci_units(const uint16_t *a, int aoff, int alen,
     return alen - blen;
 }
 
+static int units_are_latin1(const uint16_t *units, int n) {
+    for (int i = 0; i < n; i++) {
+        if (units[i] > 0xFF) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+// The JDK keeps a text of Latin-1 characters in bytes, and compares one with
+// another text unit by unit. Two others it compares by their code points.
+static int string_compare_ci_ranges(const uint16_t *a, int an, int aoff, int alen,
+                                    const uint16_t *b, int bn, int boff, int blen) {
+    if (!units_are_latin1(a, an) && !units_are_latin1(b, bn)) {
+        return string_compare_ci_units(a, aoff, alen, b, boff, blen);
+    }
+    for (int i = 0; i < alen && i < blen; i++) {
+        int diff = a[aoff + i] == b[boff + i] ? 0 : compare_code_point_ci(a[aoff + i], b[boff + i]);
+        if (diff) {
+            return diff;
+        }
+    }
+    return alen - blen;
+}
+
 static int string_compare_ci(string_t *s, string_t *o) {
     int sn = 0, on = 0;
     uint16_t *su = utf16_units(s->data, s->len, &sn);
     uint16_t *ou = utf16_units(o->data, o->len, &on);
-    int diff = string_compare_ci_units(su, 0, sn, ou, 0, on);
+    int diff = string_compare_ci_ranges(su, sn, 0, sn, ou, on, 0, on);
     free(su);
     free(ou);
     return diff;
@@ -21509,7 +21537,9 @@ long long spacebound_math_round_d(unsigned long long bits) {
     if (a <= -9223372036854775808.0) {
         return (-9223372036854775807LL - 1);
     }
-    return (long long)floor(a + 0.5);
+    // a + 0.5 is not exact for the number below 0.5, nor for large odd ones.
+    double below = floor(a);
+    return (long long)below + (a - below >= 0.5);
 }
 
 long long spacebound_math_pow(unsigned long long ab, unsigned long long bb) {
@@ -24346,8 +24376,9 @@ int spacebound_string_region_matches(void *sv, int toffset, void *other, int oof
     }
     string_t *s = sv;
     string_t *o = other;
-    if (toffset < 0 || ooffset < 0 || len < 0 || toffset > string_unit_len(s) - len
-        || ooffset > string_unit_len(o) - len) {
+    // A negative length matches, as on the JVM.
+    if (toffset < 0 || ooffset < 0 || toffset > (long long)string_unit_len(s) - len
+        || ooffset > (long long)string_unit_len(o) - len) {
         return 0;
     }
     for (int i = 0; i < len; i++) {
@@ -24516,12 +24547,13 @@ long long spacebound_math_unary(unsigned long long bits, int op) {
     case 1: r = sin(a); break;
     case 2: r = cos(a); break;
     case 3: r = tan(a); break;
-    case 4: r = log10(a); break;
+    // That of glibc can be off by more than the one unit in the last place that Java allows.
+    case 4: r = (double)log10l(a); break;
     case 5: r = exp(a); break;
     case 6: r = cbrt(a); break;
     case 7: r = a > 0 ? 1.0 : (a < 0 ? -1.0 : a); break;
-    case 8: r = a * 3.14159265358979323846 / 180.0; break;
-    case 9: r = a * 180.0 / 3.14159265358979323846; break;
+    case 8: r = a * 0.017453292519943295; break;
+    case 9: r = a * 57.29577951308232; break;
     case 10: r = asin(a); break;
     case 11: r = acos(a); break;
     case 12: r = atan(a); break;
@@ -24552,7 +24584,8 @@ int spacebound_math_round_f(unsigned bits) {
     if (a <= -2147483648.0f) {
         return -2147483647 - 1;
     }
-    return (int)floorf(a + 0.5f);
+    float below = floorf(a);
+    return (int)below + (a - below >= 0.5f);
 }
 
 static void append_bytes(char **buf, int *len, int *cap, const char *text, int n) {
@@ -26765,6 +26798,9 @@ int spacebound_character_digit(int ch, int radix) {
     if (ch >= '0' && ch <= '9') v = ch - '0';
     else if (ch >= 'a' && ch <= 'z') v = ch - 'a' + 10;
     else if (ch >= 'A' && ch <= 'Z') v = ch - 'A' + 10;
+    // The wide letters of East Asian text.
+    else if (ch >= 0xFF21 && ch <= 0xFF3A) v = ch - 0xFF21 + 10;
+    else if (ch >= 0xFF41 && ch <= 0xFF5A) v = ch - 0xFF41 + 10;
     else {
         for (int i = 0; i < sb_digit_ranges_n; i++) {
             if (ch >= sb_digit_ranges[i][0] && ch <= sb_digit_ranges[i][1]) {
@@ -26857,14 +26893,15 @@ int spacebound_string_region_matches_fold(void *sv, int ignore, int toffset, voi
     }
     string_t *s = sv;
     string_t *o = other;
-    if (toffset < 0 || ooffset < 0 || len < 0 || toffset > string_unit_len(s) - len
-        || ooffset > string_unit_len(o) - len) {
+    // A negative length matches, as on the JVM.
+    if (toffset < 0 || ooffset < 0 || toffset > (long long)string_unit_len(s) - len
+        || ooffset > (long long)string_unit_len(o) - len) {
         return 0;
     }
     int sn = 0, on = 0;
     uint16_t *su = utf16_units(s->data, s->len, &sn);
     uint16_t *ou = utf16_units(o->data, o->len, &on);
-    int same = string_compare_ci_units(su, toffset, len, ou, ooffset, len) == 0;
+    int same = len <= 0 || string_compare_ci_ranges(su, sn, toffset, len, ou, on, ooffset, len) == 0;
     free(su);
     free(ou);
     return same;
@@ -28730,7 +28767,7 @@ void *spacebound_string_get_bytes_charset(void *sv, void *charset) {
     unsigned char *buf = NULL;
     int len = 0;
     int cap = 0;
-    if (kind == 4) {
+    if (kind == 4 && n) {
         bytes_add(&buf, &len, &cap, 0xfe);
         bytes_add(&buf, &len, &cap, 0xff);
     }
@@ -28759,6 +28796,9 @@ void *spacebound_string_get_bytes_charset(void *sv, void *charset) {
         } else if (kind == 3) {
             bytes_add(&buf, &len, &cap, (!pair && cp <= 0x7f) ? (int)cp : '?');
         } else {
+            if (!pair && cp >= 0xd800 && cp <= 0xdfff) {
+                cp = 0xfffd;
+            }
             uint16_t hi = pair ? (uint16_t)(0xd800 + ((cp - 0x10000) >> 10)) : (uint16_t)cp;
             uint16_t lo = pair ? (uint16_t)(0xdc00 + ((cp - 0x10000) & 0x3ff)) : 0;
             int units_out = pair ? 2 : 1;
@@ -32812,6 +32852,16 @@ static void **weak_field(void *obj, int which) {
 #define WEAK_REFERENT 0
 #define WEAK_QUEUE 1
 
+// Words of a reference array or of a struct of the runtime. Only those of an
+// array are references for sure. Unused cell space is zero.
+static void sb_gc_scan_words(const spacebound_class_t *cls, const char *from, const char *to) {
+    if (cls && cls->name && cls->name[0] == '[') {
+        sb_gc_visit_range(from, to);
+    } else {
+        sb_gc_mark_range(from, to);
+    }
+}
+
 static void sb_gc_scan_object(void *obj, size_t cell) {
     spacebound_class_t *cls = *(spacebound_class_t **)obj;
     const char *end = (char *)obj + cell;
@@ -32821,18 +32871,21 @@ static void sb_gc_scan_object(void *obj, size_t cell) {
         int32_t count = refs[0];
         if (count < 0) {
             count = -count;
-            reference_list_push(&met_references, obj);
+            if (sb_gc_updating) {
+                count += 2; // the referent, too, can have moved
+            } else {
+                reference_list_push(&met_references, obj);
+            }
         }
         for (int32_t i = 1; i <= count; i++) {
-            const char *slot = (char *)obj + refs[i];
+            char *slot = (char *)obj + refs[i];
             if (slot + sizeof(void *) <= end) {
-                sb_gc_mark(*(const uintptr_t *)slot);
+                sb_gc_visit(slot);
             }
         }
         return;
     }
-    // Reference arrays and runtime structs. Unused cell space is zero.
-    sb_gc_mark_range((char *)obj + sizeof(void *), end);
+    sb_gc_scan_words(cls, (char *)obj + sizeof(void *), end);
 }
 
 static void sb_gc_scan_part(void *obj, size_t cell, const char *from, const char *to) {
@@ -32844,7 +32897,7 @@ static void sb_gc_scan_part(void *obj, size_t cell, const char *from, const char
     // An array can be much larger than the part that changed.
     const char *first = (char *)obj + sizeof(void *);
     const char *end = (char *)obj + cell;
-    sb_gc_mark_range(from > first ? from : first, to < end ? to : end);
+    sb_gc_scan_words(cls, from > first ? from : first, to < end ? to : end);
 }
 
 static const char *sb_gc_name(void *obj) {
@@ -32859,7 +32912,7 @@ static const char *sb_gc_name(void *obj) {
 static void sb_gc_mark_roots(void) {
     for (static_roots_t *e = static_roots; e; e = e->next) {
         for (int i = 0; i < e->count; i++) {
-            sb_gc_mark((uintptr_t)*e->fields[i]);
+            sb_gc_visit(e->fields[i]);
         }
     }
     for (immortal_t *n = atomic_load(&immortals); n; n = n->next) {
@@ -32900,6 +32953,44 @@ static void sb_gc_mark_roots(void) {
     }
 }
 
+static void visit_exception_record(exception_record_t *n) {
+    sb_gc_visit(&n->message);
+    sb_gc_visit(&n->cause);
+    for (size_t i = 0; i < n->suppressed_count; i++) {
+        sb_gc_visit(&n->suppressed[i]);
+    }
+}
+
+// The tables of exceptions and monitors find an object by its address.
+static void sb_gc_pin_keys(void) {
+    for (size_t i = 0; i < exception_buckets; i++) {
+        for (exception_record_t *n = exception_records[i]; n; n = n->next) {
+            sb_gc_pin(n->obj);
+        }
+    }
+    for (size_t i = 0; i < monitor_buckets; i++) {
+        for (monitor_node_t *n = monitor_table[i]; n; n = n->next) {
+            sb_gc_pin(n->obj);
+        }
+    }
+}
+
+static void sb_gc_visit_weak(void) {
+    for (size_t i = 0; i < exception_buckets; i++) {
+        for (exception_record_t *n = exception_records[i]; n; n = n->next) {
+            visit_exception_record(n);
+        }
+    }
+    for (size_t i = 0; i < cleared_references.count; i++) {
+        sb_gc_visit(&cleared_references.items[i]);
+    }
+    for (size_t i = 0; i < interned.size; i++) {
+        for (intern_t *e = interned.buckets[i]; e; e = e->next) {
+            sb_gc_visit(&e->s);
+        }
+    }
+}
+
 static int sb_gc_mark_weak(void) {
     int any = 0;
     // A queue that is still in use will hand out its cleared references.
@@ -32917,11 +33008,7 @@ static int sb_gc_mark_weak(void) {
             }
             n->marked = 1;
             any = 1;
-            sb_gc_mark((uintptr_t)n->message);
-            sb_gc_mark((uintptr_t)n->cause);
-            for (size_t k = 0; k < n->suppressed_count; k++) {
-                sb_gc_mark((uintptr_t)n->suppressed[k]);
-            }
+            visit_exception_record(n);
         }
     }
     return any;
