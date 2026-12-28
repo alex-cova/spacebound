@@ -62,6 +62,8 @@ Spring makes subclasses of a program's classes at run time, with its copy of CGL
 
 A native image cannot load new classes. **`--spring-classes` runs a part of Spring on the JVM during the build.** It finds the annotated classes in the inputs, lets Spring make the subclasses, and compiles those with the program. The JVM is the one of `--jdk` or `JAVA_HOME`. It runs the static initializers of the classes that get a subclass, so a build then runs code of the inputs. It does not call `main`, a constructor of a bean or any `@Bean` method, and starts no application context.
 
+Hibernate makes subclasses of entities at run time too, for a single association with `fetch = FetchType.LAZY` and for `EntityManager.getReference`. A native program stops there with Hibernate's message that its `BytecodeProvider` is `none`. Hibernate's own Maven or Gradle plugin prepares the entities during the build instead: with `org.hibernate.orm:hibernate-maven-plugin`, its goal `enhance` and `enableLazyInitialization`, such a program answers as on the JVM. Lazy collections need nothing.
+
 Which beans an aspect applies to is known only when the program runs, so every bean's class gets a subclass that is ready for one. Each adds about 300 KB to the program at `-O0`. They are left out if no class of the inputs, apart from Spring itself, names a class of Spring's or AspectJ's aspects or an annotation of Spring that starts with `Enable`. A bean's class is found if
 
 - it has `@Component` or an annotation based on it, or
