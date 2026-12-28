@@ -3,9 +3,13 @@ import com.sun.net.httpserver.HttpServer;
 import com.sun.net.httpserver.HttpsConfigurator;
 import com.sun.net.httpserver.HttpsParameters;
 import com.sun.net.httpserver.HttpsServer;
+import java.io.ByteArrayOutputStream;
+import java.io.DataInputStream;
+import java.io.DataOutputStream;
 import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.ServerSocket;
@@ -14,11 +18,15 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.KeyStore;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.Executors;
 import javax.net.ssl.KeyManagerFactory;
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLParameters;
+import javax.net.ssl.SSLServerSocket;
 
 /** Servers for HttpsRequests, on the JVM. Arguments: the directory of the keys, and the file for the ports. */
 public class Server {
@@ -63,6 +71,7 @@ public class Server {
         ServerSocket silent = new ServerSocket(0, 50, InetAddress.getLoopbackAddress());
         ports.add("silent=" + silent.getLocalPort());
         ports.add("proxy=" + proxy());
+        ports.add("second=" + second(keys));
         Path file = Path.of(args[1]);
         Path part = file.resolveSibling(file.getFileName() + ".part");
         Files.writeString(part, String.join("\n", ports) + "\n");
@@ -90,7 +99,7 @@ public class Server {
         thread.start();
     }
 
-    static int secure(Path keys, String name, String... protocols) throws Exception {
+    static SSLContext context(Path keys, String name) throws Exception {
         KeyStore store = KeyStore.getInstance("PKCS12");
         try (InputStream in = new FileInputStream(keys.resolve(name + ".p12").toFile())) {
             store.load(in, PASSWORD);
@@ -99,6 +108,11 @@ public class Server {
         factory.init(store, PASSWORD);
         SSLContext context = SSLContext.getInstance("TLS");
         context.init(factory.getKeyManagers(), null, null);
+        return context;
+    }
+
+    static int secure(Path keys, String name, String... protocols) throws Exception {
+        SSLContext context = context(keys, name);
         HttpsServer server = HttpsServer.create(local(), 0);
         server.setHttpsConfigurator(new HttpsConfigurator(context) {
             @Override
@@ -146,6 +160,67 @@ public class Server {
         exchange.sendResponseHeaders(status, path.equals("/chunked") ? 0 : answer.length == 0 ? -1 : answer.length);
         exchange.getResponseBody().write(answer);
         exchange.close();
+    }
+
+    /** Just enough of HTTP/2: each request gets its body back, or a text without one. */
+    static int second(Path keys) throws Exception {
+        SSLServerSocket server = (SSLServerSocket) context(keys, "trusted").getServerSocketFactory()
+                .createServerSocket(0, 50, InetAddress.getLoopbackAddress());
+        SSLParameters parameters = server.getSSLParameters();
+        parameters.setApplicationProtocols(new String[] {"h2"});
+        server.setSSLParameters(parameters);
+        start(() -> {
+            while (true) {
+                Socket client = server.accept();
+                start(() -> {
+                    try (Socket closing = client) {
+                        frames(new DataInputStream(client.getInputStream()), client.getOutputStream());
+                    } catch (IOException e) {
+                        // The client went away.
+                    }
+                });
+            }
+        });
+        return server.getLocalPort();
+    }
+
+    static void frames(DataInputStream in, OutputStream out) throws IOException {
+        final int data = 0, headers = 1, settings = 4, ping = 6, acknowledged = 1, last = 1, complete = 4;
+        in.readFully(new byte["PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n".length()]);
+        frame(out, settings, 0, 0, new byte[0]);
+        Map<Integer, ByteArrayOutputStream> bodies = new HashMap<>();
+        while (true) {
+            int length = in.readUnsignedByte() << 16 | in.readUnsignedShort();
+            int type = in.readUnsignedByte(), flags = in.readUnsignedByte(), stream = in.readInt();
+            byte[] content = in.readNBytes(length);
+            if ((type == settings || type == ping) && (flags & acknowledged) == 0) {
+                frame(out, type, acknowledged, 0, type == ping ? content : new byte[0]);
+            }
+            if (type != headers && type != data) continue;
+            ByteArrayOutputStream body = bodies.computeIfAbsent(stream, key -> new ByteArrayOutputStream());
+            if (type == data) body.writeBytes(content);
+            if ((flags & last) == 0) continue;
+            // The first byte stands for the status 200.
+            frame(out, headers, complete, stream, new byte[] {(byte) 0x88});
+            byte[] answer = body.size() > 0 ? body.toByteArray() : "hello from HTTP/2".getBytes();
+            for (int done = 0; done < answer.length; done += 16384) {
+                byte[] part = Arrays.copyOfRange(answer, done, Math.min(done + 16384, answer.length));
+                frame(out, data, done + part.length == answer.length ? last : 0, stream, part);
+            }
+        }
+    }
+
+    static void frame(OutputStream out, int type, int flags, int stream, byte[] content) throws IOException {
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        DataOutputStream frame = new DataOutputStream(bytes);
+        frame.writeByte(content.length >> 16);
+        frame.writeShort(content.length);
+        frame.writeByte(type);
+        frame.writeByte(flags);
+        frame.writeInt(stream);
+        frame.write(content);
+        out.write(bytes.toByteArray());
+        out.flush();
     }
 
     /** Passes bytes on after CONNECT. */

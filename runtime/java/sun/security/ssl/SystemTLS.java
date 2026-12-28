@@ -61,6 +61,15 @@ final class SystemTLS {
      */
     static native long open(String name, boolean checksTrust, boolean has12, boolean has13, int[] suites);
 
+    /**
+     * Offers protocols for the time after the handshake (ALPN), each as its
+     * length and its name.
+     */
+    static native void offer(long tls, byte[] protocols);
+
+    /** The protocol that the peer chose, or null. */
+    static native String chosen(long tls);
+
     static native int handshake(long tls);
 
     /** The number of bytes it read, or a result. */

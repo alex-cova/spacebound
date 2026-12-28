@@ -20,8 +20,9 @@ if scripts/build-runtime-classes.sh --check; then echo "ok runtime-classes"; els
 
 swift build
 rm -rf "$OUT" "$NATIVE_OUT"
-mkdir -p "$OUT/classes" "$OUT/server" "$NATIVE_OUT"
+mkdir -p "$OUT/classes" "$OUT/client" "$OUT/server" "$NATIVE_OUT"
 javac --release 17 -d "$OUT/classes" "$FIX/HttpsRequests.java"
+javac -d "$OUT/client" "$FIX/ClientRequests.java"
 javac -d "$OUT/server" "$FIX/Server.java"
 "$FIX/keys.sh" "$OUT/keys"
 
@@ -56,20 +57,26 @@ run() { # name command...
   echo "$code" >"$NATIVE_OUT/$name.status"
 }
 
-run HttpsRequests.want java -Djavax.net.ssl.trustStore="$OUT/keys/trust.p12" \
-  -Djavax.net.ssl.trustStorePassword=password -cp "$OUT/classes" HttpsRequests "$OUT/ports"
-if ! "$SPACEBOUND" build -o "$NATIVE_OUT/HttpsRequests" --main-class HttpsRequests --jdk "$JAVA_HOME" \
-  "$OUT/classes" >"$NATIVE_OUT/build.log" 2>&1; then
-  echo "FAIL HttpsRequests: spacebound build failed"; tail -20 "$NATIVE_OUT/build.log"; exit 1
-fi
-export SSL_CERT_FILE=$OUT/keys/authority.pem
-run HttpsRequests.got "$NATIVE_OUT/HttpsRequests" "$OUT/ports"
-SPACEBOUND_GC_STRESS=50 run HttpsRequests-gc-stress.got "$NATIVE_OUT/HttpsRequests" "$OUT/ports"
-for name in HttpsRequests HttpsRequests-gc-stress; do
-  bad=0
-  for part in out err status; do
-    diff -u "$NATIVE_OUT/HttpsRequests.want.$part" "$NATIVE_OUT/$name.got.$part" || bad=1
+# Shows how the client went, on the JVM, natively, and natively under constant collection.
+check() { # class directory
+  local class=$1 classes=$2 name part bad
+  run "$class.want" java -Djavax.net.ssl.trustStore="$OUT/keys/trust.p12" \
+    -Djavax.net.ssl.trustStorePassword=password -cp "$classes" "$class" "$OUT/ports"
+  if ! "$SPACEBOUND" build -o "$NATIVE_OUT/$class" --main-class "$class" --jdk "$JAVA_HOME" \
+    "$classes" >"$NATIVE_OUT/$class.log" 2>&1; then
+    echo "FAIL $class: spacebound build failed"; tail -20 "$NATIVE_OUT/$class.log"; fail=1; return
+  fi
+  SSL_CERT_FILE=$OUT/keys/authority.pem run "$class.got" "$NATIVE_OUT/$class" "$OUT/ports"
+  SSL_CERT_FILE=$OUT/keys/authority.pem SPACEBOUND_GC_STRESS=50 run "$class-gc-stress.got" "$NATIVE_OUT/$class" "$OUT/ports"
+  for name in "$class" "$class-gc-stress"; do
+    bad=0
+    for part in out err status; do
+      diff -u "$NATIVE_OUT/$class.want.$part" "$NATIVE_OUT/$name.got.$part" || bad=1
+    done
+    if [ "$bad" = 0 ]; then echo "ok $name"; else echo "FAIL $name"; fail=1; fi
   done
-  if [ "$bad" = 0 ]; then echo "ok $name"; else echo "FAIL $name"; fail=1; fi
-done
+}
+
+check HttpsRequests "$OUT/classes"
+check ClientRequests "$OUT/client"
 exit "$fail"
