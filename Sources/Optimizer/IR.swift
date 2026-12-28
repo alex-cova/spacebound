@@ -48,7 +48,7 @@ public struct Phi: Equatable, Sendable {
 
 /// Where control comes from: the start of the method, the end of a block, or
 /// the instruction at an offset that throws into a handler.
-public enum Edge: Equatable, Sendable {
+public enum Edge: Hashable, Sendable {
     case entry
     case block(Int)
     case throwing(Int)

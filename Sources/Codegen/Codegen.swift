@@ -814,7 +814,9 @@ struct ModuleGen {
             !drainsClearedReferences(owner: classFile.thisClass, name: method.name)
         else { return nil }
         do {
-            return try buildFunction(classFile, method, analysis: analysis)
+            var function = try buildFunction(classFile, method, analysis: analysis)
+            optimize(&function)
+            return function
         } catch {
             if ProcessInfo.processInfo.environment["SPACEBOUND_JAVA_IR_LOG"] != nil {
                 FileHandle.standardError.write(Data(
@@ -2681,6 +2683,10 @@ struct MethodEmitter {
     /// Code after the last instruction.
     private var trailer: [String] = []
     var values = SlotValues()
+    /// On the IR path: the classes that are known to be initialized here, and
+    /// those that the instruction just lowered has initialized on every path.
+    var initializedClasses: Set<String> = []
+    var provenClasses: Set<String> = []
 
     init(
         classFile: ClassFile, method: MethodInfo, analysis: MethodAnalysis,
@@ -4697,7 +4703,7 @@ struct MethodEmitter {
         }
         switch insn.opcode {
         case .getstatic:
-            try emitGuard(for: definingClass, at: insn.offset)
+            try emitGuard(for: definingClass, at: insn.offset, proves: true)
             let v = fresh("%v")
             memory.loadLines(into: v, from: "@\(global)", isVolatile: isVolatileField).forEach { emit($0) }
             switch fieldType {
@@ -4722,7 +4728,7 @@ struct MethodEmitter {
             depth -= 1
             let raw = fresh("%v")
             emit("  \(raw) = load i64, ptr \(slot(depth))")
-            try emitGuard(for: definingClass, at: insn.offset)
+            try emitGuard(for: definingClass, at: insn.offset, proves: true)
             switch fieldType {
             case .int, .float:
                 let cut = fresh("%t")
@@ -5193,8 +5199,13 @@ struct MethodEmitter {
     /// Lazy initialization of `cls` for a static use or `new`. Calls the
     /// guard of the nearest class on its superclass chain with a
     /// `<clinit>`; that guard initializes its own superclasses first.
-    mutating func emitGuard(for target: String, at offset: Int) throws {
+    ///
+    /// `proves` is for a place that every run of its instruction goes through.
+    mutating func emitGuard(for target: String, at offset: Int, proves: Bool = false) throws {
         guard let cls = initGuardClass(for: target, context: context) else { return }
+        // A held lock is released by the check that follows the call.
+        if initializedClasses.contains(cls), heldBuilderLock == nil { return }
+        if proves { provenClasses.insert(cls) }
         let guardName = mangleGuard(className: cls)
         if cls != classFile.thisClass {
             declares.insert("declare void @\(guardName)()")
@@ -5730,7 +5741,7 @@ struct MethodEmitter {
         declares.insert(llvmDeclare(mangled: mangled, returns: parsed.returns, params: parsed.parameters, isStatic: isStatic))
         if isStatic {
             if staticCallInitializes(definingClass) {
-                try emitGuard(for: definingClass, at: insn.offset)
+                try emitGuard(for: definingClass, at: insn.offset, proves: true)
             }
             let callArgs = argValues.joined(separator: ", ")
             if parsed.returns == nil {
@@ -6975,7 +6986,7 @@ struct MethodEmitter {
         if name != classFile.thisClass {
             fieldGlobals[meta] = "@\(meta) = external global %spacebound_class_t"
         }
-        try emitGuard(for: name, at: insn.offset)
+        try emitGuard(for: name, at: insn.offset, proves: true)
         let mem = fresh("%m")
         if extendsThread(name, hierarchy: context.hierarchy) {
             declares.insert("declare ptr @spacebound_thread_new(ptr, i64)")

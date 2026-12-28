@@ -88,4 +88,45 @@ struct BuilderTests {
         #expect(join.phis.count == 1)
         #expect(join.phis[0].incoming.map(\.value).contains(.constant(2, .i32)))
     }
+
+    @Test("Constants fold, and a decided branch takes its dead code along")
+    func folding() throws {
+        // int a = 2 + 3; if (a != 5) a = a * 7; return a * 1
+        var built = try function("()I", code: [
+            0x05, 0x06, 0x60, 0x3B,  // iconst_2; iconst_3; iadd; istore_0
+            0x1A, 0x08, 0x9F, 0x00, 0x08,  // 4: iload_0; iconst_5; if_icmpeq +8
+            0x1A, 0x10, 0x07, 0x68, 0x3B,  // iload_0; bipush 7; imul; istore_0
+            0x1A, 0x04, 0x68, 0xAC,  // 14: iload_0; iconst_1; imul; ireturn
+        ])
+        optimize(&built)
+        #expect(built.blocks.map(\.id) == [0, 14])
+        #expect(built.blocks.allSatisfy { $0.operations.isEmpty && $0.phis.isEmpty })
+        #expect(built.blocks.last?.terminator == .return(.constant(5, .i32)))
+    }
+
+    @Test("Folding wraps and shifts as Java does")
+    func wrapping() throws {
+        // return (Integer.MIN_VALUE - 1) >>> 33
+        var built = try function("()I", code: [
+            0x04, 0x10, 0x1F, 0x78,  // iconst_1; bipush 31; ishl
+            0x04, 0x64,  // iconst_1; isub
+            0x10, 0x21, 0x7C,  // bipush 33; iushr
+            0xAC,
+        ])
+        optimize(&built)
+        #expect(built.blocks[0].terminator == .return(.constant(0x3FFF_FFFF, .i32)))
+    }
+
+    @Test("A loop's end dominates nothing, and its header dominates it")
+    func dominance() throws {
+        let built = try function("(I)V", code: [
+            0x1A, 0x99, 0x00, 0x09,  // 0: iload_0; ifeq +9
+            0x84, 0x00, 0xFF,  // 4: iinc 0 -1
+            0xA7, 0xFF, 0xF9,  // goto -7
+            0xB1,  // 10: return
+        ])
+        let found = dominators(of: built)
+        #expect(found[4] == [0, 4])
+        #expect(found[10] == [0, 10])
+    }
 }

@@ -33,6 +33,7 @@ extension MethodEmitter {
         // What each edge stores, and the values that are never null.
         var copies: [(edge: Edge, to: Int, phi: Value, value: Value)] = []
         var nonNull: Set<Value> = [.parameter("this", .ptr)]
+        var facts = CheckFacts(function)
         for block in function.blocks {
             for phi in block.phis {
                 emit("  \(slotName(of: phi.result)) = alloca \(llvmType(phi.result.type))")
@@ -69,8 +70,8 @@ extension MethodEmitter {
         for block in function.blocks {
             emit("L\(block.id):")
             values.startBlock(knownLocal: nil)
-            // Proven by the emitter's null checks in this block.
-            var checked: Set<Value> = []
+            // What holds however control got here.
+            var known = facts.entering(block)
             for phi in block.phis {
                 emit("  \(text(phi.result)) = load \(llvmType(phi.result.type)), ptr \(slotName(of: phi.result))")
             }
@@ -102,17 +103,21 @@ extension MethodEmitter {
                     let base = frame.stack.count - java.operands.count
                     for (position, operand) in java.operands.enumerated() {
                         storeSlot(operand, at: base + position)
-                        if nonNull.contains(operand) || checked.contains(operand) {
+                        if nonNull.contains(operand) || known.nonNull.contains(operand) {
                             values.setNonNull(slot(base + position))
                         }
                     }
+                    initializedClasses = known.initialized
+                    provenClasses = []
                     try emitInsn(instruction, frame: &frame)
+                    known.initialized.formUnion(provenClasses)
                     for (position, operand) in java.operands.enumerated() where operand.type == .ptr {
-                        if values.isNonNull(slot: slot(base + position)) { checked.insert(operand) }
+                        if values.isNonNull(slot: slot(base + position)) { known.nonNull.insert(operand) }
                     }
                     if let result = java.result { loadSlot(result, at: base) }
                 }
             }
+            facts.leaving(block, with: known)
             if block.terminator == .thrown { continue }
             if let end = analysis.blocks.first(where: { $0.start == block.id })?.end,
                 let instruction = code.instructions.last(where: { $0.offset < end })
@@ -191,5 +196,73 @@ extension MethodEmitter {
         emit("  \(bits) = load i64, ptr \(slot(depth))")
         let op = result.type == .ptr ? "inttoptr" : "trunc"
         emit("  \(text(result)) = \(op) i64 \(bits) to \(llvmType(result.type))")
+    }
+}
+
+/// What the checks of a method have proved. Nothing takes a proof back: a
+/// value doesn't change, and a class stays initialized.
+private struct CheckFacts {
+    struct Known {
+        var nonNull: Set<Value> = []
+        var initialized: Set<String> = []
+
+        mutating func keepOnly(_ other: Known) {
+            nonNull.formIntersection(other.nonNull)
+            initialized.formIntersection(other.initialized)
+        }
+    }
+
+    private let dominators: [Int: Set<Int>]
+    /// The blocks that lead to each block, and whether by throwing.
+    private var predecessors: [Int: [(from: Int, throwing: Bool)]] = [:]
+    private let blocks: [Int: Block]
+    private var entries: [Int: Known] = [:]
+    private var exits: [Int: Known] = [:]
+
+    init(_ function: Function) {
+        dominators = Optimizer.dominators(of: function)
+        blocks = Dictionary(uniqueKeysWithValues: function.blocks.map { ($0.id, $0) })
+        for block in function.blocks {
+            for successor in block.terminator.successors {
+                predecessors[successor, default: []].append((block.id, false))
+            }
+            for case .java(let java) in block.operations {
+                for handler in java.handlers { predecessors[handler, default: []].append((block.id, true)) }
+            }
+        }
+    }
+
+    /// Blocks are asked for in code order. One further down that isn't done
+    /// yet takes nothing away if it can only be reached through this block,
+    /// as the end of a loop.
+    mutating func entering(_ block: Block) -> Known {
+        var result: Known?
+        for (from, throwing) in predecessors[block.id] ?? [] {
+            var incoming: Known
+            // An operation can throw before any check of its block.
+            if let done = throwing ? entries[from] : exits[from] {
+                incoming = done
+                if !throwing, let value = nonNullValue(from: from, to: block.id) { incoming.nonNull.insert(value) }
+            } else if dominators[from]?.contains(block.id) == true {
+                continue
+            } else {
+                incoming = Known()
+            }
+            if result == nil { result = incoming } else { result!.keepOnly(incoming) }
+        }
+        entries[block.id] = result ?? Known()
+        return entries[block.id]!
+    }
+
+    mutating func leaving(_ block: Block, with known: Known) {
+        exits[block.id] = known
+    }
+
+    /// The value that an `ifnull` or `ifnonnull` shows to be there on one side.
+    private func nonNullValue(from: Int, to: Int) -> Value? {
+        guard case .branch(let comparison, let then, let otherwise) = blocks[from]?.terminator,
+            comparison.right == .null, then != otherwise
+        else { return nil }
+        return to == (comparison.predicate == .ne ? then : otherwise) ? comparison.left : nil
     }
 }

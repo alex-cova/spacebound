@@ -8,12 +8,12 @@ cd "$(dirname "$0")/.."
 SPACEBOUND=${SPACEBOUND:-.build/debug/spacebound}
 OUT=/tmp/spacebound-java-ir
 [ -x "${JAVA_HOME:-}/bin/javac" ] || { echo "set JAVA_HOME to a JDK 21"; exit 2; }
-swift build 2>&1 | grep -E "^.*error:" && exit 1 || true
 mkdir -p "$OUT/classes"
+swift build >"$OUT/swift-build.log" 2>&1 || { grep error: "$OUT/swift-build.log" | head; echo "JAVA IR FAILED: swift build"; exit 1; }
 "$JAVA_HOME/bin/javac" --release 21 -d "$OUT/classes" fixtures/javair/src/*.java
 
 fail=0
-for main in LeafOps Shapes; do
+for main in LeafOps Shapes Cleanup; do
   # Shapes ends with an uncaught exception, so both runs have to fail alike.
   code=0
   "$JAVA_HOME/bin/java" -cp "$OUT/classes" "$main" >"$OUT/$main.jvm.out" 2>/dev/null || code=$?
