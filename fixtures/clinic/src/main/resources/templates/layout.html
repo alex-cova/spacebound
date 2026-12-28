@@ -1,0 +1,6 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" th:fragment="page (content, title)">
+<head><title th:text="${title}">Clinic</title></head>
+<body><nav><a th:href="@{/owners}" th:text="#{owners}">Owners</a></nav>
+<div th:replace="${content}">content</div></body>
+</html>

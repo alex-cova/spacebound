@@ -399,3 +399,9 @@ nothing about programs in which many threads work at once.
    The build keeps Spring metadata resource classes narrowly by reachable
    factory/auto-config conditions and Hibernate runs with its no-proxy
    `BytecodeProvider` (runtime class definition is not supported).
+
+[`fixtures/clinic`](../fixtures/clinic) is a larger program: pages made from
+templates (Thymeleaf), forms and their messages in two languages, and a database
+(Hibernate over H2). Nothing in it is written for Spacebound.
+`scripts/check-clinic.sh`, which `check-boot.sh` runs too, asks it twenty
+questions on the JVM and natively and compares the answers.
