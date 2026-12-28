@@ -1,0 +1,17 @@
+object=/tmp/pc-o2-cache/objects/48/c1fa8eaf73f803e01f5cc9177be62e9f490ff7e3d720bc2d070d61f27cf30c.o
+-rw-r--r--  1 alex  staff  218920696 27 Dec 20:02 /tmp/pc-o2-cache/objects/48/c1fa8eaf73f803e01f5cc9177be62e9f490ff7e3d720bc2d070d61f27cf30c.o
+0000000000000000 T _main
+000000000cb26f38 s _resources
+                 U _sb_org_sspringframework_ssamples_spetclinic_sPetClinicApplicationKt_main__p_aLjava_slang_sString_e_qV
+                 U _spacebound_main_args
+                 U _spacebound_main_ended
+                 U _spacebound_register_resources
+00000000000000d0 S _spacebound_resource_data
+Segment : 217054384
+	Section (__TEXT, __text): 208
+	Section (__TEXT, __const): 213020097
+	Section (__DATA, __const): 1346720
+	Section (__TEXT, __cstring): 2687314
+	Section (__LD, __compact_unwind): 32
+	total 217054371
+total 217054384
