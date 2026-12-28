@@ -533,6 +533,8 @@ public class MethodHandles {
         Object call(Object[] args) throws Throwable {
             try {
                 return constructor.newInstance(args);
+            } catch (InstantiationException e) {
+                throw new InstantiationException(constructor.getDeclaringClass().getName());
             } catch (InvocationTargetException e) {
                 throw e.getCause();
             }

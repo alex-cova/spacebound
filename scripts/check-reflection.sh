@@ -24,14 +24,14 @@ mkdir -p "$OUT/pkg"
 javac -d "$OUT" "$FIX"/src/*.java "$FIX"/src/pkg/*.java
 
 fail=0
-check() { # name main-class
-  local name=$1 main=$2
+check() { # name main-class [classes]
+  local name=$1 main=$2 classes=${3:-$OUT}
   set +e
-  java -cp "$OUT" "$main" >"$NATIVE_OUT/$name.jvm.out" 2>"$NATIVE_OUT/$name.jvm.err"
+  java -cp "$classes" "$main" >"$NATIVE_OUT/$name.jvm.out" 2>"$NATIVE_OUT/$name.jvm.err"
   local jvm_exit=$?
   set -e
   "$SPACEBOUND" build -o "$NATIVE_OUT/$name" --main-class "$main" --reflection=full \
-    --jdk "$JAVA_HOME" "$OUT" >"$NATIVE_OUT/$name.build.log" 2>&1 || {
+    --jdk "$JAVA_HOME" "$classes" >"$NATIVE_OUT/$name.build.log" 2>&1 || {
     echo "FAIL $name: spacebound build failed (exit $?)"; tail -5 "$NATIVE_OUT/$name.build.log"; fail=1; return
   }
   set +e
@@ -49,5 +49,9 @@ check lookups ReflLookups
 check many-parameters ReflManyParameters
 check invoke ReflInvoke
 check calls ReflectCalls
+check inherited ReflInherited
+mkdir -p "$OUT/parameters"
+javac -parameters -d "$OUT/parameters" "$FIX/src/ReflInherited.java"
+check inherited-parameters ReflInherited "$OUT/parameters"
 
 if [ "$fail" = 0 ]; then echo "REFLECTION PASSED"; else echo "REFLECTION FAILED"; exit 1; fi

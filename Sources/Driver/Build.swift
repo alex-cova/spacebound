@@ -1046,9 +1046,20 @@ private func buildExecutable(
         }
     }
     if let jdkCatalog, request.reflection != .minimal {
+        var reflected = reachability.reflectedExternalMethods
+        if request.reflection == .full {
+            // The members that classes of the program inherit, such as the ones of an enum.
+            let hierarchy = ClassHierarchy(classes: workingClasses)
+            for name in workingClasses.keys where !isPlatformClassName(name) {
+                for parent in hierarchy.superclassChain(of: name) where runtimeJDKClasses.contains(parent) {
+                    let methods = try jdkCatalog.declaration(of: parent)?.methods ?? []
+                    reflected[parent, default: []].formUnion(methods.map(\.name))
+                }
+            }
+        }
         let calls = try runtimeReflectionCallClasses(
-            for: Set(reachability.reflectedExternalMethods.keys),
-            reflectedMethods: reachability.reflectedExternalMethods,
+            for: Set(reflected.keys),
+            reflectedMethods: reflected,
             catalog: jdkCatalog, existingClasses: workingClasses,
             reachableClasses: expressionReachableClasses, expressionFields: expressions.fields)
         for call in calls {
@@ -1091,6 +1102,17 @@ private func buildExecutable(
                 if !baseMethods.contains(ref) {
                     extraEntries.append(ref)
                 }
+            }
+        }
+        // And the public methods that these classes inherit from the JDK.
+        let hierarchy = ClassHierarchy(classes: workingClasses)
+        let parents = Set(workingClasses.keys.lazy.filter { !isPlatformClassName($0) && !universe.libNames.contains($0) }
+            .flatMap { hierarchy.superclassChain(of: $0) + hierarchy.orderedInterfaces(of: $0) })
+        for parent in parents where isPlatformClassName(parent) && !isRuntimeOwnedClass(parent) {
+            for method in workingClasses[parent]?.methods ?? []
+            where method.code != nil && method.accessFlags & 0x0001 != 0 && method.name != "<init>" {
+                let ref = MethodRef(className: parent, name: method.name, descriptor: method.descriptor)
+                if !baseMethods.contains(ref) { extraEntries.append(ref) }
             }
         }
         extraEntries.sort(by: methodRefLess)

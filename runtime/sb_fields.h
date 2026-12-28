@@ -209,7 +209,7 @@ static void *field_place(spacebound_field_obj_t *f, void *object, const char *ve
     if (!f->is_static) {
         if (!object) {
             spacebound_throw_builtin(
-                "java/lang/NullPointerException", "Cannot invoke \"Object.getClass()\" because \"obj\" is null");
+                "java/lang/NullPointerException", "Cannot invoke \"Object.getClass()\" because \"o\" is null");
             return NULL;
         }
         if (!spacebound_instanceof(object, f->declaring->name)) {

@@ -19740,7 +19740,9 @@ void *spacebound_reflect_method_invoke(void *method, void *recv, void *args) {
     }
     if (!m->is_static && !recv) {
         spacebound_throw_builtin(
-            "java/lang/NullPointerException", "Cannot invoke \"Object.getClass()\" because \"obj\" is null");
+            "java/lang/NullPointerException", m->accessible
+                ? "Cannot invoke \"Object.getClass()\" because \"o\" is null"
+                : "Cannot invoke \"Object.getClass()\" because \"obj\" is null");
         return NULL;
     }
     if (m->index < 0) {
@@ -34769,15 +34771,15 @@ void *spacebound_executable_type_parameters(void *executable) {
 }
 
 // Without a Signature attribute the generic types are the plain ones. The
-// attribute leaves out parameters that the compiler added.
+// attribute leaves out parameters that the compiler added, as the ones of the
+// constructor of an enum.
 void *spacebound_executable_generic_parameter_types(void *executable) {
     void *info = executable_generics(executable, "java/lang/reflect/Executable.getGenericParameterTypes");
     void *types = info && !spacebound_pending ? generics->parameter_types(info) : NULL;
     if (spacebound_pending) {
         return NULL;
     }
-    int count = spacebound_executable_parameter_count(executable);
-    return types && ((array_header_t *)types)->length == count ? types : spacebound_executable_parameter_types(executable);
+    return types ? types : spacebound_executable_parameter_types(executable);
 }
 
 void *spacebound_executable_generic_exception_types(void *executable) {
@@ -34876,10 +34878,16 @@ void *spacebound_parameter_type(void *parameter) {
     return spacebound_pending ? NULL : objarray_get(types, p->index);
 }
 
+static int signature_index(spacebound_parameter_t *p, int listed);
+
 void *spacebound_parameter_generic_type(void *parameter) {
     spacebound_parameter_t *p = parameter;
     void *types = spacebound_executable_generic_parameter_types(p->executable);
-    return spacebound_pending ? NULL : objarray_get(types, p->index);
+    if (spacebound_pending) {
+        return NULL;
+    }
+    int at = signature_index(p, ((array_header_t *)types)->length);
+    return at < 0 ? spacebound_parameter_type(parameter) : objarray_get(types, at);
 }
 
 // The MethodParameters entry, which only classes compiled with `-parameters`
@@ -34936,6 +34944,26 @@ int spacebound_parameter_is_varargs(void *parameter) {
     spacebound_parameter_t *p = parameter;
     return spacebound_executable_is_varargs(p->executable)
         && p->index == spacebound_executable_parameter_count(p->executable) - 1;
+}
+
+// The place of a parameter among the `listed` ones of the signature, or -1. A
+// signature leaves out parameters that the compiler added. Only the
+// MethodParameters attribute tells which these are.
+static int signature_index(spacebound_parameter_t *p, int listed) {
+    if (listed == spacebound_executable_parameter_count(p->executable)) {
+        return p->index;
+    }
+    int at = 0;
+    spacebound_parameter_t other = *p;
+    for (other.index = 0; other.index <= p->index; other.index++) {
+        spacebound_reflect_anno_entry_t *row = parameter_entry(&other);
+        int is_added = row && (row->members[0].ivalue & 0x9000) != 0;
+        if (other.index == p->index) {
+            return !row || is_added || at >= listed ? -1 : at;
+        }
+        at += !is_added;
+    }
+    return -1;
 }
 
 // Writes the Java name of the type that starts a signature or a descriptor,
@@ -35015,7 +35043,7 @@ static const char *skip_signature_type(const char *text) {
 
 // The signature of the type of a parameter, or NULL without one. The
 // signature leaves out parameters that the compiler added.
-static const char *parameter_signature(const executable_view_t *view, int index) {
+static const char *parameter_signature(const executable_view_t *view, spacebound_parameter_t *p) {
     const char *text = view->signature;
     if (!text) {
         return NULL;
@@ -35027,23 +35055,23 @@ static const char *parameter_signature(const executable_view_t *view, int index)
             text++;
         } while (*text && depth > 0);
     }
-    const char *found = NULL;
-    int count = 0;
-    for (text += *text == '('; *text && *text != ')'; text = skip_signature_type(text)) {
-        found = count++ == index ? text : found;
+    text += *text == '(';
+    int listed = 0;
+    for (const char *each = text; *each && *each != ')'; each = skip_signature_type(each)) {
+        listed++;
     }
-    int erased = 0;
-    for (const char *each = view->descriptor + 1; *each && *each != ')'; each = skip_signature_type(each)) {
-        erased++;
+    int index = signature_index(p, listed);
+    for (int i = 0; i < index; i++) {
+        text = skip_signature_type(text);
     }
-    return count == erased ? found : NULL;
+    return index < 0 ? NULL : text;
 }
 
 static void *parameter_to_string(void *parameter) {
     spacebound_parameter_t *p = parameter;
     executable_view_t view;
     executable_view(p->executable, &view);
-    const char *signature = parameter_signature(&view, p->index);
+    const char *signature = parameter_signature(&view, p);
     void *type = signature ? signature_type_name(signature)
                            : spacebound_class_get_type_name(spacebound_parameter_type(parameter));
     void *name = spacebound_parameter_name(parameter);
@@ -35051,8 +35079,10 @@ static void *parameter_to_string(void *parameter) {
         return NULL;
     }
     void *sb = spacebound_sb_new();
-    if (spacebound_parameter_modifiers(parameter) & 0x0010) {
-        spacebound_sb_append_string(sb, LITERAL("final "));
+    int modifiers = spacebound_parameter_modifiers(parameter);
+    if (modifiers) {
+        // Java has no word for a parameter that the compiler added.
+        spacebound_sb_append_string(sb, modifiers & 0x0010 ? LITERAL("final ") : LITERAL(" "));
     }
     if (spacebound_parameter_is_varargs(parameter)) {
         type = spacebound_string_substring(type, 0, spacebound_string_length(type) - 2);
