@@ -46,8 +46,9 @@ check() { # name main-class [classes]
 check fields ReflFields
 check invoke ReflInvoke
 check inherited ReflInherited
-mkdir -p "$OUT/parameters"
-javac -parameters -d "$OUT/parameters" "$FIX/src/ReflInherited.java"
-check inherited-parameters ReflInherited "$OUT/parameters"
+check lookups ReflLookups
+rm -rf "$NATIVE_OUT/parameters"
+javac -parameters -d "$NATIVE_OUT/parameters" "$FIX/src/ReflInherited.java"
+check inherited-parameters ReflInherited "$NATIVE_OUT/parameters"
 
 if [ "$fail" = 0 ]; then echo "REFLECTION PASSED"; else echo "REFLECTION FAILED"; exit 1; fi
