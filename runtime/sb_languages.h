@@ -47,139 +47,7 @@ static void language_element(void *array, int place, void *element) {
     sb_gc_touch(slot);
 }
 
-enum { INFLATE_BITS = 15, INFLATE_LITERALS = 288, INFLATE_DISTANCES = 30, LANGUAGE_WINDOW = 32768 };
-
-typedef struct {
-    const uint8_t *in;
-    uint32_t bits;
-    int held;
-} inflate_input_t;
-
-// How many codes each length has, and the symbols in the order of their codes.
-typedef struct {
-    uint16_t counts[INFLATE_BITS + 1];
-    uint16_t symbols[INFLATE_LITERALS];
-} inflate_codes_t;
-
-static int inflate_bits(inflate_input_t *input, int count) {
-    while (input->held < count) {
-        input->bits |= (uint32_t)*input->in++ << input->held;
-        input->held += 8;
-    }
-    int value = (int)(input->bits & ((1u << count) - 1));
-    input->bits >>= count;
-    input->held -= count;
-    return value;
-}
-
-static int inflate_symbol(inflate_input_t *input, const inflate_codes_t *codes) {
-    int code = 0, first = 0, index = 0;
-    for (int length = 1; length <= INFLATE_BITS; length++) {
-        code |= inflate_bits(input, 1);
-        int count = codes->counts[length];
-        if (code - count < first) {
-            return codes->symbols[index + (code - first)];
-        }
-        index += count;
-        first = (first + count) << 1;
-        code <<= 1;
-    }
-    abort();
-}
-
-static void inflate_make_codes(inflate_codes_t *codes, const uint8_t *lengths, int count) {
-    uint16_t places[INFLATE_BITS + 1] = {0};
-    memset(codes->counts, 0, sizeof(codes->counts));
-    for (int i = 0; i < count; i++) {
-        codes->counts[lengths[i]]++;
-    }
-    codes->counts[0] = 0;
-    for (int length = 1; length < INFLATE_BITS; length++) {
-        places[length + 1] = (uint16_t)(places[length] + codes->counts[length]);
-    }
-    for (int i = 0; i < count; i++) {
-        if (lengths[i]) {
-            codes->symbols[places[lengths[i]]++] = (uint16_t)i;
-        }
-    }
-}
-
-static void inflate_read_codes(inflate_input_t *input, inflate_codes_t *literals, inflate_codes_t *distances) {
-    static const uint8_t order[] = {16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15};
-    uint8_t lengths[INFLATE_LITERALS + 32] = {0};
-    int literal_count = inflate_bits(input, 5) + 257;
-    int distance_count = inflate_bits(input, 5) + 1;
-    int length_count = inflate_bits(input, 4) + 4;
-    for (int i = 0; i < length_count; i++) {
-        lengths[order[i]] = (uint8_t)inflate_bits(input, 3);
-    }
-    inflate_make_codes(literals, lengths, 19);
-    memset(lengths, 0, sizeof(lengths));
-    for (int i = 0; i < literal_count + distance_count;) {
-        int symbol = inflate_symbol(input, literals);
-        if (symbol < 16) {
-            lengths[i++] = (uint8_t)symbol;
-            continue;
-        }
-        uint8_t length = symbol == 16 ? lengths[i - 1] : 0;
-        int times = symbol == 16 ? 3 + inflate_bits(input, 2) : symbol == 17 ? 3 + inflate_bits(input, 3) : 11 + inflate_bits(input, 7);
-        while (times--) {
-            lengths[i++] = length;
-        }
-    }
-    inflate_make_codes(distances, lengths + literal_count, distance_count);
-    inflate_make_codes(literals, lengths, literal_count);
-}
-
-// Inflates to `out`, which can refer to the bytes before it. The input is the
-// program's own, so nothing here checks it.
-static void inflate_text(const uint8_t *in, uint8_t *out) {
-    static const uint16_t length_bases[] = {3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59,
-                                            67, 83, 99, 115, 131, 163, 195, 227, 258};
-    static const uint8_t length_bits[] = {0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0};
-    inflate_input_t input = {in, 0, 0};
-    inflate_codes_t literals, distances;
-    for (int is_last = 0; !is_last;) {
-        is_last = inflate_bits(&input, 1);
-        int kind = inflate_bits(&input, 2);
-        if (kind == 0) {
-            input.bits = 0;
-            input.held = 0;
-            int size = input.in[0] | input.in[1] << 8;
-            memcpy(out, input.in + 4, (size_t)size);
-            input.in += 4 + size;
-            out += size;
-            continue;
-        }
-        if (kind == 1) {
-            uint8_t lengths[INFLATE_LITERALS];
-            for (int i = 0; i < INFLATE_LITERALS; i++) {
-                lengths[i] = i < 144 ? 8 : i < 256 ? 9 : i < 280 ? 7 : 8;
-            }
-            inflate_make_codes(&literals, lengths, INFLATE_LITERALS);
-            memset(lengths, 5, INFLATE_DISTANCES);
-            inflate_make_codes(&distances, lengths, INFLATE_DISTANCES);
-        } else {
-            inflate_read_codes(&input, &literals, &distances);
-        }
-        for (int symbol; (symbol = inflate_symbol(&input, &literals)) != 256;) {
-            if (symbol < 256) {
-                *out++ = (uint8_t)symbol;
-                continue;
-            }
-            symbol -= 257;
-            int length = length_bases[symbol] + inflate_bits(&input, length_bits[symbol]);
-            symbol = inflate_symbol(&input, &distances);
-            // Two distances for each number of further bits, from the fifth on.
-            int more = symbol < 4 ? 0 : symbol / 2 - 1;
-            int distance = (symbol < 4 ? symbol : (2 + symbol % 2) << more) + 1;
-            distance += inflate_bits(&input, more);
-            for (; length; length--, out++) {
-                *out = out[-distance];
-            }
-        }
-    }
-}
+enum { LANGUAGE_WINDOW = 32768 };
 
 // The block of a language, or NULL. With the lock of the file.
 static const language_block_t *language_block(language_file_t *file, const char *language, size_t length) {
@@ -211,7 +79,9 @@ static const language_block_t *language_block(language_file_t *file, const char 
     if (window) {
         memcpy(made, english->text, (size_t)window);
     }
-    inflate_text((const uint8_t *)blocks + start, made + window);
+    if (!inflate_all(made, (size_t)window + (size_t)size, (size_t)window, (const uint8_t *)blocks + start, (size_t)deflated)) {
+        abort();
+    }
     memcpy(text, made + window, (size_t)size);
     text[size] = 0;
     free(made);

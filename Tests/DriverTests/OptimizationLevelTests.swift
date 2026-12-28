@@ -18,7 +18,7 @@ struct OptimizationLevelTests {
     func defaults() {
         #expect(BuildRequest(output: "a", runtimeDir: "r", inputs: []).optimization == .none)
         #expect(LibRequest(runtimeDir: "r", inputs: []).optimization == .none)
-        #expect(OptimizationLevel.none.irFlags == ["-O0"])
+        #expect(OptimizationLevel.none.irFlags == ["-O0", "-ffunction-sections"])
         #expect(
             OptimizationLevel.none.cFlags
                 == ["-O0", "-ffunction-sections", "-fdata-sections", "-fno-unwind-tables",
@@ -27,7 +27,7 @@ struct OptimizationLevelTests {
 
     @Test("-O2 keeps the C runtime's aliasing, overflow, and rounding rules")
     func speedFlags() {
-        #expect(OptimizationLevel.speed.irFlags == ["-O2"])
+        #expect(OptimizationLevel.speed.irFlags == ["-O2", "-ffunction-sections"])
         let c = OptimizationLevel.speed.cFlags
         #expect(c.first == "-O2")
         for flag in [
