@@ -15318,7 +15318,7 @@ int spacebound_class_get_modifiers(void *token) {
 
 int spacebound_class_is_sealed(void *token) {
     reflect_reg_t *reg = bundle_for(token);
-    return reg ? (reg->bundle.class_modifiers & 0x10000) != 0 : token == &spacebound_Executable_class;
+    return (reg && (reg->bundle.class_modifiers & 0x10000) != 0) || token == &spacebound_Executable_class;
 }
 
 int spacebound_class_is_interface(void *token) {
@@ -19125,7 +19125,7 @@ void spacebound_reflect_array_set(void *array, int index, void *value) {
         return;
     }
     if (kind != 'L' && !value) {
-        reflect_iae();
+        spacebound_throw_builtin("java/lang/IllegalArgumentException", NULL);
         return;
     }
     if (!reflect_array_index_ok(array, index)) {

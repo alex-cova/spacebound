@@ -1572,10 +1572,14 @@ public final class ReachabilitySession {
                         kind: insn.opcode == .invokespecial ? .special : .virtual),
                     name: target.name, descriptor: target.descriptor)
                 noteStandardStreams(caller: classFile, owner: target.owner, descriptor: target.descriptor)
-                if isMemberLookup(owner: target.owner, name: target.name),
-                    let hint = membersFound(by: insn.offset, in: method, of: classFile)
-                {
-                    follow(hint)
+                if isMemberLookup(owner: target.owner, name: target.name) {
+                    if let hint = membersFound(by: insn.offset, in: method, of: classFile) {
+                        follow(hint)
+                    } else if !isPlatformClassName(ref.className),
+                        let name = methodNameFound(by: insn.offset, in: method, of: classFile)
+                    {
+                        noteSearchedMethod(name)
+                    }
                 }
                 if !keepsCharsets, takesCharsetName(owner: target.owner, name: target.name, descriptor: target.descriptor),
                     !isPlatformClassName(ref.className) || ref.className.hasPrefix("com/sun/"),
