@@ -6,39 +6,50 @@ public struct Unsupported: Error, Equatable {
     public let reason: String
 }
 
-/// The IR of a method, or `Unsupported`. `blocks` are those of the verifier.
+/// The IR of a method that the verifier has analyzed, or `Unsupported`.
 public func buildFunction(
-    _ classFile: ClassFile, _ method: MethodInfo, blocks: [BasicBlock]
+    _ classFile: ClassFile, _ method: MethodInfo, analysis: MethodAnalysis
 ) throws -> Function {
-    guard let code = method.code else { throw Unsupported(reason: "no code") }
-    guard method.accessFlags & 0x0020 == 0 else { throw Unsupported(reason: "synchronized") }
-    guard method.name != "<clinit>" else { throw Unsupported(reason: "class initializer") }
-    guard code.exceptionTable.isEmpty else { throw Unsupported(reason: "exception handlers") }
-    var builder = try Builder(classFile: classFile, method: method, code: code)
-    return try builder.build(blocks)
+    guard let code = method.code, !analysis.blocks.isEmpty else { throw Unsupported(reason: "no code") }
+    var builder = try Builder(classFile: classFile, method: method, code: code, analysis: analysis)
+    var function = try builder.build()
+    simplifyPhis(&function)
+    return function
 }
 
-/// The values that the locals and the operand stack hold. A long takes one
-/// stack entry, and two locals of which the second is empty.
+/// The values that the locals and the operand stack hold. A long or double
+/// takes one stack entry, and two locals of which the second is empty.
 private struct State {
     var locals: [Value?]
     var stack: [Value] = []
 }
 
+/// A block before its code is lowered: the phis that its entry frame asks for.
+private struct Join {
+    var state: State
+    var caught: Value?
+    /// The local or, past the locals, stack depth that each phi stands for.
+    var slots: [Int] = []
+    var phis: [Phi] = []
+}
+
 private struct Builder {
     let classFile: ClassFile
     let code: CodeAttribute
+    let analysis: MethodAnalysis
     let returnDescriptor: Character
-    var function: Function
-    var state: State
-    /// What each edge into a block brings along.
-    private var edges: [Int: [(from: Int, state: State)]] = [:]
+    let parameters: [Value]
+    private let initial: State
+    private var joins: [Int: Join] = [:]
+    private var state: State
     private var results = 0
-    private var block = 0
+    /// Values that are not null however control got here.
+    private var nonNull: Set<Value> = []
 
-    init(classFile: ClassFile, method: MethodInfo, code: CodeAttribute) throws {
+    init(classFile: ClassFile, method: MethodInfo, code: CodeAttribute, analysis: MethodAnalysis) throws {
         self.classFile = classFile
         self.code = code
+        self.analysis = analysis
         returnDescriptor = method.descriptor.last ?? "V"
         let descriptor = try parseMethodDescriptor(method.descriptor)
         var parameters: [Value] = []
@@ -47,78 +58,97 @@ private struct Builder {
         if method.accessFlags & 0x0008 == 0 {
             parameters.append(.parameter("this", .ptr))
             locals[0] = parameters[0]
+            nonNull.insert(parameters[0])
             slot = 1
         }
         for (index, type) in descriptor.parameters.enumerated() {
-            let value = Value.parameter("p\(index)", try valueType(type))
+            let value = Value.parameter("p\(index)", valueType(type))
             parameters.append(value)
             locals[slot] = value
             slot += type.isCategory2 ? 2 : 1
         }
-        function = Function(parameters: parameters, returns: try descriptor.returns.map(valueType), blocks: [])
-        state = State(locals: locals)
+        self.parameters = parameters
+        initial = State(locals: locals)
+        state = initial
     }
 
-    mutating func build(_ blocks: [BasicBlock]) throws -> Function {
-        for (index, source) in blocks.enumerated() {
-            block = source.start
-            var phis: [Phi] = []
-            if index > 0 {
-                // Nothing leads here: dead code.
-                guard let incoming = edges[source.start] else { continue }
-                state = merge(incoming, into: &phis)
-            }
-            var instructions: [Operation] = []
+    mutating func build() throws -> Function {
+        let reachable = analysis.blocks.filter { analysis.entryFrames[$0.start] != nil }
+        for block in reachable { try declare(block.start) }
+        try enter(reachable[0].start, from: .entry, with: initial)
+        var blocks: [Block] = []
+        for (index, block) in analysis.blocks.enumerated() {
+            guard let join = joins[block.start] else { continue }
+            state = join.state
+            var operations: [Operation] = []
             var terminator: Terminator?
             for instruction in code.instructions
-            where instruction.offset >= source.start && instruction.offset < source.end {
-                terminator = try lower(instruction, into: &instructions)
+            where instruction.offset >= block.start && instruction.offset < block.end {
+                terminator = try lower(instruction, into: &operations)
             }
             if terminator == nil {
-                guard index + 1 < blocks.count else { throw Unsupported(reason: "falls off the end") }
-                terminator = .jump(blocks[index + 1].start)
+                guard index + 1 < analysis.blocks.count else { throw Unsupported(reason: "falls off the end") }
+                terminator = .jump(analysis.blocks[index + 1].start)
             }
-            switch terminator! {
-            case .jump(let target):
-                edges[target, default: []].append((block, state))
-            case .branch(_, let then, let otherwise):
-                edges[then, default: []].append((block, state))
-                edges[otherwise, default: []].append((block, state))
-            case .return:
-                break
+            for successor in Set(terminator!.successors).sorted() {
+                guard joins[successor]?.caught == nil else {
+                    throw Unsupported(reason: "a handler that code runs into")
+                }
+                try enter(successor, from: .block(block.start), with: state)
             }
-            function.blocks.append(
-                Block(id: block, phis: phis, instructions: instructions, terminator: terminator!))
+            blocks.append(Block(
+                id: block.start, caught: join.caught, operations: operations, terminator: terminator!))
         }
-        return function
-    }
-
-    /// Where the edges agree, their value; where they differ, a phi. A local
-    /// that an edge lacks, or has with another type, is unreadable.
-    private mutating func merge(_ incoming: [(from: Int, state: State)], into phis: inout [Phi]) -> State {
-        func join(_ values: [Value?]) -> Value? {
-            guard let first = values[0], values.allSatisfy({ $0?.type == first.type }) else { return nil }
-            if values.allSatisfy({ $0 == first }) { return first }
-            let result = newResult(first.type)
-            phis.append(Phi(
-                result: result,
-                incoming: zip(values, incoming).map { Incoming(value: $0!, from: $1.from) }))
-            return result
-        }
-        var merged = incoming[0].state
-        for slot in merged.locals.indices {
-            merged.locals[slot] = join(incoming.map { $0.state.locals[slot] })
-        }
-        // The verifier has checked that the stacks have one shape.
-        for depth in merged.stack.indices {
-            merged.stack[depth] = join(incoming.map { $0.state.stack[depth] })!
-        }
-        return merged
+        // Edges backward add to the phis of blocks that are done.
+        for index in blocks.indices { blocks[index].phis = joins[blocks[index].id]!.phis }
+        return Function(parameters: parameters, blocks: blocks)
     }
 
     private mutating func newResult(_ type: ValueType) -> Value {
         results += 1
         return .result(results, type)
+    }
+
+    /// A phi for everything that the verifier says the block can read.
+    private mutating func declare(_ start: Int) throws {
+        let frame = analysis.entryFrames[start]!
+        var join = Join(state: State(locals: Array(repeating: nil, count: code.maxLocals)))
+        func phi(_ slot: Int, _ type: ValueType) -> Value {
+            let result = newResult(type)
+            join.slots.append(slot)
+            join.phis.append(Phi(result: result, incoming: []))
+            return result
+        }
+        for (slot, local) in frame.locals.enumerated() {
+            guard case .value(let type) = local else { continue }
+            join.state.locals[slot] = phi(slot, valueType(type))
+        }
+        if code.exceptionTable.contains(where: { $0.handlerPC == start }) {
+            join.caught = newResult(.ptr)
+            join.state.stack = [join.caught!]
+        } else {
+            join.state.stack = frame.stack.enumerated().map { phi(code.maxLocals + $0, valueType($1)) }
+        }
+        joins[start] = join
+    }
+
+    private mutating func enter(_ start: Int, from edge: Edge, with state: State) throws {
+        guard var join = joins[start] else { throw Unsupported(reason: "branch into dead code") }
+        for (index, slot) in join.slots.enumerated() {
+            let type = join.phis[index].result.type
+            let value: Value?
+            if slot < code.maxLocals {
+                // The verifier lets a local through that only some paths have
+                // assigned. Nothing reads it after the others.
+                value = state.locals[slot] ?? (type == .ptr ? .null : .constant(0, type))
+            } else {
+                let depth = slot - code.maxLocals
+                value = state.stack.indices.contains(depth) ? state.stack[depth] : nil
+            }
+            guard let value, value.type == type else { throw Unsupported(reason: "a value that an edge lacks") }
+            join.phis[index].incoming.append(Incoming(value: value, from: edge))
+        }
+        joins[start] = join
     }
 
     private mutating func pop() throws -> Value {
@@ -141,7 +171,8 @@ private struct Builder {
         let value = try pop()
         guard state.locals.indices.contains(slot) else { throw Unsupported(reason: "local out of bounds") }
         state.locals[slot] = value
-        if value.type == .i64, slot + 1 < state.locals.count { state.locals[slot + 1] = nil }
+        if value.type.isWide, slot + 1 < state.locals.count { state.locals[slot + 1] = nil }
+        if slot > 0, state.locals[slot - 1]?.type.isWide == true { state.locals[slot - 1] = nil }
     }
 
     private mutating func binary(
@@ -189,19 +220,122 @@ private struct Builder {
         push(binary(op, value, masked, into: &out))
     }
 
-    private func forward(_ instruction: Instruction) throws -> Int {
-        guard case .branch(let target) = instruction.operand, target > instruction.offset else {
-            throw Unsupported(reason: "loop")
-        }
-        return target
-    }
-
     private func branch(
         _ instruction: Instruction, _ predicate: Predicate, _ left: Value, _ right: Value
     ) throws -> Terminator {
-        .branch(
+        guard case .branch(let target) = instruction.operand else { throw Unsupported(reason: "operand") }
+        return .branch(
             Comparison(predicate: predicate, left: left, right: right),
-            then: try forward(instruction), else: instruction.offset + instruction.length)
+            then: target, else: instruction.offset + instruction.length)
+    }
+
+    /// An operation that takes `pops` values and leaves one of type `result`.
+    private mutating func java(
+        _ kind: OperationKind, _ instruction: Instruction, pops: Int, result: ValueType?,
+        checks: Checks = [], into out: inout [Operation]
+    ) throws {
+        guard state.stack.count >= pops else { throw Unsupported(reason: "stack underflow") }
+        let operands = Array(state.stack.suffix(pops))
+        var checks = checks
+        if checks.contains(.null), let receiver = operands.first, nonNull.contains(receiver) {
+            checks.remove(.null)
+        }
+        let offset = instruction.offset
+        var handlers: [Int] = []
+        for handler in code.exceptionTable where handler.startPC <= offset && offset < handler.endPC {
+            guard !handlers.contains(handler.handlerPC), joins[handler.handlerPC] != nil else { continue }
+            handlers.append(handler.handlerPC)
+            // The locals as they are now, before the operation.
+            try enter(handler.handlerPC, from: .throwing(offset), with: state)
+        }
+        state.stack.removeLast(pops)
+        let value = result.map { newResult($0) }
+        if let value {
+            push(value)
+            if kind == .allocation || kind == .arrayAllocation || kind == .constantObject {
+                nonNull.insert(value)
+            }
+        }
+        out.append(.java(JavaOperation(
+            kind: kind, offset: offset, operands: operands, result: value, checks: checks, handlers: handlers)))
+    }
+
+    private func entry(_ index: Int) throws -> ConstantPoolEntry {
+        try classFile.pool.entry(at: index, source: classFile.thisClass)
+    }
+
+    private func index(of instruction: Instruction) throws -> Int {
+        switch instruction.operand {
+        case .constantPool(let index), .invokeInterface(let index, _), .invokeDynamic(let index),
+            .multiArray(let index, _):
+            return index
+        default: throw Unsupported(reason: "operand")
+        }
+    }
+
+    /// The descriptor of the field or method that an instruction names.
+    private func descriptor(of instruction: Instruction) throws -> String {
+        let named: Int
+        switch try entry(index(of: instruction)) {
+        case .fieldref(_, let nameAndType), .methodref(_, let nameAndType),
+            .interfaceMethodref(_, let nameAndType), .invokeDynamic(_, let nameAndType):
+            named = nameAndType
+        default: throw Unsupported(reason: "constant")
+        }
+        guard case .nameAndType(_, let descriptor) = try entry(named) else {
+            throw Unsupported(reason: "constant")
+        }
+        return try classFile.pool.utf8(at: descriptor, source: classFile.thisClass)
+    }
+
+    private mutating func call(_ instruction: Instruction, into out: inout [Operation]) throws {
+        let parsed = try parseMethodDescriptor(descriptor(of: instruction))
+        var pops = parsed.parameters.count
+        var checks: Checks = []
+        var kind = OperationKind.call
+        switch instruction.opcode {
+        case .invokestatic: checks = .classInit
+        case .invokedynamic: kind = .dynamicCall
+        default:
+            pops += 1
+            checks = .null
+        }
+        try java(kind, instruction, pops: pops, result: parsed.returns.map(valueType), checks: checks, into: &out)
+    }
+
+    private mutating func constant(_ instruction: Instruction, into out: inout [Operation]) throws {
+        switch try entry(index(of: instruction)) {
+        case .integer(let number): push(.constant(Int64(number), .i32))
+        case .float(let number): push(.constant(Int64(number.bitPattern), .f32))
+        case .long(let number): push(.constant(Int64(number), .i64))
+        case .double(let number): push(.constant(Int64(bitPattern: number.bitPattern), .f64))
+        default: try java(.constantObject, instruction, pops: 0, result: .ptr, into: &out)
+        }
+    }
+
+    /// The stack instructions move longs and doubles as one entry.
+    private mutating func shuffle(_ opcode: Opcode) throws {
+        /// The values that make up the next `slots` stack slots.
+        func take(_ slots: Int) throws -> [Value] {
+            let first = try pop()
+            if slots == 1 || first.type.isWide { return [first] }
+            return [try pop(), first]
+        }
+        switch opcode {
+        case .pop: _ = try pop()
+        case .pop2: _ = try take(2)
+        case .swap:
+            let first = try pop()
+            let second = try pop()
+            push(first)
+            push(second)
+        default:
+            let copied = try take([.dup, .dupX1, .dupX2].contains(opcode) ? 1 : 2)
+            var skipped: [Value] = []
+            if opcode == .dupX1 || opcode == .dup2X1 { skipped = try take(1) }
+            if opcode == .dupX2 || opcode == .dup2X2 { skipped = try take(2) }
+            state.stack += copied + skipped + copied
+        }
     }
 
     /// Lowers one instruction; returns how the block ends if it ends here.
@@ -216,27 +350,31 @@ private struct Builder {
             push(.constant(Int64(opcode.rawValue) - 0x03, .i32))
         case .lconst0, .lconst1:
             push(.constant(opcode == .lconst0 ? 0 : 1, .i64))
+        case .fconst0, .fconst1, .fconst2:
+            let number: Float = opcode == .fconst0 ? 0 : opcode == .fconst1 ? 1 : 2
+            push(.constant(Int64(number.bitPattern), .f32))
+        case .dconst0, .dconst1:
+            let number: Double = opcode == .dconst0 ? 0 : 1
+            push(.constant(Int64(bitPattern: number.bitPattern), .f64))
         case .bipush, .sipush:
             guard case .immediate(let number) = instruction.operand else { throw Unsupported(reason: "operand") }
             push(.constant(Int64(number), .i32))
-        case .ldc, .ldcW, .ldc2W:
-            guard case .constantPool(let index) = instruction.operand else { throw Unsupported(reason: "operand") }
-            switch try classFile.pool.entry(at: index, source: classFile.thisClass) {
-            case .integer(let number): push(.constant(Int64(number), .i32))
-            case .long(let number): push(.constant(Int64(number), .i64))
-            default: throw Unsupported(reason: "constant")
-            }
-        case .iload, .lload, .aload:
+        case .ldc, .ldcW, .ldc2W: try constant(instruction, into: &out)
+        case .iload, .lload, .fload, .dload, .aload:
             guard case .localSlot(let slot) = instruction.operand else { throw Unsupported(reason: "operand") }
             try load(slot)
-        case .istore, .lstore, .astore:
+        case .istore, .lstore, .fstore, .dstore, .astore:
             guard case .localSlot(let slot) = instruction.operand else { throw Unsupported(reason: "operand") }
             try store(slot)
         case .iload0, .iload1, .iload2, .iload3: try load(Int(opcode.rawValue - Opcode.iload0.rawValue))
         case .lload0, .lload1, .lload2, .lload3: try load(Int(opcode.rawValue - Opcode.lload0.rawValue))
+        case .fload0, .fload1, .fload2, .fload3: try load(Int(opcode.rawValue - Opcode.fload0.rawValue))
+        case .dload0, .dload1, .dload2, .dload3: try load(Int(opcode.rawValue - Opcode.dload0.rawValue))
         case .aload0, .aload1, .aload2, .aload3: try load(Int(opcode.rawValue - Opcode.aload0.rawValue))
         case .istore0, .istore1, .istore2, .istore3: try store(Int(opcode.rawValue - Opcode.istore0.rawValue))
         case .lstore0, .lstore1, .lstore2, .lstore3: try store(Int(opcode.rawValue - Opcode.lstore0.rawValue))
+        case .fstore0, .fstore1, .fstore2, .fstore3: try store(Int(opcode.rawValue - Opcode.fstore0.rawValue))
+        case .dstore0, .dstore1, .dstore2, .dstore3: try store(Int(opcode.rawValue - Opcode.dstore0.rawValue))
         case .astore0, .astore1, .astore2, .astore3: try store(Int(opcode.rawValue - Opcode.astore0.rawValue))
         case .iinc:
             guard case .increment(let slot, let amount) = instruction.operand else {
@@ -246,16 +384,7 @@ private struct Builder {
             push(.constant(Int64(amount), .i32))
             try arithmetic(.add, into: &out)
             try store(slot)
-        case .pop: _ = try pop()
-        case .dup:
-            let value = try pop()
-            push(value)
-            push(value)
-        case .swap:
-            let first = try pop()
-            let second = try pop()
-            push(first)
-            push(second)
+        case .pop, .pop2, .dup, .dupX1, .dupX2, .dup2, .dup2X1, .dup2X2, .swap: try shuffle(opcode)
         case .iadd, .ladd: try arithmetic(.add, into: &out)
         case .isub, .lsub: try arithmetic(.sub, into: &out)
         case .imul, .lmul: try arithmetic(.mul, into: &out)
@@ -279,6 +408,61 @@ private struct Builder {
             let result = newResult(.i32)
             out.append(.compareLong(left, right, result: result))
             push(result)
+        case .idiv, .irem: try java(.division, instruction, pops: 2, result: .i32, into: &out)
+        case .ldiv, .lrem: try java(.division, instruction, pops: 2, result: .i64, into: &out)
+        case .fadd, .fsub, .fmul, .fdiv, .frem:
+            try java(.floatingPoint, instruction, pops: 2, result: .f32, into: &out)
+        case .dadd, .dsub, .dmul, .ddiv, .drem:
+            try java(.floatingPoint, instruction, pops: 2, result: .f64, into: &out)
+        case .fneg, .i2f, .l2f, .d2f: try java(.floatingPoint, instruction, pops: 1, result: .f32, into: &out)
+        case .dneg, .i2d, .l2d, .f2d: try java(.floatingPoint, instruction, pops: 1, result: .f64, into: &out)
+        case .f2i, .d2i: try java(.floatingPoint, instruction, pops: 1, result: .i32, into: &out)
+        case .f2l, .d2l: try java(.floatingPoint, instruction, pops: 1, result: .i64, into: &out)
+        case .fcmpl, .fcmpg, .dcmpl, .dcmpg:
+            try java(.floatingPoint, instruction, pops: 2, result: .i32, into: &out)
+        case .getstatic, .getfield:
+            let type = valueType(try parseFieldDescriptor(descriptor(of: instruction)))
+            if opcode == .getstatic {
+                try java(.staticRead, instruction, pops: 0, result: type, checks: .classInit, into: &out)
+            } else {
+                try java(.fieldRead, instruction, pops: 1, result: type, checks: .null, into: &out)
+            }
+        case .putstatic:
+            try java(.staticWrite, instruction, pops: 1, result: nil, checks: .classInit, into: &out)
+        case .putfield: try java(.fieldWrite, instruction, pops: 2, result: nil, checks: .null, into: &out)
+        case .invokevirtual, .invokespecial, .invokestatic, .invokeinterface, .invokedynamic:
+            try call(instruction, into: &out)
+        case .new_:
+            // `String.<init>` rewrites the locals and the stack of the emitter.
+            if case .class(let name) = try entry(index(of: instruction)),
+                try classFile.pool.utf8(at: name, source: classFile.thisClass) == "java/lang/String"
+            {
+                throw Unsupported(reason: "new String")
+            }
+            try java(.allocation, instruction, pops: 0, result: .ptr, checks: .classInit, into: &out)
+        case .newarray, .anewarray: try java(.arrayAllocation, instruction, pops: 1, result: .ptr, into: &out)
+        case .multianewarray:
+            guard case .multiArray(_, let dimensions) = instruction.operand else {
+                throw Unsupported(reason: "operand")
+            }
+            try java(.arrayAllocation, instruction, pops: dimensions, result: .ptr, into: &out)
+        case .arraylength:
+            try java(.arrayLength, instruction, pops: 1, result: .i32, checks: .null, into: &out)
+        case .iaload, .baload, .caload, .saload:
+            try java(.arrayRead, instruction, pops: 2, result: .i32, checks: .null, into: &out)
+        case .laload: try java(.arrayRead, instruction, pops: 2, result: .i64, checks: .null, into: &out)
+        case .faload: try java(.arrayRead, instruction, pops: 2, result: .f32, checks: .null, into: &out)
+        case .daload: try java(.arrayRead, instruction, pops: 2, result: .f64, checks: .null, into: &out)
+        case .aaload: try java(.arrayRead, instruction, pops: 2, result: .ptr, checks: .null, into: &out)
+        case .iastore, .lastore, .fastore, .dastore, .aastore, .bastore, .castore, .sastore:
+            try java(.arrayWrite, instruction, pops: 3, result: nil, checks: .null, into: &out)
+        case .checkcast: try java(.typeCheck, instruction, pops: 1, result: .ptr, into: &out)
+        case .instanceof: try java(.typeCheck, instruction, pops: 1, result: .i32, into: &out)
+        case .monitorenter: try java(.monitorEnter, instruction, pops: 1, result: nil, checks: .null, into: &out)
+        case .monitorexit: try java(.monitorExit, instruction, pops: 1, result: nil, into: &out)
+        case .athrow:
+            try java(.throw, instruction, pops: 1, result: nil, checks: .null, into: &out)
+            return .thrown
         case .ifeq, .ifne, .iflt, .ifge, .ifgt, .ifle:
             let predicates: [Predicate] = [.eq, .ne, .slt, .sge, .sgt, .sle]
             let predicate = predicates[Int(opcode.rawValue - Opcode.ifeq.rawValue)]
@@ -294,21 +478,38 @@ private struct Builder {
             return try branch(instruction, opcode == .ifAcmpeq ? .eq : .ne, left, right)
         case .ifnull, .ifnonnull:
             return try branch(instruction, opcode == .ifnull ? .eq : .ne, try pop(), .null)
-        case .goto_, .gotoW: return .jump(try forward(instruction))
+        case .goto_, .gotoW:
+            guard case .branch(let target) = instruction.operand else { throw Unsupported(reason: "operand") }
+            return .jump(target)
+        case .tableswitch:
+            guard case .tableSwitch(let otherwise, let low, _, let targets) = instruction.operand else {
+                throw Unsupported(reason: "operand")
+            }
+            let cases = targets.enumerated().map {
+                SwitchCase(match: Int32(truncatingIfNeeded: Int(low) + $0.offset), target: $0.element)
+            }
+            return .select(try pop(), cases: cases, otherwise: otherwise)
+        case .lookupswitch:
+            guard case .lookupSwitch(let otherwise, let pairs) = instruction.operand else {
+                throw Unsupported(reason: "operand")
+            }
+            let cases = pairs.map { SwitchCase(match: Int32(truncatingIfNeeded: $0.match), target: $0.target) }
+            return .select(try pop(), cases: cases, otherwise: otherwise)
         case .ireturn: return .return(narrow(try pop(), to: returnDescriptor, into: &out))
-        case .lreturn, .areturn: return .return(try pop())
+        case .lreturn, .freturn, .dreturn, .areturn: return .return(try pop())
         case .return_: return .return(nil)
-        default: throw Unsupported(reason: "\(opcode)")
+        case .jsr, .jsrW, .ret, .wide: throw Unsupported(reason: "\(opcode)")
         }
         return nil
     }
 }
 
-private func valueType(_ type: JvmType) throws -> ValueType {
+private func valueType(_ type: JvmType) -> ValueType {
     switch type {
     case .int: .i32
     case .long: .i64
-    case .float, .double: throw Unsupported(reason: "floating point")
+    case .float: .f32
+    case .double: .f64
     case .null, .object, .array: .ptr
     }
 }

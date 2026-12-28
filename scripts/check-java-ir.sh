@@ -13,15 +13,23 @@ mkdir -p "$OUT/classes"
 "$JAVA_HOME/bin/javac" --release 21 -d "$OUT/classes" fixtures/javair/src/*.java
 
 fail=0
-for main in LeafOps; do
-  "$JAVA_HOME/bin/java" -cp "$OUT/classes" "$main" >"$OUT/$main.jvm.out"
+for main in LeafOps Shapes; do
+  # Shapes ends with an uncaught exception, so both runs have to fail alike.
+  code=0
+  "$JAVA_HOME/bin/java" -cp "$OUT/classes" "$main" >"$OUT/$main.jvm.out" 2>/dev/null || code=$?
   for level in 0 2; do
+    got=0
     if "$SPACEBOUND" build --java-ir --no-cache "-O$level" --jdk "$JAVA_HOME" --main-class "$main" \
-        --stats-json "$OUT/$main.json" -o "$OUT/$main" "$OUT/classes" >"$OUT/$main.build.log" 2>&1 &&
-      "$OUT/$main" >"$OUT/$main.sb.out" 2>&1 && cmp -s "$OUT/$main.jvm.out" "$OUT/$main.sb.out"; then
-      echo "ok $main -O$level"
+        --stats-json "$OUT/$main.json" -o "$OUT/$main" "$OUT/classes" >"$OUT/$main.build.log" 2>&1; then
+      "$OUT/$main" >"$OUT/$main.sb.out" 2>"$OUT/$main.sb.err" || got=$?
+      if [ "$got" = "$code" ] && cmp -s "$OUT/$main.jvm.out" "$OUT/$main.sb.out"; then
+        echo "ok $main -O$level"
+      else
+        echo "FAIL $main -O$level: exit $got, JVM $code"; diff "$OUT/$main.jvm.out" "$OUT/$main.sb.out" | head -10 || true
+        fail=1
+      fi
     else
-      echo "FAIL $main -O$level"; fail=1
+      echo "FAIL $main -O$level: build"; tail -20 "$OUT/$main.build.log"; fail=1
     fi
     grep -E '"methods_(via_java_ir|emitted)"' "$OUT/$main.json" || true
   done

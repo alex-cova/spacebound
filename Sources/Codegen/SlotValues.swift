@@ -50,6 +50,10 @@ struct SlotValues {
         names[value].map(nonNull.contains) ?? false
     }
 
+    func isNonNull(slot: String) -> Bool {
+        slots[slot].map(nonNull.contains) ?? false
+    }
+
     mutating func follow(_ line: String) {
         let text = line.utf8
         guard let first = text.first else { return }

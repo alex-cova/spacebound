@@ -1,4 +1,5 @@
 import ClassFile
+import Foundation
 import Optimizer
 import Analysis
 
@@ -697,21 +698,20 @@ struct ModuleGen {
                         className: classFile.thisClass, name: method.name, descriptor: method.descriptor))
                     continue
                 }
-                if let body = javaIRBody(of: method, analysis: analysis) {
-                    bodies.append(body)
-                    viaJavaIR += 1
-                    emitted.append(mangleMethod(
-                        className: classFile.thisClass, name: method.name, descriptor: method.descriptor))
-                    continue
-                }
                 var emitter = try MethodEmitter(
                     classFile: classFile, method: method, analysis: analysis,
                     context: context, source: source, nodes: TraceNodes(first: nextNode, number: traced.count))
-                let body = try emitter.run(
-                    declares: &declares,
-                    fieldGlobals: &fieldGlobals,
-                    stringConstants: &stringConstants,
-                    stringStaticInits: &stringStaticInits)
+                let body: String
+                if let function = javaIR(of: method, analysis: analysis) {
+                    body = try emitter.run(
+                        function, declares: &declares, fieldGlobals: &fieldGlobals,
+                        stringConstants: &stringConstants, stringStaticInits: &stringStaticInits)
+                    viaJavaIR += 1
+                } else {
+                    body = try emitter.run(
+                        declares: &declares, fieldGlobals: &fieldGlobals,
+                        stringConstants: &stringConstants, stringStaticInits: &stringStaticInits)
+                }
                 let symbol = mangleMethod(
                     className: classFile.thisClass, name: method.name, descriptor: method.descriptor)
                 if let nodes = emitter.nodes, nodes.changes > 0 {
@@ -805,19 +805,23 @@ struct ModuleGen {
         return (trimUnusedIRDeclarations(lines), diagnostics)
     }
 
-    /// The method compiled through the optimizer's IR, or nil if the direct
-    /// emitter has to do it: the IR doesn't cover it, or the emitter adds
-    /// something to it.
-    private func javaIRBody(of method: MethodInfo, analysis: MethodAnalysis) -> String? {
-        guard context.usesJavaIR, !context.recordsCoverage,
+    /// The method in the optimizer's IR, or nil if the direct emitter has to
+    /// compile it: the IR doesn't cover it, or the emitter changes what some of
+    /// its instructions do.
+    private func javaIR(of method: MethodInfo, analysis: MethodAnalysis) -> Function? {
+        guard context.usesJavaIR,
             !isDefaultedInitializer(owner: classFile.thisClass, name: method.name),
-            !drainsClearedReferences(owner: classFile.thisClass, name: method.name),
-            let function = try? buildFunction(classFile, method, blocks: analysis.blocks)
+            !drainsClearedReferences(owner: classFile.thisClass, name: method.name)
         else { return nil }
-        return emitLLVM(
-            function,
-            symbol: mangleMethod(className: classFile.thisClass, name: method.name, descriptor: method.descriptor),
-            linkage: isModuleLocalMethod(method, in: classFile) ? "internal " : "")
+        do {
+            return try buildFunction(classFile, method, analysis: analysis)
+        } catch {
+            if ProcessInfo.processInfo.environment["SPACEBOUND_JAVA_IR_LOG"] != nil {
+                FileHandle.standardError.write(Data(
+                    "java-ir: \(classFile.thisClass).\(method.name)\(method.descriptor): \(error)\n".utf8))
+            }
+            return nil
+        }
     }
 
     private mutating func trace(_ symbol: String, name: String, nodes: TraceNodes) {
@@ -2727,6 +2731,12 @@ struct MethodEmitter {
             stringConstants = self.stringConstants
             stringStaticInits = self.stringStaticInits
         }
+        emitPrologue()
+        return try emitBody()
+    }
+
+    /// The header of the function, its slots, and what it does on entry.
+    mutating func emitPrologue() {
         // llvmParamList names arguments %p0..%p{n-1}. The prologue names
         // locals %l0..%l{maxLocals-1}, stack slots %s0..%s{maxStack-1}, and
         // widened parameters %px0..%px{n-1}. fresh() shares one counter
@@ -2788,6 +2798,10 @@ struct MethodEmitter {
         }
         entryIndex = lines.count
         emitCoverage(kind: "compiled", owner: classFile.thisClass, name: method.name, descriptor: method.descriptor)
+    }
+
+    private mutating func emitBody() throws -> String {
+        let isStatic = method.accessFlags & 0x0008 != 0
         guard let first = analysis.blocks.first else {
             // No code (abstract/native slipped through): return a default.
             unwinds = true
@@ -2998,7 +3012,7 @@ struct MethodEmitter {
     }
 
     /// Ends the method: the code that places in it share.
-    private mutating func emitTrailer() {
+    mutating func emitTrailer() {
         lines += trailer
         let calls = nodes?.changes ?? 0 > 0
         if unwinds || calls {
