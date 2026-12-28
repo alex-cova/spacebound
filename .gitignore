@@ -25,3 +25,4 @@ fixtures/https/build/
 fixtures/jvm/build/
 fixtures/boot/target/
 fixtures/clinic/target/
+fixtures/bench/build/
