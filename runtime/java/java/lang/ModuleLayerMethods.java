@@ -87,19 +87,19 @@ final class ModuleLayerMethods {
     }
 
     static ModuleLayer.Controller defineModulesWithOneLoader(
-            ModuleLayer layer, Configuration configuration, List<ModuleLayer> parentLayers,
+            Configuration configuration, List<ModuleLayer> parentLayers,
             ClassLoader parentLoader) {
         throw unsupportedLayer();
     }
 
     static ModuleLayer.Controller defineModulesWithManyLoaders(
-            ModuleLayer layer, Configuration configuration, List<ModuleLayer> parentLayers,
+            Configuration configuration, List<ModuleLayer> parentLayers,
             ClassLoader parentLoader) {
         throw unsupportedLayer();
     }
 
     static ModuleLayer.Controller defineModules(
-            ModuleLayer layer, Configuration configuration, List<ModuleLayer> parentLayers,
+            Configuration configuration, List<ModuleLayer> parentLayers,
             Function<String, ClassLoader> loaderFor) {
         throw unsupportedLayer();
     }

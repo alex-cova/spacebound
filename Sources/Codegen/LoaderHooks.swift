@@ -109,7 +109,7 @@ private let domainClasses = ["java/security/ProtectionDomain", "java/security/Co
 /// of them, and what would make one aborts. The JDK's modules answer for their
 /// names; see `loaderFunction`.
 func isNameOnlyClass(_ name: String) -> Bool {
-    name.hasPrefix("java/lang/module/")
+    name.hasPrefix("java/lang/module/") && addedMethodOwner(name) == nil
         || name == "java/lang/ModuleLayer"
 }
 
