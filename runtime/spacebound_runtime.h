@@ -602,6 +602,8 @@ void *spacebound_array_clone(void *array);
 void spacebound_index_exception_init(void *exc, long long index);
 // Implicit array bounds failure: "Index i out of bounds for length n".
 void spacebound_throw_aioobe(int index, int length);
+void spacebound_throw_null(int line, const char *message);
+void spacebound_throw_index(int line, int index, int length);
 // Appendable.append for a StringBuilder receiver. A null CharSequence appends
 // "null". A String or StringBuilder is appended as bytes. Any other receiver
 // or argument throws InternalError naming that class.
@@ -1080,5 +1082,23 @@ typedef struct {
     const char *version, *runtime_version, *date, *vendor, *vendor_version;
 } spacebound_java_release_t;
 void spacebound_set_java_release(const spacebound_java_release_t *release);
+
+// What exported functions of a library call; see sb_library.h. The caller frees
+// the memory of buffers. In them, NULL data stands for null.
+typedef struct {
+    unsigned char *data;
+    int64_t length;
+} spacebound_library_buffer_t;
+typedef struct {
+    spacebound_library_buffer_t classes, message, trace;
+} spacebound_library_error_t;
+void spacebound_library_start(void);
+void spacebound_library_started(void);
+void spacebound_library_enter(void (*start)(void), void *frame);
+void spacebound_library_leave(spacebound_library_error_t *error);
+void *spacebound_library_string(const unsigned char *text, int64_t length);
+void *spacebound_library_byte_array(const unsigned char *bytes, int64_t length);
+unsigned char *spacebound_library_text(void *string, int64_t *length);
+unsigned char *spacebound_library_bytes(void *array, int64_t *length);
 
 #endif
