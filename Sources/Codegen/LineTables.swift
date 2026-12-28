@@ -25,8 +25,10 @@ enum LineTable {
     /// The first number of a metadata node that belongs to a method.
     static let firstNode = 10
     /// What a function in the tables needs. The runtime follows the frame
-    /// pointers; a call in place of a return would leave no trace.
-    static let attributes = "\(caller) \"disable-tail-calls\"=\"true\""
+    /// pointers; a call in place of a return would leave no trace. On arm64,
+    /// Clang moves equal code of a method that always throws into a function
+    /// that they share, and its lines are gone then.
+    static let attributes = "\(caller) \"disable-tail-calls\"=\"true\" \"nooutline\""
     /// What any other function needs that calls something: the way through it.
     static let caller = "nounwind \"frame-pointer\"=\"all\""
 
