@@ -224,7 +224,7 @@ public func runBuild(_ request: BuildRequest) throws {
                 seconds: Date().timeIntervalSince(started),
                 toolchainSeconds: toolchainSeconds, fingerprintSeconds: fingerprintSeconds)
         {
-            for warning in record.warnings { fputs(warning, stderr) }
+            for warning in record.warnings { writeStandardError(warning) }
             if let path = request.statsJson { try writeStatsFile(stats, path: path) }
             if request.verbose { print("spacebound: \(request.output) is up to date") }
             return
@@ -386,11 +386,19 @@ private func buildExecutable(
     } else {
         loadClass = nil
     }
+    let resourceCatalog = universe.lazyCatalog
+    lazy var serviceProviders = inputServiceProviders(request.inputs, catalog: resourceCatalog)
+    let hasHostResolverProvider = !(serviceProviders["java/net/spi/InetAddressResolverProvider"] ?? []).isEmpty
     let reachStarted = Date()
     let skipReflectBody = { (ref: MethodRef, _: MethodInfo) -> Bool in
+        // A program that supplies an InetAddressResolverProvider runs the
+        // JDK's ServiceLoader path for it.
+        if hasHostResolverProvider, ref.className == "java/net/InetAddress", ref.name == "resolver" {
+            return false
+        }
         // Runtime-owned bodies never run, so scanning them would only
         // pull initializers and classes the image never needs.
-        isRuntimeOwnedClass(ref.className)
+        return isRuntimeOwnedClass(ref.className)
             || isHookedJDKBody(owner: ref.className, name: ref.name, descriptor: ref.descriptor)
     }
     var entries = [entry]
@@ -421,8 +429,6 @@ private func buildExecutable(
     // that a framework later loads by that name. Library text can do the
     // same only in a direct `Class.forName` call.
     let applicationClasses = reflectedClasses
-    let resourceCatalog = universe.lazyCatalog
-    lazy var serviceProviders = inputServiceProviders(request.inputs, catalog: resourceCatalog)
     let metadataHints = request.reflection == .minimal ? [] : try reachabilityHints(request.inputs, catalog: resourceCatalog)
     let givenNames = Set(workingClasses.keys)
     lazy var inputNames = givenNames.union(resourceCatalog?.indexedBinaryNames() ?? [])
@@ -748,10 +754,12 @@ private func buildExecutable(
         if isRuntimeOwnedClass(ref.className), !compilesIntrinsicBody(ref) {
             return nil
         }
+        let hostResolverBody = hasHostResolverProvider
+            && ref.className == "java/net/InetAddress" && ref.name == "resolver"
         if isIntrinsic(
             owner: ref.className, name: ref.name, descriptor: ref.descriptor,
             isStatic: reachableMethodIsStatic(ref, classes: allClasses), isLoaded: hasJDKVersion(ref.className)),
-            !compilesIntrinsicBody(ref)
+            !compilesIntrinsicBody(ref), !hostResolverBody
         {
             return nil
         }
@@ -896,10 +904,12 @@ private func buildExecutable(
         if isRuntimeOwnedClass(ref.className), !compilesIntrinsicBody(ref) {
             continue
         }
+        let hostResolverBody = hasHostResolverProvider
+            && ref.className == "java/net/InetAddress" && ref.name == "resolver"
         if isIntrinsic(
             owner: ref.className, name: ref.name, descriptor: ref.descriptor,
             isStatic: reachableMethodIsStatic(ref, classes: allClasses), isLoaded: hasJDKVersion(ref.className)),
-            !compilesIntrinsicBody(ref)
+            !compilesIntrinsicBody(ref), !hostResolverBody
         {
             continue
         }
@@ -961,7 +971,7 @@ private func buildExecutable(
         if let warning = missingClassesWarning(reachability.externalClasses.filter({
             !$0.hasPrefix("[") && missingClasses.cause(ofLoading: $0) == $0
         })) {
-            fputs(warning, stderr)
+            writeStandardError(warning)
             warnings.append(warning)
         }
     }
@@ -986,7 +996,8 @@ private func buildExecutable(
         missingClasses: missingClasses,
         jdkData: try (jdkCatalog?.dataFiles(for: universe.all) ?? [:]).merging(
             packageVersions(of: universe.all, catalog: resourceCatalog), uniquingKeysWith: { data, _ in data }),
-        recordsCoverage: request.recordsCoverage)
+        recordsCoverage: request.recordsCoverage,
+        hasHostResolverProvider: hasHostResolverProvider)
     layoutSeconds = Date().timeIntervalSince(layoutStarted)
 
     let tempDir = FileManager.default.temporaryDirectory
@@ -1004,7 +1015,7 @@ private func buildExecutable(
     }
     func failKeepingTemp(_ error: Error) throws -> Never {
         removeTempOnSuccess = false
-        fputs("spacebound: keeping temp files at \(tempDir.path)\n", stderr)
+        writeStandardError("spacebound: keeping temp files at \(tempDir.path)\n")
         throw error
     }
 
@@ -1291,10 +1302,11 @@ private func buildExecutable(
         bytes.withUnsafeBytes { digest.update($0) }
         return (path, digest.finalize())
     }
+    let linkFlags = unusedCodeFlags(targetTriple: report.targetTriple)
     let stamp = renderLinkStamp(
         target: report.targetTriple, abi: Toolchain.runtimeABIVersion,
         version: Toolchain.version, clang: clang.path, optimization: request.optimization,
-        output: outputPath,
+        output: outputPath, linkerFlags: linkFlags,
         modules: modules.map(\.digest), runtime: runtimeContent, launcher: launcherSource + resourceDigest,
         archives: archiveDigests)
     let stampURL = request.cacheDir.map { dir in
@@ -1326,7 +1338,7 @@ private func buildExecutable(
             try runClang(
                 clang.path,
                 args: objectFiles + [runtimeO.path, launcherO.path] + archiveArgs
-                    + unusedCodeFlags(targetTriple: report.targetTriple) + ["-o", tmpOut])
+                    + linkFlags + ["-o", tmpOut])
             clangInvocations += 1
         } catch {
             try failKeepingTemp(error)
@@ -1347,7 +1359,7 @@ private func buildExecutable(
                 // write to the same path before the next build.
                 try (stamp + "file \(fileIdentity(outputPath) ?? "")\n").write(to: stampURL, atomically: true, encoding: .utf8)
             } catch {
-                fputs("spacebound: could not record link stamp: \(error)\n", stderr)
+                writeStandardError("spacebound: could not record link stamp: \(error)\n")
             }
         }
     }
@@ -1382,7 +1394,7 @@ func objectKeyPrefix(_ toolchain: ToolchainReport) -> [String] {
 /// digests come from IR rather than objects, so the level needs its own line.
 func renderLinkStamp(
     target: String, abi: Int, version: String, clang: String,
-    optimization: OptimizationLevel, output: String,
+    optimization: OptimizationLevel, output: String, linkerFlags: [String] = [],
     modules: [String], runtime: String, launcher: String, archives: [(String, String)]
 ) -> String {
     var lines = [
@@ -1391,6 +1403,7 @@ func renderLinkStamp(
         "version \(version)",
         "clang \(clang)",
         "opt \(optimization.rawValue)",
+        "link \(linkerFlags.joined(separator: " "))",
         "output \(output)",
         "runtime \(SHA256.hex(runtime))",
         "launcher \(SHA256.hex(launcher))",

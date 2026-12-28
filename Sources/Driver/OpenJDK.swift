@@ -204,6 +204,8 @@ private let admittedWithNested: Set<String> = [
     "java/lang/invoke/MethodHandle", "java/lang/invoke/MethodHandles", "java/lang/invoke/MethodType",
     "java/lang/invoke/MethodHandleStatics", "java/lang/invoke/MethodTypeForm",
     "java/lang/invoke/WrongMethodTypeException",
+    // `readResolve` makes a nested PrivilegedExceptionAction.
+    "java/lang/invoke/SerializedLambda",
 ]
 
 /// Classes of `java.base` that the runtime has in C, with the classes nested
@@ -286,7 +288,7 @@ func withheldReason(for name: String) -> String? {
 /// compiles to the `NoClassDefFoundError` the JVM would throw if the module
 /// were absent; PetClinic's optional JAXB/H2 code paths need none of them.
 let optionalPlatformPrefixes = [
-    "java/awt/", "sun/awt/", "javax/imageio/", "javax/swing/", "javax/tools/",
+    "java/awt/", "sun/awt/", "javax/imageio/", "javax/swing/", "sun/swing/", "javax/tools/",
     "javax/lang/model/", "javax/script/", "jdk/net/", "javax/security/sasl/",
     "jdk/internal/module/",
 ]

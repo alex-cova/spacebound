@@ -1,0 +1,59 @@
+===version
+spacebound 0.1.0
+runtime ABI version: 15
+swift: unknown (empty output)
+clang: /usr/bin/clang
+clang version: clang version 17.0.0 (https://github.com/swiftlang/llvm-project.git 2e6139970eda445d9c6872c0ca293088b4e63dd2)
+target: aarch64-unknown-linux-gnu
+===phase4
+ok ops (exit 0)
+ok divzero (exit 1)
+ok divzeronest (exit 1)
+ok volops (exit 0)
+ok volspin (exit 0)
+ok volpub (exit 0)
+ok nomain (rejected)
+phase4=0
+===phase8
+ok cold (misses=29)
+ok warm (hits=29, link-only clang)
+ok par (misses=29)
+ok par (identical objects to sequential run)
+ok par (exit 0)
+ok clean
+ok clean-again
+ok plain
+ok up-to-date
+ok overwritten
+ok unrelated
+ok body-edit
+ok edit-back
+ok no-cache
+phase8=0
+===serialization
+Note: fixtures/serialization/src/ObjectStreams.java uses or overrides a deprecated API.
+Note: Recompile with -Xlint:deprecation for details.
+ok ObjectStreams
+ok SerializationHooks
+ok SerializationLimits
+SERIALIZATION PASSED
+serialization=0
+===fwprobe
+Note: fixtures/fwprobe/src/FwProxyClass.java uses or overrides a deprecated API.
+Note: Recompile with -Xlint:deprecation for details.
+ok inject (exit 0)
+ok proxy (exit 0)
+ok anno (exit 0)
+ok annoclass (exit 0)
+ok annomissing (exit 0)
+ok classquery (exit 0)
+ok tpvars (exit 0)
+ok methodtp (exit 0)
+ok canonical (exit 0)
+ok annoenum (exit 0)
+ok builtiniface (exit 0)
+ok domain (exit 0)
+ok proxyclass (exit 0)
+ok missingmember (TNP)
+FWPROBE PASSED
+fwprobe=0

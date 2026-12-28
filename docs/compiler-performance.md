@@ -128,7 +128,49 @@ Workload order:
   separately before changing its lifecycle.
 
 
+## Benchmark of `9eacec4` against its parent `aa2c52c` (macOS arm64, 2026-12-27)
+
+This benchmark exercises the reachability, code generation and Clang-batching
+change in commit `9eacec4` directly. Both compilers were built in release mode
+from clean worktrees on the same Mac (Apple M1 Pro, 10 cores, macOS 27.3,
+Swift 6.4.4, Apple Clang 21, JDK 21.0.11). The input was a freshly compiled
+`fixtures/core/src/LangCore.java` class directory (`--release 21`), and the
+edit replacement added one dead local-increment branch at the start of
+`main` without changing signatures. Each cell is the median of five complete
+runs on a fresh cache per run; `/usr/bin/time -l` supplied peak RSS and
+`--stats-json` supplied phase times. Raw results and provenance are in
+[`docs/audit/beta/evidence/26-goals-2026-12-27/benchmark/`](audit/beta/evidence/26-goals-2026-12-27/benchmark/).
+
+| Workload / phase | `aa2c52c` before | `9eacec4` after | Change |
+|---|---:|---:|---:|
+| Cold clean build: reachability | 4.094 s | 2.050 s | -50% |
+| Cold clean build: analyze | 0.082 s | 0.078 s | -5% |
+| Cold clean build: codegen | 1.252 s | 1.560 s | +25% |
+| Cold clean build: Clang objects | 8.772 s | 4.481 s | -49% |
+| Cold clean build: link | 0.328 s | 0.331 s | 0% |
+| Cold clean build: total (stats) | 15.207 s | 9.182 s | -40% |
+| Cold clean build: external wall | 15.281 s | 9.229 s | -40% |
+| Cold clean build: peak RSS | 503 MB | 501 MB | -0% |
+| Nothing changed: external wall | 0.203 s | 0.205 s | 0% |
+| Another `-o`: external wall | 5.612 s | 3.680 s | -34% |
+| One method body edited: external wall | 6.605 s | 3.786 s | -43% |
+| `--no-cache`: external wall | 14.673 s | 8.722 s | -41% |
+| `--no-cache`: peak RSS | 502 MB | 501 MB | 0% |
+
+The reachability and Clang batching gains are real and large. Cold codegen is
+slower by about 0.31 s on this fixture; the small-input path still pays the
+extra bookkeeping of the module-index/dependency snapshots. On the edited
+input, only one of 2,026 modules regenerates, so the codegen cost is paid
+once and the wall time drops by 43%. The PetClinic executable and its build
+timing are measured separately in [`docs/binary-size.md`](binary-size.md);
+the previous partial Boot observation in the section below remains the
+reference for that workload.
+
 ## Measurements on macOS arm64 (2026-12-27)
+
+> The tables in the rest of this section are the earlier measurements from
+> the same day, kept for the Boot and Shop figures. The `LangCore` rows above
+> repeat and supersede the `Small fixtures/core` rows there.
 
 Apple M1 Pro (10 cores), macOS 27.3, Swift 6.4.4, Apple Clang 21, JDK
 21.0.11, release Spacebound, `-O0`, fresh cache per run. Every figure is the

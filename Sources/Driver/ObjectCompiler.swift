@@ -66,7 +66,7 @@ struct ObjectCompiler: Sendable {
         do {
             try cache.store(object: output, key: digest)
         } catch {
-            fputs("spacebound: warning: cache store failed: \(error)\n", stderr)
+            writeStandardError("spacebound: warning: cache store failed: \(error)\n")
         }
     }
 

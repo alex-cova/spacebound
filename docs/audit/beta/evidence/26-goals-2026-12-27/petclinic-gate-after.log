@@ -1,0 +1,54 @@
+jar: /tmp/spring-petclinic-kotlin/build/libs/spring-petclinic-kotlin-4.2.0.jar ( 67M)
+spacebound build exit: 0
+main_class=org.springframework.samples.petclinic.PetClinicApplicationKt classes_loaded=37799 methods_reachable=213936 diagnostics=0 linked=True
+trying native executable on port 18083
+ok root-status(200)
+ok owners-status(200)
+ok root-body
+ok owners-body
+ok vets-status(200)
+ok vets-body
+ok vets-body
+ok vets-body
+ok vets-json-status(200)
+ok vets-json-body
+ok vets-json-body
+ok vets-xml-status(200)
+ok vets-xml-body
+ok search-one-status(302)
+ok search-one-location
+ok search-many-status(200)
+ok search-many-body
+ok search-none-status(200)
+ok search-none-body
+ok owner-status(200)
+ok owner-body
+ok owner-body
+ok owner-body
+ok owner-new-status(200)
+ok owner-new-body
+ok owner-edit-status(200)
+ok owner-edit-body
+ok owner-edit-body
+ok owner-invalid-status(200)
+ok owner-invalid-body
+ok owner-edit-invalid-status(200)
+ok owner-edit-invalid-body
+ok owner-create-status(302)
+ok owner-save-status(302)
+ok owner-save-location
+ok pet-new-status(200)
+ok pet-edit-status(200)
+ok pet-edit-body
+ok visit-new-status(200)
+ok visit-new-body
+ok pet-save-status(302)
+ok visit-save-status(302)
+ok oups-status(500)
+ok oups-body
+ok actuator-status(200)
+ok actuator-body
+ok actuator-body
+ok health-status(200)
+ok health-body
+ok PetClinic natively

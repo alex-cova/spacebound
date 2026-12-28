@@ -1,2 +1,2 @@
-treemap-comparator: java.util.TreeMap: sorted collections with a comparator are not supported
-treeset-comparator: java.util.TreeSet: sorted collections with a comparator are not supported
+treemap-comparator: SerializationLimits$NoCompare
+treeset-comparator: SerializationLimits$NoCompare

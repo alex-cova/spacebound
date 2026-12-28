@@ -83,6 +83,9 @@ func runtimeFunction(owner: String, name: String, descriptor: String, isStatic: 
         return "spacebound_double_to_hex"
     case ("java/lang/reflect/Proxy", "isProxyClass", "(Ljava/lang/Class;)Z", true):
         return "spacebound_proxy_is_class"
+    case ("java/lang/reflect/Proxy", "getProxyClass",
+        "(Ljava/lang/ClassLoader;[Ljava/lang/Class;)Ljava/lang/Class;", true):
+        return "spacebound_proxy_class"
     case ("java/lang/reflect/Proxy", "getInvocationHandler", _, true):
         return "spacebound_proxy_invocation_handler"
     case ("java/lang/Float", "valueOf", "(Ljava/lang/String;)Ljava/lang/Float;", true):
@@ -307,8 +310,6 @@ func isUnimplementedCall(caller: String, owner: String, name: String, descriptor
     case ("java/util/Tripwire", "trip"): return true
     // What another thread does and waits for.
     case ("sun/management/ThreadImpl", "getThreadInfo1"), ("sun/management/ThreadImpl", "dumpThreads0"): return true
-    // Every proxy has the same class.
-    case ("java/lang/reflect/Proxy", "getProxyClass"): return true
     case _ where isUnimplementedTimeCall(owner: owner, name: name): return true
     case _ where isModuleProviderCall(caller: caller, owner: owner, name: name): return true
     case _ where isWorkerWithPermissions(owner: owner, name: name): return true
@@ -401,6 +402,18 @@ extension MethodEmitter {
     ) throws {
         if isAccessRegistration(owner: owner, name: name) {
             _ = try popSlot(depth: &depth)
+            return
+        }
+        if context.hasHostResolverProvider, owner == "java/net/InetAddress", name == "resolver",
+            descriptor == "()Ljava/net/spi/InetAddressResolver;", isStatic
+        {
+            let symbol = mangleMethod(className: owner, name: name, descriptor: descriptor)
+            declares.insert(
+                llvmDeclare(mangled: symbol, returns: parsed.returns, params: parsed.parameters, isStatic: true))
+            let result = fresh("%hr")
+            emit("  \(result) = call ptr @\(symbol)()")
+            pushPtr(result, depth: &depth)
+            emitPendingCheck(at: offset)
             return
         }
         if isStatic, isStreamNoOp(owner: owner, name: name) {

@@ -29,8 +29,15 @@ public enum OptimizationLevel: String, Sendable, Codable, CaseIterable {
     }
 }
 
-/// The linker flag that leaves out functions and variables that nothing
-/// refers to. A small program uses about a quarter of the runtime.
+/// Linker flags for an executable. `-dead_strip` leaves out functions and
+/// variables that nothing refers to; a small program uses about a quarter of
+/// the runtime. A native image has no plugins or runtime symbol lookups, so
+/// Mach-O exports no symbols (`-no_exported_symbols`) and keeps no local
+/// symbol table (`-x`): the 900k entry/reflection labels of a large image are
+/// not needed by the kernel, dyld or the program. See `docs/binary-size.md`.
 func unusedCodeFlags(targetTriple: String) -> [String] {
-    [targetTriple.contains("apple") ? "-Wl,-dead_strip" : "-Wl,--gc-sections"]
+    if targetTriple.contains("apple") {
+        return ["-Wl,-dead_strip", "-Wl,-no_exported_symbols", "-Wl,-x"]
+    }
+    return ["-Wl,--gc-sections", "-Wl,-s", "-lm"]
 }

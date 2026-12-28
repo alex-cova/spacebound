@@ -100,6 +100,11 @@ func drainsClearedReferences(owner: String, name: String) -> Bool {
 public func isHookedJDKBody(owner: String, name: String, descriptor: String) -> Bool {
     // A program that has the class runs all of it.
     if owner == localeOwner { return isReplacedMethod(owner: owner, name: name) }
+    // The deserialization action only looks up the synthetic
+    // `$deserializeLambda$` method of the capturing class. Its body is a
+    // reflection hook, and treating that name as a searched method would root
+    // every `$deserializeLambda$` method in the application.
+    if owner == "java/lang/invoke/SerializedLambda$1" && name == "run" { return true }
     return isComparableClassFor(owner: owner, name: name, descriptor: descriptor)
         || isThrowableBody(owner: owner, name: name, descriptor: descriptor)
         || beanHook(owner: owner, name: name) != nil

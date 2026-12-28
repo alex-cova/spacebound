@@ -313,10 +313,9 @@ public func runJDKInventory(_ request: InventoryRequest) throws {
     var blocked: [InventoryBlockedMethod] = []
     var compiledByModule: [String: Int] = [:]
     if request.probe {
-        fputs(
+        writeStandardError(
             "spacebound: probing \(concrete.count) concrete methods "
-                + "(\(probedClassNames.count) classes)\n",
-            stderr)
+                + "(\(probedClassNames.count) classes)\n")
         // A default build resolves calls against the runtime's replacements
         // and its `<Class>Methods` additions, not only the JMOD bytes.
         let overlay = request.runtimeDir.map(loadRuntimeOverlay(directory:)) ?? [:]
@@ -334,7 +333,7 @@ public func runJDKInventory(_ request: InventoryRequest) throws {
             targetTriple: reportToolchain.targetTriple, vtableSlots: slots)
         for (index, ref) in concrete.enumerated() {
             if index > 0, index % 2000 == 0 {
-                fputs("spacebound: probed \(index)/\(concrete.count)\n", stderr)
+                writeStandardError("spacebound: probed \(index)/\(concrete.count)\n")
             }
             guard let classFile = kept[ref.className],
                 let method = classFile.methods.first(where: {

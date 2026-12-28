@@ -1,0 +1,42 @@
+{
+  "cold": {
+    "samples": 5,
+    "successful": 5,
+    "failed": 0,
+    "median_seconds": 15.281291457999032,
+    "p95_seconds": 16.033990458003245,
+    "peak_rss_bytes": 503054336
+  },
+  "unchanged": {
+    "samples": 5,
+    "successful": 5,
+    "failed": 0,
+    "median_seconds": 0.20345733300200664,
+    "p95_seconds": 0.24589808299788274,
+    "peak_rss_bytes": 16990208
+  },
+  "alternate-output": {
+    "samples": 5,
+    "successful": 5,
+    "failed": 0,
+    "median_seconds": 5.611929416976636,
+    "p95_seconds": 5.661846749979304,
+    "peak_rss_bytes": 501628928
+  },
+  "edited-input": {
+    "samples": 5,
+    "successful": 5,
+    "failed": 0,
+    "median_seconds": 6.604526458017062,
+    "p95_seconds": 6.682920167018892,
+    "peak_rss_bytes": 502169600
+  },
+  "no-cache": {
+    "samples": 5,
+    "successful": 5,
+    "failed": 0,
+    "median_seconds": 14.673419875005493,
+    "p95_seconds": 14.815634875005344,
+    "peak_rss_bytes": 501563392
+  }
+}
