@@ -312,6 +312,31 @@ milliseconds:
 An exception takes longer to make, because it has to follow the stack: 0.9
 instead of 0.6 microseconds 10 calls deep, and 3.2 instead of 2.8 when 50 deep.
 
+## One function that calls by reflection (2026-12-28)
+
+Each reflected class had a function that called any of its methods for
+`Method.invoke`, and one for its constructors: a `switch` with the checks, the
+conversions and the call for every method. Those were a third of the code of a
+Spring Boot program.
+
+A compiled method takes each value as an integer or an address, also a `float`.
+So one function of the runtime can call all of them
+(`runtime/sb_reflect_call.h`). It reads the types from the descriptor. The table
+of a class only says where each method is: its code, or its place in the table
+of the class. The program keeps the same members as before.
+
+Linux x86-64, both with the tables for traces:
+
+| Program | Before | After | Change |
+|---|---:|---:|---:|
+| PetClinic `-O0` | 704,164,152 B | 597,262,648 B | **-15.2%** |
+| Spring Boot program of `fixtures/boot`, `-O0` | 233,441,776 B | 198,953,456 B | **-14.8%** |
+| The same, LLVM IR | 1,336 MB | 1,002 MB | -25.0% |
+
+A call by reflection takes about as long as before at `-O2`, 40 to 240
+nanoseconds. At `-O0`, where the runtime isn't optimized either, it takes 20 to
+100 nanoseconds more.
+
 ## Measured and left out (2026-12-28)
 
 - **Merging identical functions when linking.** `--icf=all` of lld makes the

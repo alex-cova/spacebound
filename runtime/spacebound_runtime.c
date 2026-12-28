@@ -14996,6 +14996,11 @@ typedef struct {
     const char *descriptor;
     uint8_t is_static;
     int8_t sig_id;
+    // The place of the method in the table of its class, or one of these.
+    int32_t slot;
+#define REFLECT_CALLED_DIRECTLY -1
+#define REFLECT_NOT_CALLED -2
+    // Its code, if the program has it.
     void *fn;
     int32_t modifiers;
     const char **exceptions;
@@ -15046,8 +15051,17 @@ typedef struct {
     int nctors;
     spacebound_reflect_field_entry_t *fields;
     int nfields;
-    void *invoke;
-    void *construct;
+    // Whether reflection can call the members: see sb_reflect_call.h.
+    int32_t calls;
+#define REFLECT_CALLS_METHODS 1
+#define REFLECT_CALLS_CTORS 2
+    // The objects are threads.
+#define REFLECT_THREAD 4
+    // Runs the initializer of the class, if there is one.
+    void (*guard)(void);
+    // For a type of which a proxy or the runtime has objects, the function
+    // that calls each method on any of them.
+    void **dispatch;
     int32_t class_modifiers;
     const char *nest_host;
     spacebound_reflect_anno_entry_t *annos;
@@ -15160,7 +15174,7 @@ static reflect_reg_t *bundle_of(spacebound_class_t *cls) {
 // the image has the methods. So reflection has to describe both.
 static void describe_builtin_twin(const reflect_reg_t *reg) {
     spacebound_class_t *seen = lookup(reg->bundle.declaring->name);
-    if (!reg->bundle.invoke || !seen || bundle_for(seen)
+    if (!(reg->bundle.calls & REFLECT_CALLS_METHODS) || !seen || bundle_for(seen)
         || ((reg->bundle.class_modifiers & 0x0200) == 0 && seen != &spacebound_Object_class)) {
         return;
     }
@@ -15337,16 +15351,18 @@ static void describe_calls(reflect_reg_t *calls) {
     add_reflection(reg);
 }
 
+static void *call_method(const reflect_reg_t *reg, int index, void *self, void *args, int exactly);
+static void *call_constructor(const reflect_reg_t *reg, int index, void *args);
+
 // Call a method of a class for `describe_calls`, with the receiver before the
 // arguments if there is one.
 static void *call_described(const reflect_reg_t *calls, int index, void *recv, void *args) {
-    void *(*invoke)(int, void *, void *) = calls->bundle.invoke;
-    if (!invoke) {
+    if (!(calls->bundle.calls & REFLECT_CALLS_METHODS)) {
         spacebound_throw_builtin("java/lang/IllegalStateException", "reflect invoke not linked");
         return NULL;
     }
     if (!recv) {
-        return invoke(index, NULL, args);
+        return call_method(calls, index, NULL, args, 0);
     }
     int count = args ? array_length_of(args) : 0;
     void *all = spacebound_new_objarray(&spacebound_Object_class, count + 1);
@@ -15358,12 +15374,12 @@ static void *call_described(const reflect_reg_t *calls, int index, void *recv, v
     if (count > 0) {
         memcpy(slots + 1, (uint8_t *)args + sizeof(array_header_t), (size_t)count * sizeof(void *));
     }
-    return invoke(index, NULL, all);
+    return call_method(calls, index, NULL, all, 0);
 }
 
 void spacebound_reflect_register(spacebound_class_t *declaring, void *methods, int nmethods, void *ctors,
-                               int nctors, void *fields, int nfields, void *invoke,
-                               void *construct, int class_modifiers, const char *nest_host, void *annos,
+                               int nctors, void *fields, int nfields, int calls, void (*guard)(void),
+                               void **dispatch, int class_modifiers, const char *nest_host, void *annos,
                                int nannos) {
     if (!declaring) {
         return;
@@ -15380,8 +15396,9 @@ void spacebound_reflect_register(spacebound_class_t *declaring, void *methods, i
     reg->bundle.nctors = nctors;
     reg->bundle.fields = fields;
     reg->bundle.nfields = nfields;
-    reg->bundle.invoke = invoke;
-    reg->bundle.construct = construct;
+    reg->bundle.calls = calls;
+    reg->bundle.guard = guard;
+    reg->bundle.dispatch = dispatch;
     reg->bundle.class_modifiers = class_modifiers;
     reg->bundle.nest_host = nest_host;
     reg->bundle.annos = annos;
@@ -18670,9 +18687,8 @@ void spacebound_throw_not_kept(spacebound_class_t *owner, const char *name, cons
 void *spacebound_reflect_call_exactly(void *method, void *recv, void *args) {
     spacebound_method_obj_t *m = method;
     reflect_reg_t *reg = bundle_of(m->declaring);
-    if (reg && reg->bundle.invoke) {
-        void *(*invoke)(int, void *, void *) = reg->bundle.invoke;
-        return invoke(m->index | 1 << 24, recv, args);
+    if (reg && reg->bundle.calls & REFLECT_CALLS_METHODS) {
+        return call_method(reg, m->index, recv, args, 1);
     }
     char text[1024];
     snprintf(text, sizeof(text), "a call of exactly %s.%s%s through reflection", m->declaring->name, m->name, m->descriptor);
@@ -18696,13 +18712,8 @@ void *spacebound_reflect_method_invoke(void *method, void *recv, void *args) {
         return NULL;
     }
     reflect_reg_t *reg = bundle_of(m->declaring);
-    if (reg && reg->bundle.invoke) {
-        if (!m->is_static && !recv) {
-            spacebound_throw_builtin("java/lang/NullPointerException", NULL);
-            return NULL;
-        }
-        void *(*invoke)(int, void *, void *) = reg->bundle.invoke;
-        return invoke(m->index, recv, args);
+    if (reg && reg->bundle.calls & REFLECT_CALLS_METHODS) {
+        return call_method(reg, m->index, recv, args, 0);
     }
     if (reg && reg->calls) {
         if (!m->is_static && !recv) {
@@ -19060,9 +19071,8 @@ void *spacebound_reflect_ctor_newInstance(void *ctor, void *args) {
         return new_wrapping_throwable(c, args);
     }
     reflect_reg_t *creg = bundle_of(c->declaring);
-    if (creg && creg->bundle.construct) {
-        void *(*construct)(int, void *) = creg->bundle.construct;
-        return construct(c->index, args);
+    if (creg && creg->bundle.calls & REFLECT_CALLS_CTORS) {
+        return call_constructor(creg, c->index, args);
     }
     if (creg && creg->calls && creg->call_ctors[c->index] >= 0) {
         return call_described(creg->calls, creg->call_ctors[c->index], NULL, args);
@@ -19327,6 +19337,7 @@ long long spacebound_unsafe_field_offset(void *access, void *field);
 int spacebound_class_is_record(void *token);
 
 #include "sb_fields.h"
+#include "sb_reflect_call.h"
 
 // Wraps the recorded exception in an InvocationTargetException and
 // throws that instead. Call only with pending set; validation failures
@@ -20804,16 +20815,6 @@ void *spacebound_class_get_constructors(void *classToken) {
     return arr;
 }
 
-// Argument-vector accessors for generated __invoke/__construct bodies.
-// args_len returns -1 for a null actuals array; args_elem loads one slot
-// and assumes the caller already range-checked the index.
-int32_t spacebound_reflect_args_len(void *argsArray) {
-    if (!argsArray) {
-        return -1;
-    }
-    return ((array_header_t *)argsArray)->length;
-}
-
 void *spacebound_reflect_args_elem(void *argsArray, int32_t index) {
     return ((void **)((uint8_t *)argsArray + sizeof(array_header_t)))[index];
 }
@@ -20821,7 +20822,7 @@ void *spacebound_reflect_args_elem(void *argsArray, int32_t index) {
 // NOTE: Method/Constructor varargs take no packing path. Measured JDK
 // behavior is strict: the trailing array actual passes through the
 // ordinary reference check, and any other arity is IllegalArgument, so
-// generated bodies never repack.
+// nothing repacks them.
 
 // ---------------------------------------------------------------------------
 // Ordinary String, builder, Math, box, and exception hooks.

@@ -120,65 +120,6 @@ func reflectBoxCall(kind: Character, value: String) -> String? {
     }
 }
 
-/// Lines that load the function a virtual call reaches, and its value.
-/// A proxy has a function that asks its handler. A built-in receiver has no
-/// vtable: a JDK interface it implements can lead here, so those calls use
-/// `builtinReceiverFunction` or trap. `tag` is a fresh SSA name that prefixes
-/// every name used here. `constant` adds a string to the module, and
-/// `define` a definition that modules share.
-private func dispatchLines(
-    receiver: String, slot: Int, owner: String, name: String, descriptor: String, tag: String,
-    context: CodegenContext,
-    constant: (String) -> String, define: (String) -> Void
-) -> (lines: [String], function: String) {
-    let label = String(tag.dropFirst())
-    let proxy = ProxyCall(owner: owner, name: name, descriptor: descriptor)
-    if !context.definesProxyCall(owner, name: name, descriptor: descriptor) { define(proxy.definition) }
-    var targets = ["[ @\(proxy.symbol), \(tag).proxy ]", "[ \(tag).fn, \(tag).loaded ]"]
-    // No built-in class implements an interface from outside the JDK.
-    let canBeBuiltin = owner.hasPrefix("java/") || owner.hasPrefix("jdk/") || owner.hasPrefix("sun/")
-    var lines = [
-        "  \(tag).ispx = call i32 @spacebound_object_is_dynamic_proxy(ptr \(receiver))",
-        "  \(tag).px = icmp ne i32 \(tag).ispx, 0",
-        "  br i1 \(tag).px, label \(tag).proxy, label \(tag).object",
-        "\(label).proxy:",
-        "  br label \(tag).call",
-        "\(label).object:",
-        "  \(tag).cls = load ptr, ptr \(receiver)",
-        "  \(tag).vtf = getelementptr %spacebound_class_t, ptr \(tag).cls, i32 0, i32 3",
-        "  \(tag).vt = load ptr, ptr \(tag).vtf",
-    ]
-    if canBeBuiltin {
-        lines += [
-            "  \(tag).none = icmp eq ptr \(tag).vt, null",
-            "  br i1 \(tag).none, label \(tag).builtin, label \(tag).loaded",
-            "\(label).builtin:",
-        ]
-        if let builtin = builtinReceiverFunction(name: name, descriptor: descriptor) {
-            if name == "run" {
-                lines.append("  store i32 \(slot), ptr @spacebound_slot_run")
-            }
-            lines.append("  br label \(tag).call")
-            targets.append("[ @\(builtin), \(tag).builtin ]")
-        } else {
-            lines.append(
-                "  call void @spacebound_trap_builtin_call(ptr \(receiver), ptr \(constant("\(owner).\(name)")))")
-            lines.append("  unreachable")
-        }
-    } else {
-        lines.append("  br label \(tag).loaded")
-    }
-    lines += [
-        "\(label).loaded:",
-        "  \(tag).slot = getelementptr ptr, ptr \(tag).vt, i32 \(slot)",
-        "  \(tag).fn = load ptr, ptr \(tag).slot",
-        "  br label \(tag).call",
-        "\(label).call:",
-        "  \(tag).target = phi ptr \(targets.joined(separator: ", "))",
-    ]
-    return (lines, "\(tag).target")
-}
-
 /// The card table of the collector: `SB_GC_CARD_SHIFT` and `SB_GC_CARDS` in
 /// sb_gc.h.
 let gcCardShift = 10
@@ -697,6 +638,7 @@ struct ModuleGen {
     var traced: [TracedFunction] = []
     var nodeLines: [String] = []
     var nextNode = LineTable.firstNode
+    var reflectCalls = ReflectCalls()
 
     init(classFile: ClassFile, methods: [(method: MethodInfo, analysis: MethodAnalysis)], context: CodegenContext) {
         self.classFile = classFile
@@ -807,10 +749,7 @@ struct ModuleGen {
         }
         bodies += nativeCallers(fieldGlobals: &fieldGlobals, stringStaticInits: &stringStaticInits)
         defineReflectedStatics(fieldGlobals: &fieldGlobals, stringStaticInits: &stringStaticInits)
-        // Full-reflection invocation helpers.
-        let emittedSet = Set(emitted)
-        bodies.append(contentsOf: emitReflectInvoke(emittedBodies: emittedSet))
-        bodies.append(contentsOf: emitReflectConstruct(emittedBodies: emittedSet))
+        prepareReflectCalls(emitted: Set(emitted), hasBodies: true, fieldGlobals: &fieldGlobals)
         defineRemainingStatics(fieldGlobals: &fieldGlobals)
         emitMetaGlobals(fieldGlobals: &fieldGlobals)
         // Declares shadowed by a same-module define are redundant;
@@ -833,11 +772,9 @@ struct ModuleGen {
             emitGuard()
         }
         emitLambdaArtifacts(lambdas)
-        let callSyms = reflectInvokeNeeded ? reflectInvokeSymbols : (nil, nil)
-        let accSyms: (invoke: String?, construct: String?) = (callSyms.0, callSyms.1)
         emitRegistration(
             fieldGlobals: fieldGlobals, stringStaticInits: stringStaticInits, lambdas: lambdas, reflect: reflectPrep.info,
-            reflectAccessors: accSyms, classModifiers: effectiveClassModifiers())
+            classModifiers: effectiveClassModifiers())
         // String definitions flush after registration: the register body
         // interns static String initializers while emitting, so flushing
         // earlier leaves those labels undefined.
@@ -911,12 +848,10 @@ struct ModuleGen {
         // define it here when one exists; its clinit traps as omitted.
         let metaDefinesGuard = context.clinits.contains(classFile.thisClass)
         defineReflectedStatics(fieldGlobals: &fieldGlobals, stringStaticInits: &metaStringStaticInits)
-        // Interfaces and body-less classes still dispatch virtually: with no
-        // bodies every direct arm traps, but slot arms resolve overrides and
-        // proxy handlers through the receiver vtable. Constructors stay on
-        // the loud C fallback (allocation without an init body is useless).
-        let metaInvokeBodies = emitReflectInvoke(emittedBodies: [])
-            + nativeCallers(fieldGlobals: &fieldGlobals, stringStaticInits: &metaStringStaticInits)
+        // Interfaces and classes without bodies still have methods that others
+        // implement or a proxy answers.
+        prepareReflectCalls(emitted: [], hasBodies: false, fieldGlobals: &fieldGlobals)
+        let callers = nativeCallers(fieldGlobals: &fieldGlobals, stringStaticInits: &metaStringStaticInits)
         for label in declares.sorted() {
             emit(label)
         }
@@ -928,18 +863,16 @@ struct ModuleGen {
         for line in reflectPrep.tableLines {
             emit(line)
         }
-        let metaCallSyms = reflectInvokeNeeded ? reflectInvokeSymbols : (nil, nil)
-        let metaAccSyms: (invoke: String?, construct: String?) = (metaCallSyms.0, nil)
         if metaDefinesGuard {
             emitGuard()
         }
         emitRegistration(
             fieldGlobals: fieldGlobals, stringStaticInits: metaStringStaticInits, lambdas: [], reflect: reflectPrep.info,
-            reflectAccessors: metaAccSyms, classModifiers: effectiveClassModifiers())
+            classModifiers: effectiveClassModifiers())
         // Same late flush as the full path: static String initializers
         // are interned while the register body emits.
         emitStringConstants(stringConstants)
-        for body in metaInvokeBodies {
+        for body in callers {
             emit(body)
         }
         return trimUnusedIRDeclarations(lines)
@@ -1360,7 +1293,7 @@ struct ModuleGen {
         emit("declare ptr @spacebound_class_to_string(ptr)")
         emit("declare ptr @spacebound_class_as_subclass(ptr, ptr)")
         emit("declare ptr @spacebound_class_get_name(ptr)")
-        emit("declare void @spacebound_reflect_register(ptr, ptr, i32, ptr, i32, ptr, i32, ptr, ptr, i32, ptr, ptr, i32)")
+        emit("declare void @spacebound_reflect_register(ptr, ptr, i32, ptr, i32, ptr, i32, i32, ptr, ptr, i32, ptr, ptr, i32)")
         emit("declare void @spacebound_register_serialization_hooks(ptr, i32)")
         emit("declare ptr @spacebound_class_get_annotation(ptr, ptr)")
         emit("declare ptr @spacebound_class_get_annotations(ptr)")
@@ -1376,7 +1309,6 @@ struct ModuleGen {
         emit("declare ptr @spacebound_field_get_annotation(ptr, ptr)")
         emit("declare ptr @spacebound_field_get_annotations(ptr)")
         emit("declare i32 @spacebound_field_is_annotation_present(ptr, ptr)")
-        emit("declare void @spacebound_reflect_wrap_target()")
         emit("declare ptr @spacebound_class_get_declared_methods(ptr)")
         emit("declare ptr @spacebound_class_get_declared_method(ptr, ptr, ptr, i32)")
         emit("declare ptr @spacebound_class_get_declared_constructors(ptr)")
@@ -1410,8 +1342,6 @@ struct ModuleGen {
         emit("declare ptr @spacebound_reflect_method_invoke(ptr, ptr, ptr)")
         emit("declare ptr @spacebound_reflect_ctor_newInstance(ptr, ptr)")
         emit("declare ptr @spacebound_class_new_instance(ptr)")
-        emit("declare i32 @spacebound_reflect_args_len(ptr)")
-        emit("declare ptr @spacebound_reflect_args_elem(ptr, i32)")
         emit("declare ptr @spacebound_method_get_name(ptr)")
         emit("declare ptr @spacebound_method_get_declaring_class(ptr)")
         emit("declare i32 @spacebound_object_is_dynamic_proxy(ptr)")
@@ -1483,15 +1413,6 @@ struct ModuleGen {
         emit("declare ptr @spacebound_boolean_constant(ptr)")
         emit("declare ptr @spacebound_boolean_valueof(i32)")
         emit("declare i32 @spacebound_boolean_boolean_value(ptr)")
-        emit("declare i32 @spacebound_reflect_to_boolean(ptr)")
-        emit("declare i32 @spacebound_reflect_to_byte(ptr)")
-        emit("declare i32 @spacebound_reflect_to_char(ptr)")
-        emit("declare i32 @spacebound_reflect_to_short(ptr)")
-        emit("declare i32 @spacebound_reflect_to_int(ptr)")
-        emit("declare i64 @spacebound_reflect_to_long(ptr)")
-        emit("declare i32 @spacebound_reflect_to_float_bits(ptr)")
-        emit("declare i64 @spacebound_reflect_to_double_bits(ptr)")
-        emit("declare ptr @spacebound_reflect_check_ref(ptr, ptr)")
         emit("declare ptr @spacebound_class_get_declared_field(ptr, ptr)")
         emit("declare ptr @spacebound_class_get_field(ptr, ptr)")
         emit("declare ptr @spacebound_class_get_fields(ptr)")
@@ -1726,7 +1647,7 @@ struct ModuleGen {
         emit("@spacebound_system_err = external global %spacebound_print_stream_t")
         emit("@spacebound_system_out_now = external global ptr")
         emit("@spacebound_system_err_now = external global ptr")
-        emit("%sb_reflect_method_t = type { ptr, ptr, i8, i8, ptr, i32, ptr, i32, ptr }")
+        emit("%sb_reflect_method_t = type { ptr, ptr, i8, i8, i32, ptr, i32, ptr, i32, ptr }")
         emit("%sb_reflect_field_t = type { ptr, ptr, i8, i32, i32, ptr, ptr }")
         emit("%sb_reflect_anno_member_t = type { ptr, i8, ptr, i64 }")
         emit("%sb_reflect_anno_t = type { i8, ptr, ptr, ptr, ptr, i32 }")
@@ -2053,7 +1974,6 @@ struct ModuleGen {
             methodCount: Int, ctorCount: Int, fieldCount: Int, annoCount: Int,
             methodsArray: String?, ctorsArray: String?, fieldsArray: String?, annosArray: String?
         ),
-        reflectAccessors: (invoke: String?, construct: String?) = (nil, nil),
         classModifiers: Int = 0
     ) {
         let ifaces = implementedInterfaceNames()
@@ -2170,8 +2090,10 @@ struct ModuleGen {
         } else {
             nestRef = "ptr null"
         }
+        let guardRef = reflectCalls.guardSymbol.map { "@\($0)" } ?? "null"
+        let dispatchRef = reflectCalls.hasDispatch ? "@sb_refl_d" : "null"
         emit(
-            "  call void @spacebound_reflect_register(ptr @\(meta), \(mPtr), i32 \(reflect.methodCount), \(cPtr), i32 \(reflect.ctorCount), \(fPtr), i32 \(reflect.fieldCount), \(reflectAccessors.invoke.map { "ptr @\($0)" } ?? "ptr null"), \(reflectAccessors.construct.map { "ptr @\($0)" } ?? "ptr null"), i32 \(classModifiers), \(nestRef), \(aPtr), i32 \(reflect.annoCount))"
+            "  call void @spacebound_reflect_register(ptr @\(meta), \(mPtr), i32 \(reflect.methodCount), \(cPtr), i32 \(reflect.ctorCount), \(fPtr), i32 \(reflect.fieldCount), i32 \(reflectCalls.flags), ptr \(guardRef), ptr \(dispatchRef), i32 \(classModifiers), \(nestRef), \(aPtr), i32 \(reflect.annoCount))"
         )
         if let table = proxyCallTable(of: classFile, context: context) {
             emit("  call void @spacebound_register_proxy_calls(ptr @\(meta), ptr @\(table.symbol), i32 \(table.count))")
@@ -13425,7 +13347,7 @@ extension ModuleGen {
     /// modifiers and nesting, but its tables are empty. Annotation types stay,
     /// because visibility asks for their own `@Retention` row. A `MemberClass`
     /// is there for its tables.
-    private var keepsReflectionTables: Bool {
+    var keepsReflectionTables: Bool {
         guard context.reflectionTablesForReflectedOnly else { return true }
         return context.isReflected(classFile.thisClass)
             || context.expressionClasses.contains(classFile.thisClass)
@@ -13457,6 +13379,11 @@ extension ModuleGen {
         var tableLines: [String] = []
         tableLines.append(contentsOf: reflectMemberArrayLines(stem: stem, tag: "m", rows: methods))
         tableLines.append(contentsOf: reflectMemberArrayLines(stem: stem, tag: "c", rows: ctors))
+        if reflectCalls.hasDispatch {
+            let functions = reflectCalls.methods.map { $0.dispatch.map { "ptr @\($0)" } ?? "ptr null" }
+            tableLines.append(
+                "@sb_refl_d = private constant [\(functions.count) x ptr] [\(functions.joined(separator: ", "))]")
+        }
         if let line = reflectFieldArrayLine(stem: stem, statics: statics) {
             tableLines.append(line)
         }
@@ -13482,7 +13409,9 @@ extension ModuleGen {
             _ = nameLen
             _ = descLen
             let isStatic: Int = row.method.accessFlags & 0x0008 != 0 ? 1 : 0
-            let fnRef = row.fnLinked ? "ptr @\(row.mangled)" : "ptr null"
+            let call = !row.isCtor && i < reflectCalls.methods.count ? reflectCalls.methods[i] : nil
+            let fnRef = (call?.function ?? (row.fnLinked ? row.mangled : nil)).map { "ptr @\($0)" } ?? "ptr null"
+            let slot = call?.slot ?? ReflectCalls.Method.notCalled
             let modifiers = Int(row.method.accessFlags)
             let excNames = reflectExceptionNames(method: row.method, classFile: classFile)
             var excRef = "ptr null"
@@ -13523,7 +13452,7 @@ extension ModuleGen {
             let nameRef = "ptr \(constPtr(nameLabel, nameLen))"
             let descRef = "ptr \(constPtr(descLabel, descLen))"
             entries.append(
-                "%sb_reflect_method_t { \(nameRef), \(descRef), i8 \(isStatic), i8 \(sigLit), \(fnRef), i32 \(modifiers), \(excRef), i32 \(excNames.count), \(sigRef) }"
+                "%sb_reflect_method_t { \(nameRef), \(descRef), i8 \(isStatic), i8 \(sigLit), i32 \(slot), \(fnRef), i32 \(modifiers), \(excRef), i32 \(excNames.count), \(sigRef) }"
             )
         }
         return preamble + [
@@ -13531,35 +13460,8 @@ extension ModuleGen {
         ]
     }
 
-    /// Whether this module needs generated invocation helpers: a
-    /// reflected class with callable methods or ctors.
     var isRecordClassFile: Bool {
         classFile.superClass == "java/lang/Record"
-    }
-
-    var reflectInvokeNeeded: Bool {
-        guard keepsReflectionTables else { return false }
-        guard context.isReflected(classFile.thisClass) || context.expressionClasses.contains(classFile.thisClass)
-            || isRecordClassFile, !MemberClass.contains(classFile.thisClass)
-        else { return false }
-        return classFile.methods.contains(where: { $0.name != "<clinit>" })
-    }
-
-    /// Whether reflection can call a method of this class. For a class that
-    /// only expressions reach, those are the ones they name.
-    func isInvoked(_ method: MethodInfo) -> Bool {
-        context.isReflected(classFile.thisClass) || context.expressionMethods.contains(method.name)
-    }
-
-    /// Symbol names of the generated invoke/construct helpers, when needed.
-    var reflectInvokeSymbols: (invoke: String?, construct: String?) {
-        let stem = mangleComponent(classFile.thisClass)
-        let rows = classFile.reflectedMethods
-        let invoke = rows.contains(where: { $0.name != "<init>" }) ? "sb_\(stem)___invoke" : nil
-        let construct = (context.isReflected(classFile.thisClass) || isRecordClassFile)
-            && rows.contains(where: { $0.name == "<init>" })
-            ? "sb_\(stem)___construct" : nil
-        return (invoke, construct)
     }
 
     /// Nest host binary name from the NestHost attribute, if present.
@@ -13590,22 +13492,6 @@ extension ModuleGen {
             }
         }
         return nil
-    }
-
-    /// Unboxing call lowering a boxed value to a field of descriptor
-    /// kind: `(resultType, call)`. References go through check_ref.
-    private func reflectUnboxCall(kind: Character, value: String, descPtr: String) -> (String, String)? {
-        switch kind {
-        case "Z": return ("i32", "call i32 @spacebound_reflect_to_boolean(ptr \(value))")
-        case "B": return ("i32", "call i32 @spacebound_reflect_to_byte(ptr \(value))")
-        case "C": return ("i32", "call i32 @spacebound_reflect_to_char(ptr \(value))")
-        case "S": return ("i32", "call i32 @spacebound_reflect_to_short(ptr \(value))")
-        case "I": return ("i32", "call i32 @spacebound_reflect_to_int(ptr \(value))")
-        case "J": return ("i64", "call i64 @spacebound_reflect_to_long(ptr \(value))")
-        case "F": return ("i32", "call i32 @spacebound_reflect_to_float_bits(ptr \(value))")
-        case "D": return ("i64", "call i64 @spacebound_reflect_to_double_bits(ptr \(value))")
-        default: return ("ptr", "call ptr @spacebound_reflect_check_ref(ptr \(value), ptr \(descPtr))")
-        }
     }
 
     /// Static fields that no method of this class uses. Another class may.
@@ -13709,412 +13595,6 @@ extension ModuleGen {
             fieldGlobals[global] = defined.line
             if let text = defined.strInit { stringStaticInits.append((global: text.0, value: text.1)) }
         }
-    }
-
-    /// Emits the `__invoke` body: a per-method switch over the bundle
-    /// index that unboxes actuals with JVM widening, packs varargs, and
-    /// calls through the receiver vtable slot (virtual dispatch, so
-    /// overrides and abstract declarations resolve) or directly for
-    /// static and private methods. Callee throws are wrapped in
-    /// InvocationTargetException; argument errors throw unwrapped. Rows
-    /// without a callable path fall into the trap arm.
-    mutating func emitReflectInvoke(emittedBodies: Set<String>) -> [String] {
-        guard reflectInvokeNeeded, let sym = reflectInvokeSymbols.invoke else { return [] }
-        if let table = proxyCallTable(of: classFile, context: context) { declares.formUnion(table.definitions) }
-        let (npeLabel, npeLen) = stringConstant(
-            "java/lang/NullPointerException", prefix: ".rvinexc")
-        let npePtr = constPtr(npeLabel, npeLen)
-        let (iaeLabel, iaeLen) = stringConstant(
-            "java/lang/IllegalArgumentException", prefix: ".rvinexc")
-        let iaePtr = constPtr(iaeLabel, iaeLen)
-        let (ieLabel, ieLen) = stringConstant("java/lang/InternalError", prefix: ".rvinexc")
-        let (ieMsg, ieMsgLen) = stringConstant(
-            "reflect dispatch not available", prefix: ".rvinmsg")
-        let (selfLabel, selfLen) = stringConstant("L\(classFile.thisClass);", prefix: ".rvinself")
-        let selfPtr = constPtr(selfLabel, selfLen)
-        var guardName: String? = nil
-        if let g = initGuardClass(for: classFile.thisClass, context: context) {
-            if !context.clinits.contains(classFile.thisClass) || g != classFile.thisClass {
-                declares.insert("declare void @\(mangleGuard(className: g))()")
-            }
-            guardName = mangleGuard(className: g)
-        }
-        var cases: [String] = []
-        var blocks: [String] = []
-        let mrows = classFile.reflectedMethods.filter { $0.name != "<init>" }
-        for (i, method) in mrows.enumerated() where isInvoked(method) {
-            cases.append("i32 \(i), label %M\(i)")
-            blocks.append(contentsOf: reflectInvokeCase(
-                tag: "M\(i)", method: method, emittedBodies: emittedBodies,
-                npePtr: npePtr, iaePtr: iaePtr, selfPtr: selfPtr,
-                guardName: guardName, wantReceiver: true))
-        }
-        var out: [String] = []
-        out.append("define internal ptr @\(sym)(i32 %id, ptr %obj, ptr %args) \(LineTable.caller) {")
-        out.append("entry:")
-        if context.callsExactly {
-            out.append("  %isExact = icmp uge i32 %id, \(exactCall)")
-            out.append("  %method = and i32 %id, \(exactCall - 1)")
-        }
-        out.append("  switch i32 \(context.callsExactly ? "%method" : "%id"), label %Bad [")
-        for c in cases { out.append("    \(c)") }
-        out.append("  ]")
-        out.append(contentsOf: blocks)
-        out.append("Bad:")
-        out.append(
-            "  call void @spacebound_throw_builtin(ptr \(constPtr(ieLabel, ieLen)), ptr \(constPtr(ieMsg, ieMsgLen)))"
-        )
-        out.append("  ret ptr null")
-        out.append("}")
-        return out
-    }
-
-    /// One `__invoke` case body (without the switch entry): receiver
-    /// checks, arity check, per-argument unboxing, then a slot or direct
-    /// call. `tag` prefixes every label of the case.
-    private mutating func reflectInvokeCase(
-        tag: String, method: MethodInfo, emittedBodies: Set<String>,
-        npePtr: String, iaePtr: String, selfPtr: String, guardName: String?,
-        wantReceiver: Bool, isCtor: Bool = false, ctorTrap: String? = nil,
-        allocSize: Int? = nil, metaGlobal: String? = nil
-    ) -> [String] {
-        var b: [String] = ["\(tag):"]
-        if isCtor, let trap = ctorTrap {
-            // Abstract, interface, or enum classes reject every constructor.
-            b.append("  br label %\(trap)")
-            return b
-        }
-        guard let split = splitRawDescriptor(method.descriptor),
-            let parsed = try? parseMethodDescriptor(method.descriptor)
-        else {
-            b.append("  br label %Bad")
-            return b
-        }
-        let isStatic = method.accessFlags & 0x0008 != 0
-        let isPrivate = method.accessFlags & 0x0002 != 0
-        let mangled = mangleMethod(
-            className: classFile.thisClass, name: method.name, descriptor: method.descriptor)
-        let hasBody = emittedBodies.contains(mangled)
-        let retKind = split.ret.first ?? "V"
-        // Varargs take no special path: like the JDK, arity is strict and
-        // the trailing array actual passes through the ordinary reference
-        // check (null included).
-        let (rvLabel, rvLen) = stringConstant(
-            "object is not an instance of declaring class", prefix: ".rvin\(tag)rv")
-        // Receiver checks for instance methods: null first (NPE), then
-        // assignability to the declaring class (IAE, also rejects proxies
-        // and wrong-type receivers before any direct call).
-        if wantReceiver, !isStatic, !isCtor {
-            b.append("  %\(tag)nz = icmp eq ptr %obj, null")
-            b.append("  br i1 %\(tag)nz, label %\(tag)NPE, label %\(tag)Recv")
-            b.append("\(tag)NPE:")
-            b.append("  call void @spacebound_throw_builtin(ptr \(npePtr), ptr null)")
-            b.append("  ret ptr null")
-            b.append("\(tag)Recv:")
-            b.append("  %\(tag)inst = call i32 @spacebound_instanceof(ptr %obj, ptr \(selfPtr))")
-            b.append("  %\(tag)isinst = icmp ne i32 %\(tag)inst, 0")
-            b.append("  br i1 %\(tag)isinst, label %\(tag)Args, label %\(tag)Rv")
-            b.append("\(tag)Args:")
-        }
-        b.append("  %\(tag)n = call i32 @spacebound_reflect_args_len(ptr %args)")
-        do {
-            let expected = split.params.count
-            if expected == 0 {
-                b.append("  %\(tag)ok = icmp sle i32 %\(tag)n, 0")
-            } else {
-                b.append("  %\(tag)ok = icmp eq i32 %\(tag)n, \(expected)")
-            }
-            // Zero parameters branch straight to the call: an empty block
-            // between two labels is invalid IR.
-            b.append(
-                "  br i1 %\(tag)ok, label %\(tag)\(split.params.isEmpty ? "Call" : "A0"), label %\(tag)Ar"
-            )
-            for (j, slot) in split.params.enumerated() {
-                let next = j + 1 < split.params.count ? "\(tag)A\(j + 1)" : "\(tag)Call"
-                b.append("\(tag)A\(j):")
-                b.append(contentsOf: reflectEmitUnbox(
-                    tag: tag, next: next, index: j, slot: slot, valName: "\(tag)a\(j)"))
-            }
-            b.append("\(tag)Call:")
-            var callArgs: [String] = []
-            if !isStatic, !isCtor { callArgs.append("ptr %obj") }
-            for (j, slot) in split.params.enumerated() {
-                callArgs.append("\(reflectSlotLLVMType(slot) ?? "ptr") %\(tag)a\(j)")
-            }
-            if isCtor {
-                b.append(contentsOf: reflectCtorTail(
-                    tag: tag, mangled: mangled, hasBody: hasBody, callArgs: callArgs,
-                    guardName: guardName, allocSize: allocSize, metaGlobal: metaGlobal))
-            } else {
-                b.append(contentsOf: reflectInvokeCall(
-                    tag: tag, method: method, mangled: mangled, hasBody: hasBody,
-                    isStatic: isStatic, isPrivate: isPrivate, parsed: parsed,
-                    retKind: retKind, callArgs: callArgs, guardName: guardName))
-            }
-        }
-        b.append("\(tag)Ar:")
-        declares.insert("declare void @spacebound_throw_argument_count(i32, i32)")
-        b.append("  call void @spacebound_throw_argument_count(i32 %\(tag)n, i32 \(split.params.count))")
-        b.append("  ret ptr null")
-        b.append("\(tag)Rv:")
-        b.append(
-            "  call void @spacebound_throw_builtin(ptr \(iaePtr), ptr \(constPtr(rvLabel, rvLen)))"
-        )
-        b.append("  ret ptr null")
-        b.append("\(tag)IAE:")
-        b.append("  call void @spacebound_throw_builtin(ptr \(iaePtr), ptr null)")
-        b.append("  ret ptr null")
-        b.append("\(tag)ExU:")
-        b.append("  ret ptr null")
-        b.append("\(tag)ExC:")
-        b.append("  call void @spacebound_reflect_wrap_target()")
-        b.append("  ret ptr null")
-        return b
-    }
-
-    /// Call site at the end of a `__invoke` case: an optional static
-    /// guard, then a direct call for static/private methods or a vtable
-    /// slot call for virtual dispatch. Callee failures route to the
-    /// wrapping arm; rows with no callable path trap.
-    private mutating func reflectInvokeCall(
-        tag: String, method: MethodInfo, mangled: String, hasBody: Bool,
-        isStatic: Bool, isPrivate: Bool, parsed: ParsedMethodDescriptor,
-        retKind: Character, callArgs: [String], guardName: String?
-    ) -> [String] {
-        var out: [String] = []
-        if isStatic, let g = guardName {
-            out.append("  call void @\(g)()")
-            out.append("  %\(tag)gpd = load i32, ptr @spacebound_pending")
-            out.append("  %\(tag)ghas = icmp ne i32 %\(tag)gpd, 0")
-            out.append("  br i1 %\(tag)ghas, label %\(tag)ExU, label %\(tag)DoCall")
-            out.append("\(tag)DoCall:")
-        }
-        let retTy = llvmReturn(parsed.returns)
-        // A method that the runtime implements, if expressions may call it.
-        let caller = CallClass.method(calling: method, of: classFile.thisClass)
-        let callClass = CallClass.prefix + classFile.thisClass
-        let isCalled = context.compiledMethods?.contains(
-            MethodRef(className: callClass, name: caller.name, descriptor: caller.descriptor)) == true
-        var mangled = mangled
-        if isCalled, let parsed = try? parseMethodDescriptor(caller.descriptor) {
-            mangled = mangleMethod(className: callClass, name: caller.name, descriptor: caller.descriptor)
-            declares.insert(llvmDeclare(
-                mangled: mangled, returns: parsed.returns, params: parsed.parameters, isStatic: true))
-        }
-        let isFinal = method.accessFlags & 0x0010 != 0
-        let direct = isCalled || (isStatic || isPrivate || isFinal) && hasBody
-        let slotIndex = !isStatic
-            ? context.vtableIndex(ofMethodIn: classFile.thisClass, name: method.name, descriptor: method.descriptor)
-            : nil
-        if direct {
-            if parsed.returns == nil {
-                out.append("  call void @\(mangled)(\(callArgs.joined(separator: ", ")))")
-            } else {
-                out.append(
-                    "  %\(tag)r = call \(retTy) @\(mangled)(\(callArgs.joined(separator: ", ")))"
-                )
-            }
-        } else if let slot = slotIndex {
-            let (dispatch, function) = dispatchLines(
-                receiver: "%obj", slot: slot, owner: classFile.thisClass, name: method.name,
-                descriptor: method.descriptor, tag: "%\(tag)vd", context: context
-            ) { text in
-                let (label, length) = stringConstant(text, prefix: ".bic")
-                return constPtr(label, length)
-            } define: {
-                declares.insert($0)
-            }
-            out += dispatch
-            var called = function
-            if context.callsExactly {
-                called = "%\(tag)called"
-                let own = hasBody ? mangled : "spacebound_trap_omitted"
-                out.append("  \(called) = select i1 %isExact, ptr @\(own), ptr \(function)")
-            }
-            // The table of the class can say that nothing keeps the method.
-            let texts = [method.name, method.descriptor].map { text in
-                let (label, length) = stringConstant(text, prefix: ".kept")
-                return "ptr " + constPtr(label, length)
-            }
-            declares.insert("declare void @spacebound_throw_not_kept(ptr, ptr, ptr)")
-            out += [
-                "  %\(tag)om = icmp eq ptr \(called), @spacebound_trap_omitted",
-                "  br i1 %\(tag)om, label %\(tag)Om, label %\(tag)Has",
-                "\(tag)Om:",
-                "  call void @spacebound_throw_not_kept(ptr @\(mangleClassMeta(className: classFile.thisClass)), "
-                    + "\(texts.joined(separator: ", ")))",
-                "  ret ptr null",
-                "\(tag)Has:",
-            ]
-            let sig = "(\(llvmArgTypes(parsed.parameters, isStatic: isStatic)))"
-            out.append("  %\(tag)typed = bitcast ptr \(called) to \(retTy) \(sig)*")
-            if parsed.returns == nil {
-                out.append("  call void %\(tag)typed(\(callArgs.joined(separator: ", ")))")
-            } else {
-                out.append(
-                    "  %\(tag)r = call \(retTy) %\(tag)typed(\(callArgs.joined(separator: ", ")))"
-                )
-            }
-        } else {
-            out.append("  br label %Bad")
-            return out
-        }
-        out.append("  %\(tag)cpend = load i32, ptr @spacebound_pending")
-        out.append("  %\(tag)chas = icmp ne i32 %\(tag)cpend, 0")
-        out.append("  br i1 %\(tag)chas, label %\(tag)ExC, label %\(tag)Cont")
-        out.append("\(tag)Cont:")
-        if retKind == "V" {
-            out.append("  ret ptr null")
-        } else if let box = reflectBoxCall(kind: retKind, value: "%\(tag)r") {
-            out.append("  %\(tag)b = \(box)")
-            out.append("  ret ptr %\(tag)b")
-        } else {
-            out.append("  ret ptr %\(tag)r")
-        }
-        return out
-    }
-
-    /// Tail of a `__construct` case: guard, allocate the instance with
-    /// its class pointer stored, run the initializer directly, and return
-    /// the new object. Init failures route to the wrapping arm.
-    private mutating func reflectCtorTail(
-        tag: String, mangled: String, hasBody: Bool, callArgs: [String],
-        guardName: String?, allocSize: Int?, metaGlobal: String?
-    ) -> [String] {
-        guard hasBody, let size = allocSize, let meta = metaGlobal else {
-            return ["  br label %Bad"]
-        }
-        var out: [String] = []
-        if let g = guardName {
-            out.append("  call void @\(g)()")
-            out.append("  %\(tag)gpd = load i32, ptr @spacebound_pending")
-            out.append("  %\(tag)ghas = icmp ne i32 %\(tag)gpd, 0")
-            out.append("  br i1 %\(tag)ghas, label %\(tag)ExU, label %\(tag)DoCall")
-            out.append("\(tag)DoCall:")
-        }
-        if extendsThread(classFile.thisClass, hierarchy: context.hierarchy) {
-            declares.insert("declare ptr @spacebound_thread_new(ptr, i64)")
-            out.append("  %\(tag)mem = call ptr @spacebound_thread_new(ptr @\(meta), i64 \(size))")
-        } else {
-            out.append("  %\(tag)mem = call ptr @spacebound_alloc(i64 \(size))")
-        }
-        out.append("  store ptr @\(meta), ptr %\(tag)mem")
-        var full = ["ptr %\(tag)mem"]
-        full += callArgs
-        out.append("  call void @\(mangled)(\(full.joined(separator: ", ")))")
-        out.append("  %\(tag)cpend = load i32, ptr @spacebound_pending")
-        out.append("  %\(tag)chas = icmp ne i32 %\(tag)cpend, 0")
-        out.append("  br i1 %\(tag)chas, label %\(tag)ExC, label %\(tag)Cont")
-        out.append("\(tag)Cont:")
-        out.append("  ret ptr %\(tag)mem")
-        return out
-    }
-
-    /// Emits the `__construct` body: a per-constructor switch sharing the
-    /// `__invoke` argument machinery, allocating and initializing the new
-    /// instance. Abstract, interface, and enum classes reject every case.
-    mutating func emitReflectConstruct(emittedBodies: Set<String>) -> [String] {
-        guard reflectInvokeNeeded, let sym = reflectInvokeSymbols.construct else { return [] }
-        let (npeLabel, npeLen) = stringConstant(
-            "java/lang/NullPointerException", prefix: ".rvcexc")
-        let npePtr = constPtr(npeLabel, npeLen)
-        let (iaeLabel, iaeLen) = stringConstant(
-            "java/lang/IllegalArgumentException", prefix: ".rvcexc")
-        let iaePtr = constPtr(iaeLabel, iaeLen)
-        let (ieLabel, ieLen) = stringConstant("java/lang/InternalError", prefix: ".rvcexc")
-        let (ieMsg, ieMsgLen) = stringConstant(
-            "reflect dispatch not available", prefix: ".rvcmsg")
-        let (instLabel, instLen) = stringConstant(
-            "java/lang/InstantiationException", prefix: ".rvcexc")
-        let instPtr = constPtr(instLabel, instLen)
-        let (enumMsg, enumMsgLen) = stringConstant(
-            "Cannot reflectively create enum objects", prefix: ".rvcmsg")
-        // Abstract and interface classes cannot be instantiated; enums
-        // reject reflective creation with IllegalArgumentException.
-        let flags = classFile.accessFlags
-        let ctorTrap: String? =
-            (flags & 0x0400 != 0 || flags & 0x0200 != 0) ? "AbsTrap"
-            : (flags & 0x4000 != 0) ? "EnumTrap" : nil
-        var guardName: String? = nil
-        if let g = initGuardClass(for: classFile.thisClass, context: context) {
-            if !context.clinits.contains(classFile.thisClass) || g != classFile.thisClass {
-                declares.insert("declare void @\(mangleGuard(className: g))()")
-            }
-            guardName = mangleGuard(className: g)
-        }
-        let allocSize: Int?
-        do {
-            allocSize = try instanceLayout(
-                of: classFile.thisClass, hierarchy: context.hierarchy,
-                context: MethodContext(
-                    className: classFile.thisClass, methodName: "__construct",
-                    descriptor: "(I)Ljava/lang/Object;")
-            ).size
-        } catch {
-            allocSize = nil
-        }
-        let metaGlobal = mangleClassMeta(className: classFile.thisClass)
-        var cases: [String] = []
-        var blocks: [String] = []
-        let crows = classFile.methods.filter { $0.name == "<init>" }
-        for (i, method) in crows.enumerated() {
-            cases.append("i32 \(i), label %C\(i)")
-            blocks.append(contentsOf: reflectInvokeCase(
-                tag: "C\(i)", method: method, emittedBodies: emittedBodies,
-                npePtr: npePtr, iaePtr: iaePtr, selfPtr: "",
-                guardName: guardName, wantReceiver: false, isCtor: true,
-                ctorTrap: ctorTrap, allocSize: allocSize, metaGlobal: metaGlobal))
-        }
-        var out: [String] = []
-        out.append("define internal ptr @\(sym)(i32 %id, ptr %args) \(LineTable.caller) {")
-        out.append("entry:")
-        out.append("  switch i32 %id, label %Bad [")
-        for c in cases { out.append("    \(c)") }
-        out.append("  ]")
-        out.append(contentsOf: blocks)
-        out.append("Bad:")
-        out.append(
-            "  call void @spacebound_throw_builtin(ptr \(constPtr(ieLabel, ieLen)), ptr \(constPtr(ieMsg, ieMsgLen)))"
-        )
-        out.append("  ret ptr null")
-        out.append("AbsTrap:")
-        out.append("  call void @spacebound_throw_builtin(ptr \(instPtr), ptr null)")
-        out.append("  ret ptr null")
-        out.append("EnumTrap:")
-        out.append(
-            "  call void @spacebound_throw_builtin(ptr \(iaePtr), ptr \(constPtr(enumMsg, enumMsgLen)))"
-        )
-        out.append("  ret ptr null")
-        out.append("}")
-        return out
-    }
-
-    /// Unboxes actuals-array slot j into an LLVM value: reference kinds
-    /// go through check_ref, primitives through the widening to_* calls.
-    /// Conversion failures leave their (unwrapped) exception pending.
-    private mutating func reflectEmitUnbox(
-        tag: String, next: String, index j: Int, slot: String, valName: String
-    ) -> [String] {
-        var out: [String] = []
-        let kind = slot.first ?? "L"
-        out.append("  %\(valName)e = call ptr @spacebound_reflect_args_elem(ptr %args, i32 \(j))")
-        if kind == "L" || kind == "[" {
-            let (dl, dlen) = stringConstant(slot, prefix: ".rvin\(tag)d\(j)")
-            out.append(
-                "  %\(valName) = call ptr @spacebound_reflect_check_ref(ptr %\(valName)e, ptr \(constPtr(dl, dlen)))"
-            )
-        } else if let (_, call) = reflectUnboxCall(
-            kind: kind, value: "%\(valName)e", descPtr: "ptr null")
-        {
-            out.append("  %\(valName) = \(call)")
-        } else {
-            out.append("  br label %\(tag)IAE")
-            return out
-        }
-        out.append("  %\(valName)pd = load i32, ptr @spacebound_pending")
-        out.append("  %\(valName)has = icmp ne i32 %\(valName)pd, 0")
-        out.append("  br i1 %\(valName)has, label %\(tag)ExU, label %\(next)")
-        return out
     }
 
     private struct ReflectAnnoRow {

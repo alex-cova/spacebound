@@ -121,8 +121,8 @@ void *spacebound_class_get_type_parameters(void *token);
 
 // Closed-image reflection (Method / Field / Constructor shells).
 void spacebound_reflect_register(spacebound_class_t *declaring, void *methods, int nmethods, void *ctors,
-                               int nctors, void *fields, int nfields, void *invoke,
-                               void *construct, int class_modifiers, const char *nest_host, void *annos,
+                               int nctors, void *fields, int nfields, int calls, void (*guard)(void),
+                               void **dispatch, int class_modifiers, const char *nest_host, void *annos,
                                int nannos);
 void *spacebound_class_get_declared_methods(void *classToken);
 void *spacebound_class_get_declared_method(void *classToken, void *name, void *paramTypes, int paramCount);
@@ -183,7 +183,6 @@ void *spacebound_class_get_method(void *classToken, void *name, void *paramTypes
 void *spacebound_class_get_methods(void *classToken);
 void *spacebound_class_get_constructor(void *classToken, void *paramTypes, int paramCount);
 void *spacebound_class_get_constructors(void *classToken);
-int32_t spacebound_reflect_args_len(void *argsArray);
 void *spacebound_reflect_args_elem(void *argsArray, int32_t index);
 void *spacebound_class_get_declared_field(void *classToken, void *name);
 void *spacebound_class_get_field(void *classToken, void *name);
