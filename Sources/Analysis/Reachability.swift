@@ -111,7 +111,7 @@ private let runtimeClassInterfaces = [
     "java/lang/constant/Constable", "java/lang/constant/ConstantDesc", "java/lang/invoke/TypeDescriptor$OfField",
     "java/lang/reflect/AnnotatedElement", "java/lang/reflect/GenericDeclaration", "java/lang/reflect/Member",
     "java/time/temporal/TemporalUnit", "java/util/Collection", "java/util/SequencedCollection",
-    "java/util/regex/MatchResult", "java/util/stream/BaseStream",
+    "java/util/stream/BaseStream",
 ]
 
 /// `deadInvokes` are calls a constant-format proof says cannot run. They
@@ -592,8 +592,6 @@ public final class ReachabilitySession {
                 if usesPackages { notePackage(of: name) }
                 // The loaders of the runtime have the methods of this class.
                 if name == "java/lang/ClassLoader" { noteObjects(of: name, evenIfAbstract: true) }
-                // The runtime throws it once the program has it.
-                if name == patternErrorConstructor.className { noteCall(patternErrorConstructor) }
                 if keepsNamedConstructors, !isPlatformClassName(name) { noteTexts(of: name) }
                 if name == "java/util/logging/LogManager" {
                     for made in logManagerObjects where result.classesOfJDK.insert(made).inserted {
@@ -2089,11 +2087,6 @@ public let addressMethods = [
 /// Classes that `conf/logging.properties` of the JDK names. `LogManager` makes
 /// objects of them by reflection.
 let logManagerObjects = ["java/util/logging/ConsoleHandler", "java/util/logging/SimpleFormatter"]
-
-/// What is wrong with a regular expression.
-public let patternErrorConstructor = MethodRef(
-    className: "java/util/regex/PatternSyntaxException", name: "<init>",
-    descriptor: "(Ljava/lang/String;Ljava/lang/String;I)V")
 
 /// Names the other end of an accepted connection.
 public let socketAddressConstructor = MethodRef(

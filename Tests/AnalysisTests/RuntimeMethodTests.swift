@@ -25,9 +25,7 @@ struct RuntimeMethodTests {
     func none() {
         #expect(added("java/util/ArrayList", "size", "()I") == nil)
         #expect(added("java/lang/Integer", "<init>", "(I)V") == nil)
-        let result = "java/util/regex/MatchResult"
-        #expect(added(result, "start", "()I") != nil)
-        #expect(added(caller: result + "Methods", result, "start", "()I") == nil)
+        #expect(added("java/util/regex/Matcher", "start", "()I") == nil)
     }
 
     @Test("A method of the JDK's own class can be replaced")

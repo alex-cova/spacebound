@@ -1,6 +1,6 @@
 Java classes of Spacebound. Most replace JDK classes with the same names.
 
-- The runtime has some classes in C, such as `String`, `Double` and `Matcher`,
+- The runtime has some classes in C, such as `String`, `Double` and `Thread`,
   without all of their methods. A call of one that is missing goes to the static
   method of the same name in `StringMethods`, `DoubleMethods` and so on, which
   takes the object first. To add a method, declare it there; a new class also

@@ -335,8 +335,6 @@ public func isIntrinsic(
             ("toLowerCase", "()Ljava/lang/String;"), ("toUpperCase", "()Ljava/lang/String;"),
             ("replace", "(CC)Ljava/lang/String;"),
             ("replace", "(Ljava/lang/CharSequence;Ljava/lang/CharSequence;)Ljava/lang/String;"),
-            ("split", "(Ljava/lang/String;)[Ljava/lang/String;"),
-            ("split", "(Ljava/lang/String;I)[Ljava/lang/String;"),
             ("getBytes", "()[B"),
             ("contentEquals", "(Ljava/lang/CharSequence;)Z"),
             ("regionMatches", "(ILjava/lang/String;II)Z"),
@@ -348,9 +346,6 @@ public func isIntrinsic(
             ("codePointCount", "(II)I"),
             ("offsetByCodePoints", "(II)I"),
             ("intern", "()Ljava/lang/String;"),
-            ("matches", "(Ljava/lang/String;)Z"),
-            ("replaceAll", "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;"),
-            ("replaceFirst", "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;"),
             ("getBytes", "(Ljava/lang/String;)[B"),
             ("getBytes", "(Ljava/nio/charset/Charset;)[B"),
             ("stripIndent", "()Ljava/lang/String;"),
@@ -369,7 +364,6 @@ public func isIntrinsic(
             ("lastIndexOf", "(Ljava/lang/String;I)I"),
             ("indexOf", "(Ljava/lang/String;II)I"),
             ("indexOf", "(III)I"),
-            ("splitWithDelimiters", "(Ljava/lang/String;I)[Ljava/lang/String;"),
             ("contentEquals", "(Ljava/lang/StringBuffer;)Z"):
             return true
         default: break
@@ -1169,30 +1163,6 @@ public func isIntrinsic(
     // A spin hint with no semantics: a no-op is exactly correct.
     if isStatic, owner == "java/lang/Thread", name == "onSpinWait" || name == "yield",
         descriptor == "()V" {
-        return true
-    }
-    if isStatic, owner == "java/util/regex/Pattern", name == "compile",
-        descriptor == "(Ljava/lang/String;)Ljava/util/regex/Pattern;" {
-        return true
-    }
-    if isStatic, owner == "java/util/regex/Pattern", name == "matches",
-        descriptor == "(Ljava/lang/String;Ljava/lang/CharSequence;)Z" {
-        return true
-    }
-    if !isStatic, owner == "java/util/regex/Pattern", name == "matcher",
-        descriptor == "(Ljava/lang/CharSequence;)Ljava/util/regex/Matcher;" {
-        return true
-    }
-    if !isStatic, owner == "java/util/regex/Matcher",
-        (name == "find" || name == "matches"), descriptor == "()Z" {
-        return true
-    }
-    if !isStatic, owner == "java/util/regex/Matcher",
-        (name == "start" || name == "end"), descriptor == "()I" {
-        return true
-    }
-    if !isStatic, owner == "java/util/regex/Matcher", name == "group",
-        descriptor == "()Ljava/lang/String;" {
         return true
     }
     if !isStatic, owner == "java/lang/Throwable" {
