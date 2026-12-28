@@ -170,6 +170,8 @@ public final class ReachabilitySession {
     private var knownSites = Set<VirtualSite>()
     var classOrder: [String] = []
     var usesPackages = false
+    var keepsEllipticCurves = false
+    var keepsKeyStores = false
     var readsAnnotations = false
     var annotated: [String] = []
     var signed: [String] = []
@@ -594,6 +596,7 @@ public final class ReachabilitySession {
                 if let superName = hierarchy.superclassName(of: name) {
                     if superName == printStreamClass { notePrintStreams() }
                     noteClass(superName)
+                    if !isPlatformClassName(name) { keepSecurityService(name) }
                 }
                 for interface in hierarchy.directInterfaces(of: name) {
                     noteClass(interface)
@@ -618,6 +621,20 @@ public final class ReachabilitySession {
             }
         } else {
             result.externalClasses.insert(name)
+        }
+    }
+
+    /// A provider names the classes of its services, such as a `CipherSpi`,
+    /// and `Provider.Service` makes the objects.
+    func keepSecurityService(_ name: String) {
+        var current = hierarchy.superclassName(of: name)
+        while let base = current, base != "java/lang/Object" {
+            if base.hasSuffix("Spi"), base.hasPrefix("java/security/") || base.hasPrefix("javax/crypto/") {
+                var hint = ReachabilityHint(type: name)
+                hint.publicConstructors = true
+                return follow(hint)
+            }
+            current = hierarchy.superclassName(of: base)
         }
     }
 
@@ -1153,6 +1170,16 @@ public final class ReachabilitySession {
         if owner == fileSystemProvider, name == "loadInstalledProviders" {
             keepProvider(jdkFileSystemProvider)
         }
+        if let caller, usesEllipticCurves(caller: caller, owner: owner) {
+            if !keepsEllipticCurves {
+                keepsEllipticCurves = true
+                keepProvider(ellipticCurveProvider)
+            }
+            if owner.hasPrefix(keyStoreClass), !keepsKeyStores {
+                keepsKeyStores = true
+                conditional += hintsByCondition.removeValue(forKey: keyStoreUse) ?? []
+            }
+        }
         if owner == "java/lang/Class", name == "getPackage", !usesPackages {
             usesPackages = true
             for name in classOrder { notePackage(of: name) }
@@ -1487,7 +1514,7 @@ public final class ReachabilitySession {
         if let skipBody, skipBody(ref, method) { return }
         for hint in providedServices(by: ref, in: classFile, code: code) {
             guard let condition = hint.condition else { continue }
-            if result.classes.contains(condition) {
+            if result.classes.contains(condition) || condition == keyStoreUse && keepsKeyStores {
                 conditional.append(hint)
             } else {
                 hintsByCondition[condition, default: []].append(hint)
