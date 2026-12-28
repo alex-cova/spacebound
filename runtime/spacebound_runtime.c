@@ -5457,19 +5457,29 @@ static arrayclass_t *find_array_class(uint32_t hash, const char *elem, size_t el
 
 // There is one class for each type of array, whichever thread asks first.
 static spacebound_class_t *array_class_for(const char *elem, int is_ref, int dims) {
+    size_t elem_length = is_ref ? strlen(elem) : 1;
+    // An element that is itself an array: "[Ljava/lang/Object;" is one more
+    // dimension of java/lang/Object.
+    if (is_ref && elem[0] == '[') {
+        size_t nested = strspn(elem, "[");
+        dims += (int)nested;
+        elem += nested;
+        elem_length -= nested;
+        is_ref = elem[0] == 'L';
+        if (is_ref) {
+            elem++;
+            elem_length -= 2;
+        }
+    }
     if (!is_ref && dims == 1) {
         return primitive_array_class(elem[0]);
     }
-    size_t elem_length = is_ref ? strlen(elem) : 1;
     uint32_t hash = name_hash(NAME_HASH_START + (uint32_t)dims * 31 + (uint32_t)is_ref, elem, elem_length);
     arrayclass_t *c = find_array_class(hash, elem, elem_length, is_ref, dims);
     if (c) {
         return &c->base;
     }
-    // An element that is itself an array already has its descriptor; another
-    // dimension simply adds a `[`, without the `L...;` of a class name.
-    int nested = is_ref && elem_length > 0 && elem[0] == '[';
-    size_t length = (size_t)dims + elem_length + ((is_ref && !nested) ? 2 : 0);
+    size_t length = (size_t)dims + elem_length + (is_ref ? 2 : 0);
     c = malloc(sizeof(arrayclass_t) + length + 1);
     if (!c) {
         fprintf(stderr, "spacebound: out of memory\n");
@@ -5477,7 +5487,7 @@ static spacebound_class_t *array_class_for(const char *elem, int is_ref, int dim
     }
     memset(c->name, '[', (size_t)dims);
     snprintf(c->name + dims, length + 1 - (size_t)dims,
-        (is_ref && !nested) ? "L%.*s;" : "%.*s", (int)elem_length, elem);
+        is_ref ? "L%.*s;" : "%.*s", (int)elem_length, elem);
     c->hash = hash;
     c->base = (spacebound_class_t){CLASS_HEADER, c->name, &spacebound_Object_class, NULL, 0};
     static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
