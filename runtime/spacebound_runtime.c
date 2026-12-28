@@ -7291,6 +7291,35 @@ static int image_entry(const char *path) {
     return found;
 }
 
+// When the file of the program was made. Its files in the image count as
+// changed then, as those of a jar do with the jar.
+static struct timespec program_time;
+
+static void find_program_time(void) {
+    struct stat st;
+#ifdef __APPLE__
+    char path[4096];
+    uint32_t size = sizeof(path);
+    if (_NSGetExecutablePath(path, &size) == 0 && stat(path, &st) == 0) {
+        program_time = st.st_mtimespec;
+    }
+#else
+    if (stat("/proc/self/exe", &st) == 0) {
+        program_time = st.st_mtim;
+    }
+#endif
+}
+
+static void set_program_time(struct stat *st) {
+    static pthread_once_t once = PTHREAD_ONCE_INIT;
+    pthread_once(&once, find_program_time);
+#ifdef __APPLE__
+    st->st_atimespec = st->st_mtimespec = st->st_ctimespec = st->st_birthtimespec = program_time;
+#else
+    st->st_atim = st->st_mtim = st->st_ctim = program_time;
+#endif
+}
+
 // stat and access, for the files of the image too.
 static int file_stat(const char *path, struct stat *st) {
     if (is_below(path, JDK_HOME, sizeof(JDK_HOME) - 1) && path[sizeof(JDK_HOME) - 1] == '/') {
@@ -7303,6 +7332,7 @@ static int file_stat(const char *path, struct stat *st) {
         st->st_mode = S_IFREG | 0444;
         st->st_nlink = 1;
         st->st_size = (off_t)size;
+        set_program_time(st);
         return 0;
     }
     if (!is_image_path(path)) {
@@ -7319,6 +7349,7 @@ static int file_stat(const char *path, struct stat *st) {
     st->st_nlink = 1;
     st->st_ino = (ino_t)(entry + 2);
     st->st_size = is_directory || resources[entry].size < 0 ? 0 : (off_t)resources[entry].size;
+    set_program_time(st);
     return 0;
 }
 

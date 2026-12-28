@@ -400,8 +400,12 @@ nothing about programs in which many threads work at once.
    factory/auto-config conditions and Hibernate runs with its no-proxy
    `BytecodeProvider` (runtime class definition is not supported).
 
-[`fixtures/clinic`](../fixtures/clinic) is a larger program: pages made from
-templates (Thymeleaf), forms and their messages in two languages, and a database
-(Hibernate over H2). Nothing in it is written for Spacebound.
-`scripts/check-clinic.sh`, which `check-boot.sh` runs too, asks it twenty
-questions on the JVM and natively and compares the answers.
+Three larger programs of Spring Boot 4.0.11 follow, none of them written for
+Spacebound. `scripts/check-app.sh`, which `check-boot.sh` runs too, asks each of
+them twenty to thirty questions on the JVM and natively and compares the answers:
+
+| Program | Uses |
+|---|---|
+| [`fixtures/clinic`](../fixtures/clinic) | pages from templates (Thymeleaf), forms and their messages in two languages, a database (Hibernate over H2) |
+| [`fixtures/office`](../fixtures/office) | sign-in and roles, health, metrics and thread dumps (Actuator), a cache, aspects, events, scheduled tasks, server-sent events, a REST client over `java.net.http` |
+| [`fixtures/post`](../fixtures/post) | SQL with migrations (Flyway) and transactions, signed tokens (OAuth 2, RSA), uploads, compressed streams, templates (Mustache), web sockets |
