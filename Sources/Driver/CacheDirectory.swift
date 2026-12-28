@@ -26,11 +26,11 @@ public func cacheDirectory(explicit: String?, disabled: Bool) -> String? {
     do {
         try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
     } catch {
-        fputs("spacebound: warning: building without a cache: cannot create \(dir)\n", stderr)
+        writeStandardError("spacebound: warning: building without a cache: cannot create \(dir)\n")
         return nil
     }
     guard FileManager.default.isWritableFile(atPath: dir) else {
-        fputs("spacebound: warning: building without a cache: cannot write to \(dir)\n", stderr)
+        writeStandardError("spacebound: warning: building without a cache: cannot write to \(dir)\n")
         return nil
     }
     return dir

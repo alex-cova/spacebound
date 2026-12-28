@@ -1,8 +1,12 @@
 name: PetClinic
 
-# Manual for now. Make this nightly once we know how long it takes and how
-# much disk it uses on the runner (the native binary is close to 1 GiB).
+# Nightly gate for the pinned Spring PetClinic Kotlin jar (commit a2a84574):
+# build it with JDK 21 --missing-classes=runtime --reflection=app, start the
+# native server, and check the home, owner, vet, pet, visit, error and
+# actuator pages. Manual runs use the same job.
 on:
+  schedule:
+    - cron: '0 6 * * *'
   workflow_dispatch:
 
 permissions:
@@ -15,7 +19,7 @@ concurrency:
 jobs:
   petclinic:
     runs-on: macos-26
-    timeout-minutes: 120
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@v7
       # JDK 17 is the Gradle toolchain of the PetClinic project; JDK 21 is the
@@ -26,14 +30,39 @@ jobs:
           java-version: |
             21
             17
+      - name: Cache Gradle and the pinned clone
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: petclinic-gradle-${{ runner.os }}-v1
+          restore-keys: |
+            petclinic-gradle-${{ runner.os }}-
       - name: Show toolchain
         run: |
           swift --version
           clang --version
           "$JAVA_HOME_17_AARCH64/bin/java" -version
           "$JAVA_HOME_21_AARCH64/bin/java" -version
+      - name: Build release compiler
+        run: swift build -c release
       - name: Build and query PetClinic natively
         env:
           JAVA_HOME: ${{ env.JAVA_HOME_17_AARCH64 }}
           SPACEBOUND_JDK_HOME: ${{ env.JAVA_HOME_21_AARCH64 }}
+          SPACEBOUND: .build/release/spacebound
+          SPACEBOUND_BUILD: "0"
         run: scripts/check-petclinic-kotlin.sh
+      - name: Upload PetClinic evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: petclinic-evidence-${{ github.run_id }}
+          if-no-files-found: ignore
+          retention-days: 14
+          path: |
+            /tmp/spacebound-petclinic/petclinic-stats.json
+            /tmp/spacebound-petclinic/petclinic.build.log
+            /tmp/spacebound-petclinic/petclinic.run.out
+            /tmp/spacebound-petclinic/petclinic.run.err

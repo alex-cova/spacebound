@@ -1,3 +1,7 @@
+// glibc declares newlocale/fgetxattr/lutimes and friends with this.
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE
+#endif
 #include <ctype.h>
 #include <limits.h>
 #include <locale.h>
@@ -12,7 +16,9 @@
 #include <time.h>
 #include <unistd.h>
 #include <limits.h>
+#ifdef __APPLE__
 #include <xlocale.h>
+#endif
 #include <dirent.h>
 #include <grp.h>
 #include <pwd.h>
@@ -44,6 +50,11 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <stdatomic.h>
+
+// Linux compilers predefine `unix` and `linux` as macros, which collide with
+// identifiers in the regex engine below.
+#undef unix
+#undef linux
 
 #include "spacebound_runtime.h"
 #include "sb_jdk21_char.h"
@@ -856,13 +867,41 @@ static void grow_frames(void) {
     frame_capacity = next;
 }
 
+#ifdef __APPLE__
+static void native_stack_bounds(void **top, size_t *size) {
+    pthread_t self = pthread_self();
+    *top = pthread_get_stackaddr_np(self);
+    *size = pthread_get_stacksize_np(self);
+}
+#else
+static void native_stack_bounds(void **top, size_t *size) {
+    pthread_attr_t attr;
+    void *base = NULL;
+    *top = __builtin_frame_address(0);
+    *size = 0;
+    if (pthread_getattr_np(pthread_self(), &attr) == 0) {
+        if (pthread_attr_getstack(&attr, &base, size) == 0 && base) {
+            *top = (char *)base + *size;
+        }
+        pthread_attr_destroy(&attr);
+    }
+}
+#endif
+
+static void *native_stack_top(void) {
+    void *top = NULL;
+    size_t size = 0;
+    native_stack_bounds(&top, &size);
+    return top;
+}
+
 static const char *native_stack_limit(void) {
     if (!stack_limit) {
-        pthread_t self = pthread_self();
-        char *top = (char *)pthread_get_stackaddr_np(self);
-        size_t size = pthread_get_stacksize_np(self);
+        void *top = NULL;
+        size_t size = 0;
+        native_stack_bounds(&top, &size);
         // Leave a margin so the throw path itself still has stack.
-        stack_limit = top - (ptrdiff_t)size + 64 * 1024;
+        stack_limit = (char *)top - (ptrdiff_t)size + 64 * 1024;
     }
     return stack_limit;
 }
@@ -8459,7 +8498,7 @@ int spacebound_integer_equals(void *recv, void *other) {
     return spacebound_integer_intvalue(recv) == spacebound_integer_intvalue(other);
 }
 
-void *spacebound_long_valueof(int64_t value) {
+void *spacebound_long_valueof(long long value) {
     if (value >= -128 && value <= 127) {
         static void *cache[256];
         int idx = (int)value + 128;
@@ -8471,7 +8510,7 @@ void *spacebound_long_valueof(int64_t value) {
     return alloc_number_box(&spacebound_Long_class, value);
 }
 
-int64_t spacebound_long_longvalue(void *obj) {
+long long spacebound_long_longvalue(void *obj) {
     if (!obj) {
         spacebound_throw_builtin("java/lang/NullPointerException", NULL);
         return 0;
@@ -8550,11 +8589,11 @@ int spacebound_float_floatvalue(void *obj) {
     return ((int32_t *)((uint8_t *)obj + 8))[0];
 }
 
-void *spacebound_double_valueof(int64_t ieee_bits) {
+void *spacebound_double_valueof(long long ieee_bits) {
     return alloc_number_box(&spacebound_Double_class, ieee_bits);
 }
 
-int64_t spacebound_double_doublevalue(void *obj) {
+long long spacebound_double_doublevalue(void *obj) {
     if (!obj) {
         spacebound_throw_builtin("java/lang/NullPointerException", NULL);
         return 0;
@@ -9283,7 +9322,7 @@ int spacebound_wrapper_getstatic_int(const char *owner, const char *field) {
     return 0;
 }
 
-int64_t spacebound_wrapper_getstatic_long(const char *owner, const char *field) {
+long long spacebound_wrapper_getstatic_long(const char *owner, const char *field) {
     if (!owner || !field) {
         spacebound_throw_builtin("java/lang/NullPointerException", NULL);
         return 0;
@@ -9844,7 +9883,7 @@ static void ignore_signal(int number) {
 void spacebound_gc_start(void) {
     struct sigaction pipes = {.sa_handler = ignore_signal, .sa_flags = SA_RESTART};
     sigaction(SIGPIPE, &pipes, NULL);
-    sb_gc_start(pthread_get_stackaddr_np(pthread_self()));
+    sb_gc_start(native_stack_top());
     gc_add_thread_locals(sb_gc_self);
 }
 
@@ -9981,7 +10020,7 @@ static void count_thread(int is_daemon, int change) {
 static void *thread_trampoline(void *arg) {
     spacebound_thread_obj_t *t = arg;
     sb_gc_thread_t *gc = t->gc_thread;
-    sb_gc_thread_begin(gc, pthread_get_stackaddr_np(pthread_self()));
+    sb_gc_thread_begin(gc, native_stack_top());
     // Only now: until it runs, a collection can read this thread's entry.
     gc_add_thread_locals(gc);
     spacebound_cur_thread_obj = t;
@@ -11802,23 +11841,39 @@ long long spacebound_nio_fdopendir(int fd) {
 
 int spacebound_nio_fgetxattr(int fd, long long name, long long value, int size) {
     int result;
+#ifdef __APPLE__
     NIO_CALL(result, (int)fgetxattr(fd, PATH(name), (void *)(intptr_t)value, (size_t)size, 0, 0));
+#else
+    NIO_CALL(result, (int)fgetxattr(fd, PATH(name), (void *)(intptr_t)value, (size_t)size));
+#endif
     return result;
 }
 
 void spacebound_nio_fsetxattr(int fd, long long name, long long value, int size) {
     long long result;
+#ifdef __APPLE__
     NIO_CALL(result, fsetxattr(fd, PATH(name), (const void *)(intptr_t)value, (size_t)size, 0, 0));
+#else
+    NIO_CALL(result, fsetxattr(fd, PATH(name), (const void *)(intptr_t)value, (size_t)size, 0));
+#endif
 }
 
 void spacebound_nio_fremovexattr(int fd, long long name) {
     long long result;
+#ifdef __APPLE__
     NIO_CALL(result, fremovexattr(fd, PATH(name), 0));
+#else
+    NIO_CALL(result, fremovexattr(fd, PATH(name)));
+#endif
 }
 
 int spacebound_nio_flistxattr(int fd, long long value, int size) {
     int result;
+#ifdef __APPLE__
     NIO_CALL(result, (int)flistxattr(fd, (char *)(intptr_t)value, (size_t)size, 0));
+#else
+    NIO_CALL(result, (int)flistxattr(fd, (char *)(intptr_t)value, (size_t)size));
+#endif
     return result;
 }
 
@@ -12783,10 +12838,10 @@ void spacebound_net_wake(long long thread) {
     }
 }
 
+// Kept for libraries built before InetAddress.resolver() was compiled from
+// the JDK, so that they still link and use the built-in resolver. New builds
+// run the JDK's own ServiceLoader path, including user providers.
 void *spacebound_net_resolver(void) {
-    if (find_resource("META-INF/services/java.net.spi.InetAddressResolverProvider", 0)) {
-        spacebound_trap_unimplemented_jdk("a provider of java/net/spi/InetAddressResolverProvider");
-    }
     return *net.resolver;
 }
 
@@ -16572,13 +16627,12 @@ static spacebound_class_t *proxy_class_for(spacebound_class_t **ifaces, int coun
     return &p->cls;
 }
 
-void *spacebound_proxy_new_instance(void *loader, void *interfaceArray, void *handler) {
-    if (!handler) {
-        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
-        return NULL;
-    }
+/// Validates an interface array for `Proxy.getProxyClass` and
+/// `Proxy.newProxyInstance`, then returns the one shared proxy class for it.
+/// Sets an exception and returns NULL on invalid input.
+static spacebound_class_t *proxy_class_from_array(void *loader, void *interfaceArray) {
     if (!interfaceArray) {
-        spacebound_throw_builtin("java/lang/IllegalArgumentException", "null interface array");
+        spacebound_throw_builtin("java/lang/NullPointerException", "interfaces");
         return NULL;
     }
     int n = array_length_of(interfaceArray);
@@ -16588,25 +16642,46 @@ void *spacebound_proxy_new_instance(void *loader, void *interfaceArray, void *ha
     }
     spacebound_class_t **ifaces = calloc((size_t)n, sizeof(spacebound_class_t *));
     if (!ifaces) {
-        fprintf(stderr, "spacebound: out of memory in proxy_new_instance\n");
+        fprintf(stderr, "spacebound: out of memory in proxy class validation\n");
         exit(1);
     }
     int valid = 0;
     for (int i = 0; i < n; i++) {
         void *tok = objarray_get(interfaceArray, i);
         if (!tok) {
-            continue;
+            free(ifaces);
+            spacebound_throw_builtin("java/lang/NullPointerException", "interfaces");
+            return NULL;
         }
         spacebound_class_t *meta = (spacebound_class_t *)tok;
         if (!meta || !meta->name) {
-            continue;
+            free(ifaces);
+            spacebound_throw_builtin("java/lang/IllegalArgumentException", "not an interface");
+            return NULL;
+        }
+        char name[512];
+        size_t used = 0;
+        for (const char *q = meta->name; *q && used + 1 < sizeof(name); q++) {
+            name[used++] = *q == '/' ? '.' : *q;
+        }
+        name[used] = '\0';
+        if (!spacebound_class_is_interface(meta)) {
+            free(ifaces);
+            char message[640];
+            snprintf(message, sizeof(message), "%s is not an interface", name);
+            spacebound_throw_builtin("java/lang/IllegalArgumentException", message);
+            return NULL;
+        }
+        for (int j = 0; j < valid; j++) {
+            if (ifaces[j] == meta) {
+                free(ifaces);
+                char message[640];
+                snprintf(message, sizeof(message), "repeated interface: %s", name);
+                spacebound_throw_builtin("java/lang/IllegalArgumentException", message);
+                return NULL;
+            }
         }
         ifaces[valid++] = meta;
-    }
-    if (valid == 0) {
-        free(ifaces);
-        spacebound_throw_builtin("java/lang/IllegalArgumentException", "no interface class tokens");
-        return NULL;
     }
     if (!loader) {
         for (int i = 0; i < valid; i++) {
@@ -16630,6 +16705,22 @@ void *spacebound_proxy_new_instance(void *loader, void *interfaceArray, void *ha
     }
     spacebound_class_t *cls = proxy_class_for(ifaces, valid);
     free(ifaces);
+    return cls;
+}
+
+void *spacebound_proxy_class(void *loader, void *interfaceArray) {
+    return proxy_class_from_array(loader, interfaceArray);
+}
+
+void *spacebound_proxy_new_instance(void *loader, void *interfaceArray, void *handler) {
+    if (!handler) {
+        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
+        return NULL;
+    }
+    spacebound_class_t *cls = proxy_class_from_array(loader, interfaceArray);
+    if (!cls || spacebound_pending) {
+        return NULL;
+    }
     spacebound_dynamic_proxy_t *p = spacebound_alloc(sizeof(spacebound_dynamic_proxy_t));
     p->cls = cls;
     p->handler = handler;

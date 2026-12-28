@@ -26,28 +26,35 @@ SPACEBOUND_JDK=${SPACEBOUND_JDK_HOME:-$(java -XshowSettings:properties -version 
 [ -f "$SPACEBOUND_JDK/jmods/java.base.jmod" ] || {
   echo "need a JDK 21 with jmods (set SPACEBOUND_JDK_HOME)"; exit 2; }
 
-swift build 2>&1 | grep -E "^.*error:" && exit 1 || true
+if [ "${SPACEBOUND_BUILD:-1}" = 1 ]; then
+  swift build 2>&1 | grep -E "^.*error:" && exit 1 || true
+fi
 mkdir -p "$NATIVE_OUT"
 
-if [ "$(git -C "$CLONE_DIR" rev-parse HEAD 2>/dev/null || true)" != "$PETCLINIC_COMMIT" ]; then
-  if [ -d "$CLONE_DIR/.git" ]; then
-    echo "checking out $PETCLINIC_COMMIT in $CLONE_DIR"
-    git -C "$CLONE_DIR" fetch origin "$PETCLINIC_COMMIT" 2>&1 | tail -n 3 || true
-    git -C "$CLONE_DIR" checkout --detach "$PETCLINIC_COMMIT" 2>&1 | tail -n 3
-  else
-    echo "cloning $REPO at $PETCLINIC_COMMIT -> $CLONE_DIR"
-    mkdir -p "$CLONE_DIR"
-    git -C "$CLONE_DIR" init -q
-    git -C "$CLONE_DIR" remote add origin "$REPO" 2>/dev/null || true
-    git -C "$CLONE_DIR" fetch --depth 1 origin "$PETCLINIC_COMMIT" 2>&1 | tail -n 3
-    git -C "$CLONE_DIR" checkout --detach FETCH_HEAD 2>&1 | tail -n 3
+if [ -n "${PETCLINIC_JAR:-}" ]; then
+  JAR=$PETCLINIC_JAR
+  [ -f "$JAR" ] || { echo "PETCLINIC_JAR not found: $JAR"; exit 2; }
+else
+  if [ "$(git -C "$CLONE_DIR" rev-parse HEAD 2>/dev/null || true)" != "$PETCLINIC_COMMIT" ]; then
+    if [ -d "$CLONE_DIR/.git" ]; then
+      echo "checking out $PETCLINIC_COMMIT in $CLONE_DIR"
+      git -C "$CLONE_DIR" fetch origin "$PETCLINIC_COMMIT" 2>&1 | tail -n 3 || true
+      git -C "$CLONE_DIR" checkout --detach "$PETCLINIC_COMMIT" 2>&1 | tail -n 3
+    else
+      echo "cloning $REPO at $PETCLINIC_COMMIT -> $CLONE_DIR"
+      mkdir -p "$CLONE_DIR"
+      git -C "$CLONE_DIR" init -q
+      git -C "$CLONE_DIR" remote add origin "$REPO" 2>/dev/null || true
+      git -C "$CLONE_DIR" fetch --depth 1 origin "$PETCLINIC_COMMIT" 2>&1 | tail -n 3
+      git -C "$CLONE_DIR" checkout --detach FETCH_HEAD 2>&1 | tail -n 3
+    fi
   fi
+
+  echo "building Boot jar (tests skipped)"
+  (cd "$CLONE_DIR" && ./gradlew bootJar -x test --console=plain 2>&1 | tail -n 5)
+
+  JAR=$(ls "$CLONE_DIR"/build/libs/spring-petclinic-kotlin-*.jar 2>/dev/null | head -n 1)
 fi
-
-echo "building Boot jar (tests skipped)"
-(cd "$CLONE_DIR" && ./gradlew bootJar -x test --console=plain 2>&1 | tail -n 5)
-
-JAR=$(ls "$CLONE_DIR"/build/libs/spring-petclinic-kotlin-*.jar 2>/dev/null | head -n 1)
 [ -n "${JAR:-}" ] || { echo "FAIL petclinic: no Boot jar in $CLONE_DIR/build/libs"; exit 1; }
 echo "jar: $JAR ($(du -h "$JAR" | cut -f1))"
 
@@ -82,6 +89,13 @@ NATIVE_PORT=${NATIVE_PORT:-18083}
 echo "trying native executable on port $NATIVE_PORT"
 SERVER_PORT=$NATIVE_PORT "$BIN" >"$NATIVE_OUT/petclinic.run.out" 2>"$NATIVE_OUT/petclinic.run.err" &
 pid=$!
+cleanup() {
+  if [ -n "${pid:-}" ]; then
+    kill -TERM "$pid" 2>/dev/null || true
+    wait "$pid" 2>/dev/null || true
+  fi
+}
+trap cleanup EXIT
 served=0
 for _ in $(seq 120); do
   if curl -fsS -m 1 "http://127.0.0.1:$NATIVE_PORT/" -o "$NATIVE_OUT/petclinic.root.html" 2>/dev/null; then
@@ -224,6 +238,7 @@ check_contains health '"status":"UP"'
 
 kill -TERM "$pid" 2>/dev/null || true
 wait "$pid" 2>/dev/null || true
+pid=
 if [ "$fail" = 0 ]; then
   echo "ok PetClinic natively"
   exit 0

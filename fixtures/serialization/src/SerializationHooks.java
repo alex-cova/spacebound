@@ -144,6 +144,18 @@ public class SerializationHooks {
         };
     }
 
+    static class ByLength implements Comparator<String>, Serializable {
+        public int compare(String a, String b) {
+            int byLength = Integer.compare(a.length(), b.length());
+            return byLength != 0 ? byLength : a.compareTo(b);
+        }
+
+        @Override
+        public String toString() {
+            return "length-asc";
+        }
+    }
+
     static class MyException extends RuntimeException {
         int code;
 
@@ -206,6 +218,16 @@ public class SerializationHooks {
         naturalMap.put("b", 2);
         naturalMap.put("a", 1);
         System.out.println("treemap=" + roundTrip(naturalMap));
+        TreeSet<String> comparedSet = new TreeSet<>(new ByLength());
+        comparedSet.addAll(List.of("bbb", "a", "cc"));
+        TreeSet<?> comparedSetCopy = (TreeSet<?>) roundTrip(comparedSet);
+        System.out.println("compared-set=" + comparedSetCopy + " " + comparedSetCopy.comparator());
+        TreeMap<String, Integer> comparedMap = new TreeMap<>(new ByLength());
+        comparedMap.put("bbb", 3);
+        comparedMap.put("a", 1);
+        comparedMap.put("cc", 2);
+        TreeMap<?, ?> comparedMapCopy = (TreeMap<?, ?>) roundTrip(comparedMap);
+        System.out.println("compared-map=" + comparedMapCopy + " " + comparedMapCopy.comparator());
 
         CustomIO custom = (CustomIO) roundTrip(new CustomIO(5, "n"));
         System.out.println("custom=" + custom.value + " " + custom.note + " " + custom.absent);

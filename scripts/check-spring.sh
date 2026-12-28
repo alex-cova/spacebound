@@ -55,7 +55,7 @@ check() { # name main-class classes[:classes...] [build flags...]
   esac
 }
 
-MAINS="ReflectArrays ConcurrentMaps Locks PropertyEditors CollectionViews CauseChain References ExceptionMethods Locations Urls Formats Atomics ByteStreams FileStreams CharSequences ThreadLocals MethodReferences FilePaths FileOperations FileContents FileUrls BigIntegers SmallCollections NumberMethods Decimals Dates Values StaticFields Patterns PatternMatches PatternEscapes Locales CharacterClasses SystemState ClassLoading Modules InheritedEquals ConcurrentQueues Futures StreamPieces TextFormats InheritedConstants Annotations ProxyClasses StackTexts StandardStreams StreamObjects ThreadSubclasses ThreadHandlers ForkJoin PoolUsers Addresses Sockets PrintStreams SortedMaps HttpRequests ArrayKinds HostNames PublicMethods PatternNames FieldAccess VariableHandles NormalForms ClassObjects ClassTexts RawMemory DirectBuffers MethodHandleCalls"
+MAINS="ReflectArrays ConcurrentMaps Locks PropertyEditors CollectionViews CauseChain References ExceptionMethods Locations Urls Formats Atomics ByteStreams FileStreams CharSequences ThreadLocals MethodReferences FilePaths FileOperations FileContents FileUrls BigIntegers SmallCollections NumberMethods Decimals Dates Values StaticFields Patterns PatternMatches PatternEscapes Locales CharacterClasses SystemState ClassLoading Modules InheritedEquals ConcurrentQueues Futures StreamPieces TextFormats InheritedConstants Annotations ProxyClasses StackTexts StandardStreams StreamObjects ThreadSubclasses ThreadHandlers ForkJoin PoolUsers Addresses Sockets Networks PrintStreams SortedMaps HttpRequests ArrayKinds HostNames PublicMethods PatternNames FieldAccess VariableHandles NormalForms ClassObjects ClassTexts RawMemory DirectBuffers MethodHandleCalls"
 CHECKS=()
 for main in $MAINS; do CHECKS+=("$main $main $OUT"); done
 # The JDK's own interfaces need reflection data only when proxies have them.
@@ -88,6 +88,11 @@ cp -R "$FIX/services/lib-files/." "$FIX/build/services/lib"
 cp -R "$FIX/services/app-files/." "$FIX/build/services/app"
 jar --create --file "$FIX/build/services/lib.jar" -C "$FIX/build/services/lib" .
 CHECKS+=("Services shop.Services $FIX/build/services/app:$FIX/build/services/lib.jar")
+# A provider of the JDK's pluggable host resolver, named by a service file.
+mkdir -p "$FIX/build/resolvers"
+javac --release 21 -d "$FIX/build/resolvers" "$FIX/resolver-src/Resolvers.java"
+cp -R "$FIX/resolver-files/." "$FIX/build/resolvers/"
+CHECKS+=("Resolvers Resolvers $FIX/build/resolvers")
 # Classes named by META-INF/spring.factories, not by bytecode.
 mkdir -p "$FIX/build/factories"
 javac --release 17 -d "$FIX/build/factories/lib" "$FIX/factories/lib/org/springframework/core/io/support/SpringFactoriesLoader.java"
@@ -139,12 +144,14 @@ for ((i = 0; i < ${#CHECKS[@]}; i++)); do
 done
 
 # Without a format for dates, a program has none of the code that prints them.
+# Executables are linked without a symbol table now, so look for the class name
+# in the metadata strings instead.
 for main in FormatArguments FormatInField; do
-  dates=$(nm "$NATIVE_OUT/$main" | grep -c 'java_stime_sformat_' || true)
+  dates=$(strings -a "$NATIVE_OUT/$main" | grep -c 'java/time/format/DateTimeFormatter' || true)
   if { [ "$main" = FormatArguments ] && [ "$dates" = 0 ]; } || { [ "$main" != FormatArguments ] && [ "$dates" != 0 ]; }; then
     echo "ok $main-size"
   else
-    echo "FAIL $main-size: $dates symbols of java.time.format"; fail=1
+    echo "FAIL $main-size: $dates references to java.time.format"; fail=1
   fi
 done
 
