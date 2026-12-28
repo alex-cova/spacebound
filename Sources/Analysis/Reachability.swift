@@ -171,6 +171,9 @@ public final class ReachabilitySession {
     var classOrder: [String] = []
     var usesPackages = false
     var keepsEllipticCurves = false
+    /// See `noteManagementBean`.
+    var introspectsBeans = false
+    var beanTypes = Set<String>()
     var keepsKeyStores = false
     var readsAnnotations = false
     var annotated: [String] = []
@@ -589,6 +592,7 @@ public final class ReachabilitySession {
                 if readsNestMembers { noteNestMembers(of: name) }
                 if callsExactly { noteDefaultMethods(of: name) }
                 if loadsServices { keepProviders(of: name) }
+                noteManagementBean(name)
                 // Register for override matching, and keep the superinterface
                 // chain loaded. Codegen resolves NavigableMap.clear by walking
                 // SortedMap, SequencedMap, and Map. A missing middle class
@@ -1154,7 +1158,7 @@ public final class ReachabilitySession {
 
     /// Keep what a runtime hook calls behind the bytecode's back.
     func noteHookEdges(caller: String? = nil, owner: String, name: String, descriptor: String) {
-        if owner == "java/lang/Class", memberQueries.contains(name), caller.map({ !isPlatformClassName($0) }) ?? false {
+        if owner == "java/lang/Class", memberQueries.contains(name), let caller, asksAnyClassForMembers(caller) {
             listsMembers = true
         }
         guard isPlatformClassName(owner) else { return }
@@ -1752,13 +1756,10 @@ public final class ReachabilitySession {
                         rules.keepConstructors(of: name)
                         // `MBeanServerFactory` makes the default builder with
                         // `Class.newInstance`, so its constructor is reflected.
-                        if keepsNamedConstructors, name == "javax/management/MBeanServerBuilder" {
-                            let ctor = MethodRef(className: name, name: "<init>", descriptor: "()V")
-                            if hierarchy.classes[name]?.methods.contains(where: {
-                                $0.name == ctor.name && $0.descriptor == ctor.descriptor && $0.code != nil
-                            }) == true {
-                                noteCall(ctor)
-                            }
+                        if name == "javax/management/MBeanServerBuilder" {
+                            var hint = ReachabilityHint(type: name)
+                            hint.publicConstructors = true
+                            follow(hint)
                         }
                         // XPath's built-in function table makes each function
                         // class with its public no-arg constructor through

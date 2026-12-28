@@ -149,7 +149,7 @@ Known limits:
 - A serializable lambda compiles, but cannot be serialized.
 - Virtual threads run on a thread of the system each, so a million of them need as much memory as a million threads. `Thread.getStackTrace` of another thread has no frames for native methods.
 - `ResourceBundle` finds properties files, and the classes whose names start with a constant that the program passes to `getBundle`.
-- `ManagementFactory` answers for the program itself: its uptime, properties, processors, threads and heap. Its heap has no pools and no collectors. It says that the times, the memory and the waiting of single threads are not supported, and `getThreadInfo` aborts.
+- `ManagementFactory` answers for the program itself: its uptime, properties, processors, threads and heap. Its heap has no pools and no collectors. It measures the processor time of threads, but says that the times of their waiting and their memory are not supported. `getThreadInfo` and `dumpAllThreads` tell what a thread waits for and what it has locked, but not in which frame, and throw an `UnsupportedOperationException` if asked for the synchronizers of `java.util.concurrent` that a thread owns.
 - A program ends when its last thread that is not a daemon does. Signals run the shutdown hooks, and `sun.misc.Signal` works, but `SIGQUIT` prints no threads.
 - JDK `StackStreamFactory`/`StackFrameInfo` internals throw `UnsupportedOperationException` instead of walking JVM frames; the public `StackWalker` uses the runtime's trace instead.
 
