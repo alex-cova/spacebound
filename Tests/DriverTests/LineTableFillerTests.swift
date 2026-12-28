@@ -8,8 +8,13 @@ struct LineTableFillerTests {
     /// The header that Clang writes, and then the opcodes.
     private func program(_ opcodes: [UInt8], step: UInt8 = 1) -> [UInt8] {
         let lengths: [UInt8] = [0, 1, 1, 1, 1, 0, 0, 0, 1, 0, 0, 1]
-        let header: [UInt8] = [step, 1, 1, UInt8(bitPattern: -5), 14, 13] + lengths + [0, 0]
-        let rest: [UInt8] = [4, 0] + word(header.count) + header + opcodes
+        var header: [UInt8] = [step, 1, 1, UInt8(bitPattern: -5), 14, 13]
+        header += lengths
+        header += [0, 0]
+        var rest: [UInt8] = [4, 0]
+        rest += word(header.count)
+        rest += header
+        rest += opcodes
         return word(rest.count) + rest
     }
 
@@ -34,18 +39,29 @@ struct LineTableFillerTests {
         }
     }
 
-    private var start: [UInt8] { [0, 9, 2] + [UInt8](repeating: 0, count: 8) }
+    private let start: [UInt8] = [0, 9, 2, 0, 0, 0, 0, 0, 0, 0, 0]
     private let end: [UInt8] = [0, 1, 1]
 
     @Test("A method has the rows between its start and the next one's")
     func reads() {
         let first = LineProgram.firstMethod
-        let table = methods(program(
-            start + [3] + leb(first - 1) + [1]  // method 0 at 0
-                + [2, 4, 3] + [UInt8(0x80 | ((12 - first) & 0x7F)), 0x80, 0x80, 0x78] + [1]  // line 12 at 4
-                + [13 + 14 * 3 + 5 + 2]  // 3 further, 2 lines down
-                + [2, 9, 3] + leb(first + 1 - 14) + [1]  // method 1 at 16
-                + [2, 16] + end))
+        var opcodes = start
+        // Method 0 at 0.
+        opcodes += [3]
+        opcodes += leb(first - 1)
+        opcodes += [1]
+        // Line 12 at 4.
+        let back = UInt8(truncatingIfNeeded: 12 - first) | 0x80
+        opcodes += [2, 4, 3, back, 0x80, 0x80, 0x78, 1]
+        // 3 further, 2 lines down.
+        let special: UInt8 = 13 + 14 * 3 + 5 + 2
+        opcodes += [special]
+        // Method 1 at 16.
+        opcodes += [2, 9, 3]
+        opcodes += leb(first + 1 - 14)
+        opcodes += [1, 2, 16]
+        opcodes += end
+        let table = methods(program(opcodes))
         #expect(table.count == 2)
         #expect(table.first == .init(number: 0, rows: [(4, 12), (7, 14)], size: 16))
         #expect(table.last == .init(number: 1, rows: [], size: 16))
@@ -57,14 +73,16 @@ struct LineTableFillerTests {
             .init(number: 1, rows: [(4, 12), (300, 11)], size: 310),
             .init(number: 0, rows: [(0, 200)], size: 5),
         ])
-        #expect(Array(table[0..<16]) == word(16 + 6) + word(5) + word(16) + word(310))
+        let index: [UInt8] = [22, 5, 16, 310].flatMap { word($0) }
+        #expect(Array(table[0..<16]) == index)
         #expect(Array(table[16..<22]) == [5, 12, 0xA9, 0x02, 0x7F, 0])
         #expect(Array(table[22...]) == [1, 0xC8, 0x01, 0])
     }
 
     @Test("Another kind of file has no sections")
     func otherFiles() {
-        for bytes in [[], [0x7F, 0x45, 0x4C, 0x46], [UInt8](repeating: 0xFF, count: 200)] as [[UInt8]] {
+        let files: [[UInt8]] = [[], [0x7F, 0x45, 0x4C, 0x46], [UInt8](repeating: 0xFF, count: 200)]
+        for bytes in files {
             bytes.withUnsafeBytes { #expect(ObjectFile(bytes: $0).section("sb_lines") == nil) }
         }
     }
