@@ -858,12 +858,14 @@ func needsAllFormats(_ result: ReachabilityResult) -> Bool {
 func computeProgramReachability(
     entries: [MethodRef], classes: [String: ClassFile], includeObjectToString: Bool = true,
     skipBody: ((MethodRef, MethodInfo) -> Bool)? = nil,
-    externalOwnerSites: Bool = true
+    externalOwnerSites: Bool = true, inferReflection: Bool = false,
+    inferenceClasses: Set<String>? = nil
 ) -> ReachabilityResult {
     var copy = classes
     return computeProgramReachability(
         entries: entries, classes: &copy, includeObjectToString: includeObjectToString,
-        skipBody: skipBody, loadClass: nil, externalOwnerSites: externalOwnerSites)
+        skipBody: skipBody, loadClass: nil, externalOwnerSites: externalOwnerSites,
+        inferReflection: inferReflection, inferenceClasses: inferenceClasses)
 }
 
 func computeProgramReachability(
@@ -877,6 +879,7 @@ func computeProgramReachability(
     sameArchive: ((String, String) -> Bool)? = nil,
     expressions: ExpressionNames = ExpressionNames(),
     hints: [ReachabilityHint] = [], requirements: ReflectionRequirements = [:],
+    inferReflection: Bool = false, inferenceClasses: Set<String>? = nil,
     findServiceProviders: @escaping () -> [String: [String]] = { [:] },
     findClasses: @escaping (_ prefix: String) -> [String] = { _ in [] }
 ) -> ReachabilityResult {
@@ -896,6 +899,7 @@ func computeProgramReachability(
             externalOwnerSites: externalOwnerSites,
             keepsNamedConstructors: keepsNamedConstructors, namedTextClasses: namedTextClasses,
             sameArchive: sameArchive, expressions: expressions, hints: hints, requirements: requirements,
+            inferReflection: inferReflection, inferenceClasses: inferenceClasses,
             stopsAt: endsProgram(caller:owner:member:), hasRuntimeBody: hasRuntimeBody,
             findServiceProviders: findServiceProviders, findClasses: findClasses)
     }

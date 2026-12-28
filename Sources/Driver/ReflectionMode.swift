@@ -9,6 +9,10 @@ public enum ReflectionMode: String, Sendable, Codable {
     /// that reached code names with a class literal, as a framework does for
     /// the classes it makes by reflection.
     case app
+    /// Infer reflection roots from framework rules, metadata and bytecode
+    /// instead of rooting all application methods. Unresolved sites either
+    /// retain a conservative bounded fallback or fail in strict mode.
+    case inferred
     /// Include every code-carrying method of every included (non-admitted,
     /// non-library) class so reflective discovery finds compiled bodies.
     /// Members that fail analysis stay omitted (reported in stats as

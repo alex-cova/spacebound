@@ -81,3 +81,64 @@ The locale mismatch also reproduced with the new release compiler. A temporary c
 The updated app compiler passed all 25 PetClinic comparisons with `scripts/check-petclinic-kotlin.sh -O2 --no-cache` on the frozen Kotlin JAR. The build linked with zero diagnostics, 1,088 application roots, 227,590 reachable methods, 27,695 compiled classes and 7,865 metadata modules. The executable was 288,816,544 bytes and the build took 331.83 seconds. This app image was 1,436,560 bytes larger than the original baseline. The new inherited-method descriptors add runtime data. These results cover app mode only.
 
 The post-change `scripts/ci.sh` run passed 20 of 21 regression scripts. The only failure was the same AllLanguages-once mismatch in check-spring.sh. The optional fulljar subcheck was skipped. The phase gate is still open. Bytecode inference, strict mode, the public inferred option, inferred PetClinic, matched release measurements and Linux verification remain outstanding.
+
+## Phases 4–5: bytecode inference, metadata hints and CLI
+
+The public `--reflection=inferred` mode now uses the requirement graph for
+Spring rules, metadata hints and bounded bytecode inference. The previous
+`--reflection=app` and `--reflection=full` behavior is unchanged. Inferred
+builds keep every candidate target in a bounded set. An unresolved site in the
+default inferred mode adds conservative application fallback roots and records
+the site in stats; `--reflection-strict` rejects the same site with the caller,
+descriptor, bytecode offset, uncertainty, fallback scope and a suggested hint.
+`--reflection-strict` is only accepted with `--reflection=inferred`.
+
+| Capability | Status | Evidence and limits |
+| --- | --- | --- |
+| Bytecode reflection inference | partial | `Analysis/ReflectionInference.swift` propagates strings, class literals, method types, constant class arrays, reflected members and Jackson type tokens through locals, stack operations, branches and short helper returns. It separates lookup from invocation for `forName`, method/constructor/field lookups, `Method.invoke`, reflective construction, `MethodHandles.Lookup`/handles, field access and `TypeReference<T>` DTO binding. Inference is limited to the main application archive and generated classes; dependency libraries rely on metadata and framework rules. Complex escaped values, programmatic helper factories beyond simple returns and full transducer budgets still fall back. |
+| Metadata hints | partial | `Driver/ReachabilityMetadata.swift` imports conditional and legacy entries, query-only flags, fields, constructors, methods, top-level resources and proxies. Metadata introspection no longer initializes a class on its own; explicit hints can close owner-scoped dynamic sites. Unsupported or programmatic registrations do not yet produce dedicated diagnostics. |
+| Inferred mode, strict and fallback | verified | `--reflection=inferred` and `--reflection-strict` are wired through `Driver/Build.swift` and `Spacebound.swift`. Differential probes matched JVM output at `-O0`/`-O2` for `Class.forName(..., false, ...)`, declared/inherited lookup, constructor and method invocation, field access, method handles, helper return chains and Jackson `TypeReference<Dto>`. Default dynamic fallback retained all application roots; strict rejected the same probe unless an explicit metadata hint closed it. |
+| Diagnostics and cache | partial | `--why` explains classes, fields, exact overloads, metadata-only retention and removal of input members; `--stats-json` adds deterministic root counts by reason, emitted counts, reflection metadata byte estimate, fallback counts and unresolved-site records. Cache identity includes inferred requirements; fresh/cold/warm checks with `--verify-module-index` passed on the probes. Exact linker-map metadata byte accounting is still Phase 6 measurement work. |
+| Phase 6 application parity and release | missing | Inferred PetClinic, Linux arm64/x86_64 runs, matched final-commit app/inferred measurements, three-build/five-start medians and raw release evidence remain to be run. The pre-existing `AllLanguages-once` locale mismatch is still an open regression gate. |
+
+### Recorded probe results
+
+The full `scripts/check-spring-reflection.sh` gate passed after the Phase 4–5
+changes: both Beta profiles matched the JVM, inferred application roots fell
+from 1,390 to 66 (with 2,816 total requirement targets including 2,752
+metadata-only targets), reachable methods fell from 84,470 to 82,956, and the
+deterministic reflection metadata byte estimate fell from 26,975,268 to
+26,574,782. There were no unresolved sites or fallback in that run.
+
+The smaller probes below were run on Darwin arm64 with Corretto 21.0.11 and
+debug/release compilers at the current implementation commit. They are
+functional probes, not release size measurements.
+
+- `Probe`: `Class.forName("Probe$Target", false, ...)`, declared constructor and
+  method lookup plus `Method.invoke` matched the JVM output. Inferred roots were
+  3 distinct targets; `Probe$Target.unused()` was omitted from the image. Strict
+  mode and default mode both succeeded with zero unresolved sites.
+- `Dyn`: a class name supplied through `main` could not be resolved statically.
+  Default inferred mode recorded three unresolved sites, applied application
+  fallback and ran correctly. Strict mode failed with exit 1 and printed all
+  three caller/offset diagnostics. Adding an explicit metadata entry for
+  `Dyn$Target.run` closed the sites and let strict mode succeed and run.
+- `MH`: `lookup.findVirtual`, `findConstructor`, `MethodType.methodType` and
+  method-handle invocation matched the JVM; only the invoked method and
+  constructor were required.
+- `JackProbe`: Jackson 2.17.2 `readValue(..., new TypeReference<Dto>(){})`
+  matched the JVM. Inferred requirements included `Dto` construction, its
+  getter/setter and public fields; `Dto.unused()` was omitted. Strict mode
+  succeeded with zero unresolved sites because library dependency code was not
+  re-inferred and application inference covered the type token.
+- `QueryProbe`: a `queryAllDeclaredMethods` metadata entry produced only type
+  introspection metadata, did not run the target initializer, and strict mode
+  succeeded.
+- Cache: fresh/cold/warm inferred builds of `Probe` with
+  `--verify-module-index` passed; the warm image matched the fresh output.
+
+Remaining work before Phase 6 evidence can claim release gates is the same as
+the approved plan: complete Spring analyzer breadth, broaden bounded bytecode
+coverage for escaped values and remaining lookup shapes, add unsupported-hint
+diagnostics, resolve the locale regression, then run matched app/inferred
+measurements and cross-platform application parity on the final commit.

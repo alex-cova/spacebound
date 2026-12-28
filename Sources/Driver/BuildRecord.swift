@@ -89,7 +89,7 @@ func fingerprint(of request: BuildRequest, toolchain: ToolchainReport) -> String
         toolchain.clang.path, fileIdentity(toolchain.clang.path) ?? "", toolchain.clangVersion,
         toolchain.targetTriple,
         canonicalOutputPath(request.output), request.mainClass ?? "", request.inventory.rawValue,
-        String(request.defaultJDKAdmits), String(request.inferApplicationReflection), "\(request.reflection)", "\(request.optimization)",
+        String(request.defaultJDKAdmits), String(request.inferApplicationReflection), String(request.reflectionStrict), "\(request.reflection)", "\(request.optimization)",
         "\(request.missingClasses)", String(request.springClasses), String(request.recordsCoverage), request.jdkHome ?? "",
     ]
     for list in [

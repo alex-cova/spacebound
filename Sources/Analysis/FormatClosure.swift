@@ -392,7 +392,7 @@ private func formatSpec(owner: String, name: String, descriptor: String) -> Form
     formatSpecs.first { $0.owner == owner && $0.name == name && $0.descriptor == descriptor }
 }
 
-private enum StackVal: Sendable {
+enum StackVal: Sendable {
     case constant(String)
     /// A class constant, with its name.
     case type(String)
@@ -693,7 +693,7 @@ private func operandIndex(ofLocalSlot slot: Int, hasReceiver: Bool, descriptor: 
 
 // MARK: - block simulator
 
-private struct InvokeSymbol {
+struct InvokeSymbol {
     var owner: String
     var name: String
     var descriptor: String
@@ -1003,12 +1003,12 @@ private struct BlockSim {
     }
 }
 
-private enum LdcValue {
+enum LdcValue {
     case one(StackVal)
     case two
 }
 
-private func ldcValue(_ classFile: ClassFile, index: Int) -> LdcValue? {
+func ldcValue(_ classFile: ClassFile, index: Int) -> LdcValue? {
     guard let entry = try? classFile.pool.entry(at: index, source: classFile.thisClass) else {
         return nil
     }
@@ -1030,7 +1030,7 @@ private func ldcValue(_ classFile: ClassFile, index: Int) -> LdcValue? {
     }
 }
 
-private func fieldSlots(_ classFile: ClassFile, index: Int) -> Int? {
+func fieldSlots(_ classFile: ClassFile, index: Int) -> Int? {
     guard let entry = try? classFile.pool.entry(at: index, source: classFile.thisClass),
         case .fieldref(_, let nat) = entry,
         let (_, descriptor) = try? classFile.pool.nameAndType(at: nat, source: classFile.thisClass),
@@ -1039,7 +1039,7 @@ private func fieldSlots(_ classFile: ClassFile, index: Int) -> Int? {
     return type.isCategory2 ? 2 : 1
 }
 
-private func invokeSymbol(_ classFile: ClassFile, _ insn: Instruction) -> InvokeSymbol? {
+func invokeSymbol(_ classFile: ClassFile, _ insn: Instruction) -> InvokeSymbol? {
     let index: Int
     let hasReceiver: Bool
     switch (insn.opcode, insn.operand) {
@@ -1081,7 +1081,7 @@ private func invokeSymbol(_ classFile: ClassFile, _ insn: Instruction) -> Invoke
     return InvokeSymbol(owner: owner, name: name, descriptor: descriptor, hasReceiver: hasReceiver)
 }
 
-private func invokeEffect(_ symbol: InvokeSymbol) -> (pop: Int, push: Int)? {
+func invokeEffect(_ symbol: InvokeSymbol) -> (pop: Int, push: Int)? {
     guard let parsed = try? parseMethodDescriptor(symbol.descriptor) else { return nil }
     var pop = symbol.hasReceiver ? 1 : 0
     for param in parsed.parameters {
@@ -1096,7 +1096,7 @@ private func invokeEffect(_ symbol: InvokeSymbol) -> (pop: Int, push: Int)? {
     return (pop, push)
 }
 
-private func localIndex(_ insn: Instruction) -> Int? {
+func localIndex(_ insn: Instruction) -> Int? {
     if case .localSlot(let slot) = insn.operand { return slot }
     if case .increment(let slot, _) = insn.operand { return slot }
     // iload_0 through astore_3 encode the slot in the opcode. The
@@ -1119,7 +1119,7 @@ private func localIndex(_ insn: Instruction) -> Int? {
     }
 }
 
-private func assignedLocalSlots(_ instructions: [Instruction]) -> Set<Int> {
+func assignedLocalSlots(_ instructions: [Instruction]) -> Set<Int> {
     var slots = Set<Int>()
     for insn in instructions {
         switch insn.opcode {
@@ -1140,7 +1140,7 @@ private func assignedLocalSlots(_ instructions: [Instruction]) -> Set<Int> {
     return slots
 }
 
-private func referenceParameterSlots(_ method: MethodInfo) -> Set<Int> {
+func referenceParameterSlots(_ method: MethodInfo) -> Set<Int> {
     guard let parsed = try? parseMethodDescriptor(method.descriptor) else { return [] }
     let isStatic = method.accessFlags & 0x0008 != 0
     var index = isStatic ? 0 : 1

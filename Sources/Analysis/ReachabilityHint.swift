@@ -31,6 +31,19 @@ public struct ReachabilityHint: Sendable {
     public var methods: [Method] = []
     /// Whether `methods` stands for public ones only.
     public var methodsArePublic = false
+    /// Field names, or every declared/public field, that reflection reads.
+    public var fields: [String] = []
+    public var allFields = false
+    public var publicFields = false
+    /// Query-only entries ask for metadata without making bodies callable.
+    public var queryMethods = false
+    public var queryPublicMethods = false
+    public var queryConstructors = false
+    public var queryPublicConstructors = false
+    /// Internal marker for top-level metadata resource entries.
+    public var requestsResources = false
+    public var resourcePatterns: [String] = []
+    public var proxyInterfaces: [String] = []
 
     public init(type: String, condition: String? = nil) {
         self.type = type

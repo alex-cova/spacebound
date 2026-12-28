@@ -19,12 +19,34 @@ func reachabilityHints(_ inputs: [String], catalog: LazyClassCatalog?) throws ->
             } catch {
                 throw BuildError.io("\(input): \(file.name) is not valid JSON: \(error.localizedDescription)")
             }
-            let entries = (content as? [String: Any])?["reflection"] ?? content
+            let object = content as? [String: Any]
+            let entries = object?["reflection"] ?? content
             for case let entry as [String: Any] in entries as? [Any] ?? [] {
                 if var hint = ReachabilityHint(entry) {
                     hint.source = file.name
                     hints.append(hint)
                 }
+            }
+            if let resources = object?["resources"] as? [Any], !resources.isEmpty {
+                var marker = ReachabilityHint(type: "")
+                marker.source = file.name
+                marker.requestsResources = true
+                for case let resource as [String: Any] in resources {
+                    if let pattern = resource["pattern"] as? String {
+                        marker.resourcePatterns.append(pattern)
+                    }
+                }
+                hints.append(marker)
+            }
+            if let proxies = object?["proxies"] as? [Any], !proxies.isEmpty {
+                var marker = ReachabilityHint(type: "")
+                marker.source = file.name
+                for case let proxy as [String: Any] in proxies {
+                    for case let interface as String in proxy["interfaces"] as? [String] ?? [] {
+                        marker.proxyInterfaces.append(binaryName(interface))
+                    }
+                }
+                if !marker.proxyInterfaces.isEmpty { hints.append(marker) }
             }
         }
     }
@@ -45,10 +67,24 @@ extension ReachabilityHint {
         publicConstructors = isSet("allPublicConstructors")
         allMethods = isSet("allDeclaredMethods")
         publicMethods = isSet("allPublicMethods")
+        queryConstructors = isSet("queryAllDeclaredConstructors")
+        queryPublicConstructors = isSet("queryAllPublicConstructors")
+        queryMethods = isSet("queryAllDeclaredMethods")
+        queryPublicMethods = isSet("queryAllPublicMethods")
+        allFields = isSet("allDeclaredFields")
+        publicFields = isSet("allPublicFields")
         for case let method as [String: Any] in entry["methods"] as? [Any] ?? [] {
             guard let name = method["name"] as? String else { continue }
             let parameters = (method["parameterTypes"] as? [String]).map { "(" + $0.map(descriptor).joined() + ")" }
+            let queryOnly = isSet("queryOnly") || isSet("queryMethods")
+            if queryOnly {
+                queryMethods = true
+                continue
+            }
             methods.append(Method(name: name, parameters: parameters))
+        }
+        for case let field as [String: Any] in entry["fields"] as? [Any] ?? [] {
+            if let name = field["name"] as? String { fields.append(name) }
         }
     }
 }

@@ -43,4 +43,77 @@ struct ReflectionRequirementTests {
             owner: .named("pkg/Outer", arguments: [.variable("T")], owner: nil)))
         #expect(GenericSignature("Ljava/util/List<TT;") == nil)
     }
+
+    @Test func bytecodeInferenceSeparatesLookupAndInvocation() {
+        let asm = Asm()
+        let forName = asm.methodref(
+            owner: "java/lang/Class", name: "forName",
+            desc: "(Ljava/lang/String;ZLjava/lang/ClassLoader;)Ljava/lang/Class;")
+        let targetString = asm.string("Target")
+        let getDeclaredMethod = asm.methodref(
+            owner: "java/lang/Class", name: "getDeclaredMethod",
+            desc: "(Ljava/lang/String;[Ljava/lang/Class;)Ljava/lang/reflect/Method;")
+        let callString = asm.string("call")
+        let classArray = asm.klass("java/lang/Class")
+        let objectArray = asm.klass("java/lang/Object")
+        let invoke = asm.methodref(
+            owner: "java/lang/reflect/Method", name: "invoke",
+            desc: "(Ljava/lang/Object;[Ljava/lang/Object;)Ljava/lang/Object;")
+        func hi(_ value: Int) -> UInt8 { UInt8((value >> 8) & 0xFF) }
+        func lo(_ value: Int) -> UInt8 { UInt8(value & 0xFF) }
+        let code: [UInt8] = [
+            0x12, UInt8(targetString), 0x03, 0x01,
+            0xb8, hi(forName), lo(forName),
+            0x4b, // astore_0
+            0x2a, // aload_0
+            0x12, UInt8(callString), 0x03, 0xbd, hi(classArray), lo(classArray),
+            0xb6, hi(getDeclaredMethod), lo(getDeclaredMethod),
+            0x4c, // astore_1
+            0x2b, 0x01, 0x03, 0xbd, hi(objectArray), lo(objectArray),
+            0xb6, hi(invoke), lo(invoke),
+            0x57, 0xb1,
+        ]
+        let main = asm.build(thisClass: "Main", methods: [
+            .init(access: 0x0009, name: "main", desc: "([Ljava/lang/String;)V",
+                  maxStack: 4, maxLocals: 2, code: code, handlers: []),
+        ])
+        let target = asm.build(thisClass: "Target", methods: [
+            .init(access: 0x0009, name: "call", desc: "()V", maxStack: 0, maxLocals: 0, code: [0xb1], handlers: []),
+            .init(access: 0x0009, name: "unused", desc: "()V", maxStack: 0, maxLocals: 0, code: [0xb1], handlers: []),
+        ])
+        let mainEntry = MethodRef(className: "Main", name: "main", descriptor: "([Ljava/lang/String;)V")
+        let result = computeReachability(
+            entries: [mainEntry], classes: ["Main": main, "Target": target], inferReflection: true)
+        let call = MethodRef(className: "Target", name: "call", descriptor: "()V")
+        let unused = MethodRef(className: "Target", name: "unused", descriptor: "()V")
+        #expect(result.unresolvedReflection.isEmpty)
+        #expect(result.methods.contains(call))
+        #expect(!result.methods.contains(unused))
+        // Invoking a static method reflectively initializes its class.
+        #expect(result.initializedClasses.contains("Target"))
+        #expect(result.reflection[ReflectionRequirement(.method(call), .invocation)] != nil)
+        #expect(result.reflection[ReflectionRequirement(.method(call), .introspection)] != nil)
+        #expect(result.reflection[ReflectionRequirement(.method(unused), .invocation)] == nil)
+    }
+
+    @Test func dynamicClassNameIsReportedUnresolved() {
+        let asm = Asm()
+        let forName = asm.methodref(
+            owner: "java/lang/Class", name: "forName", desc: "(Ljava/lang/String;)Ljava/lang/Class;")
+        func hi(_ value: Int) -> UInt8 { UInt8((value >> 8) & 0xFF) }
+        func lo(_ value: Int) -> UInt8 { UInt8(value & 0xFF) }
+        let code: [UInt8] = [
+            0x2a, 0x03, 0x32, // aload_0, iconst_0, aaload
+            0xb8, hi(forName), lo(forName),
+            0x57, 0xb1,
+        ]
+        let main = asm.build(thisClass: "Main", methods: [
+            .init(access: 0x0009, name: "main", desc: "([Ljava/lang/String;)V",
+                  maxStack: 2, maxLocals: 1, code: code, handlers: []),
+        ])
+        let entry = MethodRef(className: "Main", name: "main", descriptor: "([Ljava/lang/String;)V")
+        let result = computeReachability(
+            entries: [entry], classes: ["Main": main], inferReflection: true)
+        #expect(result.unresolvedReflection.contains { $0.operation == "Class.forName" })
+    }
 }

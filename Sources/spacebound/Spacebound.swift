@@ -82,8 +82,10 @@ struct Build: ParsableCommand {
         help: "Do not admit the built-in OpenJDK slice (e.g. java.util.ArrayList) on this build."
     )
     var noDefaultJDK: Bool = false
-    @Option(name: .customLong("reflection"), help: "Reflection mode: minimal (default), app (the input with the main class) or full.")
+    @Option(name: .customLong("reflection"), help: "Reflection mode: minimal (default), app (the input with the main class), inferred (framework and bytecode rules) or full.")
     var reflection: ReflectionOption = .minimal
+    @Flag(name: .customLong("reflection-strict"), help: "With --reflection=inferred, reject unresolved reflection sites instead of applying a bounded fallback.")
+    var reflectionStrict: Bool = false
     @Option(
         name: .customLong("missing-classes"),
         help: "Classes no input provides: error (default) or runtime (throw NoClassDefFoundError when used)."
@@ -102,6 +104,12 @@ struct Build: ParsableCommand {
     @OptionGroup var cacheOptions: CacheOptions
     @OptionGroup var optimizationOption: OptimizationOption
     @OptionGroup var clangOption: ClangOption
+
+    func validate() throws {
+        if reflectionStrict && reflection.mode != .inferred {
+            throw ValidationError("--reflection-strict requires --reflection=inferred")
+        }
+    }
 
     func run() throws {
         if inputs.isEmpty {
@@ -125,7 +133,7 @@ struct Build: ParsableCommand {
             jdkHome: jdk,
             admits: admit,
             defaultJDKAdmits: !noDefaultJDK,
-            reflection: reflection.mode,
+            reflection: reflection.mode, reflectionStrict: reflectionStrict,
             optimization: optimizationOption.level.mode,
             missingClasses: missingClasses.mode,
             springClasses: springClasses,
@@ -160,7 +168,7 @@ struct SwiftLibraryCommand: ParsableCommand {
     var jdk: String?
     @Flag(name: .customLong("no-default-jdk"), help: "Do not admit the built-in OpenJDK slice on this build.")
     var noDefaultJDK: Bool = false
-    @Option(name: .customLong("reflection"), help: "Reflection mode: minimal (default), app or full.")
+    @Option(name: .customLong("reflection"), help: "Reflection mode: minimal (default), app, inferred or full.")
     var reflection: ReflectionOption = .minimal
     @Option(
         name: .customLong("missing-classes"),
@@ -227,12 +235,14 @@ enum BuildInventory: String, ExpressibleByArgument {
 enum ReflectionOption: String, ExpressibleByArgument {
     case minimal
     case app
+    case inferred
     case full
 
     var mode: ReflectionMode {
         switch self {
         case .minimal: .minimal
         case .app: .app
+        case .inferred: .inferred
         case .full: .full
         }
     }

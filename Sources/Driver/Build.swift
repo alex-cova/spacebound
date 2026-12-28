@@ -23,6 +23,8 @@ public struct BuildRequest: Sendable {
     public var admits: [String]
     public var defaultJDKAdmits: Bool
     public var reflection: ReflectionMode
+    /// In inferred mode, unresolved reflection sites fail instead of falling back.
+    public var reflectionStrict: Bool
     public var optimization: OptimizationLevel
     public var missingClasses: MissingClassesMode
     /// Whether Spring runs on the JVM to make classes; see `makeSpringClasses`.
@@ -46,7 +48,8 @@ public struct BuildRequest: Sendable {
         verbose: Bool = false, statsJson: String? = nil, runtimeDir: String,
         inputs: [String], inventory: BuildInventoryMode = .full,
         jdkHome: String? = nil, admits: [String] = [], defaultJDKAdmits: Bool = true,
-        reflection: ReflectionMode = .minimal, optimization: OptimizationLevel = .none,
+        reflection: ReflectionMode = .minimal, reflectionStrict: Bool = false,
+        optimization: OptimizationLevel = .none,
         missingClasses: MissingClassesMode = .error, springClasses: Bool = false,
         recordsCoverage: Bool = false, why: [String] = [], verifyModuleIndex: Bool = false,
         swiftLibrary: SwiftLibrary? = nil
@@ -70,6 +73,7 @@ public struct BuildRequest: Sendable {
         self.admits = admits
         self.defaultJDKAdmits = defaultJDKAdmits
         self.reflection = reflection
+        self.reflectionStrict = reflectionStrict
         self.optimization = optimization
         self.missingClasses = missingClasses
         self.springClasses = springClasses
@@ -83,6 +87,7 @@ public enum BuildError: Error, CustomStringConvertible, Sendable {
     case noSuchClass(String)
     case noMainMethod(String)
     case diagnostics([UnsupportedDiagnostic])
+    case unresolvedReflection([ReflectionUnresolvedSite])
     case clangFailed(command: String, output: String)
     case arFailed(command: String, output: String)
     case io(String)
@@ -98,6 +103,12 @@ public enum BuildError: Error, CustomStringConvertible, Sendable {
             return "multiple main classes found, use --main-class (\(names))"
         case .diagnostics(let diagnostics):
             return diagnostics.map(\.description).joined(separator: "\n")
+        case .unresolvedReflection(let sites):
+            return sites.map { site in
+                "\(dotted(site.caller.className)).\(site.caller.name)\(site.caller.descriptor) at offset \(site.offset): "
+                    + "unresolved reflection site (\(site.operation)): \(site.reason). "
+                    + "Suggested hint: \(site.suggestedHint)"
+            }.sorted().joined(separator: "\n")
         case .noSuchClass(let name):
             return "main class not found: \(dotted(name))"
         case .noMainMethod(let name):
@@ -129,15 +140,120 @@ func printPaths(to diagnostics: [UnsupportedDiagnostic], foundIn: [MethodRef: Me
         }), foundIn: foundIn)
 }
 
-/// The answers to `--why`, for a method or all of a class.
-func explain(_ names: [String], in reachability: ReachabilityResult) {
-    for name in names {
+/// The answers to `--why`, for a class, field or method.
+func explain(
+    _ names: [String], in reachability: ReachabilityResult, classes: [String: ClassFile] = [:]
+) {
+    let requirements = reachability.reflection
+    for raw in names {
+        let query = raw.trimmingCharacters(in: .whitespaces)
+        let isMethodQuery = query.contains("(")
+        let normalized = query.replacingOccurrences(of: ".", with: "/")
+        let owners = Set(classes.keys).union(reachability.classes).union(reachability.namedClasses)
+        let classMatch = !isMethodQuery && !query.contains("/") ? owners.filter {
+            dotted($0) == query || $0 == query
+        } : owners.filter { $0 == normalized || dotted($0) == query }
+
+        // Field or method requirements: metadata-only retention.
+        let matchingRequirements = requirements.filter { requirement, _ in
+            switch requirement.target {
+            case .type(let owner):
+                return classMatch.contains(owner)
+            case .field(let owner, let name, let descriptor):
+                let names = [dotted(owner), owner]
+                return query == requirement.target.identity
+                    || names.contains { query == "\($0).\(name)" || query == "\($0).\(name):\(descriptor)" }
+            case .method(let ref):
+                return "\(dotted(ref.className)).\(ref.name)\(ref.descriptor)" == query
+                    || "\(dotted(ref.className)).\(ref.name)" == query
+                    || "\(ref.className).\(ref.name)\(ref.descriptor)" == query
+                    || "\(dotted(ref.className)).\(ref.name)" == query && !isMethodQuery
+            }
+        }
+        let explicitMethodQuery = isMethodQuery
+        if !matchingRequirements.isEmpty {
+            for requirement in matchingRequirements.keys.sorted(by: {
+                ($0.target.identity, $0.capability.rawValue) < ($1.target.identity, $1.capability.rawValue)
+            }) {
+                let origins = matchingRequirements[requirement] ?? []
+                print("spacebound: \(requirement.target.identity) is retained for \(requirement.capability.rawValue) reflection because of")
+                for origin in origins.sorted(by: {
+                    ($0.reason, $0.member?.className ?? "", $0.member?.name ?? "", $0.offset ?? -1)
+                        < ($1.reason, $1.member?.className ?? "", $1.member?.name ?? "", $1.offset ?? -1)
+                }) {
+                    var parts = [origin.reason]
+                    if let member = origin.member {
+                        parts.append("\(dotted(member.className)).\(member.name)\(member.descriptor)")
+                    }
+                    if let offset = origin.offset { parts.append("offset \(offset)") }
+                    if let parameter = origin.parameter { parts.append("parameter \(parameter)") }
+                    if let property = origin.property { parts.append(property) }
+                    if let source = origin.source { parts.append(source) }
+                    print("    " + parts.joined(separator: " "))
+                }
+            }
+        }
+
+        // Methods in the reachable closure.
         let found = reachability.methods.filter {
             let owner = dotted($0.className)
-            return owner == name || "\(owner).\($0.name)" == name
+            let full = "\(owner).\($0.name)\($0.descriptor)"
+            if full == query || "\($0.className).\($0.name)\($0.descriptor)" == query { return true }
+            if isMethodQuery { return false }
+            return owner == query || "\(owner).\($0.name)" == query || $0.className == normalized
+                || "\(owner).\($0.name)" == normalized
         }
-        if found.isEmpty { print("spacebound: \(name) is not in the program") }
-        printPaths(to: found, foundIn: reachability.foundIn)
+        if !found.isEmpty {
+            printPaths(to: found, foundIn: reachability.foundIn)
+        }
+
+        // Whole-class explanation: when the class itself is retained or
+        // reachable, list its members and metadata-only facts.
+        if classMatch.contains(where: { classes[$0] != nil || reachability.classes.contains($0) }) {
+            for owner in classMatch.sorted() {
+                let members = reachability.methods.filter { $0.className == owner }
+                let isReachable = reachability.classes.contains(owner) || reachability.namedClasses.contains(owner)
+                    || !members.isEmpty
+                if isReachable {
+                    print("spacebound: class \(dotted(owner)) is in the program"
+                        + (members.isEmpty ? " (metadata only)" : " with \(members.count) reachable member(s)"))
+                } else if let file = classes[owner] {
+                    let inputMembers = file.methods.filter { $0.code != nil }.map { "\($0.name)\($0.descriptor)" }
+                    print("spacebound: class \(dotted(owner)) has no member in the program"
+                        + (inputMembers.isEmpty ? "" : "; input members not included: \(inputMembers.sorted().joined(separator: ", "))"))
+                }
+            }
+        } else if matchingRequirements.isEmpty && found.isEmpty {
+            if let file = classes.first(where: { dotted($0.key) == query || $0.key == normalized })?.value {
+                let members = file.methods.filter { $0.code != nil }.map { "\($0.name)\($0.descriptor)" }
+                print("spacebound: \(query) is an input class whose members are not included"
+                    + (members.isEmpty ? "" : " (\(members.sorted().joined(separator: ", ")))"))
+            } else {
+                print("spacebound: \(query) is not in the program")
+            }
+        }
+
+        // A known member that exists in input bytecode but was omitted.
+        if found.isEmpty && matchingRequirements.isEmpty && (query.contains(".") || query.contains("/"))
+            && !classMatch.contains(where: { classes[$0] != nil })
+        {
+            let memberParts = query.split(separator: ".", maxSplits: 1, omittingEmptySubsequences: false)
+            if memberParts.count == 2 {
+                let ownerQuery = String(memberParts[0])
+                let memberQuery = String(memberParts[1])
+                for (owner, file) in classes.sorted(by: { $0.key < $1.key })
+                where dotted(owner) == ownerQuery || owner == ownerQuery.replacingOccurrences(of: ".", with: "/") {
+                    let declared = file.fields.contains {
+                        memberQuery == $0.name || memberQuery.hasPrefix($0.name + ":")
+                    } || file.methods.contains {
+                        memberQuery == "\($0.name)\($0.descriptor)" || memberQuery == $0.name
+                    }
+                    if declared {
+                        print("spacebound: \(query) exists in input class \(dotted(owner)) but is not included")
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -451,7 +567,8 @@ private func buildExecutable(
     var reflectedClasses = Set<String>()
     var requirements: ReflectionRequirements = [:]
     var applicationRoots = Set<MethodRef>()
-    if request.reflection == .app {
+    let applicationInference = request.reflection == .inferred || request.inferApplicationReflection
+    if request.reflection == .app || request.reflection == .inferred {
         if let neighbors = universe.lazyCatalog?.neighbors(of: mainBinaryName) {
             reflectedClasses = Set(neighbors)
         } else {
@@ -467,7 +584,7 @@ private func buildExecutable(
         for name in reflectedClasses.sorted() {
             guard let classFile = try workingClasses[name] ?? loadClass?(name) else { continue }
             workingClasses[name] = classFile
-            if !request.inferApplicationReflection {
+            if request.reflection == .app && !request.inferApplicationReflection {
                 let roots = classFile.methods.filter { $0.code != nil }.map {
                     MethodRef(className: name, name: $0.name, descriptor: $0.descriptor)
                 }
@@ -483,7 +600,7 @@ private func buildExecutable(
     let metadataHints = request.reflection == .minimal ? [] : try reachabilityHints(request.inputs, catalog: resourceCatalog)
     let givenNames = Set(workingClasses.keys)
     lazy var inputNames = givenNames.union(resourceCatalog?.indexedBinaryNames() ?? [])
-    if request.inferApplicationReflection {
+    if applicationInference {
         var analyzer = SpringReflection(
             names: inputNames, application: applicationClasses,
             load: { workingClasses[$0] ?? (try? resourceCatalog?.load(binary: $0)) ?? nil })
@@ -582,6 +699,7 @@ private func buildExecutable(
                 namedTextClasses: request.reflection == .app ? applicationClasses : nil,
                 sameArchive: resourceCatalog.map { catalog in { catalog.sameArchive($0, $1) } },
                 expressions: expressions, hints: hints, requirements: requirements,
+                inferReflection: applicationInference, inferenceClasses: applicationClasses,
                 findServiceProviders: { serviceProviders }, findClasses: classesNamed)
             allFormats = needsAllFormats(result)
             return result
@@ -617,6 +735,53 @@ private func buildExecutable(
         return reachability
     }
     var reachability = try findReachable()
+    var appliedReflectionFallback = false
+    if request.reflection == .inferred {
+        var unresolved = reachability.unresolvedReflection.sorted {
+            ($0.caller.className, $0.caller.name, $0.caller.descriptor, $0.offset, $0.operation)
+                < ($1.caller.className, $1.caller.name, $1.caller.descriptor, $1.offset, $1.operation)
+        }
+        if !unresolved.isEmpty {
+            if request.reflectionStrict {
+                if let path = request.statsJson {
+                    let report: [String: Any] = [
+                        "spacebound_version": Toolchain.version,
+                        "reflection_mode": request.reflection.rawValue,
+                        "reflection_strict": true,
+                        "reflection_roots": Set(reachability.reflection.keys.map(\.target)).count,
+                        "reflection_requirements": reflectionReport(reachability.reflection),
+                        "reflection_unresolved": reflectionUnresolvedReport(reachability.unresolvedReflection),
+                        "reflection_roots_by_reason": reflectionRootsByReason(reachability.reflection),
+                        "linked": false,
+                        "diagnostics": unresolved.count,
+                    ]
+                    if let data = try? JSONSerialization.data(
+                        withJSONObject: report, options: [.prettyPrinted, .sortedKeys])
+                    {
+                        try? writeStatsFile(data, path: path)
+                    }
+                }
+                throw BuildError.unresolvedReflection(unresolved)
+            }
+            if !appliedReflectionFallback {
+                appliedReflectionFallback = true
+                reflectedClasses.formUnion(applicationClasses)
+                for name in applicationClasses.sorted() {
+                    guard let classFile = try? workingClasses[name] ?? loadClass?(name) else { continue }
+                    workingClasses[name] = classFile
+                    for method in classFile.methods where method.code != nil {
+                        let ref = MethodRef(className: name, name: method.name, descriptor: method.descriptor)
+                        if applicationRoots.insert(ref).inserted { entries.append(ref) }
+                    }
+                }
+                reachability = try findReachable()
+                unresolved = reachability.unresolvedReflection.sorted {
+                    ($0.caller.className, $0.caller.name, $0.caller.descriptor, $0.offset, $0.operation)
+                        < ($1.caller.className, $1.caller.name, $1.caller.descriptor, $1.offset, $1.operation)
+                }
+            }
+        }
+    }
     // The first search finds the classes whose annotations have expressions,
     // and the second one the methods of the JDK that these name.
     var requiredMethods: Set<MethodRef>?
@@ -862,6 +1027,8 @@ private func buildExecutable(
     var irBytesGenerated = 0
     var metadataModules = 0
     var irCacheHits = 0
+    var reflectionMetadataBytes = 0
+    var methodsEmitted = 0
 
     let analyzeSeconds = Date().timeIntervalSince(analyzeStarted)
     // What only expressions and names reach never fails the build.
@@ -878,6 +1045,13 @@ private func buildExecutable(
     var codegenModulesAttempted = 0
     var codegenStoppedEarly = false
 
+    let inferredRequirements = reachability.reflection.filter { _, origins in
+        origins.contains { $0.reason != "reflection metadata" }
+    }
+    let metadataOnlyTargets = Set(reachability.reflection.compactMap { requirement, origins -> ReflectionTarget? in
+        origins.contains { $0.reason != "reflection metadata" } ? nil : requirement.target
+    })
+    let allRequirements = reachability.reflection
     func makeStats(
         linked: Bool, diagnosticCount: Int, classCount: Int, clangInvocations: Int,
         cacheHits: Int = 0, cacheMisses: Int = 0,
@@ -903,11 +1077,20 @@ private func buildExecutable(
             "classes_parsed": universe.all.count,
             "libs": request.libs,
             "classes": classCount,
+            "classes_emitted": classCount,
             "methods_reachable": reachability.methods.count,
-            "reflection_roots": request.inferApplicationReflection
-                ? Set(requirements.keys.map(\.target)).count : applicationRoots.count,
-            "reflection_requirements": reflectionReport(requirements),
+            "methods_emitted": methodsEmitted,
+            "reflection_metadata_bytes": reflectionMetadataBytes,
+            "reflection_roots": applicationInference
+                ? Set(inferredRequirements.keys.map(\.target)).count : applicationRoots.count,
+            "reflection_requirements": reflectionReport(inferredRequirements),
+            "reflection_all_roots": Set(allRequirements.keys.map(\.target)).count,
+            "reflection_metadata_targets": metadataOnlyTargets.count,
             "reflection_application_methods": applicationRoots.map { ReflectionTarget.method($0).identity }.sorted(),
+            "reflection_unresolved": reflectionUnresolvedReport(reachability.unresolvedReflection),
+            "reflection_roots_by_reason": reflectionRootsByReason(allRequirements),
+            "reflection_fallback_applied": appliedReflectionFallback,
+            "reflection_fallback_roots": appliedReflectionFallback ? applicationRoots.count : 0,
             "methods_analyzed": methodsAnalyzed,
             "reachability_outer_passes": reachabilityPasses,
             "metadata_modules": metadataModules,
@@ -950,7 +1133,7 @@ private func buildExecutable(
         }
     }
 
-    explain(request.why, in: reachability)
+    explain(request.why, in: reachability, classes: allClasses)
     if !diagnostics.isEmpty {
         if let path = request.statsJson {
             try? writeStatsFile(
@@ -1068,7 +1251,8 @@ private func buildExecutable(
             packageVersions(of: universe.all, catalog: resourceCatalog), uniquingKeysWith: { data, _ in data }),
         recordsCoverage: request.recordsCoverage,
         hasHostResolverProvider: hasHostResolverProvider,
-        reflectionTablesForReflectedOnly: request.reflection == .app)
+        reflectionTablesForReflectedOnly: request.reflection == .app || request.reflection == .inferred
+            || request.inferApplicationReflection)
     layoutSeconds = Date().timeIntervalSince(layoutStarted)
 
     let tempDir = FileManager.default.temporaryDirectory
@@ -1135,6 +1319,7 @@ private func buildExecutable(
         var digest = ""
         var cached = false
         var irBytes = 0
+        var reflectionMetadataBytes = 0
         var skippedIR = false
         var diagnostics: [UnsupportedDiagnostic] = []
         var dependencies: [String]?
@@ -1183,6 +1368,7 @@ private func buildExecutable(
             if !result.diagnostics.isEmpty { return result }
         }
         result.irBytes = text.utf8.count
+        result.reflectionMetadataBytes = reflectionMetadataBytesEstimate(text)
         result.digest = compiler.digest(language: .ir, key: moduleKey(text))
         if verifyModuleIndex, let expected = earlierObjects[className], expected != result.digest {
             throw BuildError.io(
@@ -1218,6 +1404,8 @@ private func buildExecutable(
     codegenModulesAttempted = modules.count
     metadataModules = modules.filter { $0.methodCount == 0 }.count
     irBytesGenerated = modules.reduce(0) { $0 + $1.irBytes }
+    reflectionMetadataBytes = modules.reduce(0) { $0 + $1.reflectionMetadataBytes }
+    methodsEmitted = modules.reduce(0) { $0 + $1.methodCount }
     irCacheHits = modules.filter(\.skippedIR).count
     let codegenDiagnostics = modules.flatMap(\.diagnostics)
     analyses.removeAll(keepingCapacity: false)
@@ -1895,4 +2083,32 @@ func runClang(_ clang: String, args: [String], directory: URL? = nil) throws {
             command: ([clang] + args).joined(separator: " "),
             output: String(data: data, encoding: .utf8) ?? "")
     }
+}
+
+
+/// Deterministic estimate of reflection table and payload bytes from the
+/// emitted LLVM constants. Counts each metadata array and its `.rf*` string
+/// constants; excludes method code and unrelated global data.
+func reflectionMetadataBytesEstimate(_ text: String) -> Int {
+    var total = 0
+    for line in text.split(separator: "\n") {
+        if line.hasPrefix("@sb_refl") || line.hasPrefix("@sb_rfl") {
+            if line.contains("%sb_reflect_method_t"), let count = arrayCount(line) { total += count * 56 }
+            else if line.contains("%sb_reflect_field_t"), let count = arrayCount(line) { total += count * 48 }
+            else if line.contains("%sb_reflect_anno_t"), let count = arrayCount(line) { total += count * 48 }
+            else if line.contains("%sb_reflect_anno_member_t"), let count = arrayCount(line) { total += count * 32 }
+            else if line.contains(" x ptr]"), let count = arrayCount(line) { total += count * 8 }
+            else if line.contains(" x i32]"), let count = arrayCount(line) { total += count * 4 }
+        } else if line.hasPrefix("@.rf") && line.contains("private unnamed_addr constant"),
+            let count = arrayCount(line)
+        {
+            total += count
+        }
+    }
+    return total
+}
+
+private func arrayCount(_ line: Substring) -> Int? {
+    guard let open = line.firstIndex(of: "["), let space = line[open...].firstIndex(of: " ") else { return nil }
+    return Int(line[line.index(after: open) ..< space])
 }

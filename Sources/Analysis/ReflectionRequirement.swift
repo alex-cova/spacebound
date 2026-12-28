@@ -61,6 +61,14 @@ public struct ReflectionRequirement: Hashable, Sendable {
 public typealias ReflectionRequirements = [ReflectionRequirement: Set<ReflectionOrigin>]
 
 extension ReachabilitySession {
+    func addReflectionRequirement(_ requirement: ReflectionRequirement, _ origin: ReflectionOrigin) {
+        result.reflection[requirement, default: []].insert(origin)
+        if !followedReflection.contains(requirement), !queuedReflection.contains(requirement) {
+            queuedReflection.insert(requirement)
+            reflectionQueue.append(requirement)
+        }
+    }
+
     func followReflection(_ requirement: ReflectionRequirement) {
         let owner = requirement.target.owner
         ensureLoaded(owner)
