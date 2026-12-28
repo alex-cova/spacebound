@@ -2,7 +2,6 @@ package java.lang;
 
 import java.io.Console;
 import java.io.InputStream;
-import java.io.PrintStream;
 import java.io.IOException;
 import java.nio.channels.Channel;
 import java.nio.channels.spi.SelectorProvider;
@@ -37,15 +36,7 @@ final class SystemMethods {
     }
 
     static void setIn(InputStream input) {
-        throw new UnsupportedOperationException("Spacebound cannot redirect System.in");
-    }
-
-    static void setOut(PrintStream output) {
-        throw new UnsupportedOperationException("Spacebound cannot redirect System.out");
-    }
-
-    static void setErr(PrintStream output) {
-        throw new UnsupportedOperationException("Spacebound cannot redirect System.err");
+        StandardInput.in = input;
     }
 
     static void setSecurityManager(SecurityManager manager) {

@@ -1643,6 +1643,8 @@ struct ModuleGen {
         emit("declare void @spacebound_print_flush(i32)")
         emit("@spacebound_system_out = external global %spacebound_print_stream_t")
         emit("@spacebound_system_err = external global %spacebound_print_stream_t")
+        emit("@spacebound_system_out_now = external global ptr")
+        emit("@spacebound_system_err_now = external global ptr")
         emit("%sb_reflect_method_t = type { ptr, ptr, i8, i8, ptr, i32, ptr, i32, ptr }")
         emit("%sb_reflect_field_t = type { ptr, ptr, i8, i32, i32, ptr, ptr }")
         emit("%sb_reflect_anno_member_t = type { ptr, i8, ptr, i64 }")
@@ -2590,6 +2592,7 @@ struct MethodEmitter {
     let code: CodeAttribute
     let maxLocals: Int
     let maxStack: Int
+    var reservedSlots: Int
     var declares: Set<String>!
     var fieldGlobals: [String: String]!
     var stringConstants: [(label: String, value: [UInt8])]!
@@ -2625,6 +2628,7 @@ struct MethodEmitter {
         self.code = code
         self.maxLocals = code.maxLocals
         self.maxStack = code.maxStack
+        self.reservedSlots = code.maxStack
     }
 
     var stringStaticInits: [(global: String, value: [UInt8])]!
@@ -2650,7 +2654,7 @@ struct MethodEmitter {
         // widened parameters %px0..%px{n-1}. fresh() shares one counter
         // across prefixes and increments before use, so a body temporary
         // must start past every one of those suffixes.
-        temp = max(parsed.parameters.count, max(maxLocals, maxStack))
+        temp = max(parsed.parameters.count, max(maxLocals, maxStack + 2))
         let isStatic = method.accessFlags & 0x0008 != 0
         let mangled = mangleMethod(
             className: classFile.thisClass, name: method.name, descriptor: method.descriptor)
@@ -2926,6 +2930,15 @@ struct MethodEmitter {
             )
         } else {
             emit("  call void @spacebound_monitor_exit(ptr %this)")
+        }
+    }
+
+    /// Makes room for `count` stack slots, where the code made here for an
+    /// instruction needs more than the method declares.
+    mutating func reserveSlots(_ count: Int) {
+        while reservedSlots < count {
+            emit("  %s\(reservedSlots) = alloca i64")
+            reservedSlots += 1
         }
     }
 
@@ -4305,16 +4318,10 @@ struct MethodEmitter {
             owner = definer
         }
         if owner == "java/lang/System", isStatic,
-            fieldName == "out" || fieldName == "err" || fieldName == "in"
+            fieldName == "out" || fieldName == "err"
         {
             if insn.opcode == .getstatic {
-                if fieldName == "in" {
-                    // Not an object: only the calls that read it know the number.
-                    emit("  store i64 2, ptr \(slot(depth))")
-                    depth += 1
-                } else {
-                    pushPtr("@spacebound_system_\(fieldName)", depth: &depth)
-                }
+                pushPtr(standardStream(fieldName), depth: &depth)
                 return
             }
             if fieldName == "out" {
@@ -10590,15 +10597,23 @@ struct MethodEmitter {
             emitPendingCheck(at: insn.offset)
             return
         }
-        if insn.opcode != .invokestatic, name == "printStackTrace", descriptor == "()V" {
+        if insn.opcode != .invokestatic, name == "printStackTrace", descriptor == "()V",
+            !hasJDKVersion(printStreamClass)
+        {
             let recv = try popReceiverNonNull(depth: &depth, offset: insn.offset)
             emit("  call void @spacebound_exception_print_stack(ptr \(recv), i32 1)")
             emitPendingCheck(at: insn.offset)
             return
         }
         if insn.opcode != .invokestatic, name == "printStackTrace",
-            descriptor == "(Ljava/io/PrintStream;)V" {
-            let target = try popSlot(depth: &depth)
+            descriptor == "(Ljava/io/PrintStream;)V" || descriptor == "()V" {
+            let target: String
+            if descriptor == "()V" {
+                target = fresh("%std")
+                emit("  \(target) = ptrtoint ptr \(standardStream("err")) to i64")
+            } else {
+                target = try popSlot(depth: &depth)
+            }
             let recv = try popReceiverNonNull(depth: &depth, offset: insn.offset)
             let stream = try emitNullCheck(target, offset: insn.offset)
             guard hasJDKVersion(printStreamClass) else {
@@ -10615,6 +10630,7 @@ struct MethodEmitter {
                 emitter.declares.insert("declare ptr @spacebound_exception_stack_text(ptr)")
                 emitter.emit("  \(text) = call ptr @spacebound_exception_stack_text(ptr \(recv))")
                 var depth = depth
+                emitter.reserveSlots(depth + 2)
                 emitter.pushPtr(stream, depth: &depth)
                 emitter.pushPtr(text, depth: &depth)
                 let println = "(Ljava/lang/String;)V"

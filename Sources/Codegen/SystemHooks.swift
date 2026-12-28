@@ -5,6 +5,8 @@ import ClassFile
 func systemFunction(owner: String, name: String, descriptor: String) -> String? {
     switch (owner, name, descriptor) {
     case ("java/lang/System", "exit", _): return "spacebound_system_exit"
+    case ("java/lang/System", "setOut", _): return "spacebound_system_set_out"
+    case ("java/lang/System", "setErr", _): return "spacebound_system_set_err"
     case ("java/lang/System", "clearProperty", _): return "spacebound_system_clear_property"
     case ("java/lang/Runtime", "exit", _): return "spacebound_runtime_exit"
     case ("java/lang/Runtime", "halt", _): return "spacebound_runtime_halt"
