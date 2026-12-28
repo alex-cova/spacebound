@@ -1326,6 +1326,9 @@ private func buildExecutable(
     // link (Apple ld stamps LC_UUID, so the binary itself is not comparable).
     // A different `-o` is a different stamp and still links.
     let linkStarted = Date()
+    if let library = request.swiftLibrary {
+        try SwiftPackageLayout(library, target: report.targetTriple).write(exports)
+    }
     let outputPath = canonicalOutputPath(request.output)
     let archiveDigests: [(String, String)] = universe.archives.map { path in
         let bytes = (try? Data(contentsOf: URL(fileURLWithPath: path))) ?? Data()
@@ -1399,9 +1402,6 @@ private func buildExecutable(
             }
         }
     }
-    if let library = request.swiftLibrary {
-        try SwiftPackageLayout(library, target: report.targetTriple).write(exports)
-    }
     let linkSeconds = Date().timeIntervalSince(linkStarted)
     let jdkClasses = modules.map(\.className).filter { name in
         allClasses[name] != nil && (name.hasPrefix("java/") || name.hasPrefix("jdk/"))
@@ -1458,11 +1458,15 @@ func renderLinkStamp(
 
 /// `standardizedFileURL` drops a `/private` prefix only once the file
 /// exists, which would give a fresh output a different stamp than its
-/// rebuild; the parent directory exists either way, so resolve that.
+/// rebuild; the parent directory exists either way, so resolve that. The
+/// directories of a Swift package may not, so then resolve their parent.
 func canonicalOutputPath(_ output: String) -> String {
     let url = URL(fileURLWithPath: output).standardizedFileURL
     let parent = url.deletingLastPathComponent().path
-    guard let resolved = realpath(parent, nil) else { return url.path }
+    guard let resolved = realpath(parent, nil) else {
+        return parent == url.path || parent == "/"
+            ? url.path : canonicalOutputPath(parent) + "/" + url.lastPathComponent
+    }
     defer { free(resolved) }
     return URL(fileURLWithPath: String(cString: resolved), isDirectory: true)
         .appendingPathComponent(url.lastPathComponent).path

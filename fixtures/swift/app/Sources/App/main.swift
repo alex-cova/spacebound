@@ -114,6 +114,7 @@ func run(threads: Int, stack: Int = 1 << 20, _ body: @escaping (Int) throws -> V
 }
 let rounds = Int(ProcessInfo.processInfo.environment["ROUNDS"] ?? "") ?? 200
 let before = try Work.total()
+let threadsBefore = try Work.threads()
 for _ in 0 ..< 3 {
     run(threads: 8) { number in
         expect(try Work.alive(), "a thread is not alive")
@@ -130,6 +131,9 @@ for _ in 0 ..< 3 {
     }
 }
 expect(try Work.total() - before == Int32(3 * 8 * rounds), "calls are missing")
+// The threads that ended are gone for Java too, soon.
+for _ in 0 ..< 100 where try Work.threads() > threadsBefore { Thread.sleep(forTimeInterval: 0.05) }
+expect(try Work.threads() <= threadsBefore, "ended threads are still there")
 
 // An object that only Java holds outlives the calls that made it.
 for index in 0 ..< 100 { expect(try Work.keep("kept \(index)") == Int32(index + 1), "keep") }
@@ -157,6 +161,8 @@ slept.wait()
 // The small stacks of Dispatch and of Swift's tasks.
 DispatchQueue.concurrentPerform(iterations: 64) { index in
     expect((try? Work.churn("d\(index)-", 200)) != nil, "dispatch")
+    // Not on the 8 MB of the main thread, which each forced collection would read.
+    guard !Thread.isMainThread else { return }
     do { _ = try Failures.deep(0); expect(false, "no overflow") } catch {
         expect((error as? JavaException)?.className == "java.lang.StackOverflowError", "\(error)")
     }
