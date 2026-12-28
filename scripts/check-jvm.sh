@@ -48,6 +48,8 @@ for main in Numbers Arrays1 Flow ArrayClasses Thrown Traces TraceLines Concats T
 
 generate RawCode "$OUT/code"
 check Raw "$OUT/code"
+generate OldCode "$OUT/src"
+for main in Old1 Old4; do check "$main" "$OUT/src"; done
 for seed in $RANDOM_SEEDS; do
   mkdir -p "$OUT/random$seed"
   generate RandomCode "$OUT/random$seed" "$seed" 4 25

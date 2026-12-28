@@ -126,7 +126,7 @@ public struct ClassFile: Sendable {
         }
         let minor = try reader.readU16()
         let major = try reader.readU16()
-        let pool = try ConstantPool.parse(reader: &reader)
+        var pool = try ConstantPool.parse(reader: &reader)
         let accessFlags = try reader.readU16()
         let thisClass = try pool.className(at: Int(try reader.readU16()), source: source)
         let superIndex = Int(try reader.readU16())
@@ -138,12 +138,15 @@ public struct ClassFile: Sendable {
             interfaces.append(try pool.className(at: Int(try reader.readU16()), source: source))
         }
         let fields = try parseFields(reader: &reader, pool: pool, source: source)
-        let methods = try parseMethods(reader: &reader, pool: pool, source: source)
+        var methods = try parseMethods(reader: &reader, pool: pool, source: source)
         let attributes = try parseAttributes(reader: &reader, pool: pool, source: source)
         if reader.remaining != 0 {
             throw ClassFileError(
                 source: source, offset: reader.offset,
                 message: "trailing \(reader.remaining) bytes after class file")
+        }
+        if major < 49, let changed = try withClassLiterals(methods, thisClass: thisClass, pool: pool) {
+            (methods, pool) = changed
         }
         let bootstrapMethods = parseBootstrapMethods(attributes)
         let references = try methodReferenceTargets(

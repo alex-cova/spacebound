@@ -50,10 +50,10 @@ struct Universe: Sendable {
     var libFeatures: LibRuntimeFeatures = LibRuntimeFeatures()
 }
 
-/// Class files of Java 5 (major 49) to 27 (major 71). Libraries often still
-/// compile for Java 5 to 8 (Kotlin's reflection library is major 50), whose
-/// format has no instruction that the later verifier cannot check.
-let acceptedMajorVersions = UInt16(49)...71
+/// Class files of Java 1.1 (major 45) to 27 (major 71). Libraries often still
+/// compile for Java 5 to 8 (Kotlin's reflection library is major 50), and a
+/// few have parts of older ones, whose format has no instruction that the later verifier cannot check.
+let acceptedMajorVersions = UInt16(45)...71
 
 func requireBetaClassFile(_ parsed: ClassFile, source: String) throws {
     if parsed.minorVersion == 65535 {
@@ -62,7 +62,7 @@ func requireBetaClassFile(_ parsed: ClassFile, source: String) throws {
     }
     if !acceptedMajorVersions.contains(parsed.majorVersion) {
         throw BuildError.io(
-            "\(dotted(parsed.thisClass)): class-file major \(parsed.majorVersion) is unsupported; Java 5 (49) to 27 (71) only (\(source))")
+            "\(dotted(parsed.thisClass)): class-file major \(parsed.majorVersion) is unsupported; Java 1.1 (45) to 27 (71) only (\(source))")
     }
 }
 
