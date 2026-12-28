@@ -339,7 +339,7 @@ public func runLib(_ request: LibRequest) throws {
     }
     func failKeepingTemp(_ error: Error) throws -> Never {
         removeTempOnSuccess = false
-        fputs("spacebound: keeping temp files at \(tempDir.path)\n", stderr)
+        writeStandardError("spacebound: keeping temp files at \(tempDir.path)\n")
         throw error
     }
 

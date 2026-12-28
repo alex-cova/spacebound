@@ -52,7 +52,7 @@ func makeSpringClasses(_ request: BuildRequest) throws -> URL? {
         throw BuildError.io("--spring-classes: Spring failed on the JVM:\n\(output)")
     }
     let made = try ClassSource.load(path: classes.path).count
-    if request.verbose { fputs("\(output)spacebound: Spring made \(made) classes on the JVM\n", stderr) }
+    if request.verbose { writeStandardError("\(output)spacebound: Spring made \(made) classes on the JVM\n") }
     guard made > 0 else { return nil }
     keep = true
     return directory

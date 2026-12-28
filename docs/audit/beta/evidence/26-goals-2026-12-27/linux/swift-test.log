@@ -1,0 +1,686 @@
+Fetching https://github.com/apple/swift-argument-parser
+Fetching https://github.com/weichsel/ZIPFoundation
+[1/7757] Fetching zipfoundation
+[79/27348] Fetching zipfoundation, swift-argument-parser
+Fetched https://github.com/apple/swift-argument-parser from cache (3.03s)
+Fetched https://github.com/weichsel/ZIPFoundation from cache (3.03s)
+Computing version for https://github.com/weichsel/ZIPFoundation
+Computed https://github.com/weichsel/ZIPFoundation at 0.9.20 (0.22s)
+Computing version for https://github.com/apple/swift-argument-parser
+Computed https://github.com/apple/swift-argument-parser at 1.8.2 (0.21s)
+Creating working copy for https://github.com/apple/swift-argument-parser
+Working copy of https://github.com/apple/swift-argument-parser resolved at 1.8.2
+Creating working copy for https://github.com/weichsel/ZIPFoundation
+Working copy of https://github.com/weichsel/ZIPFoundation resolved at 0.9.20
+warning: 'zipfoundation': found 1 file(s) which are unhandled; explicitly declare them as resources or exclude from the target
+    /tmp/ws/.build/checkouts/ZIPFoundation/Sources/ZIPFoundation/Resources/PrivacyInfo.xcprivacy
+[1/1] Compiling plugin GenerateDoccReference
+[2/2] Compiling plugin GenerateManual
+Building for debugging...
+[2/46] Write sources
+[18/46] Copying runtime
+[19/46] Write swift-version-24593BA9C3E375BF.txt
+[21/73] Emitting module Cache
+[22/73] Compiling ArgumentParserToolInfo ToolInfo.swift
+[23/73] Emitting module ArgumentParserToolInfo
+[25/74] Compiling Library Library.swift
+[26/74] Emitting module Library
+[26/75] Wrapping AST for ArgumentParserToolInfo for debugging
+[28/75] Wrapping AST for Library for debugging
+[30/121] Emitting module ZIPFoundation
+[31/124] Compiling ArgumentParser CompletionKind.swift
+[32/124] Compiling ArgumentParser Errors.swift
+[33/124] Compiling ArgumentParser Flag.swift
+[34/124] Compiling ArgumentParser NameSpecification.swift
+[35/124] Compiling ArgumentParser Option.swift
+[36/124] Compiling ArgumentParser OptionGroup.swift
+[37/124] Compiling Cache Cache.swift
+[38/124] Compiling ArgumentParser ParentCommand.swift
+[39/124] Compiling ArgumentParser AsyncParsableCommand.swift
+[40/124] Compiling ArgumentParser BashCompletionsGenerator.swift
+[41/124] Compiling ArgumentParser CollectionExtensions.swift
+[42/124] Compiling ArgumentParser Foundation.swift
+[43/124] Compiling ArgumentParser Mutex.swift
+[44/124] Compiling ArgumentParser Platform.swift
+[45/124] Compiling ArgumentParser SequenceExtensions.swift
+[46/124] Compiling ArgumentParser StringExtensions.swift
+[47/124] Compiling ArgumentParser SwiftExtensions.swift
+[48/131] Compiling ArgumentParser Argument.swift
+[49/131] Compiling ArgumentParser ArgumentDiscussion.swift
+[50/131] Compiling ArgumentParser ArgumentHelp.swift
+[51/131] Compiling ArgumentParser CompletionsGenerator.swift
+[52/131] Compiling ArgumentParser FishCompletionsGenerator.swift
+[53/131] Compiling ArgumentParser ZshCompletionsGenerator.swift
+[54/131] Compiling ArgumentParser ArgumentVisibility.swift
+[55/131] Compiling ArgumentParser CommandConfiguration.swift
+[56/131] Compiling ArgumentParser CommandGroup.swift
+[57/131] Compiling Cache ObjectCache.swift
+[58/131] Compiling Cache SHA256.swift
+[59/132] Compiling ZIPFoundation FileManager+ZIP.swift
+[60/132] Compiling ZIPFoundation FileManager+ZIPDeprecated.swift
+[61/132] Compiling ZIPFoundation URL+ZIP.swift
+[63/133] Wrapping AST for Cache for debugging
+[64/133] Wrapping AST for ZIPFoundation for debugging
+[71/133] Compiling ArgumentParser ParsableCommand.swift
+[72/133] Compiling ArgumentParser ArgumentDecoder.swift
+[73/133] Compiling ArgumentParser ArgumentDefinition.swift
+[74/149] Compiling ArgumentParser ArgumentSet.swift
+[75/149] Compiling ArgumentParser CommandParser.swift
+[76/149] Compiling ArgumentParser InputKey.swift
+[77/149] Compiling ArgumentParser InputOrigin.swift
+[78/149] Compiling ArgumentParser Name.swift
+[79/149] Compiling ArgumentParser Parsed.swift
+[80/149] Compiling ArgumentParser ParsedValues.swift
+[81/149] Compiling ClassFile ConstantPool.swift
+[82/149] Compiling ClassFile JarManifest.swift
+[83/149] Compiling ClassFile Jmod.swift
+[84/149] Compiling ClassFile Disassembler.swift
+[85/149] Compiling ClassFile Dump.swift
+[89/149] Compiling ArgumentParser Tree.swift
+[90/149] Compiling ArgumentParser AsyncCompletionsValidator.swift
+[91/149] Compiling ArgumentParser CodingKeyValidator.swift
+[92/149] Compiling ArgumentParser NonsenseFlagsValidator.swift
+[93/149] Compiling ArgumentParser ParsableArgumentsValidation.swift
+[94/149] Compiling ArgumentParser PositionalArgumentsValidator.swift
+[95/149] Compiling ArgumentParser UniqueNamesValidator.swift
+[96/149] Emitting module ArgumentParser
+[97/149] Compiling ClassFile ClassFile.swift
+[98/149] Compiling ClassFile ClassIndex.swift
+[99/149] Compiling ClassFile LibMeta.swift
+[100/149] Compiling ClassFile MethodReferences.swift
+[101/149] Compiling ClassFile Annotations.swift
+[102/149] Compiling ClassFile ByteReader.swift
+[103/149] Compiling ClassFile CallClasses.swift
+[104/149] Compiling ClassFile ClassSource.swift
+[105/149] Compiling ArgumentParser ParserError.swift
+[106/149] Compiling ArgumentParser SplitArguments.swift
+[107/149] Compiling ArgumentParser DumpHelpGenerator.swift
+[108/149] Compiling ArgumentParser HelpCommand.swift
+[109/149] Compiling ArgumentParser HelpGenerator.swift
+[110/149] Compiling ArgumentParser MessageInfo.swift
+[111/149] Compiling ArgumentParser UsageGenerator.swift
+[113/150] Emitting module CacheTests
+[114/150] Compiling CacheTests CacheTests.swift
+[115/151] Wrapping AST for ArgumentParser for debugging
+[116/151] Wrapping AST for CacheTests for debugging
+[124/153] Compiling ClassFile Nesting.swift
+[125/153] Compiling ClassFile Opcodes.swift
+[130/153] Emitting module ClassFile
+[134/154] Wrapping AST for ClassFile for debugging
+[136/183] Compiling ClassFileTests ParserTests.swift
+[137/183] Compiling ClassFileTests OpcodesTests.swift
+[138/183] Compiling ClassFileTests JarManifestTests.swift
+[139/183] Compiling ClassFileTests DisassemblerTests.swift
+/tmp/ws/Tests/ClassFileTests/DisassemblerTests.swift:136:17: warning: result of call to 'disassemble(_:source:)' is unused
+134 |         }
+135 |         do {
+136 |             try disassemble([0xCB], source: "synthetic")
+    |                 `- warning: result of call to 'disassemble(_:source:)' is unused
+137 |             Issue.record("should have thrown")
+138 |         } catch let error as ClassFileError {
+[140/183] Compiling SpaceboundTestSupport Asm.swift
+[141/183] Emitting module SpaceboundTestSupport
+[143/184] Compiling Analysis ReachabilityHint.swift
+[144/184] Compiling Analysis RuntimeMethods.swift
+[145/184] Compiling Analysis SecurityProviders.swift
+[146/187] Compiling Analysis DeadBranches.swift
+[147/187] Compiling Analysis Diagnostics.swift
+[148/187] Compiling Analysis Expressions.swift
+[148/187] Wrapping AST for SpaceboundTestSupport for debugging
+[150/187] Compiling ClassFileTests ClassIndexTests.swift
+[151/187] Compiling Analysis SignatureTypes.swift
+[152/187] Compiling Analysis StackCopy.swift
+[153/187] Compiling Analysis ThreadPoolUse.swift
+[154/187] Compiling ClassFileTests AnnotationsTests.swift
+[155/187] Emitting module ClassFileTests
+[156/188] Wrapping AST for ClassFileTests for debugging
+[158/188] Emitting module Analysis
+[159/188] Compiling Analysis Analysis.swift
+[160/188] Compiling Analysis AnnotationReflection.swift
+[161/188] Compiling Analysis BasicBlocks.swift
+[162/188] Compiling Analysis Dataflow.swift
+[163/188] Compiling Analysis Hierarchy.swift
+[164/188] Compiling Analysis JvmType.swift
+[165/188] Compiling Analysis LambdaSite.swift
+[166/188] Compiling Analysis FormatClosure.swift
+[167/188] Compiling Analysis FrameworkRules.swift
+[168/188] Compiling Analysis GenericReflection.swift
+[169/188] Compiling Analysis PackageMethods.swift
+[170/188] Compiling Analysis PlatformClasses.swift
+[171/188] Compiling Analysis Reachability.swift
+[172/189] Wrapping AST for Analysis for debugging
+[174/224] Compiling AnalysisTests ExpressionNamesTests.swift
+[175/225] Compiling Codegen ProxyCalls.swift
+[176/225] Compiling Codegen References.swift
+[177/225] Compiling Codegen ReflectionHooks.swift
+[178/225] Compiling Codegen ResourceHooks.swift
+[179/229] Compiling AnalysisTests RuntimeMethodTests.swift
+[180/229] Compiling AnalysisTests SignatureTypesTests.swift
+[181/229] Compiling AnalysisTests FormatClosureTests.swift
+[182/229] Compiling AnalysisTests HierarchyTests.swift
+[183/229] Compiling AnalysisTests ReachabilityTests.swift
+[184/229] Compiling Codegen TimeHooks.swift
+[185/229] Compiling Codegen VarHandleHooks.swift
+[186/229] Compiling Codegen VtableNumbers.swift
+[187/229] Compiling Codegen ZipHooks.swift
+[188/229] Compiling Codegen MissingClasses.swift
+[189/229] Compiling Codegen NetworkHooks.swift
+[190/229] Compiling Codegen NumberFormatHooks.swift
+[191/229] Compiling Codegen PlatformHooks.swift
+[192/229] Emitting module Codegen
+/tmp/ws/Tests/AnalysisTests/DataflowTests.swift:318:13: warning: initialization of immutable value 'asm' was never used; consider replacing with assignment to '_' or removing it
+316 |     @Test("Basic blocks split at branches with right successors")
+317 |     func blocks() throws {
+318 |         let asm = Asm()
+    |             `- warning: initialization of immutable value 'asm' was never used; consider replacing with assignment to '_' or removing it
+319 |         let code: [UInt8] = [
+320 |             0x1A, // 0: iload_0
+/tmp/ws/Tests/AnalysisTests/DataflowTests.swift:318:13: warning: initialization of immutable value 'asm' was never used; consider replacing with assignment to '_' or removing it
+316 |     @Test("Basic blocks split at branches with right successors")
+317 |     func blocks() throws {
+318 |         let asm = Asm()
+    |             `- warning: initialization of immutable value 'asm' was never used; consider replacing with assignment to '_' or removing it
+319 |         let code: [UInt8] = [
+320 |             0x1A, // 0: iload_0
+[195/229] Emitting module AnalysisTests
+[196/230] Wrapping AST for AnalysisTests for debugging
+[198/230] Compiling Codegen SpringHooks.swift
+[199/230] Compiling Codegen StreamHooks.swift
+[200/230] Compiling Codegen StringBufferHooks.swift
+[201/230] Compiling Codegen SystemHooks.swift
+[202/230] Compiling Codegen FormatHooks.swift
+[203/230] Compiling Codegen HostLocaleHooks.swift
+[204/230] Compiling Codegen Layout.swift
+[205/230] Compiling Codegen LoaderHooks.swift
+[206/230] Compiling Codegen MethodHandleCalls.swift
+[207/230] Compiling Codegen TextHooks.swift
+[208/230] Compiling Codegen ThreadHooks.swift
+[209/230] Compiling Codegen ThreadPoolHooks.swift
+[210/230] Compiling Codegen ThrowableHooks.swift
+[211/230] Compiling Codegen AddedMethods.swift
+[212/230] Compiling Codegen AtomicHooks.swift
+[213/230] Compiling Codegen BeanHooks.swift
+[214/230] Compiling Codegen Codegen.swift
+[215/230] Compiling Codegen FileSystemHooks.swift
+[216/231] Wrapping AST for Codegen for debugging
+[218/259] Compiling Driver PackageVersions.swift
+[219/259] Compiling Driver Parallel.swift
+[220/259] Compiling Driver ReachabilityMetadata.swift
+[221/262] Compiling Driver ReflectionMode.swift
+[222/262] Compiling Driver SpringClasses.swift
+[223/262] Compiling Driver SpringResources.swift
+[224/262] Compiling CodegenTests VtableSlotsTests.swift
+[225/262] Compiling CodegenTests MissingClassesTests.swift
+[226/262] Compiling CodegenTests ManglingTests.swift
+[227/262] Compiling CodegenTests RuntimeHookTests.swift
+[228/262] Compiling CodegenTests ReferenceOffsetsTests.swift
+[229/262] Emitting module CodegenTests
+[230/262] Compiling CodegenTests InheritedRuntimeMethodTests.swift
+[231/263] Wrapping AST for CodegenTests for debugging
+[233/263] Compiling Driver StandardError.swift
+[234/263] Compiling Driver Toolchain.swift
+[235/263] Compiling Driver Universe.swift
+[236/263] Emitting module Driver
+[237/263] Compiling Driver Clang.swift
+[238/263] Compiling Driver Expressions.swift
+[239/263] Compiling Driver Inventory.swift
+[240/263] Compiling Driver LazyClassCatalog.swift
+[241/263] Compiling Driver ObjectCompiler.swift
+[242/263] Compiling Driver OpenJDK.swift
+[243/263] Compiling Driver OptimizationLevel.swift
+[244/263] Compiling Driver Lib.swift
+[245/263] Compiling Driver MissingClassesMode.swift
+[246/263] Compiling Driver ModuleObjectIndex.swift
+[247/263] Compiling Driver Build.swift
+[248/263] Compiling Driver BuildInventory.swift
+[249/263] Compiling Driver BuildRecord.swift
+[250/263] Compiling Driver CacheDirectory.swift
+[251/264] Wrapping AST for Driver for debugging
+[253/279] Compiling DriverTests ParallelMapTests.swift
+[254/280] Compiling DriverTests SpringResourcesTests.swift
+[255/280] Compiling DriverTests InventoryTests.swift
+[256/280] Compiling DriverTests JDKVersionTests.swift
+[257/280] Compiling DriverTests ClangDiscoveryTests.swift
+[258/280] Compiling DriverTests DefaultCacheTests.swift
+[259/280] Emitting module DriverTests
+[260/280] Emitting module spacebound
+[261/280] Compiling spacebound Spacebound.swift
+[262/280] Compiling spacebound resource_bundle_accessor.swift
+[263/281] Wrapping AST for spacebound for debugging
+[264/281] Write Objects.LinkFileList
+[266/281] Compiling DriverTests InventoryModeTests.swift
+[267/281] Compiling DriverTests InventoryProbeClasses.swift
+[268/281] Compiling DriverTests LazyHierarchyShellTests.swift
+[269/281] Compiling DriverTests LibJarPolicyTests.swift
+[270/281] Compiling DriverTests ModuleObjectIndexTests.swift
+[271/281] Compiling DriverTests OptimizationLevelTests.swift
+[272/282] /tmp/ws/.build/aarch64-unknown-linux-gnu/debug/spaceboundPackageDiscoveredTests.derived/all-discovered-tests.swift
+[273/282] Write sources
+[274/282] Wrapping AST for DriverTests for debugging
+[275/282] Linking spacebound
+[277/289] Emitting module spaceboundPackageDiscoveredTests
+[278/289] Compiling spaceboundPackageDiscoveredTests all-discovered-tests.swift
+[279/289] Compiling spaceboundPackageDiscoveredTests DriverTests.swift
+[280/289] Compiling spaceboundPackageDiscoveredTests ClassFileTests.swift
+[281/289] Compiling spaceboundPackageDiscoveredTests AnalysisTests.swift
+[282/289] Compiling spaceboundPackageDiscoveredTests CacheTests.swift
+[283/289] Compiling spaceboundPackageDiscoveredTests CodegenTests.swift
+[284/290] /tmp/ws/.build/aarch64-unknown-linux-gnu/debug/spaceboundPackageTests.derived/runner.swift
+[285/290] Write sources
+[286/290] Wrapping AST for spaceboundPackageDiscoveredTests for debugging
+[288/292] Emitting module spaceboundPackageTests
+[289/292] Compiling spaceboundPackageTests runner.swift
+[290/293] Wrapping AST for spaceboundPackageTests for debugging
+[291/293] Write Objects.LinkFileList
+[292/293] Linking spaceboundPackageTests.xctest
+Build complete! (31.76s)
+Found unhandled resource at /tmp/ws/runtime
+Test Suite 'All tests' started at 2026-12-28 00:21:03.432
+Test Suite 'debug.xctest' started at 2026-12-28 00:21:03.439
+Test Suite 'debug.xctest' passed at 2026-12-28 00:21:03.439
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.0 (0.0) seconds
+Test Suite 'All tests' passed at 2026-12-28 00:21:03.439
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.0 (0.0) seconds
+◇ Test run started.
+↳ Testing Library Version: 6.0.3 (18c42c19cac3faf)
+◇ Suite JarManifestTests started.
+◇ Suite "Opcode table" started.
+◇ Suite "Disassembler edge cases" started.
+◇ Suite "Class index" started.
+◇ Suite "Format closure" started.
+◇ Suite "Runtime annotations" started.
+◇ Suite ExpressionNamesTests started.
+◇ Suite "Reachability" started.
+◇ Suite "Dead branches" started.
+◇ Suite "Copies of stack values" started.
+◇ Suite "Type dataflow" started.
+◇ Suite "Reference maps" started.
+◇ Suite "Hierarchy and resolution" started.
+◇ Suite "Missing classes" started.
+◇ Suite "Added methods of runtime classes" started.
+◇ Suite "Concrete vtable slots" started.
+◇ Suite "JDK methods that are one runtime call" started.
+◇ Suite "Lazy jar hierarchy shells" started.
+◇ Suite "Default build JDK version" started.
+◇ Suite "Weak references in the reference map" started.
+◇ Suite "Class-file parsing" started.
+◇ Suite "Build inventory mode" started.
+◇ Suite "Default cache" started.
+◇ Suite "Index of the objects of earlier builds" started.
+◇ Suite "Vtable slot numbering" started.
+◇ Suite "Parallel map" started.
+◇ Suite "JDK inventory" started.
+◇ Suite "Spring resources" started.
+◇ Suite "Lib jar policy" started.
+◇ Suite "Object cache" started.
+◇ Suite "Optimization level" started.
+◇ Suite "Clang discovery" started.
+◇ Suite "Methods inherited from Throwable and Enum" started.
+◇ Suite "Shared vtable numbers" started.
+◇ Suite "SHA-256" started.
+◇ Test signaturesNameTheirClasses() started.
+◇ Test "Cached nested JARs preserve class and service resource lookup" started.
+◇ Test "A jar with classes for later releases gives those for Java 21" started.
+◇ Test "Resource inventory omits only the bytes of intentionally excluded classes" started.
+◇ Test attributesOfPackages() started.
+◇ Test withoutAnEmptyLineAtTheEnd() started.
+◇ Test "Lazy index matches eager load count for test.jar" started.
+◇ Test "Method parameters may lack a name" started.
+◇ Test "An inner class constructor has an unlisted outer instance" started.
+◇ Test "String member parses with binary type name" started.
+◇ Test "Primitive, class, and enum members parse" started.
+◇ Test "Truncated bytes fail loudly" started.
+◇ Test "Invisible annotations are skipped" started.
+◇ Test "Interface calls resolve through the receiver hierarchy" started.
+◇ Test "Calls to unloaded classes are recorded external" started.
+◇ Suite "Mangling" started.
+◇ Test "invokedynamic is recorded, not followed" started.
+◇ Test templates() started.
+◇ Test whatLooksLikeAnExpression() started.
+◇ Test "Jackson keeps public accessors of actuator and health response types" started.
+◇ Test "Parameter annotations keep the parameter they belong to" started.
+◇ Test "A virtual call reaches only classes that have objects" started.
+◇ Test "A reached interface keeps its superinterfaces" started.
+◇ Test callsAndProperties() started.
+◇ Test "Only application text names classes outside Class.forName" started.
+◇ Test "Virtual calls discover overrides in instantiated subclasses" started.
+◇ Test "Only the JDK's own threads are known to exist" started.
+◇ Test "Thymeleaf expression objects keep their public methods" started.
+◇ Test "A variable that another path sets decides nothing" started.
+◇ Test variablesBeansAndOperators() started.
+◇ Test "An interface call reaches a body inherited from a superclass outside the interface" started.
+◇ Test "Static calls and instantiation pull in targets and clinits" started.
+◇ Test "There is no security manager to ask" started.
+◇ Test "Spring Data repository implementations keep called interface methods" started.
+◇ Test "Control must not pass the last instruction" started.
+◇ Test "Every form of JVMS 6.5, with a long as one value" started.
+◇ Test "A long is never split" started.
+◇ Test "long and double occupy two slots" started.
+◇ Test "Large branch-heavy methods visit their contiguous instructions" started.
+◇ Test "Exception handler enters with the catch type on the stack" started.
+◇ Test "Handler merges are lenient where normal joins are strict" started.
+◇ Test "Descriptors resolve parameters first, then the return type" started.
+◇ Test "Unknown classes resolve external" started.
+◇ Test "jsr/ret are reported with offset" started.
+◇ Test "Only classes nothing provides are missing" started.
+◇ Test "Virtual dispatch finds the override" started.
+◇ Test "A class fails with the first supertype that cannot load" started.
+◇ Test "Join of unknown types is order-independent" started.
+◇ Test "Builds that do not ask for it have no missing classes" started.
+◇ Test "Arrays report their own name when the element is missing" started.
+◇ Test "A class whose superclass is not loaded can extend anything" started.
+◇ Test "JDK 21+ List subtyping through SequencedCollection and immutable lists" started.
+◇ Test "Basic blocks split at branches with right successors" started.
+◇ Test "Conflicting locals degrade to top instead of failing" started.
+◇ Test "Inconsistent stack depth at a join fails with offset" started.
+◇ Test "invokespecial on an interface finds the superinterface default" started.
+◇ Test "Join prefers the loaded side when exactly one side is unknown" started.
+◇ Test "Inherited methods resolve through the superclass" started.
+◇ Test "Unknown hierarchy assumes assignability; loaded stays strict" started.
+◇ Test "Join of two int paths verifies" started.
+◇ Test "Subtyping through loaded and external links" started.
+◇ Test "Join of incompatible primitive arrays falls back to Object" started.
+◇ Test "aaload on a multi-dimensional array drops one dimension" started.
+◇ Test "Least upper bound of siblings is their common superclass" started.
+◇ Test "Incompatible stack merge (int vs reference) fails" started.
+◇ Test "Handler block indexing preserves order and partial coverage" started.
+◇ Test "The number of a thread needs no random numbers" started.
+◇ Test "The object is the first argument" started.
+◇ Test "Only the formats of numbers and calendars go without an adapter" started.
+◇ Test "A method of the JDK's own class can be replaced" started.
+◇ Test "Other classes, constructors and the class itself have none" started.
+◇ Test "Two unrelated defaults leave the slot empty" started.
+◇ Test "A stack trace names the class that has the method in the JDK" started.
+◇ Test "Rejects unknown opcodes with offset" started.
+◇ Test "The more specific interface default wins" started.
+◇ Test "Bytecode in this compilation provides the slot" started.
+◇ Test "An abstract class method overrides an interface default" started.
+◇ Test "A unique interface default provides the slot" started.
+◇ Test "A concrete library class does not provide an inherited abstract method" started.
+◇ Test "SharedSecrets stream and writer accessors are null hooks" started.
+◇ Test "A hook declares its function unless every module does" started.
+◇ Test "Reflection and atomic hooks do not claim program classes" started.
+◇ Test "Both ways to format a string are hooked, for String only" started.
+◇ Test "The formatter prints dates and numbers, and only its symbols of a locale are left out" started.
+◇ Test "Soft references are strong" started.
+◇ Test "Subclasses keep the offsets of Reference, not of their own fields" started.
+◇ Test "Lazy jar ingest sees the same JDK supers as eager dirs" started.
+◇ Test "Shell expansion skips supers outside java.base" started.
+◇ Test "Missing and malformed release files are clear errors" started.
+◇ Test "Accepts JDK 21 and rejects JDK 27 with path and suggestion" started.
+◇ Test "Parses major versions" started.
+◇ Test "Parses every class in test.jar, including nested jars" started.
+◇ Test "Parses every top-level class in test.jar" started.
+◇ Test "A field that hides an inherited one adds a slot" started.
+◇ Test "Only instance reference fields are listed" started.
+◇ Test "An unknown superclass means the whole object is scanned" started.
+◇ Test "Inherited references and arrays are listed" started.
+◇ Test "fail-fast stops codegen before full inventory" started.
+◇ Test "The fingerprint covers inputs, options and the runtime" started.
+◇ Test "Cleaning leaves files that are not from a build" started.
+◇ Test "Object-rooted sites reach overrides under unloaded supers" started.
+◇ Test "SPACEBOUND_CACHE_DIR wins over the user's cache directory" started.
+◇ Test "A format parameter with no constant caller is not specialized" started.
+◇ Test "A constant counts where it can reach an override, and says nothing about an entry" started.
+◇ Test "Integrated: parse hand-built class and check every instruction" started.
+◇ Test "outOfBoundsMessage constants survive the real bytecode" started.
+◇ Test "A dead invoke is not enqueued and does not mark the owner external" started.
+◇ Test "Preconditions format strings are string conversions" started.
+◇ Test "A parameter passed through String.format stays the caller's constant" started.
+◇ Test "Unknown conversion syntax disables suppression" started.
+◇ Test "%t keeps printDateTime and drops printString" started.
+◇ Test "Empty input maps to empty output" started.
+◇ Test "Throws the first failure by index" started.
+◇ Test "Maps in order at any width" started.
+◇ Test "A slow item does not hold up the others" started.
+◇ Test "Without reservation the table is fully sorted" started.
+◇ Test "Reserved slots come first, new methods append sorted" started.
+◇ Test "Duplicate reservations collapse to first occurrence" started.
+◇ Test "Groups blockers that one fix unlocks" started.
+◇ Test "Tells how a default build gets a class" started.
+◇ Test "Nested factory class names use the binary name from the index" started.
+◇ Test "Reads factories, imports and auto-configuration conditions" started.
+◇ Test "Unrooted lib over a directory still allowed" started.
+◇ Test "An empty object is a miss" started.
+◇ Test "Pruning removes what was unused for longest, but nothing recent" started.
+◇ Test "Store, lookup, and fetch round-trip" started.
+◇ Test "Storing a key again replaces the object and leaves no other files" started.
+◇ Test "The boot module layer is not initialized" started.
+◇ Test "Unrooted lib over a jar is rejected" started.
+◇ Test "Rejects bad magic" started.
+◇ Test "A class keeps a method it declares or inherits from the program" started.
+◇ Test "Inherited methods run in the runtime" started.
+◇ Test "Only exceptions get Throwable's vtable entries" started.
+◇ Test "Hooks do not claim methods that only share a name" started.
+◇ Test "Rejects truncated code with offset" started.
+◇ Test "-O2 rebuilds and relinks, and divides MIN_VALUE by -1 like the JVM" started.
+◇ Test "Mnemonics match javap" started.
+◇ Test "Every byte 0x00...0xC9 decodes; 0xCA...0xFF does not" started.
+◇ Test "Honors an explicit path" started.
+◇ Test "Resolves clang from PATH by default" started.
+◇ Test "Requests default to -O0" started.
+◇ Test "Passes thousands of arguments, also ones with spaces, quotes and backslashes" started.
+◇ Test "A cached -O0 object is not reused at -O2" started.
+◇ Test classes() started.
+◇ Test "Rejects a missing explicit path" started.
+◇ Test "Levels never share a cache key" started.
+◇ Test "Probes version and target triple" started.
+◇ Test "Changing the level invalidates the link stamp" started.
+◇ Test "-O2 keeps the C runtime's aliasing, overflow, and rounding rules" started.
+◇ Test "A damaged index is a miss" started.
+◇ Test "The linker leaves out what nothing refers to" started.
+◇ Test "What the runtime looks up on any object has a number of its own" started.
+◇ Test "Unrelated classes use the same numbers" started.
+◇ Test "Incremental digest matches one-shot hex" started.
+◇ Test "Padding is right for every length around a block" started.
+◇ Test "Keys separate ambiguous part boundaries" started.
+◇ Test "NIST vectors" started.
+◇ Test "%s keeps printString and drops printDateTime" started.
+◇ Test "Methods of one object differ, wherever they are declared" started.
+✔ Test signaturesNameTheirClasses() passed after 0.552 seconds.
+✔ Test attributesOfPackages() passed after 0.550 seconds.
+✔ Test withoutAnEmptyLineAtTheEnd() passed after 0.594 seconds.
+✔ Test "Lazy index matches eager load count for test.jar" passed after 0.599 seconds.
+✔ Test "String member parses with binary type name" passed after 0.599 seconds.
+✔ Test "Primitive, class, and enum members parse" passed after 0.599 seconds.
+✔ Test "Method parameters may lack a name" passed after 0.599 seconds.
+✔ Test "Invisible annotations are skipped" passed after 0.599 seconds.
+✔ Test "An inner class constructor has an unlisted outer instance" passed after 0.599 seconds.
+✔ Test "Calls to unloaded classes are recorded external" passed after 0.599 seconds.
+◇ Test "Slashes and dollars survive readably" started.
+◇ Test "Main entry mangles as documented" started.
+◇ Test "Field, guard, and done-flag names" started.
+◇ Test "Escape keeps distinct names distinct" started.
+✔ Test "invokedynamic is recorded, not followed" passed after 0.599 seconds.
+✔ Test templates() passed after 0.599 seconds.
+✔ Test whatLooksLikeAnExpression() passed after 0.599 seconds.
+✔ Test "Truncated bytes fail loudly" passed after 0.600 seconds.
+✔ Test "Jackson keeps public accessors of actuator and health response types" passed after 0.599 seconds.
+✔ Test "Parameter annotations keep the parameter they belong to" passed after 0.599 seconds.
+✔ Test "A reached interface keeps its superinterfaces" passed after 0.599 seconds.
+✔ Test callsAndProperties() passed after 0.599 seconds.
+✔ Test "Interface calls resolve through the receiver hierarchy" passed after 0.600 seconds.
+✔ Test "Virtual calls discover overrides in instantiated subclasses" passed after 0.599 seconds.
+✔ Test "A virtual call reaches only classes that have objects" passed after 0.599 seconds.
+✔ Test "Thymeleaf expression objects keep their public methods" passed after 0.599 seconds.
+✔ Test "Only the JDK's own threads are known to exist" passed after 0.599 seconds.
+✔ Test "A variable that another path sets decides nothing" passed after 0.599 seconds.
+✔ Test variablesBeansAndOperators() passed after 0.599 seconds.
+✔ Test "An interface call reaches a body inherited from a superclass outside the interface" passed after 0.599 seconds.
+✔ Test "There is no security manager to ask" passed after 0.598 seconds.
+✔ Test "Static calls and instantiation pull in targets and clinits" passed after 0.599 seconds.
+✔ Test "Spring Data repository implementations keep called interface methods" passed after 0.608 seconds.
+✔ Test "Every form of JVMS 6.5, with a long as one value" passed after 0.608 seconds.
+✔ Test "A long is never split" passed after 0.608 seconds.
+✔ Test "long and double occupy two slots" passed after 0.608 seconds.
+✔ Test "Exception handler enters with the catch type on the stack" passed after 0.607 seconds.
+✔ Test "Control must not pass the last instruction" passed after 0.609 seconds.
+✔ Test "Handler merges are lenient where normal joins are strict" passed after 0.607 seconds.
+✔ Test "Only application text names classes outside Class.forName" passed after 0.610 seconds.
+✔ Test "Unknown classes resolve external" passed after 0.607 seconds.
+✔ Test "Only classes nothing provides are missing" passed after 0.607 seconds.
+✔ Test "jsr/ret are reported with offset" passed after 0.607 seconds.
+✔ Test "Virtual dispatch finds the override" passed after 0.607 seconds.
+✔ Test "Descriptors resolve parameters first, then the return type" passed after 0.607 seconds.
+✔ Test "A class fails with the first supertype that cannot load" passed after 0.607 seconds.
+✔ Test "Join of unknown types is order-independent" passed after 0.607 seconds.
+✔ Test "Builds that do not ask for it have no missing classes" passed after 0.607 seconds.
+✔ Test "A class whose superclass is not loaded can extend anything" passed after 0.607 seconds.
+✔ Test "Basic blocks split at branches with right successors" passed after 0.607 seconds.
+✔ Test "Conflicting locals degrade to top instead of failing" passed after 0.607 seconds.
+✔ Test "Inconsistent stack depth at a join fails with offset" passed after 0.607 seconds.
+✔ Test "invokespecial on an interface finds the superinterface default" passed after 0.607 seconds.
+✔ Test "Join prefers the loaded side when exactly one side is unknown" passed after 0.607 seconds.
+✔ Test "Inherited methods resolve through the superclass" passed after 0.607 seconds.
+✔ Test "Unknown hierarchy assumes assignability; loaded stays strict" passed after 0.607 seconds.
+✔ Test "Join of two int paths verifies" passed after 0.607 seconds.
+✔ Test "Subtyping through loaded and external links" passed after 0.607 seconds.
+✔ Test "Join of incompatible primitive arrays falls back to Object" passed after 0.607 seconds.
+✔ Test "aaload on a multi-dimensional array drops one dimension" passed after 0.607 seconds.
+✔ Test "Least upper bound of siblings is their common superclass" passed after 0.607 seconds.
+✔ Test "Incompatible stack merge (int vs reference) fails" passed after 0.607 seconds.
+✔ Test "Handler block indexing preserves order and partial coverage" passed after 0.606 seconds.
+✔ Test "The number of a thread needs no random numbers" passed after 0.606 seconds.
+✔ Test "The object is the first argument" passed after 0.606 seconds.
+✔ Test "Only the formats of numbers and calendars go without an adapter" passed after 0.606 seconds.
+✔ Test "A method of the JDK's own class can be replaced" passed after 0.606 seconds.
+✔ Test "Other classes, constructors and the class itself have none" passed after 0.606 seconds.
+✔ Test "Two unrelated defaults leave the slot empty" passed after 0.606 seconds.
+✔ Test "Rejects unknown opcodes with offset" passed after 0.604 seconds.
+✔ Test "The more specific interface default wins" passed after 0.604 seconds.
+✔ Test "Bytecode in this compilation provides the slot" passed after 0.604 seconds.
+✔ Test "An abstract class method overrides an interface default" passed after 0.604 seconds.
+✔ Test "A unique interface default provides the slot" passed after 0.604 seconds.
+✔ Test "A concrete library class does not provide an inherited abstract method" passed after 0.604 seconds.
+✔ Test "SharedSecrets stream and writer accessors are null hooks" passed after 0.604 seconds.
+✔ Test "A hook declares its function unless every module does" passed after 0.604 seconds.
+✔ Test "Reflection and atomic hooks do not claim program classes" passed after 0.604 seconds.
+✔ Test "Both ways to format a string are hooked, for String only" passed after 0.604 seconds.
+✔ Test "The formatter prints dates and numbers, and only its symbols of a locale are left out" passed after 0.604 seconds.
+✔ Test "Soft references are strong" passed after 0.604 seconds.
+✔ Test "Subclasses keep the offsets of Reference, not of their own fields" passed after 0.604 seconds.
+✔ Test "Arrays report their own name when the element is missing" passed after 0.607 seconds.
+✔ Test "Large branch-heavy methods visit their contiguous instructions" passed after 0.609 seconds.
+✔ Test "JDK 21+ List subtyping through SequencedCollection and immutable lists" passed after 0.607 seconds.
+✔ Test "Resource inventory omits only the bytes of intentionally excluded classes" passed after 0.612 seconds.
+✔ Test "Parses major versions" passed after 0.604 seconds.
+✔ Test "Parses every class in test.jar, including nested jars" passed after 0.604 seconds.
+✔ Test "Parses every top-level class in test.jar" passed after 0.604 seconds.
+✔ Test "A field that hides an inherited one adds a slot" passed after 0.604 seconds.
+✔ Test "Only instance reference fields are listed" passed after 0.604 seconds.
+✔ Test "An unknown superclass means the whole object is scanned" passed after 0.604 seconds.
+✔ Test "Inherited references and arrays are listed" passed after 0.604 seconds.
+✔ Test "Missing and malformed release files are clear errors" passed after 0.604 seconds.
+✔ Test "Accepts JDK 21 and rejects JDK 27 with path and suggestion" passed after 0.604 seconds.
+✔ Test "Cached nested JARs preserve class and service resource lookup" passed after 0.612 seconds.
+✔ Test "Object-rooted sites reach overrides under unloaded supers" passed after 0.604 seconds.
+✔ Test "SPACEBOUND_CACHE_DIR wins over the user's cache directory" passed after 0.604 seconds.
+✔ Test "A format parameter with no constant caller is not specialized" passed after 0.604 seconds.
+✔ Test "A stack trace names the class that has the method in the JDK" passed after 0.607 seconds.
+✔ Test "A constant counts where it can reach an override, and says nothing about an entry" passed after 0.604 seconds.
+✔ Test "Integrated: parse hand-built class and check every instruction" passed after 0.604 seconds.
+✔ Test "Cleaning leaves files that are not from a build" passed after 0.604 seconds.
+✔ Test "A dead invoke is not enqueued and does not mark the owner external" passed after 0.604 seconds.
+✔ Test "Preconditions format strings are string conversions" passed after 0.604 seconds.
+✔ Test "A parameter passed through String.format stays the caller's constant" passed after 0.604 seconds.
+✔ Test "Unknown conversion syntax disables suppression" passed after 0.604 seconds.
+✔ Test "%t keeps printDateTime and drops printString" passed after 0.604 seconds.
+✔ Test "Empty input maps to empty output" passed after 0.604 seconds.
+✔ Test "Throws the first failure by index" passed after 0.604 seconds.
+✔ Test "Maps in order at any width" passed after 0.604 seconds.
+✔ Test "A slow item does not hold up the others" passed after 0.604 seconds.
+✔ Test "Without reservation the table is fully sorted" passed after 0.604 seconds.
+✔ Test "Reserved slots come first, new methods append sorted" passed after 0.604 seconds.
+✔ Test "Duplicate reservations collapse to first occurrence" passed after 0.604 seconds.
+✔ Test "Groups blockers that one fix unlocks" passed after 0.604 seconds.
+✔ Test "Tells how a default build gets a class" passed after 0.604 seconds.
+✔ Test "The fingerprint covers inputs, options and the runtime" passed after 0.604 seconds.
+✔ Test "Nested factory class names use the binary name from the index" passed after 0.604 seconds.
+✔ Test "Reads factories, imports and auto-configuration conditions" passed after 0.604 seconds.
+✔ Test "Unrooted lib over a directory still allowed" passed after 0.604 seconds.
+✔ Test "An empty object is a miss" passed after 0.604 seconds.
+✔ Test "Store, lookup, and fetch round-trip" passed after 0.604 seconds.
+✔ Test "Storing a key again replaces the object and leaves no other files" passed after 0.604 seconds.
+✔ Test "The boot module layer is not initialized" passed after 0.604 seconds.
+✔ Test "Unrooted lib over a jar is rejected" passed after 0.604 seconds.
+✔ Test "Rejects bad magic" passed after 0.604 seconds.
+✔ Test "A class keeps a method it declares or inherits from the program" passed after 0.603 seconds.
+✔ Test "Inherited methods run in the runtime" passed after 0.603 seconds.
+✔ Test "Only exceptions get Throwable's vtable entries" passed after 0.603 seconds.
+✔ Test "Hooks do not claim methods that only share a name" passed after 0.603 seconds.
+✔ Test "Rejects truncated code with offset" passed after 0.602 seconds.
+✔ Test "outOfBoundsMessage constants survive the real bytecode" passed after 0.604 seconds.
+✔ Test "Mnemonics match javap" passed after 0.602 seconds.
+✔ Test "Every byte 0x00...0xC9 decodes; 0xCA...0xFF does not" passed after 0.596 seconds.
+✔ Test "Honors an explicit path" passed after 0.596 seconds.
+✔ Test "Resolves clang from PATH by default" passed after 0.596 seconds.
+✔ Test "Requests default to -O0" passed after 0.596 seconds.
+✔ Test "Pruning removes what was unused for longest, but nothing recent" passed after 0.604 seconds.
+✔ Test "Shell expansion skips supers outside java.base" passed after 0.605 seconds.
+✔ Test "Rejects a missing explicit path" passed after 0.593 seconds.
+✔ Test classes() passed after 0.593 seconds.
+✔ Test "Levels never share a cache key" passed after 0.593 seconds.
+✔ Test "Passes thousands of arguments, also ones with spaces, quotes and backslashes" passed after 0.594 seconds.
+✔ Test "Changing the level invalidates the link stamp" passed after 0.593 seconds.
+✔ Test "-O2 keeps the C runtime's aliasing, overflow, and rounding rules" passed after 0.593 seconds.
+✔ Test "A jar with classes for later releases gives those for Java 21" passed after 0.612 seconds.
+✔ Test "The linker leaves out what nothing refers to" passed after 0.593 seconds.
+✔ Test "What the runtime looks up on any object has a number of its own" passed after 0.589 seconds.
+✔ Test "Unrelated classes use the same numbers" passed after 0.588 seconds.
+✔ Test "Incremental digest matches one-shot hex" passed after 0.586 seconds.
+✔ Test "Padding is right for every length around a block" passed after 0.586 seconds.
+✔ Test "Keys separate ambiguous part boundaries" passed after 0.586 seconds.
+✔ Test "NIST vectors" passed after 0.586 seconds.
+✔ Test "%s keeps printString and drops printDateTime" passed after 0.605 seconds.
+✔ Test "Methods of one object differ, wherever they are declared" passed after 0.582 seconds.
+✔ Suite JarManifestTests passed after 0.621 seconds.
+✔ Suite "Runtime annotations" passed after 0.621 seconds.
+✔ Suite "Reachability" passed after 0.621 seconds.
+✔ Test "Slashes and dollars survive readably" passed after 0.013 seconds.
+✔ Test "Main entry mangles as documented" passed after 0.012 seconds.
+✔ Test "Field, guard, and done-flag names" passed after 0.012 seconds.
+✔ Test "Escape keeps distinct names distinct" passed after 0.012 seconds.
+✔ Suite ExpressionNamesTests passed after 0.621 seconds.
+✔ Suite "Dead branches" passed after 0.621 seconds.
+✔ Suite "Copies of stack values" passed after 0.621 seconds.
+✔ Suite "Type dataflow" passed after 0.621 seconds.
+✔ Suite "Hierarchy and resolution" passed after 0.621 seconds.
+✔ Suite "Missing classes" passed after 0.621 seconds.
+✔ Suite "Added methods of runtime classes" passed after 0.621 seconds.
+✔ Suite "Concrete vtable slots" passed after 0.621 seconds.
+✔ Suite "Disassembler edge cases" passed after 0.621 seconds.
+✔ Suite "JDK methods that are one runtime call" passed after 0.621 seconds.
+✔ Suite "Weak references in the reference map" passed after 0.621 seconds.
+✔ Suite "Default build JDK version" passed after 0.621 seconds.
+✔ Suite "Class-file parsing" passed after 0.621 seconds.
+✔ Suite "Reference maps" passed after 0.621 seconds.
+✔ Suite "Default cache" passed after 0.621 seconds.
+✔ Suite "Format closure" passed after 0.621 seconds.
+✔ Suite "Parallel map" passed after 0.621 seconds.
+✔ Suite "Vtable slot numbering" passed after 0.621 seconds.
+✔ Suite "JDK inventory" passed after 0.621 seconds.
+✔ Suite "Spring resources" passed after 0.621 seconds.
+✔ Suite "Lib jar policy" passed after 0.621 seconds.
+✔ Suite "Object cache" passed after 0.621 seconds.
+✔ Suite "Methods inherited from Throwable and Enum" passed after 0.621 seconds.
+✔ Suite "Opcode table" passed after 0.622 seconds.
+✔ Suite "Class index" passed after 0.622 seconds.
+✔ Suite "Shared vtable numbers" passed after 0.621 seconds.
+✔ Suite "SHA-256" passed after 0.621 seconds.
+✔ Suite "Mangling" passed after 0.621 seconds.
+✔ Test "A cached -O0 object is not reused at -O2" passed after 0.597 seconds.
+✔ Test "A damaged index is a miss" passed after 0.597 seconds.
+✔ Suite "Index of the objects of earlier builds" passed after 0.624 seconds.
+✔ Test "Probes version and target triple" passed after 0.738 seconds.
+✔ Suite "Clang discovery" passed after 0.765 seconds.
+Error: InvSunA.touchA()V @0: class literals need reflection (unsupported): sun.util.spi.CalendarProvider
+InvSunB.touch()V @0: class literals need reflection (unsupported): sun.util.calendar.BaseCalendar
+Error: InvSunA.touchA()V @0: class literals need reflection (unsupported): sun.util.spi.CalendarProvider
+✔ Test "fail-fast stops codegen before full inventory" passed after 4.184 seconds.
+✔ Suite "Build inventory mode" passed after 4.199 seconds.
+✔ Test "-O2 rebuilds and relinks, and divides MIN_VALUE by -1 like the JVM" passed after 22.557 seconds.
+✔ Suite "Optimization level" passed after 22.575 seconds.
+✔ Test "Lazy jar ingest sees the same JDK supers as eager dirs" passed after 23.505 seconds.
+✔ Suite "Lazy jar hierarchy shells" passed after 23.520 seconds.
+✔ Test run with 162 tests passed after 23.521 seconds.
+status=0

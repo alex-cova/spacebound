@@ -5,6 +5,7 @@ import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.RecordComponent;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Hashtable;
@@ -59,6 +60,8 @@ public class ObjectInputStream extends InputStream implements ObjectInput {
     private static final int RECORD = 26;
     private static final int CLASS = 27;
     private static final int THROWABLE = 28;
+    private static final int SORTED_SET = 29;
+    private static final int SORTED_MAP = 30;
 
     private final PushbackInputStream pushback;
     private final DataInputStream data;
@@ -575,20 +578,22 @@ public class ObjectInputStream extends InputStream implements ObjectInput {
             }
             return list;
         }
-        if (tag == SET) {
+        if (tag == SET || tag == SORTED_SET) {
             String className = readStringValue();
+            Comparator<?> comparator = tag == SORTED_SET ? (Comparator<?>) readAny() : null;
             int length = readLength();
-            Set<Object> set = newSet(className);
+            Set<Object> set = newSet(className, comparator);
             handles.add(set);
             for (int i = 0; i < length; i++) {
                 set.add(readAny());
             }
             return set;
         }
-        if (tag == MAP) {
+        if (tag == MAP || tag == SORTED_MAP) {
             String className = readStringValue();
+            Comparator<?> comparator = tag == SORTED_MAP ? (Comparator<?>) readAny() : null;
             int length = readLength();
-            Map<Object, Object> map = newMap(className);
+            Map<Object, Object> map = newMap(className, comparator);
             handles.add(map);
             for (int i = 0; i < length; i++) {
                 Object key = readAny();
@@ -790,7 +795,14 @@ public class ObjectInputStream extends InputStream implements ObjectInput {
         return null;
     }
 
-    private static Set<Object> newSet(String className) throws IOException {
+    @SuppressWarnings("unchecked")
+    private static Set<Object> newSet(String className, Comparator<?> comparator) throws IOException {
+        if (comparator != null) {
+            if (className.equals("java.util.TreeSet")) {
+                return new TreeSet<>((Comparator<Object>) comparator);
+            }
+            throw new InvalidClassException(className, "sorted collection has a comparator");
+        }
         if (className.equals("java.util.HashSet")) return new HashSet<>();
         if (className.equals("java.util.LinkedHashSet")) return new LinkedHashSet<>();
         if (className.equals("java.util.TreeSet")) return new TreeSet<>();
@@ -799,7 +811,14 @@ public class ObjectInputStream extends InputStream implements ObjectInput {
         return null;
     }
 
-    private static Map<Object, Object> newMap(String className) throws IOException {
+    @SuppressWarnings("unchecked")
+    private static Map<Object, Object> newMap(String className, Comparator<?> comparator) throws IOException {
+        if (comparator != null) {
+            if (className.equals("java.util.TreeMap")) {
+                return new TreeMap<>((Comparator<Object>) comparator);
+            }
+            throw new InvalidClassException(className, "sorted collection has a comparator");
+        }
         if (className.equals("java.util.HashMap")) return new HashMap<>();
         if (className.equals("java.util.LinkedHashMap")) return new LinkedHashMap<>();
         if (className.equals("java.util.TreeMap")) return new TreeMap<>();

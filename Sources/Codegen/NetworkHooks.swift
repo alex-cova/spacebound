@@ -91,7 +91,8 @@ func networkFunction(owner: String, name: String) -> String? {
     case inetAddress:
         return [
             "isIPv4Available": "spacebound_net_ipv4", "isIPv6Supported": "spacebound_net_ipv6",
-            // The built-in one. No providers are asked for.
+            // The built-in resolver, unless `CodegenContext.hasHostResolverProvider`
+            // makes the call go to the JDK's ServiceLoader path.
             "resolver": "spacebound_net_resolver",
         ][name]
     // Adds the address to the message, if a security property says to.
@@ -299,7 +300,8 @@ func networkConstant(owner: String, name: String) -> String? {
 
 /// Permissions that classes of the JDK make in their initializers.
 func isIgnoredPermission(caller: String, name: String) -> Bool {
-    caller == inetAddress && name == "java/lang/RuntimePermission"
+    (name == "java/lang/RuntimePermission"
+        && (caller == inetAddress || caller.hasPrefix("java/net/spi/")))
         || caller == "sun/security/util/SecurityConstants"
 }
 

@@ -1,0 +1,26 @@
+# macOS x86_64 cross-build (host: macOS 27.3 arm64, Swift 6.4.4, Apple Clang 21)
+
+$ swift build --triple x86_64-apple-macosx14.0 -c release --scratch-path /tmp/sb-x86-current
+...
+Build complete! (115.43 s)
+
+$ file /tmp/sb-x86-current/release/spacebound
+/tmp/sb-x86-current/release/spacebound: Mach-O 64-bit executable x86_64
+
+$ arch -x86_64 /tmp/sb-x86-current/release/spacebound version
+spacebound 0.1.0
+runtime ABI version: 15
+swift: swift-driver version: 1.168.6 Apple Swift version 6.4.4 ...
+clang: /usr/bin/clang
+clang version: Apple clang version 21.0.0 ...
+target: arm64-apple-darwin27.3.0
+
+# Generated an x86_64 Java program using an x86_64-targeting clang wrapper
+# (-dumpmachine -> x86_64-apple-macosx14.0, compile/link -target x86_64...)
+$ /tmp/sb-x86-current/release/spacebound build --clang /tmp/x86-clang.py \
+    --main-class Hello --jdk .../21.0.11-amzn -o /tmp/x86run/out/hello-x86 /tmp/x86run/classes
+$ file /tmp/x86run/out/hello-x86
+/tmp/x86run/out/hello-x86: Mach-O 64-bit executable x86_64
+$ arch -x86_64 /tmp/x86run/out/hello-x86
+hi
+exit 0

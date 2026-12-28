@@ -405,7 +405,7 @@ final class FrameworkRules {
             keptNamedMethods.insert(className + "\0" + methodName).inserted
         else { return }
         insertNamedClass(className)
-        let chain = [className] + superclassChain(className).dropFirst()
+        let chain = [className] + Array(superclassChain(className).dropFirst())
             + orderedInterfaces(className)
         for owner in chain {
             guard let file = classNamed(owner) else { continue }

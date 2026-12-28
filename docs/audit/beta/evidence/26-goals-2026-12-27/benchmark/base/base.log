@@ -1,0 +1,67 @@
+1/5 cold: 0, 15.420s
+1/5 unchanged: 0, 0.246s
+1/5 alternate-output: 0, 5.662s
+1/5 edited-input: 0, 6.632s
+1/5 no-cache: 0, 14.816s
+2/5 cold: 0, 16.034s
+2/5 unchanged: 0, 0.203s
+2/5 alternate-output: 0, 5.634s
+2/5 edited-input: 0, 6.605s
+2/5 no-cache: 0, 14.673s
+3/5 cold: 0, 15.187s
+3/5 unchanged: 0, 0.203s
+3/5 alternate-output: 0, 5.552s
+3/5 edited-input: 0, 6.683s
+3/5 no-cache: 0, 14.660s
+4/5 cold: 0, 15.281s
+4/5 unchanged: 0, 0.203s
+4/5 alternate-output: 0, 5.612s
+4/5 edited-input: 0, 6.576s
+4/5 no-cache: 0, 14.724s
+5/5 cold: 0, 15.230s
+5/5 unchanged: 0, 0.211s
+5/5 alternate-output: 0, 5.597s
+5/5 edited-input: 0, 6.545s
+5/5 no-cache: 0, 14.592s
+{
+  "cold": {
+    "samples": 5,
+    "successful": 5,
+    "failed": 0,
+    "median_seconds": 15.281291457999032,
+    "p95_seconds": 16.033990458003245,
+    "peak_rss_bytes": 503054336
+  },
+  "unchanged": {
+    "samples": 5,
+    "successful": 5,
+    "failed": 0,
+    "median_seconds": 0.20345733300200664,
+    "p95_seconds": 0.24589808299788274,
+    "peak_rss_bytes": 16990208
+  },
+  "alternate-output": {
+    "samples": 5,
+    "successful": 5,
+    "failed": 0,
+    "median_seconds": 5.611929416976636,
+    "p95_seconds": 5.661846749979304,
+    "peak_rss_bytes": 501628928
+  },
+  "edited-input": {
+    "samples": 5,
+    "successful": 5,
+    "failed": 0,
+    "median_seconds": 6.604526458017062,
+    "p95_seconds": 6.682920167018892,
+    "peak_rss_bytes": 502169600
+  },
+  "no-cache": {
+    "samples": 5,
+    "successful": 5,
+    "failed": 0,
+    "median_seconds": 14.673419875005493,
+    "p95_seconds": 14.815634875005344,
+    "peak_rss_bytes": 501563392
+  }
+}

@@ -187,9 +187,8 @@ func prepareUniverse(
         indexedClassCount = locations.count
         lazyCatalog = LazyClassCatalog(index: ClassIndex(locations: locations), preloaded: app)
         if verbose, let indexedClassCount {
-            fputs(
-                "spacebound: indexed \(indexedClassCount) classes (lazy jar ingest)\n",
-                stderr)
+            writeStandardError(
+                "spacebound: indexed \(indexedClassCount) classes (lazy jar ingest)\n")
         }
     } else {
         for input in inputs {

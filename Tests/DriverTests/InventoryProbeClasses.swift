@@ -56,8 +56,13 @@ enum InventoryProbeClasses {
         func u16(_ v: Int) -> [UInt8] { [UInt8(v >> 8), UInt8(v & 0xFF)] }
         let initCode: [UInt8] = [0x2A, 0xB7] + u16(superInit) + [0xB1]
         let takeCode: [UInt8] = [0xB1]
-        let mainCode: [UInt8] = [0xBB] + u16(subClass) + [0x59, 0xB7] + u16(ownInit)
-            + [0xB8] + u16(take) + [0xB1]
+        var mainCode: [UInt8] = [0xBB]
+        mainCode += u16(subClass)
+        mainCode += [0x59, 0xB7]
+        mainCode += u16(ownInit)
+        mainCode += [0xB8]
+        mainCode += u16(take)
+        mainCode += [0xB1]
         let sub = asm.buildData(
             thisClass: "Sub", superClass: "java/util/Properties",
             methods: [

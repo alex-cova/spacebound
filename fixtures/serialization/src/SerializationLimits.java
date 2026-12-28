@@ -15,11 +15,17 @@ public class SerializationLimits {
         }
     }
 
+    static class NoCompare implements Comparator<Integer> {
+        public int compare(Integer a, Integer b) {
+            return a.compareTo(b);
+        }
+    }
+
     public static void main(String[] args) {
-        TreeMap<Integer, String> comparedMap = new TreeMap<>(Comparator.reverseOrder());
+        TreeMap<Integer, String> comparedMap = new TreeMap<>(new NoCompare());
         comparedMap.put(1, "one");
         check("treemap-comparator", comparedMap);
-        TreeSet<Integer> comparedSet = new TreeSet<>(Comparator.reverseOrder());
+        TreeSet<Integer> comparedSet = new TreeSet<>(new NoCompare());
         comparedSet.add(1);
         check("treeset-comparator", comparedSet);
     }

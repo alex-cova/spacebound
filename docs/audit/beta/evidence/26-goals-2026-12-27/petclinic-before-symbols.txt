@@ -1,0 +1,10 @@
+external defined symbols: 916431
+266419	other
+188372	proxy call wrappers
+115637	reflection annotation member arrays
+95604	reflection tables
+86980	fields
+43761	reflection helpers
+42581	class metadata
+42459	vtables
+34618	register functions

@@ -301,6 +301,10 @@ public struct CodegenContext: Sendable {
     public let jdkData: [String: [UInt8]]
     /// Whether the program records which methods ran; see `emitCoverage`.
     public let recordsCoverage: Bool
+    /// Whether the inputs supply a `java.net.spi.InetAddressResolverProvider`.
+    /// Then `InetAddress.resolver()` runs the JDK's ServiceLoader path instead
+    /// of the built-in resolver hook.
+    public let hasHostResolverProvider: Bool
 
     public init(
         hierarchy: ClassHierarchy, clinits: Set<String>, targetTriple: String,
@@ -319,9 +323,11 @@ public struct CodegenContext: Sendable {
         makesProxies: Bool = false,
         missingClasses: MissingClasses = .none,
         jdkData: [String: [UInt8]] = [:],
-        recordsCoverage: Bool = false
+        recordsCoverage: Bool = false,
+        hasHostResolverProvider: Bool = false
     ) {
         self.recordsCoverage = recordsCoverage
+        self.hasHostResolverProvider = hasHostResolverProvider
         self.jdkData = jdkData
         self.missingClasses = missingClasses
         self.hierarchy = hierarchy

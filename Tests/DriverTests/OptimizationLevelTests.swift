@@ -34,8 +34,10 @@ struct OptimizationLevelTests {
 
     @Test("The linker leaves out what nothing refers to")
     func unusedCode() {
-        #expect(unusedCodeFlags(targetTriple: "x86_64-unknown-linux-gnu") == ["-Wl,--gc-sections"])
-        #expect(unusedCodeFlags(targetTriple: "arm64-apple-macosx15.0.0") == ["-Wl,-dead_strip"])
+        #expect(unusedCodeFlags(targetTriple: "x86_64-unknown-linux-gnu") == ["-Wl,--gc-sections", "-Wl,-s", "-lm"])
+        #expect(
+            unusedCodeFlags(targetTriple: "arm64-apple-macosx15.0.0")
+                == ["-Wl,-dead_strip", "-Wl,-no_exported_symbols", "-Wl,-x"])
     }
 
     @Test("Levels never share a cache key")
@@ -87,7 +89,7 @@ struct OptimizationLevelTests {
         func stamp(_ level: OptimizationLevel) -> String {
             renderLinkStamp(
                 target: "t", abi: 1, version: "v", clang: "clang", optimization: level, output: "o",
-                modules: ["m"], runtime: "r", launcher: "l", archives: [])
+                linkerFlags: ["-Wl,-dead_strip"], modules: ["m"], runtime: "r", launcher: "l", archives: [])
         }
         #expect(stamp(.none) != stamp(.speed))
         #expect(stamp(.speed) == stamp(.speed))

@@ -48,6 +48,8 @@ public class ObjectOutputStream extends OutputStream implements ObjectOutput {
     private static final int RECORD = 26;
     private static final int CLASS = 27;
     private static final int THROWABLE = 28;
+    private static final int SORTED_SET = 29;
+    private static final int SORTED_MAP = 30;
 
     private final DataOutputStream data;
     private final ArrayList<Object> handles = new ArrayList<>();
@@ -181,19 +183,7 @@ public class ObjectOutputStream extends OutputStream implements ObjectOutput {
         return null;
     }
 
-    private static void checkSupported(Object value, Class<?> clazz) throws IOException {
-        String name = clazz.getName();
-        if (value instanceof SortedMap
-                && ((SortedMap<?, ?>) value).comparator() != null) {
-            throw new NotSerializableException(
-                    name + ": sorted collections with a comparator are not supported");
-        }
-        if (value instanceof SortedSet
-                && ((SortedSet<?>) value).comparator() != null) {
-            throw new NotSerializableException(
-                    name + ": sorted collections with a comparator are not supported");
-        }
-    }
+
 
     public void write(int b) throws IOException {
         ensureOpen();
@@ -520,7 +510,6 @@ public class ObjectOutputStream extends OutputStream implements ObjectOutput {
 
         Class<?> clazz = value.getClass();
         String name = clazz.getName();
-        checkSupported(value, clazz);
         if (value instanceof List && isBuiltInCollection(name)) {
             List<?> list = (List<?>) value;
             data.writeByte(LIST);
@@ -533,8 +522,13 @@ public class ObjectOutputStream extends OutputStream implements ObjectOutput {
         }
         if (value instanceof Set && isBuiltInCollection(name)) {
             Set<?> set = (Set<?>) value;
-            data.writeByte(SET);
+            Object comparator = value instanceof SortedSet
+                    ? ((SortedSet<?>) value).comparator() : null;
+            data.writeByte(comparator == null ? SET : SORTED_SET);
             writeStringValue(name);
+            if (comparator != null) {
+                writeAny(comparator, true);
+            }
             data.writeInt(set.size());
             for (Object each : set) {
                 writeAny(each, true);
@@ -543,8 +537,13 @@ public class ObjectOutputStream extends OutputStream implements ObjectOutput {
         }
         if (value instanceof Map && isBuiltInCollection(name)) {
             Map<?, ?> map = (Map<?, ?>) value;
-            data.writeByte(MAP);
+            Object comparator = value instanceof SortedMap
+                    ? ((SortedMap<?, ?>) value).comparator() : null;
+            data.writeByte(comparator == null ? MAP : SORTED_MAP);
             writeStringValue(name);
+            if (comparator != null) {
+                writeAny(comparator, true);
+            }
             data.writeInt(map.size());
             for (Map.Entry<?, ?> entry : map.entrySet()) {
                 writeAny(entry.getKey(), true);

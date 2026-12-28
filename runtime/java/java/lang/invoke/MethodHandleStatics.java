@@ -2,6 +2,8 @@ package java.lang.invoke;
 
 /** The errors that the JDK's {@code MethodType} throws. The rest of the original belongs to the JVM. */
 class MethodHandleStatics {
+    static final jdk.internal.misc.Unsafe UNSAFE = jdk.internal.misc.Unsafe.getUnsafe();
+
     private MethodHandleStatics() {}
 
     static InternalError newInternalError(String message) {

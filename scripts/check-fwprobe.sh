@@ -63,35 +63,7 @@ check canonical FwClassQueryCanonical
 check annoenum FwAnnoEnum
 check builtiniface FwClassQueryBuiltinIface
 check domain FwClassQueryDomain
-
-# Queries outside the closed-image metadata abort loudly at run time
-# instead of miscompiling (no JVM diff by design).
-for loud in "proxyclass:FwProxyClass:java/lang/reflect/Proxy.getProxyClass"; do
-  name=${loud%%:*}
-  rest=${loud#*:}
-  main=${rest%%:*}
-  want=${rest#*:}
-  isolate "$name" "$main"
-  set +e
-  "$SPACEBOUND" build -o "$NATIVE_OUT/$name" --main-class "$main" --reflection=full \
-    --jdk "$JAVA_HOME" "$NATIVE_OUT/iso-$name" >"$NATIVE_OUT/$name.build.log" 2>&1
-  code=$?
-  set -e
-  if [ "$code" != 0 ]; then
-    echo "FAIL $name: spacebound build failed"; tail -5 "$NATIVE_OUT/$name.build.log"; fail=1; continue
-  fi
-  set +e
-  "$NATIVE_OUT/$name" >"$NATIVE_OUT/$name.sb.out" 2>&1
-  code=$?
-  set -e
-  if [ "$code" = 0 ]; then
-    echo "FAIL $name: expected a loud abort, exited 0"; fail=1; continue
-  fi
-  grep -q "$want" "$NATIVE_OUT/$name.sb.out" || {
-    echo "FAIL $name: loud trap missing"; cat "$NATIVE_OUT/$name.sb.out"; fail=1; continue
-  }
-  if [ "$fail" = 0 ]; then echo "ok $name (loud trap)"; fi
-done
+check proxyclass FwProxyClass
 
 # A `Class` member naming a type outside the image throws
 # TypeNotPresentException when it is read.
