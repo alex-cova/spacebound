@@ -32,6 +32,13 @@ enum LineTable {
     /// What any other function needs that calls something: the way through it.
     static let caller = "nounwind \"frame-pointer\"=\"all\""
 
+    /// The body of a function without lines that Clang can put in place of a
+    /// call. Two such calls have the lines of the places that they came from,
+    /// so they must not become one, as with `TraceNodes.attachment`.
+    static func inlinable(_ body: [String]) -> [String] {
+        body.map { $0.contains(" call ") ? $0 + " nomerge" : $0 }
+    }
+
     static func location(line: Int?, scope: Int) -> String {
         "!DILocation(line: \(line.map { $0 + lineBias } ?? 1), scope: !\(scope))"
     }
