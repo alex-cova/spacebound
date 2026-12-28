@@ -15,7 +15,10 @@ jobs:
           distribution: corretto
           java-version: 21
       - run: swift build -c release
-      - run: SPACEBOUND=.build/release/spacebound scripts/check-swift.sh
+      - run: |
+          swift test --filter SwiftLibraryTests
+          scripts/check-opt-levels.sh swift
+          tail -30 /tmp/spacebound-opt-levels/O*/swift/log
       - if: always()
         run: |
           cd /tmp/spacebound-swift
