@@ -1795,6 +1795,7 @@ static int was_printed(printed_t *printed, void *obj) {
             exit(1);
         }
     }
+    sb_gc_stay(obj); // the list compares addresses
     printed->objects[printed->count++] = obj;
     return 0;
 }
@@ -2240,6 +2241,7 @@ int spacebound_object_hash(void *obj) {
             return spacebound_proxy_hash(obj);
         }
     }
+    sb_gc_stay(obj);
     return (int)((uintptr_t)obj & 0x7fffffffu);
 }
 
@@ -2247,6 +2249,7 @@ int spacebound_identity_hash_code(void *obj) {
     if (!obj) {
         return 0;
     }
+    sb_gc_stay(obj);
     return (int)((uintptr_t)obj & 0x7fffffffu);
 }
 
@@ -32287,6 +32290,16 @@ static void **weak_field(void *obj, int which) {
 #define WEAK_REFERENT 0
 #define WEAK_QUEUE 1
 
+// Words of a reference array or of a struct of the runtime. Only those of an
+// array are references for sure. Unused cell space is zero.
+static void sb_gc_scan_words(const spacebound_class_t *cls, const char *from, const char *to) {
+    if (cls && cls->name && cls->name[0] == '[') {
+        sb_gc_visit_range(from, to);
+    } else {
+        sb_gc_mark_range(from, to);
+    }
+}
+
 static void sb_gc_scan_object(void *obj, size_t cell) {
     spacebound_class_t *cls = *(spacebound_class_t **)obj;
     const char *end = (char *)obj + cell;
@@ -32296,18 +32309,21 @@ static void sb_gc_scan_object(void *obj, size_t cell) {
         int32_t count = refs[0];
         if (count < 0) {
             count = -count;
-            reference_list_push(&met_references, obj);
+            if (sb_gc_updating) {
+                count += 2; // the referent, too, can have moved
+            } else {
+                reference_list_push(&met_references, obj);
+            }
         }
         for (int32_t i = 1; i <= count; i++) {
-            const char *slot = (char *)obj + refs[i];
+            char *slot = (char *)obj + refs[i];
             if (slot + sizeof(void *) <= end) {
-                sb_gc_mark(*(const uintptr_t *)slot);
+                sb_gc_visit(slot);
             }
         }
         return;
     }
-    // Reference arrays and runtime structs. Unused cell space is zero.
-    sb_gc_mark_range((char *)obj + sizeof(void *), end);
+    sb_gc_scan_words(cls, (char *)obj + sizeof(void *), end);
 }
 
 static void sb_gc_scan_part(void *obj, size_t cell, const char *from, const char *to) {
@@ -32319,7 +32335,7 @@ static void sb_gc_scan_part(void *obj, size_t cell, const char *from, const char
     // An array can be much larger than the part that changed.
     const char *first = (char *)obj + sizeof(void *);
     const char *end = (char *)obj + cell;
-    sb_gc_mark_range(from > first ? from : first, to < end ? to : end);
+    sb_gc_scan_words(cls, from > first ? from : first, to < end ? to : end);
 }
 
 static const char *sb_gc_name(void *obj) {
@@ -32334,7 +32350,7 @@ static const char *sb_gc_name(void *obj) {
 static void sb_gc_mark_roots(void) {
     for (static_roots_t *e = static_roots; e; e = e->next) {
         for (int i = 0; i < e->count; i++) {
-            sb_gc_mark((uintptr_t)*e->fields[i]);
+            sb_gc_visit(e->fields[i]);
         }
     }
     for (immortal_t *n = atomic_load(&immortals); n; n = n->next) {
@@ -32373,6 +32389,44 @@ static void sb_gc_mark_roots(void) {
     }
 }
 
+static void visit_exception_record(exception_record_t *n) {
+    sb_gc_visit(&n->message);
+    sb_gc_visit(&n->cause);
+    for (size_t i = 0; i < n->suppressed_count; i++) {
+        sb_gc_visit(&n->suppressed[i]);
+    }
+}
+
+// The tables of exceptions and monitors find an object by its address.
+static void sb_gc_pin_keys(void) {
+    for (size_t i = 0; i < exception_buckets; i++) {
+        for (exception_record_t *n = exception_records[i]; n; n = n->next) {
+            sb_gc_pin(n->obj);
+        }
+    }
+    for (size_t i = 0; i < monitor_buckets; i++) {
+        for (monitor_node_t *n = monitor_table[i]; n; n = n->next) {
+            sb_gc_pin(n->obj);
+        }
+    }
+}
+
+static void sb_gc_visit_weak(void) {
+    for (size_t i = 0; i < exception_buckets; i++) {
+        for (exception_record_t *n = exception_records[i]; n; n = n->next) {
+            visit_exception_record(n);
+        }
+    }
+    for (size_t i = 0; i < cleared_references.count; i++) {
+        sb_gc_visit(&cleared_references.items[i]);
+    }
+    for (size_t i = 0; i < interned.size; i++) {
+        for (intern_t *e = interned.buckets[i]; e; e = e->next) {
+            sb_gc_visit(&e->s);
+        }
+    }
+}
+
 static int sb_gc_mark_weak(void) {
     int any = 0;
     // A queue that is still in use will hand out its cleared references.
@@ -32390,11 +32444,7 @@ static int sb_gc_mark_weak(void) {
             }
             n->marked = 1;
             any = 1;
-            sb_gc_mark((uintptr_t)n->message);
-            sb_gc_mark((uintptr_t)n->cause);
-            for (size_t k = 0; k < n->suppressed_count; k++) {
-                sb_gc_mark((uintptr_t)n->suppressed[k]);
-            }
+            visit_exception_record(n);
         }
     }
     return any;
