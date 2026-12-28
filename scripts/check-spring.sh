@@ -101,6 +101,7 @@ javac --release 17 -d "$FIX/build/named-library/lib" "$FIX"/named-library/lib/st
 javac --release 17 -Xlint:-deprecation -d "$FIX/build/named-library/app" "$FIX"/named-library/app/*.java
 jar --create --file "$FIX/build/named-library/lib.jar" -C "$FIX/build/named-library/lib" . -C "$FIX/named-library/lib-files" .
 CHECKS+=("NamedLibrary NamedLibrary $FIX/build/named-library/app:$FIX/build/named-library/lib.jar --reflection=app")
+CHECKS+=("RandomValues RandomValues $FIX/build/java21")
 # Files next to the classes, in a directory and in a jar.
 mkdir -p "$FIX/build/nested/BOOT-INF/lib" "$FIX/build/members"
 cp "$OUT/NestedResources.class" "$FIX/build/nested/"
