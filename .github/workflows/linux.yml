@@ -50,3 +50,4 @@ jobs:
           scripts/check-phase8.sh
           scripts/check-serialization.sh
           scripts/check-fwprobe.sh
+          scripts/check-swift.sh
