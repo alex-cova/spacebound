@@ -651,6 +651,7 @@ private func buildExecutable(
     reflectedClasses.formUnion(reachability.namedClasses.union(reachability.setterClasses))
     reflectedClasses.formUnion(reachability.serviceProviders)
     reflectedClasses.formUnion(reachability.classesOfJDK)
+    reflectedClasses.formUnion(reachability.namedPlatformInterfaces)
     reflectedClasses.formUnion(reachability.proxiedPlatformInterfaces)
     reflectedClasses.formUnion(reachability.copiedThrowables)
     syncUniverseAfterReachability(universe: &universe, classes: workingClasses)
@@ -1003,7 +1004,8 @@ private func buildExecutable(
         jdkData: try (jdkCatalog?.dataFiles(for: universe.all) ?? [:]).merging(
             packageVersions(of: universe.all, catalog: resourceCatalog), uniquingKeysWith: { data, _ in data }),
         recordsCoverage: request.recordsCoverage,
-        hasHostResolverProvider: hasHostResolverProvider)
+        hasHostResolverProvider: hasHostResolverProvider,
+        reflectionTablesForReflectedOnly: request.reflection == .app)
     layoutSeconds = Date().timeIntervalSince(layoutStarted)
 
     let tempDir = FileManager.default.temporaryDirectory

@@ -123,6 +123,7 @@ struct ModuleObjectIndex: Sendable {
             "module-index-v2", programDigest.finalize(), codegen.targetTriple, String(describing: reflection),
             String(describing: missingMode), String(codegen.makesProxies), String(codegen.recordsCoverage),
             String(codegen.hasHostResolverProvider),
+            String(codegen.reflectionTablesForReflectedOnly),
         ]
         func append(_ name: String, _ values: [String]) {
             parts += [name, String(values.count)] + values

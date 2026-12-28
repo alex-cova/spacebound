@@ -1652,6 +1652,9 @@ public final class ReachabilitySession {
                             noteClass(provider)
                             noteCall(MethodRef(className: provider, name: "<init>", descriptor: "()V"))
                             noteInitialized(provider)
+                            // `FactoryFinder` makes it by reflection lookups,
+                            // not only by a direct constructor call.
+                            result.namedClasses.insert(provider)
                         }
                     }
                     if let name = classForName(text, at: position, in: code, of: classFile) {

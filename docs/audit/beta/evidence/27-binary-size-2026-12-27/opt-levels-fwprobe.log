@@ -1,0 +1,3 @@
+-O0 fwprobe: exit 0, 14 ok, 0 failed
+-O2 fwprobe: exit 0, 14 ok, 0 failed
+same fwprobe

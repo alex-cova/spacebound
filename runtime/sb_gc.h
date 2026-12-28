@@ -8,6 +8,12 @@
 // object layouts are untouched. A two-level page map answers "which object,
 // if any, does this word point into" for arbitrary words.
 //
+// Allocation. Each thread allocates from cells that it alone owns, so most
+// allocations take no lock and touch no shared memory: they advance a pointer
+// through a run of free, zeroed cells. A thread takes ranges of cells from
+// the shared chunks under a lock, 8 KiB at first and up to 64 KiB as it goes
+// on. A collection takes back all that threads have not used.
+//
 // Threads stop themselves. A thread is either running Java or runtime code,
 // or stopped: parked at a poll, or inside a safe region around a blocking
 // call. The collector runs once every registered thread but itself is
@@ -64,8 +70,8 @@ typedef struct sb_gc_chunk {
     size_t cell;
     size_t ncells;
     size_t mapped; // bytes to unmap; 0 for a small-object chunk
-    size_t cursor; // word of `used` where the next search starts
-    size_t fresh; // cells from here on have never been handed out
+    size_t cursor; // cells from here on belong to no thread
+    size_t fresh; // cells from here on have never belonged to one, and are zero
     int kind;
     int size_class; // -1 for a large object
     uint64_t used[SB_GC_WORDS];
@@ -73,6 +79,26 @@ typedef struct sb_gc_chunk {
 } sb_gc_chunk_t;
 
 _Static_assert(sizeof(sb_gc_chunk_t) <= SB_GC_HEADER_SIZE, "chunk header must fit");
+
+// A run of cells that a thread hands out next. They are zeroed, and their
+// `used` bits are set. Runs never cross a word of `used`.
+typedef struct {
+    char *next;
+    char *end;
+} sb_gc_run_t;
+
+// The cells of one chunk that a thread owns and has not made a run of yet.
+typedef struct {
+    sb_gc_chunk_t *chunk;
+    uint32_t cell; // the next one
+    uint32_t limit;
+    uint32_t fresh; // cells from here on are still zero
+    uint32_t quantum; // bytes that the last range covered
+} sb_gc_range_t;
+
+#define SB_GC_MIN_QUANTUM 8192
+#define SB_GC_MAX_QUANTUM 65536
+#define SB_GC_RUN_BYTES 8192 // zeroed at once, so that it stays in the cache
 
 #define SB_GC_REGISTERS 32
 #define SB_GC_THREAD_ROOTS 8
@@ -87,6 +113,7 @@ typedef struct sb_gc_thread {
     void **roots[SB_GC_THREAD_ROOTS]; // addresses of thread-local references
     int nroots;
     uintptr_t registers[SB_GC_REGISTERS];
+    struct sb_gc_cache *cache; // what it allocates from
     void *trace; // where the thread keeps the trace of its calls
     size_t *trace_length;
 } sb_gc_thread_t;
@@ -113,6 +140,20 @@ static const uint16_t sb_gc_sizes[] = {
 };
 #define SB_GC_NSIZES ((int)(sizeof(sb_gc_sizes) / sizeof(sb_gc_sizes[0])))
 
+// What a thread allocates from. A finished thread leaves it to the next one.
+typedef struct sb_gc_cache {
+    sb_gc_run_t runs[SB_GC_KINDS][SB_GC_NSIZES];
+    sb_gc_range_t ranges[SB_GC_KINDS][SB_GC_NSIZES];
+    struct sb_gc_cache *next; // all caches
+    struct sb_gc_cache *next_idle;
+} sb_gc_cache_t;
+
+// For code that runs on no registered thread. Guarded by sb_gc_heap_mu.
+static sb_gc_cache_t sb_gc_shared_cache;
+static sb_gc_cache_t *sb_gc_caches = &sb_gc_shared_cache; // guarded by sb_gc_world_mu
+static sb_gc_cache_t *sb_gc_idle_caches = NULL; // guarded by sb_gc_world_mu
+static _Thread_local sb_gc_cache_t *sb_gc_own_cache = NULL;
+
 static sb_gc_chunk_t *sb_gc_current[SB_GC_KINDS][SB_GC_NSIZES];
 // Chunks of each size and kind that the last sweep left with free cells.
 static sb_gc_chunk_t *sb_gc_partial[SB_GC_KINDS][SB_GC_NSIZES];
@@ -133,7 +174,8 @@ static long sb_gc_stress = 0; // collect every N allocations; poisons freed cell
 static long sb_gc_stress_count = 0;
 static size_t sb_gc_min_threshold = (size_t)32 << 20;
 static size_t sb_gc_threshold = (size_t)32 << 20;
-static _Atomic size_t sb_gc_since = 0; // bytes allocated since the last collection
+// Bytes given to threads since the last collection, used by them or not.
+static _Atomic size_t sb_gc_since = 0;
 static size_t sb_gc_live = 0; // bytes that survived the last collection
 static size_t sb_gc_cycles = 0;
 
@@ -239,54 +281,74 @@ static sb_gc_chunk_t *sb_gc_new_chunk(int kind, int size_class) {
     return c;
 }
 
-static int sb_gc_class_for(size_t size) {
-    static uint8_t table[SB_GC_SMALL_MAX / SB_GC_MIN_CELL + 1];
-    static _Atomic int ready = 0;
-    if (!ready) {
-        int k = 0;
-        for (size_t i = 0; i <= SB_GC_SMALL_MAX / SB_GC_MIN_CELL; i++) {
-            while (sb_gc_sizes[k] < i * SB_GC_MIN_CELL) {
-                k++;
-            }
-            table[i] = (uint8_t)k;
+static uint8_t sb_gc_classes[SB_GC_SMALL_MAX / SB_GC_MIN_CELL + 1];
+
+static void sb_gc_fill_classes(void) {
+    int k = 0;
+    for (size_t i = 0; i <= SB_GC_SMALL_MAX / SB_GC_MIN_CELL; i++) {
+        while (sb_gc_sizes[k] < i * SB_GC_MIN_CELL) {
+            k++;
         }
-        ready = 1;
+        sb_gc_classes[i] = (uint8_t)k;
     }
-    return table[(size + SB_GC_MIN_CELL - 1) / SB_GC_MIN_CELL];
 }
 
-static void *sb_gc_take(sb_gc_chunk_t *c) {
-    size_t words = (c->ncells + 63) / 64;
-    for (size_t w = c->cursor; w < words; w++) {
-        uint64_t open = ~c->used[w];
-        if (!open) {
-            continue;
-        }
-        size_t index = w * 64 + (size_t)__builtin_ctzll(open);
-        if (index >= c->ncells) {
-            break;
-        }
-        c->used[w] |= (uint64_t)1 << (index & 63);
-        c->cursor = w;
-        char *p = sb_gc_data(c) + index * c->cell;
-        if (index >= c->fresh) {
-            c->fresh = index + 1; // straight from mmap, already zero
-        } else {
-            memset(p, 0, c->cell);
-        }
-        return p;
-    }
-    c->cursor = words;
-    return NULL;
+static inline int sb_gc_class_for(size_t size) {
+    return sb_gc_classes[(size + SB_GC_MIN_CELL - 1) / SB_GC_MIN_CELL];
 }
 
-static void *sb_gc_alloc_small(size_t size, int kind) {
-    int k = sb_gc_class_for(size);
+// Free cells among [from, to) of a chunk.
+static size_t sb_gc_count_free(sb_gc_chunk_t *c, size_t from, size_t to) {
+    size_t used = 0;
+    for (size_t i = from; i < to;) {
+        size_t bit = i & 63;
+        size_t n = 64 - bit < to - i ? 64 - bit : to - i;
+        uint64_t mask = (n == 64 ? ~(uint64_t)0 : ((uint64_t)1 << n) - 1) << bit;
+        used += (size_t)__builtin_popcountll(__atomic_load_n(&c->used[i / 64], __ATOMIC_RELAXED) & mask);
+        i += n;
+    }
+    return to - from - used;
+}
+
+// Give the caller cells of a shared chunk, at least one of them free. The
+// caller holds the heap lock. 0 when the system is out of memory.
+static int sb_gc_claim(sb_gc_range_t *range, int kind, int k) {
+    size_t quantum = range->quantum ? (size_t)range->quantum * 2 : SB_GC_MIN_QUANTUM;
+    if (quantum > SB_GC_MAX_QUANTUM) {
+        quantum = SB_GC_MAX_QUANTUM;
+    }
+    size_t want = quantum / sb_gc_sizes[k];
+    if (want == 0) {
+        want = 1;
+    }
     for (;;) {
         sb_gc_chunk_t *c = sb_gc_current[kind][k];
-        void *p = c ? sb_gc_take(c) : NULL;
-        if (p) {
-            return p;
+        while (c && c->cursor < c->ncells) {
+            size_t from = c->cursor;
+            size_t to = from + want;
+            if (want >= 64) {
+                to = (to + 63) & ~(size_t)63; // share no word with another thread
+            }
+            if (to > c->ncells) {
+                to = c->ncells;
+            }
+            c->cursor = to;
+            size_t open = sb_gc_count_free(c, from, to);
+            if (open == 0) {
+                continue;
+            }
+            *range = (sb_gc_range_t){
+                .chunk = c,
+                .cell = (uint32_t)from,
+                .limit = (uint32_t)to,
+                .fresh = (uint32_t)c->fresh,
+                .quantum = (uint32_t)quantum,
+            };
+            if (c->fresh < to) {
+                c->fresh = to;
+            }
+            atomic_fetch_add_explicit(&sb_gc_since, open * c->cell, memory_order_relaxed);
+            return 1;
         }
         c = sb_gc_partial[kind][k];
         if (c) {
@@ -295,10 +357,93 @@ static void *sb_gc_alloc_small(size_t size, int kind) {
         } else {
             c = sb_gc_new_chunk(kind, k);
             if (!c) {
-                return NULL;
+                return 0;
             }
         }
         sb_gc_current[kind][k] = c;
+    }
+}
+
+// Make a run of the next free cells of a range and return the first one.
+// NULL when the range has none left.
+static void *sb_gc_next_run(sb_gc_range_t *range, sb_gc_run_t *run) {
+    sb_gc_chunk_t *c = range->chunk;
+    while (range->cell < range->limit) {
+        size_t w = range->cell / 64;
+        // Another thread can own cells of the same word.
+        uint64_t open = ~__atomic_load_n(&c->used[w], __ATOMIC_RELAXED) & (~(uint64_t)0 << (range->cell & 63));
+        if (range->limit < (w + 1) * 64) {
+            open &= ((uint64_t)1 << (range->limit & 63)) - 1;
+        }
+        if (!open) {
+            range->cell = (uint32_t)((w + 1) * 64);
+            continue;
+        }
+        size_t first = (size_t)__builtin_ctzll(open);
+        uint64_t rest = ~(open >> first);
+        size_t n = rest ? (size_t)__builtin_ctzll(rest) : 64;
+        // In stress mode every allocation comes here and may collect.
+        size_t most = sb_gc_stress ? 1 : SB_GC_RUN_BYTES / c->cell;
+        if (n > most) {
+            n = most ? most : 1;
+        }
+        uint64_t mask = (n == 64 ? ~(uint64_t)0 : ((uint64_t)1 << n) - 1) << first;
+        __atomic_fetch_or(&c->used[w], mask, __ATOMIC_RELAXED);
+        size_t index = w * 64 + first;
+        range->cell = (uint32_t)(index + n);
+        char *p = sb_gc_data(c) + index * c->cell;
+        if (index < range->fresh) {
+            memset(p, 0, n * c->cell); // otherwise straight from mmap
+        }
+        run->next = p + c->cell;
+        run->end = p + n * c->cell;
+        return p;
+    }
+    return NULL;
+}
+
+static void *sb_gc_alloc_small(sb_gc_cache_t *cache, size_t size, int kind) {
+    int k = sb_gc_class_for(size);
+    sb_gc_run_t *run = &cache->runs[kind][k];
+    if (run->next != run->end) {
+        void *p = run->next;
+        run->next += sb_gc_sizes[k];
+        return p;
+    }
+    sb_gc_range_t *range = &cache->ranges[kind][k];
+    void *p = sb_gc_next_run(range, run);
+    if (p) {
+        return p;
+    }
+    // Only a running thread can start another, so a lone thread cannot
+    // become one of two during this call.
+    int locked = cache != &sb_gc_shared_cache && atomic_load(&sb_gc_multi) > 1;
+    if (locked) {
+        pthread_mutex_lock(&sb_gc_heap_mu);
+    }
+    int claimed = sb_gc_claim(range, kind, k);
+    if (locked) {
+        pthread_mutex_unlock(&sb_gc_heap_mu);
+    }
+    return claimed ? sb_gc_next_run(range, run) : NULL;
+}
+
+// Take back the cells that threads own and have not handed out. The world is
+// stopped, and marking has not begun: these cells hold no objects.
+static void sb_gc_empty_caches(void) {
+    for (sb_gc_cache_t *cache = sb_gc_caches; cache; cache = cache->next) {
+        sb_gc_run_t *run = &cache->runs[0][0];
+        for (size_t i = 0; i < SB_GC_KINDS * SB_GC_NSIZES; i++, run++) {
+            if (run->next == run->end) {
+                continue;
+            }
+            sb_gc_chunk_t *c = (sb_gc_chunk_t *)((uintptr_t)run->next & ~(uintptr_t)(SB_GC_CHUNK_SIZE - 1));
+            size_t index = (size_t)(run->next - sb_gc_data(c)) / c->cell;
+            size_t n = (size_t)(run->end - run->next) / c->cell; // below 64
+            c->used[index / 64] &= ~((((uint64_t)1 << n) - 1) << (index & 63));
+        }
+        memset(cache->runs, 0, sizeof(cache->runs));
+        memset(cache->ranges, 0, sizeof(cache->ranges));
     }
 }
 
@@ -597,6 +742,19 @@ static void sb_gc_thread_begin(sb_gc_thread_t *t, void *stack_base) {
     pthread_mutex_lock(&sb_gc_world_mu);
     sb_gc_wait_for_world();
     t->stack_base = stack_base;
+    sb_gc_cache_t *cache = sb_gc_idle_caches;
+    if (cache) {
+        sb_gc_idle_caches = cache->next_idle;
+    } else {
+        cache = calloc(1, sizeof(sb_gc_cache_t));
+        if (!cache) {
+            fprintf(stderr, "spacebound: out of memory\n");
+            exit(1);
+        }
+        cache->next = sb_gc_caches;
+        sb_gc_caches = cache;
+    }
+    t->cache = sb_gc_own_cache = cache;
     sb_gc_set_stopped(t, 0);
     pthread_mutex_unlock(&sb_gc_world_mu);
 }
@@ -607,6 +765,14 @@ static void sb_gc_remove_thread(sb_gc_thread_t *t) {
     t->stack_base = NULL; // nothing left on this stack to scan
     sb_gc_set_stopped(t, 1);
     sb_gc_wait_for_world();
+    if (t->cache) {
+        t->cache->next_idle = sb_gc_idle_caches;
+        sb_gc_idle_caches = t->cache;
+    }
+    if (sb_gc_self == t) {
+        sb_gc_self = NULL;
+        sb_gc_own_cache = NULL;
+    }
     for (sb_gc_thread_t **link = &sb_gc_threads; *link; link = &(*link)->next) {
         if (*link == t) {
             *link = t->next;
@@ -615,9 +781,6 @@ static void sb_gc_remove_thread(sb_gc_thread_t *t) {
     }
     atomic_fetch_sub(&sb_gc_multi, 1);
     pthread_mutex_unlock(&sb_gc_world_mu);
-    if (sb_gc_self == t) {
-        sb_gc_self = NULL;
-    }
     free(t);
 }
 
@@ -667,6 +830,7 @@ __attribute__((noinline)) static void sb_gc_collect(void) {
     atomic_store(&spacebound_gc_stop, 1);
     sb_gc_save_context(self);
     sb_gc_await_stop();
+    sb_gc_empty_caches();
 
     for (sb_gc_thread_t *t = sb_gc_threads; t; t = t->next) {
         sb_gc_mark_thread(t);
@@ -724,8 +888,8 @@ static void sb_gc_note_external(size_t bytes) {
     atomic_fetch_add_explicit(&sb_gc_since, bytes, memory_order_relaxed);
 }
 
-// Zeroed memory of `kind`, or NULL when the system is out of memory.
-static void *sb_gc_alloc(size_t size, int kind) {
+// What sb_gc_alloc does when the thread has no run of the right cells left.
+__attribute__((noinline)) static void *sb_gc_alloc_slow(size_t size, int kind) {
     sb_gc_check();
     if (sb_gc_enabled) {
         if (sb_gc_stress && __atomic_add_fetch(&sb_gc_stress_count, 1, __ATOMIC_RELAXED) % sb_gc_stress == 0) {
@@ -737,24 +901,45 @@ static void *sb_gc_alloc(size_t size, int kind) {
     if (size == 0) {
         size = 1;
     }
+    sb_gc_cache_t *cache = sb_gc_own_cache;
     void *p = NULL;
     for (int attempt = 0; attempt < 2 && !p; attempt++) {
         if (attempt > 0) {
             sb_gc_collect();
         }
-        // Only a running thread can start another, so a lone thread cannot
-        // become one of two during this call.
-        int locked = atomic_load(&sb_gc_multi) > 1;
-        if (locked) {
-            pthread_mutex_lock(&sb_gc_heap_mu);
+        if (size <= SB_GC_SMALL_MAX && cache) {
+            p = sb_gc_alloc_small(cache, size, kind);
+            continue;
         }
-        p = size <= SB_GC_SMALL_MAX ? sb_gc_alloc_small(size, kind) : sb_gc_alloc_large(size, kind);
-        if (locked) {
-            pthread_mutex_unlock(&sb_gc_heap_mu);
+        pthread_mutex_lock(&sb_gc_heap_mu);
+        if (size <= SB_GC_SMALL_MAX) {
+            if (!sb_gc_classes[SB_GC_SMALL_MAX / SB_GC_MIN_CELL]) {
+                sb_gc_fill_classes(); // before sb_gc_start
+            }
+            p = sb_gc_alloc_small(&sb_gc_shared_cache, size, kind);
+        } else {
+            p = sb_gc_alloc_large(size, kind);
+            atomic_fetch_add_explicit(&sb_gc_since, size, memory_order_relaxed);
+        }
+        pthread_mutex_unlock(&sb_gc_heap_mu);
+    }
+    return p;
+}
+
+// Zeroed memory of `kind`, or NULL when the system is out of memory. Does not
+// poll while the thread has a run: that is at most 64 allocations.
+static inline void *sb_gc_alloc(size_t size, int kind) {
+    sb_gc_cache_t *cache = sb_gc_own_cache;
+    if (cache && size <= SB_GC_SMALL_MAX) {
+        int k = sb_gc_class_for(size);
+        sb_gc_run_t *run = &cache->runs[kind][k];
+        char *p = run->next;
+        if (p != run->end) {
+            run->next = p + sb_gc_sizes[k];
+            return p;
         }
     }
-    atomic_fetch_add_explicit(&sb_gc_since, size, memory_order_relaxed);
-    return p;
+    return sb_gc_alloc_slow(size, kind);
 }
 
 // SPACEBOUND_GC=0 turns collection off, SPACEBOUND_GC_LOG=1 reports each one,
@@ -769,6 +954,7 @@ static void sb_gc_start(void *stack_base) {
         sb_gc_stress = 0;
     }
     sb_gc_enabled = !(off && strcmp(off, "0") == 0);
+    sb_gc_fill_classes();
     if (!sb_gc_self) {
         sb_gc_thread_begin(sb_gc_add_thread(NULL), stack_base);
     }
