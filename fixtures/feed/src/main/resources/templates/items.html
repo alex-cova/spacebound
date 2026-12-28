@@ -1,0 +1,5 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org"><body>
+<h1 th:text="${title}">Title</h1>
+<ul><li th:each="item : ${items}" th:text="${item.title} + ' by ' + ${item.author} + ' (' + ${item.votes} + ')'">An item</li></ul>
+</body></html>

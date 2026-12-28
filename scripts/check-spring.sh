@@ -47,10 +47,13 @@ compare() { # name program
 check() { # name main-class classes[:classes...] [build flags...]
   local name=$1 main=$2 classes=$3 want=0; shift 3
   local base="$NATIVE_OUT/$name"
-  local jvm_classes=$classes
+  local jvm_classes=$classes jvm_run=() flag
   # A plain JVM needs the inner archive explicitly on its classpath.
   if [ "$name" = NestedResources ]; then jvm_classes="$classes:$FIX/build/nested/BOOT-INF/lib/inner.jar"; fi
-  java -cp "$jvm_classes" "$main" >"$base.want.out" 2>"$base.want.err" <"$(input_of "$main")" || want=$?
+  # Options with one meaning on both sides, and the manifest of a program's jar.
+  for flag in "$@"; do case "$flag" in --add-*) jvm_run+=("$flag") ;; esac; done
+  if [ "$name" = ClosedMembers-jar ]; then jvm_run+=(-jar "$classes"); else jvm_run+=(-cp "$jvm_classes" "$main"); fi
+  java "${jvm_run[@]}" >"$base.want.out" 2>"$base.want.err" <"$(input_of "$main")" || want=$?
   echo "$want" >"$base.want.status"
   if ! "$SPACEBOUND" build -o "$base" --main-class "$main" --jdk "$JAVA_HOME" "$@" ${classes//:/ } \
     >"$base.build.log" 2>&1; then
@@ -86,7 +89,11 @@ CHECKS+=("Packages shop.Packages $FIX/build/packages" "Packages-jar shop.Package
 javac --release 21 -d "$FIX/build/java21" "$FIX"/java21/*.java
 cp -R "$FIX/java21/words" "$FIX/build/java21"
 for main in DateFormats EverydayMethods RandomNumbers TextSearch OpenConcurrency OpenStreams OpenText OpenBuffers OpenFiles OpenSystem OpenWalk Channels Cleaners MappedFiles VirtualThreads ProgramEnd LocaleParts Bundles ThreadTraces NoParameters EndingFiles JarConnections GenericTexts Interfaces LoaderPackages NamedMethods Management ModuleLayers ModuleChanges ConstantFields SignatureTypes SharedReads \
-  FormatArguments FormatByReference FormatByInterface FormatInField FormatInLambda LambdaClasses ZipFileSystems Charsets DisplayNames SystemStreams StandardInput Processes Deadlocks InheritedFields ParentTypes SpecialCalls ObjectCalls Encryption PublicKeys ThreadDetails HttpClients ArrayTypes SystemFigures ResourceTimes FastArithmetic WebServers OtherModules; do CHECKS+=("$main $main $FIX/build/java21"); done
+  FormatArguments FormatByReference FormatByInterface FormatInField FormatInLambda LambdaClasses ZipFileSystems Charsets DisplayNames SystemStreams StandardInput Processes Deadlocks InheritedFields ParentTypes SpecialCalls ObjectCalls Encryption PublicKeys ThreadDetails HttpClients ArrayTypes SystemFigures ResourceTimes FastArithmetic WebServers OtherModules ByteViews UnsafeMembers ClosedMembers; do CHECKS+=("$main $main $FIX/build/java21"); done
+CHECKS+=("ClosedMembers-options ClosedMembers $FIX/build/java21 --add-opens=java.base/java.lang=ALL-UNNAMED --add-exports=java.base/jdk.internal.misc=ALL-UNNAMED")
+printf 'Main-Class: ClosedMembers\nAdd-Opens: java.base/java.util java.base/jdk.internal.misc\n' > "$FIX/build/opens.txt"
+jar --create --file "$FIX/build/opens.jar" --manifest "$FIX/build/opens.txt" -C "$FIX/build/java21" .
+CHECKS+=("ClosedMembers-jar ClosedMembers $FIX/build/opens.jar")
 CHECKS+=("MemberLists MemberLists $FIX/build/java21 --reflection=app")
 CHECKS+=("NamedCalls NamedCalls $FIX/build/java21 --reflection=app")
 # A jar gives a class only when something needs it.

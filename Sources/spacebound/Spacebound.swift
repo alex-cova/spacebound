@@ -94,6 +94,14 @@ struct Build: ParsableCommand {
         help: "Run Spring on the JVM during the build, to make its subclasses of configuration classes and beans."
     )
     var springClasses: Bool = false
+    @Option(
+        name: .customLong("add-opens"),
+        help: "Let the program open members of this package of the JDK by reflection: MODULE/PACKAGE=ALL-UNNAMED (repeatable).")
+    var addOpens: [String] = []
+    @Option(
+        name: .customLong("add-exports"),
+        help: "Let the program call public members of this package of the JDK by reflection: MODULE/PACKAGE=ALL-UNNAMED (repeatable).")
+    var addExports: [String] = []
     @Flag(help: "Make a program that appends each method it runs to the file SPACEBOUND_COVERAGE names. For tests: it is slow.")
     var coverage: Bool = false
     @Argument(help: "JAR file(s) or class directorie(s) to compile.")
@@ -109,6 +117,14 @@ struct Build: ParsableCommand {
         }
         guard let runtimeDir = Bundle.module.url(forResource: "runtime", withExtension: nil)?.path else {
             throw ExitCode(1)
+        }
+        let sharedPackages = try [(addExports, false), (addOpens, true)].flatMap { texts, isOpen in
+            try texts.map { text in
+                guard let package = SharedPackage(text, isOpen: isOpen) else {
+                    throw ValidationError("'\(text)' is not MODULE/PACKAGE=ALL-UNNAMED")
+                }
+                return package
+            }
         }
         try runBuild(BuildRequest(
             output: output,
@@ -129,7 +145,7 @@ struct Build: ParsableCommand {
             optimization: optimizationOption.level.mode,
             missingClasses: missingClasses.mode,
             springClasses: springClasses,
-            recordsCoverage: coverage, why: why,
+            recordsCoverage: coverage, sharedPackages: sharedPackages, why: why,
             verifyModuleIndex: verifyModuleIndex))
     }
 }

@@ -6,6 +6,7 @@
 #   clinic  pages (Thymeleaf), forms, two languages, a database (Hibernate, H2)
 #   office  sign-in, health and metrics, a cache, aspects, tasks, a REST client
 #   post    SQL with migrations, signed tokens, uploads, streams, web sockets
+#   feed    WebFlux on Netty, R2DBC, events, a reactive client, web sockets
 # Usage: scripts/check-app.sh APP... [-- build flags...]
 # Needs Maven and its repository. KEEP_JAR=1 uses the jar of an earlier run.
 # PORT is the port of both runs.
@@ -17,14 +18,14 @@ PORT=${PORT:-18090}
 apps=()
 while [ $# -gt 0 ] && [ "$1" != -- ]; do apps+=("$1"); shift; done
 [ $# -eq 0 ] || shift
-[ ${#apps[@]} -gt 0 ] || { sed -n 2,13p "$0"; exit 2; }
+[ ${#apps[@]} -gt 0 ] || { sed -n 2,14p "$0"; exit 2; }
 
 # ask METHOD PATH [options of curl...]: the status and the body of one answer, without times and tokens.
 ask() {
   local method=$1 path=$2; shift 2
   echo "== $method $path $*" | sed -E 's/eyJ[^ ]*/TOKEN/'
   curl -s -m 10 -X "$method" "$@" -w '\n%{http_code} %{content_type} %{redirect_url}\n' "http://127.0.0.1:$PORT$path" |
-    sed -E 's/"timestamp\\?":\\?"[^"]*"/"timestamp":"-"/; s/(on|created) [A-Z][a-z]{2} [A-Z][a-z]{2} .*20[0-9]{2}/\1 -/; s/(issuedAt=|"time":"|expired at )20[^]", ]*/\1-/g; s/"(total|free)":[0-9]+/"\1":0/g; s/^(Date|Last-Modified|Set-Cookie): .*/\1: -/'
+    sed -E 's/"timestamp\\?":\\?"[^"]*"/"timestamp":"-"/; s/(on|created) [A-Z][a-z]{2} [A-Z][a-z]{2} .*20[0-9]{2}/\1 -/; s/(issuedAt=|"time":"|expired at )20[^]", ]*/\1-/g; s/"(total|free)":[0-9]+/"\1":0/g; s/"requestId":"[^"]*"/"requestId":"-"/; s/\[[0-9a-f]{8}-[0-9]+\]/[-]/; s/(created'\''>)[A-Z][^<]*/\1-/; s/^(Date|Last-Modified|Set-Cookie): .*/\1: -/'
 }
 # answers NAME COMMAND...: start it, ask, and stop it with SIGTERM.
 answers() {

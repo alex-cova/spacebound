@@ -6874,6 +6874,14 @@ static int compare_package(const void *a, const void *b) {
     return strcmp(a, *(const char *const *)b);
 }
 
+void spacebound_share_package(const char *module, const char *package, int opens) {
+    const jdk_pkg_t *found = find_jdk_pkg(package);
+    if (found && strcmp(found->module, module) == 0) {
+        void *name = spacebound_new_string(package, (int)strlen(package));
+        module_add_grant(named_module(found->module, found->loader), name, NULL, opens, 0, 1);
+    }
+}
+
 // Whether a module exports or opens a package to `other`, or to everyone
 // when that is NULL.
 static int module_shares(module_t *module, void *package, module_t *other, int opens) {
@@ -6899,7 +6907,8 @@ static int module_shares(module_t *module, void *package, module_t *other, int o
     if (!found || strcmp(found->module, module->name) != 0) {
         return 0;
     }
-    if (module_has_grant(module, name, other, opens ? 1 : 0)) {
+    // A package that is open is exported too.
+    if (module_has_grant(module, name, other, 1) || (!opens && module_has_grant(module, name, other, 0))) {
         return 1;
     }
     if (opens) {
@@ -13574,7 +13583,6 @@ void *spacebound_ufs_canonicalize(void *system, void *path) {
     return string_of(whole);
 }
 
-static int var_handle_kind(void *handle);
 
 // jdk.internal.util.ByteArray: big-endian numbers in a byte[].
 
@@ -13639,49 +13647,7 @@ void spacebound_bytes_put_double(void *bytes, int index, long long bits) {
 
 // The kind of a VarHandle is the letter of the type, L for any reference, plus
 // what the handle leads to.
-enum { HANDLE_ARRAY = 256, HANDLE_STATIC = 512, HANDLE_VIEW = 1024, HANDLE_LOWEST_FIRST = 2048 };
-
-// VarHandles from MethodHandles.byteArrayViewVarHandle. `type` is the letter of
-// the numbers' type, or V when nothing uses the result.
-
-static int byte_view_width(void *handle, void *bytes, int index, int type) {
-    int kind = handle ? var_handle_kind(handle) : type;
-    if (type == 'V') {
-        type = kind & 255;
-    }
-    if ((kind & 255) != type || (handle && !(kind & HANDLE_VIEW))) {
-        fprintf(stderr, "spacebound: a VarHandle is used with a type other than its own\n");
-        abort();
-    }
-    int width = type == 'S' || type == 'C' ? 2 : type == 'I' || type == 'F' ? 4 : 8;
-    return check_bytes(handle ? bytes : NULL, index, width) ? width : 0;
-}
-
-static int byte_view_big(void *handle) {
-    return !(var_handle_kind(handle) & HANDLE_LOWEST_FIRST);
-}
-
-long long spacebound_byte_view_get(void *handle, void *bytes, int index, int type) {
-    int width = byte_view_width(handle, bytes, index, type);
-    if (!width) {
-        return 0;
-    }
-    uint64_t value = memory_get(bytes, BYTES_OFFSET + index, byte_view_big(handle), width);
-    switch (type) {
-    case 'S': return (int16_t)value;
-    case 'C': return (uint16_t)value;
-    case 'I': return (int32_t)value;
-    case 'F': return (long long)(uint32_t)value;
-    default: return (long long)value;
-    }
-}
-
-void spacebound_byte_view_set(void *handle, void *bytes, int index, int type, long long value) {
-    int width = byte_view_width(handle, bytes, index, type);
-    if (width) {
-        memory_put(bytes, BYTES_OFFSET + index, (uint64_t)value, byte_view_big(handle), width);
-    }
-}
+enum { HANDLE_ARRAY = 256, HANDLE_STATIC = 512, HANDLE_VIEW = 1024, HANDLE_LOWEST_FIRST = 2048, HANDLE_BUFFER = 4096 };
 
 // ArraysSupport.mismatch(byte[], byte[], int): the first index that differs
 // below `length`, or -1.
@@ -18554,10 +18520,41 @@ static int is_subclass_of(spacebound_class_t *c, spacebound_class_t *base) {
 
 static void member_refused(spacebound_class_t *declaring, int32_t modifiers);
 
+// Class.getPackageName.
+static void *package_of(spacebound_class_t *cls) {
+    const char *last = strrchr(cls->name, '/');
+    char dotted[256];
+    snprintf(dotted, sizeof(dotted), "%.*s", last ? (int)(last - cls->name) : 0, cls->name);
+    for (char *c = dotted; *c; c++) {
+        *c = *c == '/' ? '.' : *c;
+    }
+    return spacebound_new_string(dotted, (int)strlen(dotted));
+}
+
+// Whether the code of one class can name another one: both are in one package,
+// or the other one is public and its module exports its package.
+static int class_visible(spacebound_class_t *caller, spacebound_class_t *cls) {
+    if (!caller || caller == cls || !cls || same_package(caller->name, cls->name)) {
+        return 1;
+    }
+    // A protected nested class is public in its class file.
+    if (!(spacebound_class_get_modifiers(cls) & (0x0001 | 0x0004))) {
+        return 0;
+    }
+    module_t *from = spacebound_class_get_module(caller), *module = spacebound_class_get_module(cls);
+    return from == module || !module || !module->name || module_shares(module, package_of(cls), from, 0);
+}
+
 static int reflect_member_accessible(
     spacebound_class_t *declaring, int32_t modifiers, uint8_t accessible,
     void *recv, int is_static) {
-    if (accessible || (modifiers & 0x0001) != 0) {
+    if (accessible) {
+        return 1;
+    }
+    if (!class_visible(reflect_caller_class(), declaring)) {
+        return 0;
+    }
+    if ((modifiers & 0x0001) != 0) {
         return 1;
     }
     // Nestmates may touch each other's private members without override.
@@ -19766,21 +19763,81 @@ void *spacebound_class_get_fields(void *classToken) {
     return spacebound_pending ? NULL : arr;
 }
 
-void spacebound_accessible_set_accessible(void *obj, int flag) {
+// Whether the program may see the member without the checks of the language.
+// The modules of the JDK say so with the packages that they export and open.
+static int program_may_open(
+    const char *caller, spacebound_class_t *declaring, int modifiers, int *opens, void **package
+) {
+    module_t *module = spacebound_class_get_module(declaring);
+    if (!module || !module->name) {
+        return 1;
+    }
+    *package = package_of(declaring);
+    int is_public = spacebound_class_get_modifiers(declaring) & 1;
+    *opens = !(is_public && modifiers & 1);
+    int is_inherited = 0;
+    if (modifiers & 4 && modifiers & 8) {
+        for (spacebound_class_t *each = lookup(caller); each && !is_inherited; each = each->super) {
+            is_inherited = each == declaring;
+        }
+    }
+    if (is_public && (modifiers & 1 || is_inherited) && module_shares(module, *package, &app_module, 0)) {
+        return 1;
+    }
+    return module_shares(module, *package, &app_module, 1);
+}
+
+// AccessibleObject.setAccessible, called by a class of the program or, if
+// `caller` is NULL, by the JDK, whose modules are open to each other. With `tries` a refusal is the result 0.
+int spacebound_accessible_set_accessible(void *obj, int flag, const char *caller, int tries) {
     if (!obj) {
         spacebound_throw_builtin("java/lang/NullPointerException", NULL);
-        return;
+        return 0;
     }
-    spacebound_class_t *cls = *(spacebound_class_t **)obj;
+    spacebound_class_t *cls = *(spacebound_class_t **)obj, *declaring;
+    uint8_t *accessible;
+    int modifiers;
     if (cls == &spacebound_Field_class) {
-        ((spacebound_field_obj_t *)obj)->accessible = flag ? 1 : 0;
+        accessible = &((spacebound_field_obj_t *)obj)->accessible;
+        declaring = ((spacebound_field_obj_t *)obj)->declaring;
+        modifiers = ((spacebound_field_obj_t *)obj)->modifiers;
     } else if (cls == &spacebound_Method_class) {
-        ((spacebound_method_obj_t *)obj)->accessible = flag ? 1 : 0;
+        accessible = &((spacebound_method_obj_t *)obj)->accessible;
+        declaring = ((spacebound_method_obj_t *)obj)->declaring;
+        modifiers = ((spacebound_method_obj_t *)obj)->modifiers;
     } else if (cls == &spacebound_Constructor_class) {
-        ((spacebound_ctor_obj_t *)obj)->accessible = flag ? 1 : 0;
+        accessible = &((spacebound_ctor_obj_t *)obj)->accessible;
+        declaring = ((spacebound_ctor_obj_t *)obj)->declaring;
+        modifiers = ((spacebound_ctor_obj_t *)obj)->modifiers;
     } else {
         reflect_iae();
+        return 0;
     }
+    int opens = 0;
+    void *package = NULL;
+    if (flag && caller && !program_may_open(caller, declaring, modifiers, &opens, &package)) {
+        if (tries) {
+            return 0;
+        }
+        void *texts[] = {
+            spacebound_member_to_string(obj), spacebound_module_to_string(spacebound_class_get_module(declaring)),
+            package, spacebound_module_to_string(&app_module)};
+        int lengths[4];
+        const char *parts[4];
+        for (int i = 0; i < 4; i++) {
+            parts[i] = texts[i] ? string_bytes(texts[i], &lengths[i]) : "";
+            lengths[i] = texts[i] ? lengths[i] : 0;
+        }
+        char message[2048];
+        snprintf(
+            message, sizeof(message), "Unable to make %s%.*s accessible: %.*s does not \"%s %.*s\" to %.*s",
+            cls == &spacebound_Field_class ? "field " : "", lengths[0], parts[0], lengths[1], parts[1],
+            opens ? "opens" : "exports", lengths[2], parts[2], lengths[3], parts[3]);
+        spacebound_throw_builtin("java/lang/reflect/InaccessibleObjectException", message);
+        return 0;
+    }
+    *accessible = flag ? 1 : 0;
+    return 1;
 }
 
 // Whether canAccess takes the object of the call.
@@ -25677,10 +25734,11 @@ void *spacebound_var_handle_of_array(void *array_class) {
     return spacebound_var_handle_new(HANDLE_ARRAY + handle_letter(cls->name + 1), 0);
 }
 
-// MethodHandles.byteArrayViewVarHandle with a class or byte order that only
+// MethodHandles.byteArrayViewVarHandle and byteBufferViewVarHandle, which
+// `shape` tells apart, with a class or byte order that only
 // the running program knows. The view type comes from the class name; the
 // byte order from the name inside the ByteOrder value.
-void *spacebound_var_handle_of_byte_view(void *array_class, void *order) {
+void *spacebound_var_handle_of_byte_view(void *array_class, void *order, int shape) {
     if (!array_class) {
         spacebound_throw_builtin("java/lang/NullPointerException", NULL);
         return NULL;
@@ -25700,12 +25758,10 @@ void *spacebound_var_handle_of_byte_view(void *array_class, void *order) {
         }
     }
     if (!type) {
-        char message[512];
-        snprintf(message, sizeof(message), "Unsupported array class: %s", name ? name : "null");
-        for (char *c = message; *c; c++) {
-            *c = *c == '/' ? '.' : *c;
-        }
-        spacebound_throw_builtin("java/lang/IllegalArgumentException", message);
+        int is_array = name && name[0] == '[';
+        spacebound_throw_builtin(
+            is_array ? "java/lang/UnsupportedOperationException" : "java/lang/IllegalArgumentException",
+            is_array ? NULL : "not an array type");
         return NULL;
     }
     spacebound_class_t *order_class = *(spacebound_class_t **)order;
@@ -25725,7 +25781,7 @@ void *spacebound_var_handle_of_byte_view(void *array_class, void *order) {
         spacebound_throw_builtin("java/lang/IllegalArgumentException", "unknown ByteOrder");
         return NULL;
     }
-    return spacebound_var_handle_new(type + HANDLE_VIEW + (little ? HANDLE_LOWEST_FIRST : 0), 0);
+    return spacebound_var_handle_new(type + shape + (little ? HANDLE_LOWEST_FIRST : 0), 0);
 }
 
 void *spacebound_var_handle_of_field(void *field) {
@@ -25778,10 +25834,6 @@ void *spacebound_var_handle_find(void *owner, void *name, void *type, int is_sta
     snprintf(message + length, sizeof(message) - (size_t)length, "/%s", is_static ? "getStatic" : "getField");
     spacebound_throw_builtin("java/lang/NoSuchFieldException", message);
     return NULL;
-}
-
-static int var_handle_kind(void *handle) {
-    return ((var_handle_t *)handle)->kind;
 }
 
 long long spacebound_var_handle_offset(void *object, int kind) {
@@ -25912,6 +25964,134 @@ int64_t spacebound_var_handle_convert(
         old = value_read(place, kind, 1);
         while (!handle_exchange(place, &old, handle_updated(operation, old, values[0]))) {
         }
+    }
+    if (result == 'V') {
+        return 0;
+    }
+    if (result == 'L') {
+        return (int64_t)(intptr_t)value_boxed(old);
+    }
+    if (!value_widens(kind, result)) {
+        fprintf(stderr, "spacebound: a VarHandle is used with a type other than its own\n");
+        abort();
+    }
+    return value_widened(old, result).bits;
+}
+
+static field_value_t view_value(char kind, uint64_t bits) {
+    switch (kind) {
+    case 'S': return (field_value_t){kind, (int16_t)bits};
+    case 'C': return (field_value_t){kind, (uint16_t)bits};
+    case 'I': return (field_value_t){kind, (int32_t)bits};
+    case 'F': return (field_value_t){kind, (int64_t)(uint32_t)bits};
+    default: return (field_value_t){kind, (int64_t)bits};
+    }
+}
+
+// The bytes of a number in the other order, if the memory has it so.
+static uint64_t view_order(uint64_t bits, int width, int swaps) {
+    return !swaps ? bits : width == 2 ? __builtin_bswap16((uint16_t)bits)
+        : width == 4 ? __builtin_bswap32((uint32_t)bits) : __builtin_bswap64(bits);
+}
+
+// A VarHandle on the numbers in a byte[] or a ByteBuffer. Of a buffer, the
+// bytes start at `start` from its array or at that address, and it ends at
+// `length`. `letters` are as in spacebound_var_handle_convert; 16 is for an
+// operation that is not a plain one and needs a place that is a multiple of the
+// size of the number, and 32 for a buffer.
+int64_t spacebound_view_access(
+    void *object, void *bytes, int64_t start, int length, int read_only, int index, int letters, int64_t first,
+    int64_t second, const char *method
+) {
+    var_handle_t *handle = object;
+    int is_buffer = letters & 32, operation = letters & 15;
+    if (!handle || (!is_buffer && !bytes)) {
+        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
+        return 0;
+    }
+    char kind = (char)(handle->kind & 0xff), result = (char)((unsigned)letters >> 24);
+    int shape = HANDLE_VIEW | (is_buffer ? HANDLE_BUFFER : 0);
+    if ((handle->kind & ~0xff & ~HANDLE_LOWEST_FIRST) != shape) {
+        fprintf(stderr, "spacebound: a VarHandle is used with a type other than its own\n");
+        abort();
+    }
+    int width = primitive_width(kind);
+    if ((width == 2 && operation > 1) || ((kind == 'F' || kind == 'D') && operation > 4)) {
+        spacebound_throw_builtin("java/lang/UnsupportedOperationException", method);
+        return 0;
+    }
+    field_value_t values[2] = {{kind, 0}, {kind, 0}};
+    int count = operation == 0 ? 0 : operation == 2 || operation == 3 ? 2 : 1;
+    for (int i = 0; i < count; i++) {
+        values[i] = handle_value((char)(letters >> (8 * (i + 1)) & 0xff), i ? second : first, kind);
+        if (spacebound_pending) {
+            return 0;
+        }
+    }
+    if (!is_buffer) {
+        start = MEMORY_BASE;
+        length = array_length_of(bytes);
+    } else if (read_only && operation != 0) {
+        spacebound_throw_builtin("java/nio/ReadOnlyBufferException", NULL);
+        return 0;
+    }
+    char text[96];
+    if (index < 0 || index > length - width) {
+        snprintf(text, sizeof(text), "Index %d out of bounds for length %d", index, length - width + 1);
+        spacebound_throw_builtin(
+            is_buffer ? "java/lang/IndexOutOfBoundsException" : "java/lang/ArrayIndexOutOfBoundsException", text);
+        return 0;
+    }
+    void *place = memory_at(bytes, start + index);
+    if (letters & 16 && (start + index) % width) {
+        snprintf(text, sizeof(text), "Misaligned access at index: %d", index);
+        spacebound_throw_builtin("java/lang/IllegalStateException", text);
+        return 0;
+    }
+    // The machines that Spacebound compiles for have the lowest byte first.
+    int swaps = !(handle->kind & HANDLE_LOWEST_FIRST);
+    uint64_t raw = view_order((uint64_t)values[0].bits, width, swaps);
+    field_value_t old = {kind, 0};
+    if (operation <= 1) {
+        if (!(letters & 16)) {
+            if (operation) {
+                memcpy(place, &raw, (size_t)width);
+            } else {
+                raw = 0;
+                memcpy(&raw, place, (size_t)width);
+            }
+        } else if (operation) {
+            if (width == 2) {
+                atomic_store((_Atomic uint16_t *)place, (uint16_t)raw);
+            } else if (width == 4) {
+                atomic_store((_Atomic uint32_t *)place, (uint32_t)raw);
+            } else {
+                atomic_store((_Atomic uint64_t *)place, raw);
+            }
+        } else {
+            raw = width == 2 ? atomic_load((_Atomic uint16_t *)place)
+                : width == 4 ? atomic_load((_Atomic uint32_t *)place) : atomic_load((_Atomic uint64_t *)place);
+        }
+        if (operation) {
+            return 0;
+        }
+        old = view_value(kind, view_order(raw, width, swaps));
+    } else {
+        char whole = width == 4 ? 'I' : 'J';
+        int is_exchange = operation <= 3, done;
+        field_value_t seen = {whole, (int64_t)raw};
+        if (!is_exchange) {
+            seen.bits = width == 4 ? (int64_t)atomic_load((_Atomic uint32_t *)place) : (int64_t)atomic_load((_Atomic uint64_t *)place);
+        }
+        do {
+            old = is_exchange ? values[0] : view_value(kind, view_order((uint64_t)seen.bits, width, swaps));
+            field_value_t new = is_exchange ? values[1] : handle_updated(operation, old, values[0]);
+            done = handle_exchange(place, &seen, (field_value_t){whole, (int64_t)view_order((uint64_t)new.bits, width, swaps)});
+        } while (!done && !is_exchange);
+        if (operation == 2) {
+            return done;
+        }
+        old = view_value(kind, view_order((uint64_t)seen.bits, width, swaps));
     }
     if (result == 'V') {
         return 0;

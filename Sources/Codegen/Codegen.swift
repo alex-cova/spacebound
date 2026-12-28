@@ -784,7 +784,8 @@ struct ModuleGen {
             bodies.append("}")
             emitted.append(mangled)
         }
-        bodies += nativeCallers(fieldGlobals: &fieldGlobals, stringStaticInits: &stringStaticInits)
+        let callers = nativeCallers(fieldGlobals: &fieldGlobals, stringStaticInits: &stringStaticInits)
+        bodies += callers
         defineReflectedStatics(fieldGlobals: &fieldGlobals, stringStaticInits: &stringStaticInits)
         // Full-reflection invocation helpers.
         let emittedSet = Set(emitted)
@@ -792,12 +793,9 @@ struct ModuleGen {
         bodies.append(contentsOf: emitReflectConstruct(emittedBodies: emittedSet))
         defineRemainingStatics(fieldGlobals: &fieldGlobals)
         emitMetaGlobals(fieldGlobals: &fieldGlobals)
-        // Declares shadowed by a same-module define are redundant;
-        // LLVM tolerates them, but skipping keeps modules clean.
-        let defined: Set<String> = Set(emitted)
-        for label in declares.sorted() {
-            let name = label.split(separator: "@", maxSplits: 1).last?.split(separator: "(").first.map(String.init) ?? ""
-            if defined.contains(name) { continue }
+        // LLVM refuses a declaration of a function that the module defines.
+        let defined = Set(emitted).union(callers.map(functionName))
+        for label in declares.sorted() where !defined.contains(functionName(label)) {
             emit(label)
         }
         for (_, line) in fieldGlobals.sorted(by: { $0.key < $1.key }) {
@@ -867,8 +865,9 @@ struct ModuleGen {
         // proxy handlers through the receiver vtable. Constructors stay on
         // the loud C fallback (allocation without an init body is useless).
         let metaInvokeBodies = emitReflectInvoke(emittedBodies: [])
-            + nativeCallers(fieldGlobals: &fieldGlobals, stringStaticInits: &metaStringStaticInits)
-        for label in declares.sorted() {
+        let metaCallers = nativeCallers(fieldGlobals: &fieldGlobals, stringStaticInits: &metaStringStaticInits)
+        let metaDefined = Set(metaCallers.map(functionName))
+        for label in declares.sorted() where !metaDefined.contains(functionName(label)) {
             emit(label)
         }
         for (_, line) in fieldGlobals.sorted(by: { $0.key < $1.key }) {
@@ -889,7 +888,7 @@ struct ModuleGen {
         // Same late flush as the full path: static String initializers
         // are interned while the register body emits.
         emitStringConstants(stringConstants)
-        for body in metaInvokeBodies {
+        for body in metaInvokeBodies + metaCallers {
             emit(body)
         }
         return trimUnusedIRDeclarations(lines)
@@ -1444,7 +1443,7 @@ struct ModuleGen {
         emit("declare ptr @spacebound_class_get_declared_field(ptr, ptr)")
         emit("declare ptr @spacebound_class_get_field(ptr, ptr)")
         emit("declare ptr @spacebound_class_get_fields(ptr)")
-        emit("declare void @spacebound_accessible_set_accessible(ptr, i32)")
+        emit("declare i32 @spacebound_accessible_set_accessible(ptr, i32, ptr, i32)")
         emit("declare i32 @spacebound_accessible_can_access(ptr, ptr)")
         emit("declare i32 @spacebound_accessible_is_accessible(ptr)")
         emit("declare ptr @spacebound_reflect_field_get(ptr, ptr)")
@@ -9792,16 +9791,17 @@ struct MethodEmitter {
             name == "setAccessible", descriptor == "(Z)V" {
             let flag = try popIntSlot(depth: &depth)
             let o = try popReceiverNonNull(depth: &depth, offset: insn.offset)
-            emit("  call void @spacebound_accessible_set_accessible(ptr \(o), i32 \(flag))")
+            emit("  call i32 @spacebound_accessible_set_accessible(ptr \(o), i32 \(flag), ptr \(programCaller()), i32 0)")
             emitPendingCheck(at: insn.offset)
             return
         }
         if insn.opcode != .invokestatic, (owner == "java/lang/reflect/AccessibleObject" || owner == "java/lang/reflect/Field" || owner == "java/lang/reflect/Method" || owner == "java/lang/reflect/Constructor"),
             name == "trySetAccessible", descriptor == "()Z" {
             let o = try popReceiverNonNull(depth: &depth, offset: insn.offset)
-            emit("  call void @spacebound_accessible_set_accessible(ptr \(o), i32 1)")
+            let done = fresh("%tsa")
+            emit("  \(done) = call i32 @spacebound_accessible_set_accessible(ptr \(o), i32 1, ptr \(programCaller()), i32 1)")
             emitPendingCheck(at: insn.offset)
-            pushIntValue("1", depth: &depth)
+            pushIntValue(done, depth: &depth)
             return
         }
         if insn.opcode != .invokestatic, (owner == "java/lang/reflect/AccessibleObject" || owner == "java/lang/reflect/Field" || owner == "java/lang/reflect/Method" || owner == "java/lang/reflect/Constructor"),

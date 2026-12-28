@@ -87,6 +87,11 @@ extension ModuleGen {
     }
 }
 
+/// The name in a line that declares a function or begins one.
+func functionName(_ line: String) -> String {
+    line.split(separator: "@", maxSplits: 1).last?.split(separator: "(").first.map(String.init) ?? ""
+}
+
 /// Whether the table of a class of the JDK needs a function for this native
 /// method. A direct call becomes one of a runtime function where it stands, but
 /// a call through a superclass or an interface goes through the table.

@@ -84,7 +84,7 @@ func fingerprint(of request: BuildRequest, toolchain: ToolchainReport) -> String
         String(request.defaultJDKAdmits), "\(request.reflection)", "\(request.optimization)",
         "\(request.missingClasses)", String(request.springClasses), String(request.recordsCoverage), request.jdkHome ?? "",
     ]
-    for list in [clangEnvironment, request.admits, request.libs, request.inputs] {
+    for list in [clangEnvironment, request.sharedPackages.map { "\($0)" }, request.admits, request.libs, request.inputs] {
         parts.append(String(list.count))
         parts += list
     }

@@ -9,6 +9,7 @@ let varHandleOfArray = 256
 let varHandleOfStatic = 512
 let varHandleOfView = 1024
 let varHandleLowestFirst = 2048
+let varHandleOfBuffer = 4096
 
 extension MemoryType {
     /// Any reference has the letter L.
@@ -34,7 +35,24 @@ enum VarHandleAccess: Equatable {
     case get, set, compareAndSet, compareAndExchange
     /// An LLVM `atomicrmw` operator that returns the old value.
     case update(String)
+
+    /// Its number in the runtime.
+    fileprivate var number: Int {
+        switch self {
+        case .get: 0
+        case .set: 1
+        case .compareAndSet: 2
+        case .compareAndExchange: 3
+        case .update(let name): 4 + (["xchg", "add", "and", "or", "xor"].firstIndex(of: name) ?? 0)
+        }
+    }
 }
+
+private func typeLetter(_ type: String) -> Int {
+    type == "V" ? Int(UInt8(ascii: "V")) : Int(MemoryType(type).handleKind)
+}
+
+private let byteBuffers: Set<String> = ["Ljava/nio/ByteBuffer;", "Ljava/nio/MappedByteBuffer;"]
 
 /// The access a signature-polymorphic method makes, by its name.
 func varHandleAccess(_ name: String) -> VarHandleAccess? {
@@ -71,7 +89,7 @@ func isVarHandleHook(owner: String, name: String, isStatic: Bool, isLoaded: Bool
     case varHandleOwner:
         return isStatic ? varHandleFences.contains(name) : varHandleAccess(name) != nil || varHandleBehaviors.contains(name)
     case "java/lang/invoke/MethodHandles":
-        return isStatic && (["arrayElementVarHandle", "byteArrayViewVarHandle"].contains(name)
+        return isStatic && (["arrayElementVarHandle", "byteArrayViewVarHandle", "byteBufferViewVarHandle"].contains(name)
             || !isLoaded && ["lookup", "privateLookupIn"].contains(name))
     case "java/lang/invoke/ConstantBootstraps":
         return isStatic && ["fieldVarHandle", "staticFieldVarHandle", "arrayVarHandle"].contains(name)
@@ -151,16 +169,17 @@ extension MethodEmitter {
             emit("  \(handle) = call ptr @spacebound_var_handle_of_array(ptr \(array))")
             pushPtr(handle, depth: &depth)
             emitPendingCheck(at: offset)
-        case "byteArrayViewVarHandle":
+        case "byteArrayViewVarHandle", "byteBufferViewVarHandle":
+            let shape = varHandleOfView + (name == "byteBufferViewVarHandle" ? varHandleOfBuffer : 0)
             if let kind = try? byteViewKind(offset: offset) {
                 for _ in 0..<2 { _ = try popSlot(depth: &depth) }
-                emitNewVarHandle(kind: kind, byteOffset: 0, depth: &depth)
+                emitNewVarHandle(kind: shape + kind, byteOffset: 0, depth: &depth)
             } else {
                 let order = try popRefSlot(depth: &depth)
                 let view = try popRefSlot(depth: &depth)
-                declares.insert("declare ptr @spacebound_var_handle_of_byte_view(ptr, ptr)")
+                declares.insert("declare ptr @spacebound_var_handle_of_byte_view(ptr, ptr, i32)")
                 let handle = fresh("%vhb")
-                emit("  \(handle) = call ptr @spacebound_var_handle_of_byte_view(ptr \(view), ptr \(order))")
+                emit("  \(handle) = call ptr @spacebound_var_handle_of_byte_view(ptr \(view), ptr \(order), i32 \(shape))")
                 pushPtr(handle, depth: &depth)
                 emitPendingCheck(at: offset)
             }
@@ -175,8 +194,8 @@ extension MethodEmitter {
             }
             // Numbers of other types in a `byte[]` are a view of its bytes.
             let moved = access == .get ? types.ret : types.params.last ?? ""
-            if types.params.first == "[B", moved != "B" {
-                try emitByteViewAccess(access, name: name, descriptor: descriptor, depth: &depth, offset: offset)
+            if types.params.first == "[B" && moved != "B" || types.params.first.map(byteBuffers.contains) == true && types.params.count > 1 {
+                try emitViewAccess(access, name: name, types: types, depth: &depth, offset: offset)
                 return
             }
             try emitVarHandleAccess(access, name: name, types: types, depth: &depth, offset: offset)
@@ -308,15 +327,7 @@ extension MethodEmitter {
         _ access: VarHandleAccess, types: (params: [String], ret: String), kind: Int, hasObject: Bool, depth: Int,
         offset: Int
     ) throws -> String {
-        let operation: Int
-        switch access {
-        case .get: operation = 0
-        case .set: operation = 1
-        case .compareAndSet: operation = 2
-        case .compareAndExchange: operation = 3
-        case .update(let name): operation = 4 + (["xchg", "add", "and", "or", "xor"].firstIndex(of: name) ?? 0)
-        }
-        func letter(_ type: String) -> Int { type == "V" ? Int(UInt8(ascii: "V")) : Int(MemoryType(type).handleKind) }
+        let operation = access.number
         let bottom = depth - types.params.count - 1
         let same = fresh("vhsame"), other = fresh("vhother"), done = fresh("vhdone")
         let handle = fresh("%vhc"), matches = fresh("%vhm"), isSame = fresh("%vhi")
@@ -336,9 +347,9 @@ extension MethodEmitter {
         for (index, type) in types.params.dropFirst(hasObject ? 1 : 0).enumerated() {
             values[index] = fresh("%vhw")
             emit("  \(values[index]) = load i64, ptr \(slot(bottom + 1 + (hasObject ? 1 : 0) + index))")
-            letters |= letter(type) << (8 * (index + 1))
+            letters |= typeLetter(type) << (8 * (index + 1))
         }
-        letters |= letter(types.ret) << 24
+        letters |= typeLetter(types.ret) << 24
         let result = fresh("%vhx")
         emit(
             "  \(result) = call i64 @spacebound_var_handle_convert(ptr \(handle), ptr \(object), i32 \(kind & ~0xff), i32 \(letters), i64 \(values[0]), i64 \(values[1]))"
@@ -350,7 +361,7 @@ extension MethodEmitter {
         return done
     }
 
-    /// What a handle on numbers in a `byte[]` holds.
+    /// What a handle on numbers in a `byte[]` or `ByteBuffer` holds.
     private func byteViewKind(offset: Int) throws -> Int {
         func fail(_ message: String) -> UnsupportedDiagnostic {
             UnsupportedDiagnostic(context: methodContext, offset: offset, message: message)
@@ -358,12 +369,12 @@ extension MethodEmitter {
         guard let pushed = instructions(before: offset, count: 2), let order = pushed.last,
             case .class(let index)? = try loadedConstant(pushed[pushed.startIndex]),
             let type = try utf8(at: index).dropFirst().first?.asciiValue
-        else { throw fail("MethodHandles.byteArrayViewVarHandle needs a constant array class") }
+        else { throw fail("a view of bytes needs a constant array class") }
         // The machines that Spacebound compiles for have the lowest byte first.
         switch try memberName(of: order) {
-        case "LITTLE_ENDIAN", "nativeOrder": return Int(type) + varHandleOfView + varHandleLowestFirst
-        case "BIG_ENDIAN": return Int(type) + varHandleOfView
-        default: throw fail("MethodHandles.byteArrayViewVarHandle needs a constant ByteOrder")
+        case "LITTLE_ENDIAN", "nativeOrder": return Int(type) + varHandleLowestFirst
+        case "BIG_ENDIAN": return Int(type)
+        default: throw fail("a view of bytes needs a constant ByteOrder")
         }
     }
 
@@ -377,35 +388,53 @@ extension MethodEmitter {
         }
     }
 
-    private mutating func emitByteViewAccess(
-        _ access: VarHandleAccess, name: String, descriptor: String, depth: inout Int, offset: Int
+    /// Numbers in the bytes of an array or a buffer. The runtime checks the
+    /// place, and converts the values if the call has other types.
+    private mutating func emitViewAccess(
+        _ access: VarHandleAccess, name: String, types: (params: [String], ret: String), depth: inout Int, offset: Int
     ) throws {
-        let ends = access == .get ? ("([BI)", "") : ("([BI", ")V")
-        guard access == .get || access == .set, descriptor.hasPrefix(ends.0), descriptor.hasSuffix(ends.1),
-            case let types = descriptor.dropFirst(ends.0.count).dropLast(ends.1.count).utf8, types.count == 1,
-            // javac gives a call whose result is unused no result.
-            let type = types.first, "SCIJFD".utf8.contains(type) || access == .get && type == UInt8(ascii: "V")
-        else {
-            throw UnsupportedDiagnostic(
-                context: methodContext, offset: offset,
-                message: "VarHandle.\(name)\(descriptor) is not supported on a view of a byte[]")
+        let moved = types.params.dropFirst(2)
+        guard types.params.count >= 2, ["I", "S", "B", "C"].contains(types.params[1]), moved.count <= 2 else {
+            throw fail("VarHandle.\(name) on a view of bytes needs an index", at: offset)
         }
-        let value = access == .set ? try popSlot(depth: &depth) : nil
+        // The operation, whether it is more than a plain one, what holds the
+        // bytes, and a letter for the type of each value and of the result.
+        var letters = access.number + (["get", "set"].contains(name) ? 0 : 16)
+        var values = ["0", "0"]
+        for (position, type) in moved.enumerated().reversed() {
+            values[position] = try popSlot(depth: &depth)
+            letters |= typeLetter(type) << (8 * (position + 1))
+        }
+        letters |= typeLetter(types.ret) << 24
         let index = try popIntSlot(depth: &depth)
-        let bytes = try popRefSlot(depth: &depth)
-        let handle = try popRefSlot(depth: &depth)
-        if let value {
-            declares.insert("declare void @spacebound_byte_view_set(ptr, ptr, i32, i32, i64)")
-            emit("  call void @spacebound_byte_view_set(ptr \(handle), ptr \(bytes), i32 \(index), i32 \(type), i64 \(value))")
-        } else {
-            declares.insert("declare i64 @spacebound_byte_view_get(ptr, ptr, i32, i32)")
-            let result = fresh("%vhb")
-            emit(
-                "  \(result) = call i64 @spacebound_byte_view_get(ptr \(handle), ptr \(bytes), i32 \(index), i32 \(type))")
-            if type != UInt8(ascii: "V") {
-                emit("  store i64 \(result), ptr \(slot(depth))")
-                depth += 1
+        let isBuffer = types.params[0] != "[B"
+        let holder = isBuffer ? try emitNullCheck(try popSlot(depth: &depth), offset: offset) : try popRefSlot(depth: &depth)
+        var bytes = holder, place = "0", length = "0", isReadOnly = "0"
+        if isBuffer {
+            letters |= 32
+            func load(_ key: String, of owner: String, as type: String, emitter: inout MethodEmitter) throws -> String {
+                let address = try emitter.fieldAddress(key, of: owner, in: holder, offset: offset)
+                let value = emitter.fresh("%vwf")
+                emitter.emit("  \(value) = load \(type), ptr \(address)")
+                return value
             }
+            bytes = try load("hb:[B", of: "java/nio/ByteBuffer", as: "ptr", emitter: &self)
+            place = try load("address:J", of: "java/nio/Buffer", as: "i64", emitter: &self)
+            length = try load("limit:I", of: "java/nio/Buffer", as: "i32", emitter: &self)
+            let flag = try load("isReadOnly:Z", of: "java/nio/ByteBuffer", as: "i8", emitter: &self)
+            isReadOnly = fresh("%vwf")
+            emit("  \(isReadOnly) = zext i8 \(flag) to i32")
+        }
+        let handle = try popRefSlot(depth: &depth)
+        declares.insert("declare i64 @spacebound_view_access(ptr, ptr, i64, i32, i32, i32, i32, i64, i64, ptr)")
+        let (label, count) = stringConstant(name, prefix: ".vhn")
+        let result = fresh("%vwr")
+        emit(
+            "  \(result) = call i64 @spacebound_view_access(ptr \(handle), ptr \(bytes), i64 \(place), i32 \(length), i32 \(isReadOnly), i32 \(index), i32 \(letters), i64 \(values[0]), i64 \(values[1]), ptr \(constPtr(label, count)))"
+        )
+        if types.ret != "V" {
+            emit("  store i64 \(result), ptr \(slot(depth))")
+            depth += 1
         }
         emitPendingCheck(at: offset)
     }
