@@ -320,13 +320,16 @@ final class FrameworkRules {
         }
     }
 
-    /// A `Class.getMethod` call names a method and often a class nearby. Root
+    /// A `Class.getMethod` or `Lookup.findStatic` call names a method and often a class nearby. Root
     /// the method on the non-platform classes that the same class names and
     /// that share its archive, as Hibernate's validation integrator does.
     func isReflectionGetMethod(_ target: MemberTarget) -> Bool {
         target.owner == "java/lang/Class"
             && ["getMethod", "getDeclaredMethod"].contains(target.name)
             && target.descriptor.hasPrefix("(Ljava/lang/String;")
+            // A lookup has the class and the name as its first arguments.
+            || target.owner == "java/lang/invoke/MethodHandles$Lookup"
+                && ["findStatic", "findVirtual", "findSpecial"].contains(target.name)
     }
 
     func keepReflectionGetMethod(
