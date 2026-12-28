@@ -12,6 +12,18 @@ public class TraceLines {
         }
     }
 
+    interface Taker {
+        void take(int n);
+
+        /** Both calls are the last of the method and look alike. */
+        static void either(Taker taker, boolean first, int n) {
+            if (first)
+                taker.take(n);
+            else
+                taker.take(n);
+        }
+    }
+
     static void show(Throwable t) {
         StringBuilder text = new StringBuilder(t.getClass().getSimpleName());
         for (StackTraceElement e : t.getStackTrace()) {
@@ -90,6 +102,19 @@ public class TraceLines {
         try { twice(s, 2); } catch (IllegalArgumentException e) { show(e); }
         try { twice(s, -2); } catch (IllegalArgumentException e) { show(e); }
         try { twice(null, 1); } catch (NullPointerException e) { show(e); }
+        Taker taker = n -> check(n);
+        Taker proxy = (Taker) java.lang.reflect.Proxy.newProxyInstance(TraceLines.class.getClassLoader(),
+            new Class<?>[] {Taker.class}, (self, method, arguments) -> { throw new ArithmeticException(); });
+        for (boolean first : new boolean[] {true, false}) {
+            try { Taker.either(taker, first, 41); } catch (ArithmeticException e) { show(e); }
+            try {
+                Taker.either(proxy, first, 1);
+            } catch (ArithmeticException e) {
+                for (StackTraceElement at : e.getStackTrace()) {
+                    if (at.getMethodName().equals("either")) System.out.println(at);
+                }
+            }
+        }
         try { loop(TraceLines::check); } catch (ArithmeticException e) { show(e); }
         try { loop(n -> n == -30 ? check(-57) : 1); } catch (ArithmeticException e) { show(e); }
 
