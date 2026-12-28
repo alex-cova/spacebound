@@ -44,6 +44,7 @@ check() { # name main-class
 }
 
 check fields ReflFields
+check lookups ReflLookups
 check invoke ReflInvoke
 check calls ReflectCalls
 

@@ -174,13 +174,19 @@ The compiler now shares identical file contents without changing resource
 names, roots or lookup order. It keeps each raw archive accessible. For
 ordinary ZIP entries it checks the candidate payload against the bytes
 returned by the regular loader. Stored entries can point directly into the
-archive. On macOS, DEFLATE entries can point to the compressed stream.
-The runtime expands those entries on first open and keeps the resulting
-buffers for the life of the process. Memory use can grow as more files open.
-Other platforms retain extracted copies of compressed files. Unsupported
-layouts and failed byte comparisons fall back to separate storage.
+archive, and DEFLATE entries at the compressed stream. The runtime expands
+those entries on first open and keeps the resulting buffers for the life of the
+process. Memory use can grow as more files open. macOS has a library for that;
+elsewhere the runtime brings its own code (`runtime/sb_inflate.h`), and the
+compiler compares the size and the checksum of an entry in place of its bytes.
+Unsupported layouts and failed comparisons fall back to separate storage.
 
-The PetClinic resource image fell to **73,283,208 bytes** (down 65.6%).
+On Linux x86-64 at `-O0` that takes PetClinic from 953,520,392 to
+**815,587,592 bytes** and the program of `fixtures/boot` from 330,742,840 to
+**297,618,488**. The latter starts as fast as before and uses 290 MB of memory
+instead of 270, because it expands what it opens.
+
+On macOS the PetClinic resource image fell to **73,283,208 bytes** (down 65.6%).
 The following measurements use the same JAR and reflection flags as the
 previous comparison. Startup measures one launch through the first complete
 homepage response. Peak RSS covers that launch through shutdown.
