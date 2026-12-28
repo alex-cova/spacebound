@@ -10,7 +10,8 @@ The [v10 contract](beta-subset-v10.md) includes the collector.
 - **Stop-the-world mark-sweep.** One collection runs at a time while every other Java thread is stopped. It starts when the program has allocated 32 MB since the last one.
 - **Two generations.** The mark bits of a collection stay set, and that makes its survivors old. A young collection starts from the roots, stops at old objects and frees only what was allocated since the last one, so its cost follows the new objects that survive. A full collection clears all marks first. It runs when the old objects have doubled, and by at least 32 MB, or when the program calls `System.gc()`.
 - **Cards find the old objects that changed.** Compiled code sets a byte for the 1 KB around the place where it stores a reference in an object or array, and `sb_gc_touch` does the same for the runtime's C code. A young collection scans the old objects in those places. It also scans once more each object that a stack or register has pointed to since it was new, because the frame that made the object can still fill it in without setting a card. Buffers and structs that the runtime writes (`alloc_refs`, `alloc_struct`, `alloc_native`) are always scanned.
-- **Objects never move.** The identity hash is the address, and monitors and exception records are keyed by it.
+- **Objects can move, when it frees memory.** After marking, the collector looks for chunks in which few objects are left, moves those objects to free cells of other chunks, and corrects the references to them. The emptied chunks serve new objects of any size, and a full collection gives the memory of most of them back to the system. The step costs a second look at the references that marking followed, so it only runs when at least 8 chunks (2 MB) and an eighth of the chunks in use become free. Large objects never move.
+- **What can't be corrected is not moved.** Words on stacks, in registers and in the runtime's own structs may be references or just look like one, so an object that one of them points to stays where it is during that collection. So does an object whose address is a key: that of a monitor or of an exception record. The identity hash is the address, so an object stays for good once its hash was asked for.
 - **Stacks and registers are scanned conservatively.** Any word that points into an object, also into its middle, keeps it. Compiled code therefore needs no stack maps, at any optimization level. The cost is that a stale word can keep garbage for longer.
 - **Objects are scanned by type.** The compiler emits the offsets of the reference fields of each class (`gc_refs`), and each module registers its static reference fields. A class with an unknown superclass has no map and every word is scanned.
 - **Weak and phantom references are cleared after marking.** Their map has a negative count and names the referent and the queue at the end, so marking skips the referent. A cleared reference that has a queue waits in the collector, and the queue enqueues it at the next `poll`, `remove` or `isEnqueued`; there is no reference handler thread. Soft references are strong: the JVM only promises to clear them before it runs out of memory. Because stacks are scanned conservatively, a stale word can delay clearing.
@@ -26,8 +27,9 @@ Environment variables of the compiled program:
 | Variable | Effect |
 |---|---|
 | `SPACEBOUND_GC=0` | Never collect |
-| `SPACEBOUND_GC_LOG=1` | One line on stderr per collection: young or full, allocated, live, pause |
-| `SPACEBOUND_GC_STRESS=N` | Collect every N allocations, every eighth time in full, and overwrite freed memory, to find missed references |
+| `SPACEBOUND_GC_LOG=1` | One line on stderr per collection: young or full, allocated, live, objects moved, pause |
+| `SPACEBOUND_GC_STRESS=N` | Collect every N allocations, every eighth time in full, move every object that can move, and overwrite freed memory, to find missed references |
+| `SPACEBOUND_GC_MOVE=0` | Leave all objects in place. A mistake that goes away with this is a reference that was not corrected |
 | `SPACEBOUND_GC_VERIFY=1` | Mark everything again after each young collection, and stop at the first object it would have freed by mistake. The message names the object and the one that refers to it |
 
 `System.gc()` runs a full collection at once.
@@ -36,7 +38,7 @@ Environment variables of the compiled program:
 
 Breaking one of these frees a live object or hangs a collection.
 
-1. A reference stored in `malloc` memory is invisible. Use `alloc_refs` for a buffer of references, or make the table a root in `sb_gc_mark_roots`.
+1. A reference stored in `malloc` memory is invisible. Use `alloc_refs` for a buffer of references, or make the table a root in `sb_gc_mark_roots`: with `sb_gc_visit` and the address of the place if it always holds a reference, and otherwise with `sb_gc_mark`, which keeps the object in place. A weak table needs its places in `sb_gc_visit_weak` as well. If the address of an object is a key, add it to `sb_gc_pin_keys`.
 2. `spacebound_alloc` and `alloc_native` memory must start with a class pointer. Use `alloc_atomic` for memory without references.
 3. After storing a reference in an object or array that the function did not make itself, call `sb_gc_touch` with the address of the field or element, or `sb_gc_touch_range` for several. Structs from `alloc_struct` and `alloc_native`, and buffers from `alloc_refs`, need no call.
 4. Wrap a call that can block in `sb_gc_enter_safe()` and `sb_gc_leave_safe()`, and touch no Java object in between.
