@@ -24,7 +24,7 @@ still open, and the table says how far each part is.
 |---|---|
 | 1. JVM fundamentals | Done on Linux. See [below](#phase-1-jvm-fundamentals) for the exceptions |
 | 2. Object model | Done on Linux. See [below](#phase-2-object-model) for the exceptions |
-| 3. Core `java.lang` | The public methods of its values, strings, boxes and exceptions give the JVM's answers, see [below](#phases-3-to-5-calls-with-sample-values), and `scripts/check-core.sh` (`LangCore`, GC-stress variant) matches. `Thread`, `Class` and `Process` are compared by programs only |
+| 3. Core `java.lang` | The public methods of its values, strings, boxes and exceptions give the JVM's answers, see [below](#phases-3-to-5-calls-with-sample-values), and `scripts/check-core.sh` (`LangCore`, GC-stress variant) matches. `Thread` and `Process` are compared by programs only |
 | 4. Collections and utilities | The public methods of the collections, `java.math`, `java.time`, `java.text`, regular expressions and streams give the JVM's answers, and `check-core.sh` (`CollectionsCore`) matches |
 | 5. Concurrency | The atomics, locks, queues and futures give the JVM's answers for calls of one thread, and `check-core.sh` (`ConcurrencyCore`) matches. Programs of many threads are fewer |
 | 6. Reflection and dynamic features | Mostly there: any class of `java.base` loads, and method handles, proxies, generic types, class loaders and reachability metadata work. See [below](#phase-6-reflection-and-dynamic-features) |
@@ -342,7 +342,7 @@ ahead-of-time compiler without an interpreter. `defineClass` throws an
 `scripts/check-api.sh` calls the public methods and constructors of the JDK's
 classes with sample values, on the JVM and natively, and compares each answer,
 exceptions and their messages included. `fixtures/api/samples.txt` has the
-classes, in nine groups, and the values. A generator writes a call for each
+classes, in ten groups, and the values. A generator writes a call for each
 member with several combinations of them.
 
 | Group | Calls | Members |
@@ -356,8 +356,9 @@ member with several combinations of them.
 | `streams` | 908 | 325 |
 | `concurrency` | 2,398 | 591 |
 | `io`, with buffers, charsets, paths and URLs | 2,255 | 553 |
+| `reflection`, with annotations and modules | 3,492 | 313 |
 
-All 23,480 answers are the JVM's, except for those of three members.
+All 26,972 answers are the JVM's, except for those of four members.
 `fixtures/api/differences.txt` lists them with the reason. The comparison found
 what programs written by hand had missed: `Arrays.compare` of bytes, ranges of
 `copyOfRange`, `String` methods in a case or two each, the symbols of
@@ -398,3 +399,9 @@ nothing about programs in which many threads work at once.
    The build keeps Spring metadata resource classes narrowly by reachable
    factory/auto-config conditions and Hibernate runs with its no-proxy
    `BytecodeProvider` (runtime class definition is not supported).
+
+[`fixtures/clinic`](../fixtures/clinic) is a larger program: pages made from
+templates (Thymeleaf), forms and their messages in two languages, and a database
+(Hibernate over H2). Nothing in it is written for Spacebound.
+`scripts/check-clinic.sh`, which `check-boot.sh` runs too, asks it twenty
+questions on the JVM and natively and compares the answers.

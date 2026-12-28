@@ -6,8 +6,9 @@ import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.lang.reflect.RecordComponent;
-import java.lang.reflect.ReflectionAnnotations;
 import java.lang.reflect.AccessFlag;
+import java.lang.reflect.AccessibleObjectMethods;
+import java.lang.reflect.AnnotatedType;
 import java.lang.reflect.Modifier;
 import java.lang.reflect.Type;
 import java.lang.reflect.TypeVariable;
@@ -18,12 +19,17 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import sun.reflect.annotation.AnnotationSupport;
+import sun.reflect.annotation.TypeAnnotationParser;
 
 /** Methods of <code>Class</code> that the runtime does not have. See the README of these sources. */
 public final class ClassMethods {
     static Class<?> forName(Module module, String name) {
         Objects.requireNonNull(module);
         Objects.requireNonNull(name);
+        if (name.startsWith("[")) {
+            return null;
+        }
         try {
             Class<?> found = Class.forName(name, false, module.getClassLoader());
             return found.getModule() == module ? found : null;
@@ -130,20 +136,73 @@ public final class ClassMethods {
         return getPermittedSubclasses(type);
     }
 
+    /** Names with a semicolon after each, or null for a class that is not the host of a nest. */
+    private static native String nestNames(Class<?> host);
+
+    static Class<?>[] getNestMembers(Class<?> type) {
+        Class<?> host = type.isArray() || type.isPrimitive() ? type : type.getNestHost();
+        String names = host.isArray() || host.isPrimitive() ? null : nestNames(host);
+        List<Class<?>> members = new ArrayList<>();
+        members.add(host);
+        for (String name : names == null ? new String[0] : names.split(";")) {
+            try {
+                members.add(Class.forName(name.replace('/', '.'), false, host.getClassLoader()));
+            } catch (ClassNotFoundException e) {
+                // The JVM leaves it out too.
+            }
+        }
+        return members.toArray(new Class<?>[0]);
+    }
+
+    static Class<?>[] getClasses(Class<?> type) {
+        List<Class<?>> classes = new ArrayList<>();
+        for (Class<?> each = type; each != null; each = each.getSuperclass()) {
+            for (Class<?> member : each.getDeclaredClasses()) {
+                if (Modifier.isPublic(member.getModifiers())) {
+                    classes.add(member);
+                }
+            }
+        }
+        return classes.toArray(new Class<?>[0]);
+    }
+
+    static Set<AccessFlag> accessFlags(Class<?> type) {
+        int flags = type.getModifiers();
+        if (type.isMemberClass() || type.isLocalClass() || type.isAnonymousClass() || type.isArray()) {
+            return AccessFlag.maskToAccessFlags(flags, AccessFlag.Location.INNER_CLASS);
+        }
+        // Compilers set this one for every class, and getModifiers leaves it out.
+        boolean isSuper = !type.isInterface() && !type.isPrimitive();
+        return AccessFlag.maskToAccessFlags(isSuper ? flags | AccessFlag.SUPER.mask() : flags, AccessFlag.Location.CLASS);
+    }
+
+    static AnnotatedType getAnnotatedSuperclass(Class<?> type) {
+        return type == Object.class || type.isInterface() || type.isArray() || type.isPrimitive() ? null
+                : TypeAnnotationParser.buildAnnotatedSuperclass(null, null, type);
+    }
+
+    static AnnotatedType[] getAnnotatedInterfaces(Class<?> type) {
+        return TypeAnnotationParser.buildAnnotatedInterfaces(null, null, type);
+    }
+
+    static <A extends Annotation> A[] getAnnotationsByType(Class<?> type, Class<A> annotation) {
+        Objects.requireNonNull(annotation);
+        return AnnotationSupport.getAssociatedAnnotations(
+                AccessibleObjectMethods.declaredAnnotations(type), type, annotation);
+    }
+
+    static <A extends Annotation> A[] getDeclaredAnnotationsByType(Class<?> type, Class<A> annotation) {
+        Objects.requireNonNull(annotation);
+        return AnnotationSupport.getDirectlyAndIndirectlyPresent(
+                AccessibleObjectMethods.declaredAnnotations(type), annotation);
+    }
+
     static boolean isHidden(Class<?> type) {
         return hasHiddenName(type);
     }
 
     static boolean isUnnamedClass(Class<?> type) {
         return !type.getModule().isNamed();
-    }
-
-    static <T extends Annotation> T[] getAnnotationsByType(Class<?> type, Class<T> annotationClass) {
-        return ReflectionAnnotations.byType(type.getAnnotations(), annotationClass);
-    }
-
-    static <T extends Annotation> T[] getDeclaredAnnotationsByType(Class<?> type, Class<T> annotationClass) {
-        return ReflectionAnnotations.byType(type.getDeclaredAnnotations(), annotationClass);
     }
 
     private static native boolean hasHiddenName(Class<?> type);
@@ -327,22 +386,4 @@ public final class ClassMethods {
         return false;
     }
 
-    static Set<AccessFlag> accessFlags(Class<?> type) {
-        boolean inner = type.isMemberClass() || type.isLocalClass() || type.isAnonymousClass() || type.isArray();
-        AccessFlag.Location location = inner ? AccessFlag.Location.INNER_CLASS : AccessFlag.Location.CLASS;
-        int flags = inner ? type.getModifiers() : rawAccessFlags(type);
-        return AccessFlag.maskToAccessFlags(flags, location);
-    }
-
-    static Class<?>[] getClasses(Class<?> type) {
-        List<Class<?>> out = new ArrayList<>();
-        for (Class<?> current = type; current != null; current = current.getSuperclass()) {
-            for (Class<?> member : current.getDeclaredClasses()) {
-                if (Modifier.isPublic(member.getModifiers())) {
-                    out.add(member);
-                }
-            }
-        }
-        return out.toArray(new Class<?>[0]);
-    }
 }

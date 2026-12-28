@@ -205,7 +205,7 @@ static void member_refused(spacebound_class_t *declaring, int32_t modifiers) {
 }
 
 // Where the value of a field is, or NULL after an exception.
-static void *field_place(spacebound_field_obj_t *f, void *object, const char *verb) {
+static void *field_place(spacebound_field_obj_t *f, void *object, const char *verb, const char *join) {
     if (!f->is_static) {
         if (!object) {
             spacebound_throw_builtin(
@@ -215,7 +215,7 @@ static void *field_place(spacebound_field_obj_t *f, void *object, const char *ve
         if (!spacebound_instanceof(object, f->declaring->name)) {
             char name[512];
             dotted_name(*(spacebound_class_t **)object, name, sizeof(name));
-            field_refused("java/lang/IllegalArgumentException", f, verb, "on", name);
+            field_refused("java/lang/IllegalArgumentException", f, verb, join, name);
             return NULL;
         }
     }
@@ -232,6 +232,11 @@ static void *field_place(spacebound_field_obj_t *f, void *object, const char *ve
 // A field that may be read, or NULL after an exception.
 static spacebound_field_obj_t *field_allowed(void *field, void *object) {
     spacebound_field_obj_t *f = reflect_field_checked(field);
+    if (f && !f->is_static && !f->accessible && !object) {
+        spacebound_throw_builtin(
+            "java/lang/NullPointerException", "Cannot invoke \"Object.getClass()\" because \"obj\" is null");
+        return NULL;
+    }
     if (f && !reflect_member_accessible(f->declaring, f->modifiers, f->accessible, object, f->is_static)) {
         member_refused(f->declaring, f->modifiers);
         return NULL;
@@ -273,10 +278,10 @@ void *spacebound_reflect_field_get(void *field, void *object) {
         return constant;
     }
     reflect_reg_t *reg = f->place ? NULL : bundle_of(f->declaring);
-    if (reg && reg->calls) {
+    if (reg && reg->calls && f->index >= 0) {
         return call_described(reg->calls, f->index, NULL, NULL);
     }
-    void *place = field_place(f, object, "get");
+    void *place = field_place(f, object, "get", "on");
     if (!place) {
         return NULL;
     }
@@ -302,7 +307,7 @@ static int64_t field_get_as(void *field, void *object, char wanted) {
         spacebound_throw_builtin("java/lang/IllegalArgumentException", message);
         return 0;
     }
-    void *place = field_place(f, object, "get");
+    void *place = field_place(f, object, "get", "on");
     return place ? value_widened(value_read(place, kind, field_is_volatile(f)), wanted).bits : 0;
 }
 
@@ -315,7 +320,8 @@ static int field_is_read_only(const spacebound_field_obj_t *f) {
 
 void spacebound_reflect_field_set(void *field, void *object, void *value) {
     spacebound_field_obj_t *f = field_allowed(field, object);
-    void *place = f ? field_place(f, object, "set") : NULL;
+    // The JDK words it so for a value that it takes out of its box.
+    void *place = f ? field_place(f, object, "set", primitive_width(f->descriptor[0]) ? "to" : "on") : NULL;
     if (!place) {
         return;
     }
@@ -351,7 +357,7 @@ static void field_set_as(void *field, void *object, field_value_t value) {
         field_refused_value("java/lang/IllegalArgumentException", f, value);
         return;
     }
-    void *place = field_place(f, object, "set");
+    void *place = field_place(f, object, "set", "on");
     if (!place) {
         return;
     }
