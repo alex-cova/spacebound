@@ -43,7 +43,7 @@ check() { # main-class classes
   if [ "$bad" = 0 ]; then echo "ok $main"; else fail=1; fi
 }
 
-for main in Numbers Arrays1 Flow ArrayClasses Thrown Traces TraceLines Dispatch DirectCalls Identity Startup SwitchLabels LambdaBridges HiddenMethods one.Leaf; do check "$main" "$OUT/src"; done
+for main in Numbers Arrays1 Flow ArrayClasses Thrown Traces TraceLines Concats Dispatch DirectCalls Identity Startup SwitchLabels LambdaBridges HiddenMethods one.Leaf; do check "$main" "$OUT/src"; done
 
 generate RawCode "$OUT/code"
 check Raw "$OUT/code"

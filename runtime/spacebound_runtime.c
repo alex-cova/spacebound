@@ -4177,48 +4177,80 @@ void *spacebound_string_null(void) {
     return LITERAL("null");
 }
 
-// The recipe ends with a zero byte and has the bytes C0 80 for a zero character.
-void *spacebound_concat(const char *recipe, void **consts, int nconsts, void **args, int nargs) {
-    // First pass: measure.
+// Concatenation. In the recipe, 1 and a letter stand for the next argument,
+// 2 comes before a byte that is a 1 or a 2 itself, and C0 80 is a zero
+// character. `emitInvokeDynamic` in Codegen.swift writes it.
+//
+// The new String is the only object that this makes: numbers are written to
+// the stack first.
+void *spacebound_concat(const char *recipe, const int64_t *args, int count) {
+    enum { WIDEST = 32 }; // more than any number needs
+    typedef struct {
+        const char *data;
+        int len;
+    } piece_t;
+    piece_t pieces[count + 1];
+    char numbers[count * WIDEST + 1];
     size_t total = 0;
-    int ai = 0;
-    int ci = 0;
+    int used = 0;
     for (const char *p = recipe; *p; p++) {
-        if (*p == '\001') {
-            string_t *s = ai < nargs ? args[ai++] : NULL;
-            total += s ? (size_t)s->len : 4;
-        } else if (*p == '\002') {
-            string_t *s = ci < nconsts ? consts[ci++] : NULL;
-            total += s ? (size_t)s->len : 0;
-        } else {
-            p += *p == '\xC0';
-            total += 1;
+        if (*p != '\001') {
+            p += *p == '\002' || *p == '\xC0';
+            total++;
+            continue;
         }
+        int64_t value = args[used];
+        char *number = numbers + used * WIDEST;
+        piece_t piece = {number, 0};
+        switch (*++p) {
+        case 'I':
+            piece.len = put_decimal(number, (int)value);
+            break;
+        case 'J':
+            piece.len = put_decimal(number, value);
+            break;
+        case 'C':
+            piece.len = encode_code_point((uint32_t)value & 0xffffu, number);
+            break;
+        case 'Z':
+            piece = value & 1 ? (piece_t){"true", 4} : (piece_t){"false", 5};
+            break;
+        case 'F': {
+            uint32_t bits = (uint32_t)value;
+            float f;
+            memcpy(&f, &bits, sizeof(f));
+            format_fp(number, WIDEST, (double)f, 1);
+            piece.len = (int)strlen(number);
+            break;
+        }
+        case 'D': {
+            double d;
+            memcpy(&d, &value, sizeof(d));
+            format_fp(number, WIDEST, d, 0);
+            piece.len = (int)strlen(number);
+            break;
+        }
+        default: {
+            const string_t *s = (const string_t *)(uintptr_t)value;
+            piece = s ? (piece_t){s->data, s->len} : (piece_t){"null", 4};
+        }
+        }
+        pieces[used++] = piece;
+        total += (size_t)piece.len;
     }
     string_t *out = string_alloc((int)total);
     char *dst = out->data;
-    ai = 0;
-    ci = 0;
+    used = 0;
     for (const char *p = recipe; *p; p++) {
         if (*p == '\001') {
-            string_t *s = ai < nargs ? args[ai++] : NULL;
-            if (s) {
-                memcpy(dst, s->data, (size_t)s->len);
-                dst += s->len;
-            } else {
-                memcpy(dst, "null", 4);
-                dst += 4;
-            }
-        } else if (*p == '\002') {
-            string_t *s = ci < nconsts ? consts[ci++] : NULL;
-            if (s) {
-                memcpy(dst, s->data, (size_t)s->len);
-                dst += s->len;
-            }
+            memcpy(dst, pieces[used].data, (size_t)pieces[used].len);
+            dst += pieces[used++].len;
+            p++;
         } else if (*p == '\xC0') {
             *dst++ = '\0';
             p++;
         } else {
+            p += *p == '\002';
             *dst++ = *p;
         }
     }
