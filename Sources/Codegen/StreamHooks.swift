@@ -23,6 +23,10 @@ func streamFunction(owner: String, name: String, descriptor: String) -> String? 
     case ("java/lang/ClassMethods", "permittedNames", _): return "spacebound_class_permitted"
     case ("java/lang/ClassMethods", "genericSignature", _): return "spacebound_class_generic_signature"
     case ("java/lang/ClassMethods", "rawAccessFlags", _): return "spacebound_class_access_flags_raw"
+    case ("java/lang/reflect/RecordComponentMethods", "signature", _): return "spacebound_component_signature"
+    case ("java/lang/reflect/MethodMethods", "callExactly", _): return "spacebound_reflect_call_exactly"
+    case ("java/lang/ClassMethods", "nestNames", _): return "spacebound_class_nest_members"
+    case ("sun/reflect/annotation/TypeAnnotationParserMethods", "found", _): return "spacebound_element_type_annotations"
     case ("java/lang/ClassMethods", "hasHiddenName", _): return "spacebound_class_is_hidden"
     case ("java/util/ServiceLoaderMethods", "provider", _): return "spacebound_service_module_provider"
     case ("java/lang/ModuleLayerMethods", "module", _): return "spacebound_module_of_layer"
@@ -85,6 +89,7 @@ func streamFunction(owner: String, name: String, descriptor: String) -> String? 
     case ("sun/management/VMManagementImpl", "getPeakThreadCount", _): return "spacebound_management_peak_threads"
     case ("sun/management/VMManagementImpl", "getTotalThreadCount", _): return "spacebound_management_all_threads"
     case ("sun/management/ThreadImpl", "resetPeakThreadCount0", _): return "spacebound_management_reset_peak"
+    case ("sun/management/ThreadImplMethods", "monitorHolder", _): return "spacebound_management_monitor_holder"
     // The times and the memory of single threads are not measured, and nothing is printed.
     case ("sun/management/VMManagementImpl", "isThreadContentionMonitoringEnabled", _),
         ("sun/management/VMManagementImpl", "isThreadCpuTimeEnabled", _),
@@ -190,7 +195,7 @@ func isStreamNoOp(owner: String, name: String) -> Bool {
     // They tell the JVM where the native code of a class and its fields are.
     if ["registerNatives", "initIDs"].contains(name), isPlatformClassName(owner) { return true }
     // What the native code would tell the class about itself stays as it is.
-    if owner == "java/lang/ProcessHandleImpl" && name == "initNative"
+    if owner == "java/lang/ProcessHandleImpl" && name == "initNative" || owner == "java/lang/ProcessImpl" && name == "init"
         || owner == "sun/management/VMManagementImpl" && name == "initOptionalSupportFields"
     { return true }
     switch (owner, name) {

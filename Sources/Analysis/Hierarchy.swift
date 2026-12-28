@@ -327,21 +327,27 @@ public struct ClassHierarchy: Sendable {
         return nil
     }
 
+    /// The method that `invokeinterface` names, by section 5.4.3.4 of the JVM specification. Superinterfaces
+    /// can have a private or a static method of the same name, which does not count.
     func findInterfaceMethod(_ interface: String, name: String, descriptor: String) -> (String, MethodInfo)? {
-        var seen = Set<String>()
-        var work = [interface]
-        while let next = work.popLast() {
-            if seen.contains(next) { continue }
-            seen.insert(next)
-            guard let classFile = classes[next] else { continue }
-            if let method = classFile.methods.first(where: { $0.name == name && $0.descriptor == descriptor }) {
-                return (next, method)
-            }
-            work += classFile.interfaces
+        if let own = classes[interface]?.methods.first(where: { $0.name == name && $0.descriptor == descriptor }) {
+            return (interface, own)
         }
         // Public Object methods are callable through interfaces.
-        if let found = findInChain("java/lang/Object", name: name, descriptor: descriptor) {
+        if let found = findInChain("java/lang/Object", name: name, descriptor: descriptor),
+            found.1.accessFlags & 0x0009 == 0x0001
+        {
             return found
+        }
+        if let found = maximallySpecificInterfaceMethod(of: interface, name: name, descriptor: descriptor) {
+            return found
+        }
+        for iface in orderedInterfaces(of: interface) {
+            if let method = classes[iface]?.methods.first(where: {
+                $0.name == name && $0.descriptor == descriptor && $0.accessFlags & 0x000A == 0
+            }) {
+                return (iface, method)
+            }
         }
         return nil
     }

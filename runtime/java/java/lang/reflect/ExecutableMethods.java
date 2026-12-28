@@ -2,26 +2,16 @@ package java.lang.reflect;
 
 import java.lang.ClassMethods;
 import java.lang.annotation.Annotation;
-import java.lang.reflect.AccessFlag;
 import java.util.Set;
 import java.util.StringJoiner;
+import sun.reflect.annotation.TypeAnnotation.TypeAnnotationTarget;
+import sun.reflect.annotation.TypeAnnotationParser;
+import sun.reflect.generics.reflectiveObjects.ParameterizedTypeImpl;
 
 /** Methods of <code>Executable</code> that the runtime does not have. See the README of these sources. */
 final class ExecutableMethods {
     static Parameter[] getParameters0(Executable executable) {
         return executable.getParameters();
-    }
-
-    static Set<AccessFlag> accessFlags(Executable executable) {
-        return AccessFlag.maskToAccessFlags(executable.getModifiers(), AccessFlag.Location.METHOD);
-    }
-
-    static AnnotatedType getAnnotatedReceiverType(Executable executable) {
-        return null;
-    }
-
-    static <T extends Annotation> T[] getAnnotationsByType(Executable executable, Class<T> type) {
-        return ReflectionAnnotations.byType(executable.getAnnotations(), type);
     }
 
     static String toGenericString(Executable executable) {
@@ -65,6 +55,61 @@ final class ExecutableMethods {
             before = ",";
         }
         return text.toString();
+    }
+
+    static Set<AccessFlag> accessFlags(Executable executable) {
+        return AccessFlag.maskToAccessFlags(executable.getModifiers(), AccessFlag.Location.METHOD);
+    }
+
+    static <T extends Annotation> T[] getAnnotationsByType(Executable executable, Class<T> type) {
+        return AccessibleObjectMethods.annotationsByType(executable, type);
+    }
+
+    static <T extends Annotation> T[] getDeclaredAnnotationsByType(Executable executable, Class<T> type) {
+        return AccessibleObjectMethods.annotationsByType(executable, type);
+    }
+
+    static AnnotatedType getAnnotatedReturnType(Executable executable) {
+        Type type = executable instanceof Method method ? method.getGenericReturnType() : executable.getDeclaringClass();
+        return TypeAnnotationParser.buildAnnotatedType(
+                null, null, executable, executable.getDeclaringClass(), type, TypeAnnotationTarget.METHOD_RETURN);
+    }
+
+    static AnnotatedType getAnnotatedReceiverType(Executable executable) {
+        Class<?> type = executable.getDeclaringClass();
+        if (executable instanceof Constructor<?>) {
+            // The receiver of the constructor of an inner class is the object around it.
+            if (type.getDeclaringClass() == null || Modifier.isStatic(type.getModifiers())) {
+                return null;
+            }
+            type = type.getDeclaringClass();
+        } else if (Modifier.isStatic(executable.getModifiers())) {
+            return null;
+        }
+        return TypeAnnotationParser.buildAnnotatedType(
+                null, null, executable, executable.getDeclaringClass(), parameterize(type), TypeAnnotationTarget.METHOD_RECEIVER);
+    }
+
+    private static Type parameterize(Class<?> type) {
+        TypeVariable<?>[] variables = type.getTypeParameters();
+        Class<?> outer = type.getDeclaringClass();
+        Type owner = outer == null || Modifier.isStatic(type.getModifiers()) ? null : parameterize(outer);
+        boolean isPlain = variables.length == 0 && (owner == null || owner instanceof Class<?>);
+        return isPlain ? type : ParameterizedTypeImpl.make(type, variables, owner);
+    }
+
+    static AnnotatedType[] getAnnotatedParameterTypes(Executable executable) {
+        Type[] types = executable.getGenericParameterTypes();
+        Class<?>[] all = executable.getParameterTypes();
+        return TypeAnnotationParser.buildAnnotatedTypes(
+                null, null, executable, executable.getDeclaringClass(), types.length == all.length ? types : all,
+                TypeAnnotationTarget.METHOD_FORMAL_PARAMETER);
+    }
+
+    static AnnotatedType[] getAnnotatedExceptionTypes(Executable executable) {
+        return TypeAnnotationParser.buildAnnotatedTypes(
+                null, null, executable, executable.getDeclaringClass(), executable.getGenericExceptionTypes(),
+                TypeAnnotationTarget.THROWS);
     }
 
     private static void append(StringBuilder text, int modifiers) {

@@ -70,6 +70,28 @@ struct HierarchyTests {
         }
     }
 
+    @Test("invokeinterface skips private and static methods of superinterfaces")
+    func interfaceSkipsHiddenMethods() {
+        func interface(_ name: String, extends parents: [String], access: UInt16?) -> ClassFile {
+            let methods = access.map {
+                [Asm.AsmMethod(access: $0, name: "m", desc: "()I", maxStack: 1, maxLocals: 1, code: [0x03, 0xAC], handlers: [])]
+            }
+            return Asm().build(thisClass: name, interfaces: parents, access: 0x0601, methods: methods ?? [])
+        }
+        let parents = ["Default", "Hidden", "Static"]
+        for order in [parents, parents.reversed()] {
+            let hierarchy = ClassHierarchy(classes: [
+                "Default": interface("Default", extends: [], access: 0x0001),
+                "Hidden": interface("Hidden", extends: [], access: 0x0002),
+                "Static": interface("Static", extends: [], access: 0x0009),
+                "All": interface("All", extends: order, access: nil),
+            ])
+            guard case .found(let owner, _) = hierarchy.method(in: "All", name: "m", descriptor: "()I", kind: .interface)
+            else { Issue.record("nothing found"); return }
+            #expect(owner == "Default")
+        }
+    }
+
     @Test("invokespecial on an interface finds the superinterface default")
     func specialFindsSuperinterfaceDefault() {
         let accessor = syntheticClassFile(from: LibClassMeta(

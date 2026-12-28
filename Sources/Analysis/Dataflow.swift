@@ -27,7 +27,25 @@ public struct MethodAnalysis: Sendable {
     public let frames: [Int: Frame]
 }
 
-private let maxIterations = 10_000
+/// Blocks that wait to be looked at, each once, first those that come first in
+/// the code. A block then mostly has the frames of all those before it, so
+/// that a long method needs few rounds.
+struct BlockQueue {
+    /// In descending order, to take the first block from the end.
+    private var starts: [Int] = []
+
+    mutating func insert(_ start: Int) {
+        var low = 0
+        var high = starts.count
+        while low < high {
+            let middle = (low + high) / 2
+            if starts[middle] > start { low = middle + 1 } else { high = middle }
+        }
+        if low == starts.count || starts[low] != start { starts.insert(start, at: low) }
+    }
+
+    mutating func popFirst() -> Int? { starts.popLast() }
+}
 
 /// Verify one method: basic blocks plus type dataflow with join checking.
 /// Throws `UnsupportedDiagnostic` naming class, method, descriptor, and
@@ -89,13 +107,16 @@ public func analyzeMethod(
     }
     entry[first.start] = initial
 
-    var worklist = [first.start]
+    var worklist = BlockQueue()
+    worklist.insert(first.start)
     var iterations = 0
+    // Each round changes a slot of a frame, and a type has few supertypes.
+    let maxIterations = 10_000 + blocks.count * (code.maxLocals + code.maxStack + 1) * 16
     // Build the ordered ranges once. Every worklist visit used to scan and
     // sort the entire instruction dictionary for the current block.
     let instructionRanges = blockInstructionRanges(blocks: blocks, instructions: code.instructions)
     let handlersByBlock = blockExceptionHandlers(blocks: blocks, handlers: code.exceptionTable)
-    while let start = worklist.popLast() {
+    while let start = worklist.popFirst() {
         iterations += 1
         if iterations > maxIterations {
             throw UnsupportedDiagnostic(
@@ -127,7 +148,7 @@ public func analyzeMethod(
                         &entry, at: handler.handlerPC, with: handlerFrame,
                         hierarchy: hierarchy, context: context)
                     {
-                        worklist.append(handler.handlerPC)
+                        worklist.insert(handler.handlerPC)
                     }
                 }
             }
@@ -149,7 +170,7 @@ public func analyzeMethod(
                 &entry, at: successor, with: frame,
                 hierarchy: hierarchy, context: context)
             {
-                worklist.append(successor)
+                worklist.insert(successor)
             }
         }
     }

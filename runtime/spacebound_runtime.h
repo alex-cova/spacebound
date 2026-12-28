@@ -235,6 +235,7 @@ int spacebound_parameter_is_implicit(void *parameter);
 int spacebound_parameter_is_synthetic(void *parameter);
 int spacebound_parameter_is_varargs(void *parameter);
 void *spacebound_member_to_string(void *member);
+void *spacebound_component_to_string(void *component);
 int spacebound_member_equals(void *member, void *other);
 int spacebound_member_hash(void *member);
 void *spacebound_member_name(void *member);
@@ -378,6 +379,17 @@ void spacebound_register_generics(const spacebound_generics_t *generics);
 // last argument is a charset or its name.
 void spacebound_register_charsets(void *(*encode)(void *, void *), void *(*decode)(void *, int, int, void *));
 void spacebound_register_calls(void);
+void spacebound_register_members(void);
+// A class that only the members of others name. `interfaces` has a `;` after
+// each name.
+typedef struct {
+    const char *name, *superclass, *interfaces, *enclosing;
+    int modifiers;  // and SPACEBOUND_ANNOTATED
+} spacebound_outline_t;
+#define SPACEBOUND_ANNOTATED 0x10000
+void spacebound_register_nesting(
+    spacebound_class_t *cls, const char *enclosing, int kind, const char *method, const char *descriptor);
+void spacebound_register_outlines(const spacebound_outline_t *outlines, int count);
 void spacebound_register_resources(const spacebound_resource_t *resources, int count, const unsigned char *data);
 void spacebound_report_thread(const char *name);
 
