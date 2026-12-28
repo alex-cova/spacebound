@@ -22,7 +22,7 @@ public enum Toolchain {
     /// 14: the class of boolean arrays is a symbol. 15: elements of arrays and
     /// fields take the bytes of their type, and reflection reads fields at
     /// their address. 16: each place with a literal keeps its String.
-    public static let runtimeABIVersion = 18
+    public static let runtimeABIVersion = 19
 }
 
 /// Complete toolchain description reported by `spacebound version` and
