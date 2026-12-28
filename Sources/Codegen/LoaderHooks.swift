@@ -181,10 +181,15 @@ extension ModuleGen {
             return layout?.fields[field]?.byteOffset ?? 0
         }
         let defaultLocale = mangleField(className: localeOwner, name: "defaultLocale", descriptor: "L\(localeOwner);")
-        let offsets = ["language", "region", "variant"].map { offset(of: "\($0):Ljava/lang/String;", in: base) }
+        let offsets = ["language", "region", "variant", "script"].map { offset(of: "\($0):Ljava/lang/String;", in: base) }
+        let localeExtensions = "sun/util/locale/LocaleExtensions"
+        let extensions = [
+            offset(of: "localeExtensions:L\(localeExtensions);", in: localeOwner),
+            offset(of: "id:Ljava/lang/String;", in: localeExtensions),
+        ]
         emit(
             "  call void @spacebound_adopt_locale(ptr @\(meta), i64 \(offset(of: "baseLocale:L\(base);", in: localeOwner)), "
-                + offsets.map { "i64 \($0)" }.joined(separator: ", ")
+                + (offsets + extensions).map { "i64 \($0)" }.joined(separator: ", ")
                 + ", ptr \(fieldGlobals[defaultLocale] == nil ? "null" : "@\(defaultLocale)"))")
     }
 }

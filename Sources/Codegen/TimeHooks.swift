@@ -73,11 +73,21 @@ func timeCallerFunction(caller: String, owner: String, name: String) -> String? 
     }
 }
 
+/// The texts of a language. Each kind has a function of its own, so that a
+/// program has only the kinds that it can ask for.
+private func languageFunction(_ name: String) -> String? {
+    for (prefix, kind) in ["date": "dates", "zone": "zones", "name": "names", "currency": "currencies"] {
+        if name == "\(prefix)Parts" { return "spacebound_language_\(kind)_parts" }
+        if name == "\(prefix)Texts" { return "spacebound_language_\(kind)_texts" }
+    }
+    return nil
+}
+
 func timeFunction(owner: String, name: String) -> String? {
     switch (owner, name) {
     case ("java/util/TimeZone", "getSystemTimeZoneID"): return "spacebound_zone_system_id"
     case ("java/util/TimeZone", "getSystemGMTOffsetID"): return "spacebound_zone_offset_id"
-    case ("sun/util/resources/LocaleTexts", "unsupported"): return "spacebound_no_locale_texts"
+    case ("sun/util/resources/LocaleTexts", _): return languageFunction(name)
     case ("sun/util/locale/provider/LocaleServiceProviderPool", "availableNames"): return "spacebound_available_locales"
     case ("sun/util/locale/provider/CalendarDataUtility", "retrieveFirstDayOfWeek"):
         return "spacebound_week_first_day"
