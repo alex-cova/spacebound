@@ -195,6 +195,8 @@ public final class ReachabilitySession {
     var usesPackages = false
     var keepsEllipticCurves = false
     var keepsXMLSignatures = false
+    /// The providers of other modules that the program asks for.
+    private var keptModuleProviders = Set<String>()
     var keepsManagementProvider = false
     /// See `noteManagementBean`.
     var introspectsBeans = false
@@ -1772,6 +1774,9 @@ public final class ReachabilitySession {
         if owner == managementFactory, !keepsManagementProvider {
             keepsManagementProvider = true
             keepProvider(managementProvider)
+        }
+        if let provider = providerOfModule(usedBy: owner), keptModuleProviders.insert(provider).inserted {
+            keepProvider(provider)
         }
         if let caller, usesEllipticCurves(caller: caller, owner: owner) {
             if !keepsEllipticCurves {

@@ -132,6 +132,8 @@ let onDemandJDKModules: [(module: String, packages: [String])] = [
     ("jdk.crypto.ec", ["sun/security/ec/"]),
     ("java.xml.crypto", ["javax/xml/crypto/", "org/jcp/xml/", "com/sun/org/apache/xml/internal/security/", "com/sun/org/slf4j/internal/"]),
     ("java.sql", ["java/sql/", "javax/sql/"]),
+    ("java.sql.rowset", ["javax/sql/rowset/", "com/sun/rowset/"]),
+    ("java.security.sasl", ["javax/security/sasl/", "com/sun/security/sasl/"]),
     ("java.transaction.xa", ["javax/transaction/xa/"]),
     ("java.compiler", ["javax/tools/", "javax/lang/model/", "javax/annotation/processing/"]),
     ("java.scripting", ["javax/script/", "com/sun/tools/script/"]),
@@ -471,6 +473,7 @@ final class OnDemandJDKCatalog: @unchecked Sendable {
                 "org/w3c/dom/", "org/xml/sax/", "jdk/xml/internal/",
             ],
             "java.xml.crypto": ["javax/xml/crypto/", "org/jcp/xml/", "com/sun/org/apache/xml/internal/security/"],
+            "java.sql.rowset": ["javax/sql/rowset/", "com/sun/rowset/"],
         ]
         var out: [Resource] = []
         for (module, prefixes) in modules.sorted(by: { $0.key < $1.key })

@@ -18,6 +18,18 @@ let ellipticCurveProvider = "sun/security/ec/SunEC"
 /// The provider of `java.xml.crypto`.
 let xmlSignatureProvider = "org/jcp/xml/dsig/internal/dom/XMLDSigRI"
 
+/// Providers of other modules, which the JDK finds as services too, and the
+/// classes with which a program asks for what they have. They make their
+/// objects themselves.
+private let moduleProviders: [(provider: String, users: Set<String>)] = [
+    ("com/sun/security/sasl/Provider", ["javax/security/sasl/Sasl"])
+]
+
+func providerOfModule(usedBy owner: String) -> String? {
+    guard owner.hasPrefix("javax/") else { return nil }
+    return moduleProviders.first { $0.users.contains(owner) }?.provider
+}
+
 let keyStoreClass = "java/security/KeyStore"
 /// In place of the name of a class: the condition that the program itself, not
 /// only the JDK, calls `KeyStore`. The JDK looks for the certificates in the

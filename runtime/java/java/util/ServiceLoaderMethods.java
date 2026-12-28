@@ -10,15 +10,13 @@ final class ServiceLoaderMethods {
     /** The providers of a service in the modules of one loader. The boot loader has all of them. */
     static Iterator<ServiceProvider> providers(Class<?> service, ClassLoader loader)
             throws ClassNotFoundException {
-        String names = loader == null ? provider(service) : null;
-        if (names == null) {
-            return Collections.emptyIterator();
+        List<ServiceProvider> found = new ArrayList<>();
+        if (loader == null) {
+            for (String name; (name = provider(service, found.size())) != null;) {
+                found.add(new ServiceProvider(Class.forName(name).getModule(), name));
+            }
         }
-        List<ServiceProvider> providers = new ArrayList<>();
-        for (String name : names.split(" ")) {
-            providers.add(new ServiceProvider(Class.forName(name).getModule(), name));
-        }
-        return providers.iterator();
+        return found.iterator();
     }
 
     /** The modules of the JDK are not automatic ones, and the program is in none. */
@@ -31,6 +29,6 @@ final class ServiceLoaderMethods {
         return null;
     }
 
-    /** Aborts if the JDK has a provider that the program was built without. */
-    private static native String provider(Class<?> service);
+    /** Null after the last one. Aborts if the JDK has a provider that the program was built without. */
+    private static native String provider(Class<?> service, int index);
 }
