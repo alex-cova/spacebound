@@ -1,4 +1,5 @@
 import java.io.*;
+import java.lang.invoke.MethodType;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.time.DayOfWeek;
@@ -262,6 +263,7 @@ public class SerializationHooks {
         System.out.println("record=" + point + " " + point.x() + " " + point.label());
         System.out.println("empty=" + roundTrip(new Empty()));
         System.out.println("pair=" + roundTrip(new Pair(7, 1234567890123L, "hi")));
+        System.out.println("methodtype=" + roundTrip(MethodType.methodType(int.class, String.class)));
     }
 
     @SuppressWarnings("unchecked")
