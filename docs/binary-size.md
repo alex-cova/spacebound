@@ -296,7 +296,10 @@ pages were the same.
 | PetClinic `-O0`, `.text` | 369,197,970 B | 272,380,482 B | -26.2% |
 | Spring Boot program of `fixtures/boot`, `-O0` | 259,611,704 B | 227,223,392 B | **-12.5%** |
 | The same at `-O2` | 194,742,816 B | 181,716,296 B | **-6.7%** |
-| A clean build of it, `-O0` | 180 s | 159 s | |
+
+A clean build takes about as long as with the records, 125 to 157 s in both cases
+for the Spring Boot program. A build after a change in one class compiles the
+same four files as before.
 
 The tables of PetClinic take 6.5 MB, without the names. A benchmark, in
 milliseconds:
