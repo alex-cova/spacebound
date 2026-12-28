@@ -153,16 +153,16 @@ struct Build: ParsableCommand {
 struct SwiftLibraryCommand: ParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "swift",
-        abstract: "Compile Java methods to a Swift package with a static library.",
+        abstract: "Compile Java classes to a Swift package with a static library.",
         discussion: """
             Example: spacebound swift --name Greetings --export com.example.Greeter greeter.jar
-            An app then has .package(path: "Greetings") and calls try Greeter.hello("Ada").
+            An app then has .package(path: "Greetings") and calls try Greeter("Ada").hello().
             """)
 
     @Option(name: .shortAndLong, help: "Name of the package and of the module that Swift imports.")
     var name: String
     @Option(
-        help: "Class or method for Swift: com.example.Text, com.example.Text.trim, or with a descriptor for one overload (repeatable).")
+        help: "Class or member for Swift: com.example.Text, com.example.Text.trim, com.example.Text.new for its constructors, or with a descriptor for one overload (repeatable).")
     var export: [String] = []
     @Option(name: .shortAndLong, help: "Directory of the package (default: the name).")
     var output: String?
@@ -195,7 +195,7 @@ struct SwiftLibraryCommand: ParsableCommand {
             throw ValidationError("need at least one input JAR or directory")
         }
         if export.isEmpty {
-            throw ValidationError("need at least one --export: a class or a method that Swift calls")
+            throw ValidationError("need at least one --export: a class or a member that Swift uses")
         }
         guard name.range(of: "^[A-Za-z_][A-Za-z0-9_]*$", options: .regularExpression) != nil else {
             throw ValidationError("--name must be a name that Swift can import: letters, digits and underscores")

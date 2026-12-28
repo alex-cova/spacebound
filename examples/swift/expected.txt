@@ -8,3 +8,6 @@ the 2
 java.lang.NumberFormatException: For input string: "twelve"
 true
 task-1 task-2 task-3 task-4
+Animals 5
+Pets 5
+2 7

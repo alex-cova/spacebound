@@ -403,26 +403,36 @@ private func buildExecutable(
     var workingClasses = universe.all
     let loadSeconds = Date().timeIntervalSince(loadStarted)
 
-    // The program starts at `main`, and a library at each exported method.
-    var exports: [ExportedMethod] = []
+    let jdkCatalog = useDefaultJDK ? javaHomeForShells.map {
+        OnDemandJDKCatalog(javaHome: $0, runtimeDirectory: request.runtimeDir)
+    } : nil
+    // The program starts at `main`, and a library at each exported member.
+    var exports = ExportedAPI()
     var exportWarnings: [String] = []
     let mainBinaryName: String
     if let library = request.swiftLibrary {
-        let found = try exportedMethods(library.exports, module: library.name) {
-            try materializeMainClass($0, universe: &universe, workingClasses: &workingClasses)
+        exports = try exportedAPI(
+            library.exports, module: library.name,
+            isMissing: { method, isStatic in
+                try jdkCatalog.map { try isMissingInRuntime(method, isStatic: isStatic, catalog: $0) } ?? false
+            }
+        ) { name in
+            if let file = try materializeMainClass(name, universe: &universe, workingClasses: &workingClasses),
+                !isPlatformClassName(name)
+            { return (file, true) }
+            return try jdkCatalog?.outline(of: name).map { ($0, false) }
         }
-        exports = found.methods
-        mainBinaryName = exports[0].ref.className
-        exportWarnings = found.skipped.map { "spacebound: not exported: \($0)\n" }
+        let first = exports.methods.first { $0.kind != .support && !isPlatformClassName($0.owner) } ?? exports.methods.first
+        guard let first else { throw BuildError.io("--export: nothing there can be exported") }
+        mainBinaryName = first.owner
+        for bridge in exports.bridges { workingClasses[bridge.thisClass] = bridge }
+        exportWarnings = exports.skipped.map { "spacebound: not exported: \($0)\n" }
         exportWarnings.forEach(writeStandardError)
     } else {
         mainBinaryName = try resolveMain(
             request: request, universe: &universe, workingClasses: &workingClasses)
     }
     let mainEntry = MethodRef(className: mainBinaryName, name: "main", descriptor: "([Ljava/lang/String;)V")
-    let jdkCatalog = useDefaultJDK ? javaHomeForShells.map {
-        OnDemandJDKCatalog(javaHome: $0, runtimeDirectory: request.runtimeDir)
-    } : nil
     let loadClass: ClassLoadHook?
     if universe.lazyCatalog != nil || jdkCatalog != nil {
         let inputCatalog = universe.lazyCatalog
@@ -447,7 +457,7 @@ private func buildExecutable(
         return isRuntimeOwnedClass(ref.className)
             || isHookedJDKBody(owner: ref.className, name: ref.name, descriptor: ref.descriptor)
     }
-    var entries = request.swiftLibrary == nil ? [mainEntry] : exports.map(\.ref)
+    var entries = request.swiftLibrary == nil ? [mainEntry] : exports.methods.map(\.callee)
     // The classes whose members reflection reaches, for `ReflectionMode.app`.
     var reflectedClasses = Set<String>()
     if request.reflection == .app {
@@ -1418,9 +1428,9 @@ private func buildExecutable(
         }
         do {
             let objects = objectFiles + [runtimeO.path, launcherO.path]
-            if request.swiftLibrary != nil {
+            if let library = request.swiftLibrary {
                 try linkLibrary(
-                    objects, exports: exports.map(\.cName), clang: clang.path, target: report.targetTriple,
+                    objects, exports: cFunctionNames(exports, module: "C" + library.name), clang: clang.path, target: report.targetTriple,
                     directory: tempDir, output: tmpOut)
             } else {
                 try runClang(clang.path, args: objects + archiveArgs + linkFlags + ["-o", tmpOut])
@@ -1556,7 +1566,7 @@ private func runtimeSources(_ runtimeURL: URL) throws -> String {
 }
 
 /// The text as the contents of a C string literal.
-private func cEscape(_ text: String) -> String {
+func cEscape(_ text: String) -> String {
     text.utf8.map { byte in
         switch byte {
         case 0x20 ..< 0x7F where byte != 0x22 && byte != 0x5C && byte != 0x3F: String(UnicodeScalar(byte))
@@ -1663,7 +1673,7 @@ struct ResourceImage {
 }
 
 private func launcherSource(
-    library: SwiftLibrary?, exports: [ExportedMethod],
+    library: SwiftLibrary?, exports: ExportedAPI,
     mainMangled: String, mainGuard: String?, context: CodegenContext, generics: Bool, charsets: Bool,
     resources: ResourceImage, release: JDKRelease?, outlines: [ClassOutline], sharedPackages: [SharedPackage]
 ) -> String {
@@ -1760,9 +1770,9 @@ private func launcherSource(
         let setup = Array(lines[(beforeMain + 2)...])
         return (lines[..<beforeMain] + exportedFunctions(
             exports, module: "C" + library.name, setup: setup,
-            guardOf: { initGuardClass(for: $0.ref.className, context: context).map(mangleGuard) },
+            guardOf: { initGuardClass(for: $0.className, context: context).map(mangleGuard) },
             symbolOf: {
-                mangleMethod(className: $0.ref.className, name: $0.ref.name, descriptor: $0.ref.descriptor)
+                mangleMethod(className: $0.className, name: $0.name, descriptor: $0.descriptor)
             })).joined(separator: "\n") + "\n"
     }
     if let mainGuard {
