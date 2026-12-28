@@ -1661,12 +1661,32 @@ func classesPassed(byCallAt offset: Int, in method: MethodInfo, of classFile: Cl
 /// `object.getClass().getMethod("close")`.
 func methodNameFound(by offset: Int, in method: MethodInfo, of classFile: ClassFile) -> String? {
     guard let call = operands(ofCallAt: offset, in: method, of: classFile),
-        ["getMethod", "getDeclaredMethod", "findVirtual"].contains(call.callee.name)
+        ["getMethod", "getDeclaredMethod", "findVirtual", "findStatic"].contains(call.callee.name)
     else { return nil }
     let operands = call.operands.dropFirst(call.callee.className == "java/lang/Class" ? 0 : 1)
     guard case .constant(let name)? = operands.dropFirst().first else { return nil }
     if case .type? = operands.first { return nil }
     return name
+}
+
+/// The classes that a method names, by a class constant or by a text that can
+/// be the name of one. A class can pass through other methods or variables
+/// before the method looks for a member of it.
+func classesNamed(in code: CodeAttribute, of classFile: ClassFile) -> [String] {
+    var names: [String] = []
+    for insn in code.instructions where [.ldc, .ldcW].contains(insn.opcode) {
+        guard case .constantPool(let index) = insn.operand, case .one(let value)? = ldcValue(classFile, index: index) else {
+            continue
+        }
+        switch value {
+        case .type(let type) where !type.hasPrefix("["): names.append(type)
+        case .constant(let text)
+        where text.contains(".") && text.allSatisfy({ $0.isLetter || $0.isNumber || "._$".contains($0) }):
+            names.append(text.replacingOccurrences(of: ".", with: "/"))
+        default: break
+        }
+    }
+    return names
 }
 
 /// The constant that code compares the name of a method with, after the call
