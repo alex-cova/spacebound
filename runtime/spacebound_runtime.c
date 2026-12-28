@@ -5612,6 +5612,7 @@ typedef struct arrayclass {
     spacebound_class_t base;
     struct arrayclass *next;
     uint32_t hash;
+    _Atomic(const spacebound_class_t *) element; // that `array_class_of` was asked for
     // "[[J", "[Ljava/lang/String;", ...
     char name[];
 } arrayclass_t;
@@ -5665,6 +5666,7 @@ static spacebound_class_t *array_class_for(const char *elem, int is_ref, int dim
         is_ref ? "L%.*s;" : "%.*s", (int)elem_length, elem);
     c->hash = hash;
     c->base = (spacebound_class_t){CLASS_HEADER, c->name, &spacebound_Object_class, NULL, 0};
+    atomic_init(&c->element, NULL);
     static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
     pthread_mutex_lock(&lock);
     arrayclass_t *other = find_array_class(hash, elem, elem_length, is_ref, dims);
@@ -5678,6 +5680,22 @@ static spacebound_class_t *array_class_for(const char *elem, int is_ref, int dim
     c->next = array_classes[hash % CLASS_BUCKETS];
     __atomic_store_n(&array_classes[hash % CLASS_BUCKETS], c, __ATOMIC_RELEASE);
     pthread_mutex_unlock(&lock);
+    return &c->base;
+}
+
+// The class of the arrays of `elem`, which most programs make many of.
+static spacebound_class_t *array_class_of(const spacebound_class_t *elem) {
+    static _Atomic(arrayclass_t *) known[4096];
+    _Atomic(arrayclass_t *) *slot = &known[address_hash(elem) % (sizeof(known) / sizeof(known[0]))];
+    arrayclass_t *c = atomic_load_explicit(slot, memory_order_acquire);
+    if (c && atomic_load_explicit(&c->element, memory_order_relaxed) == elem) {
+        return &c->base;
+    }
+    c = (arrayclass_t *)array_class_for(elem->name, 1, 1);
+    const spacebound_class_t *first = NULL;
+    if (atomic_compare_exchange_strong(&c->element, &first, elem) || first == elem) {
+        atomic_store_explicit(slot, c, memory_order_release);
+    }
     return &c->base;
 }
 
@@ -5722,7 +5740,7 @@ void *spacebound_new_objarray(spacebound_class_t *elem, int length) {
         throw_negative_array_size(length);
         return NULL;
     }
-    spacebound_class_t *cls = array_class_for(elem ? elem->name : "java/lang/Object", 1, 1);
+    spacebound_class_t *cls = array_class_of(elem ? elem : &spacebound_Object_class);
     uint8_t *mem = spacebound_alloc(sizeof(array_header_t) + sizeof(void *) * (size_t)length);
     ((array_header_t *)mem)->cls = cls;
     ((array_header_t *)mem)->length = length;
@@ -7696,7 +7714,7 @@ typedef struct reflect_memo {
     struct reflect_memo *next;
 } reflect_memo_t;
 
-enum { MEMO_NAME, MEMO_CLASS, MEMO_METHOD, MEMO_CONSTRUCTOR, MEMO_FIELD };
+enum { MEMO_NAME, MEMO_CLASS, MEMO_METHOD, MEMO_CONSTRUCTOR, MEMO_FIELD, MEMO_METHOD_NAME };
 
 #define REFLECT_MEMOS 16384
 
@@ -15699,7 +15717,12 @@ int spacebound_class_is_assignable_from(void *a, void *b) {
     }
     // A plain class or interface: subclass or interface walk. Array sources
     // reach Object, Cloneable, and Serializable through the subclass check.
-    return spacebound_is_subclass(B->name, A->name);
+    int known;
+    type_check_t *check = type_check(B, A, &known);
+    if (!known) {
+        check->result = spacebound_is_subclass(B->name, A->name);
+    }
+    return check->result;
 }
 
 static char prim_descriptor_code(const char *name) {
@@ -16010,12 +16033,13 @@ typedef struct direct_iface_reg {
     const char **names;
     int count;
     struct direct_iface_reg *next;
+    _Atomic(spacebound_class_t **) classes; // for `names`, once asked for
 } direct_iface_reg_t;
 
 static direct_iface_reg_t *direct_iface_regs[CLASS_BUCKETS];
 
-static const direct_iface_reg_t *direct_interfaces_of(const spacebound_class_t *cls) {
-    const direct_iface_reg_t *e =
+static direct_iface_reg_t *direct_interfaces_of(const spacebound_class_t *cls) {
+    direct_iface_reg_t *e =
         __atomic_load_n(&direct_iface_regs[address_hash(cls) % CLASS_BUCKETS], __ATOMIC_ACQUIRE);
     while (e && e->cls != cls) {
         e = e->next;
@@ -16035,6 +16059,7 @@ void spacebound_register_direct_interfaces(spacebound_class_t *cls, const char *
     e->cls = cls;
     e->names = names;
     e->count = count;
+    atomic_init(&e->classes, NULL);
     direct_iface_reg_t **bucket = &direct_iface_regs[address_hash(cls) % CLASS_BUCKETS];
     e->next = *bucket;
     __atomic_store_n(bucket, e, __ATOMIC_RELEASE);
@@ -16289,7 +16314,7 @@ static const char *signature_after_parameters(const char *text) {
 
 // The interface at a place in the declaration of a class.
 static int direct_interface_name(spacebound_class_t *cls, int index, char *name, size_t size) {
-    const direct_iface_reg_t *direct = direct_interfaces_of(cls);
+    direct_iface_reg_t *direct = direct_interfaces_of(cls);
     if (direct) {
         if (index < direct->count) {
             snprintf(name, size, "%s", direct->names[index]);
@@ -16479,7 +16504,7 @@ void *spacebound_class_get_interfaces(void *token) {
         }
         return arr;
     }
-    const direct_iface_reg_t *direct = direct_interfaces_of(meta);
+    direct_iface_reg_t *direct = direct_interfaces_of(meta);
     if (!direct) {
         return builtin_class_interfaces(meta);
     }
@@ -16490,6 +16515,11 @@ void *spacebound_class_get_interfaces(void *token) {
         return NULL;
     }
     void **slots = (void **)((uint8_t *)arr + sizeof(array_header_t));
+    spacebound_class_t **known = atomic_load_explicit(&direct->classes, memory_order_acquire);
+    if (known) {
+        memcpy(slots, known, (size_t)count * sizeof(void *));
+        return arr;
+    }
     for (int i = 0; i < count; i++) {
         spacebound_class_t *t = names[i] ? lookup(names[i]) : NULL;
         if (!t) {
@@ -16501,6 +16531,13 @@ void *spacebound_class_get_interfaces(void *token) {
             return NULL;
         }
         slots[i] = t;
+    }
+    spacebound_class_t **found = malloc((size_t)(count ? count : 1) * sizeof(void *));
+    if (found) {
+        memcpy(found, slots, (size_t)count * sizeof(void *));
+        if (!atomic_compare_exchange_strong(&direct->classes, &known, found)) {
+            free(found);
+        }
     }
     return arr;
 }
@@ -17157,7 +17194,12 @@ void *spacebound_method_get_name(void *method) {
     if (!m || m->cls != &spacebound_Method_class || !m->name) {
         return LITERAL("");
     }
-    return spacebound_new_string(m->name, (int)strlen(m->name));
+    if (m->index < 0) {
+        return spacebound_new_string(m->name, (int)strlen(m->name));
+    }
+    void *known = reflect_memo(m->declaring, MEMO_METHOD_NAME, m->index);
+    return known ? known : keep_reflect_memo(m->declaring, MEMO_METHOD_NAME, m->index,
+        spacebound_new_string(m->name, (int)strlen(m->name)));
 }
 
 void *spacebound_ctor_get_name(void *ctor) {
@@ -17477,7 +17519,7 @@ static spacebound_class_t *declaring_interface(
         return cls;
     }
     spacebound_class_t *best = NULL;
-    const direct_iface_reg_t *direct = direct_interfaces_of(cls);
+    direct_iface_reg_t *direct = direct_interfaces_of(cls);
     for (int i = 0; direct && i < direct->count; i++) {
         spacebound_class_t *parent = lookup(direct->names[i]);
         spacebound_class_t *found = parent ? declaring_interface(parent, name, descriptor) : NULL;
@@ -17495,7 +17537,7 @@ static void *proxy_method(spacebound_class_t *cls, const char *name, const char 
     if (declares_method(&spacebound_Object_class, name, descriptor)) {
         return spacebound_reflect_lookup_method(&spacebound_Object_class, name, descriptor);
     }
-    const direct_iface_reg_t *direct = direct_interfaces_of(cls);
+    direct_iface_reg_t *direct = direct_interfaces_of(cls);
     for (int i = 0; direct && i < direct->count; i++) {
         spacebound_class_t *type = lookup(direct->names[i]);
         spacebound_class_t *found = type ? declaring_interface(type, name, descriptor) : NULL;
@@ -17536,6 +17578,7 @@ void *spacebound_proxy_invoke(void *proxy, const char *ifaceBinary, const char *
         m->is_static = 0;
         m->sig_id = SPACEBOUND_SIG_UNSUPPORTED;
         m->fn = NULL;
+        m->index = -1;
         method = m;
     }
     return call_invocation_handler(p->handler, proxy, method, args);
@@ -18672,10 +18715,28 @@ void spacebound_throw_not_kept(spacebound_class_t *owner, const char *name, cons
     spacebound_throw_builtin("java/lang/IllegalStateException", message);
 }
 
+// A call of a method that has no entry (`index` -1): only a proxy can answer.
+static void *call_without_entry(spacebound_method_obj_t *m, void *recv, void *args) {
+    if (!recv || !spacebound_object_is_dynamic_proxy(recv) || !spacebound_instanceof(recv, m->declaring->name)) {
+        spacebound_throw_not_kept(m->declaring, m->name, m->descriptor);
+        return NULL;
+    }
+    void *result = spacebound_proxy_invoke(recv, m->declaring->name, m->name, m->descriptor, args);
+    if (spacebound_pending) {
+        spacebound_reflect_wrap_target();
+        return NULL;
+    }
+    return result;
+}
+
 // Calls the method itself, also where the class of the receiver overrides it.
 // The caller has checked that it may, and that the receiver is not null.
 void *spacebound_reflect_call_exactly(void *method, void *recv, void *args) {
     spacebound_method_obj_t *m = method;
+    if (m->index < 0) {
+        spacebound_throw_not_kept(m->declaring, m->name, m->descriptor);
+        return NULL;
+    }
     reflect_reg_t *reg = bundle_of(m->declaring);
     if (reg && reg->bundle.calls & REFLECT_CALLS_METHODS) {
         return call_method(reg, m->index, recv, args, 1);
@@ -18696,6 +18757,9 @@ void *spacebound_reflect_method_invoke(void *method, void *recv, void *args) {
         spacebound_throw_builtin(
             "java/lang/NullPointerException", "Cannot invoke \"Object.getClass()\" because \"obj\" is null");
         return NULL;
+    }
+    if (m->index < 0) {
+        return call_without_entry(m, recv, args);
     }
     if (!reflect_member_accessible(m->declaring, m->modifiers, m->accessible, recv, m->is_static)) {
         member_refused(m->declaring, m->modifiers);
@@ -20074,63 +20138,69 @@ int spacebound_field_is_enum_constant(void *field) {
 // Method/constructor metadata, descriptor parsing, varargs packing.
 // ---------------------------------------------------------------------------
 
-// Splits "(...)" into raw slot descriptors. Returns count, or -1.
-static int reflect_split_params(const char *desc, char slots[][512], int cap) {
-    if (!desc || desc[0] != '(') {
-        return -1;
+// Copies the type at `*at`, in the parentheses of a descriptor, and moves on.
+// Returns 0 at the end, and -1 for anything else.
+static int next_parameter(const char **at, char slot[512]) {
+    const char *end = *at + strspn(*at, "[");
+    if (*end == ')' && end == *at) {
+        return 0;
     }
-    int n = 0;
-    const char *p = desc + 1;
-    while (*p && *p != ')') {
-        if (n >= cap) {
+    if (*end == 'L') {
+        end = strchr(end, ';');
+        if (!end) {
             return -1;
         }
-        char *out = slots[n];
+    } else if (*end == '\0' || !strchr("ZBCSIFJD", *end)) {
+        return -1;
+    }
+    size_t length = (size_t)(end + 1 - *at);
+    if (length >= 512) {
+        return -1;
+    }
+    memcpy(slot, *at, length);
+    slot[length] = '\0';
+    *at = end + 1;
+    return 1;
+}
+
+static int parameters_of(const char *descriptor) {
+    int count = 0;
+    for (const char *p = descriptor + 1; *p && *p != ')'; p++, count++) {
+        p += strspn(p, "[");
         if (*p == 'L') {
-            const char *semi = strchr(p, ';');
-            if (!semi || (semi - p) + 1 >= 511) {
-                return -1;
-            }
-            size_t len = (size_t)(semi - p) + 1;
-            memcpy(out, p, len);
-            out[len] = '\0';
-            p = semi + 1;
-        } else if (*p == '[') {
-            const char *q = p;
-            while (*q == '[') {
-                q++;
-            }
-            if (*q == 'L') {
-                const char *semi = strchr(q, ';');
-                if (!semi) {
-                    return -1;
-                }
-                q = semi + 1;
-            } else if (*q == '\0' || strchr("ZBCSIFJD", *q) == NULL) {
-                return -1;
-            } else {
-                q++;
-            }
-            size_t len = (size_t)(q - p);
-            if (len >= 511) {
-                return -1;
-            }
-            memcpy(out, p, len);
-            out[len] = '\0';
-            p = q;
-        } else if (strchr("ZBCSIFJD", *p) != NULL) {
-            out[0] = *p;
-            out[1] = '\0';
-            p++;
-        } else {
-            return -1;
+            p += strcspn(p, ";");
         }
-        n++;
     }
-    if (*p != ')') {
-        return -1;
+    return count;
+}
+
+// The classes of the parameters in a new array.
+static void *parameter_types(const char *descriptor) {
+    if (!descriptor || descriptor[0] != '(') {
+        reflect_iae();
+        return NULL;
     }
-    return n;
+    void *types = spacebound_new_objarray(&spacebound_Class_class, parameters_of(descriptor));
+    if (spacebound_pending) {
+        return NULL;
+    }
+    void **elements = (void **)ARRAY_DATA(types);
+    char slot[512];
+    const char *at = descriptor + 1;
+    int more;
+    while ((more = next_parameter(&at, slot)) > 0) {
+        *elements = spacebound_reflect_token_for_slot(slot);
+        if (!*elements) {
+            spacebound_throw_builtin("java/lang/NoClassDefFoundError", slot);
+            return NULL;
+        }
+        elements++;
+    }
+    if (more < 0) {
+        reflect_iae();
+        return NULL;
+    }
+    return types;
 }
 
 // Return-type slot: char after ')', or NULL.
@@ -20173,9 +20243,7 @@ int spacebound_method_get_parameter_count(void *method) {
     if (!m || !m->descriptor) {
         return 0;
     }
-    char slots[64][512];
-    int n = reflect_split_params(m->descriptor, slots, 64);
-    return n < 0 ? 0 : n;
+    return parameters_of(m->descriptor);
 }
 
 // java.beans resolves a method's types as seen from the bean class. Only a
@@ -20219,29 +20287,7 @@ void *spacebound_method_get_parameter_types(void *method) {
     if (!m) {
         return NULL;
     }
-    char slots[64][512];
-    int n = m->descriptor ? reflect_split_params(m->descriptor, slots, 64) : -1;
-    if (n < 0) {
-        reflect_iae();
-        return NULL;
-    }
-    void *arr = spacebound_new_objarray(&spacebound_Class_class, n);
-    if (spacebound_pending) {
-        return NULL;
-    }
-    if (n == 0) {
-        return arr;
-    }
-    void **elems = (void **)((uint8_t *)arr + sizeof(array_header_t));
-    for (int i = 0; i < n; i++) {
-        void *tok = spacebound_reflect_token_for_slot(slots[i]);
-        if (!tok) {
-            spacebound_throw_builtin("java/lang/NoClassDefFoundError", slots[i]);
-            return NULL;
-        }
-        elems[i] = tok;
-    }
-    return arr;
+    return parameter_types(m->descriptor);
 }
 
 void *spacebound_method_get_exception_types(void *method) {
@@ -20308,7 +20354,8 @@ int spacebound_accessible_is_accessible(void *obj) {
 }
 
 // `Method.equals`: same declaring class and same bundle entry. Entries are
-// shared statics, so entry identity is structural identity.
+// shared statics, so entry identity is structural identity. A method that a
+// proxy gives its handler can be without an entry (`index` -1).
 int spacebound_method_equals(void *method, void *other) {
     spacebound_method_obj_t *m = reflect_method_checked(method);
     if (!m || !other) {
@@ -20318,7 +20365,8 @@ int spacebound_method_equals(void *method, void *other) {
     if (o->cls != &spacebound_Method_class) {
         return 0;
     }
-    return m->declaring == o->declaring && m->index == o->index;
+    return m->declaring == o->declaring && m->index == o->index
+        && (m->index >= 0 || (strcmp(m->name, o->name) == 0 && strcmp(m->descriptor, o->descriptor) == 0));
 }
 
 int spacebound_method_hash(void *method) {
@@ -20416,120 +20464,62 @@ static void *executable_to_string(void *executable) {
         return NULL;
     }
     executable_view_t *m = &view;
-    char buf[4096];
-    size_t n = 0;
-    const char *words[][2] = {
-        {"public ", (m->modifiers & 0x0001) ? "" : NULL},
-        {"protected ", (m->modifiers & 0x0004) ? "" : NULL},
-        {"private ", (m->modifiers & 0x0002) ? "" : NULL},
-        {"abstract ", (m->modifiers & 0x0400) ? "" : NULL},
-        {"static ", (m->modifiers & 0x0008) ? "" : NULL},
-        {"final ", (m->modifiers & 0x0010) ? "" : NULL},
-        {"synchronized ", (m->modifiers & 0x0020) ? "" : NULL},
-        {"native ", (m->modifiers & 0x0100) ? "" : NULL},
-        {"strictfp ", (m->modifiers & 0x0800) ? "" : NULL},
+    int is_default = m->name && spacebound_method_is_default(executable);
+    if (spacebound_pending) {
+        return NULL;
+    }
+    static const struct {
+        int modifier;
+        const char *word;
+    } words[] = {
+        {0x0001, "public "}, {0x0004, "protected "}, {0x0002, "private "}, {0x0400, "abstract "}, {0x0008, "static "},
+        {0x0010, "final "}, {0x0020, "synchronized "}, {0x0100, "native "}, {0x0800, "strictfp "},
     };
+    char *text = NULL;
+    size_t length = 0;
+    FILE *out = open_memstream(&text, &length);
+    if (!out) {
+        spacebound_throw_builtin("java/lang/OutOfMemoryError", NULL);
+        return NULL;
+    }
     for (size_t i = 0; i < sizeof(words) / sizeof(words[0]); i++) {
-        if (!words[i][1]) {
-            continue;
+        if (m->modifiers & words[i].modifier) {
+            fputs(words[i].word, out);
         }
-        size_t w = strlen(words[i][0]);
-        if (n + w >= sizeof(buf)) {
-            goto overflow;
-        }
-        memcpy(buf + n, words[i][0], w);
-        n += w;
     }
-    if (m->name && spacebound_method_is_default(executable)) {
-        if (spacebound_pending) {
-            return NULL;
-        }
-        if (n + 8 >= sizeof(buf)) {
-            goto overflow;
-        }
-        memcpy(buf + n, "default ", 8);
-        n += 8;
+    if (is_default) {
+        fputs("default ", out);
     }
-    char part[1024];
-    size_t w;
+    int valid = 1;
+    char type[1024];
     if (m->name) {
-        const char *ret = reflect_return_slot(m->descriptor);
-        if (!ret || slot_type_name(ret, part, sizeof(part)) < 0) {
-            goto overflow;
-        }
-        w = strlen(part);
-        if (n + w + 1 >= sizeof(buf)) {
-            goto overflow;
-        }
-        memcpy(buf + n, part, w);
-        n += w;
-        buf[n++] = ' ';
+        const char *result = reflect_return_slot(m->descriptor);
+        valid = result && slot_type_name(result, type, sizeof(type)) >= 0;
+        fprintf(out, "%s ", valid ? type : "");
     }
-    if (write_type_name(m->declaring->name, part, sizeof(part)) < 0) {
-        goto overflow;
+    valid = valid && write_type_name(m->declaring->name, type, sizeof(type)) >= 0;
+    fprintf(out, "%s%s%s(", valid ? type : "", m->name ? "." : "", m->name ? m->name : "");
+    char slot[512];
+    const char *at = m->descriptor + 1;
+    int more;
+    for (const char *comma = ""; valid && (more = next_parameter(&at, slot)) != 0; comma = ",") {
+        valid = more > 0 && slot_type_name(slot, type, sizeof(type)) >= 0;
+        fprintf(out, "%s%s", comma, valid ? type : "");
     }
-    w = strlen(part);
-    size_t nl = m->name ? strlen(m->name) : 0;
-    if (n + w + 1 + nl + 1 >= sizeof(buf)) {
-        goto overflow;
+    fputc(')', out);
+    for (int i = 0; valid && i < m->nexceptions; i++) {
+        valid = m->exceptions && write_type_name(m->exceptions[i], type, sizeof(type)) >= 0;
+        fprintf(out, "%s%s", i ? "," : " throws ", valid ? type : "");
     }
-    memcpy(buf + n, part, w);
-    n += w;
-    if (m->name) {
-        buf[n++] = '.';
-        memcpy(buf + n, m->name, nl);
-        n += nl;
+    fclose(out);
+    void *made = NULL;
+    if (valid) {
+        made = new_text(text, (int)length);
+    } else {
+        spacebound_throw_builtin("java/lang/InternalError", "bad method descriptor");
     }
-    buf[n++] = '(';
-    char slots[64][512];
-    int np = reflect_split_params(m->descriptor, slots, 64);
-    if (np < 0) {
-        goto overflow;
-    }
-    for (int i = 0; i < np; i++) {
-        if (slot_type_name(slots[i], part, sizeof(part)) < 0) {
-            goto overflow;
-        }
-        w = strlen(part);
-        if (n + w + (i + 1 < np ? 1 : 0) >= sizeof(buf)) {
-            goto overflow;
-        }
-        memcpy(buf + n, part, w);
-        n += w;
-        if (i + 1 < np) {
-            buf[n++] = ',';
-        }
-    }
-    buf[n++] = ')';
-    if (m->nexceptions > 0) {
-        if (!m->exceptions) {
-            goto overflow;
-        }
-        const char throws[] = " throws ";
-        if (n + sizeof(throws) - 1 >= sizeof(buf)) {
-            goto overflow;
-        }
-        memcpy(buf + n, throws, sizeof(throws) - 1);
-        n += sizeof(throws) - 1;
-        for (int i = 0; i < m->nexceptions; i++) {
-            if (write_type_name(m->exceptions[i], part, sizeof(part)) < 0) {
-                goto overflow;
-            }
-            w = strlen(part);
-            if (n + w + (i + 1 < m->nexceptions ? 1 : 0) >= sizeof(buf)) {
-                goto overflow;
-            }
-            memcpy(buf + n, part, w);
-            n += w;
-            if (i + 1 < m->nexceptions) {
-                buf[n++] = ',';
-            }
-        }
-    }
-    return new_text(buf, (int)n);
-overflow:
-    spacebound_throw_builtin("java/lang/InternalError", "bad method descriptor");
-    return NULL;
+    free(text);
+    return made;
 }
 
 void *spacebound_method_to_string(void *method) {
@@ -20546,9 +20536,7 @@ int spacebound_ctor_get_parameter_count(void *ctor) {
     if (!c || !c->descriptor) {
         return 0;
     }
-    char slots[64][512];
-    int n = reflect_split_params(c->descriptor, slots, 64);
-    return n < 0 ? 0 : n;
+    return parameters_of(c->descriptor);
 }
 
 void *spacebound_ctor_get_parameter_types(void *ctor) {
@@ -20556,29 +20544,7 @@ void *spacebound_ctor_get_parameter_types(void *ctor) {
     if (!c) {
         return NULL;
     }
-    char slots[64][512];
-    int n = c->descriptor ? reflect_split_params(c->descriptor, slots, 64) : -1;
-    if (n < 0) {
-        reflect_iae();
-        return NULL;
-    }
-    void *arr = spacebound_new_objarray(&spacebound_Class_class, n);
-    if (spacebound_pending) {
-        return NULL;
-    }
-    if (n == 0) {
-        return arr;
-    }
-    void **elems = (void **)((uint8_t *)arr + sizeof(array_header_t));
-    for (int i = 0; i < n; i++) {
-        void *tok = spacebound_reflect_token_for_slot(slots[i]);
-        if (!tok) {
-            spacebound_throw_builtin("java/lang/NoClassDefFoundError", slots[i]);
-            return NULL;
-        }
-        elems[i] = tok;
-    }
-    return arr;
+    return parameter_types(c->descriptor);
 }
 
 void *spacebound_ctor_get_exception_types(void *ctor) {
