@@ -63,6 +63,16 @@ public class ProxyClasses {
         // An interface that extends the proxy's is not one of the proxy's.
         Object named = make(handler, Named.class);
         System.out.println((named instanceof Coach) + " " + Coach.class.isInstance(named) + " " + ((Named) both).name());
+        // The methods of Object that a handler gets are different ones.
+        Map<java.lang.reflect.Method, Integer> calls = new HashMap<>();
+        Object counted = make((proxy, method, given) -> {
+            calls.merge(method, 1, Integer::sum);
+            return method.getReturnType() == int.class ? (Object) 1 : method.getReturnType() == boolean.class ? (Object) true : method.getName();
+        }, Named.class);
+        for (int i = 0; i < 2; i++) { System.out.print(counted + " " + counted.hashCode() + " " + counted.equals("") + " " + ((Named) counted).name() + " "); }
+        java.util.List<java.lang.reflect.Method> distinct = new java.util.ArrayList<>();
+        for (java.lang.reflect.Method each : calls.keySet()) { if (!distinct.contains(each)) { distinct.add(each); } }
+        System.out.println(calls.size() + " " + distinct.size() + " " + new java.util.TreeMap<>(Map.of("counts", calls.values().toString())));
         Map<Class<?>, String> seen = new HashMap<>();
         for (Object each : new Object[] {coach, again, both, swapped, hidden, named}) {
             seen.merge(each.getClass(), "1", String::concat);

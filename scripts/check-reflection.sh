@@ -45,6 +45,8 @@ check() { # name main-class
 
 check fields ReflFields
 check lookups ReflLookups
+check many-parameters ReflManyParameters
 check invoke ReflInvoke
+check calls ReflectCalls
 
 if [ "$fail" = 0 ]; then echo "REFLECTION PASSED"; else echo "REFLECTION FAILED"; exit 1; fi
