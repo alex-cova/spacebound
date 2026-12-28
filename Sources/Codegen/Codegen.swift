@@ -4339,6 +4339,12 @@ struct MethodEmitter {
         {
             owner = definer
         }
+        if owner == "java/lang/System", isStatic, fieldName == "in", insn.opcode == .getstatic {
+            // Without the JDK's classes no call can read it. This is not an object.
+            emit("  store i64 2, ptr \(slot(depth))")
+            depth += 1
+            return
+        }
         if owner == "java/lang/System", isStatic,
             fieldName == "out" || fieldName == "err"
         {
