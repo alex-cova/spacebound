@@ -19,6 +19,7 @@ swift build -c release
 - **Exceptions** — `try`/`catch`/`finally`, `throw`, implicit throws (`NullPointerException`, `ArithmeticException`, …) with JVM-accurate messages and stack traces.
 - **Garbage collection** — stop-the-world mark-sweep, cycles included; see [`docs/garbage-collection.md`](docs/garbage-collection.md).
 - **Precompiled libraries** — `spacebound lib` produces a static archive plus metadata (`.sbmeta`) for runtime ABI 15; apps link against it without recompiling it. Libraries chain.
+- **Swift packages** — `spacebound swift` compiles Java methods to a static library that Swift apps call, with Java exceptions as Swift errors ([docs/swift.md](docs/swift.md)).
 - **Fast rebuilds** — objects are cached by default, keyed on module text plus toolchain versions; a build with nothing to do stops at once; code generation and Clang run in parallel (`-j`). Executables are linked without exporting private symbols, generated local tables use internal linkage, and native unwind tables are omitted, taking the PetClinic binary from 958 MiB to 654 MiB at `-O0` or 361 MiB at `-O2` ([`docs/binary-size.md`](docs/binary-size.md)).
 - **On-demand OpenJDK bytecode** — compile any reachable `java.base` class from a pinned JDK's `jmods` with the same pipeline (withheld packages listed in `Sources/Driver/OpenJDK.swift`), plus on-demand modules such as `java.logging`, `java.sql` and `java.management`.
 - **Precise diagnostics** — unsupported bytecode fails the build naming the exact class, method, and offset instead of miscompiling.
@@ -124,6 +125,14 @@ Each `.sbmeta` is validated before use: target triple and runtime ABI (currently
 
 A package-private method of a library keeps one place for its name and types, so a method of the same signature in another package overrides it, which the JVM does not do.
 
+### `spacebound swift` — a Java library for a Swift app
+
+```sh
+spacebound swift --name TextTools --export com.example.Text text.jar
+```
+
+This makes the Swift package `TextTools`. An app that depends on it calls the public static methods of `Text` that take and return numbers, booleans, strings and byte arrays: `try Text.slug("Crème Brûlée!")`. `--export` can also name a single method, and can be repeated. `-o` puts the package elsewhere. See [docs/swift.md](docs/swift.md) for the types, threads and limits, and `examples/swift` for a whole app.
+
 ### Other commands
 
 | Command | Description |
@@ -164,7 +173,7 @@ JDK XML baseline: the JDK's own DOM, SAX, XPath, StAX and identity Transformer c
 
 ```
 Sources/
-  spacebound/  CLI (ArgumentParser): build, lib, jdk-inventory, clean, dump, version
+  spacebound/  CLI (ArgumentParser): build, swift, lib, jdk-inventory, clean, dump, version
   ClassFile/   class-file parser, constant pool, disassembler, JMOD reader
   Analysis/    reachability, dataflow verification, hierarchy, diagnostics
   Codegen/     LLVM IR emission, object layout, vtables, name mangling
@@ -172,7 +181,8 @@ Sources/
   Library/     .sbmeta archive format
   Cache/       compilation cache, object cache, SHA-256
 runtime/       C runtime linked into every binary, and Java classes that replace some of the JDK's
-fixtures/      Java parity fixtures (phase4–phase9, reflection, fwprobe, v9probe, gc, spring, https, features, jdk, api)
+fixtures/      Java parity fixtures (phase4–phase9, reflection, fwprobe, v9probe, gc, spring, https, swift, features, jdk, api)
+examples/      a Swift app that uses a Java library
 scripts/       check-*.sh parity scripts + ci.sh
 docs/          milestone findings, roadmaps, scope ledger
 Tests/         Swift test suites mirroring Sources/
@@ -201,6 +211,7 @@ scripts/check-serialization.sh # basic ObjectInputStream/ObjectOutputStream roun
 scripts/check-streams.sh   # java.util.stream parity (needs jmods)
 scripts/check-spring.sh    # what Spring needs from the JDK, exception methods, missing optional classes
 scripts/check-https.sh     # https against servers on this computer (needs OpenSSL on Linux)
+scripts/check-swift.sh     # a Swift app that calls compiled Java libraries
 scripts/check-api.sh       # calls the public methods of 200 JDK classes with sample values, on the JVM and natively
 scripts/check-opt-levels.sh # all JVM parity scripts at -O0 and -O2, compared
 ```
@@ -213,6 +224,7 @@ Parity scripts compile each fixture with both `java` and Spacebound and diff std
 
 - [`docs/java-base-roadmap.md`](docs/java-base-roadmap.md) — what of `java.base` is proven to work, what holds the rest back, and what comes next
 - [`docs/spring.md`](docs/spring.md) — a Spring dependency injection program that runs, how to build it, and the limits
+- [`docs/swift.md`](docs/swift.md) — Java libraries in Swift apps: what can be exported, how it behaves, and the limits
 - [`docs/garbage-collection.md`](docs/garbage-collection.md) — how the collector works, its settings, and rules for runtime code
 - [`docs/compiler-performance.md`](docs/compiler-performance.md) — what the build caches, when it reuses it, and how to measure a change
 - [`docs/binary-size.md`](docs/binary-size.md) — what made the PetClinic executable 962 MiB, how link-time stripping and internal linkage reduced it, and the `-O2` size/time tradeoff

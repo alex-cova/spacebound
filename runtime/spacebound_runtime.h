@@ -1081,4 +1081,22 @@ typedef struct {
 } spacebound_java_release_t;
 void spacebound_set_java_release(const spacebound_java_release_t *release);
 
+// What exported functions of a library call; see sb_library.h. The caller frees
+// the memory of buffers. In them, NULL data stands for null.
+typedef struct {
+    unsigned char *data;
+    int64_t length;
+} spacebound_library_buffer_t;
+typedef struct {
+    spacebound_library_buffer_t classes, message, trace;
+} spacebound_library_error_t;
+void spacebound_library_start(void);
+void spacebound_library_started(void);
+void spacebound_library_enter(void (*start)(void), void *frame);
+void spacebound_library_leave(spacebound_library_error_t *error);
+void *spacebound_library_string(const unsigned char *text, int64_t length);
+void *spacebound_library_byte_array(const unsigned char *bytes, int64_t length);
+unsigned char *spacebound_library_text(void *string, int64_t *length);
+unsigned char *spacebound_library_bytes(void *array, int64_t *length);
+
 #endif
