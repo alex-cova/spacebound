@@ -98,6 +98,13 @@ CHECKS+=("ClosedMembers-jar ClosedMembers $FIX/build/opens.jar")
 CHECKS+=("AllLanguages-once AllLanguages $FIX/build/java21")
 CHECKS+=("BeanDescriptions BeanDescriptions $FIX/build/java21 --reflection=app")
 CHECKS+=("MadeLambdas MadeLambdas $FIX/build/java21 --reflection=app")
+CHECKS+=("MoreCharsets-once MoreCharsets $FIX/build/java21" "SocketExtras SocketExtras $FIX/build/java21")
+CHECKS+=("NamesByDns NamesByDns $FIX/build/java21")
+# A program brings its own charset, as a service.
+mkdir -p "$FIX/build/charsets"
+javac --release 21 -d "$FIX/build/charsets" "$FIX/charsets/OwnCharsets.java"
+cp -R "$FIX/charsets/META-INF" "$FIX/build/charsets"
+CHECKS+=("OwnCharsets OwnCharsets $FIX/build/charsets")
 CHECKS+=("MemberLists MemberLists $FIX/build/java21 --reflection=app")
 CHECKS+=("NamedCalls NamedCalls $FIX/build/java21 --reflection=app")
 # A jar gives a class only when something needs it.

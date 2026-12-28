@@ -273,6 +273,8 @@ func isUnimplementedNetworkClass(caller: String, name: String) -> Bool {
     guard ["java/net/", "sun/net/", "sun/nio/ch/", "javax/net/"].contains(where: caller.hasPrefix) else {
         return false
     }
+    // It has one in a field.
+    if caller == "sun/nio/ch/UnixDomainSockets", name == "java/net/NetPermission" { return false }
     return [
         // There is no security manager to ask for permission.
         "java/lang/SecurityManager", "java/lang/RuntimePermission", "java/net/NetPermission",

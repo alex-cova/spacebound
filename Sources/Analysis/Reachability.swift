@@ -1324,23 +1324,34 @@ public final class ReachabilitySession {
     /// classes. Those that `StandardCharsets` has fields for are there anyway.
     var keepsCharsets = false
     func keepCharsets() {
-        let table = "sun/nio/cs/StandardCharsets$Classes"
         keepsCharsets = true
+        keepCharsets(namedIn: "sun/nio/cs/StandardCharsets$Classes", package: "sun/nio/cs/")
+        // The JDK finds this one of `jdk.charsets` as a service.
+        let others = "sun/nio/cs/ext/ExtendedCharsets"
+        keepCharsets(namedIn: others, package: "sun/nio/cs/ext/")
+        var hint = ReachabilityHint(type: others)
+        hint.publicConstructors = true
+        follow(hint)
+        result.convertsCharsets = true
+        for ref in StringCharsets.methods { noteCall(ref) }
+    }
+
+    /// The names of the classes are among the constants of the table.
+    func keepCharsets(namedIn table: String, package: String) {
         ensureLoaded(table)
         guard let file = hierarchy.classes[table] else { return }
         for index in 1 ..< file.pool.count {
             guard case .string(let text)? = try? file.pool.entry(at: index, source: table),
-                let name = try? file.pool.utf8(at: text, source: table)
+                let name = try? file.pool.utf8(at: text, source: table),
+                name.utf8.allSatisfy({ $0 < 128 && $0 != UInt8(ascii: "/") })
             else { continue }
-            let type = "sun/nio/cs/" + name
+            let type = package + name
             ensureLoaded(type)
             guard hierarchy.isLoaded(type) else { continue }
             var hint = ReachabilityHint(type: type)
             hint.publicConstructors = true
             follow(hint)
         }
-        result.convertsCharsets = true
-        for ref in StringCharsets.methods { noteCall(ref) }
     }
 
     /// `ResourceBundle.getBundle` makes objects of the classes that have the
@@ -1873,6 +1884,22 @@ public final class ReachabilitySession {
                             result.namedClasses.insert(provider)
                         }
                     }
+                    if let name = try? classFile.pool.utf8(at: text, source: ref.className),
+                        ref.className == systemSocketOptions
+                            ? name.hasPrefix("jdk.net.")
+                            : name.hasPrefix("com.sun.jndi.") && name.hasSuffix("Factory")
+                                && !isPlatformClassName(ref.className)
+                    {
+                        // The JDK makes the options of its system, and the
+                        // contexts of JNDI, by the names of the classes.
+                        let type = name.replacingOccurrences(of: ".", with: "/")
+                        ensureLoaded(type)
+                        if hierarchy.isLoaded(type) {
+                            var hint = ReachabilityHint(type: type)
+                            hint.publicConstructors = true
+                            follow(hint)
+                        }
+                    }
                     if let name = classForName(text, at: position, in: code, of: classFile) {
                         if keepsNamedConstructors {
                             noteClass(name)
@@ -2270,6 +2297,8 @@ private let compactFormats = "getCompactNumberInstance"
 private let languageTables: Set<String> = [
     "sun/util/resources/LocaleData", "sun/util/resources/LocaleNameTexts", "sun/util/resources/CurrencyNameTexts",
 ]
+
+private let systemSocketOptions = "jdk/net/ExtendedSocketOptions$PlatformSocketOptions"
 
 public let serviceLoader = "java/util/ServiceLoader"
 /// The file system of a zip file comes from a module, as a service. See

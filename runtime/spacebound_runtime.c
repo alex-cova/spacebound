@@ -7504,11 +7504,12 @@ static spacebound_class_t *lookup_class_by_name(const char *binary);
 // ServiceLoader looks for providers in the JDK's modules first. `provided` are
 // the services that have some, in JDK 21 and later, and `known` the providers
 // that a program can have. For `java.security.Provider` it goes on with the
-// ones of java.base otherwise. The charsets of `jdk.charsets` are missing, as
-// in an image of the JDK without this module.
+// ones of java.base otherwise. JNDI looks for the class of a factory by its name
+// if there is no provider.
 void *spacebound_service_module_provider(void *service, int index) {
     static const char *const known[][2] = {
         {"java/nio/file/spi/FileSystemProvider", "jdk/nio/zipfs/ZipFileSystemProvider"},
+        {"java/nio/charset/spi/CharsetProvider", "sun/nio/cs/ext/ExtendedCharsets"},
         {"sun/management/spi/PlatformMBeanProvider", "com/sun/management/internal/PlatformMBeanProviderImpl"},
         {"java/security/Provider", "sun/security/ec/SunEC"},
         {"java/security/Provider", "com/sun/security/sasl/Provider"},
@@ -7532,7 +7533,7 @@ void *spacebound_service_module_provider(void *service, int index) {
         "java/net/ContentHandlerFactory",
         "java/nio/file/spi/FileSystemProvider", "java/util/random/RandomGenerator",
         "java/util/spi/ToolProvider", "javax/management/remote/JMXConnectorProvider",
-        "javax/management/remote/JMXConnectorServerProvider", "javax/naming/spi/InitialContextFactory",
+        "javax/management/remote/JMXConnectorServerProvider",
         "javax/print/PrintServiceLookup", "javax/print/StreamPrintServiceFactory",
         "javax/security/auth/spi/LoginModule", "javax/sound/midi/spi/MidiDeviceProvider",
         "javax/sound/midi/spi/MidiFileReader", "javax/sound/midi/spi/MidiFileWriter",
@@ -28871,10 +28872,18 @@ static void bytes_add(unsigned char **buf, int *len, int *cap, int b) {
 
 static void *(*encode_with)(void *, void *);
 static void *(*decode_with)(void *, int, int, void *);
+static void *(*find_with)(void *);
 
-void spacebound_register_charsets(void *(*encode)(void *, void *), void *(*decode)(void *, int, int, void *)) {
+void spacebound_register_charsets(void *(*encode)(void *, void *), void *(*decode)(void *, int, int, void *),
+                                  void *(*find)(void *)) {
     encode_with = encode;
     decode_with = decode;
+    find_with = find;
+}
+
+// A charset that is not in java.base, or null.
+void *spacebound_other_charset(void *name) {
+    return find_with ? find_with(name) : NULL;
 }
 
 // 1 UTF-8, 2 ISO-8859-1, 3 US-ASCII, 4 UTF-16, 5 UTF-16BE, 6 UTF-16LE, 0 other.
@@ -34013,6 +34022,7 @@ void spacebound_box_init_float_double(void *box, long long double_bits) {
     ((int64_t *)((uint8_t *)box + 8))[0] = (int64_t)(int32_t)bits;
 }
 
+#include "sb_options.h"
 #include "sb_tls.h"
 #include "sb_zip.h"
 #include "sb_process.h"

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Compiles runtime/java, for java.base, runtime/java.management and runtime/jdk.management to runtime/classes. Run it
+# Compiles runtime/java, for java.base, and the directories with the name of another module to runtime/classes. Run it
 # with JDK 21 after a change to those sources. With --check, it only tells whether the classes are current.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -13,6 +13,7 @@ compile() {
 compile java.base runtime/java
 compile java.management runtime/java.management
 compile jdk.management runtime/jdk.management
+compile jdk.security.auth runtime/jdk.security.auth
 
 if [ "${1:-}" = "--check" ]; then
     diff -r "$OUT" runtime/classes || {

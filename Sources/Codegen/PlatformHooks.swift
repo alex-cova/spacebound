@@ -184,6 +184,7 @@ func runtimeFunction(owner: String, name: String, descriptor: String, isStatic: 
     case ("sun/net/www/ParseUtil", "decode", "(Ljava/lang/String;)Ljava/lang/String;", true):
         return "spacebound_url_decode"
     // See `emitURLHandler`.
+    case ("java/nio/charset/Charset", "lookupViaProviders", _, true): return "spacebound_other_charset"
     case ("java/net/URL", "lookupViaProviders", "(Ljava/lang/String;)Ljava/net/URLStreamHandler;", true):
         return "spacebound_url_protocol"
     case ("sun/security/action/GetPropertyAction", "privilegedGetProperty",
@@ -218,6 +219,7 @@ func runtimeFunction(owner: String, name: String, descriptor: String, isStatic: 
             ?? (isCurrencySymbol(owner: owner, name: name, descriptor: descriptor) ? "spacebound_currency_symbol" : nil)
             ?? systemFunction(owner: owner, name: name, descriptor: descriptor)
             ?? loaderFunction(owner: owner, name: name, descriptor: descriptor)
+            ?? moduleFunction(owner: owner, name: name)
             ?? (isNetworkFunction(owner: owner, name: name, descriptor: descriptor)
                 ? networkFunction(owner: owner, name: name) : nil)
         { return function }
@@ -285,9 +287,8 @@ func fixedAnswer(owner: String, name: String) -> Int? {
     case ("java/lang/ref/Finalizer", "isFinalizationEnabled"): return 0
     // Only tells the scheduler of virtual threads.
     case ("jdk/internal/misc/Blocker", "begin"): return 0
-    // No providers of further charsets.
-    case ("java/nio/charset/Charset", "lookupViaProviders"),
-        ("java/nio/charset/Charset", "lookupExtendedCharset"),
+    // `spacebound_other_charset` looks in both places.
+    case ("java/nio/charset/Charset", "lookupExtendedCharset"),
         ("java/nio/charset/spi/CharsetProvider", "checkPermission"): return 0
     // Loads handler classes by name, from packages a property lists.
     case ("java/net/URL", "lookupViaProperty"): return 0
