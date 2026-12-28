@@ -30,20 +30,10 @@ public final class LocaleServiceProviderPool {
     }
 
     public static Locale[] getAllAvailableLocales() {
-        String names = availableNames();
-        Locale[] locales = new Locale[(int) names.chars().filter(c -> c == ' ').count()];
-        int at = 0;
-        for (int i = 0; i < locales.length; i++) {
-            int end = names.indexOf(' ', at);
-            int line = names.indexOf('_', at);
-            locales[i] = line < 0 || line > end ? Locale.of(names.substring(at, end))
-                    : Locale.of(names.substring(at, line), names.substring(line + 1, end));
-            at = end + 1;
-        }
-        return locales;
+        return Arrays.stream(availableNames().split(" ")).map(Locale::forLanguageTag).toArray(Locale[]::new);
     }
 
-    /** Names such as <code>en_US</code>, with a space after each. */
+    /** Tags such as <code>en-US</code>, with a space after each. */
     private static native String availableNames();
 
     @SuppressWarnings("unchecked")

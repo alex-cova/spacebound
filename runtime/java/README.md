@@ -10,10 +10,10 @@ Java classes of Spacebound. Most replace JDK classes with the same names.
   contexts without keys. `SystemContext` hands the others to the JDK's code.
 - `java/util/concurrent/ThreadLocalRandom` keeps a generator for each thread
   without the fields of the JDK's `Thread`.
-- `sun/util/resources/DateTexts` and `ZoneTexts` hold the names of dates and
-  time zones, which `scripts/GenerateDateTexts.java` copies from a JDK. The
-  classes next to them, and those in `sun/util/locale/provider`, give them to
-  the JDK's own classes that format dates.
+- The classes in `sun/util/resources` and `sun/util/locale/provider` give the
+  JDK's own classes the texts of a language, such as the names of months, time
+  zones and currencies. `scripts/GenerateLanguages.java` copies these from a JDK
+  to `runtime/languages`.
 - `java/lang/StackWalker` walks over the trace of an exception, because there
   are no frames of a JVM.
 - `jdk/internal/misc/InnocuousThread` is a thread of the runtime, for the helpers
