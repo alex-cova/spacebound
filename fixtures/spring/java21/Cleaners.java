@@ -51,6 +51,16 @@ public class Cleaners {
         return false;
     }
 
+    /**
+     * Runs an action on a stack that is gone afterwards. The next call of this one could have a frame with a place
+     * that it never writes, and that would still hold the object.
+     */
+    static void elsewhere(Runnable action) throws InterruptedException {
+        Thread thread = new Thread(action);
+        thread.start();
+        thread.join();
+    }
+
     static void watch(Cleaner cleaner, Runnable action) {
         cleaner.register(new Object(), action);
     }
@@ -74,16 +84,16 @@ public class Cleaners {
         System.out.println("closed " + open.get() + " " + closed.getCount());
 
         CountDownLatch dropped = new CountDownLatch(20);
-        drop(20, open, dropped);
+        elsewhere(() -> drop(20, open, dropped));
         System.out.println("collected " + collected(dropped) + " open " + open.get());
 
         CountDownLatch named = new CountDownLatch(1);
         String[] thread = new String[1];
         Cleaner own = Cleaner.create(task -> new Thread(task, "own cleaner"));
-        watch(own, () -> {
+        elsewhere(() -> watch(own, () -> {
             thread[0] = Thread.currentThread().getName() + " " + Thread.currentThread().isDaemon();
             named.countDown();
-        });
+        }));
         System.out.println(collected(named) + " " + thread[0]);
 
         ReferenceQueue<Object> queue = new ReferenceQueue<>();

@@ -428,7 +428,6 @@ extension MethodEmitter {
             pushIntValue("1", depth: &depth)
             return
         }
-        syncLine(at: offset)
         if replacement == nil,
             isUnimplementedCall(caller: classFile.thisClass, owner: owner, name: name, descriptor: descriptor)
                 || isAbsentPool(owner)

@@ -89,7 +89,6 @@ extension MethodEmitter {
         func fail(_ message: String) -> UnsupportedDiagnostic {
             UnsupportedDiagnostic(context: methodContext, offset: offset, message: message)
         }
-        syncLine(at: offset)
         switch name {
         case "lookup", "privateLookupIn":
             for _ in parsed.parameters { _ = try popSlot(depth: &depth) }
