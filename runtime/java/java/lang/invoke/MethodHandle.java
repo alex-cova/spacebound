@@ -279,8 +279,8 @@ public abstract class MethodHandle {
                 return to.isPrimitive() ? Wrapper.forPrimitiveType(to).zero() : null;
             }
             if (!to.isPrimitive()) {
-                // The JVM does not check that an object has an interface.
-                return to.isInterface() && !from.isPrimitive() ? value : to.cast(value);
+                // Only an explicit cast does not check that an object has an interface.
+                return explicit && to.isInterface() && !from.isPrimitive() ? value : to.cast(value);
             }
             Wrapper wanted = Wrapper.forPrimitiveType(to);
             if (value == null) {
@@ -288,9 +288,6 @@ public abstract class MethodHandle {
                     return wanted.zero();
                 }
                 throw new NullPointerException("Cannot unbox a null value");
-            }
-            if (!explicit && !(from.isPrimitive() && from != to) && !Wrapper.isWrapperType(value.getClass())) {
-                throw new ClassCastException("Cannot cast " + value.getClass().getName() + " to " + wanted.wrapperType().getName());
             }
             return explicit ? number(value, wanted) : widened(value, wanted);
         }
@@ -303,7 +300,8 @@ public abstract class MethodHandle {
             return value;
         }
         if (has == null || !wanted.isConvertibleFrom(has)) {
-            throw new ClassCastException("Cannot cast " + value.getClass().getName() + " to " + wanted.wrapperType().getName());
+            // One of these fails, with the message that the JDK has.
+            return wanted.wrapperType().cast(has == null ? (Number) value : value);
         }
         return number(value, wanted);
     }
