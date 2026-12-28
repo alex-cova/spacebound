@@ -279,8 +279,18 @@ public struct CodegenContext: Sendable {
     /// one that Spacebound cannot compile throws when it is called. Nil if
     /// that fails the build for all of them.
     public let requiredMethods: Set<MethodRef>?
+    /// Whether reflection can call a method without looking for one that
+    /// overrides it.
+    var callsExactly: Bool { compiledMethods?.contains(exactCallMethod) ?? true }
+    /// Whether the program asks for the classes of a nest.
+    var nestNames: Bool {
+        compiledMethods?.contains { $0.className == "java/lang/ClassMethods" && $0.name == "getNestMembers" } ?? true
+    }
     /// Whether the program has a `CallClass`.
     public var hasCallClasses: Bool { compiledMethods?.contains { CallClass.contains($0.className) } == true }
+
+    /// Whether the program has a `MemberClass`.
+    public var hasMemberClasses: Bool { hierarchy.classes.keys.contains(where: MemberClass.contains) }
     /// Admitted OpenJDK classes, and those of AspectJ, whose `assert`
     /// statements compile as disabled (`-ea` is never honored, matching the JVM default). Every
     /// other class with assert statements is still rejected, because a
@@ -543,8 +553,8 @@ struct EmittedLambda {
     /// See `LambdaSite.markers`.
     let markers: [String]
     let samName: String
-    let samDescriptor: String
-    let trampoline: String
+    /// The function for each descriptor of the method.
+    let trampolines: [String: String]
     let captureDescriptors: [String]
     let functionIR: String
     var captureCount: Int { captureDescriptors.count }
@@ -1307,6 +1317,7 @@ struct ModuleGen {
         emit("declare void @spacebound_register_nesting(ptr, ptr, i32, ptr, ptr)")
         emit("declare void @spacebound_register_member_classes(ptr, ptr)")
         emit("declare void @spacebound_register_permitted_classes(ptr, ptr)")
+        emit("declare void @spacebound_register_nest_members(ptr, ptr)")
         emit("declare ptr @spacebound_bean_return_type(ptr, ptr)")
         emit("declare ptr @spacebound_bean_parameter_types(ptr, ptr)")
         emit("declare ptr @spacebound_comparable_class_for(ptr)")
@@ -1403,7 +1414,7 @@ struct ModuleGen {
         emit("declare void @spacebound_thread_probe_init()")
         emit("declare i32 @spacebound_thread_probe_advance(i32)")
         emit("declare ptr @spacebound_multianewarray(ptr, i32, ptr)")
-        emit("declare i32 @spacebound_type_switch(ptr, i32, ptr, i32)")
+        emit("declare i32 @spacebound_type_switch(ptr, i32, ptr, ptr)")
         emit("declare ptr @spacebound_integer_valueof(i32)")
         emit("declare i32 @spacebound_integer_intvalue(ptr)")
         emit("declare i32 @spacebound_integer_equals(ptr, ptr)")
@@ -1701,7 +1712,7 @@ struct ModuleGen {
             emit("declare void @spacebound_adopt_loaders(ptr, i64, i64, i64, i64, i32)")
         }
         if classFile.thisClass == localeOwner {
-            emit("declare void @spacebound_adopt_locale(ptr, i64, i64, i64, i64)")
+            emit("declare void @spacebound_adopt_locale(ptr, i64, i64, i64, i64, i64, i64, i64)")
         }
         if classFile.thisClass == patternErrorConstructor.className {
             emit("declare void @spacebound_adopt_pattern_error(ptr, ptr, i64)")
@@ -1963,10 +1974,10 @@ struct ModuleGen {
         for lam in lambdas {
             let vtable = mangleVtable(className: lam.className)
             let entries = context.vtableEntries(
-                signatures: [(lam.samName, lam.samDescriptor)]
+                signatures: lam.trampolines.keys.sorted().map { (lam.samName, $0) }
                     + lam.interfaces.flatMap { dispatchedSignatures(of: $0, hierarchy: context.hierarchy) }
             ) { name, descriptor in
-                if name == lam.samName && descriptor == lam.samDescriptor { return "@\(lam.trampoline)" }
+                if name == lam.samName, let trampoline = lam.trampolines[descriptor] { return "@\(trampoline)" }
                 for interface in lam.interfaces {
                     if let body = lambdaDefaultImpl(interfaceName: interface, name: name, descriptor: descriptor) {
                         return body
@@ -2172,6 +2183,11 @@ struct ModuleGen {
         if !permitted.isEmpty {
             let (label, length) = stringConstant(permitted.map { "\($0);" }.joined(), prefix: ".permitted")
             emit("  call void @spacebound_register_permitted_classes(ptr @\(meta), ptr \(constPtr(label, length)))")
+        }
+        let nest = classFile.nestMembers
+        if !nest.isEmpty, context.nestNames {
+            let (label, length) = stringConstant(nest.map { "\($0);" }.joined(), prefix: ".nestmates")
+            emit("  call void @spacebound_register_nest_members(ptr @\(meta), ptr \(constPtr(label, length)))")
         }
         let members = classFile.memberClasses
         if !members.isEmpty {
@@ -2632,6 +2648,7 @@ func isModuleLocalMethod(_ method: MethodInfo, in classFile: ClassFile) -> Bool 
 }
 
 struct MethodEmitter {
+    let sourcesCache = StackSourcesCache()
     let classFile: ClassFile
     let method: MethodInfo
     let analysis: MethodAnalysis
@@ -3818,10 +3835,10 @@ struct MethodEmitter {
         }
         let bsmOwnerName = try className(at: bsmOwner)
         let (bsmName, bsmDesc) = try nameAndType(at: bsmNat)
-        if bsmOwnerName == "java/lang/runtime/SwitchBootstraps", bsmName == "typeSwitch" {
+        if bsmOwnerName == "java/lang/runtime/SwitchBootstraps", bsmName == "typeSwitch" || bsmName == "enumSwitch" {
             // Type tests, guards, and record patterns (nested included)
             // lower through the runtime selector.
-            try emitTypeSwitch(insn: insn, bootstrap: bootstrap, depth: &depth)
+            try emitTypeSwitch(insn: insn, bootstrap: bootstrap, isEnum: bsmName == "enumSwitch", depth: &depth)
             return
         }
         if bsmOwnerName == "java/lang/runtime/ObjectMethods", bsmName == "bootstrap" {
@@ -3952,36 +3969,89 @@ struct MethodEmitter {
         emitPendingCheck(at: insn.offset)
     }
 
+    /// The enum constant of a label. `javac` writes it as constants that make an
+    /// `EnumDesc`: `EnumDesc.of(ClassDesc.of(type), name)`.
+    func enumLabel(at index: Int) -> (type: String, name: [UInt8])? {
+        func call(at index: Int) -> (method: String, arguments: [Int])? {
+            guard case .dynamic(let number, _)? = try? poolEntry(index), number < classFile.bootstrapMethods.count,
+                case let bootstrap = classFile.bootstrapMethods[number],
+                case .methodHandle(_, let maker)? = try? poolEntry(bootstrap.methodHandleIndex),
+                memberName(at: maker) == "java/lang/invoke/ConstantBootstraps.invoke",
+                let first = bootstrap.argumentIndices.first, case .methodHandle(_, let method)? = try? poolEntry(first),
+                let name = memberName(at: method)
+            else { return nil }
+            return (name, Array(bootstrap.argumentIndices.dropFirst()))
+        }
+        func text(at index: Int) -> [UInt8]? {
+            guard case .string(let text)? = try? poolEntry(index) else { return nil }
+            return try? utf8Bytes(at: text)
+        }
+        guard let label = call(at: index), label.method == "java/lang/Enum$EnumDesc.of", label.arguments.count == 2,
+            let type = call(at: label.arguments[0]), type.method == "java/lang/constant/ClassDesc.of",
+            type.arguments.count == 1, let typeName = text(at: type.arguments[0]), let name = text(at: label.arguments[1])
+        else { return nil }
+        return (String(decoding: typeName, as: UTF8.self).replacingOccurrences(of: ".", with: "/"), name)
+    }
+
+    /// `owner.name` of the method of a method handle.
+    func memberName(at index: Int) -> String? {
+        let member: (owner: Int, nameAndType: Int)
+        switch try? poolEntry(index) {
+        case .methodref(let owner, let nat): member = (owner, nat)
+        case .interfaceMethodref(let owner, let nat): member = (owner, nat)
+        default: return nil
+        }
+        guard let owner = try? className(at: member.owner), let (name, _) = try? nameAndType(at: member.nameAndType)
+        else { return nil }
+        return owner + "." + name
+    }
+
+    /// The labels of `typeSwitch` and `enumSwitch`: a class, a text, a number,
+    /// or an enum constant, which `enumSwitch` names alone.
     mutating func emitTypeSwitch(
-        insn: Instruction, bootstrap: BootstrapMethod, depth: inout Int
+        insn: Instruction, bootstrap: BootstrapMethod, isEnum: Bool, depth: inout Int
     ) throws {
         func fail(_ message: String) -> UnsupportedDiagnostic {
             UnsupportedDiagnostic(context: methodContext, offset: insn.offset, message: message)
         }
         let start = try popIntSlot(depth: &depth)
         let obj = try popRefSlot(depth: &depth)
-        var typePtrs: [String] = []
-        for argIndex in bootstrap.argumentIndices {
-            let name = try classFile.pool.className(at: argIndex, source: source)
+        var kinds = ""
+        var values: [String] = []
+        func classText(_ name: String) -> String {
             let (label, length) = stringConstant(name, prefix: ".tsw")
-            typePtrs.append(constPtr(label, length))
+            return constPtr(label, length)
         }
-        let typeArray: String
-        if typePtrs.isEmpty {
-            typeArray = "null"
-        } else {
-            typeArray = fresh("%tsa")
-            emit("  \(typeArray) = alloca ptr, i32 \(typePtrs.count)")
-            for (i, c) in typePtrs.enumerated() {
-                let slotp = fresh("%tss")
-                emit("  \(slotp) = getelementptr ptr, ptr \(typeArray), i32 \(i)")
-                emit("  store ptr \(c), ptr \(slotp)")
+        for argIndex in bootstrap.argumentIndices {
+            switch try poolEntry(argIndex) {
+            case .class(let name):
+                kinds += "c"
+                values += [classText(try utf8(at: name)), "null"]
+            case .string(let text):
+                kinds += isEnum ? "n" : "s"
+                values += [emitLiteral(try utf8Bytes(at: text)), "null"]
+            case .integer(let number):
+                kinds += "i"
+                values += ["inttoptr (i64 \(number) to ptr)", "null"]
+            case .dynamic:
+                guard let constant = enumLabel(at: argIndex) else { throw fail("unsupported label of a pattern switch") }
+                kinds += "e"
+                values += [classText(constant.type), emitLiteral(constant.name)]
+            default: throw fail("unsupported label of a pattern switch")
             }
         }
+        let labels = fresh("%tsa")
+        emit("  \(labels) = alloca ptr, i32 \(max(values.count, 1))")
+        for (i, value) in values.enumerated() {
+            let place = fresh("%tss")
+            emit("  \(place) = getelementptr ptr, ptr \(labels), i32 \(i)")
+            emit("  store ptr \(value), ptr \(place)")
+        }
+        let (kindLabel, kindLength) = stringConstant(kinds, prefix: ".tsk")
         syncLine(at: insn.offset)
         let r = fresh("%tsr")
         emit(
-            "  \(r) = call i32 @spacebound_type_switch(ptr \(obj), i32 \(start), ptr \(typeArray), i32 \(typePtrs.count))"
+            "  \(r) = call i32 @spacebound_type_switch(ptr \(obj), i32 \(start), ptr \(constPtr(kindLabel, kindLength)), ptr \(labels))"
         )
         pushIntValue(r, depth: &depth)
         emitPendingCheck(at: insn.offset)
@@ -4618,6 +4688,10 @@ struct MethodEmitter {
                 emitUnimplementedJDKTrap(owner, depth: &depth, offset: insn.offset)
                 return
             }
+            if lacksMembers(owner) {
+                try emitMissingField(insn: insn, owner: owner, name: fieldName, descriptor: descriptor, depth: &depth)
+                return
+            }
             throw fail("cannot access field of unloaded class \(owner)")
         }
         // Volatility lives on the defining class, so inherited volatile
@@ -4935,179 +5009,6 @@ struct MethodEmitter {
     /// Full helpful-NPE sentence, or nil when the bytecode is not an invoke.
     func nullActionMessage(at offset: Int, action: String, receiverFromTop: Int) -> String {
         "\(action)\(nullBecause(at: offset, receiverFromTop: receiverFromTop))"
-    }
-
-    /// HotSpot because-clause for the reference `receiverFromTop` slots below
-    /// the top of the stack before `offset`.
-    /// Empty where the JVM cannot tell what was null either.
-    func nullBecause(at offset: Int, receiverFromTop: Int) -> String {
-        guard let frame = analysis.frames[offset] else { return "" }
-        let slot = frame.stack.count - 1 - receiverFromTop
-        guard slot >= 0, let expr = nullExpression(slot: slot, before: offset, depth: 0)
-        else { return "" }
-        if expr.hasPrefix("the return value of ") {
-            return " because \(expr) is null"
-        }
-        return " because \"\(expr)\" is null"
-    }
-
-    /// Expression text for one operand-stack slot, walking backward to its producer.
-    func nullExpression(slot: Int, before offset: Int, depth: Int) -> String? {
-        guard depth < 8, let index = code.instructions.firstIndex(where: { $0.offset == offset })
-        else { return nil }
-        var slot = slot
-        var i = index - 1
-        while i >= 0 {
-            let insn = code.instructions[i]
-            guard let pre = analysis.frames[insn.offset] else { return nil }
-            let postCount: Int
-            if i + 1 < code.instructions.count, let next = analysis.frames[code.instructions[i + 1].offset] {
-                postCount = next.stack.count
-            } else {
-                return nil
-            }
-            if insn.opcode == .dup, slot == pre.stack.count, postCount == pre.stack.count + 1 {
-                slot = pre.stack.count - 1
-                i -= 1
-                continue
-            }
-            if insn.opcode == .dup2, slot >= pre.stack.count, slot < postCount {
-                slot -= postCount - pre.stack.count
-                i -= 1
-                continue
-            }
-            if insn.opcode == .checkcast, slot == postCount - 1, postCount == pre.stack.count {
-                i -= 1
-                continue
-            }
-            let pushes = stackPushes(insn)
-            if pushes > 0 && slot >= postCount - pushes && slot < postCount {
-                return describeProducer(insn, depth: depth)
-            }
-            if slot >= postCount {
-                return nil
-            }
-            i -= 1
-        }
-        return nil
-    }
-
-    /// What the JVM calls a local variable that has no name in the class file.
-    func localName(_ slot: Int) -> String {
-        var next = method.accessFlags & 0x0008 != 0 ? 0 : 1
-        for (index, type) in parsed.parameters.enumerated() {
-            if next == slot { return "<parameter\(index + 1)>" }
-            next += type.isCategory2 ? 2 : 1
-        }
-        return "<local\(slot)>"
-    }
-
-    func describeProducer(_ insn: Instruction, depth: Int) -> String? {
-        switch insn.opcode {
-        case .aload0: return localName(0)
-        case .aload1: return localName(1)
-        case .aload2: return localName(2)
-        case .aload3: return localName(3)
-        case .aload:
-            if case .localSlot(let slot) = insn.operand { return localName(slot) }
-            return nil
-        case .aconstNull:
-            return "null"
-        case .getfield:
-            guard case .constantPool(let cp) = insn.operand,
-                let entry = try? poolEntry(cp),
-                case .fieldref(_, let nat) = entry,
-                let (field, _) = try? nameAndType(at: nat),
-                let pre = analysis.frames[insn.offset]
-            else { return nil }
-            guard let recv = nullExpression(slot: pre.stack.count - 1, before: insn.offset, depth: depth + 1)
-            else { return field }
-            if recv.hasPrefix("the return value of ") { return field }
-            return "\(recv).\(field)"
-        case .getstatic:
-            guard case .constantPool(let cp) = insn.operand,
-                let entry = try? poolEntry(cp),
-                case .fieldref(let ownerIndex, let nat) = entry,
-                let owner = try? className(at: ownerIndex),
-                let (field, _) = try? nameAndType(at: nat)
-            else { return nil }
-            return "\(owner.replacingOccurrences(of: "/", with: ".")).\(field)"
-        case .invokevirtual, .invokespecial, .invokestatic, .invokeinterface:
-            guard let (owner, name, descriptor) = invokeTarget(insn), name != "<init>" else { return nil }
-            let pretty = npeTypeName(owner)
-            let signature = npeMethodSignature(name: name, descriptor: descriptor)
-            return "the return value of \"\(pretty).\(signature)\""
-        case .aaload:
-            guard let pre = analysis.frames[insn.offset], pre.stack.count >= 2 else { return nil }
-            guard let array = nullExpression(slot: pre.stack.count - 2, before: insn.offset, depth: depth + 1),
-                let index = describeIndex(slot: pre.stack.count - 1, before: insn.offset, depth: depth + 1)
-            else { return nil }
-            return "\(array)[\(index)]"
-        default:
-            return nil
-        }
-    }
-
-    /// Index text for an array-element NPE, walking back to the index producer.
-    func describeIndex(slot: Int, before offset: Int, depth: Int) -> String? {
-        guard depth < 8, let index = code.instructions.firstIndex(where: { $0.offset == offset })
-        else { return nil }
-        var slot = slot
-        var i = index - 1
-        while i >= 0 {
-            let insn = code.instructions[i]
-            guard let pre = analysis.frames[insn.offset] else { return nil }
-            let postCount: Int
-            if i + 1 < code.instructions.count, let next = analysis.frames[code.instructions[i + 1].offset] {
-                postCount = next.stack.count
-            } else {
-                return nil
-            }
-            if insn.opcode == .dup, slot == pre.stack.count, postCount == pre.stack.count + 1 {
-                slot = pre.stack.count - 1
-                i -= 1
-                continue
-            }
-            if insn.opcode == .dup2, slot >= pre.stack.count, slot < postCount {
-                slot -= postCount - pre.stack.count
-                i -= 1
-                continue
-            }
-            let pushes = stackPushes(insn)
-            if pushes > 0 && slot >= postCount - pushes && slot < postCount {
-                switch insn.opcode {
-                case .iconstM1: return "-1"
-                case .iconst0: return "0"
-                case .iconst1: return "1"
-                case .iconst2: return "2"
-                case .iconst3: return "3"
-                case .iconst4: return "4"
-                case .iconst5: return "5"
-                case .bipush, .sipush:
-                    if case .immediate(let n) = insn.operand { return "\(n)" }
-                    return nil
-                case .iload0: return localName(0)
-                case .iload1: return localName(1)
-                case .iload2: return localName(2)
-                case .iload3: return localName(3)
-                case .iload:
-                    if case .localSlot(let local) = insn.operand { return localName(local) }
-                    return nil
-                case .ldc, .ldcW:
-                    guard case .constantPool(let cp) = insn.operand,
-                        let entry = try? poolEntry(cp), case .integer(let v) = entry
-                    else { return nil }
-                    return "\(v)"
-                default:
-                    return nil
-                }
-            }
-            if slot >= postCount {
-                return nil
-            }
-            i -= 1
-        }
-        return nil
     }
 
     /// Values pushed by one instruction. Category-2 values occupy one analysis slot.
@@ -5596,6 +5497,14 @@ struct MethodEmitter {
         }
         let resolved = context.hierarchy.method(in: owner, name: name, descriptor: descriptor, kind: kind)
         switch resolved {
+        // No class inherits a constructor. CGLIB's `newInstance` calls one that is not there.
+        case .found(let cls, _) where name == "<init>" && cls != owner && lacksMembers(owner):
+            for _ in parsed.parameters { _ = try popSlot(depth: &depth) }
+            _ = try popSlot(depth: &depth)
+            let type = owner.replacingOccurrences(of: "/", with: ".")
+            let method = externalMethodName(owner: owner, name: name, descriptor: descriptor)
+                .replacingOccurrences(of: "\(type).<init>", with: "<init>")
+            emitThrow("java/lang/NoSuchMethodError", "\(type): method \(method) not found", at: insn.offset)
         case .found(let cls, let target):
             // Direct calls need a body: concrete library methods resolve to
             // archive symbols, but anything else codeless (abstract, native)
@@ -5772,13 +5681,16 @@ struct MethodEmitter {
             // unloaded owner stays a hard error so a missing class is not
             // papered over by the Object default.
             if !isStatic, let def = vtableDefault(name: name, descriptor: descriptor) {
-                if insn.opcode == .invokespecial || owner == "java/lang/Object" || owner.hasPrefix("[") {
+                // The runtime has `Class`, and it has no code of its own for these.
+                if insn.opcode == .invokespecial || ["java/lang/Object", "java/lang/Class"].contains(owner)
+                    || owner.hasPrefix("[")
+                {
                     try emitObjectDefault(
                         insn: insn, name: name, parsed: parsed,
                         runtimeFn: def, depth: &depth)
                     return
                 }
-                if context.hierarchy.isLoaded(owner) {
+                if context.hierarchy.isLoaded(owner) || owner == "java/lang/reflect/AccessibleObject" {
                     try emitObjectDynamicDispatch(
                         name: name, descriptor: descriptor, parsed: parsed,
                         depth: &depth, offset: insn.offset)
@@ -5797,6 +5709,15 @@ struct MethodEmitter {
                 try emitMissingMethod("java/lang/NoSuchMethodError", insn: insn, parsed: parsed, depth: &depth)
                 return
             }
+            if lacksMembers(owner) {
+                for _ in parsed.parameters { _ = try popSlot(depth: &depth) }
+                if insn.opcode != .invokestatic { _ = try popSlot(depth: &depth) }
+                emitThrow(
+                    "java/lang/NoSuchMethodError",
+                    externalMethodName(owner: owner, name: name, descriptor: descriptor), at: insn.offset)
+                if parsed.returns != nil { pushPtr("null", depth: &depth) }
+                return
+            }
             if context.hierarchy.isLoaded(owner) {
                 if context.missingClasses.permitsMissingMethods {
                     try emitMissingMethod(
@@ -5806,7 +5727,7 @@ struct MethodEmitter {
                 }
                 throw fail("no implementation: \(owner).\(name)\(descriptor)")
             }
-            throw fail("cannot compile call to unloaded class \(owner)")
+            throw fail("cannot compile call to unloaded class \(owner): \(name)\(descriptor)")
         }
     }
 
@@ -5817,9 +5738,7 @@ struct MethodEmitter {
     ) throws {
         for _ in parsed.parameters { _ = try popSlot(depth: &depth) }
         if !isStatic { _ = try popReceiverNonNull(depth: &depth, offset: insn.offset) }
-        let (label, length) = stringConstant(error, prefix: ".exc")
-        emit("  call void @spacebound_throw_builtin(ptr \(constPtr(label, length)), ptr null)")
-        emitPendingCheck(at: insn.offset, noreturn: true)
+        emitThrow(error, nil, at: insn.offset)
         if parsed.returns != nil { pushPtr("null", depth: &depth) }
     }
 
@@ -6919,7 +6838,7 @@ struct MethodEmitter {
         }
         guard context.hierarchy.isLoaded(name) else {
             // The runtime has their methods, and makes the class when asked.
-            if ["java/lang/Module", "java/lang/System", "java/lang/Runtime", varHandleOwner].contains(name) {
+            if name == varHandleOwner || !isIntrinsicException(name) && name != "java/lang/Enum" && classesWithMembers.contains(name) {
                 let (label, length) = stringConstant(name, prefix: ".rtcls")
                 let found = fresh("%rc")
                 declares.insert("declare ptr @spacebound_runtime_class(ptr)")
@@ -9192,16 +9111,14 @@ struct MethodEmitter {
             emitPendingCheck(at: insn.offset)
             return
         }
-        // Enum/synthetic status from the class-file flags (ACC_ENUM 0x4000,
-        // ACC_SYNTHETIC 0x1000) recorded in the reflect bundle.
+        // From the flags of the class file, which the reflect bundle has.
         if insn.opcode != .invokestatic, owner == "java/lang/Class",
-            (name == "isEnum" || name == "isSynthetic"), descriptor == "()Z" {
+            name == "isSynthetic", descriptor == "()Z" {
             let recv = try popReceiverNonNull(depth: &depth, offset: insn.offset)
             let m = fresh("%ces")
             emit("  \(m) = call i32 @spacebound_class_get_modifiers(ptr \(recv))")
-            let bit = name == "isEnum" ? 0x4000 : 0x1000
             let a = fresh("%cesa")
-            emit("  \(a) = and i32 \(m), \(bit)")
+            emit("  \(a) = and i32 \(m), 4096")
             let z = fresh("%cesb")
             emit("  \(z) = icmp ne i32 \(a), 0")
             let ext = fresh("%cesz")
@@ -12296,8 +12213,6 @@ struct MethodEmitter {
     mutating func emitLambda(site: LambdaSite, at offset: Int, depth: inout Int) throws {
         let className =
             "spacebound/lambda/\(classFile.thisClass)$\(method.name)$\(method.descriptor)$\(offset)"
-        let trampoline = mangleMethod(
-            className: className, name: site.samName, descriptor: site.samDescriptor)
         let captureCount = site.captureDescriptors.count
         var caps: [String] = []
         for _ in 0 ..< captureCount {
@@ -12323,12 +12238,18 @@ struct MethodEmitter {
             }
         }
         pushPtr(obj, depth: &depth)
-        let functionIR = try lambdaTrampoline(
-            site: site, className: className, trampoline: trampoline, at: offset)
+        var trampolines: [String: String] = [:]
+        var functions: [String] = []
+        for site in [site] + site.bridges where trampolines[site.samDescriptor] == nil {
+            let trampoline = mangleMethod(className: className, name: site.samName, descriptor: site.samDescriptor)
+            trampolines[site.samDescriptor] = trampoline
+            functions.append(try lambdaTrampoline(
+                site: site, className: className, trampoline: trampoline, at: offset))
+        }
         emittedLambdas.append(EmittedLambda(
             className: className, interfaceName: site.interfaceName, markers: site.markers,
-            samName: site.samName, samDescriptor: site.samDescriptor,
-            trampoline: trampoline, captureDescriptors: site.captureDescriptors, functionIR: functionIR))
+            samName: site.samName, trampolines: trampolines,
+            captureDescriptors: site.captureDescriptors, functionIR: functions.joined(separator: "\n")))
     }
 
     enum LambdaTarget {
@@ -13218,7 +13139,8 @@ private func reflectSigId(method: MethodInfo) -> ReflectSigId {
 }
 
 /// Exception class names (binary) from a method's Exceptions attribute.
-private func reflectExceptionNames(method: MethodInfo, classFile: ClassFile) -> [String] {
+/// The exceptions that a method declares.
+public func reflectExceptionNames(method: MethodInfo, classFile: ClassFile) -> [String] {
     guard let attr = method.attributes.first(where: { $0.name == "Exceptions" }) else { return [] }
     let bytes = [UInt8](attr.data)
     guard bytes.count >= 2 else { return [] }
@@ -13398,11 +13320,13 @@ extension ModuleGen {
     /// Whether this class keeps its member and annotation reflection tables.
     /// In `app` mode a class outside the reflected set still registers its
     /// modifiers and nesting, but its tables are empty. Annotation types stay,
-    /// because visibility asks for their own `@Retention` row.
+    /// because visibility asks for their own `@Retention` row. A `MemberClass`
+    /// is there for its tables.
     private var keepsReflectionTables: Bool {
         guard context.reflectionTablesForReflectedOnly else { return true }
         return context.isReflected(classFile.thisClass)
             || context.expressionClasses.contains(classFile.thisClass)
+            || MemberClass.contains(classFile.thisClass)
             || classFile.accessFlags & 0x2000 != 0
     }
 
@@ -13513,7 +13437,7 @@ extension ModuleGen {
     var reflectInvokeNeeded: Bool {
         guard keepsReflectionTables else { return false }
         guard context.isReflected(classFile.thisClass) || context.expressionClasses.contains(classFile.thisClass)
-            || isRecordClassFile
+            || isRecordClassFile, !MemberClass.contains(classFile.thisClass)
         else { return false }
         return classFile.methods.contains(where: { $0.name != "<clinit>" })
     }
@@ -13670,6 +13594,10 @@ extension ModuleGen {
         let keepsTexts = context.isReflected(classFile.thisClass) || !isJDKClass
         for field in classFile.fields
         where field.accessFlags & 0x0008 != 0 && (keepsTexts || field.descriptor != "Ljava/lang/String;") {
+            // A list has no values but those in the class file.
+            if MemberClass.contains(classFile.thisClass), !field.attributes.contains(where: { $0.name == "ConstantValue" }) {
+                continue
+            }
             let global = mangleField(
                 className: classFile.thisClass, name: field.name, descriptor: field.descriptor)
             guard fieldGlobals[global] == nil,
@@ -13729,7 +13657,11 @@ extension ModuleGen {
         out.append("define internal ptr @\(sym)(i32 %id, ptr %obj, ptr %args) nounwind {")
         out.append("entry:")
         out.append("  \(frame)")
-        out.append("  switch i32 %id, label %Bad [")
+        if context.callsExactly {
+            out.append("  %isExact = icmp uge i32 %id, \(exactCall)")
+            out.append("  %method = and i32 %id, \(exactCall - 1)")
+        }
+        out.append("  switch i32 \(context.callsExactly ? "%method" : "%id"), label %Bad [")
         for c in cases { out.append("    \(c)") }
         out.append("  ]")
         out.append(contentsOf: blocks)
@@ -13905,6 +13837,12 @@ extension ModuleGen {
                 declares.insert($0)
             }
             out += dispatch
+            var called = function
+            if context.callsExactly {
+                called = "%\(tag)called"
+                let own = hasBody ? mangled : "spacebound_trap_omitted"
+                out.append("  \(called) = select i1 %isExact, ptr @\(own), ptr \(function)")
+            }
             // The table of the class can say that nothing keeps the method.
             let texts = [method.name, method.descriptor].map { text in
                 let (label, length) = stringConstant(text, prefix: ".kept")
@@ -13912,7 +13850,7 @@ extension ModuleGen {
             }
             declares.insert("declare void @spacebound_throw_not_kept(ptr, ptr, ptr)")
             out += [
-                "  %\(tag)om = icmp eq ptr \(function), @spacebound_trap_omitted",
+                "  %\(tag)om = icmp eq ptr \(called), @spacebound_trap_omitted",
                 "  br i1 %\(tag)om, label %\(tag)Om, label %\(tag)Has",
                 "\(tag)Om:",
                 "  call void @spacebound_throw_not_kept(ptr @\(mangleClassMeta(className: classFile.thisClass)), "
@@ -13922,7 +13860,7 @@ extension ModuleGen {
                 "\(tag)Has:",
             ]
             let sig = "(\(llvmArgTypes(parsed.parameters, isStatic: isStatic)))"
-            out.append("  %\(tag)typed = bitcast ptr \(function) to \(retTy) \(sig)*")
+            out.append("  %\(tag)typed = bitcast ptr \(called) to \(retTy) \(sig)*")
             if parsed.returns == nil {
                 out.append("  call void %\(tag)typed(\(callArgs.joined(separator: ", ")))")
             } else {
@@ -14153,15 +14091,18 @@ extension ModuleGen {
                     annotation: RuntimeAnnotation(type: entry.name ?? "", members: [flags])))
             }
         }
-        // A `T` row annotates the type of a field, a method result or, with
-        // the index before the name, a parameter.
-        func collectTypes(_ attributes: [AttributeInfo], name: String, descriptor: String) {
-            let annotations = (try? runtimeTypeAnnotations(
-                of: attributes, name: name, type: descriptor, in: classFile, source: source)) ?? []
-            for entry in annotations {
+        // A `T` row annotates a type that a member names, a `U` row one that
+        // a record component names. Where is before the name of the member,
+        // which is empty for the class itself.
+        let readsTypes = context.hierarchy.isLoaded(typeAnnotationParser)
+        func collectTypes(
+            _ attributes: [AttributeInfo], target: UInt8 = UInt8(ascii: "T"), name: String = "", descriptor: String? = nil
+        ) {
+            guard readsTypes else { return }
+            for entry in (try? runtimeTypeAnnotations(of: attributes, pool: classFile.pool, source: source)) ?? [] {
                 rows.append(ReflectAnnoRow(
-                    target: UInt8(ascii: "T"), name: entry.parameter.map { "\($0) \(name)" } ?? name,
-                    descriptor: descriptor, annotation: entry.annotation))
+                    target: target, name: "\(entry.location) \(name)", descriptor: descriptor,
+                    annotation: entry.annotation))
             }
         }
         // A `D` row is a member of an annotation type, with its default value.
@@ -14176,6 +14117,13 @@ extension ModuleGen {
             }
         }
         collect(classFile.attributes, target: UInt8(ascii: "C"), name: nil, descriptor: nil)
+        collectTypes(classFile.attributes)
+        for component in (try? classFile.recordComponents()) ?? [] {
+            collect(
+                component.attributes, target: UInt8(ascii: "R"), name: component.name, descriptor: component.descriptor)
+            collectTypes(
+                component.attributes, target: UInt8(ascii: "U"), name: component.name, descriptor: component.descriptor)
+        }
         for method in classFile.methods {
             collect(
                 method.attributes, target: UInt8(ascii: "M"), name: method.name,

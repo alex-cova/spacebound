@@ -7,11 +7,35 @@ private let runtimeClasses: Set<String> = [
     "java/lang/Boolean", "java/lang/Byte", "java/lang/CharSequence", "java/lang/Character", "java/lang/Class", "java/lang/Double",
     "java/lang/Enum", "java/lang/Float", "java/lang/Integer", "java/lang/Long", "java/lang/Module", "java/lang/NumberFormatException",
     "java/lang/Runtime", "java/lang/Short", "java/lang/String", "java/lang/System",
-    "java/lang/Thread", "java/lang/Throwable", "java/lang/reflect/AccessibleObject", "java/lang/reflect/Array",
-    "java/lang/reflect/Constructor", "java/lang/reflect/Executable", "java/lang/reflect/Field",
-    "java/lang/reflect/Method", "java/lang/reflect/Parameter", "java/lang/reflect/RecordComponent", "java/util/Optional",
+    "java/lang/Thread", "java/lang/Throwable", "java/lang/reflect/AccessibleObject", "java/lang/reflect/AnnotatedElement",
+    "java/lang/reflect/Array", "java/lang/reflect/Constructor", "java/lang/reflect/Executable", "java/lang/reflect/Field",
+    "java/lang/reflect/Member", "java/lang/reflect/Method",
+    "java/lang/reflect/Parameter", "java/lang/reflect/Proxy", "java/lang/reflect/RecordComponent", "java/util/Optional",
     "java/util/regex/MatchResult", "java/util/regex/Matcher", "java/util/regex/Pattern",
     "jdk/internal/access/JavaLangAccess", "jdk/internal/access/JavaLangRefAccess", "jdk/internal/loader/BootLoader",
+]
+
+/// The methods of `Class` that look for members.
+let memberQueries: Set<String> = [
+    "getConstructor", "getConstructors", "getDeclaredConstructor", "getDeclaredConstructors", "getDeclaredField",
+    "getDeclaredFields", "getDeclaredMethod", "getDeclaredMethods", "getField", "getFields", "getMethod", "getMethods",
+]
+
+/// The classes that the runtime has in C, and whose members reflection lists
+/// from the class file of the JDK. See `MemberClass`.
+public let classesWithMembers: [String] = [
+    "java/lang/AbstractStringBuilder", "java/lang/Appendable", "java/lang/AutoCloseable", "java/lang/Boolean",
+    "java/lang/Byte", "java/lang/CharSequence", "java/lang/Character", "java/lang/Class", "java/lang/Cloneable",
+    "java/lang/Comparable", "java/lang/Double", "java/lang/Enum", "java/lang/Float", "java/lang/Integer",
+    "java/lang/Iterable", "java/lang/Long", "java/lang/Module", "java/lang/ModuleLayer", "java/lang/Number",
+    "java/lang/Runnable", "java/lang/Runtime", "java/lang/Short", "java/lang/StackTraceElement", "java/lang/String",
+    "java/lang/StringBuffer", "java/lang/StringBuilder", "java/lang/System", "java/lang/Thread", "java/lang/Void",
+    "java/lang/constant/Constable", "java/lang/constant/ConstantDesc", "java/lang/invoke/TypeDescriptor$OfField",
+    "java/lang/reflect/AccessibleObject", "java/lang/reflect/AnnotatedElement", "java/lang/reflect/Array",
+    "java/lang/reflect/Constructor", "java/lang/reflect/Executable", "java/lang/reflect/Field",
+    "java/lang/reflect/GenericDeclaration", "java/lang/reflect/Member", "java/lang/reflect/Method",
+    "java/lang/reflect/Parameter", "java/lang/reflect/Proxy", "java/lang/reflect/RecordComponent",
+    "java/util/Optional", "java/util/regex/MatchResult", "java/util/regex/Matcher", "java/util/regex/Pattern",
 ]
 
 /// What a call of `invokeExact` or `invoke` becomes. The class is in
@@ -20,6 +44,11 @@ public let methodHandleLink = MethodRef(
     className: "java/lang/invoke/MethodHandle", name: "link",
     descriptor:
         "(Ljava/lang/invoke/MethodHandle;[Ljava/lang/Object;Ljava/lang/String;Ljava/lang/Class;Z)Ljava/lang/Object;")
+
+/// Calls the method that it is given, as `invokespecial` does.
+public let exactCallMethod = MethodRef(
+    className: "java/lang/reflect/MethodMethods", name: "invokeExactly",
+    descriptor: "(Ljava/lang/reflect/Method;Ljava/lang/Object;[Ljava/lang/Object;)Ljava/lang/Object;")
 
 /// Hands the references that the collector cleared to their queues, or has a
 /// thread do so when `name` is a method that waits for one.
@@ -59,6 +88,7 @@ private let replacedMethods: [String: Set<String>] = [
     "sun/management/MemoryImpl": ["getMemoryUsage0"],
     "sun/management/ThreadImpl": ["findDeadlockedThreads0", "findMonitorDeadlockedThreads0", "getThreads"],
     "sun/management/VMManagementImpl": ["isSynchronizerUsageSupported"],
+    "sun/reflect/annotation/TypeAnnotationParser": ["parseAllTypeAnnotations", "parseTypeAnnotations"],
     "sun/reflect/misc/MethodUtil": ["invoke"],
 ]
 
@@ -81,7 +111,9 @@ public func addedMethod(caller: String, owner: String, name: String, descriptor:
     guard runtimeClasses.contains(type) || isReplacedMethod(owner: owner, name: name), name != "<init>" else { return nil }
     let added = type + "Methods"
     // That class passes the call on to objects of other classes.
-    if caller == added, type == "java/util/regex/MatchResult" { return nil }
+    if caller == added,
+        ["java/lang/reflect/AnnotatedElement", "java/lang/reflect/Member", "java/util/regex/MatchResult"].contains(type)
+    { return nil }
     return MethodRef(
         className: added, name: name, descriptor: isStatic ? descriptor : "(L\(type);" + descriptor.dropFirst())
 }

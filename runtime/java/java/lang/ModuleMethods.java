@@ -33,6 +33,28 @@ final class ModuleMethods {
 
     private static native String[] packageNames(Module module);
 
+    /** The services that the module descriptor of <code>java.base</code> says it uses. */
+    private static final class UsesOfBase {
+        static final Set<String> NAMES = Set.of(
+                "java.lang.System$LoggerFinder", "java.net.ContentHandlerFactory",
+                "java.net.spi.InetAddressResolverProvider", "java.net.spi.URLStreamHandlerProvider",
+                "java.nio.channels.spi.AsynchronousChannelProvider", "java.nio.channels.spi.SelectorProvider",
+                "java.nio.charset.spi.CharsetProvider", "java.nio.file.spi.FileSystemProvider",
+                "java.nio.file.spi.FileTypeDetector", "java.security.Provider", "java.text.spi.BreakIteratorProvider",
+                "java.text.spi.CollatorProvider", "java.text.spi.DateFormatProvider",
+                "java.text.spi.DateFormatSymbolsProvider", "java.text.spi.DecimalFormatSymbolsProvider",
+                "java.text.spi.NumberFormatProvider", "java.time.chrono.AbstractChronology",
+                "java.time.chrono.Chronology", "java.time.zone.ZoneRulesProvider", "java.util.random.RandomGenerator",
+                "java.util.spi.CalendarDataProvider", "java.util.spi.CalendarNameProvider",
+                "java.util.spi.CurrencyNameProvider", "java.util.spi.LocaleNameProvider",
+                "java.util.spi.ResourceBundleControlProvider", "java.util.spi.ResourceBundleProvider",
+                "java.util.spi.TimeZoneNameProvider", "java.util.spi.ToolProvider", "javax.security.auth.spi.LoginModule",
+                "jdk.internal.io.JdkConsoleProvider", "jdk.internal.logger.DefaultLoggerFinder",
+                "sun.text.spi.JavaTimeDateTimePatternProvider", "sun.util.locale.provider.LocaleDataMetaInfo",
+                "sun.util.resources.LocaleData$CommonResourceBundleProvider",
+                "sun.util.resources.LocaleData$SupplementaryResourceBundleProvider", "sun.util.spi.CalendarProvider");
+    }
+
     /** The build finds the providers of a service that a class names, wherever it is. */
     static boolean canUse(Module module, Class<?> service) {
         Objects.requireNonNull(service);
@@ -40,7 +62,8 @@ final class ModuleMethods {
             return true;
         }
         Set<Class<?>> found = Uses.BY_MODULE.get(module);
-        return found != null && found.contains(service);
+        return found != null && found.contains(service)
+                || module.getName().equals("java.base") && UsesOfBase.NAMES.contains(service.getName());
     }
 
     static Module addUses(Module module, Class<?> service) {

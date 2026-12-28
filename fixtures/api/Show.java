@@ -1,5 +1,8 @@
+import java.lang.annotation.Annotation;
+import java.lang.reflect.Member;
 import java.util.Arrays;
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.Enumeration;
 import java.util.IdentityHashMap;
 import java.util.Iterator;
@@ -167,6 +170,12 @@ public final class Show {
         }
         if (value instanceof Throwable e) {
             return e.getClass().getName() + ": " + text(e.getMessage(), depth);
+        }
+        if (value instanceof Member[] || value instanceof Class<?>[] || value instanceof Annotation[]) {
+            // The JVM lists the members of a class in no fixed order.
+            Object[] members = ((Object[]) value).clone();
+            Arrays.sort(members, Comparator.comparing(String::valueOf));
+            return elements(Arrays.asList(members).iterator(), depth);
         }
         if (value.getClass().isArray()) {
             return value instanceof Object[] array ? elements(Arrays.asList(array).iterator(), depth)

@@ -1,0 +1,12 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" th:replace="~{layout :: page(~{::section}, ${owner.lastName})}">
+<section th:object="${owner}">
+  <b th:text="|*{firstName} *{lastName}|">Name</b> <i th:text="*{telephone}">1</i>
+  <dl th:each="pet : *{pets}">
+    <dt th:text="${pet.name}">Name</dt>
+    <dd th:text="${#temporals.format(pet.birthDate, 'd MMMM yyyy')} + ', ' + ${pet.type.name}">Date</dd>
+    <dd th:each="visit : ${pet.visits}" th:text="${visit.date} + ': ' + ${visit.description}">Visit</dd>
+    <dd th:unless="${#lists.isEmpty(pet.visits)}" th:text="${pet.visits.size()}">2</dd>
+  </dl>
+</section>
+</html>

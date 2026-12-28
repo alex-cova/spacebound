@@ -187,6 +187,21 @@ public struct ClassFile: Sendable {
     }
 }
 
+extension ClassFile {
+    /// The components of a record, in the order of its header.
+    public func recordComponents() throws -> [RecordComponentInfo] {
+        guard let record = attributes.first(where: { $0.name == "Record" }) else { return [] }
+        var reader = ByteReader(record.data, source: thisClass)
+        return try (0..<Int(reader.readU16())).map { _ in
+            let name = try pool.utf8(at: Int(try reader.readU16()), source: thisClass)
+            let descriptor = try pool.utf8(at: Int(try reader.readU16()), source: thisClass)
+            return RecordComponentInfo(
+                name: name, descriptor: descriptor,
+                attributes: try parseAttributes(reader: &reader, pool: pool, source: thisClass))
+        }
+    }
+}
+
 private func parseAttributes(
     reader: inout ByteReader, pool: ConstantPool, source: String
 ) throws -> [AttributeInfo] {
@@ -304,6 +319,31 @@ private func parseBootstrapMethods(_ attributes: [AttributeInfo]) -> [BootstrapM
         return out
     }
     return []
+}
+
+/// A row of `LocalVariableTable`: the name of a local variable in a range of
+/// the code.
+public struct LocalVariableName: Sendable {
+    public let start: Int
+    public let end: Int
+    public let nameIndex: Int
+    public let slot: Int
+}
+
+extension CodeAttribute {
+    /// The names of local variables, if the class was compiled with them.
+    public var localVariableNames: [LocalVariableName] {
+        attributes.filter { $0.name == "LocalVariableTable" }.flatMap { attribute -> [LocalVariableName] in
+            let bytes = [UInt8](attribute.data)
+            func number(_ at: Int) -> Int { Int(bytes[at]) << 8 | Int(bytes[at + 1]) }
+            guard bytes.count >= 2 else { return [] }
+            return (0..<number(0)).prefix { 2 + 10 * ($0 + 1) <= bytes.count }.map { row in
+                let at = 2 + 10 * row
+                return LocalVariableName(
+                    start: number(at), end: number(at) + number(at + 2), nameIndex: number(at + 4), slot: number(at + 8))
+            }
+        }
+    }
 }
 
 /// `LineNumberTable`: u16 count of (start_pc, line_number) pairs.
