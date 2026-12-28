@@ -56,7 +56,6 @@ extension MethodEmitter {
         let functions = calls.map { mangleMethod(className: formatterOwner, name: $0.0, descriptor: $0.1) }
 
         try emitGuard(for: formatterOwner, at: offset)
-        syncLine(at: offset)
         let object = fresh("%fm")
         emit("  \(object) = call ptr @spacebound_alloc(i64 \(layout.size))")
         emit("  store ptr @\(meta), ptr \(object)")

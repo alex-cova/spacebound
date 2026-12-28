@@ -80,7 +80,6 @@ extension MethodEmitter {
     /// See `systemMapMethods`.
     mutating func emitSystemMap(isEnvironment: Bool, depth: inout Int, offset: Int) throws {
         let methods = systemMapMethods(isEnvironment: isEnvironment)
-        syncLine(at: offset)
         let result: String
         if isEnvironment {
             declares.insert("declare ptr @spacebound_system_environment(ptr, ptr)")

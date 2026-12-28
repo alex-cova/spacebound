@@ -22,11 +22,11 @@ public enum OptimizationLevel: String, Sendable, Codable, CaseIterable {
     /// A section for each function and each variable lets the linker leave out
     /// what a program doesn't use. See `unusedCodeFlags`.
     var cFlags: [String] {
-        // Stack traces are recorded by the runtime's own frame list. No
-        // native exception or unwinder walks these frames, so omit the
-        // unwind tables that would otherwise fill the image.
+        // Stack traces follow the frame pointers, through the functions of the
+        // runtime as well. No native exception or unwinder walks these frames,
+        // so omit the unwind tables that would otherwise fill the image.
         let sections = ["-ffunction-sections", "-fdata-sections"]
-        let noUnwind = ["-fno-unwind-tables", "-fno-asynchronous-unwind-tables"]
+        let noUnwind = ["-fno-omit-frame-pointer", "-fno-unwind-tables", "-fno-asynchronous-unwind-tables"]
         return switch self {
         case .none: ["-O0"] + sections + noUnwind
         case .speed: ["-O2", "-fno-strict-aliasing", "-fwrapv", "-ffp-contract=off"] + sections + noUnwind
