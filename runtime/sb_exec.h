@@ -279,11 +279,12 @@ void *spacebound_process_environment(void) {
 #include <mach/mach_time.h>
 #endif
 
-// The processor time of a process in nanoseconds, or -1.
+// The processor time of a process in nanoseconds, or -1. The JDK for macOS
+// only tells that of the program itself.
 long long spacebound_process_time(long long pid) {
 #ifdef __APPLE__
     struct proc_taskinfo task;
-    if (proc_pidinfo((int)pid, PROC_PIDTASKINFO, 0, &task, sizeof task) != (int)sizeof task) {
+    if (pid != getpid() || proc_pidinfo((int)pid, PROC_PIDTASKINFO, 0, &task, sizeof task) != (int)sizeof task) {
         return -1;
     }
     mach_timebase_info_data_t base;
