@@ -193,6 +193,39 @@ homepage response. Peak RSS covers that launch through shutdown.
 Both builds passed the PetClinic HTTP gate. See the
 [measurements and reproduction steps](audit/beta/evidence/28-resource-image-2026-12-27/NOTES.md).
 
+## Post-merge baseline and native unwind tables (2026-12-27)
+
+A fresh baseline on the merged tree (with the runtime `StringBuilder.setLength`
+API fix) measured 380.36 MiB at `-O2` and 668.99 MiB at `-O0` on the pinned
+PetClinic jar: the merged main added 1,197 reachable methods and 5.57 MB of
+optimized code, moving the previous 374.95 MiB figure up by 5.4 MiB.
+
+The runtime keeps its own frame records for stack traces and never unwinds
+native frames (no C++ exceptions, `longjmp`, or `backtrace`). Generated
+functions now carry LLVM's `nounwind` attribute and the C flags include
+`-fno-unwind-tables -fno-asynchronous-unwind-tables`, so `__TEXT,__eh_frame`
+and `__TEXT,__unwind_info` disappear from the linked image:
+
+| PetClinic build | `2c5d712` before | `2c5d712` unwind | final (`df8e04d` + unwind) |
+|---|---:|---:|---:|
+| `-O0` bytes (MiB) | 701,488,368 (668.99) | 679,494,384 (648.02) | 686,247,936 (654.46) |
+| `-O2` bytes (MiB) | 398,837,392 (380.36) | 373,689,616 (356.38) | 378,414,352 (360.88) |
+| `-O2` `__unwind_info` + `__eh_frame` | 24,958,848 B | 0 | 0 |
+| `-O2` build stats / gate wall | 288.08 s / 297.83 s | 287.00 s / 296.24 s | 289.68 s / 298.79 s |
+| `-O2` startup / peak RSS | 3.063 s / 373.9 MiB | 3.069 s / 374.0 MiB | 3.018 s / 376.2 MiB |
+
+The unwind change alone saves 20.97 MiB at `-O0` and 23.98 MiB at `-O2`.
+Upstream merged the `string-literals` PR (`df8e04d`) while this audit ran; the
+final tree was rebased onto it and re-verified, adding 4.5 MiB of text/literal
+state, still leaving the optimized binary 14.1 MiB below the previous
+374.95 MiB figure.
+
+The final tree passed the full PetClinic HTTP gate at both levels, the complete
+Swift suite and all `scripts/ci.sh` gates, and the new `scripts/check-api.sh`
+gate passed all nine groups. Details, raw section sizes, GC/startup profiling
+and the upstream branch review are in
+[`docs/audit/beta/evidence/29-post-merge-audit-2026-12-27/`](audit/beta/evidence/29-post-merge-audit-2026-12-27/NOTES.md).
+
 ## Remaining opportunities
 
 - General cross-module methods, class metadata, static fields and guards still
@@ -202,3 +235,13 @@ Both builds passed the PetClinic HTTP gate. See the
 - Per-module Clang compilation prevents cross-module dead-code elimination
   and constant deduplication; reflection strings repeated across classes are
   emitted per module.
+- A 400-module stratified sample of a retained pre-merge PetClinic IR tree
+  showed `-O1`, `-Os` and `-Oz` produce the same object size as `-O2` on
+  generated IR (11.38/11.38/11.35/11.35 MiB), so lowering the optimization
+  level selectively does not reduce size. The remaining 361 MiB leaves
+  `__text` (198 MB), the resource image (75 MB in `__TEXT,__const`),
+  `__cstring` (52 MB) and `__DATA_CONST,__const` (46 MB, about 56% reflection
+  tables and 34% vtables).
+  Reflection-table compaction, inherited-vtable sharing, and merging IR
+  modules per Clang batch (to remove per-module `cc1` startup and enable
+  cross-module DCE) are the next measured opportunities.

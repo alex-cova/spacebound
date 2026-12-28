@@ -23,6 +23,16 @@ static void sb_gc_scan_object(void *obj, size_t cell) {
     sb_gc_mark_range((char *)obj + sizeof(void *), (char *)obj + cell);
 }
 
+static void sb_gc_scan_part(void *obj, size_t cell, const char *from, const char *to) {
+    (void)cell;
+    sb_gc_mark_range(from > (char *)obj ? from : (char *)obj, to);
+}
+
+static const char *sb_gc_name(void *obj) {
+    (void)obj;
+    return "a node";
+}
+
 static void sb_gc_mark_roots(void) {
     sb_gc_mark((uintptr_t)root);
 }
@@ -65,6 +75,12 @@ static void *start_of(void *p) {
 static void collect(void) {
     sb_gc_self->stack_base = NULL;
     sb_gc_collect();
+}
+
+static void collect_young(void) {
+    sb_gc_self->stack_base = NULL;
+    atomic_store(&sb_gc_want_full, 0);
+    sb_gc_collect_some();
 }
 
 static int all_zero(const char *p, size_t n) {
@@ -197,6 +213,94 @@ static void test_large(void) {
     check(!start_of(p), "a dead large object is unmapped");
 }
 
+static node_t *new_node(void) {
+    return sb_gc_alloc(sizeof(node_t), SB_GC_OBJECT);
+}
+
+static void test_young(void) {
+    node_t *old = root = new_node();
+    collect();
+    // An old object, and one that dies old.
+    old->next = new_node();
+    sb_gc_touch(&old->next);
+    node_t *young = old->next, *dead = new_node();
+    collect_young();
+    check(start_of(young) == young, "a store in an old object with a card keeps a young one");
+    check(!start_of(dead), "a young collection frees a dead young object");
+    old->next = NULL;
+    collect_young();
+    check(start_of(young) == young, "a young collection leaves old objects alone");
+    collect();
+    check(!start_of(young), "a full collection frees a dead old object");
+
+    // Without a card, only a full collection would find it.
+    old->next = new_node();
+    young = old->next;
+    int verify = sb_gc_verify;
+    sb_gc_verify = 0;
+    collect_young();
+    sb_gc_verify = verify;
+    check(!start_of(young), "a young collection does not look at clean old objects");
+    old->next = NULL;
+
+    // An array over many cards: the last reference is far from its start.
+    size_t length = 200000;
+    void **large = root = sb_gc_alloc(length * sizeof(void *), SB_GC_OBJECT);
+    void **middle = large[1] = sb_gc_alloc(1000 * sizeof(void *), SB_GC_OBJECT);
+    collect();
+    large[length - 1] = new_node();
+    sb_gc_touch(&large[length - 1]);
+    middle[999] = new_node();
+    sb_gc_touch(&middle[999]);
+    collect_young();
+    check(start_of(large[length - 1]) && start_of(middle[999]), "cards find the changed end of an old array");
+    collect_young();
+    check(start_of(large[length - 1]) && start_of(middle[999]), "what a young collection kept is old");
+
+    // The runtime writes its own structs and buffers without cards.
+    void **refs = root = sb_gc_alloc(40 * sizeof(void *), SB_GC_REFS);
+    node_t *plain = refs[0] = sb_gc_alloc(sizeof(node_t), SB_GC_STRUCT);
+    collect();
+    refs[39] = new_node();
+    plain->next = new_node();
+    collect_young();
+    check(start_of(refs[39]) && start_of(plain->next), "old structs and buffers are always scanned");
+
+    // An object that a stack pointed to can still change without a card.
+    root = NULL;
+    void *stack[1] = {new_node()};
+    node_t *held = stack[0];
+    sb_gc_self->stack_base = (char *)(stack + 1);
+    sb_gc_self->stack_top = stack;
+    sb_gc_collect();
+    root = held;
+    held->next = new_node();
+    collect_young();
+    check(start_of(held) && start_of(held->next), "an object on a stack is scanned once more");
+    root = NULL;
+    collect();
+    check(sb_gc_live == 0, "nothing old is left");
+}
+
+static void test_old_limit(void) {
+    size_t cycles = sb_gc_cycles;
+    node_t *head = NULL;
+    int full = 0;
+    sb_gc_self->stack_base = NULL;
+    for (int i = 0; i < 12000000; i++) {
+        node_t *n = new_node();
+        n->next = i % 3000000 ? head : NULL; // three collections' worth at a time
+        root = head = n;
+        if (sb_gc_cycles != cycles) {
+            cycles = sb_gc_cycles;
+            full += !sb_gc_young;
+        }
+    }
+    check(full > 0 && full < 5, "old objects that pile up bring a full collection");
+    root = NULL;
+    collect();
+}
+
 #define WORKERS 4
 #define LIST 2000
 
@@ -299,6 +403,8 @@ int main(void) {
     test_long_list();
     test_weak_and_native();
     test_large();
+    test_young();
+    test_old_limit();
     test_threads();
     test_budget();
     if (failures) {

@@ -277,6 +277,7 @@ extension MethodEmitter {
             type.loadLines(into: result, from: address, isVolatile: true).forEach { emit($0) }
         case .set:
             type.storeLines(values[0], to: address, temporary: fresh("%vhs"), isVolatile: true).forEach { emit($0) }
+            if type.stored == "ptr" { emitCard(at: address) }
             return
         case .update(let op):
             if op != "xchg", ["L", "[", "Z"].contains(type.kind) && op == "add" || ["L", "[", "F", "D"].contains(type.kind) && op != "add" {

@@ -59,6 +59,23 @@ Clean builds vary by 5 s from run to run, so that difference is not a finding.
   longer, and code generation no less time.
 - **Starting Clang on the largest classes first.** Clean builds took as long.
 
+## Post-merge PetClinic baseline (macOS arm64, 2026-12-27)
+
+Fresh-cache PetClinic build on the final tree (`df8e04d` plus unwind tables
+removed): `-O2` phase times were reachability 62.24 s, codegen 32.54 s,
+Clang 177.68 s, link 2.99 s, total 289.68 s (298.79 s including the HTTP
+gate); `-O0` total was 195.44 s (Clang 81.54 s). The optimized binary is
+360.88 MiB. On `2c5d712` the same tree measured 287.00 s / 356.38 MiB before
+the upstream `string-literals` merge. The 35,055 counted Clang calls cover
+about 35,000 class modules in about 2,200 driver batches, each still
+spawning a `cc1` per module; a probe
+of 16 tiny IR files in one driver took 0.166 s (~10 ms/file) versus 2.225 s
+for 100 one-file drivers (~22 ms/file). On a 400-module retained pre-merge IR
+sample `-O1`/`-Os`/`-Oz` matched `-O2` object size (11.38/11.35/11.35 vs
+11.38 MiB), so selective optimization levels are not a size win.
+Measurements and GC/startup profile:
+[`docs/audit/beta/evidence/29-post-merge-audit-2026-12-27/`](audit/beta/evidence/29-post-merge-audit-2026-12-27/NOTES.md).
+
 ## Benchmark protocol
 
 Build **release** Spacebound binaries at the baseline and candidate commits,

@@ -797,6 +797,12 @@ static void *alloc_native(int64_t size) {
     return alloc_kind(size, SB_GC_NATIVE);
 }
 
+// For structs that the runtime changes later, and that a program has few of.
+// The collector always scans them, so the changes need no sb_gc_touch.
+static void *alloc_struct(int64_t size) {
+    return alloc_kind(size, SB_GC_STRUCT);
+}
+
 // Buffer of `count` references. The collector scans it, unlike malloc
 // memory, and frees it.
 static void **alloc_refs(size_t count) {
@@ -1352,6 +1358,7 @@ static void *lookup_exception_message(void *obj) {
 void spacebound_exception_init_msg(void *exc, void *message) {
     if (exc) {
         ((void **)exc)[1] = message;
+        sb_gc_touch((void **)exc + 1);
         remember_exception_message(exc, message);
     }
 }
@@ -4337,10 +4344,44 @@ void spacebound_sb_set_length(void *v, int new_length) {
         free(u);
         return;
     }
-    while (sb->units < new_length) {
-        char zero = 0;
-        sb_put(sb, &zero, 1);
+    // Follow the JDK's capacity arithmetic where it overflows. A UTF-16
+    // builder computes the target byte index as newLength << 1; near
+    // Integer.MAX_VALUE that is negative, and the JDK's fill throws
+    // IllegalArgumentException instead of allocating. A Latin-1 builder
+    // reports an OutOfMemoryError at the array limit. Growth is done in one
+    // step, so a large but valid length does not copy the buffer per char.
+    int coder = sb->ascii ? 0 : 1;
+    if (coder) {
+        int shifted = (int)((unsigned int)new_length << 1);
+        if (shifted < 0) {
+            int value_bytes = (sb->ccap > 0 ? sb->ccap : 0) << 1;
+            int min_growth = shifted - value_bytes;
+            if (min_growth > 0) {
+                spacebound_throw_builtin("java/lang/OutOfMemoryError",
+                    "Required length exceeds implementation limit");
+                return;
+            }
+            char buf[80];
+            snprintf(buf, sizeof(buf), "fromIndex(%d) > toIndex(%d)", sb->units << 1, shifted);
+            spacebound_throw_builtin("java/lang/IllegalArgumentException", buf);
+            return;
+        }
+    } else if (new_length > 2147483639) {
+        spacebound_throw_builtin("java/lang/OutOfMemoryError",
+            "Required length exceeds implementation limit");
+        return;
     }
+    long extra = (long)new_length - sb->units;
+    if (extra < 0 || (long)sb->len + extra > 2147483639 || sb->len + (int)extra < 0) {
+        spacebound_throw_builtin("java/lang/OutOfMemoryError",
+            "Requested array size exceeds VM limit");
+        return;
+    }
+    sb_reserve(sb, (int)extra);
+    memset(sb->buf + sb->len, 0, (size_t)extra);
+    sb->len += (int)extra;
+    sb->units = new_length;
+    sb_note_units(sb);
 }
 
 void spacebound_sb_set_charat(void *v, int index, int ch) {
@@ -4903,7 +4944,7 @@ static spacebound_optional_obj_t spacebound_empty_optional = {
 };
 
 void *spacebound_stackwalker_new(void) {
-    spacebound_stackwalker_obj_t *w = spacebound_alloc(sizeof(spacebound_stackwalker_obj_t));
+    spacebound_stackwalker_obj_t *w = alloc_struct(sizeof(spacebound_stackwalker_obj_t));
     w->cls = &spacebound_StackWalker_class;
     return w;
 }
@@ -6347,7 +6388,7 @@ void *spacebound_class_get_module(void *cls) {
 }
 
 void *spacebound_module_new(void) {
-    module_t *module = spacebound_alloc(sizeof(module_t));
+    module_t *module = alloc_struct(sizeof(module_t));
     module->cls = &spacebound_Module_class;
     return module;
 }
@@ -6526,7 +6567,7 @@ typedef struct {
 } module_part_t;
 
 static void *module_part(spacebound_class_t *cls, const char *name) {
-    module_part_t *part = spacebound_alloc(sizeof(module_part_t));
+    module_part_t *part = alloc_struct(sizeof(module_part_t));
     part->cls = cls;
     part->name = name;
     return part;
@@ -6544,7 +6585,7 @@ static void *module_configuration_empty = NULL;
 
 static void *module_layer_singleton(void **slot) {
     if (!*slot) {
-        *slot = spacebound_alloc(8);
+        *slot = alloc_immortal(8);
         *(spacebound_class_t **)*slot = &module_layer_class;
     }
     return *slot;
@@ -6552,7 +6593,7 @@ static void *module_layer_singleton(void **slot) {
 
 static void *module_configuration_singleton(void **slot) {
     if (!*slot) {
-        *slot = spacebound_alloc(8);
+        *slot = alloc_immortal(8);
         *(spacebound_class_t **)*slot = &module_configuration_class;
     }
     return *slot;
@@ -7726,11 +7767,11 @@ void *spacebound_object_clone(void *object) {
         return NULL;
     }
     sb_gc_chunk_t *chunk = sb_gc_chunk_of((uintptr_t)object);
-    if (!chunk || chunk->kind != SB_GC_OBJECT) {
+    if (!chunk || (chunk->kind != SB_GC_OBJECT && chunk->kind != SB_GC_STRUCT)) {
         spacebound_throw_builtin("java/lang/InternalError", "clone of an object of the runtime");
         return NULL;
     }
-    void *copy = spacebound_alloc((int64_t)chunk->cell);
+    void *copy = alloc_kind((int64_t)chunk->cell, chunk->kind);
     memcpy(copy, object, chunk->cell);
     return copy;
 }
@@ -7829,6 +7870,9 @@ void spacebound_arraycopy(void *src, int src_pos, void *dst, int dst_pos, int le
             ARRAY_DATA(dst) + (size_t)stride * (size_t)dst_pos,
             ARRAY_DATA(src) + (size_t)stride * (size_t)src_pos,
             (size_t)stride * (size_t)length);
+        if (src_ref) {
+            sb_gc_touch_range(ARRAY_DATA(dst) + (size_t)stride * (size_t)dst_pos, (size_t)stride * (size_t)length);
+        }
         return;
     }
     // Distinct reference component types: check each stored element.
@@ -7870,6 +7914,7 @@ void spacebound_arraycopy(void *src, int src_pos, void *dst, int dst_pos, int le
         }
         void **out = (void **)(ARRAY_DATA(dst) + sizeof(void *) * (size_t)(dst_pos + n));
         *out = value;
+        sb_gc_touch(out);
     }
 }
 
@@ -8929,7 +8974,7 @@ void *spacebound_locale_get_default(void) {
 }
 
 void *spacebound_locale_new(void) {
-    void *locale = spacebound_alloc(32);
+    void *locale = alloc_struct(32);
     *(spacebound_class_t **)locale = &spacebound_Locale_class;
     return locale;
 }
@@ -12541,6 +12586,7 @@ int spacebound_net_accept(int32_t *fd, int32_t *made, void *ends) {
     net.init_end(
         object, address, ntohs(end.any.sa_family == AF_INET6 ? end.in6.sin6_port : end.in4.sin_port));
     ((void **)ARRAY_DATA(ends))[0] = object;
+    sb_gc_touch(ARRAY_DATA(ends));
     return 1;
 }
 
@@ -14399,6 +14445,7 @@ void *spacebound_atomic_ref_new(void) {
 
 void spacebound_atomic_ref_init(void *obj, void *v) {
     atomic_store(&((spacebound_atomic_ref_t *)obj)->value, v);
+    sb_gc_touch(obj);
 }
 
 void *spacebound_atomic_ref_get(void *obj) {
@@ -14406,14 +14453,20 @@ void *spacebound_atomic_ref_get(void *obj) {
 }
 
 void *spacebound_atomic_ref_swap(void *obj, void *v) {
-    return atomic_exchange(&((spacebound_atomic_ref_t *)obj)->value, v);
+    void *before = atomic_exchange(&((spacebound_atomic_ref_t *)obj)->value, v);
+    sb_gc_touch(obj);
+    return before;
 }
 
 int spacebound_atomic_ref_cas(void *obj, void *exp, void *nw) {
     // Single compare-exchange: the load-then-store form loses updates when
     // two threads read the same current value before either stores.
     void *expected = exp;
-    return atomic_compare_exchange_strong(&((spacebound_atomic_ref_t *)obj)->value, &expected, nw);
+    int done = atomic_compare_exchange_strong(&((spacebound_atomic_ref_t *)obj)->value, &expected, nw);
+    if (done) {
+        sb_gc_touch(obj);
+    }
+    return done;
 }
 
 typedef struct {
@@ -16394,7 +16447,7 @@ static void *read_obj_arg(void *boxed) {
 
 static spacebound_method_obj_t *method_from_entry(spacebound_class_t *declaring,
                                                 spacebound_reflect_method_entry_t *e, int index) {
-    spacebound_method_obj_t *m = spacebound_alloc(sizeof(spacebound_method_obj_t));
+    spacebound_method_obj_t *m = alloc_struct(sizeof(spacebound_method_obj_t));
     m->cls = &spacebound_Method_class;
     m->declaring = declaring;
     m->name = e->name;
@@ -16413,7 +16466,7 @@ static spacebound_method_obj_t *method_from_entry(spacebound_class_t *declaring,
 
 static spacebound_ctor_obj_t *ctor_from_entry(spacebound_class_t *declaring,
                                             spacebound_reflect_method_entry_t *e, int index) {
-    spacebound_ctor_obj_t *c = spacebound_alloc(sizeof(spacebound_ctor_obj_t));
+    spacebound_ctor_obj_t *c = alloc_struct(sizeof(spacebound_ctor_obj_t));
     c->cls = &spacebound_Constructor_class;
     c->declaring = declaring;
     c->descriptor = e->descriptor;
@@ -16430,7 +16483,7 @@ static spacebound_ctor_obj_t *ctor_from_entry(spacebound_class_t *declaring,
 
 static spacebound_field_obj_t *field_from_entry(spacebound_class_t *declaring,
                                               spacebound_reflect_field_entry_t *e) {
-    spacebound_field_obj_t *f = spacebound_alloc(sizeof(spacebound_field_obj_t));
+    spacebound_field_obj_t *f = alloc_struct(sizeof(spacebound_field_obj_t));
     f->cls = &spacebound_Field_class;
     f->declaring = declaring;
     f->name = e->name;
@@ -17200,7 +17253,7 @@ void *spacebound_proxy_new_instance(void *loader, void *interfaceArray, void *ha
     if (!cls || spacebound_pending) {
         return NULL;
     }
-    spacebound_dynamic_proxy_t *p = spacebound_alloc(sizeof(spacebound_dynamic_proxy_t));
+    spacebound_dynamic_proxy_t *p = alloc_struct(sizeof(spacebound_dynamic_proxy_t));
     p->cls = cls;
     p->handler = handler;
     return p;
@@ -17298,7 +17351,7 @@ void *spacebound_proxy_invoke(void *proxy, const char *ifaceBinary, const char *
         return NULL;
     }
     if (!method) {
-        spacebound_method_obj_t *m = spacebound_alloc(sizeof(spacebound_method_obj_t));
+        spacebound_method_obj_t *m = alloc_struct(sizeof(spacebound_method_obj_t));
         m->cls = &spacebound_Method_class;
         m->declaring = declaring;
         m->name = name;
@@ -17729,7 +17782,7 @@ static void *new_annotation(spacebound_class_t *type, const annotation_slot_t *g
         filled += at == filled;
     }
     void **values = alloc_refs((size_t)filled + 1);
-    spacebound_annotation_t *p = spacebound_alloc(sizeof(spacebound_annotation_t));
+    spacebound_annotation_t *p = alloc_struct(sizeof(spacebound_annotation_t));
     p->cls = proxy_class_for(&type, 1);
     p->handler = NULL;
     p->anno_type = type;
@@ -19229,6 +19282,7 @@ void spacebound_reflect_array_set(void *array, int index, void *value) {
             return;
         }
         ((void **)data)[index] = value;
+        sb_gc_touch((void **)data + index);
         return;
     }
     int32_t narrow = 0;
@@ -19432,7 +19486,9 @@ typedef struct {
 static void set_private_ref(spacebound_class_t *cls, void *object, const char *name, void *value) {
     spacebound_reflect_field_entry_t *field = field_entry_named(cls, name);
     if (field && !field->is_static && field->place) {
-        *(void **)((char *)object + (intptr_t)field->place) = value;
+        void **slot = (void **)((char *)object + (intptr_t)field->place);
+        *slot = value;
+        sb_gc_touch(slot);
     }
 }
 
@@ -25498,7 +25554,7 @@ static spacebound_class_t method_lookup_class = {
     CLASS_HEADER, "java/lang/invoke/MethodHandles$Lookup", &spacebound_Object_class, NULL, 0};
 
 void *spacebound_var_handle_new(int kind, long long offset) {
-    var_handle_t *handle = spacebound_alloc(sizeof(var_handle_t));
+    var_handle_t *handle = alloc_struct(sizeof(var_handle_t));
     handle->cls = &var_handle_class;
     handle->offset = offset;
     handle->kind = kind;
@@ -29140,7 +29196,7 @@ void *spacebound_pattern_compile_flags(void *regex, int flags) {
     }
     rx_free(root);
     free(ru);
-    void *pattern = spacebound_alloc(sizeof(spacebound_pattern_t));
+    void *pattern = alloc_struct(sizeof(spacebound_pattern_t));
     ((spacebound_pattern_t *)pattern)->cls = &spacebound_Pattern_class;
     ((spacebound_pattern_t *)pattern)->pattern = regex;
     ((spacebound_pattern_t *)pattern)->text = text;
@@ -30995,7 +31051,13 @@ typedef struct {
 static void cts_copy(void **dst, void **src, int n) {
     if (n > 0) {
         memmove(dst, src, sizeof(void *) * (size_t)n);
+        sb_gc_touch_range(dst, sizeof(void *) * (size_t)n);
     }
+}
+
+static inline void cts_put(void **slot, void *value) {
+    *slot = value;
+    sb_gc_touch(slot);
 }
 
 static int cts_gallop_left(void *key, void **a, int base, int len, int hint) {
@@ -31154,9 +31216,9 @@ static void cts_binary_sort(void **a, int lo, int hi, int start) {
         }
         int n = start - left;
         if (n > 0) {
-            memmove(a + left + 1, a + left, sizeof(void *) * (size_t)n);
+            cts_copy(a + left + 1, a + left, n);
         }
-        a[left] = pivot;
+        cts_put(&a[left], pivot);
     }
 }
 
@@ -31164,8 +31226,8 @@ static void cts_reverse(void **a, int lo, int hi) {
     hi--;
     while (lo < hi) {
         void *t = a[lo];
-        a[lo++] = a[hi];
-        a[hi--] = t;
+        cts_put(&a[lo++], a[hi]);
+        cts_put(&a[hi--], t);
     }
 }
 
@@ -31238,14 +31300,14 @@ static void cts_merge_lo(cts_t *ts, int base1, int len1, int base2, int len2) {
     int cursor1 = 0;
     int cursor2 = base2;
     int dest = base1;
-    a[dest++] = a[cursor2++];
+    cts_put(&a[dest++], a[cursor2++]);
     if (--len2 == 0) {
         cts_copy(a + dest, tmp + cursor1, len1);
         return;
     }
     if (len1 == 1) {
         cts_copy(a + dest, a + cursor2, len2);
-        a[dest + len2] = tmp[cursor1];
+        cts_put(&a[dest + len2], tmp[cursor1]);
         return;
     }
     int min_gallop = ts->min_gallop;
@@ -31258,14 +31320,14 @@ static void cts_merge_lo(cts_t *ts, int base1, int len1, int base2, int len2) {
                 return;
             }
             if (cmp < 0) {
-                a[dest++] = a[cursor2++];
+                cts_put(&a[dest++], a[cursor2++]);
                 count2++;
                 count1 = 0;
                 if (--len2 == 0) {
                     goto done;
                 }
             } else {
-                a[dest++] = tmp[cursor1++];
+                cts_put(&a[dest++], tmp[cursor1++]);
                 count1++;
                 count2 = 0;
                 if (--len1 == 1) {
@@ -31287,7 +31349,7 @@ static void cts_merge_lo(cts_t *ts, int base1, int len1, int base2, int len2) {
                     goto done;
                 }
             }
-            a[dest++] = a[cursor2++];
+            cts_put(&a[dest++], a[cursor2++]);
             if (--len2 == 0) {
                 goto done;
             }
@@ -31304,7 +31366,7 @@ static void cts_merge_lo(cts_t *ts, int base1, int len1, int base2, int len2) {
                     goto done;
                 }
             }
-            a[dest++] = tmp[cursor1++];
+            cts_put(&a[dest++], tmp[cursor1++]);
             if (--len1 == 1) {
                 goto done;
             }
@@ -31319,7 +31381,7 @@ done:
     ts->min_gallop = min_gallop < 1 ? 1 : min_gallop;
     if (len1 == 1) {
         cts_copy(a + dest, a + cursor2, len2);
-        a[dest + len2] = tmp[cursor1];
+        cts_put(&a[dest + len2], tmp[cursor1]);
     } else if (len1 == 0) {
         spacebound_throw_builtin("java/lang/IllegalArgumentException",
             "Comparison method violates its general contract!");
@@ -31336,7 +31398,7 @@ static void cts_merge_hi(cts_t *ts, int base1, int len1, int base2, int len2) {
     int cursor1 = base1 + len1 - 1;
     int cursor2 = len2 - 1;
     int dest = base2 + len2 - 1;
-    a[dest--] = a[cursor1--];
+    cts_put(&a[dest--], a[cursor1--]);
     if (--len1 == 0) {
         cts_copy(a + dest - (len2 - 1), tmp, len2);
         return;
@@ -31345,7 +31407,7 @@ static void cts_merge_hi(cts_t *ts, int base1, int len1, int base2, int len2) {
         dest -= len1;
         cursor1 -= len1;
         cts_copy(a + dest + 1, a + cursor1 + 1, len1);
-        a[dest] = tmp[cursor2];
+        cts_put(&a[dest], tmp[cursor2]);
         return;
     }
     int min_gallop = ts->min_gallop;
@@ -31358,14 +31420,14 @@ static void cts_merge_hi(cts_t *ts, int base1, int len1, int base2, int len2) {
                 return;
             }
             if (cmp < 0) {
-                a[dest--] = a[cursor1--];
+                cts_put(&a[dest--], a[cursor1--]);
                 count1++;
                 count2 = 0;
                 if (--len1 == 0) {
                     goto done;
                 }
             } else {
-                a[dest--] = tmp[cursor2--];
+                cts_put(&a[dest--], tmp[cursor2--]);
                 count2++;
                 count1 = 0;
                 if (--len2 == 1) {
@@ -31387,7 +31449,7 @@ static void cts_merge_hi(cts_t *ts, int base1, int len1, int base2, int len2) {
                     goto done;
                 }
             }
-            a[dest--] = tmp[cursor2--];
+            cts_put(&a[dest--], tmp[cursor2--]);
             if (--len2 == 1) {
                 goto done;
             }
@@ -31404,7 +31466,7 @@ static void cts_merge_hi(cts_t *ts, int base1, int len1, int base2, int len2) {
                     goto done;
                 }
             }
-            a[dest--] = a[cursor1--];
+            cts_put(&a[dest--], a[cursor1--]);
             if (--len1 == 0) {
                 goto done;
             }
@@ -31421,7 +31483,7 @@ done:
         dest -= len1;
         cursor1 -= len1;
         cts_copy(a + dest + 1, a + cursor1 + 1, len1);
-        a[dest] = tmp[cursor2];
+        cts_put(&a[dest], tmp[cursor2]);
     } else if (len2 == 0) {
         spacebound_throw_builtin("java/lang/IllegalArgumentException",
             "Comparison method violates its general contract!");
@@ -31696,6 +31758,7 @@ void spacebound_arrays_fill(void *array, long long bits, void *ref, int is_ref) 
         for (int i = 0; i < header->length; i++) {
             slots[i] = ref;
         }
+        sb_gc_touch_range(slots, sizeof(void *) * (size_t)header->length);
         return;
     }
     if (strcmp(name, "[J") == 0 || strcmp(name, "[D") == 0) {
@@ -32708,6 +32771,27 @@ static void sb_gc_scan_object(void *obj, size_t cell) {
     sb_gc_mark_range((char *)obj + sizeof(void *), end);
 }
 
+static void sb_gc_scan_part(void *obj, size_t cell, const char *from, const char *to) {
+    spacebound_class_t *cls = *(spacebound_class_t **)obj;
+    if (cls && cls->gc_refs) {
+        sb_gc_scan_object(obj, cell);
+        return;
+    }
+    // An array can be much larger than the part that changed.
+    const char *first = (char *)obj + sizeof(void *);
+    const char *end = (char *)obj + cell;
+    sb_gc_mark_range(from > first ? from : first, to < end ? to : end);
+}
+
+static const char *sb_gc_name(void *obj) {
+    sb_gc_chunk_t *c = sb_gc_chunk_of((uintptr_t)obj);
+    if (!c || c->kind == SB_GC_REFS) {
+        return "a buffer";
+    }
+    spacebound_class_t *cls = *(spacebound_class_t **)obj;
+    return cls && cls->name ? cls->name : "an object";
+}
+
 static void sb_gc_mark_roots(void) {
     for (static_roots_t *e = static_roots; e; e = e->next) {
         for (int i = 0; i < e->count; i++) {
@@ -32736,11 +32820,9 @@ static void sb_gc_mark_roots(void) {
     for (int i = 0; i < SYSTEM_HOOKS; i++) {
         sb_gc_mark((uintptr_t)atomic_load(&system_hooks[i]));
     }
-    sb_gc_mark((uintptr_t)spacebound_main_thread.context_class_loader);
+    sb_gc_mark_range(&spacebound_main_thread, &spacebound_main_thread + 1);
+    sb_gc_mark((uintptr_t)atomic_load(&main_group));
     sb_gc_mark_range(class_loaders, (char *)class_loaders + sizeof(class_loaders));
-    sb_gc_mark((uintptr_t)spacebound_main_thread.locals[0]);
-    sb_gc_mark((uintptr_t)spacebound_main_thread.locals[1]);
-    sb_gc_mark((uintptr_t)spacebound_main_thread.handler);
     sb_gc_mark((uintptr_t)atomic_load(&default_handler));
     sb_gc_mark((uintptr_t)atomic_load(&exit_action));
     // An owned or contended monitor keeps its object, so that the exit
@@ -33034,7 +33116,7 @@ void *spacebound_executable_parameters(void *executable) {
     }
     void **elements = (void **)((uint8_t *)array + sizeof(array_header_t));
     for (int i = 0; i < count; i++) {
-        spacebound_parameter_t *parameter = spacebound_alloc(sizeof(spacebound_parameter_t));
+        spacebound_parameter_t *parameter = alloc_struct(sizeof(spacebound_parameter_t));
         parameter->cls = &spacebound_Parameter_class;
         parameter->executable = executable;
         parameter->index = i;
@@ -33581,7 +33663,7 @@ void *spacebound_class_record_components(void *token) {
         if (reg->bundle.fields[i].is_static) {
             continue;
         }
-        spacebound_component_t *component = spacebound_alloc(sizeof(spacebound_component_t));
+        spacebound_component_t *component = alloc_struct(sizeof(spacebound_component_t));
         component->cls = &spacebound_RecordComponent_class;
         elements[at++] = component;
         component->field = field_from_entry(token, &reg->bundle.fields[i]);
