@@ -1272,7 +1272,8 @@ struct ModuleGen {
         emit("declare ptr @spacebound_class_cast(ptr, ptr)")
         emit("declare void @spacebound_register_direct_interfaces(ptr, ptr, i32)")
         emit("declare void @spacebound_register_self_comparable(ptr)")
-        emit("declare void @spacebound_register_generic_class(ptr)")
+        emit("declare void @spacebound_register_bean_method(ptr, ptr, ptr, ptr, ptr)")
+        emit("declare ptr @spacebound_bean_find_method(ptr, ptr, i32, ptr)")
         emit("declare void @spacebound_register_class_signature(ptr, ptr)")
         emit("declare void @spacebound_register_nesting(ptr, ptr, i32, ptr, ptr)")
         emit("declare void @spacebound_register_member_classes(ptr, ptr)")
@@ -2148,8 +2149,18 @@ struct ModuleGen {
             let (label, length) = stringConstant(signature, prefix: ".sig")
             emit("  call void @spacebound_register_class_signature(ptr @\(meta), ptr \(constPtr(label, length)))")
         }
-        if context.hierarchy.isLoaded("java/beans/FeatureDescriptor"), declaresTypeParameters(classFile) {
-            emit("  call void @spacebound_register_generic_class(ptr @\(meta))")
+        if context.hierarchy.isLoaded("java/beans/FeatureDescriptor") {
+            let inherited = context.hierarchy.inheritedSignatures(of: classFile.thisClass)
+            for ref in inherited.keys.sorted(by: {
+                ($0.className, $0.name, $0.descriptor) < ($1.className, $1.name, $1.descriptor)
+            }) {
+                guard let resolved = inherited[ref]?.erasedMethodDescriptor, resolved != ref.descriptor else { continue }
+                let values = [ref.className, ref.name, ref.descriptor, resolved].map { text in
+                    let (label, length) = stringConstant(text, prefix: ".bean")
+                    return "ptr " + constPtr(label, length)
+                }
+                emit("  call void @spacebound_register_bean_method(ptr @\(meta), \(values.joined(separator: ", ")))")
+            }
         }
         // Reflection and Spring create objects of a compiled class without
         // a generated __construct allocation. Record the JVM-like layout size.

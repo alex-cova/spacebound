@@ -17,6 +17,7 @@ public struct ReachabilityHint: Sendable {
 
     /// The class, with slashes.
     public var type: String
+    public var source: String?
     /// The entry counts once this class is in the program.
     public var condition: String?
     /// Keep the class and its resource bytes, but run none of its code. Spring

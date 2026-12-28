@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # PetClinic Kotlin gate: check out spring-petclinic-kotlin at a pinned commit,
-# build its Boot jar, build it with Spacebound, then query the native server.
+# build its Boot jar, build it with Spacebound, then run the same HTTP checks on both.
 # With JDK 21, --missing-classes=runtime and --reflection=app the jar compiles and
 # links with 0 diagnostics, starts, and serves the home and owner search pages,
 # vets views, owner search/details/forms and validation, pet/visit forms,
@@ -64,11 +64,15 @@ BIN="$NATIVE_OUT/petclinic"
 
 set +e
 "$SPACEBOUND" build "$JAR" -o "$BIN" --jdk "$SPACEBOUND_JDK" \
-  --missing-classes=runtime --reflection=app --stats-json "$STATS_JSON" >"$BUILD_LOG" 2>&1
+  --missing-classes=runtime --reflection=app "$@" --stats-json "$STATS_JSON" >"$BUILD_LOG" 2>&1
 code=$?
 set -e
 echo "spacebound build exit: $code"
 
+if [ "$code" -ne 0 ] || [ ! -f "$STATS_JSON" ]; then
+  tail -n 10 "$BUILD_LOG"
+  exit 1
+fi
 python3 - "$STATS_JSON" <<'EOF'
 import json, sys
 s = json.load(open(sys.argv[1]))
@@ -77,17 +81,14 @@ print("main_class=%s classes_loaded=%d methods_reachable=%d diagnostics=%d linke
     s.get("methods_reachable", 0), s.get("diagnostics", 0), s.get("linked")))
 EOF
 
-if [ "$code" -ne 0 ]; then
-  echo "--- first blockers ---"
-  head -n 10 "$BUILD_LOG"
-  echo "no native binary: build rejected the jar with precise blockers (expected at this stage)"
-  exit 1
-fi
-
 [ -x "$BIN" ] || { echo "FAIL petclinic: build exited 0 but $BIN is missing"; exit 1; }
 NATIVE_PORT=${NATIVE_PORT:-18083}
-echo "trying native executable on port $NATIVE_PORT"
-SERVER_PORT=$NATIVE_PORT "$BIN" >"$NATIVE_OUT/petclinic.run.out" 2>"$NATIVE_OUT/petclinic.run.err" &
+run_checks() {
+local server=$1 NATIVE_OUT=$2
+shift 2
+mkdir -p "$NATIVE_OUT"
+echo "trying $server on port $NATIVE_PORT"
+SERVER_PORT=$NATIVE_PORT SERVER_ADDRESS=127.0.0.1 "$@" >"$NATIVE_OUT/petclinic.run.out" 2>"$NATIVE_OUT/petclinic.run.err" &
 pid=$!
 cleanup() {
   if [ -n "${pid:-}" ]; then
@@ -110,7 +111,7 @@ if [ "$served" -ne 1 ]; then
   kill -0 "$pid" 2>/dev/null || wait "$pid" || status=$?
   kill -TERM "$pid" 2>/dev/null || true
   wait "$pid" 2>/dev/null || true
-  echo "FAIL petclinic: native program did not serve / on port $NATIVE_PORT (status $status)"
+  echo "FAIL petclinic: $server did not serve / on port $NATIVE_PORT (status $status)"
   tail -n 30 "$NATIVE_OUT/petclinic.run.out" "$NATIVE_OUT/petclinic.run.err"
   exit 1
 fi
@@ -120,7 +121,7 @@ fetch() { # name path [curl options...]
   shift 2
   curl -sS -m 20 -o "$NATIVE_OUT/petclinic.$name.body" \
     -D "$NATIVE_OUT/petclinic.$name.headers" -w '%{http_code}' \
-    "$@" "http://127.0.0.1:$NATIVE_PORT$path"
+    "$@" "http://127.0.0.1:$NATIVE_PORT$path" | tee "$NATIVE_OUT/petclinic.$name.status"
 }
 check_status() { # name want got
   if [ "$3" = "$2" ]; then
@@ -224,6 +225,15 @@ visit_save_code=$(fetch visit-save "/owners/1/pets/1/visits/new" -X POST \
   -d 'date=2025-01-02&description=checkup')
 check_status visit-save 302 "$visit_save_code"
 
+# Read the persisted rows back from this process's fresh H2 database.
+check_status owner-created 200 "$(fetch owner-created /owners/11)"
+check_contains owner-created 'Test Owner'
+check_contains owner-created 'Springfield'
+check_status owner-updated 200 "$(fetch owner-updated /owners/1)"
+check_contains owner-updated 'Buddy'
+check_contains owner-updated 'checkup'
+check_contains owner-updated '6085551023'
+
 # The error route keeps its 500 JSON shape; actuator endpoints keep DTO getters.
 oups_code=$(fetch oups "/oups")
 check_status oups 500 "$oups_code"
@@ -236,13 +246,51 @@ health_code=$(fetch health "/actuator/health")
 check_status health 200 "$health_code"
 check_contains health '"status":"UP"'
 
-kill -TERM "$pid" 2>/dev/null || true
-wait "$pid" 2>/dev/null || true
+cleanup
 pid=
+trap - EXIT
 if [ "$fail" = 0 ]; then
-  echo "ok PetClinic natively"
-  exit 0
+  echo "ok PetClinic on $server"
+else
+  echo "FAIL petclinic: unexpected $server response"
+  tail -n 30 "$NATIVE_OUT/petclinic.run.out" "$NATIVE_OUT/petclinic.run.err"
+  return 1
 fi
-echo "FAIL petclinic: unexpected native response"
-tail -n 30 "$NATIVE_OUT/petclinic.run.out" "$NATIVE_OUT/petclinic.run.err"
-exit 1
+}
+
+run_checks JVM "$NATIVE_OUT/jvm" java -jar "$JAR"
+run_checks native "$NATIVE_OUT" "$BIN"
+python3 - "$NATIVE_OUT" <<'EOF'
+import json
+import pathlib
+import re
+import sys
+
+native = pathlib.Path(sys.argv[1])
+jvm = native / "jvm"
+
+def response(directory, name):
+    status = (directory / (name + ".status")).read_text()
+    headers = (directory / (name + ".headers")).read_text().splitlines()
+    locations = [line.split(":", 1)[1].strip() for line in headers if line.lower().startswith("location:")]
+    body = (directory / (name + ".body")).read_text()
+    if name in ("petclinic.actuator", "petclinic.oups", "petclinic.health", "petclinic.vets-json"):
+        body = json.loads(body)
+        if name == "petclinic.oups":
+            del body["timestamp"]
+    elif name in ("petclinic.owner-invalid", "petclinic.owner-edit-invalid"):
+        # Bean Validation returns an unordered set of violations.
+        body = re.sub(r'(<span class="help-inline">)(.*?)(</span>)',
+                      lambda match: match[1] + "<br />".join(sorted(match[2].split("<br />"))) + match[3], body)
+    return status, locations, body
+
+failures = []
+for path in sorted(jvm.glob("petclinic.*.status")):
+    name = path.stem
+    for key, expected, actual in zip(("status", "redirect", "body"), response(jvm, name), response(native, name)):
+        if expected != actual:
+            failures.append(f"{name} {key} differs")
+if failures:
+    sys.exit("\n".join(failures))
+print("ok PetClinic JVM parity")
+EOF

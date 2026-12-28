@@ -15,6 +15,7 @@ public struct DynamicSite: Sendable, Hashable {
 /// Everything reachable from an entry point: methods to compile, classes
 /// whose layout matters, classes needing `<clinit>`, and external names.
 public struct ReachabilityResult: Sendable {
+    public var reflection: ReflectionRequirements = [:]
     public var methods: Set<MethodRef> = []
     /// The method that the search was in when it first found each of them. For
     /// a virtual call, that has the call or makes the object.
@@ -63,7 +64,7 @@ public struct ReachabilityResult: Sendable {
 }
 
 /// A recorded virtual/interface call site needing override checks.
-private struct VirtualSite: Hashable {
+struct VirtualSite: Hashable {
     let receiverRoot: String
     let name: String
     let descriptor: String
@@ -118,13 +119,13 @@ public func computeReachability(
     entries: [MethodRef], classes: [String: ClassFile], includeObjectToString: Bool = true,
     skipBody: ((MethodRef, MethodInfo) -> Bool)? = nil,
     deadInvokes: Set<DeadInvoke> = [],
-    externalOwnerSites: Bool = true
+    externalOwnerSites: Bool = true, requirements: ReflectionRequirements = [:]
 ) -> ReachabilityResult {
     var copy = classes
     return computeReachability(
         entries: entries, classes: &copy, includeObjectToString: includeObjectToString,
         skipBody: skipBody, deadInvokes: deadInvokes, loadClass: nil,
-        externalOwnerSites: externalOwnerSites)
+        externalOwnerSites: externalOwnerSites, requirements: requirements)
 }
 
 /// One run of reachability with state that a later pass can continue from.
@@ -163,6 +164,10 @@ public final class ReachabilitySession {
         }
     }
     var queue: [MethodRef] = []
+    var reflectionQueue: [ReflectionRequirement] = []
+    var pendingReflection: [String: [ReflectionRequirement]] = [:]
+    var introspectedClasses = Set<String>()
+    let analyzedSpringBeans: Set<String>
     var hintsByCondition: [String: [ReachabilityHint]]
     var conditional: [ReachabilityHint] = []
     var objectsByRoot: [String: [String]] = [:]
@@ -220,7 +225,7 @@ public final class ReachabilitySession {
         skipBody: ((MethodRef, MethodInfo) -> Bool)?, deadInvokes: Set<DeadInvoke>,
         loadClass: ClassLoadHook?, externalOwnerSites: Bool, keepsNamedConstructors: Bool,
         namedTextClasses: Set<String>?, sameArchive: ((String, String) -> Bool)?,
-        expressions: ExpressionNames, hints: [ReachabilityHint],
+        expressions: ExpressionNames, hints: [ReachabilityHint], requirements: ReflectionRequirements = [:],
         stopsAt: @escaping (_ caller: String, _ owner: String, _ member: (name: String, descriptor: String)?) -> Bool,
         hasRuntimeBody: @escaping (MethodRef) -> Bool,
         findServiceProviders: @escaping () -> [String: [String]],
@@ -236,6 +241,16 @@ public final class ReachabilitySession {
         self.sameArchive = sameArchive
         self.expressions = expressions
         self.hints = hints
+        analyzedSpringBeans = Set(requirements.compactMap { requirement, origins in
+            guard case .type(let name) = requirement.target,
+                origins.contains(.springComponent)
+            else { return nil }
+            return name
+        })
+        result.reflection = requirements
+        reflectionQueue = requirements.keys.sorted {
+            ($0.target.identity, $0.capability.rawValue) > ($1.target.identity, $1.capability.rawValue)
+        }
         self.stopsAt = stopsAt
         self.hasRuntimeBody = hasRuntimeBody
         self.findServiceProviders = findServiceProviders
@@ -333,6 +348,8 @@ public final class ReachabilitySession {
         while true {
             if let next = queue.popLast() {
                 scan(next)
+            } else if let next = reflectionQueue.popLast() {
+                followReflection(next)
             } else if let next = conditional.popLast() {
                 follow(next)
             } else if let next = annotated.popLast() {
@@ -365,6 +382,7 @@ public final class ReachabilitySession {
         guard let classFile = try? loadClass(name) else { return }
         workingClasses[name] = classFile
         hierarchy.add(classFile)
+        reflectionQueue += pendingReflection.removeValue(forKey: name) ?? []
         // A loaded class can extend a chain that was external before.
         resolveCache.removeAll(keepingCapacity: true)
         superChainCache.removeAll(keepingCapacity: true)
@@ -569,7 +587,7 @@ public final class ReachabilitySession {
                         noteCall(MethodRef(className: made, name: "<init>", descriptor: "()V"))
                     }
                 }
-                if let file = hierarchy.classes[name],
+                if !analyzedSpringBeans.contains(name), let file = hierarchy.classes[name],
                     file.attributes.contains(where: { $0.name == "RuntimeVisibleAnnotations" })
                         || file.methods.contains(where: { method in
                             method.attributes.contains { $0.name == "RuntimeVisibleAnnotations" }
@@ -842,6 +860,12 @@ public final class ReachabilitySession {
         ensureLoaded(hint.type)
         guard hierarchy.isLoaded(hint.type) else { return }
         noteMemberTypes(of: hint.type)
+        if let source = hint.source {
+            let target = ReflectionTarget.type(hint.type)
+            let origin = ReflectionOrigin("reflection metadata", source: source)
+            let requirement = ReflectionRequirement(target, hint.presentOnly ? .discovery : .introspection)
+            result.reflection[requirement, default: []].insert(origin)
+        }
         if hint.presentOnly {
             noteClass(hint.type)
             result.namedClasses.insert(hint.type)
@@ -865,6 +889,12 @@ public final class ReachabilitySession {
                 guard !hint.methodsArePublic || method.accessFlags & 0x0001 != 0 else { return }
                 guard found.insert(method.name + method.descriptor).inserted else { return }
                 if !isPlatformClassName(owner) { result.namedClasses.insert(owner) }
+                if let source = hint.source {
+                    let ref = MethodRef(className: owner, name: method.name, descriptor: method.descriptor)
+                    let action: ReflectionCapability = method.name == "<init>" ? .construction : .invocation
+                    result.reflection[ReflectionRequirement(.method(ref), action), default: []]
+                        .insert(ReflectionOrigin("reflection metadata", source: source))
+                }
                 if method.name != "<init>", method.accessFlags & 0x000A == 0 {
                     recordSite(VirtualSite(
                         receiverRoot: hint.type, name: method.name, descriptor: method.descriptor,
@@ -1141,7 +1171,7 @@ public final class ReachabilitySession {
         }
     }
 
-    private func recordSite(_ site: VirtualSite) {
+    func recordSite(_ site: VirtualSite) {
         guard knownSites.insert(site).inserted else { return }
         sitesByRoot[site.receiverRoot, default: []].append(site)
         for name in objectsByRoot[site.receiverRoot] ?? [] {
@@ -1876,7 +1906,7 @@ public func computeReachability(
     namedTextClasses: Set<String>? = nil,
     sameArchive: ((String, String) -> Bool)? = nil,
     expressions: ExpressionNames = ExpressionNames(),
-    hints: [ReachabilityHint] = [],
+    hints: [ReachabilityHint] = [], requirements: ReflectionRequirements = [:],
     stopsAt: @escaping (_ caller: String, _ owner: String, _ member: (name: String, descriptor: String)?) -> Bool = {
         _, _, _ in false
     },
@@ -1889,7 +1919,7 @@ public func computeReachability(
         skipBody: skipBody, deadInvokes: deadInvokes, loadClass: loadClass,
         externalOwnerSites: externalOwnerSites, keepsNamedConstructors: keepsNamedConstructors,
         namedTextClasses: namedTextClasses, sameArchive: sameArchive, expressions: expressions,
-        hints: hints, stopsAt: stopsAt, hasRuntimeBody: hasRuntimeBody,
+        hints: hints, requirements: requirements, stopsAt: stopsAt, hasRuntimeBody: hasRuntimeBody,
         findServiceProviders: findServiceProviders, findClasses: findClasses)
     let result = session.run(deadInvokes: deadInvokes, includeObjectToString: includeObjectToString)!
     classes = session.workingClasses

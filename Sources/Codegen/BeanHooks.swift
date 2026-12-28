@@ -16,8 +16,14 @@ extension MethodEmitter {
             pushPtr(result, depth: &depth)
             emitPendingCheck(at: offset)
         case .findMethod:
-            for _ in parsed.parameters { _ = try popSlot(depth: &depth) }
-            emitUnimplementedJDKTrap("java/beans/Introspector.findMethod", depth: &depth, offset: offset)
+            let types = parsed.parameters.count == 4 ? try popRefSlot(depth: &depth) : "null"
+            let count = try popIntSlot(depth: &depth)
+            let name = try popRefSlot(depth: &depth)
+            let base = try popRefSlot(depth: &depth)
+            let result = fresh("%bean")
+            emit("  \(result) = call ptr @spacebound_bean_find_method(ptr \(base), ptr \(name), i32 \(count), ptr \(types))")
+            pushPtr(result, depth: &depth)
+            emitPendingCheck(at: offset)
         case .packageAccessible:
             _ = try popSlot(depth: &depth)
             emit("  store i64 1, ptr \(slot(depth))")

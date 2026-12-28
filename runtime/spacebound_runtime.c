@@ -16197,7 +16197,6 @@ typedef struct {
 } class_set_t;
 
 static class_set_t self_comparable; // implements Comparable of itself
-static class_set_t generic_classes; // declares type parameters
 
 static spacebound_class_t **class_set_slot(const class_set_t *set, spacebound_class_t *cls) {
     size_t i = address_hash(cls) & (set->capacity - 1);
@@ -16238,8 +16237,34 @@ void spacebound_register_self_comparable(spacebound_class_t *cls) {
     class_set_add(&self_comparable, cls);
 }
 
-void spacebound_register_generic_class(spacebound_class_t *cls) {
-    class_set_add(&generic_classes, cls);
+// Resolved signatures are specific to the bean, not the declaring class.
+typedef struct bean_method {
+    struct bean_method *next;
+    spacebound_class_t *base;
+    const char *owner, *name, *descriptor, *resolved;
+} bean_method_t;
+
+static bean_method_t *bean_methods[1024];
+
+void spacebound_register_bean_method(spacebound_class_t *base, const char *owner,
+        const char *name, const char *descriptor, const char *resolved) {
+    bean_method_t **bucket = &bean_methods[address_hash(base) & 1023];
+    bean_method_t *entry = malloc(sizeof(*entry));
+    if (!entry) abort();
+    *entry = (bean_method_t){*bucket, base, owner, name, descriptor, resolved};
+    *bucket = entry;
+}
+
+static const char *bean_descriptor(spacebound_class_t *base, spacebound_class_t *declaring,
+        const char *name, const char *descriptor) {
+    if (!base || base == declaring) return descriptor;
+    for (bean_method_t *entry = bean_methods[address_hash(base) & 1023]; entry; entry = entry->next) {
+        if (entry->base == base && strcmp(entry->owner, declaring->name) == 0
+                && strcmp(entry->name, name) == 0 && strcmp(entry->descriptor, descriptor) == 0) {
+            return entry->resolved;
+        }
+    }
+    return descriptor;
 }
 
 // The generic signatures of classes, for `spacebound_generics_t`.
@@ -20370,26 +20395,18 @@ int spacebound_method_get_parameter_count(void *method) {
     return parameters_of(m->descriptor);
 }
 
-// java.beans resolves a method's types as seen from the bean class. Only a
-// generic superclass can make them differ from the erased ones, and there
-// are no signatures here to resolve.
-static int bean_types_are_erased(void *base, void *method, const char *what) {
-    spacebound_class_t *declaring = spacebound_method_get_declaring_class(method);
-    if (!base || base == declaring || !class_set_contains(&generic_classes, declaring)) {
-        return 1;
-    }
-    spacebound_trap_unimplemented_jdk(what);
-    return 0;
-}
-
 void *spacebound_bean_return_type(void *base, void *method) {
-    return bean_types_are_erased(base, method, "java/beans/FeatureDescriptor.getReturnType")
-        ? spacebound_method_get_return_type(method) : NULL;
+    spacebound_method_obj_t *m = reflect_method_checked(method);
+    if (!m) return NULL;
+    const char *descriptor = bean_descriptor(base, m->declaring, m->name, m->descriptor);
+    void *type = spacebound_reflect_token_for_slot(reflect_return_slot(descriptor));
+    if (!type) spacebound_throw_builtin("java/lang/NoClassDefFoundError", descriptor);
+    return type;
 }
 
 void *spacebound_bean_parameter_types(void *base, void *method) {
-    return bean_types_are_erased(base, method, "java/beans/FeatureDescriptor.getParameterTypes")
-        ? spacebound_method_get_parameter_types(method) : NULL;
+    spacebound_method_obj_t *m = reflect_method_checked(method);
+    return m ? parameter_types(bean_descriptor(base, m->declaring, m->name, m->descriptor)) : NULL;
 }
 
 void *spacebound_method_get_return_type(void *method) {
@@ -20892,6 +20909,25 @@ void *spacebound_class_get_method(void *classToken, void *name, void *paramTypes
         return NULL;
     }
     return method_from_entry(found.declaring, found.entry, found.index);
+}
+
+// Introspector.findMethod returns null on a miss. Check parameter types as
+// seen from the bean, but return the original Method for reflective calls.
+void *spacebound_bean_find_method(void *base, void *name, int count, void *types) {
+    char text[512];
+    if (!base || !name || !reflect_string_bytes(name, text, sizeof(text))) return NULL;
+    public_methods_t all = public_methods(base);
+    public_method_t found = {0};
+    for (int i = 0; i < all.count; i++) {
+        public_method_t candidate = all.found[i];
+        spacebound_reflect_method_entry_t *entry = candidate.entry;
+        if (strcmp(entry->name, text) != 0 || parameters_of(entry->descriptor) != count) continue;
+        const char *descriptor = bean_descriptor(base, candidate.declaring, text, entry->descriptor);
+        if (types && !match_params(descriptor, types, count)) continue;
+        if (!found.declaring || (found.entry->modifiers & 0x0040)) found = candidate;
+    }
+    free(all.found);
+    return found.declaring ? method_from_entry(found.declaring, found.entry, found.index) : NULL;
 }
 
 void *spacebound_class_get_methods(void *classToken) {

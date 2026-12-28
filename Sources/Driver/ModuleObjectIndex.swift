@@ -111,7 +111,7 @@ struct ModuleObjectIndex: Sendable {
         cacheDir: String?, compiler: ObjectCompiler, codegen: CodegenContext,
         modules: [(name: String, methods: [MethodInfo], unsupported: [MethodInfo])], slots: [String: Int]?,
         reflected: Set<String>, reflection: ReflectionMode, missingMode: MissingClassesMode,
-        indexedNames: [String]
+        requirements: ReflectionRequirements = [:], indexedNames: [String]
     ) {
         // A library has only the names of its methods, not their code.
         guard let cacheDir, codegen.libs.isEmpty, let executable = Bundle.main.executablePath,
@@ -147,6 +147,9 @@ struct ModuleObjectIndex: Sendable {
         append("admitted", codegen.admittedClasses.sorted())
         append("assertions", codegen.assertionsAsDisabled.sorted())
         append("reflected", reflected.sorted())
+        append("requirements", requirements.keys.map {
+            cacheKey(parts: [$0.target.identity, $0.capability.rawValue])
+        }.sorted())
         append("expression-methods", codegen.expressionMethods.sorted())
         append("expression-classes", codegen.expressionClasses.sorted())
         append("dead", codegen.deadInvokes.map {

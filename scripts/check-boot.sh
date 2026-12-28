@@ -56,13 +56,38 @@ echo "ok on the JVM"
 # The JVM gets this as an option. A native program has no such options, so
 # Spring reads it from a file.
 echo 'spring.aot.enabled=true' >"$OUT/app/spring.properties"
-if "$SPACEBOUND" build -o "$OUT/beta" --missing-classes=runtime --reflection=app "$@" \
+if [ -n "${BOOT_BINARY:-}" ]; then
+  cp "$BOOT_BINARY" "$OUT/beta"
+fi
+if [ -n "${BOOT_BINARY:-}" ] || "$SPACEBOUND" build -o "$OUT/beta" --missing-classes=runtime --reflection=app "$@" \
   "$OUT/app" "$JAR" >"$OUT/build.log" 2>&1; then
   fail=0
   for profile in "" formal; do
     name=${profile:-default}
     answers "native-$name" "$profile" "$OUT/beta"
-    if diff "$OUT/jvm-$name.out" "$OUT/native-$name.out"; then echo "ok natively, profile $name"; else
+    if diff "$OUT/jvm-$name.out" "$OUT/native-$name.out" &&
+        python3 - "$OUT/jvm-$name.many" "$OUT/native-$name.many" <<'PYTHON'
+import json
+import pathlib
+import sys
+
+def orders(path):
+    text = pathlib.Path(path).read_text()
+    decoder = json.JSONDecoder()
+    results = []
+    while text:
+        order, end = decoder.raw_decode(text)
+        results.append(order)
+        text = text[end:].lstrip()
+    results.sort(key=lambda order: order["id"])
+    if [order["id"] for order in results] != list(range(3, 33)):
+        sys.exit("Expected 30 distinct concurrent order IDs")
+    return results
+
+if orders(sys.argv[1]) != orders(sys.argv[2]):
+    sys.exit("Concurrent order responses differ")
+PYTHON
+    then echo "ok natively, profile $name"; else
       echo "FAIL natively, profile $name"; tail -20 "$OUT/native-$name.log"; fail=1
     fi
   done

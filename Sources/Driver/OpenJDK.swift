@@ -876,7 +876,7 @@ func computeProgramReachability(
     namedTextClasses: Set<String>? = nil,
     sameArchive: ((String, String) -> Bool)? = nil,
     expressions: ExpressionNames = ExpressionNames(),
-    hints: [ReachabilityHint] = [],
+    hints: [ReachabilityHint] = [], requirements: ReflectionRequirements = [:],
     findServiceProviders: @escaping () -> [String: [String]] = { [:] },
     findClasses: @escaping (_ prefix: String) -> [String] = { _ in [] }
 ) -> ReachabilityResult {
@@ -895,20 +895,13 @@ func computeProgramReachability(
             skipBody: skipBody, deadInvokes: dead, loadClass: loadClass,
             externalOwnerSites: externalOwnerSites,
             keepsNamedConstructors: keepsNamedConstructors, namedTextClasses: namedTextClasses,
-            sameArchive: sameArchive, expressions: expressions, hints: hints,
+            sameArchive: sameArchive, expressions: expressions, hints: hints, requirements: requirements,
             stopsAt: endsProgram(caller:owner:member:), hasRuntimeBody: hasRuntimeBody,
             findServiceProviders: findServiceProviders, findClasses: findClasses)
     }
 
     if maximum.isEmpty || formatsInExpressions || needsAllFormats {
-        let session = ReachabilitySession(
-            entries: entries, classes: classes, includeObjectToString: includeObjectToString,
-            skipBody: skipBody, deadInvokes: [], loadClass: loadClass,
-            externalOwnerSites: externalOwnerSites,
-            keepsNamedConstructors: keepsNamedConstructors, namedTextClasses: namedTextClasses,
-            sameArchive: sameArchive, expressions: expressions, hints: hints,
-            stopsAt: endsProgram(caller:owner:member:), hasRuntimeBody: hasRuntimeBody,
-            findServiceProviders: findServiceProviders, findClasses: findClasses)
+        let session = makeSession(classes: classes, dead: [], includeToString: includeObjectToString)
         let result = session.run(deadInvokes: [], includeObjectToString: includeObjectToString)!
         classes = session.loadedClasses
         return result

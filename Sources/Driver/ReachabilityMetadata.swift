@@ -21,7 +21,10 @@ func reachabilityHints(_ inputs: [String], catalog: LazyClassCatalog?) throws ->
             }
             let entries = (content as? [String: Any])?["reflection"] ?? content
             for case let entry as [String: Any] in entries as? [Any] ?? [] {
-                if let hint = ReachabilityHint(entry) { hints.append(hint) }
+                if var hint = ReachabilityHint(entry) {
+                    hint.source = file.name
+                    hints.append(hint)
+                }
             }
         }
     }

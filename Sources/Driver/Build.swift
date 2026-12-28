@@ -37,6 +37,8 @@ public struct BuildRequest: Sendable {
     public var swiftLibrary: SwiftLibrary?
     /// The directory with those classes, which is also the last input.
     var generatedInput: String?
+    /// Internal milestone gate. Public reflection modes keep their existing behavior.
+    var inferApplicationReflection = false
 
     public init(
         output: String, mainClass: String? = nil, libs: [String] = [],
@@ -447,6 +449,8 @@ private func buildExecutable(
     var entries = request.swiftLibrary == nil ? [mainEntry] : exports.map(\.ref)
     // The classes whose members reflection reaches, for `ReflectionMode.app`.
     var reflectedClasses = Set<String>()
+    var requirements: ReflectionRequirements = [:]
+    var applicationRoots = Set<MethodRef>()
     if request.reflection == .app {
         if let neighbors = universe.lazyCatalog?.neighbors(of: mainBinaryName) {
             reflectedClasses = Set(neighbors)
@@ -463,8 +467,12 @@ private func buildExecutable(
         for name in reflectedClasses.sorted() {
             guard let classFile = try workingClasses[name] ?? loadClass?(name) else { continue }
             workingClasses[name] = classFile
-            entries += classFile.methods.filter { $0.code != nil }.map {
-                MethodRef(className: name, name: $0.name, descriptor: $0.descriptor)
+            if !request.inferApplicationReflection {
+                let roots = classFile.methods.filter { $0.code != nil }.map {
+                    MethodRef(className: name, name: $0.name, descriptor: $0.descriptor)
+                }
+                applicationRoots.formUnion(roots)
+                entries += roots
             }
         }
     }
@@ -475,6 +483,13 @@ private func buildExecutable(
     let metadataHints = request.reflection == .minimal ? [] : try reachabilityHints(request.inputs, catalog: resourceCatalog)
     let givenNames = Set(workingClasses.keys)
     lazy var inputNames = givenNames.union(resourceCatalog?.indexedBinaryNames() ?? [])
+    if request.inferApplicationReflection {
+        var analyzer = SpringReflection(
+            names: inputNames, application: applicationClasses,
+            load: { workingClasses[$0] ?? (try? resourceCatalog?.load(binary: $0)) ?? nil })
+        requirements = analyzer.analyze(main: mainBinaryName)
+        reflectedClasses.removeAll()
+    }
     // Spring names factory and auto-configuration classes in resources, not
     // bytecode. Keep only the classes of the factories the framework reads,
     // and of auto-configurations whose classpath conditions can hold.
@@ -566,7 +581,7 @@ private func buildExecutable(
                 keepsNamedConstructors: request.reflection == .app,
                 namedTextClasses: request.reflection == .app ? applicationClasses : nil,
                 sameArchive: resourceCatalog.map { catalog in { catalog.sameArchive($0, $1) } },
-                expressions: expressions, hints: hints,
+                expressions: expressions, hints: hints, requirements: requirements,
                 findServiceProviders: { serviceProviders }, findClasses: classesNamed)
             allFormats = needsAllFormats(result)
             return result
@@ -889,6 +904,10 @@ private func buildExecutable(
             "libs": request.libs,
             "classes": classCount,
             "methods_reachable": reachability.methods.count,
+            "reflection_roots": request.inferApplicationReflection
+                ? Set(requirements.keys.map(\.target)).count : applicationRoots.count,
+            "reflection_requirements": reflectionReport(requirements),
+            "reflection_application_methods": applicationRoots.map { ReflectionTarget.method($0).identity }.sorted(),
             "methods_analyzed": methodsAnalyzed,
             "reachability_outer_passes": reachabilityPasses,
             "metadata_modules": metadataModules,
@@ -1102,6 +1121,7 @@ private func buildExecutable(
             cacheDir: request.cacheDir, compiler: compiler, codegen: codegenContext,
             modules: moduleNames.map { ($0, (byClass[$0] ?? []).map(\.method), unsupportedMethods[$0] ?? []) }, slots: sharedSlots,
             reflected: reflectedClasses, reflection: request.reflection, missingMode: request.missingClasses,
+            requirements: reachability.reflection,
             indexedNames: universe.lazyCatalog?.indexedBinaryNames() ?? [])
         : nil
     // Generate the modules in parallel, and look for their objects in the

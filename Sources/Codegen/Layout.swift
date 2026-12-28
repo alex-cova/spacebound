@@ -38,10 +38,6 @@ func implementsComparableOfItself(_ classFile: ClassFile) -> Bool {
     return classSignature(classFile)?.contains("Ljava/lang/Comparable<L\(classFile.thisClass);>;") == true
 }
 
-func declaresTypeParameters(_ classFile: ClassFile) -> Bool {
-    classSignature(classFile)?.hasPrefix("<") == true
-}
-
 func classSignature(_ classFile: ClassFile) -> String? {
     guard let attribute = classFile.attributes.first(where: { $0.name == "Signature" }) else { return nil }
     let bytes = [UInt8](attribute.data)
@@ -50,8 +46,7 @@ func classSignature(_ classFile: ClassFile) -> String? {
         at: Int(bytes[0]) << 8 | Int(bytes[1]), source: classFile.thisClass)
 }
 
-/// Parts of `java.beans` that run in the runtime. They resolve generic
-/// signatures or ask a security manager, and there is neither here.
+/// Parts of `java.beans` that run in the runtime.
 enum BeanHook {
     case returnType, parameterTypes, findMethod, packageAccessible
 }
