@@ -184,8 +184,17 @@ static void field_refused_value(const char *exception, spacebound_field_obj_t *f
     field_refused(exception, f, "set", "to", text);
 }
 
+// The text of a module, after `before`, or nothing for the unnamed one.
+static void module_text(spacebound_class_t *cls, const char *before, const char *after, char *into, size_t size) {
+    module_t *module = cls ? spacebound_class_get_module(cls) : NULL;
+    void *text = module && module->name ? spacebound_module_to_string(module) : NULL;
+    int length = 0;
+    const char *bytes = text ? string_bytes(text, &length) : "";
+    snprintf(into, size, "%s%.*s%s", text ? before : "", length, bytes, text ? after : "");
+}
+
 static void member_refused(spacebound_class_t *declaring, int32_t modifiers) {
-    char owner[512], caller[512] = "", words[128] = "", message[1300];
+    char owner[512], caller[512] = "", words[128] = "", message[2600], from[256], in[256];
     spacebound_class_t *asking = reflect_caller_class();
     dotted_name(declaring, owner, sizeof(owner));
     if (asking) {
@@ -199,8 +208,24 @@ static void member_refused(spacebound_class_t *declaring, int32_t modifiers) {
             snprintf(words + used, sizeof(words) - used, "%s%s", used ? " " : "", names[i].word);
         }
     }
-    snprintf(message, sizeof(message), "class %s cannot access a member of class %s with %s%s%s", caller, owner,
-        words[0] ? "modifiers \"" : "package access", words, words[0] ? "\"" : "");
+    module_text(asking, " (in ", ")", from, sizeof(from));
+    module_text(declaring, " (in ", ")", in, sizeof(in));
+    module_t *module = spacebound_class_get_module(declaring), *other = asking ? spacebound_class_get_module(asking) : NULL;
+    const char *kind = spacebound_class_get_modifiers(declaring) & 0x0200 ? "interface" : "class";
+    if (other && module && module->name && module != other && !module_shares(module, package_of(declaring), other, 0)) {
+        void *texts[] = {
+            spacebound_module_to_string(module), package_of(declaring), spacebound_module_to_string(other)};
+        int lengths[3] = {0, 0, 0};
+        const char *parts[3];
+        for (int i = 0; i < 3; i++) {
+            parts[i] = texts[i] ? string_bytes(texts[i], &lengths[i]) : "";
+        }
+        snprintf(message, sizeof(message), "class %s%s cannot access %s %s%s because %.*s does not export %.*s to %.*s",
+            caller, from, kind, owner, in, lengths[0], parts[0], lengths[1], parts[1], lengths[2], parts[2]);
+    } else {
+        snprintf(message, sizeof(message), "class %s%s cannot access a member of %s %s%s with %s%s%s", caller, from, kind,
+            owner, in, words[0] ? "modifiers \"" : "package access", words, words[0] ? "\"" : "");
+    }
     spacebound_throw_builtin("java/lang/IllegalAccessException", message);
 }
 

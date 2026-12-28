@@ -79,6 +79,8 @@ public class MethodHandles {
 
     public static native VarHandle byteArrayViewVarHandle(Class<?> viewArrayClass, ByteOrder byteOrder);
 
+    public static native VarHandle byteBufferViewVarHandle(Class<?> viewArrayClass, ByteOrder byteOrder);
+
     /** The rules for the access that one class has to members of others. */
     public static final class Lookup {
         public enum ClassOption {
@@ -568,11 +570,6 @@ public class MethodHandles {
             field.set(object, args[isStatic ? 0 : 1]);
             return null;
         }
-    }
-
-    public static VarHandle byteBufferViewVarHandle(Class<?> viewArrayClass, ByteOrder byteOrder) {
-        throw new UnsupportedOperationException(
-                "MethodHandles.byteBufferViewVarHandle is not supported; use byteArrayViewVarHandle");
     }
 
     public static VarHandle memorySegmentViewVarHandle(Object layout) {

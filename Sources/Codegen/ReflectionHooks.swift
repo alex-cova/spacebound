@@ -144,3 +144,13 @@ func isDeclaredInEveryModule(_ function: String) -> Bool {
         || declaredAtomicFunctions.contains(function)
         || reflectionSupertypeDeclarations.contains { $0.contains("@\(function)(") }
 }
+
+extension MethodEmitter {
+    /// The name of this class for a call that asks who makes it, or null for a
+    /// class of the JDK.
+    mutating func programCaller() -> String {
+        guard !isPlatformClassName(classFile.thisClass) else { return "null" }
+        let (label, length) = stringConstant(classFile.thisClass, prefix: ".caller")
+        return constPtr(label, length)
+    }
+}

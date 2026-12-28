@@ -195,7 +195,7 @@ void *spacebound_reflect_args_elem(void *argsArray, int32_t index);
 void *spacebound_class_get_declared_field(void *classToken, void *name);
 void *spacebound_class_get_field(void *classToken, void *name);
 void *spacebound_class_get_fields(void *classToken);
-void spacebound_accessible_set_accessible(void *obj, int flag);
+int spacebound_accessible_set_accessible(void *obj, int flag, const char *caller, int tries);
 int spacebound_accessible_can_access(void *obj, void *recv);
 int spacebound_accessible_is_accessible(void *obj);
 int spacebound_method_equals(void *method, void *other);
@@ -400,6 +400,8 @@ typedef struct {
 #define SPACEBOUND_ANNOTATED 0x10000
 void spacebound_register_nesting(
     spacebound_class_t *cls, const char *enclosing, int kind, const char *method, const char *descriptor);
+// A package of the JDK that its module exports, or opens, to the program too.
+void spacebound_share_package(const char *module, const char *package, int opens);
 void spacebound_register_outlines(const spacebound_outline_t *outlines, int count);
 void spacebound_register_resources(const spacebound_resource_t *resources, int count, const unsigned char *data);
 void spacebound_report_thread(const char *name);

@@ -527,7 +527,7 @@ func runtimeDeclarationLines() -> [String] {
     emit("declare ptr @spacebound_class_get_declared_field(ptr, ptr)")
     emit("declare ptr @spacebound_class_get_field(ptr, ptr)")
     emit("declare ptr @spacebound_class_get_fields(ptr)")
-    emit("declare void @spacebound_accessible_set_accessible(ptr, i32)")
+    emit("declare i32 @spacebound_accessible_set_accessible(ptr, i32, ptr, i32)")
     emit("declare i32 @spacebound_accessible_can_access(ptr, ptr)")
     emit("declare i32 @spacebound_accessible_is_accessible(ptr)")
     emit("declare ptr @spacebound_reflect_field_get(ptr, ptr)")

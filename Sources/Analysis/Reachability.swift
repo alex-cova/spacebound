@@ -3247,6 +3247,17 @@ private func runtimeHookEdges(caller: String?, owner: String, name: String, desc
         // For a system call that fails.
         edges.calls.append(MethodRef(
             className: "sun/nio/fs/UnixException", name: "<init>", descriptor: "(I)V"))
+    case ("java/lang/reflect/AccessibleObject", "setAccessible"), ("java/lang/reflect/Field", "setAccessible"),
+        ("java/lang/reflect/Method", "setAccessible"), ("java/lang/reflect/Constructor", "setAccessible"):
+        // For a member of a package that its module does not open.
+        if caller.map(isPlatformClassName) != true {
+            edges.calls.append(MethodRef(
+                className: "java/lang/reflect/InaccessibleObjectException", name: "<init>",
+                descriptor: "(Ljava/lang/String;)V"))
+        }
+    case ("java/lang/invoke/MethodHandles", "byteBufferViewVarHandle"):
+        edges.calls.append(MethodRef(
+            className: "java/nio/ReadOnlyBufferException", name: "<init>", descriptor: "()V"))
     case ("java/net/InetAddress", "isIPv6Supported"): edges.calls += addressMethods
     case ("sun/nio/ch/Net", "accept"): edges.calls.append(socketAddressConstructor)
     case ("sun/nio/ch/DatagramChannelImpl", "receive0"), ("sun/nio/ch/DatagramChannelImpl", "send0"),

@@ -142,7 +142,7 @@ func fingerprint(
         "\(request.missingClasses)", String(request.springClasses), String(request.recordsCoverage), String(request.javaIR), request.jdkHome ?? "",
     ]
     for list in [
-        clangEnvironment, request.admits, request.libs, request.shadowLibs, request.inputs,
+        clangEnvironment, request.sharedPackages.map { "\($0)" }, request.admits, request.libs, request.shadowLibs, request.inputs,
         request.swiftLibrary.map { [$0.name] + $0.exports + $0.targets } ?? [],
     ] {
         parts.append(String(list.count))

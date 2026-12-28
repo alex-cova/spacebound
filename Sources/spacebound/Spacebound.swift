@@ -142,6 +142,14 @@ struct BuildOptions: ParsableArguments {
         help: "Run Spring on the JVM during the build, to make its subclasses of configuration classes and beans."
     )
     var springClasses: Bool = false
+    @Option(
+        name: .customLong("add-opens"),
+        help: "Let the program open members of this package of the JDK by reflection: MODULE/PACKAGE=ALL-UNNAMED (repeatable).")
+    var addOpens: [String] = []
+    @Option(
+        name: .customLong("add-exports"),
+        help: "Let the program call public members of this package of the JDK by reflection: MODULE/PACKAGE=ALL-UNNAMED (repeatable).")
+    var addExports: [String] = []
     @Flag(help: "Make a program that appends each method it runs to the file SPACEBOUND_COVERAGE names. For tests: it is slow.")
     var coverage: Bool = false
 
@@ -174,6 +182,18 @@ struct BuildOptions: ParsableArguments {
         if dev && release {
             throw ValidationError("--dev and --release cannot be combined")
         }
+        _ = try sharedPackages()
+    }
+
+    private func sharedPackages() throws -> [SharedPackage] {
+        try [(addExports, false), (addOpens, true)].flatMap { texts, isOpen in
+            try texts.map { text in
+                guard let package = SharedPackage(text, isOpen: isOpen) else {
+                    throw ValidationError("'\(text)' is not MODULE/PACKAGE=ALL-UNNAMED")
+                }
+                return package
+            }
+        }
     }
 
     private var profile: CompilationProfile {
@@ -203,7 +223,9 @@ struct BuildOptions: ParsableArguments {
             optimization: optimizationOption.explicitLevel ?? selectedProfile.defaultOptimization,
             missingClasses: missingClasses.mode,
             springClasses: springClasses,
-            recordsCoverage: coverage, why: why,
+            recordsCoverage: coverage,
+            // `validate` has refused the others.
+            sharedPackages: (try? sharedPackages()) ?? [], why: why,
             verifyModuleIndex: verifyModuleIndex,
             verifyReachability: verifyReachability,
             javaIR: javaIR,

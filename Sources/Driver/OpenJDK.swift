@@ -321,6 +321,9 @@ let optionalPlatformPrefixes = [
     "java/awt/", "sun/awt/", "javax/imageio/", "javax/swing/", "sun/swing/", "javax/tools/",
     "javax/lang/model/", "javax/script/", "javax/security/sasl/",
     "jdk/internal/module/",
+    // A preview feature in Java 21. Libraries for later versions, such as
+    // Netty, ask for the version before they use it.
+    "java/lang/foreign/", "jdk/internal/foreign/",
 ]
 
 func isOptionalPlatformClass(_ name: String) -> Bool {

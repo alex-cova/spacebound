@@ -53,6 +53,8 @@ public struct BuildRequest: Sendable {
     /// Compile what the optimizer's IR covers through it. Without a choice
     /// (`--java-ir`, `--no-java-ir`), with `-O2` and not with `-O0`.
     public var javaIR: Bool
+    /// Packages of the JDK that `--add-exports` and `--add-opens` name.
+    public var sharedPackages: [SharedPackage]
     /// Methods to explain, as `java.util.HashMap.put`: which calls lead there.
     public var why: [String]
     /// Regenerate every module and fail if a reused object would differ.
@@ -77,13 +79,14 @@ public struct BuildRequest: Sendable {
         reflection: ReflectionMode = .minimal, reflectionStrict: Bool = false,
         optimization: OptimizationLevel = .none,
         missingClasses: MissingClassesMode = .error, springClasses: Bool = false,
-        recordsCoverage: Bool = false, why: [String] = [], verifyModuleIndex: Bool = false,
+        recordsCoverage: Bool = false, sharedPackages: [SharedPackage] = [], why: [String] = [], verifyModuleIndex: Bool = false,
         verifyReachability: Bool = false,
         swiftLibrary: SwiftLibrary? = nil, javaIR: Bool? = nil,
         profile: CompilationProfile = .standard,
         packs: [String] = [], shadowLibs: [String] = [], targetTriple: String? = nil
     ) {
         self.profile = profile
+        self.sharedPackages = sharedPackages
         self.javaIR = javaIR ?? (optimization != .none)
         self.swiftLibrary = swiftLibrary
         self.targetTriple = targetTriple
@@ -2036,6 +2039,7 @@ private func buildExecutable(
         outlines: try codegenContext.hasMemberClasses
             ? jdkCatalog.map { try outlines(of: reachability.classes, classes: reachability.classes.compactMap { workingClasses[$0] }, catalog: $0) } ?? []
             : [],
+        sharedPackages: SharedPackage.all(of: request),
         registrationSymbols: Array(Set(
             moduleNames.map { "sb_registration_\(mangleComponent($0))" }
             + universe.libNames.map { "sb_registration_\(mangleComponent($0))" }
@@ -2551,7 +2555,7 @@ struct ResourceImage {
 private func launcherSource(
     library: SwiftLibrary?, exports: ExportedAPI,
     mainMangled: String, mainGuard: String?, context: CodegenContext, generics: Bool, charsets: Bool, otherCharsets: Bool,
-    resources: ResourceImage, release: JDKRelease?, outlines: [ClassOutline],
+    resources: ResourceImage, release: JDKRelease?, outlines: [ClassOutline], sharedPackages: [SharedPackage],
     registrationSymbols: [String] = []
 ) -> String {
     func slot(_ name: String, _ descriptor: String) -> Int {
@@ -2640,6 +2644,9 @@ private func launcherSource(
     }
     if context.hasMemberClasses { lines.append("    spacebound_register_members();") }
     if context.hasCallClasses { lines.append("    spacebound_register_calls();") }
+    lines += sharedPackages.map {
+        "    spacebound_share_package(\"\(cEscape($0.module))\", \"\(cEscape($0.package))\", \($0.isOpen ? 1 : 0));"
+    }
     if !outlines.isEmpty {
         lines.append("    spacebound_register_outlines(outlines, sizeof(outlines) / sizeof(outlines[0]));")
     }
@@ -2756,12 +2763,13 @@ private func hasMain(_ classFile: ClassFile) -> Bool {
 }
 
 private func readManifestEntry(jar: String, key: String) -> String? {
-    do {
-        let archive = try Archive(url: URL(fileURLWithPath: jar), accessMode: .read)
-        return (try? ClassSource.manifest(of: archive))?[key]?.replacingOccurrences(of: ".", with: "/")
-    } catch {
-        return nil
-    }
+    mainAttributes(jar)[key]?.replacingOccurrences(of: ".", with: "/")
+}
+
+/// The main section of the manifest of a jar.
+func mainAttributes(_ jar: String) -> [String: String] {
+    guard let archive = try? Archive(url: URL(fileURLWithPath: jar), accessMode: .read) else { return [:] }
+    return (try? ClassSource.manifest(of: archive)) ?? [:]
 }
 
 
