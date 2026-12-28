@@ -27,8 +27,12 @@ public class GenerateCalls {
     private static final int CALLS = 6;
 
     private final Map<Class<?>, List<String>> samples = new LinkedHashMap<>();
+    /** Those of the group alone. */
+    private final Map<Class<?>, List<String>> own = new LinkedHashMap<>();
     private final List<Class<?>> classes = new ArrayList<>();
     private final Set<String> avoided = new HashSet<>();
+    /** Values for all parameters of the members with a name, where those for their types would say little. */
+    private final Map<String, List<String>> arguments = new LinkedHashMap<>();
     private final Set<Integer> skipped = new HashSet<>();
     private int number;
 
@@ -77,7 +81,13 @@ public class GenerateCalls {
                 int equals = line.indexOf(" = ");
                 samples.computeIfAbsent(type(line.substring(0, equals)), key -> new ArrayList<>())
                         .addAll(Arrays.asList(line.substring(equals + 3).split(" \\| ")));
-            } else if (section.equals("avoid")) {
+            } else if (section.equals(group + " samples")) {
+                int equals = line.indexOf(" = ");
+                own.put(type(line.substring(0, equals)), Arrays.asList(line.substring(equals + 3).split(" \\| ")));
+            } else if (section.equals(group + " arguments")) {
+                int equals = line.indexOf(" = ");
+                arguments.put(line.substring(0, equals), Arrays.asList(line.substring(equals + 3).split(" \\| ")));
+            } else if (section.equals("avoid") || section.equals(group + " avoid")) {
                 avoided.add(line.strip());
             } else if (section.equals(group)) {
                 for (String name : line.strip().split("\\s+")) {
@@ -85,6 +95,7 @@ public class GenerateCalls {
                 }
             }
         }
+        samples.putAll(own);
         if (classes.isEmpty()) {
             throw new IllegalArgumentException("no classes in the group " + group);
         }
@@ -182,7 +193,7 @@ public class GenerateCalls {
         List<String> receivers = isStatic ? List.of("") : samplesOf(type);
         List<List<String>> values = new ArrayList<>();
         for (Class<?> parameter : parameters) {
-            values.add(samplesOf(parameter));
+            values.add(arguments.getOrDefault(member.getName(), samplesOf(parameter)));
         }
         if (receivers.isEmpty() || values.stream().anyMatch(List::isEmpty)) {
             return List.of();
@@ -193,7 +204,9 @@ public class GenerateCalls {
         }
         Set<String> made = new HashSet<>();
         List<String> calls = new ArrayList<>();
-        for (int attempt = 0; made.size() < Math.min(CALLS, combinations) && attempt < 50; attempt++) {
+        // A group with samples of its own has few classes, so each object has its turn.
+        long wanted = Math.min(own.isEmpty() ? CALLS : Math.max(CALLS, receivers.size()), combinations);
+        for (int attempt = 0; made.size() < wanted && attempt < 50; attempt++) {
             StringBuilder arguments = new StringBuilder();
             for (int i = 0; i < parameters.length; i++) {
                 List<String> choices = values.get(i);

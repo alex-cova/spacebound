@@ -172,8 +172,12 @@ spacebound_class_t spacebound_Object_class = {CLASS_HEADER, "java/lang/Object", 
 spacebound_class_t spacebound_Cloneable_class = {CLASS_HEADER, "java/lang/Cloneable", &spacebound_Object_class, NULL, 0};
 spacebound_class_t spacebound_Serializable_class = {CLASS_HEADER, "java/io/Serializable", &spacebound_Object_class, NULL, 0};
 spacebound_class_t spacebound_String_class = {CLASS_HEADER, "java/lang/String", &spacebound_Object_class, NULL, 0};
-spacebound_class_t spacebound_StringBuilder_class = {CLASS_HEADER, "java/lang/StringBuilder", &spacebound_Object_class, NULL, 0};
-spacebound_class_t spacebound_StringBuffer_class = {CLASS_HEADER, "java/lang/StringBuffer", &spacebound_Object_class, NULL, 0};
+static spacebound_class_t AbstractStringBuilder_class = {
+    CLASS_HEADER, "java/lang/AbstractStringBuilder", &spacebound_Object_class, NULL, 0};
+spacebound_class_t spacebound_StringBuilder_class = {
+    CLASS_HEADER, "java/lang/StringBuilder", &AbstractStringBuilder_class, NULL, 0};
+spacebound_class_t spacebound_StringBuffer_class = {
+    CLASS_HEADER, "java/lang/StringBuffer", &AbstractStringBuilder_class, NULL, 0};
 
 int spacebound_is_builder_class(void *cls) {
     return cls == &spacebound_StringBuilder_class || cls == &spacebound_StringBuffer_class;
@@ -219,8 +223,6 @@ spacebound_class_t spacebound_Constructor_class = {
     CLASS_HEADER, "java/lang/reflect/Constructor", &spacebound_Executable_class, NULL, 0};
 spacebound_class_t spacebound_Parameter_class = {
     CLASS_HEADER, "java/lang/reflect/Parameter", &spacebound_Object_class, NULL, 0};
-spacebound_class_t spacebound_AnnotatedType_class = {
-    CLASS_HEADER, "java/lang/reflect/AnnotatedType", &spacebound_Object_class, NULL, 0};
 spacebound_class_t spacebound_RecordComponent_class = {
     CLASS_HEADER, "java/lang/reflect/RecordComponent", &spacebound_Object_class, NULL, 0};
 spacebound_class_t spacebound_Annotation_class = {
@@ -476,6 +478,9 @@ static void register_builtin(spacebound_class_t *cls) {
 
 extern spacebound_class_t spacebound_AtomicBoolean_class;
 static spacebound_class_t spacebound_AtomicReference_class;
+extern spacebound_class_t spacebound_Module_class;
+static spacebound_class_t var_handle_class;
+static spacebound_class_t method_lookup_class;
 
 static void describe_builtin_metadata(void);
 static void register_primitive_arrays(void);
@@ -489,7 +494,10 @@ __attribute__((constructor)) static void register_builtins(void) {
     register_builtin(&spacebound_Cloneable_class);
     register_builtin(&spacebound_Serializable_class);
     register_builtin(&spacebound_String_class);
+    register_builtin(&AbstractStringBuilder_class);
     register_builtin(&spacebound_StringBuilder_class);
+    register_builtin(&spacebound_Module_class);
+    register_builtin(&var_handle_class);
     register_builtin(&spacebound_StringBuffer_class);
     register_builtin(&spacebound_Thread_class);
     register_builtin(&thread_group_class);
@@ -519,7 +527,6 @@ __attribute__((constructor)) static void register_builtins(void) {
     register_builtin(&spacebound_Executable_class);
     register_builtin(&spacebound_Method_class);
     register_builtin(&spacebound_Parameter_class);
-    register_builtin(&spacebound_AnnotatedType_class);
     register_builtin(&spacebound_RecordComponent_class);
     register_builtin(&spacebound_Field_class);
     register_builtin(&spacebound_Constructor_class);
@@ -631,7 +638,6 @@ __attribute__((constructor)) static void register_builtins(void) {
     spacebound_register_interfaces(&spacebound_Executable_class, executable_ifaces, 3);
     spacebound_register_interfaces(&spacebound_Field_class, field_ifaces, 2);
     spacebound_register_interfaces(&spacebound_Parameter_class, annotated_ifaces, 1);
-    spacebound_register_interfaces(&spacebound_AnnotatedType_class, annotated_ifaces, 1);
     spacebound_register_interfaces(&spacebound_RecordComponent_class, annotated_ifaces, 1);
     spacebound_register_interfaces(&spacebound_StringBuilder_class, builder_ifaces, 4);
     spacebound_register_interfaces(&spacebound_StringBuffer_class, builder_ifaces, 4);
@@ -671,9 +677,11 @@ static char name_char(const char *p) {
     return *p == '/' ? '.' : *p == '+' && p[1] == '0' && p[2] == 'x' ? '/' : *p;
 }
 
+static spacebound_class_t *outlined_class(const char *name);
+
 static spacebound_class_t *lookup(const char *name) {
     reg_t *r = find_registered(name);
-    return r ? r->cls : NULL;
+    return r ? r->cls : outlined_class(name);
 }
 
 // Interface names registered with the class metadata. The class struct
@@ -2102,6 +2110,9 @@ void *spacebound_object_tostring(void *obj) {
     }
     if (is_reflect_member(meta)) {
         return spacebound_member_to_string(obj);
+    }
+    if (meta == &spacebound_RecordComponent_class) {
+        return spacebound_component_to_string(obj);
     }
     if (meta == &spacebound_Module_class) {
         return spacebound_module_to_string(obj);
@@ -9765,6 +9776,10 @@ void *spacebound_instance_without_constructor(void *objenesis, void *cls, int us
     return NULL;
 }
 
+int spacebound_class_is_enum(void *cls) {
+    return (spacebound_class_get_modifiers(cls) & 0x4000) != 0 && meta_is_enum_root(((spacebound_class_t *)cls)->super);
+}
+
 // Defined with the reflection tables, where constructor entries live.
 
 // Class.getEnumConstants: a new array in the order of declaration, or NULL
@@ -9775,7 +9790,8 @@ void *spacebound_enum_constants(void *class_token) {
         spacebound_throw_builtin("java/lang/NullPointerException", NULL);
         return NULL;
     }
-    if (!meta_is_enum(cls)) {
+    // The class of a constant with a body is not an enum.
+    if (!meta_is_enum(cls) || !meta_is_enum_root(cls->super)) {
         return NULL;
     }
     initialize_class(cls);
@@ -13592,7 +13608,7 @@ long long spacebound_time_since(long long second) {
 // Names of dates and time zones are in runtime/java/sun/util/resources.
 void spacebound_no_locale_texts(void *locale) {
     string_t *name = spacebound_locale_to_string(locale);
-    fprintf(stderr, "spacebound: dates of locale %.*s are not supported\n", (int)name->len, (const char *)name->data);
+    fprintf(stderr, "spacebound: texts of locale %.*s are not supported\n", (int)name->len, (const char *)name->data);
     abort();
 }
 
@@ -14732,6 +14748,11 @@ typedef struct reflect_reg {
     struct reflect_reg *calls;
     int *call_methods;
     int *call_ctors;
+    // Whether these are only the names of members. The numbers above are
+    // those of `calls`, or -1.
+    int is_list;
+    // Whether the program knows nothing of the members.
+    int is_outline;
     struct reflect_reg *next;
     // The next ones in the bucket of the class, and in that of its name.
     struct reflect_reg *by_class;
@@ -14858,6 +14879,84 @@ static char *reflect_text(const char *text, size_t length, const char *rest) {
     return copy;
 }
 
+static int *no_calls(int count) {
+    int *numbers = reflect_table(count, sizeof(int));
+    for (int i = 0; i < count; i++) {
+        numbers[i] = -1;
+    }
+    return numbers;
+}
+
+// The object for a class that the runtime has the methods of, or makes now.
+static spacebound_class_t *described_class(const char *name) {
+    spacebound_class_t *target = lookup(name);
+    if (!target) {
+        target = reflect_table(0, sizeof(spacebound_class_t));
+        target->cls = &spacebound_Class_class;
+        target->name = name;
+        target->super = &spacebound_Object_class;
+        spacebound_register_class(target);
+    }
+    return target;
+}
+
+// The compiler adds a class for the members of a JDK class that the runtime
+// has. See `MemberClass` in the compiler, which makes the names.
+static void describe_members(const reflect_reg_t *list) {
+    static const char prefix[] = "spacebound/members/";
+    const char *name = list->bundle.declaring->name;
+    if (strncmp(name, prefix, sizeof(prefix) - 1) != 0 || bundle_for_name(name + sizeof(prefix) - 1)) {
+        return;
+    }
+    reflect_reg_t *reg = reflect_table(0, sizeof(reflect_reg_t));
+    reg->bundle = list->bundle;
+    reg->bundle.declaring = described_class(name + sizeof(prefix) - 1);
+    int modifiers = builtin_class_modifiers(reg->bundle.declaring->name);
+    if (modifiers >= 0) {
+        reg->bundle.class_modifiers = modifiers;
+    }
+    reg->is_list = 1;
+    reg->call_methods = no_calls(reg->bundle.nmethods);
+    reg->call_ctors = no_calls(reg->bundle.nctors);
+    // The fields can get other numbers.
+    reg->bundle.fields = reflect_table(reg->bundle.nfields, sizeof(*reg->bundle.fields));
+    if (reg->bundle.nfields) {
+        memcpy(reg->bundle.fields, list->bundle.fields, (size_t)reg->bundle.nfields * sizeof(*reg->bundle.fields));
+    }
+    for (int i = 0; i < reg->bundle.nfields; i++) {
+        reg->bundle.fields[i].index = -1;
+    }
+    add_reflection(reg);
+}
+
+static void link_call(reflect_reg_t *list, reflect_reg_t *calls, const reflect_reg_t *described) {
+    list->calls = calls;
+    const spacebound_reflect_bundle_t *from = &described->bundle;
+    spacebound_reflect_bundle_t *to = &list->bundle;
+    for (int i = 0; i < from->nmethods; i++) {
+        for (int j = 0; j < to->nmethods; j++) {
+            if (strcmp(from->methods[i].name, to->methods[j].name) == 0
+                && strcmp(from->methods[i].descriptor, to->methods[j].descriptor) == 0) {
+                list->call_methods[j] = described->call_methods[i];
+            }
+        }
+    }
+    for (int i = 0; i < from->nctors; i++) {
+        for (int j = 0; j < to->nctors; j++) {
+            if (strcmp(from->ctors[i].descriptor, to->ctors[j].descriptor) == 0) {
+                list->call_ctors[j] = described->call_ctors[i];
+            }
+        }
+    }
+    for (int i = 0; i < from->nfields; i++) {
+        for (int j = 0; j < to->nfields; j++) {
+            if (strcmp(from->fields[i].name, to->fields[j].name) == 0) {
+                to->fields[j].index = from->fields[i].index;
+            }
+        }
+    }
+}
+
 // The compiler adds a class for the methods of a JDK class that the runtime
 // implements and expressions may call. See `CallClass` in the compiler, which
 // makes the names. Reflection describes them as methods of the JDK class.
@@ -14868,16 +14967,9 @@ static void describe_calls(reflect_reg_t *calls) {
         return;
     }
     name += sizeof(prefix) - 1;
-    spacebound_class_t *target = lookup(name);
-    if (!target) {
-        // The runtime has the methods of the class, but no object for it.
-        target = reflect_table(0, sizeof(spacebound_class_t));
-        target->cls = &spacebound_Class_class;
-        target->name = name;
-        target->super = &spacebound_Object_class;
-        spacebound_register_class(target);
-    }
-    if (bundle_for_name(name)) {
+    spacebound_class_t *target = described_class(name);
+    reflect_reg_t *known = bundle_for_name(name);
+    if (known && !known->is_list) {
         return;
     }
     int count = calls->bundle.nmethods;
@@ -14924,6 +15016,10 @@ static void describe_calls(reflect_reg_t *calls) {
             reg->call_methods[reg->bundle.nmethods] = i;
             reg->bundle.methods[reg->bundle.nmethods++] = entry;
         }
+    }
+    if (known) {
+        link_call(known, calls, reg);
+        return;
     }
     add_reflection(reg);
 }
@@ -14981,7 +15077,13 @@ void spacebound_reflect_register(spacebound_class_t *declaring, void *methods, i
     describe_builtin_twin(reg);
 }
 
-// The program calls this if it has such classes, once all others registered.
+// The program calls these if it has such classes, once all others registered.
+void spacebound_register_members(void) {
+    for (reflect_reg_t *r = reflect_registry; r; r = r->next) {
+        describe_members(r);
+    }
+}
+
 void spacebound_register_calls(void) {
     for (reflect_reg_t *r = reflect_registry; r; r = r->next) {
         describe_calls(r);
@@ -15019,6 +15121,7 @@ static int builtin_class_modifiers(const char *name) {
         {"java/io/OutputStream", 0x401},
         {"java/io/Serializable", 0x601},
         {"java/io/UnsupportedEncodingException", 0x1},
+        {"java/lang/AbstractStringBuilder", 0x400},
         {"java/lang/ArithmeticException", 0x1},
         {"java/lang/ArrayIndexOutOfBoundsException", 0x1},
         {"java/lang/ArrayStoreException", 0x1},
@@ -15055,6 +15158,15 @@ static int builtin_class_modifiers(const char *name) {
         {"java/lang/NoClassDefFoundError", 0x1},
         {"java/lang/NoSuchFieldException", 0x1},
         {"java/lang/NoSuchMethodException", 0x1},
+        {"java/lang/Module", 0x11},
+        {"java/lang/invoke/VarHandle", 0x401},
+        {"java/lang/invoke/MethodHandles$Lookup", 0x19},
+        {"java/lang/module/ModuleDescriptor", 0x1},
+        {"java/lang/module/ResolvedModule", 0x11},
+        {"java/lang/module/ModuleReference", 0x401},
+        {"java/lang/module/Configuration", 0x11},
+        {"java/lang/ModuleLayer", 0x11},
+        {"java/lang/ThreadGroup", 0x1},
         {"java/lang/NullPointerException", 0x1},
         {"java/lang/Number", 0x401},
         {"java/lang/NumberFormatException", 0x1},
@@ -15080,7 +15192,6 @@ static int builtin_class_modifiers(const char *name) {
         {"java/lang/annotation/Annotation", 0x601},
         {"java/lang/reflect/AccessFlag", 0x4011},
         {"java/lang/reflect/AccessibleObject", 0x1},
-        {"java/lang/reflect/AnnotatedType", 0x601},
         {"java/lang/reflect/Constructor", 0x11},
         {"java/lang/reflect/Executable", 0x401},
         {"java/lang/reflect/Field", 0x11},
@@ -15514,11 +15625,16 @@ void *spacebound_class_cast(void *token, void *obj) {
     if (!obj) {
         return NULL;
     }
-    spacebound_check_cast(obj, meta->name);
-    if (spacebound_pending) {
-        return NULL;
+    if (spacebound_class_is_instance(token, obj)) {
+        return obj;
     }
-    return obj;
+    char message[1100];
+    int at = snprintf(message, sizeof(message), "Cannot cast %s to %s", (*(spacebound_class_t **)obj)->name, meta->name);
+    for (int i = 0; i < at && message[i]; i++) {
+        message[i] = message[i] == '/' ? '.' : message[i];
+    }
+    spacebound_throw_builtin("java/lang/ClassCastException", message);
+    return NULL;
 }
 
 // `Class.toString`: "interface " or "class " plus the name; primitives
@@ -15809,10 +15925,14 @@ static const char *builtin_supertypes(spacebound_class_t *cls) {
         {&spacebound_Thread_class, "Ljava/lang/Object;Ljava/lang/Runnable;"},
         {&spacebound_Module_class, "Ljava/lang/Object;Ljava/lang/reflect/AnnotatedElement;"},
         {&spacebound_AccessibleObject_class, "Ljava/lang/Object;Ljava/lang/reflect/AnnotatedElement;"},
-        {&spacebound_AnnotatedType_class, "Ljava/lang/Object;Ljava/lang/reflect/AnnotatedElement;"},
         {&spacebound_GenericDeclaration_class, "Ljava/lang/Object;Ljava/lang/reflect/AnnotatedElement;"},
         {&spacebound_Parameter_class, "Ljava/lang/Object;Ljava/lang/reflect/AnnotatedElement;"},
         {&spacebound_RecordComponent_class, "Ljava/lang/Object;Ljava/lang/reflect/AnnotatedElement;"},
+        {&spacebound_Module_class, "Ljava/lang/Object;Ljava/lang/reflect/AnnotatedElement;"},
+        {&module_descriptor_class, "Ljava/lang/Object;Ljava/lang/Comparable<Ljava/lang/module/ModuleDescriptor;>;"},
+        {&var_handle_class, "Ljava/lang/Object;Ljava/lang/constant/Constable;"},
+        {&thread_group_class, "Ljava/lang/Object;Ljava/lang/Thread$UncaughtExceptionHandler;"},
+        {&AbstractStringBuilder_class, "Ljava/lang/Object;Ljava/lang/Appendable;Ljava/lang/CharSequence;"},
         {&spacebound_Executable_class,
             "Ljava/lang/reflect/AccessibleObject;Ljava/lang/reflect/Member;Ljava/lang/reflect/GenericDeclaration;"},
         {&spacebound_Field_class, "Ljava/lang/reflect/AccessibleObject;Ljava/lang/reflect/Member;"},
@@ -15823,6 +15943,9 @@ static const char *builtin_supertypes(spacebound_class_t *cls) {
         &spacebound_Object_class, &spacebound_Annotation_class, &spacebound_Serializable_class,
         &spacebound_Cloneable_class, &spacebound_CharSequence_class, &spacebound_Type_class,
         &spacebound_Method_class, &spacebound_Runtime_class, &spacebound_StackWalker_class, &spacebound_Void_class,
+        &spacebound_Optional_class, &spacebound_Constructor_class, &spacebound_Comparable_class, &spacebound_Map_class,
+        &module_layer_class, &module_configuration_class, &module_reference_class, &resolved_module_class,
+        &method_lookup_class,
     };
     for (size_t i = 0; i < sizeof(table) / sizeof(table[0]); i++) {
         if (table[i].cls == cls) {
@@ -15838,6 +15961,148 @@ static const char *builtin_supertypes(spacebound_class_t *cls) {
     return spacebound_is_subclass(cls->name, "java/lang/Throwable") ? "Ljava/lang/Object;" : NULL;
 }
 
+static const char *signature_after_parameters(const char *text) {
+    int depth = 0;
+    if (*text == '<') {
+        do {
+            depth += *text == '<' ? 1 : *text == '>' ? -1 : 0;
+            text++;
+        } while (depth > 0);
+    }
+    return text;
+}
+
+// The interface at a place in the declaration of a class.
+static int direct_interface_name(spacebound_class_t *cls, int index, char *name, size_t size) {
+    const direct_iface_reg_t *direct = direct_interfaces_of(cls);
+    if (direct) {
+        if (index < direct->count) {
+            snprintf(name, size, "%s", direct->names[index]);
+        }
+        return index < direct->count;
+    }
+    const char *text = class_signature(cls);
+    if (!text) {
+        text = builtin_supertypes(cls);
+    }
+    if (!text) {
+        return 0;
+    }
+    text = signature_type_end(signature_after_parameters(text));
+    for (; *text && index > 0; index--) {
+        text = signature_type_end(text);
+    }
+    if (*text) {
+        snprintf(name, size, "%.*s", (int)strcspn(text + 1, "<;"), text + 1);
+    }
+    return *text != 0;
+}
+
+// Classes that only the members of others name, sorted by name.
+static const spacebound_outline_t *outlines;
+static int outline_count;
+
+void spacebound_register_outlines(const spacebound_outline_t *all, int count) {
+    outlines = all;
+    outline_count = count;
+}
+
+static int compare_outline(const void *name, const void *outline) {
+    return strcmp(name, ((const spacebound_outline_t *)outline)->name);
+}
+
+static void add_all_interfaces(const char *name, const char **all, int *count) {
+    for (int i = 0; i < *count; i++) {
+        if (strcmp(all[i], name) == 0) {
+            return;
+        }
+    }
+    reg_t *known = find_registered(name);
+    if (!known || *count == 256) {
+        return;
+    }
+    all[(*count)++] = known->cls->name;
+    char next[512];
+    for (int i = 0; direct_interface_name(known->cls, i, next, sizeof(next)); i++) {
+        add_all_interfaces(next, all, count);
+    }
+}
+
+// Makes the class for an outline when something asks for it.
+static spacebound_class_t *outlined_class(const char *name) {
+    static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;
+    const spacebound_outline_t *outline = name && outline_count
+        ? bsearch(name, outlines, (size_t)outline_count, sizeof(*outlines), compare_outline) : NULL;
+    if (!outline) {
+        return NULL;
+    }
+    // Before the lock, because these can be outlines too.
+    spacebound_class_t *super = lookup(outline->superclass ? outline->superclass : "java/lang/Object");
+    int count = 0;
+    for (const char *c = outline->interfaces; *c; c++) {
+        count += *c == ';';
+    }
+    const char **direct = reflect_table(count, sizeof(char *));
+    const char *text = outline->interfaces;
+    for (int i = 0; i < count; i++) {
+        size_t length = strcspn(text, ";");
+        direct[i] = reflect_text(text, length, "");
+        lookup(direct[i]);
+        text += length + 1;
+    }
+    pthread_mutex_lock(&mu);
+    reg_t *known = find_registered(name);
+    if (known) {
+        pthread_mutex_unlock(&mu);
+        return known->cls;
+    }
+    spacebound_class_t *cls = reflect_table(0, sizeof(spacebound_class_t));
+    cls->cls = &spacebound_Class_class;
+    cls->name = outline->name;
+    cls->super = super;
+    reflect_reg_t *reg = reflect_table(0, sizeof(reflect_reg_t));
+    reg->bundle.declaring = cls;
+    reg->bundle.class_modifiers = outline->modifiers & 0xFFFF;
+    reg->is_outline = outline->modifiers & SPACEBOUND_ANNOTATED ? 2 : 1;
+    add_reflection(reg);
+    if (outline->enclosing) {
+        spacebound_register_nesting(cls, outline->enclosing, 0, NULL, NULL);
+    }
+    spacebound_register_direct_interfaces(cls, direct, count);
+    if (count) {
+        // All interfaces, for checks of types.
+        const char **all = reflect_table(256, sizeof(char *));
+        int total = 0;
+        for (int i = 0; i < count; i++) {
+            add_all_interfaces(direct[i], all, &total);
+        }
+        spacebound_register_interfaces(cls, all, total);
+    }
+    spacebound_register_class(cls);
+    pthread_mutex_unlock(&mu);
+    return cls;
+}
+
+// Reflection would answer that such a class has no members.
+static int refuses(void *token, int outline, const char *what) {
+    reflect_reg_t *reg = token ? bundle_for(token) : NULL;
+    if (!reg || reg->is_outline < outline) {
+        return 0;
+    }
+    char text[700], name[512];
+    size_t i = 0;
+    for (; reg->bundle.declaring->name[i] && i + 1 < sizeof(name); i++) {
+        name[i] = name_char(&reg->bundle.declaring->name[i]);
+    }
+    name[i] = 0;
+    snprintf(text, sizeof(text), "the %s of %s are not in the program, because nothing in it uses the class", what, name);
+    spacebound_throw_builtin("java/lang/UnsupportedOperationException", text);
+    return 1;
+}
+
+static int refuses_members(void *token) { return refuses(token, 1, "members"); }
+static int refuses_annotations(void *token) { return refuses(token, 2, "annotations"); }
+
 static void *builtin_class_interfaces(spacebound_class_t *cls) {
     char what[1200];
     const char *text = class_signature(cls);
@@ -15850,14 +16115,7 @@ static void *builtin_class_interfaces(spacebound_class_t *cls) {
         spacebound_trap_unimplemented_jdk(what);
         return NULL;
     }
-    if (*text == '<') {
-        int depth = 0;
-        do {
-            depth += *text == '<' ? 1 : *text == '>' ? -1 : 0;
-            text++;
-        } while (depth > 0);
-    }
-    text = signature_type_end(text);
+    text = signature_type_end(signature_after_parameters(text));
     int count = 0;
     for (const char *at = text; *at; at = signature_type_end(at)) {
         count++;
@@ -16128,6 +16386,9 @@ static void *make_field(spacebound_class_t *declaring, void *entry, int index) {
 }
 
 void *spacebound_class_get_declared_methods(void *classToken) {
+    if (refuses_members(classToken)) {
+        return NULL;
+    }
     spacebound_class_t *declaring = (spacebound_class_t *)classToken;
     reflect_reg_t *reg = bundle_of(declaring);
     if (!reg || reg->bundle.nmethods == 0) {
@@ -16138,6 +16399,9 @@ void *spacebound_class_get_declared_methods(void *classToken) {
 }
 
 void *spacebound_class_get_declared_constructors(void *classToken) {
+    if (refuses_members(classToken)) {
+        return NULL;
+    }
     spacebound_class_t *declaring = (spacebound_class_t *)classToken;
     reflect_reg_t *reg = bundle_of(declaring);
     if (!reg || reg->bundle.nctors == 0) {
@@ -16147,11 +16411,47 @@ void *spacebound_class_get_declared_constructors(void *classToken) {
                              reg->bundle.ctors, sizeof(spacebound_reflect_method_entry_t));
 }
 
+// The JDK does not tell of some of its fields, see `fieldFilterMap` in its
+// class Reflection.
+static int is_hidden_field(const spacebound_class_t *cls, const char *field) {
+    static const char *const all[] = {
+        "jdk/internal/reflect/Reflection", "java/lang/reflect/AccessibleObject", "java/lang/ClassLoader",
+        "java/lang/reflect/Constructor", "java/lang/reflect/Field", "java/lang/reflect/Method", "java/lang/Module"};
+    if (strncmp(cls->name, "java/lang/", 10) != 0 && strncmp(cls->name, "jdk/", 4) != 0) {
+        return 0;
+    }
+    for (size_t i = 0; i < sizeof(all) / sizeof(all[0]); i++) {
+        if (strcmp(cls->name, all[i]) == 0) {
+            return 1;
+        }
+    }
+    return strcmp(cls->name, "java/lang/Class") == 0
+        ? strcmp(field, "classLoader") == 0 || strcmp(field, "classData") == 0
+        : strcmp(cls->name, "java/lang/System") == 0 && strcmp(field, "security") == 0;
+}
+
 void *spacebound_class_get_declared_fields(void *classToken) {
+    if (refuses_members(classToken)) {
+        return NULL;
+    }
     spacebound_class_t *declaring = (spacebound_class_t *)classToken;
     reflect_reg_t *reg = bundle_of(declaring);
-    if (!reg || reg->bundle.nfields == 0) {
+    int hidden = 0;
+    for (int i = 0; reg && i < reg->bundle.nfields; i++) {
+        hidden += is_hidden_field(declaring, reg->bundle.fields[i].name);
+    }
+    if (!reg || reg->bundle.nfields == hidden) {
         return spacebound_new_objarray(&spacebound_Field_class, 0);
+    }
+    if (hidden) {
+        void *array = spacebound_new_objarray(&spacebound_Field_class, reg->bundle.nfields - hidden);
+        for (int i = 0, at = 0; i < reg->bundle.nfields && !spacebound_pending; i++) {
+            if (!is_hidden_field(declaring, reg->bundle.fields[i].name)) {
+                void *field = make_field(declaring, &reg->bundle.fields[i], i);
+                ((void **)((uint8_t *)array + sizeof(array_header_t)))[at++] = field;
+            }
+        }
+        return spacebound_pending ? NULL : array;
     }
     return new_reflect_array(&spacebound_Field_class, declaring, reg->bundle.nfields, make_field,
                              reg->bundle.fields, sizeof(spacebound_reflect_field_entry_t));
@@ -16225,14 +16525,29 @@ void spacebound_register_permitted_classes(spacebound_class_t *cls, const char *
     add_class_names(permitted_classes, cls, names);
 }
 
-// The classes that a sealed one permits, by name and with a semicolon after
-// each, or NULL.
-void *spacebound_class_permitted(void *cls) {
-    const member_classes_t *entry = permitted_classes[address_hash(cls) & 1023];
+static member_classes_t *nests[1024];
+
+void spacebound_register_nest_members(spacebound_class_t *cls, const char *names) {
+    add_class_names(nests, cls, names);
+}
+
+// Names with a semicolon after each, or NULL.
+static void *class_names(member_classes_t **table, void *cls) {
+    const member_classes_t *entry = table[address_hash(cls) & 1023];
     while (entry && entry->cls != cls) {
         entry = entry->next;
     }
     return entry ? spacebound_new_string(entry->names, (int)strlen(entry->names)) : NULL;
+}
+
+// The classes that a sealed one permits.
+void *spacebound_class_permitted(void *cls) {
+    return class_names(permitted_classes, cls);
+}
+
+// The other classes of a nest, by its host.
+void *spacebound_class_nest_members(void *cls) {
+    return class_names(nests, cls);
 }
 
 void *spacebound_class_member_classes(void *cls) {
@@ -16253,10 +16568,8 @@ void *spacebound_class_member_classes(void *cls) {
         names += length + 1;
         void *member = lookup(name);
         if (!member) {
-            char what[1100];
-            snprintf(what, sizeof(what), "java/lang/Class.getDeclaredClasses() for %s, which is not in the program",
-                name);
-            spacebound_trap_unimplemented_jdk(what);
+            spacebound_throw_builtin("java/lang/NoClassDefFoundError", name);
+            return NULL;
         }
         ((void **)ARRAY_DATA(array))[i] = member;
     }
@@ -16289,7 +16602,7 @@ static void *enclosing_executable(void *cls, int constructor) {
         return NULL;
     }
     spacebound_class_t *enclosing = spacebound_class_enclosing_class(cls);
-    reflect_reg_t *reg = bundle_for(enclosing);
+    reflect_reg_t *reg = bundle_of(enclosing);
     int count = !reg ? 0 : constructor ? reg->bundle.nctors : reg->bundle.nmethods;
     spacebound_reflect_method_entry_t *entries = !reg ? NULL : constructor ? reg->bundle.ctors : reg->bundle.methods;
     for (int i = 0; i < count; i++) {
@@ -16460,6 +16773,9 @@ int spacebound_array_length_or_zero(const void *array) {
 
 void *spacebound_class_get_declared_method(void *classToken, void *name, void *paramTypes,
                                          int paramCount) {
+    if (refuses_members(classToken)) {
+        return NULL;
+    }
     spacebound_class_t *declaring = (spacebound_class_t *)classToken;
     reflect_reg_t *reg = bundle_of(declaring);
     if (!reg) {
@@ -16481,6 +16797,9 @@ void *spacebound_class_get_declared_method(void *classToken, void *name, void *p
 }
 
 void *spacebound_class_get_declared_constructor(void *classToken, void *paramTypes, int paramCount) {
+    if (refuses_members(classToken)) {
+        return NULL;
+    }
     spacebound_class_t *declaring = (spacebound_class_t *)classToken;
     reflect_reg_t *reg = bundle_of(declaring);
     if (!reg) {
@@ -17277,7 +17596,7 @@ static void fill_annotation_slot(annotation_slot_t *slot, const spacebound_refle
 // members with a default first, in the order of a HashMap, then the others in
 // the order they are given.
 static void *new_annotation(spacebound_class_t *type, const annotation_slot_t *given, int count) {
-    reflect_reg_t *reg = bundle_for(type);
+    reflect_reg_t *reg = bundle_of(type);
     int ndefaults = 0;
     for (int i = 0; reg && i < reg->bundle.nannos; i++) {
         ndefaults += reg->bundle.annos[i].target == 'D' && reg->bundle.annos[i].nmembers > 0;
@@ -17387,7 +17706,7 @@ static spacebound_reflect_anno_entry_t *annotation_find(
     if (annotation_visibility(annoType->name) != 1) {
         return NULL;
     }
-    reflect_reg_t *r = bundle_for(owner);
+    reflect_reg_t *r = bundle_of(owner);
     if (!r) {
         return NULL;
     }
@@ -17477,7 +17796,7 @@ static spacebound_reflect_anno_entry_t **annotation_rows(int capacity) {
 
 static void *annotation_get_all(
     spacebound_class_t *owner, uint8_t target, const char *name, const char *descriptor) {
-    reflect_reg_t *r = bundle_for(owner);
+    reflect_reg_t *r = bundle_of(owner);
     int count = 0;
     spacebound_reflect_anno_entry_t **rows = annotation_rows(r ? r->bundle.nannos : 0);
     for (int i = 0; r && i < r->bundle.nannos; i++) {
@@ -17493,7 +17812,7 @@ static void *annotation_get_all(
 static int class_annotation_count(spacebound_class_t *cls) {
     int count = 0;
     for (; cls; cls = spacebound_class_superclass(cls)) {
-        reflect_reg_t *r = bundle_for(cls);
+        reflect_reg_t *r = bundle_of(cls);
         count += r ? r->bundle.nannos : 0;
     }
     return count;
@@ -17511,7 +17830,7 @@ static int class_annotation_rows(spacebound_class_t *cls, spacebound_reflect_ann
         }
     }
     count = kept;
-    reflect_reg_t *r = bundle_for(cls);
+    reflect_reg_t *r = bundle_of(cls);
     for (int i = 0; r && i < r->bundle.nannos; i++) {
         spacebound_reflect_anno_entry_t *row = &r->bundle.annos[i];
         if (!annotation_row_matches(row, 'C', NULL, NULL)) {
@@ -17536,6 +17855,9 @@ static void *class_annotations(spacebound_class_t *cls) {
 }
 
 void *spacebound_class_get_annotation(void *classToken, void *annoToken) {
+    if (refuses_annotations(classToken)) {
+        return NULL;
+    }
     if (!classToken || !annoToken) {
         spacebound_throw_builtin("java/lang/NullPointerException", NULL);
         return NULL;
@@ -17549,6 +17871,9 @@ void *spacebound_class_get_declared_annotation(void *classToken, void *annoToken
 }
 
 void *spacebound_class_get_annotations(void *classToken) {
+    if (refuses_annotations(classToken)) {
+        return NULL;
+    }
     if (!classToken) {
         spacebound_throw_builtin("java/lang/NullPointerException", NULL);
         return NULL;
@@ -17944,103 +18269,6 @@ int spacebound_class_are_nest_mates(void *a, void *b) {
     return a == b || same_nest(a, b);
 }
 
-static int nest_member_name_less(const void *a, const void *b) {
-    const spacebound_class_t *lhs = *(spacebound_class_t *const *)a;
-    const spacebound_class_t *rhs = *(spacebound_class_t *const *)b;
-    return strcmp(lhs->name, rhs->name);
-}
-
-// Class.getNestMembers: the host first, then the members in name order.
-// Every registered class metadata belongs to the image, so the scan is
-// complete; the list is deterministic for the comparison fixtures.
-void *spacebound_class_nest_members(void *cls) {
-    spacebound_class_t *meta = cls;
-    if (!meta || !meta->name) {
-        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
-        return NULL;
-    }
-    const char *host_name = nest_host_of(meta);
-    spacebound_class_t *host = lookup_class_by_name(host_name);
-    if (!host) {
-        host = meta;
-        host_name = meta->name;
-    }
-    spacebound_class_t **members = NULL;
-    int count = 0;
-    int capacity = 0;
-    pthread_mutex_lock(&class_tables_mu);
-    for (int b = 0; b < CLASS_BUCKETS; b++) {
-        for (reg_t *r = registry[b]; r; r = r->next) {
-            spacebound_class_t *c = r->cls;
-            // The class of a lambda is hidden, and no member.
-            if (!c || !c->name || hidden_part(c->name)) {
-                continue;
-            }
-            if (c != host && strcmp(nest_host_of(c), host_name) != 0) {
-                continue;
-            }
-            if (count == capacity) {
-                capacity = capacity ? capacity * 2 : 8;
-                spacebound_class_t **grown = realloc(members, sizeof(*members) * (size_t)capacity);
-                if (!grown) {
-                    pthread_mutex_unlock(&class_tables_mu);
-                    free(members);
-                    fprintf(stderr, "spacebound: out of memory\n");
-                    exit(1);
-                }
-                members = grown;
-            }
-            members[count++] = c;
-        }
-    }
-    pthread_mutex_unlock(&class_tables_mu);
-    // Host first, the rest sorted; drop any duplicate registration.
-    int n = 0;
-    int host_at = -1;
-    for (int i = 0; i < count; i++) {
-        if (members[i] == host) {
-            host_at = i;
-            break;
-        }
-    }
-    if (host_at < 0) {
-        spacebound_class_t **grown = realloc(members, sizeof(*members) * (size_t)(count + 1));
-        if (!grown) {
-            free(members);
-            fprintf(stderr, "spacebound: out of memory\n");
-            exit(1);
-        }
-        members = grown;
-        members[count++] = host;
-        host_at = count - 1;
-    }
-    spacebound_class_t *first = members[host_at];
-    members[host_at] = members[0];
-    members[0] = first;
-    n = count;
-    if (n > 2) {
-        qsort(members + 1, (size_t)(n - 1), sizeof(*members), nest_member_name_less);
-    }
-    // Duplicate names cannot happen in the registry, but keep the result
-    // stable if a replaced class registered twice.
-    for (int i = 1; i < n; i++) {
-        if (i > 1 && members[i] == members[i - 1]) {
-            continue;
-        }
-    }
-    void *array = spacebound_new_objarray(&spacebound_Class_class, n);
-    if (spacebound_pending) {
-        free(members);
-        return NULL;
-    }
-    void **slots = (void **)((uint8_t *)array + sizeof(array_header_t));
-    for (int i = 0; i < n; i++) {
-        slots[i] = members[i];
-    }
-    free(members);
-    return array;
-}
-
 // Caller one frame above generated reflection trampolines (__invoke,
 // __construct), or NULL when none is found. Never throws:
 // unknown callers simply fail nest checks.
@@ -18087,6 +18315,8 @@ static int is_subclass_of(spacebound_class_t *c, spacebound_class_t *base) {
     }
     return 0;
 }
+
+static void member_refused(spacebound_class_t *declaring, int32_t modifiers);
 
 static int reflect_member_accessible(
     spacebound_class_t *declaring, int32_t modifiers, uint8_t accessible,
@@ -18135,14 +18365,34 @@ void spacebound_throw_not_kept(spacebound_class_t *owner, const char *name, cons
     spacebound_throw_builtin("java/lang/IllegalStateException", message);
 }
 
+// Calls the method itself, also where the class of the receiver overrides it.
+// The caller has checked that it may, and that the receiver is not null.
+void *spacebound_reflect_call_exactly(void *method, void *recv, void *args) {
+    spacebound_method_obj_t *m = method;
+    reflect_reg_t *reg = bundle_of(m->declaring);
+    if (reg && reg->bundle.invoke) {
+        void *(*invoke)(int, void *, void *) = reg->bundle.invoke;
+        return invoke(m->index | 1 << 24, recv, args);
+    }
+    char text[1024];
+    snprintf(text, sizeof(text), "a call of exactly %s.%s%s through reflection", m->declaring->name, m->name, m->descriptor);
+    spacebound_throw_builtin("java/lang/UnsupportedOperationException", text);
+    return NULL;
+}
+
 void *spacebound_reflect_method_invoke(void *method, void *recv, void *args) {
     spacebound_method_obj_t *m = method;
     if (!m || m->cls != &spacebound_Method_class) {
         spacebound_throw_builtin("java/lang/IllegalArgumentException", NULL);
         return NULL;
     }
+    if (!m->is_static && !recv) {
+        spacebound_throw_builtin(
+            "java/lang/NullPointerException", "Cannot invoke \"Object.getClass()\" because \"obj\" is null");
+        return NULL;
+    }
     if (!reflect_member_accessible(m->declaring, m->modifiers, m->accessible, recv, m->is_static)) {
-        spacebound_throw_builtin("java/lang/IllegalAccessException", NULL);
+        member_refused(m->declaring, m->modifiers);
         return NULL;
     }
     reflect_reg_t *reg = bundle_of(m->declaring);
@@ -18159,7 +18409,10 @@ void *spacebound_reflect_method_invoke(void *method, void *recv, void *args) {
             spacebound_throw_builtin("java/lang/NullPointerException", NULL);
             return NULL;
         }
-        return call_described(reg->calls, reg->call_methods[m->index], m->is_static ? NULL : recv, args);
+        int number = reg->call_methods[m->index];
+        if (number >= 0) {
+            return call_described(reg->calls, number, m->is_static ? NULL : recv, args);
+        }
     }
     // The handler of a proxy, or the values of an annotation, answer without
     // code for the method.
@@ -18500,7 +18753,7 @@ void *spacebound_reflect_ctor_newInstance(void *ctor, void *args) {
         return NULL;
     }
     if (!reflect_member_accessible(c->declaring, c->modifiers, c->accessible, NULL, 1)) {
-        spacebound_throw_builtin("java/lang/IllegalAccessException", NULL);
+        member_refused(c->declaring, c->modifiers);
         return NULL;
     }
     if (c->sig_id == SPACEBOUND_SIG_THROWABLE) {
@@ -18511,7 +18764,7 @@ void *spacebound_reflect_ctor_newInstance(void *ctor, void *args) {
         void *(*construct)(int, void *) = creg->bundle.construct;
         return construct(c->index, args);
     }
-    if (creg && creg->calls) {
+    if (creg && creg->calls && creg->call_ctors[c->index] >= 0) {
         return call_described(creg->calls, creg->call_ctors[c->index], NULL, args);
     }
     if (!c->fn || c->sig_id != SPACEBOUND_SIG_INIT_V) {
@@ -18536,7 +18789,7 @@ void *spacebound_reflect_ctor_newInstance(void *ctor, void *args) {
 // ---------------------------------------------------------------------------
 
 static void reflect_iae(void) {
-    spacebound_throw_builtin("java/lang/IllegalArgumentException", NULL);
+    spacebound_throw_builtin("java/lang/IllegalArgumentException", "argument type mismatch");
 }
 
 static int reflect_is(void *v, spacebound_class_t *cls) {
@@ -18915,7 +19168,7 @@ void spacebound_reflect_array_set(void *array, int index, void *value) {
 void *spacebound_reflect_array_new(void *component, int length) {
     char code = component ? primitive_token_code(component) : 0;
     if (code == 'V') {
-        reflect_iae();
+        spacebound_throw_builtin("java/lang/IllegalArgumentException", NULL);
         return NULL;
     }
     return code ? spacebound_new_primitive_array(code, length)
@@ -18930,7 +19183,7 @@ void *spacebound_reflect_array_new_dims(void *component, void *dims) {
     int count = array_length_of(dims);
     char code = primitive_token_code(component);
     if (count == 0 || count > 255 || code == 'V') {
-        reflect_iae();
+        spacebound_throw_builtin("java/lang/IllegalArgumentException", NULL);
         return NULL;
     }
     const char *name = ((spacebound_class_t *)component)->name;
@@ -19043,27 +19296,30 @@ static const char *reflect_string_bytes(void *s, char *buf, size_t cap) {
     return buf;
 }
 
-// The runtime wrappers have `TYPE` as a field in the JDK, though no class
-// file of theirs is in the image. Field.get resolves it through
-// `runtime_constant`.
-static spacebound_reflect_field_entry_t wrapper_type_field = {
-    .name = "TYPE", .descriptor = "Ljava/lang/Class;", .is_static = 1,
-    .modifiers = 0x0019, .index = 0, .signature = NULL, .place = NULL,
-};
-
-static int wrapper_has_type_field(spacebound_class_t *cls) {
-    if (!cls || !cls->name || strncmp(cls->name, "java/lang/", 10) != 0) {
-        return 0;
-    }
-    static const char *const wrappers[] = {
-        "Boolean", "Byte", "Character", "Short", "Integer", "Long", "Float", "Double", "Void",
-    };
-    for (size_t i = 0; i < sizeof(wrappers) / sizeof(wrappers[0]); i++) {
-        if (strcmp(cls->name + 10, wrappers[i]) == 0) {
-            return 1;
+// The public field of a name in a class, its interfaces or its superclass, in
+// that order, and the class that declares it.
+static spacebound_reflect_field_entry_t *public_field_named(spacebound_class_t **cls, const char *name) {
+    reflect_reg_t *reg = bundle_of(*cls);
+    for (int i = 0; reg && i < reg->bundle.nfields; i++) {
+        if ((reg->bundle.fields[i].modifiers & 0x0001) != 0 && strcmp(reg->bundle.fields[i].name, name) == 0) {
+            return &reg->bundle.fields[i];
         }
     }
-    return 0;
+    char interface[512];
+    spacebound_class_t *of = *cls;
+    for (int i = 0; direct_interface_name(of, i, interface, sizeof(interface)); i++) {
+        spacebound_class_t *next = lookup(interface);
+        spacebound_reflect_field_entry_t *entry = next ? public_field_named(&next, name) : NULL;
+        if (entry) {
+            *cls = next;
+            return entry;
+        }
+    }
+    if (!of->super || spacebound_class_is_interface(of)) {
+        return NULL;
+    }
+    *cls = of->super;
+    return public_field_named(cls, name);
 }
 
 static spacebound_reflect_field_entry_t *field_entry_named(spacebound_class_t *declaring, const char *name) {
@@ -19072,9 +19328,6 @@ static spacebound_reflect_field_entry_t *field_entry_named(spacebound_class_t *d
         if (strcmp(reg->bundle.fields[i].name, name) == 0) {
             return &reg->bundle.fields[i];
         }
-    }
-    if (strcmp(name, "TYPE") == 0 && wrapper_has_type_field(declaring)) {
-        return &wrapper_type_field;
     }
     return NULL;
 }
@@ -19179,12 +19432,16 @@ void *spacebound_nio_getmntonname(long long path) { (void)path; nio_errno = ENOT
 
 
 void *spacebound_class_get_declared_field(void *classToken, void *name) {
+    if (refuses_members(classToken)) {
+        return NULL;
+    }
     char text[512];
     if (!reflect_string_bytes(name, text, sizeof(text))) {
         reflect_iae();
         return NULL;
     }
-    spacebound_reflect_field_entry_t *entry = field_entry_named(classToken, text);
+    spacebound_reflect_field_entry_t *entry =
+        is_hidden_field(classToken, text) ? NULL : field_entry_named(classToken, text);
     if (entry) {
         return field_from_entry(classToken, entry);
     }
@@ -19194,71 +19451,80 @@ void *spacebound_class_get_declared_field(void *classToken, void *name) {
 
 // Public field by name, walking loaded superclasses.
 void *spacebound_class_get_field(void *classToken, void *name) {
+    if (refuses_members(classToken)) {
+        return NULL;
+    }
     char nameBuf[512];
     if (!reflect_string_bytes(name, nameBuf, sizeof(nameBuf))) {
         reflect_iae();
         return NULL;
     }
-    if (strcmp(nameBuf, "TYPE") == 0 && wrapper_has_type_field(classToken)) {
-        return field_from_entry(classToken, &wrapper_type_field);
-    }
-    for (spacebound_class_t *c = classToken; c; c = c->super) {
-        reflect_reg_t *reg = bundle_of(c);
-        if (!reg) {
-            continue;
-        }
-        for (int i = 0; i < reg->bundle.nfields; i++) {
-            if ((reg->bundle.fields[i].modifiers & 0x0001) != 0
-                && strcmp(reg->bundle.fields[i].name, nameBuf) == 0)
-            {
-                return field_from_entry(c, &reg->bundle.fields[i]);
-            }
-        }
+    spacebound_class_t *declaring = classToken;
+    spacebound_reflect_field_entry_t *entry = public_field_named(&declaring, nameBuf);
+    if (entry) {
+        return field_from_entry(declaring, entry);
     }
     spacebound_throw_builtin("java/lang/NoSuchFieldException", nameBuf);
     return NULL;
 }
 
-// All public fields: declared public plus loaded-superclass public.
-// Interface members are a later step.
+typedef struct {
+    struct {
+        spacebound_class_t *declaring;
+        spacebound_reflect_field_entry_t *entry;
+    } *found;
+    int count, capacity;
+} public_fields_t;
+
+// The public fields of a class, then those of its interfaces, then those of
+// its superclass. A class can have an interface in more than one way.
+static void add_public_fields(public_fields_t *all, spacebound_class_t *cls) {
+    reflect_reg_t *reg = bundle_of(cls);
+    for (int i = 0; reg && i < reg->bundle.nfields; i++) {
+        spacebound_reflect_field_entry_t *entry = &reg->bundle.fields[i];
+        int known = (entry->modifiers & 0x0001) == 0;
+        for (int j = 0; j < all->count && !known; j++) {
+            known = all->found[j].entry == entry;
+        }
+        if (known) {
+            continue;
+        }
+        if (all->count == all->capacity) {
+            all->capacity = all->capacity ? all->capacity * 2 : 16;
+            all->found = realloc(all->found, (size_t)all->capacity * sizeof(*all->found));
+            if (!all->found) {
+                fprintf(stderr, "spacebound: out of memory\n");
+                exit(1);
+            }
+        }
+        all->found[all->count].declaring = cls;
+        all->found[all->count++].entry = entry;
+    }
+    char name[512];
+    for (int i = 0; direct_interface_name(cls, i, name, sizeof(name)); i++) {
+        spacebound_class_t *interface = lookup(name);
+        if (interface) {
+            add_public_fields(all, interface);
+        }
+    }
+    if (cls->super && !spacebound_class_is_interface(cls)) {
+        add_public_fields(all, cls->super);
+    }
+}
+
 void *spacebound_class_get_fields(void *classToken) {
-    int total = 0;
-    for (spacebound_class_t *c = classToken; c; c = c->super) {
-        reflect_reg_t *reg = bundle_of(c);
-        if (wrapper_has_type_field(c) && !(reg && reg->bundle.nfields > 0
-                && strcmp(reg->bundle.fields[0].name, "TYPE") == 0)) {
-            total++;
-        }
-        for (int i = 0; reg && i < reg->bundle.nfields; i++) {
-            if ((reg->bundle.fields[i].modifiers & 0x0001) != 0) {
-                total++;
-            }
-        }
+    if (refuses_members(classToken)) {
+        return NULL;
     }
-    void *arr = spacebound_new_objarray(&spacebound_Field_class, total);
-    if (spacebound_pending || total == 0) {
-        return arr;
+    public_fields_t all = {0};
+    add_public_fields(&all, classToken);
+    void *arr = spacebound_new_objarray(&spacebound_Field_class, all.count);
+    for (int i = 0; i < all.count && !spacebound_pending; i++) {
+        void *field = field_from_entry(all.found[i].declaring, all.found[i].entry);
+        ((void **)((uint8_t *)arr + sizeof(array_header_t)))[i] = field;
     }
-    void **slots = (void **)((uint8_t *)arr + sizeof(array_header_t));
-    int at = 0;
-    for (spacebound_class_t *c = classToken; c; c = c->super) {
-        reflect_reg_t *reg = bundle_of(c);
-        if (wrapper_has_type_field(c) && !(reg && reg->bundle.nfields > 0
-                && strcmp(reg->bundle.fields[0].name, "TYPE") == 0)) {
-            slots[at++] = field_from_entry(c, &wrapper_type_field);
-        }
-        for (int i = 0; reg && i < reg->bundle.nfields; i++) {
-            if ((reg->bundle.fields[i].modifiers & 0x0001) == 0) {
-                continue;
-            }
-            void *f = field_from_entry(c, &reg->bundle.fields[i]);
-            if (spacebound_pending) {
-                return NULL;
-            }
-            slots[at++] = f;
-        }
-    }
-    return arr;
+    free(all.found);
+    return spacebound_pending ? NULL : arr;
 }
 
 void spacebound_accessible_set_accessible(void *obj, int flag) {
@@ -19278,11 +19544,39 @@ void spacebound_accessible_set_accessible(void *obj, int flag) {
     }
 }
 
+// Whether canAccess takes the object of the call.
+static int accepts_receiver(void *member, spacebound_class_t *declaring, int needs_object, void *object) {
+    char message[2048];
+    if (needs_object && object) {
+        if (spacebound_class_is_instance(declaring, object)) {
+            return 1;
+        }
+        char name[1024];
+        dotted_name(declaring, name, sizeof(name));
+        snprintf(message, sizeof(message), "object is not an instance of %s", name);
+    } else if (!needs_object && !object) {
+        return 1;
+    } else {
+        int length = 0;
+        void *text = spacebound_member_to_string(member);
+        const char *bytes = text ? string_bytes(text, &length) : "";
+        snprintf(message, sizeof(message), "%s object for %.*s", needs_object ? "null" : "non-null", length, bytes);
+    }
+    spacebound_throw_builtin("java/lang/IllegalArgumentException", message);
+    return 0;
+}
+
 int spacebound_accessible_can_access(void *obj, void *recv) {
     if (!obj) {
         return 0;
     }
     spacebound_class_t *cls = *(spacebound_class_t **)obj;
+    if (cls == &spacebound_Field_class || cls == &spacebound_Method_class || cls == &spacebound_Constructor_class) {
+        int needs_object = cls != &spacebound_Constructor_class && !(spacebound_member_modifiers(obj) & 0x0008);
+        if (!accepts_receiver(obj, spacebound_member_declaring_class(obj), needs_object, recv)) {
+            return 0;
+        }
+    }
     if (cls == &spacebound_Field_class) {
         spacebound_field_obj_t *f = obj;
         return reflect_member_accessible(f->declaring, f->modifiers, f->accessible, recv, f->is_static);
@@ -19307,15 +19601,7 @@ void *spacebound_field_get_name(void *field) {
 }
 
 // The object for a class that the runtime has the methods of.
-static spacebound_class_t var_handle_class;
-
 void *spacebound_runtime_class(const char *name) {
-    if (strcmp(name, "java/lang/invoke/VarHandle") == 0) {
-        return &var_handle_class;
-    }
-    if (strcmp(name, spacebound_Module_class.name) == 0) {
-        return &spacebound_Module_class;
-    }
     static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;
     pthread_mutex_lock(&mu);
     spacebound_class_t *found = lookup_class_by_name(name);
@@ -20091,9 +20377,9 @@ static void add_public_methods(public_methods_t *all, spacebound_class_t *cls, i
 }
 
 static void add_interface_methods(public_methods_t *all, spacebound_class_t *cls) {
-    const direct_iface_reg_t *direct = direct_interfaces_of(cls);
-    for (int i = 0; direct && i < direct->count; i++) {
-        spacebound_class_t *interface = lookup(direct->names[i]);
+    char name[512];
+    for (int i = 0; direct_interface_name(cls, i, name, sizeof(name)); i++) {
+        spacebound_class_t *interface = lookup(name);
         if (interface) {
             add_public_methods(all, interface, 1);
             add_interface_methods(all, interface);
@@ -20119,6 +20405,9 @@ static public_methods_t public_methods(spacebound_class_t *cls) {
 }
 
 void *spacebound_class_get_method(void *classToken, void *name, void *paramTypes, int paramCount) {
+    if (refuses_members(classToken)) {
+        return NULL;
+    }
     char nameBuf[512];
     if (!reflect_string_bytes(name, nameBuf, sizeof(nameBuf))) {
         reflect_iae();
@@ -20141,6 +20430,9 @@ void *spacebound_class_get_method(void *classToken, void *name, void *paramTypes
 }
 
 void *spacebound_class_get_methods(void *classToken) {
+    if (refuses_members(classToken)) {
+        return NULL;
+    }
     public_methods_t all = public_methods(classToken);
     void *arr = spacebound_new_objarray(&spacebound_Method_class, all.count);
     for (int i = 0; i < all.count && !spacebound_pending; i++) {
@@ -20152,6 +20444,9 @@ void *spacebound_class_get_methods(void *classToken) {
 }
 
 void *spacebound_class_get_constructor(void *classToken, void *paramTypes, int paramCount) {
+    if (refuses_members(classToken)) {
+        return NULL;
+    }
     spacebound_class_t *declaring = (spacebound_class_t *)classToken;
     reflect_reg_t *reg = bundle_of(declaring);
     if (!reg) {
@@ -20173,6 +20468,9 @@ void *spacebound_class_get_constructor(void *classToken, void *paramTypes, int p
 }
 
 void *spacebound_class_get_constructors(void *classToken) {
+    if (refuses_members(classToken)) {
+        return NULL;
+    }
     spacebound_class_t *declaring = (spacebound_class_t *)classToken;
     reflect_reg_t *reg = bundle_of(declaring);
     if (!reg) {
@@ -32702,7 +33000,7 @@ static spacebound_reflect_anno_entry_t *parameter_entry(spacebound_parameter_t *
     if (!executable_view(p->executable, &view)) {
         return NULL;
     }
-    reflect_reg_t *r = bundle_for(view.declaring);
+    reflect_reg_t *r = bundle_of(view.declaring);
     if (!r) {
         return NULL;
     }
@@ -32751,8 +33049,114 @@ int spacebound_parameter_is_varargs(void *parameter) {
         && p->index == spacebound_executable_parameter_count(p->executable) - 1;
 }
 
+// Writes the Java name of the type that starts a signature or a descriptor,
+// and returns the end of the type there.
+static const char *write_signature_type(const char *text, FILE *out) {
+    static const char kinds[] = "BCDFIJSVZ";
+    static const char *const names[] = {"byte", "char", "double", "float", "int", "long", "short", "void", "boolean"};
+    const char *kind = strchr(kinds, *text);
+    if (*text && kind) {
+        fputs(names[kind - kinds], out);
+        return text + 1;
+    }
+    switch (*text) {
+    case '[':
+        text = write_signature_type(text + 1, out);
+        fputs("[]", out);
+        return text;
+    case 'T':
+        for (text++; *text && *text != ';'; text++) {
+            fputc(*text, out);
+        }
+        return *text ? text + 1 : text;
+    case '*':
+        fputc('?', out);
+        return text + 1;
+    case '+':
+    case '-':
+        fputs(*text == '+' ? "? extends " : "? super ", out);
+        return write_signature_type(text + 1, out);
+    case 'L':
+        for (text++; *text && *text != ';';) {
+            if (*text == '<') {
+                const char *before = "<";
+                for (text++; *text && *text != '>';) {
+                    fputs(before, out);
+                    text = write_signature_type(text, out);
+                    before = ", ";
+                }
+                fputc('>', out);
+                text += *text == '>';
+            } else {
+                // A dot is before a class nested in a generic one.
+                fputc(*text == '/' ? '.' : *text == '.' ? '$' : *text, out);
+                text++;
+            }
+        }
+        return *text ? text + 1 : text;
+    default:
+        return text + strlen(text);
+    }
+}
+
+static void *signature_type_name(const char *signature) {
+    char *text = NULL;
+    size_t length = 0;
+    FILE *out = open_memstream(&text, &length);
+    if (out) {
+        write_signature_type(signature, out);
+    }
+    if (!out || fclose(out) != 0) {
+        free(text);
+        spacebound_throw_builtin("java/lang/OutOfMemoryError", NULL);
+        return NULL;
+    }
+    void *name = spacebound_new_string(text, (int)length);
+    free(text);
+    return name;
+}
+
+// Where a type that starts here ends.
+static const char *skip_signature_type(const char *text) {
+    while (*text == '[') {
+        text++;
+    }
+    return *text == 'L' || *text == 'T' ? signature_type_end(text) : *text ? text + 1 : text;
+}
+
+// The signature of the type of a parameter, or NULL without one. The
+// signature leaves out parameters that the compiler added.
+static const char *parameter_signature(const executable_view_t *view, int index) {
+    const char *text = view->signature;
+    if (!text) {
+        return NULL;
+    }
+    if (*text == '<') {
+        int depth = 0;
+        do {
+            depth += *text == '<' ? 1 : *text == '>' ? -1 : 0;
+            text++;
+        } while (*text && depth > 0);
+    }
+    const char *found = NULL;
+    int count = 0;
+    for (text += *text == '('; *text && *text != ')'; text = skip_signature_type(text)) {
+        found = count++ == index ? text : found;
+    }
+    int erased = 0;
+    for (const char *each = view->descriptor + 1; *each && *each != ')'; each = skip_signature_type(each)) {
+        erased++;
+    }
+    return count == erased ? found : NULL;
+}
+
 static void *parameter_to_string(void *parameter) {
-    void *type = spacebound_class_get_type_name(spacebound_parameter_type(parameter));
+    spacebound_parameter_t *p = parameter;
+    executable_view_t view;
+    executable_view(p->executable, &view);
+    const char *signature = parameter_signature(&view, p->index);
+    void *type = signature ? signature_type_name(signature)
+                           : spacebound_class_get_type_name(spacebound_parameter_type(parameter));
     void *name = spacebound_parameter_name(parameter);
     if (spacebound_pending) {
         return NULL;
@@ -32919,14 +33323,10 @@ typedef struct {
     char parameter[1024];
 } annotated_t;
 
-// The type of a field, a method result, a parameter or a class supertype,
-// with its annotations. `element` is NULL for a class supertype wrapper whose
-// type is in `type`.
 typedef struct {
     spacebound_class_t *cls;
-    void *element;
-    void *type;
-} spacebound_annotated_type_t;
+    void *field;
+} spacebound_component_t;
 
 static void annotated_element(void *element, const char *method, annotated_t *out) {
     if (!element) {
@@ -32939,21 +33339,10 @@ static void annotated_element(void *element, const char *method, annotated_t *ou
     }
     spacebound_class_t *cls = *(spacebound_class_t **)element;
     executable_view_t view;
-    if (cls == &spacebound_AnnotatedType_class) {
-        spacebound_annotated_type_t *wrapper = element;
-        if (!wrapper->element) {
-            out->owner = NULL;
-            out->target = 'T';
-            out->name = NULL;
-            out->descriptor = NULL;
-            out->parameter[0] = '\0';
-            return;
-        }
-        annotated_element(wrapper->element, method, out);
-        out->target = 'T';
-        return;
-    }
-    if (cls == &spacebound_Class_class) {
+    if (cls == &spacebound_RecordComponent_class) {
+        annotated_element(((spacebound_component_t *)element)->field, method, out);
+        out->target = 'R';
+    } else if (cls == &spacebound_Class_class) {
         out->owner = element;
         out->target = 'C';
         out->name = NULL;
@@ -33016,117 +33405,79 @@ int spacebound_element_has_annotation(void *element, void *type) {
     return at.owner ? annotation_find(at.owner, at.target, at.name, at.descriptor, type) != NULL : 0;
 }
 
-static void *annotated_type_wrapper(void *generic_type, void *element) {
-    spacebound_annotated_type_t *type = spacebound_alloc(sizeof(spacebound_annotated_type_t));
-    type->cls = &spacebound_AnnotatedType_class;
-    type->element = element;
-    type->type = generic_type;
-    return type;
-}
-
-void *spacebound_member_annotated_type(void *element) {
-    return annotated_type_wrapper(NULL, element);
-}
-
-void *spacebound_annotated_type(void *type) {
-    spacebound_annotated_type_t *wrapper = type;
-    if (!wrapper->element) {
-        return wrapper->type;
+// The annotations on types that a declaration names, as pairs of a text that
+// says where and the annotation.
+void *spacebound_element_type_annotations(void *element) {
+    annotated_t at;
+    annotated_element(element, "getAnnotatedType", &at);
+    uint8_t target = at.target == 'R' ? 'U' : 'T';
+    const char *name = at.name ? at.name : "";
+    reflect_reg_t *r = bundle_of(at.owner);
+    int rows = r ? r->bundle.nannos : 0;
+    int count = 0;
+    void *found = spacebound_new_objarray(&spacebound_Object_class, 0);
+    for (int pass = 0; pass < 2; pass++) {
+        count = 0;
+        for (int i = 0; i < rows; i++) {
+            spacebound_reflect_anno_entry_t *row = &r->bundle.annos[i];
+            if (row->target != target) {
+                continue;
+            }
+            const char *space = strchr(row->name, ' ');
+            if (strcmp(space + 1, name) != 0
+                || strcmp(row->descriptor ? row->descriptor : "", at.descriptor ? at.descriptor : "") != 0
+                || annotation_visibility(row->anno_type) != 1) {
+                continue;
+            }
+            if (pass) {
+                void *where = spacebound_new_string(row->name, (int)(space - row->name));
+                ((void **)ARRAY_DATA(found))[count * 2] = where;
+                void *annotation = annotations_from_rows(&row, 1);
+                if (spacebound_pending) {
+                    return NULL;
+                }
+                ((void **)ARRAY_DATA(found))[count * 2 + 1] = ((void **)ARRAY_DATA(annotation))[0];
+            }
+            count++;
+        }
+        if (!pass) {
+            if (!count) {
+                return found;
+            }
+            found = spacebound_new_objarray(&spacebound_Object_class, count * 2);
+        }
     }
-    void *element = wrapper->element;
-    spacebound_class_t *cls = *(spacebound_class_t **)element;
-    if (cls == &spacebound_Field_class) {
-        return spacebound_field_generic_type(element);
-    }
-    return cls == &spacebound_Method_class ? spacebound_method_generic_return_type(element)
-                                         : spacebound_parameter_generic_type(element);
-}
-
-// Class.getAnnotatedSuperclass and getAnnotatedInterfaces. Type-use
-// annotations of class declarations are not kept; the types are.
-void *spacebound_class_annotated_superclass(void *token) {
-    if (!token) {
-        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
-        return NULL;
-    }
-    spacebound_class_t *meta = token;
-    if (meta == &spacebound_Object_class || spacebound_class_is_interface(token)
-        || meta->name[0] == '[' || class_token_is_prim(token) || meta == &spacebound_prim_void)
-    {
-        return NULL;
-    }
-    void *parent = spacebound_class_generic_superclass(token);
-    return spacebound_pending ? NULL : annotated_type_wrapper(parent, NULL);
-}
-
-void *spacebound_class_annotated_interfaces(void *token) {
-    if (!token) {
-        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
-        return NULL;
-    }
-    void *types = spacebound_class_generic_interfaces(token);
-    if (spacebound_pending) {
-        return NULL;
-    }
-    int count = array_length_of(types);
-    void *out = spacebound_new_objarray(&spacebound_AnnotatedType_class, count);
-    void **in = (void **)((uint8_t *)types + sizeof(array_header_t));
-    void **slots = (void **)((uint8_t *)out + sizeof(array_header_t));
-    for (int i = 0; i < count; i++) {
-        slots[i] = annotated_type_wrapper(in[i], NULL);
-    }
-    return out;
+    return found;
 }
 
 // ---------------------------------------------------------------------------
 // Records. The fields of a record's instances are its components, in order.
 // ---------------------------------------------------------------------------
 
-void *spacebound_executable_annotated_exception_types(void *executable) {
-    void *types = spacebound_executable_generic_exception_types(executable);
-    if (!types || spacebound_pending) {
-        return types;
-    }
-    int count = array_length_of(types);
-    void *out = spacebound_new_objarray(&spacebound_AnnotatedType_class, count);
-    void **in = (void **)((uint8_t *)types + sizeof(array_header_t));
-    void **slots = (void **)((uint8_t *)out + sizeof(array_header_t));
-    for (int i = 0; i < count; i++) {
-        slots[i] = annotated_type_wrapper(in[i], NULL);
-    }
-    return out;
-}
-
-void *spacebound_executable_annotated_parameter_types(void *executable) {
-    void *types = spacebound_executable_generic_parameter_types(executable);
-    if (!types || spacebound_pending) {
-        return types;
-    }
-    int count = array_length_of(types);
-    void *out = spacebound_new_objarray(&spacebound_AnnotatedType_class, count);
-    void **in = (void **)((uint8_t *)types + sizeof(array_header_t));
-    void **slots = (void **)((uint8_t *)out + sizeof(array_header_t));
-    for (int i = 0; i < count; i++) {
-        slots[i] = annotated_type_wrapper(in[i], NULL);
-    }
-    return out;
-}
-
-typedef struct {
-    spacebound_class_t *cls;
-    void *field;
-} spacebound_component_t;
-
 int spacebound_class_is_record(void *token) {
     spacebound_class_t *super = ((spacebound_class_t *)token)->super;
     return super && super->name && strcmp(super->name, "java/lang/Record") == 0;
+}
+
+void *spacebound_component_to_string(void *component) {
+    spacebound_field_obj_t *field = ((spacebound_component_t *)component)->field;
+    void *sb = spacebound_sb_new();
+    spacebound_sb_append_string(sb, signature_type_name(field->descriptor));
+    spacebound_sb_append_string(sb, spacebound_new_string(" ", 1));
+    spacebound_sb_append_string(sb, spacebound_new_string(field->name, (int)strlen(field->name)));
+    return spacebound_sb_tostring(sb);
+}
+
+void *spacebound_component_signature(void *component) {
+    const char *signature = ((spacebound_field_obj_t *)((spacebound_component_t *)component)->field)->signature;
+    return signature ? spacebound_new_string(signature, (int)strlen(signature)) : NULL;
 }
 
 void *spacebound_class_record_components(void *token) {
     if (!spacebound_class_is_record(token)) {
         return NULL;
     }
-    reflect_reg_t *reg = bundle_for(token);
+    reflect_reg_t *reg = bundle_of(token);
     int count = 0;
     for (int i = 0; reg && i < reg->bundle.nfields; i++) {
         count += !reg->bundle.fields[i].is_static;
@@ -33164,45 +33515,6 @@ void *spacebound_component_record(void *component) {
 void *spacebound_component_accessor(void *component) {
     return spacebound_class_get_declared_method(
         spacebound_component_record(component), spacebound_component_name(component), NULL, 0);
-}
-
-void *spacebound_component_generic_signature(void *component) {
-    spacebound_field_obj_t *field = ((spacebound_component_t *)component)->field;
-    if (!field || !field->signature) {
-        return NULL;
-    }
-    return spacebound_new_string(field->signature, (int)strlen(field->signature));
-}
-
-void *spacebound_component_annotated_type(void *component) {
-    spacebound_field_obj_t *field = ((spacebound_component_t *)component)->field;
-    return spacebound_member_annotated_type(field);
-}
-
-void *spacebound_component_annotation(void *component, void *type) {
-    return spacebound_field_get_annotation(((spacebound_component_t *)component)->field, type);
-}
-
-void *spacebound_component_annotations(void *component) {
-    return spacebound_field_get_annotations(((spacebound_component_t *)component)->field);
-}
-
-void *spacebound_component_declared_annotations(void *component) {
-    return spacebound_field_get_annotations(((spacebound_component_t *)component)->field);
-}
-
-void *spacebound_component_to_string(void *component) {
-    void *type = spacebound_component_type(component);
-    void *name = spacebound_component_name(component);
-    void *type_name = spacebound_class_get_type_name(type);
-    if (spacebound_pending) {
-        return NULL;
-    }
-    void *sb = spacebound_sb_new();
-    spacebound_sb_append_string(sb, type_name);
-    spacebound_sb_append_string(sb, spacebound_new_string(" ", 1));
-    spacebound_sb_append_string(sb, name);
-    return spacebound_sb_tostring(sb);
 }
 
 // ---------------------------------------------------------------------------

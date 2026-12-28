@@ -23,7 +23,7 @@ COMPILER="${SPACEBOUND:-.build/release/spacebound}"
 OUT="${OUT:-$(mktemp -d)}"
 mkdir -p "$OUT/generator"
 OUT=$(cd "$OUT" && pwd)
-[ $# -gt 0 ] || set -- $(sed -n 's/^\[\(.*\)\]$/\1/p' "$FIXTURE/samples.txt" | grep -vx 'samples\|avoid')
+[ $# -gt 0 ] || set -- $(sed -n 's/^\[\(.*\)\]$/\1/p' "$FIXTURE/samples.txt" | grep -v 'samples$\|avoid$\|arguments$')
 
 export JAVA_TOOL_OPTIONS=
 javac -d "$OUT/generator" "$FIXTURE/GenerateCalls.java" 2>&1 | { grep -v JAVA_TOOL_OPTIONS || true; }
@@ -47,7 +47,7 @@ generate() { # GROUP
     rm -rf "$at/source" "$at/classes"
     mkdir -p "$at/classes"
     java -cp "$OUT/generator" GenerateCalls "$FIXTURE/samples.txt" "$1" "$at/source" "$at/skipped" 2>/dev/null
-    cp "$FIXTURE/Show.java" "$at/source/"
+    cp "$FIXTURE/Show.java" "$FIXTURE/Shapes.java" "$at/source/"
     javac -nowarn -d "$at/classes" "$at"/source/*.java 2>&1 | { grep "error" || true; }
 }
 

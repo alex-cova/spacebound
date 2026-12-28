@@ -152,6 +152,16 @@ public final class ReachabilitySession {
     var hierarchy: ClassHierarchy
     var makesPrintStreams = false
     var rules: FrameworkRules! = nil
+    // Code generation finds an inherited method by its superclass, also in a
+    // class that nothing makes objects of, which has no other use here.
+    var withSuperclasses = Set<String>()
+    func ensureLoadedWithSuperclasses(_ name: String) {
+        var next: String? = name
+        while let each = next, withSuperclasses.insert(each).inserted {
+            ensureLoaded(each)
+            next = hierarchy.superclassName(of: each)
+        }
+    }
     var queue: [MethodRef] = []
     var hintsByCondition: [String: [ReachabilityHint]]
     var conditional: [ReachabilityHint] = []
@@ -327,6 +337,9 @@ public final class ReachabilitySession {
                 noteAnnotations(of: next)
             } else if let next = signed.popLast() {
                 noteSignatures(of: next)
+            } else if listsMembers {
+                listsMembers = false
+                for name in classesWithMembers where !hierarchy.isLoaded(name) { noteClass(MemberClass.prefix + name) }
             } else {
                 guard keepsNamedConstructors, result.makesProxies else { return }
                 // Reflection answers with all methods of an interface or with
@@ -405,15 +418,48 @@ public final class ReachabilitySession {
         for member in hierarchy.classes[name]?.memberClasses ?? [] { noteClass(member) }
     }
 
+    /// Whether the program asks for the member classes that a class inherits.
+    var readsInheritedClasses = false
+
+    func noteInheritedClasses(of name: String) {
+        guard !isPlatformClassName(name) else { return }
+        for parent in hierarchy.superclassChain(of: name) where isPlatformClassName(parent) {
+            for member in hierarchy.classes[parent]?.memberClasses ?? [] { noteClass(member) }
+        }
+    }
+
+    /// Whether reflection calls methods that the class of the object can
+    /// override, as `invokespecial` does. `followed` has the hints before that.
+    var callsExactly = false
+    var followed: [ReachabilityHint] = []
+
+    /// A proxy can answer with a default method, and no class has it then.
+    func noteDefaultMethods(of name: String) {
+        guard !isPlatformClassName(name), let file = hierarchy.classes[name], file.accessFlags & 0x2200 == 0x0200 else { return }
+        for method in file.methods where method.code != nil && method.accessFlags & 0x000A == 0 {
+            noteCall(MethodRef(className: name, name: method.name, descriptor: method.descriptor))
+        }
+    }
+
     /// The program asks for the classes that a sealed one permits.
     func notePermittedClasses(of name: String) {
         for permitted in hierarchy.classes[name]?.permittedSubclasses ?? [] { noteClass(permitted) }
     }
 
+    /// The program asks for the classes of a nest.
+    var readsNestMembers = false
+    func noteNestMembers(of name: String) {
+        guard !isPlatformClassName(name) else { return }
+        for member in hierarchy.classes[name]?.nestMembers ?? [] { noteClass(member) }
+    }
+
+    /// The program asks for the annotations of types that declarations name.
+    var readsTypeAnnotations = false
+
     /// Keep the annotation types and the values of a class's annotations.
     func noteAnnotations(of name: String) {
         guard !isPlatformClassName(name), let classFile = hierarchy.classes[name] else { return }
-        let names = AnnotationReflection.names(in: classFile)
+        let names = AnnotationReflection.names(in: classFile, readsTypes: readsTypeAnnotations)
         func present(_ names: Set<String>) -> [String] {
             names.sorted().filter { ensureLoaded($0); return hierarchy.isLoaded($0) }
         }
@@ -515,6 +561,7 @@ public final class ReachabilitySession {
                 if name == "java/lang/ClassLoader" { noteObjects(of: name, evenIfAbstract: true) }
                 // The runtime throws it once the program has it.
                 if name == patternErrorConstructor.className { noteCall(patternErrorConstructor) }
+                if keepsNamedConstructors, !isPlatformClassName(name) { noteTexts(of: name) }
                 if name == "java/util/logging/LogManager" {
                     for made in logManagerObjects where result.classesOfJDK.insert(made).inserted {
                         noteCall(MethodRef(className: made, name: "<init>", descriptor: "()V"))
@@ -533,9 +580,12 @@ public final class ReachabilitySession {
                 rules.keepSpringDataRepositoryMethods(of: name)
                 keepSerializationConstructor(of: name)
                 keepSerializationHooks(of: name)
-                if readsAnnotations { annotated.append(name) }
+                if readsAnnotations || readsTypeAnnotations { annotated.append(name) }
                 if readsMemberClasses { noteMemberClasses(of: name) }
+                if readsInheritedClasses { noteInheritedClasses(of: name) }
                 if readsPermittedClasses { notePermittedClasses(of: name) }
+                if readsNestMembers { noteNestMembers(of: name) }
+                if callsExactly { noteDefaultMethods(of: name) }
                 if loadsServices { keepProviders(of: name) }
                 // Register for override matching, and keep the superinterface
                 // chain loaded. Codegen resolves NavigableMap.clear by walking
@@ -766,6 +816,7 @@ public final class ReachabilitySession {
     /// See `ReachabilityHint`. A class that metadata names can be found by
     /// name, which runs its initializer.
     func follow(_ hint: ReachabilityHint) {
+        if !callsExactly { followed.append(hint) }
         if isPlatformClassName(hint.type) {
             var names = Set(hint.methods.map(\.name))
             if hint.allConstructors || hint.publicConstructors { names.insert("<init>") }
@@ -794,14 +845,24 @@ public final class ReachabilitySession {
             guard let file = hierarchy.classes[owner] else { continue }
             let inherited = owner != hint.type
             func process(_ method: MethodInfo) {
+                guard !hint.methodsArePublic || method.accessFlags & 0x0001 != 0 else { return }
                 guard found.insert(method.name + method.descriptor).inserted else { return }
                 if !isPlatformClassName(owner) { result.namedClasses.insert(owner) }
                 if method.name != "<init>", method.accessFlags & 0x000A == 0 {
                     recordSite(VirtualSite(
                         receiverRoot: hint.type, name: method.name, descriptor: method.descriptor,
                         isInterface: hierarchy.isInterface(hint.type)))
+                    if callsExactly, !isPlatformClassName(owner), method.accessFlags & 0x0400 == 0 {
+                        noteCall(MethodRef(className: owner, name: method.name, descriptor: method.descriptor))
+                    }
                 } else if method.name != "<init>" || file.accessFlags & 0x0400 == 0 {
-                    noteCall(MethodRef(className: owner, name: method.name, descriptor: method.descriptor))
+                    let ref = MethodRef(className: owner, name: method.name, descriptor: method.descriptor)
+                    // The runtime has something else for a private method that it
+                    // hooks, and nothing outside the JDK can call that.
+                    if method.accessFlags & 0x0002 != 0, isPlatformClassName(owner), skipBody?(ref, method) == true,
+                        !isReplacedMethod(owner: owner, name: method.name)
+                    { return }
+                    noteCall(ref)
                 }
             }
             if onlyNamedMethods, let methodIndex {
@@ -1071,8 +1132,14 @@ public final class ReachabilitySession {
         }
     }
 
+    /// Whether the program asks classes for their members, until that is seen to.
+    var listsMembers = false
+
     /// Keep what a runtime hook calls behind the bytecode's back.
     func noteHookEdges(caller: String? = nil, owner: String, name: String, descriptor: String) {
+        if owner == "java/lang/Class", memberQueries.contains(name), caller.map({ !isPlatformClassName($0) }) ?? false {
+            listsMembers = true
+        }
         guard isPlatformClassName(owner) else { return }
         if owner == "java/lang/Class" && name.hasPrefix("getResource")
             || owner == "jdk/internal/loader/BootLoader" && name.hasPrefix("findResource")
@@ -1094,6 +1161,11 @@ public final class ReachabilitySession {
             readsMemberClasses = true
             for name in classOrder { noteMemberClasses(of: name) }
         }
+        // It asks the superclasses too.
+        if owner == "java/lang/Class", name == "getClasses", !readsInheritedClasses {
+            readsInheritedClasses = true
+            for name in classOrder { noteInheritedClasses(of: name) }
+        }
         if owner == "java/lang/Class", name == "getPermittedSubclasses", !readsPermittedClasses {
             readsPermittedClasses = true
             for name in classOrder { notePermittedClasses(of: name) }
@@ -1102,6 +1174,19 @@ public final class ReachabilitySession {
         if owner == "java/lang/Class", name == "getInterfaces", !readsInterfaces {
             readsInterfaces = true
             for name in runtimeClassInterfaces { noteClass(name) }
+        }
+        if owner == exactCallMethod.className, name == exactCallMethod.name, !callsExactly {
+            callsExactly = true
+            for name in classOrder { noteDefaultMethods(of: name) }
+            for hint in followed { follow(hint) }
+        }
+        if owner == typeAnnotationParser, !readsTypeAnnotations {
+            readsTypeAnnotations = true
+            annotated = classOrder
+        }
+        if owner == "java/lang/Class", name == "getNestMembers", !readsNestMembers {
+            readsNestMembers = true
+            for name in classOrder { noteNestMembers(of: name) }
         }
         if AnnotationReflection.reads(owner: owner, name: name), !readsAnnotations {
             readsAnnotations = true
@@ -1214,6 +1299,37 @@ public final class ReachabilitySession {
             var hint = ReachabilityHint(type: name)
             hint.publicConstructors = true
             follow(hint)
+        }
+    }
+
+    /// A class that has the name of one of the JDK as text, in its code or an
+    /// annotation, usually looks for that and calls methods of it by
+    /// reflection. Their names are in the same class then, as texts or as the
+    /// names of its own methods.
+    func noteTexts(of name: String) {
+        guard let pool = hierarchy.classes[name]?.pool else { return }
+        var types: [String] = []
+        var names = Set<String>()
+        for index in 1 ..< pool.count {
+            guard case .utf8(let text)? = try? pool.entry(at: index, source: name) else { continue }
+            if text.hasPrefix("java."), isQualifiedName(text) {
+                types.append(text.replacingOccurrences(of: ".", with: "/"))
+            } else if text.utf8.allSatisfy({ $0 >= 0x80 || $0 == 0x5F || $0 >= 0x30 && $0 < 0x3A || $0 | 0x20 >= 0x61 && $0 | 0x20 <= 0x7A }) {
+                names.insert(text)
+            }
+        }
+        let makesObjects = names.contains { $0.hasSuffix("newInstance") || $0.hasSuffix("Constructor") }
+        for type in types {
+            ensureLoaded(type)
+            let file = hierarchy.classes[type]
+            guard file.map({ $0.accessFlags & 0x0001 != 0 }) ?? classesWithMembers.contains(type) else { continue }
+            var hint = ReachabilityHint(type: type)
+            hint.methodsArePublic = true
+            hint.publicConstructors = makesObjects
+            let known = file.map { file in Set(ancestors(of: file.thisClass).flatMap { hierarchy.classes[$0]?.methods.map(\.name) ?? [] }) }
+            hint.methods = names.intersection(known ?? names).sorted().map { ReachabilityHint.Method(name: $0, parameters: nil) }
+            if file != nil { noteClass(type) }
+            if makesObjects || !hint.methods.isEmpty { follow(hint) }
         }
     }
 
@@ -1448,7 +1564,7 @@ public final class ReachabilitySession {
                         caller: ref.className, owner: target.owner, name: target.name, descriptor: target.descriptor)
                     continue
                 }
-                ensureLoaded(target.owner)
+                ensureLoadedWithSuperclasses(target.owner)
                 noteHookEdges(
                     caller: ref.className,
                     owner: insn.opcode == .invokestatic ? target.owner : hierarchy.threadMethodOwner(

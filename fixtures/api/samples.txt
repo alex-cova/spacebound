@@ -241,12 +241,6 @@ java.util.concurrent.TimeUnit.timedWait
 # Not in a native program yet; see "Limits" in docs/spring.md.
 *.getAvailableLocales
 *.availableLocales
-java.util.Locale.getDisplayName
-java.util.Locale.getDisplayLanguage
-java.util.Locale.getDisplayCountry
-java.util.Locale.getDisplayVariant
-java.util.Locale.getDisplayScript
-java.util.Currency.getDisplayName
 java.text.NumberFormat.getCompactNumberInstance
 
 [lang]
@@ -315,3 +309,54 @@ java.io.StringReader java.io.StringWriter java.io.PushbackReader java.io.Pushbac
 java.io.StreamTokenizer java.io.CharArrayReader java.io.CharArrayWriter java.io.PrintWriter java.io.SequenceInputStream java.io.File
 java.nio.file.Path java.nio.ByteBuffer java.nio.CharBuffer java.nio.ByteOrder java.net.URI java.net.URLEncoder java.net.URLDecoder
 java.nio.charset.Charset java.util.zip.CRC32 java.util.zip.Adler32 java.util.zip.Deflater java.util.zip.Inflater
+
+[reflection samples]
+java.lang.Class = Shapes.Round.class | Shapes.Base.class | Shapes.Shape.class | Shapes.Pair.class | Shapes.Size.class | Shapes.Size.LARGE.getClass() | Shapes.Closed.class | Shapes.Round.Inner.Deep.class | Shapes.ANONYMOUS.getClass() | Shapes.local() | Shapes.Mark.class | Shapes.class | int.class | int[].class | Shapes.Two.class | Shapes.Pair[][].class | void.class
+java.lang.Class[] = new Class[] {String.class, int[].class} | new Class[0] | new Class[] {String.class}
+java.lang.String = "name" | "sizes" | "size" | "pick" | "held" | "missing" | "Shapes$Round" | "java.lang.String" | "[I" | "secret"
+java.lang.Object = new Shapes.Round() | null | "text" | 5 | new int[] {4, 5}
+java.lang.Object[] = new Object[0] | new Object[] {"x", new int[] {3}} | new Object[] {5}
+java.lang.reflect.Method = Shapes.method("pick") | Shapes.method("size") | Shapes.method("on") | Shapes.method("secret") | Shapes.method("fail") | Shapes.method(Shapes.Base.class, "held") | Shapes.method(Shapes.Shape.class, "label") | Shapes.method(Shapes.Mark.class, "numbers")
+java.lang.reflect.Constructor = Shapes.maker() | Shapes.maker(String.class, int[].class) | Shapes.maker(Shapes.Round.class) | Shapes.Round.Inner.class.getDeclaredConstructors()[0] | Shapes.Pair.class.getDeclaredConstructors()[0]
+java.lang.reflect.Field = Shapes.field("name") | Shapes.field("names") | Shapes.field("sizes") | Shapes.field("total") | Shapes.field("small") | Shapes.field("ratio") | Shapes.field("isFlat") | Shapes.field("letter") | Shapes.field("tiny") | Shapes.field("part") | Shapes.Base.class.getDeclaredField("COUNT")
+java.lang.reflect.AccessibleObject[] = new java.lang.reflect.AccessibleObject[] {Shapes.field("names"), Shapes.method("pick")}
+java.lang.reflect.Parameter = Shapes.parameter(Shapes.method("pick"), 0) | Shapes.parameter(Shapes.method("pick"), 2) | Shapes.parameter(Shapes.method("on"), 0) | Shapes.parameter(Shapes.maker(String.class, int[].class), 1)
+java.lang.reflect.RecordComponent = Shapes.part(0) | Shapes.part(1) | Shapes.part(2)
+java.lang.reflect.AnnotatedType = Shapes.of("name") | Shapes.of("sizes") | Shapes.of("wild") | Shapes.of("names") | Shapes.Round.class.getAnnotatedSuperclass() | Shapes.Round.class.getAnnotatedInterfaces()[0] | Shapes.method("on").getAnnotatedReceiverType()
+java.lang.reflect.AnnotatedArrayType = (java.lang.reflect.AnnotatedArrayType) Shapes.of("sizes")
+java.lang.reflect.AnnotatedParameterizedType = (java.lang.reflect.AnnotatedParameterizedType) Shapes.of("wild") | (java.lang.reflect.AnnotatedParameterizedType) Shapes.of("names")
+java.lang.reflect.ParameterizedType = Shapes.<java.lang.reflect.ParameterizedType>type("names") | Shapes.<java.lang.reflect.ParameterizedType>type("wild")
+java.lang.reflect.TypeVariable = Shapes.variable(0) | Shapes.variable(1) | Shapes.variable(2)
+java.lang.annotation.Annotation = Shapes.Round.class.getAnnotation(Shapes.Mark.class) | Shapes.Base.class.getAnnotation(Shapes.Kept.class)
+java.lang.Module = Shapes.class.getModule() | String.class.getModule()
+java.lang.ModuleLayer = ModuleLayer.boot()
+java.lang.ClassLoader = null | Shapes.class.getClassLoader()
+
+[reflection arguments]
+getAnnotation = Shapes.Mark.class | Shapes.Kept.class | Shapes.Tags.class | Shapes.Use.class | Deprecated.class | null
+getDeclaredAnnotation = Shapes.Mark.class | Shapes.Kept.class | Shapes.Tags.class | Shapes.Use.class
+getAnnotationsByType = Shapes.Tag.class | Shapes.Kept.class | Shapes.Use.class | Shapes.Mark.class | null
+getDeclaredAnnotationsByType = Shapes.Tag.class | Shapes.Kept.class | Shapes.Use.class
+isAnnotationPresent = Shapes.Mark.class | Shapes.Kept.class | Shapes.Use.class
+canUse = java.nio.file.spi.FileSystemProvider.class
+addUses = java.nio.file.spi.FileSystemProvider.class
+
+[reflection avoid]
+# Not without --enable-preview.
+java.lang.Module.isNativeAccessEnabled
+java.lang.Class.isUnnamedClass
+# Numbers of the object, or what depends on where the program is.
+java.lang.Class.hashCode
+java.lang.Class.getProtectionDomain
+java.lang.Class.getResource
+java.lang.Class.getResourceAsStream
+java.lang.reflect.Parameter.hashCode
+java.lang.reflect.RecordComponent.hashCode
+java.lang.Module.getResourceAsStream
+
+[reflection]
+java.lang.Class java.lang.reflect.Method java.lang.reflect.Constructor java.lang.reflect.Field java.lang.reflect.Executable
+java.lang.reflect.AccessibleObject java.lang.reflect.Parameter java.lang.reflect.RecordComponent java.lang.reflect.AnnotatedElement
+java.lang.reflect.AnnotatedType java.lang.reflect.AnnotatedArrayType java.lang.reflect.AnnotatedParameterizedType
+java.lang.reflect.ParameterizedType java.lang.reflect.TypeVariable java.lang.reflect.GenericDeclaration java.lang.reflect.Member
+java.lang.reflect.Modifier java.lang.reflect.Array java.lang.Module

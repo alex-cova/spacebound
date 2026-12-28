@@ -187,6 +187,21 @@ public struct ClassFile: Sendable {
     }
 }
 
+extension ClassFile {
+    /// The components of a record, in the order of its header.
+    public func recordComponents() throws -> [RecordComponentInfo] {
+        guard let record = attributes.first(where: { $0.name == "Record" }) else { return [] }
+        var reader = ByteReader(record.data, source: thisClass)
+        return try (0..<Int(reader.readU16())).map { _ in
+            let name = try pool.utf8(at: Int(try reader.readU16()), source: thisClass)
+            let descriptor = try pool.utf8(at: Int(try reader.readU16()), source: thisClass)
+            return RecordComponentInfo(
+                name: name, descriptor: descriptor,
+                attributes: try parseAttributes(reader: &reader, pool: pool, source: thisClass))
+        }
+    }
+}
+
 private func parseAttributes(
     reader: inout ByteReader, pool: ConstantPool, source: String
 ) throws -> [AttributeInfo] {

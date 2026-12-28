@@ -970,6 +970,7 @@ private func buildExecutable(
             hierarchy: hierarchy,
             provided: { inputCatalog?.contains(binary: $0) == true },
             platformMissing: { name in
+                if jdkCatalog?.isOutsideModules(name) == true { return true }
                 guard isOptionalPlatformClass(name), !isRuntimeJDKClass(name) else { return false }
                 return jdkCatalog?.canProvide(binary: name) == false
             },
@@ -1185,7 +1186,10 @@ private func buildExecutable(
         mainGuard: initGuardClass(for: mainBinaryName, context: codegenContext).map(mangleGuard),
         context: codegenContext, generics: reachability.readsGenerics,
         charsets: reachability.convertsCharsets, resources: resources,
-        release: jdkRelease)
+        release: jdkRelease,
+        outlines: try codegenContext.hasMemberClasses
+            ? jdkCatalog.map { try outlines(of: reachability.classes, classes: reachability.classes.compactMap { workingClasses[$0] }, catalog: $0) } ?? []
+            : [])
     var resourceHash = SHA256.Digest()
     resources.data.withUnsafeBytes { resourceHash.update($0) }
     let resourceDigest = resourceHash.finalize()
@@ -1573,7 +1577,7 @@ struct ResourceImage {
 
 private func launcherSource(
     mainMangled: String, mainGuard: String?, context: CodegenContext, generics: Bool, charsets: Bool,
-    resources: ResourceImage, release: JDKRelease?
+    resources: ResourceImage, release: JDKRelease?, outlines: [ClassOutline]
 ) -> String {
     func slot(_ name: String, _ descriptor: String) -> Int {
         vtableIndex(of: name, descriptor: descriptor, in: context) ?? -1
@@ -1620,6 +1624,15 @@ private func launcherSource(
         }
         lines.append("};")
     }
+    if !outlines.isEmpty {
+        lines.append("static const spacebound_outline_t outlines[] = {")
+        lines += outlines.map { outline in
+            func text(_ value: String?) -> String { value.map { "\"\(cEscape($0))\"" } ?? "NULL" }
+            return "    {\(text(outline.name)), \(text(outline.superclass)), \(text(outline.interfaces.map { $0 + ";" }.joined())), "
+                + "\(text(outline.enclosing)), \(outline.modifiers)\(outline.isAnnotated ? " | SPACEBOUND_ANNOTATED" : "")},"
+        }
+        lines.append("};")
+    }
     if let release {
         let texts = [
             release.javaVersion, release.javaRuntimeVersion, release.javaVersionDate, release.implementor,
@@ -1634,7 +1647,11 @@ private func launcherSource(
     if release != nil { lines.append("    spacebound_set_java_release(&java_release);") }
     if generics { lines.append("    spacebound_register_generics(&generics);") }
     if charsets { lines.append("    spacebound_register_charsets(\(converters.joined(separator: ", ")));") }
+    if context.hasMemberClasses { lines.append("    spacebound_register_members();") }
     if context.hasCallClasses { lines.append("    spacebound_register_calls();") }
+    if !outlines.isEmpty {
+        lines.append("    spacebound_register_outlines(outlines, sizeof(outlines) / sizeof(outlines[0]));")
+    }
     if !resources.entries.isEmpty {
         lines.append(
             "    spacebound_register_resources(resources, sizeof(resources) / sizeof(resources[0]), spacebound_resource_data);")

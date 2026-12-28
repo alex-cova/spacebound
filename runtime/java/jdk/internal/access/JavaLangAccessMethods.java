@@ -1,6 +1,8 @@
 package jdk.internal.access;
 
 import java.io.InputStream;
+import java.lang.annotation.Annotation;
+import java.lang.reflect.AccessibleObjectMethods;
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
 import java.util.WeakHashMap;
@@ -18,6 +20,10 @@ final class JavaLangAccessMethods {
         synchronized (Loaders.VALUES) {
             return Loaders.VALUES.computeIfAbsent(loader, key -> new ConcurrentHashMap<>());
         }
+    }
+
+    static Map<Class<? extends Annotation>, Annotation> getDeclaredAnnotationMap(JavaLangAccess access, Class<?> type) {
+        return AccessibleObjectMethods.declaredAnnotations(type);
     }
 
     static byte[] getBytesUTF8NoRepl(JavaLangAccess access, String text) {
