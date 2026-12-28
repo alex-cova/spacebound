@@ -4232,10 +4232,8 @@ void spacebound_sb_init_capacity(void *sb, int capacity) {
     if (capacity == 0) {
         return;
     }
-    if (capacity <= s->cap) {
-        return;
-    }
-    sb_grow(s, capacity);
+    // A program can ask for far more than it writes.
+    sb_reserve(s, capacity < 1 << 20 ? capacity : 1 << 20);
 }
 
 void spacebound_sb_init_string(void *sb, void *text) {
@@ -4302,7 +4300,7 @@ void spacebound_sb_append_char(void *v, int x) {
     }
     char buf[4];
     int n = encode_code_point(unit, buf);
-    sb_put(sb, buf, n);
+    sb_put_units(sb, buf, n, 1);
 }
 
 void spacebound_sb_append_object(void *v, void *o) {
@@ -4312,8 +4310,7 @@ void spacebound_sb_append_object(void *v, void *o) {
     }
     spacebound_class_t *meta = *(spacebound_class_t **)o;
     if (meta == &spacebound_String_class) {
-        string_t *x = o;
-        sb_put(v, x->data, x->len);
+        spacebound_sb_append_string(v, o);
         return;
     }
     // Only Object.toString's default shape is reachable here; overrides
@@ -30504,8 +30501,9 @@ void spacebound_sb_ensure_capacity(void *v, int minimum) {
         next = minimum;
     }
     sb->ccap = next;
-    if (next > sb->cap) {
-        sb_grow(sb, next);
+    int room = next < 1 << 20 ? next : 1 << 20;
+    if (room > sb->cap) {
+        sb_grow(sb, room);
     }
 }
 
