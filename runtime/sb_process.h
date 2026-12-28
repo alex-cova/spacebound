@@ -269,7 +269,7 @@ int spacebound_process_signal(long long pid, long long started, int force) {
 }
 
 // The version of the management interface, not of the JVM.
-void *spacebound_management_version(void) { return spacebound_new_string("4.0", 3); }
+void *spacebound_management_version(void) { return LITERAL("4.0"); }
 
 long long spacebound_management_start(void *receiver) {
     (void)receiver;

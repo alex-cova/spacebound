@@ -393,16 +393,16 @@ void *spacebound_host_locale_get_calendar_id(void *langtag) {
         (__typeof__(&CFLocaleGetValue))hla_sym("CFLocaleGetValue");
     __typeof__(&CFRelease) release = (__typeof__(&CFRelease))hla_sym("CFRelease");
     if (!copy_current || !get_value || !release) {
-        return spacebound_new_string("gregorian", 9);
+        return LITERAL("gregorian");
     }
     CFStringRef key = hla_constant("kCFLocaleCalendarIdentifier");
     CFLocaleRef locale = copy_current();
     if (!locale) {
-        return spacebound_new_string("gregorian", 9);
+        return LITERAL("gregorian");
     }
     void *result = key ? hla_cf_string((CFStringRef)get_value(locale, key)) : NULL;
     release(locale);
-    return result ? result : spacebound_new_string("gregorian", 9);
+    return result ? result : LITERAL("gregorian");
 }
 
 void *spacebound_host_locale_get_date_time_pattern(int date_style, int time_style, void *langtag) {
@@ -744,10 +744,10 @@ void *spacebound_host_locale_get_time_zone_display_string(void *langtag, int typ
 
 #else
 
-void *spacebound_host_locale_get_default(int cat) { (void)cat; return spacebound_new_string("en_US", 5); }
+void *spacebound_host_locale_get_default(int cat) { (void)cat; return LITERAL("en_US"); }
 void *spacebound_host_locale_get_calendar_id(void *langtag) {
     (void)langtag;
-    return spacebound_new_string("gregorian", 9);
+    return LITERAL("gregorian");
 }
 void *spacebound_host_locale_get_date_time_pattern(int date_style, int time_style, void *langtag) {
     (void)date_style; (void)time_style; (void)langtag; return NULL;
