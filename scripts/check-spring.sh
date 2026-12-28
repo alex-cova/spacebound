@@ -25,9 +25,14 @@ OUT=$OUT/classes
 javac --release 17 -cp "$FIX/build/optional" -d "$OUT" "$FIX"/src/*.java
 
 fail=0
+# The standard input of a program: the file next to its source, if there is one.
+input_of() { # main-class
+  if [ -f "$FIX/java21/$1.in" ]; then echo "$FIX/java21/$1.in"; else echo /dev/null; fi
+}
+
 compare() { # name program
   local name=$1 base="$NATIVE_OUT/$1" program="$NATIVE_OUT/$2" got=0 part bad=0
-  "$program" >"$base.got.out" 2>"$base.got.err" || got=$?
+  "$program" >"$base.got.out" 2>"$base.got.err" <"$(input_of "$2")" || got=$?
   for part in out err; do
     diff -u "$program.want.$part" "$base.got.$part" || { echo "FAIL $name: std$part differs"; bad=1; }
   done
@@ -45,7 +50,7 @@ check() { # name main-class classes[:classes...] [build flags...]
   local jvm_classes=$classes
   # A plain JVM needs the inner archive explicitly on its classpath.
   if [ "$name" = NestedResources ]; then jvm_classes="$classes:$FIX/build/nested/BOOT-INF/lib/inner.jar"; fi
-  java -cp "$jvm_classes" "$main" >"$base.want.out" 2>"$base.want.err" || want=$?
+  java -cp "$jvm_classes" "$main" >"$base.want.out" 2>"$base.want.err" <"$(input_of "$main")" || want=$?
   echo "$want" >"$base.want.status"
   if ! "$SPACEBOUND" build -o "$base" --main-class "$main" --jdk "$JAVA_HOME" "$@" ${classes//:/ } \
     >"$base.build.log" 2>&1; then
@@ -77,7 +82,7 @@ CHECKS+=("Packages shop.Packages $FIX/build/packages" "Packages-jar shop.Package
 javac --release 21 -d "$FIX/build/java21" "$FIX"/java21/*.java
 cp -R "$FIX/java21/words" "$FIX/build/java21"
 for main in DateFormats EverydayMethods RandomNumbers TextSearch OpenConcurrency OpenStreams OpenText OpenBuffers OpenFiles OpenSystem OpenWalk Channels Cleaners MappedFiles VirtualThreads ProgramEnd LocaleParts Bundles ThreadTraces NoParameters EndingFiles JarConnections GenericTexts Interfaces LoaderPackages NamedMethods Management ModuleLayers ModuleChanges ConstantFields SignatureTypes SharedReads \
-  FormatArguments FormatByReference FormatByInterface FormatInField FormatInLambda LambdaClasses ZipFileSystems Charsets DisplayNames; do CHECKS+=("$main $main $FIX/build/java21"); done
+  FormatArguments FormatByReference FormatByInterface FormatInField FormatInLambda LambdaClasses ZipFileSystems Charsets DisplayNames SystemStreams StandardInput Processes Deadlocks; do CHECKS+=("$main $main $FIX/build/java21"); done
 # A jar gives a class only when something needs it.
 jar --create --file "$FIX/build/never-made.jar" -C "$FIX/build/java21" .
 CHECKS+=("NeverMade-jar NeverMade $FIX/build/never-made.jar")

@@ -71,6 +71,10 @@ func streamFunction(owner: String, name: String, descriptor: String) -> String? 
     case ("java/lang/ProcessHandleImpl", "isAlive0", _): return "spacebound_process_start"
     case ("java/lang/ProcessHandleImpl", "parent0", _): return "spacebound_process_parent"
     case ("java/lang/ProcessHandleImpl", "destroy0", _): return "spacebound_process_signal"
+    case ("java/lang/ProcessHandleImpl$InfoMethods", "texts", _): return "spacebound_process_texts"
+    case ("java/lang/ProcessHandleImpl$InfoMethods", "start", _): return "spacebound_process_start"
+    case ("java/lang/ProcessHandleImpl$InfoMethods", "time", _): return "spacebound_process_time"
+    case ("sun/management/ThreadImplMethods", "monitorHolder", _): return "spacebound_management_monitor_holder"
     case ("sun/management/VMManagementImpl", "getVersion0", _): return "spacebound_management_version"
     case ("sun/management/VMManagementImpl", "getUptime0", _): return "spacebound_management_uptime"
     case ("sun/management/VMManagementImpl", "getStartupTime", _): return "spacebound_management_start"
@@ -342,6 +346,15 @@ extension MethodEmitter {
     func hasJDKVersion(_ owner: String) -> Bool {
         context.hierarchy.isLoaded(owner)
             && (owner != printStreamClass || context.compiledMethods?.contains(printStreamMethods[2]) ?? true)
+    }
+
+    /// What `System.out` or `System.err` is now. Only a program with the JDK's
+    /// `PrintStream` can have changed it.
+    mutating func standardStream(_ name: String) -> String {
+        guard hasJDKVersion(printStreamClass) else { return "@spacebound_system_\(name)" }
+        let now = fresh("%std")
+        emit("  \(now) = load atomic ptr, ptr @spacebound_system_\(name)_now acquire, align 8")
+        return now
     }
 
     /// Whether an object, which may be null, is `System.out` or `System.err`.

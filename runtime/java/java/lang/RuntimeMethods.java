@@ -1,8 +1,10 @@
 package java.lang;
 
 import java.io.File;
+import java.io.IOException;
 import java.util.Objects;
 import java.util.Set;
+import java.util.StringTokenizer;
 import jdk.internal.misc.Signal;
 
 /** Methods of <code>Runtime</code> that the runtime does not have. See the README of these sources. */
@@ -92,42 +94,39 @@ public final class RuntimeMethods {
         System.gc();
     }
 
-    private static UnsupportedOperationException unsupportedProcess() {
-        return new UnsupportedOperationException("Spacebound does not start external processes");
+    @Deprecated
+    static Process exec(Runtime runtime, String command) throws IOException {
+        return exec(runtime, command, null, null);
     }
 
-    static Process exec(Runtime runtime, String command) {
-        Objects.requireNonNull(command);
-        throw unsupportedProcess();
+    @Deprecated
+    static Process exec(Runtime runtime, String command, String[] environment) throws IOException {
+        return exec(runtime, command, environment, null);
     }
 
-    static Process exec(Runtime runtime, String command, String[] environment) {
-        Objects.requireNonNull(command);
-        Objects.requireNonNull(environment);
-        throw unsupportedProcess();
+    @Deprecated
+    static Process exec(Runtime runtime, String command, String[] environment, File directory) throws IOException {
+        if (command.isEmpty()) {
+            throw new IllegalArgumentException("Empty command");
+        }
+        StringTokenizer parts = new StringTokenizer(command);
+        String[] array = new String[parts.countTokens()];
+        for (int i = 0; parts.hasMoreTokens(); i++) {
+            array[i] = parts.nextToken();
+        }
+        return exec(runtime, array, environment, directory);
     }
 
-    static Process exec(Runtime runtime, String command, String[] environment, File directory) {
-        Objects.requireNonNull(command);
-        Objects.requireNonNull(environment);
-        throw unsupportedProcess();
+    static Process exec(Runtime runtime, String[] command) throws IOException {
+        return exec(runtime, command, null, null);
     }
 
-    static Process exec(Runtime runtime, String[] command) {
-        Objects.requireNonNull(command);
-        throw unsupportedProcess();
+    static Process exec(Runtime runtime, String[] command, String[] environment) throws IOException {
+        return exec(runtime, command, environment, null);
     }
 
-    static Process exec(Runtime runtime, String[] command, String[] environment) {
-        Objects.requireNonNull(command);
-        Objects.requireNonNull(environment);
-        throw unsupportedProcess();
-    }
-
-    static Process exec(Runtime runtime, String[] command, String[] environment, File directory) {
-        Objects.requireNonNull(command);
-        Objects.requireNonNull(environment);
-        throw unsupportedProcess();
+    static Process exec(Runtime runtime, String[] command, String[] environment, File directory) throws IOException {
+        return new ProcessBuilder(command).environment(environment).directory(directory).start();
     }
 
     @Deprecated
