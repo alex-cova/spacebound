@@ -39,6 +39,26 @@ struct DataflowTests {
         #expect(ranges[jumps * 3] == (jumps..<(jumps + 1)))
     }
 
+    @Test("Many conditions with variables of their own need few rounds")
+    func manyConditions() throws {
+        // if (f) { int v = 0; }, again and again. Each join gets a frame that
+        // differs from the first one, so all that follows is looked at again.
+        let conditions = 60
+        var code: [UInt8] = []
+        for i in 1...conditions {
+            // iload_0, ifeq +6, iconst_0, istore i
+            code += [0x1A, 0x99, 0x00, 0x06, 0x03, 0x36, UInt8(i)]
+        }
+        code.append(0xB1)
+        let cls = Asm().build(
+            thisClass: "Conditions",
+            methods: [Asm.AsmMethod(
+                access: 0x0009, name: "work", desc: "(I)V", maxStack: 1, maxLocals: UInt16(conditions + 1),
+                code: code, handlers: [])])
+        let analysis = try analyze(try #require(cls.methods.first), in: cls)
+        #expect(analysis.blocks.count == 2 * conditions + 1)
+    }
+
     @Test("Handler block indexing preserves order and partial coverage")
     func handlerIndex() {
         let blocks = [
