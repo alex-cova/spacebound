@@ -43,6 +43,9 @@ public class Server {
         // A plain server that answers an unexpected TLS ClientHello with an
         // HTTP 400 at once. The JDK HTTPS client then reports the protocol
         // mismatch instead of waiting for a request line that never comes.
+        // It stays until the client has gone: closing with the ClientHello
+        // still unread resets the connection, and then even the JVM's client
+        // sees the answer or the reset, whichever comes first.
         ServerSocket plain = new ServerSocket(0, 50, InetAddress.getLoopbackAddress());
         start(() -> {
             while (true) {
@@ -51,6 +54,9 @@ public class Server {
                     try (Socket closing = socket) {
                         closing.getOutputStream().write(
                                 "HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".getBytes());
+                        while (closing.getInputStream().read(new byte[4096]) >= 0) {
+                            // Only the end matters.
+                        }
                     } catch (IOException e) {
                         // The client went away.
                     }
