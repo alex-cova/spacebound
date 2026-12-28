@@ -51,6 +51,7 @@
 #include <termios.h>
 #include <strings.h>
 #include <errno.h>
+#include <float.h>
 #include <fcntl.h>
 #include <stdatomic.h>
 
@@ -3699,32 +3700,43 @@ static int string_units(string_t *s) {
     return s->units;
 }
 
-// UTF-16 unit `index` of bytes whose unit length is `units` (in range).
-static int unit_at(const char *p, int n, int units, int index) {
-    if (units == n) {
-        return (unsigned char)p[index];
+#include "sb_text.h"
+
+// UTF-16 unit `index` of a String, which has it.
+static int string_unit_at(const string_t *s, int index) {
+    if (s->units == s->len) {
+        return (unsigned char)s->data[index];
     }
-    int u = 0;
-    for (int i = 0; i < n;) {
-        int k = seq_len_at(p + i, n - i);
-        uint32_t cp = decode_seq(p + i, k);
-        if (k == 4 && cp >= 0x10000 && cp <= 0x10FFFF) {
-            if (u == index) {
-                return 0xD800 + (int)((cp - 0x10000) >> 10);
-            }
-            if (u + 1 == index) {
-                return 0xDC00 + (int)((cp - 0x10000) & 0x3FF);
-            }
-            u += 2;
-        } else {
-            if (u == index) {
-                return cp <= 0xFFFF ? (int)cp : 0xFFFD;
-            }
-            u += 1;
-        }
-        i += k;
+    return unit_of_place(s->data, s->len, text_place(s->data, s->len, text_collections, 0, index));
+}
+
+static string_t *joined(string_t *s) {
+    int length = join_halves(s->data, s->len);
+    if (length != s->len) {
+        s->len = length;
+        s->data[length] = '\0';
     }
-    return 0;
+    return s;
+}
+
+// Units `begin` to `end` of a text that is not all ASCII.
+static string_t *text_part(const char *p, int n, uint64_t stamp, int is_builder, int begin, int end) {
+    text_place_t from = text_place(p, n, stamp, is_builder, begin);
+    text_place_t to = text_place(p, n, stamp, is_builder, end);
+    string_t *part;
+    if (from.inside || to.inside) {
+        // Half a character stays alone.
+        int last = to.inside ? to.byte + 4 : to.byte;
+        int count = 0;
+        uint16_t *units = utf16_units(p + from.byte, last - from.byte, &count);
+        part = string_from_units(units + from.inside, end - begin);
+        free(units);
+        return part;
+    }
+    part = string_alloc(to.byte - from.byte);
+    memcpy(part->data, p + from.byte, (size_t)part->len);
+    part->units = end - begin;
+    return part;
 }
 
 static void throw_string_index(int index, int length) {
@@ -3923,7 +3935,7 @@ int spacebound_string_charat(void *v, int index) {
         throw_string_index(index, units);
         return 0;
     }
-    return unit_at(s->data, s->len, units, index);
+    return string_unit_at(s, index);
 }
 
 // String.indexOf(int ch, int from): a supplementary `ch` matches its
@@ -3948,21 +3960,24 @@ int spacebound_string_indexof(void *v, int ch, int from) {
         const char *hit = memchr(s->data + from, ch, (size_t)(s->len - from));
         return hit ? (int)(hit - s->data) : -1;
     }
-    int n = 0;
-    uint16_t *u = utf16_units(s->data, s->len, &n);
-    int found = -1;
-    for (int i = from; i < n && found < 0; i++) {
-        if (ch < 0x10000) {
-            if (u[i] == ch) {
-                found = i;
+    if (ch >= 0xD800 && ch <= 0xDFFF) {
+        for (int i = from; i < units; i++) {
+            if (string_unit_at(s, i) == ch) {
+                return i;
             }
-        } else if (i + 1 < n && u[i] == 0xD800 + ((ch - 0x10000) >> 10)
-                   && u[i + 1] == 0xDC00 + ((ch - 0x10000) & 0x3FF)) {
-            found = i;
         }
+        return -1;
     }
-    free(u);
-    return found;
+    char sought[4];
+    int width = encode_code_point((uint32_t)ch, sought);
+    text_place_t place = text_place(s->data, s->len, text_collections, 0, from);
+    const char *start = s->data + place.byte;
+    if (place.inside) {
+        start += 4;
+        from++;
+    }
+    const char *hit = memmem(start, (size_t)(s->data + s->len - start), sought, (size_t)width);
+    return hit ? from + utf16_count(start, (int)(hit - start)) : -1;
 }
 
 void *spacebound_string_repeat(void *v, int count) {
@@ -3993,7 +4008,7 @@ void *spacebound_string_repeat(void *v, int count) {
     for (int i = 0; i < count; i++) {
         memcpy(out->data + (size_t)i * (size_t)s->len, s->data, (size_t)s->len);
     }
-    return out;
+    return joined(out);
 }
 
 void *spacebound_string_substring(void *v, int begin, int end) {
@@ -4022,11 +4037,7 @@ void *spacebound_string_substring(void *v, int begin, int end) {
         out->units = end - begin;
         return out;
     }
-    int n = 0;
-    uint16_t *u = utf16_units(s->data, s->len, &n);
-    string_t *out = string_from_units(u + begin, end - begin);
-    free(u);
-    return out;
+    return text_part(s->data, s->len, text_collections, 0, begin, end);
 }
 
 void *spacebound_string_concat(void *a, void *b) {
@@ -4049,6 +4060,9 @@ void *spacebound_string_concat(void *a, void *b) {
     string_t *s = string_alloc(xl + yl);
     memcpy(s->data, x->data, (size_t)xl);
     memcpy(s->data + xl, y->data, (size_t)yl);
+    if (yl >= 3 && is_low_half(y->data)) {
+        joined(s);
+    }
     // Concatenation results are fresh values; bypass interning by direct alloc.
     // (spacebound_new_string would intern; keep identity simple here.)
     return s;
@@ -4087,12 +4101,14 @@ int spacebound_string_hash(void *v) {
         }
         return (int)h;
     }
-    int n = 0;
-    uint16_t *u = utf16_units(s->data, s->len, &n);
-    for (int i = 0; i < n; i++) {
-        h = 31 * h + u[i];
+    for (int i = 0; i < s->len;) {
+        int width = seq_len_at(s->data + i, s->len - i);
+        h = 31 * h + (uint32_t)unit_of_place(s->data, s->len, (text_place_t){i, 0});
+        if (width == 4) {
+            h = 31 * h + (uint32_t)unit_of_place(s->data, s->len, (text_place_t){i, 1});
+        }
+        i += width;
     }
-    free(u);
     return (int)h;
 }
 
@@ -4134,7 +4150,7 @@ int spacebound_string_isblank(void *v) {
     }
     int n = string_units(s);
     for (int i = 0; i < n; i++) {
-        if (!unit_is_java_whitespace(unit_at(s->data, s->len, n, i))) {
+        if (!unit_is_java_whitespace(string_unit_at(s, i))) {
             return 0;
         }
     }
@@ -4227,7 +4243,7 @@ void *spacebound_concat(const char *recipe, void **consts, int nconsts, void **a
         }
     }
     *dst = '\0';
-    return out;
+    return joined(out);
 }
 
 // ---------------------------------------------------------------------------
@@ -4243,6 +4259,7 @@ typedef struct {
     int units;
     int ascii; // every byte < 0x80, so unit and byte indexes agree
     int ccap; // Java capacity, in UTF-16 units
+    uint64_t stamp; // names the text for `text_place` while it only grows, or 0
 } sb_t;
 
 static void sb_note_units(sb_t *sb) {
@@ -4304,6 +4321,7 @@ static void sb_put(sb_t *sb, const char *bytes, int n) {
 // Replace the contents with `n` UTF-16 units.
 static void sb_set_units(sb_t *sb, const uint16_t *units, int n) {
     int bytes = units_encode(units, n, NULL);
+    sb->stamp = 0;
     sb->len = 0;
     sb_reserve(sb, bytes);
     units_encode(units, n, sb->buf);
@@ -4426,6 +4444,7 @@ void spacebound_sb_append_char(void *v, int x) {
     if (unit >= 0xDC00 && unit <= 0xDFFF && sb->len >= 3 && end[-3] == 0xED && (end[-2] & 0xF0) == 0xA0) {
         uint32_t high = decode_seq((const char *)end - 3, 3);
         sb->len -= 3;
+        sb->stamp = cut_builder(sb->stamp, sb->len, sb->units - 1);
         sb->units -= 1;
         char buf[4];
         int n = encode_code_point(0x10000 + ((high - 0xD800) << 10) + (unit - 0xDC00), buf);
@@ -4461,7 +4480,7 @@ void *spacebound_sb_tostring(void *v) {
     if (sb && sb->len > 0) {
         memcpy(s->data, sb->buf, (size_t)sb->len);
     }
-    return s;
+    return !sb || sb->ascii ? s : joined(s);
 }
 
 static void reject_charsequence(void *obj) {
@@ -4485,6 +4504,22 @@ int spacebound_sb_length(void *v) {
     return ((sb_t *)v)->units;
 }
 
+static uint64_t sb_stamp(sb_t *sb) {
+    if (!sb->stamp) {
+        sb->stamp = atomic_fetch_add(&builder_stamps, 1) + 1;
+    }
+    return sb->stamp;
+}
+
+static int sb_splice(sb_t *sb, int begin, int end, const char *bytes, int n, int units);
+
+static int sb_unit_at(sb_t *sb, int index) {
+    if (sb->ascii) {
+        return (unsigned char)sb->buf[index];
+    }
+    return unit_of_place(sb->buf, sb->len, text_place(sb->buf, sb->len, sb_stamp(sb), 1, index));
+}
+
 int spacebound_sb_charat(void *v, int index) {
     if (!v) {
         spacebound_throw_builtin("java/lang/NullPointerException", NULL);
@@ -4495,7 +4530,7 @@ int spacebound_sb_charat(void *v, int index) {
         throw_string_index(index, sb->units);
         return 0;
     }
-    return unit_at(sb->buf, sb->len, sb->units, index);
+    return sb_unit_at(sb, index);
 }
 
 void spacebound_sb_set_length(void *v, int new_length) {
@@ -4516,10 +4551,18 @@ void spacebound_sb_set_length(void *v, int new_length) {
             sb->units = new_length;
             return;
         }
-        int n = 0;
-        uint16_t *u = utf16_units(sb->buf, sb->len, &n);
-        sb_set_units(sb, u, new_length);
-        free(u);
+        text_place_t end = text_place(sb->buf, sb->len, sb_stamp(sb), 1, new_length);
+        if (end.inside) {
+            int n = 0;
+            uint16_t *u = utf16_units(sb->buf, sb->len, &n);
+            sb_set_units(sb, u, new_length);
+            free(u);
+            return;
+        }
+        sb->stamp = cut_builder(sb->stamp, end.byte, new_length);
+        sb->len = end.byte;
+        sb->units = new_length;
+        sb->ascii = sb->len == sb->units;
         return;
     }
     // Follow the JDK's capacity arithmetic where it overflows. A UTF-16
@@ -4574,6 +4617,11 @@ void spacebound_sb_set_charat(void *v, int index, int ch) {
     }
     if (sb->ascii && (ch & 0xffff) < 0x80) {
         sb->buf[index] = (char)ch;
+        return;
+    }
+    char bytes[4];
+    int width = encode_code_point((uint32_t)ch & 0xffff, bytes);
+    if (sb_splice(sb, index, index + 1, bytes, width, 1)) {
         return;
     }
     int n = 0;
@@ -4693,11 +4741,7 @@ void *spacebound_cs_subsequence(void *cs, int start, int end) {
             out->units = end - start;
             return out;
         }
-        int n = 0;
-        uint16_t *u = utf16_units(sb->buf, sb->len, &n);
-        string_t *out = string_from_units(u + start, end - start);
-        free(u);
-        return out;
+        return joined(text_part(sb->buf, sb->len, sb_stamp(sb), 1, start, end));
     }
     return NULL;
 }
@@ -4749,12 +4793,8 @@ void spacebound_sb_append_subsequence(void *sb, void *cs, int start, int end) {
         sb_put(sb, bytes + start, end - start);
         return;
     }
-    int count = 0;
-    uint16_t *u = utf16_units(bytes, len, &count);
-    for (int i = start; i < end; i++) {
-        spacebound_sb_append_char(sb, u[i]);
-    }
-    free(u);
+    string_t *part = spacebound_cs_subsequence(cs, start, end);
+    sb_put(sb, part->data, part->len);
 }
 
 static void sb_append_builder(sb_t *dst, sb_t *src) {
@@ -5368,7 +5408,7 @@ void *spacebound_string_join(void *prefix, void *suffix, void *delim, void *elts
         p += piece->len;
     }
     memcpy(p, suf->data, (size_t)suf->len);
-    return out;
+    return joined(out);
 }
 
 void *spacebound_string_from_bytes_and_coder(void *array, int coder) {
@@ -8547,7 +8587,23 @@ static void format_fp(char *buf, size_t buflen, double value, int is_float) {
     int min_len = 0;
     char best[64];
     best[0] = '\0';
-    for (int n = 1; n <= max_sig; n++) {
+    int first = 1;
+    int sure = is_float ? 6 : 15;
+    if (fabs(value) >= (is_float ? (double)FLT_MIN : DBL_MIN)) {
+        // A number of so few digits is the only one of them that leads to its
+        // value. So it shows as itself, with zeros behind, when written with
+        // all of them. Any other value needs more.
+        first = sure + 1;
+        if (fp_pick_digits(best, sizeof(best), value, is_float, sure)) {
+            uint64_t digits = 0;
+            int exponent = 0;
+            fp_decimal_significand(best, &digits, &exponent);
+            for (first = sure; first > 1 && digits % 10 == 0; first--) {
+                digits /= 10;
+            }
+        }
+    }
+    for (int n = first; n <= max_sig; n++) {
         if (fp_pick_digits(best, sizeof(best), value, is_float, n)) {
             min_len = n;
             break;
@@ -10367,6 +10423,7 @@ static void leave_java(spacebound_thread_obj_t *t) {
     int lasts = !t->daemon;
     count_thread(!lasts, -1);
     end_thread(t);
+    free_text_indexes();
     if (lasts) {
         count_lasting_thread(-1);
     }
@@ -14119,36 +14176,71 @@ void *spacebound_md5(void *digest, void *bytes) {
     return result;
 }
 
-// java.util.zip.CRC32
+// java.util.zip.CRC32 and CRC32C
 
-static uint32_t crc32_step(uint32_t crc, uint8_t byte) {
+static uint32_t crc_step(uint32_t crc, uint8_t byte, uint32_t polynomial) {
     crc ^= byte;
     for (int bit = 0; bit < 8; bit++) {
-        crc = crc >> 1 ^ (crc & 1 ? 0xedb88320u : 0);
+        crc = crc >> 1 ^ (crc & 1 ? polynomial : 0);
     }
     return crc;
 }
 
+// What a byte does to the state when 0 to 7 more bytes follow it, so that eight
+// bytes take eight look-ups.
+typedef struct {
+    uint32_t polynomial;
+    pthread_once_t once;
+    uint32_t after[8][256];
+} crc_table;
+
+static crc_table crc32_table = {0xedb88320u, PTHREAD_ONCE_INIT, {{0}}};
+static crc_table crc32c_table = {0x82f63b78u, PTHREAD_ONCE_INIT, {{0}}};
+
+static void fill_crc_table(crc_table *table) {
+    for (int byte = 0; byte < 256; byte++) {
+        uint32_t state = crc_step(0, (uint8_t)byte, table->polynomial);
+        for (int more = 0; more < 8; more++) {
+            table->after[more][byte] = state;
+            state = crc_step(state, 0, table->polynomial);
+        }
+    }
+}
+
+static void fill_crc32_table(void) { fill_crc_table(&crc32_table); }
+static void fill_crc32c_table(void) { fill_crc_table(&crc32c_table); }
+
+static uint32_t crc_of(uint32_t state, const uint8_t *memory, int count, crc_table *table) {
+    if (count < 16) {
+        while (count-- > 0) {
+            state = crc_step(state, *memory++, table->polynomial);
+        }
+        return state;
+    }
+    pthread_once(&table->once, table == &crc32_table ? fill_crc32_table : fill_crc32c_table);
+    for (; count >= 8; count -= 8, memory += 8) {
+        state ^= memory[0] | (uint32_t)memory[1] << 8 | (uint32_t)memory[2] << 16 | (uint32_t)memory[3] << 24;
+        state = table->after[7][state & 0xff] ^ table->after[6][state >> 8 & 0xff]
+            ^ table->after[5][state >> 16 & 0xff] ^ table->after[4][state >> 24]
+            ^ table->after[3][memory[4]] ^ table->after[2][memory[5]]
+            ^ table->after[1][memory[6]] ^ table->after[0][memory[7]];
+    }
+    while (count-- > 0) {
+        state = state >> 8 ^ table->after[0][(state ^ *memory++) & 0xff];
+    }
+    return state;
+}
+
 int spacebound_crc32_byte(int crc, int byte) {
-    return (int)~crc32_step(~(uint32_t)crc, (uint8_t)byte);
+    return (int)~crc_step(~(uint32_t)crc, (uint8_t)byte, crc32_table.polynomial);
 }
 
 int spacebound_crc32_bytes(int crc, void *bytes, int from, int count) {
-    const int8_t *slots = (const int8_t *)ARRAY_DATA(bytes) + from;
-    uint32_t state = ~(uint32_t)crc;
-    for (int i = 0; i < count; i++) {
-        state = crc32_step(state, (uint8_t)slots[i]);
-    }
-    return (int)~state;
+    return (int)~crc_of(~(uint32_t)crc, (const uint8_t *)ARRAY_DATA(bytes) + from, count, &crc32_table);
 }
 
 int spacebound_crc32_memory(int crc, long long address, int from, int count) {
-    const uint8_t *memory = (const uint8_t *)(intptr_t)address + from;
-    uint32_t state = ~(uint32_t)crc;
-    for (int i = 0; i < count; i++) {
-        state = crc32_step(state, memory[i]);
-    }
-    return (int)~state;
+    return (int)~crc_of(~(uint32_t)crc, (const uint8_t *)(intptr_t)address + from, count, &crc32_table);
 }
 
 // URLConnection.guessContentTypeFromName: the types in the JDK's
@@ -20934,10 +21026,6 @@ static int string_unit_len(string_t *s) {
     return string_units(s);
 }
 
-static int string_unit_at_s(string_t *s, int index) {
-    return unit_at(s->data, s->len, string_units(s), index);
-}
-
 int spacebound_string_starts_with(void *v, void *prefix, int offset) {
     if (!v) {
         spacebound_throw_builtin("java/lang/NullPointerException", NULL);
@@ -20956,8 +21044,16 @@ int spacebound_string_starts_with(void *v, void *prefix, int offset) {
     if (offset < 0 || offset > sl - pl) {
         return 0;
     }
+    if (has_plain_bytes(p->data, p->len)) {
+        text_place_t place = {offset, 0};
+        if (sl != s->len) {
+            place = text_place(s->data, s->len, text_collections, 0, offset);
+        }
+        return pl == 0 || (!place.inside && p->len <= s->len - place.byte
+                           && memcmp(s->data + place.byte, p->data, (size_t)p->len) == 0);
+    }
     for (int i = 0; i < pl; i++) {
-        if (string_unit_at_s(s, offset + i) != string_unit_at_s(p, i)) {
+        if (string_unit_at(s, offset + i) != string_unit_at(p, i)) {
             return 0;
         }
     }
@@ -20973,6 +21069,87 @@ int spacebound_string_ends_with(void *v, void *suffix) {
     string_t *s = v;
     string_t *p = suffix;
     return spacebound_string_starts_with(v, suffix, string_unit_len(s) - string_unit_len(p));
+}
+
+// The first place of `p` in units `from` to `to` of `s`, or -1. Neither is empty.
+static int string_find(string_t *s, string_t *p, int from, int to) {
+    int sl = string_unit_len(s);
+    int pl = string_unit_len(p);
+    if (from > to - pl) {
+        return -1;
+    }
+    if (!has_plain_bytes(p->data, p->len)) {
+        int n = 0;
+        int count = 0;
+        uint16_t *text = utf16_units(s->data, s->len, &n);
+        uint16_t *part = utf16_units(p->data, p->len, &count);
+        int found = -1;
+        for (int i = from; i + pl <= to && found < 0; i++) {
+            if (text[i] == part[0] && memcmp(text + i, part, (size_t)pl * sizeof(uint16_t)) == 0) {
+                found = i;
+            }
+        }
+        free(text);
+        free(part);
+        return found;
+    }
+    if (sl == s->len) {
+        const char *hit = memmem(s->data + from, (size_t)(to - from), p->data, (size_t)p->len);
+        return hit ? (int)(hit - s->data) : -1;
+    }
+    text_place_t start = text_place(s->data, s->len, text_collections, 0, from);
+    int end = to == sl ? s->len : text_place(s->data, s->len, text_collections, 0, to).byte;
+    if (start.inside) {
+        // The sought text does not start with the second half of a character.
+        start.byte += 4;
+        from++;
+    }
+    if (start.byte >= end) {
+        return -1;
+    }
+    const char *hit = memmem(s->data + start.byte, (size_t)(end - start.byte), p->data, (size_t)p->len);
+    return hit ? from + utf16_count(s->data + start.byte, (int)(hit - s->data) - start.byte) : -1;
+}
+
+// The last place of `p` in `s` that starts at unit `from` or before, or -1.
+static int string_find_last(string_t *s, string_t *p, int from) {
+    int pl = string_unit_len(p);
+    if (from > string_unit_len(s) - pl) {
+        from = string_unit_len(s) - pl;
+    }
+    if (from < 0) {
+        return -1;
+    }
+    if (!has_plain_bytes(p->data, p->len)) {
+        int n = 0;
+        int count = 0;
+        uint16_t *text = utf16_units(s->data, s->len, &n);
+        uint16_t *part = utf16_units(p->data, p->len, &count);
+        int i = from;
+        while (i >= 0 && memcmp(text + i, part, (size_t)pl * sizeof(uint16_t)) != 0) {
+            i--;
+        }
+        free(text);
+        free(part);
+        return i;
+    }
+    text_place_t place = {from, 0};
+    if (s->units != s->len) {
+        place = text_place(s->data, s->len, text_collections, 0, from);
+    }
+    from -= place.inside;
+    for (int b = place.byte;;) {
+        if (p->len <= s->len - b && memcmp(s->data + b, p->data, (size_t)p->len) == 0) {
+            return from;
+        }
+        if (b == 0) {
+            return -1;
+        }
+        do {
+            b--;
+        } while (b > 0 && ((unsigned char)s->data[b] & 0xC0) == 0x80);
+        from -= seq_len_at(s->data + b, s->len - b) == 4 ? 2 : 1;
+    }
 }
 
 int spacebound_string_indexof_str(void *v, void *part, int from) {
@@ -20996,22 +21173,7 @@ int spacebound_string_indexof_str(void *v, void *part, int from) {
     if (pl == 0) {
         return from > sl ? sl : from;
     }
-    if (from > sl - pl) {
-        return -1;
-    }
-    for (int i = from; i <= sl - pl; i++) {
-        int hit = 1;
-        for (int j = 0; j < pl; j++) {
-            if (string_unit_at_s(s, i + j) != string_unit_at_s(p, j)) {
-                hit = 0;
-                break;
-            }
-        }
-        if (hit) {
-            return i;
-        }
-    }
-    return -1;
+    return string_find(s, p, from, sl);
 }
 
 int spacebound_string_contains(void *v, void *part) {
@@ -21041,19 +21203,7 @@ int spacebound_string_last_indexof_str(void *v, void *part) {
     if (pl == 0) {
         return sl;
     }
-    for (int i = sl - pl; i >= 0; i--) {
-        int hit = 1;
-        for (int j = 0; j < pl; j++) {
-            if (string_unit_at_s(s, i + j) != string_unit_at_s(p, j)) {
-                hit = 0;
-                break;
-            }
-        }
-        if (hit) {
-            return i;
-        }
-    }
-    return -1;
+    return string_find_last(s, p, sl);
 }
 
 int spacebound_string_compare(void *v, void *other) {
@@ -21067,9 +21217,14 @@ int spacebound_string_compare(void *v, void *other) {
     string_t *o = other;
     int sl = string_unit_len(s);
     int ol = string_unit_len(o);
+    int shorter = s->len < o->len ? s->len : o->len;
+    int at = common_start(s->data, o->data, shorter);
+    if (at == shorter) {
+        return sl - ol;
+    }
     int n = sl < ol ? sl : ol;
-    for (int i = 0; i < n; i++) {
-        int d = string_unit_at_s(s, i) - string_unit_at_s(o, i);
+    for (int i = utf16_count(s->data, at); i < n; i++) {
+        int d = string_unit_at(s, i) - string_unit_at(o, i);
         if (d != 0) {
             return d;
         }
@@ -21388,11 +21543,13 @@ static void *string_slice_units(string_t *s, int begin, int end) {
     if (begin == 0 && end == string_unit_len(s) && s->units == s->len) {
         return s;
     }
-    int n = 0;
-    uint16_t *u = utf16_units(s->data, s->len, &n);
-    string_t *out = string_from_units(u + begin, end - begin);
-    free(u);
-    return out;
+    if (string_unit_len(s) == s->len) {
+        string_t *part = string_alloc(end - begin);
+        memcpy(part->data, s->data + begin, (size_t)part->len);
+        part->units = part->len;
+        return part;
+    }
+    return text_part(s->data, s->len, text_collections, 0, begin, end);
 }
 
 void *spacebound_string_trim(void *v) {
@@ -21400,10 +21557,10 @@ void *spacebound_string_trim(void *v) {
     int n = string_unit_len(s);
     int begin = 0;
     int end = n;
-    while (begin < end && unit_is_trim(string_unit_at_s(s, begin))) {
+    while (begin < end && unit_is_trim(string_unit_at(s, begin))) {
         begin++;
     }
-    while (end > begin && unit_is_trim(string_unit_at_s(s, end - 1))) {
+    while (end > begin && unit_is_trim(string_unit_at(s, end - 1))) {
         end--;
     }
     if (begin == 0 && end == n) {
@@ -21417,10 +21574,10 @@ void *spacebound_string_strip(void *v) {
     int n = string_unit_len(s);
     int begin = 0;
     int end = n;
-    while (begin < end && unit_is_strip(string_unit_at_s(s, begin))) {
+    while (begin < end && unit_is_strip(string_unit_at(s, begin))) {
         begin++;
     }
-    while (end > begin && unit_is_strip(string_unit_at_s(s, end - 1))) {
+    while (end > begin && unit_is_strip(string_unit_at(s, end - 1))) {
         end--;
     }
     if (begin == 0 && end == n) {
@@ -21575,21 +21732,50 @@ void *spacebound_string_replace_seq(void *v, void *target, void *replacement) {
         int w = 0;
         for (int i = 0; i <= sl; i++) {
             for (int j = 0; j < rl; j++) {
-                out[w++] = (uint16_t)string_unit_at_s(r, j);
+                out[w++] = (uint16_t)string_unit_at(r, j);
             }
             if (i < sl) {
-                out[w++] = (uint16_t)string_unit_at_s(s, i);
+                out[w++] = (uint16_t)string_unit_at(s, i);
             }
         }
         string_t *made = string_from_units(out, w);
         free(out);
         return made;
     }
+    if (has_plain_bytes(t->data, t->len)) {
+        const char *end = s->data + s->len;
+        int64_t length = s->len;
+        int hits = 0;
+        for (const char *at = s->data; (at = memmem(at, (size_t)(end - at), t->data, (size_t)t->len)); at += t->len) {
+            length += r->len - t->len;
+            hits++;
+        }
+        if (hits == 0) {
+            return s;
+        }
+        if (length > 2147483639) {
+            spacebound_throw_builtin("java/lang/OutOfMemoryError", "Required length exceeds implementation limit");
+            return NULL;
+        }
+        string_t *made = string_alloc((int)length);
+        char *to = made->data;
+        const char *from = s->data;
+        const char *hit;
+        while ((hit = memmem(from, (size_t)(end - from), t->data, (size_t)t->len)) != NULL) {
+            memcpy(to, from, (size_t)(hit - from));
+            to += hit - from;
+            memcpy(to, r->data, (size_t)r->len);
+            to += r->len;
+            from = hit + t->len;
+        }
+        memcpy(to, from, (size_t)(end - from));
+        return joined(made);
+    }
     int hits = 0;
     for (int i = 0; i <= sl - tl;) {
         int hit = 1;
         for (int j = 0; j < tl; j++) {
-            if (string_unit_at_s(s, i + j) != string_unit_at_s(t, j)) {
+            if (string_unit_at(s, i + j) != string_unit_at(t, j)) {
                 hit = 0;
                 break;
             }
@@ -21616,7 +21802,7 @@ void *spacebound_string_replace_seq(void *v, void *target, void *replacement) {
         int hit = i <= sl - tl;
         if (hit) {
             for (int j = 0; j < tl; j++) {
-                if (string_unit_at_s(s, i + j) != string_unit_at_s(t, j)) {
+                if (string_unit_at(s, i + j) != string_unit_at(t, j)) {
                     hit = 0;
                     break;
                 }
@@ -21624,17 +21810,44 @@ void *spacebound_string_replace_seq(void *v, void *target, void *replacement) {
         }
         if (hit) {
             for (int j = 0; j < rl; j++) {
-                out[w++] = (uint16_t)string_unit_at_s(r, j);
+                out[w++] = (uint16_t)string_unit_at(r, j);
             }
             i += tl;
         } else {
-            out[w++] = (uint16_t)string_unit_at_s(s, i);
+            out[w++] = (uint16_t)string_unit_at(s, i);
             i++;
         }
     }
     string_t *made = string_from_units(out, w);
     free(out);
     return made;
+}
+
+// Puts `n` bytes, which are `units` characters of Java, in place of the
+// characters from `begin` to `end`. Returns 0 if one of these is the second
+// half of a pair.
+static int sb_splice(sb_t *sb, int begin, int end, const char *bytes, int n, int units) {
+    text_place_t from = {begin, 0};
+    text_place_t to = {end, 0};
+    if (!sb->ascii) {
+        uint64_t stamp = sb_stamp(sb);
+        from = text_place(sb->buf, sb->len, stamp, 1, begin);
+        to = text_place(sb->buf, sb->len, stamp, 1, end);
+        if (from.inside || to.inside) {
+            return 0;
+        }
+        sb->stamp = cut_builder(stamp, from.byte, begin);
+    } else {
+        sb->stamp = 0;
+    }
+    sb_reserve(sb, n);
+    memmove(sb->buf + from.byte + n, sb->buf + to.byte, (size_t)(sb->len - to.byte));
+    memcpy(sb->buf + from.byte, bytes, (size_t)n);
+    sb->len += n - (to.byte - from.byte);
+    sb->units += units - (end - begin);
+    sb->ascii = sb->len == sb->units;
+    sb_note_units(sb);
+    return 1;
 }
 
 void spacebound_sb_insert_string(void *v, int offset, void *text) {
@@ -21651,10 +21864,15 @@ void spacebound_sb_insert_string(void *v, int offset, void *text) {
     }
     const char *bytes = "null";
     int blen = 4;
+    int units = 4;
     if (text) {
         string_t *s = text;
         bytes = s->data;
         blen = s->len;
+        units = string_units(s);
+    }
+    if (sb_splice(sb, offset, offset, bytes, blen, units)) {
+        return;
     }
     int n = 0;
     uint16_t *cur = utf16_units(sb->buf, sb->len, &n);
@@ -21682,6 +21900,9 @@ void spacebound_sb_delete_char(void *v, int index) {
     }
     if (index < 0 || index >= sb->units) {
         throw_string_index(index, sb->units);
+        return;
+    }
+    if (sb_splice(sb, index, index + 1, "", 0, 0)) {
         return;
     }
     int n = 0;
@@ -24658,7 +24879,7 @@ int spacebound_string_region_matches(void *sv, int toffset, void *other, int oof
         return 0;
     }
     for (int i = 0; i < len; i++) {
-        if (string_unit_at_s(s, toffset + i) != string_unit_at_s(o, ooffset + i)) {
+        if (string_unit_at(s, toffset + i) != string_unit_at(o, ooffset + i)) {
             return 0;
         }
     }
@@ -24669,7 +24890,7 @@ void *spacebound_string_strip_leading(void *sv) {
     string_t *s = sv;
     int n = string_unit_len(s);
     int begin = 0;
-    while (begin < n && unit_is_strip(string_unit_at_s(s, begin))) {
+    while (begin < n && unit_is_strip(string_unit_at(s, begin))) {
         begin++;
     }
     return begin == 0 ? sv : string_slice_units(s, begin, n);
@@ -24679,7 +24900,7 @@ void *spacebound_string_strip_trailing(void *sv) {
     string_t *s = sv;
     int n = string_unit_len(s);
     int end = n;
-    while (end > 0 && unit_is_strip(string_unit_at_s(s, end - 1))) {
+    while (end > 0 && unit_is_strip(string_unit_at(s, end - 1))) {
         end--;
     }
     return end == n ? sv : string_slice_units(s, 0, end);
@@ -24692,9 +24913,9 @@ int spacebound_string_code_point_at(void *sv, int index) {
         throw_string_index(index, n);
         return 0;
     }
-    int ch = string_unit_at_s(s, index);
+    int ch = string_unit_at(s, index);
     if (ch >= 0xD800 && ch <= 0xDBFF && index + 1 < n) {
-        int lo = string_unit_at_s(s, index + 1);
+        int lo = string_unit_at(s, index + 1);
         if (lo >= 0xDC00 && lo <= 0xDFFF) {
             return 0x10000 + ((ch - 0xD800) << 10) + (lo - 0xDC00);
         }
@@ -24736,7 +24957,7 @@ void *spacebound_string_join_seq(void *delim, void *parts) {
         }
     }
     out->data[w] = '\0';
-    return out;
+    return joined(out);
 }
 
 // Throws if the range is not one of the characters of the builder.
@@ -24756,14 +24977,7 @@ void *spacebound_sb_substring(void *v, int begin, int end) {
         return NULL;
     }
     sb_t *sb = v;
-    if (is_outside_builder(sb, begin, end)) {
-        return NULL;
-    }
-    int n = 0;
-    uint16_t *u = utf16_units(sb->buf, sb->len, &n);
-    string_t *out = string_from_units(u + begin, end - begin);
-    free(u);
-    return out;
+    return is_outside_builder(sb, begin, end) ? NULL : spacebound_cs_subsequence(sb, begin, end);
 }
 
 int spacebound_sb_indexof(void *v, void *part) {
@@ -24784,7 +24998,7 @@ void spacebound_sb_delete(void *v, int begin, int end) {
     if (end > sb->units) {
         end = sb->units;
     }
-    if (is_outside_builder(sb, begin, end) || begin == end) {
+    if (is_outside_builder(sb, begin, end) || begin == end || sb_splice(sb, begin, end, "", 0, 0)) {
         return;
     }
     int n = 0;
@@ -26858,23 +27072,19 @@ int spacebound_sb_compare(void *sb, void *other) {
     return spacebound_string_compare(spacebound_sb_tostring(sb), spacebound_sb_tostring(other));
 }
 
+static int cmp_long(const void *a, const void *b) {
+    int64_t x = *(const int64_t *)a;
+    int64_t y = *(const int64_t *)b;
+    return (x > y) - (x < y);
+}
+
 void spacebound_arrays_sort_long(void *array) {
     if (!array) {
         spacebound_throw_builtin("java/lang/NullPointerException",
             "Cannot read the array length because \"a\" is null");
         return;
     }
-    array_header_t *header = array;
-    int64_t *slots = (int64_t *)ARRAY_DATA(array);
-    for (int i = 1; i < header->length; i++) {
-        int64_t key = slots[i];
-        int j = i - 1;
-        while (j >= 0 && slots[j] > key) {
-            slots[j + 1] = slots[j];
-            j--;
-        }
-        slots[j + 1] = key;
-    }
+    qsort(ARRAY_DATA(array), (size_t)((array_header_t *)array)->length, sizeof(int64_t), cmp_long);
 }
 
 static unsigned long long double_to_long_bits(unsigned long long bits) {
@@ -27012,7 +27222,7 @@ int spacebound_string_last_indexof_char(void *sv, int ch, int from) {
     }
     if (ch >= 0 && ch < 0x10000) {
         for (int i = from; i >= 0; i--) {
-            if (string_unit_at_s(s, i) == ch) {
+            if (string_unit_at(s, i) == ch) {
                 return i;
             }
         }
@@ -27023,8 +27233,8 @@ int spacebound_string_last_indexof_char(void *sv, int ch, int from) {
     }
     int hi = 0xD800 + ((ch - 0x10000) >> 10);
     int lo = 0xDC00 + ((ch - 0x10000) & 0x3FF);
-    for (int i = from - 1; i >= 0; i--) {
-        if (string_unit_at_s(s, i) == hi && i + 1 < n && string_unit_at_s(s, i + 1) == lo) {
+    for (int i = from < n - 1 ? from : n - 2; i >= 0; i--) {
+        if (string_unit_at(s, i) == hi && string_unit_at(s, i + 1) == lo) {
             return i;
         }
     }
@@ -27376,9 +27586,9 @@ int spacebound_string_code_point_before(void *sv, int index) {
         throw_string_index(index - 1, n);
         return 0;
     }
-    int ch = string_unit_at_s(s, index - 1);
+    int ch = string_unit_at(s, index - 1);
     if (ch >= 0xDC00 && ch <= 0xDFFF && index >= 2) {
-        int hi = string_unit_at_s(s, index - 2);
+        int hi = string_unit_at(s, index - 2);
         if (hi >= 0xD800 && hi <= 0xDBFF) {
             return 0x10000 + ((hi - 0xD800) << 10) + (ch - 0xDC00);
         }
@@ -27397,9 +27607,9 @@ int spacebound_string_code_point_count(void *sv, int begin, int end) {
     }
     int count = 0;
     for (int i = begin; i < end; i++) {
-        int ch = string_unit_at_s(s, i);
+        int ch = string_unit_at(s, i);
         if (ch >= 0xD800 && ch <= 0xDBFF && i + 1 < end) {
-            int lo = string_unit_at_s(s, i + 1);
+            int lo = string_unit_at(s, i + 1);
             if (lo >= 0xDC00 && lo <= 0xDFFF) {
                 i++;
             }
@@ -27423,10 +27633,10 @@ int spacebound_string_offset_by_cp(void *sv, int index, int offset) {
                 spacebound_throw_builtin("java/lang/IndexOutOfBoundsException", NULL);
                 return 0;
             }
-            int ch = string_unit_at_s(s, i);
+            int ch = string_unit_at(s, i);
             i++;
             if (ch >= 0xD800 && ch <= 0xDBFF && i < n) {
-                int lo = string_unit_at_s(s, i);
+                int lo = string_unit_at(s, i);
                 if (lo >= 0xDC00 && lo <= 0xDFFF) {
                     i++;
                 }
@@ -27439,9 +27649,9 @@ int spacebound_string_offset_by_cp(void *sv, int index, int offset) {
                 return 0;
             }
             i--;
-            int ch = string_unit_at_s(s, i);
+            int ch = string_unit_at(s, i);
             if (ch >= 0xDC00 && ch <= 0xDFFF && i > 0) {
-                int hi = string_unit_at_s(s, i - 1);
+                int hi = string_unit_at(s, i - 1);
                 if (hi >= 0xD800 && hi <= 0xDBFF) {
                     i--;
                 }
@@ -28102,16 +28312,14 @@ void spacebound_arrays_sort_byte(void *array) {
             "Cannot read the array length because \"a\" is null");
         return;
     }
-    array_header_t *header = array;
     int8_t *slots = (int8_t *)ARRAY_DATA(array);
-    for (int i = 1; i < header->length; i++) {
-        int key = (signed char)slots[i];
-        int j = i - 1;
-        while (j >= 0 && (signed char)slots[j] > key) {
-            slots[j + 1] = slots[j];
-            j--;
-        }
-        slots[j + 1] = key;
+    int counts[256] = {0};
+    for (int i = 0; i < ((array_header_t *)array)->length; i++) {
+        counts[slots[i] + 128]++;
+    }
+    for (int value = 0; value < 256; value++) {
+        memset(slots, value - 128, (size_t)counts[value]);
+        slots += counts[value];
     }
 }
 
@@ -30478,7 +30686,7 @@ void spacebound_string_get_chars(void *sv, int begin, int end, void *dst, int ds
     }
     uint16_t *slots = (uint16_t *)ARRAY_DATA(dst);
     for (int i = 0; i < count; i++) {
-        slots[dst_begin + i] = string_unit_at_s(s, begin + i);
+        slots[dst_begin + i] = string_unit_at(s, begin + i);
     }
 }
 
@@ -30504,23 +30712,7 @@ int spacebound_string_last_indexof_from(void *sv, void *part, int from) {
     if (from < 0) {
         return -1;
     }
-    int start = from;
-    if (start > sl - pl) {
-        start = sl - pl;
-    }
-    for (int i = start; i >= 0; i--) {
-        int hit = 1;
-        for (int j = 0; j < pl; j++) {
-            if (string_unit_at_s(s, i + j) != string_unit_at_s(p, j)) {
-                hit = 0;
-                break;
-            }
-        }
-        if (hit) {
-            return i;
-        }
-    }
-    return -1;
+    return string_find_last(s, p, from);
 }
 
 int spacebound_string_indexof_range(void *sv, void *part, int begin, int end) {
@@ -30544,19 +30736,7 @@ int spacebound_string_indexof_range(void *sv, void *part, int begin, int end) {
     if (pl == 0) {
         return begin;
     }
-    for (int i = begin; i + pl <= end; i++) {
-        int hit = 1;
-        for (int j = 0; j < pl; j++) {
-            if (string_unit_at_s(s, i + j) != string_unit_at_s(p, j)) {
-                hit = 0;
-                break;
-            }
-        }
-        if (hit) {
-            return i;
-        }
-    }
-    return -1;
+    return string_find(s, p, begin, end);
 }
 
 int spacebound_string_indexof_cp_range(void *sv, int ch, int begin, int end) {
@@ -33049,6 +33229,7 @@ static const char *sb_gc_name(void *obj) {
 }
 
 static void sb_gc_mark_roots(void) {
+    forget_text_places();
     for (static_roots_t *e = static_roots; e; e = e->next) {
         for (int i = 0; i < e->count; i++) {
             sb_gc_visit(e->fields[i]);
