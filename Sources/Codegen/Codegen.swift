@@ -13658,20 +13658,22 @@ extension ModuleGen {
                 let own = hasBody ? mangled : "spacebound_trap_omitted"
                 out.append("  \(called) = select i1 %isExact, ptr @\(own), ptr \(function)")
             }
-            // The table of the class can say that nothing keeps the method.
+            // The table of the class can say that nothing keeps the method. A
+            // proxy or an annotation answers all the same.
             let texts = [method.name, method.descriptor].map { text in
                 let (label, length) = stringConstant(text, prefix: ".kept")
                 return "ptr " + constPtr(label, length)
             }
-            declares.insert("declare void @spacebound_throw_not_kept(ptr, ptr, ptr)")
+            declares.insert("declare ptr @spacebound_reflect_call_without_code(ptr, ptr, ptr, ptr, ptr)")
             out += [
                 "  %\(tag)om = icmp eq ptr \(called), @spacebound_trap_omitted",
                 "  br i1 %\(tag)om, label %\(tag)Om, label %\(tag)Has",
                 "\(tag)Om:",
-                "  call void @spacebound_throw_not_kept(ptr @\(mangleClassMeta(className: classFile.thisClass)), "
-                    + "\(texts.joined(separator: ", ")))",
+                "  %\(tag)answer = call ptr @spacebound_reflect_call_without_code("
+                    + "ptr @\(mangleClassMeta(className: classFile.thisClass)), "
+                    + "\(texts.joined(separator: ", ")), ptr %obj, ptr %args)",
                 "  call void @spacebound_pop_frame()",
-                "  ret ptr null",
+                "  ret ptr %\(tag)answer",
                 "\(tag)Has:",
             ]
             let sig = "(\(llvmArgTypes(parsed.parameters, isStatic: isStatic)))"

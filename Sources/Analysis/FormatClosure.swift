@@ -1346,14 +1346,34 @@ func classesPassed(byCallAt offset: Int, in method: MethodInfo, of classFile: Cl
 /// The constant name of the method that the call at `offset` looks for, if it
 /// says nothing about the class. That can be the one of any object, as in
 /// `object.getClass().getMethod("close")`.
-func methodNameFound(by offset: Int, in method: MethodInfo, of classFile: ClassFile) -> String? {
+func methodNameFound(by offset: Int, in method: MethodInfo, of classFile: ClassFile) -> PassedName? {
     guard let call = operands(ofCallAt: offset, in: method, of: classFile),
         ["getMethod", "getDeclaredMethod", "findVirtual", "findStatic"].contains(call.callee.name)
     else { return nil }
     let operands = call.operands.dropFirst(call.callee.className == "java/lang/Class" ? 0 : 1)
-    guard case .constant(let name)? = operands.dropFirst().first else { return nil }
     if case .type? = operands.first { return nil }
-    return name
+    return operands.dropFirst().first.flatMap { PassedName($0) }
+}
+
+/// A name that a call gets: a constant, or what the caller gets in this slot.
+enum PassedName {
+    case constant(String)
+    case argument(Int)
+
+    fileprivate init?(_ value: StackVal) {
+        switch value {
+        case .constant(let name): self = .constant(name)
+        case .param(let slot): self = .argument(slot)
+        default: return nil
+        }
+    }
+}
+
+/// The name that the call at `offset` passes in this slot of the method.
+func namePassed(byCallAt offset: Int, slot: Int, in method: MethodInfo, of classFile: ClassFile) -> PassedName? {
+    guard let call = operands(ofCallAt: offset, in: method, of: classFile), call.operands.indices.contains(slot)
+    else { return nil }
+    return PassedName(call.operands[slot])
 }
 
 /// The classes that a method names, by a class constant or by a text that can

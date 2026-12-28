@@ -90,7 +90,7 @@ CHECKS+=("Packages shop.Packages $FIX/build/packages" "Packages-jar shop.Package
 # Methods that came after Java 17.
 javac --release 21 -d "$FIX/build/java21" "$FIX"/java21/*.java
 cp -R "$FIX/java21/words" "$FIX/build/java21"
-for main in DateFormats EverydayMethods RandomNumbers TextSearch OpenConcurrency OpenStreams OpenText OpenBuffers OpenFiles OpenSystem OpenWalk Channels Cleaners MappedFiles VirtualThreads ProgramEnd LocaleParts Bundles ThreadTraces NoParameters EndingFiles JarConnections GenericTexts Interfaces LoaderPackages NamedMethods Management ModuleLayers ModuleChanges ConstantFields SignatureTypes SharedReads \
+for main in DateFormats EverydayMethods RandomNumbers TextSearch OpenConcurrency OpenStreams OpenText OpenBuffers OpenFiles OpenSystem OpenWalk Channels Cleaners MappedFiles VirtualThreads ProgramEnd LocaleParts Bundles ThreadTraces NoParameters EndingFiles JarConnections GenericTexts Interfaces LoaderPackages NamedMethods Management ModuleLayers NamedLookups InterfaceRefs ModuleChanges ConstantFields SignatureTypes SharedReads \
   RandomPatterns ConstantPatterns PatternFlags FormatArguments FormatByReference FormatByInterface FormatInField FormatInLambda LambdaClasses ZipFileSystems Charsets DisplayNames SystemStreams StandardInput Processes Deadlocks InheritedFields ParentTypes SpecialCalls ObjectCalls Encryption PublicKeys ThreadDetails HttpClients ArrayTypes SystemFigures ResourceTimes FastArithmetic WebServers OtherModules ByteViews UnsafeMembers ClosedMembers NamedStatics InheritedByInterface InterfaceSuper CaseRules FileWatching MoreServices QuotedClasses RevealedHandles NetworkPermissions NoRecorder RecordedEvents; do CHECKS+=("$main $main $FIX/build/java21"); done
 CHECKS+=("ClosedMembers-options ClosedMembers $FIX/build/java21 --add-opens=java.base/java.lang=ALL-UNNAMED --add-exports=java.base/jdk.internal.misc=ALL-UNNAMED")
 printf 'Main-Class: ClosedMembers\nAdd-Opens: java.base/java.util java.base/jdk.internal.misc\n' > "$FIX/build/opens.txt"
@@ -156,6 +156,15 @@ javac --release 17 -cp "$FIX/build/factories/lib" -d "$FIX/build/factories/app" 
 cp -R "$FIX/factories/lib-files/." "$FIX/build/factories/lib"
 jar --create --file "$FIX/build/factories/lib.jar" -C "$FIX/build/factories/lib" .
 CHECKS+=("Factories shop.Factories $FIX/build/factories/app:$FIX/build/factories/lib.jar --reflection=app --missing-classes=runtime")
+
+# Classes and methods of a library that only reflection reaches.
+mkdir -p "$FIX/build/library-calls"
+javac --release 17 -d "$FIX/build/library-calls/lib" "$FIX"/library-calls/lib/mail/*.java
+javac --release 17 -cp "$FIX/build/library-calls/lib" -d "$FIX/build/library-calls/app" "$FIX/library-calls/app/LibraryCalls.java"
+cp -R "$FIX/library-calls/lib-files/." "$FIX/build/library-calls/lib"
+jar --create --file "$FIX/build/library-calls/lib.jar" -C "$FIX/build/library-calls/lib" .
+CHECKS+=("LibraryCalls LibraryCalls $FIX/build/library-calls/app:$FIX/build/library-calls/lib.jar --reflection=app --missing-classes=runtime")
+
 # A framework in a jar that makes the program's objects by reflection.
 mkdir -p "$FIX/build/framework"
 javac --release 17 -d "$FIX/build/framework/lib" "$FIX"/framework/lib/wire/*.java

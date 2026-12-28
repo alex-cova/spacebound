@@ -15232,6 +15232,8 @@ static int builtin_class_modifiers(const char *name) {
         {"java/lang/NoSuchFieldException", 0x1},
         {"java/lang/NoSuchMethodException", 0x1},
         {"java/lang/Module", 0x11},
+        {"java/lang/System", 0x11},
+        {"java/lang/reflect/Array", 0x11},
         {"java/lang/invoke/VarHandle", 0x401},
         {"java/lang/invoke/MethodHandles$Lookup", 0x19},
         {"java/lang/module/ModuleDescriptor", 0x1},
@@ -16019,6 +16021,10 @@ static const char *builtin_supertypes(spacebound_class_t *cls) {
         if (none[i] == cls) {
             return "Ljava/lang/Object;";
         }
+    }
+    // Classes with only static methods, which have no object of a class here.
+    if (strcmp(cls->name, "java/lang/System") == 0 || strcmp(cls->name, "java/lang/reflect/Array") == 0) {
+        return "Ljava/lang/Object;";
     }
     // No other throwable of the runtime implements an interface.
     return spacebound_is_subclass(cls->name, "java/lang/Throwable") ? "Ljava/lang/Object;" : NULL;
@@ -18484,6 +18490,9 @@ void spacebound_throw_not_kept(spacebound_class_t *owner, const char *name, cons
     spacebound_throw_builtin("java/lang/IllegalStateException", message);
 }
 
+void *spacebound_reflect_call_without_code(
+    spacebound_class_t *owner, const char *name, const char *descriptor, void *recv, void *args);
+
 // Calls the method itself, also where the class of the receiver overrides it.
 // The caller has checked that it may, and that the receiver is not null.
 void *spacebound_reflect_call_exactly(void *method, void *recv, void *args) {
@@ -18538,12 +18547,7 @@ void *spacebound_reflect_method_invoke(void *method, void *recv, void *args) {
     // The handler of a proxy, or the values of an annotation, answer without
     // code for the method.
     if (recv && spacebound_object_is_dynamic_proxy(recv) && spacebound_instanceof(recv, m->declaring->name)) {
-        void *result = spacebound_proxy_invoke(recv, m->declaring->name, m->name, m->descriptor, args);
-        if (spacebound_pending) {
-            spacebound_reflect_wrap_target();
-            return NULL;
-        }
-        return result;
+        return spacebound_reflect_call_without_code(m->declaring, m->name, m->descriptor, recv, args);
     }
     if (!m->fn || m->sig_id == SPACEBOUND_SIG_UNSUPPORTED) {
         spacebound_throw_not_kept(m->declaring, m->name, m->descriptor);
@@ -18971,6 +18975,61 @@ long long spacebound_unsafe_field_offset(void *access, void *field);
 int spacebound_class_is_record(void *token);
 
 #include "sb_fields.h"
+
+// The arguments of a call, which has checked them, with numbers of the types
+// that the method has.
+static void *converted_arguments(const char *descriptor, void *args) {
+    int length = args ? array_length_of(args) : 0;
+    void *converted = args;
+    const char *at = descriptor + 1;
+    for (int i = 0; i < length; i++) {
+        field_value_t value = value_unboxed(objarray_get(args, i));
+        if (*at != 'L' && *at != '[' && value.kind != *at) {
+            if (converted == args) {
+                converted = spacebound_new_objarray(&spacebound_Object_class, length);
+                memcpy(ARRAY_DATA(converted), ARRAY_DATA(args), (size_t)length * sizeof(void *));
+                sb_gc_touch_range(ARRAY_DATA(converted), (size_t)length * sizeof(void *));
+            }
+            void **place = (void **)ARRAY_DATA(converted) + i;
+            *place = value_boxed(value_widened(value, *at));
+            sb_gc_touch(place);
+        }
+        while (*at == '[') {
+            at++;
+        }
+        at = *at == 'L' ? strchr(at, ';') + 1 : at + 1;
+    }
+    return converted;
+}
+
+// Calls a method of an object that has no code for it. The handler of a proxy,
+// or the values of an annotation, answer without any.
+void *spacebound_reflect_call_without_code(
+    spacebound_class_t *owner, const char *name, const char *descriptor, void *recv, void *args) {
+    if (!spacebound_object_is_dynamic_proxy(recv)) {
+        spacebound_throw_not_kept(owner, name, descriptor);
+        return NULL;
+    }
+    void *result = spacebound_proxy_invoke(recv, owner->name, name, descriptor, converted_arguments(descriptor, args));
+    const char *type = strchr(descriptor, ')') + 1;
+    if (*type == 'V') {
+        result = NULL;
+    } else if (*type != 'L' && *type != '[') {
+        spacebound_proxy_primitive(result, *type);
+    } else {
+        char text[1024];
+        snprintf(text, sizeof(text), "%s", *type == 'L' ? type + 1 : type);
+        if (*type == 'L') {
+            text[strcspn(text, ";")] = 0;
+        }
+        result = spacebound_proxy_result(result, text);
+    }
+    if (spacebound_pending) {
+        spacebound_reflect_wrap_target();
+        return NULL;
+    }
+    return result;
+}
 
 // Wraps the recorded exception in an InvocationTargetException and
 // throws that instead. Call only with pending set; validation failures
