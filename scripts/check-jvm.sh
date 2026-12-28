@@ -57,6 +57,7 @@ check HiddenMethods "$OUT/src"
 
 # Positions in long texts, which take the square of the length if counted from the start.
 check LongTexts "$OUT/src"
+check Checksums "$OUT/src"
 
 # The messages of null pointers, with and without the names of local variables.
 check NullCauses "$OUT/src"
