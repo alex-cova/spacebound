@@ -35,10 +35,23 @@ empty() {
     cd "$OUT/work"
 }
 
+# Ends a program that takes longer than five minutes. The whole check has an
+# hour, and a program that hangs would use it up without a word.
+limited() {
+    perl -e 'alarm shift; exec @ARGV or die "cannot run $ARGV[0]\n"' 300 "$@"
+}
+
 run() { # CLASSES [JVM OPTION...]
-    local classes=$1
+    local classes=$1 ended=0
     shift
-    (empty && java -Xmx256m "$@" -cp "$classes" Calls 2>&1 >"$OUT/answers")
+    (empty && limited java -Xmx256m "$@" -cp "$classes" Calls 2>&1 >"$OUT/answers") || ended=$?
+    # The JVM itself can hang in one of thousands of calls to its threads and locks.
+    if [ "$ended" = 142 ]; then
+        echo "the JVM did not end, once more" >&2
+        ended=0
+        (empty && limited java -Xmx256m "$@" -cp "$classes" Calls 2>&1 >"$OUT/answers") || ended=$?
+    fi
+    return "$ended"
 }
 
 # Writes the program of a group without the calls in SKIPPED.
@@ -75,7 +88,7 @@ for group in "$@"; do
         continue
     fi
     ended=0
-    (empty && "$at/calls" >"$at/native" 2>"$at/errors") || ended=$?
+    (empty && limited "$at/calls" >"$at/native" 2>"$at/errors") || ended=$?
     # After the native program, so that an hour that ends in between changes this answer too.
     run "$at/classes" >/dev/null
     mv "$OUT/answers" "$at/jvm"
