@@ -7,7 +7,9 @@ The [v10 contract](beta-subset-v10.md) includes the collector.
 ## Design
 
 - **Each thread allocates from cells of its own.** It takes a range of free cells of one size from the shared chunks under a lock, 8 KB at first and up to 64 KB as it goes on, and then hands them out by advancing a pointer. Most allocations therefore take no lock and write no shared memory. Objects above 32 KB get memory of their own under the lock. A range counts as allocated from the moment a thread takes it. Each collection takes back the cells that threads have not used, and a finished thread leaves its cells to the next one that starts.
-- **Stop-the-world mark-sweep.** One collection runs at a time while every other Java thread is stopped. It starts when the program has allocated as much as survived the last collection, and at least 32 MB.
+- **Stop-the-world mark-sweep.** One collection runs at a time while every other Java thread is stopped. It starts when the program has allocated 32 MB since the last one.
+- **Two generations.** The mark bits of a collection stay set, and that makes its survivors old. A young collection starts from the roots, stops at old objects and frees only what was allocated since the last one, so its cost follows the new objects that survive. A full collection clears all marks first. It runs when the old objects have doubled, and by at least 32 MB, or when the program calls `System.gc()`.
+- **Cards find the old objects that changed.** Compiled code sets a byte for the 1 KB around the place where it stores a reference in an object or array, and `sb_gc_touch` does the same for the runtime's C code. A young collection scans the old objects in those places. It also scans once more each object that a stack or register has pointed to since it was new, because the frame that made the object can still fill it in without setting a card. Buffers and structs that the runtime writes (`alloc_refs`, `alloc_struct`, `alloc_native`) are always scanned.
 - **Objects never move.** The identity hash is the address, and monitors and exception records are keyed by it.
 - **Stacks and registers are scanned conservatively.** Any word that points into an object, also into its middle, keeps it. Compiled code therefore needs no stack maps, at any optimization level. The cost is that a stale word can keep garbage for longer.
 - **Objects are scanned by type.** The compiler emits the offsets of the reference fields of each class (`gc_refs`), and each module registers its static reference fields. A class with an unknown superclass has no map and every word is scanned.
@@ -24,10 +26,11 @@ Environment variables of the compiled program:
 | Variable | Effect |
 |---|---|
 | `SPACEBOUND_GC=0` | Never collect |
-| `SPACEBOUND_GC_LOG=1` | One line on stderr per collection: allocated, live, pause |
-| `SPACEBOUND_GC_STRESS=N` | Collect every N allocations and overwrite freed memory, to find missed references |
+| `SPACEBOUND_GC_LOG=1` | One line on stderr per collection: young or full, allocated, live, pause |
+| `SPACEBOUND_GC_STRESS=N` | Collect every N allocations, every eighth time in full, and overwrite freed memory, to find missed references |
+| `SPACEBOUND_GC_VERIFY=1` | Mark everything again after each young collection, and stop at the first object it would have freed by mistake. The message names the object and the one that refers to it |
 
-`System.gc()` collects at once.
+`System.gc()` runs a full collection at once.
 
 ## Rules for runtime code
 
@@ -35,9 +38,10 @@ Breaking one of these frees a live object or hangs a collection.
 
 1. A reference stored in `malloc` memory is invisible. Use `alloc_refs` for a buffer of references, or make the table a root in `sb_gc_mark_roots`.
 2. `spacebound_alloc` and `alloc_native` memory must start with a class pointer. Use `alloc_atomic` for memory without references.
-3. Wrap a call that can block in `sb_gc_enter_safe()` and `sb_gc_leave_safe()`, and touch no Java object in between.
-4. Never allocate, poll, or call Java code while holding a mutex that a running thread can wait for.
-5. A new field in a struct with a reference map, or a new builtin class with native resources, needs a case in `sb_gc_scan_object` or `sb_gc_release`.
-6. An object shared by the whole process and stored in a C static comes from `alloc_immortal`.
+3. After storing a reference in an object or array that the function did not make itself, call `sb_gc_touch` with the address of the field or element, or `sb_gc_touch_range` for several. Structs from `alloc_struct` and `alloc_native`, and buffers from `alloc_refs`, need no call.
+4. Wrap a call that can block in `sb_gc_enter_safe()` and `sb_gc_leave_safe()`, and touch no Java object in between.
+5. Never allocate, poll, or call Java code while holding a mutex that a running thread can wait for.
+6. A new field in a struct with a reference map, or a new builtin class with native resources, needs a case in `sb_gc_scan_object` or `sb_gc_release`.
+7. An object shared by the whole process and stored in a C static comes from `alloc_immortal`.
 
-`scripts/check-gc.sh` runs the collector's unit test and compares the fixtures in `fixtures/gc` with the JVM in normal and stress modes.
+`scripts/check-gc.sh` runs the collector's unit test and compares the fixtures in `fixtures/gc` with the JVM in normal and stress modes, with each young collection checked in the stress modes.

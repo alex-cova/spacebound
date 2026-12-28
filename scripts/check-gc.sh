@@ -51,7 +51,7 @@ check() { # main stress...; classes come from $CLASSES
   java -cp "$CLASSES" "$main" >"$NATIVE_OUT/$main.jvm.out" 2>&1
   run off "$main" SPACEBOUND_GC=0
   run on "$main" SPACEBOUND_GC=1
-  for n in "$@"; do run "stress=$n" "$main" SPACEBOUND_GC_STRESS="$n"; done
+  for n in "$@"; do run "stress=$n" "$main" SPACEBOUND_GC_STRESS="$n" SPACEBOUND_GC_VERIFY=1; done
 }
 
 CLASSES=$OUT
@@ -61,6 +61,7 @@ check GcRuntime 1000 97
 check GcThreads 1000 97
 check GcSockets 1000 7
 check GcStrings 1000 1
+check GcGenerations 1000 97
 check AllocDrop 20000
 
 # The stream pipeline runs Java callbacks from C, so force collections there.
