@@ -1,0 +1,11 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" th:replace="~{layout :: page(~{::table}, 'owners')}">
+<table>
+  <tr th:each="owner, row : ${page.content}" th:class="${row.odd} ? 'odd' : 'even'">
+    <td><a th:href="@{/owners/{id}(id=${owner.id})}" th:text="${owner.firstName + ' ' + owner.lastName}">Name</a></td>
+    <td th:text="${owner.city}">City</td>
+    <td th:text="${#strings.listJoin(owner.pets.![name], ', ')}">Pets</td>
+  </tr>
+  <tr><td th:text="|${page.number + 1} of ${page.totalPages}, ${page.totalElements} in all|">1 of 1</td></tr>
+</table>
+</html>

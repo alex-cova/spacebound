@@ -70,6 +70,10 @@ for main in $MAINS; do CHECKS+=("$main $main $OUT"); done
 javac --release 17 -d "$FIX/build/proxies" "$FIX/src/PlatformProxies.java"
 CHECKS+=("PlatformProxies PlatformProxies $FIX/build/proxies --reflection=app")
 CHECKS+=("MissingClasses MissingClasses $OUT --missing-classes=runtime")
+# A program can run with another version of a library than it was compiled with.
+for version in old new; do javac --release 17 -d "$FIX/build/versions/$version" "$FIX/versions/$version"/shop/*.java; done
+javac --release 17 -cp "$FIX/build/versions/old" -d "$FIX/build/versions/main" "$FIX/versions/OtherVersion.java"
+CHECKS+=("OtherVersion OtherVersion $FIX/build/versions/main:$FIX/build/versions/new --missing-classes=runtime")
 # Libraries often still compile for Java 8.
 mkdir -p "$FIX/build/java8"
 javac -Xlint:-options --release 8 -d "$FIX/build/java8" "$FIX"/java8/*.java
@@ -82,7 +86,9 @@ CHECKS+=("Packages shop.Packages $FIX/build/packages" "Packages-jar shop.Package
 javac --release 21 -d "$FIX/build/java21" "$FIX"/java21/*.java
 cp -R "$FIX/java21/words" "$FIX/build/java21"
 for main in DateFormats EverydayMethods RandomNumbers TextSearch OpenConcurrency OpenStreams OpenText OpenBuffers OpenFiles OpenSystem OpenWalk Channels Cleaners MappedFiles VirtualThreads ProgramEnd LocaleParts Bundles ThreadTraces NoParameters EndingFiles JarConnections GenericTexts Interfaces LoaderPackages NamedMethods Management ModuleLayers ModuleChanges ConstantFields SignatureTypes SharedReads \
-  FormatArguments FormatByReference FormatByInterface FormatInField FormatInLambda LambdaClasses ZipFileSystems Charsets DisplayNames SystemStreams StandardInput Processes Deadlocks; do CHECKS+=("$main $main $FIX/build/java21"); done
+  FormatArguments FormatByReference FormatByInterface FormatInField FormatInLambda LambdaClasses ZipFileSystems Charsets DisplayNames SystemStreams StandardInput Processes Deadlocks InheritedFields ParentTypes SpecialCalls ObjectCalls; do CHECKS+=("$main $main $FIX/build/java21"); done
+CHECKS+=("MemberLists MemberLists $FIX/build/java21 --reflection=app")
+CHECKS+=("NamedCalls NamedCalls $FIX/build/java21 --reflection=app")
 # A jar gives a class only when something needs it.
 jar --create --file "$FIX/build/never-made.jar" -C "$FIX/build/java21" .
 CHECKS+=("NeverMade-jar NeverMade $FIX/build/never-made.jar")

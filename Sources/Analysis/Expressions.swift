@@ -18,7 +18,7 @@ public struct ExpressionNames: Sendable {
     /// Add what the expressions of a class name: those in its annotations, and
     /// the strings of code that parses expressions itself.
     public mutating func add(_ classFile: ClassFile) {
-        for text in AnnotationReflection.names(in: classFile).strings {
+        for text in AnnotationReflection.names(in: classFile, readsTypes: false).strings {
             if text.contains("#{") {
                 add(template: text)
             } else if Self.looksLikeExpression(text) {

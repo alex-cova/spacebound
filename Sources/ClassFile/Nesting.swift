@@ -56,9 +56,14 @@ extension ClassFile {
     }
 
     /// The classes that may extend a sealed class, none for any other.
-    public var permittedSubclasses: [String] {
-        guard let permitted = attributes.first(where: { $0.name == "PermittedSubclasses" }) else { return [] }
-        let bytes = [UInt8](permitted.data)
+    public var permittedSubclasses: [String] { classNames(in: "PermittedSubclasses") }
+
+    /// The other classes of the nest of a host, none for any other class.
+    public var nestMembers: [String] { classNames(in: "NestMembers") }
+
+    private func classNames(in name: String) -> [String] {
+        guard let names = attributes.first(where: { $0.name == name }) else { return [] }
+        let bytes = [UInt8](names.data)
         return stride(from: 2, to: bytes.count - 1, by: 2).compactMap {
             try? pool.className(at: index(bytes, $0), source: thisClass)
         }
