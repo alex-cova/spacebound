@@ -1,0 +1,60 @@
+
+
+              |\      _,,,--,,_
+             /,`.-'`'   ._  \-;;,_
+  _______ __|,4-  ) )_   .;.(__`'-'__     ___ __    _ ___ _______
+ |       | '---''(_/._)-'(_\_)   |   |   |   |  |  | |   |       |
+ |    _  |    ___|_     _|       |   |   |   |   |_| |   |       | __ _ _
+ |   |_| |   |___  |   | |       |   |   |   |       |   |       | \ \ \ \
+ |    ___|    ___| |   | |      _|   |___|   |  _    |   |      _|  \ \ \ \
+ |   |   |   |___  |   | |     |_|       |   | | |   |   |     |_    ) ) ) )
+ |___|   |_______| |___| |_______|_______|___|_|  |__|___|_______|  / / / /
+ ==================================================================/_/_/_/
+
+:: Built with Spring Boot :: 4.2.1
+
+
+2026-12-27T21:46:40.835-06:00  INFO 59929 --- [           main] o.s.s.petclinic.PetClinicApplicationKt   : Starting PetClinicApplicationKt v4.2.0 using Java 21.0.11 with PID 59929 (/private/tmp/sb-postmerge-petclinic-o0/petclinic started by alex in /Users/alex/Developer/spacebound)
+2026-12-27T21:46:40.835-06:00  INFO 59929 --- [           main] o.s.s.petclinic.PetClinicApplicationKt   : No active profile set, falling back to 1 default profile: "default"
+2026-12-27T21:46:41.493-06:00  INFO 59929 --- [           main] .s.d.r.c.RepositoryConfigurationDelegate : Bootstrapping Spring Data JPA repositories in DEFERRED mode.
+2026-12-27T21:46:41.520-06:00  INFO 59929 --- [           main] .s.d.r.c.RepositoryConfigurationDelegate : Finished Spring Data repository scanning in 18 ms. Found 4 JPA repository interfaces.
+2026-12-27T21:46:42.663-06:00  INFO 59929 --- [           main] o.s.boot.tomcat.TomcatWebServer          : Tomcat initialized with port 18094 (http)
+2026-12-27T21:46:42.667-06:00  INFO 59929 --- [           main] o.apache.catalina.core.StandardService   : Starting service [Tomcat]
+2026-12-27T21:46:42.667-06:00  INFO 59929 --- [           main] o.apache.catalina.core.StandardEngine    : Starting Servlet engine: [Apache Tomcat/11.0.30]
+2026-12-27T21:46:42.673-06:00  INFO 59929 --- [           main] b.w.c.s.WebApplicationContextInitializer : Root WebApplicationContext: initialization completed in 1833 ms
+2026-12-27T21:46:43.169-06:00  INFO 59929 --- [           main] com.zaxxer.hikari.HikariDataSource       : HikariPool-1 - Starting...
+2026-12-27T21:46:43.180-06:00  INFO 59929 --- [           main] com.zaxxer.hikari.pool.HikariPool        : HikariPool-1 - Added connection conn0: url=jdbc:h2:mem:ad1e5ba6-166f-48fe-8ac5-b5d24dfbabf5 user=SA
+2026-12-27T21:46:43.180-06:00  INFO 59929 --- [           main] com.zaxxer.hikari.HikariDataSource       : HikariPool-1 - Start completed.
+2026-12-27T21:46:43.284-06:00  INFO 59929 --- [         task-1] org.hibernate.orm.jpa                    : HHH008540: Processing PersistenceUnitInfo [name: default]
+2026-12-27T21:46:43.289-06:00  INFO 59929 --- [         task-1] org.hibernate.orm.core                   : HHH000001: Hibernate ORM core version 7.4.18.Final
+2026-12-27T21:46:43.314-06:00  INFO 59929 --- [         task-1] o.s.o.j.p.SpringPersistenceUnitInfo      : No LoadTimeWeaver setup: ignoring JPA class transformer
+2026-12-27T21:46:43.316-06:00  INFO 59929 --- [         task-1] org.hibernate.orm.connections.pooling    : HHH10001005: Database info:
+	Database JDBC URL [jdbc:h2:mem:ad1e5ba6-166f-48fe-8ac5-b5d24dfbabf5]
+	Database driver: H2 JDBC Driver
+	Database dialect: H2Dialect
+	Database version: 2.5.252
+	Default catalog/schema: AD1E5BA6-166F-48FE-8AC5-B5D24DFBABF5/PUBLIC
+	Autocommit mode: undefined/unknown
+	Isolation level: READ_COMMITTED [default READ_COMMITTED]
+	JDBC fetch size: 100
+	Pool: DataSourceConnectionProvider
+	Minimum pool size: undefined/unknown
+	Maximum pool size: undefined/unknown
+2026-12-27T21:46:43.489-06:00  INFO 59929 --- [         task-1] org.hibernate.orm.core                   : HHH000489: No JTA platform available (set 'hibernate.transaction.jta.platform' to enable JTA platform integration)
+2026-12-27T21:46:43.491-06:00  INFO 59929 --- [         task-1] j.LocalContainerEntityManagerFactoryBean : Initialized JPA EntityManagerFactory for persistence unit 'default'
+2026-12-27T21:46:44.819-06:00  WARN 59929 --- [           main] i.m.c.i.binder.jvm.JvmGcMetrics          : GC notifications will not be available because MemoryPoolMXBeans are not provided by the JVM
+2026-12-27T21:46:44.819-06:00  WARN 59929 --- [           main] i.m.c.i.binder.jvm.JvmGcMetrics          : GC notifications will not be available because no GarbageCollectorMXBean of the JVM provides any. GCs=[]
+2026-12-27T21:46:44.952-06:00  INFO 59929 --- [           main] o.s.b.a.e.web.EndpointLinksResolver      : Exposing 13 endpoints beneath base path '/actuator'
+2026-12-27T21:46:45.151-06:00  INFO 59929 --- [           main] o.s.boot.tomcat.TomcatWebServer          : Tomcat started on port 18094 (http) with context path '/'
+2026-12-27T21:46:45.153-06:00  INFO 59929 --- [           main] DeferredRepositoryInitializationListener : Triggering deferred initialization of Spring Data repositories…
+2026-12-27T21:46:45.182-06:00  INFO 59929 --- [io-18094-exec-1] o.a.c.c.C.[Tomcat].[localhost].[/]       : Initializing Spring DispatcherServlet 'dispatcherServlet'
+2026-12-27T21:46:45.182-06:00  INFO 59929 --- [io-18094-exec-1] o.s.web.servlet.DispatcherServlet        : Initializing Servlet 'dispatcherServlet'
+2026-12-27T21:46:45.200-06:00  INFO 59929 --- [io-18094-exec-1] o.s.web.servlet.DispatcherServlet        : Completed initialization in 18 ms
+2026-12-27T21:46:45.223-06:00  INFO 59929 --- [           main] o.s.d.j.r.query.QueryEnhancerFactories   : Hibernate is in classpath; If applicable, HQL parser will be used.
+2026-12-27T21:46:45.835-06:00  INFO 59929 --- [           main] DeferredRepositoryInitializationListener : Spring Data repositories initialized
+2026-12-27T21:46:45.852-06:00  INFO 59929 --- [           main] o.s.s.petclinic.PetClinicApplicationKt   : Started PetClinicApplicationKt in 5.079 seconds (process running for 5.197)
+2026-12-27T21:46:45.857-06:00  INFO 59929 --- [ionShutdownHook] o.s.boot.tomcat.GracefulShutdown         : Commencing graceful shutdown. Waiting for active requests to complete
+2026-12-27T21:46:47.909-06:00  INFO 59929 --- [tomcat-shutdown] o.s.boot.tomcat.GracefulShutdown         : Graceful shutdown complete
+2026-12-27T21:46:47.919-06:00  INFO 59929 --- [ionShutdownHook] j.LocalContainerEntityManagerFactoryBean : Closing JPA EntityManagerFactory for persistence unit 'default'
+2026-12-27T21:46:47.923-06:00  INFO 59929 --- [ionShutdownHook] com.zaxxer.hikari.HikariDataSource       : HikariPool-1 - Shutdown initiated...
+2026-12-27T21:46:47.924-06:00  INFO 59929 --- [ionShutdownHook] com.zaxxer.hikari.HikariDataSource       : HikariPool-1 - Shutdown completed.

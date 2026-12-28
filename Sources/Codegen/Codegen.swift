@@ -761,7 +761,7 @@ struct ModuleGen {
                 llvmDeclare(
                     mangled: mangled, returns: parsed.returns, params: parsed.parameters,
                     isStatic: method.accessFlags & 0x0008 != 0
-                ).replacingOccurrences(of: "declare ", with: "define " + localLinkage) + " {")
+                ).replacingOccurrences(of: "declare ", with: "define " + localLinkage) + " nounwind {")
             bodies.append(
                 "  call void @spacebound_throw_builtin(ptr \(constPtr(exception, exceptionLength)), ptr \(constPtr(message, messageLength)))"
             )
@@ -2078,7 +2078,7 @@ struct ModuleGen {
             let list = staticRoots.map { "ptr @\($0)" }.joined(separator: ", ")
             emit("@.gcroots = private constant [\(staticRoots.count) x ptr] [\(list)]")
         }
-        emit("define internal void @\(registerFn)() {")
+        emit("define internal void @\(registerFn)() nounwind {")
         emit("entry:")
         if !staticRoots.isEmpty {
             emit("  call void @spacebound_gc_register_statics(ptr @.gcroots, i32 \(staticRoots.count))")
@@ -2237,7 +2237,7 @@ struct ModuleGen {
                 emit(declare)
             }
         }
-        emit("define void @\(guardName)() {")
+        emit("define void @\(guardName)() nounwind {")
         emit("entry:")
         // The acquire pairs with the release in `spacebound_clinit_end`, so a
         // thread that sees 2 also sees what the initializer wrote.
@@ -2682,7 +2682,7 @@ struct MethodEmitter {
         let mangled = mangleMethod(
             className: classFile.thisClass, name: method.name, descriptor: method.descriptor)
         let localLinkage = isModuleLocalMethod(method, in: classFile) ? "internal " : ""
-        emit("define \(localLinkage)\(llvmReturn(parsed.returns)) @\(mangled)(\(llvmParamList(parsed.parameters, isStatic: isStatic))) {")
+        emit("define \(localLinkage)\(llvmReturn(parsed.returns)) @\(mangled)(\(llvmParamList(parsed.parameters, isStatic: isStatic))) nounwind {")
         emit("entry:")
         for i in 0 ..< maxLocals {
             emit("  %l\(i) = alloca i64")
@@ -12213,7 +12213,7 @@ struct MethodEmitter {
         var ir = LambdaIR()
         let retZero = lambdaZeroReturn(samParsed)
         ir.emit(
-            "define internal \(llvmReturn(samParsed.returns)) @\(trampoline)(\(llvmParamList(samParsed.parameters, isStatic: false))) {"
+            "define internal \(llvmReturn(samParsed.returns)) @\(trampoline)(\(llvmParamList(samParsed.parameters, isStatic: false))) nounwind {"
         )
         ir.emit("entry:")
         let prepared = try prepareLambdaOperands(site, ir: &ir, retZero: retZero)
@@ -13568,7 +13568,7 @@ extension ModuleGen {
                 guardName: guardName, wantReceiver: true))
         }
         var out: [String] = []
-        out.append("define internal ptr @\(sym)(i32 %id, ptr %obj, ptr %args) {")
+        out.append("define internal ptr @\(sym)(i32 %id, ptr %obj, ptr %args) nounwind {")
         out.append("entry:")
         out.append("  \(frame)")
         out.append("  switch i32 %id, label %Bad [")
@@ -13894,7 +13894,7 @@ extension ModuleGen {
                 ctorTrap: ctorTrap, allocSize: allocSize, metaGlobal: metaGlobal))
         }
         var out: [String] = []
-        out.append("define internal ptr @\(sym)(i32 %id, ptr %args) {")
+        out.append("define internal ptr @\(sym)(i32 %id, ptr %args) nounwind {")
         out.append("entry:")
         out.append("  \(frame)")
         out.append("  switch i32 %id, label %Bad [")

@@ -28,7 +28,7 @@ struct ProxyCall {
         let expected = result == "ptr" && type != "java/lang/Object" ? text("type", type) : nil
 
         let parameters = ["ptr %self"] + kinds.enumerated().map { "\(reflectSlotLLVMType($1) ?? "ptr") %a\($0)" }
-        lines.append("define linkonce_odr \(result) @\(symbol)(\(parameters.joined(separator: ", "))) {")
+        lines.append("define linkonce_odr \(result) @\(symbol)(\(parameters.joined(separator: ", "))) nounwind {")
         lines.append("  %args = call ptr @spacebound_new_objarray(ptr @spacebound_Object_class, i32 \(kinds.count))")
         for (i, kind) in kinds.enumerated() {
             var value = "%a\(i)"

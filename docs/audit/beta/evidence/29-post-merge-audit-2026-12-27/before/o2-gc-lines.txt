@@ -1,0 +1,9 @@
+spacebound: gc 1: 32769 KB allocated, 5211 KB live, 14.64 ms
+spacebound: gc 2: 32786 KB allocated, 6954 KB live, 4.89 ms
+spacebound: gc 3: 32800 KB allocated, 7838 KB live, 5.35 ms
+spacebound: gc 4: 32793 KB allocated, 9683 KB live, 7.30 ms
+spacebound: gc 5: 32769 KB allocated, 12447 KB live, 9.58 ms
+spacebound: gc 6: 32774 KB allocated, 13368 KB live, 10.12 ms
+spacebound: gc 7: 32782 KB allocated, 14445 KB live, 10.58 ms
+spacebound: gc 8: 32806 KB allocated, 18373 KB live, 12.21 ms
+spacebound: gc 9: 32776 KB allocated, 20849 KB live, 17.84 ms

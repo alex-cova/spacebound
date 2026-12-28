@@ -4324,10 +4324,44 @@ void spacebound_sb_set_length(void *v, int new_length) {
         free(u);
         return;
     }
-    while (sb->units < new_length) {
-        char zero = 0;
-        sb_put(sb, &zero, 1);
+    // Follow the JDK's capacity arithmetic where it overflows. A UTF-16
+    // builder computes the target byte index as newLength << 1; near
+    // Integer.MAX_VALUE that is negative, and the JDK's fill throws
+    // IllegalArgumentException instead of allocating. A Latin-1 builder
+    // reports an OutOfMemoryError at the array limit. Growth is done in one
+    // step, so a large but valid length does not copy the buffer per char.
+    int coder = sb->ascii ? 0 : 1;
+    if (coder) {
+        int shifted = (int)((unsigned int)new_length << 1);
+        if (shifted < 0) {
+            int value_bytes = (sb->ccap > 0 ? sb->ccap : 0) << 1;
+            int min_growth = shifted - value_bytes;
+            if (min_growth > 0) {
+                spacebound_throw_builtin("java/lang/OutOfMemoryError",
+                    "Required length exceeds implementation limit");
+                return;
+            }
+            char buf[80];
+            snprintf(buf, sizeof(buf), "fromIndex(%d) > toIndex(%d)", sb->units << 1, shifted);
+            spacebound_throw_builtin("java/lang/IllegalArgumentException", buf);
+            return;
+        }
+    } else if (new_length > 2147483639) {
+        spacebound_throw_builtin("java/lang/OutOfMemoryError",
+            "Required length exceeds implementation limit");
+        return;
     }
+    long extra = (long)new_length - sb->units;
+    if (extra < 0 || (long)sb->len + extra > 2147483639 || sb->len + (int)extra < 0) {
+        spacebound_throw_builtin("java/lang/OutOfMemoryError",
+            "Requested array size exceeds VM limit");
+        return;
+    }
+    sb_reserve(sb, (int)extra);
+    memset(sb->buf + sb->len, 0, (size_t)extra);
+    sb->len += (int)extra;
+    sb->units = new_length;
+    sb_note_units(sb);
 }
 
 void spacebound_sb_set_charat(void *v, int index, int ch) {
