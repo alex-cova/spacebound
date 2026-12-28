@@ -54,6 +54,11 @@ for seed in $RANDOM_SEEDS; do
 done
 
 check HiddenMethods "$OUT/src"
+check one.two_Leaf "$OUT/src"
+
+mkdir -p "$OUT/edges"
+generate EdgeCode "$OUT/edges"
+check Edges "$OUT/edges"
 
 # Positions in long texts, which take the square of the length if counted from the start.
 check LongTexts "$OUT/src"

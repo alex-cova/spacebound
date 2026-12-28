@@ -92,6 +92,9 @@ What is unsupported by design:
 | 191 | Starts or serves a JVM |
 | 37 | The vector incubator |
 
+A class whose name with its package is longer than 500 bytes stops the build.
+The JVM takes 65,535. The longest name in the libraries of the test programs has 213.
+
 The full tables, for programs too:
 
 - [`java-base-inventory.tsv`](java-base-inventory.tsv): each class, its status, where its code comes from, and its blockers
