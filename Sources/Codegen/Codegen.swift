@@ -310,6 +310,10 @@ public struct CodegenContext: Sendable {
     /// Then `InetAddress.resolver()` runs the JDK's ServiceLoader path instead
     /// of the built-in resolver hook.
     public let hasHostResolverProvider: Bool
+    /// Whether reflection tables are kept only for classes reflection can
+    /// reach (`--reflection=app`). Other classes still register their class
+    /// modifiers and nesting but carry no member or annotation tables.
+    public let reflectionTablesForReflectedOnly: Bool
 
     public init(
         hierarchy: ClassHierarchy, clinits: Set<String>, targetTriple: String,
@@ -329,10 +333,12 @@ public struct CodegenContext: Sendable {
         missingClasses: MissingClasses = .none,
         jdkData: [String: [UInt8]] = [:],
         recordsCoverage: Bool = false,
-        hasHostResolverProvider: Bool = false
+        hasHostResolverProvider: Bool = false,
+        reflectionTablesForReflectedOnly: Bool = false
     ) {
         self.recordsCoverage = recordsCoverage
         self.hasHostResolverProvider = hasHostResolverProvider
+        self.reflectionTablesForReflectedOnly = reflectionTablesForReflectedOnly
         self.jdkData = jdkData
         self.missingClasses = missingClasses
         self.hierarchy = hierarchy
@@ -755,11 +761,12 @@ struct ModuleGen {
             let reason = reasons[method.name + method.descriptor].map { ": \($0)" } ?? ""
             let (message, messageLength) = stringConstant(
                 "Spacebound cannot compile \(name).\(method.name)\(reason)", prefix: ".unsupported")
+            let localLinkage = isModuleLocalMethod(method, in: classFile) ? "internal " : ""
             bodies.append(
                 llvmDeclare(
                     mangled: mangled, returns: parsed.returns, params: parsed.parameters,
                     isStatic: method.accessFlags & 0x0008 != 0
-                ).replacingOccurrences(of: "declare ", with: "define ") + " {")
+                ).replacingOccurrences(of: "declare ", with: "define " + localLinkage) + " {")
             bodies.append(
                 "  call void @spacebound_throw_builtin(ptr \(constPtr(exception, exceptionLength)), ptr \(constPtr(message, messageLength)))"
             )
@@ -1720,7 +1727,7 @@ struct ModuleGen {
                     "declare \(llvmReturn(parsed.returns)) @\(function)(\(llvmArgTypes(parsed.parameters, isStatic: false)))")
             }
         }
-        emit("@\(mangleVtable(className: cls)) = constant [\(entries.count) x ptr] [\(entries.joined(separator: ", "))]")
+        emit("@\(mangleVtable(className: cls)) = private constant [\(entries.count) x ptr] [\(entries.joined(separator: ", "))]")
         // Class name constant.
         let (nameLabel, nameLen) = stringConstant(cls, prefix: ".cls")
         // Super metadata reference (loaded super, builtin Object, or null).
@@ -1936,7 +1943,7 @@ struct ModuleGen {
                 vtableRef = "ptr null"
             } else {
                 emit(
-                    "@\(vtable) = constant [\(entries.count) x ptr] [\(entries.joined(separator: ", "))]"
+                    "@\(vtable) = private constant [\(entries.count) x ptr] [\(entries.joined(separator: ", "))]"
                 )
                 vtableRef = "ptr @\(vtable)"
             }
@@ -1952,10 +1959,10 @@ struct ModuleGen {
             }
             let refsRef = emitReferenceMap(captures.map { 8 + 8 * $0.offset }, weak: nil, className: lam.className)
             emit(
-                "@\(meta) = global %spacebound_class_t { ptr @spacebound_Class_class, ptr \(constPtr(nameLabel, bytes.count + 1)), ptr @spacebound_Object_class, \(vtableRef), i32 \(entries.count), \(refsRef) }"
+                "@\(meta) = internal global %spacebound_class_t { ptr @spacebound_Class_class, ptr \(constPtr(nameLabel, bytes.count + 1)), ptr @spacebound_Object_class, \(vtableRef), i32 \(entries.count), \(refsRef) }"
             )
             if lam.captureCount == 0 {
-                emit("@\(mangleLambdaSingleton(className: lam.className)) = global ptr null")
+                emit("@\(mangleLambdaSingleton(className: lam.className)) = internal global ptr null")
             }
         }
     }
@@ -2066,7 +2073,7 @@ struct ModuleGen {
             let list = staticRoots.map { "ptr @\($0)" }.joined(separator: ", ")
             emit("@.gcroots = private constant [\(staticRoots.count) x ptr] [\(list)]")
         }
-        emit("define void @\(registerFn)() {")
+        emit("define internal void @\(registerFn)() {")
         emit("entry:")
         if !staticRoots.isEmpty {
             emit("  call void @spacebound_gc_register_statics(ptr @.gcroots, i32 \(staticRoots.count))")
@@ -2218,7 +2225,7 @@ struct ModuleGen {
         let nameLabel = ".clinit.name"
         emit("@\(nameLabel) = private unnamed_addr constant [\(Array(cls.utf8).count + 1) x i8] c\"\(llvmEscape(cls))\\00\"")
         let name = constPtr(nameLabel, Array(cls.utf8).count + 1)
-        emit("@\(state) = global i8 0")
+        emit("@\(state) = internal global i8 0")
         for other in guards {
             let declare = "declare void @\(mangleGuard(className: other))()"
             if !declares.contains(declare) {
@@ -2573,6 +2580,20 @@ func llvmArgTypes(_ types: [JvmType], isStatic: Bool) -> String {
 
 // MARK: - Method emission
 
+/// Whether a generated method can have internal linkage in its class module.
+/// `<clinit>` runs only through its class's guard. A private method has no
+/// vtable slot and can be called from another class only through a nest, so a
+/// class with no nest attributes keeps it local. Reflection tables and
+/// helpers in the same module still reach it by address.
+func isModuleLocalMethod(_ method: MethodInfo, in classFile: ClassFile) -> Bool {
+    if method.name == "<clinit>" { return true }
+    // A private constructor can be named by a synthetic hook that makes an
+    // instance in another module (`ThreadMethods.systemGroup` makes
+    // `ThreadGroup`), so only ordinary private methods can stay local.
+    guard method.name != "<init>", method.accessFlags & 0x0002 != 0 else { return false }
+    return !classFile.attributes.contains { $0.name == "NestHost" || $0.name == "NestMembers" }
+}
+
 struct MethodEmitter {
     let classFile: ClassFile
     let method: MethodInfo
@@ -2655,7 +2676,8 @@ struct MethodEmitter {
         let isStatic = method.accessFlags & 0x0008 != 0
         let mangled = mangleMethod(
             className: classFile.thisClass, name: method.name, descriptor: method.descriptor)
-        emit("define \(llvmReturn(parsed.returns)) @\(mangled)(\(llvmParamList(parsed.parameters, isStatic: isStatic))) {")
+        let localLinkage = isModuleLocalMethod(method, in: classFile) ? "internal " : ""
+        emit("define \(localLinkage)\(llvmReturn(parsed.returns)) @\(mangled)(\(llvmParamList(parsed.parameters, isStatic: isStatic))) {")
         emit("entry:")
         for i in 0 ..< maxLocals {
             emit("  %l\(i) = alloca i64")
@@ -12193,7 +12215,7 @@ struct MethodEmitter {
         var ir = LambdaIR()
         let retZero = lambdaZeroReturn(samParsed)
         ir.emit(
-            "define \(llvmReturn(samParsed.returns)) @\(trampoline)(\(llvmParamList(samParsed.parameters, isStatic: false))) {"
+            "define internal \(llvmReturn(samParsed.returns)) @\(trampoline)(\(llvmParamList(samParsed.parameters, isStatic: false))) {"
         )
         ir.emit("entry:")
         let prepared = try prepareLambdaOperands(site, ir: &ir, retZero: retZero)
@@ -13241,9 +13263,24 @@ extension ModuleGen {
         let tableLines: [String]
     }
 
+    /// Whether this class keeps its member and annotation reflection tables.
+    /// In `app` mode a class outside the reflected set still registers its
+    /// modifiers and nesting, but its tables are empty. Annotation types stay,
+    /// because visibility asks for their own `@Retention` row.
+    private var keepsReflectionTables: Bool {
+        guard context.reflectionTablesForReflectedOnly else { return true }
+        return context.isReflected(classFile.thisClass)
+            || context.expressionClasses.contains(classFile.thisClass)
+            || classFile.accessFlags & 0x2000 != 0
+    }
+
     /// Queues reflection name/descriptor strings, then returns LLVM table lines
     /// (emit those after the string-constant pass).
     mutating func prepareReflectionRegistry(emittedBodies: Set<String>, statics: Set<String>) -> ReflectPrep {
+        if !keepsReflectionTables {
+            return ReflectPrep(
+                info: (0, 0, 0, 0, nil, nil, nil, nil), tableLines: [])
+        }
         let stem = mangleComponent(classFile.thisClass)
         var rows: [ReflectRow] = []
         for method in classFile.reflectedMethods {
@@ -13298,7 +13335,7 @@ extension ModuleGen {
                 }
                 let excArr = "sb_rfl_e_\(stem)_\(tag)\(i)"
                 preamble.append(
-                    "@\(excArr) = constant [\(excPtrs.count) x ptr] [\(excPtrs.joined(separator: ", "))]"
+                    "@\(excArr) = private constant [\(excPtrs.count) x ptr] [\(excPtrs.joined(separator: ", "))]"
                 )
                 excRef = "ptr @\(excArr)"
             }
@@ -13331,7 +13368,7 @@ extension ModuleGen {
             )
         }
         return preamble + [
-            "@\(arrayName) = constant [\(entries.count) x %sb_reflect_method_t] [\(entries.joined(separator: ", "))]",
+            "@\(arrayName) = private constant [\(entries.count) x %sb_reflect_method_t] [\(entries.joined(separator: ", "))]",
         ]
     }
 
@@ -13342,6 +13379,7 @@ extension ModuleGen {
     }
 
     var reflectInvokeNeeded: Bool {
+        guard keepsReflectionTables else { return false }
         guard context.isReflected(classFile.thisClass) || context.expressionClasses.contains(classFile.thisClass)
             || isRecordClassFile
         else { return false }
@@ -13556,7 +13594,7 @@ extension ModuleGen {
                 guardName: guardName, wantReceiver: true))
         }
         var out: [String] = []
-        out.append("define ptr @\(sym)(i32 %id, ptr %obj, ptr %args) {")
+        out.append("define internal ptr @\(sym)(i32 %id, ptr %obj, ptr %args) {")
         out.append("entry:")
         out.append("  \(frame)")
         out.append("  switch i32 %id, label %Bad [")
@@ -13882,7 +13920,7 @@ extension ModuleGen {
                 ctorTrap: ctorTrap, allocSize: allocSize, metaGlobal: metaGlobal))
         }
         var out: [String] = []
-        out.append("define ptr @\(sym)(i32 %id, ptr %args) {")
+        out.append("define internal ptr @\(sym)(i32 %id, ptr %args) {")
         out.append("entry:")
         out.append("  \(frame)")
         out.append("  switch i32 %id, label %Bad [")
@@ -14081,7 +14119,7 @@ extension ModuleGen {
             if !memberEntries.isEmpty {
                 let arr = "sb_rfl_an_\(stem)_\(i)"
                 preamble.append(
-                    "@\(arr) = constant [\(memberEntries.count) x %sb_reflect_anno_member_t] [\(memberEntries.joined(separator: ", "))]"
+                    "@\(arr) = private constant [\(memberEntries.count) x %sb_reflect_anno_member_t] [\(memberEntries.joined(separator: ", "))]"
                 )
                 membersRef = "ptr @\(arr)"
             }
@@ -14105,7 +14143,7 @@ extension ModuleGen {
             )
         }
         preamble.append(
-            "@sb_refl_a_\(stem) = constant [\(entries.count) x %sb_reflect_anno_t] [\(entries.joined(separator: ", "))]"
+            "@sb_refl_a_\(stem) = private constant [\(entries.count) x %sb_reflect_anno_t] [\(entries.joined(separator: ", "))]"
         )
         return preamble
     }
@@ -14149,6 +14187,6 @@ extension ModuleGen {
             )
         }
         return
-            "@\(arrayName) = constant [\(entries.count) x %sb_reflect_field_t] [\(entries.joined(separator: ", "))]"
+            "@\(arrayName) = private constant [\(entries.count) x %sb_reflect_field_t] [\(entries.joined(separator: ", "))]"
     }
 }
