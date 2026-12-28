@@ -46,7 +46,8 @@ private let replacedMethods: [String: Set<String>] = [
     ],
     "java/lang/ThreadBuilders": ["newVirtualThread"],
     "java/net/NetworkInterface": ["getAll", "getByIndex0", "getByInetAddress0", "getByName0"],
-    "java/lang/SecurityManager": ["addNonExportedPackages"],
+    "java/lang/ProcessHandleImpl$Info": ["info0"],
+    "java/lang/SecurityManager": ["addNonExportedPackages", "getClassContext"],
     "java/security/AccessController": ["doPrivileged", "doPrivilegedWithCombiner", "getProtectionDomain"],
     "java/net/URL": ["checkSpecifyHandler"],
     "java/time/chrono/HijrahChronology": ["readConfigProperties"],
@@ -56,7 +57,8 @@ private let replacedMethods: [String: Set<String>] = [
     "jdk/internal/access/SharedSecrets": ["ensureClassInitialized"],
     "jdk/internal/misc/TerminatingThreadLocal": ["register"],
     "sun/management/MemoryImpl": ["getMemoryUsage0"],
-    "sun/management/ThreadImpl": ["getThreads", "findDeadlockedThreads", "findMonitorDeadlockedThreads"],
+    "sun/management/ThreadImpl": ["findDeadlockedThreads0", "findMonitorDeadlockedThreads0", "getThreads"],
+    "sun/management/VMManagementImpl": ["isSynchronizerUsageSupported"],
     "sun/reflect/misc/MethodUtil": ["invoke"],
 ]
 
@@ -87,7 +89,7 @@ public func addedMethod(caller: String, owner: String, name: String, descriptor:
 /// The class that has the static fields of `owner` which the runtime does not.
 /// The caller asks whether it declares one.
 public func addedFields(owner: String) -> String? {
-    runtimeClasses.contains(owner) ? owner + "Methods" : nil
+    owner == "java/lang/System" ? "java/lang/StandardInput" : runtimeClasses.contains(owner) ? owner + "Methods" : nil
 }
 
 /// The number of a thread that `ConcurrentHashMap` and the adders spread their

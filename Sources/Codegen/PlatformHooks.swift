@@ -132,23 +132,19 @@ func runtimeFunction(owner: String, name: String, descriptor: String, isStatic: 
     case ("apple/security/KeychainStore", "_scanKeychain", _, false):
         return "spacebound_keychain_scan"
     case ("java/lang/ProcessEnvironment", "environ", _, true):
-        return "spacebound_process_environ"
+        return "spacebound_process_environment"
     case ("java/lang/ProcessHandleImpl", "getProcessPids0", _, true):
-        return "spacebound_process_get_pids"
+        return "spacebound_process_list"
     case ("java/lang/ProcessHandleImpl", "waitForProcessExit0", _, true):
-        return "spacebound_process_wait_exit"
-    case ("java/lang/ProcessHandleImpl$Info", "info0", _, false):
-        return "spacebound_process_info"
+        return "spacebound_process_wait"
     case ("java/lang/ProcessImpl", "init", _, true):
         return "spacebound_process_init"
     case ("java/lang/ProcessImpl", "forkAndExec", _, false):
-        return "spacebound_process_fork_exec"
+        return "spacebound_process_start_program"
     case ("java/lang/Shutdown", "beforeHalt", _, true):
         return "spacebound_shutdown_before_halt"
     case ("java/lang/Shutdown", "halt0", _, true):
         return "spacebound_shutdown_halt"
-    case ("java/lang/SecurityManager", "getClassContext", _, false):
-        return "spacebound_security_class_context"
     case ("java/lang/Throwable", "fillInStackTrace", "(I)Ljava/lang/Throwable;", false):
         return "spacebound_throwable_fill_depth"
     case ("jdk/internal/misc/PreviewFeatures", "isPreviewEnabled", _, true):

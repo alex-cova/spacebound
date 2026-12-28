@@ -19,7 +19,10 @@ struct OptimizationLevelTests {
         #expect(BuildRequest(output: "a", runtimeDir: "r", inputs: []).optimization == .none)
         #expect(LibRequest(runtimeDir: "r", inputs: []).optimization == .none)
         #expect(OptimizationLevel.none.irFlags == ["-O0"])
-        #expect(OptimizationLevel.none.cFlags == ["-O0", "-ffunction-sections", "-fdata-sections"])
+        #expect(
+            OptimizationLevel.none.cFlags
+                == ["-O0", "-ffunction-sections", "-fdata-sections", "-fno-unwind-tables",
+                    "-fno-asynchronous-unwind-tables"])
     }
 
     @Test("-O2 keeps the C runtime's aliasing, overflow, and rounding rules")
@@ -27,7 +30,10 @@ struct OptimizationLevelTests {
         #expect(OptimizationLevel.speed.irFlags == ["-O2"])
         let c = OptimizationLevel.speed.cFlags
         #expect(c.first == "-O2")
-        for flag in ["-ffunction-sections", "-fno-strict-aliasing", "-fwrapv", "-ffp-contract=off"] {
+        for flag in [
+            "-ffunction-sections", "-fno-strict-aliasing", "-fwrapv", "-ffp-contract=off",
+            "-fno-unwind-tables", "-fno-asynchronous-unwind-tables",
+        ] {
             #expect(c.contains(flag))
         }
     }

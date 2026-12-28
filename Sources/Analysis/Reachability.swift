@@ -1910,6 +1910,9 @@ func needsPrintStreamClass(_ insn: Instruction, in classFile: ClassFile) -> Bool
             let target = methodTarget(classFile: classFile, index: index, source: classFile.thisClass)
         else { return false }
         return target.owner == printStreamClass && !["println", "print", "flush"].contains(target.name)
+    case .invokestatic:
+        guard let target = methodTarget(classFile: classFile, index: index, source: classFile.thisClass) else { return false }
+        return target.owner == "java/lang/System" && ["setOut", "setErr"].contains(target.name)
     default: return false
     }
 }
@@ -2179,7 +2182,7 @@ private func runtimeHookEdges(caller: String?, owner: String, name: String, desc
         edges.sites.append(VirtualSite(
             receiverRoot: println.className, name: println.name, descriptor: println.descriptor,
             isInterface: false))
-    case (_, "printStackTrace") where descriptor == "(Ljava/io/PrintStream;)V":
+    case (_, "printStackTrace") where ["()V", "(Ljava/io/PrintStream;)V"].contains(descriptor):
         edges.sites.append(VirtualSite(
             receiverRoot: printStreamClass, name: "println", descriptor: "(Ljava/lang/String;)V", isInterface: false))
     case (threadOwner, "setUncaughtExceptionHandler"), (threadOwner, "setDefaultUncaughtExceptionHandler"),

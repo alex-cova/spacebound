@@ -280,6 +280,8 @@ typedef struct {
     // The Object.wait in progress, guarded by sleep_mu.
     struct monitor_node *waiting_monitor;
     struct monitor_waiter *waiter;
+    // The monitor that it waits to enter, guarded by sleep_mu.
+    struct monitor_node *wanted_monitor;
     // Maps of ThreadLocal and InheritableThreadLocal values.
     void *locals[2];
     int daemon;
@@ -4314,10 +4316,44 @@ void spacebound_sb_set_length(void *v, int new_length) {
         free(u);
         return;
     }
-    while (sb->units < new_length) {
-        char zero = 0;
-        sb_put(sb, &zero, 1);
+    // Follow the JDK's capacity arithmetic where it overflows. A UTF-16
+    // builder computes the target byte index as newLength << 1; near
+    // Integer.MAX_VALUE that is negative, and the JDK's fill throws
+    // IllegalArgumentException instead of allocating. A Latin-1 builder
+    // reports an OutOfMemoryError at the array limit. Growth is done in one
+    // step, so a large but valid length does not copy the buffer per char.
+    int coder = sb->ascii ? 0 : 1;
+    if (coder) {
+        int shifted = (int)((unsigned int)new_length << 1);
+        if (shifted < 0) {
+            int value_bytes = (sb->ccap > 0 ? sb->ccap : 0) << 1;
+            int min_growth = shifted - value_bytes;
+            if (min_growth > 0) {
+                spacebound_throw_builtin("java/lang/OutOfMemoryError",
+                    "Required length exceeds implementation limit");
+                return;
+            }
+            char buf[80];
+            snprintf(buf, sizeof(buf), "fromIndex(%d) > toIndex(%d)", sb->units << 1, shifted);
+            spacebound_throw_builtin("java/lang/IllegalArgumentException", buf);
+            return;
+        }
+    } else if (new_length > 2147483639) {
+        spacebound_throw_builtin("java/lang/OutOfMemoryError",
+            "Required length exceeds implementation limit");
+        return;
     }
+    long extra = (long)new_length - sb->units;
+    if (extra < 0 || (long)sb->len + extra > 2147483639 || sb->len + (int)extra < 0) {
+        spacebound_throw_builtin("java/lang/OutOfMemoryError",
+            "Requested array size exceeds VM limit");
+        return;
+    }
+    sb_reserve(sb, (int)extra);
+    memset(sb->buf + sb->len, 0, (size_t)extra);
+    sb->len += (int)extra;
+    sb->units = new_length;
+    sb_note_units(sb);
 }
 
 void spacebound_sb_set_charat(void *v, int index, int ch) {
@@ -5955,50 +5991,7 @@ void spacebound_keychain_scan(void *store) {
     (void)store;
 }
 
-void *spacebound_process_environ(void) {
-    spacebound_class_t *bytes = spacebound_array_class("[B");
-    return spacebound_new_objarray(bytes, 0);
-}
-
-int spacebound_process_get_pids(long long pid, void *pids, void *starts, void *users) {
-    (void)pid;
-    (void)pids;
-    (void)starts;
-    (void)users;
-    return 0;
-}
-
-int spacebound_process_wait_exit(long long pid, int should_reap) {
-    (void)pid;
-    (void)should_reap;
-    return 0;
-}
-
-void spacebound_process_info(void *info, long long pid) {
-    (void)info;
-    (void)pid;
-}
-
 void spacebound_process_init(void) {
-}
-
-int spacebound_process_fork_exec(
-    void *process, int mode, void *helper, void *program, void *arguments, int argument_count,
-    void *environment, int environment_count, void *directory, void *fds, int redirect_error) {
-    (void)process;
-    (void)mode;
-    (void)helper;
-    (void)program;
-    (void)arguments;
-    (void)argument_count;
-    (void)environment;
-    (void)environment_count;
-    (void)directory;
-    (void)fds;
-    (void)redirect_error;
-    spacebound_throw_builtin("java/lang/UnsupportedOperationException",
-        "Spacebound does not start external processes");
-    return -1;
 }
 
 void spacebound_shutdown_before_halt(void) {
@@ -6007,11 +6000,6 @@ void spacebound_shutdown_before_halt(void) {
 void spacebound_shutdown_halt(int status) {
     fflush(NULL);
     _exit(status);
-}
-
-void *spacebound_security_class_context(void *manager) {
-    (void)manager;
-    return spacebound_new_objarray(&spacebound_Class_class, 0);
 }
 
 void *spacebound_throwable_fill_depth(void *exc, int depth) {
@@ -7900,6 +7888,16 @@ void spacebound_arraycopy(void *src, int src_pos, void *dst, int dst_pos, int le
 static spacebound_class_t print_stream_class = {CLASS_HEADER, "java/io/PrintStream", &spacebound_Object_class, NULL, 0};
 spacebound_print_stream_t spacebound_system_out = {&print_stream_class, 0};
 spacebound_print_stream_t spacebound_system_err = {&print_stream_class, 1};
+_Atomic(void *) spacebound_system_out_now = &spacebound_system_out;
+_Atomic(void *) spacebound_system_err_now = &spacebound_system_err;
+
+void spacebound_system_set_out(void *stream) {
+    atomic_store(&spacebound_system_out_now, stream);
+}
+
+void spacebound_system_set_err(void *stream) {
+    atomic_store(&spacebound_system_err_now, stream);
+}
 
 static FILE *println_file(int stream) {
     return stream == 1 ? stderr : stdout;
@@ -10741,6 +10739,21 @@ static void monitor_release(monitor_node_t *n) {
     pthread_cond_signal(&n->entry);
 }
 
+static void set_wanted_monitor(spacebound_thread_obj_t *self, monitor_node_t *n) {
+    pthread_mutex_lock(&self->sleep_mu);
+    self->wanted_monitor = n;
+    pthread_mutex_unlock(&self->sleep_mu);
+}
+
+// The owner of the monitor that a thread waits to enter, or NULL.
+void *spacebound_management_monitor_holder(void *thread) {
+    spacebound_thread_obj_t *t = thread;
+    pthread_mutex_lock(&t->sleep_mu);
+    void *owner = t->wanted_monitor ? atomic_load(&t->wanted_monitor->owner) : NULL;
+    pthread_mutex_unlock(&t->sleep_mu);
+    return owner == t ? NULL : owner;
+}
+
 void spacebound_monitor_enter(void *obj) {
     if (!obj) {
         spacebound_throw_builtin("java/lang/NullPointerException", NULL);
@@ -10762,11 +10775,13 @@ void spacebound_monitor_enter(void *obj) {
     pthread_mutex_unlock(&n->mu);
     _Atomic int *waits = &((spacebound_thread_obj_t *)self)->waits;
     atomic_store(waits, WAITS_FOR_MONITOR);
+    set_wanted_monitor(self, n);
     sb_gc_enter_safe();
     pthread_mutex_lock(&n->mu);
     monitor_acquire(n, self, 1);
     pthread_mutex_unlock(&n->mu);
     sb_gc_leave_safe();
+    set_wanted_monitor(self, NULL);
     atomic_store(waits, RUNS);
     n->users--; // not before leaving: a collection may be reading it
 }
@@ -32467,6 +32482,8 @@ static void sb_gc_mark_roots(void) {
         sb_gc_mark((uintptr_t)sysprop_entries[i].value);
     }
     sb_gc_mark((uintptr_t)properties);
+    sb_gc_mark((uintptr_t)atomic_load(&spacebound_system_out_now));
+    sb_gc_mark((uintptr_t)atomic_load(&spacebound_system_err_now));
     for (shutdown_hook_t *hook = shutdown_hooks; hook; hook = hook->next) {
         sb_gc_mark((uintptr_t)hook->thread);
     }
@@ -33428,6 +33445,7 @@ void spacebound_box_init_float_double(void *box, long long double_bits) {
 #include "sb_tls.h"
 #include "sb_zip.h"
 #include "sb_process.h"
+#include "sb_exec.h"
 
 // Runtime.totalMemory and freeMemory. The collector next runs when as much as
 // the threshold is in use on top of what it left.

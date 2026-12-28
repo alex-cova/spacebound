@@ -200,6 +200,66 @@ long long spacebound_process_parent(long long pid, long long started) {
     return process.parent;
 }
 
+// All processes, or the children of one, as many as the arrays hold. Returns how
+// many there are, or -1. The arrays of parents and start times can be null.
+int spacebound_process_list(long long of, void *pids, void *parents, void *starts) {
+    if (!pids) {
+        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
+        return -1;
+    }
+    int room = array_length_of(pids), count = 0;
+    if ((parents && array_length_of(parents) != room)
+        || (starts && array_length_of(starts) != room))
+    {
+        spacebound_throw_builtin("java/lang/IllegalArgumentException", "array sizes not equal");
+        return -1;
+    }
+#ifdef __APPLE__
+    int name[] = {CTL_KERN, KERN_PROC, KERN_PROC_ALL};
+    size_t size = 0;
+    if (sysctl(name, 3, NULL, &size, NULL, 0) != 0) {
+        return -1;
+    }
+    // More can have started since.
+    size += size / 4 + sizeof(struct kinfo_proc);
+    struct kinfo_proc *all = malloc(size);
+    if (!all || sysctl(name, 3, all, &size, NULL, 0) != 0) {
+        free(all);
+        return -1;
+    }
+    for (size_t i = 0; i < size / sizeof *all; i++) {
+        long long pid = all[i].kp_proc.p_pid;
+#else
+    DIR *all = opendir("/proc");
+    if (!all) {
+        return -1;
+    }
+    for (struct dirent *entry; (entry = readdir(all));) {
+        long long pid = atoll(entry->d_name);
+#endif
+        process_t process;
+        if (pid <= 0 || !read_process(pid, &process) || (of && process.parent != of)) {
+            continue;
+        }
+        if (count < room) {
+            ((long long *)ARRAY_DATA(pids))[count] = pid;
+            if (parents) {
+                ((long long *)ARRAY_DATA(parents))[count] = process.parent;
+            }
+            if (starts) {
+                ((long long *)ARRAY_DATA(starts))[count] = process.started;
+            }
+        }
+        count++;
+    }
+#ifdef __APPLE__
+    free(all);
+#else
+    closedir(all);
+#endif
+    return count;
+}
+
 int spacebound_process_signal(long long pid, long long started, int force) {
     process_t process;
     if (!read_process(pid, &process) || !is_same_process(&process, started)) {
