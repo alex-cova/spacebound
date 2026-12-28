@@ -108,7 +108,7 @@ public enum CallClass {
             pool: pool.build(), bootstrapMethods: [], sourceDigest: digest.finalize())
     }
 
-    private static func returnOpcode(of descriptor: String) -> UInt8 {
+    static func returnOpcode(of descriptor: String) -> UInt8 {
         switch descriptor[descriptor.index(after: descriptor.lastIndex(of: ")")!)...].first {
         case "V": 0xB1
         case "J": 0xAD
@@ -121,7 +121,7 @@ public enum CallClass {
 }
 
 /// The constant pool of a class that Spacebound makes.
-private struct PoolBuilder {
+struct PoolBuilder {
     private var entries: [ConstantPoolEntry?] = [nil]
     private var bytes: [Int: [UInt8]] = [:]
     private var texts: [String: Int] = [:]
