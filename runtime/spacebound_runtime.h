@@ -42,6 +42,11 @@ typedef struct {
 
 extern spacebound_print_stream_t spacebound_system_out;
 extern spacebound_print_stream_t spacebound_system_err;
+// What the two fields hold, which System.setOut and System.setErr change.
+extern _Atomic(void *) spacebound_system_out_now;
+extern _Atomic(void *) spacebound_system_err_now;
+void spacebound_system_set_out(void *stream);
+void spacebound_system_set_err(void *stream);
 
 // Builtin metadata (used for superclasses and instanceof targets).
 extern spacebound_class_t spacebound_Object_class;
