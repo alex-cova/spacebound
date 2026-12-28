@@ -1210,7 +1210,7 @@ struct ModuleGen {
         emit("declare i32 @spacebound_arrays_deep_equals(ptr, ptr)")
         emit("declare i32 @spacebound_arrays_deep_hash(ptr)")
         emit("declare ptr @spacebound_arrays_deep_tostring(ptr)")
-        emit("declare ptr @spacebound_concat(ptr, ptr, i32, ptr, i32)")
+        emit("declare ptr @spacebound_concat(ptr, ptr, i32)")
         emit("declare ptr @spacebound_sb_new()")
         emit("declare void @spacebound_sb_init_capacity(ptr, i32)")
         emit("declare void @spacebound_sb_init_string(ptr, ptr)")
@@ -3795,103 +3795,67 @@ struct MethodEmitter {
             throw fail("StringConcatFactory recipe must be a string constant")
         }
         let recipe = try utf8(at: recipeIndex)
-        // Constants: each bootstrap argument after the recipe must be a
-        // string constant (fixture scope). Converted to strings up front.
-        var constPtrs: [String] = []
+        // Constants: each bootstrap argument after the recipe must be a string
+        // constant. javac makes one for a text with the characters 1 or 2,
+        // which mean something else in a recipe.
+        var constants: [[UInt8]] = []
         for argIndex in bootstrap.argumentIndices.dropFirst() {
-            let constEntry = try poolEntry(argIndex)
-            guard case .string(let stringIndex) = constEntry else {
+            guard case .string(let stringIndex) = try poolEntry(argIndex) else {
                 throw fail("non-string StringConcatFactory constants are not supported")
             }
-            let value = try utf8Bytes(at: stringIndex)
-            let (label, length) = stringConstant(value, prefix: ".conc")
-            constPtrs.append(constPtr(label, length))
+            constants.append(try utf8Bytes(at: stringIndex))
         }
-        // Dynamic arguments in stack order.
+        // The runtime's recipe has a letter after each 1 for the kind of the
+        // argument, and the constants in place, with a 2 before each byte that
+        // is a 1 or a 2 itself. A zero byte ends it, so a zero character is
+        // C0 80, as in a class file.
         let kinds = concatKinds(descriptor: indyDesc)
         guard kinds.count == parsed.parameters.count else { throw fail("internal error") }
-        var dynPtrsReversed: [String] = []
-        for want in kinds.reversed() {
-            guard depth > 0 else { throw fail("operand stack underflow") }
-            depth -= 1
-            let raw = fresh("%a")
-            emit("  \(raw) = load i64, ptr \(slot(depth))")
-            switch want {
-            case .int:
-                let t = fresh("%t")
-                emit("  \(t) = trunc i64 \(raw) to i32")
-                let s = fresh("%s")
-                emit("  \(s) = call ptr @spacebound_string_valueof_int(i32 \(t))")
-                dynPtrsReversed.append(s)
-            case .long:
-                let s = fresh("%s")
-                emit("  \(s) = call ptr @spacebound_string_valueof_long(i64 \(raw))")
-                dynPtrsReversed.append(s)
-            case .float:
-                let t = fresh("%t")
-                emit("  \(t) = trunc i64 \(raw) to i32")
-                let s = fresh("%s")
-                emit("  \(s) = call ptr @spacebound_string_valueof_float(i32 \(t))")
-                dynPtrsReversed.append(s)
-            case .double:
-                let s = fresh("%s")
-                emit("  \(s) = call ptr @spacebound_string_valueof_double(i64 \(raw))")
-                dynPtrsReversed.append(s)
-            case .boolean:
-                let t = fresh("%t")
-                emit("  \(t) = trunc i64 \(raw) to i32")
-                let b = fresh("%b")
-                emit("  \(b) = and i32 \(t), 1")
-                let s = fresh("%s")
-                emit("  \(s) = call ptr @spacebound_string_valueof_bool(i32 \(b))")
-                dynPtrsReversed.append(s)
-            case .char:
-                let t = fresh("%t")
-                emit("  \(t) = trunc i64 \(raw) to i32")
-                let s = fresh("%s")
-                emit("  \(s) = call ptr @spacebound_string_valueof_char(i32 \(t))")
-                dynPtrsReversed.append(s)
-            case .string:
-                let p = fresh("%p")
-                emit("  \(p) = inttoptr i64 \(raw) to ptr")
-                dynPtrsReversed.append(p)
-            case .object:
-                let p = fresh("%p")
-                emit("  \(p) = inttoptr i64 \(raw) to ptr")
-                dynPtrsReversed.append(try emitValueOfObject(p, offset: insn.offset))
+        var recipeBytes: [UInt8] = []
+        var nextKind = kinds.makeIterator()
+        var nextConstant = constants.makeIterator()
+        for byte in recipe.utf8 {
+            switch byte {
+            case 0: recipeBytes += [0xC0, 0x80]
+            case 1:
+                guard let kind = nextKind.next() else { throw fail("bad StringConcatFactory recipe") }
+                recipeBytes += [1, kind.letter]
+            case 2:
+                guard let constant = nextConstant.next() else { throw fail("bad StringConcatFactory recipe") }
+                recipeBytes += constant.flatMap { $0 == 0 ? [0xC0, 0x80] : $0 <= 2 ? [2, $0] : [$0] }
+            default: recipeBytes.append(byte)
             }
         }
-        let dynPtrs = dynPtrsReversed.reversed()
-        // Pack constants and arguments into pointer arrays for the runtime.
-        let constArray: String
-        if constPtrs.isEmpty {
-            constArray = "null"
-        } else {
-            constArray = fresh("%ca")
-            emit("  \(constArray) = alloca ptr, i32 \(constPtrs.count)")
-            for (i, c) in constPtrs.enumerated() {
-                let slot = fresh("%cs")
-                emit("  \(slot) = getelementptr ptr, ptr \(constArray), i32 \(i)")
-                emit("  store ptr \(c), ptr \(slot)")
+        // The arguments as they are. The runtime writes numbers straight into
+        // the new string, without a String for each.
+        var values: [String] = []
+        guard depth >= kinds.count else { throw fail("operand stack underflow") }
+        depth -= kinds.count
+        for (i, kind) in kinds.enumerated() {
+            var value = fresh("%a")
+            emit("  \(value) = load i64, ptr \(slot(depth + i))")
+            if kind == .object {
+                let p = fresh("%p")
+                emit("  \(p) = inttoptr i64 \(value) to ptr")
+                let text = try emitValueOfObject(p, offset: insn.offset)
+                value = fresh("%a")
+                emit("  \(value) = ptrtoint ptr \(text) to i64")
             }
+            values.append(value)
         }
-        let argArray: String
-        if dynPtrs.isEmpty {
-            argArray = "null"
-        } else {
-            argArray = fresh("%aa")
-            emit("  \(argArray) = alloca ptr, i32 \(dynPtrs.count)")
-            for (i, a) in dynPtrs.enumerated() {
+        var array = "null"
+        if !values.isEmpty {
+            array = fresh("%aa")
+            emit("  \(array) = alloca i64, i32 \(values.count)")
+            for (i, value) in values.enumerated() {
                 let slot = fresh("%as")
-                emit("  \(slot) = getelementptr ptr, ptr \(argArray), i32 \(i)")
-                emit("  store ptr \(a), ptr \(slot)")
+                emit("  \(slot) = getelementptr i64, ptr \(array), i32 \(i)")
+                emit("  store i64 \(value), ptr \(slot)")
             }
         }
-        // A zero byte ends the recipe, so a zero character is C0 80, as in a class file.
-        let recipeBytes = recipe.utf8.flatMap { $0 == 0 ? [0xC0, 0x80] : [$0] }
         let (recipeLabel, recipeLength) = stringConstant(recipeBytes, prefix: ".recipe")
         let r = fresh("%r")
-        emit("  \(r) = call ptr @spacebound_concat(ptr \(constPtr(recipeLabel, recipeLength)), ptr \(constArray), i32 \(constPtrs.count), ptr \(argArray), i32 \(dynPtrs.count))")
+        emit("  \(r) = call ptr @spacebound_concat(ptr \(constPtr(recipeLabel, recipeLength)), ptr \(array), i32 \(values.count))")
         pushPtr(r, depth: &depth)
         emitPendingCheck(at: insn.offset)
     }
@@ -4184,6 +4148,19 @@ struct MethodEmitter {
 
     enum ConcatKind {
         case int, long, float, double, boolean, char, string, object
+
+        /// How `spacebound_concat` in the runtime knows the kind.
+        var letter: UInt8 {
+            switch self {
+            case .int: return UInt8(ascii: "I")
+            case .long: return UInt8(ascii: "J")
+            case .float: return UInt8(ascii: "F")
+            case .double: return UInt8(ascii: "D")
+            case .boolean: return UInt8(ascii: "Z")
+            case .char: return UInt8(ascii: "C")
+            case .string, .object: return UInt8(ascii: "S")
+            }
+        }
     }
 
     /// Exact per-argument kinds from a method descriptor (JvmType erases
