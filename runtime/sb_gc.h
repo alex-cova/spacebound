@@ -612,6 +612,19 @@ __attribute__((noinline)) static void sb_gc_missed(void *obj) {
     abort();
 }
 
+// Compiled code puts an object that never leaves its method on the stack. The
+// heap must not refer to one, nor to where one was. Threads can have more
+// stack than this, but what is near is enough to find a mistake.
+__attribute__((noinline)) static void sb_gc_check_outside(void *obj) {
+    for (sb_gc_thread_t *t = sb_gc_threads; t; t = t->next) {
+        if (t->stack_base && (char *)obj < t->stack_base && (char *)obj >= t->stack_base - (512 << 10)) {
+            fprintf(stderr, "spacebound: gc: %s refers to %p, which is on the stack of a thread\n",
+                    sb_gc_scanning ? sb_gc_name(sb_gc_scanning) : "a root", obj);
+            abort();
+        }
+    }
+}
+
 static inline void sb_gc_mark_cell(sb_gc_chunk_t *c, size_t i, void *obj) {
     uint64_t bit = (uint64_t)1 << (i & 63);
     if (c->mark[i / 64] & bit) {
@@ -693,6 +706,8 @@ static inline void sb_gc_visit(void *place) {
     void *start = sb_gc_find((uintptr_t)obj, &c, &i);
     if (start) {
         sb_gc_mark_cell(c, i, start);
+    } else if (__builtin_expect(sb_gc_checking, 0)) {
+        sb_gc_check_outside(obj);
     }
 }
 

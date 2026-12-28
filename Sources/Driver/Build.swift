@@ -1040,7 +1040,7 @@ private func buildExecutable(
     try checkLibrarySlotLayout(universe.librarySlotTables, slots: slots)
     let sharedSlots = jdkCatalog != nil && universe.libNames.isEmpty
         ? sharedVtableNumbers(slots: slots, hierarchy: hierarchy) : nil
-    let codegenContext = CodegenContext(
+    var context = CodegenContext(
         hierarchy: hierarchy, clinits: clinits, targetTriple: report.targetTriple,
         vtableSlots: slots,
         sharedVtableNumbers: sharedSlots,
@@ -1061,6 +1061,17 @@ private func buildExecutable(
         hasHostResolverProvider: hasHostResolverProvider,
         reflectionTablesForReflectedOnly: request.reflection == .app)
     layoutSeconds = Date().timeIntervalSince(layoutStarted)
+    // A precompiled library has no code to look at.
+    if universe.libNames.isEmpty, !request.recordsCoverage {
+        let names = byClass.keys.sorted()
+        let methods = byClass
+        let plain = context
+        let uses = try parallelMap(items: names, width: jobs) { name in
+            objectUses(allClasses[name]!, methods: methods[name] ?? [], context: plain)
+        }
+        context.stackObjects = StackObjects(uses, context: plain)
+    }
+    let codegenContext = context
 
     let tempDir = FileManager.default.temporaryDirectory
         .appendingPathComponent("spacebound-build-\(UUID().uuidString)")
