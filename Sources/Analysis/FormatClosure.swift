@@ -1574,12 +1574,14 @@ private func operands(ofCallAt offset: Int, in method: MethodInfo, of classFile:
     return nil
 }
 
-/// The methods that the runtime calls to convert strings, for
-/// `spacebound_register_charsets`.
+/// The methods that the runtime calls to convert strings and to find charsets
+/// that are not in java.base, for `spacebound_register_charsets`.
 public enum StringCharsets {
     public static let methods = [
-        ("encode", "(Ljava/lang/String;Ljava/lang/Object;)[B"), ("decode", "([BIILjava/lang/Object;)Ljava/lang/String;"),
-    ].map { MethodRef(className: "java/lang/StringCharsets", name: $0.0, descriptor: $0.1) }
+        ("java/lang/StringCharsets", "encode", "(Ljava/lang/String;Ljava/lang/Object;)[B"),
+        ("java/lang/StringCharsets", "decode", "([BIILjava/lang/Object;)Ljava/lang/String;"),
+        ("java/nio/charset/OtherCharsets", "find", "(Ljava/lang/String;)Ljava/nio/charset/Charset;"),
+    ].map { MethodRef(className: $0.0, name: $0.1, descriptor: $0.2) }
 }
 
 /// Whether this method of the JDK looks for a charset by its name.

@@ -2581,7 +2581,7 @@ private func launcherSource(
         mangleMethod(className: $0.className, name: $0.name, descriptor: $0.descriptor)
     }
     if charsets {
-        lines.append("extern void *\(converters[0])(void *, void *), *\(converters[1])(void *, int, int, void *);")
+        lines.append("extern void *\(converters[0])(void *, void *), *\(converters[1])(void *, int, int, void *), *\(converters[2])(void *);")
     }
     if !resources.entries.isEmpty {
         lines += [

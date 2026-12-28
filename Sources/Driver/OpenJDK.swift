@@ -139,6 +139,11 @@ let onDemandJDKModules: [(module: String, packages: [String])] = [
     ("java.compiler", ["javax/tools/", "javax/lang/model/", "javax/annotation/processing/"]),
     ("java.scripting", ["javax/script/", "com/sun/tools/script/"]),
     ("jdk.unsupported", ["sun/misc/Unsafe", "sun/misc/Signal"]),
+    ("jdk.charsets", ["sun/nio/cs/ext/"]),
+    ("jdk.net", ["jdk/net/"]),
+    ("java.rmi", ["java/rmi/", "javax/rmi/ssl/", "sun/rmi/"]),
+    ("jdk.naming.dns", ["com/sun/jndi/dns/"]),
+    ("jdk.security.auth", ["com/sun/security/auth/"]),
     // Beans look for classes that extend `Component`.
     ("java.desktop", [
         "java/beans/", "com/sun/beans/", "javax/swing/SwingContainer", "java/awt/Component", "java/awt/MenuContainer",
@@ -313,7 +318,7 @@ func withheldReason(for name: String) -> String? {
 /// were absent; PetClinic's optional JAXB/H2 code paths need none of them.
 let optionalPlatformPrefixes = [
     "java/awt/", "sun/awt/", "javax/imageio/", "javax/swing/", "sun/swing/", "javax/tools/",
-    "javax/lang/model/", "javax/script/", "jdk/net/", "javax/security/sasl/",
+    "javax/lang/model/", "javax/script/", "javax/security/sasl/",
     "jdk/internal/module/",
 ]
 
@@ -475,6 +480,9 @@ final class OnDemandJDKCatalog: @unchecked Sendable {
             ],
             "java.xml.crypto": ["javax/xml/crypto/", "org/jcp/xml/", "com/sun/org/apache/xml/internal/security/"],
             "java.sql.rowset": ["javax/sql/rowset/", "com/sun/rowset/"],
+            // The table of one charset, and the texts of the `rmiregistry` command.
+            "jdk.charsets": ["sun/nio/cs/ext/SJIS_0213"],
+            "java.rmi": ["sun/rmi/registry/RegistryImpl"],
         ]
         var out: [Resource] = []
         for (module, prefixes) in modules.sorted(by: { $0.key < $1.key })

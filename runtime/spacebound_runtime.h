@@ -391,7 +391,7 @@ void spacebound_register_generics(const spacebound_generics_t *generics);
 
 // `StringCharsets`, for the charsets that the runtime does not know itself. The
 // last argument is a charset or its name.
-void spacebound_register_charsets(void *(*encode)(void *, void *), void *(*decode)(void *, int, int, void *));
+void spacebound_register_charsets(void *(*encode)(void *, void *), void *(*decode)(void *, int, int, void *), void *(*find)(void *));
 void spacebound_register_calls(void);
 void spacebound_register_members(void);
 // A class that only the members of others name. `interfaces` has a `;` after

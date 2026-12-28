@@ -164,6 +164,7 @@ func callerFunction(caller: String, owner: String, name: String, descriptor: Str
         return timeCallerFunction(caller: caller, owner: owner, name: name)
             ?? threadPoolCallerFunction(caller: caller, owner: owner, name: name)
             ?? networkCallerFunction(caller: caller, owner: owner, name: name)
+            ?? moduleCallerFunction(caller: caller, owner: owner, name: name)
             ?? numberFormatCallerFunction(caller: caller, owner: owner, name: name)
             ?? springCallerFunction(caller: caller, owner: owner, name: name, descriptor: descriptor)
     }
