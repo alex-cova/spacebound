@@ -18,8 +18,8 @@ follows:
 | Region | Bytes | Share | Contents |
 |---|---:|---:|---|
 | `__TEXT,__text` | 443,140,536 | 44.1% | unoptimized (`-O0`) machine code, one module per class |
-| `__TEXT,__const` | 214,759,923 | 21.4% | vtables, reflection bundles, generated constant tables |
-| `__DATA_CONST,__const` | 52,791,504 | 5.3% | class metadata and constant data |
+| `__TEXT,__const` | 214,759,923 | 21.4% | mostly (213 MB) the embedded resource image; smaller generated constants |
+| `__DATA_CONST,__const` | 52,791,504 | 5.3% | pointer-bearing constant tables (vtables, reflection bundles, metadata) |
 | `__TEXT,__cstring` | 65,987,047 | 6.6% | Java string literals, method/field names, class names |
 | `__TEXT,__unwind_info` + `__eh_frame` | 21,467,956 | 2.1% | unwind tables for every compiled function |
 | `__LINKEDIT` | 202,948,608 | 20.2% | symbols, export trie, chained fixups, code signature |
@@ -88,21 +88,105 @@ A smaller check shows the same effect at every size: Hello World went from
 276,704 to 235,136 bytes (-15.0%) and its symbol table from 870 to 57
 entries; a small network program dropped from 37.5 MB to 31.8 MB.
 
+## Second pass: internal linkage, app reflection tables, and `-O2`
+
+### Linkage and reflection tables
+
+The generated IR still uses cross-module symbols for Java methods, class
+metadata, static fields, guards and reflection entry points, because another
+module can call them. Everything that only a module itself can reference is
+now local:
+
+- vtables, lambda vtables, reflection method/constructor/field/annotation
+  tables, exception arrays, annotation member arrays, proxy-call tables and
+  other module-private constants are `private constant`;
+- registration functions, reflection `__invoke`/`__construct` helpers,
+  `<clinit>`, lambda trampolines and lambda metadata/singletons, the
+  `<clinit>` state byte, and private instance/static methods of classes with
+  no `NestHost`/`NestMembers` attributes are `internal`. Private constructors
+  stay external because synthetic hooks can make a `ThreadGroup` in another
+  module, and classes with nests keep private methods external for nestmates.
+
+For `--reflection=app`, `prepareReflectionRegistry` now emits member and
+annotation tables only for classes in the reflected set (`isReflected`),
+expression classes, and annotation types (whose `@Retention` row decides
+annotation visibility). Other classes still register their class modifiers
+and nesting metadata, but carry no member tables and emit no reflection
+helpers. Named platform classes from class literals, and JAXP providers that
+`FactoryFinder` loads by name, are part of the reflected set so
+`Class.newInstance()` and provider construction still find their
+constructors.
+
+On the same pinned PetClinic jar, default `-O0` with a fresh cache:
+
+| Metric | First pass | Current `-O0` | Change |
+|---|---:|---:|---:|
+| File size | 813,317,040 B (775.6 MiB) | 805,162,352 B (767.9 MiB) | **-8,154,688 B (-1.0%)** |
+| `__DATA_CONST,__const` | 53,090,144 B | 46,091,792 B | -6,998,352 B |
+| `__TEXT,__cstring` | 66,384,267 B | 63,677,617 B | -2,706,650 B |
+| `__TEXT,__text` | 447,445,124 B | 449,261,924 B | +1,816,800 B |
+| `__LINKEDIT` | 7,159,808 B | 7,110,656 B | -49,152 B |
+| Symbols (`nm`) | 222 | 222 | 0 |
+| Clean build (stats total) | 203.5 s | 192.6 s | -10.9 s |
+
+The full PetClinic gate passed at `-O0` (all HTTP surface checks, 0
+diagnostics, 26,764 classes, 213,936 methods, 37,799 loaded), along with
+`scripts/check-spring.sh` (`SPRING PASSED`, 245 ok), `check-fwprobe.sh`,
+`check-serialization.sh`, `swift test` (162 tests) and the `-O0`/`-O2`
+`fwprobe` comparison.
+
+### `-O2` tradeoff on PetClinic
+
+Fresh-cache builds of the same jar with the same release compiler and JDK
+21.0.11, differing only in `-O0` versus `-O2`:
+
+| Metric | `-O0` | `-O2` | Change |
+|---|---:|---:|---:|
+| File size | 805,162,352 B (767.9 MiB) | 533,669,920 B (508.9 MiB) | **-271,492,432 B (-33.7%)** |
+| `__TEXT,__text` | 449,261,924 B | 187,882,228 B | -261,379,696 B (-58.2%) |
+| `__TEXT,__cstring` | 63,677,617 B | 52,452,810 B | -11,224,807 B (-17.6%) |
+| `__TEXT,__eh_frame` | 17,760,596 B | 21,311,744 B | +3,551,148 B |
+| `__TEXT,__const` | 215,020,993 B | 215,183,473 B | +162,480 B |
+| `__DATA_CONST,__const` | 46,091,792 B | 46,092,032 B | +240 B |
+| `__LINKEDIT` | 7,110,656 B | 4,931,584 B | -2,179,072 B |
+| Build stats total | 192.6 s | 271.0 s | +78.4 s (+40.7%) |
+| Gate wall (build + HTTP checks) | 207.7 s | 281.7 s | +74.0 s (+35.6%) |
+| Clang phase | 78.5 s | 163.5 s | +85.0 s (+108%) |
+| Reachability phase | 62.1 s | 61.3 s | -0.8 s |
+| Codegen phase | 31.0 s | 30.9 s | 0 s |
+
+`-O2` passes the full PetClinic gate as well: all HTTP checks from `/` to
+`/actuator/health` pass with the same 0-diagnostic image. It costs about
+74–78 extra seconds per clean build (mostly Clang) and cuts a third of the
+executable, almost all from `__text`. The `fwprobe` suite also matches
+between `-O0` and `-O2`. Evidence is in
+[`docs/audit/beta/evidence/27-binary-size-2026-12-27/`](audit/beta/evidence/27-binary-size-2026-12-27/).
+
+### Why `__TEXT,__const` barely moved: a 213 MB resource blob
+
+The biggest remaining single item is not reflection metadata. Inspecting the
+launcher object in the cache showed `_spacebound_resource_data` is
+**213,020,097 bytes**, essentially all of `__TEXT,__const`. `ResourceImage`
+embeds every input resource plus every reachable class's `.class` bytes; for
+a Spring Boot fat jar that also includes the raw nested `.jar` entries
+(~69.9 MB stored) *and* the unpacked entries inside them, so the image stores
+both the archives and their contents. This is why the app-mode table filter
+shows up in `__DATA_CONST,__const`/`__cstring` rather than `__TEXT,__const`.
+The next large size reduction should target the resource image (avoid raw
+nested archive entries or deduplicate stored resources and class bytes).
+
 ## What is left (not done here)
 
-The remaining bytes are code and data, not exports:
+The remaining bytes are code, the embedded resource image, and data:
 
-- `-O0` is the default and accounts for most of `__text`; `-O2` trades compile
-  time for smaller/faster code, but changes nothing about correctness.
-- Codegen still marks methods, vtables and reflection tables as global. The
-  linker now hides them, but marking module-private tables (`internal`,
-  `private`) would also let LLVM/Clang drop more metadata and could reduce
-  `__TEXT,__const` and `__TEXT,__cstring` further. This was left out to avoid
-  changing generated IR/cache identities further in the same change.
+- The 213 MB resource image above is the largest single lever and is not
+  changed by optimization level or reflection tables.
+- `-O2` saves 33.7% at +41% build time, as measured. LTO or a fused link could
+  shrink further but multiplies compile time and memory.
+- General cross-module methods, class metadata, static fields and guards still
+  use global linkage because another module can name them; only the symbols
+  shown above were internalized. Whole-program internalization would need a
+  cross-module reference pass and cache invalidation for reverse dependencies.
 - Per-module Clang compilation prevents cross-module dead-code elimination
-  and LTO. A fused/LTO link or section-level LLVM module could remove
-  unreachable methods and deduplicate constants, at a large compile-time
-  cost.
-- Reflection tables for classes that are never reflected on are created
-  because a class is reachable; filtering them by reflection mode would
-  shrink `__TEXT,__const` for `--reflection=app` images.
+  and constant deduplication; reflection strings repeated across classes are
+  emitted per module.
