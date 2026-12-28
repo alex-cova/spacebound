@@ -7508,6 +7508,60 @@ void spacebound_perf_counter_increment(void *counter) {
     (void)counter;
 }
 
+// What reflection has worked out about a class or a member, as the JVM keeps it
+// too. Entries stay for good, and there are no more than the program has
+// classes and members with generic types.
+typedef struct reflect_memo {
+    const spacebound_class_t *cls;
+    int kind;
+    int index;
+    void *value;
+    struct reflect_memo *next;
+} reflect_memo_t;
+
+enum { MEMO_NAME, MEMO_CLASS, MEMO_METHOD, MEMO_CONSTRUCTOR, MEMO_FIELD };
+
+#define REFLECT_MEMOS 16384
+
+static _Atomic(reflect_memo_t *) reflect_memos[REFLECT_MEMOS];
+
+static _Atomic(reflect_memo_t *) *reflect_memo_bucket(const spacebound_class_t *cls, int kind, int index) {
+    uint64_t hash = ((uintptr_t)cls >> 4) * 31 + (uint64_t)(uint32_t)index * 5 + (uint64_t)kind;
+    return &reflect_memos[hash * 0x9E3779B97F4A7C15u >> 50];
+}
+
+static void *reflect_memo_in(reflect_memo_t *entry, const spacebound_class_t *cls, int kind, int index) {
+    for (; entry; entry = entry->next) {
+        if (entry->cls == cls && entry->index == index && entry->kind == kind) {
+            return entry->value;
+        }
+    }
+    return NULL;
+}
+
+static void *reflect_memo(const spacebound_class_t *cls, int kind, int index) {
+    return reflect_memo_in(atomic_load_explicit(
+        reflect_memo_bucket(cls, kind, index), memory_order_acquire), cls, kind, index);
+}
+
+// Keeps the value, or returns the one that another thread kept first.
+static void *keep_reflect_memo(const spacebound_class_t *cls, int kind, int index, void *value) {
+    _Atomic(reflect_memo_t *) *bucket = reflect_memo_bucket(cls, kind, index);
+    reflect_memo_t *entry = value ? malloc(sizeof(reflect_memo_t)) : NULL;
+    if (!entry) {
+        return value;
+    }
+    *entry = (reflect_memo_t){cls, kind, index, value, atomic_load(bucket)};
+    do {
+        void *known = reflect_memo_in(entry->next, cls, kind, index);
+        if (known) {
+            free(entry);
+            return known;
+        }
+    } while (!atomic_compare_exchange_weak(bucket, &entry->next, entry));
+    return value;
+}
+
 void *spacebound_class_get_name(void *token) {
     if (!token) {
         spacebound_throw_builtin("java/lang/NullPointerException", NULL);
@@ -7518,12 +7572,16 @@ void *spacebound_class_get_name(void *token) {
         spacebound_throw_builtin("java/lang/NullPointerException", NULL);
         return NULL;
     }
+    void *known = reflect_memo(meta, MEMO_NAME, 0);
+    if (known) {
+        return known;
+    }
     char buf[512];
     int j = 0;
     for (const char *p = meta->name; *p && j < (int)sizeof(buf) - 1; p++) {
         buf[j++] = name_char(p);
     }
-    return spacebound_new_string(buf, j);
+    return keep_reflect_memo(meta, MEMO_NAME, 0, spacebound_new_string(buf, j));
 }
 
 void *spacebound_class_simple_name(void *cls) {
@@ -16280,10 +16338,15 @@ static void *class_generics(spacebound_class_t *cls, const char *what) {
     if (!signature) {
         return NULL;
     }
+    void *known = reflect_memo(cls, MEMO_CLASS, 0);
+    if (known) {
+        return known;
+    }
     require_generics(what);
     void *scope = generics->class_scope(cls);
     void *factory = spacebound_pending ? NULL : generics->factory(cls, scope);
-    return spacebound_pending ? NULL : generics->class_info(signature_string(signature), factory);
+    void *info = spacebound_pending ? NULL : generics->class_info(signature_string(signature), factory);
+    return spacebound_pending ? NULL : keep_reflect_memo(cls, MEMO_CLASS, 0, info);
 }
 
 static void *no_type_parameters(const char *what) {
@@ -32854,6 +32917,11 @@ static void sb_gc_mark_roots(void) {
     for (enum_binding_t *b = enum_bindings; b; b = b->next) {
         sb_gc_mark((uintptr_t)b->cached);
     }
+    for (int i = 0; i < REFLECT_MEMOS; i++) {
+        for (reflect_memo_t *entry = atomic_load(&reflect_memos[i]); entry; entry = entry->next) {
+            sb_gc_visit(&entry->value);
+        }
+    }
     for (size_t i = 0; i < kept_count; i++) {
         sb_gc_mark((uintptr_t)kept_strings[i]);
     }
@@ -33123,6 +33191,12 @@ static void *executable_generics(void *executable, const char *what) {
     if (!executable_view(executable, &view) || !view.signature) {
         return NULL;
     }
+    int kind = view.name ? MEMO_METHOD : MEMO_CONSTRUCTOR;
+    int index = view.name ? ((spacebound_method_obj_t *)executable)->index : ((spacebound_ctor_obj_t *)executable)->index;
+    void *known = reflect_memo(view.declaring, kind, index);
+    if (known) {
+        return known;
+    }
     require_generics(what);
     void *scope = view.name ? generics->method_scope(executable) : generics->constructor_scope(executable);
     void *factory = spacebound_pending ? NULL : generics->factory(executable, scope);
@@ -33130,7 +33204,8 @@ static void *executable_generics(void *executable, const char *what) {
         return NULL;
     }
     void *signature = signature_string(view.signature);
-    return view.name ? generics->method_info(signature, factory) : generics->constructor_info(signature, factory);
+    void *info = view.name ? generics->method_info(signature, factory) : generics->constructor_info(signature, factory);
+    return spacebound_pending ? NULL : keep_reflect_memo(view.declaring, kind, index, info);
 }
 
 void *spacebound_executable_type_parameters(void *executable) {
@@ -33180,9 +33255,13 @@ void *spacebound_field_generic_type(void *field) {
         return spacebound_field_get_type(field);
     }
     require_generics("java/lang/reflect/Field.getGenericType");
-    void *scope = generics->class_scope(f->declaring);
-    void *factory = spacebound_pending ? NULL : generics->factory(f->declaring, scope);
-    void *info = spacebound_pending ? NULL : generics->field_info(signature_string(f->signature), factory);
+    void *info = reflect_memo(f->declaring, MEMO_FIELD, f->index);
+    if (!info) {
+        void *scope = generics->class_scope(f->declaring);
+        void *factory = spacebound_pending ? NULL : generics->factory(f->declaring, scope);
+        info = spacebound_pending ? NULL : generics->field_info(signature_string(f->signature), factory);
+        info = spacebound_pending ? NULL : keep_reflect_memo(f->declaring, MEMO_FIELD, f->index, info);
+    }
     return spacebound_pending ? NULL : generics->field_type(info);
 }
 
