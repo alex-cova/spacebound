@@ -1050,7 +1050,10 @@ public final class ReachabilitySession {
             return
         }
         guard let file = hierarchy.classes[name], file.accessFlags & 0x0200 == 0,
-            implementsSerializationInterface(name, "java/io/Serializable")
+            implementsSerializationInterface(name, "java/io/Serializable"),
+            // Beans look for classes that extend `Component`, but AWT does not run, so there is
+            // none to write or read.
+            !name.hasPrefix("java/awt/")
         else { return }
         if file.superClass == "java/lang/Record" {
             let fields = file.fields.filter { $0.accessFlags & 0x0088 == 0 }
@@ -1777,8 +1780,13 @@ public final class ReachabilitySession {
             keepsManagementProvider = true
             keepProvider(managementProvider)
         }
-        if let provider = providerOfModule(usedBy: owner), keptModuleProviders.insert(provider).inserted {
+        for provider in providersOfModules(usedBy: owner) where keptModuleProviders.insert(provider).inserted {
             keepProvider(provider)
+            if owner == "java/util/random/RandomGeneratorFactory" {
+                var hint = ReachabilityHint(type: provider)
+                hint.allConstructors = true
+                follow(hint)
+            }
         }
         if let caller, usesEllipticCurves(caller: caller, owner: owner) {
             if !keepsEllipticCurves {
@@ -3235,7 +3243,7 @@ private func runtimeHookEdges(caller: String?, owner: String, name: String, desc
         edges.calls.append(referenceHandler(for: name))
     case ("java/lang/invoke/MethodHandle", "invokeExact"), ("java/lang/invoke/MethodHandle", "invoke"):
         edges.calls.append(methodHandleLink)
-    case ("sun/nio/fs/UnixNativeDispatcher", _), ("sun/nio/fs/BsdNativeDispatcher", _):
+    case ("sun/nio/fs/UnixNativeDispatcher", _), ("sun/nio/fs/BsdNativeDispatcher", _), ("sun/nio/fs/LinuxWatchService", _):
         // For a system call that fails.
         edges.calls.append(MethodRef(
             className: "sun/nio/fs/UnixException", name: "<init>", descriptor: "(I)V"))

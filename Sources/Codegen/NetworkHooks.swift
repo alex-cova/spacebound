@@ -268,9 +268,8 @@ func isUnimplementedNetworkClass(caller: String, name: String) -> Bool {
         // There is no security manager to ask for permission.
         "java/lang/SecurityManager", "java/lang/RuntimePermission", "java/net/NetPermission",
         "java/net/SocketPermission", "java/security/Permission", "sun/security/util/SecurityConstants",
-        // Authentication by a digest, NTLM and Kerberos.
-        "sun/net/www/protocol/http/DigestAuthentication",
-        "sun/net/www/protocol/http/DigestAuthentication$Parameters", "sun/net/www/protocol/http/NTLMAuthenticationProxy",
+        // Authentication by NTLM and Kerberos.
+        "sun/net/www/protocol/http/NTLMAuthenticationProxy",
         "sun/net/www/protocol/http/NegotiateAuthentication",
         // Writes all traffic to a file that a property names.
         "sun/net/www/http/HttpCapture", "sun/net/www/http/HttpCaptureInputStream",

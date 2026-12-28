@@ -8217,6 +8217,19 @@ void *spacebound_service_module_provider(void *service, int index) {
         {"java/security/Provider", "sun/security/ec/SunEC"},
         {"java/security/Provider", "com/sun/security/sasl/Provider"},
         {"java/security/Provider", "org/jcp/xml/dsig/internal/dom/XMLDSigRI"},
+        {"java/util/random/RandomGenerator", "jdk/random/L32X64MixRandom"},
+        {"java/util/random/RandomGenerator", "jdk/random/L64X128MixRandom"},
+        {"java/util/random/RandomGenerator", "jdk/random/L64X128StarStarRandom"},
+        {"java/util/random/RandomGenerator", "jdk/random/L64X256MixRandom"},
+        {"java/util/random/RandomGenerator", "jdk/random/L64X1024MixRandom"},
+        {"java/util/random/RandomGenerator", "jdk/random/L128X128MixRandom"},
+        {"java/util/random/RandomGenerator", "jdk/random/L128X256MixRandom"},
+        {"java/util/random/RandomGenerator", "jdk/random/L128X1024MixRandom"},
+        {"java/util/random/RandomGenerator", "jdk/random/Xoroshiro128PlusPlus"},
+        {"java/util/random/RandomGenerator", "jdk/random/Xoshiro256PlusPlus"},
+        {"java/util/random/RandomGenerator", "java/security/SecureRandom"},
+        {"java/util/random/RandomGenerator", "java/util/Random"},
+        {"java/util/random/RandomGenerator", "java/util/SplittableRandom"},
     };
     static const char *const provided[] = {
         "com/sun/jdi/connect/Connector", "com/sun/tools/attach/spi/AttachProvider",
@@ -12993,16 +13006,18 @@ void spacebound_nio_fstatat(int dirfd, long long path, int flags, void *attribut
     nio_errno = nio_attributes_of(failed, &st);
 }
 
-void spacebound_nio_rewind(long long dir) {
-    listing_t *list = (listing_t *)(intptr_t)dir;
-    if (list) {
-        list->next = 0;
-    }
+// These two read the list of mounted file systems.
+void spacebound_nio_rewind(long long file) {
+    rewind((FILE *)(intptr_t)file);
 }
 
-int spacebound_nio_getlinelen(long long dir) {
-    (void)dir;
-    return 0;
+// The length of the next line, or -1 after the last.
+int spacebound_nio_getlinelen(long long file) {
+    char *line = NULL;
+    size_t room = 0;
+    ssize_t length = getline(&line, &room, (FILE *)(intptr_t)file);
+    free(line);
+    return length > INT_MAX ? INT_MAX : (int)length;
 }
 
 long long spacebound_nio_fdopendir(int fd) {
@@ -13024,6 +13039,7 @@ long long spacebound_nio_fdopendir(int fd) {
     }
     closedir(dir);
     return (long long)(intptr_t)list;
+
 }
 
 int spacebound_nio_fgetxattr(int fd, long long name, long long value, int size) {
@@ -13143,14 +13159,14 @@ int spacebound_nio_getgrnam(long long name) {
     return found ? (int)found->gr_gid : -1;
 }
 
-// The SUPPORTS_ constants of UnixNativeDispatcher: futimes, futimens and
-// lutimes, and on macOS the time a file was made. Not openat, which only a
-// SecureDirectoryStream needs, and not extended attributes.
+// The SUPPORTS_ constants of UnixNativeDispatcher: futimes, futimens, lutimes
+// and extended attributes. On macOS the JDK has the time a file was made, and
+// on Linux openat, which a SecureDirectoryStream needs.
 int spacebound_nio_init(void) {
 #ifdef __APPLE__
-    return 4 | 8 | 16 | 65536;
+    return 4 | 8 | 16 | 32 | 65536;
 #else
-    return 4 | 8 | 16;
+    return 2 | 4 | 8 | 16 | 32;
 #endif
 }
 
@@ -17015,36 +17031,6 @@ void spacebound_register_self_comparable(spacebound_class_t *cls) {
     class_set_add(&self_comparable, cls);
 }
 
-// Resolved signatures are specific to the bean, not the declaring class.
-typedef struct bean_method {
-    struct bean_method *next;
-    spacebound_class_t *base;
-    const char *owner, *name, *descriptor, *resolved;
-} bean_method_t;
-
-static bean_method_t *bean_methods[1024];
-
-void spacebound_register_bean_method(spacebound_class_t *base, const char *owner,
-        const char *name, const char *descriptor, const char *resolved) {
-    bean_method_t **bucket = &bean_methods[address_hash(base) & 1023];
-    bean_method_t *entry = malloc(sizeof(*entry));
-    if (!entry) abort();
-    *entry = (bean_method_t){*bucket, base, owner, name, descriptor, resolved};
-    *bucket = entry;
-}
-
-static const char *bean_descriptor(spacebound_class_t *base, spacebound_class_t *declaring,
-        const char *name, const char *descriptor) {
-    if (!base || base == declaring) return descriptor;
-    for (bean_method_t *entry = bean_methods[address_hash(base) & 1023]; entry; entry = entry->next) {
-        if (entry->base == base && strcmp(entry->owner, declaring->name) == 0
-                && strcmp(entry->name, name) == 0 && strcmp(entry->descriptor, descriptor) == 0) {
-            return entry->resolved;
-        }
-    }
-    return descriptor;
-}
-
 // The generic signatures of classes, for `spacebound_generics_t`.
 typedef struct class_signature {
     struct class_signature *next;
@@ -20608,6 +20594,15 @@ void *spacebound_reflect_array_new_dims(void *component, void *dims) {
 
 static _Thread_local int32_t thread_probe;
 
+#include "sb_watch.h"
+
+#ifdef __APPLE__
+typedef struct {
+    int count;
+    int next;
+    struct statfs *entries;
+} bsd_mount_list_t;
+
 int spacebound_thread_probe(void) {
     return thread_probe;
 }
@@ -20728,13 +20723,6 @@ static spacebound_reflect_field_entry_t *field_entry_named(spacebound_class_t *d
     }
     return NULL;
 }
-#ifdef __APPLE__
-typedef struct {
-    int count;
-    int next;
-    struct statfs *entries;
-} bsd_mount_list_t;
-
 // Fills a private field of a compiled class by its registered offset.
 static void set_private_ref(spacebound_class_t *cls, void *object, const char *name, void *value) {
     spacebound_reflect_field_entry_t *field = field_entry_named(cls, name);
@@ -21277,20 +21265,6 @@ int spacebound_method_get_parameter_count(void *method) {
     return parameters_of(m->descriptor);
 }
 
-void *spacebound_bean_return_type(void *base, void *method) {
-    spacebound_method_obj_t *m = reflect_method_checked(method);
-    if (!m) return NULL;
-    const char *descriptor = bean_descriptor(base, m->declaring, m->name, m->descriptor);
-    void *type = spacebound_reflect_token_for_slot(reflect_return_slot(descriptor));
-    if (!type) spacebound_throw_builtin("java/lang/NoClassDefFoundError", descriptor);
-    return type;
-}
-
-void *spacebound_bean_parameter_types(void *base, void *method) {
-    spacebound_method_obj_t *m = reflect_method_checked(method);
-    return m ? parameter_types(bean_descriptor(base, m->declaring, m->name, m->descriptor)) : NULL;
-}
-
 void *spacebound_method_get_return_type(void *method) {
     spacebound_method_obj_t *m = reflect_method_checked(method);
     if (!m) {
@@ -21791,25 +21765,6 @@ void *spacebound_class_get_method(void *classToken, void *name, void *paramTypes
         return NULL;
     }
     return method_from_entry(found.declaring, found.entry, found.index);
-}
-
-// Introspector.findMethod returns null on a miss. Check parameter types as
-// seen from the bean, but return the original Method for reflective calls.
-void *spacebound_bean_find_method(void *base, void *name, int count, void *types) {
-    char text[512];
-    if (!base || !name || !reflect_string_bytes(name, text, sizeof(text))) return NULL;
-    public_methods_t all = public_methods(base);
-    public_method_t found = {0};
-    for (int i = 0; i < all.count; i++) {
-        public_method_t candidate = all.found[i];
-        spacebound_reflect_method_entry_t *entry = candidate.entry;
-        if (strcmp(entry->name, text) != 0 || parameters_of(entry->descriptor) != count) continue;
-        const char *descriptor = bean_descriptor(base, candidate.declaring, text, entry->descriptor);
-        if (types && !match_params(descriptor, types, count)) continue;
-        if (!found.declaring || (found.entry->modifiers & 0x0040)) found = candidate;
-    }
-    free(all.found);
-    return found.declaring ? method_from_entry(found.declaring, found.entry, found.index) : NULL;
 }
 
 void *spacebound_class_get_methods(void *classToken) {

@@ -26,7 +26,7 @@ public enum Toolchain {
     /// their address. 16: each place with a literal keeps its String. 18: a call
     /// that can meet a proxy goes through a function of the interface. 19: a
     /// concatenation passes its values as they are.
-    public static let runtimeABIVersion = 23
+    public static let runtimeABIVersion = 24
 }
 
 /// Complete toolchain description reported by `spacebound version` and

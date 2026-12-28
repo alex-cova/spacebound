@@ -1684,19 +1684,6 @@ struct ModuleGen {
             let (label, length) = stringConstant(signature, prefix: ".sig")
             emit("  call void @spacebound_register_class_signature(ptr @\(meta), ptr \(constPtr(label, length)))")
         }
-        if context.hierarchy.isLoaded("java/beans/FeatureDescriptor") {
-            let inherited = context.hierarchy.inheritedSignatures(of: classFile.thisClass)
-            for ref in inherited.keys.sorted(by: {
-                ($0.className, $0.name, $0.descriptor) < ($1.className, $1.name, $1.descriptor)
-            }) {
-                guard let resolved = inherited[ref]?.erasedMethodDescriptor, resolved != ref.descriptor else { continue }
-                let values = [ref.className, ref.name, ref.descriptor, resolved].map { text in
-                    let (label, length) = stringConstant(text, prefix: ".bean")
-                    return "ptr " + constPtr(label, length)
-                }
-                emit("  call void @spacebound_register_bean_method(ptr @\(meta), \(values.joined(separator: ", ")))")
-            }
-        }
         if let layout = self.layout(of: classFile.thisClass) {
             emit("  call void @spacebound_register_instance_size(ptr @\(meta), i64 \(layout.size))")
         }
@@ -10254,10 +10241,6 @@ struct MethodEmitter {
             try emitPlatformHook(
                 owner: owner, name: name, descriptor: descriptor, parsed: parsed,
                 isStatic: insn.opcode == .invokestatic, depth: &depth, offset: insn.offset)
-            return
-        }
-        if insn.opcode == .invokestatic, let hook = beanHook(owner: owner, name: name) {
-            try emitBeanHook(hook, parsed: parsed, depth: &depth, offset: insn.offset)
             return
         }
         if insn.opcode != .invokestatic, isReferenceNative(owner: owner, name: name) {

@@ -1672,7 +1672,7 @@ func membersFound(by offset: Int, in method: MethodInfo, of classFile: ClassFile
 /// Whether this method of the JDK keeps the classes that it gets, to make an
 /// object of each by reflection later.
 func makesObjectsOfClasses(owner: String, name: String) -> Bool {
-    owner == "jdk/internal/net/http/HttpClientImpl" && name == "addFilter"
+    owner == "jdk/internal/net/http/HttpClientImpl" && name == "addFilter" || owner == "com/sun/beans/WeakCache" && name == "put"
 }
 
 /// The constant classes that the call at `offset` gets.

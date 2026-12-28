@@ -7,13 +7,15 @@ import jdk.internal.module.ServicesCatalog.ServiceProvider;
 final class ServiceLoaderMethods {
     private ServiceLoaderMethods() {}
 
-    /** The providers of a service in the modules of one loader. The boot loader has all of them. */
+    /** The providers of a service in the modules of one loader. */
     static Iterator<ServiceProvider> providers(Class<?> service, ClassLoader loader)
             throws ClassNotFoundException {
         List<ServiceProvider> found = new ArrayList<>();
-        if (loader == null) {
-            for (String name; (name = provider(service, found.size())) != null;) {
-                found.add(new ServiceProvider(Class.forName(name).getModule(), name));
+        String name;
+        for (int i = 0; (name = provider(service, i)) != null; i++) {
+            Class<?> type = Class.forName(name, false, ClassLoader.getSystemClassLoader());
+            if (type.getClassLoader() == loader) {
+                found.add(new ServiceProvider(type.getModule(), name));
             }
         }
         return found.iterator();

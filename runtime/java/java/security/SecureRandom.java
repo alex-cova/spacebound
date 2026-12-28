@@ -1,5 +1,6 @@
 package java.security;
 
+import jdk.internal.util.random.RandomSupport.RandomGeneratorProperties;
 import java.util.Objects;
 import java.util.Random;
 
@@ -8,6 +9,7 @@ import java.util.Random;
  * that name, whose numbers repeat for a seed. The other algorithms of the JDK give no numbers that
  * a program could expect, so here they all take them from the system.
  */
+@RandomGeneratorProperties(name = "SecureRandom", isStochastic = true)
 public class SecureRandom extends Random {
     @java.io.Serial
     private static final long serialVersionUID = 4940670005562187L;

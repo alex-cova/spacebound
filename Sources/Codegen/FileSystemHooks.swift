@@ -3,6 +3,9 @@ import ClassFile
 
 private let unixNatives = "sun/nio/fs/UnixNativeDispatcher"
 private let bsdNatives = "sun/nio/fs/BsdNativeDispatcher"
+/// The JDK for macOS looks at a directory again and again instead.
+private let linuxNatives = "sun/nio/fs/LinuxNativeDispatcher"
+let watchNatives = "sun/nio/fs/LinuxWatchService"
 private let unixException = "sun/nio/fs/UnixException"
 private let fileAttributes = "sun/nio/fs/UnixFileAttributes"
 private let storeAttributes = "sun/nio/fs/UnixFileStoreAttributes"
@@ -40,6 +43,18 @@ func fileSystemFunction(owner: String, name: String, descriptor: String) -> Stri
         case "getmntonname0": return "spacebound_nio_getmntonname"
         default: return nil
         }
+    case linuxNatives:
+        return [
+            "setmntent0": "spacebound_nio_setmntent", "getmntent0": "spacebound_nio_getmntent",
+            "endmntent": "spacebound_nio_endmntent", "init": "spacebound_nio_linux_init",
+        ][name]
+    case watchNatives:
+        return [
+            "eventSize": "spacebound_watch_event_size", "eventOffsets": "spacebound_watch_event_offsets",
+            "inotifyInit": "spacebound_watch_init", "inotifyAddWatch": "spacebound_watch_add",
+            "inotifyRmWatch": "spacebound_watch_remove", "configureBlocking": "spacebound_watch_configure_blocking",
+            "socketpair": "spacebound_watch_socketpair", "poll": "spacebound_watch_poll",
+        ][name]
     case "sun/nio/fs/UnixFileSystem": return name == "bufferedCopy0" ? "spacebound_nio_buffered_copy" : nil
     case "java/io/UnixFileSystem": return unixFileSystemFunction(name)
     case "sun/nio/ch/UnixFileDispatcherImpl":
@@ -118,8 +133,8 @@ func staticProperty(owner: String, name: String) -> String? {
     }
 }
 
-/// Parts of the file system classes with nothing to do here: loading the
-/// native library, and extended attributes, which are not supported.
+/// Parts of the file system classes with nothing to do here, such as loading
+/// the native library.
 func isFileSystemNoOp(owner: String, name: String) -> Bool {
     switch (owner, name) {
     // Questions to a security manager.
@@ -129,7 +144,8 @@ func isFileSystemNoOp(owner: String, name: String) -> Bool {
         ("java/io/UnixFileSystem", "initIDs"), ("java/io/FileCleanable", "cleanupClose0"),
         ("sun/nio/ch/IOUtil", "initIDs"), ("sun/nio/ch/FileKey", "initIDs"), ("sun/nio/ch/FileDispatcherImpl", "init0"),
         ("java/nio/Bits", "reserveMemory"), ("java/nio/Bits", "unreserveMemory"),
-        ("sun/nio/fs/UnixUserDefinedFileAttributeView", "copyExtendedAttributes"):
+        // An interrupt does not close the channel a thread is blocked on.
+        ("java/nio/channels/spi/AbstractInterruptibleChannel", "blockedOn"):
         return true
     default: return isNetworkNoOp(owner: owner, name: name)
     }
@@ -222,6 +238,13 @@ func fileSystemAnswer(owner: String, name: String) -> Int? {
     }
 }
 
+/// Those that watch directories or find the type of a file. Only the methods
+/// for that lead to them.
+private let watchingClasses = [
+    "java/nio/file/Files$FileTypeDetectors", "sun/nio/fs/MimeTypesFileTypeDetector", "sun/nio/fs/AbstractPoller",
+    "sun/nio/fs/PollingWatchService", "sun/nio/fs/LinuxWatchService",
+]
+
 /// Classes behind parts of `java.nio.file` that abort if reached.
 func isUnimplementedFileSystemClass(caller: String, name: String) -> Bool {
     // There is no security manager to ask for permission.
@@ -229,30 +252,14 @@ func isUnimplementedFileSystemClass(caller: String, name: String) -> Bool {
     if caller == "jdk/internal/ref/Cleaner" { return false }
     let isChannel = caller.hasPrefix("java/nio/channels/") || caller.hasPrefix("sun/nio/ch/")
     guard isChannel || caller.hasPrefix("java/nio/file/") || caller.hasPrefix("sun/nio/fs/") else { return false }
+    if watchingClasses.contains(where: caller.hasPrefix) { return name == "java/lang/SecurityManager" }
     // Channels find their provider as a service, and so do file systems.
     if isChannel || caller.hasPrefix("java/nio/file/spi/FileSystemProvider")
         || caller.hasPrefix("java/nio/file/Files$FileTypeDetectors"), ["java/util/ServiceLoader", "java/security/AccessController"].contains(name) { return false }
     return [
         "java/lang/SecurityManager", "java/lang/RuntimePermission", "java/security/AccessController",
         "java/util/ServiceLoader", "java/io/FilePermission",
-        "sun/nio/fs/LinuxWatchService", "sun/nio/fs/PollingWatchService", "sun/nio/fs/LinuxDosFileAttributeView",
-        "sun/nio/fs/LinuxUserDefinedFileAttributeView", "sun/nio/fs/BsdUserDefinedFileAttributeView",
-        "sun/nio/fs/UnixSecureDirectoryStream",
     ].contains(name)
-}
-
-/// Natives for secure directory streams, extended attributes and mounted
-/// file systems.
-func isUnimplementedFileSystemCall(owner: String, name: String) -> Bool {
-    switch owner {
-    case unixNatives:
-        return false
-    case "sun/nio/ch/UnixFileDispatcherImpl":
-        return false
-    case "sun/nio/fs/LinuxNativeDispatcher": return !["posix_fadvise", "directCopy0"].contains(name)
-    case bsdNatives: return false
-    default: return false
-    }
 }
 
 extension MethodEmitter {
@@ -368,6 +375,8 @@ extension MethodEmitter {
 /// Native methods declared to throw `UnixException`.
 func throwsUnixException(owner: String, name: String, descriptor: String) -> Bool {
     owner == bsdNatives || owner == "sun/nio/fs/UnixFileSystem"
+        || owner == linuxNatives && name.hasSuffix("mntent0")
+        || owner == watchNatives && !["eventSize", "eventOffsets"].contains(name)
         || owner == unixNatives && !returnsErrno(name: name, descriptor: descriptor)
             && !["exists0", "strerror", "init"].contains(name)
 }

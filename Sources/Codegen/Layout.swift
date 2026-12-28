@@ -47,32 +47,15 @@ func classSignature(_ classFile: ClassFile) -> String? {
         at: Int(bytes[0]) << 8 | Int(bytes[1]), source: classFile.thisClass)
 }
 
-/// Parts of `java.beans` that run in the runtime.
-enum BeanHook {
-    case returnType, parameterTypes, findMethod, packageAccessible
-}
-
-func beanHook(owner: String, name: String) -> BeanHook? {
-    switch (owner, name) {
-    case ("java/beans/FeatureDescriptor", "getReturnType"): return .returnType
-    case ("java/beans/FeatureDescriptor", "getParameterTypes"): return .parameterTypes
-    case ("java/beans/Introspector", "findMethod"): return .findMethod
-    case ("sun/reflect/misc/ReflectUtil", "isPackageAccessible"): return .packageAccessible
-    default: return nil
-    }
-}
-
 /// Initializers that only read a system property no native image can be
 /// given. Their body only stores the `false` the JVM computes without it.
 ///
 /// `Reference` also belongs here: past its assertion flag it only sets up the
-/// thread that enqueues cleared references, which the queue does itself. So
-/// does `Introspector`: it registers itself for `getBeanInfo`, which does not
-/// compile.
+/// thread that enqueues cleared references, which the queue does itself.
 func isDefaultedInitializer(owner: String, name: String) -> Bool {
     name == "<clinit>"
         && [
-            "java/util/Arrays$LegacyMergeSort", referenceOwner, "java/beans/Introspector",
+            "java/util/Arrays$LegacyMergeSort", referenceOwner,
             "jdk/internal/misc/ExtendedMapMode", "java/math/BigInteger$RecursiveOp",
         ].contains(owner)
 }
@@ -103,7 +86,6 @@ public func isHookedJDKBody(owner: String, name: String, descriptor: String) -> 
     if owner == "java/lang/invoke/SerializedLambda$1" && name == "run" { return true }
     return isComparableClassFor(owner: owner, name: name, descriptor: descriptor)
         || isThrowableBody(owner: owner, name: name, descriptor: descriptor)
-        || beanHook(owner: owner, name: name) != nil
         || runtimeFunction(owner: owner, name: name, descriptor: descriptor, isStatic: true) != nil
         || isDefaultedInitializer(owner: owner, name: name)
         || fixedAnswer(owner: owner, name: name) != nil || isStreamNoOp(owner: owner, name: name)
@@ -782,7 +764,6 @@ public func isIntrinsic(
     if isStatic, owner == lockSupportOwner {
         return lockSupportFunction(name: name, descriptor: descriptor) != nil
     }
-    if isStatic, beanHook(owner: owner, name: name) != nil { return true }
     if isPlatformHook(owner: owner, name: name, descriptor: descriptor, isStatic: isStatic) { return true }
     if !isStatic, isReferenceNative(owner: owner, name: name) { return true }
     // Counts finalizable objects for diagnostics; there is no finalizer.
