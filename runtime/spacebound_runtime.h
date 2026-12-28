@@ -544,7 +544,7 @@ void *spacebound_string_valueof_bool(int v);
 void *spacebound_string_valueof_char(int v);
 void *spacebound_string_null(void);
 // recipe: \1 = next arg, \2 = next constant; the rest is literal.
-void *spacebound_concat(const char *recipe, void **consts, int nconsts, void **args, int nargs);
+void *spacebound_concat(const char *recipe, const int64_t *args, int count);
 
 // StringBuilder.
 void *spacebound_sb_new(void);
