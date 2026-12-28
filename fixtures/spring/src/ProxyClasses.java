@@ -70,7 +70,9 @@ public class ProxyClasses {
             return method.getReturnType() == int.class ? (Object) 1 : method.getReturnType() == boolean.class ? (Object) true : method.getName();
         }, Named.class);
         for (int i = 0; i < 2; i++) { System.out.print(counted + " " + counted.hashCode() + " " + counted.equals("") + " " + ((Named) counted).name() + " "); }
-        System.out.println(calls.size() + " " + new java.util.TreeMap<>(Map.of("counts", calls.values().toString())));
+        java.util.List<java.lang.reflect.Method> distinct = new java.util.ArrayList<>();
+        for (java.lang.reflect.Method each : calls.keySet()) { if (!distinct.contains(each)) { distinct.add(each); } }
+        System.out.println(calls.size() + " " + distinct.size() + " " + new java.util.TreeMap<>(Map.of("counts", calls.values().toString())));
         Map<Class<?>, String> seen = new HashMap<>();
         for (Object each : new Object[] {coach, again, both, swapped, hidden, named}) {
             seen.merge(each.getClass(), "1", String::concat);
