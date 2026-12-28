@@ -404,19 +404,11 @@ long long spacebound_management_unloaded(void *self) {
     return 0;
 }
 
-// The heap is not divided into pools with managers.
-static void *management_none(const char *name) {
-    spacebound_class_t *type = lookup(name);
-    return spacebound_new_objarray(type ? type : &spacebound_Object_class, 0);
-}
-
 void *spacebound_management_no_options(void *self) {
     (void)self;
-    return management_none("java/lang/String");
+    return spacebound_new_objarray(&spacebound_String_class, 0);
 }
 
-void *spacebound_management_no_pools(void) { return management_none("java/lang/management/MemoryPoolMXBean"); }
-void *spacebound_management_no_managers(void) { return management_none("java/lang/management/MemoryManagerMXBean"); }
 
 // jdk.internal.misc.Signal.
 

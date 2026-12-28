@@ -7421,13 +7421,14 @@ static listing_t *list_directory(const char *path) {
 static spacebound_class_t *lookup_class_by_name(const char *binary);
 
 // ServiceLoader looks for providers in the JDK's modules first. These are the
-// services that have some, in JDK 21 and later. A program can have the provider
-// of zip files and the one of elliptic curves. For `java.security.Provider` it
+// services that have some, in JDK 21 and later. A program can have the providers
+// of zip files, of elliptic curves and of management beans. For `java.security.Provider` it
 // goes on with the ones of java.base otherwise. The charsets of `jdk.charsets`
 // are missing, as in an image of the JDK without this module.
 void *spacebound_service_module_provider(void *service) {
     static const char zip_files[] = "jdk/nio/zipfs/ZipFileSystemProvider";
     static const char curves[] = "sun/security/ec/SunEC";
+    static const char beans[] = "com/sun/management/internal/PlatformMBeanProviderImpl";
     static const char *const provided[] = {
         "com/sun/jdi/connect/Connector", "com/sun/tools/attach/spi/AttachProvider",
         "java/net/ContentHandlerFactory",
@@ -7444,6 +7445,9 @@ void *spacebound_service_module_provider(void *service) {
     const char *binary = ((spacebound_class_t *)service)->name;
     if (strcmp(binary, "java/nio/file/spi/FileSystemProvider") == 0 && lookup_class_by_name(zip_files)) {
         return spacebound_new_string("jdk.nio.zipfs.ZipFileSystemProvider", (int)strlen(zip_files));
+    }
+    if (strcmp(binary, "sun/management/spi/PlatformMBeanProvider") == 0 && lookup_class_by_name(beans)) {
+        return spacebound_new_string("com.sun.management.internal.PlatformMBeanProviderImpl", (int)strlen(beans));
     }
     if (strcmp(binary, "java/security/Provider") == 0 && lookup_class_by_name(curves)) {
         return spacebound_new_string("sun.security.ec.SunEC", (int)strlen(curves));
@@ -33722,6 +33726,7 @@ void spacebound_box_init_float_double(void *box, long long double_bits) {
 #include "sb_zip.h"
 #include "sb_process.h"
 #include "sb_exec.h"
+#include "sb_system.h"
 
 // Runtime.totalMemory and freeMemory. The collector next runs when as much as
 // the threshold is in use on top of what it left.

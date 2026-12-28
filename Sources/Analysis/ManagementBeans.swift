@@ -4,6 +4,12 @@ import ClassFile
 /// methods by reflection.
 private let beanIntrospector = "com/sun/jmx/mbeanserver/MBeanIntrospector"
 
+let managementFactory = "java/lang/management/ManagementFactory"
+/// The provider of `jdk.management`, whose beans have the interfaces of
+/// `com.sun.management`. The JDK finds it as a service. See
+/// `spacebound_service_module_provider`.
+let managementProvider = "com/sun/management/internal/PlatformMBeanProviderImpl"
+
 extension ReachabilitySession {
     /// Called for each new class.
     func noteManagementBean(_ name: String) {
