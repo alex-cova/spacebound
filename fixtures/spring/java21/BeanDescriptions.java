@@ -9,7 +9,7 @@ import java.lang.reflect.Method;
 import java.util.List;
 
 /** What java.beans finds in classes, also where a superclass has type parameters. */
-public class BeanProperties {
+public class BeanDescriptions {
     public static class Base<T, L extends List<T>> {
         private T value;
         private L all;

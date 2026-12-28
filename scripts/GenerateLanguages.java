@@ -122,7 +122,13 @@ public class GenerateLanguages {
     static String localeNames() {
         var names = new StringBuilder();
         for (Locale locale : Locale.getAvailableLocales()) {
-            names.append(locale.toLanguageTag()).append(' ');
+            String tag = locale.toLanguageTag();
+            // The tag of no_NO_NY is that of nn_NO.
+            names.append(
+                            Locale.forLanguageTag(tag).equals(locale)
+                                    ? tag
+                                    : locale.getLanguage() + "-" + locale.getCountry() + "-x-lvariant-" + locale.getVariant())
+                    .append(' ');
         }
         return names.toString();
     }
