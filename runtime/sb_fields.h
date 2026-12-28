@@ -256,8 +256,8 @@ static void *runtime_constant(const spacebound_field_obj_t *f) {
         return spacebound_boolean_constant(f->name);
     }
     if (strcmp(f->declaring->name, "java/lang/System") == 0 && strcmp(f->name, "in") != 0) {
-        return strcmp(f->name, "out") == 0 ? &spacebound_system_out
-            : strcmp(f->name, "err") == 0  ? &spacebound_system_err
+        return strcmp(f->name, "out") == 0 ? atomic_load(&spacebound_system_out_now)
+            : strcmp(f->name, "err") == 0  ? atomic_load(&spacebound_system_err_now)
                                            : NULL;
     }
     return NULL;
