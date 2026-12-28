@@ -7492,15 +7492,19 @@ static listing_t *list_directory(const char *path) {
 
 static spacebound_class_t *lookup_class_by_name(const char *binary);
 
-// ServiceLoader looks for providers in the JDK's modules first. These are the
-// services that have some, in JDK 21 and later. A program can have the providers
-// of zip files, of elliptic curves and of management beans. For `java.security.Provider` it
-// goes on with the ones of java.base otherwise. The charsets of `jdk.charsets`
-// are missing, as in an image of the JDK without this module.
-void *spacebound_service_module_provider(void *service) {
-    static const char zip_files[] = "jdk/nio/zipfs/ZipFileSystemProvider";
-    static const char curves[] = "sun/security/ec/SunEC";
-    static const char beans[] = "com/sun/management/internal/PlatformMBeanProviderImpl";
+// ServiceLoader looks for providers in the JDK's modules first. `provided` are
+// the services that have some, in JDK 21 and later, and `known` the providers
+// that a program can have. For `java.security.Provider` it goes on with the
+// ones of java.base otherwise. The charsets of `jdk.charsets` are missing, as
+// in an image of the JDK without this module.
+void *spacebound_service_module_provider(void *service, int index) {
+    static const char *const known[][2] = {
+        {"java/nio/file/spi/FileSystemProvider", "jdk/nio/zipfs/ZipFileSystemProvider"},
+        {"sun/management/spi/PlatformMBeanProvider", "com/sun/management/internal/PlatformMBeanProviderImpl"},
+        {"java/security/Provider", "sun/security/ec/SunEC"},
+        {"java/security/Provider", "com/sun/security/sasl/Provider"},
+        {"java/security/Provider", "org/jcp/xml/dsig/internal/dom/XMLDSigRI"},
+    };
     static const char *const provided[] = {
         "com/sun/jdi/connect/Connector", "com/sun/tools/attach/spi/AttachProvider",
         "java/net/ContentHandlerFactory",
@@ -7515,14 +7519,19 @@ void *spacebound_service_module_provider(void *service) {
         "javax/sound/sampled/spi/MixerProvider", "javax/tools/DocumentationTool", "javax/tools/JavaCompiler",
         "javax/tools/Tool", "jdk/jshell/spi/ExecutionControlProvider"};
     const char *binary = ((spacebound_class_t *)service)->name;
-    if (strcmp(binary, "java/nio/file/spi/FileSystemProvider") == 0 && lookup_class_by_name(zip_files)) {
-        return spacebound_new_string("jdk.nio.zipfs.ZipFileSystemProvider", (int)strlen(zip_files));
+    int seen = 0;
+    for (size_t i = 0; i < sizeof(known) / sizeof(known[0]); i++) {
+        if (strcmp(binary, known[i][0]) == 0 && lookup_class_by_name(known[i][1]) && seen++ == index) {
+            char name[100];
+            size_t length = strlen(known[i][1]);
+            for (size_t j = 0; j < length; j++) {
+                name[j] = known[i][1][j] == '/' ? '.' : known[i][1][j];
+            }
+            return spacebound_new_string(name, (int)length);
+        }
     }
-    if (strcmp(binary, "sun/management/spi/PlatformMBeanProvider") == 0 && lookup_class_by_name(beans)) {
-        return spacebound_new_string("com.sun.management.internal.PlatformMBeanProviderImpl", (int)strlen(beans));
-    }
-    if (strcmp(binary, "java/security/Provider") == 0 && lookup_class_by_name(curves)) {
-        return spacebound_new_string("sun.security.ec.SunEC", (int)strlen(curves));
+    if (index > 0) {
+        return NULL;
     }
     for (size_t i = 0; i < sizeof(provided) / sizeof(provided[0]); i++) {
         if (strcmp(binary, provided[i]) == 0) {

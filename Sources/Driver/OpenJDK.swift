@@ -131,6 +131,12 @@ let onDemandJDKModules: [(module: String, packages: [String])] = [
     ("jdk.crypto.ec", ["sun/security/ec/"]),
     ("jdk.httpserver", ["com/sun/net/httpserver/", "sun/net/httpserver/"]),
     ("java.sql", ["java/sql/", "javax/sql/"]),
+    ("java.sql.rowset", ["javax/sql/rowset/", "com/sun/rowset/"]),
+    ("java.security.sasl", ["javax/security/sasl/", "com/sun/security/sasl/"]),
+    ("java.xml.crypto", [
+        "javax/xml/crypto/", "org/jcp/xml/dsig/", "com/sun/org/apache/xml/internal/security/",
+        "com/sun/org/slf4j/internal/",
+    ]),
     ("java.transaction.xa", ["javax/transaction/xa/"]),
     ("java.compiler", ["javax/tools/", "javax/lang/model/", "javax/annotation/processing/"]),
     ("java.scripting", ["javax/script/", "com/sun/tools/script/"]),
@@ -456,25 +462,31 @@ final class OnDemandJDKCatalog: @unchecked Sendable {
     }
 
     /// Non-class files of on-demand JDK modules that compiled JDK code reads
-    /// through the class loader, for the image's resource table. The XML
-    /// stack loads message and entity tables from its module; include the
-    /// module's non-class files when any of its classes are in the program.
+    /// through the class loader, for the image's resource table: messages, and
+    /// the tables of the XML stack. A program with a class of such a module
+    /// gets all files of it.
     func classResources(for classes: [String: ClassFile]) throws -> [Resource] {
-        let xmlPrefixes = [
-            "javax/xml/", "com/sun/org/apache/", "com/sun/xml/internal/", "com/sun/java_cup/",
-            "org/w3c/dom/", "org/xml/sax/", "jdk/xml/internal/",
+        let modules: [(name: String, packages: [String])] = [
+            ("java.xml", [
+                "javax/xml/", "com/sun/org/apache/", "com/sun/xml/internal/", "com/sun/java_cup/",
+                "org/w3c/dom/", "org/xml/sax/", "jdk/xml/internal/",
+            ]),
+            ("java.xml.crypto", ["com/sun/org/apache/xml/internal/security/"]),
+            ("java.sql.rowset", ["javax/sql/rowset/", "com/sun/rowset/"]),
         ]
-        guard classes.keys.contains(where: { name in xmlPrefixes.contains { name.hasPrefix($0) } }) else {
-            return []
-        }
+        let needed = modules.filter { module in
+            classes.keys.contains { name in module.packages.contains { name.hasPrefix($0) } }
+        }.map(\.name)
         return try lock.withLock {
-            let index = try indexes["java.xml"] ?? JmodClassIndex(javaHome: javaHome, module: "java.xml")
-            indexes["java.xml"] = index
             var out: [Resource] = []
-            for path in index.filePaths.sorted() where path.hasPrefix("classes/") {
-                let name = String(path.dropFirst("classes/".count))
-                guard let bytes = try index.readFile(path) else { continue }
-                out.append(Resource(root: "java.xml", name: name, data: Data(bytes)))
+            for module in needed {
+                let index = try indexes[module] ?? JmodClassIndex(javaHome: javaHome, module: module)
+                indexes[module] = index
+                for path in index.filePaths.sorted() where path.hasPrefix("classes/") {
+                    let name = String(path.dropFirst("classes/".count))
+                    guard let bytes = try index.readFile(path) else { continue }
+                    out.append(Resource(root: module, name: name, data: Data(bytes)))
+                }
             }
             return out
         }

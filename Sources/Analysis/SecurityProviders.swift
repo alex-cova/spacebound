@@ -12,6 +12,22 @@ private let providerTables: Set<String> = [
 /// `spacebound_service_module_provider`.
 let ellipticCurveProvider = "sun/security/ec/SunEC"
 
+/// Providers of other modules, which the JDK finds as services too, and the
+/// classes with which a program asks for what they have. They make their
+/// objects themselves.
+private let moduleProviders: [(provider: String, users: Set<String>)] = [
+    ("com/sun/security/sasl/Provider", ["javax/security/sasl/Sasl"]),
+    ("org/jcp/xml/dsig/internal/dom/XMLDSigRI", [
+        "javax/xml/crypto/dsig/XMLSignatureFactory", "javax/xml/crypto/dsig/keyinfo/KeyInfoFactory",
+        "javax/xml/crypto/dsig/TransformService",
+    ]),
+]
+
+func providerOfModule(usedBy owner: String) -> String? {
+    guard owner.hasPrefix("javax/") else { return nil }
+    return moduleProviders.first { $0.users.contains(owner) }?.provider
+}
+
 /// Its contexts are for programs with keys. For the others `runtime/java` has
 /// one over the TLS library of the system.
 private let secureSocketsProvider = "sun/security/ssl/SunJSSE"

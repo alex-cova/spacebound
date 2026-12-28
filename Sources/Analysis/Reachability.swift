@@ -1185,6 +1185,7 @@ public final class ReachabilitySession {
             keepsManagementProvider = true
             keepProvider(managementProvider)
         }
+        if let provider = providerOfModule(usedBy: owner), uses.insert(provider).inserted { keepProvider(provider) }
         if let caller, usesEllipticCurves(caller: caller, owner: owner) {
             if !keepsEllipticCurves {
                 keepsEllipticCurves = true
