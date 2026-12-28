@@ -7521,6 +7521,60 @@ void spacebound_perf_counter_increment(void *counter) {
     (void)counter;
 }
 
+// What reflection has worked out about a class or a member, as the JVM keeps it
+// too. Entries stay for good, and there are no more than the program has
+// classes and members with generic types.
+typedef struct reflect_memo {
+    const spacebound_class_t *cls;
+    int kind;
+    int index;
+    void *value;
+    struct reflect_memo *next;
+} reflect_memo_t;
+
+enum { MEMO_NAME, MEMO_CLASS, MEMO_METHOD, MEMO_CONSTRUCTOR, MEMO_FIELD };
+
+#define REFLECT_MEMOS 16384
+
+static _Atomic(reflect_memo_t *) reflect_memos[REFLECT_MEMOS];
+
+static _Atomic(reflect_memo_t *) *reflect_memo_bucket(const spacebound_class_t *cls, int kind, int index) {
+    uint64_t hash = ((uintptr_t)cls >> 4) * 31 + (uint64_t)(uint32_t)index * 5 + (uint64_t)kind;
+    return &reflect_memos[hash * 0x9E3779B97F4A7C15u >> 50];
+}
+
+static void *reflect_memo_in(reflect_memo_t *entry, const spacebound_class_t *cls, int kind, int index) {
+    for (; entry; entry = entry->next) {
+        if (entry->cls == cls && entry->index == index && entry->kind == kind) {
+            return entry->value;
+        }
+    }
+    return NULL;
+}
+
+static void *reflect_memo(const spacebound_class_t *cls, int kind, int index) {
+    return reflect_memo_in(atomic_load_explicit(
+        reflect_memo_bucket(cls, kind, index), memory_order_acquire), cls, kind, index);
+}
+
+// Keeps the value, or returns the one that another thread kept first.
+static void *keep_reflect_memo(const spacebound_class_t *cls, int kind, int index, void *value) {
+    _Atomic(reflect_memo_t *) *bucket = reflect_memo_bucket(cls, kind, index);
+    reflect_memo_t *entry = value ? malloc(sizeof(reflect_memo_t)) : NULL;
+    if (!entry) {
+        return value;
+    }
+    *entry = (reflect_memo_t){cls, kind, index, value, atomic_load(bucket)};
+    do {
+        void *known = reflect_memo_in(entry->next, cls, kind, index);
+        if (known) {
+            free(entry);
+            return known;
+        }
+    } while (!atomic_compare_exchange_weak(bucket, &entry->next, entry));
+    return value;
+}
+
 void *spacebound_class_get_name(void *token) {
     if (!token) {
         spacebound_throw_builtin("java/lang/NullPointerException", NULL);
@@ -7531,12 +7585,16 @@ void *spacebound_class_get_name(void *token) {
         spacebound_throw_builtin("java/lang/NullPointerException", NULL);
         return NULL;
     }
+    void *known = reflect_memo(meta, MEMO_NAME, 0);
+    if (known) {
+        return known;
+    }
     char buf[512];
     int j = 0;
     for (const char *p = meta->name; *p && j < (int)sizeof(buf) - 1; p++) {
         buf[j++] = name_char(p);
     }
-    return spacebound_new_string(buf, j);
+    return keep_reflect_memo(meta, MEMO_NAME, 0, spacebound_new_string(buf, j));
 }
 
 void *spacebound_class_simple_name(void *cls) {
@@ -16312,10 +16370,15 @@ static void *class_generics(spacebound_class_t *cls, const char *what) {
     if (!signature) {
         return NULL;
     }
+    void *known = reflect_memo(cls, MEMO_CLASS, 0);
+    if (known) {
+        return known;
+    }
     require_generics(what);
     void *scope = generics->class_scope(cls);
     void *factory = spacebound_pending ? NULL : generics->factory(cls, scope);
-    return spacebound_pending ? NULL : generics->class_info(signature_string(signature), factory);
+    void *info = spacebound_pending ? NULL : generics->class_info(signature_string(signature), factory);
+    return spacebound_pending ? NULL : keep_reflect_memo(cls, MEMO_CLASS, 0, info);
 }
 
 static void *no_type_parameters(const char *what) {
@@ -20408,6 +20471,8 @@ typedef struct {
     spacebound_class_t *declaring;
     spacebound_reflect_method_entry_t *entry;
     int index;
+    // Of the name and the descriptor.
+    uint32_t hash;
 } public_method_t;
 
 typedef struct {
@@ -20418,6 +20483,25 @@ typedef struct {
     int of_classes;
 } public_methods_t;
 
+static uint32_t hash_of_text(const char *text, uint32_t hash) {
+    for (; *text; text++) {
+        hash = (hash ^ (uint8_t)*text) * 16777619u;
+    }
+    return hash;
+}
+
+static void add_public_method(public_methods_t *all, public_method_t method) {
+    if (all->count == all->capacity) {
+        all->capacity = all->capacity ? all->capacity * 2 : 16;
+        all->found = realloc(all->found, (size_t)all->capacity * sizeof(public_method_t));
+        if (!all->found) {
+            fprintf(stderr, "spacebound: out of memory\n");
+            exit(1);
+        }
+    }
+    all->found[all->count++] = method;
+}
+
 static void add_public_methods(public_methods_t *all, spacebound_class_t *cls, int of_interface) {
     reflect_reg_t *reg = bundle_of(cls);
     int before = all->count;
@@ -20426,10 +20510,12 @@ static void add_public_methods(public_methods_t *all, spacebound_class_t *cls, i
         if ((e->modifiers & 0x0001) == 0 || (of_interface && e->is_static)) {
             continue;
         }
+        uint32_t hash = hash_of_text(e->descriptor, hash_of_text(e->name, 2166136261u));
         int hidden = 0;
         for (int j = 0; j < before && !hidden; j++) {
             const spacebound_reflect_method_entry_t *other = all->found[j].entry;
-            if (strcmp(other->name, e->name) != 0 || strcmp(other->descriptor, e->descriptor) != 0) {
+            if (all->found[j].hash != hash || strcmp(other->name, e->name) != 0
+                || strcmp(other->descriptor, e->descriptor) != 0) {
                 continue;
             }
             spacebound_class_t *declaring = all->found[j].declaring;
@@ -20437,22 +20523,14 @@ static void add_public_methods(public_methods_t *all, spacebound_class_t *cls, i
                 hidden = 1;
             } else if (spacebound_class_is_assignable_from(declaring, cls)) {
                 // This interface extends the one found before.
-                all->found[j] = (public_method_t){cls, e, i};
+                all->found[j] = (public_method_t){cls, e, i, hash};
                 hidden = 1;
             }
         }
         if (hidden) {
             continue;
         }
-        if (all->count == all->capacity) {
-            all->capacity = all->capacity ? all->capacity * 2 : 64;
-            all->found = realloc(all->found, (size_t)all->capacity * sizeof(public_method_t));
-            if (!all->found) {
-                fprintf(stderr, "spacebound: out of memory\n");
-                exit(1);
-            }
-        }
-        all->found[all->count++] = (public_method_t){cls, e, i};
+        add_public_method(all, (public_method_t){cls, e, i, hash});
     }
 }
 
@@ -20484,6 +20562,59 @@ static public_methods_t public_methods(spacebound_class_t *cls) {
     return all;
 }
 
+// Adds a method with the same name and parameters as the others, unless one of
+// them overrides it. It takes the place of one that it overrides.
+static void merge_public_method(public_methods_t *all, public_method_t method) {
+    int is_interface = spacebound_class_is_interface(method.declaring);
+    for (int i = 0; i < all->count; i++) {
+        spacebound_class_t *declaring = all->found[i].declaring;
+        if (strcmp(all->found[i].entry->descriptor, method.entry->descriptor) != 0) {
+            continue;
+        }
+        int same_kind = !spacebound_class_is_interface(declaring) == !is_interface;
+        if (same_kind ? spacebound_class_is_assignable_from(method.declaring, declaring) : is_interface) {
+            return;
+        }
+        if (!same_kind || spacebound_class_is_assignable_from(declaring, method.declaring)) {
+            all->found[i] = method;
+            return;
+        }
+    }
+    add_public_method(all, method);
+}
+
+// The methods from which `Class.getMethod` takes the one with the most
+// specific result, as `Class.getMethodsRecursive` of the JDK finds them.
+static public_methods_t methods_named(
+    spacebound_class_t *cls, const char *name, void *paramTypes, int paramCount, int with_static) {
+    public_methods_t all = {0};
+    reflect_reg_t *reg = bundle_of(cls);
+    for (int i = 0; reg && i < reg->bundle.nmethods; i++) {
+        spacebound_reflect_method_entry_t *e = &reg->bundle.methods[i];
+        if ((e->modifiers & 0x0001) != 0 && (with_static || !e->is_static) && strcmp(e->name, name) == 0
+            && match_params(e->descriptor, paramTypes, paramCount)) {
+            add_public_method(&all, (public_method_t){cls, e, i, 0});
+        }
+    }
+    if (all.count) {
+        return all;
+    }
+    if (cls->super && !spacebound_class_is_interface(cls)) {
+        all = methods_named(cls->super, name, paramTypes, paramCount, with_static);
+    }
+    char interface_name[512];
+    for (int i = 0; direct_interface_name(cls, i, interface_name, sizeof(interface_name)); i++) {
+        spacebound_class_t *interface = lookup(interface_name);
+        public_methods_t more = interface
+            ? methods_named(interface, name, paramTypes, paramCount, 0) : (public_methods_t){0};
+        for (int j = 0; j < more.count; j++) {
+            merge_public_method(&all, more.found[j]);
+        }
+        free(more.found);
+    }
+    return all;
+}
+
 void *spacebound_class_get_method(void *classToken, void *name, void *paramTypes, int paramCount) {
     if (refuses_members(classToken)) {
         return NULL;
@@ -20493,12 +20624,15 @@ void *spacebound_class_get_method(void *classToken, void *name, void *paramTypes
         reflect_iae();
         return NULL;
     }
-    public_methods_t all = public_methods(classToken);
-    public_method_t found = {0};
-    for (int i = 0; i < all.count && !found.declaring; i++) {
-        const spacebound_reflect_method_entry_t *e = all.found[i].entry;
-        if (strcmp(nameBuf, e->name) == 0 && match_params(e->descriptor, paramTypes, paramCount)) {
-            found = all.found[i];
+    public_methods_t all = methods_named(classToken, nameBuf, paramTypes, paramCount, 1);
+    public_method_t found = all.count ? all.found[0] : (public_method_t){0};
+    for (int i = 1; i < all.count; i++) {
+        const char *before = strchr(found.entry->descriptor, ')') + 1, *type = strchr(all.found[i].entry->descriptor, ')') + 1;
+        if (strcmp(before, type) != 0) {
+            void *old = spacebound_reflect_token_for_slot(before), *new = spacebound_reflect_token_for_slot(type);
+            if (old && new && spacebound_class_is_assignable_from(old, new)) {
+                found = all.found[i];
+            }
         }
     }
     free(all.found);
@@ -32815,6 +32949,11 @@ static void sb_gc_mark_roots(void) {
     for (enum_binding_t *b = enum_bindings; b; b = b->next) {
         sb_gc_mark((uintptr_t)b->cached);
     }
+    for (int i = 0; i < REFLECT_MEMOS; i++) {
+        for (reflect_memo_t *entry = atomic_load(&reflect_memos[i]); entry; entry = entry->next) {
+            sb_gc_visit(&entry->value);
+        }
+    }
     for (size_t i = 0; i < kept_count; i++) {
         sb_gc_mark((uintptr_t)kept_strings[i]);
     }
@@ -33084,6 +33223,12 @@ static void *executable_generics(void *executable, const char *what) {
     if (!executable_view(executable, &view) || !view.signature) {
         return NULL;
     }
+    int kind = view.name ? MEMO_METHOD : MEMO_CONSTRUCTOR;
+    int index = view.name ? ((spacebound_method_obj_t *)executable)->index : ((spacebound_ctor_obj_t *)executable)->index;
+    void *known = reflect_memo(view.declaring, kind, index);
+    if (known) {
+        return known;
+    }
     require_generics(what);
     void *scope = view.name ? generics->method_scope(executable) : generics->constructor_scope(executable);
     void *factory = spacebound_pending ? NULL : generics->factory(executable, scope);
@@ -33091,7 +33236,8 @@ static void *executable_generics(void *executable, const char *what) {
         return NULL;
     }
     void *signature = signature_string(view.signature);
-    return view.name ? generics->method_info(signature, factory) : generics->constructor_info(signature, factory);
+    void *info = view.name ? generics->method_info(signature, factory) : generics->constructor_info(signature, factory);
+    return spacebound_pending ? NULL : keep_reflect_memo(view.declaring, kind, index, info);
 }
 
 void *spacebound_executable_type_parameters(void *executable) {
@@ -33141,9 +33287,13 @@ void *spacebound_field_generic_type(void *field) {
         return spacebound_field_get_type(field);
     }
     require_generics("java/lang/reflect/Field.getGenericType");
-    void *scope = generics->class_scope(f->declaring);
-    void *factory = spacebound_pending ? NULL : generics->factory(f->declaring, scope);
-    void *info = spacebound_pending ? NULL : generics->field_info(signature_string(f->signature), factory);
+    void *info = reflect_memo(f->declaring, MEMO_FIELD, f->index);
+    if (!info) {
+        void *scope = generics->class_scope(f->declaring);
+        void *factory = spacebound_pending ? NULL : generics->factory(f->declaring, scope);
+        info = spacebound_pending ? NULL : generics->field_info(signature_string(f->signature), factory);
+        info = spacebound_pending ? NULL : keep_reflect_memo(f->declaring, MEMO_FIELD, f->index, info);
+    }
     return spacebound_pending ? NULL : generics->field_type(info);
 }
 
