@@ -445,6 +445,7 @@ int spacebound_virtual_hash(void *obj);
 // sequence). Lengths, indexes, and hashCode count UTF-16 units, as in Java.
 // Literals are interned.
 void *spacebound_new_string(const char *utf8, int len);
+void *spacebound_literal(void **slot, const char *utf8, int len);
 int spacebound_string_length(void *s);
 int spacebound_string_charat(void *s, int index);
 void *spacebound_string_concat(void *a, void *b);

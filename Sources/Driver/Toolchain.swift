@@ -21,8 +21,8 @@ public enum Toolchain {
     /// the runtime's. 13: handlers of URLs are compiled classes.
     /// 14: the class of boolean arrays is a symbol. 15: elements of arrays and
     /// fields take the bytes of their type, and reflection reads fields at
-    /// their address.
-    public static let runtimeABIVersion = 15
+    /// their address. 16: each place with a literal keeps its String.
+    public static let runtimeABIVersion = 16
 }
 
 /// Complete toolchain description reported by `spacebound version` and
