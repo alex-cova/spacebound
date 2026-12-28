@@ -178,6 +178,11 @@ private func dispatchLines(
     return (lines, "\(tag).target")
 }
 
+/// The card table of the collector: `SB_GC_CARD_SHIFT` and `SB_GC_CARDS` in
+/// sb_gc.h.
+let gcCardShift = 10
+let gcCardCount = 1 << 21
+
 /// How a value of a type is kept in fields and arrays, and what a method
 /// computes with. The sizes are those of the JVM, which `Unsafe` and
 /// `VarHandle` callers count on.
@@ -1665,6 +1670,7 @@ struct ModuleGen {
         emit("%spacebound_class_t = type { ptr, ptr, ptr, ptr, i32, ptr }")
         emit("%spacebound_print_stream_t = type { ptr, i32 }")
         emit("@spacebound_gc_stop = external global i32")
+        emit("@spacebound_gc_cards = external global [\(gcCardCount) x i8]")
         emit("declare void @spacebound_gc_poll()")
         emit("declare void @spacebound_gc_register_statics(ptr, i32)")
         if classFile.thisClass == classLoader {
@@ -4727,6 +4733,7 @@ struct MethodEmitter {
                 let p = fresh("%p")
                 emit("  \(p) = inttoptr i64 \(rawV) to ptr")
                 memory.storeLines(p, to: addr, temporary: fresh("%s"), isVolatile: isVolatile).forEach { emit($0) }
+                emitCard(at: addr)
             }
         }
     }
@@ -6695,6 +6702,7 @@ struct MethodEmitter {
             emit("  call void @spacebound_check_astore(ptr \(arr), ptr \(p))")
             emitPendingCheck(at: offset)
             emit("  store ptr \(p), ptr \(elem)")
+            emitCard(at: elem)
             return
         }
         switch opcode {
@@ -12838,6 +12846,7 @@ extension MethodEmitter {
             let value = try popMemoryValue(type, depth: &depth)
             let address = try popAddress()
             type.storeLines(value, to: address, temporary: fresh("%un"), isVolatile: !plain).forEach { emit($0) }
+            if type.stored == "ptr" { emitCard(at: address) }
         case .compareAndExchange(let type):
             let new = try popMemoryValue(type, depth: &depth)
             let expected = try popMemoryValue(type, depth: &depth)
@@ -12902,6 +12911,27 @@ extension MethodEmitter {
         return wide
     }
 
+    /// Notes for the collector that a reference was stored at `address`:
+    /// young collections look for young objects only in the old ones that
+    /// changed (`sb_gc_touch` in sb_gc.h). The test keeps threads from
+    /// writing the same cache line all the time.
+    mutating func emitCard(at address: String) {
+        let bits = fresh("%gcb"), page = fresh("%gcb"), index = fresh("%gcb")
+        let card = fresh("%gcc"), value = fresh("%gcv"), isClean = fresh("%gcz")
+        let mark = fresh("gcmark"), done = fresh("gcdone")
+        emit("  \(bits) = ptrtoint ptr \(address) to i64")
+        emit("  \(page) = lshr i64 \(bits), \(gcCardShift)")
+        emit("  \(index) = and i64 \(page), \(gcCardCount - 1)")
+        emit("  \(card) = getelementptr i8, ptr @spacebound_gc_cards, i64 \(index)")
+        emit("  \(value) = load atomic i8, ptr \(card) monotonic, align 1")
+        emit("  \(isClean) = icmp eq i8 \(value), 0")
+        emit("  br i1 \(isClean), label %\(mark), label %\(done)")
+        emit("\(mark):")
+        emit("  store atomic i8 1, ptr \(card) monotonic, align 1")
+        emit("  br label %\(done)")
+        emit("\(done):")
+    }
+
     /// Answers the value in memory before the call, or whether it was the
     /// expected one.
     mutating func emitCompareAndSwap(
@@ -12912,6 +12942,7 @@ extension MethodEmitter {
         emit(
             "  \(pair) = cmpxchg ptr \(address), \(type.stored) \(old), \(type.stored) \(value) seq_cst seq_cst, align \(type.bytes)"
         )
+        if type.stored == "ptr" { emitCard(at: address) }
         let part = fresh("%casp")
         emit("  \(part) = extractvalue { \(type.stored), i1 } \(pair), \(answersFound ? 0 : 1)")
         if answersFound { return computedValue(part, type) }
@@ -12926,6 +12957,7 @@ extension MethodEmitter {
         let value = storedValue(operand, type)
         let old = fresh("%rmw")
         emit("  \(old) = atomicrmw \(op) ptr \(address), \(type.stored) \(value) seq_cst, align \(type.bytes)")
+        if type.stored == "ptr" { emitCard(at: address) }
         return computedValue(old, type)
     }
 
