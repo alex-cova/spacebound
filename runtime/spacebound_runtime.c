@@ -66,6 +66,7 @@
 #include "sb_jdk21_casepred.h"
 #include "sb_jdk21_locales.h"
 #include "sb_gc.h"
+#include "sb_inflate.h"
 
 // Exception and shadow-stack state is per-thread: workers run Java code
 // concurrently, so a single global would let one thread's throw unwind
@@ -1376,6 +1377,18 @@ void spacebound_throw_aioobe(int index, int length) {
     char buf[96];
     snprintf(buf, sizeof(buf), "Index %d out of bounds for length %d", index, length);
     spacebound_throw_builtin("java/lang/ArrayIndexOutOfBoundsException", buf);
+}
+
+// What compiled code calls where it finds a null or an index out of range:
+// one call each, since nearly every method has such places.
+void spacebound_throw_null(int line, const char *message) {
+    spacebound_set_line(line);
+    spacebound_throw_builtin("java/lang/NullPointerException", message);
+}
+
+void spacebound_throw_index(int line, int index, int length) {
+    spacebound_set_line(line);
+    spacebound_throw_aioobe(index, length);
 }
 
 static void throw_negative_array_size(int length) {
@@ -10134,6 +10147,8 @@ static void count_thread(int is_daemon, int change) {
     pthread_mutex_unlock(&thread_counts.mu);
 }
 
+static void leave_java(spacebound_thread_obj_t *t);
+
 static void *thread_trampoline(void *arg) {
     spacebound_thread_obj_t *t = arg;
     sb_gc_thread_t *gc = t->gc_thread;
@@ -10150,6 +10165,13 @@ static void *thread_trampoline(void *arg) {
         // report it like the JVM and let join() return normally.
         report_uncaught(t);
     }
+    leave_java(t);
+    return NULL;
+}
+
+// The last that a thread does in Java code or the runtime.
+static void leave_java(spacebound_thread_obj_t *t) {
+    sb_gc_thread_t *gc = t->gc_thread;
     // Afterwards the collector can move on without the object.
     int lasts = !t->daemon;
     count_thread(!lasts, -1);
@@ -10157,12 +10179,16 @@ static void *thread_trampoline(void *arg) {
     if (lasts) {
         count_lasting_thread(-1);
     }
+    // A thread that Java didn't start can come back, and then finds none.
     free(frames);
+    frames = NULL;
+    frame_capacity = 0;
     free(captured);
+    captured = NULL;
     free(eiie_cause_trace);
+    eiie_cause_trace = NULL;
     // `t` can be collected from here on.
     sb_gc_remove_thread(gc);
-    return NULL;
 }
 
 static spacebound_thread_obj_t *spacebound_thread_self(void);
@@ -11022,6 +11048,15 @@ void *spacebound_jdk_currency_path(void) {
     return spacebound_new_string(path, (int)sizeof(path) - 1);
 }
 
+// Whether `in` expands to `size` bytes. `out` has room for one more.
+static int expand_file(unsigned char *out, size_t size, const unsigned char *in, size_t in_size) {
+#ifdef __APPLE__
+    return compression_decode_buffer(out, size + 1, in, in_size, NULL, COMPRESSION_ZLIB) == size;
+#else
+    return inflate_all(out, size, 0, in, in_size);
+#endif
+}
+
 // Makes the bytes of a file of the inputs an open file. -1 and errno if there
 // is no such file.
 static int image_file(const char *path, jdk_file_t *file) {
@@ -11037,7 +11072,6 @@ static int image_file(const char *path, jdk_file_t *file) {
     check_resource_data(entry);
     const spacebound_resource_t *resource = &resources[entry];
     const unsigned char *bytes = resource_data + resource->offset;
-#ifdef __APPLE__
     // Open files retain their backing pointer for the life of the image.
     // Publish each expanded entry once, including for concurrent first opens.
     if (resource->compressed_size) {
@@ -11048,8 +11082,7 @@ static int image_file(const char *path, jdk_file_t *file) {
         if (expanded && !expanded[entry]) {
             size_t size = (size_t)resource->size;
             unsigned char *buffer = malloc(size + 1);
-            if (buffer && compression_decode_buffer(buffer, size + 1, bytes,
-                    (size_t)resource->compressed_size, NULL, COMPRESSION_ZLIB) != size) {
+            if (buffer && !expand_file(buffer, size, bytes, (size_t)resource->compressed_size)) {
                 free(buffer);
                 pthread_mutex_unlock(&lock);
                 errno = EIO;
@@ -11064,7 +11097,6 @@ static int image_file(const char *path, jdk_file_t *file) {
             return -1;
         }
     }
-#endif
     *file = (jdk_file_t){NULL, resource_paths[entry], bytes, resource->size};
     return 0;
 }
@@ -33859,6 +33891,7 @@ void spacebound_box_init_float_double(void *box, long long double_bits) {
 #include "sb_exec.h"
 #include "sb_system.h"
 #include "sb_fast.h"
+#include "sb_library.h"
 
 // Runtime.totalMemory and freeMemory. The collector next runs when as much as
 // the threshold is in use on top of what it left.
