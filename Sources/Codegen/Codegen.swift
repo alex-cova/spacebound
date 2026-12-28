@@ -1,4 +1,5 @@
 import ClassFile
+import Optimizer
 import Analysis
 
 /// Labels of the texts of literals. Each has a variable of its own that keeps
@@ -258,6 +259,8 @@ public struct CodegenContext: Sendable {
     public let jdkData: [String: [UInt8]]
     /// Whether the program records which methods ran; see `emitCoverage`.
     public let recordsCoverage: Bool
+    /// Whether methods that the optimizer's IR covers are compiled through it.
+    public let usesJavaIR: Bool
     /// Whether the inputs supply a `java.net.spi.InetAddressResolverProvider`.
     /// Then `InetAddress.resolver()` runs the JDK's ServiceLoader path instead
     /// of the built-in resolver hook.
@@ -288,8 +291,10 @@ public struct CodegenContext: Sendable {
         jdkData: [String: [UInt8]] = [:],
         recordsCoverage: Bool = false,
         hasHostResolverProvider: Bool = false,
-        reflectionTablesForReflectedOnly: Bool = false
+        reflectionTablesForReflectedOnly: Bool = false,
+        usesJavaIR: Bool = false
     ) {
+        self.usesJavaIR = usesJavaIR
         self.recordsCoverage = recordsCoverage
         self.hasHostResolverProvider = hasHostResolverProvider
         self.reflectionTablesForReflectedOnly = reflectionTablesForReflectedOnly
@@ -593,7 +598,7 @@ public func generateModule(
     methods: [(method: MethodInfo, analysis: MethodAnalysis)],
     context: CodegenContext
 ) throws -> String {
-    let (module, diagnostics) = generateModuleLenient(classFile, methods: methods, context: context)
+    let (module, diagnostics, _) = generateModuleLenient(classFile, methods: methods, context: context)
     if let first = diagnostics.first {
         throw first
     }
@@ -608,10 +613,11 @@ public func generateModuleLenient(
     _ classFile: ClassFile,
     methods: [(method: MethodInfo, analysis: MethodAnalysis)], unsupported: [MethodInfo] = [],
     context: CodegenContext
-) -> (module: String, diagnostics: [UnsupportedDiagnostic]) {
+) -> (module: String, diagnostics: [UnsupportedDiagnostic], viaJavaIR: Int) {
     var gen = ModuleGen(classFile: classFile, methods: methods, context: context)
     gen.unsupported = unsupported
-    return gen.runLenient()
+    let result = gen.runLenient()
+    return (result.module, result.diagnostics, gen.viaJavaIR)
 }
 
 /// Emit a metadata-only module for a loaded superclass with no reachable
@@ -639,6 +645,8 @@ struct ModuleGen {
     var nodeLines: [String] = []
     var nextNode = LineTable.firstNode
     var reflectCalls = ReflectCalls()
+    /// Methods compiled through the optimizer's IR.
+    var viaJavaIR = 0
 
     init(classFile: ClassFile, methods: [(method: MethodInfo, analysis: MethodAnalysis)], context: CodegenContext) {
         self.classFile = classFile
@@ -685,6 +693,13 @@ struct ModuleGen {
             do {
                 if let body = try replacementBody(of: method) {
                     bodies.append(body)
+                    emitted.append(mangleMethod(
+                        className: classFile.thisClass, name: method.name, descriptor: method.descriptor))
+                    continue
+                }
+                if let body = javaIRBody(of: method, analysis: analysis) {
+                    bodies.append(body)
+                    viaJavaIR += 1
                     emitted.append(mangleMethod(
                         className: classFile.thisClass, name: method.name, descriptor: method.descriptor))
                     continue
@@ -788,6 +803,21 @@ struct ModuleGen {
         }
         emitTraced(tracedBodies)
         return (trimUnusedIRDeclarations(lines), diagnostics)
+    }
+
+    /// The method compiled through the optimizer's IR, or nil if the direct
+    /// emitter has to do it: the IR doesn't cover it, or the emitter adds
+    /// something to it.
+    private func javaIRBody(of method: MethodInfo, analysis: MethodAnalysis) -> String? {
+        guard context.usesJavaIR, !context.recordsCoverage,
+            !isDefaultedInitializer(owner: classFile.thisClass, name: method.name),
+            !drainsClearedReferences(owner: classFile.thisClass, name: method.name),
+            let function = try? buildFunction(classFile, method, blocks: analysis.blocks)
+        else { return nil }
+        return emitLLVM(
+            function,
+            symbol: mangleMethod(className: classFile.thisClass, name: method.name, descriptor: method.descriptor),
+            linkage: isModuleLocalMethod(method, in: classFile) ? "internal " : "")
     }
 
     private mutating func trace(_ symbol: String, name: String, nodes: TraceNodes) {

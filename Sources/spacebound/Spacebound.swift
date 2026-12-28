@@ -101,6 +101,9 @@ struct Build: ParsableCommand {
     @Argument(help: "JAR file(s) or class directorie(s) to compile.")
     var inputs: [String] = []
 
+    @Flag(name: .customLong("java-ir"), help: "Experimental: compile simple methods through the optimization IR.")
+    var javaIR = false
+
     @OptionGroup var cacheOptions: CacheOptions
     @OptionGroup var optimizationOption: OptimizationOption
     @OptionGroup var clangOption: ClangOption
@@ -138,7 +141,8 @@ struct Build: ParsableCommand {
             missingClasses: missingClasses.mode,
             springClasses: springClasses,
             recordsCoverage: coverage, why: why,
-            verifyModuleIndex: verifyModuleIndex))
+            verifyModuleIndex: verifyModuleIndex,
+            javaIR: javaIR))
     }
 }
 

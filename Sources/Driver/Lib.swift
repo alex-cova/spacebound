@@ -375,7 +375,7 @@ public func runLib(_ request: LibRequest) throws {
                 try failKeepingTemp(error)
             }
         } else {
-            let (text, moduleDiagnostics) = generateModuleLenient(
+            let (text, moduleDiagnostics, _) = generateModuleLenient(
                 classFile, methods: methods, context: codegenContext)
             codegenDiagnostics += moduleDiagnostics
             if !moduleDiagnostics.isEmpty { continue }

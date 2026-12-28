@@ -121,7 +121,7 @@ struct ModuleObjectIndex: Sendable {
         program.withUnsafeBytes { programDigest.update($0) }
         var parts = [
             "module-index-v2", programDigest.finalize(), codegen.targetTriple, String(describing: reflection),
-            String(describing: missingMode), String(codegen.makesProxies), String(codegen.recordsCoverage),
+            String(describing: missingMode), String(codegen.makesProxies), String(codegen.recordsCoverage), String(codegen.usesJavaIR),
             String(codegen.hasHostResolverProvider),
             String(codegen.reflectionTablesForReflectedOnly),
         ]

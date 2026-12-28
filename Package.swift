@@ -20,7 +20,8 @@ let package = Package(
             ]
         ),
         .target(name: "Analysis", dependencies: ["ClassFile"]),
-        .target(name: "Codegen", dependencies: ["ClassFile", "Analysis"]),
+        .target(name: "Optimizer", dependencies: ["ClassFile", "Analysis"]),
+        .target(name: "Codegen", dependencies: ["ClassFile", "Analysis", "Optimizer"]),
         .target(name: "Cache"),
         .target(name: "Driver", dependencies: ["Cache", "ClassFile", "Analysis", "Codegen"]),
         .target(name: "Library"),
@@ -47,6 +48,9 @@ let package = Package(
         .testTarget(
             name: "AnalysisTests", dependencies: ["Analysis", "ClassFile", "SpaceboundTestSupport"]),
         .testTarget(name: "CodegenTests", dependencies: ["Codegen", "ClassFile"]),
+        .testTarget(
+            name: "OptimizerTests",
+            dependencies: ["Optimizer", "Analysis", "ClassFile", "SpaceboundTestSupport"]),
         .testTarget(name: "CacheTests", dependencies: ["Cache"]),
     ]
 )

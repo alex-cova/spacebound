@@ -31,6 +31,8 @@ public struct BuildRequest: Sendable {
     public var springClasses: Bool
     /// Whether the program records the methods that run.
     public var recordsCoverage: Bool
+    /// Compile what the optimizer's IR covers through it. Experimental.
+    public var javaIR: Bool
     /// Methods to explain, as `java.util.HashMap.put`: which calls lead there.
     public var why: [String]
     /// Regenerate every module and fail if a reused object would differ.
@@ -52,8 +54,9 @@ public struct BuildRequest: Sendable {
         optimization: OptimizationLevel = .none,
         missingClasses: MissingClassesMode = .error, springClasses: Bool = false,
         recordsCoverage: Bool = false, why: [String] = [], verifyModuleIndex: Bool = false,
-        swiftLibrary: SwiftLibrary? = nil
+        swiftLibrary: SwiftLibrary? = nil, javaIR: Bool = false
     ) {
+        self.javaIR = javaIR
         self.swiftLibrary = swiftLibrary
         self.why = why
         self.recordsCoverage = recordsCoverage
@@ -1029,6 +1032,7 @@ private func buildExecutable(
     var irCacheHits = 0
     var reflectionMetadataBytes = 0
     var methodsEmitted = 0
+    var methodsViaJavaIR = 0
 
     let analyzeSeconds = Date().timeIntervalSince(analyzeStarted)
     // What only expressions and names reach never fails the build.
@@ -1071,6 +1075,7 @@ private func buildExecutable(
             "clang_explicit": clang.fromExplicitFlag,
             "target": report.targetTriple,
             "opt_level": request.optimization.rawValue,
+            "methods_via_java_ir": methodsViaJavaIR,
             "output": request.output,
             "main_class": dotted(mainBinaryName),
             "classes_loaded": universe.indexedClassCount ?? universe.all.count,
@@ -1252,7 +1257,8 @@ private func buildExecutable(
         recordsCoverage: request.recordsCoverage,
         hasHostResolverProvider: hasHostResolverProvider,
         reflectionTablesForReflectedOnly: request.reflection == .app || request.reflection == .inferred
-            || request.inferApplicationReflection)
+            || request.inferApplicationReflection,
+        usesJavaIR: request.javaIR)
     layoutSeconds = Date().timeIntervalSince(layoutStarted)
 
     let tempDir = FileManager.default.temporaryDirectory
@@ -1322,6 +1328,7 @@ private func buildExecutable(
         var reflectionMetadataBytes = 0
         var skippedIR = false
         var diagnostics: [UnsupportedDiagnostic] = []
+        var viaJavaIR = 0
         var dependencies: [String]?
         var llURL: URL
         var oURL: URL
@@ -1363,7 +1370,7 @@ private func buildExecutable(
                 return result
             }
         } else {
-            (text, result.diagnostics) = generateModuleLenient(
+            (text, result.diagnostics, result.viaJavaIR) = generateModuleLenient(
                 allClasses[className]!, methods: methods, unsupported: unsupported, context: codegenContext)
             if !result.diagnostics.isEmpty { return result }
         }
@@ -1406,6 +1413,8 @@ private func buildExecutable(
     irBytesGenerated = modules.reduce(0) { $0 + $1.irBytes }
     reflectionMetadataBytes = modules.reduce(0) { $0 + $1.reflectionMetadataBytes }
     methodsEmitted = modules.reduce(0) { $0 + $1.methodCount }
+    // A module whose object was reused is not generated, and counts as none.
+    methodsViaJavaIR = modules.reduce(0) { $0 + $1.viaJavaIR }
     irCacheHits = modules.filter(\.skippedIR).count
     let codegenDiagnostics = modules.flatMap(\.diagnostics)
     analyses.removeAll(keepingCapacity: false)
