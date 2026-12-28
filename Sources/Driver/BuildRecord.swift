@@ -65,6 +65,14 @@ func fileIdentity(_ path: String) -> String? {
     return "\(size) \(modified.timeIntervalSinceReferenceDate) \(number)"
 }
 
+/// That of the executable, or of all files of a Swift package.
+func outputIdentity(_ request: BuildRequest, toolchain: ToolchainReport) -> String? {
+    guard let library = request.swiftLibrary else { return fileIdentity(request.output) }
+    let layout = SwiftPackageLayout(library, target: toolchain.targetTriple)
+    let identities = layout.paths.compactMap { fileIdentity(layout.directory.appendingPathComponent($0).path) }
+    return identities.count == layout.paths.count ? identities.joined(separator: "\n") : nil
+}
+
 /// Variables that change what Clang makes of the same arguments.
 let clangEnvironment: [String] = [
     "CPATH", "C_INCLUDE_PATH", "DEVELOPER_DIR", "LIBRARY_PATH", "MACOSX_DEPLOYMENT_TARGET", "SDKROOT",
@@ -84,7 +92,10 @@ func fingerprint(of request: BuildRequest, toolchain: ToolchainReport) -> String
         String(request.defaultJDKAdmits), "\(request.reflection)", "\(request.optimization)",
         "\(request.missingClasses)", String(request.springClasses), String(request.recordsCoverage), request.jdkHome ?? "",
     ]
-    for list in [clangEnvironment, request.sharedPackages.map { "\($0)" }, request.admits, request.libs, request.inputs] {
+    for list in [
+        clangEnvironment, request.sharedPackages.map { "\($0)" }, request.admits, request.libs, request.inputs,
+        request.swiftLibrary.map { [$0.name] + $0.exports } ?? [],
+    ] {
         parts.append(String(list.count))
         parts += list
     }
