@@ -1916,9 +1916,11 @@ public func vtableSlots(
                 guard case .site(let site) = parseLambdaMetafactory(
                     classFile: classFile, invokeDynamicIndex: index)
                 else { continue }
-                let key = "\(site.samName)\n\(site.samDescriptor)"
-                if seen.insert(key).inserted {
-                    sams.append((site.samName, site.samDescriptor))
+                for site in [site] + site.bridges {
+                    let key = "\(site.samName)\n\(site.samDescriptor)"
+                    if seen.insert(key).inserted {
+                        sams.append((site.samName, site.samDescriptor))
+                    }
                 }
             }
         }

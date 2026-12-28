@@ -48,6 +48,9 @@ public struct LambdaSite: Sendable, Equatable {
     /// The other interfaces of the closure, which a cast to several types
     /// gives it: `(Runnable & Serializable) () -> run()`.
     public let markers: [String]
+    /// The same lambda for each other descriptor by which its method can be
+    /// called: that of the method it overrides in a generic interface.
+    public let bridges: [LambdaSite]
     /// The types that the lambda has in place of those of `samDescriptor`.
     public let instantiatedDescriptor: String
     /// The method in the class file, before `methodReferenceName` replaces it.
@@ -58,7 +61,7 @@ public struct LambdaSite: Sendable, Equatable {
             && a.implKind == b.implKind && a.implOwner == b.implOwner && a.implName == b.implName
             && a.implDescriptor == b.implDescriptor && a.captureDescriptors == b.captureDescriptors
             && a.operands == b.operands && a.returnAdapt == b.returnAdapt
-            && a.samReturnDescriptor == b.samReturnDescriptor && a.markers == b.markers
+            && a.samReturnDescriptor == b.samReturnDescriptor && a.markers == b.markers && a.bridges == b.bridges
             && a.instantiatedDescriptor == b.instantiatedDescriptor && a.namedImplementation == b.namedImplementation
     }
 
@@ -120,7 +123,7 @@ private struct LambdaSiteError: Error {
 
 private func linkLambda(
     classFile: ClassFile, bootstrap: BootstrapMethod, isAlternative: Bool, samName: String,
-    factoryDescriptor: String
+    factoryDescriptor: String, bridge: String? = nil
 ) throws -> LambdaSite {
     let source = classFile.thisClass
     let arguments = bootstrap.argumentIndices
@@ -128,10 +131,12 @@ private func linkLambda(
         throw LambdaSiteError(message: "lambda metafactory has \(arguments.count) arguments")
     }
     var markers: [String] = []
+    var bridges: [String] = []
     if isAlternative {
-        markers = try lambdaMarkers(classFile, options: arguments.dropFirst(3))
+        (markers, bridges) = try lambdaOptions(classFile, options: arguments.dropFirst(3))
     }
-    let samDescriptor = try methodTypeDescriptor(classFile, index: bootstrap.argumentIndices[0], source: source)
+    let samDescriptor = try bridge
+        ?? methodTypeDescriptor(classFile, index: bootstrap.argumentIndices[0], source: source)
     let instantiated = try methodTypeDescriptor(classFile, index: bootstrap.argumentIndices[2], source: source)
     guard let handle = try? classFile.pool.entry(at: bootstrap.argumentIndices[1], source: source),
         case .methodHandle(let handleKind, let refIndex) = handle
@@ -212,13 +217,20 @@ private func linkLambda(
         implKind: kind, implOwner: implOwner, implName: implName, implDescriptor: implDescriptor,
         captureDescriptors: factory.params, operands: operands, returnAdapt: returnAdapt,
         samReturnDescriptor: sam.ret, markers: markers,
+        bridges: bridge != nil ? [] : try bridges.filter { $0 != samDescriptor }.map {
+            try linkLambda(
+                classFile: classFile, bootstrap: bootstrap, isAlternative: isAlternative, samName: samName,
+                factoryDescriptor: factoryDescriptor, bridge: $0)
+        },
         instantiatedDescriptor: instantiated, namedImplementation: named)
 }
 
 /// The interfaces that the options of `altMetafactory` add: flags, then a
 /// count and the interfaces for flag 2, then a count and the bridge methods
 /// for flag 4. Flag 1 makes the closure `Serializable`.
-private func lambdaMarkers(_ classFile: ClassFile, options: ArraySlice<Int>) throws -> [String] {
+private func lambdaOptions(
+    _ classFile: ClassFile, options: ArraySlice<Int>
+) throws -> (markers: [String], bridges: [String]) {
     var rest = options
     func nextNumber() throws -> Int {
         guard let index = rest.popFirst(),
@@ -237,10 +249,14 @@ private func lambdaMarkers(_ classFile: ClassFile, options: ArraySlice<Int>) thr
         }
     }
     // javac sets the flag with a count of 0 on every serializable lambda.
-    if flags & 4 != 0, try nextNumber() != 0 {
-        throw LambdaSiteError(message: "lambda with bridge methods is not supported")
+    var bridges: [String] = []
+    if flags & 4 != 0 {
+        for _ in 0..<(try nextNumber()) {
+            guard let index = rest.popFirst() else { throw LambdaSiteError(message: "malformed options of a lambda") }
+            bridges.append(try methodTypeDescriptor(classFile, index: index, source: classFile.thisClass))
+        }
     }
-    return markers
+    return (markers, bridges)
 }
 
 private func methodTypeDescriptor(_ classFile: ClassFile, index: Int, source: String) throws -> String {
