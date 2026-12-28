@@ -71,7 +71,7 @@ extension ModuleGen {
             llvmDeclare(
                 mangled: mangleMethod(className: owner, name: method.name, descriptor: method.descriptor),
                 returns: parsed.returns, params: parsed.parameters, isStatic: isStatic
-            ).replacingOccurrences(of: "declare ", with: "define ") + " {"
+            ).replacingOccurrences(of: "declare ", with: "define ") + " nounwind {"
         ]
         if let initialized = initGuardClass(for: added.className, context: context) {
             declares.insert("declare void @\(mangleGuard(className: initialized))()")
@@ -140,7 +140,7 @@ extension ModuleGen {
             return llvmDeclare(
                 mangled: nativeCaller(of: method, in: owner), returns: parsed.returns, params: parsed.parameters,
                 isStatic: false
-            ).replacingOccurrences(of: "declare ", with: "define weak ") + """
+            ).replacingOccurrences(of: "declare ", with: "define weak ") + " nounwind" + """
                  {
                   call void @spacebound_trap_unimplemented_jdk(ptr \(constPtr(label, length)))
                   ret \(parsed.returns == nil ? "void" : "\(result) zeroinitializer")
