@@ -153,10 +153,14 @@ public struct ClassFile: Sendable {
             thisClass: thisClass, bootstrapMethods: bootstrapMethods, pool: pool, source: source)
         var digest = SHA256.Digest()
         data.withUnsafeBytes { digest.update($0) }
+        var sites = DynamicSites(
+            thisClass: thisClass, isInterface: accessFlags & 0x0200 != 0, bootstrapMethods: bootstrapMethods, pool: pool)
+        let linked = try sites.link(methods)
         return ClassFile(
             minorVersion: minor, majorVersion: major, accessFlags: accessFlags,
             thisClass: thisClass, superClass: superClass, interfaces: interfaces,
-            fields: fields, methods: methods + references, attributes: attributes, pool: pool,
+            fields: fields + sites.fields, methods: linked + references + sites.methods, attributes: attributes,
+            pool: sites.fields.isEmpty ? pool : sites.pool.build(),
             bootstrapMethods: bootstrapMethods, sourceDigest: digest.finalize())
     }
 
