@@ -58,10 +58,10 @@ public class Identity {
 
         // Arrays of arrays that the runtime makes have one class too. With a new one for each, this took minutes.
         var method = Identity.class.getMethod("main", String[].class);
-        long before = System.nanoTime(), sum = 0;
+        long begun = System.nanoTime(), sum = 0;
         for (int i = 0; i < 100_000; i++) sum += method.getParameterAnnotations().length;
         System.out.println(sum + " " + (method.getParameterAnnotations().getClass() == java.lang.annotation.Annotation[][].class)
-            + " " + (System.nanoTime() - before < 10_000_000_000L));
+            + " " + (System.nanoTime() - begun < 10_000_000_000L));
 
         Object lock = new Object();
         attempt("notify", lock::notify); attempt("notifyAll", lock::notifyAll);
