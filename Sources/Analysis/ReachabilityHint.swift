@@ -28,6 +28,8 @@ public struct ReachabilityHint: Sendable {
     public var allMethods = false
     public var publicMethods = false
     public var methods: [Method] = []
+    /// Whether `methods` stands for public ones only.
+    public var methodsArePublic = false
 
     public init(type: String, condition: String? = nil) {
         self.type = type
@@ -45,7 +47,7 @@ public struct ReachabilityHint: Sendable {
             return true
         }
         guard !inherited || method.name != "<init>" else { return false }
-        return methods.contains {
+        return (isPublic || !methodsArePublic) && methods.contains {
             $0.name == method.name && $0.parameters.map(method.descriptor.hasPrefix) != false
         }
     }

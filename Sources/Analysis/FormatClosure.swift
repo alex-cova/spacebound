@@ -1295,6 +1295,19 @@ func membersFound(by offset: Int, in method: MethodInfo, of classFile: ClassFile
     return hint
 }
 
+/// The constant name of the method that the call at `offset` looks for, if it
+/// says nothing about the class. That can be the one of any object, as in
+/// `object.getClass().getMethod("close")`.
+func methodNameFound(by offset: Int, in method: MethodInfo, of classFile: ClassFile) -> String? {
+    guard let call = operands(ofCallAt: offset, in: method, of: classFile),
+        ["getMethod", "getDeclaredMethod", "findVirtual"].contains(call.callee.name)
+    else { return nil }
+    let operands = call.operands.dropFirst(call.callee.className == "java/lang/Class" ? 0 : 1)
+    guard case .constant(let name)? = operands.dropFirst().first else { return nil }
+    if case .type? = operands.first { return nil }
+    return name
+}
+
 /// The constant that code compares the name of a method with, after the call
 /// of `Method.getName` at `offset`. Such code looks through all methods of a
 /// class for one to call.

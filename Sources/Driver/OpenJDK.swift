@@ -129,6 +129,8 @@ let onDemandJDKModules: [(module: String, packages: [String])] = [
     ("jdk.zipfs", ["jdk/nio/zipfs/"]),
     ("java.sql", ["java/sql/", "javax/sql/"]),
     ("java.transaction.xa", ["javax/transaction/xa/"]),
+    ("java.compiler", ["javax/tools/", "javax/lang/model/", "javax/annotation/processing/"]),
+    ("java.scripting", ["javax/script/", "com/sun/tools/script/"]),
     ("jdk.unsupported", ["sun/misc/Unsafe", "sun/misc/Signal"]),
     // Beans look for classes that extend `Component`.
     ("java.desktop", [
@@ -181,6 +183,8 @@ private let admittedAnyway: Set<String> = [
     "java/lang/invoke/SerializedLambda",
     "java/lang/invoke/TypeDescriptor",
     "java/lang/invoke/TypeDescriptor$OfField",
+    "java/lang/invoke/VarHandle$VarHandleDesc",
+    "java/lang/invoke/VarHandle$VarHandleDesc$Kind",
     "java/util/Locale$Builder",
     "java/util/Locale$FilteringMode",
     "java/util/Locale$LanguageRange",
@@ -192,8 +196,11 @@ private let admittedAnyway: Set<String> = [
     "jdk/internal/loader/AbstractClassLoaderValue$Sub",
     "jdk/internal/loader/ClassLoaderValue",
     "jdk/internal/loader/Resource",
+    "jdk/internal/module/ModuleLoaderMap",
+    "jdk/internal/module/ModuleLoaderMap$Modules",
     "jdk/internal/module/ServicesCatalog$ServiceProvider",
     "jdk/internal/reflect/Reflection",
+    "jdk/internal/reflect/ReflectionFactory",
     "jdk/internal/reflect/ConstantPool",
     "jdk/internal/reflect/ConstantPool$Tag",
     "jdk/internal/vm/ThreadContainer",
@@ -349,6 +356,9 @@ final class OnDemandJDKCatalog: @unchecked Sendable {
     }
 
     func load(binary name: String) throws -> ClassFile? {
+        if MemberClass.contains(name) {
+            return try declaration(of: String(name.dropFirst(MemberClass.prefix.count))).map(MemberClass.make)
+        }
         let modules = onDemandModules(of: name)
         guard !modules.isEmpty || name.hasSuffix("Methods") else { return nil }
         return try lock.withLock {
@@ -403,6 +413,22 @@ final class OnDemandJDKCatalog: @unchecked Sendable {
             let index = try indexes["java.base"] ?? JmodClassIndex(javaHome: javaHome)
             indexes["java.base"] = index
             return try index.read(name).map { try ClassFile.parse($0.data, source: $0.entry) }
+        }
+    }
+
+    /// The class file of a class whose code the program does not need.
+    func outline(of name: String) throws -> ClassFile? {
+        try declaration(of: name) ?? load(binary: name)
+    }
+
+    /// Whether this class of the JDK is in no module that a default build takes
+    /// classes from, such as `java.applet.Applet` of `java.desktop`.
+    func isOutsideModules(_ name: String) -> Bool {
+        guard withheldReason(for: name) == nil, onDemandModules(of: name) == ["java.base"] else { return false }
+        return lock.withLock {
+            guard let index = try? indexes["java.base"] ?? JmodClassIndex(javaHome: javaHome) else { return false }
+            indexes["java.base"] = index
+            return !index.contains(name)
         }
     }
 
