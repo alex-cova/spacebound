@@ -33,7 +33,7 @@ public struct ToolchainReport: Sendable {
     public let swiftVersion: String
     public let clang: ResolvedClang
     public let clangVersion: String
-    public let targetTriple: String
+    public internal(set) var targetTriple: String
 
     public init(
         spaceboundVersion: String = Toolchain.version,

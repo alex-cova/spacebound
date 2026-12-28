@@ -15,7 +15,7 @@ struct SpaceboundCommand: ParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "spacebound",
         abstract: "Ahead-of-time JVM bytecode to native compiler.",
-        subcommands: [Build.self, Lib.self, JdkInventory.self, Clean.self, Dump.self, Version.self]
+        subcommands: [Build.self, SwiftLibraryCommand.self, Lib.self, JdkInventory.self, Clean.self, Dump.self, Version.self]
     )
 }
 
@@ -131,6 +131,74 @@ struct Build: ParsableCommand {
             springClasses: springClasses,
             recordsCoverage: coverage, why: why,
             verifyModuleIndex: verifyModuleIndex))
+    }
+}
+
+struct SwiftLibraryCommand: ParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "swift",
+        abstract: "Compile Java methods to a Swift package with a static library.",
+        discussion: """
+            Example: spacebound swift --name Greetings --export com.example.Greeter greeter.jar
+            An app then has .package(path: "Greetings") and calls try Greeter.hello("Ada").
+            """)
+
+    @Option(name: .shortAndLong, help: "Name of the package and of the module that Swift imports.")
+    var name: String
+    @Option(
+        help: "Class or method for Swift: com.example.Text, com.example.Text.trim, or with a descriptor for one overload (repeatable).")
+    var export: [String] = []
+    @Option(name: .shortAndLong, help: "Directory of the package (default: the name).")
+    var output: String?
+    @Option(name: .shortAndLong, help: "Maximum parallel Clang jobs.")
+    var jobs: Int?
+    @Flag(name: .shortAndLong, help: "Verbose progress.")
+    var verbose: Bool = false
+    @Option(name: .customLong("stats-json"), help: "Write build stats JSON to this file.")
+    var statsJson: String?
+    @Option(name: .customLong("jdk"), help: "JAVA_HOME of the pinned OpenJDK.")
+    var jdk: String?
+    @Flag(name: .customLong("no-default-jdk"), help: "Do not admit the built-in OpenJDK slice on this build.")
+    var noDefaultJDK: Bool = false
+    @Option(name: .customLong("reflection"), help: "Reflection mode: minimal (default), app or full.")
+    var reflection: ReflectionOption = .minimal
+    @Option(
+        name: .customLong("missing-classes"),
+        help: "Classes no input provides: error (default) or runtime (throw NoClassDefFoundError when used)."
+    )
+    var missingClasses: MissingClassesOption = .error
+    @Argument(help: "JAR file(s) or class directorie(s) to compile.")
+    var inputs: [String] = []
+
+    @OptionGroup var cacheOptions: CacheOptions
+    @OptionGroup var optimizationOption: OptimizationOption
+    @OptionGroup var clangOption: ClangOption
+
+    func validate() throws {
+        if inputs.isEmpty {
+            throw ValidationError("need at least one input JAR or directory")
+        }
+        if export.isEmpty {
+            throw ValidationError("need at least one --export: a class or a method that Swift calls")
+        }
+        guard name.range(of: "^[A-Za-z_][A-Za-z0-9_]*$", options: .regularExpression) != nil else {
+            throw ValidationError("--name must be a name that Swift can import: letters, digits and underscores")
+        }
+    }
+
+    func run() throws {
+        guard let runtimeDir = Bundle.module.url(forResource: "runtime", withExtension: nil)?.path else {
+            throw ExitCode(1)
+        }
+        let directory = output ?? name
+        // `runBuild` puts the archive where the package has it.
+        try runBuild(BuildRequest(
+            output: "", cacheDir: cacheOptions.directory, jobs: jobs, clang: clangOption.clang, verbose: verbose,
+            statsJson: statsJson, runtimeDir: runtimeDir, inputs: inputs, jdkHome: jdk,
+            defaultJDKAdmits: !noDefaultJDK, reflection: reflection.mode, optimization: optimizationOption.level.mode,
+            missingClasses: missingClasses.mode,
+            swiftLibrary: SwiftLibrary(name: name, exports: export, directory: directory)))
+        print("spacebound: made the Swift package \(directory)")
     }
 }
 

@@ -10153,6 +10153,8 @@ static void count_thread(int is_daemon, int change) {
     pthread_mutex_unlock(&thread_counts.mu);
 }
 
+static void leave_java(spacebound_thread_obj_t *t);
+
 static void *thread_trampoline(void *arg) {
     spacebound_thread_obj_t *t = arg;
     sb_gc_thread_t *gc = t->gc_thread;
@@ -10166,6 +10168,13 @@ static void *thread_trampoline(void *arg) {
         // report it like the JVM and let join() return normally.
         report_uncaught(t);
     }
+    leave_java(t);
+    return NULL;
+}
+
+// The last that a thread does in Java code or the runtime.
+static void leave_java(spacebound_thread_obj_t *t) {
+    sb_gc_thread_t *gc = t->gc_thread;
     // Afterwards the collector can move on without the object.
     int lasts = !t->daemon;
     count_thread(!lasts, -1);
@@ -10176,9 +10185,13 @@ static void *thread_trampoline(void *arg) {
     free(frames);
     free(captured);
     free(eiie_cause_trace);
+    // A thread that Java didn't start can come back.
+    frames = NULL;
+    frame_capacity = 0;
+    captured = NULL;
+    eiie_cause_trace = NULL;
     // `t` can be collected from here on.
     sb_gc_remove_thread(gc);
-    return NULL;
 }
 
 static spacebound_thread_obj_t *spacebound_thread_self(void);
@@ -33392,6 +33405,7 @@ void spacebound_box_init_float_double(void *box, long long double_bits) {
 #include "sb_zip.h"
 #include "sb_process.h"
 #include "sb_exec.h"
+#include "sb_library.h"
 
 // Runtime.totalMemory and freeMemory. The collector next runs when as much as
 // the threshold is in use on top of what it left.

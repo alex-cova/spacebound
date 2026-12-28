@@ -33,6 +33,8 @@ public struct BuildRequest: Sendable {
     public var why: [String]
     /// Regenerate every module and fail if a reused object would differ.
     public var verifyModuleIndex: Bool
+    /// Makes a library for Swift, whose archive is `output`, and no executable.
+    public var swiftLibrary: SwiftLibrary?
     /// The directory with those classes, which is also the last input.
     var generatedInput: String?
 
@@ -44,8 +46,10 @@ public struct BuildRequest: Sendable {
         jdkHome: String? = nil, admits: [String] = [], defaultJDKAdmits: Bool = true,
         reflection: ReflectionMode = .minimal, optimization: OptimizationLevel = .none,
         missingClasses: MissingClassesMode = .error, springClasses: Bool = false,
-        recordsCoverage: Bool = false, why: [String] = [], verifyModuleIndex: Bool = false
+        recordsCoverage: Bool = false, why: [String] = [], verifyModuleIndex: Bool = false,
+        swiftLibrary: SwiftLibrary? = nil
     ) {
+        self.swiftLibrary = swiftLibrary
         self.why = why
         self.recordsCoverage = recordsCoverage
         self.verifyModuleIndex = verifyModuleIndex
@@ -191,12 +195,18 @@ private func resolveJDKHomeForBuild(request: BuildRequest) throws -> String {
 /// of the last one to the same `-o` does nothing.
 public func runBuild(_ request: BuildRequest) throws {
     let started = Date()
+    var request = request
     do {
         if request.inputs.isEmpty {
             throw BuildError.noInputs
         }
-        let toolchain = try probeBuildToolchain(explicitClangPath: request.clang)
-        var request = request
+        var toolchain = try probeBuildToolchain(explicitClangPath: request.clang)
+        if let library = request.swiftLibrary {
+            toolchain.targetTriple = swiftLibraryTarget(toolchain.targetTriple)
+            let layout = SwiftPackageLayout(library, target: toolchain.targetTriple)
+            try layout.checkDirectory()
+            request.output = layout.directory.appendingPathComponent(layout.archive).path
+        }
         if request.springClasses || !request.admits.isEmpty || request.defaultJDKAdmits && request.libs.isEmpty {
             // Asking `java` for its home takes time, so do it once.
             request.jdkHome = resolveJDKHome(explicit: request.jdkHome)
@@ -219,7 +229,7 @@ public func runBuild(_ request: BuildRequest) throws {
         }
         let url = BuildRecord.url(cacheDir: cacheDir, output: request.output)
         if let record = BuildRecord.load(url), record.fingerprint == wanted,
-            record.output == fileIdentity(request.output),
+            record.output == outputIdentity(request, toolchain: toolchain),
             let stats = try? record.repeatedStats(
                 seconds: Date().timeIntervalSince(started),
                 toolchainSeconds: toolchainSeconds, fingerprintSeconds: fingerprintSeconds)
@@ -234,7 +244,7 @@ public func runBuild(_ request: BuildRequest) throws {
             toolchainSeconds: toolchainSeconds, fingerprintSeconds: fingerprintSeconds)
         // An input that changed during the build may or may not be in it.
         let recheckStarted = Date()
-        let output = fileIdentity(request.output)
+        let output = outputIdentity(request, toolchain: toolchain)
         let after = fingerprint(of: request, toolchain: toolchain)
         let fingerprintAfter = Date().timeIntervalSince(recheckStarted)
         if let output, after == wanted {
@@ -371,9 +381,23 @@ private func buildExecutable(
     var workingClasses = universe.all
     let loadSeconds = Date().timeIntervalSince(loadStarted)
 
-    let mainBinaryName = try resolveMain(
-        request: request, universe: &universe, workingClasses: &workingClasses)
-    let entry = MethodRef(className: mainBinaryName, name: "main", descriptor: "([Ljava/lang/String;)V")
+    // The program starts at `main`, and a library at each exported method.
+    var exports: [ExportedMethod] = []
+    var exportWarnings: [String] = []
+    let mainBinaryName: String
+    if let library = request.swiftLibrary {
+        let found = try exportedMethods(library.exports, module: library.name) {
+            try materializeMainClass($0, universe: &universe, workingClasses: &workingClasses)
+        }
+        exports = found.methods
+        mainBinaryName = exports[0].ref.className
+        exportWarnings = found.skipped.map { "spacebound: not exported: \($0)\n" }
+        exportWarnings.forEach(writeStandardError)
+    } else {
+        mainBinaryName = try resolveMain(
+            request: request, universe: &universe, workingClasses: &workingClasses)
+    }
+    let mainEntry = MethodRef(className: mainBinaryName, name: "main", descriptor: "([Ljava/lang/String;)V")
     let jdkCatalog = useDefaultJDK ? javaHomeForShells.map {
         OnDemandJDKCatalog(javaHome: $0, runtimeDirectory: request.runtimeDir)
     } : nil
@@ -401,7 +425,7 @@ private func buildExecutable(
         return isRuntimeOwnedClass(ref.className)
             || isHookedJDKBody(owner: ref.className, name: ref.name, descriptor: ref.descriptor)
     }
-    var entries = [entry]
+    var entries = request.swiftLibrary == nil ? [mainEntry] : exports.map(\.ref)
     // The classes whose members reflection reaches, for `ReflectionMode.app`.
     var reflectedClasses = Set<String>()
     if request.reflection == .app {
@@ -962,7 +986,7 @@ private func buildExecutable(
         unsupportedMethods[ref.className, default: []].append(method)
         compiledMethods.insert(ref)
     }
-    var warnings: [String] = []
+    var warnings = exportWarnings
     var missingClasses = MissingClasses.none
     if request.missingClasses == .runtime {
         let inputCatalog = universe.lazyCatalog
@@ -1169,7 +1193,6 @@ private func buildExecutable(
     let runtimeC = runtimeURL.appendingPathComponent("spacebound_runtime.c")
     let runtimeContent = try runtimeSources(runtimeURL)
     let runtimeO = tempDir.appendingPathComponent("spacebound_runtime.o")
-    let mainMangled = mangleMethod(className: mainBinaryName, name: "main", descriptor: "([Ljava/lang/String;)V")
     let launcherC = tempDir.appendingPathComponent("_launcher.c")
     let launcherO = tempDir.appendingPathComponent("_launcher.o")
     let resourceClasses = reachability.classes.union(applicationClasses)
@@ -1181,8 +1204,7 @@ private func buildExecutable(
     let resources = ResourceImage(resourceInputs, classes: resourceClasses)
     let resourceFile = tempDir.appendingPathComponent("_resources.bin")
     let launcherSource = launcherSource(
-        mainMangled: mainMangled,
-        mainGuard: initGuardClass(for: mainBinaryName, context: codegenContext).map(mangleGuard),
+        main: mainBinaryName, exports: exports, library: request.swiftLibrary,
         context: codegenContext, generics: reachability.readsGenerics,
         charsets: reachability.convertsCharsets, resources: resources,
         release: jdkRelease)
@@ -1311,7 +1333,7 @@ private func buildExecutable(
         bytes.withUnsafeBytes { digest.update($0) }
         return (path, digest.finalize())
     }
-    let linkFlags = unusedCodeFlags(targetTriple: report.targetTriple)
+    let linkFlags = request.swiftLibrary != nil ? ["library"] : unusedCodeFlags(targetTriple: report.targetTriple)
         + (report.targetTriple.contains("apple") ? ["-lcompression"] : [])
     let stamp = renderLinkStamp(
         target: report.targetTriple, abi: Toolchain.runtimeABIVersion,
@@ -1345,10 +1367,14 @@ private func buildExecutable(
             archiveArgs = ["-Wl,--whole-archive"] + universe.archives + ["-Wl,--no-whole-archive"]
         }
         do {
-            try runClang(
-                clang.path,
-                args: objectFiles + [runtimeO.path, launcherO.path] + archiveArgs
-                    + linkFlags + ["-o", tmpOut])
+            let objects = objectFiles + [runtimeO.path, launcherO.path]
+            if request.swiftLibrary != nil {
+                try linkLibrary(
+                    objects, exports: exports.map(\.cName), clang: clang.path, target: report.targetTriple,
+                    directory: tempDir, output: tmpOut)
+            } else {
+                try runClang(clang.path, args: objects + archiveArgs + linkFlags + ["-o", tmpOut])
+            }
             clangInvocations += 1
         } catch {
             try failKeepingTemp(error)
@@ -1372,6 +1398,9 @@ private func buildExecutable(
                 writeStandardError("spacebound: could not record link stamp: \(error)\n")
             }
         }
+    }
+    if let library = request.swiftLibrary {
+        try SwiftPackageLayout(library, target: report.targetTriple).write(exports)
     }
     let linkSeconds = Date().timeIntervalSince(linkStarted)
     let jdkClasses = modules.map(\.className).filter { name in
@@ -1572,18 +1601,20 @@ struct ResourceImage {
 }
 
 private func launcherSource(
-    mainMangled: String, mainGuard: String?, context: CodegenContext, generics: Bool, charsets: Bool,
+    main: String, exports: [ExportedMethod], library: SwiftLibrary?, context: CodegenContext, generics: Bool, charsets: Bool,
     resources: ResourceImage, release: JDKRelease?
 ) -> String {
     func slot(_ name: String, _ descriptor: String) -> Int {
         vtableIndex(of: name, descriptor: descriptor, in: context) ?? -1
     }
-    var lines = [
-        "#include \"spacebound_runtime.h\"",
-        "extern void \(mainMangled)(void *);",
-    ]
-    if let mainGuard {
-        lines.append("extern void \(mainGuard)(void);")
+    let mainMangled = mangleMethod(className: main, name: "main", descriptor: "([Ljava/lang/String;)V")
+    let mainGuard = initGuardClass(for: main, context: context).map(mangleGuard)
+    var lines = ["#include \"spacebound_runtime.h\""]
+    if library == nil {
+        lines.append("extern void \(mainMangled)(void *);")
+        if let mainGuard {
+            lines.append("extern void \(mainGuard)(void);")
+        }
     }
     if generics {
         let names = GenericReflection.methods.map {
@@ -1627,24 +1658,31 @@ private func launcherSource(
         ].map { "\"\(cEscape($0))\"" }
         lines.append("static const spacebound_java_release_t java_release = {\(texts.joined(separator: ", "))};")
     }
-    lines += [
-        "int main(int argc, char **argv) {",
-        "    spacebound_gc_start();",
-    ]
-    if release != nil { lines.append("    spacebound_set_java_release(&java_release);") }
-    if generics { lines.append("    spacebound_register_generics(&generics);") }
-    if charsets { lines.append("    spacebound_register_charsets(\(converters.joined(separator: ", ")));") }
-    if context.hasCallClasses { lines.append("    spacebound_register_calls();") }
+    var setup: [String] = []
+    if release != nil { setup.append("    spacebound_set_java_release(&java_release);") }
+    if generics { setup.append("    spacebound_register_generics(&generics);") }
+    if charsets { setup.append("    spacebound_register_charsets(\(converters.joined(separator: ", ")));") }
+    if context.hasCallClasses { setup.append("    spacebound_register_calls();") }
     if !resources.entries.isEmpty {
-        lines.append(
+        setup.append(
             "    spacebound_register_resources(resources, sizeof(resources) / sizeof(resources[0]), spacebound_resource_data);")
     }
-    lines += [
+    setup += [
         "    spacebound_set_virtual_slots(\(slot("toString", "()Ljava/lang/String;")), \(slot("equals", "(Ljava/lang/Object;)Z")), \(slot("hashCode", "()I")), \(slot("compareTo", "(Ljava/lang/Object;)I")));",
         "    spacebound_slot_run = \(slot("run", "()V"));",
         "    spacebound_slot_uncaught = \(slot("uncaughtException", "(Ljava/lang/Thread;Ljava/lang/Throwable;)V"));",
         "    spacebound_set_throwable_slots(\(slot("getMessage", "()Ljava/lang/String;")), \(slot("getLocalizedMessage", "()Ljava/lang/String;")), \(slot("getCause", "()Ljava/lang/Throwable;")), \(slot("fillInStackTrace", "()Ljava/lang/Throwable;")));",
     ]
+    if let library {
+        lines += exportedFunctions(
+            exports, module: "C" + library.name, setup: setup,
+            guardOf: { initGuardClass(for: $0.ref.className, context: context).map(mangleGuard) },
+            symbolOf: {
+                mangleMethod(className: $0.ref.className, name: $0.ref.name, descriptor: $0.ref.descriptor)
+            })
+        return lines.joined(separator: "\n") + "\n"
+    }
+    lines += ["int main(int argc, char **argv) {", "    spacebound_gc_start();"] + setup
     if let mainGuard {
         lines += [
             "    \(mainGuard)();",
