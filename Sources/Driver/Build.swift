@@ -513,19 +513,19 @@ private func buildExecutable(
     func classesNamed(_ prefix: String) -> [String] { inputNames.filter { $0.hasPrefix(prefix) } }
     var expressions = ExpressionNames()
     var reachabilityPasses = 0
-    var allFormats = false
+    var openTexts: OpenTexts = []
     func findReachable() throws -> ReachabilityResult {
         func compute() -> ReachabilityResult {
             reachabilityPasses += 1
             let result = computeProgramReachability(
                 entries: entries, classes: &workingClasses,
-                skipBody: skipReflectBody, loadClass: loadClass, needsAllFormats: allFormats,
+                skipBody: skipReflectBody, loadClass: loadClass, openTexts: openTexts,
                 keepsNamedConstructors: request.reflection == .app,
                 namedTextClasses: request.reflection == .app ? applicationClasses : nil,
                 sameArchive: resourceCatalog.map { catalog in { catalog.sameArchive($0, $1) } },
                 expressions: expressions, hints: hints,
                 findServiceProviders: { serviceProviders }, findClasses: classesNamed)
-            allFormats = needsAllFormats(result)
+            openTexts = OpenTexts(result)
             return result
         }
         var reachability = compute()
@@ -643,7 +643,7 @@ private func buildExecutable(
         // the first pass did.
         let extra = computeProgramReachability(
             entries: entries + extraEntries, classes: &workingClasses,
-            skipBody: skipReflectBody, loadClass: loadClass, needsAllFormats: allFormats,
+            skipBody: skipReflectBody, loadClass: loadClass, openTexts: openTexts,
             expressions: expressions, hints: hints, findServiceProviders: { serviceProviders },
             findClasses: classesNamed)
         reachability = extra

@@ -1033,7 +1033,6 @@ struct ModuleGen {
         emit("declare i32 @spacebound_optional_is_present(ptr)")
         emit("declare i32 @spacebound_optional_is_empty(ptr)")
         emit("declare ptr @spacebound_optional_get(ptr)")
-        emit("declare ptr @spacebound_string_split(ptr, ptr, i32)")
         emit("declare ptr @spacebound_string_get_bytes(ptr)")
         emit("declare i32 @spacebound_string_content_equals(ptr, ptr)")
         emit("declare i32 @spacebound_string_region_matches(ptr, i32, ptr, i32, i32)")
@@ -1198,17 +1197,6 @@ struct ModuleGen {
         emit("declare ptr @spacebound_string_get_bytes_charset(ptr, ptr)")
         emit("declare ptr @spacebound_string_get_bytes_cs(ptr, ptr)")
         emit("declare i32 @spacebound_runtime_available_processors(ptr)")
-        emit("declare i32 @spacebound_string_matches(ptr, ptr)")
-        emit("declare ptr @spacebound_pattern_compile(ptr)")
-        emit("declare ptr @spacebound_pattern_matcher(ptr, ptr)")
-        emit("declare i32 @spacebound_matcher_find(ptr)")
-        emit("declare i32 @spacebound_matcher_matches(ptr)")
-        emit("declare i32 @spacebound_matcher_start(ptr)")
-        emit("declare i32 @spacebound_matcher_end(ptr)")
-        emit("declare ptr @spacebound_matcher_group(ptr)")
-        emit("declare i32 @spacebound_pattern_matches(ptr, ptr)")
-        emit("declare ptr @spacebound_string_replace_all(ptr, ptr, ptr)")
-        emit("declare ptr @spacebound_string_replace_first(ptr, ptr, ptr)")
         emit("declare i32 @spacebound_arrays_compare_int(ptr, ptr)")
         emit("declare i32 @spacebound_arrays_mismatch_int(ptr, ptr)")
         emit("declare i32 @spacebound_arrays_compare(ptr, ptr)")
@@ -1564,7 +1552,6 @@ struct ModuleGen {
         emit("@spacebound_Map_class = external global %spacebound_class_t")
         emit("@spacebound_LoggingLevel_class = external global %spacebound_class_t")
         emit("@spacebound_Locale_class = external global %spacebound_class_t")
-        emit("@spacebound_Pattern_class = external global %spacebound_class_t")
         emit("@spacebound_Method_class = external global %spacebound_class_t")
         emit("@spacebound_Field_class = external global %spacebound_class_t")
         emit("@spacebound_Constructor_class = external global %spacebound_class_t")
@@ -1581,7 +1568,6 @@ struct ModuleGen {
         emit("declare i32 @spacebound_string_last_indexof_from(ptr, ptr, i32)")
         emit("declare i32 @spacebound_string_indexof_range(ptr, ptr, i32, i32)")
         emit("declare i32 @spacebound_string_indexof_cp_range(ptr, i32, i32, i32)")
-        emit("declare ptr @spacebound_string_split_delims(ptr, ptr, i32)")
         emit("declare void @spacebound_sb_ensure_capacity(ptr, i32)")
         emit("declare void @spacebound_sb_trim(ptr)")
         emit("declare void @spacebound_sb_get_chars(ptr, i32, i32, ptr, i32)")
@@ -1678,9 +1664,6 @@ struct ModuleGen {
         }
         if classFile.thisClass == localeOwner {
             emit("declare void @spacebound_adopt_locale(ptr, i64, i64, i64, i64)")
-        }
-        if classFile.thisClass == patternErrorConstructor.className {
-            emit("declare void @spacebound_adopt_pattern_error(ptr, ptr, i64)")
         }
         emit("")
     }
@@ -2189,7 +2172,6 @@ struct ModuleGen {
         emitLoaderAdoption(meta: meta)
         emitLocaleAdoption(meta: meta)
         emitAddressAdoption(meta: meta)
-        emitPatternErrorAdoption(meta: meta)
         emitJDKDataFiles()
         for initEntry in stringStaticInits {
             let (label, length) = stringConstant(initEntry.value, prefix: ".strinit")
@@ -5342,7 +5324,7 @@ struct MethodEmitter {
                 emitCoverage(kind: "runtime", owner: target, name: name, descriptor: descriptor)
             }
         }
-        // A constant format string never takes this edge. Throw instead of
+        // A constant format string or expression never takes this edge. Throw instead of
         // compiling the callee. This runs before the intrinsic short-circuit
         // so a suppressed `lineSeparator` does not execute either.
         if let conversion = context.deadInvokes.conversion(
@@ -6364,8 +6346,7 @@ struct MethodEmitter {
         isStatic: Bool, depth: Int
     ) {
         syncLine(at: insn.offset)
-        let message =
-            "format conversion \(conversion) is not used by a constant format string in this closure"
+        let message = DeadInvoke.message(for: conversion)
         let (classLabel, classLength) = stringConstant("java/lang/InternalError", prefix: ".exc")
         let (msgLabel, msgLength) = stringConstant(message, prefix: ".excmsg")
         emit(
@@ -8092,19 +8073,6 @@ struct MethodEmitter {
                 let r = fresh("%r")
                 emit("  \(r) = call ptr @spacebound_string_replace_seq(ptr \(recv), ptr \(target), ptr \(repl))")
                 pushPtr(r, depth: &depth)
-            case ("split", "(Ljava/lang/String;)[Ljava/lang/String;"):
-                let regex = try popRefSlot(depth: &depth)
-                let recv = try popReceiverNonNull(depth: &depth, offset: insn.offset)
-                let r = fresh("%sp")
-                emit("  \(r) = call ptr @spacebound_string_split(ptr \(recv), ptr \(regex), i32 0)")
-                pushPtr(r, depth: &depth)
-            case ("split", "(Ljava/lang/String;I)[Ljava/lang/String;"):
-                let limit = try popIntSlot(depth: &depth)
-                let regex = try popRefSlot(depth: &depth)
-                let recv = try popReceiverNonNull(depth: &depth, offset: insn.offset)
-                let r = fresh("%spl")
-                emit("  \(r) = call ptr @spacebound_string_split(ptr \(recv), ptr \(regex), i32 \(limit))")
-                pushPtr(r, depth: &depth)
             case ("getBytes", "()[B"):
                 let recv = try popReceiverNonNull(depth: &depth, offset: insn.offset)
                 let r = fresh("%gb")
@@ -8181,26 +8149,6 @@ struct MethodEmitter {
                 let recv = try popReceiverNonNull(depth: &depth, offset: insn.offset)
                 let r = fresh("%inr")
                 emit("  \(r) = call ptr @spacebound_string_intern(ptr \(recv))")
-                pushPtr(r, depth: &depth)
-            case ("matches", "(Ljava/lang/String;)Z"):
-                let regex = try popRefSlot(depth: &depth)
-                let recv = try popReceiverNonNull(depth: &depth, offset: insn.offset)
-                let r = fresh("%mch")
-                emit("  \(r) = call i32 @spacebound_string_matches(ptr \(recv), ptr \(regex))")
-                pushIntValue(r, depth: &depth)
-            case ("replaceAll", "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;"):
-                let repl = try popRefSlot(depth: &depth)
-                let regex = try popRefSlot(depth: &depth)
-                let recv = try popReceiverNonNull(depth: &depth, offset: insn.offset)
-                let r = fresh("%rpa")
-                emit("  \(r) = call ptr @spacebound_string_replace_all(ptr \(recv), ptr \(regex), ptr \(repl))")
-                pushPtr(r, depth: &depth)
-            case ("replaceFirst", "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;"):
-                let repl = try popRefSlot(depth: &depth)
-                let regex = try popRefSlot(depth: &depth)
-                let recv = try popReceiverNonNull(depth: &depth, offset: insn.offset)
-                let r = fresh("%rpf")
-                emit("  \(r) = call ptr @spacebound_string_replace_first(ptr \(recv), ptr \(regex), ptr \(repl))")
                 pushPtr(r, depth: &depth)
             case ("getBytes", "(Ljava/lang/String;)[B"):
                 let charset = try popRefSlot(depth: &depth)
@@ -8283,13 +8231,6 @@ struct MethodEmitter {
                 let r = fresh("%ioc")
                 emit("  \(r) = call i32 @spacebound_string_indexof_cp_range(ptr \(recv), i32 \(ch), i32 \(begin), i32 \(end))")
                 pushIntValue(r, depth: &depth)
-            case ("splitWithDelimiters", "(Ljava/lang/String;I)[Ljava/lang/String;"):
-                let limit = try popIntSlot(depth: &depth)
-                let regex = try popRefSlot(depth: &depth)
-                let recv = try popReceiverNonNull(depth: &depth, offset: insn.offset)
-                let r = fresh("%swd")
-                emit("  \(r) = call ptr @spacebound_string_split_delims(ptr \(recv), ptr \(regex), i32 \(limit))")
-                pushPtr(r, depth: &depth)
             case ("contentEquals", "(Ljava/lang/StringBuffer;)Z"):
                 let other = try popRefSlot(depth: &depth)
                 let recv = try popReceiverNonNull(depth: &depth, offset: insn.offset)
@@ -11960,48 +11901,6 @@ struct MethodEmitter {
         }
         syncLine(at: insn.offset)
         switch (owner, name, descriptor) {
-        case ("java/util/regex/Pattern", "compile", "(Ljava/lang/String;)Ljava/util/regex/Pattern;"):
-            let regex = try popRefSlot(depth: &depth)
-            let pattern = fresh("%pat")
-            emit("  \(pattern) = call ptr @spacebound_pattern_compile(ptr \(regex))")
-            pushPtr(pattern, depth: &depth)
-        case ("java/util/regex/Pattern", "matches", "(Ljava/lang/String;Ljava/lang/CharSequence;)Z"):
-            let input = try popRefSlot(depth: &depth)
-            let regex = try popRefSlot(depth: &depth)
-            let hit = fresh("%pmat")
-            emit("  \(hit) = call i32 @spacebound_pattern_matches(ptr \(regex), ptr \(input))")
-            pushIntValue(hit, depth: &depth)
-        case ("java/util/regex/Pattern", "matcher", "(Ljava/lang/CharSequence;)Ljava/util/regex/Matcher;"):
-            let input = try popRefSlot(depth: &depth)
-            let recv = try popReceiverNonNull(depth: &depth, offset: insn.offset)
-            let matcher = fresh("%mch")
-            emit("  \(matcher) = call ptr @spacebound_pattern_matcher(ptr \(recv), ptr \(input))")
-            pushPtr(matcher, depth: &depth)
-        case ("java/util/regex/Matcher", "find", "()Z"):
-            let recv = try popReceiverNonNull(depth: &depth, offset: insn.offset)
-            let hit = fresh("%mfd")
-            emit("  \(hit) = call i32 @spacebound_matcher_find(ptr \(recv))")
-            pushIntValue(hit, depth: &depth)
-        case ("java/util/regex/Matcher", "matches", "()Z"):
-            let recv = try popReceiverNonNull(depth: &depth, offset: insn.offset)
-            let hit = fresh("%mmt")
-            emit("  \(hit) = call i32 @spacebound_matcher_matches(ptr \(recv))")
-            pushIntValue(hit, depth: &depth)
-        case ("java/util/regex/Matcher", "start", "()I"):
-            let recv = try popReceiverNonNull(depth: &depth, offset: insn.offset)
-            let n = fresh("%mst")
-            emit("  \(n) = call i32 @spacebound_matcher_start(ptr \(recv))")
-            pushIntValue(n, depth: &depth)
-        case ("java/util/regex/Matcher", "end", "()I"):
-            let recv = try popReceiverNonNull(depth: &depth, offset: insn.offset)
-            let n = fresh("%men")
-            emit("  \(n) = call i32 @spacebound_matcher_end(ptr \(recv))")
-            pushIntValue(n, depth: &depth)
-        case ("java/util/regex/Matcher", "group", "()Ljava/lang/String;"):
-            let recv = try popReceiverNonNull(depth: &depth, offset: insn.offset)
-            let g = fresh("%mgr")
-            emit("  \(g) = call ptr @spacebound_matcher_group(ptr \(recv))")
-            pushPtr(g, depth: &depth)
         case ("java/util/concurrent/atomic/AtomicInteger", "<init>", "()V"):
             _ = try popRefSlot(depth: &depth)
         case ("java/util/concurrent/atomic/AtomicInteger", "<init>", "(I)V"):
@@ -13221,8 +13120,6 @@ func builtinClassMetaGlobal(_ name: String, in hierarchy: ClassHierarchy) -> Str
         return "@spacebound_LoggingLevel_class"
     case "java/util/Locale" where !hierarchy.isLoaded(name):
         return "@spacebound_Locale_class"
-    case "java/util/regex/Pattern":
-        return "@spacebound_Pattern_class"
     case "java/lang/Integer":
         return "@spacebound_Integer_class"
     case "java/lang/Long":
