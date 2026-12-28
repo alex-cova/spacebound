@@ -7,8 +7,9 @@ public enum OptimizationLevel: String, Sendable, Codable, CaseIterable {
     case speed = "2"
 
     /// Flags for a textual LLVM IR module. The IR carries no TBAA metadata,
-    /// `nsw`, or fast-math flags, so the level alone is enough.
-    var irFlags: [String] { ["-O\(rawValue)"] }
+    /// `nsw`, or fast-math flags, so the level alone is enough for the code.
+    /// The sections are for the linker, as below.
+    var irFlags: [String] { ["-O\(rawValue)", "-ffunction-sections"] }
 
     /// Flags for the C runtime and launcher. Above `-O0`, Clang acts on
     /// assumptions the runtime does not meet or that change JVM results:

@@ -1369,6 +1369,18 @@ void spacebound_throw_aioobe(int index, int length) {
     spacebound_throw_builtin("java/lang/ArrayIndexOutOfBoundsException", buf);
 }
 
+// What compiled code calls where it finds a null or an index out of range:
+// one call each, since nearly every method has such places.
+void spacebound_throw_null(int line, const char *message) {
+    spacebound_set_line(line);
+    spacebound_throw_builtin("java/lang/NullPointerException", message);
+}
+
+void spacebound_throw_index(int line, int index, int length) {
+    spacebound_set_line(line);
+    spacebound_throw_aioobe(index, length);
+}
+
 static void throw_negative_array_size(int length) {
     char buf[16];
     snprintf(buf, sizeof(buf), "%d", length);
