@@ -90,7 +90,6 @@ let builtinClassTable: [String: BuiltinClassInfo] = {
         "java/util/Collection": interfaceInfo(["java/lang/Iterable"]),
         "java/util/SequencedCollection": interfaceInfo(["java/util/Collection"]),
         "java/util/stream/BaseStream": interfaceInfo(["java/lang/AutoCloseable"]),
-        "java/util/regex/MatchResult": interfaceInfo(),
         "jdk/internal/access/JavaLangAccess": interfaceInfo(),
         "jdk/internal/access/JavaLangRefAccess": interfaceInfo(),
         "java/lang/Number": objectInfo(["java/io/Serializable"]),
@@ -142,8 +141,6 @@ let builtinClassTable: [String: BuiltinClassInfo] = {
         "java/lang/reflect/Proxy": objectInfo(["java/io/Serializable"]),
         "java/lang/reflect/RecordComponent": objectInfo(["java/lang/reflect/AnnotatedElement"]),
         "java/util/Optional": objectInfo(),
-        "java/util/regex/Matcher": objectInfo(["java/util/regex/MatchResult"]),
-        "java/util/regex/Pattern": objectInfo(["java/io/Serializable"]),
         "jdk/internal/loader/BootLoader": objectInfo(),
     ]
     // Subclasses whose superclass is one of the entries above.

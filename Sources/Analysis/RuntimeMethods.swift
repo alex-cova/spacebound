@@ -11,7 +11,6 @@ private let runtimeClasses: Set<String> = [
     "java/lang/reflect/Array", "java/lang/reflect/Constructor", "java/lang/reflect/Executable", "java/lang/reflect/Field",
     "java/lang/reflect/Member", "java/lang/reflect/Method",
     "java/lang/reflect/Parameter", "java/lang/reflect/Proxy", "java/lang/reflect/RecordComponent", "java/util/Optional",
-    "java/util/regex/MatchResult", "java/util/regex/Matcher", "java/util/regex/Pattern",
     "jdk/internal/access/JavaLangAccess", "jdk/internal/access/JavaLangRefAccess", "jdk/internal/loader/BootLoader",
 ]
 
@@ -42,7 +41,7 @@ public let classesWithMembers: [String] = [
     "java/lang/reflect/Constructor", "java/lang/reflect/Executable", "java/lang/reflect/Field",
     "java/lang/reflect/GenericDeclaration", "java/lang/reflect/Member", "java/lang/reflect/Method",
     "java/lang/reflect/Parameter", "java/lang/reflect/Proxy", "java/lang/reflect/RecordComponent",
-    "java/util/Optional", "java/util/regex/MatchResult", "java/util/regex/Matcher", "java/util/regex/Pattern",
+    "java/util/Optional",
 ]
 
 /// What a call of `invokeExact` or `invoke` becomes. The class is in
@@ -150,7 +149,7 @@ public func addedMethod(caller: String, owner: String, name: String, descriptor:
     let added = type + "Methods"
     // That class passes the call on to objects of other classes.
     if caller == added,
-        ["java/lang/reflect/AnnotatedElement", "java/lang/reflect/Member", "java/util/regex/MatchResult"].contains(type)
+        ["java/lang/reflect/AnnotatedElement", "java/lang/reflect/Member"].contains(type)
     { return nil }
     return MethodRef(
         className: added, name: name, descriptor: isStatic ? descriptor : "(L\(type);" + descriptor.dropFirst())

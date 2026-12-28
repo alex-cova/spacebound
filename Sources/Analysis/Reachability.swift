@@ -113,7 +113,7 @@ private let runtimeClassInterfaces = [
     "java/lang/constant/Constable", "java/lang/constant/ConstantDesc", "java/lang/invoke/TypeDescriptor$OfField",
     "java/lang/reflect/AnnotatedElement", "java/lang/reflect/GenericDeclaration", "java/lang/reflect/Member",
     "java/time/temporal/TemporalUnit", "java/util/Collection", "java/util/SequencedCollection",
-    "java/util/regex/MatchResult", "java/util/stream/BaseStream",
+    "java/util/stream/BaseStream",
 ]
 
 /// `deadInvokes` are calls a constant-format proof says cannot run. They
@@ -251,11 +251,11 @@ public final class ReachabilitySession {
     let summaryConfigKey: String
     var summaryStateKey: String
     var summaryInitialClassKey: String
-    var summaryDeadVariant: String
+    /// The key of the calls that a proof drops from each method. A summary is
+    /// the scan of a method without them, so it holds only for the same ones.
+    private var summaryDeadByCaller: [MethodRef: String]
     var summaryVariantPool0: String
     var summaryVariantPool1: String
-    var summaryVariantDeadPool0: String
-    var summaryVariantDeadPool1: String
     var deadSkipped = Set<MethodRef>()
     var deadSkippedOrder: [MethodRef] = []
     private struct ResolveKey: Hashable {
@@ -341,13 +341,10 @@ public final class ReachabilitySession {
         self.summaryStateKey = summaryStateKey
         let initialClassKey = cacheKey(parts: ["initial-classes"] + classes.keys.sorted())
         self.summaryInitialClassKey = initialClassKey
-        let deadVariant = reachabilityDeadVariant(deadInvokes)
-        self.summaryDeadVariant = deadVariant
+        self.summaryDeadByCaller = reachabilityDeadVariants(deadInvokes)
         let base = summaryConfigKey + "|state=" + summaryStateKey + "|initial=" + initialClassKey
         self.summaryVariantPool0 = base + "|pool=0"
         self.summaryVariantPool1 = base + "|pool=1"
-        self.summaryVariantDeadPool0 = base + "|pool=0|" + deadVariant
-        self.summaryVariantDeadPool1 = base + "|pool=1|" + deadVariant
         result.deadInvokes = deadInvokes
     }
 
@@ -355,8 +352,6 @@ public final class ReachabilitySession {
         let base = summaryConfigKey + "|state=" + summaryStateKey + "|initial=" + summaryInitialClassKey
         summaryVariantPool0 = base + "|pool=0"
         summaryVariantPool1 = base + "|pool=1"
-        summaryVariantDeadPool0 = base + "|pool=0|" + summaryDeadVariant
-        summaryVariantDeadPool1 = base + "|pool=1|" + summaryDeadVariant
     }
 
     /// Continue this session for a later build pass that only appends roots,
@@ -470,18 +465,10 @@ public final class ReachabilitySession {
         return body()
     }
 
-    private func refreshDeadVariants() {
-        summaryDeadVariant = reachabilityDeadVariant(deadInvokes)
-        let base = summaryConfigKey + "|state=" + summaryStateKey + "|initial=" + summaryInitialClassKey
-        summaryVariantDeadPool0 = base + "|pool=0|" + summaryDeadVariant
-        summaryVariantDeadPool1 = base + "|pool=1|" + summaryDeadVariant
-    }
-
     private func summaryVariant(for ref: MethodRef) -> String {
-        if ref.className.hasSuffix("Formatter$FormatSpecifier") {
-            return usesThreadPool ? summaryVariantDeadPool1 : summaryVariantDeadPool0
-        }
-        return usesThreadPool ? summaryVariantPool1 : summaryVariantPool0
+        let variant = usesThreadPool ? summaryVariantPool1 : summaryVariantPool0
+        guard let dead = summaryDeadByCaller[ref] else { return variant }
+        return variant + "|" + dead
     }
 
     private func insertNamedClassValue(_ name: String) {
@@ -596,7 +583,7 @@ public final class ReachabilitySession {
             installObjectSites()
         }
         if deadChanged {
-            refreshDeadVariants()
+            summaryDeadByCaller = reachabilityDeadVariants(newDead)
             for ref in deadSkippedOrder { scan(ref) }
         }
         drain()
@@ -961,8 +948,6 @@ public final class ReachabilitySession {
                 if usesPackages { notePackage(of: name) }
                 // The loaders of the runtime have the methods of this class.
                 if name == "java/lang/ClassLoader" { noteObjects(of: name, evenIfAbstract: true) }
-                // The runtime throws it once the program has it.
-                if name == patternErrorConstructor.className { noteCall(patternErrorConstructor) }
                 if keepsNamedConstructors, !isPlatformClassName(name) { noteTexts(of: name) }
                 if name == "java/util/logging/LogManager" {
                     for made in logManagerObjects where result.classesOfJDK.insert(made).inserted {
@@ -2993,11 +2978,6 @@ public let addressMethods = [
 /// Classes that `conf/logging.properties` of the JDK names. `LogManager` makes
 /// objects of them by reflection.
 let logManagerObjects = ["java/util/logging/ConsoleHandler", "java/util/logging/SimpleFormatter"]
-
-/// What is wrong with a regular expression.
-public let patternErrorConstructor = MethodRef(
-    className: "java/util/regex/PatternSyntaxException", name: "<init>",
-    descriptor: "(Ljava/lang/String;Ljava/lang/String;I)V")
 
 /// Names the other end of an accepted connection.
 public let socketAddressConstructor = MethodRef(

@@ -71,7 +71,7 @@ let runtimeObjectClasses: Set<String> = [
     "java/lang/module/ModuleReference", "java/lang/module/ModuleDescriptor", "java/lang/module/ResolvedModule",
     "java/io/PrintStream", "java/io/FilterOutputStream", "java/io/OutputStream", "java/io/InputStream",
     "java/net/ServerSocket", "java/net/Socket", "java/net/SocketAddress", "java/net/InetSocketAddress",
-    "java/lang/invoke/VarHandle", "java/util/regex/Pattern", "java/util/regex/Matcher",
+    "java/lang/invoke/VarHandle",
 ]
 
 /// Whether an object of the class, or of one below it, can come from the

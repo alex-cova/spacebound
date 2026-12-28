@@ -918,7 +918,7 @@ private func buildExecutable(
     func classesNamed(_ prefix: String) -> [String] { inputNames.filter { $0.hasPrefix(prefix) } }
     var expressions = ExpressionNames()
     var reachabilityPasses = 0
-    var allFormats = false
+    var openTexts: OpenTexts = []
     let reachContinuation = ReachabilityContinuation()
     func findReachable() throws -> ReachabilityResult {
         func compute() -> ReachabilityResult {
@@ -926,7 +926,7 @@ private func buildExecutable(
             let result = computeProgramReachability(
                 entries: entries, classes: &workingClasses,
                 skipBody: skipReflectBody, loadClass: loadClass, loadShell: loadShell,
-                needsAllFormats: allFormats,
+                openTexts: openTexts,
                 keepsNamedConstructors: request.reflection == .app,
                 namedTextClasses: request.reflection == .app ? applicationClasses : nil,
                 sameArchive: resourceCatalog.map { catalog in { catalog.sameArchive($0, $1) } },
@@ -935,7 +935,7 @@ private func buildExecutable(
                 findServiceProviders: { serviceProviders }, findClasses: classesNamed,
                 summaryStore: reachCache?.summaryStore, verifyIncremental: verifyReachability,
                 continuation: reachContinuation)
-            allFormats = needsAllFormats(result)
+            openTexts = OpenTexts(result)
             return result
         }
         var reachability = compute()
@@ -1127,7 +1127,7 @@ private func buildExecutable(
         let extra = computeProgramReachability(
             entries: entries + extraEntries, classes: &workingClasses,
             skipBody: skipReflectBody, loadClass: loadClass, loadShell: loadShell,
-            needsAllFormats: allFormats,
+            openTexts: openTexts,
             expressions: expressions, hints: hints, findServiceProviders: { serviceProviders },
             findClasses: classesNamed, summaryStore: reachCache?.summaryStore,
             verifyIncremental: verifyReachability)

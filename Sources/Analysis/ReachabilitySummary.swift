@@ -84,6 +84,10 @@ func reachabilityDeadVariant(_ deadInvokes: Set<DeadInvoke>) -> String {
     return cacheKey(parts: parts)
 }
 
+func reachabilityDeadVariants(_ deadInvokes: Set<DeadInvoke>) -> [MethodRef: String] {
+    Dictionary(grouping: deadInvokes, by: \.caller).mapValues { reachabilityDeadVariant(Set($0)) }
+}
+
 /// The call-level inputs that determine traversal order and initial state for
 /// one reachability computation. Summaries are valid only for the same key.
 public func reachabilityCallStateKey(

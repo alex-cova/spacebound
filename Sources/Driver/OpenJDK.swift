@@ -205,8 +205,6 @@ private let admittedAnyway: Set<String> = [
     "java/util/Locale$Builder",
     "java/util/Locale$FilteringMode",
     "java/util/Locale$LanguageRange",
-    // One of Spacebound.
-    "java/util/regex/Matcher$ImmutableMatchResult",
     "jdk/internal/loader/AbstractClassLoaderValue",
     "jdk/internal/loader/AbstractClassLoaderValue$Memoizer",
     "jdk/internal/loader/AbstractClassLoaderValue$Memoizer$RecursiveInvocationException",
@@ -299,8 +297,6 @@ let runtimeJDKClasses: Set<String> = [
     "java/util/NoSuchElementException",
     "java/util/Optional",
     "java/util/Tripwire",
-    "java/util/regex/Matcher",
-    "java/util/regex/Pattern",
     "jdk/internal/misc/CDS",
 ]
 
@@ -924,18 +920,32 @@ func closureNeedsObjectToString(_ methods: Set<MethodRef>, classes: [String: Cla
     return false
 }
 
-/// Whether the program that `result` is for has a format string that is not a
-/// constant. It still does with more entries, so asking again is not needed.
-func needsAllFormats(_ result: ReachabilityResult) -> Bool {
-    result.deadInvokes.isEmpty && reachesFormatPrint(result.methods)
+/// Texts of which a program has some that are no constants, so that everything
+/// they can lead to is part of it.
+struct OpenTexts: OptionSet {
+    let rawValue: Int
+    static let formats = OpenTexts(rawValue: 1)
+    static let patterns = OpenTexts(rawValue: 2)
+
+    init(rawValue: Int) { self.rawValue = rawValue }
+
+    /// Those of the program that `result` is for. It still has them with more
+    /// entries, so asking again is not needed.
+    init(_ result: ReachabilityResult) {
+        self = []
+        if reachesFormatPrint(result.methods), !result.deadInvokes.contains(where: isFormatArm) { insert(.formats) }
+        if reachesPattern(result.methods), result.deadInvokes.isDisjoint(with: maximumPatternSuppression) {
+            insert(.patterns)
+        }
+    }
 }
 
 /// Reachability that drops `FormatSpecifier` arms a constant format string
-/// never takes. Starts from every optional arm so a format string inside a
-/// dead arm cannot force that arm back on. A non-constant format string
-/// clears the set and matches an unspecialized closure: see
-/// `needsAllFormats`. `includeObjectToString` still turns on when the closure
-/// calls `Object.toString` or `valueOf`.
+/// never takes, and what constant regular expressions don't use. Starts from
+/// every optional arm so a format string inside a dead arm cannot force that
+/// arm back on. A text that is not a constant clears its set and matches an
+/// unspecialized closure: see `OpenTexts`. `includeObjectToString` still turns
+/// on when the closure calls `Object.toString` or `valueOf`.
 func computeProgramReachability(
     entries: [MethodRef], classes: [String: ClassFile], includeObjectToString: Bool = true,
     skipBody: ((MethodRef, MethodInfo) -> Bool)? = nil,
@@ -961,7 +971,7 @@ func computeProgramReachability(
     loadClass: ClassLoadHook? = nil,
     loadShell: ClassLoadHook? = nil,
     externalOwnerSites: Bool = true,
-    needsAllFormats: Bool = false,
+    openTexts: OpenTexts = [],
     keepsNamedConstructors: Bool = false,
     namedTextClasses: Set<String>? = nil,
     sameArchive: ((String, String) -> Bool)? = nil,
@@ -979,7 +989,7 @@ func computeProgramReachability(
             entries: entries, classes: &classes, includeObjectToString: includeObjectToString,
             skipBody: skipBody, loadClass: loadClass, loadShell: loadShell,
             externalOwnerSites: externalOwnerSites,
-            needsAllFormats: needsAllFormats, keepsNamedConstructors: keepsNamedConstructors,
+            openTexts: openTexts, keepsNamedConstructors: keepsNamedConstructors,
             namedTextClasses: namedTextClasses, sameArchive: sameArchive, expressions: expressions,
             hints: hints, requirements: requirements, inferReflection: inferReflection,
             inferenceClasses: inferenceClasses, findServiceProviders: findServiceProviders,
@@ -990,7 +1000,7 @@ func computeProgramReachability(
         entries: entries, classes: &classes, includeObjectToString: includeObjectToString,
         skipBody: skipBody, loadClass: loadClass, loadShell: loadShell,
             externalOwnerSites: externalOwnerSites,
-        needsAllFormats: needsAllFormats, keepsNamedConstructors: keepsNamedConstructors,
+        openTexts: openTexts, keepsNamedConstructors: keepsNamedConstructors,
         namedTextClasses: namedTextClasses, sameArchive: sameArchive, expressions: expressions,
         hints: hints, requirements: requirements, inferReflection: inferReflection,
         inferenceClasses: inferenceClasses, findServiceProviders: findServiceProviders,
@@ -1000,7 +1010,7 @@ func computeProgramReachability(
         entries: entries, classes: &freshClasses, includeObjectToString: includeObjectToString,
         skipBody: skipBody, loadClass: loadClass, loadShell: loadShell,
             externalOwnerSites: externalOwnerSites,
-        needsAllFormats: needsAllFormats, keepsNamedConstructors: keepsNamedConstructors,
+        openTexts: openTexts, keepsNamedConstructors: keepsNamedConstructors,
         namedTextClasses: namedTextClasses, sameArchive: sameArchive, expressions: expressions,
         hints: hints, requirements: requirements, inferReflection: inferReflection,
         inferenceClasses: inferenceClasses, findServiceProviders: findServiceProviders,
@@ -1090,7 +1100,7 @@ private func computeProgramReachabilityCore(
     loadClass: ClassLoadHook? = nil,
     loadShell: ClassLoadHook? = nil,
     externalOwnerSites: Bool = true,
-    needsAllFormats: Bool = false,
+    openTexts: OpenTexts = [],
     keepsNamedConstructors: Bool = false,
     namedTextClasses: Set<String>? = nil,
     sameArchive: ((String, String) -> Bool)? = nil,
@@ -1109,8 +1119,12 @@ private func computeProgramReachabilityCore(
         entries: entries, hints: hints, requirements: requirements, expressions: expressions)
     let specifier = "java/util/Formatter$FormatSpecifier"
     let formatter = classes[specifier] ?? (try? loadClass?(specifier)) ?? nil
-    let maximum = maximumFormatSuppression(classes: formatter.map { [specifier: $0] } ?? classes)
-    let formatsInExpressions = !expressions.methods.isDisjoint(with: ["format", "formatted", "printf"])
+    var formats = maximumFormatSuppression(classes: formatter.map { [specifier: $0] } ?? classes)
+    if openTexts.contains(.formats) || !expressions.methods.isDisjoint(with: ["format", "formatted", "printf"]) {
+        formats = []
+    }
+    // An expression of Spring can have a regular one, and its own operator for it.
+    let patterns = openTexts.contains(.patterns) || !expressions.isEmpty ? [] : maximumPatternSuppression
 
     func makeSession(
         classes: [String: ClassFile], dead: Set<DeadInvoke>, includeToString: Bool
@@ -1148,7 +1162,7 @@ private func computeProgramReachabilityCore(
             continuation?.rejectedPasses += 1
         }
     }
-    if continuedSession == nil && (maximum.isEmpty || formatsInExpressions || needsAllFormats) {
+    if continuedSession == nil && formats.isEmpty && patterns.isEmpty {
         let session = makeSession(classes: classes, dead: [], includeToString: includeObjectToString)
         let result = session.run(deadInvokes: [], includeObjectToString: includeObjectToString)!
         classes = session.loadedClasses
@@ -1160,10 +1174,9 @@ private func computeProgramReachabilityCore(
     var includeToString = includeObjectToString
     if let continued = continuedSession {
         session = continued
-        dead = maximum.isEmpty || formatsInExpressions || needsAllFormats
-            ? [] : continued.currentDeadInvokes
+        dead = formats.isEmpty && patterns.isEmpty ? [] : continued.currentDeadInvokes
     } else {
-        dead = maximum
+        dead = formats.union(patterns)
         session = makeSession(classes: classes, dead: dead, includeToString: includeToString)
     }
     for _ in 0 ..< 8 {
@@ -1182,27 +1195,31 @@ private func computeProgramReachabilityCore(
             includeToString = true
             continue
         }
-        if !reachesFormatPrint(reachability.methods) {
+        var next = Set<DeadInvoke>()
+        if !formats.isEmpty {
+            if !reachesFormatPrint(reachability.methods) {
+                next.formUnion(formats)
+            } else if case .suppress(let arms) = formatSuppression(
+                methods: reachability.methods, classes: classes, entries: Set(entries),
+                cache: formatCache)
+            {
+                next.formUnion(arms)
+            }
+        }
+        if !patterns.isEmpty {
+            if !reachesPattern(reachability.methods) {
+                next.formUnion(patterns)
+            } else if case .suppress(let parts) = patternSuppression(
+                methods: reachability.methods, classes: classes, entries: Set(entries))
+            {
+                next.formUnion(parts)
+            }
+        }
+        if next == dead {
             continuation?.session = session
             return reachability
         }
-        switch formatSuppression(
-            methods: reachability.methods, classes: classes, entries: Set(entries),
-            cache: formatCache)
-        {
-        case .unknown:
-            if dead.isEmpty {
-                continuation?.session = session
-                return reachability
-            }
-            dead = []
-        case .suppress(let next):
-            if next == dead {
-                continuation?.session = session
-                return reachability
-            }
-            dead = next
-        }
+        dead = next
     }
     let finalSession = makeSession(classes: classes, dead: [], includeToString: true)
     let result = finalSession.run(deadInvokes: [], includeObjectToString: true)!
