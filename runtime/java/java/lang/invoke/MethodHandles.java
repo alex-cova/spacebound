@@ -7,6 +7,7 @@ import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Member;
 import java.lang.reflect.Method;
+import java.lang.reflect.MethodMethods;
 import java.lang.reflect.Modifier;
 import java.nio.ByteOrder;
 import java.util.ArrayList;
@@ -207,21 +208,17 @@ public class MethodHandles {
 
         public MethodHandle findSpecial(Class<?> refc, String name, MethodType type, Class<?> specialCaller)
                 throws NoSuchMethodException, IllegalAccessException {
-            Objects.requireNonNull(refc);
-            Objects.requireNonNull(name);
-            Objects.requireNonNull(type);
-            Objects.requireNonNull(specialCaller);
+            checkSpecialCaller(specialCaller, refc);
             Method method = find(refc, name, type, "/invokeSpecial");
             if (Modifier.isStatic(method.getModifiers())) {
                 throw new IllegalAccessException("no such method: " + text(refc, name, type) + "/invokeSpecial");
             }
-            return ofMethod(method, refc);
+            return ofSpecial(method, refc, specialCaller);
         }
 
         public MethodHandle unreflectSpecial(Method m, Class<?> specialCaller) throws IllegalAccessException {
-            Objects.requireNonNull(m);
-            Objects.requireNonNull(specialCaller);
-            return unreflect(m);
+            checkSpecialCaller(specialCaller, m.getDeclaringClass());
+            return ofSpecial(m, m.getDeclaringClass(), specialCaller);
         }
 
         public MethodHandleInfo revealDirect(MethodHandle target) {
@@ -287,6 +284,31 @@ public class MethodHandles {
                 }
             }
             throw new NoSuchMethodException("no such constructor: " + text(refc, "<init>", type) + "/newInvokeSpecial");
+        }
+
+        private void checkSpecialCaller(Class<?> specialCaller, Class<?> refc) throws IllegalAccessException {
+            boolean isAbove = refc.isInterface() && refc.isAssignableFrom(specialCaller);
+            if ((modes & (PRIVATE | MODULE)) != (PRIVATE | MODULE) || specialCaller != lookupClass && !isAbove) {
+                throw new IllegalAccessException(
+                        "no private access for invokespecial: " + specialCaller + ", from " + from());
+            }
+        }
+
+        private MethodHandle ofSpecial(Method method, Class<?> refc, Class<?> specialCaller) throws IllegalAccessException {
+            check(method, refc, method.isAccessible());
+            // As the instruction does, it starts at the superclass of the caller.
+            if (refc != specialCaller && !refc.isInterface() && refc.isAssignableFrom(specialCaller)) {
+                Method nearest = find(
+                        specialCaller.getSuperclass(), method.getName(),
+                        MethodType.methodType(method.getReturnType(), method.getParameterTypes()));
+                method = nearest == null ? method : nearest;
+            }
+            if (Modifier.isAbstract(method.getModifiers())) {
+                throw new AbstractMethodError(method.toString());
+            }
+            Class<?> receiver = method.getDeclaringClass().isAssignableFrom(specialCaller) ? specialCaller : refc;
+            MethodHandle handle = new OfMethod(method, receiver, true);
+            return method.isVarArgs() ? handle.withVarargs(true) : handle;
         }
 
         public MethodHandle bind(Object receiver, String name, MethodType type)
@@ -362,7 +384,7 @@ public class MethodHandles {
             if (own != m) {
                 own.setAccessible(true);
             }
-            MethodHandle handle = new OfMethod(own, refc);
+            MethodHandle handle = new OfMethod(own, refc, false);
             return m.isVarArgs() ? handle.withVarargs(true) : handle;
         }
 
@@ -470,9 +492,11 @@ public class MethodHandles {
     private static final class OfMethod extends OfMember {
         private final Method method;
         private final Class<?> receiver;
+        private final boolean isSpecial;
 
-        OfMethod(Method method, Class<?> receiver) {
+        OfMethod(Method method, Class<?> receiver, boolean isSpecial) {
             super(typeOf(method, receiver), method);
+            this.isSpecial = isSpecial;
             this.method = method;
             this.receiver = Modifier.isStatic(method.getModifiers()) ? null : receiver;
         }
@@ -490,7 +514,7 @@ public class MethodHandles {
                 args = Arrays.copyOfRange(args, 1, args.length);
             }
             try {
-                return method.invoke(object, args);
+                return isSpecial ? MethodMethods.invokeExactly(method, object, args) : method.invoke(object, args);
             } catch (InvocationTargetException e) {
                 throw e.getCause();
             }

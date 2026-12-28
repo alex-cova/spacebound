@@ -50,6 +50,10 @@ func callClasses(
         func isCalled(_ method: MethodInfo) -> Bool {
             if foundNames.contains(method.name) {
                 let isStatic = method.accessFlags & 0x0008 != 0
+                // The runtime does not have the private parts of what it replaces.
+                if isLoaded, method.accessFlags & 0x0002 != 0,
+                    !isReplacedMethod(owner: target.thisClass, name: method.name)
+                { return false }
                 return !isLoaded
                     || isIntrinsic(
                         owner: target.thisClass, name: method.name, descriptor: method.descriptor, isStatic: isStatic,

@@ -90,58 +90,40 @@ public func runtimeParameterAnnotations(
     return out
 }
 
-/// A runtime-visible annotation on the type of a field, a method result or a
-/// parameter. `parameter` is nil for the first two.
+/// A runtime-visible annotation on a type that a declaration names, or on a
+/// part of one.
 public struct TypeAnnotation: Sendable {
-    public let parameter: Int?
+    /// Numbers with commas: the kind of the target, its two indices, and the
+    /// way to the part, where each step is its kind and the number of the type
+    /// argument. They are those of the class file.
+    public let location: String
     public let annotation: RuntimeAnnotation
 }
 
-/// The annotations on the whole type of a field, a method result and the
-/// parameters. Annotations on parts of a type, such as the elements of an
-/// array or a type argument, and those inside method bodies are left out.
+/// The annotations on the types of a class, a record component, a field or a
+/// method. Those in method bodies are in the attributes of the code, and not
+/// for reflection.
 public func runtimeTypeAnnotations(
-    of attributes: [AttributeInfo], name member: String, type descriptor: String, in classFile: ClassFile,
-    source: String
+    of attributes: [AttributeInfo], pool: ConstantPool, source: String
 ) throws -> [TypeAnnotation] {
     let name = "RuntimeVisibleTypeAnnotations"
     guard let attribute = attributes.first(where: { $0.name == name }) else { return [] }
-    var reader = AnnotationReader(
-        bytes: [UInt8](attribute.data), pool: classFile.pool, source: source)
-    let parameters = descriptor.hasPrefix("(") ? parameterTypes(of: descriptor) : []
-    let result = descriptor.hasPrefix("(")
-        ? String(descriptor[descriptor.index(after: descriptor.lastIndex(of: ")")!)...]) : descriptor
-    // The outer instance of an inner class constructor is not counted.
-    let skipped = member == "<init>"
-        && outerInstanceClass(of: classFile.thisClass, in: classFile, source: source) != nil ? 1 : 0
+    var reader = AnnotationReader(bytes: [UInt8](attribute.data), pool: pool, source: source)
     var out: [TypeAnnotation] = []
     for _ in 0..<(try reader.u16()) {
-        let target = try reader.typeAnnotationTarget()
-        let annotation = try reader.annotation()
-        let type: String
-        switch target.kind {
-        case 0x13, 0x14: type = result
-        case 0x16 where target.index + skipped < parameters.count:
-            type = parameters[target.index + skipped]
-        default: continue
-        }
-        // An annotation on an inner class names each class around it.
-        guard target.path.allSatisfy({ $0 == 1 }),
-            target.path.count == innerClassDepth(of: type, in: classFile, source: source)
-        else { continue }
+        let location = try reader.typeAnnotationLocation()
         out.append(TypeAnnotation(
-            parameter: target.kind == 0x16 ? target.index + skipped : nil, annotation: annotation))
+            location: location.map(String.init).joined(separator: ","), annotation: try reader.annotation()))
     }
     try reader.expectEnd(attribute: name)
     return out
 }
 
-/// How many classes the type needs an instance of around it.
-private func innerClassDepth(of descriptor: String, in classFile: ClassFile, source: String) -> Int {
-    guard descriptor.hasPrefix("L") else { return 0 }
-    let name = String(descriptor.dropFirst().dropLast())
-    guard let outer = outerInstanceClass(of: name, in: classFile, source: source) else { return 0 }
-    return 1 + innerClassDepth(of: "L\(outer);", in: classFile, source: source)
+/// A component of a record, in the order of its header.
+public struct RecordComponentInfo: Sendable {
+    public let name: String
+    public let descriptor: String
+    public let attributes: [AttributeInfo]
 }
 
 /// One entry of a `MethodParameters` attribute. `name` is nil for a
@@ -230,23 +212,25 @@ private struct AnnotationReader {
     /// The part of a type annotation before the annotation itself, as it is
     /// on a field, a method or a class. `index` counts parameters, and `path`
     /// has the kind of each step into the type.
-    mutating func typeAnnotationTarget() throws -> (kind: UInt8, index: Int, path: [UInt8]) {
-        let kind = try u8()
-        var index = 0
+    mutating func typeAnnotationLocation() throws -> [Int] {
+        let kind = Int(try u8())
+        var location = [kind, 0, 0]
         switch kind {
-        case 0x00, 0x01, 0x16: index = Int(try u8())
-        case 0x10, 0x11, 0x12, 0x17: index = try u16()
+        case 0x00, 0x01, 0x16: location[1] = Int(try u8())
+        case 0x10, 0x17: location[1] = try u16()
+        case 0x11, 0x12:
+            location[1] = Int(try u8())
+            location[2] = Int(try u8())
         case 0x13, 0x14, 0x15: break
         default:
             throw ClassFileError(
                 source: source, offset: nil, message: "type annotation target \(kind) outside a method body")
         }
-        var path: [UInt8] = []
         for _ in 0..<(try u8()) {
-            path.append(try u8())
-            _ = try u8()
+            location.append(Int(try u8()))
+            location.append(Int(try u8()))
         }
-        return (kind, index, path)
+        return location
     }
 
     mutating func annotation() throws -> RuntimeAnnotation {
