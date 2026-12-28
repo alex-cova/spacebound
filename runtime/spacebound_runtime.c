@@ -66,6 +66,9 @@
 #include "sb_jdk21_casepred.h"
 #include "sb_jdk21_locales.h"
 #include "sb_gc.h"
+#ifndef __APPLE__
+#include "sb_inflate.h"
+#endif
 
 // Exception and shadow-stack state is per-thread: workers run Java code
 // concurrently, so a single global would let one thread's throw unwind
@@ -11012,6 +11015,15 @@ void *spacebound_jdk_currency_path(void) {
     return spacebound_new_string(path, (int)sizeof(path) - 1);
 }
 
+// Whether `in` expands to `size` bytes. `out` has room for one more.
+static int expand_file(unsigned char *out, size_t size, const unsigned char *in, size_t in_size) {
+#ifdef __APPLE__
+    return compression_decode_buffer(out, size + 1, in, in_size, NULL, COMPRESSION_ZLIB) == size;
+#else
+    return inflate_all(out, size, in, in_size);
+#endif
+}
+
 // Makes the bytes of a file of the inputs an open file. -1 and errno if there
 // is no such file.
 static int image_file(const char *path, jdk_file_t *file) {
@@ -11027,7 +11039,6 @@ static int image_file(const char *path, jdk_file_t *file) {
     check_resource_data(entry);
     const spacebound_resource_t *resource = &resources[entry];
     const unsigned char *bytes = resource_data + resource->offset;
-#ifdef __APPLE__
     // Open files retain their backing pointer for the life of the image.
     // Publish each expanded entry once, including for concurrent first opens.
     if (resource->compressed_size) {
@@ -11038,8 +11049,7 @@ static int image_file(const char *path, jdk_file_t *file) {
         if (expanded && !expanded[entry]) {
             size_t size = (size_t)resource->size;
             unsigned char *buffer = malloc(size + 1);
-            if (buffer && compression_decode_buffer(buffer, size + 1, bytes,
-                    (size_t)resource->compressed_size, NULL, COMPRESSION_ZLIB) != size) {
+            if (buffer && !expand_file(buffer, size, bytes, (size_t)resource->compressed_size)) {
                 free(buffer);
                 pthread_mutex_unlock(&lock);
                 errno = EIO;
@@ -11054,7 +11064,6 @@ static int image_file(const char *path, jdk_file_t *file) {
             return -1;
         }
     }
-#endif
     *file = (jdk_file_t){NULL, resource_paths[entry], bytes, resource->size};
     return 0;
 }
