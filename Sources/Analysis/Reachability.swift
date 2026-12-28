@@ -573,10 +573,6 @@ public final class ReachabilitySession {
             serializableLater.append(name)
             return
         }
-        // The hooks of these would call classes that the image leaves out. The
-        // compiler does the work of method handles, and `Component` is there
-        // for its name: nothing makes one.
-        guard !name.hasPrefix("java/lang/invoke/"), !name.hasPrefix("java/awt/") else { return }
         guard let file = hierarchy.classes[name], file.accessFlags & 0x0200 == 0,
             implementsSerializationInterface(name, "java/io/Serializable")
         else { return }
