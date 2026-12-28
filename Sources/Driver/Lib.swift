@@ -518,7 +518,7 @@ public func runLib(_ request: LibRequest) throws {
     }
 }
 
-private func runAr(archive: String, objects: [String]) throws {
+func runAr(archive: String, objects: [String]) throws {
     let command = ["ar", "rcs", archive] + objects
     let process = Process()
     process.executableURL = URL(fileURLWithPath: "/usr/bin/env")

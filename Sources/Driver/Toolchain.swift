@@ -21,8 +21,9 @@ public enum Toolchain {
     /// the runtime's. 13: handlers of URLs are compiled classes.
     /// 14: the class of boolean arrays is a symbol. 15: elements of arrays and
     /// fields take the bytes of their type, and reflection reads fields at
-    /// their address. 16: each place with a literal keeps its String.
-    public static let runtimeABIVersion = 17
+    /// their address. 16: each place with a literal keeps its String. 18: a call
+    /// that can meet a proxy goes through a function of the interface.
+    public static let runtimeABIVersion = 18
 }
 
 /// Complete toolchain description reported by `spacebound version` and
@@ -33,7 +34,7 @@ public struct ToolchainReport: Sendable {
     public let swiftVersion: String
     public let clang: ResolvedClang
     public let clangVersion: String
-    public let targetTriple: String
+    public internal(set) var targetTriple: String
 
     public init(
         spaceboundVersion: String = Toolchain.version,

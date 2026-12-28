@@ -19,7 +19,6 @@ struct ResourceImageTests {
         #expect(image.entries[1].offset == 0)
     }
 
-    #if canImport(Compression)
     @Test func nestedArchive() throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -47,5 +46,4 @@ struct ResourceImageTests {
         let fallback = ResourceImage([jar, Resource(root: "app/inner.jar", name: "compressed", data: different)], classes: [])
         #expect(fallback.data == archive + different)
     }
-    #endif
 }
