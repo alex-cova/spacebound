@@ -44,9 +44,9 @@ check() { # name main-class [classes]
 }
 
 check fields ReflFields
+check lookups ReflLookups
 check invoke ReflInvoke
 check inherited ReflInherited
-check lookups ReflLookups
 rm -rf "$NATIVE_OUT/parameters"
 javac -parameters -d "$NATIVE_OUT/parameters" "$FIX/src/ReflInherited.java"
 check inherited-parameters ReflInherited "$NATIVE_OUT/parameters"
