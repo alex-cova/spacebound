@@ -44,22 +44,15 @@ typedef struct lambda_form {
 
 static lambda_form_t *lambda_forms[256];
 
-static void *(*describe_lambda)(void *);
-
-static void *write_lambda(int index, void *lambda, void *args) {
-    (void)index;
-    (void)args;
-    return describe_lambda(lambda);
-}
-
 // `describe` makes the SerializedLambda of any of them. It answers the method
 // writeReplace that reflection finds in the class, as object streams do.
 void spacebound_register_lambda_form(void *cls, const char *text, void *(*describe)(void *)) {
     static spacebound_reflect_method_entry_t method = {
         .name = "writeReplace", .descriptor = "()Ljava/lang/Object;", .sig_id = (int8_t)SPACEBOUND_SIG_UNSUPPORTED,
-        .modifiers = 0x0012};
-    describe_lambda = describe;
-    spacebound_reflect_register(cls, &method, 1, NULL, 0, NULL, 0, write_lambda, NULL, 0x1010, NULL, NULL, 0);
+        .modifiers = 0x0012, .slot = REFLECT_CALLED_DIRECTLY};
+    method.fn = describe;
+    spacebound_reflect_register(
+        cls, &method, 1, NULL, 0, NULL, 0, REFLECT_CALLS_METHODS, NULL, NULL, 0x1010, NULL, NULL, 0);
     lambda_form_t *form = malloc(sizeof *form);
     if (!form) {
         fprintf(stderr, "spacebound: out of memory\n");

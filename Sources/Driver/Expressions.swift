@@ -137,7 +137,7 @@ func runtimeReflectionCallClasses(
             let caller = CallClass.method(calling: method, of: name)
             if present.contains(caller.name + "\t" + caller.descriptor) { return true }
             guard needed.contains(method.name), method.accessFlags & 0x0001 != 0,
-                method.name != "<init>"
+                method.name != "<init>", betaSubsetInvokeRejection(owner: name, name: method.name) == nil
             else { return false }
             if isIntrinsic(
                 owner: name, name: method.name, descriptor: method.descriptor, isStatic: isStatic, isLoaded: false)
