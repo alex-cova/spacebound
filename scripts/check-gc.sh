@@ -60,6 +60,7 @@ check GcArrays 1000 13
 check GcRuntime 1000 97
 check GcThreads 1000 97
 check GcSockets 1000 7
+check GcStrings 1000 1
 check AllocDrop 20000
 
 # The stream pipeline runs Java callbacks from C, so force collections there.

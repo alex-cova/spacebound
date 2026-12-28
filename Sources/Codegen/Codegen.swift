@@ -1,6 +1,10 @@
 import ClassFile
 import Analysis
 
+/// Labels of the texts of literals. Each has a variable of its own that keeps
+/// the String, `@<label>.string`.
+private let literalPrefix = ".lit"
+
 // MARK: - Mangling
 //
 // Every Java entity maps to one flat LLVM symbol: `sb_<class>_<member>_<descriptor>`.
@@ -885,6 +889,7 @@ struct ModuleGen {
             // `spacebound_cover` marks the places that it has seen.
             let kind = label.hasPrefix(".cover") ? "global" : "unnamed_addr constant"
             emit("@\(label) = private \(kind) [\(value.count + 1) x i8] c\"\(llvmEscape(value))\\00\"")
+            if label.hasPrefix(literalPrefix) { emit("@\(label).string = internal global ptr null") }
         }
     }
 
@@ -949,6 +954,7 @@ struct ModuleGen {
         emit("declare i32 @spacebound_object_equals(ptr, ptr)")
         emit("declare ptr @spacebound_exception_tostring(ptr)")
         emit("declare ptr @spacebound_new_string(ptr, i32)")
+        emit("declare ptr @spacebound_literal(ptr, ptr, i32)")
         emit("declare i32 @spacebound_string_length(ptr)")
         emit("declare i32 @spacebound_string_charat(ptr, i32)")
         emit("declare ptr @spacebound_string_concat(ptr, ptr)")
@@ -2828,6 +2834,29 @@ struct MethodEmitter {
         "getelementptr ([\(length) x i8], ptr @\(label), i32 0, i32 0)"
     }
 
+    /// The String of a literal. The runtime finds it the first time, and the
+    /// place in the code keeps its address.
+    mutating func emitLiteral(_ value: [UInt8]) -> String {
+        let (label, length) = stringConstant(value, prefix: literalPrefix)
+        let first = fresh("%s")
+        let unset = fresh("%s")
+        let find = fresh("%Lit")
+        let ready = fresh("%LitGo")
+        emit("  \(first) = load atomic ptr, ptr @\(label).string acquire, align 8")
+        emit("  \(unset) = icmp eq ptr \(first), null")
+        emit("  br i1 \(unset), label \(find), label \(ready)")
+        emit("\(String(find.dropFirst())):")
+        let found = fresh("%s")
+        emit(
+            "  \(found) = call ptr @spacebound_literal(ptr @\(label).string, ptr \(constPtr(label, length)), i32 \(length - 1))"
+        )
+        emit("  br label \(ready)")
+        emit("\(String(ready.dropFirst())):")
+        let string = fresh("%s")
+        emit("  \(string) = load atomic ptr, ptr @\(label).string monotonic, align 8")
+        return string
+    }
+
     func defaultReturn() -> String {
         switch parsed.returns {
         case .none: return "ret void"
@@ -3137,10 +3166,7 @@ struct MethodEmitter {
             case .float(let v): pushFloat("\(Int32(bitPattern: v.bitPattern))")
             case .string(let stringIndex):
                 let value = try utf8Bytes(at: stringIndex)
-                let (label, length) = stringConstant(value, prefix: ".str")
-                let s = fresh("%s")
-                emit("  \(s) = call ptr @spacebound_new_string(ptr \(constPtr(label, length)), i32 \(length - 1))")
-                pushPtr(s)
+                pushPtr(emitLiteral(value))
             case .class(let nameIndex):
                 let name = try utf8(at: nameIndex)
                 if isUnusedLiteral(caller: classFile.thisClass, name: name) {
@@ -4038,26 +4064,18 @@ struct MethodEmitter {
             let sb = fresh("%sb")
             emit("  \(sb) = call ptr @spacebound_sb_new()")
             // sb_append_string takes a string object, not raw bytes: each
-            // literal fragment goes through spacebound_new_string like ldc.
-            let (nl, nlen) = stringConstant(simple, prefix: ".omn")
-            let nls = fresh("%omls")
-            emit("  \(nls) = call ptr @spacebound_new_string(ptr \(constPtr(nl, nlen)), i32 \(nlen - 1))")
+            // literal fragment is a literal like that of ldc.
+            let nls = emitLiteral(Array(simple.utf8))
             emit("  call void @spacebound_sb_append_string(ptr \(sb), ptr \(nls))")
-            let (lbr, lbrl) = stringConstant("[", prefix: ".oml")
-            let lbrs = fresh("%omls")
-            emit("  \(lbrs) = call ptr @spacebound_new_string(ptr \(constPtr(lbr, lbrl)), i32 \(lbrl - 1))")
+            let lbrs = emitLiteral(Array("[".utf8))
             emit("  call void @spacebound_sb_append_string(ptr \(sb), ptr \(lbrs))")
             for (i, getter) in getters.enumerated() {
                 if i > 0 {
-                    let (com, coml) = stringConstant(", ", prefix: ".omc")
-                    let coms = fresh("%omls")
-                    emit("  \(coms) = call ptr @spacebound_new_string(ptr \(constPtr(com, coml)), i32 \(coml - 1))")
+                    let coms = emitLiteral(Array(", ".utf8))
                     emit("  call void @spacebound_sb_append_string(ptr \(sb), ptr \(coms))")
                 }
                 let fname = i < fieldNames.count ? fieldNames[i] : getter.name
-                let (fl, fll) = stringConstant(fname + "=", prefix: ".omf")
-                let fls = fresh("%omls")
-                emit("  \(fls) = call ptr @spacebound_new_string(ptr \(constPtr(fl, fll)), i32 \(fll - 1))")
+                let fls = emitLiteral(Array((fname + "=").utf8))
                 emit("  call void @spacebound_sb_append_string(ptr \(sb), ptr \(fls))")
                 let key = "\(getter.name):\(getter.descriptor)"
                 guard let field = layout.fields[key] else {
@@ -4075,9 +4093,7 @@ struct MethodEmitter {
                     emit("  call void @spacebound_sb_append_string(ptr \(sb), ptr \(s))")
                 }
             }
-            let (rbr, rbrl) = stringConstant("]", prefix: ".omr")
-            let rbrs = fresh("%omls")
-            emit("  \(rbrs) = call ptr @spacebound_new_string(ptr \(constPtr(rbr, rbrl)), i32 \(rbrl - 1))")
+            let rbrs = emitLiteral(Array("]".utf8))
             emit("  call void @spacebound_sb_append_string(ptr \(sb), ptr \(rbrs))")
             let out = fresh("%omt")
             emit("  \(out) = call ptr @spacebound_sb_tostring(ptr \(sb))")
@@ -4378,10 +4394,7 @@ struct MethodEmitter {
                 depth += 1
                 return
             }
-            let (label, length) = stringConstant(separator, prefix: ".sep")
-            let text = fresh("%sep")
-            emit("  \(text) = call ptr @spacebound_new_string(ptr \(constPtr(label, length)), i32 1)")
-            pushPtr(text, depth: &depth)
+            pushPtr(emitLiteral(Array(separator.utf8)), depth: &depth)
             return
         }
         let fieldType: JvmType
