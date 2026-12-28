@@ -1461,6 +1461,17 @@ private func runtimeSources(_ runtimeURL: URL) throws -> String {
             throw BuildError.io("cannot read \(url.path): \(error)")
         }
     }
+    // The runtime includes these as they are.
+    let languages = runtimeURL.appendingPathComponent("languages")
+    for name in ((try? FileManager.default.contentsOfDirectory(atPath: languages.path)) ?? []).sorted() {
+        var hash = SHA256.Digest()
+        do {
+            try Data(contentsOf: languages.appendingPathComponent(name)).withUnsafeBytes { hash.update($0) }
+        } catch {
+            throw BuildError.io("cannot read \(languages.path)/\(name): \(error)")
+        }
+        parts.append("\(name)\n\(hash.finalize())")
+    }
     return parts.joined(separator: "\n")
 }
 
