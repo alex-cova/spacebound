@@ -2,54 +2,42 @@
 // the system, which is opened at the first use. Included by
 // spacebound_runtime.c.
 
-int spacebound_adler32_bytes(int adler, void *bytes, int from, int count) {
-    const int8_t *slots = (const int8_t *)ARRAY_DATA(bytes) + from;
+static int adler32_of(int adler, const uint8_t *memory, int count) {
     uint32_t low = (uint32_t)adler & 0xffff, high = (uint32_t)adler >> 16;
-    for (int i = 0; i < count; i++) {
-        low = (low + (uint8_t)slots[i]) % 65521;
-        high = (high + low) % 65521;
+    while (count > 0) {
+        // So many bytes can be added before the sums reach 32 bits.
+        int part = count < 5552 ? count : 5552;
+        count -= part;
+        while (part-- > 0) {
+            low += *memory++;
+            high += low;
+        }
+        low %= 65521;
+        high %= 65521;
     }
     return (int)(high << 16 | low);
 }
 
+int spacebound_adler32_bytes(int adler, void *bytes, int from, int count) {
+    return adler32_of(adler, (const uint8_t *)ARRAY_DATA(bytes) + from, count);
+}
+
 int spacebound_adler32_memory(int adler, long long address, int from, int count) {
-    const uint8_t *memory = (const uint8_t *)(intptr_t)address + from;
-    uint32_t low = (uint32_t)adler & 0xffff, high = (uint32_t)adler >> 16;
-    for (int i = 0; i < count; i++) {
-        low = (low + memory[i]) % 65521;
-        high = (high + low) % 65521;
-    }
-    return (int)(high << 16 | low);
+    return adler32_of(adler, (const uint8_t *)(intptr_t)address + from, count);
 }
 
 int spacebound_adler32_byte(int adler, int byte) {
     uint8_t one = (uint8_t)byte;
-    return spacebound_adler32_memory(adler, (long long)(intptr_t)&one, 0, 1);
-}
-
-static uint32_t crc32c_step(uint32_t crc, uint8_t byte) {
-    crc ^= byte;
-    for (int bit = 0; bit < 8; bit++) {
-        crc = crc >> 1 ^ (crc & 1 ? 0x82f63b78u : 0);
-    }
-    return crc;
+    return adler32_of(adler, &one, 1);
 }
 
 // Unlike those of CRC32, these take the state itself, and an end.
 int spacebound_crc32c_bytes(int crc, void *bytes, int from, int end) {
-    const int8_t *slots = (const int8_t *)ARRAY_DATA(bytes);
-    for (int i = from; i < end; i++) {
-        crc = (int)crc32c_step((uint32_t)crc, (uint8_t)slots[i]);
-    }
-    return crc;
+    return (int)crc_of((uint32_t)crc, (const uint8_t *)ARRAY_DATA(bytes) + from, end - from, &crc32c_table);
 }
 
 int spacebound_crc32c_memory(int crc, long long address, int from, int end) {
-    const uint8_t *memory = (const uint8_t *)(intptr_t)address;
-    for (int i = from; i < end; i++) {
-        crc = (int)crc32c_step((uint32_t)crc, memory[i]);
-    }
-    return crc;
+    return (int)crc_of((uint32_t)crc, (const uint8_t *)(intptr_t)address + from, end - from, &crc32c_table);
 }
 
 // zlib's own header is not on every system. This is its z_stream, whose layout

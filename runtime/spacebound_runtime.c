@@ -51,6 +51,7 @@
 #include <termios.h>
 #include <strings.h>
 #include <errno.h>
+#include <float.h>
 #include <fcntl.h>
 #include <stdatomic.h>
 
@@ -873,35 +874,244 @@ void spacebound_gc_register_statics(void ***fields, int count) {
 }
 
 // ---------------------------------------------------------------------------
-// Shadow stack and pending exception.
+// The calls on the stack, and the pending exception.
 // ---------------------------------------------------------------------------
+
+// Compiled methods keep no record of themselves. The frame pointers lead from
+// each function to its caller and to the place in it where the call returns,
+// and the compiler's tables say which method and line that place is. See
+// LineTables.swift for what is in them. An address in a table is the distance
+// to it from the field, so the loader has nothing to do.
+typedef struct {
+    int32_t code;
+    int32_t place;
+} spacebound_method_t;
+
+typedef struct {
+    int32_t number;
+    int32_t unit;
+    char name[];
+} method_place_t;
+
+typedef struct {
+    int32_t lines;
+    int32_t file; // where in `text` it is; 0 if the class doesn't tell
+    char text[]; // the class, and then the file
+} method_unit_t;
+
+#define FROM_FIELD(field) ((const char *)&(field) + (field))
+
+// The compiler's sections. The linker names where they start and end.
+#ifdef __APPLE__
+extern const spacebound_method_t methods_start[] __asm("section$start$__TEXT$__sb_methods");
+extern const spacebound_method_t methods_end[] __asm("section$end$__TEXT$__sb_methods");
+#else
+extern const spacebound_method_t methods_start[] __asm("__start_sb_methods") __attribute__((weak, visibility("hidden")));
+extern const spacebound_method_t methods_end[] __asm("__stop_sb_methods") __attribute__((weak, visibility("hidden")));
+#endif
 
 typedef struct {
     const char *cls;
     const char *method;
     const char *file;
-    int line;
-} spacebound_frame_t;
+    int line; // -1 if not known, -2 for a native method
+} call_place_t;
 
-static _Thread_local spacebound_frame_t *frames = NULL;
-static _Thread_local size_t frame_count = 0;
-static _Thread_local size_t frame_capacity = 0;
+// All methods, by address. Linkers keep the order of the code in the table, so
+// the table itself mostly does.
+static struct {
+    pthread_once_t once;
+    const spacebound_method_t **sorted;
+    size_t count;
+} method_table = {PTHREAD_ONCE_INIT, NULL, 0};
 
-static const char *native_stack_limit(void);
-// The stack of a thread doesn't move, so the thread looks the limit up once.
-// On Linux, that reads a file for the main thread.
-static _Thread_local const char *stack_limit = NULL;
+static int compare_methods(const void *a, const void *b) {
+    const char *x = FROM_FIELD((*(const spacebound_method_t *const *)a)->code);
+    const char *y = FROM_FIELD((*(const spacebound_method_t *const *)b)->code);
+    return x < y ? -1 : x > y;
+}
 
-static void grow_frames(void) {
-    (void)native_stack_limit();
-    size_t next = frame_capacity == 0 ? 1024 : frame_capacity * 2;
-    spacebound_frame_t *grown = realloc(frames, next * sizeof(spacebound_frame_t));
-    if (!grown) {
-        fprintf(stderr, "spacebound: out of memory in shadow stack\n");
+static void find_methods(void) {
+    size_t count = methods_start ? (size_t)(methods_end - methods_start) : 0;
+    method_table.count = count;
+    int in_order = 1;
+    for (size_t i = 1; i < count && in_order; i++) {
+        in_order = FROM_FIELD(methods_start[i - 1].code) <= FROM_FIELD(methods_start[i].code);
+    }
+    if (in_order) {
+        return;
+    }
+    method_table.sorted = malloc(count * sizeof(*method_table.sorted));
+    if (!method_table.sorted) {
+        fprintf(stderr, "spacebound: out of memory\n");
         exit(1);
     }
-    frames = grown;
-    frame_capacity = next;
+    for (size_t i = 0; i < count; i++) {
+        method_table.sorted[i] = &methods_start[i];
+    }
+    qsort(method_table.sorted, count, sizeof(*method_table.sorted), compare_methods);
+}
+
+static uint64_t read_leb(const uint8_t **at, int is_signed) {
+    uint64_t value = 0;
+    int shift = 0;
+    uint8_t byte;
+    do {
+        byte = *(*at)++;
+        value |= (uint64_t)(byte & 0x7F) << shift;
+        shift += 7;
+    } while (byte & 0x80);
+    if (is_signed && (byte & 0x40) && shift < 64) {
+        value |= ~(uint64_t)0 << shift;
+    }
+    return value;
+}
+
+// The compiled method with the call that returns to `address`, and how far into
+// its code that is. NULL if the code there is something else.
+static const method_place_t *find_method(uintptr_t address, size_t *offset) {
+    pthread_once(&method_table.once, find_methods);
+    // The call is right before the place where it returns to.
+    const char *code = (const char *)address - 1;
+    size_t low = 0;
+    size_t high = method_table.count;
+    while (low < high) {
+        size_t middle = (low + high) / 2;
+        const spacebound_method_t *m = method_table.sorted ? method_table.sorted[middle] : &methods_start[middle];
+        if (FROM_FIELD(m->code) <= code) {
+            low = middle + 1;
+        } else {
+            high = middle;
+        }
+    }
+    if (low == 0) {
+        return NULL;
+    }
+    const spacebound_method_t *m = method_table.sorted ? method_table.sorted[low - 1] : &methods_start[low - 1];
+    const method_place_t *method = (const method_place_t *)FROM_FIELD(m->place);
+    const method_unit_t *unit = (const method_unit_t *)FROM_FIELD(method->unit);
+    const uint32_t *lines = (const uint32_t *)FROM_FIELD(unit->lines);
+    *offset = (size_t)(code - FROM_FIELD(m->code));
+    return *offset < lines[2 * method->number + 1] ? method : NULL;
+}
+
+static call_place_t find_place(uintptr_t address) {
+    size_t offset = 0;
+    const method_place_t *method = find_method(address, &offset);
+    if (!method) {
+        return (call_place_t){"", "", NULL, -1};
+    }
+    const method_unit_t *unit = (const method_unit_t *)FROM_FIELD(method->unit);
+    const char *lines = FROM_FIELD(unit->lines);
+    const uint8_t *row = (const uint8_t *)lines + ((const uint32_t *)lines)[2 * method->number];
+    size_t at = 0;
+    int64_t line = 0;
+    int64_t found = 1;
+    uint64_t skipped;
+    while ((skipped = read_leb(&row, 0)) != 0) {
+        at += (size_t)skipped - 1;
+        if (at > offset) {
+            break;
+        }
+        line += (int64_t)read_leb(&row, 1);
+        found = line;
+    }
+    return (call_place_t){unit->text, method->name, unit->file ? unit->text + unit->file : NULL, (int)found - 2};
+}
+
+// Thread.run is a function of the runtime. The ones that run are in this list.
+typedef struct run_call {
+    uintptr_t frame;
+    struct run_call *outer;
+} run_call_t;
+
+static _Thread_local run_call_t *run_calls = NULL;
+
+// A call in a trace: the address that it returns to, or a place for Thread.run
+// and for what the program made up.
+typedef struct {
+    uintptr_t address;
+    const call_place_t *given;
+} trace_entry_t;
+
+static const call_place_t thread_run_place = {"java.lang.Thread", "run", "Thread.java", -1};
+
+static call_place_t place_of(const trace_entry_t *entry) {
+    return entry->given ? *entry->given : find_place(entry->address);
+}
+
+// Goes from a function of the runtime outwards.
+typedef struct {
+    uintptr_t frame;
+    const char *base; // of the stack
+    const run_call_t *runs;
+} call_walk_t;
+
+static _Thread_local const char *stack_base = NULL;
+
+#define WALK_FROM_HERE() ((call_walk_t){(uintptr_t)__builtin_frame_address(0), stack_base, run_calls})
+
+// The next compiled method, with its place if `place` is not NULL. 0 at the
+// end of the stack.
+static int next_call(call_walk_t *walk, trace_entry_t *entry, call_place_t *place) {
+    size_t offset;
+    while (walk->frame && walk->frame % sizeof(void *) == 0 && (const char *)walk->frame + 2 * sizeof(void *) <= walk->base) {
+        uintptr_t frame = walk->frame;
+        if (walk->runs && walk->runs->frame == frame) {
+            *entry = (trace_entry_t){0, &thread_run_place};
+            if (place) {
+                *place = thread_run_place;
+            }
+            walk->runs = walk->runs->outer;
+            return 1;
+        }
+        const uintptr_t *link = (const uintptr_t *)frame;
+        uintptr_t outer = link[0];
+        uintptr_t address = link[1];
+        walk->frame = outer > frame ? outer : 0;
+        if (find_method(address, &offset)) {
+            *entry = (trace_entry_t){address, NULL};
+            if (place) {
+                *place = find_place(address);
+            }
+            return 1;
+        }
+    }
+    walk->frame = 0;
+    return 0;
+}
+
+// All calls of a walk, the outermost first. The caller frees them. Keeps the
+// innermost `most`.
+static trace_entry_t *list_calls(call_walk_t walk, size_t most, size_t *count) {
+    trace_entry_t some[64];
+    trace_entry_t *all = some;
+    size_t room = sizeof(some) / sizeof(some[0]);
+    size_t used = 0;
+    while (used < most && next_call(&walk, &all[used], NULL)) {
+        if (++used == room) {
+            room *= 2;
+            trace_entry_t *grown = malloc(room * sizeof(trace_entry_t));
+            if (!grown) {
+                fprintf(stderr, "spacebound: out of memory\n");
+                exit(1);
+            }
+            memcpy(grown, all, used * sizeof(trace_entry_t));
+            if (all != some) {
+                free(all);
+            }
+            all = grown;
+        }
+    }
+    *count = used;
+    trace_entry_t *list = used ? malloc(used * sizeof(trace_entry_t)) : NULL;
+    for (size_t i = 0; list && i < used; i++) {
+        list[i] = all[used - 1 - i];
+    }
+    if (all != some) {
+        free(all);
+    }
+    return list;
 }
 
 #ifdef __APPLE__
@@ -925,53 +1135,44 @@ static void native_stack_bounds(void **top, size_t *size) {
 }
 #endif
 
-static void *native_stack_top(void) {
+// What compiled methods compare their frame with. To stop the threads, a
+// collection sets that of each above all addresses.
+_Thread_local _Atomic(const char *) spacebound_stack_limit = NULL;
+// The real one. The stack of a thread doesn't move, so the thread looks it up
+// once, before it runs compiled code. On Linux, that reads a file for the main
+// thread.
+static _Thread_local const char *stack_limit = NULL;
+
+// The bounds of the stack that runs this. Returns its base.
+static void *measure_stack(void) {
     void *top = NULL;
     size_t size = 0;
     native_stack_bounds(&top, &size);
+    stack_base = top;
+    // Leave a margin so the throw path itself still has stack.
+    stack_limit = (char *)top - (ptrdiff_t)size + 64 * 1024;
+    atomic_store(&spacebound_stack_limit, stack_limit);
     return top;
 }
 
-static const char *native_stack_limit(void) {
-    if (!stack_limit) {
-        void *top = NULL;
-        size_t size = 0;
-        native_stack_bounds(&top, &size);
-        // Leave a margin so the throw path itself still has stack.
-        stack_limit = (char *)top - (ptrdiff_t)size + 64 * 1024;
+// Sets the limit to what it has to be now. Other threads change it only when
+// they change the flag.
+static void follow_stop(void) {
+    atomic_store(&spacebound_stack_limit, stack_limit);
+    if (atomic_load(&spacebound_gc_stop)) {
+        atomic_store(&spacebound_stack_limit, (const char *)UINTPTR_MAX);
     }
-    return stack_limit;
 }
 
-void spacebound_push_frame(const char *cls, const char *method, const char *file) {
+// The start of a method comes here when a collection waits for this thread or
+// the stack is nearly full.
+void spacebound_enter_slow(void) {
     sb_gc_check();
-    if (frame_count == frame_capacity) {
-        grow_frames();
-    }
-    frames[frame_count++] = (spacebound_frame_t){.cls = cls, .method = method, .file = file, .line = -1};
+    follow_stop();
     if ((const char *)__builtin_frame_address(0) < stack_limit) {
         spacebound_throw_builtin("java/lang/StackOverflowError", NULL);
     }
 }
-
-void spacebound_pop_frame(void) {
-    if (frame_count > 0) {
-        frame_count--;
-    }
-}
-
-void spacebound_set_line(int line) {
-    if (frame_count > 0) {
-        frames[frame_count - 1].line = line;
-    }
-}
-
-typedef struct {
-    const char *cls;
-    const char *method;
-    const char *file;
-    int line;
-} trace_entry_t;
 
 static _Thread_local void *pending_obj = NULL;
 static _Thread_local const char *pending_class = NULL;
@@ -997,7 +1198,7 @@ static void *new_text(const char *utf8, int len);
         known ? known : spacebound_literal(&literal_slot, "" text, (int)sizeof(text) - 1);         \
     })
 
-static void capture(const char *class_name, void *message, void *obj) {
+__attribute__((noinline)) static void capture(const char *class_name, void *message, void *obj) {
     pending_obj = obj;
     pending_class = class_name;
     pending_message = message;
@@ -1018,18 +1219,7 @@ static void capture(const char *class_name, void *message, void *obj) {
         spacebound_pending = 1;
         return;
     }
-    if (frame_count > 0) {
-        captured = malloc(frame_count * sizeof(trace_entry_t));
-        if (captured) {
-            for (size_t i = 0; i < frame_count; i++) {
-                captured[i].cls = frames[i].cls;
-                captured[i].method = frames[i].method;
-                captured[i].file = frames[i].file;
-                captured[i].line = frames[i].line;
-            }
-            captured_count = frame_count;
-        }
-    }
+    captured = list_calls(WALK_FROM_HERE(), SIZE_MAX, &captured_count);
     remember_exception_trace(obj, captured, captured_count);
     spacebound_pending = 1;
 }
@@ -1230,12 +1420,13 @@ static int lookup_exception_trace(void *obj, const trace_entry_t **trace, size_t
 // True for the constructors running on `obj` itself. The JVM leaves them out
 // of the trace.
 static int is_own_constructor(void *obj, const trace_entry_t *frame) {
-    if (strcmp(frame->method, "<init>") != 0) {
+    call_place_t place = place_of(frame);
+    if (strcmp(place.method, "<init>") != 0) {
         return 0;
     }
     for (spacebound_class_t *meta = *(spacebound_class_t **)obj; meta && meta->name; meta = meta->super) {
         const char *a = meta->name;
-        const char *b = frame->cls;
+        const char *b = place.cls;
         while (*a && (*a == *b || (*a == '/' && *b == '.'))) {
             a++;
             b++;
@@ -1249,7 +1440,7 @@ static int is_own_constructor(void *obj, const trace_entry_t *frame) {
 
 // Throwable constructors fill the stack before any throw. printStackTrace
 // of an exception that was never thrown still has to show those frames.
-static void fill_trace_now(void *obj, int replace) {
+__attribute__((noinline)) static void fill_trace_now(void *obj, int replace) {
     if (!obj) {
         return;
     }
@@ -1258,28 +1449,14 @@ static void fill_trace_now(void *obj, int replace) {
     if (!replace && lookup_exception_trace(obj, &existing, &existing_count)) {
         return;
     }
-    trace_entry_t *copy = NULL;
     size_t count = 0;
-    if (frame_count > 0) {
-        copy = malloc(frame_count * sizeof(trace_entry_t));
-        if (!copy) {
-            fprintf(stderr, "spacebound: out of memory\n");
-            exit(1);
-        }
-        for (size_t i = 0; i < frame_count; i++) {
-            copy[i].cls = frames[i].cls;
-            copy[i].method = frames[i].method;
-            copy[i].file = frames[i].file;
-            copy[i].line = frames[i].line;
-        }
-        count = frame_count;
-        // A class can have its own `fillInStackTrace`, which the constructor calls.
-        while (count > 0 && strcmp(copy[count - 1].method, "fillInStackTrace") == 0) {
-            count--;
-        }
-        while (count > 0 && is_own_constructor(obj, &copy[count - 1])) {
-            count--;
-        }
+    trace_entry_t *copy = list_calls(WALK_FROM_HERE(), SIZE_MAX, &count);
+    // A class can have its own `fillInStackTrace`, which the constructor calls.
+    while (count > 0 && strcmp(place_of(&copy[count - 1]).method, "fillInStackTrace") == 0) {
+        count--;
+    }
+    while (count > 0 && is_own_constructor(obj, &copy[count - 1])) {
+        count--;
     }
     remember_exception_trace_mode(obj, copy, count, replace);
     free(copy);
@@ -1379,16 +1556,9 @@ void spacebound_throw_aioobe(int index, int length) {
     spacebound_throw_builtin("java/lang/ArrayIndexOutOfBoundsException", buf);
 }
 
-// What compiled code calls where it finds a null or an index out of range:
-// one call each, since nearly every method has such places.
-void spacebound_throw_null(int line, const char *message) {
-    spacebound_set_line(line);
+// What compiled code calls where it finds a null.
+void spacebound_throw_null(const char *message) {
     spacebound_throw_builtin("java/lang/NullPointerException", message);
-}
-
-void spacebound_throw_index(int line, int index, int length) {
-    spacebound_set_line(line);
-    spacebound_throw_aioobe(index, length);
 }
 
 static void throw_negative_array_size(int length) {
@@ -1699,7 +1869,12 @@ static void print_dotted(FILE *out, const char *binary_name) {
 }
 
 static int same_frame(const trace_entry_t *a, const trace_entry_t *b) {
-    return a->cls == b->cls && a->method == b->method && a->line == b->line;
+    if (a->address == b->address && a->given == b->given) {
+        return 1;
+    }
+    call_place_t x = place_of(a);
+    call_place_t y = place_of(b);
+    return x.line == y.line && strcmp(x.cls, y.cls) == 0 && strcmp(x.method, y.method) == 0;
 }
 
 static void write_trace_indent(FILE *out, int indent) {
@@ -1760,7 +1935,9 @@ static string_view_t *throwable_text(void *obj) {
 
 static const char *module_of_dotted(const char *class_name);
 
-static void print_trace_entry(FILE *out, const trace_entry_t *f) {
+static void print_trace_entry(FILE *out, const trace_entry_t *entry) {
+    call_place_t place = place_of(entry);
+    const call_place_t *f = &place;
     const char *module = module_of_dotted(f->cls);
     fprintf(out, "\tat %s%s%s.%s(", module ? module : "", module ? "/" : "", f->cls, f->method);
     if (f->line == -2) {
@@ -1773,10 +1950,10 @@ static void print_trace_entry(FILE *out, const trace_entry_t *f) {
 }
 
 // The calls that led to an abort, innermost first.
-static void print_current_frames(void) {
-    for (size_t i = frame_count; i > 0 && frame_count - i < 40; i--) {
-        const spacebound_frame_t *f = &frames[i - 1];
-        trace_entry_t entry = {.cls = f->cls, .method = f->method, .file = f->file, .line = f->line};
+__attribute__((noinline)) static void print_current_frames(void) {
+    call_walk_t walk = WALK_FROM_HERE();
+    trace_entry_t entry;
+    for (int i = 0; i < 40 && next_call(&walk, &entry, NULL); i++) {
         print_trace_entry(stderr, &entry);
     }
 }
@@ -3245,10 +3422,7 @@ void spacebound_thread_set_context_class_loader(void *thread, void *loader) {
     ((spacebound_thread_obj_t *)thread)->context_class_loader = loader;
 }
 
-static int is_reflection_get_caller(const spacebound_frame_t *f) {
-    if (!f || !f->cls || !f->method) {
-        return 0;
-    }
+static int is_reflection_get_caller(const call_place_t *f) {
     return strcmp(f->cls, "jdk.internal.reflect.Reflection") == 0
         && strcmp(f->method, "getCallerClass") == 0;
 }
@@ -3267,31 +3441,20 @@ static void dotted_to_binary(const char *dotted, char *out, size_t out_len) {
     out[pos] = '\0';
 }
 
-void *spacebound_get_caller_class(void) {
-    if (frame_count == 0) {
-        return NULL;
-    }
-    size_t idx = frame_count;
-    while (idx > 0) {
-        idx--;
-        if (is_reflection_get_caller(&frames[idx])) {
-            continue;
+__attribute__((noinline)) void *spacebound_get_caller_class(void) {
+    call_walk_t walk = WALK_FROM_HERE();
+    trace_entry_t entry;
+    call_place_t pick;
+    do {
+        if (!next_call(&walk, &entry, &pick)) {
+            return NULL;
         }
-        break;
-    }
-    if (idx >= frame_count) {
-        return NULL;
-    }
-    const spacebound_frame_t *site = &frames[idx];
-    const spacebound_frame_t *pick = site;
-    if (is_jdk_frame_class(site->cls) && idx > 0) {
-        pick = &frames[idx - 1];
-    }
-    if (!pick->cls) {
-        return NULL;
+    } while (is_reflection_get_caller(&pick));
+    if (is_jdk_frame_class(pick.cls)) {
+        next_call(&walk, &entry, &pick);
     }
     char binary[512];
-    dotted_to_binary(pick->cls, binary, sizeof(binary));
+    dotted_to_binary(pick.cls, binary, sizeof(binary));
     spacebound_class_t *meta = lookup(binary);
     if (meta) {
         return meta;
@@ -3546,32 +3709,43 @@ static int string_units(string_t *s) {
     return s->units;
 }
 
-// UTF-16 unit `index` of bytes whose unit length is `units` (in range).
-static int unit_at(const char *p, int n, int units, int index) {
-    if (units == n) {
-        return (unsigned char)p[index];
+#include "sb_text.h"
+
+// UTF-16 unit `index` of a String, which has it.
+static int string_unit_at(const string_t *s, int index) {
+    if (s->units == s->len) {
+        return (unsigned char)s->data[index];
     }
-    int u = 0;
-    for (int i = 0; i < n;) {
-        int k = seq_len_at(p + i, n - i);
-        uint32_t cp = decode_seq(p + i, k);
-        if (k == 4 && cp >= 0x10000 && cp <= 0x10FFFF) {
-            if (u == index) {
-                return 0xD800 + (int)((cp - 0x10000) >> 10);
-            }
-            if (u + 1 == index) {
-                return 0xDC00 + (int)((cp - 0x10000) & 0x3FF);
-            }
-            u += 2;
-        } else {
-            if (u == index) {
-                return cp <= 0xFFFF ? (int)cp : 0xFFFD;
-            }
-            u += 1;
-        }
-        i += k;
+    return unit_of_place(s->data, s->len, text_place(s->data, s->len, text_collections, 0, index));
+}
+
+static string_t *joined(string_t *s) {
+    int length = join_halves(s->data, s->len);
+    if (length != s->len) {
+        s->len = length;
+        s->data[length] = '\0';
     }
-    return 0;
+    return s;
+}
+
+// Units `begin` to `end` of a text that is not all ASCII.
+static string_t *text_part(const char *p, int n, uint64_t stamp, int is_builder, int begin, int end) {
+    text_place_t from = text_place(p, n, stamp, is_builder, begin);
+    text_place_t to = text_place(p, n, stamp, is_builder, end);
+    string_t *part;
+    if (from.inside || to.inside) {
+        // Half a character stays alone.
+        int last = to.inside ? to.byte + 4 : to.byte;
+        int count = 0;
+        uint16_t *units = utf16_units(p + from.byte, last - from.byte, &count);
+        part = string_from_units(units + from.inside, end - begin);
+        free(units);
+        return part;
+    }
+    part = string_alloc(to.byte - from.byte);
+    memcpy(part->data, p + from.byte, (size_t)part->len);
+    part->units = end - begin;
+    return part;
 }
 
 static void throw_string_index(int index, int length) {
@@ -3770,7 +3944,7 @@ int spacebound_string_charat(void *v, int index) {
         throw_string_index(index, units);
         return 0;
     }
-    return unit_at(s->data, s->len, units, index);
+    return string_unit_at(s, index);
 }
 
 // String.indexOf(int ch, int from): a supplementary `ch` matches its
@@ -3795,21 +3969,24 @@ int spacebound_string_indexof(void *v, int ch, int from) {
         const char *hit = memchr(s->data + from, ch, (size_t)(s->len - from));
         return hit ? (int)(hit - s->data) : -1;
     }
-    int n = 0;
-    uint16_t *u = utf16_units(s->data, s->len, &n);
-    int found = -1;
-    for (int i = from; i < n && found < 0; i++) {
-        if (ch < 0x10000) {
-            if (u[i] == ch) {
-                found = i;
+    if (ch >= 0xD800 && ch <= 0xDFFF) {
+        for (int i = from; i < units; i++) {
+            if (string_unit_at(s, i) == ch) {
+                return i;
             }
-        } else if (i + 1 < n && u[i] == 0xD800 + ((ch - 0x10000) >> 10)
-                   && u[i + 1] == 0xDC00 + ((ch - 0x10000) & 0x3FF)) {
-            found = i;
         }
+        return -1;
     }
-    free(u);
-    return found;
+    char sought[4];
+    int width = encode_code_point((uint32_t)ch, sought);
+    text_place_t place = text_place(s->data, s->len, text_collections, 0, from);
+    const char *start = s->data + place.byte;
+    if (place.inside) {
+        start += 4;
+        from++;
+    }
+    const char *hit = memmem(start, (size_t)(s->data + s->len - start), sought, (size_t)width);
+    return hit ? from + utf16_count(start, (int)(hit - start)) : -1;
 }
 
 void *spacebound_string_repeat(void *v, int count) {
@@ -3840,7 +4017,7 @@ void *spacebound_string_repeat(void *v, int count) {
     for (int i = 0; i < count; i++) {
         memcpy(out->data + (size_t)i * (size_t)s->len, s->data, (size_t)s->len);
     }
-    return out;
+    return joined(out);
 }
 
 void *spacebound_string_substring(void *v, int begin, int end) {
@@ -3869,11 +4046,7 @@ void *spacebound_string_substring(void *v, int begin, int end) {
         out->units = end - begin;
         return out;
     }
-    int n = 0;
-    uint16_t *u = utf16_units(s->data, s->len, &n);
-    string_t *out = string_from_units(u + begin, end - begin);
-    free(u);
-    return out;
+    return text_part(s->data, s->len, text_collections, 0, begin, end);
 }
 
 void *spacebound_string_concat(void *a, void *b) {
@@ -3896,6 +4069,9 @@ void *spacebound_string_concat(void *a, void *b) {
     string_t *s = string_alloc(xl + yl);
     memcpy(s->data, x->data, (size_t)xl);
     memcpy(s->data + xl, y->data, (size_t)yl);
+    if (yl >= 3 && is_low_half(y->data)) {
+        joined(s);
+    }
     // Concatenation results are fresh values; bypass interning by direct alloc.
     // (spacebound_new_string would intern; keep identity simple here.)
     return s;
@@ -3934,12 +4110,14 @@ int spacebound_string_hash(void *v) {
         }
         return (int)h;
     }
-    int n = 0;
-    uint16_t *u = utf16_units(s->data, s->len, &n);
-    for (int i = 0; i < n; i++) {
-        h = 31 * h + u[i];
+    for (int i = 0; i < s->len;) {
+        int width = seq_len_at(s->data + i, s->len - i);
+        h = 31 * h + (uint32_t)unit_of_place(s->data, s->len, (text_place_t){i, 0});
+        if (width == 4) {
+            h = 31 * h + (uint32_t)unit_of_place(s->data, s->len, (text_place_t){i, 1});
+        }
+        i += width;
     }
-    free(u);
     return (int)h;
 }
 
@@ -3981,7 +4159,7 @@ int spacebound_string_isblank(void *v) {
     }
     int n = string_units(s);
     for (int i = 0; i < n; i++) {
-        if (!unit_is_java_whitespace(unit_at(s->data, s->len, n, i))) {
+        if (!unit_is_java_whitespace(string_unit_at(s, i))) {
             return 0;
         }
     }
@@ -4074,7 +4252,7 @@ void *spacebound_concat(const char *recipe, void **consts, int nconsts, void **a
         }
     }
     *dst = '\0';
-    return out;
+    return joined(out);
 }
 
 // ---------------------------------------------------------------------------
@@ -4090,6 +4268,7 @@ typedef struct {
     int units;
     int ascii; // every byte < 0x80, so unit and byte indexes agree
     int ccap; // Java capacity, in UTF-16 units
+    uint64_t stamp; // names the text for `text_place` while it only grows, or 0
 } sb_t;
 
 static void sb_note_units(sb_t *sb) {
@@ -4151,6 +4330,7 @@ static void sb_put(sb_t *sb, const char *bytes, int n) {
 // Replace the contents with `n` UTF-16 units.
 static void sb_set_units(sb_t *sb, const uint16_t *units, int n) {
     int bytes = units_encode(units, n, NULL);
+    sb->stamp = 0;
     sb->len = 0;
     sb_reserve(sb, bytes);
     units_encode(units, n, sb->buf);
@@ -4273,6 +4453,7 @@ void spacebound_sb_append_char(void *v, int x) {
     if (unit >= 0xDC00 && unit <= 0xDFFF && sb->len >= 3 && end[-3] == 0xED && (end[-2] & 0xF0) == 0xA0) {
         uint32_t high = decode_seq((const char *)end - 3, 3);
         sb->len -= 3;
+        sb->stamp = cut_builder(sb->stamp, sb->len, sb->units - 1);
         sb->units -= 1;
         char buf[4];
         int n = encode_code_point(0x10000 + ((high - 0xD800) << 10) + (unit - 0xDC00), buf);
@@ -4308,7 +4489,7 @@ void *spacebound_sb_tostring(void *v) {
     if (sb && sb->len > 0) {
         memcpy(s->data, sb->buf, (size_t)sb->len);
     }
-    return s;
+    return !sb || sb->ascii ? s : joined(s);
 }
 
 static void reject_charsequence(void *obj) {
@@ -4332,6 +4513,22 @@ int spacebound_sb_length(void *v) {
     return ((sb_t *)v)->units;
 }
 
+static uint64_t sb_stamp(sb_t *sb) {
+    if (!sb->stamp) {
+        sb->stamp = atomic_fetch_add(&builder_stamps, 1) + 1;
+    }
+    return sb->stamp;
+}
+
+static int sb_splice(sb_t *sb, int begin, int end, const char *bytes, int n, int units);
+
+static int sb_unit_at(sb_t *sb, int index) {
+    if (sb->ascii) {
+        return (unsigned char)sb->buf[index];
+    }
+    return unit_of_place(sb->buf, sb->len, text_place(sb->buf, sb->len, sb_stamp(sb), 1, index));
+}
+
 int spacebound_sb_charat(void *v, int index) {
     if (!v) {
         spacebound_throw_builtin("java/lang/NullPointerException", NULL);
@@ -4342,7 +4539,7 @@ int spacebound_sb_charat(void *v, int index) {
         throw_string_index(index, sb->units);
         return 0;
     }
-    return unit_at(sb->buf, sb->len, sb->units, index);
+    return sb_unit_at(sb, index);
 }
 
 void spacebound_sb_set_length(void *v, int new_length) {
@@ -4363,10 +4560,18 @@ void spacebound_sb_set_length(void *v, int new_length) {
             sb->units = new_length;
             return;
         }
-        int n = 0;
-        uint16_t *u = utf16_units(sb->buf, sb->len, &n);
-        sb_set_units(sb, u, new_length);
-        free(u);
+        text_place_t end = text_place(sb->buf, sb->len, sb_stamp(sb), 1, new_length);
+        if (end.inside) {
+            int n = 0;
+            uint16_t *u = utf16_units(sb->buf, sb->len, &n);
+            sb_set_units(sb, u, new_length);
+            free(u);
+            return;
+        }
+        sb->stamp = cut_builder(sb->stamp, end.byte, new_length);
+        sb->len = end.byte;
+        sb->units = new_length;
+        sb->ascii = sb->len == sb->units;
         return;
     }
     // Follow the JDK's capacity arithmetic where it overflows. A UTF-16
@@ -4421,6 +4626,11 @@ void spacebound_sb_set_charat(void *v, int index, int ch) {
     }
     if (sb->ascii && (ch & 0xffff) < 0x80) {
         sb->buf[index] = (char)ch;
+        return;
+    }
+    char bytes[4];
+    int width = encode_code_point((uint32_t)ch & 0xffff, bytes);
+    if (sb_splice(sb, index, index + 1, bytes, width, 1)) {
         return;
     }
     int n = 0;
@@ -4540,11 +4750,7 @@ void *spacebound_cs_subsequence(void *cs, int start, int end) {
             out->units = end - start;
             return out;
         }
-        int n = 0;
-        uint16_t *u = utf16_units(sb->buf, sb->len, &n);
-        string_t *out = string_from_units(u + start, end - start);
-        free(u);
-        return out;
+        return joined(text_part(sb->buf, sb->len, sb_stamp(sb), 1, start, end));
     }
     return NULL;
 }
@@ -4596,12 +4802,8 @@ void spacebound_sb_append_subsequence(void *sb, void *cs, int start, int end) {
         sb_put(sb, bytes + start, end - start);
         return;
     }
-    int count = 0;
-    uint16_t *u = utf16_units(bytes, len, &count);
-    for (int i = start; i < end; i++) {
-        spacebound_sb_append_char(sb, u[i]);
-    }
-    free(u);
+    string_t *part = spacebound_cs_subsequence(cs, start, end);
+    sb_put(sb, part->data, part->len);
 }
 
 static void sb_append_builder(sb_t *dst, sb_t *src) {
@@ -5215,7 +5417,7 @@ void *spacebound_string_join(void *prefix, void *suffix, void *delim, void *elts
         p += piece->len;
     }
     memcpy(p, suf->data, (size_t)suf->len);
-    return out;
+    return joined(out);
 }
 
 void *spacebound_string_from_bytes_and_coder(void *array, int coder) {
@@ -5459,6 +5661,7 @@ typedef struct arrayclass {
     spacebound_class_t base;
     struct arrayclass *next;
     uint32_t hash;
+    _Atomic(const spacebound_class_t *) element; // that `array_class_of` was asked for
     // "[[J", "[Ljava/lang/String;", ...
     char name[];
 } arrayclass_t;
@@ -5512,6 +5715,7 @@ static spacebound_class_t *array_class_for(const char *elem, int is_ref, int dim
         is_ref ? "L%.*s;" : "%.*s", (int)elem_length, elem);
     c->hash = hash;
     c->base = (spacebound_class_t){CLASS_HEADER, c->name, &spacebound_Object_class, NULL, 0};
+    atomic_init(&c->element, NULL);
     static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
     pthread_mutex_lock(&lock);
     arrayclass_t *other = find_array_class(hash, elem, elem_length, is_ref, dims);
@@ -5525,6 +5729,22 @@ static spacebound_class_t *array_class_for(const char *elem, int is_ref, int dim
     c->next = array_classes[hash % CLASS_BUCKETS];
     __atomic_store_n(&array_classes[hash % CLASS_BUCKETS], c, __ATOMIC_RELEASE);
     pthread_mutex_unlock(&lock);
+    return &c->base;
+}
+
+// The class of the arrays of `elem`, which most programs make many of.
+static spacebound_class_t *array_class_of(const spacebound_class_t *elem) {
+    static _Atomic(arrayclass_t *) known[4096];
+    _Atomic(arrayclass_t *) *slot = &known[address_hash(elem) % (sizeof(known) / sizeof(known[0]))];
+    arrayclass_t *c = atomic_load_explicit(slot, memory_order_acquire);
+    if (c && atomic_load_explicit(&c->element, memory_order_relaxed) == elem) {
+        return &c->base;
+    }
+    c = (arrayclass_t *)array_class_for(elem->name, 1, 1);
+    const spacebound_class_t *first = NULL;
+    if (atomic_compare_exchange_strong(&c->element, &first, elem) || first == elem) {
+        atomic_store_explicit(slot, c, memory_order_release);
+    }
     return &c->base;
 }
 
@@ -5569,7 +5789,7 @@ void *spacebound_new_objarray(spacebound_class_t *elem, int length) {
         throw_negative_array_size(length);
         return NULL;
     }
-    spacebound_class_t *cls = array_class_for(elem ? elem->name : "java/lang/Object", 1, 1);
+    spacebound_class_t *cls = array_class_of(elem ? elem : &spacebound_Object_class);
     uint8_t *mem = spacebound_alloc(sizeof(array_header_t) + sizeof(void *) * (size_t)length);
     ((array_header_t *)mem)->cls = cls;
     ((array_header_t *)mem)->length = length;
@@ -6823,14 +7043,12 @@ void *spacebound_module_packages(void *moduleObj) {
 }
 
 // The module of the class that called a Module method through ModuleMethods.
-void *spacebound_module_caller(void) {
-    size_t idx = frame_count;
-    while (idx > 0) {
-        idx--;
-        const spacebound_frame_t *f = &frames[idx];
-        if (!f || !f->cls || !f->method) {
-            continue;
-        }
+__attribute__((noinline)) void *spacebound_module_caller(void) {
+    call_walk_t walk = WALK_FROM_HERE();
+    trace_entry_t entry;
+    call_place_t place;
+    while (next_call(&walk, &entry, &place)) {
+        const call_place_t *f = &place;
         if (is_reflection_get_caller(f)) {
             continue;
         }
@@ -7578,6 +7796,60 @@ void spacebound_perf_counter_increment(void *counter) {
     (void)counter;
 }
 
+// What reflection has worked out about a class or a member, as the JVM keeps it
+// too. Entries stay for good, and there are no more than the program has
+// classes and members with generic types.
+typedef struct reflect_memo {
+    const spacebound_class_t *cls;
+    int kind;
+    int index;
+    void *value;
+    struct reflect_memo *next;
+} reflect_memo_t;
+
+enum { MEMO_NAME, MEMO_CLASS, MEMO_METHOD, MEMO_CONSTRUCTOR, MEMO_FIELD, MEMO_METHOD_NAME };
+
+#define REFLECT_MEMOS 16384
+
+static _Atomic(reflect_memo_t *) reflect_memos[REFLECT_MEMOS];
+
+static _Atomic(reflect_memo_t *) *reflect_memo_bucket(const spacebound_class_t *cls, int kind, int index) {
+    uint64_t hash = ((uintptr_t)cls >> 4) * 31 + (uint64_t)(uint32_t)index * 5 + (uint64_t)kind;
+    return &reflect_memos[hash * 0x9E3779B97F4A7C15u >> 50];
+}
+
+static void *reflect_memo_in(reflect_memo_t *entry, const spacebound_class_t *cls, int kind, int index) {
+    for (; entry; entry = entry->next) {
+        if (entry->cls == cls && entry->index == index && entry->kind == kind) {
+            return entry->value;
+        }
+    }
+    return NULL;
+}
+
+static void *reflect_memo(const spacebound_class_t *cls, int kind, int index) {
+    return reflect_memo_in(atomic_load_explicit(
+        reflect_memo_bucket(cls, kind, index), memory_order_acquire), cls, kind, index);
+}
+
+// Keeps the value, or returns the one that another thread kept first.
+static void *keep_reflect_memo(const spacebound_class_t *cls, int kind, int index, void *value) {
+    _Atomic(reflect_memo_t *) *bucket = reflect_memo_bucket(cls, kind, index);
+    reflect_memo_t *entry = value ? malloc(sizeof(reflect_memo_t)) : NULL;
+    if (!entry) {
+        return value;
+    }
+    *entry = (reflect_memo_t){cls, kind, index, value, atomic_load(bucket)};
+    do {
+        void *known = reflect_memo_in(entry->next, cls, kind, index);
+        if (known) {
+            free(entry);
+            return known;
+        }
+    } while (!atomic_compare_exchange_weak(bucket, &entry->next, entry));
+    return value;
+}
+
 void *spacebound_class_get_name(void *token) {
     if (!token) {
         spacebound_throw_builtin("java/lang/NullPointerException", NULL);
@@ -7588,12 +7860,16 @@ void *spacebound_class_get_name(void *token) {
         spacebound_throw_builtin("java/lang/NullPointerException", NULL);
         return NULL;
     }
+    void *known = reflect_memo(meta, MEMO_NAME, 0);
+    if (known) {
+        return known;
+    }
     char buf[512];
     int j = 0;
     for (const char *p = meta->name; *p && j < (int)sizeof(buf) - 1; p++) {
         buf[j++] = name_char(p);
     }
-    return spacebound_new_string(buf, j);
+    return keep_reflect_memo(meta, MEMO_NAME, 0, spacebound_new_string(buf, j));
 }
 
 void *spacebound_class_simple_name(void *cls) {
@@ -8364,7 +8640,23 @@ static void format_fp(char *buf, size_t buflen, double value, int is_float) {
     int min_len = 0;
     char best[64];
     best[0] = '\0';
-    for (int n = 1; n <= max_sig; n++) {
+    int first = 1;
+    int sure = is_float ? 6 : 15;
+    if (fabs(value) >= (is_float ? (double)FLT_MIN : DBL_MIN)) {
+        // A number of so few digits is the only one of them that leads to its
+        // value. So it shows as itself, with zeros behind, when written with
+        // all of them. Any other value needs more.
+        first = sure + 1;
+        if (fp_pick_digits(best, sizeof(best), value, is_float, sure)) {
+            uint64_t digits = 0;
+            int exponent = 0;
+            fp_decimal_significand(best, &digits, &exponent);
+            for (first = sure; first > 1 && digits % 10 == 0; first--) {
+                digits /= 10;
+            }
+        }
+    }
+    for (int n = first; n <= max_sig; n++) {
         if (fp_pick_digits(best, sizeof(best), value, is_float, n)) {
             min_len = n;
             break;
@@ -10003,8 +10295,10 @@ typedef struct {
 } worker_arg_t;
 
 static void gc_add_thread_locals(sb_gc_thread_t *gc) {
-    gc->trace = &frames;
-    gc->trace_length = &frame_count;
+    gc->runs = (void **)&run_calls;
+    gc->stack_limit = stack_limit;
+    gc->stack_check = &spacebound_stack_limit;
+    follow_stop();
     sb_gc_add_thread_root(gc, &pending_obj);
     sb_gc_add_thread_root(gc, &pending_message);
     sb_gc_add_thread_root(gc, &eiie_obj);
@@ -10022,7 +10316,7 @@ static void ignore_signal(int number) {
 void spacebound_gc_start(void) {
     struct sigaction pipes = {.sa_handler = ignore_signal, .sa_flags = SA_RESTART};
     sigaction(SIGPIPE, &pipes, NULL);
-    sb_gc_start(native_stack_top());
+    sb_gc_start(measure_stack());
     gc_add_thread_locals(sb_gc_self);
 }
 
@@ -10161,7 +10455,7 @@ static void leave_java(spacebound_thread_obj_t *t);
 static void *thread_trampoline(void *arg) {
     spacebound_thread_obj_t *t = arg;
     sb_gc_thread_t *gc = t->gc_thread;
-    sb_gc_thread_begin(gc, native_stack_top());
+    sb_gc_thread_begin(gc, measure_stack());
 #ifdef __linux__
     t->task = gettid();
 #endif
@@ -10185,13 +10479,10 @@ static void leave_java(spacebound_thread_obj_t *t) {
     int lasts = !t->daemon;
     count_thread(!lasts, -1);
     end_thread(t);
+    free_text_indexes();
     if (lasts) {
         count_lasting_thread(-1);
     }
-    // A thread that Java didn't start can come back, and then finds none.
-    free(frames);
-    frames = NULL;
-    frame_capacity = 0;
     free(captured);
     captured = NULL;
     free(eiie_cause_trace);
@@ -10391,13 +10682,14 @@ void spacebound_thread_init_group_task(void *thread, void *group, void *target) 
 }
 
 // Thread.run() itself, which a class that extends Thread can inherit or call.
-void spacebound_thread_run(void *thread) {
+__attribute__((noinline)) void spacebound_thread_run(void *thread) {
     void *target = ((spacebound_thread_obj_t *)thread)->target;
-    spacebound_push_frame("java.lang.Thread", "run", "Thread.java");
+    run_call_t call = {(uintptr_t)__builtin_frame_address(0), run_calls};
+    run_calls = &call;
     if (target) {
         spacebound_vtable_invoke_run(target, spacebound_slot_run);
     }
-    spacebound_pop_frame();
+    run_calls = call.outer;
 }
 
 void spacebound_thread_set_name(void *thread, void *name) {
@@ -13977,36 +14269,71 @@ void *spacebound_md5(void *digest, void *bytes) {
     return result;
 }
 
-// java.util.zip.CRC32
+// java.util.zip.CRC32 and CRC32C
 
-static uint32_t crc32_step(uint32_t crc, uint8_t byte) {
+static uint32_t crc_step(uint32_t crc, uint8_t byte, uint32_t polynomial) {
     crc ^= byte;
     for (int bit = 0; bit < 8; bit++) {
-        crc = crc >> 1 ^ (crc & 1 ? 0xedb88320u : 0);
+        crc = crc >> 1 ^ (crc & 1 ? polynomial : 0);
     }
     return crc;
 }
 
+// What a byte does to the state when 0 to 7 more bytes follow it, so that eight
+// bytes take eight look-ups.
+typedef struct {
+    uint32_t polynomial;
+    pthread_once_t once;
+    uint32_t after[8][256];
+} crc_table;
+
+static crc_table crc32_table = {0xedb88320u, PTHREAD_ONCE_INIT, {{0}}};
+static crc_table crc32c_table = {0x82f63b78u, PTHREAD_ONCE_INIT, {{0}}};
+
+static void fill_crc_table(crc_table *table) {
+    for (int byte = 0; byte < 256; byte++) {
+        uint32_t state = crc_step(0, (uint8_t)byte, table->polynomial);
+        for (int more = 0; more < 8; more++) {
+            table->after[more][byte] = state;
+            state = crc_step(state, 0, table->polynomial);
+        }
+    }
+}
+
+static void fill_crc32_table(void) { fill_crc_table(&crc32_table); }
+static void fill_crc32c_table(void) { fill_crc_table(&crc32c_table); }
+
+static uint32_t crc_of(uint32_t state, const uint8_t *memory, int count, crc_table *table) {
+    if (count < 16) {
+        while (count-- > 0) {
+            state = crc_step(state, *memory++, table->polynomial);
+        }
+        return state;
+    }
+    pthread_once(&table->once, table == &crc32_table ? fill_crc32_table : fill_crc32c_table);
+    for (; count >= 8; count -= 8, memory += 8) {
+        state ^= memory[0] | (uint32_t)memory[1] << 8 | (uint32_t)memory[2] << 16 | (uint32_t)memory[3] << 24;
+        state = table->after[7][state & 0xff] ^ table->after[6][state >> 8 & 0xff]
+            ^ table->after[5][state >> 16 & 0xff] ^ table->after[4][state >> 24]
+            ^ table->after[3][memory[4]] ^ table->after[2][memory[5]]
+            ^ table->after[1][memory[6]] ^ table->after[0][memory[7]];
+    }
+    while (count-- > 0) {
+        state = state >> 8 ^ table->after[0][(state ^ *memory++) & 0xff];
+    }
+    return state;
+}
+
 int spacebound_crc32_byte(int crc, int byte) {
-    return (int)~crc32_step(~(uint32_t)crc, (uint8_t)byte);
+    return (int)~crc_step(~(uint32_t)crc, (uint8_t)byte, crc32_table.polynomial);
 }
 
 int spacebound_crc32_bytes(int crc, void *bytes, int from, int count) {
-    const int8_t *slots = (const int8_t *)ARRAY_DATA(bytes) + from;
-    uint32_t state = ~(uint32_t)crc;
-    for (int i = 0; i < count; i++) {
-        state = crc32_step(state, (uint8_t)slots[i]);
-    }
-    return (int)~state;
+    return (int)~crc_of(~(uint32_t)crc, (const uint8_t *)ARRAY_DATA(bytes) + from, count, &crc32_table);
 }
 
 int spacebound_crc32_memory(int crc, long long address, int from, int count) {
-    const uint8_t *memory = (const uint8_t *)(intptr_t)address + from;
-    uint32_t state = ~(uint32_t)crc;
-    for (int i = 0; i < count; i++) {
-        state = crc32_step(state, memory[i]);
-    }
-    return (int)~state;
+    return (int)~crc_of(~(uint32_t)crc, (const uint8_t *)(intptr_t)address + from, count, &crc32_table);
 }
 
 // URLConnection.guessContentTypeFromName: the types in the JDK's
@@ -14857,6 +15184,11 @@ typedef struct {
     const char *descriptor;
     uint8_t is_static;
     int8_t sig_id;
+    // The place of the method in the table of its class, or one of these.
+    int32_t slot;
+#define REFLECT_CALLED_DIRECTLY -1
+#define REFLECT_NOT_CALLED -2
+    // Its code, if the program has it.
     void *fn;
     int32_t modifiers;
     const char **exceptions;
@@ -14907,8 +15239,17 @@ typedef struct {
     int nctors;
     spacebound_reflect_field_entry_t *fields;
     int nfields;
-    void *invoke;
-    void *construct;
+    // Whether reflection can call the members: see sb_reflect_call.h.
+    int32_t calls;
+#define REFLECT_CALLS_METHODS 1
+#define REFLECT_CALLS_CTORS 2
+    // The objects are threads.
+#define REFLECT_THREAD 4
+    // Runs the initializer of the class, if there is one.
+    void (*guard)(void);
+    // For a type of which a proxy or the runtime has objects, the function
+    // that calls each method on any of them.
+    void **dispatch;
     int32_t class_modifiers;
     const char *nest_host;
     spacebound_reflect_anno_entry_t *annos;
@@ -15021,7 +15362,7 @@ static reflect_reg_t *bundle_of(spacebound_class_t *cls) {
 // the image has the methods. So reflection has to describe both.
 static void describe_builtin_twin(const reflect_reg_t *reg) {
     spacebound_class_t *seen = lookup(reg->bundle.declaring->name);
-    if (!reg->bundle.invoke || !seen || bundle_for(seen)
+    if (!(reg->bundle.calls & REFLECT_CALLS_METHODS) || !seen || bundle_for(seen)
         || ((reg->bundle.class_modifiers & 0x0200) == 0 && seen != &spacebound_Object_class)) {
         return;
     }
@@ -15198,16 +15539,18 @@ static void describe_calls(reflect_reg_t *calls) {
     add_reflection(reg);
 }
 
+static void *call_method(const reflect_reg_t *reg, int index, void *self, void *args, int exactly);
+static void *call_constructor(const reflect_reg_t *reg, int index, void *args);
+
 // Call a method of a class for `describe_calls`, with the receiver before the
 // arguments if there is one.
 static void *call_described(const reflect_reg_t *calls, int index, void *recv, void *args) {
-    void *(*invoke)(int, void *, void *) = calls->bundle.invoke;
-    if (!invoke) {
+    if (!(calls->bundle.calls & REFLECT_CALLS_METHODS)) {
         spacebound_throw_builtin("java/lang/IllegalStateException", "reflect invoke not linked");
         return NULL;
     }
     if (!recv) {
-        return invoke(index, NULL, args);
+        return call_method(calls, index, NULL, args, 0);
     }
     int count = args ? array_length_of(args) : 0;
     void *all = spacebound_new_objarray(&spacebound_Object_class, count + 1);
@@ -15219,12 +15562,12 @@ static void *call_described(const reflect_reg_t *calls, int index, void *recv, v
     if (count > 0) {
         memcpy(slots + 1, (uint8_t *)args + sizeof(array_header_t), (size_t)count * sizeof(void *));
     }
-    return invoke(index, NULL, all);
+    return call_method(calls, index, NULL, all, 0);
 }
 
 void spacebound_reflect_register(spacebound_class_t *declaring, void *methods, int nmethods, void *ctors,
-                               int nctors, void *fields, int nfields, void *invoke,
-                               void *construct, int class_modifiers, const char *nest_host, void *annos,
+                               int nctors, void *fields, int nfields, int calls, void (*guard)(void),
+                               void **dispatch, int class_modifiers, const char *nest_host, void *annos,
                                int nannos) {
     if (!declaring) {
         return;
@@ -15241,8 +15584,9 @@ void spacebound_reflect_register(spacebound_class_t *declaring, void *methods, i
     reg->bundle.nctors = nctors;
     reg->bundle.fields = fields;
     reg->bundle.nfields = nfields;
-    reg->bundle.invoke = invoke;
-    reg->bundle.construct = construct;
+    reg->bundle.calls = calls;
+    reg->bundle.guard = guard;
+    reg->bundle.dispatch = dispatch;
     reg->bundle.class_modifiers = class_modifiers;
     reg->bundle.nest_host = nest_host;
     reg->bundle.annos = annos;
@@ -15558,7 +15902,12 @@ int spacebound_class_is_assignable_from(void *a, void *b) {
     }
     // A plain class or interface: subclass or interface walk. Array sources
     // reach Object, Cloneable, and Serializable through the subclass check.
-    return spacebound_is_subclass(B->name, A->name);
+    int known;
+    type_check_t *check = type_check(B, A, &known);
+    if (!known) {
+        check->result = spacebound_is_subclass(B->name, A->name);
+    }
+    return check->result;
 }
 
 static char prim_descriptor_code(const char *name) {
@@ -15869,12 +16218,13 @@ typedef struct direct_iface_reg {
     const char **names;
     int count;
     struct direct_iface_reg *next;
+    _Atomic(spacebound_class_t **) classes; // for `names`, once asked for
 } direct_iface_reg_t;
 
 static direct_iface_reg_t *direct_iface_regs[CLASS_BUCKETS];
 
-static const direct_iface_reg_t *direct_interfaces_of(const spacebound_class_t *cls) {
-    const direct_iface_reg_t *e =
+static direct_iface_reg_t *direct_interfaces_of(const spacebound_class_t *cls) {
+    direct_iface_reg_t *e =
         __atomic_load_n(&direct_iface_regs[address_hash(cls) % CLASS_BUCKETS], __ATOMIC_ACQUIRE);
     while (e && e->cls != cls) {
         e = e->next;
@@ -15894,6 +16244,7 @@ void spacebound_register_direct_interfaces(spacebound_class_t *cls, const char *
     e->cls = cls;
     e->names = names;
     e->count = count;
+    atomic_init(&e->classes, NULL);
     direct_iface_reg_t **bucket = &direct_iface_regs[address_hash(cls) % CLASS_BUCKETS];
     e->next = *bucket;
     __atomic_store_n(bucket, e, __ATOMIC_RELEASE);
@@ -16148,7 +16499,7 @@ static const char *signature_after_parameters(const char *text) {
 
 // The interface at a place in the declaration of a class.
 static int direct_interface_name(spacebound_class_t *cls, int index, char *name, size_t size) {
-    const direct_iface_reg_t *direct = direct_interfaces_of(cls);
+    direct_iface_reg_t *direct = direct_interfaces_of(cls);
     if (direct) {
         if (index < direct->count) {
             snprintf(name, size, "%s", direct->names[index]);
@@ -16338,7 +16689,7 @@ void *spacebound_class_get_interfaces(void *token) {
         }
         return arr;
     }
-    const direct_iface_reg_t *direct = direct_interfaces_of(meta);
+    direct_iface_reg_t *direct = direct_interfaces_of(meta);
     if (!direct) {
         return builtin_class_interfaces(meta);
     }
@@ -16349,6 +16700,11 @@ void *spacebound_class_get_interfaces(void *token) {
         return NULL;
     }
     void **slots = (void **)((uint8_t *)arr + sizeof(array_header_t));
+    spacebound_class_t **known = atomic_load_explicit(&direct->classes, memory_order_acquire);
+    if (known) {
+        memcpy(slots, known, (size_t)count * sizeof(void *));
+        return arr;
+    }
     for (int i = 0; i < count; i++) {
         spacebound_class_t *t = names[i] ? lookup(names[i]) : NULL;
         if (!t) {
@@ -16360,6 +16716,13 @@ void *spacebound_class_get_interfaces(void *token) {
             return NULL;
         }
         slots[i] = t;
+    }
+    spacebound_class_t **found = malloc((size_t)(count ? count : 1) * sizeof(void *));
+    if (found) {
+        memcpy(found, slots, (size_t)count * sizeof(void *));
+        if (!atomic_compare_exchange_strong(&direct->classes, &known, found)) {
+            free(found);
+        }
     }
     return arr;
 }
@@ -16409,10 +16772,15 @@ static void *class_generics(spacebound_class_t *cls, const char *what) {
     if (!signature) {
         return NULL;
     }
+    void *known = reflect_memo(cls, MEMO_CLASS, 0);
+    if (known) {
+        return known;
+    }
     require_generics(what);
     void *scope = generics->class_scope(cls);
     void *factory = spacebound_pending ? NULL : generics->factory(cls, scope);
-    return spacebound_pending ? NULL : generics->class_info(signature_string(signature), factory);
+    void *info = spacebound_pending ? NULL : generics->class_info(signature_string(signature), factory);
+    return spacebound_pending ? NULL : keep_reflect_memo(cls, MEMO_CLASS, 0, info);
 }
 
 static void *no_type_parameters(const char *what) {
@@ -17011,7 +17379,12 @@ void *spacebound_method_get_name(void *method) {
     if (!m || m->cls != &spacebound_Method_class || !m->name) {
         return LITERAL("");
     }
-    return spacebound_new_string(m->name, (int)strlen(m->name));
+    if (m->index < 0) {
+        return spacebound_new_string(m->name, (int)strlen(m->name));
+    }
+    void *known = reflect_memo(m->declaring, MEMO_METHOD_NAME, m->index);
+    return known ? known : keep_reflect_memo(m->declaring, MEMO_METHOD_NAME, m->index,
+        spacebound_new_string(m->name, (int)strlen(m->name)));
 }
 
 void *spacebound_ctor_get_name(void *ctor) {
@@ -17331,7 +17704,7 @@ static spacebound_class_t *declaring_interface(
         return cls;
     }
     spacebound_class_t *best = NULL;
-    const direct_iface_reg_t *direct = direct_interfaces_of(cls);
+    direct_iface_reg_t *direct = direct_interfaces_of(cls);
     for (int i = 0; direct && i < direct->count; i++) {
         spacebound_class_t *parent = lookup(direct->names[i]);
         spacebound_class_t *found = parent ? declaring_interface(parent, name, descriptor) : NULL;
@@ -17349,7 +17722,7 @@ static void *proxy_method(spacebound_class_t *cls, const char *name, const char 
     if (declares_method(&spacebound_Object_class, name, descriptor)) {
         return spacebound_reflect_lookup_method(&spacebound_Object_class, name, descriptor);
     }
-    const direct_iface_reg_t *direct = direct_interfaces_of(cls);
+    direct_iface_reg_t *direct = direct_interfaces_of(cls);
     for (int i = 0; direct && i < direct->count; i++) {
         spacebound_class_t *type = lookup(direct->names[i]);
         spacebound_class_t *found = type ? declaring_interface(type, name, descriptor) : NULL;
@@ -17390,6 +17763,7 @@ void *spacebound_proxy_invoke(void *proxy, const char *ifaceBinary, const char *
         m->is_static = 0;
         m->sig_id = SPACEBOUND_SIG_UNSUPPORTED;
         m->fn = NULL;
+        m->index = -1;
         method = m;
     }
     return call_invocation_handler(p->handler, proxy, method, args);
@@ -18443,33 +18817,20 @@ int spacebound_class_are_nest_mates(void *a, void *b) {
     return a == b || same_nest(a, b);
 }
 
-// Caller one frame above generated reflection trampolines (__invoke,
-// __construct), or NULL when none is found. Never throws:
-// unknown callers simply fail nest checks.
-static void *reflect_caller_class(void) {
-    if (frame_count == 0) {
-        return NULL;
-    }
-    size_t idx = frame_count;
-    while (idx > 0) {
-        idx--;
-        const spacebound_frame_t *f = &frames[idx];
-        if (!f || !f->cls || !f->method) {
+// The class that called the function of the runtime which wants to know, or
+// NULL. The code that reflection calls methods with is in no trace. Never
+// throws: unknown callers simply fail nest checks.
+__attribute__((noinline)) static void *reflect_caller_class(void) {
+    call_walk_t walk = WALK_FROM_HERE();
+    trace_entry_t entry;
+    call_place_t place;
+    do {
+        if (!next_call(&walk, &entry, &place)) {
             return NULL;
         }
-        if (is_reflection_get_caller(f)) {
-            continue;
-        }
-        if (strcmp(f->method, "__invoke") == 0 || strcmp(f->method, "__construct") == 0) {
-            continue;
-        }
-        break;
-    }
-    if (idx >= frame_count || !frames[idx].cls) {
-        return NULL;
-    }
+    } while (is_reflection_get_caller(&place));
     char binary[512];
-    dotted_to_binary(frames[idx].cls, binary, sizeof(binary));
+    dotted_to_binary(place.cls, binary, sizeof(binary));
     return lookup(binary);
 }
 
@@ -18539,14 +18900,31 @@ void spacebound_throw_not_kept(spacebound_class_t *owner, const char *name, cons
     spacebound_throw_builtin("java/lang/IllegalStateException", message);
 }
 
+// A call of a method that has no entry (`index` -1): only a proxy can answer.
+static void *call_without_entry(spacebound_method_obj_t *m, void *recv, void *args) {
+    if (!recv || !spacebound_object_is_dynamic_proxy(recv) || !spacebound_instanceof(recv, m->declaring->name)) {
+        spacebound_throw_not_kept(m->declaring, m->name, m->descriptor);
+        return NULL;
+    }
+    void *result = spacebound_proxy_invoke(recv, m->declaring->name, m->name, m->descriptor, args);
+    if (spacebound_pending) {
+        spacebound_reflect_wrap_target();
+        return NULL;
+    }
+    return result;
+}
+
 // Calls the method itself, also where the class of the receiver overrides it.
 // The caller has checked that it may, and that the receiver is not null.
 void *spacebound_reflect_call_exactly(void *method, void *recv, void *args) {
     spacebound_method_obj_t *m = method;
+    if (m->index < 0) {
+        spacebound_throw_not_kept(m->declaring, m->name, m->descriptor);
+        return NULL;
+    }
     reflect_reg_t *reg = bundle_of(m->declaring);
-    if (reg && reg->bundle.invoke) {
-        void *(*invoke)(int, void *, void *) = reg->bundle.invoke;
-        return invoke(m->index | 1 << 24, recv, args);
+    if (reg && reg->bundle.calls & REFLECT_CALLS_METHODS) {
+        return call_method(reg, m->index, recv, args, 1);
     }
     char text[1024];
     snprintf(text, sizeof(text), "a call of exactly %s.%s%s through reflection", m->declaring->name, m->name, m->descriptor);
@@ -18565,18 +18943,16 @@ void *spacebound_reflect_method_invoke(void *method, void *recv, void *args) {
             "java/lang/NullPointerException", "Cannot invoke \"Object.getClass()\" because \"obj\" is null");
         return NULL;
     }
+    if (m->index < 0) {
+        return call_without_entry(m, recv, args);
+    }
     if (!reflect_member_accessible(m->declaring, m->modifiers, m->accessible, recv, m->is_static)) {
         member_refused(m->declaring, m->modifiers);
         return NULL;
     }
     reflect_reg_t *reg = bundle_of(m->declaring);
-    if (reg && reg->bundle.invoke) {
-        if (!m->is_static && !recv) {
-            spacebound_throw_builtin("java/lang/NullPointerException", NULL);
-            return NULL;
-        }
-        void *(*invoke)(int, void *, void *) = reg->bundle.invoke;
-        return invoke(m->index, recv, args);
+    if (reg && reg->bundle.calls & REFLECT_CALLS_METHODS) {
+        return call_method(reg, m->index, recv, args, 0);
     }
     if (reg && reg->calls) {
         if (!m->is_static && !recv) {
@@ -18934,9 +19310,8 @@ void *spacebound_reflect_ctor_newInstance(void *ctor, void *args) {
         return new_wrapping_throwable(c, args);
     }
     reflect_reg_t *creg = bundle_of(c->declaring);
-    if (creg && creg->bundle.construct) {
-        void *(*construct)(int, void *) = creg->bundle.construct;
-        return construct(c->index, args);
+    if (creg && creg->bundle.calls & REFLECT_CALLS_CTORS) {
+        return call_constructor(creg, c->index, args);
     }
     if (creg && creg->calls && creg->call_ctors[c->index] >= 0) {
         return call_described(creg->calls, creg->call_ctors[c->index], NULL, args);
@@ -19201,6 +19576,7 @@ long long spacebound_unsafe_field_offset(void *access, void *field);
 int spacebound_class_is_record(void *token);
 
 #include "sb_fields.h"
+#include "sb_reflect_call.h"
 
 // Wraps the recorded exception in an InvocationTargetException and
 // throws that instead. Call only with pending set; validation failures
@@ -19947,63 +20323,69 @@ int spacebound_field_is_enum_constant(void *field) {
 // Method/constructor metadata, descriptor parsing, varargs packing.
 // ---------------------------------------------------------------------------
 
-// Splits "(...)" into raw slot descriptors. Returns count, or -1.
-static int reflect_split_params(const char *desc, char slots[][512], int cap) {
-    if (!desc || desc[0] != '(') {
-        return -1;
+// Copies the type at `*at`, in the parentheses of a descriptor, and moves on.
+// Returns 0 at the end, and -1 for anything else.
+static int next_parameter(const char **at, char slot[512]) {
+    const char *end = *at + strspn(*at, "[");
+    if (*end == ')' && end == *at) {
+        return 0;
     }
-    int n = 0;
-    const char *p = desc + 1;
-    while (*p && *p != ')') {
-        if (n >= cap) {
+    if (*end == 'L') {
+        end = strchr(end, ';');
+        if (!end) {
             return -1;
         }
-        char *out = slots[n];
+    } else if (*end == '\0' || !strchr("ZBCSIFJD", *end)) {
+        return -1;
+    }
+    size_t length = (size_t)(end + 1 - *at);
+    if (length >= 512) {
+        return -1;
+    }
+    memcpy(slot, *at, length);
+    slot[length] = '\0';
+    *at = end + 1;
+    return 1;
+}
+
+static int parameters_of(const char *descriptor) {
+    int count = 0;
+    for (const char *p = descriptor + 1; *p && *p != ')'; p++, count++) {
+        p += strspn(p, "[");
         if (*p == 'L') {
-            const char *semi = strchr(p, ';');
-            if (!semi || (semi - p) + 1 >= 511) {
-                return -1;
-            }
-            size_t len = (size_t)(semi - p) + 1;
-            memcpy(out, p, len);
-            out[len] = '\0';
-            p = semi + 1;
-        } else if (*p == '[') {
-            const char *q = p;
-            while (*q == '[') {
-                q++;
-            }
-            if (*q == 'L') {
-                const char *semi = strchr(q, ';');
-                if (!semi) {
-                    return -1;
-                }
-                q = semi + 1;
-            } else if (*q == '\0' || strchr("ZBCSIFJD", *q) == NULL) {
-                return -1;
-            } else {
-                q++;
-            }
-            size_t len = (size_t)(q - p);
-            if (len >= 511) {
-                return -1;
-            }
-            memcpy(out, p, len);
-            out[len] = '\0';
-            p = q;
-        } else if (strchr("ZBCSIFJD", *p) != NULL) {
-            out[0] = *p;
-            out[1] = '\0';
-            p++;
-        } else {
-            return -1;
+            p += strcspn(p, ";");
         }
-        n++;
     }
-    if (*p != ')') {
-        return -1;
+    return count;
+}
+
+// The classes of the parameters in a new array.
+static void *parameter_types(const char *descriptor) {
+    if (!descriptor || descriptor[0] != '(') {
+        reflect_iae();
+        return NULL;
     }
-    return n;
+    void *types = spacebound_new_objarray(&spacebound_Class_class, parameters_of(descriptor));
+    if (spacebound_pending) {
+        return NULL;
+    }
+    void **elements = (void **)ARRAY_DATA(types);
+    char slot[512];
+    const char *at = descriptor + 1;
+    int more;
+    while ((more = next_parameter(&at, slot)) > 0) {
+        *elements = spacebound_reflect_token_for_slot(slot);
+        if (!*elements) {
+            spacebound_throw_builtin("java/lang/NoClassDefFoundError", slot);
+            return NULL;
+        }
+        elements++;
+    }
+    if (more < 0) {
+        reflect_iae();
+        return NULL;
+    }
+    return types;
 }
 
 // Return-type slot: char after ')', or NULL.
@@ -20046,9 +20428,7 @@ int spacebound_method_get_parameter_count(void *method) {
     if (!m || !m->descriptor) {
         return 0;
     }
-    char slots[64][512];
-    int n = reflect_split_params(m->descriptor, slots, 64);
-    return n < 0 ? 0 : n;
+    return parameters_of(m->descriptor);
 }
 
 // java.beans resolves a method's types as seen from the bean class. Only a
@@ -20092,29 +20472,7 @@ void *spacebound_method_get_parameter_types(void *method) {
     if (!m) {
         return NULL;
     }
-    char slots[64][512];
-    int n = m->descriptor ? reflect_split_params(m->descriptor, slots, 64) : -1;
-    if (n < 0) {
-        reflect_iae();
-        return NULL;
-    }
-    void *arr = spacebound_new_objarray(&spacebound_Class_class, n);
-    if (spacebound_pending) {
-        return NULL;
-    }
-    if (n == 0) {
-        return arr;
-    }
-    void **elems = (void **)((uint8_t *)arr + sizeof(array_header_t));
-    for (int i = 0; i < n; i++) {
-        void *tok = spacebound_reflect_token_for_slot(slots[i]);
-        if (!tok) {
-            spacebound_throw_builtin("java/lang/NoClassDefFoundError", slots[i]);
-            return NULL;
-        }
-        elems[i] = tok;
-    }
-    return arr;
+    return parameter_types(m->descriptor);
 }
 
 void *spacebound_method_get_exception_types(void *method) {
@@ -20181,7 +20539,8 @@ int spacebound_accessible_is_accessible(void *obj) {
 }
 
 // `Method.equals`: same declaring class and same bundle entry. Entries are
-// shared statics, so entry identity is structural identity.
+// shared statics, so entry identity is structural identity. A method that a
+// proxy gives its handler can be without an entry (`index` -1).
 int spacebound_method_equals(void *method, void *other) {
     spacebound_method_obj_t *m = reflect_method_checked(method);
     if (!m || !other) {
@@ -20191,7 +20550,8 @@ int spacebound_method_equals(void *method, void *other) {
     if (o->cls != &spacebound_Method_class) {
         return 0;
     }
-    return m->declaring == o->declaring && m->index == o->index;
+    return m->declaring == o->declaring && m->index == o->index
+        && (m->index >= 0 || (strcmp(m->name, o->name) == 0 && strcmp(m->descriptor, o->descriptor) == 0));
 }
 
 int spacebound_method_hash(void *method) {
@@ -20289,120 +20649,62 @@ static void *executable_to_string(void *executable) {
         return NULL;
     }
     executable_view_t *m = &view;
-    char buf[4096];
-    size_t n = 0;
-    const char *words[][2] = {
-        {"public ", (m->modifiers & 0x0001) ? "" : NULL},
-        {"protected ", (m->modifiers & 0x0004) ? "" : NULL},
-        {"private ", (m->modifiers & 0x0002) ? "" : NULL},
-        {"abstract ", (m->modifiers & 0x0400) ? "" : NULL},
-        {"static ", (m->modifiers & 0x0008) ? "" : NULL},
-        {"final ", (m->modifiers & 0x0010) ? "" : NULL},
-        {"synchronized ", (m->modifiers & 0x0020) ? "" : NULL},
-        {"native ", (m->modifiers & 0x0100) ? "" : NULL},
-        {"strictfp ", (m->modifiers & 0x0800) ? "" : NULL},
+    int is_default = m->name && spacebound_method_is_default(executable);
+    if (spacebound_pending) {
+        return NULL;
+    }
+    static const struct {
+        int modifier;
+        const char *word;
+    } words[] = {
+        {0x0001, "public "}, {0x0004, "protected "}, {0x0002, "private "}, {0x0400, "abstract "}, {0x0008, "static "},
+        {0x0010, "final "}, {0x0020, "synchronized "}, {0x0100, "native "}, {0x0800, "strictfp "},
     };
+    char *text = NULL;
+    size_t length = 0;
+    FILE *out = open_memstream(&text, &length);
+    if (!out) {
+        spacebound_throw_builtin("java/lang/OutOfMemoryError", NULL);
+        return NULL;
+    }
     for (size_t i = 0; i < sizeof(words) / sizeof(words[0]); i++) {
-        if (!words[i][1]) {
-            continue;
+        if (m->modifiers & words[i].modifier) {
+            fputs(words[i].word, out);
         }
-        size_t w = strlen(words[i][0]);
-        if (n + w >= sizeof(buf)) {
-            goto overflow;
-        }
-        memcpy(buf + n, words[i][0], w);
-        n += w;
     }
-    if (m->name && spacebound_method_is_default(executable)) {
-        if (spacebound_pending) {
-            return NULL;
-        }
-        if (n + 8 >= sizeof(buf)) {
-            goto overflow;
-        }
-        memcpy(buf + n, "default ", 8);
-        n += 8;
+    if (is_default) {
+        fputs("default ", out);
     }
-    char part[1024];
-    size_t w;
+    int valid = 1;
+    char type[1024];
     if (m->name) {
-        const char *ret = reflect_return_slot(m->descriptor);
-        if (!ret || slot_type_name(ret, part, sizeof(part)) < 0) {
-            goto overflow;
-        }
-        w = strlen(part);
-        if (n + w + 1 >= sizeof(buf)) {
-            goto overflow;
-        }
-        memcpy(buf + n, part, w);
-        n += w;
-        buf[n++] = ' ';
+        const char *result = reflect_return_slot(m->descriptor);
+        valid = result && slot_type_name(result, type, sizeof(type)) >= 0;
+        fprintf(out, "%s ", valid ? type : "");
     }
-    if (write_type_name(m->declaring->name, part, sizeof(part)) < 0) {
-        goto overflow;
+    valid = valid && write_type_name(m->declaring->name, type, sizeof(type)) >= 0;
+    fprintf(out, "%s%s%s(", valid ? type : "", m->name ? "." : "", m->name ? m->name : "");
+    char slot[512];
+    const char *at = m->descriptor + 1;
+    int more;
+    for (const char *comma = ""; valid && (more = next_parameter(&at, slot)) != 0; comma = ",") {
+        valid = more > 0 && slot_type_name(slot, type, sizeof(type)) >= 0;
+        fprintf(out, "%s%s", comma, valid ? type : "");
     }
-    w = strlen(part);
-    size_t nl = m->name ? strlen(m->name) : 0;
-    if (n + w + 1 + nl + 1 >= sizeof(buf)) {
-        goto overflow;
+    fputc(')', out);
+    for (int i = 0; valid && i < m->nexceptions; i++) {
+        valid = m->exceptions && write_type_name(m->exceptions[i], type, sizeof(type)) >= 0;
+        fprintf(out, "%s%s", i ? "," : " throws ", valid ? type : "");
     }
-    memcpy(buf + n, part, w);
-    n += w;
-    if (m->name) {
-        buf[n++] = '.';
-        memcpy(buf + n, m->name, nl);
-        n += nl;
+    fclose(out);
+    void *made = NULL;
+    if (valid) {
+        made = new_text(text, (int)length);
+    } else {
+        spacebound_throw_builtin("java/lang/InternalError", "bad method descriptor");
     }
-    buf[n++] = '(';
-    char slots[64][512];
-    int np = reflect_split_params(m->descriptor, slots, 64);
-    if (np < 0) {
-        goto overflow;
-    }
-    for (int i = 0; i < np; i++) {
-        if (slot_type_name(slots[i], part, sizeof(part)) < 0) {
-            goto overflow;
-        }
-        w = strlen(part);
-        if (n + w + (i + 1 < np ? 1 : 0) >= sizeof(buf)) {
-            goto overflow;
-        }
-        memcpy(buf + n, part, w);
-        n += w;
-        if (i + 1 < np) {
-            buf[n++] = ',';
-        }
-    }
-    buf[n++] = ')';
-    if (m->nexceptions > 0) {
-        if (!m->exceptions) {
-            goto overflow;
-        }
-        const char throws[] = " throws ";
-        if (n + sizeof(throws) - 1 >= sizeof(buf)) {
-            goto overflow;
-        }
-        memcpy(buf + n, throws, sizeof(throws) - 1);
-        n += sizeof(throws) - 1;
-        for (int i = 0; i < m->nexceptions; i++) {
-            if (write_type_name(m->exceptions[i], part, sizeof(part)) < 0) {
-                goto overflow;
-            }
-            w = strlen(part);
-            if (n + w + (i + 1 < m->nexceptions ? 1 : 0) >= sizeof(buf)) {
-                goto overflow;
-            }
-            memcpy(buf + n, part, w);
-            n += w;
-            if (i + 1 < m->nexceptions) {
-                buf[n++] = ',';
-            }
-        }
-    }
-    return new_text(buf, (int)n);
-overflow:
-    spacebound_throw_builtin("java/lang/InternalError", "bad method descriptor");
-    return NULL;
+    free(text);
+    return made;
 }
 
 void *spacebound_method_to_string(void *method) {
@@ -20419,9 +20721,7 @@ int spacebound_ctor_get_parameter_count(void *ctor) {
     if (!c || !c->descriptor) {
         return 0;
     }
-    char slots[64][512];
-    int n = reflect_split_params(c->descriptor, slots, 64);
-    return n < 0 ? 0 : n;
+    return parameters_of(c->descriptor);
 }
 
 void *spacebound_ctor_get_parameter_types(void *ctor) {
@@ -20429,29 +20729,7 @@ void *spacebound_ctor_get_parameter_types(void *ctor) {
     if (!c) {
         return NULL;
     }
-    char slots[64][512];
-    int n = c->descriptor ? reflect_split_params(c->descriptor, slots, 64) : -1;
-    if (n < 0) {
-        reflect_iae();
-        return NULL;
-    }
-    void *arr = spacebound_new_objarray(&spacebound_Class_class, n);
-    if (spacebound_pending) {
-        return NULL;
-    }
-    if (n == 0) {
-        return arr;
-    }
-    void **elems = (void **)((uint8_t *)arr + sizeof(array_header_t));
-    for (int i = 0; i < n; i++) {
-        void *tok = spacebound_reflect_token_for_slot(slots[i]);
-        if (!tok) {
-            spacebound_throw_builtin("java/lang/NoClassDefFoundError", slots[i]);
-            return NULL;
-        }
-        elems[i] = tok;
-    }
-    return arr;
+    return parameter_types(c->descriptor);
 }
 
 void *spacebound_ctor_get_exception_types(void *ctor) {
@@ -20505,6 +20783,8 @@ typedef struct {
     spacebound_class_t *declaring;
     spacebound_reflect_method_entry_t *entry;
     int index;
+    // Of the name and the descriptor.
+    uint32_t hash;
 } public_method_t;
 
 typedef struct {
@@ -20515,6 +20795,25 @@ typedef struct {
     int of_classes;
 } public_methods_t;
 
+static uint32_t hash_of_text(const char *text, uint32_t hash) {
+    for (; *text; text++) {
+        hash = (hash ^ (uint8_t)*text) * 16777619u;
+    }
+    return hash;
+}
+
+static void add_public_method(public_methods_t *all, public_method_t method) {
+    if (all->count == all->capacity) {
+        all->capacity = all->capacity ? all->capacity * 2 : 16;
+        all->found = realloc(all->found, (size_t)all->capacity * sizeof(public_method_t));
+        if (!all->found) {
+            fprintf(stderr, "spacebound: out of memory\n");
+            exit(1);
+        }
+    }
+    all->found[all->count++] = method;
+}
+
 static void add_public_methods(public_methods_t *all, spacebound_class_t *cls, int of_interface) {
     reflect_reg_t *reg = bundle_of(cls);
     int before = all->count;
@@ -20523,10 +20822,12 @@ static void add_public_methods(public_methods_t *all, spacebound_class_t *cls, i
         if ((e->modifiers & 0x0001) == 0 || (of_interface && e->is_static)) {
             continue;
         }
+        uint32_t hash = hash_of_text(e->descriptor, hash_of_text(e->name, 2166136261u));
         int hidden = 0;
         for (int j = 0; j < before && !hidden; j++) {
             const spacebound_reflect_method_entry_t *other = all->found[j].entry;
-            if (strcmp(other->name, e->name) != 0 || strcmp(other->descriptor, e->descriptor) != 0) {
+            if (all->found[j].hash != hash || strcmp(other->name, e->name) != 0
+                || strcmp(other->descriptor, e->descriptor) != 0) {
                 continue;
             }
             spacebound_class_t *declaring = all->found[j].declaring;
@@ -20534,22 +20835,14 @@ static void add_public_methods(public_methods_t *all, spacebound_class_t *cls, i
                 hidden = 1;
             } else if (spacebound_class_is_assignable_from(declaring, cls)) {
                 // This interface extends the one found before.
-                all->found[j] = (public_method_t){cls, e, i};
+                all->found[j] = (public_method_t){cls, e, i, hash};
                 hidden = 1;
             }
         }
         if (hidden) {
             continue;
         }
-        if (all->count == all->capacity) {
-            all->capacity = all->capacity ? all->capacity * 2 : 64;
-            all->found = realloc(all->found, (size_t)all->capacity * sizeof(public_method_t));
-            if (!all->found) {
-                fprintf(stderr, "spacebound: out of memory\n");
-                exit(1);
-            }
-        }
-        all->found[all->count++] = (public_method_t){cls, e, i};
+        add_public_method(all, (public_method_t){cls, e, i, hash});
     }
 }
 
@@ -20581,6 +20874,59 @@ static public_methods_t public_methods(spacebound_class_t *cls) {
     return all;
 }
 
+// Adds a method with the same name and parameters as the others, unless one of
+// them overrides it. It takes the place of one that it overrides.
+static void merge_public_method(public_methods_t *all, public_method_t method) {
+    int is_interface = spacebound_class_is_interface(method.declaring);
+    for (int i = 0; i < all->count; i++) {
+        spacebound_class_t *declaring = all->found[i].declaring;
+        if (strcmp(all->found[i].entry->descriptor, method.entry->descriptor) != 0) {
+            continue;
+        }
+        int same_kind = !spacebound_class_is_interface(declaring) == !is_interface;
+        if (same_kind ? spacebound_class_is_assignable_from(method.declaring, declaring) : is_interface) {
+            return;
+        }
+        if (!same_kind || spacebound_class_is_assignable_from(declaring, method.declaring)) {
+            all->found[i] = method;
+            return;
+        }
+    }
+    add_public_method(all, method);
+}
+
+// The methods from which `Class.getMethod` takes the one with the most
+// specific result, as `Class.getMethodsRecursive` of the JDK finds them.
+static public_methods_t methods_named(
+    spacebound_class_t *cls, const char *name, void *paramTypes, int paramCount, int with_static) {
+    public_methods_t all = {0};
+    reflect_reg_t *reg = bundle_of(cls);
+    for (int i = 0; reg && i < reg->bundle.nmethods; i++) {
+        spacebound_reflect_method_entry_t *e = &reg->bundle.methods[i];
+        if ((e->modifiers & 0x0001) != 0 && (with_static || !e->is_static) && strcmp(e->name, name) == 0
+            && match_params(e->descriptor, paramTypes, paramCount)) {
+            add_public_method(&all, (public_method_t){cls, e, i, 0});
+        }
+    }
+    if (all.count) {
+        return all;
+    }
+    if (cls->super && !spacebound_class_is_interface(cls)) {
+        all = methods_named(cls->super, name, paramTypes, paramCount, with_static);
+    }
+    char interface_name[512];
+    for (int i = 0; direct_interface_name(cls, i, interface_name, sizeof(interface_name)); i++) {
+        spacebound_class_t *interface = lookup(interface_name);
+        public_methods_t more = interface
+            ? methods_named(interface, name, paramTypes, paramCount, 0) : (public_methods_t){0};
+        for (int j = 0; j < more.count; j++) {
+            merge_public_method(&all, more.found[j]);
+        }
+        free(more.found);
+    }
+    return all;
+}
+
 void *spacebound_class_get_method(void *classToken, void *name, void *paramTypes, int paramCount) {
     if (refuses_members(classToken)) {
         return NULL;
@@ -20590,12 +20936,15 @@ void *spacebound_class_get_method(void *classToken, void *name, void *paramTypes
         reflect_iae();
         return NULL;
     }
-    public_methods_t all = public_methods(classToken);
-    public_method_t found = {0};
-    for (int i = 0; i < all.count && !found.declaring; i++) {
-        const spacebound_reflect_method_entry_t *e = all.found[i].entry;
-        if (strcmp(nameBuf, e->name) == 0 && match_params(e->descriptor, paramTypes, paramCount)) {
-            found = all.found[i];
+    public_methods_t all = methods_named(classToken, nameBuf, paramTypes, paramCount, 1);
+    public_method_t found = all.count ? all.found[0] : (public_method_t){0};
+    for (int i = 1; i < all.count; i++) {
+        const char *before = strchr(found.entry->descriptor, ')') + 1, *type = strchr(all.found[i].entry->descriptor, ')') + 1;
+        if (strcmp(before, type) != 0) {
+            void *old = spacebound_reflect_token_for_slot(before), *new = spacebound_reflect_token_for_slot(type);
+            if (old && new && spacebound_class_is_assignable_from(old, new)) {
+                found = all.found[i];
+            }
         }
     }
     free(all.found);
@@ -20678,16 +21027,6 @@ void *spacebound_class_get_constructors(void *classToken) {
     return arr;
 }
 
-// Argument-vector accessors for generated __invoke/__construct bodies.
-// args_len returns -1 for a null actuals array; args_elem loads one slot
-// and assumes the caller already range-checked the index.
-int32_t spacebound_reflect_args_len(void *argsArray) {
-    if (!argsArray) {
-        return -1;
-    }
-    return ((array_header_t *)argsArray)->length;
-}
-
 void *spacebound_reflect_args_elem(void *argsArray, int32_t index) {
     return ((void **)((uint8_t *)argsArray + sizeof(array_header_t)))[index];
 }
@@ -20695,7 +21034,7 @@ void *spacebound_reflect_args_elem(void *argsArray, int32_t index) {
 // NOTE: Method/Constructor varargs take no packing path. Measured JDK
 // behavior is strict: the trailing array actual passes through the
 // ordinary reference check, and any other arity is IllegalArgument, so
-// generated bodies never repack.
+// nothing repacks them.
 
 // ---------------------------------------------------------------------------
 // Ordinary String, builder, Math, box, and exception hooks.
@@ -20780,10 +21119,6 @@ static int string_unit_len(string_t *s) {
     return string_units(s);
 }
 
-static int string_unit_at_s(string_t *s, int index) {
-    return unit_at(s->data, s->len, string_units(s), index);
-}
-
 int spacebound_string_starts_with(void *v, void *prefix, int offset) {
     if (!v) {
         spacebound_throw_builtin("java/lang/NullPointerException", NULL);
@@ -20802,8 +21137,16 @@ int spacebound_string_starts_with(void *v, void *prefix, int offset) {
     if (offset < 0 || offset > sl - pl) {
         return 0;
     }
+    if (has_plain_bytes(p->data, p->len)) {
+        text_place_t place = {offset, 0};
+        if (sl != s->len) {
+            place = text_place(s->data, s->len, text_collections, 0, offset);
+        }
+        return pl == 0 || (!place.inside && p->len <= s->len - place.byte
+                           && memcmp(s->data + place.byte, p->data, (size_t)p->len) == 0);
+    }
     for (int i = 0; i < pl; i++) {
-        if (string_unit_at_s(s, offset + i) != string_unit_at_s(p, i)) {
+        if (string_unit_at(s, offset + i) != string_unit_at(p, i)) {
             return 0;
         }
     }
@@ -20819,6 +21162,87 @@ int spacebound_string_ends_with(void *v, void *suffix) {
     string_t *s = v;
     string_t *p = suffix;
     return spacebound_string_starts_with(v, suffix, string_unit_len(s) - string_unit_len(p));
+}
+
+// The first place of `p` in units `from` to `to` of `s`, or -1. Neither is empty.
+static int string_find(string_t *s, string_t *p, int from, int to) {
+    int sl = string_unit_len(s);
+    int pl = string_unit_len(p);
+    if (from > to - pl) {
+        return -1;
+    }
+    if (!has_plain_bytes(p->data, p->len)) {
+        int n = 0;
+        int count = 0;
+        uint16_t *text = utf16_units(s->data, s->len, &n);
+        uint16_t *part = utf16_units(p->data, p->len, &count);
+        int found = -1;
+        for (int i = from; i + pl <= to && found < 0; i++) {
+            if (text[i] == part[0] && memcmp(text + i, part, (size_t)pl * sizeof(uint16_t)) == 0) {
+                found = i;
+            }
+        }
+        free(text);
+        free(part);
+        return found;
+    }
+    if (sl == s->len) {
+        const char *hit = memmem(s->data + from, (size_t)(to - from), p->data, (size_t)p->len);
+        return hit ? (int)(hit - s->data) : -1;
+    }
+    text_place_t start = text_place(s->data, s->len, text_collections, 0, from);
+    int end = to == sl ? s->len : text_place(s->data, s->len, text_collections, 0, to).byte;
+    if (start.inside) {
+        // The sought text does not start with the second half of a character.
+        start.byte += 4;
+        from++;
+    }
+    if (start.byte >= end) {
+        return -1;
+    }
+    const char *hit = memmem(s->data + start.byte, (size_t)(end - start.byte), p->data, (size_t)p->len);
+    return hit ? from + utf16_count(s->data + start.byte, (int)(hit - s->data) - start.byte) : -1;
+}
+
+// The last place of `p` in `s` that starts at unit `from` or before, or -1.
+static int string_find_last(string_t *s, string_t *p, int from) {
+    int pl = string_unit_len(p);
+    if (from > string_unit_len(s) - pl) {
+        from = string_unit_len(s) - pl;
+    }
+    if (from < 0) {
+        return -1;
+    }
+    if (!has_plain_bytes(p->data, p->len)) {
+        int n = 0;
+        int count = 0;
+        uint16_t *text = utf16_units(s->data, s->len, &n);
+        uint16_t *part = utf16_units(p->data, p->len, &count);
+        int i = from;
+        while (i >= 0 && memcmp(text + i, part, (size_t)pl * sizeof(uint16_t)) != 0) {
+            i--;
+        }
+        free(text);
+        free(part);
+        return i;
+    }
+    text_place_t place = {from, 0};
+    if (s->units != s->len) {
+        place = text_place(s->data, s->len, text_collections, 0, from);
+    }
+    from -= place.inside;
+    for (int b = place.byte;;) {
+        if (p->len <= s->len - b && memcmp(s->data + b, p->data, (size_t)p->len) == 0) {
+            return from;
+        }
+        if (b == 0) {
+            return -1;
+        }
+        do {
+            b--;
+        } while (b > 0 && ((unsigned char)s->data[b] & 0xC0) == 0x80);
+        from -= seq_len_at(s->data + b, s->len - b) == 4 ? 2 : 1;
+    }
 }
 
 int spacebound_string_indexof_str(void *v, void *part, int from) {
@@ -20842,22 +21266,7 @@ int spacebound_string_indexof_str(void *v, void *part, int from) {
     if (pl == 0) {
         return from > sl ? sl : from;
     }
-    if (from > sl - pl) {
-        return -1;
-    }
-    for (int i = from; i <= sl - pl; i++) {
-        int hit = 1;
-        for (int j = 0; j < pl; j++) {
-            if (string_unit_at_s(s, i + j) != string_unit_at_s(p, j)) {
-                hit = 0;
-                break;
-            }
-        }
-        if (hit) {
-            return i;
-        }
-    }
-    return -1;
+    return string_find(s, p, from, sl);
 }
 
 int spacebound_string_contains(void *v, void *part) {
@@ -20887,19 +21296,7 @@ int spacebound_string_last_indexof_str(void *v, void *part) {
     if (pl == 0) {
         return sl;
     }
-    for (int i = sl - pl; i >= 0; i--) {
-        int hit = 1;
-        for (int j = 0; j < pl; j++) {
-            if (string_unit_at_s(s, i + j) != string_unit_at_s(p, j)) {
-                hit = 0;
-                break;
-            }
-        }
-        if (hit) {
-            return i;
-        }
-    }
-    return -1;
+    return string_find_last(s, p, sl);
 }
 
 int spacebound_string_compare(void *v, void *other) {
@@ -20913,9 +21310,14 @@ int spacebound_string_compare(void *v, void *other) {
     string_t *o = other;
     int sl = string_unit_len(s);
     int ol = string_unit_len(o);
+    int shorter = s->len < o->len ? s->len : o->len;
+    int at = common_start(s->data, o->data, shorter);
+    if (at == shorter) {
+        return sl - ol;
+    }
     int n = sl < ol ? sl : ol;
-    for (int i = 0; i < n; i++) {
-        int d = string_unit_at_s(s, i) - string_unit_at_s(o, i);
+    for (int i = utf16_count(s->data, at); i < n; i++) {
+        int d = string_unit_at(s, i) - string_unit_at(o, i);
         if (d != 0) {
             return d;
         }
@@ -21234,11 +21636,13 @@ static void *string_slice_units(string_t *s, int begin, int end) {
     if (begin == 0 && end == string_unit_len(s) && s->units == s->len) {
         return s;
     }
-    int n = 0;
-    uint16_t *u = utf16_units(s->data, s->len, &n);
-    string_t *out = string_from_units(u + begin, end - begin);
-    free(u);
-    return out;
+    if (string_unit_len(s) == s->len) {
+        string_t *part = string_alloc(end - begin);
+        memcpy(part->data, s->data + begin, (size_t)part->len);
+        part->units = part->len;
+        return part;
+    }
+    return text_part(s->data, s->len, text_collections, 0, begin, end);
 }
 
 void *spacebound_string_trim(void *v) {
@@ -21246,10 +21650,10 @@ void *spacebound_string_trim(void *v) {
     int n = string_unit_len(s);
     int begin = 0;
     int end = n;
-    while (begin < end && unit_is_trim(string_unit_at_s(s, begin))) {
+    while (begin < end && unit_is_trim(string_unit_at(s, begin))) {
         begin++;
     }
-    while (end > begin && unit_is_trim(string_unit_at_s(s, end - 1))) {
+    while (end > begin && unit_is_trim(string_unit_at(s, end - 1))) {
         end--;
     }
     if (begin == 0 && end == n) {
@@ -21263,10 +21667,10 @@ void *spacebound_string_strip(void *v) {
     int n = string_unit_len(s);
     int begin = 0;
     int end = n;
-    while (begin < end && unit_is_strip(string_unit_at_s(s, begin))) {
+    while (begin < end && unit_is_strip(string_unit_at(s, begin))) {
         begin++;
     }
-    while (end > begin && unit_is_strip(string_unit_at_s(s, end - 1))) {
+    while (end > begin && unit_is_strip(string_unit_at(s, end - 1))) {
         end--;
     }
     if (begin == 0 && end == n) {
@@ -21421,21 +21825,50 @@ void *spacebound_string_replace_seq(void *v, void *target, void *replacement) {
         int w = 0;
         for (int i = 0; i <= sl; i++) {
             for (int j = 0; j < rl; j++) {
-                out[w++] = (uint16_t)string_unit_at_s(r, j);
+                out[w++] = (uint16_t)string_unit_at(r, j);
             }
             if (i < sl) {
-                out[w++] = (uint16_t)string_unit_at_s(s, i);
+                out[w++] = (uint16_t)string_unit_at(s, i);
             }
         }
         string_t *made = string_from_units(out, w);
         free(out);
         return made;
     }
+    if (has_plain_bytes(t->data, t->len)) {
+        const char *end = s->data + s->len;
+        int64_t length = s->len;
+        int hits = 0;
+        for (const char *at = s->data; (at = memmem(at, (size_t)(end - at), t->data, (size_t)t->len)); at += t->len) {
+            length += r->len - t->len;
+            hits++;
+        }
+        if (hits == 0) {
+            return s;
+        }
+        if (length > 2147483639) {
+            spacebound_throw_builtin("java/lang/OutOfMemoryError", "Required length exceeds implementation limit");
+            return NULL;
+        }
+        string_t *made = string_alloc((int)length);
+        char *to = made->data;
+        const char *from = s->data;
+        const char *hit;
+        while ((hit = memmem(from, (size_t)(end - from), t->data, (size_t)t->len)) != NULL) {
+            memcpy(to, from, (size_t)(hit - from));
+            to += hit - from;
+            memcpy(to, r->data, (size_t)r->len);
+            to += r->len;
+            from = hit + t->len;
+        }
+        memcpy(to, from, (size_t)(end - from));
+        return joined(made);
+    }
     int hits = 0;
     for (int i = 0; i <= sl - tl;) {
         int hit = 1;
         for (int j = 0; j < tl; j++) {
-            if (string_unit_at_s(s, i + j) != string_unit_at_s(t, j)) {
+            if (string_unit_at(s, i + j) != string_unit_at(t, j)) {
                 hit = 0;
                 break;
             }
@@ -21462,7 +21895,7 @@ void *spacebound_string_replace_seq(void *v, void *target, void *replacement) {
         int hit = i <= sl - tl;
         if (hit) {
             for (int j = 0; j < tl; j++) {
-                if (string_unit_at_s(s, i + j) != string_unit_at_s(t, j)) {
+                if (string_unit_at(s, i + j) != string_unit_at(t, j)) {
                     hit = 0;
                     break;
                 }
@@ -21470,17 +21903,44 @@ void *spacebound_string_replace_seq(void *v, void *target, void *replacement) {
         }
         if (hit) {
             for (int j = 0; j < rl; j++) {
-                out[w++] = (uint16_t)string_unit_at_s(r, j);
+                out[w++] = (uint16_t)string_unit_at(r, j);
             }
             i += tl;
         } else {
-            out[w++] = (uint16_t)string_unit_at_s(s, i);
+            out[w++] = (uint16_t)string_unit_at(s, i);
             i++;
         }
     }
     string_t *made = string_from_units(out, w);
     free(out);
     return made;
+}
+
+// Puts `n` bytes, which are `units` characters of Java, in place of the
+// characters from `begin` to `end`. Returns 0 if one of these is the second
+// half of a pair.
+static int sb_splice(sb_t *sb, int begin, int end, const char *bytes, int n, int units) {
+    text_place_t from = {begin, 0};
+    text_place_t to = {end, 0};
+    if (!sb->ascii) {
+        uint64_t stamp = sb_stamp(sb);
+        from = text_place(sb->buf, sb->len, stamp, 1, begin);
+        to = text_place(sb->buf, sb->len, stamp, 1, end);
+        if (from.inside || to.inside) {
+            return 0;
+        }
+        sb->stamp = cut_builder(stamp, from.byte, begin);
+    } else {
+        sb->stamp = 0;
+    }
+    sb_reserve(sb, n);
+    memmove(sb->buf + from.byte + n, sb->buf + to.byte, (size_t)(sb->len - to.byte));
+    memcpy(sb->buf + from.byte, bytes, (size_t)n);
+    sb->len += n - (to.byte - from.byte);
+    sb->units += units - (end - begin);
+    sb->ascii = sb->len == sb->units;
+    sb_note_units(sb);
+    return 1;
 }
 
 void spacebound_sb_insert_string(void *v, int offset, void *text) {
@@ -21497,10 +21957,15 @@ void spacebound_sb_insert_string(void *v, int offset, void *text) {
     }
     const char *bytes = "null";
     int blen = 4;
+    int units = 4;
     if (text) {
         string_t *s = text;
         bytes = s->data;
         blen = s->len;
+        units = string_units(s);
+    }
+    if (sb_splice(sb, offset, offset, bytes, blen, units)) {
+        return;
     }
     int n = 0;
     uint16_t *cur = utf16_units(sb->buf, sb->len, &n);
@@ -21528,6 +21993,9 @@ void spacebound_sb_delete_char(void *v, int index) {
     }
     if (index < 0 || index >= sb->units) {
         throw_string_index(index, sb->units);
+        return;
+    }
+    if (sb_splice(sb, index, index + 1, "", 0, 0)) {
         return;
     }
     int n = 0;
@@ -24179,7 +24647,7 @@ static void rx_prepare(rx_run *run, rx_node *root, const uint16_t *in, int n) {
     memset(run, 0, sizeof(*run));
     run->in = in;
     run->n = run->length = run->last_edge = run->last_seen = n;
-    run->stack_limit = native_stack_limit();
+    run->stack_limit = stack_limit;
     run->knows_pairs = rx_knows_pairs(root);
     if (rx_depends_on_position(root)) {
         rx_let_remember(root);
@@ -24504,7 +24972,7 @@ int spacebound_string_region_matches(void *sv, int toffset, void *other, int oof
         return 0;
     }
     for (int i = 0; i < len; i++) {
-        if (string_unit_at_s(s, toffset + i) != string_unit_at_s(o, ooffset + i)) {
+        if (string_unit_at(s, toffset + i) != string_unit_at(o, ooffset + i)) {
             return 0;
         }
     }
@@ -24515,7 +24983,7 @@ void *spacebound_string_strip_leading(void *sv) {
     string_t *s = sv;
     int n = string_unit_len(s);
     int begin = 0;
-    while (begin < n && unit_is_strip(string_unit_at_s(s, begin))) {
+    while (begin < n && unit_is_strip(string_unit_at(s, begin))) {
         begin++;
     }
     return begin == 0 ? sv : string_slice_units(s, begin, n);
@@ -24525,7 +24993,7 @@ void *spacebound_string_strip_trailing(void *sv) {
     string_t *s = sv;
     int n = string_unit_len(s);
     int end = n;
-    while (end > 0 && unit_is_strip(string_unit_at_s(s, end - 1))) {
+    while (end > 0 && unit_is_strip(string_unit_at(s, end - 1))) {
         end--;
     }
     return end == n ? sv : string_slice_units(s, 0, end);
@@ -24538,9 +25006,9 @@ int spacebound_string_code_point_at(void *sv, int index) {
         throw_string_index(index, n);
         return 0;
     }
-    int ch = string_unit_at_s(s, index);
+    int ch = string_unit_at(s, index);
     if (ch >= 0xD800 && ch <= 0xDBFF && index + 1 < n) {
-        int lo = string_unit_at_s(s, index + 1);
+        int lo = string_unit_at(s, index + 1);
         if (lo >= 0xDC00 && lo <= 0xDFFF) {
             return 0x10000 + ((ch - 0xD800) << 10) + (lo - 0xDC00);
         }
@@ -24582,7 +25050,7 @@ void *spacebound_string_join_seq(void *delim, void *parts) {
         }
     }
     out->data[w] = '\0';
-    return out;
+    return joined(out);
 }
 
 // Throws if the range is not one of the characters of the builder.
@@ -24602,14 +25070,7 @@ void *spacebound_sb_substring(void *v, int begin, int end) {
         return NULL;
     }
     sb_t *sb = v;
-    if (is_outside_builder(sb, begin, end)) {
-        return NULL;
-    }
-    int n = 0;
-    uint16_t *u = utf16_units(sb->buf, sb->len, &n);
-    string_t *out = string_from_units(u + begin, end - begin);
-    free(u);
-    return out;
+    return is_outside_builder(sb, begin, end) ? NULL : spacebound_cs_subsequence(sb, begin, end);
 }
 
 int spacebound_sb_indexof(void *v, void *part) {
@@ -24630,7 +25091,7 @@ void spacebound_sb_delete(void *v, int begin, int end) {
     if (end > sb->units) {
         end = sb->units;
     }
-    if (is_outside_builder(sb, begin, end) || begin == end) {
+    if (is_outside_builder(sb, begin, end) || begin == end || sb_splice(sb, begin, end, "", 0, 0)) {
         return;
     }
     int n = 0;
@@ -26704,23 +27165,19 @@ int spacebound_sb_compare(void *sb, void *other) {
     return spacebound_string_compare(spacebound_sb_tostring(sb), spacebound_sb_tostring(other));
 }
 
+static int cmp_long(const void *a, const void *b) {
+    int64_t x = *(const int64_t *)a;
+    int64_t y = *(const int64_t *)b;
+    return (x > y) - (x < y);
+}
+
 void spacebound_arrays_sort_long(void *array) {
     if (!array) {
         spacebound_throw_builtin("java/lang/NullPointerException",
             "Cannot read the array length because \"a\" is null");
         return;
     }
-    array_header_t *header = array;
-    int64_t *slots = (int64_t *)ARRAY_DATA(array);
-    for (int i = 1; i < header->length; i++) {
-        int64_t key = slots[i];
-        int j = i - 1;
-        while (j >= 0 && slots[j] > key) {
-            slots[j + 1] = slots[j];
-            j--;
-        }
-        slots[j + 1] = key;
-    }
+    qsort(ARRAY_DATA(array), (size_t)((array_header_t *)array)->length, sizeof(int64_t), cmp_long);
 }
 
 static unsigned long long double_to_long_bits(unsigned long long bits) {
@@ -26858,7 +27315,7 @@ int spacebound_string_last_indexof_char(void *sv, int ch, int from) {
     }
     if (ch >= 0 && ch < 0x10000) {
         for (int i = from; i >= 0; i--) {
-            if (string_unit_at_s(s, i) == ch) {
+            if (string_unit_at(s, i) == ch) {
                 return i;
             }
         }
@@ -26869,8 +27326,8 @@ int spacebound_string_last_indexof_char(void *sv, int ch, int from) {
     }
     int hi = 0xD800 + ((ch - 0x10000) >> 10);
     int lo = 0xDC00 + ((ch - 0x10000) & 0x3FF);
-    for (int i = from - 1; i >= 0; i--) {
-        if (string_unit_at_s(s, i) == hi && i + 1 < n && string_unit_at_s(s, i + 1) == lo) {
+    for (int i = from < n - 1 ? from : n - 2; i >= 0; i--) {
+        if (string_unit_at(s, i) == hi && string_unit_at(s, i + 1) == lo) {
             return i;
         }
     }
@@ -27222,9 +27679,9 @@ int spacebound_string_code_point_before(void *sv, int index) {
         throw_string_index(index - 1, n);
         return 0;
     }
-    int ch = string_unit_at_s(s, index - 1);
+    int ch = string_unit_at(s, index - 1);
     if (ch >= 0xDC00 && ch <= 0xDFFF && index >= 2) {
-        int hi = string_unit_at_s(s, index - 2);
+        int hi = string_unit_at(s, index - 2);
         if (hi >= 0xD800 && hi <= 0xDBFF) {
             return 0x10000 + ((hi - 0xD800) << 10) + (ch - 0xDC00);
         }
@@ -27243,9 +27700,9 @@ int spacebound_string_code_point_count(void *sv, int begin, int end) {
     }
     int count = 0;
     for (int i = begin; i < end; i++) {
-        int ch = string_unit_at_s(s, i);
+        int ch = string_unit_at(s, i);
         if (ch >= 0xD800 && ch <= 0xDBFF && i + 1 < end) {
-            int lo = string_unit_at_s(s, i + 1);
+            int lo = string_unit_at(s, i + 1);
             if (lo >= 0xDC00 && lo <= 0xDFFF) {
                 i++;
             }
@@ -27269,10 +27726,10 @@ int spacebound_string_offset_by_cp(void *sv, int index, int offset) {
                 spacebound_throw_builtin("java/lang/IndexOutOfBoundsException", NULL);
                 return 0;
             }
-            int ch = string_unit_at_s(s, i);
+            int ch = string_unit_at(s, i);
             i++;
             if (ch >= 0xD800 && ch <= 0xDBFF && i < n) {
-                int lo = string_unit_at_s(s, i);
+                int lo = string_unit_at(s, i);
                 if (lo >= 0xDC00 && lo <= 0xDFFF) {
                     i++;
                 }
@@ -27285,9 +27742,9 @@ int spacebound_string_offset_by_cp(void *sv, int index, int offset) {
                 return 0;
             }
             i--;
-            int ch = string_unit_at_s(s, i);
+            int ch = string_unit_at(s, i);
             if (ch >= 0xDC00 && ch <= 0xDFFF && i > 0) {
-                int hi = string_unit_at_s(s, i - 1);
+                int hi = string_unit_at(s, i - 1);
                 if (hi >= 0xD800 && hi <= 0xDBFF) {
                     i--;
                 }
@@ -27948,16 +28405,14 @@ void spacebound_arrays_sort_byte(void *array) {
             "Cannot read the array length because \"a\" is null");
         return;
     }
-    array_header_t *header = array;
     int8_t *slots = (int8_t *)ARRAY_DATA(array);
-    for (int i = 1; i < header->length; i++) {
-        int key = (signed char)slots[i];
-        int j = i - 1;
-        while (j >= 0 && (signed char)slots[j] > key) {
-            slots[j + 1] = slots[j];
-            j--;
-        }
-        slots[j + 1] = key;
+    int counts[256] = {0};
+    for (int i = 0; i < ((array_header_t *)array)->length; i++) {
+        counts[slots[i] + 128]++;
+    }
+    for (int value = 0; value < 256; value++) {
+        memset(slots, value - 128, (size_t)counts[value]);
+        slots += counts[value];
     }
 }
 
@@ -28258,20 +28713,14 @@ void spacebound_main_ended(void) {
 void spacebound_thread_take_trace(void *thread, void *error) {
     // The JVM keeps no more either.
     enum { MOST = 1024 };
-    trace_entry_t *copy = malloc(MOST * sizeof(trace_entry_t));
+    trace_entry_t *copy = NULL;
     size_t count = 0;
-    if (copy && sb_gc_pause_world()) {
+    if (sb_gc_pause_world()) {
         for (sb_gc_thread_t *t = sb_gc_threads; t; t = t->next) {
             void *object = t->object ? t->object : &spacebound_main_thread;
-            if (object != thread || !t->trace) {
-                continue;
-            }
-            const spacebound_frame_t *calls = *(spacebound_frame_t **)t->trace;
-            size_t depth = *t->trace_length;
-            count = depth < MOST ? depth : MOST;
-            for (size_t i = 0; i < count; i++) {
-                const spacebound_frame_t *call = &calls[depth - count + i];
-                copy[i] = (trace_entry_t){.cls = call->cls, .method = call->method, .file = call->file, .line = call->line};
+            if (object == thread && t->runs && t->stack_base) {
+                free(copy);
+                copy = list_calls((call_walk_t){t->frame, t->stack_base, *(run_call_t **)t->runs}, MOST, &count);
             }
         }
         sb_gc_resume_world();
@@ -30330,7 +30779,7 @@ void spacebound_string_get_chars(void *sv, int begin, int end, void *dst, int ds
     }
     uint16_t *slots = (uint16_t *)ARRAY_DATA(dst);
     for (int i = 0; i < count; i++) {
-        slots[dst_begin + i] = string_unit_at_s(s, begin + i);
+        slots[dst_begin + i] = string_unit_at(s, begin + i);
     }
 }
 
@@ -30356,23 +30805,7 @@ int spacebound_string_last_indexof_from(void *sv, void *part, int from) {
     if (from < 0) {
         return -1;
     }
-    int start = from;
-    if (start > sl - pl) {
-        start = sl - pl;
-    }
-    for (int i = start; i >= 0; i--) {
-        int hit = 1;
-        for (int j = 0; j < pl; j++) {
-            if (string_unit_at_s(s, i + j) != string_unit_at_s(p, j)) {
-                hit = 0;
-                break;
-            }
-        }
-        if (hit) {
-            return i;
-        }
-    }
-    return -1;
+    return string_find_last(s, p, from);
 }
 
 int spacebound_string_indexof_range(void *sv, void *part, int begin, int end) {
@@ -30396,19 +30829,7 @@ int spacebound_string_indexof_range(void *sv, void *part, int begin, int end) {
     if (pl == 0) {
         return begin;
     }
-    for (int i = begin; i + pl <= end; i++) {
-        int hit = 1;
-        for (int j = 0; j < pl; j++) {
-            if (string_unit_at_s(s, i + j) != string_unit_at_s(p, j)) {
-                hit = 0;
-                break;
-            }
-        }
-        if (hit) {
-            return i;
-        }
-    }
-    return -1;
+    return string_find(s, p, begin, end);
 }
 
 int spacebound_string_indexof_cp_range(void *sv, int ch, int begin, int end) {
@@ -32901,6 +33322,7 @@ static const char *sb_gc_name(void *obj) {
 }
 
 static void sb_gc_mark_roots(void) {
+    forget_text_places();
     for (static_roots_t *e = static_roots; e; e = e->next) {
         for (int i = 0; i < e->count; i++) {
             sb_gc_visit(e->fields[i]);
@@ -32911,6 +33333,11 @@ static void sb_gc_mark_roots(void) {
     }
     for (enum_binding_t *b = enum_bindings; b; b = b->next) {
         sb_gc_mark((uintptr_t)b->cached);
+    }
+    for (int i = 0; i < REFLECT_MEMOS; i++) {
+        for (reflect_memo_t *entry = atomic_load(&reflect_memos[i]); entry; entry = entry->next) {
+            sb_gc_visit(&entry->value);
+        }
     }
     for (size_t i = 0; i < kept_count; i++) {
         sb_gc_mark((uintptr_t)kept_strings[i]);
@@ -33181,6 +33608,12 @@ static void *executable_generics(void *executable, const char *what) {
     if (!executable_view(executable, &view) || !view.signature) {
         return NULL;
     }
+    int kind = view.name ? MEMO_METHOD : MEMO_CONSTRUCTOR;
+    int index = view.name ? ((spacebound_method_obj_t *)executable)->index : ((spacebound_ctor_obj_t *)executable)->index;
+    void *known = reflect_memo(view.declaring, kind, index);
+    if (known) {
+        return known;
+    }
     require_generics(what);
     void *scope = view.name ? generics->method_scope(executable) : generics->constructor_scope(executable);
     void *factory = spacebound_pending ? NULL : generics->factory(executable, scope);
@@ -33188,7 +33621,8 @@ static void *executable_generics(void *executable, const char *what) {
         return NULL;
     }
     void *signature = signature_string(view.signature);
-    return view.name ? generics->method_info(signature, factory) : generics->constructor_info(signature, factory);
+    void *info = view.name ? generics->method_info(signature, factory) : generics->constructor_info(signature, factory);
+    return spacebound_pending ? NULL : keep_reflect_memo(view.declaring, kind, index, info);
 }
 
 void *spacebound_executable_type_parameters(void *executable) {
@@ -33238,9 +33672,13 @@ void *spacebound_field_generic_type(void *field) {
         return spacebound_field_get_type(field);
     }
     require_generics("java/lang/reflect/Field.getGenericType");
-    void *scope = generics->class_scope(f->declaring);
-    void *factory = spacebound_pending ? NULL : generics->factory(f->declaring, scope);
-    void *info = spacebound_pending ? NULL : generics->field_info(signature_string(f->signature), factory);
+    void *info = reflect_memo(f->declaring, MEMO_FIELD, f->index);
+    if (!info) {
+        void *scope = generics->class_scope(f->declaring);
+        void *factory = spacebound_pending ? NULL : generics->factory(f->declaring, scope);
+        info = spacebound_pending ? NULL : generics->field_info(signature_string(f->signature), factory);
+        info = spacebound_pending ? NULL : keep_reflect_memo(f->declaring, MEMO_FIELD, f->index, info);
+    }
     return spacebound_pending ? NULL : generics->field_type(info);
 }
 

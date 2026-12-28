@@ -1,13 +1,13 @@
 import java.util.Map;
-import java.util.concurrent.CountDownLatch;
 
 /** What a thread is doing, asked by itself and by others. */
 public class ThreadTraces {
-    static final CountDownLatch STARTED = new CountDownLatch(1);
+    // A flag, not a latch: a thread that still wakes the other one up has that call in its trace.
+    static volatile boolean started;
     static volatile boolean done;
 
     static void waits() {
-        STARTED.countDown();
+        started = true;
         while (!done) {
             Thread.onSpinWait();
         }
@@ -31,7 +31,9 @@ public class ThreadTraces {
         Thread thread = new Thread(ThreadTraces::waits, "waiting");
         System.out.println(thread.getStackTrace().length);
         thread.start();
-        STARTED.await();
+        while (!started) {
+            Thread.onSpinWait();
+        }
         show(thread.getStackTrace(), "run");
         Map<Thread, StackTraceElement[]> all = Thread.getAllStackTraces();
         System.out.println(all.containsKey(thread) + " " + all.containsKey(Thread.currentThread()));

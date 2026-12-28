@@ -6,9 +6,6 @@ let reflectionClasses = [
     "AccessibleObject", "Executable", "InvocationTargetException", "Parameter", "RecordComponent",
 ]
 
-/// In the number of a method for `__invoke`, the bit of `exactCallMethod`.
-let exactCall = 1 << 24
-
 let invocationTargetException = "java/lang/reflect/InvocationTargetException"
 
 /// Methods of `java.lang.reflect` objects that are one runtime call.
