@@ -8566,32 +8566,54 @@ void spacebound_print_string(int stream, void *s) {
     fflush(out);
 }
 
-int spacebound_type_switch(void *obj, int start, const char **types, int ntypes) {
+static int is_of_type(void *obj, const char *type) {
+    spacebound_class_t *meta = *(spacebound_class_t **)obj;
+    const char *obj_name = (meta && meta->name) ? meta->name : "";
+    char normalized[512];
+    normalize_class_target(type, normalized, sizeof(normalized));
+    if (strcmp(obj_name, normalized) == 0) {
+        return 1;
+    }
+    spacebound_class_t *target = lookup(normalized);
+    for (spacebound_class_t *s = meta; s; s = s->super) {
+        if (s == target) {
+            return 1;
+        }
+    }
+    return instance_of_name(obj, normalized);
+}
+
+// The first label from `start` that the object has. Each has a kind and two
+// values: 'c' is a class, 's' a string, 'i' a number, 'n' the name of an enum
+// constant, and 'e' its class and name.
+int spacebound_type_switch(void *obj, int start, const char *kinds, void **labels) {
     if (!obj) {
         return -1;
     }
-    spacebound_class_t *meta = *(spacebound_class_t **)obj;
-    const char *obj_name = (meta && meta->name) ? meta->name : "";
-    for (int i = start; i < ntypes; i++) {
-        if (!types[i]) {
-            continue;
+    int count = (int)strlen(kinds);
+    for (int i = start; i < count; i++) {
+        void *label = labels[2 * i];
+        int found;
+        switch (kinds[i]) {
+        case 's': found = spacebound_string_equals(label, obj); break;
+        case 'i': {
+            const char *name = (*(spacebound_class_t **)obj)->name;
+            found = (strcmp(name, "java/lang/Integer") == 0 || strcmp(name, "java/lang/Character") == 0
+                     || strcmp(name, "java/lang/Short") == 0 || strcmp(name, "java/lang/Byte") == 0)
+                && (int32_t)((int64_t *)obj)[1] == (int32_t)(intptr_t)label;
+            break;
         }
-        char normalized[512];
-        normalize_class_target(types[i], normalized, sizeof(normalized));
-        if (strcmp(obj_name, normalized) == 0) {
-            return i;
+        case 'n': found = spacebound_string_equals(label, spacebound_enum_name(obj)); break;
+        case 'e':
+            found = is_of_type(obj, label) && spacebound_string_equals(labels[2 * i + 1], spacebound_enum_name(obj));
+            break;
+        default: found = is_of_type(obj, label);
         }
-        spacebound_class_t *target = lookup(normalized);
-        for (spacebound_class_t *s = meta; s; s = s->super) {
-            if (s == target) {
-                return i;
-            }
-        }
-        if (instance_of_name(obj, normalized)) {
+        if (found) {
             return i;
         }
     }
-    return ntypes;
+    return count;
 }
 
 static void *fill_number_box(void *o, spacebound_class_t *meta, int64_t bits) {
