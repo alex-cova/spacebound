@@ -12,4 +12,7 @@ ask GET /f/hello/you; ask GET /f/page -H 'Accept: text/html'; ask GET /f/page -H
 ask GET /f/me; ask GET /f/me -u ann:one; ask GET /f/me -u ann:two
 ask GET "/f/relay?port=$PORT"; ask GET "/f/talk?port=$PORT"; ask GET /feed.css; ask GET /feed.css -I; ask GET /nothing -H 'Accept: text/html'
 ask GET /items --compressed -H 'Accept-Encoding: gzip'; ask GET /items -H 'Accept: application/xml'; ask DELETE /items
-ask GET /actuator/health; ask GET /actuator/info; ask GET /actuator; ask GET /actuator/metrics -u ann:one
+ask GET /actuator/health; ask GET /actuator/info; ask GET /actuator
+# The collector of the JVM has figures of its own, and it compiles.
+echo "== the metrics"
+curl -s -u ann:one "http://localhost:$PORT/actuator/metrics" | tr ',[]' '\n\n\n' | grep '\.' | grep -v 'jvm\.gc\|jvm\.compilation\|usage\.after\.gc' | sort
