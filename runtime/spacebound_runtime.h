@@ -1068,14 +1068,34 @@ typedef struct {
 } spacebound_library_buffer_t;
 typedef struct {
     spacebound_library_buffer_t classes, message, trace;
+    void *object; // a reference, if the library has types for objects
 } spacebound_library_error_t;
 void spacebound_library_start(void);
 void spacebound_library_started(void);
 void spacebound_library_enter(void (*start)(void), void *frame);
 void spacebound_library_leave(spacebound_library_error_t *error);
 void *spacebound_library_string(const unsigned char *text, int64_t length);
-void *spacebound_library_byte_array(const unsigned char *bytes, int64_t length);
+void *spacebound_library_number_array(const void *numbers, char kind, int64_t length);
 unsigned char *spacebound_library_text(void *string, int64_t *length);
-unsigned char *spacebound_library_bytes(void *array, int64_t *length);
+unsigned char *spacebound_library_numbers(void *array, char kind, int64_t *length);
+void spacebound_library_set_types(const char *const *names, int count);
+void *spacebound_library_reference(void *object);
+void *spacebound_library_object(void *reference);
+void spacebound_library_release(void *reference);
+void *spacebound_library_cast(void (*start)(void), void *reference, int32_t type);
+int spacebound_library_same(void (*start)(void), void *a, void *b);
+unsigned char *spacebound_library_class_name(void (*start)(void), void *reference, int64_t *length);
+void *spacebound_library_new_string(
+    void (*start)(void), const unsigned char *text, int64_t length, spacebound_library_error_t *error);
+unsigned char *spacebound_library_string_text(void (*start)(void), void *reference, int64_t *length);
+void *spacebound_library_box(void (*start)(void), char kind, int64_t bits);
+char spacebound_library_unbox(void (*start)(void), void *reference, int64_t *bits);
+void *spacebound_library_new_numbers(
+    void (*start)(void), char kind, const void *numbers, int64_t length, spacebound_library_error_t *error);
+unsigned char *spacebound_library_array_numbers(void (*start)(void), void *reference, char kind, int64_t *length);
+void *spacebound_library_new_array(
+    void (*start)(void), const char *descriptor, void *const *references, int64_t length,
+    spacebound_library_error_t *error);
+void **spacebound_library_elements(void (*start)(void), void *reference, int64_t *length);
 
 #endif
