@@ -43,7 +43,7 @@ check() { # main-class classes
   if [ "$bad" = 0 ]; then echo "ok $main"; else fail=1; fi
 }
 
-for main in Numbers Arrays1 Flow ArrayClasses Thrown Dispatch Identity Startup one.Leaf; do check "$main" "$OUT/src"; done
+for main in Numbers Arrays1 Flow ArrayClasses Thrown Traces TraceLines Dispatch DirectCalls Identity Startup SwitchLabels LambdaBridges one.Leaf; do check "$main" "$OUT/src"; done
 
 generate RawCode "$OUT/code"
 check Raw "$OUT/code"
@@ -52,6 +52,23 @@ for seed in $RANDOM_SEEDS; do
   generate RandomCode "$OUT/random$seed" "$seed" 4 25
   check "Random$seed" "$OUT/random$seed"
 done
+
+check HiddenMethods "$OUT/src"
+check one.two_Leaf "$OUT/src"
+
+mkdir -p "$OUT/edges"
+generate EdgeCode "$OUT/edges"
+check Edges "$OUT/edges"
+
+# Positions in long texts, which take the square of the length if counted from the start.
+check LongTexts "$OUT/src"
+check Checksums "$OUT/src"
+
+# The messages of null pointers, with and without the names of local variables.
+check NullCauses "$OUT/src"
+mkdir -p "$OUT/named"
+javac -g -d "$OUT/named" "$FIX/src/NullCauses.java"
+check NullCauses "$OUT/named"
 
 # A program built with --coverage prints the same, and tells which methods ran.
 "$SPACEBOUND" build --coverage -o "$NATIVE_OUT/Covered" --main-class Numbers --jdk "$JAVA_HOME" "$OUT/src" >"$NATIVE_OUT/Covered.log" 2>&1 || {

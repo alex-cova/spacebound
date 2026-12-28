@@ -121,8 +121,8 @@ void *spacebound_class_get_type_parameters(void *token);
 
 // Closed-image reflection (Method / Field / Constructor shells).
 void spacebound_reflect_register(spacebound_class_t *declaring, void *methods, int nmethods, void *ctors,
-                               int nctors, void *fields, int nfields, void *invoke,
-                               void *construct, int class_modifiers, const char *nest_host, void *annos,
+                               int nctors, void *fields, int nfields, int calls, void (*guard)(void),
+                               void **dispatch, int class_modifiers, const char *nest_host, void *annos,
                                int nannos);
 void *spacebound_class_get_declared_methods(void *classToken);
 void *spacebound_class_get_declared_method(void *classToken, void *name, void *paramTypes, int paramCount);
@@ -183,7 +183,6 @@ void *spacebound_class_get_method(void *classToken, void *name, void *paramTypes
 void *spacebound_class_get_methods(void *classToken);
 void *spacebound_class_get_constructor(void *classToken, void *paramTypes, int paramCount);
 void *spacebound_class_get_constructors(void *classToken);
-int32_t spacebound_reflect_args_len(void *argsArray);
 void *spacebound_reflect_args_elem(void *argsArray, int32_t index);
 void *spacebound_class_get_declared_field(void *classToken, void *name);
 void *spacebound_class_get_field(void *classToken, void *name);
@@ -289,9 +288,7 @@ void spacebound_gc_poll(void);
 void *spacebound_next_cleared_reference(void);
 
 // Shadow stack for traces.
-void spacebound_push_frame(const char *cls, const char *method, const char *file);
-void spacebound_pop_frame(void);
-void spacebound_set_line(int line);
+void spacebound_enter_slow(void);
 
 // Throw paths. All capture the shadow stack and set spacebound_pending.
 // - throw_obj: athrow of any heap value (reads class from metadata).
@@ -603,6 +600,7 @@ void *spacebound_array_clone(void *array);
 void spacebound_index_exception_init(void *exc, long long index);
 // Implicit array bounds failure: "Index i out of bounds for length n".
 void spacebound_throw_aioobe(int index, int length);
+void spacebound_throw_null(const char *message);
 // Appendable.append for a StringBuilder receiver. A null CharSequence appends
 // "null". A String or StringBuilder is appended as bytes. Any other receiver
 // or argument throws InternalError naming that class.
@@ -746,7 +744,7 @@ void spacebound_unsafe_park(int is_absolute, long long time);
 void spacebound_unpark(void *thread);
 void *spacebound_class_descriptor(void *cls);
 void *spacebound_multianewarray(const char *desc, int ndims, const int *dims);
-int spacebound_type_switch(void *obj, int start, const char **types, int ntypes);
+int spacebound_type_switch(void *obj, int start, const char *kinds, void **labels);
 void *spacebound_integer_valueof(int value);
 int spacebound_integer_intvalue(void *obj);
 int spacebound_integer_equals(void *recv, void *other);
@@ -1081,5 +1079,23 @@ typedef struct {
     const char *version, *runtime_version, *date, *vendor, *vendor_version;
 } spacebound_java_release_t;
 void spacebound_set_java_release(const spacebound_java_release_t *release);
+
+// What exported functions of a library call; see sb_library.h. The caller frees
+// the memory of buffers. In them, NULL data stands for null.
+typedef struct {
+    unsigned char *data;
+    int64_t length;
+} spacebound_library_buffer_t;
+typedef struct {
+    spacebound_library_buffer_t classes, message, trace;
+} spacebound_library_error_t;
+void spacebound_library_start(void);
+void spacebound_library_started(void);
+void spacebound_library_enter(void (*start)(void), void *frame);
+void spacebound_library_leave(spacebound_library_error_t *error);
+void *spacebound_library_string(const unsigned char *text, int64_t length);
+void *spacebound_library_byte_array(const unsigned char *bytes, int64_t length);
+unsigned char *spacebound_library_text(void *string, int64_t *length);
+unsigned char *spacebound_library_bytes(void *array, int64_t *length);
 
 #endif

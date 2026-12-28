@@ -174,13 +174,19 @@ The compiler now shares identical file contents without changing resource
 names, roots or lookup order. It keeps each raw archive accessible. For
 ordinary ZIP entries it checks the candidate payload against the bytes
 returned by the regular loader. Stored entries can point directly into the
-archive. On macOS, DEFLATE entries can point to the compressed stream.
-The runtime expands those entries on first open and keeps the resulting
-buffers for the life of the process. Memory use can grow as more files open.
-Other platforms retain extracted copies of compressed files. Unsupported
-layouts and failed byte comparisons fall back to separate storage.
+archive, and DEFLATE entries at the compressed stream. The runtime expands
+those entries on first open and keeps the resulting buffers for the life of the
+process. Memory use can grow as more files open. macOS has a library for that;
+elsewhere the runtime brings its own code (`runtime/sb_inflate.h`), and the
+compiler compares the size and the checksum of an entry in place of its bytes.
+Unsupported layouts and failed comparisons fall back to separate storage.
 
-The PetClinic resource image fell to **73,283,208 bytes** (down 65.6%).
+On Linux x86-64 at `-O0` that takes PetClinic from 953,520,392 to
+**815,587,592 bytes** and the program of `fixtures/boot` from 330,742,840 to
+**297,618,488**. The latter starts as fast as before and uses 290 MB of memory
+instead of 270, because it expands what it opens.
+
+On macOS the PetClinic resource image fell to **73,283,208 bytes** (down 65.6%).
 The following measurements use the same JAR and reflection flags as the
 previous comparison. Startup measures one launch through the first complete
 homepage response. Peak RSS covers that launch through shutdown.
@@ -193,6 +199,165 @@ homepage response. Peak RSS covers that launch through shutdown.
 Both builds passed the PetClinic HTTP gate. See the
 [measurements and reproduction steps](audit/beta/evidence/28-resource-image-2026-12-27/NOTES.md).
 
+## Post-merge baseline and native unwind tables (2026-12-27)
+
+A fresh baseline on the merged tree (with the runtime `StringBuilder.setLength`
+API fix) measured 380.36 MiB at `-O2` and 668.99 MiB at `-O0` on the pinned
+PetClinic jar: the merged main added 1,197 reachable methods and 5.57 MB of
+optimized code, moving the previous 374.95 MiB figure up by 5.4 MiB.
+
+The runtime kept its own frame records for stack traces then, and never unwinds
+native frames (no C++ exceptions, `longjmp`, or `backtrace`). Generated
+functions now carry LLVM's `nounwind` attribute and the C flags include
+`-fno-unwind-tables -fno-asynchronous-unwind-tables`, so `__TEXT,__eh_frame`
+and `__TEXT,__unwind_info` disappear from the linked image:
+
+| PetClinic build | `2c5d712` before | `2c5d712` unwind | final (`df8e04d` + unwind) |
+|---|---:|---:|---:|
+| `-O0` bytes (MiB) | 701,488,368 (668.99) | 679,494,384 (648.02) | 686,247,936 (654.46) |
+| `-O2` bytes (MiB) | 398,837,392 (380.36) | 373,689,616 (356.38) | 378,414,352 (360.88) |
+| `-O2` `__unwind_info` + `__eh_frame` | 24,958,848 B | 0 | 0 |
+| `-O2` build stats / gate wall | 288.08 s / 297.83 s | 287.00 s / 296.24 s | 289.68 s / 298.79 s |
+| `-O2` startup / peak RSS | 3.063 s / 373.9 MiB | 3.069 s / 374.0 MiB | 3.018 s / 376.2 MiB |
+
+The unwind change alone saves 20.97 MiB at `-O0` and 23.98 MiB at `-O2`.
+Upstream merged the `string-literals` PR (`df8e04d`) while this audit ran; the
+final tree was rebased onto it and re-verified, adding 4.5 MiB of text/literal
+state, still leaving the optimized binary 14.1 MiB below the previous
+374.95 MiB figure.
+
+The final tree passed the full PetClinic HTTP gate at both levels, the complete
+Swift suite and all `scripts/ci.sh` gates, and the new `scripts/check-api.sh`
+gate passed all nine groups. Details, raw section sizes, GC/startup profiling
+and the upstream branch review are in
+[`docs/audit/beta/evidence/29-post-merge-audit-2026-12-27/`](audit/beta/evidence/29-post-merge-audit-2026-12-27/NOTES.md).
+
+## Direct calls and shared exits (2026-12-28)
+
+Code that nearly every method had, at the place of each call or check, now
+stands once:
+
+- **Direct calls.** The compiler knows the whole program. `invokevirtual` of a
+  method that no compiled class below the type of its receiver overrides calls
+  it without the table. Classes of which the runtime makes objects keep the
+  table lookup, because those objects have none.
+- **One function per interface method.** A call through an interface has to ask
+  first whether the object is a dynamic proxy or one of the runtime. That test,
+  about 40 instructions, was at every call. Now the module of the interface has
+  one function for each method that does it and jumps on (`sb_vc_…`).
+- **Shared exits.** A method leaves with an exception through one block, and
+  places with the same handlers share one search for the handler.
+- **Null checks only where a null can be.** `this`, new objects, literals and
+  values that the same block already checked need none.
+
+Linux x86-64, `7eee8e5` before and after. PetClinic's pages were the same.
+
+| Program | Before | After | Change |
+|---|---:|---:|---:|
+| PetClinic `-O0` | 953,520,392 B | 774,078,728 B | **-18.8%** |
+| PetClinic `-O0`, `.text` | 535,339,522 B | 369,197,970 B | -31.0% |
+| PetClinic `-O0`, LLVM IR | 5,037 MB | 3,608 MB | -28.4% |
+| Spring Boot program of `fixtures/boot`, `-O0` | 330,742,840 B | 259,611,704 B | **-21.5%** |
+| The same at `-O2` | 207,772,192 B | 194,742,816 B | **-6.3%** |
+| A clean build of it, `-O0` | 195 s | 180 s | |
+
+A program of the benchmark that calls through an interface takes 253 ms instead
+of 302 at `-O0` and 107 instead of 145 at `-O2`. Calls as such cost as much as
+before, because each still writes its record for stack traces.
+
+Functions of the generated code now have sections of their own, so the linker of
+Linux leaves out those that nothing refers to, as the one of macOS does. That is
+1 MB of the Spring Boot program.
+
+## Stack traces from tables (2026-12-28)
+
+A compiled method used to call the runtime when it started, before each call
+that can throw, and when it returned, so that the runtime knew the class, the
+method and the line of everything on the stack. That was a sixth of the code
+and most of the time of a call.
+
+Now it keeps nothing. As in Go, a trace is the return addresses on the stack,
+and tables say which method and line each of them stands for:
+
+- Each call names its line as debug information, in the mode that makes Clang
+  write a line table and nothing else (`DebugDirectivesOnly`).
+- After Clang, the driver turns the DWARF line table of each object into two or
+  three bytes for each change of line, in the section `sb_lines` for which the
+  module left room (`LineTableFiller`). The object cache keeps the result.
+- `sb_methods` has the address of each method and of its name, as distances, so
+  the loader has nothing to do for them. The runtime searches it when something
+  asks for a trace.
+- All code keeps frame pointers. `-O2` doesn't merge calls or turn a call at
+  the end into a jump, and Clang doesn't inline methods that call something:
+  the tables have no place for a method inside another.
+- A method that calls something compares its frame with one thread-local limit.
+  That finds a full stack, and a collection stops the threads with it.
+
+Linux x86-64, with direct calls and without and with the tables. PetClinic's
+pages were the same.
+
+| Program | Records | Tables | Change |
+|---|---:|---:|---:|
+| PetClinic `-O0` | 774,078,728 B | 687,539,048 B | **-11.2%** |
+| PetClinic `-O0`, `.text` | 369,197,970 B | 272,380,482 B | -26.2% |
+| Spring Boot program of `fixtures/boot`, `-O0` | 259,611,704 B | 227,223,392 B | **-12.5%** |
+| The same at `-O2` | 194,742,816 B | 181,716,296 B | **-6.7%** |
+
+A clean build takes about as long as with the records, 125 to 157 s in both cases
+for the Spring Boot program. A build after a change in one class compiles the
+same four files as before.
+
+The tables of PetClinic take 6.5 MB, without the names. A benchmark, in
+milliseconds:
+
+| | `-O0` records | `-O0` tables | `-O2` records | `-O2` tables |
+|---|---:|---:|---:|---:|
+| Recursive Fibonacci | 89 | 20 | 39 | 17 |
+| Calls through an interface | 220 | 35 | 91 | 12 |
+| Lists | 106 | 33 | 58 | 13 |
+| Maps | 86 | 38 | 41 | 13 |
+| Text | 50 | 40 | 21 | 11 |
+
+An exception takes longer to make, because it has to follow the stack: 0.9
+instead of 0.6 microseconds 10 calls deep, and 3.2 instead of 2.8 when 50 deep.
+
+## One function that calls by reflection (2026-12-28)
+
+Each reflected class had a function that called any of its methods for
+`Method.invoke`, and one for its constructors: a `switch` with the checks, the
+conversions and the call for every method. Those were a third of the code of a
+Spring Boot program.
+
+A compiled method takes each value as an integer or an address, also a `float`.
+So one function of the runtime can call all of them
+(`runtime/sb_reflect_call.h`). It reads the types from the descriptor. The table
+of a class only says where each method is: its code, or its place in the table
+of the class. The program keeps the same members as before.
+
+Linux x86-64, both with the tables for traces:
+
+| Program | Before | After | Change |
+|---|---:|---:|---:|
+| PetClinic `-O0` | 704,164,152 B | 597,262,648 B | **-15.2%** |
+| Spring Boot program of `fixtures/boot`, `-O0` | 233,441,776 B | 198,953,456 B | **-14.8%** |
+| The same, LLVM IR | 1,336 MB | 1,002 MB | -25.0% |
+
+A call by reflection takes about as long as before at `-O2`, 40 to 240
+nanoseconds. At `-O0`, where the runtime isn't optimized either, it takes 20 to
+100 nanoseconds more.
+
+## Measured and left out (2026-12-28)
+
+- **Merging identical functions when linking.** `--icf=all` of lld makes the
+  Spring Boot program 1.6 MB smaller, of 228. A stack trace would then name one
+  of the merged methods for all of them.
+- **Inlining small methods of other classes.** Getters and the like are 32,000
+  of the 256,000 direct calls of the Spring Boot program. Inlining them is about
+  1% of its size at `-O0`. Compiling a small benchmark as one module at `-O2`
+  made it 6% smaller and between 0 and 20% faster. The object of a class would
+  then depend on the bodies of methods of others, so one changed class compiles
+  more of them again.
+
 ## Remaining opportunities
 
 - General cross-module methods, class metadata, static fields and guards still
@@ -202,3 +367,13 @@ Both builds passed the PetClinic HTTP gate. See the
 - Per-module Clang compilation prevents cross-module dead-code elimination
   and constant deduplication; reflection strings repeated across classes are
   emitted per module.
+- A 400-module stratified sample of a retained pre-merge PetClinic IR tree
+  showed `-O1`, `-Os` and `-Oz` produce the same object size as `-O2` on
+  generated IR (11.38/11.38/11.35/11.35 MiB), so lowering the optimization
+  level selectively does not reduce size. The remaining 361 MiB leaves
+  `__text` (198 MB), the resource image (75 MB in `__TEXT,__const`),
+  `__cstring` (52 MB) and `__DATA_CONST,__const` (46 MB, about 56% reflection
+  tables and 34% vtables).
+  Reflection-table compaction, inherited-vtable sharing, and merging IR
+  modules per Clang batch (to remove per-module `cc1` startup and enable
+  cross-module DCE) are the next measured opportunities.

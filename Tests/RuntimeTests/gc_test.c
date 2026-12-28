@@ -16,15 +16,26 @@ typedef struct node {
 static void *root;
 static void *weak_key, *weak_value;
 static int weak_marked;
+static void *pinned_key;
 static int released;
 static int failures;
 
 static void sb_gc_scan_object(void *obj, size_t cell) {
-    sb_gc_mark_range((char *)obj + sizeof(void *), (char *)obj + cell);
+    sb_gc_visit_range((char *)obj + sizeof(void *), (char *)obj + cell);
+}
+
+static void sb_gc_scan_part(void *obj, size_t cell, const char *from, const char *to) {
+    (void)cell;
+    sb_gc_visit_range(from > (char *)obj ? from : (char *)obj + sizeof(void *), to);
+}
+
+static const char *sb_gc_name(void *obj) {
+    (void)obj;
+    return "a node";
 }
 
 static void sb_gc_mark_roots(void) {
-    sb_gc_mark((uintptr_t)root);
+    sb_gc_visit(&root);
 }
 
 static int sb_gc_mark_weak(void) {
@@ -32,7 +43,7 @@ static int sb_gc_mark_weak(void) {
         return 0;
     }
     weak_marked = 1;
-    sb_gc_mark((uintptr_t)weak_value);
+    sb_gc_visit(&weak_value);
     return 1;
 }
 
@@ -41,6 +52,15 @@ static void sb_gc_clear_weak(void) {
         weak_key = weak_value = NULL;
     }
     weak_marked = 0;
+}
+
+static void sb_gc_pin_keys(void) {
+    sb_gc_pin(pinned_key);
+}
+
+static void sb_gc_visit_weak(void) {
+    sb_gc_visit(&weak_key);
+    sb_gc_visit(&weak_value);
 }
 
 static void sb_gc_release(void *obj) {
@@ -65,6 +85,12 @@ static void *start_of(void *p) {
 static void collect(void) {
     sb_gc_self->stack_base = NULL;
     sb_gc_collect();
+}
+
+static void collect_young(void) {
+    sb_gc_self->stack_base = NULL;
+    atomic_store(&sb_gc_want_full, 0);
+    sb_gc_collect_some();
 }
 
 static int all_zero(const char *p, size_t n) {
@@ -197,6 +223,193 @@ static void test_large(void) {
     check(!start_of(p), "a dead large object is unmapped");
 }
 
+static node_t *new_node(void) {
+    return sb_gc_alloc(sizeof(node_t), SB_GC_OBJECT);
+}
+
+static void test_young(void) {
+    node_t *old = root = new_node();
+    collect();
+    // An old object, and one that dies old.
+    old->next = new_node();
+    sb_gc_touch(&old->next);
+    node_t *young = old->next, *dead = new_node();
+    collect_young();
+    check(start_of(young) == young, "a store in an old object with a card keeps a young one");
+    check(!start_of(dead), "a young collection frees a dead young object");
+    old->next = NULL;
+    collect_young();
+    check(start_of(young) == young, "a young collection leaves old objects alone");
+    collect();
+    check(!start_of(young), "a full collection frees a dead old object");
+
+    // Without a card, only a full collection would find it.
+    old->next = new_node();
+    young = old->next;
+    int verify = sb_gc_verify;
+    sb_gc_verify = 0;
+    collect_young();
+    sb_gc_verify = verify;
+    check(!start_of(young), "a young collection does not look at clean old objects");
+    old->next = NULL;
+
+    // An array over many cards: the last reference is far from its start.
+    size_t length = 200000;
+    void **large = root = sb_gc_alloc(length * sizeof(void *), SB_GC_OBJECT);
+    void **middle = large[1] = sb_gc_alloc(1000 * sizeof(void *), SB_GC_OBJECT);
+    collect();
+    large[length - 1] = new_node();
+    sb_gc_touch(&large[length - 1]);
+    middle[999] = new_node();
+    sb_gc_touch(&middle[999]);
+    collect_young();
+    check(start_of(large[length - 1]) && start_of(middle[999]), "cards find the changed end of an old array");
+    collect_young();
+    check(start_of(large[length - 1]) && start_of(middle[999]), "what a young collection kept is old");
+
+    // The runtime writes its own structs and buffers without cards.
+    void **refs = root = sb_gc_alloc(40 * sizeof(void *), SB_GC_REFS);
+    node_t *plain = refs[0] = sb_gc_alloc(sizeof(node_t), SB_GC_STRUCT);
+    collect();
+    refs[39] = new_node();
+    plain->next = new_node();
+    collect_young();
+    check(start_of(refs[39]) && start_of(plain->next), "old structs and buffers are always scanned");
+
+    // An object that a stack pointed to can still change without a card.
+    root = NULL;
+    void *stack[1] = {new_node()};
+    node_t *held = stack[0];
+    sb_gc_self->stack_base = (char *)(stack + 1);
+    sb_gc_self->stack_top = stack;
+    sb_gc_collect();
+    root = held;
+    held->next = new_node();
+    collect_young();
+    check(start_of(held) && start_of(held->next), "an object on a stack is scanned once more");
+    root = NULL;
+    collect();
+    check(sb_gc_live == 0, "nothing old is left");
+}
+
+// Keep one node of every 100 in a list, and drop the others.
+static node_t *sparse_list(int kept) {
+    node_t *head = NULL;
+    sb_gc_enabled = 0;
+    for (int i = 0; i < kept * 100; i++) {
+        node_t *n = new_node();
+        n->value = i;
+        if (i % 100 == 0) {
+            n->next = head;
+            head = n;
+        }
+    }
+    sb_gc_enabled = 1;
+    return head;
+}
+
+static int is_sparse_list(node_t *p, int kept) {
+    for (int i = kept - 1; i >= 0; i--, p = p->next) {
+        if (!p || start_of(p) != p || p->value != i * 100) {
+            return 0;
+        }
+    }
+    return !p;
+}
+
+static size_t busy_chunks(void) {
+    size_t n = 0;
+    for (sb_gc_chunk_t *c = sb_gc_chunks; c; c = c->next) {
+        n += c->live != 0;
+    }
+    return n;
+}
+
+static void test_moving(void) {
+    const int kept = 20000; // two and a half chunks of them, spread over 250
+    sb_gc_moves = 1;
+    root = NULL;
+    collect();
+    for (int young = 0; young < 2; young++) {
+        node_t *before = root = sparse_list(kept);
+        if (young) {
+            collect_young();
+        } else {
+            collect();
+        }
+        check(root != before && !start_of(before), "survivors leave a chunk that is nearly empty");
+        check(is_sparse_list(root, kept), "references follow the survivors");
+        check(busy_chunks() < 8, "survivors share a few chunks");
+    }
+
+    // An old object refers to new ones, by a card.
+    node_t *old = root;
+    node_t *fresh = sparse_list(kept);
+    old->other = fresh;
+    sb_gc_touch(&old->other);
+    collect_young();
+    check(root == old, "a young collection leaves old objects in place");
+    check(old->other != fresh && is_sparse_list(old->other, kept), "a card finds a reference to correct");
+
+    // Pinned objects stay, and so do those that share their chunk.
+    void *stack[1];
+    root = NULL;
+    collect();
+    node_t *list = root = sparse_list(kept);
+    node_t *third = list->next->next;
+    stack[0] = &third->value;
+    sb_gc_self->stack_base = (char *)(stack + 1);
+    sb_gc_self->stack_top = stack;
+    sb_gc_collect();
+    check(is_sparse_list(root, kept), "references to pinned and moved objects are both right");
+    check(start_of(third) == third && third->value == (kept - 3) * 100, "an object that a stack points into stays");
+    pinned_key = sparse_list(1);
+    collect();
+    check(sb_gc_live == (size_t)kept * sizeof(node_t), "a pin keeps nothing alive");
+    pinned_key = NULL;
+    list = root = sparse_list(kept);
+    node_t *last = list;
+    while (last->next) {
+        last = last->next;
+    }
+    sb_gc_stay(last);
+    for (int i = 0; i < 3; i++) {
+        collect();
+    }
+    check(start_of(last) == last && is_sparse_list(root, kept), "an object that must stay does");
+
+    // The keys and values of weak tables.
+    list = root = sparse_list(kept);
+    weak_key = list->next;
+    weak_value = sparse_list(1);
+    void *value = weak_value;
+    collect();
+    check(weak_key == ((node_t *)root)->next && weak_value != value, "weak tables follow the objects");
+    root = weak_key = weak_value = NULL;
+    collect();
+    check(sb_gc_live == 0, "nothing is left after moving");
+    sb_gc_moves = 0;
+}
+
+static void test_old_limit(void) {
+    size_t cycles = sb_gc_cycles;
+    node_t *head = NULL;
+    int full = 0;
+    sb_gc_self->stack_base = NULL;
+    for (int i = 0; i < 12000000; i++) {
+        node_t *n = new_node();
+        n->next = i % 3000000 ? head : NULL; // three collections' worth at a time
+        root = head = n;
+        if (sb_gc_cycles != cycles) {
+            cycles = sb_gc_cycles;
+            full += !sb_gc_young;
+        }
+    }
+    check(full > 0 && full < 5, "old objects that pile up bring a full collection");
+    root = NULL;
+    collect();
+}
+
 #define WORKERS 4
 #define LIST 2000
 
@@ -294,11 +507,15 @@ int main(void) {
     unsetenv("SPACEBOUND_GC_STRESS");
     unsetenv("SPACEBOUND_GC_LOG");
     sb_gc_start(NULL);
+    sb_gc_moves = 0; // most tests know objects by their address
     test_cells();
     test_graph();
     test_long_list();
     test_weak_and_native();
     test_large();
+    test_young();
+    test_moving();
+    test_old_limit();
     test_threads();
     test_budget();
     if (failures) {

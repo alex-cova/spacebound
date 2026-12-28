@@ -9,8 +9,8 @@ struct ProxyCall {
     /// Its code, the same in every module that has it.
     let definition: String
 
-    init(owner: String, name: String, descriptor: String) {
-        let symbol = "sb_px_" + mangleMethod(className: owner, name: name, descriptor: descriptor)
+    init(owner: String, name: String, descriptor: String, linkage: String = "linkonce_odr ") {
+        let symbol = proxySymbol(owner: owner, name: name, descriptor: descriptor)
         self.symbol = symbol
         let (kinds, returned) = splitRawDescriptor(descriptor) ?? ([], "V")
         var lines: [String] = []
@@ -28,7 +28,7 @@ struct ProxyCall {
         let expected = result == "ptr" && type != "java/lang/Object" ? text("type", type) : nil
 
         let parameters = ["ptr %self"] + kinds.enumerated().map { "\(reflectSlotLLVMType($1) ?? "ptr") %a\($0)" }
-        lines.append("define linkonce_odr \(result) @\(symbol)(\(parameters.joined(separator: ", "))) {")
+        lines.append("define \(linkage)\(result) @\(symbol)(\(parameters.joined(separator: ", "))) \(LineTable.caller) {")
         lines.append("  %args = call ptr @spacebound_new_objarray(ptr @spacebound_Object_class, i32 \(kinds.count))")
         for (i, kind) in kinds.enumerated() {
             var value = "%a\(i)"
@@ -61,6 +61,10 @@ struct ProxyCall {
     }
 }
 
+func proxySymbol(owner: String, name: String, descriptor: String) -> String {
+    "sb_px_" + mangleMethod(className: owner, name: name, descriptor: descriptor)
+}
+
 /// The table that lets the runtime call the methods of a JDK interface on a
 /// proxy, for example those of a `Runnable` that a thread runs. Entries are
 /// the number of a method in a vtable and its `ProxyCall`.
@@ -73,7 +77,9 @@ func proxyCallTable(of classFile: ClassFile, context: CodegenContext) -> (symbol
     for method in classFile.methods where method.accessFlags & 0x000A == 0 && method.name != "<clinit>" {
         guard let slot = vtableIndex(of: method.name, descriptor: method.descriptor, in: context) else { continue }
         let call = ProxyCall(owner: classFile.thisClass, name: method.name, descriptor: method.descriptor)
-        definitions.append(call.definition)
+        if !context.definesProxyCall(classFile.thisClass, name: method.name, descriptor: method.descriptor) {
+            definitions.append(call.definition)
+        }
         entries.append("{ i64, ptr } { i64 \(slot), ptr @\(call.symbol) }")
     }
     guard !entries.isEmpty else { return nil }

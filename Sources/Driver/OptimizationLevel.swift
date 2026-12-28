@@ -7,8 +7,9 @@ public enum OptimizationLevel: String, Sendable, Codable, CaseIterable {
     case speed = "2"
 
     /// Flags for a textual LLVM IR module. The IR carries no TBAA metadata,
-    /// `nsw`, or fast-math flags, so the level alone is enough.
-    var irFlags: [String] { ["-O\(rawValue)"] }
+    /// `nsw`, or fast-math flags, so the level alone is enough for the code.
+    /// The sections are for the linker, as below.
+    var irFlags: [String] { ["-O\(rawValue)", "-ffunction-sections"] }
 
     /// Flags for the C runtime and launcher. Above `-O0`, Clang acts on
     /// assumptions the runtime does not meet or that change JVM results:
@@ -21,10 +22,14 @@ public enum OptimizationLevel: String, Sendable, Codable, CaseIterable {
     /// A section for each function and each variable lets the linker leave out
     /// what a program doesn't use. See `unusedCodeFlags`.
     var cFlags: [String] {
+        // Stack traces follow the frame pointers, through the functions of the
+        // runtime as well. No native exception or unwinder walks these frames,
+        // so omit the unwind tables that would otherwise fill the image.
         let sections = ["-ffunction-sections", "-fdata-sections"]
+        let noUnwind = ["-fno-omit-frame-pointer", "-fno-unwind-tables", "-fno-asynchronous-unwind-tables"]
         return switch self {
-        case .none: ["-O0"] + sections
-        case .speed: ["-O2", "-fno-strict-aliasing", "-fwrapv", "-ffp-contract=off"] + sections
+        case .none: ["-O0"] + sections + noUnwind
+        case .speed: ["-O2", "-fno-strict-aliasing", "-fwrapv", "-ffp-contract=off"] + sections + noUnwind
         }
     }
 }

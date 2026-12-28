@@ -1,0 +1,8 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" th:replace="~{layout :: page(~{::form}, 'form')}">
+<form th:object="${owner}" method="post" th:action="@{/owners/new}">
+  <p th:each="name : ${ {'firstName', 'lastName', 'city', 'telephone'} }">
+    <input type="text" th:field="*{__${name}__}" /><em th:if="${#fields.hasErrors(name)}" th:errors="*{__${name}__}">Error</em>
+  </p>
+</form>
+</html>

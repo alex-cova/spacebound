@@ -92,6 +92,9 @@ What is unsupported by design:
 | 191 | Starts or serves a JVM |
 | 37 | The vector incubator |
 
+A class whose name with its package is longer than 500 bytes stops the build.
+The JVM takes 65,535. The longest name in the libraries of the test programs has 213.
+
 The full tables, for programs too:
 
 - [`java-base-inventory.tsv`](java-base-inventory.tsv): each class, its status, where its code comes from, and its blockers
@@ -399,3 +402,9 @@ nothing about programs in which many threads work at once.
    The build keeps Spring metadata resource classes narrowly by reachable
    factory/auto-config conditions and Hibernate runs with its no-proxy
    `BytecodeProvider` (runtime class definition is not supported).
+
+[`fixtures/clinic`](../fixtures/clinic) is a larger program: pages made from
+templates (Thymeleaf), forms and their messages in two languages, and a database
+(Hibernate over H2). Nothing in it is written for Spacebound.
+`scripts/check-clinic.sh`, which `check-boot.sh` runs too, asks it twenty
+questions on the JVM and natively and compares the answers.

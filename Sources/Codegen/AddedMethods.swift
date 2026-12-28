@@ -38,7 +38,6 @@ extension MethodEmitter {
         let signature = "'\(types.last ?? "void") \(owner.replacingOccurrences(of: "/", with: ".")).\(name)("
             + types.dropLast().joined(separator: ", ") + ")'"
         let (label, length) = stringConstant(signature, prefix: ".native")
-        syncLine(at: offset)
         declares.insert("declare void @spacebound_throw_missing_native(ptr)")
         emit("  call void @spacebound_throw_missing_native(ptr \(constPtr(label, length)))")
         if parsed.returns != nil {
@@ -71,7 +70,7 @@ extension ModuleGen {
             llvmDeclare(
                 mangled: mangleMethod(className: owner, name: method.name, descriptor: method.descriptor),
                 returns: parsed.returns, params: parsed.parameters, isStatic: isStatic
-            ).replacingOccurrences(of: "declare ", with: "define ") + " {"
+            ).replacingOccurrences(of: "declare ", with: "define ") + " \(LineTable.caller) {"
         ]
         if let initialized = initGuardClass(for: added.className, context: context) {
             declares.insert("declare void @\(mangleGuard(className: initialized))()")
@@ -125,7 +124,8 @@ extension ModuleGen {
                 let caller = calls.methods.first,
                 let analysis = try? analyzeMethod(calls, caller, hierarchy: context.hierarchy),
                 var emitter = try? MethodEmitter(
-                    classFile: calls, method: caller, analysis: analysis, context: context, source: source),
+                    classFile: calls, method: caller, analysis: analysis, context: context, source: source,
+                    nodes: nil),
                 let body = try? emitter.run(
                     declares: &added, fieldGlobals: &globals, stringConstants: &stringConstants,
                     stringStaticInits: &stringStaticInits)
@@ -140,7 +140,7 @@ extension ModuleGen {
             return llvmDeclare(
                 mangled: nativeCaller(of: method, in: owner), returns: parsed.returns, params: parsed.parameters,
                 isStatic: false
-            ).replacingOccurrences(of: "declare ", with: "define weak ") + """
+            ).replacingOccurrences(of: "declare ", with: "define weak ") + " \(LineTable.caller)" + """
                  {
                   call void @spacebound_trap_unimplemented_jdk(ptr \(constPtr(label, length)))
                   ret \(parsed.returns == nil ? "void" : "\(result) zeroinitializer")

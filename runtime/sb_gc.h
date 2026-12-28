@@ -24,9 +24,32 @@
 //     touch no Java object in between;
 //   - release mutexes before sb_gc_leave_safe, which can block.
 //
+// Generations. The mark bit is also the age: what a
+// collection leaves is old, and keeps its mark. A young collection starts from
+// the roots, stops at old objects, and frees only what was allocated since the
+// last one. It has to find the old objects that got a new reference:
+//   - compiled code and sb_gc_touch note the place of a store in a card;
+//   - an object that a stack or register has pointed to since it was new is
+//     scanned once more. The frame that made it can still fill it in, without
+//     cards;
+//   - buffers and structs of the runtime are always scanned.
+// A full collection forgets all marks first. It runs when the old objects have
+// doubled, and when the program asks.
+//
+// Moving. After marking, the survivors of chunks that are nearly empty go to
+// free cells of other chunks, and those chunks are free as a whole. References
+// are of two kinds:
+//   - sb_gc_visit takes the address of one. The collector can change it;
+//   - sb_gc_mark takes a word that may be one. Its object is pinned: it stays
+//     where it is in this collection.
+// Objects of the kinds NATIVE, REFS and STRUCT never move, nor do large ones,
+// nor any that sb_gc_stay was called for. A place that holds a reference to a
+// heap object and that the hooks visit in neither way will be wrong after a
+// collection, even if something else keeps the object alive.
+//
 // Stacks and registers are scanned conservatively, interior pointers
-// included, so C locals and compiled frames need no registration. Memory
-// from malloc is never scanned.
+// included, so C locals and compiled frames need no registration, and what
+// they point to is pinned. Memory from malloc is never scanned.
 #ifndef SB_GC_H
 #define SB_GC_H
 
@@ -61,6 +84,7 @@ typedef enum {
     SB_GC_ATOMIC, // holds no references; never scanned
     SB_GC_NATIVE, // like OBJECT, and the release hook runs before it is freed
     SB_GC_REFS, // raw reference buffer: every word is scanned
+    SB_GC_STRUCT, // like OBJECT, for structs that the runtime writes without cards
     SB_GC_KINDS
 } sb_gc_kind_t;
 
@@ -72,10 +96,16 @@ typedef struct sb_gc_chunk {
     size_t mapped; // bytes to unmap; 0 for a small-object chunk
     size_t cursor; // cells from here on belong to no thread
     size_t fresh; // cells from here on have never belonged to one, and are zero
+    size_t live; // cells that the last collection left
     int kind;
     int size_class; // -1 for a large object
+    int touched; // cells were handed out since the last collection
+    int leaving; // its objects are moving out
     uint64_t used[SB_GC_WORDS];
-    uint64_t mark[SB_GC_WORDS];
+    uint64_t mark[SB_GC_WORDS]; // reached, now or in an earlier collection
+    uint64_t pin[SB_GC_WORDS]; // must not move in this collection
+    uint64_t stay[SB_GC_WORDS]; // must never move
+    uint64_t *checked; // the marks of a young collection while a full one checks it
 } sb_gc_chunk_t;
 
 _Static_assert(sizeof(sb_gc_chunk_t) <= SB_GC_HEADER_SIZE, "chunk header must fit");
@@ -101,6 +131,8 @@ typedef struct {
 #define SB_GC_RUN_BYTES 8192 // zeroed at once, so that it stays in the cache
 
 #define SB_GC_REGISTERS 32
+#define SB_GC_MIN_GAIN 8 // move objects only if this many chunks become free
+#define SB_GC_NEAR 64 // a word this close to an object pins it
 #define SB_GC_THREAD_ROOTS 8
 
 typedef struct sb_gc_thread {
@@ -114,19 +146,56 @@ typedef struct sb_gc_thread {
     int nroots;
     uintptr_t registers[SB_GC_REGISTERS];
     struct sb_gc_cache *cache; // what it allocates from
-    void *trace; // where the thread keeps the trace of its calls
-    size_t *trace_length;
+    // For traces, and to stop the thread. See spacebound_enter_slow.
+    void **runs;
+    uintptr_t frame; // where it stopped
+    const char *stack_limit;
+    _Atomic(const char *) *stack_check;
 } sb_gc_thread_t;
 
 // Provided by the including file. All run while the world is stopped.
-static void sb_gc_scan_object(void *obj, size_t cell); // visit an OBJECT/NATIVE cell
+static void sb_gc_scan_object(void *obj, size_t cell); // visit an OBJECT/NATIVE/STRUCT cell
+// Visit what an OBJECT cell has in [from, to), or more of it.
+static void sb_gc_scan_part(void *obj, size_t cell, const char *from, const char *to);
+static const char *sb_gc_name(void *obj); // for messages
 static void sb_gc_mark_roots(void); // process-wide roots
 static int sb_gc_mark_weak(void); // mark values whose keys are live; 1 if any was new
 static void sb_gc_clear_weak(void); // drop table entries whose keys are dead
+static void sb_gc_pin_keys(void); // sb_gc_pin the live objects whose address is a key
+static void sb_gc_visit_weak(void); // sb_gc_visit what the weak tables hold
 static void sb_gc_release(void *obj); // free native resources of a dead NATIVE object
 
 // Read by compiled code at loop back edges. Nonzero asks threads to stop.
 _Atomic int spacebound_gc_stop = 0;
+
+// One byte for each KiB of memory. Set when a reference is stored there.
+// Places 2 GiB apart share one, which costs time and no correctness.
+#define SB_GC_CARD_SHIFT 10
+#define SB_GC_CARD_SIZE ((size_t)1 << SB_GC_CARD_SHIFT)
+#define SB_GC_CARDS ((size_t)1 << 21)
+unsigned char spacebound_gc_cards[SB_GC_CARDS];
+
+static inline unsigned char *sb_gc_card(const void *p) {
+    return &spacebound_gc_cards[((uintptr_t)p >> SB_GC_CARD_SHIFT) & (SB_GC_CARDS - 1)];
+}
+
+// After storing a reference in an object that this function did not make. The
+// test keeps threads from writing the same cache line all the time.
+static inline void sb_gc_touch(const void *slot) {
+    unsigned char *card = sb_gc_card(slot);
+    if (!__atomic_load_n(card, __ATOMIC_RELAXED)) {
+        __atomic_store_n(card, 1, __ATOMIC_RELAXED);
+    }
+}
+
+static inline void sb_gc_touch_range(const void *from, size_t bytes) {
+    for (size_t at = 0; at < bytes; at += SB_GC_CARD_SIZE) {
+        sb_gc_touch((const char *)from + at);
+    }
+    if (bytes) {
+        sb_gc_touch((const char *)from + bytes - 1);
+    }
+}
 
 static sb_gc_chunk_t **sb_gc_map[SB_GC_MAP_LEVEL];
 static sb_gc_chunk_t *sb_gc_chunks = NULL;
@@ -173,15 +242,34 @@ static int sb_gc_log = 0;
 static long sb_gc_stress = 0; // collect every N allocations; poisons freed cells
 static long sb_gc_stress_count = 0;
 static size_t sb_gc_min_threshold = (size_t)32 << 20;
-static size_t sb_gc_threshold = (size_t)32 << 20;
+static size_t sb_gc_threshold = (size_t)32 << 20; // allocate this much between two
 // Bytes given to threads since the last collection, used by them or not.
 static _Atomic size_t sb_gc_since = 0;
 static size_t sb_gc_live = 0; // bytes that survived the last collection
+static size_t sb_gc_old_limit = (size_t)32 << 20; // a full collection comes when more than this is live
+static _Atomic size_t sb_gc_external = 0; // malloc memory noted since the last full one
+static _Atomic int sb_gc_want_full = 0;
+static int sb_gc_young = 0; // the running collection is a young one
+static int sb_gc_verify = 0; // check each young collection against a full one
+static int sb_gc_checking = 0; // that check is running
+static void *sb_gc_scanning = NULL; // for the message of the check
 static size_t sb_gc_cycles = 0;
+static int sb_gc_moves = 1; // move survivors at all
+static int sb_gc_updating = 0; // references follow the objects that moved
+static size_t sb_gc_moved = 0; // objects that the last collection moved
 
-static void **sb_gc_stack = NULL; // objects marked but not yet scanned
-static size_t sb_gc_stack_len = 0;
-static size_t sb_gc_stack_cap = 0;
+typedef struct {
+    void **items;
+    size_t count;
+    size_t capacity;
+} sb_gc_list_t;
+
+static sb_gc_list_t sb_gc_gray; // objects marked but not yet scanned
+static sb_gc_list_t sb_gc_scanned; // objects a young collection marked and scanned
+// Objects that stacks and registers point to: in this collection, and in the
+// last one.
+static sb_gc_list_t sb_gc_held;
+static sb_gc_list_t sb_gc_held_before;
 
 // ---------------------------------------------------------------------------
 // Chunks and the page map.
@@ -278,6 +366,8 @@ static sb_gc_chunk_t *sb_gc_new_chunk(int kind, int size_class) {
     c->kind = kind;
     c->size_class = size_class;
     c->cursor = 0;
+    c->live = 0;
+    memset(c->stay, 0, sizeof(c->stay));
     return c;
 }
 
@@ -333,6 +423,7 @@ static int sb_gc_claim(sb_gc_range_t *range, int kind, int k) {
                 to = c->ncells;
             }
             c->cursor = to;
+            c->touched = 1;
             size_t open = sb_gc_count_free(c, from, to);
             if (open == 0) {
                 continue;
@@ -465,6 +556,7 @@ static void *sb_gc_alloc_large(size_t size, int kind) {
     c->kind = kind;
     c->size_class = -1;
     c->used[0] = 1;
+    c->touched = 1;
     c->next = sb_gc_chunks;
     sb_gc_chunks = c;
     return sb_gc_data(c);
@@ -493,36 +585,156 @@ static inline void *sb_gc_find(uintptr_t p, sb_gc_chunk_t **chunk, size_t *index
     return (void *)(data + i * c->cell);
 }
 
-static void sb_gc_push(void *obj) {
-    if (sb_gc_stack_len == sb_gc_stack_cap) {
-        size_t cap = sb_gc_stack_cap ? sb_gc_stack_cap * 2 : 4096;
-        void **grown = realloc(sb_gc_stack, cap * sizeof(void *));
+static void sb_gc_append(sb_gc_list_t *list, void *obj) {
+    if (list->count == list->capacity) {
+        size_t capacity = list->capacity ? list->capacity * 2 : 4096;
+        void **grown = realloc(list->items, capacity * sizeof(void *));
         if (!grown) {
             fprintf(stderr, "spacebound: out of memory while collecting\n");
             exit(1);
         }
-        sb_gc_stack = grown;
-        sb_gc_stack_cap = cap;
+        list->items = grown;
+        list->capacity = capacity;
     }
-    sb_gc_stack[sb_gc_stack_len++] = obj;
+    list->items[list->count++] = obj;
 }
 
-// Mark the object `word` points into, if it points into one.
-static inline void sb_gc_mark(uintptr_t word) {
-    sb_gc_chunk_t *c;
-    size_t i;
-    void *obj = sb_gc_find(word, &c, &i);
-    if (!obj) {
-        return;
+// The young collection left out an object that a full one reaches: a store
+// without a card.
+__attribute__((noinline)) static void sb_gc_missed(void *obj) {
+    fprintf(stderr, "spacebound: gc: a young collection missed %s at %p", sb_gc_name(obj), obj);
+    if (sb_gc_scanning) {
+        fprintf(stderr, ", which %s at %p refers to", sb_gc_name(sb_gc_scanning), sb_gc_scanning);
+    } else {
+        fprintf(stderr, ", which a root refers to");
     }
+    fprintf(stderr, "\n");
+    abort();
+}
+
+static inline void sb_gc_mark_cell(sb_gc_chunk_t *c, size_t i, void *obj) {
     uint64_t bit = (uint64_t)1 << (i & 63);
     if (c->mark[i / 64] & bit) {
         return;
     }
+    if (__builtin_expect(sb_gc_checking, 0) && !(c->checked[i / 64] & bit)) {
+        sb_gc_missed(obj);
+    }
     c->mark[i / 64] |= bit;
     if (c->kind != SB_GC_ATOMIC) {
-        sb_gc_push(obj);
+        sb_gc_append(&sb_gc_gray, obj);
     }
+}
+
+static inline void sb_gc_pin_cell(sb_gc_chunk_t *c, size_t i) {
+    c->pin[i / 64] |= (uint64_t)1 << (i & 63);
+}
+
+static void sb_gc_pin(void *obj) {
+    sb_gc_chunk_t *c;
+    size_t i;
+    if (sb_gc_find((uintptr_t)obj, &c, &i)) {
+        sb_gc_pin_cell(c, i);
+    }
+}
+
+// The object will never move again. Any thread can call this while it runs.
+static void sb_gc_stay(void *obj) {
+    sb_gc_chunk_t *c = sb_gc_chunk_of((uintptr_t)obj);
+    if (c && c->size_class >= 0) {
+        size_t i = ((uintptr_t)obj - (uintptr_t)sb_gc_data(c)) / c->cell;
+        uint64_t bit = (uint64_t)1 << (i & 63);
+        if (!(__atomic_load_n(&c->stay[i / 64], __ATOMIC_RELAXED) & bit)) {
+            __atomic_fetch_or(&c->stay[i / 64], bit, __ATOMIC_RELAXED);
+        }
+    }
+}
+
+// Mark the object `word` points into, if it points into one, and pin it.
+static inline void sb_gc_mark(uintptr_t word) {
+    if (sb_gc_updating) {
+        return;
+    }
+    sb_gc_chunk_t *c;
+    size_t i;
+    void *obj = sb_gc_find(word, &c, &i);
+    if (obj) {
+        sb_gc_pin_cell(c, i);
+        sb_gc_mark_cell(c, i, obj);
+    }
+}
+
+// Where an object is now. The first word of its old cell says so.
+static inline void *sb_gc_forward(void *obj) {
+    sb_gc_chunk_t *c = sb_gc_chunk_of((uintptr_t)obj);
+    if (!c || !c->leaving) {
+        return obj;
+    }
+    size_t i = ((uintptr_t)obj - (uintptr_t)sb_gc_data(c)) / c->cell;
+    return (c->pin[i / 64] | c->stay[i / 64]) >> (i & 63) & 1 ? obj : *(void **)obj;
+}
+
+// The same for a place that holds a reference and nothing else. After objects
+// moved, this corrects it.
+static inline void sb_gc_visit(void *place) {
+    void *obj = *(void **)place;
+    if (!obj) {
+        return;
+    }
+    if (sb_gc_updating) {
+        void *now = sb_gc_forward(obj);
+        if (now != obj) {
+            *(void **)place = now;
+        }
+        return;
+    }
+    sb_gc_chunk_t *c;
+    size_t i;
+    void *start = sb_gc_find((uintptr_t)obj, &c, &i);
+    if (start) {
+        sb_gc_mark_cell(c, i, start);
+    }
+}
+
+static int sb_gc_compare(const void *a, const void *b) {
+    uintptr_t x = (uintptr_t) * (void *const *)a, y = (uintptr_t) * (void *const *)b;
+    return (x > y) - (x < y);
+}
+
+static int sb_gc_was_held(void *obj) {
+    return sb_gc_held_before.count
+        && bsearch(&obj, sb_gc_held_before.items, sb_gc_held_before.count, sizeof(void *), sb_gc_compare) != NULL;
+}
+
+// The same for a word of a thread, which can go on to fill in the object.
+static inline void sb_gc_mark_held(uintptr_t word) {
+    if (sb_gc_updating) {
+        return;
+    }
+    sb_gc_chunk_t *c = sb_gc_chunk_of(word);
+    size_t i;
+    if (!c) {
+        return;
+    }
+    // Optimized code can keep just an address near an object, such as that of
+    // the end of an array.
+    for (int side = -1; side <= 1; side += 2) {
+        size_t near = word - (uintptr_t)sb_gc_data(c) + (size_t)(side * SB_GC_NEAR);
+        if (near < c->ncells * c->cell) {
+            sb_gc_pin_cell(c, near / c->cell);
+        }
+    }
+    void *obj = sb_gc_find(word, &c, &i);
+    if (!obj) {
+        return;
+    }
+    sb_gc_pin_cell(c, i);
+    if (c->kind == SB_GC_OBJECT && !sb_gc_checking
+        && (sb_gc_held.count == 0 || sb_gc_held.items[sb_gc_held.count - 1] != obj)
+        && (!(c->mark[i / 64] >> (i & 63) & 1) || sb_gc_was_held(obj))) {
+        sb_gc_append(&sb_gc_held, obj);
+    }
+    sb_gc_mark_cell(c, i, obj);
 }
 
 // True for a marked object and for anything outside the heap, such as class
@@ -546,14 +758,297 @@ __attribute__((no_sanitize("address"))) static void sb_gc_mark_range(const void 
     }
 }
 
+// The same for places that all hold a reference and nothing else.
+static void sb_gc_visit_range(const void *from, const void *to) {
+    uintptr_t p = ((uintptr_t)from + sizeof(void *) - 1) & ~(uintptr_t)(sizeof(void *) - 1);
+    for (; p + sizeof(void *) <= (uintptr_t)to; p += sizeof(void *)) {
+        sb_gc_visit((void *)p);
+    }
+}
+
+__attribute__((no_sanitize("address"))) static void sb_gc_mark_held_range(const void *from, const void *to) {
+    uintptr_t p = ((uintptr_t)from + sizeof(void *) - 1) & ~(uintptr_t)(sizeof(void *) - 1);
+    for (; p + sizeof(void *) <= (uintptr_t)to; p += sizeof(void *)) {
+        sb_gc_mark_held(*(const uintptr_t *)p);
+    }
+}
+
+static inline void sb_gc_scan(void *obj, sb_gc_chunk_t *c) {
+    sb_gc_scanning = obj;
+    if (c->kind == SB_GC_REFS) {
+        sb_gc_mark_range(obj, (char *)obj + c->cell);
+    } else {
+        sb_gc_scan_object(obj, c->cell);
+    }
+    sb_gc_scanning = NULL;
+}
+
 static void sb_gc_drain(void) {
-    while (sb_gc_stack_len > 0) {
-        void *obj = sb_gc_stack[--sb_gc_stack_len];
-        sb_gc_chunk_t *c = sb_gc_chunk_of((uintptr_t)obj);
-        if (c->kind == SB_GC_REFS) {
-            sb_gc_mark_range(obj, (char *)obj + c->cell);
+    while (sb_gc_gray.count > 0) {
+        void *obj = sb_gc_gray.items[--sb_gc_gray.count];
+        if (sb_gc_moves && sb_gc_young && !sb_gc_checking) {
+            sb_gc_append(&sb_gc_scanned, obj);
+        }
+        sb_gc_scan(obj, sb_gc_chunk_of((uintptr_t)obj));
+    }
+}
+
+// Scan the old objects of a chunk whose cards say that they changed.
+static void sb_gc_scan_cards(sb_gc_chunk_t *c) {
+    const char *data = sb_gc_data(c);
+    const char *end = data + c->ncells * c->cell;
+    for (const char *at = data; at < end; at += SB_GC_CARD_SIZE) {
+        const unsigned char *card = sb_gc_card(at);
+        // Eight cards at once: most are clean.
+        uint64_t eight;
+        if (((uintptr_t)card & 7) == 0 && at + 8 * SB_GC_CARD_SIZE <= end) {
+            memcpy(&eight, card, sizeof(eight));
+            if (!eight) {
+                at += 7 * SB_GC_CARD_SIZE;
+                continue;
+            }
+        }
+        if (!*card) {
+            continue;
+        }
+        const char *to = at + SB_GC_CARD_SIZE < end ? at + SB_GC_CARD_SIZE : end;
+        size_t last = (size_t)(to - 1 - data) / c->cell;
+        for (size_t i = (size_t)(at - data) / c->cell; i <= last; i++) {
+            if (c->mark[i / 64] >> (i & 63) & 1) {
+                void *obj = (void *)(data + i * c->cell);
+                sb_gc_scanning = obj;
+                sb_gc_scan_part(obj, c->cell, at, to);
+                sb_gc_scanning = NULL;
+            }
+        }
+    }
+}
+
+// What a young collection needs besides the roots.
+static void sb_gc_mark_from_old(void) {
+    for (size_t i = 0; i < sb_gc_held_before.count; i++) {
+        void *obj = sb_gc_held_before.items[i];
+        if (!sb_gc_updating && (i == 0 || obj != sb_gc_held_before.items[i - 1])) {
+            sb_gc_append(&sb_gc_gray, obj);
+        }
+    }
+    for (sb_gc_chunk_t *c = sb_gc_chunks; c; c = c->next) {
+        if (c->live == 0 || c->kind == SB_GC_ATOMIC) {
+            continue;
+        }
+        if (c->kind == SB_GC_OBJECT) {
+            sb_gc_scan_cards(c);
+            continue;
+        }
+        size_t words = (c->ncells + 63) / 64;
+        for (size_t w = 0; w < words; w++) {
+            for (uint64_t old = c->mark[w]; old; old &= old - 1) {
+                size_t i = w * 64 + (size_t)__builtin_ctzll(old);
+                sb_gc_scan(sb_gc_data(c) + i * c->cell, c);
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Moving.
+// ---------------------------------------------------------------------------
+
+static void sb_gc_mark_places(void);
+
+// Whether all of a chunk's live objects can move, and they are few. A chunk
+// that keeps one of them is not free, so moving the others would gain little.
+// Stress mode moves them all the same, to find places that don't follow. A
+// young collection doesn't know all the places that refer to an old object.
+static int sb_gc_can_leave(sb_gc_chunk_t *c, size_t *live) {
+    if (c->size_class < 0 || c->ncells == 0 || (c->kind != SB_GC_OBJECT && c->kind != SB_GC_ATOMIC)
+        || (sb_gc_young && c->live)) {
+        return 0;
+    }
+    size_t words = (c->ncells + 63) / 64;
+    size_t count = 0;
+    for (size_t w = 0; w < words; w++) {
+        uint64_t kept = c->mark[w] & (c->pin[w] | c->stay[w]);
+        if (kept && !sb_gc_stress) {
+            return 0;
+        }
+        count += (size_t)__builtin_popcountll(c->mark[w] & ~kept);
+    }
+    *live = count;
+    return count > 0 && (sb_gc_stress || count * 4 <= c->ncells);
+}
+
+typedef struct {
+    sb_gc_chunk_t *chunk;
+    size_t cell; // the next one to look at
+} sb_gc_target_t;
+
+// A free cell for an object that moves, in a chunk that keeps its own objects.
+static void *sb_gc_take_cell(sb_gc_target_t *target, sb_gc_chunk_t **candidates, int kind, int k) {
+    for (;;) {
+        sb_gc_chunk_t *c = target->chunk;
+        for (; c && target->cell < c->ncells; target->cell++) {
+            size_t i = target->cell;
+            uint64_t bit = (uint64_t)1 << (i & 63);
+            if (!(c->mark[i / 64] & bit)) {
+                // Dead objects of this chunk give up their cells here.
+                c->used[i / 64] |= bit;
+                c->mark[i / 64] |= bit;
+                c->stay[i / 64] &= ~bit;
+                c->touched = 1;
+                if (c->fresh <= i) {
+                    c->fresh = i + 1;
+                }
+                target->cell++;
+                return sb_gc_data(c) + i * c->cell;
+            }
+        }
+        c = *candidates;
+        if (c) {
+            *candidates = c->next_free;
         } else {
-            sb_gc_scan_object(obj, c->cell);
+            c = sb_gc_new_chunk(kind, k);
+            if (!c) {
+                return NULL;
+            }
+        }
+        *target = (sb_gc_target_t){c, 0};
+    }
+}
+
+// Correct the references in the objects that a collection marked.
+static void sb_gc_update_objects(void) {
+    if (sb_gc_young) {
+        for (size_t i = 0; i < sb_gc_scanned.count; i++) {
+            void *obj = sb_gc_forward(sb_gc_scanned.items[i]);
+            sb_gc_scan(obj, sb_gc_chunk_of((uintptr_t)obj));
+        }
+        return;
+    }
+    for (sb_gc_chunk_t *c = sb_gc_chunks; c; c = c->next) {
+        if (c->kind == SB_GC_ATOMIC) {
+            continue;
+        }
+        size_t words = (c->ncells + 63) / 64;
+        for (size_t w = 0; w < words; w++) {
+            uint64_t live = c->mark[w];
+            if (c->leaving) {
+                live &= c->pin[w] | c->stay[w];
+            }
+            for (; live; live &= live - 1) {
+                size_t i = w * 64 + (size_t)__builtin_ctzll(live);
+                sb_gc_scan(sb_gc_data(c) + i * c->cell, c);
+            }
+        }
+    }
+}
+
+static void sb_gc_move(void) {
+    // For each kind and size: chunks to empty, and chunks with room.
+    static sb_gc_chunk_t *leaving[SB_GC_KINDS][SB_GC_NSIZES];
+    static sb_gc_chunk_t *staying[SB_GC_KINDS][SB_GC_NSIZES];
+    static size_t objects[SB_GC_KINDS][SB_GC_NSIZES];
+    static size_t chunks[SB_GC_KINDS][SB_GC_NSIZES];
+    memset(leaving, 0, sizeof(leaving));
+    memset(staying, 0, sizeof(staying));
+    memset(objects, 0, sizeof(objects));
+    memset(chunks, 0, sizeof(chunks));
+    size_t busy = 0;
+    sb_gc_moved = 0;
+    for (sb_gc_chunk_t *c = sb_gc_chunks; c; c = c->next) {
+        if (c->size_class < 0 || c->ncells == 0) {
+            continue;
+        }
+        size_t live = 0;
+        busy += c->live || c->touched;
+        if (sb_gc_can_leave(c, &live)) {
+            c->next_free = leaving[c->kind][c->size_class];
+            leaving[c->kind][c->size_class] = c;
+            objects[c->kind][c->size_class] += live;
+            chunks[c->kind][c->size_class]++;
+            continue;
+        }
+        // Whether it is full shows when an object looks for a cell.
+        uint64_t any = 0;
+        for (size_t w = 0; w < (c->ncells + 63) / 64 && !any; w++) {
+            any = c->mark[w];
+        }
+        if (any) {
+            c->next_free = staying[c->kind][c->size_class];
+            staying[c->kind][c->size_class] = c;
+        }
+    }
+    // Moving costs a second look at every reference that marking followed, so
+    // it has to free some memory.
+    size_t gain = 0;
+    for (int kind = 0; kind < SB_GC_KINDS; kind++) {
+        for (int k = 0; k < SB_GC_NSIZES; k++) {
+            if (leaving[kind][k]) {
+                size_t needed = objects[kind][k] / leaving[kind][k]->ncells + 1;
+                gain += chunks[kind][k] > needed ? chunks[kind][k] - needed : 0;
+            }
+        }
+    }
+    if (!sb_gc_stress && (gain < SB_GC_MIN_GAIN || gain < busy / 8)) {
+        return;
+    }
+    // The sweep makes these lists again. Chunks that were free still are.
+    sb_gc_free_chunks = NULL;
+    for (sb_gc_chunk_t *c = sb_gc_chunks; c; c = c->next) {
+        if (c->size_class >= 0 && (c->ncells == 0 || (!c->touched && c->live == 0))) {
+            c->next_free = sb_gc_free_chunks;
+            sb_gc_free_chunks = c;
+        }
+    }
+    for (int kind = 0; kind < SB_GC_KINDS; kind++) {
+        for (int k = 0; k < SB_GC_NSIZES; k++) {
+            sb_gc_chunk_t *first = leaving[kind][k];
+            if (!first || (!sb_gc_stress && !staying[kind][k] && objects[kind][k] > (chunks[kind][k] - 1) * first->ncells)) {
+                continue; // no chunk would become free
+            }
+            sb_gc_target_t target = {NULL, 0};
+            for (sb_gc_chunk_t *c = first; c; c = c->next_free) {
+                size_t words = (c->ncells + 63) / 64;
+                size_t n = 0;
+                int full = 0;
+                for (size_t w = 0; w < words && !full; w++) {
+                    for (uint64_t live = c->mark[w] & ~(c->pin[w] | c->stay[w]); live; live &= live - 1) {
+                        size_t i = w * 64 + (size_t)__builtin_ctzll(live);
+                        char *from = sb_gc_data(c) + i * c->cell;
+                        void *to = sb_gc_take_cell(&target, &staying[kind][k], kind, k);
+                        if (!to) {
+                            full = 1;
+                            break;
+                        }
+                        memcpy(to, from, c->cell);
+                        *(void **)from = to;
+                        n++;
+                    }
+                }
+                if (full) {
+                    fprintf(stderr, "spacebound: out of memory while collecting\n");
+                    exit(1);
+                }
+                c->leaving = 1;
+                sb_gc_moved += n;
+            }
+        }
+    }
+    if (sb_gc_moved == 0) {
+        return;
+    }
+    sb_gc_updating = 1;
+    sb_gc_mark_places();
+    sb_gc_update_objects();
+    sb_gc_visit_weak();
+    sb_gc_updating = 0;
+    for (sb_gc_chunk_t *c = sb_gc_chunks; c; c = c->next) {
+        if (c->leaving) {
+            c->leaving = 0;
+            c->touched = 1;
+            for (size_t w = 0; w < (c->ncells + 63) / 64; w++) {
+                c->mark[w] &= c->pin[w] | c->stay[w];
+            }
         }
     }
 }
@@ -576,6 +1071,42 @@ static void sb_gc_sweep_dead(sb_gc_chunk_t *c, size_t w, uint64_t dead) {
     }
 }
 
+static void sb_gc_clean_cards(const char *from, size_t bytes) {
+    size_t first = ((uintptr_t)from >> SB_GC_CARD_SHIFT) & (SB_GC_CARDS - 1);
+    size_t count = (bytes >> SB_GC_CARD_SHIFT) + 1;
+    if (count > SB_GC_CARDS) {
+        count = SB_GC_CARDS;
+    }
+    size_t head = count < SB_GC_CARDS - first ? count : SB_GC_CARDS - first;
+    memset(spacebound_gc_cards + first, 0, head);
+    memset(spacebound_gc_cards, 0, count - head);
+}
+
+// Give the memory of free chunks back to the system, except for what the
+// program needs until the next collections. Such a chunk reads as zero again.
+static void sb_gc_return_memory(size_t live) {
+    const size_t page = 16384; // a multiple of every supported page size
+    size_t keep = (2 * sb_gc_threshold + live / 4) / SB_GC_CHUNK_SIZE;
+    for (sb_gc_chunk_t *c = sb_gc_free_chunks; c; c = c->next_free) {
+        if (c->ncells == 0) {
+            continue;
+        }
+        if (keep > 0) {
+            keep--;
+            continue;
+        }
+        char *start = (char *)c + page;
+        if (mmap(start, SB_GC_CHUNK_SIZE - page, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0)
+            != start) {
+            return; // the old memory is still there
+        }
+        memset(sb_gc_data(c), 0, page - SB_GC_HEADER_SIZE);
+        memset(c->used, 0, sizeof(c->used));
+        memset(c->mark, 0, sizeof(c->mark));
+        c->ncells = 0;
+    }
+}
+
 static size_t sb_gc_sweep(void) {
     size_t live = 0;
     memset(sb_gc_current, 0, sizeof(sb_gc_current));
@@ -584,16 +1115,24 @@ static size_t sb_gc_sweep(void) {
     sb_gc_chunk_t **link = &sb_gc_chunks;
     while (*link) {
         sb_gc_chunk_t *c = *link;
-        size_t count = 0;
-        size_t words = (c->ncells + 63) / 64;
-        for (size_t w = 0; w < words; w++) {
-            uint64_t dead = c->used[w] & ~c->mark[w];
-            if (dead && (c->kind == SB_GC_NATIVE || sb_gc_stress)) {
-                sb_gc_sweep_dead(c, w, dead);
+        size_t count = c->live;
+        if (c->touched || !sb_gc_young) {
+            size_t words = (c->ncells + 63) / 64;
+            count = 0;
+            for (size_t w = 0; w < words; w++) {
+                uint64_t dead = c->used[w] & ~c->mark[w];
+                if (dead && (c->kind == SB_GC_NATIVE || sb_gc_stress)) {
+                    sb_gc_sweep_dead(c, w, dead);
+                }
+                c->used[w] = c->mark[w];
+                c->stay[w] &= c->mark[w];
+                count += (size_t)__builtin_popcountll(c->used[w]);
             }
-            c->used[w] = c->mark[w];
-            c->mark[w] = 0;
-            count += (size_t)__builtin_popcountll(c->used[w]);
+            c->live = count;
+            c->touched = 0;
+        }
+        if (c->kind == SB_GC_OBJECT && c->ncells) {
+            sb_gc_clean_cards(sb_gc_data(c), c->ncells * c->cell);
         }
         live += count * c->cell;
         if (c->size_class < 0) {
@@ -612,6 +1151,9 @@ static size_t sb_gc_sweep(void) {
             sb_gc_partial[c->kind][c->size_class] = c;
         }
         link = &c->next;
+    }
+    if (!sb_gc_young) {
+        sb_gc_return_memory(live);
     }
     return live;
 }
@@ -648,6 +1190,16 @@ __attribute__((noinline)) static void sb_gc_save_context(sb_gc_thread_t *t) {
     t->stack_top = __builtin_frame_address(0);
 }
 
+// Compiled code looks at the flag in loops and at the limit in calls.
+static void sb_gc_ask_to_stop(int stop) {
+    for (sb_gc_thread_t *t = sb_gc_threads; t; t = t->next) {
+        if (t->stack_check) {
+            atomic_store_explicit(t->stack_check, stop ? (const char *)UINTPTR_MAX : t->stack_limit, memory_order_relaxed);
+        }
+    }
+    atomic_store(&spacebound_gc_stop, stop);
+}
+
 static void sb_gc_wait_for_world(void) {
     while (sb_gc_collecting) {
         pthread_cond_wait(&sb_gc_world_cv, &sb_gc_world_mu);
@@ -671,6 +1223,7 @@ __attribute__((noinline)) void spacebound_gc_poll(void) {
     pthread_mutex_lock(&sb_gc_world_mu);
     if (sb_gc_collecting) {
         sb_gc_save_context(t);
+        t->frame = (uintptr_t)__builtin_frame_address(0);
         sb_gc_set_stopped(t, 1);
         sb_gc_wait_for_world();
         sb_gc_set_stopped(t, 0);
@@ -691,6 +1244,8 @@ __attribute__((noinline)) static void sb_gc_enter_safe(void) {
     }
     pthread_mutex_lock(&sb_gc_world_mu);
     sb_gc_save_context(t);
+    // This function returns while the thread waits, but its caller doesn't.
+    t->frame = *(uintptr_t *)__builtin_frame_address(0);
     sb_gc_set_stopped(t, 1);
     pthread_mutex_unlock(&sb_gc_world_mu);
 }
@@ -785,13 +1340,13 @@ static void sb_gc_remove_thread(sb_gc_thread_t *t) {
 }
 
 static void sb_gc_mark_thread(sb_gc_thread_t *t) {
-    sb_gc_mark((uintptr_t)t->object);
+    sb_gc_mark_held((uintptr_t)t->object);
     for (int i = 0; i < t->nroots; i++) {
-        sb_gc_mark((uintptr_t)*t->roots[i]);
+        sb_gc_mark_held((uintptr_t)*t->roots[i]);
     }
     if (t->stack_base) {
-        sb_gc_mark_range(t->registers, t->registers + SB_GC_REGISTERS);
-        sb_gc_mark_range(t->stack_top, t->stack_base);
+        sb_gc_mark_held_range(t->registers, t->registers + SB_GC_REGISTERS);
+        sb_gc_mark_held_range(t->stack_top, t->stack_base);
     }
 }
 
@@ -812,7 +1367,58 @@ static void sb_gc_await_stop(void) {
     }
 }
 
-__attribute__((noinline)) static void sb_gc_collect(void) {
+static void sb_gc_forget_marks(void) {
+    for (sb_gc_chunk_t *c = sb_gc_chunks; c; c = c->next) {
+        memset(c->mark, 0, (c->ncells + 63) / 64 * sizeof(uint64_t));
+    }
+}
+
+// Where marking starts. Runs once more to correct these places.
+static void sb_gc_mark_places(void) {
+    for (sb_gc_thread_t *t = sb_gc_threads; t; t = t->next) {
+        sb_gc_mark_thread(t);
+    }
+    sb_gc_mark_roots();
+    if (sb_gc_young && !sb_gc_checking) {
+        sb_gc_mark_from_old();
+    }
+}
+
+static void sb_gc_mark_all(void) {
+    sb_gc_mark_places();
+    do {
+        sb_gc_drain();
+    } while (sb_gc_mark_weak());
+}
+
+// Mark again from nothing, and stop the program at the first object that the
+// young collection would have freed by mistake.
+static void sb_gc_check_young(void) {
+    for (sb_gc_chunk_t *c = sb_gc_chunks; c; c = c->next) {
+        if (c->ncells) {
+            size_t bytes = (c->ncells + 63) / 64 * sizeof(uint64_t);
+            c->checked = malloc(bytes);
+            if (!c->checked) {
+                fprintf(stderr, "spacebound: out of memory while collecting\n");
+                exit(1);
+            }
+            memcpy(c->checked, c->mark, bytes);
+        }
+    }
+    sb_gc_forget_marks();
+    sb_gc_checking = 1;
+    sb_gc_mark_all();
+    sb_gc_checking = 0;
+    for (sb_gc_chunk_t *c = sb_gc_chunks; c; c = c->next) {
+        if (c->ncells) {
+            memcpy(c->mark, c->checked, (c->ncells + 63) / 64 * sizeof(uint64_t));
+            free(c->checked);
+            c->checked = NULL;
+        }
+    }
+}
+
+__attribute__((noinline)) static void sb_gc_collect_some(void) {
     sb_gc_thread_t *self = sb_gc_self;
     if (!sb_gc_enabled || !self) {
         return;
@@ -827,35 +1433,70 @@ __attribute__((noinline)) static void sb_gc_collect(void) {
     struct timespec t0, t1;
     clock_gettime(CLOCK_MONOTONIC, &t0);
     sb_gc_collecting = 1;
-    atomic_store(&spacebound_gc_stop, 1);
+    sb_gc_ask_to_stop(1);
     sb_gc_save_context(self);
     sb_gc_await_stop();
     sb_gc_empty_caches();
 
-    for (sb_gc_thread_t *t = sb_gc_threads; t; t = t->next) {
-        sb_gc_mark_thread(t);
+    sb_gc_young = !atomic_exchange(&sb_gc_want_full, 0);
+    if (!sb_gc_young) {
+        sb_gc_forget_marks();
+        atomic_store(&sb_gc_external, 0);
     }
-    sb_gc_mark_roots();
-    do {
-        sb_gc_drain();
-    } while (sb_gc_mark_weak());
+    sb_gc_list_t held = sb_gc_held_before;
+    sb_gc_held_before = sb_gc_held;
+    sb_gc_held = held;
+    sb_gc_held.count = 0;
+    for (sb_gc_chunk_t *c = sb_gc_chunks; c && sb_gc_moves; c = c->next) {
+        if (c->ncells) {
+            memset(c->pin, 0, (c->ncells + 63) / 64 * sizeof(uint64_t));
+        }
+    }
+    if (sb_gc_held_before.count) {
+        qsort(sb_gc_held_before.items, sb_gc_held_before.count, sizeof(void *), sb_gc_compare);
+    }
+    sb_gc_mark_all();
+    if (sb_gc_young && sb_gc_verify) {
+        sb_gc_check_young();
+    }
     sb_gc_clear_weak();
+    if (sb_gc_moves) {
+        sb_gc_pin_keys();
+        sb_gc_move();
+        sb_gc_scanned.count = 0;
+    }
     size_t allocated = atomic_load(&sb_gc_since);
     sb_gc_live = sb_gc_sweep();
     atomic_store(&sb_gc_since, 0);
-    sb_gc_threshold = sb_gc_live > sb_gc_min_threshold ? sb_gc_live : sb_gc_min_threshold;
+    if (!sb_gc_young) {
+        sb_gc_old_limit = sb_gc_live + (sb_gc_live > sb_gc_min_threshold ? sb_gc_live : sb_gc_min_threshold);
+    } else if (sb_gc_live + atomic_load(&sb_gc_external) > sb_gc_old_limit) {
+        atomic_store(&sb_gc_want_full, 1); // the next one
+    }
     sb_gc_cycles++;
 
     sb_gc_collecting = 0;
-    atomic_store(&spacebound_gc_stop, 0);
+    sb_gc_ask_to_stop(0);
     pthread_cond_broadcast(&sb_gc_world_cv);
     if (sb_gc_log) {
         clock_gettime(CLOCK_MONOTONIC, &t1);
-        fprintf(stderr, "spacebound: gc %zu: %zu KB allocated, %zu KB live, %.2f ms\n", sb_gc_cycles,
-                allocated >> 10, sb_gc_live >> 10,
+        fprintf(stderr, "spacebound: gc %zu: %s, %zu KB allocated, %zu KB live, %zu moved, %.2f ms\n", sb_gc_cycles,
+                sb_gc_young ? "young" : "full", allocated >> 10, sb_gc_live >> 10, sb_gc_moved,
                 (double)(t1.tv_sec - t0.tv_sec) * 1e3 + (double)(t1.tv_nsec - t0.tv_nsec) / 1e6);
     }
     pthread_mutex_unlock(&sb_gc_world_mu);
+}
+
+// Free every unreachable object. A young collection that another thread
+// started does not count.
+static void sb_gc_collect(void) {
+    if (!sb_gc_enabled || !sb_gc_self) {
+        return;
+    }
+    atomic_store(&sb_gc_want_full, 1);
+    do {
+        sb_gc_collect_some();
+    } while (atomic_load(&sb_gc_want_full));
 }
 
 // Stops the other threads for a moment, as a collection does. 0 if there is no
@@ -871,14 +1512,14 @@ static int sb_gc_pause_world(void) {
         pthread_mutex_lock(&sb_gc_world_mu);
     }
     sb_gc_collecting = 1;
-    atomic_store(&spacebound_gc_stop, 1);
+    sb_gc_ask_to_stop(1);
     sb_gc_await_stop();
     return 1;
 }
 
 static void sb_gc_resume_world(void) {
     sb_gc_collecting = 0;
-    atomic_store(&spacebound_gc_stop, 0);
+    sb_gc_ask_to_stop(0);
     pthread_cond_broadcast(&sb_gc_world_cv);
     pthread_mutex_unlock(&sb_gc_world_mu);
 }
@@ -886,6 +1527,7 @@ static void sb_gc_resume_world(void) {
 // Count malloc memory owned by a heap object toward the next collection.
 static void sb_gc_note_external(size_t bytes) {
     atomic_fetch_add_explicit(&sb_gc_since, bytes, memory_order_relaxed);
+    atomic_fetch_add_explicit(&sb_gc_external, bytes, memory_order_relaxed);
 }
 
 // What sb_gc_alloc does when the thread has no run of the right cells left.
@@ -893,9 +1535,13 @@ __attribute__((noinline)) static void *sb_gc_alloc_slow(size_t size, int kind) {
     sb_gc_check();
     if (sb_gc_enabled) {
         if (sb_gc_stress && __atomic_add_fetch(&sb_gc_stress_count, 1, __ATOMIC_RELAXED) % sb_gc_stress == 0) {
-            sb_gc_collect();
+            if (sb_gc_cycles % 8 == 7) {
+                sb_gc_collect();
+            } else {
+                sb_gc_collect_some();
+            }
         } else if (atomic_load_explicit(&sb_gc_since, memory_order_relaxed) >= sb_gc_threshold) {
-            sb_gc_collect();
+            sb_gc_collect_some();
         }
     }
     if (size == 0) {
@@ -943,7 +1589,9 @@ static inline void *sb_gc_alloc(size_t size, int kind) {
 }
 
 // SPACEBOUND_GC=0 turns collection off, SPACEBOUND_GC_LOG=1 reports each one,
-// and SPACEBOUND_GC_STRESS=N collects every N allocations.
+// SPACEBOUND_GC_STRESS=N collects every N allocations and moves all that can
+// move, SPACEBOUND_GC_VERIFY=1 checks each young collection, and
+// SPACEBOUND_GC_MOVE=0 leaves all objects in place.
 static void sb_gc_start(void *stack_base) {
     const char *off = getenv("SPACEBOUND_GC");
     const char *log = getenv("SPACEBOUND_GC_LOG");
@@ -953,6 +1601,10 @@ static void sb_gc_start(void *stack_base) {
     if (sb_gc_stress < 0) {
         sb_gc_stress = 0;
     }
+    const char *verify = getenv("SPACEBOUND_GC_VERIFY");
+    sb_gc_verify = verify && strcmp(verify, "0") != 0;
+    const char *moves = getenv("SPACEBOUND_GC_MOVE");
+    sb_gc_moves = !(moves && strcmp(moves, "0") == 0);
     sb_gc_enabled = !(off && strcmp(off, "0") == 0);
     sb_gc_fill_classes();
     if (!sb_gc_self) {

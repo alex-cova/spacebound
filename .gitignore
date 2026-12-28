@@ -16,8 +16,12 @@ fixtures/xml/build/
 fixtures/serialization/build/
 fixtures/phase9/build/
 fixtures/streams/build/
+fixtures/swift/build/
+examples/swift/classes/
+examples/swift/TextTools/
 
 fixtures/spring/build/
 fixtures/https/build/
 fixtures/jvm/build/
 fixtures/boot/target/
+fixtures/clinic/target/

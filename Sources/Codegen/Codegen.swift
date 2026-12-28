@@ -120,63 +120,10 @@ func reflectBoxCall(kind: Character, value: String) -> String? {
     }
 }
 
-/// Lines that load the function a virtual call reaches, and its value.
-/// A proxy has a function that asks its handler. A built-in receiver has no
-/// vtable: a JDK interface it implements can lead here, so those calls use
-/// `builtinReceiverFunction` or trap. `tag` is a fresh SSA name that prefixes
-/// every name used here. `constant` adds a string to the module, and
-/// `define` a definition that modules share.
-private func dispatchLines(
-    receiver: String, slot: Int, owner: String, name: String, descriptor: String, tag: String,
-    constant: (String) -> String, define: (String) -> Void
-) -> (lines: [String], function: String) {
-    let label = String(tag.dropFirst())
-    let proxy = ProxyCall(owner: owner, name: name, descriptor: descriptor)
-    define(proxy.definition)
-    var targets = ["[ @\(proxy.symbol), \(tag).proxy ]", "[ \(tag).fn, \(tag).loaded ]"]
-    // No built-in class implements an interface from outside the JDK.
-    let canBeBuiltin = owner.hasPrefix("java/") || owner.hasPrefix("jdk/") || owner.hasPrefix("sun/")
-    var lines = [
-        "  \(tag).ispx = call i32 @spacebound_object_is_dynamic_proxy(ptr \(receiver))",
-        "  \(tag).px = icmp ne i32 \(tag).ispx, 0",
-        "  br i1 \(tag).px, label \(tag).proxy, label \(tag).object",
-        "\(label).proxy:",
-        "  br label \(tag).call",
-        "\(label).object:",
-        "  \(tag).cls = load ptr, ptr \(receiver)",
-        "  \(tag).vtf = getelementptr %spacebound_class_t, ptr \(tag).cls, i32 0, i32 3",
-        "  \(tag).vt = load ptr, ptr \(tag).vtf",
-    ]
-    if canBeBuiltin {
-        lines += [
-            "  \(tag).none = icmp eq ptr \(tag).vt, null",
-            "  br i1 \(tag).none, label \(tag).builtin, label \(tag).loaded",
-            "\(label).builtin:",
-        ]
-        if let builtin = builtinReceiverFunction(name: name, descriptor: descriptor) {
-            if name == "run" {
-                lines.append("  store i32 \(slot), ptr @spacebound_slot_run")
-            }
-            lines.append("  br label \(tag).call")
-            targets.append("[ @\(builtin), \(tag).builtin ]")
-        } else {
-            lines.append(
-                "  call void @spacebound_trap_builtin_call(ptr \(receiver), ptr \(constant("\(owner).\(name)")))")
-            lines.append("  unreachable")
-        }
-    } else {
-        lines.append("  br label \(tag).loaded")
-    }
-    lines += [
-        "\(label).loaded:",
-        "  \(tag).slot = getelementptr ptr, ptr \(tag).vt, i32 \(slot)",
-        "  \(tag).fn = load ptr, ptr \(tag).slot",
-        "  br label \(tag).call",
-        "\(label).call:",
-        "  \(tag).target = phi ptr \(targets.joined(separator: ", "))",
-    ]
-    return (lines, "\(tag).target")
-}
+/// The card table of the collector: `SB_GC_CARD_SHIFT` and `SB_GC_CARDS` in
+/// sb_gc.h.
+let gcCardShift = 10
+let gcCardCount = 1 << 21
 
 /// How a value of a type is kept in fields and arrays, and what a method
 /// computes with. The sizes are those of the JVM, which `Unsafe` and
@@ -319,6 +266,8 @@ public struct CodegenContext: Sendable {
     /// reach (`--reflection=app`). Other classes still register their class
     /// modifiers and nesting but carry no member or annotation tables.
     public let reflectionTablesForReflectedOnly: Bool
+    /// What subclasses override, or nil where classes outside this build can.
+    let overrides: OverrideIndex?
 
     public init(
         hierarchy: ClassHierarchy, clinits: Set<String>, targetTriple: String,
@@ -381,6 +330,13 @@ public struct CodegenContext: Sendable {
         }
         self.libs = libs
         self.deadInvokes = deadInvokes
+        if let compiledMethods, libs.isEmpty {
+            overrides = OverrideIndex(hierarchy: hierarchy) { owner, method in
+                compiledMethods.contains(MethodRef(className: owner, name: method.name, descriptor: method.descriptor))
+            }
+        } else {
+            overrides = nil
+        }
     }
 }
 
@@ -446,7 +402,7 @@ public func codegenProbe(
     do {
         var emitter = try MethodEmitter(
             classFile: classFile, method: method, analysis: analysis,
-            context: context, source: source)
+            context: context, source: source, nodes: nil)
         var declares = Set<String>()
         var fieldGlobals: [String: String] = [:]
         var stringConstants: [(label: String, value: [UInt8])] = []
@@ -538,8 +494,8 @@ struct EmittedLambda {
     /// See `LambdaSite.markers`.
     let markers: [String]
     let samName: String
-    let samDescriptor: String
-    let trampoline: String
+    /// The function for each descriptor of the method.
+    let trampolines: [String: String]
     let captureDescriptors: [String]
     let functionIR: String
     var captureCount: Int { captureDescriptors.count }
@@ -678,6 +634,11 @@ struct ModuleGen {
     var lines: [String] = []
     var declares: Set<String> = []
     var stringConstants: [(label: String, value: [UInt8])] = []
+    /// The functions that show up in traces, and their metadata.
+    var traced: [TracedFunction] = []
+    var nodeLines: [String] = []
+    var nextNode = LineTable.firstNode
+    var reflectCalls = ReflectCalls()
 
     init(classFile: ClassFile, methods: [(method: MethodInfo, analysis: MethodAnalysis)], context: CodegenContext) {
         self.classFile = classFile
@@ -714,6 +675,7 @@ struct ModuleGen {
         // declares go out before defines, so buffer bodies separately.
         // A failing method contributes one diagnostic and is omitted.
         var bodies: [String] = []
+        var tracedBodies: [String] = []
         var emitted: [String] = []
         var diagnostics: [UnsupportedDiagnostic] = []
         var fieldGlobals: [String: String] = [:] // mangled -> declare/define line
@@ -729,16 +691,22 @@ struct ModuleGen {
                 }
                 var emitter = try MethodEmitter(
                     classFile: classFile, method: method, analysis: analysis,
-                    context: context, source: source)
-                bodies.append(try emitter.run(
+                    context: context, source: source, nodes: TraceNodes(first: nextNode, number: traced.count))
+                let body = try emitter.run(
                     declares: &declares,
                     fieldGlobals: &fieldGlobals,
                     stringConstants: &stringConstants,
-                    stringStaticInits: &stringStaticInits))
+                    stringStaticInits: &stringStaticInits)
+                let symbol = mangleMethod(
+                    className: classFile.thisClass, name: method.name, descriptor: method.descriptor)
+                if let nodes = emitter.nodes, nodes.changes > 0 {
+                    trace(symbol, name: method.name, nodes: nodes)
+                    tracedBodies.append(body)
+                } else {
+                    bodies.append(body)
+                }
                 lambdas.append(contentsOf: emitter.emittedLambdas)
-                emitted.append(mangleMethod(
-                    className: classFile.thisClass, name: method.name,
-                    descriptor: method.descriptor))
+                emitted.append(symbol)
             } catch let error as UnsupportedDiagnostic {
                 if context.requiredMethods?.contains(MethodRef(
                     className: classFile.thisClass, name: method.name, descriptor: method.descriptor)) == false
@@ -771,7 +739,7 @@ struct ModuleGen {
                 llvmDeclare(
                     mangled: mangled, returns: parsed.returns, params: parsed.parameters,
                     isStatic: method.accessFlags & 0x0008 != 0
-                ).replacingOccurrences(of: "declare ", with: "define " + localLinkage) + " {")
+                ).replacingOccurrences(of: "declare ", with: "define " + localLinkage) + " \(LineTable.caller) {")
             bodies.append(
                 "  call void @spacebound_throw_builtin(ptr \(constPtr(exception, exceptionLength)), ptr \(constPtr(message, messageLength)))"
             )
@@ -781,10 +749,7 @@ struct ModuleGen {
         }
         bodies += nativeCallers(fieldGlobals: &fieldGlobals, stringStaticInits: &stringStaticInits)
         defineReflectedStatics(fieldGlobals: &fieldGlobals, stringStaticInits: &stringStaticInits)
-        // Full-reflection invocation helpers.
-        let emittedSet = Set(emitted)
-        bodies.append(contentsOf: emitReflectInvoke(emittedBodies: emittedSet))
-        bodies.append(contentsOf: emitReflectConstruct(emittedBodies: emittedSet))
+        prepareReflectCalls(emitted: Set(emitted), hasBodies: true, fieldGlobals: &fieldGlobals)
         defineRemainingStatics(fieldGlobals: &fieldGlobals)
         emitMetaGlobals(fieldGlobals: &fieldGlobals)
         // Declares shadowed by a same-module define are redundant;
@@ -798,6 +763,7 @@ struct ModuleGen {
         for (_, line) in fieldGlobals.sorted(by: { $0.key < $1.key }) {
             emit(line)
         }
+        emitDispatchFunctions()
         let reflectPrep = prepareReflectionRegistry(emittedBodies: Set(emitted), statics: Set(fieldGlobals.keys))
         for line in reflectPrep.tableLines {
             emit(line)
@@ -806,11 +772,9 @@ struct ModuleGen {
             emitGuard()
         }
         emitLambdaArtifacts(lambdas)
-        let callSyms = reflectInvokeNeeded ? reflectInvokeSymbols : (nil, nil)
-        let accSyms: (invoke: String?, construct: String?) = (callSyms.0, callSyms.1)
         emitRegistration(
             fieldGlobals: fieldGlobals, stringStaticInits: stringStaticInits, lambdas: lambdas, reflect: reflectPrep.info,
-            reflectAccessors: accSyms, classModifiers: effectiveClassModifiers())
+            classModifiers: effectiveClassModifiers())
         // String definitions flush after registration: the register body
         // interns static String initializers while emitting, so flushing
         // earlier leaves those labels undefined.
@@ -822,7 +786,34 @@ struct ModuleGen {
         for lam in lambdas {
             emit(lam.functionIR)
         }
+        emitTraced(tracedBodies)
         return (trimUnusedIRDeclarations(lines), diagnostics)
+    }
+
+    private mutating func trace(_ symbol: String, name: String, nodes: TraceNodes) {
+        traced.append(TracedFunction(symbol: symbol, name: name, changes: nodes.changes))
+        nodeLines += nodes.lines
+        nextNode = nodes.next
+    }
+
+    /// The functions that show up in traces stand at the end of the module. The
+    /// line table doesn't say where one ends that another kind follows.
+    private mutating func emitTraced(_ bodies: [String]) {
+        for body in bodies {
+            emit(body)
+        }
+        for line in lineTables(of: traced, nodes: nodeLines) {
+            emit(line)
+        }
+    }
+
+    /// See `CodegenContext.dispatchFunctions`.
+    private mutating func emitDispatchFunctions() {
+        let functions = context.dispatchFunctions(of: classFile) { text in
+            let (label, length) = stringConstant(text, prefix: ".bic")
+            return constPtr(label, length)
+        }
+        functions.forEach { emit($0) }
     }
 
     private var isJDKClass: Bool {
@@ -857,34 +848,31 @@ struct ModuleGen {
         // define it here when one exists; its clinit traps as omitted.
         let metaDefinesGuard = context.clinits.contains(classFile.thisClass)
         defineReflectedStatics(fieldGlobals: &fieldGlobals, stringStaticInits: &metaStringStaticInits)
-        // Interfaces and body-less classes still dispatch virtually: with no
-        // bodies every direct arm traps, but slot arms resolve overrides and
-        // proxy handlers through the receiver vtable. Constructors stay on
-        // the loud C fallback (allocation without an init body is useless).
-        let metaInvokeBodies = emitReflectInvoke(emittedBodies: [])
-            + nativeCallers(fieldGlobals: &fieldGlobals, stringStaticInits: &metaStringStaticInits)
+        // Interfaces and classes without bodies still have methods that others
+        // implement or a proxy answers.
+        prepareReflectCalls(emitted: [], hasBodies: false, fieldGlobals: &fieldGlobals)
+        let callers = nativeCallers(fieldGlobals: &fieldGlobals, stringStaticInits: &metaStringStaticInits)
         for label in declares.sorted() {
             emit(label)
         }
         for (_, line) in fieldGlobals.sorted(by: { $0.key < $1.key }) {
             emit(line)
         }
+        emitDispatchFunctions()
         let reflectPrep = prepareReflectionRegistry(emittedBodies: [], statics: Set(fieldGlobals.keys))
         for line in reflectPrep.tableLines {
             emit(line)
         }
-        let metaCallSyms = reflectInvokeNeeded ? reflectInvokeSymbols : (nil, nil)
-        let metaAccSyms: (invoke: String?, construct: String?) = (metaCallSyms.0, nil)
         if metaDefinesGuard {
             emitGuard()
         }
         emitRegistration(
             fieldGlobals: fieldGlobals, stringStaticInits: metaStringStaticInits, lambdas: [], reflect: reflectPrep.info,
-            reflectAccessors: metaAccSyms, classModifiers: effectiveClassModifiers())
+            classModifiers: effectiveClassModifiers())
         // Same late flush as the full path: static String initializers
         // are interned while the register body emits.
         emitStringConstants(stringConstants)
-        for body in metaInvokeBodies {
+        for body in callers {
             emit(body)
         }
         return trimUnusedIRDeclarations(lines)
@@ -904,10 +892,10 @@ struct ModuleGen {
     }
 
     mutating func emitRuntimeDeclares() {
-        emit("declare void @spacebound_push_frame(ptr, ptr, ptr)")
+        emit("declare void @spacebound_enter_slow() cold")
         emit("declare void @spacebound_cover(ptr)")
-        emit("declare void @spacebound_pop_frame()")
-        emit("declare void @spacebound_set_line(i32)")
+        emit("declare void @spacebound_throw_null(ptr) cold")
+        emit("declare void @spacebound_throw_aioobe(i32, i32) cold")
         emit("declare void @spacebound_throw_arith(ptr)")
         emit("declare ptr @spacebound_throw_obj(ptr)")
         emit("declare void @spacebound_throw_builtin(ptr, ptr)")
@@ -1305,7 +1293,7 @@ struct ModuleGen {
         emit("declare ptr @spacebound_class_to_string(ptr)")
         emit("declare ptr @spacebound_class_as_subclass(ptr, ptr)")
         emit("declare ptr @spacebound_class_get_name(ptr)")
-        emit("declare void @spacebound_reflect_register(ptr, ptr, i32, ptr, i32, ptr, i32, ptr, ptr, i32, ptr, ptr, i32)")
+        emit("declare void @spacebound_reflect_register(ptr, ptr, i32, ptr, i32, ptr, i32, i32, ptr, ptr, i32, ptr, ptr, i32)")
         emit("declare void @spacebound_register_serialization_hooks(ptr, i32)")
         emit("declare ptr @spacebound_class_get_annotation(ptr, ptr)")
         emit("declare ptr @spacebound_class_get_annotations(ptr)")
@@ -1321,7 +1309,6 @@ struct ModuleGen {
         emit("declare ptr @spacebound_field_get_annotation(ptr, ptr)")
         emit("declare ptr @spacebound_field_get_annotations(ptr)")
         emit("declare i32 @spacebound_field_is_annotation_present(ptr, ptr)")
-        emit("declare void @spacebound_reflect_wrap_target()")
         emit("declare ptr @spacebound_class_get_declared_methods(ptr)")
         emit("declare ptr @spacebound_class_get_declared_method(ptr, ptr, ptr, i32)")
         emit("declare ptr @spacebound_class_get_declared_constructors(ptr)")
@@ -1355,11 +1342,10 @@ struct ModuleGen {
         emit("declare ptr @spacebound_reflect_method_invoke(ptr, ptr, ptr)")
         emit("declare ptr @spacebound_reflect_ctor_newInstance(ptr, ptr)")
         emit("declare ptr @spacebound_class_new_instance(ptr)")
-        emit("declare i32 @spacebound_reflect_args_len(ptr)")
-        emit("declare ptr @spacebound_reflect_args_elem(ptr, i32)")
         emit("declare ptr @spacebound_method_get_name(ptr)")
         emit("declare ptr @spacebound_method_get_declaring_class(ptr)")
         emit("declare i32 @spacebound_object_is_dynamic_proxy(ptr)")
+        emit("@spacebound_DynamicProxy_class = external global %spacebound_class_t")
         emit("declare ptr @spacebound_proxy_new_instance(ptr, ptr, ptr)")
         emit("declare ptr @spacebound_class_get_class_loader(ptr)")
         emit("declare ptr @spacebound_proxy_invoke(ptr, ptr, ptr, ptr, ptr)")
@@ -1385,7 +1371,7 @@ struct ModuleGen {
         emit("declare void @spacebound_thread_probe_init()")
         emit("declare i32 @spacebound_thread_probe_advance(i32)")
         emit("declare ptr @spacebound_multianewarray(ptr, i32, ptr)")
-        emit("declare i32 @spacebound_type_switch(ptr, i32, ptr, i32)")
+        emit("declare i32 @spacebound_type_switch(ptr, i32, ptr, ptr)")
         emit("declare ptr @spacebound_integer_valueof(i32)")
         emit("declare i32 @spacebound_integer_intvalue(ptr)")
         emit("declare i32 @spacebound_integer_equals(ptr, ptr)")
@@ -1427,15 +1413,6 @@ struct ModuleGen {
         emit("declare ptr @spacebound_boolean_constant(ptr)")
         emit("declare ptr @spacebound_boolean_valueof(i32)")
         emit("declare i32 @spacebound_boolean_boolean_value(ptr)")
-        emit("declare i32 @spacebound_reflect_to_boolean(ptr)")
-        emit("declare i32 @spacebound_reflect_to_byte(ptr)")
-        emit("declare i32 @spacebound_reflect_to_char(ptr)")
-        emit("declare i32 @spacebound_reflect_to_short(ptr)")
-        emit("declare i32 @spacebound_reflect_to_int(ptr)")
-        emit("declare i64 @spacebound_reflect_to_long(ptr)")
-        emit("declare i32 @spacebound_reflect_to_float_bits(ptr)")
-        emit("declare i64 @spacebound_reflect_to_double_bits(ptr)")
-        emit("declare ptr @spacebound_reflect_check_ref(ptr, ptr)")
         emit("declare ptr @spacebound_class_get_declared_field(ptr, ptr)")
         emit("declare ptr @spacebound_class_get_field(ptr, ptr)")
         emit("declare ptr @spacebound_class_get_fields(ptr)")
@@ -1539,7 +1516,8 @@ struct ModuleGen {
         emit("declare void @spacebound_print_bool(i32, i32)")
         emit("declare void @spacebound_print_char(i32, i32)")
         emit("declare void @spacebound_print_string(i32, ptr)")
-        emit("@spacebound_pending = external thread_local global i32")
+        emit("@spacebound_pending = external thread_local(localexec) global i32")
+        emit("@spacebound_stack_limit = external thread_local(localexec) global ptr")
         emit("@spacebound_Object_class = external global %spacebound_class_t")
         emit("@spacebound_Enum_class = external global %spacebound_class_t")
         emit("@spacebound_String_class = external global %spacebound_class_t")
@@ -1669,20 +1647,21 @@ struct ModuleGen {
         emit("@spacebound_system_err = external global %spacebound_print_stream_t")
         emit("@spacebound_system_out_now = external global ptr")
         emit("@spacebound_system_err_now = external global ptr")
-        emit("%sb_reflect_method_t = type { ptr, ptr, i8, i8, ptr, i32, ptr, i32, ptr }")
+        emit("%sb_reflect_method_t = type { ptr, ptr, i8, i8, i32, ptr, i32, ptr, i32, ptr }")
         emit("%sb_reflect_field_t = type { ptr, ptr, i8, i32, i32, ptr, ptr }")
         emit("%sb_reflect_anno_member_t = type { ptr, i8, ptr, i64 }")
         emit("%sb_reflect_anno_t = type { i8, ptr, ptr, ptr, ptr, i32 }")
         emit("%spacebound_class_t = type { ptr, ptr, ptr, ptr, i32, ptr }")
         emit("%spacebound_print_stream_t = type { ptr, i32 }")
         emit("@spacebound_gc_stop = external global i32")
+        emit("@spacebound_gc_cards = external global [\(gcCardCount) x i8]")
         emit("declare void @spacebound_gc_poll()")
         emit("declare void @spacebound_gc_register_statics(ptr, i32)")
         if classFile.thisClass == classLoader {
             emit("declare void @spacebound_adopt_loaders(ptr, i64, i64, i64, i64, i32)")
         }
         if classFile.thisClass == localeOwner {
-            emit("declare void @spacebound_adopt_locale(ptr, i64, i64, i64, i64)")
+            emit("declare void @spacebound_adopt_locale(ptr, i64, i64, i64, i64, i64, i64, i64)")
         }
         if classFile.thisClass == patternErrorConstructor.className {
             emit("declare void @spacebound_adopt_pattern_error(ptr, ptr, i64)")
@@ -1944,10 +1923,10 @@ struct ModuleGen {
         for lam in lambdas {
             let vtable = mangleVtable(className: lam.className)
             let entries = context.vtableEntries(
-                signatures: [(lam.samName, lam.samDescriptor)]
+                signatures: lam.trampolines.keys.sorted().map { (lam.samName, $0) }
                     + lam.interfaces.flatMap { dispatchedSignatures(of: $0, hierarchy: context.hierarchy) }
             ) { name, descriptor in
-                if name == lam.samName && descriptor == lam.samDescriptor { return "@\(lam.trampoline)" }
+                if name == lam.samName, let trampoline = lam.trampolines[descriptor] { return "@\(trampoline)" }
                 for interface in lam.interfaces {
                     if let body = lambdaDefaultImpl(interfaceName: interface, name: name, descriptor: descriptor) {
                         return body
@@ -1995,7 +1974,6 @@ struct ModuleGen {
             methodCount: Int, ctorCount: Int, fieldCount: Int, annoCount: Int,
             methodsArray: String?, ctorsArray: String?, fieldsArray: String?, annosArray: String?
         ),
-        reflectAccessors: (invoke: String?, construct: String?) = (nil, nil),
         classModifiers: Int = 0
     ) {
         let ifaces = implementedInterfaceNames()
@@ -2091,7 +2069,7 @@ struct ModuleGen {
             let list = staticRoots.map { "ptr @\($0)" }.joined(separator: ", ")
             emit("@.gcroots = private constant [\(staticRoots.count) x ptr] [\(list)]")
         }
-        emit("define internal void @\(registerFn)() {")
+        emit("define internal void @\(registerFn)() \(LineTable.caller) {")
         emit("entry:")
         if !staticRoots.isEmpty {
             emit("  call void @spacebound_gc_register_statics(ptr @.gcroots, i32 \(staticRoots.count))")
@@ -2112,8 +2090,10 @@ struct ModuleGen {
         } else {
             nestRef = "ptr null"
         }
+        let guardRef = reflectCalls.guardSymbol.map { "@\($0)" } ?? "null"
+        let dispatchRef = reflectCalls.hasDispatch ? "@sb_refl_d" : "null"
         emit(
-            "  call void @spacebound_reflect_register(ptr @\(meta), \(mPtr), i32 \(reflect.methodCount), \(cPtr), i32 \(reflect.ctorCount), \(fPtr), i32 \(reflect.fieldCount), \(reflectAccessors.invoke.map { "ptr @\($0)" } ?? "ptr null"), \(reflectAccessors.construct.map { "ptr @\($0)" } ?? "ptr null"), i32 \(classModifiers), \(nestRef), \(aPtr), i32 \(reflect.annoCount))"
+            "  call void @spacebound_reflect_register(ptr @\(meta), \(mPtr), i32 \(reflect.methodCount), \(cPtr), i32 \(reflect.ctorCount), \(fPtr), i32 \(reflect.fieldCount), i32 \(reflectCalls.flags), ptr \(guardRef), ptr \(dispatchRef), i32 \(classModifiers), \(nestRef), \(aPtr), i32 \(reflect.annoCount))"
         )
         if let table = proxyCallTable(of: classFile, context: context) {
             emit("  call void @spacebound_register_proxy_calls(ptr @\(meta), ptr @\(table.symbol), i32 \(table.count))")
@@ -2255,7 +2235,7 @@ struct ModuleGen {
                 emit(declare)
             }
         }
-        emit("define void @\(guardName)() {")
+        emit("define void @\(guardName)() \(LineTable.caller) {")
         emit("entry:")
         // The acquire pairs with the release in `spacebound_clinit_end`, so a
         // thread that sees 2 also sees what the initializer wrote.
@@ -2618,6 +2598,7 @@ func isModuleLocalMethod(_ method: MethodInfo, in classFile: ClassFile) -> Bool 
 }
 
 struct MethodEmitter {
+    let sourcesCache = StackSourcesCache()
     let classFile: ClassFile
     let method: MethodInfo
     let analysis: MethodAnalysis
@@ -2628,7 +2609,12 @@ struct MethodEmitter {
     /// Where later allocas go: the end of the entry block's alloca run.
     /// An alloca in a loop body would grow the stack every iteration.
     var allocaInsertIndex: Int? = nil
-    var lastLine: Int? = nil
+    /// The line of the instruction that the code is for.
+    var line: Int?
+    /// Where `addEntryCheck` puts its lines.
+    private var entryIndex: Int?
+    /// What the calls of the method add to the metadata, if traces show it.
+    private(set) var nodes: TraceNodes?
     // Cached per-method data.
     let methodContext: MethodContext
     let parsed: ParsedMethodDescriptor
@@ -2643,11 +2629,19 @@ struct MethodEmitter {
     /// The `StringBuffer` whose monitor the code emitted next still holds.
     /// The next `emitPendingCheck` releases it.
     var heldBuilderLock: String?
+    /// Whether some path leaves the method with an exception; see `unwindTarget`.
+    private var unwinds = false
+    /// The search for a handler, once for each list of handlers.
+    private var searches: [[Int]: String] = [:]
+    /// Code after the last instruction.
+    private var trailer: [String] = []
+    var values = SlotValues()
 
     init(
         classFile: ClassFile, method: MethodInfo, analysis: MethodAnalysis,
-        context: CodegenContext, source: String
+        context: CodegenContext, source: String, nodes: TraceNodes?
     ) throws {
+        self.nodes = nodes
         self.classFile = classFile
         self.method = method
         self.analysis = analysis
@@ -2702,7 +2696,7 @@ struct MethodEmitter {
         let mangled = mangleMethod(
             className: classFile.thisClass, name: method.name, descriptor: method.descriptor)
         let localLinkage = isModuleLocalMethod(method, in: classFile) ? "internal " : ""
-        emit("define \(localLinkage)\(llvmReturn(parsed.returns)) @\(mangled)(\(llvmParamList(parsed.parameters, isStatic: isStatic))) {")
+        emit("define \(localLinkage)\(llvmReturn(parsed.returns)) @\(mangled)(\(llvmParamList(parsed.parameters, isStatic: isStatic))) nounwind {")
         emit("entry:")
         for i in 0 ..< maxLocals {
             emit("  %l\(i) = alloca i64")
@@ -2751,24 +2745,22 @@ struct MethodEmitter {
                 emit("  call void @spacebound_monitor_enter(ptr %this)")
             }
         }
-        let (clsLabel, mtdLabel, fileLabel) = frameStrings()
-        emit("  call void @spacebound_push_frame(ptr \(clsLabel), ptr \(mtdLabel), ptr \(fileLabel))")
-        emitPendingCheck(at: 0)
+        entryIndex = lines.count
         emitCoverage(kind: "compiled", owner: classFile.thisClass, name: method.name, descriptor: method.descriptor)
-        lastLine = nil
         guard let first = analysis.blocks.first else {
             // No code (abstract/native slipped through): return a default.
-            emitSyncMethodExit()
-            emit("  call void @spacebound_pop_frame()")
-            emit("  \(defaultReturn())")
-            emit("}")
+            unwinds = true
+            emit("  br label %Unwind")
+            emitTrailer()
             return lines.joined(separator: "\n")
         }
+        let keepsThis = !isStatic && !code.instructions.contains { localStored(by: $0) == 0 }
         emit("  br label %L\(first.start)")
         emit("")
         for (index, block) in analysis.blocks.enumerated() {
             guard let entryFrame = analysis.entryFrames[block.start] else { continue }
             emit("L\(block.start):")
+            values.startBlock(knownLocal: keepsThis ? "%l0" : nil)
             // Exception-handler entry: bind the recorded exception object.
             // (Handler blocks have no normal predecessors in javac output;
             // the merged frame always has exactly the exception on top.)
@@ -2795,7 +2787,19 @@ struct MethodEmitter {
                 if branchesBackward(insn) {
                     emitCollectorPoll()
                 }
+                values.startInstruction()
+                line = code.lineNumber(at: insn.offset)
                 try emitInsn(insn, frame: &frame)
+                switch insn.opcode {
+                case .new_: values.setNonNull(slot(pre.stack.count))
+                case .ldc, .ldcW:
+                    switch try loadedConstant(insn) {
+                    case .string, .class: values.setNonNull(slot(pre.stack.count))
+                    default: break
+                    }
+                case .newarray, .anewarray: values.setNonNull(slot(pre.stack.count - 1))
+                default: break
+                }
             }
             // A block ending in straight-line code falls through to the
             // next block: LLVM needs the edge spelled out.
@@ -2803,7 +2807,7 @@ struct MethodEmitter {
                 emit("  br label %L\(analysis.blocks[index + 1].start)")
             }
         }
-        emit("}")
+        emitTrailer()
         return lines.joined(separator: "\n")
     }
 
@@ -2821,9 +2825,11 @@ struct MethodEmitter {
         if let index = allocaInsertIndex, s.contains(" = alloca ") {
             lines.insert(s, at: index)
             allocaInsertIndex = index + 1
+            if let entry = entryIndex { entryIndex = entry + 1 }
             return
         }
-        lines.append(s)
+        values.follow(s)
+        lines.append(nodes != nil && isCall(s) ? s + nodes!.attachment(line: line) : s)
     }
 
     mutating func fresh(_ prefix: String) -> String {
@@ -2882,108 +2888,108 @@ struct MethodEmitter {
         }
     }
 
-    mutating func frameStrings() -> (String, String, String) {
-        let owner = addedMethodOwner(classFile.thisClass)
-        let dotted = (owner ?? classFile.thisClass).replacingOccurrences(of: "/", with: ".")
-        let clsLabel = ".fcls\(stringConstants.count)"
-        stringConstants.append((clsLabel, Array(dotted.utf8)))
-        let mtdLabel = ".fmtd\(stringConstants.count)"
-        stringConstants.append((mtdLabel, Array(method.name.utf8)))
-        let fileLabel: String
-        if let file = owner.map({ $0.split(separator: "/").last! + ".java" }) ?? sourceFile() {
-            let label = ".ffile\(stringConstants.count)"
-            stringConstants.append((label, Array(file.utf8)))
-            fileLabel = label
-        } else {
-            fileLabel = "null"
-        }
-        func ref(_ label: String) -> String {
-            if label == "null" { return "null" }
-            let count = stringConstants.first { $0.label == label }!.value.count + 1
-            return "getelementptr ([\(count) x i8], ptr @\(label), i32 0, i32 0)"
-        }
-        return (ref(clsLabel), ref(mtdLabel), ref(fileLabel))
-    }
-
-    func sourceFile() -> String? {
-        for attribute in classFile.attributes where attribute.name == "SourceFile" {
-            let bytes = [UInt8](attribute.data)
-            if bytes.count == 2,
-                let name = try? classFile.pool.utf8(
-                    at: (Int(bytes[0]) << 8) | Int(bytes[1]), source: source)
-            {
-                return name
-            }
-        }
-        return nil
-    }
-
-    /// Emit `spacebound_set_line` for this throw point. The throw reads the
-    /// top frame's line. Always emit: a compile-time "line unchanged" skip is
-    /// wrong after a branch, because the other arm may have set a different
-    /// line that this path never executed.
-    mutating func syncLine(at offset: Int) {
-        let line = code.lineNumber(at: offset) ?? -1
-        lastLine = line
-        emit("  call void @spacebound_set_line(i32 \(line))")
-    }
-
-    /// Pending-flag check after an operation that can throw. When set,
-    /// walk the covering handlers in table order: the first match clears
-    /// the flag and jumps to the handler; otherwise pop the frame and
-    /// return a default (unwinding path). With `noreturn` (athrow), the
-    /// continue path is an unreachable (it never falls through).
+    /// Pending-flag check after an operation that can throw. When set, go
+    /// to `unwindTarget`. With `noreturn` (athrow), it is always set.
     mutating func emitPendingCheck(at offset: Int, noreturn: Bool = false) {
+        if let lock = heldBuilderLock { emit("  call void @spacebound_monitor_exit(ptr \(lock))") }
+        let target = unwindTarget(at: offset)
+        if noreturn {
+            emit("  br label \(target)")
+            return
+        }
+        // A throw on a side branch leaves the lock held on the other path.
+        heldBuilderLock = nil
         let t = fresh("%pend")
         let c = fresh("%has")
-        let ex = fresh("%Ex")
         let k = fresh("%Cont")
-        if let lock = heldBuilderLock { emit("  call void @spacebound_monitor_exit(ptr \(lock))") }
-        // A throw on a side branch leaves the lock held on the other path.
-        if !noreturn { heldBuilderLock = nil }
         emit("  \(t) = load i32, ptr @spacebound_pending")
         emit("  \(c) = icmp ne i32 \(t), 0")
-        emit("  br i1 \(c), label \(ex), label \(k)")
-        emit("\(String(ex.dropFirst())):")
-        let covering = code.exceptionTable.filter { $0.startPC <= offset && offset < $0.endPC }
-        if covering.isEmpty {
-            emitUnwind()
-        } else {
-            var next = ""
-            for handler in covering {
-                let check = fresh("%Hchk")
-                let taken = fresh("%Htake")
-                next = fresh("%Hnext")
-                if let catchType = handler.catchType {
-                    let (label, length) = stringConstant(catchType, prefix: ".catch")
-                    emit("  \(check) = call i32 @spacebound_catch_matches(ptr \(constPtr(label, length)))")
-                    let hm = fresh("%hm")
-                    emit("  \(hm) = icmp ne i32 \(check), 0")
-                    emit("  br i1 \(hm), label \(taken), label \(next)")
-                } else {
-                    emit("  br label \(taken)")
-                }
-                emit("\(String(taken.dropFirst())):")
-                emit("  store i32 0, ptr @spacebound_pending")
-                emit("  br label %L\(handler.handlerPC)")
-                if handler.catchType != nil {
-                    emit("\(String(next.dropFirst())):")
-                }
-            }
-            emitUnwind()
-        }
-        if noreturn {
-            emit("\(String(k.dropFirst())):")
-            emit("  unreachable")
-        } else {
-            emit("\(String(k.dropFirst())):")
-        }
+        emit("  br i1 \(c), label \(target), label \(k)")
+        emitStraight(k)
     }
 
-    mutating func emitUnwind() {
-        emitSyncMethodExit()
-        emit("  call void @spacebound_pop_frame()")
-        emit("  \(defaultReturn())")
+    /// Where control goes with a pending exception: through the covering
+    /// handlers in table order, of which the first match clears the flag and
+    /// jumps to its code, and then out of the method. Places with the same
+    /// handlers share the code.
+    private mutating func unwindTarget(at offset: Int) -> String {
+        let covering = code.exceptionTable.indices.filter {
+            code.exceptionTable[$0].startPC <= offset && offset < code.exceptionTable[$0].endPC
+        }
+        if covering.isEmpty {
+            unwinds = true
+            return "%Unwind"
+        }
+        if let known = searches[covering] { return known }
+        let target = "%Search.\(searches.count)"
+        searches[covering] = target
+        trailer.append("\(target.dropFirst()):")
+        for index in covering {
+            let handler = code.exceptionTable[index]
+            let taken = fresh("%Htake")
+            let next = fresh("%Hnext")
+            if let catchType = handler.catchType {
+                let check = fresh("%Hchk")
+                let matches = fresh("%hm")
+                let (label, length) = stringConstant(catchType, prefix: ".catch")
+                trailer += [
+                    "  \(check) = call i32 @spacebound_catch_matches(ptr \(constPtr(label, length)))",
+                    "  \(matches) = icmp ne i32 \(check), 0",
+                    "  br i1 \(matches), label \(taken), label \(next)",
+                    "\(taken.dropFirst()):",
+                ]
+            }
+            trailer += ["  store i32 0, ptr @spacebound_pending", "  br label %L\(handler.handlerPC)"]
+            // Nothing gets past a handler of everything.
+            if handler.catchType == nil { return target }
+            trailer.append("\(next.dropFirst()):")
+        }
+        unwinds = true
+        trailer.append("  br label %Unwind")
+        return target
+    }
+
+    /// The label of a block that only the line before it leads to on the way
+    /// to the next instruction: what holds before it holds after it.
+    mutating func emitStraight(_ label: String) {
+        values.passes(label)
+        emit("\(label.dropFirst()):")
+    }
+
+    /// Ends the method: the code that places in it share.
+    private mutating func emitTrailer() {
+        lines += trailer
+        let calls = nodes?.changes ?? 0 > 0
+        if unwinds || calls {
+            lines.append("Unwind:")
+            emitSyncMethodExit()
+            lines.append("  \(defaultReturn())")
+        }
+        lines.append("}")
+        if calls { addEntryCheck() }
+    }
+
+    /// What a method does first that calls something: see that there is stack
+    /// left. A collection that waits for the threads lowers the limit, so the
+    /// same test stops them. A method without calls does neither, and no trace
+    /// can have it.
+    private mutating func addEntryCheck() {
+        guard let index = entryIndex, var nodes else { return }
+        defer { self.nodes = nodes }
+        lines[0] = lines[0].replacingOccurrences(of: ") nounwind {", with: ") \(LineTable.attributes) noinline !dbg !\(nodes.scope) {")
+        declares.insert("declare ptr @llvm.frameaddress.p0(i32)")
+        lines.insert(contentsOf: [
+            "  %frame.at = call ptr @llvm.frameaddress.p0(i32 0)",
+            "  %frame.limit = load ptr, ptr @spacebound_stack_limit",
+            "  %frame.low = icmp ult ptr %frame.at, %frame.limit",
+            "  br i1 %frame.low, label %FrameLow, label %FrameFine",
+            "FrameLow:",
+            "  call void @spacebound_enter_slow()\(nodes.attachment(line: nil))",
+            "  %frame.pending = load i32, ptr @spacebound_pending",
+            "  %frame.throws = icmp ne i32 %frame.pending, 0",
+            "  br i1 %frame.throws, label %Unwind, label %FrameFine",
+            "FrameFine:",
+        ], at: index)
     }
 
     /// Release a synchronized method's monitor on one exit path. Caught
@@ -3646,33 +3652,27 @@ struct MethodEmitter {
             emit("  \(r) = trunc i64 \(v) to i32")
             let result = narrowed(r, to: String(method.descriptor.suffix(1)), before: offset)
             emitSyncMethodExit()
-            emit("  call void @spacebound_pop_frame()")
             emit("  ret i32 \(result)")
         case .lreturn:
             let (v, _) = try pop()
             emitSyncMethodExit()
-            emit("  call void @spacebound_pop_frame()")
             emit("  ret i64 \(v)")
         case .freturn:
             let frb = try popFloat()
             emitSyncMethodExit()
-            emit("  call void @spacebound_pop_frame()")
             emit("  ret i32 \(frb)")
         case .dreturn:
             let drb = try popDouble()
             emitSyncMethodExit()
-            emit("  call void @spacebound_pop_frame()")
             emit("  ret i64 \(drb)")
         case .areturn:
             let (v, _) = try pop()
             let obj = fresh("%o")
             emit("  \(obj) = inttoptr i64 \(v) to ptr")
             emitSyncMethodExit()
-            emit("  call void @spacebound_pop_frame()")
             emit("  ret ptr \(obj)")
         case .return_:
             emitSyncMethodExit()
-            emit("  call void @spacebound_pop_frame()")
             emit("  ret void")
         case .getstatic, .putstatic, .getfield, .putfield:
             try emitField(insn: insn, frame: &frame, depth: &depth)
@@ -3762,10 +3762,10 @@ struct MethodEmitter {
         }
         let bsmOwnerName = try className(at: bsmOwner)
         let (bsmName, bsmDesc) = try nameAndType(at: bsmNat)
-        if bsmOwnerName == "java/lang/runtime/SwitchBootstraps", bsmName == "typeSwitch" {
+        if bsmOwnerName == "java/lang/runtime/SwitchBootstraps", bsmName == "typeSwitch" || bsmName == "enumSwitch" {
             // Type tests, guards, and record patterns (nested included)
             // lower through the runtime selector.
-            try emitTypeSwitch(insn: insn, bootstrap: bootstrap, depth: &depth)
+            try emitTypeSwitch(insn: insn, bootstrap: bootstrap, isEnum: bsmName == "enumSwitch", depth: &depth)
             return
         }
         if bsmOwnerName == "java/lang/runtime/ObjectMethods", bsmName == "bootstrap" {
@@ -3861,7 +3861,6 @@ struct MethodEmitter {
             }
         }
         let dynPtrs = dynPtrsReversed.reversed()
-        syncLine(at: insn.offset)
         // Pack constants and arguments into pointer arrays for the runtime.
         let constArray: String
         if constPtrs.isEmpty {
@@ -3896,36 +3895,88 @@ struct MethodEmitter {
         emitPendingCheck(at: insn.offset)
     }
 
+    /// The enum constant of a label. `javac` writes it as constants that make an
+    /// `EnumDesc`: `EnumDesc.of(ClassDesc.of(type), name)`.
+    func enumLabel(at index: Int) -> (type: String, name: [UInt8])? {
+        func call(at index: Int) -> (method: String, arguments: [Int])? {
+            guard case .dynamic(let number, _)? = try? poolEntry(index), number < classFile.bootstrapMethods.count,
+                case let bootstrap = classFile.bootstrapMethods[number],
+                case .methodHandle(_, let maker)? = try? poolEntry(bootstrap.methodHandleIndex),
+                memberName(at: maker) == "java/lang/invoke/ConstantBootstraps.invoke",
+                let first = bootstrap.argumentIndices.first, case .methodHandle(_, let method)? = try? poolEntry(first),
+                let name = memberName(at: method)
+            else { return nil }
+            return (name, Array(bootstrap.argumentIndices.dropFirst()))
+        }
+        func text(at index: Int) -> [UInt8]? {
+            guard case .string(let text)? = try? poolEntry(index) else { return nil }
+            return try? utf8Bytes(at: text)
+        }
+        guard let label = call(at: index), label.method == "java/lang/Enum$EnumDesc.of", label.arguments.count == 2,
+            let type = call(at: label.arguments[0]), type.method == "java/lang/constant/ClassDesc.of",
+            type.arguments.count == 1, let typeName = text(at: type.arguments[0]), let name = text(at: label.arguments[1])
+        else { return nil }
+        return (String(decoding: typeName, as: UTF8.self).replacingOccurrences(of: ".", with: "/"), name)
+    }
+
+    /// `owner.name` of the method of a method handle.
+    func memberName(at index: Int) -> String? {
+        let member: (owner: Int, nameAndType: Int)
+        switch try? poolEntry(index) {
+        case .methodref(let owner, let nat): member = (owner, nat)
+        case .interfaceMethodref(let owner, let nat): member = (owner, nat)
+        default: return nil
+        }
+        guard let owner = try? className(at: member.owner), let (name, _) = try? nameAndType(at: member.nameAndType)
+        else { return nil }
+        return owner + "." + name
+    }
+
+    /// The labels of `typeSwitch` and `enumSwitch`: a class, a text, a number,
+    /// or an enum constant, which `enumSwitch` names alone.
     mutating func emitTypeSwitch(
-        insn: Instruction, bootstrap: BootstrapMethod, depth: inout Int
+        insn: Instruction, bootstrap: BootstrapMethod, isEnum: Bool, depth: inout Int
     ) throws {
         func fail(_ message: String) -> UnsupportedDiagnostic {
             UnsupportedDiagnostic(context: methodContext, offset: insn.offset, message: message)
         }
         let start = try popIntSlot(depth: &depth)
         let obj = try popRefSlot(depth: &depth)
-        var typePtrs: [String] = []
-        for argIndex in bootstrap.argumentIndices {
-            let name = try classFile.pool.className(at: argIndex, source: source)
+        var kinds = ""
+        var values: [String] = []
+        func classText(_ name: String) -> String {
             let (label, length) = stringConstant(name, prefix: ".tsw")
-            typePtrs.append(constPtr(label, length))
+            return constPtr(label, length)
         }
-        let typeArray: String
-        if typePtrs.isEmpty {
-            typeArray = "null"
-        } else {
-            typeArray = fresh("%tsa")
-            emit("  \(typeArray) = alloca ptr, i32 \(typePtrs.count)")
-            for (i, c) in typePtrs.enumerated() {
-                let slotp = fresh("%tss")
-                emit("  \(slotp) = getelementptr ptr, ptr \(typeArray), i32 \(i)")
-                emit("  store ptr \(c), ptr \(slotp)")
+        for argIndex in bootstrap.argumentIndices {
+            switch try poolEntry(argIndex) {
+            case .class(let name):
+                kinds += "c"
+                values += [classText(try utf8(at: name)), "null"]
+            case .string(let text):
+                kinds += isEnum ? "n" : "s"
+                values += [emitLiteral(try utf8Bytes(at: text)), "null"]
+            case .integer(let number):
+                kinds += "i"
+                values += ["inttoptr (i64 \(number) to ptr)", "null"]
+            case .dynamic:
+                guard let constant = enumLabel(at: argIndex) else { throw fail("unsupported label of a pattern switch") }
+                kinds += "e"
+                values += [classText(constant.type), emitLiteral(constant.name)]
+            default: throw fail("unsupported label of a pattern switch")
             }
         }
-        syncLine(at: insn.offset)
+        let labels = fresh("%tsa")
+        emit("  \(labels) = alloca ptr, i32 \(max(values.count, 1))")
+        for (i, value) in values.enumerated() {
+            let place = fresh("%tss")
+            emit("  \(place) = getelementptr ptr, ptr \(labels), i32 \(i)")
+            emit("  store ptr \(value), ptr \(place)")
+        }
+        let (kindLabel, kindLength) = stringConstant(kinds, prefix: ".tsk")
         let r = fresh("%tsr")
         emit(
-            "  \(r) = call i32 @spacebound_type_switch(ptr \(obj), i32 \(start), ptr \(typeArray), i32 \(typePtrs.count))"
+            "  \(r) = call i32 @spacebound_type_switch(ptr \(obj), i32 \(start), ptr \(constPtr(kindLabel, kindLength)), ptr \(labels))"
         )
         pushIntValue(r, depth: &depth)
         emitPendingCheck(at: insn.offset)
@@ -3997,7 +4048,6 @@ struct MethodEmitter {
             getters.append(FieldGetter(owner: ownerName, name: fname, descriptor: fdesc))
         }
         let layout = try instanceLayout(of: recordClass, hierarchy: context.hierarchy, context: methodContext)
-        syncLine(at: insn.offset)
         switch indyName {
         case "hashCode":
             // The receiver contributes nothing to the mix: result starts
@@ -4747,6 +4797,7 @@ struct MethodEmitter {
                 let p = fresh("%p")
                 emit("  \(p) = inttoptr i64 \(rawV) to ptr")
                 memory.storeLines(p, to: addr, temporary: fresh("%s"), isVolatile: isVolatile).forEach { emit($0) }
+                emitCard(at: addr)
             }
         }
     }
@@ -4762,14 +4813,16 @@ struct MethodEmitter {
     mutating func emitNullCheck(_ raw: String, offset: Int, message: String? = nil) throws -> String {
         let recv = fresh("%r")
         emit("  \(recv) = inttoptr i64 \(raw) to ptr")
+        if values.isNonNull(raw) { return recv }
         let isNull = fresh("%z")
         let trap = fresh("%NPE")
         let cont = fresh("%NC")
         emit("  \(isNull) = icmp eq ptr \(recv), null")
         emit("  br i1 \(isNull), label \(trap), label \(cont)")
-        emit("\(String(trap.dropFirst())):")
+        emitStraight(trap)
         emitThrowBuiltin(className: "java/lang/NullPointerException", message: message, offset: offset)
-        emit("\(String(cont.dropFirst())):")
+        emitStraight(cont)
+        values.setNonNull(value: raw)
         return recv
     }
 
@@ -4880,179 +4933,6 @@ struct MethodEmitter {
     /// Full helpful-NPE sentence, or nil when the bytecode is not an invoke.
     func nullActionMessage(at offset: Int, action: String, receiverFromTop: Int) -> String {
         "\(action)\(nullBecause(at: offset, receiverFromTop: receiverFromTop))"
-    }
-
-    /// HotSpot because-clause for the reference `receiverFromTop` slots below
-    /// the top of the stack before `offset`.
-    /// Empty where the JVM cannot tell what was null either.
-    func nullBecause(at offset: Int, receiverFromTop: Int) -> String {
-        guard let frame = analysis.frames[offset] else { return "" }
-        let slot = frame.stack.count - 1 - receiverFromTop
-        guard slot >= 0, let expr = nullExpression(slot: slot, before: offset, depth: 0)
-        else { return "" }
-        if expr.hasPrefix("the return value of ") {
-            return " because \(expr) is null"
-        }
-        return " because \"\(expr)\" is null"
-    }
-
-    /// Expression text for one operand-stack slot, walking backward to its producer.
-    func nullExpression(slot: Int, before offset: Int, depth: Int) -> String? {
-        guard depth < 8, let index = code.instructions.firstIndex(where: { $0.offset == offset })
-        else { return nil }
-        var slot = slot
-        var i = index - 1
-        while i >= 0 {
-            let insn = code.instructions[i]
-            guard let pre = analysis.frames[insn.offset] else { return nil }
-            let postCount: Int
-            if i + 1 < code.instructions.count, let next = analysis.frames[code.instructions[i + 1].offset] {
-                postCount = next.stack.count
-            } else {
-                return nil
-            }
-            if insn.opcode == .dup, slot == pre.stack.count, postCount == pre.stack.count + 1 {
-                slot = pre.stack.count - 1
-                i -= 1
-                continue
-            }
-            if insn.opcode == .dup2, slot >= pre.stack.count, slot < postCount {
-                slot -= postCount - pre.stack.count
-                i -= 1
-                continue
-            }
-            if insn.opcode == .checkcast, slot == postCount - 1, postCount == pre.stack.count {
-                i -= 1
-                continue
-            }
-            let pushes = stackPushes(insn)
-            if pushes > 0 && slot >= postCount - pushes && slot < postCount {
-                return describeProducer(insn, depth: depth)
-            }
-            if slot >= postCount {
-                return nil
-            }
-            i -= 1
-        }
-        return nil
-    }
-
-    /// What the JVM calls a local variable that has no name in the class file.
-    func localName(_ slot: Int) -> String {
-        var next = method.accessFlags & 0x0008 != 0 ? 0 : 1
-        for (index, type) in parsed.parameters.enumerated() {
-            if next == slot { return "<parameter\(index + 1)>" }
-            next += type.isCategory2 ? 2 : 1
-        }
-        return "<local\(slot)>"
-    }
-
-    func describeProducer(_ insn: Instruction, depth: Int) -> String? {
-        switch insn.opcode {
-        case .aload0: return localName(0)
-        case .aload1: return localName(1)
-        case .aload2: return localName(2)
-        case .aload3: return localName(3)
-        case .aload:
-            if case .localSlot(let slot) = insn.operand { return localName(slot) }
-            return nil
-        case .aconstNull:
-            return "null"
-        case .getfield:
-            guard case .constantPool(let cp) = insn.operand,
-                let entry = try? poolEntry(cp),
-                case .fieldref(_, let nat) = entry,
-                let (field, _) = try? nameAndType(at: nat),
-                let pre = analysis.frames[insn.offset]
-            else { return nil }
-            guard let recv = nullExpression(slot: pre.stack.count - 1, before: insn.offset, depth: depth + 1)
-            else { return field }
-            if recv.hasPrefix("the return value of ") { return field }
-            return "\(recv).\(field)"
-        case .getstatic:
-            guard case .constantPool(let cp) = insn.operand,
-                let entry = try? poolEntry(cp),
-                case .fieldref(let ownerIndex, let nat) = entry,
-                let owner = try? className(at: ownerIndex),
-                let (field, _) = try? nameAndType(at: nat)
-            else { return nil }
-            return "\(owner.replacingOccurrences(of: "/", with: ".")).\(field)"
-        case .invokevirtual, .invokespecial, .invokestatic, .invokeinterface:
-            guard let (owner, name, descriptor) = invokeTarget(insn), name != "<init>" else { return nil }
-            let pretty = npeTypeName(owner)
-            let signature = npeMethodSignature(name: name, descriptor: descriptor)
-            return "the return value of \"\(pretty).\(signature)\""
-        case .aaload:
-            guard let pre = analysis.frames[insn.offset], pre.stack.count >= 2 else { return nil }
-            guard let array = nullExpression(slot: pre.stack.count - 2, before: insn.offset, depth: depth + 1),
-                let index = describeIndex(slot: pre.stack.count - 1, before: insn.offset, depth: depth + 1)
-            else { return nil }
-            return "\(array)[\(index)]"
-        default:
-            return nil
-        }
-    }
-
-    /// Index text for an array-element NPE, walking back to the index producer.
-    func describeIndex(slot: Int, before offset: Int, depth: Int) -> String? {
-        guard depth < 8, let index = code.instructions.firstIndex(where: { $0.offset == offset })
-        else { return nil }
-        var slot = slot
-        var i = index - 1
-        while i >= 0 {
-            let insn = code.instructions[i]
-            guard let pre = analysis.frames[insn.offset] else { return nil }
-            let postCount: Int
-            if i + 1 < code.instructions.count, let next = analysis.frames[code.instructions[i + 1].offset] {
-                postCount = next.stack.count
-            } else {
-                return nil
-            }
-            if insn.opcode == .dup, slot == pre.stack.count, postCount == pre.stack.count + 1 {
-                slot = pre.stack.count - 1
-                i -= 1
-                continue
-            }
-            if insn.opcode == .dup2, slot >= pre.stack.count, slot < postCount {
-                slot -= postCount - pre.stack.count
-                i -= 1
-                continue
-            }
-            let pushes = stackPushes(insn)
-            if pushes > 0 && slot >= postCount - pushes && slot < postCount {
-                switch insn.opcode {
-                case .iconstM1: return "-1"
-                case .iconst0: return "0"
-                case .iconst1: return "1"
-                case .iconst2: return "2"
-                case .iconst3: return "3"
-                case .iconst4: return "4"
-                case .iconst5: return "5"
-                case .bipush, .sipush:
-                    if case .immediate(let n) = insn.operand { return "\(n)" }
-                    return nil
-                case .iload0: return localName(0)
-                case .iload1: return localName(1)
-                case .iload2: return localName(2)
-                case .iload3: return localName(3)
-                case .iload:
-                    if case .localSlot(let local) = insn.operand { return localName(local) }
-                    return nil
-                case .ldc, .ldcW:
-                    guard case .constantPool(let cp) = insn.operand,
-                        let entry = try? poolEntry(cp), case .integer(let v) = entry
-                    else { return nil }
-                    return "\(v)"
-                default:
-                    return nil
-                }
-            }
-            if slot >= postCount {
-                return nil
-            }
-            i -= 1
-        }
-        return nil
     }
 
     /// Values pushed by one instruction. Category-2 values occupy one analysis slot.
@@ -5287,7 +5167,6 @@ struct MethodEmitter {
         if cls != classFile.thisClass {
             declares.insert("declare void @\(guardName)()")
         }
-        syncLine(at: offset)
         emit("  call void @\(guardName)()")
         emitPendingCheck(at: offset)
     }
@@ -5606,6 +5485,12 @@ struct MethodEmitter {
                 try emitDirectCall(
                     insn: insn, definingClass: cls, name: name, descriptor: descriptor, parsed: parsed,
                     isStatic: false, depth: &depth)
+            } else if insn.opcode == .invokevirtual,
+                context.onlyTarget(owner: owner, declaredBy: cls, method: target)
+            {
+                try emitDirectCall(
+                    insn: insn, definingClass: cls, name: name, descriptor: descriptor, parsed: parsed,
+                    isStatic: false, depth: &depth)
             } else if let receiver = context.hierarchy.classes[owner],
                 receiver.accessFlags & 0x0400 == 0, receiver.accessFlags & 0x0200 == 0,
                 !concreteSlotProvided(
@@ -5815,7 +5700,6 @@ struct MethodEmitter {
             if staticCallInitializes(definingClass) {
                 try emitGuard(for: definingClass, at: insn.offset)
             }
-            syncLine(at: insn.offset)
             let callArgs = argValues.joined(separator: ", ")
             if parsed.returns == nil {
                 emit("  call void @\(mangled)(\(callArgs))")
@@ -5833,7 +5717,6 @@ struct MethodEmitter {
             let rawRecv = fresh("%o")
             emit("  \(rawRecv) = load i64, ptr \(slot(depth))")
             let recv = try emitReceiverCheck(rawRecv, offset: insn.offset)
-            syncLine(at: insn.offset)
             var callArgs = ["ptr \(recv)"]
             callArgs += argValues
             if parsed.returns == nil {
@@ -5872,18 +5755,42 @@ struct MethodEmitter {
         }
     }
 
-    /// See `dispatchLines`.
+    /// Lines that find the function for a call through the table, and its
+    /// value. See `dispatchFunction`.
     mutating func dispatchTarget(
         receiver: String, slot: Int, owner: String, name: String, descriptor: String, tag: String
     ) -> (lines: [String], function: String) {
-        dispatchLines(
-            receiver: receiver, slot: slot, owner: owner, name: name, descriptor: descriptor, tag: tag
-        ) { text in
-            let (label, length) = stringConstant(text, prefix: ".bic")
-            return constPtr(label, length)
-        } define: {
-            declares.insert($0)
+        if context.needsDispatchFunction(owner) {
+            let symbol = dispatchSymbol(owner: owner, name: name, descriptor: descriptor)
+            if context.hasDispatchFunctions(owner, name: name, descriptor: descriptor) {
+                if owner != classFile.thisClass, let parsed = try? parseMethodDescriptor(descriptor) {
+                    declares.insert(llvmDeclare(
+                        mangled: symbol, returns: parsed.returns, params: parsed.parameters, isStatic: false))
+                }
+            } else {
+                if fieldGlobals[symbol] == nil {
+                    fieldGlobals[symbol] = context.dispatchFunction(
+                        owner: owner, name: name, descriptor: descriptor, slot: slot, linkage: "linkonce_odr "
+                    ) { text in
+                        let (label, length) = stringConstant(text, prefix: ".bic")
+                        return constPtr(label, length)
+                    }.joined(separator: "\n")
+                    if context.canBeProxy(owner) {
+                        declares.insert(ProxyCall(owner: owner, name: name, descriptor: descriptor).definition)
+                    }
+                }
+            }
+            return ([], "@\(symbol)")
         }
+        return (
+            [
+                "  \(tag).cls = load ptr, ptr \(receiver)",
+                "  \(tag).vtf = getelementptr %spacebound_class_t, ptr \(tag).cls, i32 0, i32 3",
+                "  \(tag).vt = load ptr, ptr \(tag).vtf",
+                "  \(tag).slot = getelementptr ptr, ptr \(tag).vt, i32 \(slot)",
+                "  \(tag).fn = load ptr, ptr \(tag).slot",
+            ], "\(tag).fn"
+        )
     }
 
     /// Virtual or interface call through the receiver's vtable.
@@ -5923,7 +5830,6 @@ struct MethodEmitter {
         let rawRecv = fresh("%o")
         emit("  \(rawRecv) = load i64, ptr \(slot(depth))")
         let recv = try emitReceiverCheck(rawRecv, offset: insn.offset)
-        syncLine(at: insn.offset)
         let (dispatch, fn) = dispatchTarget(
             receiver: recv, slot: slotIndex, owner: owner, name: name, descriptor: descriptor,
             tag: fresh("%vd"))
@@ -5965,7 +5871,6 @@ struct MethodEmitter {
         let rawRecv = fresh("%o")
         emit("  \(rawRecv) = load i64, ptr \(slot(depth))")
         let recv = try emitReceiverCheck(rawRecv, offset: insn.offset)
-        syncLine(at: insn.offset)
         // Re-load the (single) argument for equals after the null check.
         if name == "equals" {
             // Receiver and argument were both popped; reload argument from its slot.
@@ -6034,7 +5939,6 @@ struct MethodEmitter {
         let rawRecv = fresh("%o")
         emit("  \(rawRecv) = load i64, ptr \(slot(depth))")
         let recv = try emitReceiverCheck(rawRecv, offset: offset)
-        syncLine(at: offset)
         let returnsInt = parsed.returns == .int
         let outAlloca = fresh("%rs")
         emit("  \(outAlloca) = alloca \(returnsInt ? "i32" : "ptr")")
@@ -6394,7 +6298,6 @@ struct MethodEmitter {
         insn: Instruction, conversion: String, parsed: ParsedMethodDescriptor,
         isStatic: Bool, depth: Int
     ) {
-        syncLine(at: insn.offset)
         let message =
             "format conversion \(conversion) is not used by a constant format string in this closure"
         let (classLabel, classLength) = stringConstant("java/lang/InternalError", prefix: ".exc")
@@ -6415,7 +6318,13 @@ struct MethodEmitter {
     /// Implicit-throw helper: throws a builtin exception, then runs the
     /// handler-aware pending check that never falls through.
     mutating func emitThrowBuiltin(className: String, message: String?, offset: Int) {
-        syncLine(at: offset)
+        if className == "java/lang/NullPointerException" {
+            let text = message.map { stringConstant($0, prefix: ".excmsg") }
+            emit("  call void @spacebound_throw_null(ptr "
+                + "\(text.map { constPtr($0.label, $0.length) } ?? "null"))")
+            emitPendingCheck(at: offset, noreturn: true)
+            return
+        }
         let (classLabel, classLength) = stringConstant(className, prefix: ".exc")
         if let message {
             let (msgLabel, msgLength) = stringConstant(message, prefix: ".excmsg")
@@ -6458,7 +6367,6 @@ struct MethodEmitter {
         emit("  \(raw) = load i64, ptr \(slot(depth))")
         let len = fresh("%len")
         emit("  \(len) = trunc i64 \(raw) to i32")
-        syncLine(at: insn.offset)
         switch insn.operand {
         case .arrayElement(let element):
             let code: Int
@@ -6550,7 +6458,6 @@ struct MethodEmitter {
             emit("  \(slotp) = getelementptr i32, ptr \(dimsArr), i32 \(i)")
             emit("  store i32 \(d), ptr \(slotp)")
         }
-        syncLine(at: offset)
         let arr = fresh("%marr")
         emit(
             "  \(arr) = call ptr @spacebound_multianewarray(ptr \(constPtr(label, length)), i32 \(ndims), ptr \(dimsArr))"
@@ -6595,9 +6502,9 @@ struct MethodEmitter {
         emit("  \(oob) = icmp sge i32 \(idx), \(len)")
         emit("  \(bad) = or i1 \(neg), \(oob)")
         emit("  br i1 \(bad), label \(trapOut(offset: offset, tag: "OOB")), label \(ok)")
-        emit("\(String(trapOut(offset: offset, tag: "OOB").dropFirst())):")
+        emitStraight(trapOut(offset: offset, tag: "OOB"))
         emitThrowIndexOutOfBounds(index: idx, length: len, offset: offset)
-        emit("\(String(ok.dropFirst())):")
+        emitStraight(ok)
         return (elementAddress(array: arr, index: idx, size: size), size, isRef)
     }
 
@@ -6619,7 +6526,6 @@ struct MethodEmitter {
     /// ArrayIndexOutOfBoundsException with the JVM's
     /// "Index i out of bounds for length n" message.
     mutating func emitThrowIndexOutOfBounds(index: String, length: String, offset: Int) {
-        syncLine(at: offset)
         emit("  call void @spacebound_throw_aioobe(i32 \(index), i32 \(length))")
         emitPendingCheck(at: offset, noreturn: true)
     }
@@ -6734,6 +6640,7 @@ struct MethodEmitter {
             emit("  call void @spacebound_check_astore(ptr \(arr), ptr \(p))")
             emitPendingCheck(at: offset)
             emit("  store ptr \(p), ptr \(elem)")
+            emitCard(at: elem)
             return
         }
         switch opcode {
@@ -6821,7 +6728,6 @@ struct MethodEmitter {
             emit("  \(raw) = load i64, ptr \(slot(depth - 1))")
             let obj = fresh("%p")
             emit("  \(obj) = inttoptr i64 \(raw) to ptr")
-            syncLine(at: insn.offset)
             emit("  call void @spacebound_check_cast(ptr \(obj), ptr \(constPtr(label, length)))")
             emitPendingCheck(at: insn.offset)
         }
@@ -7068,7 +6974,6 @@ struct MethodEmitter {
         func fail(_ message: String) -> UnsupportedDiagnostic {
             UnsupportedDiagnostic(context: methodContext, offset: insn.offset, message: message)
         }
-        syncLine(at: insn.offset)
         if insn.opcode != .invokestatic, owner == "java/lang/Object", name == "<init>", descriptor == "()V" {
             _ = try popRefSlot(depth: &depth)
             return
@@ -11987,7 +11892,6 @@ struct MethodEmitter {
         func fail(_ message: String) -> UnsupportedDiagnostic {
             UnsupportedDiagnostic(context: methodContext, offset: insn.offset, message: message)
         }
-        syncLine(at: insn.offset)
         switch (owner, name, descriptor) {
         case ("java/util/regex/Pattern", "compile", "(Ljava/lang/String;)Ljava/util/regex/Pattern;"):
             let regex = try popRefSlot(depth: &depth)
@@ -12176,7 +12080,6 @@ struct MethodEmitter {
     /// `MIN_VALUE / -1` wraps instead of trapping.
     mutating func emitDiv(op: Opcode, a: String, b: String, is64: Bool, depth: Int, offset: Int) throws {
         let bits = is64 ? "i64" : "i32"
-        syncLine(at: offset)
         let isz = fresh("%isz")
         let dz = fresh("%DivZero")
         let dok = fresh("%DivOk")
@@ -12221,8 +12124,6 @@ struct MethodEmitter {
     mutating func emitLambda(site: LambdaSite, at offset: Int, depth: inout Int) throws {
         let className =
             "spacebound/lambda/\(classFile.thisClass)$\(method.name)$\(method.descriptor)$\(offset)"
-        let trampoline = mangleMethod(
-            className: className, name: site.samName, descriptor: site.samDescriptor)
         let captureCount = site.captureDescriptors.count
         var caps: [String] = []
         for _ in 0 ..< captureCount {
@@ -12248,12 +12149,18 @@ struct MethodEmitter {
             }
         }
         pushPtr(obj, depth: &depth)
-        let functionIR = try lambdaTrampoline(
-            site: site, className: className, trampoline: trampoline, at: offset)
+        var trampolines: [String: String] = [:]
+        var functions: [String] = []
+        for site in [site] + site.bridges where trampolines[site.samDescriptor] == nil {
+            let trampoline = mangleMethod(className: className, name: site.samName, descriptor: site.samDescriptor)
+            trampolines[site.samDescriptor] = trampoline
+            functions.append(try lambdaTrampoline(
+                site: site, className: className, trampoline: trampoline, at: offset))
+        }
         emittedLambdas.append(EmittedLambda(
             className: className, interfaceName: site.interfaceName, markers: site.markers,
-            samName: site.samName, samDescriptor: site.samDescriptor,
-            trampoline: trampoline, captureDescriptors: site.captureDescriptors, functionIR: functionIR))
+            samName: site.samName, trampolines: trampolines,
+            captureDescriptors: site.captureDescriptors, functionIR: functions.joined(separator: "\n")))
     }
 
     enum LambdaTarget {
@@ -12272,7 +12179,7 @@ struct MethodEmitter {
         var ir = LambdaIR()
         let retZero = lambdaZeroReturn(samParsed)
         ir.emit(
-            "define internal \(llvmReturn(samParsed.returns)) @\(trampoline)(\(llvmParamList(samParsed.parameters, isStatic: false))) {"
+            "define internal \(llvmReturn(samParsed.returns)) @\(trampoline)(\(llvmParamList(samParsed.parameters, isStatic: false))) \(LineTable.caller) {"
         )
         ir.emit("entry:")
         let prepared = try prepareLambdaOperands(site, ir: &ir, retZero: retZero)
@@ -12875,6 +12782,7 @@ extension MethodEmitter {
             let value = try popMemoryValue(type, depth: &depth)
             let address = try popAddress()
             type.storeLines(value, to: address, temporary: fresh("%un"), isVolatile: !plain).forEach { emit($0) }
+            if type.stored == "ptr" { emitCard(at: address) }
         case .compareAndExchange(let type):
             let new = try popMemoryValue(type, depth: &depth)
             let expected = try popMemoryValue(type, depth: &depth)
@@ -12939,6 +12847,27 @@ extension MethodEmitter {
         return wide
     }
 
+    /// Notes for the collector that a reference was stored at `address`:
+    /// young collections look for young objects only in the old ones that
+    /// changed (`sb_gc_touch` in sb_gc.h). The test keeps threads from
+    /// writing the same cache line all the time.
+    mutating func emitCard(at address: String) {
+        let bits = fresh("%gcb"), page = fresh("%gcb"), index = fresh("%gcb")
+        let card = fresh("%gcc"), value = fresh("%gcv"), isClean = fresh("%gcz")
+        let mark = fresh("gcmark"), done = fresh("gcdone")
+        emit("  \(bits) = ptrtoint ptr \(address) to i64")
+        emit("  \(page) = lshr i64 \(bits), \(gcCardShift)")
+        emit("  \(index) = and i64 \(page), \(gcCardCount - 1)")
+        emit("  \(card) = getelementptr i8, ptr @spacebound_gc_cards, i64 \(index)")
+        emit("  \(value) = load atomic i8, ptr \(card) monotonic, align 1")
+        emit("  \(isClean) = icmp eq i8 \(value), 0")
+        emit("  br i1 \(isClean), label %\(mark), label %\(done)")
+        emit("\(mark):")
+        emit("  store atomic i8 1, ptr \(card) monotonic, align 1")
+        emit("  br label %\(done)")
+        emit("\(done):")
+    }
+
     /// Answers the value in memory before the call, or whether it was the
     /// expected one.
     mutating func emitCompareAndSwap(
@@ -12949,6 +12878,7 @@ extension MethodEmitter {
         emit(
             "  \(pair) = cmpxchg ptr \(address), \(type.stored) \(old), \(type.stored) \(value) seq_cst seq_cst, align \(type.bytes)"
         )
+        if type.stored == "ptr" { emitCard(at: address) }
         let part = fresh("%casp")
         emit("  \(part) = extractvalue { \(type.stored), i1 } \(pair), \(answersFound ? 0 : 1)")
         if answersFound { return computedValue(part, type) }
@@ -12963,6 +12893,7 @@ extension MethodEmitter {
         let value = storedValue(operand, type)
         let old = fresh("%rmw")
         emit("  \(old) = atomicrmw \(op) ptr \(address), \(type.stored) \(value) seq_cst, align \(type.bytes)")
+        if type.stored == "ptr" { emitCard(at: address) }
         return computedValue(old, type)
     }
 
@@ -13302,7 +13233,7 @@ extension ModuleGen {
     /// modifiers and nesting, but its tables are empty. Annotation types stay,
     /// because visibility asks for their own `@Retention` row. A `MemberClass`
     /// is there for its tables.
-    private var keepsReflectionTables: Bool {
+    var keepsReflectionTables: Bool {
         guard context.reflectionTablesForReflectedOnly else { return true }
         return context.isReflected(classFile.thisClass)
             || context.expressionClasses.contains(classFile.thisClass)
@@ -13334,6 +13265,11 @@ extension ModuleGen {
         var tableLines: [String] = []
         tableLines.append(contentsOf: reflectMemberArrayLines(stem: stem, tag: "m", rows: methods))
         tableLines.append(contentsOf: reflectMemberArrayLines(stem: stem, tag: "c", rows: ctors))
+        if reflectCalls.hasDispatch {
+            let functions = reflectCalls.methods.map { $0.dispatch.map { "ptr @\($0)" } ?? "ptr null" }
+            tableLines.append(
+                "@sb_refl_d = private constant [\(functions.count) x ptr] [\(functions.joined(separator: ", "))]")
+        }
         if let line = reflectFieldArrayLine(stem: stem, statics: statics) {
             tableLines.append(line)
         }
@@ -13359,7 +13295,9 @@ extension ModuleGen {
             _ = nameLen
             _ = descLen
             let isStatic: Int = row.method.accessFlags & 0x0008 != 0 ? 1 : 0
-            let fnRef = row.fnLinked ? "ptr @\(row.mangled)" : "ptr null"
+            let call = !row.isCtor && i < reflectCalls.methods.count ? reflectCalls.methods[i] : nil
+            let fnRef = (call?.function ?? (row.fnLinked ? row.mangled : nil)).map { "ptr @\($0)" } ?? "ptr null"
+            let slot = call?.slot ?? ReflectCalls.Method.notCalled
             let modifiers = Int(row.method.accessFlags)
             let excNames = reflectExceptionNames(method: row.method, classFile: classFile)
             var excRef = "ptr null"
@@ -13400,7 +13338,7 @@ extension ModuleGen {
             let nameRef = "ptr \(constPtr(nameLabel, nameLen))"
             let descRef = "ptr \(constPtr(descLabel, descLen))"
             entries.append(
-                "%sb_reflect_method_t { \(nameRef), \(descRef), i8 \(isStatic), i8 \(sigLit), \(fnRef), i32 \(modifiers), \(excRef), i32 \(excNames.count), \(sigRef) }"
+                "%sb_reflect_method_t { \(nameRef), \(descRef), i8 \(isStatic), i8 \(sigLit), i32 \(slot), \(fnRef), i32 \(modifiers), \(excRef), i32 \(excNames.count), \(sigRef) }"
             )
         }
         return preamble + [
@@ -13408,35 +13346,8 @@ extension ModuleGen {
         ]
     }
 
-    /// Whether this module needs generated invocation helpers: a
-    /// reflected class with callable methods or ctors.
     var isRecordClassFile: Bool {
         classFile.superClass == "java/lang/Record"
-    }
-
-    var reflectInvokeNeeded: Bool {
-        guard keepsReflectionTables else { return false }
-        guard context.isReflected(classFile.thisClass) || context.expressionClasses.contains(classFile.thisClass)
-            || isRecordClassFile, !MemberClass.contains(classFile.thisClass)
-        else { return false }
-        return classFile.methods.contains(where: { $0.name != "<clinit>" })
-    }
-
-    /// Whether reflection can call a method of this class. For a class that
-    /// only expressions reach, those are the ones they name.
-    func isInvoked(_ method: MethodInfo) -> Bool {
-        context.isReflected(classFile.thisClass) || context.expressionMethods.contains(method.name)
-    }
-
-    /// Symbol names of the generated invoke/construct helpers, when needed.
-    var reflectInvokeSymbols: (invoke: String?, construct: String?) {
-        let stem = mangleComponent(classFile.thisClass)
-        let rows = classFile.reflectedMethods
-        let invoke = rows.contains(where: { $0.name != "<init>" }) ? "sb_\(stem)___invoke" : nil
-        let construct = (context.isReflected(classFile.thisClass) || isRecordClassFile)
-            && rows.contains(where: { $0.name == "<init>" })
-            ? "sb_\(stem)___construct" : nil
-        return (invoke, construct)
     }
 
     /// Nest host binary name from the NestHost attribute, if present.
@@ -13456,7 +13367,7 @@ extension ModuleGen {
     }
 
     /// Source file name for reflect frames, if recorded.
-    private func reflectSourceFile() -> String? {
+    func reflectSourceFile() -> String? {
         for attribute in classFile.attributes where attribute.name == "SourceFile" {
             let bytes = [UInt8](attribute.data)
             if bytes.count == 2,
@@ -13467,22 +13378,6 @@ extension ModuleGen {
             }
         }
         return nil
-    }
-
-    /// Unboxing call lowering a boxed value to a field of descriptor
-    /// kind: `(resultType, call)`. References go through check_ref.
-    private func reflectUnboxCall(kind: Character, value: String, descPtr: String) -> (String, String)? {
-        switch kind {
-        case "Z": return ("i32", "call i32 @spacebound_reflect_to_boolean(ptr \(value))")
-        case "B": return ("i32", "call i32 @spacebound_reflect_to_byte(ptr \(value))")
-        case "C": return ("i32", "call i32 @spacebound_reflect_to_char(ptr \(value))")
-        case "S": return ("i32", "call i32 @spacebound_reflect_to_short(ptr \(value))")
-        case "I": return ("i32", "call i32 @spacebound_reflect_to_int(ptr \(value))")
-        case "J": return ("i64", "call i64 @spacebound_reflect_to_long(ptr \(value))")
-        case "F": return ("i32", "call i32 @spacebound_reflect_to_float_bits(ptr \(value))")
-        case "D": return ("i64", "call i64 @spacebound_reflect_to_double_bits(ptr \(value))")
-        default: return ("ptr", "call ptr @spacebound_reflect_check_ref(ptr \(value), ptr \(descPtr))")
-        }
     }
 
     /// Static fields that no method of this class uses. Another class may.
@@ -13586,443 +13481,6 @@ extension ModuleGen {
             fieldGlobals[global] = defined.line
             if let text = defined.strInit { stringStaticInits.append((global: text.0, value: text.1)) }
         }
-    }
-
-    /// Emits the `__invoke` body: a per-method switch over the bundle
-    /// index that unboxes actuals with JVM widening, packs varargs, and
-    /// calls through the receiver vtable slot (virtual dispatch, so
-    /// overrides and abstract declarations resolve) or directly for
-    /// static and private methods. Callee throws are wrapped in
-    /// InvocationTargetException; argument errors throw unwrapped. Rows
-    /// without a callable path fall into the trap arm.
-    mutating func emitReflectInvoke(emittedBodies: Set<String>) -> [String] {
-        guard reflectInvokeNeeded, let sym = reflectInvokeSymbols.invoke else { return [] }
-        if let table = proxyCallTable(of: classFile, context: context) { declares.formUnion(table.definitions) }
-        let dotted = classFile.thisClass.replacingOccurrences(of: "/", with: ".")
-        let file = reflectSourceFile() ?? ""
-        let (cl, clen) = stringConstant(dotted, prefix: ".rvincls")
-        let (fl, flen) = stringConstant(file, prefix: ".rvinfile")
-        let (mName, mNameLen) = stringConstant("__invoke", prefix: ".rvinmtd")
-        let frame =
-            "call void @spacebound_push_frame(ptr \(constPtr(cl, clen)), ptr \(constPtr(mName, mNameLen)), ptr \(constPtr(fl, flen)))"
-        let (npeLabel, npeLen) = stringConstant(
-            "java/lang/NullPointerException", prefix: ".rvinexc")
-        let npePtr = constPtr(npeLabel, npeLen)
-        let (iaeLabel, iaeLen) = stringConstant(
-            "java/lang/IllegalArgumentException", prefix: ".rvinexc")
-        let iaePtr = constPtr(iaeLabel, iaeLen)
-        let (ieLabel, ieLen) = stringConstant("java/lang/InternalError", prefix: ".rvinexc")
-        let (ieMsg, ieMsgLen) = stringConstant(
-            "reflect dispatch not available", prefix: ".rvinmsg")
-        let (selfLabel, selfLen) = stringConstant("L\(classFile.thisClass);", prefix: ".rvinself")
-        let selfPtr = constPtr(selfLabel, selfLen)
-        var guardName: String? = nil
-        if let g = initGuardClass(for: classFile.thisClass, context: context) {
-            if !context.clinits.contains(classFile.thisClass) || g != classFile.thisClass {
-                declares.insert("declare void @\(mangleGuard(className: g))()")
-            }
-            guardName = mangleGuard(className: g)
-        }
-        var cases: [String] = []
-        var blocks: [String] = []
-        let mrows = classFile.reflectedMethods.filter { $0.name != "<init>" }
-        for (i, method) in mrows.enumerated() where isInvoked(method) {
-            cases.append("i32 \(i), label %M\(i)")
-            blocks.append(contentsOf: reflectInvokeCase(
-                tag: "M\(i)", method: method, emittedBodies: emittedBodies,
-                frame: frame, npePtr: npePtr, iaePtr: iaePtr, selfPtr: selfPtr,
-                guardName: guardName, wantReceiver: true))
-        }
-        var out: [String] = []
-        out.append("define internal ptr @\(sym)(i32 %id, ptr %obj, ptr %args) {")
-        out.append("entry:")
-        out.append("  \(frame)")
-        if context.callsExactly {
-            out.append("  %isExact = icmp uge i32 %id, \(exactCall)")
-            out.append("  %method = and i32 %id, \(exactCall - 1)")
-        }
-        out.append("  switch i32 \(context.callsExactly ? "%method" : "%id"), label %Bad [")
-        for c in cases { out.append("    \(c)") }
-        out.append("  ]")
-        out.append(contentsOf: blocks)
-        out.append("Bad:")
-        out.append(
-            "  call void @spacebound_throw_builtin(ptr \(constPtr(ieLabel, ieLen)), ptr \(constPtr(ieMsg, ieMsgLen)))"
-        )
-        out.append("  call void @spacebound_pop_frame()")
-        out.append("  ret ptr null")
-        out.append("}")
-        return out
-    }
-
-    /// One `__invoke` case body (without the switch entry): receiver
-    /// checks, arity check, per-argument unboxing, then a slot or direct
-    /// call. `tag` prefixes every label of the case.
-    private mutating func reflectInvokeCase(
-        tag: String, method: MethodInfo, emittedBodies: Set<String>, frame _: String,
-        npePtr: String, iaePtr: String, selfPtr: String, guardName: String?,
-        wantReceiver: Bool, isCtor: Bool = false, ctorTrap: String? = nil,
-        allocSize: Int? = nil, metaGlobal: String? = nil
-    ) -> [String] {
-        var b: [String] = ["\(tag):"]
-        if isCtor, let trap = ctorTrap {
-            // Abstract, interface, or enum classes reject every constructor.
-            b.append("  br label %\(trap)")
-            return b
-        }
-        guard let split = splitRawDescriptor(method.descriptor),
-            let parsed = try? parseMethodDescriptor(method.descriptor)
-        else {
-            b.append("  br label %Bad")
-            return b
-        }
-        let isStatic = method.accessFlags & 0x0008 != 0
-        let isPrivate = method.accessFlags & 0x0002 != 0
-        let mangled = mangleMethod(
-            className: classFile.thisClass, name: method.name, descriptor: method.descriptor)
-        let hasBody = emittedBodies.contains(mangled)
-        let retKind = split.ret.first ?? "V"
-        // Varargs take no special path: like the JDK, arity is strict and
-        // the trailing array actual passes through the ordinary reference
-        // check (null included).
-        let (rvLabel, rvLen) = stringConstant(
-            "object is not an instance of declaring class", prefix: ".rvin\(tag)rv")
-        // Receiver checks for instance methods: null first (NPE), then
-        // assignability to the declaring class (IAE, also rejects proxies
-        // and wrong-type receivers before any direct call).
-        if wantReceiver, !isStatic, !isCtor {
-            b.append("  %\(tag)nz = icmp eq ptr %obj, null")
-            b.append("  br i1 %\(tag)nz, label %\(tag)NPE, label %\(tag)Recv")
-            b.append("\(tag)NPE:")
-            b.append("  call void @spacebound_throw_builtin(ptr \(npePtr), ptr null)")
-            b.append("  call void @spacebound_pop_frame()")
-            b.append("  ret ptr null")
-            b.append("\(tag)Recv:")
-            b.append("  %\(tag)inst = call i32 @spacebound_instanceof(ptr %obj, ptr \(selfPtr))")
-            b.append("  %\(tag)isinst = icmp ne i32 %\(tag)inst, 0")
-            b.append("  br i1 %\(tag)isinst, label %\(tag)Args, label %\(tag)Rv")
-            b.append("\(tag)Args:")
-        }
-        b.append("  %\(tag)n = call i32 @spacebound_reflect_args_len(ptr %args)")
-        do {
-            let expected = split.params.count
-            if expected == 0 {
-                b.append("  %\(tag)ok = icmp sle i32 %\(tag)n, 0")
-            } else {
-                b.append("  %\(tag)ok = icmp eq i32 %\(tag)n, \(expected)")
-            }
-            // Zero parameters branch straight to the call: an empty block
-            // between two labels is invalid IR.
-            b.append(
-                "  br i1 %\(tag)ok, label %\(tag)\(split.params.isEmpty ? "Call" : "A0"), label %\(tag)Ar"
-            )
-            for (j, slot) in split.params.enumerated() {
-                let next = j + 1 < split.params.count ? "\(tag)A\(j + 1)" : "\(tag)Call"
-                b.append("\(tag)A\(j):")
-                b.append(contentsOf: reflectEmitUnbox(
-                    tag: tag, next: next, index: j, slot: slot, valName: "\(tag)a\(j)"))
-            }
-            b.append("\(tag)Call:")
-            var callArgs: [String] = []
-            if !isStatic, !isCtor { callArgs.append("ptr %obj") }
-            for (j, slot) in split.params.enumerated() {
-                callArgs.append("\(reflectSlotLLVMType(slot) ?? "ptr") %\(tag)a\(j)")
-            }
-            if isCtor {
-                b.append(contentsOf: reflectCtorTail(
-                    tag: tag, mangled: mangled, hasBody: hasBody, callArgs: callArgs,
-                    guardName: guardName, allocSize: allocSize, metaGlobal: metaGlobal))
-            } else {
-                b.append(contentsOf: reflectInvokeCall(
-                    tag: tag, method: method, mangled: mangled, hasBody: hasBody,
-                    isStatic: isStatic, isPrivate: isPrivate, parsed: parsed,
-                    retKind: retKind, callArgs: callArgs, guardName: guardName))
-            }
-        }
-        b.append("\(tag)Ar:")
-        declares.insert("declare void @spacebound_throw_argument_count(i32, i32)")
-        b.append("  call void @spacebound_throw_argument_count(i32 %\(tag)n, i32 \(split.params.count))")
-        b.append("  call void @spacebound_pop_frame()")
-        b.append("  ret ptr null")
-        b.append("\(tag)Rv:")
-        b.append(
-            "  call void @spacebound_throw_builtin(ptr \(iaePtr), ptr \(constPtr(rvLabel, rvLen)))"
-        )
-        b.append("  call void @spacebound_pop_frame()")
-        b.append("  ret ptr null")
-        b.append("\(tag)IAE:")
-        b.append("  call void @spacebound_throw_builtin(ptr \(iaePtr), ptr null)")
-        b.append("  call void @spacebound_pop_frame()")
-        b.append("  ret ptr null")
-        b.append("\(tag)ExU:")
-        b.append("  call void @spacebound_pop_frame()")
-        b.append("  ret ptr null")
-        b.append("\(tag)ExC:")
-        b.append("  call void @spacebound_reflect_wrap_target()")
-        b.append("  call void @spacebound_pop_frame()")
-        b.append("  ret ptr null")
-        return b
-    }
-
-    /// Call site at the end of a `__invoke` case: an optional static
-    /// guard, then a direct call for static/private methods or a vtable
-    /// slot call for virtual dispatch. Callee failures route to the
-    /// wrapping arm; rows with no callable path trap.
-    private mutating func reflectInvokeCall(
-        tag: String, method: MethodInfo, mangled: String, hasBody: Bool,
-        isStatic: Bool, isPrivate: Bool, parsed: ParsedMethodDescriptor,
-        retKind: Character, callArgs: [String], guardName: String?
-    ) -> [String] {
-        var out: [String] = []
-        if isStatic, let g = guardName {
-            out.append("  call void @\(g)()")
-            out.append("  %\(tag)gpd = load i32, ptr @spacebound_pending")
-            out.append("  %\(tag)ghas = icmp ne i32 %\(tag)gpd, 0")
-            out.append("  br i1 %\(tag)ghas, label %\(tag)ExU, label %\(tag)DoCall")
-            out.append("\(tag)DoCall:")
-        }
-        let retTy = llvmReturn(parsed.returns)
-        // A method that the runtime implements, if expressions may call it.
-        let caller = CallClass.method(calling: method, of: classFile.thisClass)
-        let callClass = CallClass.prefix + classFile.thisClass
-        let isCalled = context.compiledMethods?.contains(
-            MethodRef(className: callClass, name: caller.name, descriptor: caller.descriptor)) == true
-        var mangled = mangled
-        if isCalled, let parsed = try? parseMethodDescriptor(caller.descriptor) {
-            mangled = mangleMethod(className: callClass, name: caller.name, descriptor: caller.descriptor)
-            declares.insert(llvmDeclare(
-                mangled: mangled, returns: parsed.returns, params: parsed.parameters, isStatic: true))
-        }
-        let isFinal = method.accessFlags & 0x0010 != 0
-        let direct = isCalled || (isStatic || isPrivate || isFinal) && hasBody
-        let slotIndex = !isStatic
-            ? context.vtableIndex(ofMethodIn: classFile.thisClass, name: method.name, descriptor: method.descriptor)
-            : nil
-        if direct {
-            if parsed.returns == nil {
-                out.append("  call void @\(mangled)(\(callArgs.joined(separator: ", ")))")
-            } else {
-                out.append(
-                    "  %\(tag)r = call \(retTy) @\(mangled)(\(callArgs.joined(separator: ", ")))"
-                )
-            }
-        } else if let slot = slotIndex {
-            let (dispatch, function) = dispatchLines(
-                receiver: "%obj", slot: slot, owner: classFile.thisClass, name: method.name,
-                descriptor: method.descriptor, tag: "%\(tag)vd"
-            ) { text in
-                let (label, length) = stringConstant(text, prefix: ".bic")
-                return constPtr(label, length)
-            } define: {
-                declares.insert($0)
-            }
-            out += dispatch
-            var called = function
-            if context.callsExactly {
-                called = "%\(tag)called"
-                let own = hasBody ? mangled : "spacebound_trap_omitted"
-                out.append("  \(called) = select i1 %isExact, ptr @\(own), ptr \(function)")
-            }
-            // The table of the class can say that nothing keeps the method.
-            let texts = [method.name, method.descriptor].map { text in
-                let (label, length) = stringConstant(text, prefix: ".kept")
-                return "ptr " + constPtr(label, length)
-            }
-            declares.insert("declare void @spacebound_throw_not_kept(ptr, ptr, ptr)")
-            out += [
-                "  %\(tag)om = icmp eq ptr \(called), @spacebound_trap_omitted",
-                "  br i1 %\(tag)om, label %\(tag)Om, label %\(tag)Has",
-                "\(tag)Om:",
-                "  call void @spacebound_throw_not_kept(ptr @\(mangleClassMeta(className: classFile.thisClass)), "
-                    + "\(texts.joined(separator: ", ")))",
-                "  call void @spacebound_pop_frame()",
-                "  ret ptr null",
-                "\(tag)Has:",
-            ]
-            let sig = "(\(llvmArgTypes(parsed.parameters, isStatic: isStatic)))"
-            out.append("  %\(tag)typed = bitcast ptr \(called) to \(retTy) \(sig)*")
-            if parsed.returns == nil {
-                out.append("  call void %\(tag)typed(\(callArgs.joined(separator: ", ")))")
-            } else {
-                out.append(
-                    "  %\(tag)r = call \(retTy) %\(tag)typed(\(callArgs.joined(separator: ", ")))"
-                )
-            }
-        } else {
-            out.append("  br label %Bad")
-            return out
-        }
-        out.append("  %\(tag)cpend = load i32, ptr @spacebound_pending")
-        out.append("  %\(tag)chas = icmp ne i32 %\(tag)cpend, 0")
-        out.append("  br i1 %\(tag)chas, label %\(tag)ExC, label %\(tag)Cont")
-        out.append("\(tag)Cont:")
-        if retKind == "V" {
-            out.append("  call void @spacebound_pop_frame()")
-            out.append("  ret ptr null")
-        } else if let box = reflectBoxCall(kind: retKind, value: "%\(tag)r") {
-            out.append("  %\(tag)b = \(box)")
-            out.append("  call void @spacebound_pop_frame()")
-            out.append("  ret ptr %\(tag)b")
-        } else {
-            out.append("  call void @spacebound_pop_frame()")
-            out.append("  ret ptr %\(tag)r")
-        }
-        return out
-    }
-
-    /// Tail of a `__construct` case: guard, allocate the instance with
-    /// its class pointer stored, run the initializer directly, and return
-    /// the new object. Init failures route to the wrapping arm.
-    private mutating func reflectCtorTail(
-        tag: String, mangled: String, hasBody: Bool, callArgs: [String],
-        guardName: String?, allocSize: Int?, metaGlobal: String?
-    ) -> [String] {
-        guard hasBody, let size = allocSize, let meta = metaGlobal else {
-            return ["  br label %Bad"]
-        }
-        var out: [String] = []
-        if let g = guardName {
-            out.append("  call void @\(g)()")
-            out.append("  %\(tag)gpd = load i32, ptr @spacebound_pending")
-            out.append("  %\(tag)ghas = icmp ne i32 %\(tag)gpd, 0")
-            out.append("  br i1 %\(tag)ghas, label %\(tag)ExU, label %\(tag)DoCall")
-            out.append("\(tag)DoCall:")
-        }
-        if extendsThread(classFile.thisClass, hierarchy: context.hierarchy) {
-            declares.insert("declare ptr @spacebound_thread_new(ptr, i64)")
-            out.append("  %\(tag)mem = call ptr @spacebound_thread_new(ptr @\(meta), i64 \(size))")
-        } else {
-            out.append("  %\(tag)mem = call ptr @spacebound_alloc(i64 \(size))")
-        }
-        out.append("  store ptr @\(meta), ptr %\(tag)mem")
-        var full = ["ptr %\(tag)mem"]
-        full += callArgs
-        out.append("  call void @\(mangled)(\(full.joined(separator: ", ")))")
-        out.append("  %\(tag)cpend = load i32, ptr @spacebound_pending")
-        out.append("  %\(tag)chas = icmp ne i32 %\(tag)cpend, 0")
-        out.append("  br i1 %\(tag)chas, label %\(tag)ExC, label %\(tag)Cont")
-        out.append("\(tag)Cont:")
-        out.append("  call void @spacebound_pop_frame()")
-        out.append("  ret ptr %\(tag)mem")
-        return out
-    }
-
-    /// Emits the `__construct` body: a per-constructor switch sharing the
-    /// `__invoke` argument machinery, allocating and initializing the new
-    /// instance. Abstract, interface, and enum classes reject every case.
-    mutating func emitReflectConstruct(emittedBodies: Set<String>) -> [String] {
-        guard reflectInvokeNeeded, let sym = reflectInvokeSymbols.construct else { return [] }
-        let dotted = classFile.thisClass.replacingOccurrences(of: "/", with: ".")
-        let file = reflectSourceFile() ?? ""
-        let (cl, clen) = stringConstant(dotted, prefix: ".rvccls")
-        let (fl, flen) = stringConstant(file, prefix: ".rvcfile")
-        let (mName, mNameLen) = stringConstant("__construct", prefix: ".rvcmtd")
-        let frame =
-            "call void @spacebound_push_frame(ptr \(constPtr(cl, clen)), ptr \(constPtr(mName, mNameLen)), ptr \(constPtr(fl, flen)))"
-        let (npeLabel, npeLen) = stringConstant(
-            "java/lang/NullPointerException", prefix: ".rvcexc")
-        let npePtr = constPtr(npeLabel, npeLen)
-        let (iaeLabel, iaeLen) = stringConstant(
-            "java/lang/IllegalArgumentException", prefix: ".rvcexc")
-        let iaePtr = constPtr(iaeLabel, iaeLen)
-        let (ieLabel, ieLen) = stringConstant("java/lang/InternalError", prefix: ".rvcexc")
-        let (ieMsg, ieMsgLen) = stringConstant(
-            "reflect dispatch not available", prefix: ".rvcmsg")
-        let (instLabel, instLen) = stringConstant(
-            "java/lang/InstantiationException", prefix: ".rvcexc")
-        let instPtr = constPtr(instLabel, instLen)
-        let (enumMsg, enumMsgLen) = stringConstant(
-            "Cannot reflectively create enum objects", prefix: ".rvcmsg")
-        // Abstract and interface classes cannot be instantiated; enums
-        // reject reflective creation with IllegalArgumentException.
-        let flags = classFile.accessFlags
-        let ctorTrap: String? =
-            (flags & 0x0400 != 0 || flags & 0x0200 != 0) ? "AbsTrap"
-            : (flags & 0x4000 != 0) ? "EnumTrap" : nil
-        var guardName: String? = nil
-        if let g = initGuardClass(for: classFile.thisClass, context: context) {
-            if !context.clinits.contains(classFile.thisClass) || g != classFile.thisClass {
-                declares.insert("declare void @\(mangleGuard(className: g))()")
-            }
-            guardName = mangleGuard(className: g)
-        }
-        let allocSize: Int?
-        do {
-            allocSize = try instanceLayout(
-                of: classFile.thisClass, hierarchy: context.hierarchy,
-                context: MethodContext(
-                    className: classFile.thisClass, methodName: "__construct",
-                    descriptor: "(I)Ljava/lang/Object;")
-            ).size
-        } catch {
-            allocSize = nil
-        }
-        let metaGlobal = mangleClassMeta(className: classFile.thisClass)
-        var cases: [String] = []
-        var blocks: [String] = []
-        let crows = classFile.methods.filter { $0.name == "<init>" }
-        for (i, method) in crows.enumerated() {
-            cases.append("i32 \(i), label %C\(i)")
-            blocks.append(contentsOf: reflectInvokeCase(
-                tag: "C\(i)", method: method, emittedBodies: emittedBodies,
-                frame: frame, npePtr: npePtr, iaePtr: iaePtr, selfPtr: "",
-                guardName: guardName, wantReceiver: false, isCtor: true,
-                ctorTrap: ctorTrap, allocSize: allocSize, metaGlobal: metaGlobal))
-        }
-        var out: [String] = []
-        out.append("define internal ptr @\(sym)(i32 %id, ptr %args) {")
-        out.append("entry:")
-        out.append("  \(frame)")
-        out.append("  switch i32 %id, label %Bad [")
-        for c in cases { out.append("    \(c)") }
-        out.append("  ]")
-        out.append(contentsOf: blocks)
-        out.append("Bad:")
-        out.append(
-            "  call void @spacebound_throw_builtin(ptr \(constPtr(ieLabel, ieLen)), ptr \(constPtr(ieMsg, ieMsgLen)))"
-        )
-        out.append("  call void @spacebound_pop_frame()")
-        out.append("  ret ptr null")
-        out.append("AbsTrap:")
-        out.append("  call void @spacebound_throw_builtin(ptr \(instPtr), ptr null)")
-        out.append("  call void @spacebound_pop_frame()")
-        out.append("  ret ptr null")
-        out.append("EnumTrap:")
-        out.append(
-            "  call void @spacebound_throw_builtin(ptr \(iaePtr), ptr \(constPtr(enumMsg, enumMsgLen)))"
-        )
-        out.append("  call void @spacebound_pop_frame()")
-        out.append("  ret ptr null")
-        out.append("}")
-        return out
-    }
-
-    /// Unboxes actuals-array slot j into an LLVM value: reference kinds
-    /// go through check_ref, primitives through the widening to_* calls.
-    /// Conversion failures leave their (unwrapped) exception pending.
-    private mutating func reflectEmitUnbox(
-        tag: String, next: String, index j: Int, slot: String, valName: String
-    ) -> [String] {
-        var out: [String] = []
-        let kind = slot.first ?? "L"
-        out.append("  %\(valName)e = call ptr @spacebound_reflect_args_elem(ptr %args, i32 \(j))")
-        if kind == "L" || kind == "[" {
-            let (dl, dlen) = stringConstant(slot, prefix: ".rvin\(tag)d\(j)")
-            out.append(
-                "  %\(valName) = call ptr @spacebound_reflect_check_ref(ptr %\(valName)e, ptr \(constPtr(dl, dlen)))"
-            )
-        } else if let (_, call) = reflectUnboxCall(
-            kind: kind, value: "%\(valName)e", descPtr: "ptr null")
-        {
-            out.append("  %\(valName) = \(call)")
-        } else {
-            out.append("  br label %\(tag)IAE")
-            return out
-        }
-        out.append("  %\(valName)pd = load i32, ptr @spacebound_pending")
-        out.append("  %\(valName)has = icmp ne i32 %\(valName)pd, 0")
-        out.append("  br i1 %\(valName)has, label %\(tag)ExU, label %\(next)")
-        return out
     }
 
     private struct ReflectAnnoRow {
