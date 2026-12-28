@@ -90,15 +90,13 @@ func timeFunction(owner: String, name: String) -> String? {
     }
 }
 
-/// Parts of the date classes that need the calendars of Thailand and Japan.
+/// Parts of the date classes that a program does not have.
 func isUnimplementedTimeClass(caller: String, name: String) -> Bool {
     switch caller {
     case "\(zoneProviders)$1": return name == "java/lang/ClassLoader"
     case "java/util/TimeZone": return ["java/lang/SecurityManager", "java/util/PropertyPermission"].contains(name)
     case "java/util/Calendar":
-        return [
-            "sun/util/spi/CalendarProvider", "sun/util/BuddhistCalendar", "java/util/JapaneseImperialCalendar",
-        ].contains(name)
+        return name == "sun/util/spi/CalendarProvider"
     default: return false
     }
 }

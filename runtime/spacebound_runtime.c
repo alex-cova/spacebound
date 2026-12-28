@@ -7513,6 +7513,19 @@ void *spacebound_service_module_provider(void *service, int index) {
         {"java/security/Provider", "sun/security/ec/SunEC"},
         {"java/security/Provider", "com/sun/security/sasl/Provider"},
         {"java/security/Provider", "org/jcp/xml/dsig/internal/dom/XMLDSigRI"},
+        {"java/util/random/RandomGenerator", "jdk/random/L32X64MixRandom"},
+        {"java/util/random/RandomGenerator", "jdk/random/L64X128MixRandom"},
+        {"java/util/random/RandomGenerator", "jdk/random/L64X128StarStarRandom"},
+        {"java/util/random/RandomGenerator", "jdk/random/L64X256MixRandom"},
+        {"java/util/random/RandomGenerator", "jdk/random/L64X1024MixRandom"},
+        {"java/util/random/RandomGenerator", "jdk/random/L128X128MixRandom"},
+        {"java/util/random/RandomGenerator", "jdk/random/L128X256MixRandom"},
+        {"java/util/random/RandomGenerator", "jdk/random/L128X1024MixRandom"},
+        {"java/util/random/RandomGenerator", "jdk/random/Xoroshiro128PlusPlus"},
+        {"java/util/random/RandomGenerator", "jdk/random/Xoshiro256PlusPlus"},
+        {"java/util/random/RandomGenerator", "java/security/SecureRandom"},
+        {"java/util/random/RandomGenerator", "java/util/Random"},
+        {"java/util/random/RandomGenerator", "java/util/SplittableRandom"},
     };
     static const char *const provided[] = {
         "com/sun/jdi/connect/Connector", "com/sun/tools/attach/spi/AttachProvider",
@@ -12128,16 +12141,18 @@ void spacebound_nio_fstatat(int dirfd, long long path, int flags, void *attribut
     nio_errno = nio_attributes_of(failed, &st);
 }
 
-void spacebound_nio_rewind(long long dir) {
-    listing_t *list = (listing_t *)(intptr_t)dir;
-    if (list) {
-        list->next = 0;
-    }
+// These two read the list of mounted file systems.
+void spacebound_nio_rewind(long long file) {
+    rewind((FILE *)(intptr_t)file);
 }
 
-int spacebound_nio_getlinelen(long long dir) {
-    (void)dir;
-    return 0;
+// The length of the next line, or -1 after the last.
+int spacebound_nio_getlinelen(long long file) {
+    char *line = NULL;
+    size_t room = 0;
+    ssize_t length = getline(&line, &room, (FILE *)(intptr_t)file);
+    free(line);
+    return length > INT_MAX ? INT_MAX : (int)length;
 }
 
 long long spacebound_nio_fdopendir(int fd) {
@@ -12159,6 +12174,7 @@ long long spacebound_nio_fdopendir(int fd) {
     }
     closedir(dir);
     return (long long)(intptr_t)list;
+
 }
 
 int spacebound_nio_fgetxattr(int fd, long long name, long long value, int size) {
@@ -12278,14 +12294,14 @@ int spacebound_nio_getgrnam(long long name) {
     return found ? (int)found->gr_gid : -1;
 }
 
-// The SUPPORTS_ constants of UnixNativeDispatcher: futimes, futimens and
-// lutimes, and on macOS the time a file was made. Not openat, which only a
-// SecureDirectoryStream needs, and not extended attributes.
+// The SUPPORTS_ constants of UnixNativeDispatcher: futimes, futimens, lutimes
+// and extended attributes. On macOS the JDK has the time a file was made, and
+// on Linux openat, which a SecureDirectoryStream needs.
 int spacebound_nio_init(void) {
 #ifdef __APPLE__
-    return 4 | 8 | 16 | 65536;
+    return 4 | 8 | 16 | 32 | 65536;
 #else
-    return 4 | 8 | 16;
+    return 2 | 4 | 8 | 16 | 32;
 #endif
 }
 
@@ -15941,7 +15957,6 @@ typedef struct {
 } class_set_t;
 
 static class_set_t self_comparable; // implements Comparable of itself
-static class_set_t generic_classes; // declares type parameters
 
 static spacebound_class_t **class_set_slot(const class_set_t *set, spacebound_class_t *cls) {
     size_t i = address_hash(cls) & (set->capacity - 1);
@@ -15980,10 +15995,6 @@ static void class_set_add(class_set_t *set, spacebound_class_t *cls) {
 
 void spacebound_register_self_comparable(spacebound_class_t *cls) {
     class_set_add(&self_comparable, cls);
-}
-
-void spacebound_register_generic_class(spacebound_class_t *cls) {
-    class_set_add(&generic_classes, cls);
 }
 
 // The generic signatures of classes, for `spacebound_generics_t`.
@@ -19476,6 +19487,15 @@ void *spacebound_reflect_array_new_dims(void *component, void *dims) {
 
 static _Thread_local int32_t thread_probe;
 
+#include "sb_watch.h"
+
+#ifdef __APPLE__
+typedef struct {
+    int count;
+    int next;
+    struct statfs *entries;
+} bsd_mount_list_t;
+
 int spacebound_thread_probe(void) {
     return thread_probe;
 }
@@ -19596,13 +19616,6 @@ static spacebound_reflect_field_entry_t *field_entry_named(spacebound_class_t *d
     }
     return NULL;
 }
-#ifdef __APPLE__
-typedef struct {
-    int count;
-    int next;
-    struct statfs *entries;
-} bsd_mount_list_t;
-
 // Fills a private field of a compiled class by its registered offset.
 static void set_private_ref(spacebound_class_t *cls, void *object, const char *name, void *value) {
     spacebound_reflect_field_entry_t *field = field_entry_named(cls, name);
@@ -20199,28 +20212,6 @@ int spacebound_method_get_parameter_count(void *method) {
     char slots[64][512];
     int n = reflect_split_params(m->descriptor, slots, 64);
     return n < 0 ? 0 : n;
-}
-
-// java.beans resolves a method's types as seen from the bean class. Only a
-// generic superclass can make them differ from the erased ones, and there
-// are no signatures here to resolve.
-static int bean_types_are_erased(void *base, void *method, const char *what) {
-    spacebound_class_t *declaring = spacebound_method_get_declaring_class(method);
-    if (!base || base == declaring || !class_set_contains(&generic_classes, declaring)) {
-        return 1;
-    }
-    spacebound_trap_unimplemented_jdk(what);
-    return 0;
-}
-
-void *spacebound_bean_return_type(void *base, void *method) {
-    return bean_types_are_erased(base, method, "java/beans/FeatureDescriptor.getReturnType")
-        ? spacebound_method_get_return_type(method) : NULL;
-}
-
-void *spacebound_bean_parameter_types(void *base, void *method) {
-    return bean_types_are_erased(base, method, "java/beans/FeatureDescriptor.getParameterTypes")
-        ? spacebound_method_get_parameter_types(method) : NULL;
 }
 
 void *spacebound_method_get_return_type(void *method) {

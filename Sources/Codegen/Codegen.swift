@@ -1298,14 +1298,11 @@ struct ModuleGen {
         emit("declare ptr @spacebound_class_cast(ptr, ptr)")
         emit("declare void @spacebound_register_direct_interfaces(ptr, ptr, i32)")
         emit("declare void @spacebound_register_self_comparable(ptr)")
-        emit("declare void @spacebound_register_generic_class(ptr)")
         emit("declare void @spacebound_register_class_signature(ptr, ptr)")
         emit("declare void @spacebound_register_nesting(ptr, ptr, i32, ptr, ptr)")
         emit("declare void @spacebound_register_member_classes(ptr, ptr)")
         emit("declare void @spacebound_register_permitted_classes(ptr, ptr)")
         emit("declare void @spacebound_register_nest_members(ptr, ptr)")
-        emit("declare ptr @spacebound_bean_return_type(ptr, ptr)")
-        emit("declare ptr @spacebound_bean_parameter_types(ptr, ptr)")
         emit("declare ptr @spacebound_comparable_class_for(ptr)")
         emit("declare void @spacebound_check_cast(ptr, ptr)")
         emit("declare void @spacebound_check_astore(ptr, ptr)")
@@ -2184,9 +2181,6 @@ struct ModuleGen {
         if context.hierarchy.isLoaded(GenericReflection.repository), let signature = classSignature(classFile) {
             let (label, length) = stringConstant(signature, prefix: ".sig")
             emit("  call void @spacebound_register_class_signature(ptr @\(meta), ptr \(constPtr(label, length)))")
-        }
-        if context.hierarchy.isLoaded("java/beans/FeatureDescriptor"), declaresTypeParameters(classFile) {
-            emit("  call void @spacebound_register_generic_class(ptr @\(meta))")
         }
         // Reflection and Spring create objects of a compiled class without
         // a generated __construct allocation. Record the JVM-like layout size.
@@ -10608,10 +10602,6 @@ struct MethodEmitter {
             try emitPlatformHook(
                 owner: owner, name: name, descriptor: descriptor, parsed: parsed,
                 isStatic: insn.opcode == .invokestatic, depth: &depth, offset: insn.offset)
-            return
-        }
-        if insn.opcode == .invokestatic, let hook = beanHook(owner: owner, name: name) {
-            try emitBeanHook(hook, parsed: parsed, depth: &depth, offset: insn.offset)
             return
         }
         if insn.opcode != .invokestatic, isReferenceNative(owner: owner, name: name) {

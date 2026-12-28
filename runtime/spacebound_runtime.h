@@ -115,7 +115,6 @@ void *spacebound_class_cast(void *token, void *obj);
 void spacebound_register_direct_interfaces(spacebound_class_t *cls, const char **names, int count);
 void *spacebound_class_get_interfaces(void *token);
 void spacebound_register_self_comparable(spacebound_class_t *cls);
-void spacebound_register_generic_class(spacebound_class_t *cls);
 void *spacebound_comparable_class_for(void *key);
 void *spacebound_class_get_type_parameters(void *token);
 
@@ -164,8 +163,6 @@ void spacebound_reflect_wrap_target(void);
 int spacebound_method_get_modifiers(void *method);
 int spacebound_method_get_parameter_count(void *method);
 void *spacebound_method_get_return_type(void *method);
-void *spacebound_bean_return_type(void *base, void *method);
-void *spacebound_bean_parameter_types(void *base, void *method);
 void *spacebound_method_get_parameter_types(void *method);
 void *spacebound_method_get_exception_types(void *method);
 int spacebound_method_is_bridge(void *method);

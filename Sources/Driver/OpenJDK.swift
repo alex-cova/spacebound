@@ -129,6 +129,7 @@ let onDemandJDKModules: [(module: String, packages: [String])] = [
     ("java.xml", ["javax/xml/", "org/w3c/dom/", "org/xml/sax/", "com/sun/org/apache/", "com/sun/java_cup/", "com/sun/xml/internal/", "jdk/xml/internal/"]),
     ("jdk.zipfs", ["jdk/nio/zipfs/"]),
     ("jdk.crypto.ec", ["sun/security/ec/"]),
+    ("jdk.random", ["jdk/random/"]),
     ("jdk.httpserver", ["com/sun/net/httpserver/", "sun/net/httpserver/"]),
     ("java.sql", ["java/sql/", "javax/sql/"]),
     ("java.sql.rowset", ["javax/sql/rowset/", "com/sun/rowset/"]),

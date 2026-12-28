@@ -309,7 +309,6 @@ func isUnimplementedCall(caller: String, owner: String, name: String, descriptor
         return !isIgnoredObject(caller: caller, name: owner)
             && loaderFunction(owner: owner, name: name, descriptor: descriptor) == nil
     case (classLoader, _): return isUnimplementedLoaderCall(caller: caller, owner: owner, name: name)
-    case _ where isUnimplementedFileSystemCall(owner: owner, name: name): return true
     case _ where isUnimplementedNetworkCall(owner: owner, name: name): return true
     case (formatterOwner, _), (formatSpecifierOwner, _):
         return isUnimplementedFormat(name: name, descriptor: descriptor)

@@ -1196,7 +1196,14 @@ public final class ReachabilitySession {
             keepsManagementProvider = true
             keepProvider(managementProvider)
         }
-        if let provider = providerOfModule(usedBy: owner), uses.insert(provider).inserted { keepProvider(provider) }
+        for provider in providersOfModules(usedBy: owner) where uses.insert(provider).inserted {
+            keepProvider(provider)
+            if owner == "java/util/random/RandomGeneratorFactory" {
+                var hint = ReachabilityHint(type: provider)
+                hint.allConstructors = true
+                follow(hint)
+            }
+        }
         if let caller, usesEllipticCurves(caller: caller, owner: owner) {
             if !keepsEllipticCurves {
                 keepsEllipticCurves = true
@@ -2332,7 +2339,7 @@ private func runtimeHookEdges(caller: String?, owner: String, name: String, desc
         edges.calls.append(referenceHandler(for: name))
     case ("java/lang/invoke/MethodHandle", "invokeExact"), ("java/lang/invoke/MethodHandle", "invoke"):
         edges.calls.append(methodHandleLink)
-    case ("sun/nio/fs/UnixNativeDispatcher", _), ("sun/nio/fs/BsdNativeDispatcher", _):
+    case ("sun/nio/fs/UnixNativeDispatcher", _), ("sun/nio/fs/BsdNativeDispatcher", _), ("sun/nio/fs/LinuxWatchService", _):
         // For a system call that fails.
         edges.calls.append(MethodRef(
             className: "sun/nio/fs/UnixException", name: "<init>", descriptor: "(I)V"))

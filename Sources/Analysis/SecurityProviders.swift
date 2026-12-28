@@ -14,18 +14,23 @@ let ellipticCurveProvider = "sun/security/ec/SunEC"
 
 /// Providers of other modules, which the JDK finds as services too, and the
 /// classes with which a program asks for what they have. They make their
-/// objects themselves.
-private let moduleProviders: [(provider: String, users: Set<String>)] = [
-    ("com/sun/security/sasl/Provider", ["javax/security/sasl/Sasl"]),
-    ("org/jcp/xml/dsig/internal/dom/XMLDSigRI", [
+/// objects themselves, or by one of their constructors.
+private let moduleProviders: [(providers: [String], users: Set<String>)] = [
+    (["com/sun/security/sasl/Provider"], ["javax/security/sasl/Sasl"]),
+    (["org/jcp/xml/dsig/internal/dom/XMLDSigRI"], [
         "javax/xml/crypto/dsig/XMLSignatureFactory", "javax/xml/crypto/dsig/keyinfo/KeyInfoFactory",
         "javax/xml/crypto/dsig/TransformService",
     ]),
+    ([
+        "L32X64MixRandom", "L64X128MixRandom", "L64X128StarStarRandom", "L64X256MixRandom", "L64X1024MixRandom",
+        "L128X128MixRandom", "L128X256MixRandom", "L128X1024MixRandom", "Xoroshiro128PlusPlus", "Xoshiro256PlusPlus",
+    ].map { "jdk/random/" + $0 } + ["java/security/SecureRandom", "java/util/Random", "java/util/SplittableRandom"],
+     ["java/util/random/RandomGeneratorFactory"]),
 ]
 
-func providerOfModule(usedBy owner: String) -> String? {
-    guard owner.hasPrefix("javax/") else { return nil }
-    return moduleProviders.first { $0.users.contains(owner) }?.provider
+func providersOfModules(usedBy owner: String) -> [String] {
+    guard owner.hasPrefix("java") else { return [] }
+    return moduleProviders.first { $0.users.contains(owner) }?.providers ?? []
 }
 
 /// Its contexts are for programs with keys. For the others `runtime/java` has
