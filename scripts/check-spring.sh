@@ -103,7 +103,10 @@ mkdir -p "$FIX/build/nested/BOOT-INF/lib" "$FIX/build/members"
 cp "$OUT/NestedResources.class" "$FIX/build/nested/"
 printf '%044000d' 0 > "$FIX/build/members/message"
 touch "$FIX/build/members/empty"
-jar cf "$FIX/build/nested/BOOT-INF/lib/inner.jar" -C "$FIX/build/members" .
+# NestedResources prints a hash of this one, which check-opt-levels.sh compares
+# between two runs, so it must not have the time of the run in it.
+jar --create --date=2026-01-01T00:00:00Z --file "$FIX/build/nested/BOOT-INF/lib/inner.jar" \
+  -C "$FIX/build/members" empty -C "$FIX/build/members" message
 jar cf "$FIX/build/outer.jar" -C "$FIX/build/nested" .
 CHECKS+=("NestedResources NestedResources $FIX/build/outer.jar")
 

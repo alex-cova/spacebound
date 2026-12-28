@@ -61,7 +61,9 @@ static void hla_array_set(void *array, int index, void *value) {
     if (!array || index < 0 || index >= hla_array_length(array)) {
         return;
     }
-    ((void **)((uint8_t *)array + sizeof(array_header_t)))[index] = value;
+    void **slot = (void **)((uint8_t *)array + sizeof(array_header_t)) + index;
+    *slot = value;
+    sb_gc_touch(slot);
 }
 
 static void *hla_string_array_from_cf(CFArrayRef cfarray, int source_start, int count, int capacity) {

@@ -344,6 +344,7 @@ void spacebound_reflect_field_set(void *field, void *object, void *value) {
         return;
     }
     __atomic_store_n((void **)place, value, __ATOMIC_SEQ_CST);
+    sb_gc_touch(place);
 }
 
 static void field_set_as(void *field, void *object, field_value_t value) {
