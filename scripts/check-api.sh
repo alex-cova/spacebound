@@ -66,8 +66,6 @@ for group in "$@"; do
     generate "$group"
     run "$at/classes" >/dev/null
     mv "$OUT/answers" "$at/once"
-    run "$at/classes" >/dev/null
-    mv "$OUT/answers" "$at/jvm"
 
     if ! "$COMPILER" build --jdk "${JAVA_HOME:-$(dirname "$(dirname "$(readlink -f "$(command -v java)")")")}" \
         -O "$LEVEL" --main-class Calls -o "$at/calls" "$at/classes" >"$at/build" 2>&1; then
@@ -78,6 +76,9 @@ for group in "$@"; do
     fi
     ended=0
     (empty && "$at/calls" >"$at/native" 2>"$at/errors") || ended=$?
+    # After the native program, so that an hour that ends in between changes this answer too.
+    run "$at/classes" >/dev/null
+    mv "$OUT/answers" "$at/jvm"
     python3 -I "$FIXTURE/compare.py" "$group" "$at/once" "$at/jvm" "$at/native" "$FIXTURE/differences.txt" || status=1
     if [ "$ended" != 0 ]; then
         echo "FAIL $group (exit code $ended)"
