@@ -10637,6 +10637,7 @@ void spacebound_thread_join_millis(void *thread, long long millis) {
     begin_waiting(self, limit ? WAITS_WITH_LIMIT : WAITS);
     pthread_mutex_lock(&self->sleep_mu);
     self->joining = t;
+    sb_gc_touch(&self->joining);
     pthread_mutex_unlock(&self->sleep_mu);
     sb_gc_enter_safe();
     pthread_mutex_lock(&t->sleep_mu);
