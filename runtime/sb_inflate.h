@@ -1,5 +1,6 @@
 // Expands DEFLATE data (RFC 1951) of which the size is known, for the files of
-// the image. The system's zlib is not certain to be there.
+// the image and the texts of its languages. The system's zlib is not certain to
+// be there.
 
 typedef struct {
     const unsigned char *in;
@@ -104,9 +105,10 @@ static void inflate_block(inflate_state_t *s, const inflate_codes_t *literals, c
     s->failed = 1;
 }
 
-// Whether `in` holds exactly `out_size` bytes, which are then in `out`.
-static int inflate_all(unsigned char *out, size_t out_size, const unsigned char *in, size_t in_size) {
-    inflate_state_t s = {in, in_size, 0, out, out_size, 0, 0, 0, 0};
+// Whether `in` holds exactly the rest of `out`, which then has it. The first
+// `known` bytes are there already, and `in` can refer to them.
+static int inflate_all(unsigned char *out, size_t out_size, size_t known, const unsigned char *in, size_t in_size) {
+    inflate_state_t s = {in, in_size, 0, out, out_size, known, 0, 0, 0};
     unsigned last = 0;
     while (!last && !s.failed) {
         last = inflate_bits(&s, 1);

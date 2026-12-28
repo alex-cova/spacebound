@@ -66,9 +66,7 @@
 #include "sb_jdk21_casepred.h"
 #include "sb_jdk21_locales.h"
 #include "sb_gc.h"
-#ifndef __APPLE__
 #include "sb_inflate.h"
-#endif
 
 // Exception and shadow-stack state is per-thread: workers run Java code
 // concurrently, so a single global would let one thread's throw unwind
@@ -10942,7 +10940,7 @@ static int expand_file(unsigned char *out, size_t size, const unsigned char *in,
 #ifdef __APPLE__
     return compression_decode_buffer(out, size + 1, in, in_size, NULL, COMPRESSION_ZLIB) == size;
 #else
-    return inflate_all(out, size, in, in_size);
+    return inflate_all(out, size, 0, in, in_size);
 #endif
 }
 
