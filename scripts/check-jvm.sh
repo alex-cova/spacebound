@@ -53,6 +53,8 @@ for seed in $RANDOM_SEEDS; do
   check "Random$seed" "$OUT/random$seed"
 done
 
+check HiddenMethods "$OUT/src"
+
 # The messages of null pointers, with and without the names of local variables.
 check NullCauses "$OUT/src"
 mkdir -p "$OUT/named"
