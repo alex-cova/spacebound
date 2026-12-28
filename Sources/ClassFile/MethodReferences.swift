@@ -4,13 +4,18 @@ import Foundation
 /// address a lambda object could hold. A reference such as `String::length`
 /// therefore points to a static method that this compiler adds to the class
 /// and that makes the call in bytecode, as if it were written
-/// `s -> s.length()`.
+/// `s -> s.length()`. The final methods of `Object` are like that in every
+/// type, and the compiler names the interface in `Part::getClass`.
 public let methodReferencePrefix = "spacebound$ref$"
 
 /// The name of the added method for one method handle.
 public func methodReferenceName(kind: UInt8, refIndex: Int) -> String {
     "\(methodReferencePrefix)\(kind)$\(refIndex)"
 }
+
+private let finalObjectMethods: Set<String> = [
+    "getClass()Ljava/lang/Class;", "notify()V", "notifyAll()V", "wait()V", "wait(J)V", "wait(JI)V",
+]
 
 func methodReferenceTargets(
     thisClass: String, bootstrapMethods: [BootstrapMethod], pool: ConstantPool, source: String
@@ -33,8 +38,10 @@ func methodReferenceTargets(
         }
         let owner = try pool.className(at: ownerIndex, source: source)
         let name = methodReferenceName(kind: kind, refIndex: refIndex)
-        guard owner.hasPrefix("java/"), owner != thisClass, seen.insert(name).inserted else { continue }
-        let (_, descriptor) = try pool.nameAndType(at: natIndex, source: source)
+        let (called, descriptor) = try pool.nameAndType(at: natIndex, source: source)
+        guard owner.hasPrefix("java/") && owner != thisClass || finalObjectMethods.contains(called + descriptor),
+            seen.insert(name).inserted
+        else { continue }
         if let method = try methodReferenceTarget(
             name: name, kind: kind, owner: owner, ownerIndex: ownerIndex, refIndex: refIndex,
             descriptor: descriptor, isInterface: isInterface, source: source)
