@@ -51,6 +51,7 @@
 #include <termios.h>
 #include <strings.h>
 #include <errno.h>
+#include <float.h>
 #include <fcntl.h>
 #include <stdatomic.h>
 
@@ -4348,6 +4349,8 @@ static uint64_t sb_stamp(sb_t *sb) {
     return sb->stamp;
 }
 
+static int sb_splice(sb_t *sb, int begin, int end, const char *bytes, int n, int units);
+
 static int sb_unit_at(sb_t *sb, int index) {
     if (sb->ascii) {
         return (unsigned char)sb->buf[index];
@@ -4454,24 +4457,9 @@ void spacebound_sb_set_charat(void *v, int index, int ch) {
         sb->buf[index] = (char)ch;
         return;
     }
-    text_place_t place = {index, 0};
-    if (!sb->ascii) {
-        place = text_place(sb->buf, sb->len, sb_stamp(sb), 1, index);
-    }
-    int old = seq_len_at(sb->buf + place.byte, sb->len - place.byte);
-    uint32_t unit = (uint32_t)ch & 0xffff;
-    if (old < 4 && (unit < 0xD800 || unit > 0xDFFF)) {
-        char bytes[4];
-        int width = encode_code_point(unit, bytes);
-        if (width != old) {
-            sb_reserve(sb, width);
-            char *rest = sb->buf + place.byte + old;
-            memmove(rest + width - old, rest, (size_t)(sb->buf + sb->len - rest));
-            sb->len += width - old;
-            sb->stamp = sb->ascii ? 0 : cut_builder(sb->stamp, place.byte, index);
-            sb->ascii = sb->len == sb->units;
-        }
-        memcpy(sb->buf + place.byte, bytes, (size_t)width);
+    char bytes[4];
+    int width = encode_code_point((uint32_t)ch & 0xffff, bytes);
+    if (sb_splice(sb, index, index + 1, bytes, width, 1)) {
         return;
     }
     int n = 0;
@@ -8421,7 +8409,23 @@ static void format_fp(char *buf, size_t buflen, double value, int is_float) {
     int min_len = 0;
     char best[64];
     best[0] = '\0';
-    for (int n = 1; n <= max_sig; n++) {
+    int first = 1;
+    int sure = is_float ? 6 : 15;
+    if (fabs(value) >= (is_float ? (double)FLT_MIN : DBL_MIN)) {
+        // A number of so few digits is the only one of them that leads to its
+        // value. So it shows as itself, with zeros behind, when written with
+        // all of them. Any other value needs more.
+        first = sure + 1;
+        if (fp_pick_digits(best, sizeof(best), value, is_float, sure)) {
+            uint64_t digits = 0;
+            int exponent = 0;
+            fp_decimal_significand(best, &digits, &exponent);
+            for (first = sure; first > 1 && digits % 10 == 0; first--) {
+                digits /= 10;
+            }
+        }
+    }
+    for (int n = first; n <= max_sig; n++) {
         if (fp_pick_digits(best, sizeof(best), value, is_float, n)) {
             min_len = n;
             break;
@@ -21671,6 +21675,33 @@ void *spacebound_string_replace_seq(void *v, void *target, void *replacement) {
     return made;
 }
 
+// Puts `n` bytes, which are `units` characters of Java, in place of the
+// characters from `begin` to `end`. Returns 0 if one of these is the second
+// half of a pair.
+static int sb_splice(sb_t *sb, int begin, int end, const char *bytes, int n, int units) {
+    text_place_t from = {begin, 0};
+    text_place_t to = {end, 0};
+    if (!sb->ascii) {
+        uint64_t stamp = sb_stamp(sb);
+        from = text_place(sb->buf, sb->len, stamp, 1, begin);
+        to = text_place(sb->buf, sb->len, stamp, 1, end);
+        if (from.inside || to.inside) {
+            return 0;
+        }
+        sb->stamp = cut_builder(stamp, from.byte, begin);
+    } else {
+        sb->stamp = 0;
+    }
+    sb_reserve(sb, n);
+    memmove(sb->buf + from.byte + n, sb->buf + to.byte, (size_t)(sb->len - to.byte));
+    memcpy(sb->buf + from.byte, bytes, (size_t)n);
+    sb->len += n - (to.byte - from.byte);
+    sb->units += units - (end - begin);
+    sb->ascii = sb->len == sb->units;
+    sb_note_units(sb);
+    return 1;
+}
+
 void spacebound_sb_insert_string(void *v, int offset, void *text) {
     sb_t *sb = v;
     if (!sb) {
@@ -21685,10 +21716,15 @@ void spacebound_sb_insert_string(void *v, int offset, void *text) {
     }
     const char *bytes = "null";
     int blen = 4;
+    int units = 4;
     if (text) {
         string_t *s = text;
         bytes = s->data;
         blen = s->len;
+        units = string_units(s);
+    }
+    if (sb_splice(sb, offset, offset, bytes, blen, units)) {
+        return;
     }
     int n = 0;
     uint16_t *cur = utf16_units(sb->buf, sb->len, &n);
@@ -21716,6 +21752,9 @@ void spacebound_sb_delete_char(void *v, int index) {
     }
     if (index < 0 || index >= sb->units) {
         throw_string_index(index, sb->units);
+        return;
+    }
+    if (sb_splice(sb, index, index + 1, "", 0, 0)) {
         return;
     }
     int n = 0;
@@ -24790,14 +24829,7 @@ void *spacebound_sb_substring(void *v, int begin, int end) {
         return NULL;
     }
     sb_t *sb = v;
-    if (is_outside_builder(sb, begin, end)) {
-        return NULL;
-    }
-    int n = 0;
-    uint16_t *u = utf16_units(sb->buf, sb->len, &n);
-    string_t *out = string_from_units(u + begin, end - begin);
-    free(u);
-    return out;
+    return is_outside_builder(sb, begin, end) ? NULL : spacebound_cs_subsequence(sb, begin, end);
 }
 
 int spacebound_sb_indexof(void *v, void *part) {
@@ -24818,7 +24850,7 @@ void spacebound_sb_delete(void *v, int begin, int end) {
     if (end > sb->units) {
         end = sb->units;
     }
-    if (is_outside_builder(sb, begin, end) || begin == end) {
+    if (is_outside_builder(sb, begin, end) || begin == end || sb_splice(sb, begin, end, "", 0, 0)) {
         return;
     }
     int n = 0;
@@ -26892,23 +26924,19 @@ int spacebound_sb_compare(void *sb, void *other) {
     return spacebound_string_compare(spacebound_sb_tostring(sb), spacebound_sb_tostring(other));
 }
 
+static int cmp_long(const void *a, const void *b) {
+    int64_t x = *(const int64_t *)a;
+    int64_t y = *(const int64_t *)b;
+    return (x > y) - (x < y);
+}
+
 void spacebound_arrays_sort_long(void *array) {
     if (!array) {
         spacebound_throw_builtin("java/lang/NullPointerException",
             "Cannot read the array length because \"a\" is null");
         return;
     }
-    array_header_t *header = array;
-    int64_t *slots = (int64_t *)ARRAY_DATA(array);
-    for (int i = 1; i < header->length; i++) {
-        int64_t key = slots[i];
-        int j = i - 1;
-        while (j >= 0 && slots[j] > key) {
-            slots[j + 1] = slots[j];
-            j--;
-        }
-        slots[j + 1] = key;
-    }
+    qsort(ARRAY_DATA(array), (size_t)((array_header_t *)array)->length, sizeof(int64_t), cmp_long);
 }
 
 static unsigned long long double_to_long_bits(unsigned long long bits) {
@@ -28136,16 +28164,14 @@ void spacebound_arrays_sort_byte(void *array) {
             "Cannot read the array length because \"a\" is null");
         return;
     }
-    array_header_t *header = array;
     int8_t *slots = (int8_t *)ARRAY_DATA(array);
-    for (int i = 1; i < header->length; i++) {
-        int key = (signed char)slots[i];
-        int j = i - 1;
-        while (j >= 0 && (signed char)slots[j] > key) {
-            slots[j + 1] = slots[j];
-            j--;
-        }
-        slots[j + 1] = key;
+    int counts[256] = {0};
+    for (int i = 0; i < ((array_header_t *)array)->length; i++) {
+        counts[slots[i] + 128]++;
+    }
+    for (int value = 0; value < 256; value++) {
+        memset(slots, value - 128, (size_t)counts[value]);
+        slots += counts[value];
     }
 }
 

@@ -113,6 +113,7 @@ public class LongTexts {
         StringBuilder b = new StringBuilder();
         for (int i = 0; i < s.length(); i++) { b.append(s.charAt(i)); sum += b.charAt(b.length() / 2) + b.charAt(b.length() - 1); }
         for (int i = 0; i < 50000; i++) { b.append("ż,"); b.setLength(b.length() - 1); }
+        for (int i = 0; i < 30000; i++) { b.insert(0, "ab").insert(i, 'ó').deleteCharAt(1); b.setCharAt(i, 'x'); b.replace(5, 6, "日"); }
         System.out.println(sum + " " + count + " " + show(b.toString()) + " " + s.split(" ").length + " " + s.replace("ż", "z").length());
     }
 
