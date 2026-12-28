@@ -172,7 +172,7 @@ Sources/
   Library/     .sbmeta archive format
   Cache/       compilation cache, object cache, SHA-256
 runtime/       C runtime linked into every binary, and Java classes that replace some of the JDK's
-fixtures/      Java parity fixtures (phase4–phase9, reflection, fwprobe, v9probe, gc, spring, https, features, jdk)
+fixtures/      Java parity fixtures (phase4–phase9, reflection, fwprobe, v9probe, gc, spring, https, features, jdk, api)
 scripts/       check-*.sh parity scripts + ci.sh
 docs/          milestone findings, roadmaps, scope ledger
 Tests/         Swift test suites mirroring Sources/
@@ -201,6 +201,7 @@ scripts/check-serialization.sh # basic ObjectInputStream/ObjectOutputStream roun
 scripts/check-streams.sh   # java.util.stream parity (needs jmods)
 scripts/check-spring.sh    # what Spring needs from the JDK, exception methods, missing optional classes
 scripts/check-https.sh     # https against servers on this computer (needs OpenSSL on Linux)
+scripts/check-api.sh       # calls the public methods of 200 JDK classes with sample values, on the JVM and natively
 scripts/check-opt-levels.sh # all JVM parity scripts at -O0 and -O2, compared
 ```
 

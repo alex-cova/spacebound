@@ -50,6 +50,11 @@ final class LocaleTexts extends ResourceBundle {
         return country.isEmpty() ? locale.getLanguage() : locale.getLanguage() + "_" + country;
     }
 
+    /** Ends the program for a locale whose language has no texts here. */
+    static void check(Locale locale) {
+        parts(DateTexts.CHAINS, locale);
+    }
+
     /** The names of the locales that have texts, those of the language if there is no other. */
     private static String[] parts(String chains, Locale locale) {
         int start = chains.indexOf("\n" + name(locale) + "=");

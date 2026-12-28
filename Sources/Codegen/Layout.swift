@@ -293,6 +293,16 @@ func isBoxConstructor(owner: String, name: String, descriptor: String) -> Bool {
     }
 }
 
+private let javaMath: Set<String> = [
+    "cbrt", "asin", "acos", "atan", "atan2", "sinh", "cosh", "tanh", "hypot", "IEEEremainder", "toRadians", "toDegrees",
+]
+private let strictMath: Set<String> = ["sin", "cos", "tan", "exp", "log", "log10", "pow"]
+
+private func isJavaMath(owner: String, name: String) -> Bool {
+    owner == "java/lang/StrictMath" ? javaMath.contains(name) || strictMath.contains(name)
+        : owner == "java/lang/Math" && javaMath.contains(name)
+}
+
 /// True for calls codegen implements directly (build skips its
 /// no-implementation check, reachability need not follow it).
 public func isIntrinsic(
@@ -308,6 +318,7 @@ public func isIntrinsic(
     if !isStatic, isBoxConstructor(owner: owner, name: name, descriptor: descriptor) { return true }
     if !isStatic, owner == "java/lang/reflect/InvocationTargetException", name == "<init>",
         descriptor == "(Ljava/lang/Throwable;Ljava/lang/String;)V" { return true }
+    if isLoaded, owner == "java/util/Arrays", name == "copyOfRange" || name == "compare" { return false }
     // println family on System.out.
     if !isStatic, owner == "java/io/PrintStream", name == "println" {
         return descriptor == "()V" || descriptor == "(I)V" || descriptor == "(J)V"
@@ -1418,9 +1429,9 @@ public func isIntrinsic(
         if name == "floatToRawIntBits", descriptor == "(F)I" { return true }
         if name == "intBitsToFloat", descriptor == "(I)F" { return true }
     }
-    // Math.floor/log are one invokestatic of the native StrictMath method.
-    // libm is the platform service. Both owners share the hook so the
-    // StrictMath body is not compiled.
+    // The JDK defines these to the last bit, and has them in Java.
+    if isLoaded, isStatic, isJavaMath(owner: owner, name: name) { return false }
+    // The platform's library has the others.
     if isStatic, owner == "java/lang/Math" || owner == "java/lang/StrictMath" {
         if (name == "floor" || name == "ceil" || name == "log"), descriptor == "(D)D" { return true }
         if name == "abs", descriptor == "(I)I" || descriptor == "(J)J" || descriptor == "(F)F" || descriptor == "(D)D" {

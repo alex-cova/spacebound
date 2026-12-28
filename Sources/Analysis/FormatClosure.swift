@@ -1207,9 +1207,9 @@ func isMemberLookup(owner: String, name: String) -> Bool {
     memberLookups[owner]?.contains(name) == true
 }
 
-/// What the call at `offset` finds, if a constant of the same block says in
-/// which class. The program can then call it, so its code has to be there.
-func membersFound(by offset: Int, in method: MethodInfo, of classFile: ClassFile) -> ReachabilityHint? {
+/// What the call at `offset` gets, as far as the instructions of the same block
+/// say.
+private func operands(ofCallAt offset: Int, in method: MethodInfo, of classFile: ClassFile) -> AppliedCall? {
     guard let code = method.code,
         let blocks = try? buildBasicBlocks(
             code.instructions,
@@ -1222,32 +1222,77 @@ func membersFound(by offset: Int, in method: MethodInfo, of classFile: ClassFile
         parameters: referenceParameterSlots(method), assignedAnywhere: assignedLocalSlots(code.instructions))
     for insn in code.instructions where insn.offset >= block.start && insn.offset <= offset {
         guard case .ok(let call) = sim.apply(insn, classFile: classFile) else { return nil }
-        guard insn.offset == offset, let call else { continue }
-        // A lookup takes the class after itself.
-        var operands = call.operands[...]
-        if call.callee.className != "java/lang/Class" { operands = operands.dropFirst() }
-        guard case .type(let type)? = operands.popFirst(), !type.hasPrefix("[") else { return nil }
-        var hint = ReachabilityHint(type: type)
-        switch call.callee.name {
-        case "getConstructor", "getDeclaredConstructor", "findConstructor", "getDeclaredConstructors":
-            hint.allConstructors = true
-        case "getConstructors": hint.publicConstructors = true
-        case "getDeclaredMethods": hint.allMethods = true
-        case "getMethods": hint.publicMethods = true
-        default:
-            if case .constant(let name)? = operands.first {
-                hint.methods = [ReachabilityHint.Method(name: name, parameters: nil)]
-            } else if !isPlatformClassName(type) {
-                // The name can be that of any method.
-                hint.allMethods = true
-                hint.publicMethods = true
-            } else {
-                return nil
-            }
-        }
-        return hint
+        if insn.offset == offset { return call }
     }
     return nil
+}
+
+/// The methods that the runtime calls to convert strings, for
+/// `spacebound_register_charsets`.
+public enum StringCharsets {
+    public static let methods = [
+        ("encode", "(Ljava/lang/String;Ljava/lang/Object;)[B"), ("decode", "([BIILjava/lang/Object;)Ljava/lang/String;"),
+    ].map { MethodRef(className: "java/lang/StringCharsets", name: $0.0, descriptor: $0.1) }
+}
+
+/// Whether this method of the JDK looks for a charset by its name.
+func takesCharsetName(owner: String, name: String, descriptor: String) -> Bool {
+    switch owner {
+    case "java/nio/charset/Charset": return ["forName", "isSupported", "availableCharsets"].contains(name)
+    case "java/lang/String":
+        return name == "getBytes" && descriptor.hasPrefix("(Ljava/lang/String;)")
+            || name == "<init>" && descriptor.hasPrefix("([B") && descriptor.hasSuffix("Ljava/lang/String;)V")
+    case "java/io/InputStreamReader", "java/io/OutputStreamWriter", "java/io/PrintStream", "java/io/PrintWriter",
+        "java/util/Scanner", "java/util/Formatter":
+        // The first parameter can be the name of a file.
+        return name == "<init>" && descriptor.dropFirst(2).contains("Ljava/lang/String;")
+    case "java/io/ByteArrayOutputStream": return name == "toString" && descriptor.hasPrefix("(Ljava/lang/String;)")
+    case "java/net/URLEncoder", "java/net/URLDecoder":
+        return descriptor.hasPrefix("(Ljava/lang/String;Ljava/lang/String;)")
+    case "java/nio/channels/Channels":
+        return ["newReader", "newWriter"].contains(name) && descriptor.contains("Ljava/lang/String;")
+    default: return false
+    }
+}
+
+/// Whether the last argument of a call is a constant that names a charset
+/// which every program has.
+func namesStandardCharset(byCallAt offset: Int, in method: MethodInfo, of classFile: ClassFile) -> Bool {
+    guard case .constant(let name)? = operands(ofCallAt: offset, in: method, of: classFile)?.operands.last else {
+        return false
+    }
+    return [
+        "utf-8", "utf8", "us-ascii", "ascii", "iso-8859-1", "iso8859_1", "latin1", "utf-16", "utf-16be", "utf-16le",
+    ].contains(name.lowercased())
+}
+
+/// What the call at `offset` finds, if a constant of the same block says in
+/// which class. The program can then call it, so its code has to be there.
+func membersFound(by offset: Int, in method: MethodInfo, of classFile: ClassFile) -> ReachabilityHint? {
+    guard let call = operands(ofCallAt: offset, in: method, of: classFile) else { return nil }
+    // A lookup takes the class after itself.
+    var operands = call.operands[...]
+    if call.callee.className != "java/lang/Class" { operands = operands.dropFirst() }
+    guard case .type(let type)? = operands.popFirst(), !type.hasPrefix("[") else { return nil }
+    var hint = ReachabilityHint(type: type)
+    switch call.callee.name {
+    case "getConstructor", "getDeclaredConstructor", "findConstructor", "getDeclaredConstructors":
+        hint.allConstructors = true
+    case "getConstructors": hint.publicConstructors = true
+    case "getDeclaredMethods": hint.allMethods = true
+    case "getMethods": hint.publicMethods = true
+    default:
+        if case .constant(let name)? = operands.first {
+            hint.methods = [ReachabilityHint.Method(name: name, parameters: nil)]
+        } else if !isPlatformClassName(type) {
+            // The name can be that of any method.
+            hint.allMethods = true
+            hint.publicMethods = true
+        } else {
+            return nil
+        }
+    }
+    return hint
 }
 
 /// The constant that code compares the name of a method with, after the call
