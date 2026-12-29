@@ -86,7 +86,7 @@ CHECKS+=("Packages shop.Packages $FIX/build/packages" "Packages-jar shop.Package
 javac --release 21 -d "$FIX/build/java21" "$FIX"/java21/*.java
 cp -R "$FIX/java21/words" "$FIX/build/java21"
 for main in DateFormats EverydayMethods RandomNumbers TextSearch OpenConcurrency OpenStreams OpenText OpenBuffers OpenFiles OpenSystem OpenWalk Channels Cleaners MappedFiles VirtualThreads ProgramEnd LocaleParts Bundles ThreadTraces NoParameters EndingFiles JarConnections GenericTexts Interfaces LoaderPackages NamedMethods Management ModuleLayers ModuleChanges ConstantFields SignatureTypes SharedReads \
-  FormatArguments FormatByReference FormatByInterface FormatInField FormatInLambda LambdaClasses ZipFileSystems Charsets DisplayNames SystemStreams StandardInput Processes Deadlocks InheritedFields ParentTypes SpecialCalls ObjectCalls Encryption PublicKeys ThreadDetails HttpClients ArrayTypes; do CHECKS+=("$main $main $FIX/build/java21"); done
+  FormatArguments FormatByReference FormatByInterface FormatInField FormatInLambda LambdaClasses ZipFileSystems Charsets DisplayNames SystemStreams StandardInput Processes Deadlocks InheritedFields ParentTypes SpecialCalls ObjectCalls Encryption PublicKeys ThreadDetails HttpClients ArrayTypes SystemFigures ResourceTimes; do CHECKS+=("$main $main $FIX/build/java21"); done
 CHECKS+=("MemberLists MemberLists $FIX/build/java21 --reflection=app")
 CHECKS+=("NamedCalls NamedCalls $FIX/build/java21 --reflection=app")
 # A jar gives a class only when something needs it.

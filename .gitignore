@@ -25,3 +25,5 @@ fixtures/https/build/
 fixtures/jvm/build/
 fixtures/boot/target/
 fixtures/clinic/target/
+fixtures/office/target/
+fixtures/post/target/

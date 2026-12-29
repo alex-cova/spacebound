@@ -5,6 +5,7 @@ import java.lang.reflect.Constructor;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -23,8 +24,16 @@ final class ThreadImplMethods {
                 Unsafe.getUnsafe().objectFieldOffset(AbstractOwnableSynchronizer.class, "exclusiveOwnerThread");
     }
 
+    /** The oldest first, as in the JVM. */
     static Thread[] getThreads() {
-        return SharedSecrets.getJavaLangAccess().getAllThreads();
+        Thread[] threads = SharedSecrets.getJavaLangAccess().getAllThreads();
+        Arrays.sort(threads, new Comparator<Thread>() {
+            @Override
+            public int compare(Thread one, Thread other) {
+                return Long.compare(one.threadId(), other.threadId());
+            }
+        });
+        return threads;
     }
 
     /** Makes descriptions of threads. The JVM calls these constructors, which are private. */
@@ -51,24 +60,21 @@ final class ThreadImplMethods {
     static void getThreadInfo1(long[] ids, int maxDepth, ThreadInfo[] result) {
         Map<Long, Thread> threads = threads();
         for (int i = 0; i < ids.length; i++) {
-            result[i] = info(threads.get(ids[i]), maxDepth, false);
+            result[i] = info(threads.get(ids[i]), maxDepth, false, null);
         }
     }
 
     static ThreadInfo[] dumpThreads0(long[] ids, boolean lockedMonitors, boolean lockedSynchronizers, int maxDepth) {
-        if (lockedSynchronizers) {
-            // Only a search through the whole heap finds them.
-            throw new UnsupportedOperationException("Spacebound does not know which synchronizers a thread owns");
-        }
         Map<Long, Thread> threads = threads();
+        Map<Thread, List<Object>> locks = lockedSynchronizers ? locks() : null;
         List<ThreadInfo> infos = new ArrayList<>();
         if (ids == null) {
             for (Thread thread : threads.values()) {
-                ThreadInfo info = info(thread, maxDepth, lockedMonitors);
+                ThreadInfo info = info(thread, maxDepth, lockedMonitors, locks);
                 if (info != null) infos.add(info);
             }
         } else {
-            for (long id : ids) infos.add(info(threads.get(id), maxDepth, lockedMonitors));
+            for (long id : ids) infos.add(info(threads.get(id), maxDepth, lockedMonitors, locks));
         }
         return infos.toArray(new ThreadInfo[0]);
     }
@@ -83,7 +89,8 @@ final class ThreadImplMethods {
      * What a thread does, or null if it has ended. A <code>maxDepth</code> of -1 asks for the whole trace. The frame that
      * locked a monitor is not known, which <code>MonitorInfo</code> has the depth -1 for.
      */
-    private static ThreadInfo info(Thread thread, int maxDepth, boolean lockedMonitors) {
+    private static ThreadInfo info(
+            Thread thread, int maxDepth, boolean lockedMonitors, Map<Thread, List<Object>> locks) {
         if (thread == null) return null;
         Thread.State state = thread.getState();
         if (state == Thread.State.NEW || state == Thread.State.TERMINATED) return null;
@@ -103,23 +110,38 @@ final class ThreadImplMethods {
         long blocked = waits(thread, true);
         long waited = waits(thread, false);
         try {
-            if (!lockedMonitors) {
+            if (!lockedMonitors && locks == null) {
                 return Infos.PLAIN.newInstance(thread, bits(state), lock, owner, blocked, -1L, waited, -1L, trace);
             }
             Set<Object> monitors = Collections.newSetFromMap(new IdentityHashMap<>());
-            for (int i = 0; ; i++) {
+            for (int i = 0; lockedMonitors; i++) {
                 Object monitor = monitorOf(thread, i);
                 if (monitor == null) break;
                 monitors.add(monitor);
             }
             int[] depths = new int[monitors.size()];
             Arrays.fill(depths, -1);
+            List<Object> owned = locks == null ? null : locks.get(thread);
             return Infos.WITH_LOCKS.newInstance(
-                    thread, bits(state), lock, owner, blocked, -1L, waited, -1L, trace, monitors.toArray(), depths, null);
+                    thread, bits(state), lock, owner, blocked, -1L, waited, -1L, trace, monitors.toArray(), depths,
+                    owned == null ? null : owned.toArray());
         } catch (ReflectiveOperationException e) {
             throw new AssertionError(e);
         }
     }
+
+    /** The locks of <code>java.util.concurrent</code> that each thread owns. */
+    private static Map<Thread, List<Object>> locks() {
+        Map<Thread, List<Object>> locks = new IdentityHashMap<>();
+        for (Object lock : ownedLocks(AbstractOwnableSynchronizer.class, Owner.OFFSET)) {
+            Thread owner = (Thread) Unsafe.getUnsafe().getReferenceVolatile(lock, Owner.OFFSET);
+            if (owner != null) locks.computeIfAbsent(owner, key -> new ArrayList<>()).add(lock);
+        }
+        return locks;
+    }
+
+    /** The objects of a class, or of one that extends it, whose field at <code>offset</code> is not null. Searches the whole heap. */
+    private static native Object[] ownedLocks(Class<?> type, long offset);
 
     /** The state as the JVM TI has it. See <code>jdk.internal.misc.VM.toThreadState</code>. */
     private static int bits(Thread.State state) {
@@ -167,6 +189,24 @@ final class ThreadImplMethods {
 
     static void resetContentionTimes0(long id) {
         throw new UnsupportedOperationException("Thread contention monitoring is not supported");
+    }
+
+    // The memory of single threads is not measured, and nothing calls these.
+
+    static long getThreadAllocatedMemory0(long id) {
+        throw new UnsupportedOperationException("Thread allocated memory measurement is not supported");
+    }
+
+    static void getThreadAllocatedMemory1(long[] ids, long[] result) {
+        throw new UnsupportedOperationException("Thread allocated memory measurement is not supported");
+    }
+
+    static long getTotalThreadAllocatedMemory() {
+        throw new UnsupportedOperationException("Thread allocated memory measurement is not supported");
+    }
+
+    static void setThreadAllocatedMemoryEnabled0(boolean enable) {
+        throw new UnsupportedOperationException("Thread allocated memory measurement is not supported");
     }
 
     static Thread[] findMonitorDeadlockedThreads0() {

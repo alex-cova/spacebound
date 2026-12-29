@@ -7616,6 +7616,35 @@ static int image_entry(const char *path) {
     return found;
 }
 
+// When the file of the program was made. Its files in the image count as
+// changed then, as those of a jar do with the jar.
+static struct timespec program_time;
+
+static void find_program_time(void) {
+    struct stat st;
+#ifdef __APPLE__
+    char path[4096];
+    uint32_t size = sizeof(path);
+    if (_NSGetExecutablePath(path, &size) == 0 && stat(path, &st) == 0) {
+        program_time = st.st_mtimespec;
+    }
+#else
+    if (stat("/proc/self/exe", &st) == 0) {
+        program_time = st.st_mtim;
+    }
+#endif
+}
+
+static void set_program_time(struct stat *st) {
+    static pthread_once_t once = PTHREAD_ONCE_INIT;
+    pthread_once(&once, find_program_time);
+#ifdef __APPLE__
+    st->st_atimespec = st->st_mtimespec = st->st_ctimespec = st->st_birthtimespec = program_time;
+#else
+    st->st_atim = st->st_mtim = st->st_ctim = program_time;
+#endif
+}
+
 // stat and access, for the files of the image too.
 static int file_stat(const char *path, struct stat *st) {
     if (is_below(path, JDK_HOME, sizeof(JDK_HOME) - 1) && path[sizeof(JDK_HOME) - 1] == '/') {
@@ -7628,6 +7657,7 @@ static int file_stat(const char *path, struct stat *st) {
         st->st_mode = S_IFREG | 0444;
         st->st_nlink = 1;
         st->st_size = (off_t)size;
+        set_program_time(st);
         return 0;
     }
     if (!is_image_path(path)) {
@@ -7644,6 +7674,7 @@ static int file_stat(const char *path, struct stat *st) {
     st->st_nlink = 1;
     st->st_ino = (ino_t)(entry + 2);
     st->st_size = is_directory || resources[entry].size < 0 ? 0 : (off_t)resources[entry].size;
+    set_program_time(st);
     return 0;
 }
 
@@ -7746,13 +7777,14 @@ static listing_t *list_directory(const char *path) {
 static spacebound_class_t *lookup_class_by_name(const char *binary);
 
 // ServiceLoader looks for providers in the JDK's modules first. These are the
-// services that have some, in JDK 21 and later. A program can have the provider
-// of zip files and the one of elliptic curves. For `java.security.Provider` it
+// services that have some, in JDK 21 and later. A program can have the providers
+// of zip files, of elliptic curves and of management beans. For `java.security.Provider` it
 // goes on with the ones of java.base otherwise. The charsets of `jdk.charsets`
 // are missing, as in an image of the JDK without this module.
 void *spacebound_service_module_provider(void *service) {
     static const char zip_files[] = "jdk/nio/zipfs/ZipFileSystemProvider";
     static const char curves[] = "sun/security/ec/SunEC";
+    static const char beans[] = "com/sun/management/internal/PlatformMBeanProviderImpl";
     static const char *const provided[] = {
         "com/sun/jdi/connect/Connector", "com/sun/tools/attach/spi/AttachProvider",
         "java/net/ContentHandlerFactory",
@@ -7769,6 +7801,9 @@ void *spacebound_service_module_provider(void *service) {
     const char *binary = ((spacebound_class_t *)service)->name;
     if (strcmp(binary, "java/nio/file/spi/FileSystemProvider") == 0 && lookup_class_by_name(zip_files)) {
         return spacebound_new_string("jdk.nio.zipfs.ZipFileSystemProvider", (int)strlen(zip_files));
+    }
+    if (strcmp(binary, "sun/management/spi/PlatformMBeanProvider") == 0 && lookup_class_by_name(beans)) {
+        return spacebound_new_string("com.sun.management.internal.PlatformMBeanProviderImpl", (int)strlen(beans));
     }
     if (strcmp(binary, "java/security/Provider") == 0 && lookup_class_by_name(curves)) {
         return spacebound_new_string("sun.security.ec.SunEC", (int)strlen(curves));
@@ -34328,6 +34363,7 @@ void spacebound_box_init_float_double(void *box, long long double_bits) {
 #include "sb_zip.h"
 #include "sb_process.h"
 #include "sb_exec.h"
+#include "sb_system.h"
 #include "sb_library.h"
 
 // Runtime.totalMemory and freeMemory. The collector next runs when as much as

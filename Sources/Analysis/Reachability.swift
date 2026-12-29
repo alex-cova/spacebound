@@ -171,6 +171,7 @@ public final class ReachabilitySession {
     var classOrder: [String] = []
     var usesPackages = false
     var keepsEllipticCurves = false
+    var keepsManagementProvider = false
     /// See `noteManagementBean`.
     var introspectsBeans = false
     var beanTypes = Set<String>()
@@ -1173,6 +1174,10 @@ public final class ReachabilitySession {
         }
         if owner == fileSystemProvider, name == "loadInstalledProviders" {
             keepProvider(jdkFileSystemProvider)
+        }
+        if owner == managementFactory, !keepsManagementProvider {
+            keepsManagementProvider = true
+            keepProvider(managementProvider)
         }
         if let caller, usesEllipticCurves(caller: caller, owner: owner) {
             if !keepsEllipticCurves {

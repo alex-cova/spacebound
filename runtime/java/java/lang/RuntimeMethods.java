@@ -10,7 +10,7 @@ import jdk.internal.misc.Signal;
 /** Methods of <code>Runtime</code> that the runtime does not have. See the README of these sources. */
 public final class RuntimeMethods {
     /** The libraries of the JDK whose native methods the runtime has. */
-    private static final Set<String> OF_JDK = Set.of("java", "management", "net", "nio", "zip");
+    private static final Set<String> OF_JDK = Set.of("java", "management", "management_ext", "net", "nio", "zip");
 
     private static Runtime.Version version;
 

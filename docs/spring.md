@@ -62,6 +62,8 @@ Spring makes subclasses of a program's classes at run time, with its copy of CGL
 
 A native image cannot load new classes. **`--spring-classes` runs a part of Spring on the JVM during the build.** It finds the annotated classes in the inputs, lets Spring make the subclasses, and compiles those with the program. The JVM is the one of `--jdk` or `JAVA_HOME`. It runs the static initializers of the classes that get a subclass, so a build then runs code of the inputs. It does not call `main`, a constructor of a bean or any `@Bean` method, and starts no application context.
 
+Hibernate makes subclasses of entities at run time too, for a single association with `fetch = FetchType.LAZY` and for `EntityManager.getReference`. A native program stops there with Hibernate's message that its `BytecodeProvider` is `none`. Hibernate's own Maven or Gradle plugin prepares the entities during the build instead: with `org.hibernate.orm:hibernate-maven-plugin`, its goal `enhance` and `enableLazyInitialization`, such a program answers as on the JVM. Lazy collections need nothing.
+
 Which beans an aspect applies to is known only when the program runs, so every bean's class gets a subclass that is ready for one. Each adds about 300 KB to the program at `-O0`. They are left out if no class of the inputs, apart from Spring itself, names a class of Spring's or AspectJ's aspects or an annotation of Spring that starts with `Enable`. A bean's class is found if
 
 - it has `@Component` or an annotation based on it, or
@@ -150,7 +152,7 @@ Known limits:
 - A serializable lambda compiles, but cannot be serialized.
 - Virtual threads run on a thread of the system each, so a million of them need as much memory as a million threads. `Thread.getStackTrace` of another thread has no frames for native methods.
 - `ResourceBundle` finds properties files, and the classes whose names start with a constant that the program passes to `getBundle`.
-- `ManagementFactory` answers for the program itself: its uptime, properties, processors, threads and heap. Its heap has no pools and no collectors. It measures the processor time of threads, but says that the times of their waiting and their memory are not supported. `getThreadInfo` and `dumpAllThreads` tell what a thread waits for and what it has locked, but not in which frame, and throw an `UnsupportedOperationException` if asked for the synchronizers of `java.util.concurrent` that a thread owns.
+- `ManagementFactory` answers for the program itself: its uptime, properties, processors, threads and heap. Its heap is one pool with one collector, whose collections are counted but not timed; the most that the heap had is not known. The operating system's bean is the one of `com.sun.management`, with the memory, the files and the load of the processors. `HotSpotDiagnosticMXBean` has no options and writes no dumps. It measures the processor time of threads, but says that the times of their waiting and their memory are not supported. `getThreadInfo` and `dumpAllThreads` tell what a thread waits for and what it has locked, but not in which frame.
 - A program ends when its last thread that is not a daemon does. Signals run the shutdown hooks, and `sun.misc.Signal` works, but `SIGQUIT` prints no threads.
 - JDK `StackStreamFactory`/`StackFrameInfo` internals throw `UnsupportedOperationException` instead of walking JVM frames; the public `StackWalker` uses the runtime's trace instead.
 
