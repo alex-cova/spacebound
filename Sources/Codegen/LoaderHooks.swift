@@ -155,11 +155,7 @@ extension ModuleGen {
     /// `ClassLoader` gives its methods to the loaders of the runtime when it
     /// is part of the image.
     mutating func emitLoaderAdoption(meta: String) {
-        guard classFile.thisClass == classLoader,
-            let layout = try? instanceLayout(
-            of: classLoader, hierarchy: context.hierarchy,
-            context: MethodContext(className: classLoader, methodName: "<clinit>", descriptor: "()V"))
-        else { return }
+        guard classFile.thisClass == classLoader, let layout = self.layout(of: classLoader) else { return }
         let offsets = ["parent:Ljava/lang/ClassLoader;", "name:Ljava/lang/String;", "unnamedModule:\(moduleClass)"]
             .map { "i64 \(layout.fields[$0]?.byteOffset ?? 0)" }
         let load = vtableIndex(
@@ -173,10 +169,7 @@ extension ModuleGen {
         let base = "sun/util/locale/BaseLocale"
         guard classFile.thisClass == localeOwner else { return }
         func offset(of field: String, in owner: String) -> Int {
-            let layout = try? instanceLayout(
-                of: owner, hierarchy: context.hierarchy,
-                context: MethodContext(className: owner, methodName: "<clinit>", descriptor: "()V"))
-            return layout?.fields[field]?.byteOffset ?? 0
+            layout(of: owner)?.fields[field]?.byteOffset ?? 0
         }
         let offsets = ["language", "region", "variant", "script"].map { offset(of: "\($0):Ljava/lang/String;", in: base) }
         let localeExtensions = "sun/util/locale/LocaleExtensions"

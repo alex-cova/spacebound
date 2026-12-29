@@ -315,11 +315,7 @@ extension ModuleGen {
         arguments.append("ptr @\(adoptedClass("java/net/Inet6Address"))")
         arguments.append("ptr @\(mangleField(className: inetAddress, name: builtInResolver, descriptor: resolver))")
         let end = socketAddressConstructor.className
-        if let function = adoptedMethod(socketAddressConstructor),
-            let layout = try? instanceLayout(
-                of: end, hierarchy: context.hierarchy,
-                context: MethodContext(className: inetAddress, methodName: "<clinit>", descriptor: "()V"))
-        {
+        if let function = adoptedMethod(socketAddressConstructor), let layout = self.layout(of: end) {
             arguments += ["ptr @\(function)", "ptr @\(adoptedClass(end))", "i64 \(layout.size)"]
         } else {
             arguments += ["ptr null", "ptr null", "i64 0"]

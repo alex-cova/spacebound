@@ -7,9 +7,7 @@ extension MethodEmitter {
     /// `Reference.get0`, `clear0` and `refersTo0` on the receiver's field.
     mutating func emitReferenceNative(name: String, depth: inout Int) throws {
         guard
-            let referent = try instanceLayout(
-                of: referenceOwner, hierarchy: context.hierarchy, context: methodContext
-            ).fields["referent:Ljava/lang/Object;"]
+            let referent = try layout(of: referenceOwner).fields["referent:Ljava/lang/Object;"]
         else { throw fail("Reference has no referent field", at: nil) }
         let other = name == "refersTo0" ? try popRefSlot(depth: &depth) : nil
         // The caller is an instance method of the same object, never null.

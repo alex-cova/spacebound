@@ -1610,9 +1610,10 @@ private func buildExecutable(
         }
         let text: String
         var consulted: Set<String> = []
+        var layouts: Set<String> = []
         if methods.isEmpty, unsupported.isEmpty {
             do {
-                text = try generateMetadataModule(allClasses[className]!, context: inliningContext)
+                (text, layouts) = try generateMetadataModule(allClasses[className]!, context: inliningContext)
             } catch let error as UnsupportedDiagnostic {
                 result.diagnostics = [error]
                 return result
@@ -1622,6 +1623,7 @@ private func buildExecutable(
                 allClasses[className]!, methods: methods, unsupported: unsupported, context: inliningContext)
             (text, result.diagnostics, result.viaJavaIR) = (generated.module, generated.diagnostics, generated.viaJavaIR)
             consulted = generated.consultedInlines
+            layouts = generated.consultedLayouts
             if !result.diagnostics.isEmpty { return result }
         }
         result.irBytes = text.utf8.count
@@ -1631,8 +1633,11 @@ private func buildExecutable(
             throw BuildError.io(
                 "module-index check failed for \(dotted(className)): reused object would differ")
         }
+        // Field offsets and object sizes are numbers in the code, so the
+        // classes they come from are dependencies that no symbol shows.
         result.dependencies = moduleIndex.map { index in
             index.dependencies(in: text) + consulted.map(ModuleObjectIndex.inlineDependency)
+                + index.classDependencies(layouts)
         }
         result.inlines = consulted.count { inliningContext.inlineBodies[$0]?.isEmpty == false }
         result.cached = compiler.fetch(digest: result.digest, output: result.oURL)

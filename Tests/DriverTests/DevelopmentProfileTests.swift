@@ -145,6 +145,119 @@ struct DevelopmentProfileTests {
         #expect(try Self.run(output.path, []).output == "8\n")
     }
 
+    /// `Holder` with the `int` fields `a` and `b`, and `z` before them when
+    /// `inserted`. Its constructor sets `z = 99`, `a = 1` and `b = value`.
+    private static func holderClass(b value: Int, inserted: Bool) -> Data {
+        let asm = Asm()
+        let objectInit = asm.methodref(owner: "java/lang/Object", name: "<init>", desc: "()V")
+        func u16(_ v: Int) -> [UInt8] { [UInt8(v >> 8), UInt8(v & 0xFF)] }
+        var code: [UInt8] = [0x2A, 0xB7] + u16(objectInit)  // aload_0; invokespecial
+        var fields: [Asm.AsmField] = []
+        let assigned: [(name: String, value: Int)] = (inserted ? [("z", 99)] : []) + [("a", 1), ("b", value)]
+        for field in assigned {
+            fields.append(Asm.AsmField(name: field.name, desc: "I"))
+            // aload_0; bipush value; putfield
+            code += [0x2A, 0x10, UInt8(field.value), 0xB5]
+            code += u16(asm.fieldref(owner: "Holder", name: field.name, desc: "I"))
+        }
+        code.append(0xB1)
+        return asm.buildData(
+            thisClass: "Holder", fields: fields,
+            methods: [
+                Asm.AsmMethod(
+                    access: 0x0001, name: "<init>", desc: "()V", maxStack: 2, maxLocals: 1, code: code)
+            ])
+    }
+
+    /// `Reader.read(Holder)` returns the holder's `b`. Its code has the offset
+    /// of the field, and names no symbol of `Holder`.
+    private static func readerClass() -> Data {
+        let asm = Asm()
+        let b = asm.fieldref(owner: "Holder", name: "b", desc: "I")
+        return asm.buildData(
+            thisClass: "Reader",
+            methods: [
+                Asm.AsmMethod(
+                    access: 0x0009, name: "read", desc: "(LHolder;)I", maxStack: 1, maxLocals: 1,
+                    code: [0x2A, 0xB4, UInt8(b >> 8), UInt8(b & 0xFF), 0xAC])  // aload_0; getfield; ireturn
+            ])
+    }
+
+    /// `main` prints `Reader.read(new Holder())`.
+    private static func holderMainClass() -> Data {
+        let asm = Asm()
+        let out = asm.fieldref(owner: "java/lang/System", name: "out", desc: "Ljava/io/PrintStream;")
+        let holder = asm.klass("Holder")
+        let initialize = asm.methodref(owner: "Holder", name: "<init>", desc: "()V")
+        let read = asm.methodref(owner: "Reader", name: "read", desc: "(LHolder;)I")
+        let println = asm.methodref(owner: "java/io/PrintStream", name: "println", desc: "(I)V")
+        func u16(_ v: Int) -> [UInt8] { [UInt8(v >> 8), UInt8(v & 0xFF)] }
+        var code: [UInt8] = [0xB2] + u16(out)  // getstatic
+        code += [0xBB] + u16(holder) + [0x59, 0xB7] + u16(initialize)  // new; dup; invokespecial
+        code += [0xB8] + u16(read)  // invokestatic
+        code += [0xB6] + u16(println)  // invokevirtual
+        code.append(0xB1)
+        return asm.buildData(
+            thisClass: "HolderMain",
+            methods: [
+                Asm.AsmMethod(
+                    access: 0x0009, name: "main", desc: "([Ljava/lang/String;)V",
+                    maxStack: 3, maxLocals: 1, code: code)
+            ])
+    }
+
+    @Test("Cross-class field layout: a moved field regenerates the classes that read it")
+    func fieldLayoutDependencies() throws {
+        let spacebound = Self.spacebound()
+        guard FileManager.default.fileExists(atPath: spacebound.path) else { return }
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("spacebound-layout-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let classes = dir.appendingPathComponent("classes")
+        try FileManager.default.createDirectory(at: classes, withIntermediateDirectories: true)
+        let cache = dir.appendingPathComponent("cache")
+        let output = dir.appendingPathComponent("app")
+        let statsURL = dir.appendingPathComponent("stats.json")
+        func build(_ options: [String] = []) throws -> [String: Any] {
+            if FileManager.default.fileExists(atPath: statsURL.path) {
+                try FileManager.default.removeItem(at: statsURL)
+            }
+            let result = try Self.run(
+                spacebound.path,
+                ["build", "--dev", "--no-default-jdk", "--main-class", "HolderMain", "-o", output.path,
+                 "--cache-dir", cache.path, "--stats-json", statsURL.path] + options + [classes.path])
+            #expect(result.status == 0, "\(result.output)")
+            return try JSONSerialization.jsonObject(with: Data(contentsOf: statsURL)) as! [String: Any]
+        }
+        let holder = classes.appendingPathComponent("Holder.class")
+        try Self.readerClass().write(to: classes.appendingPathComponent("Reader.class"))
+        try Self.holderMainClass().write(to: classes.appendingPathComponent("HolderMain.class"))
+        try Self.holderClass(b: 2, inserted: false).write(to: holder)
+        let first = try build()
+        #expect(first["modules_regenerated"] as? Int == 3)
+        #expect(try Self.run(output.path, []).output == "2\n")
+
+        // A body edit keeps the layout, so the other objects are reused.
+        try Self.holderClass(b: 3, inserted: false).write(to: holder)
+        let body = try build()
+        #expect(body["changed_modules"] as? [String] == ["Holder"])
+        #expect(try Self.run(output.path, []).output == "3\n")
+
+        // A field inserted before `b` moves it. Reader's object has the old
+        // offset, and reusing it would read `a`.
+        try Self.holderClass(b: 3, inserted: true).write(to: holder)
+        let layout = try build()
+        #expect(Set(layout["changed_modules"] as? [String] ?? []) == ["Holder", "HolderMain", "Reader"])
+        let reasons = layout["module_miss_reasons"] as? [String: Int] ?? [:]
+        #expect(reasons["class structure/metadata changed"] == 1)
+        #expect(reasons["dependency changed"] == 2)
+        #expect(try Self.run(output.path, []).output == "3\n")
+
+        // Each object that the index would now reuse is the one a fresh build makes.
+        _ = try build(["--verify-module-index"])
+        #expect(try Self.run(output.path, []).output == "3\n")
+    }
+
     @Test("Reachability summaries verify, reuse across body edits, and miss safely")
     func reachabilitySummaries() throws {
         let spacebound = Self.spacebound()

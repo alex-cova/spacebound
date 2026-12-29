@@ -119,6 +119,7 @@ struct ModuleObjectIndex: Sendable {
     private let moduleSources: [String: String]
     private let moduleSignatures: [String: String]
     private let metadata: [String: String]
+    private let classNames: Set<String>
     private let prior: [String: [ModuleRecord]]
     private let symbolIndex: ClassSymbolIndex
 
@@ -259,6 +260,7 @@ struct ModuleObjectIndex: Sendable {
         self.moduleSources = moduleSources
         self.moduleSignatures = moduleSignatures
         symbolIndex = ClassSymbolIndex(classNames: classes.keys)
+        classNames = Set(classes.keys)
 
         // Read the prior file for this global context, if any.
         let prior = Self.read(file)
@@ -358,6 +360,14 @@ struct ModuleObjectIndex: Sendable {
     /// The classes whose symbols appear in `text`, for the module's next key.
     func dependencies(in text: String) -> [String] {
         symbolIndex.dependencies(in: text)
+    }
+
+    /// The loaded classes among those whose layout a module consulted. The
+    /// layout of a class that is not loaded has no fields of its own, and
+    /// loading it changes the global key; a name without metadata would only
+    /// keep the record from ever being reused.
+    func classDependencies(_ names: Set<String>) -> [String] {
+        names.filter { classNames.contains($0) }.sorted()
     }
 
     private static func metadataDigest(_ file: ClassFile) -> String {

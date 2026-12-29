@@ -252,7 +252,7 @@ func isUnimplementedFileSystemCall(owner: String, name: String) -> Bool {
 
 extension MethodEmitter {
     mutating func fieldAddress(_ key: String, of cls: String, in object: String, offset: Int) throws -> String {
-        let layout = try instanceLayout(of: cls, hierarchy: context.hierarchy, context: methodContext)
+        let layout = try self.layout(of: cls)
         guard let slot = layout.fields[key] else {
             throw fail("internal error: no field \(cls).\(key)", at: offset)
         }
@@ -329,7 +329,7 @@ extension MethodEmitter {
         emit("  \(failed) = icmp ne i32 \(error), 0")
         emit("  br i1 \(failed), label \(thrown), label \(done)")
         emit("\(thrown.dropFirst()):")
-        let layout = try instanceLayout(of: unixException, hierarchy: context.hierarchy, context: methodContext)
+        let layout = try self.layout(of: unixException)
         let meta = mangleClassMeta(className: unixException)
         fieldGlobals[meta] = "@\(meta) = external global %spacebound_class_t"
         let initializer = mangleMethod(className: unixException, name: "<init>", descriptor: "(I)V")

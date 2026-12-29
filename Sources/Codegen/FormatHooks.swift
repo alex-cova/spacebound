@@ -35,8 +35,7 @@ extension MethodEmitter {
             ? try popReceiverNonNull(depth: &depth, offset: offset) : try popRefSlot(depth: &depth)
         let locale = hasLocale ? try popRefSlot(depth: &depth) : nil
 
-        let layout = try instanceLayout(
-            of: formatterOwner, hierarchy: context.hierarchy, context: methodContext)
+        let layout = try self.layout(of: formatterOwner)
         let meta = mangleClassMeta(className: formatterOwner)
         let returnsFormatter = "(Ljava/lang/String;[Ljava/lang/Object;)Ljava/util/Formatter;"
         let formatDescriptor = hasLocale

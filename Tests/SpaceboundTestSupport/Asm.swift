@@ -134,10 +134,23 @@ public final class Asm {
         }
     }
 
+    /// A field without attributes.
+    public struct AsmField {
+        public var access: UInt16
+        public var name: String
+        public var desc: String
+
+        public init(access: UInt16 = 0x0001, name: String, desc: String) {
+            self.access = access
+            self.name = name
+            self.desc = desc
+        }
+    }
+
     public func buildData(
         thisClass: String, superClass: String? = "java/lang/Object",
         interfaces: [String] = [], access: UInt16 = 0x0021,
-        methods: [AsmMethod]
+        fields: [AsmField] = [], methods: [AsmMethod]
     ) -> Data {
         var methodBytes: [UInt8] = []
         func mu16(_ v: Int, into b: inout [UInt8]) {
@@ -178,6 +191,13 @@ public final class Asm {
             mb += cb
             methodBytes += mb
         }
+        var fieldBytes: [UInt8] = []
+        for field in fields {
+            mu16(Int(field.access), into: &fieldBytes)
+            mu16(utf8(field.name), into: &fieldBytes)
+            mu16(utf8(field.desc), into: &fieldBytes)
+            mu16(0, into: &fieldBytes)
+        }
         _ = klass(thisClass)
         let superIndex = superClass.map { klass($0) } ?? 0
         let thisIndex = classCache[thisClass]!
@@ -193,7 +213,8 @@ public final class Asm {
             let i = klass(interface)
             out += [UInt8(i >> 8), UInt8(i & 0xFF)]
         }
-        out += [0x00, 0x00]
+        out += [UInt8(fields.count >> 8), UInt8(fields.count & 0xFF)]
+        out += fieldBytes
         out += [UInt8(methods.count >> 8), UInt8(methods.count & 0xFF)]
         out += methodBytes
         out += [0x00, 0x00]
@@ -203,12 +224,12 @@ public final class Asm {
     public func build(
         thisClass: String, superClass: String? = "java/lang/Object",
         interfaces: [String] = [], access: UInt16 = 0x0021,
-        methods: [AsmMethod]
+        fields: [AsmField] = [], methods: [AsmMethod]
     ) -> ClassFile {
         let parsed = try! ClassFile.parse(
             buildData(
                 thisClass: thisClass, superClass: superClass, interfaces: interfaces,
-                access: access, methods: methods),
+                access: access, fields: fields, methods: methods),
             source: "asm:\(thisClass)")
         assert(parsed.thisClass == thisClass)
         return parsed
