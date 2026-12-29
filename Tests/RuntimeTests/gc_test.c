@@ -119,19 +119,41 @@ static void test_cells(void) {
         for (size_t size = 1; size < 300000; size += size / 7 + 1) {
             char *p = sb_gc_alloc(size, SB_GC_ATOMIC);
             zero &= all_zero(p, size);
-            aligned &= ((uintptr_t)p & 15) == 0;
+            aligned &= ((uintptr_t)p & 7) == 0;
             lookup &= start_of(p) == p && start_of(p + size / 2) == p && start_of(p + size - 1) == p;
             memset(p, 0xAB, size);
         }
         collect();
     }
     check(zero, "memory is zeroed");
-    check(aligned, "cells are 16-byte aligned");
+    check(aligned, "cells are 8-byte aligned");
     check(lookup, "start, interior, and last byte find the object");
     int local = 0;
     check(!start_of(&local) && !start_of(NULL) && !start_of((void *)~(uintptr_t)0) && !start_of(&root),
         "addresses outside the heap find nothing");
     check(sb_gc_live == 0, "everything unreachable was freed");
+}
+
+// Each size gets the smallest class that holds it, and the 24-, 40- and
+// 56-byte classes hold objects of 3, 5 and 7 words.
+static void test_classes(void) {
+    int smallest = 1;
+    for (size_t size = 1; size <= SB_GC_SMALL_MAX; size++) {
+        int k = sb_gc_class_for(size);
+        smallest &= k < SB_GC_NSIZES && sb_gc_sizes[k] >= size && (k == 0 || sb_gc_sizes[k - 1] < size);
+    }
+    check(smallest, "a size maps to the smallest class that holds it");
+    int exact = 1;
+    for (size_t size = 8; size <= 64; size += 8) {
+        char *p = sb_gc_alloc(size, SB_GC_OBJECT);
+        sb_gc_chunk_t *c = sb_gc_chunk_of((uintptr_t)p);
+        exact &= c && c->cell == (size < 16 ? 16 : size);
+    }
+    check(exact, "objects of 16 to 64 bytes take cells of their size");
+    for (int k = 1; k < SB_GC_NSIZES; k++) {
+        check(sb_gc_sizes[k] % SB_GC_CLASS_STEP == 0 && sb_gc_sizes[k] > sb_gc_sizes[k - 1], "sizes grow in 8-byte units");
+    }
+    collect();
 }
 
 static void test_graph(void) {
@@ -671,6 +693,7 @@ int main(void) {
     sb_gc_start(NULL);
     sb_gc_moves = 0; // most tests know objects by their address
     test_cells();
+    test_classes();
     test_graph();
     test_long_list();
     test_weak_and_native();

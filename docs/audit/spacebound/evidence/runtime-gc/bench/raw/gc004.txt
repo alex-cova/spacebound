@@ -1,0 +1,103 @@
+## headersize-old -O2
+case=Object bytes_per_object=15.97 sample=true
+case=Int1 bytes_per_object=16.00 sample=true
+case=Long1 bytes_per_object=16.00 sample=true
+case=Ref1 bytes_per_object=16.00 sample=true
+case=Ref2 bytes_per_object=32.00 sample=true
+case=Node4 bytes_per_object=48.00 sample=true
+case=Mixed_b_l_b_l bytes_per_object=48.00 sample=true
+case=Integer bytes_per_object=16.00 sample=true
+case=String_5chars bytes_per_object=32.00 sample=true
+case=int0 bytes_per_object=16.00 sample=true
+case=int4 bytes_per_object=32.00 sample=true
+case=byte5 bytes_per_object=32.00 sample=true
+case=Object2 bytes_per_object=32.00 sample=true
+case=identity_hash low4_distinct_values=16 of_16 zero_low4=252
+## headersize-old -O0
+case=Object bytes_per_object=15.97 sample=true
+case=Int1 bytes_per_object=16.00 sample=true
+case=Long1 bytes_per_object=16.00 sample=true
+case=Ref1 bytes_per_object=16.00 sample=true
+case=Ref2 bytes_per_object=32.00 sample=true
+case=Node4 bytes_per_object=48.00 sample=true
+case=Mixed_b_l_b_l bytes_per_object=48.00 sample=true
+case=Integer bytes_per_object=16.00 sample=true
+case=String_5chars bytes_per_object=32.00 sample=true
+case=int0 bytes_per_object=16.00 sample=true
+case=int4 bytes_per_object=32.00 sample=true
+case=byte5 bytes_per_object=32.00 sample=true
+case=Object2 bytes_per_object=32.00 sample=true
+## headersize-new -O2
+case=Object bytes_per_object=15.97 sample=true
+case=Int1 bytes_per_object=16.00 sample=true
+case=Long1 bytes_per_object=16.00 sample=true
+case=Ref1 bytes_per_object=16.00 sample=true
+case=Ref2 bytes_per_object=24.00 sample=true
+case=Node4 bytes_per_object=40.00 sample=true
+case=Mixed_b_l_b_l bytes_per_object=40.00 sample=true
+case=Integer bytes_per_object=16.00 sample=true
+case=String_5chars bytes_per_object=32.00 sample=true
+case=int0 bytes_per_object=16.00 sample=true
+case=int4 bytes_per_object=32.00 sample=true
+case=byte5 bytes_per_object=24.00 sample=true
+case=Object2 bytes_per_object=32.00 sample=true
+case=identity_hash low4_distinct_values=16 of_16 zero_low4=256
+## headersize-new -O0
+case=Object bytes_per_object=15.97 sample=true
+case=Int1 bytes_per_object=16.00 sample=true
+case=Long1 bytes_per_object=16.00 sample=true
+case=Ref1 bytes_per_object=16.00 sample=true
+case=Ref2 bytes_per_object=24.00 sample=true
+case=Node4 bytes_per_object=40.00 sample=true
+case=Mixed_b_l_b_l bytes_per_object=40.00 sample=true
+case=Integer bytes_per_object=16.00 sample=true
+case=String_5chars bytes_per_object=32.00 sample=true
+case=int0 bytes_per_object=16.00 sample=true
+case=int4 bytes_per_object=32.00 sample=true
+case=byte5 bytes_per_object=24.00 sample=true
+case=Object2 bytes_per_object=32.00 sample=true
+## round 1 load: 6.56 6.68 7.41
+liveset-old 1000000,100000000        used_after_gc_mb=107.6 ns_per_garbage_alloc=11.796 young=49 young_median_ms=8.33 full=2 gc_total_s=0.46 rss_mib=268.7
+liveset-old 1000000,100000000,static used_after_gc_mb=107.6 ns_per_garbage_alloc=9.056 young=58 young_median_ms=3.33 full=2 gc_total_s=0.24 rss_mib=197.7
+allocloop-old mode=escape16 n=100000000 ns_per_alloc=6.847 allocs_per_sec=146039980 checksum=624999950000000 ring=true
+allocloop-old mode=escape24 n=100000000 ns_per_alloc=8.734 allocs_per_sec=114489964 checksum=350000000 ring=true
+liveset-new 1000000,100000000        used_after_gc_mb=92.4 ns_per_garbage_alloc=11.334 young=44 young_median_ms=8.58 full=2 gc_total_s=0.43 rss_mib=224.2
+liveset-new 1000000,100000000,static used_after_gc_mb=92.4 ns_per_garbage_alloc=8.472 young=51 young_median_ms=3.23 full=2 gc_total_s=0.21 rss_mib=171.1
+allocloop-new mode=escape16 n=100000000 ns_per_alloc=6.699 allocs_per_sec=149276457 checksum=624999950000000 ring=true
+allocloop-new mode=escape24 n=100000000 ns_per_alloc=8.045 allocs_per_sec=124298181 checksum=350000000 ring=true
+## round 2 load: 6.91 6.76 7.43
+liveset-old 1000000,100000000        used_after_gc_mb=107.6 ns_per_garbage_alloc=11.556 young=49 young_median_ms=8.10 full=2 gc_total_s=0.46 rss_mib=268.7
+liveset-old 1000000,100000000,static used_after_gc_mb=107.6 ns_per_garbage_alloc=9.025 young=58 young_median_ms=3.30 full=2 gc_total_s=0.24 rss_mib=196.8
+allocloop-old mode=escape16 n=100000000 ns_per_alloc=6.526 allocs_per_sec=153236273 checksum=624999950000000 ring=true
+allocloop-old mode=escape24 n=100000000 ns_per_alloc=8.006 allocs_per_sec=124902420 checksum=350000000 ring=true
+liveset-new 1000000,100000000        used_after_gc_mb=92.3 ns_per_garbage_alloc=10.679 young=44 young_median_ms=8.19 full=2 gc_total_s=0.40 rss_mib=224.0
+liveset-new 1000000,100000000,static used_after_gc_mb=92.4 ns_per_garbage_alloc=8.063 young=51 young_median_ms=3.04 full=2 gc_total_s=0.20 rss_mib=171.0
+allocloop-new mode=escape16 n=100000000 ns_per_alloc=6.203 allocs_per_sec=161201142 checksum=624999950000000 ring=true
+allocloop-new mode=escape24 n=100000000 ns_per_alloc=7.768 allocs_per_sec=128728459 checksum=350000000 ring=true
+## round 3 load: 7.00 6.78 7.43
+liveset-old 1000000,100000000        used_after_gc_mb=108.4 ns_per_garbage_alloc=11.064 young=49 young_median_ms=7.58 full=2 gc_total_s=0.42 rss_mib=270.5
+liveset-old 1000000,100000000,static used_after_gc_mb=107.6 ns_per_garbage_alloc=8.486 young=58 young_median_ms=3.04 full=2 gc_total_s=0.22 rss_mib=197.7
+allocloop-old mode=escape16 n=100000000 ns_per_alloc=6.342 allocs_per_sec=157673993 checksum=624999950000000 ring=true
+allocloop-old mode=escape24 n=100000000 ns_per_alloc=7.971 allocs_per_sec=125462329 checksum=350000000 ring=true
+liveset-new 1000000,100000000        used_after_gc_mb=92.3 ns_per_garbage_alloc=10.672 young=44 young_median_ms=7.96 full=2 gc_total_s=0.40 rss_mib=224.1
+liveset-new 1000000,100000000,static used_after_gc_mb=92.4 ns_per_garbage_alloc=8.155 young=51 young_median_ms=3.09 full=2 gc_total_s=0.20 rss_mib=171.0
+allocloop-new mode=escape16 n=100000000 ns_per_alloc=6.078 allocs_per_sec=164524286 checksum=624999950000000 ring=true
+allocloop-new mode=escape24 n=100000000 ns_per_alloc=7.927 allocs_per_sec=126156381 checksum=350000000 ring=true
+## round 4 load: 7.21 6.83 7.44
+liveset-old 1000000,100000000        used_after_gc_mb=107.6 ns_per_garbage_alloc=10.431 young=49 young_median_ms=7.44 full=2 gc_total_s=0.41 rss_mib=268.7
+liveset-old 1000000,100000000,static used_after_gc_mb=107.6 ns_per_garbage_alloc=8.468 young=58 young_median_ms=3.03 full=2 gc_total_s=0.22 rss_mib=197.7
+allocloop-old mode=escape16 n=100000000 ns_per_alloc=6.363 allocs_per_sec=157167465 checksum=624999950000000 ring=true
+allocloop-old mode=escape24 n=100000000 ns_per_alloc=7.727 allocs_per_sec=129409968 checksum=350000000 ring=true
+liveset-new 1000000,100000000        used_after_gc_mb=92.6 ns_per_garbage_alloc=10.965 young=44 young_median_ms=8.36 full=2 gc_total_s=0.42 rss_mib=224.6
+liveset-new 1000000,100000000,static used_after_gc_mb=92.4 ns_per_garbage_alloc=8.734 young=51 young_median_ms=3.14 full=2 gc_total_s=0.20 rss_mib=171.2
+allocloop-new mode=escape16 n=100000000 ns_per_alloc=6.154 allocs_per_sec=162507557 checksum=624999950000000 ring=true
+allocloop-new mode=escape24 n=100000000 ns_per_alloc=7.926 allocs_per_sec=126162747 checksum=350000000 ring=true
+## round 5 load: 7.36 6.87 7.45
+liveset-old 1000000,100000000        used_after_gc_mb=107.6 ns_per_garbage_alloc=10.946 young=49 young_median_ms=7.50 full=2 gc_total_s=0.41 rss_mib=268.7
+liveset-old 1000000,100000000,static used_after_gc_mb=108.4 ns_per_garbage_alloc=8.732 young=58 young_median_ms=3.12 full=2 gc_total_s=0.22 rss_mib=199.1
+allocloop-old mode=escape16 n=100000000 ns_per_alloc=6.458 allocs_per_sec=154846942 checksum=624999950000000 ring=true
+allocloop-old mode=escape24 n=100000000 ns_per_alloc=7.725 allocs_per_sec=129456541 checksum=350000000 ring=true
+liveset-new 1000000,100000000        used_after_gc_mb=92.3 ns_per_garbage_alloc=10.707 young=44 young_median_ms=8.44 full=2 gc_total_s=0.42 rss_mib=224.1
+liveset-new 1000000,100000000,static used_after_gc_mb=92.6 ns_per_garbage_alloc=8.712 young=51 young_median_ms=3.15 full=2 gc_total_s=0.20 rss_mib=171.3
+allocloop-new mode=escape16 n=100000000 ns_per_alloc=6.071 allocs_per_sec=164712626 checksum=624999950000000 ring=true
+allocloop-new mode=escape24 n=100000000 ns_per_alloc=7.393 allocs_per_sec=135261257 checksum=350000000 ring=true

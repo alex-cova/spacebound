@@ -760,15 +760,16 @@ typedef struct iface_reg {
 
 static iface_reg_t *iface_regs[CLASS_BUCKETS];
 
+// Heap cells and class metadata are 8-byte aligned, so the low 3 bits are zero.
 static size_t address_hash(const void *p) {
-    uint64_t h = (uint64_t)(uintptr_t)p >> 4;
+    uint64_t h = (uint64_t)(uintptr_t)p >> 3;
     h *= 0x9E3779B97F4A7C15ull;
     return (size_t)(h ^ (h >> 32));
 }
 
 // The identity hash code of an object that stays where it is: 31 bits of its
-// address, mixed. The address alone has its low 4 bits zero (cells are 16
-// bytes, class metadata 8), and HashMap and ConcurrentHashMap take their
+// address, mixed. The address alone has its low 3 bits zero (cells and class
+// metadata are 8-byte aligned), and HashMap and ConcurrentHashMap take their
 // bucket from the low bits.
 static int address_identity_hash(const void *p) {
     return (int)((((uint64_t)(uintptr_t)p >> 3) * 0x9E3779B97F4A7C15ull) >> 33);

@@ -72,7 +72,8 @@
 #define SB_GC_CHUNK_SIZE ((size_t)1 << SB_GC_CHUNK_SHIFT)
 #define SB_GC_HEADER_SIZE 8192
 #define SB_GC_SMALL_MAX 32768
-#define SB_GC_MIN_CELL 16
+#define SB_GC_MIN_CELL 16 // the bitmaps have a bit for each 16 bytes
+#define SB_GC_CLASS_STEP 8 // sizes map to classes in steps of 8 bytes
 #define SB_GC_MAX_CELLS ((SB_GC_CHUNK_SIZE - SB_GC_HEADER_SIZE) / SB_GC_MIN_CELL)
 #define SB_GC_WORDS ((SB_GC_MAX_CELLS + 63) / 64)
 #define SB_GC_ADDRESS_BITS 48
@@ -202,8 +203,10 @@ static sb_gc_chunk_t **sb_gc_map[SB_GC_MAP_LEVEL];
 static sb_gc_chunk_t *sb_gc_chunks = NULL;
 static sb_gc_chunk_t *sb_gc_free_chunks = NULL;
 
+// 24, 40 and 56 fit objects of 3, 5 and 7 words, which are common: two
+// references, or a HashMap node. Cells are 8-byte aligned, not 16.
 static const uint16_t sb_gc_sizes[] = {
-    16, 32, 48, 64, 80, 96, 112, 128, 144, 160, 176, 192, 208, 224, 240, 256, 288, 320, 352, 384,
+    16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160, 176, 192, 208, 224, 240, 256, 288, 320, 352, 384,
     416, 448, 480, 512, 576, 640, 704, 768, 832, 896, 960, 1024, 1152, 1280, 1408, 1536, 1664, 1792,
     1920, 2048, 2304, 2560, 2816, 3072, 3328, 3584, 3840, 4096, 5120, 6144, 7168, 8192, 10240,
     12288, 14336, 16384, 20480, 24576, 28672, 32768,
@@ -470,12 +473,12 @@ static sb_gc_chunk_t *sb_gc_new_chunk(int kind, int size_class) {
     return c;
 }
 
-static uint8_t sb_gc_classes[SB_GC_SMALL_MAX / SB_GC_MIN_CELL + 1];
+static uint8_t sb_gc_classes[SB_GC_SMALL_MAX / SB_GC_CLASS_STEP + 1];
 
 static void sb_gc_fill_classes(void) {
     int k = 0;
-    for (size_t i = 0; i <= SB_GC_SMALL_MAX / SB_GC_MIN_CELL; i++) {
-        while (sb_gc_sizes[k] < i * SB_GC_MIN_CELL) {
+    for (size_t i = 0; i <= SB_GC_SMALL_MAX / SB_GC_CLASS_STEP; i++) {
+        while (sb_gc_sizes[k] < i * SB_GC_CLASS_STEP) {
             k++;
         }
         sb_gc_classes[i] = (uint8_t)k;
@@ -483,7 +486,7 @@ static void sb_gc_fill_classes(void) {
 }
 
 static inline int sb_gc_class_for(size_t size) {
-    return sb_gc_classes[(size + SB_GC_MIN_CELL - 1) / SB_GC_MIN_CELL];
+    return sb_gc_classes[(size + SB_GC_CLASS_STEP - 1) / SB_GC_CLASS_STEP];
 }
 
 // Free cells among [from, to) of a chunk.
@@ -1870,7 +1873,7 @@ __attribute__((noinline)) static void *sb_gc_alloc_slow_or(size_t size, int kind
         }
         pthread_mutex_lock(&sb_gc_heap_mu);
         if (size <= SB_GC_SMALL_MAX) {
-            if (!sb_gc_classes[SB_GC_SMALL_MAX / SB_GC_MIN_CELL]) {
+            if (!sb_gc_classes[SB_GC_SMALL_MAX / SB_GC_CLASS_STEP]) {
                 sb_gc_fill_classes(); // before sb_gc_start
             }
             p = sb_gc_alloc_small(&sb_gc_shared_cache, size, kind);
