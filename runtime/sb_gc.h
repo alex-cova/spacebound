@@ -65,6 +65,7 @@
 #include <string.h>
 #include <sys/mman.h>
 #include <time.h>
+#include <unistd.h>
 
 #ifndef MAP_ANONYMOUS
 #define MAP_ANONYMOUS MAP_ANON
@@ -284,7 +285,7 @@ static _Thread_local int sb_gc_limit_bypass = 0; // true while raising an OOM
 static int sb_gc_young = 0; // the running collection is a young one
 static int sb_gc_verify = 0; // check each young collection against a full one
 static int sb_gc_checking = 0; // that check is running
-static void *sb_gc_scanning = NULL; // for the message of the check
+static _Thread_local void *sb_gc_scanning = NULL; // for the message of the check
 static size_t sb_gc_cycles = 0;
 static int sb_gc_moves = 1; // move survivors at all
 static int sb_gc_updating = 0; // references follow the objects that moved
@@ -336,6 +337,10 @@ typedef struct {
 
 static sb_gc_list_t sb_gc_gray; // objects marked but not yet scanned
 static sb_gc_list_t sb_gc_scanned; // objects a young collection marked and scanned
+// During a parallel mark, each worker appends newly marked objects to its own
+// list; serial phases leave these NULL and use the global lists.
+static _Thread_local sb_gc_list_t *sb_gc_local_gray = NULL;
+static _Thread_local sb_gc_list_t *sb_gc_local_scanned = NULL;
 // Objects that stacks and registers point to: in this collection, and in the
 // last one.
 static sb_gc_list_t sb_gc_held;
@@ -697,20 +702,23 @@ __attribute__((noinline)) static void sb_gc_check_outside(void *obj) {
 
 static inline void sb_gc_mark_cell(sb_gc_chunk_t *c, size_t i, void *obj) {
     uint64_t bit = (uint64_t)1 << (i & 63);
-    if (c->mark[i / 64] & bit) {
+    uint64_t was = __atomic_fetch_or(&c->mark[i / 64], bit, __ATOMIC_ACQ_REL);
+    if (was & bit) {
         return;
     }
     if (__builtin_expect(sb_gc_checking, 0) && !(c->checked[i / 64] & bit)) {
         sb_gc_missed(obj);
     }
-    c->mark[i / 64] |= bit;
     if (c->kind != SB_GC_ATOMIC) {
-        sb_gc_append(&sb_gc_gray, obj);
+        sb_gc_append(sb_gc_local_gray ? sb_gc_local_gray : &sb_gc_gray, obj);
     }
 }
 
 static inline void sb_gc_pin_cell(sb_gc_chunk_t *c, size_t i) {
-    c->pin[i / 64] |= (uint64_t)1 << (i & 63);
+    uint64_t bit = (uint64_t)1 << (i & 63);
+    if (!(__atomic_load_n(&c->pin[i / 64], __ATOMIC_RELAXED) & bit)) {
+        __atomic_fetch_or(&c->pin[i / 64], bit, __ATOMIC_RELAXED);
+    }
 }
 
 static void sb_gc_pin(void *obj) {
@@ -833,7 +841,7 @@ static inline int sb_gc_is_live(void *obj) {
     if (!sb_gc_find((uintptr_t)obj, &c, &i)) {
         return 0;
     }
-    return (int)(c->mark[i / 64] >> (i & 63) & 1);
+    return (int)((__atomic_load_n(&c->mark[i / 64], __ATOMIC_ACQUIRE) >> (i & 63)) & 1);
 }
 
 __attribute__((no_sanitize("address"))) static void sb_gc_mark_range(const void *from, const void *to) {
@@ -868,7 +876,185 @@ static inline void sb_gc_scan(void *obj, sb_gc_chunk_t *c) {
     sb_gc_scanning = NULL;
 }
 
+static int sb_gc_worker_count = 1;
+
+typedef struct sb_gc_parallel_worker sb_gc_parallel_worker_t;
+
+typedef struct {
+    pthread_mutex_t mu;
+    pthread_cond_t cv;
+    int total;
+    int arrived;
+    int generation;
+    void **items;
+    size_t count;
+    size_t capacity;
+    _Atomic size_t index;
+    sb_gc_parallel_worker_t *workers;
+    int start;
+} sb_gc_parallel_round_t;
+
+struct sb_gc_parallel_worker {
+    int index;
+    sb_gc_parallel_round_t *round;
+    sb_gc_list_t gray;
+    sb_gc_list_t scanned;
+};
+
+static void sb_gc_parallel_barrier(sb_gc_parallel_round_t *round) {
+    pthread_mutex_lock(&round->mu);
+    int generation = round->generation;
+    if (++round->arrived == round->total) {
+        round->arrived = 0;
+        round->generation++;
+        pthread_cond_broadcast(&round->cv);
+    } else {
+        while (round->generation == generation) {
+            pthread_cond_wait(&round->cv, &round->mu);
+        }
+    }
+    pthread_mutex_unlock(&round->mu);
+}
+
+static void *sb_gc_parallel_work(void *argument) {
+    sb_gc_parallel_worker_t *worker = argument;
+    sb_gc_parallel_round_t *round = worker->round;
+    pthread_mutex_lock(&round->mu);
+    while (!round->start) pthread_cond_wait(&round->cv, &round->mu);
+    pthread_mutex_unlock(&round->mu);
+    sb_gc_local_gray = &worker->gray;
+    sb_gc_local_scanned = &worker->scanned;
+    for (;;) {
+        size_t at;
+        while ((at = atomic_fetch_add_explicit(&round->index, 1, memory_order_relaxed)) < round->count) {
+            void *obj = round->items[at];
+            if (sb_gc_moves && sb_gc_young && !sb_gc_checking) {
+                sb_gc_append(&worker->scanned, obj);
+            }
+            sb_gc_scan(obj, sb_gc_chunk_of((uintptr_t)obj));
+        }
+        sb_gc_parallel_barrier(round);
+        if (worker->index == 0) {
+            size_t total = 0;
+            for (int i = 0; i < round->total; i++) total += round->workers[i].gray.count;
+            if (total > round->capacity) {
+                size_t capacity = round->capacity ? round->capacity : 1024;
+                while (capacity < total) capacity *= 2;
+                void **grown = realloc(round->items, capacity * sizeof(void *));
+                if (!grown) {
+                    fprintf(stderr, "spacebound: out of memory while collecting\n");
+                    exit(1);
+                }
+                round->items = grown;
+                round->capacity = capacity;
+            }
+            size_t at2 = 0;
+            for (int i = 0; i < round->total; i++) {
+                sb_gc_list_t *list = &round->workers[i].gray;
+                if (list->count) {
+                    memcpy(round->items + at2, list->items, list->count * sizeof(void *));
+                    at2 += list->count;
+                    list->count = 0;
+                }
+            }
+            round->count = total;
+            atomic_store_explicit(&round->index, 0, memory_order_relaxed);
+        }
+        sb_gc_parallel_barrier(round);
+        if (round->count == 0) {
+            break;
+        }
+    }
+    sb_gc_local_gray = NULL;
+    sb_gc_local_scanned = NULL;
+    return NULL;
+}
+
+static int sb_gc_drain_parallel(void) {
+    int count = sb_gc_worker_count;
+    if (count < 2 || sb_gc_gray.count < 512 || !sb_gc_enabled) return 0;
+    if (count > 16) count = 16;
+    sb_gc_parallel_worker_t *workers = calloc((size_t)count, sizeof(*workers));
+    pthread_t *threads = calloc((size_t)count - 1, sizeof(*threads));
+    if (!workers || !threads) {
+        free(workers);
+        free(threads);
+        return 0;
+    }
+    sb_gc_parallel_round_t round;
+    memset(&round, 0, sizeof(round));
+    pthread_mutex_init(&round.mu, NULL);
+    pthread_cond_init(&round.cv, NULL);
+    round.total = count;
+    round.workers = workers;
+    round.capacity = sb_gc_gray.count;
+    round.items = malloc(round.capacity * sizeof(void *));
+    if (!round.items) {
+        pthread_mutex_destroy(&round.mu);
+        pthread_cond_destroy(&round.cv);
+        free(workers);
+        free(threads);
+        return 0;
+    }
+    memcpy(round.items, sb_gc_gray.items, sb_gc_gray.count * sizeof(void *));
+    round.count = sb_gc_gray.count;
+    sb_gc_gray.count = 0;
+    atomic_store_explicit(&round.index, 0, memory_order_relaxed);
+    for (int i = 0; i < count; i++) {
+        workers[i].index = i;
+        workers[i].round = &round;
+    }
+    int started = 0;
+    for (int i = 1; i < count; i++) {
+        if (pthread_create(&threads[i - 1], NULL, sb_gc_parallel_work, &workers[i]) != 0) {
+            break;
+        }
+        started++;
+    }
+    round.total = started + 1;
+    pthread_mutex_lock(&round.mu);
+    round.start = 1;
+    pthread_cond_broadcast(&round.cv);
+    pthread_mutex_unlock(&round.mu);
+    sb_gc_parallel_work(&workers[0]);
+    for (int i = 0; i < started; i++) pthread_join(threads[i], NULL);
+    // Merge per-worker scanned lists (young moving collections).
+    size_t total_scanned = 0;
+    for (int i = 0; i < round.total; i++) total_scanned += workers[i].scanned.count;
+    if (total_scanned) {
+        size_t capacity = sb_gc_scanned.capacity ? sb_gc_scanned.capacity : 4096;
+        while (capacity < sb_gc_scanned.count + total_scanned) capacity *= 2;
+        if (capacity > sb_gc_scanned.capacity) {
+            void **grown = realloc(sb_gc_scanned.items, capacity * sizeof(void *));
+            if (!grown) {
+                fprintf(stderr, "spacebound: out of memory while collecting\n");
+                exit(1);
+            }
+            sb_gc_scanned.items = grown;
+            sb_gc_scanned.capacity = capacity;
+        }
+        for (int i = 0; i < round.total; i++) {
+            if (workers[i].scanned.count) {
+                memcpy(sb_gc_scanned.items + sb_gc_scanned.count, workers[i].scanned.items,
+                    workers[i].scanned.count * sizeof(void *));
+                sb_gc_scanned.count += workers[i].scanned.count;
+            }
+        }
+    }
+    free(round.items);
+    for (int i = 0; i < round.total; i++) {
+        free(workers[i].gray.items);
+        free(workers[i].scanned.items);
+    }
+    pthread_mutex_destroy(&round.mu);
+    pthread_cond_destroy(&round.cv);
+    free(workers);
+    free(threads);
+    return 1;
+}
+
 static void sb_gc_drain(void) {
+    if (sb_gc_drain_parallel()) return;
     while (sb_gc_gray.count > 0) {
         void *obj = sb_gc_gray.items[--sb_gc_gray.count];
         if (sb_gc_moves && sb_gc_young && !sb_gc_checking) {
@@ -1688,6 +1874,7 @@ static inline void *sb_gc_alloc(size_t size, int kind) {
 }
 
 // SPACEBOUND_GC=0 turns collection off, SPACEBOUND_GC_LOG=1 reports each one,
+// SPACEBOUND_GC_THREADS=N sets the parallel marking worker count (1 disables),
 // SPACEBOUND_GC_STRESS=N collects every N allocations and moves all that can
 // move, SPACEBOUND_GC_VERIFY=1 checks each young collection,
 // SPACEBOUND_GC_MOVE=0 leaves all objects in place, and
@@ -1720,6 +1907,14 @@ static void sb_gc_start(void *stack_base) {
     if (percent) {
         long value = strtol(percent, NULL, 10);
         sb_gc_percent = value > 0 ? (size_t)value : 0;
+    }
+    const char *threads = getenv("SPACEBOUND_GC_THREADS");
+    if (threads) {
+        long value = strtol(threads, NULL, 10);
+        sb_gc_worker_count = value > 0 ? (int)value : 1;
+    } else {
+        long cpus = sysconf(_SC_NPROCESSORS_ONLN);
+        sb_gc_worker_count = cpus > 1 ? (int)(cpus > 8 ? 8 : cpus) : 1;
     }
     sb_gc_enabled = !(off && strcmp(off, "0") == 0);
     sb_gc_fill_classes();

@@ -25,6 +25,11 @@ javac -d "$OUT" "$FIX"/src/*.java
 fail=0
 clang -Wall -Wextra -Wno-unused-function -g -O1 -Iruntime -o "$NATIVE_OUT/gc_test" Tests/RuntimeTests/gc_test.c -lpthread
 if "$NATIVE_OUT/gc_test"; then echo "ok core"; else echo "FAIL core"; fail=1; fi
+for gc_threads in 1 4; do
+  if SPACEBOUND_GC_THREADS=$gc_threads "$NATIVE_OUT/gc_test" >/dev/null; then
+    echo "ok core threads=$gc_threads"
+  else echo "FAIL core threads=$gc_threads"; fail=1; fi
+done
 
 run() { # label main env...
   local label=$1 main=$2 code=0

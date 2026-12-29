@@ -33931,6 +33931,7 @@ typedef struct {
 // can hold it while the world is stopped.
 static reference_list_t met_references;
 static reference_list_t cleared_references;
+static pthread_mutex_t met_references_mu = PTHREAD_MUTEX_INITIALIZER;
 static pthread_mutex_t cleared_mu = PTHREAD_MUTEX_INITIALIZER;
 static atomic_size_t cleared_count;
 
@@ -34071,7 +34072,9 @@ static void sb_gc_scan_object(void *obj, size_t cell) {
             if (sb_gc_updating) {
                 count += 2; // the referent, too, can have moved
             } else {
+                pthread_mutex_lock(&met_references_mu);
                 reference_list_push(&met_references, obj);
+                pthread_mutex_unlock(&met_references_mu);
             }
         }
         for (int32_t i = 1; i <= count; i++) {
