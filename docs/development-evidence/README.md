@@ -71,6 +71,8 @@ with `jmods`). Do not treat these as a guarantee for another host/toolchain.
 - `object-link-path/summary.json` — Boot `--dev` cold/edit/verify stats after
   linking cached objects directly from the object cache and avoiding temp
   hard-links/paths for reused modules.
+- `module-index-set/summary.json` — Boot `--dev` cold/edit/verify stats after
+  replacing sorted method-set hashing with order-independent set digests.
 
 ## LangCore benchmark
 

@@ -214,6 +214,10 @@ Reachability now keeps persistent semantic summaries under
   Boot edit module generation fell 2.40 s → 0.36 s, codegen 4.62 s → 2.58 s,
   and edit total 14.79 s → **11.49 s** (−22.3%)
   (`docs/development-evidence/object-link-path/summary.json`).
+- Module-index compiled/required method sets use an order-independent 256-bit
+  digest (XOR of per-method digests plus framed count) instead of sorting
+  88k method references. Boot edit module-index fell 1.33 s → 1.15 s and edit
+  total 11.49 s → **11.26 s** (`docs/development-evidence/module-index-set/summary.json`).
 - Layout derivation is cached under `cache/layout/v1/<key>.txt`: the global
   vtable slot table, shared vtable numbers and enum classes are persisted
   against a structural key over all loaded classes, hierarchy, lambda
@@ -254,17 +258,19 @@ changed call state/initial classes, or a different compiler binary invalidates
 the affected context instead of guessing. Within a matching context, unchanged
 methods replay their recorded scan actions. On the Boot body-edit benchmark
 (JDK 21, release compiler, fresh cache) session continuation, layout caching,
-searched-method batching, allocation-free cache-key hashing and direct cached
-object linking reduced edit total 24.45 s → **11.49 s** (−53.0%), reachability
-13.51 s → **4.85 s** (−64.1%), summary replay 9.53 s → 2.32 s, layout 0.75 s →
-0.35 s (cache hit), module-index 1.81 s → 1.33 s, module generation 2.40 s →
-0.36 s and scan calls 266,693 → 177,993; both continuation passes reused
-(`reuses=2, rejects=0`) and three passes verified equal
-(`--verify-reachability`). Cold Boot fell 73.11 s → 58.01 s (reachability
-23.84 s → 8.68 s). Remaining limits: Boot's 44 MiB summary plus ~10 MiB format
-cache still need one-time cold writes (edits append a delta), layout key and
-text-cache lookup still cost ~0.30 s, and the <1 s Boot edit target remains
-open. See `docs/development-evidence/object-link-path/summary.json`,
+searched-method batching, allocation-free cache-key hashing, direct cached
+object linking and set-digest module indexing reduced edit total 24.45 s →
+**11.26 s** (−54.0%), reachability 13.51 s → **4.83 s** (−64.3%), summary
+replay 9.53 s → 2.32 s, layout 0.75 s → 0.35 s (cache hit), module-index
+1.81 s → 1.15 s, module generation 2.40 s → 0.35 s and scan calls 266,693 →
+177,993; both continuation passes reused (`reuses=2, rejects=0`) and three
+passes verified equal (`--verify-reachability`). Cold Boot fell 73.11 s →
+58.57 s (reachability 23.84 s → 8.79 s). Remaining limits: Boot's 44 MiB
+summary plus ~10 MiB format cache still need one-time cold writes (edits
+append a delta), layout key and text-cache lookup still cost ~0.30 s, and the
+<1 s Boot edit target remains open. See
+`docs/development-evidence/module-index-set/summary.json`,
+`docs/development-evidence/object-link-path/summary.json`,
 `docs/development-evidence/module-index-fast/summary.json`,
 `docs/development-evidence/search-batch/summary.json` and
 `docs/development-evidence/layout-cache/summary.json`.
@@ -447,7 +453,7 @@ compiler built from this tree. Baseline compiler was a clean worktree of
 | Reverted edit reuses prior cached objects | VERIFIED |
 | Corrupt index safe miss and atomic publish | VERIFIED |
 | Unchanged-build target (p95 < 250 ms) | VERIFIED after toolchain cache (see table below) |
-| Incremental reachability/analysis summaries (Phase 3) | PARTIAL — persistent summaries, format cache, shell loading, delta saves, monotonic session continuation (2/2 reused), structural layout cache, searched-method batching, faster cache-key/module-index hashing and direct cached object linking VERIFIED (Boot edit 11.49 s, 3 verify passes); <1 s target and remaining replay/module-index/link/resources costs still open |
+| Incremental reachability/analysis summaries (Phase 3) | PARTIAL — persistent summaries, format cache, shell loading, delta saves, monotonic session continuation (2/2 reused), structural layout cache, searched-method batching, faster cache-key/module-index hashing, direct cached object linking and set-digest method indexing VERIFIED (Boot edit 11.26 s, 3 verify passes); <1 s target and remaining replay/module-index/link/resources costs still open |
 | Fresh-vs-incremental analysis verification beyond object hashes | VERIFIED for reachability (`--verify-reachability`; LangCore edit 1 pass, Boot edit 3 passes after session continuation) and objects (`--verify-module-index`) |
 | Precompiled JDK/Spring dependency packs (Phase 4) | VERIFIED — `pack` cache/create/list/show/path/clean, probe-derived Spring/Spring Boot packs, JDK pack, compact vtable numbers, `.sbmeta` features/declarations, `--lib` default-JDK/module-index/reachability-cache support, cross-project reuse and Boot benchmark |
 | Smarter Clang grouping/persistent workers/pipelining (Phase 5) | VERIFIED — persistent compile/finalize worker pools shared by build and lib, adaptive byte-balanced batches up to 64 modules with env overrides, codegen/Clang pipeline above 1,024 modules, backend stats/tests and before/after measurements (Boot −2.1%, pack create −3.3%, LangCore −0.6% within noise, no semantic/cache regressions) |
@@ -542,13 +548,13 @@ The baseline values are the 20-run medians from the earlier report below.
 
 Other edit phases on LangCore remain: load 0.086 s, analyze 0.015 s, codegen
 0.138 s, Clang 0.128 s, link 0.144 s. On Boot edit after session continuation,
-layout caching, searched-method batching, cache-key/module-index work and
-direct cached object linking: total 11.49 s, reachability 4.85 s, codegen
-2.58 s, module generation 0.36 s, module-index 1.32 s, layout 0.35 s, analyze
-0.54 s, Clang 0.19 s, link 1.16 s, resources 1.00 s; 5 modules regenerate and
-14,519 reuse (3 objects compiled). The Boot edit target (median < 1 s,
-p95 < 2 s) is still not met: reachability replay/scanning, module-index
-construction, link and resources remain.
+layout caching, searched-method batching, cache-key/module-index work,
+direct cached object linking and set-digest method indexing: total 11.26 s,
+reachability 4.83 s, codegen 2.38 s, module generation 0.35 s, module-index
+1.15 s, layout 0.35 s, analyze 0.54 s, Clang 0.19 s, link 1.14 s, resources
+1.00 s; 5 modules regenerate and 14,519 reuse (3 objects compiled). The Boot
+edit target (median < 1 s, p95 < 2 s) is still not met: reachability
+replay/scanning, module-index construction, link and resources remain.
 
 ### Phase 4 dependency pack measurements
 
@@ -691,13 +697,13 @@ and the Clang probe is cached.
   format-collection cache, one-pass JDK shell loading,
   `--verify-reachability`, monotonic session continuation, structural layout
   caching and searched-method batching are implemented and verified. LangCore
-  edit reachability is 0.132 s; Boot body edit is 24.45 s → 11.49 s total and
-  13.51 s → 4.85 s reachability after continuation/layout/search batching,
-  cache-key/module-index hashing and direct cached object linking (cold 73.11 s
-  → 58.01 s). Delta sidecars avoid full 44 MiB summary and ~10 MiB format-cache
-  rewrites on edits; remaining are replay method-action costs, faster layout
-  key/lookup serialization, module-index construction, link, resources and the
-  <1 s Boot target (still unmet).
+  edit reachability is 0.132 s; Boot body edit is 24.45 s → 11.26 s total and
+  13.51 s → 4.83 s reachability after continuation/layout/search batching,
+  cache-key/module-index hashing, direct cached object linking and set-digest
+  method indexing (cold 73.11 s → 58.57 s). Delta sidecars avoid full 44 MiB
+  summary and ~10 MiB format-cache rewrites on edits; remaining are replay
+  method-action costs, faster layout key/lookup serialization, module-index
+  construction, link, resources and the <1 s Boot target (still unmet).
   Phase 4 dependency packs, JDK/Spring workflows and cross-project reuse tests
   are implemented (project B 64.4 s → 6.7 s with a pack; one-time Boot pack
   creation 89 s). Pack creation is a representative closure; packs now carry

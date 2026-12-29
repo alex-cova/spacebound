@@ -138,7 +138,7 @@ struct ModuleObjectIndex: Sendable {
         var programDigest = SHA256.Digest()
         program.withUnsafeBytes { programDigest.update($0) }
         var parts = [
-            "module-index-v3", programDigest.finalize(), codegen.targetTriple, String(describing: reflection),
+            "module-index-v4", programDigest.finalize(), codegen.targetTriple, String(describing: reflection),
             String(describing: missingMode), String(codegen.makesProxies), String(codegen.recordsCoverage), String(codegen.usesJavaIR),
             String(!codegen.inlineBodies.isEmpty),
             String(codegen.hasHostResolverProvider),
@@ -179,12 +179,19 @@ struct ModuleObjectIndex: Sendable {
             ])
         }.sorted())
         func appendMethodSet(_ label: String, _ methods: Set<MethodRef>?) {
-            let sorted = Array(methods ?? []).sorted(by: methodRefLess)
-            var digest = SHA256.Digest()
-            updateCacheKeyPart(&digest, String(sorted.count))
-            for method in sorted {
-                updateCacheKey(&digest, parts: [method.className, method.name, method.descriptor])
+            let list = methods ?? []
+            // Order-independent 256-bit set digest: XOR per-method digests,
+            // then frame the count and accumulator in one final digest.
+            var combined = [UInt8](repeating: 0, count: 32)
+            for method in list {
+                var methodDigest = SHA256.Digest()
+                updateCacheKey(&methodDigest, parts: [method.className, method.name, method.descriptor])
+                let bytes = methodDigest.finalizeBytes()
+                for index in 0 ..< 32 { combined[index] ^= bytes[index] }
             }
+            var digest = SHA256.Digest()
+            updateCacheKeyPart(&digest, String(list.count))
+            digest.update(combined)
             append(label, [digest.finalize()])
         }
         appendMethodSet("compiled", codegen.compiledMethods)

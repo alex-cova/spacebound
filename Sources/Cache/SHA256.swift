@@ -86,16 +86,19 @@ public enum SHA256 {
             hasher.update(bufferPointer: bytes)
         }
 
-        public func finalize() -> String {
+        public func finalizeBytes() -> [UInt8] {
             let snapshot = hasher
-            var bytes = [UInt8](repeating: 0, count: 64)
-            var position = 0
-            for byte in snapshot.finalize() {
-                bytes[position] = SHA256.hexDigits[Int(byte >> 4)]
-                bytes[position + 1] = SHA256.hexDigits[Int(byte & 0x0F)]
-                position += 2
+            return Array(snapshot.finalize())
+        }
+
+        public func finalize() -> String {
+            let bytes = finalizeBytes()
+            var hex = [UInt8](repeating: 0, count: 64)
+            for (index, byte) in bytes.enumerated() {
+                hex[index * 2] = SHA256.hexDigits[Int(byte >> 4)]
+                hex[index * 2 + 1] = SHA256.hexDigits[Int(byte & 0x0F)]
             }
-            return String(decoding: bytes, as: UTF8.self)
+            return String(decoding: hex, as: UTF8.self)
         }
     }
     #else
@@ -144,7 +147,7 @@ public enum SHA256 {
             }
         }
 
-        public func finalize() -> String {
+        public func finalizeBytes() -> [UInt8] {
             var copy = self
             var padding = [UInt8](repeating: 0, count: (buffer.count < 56 ? 56 : 120) - buffer.count)
             padding[0] = 0x80
@@ -152,14 +155,23 @@ public enum SHA256 {
                 padding.append(UInt8((totalBytes &* 8) >> (i * 8) & 0xFF))
             }
             copy.compress(buffer + padding)
-            var bytes = [UInt8](repeating: 0, count: 64)
+            var bytes = [UInt8](repeating: 0, count: 32)
             for (wordIndex, word) in copy.state.enumerated() {
-                for nibble in 0 ..< 8 {
-                    let shift = (7 - nibble) * 4
-                    bytes[wordIndex * 8 + nibble] = SHA256.hexDigits[Int((word >> shift) & 0x0F)]
+                for byteIndex in 0 ..< 4 {
+                    bytes[wordIndex * 4 + byteIndex] = UInt8(truncatingIfNeeded: word >> ((3 - byteIndex) * 8))
                 }
             }
-            return String(decoding: bytes, as: UTF8.self)
+            return bytes
+        }
+
+        public func finalize() -> String {
+            let bytes = finalizeBytes()
+            var hex = [UInt8](repeating: 0, count: 64)
+            for (index, byte) in bytes.enumerated() {
+                hex[index * 2] = SHA256.hexDigits[Int(byte >> 4)]
+                hex[index * 2 + 1] = SHA256.hexDigits[Int(byte & 0x0F)]
+            }
+            return String(decoding: hex, as: UTF8.self)
         }
     }
 
