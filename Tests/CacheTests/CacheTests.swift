@@ -43,6 +43,12 @@ struct SHA256Tests {
         #expect(cacheKey(parts: ["ab", "c"]) != cacheKey(parts: ["a", "bc"]))
         #expect(cacheKey(parts: ["x"]) == cacheKey(parts: ["x"]))
         #expect(cacheKey(parts: ["x"]) != cacheKey(parts: ["y"]))
+        #expect(
+            cacheKey(parts: ["ab", "c"])
+                == "e45c872a8561b073078255341cbfc8e35b3ac2f363fc6f34d7b962b2734b42fe")
+        var digest = SHA256.Digest()
+        updateCacheKey(&digest, parts: ["ab", "c"])
+        #expect(digest.finalize() == cacheKey(parts: ["ab", "c"]))
     }
 }
 

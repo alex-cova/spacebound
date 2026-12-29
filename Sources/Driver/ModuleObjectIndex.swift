@@ -138,7 +138,7 @@ struct ModuleObjectIndex: Sendable {
         var programDigest = SHA256.Digest()
         program.withUnsafeBytes { programDigest.update($0) }
         var parts = [
-            "module-index-v2", programDigest.finalize(), codegen.targetTriple, String(describing: reflection),
+            "module-index-v3", programDigest.finalize(), codegen.targetTriple, String(describing: reflection),
             String(describing: missingMode), String(codegen.makesProxies), String(codegen.recordsCoverage), String(codegen.usesJavaIR),
             String(!codegen.inlineBodies.isEmpty),
             String(codegen.hasHostResolverProvider),
@@ -178,12 +178,17 @@ struct ModuleObjectIndex: Sendable {
                 $0.owner, $0.name, $0.descriptor, $0.conversion,
             ])
         }.sorted())
-        append("compiled", (codegen.compiledMethods ?? []).map {
-            cacheKey(parts: [$0.className, $0.name, $0.descriptor])
-        }.sorted())
-        append("required", (codegen.requiredMethods ?? []).map {
-            cacheKey(parts: [$0.className, $0.name, $0.descriptor])
-        }.sorted())
+        func appendMethodSet(_ label: String, _ methods: Set<MethodRef>?) {
+            let sorted = Array(methods ?? []).sorted(by: methodRefLess)
+            var digest = SHA256.Digest()
+            updateCacheKeyPart(&digest, String(sorted.count))
+            for method in sorted {
+                updateCacheKey(&digest, parts: [method.className, method.name, method.descriptor])
+            }
+            append(label, [digest.finalize()])
+        }
+        appendMethodSet("compiled", codegen.compiledMethods)
+        appendMethodSet("required", codegen.requiredMethods)
         append("vtable", codegen.vtableSlots.flatMap { [$0.name, $0.descriptor] })
         append(slots == nil ? "own slots" : "shared slots", (slots ?? [:]).sorted { $0.key < $1.key }.flatMap {
             [$0.key, String($0.value)]

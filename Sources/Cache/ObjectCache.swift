@@ -122,15 +122,40 @@ public struct ObjectCache: Sendable {
     }
 }
 
+/// A length-prefixed part of a cache key. Decimal digits are written straight
+/// into a small stack buffer instead of allocating a String per part.
+public func updateCacheKeyPart(_ digest: inout SHA256.Digest, _ part: String) {
+    let count = part.utf8.count
+    withUnsafeTemporaryAllocation(of: UInt8.self, capacity: 25) { buffer in
+        var position = 24
+        var value = count
+        if value == 0 {
+            position -= 1
+            buffer[position] = 48
+        } else {
+            while value > 0 {
+                position -= 1
+                buffer[position] = UInt8(48 + value % 10)
+                value /= 10
+            }
+        }
+        buffer[24] = 58 // ':'
+        digest.update(UnsafeRawBufferPointer(
+            start: buffer.baseAddress!.advanced(by: position), count: 25 - position))
+    }
+    digest.update(part)
+    digest.update("\n")
+}
+
+public func updateCacheKey(_ digest: inout SHA256.Digest, parts: [String]) {
+    for part in parts { updateCacheKeyPart(&digest, part) }
+}
+
 /// Length-prefixed key over the ordered parts: no ambiguity from
 /// concatenation, no dependence on part contents.
 public func cacheKey(parts: [String]) -> String {
     var digest = SHA256.Digest()
-    for part in parts {
-        digest.update("\(part.utf8.count):")
-        digest.update(part)
-        digest.update("\n")
-    }
+    updateCacheKey(&digest, parts: parts)
     return digest.finalize()
 }
 

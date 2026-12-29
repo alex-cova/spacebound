@@ -66,6 +66,8 @@ with `jmods`). Do not treat these as a guarantee for another host/toolchain.
   batching searched-method replay and caching method-name buckets/ancestors.
 - `pack-metadata/summary.json` — compact `.sbmeta`/`pack.json` size reduction
   and process-local metadata cache details, with `check-packs.sh` gate.
+- `module-index-fast/summary.json` — Boot `--dev` cold/edit/verify stats after
+  allocation-free cache-key hashing and direct module-index method-set hashing.
 
 ## LangCore benchmark
 
