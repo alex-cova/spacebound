@@ -33,8 +33,30 @@ swift build -c release
 
 - macOS 14+ on arm64 with Swift 6.0+ (the release CI platform), or Linux x86_64 / arm64 with Swift 6.2+ and Clang for `spacebound swift` packages (Swift 6.0+ builds the compiler; see [`docs/portability.md`](docs/portability.md) and `.github/workflows/linux.yml`); macOS x86_64 cross-builds and runs under Rosetta.
 - Clang on `PATH` (or pass `--clang <path>`)
-- JDK 21 through 27 (`javac`/`java`) with `jmods` for the fixture parity scripts and default `spacebound build`. Other major versions are rejected with a clear error; pass `--jdk <JDK 21-27>`, or `--no-default-jdk` to build without the default JDK classes. Jlink-only runtimes (e.g. Temurin) don't ship `jmods`; use `--no-default-jdk` or `--jdk <JDK-with-jmods>`
+- JDK 21 through 27 (`javac`/`java`) with `jmods` for the fixture parity scripts and default `spacebound build`. Other major versions are rejected with a clear error; pass `--jdk <JDK 21-27>`, or `--no-default-jdk` to build without the default JDK classes. JDKs that ship without `jmods` (for example, Eclipse Temurin 24+ default downloads, which need the separate jmods package) require `--no-default-jdk` or `--jdk <JDK-with-jmods>`. See [JDK licensing and recommended builds](#jdk-licensing-and-recommended-builds)
 - Python 3 for some check scripts
+
+## JDK licensing and recommended builds
+
+Spacebound compiles reachable JDK classes from the JDK you build with (`jmods`) into the output executable. The output therefore contains code derived from that JDK, not only your application. What you may do with that output depends on the license of the JDK used as the build input.
+
+**Use an OpenJDK distribution.** Suggested builds that work with `--jdk`:
+
+- [Amazon Corretto](https://aws.amazon.com/corretto/) 21, 25, 26, or 27
+- [Azul Zulu](https://www.azul.com/downloads/) 21 or 25
+- [BellSoft Liberica JDK](https://bell-sw.com/pages/downloads/) (full JDK, not Lite)
+- [Oracle OpenJDK builds](https://jdk.java.net/) from jdk.java.net (GPLv2+CE)
+- [Eclipse Temurin](https://adoptium.net/temurin/releases/) 21–23, or 24+ together with the separately published `jmods` package
+
+Check that the JDK has a `jmods/` directory (or point `--jdk` at one that does).
+
+- **OpenJDK builds are licensed under GPLv2 + Classpath Exception.** Building locally is fine, but if you distribute a generated binary, the JDK-derived portions remain GPLv2+CE: include the license and notices, make the corresponding OpenJDK source available, and mark changes. The Classpath Exception helps link your independent application code, but it does not relicense the compiled JDK classes under MIT or your own license.
+- **Avoid Oracle JDK for builds you distribute.** Oracle JDK is licensed under the Oracle No-Fee Terms and Conditions (NFTC) or the OTN license, not GPLv2+CE. Those terms cover unmodified use and unmodified redistribution and do not clearly grant compiling Oracle JDK classes into a native binary and redistributing that output. OTN releases generally do not permit redistribution at all.
+- **`--no-default-jdk`** builds without the default JDK slice where the application allows it, reducing what is compiled in from the JDK.
+
+Internal packages such as `sun.*`, `com.sun.*`, and `jdk.*` are unsupported JDK internals, not a separate Oracle-protected codebase. Spacebound deliberately compiles the JDK's own implementations of classes such as `sun.security.ssl.*` from `jmods`; they may change between JDK releases, so build against a test-covered JDK version.
+
+This is a licensing summary, not legal advice; consult counsel before distributing production binaries.
 
 ## Install
 
