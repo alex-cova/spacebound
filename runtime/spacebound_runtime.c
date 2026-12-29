@@ -34087,6 +34087,9 @@ static void sb_gc_scan_object(void *obj, size_t cell) {
                 count += 2; // the referent, too, can have moved
             } else {
                 reference_list_push(&met_references, obj);
+                // Marking skips these; an old reference's can point to a new object.
+                sb_gc_remember((char *)obj + refs[count + 1]);
+                sb_gc_remember((char *)obj + refs[count + 2]);
             }
         }
         for (int32_t i = 1; i <= count; i++) {

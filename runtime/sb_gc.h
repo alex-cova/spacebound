@@ -267,6 +267,12 @@ static void *sb_gc_scanning = NULL; // for the message of the check
 static size_t sb_gc_cycles = 0;
 static int sb_gc_moves = 1; // move survivors at all
 static int sb_gc_updating = 0; // references follow the objects that moved
+static int sb_gc_update_check = 0; // a reference that has to follow one is a bug
+// A young collection notes the places that its roots and old objects showed
+// it, and that refer to objects which can move: those of chunks without old
+// objects. After moving, those places and the objects it marked are all
+// that can refer to an object that moved.
+static int sb_gc_remembering = 0;
 static size_t sb_gc_moved = 0; // objects that the last collection moved
 
 // SPACEBOUND_GC_LOG=2 also reports where each collection spent its time.
@@ -359,6 +365,7 @@ static sb_gc_list_t sb_gc_scanned; // objects a young collection marked and scan
 // last one.
 static sb_gc_list_t sb_gc_held;
 static sb_gc_list_t sb_gc_held_before;
+static sb_gc_list_t sb_gc_remembered; // places, while sb_gc_remembering
 
 // ---------------------------------------------------------------------------
 // Chunks and the page map.
@@ -802,6 +809,32 @@ static inline void *sb_gc_forward(void *obj) {
     return (c->pin[i / 64] | c->stay[i / 64]) >> (i & 63) & 1 ? obj : *(void **)obj;
 }
 
+// A place still referred to where an object was, after the young update.
+__attribute__((noinline)) static void sb_gc_stale(void *place, void *obj) {
+    fprintf(stderr, "spacebound: gc: the young update missed a reference at %p to %s at %p, which moved", place,
+            sb_gc_name(*(void **)obj), obj);
+    if (sb_gc_scanning) {
+        fprintf(stderr, ", in %s at %p", sb_gc_name(sb_gc_scanning), sb_gc_scanning);
+    }
+    fprintf(stderr, "\n");
+    abort();
+}
+
+__attribute__((noinline)) static void sb_gc_note_place(void *place) {
+    sb_gc_append(&sb_gc_remembered, place);
+}
+
+// A place that holds a reference which the scan hooks skip while marking,
+// such as the referent of a weak reference. Notes it like sb_gc_visit does.
+static inline void sb_gc_remember(void *place) {
+    void *obj = *(void **)place;
+    sb_gc_chunk_t *c;
+    size_t i;
+    if (sb_gc_remembering && obj && sb_gc_find((uintptr_t)obj, &c, &i) && c->live == 0) {
+        sb_gc_note_place(place);
+    }
+}
+
 // The same for a place that holds a reference and nothing else. After objects
 // moved, this corrects it.
 static inline void sb_gc_visit(void *place) {
@@ -812,6 +845,9 @@ static inline void sb_gc_visit(void *place) {
     if (sb_gc_updating) {
         void *now = sb_gc_forward(obj);
         if (now != obj) {
+            if (__builtin_expect(sb_gc_update_check, 0)) {
+                sb_gc_stale(place, obj);
+            }
             *(void **)place = now;
         }
         return;
@@ -820,6 +856,9 @@ static inline void sb_gc_visit(void *place) {
     size_t i;
     void *start = sb_gc_find((uintptr_t)obj, &c, &i);
     if (start) {
+        if (__builtin_expect(sb_gc_remembering, 0) && c->live == 0) {
+            sb_gc_note_place(place);
+        }
         sb_gc_mark_cell(c, i, start);
     } else if (__builtin_expect(sb_gc_checking, 0)) {
         sb_gc_check_outside(obj);
@@ -1052,6 +1091,8 @@ static void *sb_gc_take_cell(sb_gc_target_t *target, sb_gc_chunk_t **candidates,
 }
 
 // Correct the references in the objects that a collection marked.
+static void sb_gc_update_all_objects(void);
+
 static void sb_gc_update_objects(void) {
     if (sb_gc_young) {
         for (size_t i = 0; i < sb_gc_scanned.count; i++) {
@@ -1060,6 +1101,23 @@ static void sb_gc_update_objects(void) {
         }
         return;
     }
+    sb_gc_update_all_objects();
+}
+
+// The places that marking noted, unless they were in an object that moved:
+// sb_gc_scanned has that one where it is now.
+static void sb_gc_update_remembered(void) {
+    for (size_t i = 0; i < sb_gc_remembered.count; i++) {
+        void **place = sb_gc_remembered.items[i];
+        sb_gc_chunk_t *c = sb_gc_chunk_of((uintptr_t)place);
+        if (c && c->leaving) {
+            continue;
+        }
+        sb_gc_visit(place);
+    }
+}
+
+static void sb_gc_update_all_objects(void) {
     for (sb_gc_chunk_t *c = sb_gc_chunks; c; c = c->next) {
         if (c->kind == SB_GC_ATOMIC) {
             continue;
@@ -1173,9 +1231,21 @@ static void sb_gc_move(void) {
     }
     uint64_t t = sb_gc_phase_begin();
     sb_gc_updating = 1;
-    sb_gc_mark_places();
+    if (sb_gc_young) {
+        sb_gc_update_remembered();
+    } else {
+        sb_gc_mark_places();
+    }
     sb_gc_update_objects();
     sb_gc_visit_weak();
+    if (sb_gc_young && sb_gc_verify) {
+        // Every place that a full update would correct must be right now.
+        sb_gc_update_check = 1;
+        sb_gc_mark_places();
+        sb_gc_update_all_objects();
+        sb_gc_visit_weak();
+        sb_gc_update_check = 0;
+    }
     sb_gc_updating = 0;
     if (t) {
         // sb_gc_collect_some counts all of sb_gc_move as move.
@@ -1528,7 +1598,10 @@ static void sb_gc_mark_places(void) {
 }
 
 static void sb_gc_mark_all(void) {
+    // What draining finds, sb_gc_scanned lists: a young update scans it again.
+    sb_gc_remembering = sb_gc_moves && sb_gc_young && !sb_gc_checking;
     sb_gc_mark_places();
+    sb_gc_remembering = 0;
     uint64_t t = sb_gc_phase_begin();
     do {
         sb_gc_drain();
@@ -1617,6 +1690,7 @@ __attribute__((noinline)) static void sb_gc_collect_some(void) {
         sb_gc_pin_keys();
         sb_gc_move();
         sb_gc_scanned.count = 0;
+        sb_gc_remembered.count = 0;
         sb_gc_phase_end(SB_GC_PHASE_MOVE, t);
     }
     size_t allocated = atomic_load(&sb_gc_since);

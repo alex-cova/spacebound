@@ -375,6 +375,34 @@ static void test_moving(void) {
     check(root == old, "a young collection leaves old objects in place");
     check(old->other != fresh && is_sparse_list(old->other, kept), "a card finds a reference to correct");
 
+    // A young update corrects only the places that marking noted. With the
+    // check on, a full update afterwards aborts at any place still wrong.
+    int verify = sb_gc_verify;
+    sb_gc_verify = 1;
+    void **refs = sb_gc_alloc(4 * sizeof(void *), SB_GC_REFS);
+    node_t *plain = sb_gc_alloc(sizeof(node_t), SB_GC_STRUCT);
+    old->next = (node_t *)refs;
+    refs[3] = plain;
+    sb_gc_touch(&old->next);
+    collect_young();
+    node_t *a = sparse_list(kept), *b = sparse_list(kept), *d = sparse_list(kept);
+    refs[0] = a; // an old buffer, written without a card; it pins the head
+    plain->other = b; // an old struct, written without a card
+    old->other = d;
+    sb_gc_touch(&old->other);
+    weak_key = refs;
+    weak_value = sparse_list(1);
+    collect_young();
+    check(refs[0] == a && is_sparse_list(refs[0], kept), "an old buffer pins what it refers to");
+    check(plain->other != b && is_sparse_list(plain->other, kept), "a young update corrects an old struct");
+    check(old->other != d && is_sparse_list(old->other, kept), "a young update corrects a carded old object");
+    check(start_of(weak_value) == weak_value && ((node_t *)weak_value)->value == 0, "a young update corrects weak tables");
+    collect_young();
+    check(is_sparse_list(refs[0], kept) && is_sparse_list(plain->other, kept), "young moves keep lists intact");
+    weak_key = weak_value = NULL;
+    old->next = NULL;
+    sb_gc_verify = verify;
+
     // Pinned objects stay, and so do those that share their chunk.
     void *stack[1];
     root = NULL;
