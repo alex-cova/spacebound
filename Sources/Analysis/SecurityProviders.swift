@@ -95,9 +95,11 @@ private let serviceKinds: [String: String] = {
     ]
     let certificates = ["CertificateFactory", "CertPathBuilder", "CertPathValidator", "CertStore"]
     let crypto = ["Cipher", "KeyAgreement", "KeyGenerator", "Mac", "SecretKeyFactory", "KEM"]
-    return Dictionary(uniqueKeysWithValues:
-        [("KeyStore", keyStoreUse)] + security.map { ($0, "java/security/\($0)") } + certificates.map { ($0, "java/security/cert/\($0)") }
-            + crypto.map { ($0, "javax/crypto/\($0)") }
-            + ["XMLSignatureFactory", "TransformService"].map { ($0, "javax/xml/crypto/dsig/\($0)") }
-            + [("KeyInfoFactory", "javax/xml/crypto/dsig/keyinfo/KeyInfoFactory")])
+    var kinds: [String: String] = ["KeyStore": keyStoreUse]
+    for name in security { kinds[name] = "java/security/\(name)" }
+    for name in certificates { kinds[name] = "java/security/cert/\(name)" }
+    for name in crypto { kinds[name] = "javax/crypto/\(name)" }
+    for name in ["XMLSignatureFactory", "TransformService"] { kinds[name] = "javax/xml/crypto/dsig/\(name)" }
+    kinds["KeyInfoFactory"] = "javax/xml/crypto/dsig/keyinfo/KeyInfoFactory"
+    return kinds
 }()
