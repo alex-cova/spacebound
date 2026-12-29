@@ -1950,10 +1950,12 @@ func totalInputBytes(_ paths: [String]) -> Int {
 /// reports kilobytes, which are normalized here.
 func peakResidentSetBytes() -> Int {
     var usage = rusage()
-    guard getrusage(RUSAGE_SELF, &usage) == 0 else { return 0 }
     #if canImport(Darwin)
+    guard getrusage(RUSAGE_SELF, &usage) == 0 else { return 0 }
     return Int(usage.ru_maxrss)
     #else
+    // Glibc imports RUSAGE_SELF as an enum, but getrusage takes an integer.
+    guard getrusage(__rusage_who_t(RUSAGE_SELF.rawValue), &usage) == 0 else { return 0 }
     return Int(usage.ru_maxrss) * 1024
     #endif
 }
