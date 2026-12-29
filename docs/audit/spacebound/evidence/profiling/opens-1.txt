@@ -1,0 +1,12 @@
+pid 76880 opens 178 distinct 163 stat+lstat 358
+  ext .class  79 opens
+  ext .jmod   4 opens
+  ext .ll     21 opens
+  ext .o      22 opens
+  ext .bin    1 opens
+  ext .c      1 opens
+  ext .h      22 opens
+  ext other   28 opens
+  x3     /private/var/tmp/sb-audit/bench-work/hello-1/classes
+  x7     /dev/null
+  x4     /Users/alex/.sdkman/candidates/java/21.0.11-oracle/jmods/java.base.jmod

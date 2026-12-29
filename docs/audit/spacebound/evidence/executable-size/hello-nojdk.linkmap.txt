@@ -1,0 +1,132 @@
+sections total (vm size of linked sections): 3,417,008 bytes
+
+Sections:
+  __DATA,__common                      2,129,920
+  __DATA,__bss                         1,072,568
+  __TEXT,__text                          133,792
+  __TEXT,__cstring                        32,326
+  __DATA_CONST,__const                          24,328
+  __DATA,__thread_bss                     12,840
+  __DATA,__data                            9,016
+  __TEXT,__stubs                             732
+  __DATA,__thread_vars                       552
+  __DATA_CONST,__got                               520
+  __TEXT,__const                             378
+  __TEXT,__sb_lines                           20
+  __TEXT,__init_offsets                        8
+  __TEXT,__sb_methods                          8
+
+By component (symbol bytes):
+  runtime               3,381,383   99.9%
+  system                    1,812    0.1%
+  app                         841    0.0%
+  launcher                    172    0.0%
+
+Component x section:
+  runtime          __DATA,__common                     2,097,156
+  runtime          __DATA,__bss                        1,072,552
+  runtime          __TEXT,__text                         133,184
+  runtime          __TEXT,__cstring                       32,164
+  runtime          __DATA_CONST,__const                   24,184
+  runtime          __DATA,__thread_bss                    12,836
+  runtime          __DATA,__data                           8,968
+  system           __TEXT,__stubs                            732
+  system           __DATA,__thread_vars                      552
+  system           __DATA_CONST,__got                        520
+  app              __TEXT,__text                             436
+  runtime          __TEXT,__const                            339
+  launcher         __TEXT,__text                             172
+  app              __TEXT,__cstring                          151
+  app              __DATA_CONST,__const                      141
+  app              __DATA,__data                              48
+  app              __TEXT,__const                             29
+  app              __TEXT,__sb_lines                          20
+  system           __TEXT,__init_offsets                       8
+  app              __TEXT,__sb_methods                         8
+  app              __DATA,__bss                                8
+  system           ?                                           0
+  system           __TEXT,__sb_methods                         0
+
+Component x section x symbol kind (top 40):
+  runtime    __DATA,__common              runtime                   2,097,156
+  runtime    __DATA,__bss                 other                       772,412
+  runtime    __DATA,__bss                 code+metadata               290,864
+  runtime    __TEXT,__text                other                        75,456
+  runtime    __TEXT,__text                runtime                      32,244
+  runtime    __TEXT,__cstring             other                        32,164
+  runtime    __TEXT,__text                code+metadata                25,484
+  runtime    __DATA_CONST,__const         other                        23,960
+  runtime    __DATA,__thread_bss          other                        12,796
+  runtime    __DATA,__bss                 runtime                       9,276
+  runtime    __DATA,__data                runtime                       5,912
+  runtime    __DATA,__data                other                         2,840
+  system     __TEXT,__stubs               other                           732
+  system     __DATA_CONST,__got           other                           520
+  app        __TEXT,__text                code+metadata                   436
+  system     __DATA,__thread_vars         other                           432
+  runtime    __DATA_CONST,__const         local labels                    224
+  runtime    __TEXT,__const               other                           219
+  runtime    __DATA,__data                code+metadata                   216
+  launcher   __TEXT,__text                other                           172
+  app        __TEXT,__cstring             other                           151
+  app        __DATA_CONST,__const         local labels                    141
+  runtime    __TEXT,__const               code+metadata                   120
+  system     __DATA,__thread_vars         runtime                          72
+  app        __DATA,__data                code+metadata                    48
+  system     __DATA,__thread_vars         code+metadata                    48
+  app        __TEXT,__const               local labels                     29
+  runtime    __DATA,__thread_bss          runtime                          24
+  app        __TEXT,__sb_lines            line tables                      20
+  runtime    __DATA,__thread_bss          code+metadata                    16
+  system     __TEXT,__init_offsets        other                             8
+  app        __TEXT,__sb_methods          method table                      8
+  app        __DATA,__bss                 string literals                   8
+  system     ?                            other                             0
+  system     __TEXT,__sb_methods          other                             0
+
+Top 30 objects:
+     3,381,383  spacebound_runtime.o
+           841  Hello
+           784  libsystem_c.tbd
+           560  linker synthesized
+           280  libsystem_pthread.tbd
+           172  _launcher.o
+           100  libsystem_kernel.tbd
+            80  libsystem_malloc.tbd
+             8  libcompiler_rt.tbd
+
+Top 30 symbols:
+     2,097,152  __DATA,__common          spacebound_runtime.o                     _spacebound_gc_cards
+       262,144  __DATA,__bss             spacebound_runtime.o                     _sb_gc_map
+       131,072  __DATA,__bss             spacebound_runtime.o                     _reflect_memos
+        65,536  __DATA,__bss             spacebound_runtime.o                     _registry
+        65,536  __DATA,__bss             spacebound_runtime.o                     _reflect_by_name
+        65,536  __DATA,__bss             spacebound_runtime.o                     _reflect_by_class
+        65,536  __DATA,__bss             spacebound_runtime.o                     _instance_sizes
+        65,536  __DATA,__bss             spacebound_runtime.o                     _iface_regs
+        65,536  __DATA,__bss             spacebound_runtime.o                     _enum_inits
+        65,536  __DATA,__bss             spacebound_runtime.o                     _enum_binding_buckets
+        65,536  __DATA,__bss             spacebound_runtime.o                     _direct_iface_regs
+        65,536  __DATA,__bss             spacebound_runtime.o                     _array_classes
+        32,768  __DATA,__bss             spacebound_runtime.o                     _array_class_of.known
+        18,528  __DATA_CONST,__const     spacebound_runtime.o                     _jdk_pkgs
+        12,288  __DATA,__thread_bss      spacebound_runtime.o                     _type_checks$tlv$init
+        12,016  __DATA,__bss             spacebound_runtime.o                     _sb_gc_shared_cache
+         8,192  __DATA,__bss             spacebound_runtime.o                     _nestings
+         8,192  __DATA,__bss             spacebound_runtime.o                     _class_signatures
+         2,860  __TEXT,__text            spacebound_runtime.o                     _format_fp
+         2,400  __DATA,__bss             spacebound_runtime.o                     _sb_gc_partial
+         2,400  __DATA,__bss             spacebound_runtime.o                     _sb_gc_move.staying
+         2,400  __DATA,__bss             spacebound_runtime.o                     _sb_gc_move.objects
+         2,400  __DATA,__bss             spacebound_runtime.o                     _sb_gc_move.leaving
+         2,400  __DATA,__bss             spacebound_runtime.o                     _sb_gc_move.chunks
+         2,400  __DATA,__bss             spacebound_runtime.o                     _sb_gc_current
+         2,332  __TEXT,__text            spacebound_runtime.o                     _sb_gc_move
+         2,052  __DATA,__bss             spacebound_runtime.o                     _sb_gc_classes
+         2,048  __DATA,__bss             spacebound_runtime.o                     _spacebound_short_valueof.cache
+         2,048  __DATA,__bss             spacebound_runtime.o                     _spacebound_long_valueof.cache
+         2,048  __DATA,__bss             spacebound_runtime.o                     _spacebound_integer_valueof.cache
+
+Dead-stripped bytes by component:
+  runtime               3,093,987
+  app                          19

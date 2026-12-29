@@ -1,0 +1,6 @@
+# run.sh against .build/release/spacebound built from f9a4d44 plus the CACHE-001 fix (working tree, 2026-12-29T18:36Z)
+ok   read-after-insert (b=2)
+ok   write-after-remove (sum=588890 first=v0 direct=v0)
+ok   write-after-remove under GC stress
+info --verify-module-index exit 0 (non-zero means the index would reuse a stale object)
+exit=0

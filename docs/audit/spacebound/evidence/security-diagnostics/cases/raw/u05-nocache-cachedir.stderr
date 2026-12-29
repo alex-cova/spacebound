@@ -1,0 +1,3 @@
+Error: --no-cache and --cache-dir exclude each other
+Usage: spacebound build [<options>] [<inputs> ...]
+  See 'spacebound build --help' for more information.

@@ -1,0 +1,14 @@
+case=Object bytes_per_object=15.97 sample=true
+case=Int1 bytes_per_object=16.00 sample=true
+case=Long1 bytes_per_object=16.00 sample=true
+case=Ref1 bytes_per_object=16.00 sample=true
+case=Ref2 bytes_per_object=32.00 sample=true
+case=Node4 bytes_per_object=48.00 sample=true
+case=Mixed_b_l_b_l bytes_per_object=48.00 sample=true
+case=Integer bytes_per_object=16.00 sample=true
+case=String_5chars bytes_per_object=32.00 sample=true
+case=int0 bytes_per_object=16.00 sample=true
+case=int4 bytes_per_object=32.00 sample=true
+case=byte5 bytes_per_object=32.00 sample=true
+case=Object2 bytes_per_object=32.00 sample=true
+case=identity_hash low4_distinct_values=1 of_16 zero_low4=4096

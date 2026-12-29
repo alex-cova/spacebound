@@ -1,0 +1,2 @@
+Error: sun/nio/fs/UnixNativeDispatcher.lstat(Lsun/nio/fs/UnixPath;Lsun/nio/fs/UnixFileAttributes;)V @14: internal error: no field sun/nio/fs/UnixFileAttributes.st_birthtime_nsec:J
+sun/nio/fs/UnixNativeDispatcher.stat(Lsun/nio/fs/UnixPath;Lsun/nio/fs/UnixFileAttributes;)V @14: internal error: no field sun/nio/fs/UnixFileAttributes.st_birthtime_nsec:J

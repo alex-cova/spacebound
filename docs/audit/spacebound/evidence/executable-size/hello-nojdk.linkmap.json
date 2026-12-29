@@ -1,0 +1,1386 @@
+{
+ "sections": [
+  {
+   "segment": "__TEXT",
+   "section": "__text",
+   "bytes": 133792
+  },
+  {
+   "segment": "__TEXT",
+   "section": "__stubs",
+   "bytes": 732
+  },
+  {
+   "segment": "__TEXT",
+   "section": "__init_offsets",
+   "bytes": 8
+  },
+  {
+   "segment": "__TEXT",
+   "section": "__const",
+   "bytes": 378
+  },
+  {
+   "segment": "__TEXT",
+   "section": "__cstring",
+   "bytes": 32326
+  },
+  {
+   "segment": "__TEXT",
+   "section": "__sb_lines",
+   "bytes": 20
+  },
+  {
+   "segment": "__TEXT",
+   "section": "__sb_methods",
+   "bytes": 8
+  },
+  {
+   "segment": "__DATA_CONST",
+   "section": "__const",
+   "bytes": 24328
+  },
+  {
+   "segment": "__DATA_CONST",
+   "section": "__got",
+   "bytes": 520
+  },
+  {
+   "segment": "__DATA",
+   "section": "__data",
+   "bytes": 9016
+  },
+  {
+   "segment": "__DATA",
+   "section": "__thread_vars",
+   "bytes": 552
+  },
+  {
+   "segment": "__DATA",
+   "section": "__thread_bss",
+   "bytes": 12840
+  },
+  {
+   "segment": "__DATA",
+   "section": "__bss",
+   "bytes": 1072568
+  },
+  {
+   "segment": "__DATA",
+   "section": "__common",
+   "bytes": 2129920
+  }
+ ],
+ "by_component": {
+  "system": 1812,
+  "app": 841,
+  "runtime": 3381383,
+  "launcher": 172
+ },
+ "by_component_section": {
+  "system|?": 0,
+  "app|__TEXT,__text": 436,
+  "runtime|__TEXT,__text": 133184,
+  "launcher|__TEXT,__text": 172,
+  "system|__TEXT,__stubs": 732,
+  "system|__TEXT,__init_offsets": 8,
+  "app|__TEXT,__const": 29,
+  "runtime|__TEXT,__const": 339,
+  "app|__TEXT,__cstring": 151,
+  "runtime|__TEXT,__cstring": 32164,
+  "app|__TEXT,__sb_lines": 20,
+  "system|__TEXT,__sb_methods": 0,
+  "app|__TEXT,__sb_methods": 8,
+  "app|__DATA_CONST,__const": 141,
+  "runtime|__DATA_CONST,__const": 24184,
+  "system|__DATA_CONST,__got": 520,
+  "app|__DATA,__data": 48,
+  "runtime|__DATA,__data": 8968,
+  "system|__DATA,__thread_vars": 552,
+  "runtime|__DATA,__thread_bss": 12836,
+  "app|__DATA,__bss": 8,
+  "runtime|__DATA,__bss": 1072552,
+  "runtime|__DATA,__common": 2097156
+ },
+ "by_kind": {
+  "system|?|other": 0,
+  "app|__TEXT,__text|code+metadata": 436,
+  "runtime|__TEXT,__text|runtime": 32244,
+  "runtime|__TEXT,__text|code+metadata": 25484,
+  "runtime|__TEXT,__text|other": 75456,
+  "launcher|__TEXT,__text|other": 172,
+  "system|__TEXT,__stubs|other": 732,
+  "system|__TEXT,__init_offsets|other": 8,
+  "app|__TEXT,__const|local labels": 29,
+  "runtime|__TEXT,__const|other": 219,
+  "runtime|__TEXT,__const|code+metadata": 120,
+  "app|__TEXT,__cstring|other": 151,
+  "runtime|__TEXT,__cstring|other": 32164,
+  "app|__TEXT,__sb_lines|line tables": 20,
+  "system|__TEXT,__sb_methods|other": 0,
+  "app|__TEXT,__sb_methods|method table": 8,
+  "app|__DATA_CONST,__const|local labels": 141,
+  "runtime|__DATA_CONST,__const|local labels": 224,
+  "runtime|__DATA_CONST,__const|other": 23960,
+  "system|__DATA_CONST,__got|other": 520,
+  "app|__DATA,__data|code+metadata": 48,
+  "runtime|__DATA,__data|code+metadata": 216,
+  "runtime|__DATA,__data|runtime": 5912,
+  "runtime|__DATA,__data|other": 2840,
+  "system|__DATA,__thread_vars|code+metadata": 48,
+  "system|__DATA,__thread_vars|runtime": 72,
+  "system|__DATA,__thread_vars|other": 432,
+  "runtime|__DATA,__thread_bss|other": 12796,
+  "runtime|__DATA,__thread_bss|code+metadata": 16,
+  "runtime|__DATA,__thread_bss|runtime": 24,
+  "app|__DATA,__bss|string literals": 8,
+  "runtime|__DATA,__bss|code+metadata": 290864,
+  "runtime|__DATA,__bss|other": 772412,
+  "runtime|__DATA,__bss|runtime": 9276,
+  "runtime|__DATA,__common|runtime": 2097156
+ },
+ "top_objects": [
+  [
+   "spacebound_runtime.o",
+   3381383
+  ],
+  [
+   "Hello",
+   841
+  ],
+  [
+   "libsystem_c.tbd",
+   784
+  ],
+  [
+   "linker synthesized",
+   560
+  ],
+  [
+   "libsystem_pthread.tbd",
+   280
+  ],
+  [
+   "_launcher.o",
+   172
+  ],
+  [
+   "libsystem_kernel.tbd",
+   100
+  ],
+  [
+   "libsystem_malloc.tbd",
+   80
+  ],
+  [
+   "libcompiler_rt.tbd",
+   8
+  ]
+ ],
+ "top_symbols": [
+  {
+   "bytes": 2097152,
+   "name": "_spacebound_gc_cards",
+   "object": "spacebound_runtime.o",
+   "section": "__DATA,__common"
+  },
+  {
+   "bytes": 262144,
+   "name": "_sb_gc_map",
+   "object": "spacebound_runtime.o",
+   "section": "__DATA,__bss"
+  },
+  {
+   "bytes": 131072,
+   "name": "_reflect_memos",
+   "object": "spacebound_runtime.o",
+   "section": "__DATA,__bss"
+  },
+  {
+   "bytes": 65536,
+   "name": "_registry",
+   "object": "spacebound_runtime.o",
+   "section": "__DATA,__bss"
+  },
+  {
+   "bytes": 65536,
+   "name": "_reflect_by_name",
+   "object": "spacebound_runtime.o",
+   "section": "__DATA,__bss"
+  },
+  {
+   "bytes": 65536,
+   "name": "_reflect_by_class",
+   "object": "spacebound_runtime.o",
+   "section": "__DATA,__bss"
+  },
+  {
+   "bytes": 65536,
+   "name": "_instance_sizes",
+   "object": "spacebound_runtime.o",
+   "section": "__DATA,__bss"
+  },
+  {
+   "bytes": 65536,
+   "name": "_iface_regs",
+   "object": "spacebound_runtime.o",
+   "section": "__DATA,__bss"
+  },
+  {
+   "bytes": 65536,
+   "name": "_enum_inits",
+   "object": "spacebound_runtime.o",
+   "section": "__DATA,__bss"
+  },
+  {
+   "bytes": 65536,
+   "name": "_enum_binding_buckets",
+   "object": "spacebound_runtime.o",
+   "section": "__DATA,__bss"
+  },
+  {
+   "bytes": 65536,
+   "name": "_direct_iface_regs",
+   "object": "spacebound_runtime.o",
+   "section": "__DATA,__bss"
+  },
+  {
+   "bytes": 65536,
+   "name": "_array_classes",
+   "object": "spacebound_runtime.o",
+   "section": "__DATA,__bss"
+  },
+  {
+   "bytes": 32768,
+   "name": "_array_class_of.known",
+   "object": "spacebound_runtime.o",
+   "section": "__DATA,__bss"
+  },
+  {
+   "bytes": 18528,
+   "name": "_jdk_pkgs",
+   "object": "spacebound_runtime.o",
+   "section": "__DATA_CONST,__const"
+  },
+  {
+   "bytes": 12288,
+   "name": "_type_checks$tlv$init",
+   "object": "spacebound_runtime.o",
+   "section": "__DATA,__thread_bss"
+  },
+  {
+   "bytes": 12016,
+   "name": "_sb_gc_shared_cache",
+   "object": "spacebound_runtime.o",
+   "section": "__DATA,__bss"
+  },
+  {
+   "bytes": 8192,
+   "name": "_nestings",
+   "object": "spacebound_runtime.o",
+   "section": "__DATA,__bss"
+  },
+  {
+   "bytes": 8192,
+   "name": "_class_signatures",
+   "object": "spacebound_runtime.o",
+   "section": "__DATA,__bss"
+  },
+  {
+   "bytes": 2860,
+   "name": "_format_fp",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 2400,
+   "name": "_sb_gc_partial",
+   "object": "spacebound_runtime.o",
+   "section": "__DATA,__bss"
+  },
+  {
+   "bytes": 2400,
+   "name": "_sb_gc_move.staying",
+   "object": "spacebound_runtime.o",
+   "section": "__DATA,__bss"
+  },
+  {
+   "bytes": 2400,
+   "name": "_sb_gc_move.objects",
+   "object": "spacebound_runtime.o",
+   "section": "__DATA,__bss"
+  },
+  {
+   "bytes": 2400,
+   "name": "_sb_gc_move.leaving",
+   "object": "spacebound_runtime.o",
+   "section": "__DATA,__bss"
+  },
+  {
+   "bytes": 2400,
+   "name": "_sb_gc_move.chunks",
+   "object": "spacebound_runtime.o",
+   "section": "__DATA,__bss"
+  },
+  {
+   "bytes": 2400,
+   "name": "_sb_gc_current",
+   "object": "spacebound_runtime.o",
+   "section": "__DATA,__bss"
+  },
+  {
+   "bytes": 2332,
+   "name": "_sb_gc_move",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 2052,
+   "name": "_sb_gc_classes",
+   "object": "spacebound_runtime.o",
+   "section": "__DATA,__bss"
+  },
+  {
+   "bytes": 2048,
+   "name": "_spacebound_short_valueof.cache",
+   "object": "spacebound_runtime.o",
+   "section": "__DATA,__bss"
+  },
+  {
+   "bytes": 2048,
+   "name": "_spacebound_long_valueof.cache",
+   "object": "spacebound_runtime.o",
+   "section": "__DATA,__bss"
+  },
+  {
+   "bytes": 2048,
+   "name": "_spacebound_integer_valueof.cache",
+   "object": "spacebound_runtime.o",
+   "section": "__DATA,__bss"
+  },
+  {
+   "bytes": 2048,
+   "name": "_spacebound_byte_valueof.cache",
+   "object": "spacebound_runtime.o",
+   "section": "__DATA,__bss"
+  },
+  {
+   "bytes": 1984,
+   "name": "_register_builtins",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 1888,
+   "name": "_builtin_class_modifiers.table",
+   "object": "spacebound_runtime.o",
+   "section": "__DATA_CONST,__const"
+  },
+  {
+   "bytes": 1616,
+   "name": "_executable_to_string",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 1464,
+   "name": "_spacebound_object_tostring",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 1392,
+   "name": "_new_annotation",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 1276,
+   "name": "_proxy_class_for",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 1156,
+   "name": "_sb_gc_collect_some",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 1104,
+   "name": "_jdk_modules",
+   "object": "spacebound_runtime.o",
+   "section": "__DATA_CONST,__const"
+  },
+  {
+   "bytes": 1088,
+   "name": "_sb_gc_mark_roots",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 1068,
+   "name": "_text_place",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 1068,
+   "name": "_fp_step_sci",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 1052,
+   "name": "_write_signature_type",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 1044,
+   "name": "_is_builtin_exception_meta",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 1028,
+   "name": "_spacebound_arrays_hash",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 1024,
+   "name": "_spacebound_character_valueof.cache",
+   "object": "spacebound_runtime.o",
+   "section": "__DATA,__bss"
+  },
+  {
+   "bytes": 1024,
+   "name": "_locale_table",
+   "object": "spacebound_runtime.o",
+   "section": "__DATA,__bss"
+  },
+  {
+   "bytes": 1020,
+   "name": "_read_annotation_array",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 988,
+   "name": "_write_type_name",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 944,
+   "name": "_spacebound_arrays_equals",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 916,
+   "name": "_spacebound_enum_value_of",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 908,
+   "name": "_array_class_for",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 908,
+   "name": "_anno_str_value",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 888,
+   "name": "_sb_gc_sweep",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 880,
+   "name": "_outlined_class",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 804,
+   "name": "_spacebound_thread_join_millis",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 796,
+   "name": "_read_annotation",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 792,
+   "name": "_fp_pick_digits",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 784,
+   "name": "_sb_gc_next_run",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 784,
+   "name": "_sb_gc_claim",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 780,
+   "name": "_annotation_class_value",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 768,
+   "name": "_slot_type_name",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 732,
+   "name": "_exception_record_locked",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 708,
+   "name": "_fill_proxy_table",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 704,
+   "name": "_register_builtin_locales.specs",
+   "object": "spacebound_runtime.o",
+   "section": "__DATA_CONST,__const"
+  },
+  {
+   "bytes": 660,
+   "name": "_parameter_to_string",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 644,
+   "name": "_spacebound_report_thread",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 640,
+   "name": "_sb_gc_clear_weak",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 636,
+   "name": "_spacebound_string_substring",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 616,
+   "name": "_spacebound_exception_tostring",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 616,
+   "name": "_annotation_equals",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 612,
+   "name": "_sb_gc_new_chunk",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 608,
+   "name": "_parameter_signature",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 600,
+   "name": "_list_calls",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 596,
+   "name": "_sb_gc_alloc_slow",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 592,
+   "name": "_annotation_to_string",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 580,
+   "name": "_report_uncaught",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 576,
+   "name": "_find_method",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 576,
+   "name": "_anno_str_member",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 572,
+   "name": "_capture",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 552,
+   "name": "_thread_text",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 552,
+   "name": "_field_to_string",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 548,
+   "name": "_sb_gc_take_cell",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 544,
+   "name": "_spacebound_class_get_canonical_name",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 544,
+   "name": "_put_decimal",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 536,
+   "name": "_next_call",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 532,
+   "name": "_sb_gc_start",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 532,
+   "name": "_sb_gc_scan_cards",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 524,
+   "name": "_spacebound_module_layer_to_string",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 520,
+   "name": "_spacebound_member_equals",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 520,
+   "name": "_sb_gc_clear_references",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 520,
+   "name": "_fp_big_shl",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 512,
+   "name": "_class_loaders",
+   "object": "spacebound_runtime.o",
+   "section": "__DATA,__data"
+  },
+  {
+   "bytes": 512,
+   "name": "_builtin_signatures",
+   "object": "spacebound_runtime.o",
+   "section": "__DATA_CONST,__const"
+  },
+  {
+   "bytes": 508,
+   "name": "_spacebound_string_hash",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 504,
+   "name": "_find_methods",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 500,
+   "name": "_spacebound_reflect_token_for_slot",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 500,
+   "name": "_anno_str_quoted_char",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 496,
+   "name": "_sb_gc_mark_from_old",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 492,
+   "name": "_sb_gc_update_objects",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 488,
+   "name": "_intern_add",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 488,
+   "name": "_array_is_assignable",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 480,
+   "name": "_utf16_units",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 480,
+   "name": "_spacebound_array_class",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 480,
+   "name": "_sb_gc_can_leave",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 476,
+   "name": "_direct_interface_name",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 476,
+   "name": "_annotation_invoke",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 472,
+   "name": "_spacebound_proxy_invoke",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 472,
+   "name": "_sb_gc_mark_held",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 468,
+   "name": "_sb_gc_alloc_small",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 468,
+   "name": "_join_halves",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 460,
+   "name": "_spacebound_literal",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 456,
+   "name": "_text_index",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 448,
+   "name": "_copy_text",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 428,
+   "name": "_write_canonical_name",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 428,
+   "name": "_find_place",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 416,
+   "name": "_spacebound_method_get_name",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 416,
+   "name": "_print_trace_entry",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 412,
+   "name": "_spacebound_is_subclass",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 412,
+   "name": "_report_throwable",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 404,
+   "name": "_shielded_call",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 400,
+   "name": "_spacebound_object_equals",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 400,
+   "name": "_spacebound_class_get_name",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 400,
+   "name": "_module_of_dotted",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 396,
+   "name": "_annotation_slot_value",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 392,
+   "name": "_report_enclosed",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 392,
+   "name": "_executable_view",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 388,
+   "name": "_keep_reflect_memo",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 384,
+   "name": "_units_encode",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 384,
+   "name": "_text_indexes$tlv$init",
+   "object": "spacebound_runtime.o",
+   "section": "__DATA,__thread_bss"
+  },
+  {
+   "bytes": 384,
+   "name": "_parameter_types",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 384,
+   "name": "_level_table",
+   "object": "spacebound_runtime.o",
+   "section": "__DATA,__bss"
+  },
+  {
+   "bytes": 384,
+   "name": "_anno_str_floating",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 380,
+   "name": "_spacebound_matcher_to_string",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 380,
+   "name": "_sb_gc_empty_caches",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 380,
+   "name": "_sb_gc_check_young",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 376,
+   "name": "_spacebound_class_is_assignable_from",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 376,
+   "name": "_next_parameter",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 368,
+   "name": "_spacebound_reflect_register",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 368,
+   "name": "_fp_compare_decimal_distance",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 364,
+   "name": "_spacebound_shutdown",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 364,
+   "name": "_spacebound_optional_tostring",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 360,
+   "name": "_text_part",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 360,
+   "name": "_find_array_class",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 360,
+   "name": "_anno_str_append",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 356,
+   "name": "_spacebound_class_get_modifiers",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 356,
+   "name": "_skip_annotation_value",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 356,
+   "name": "_sb_gc_remove_thread",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 352,
+   "name": "_was_printed",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 352,
+   "name": "_spacebound_primitive_class",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 352,
+   "name": "_spacebound_array_clone",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 352,
+   "name": "_parameter_entry",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 352,
+   "name": "_builtin_supertypes.table",
+   "object": "spacebound_runtime.o",
+   "section": "__DATA_CONST,__const"
+  },
+  {
+   "bytes": 348,
+   "name": "_spacebound_class_to_string",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 348,
+   "name": "_declaring_interface",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 344,
+   "name": "_sb_gc_mark_weak",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 340,
+   "name": "_remember_exception_trace_mode",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 340,
+   "name": "_add_all_interfaces",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 336,
+   "name": "_sb_gc_visit_weak",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 336,
+   "name": "_sb_gc_scan_object",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 336,
+   "name": "_sb_gc_count_free",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 336,
+   "name": "_encode_code_point",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 332,
+   "name": "_spacebound_method_equals",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 332,
+   "name": "_report_attached",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 332,
+   "name": "_register_builtin",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 328,
+   "name": "_spacebound_thread_start",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 324,
+   "name": "_sb_gc_return_memory",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 324,
+   "name": "_initialize_class",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 324,
+   "name": "_array_class_of",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 320,
+   "name": "_proxy_method",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 320,
+   "name": "_fp_decimal_significand",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 316,
+   "name": "_type_check",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 316,
+   "name": "_annotation_hash",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 312,
+   "name": "_annotation_box",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 308,
+   "name": "_write_text",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 308,
+   "name": "_spacebound_member_hash",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 308,
+   "name": "_spacebound_locale_to_string",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 308,
+   "name": "_class_token_is_prim",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 308,
+   "name": "_atomic_to_string",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 304,
+   "name": "_spacebound_main_thread",
+   "object": "spacebound_runtime.o",
+   "section": "__DATA,__data"
+  },
+  {
+   "bytes": 304,
+   "name": "_spacebound_arrays_equals_double",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 304,
+   "name": "_box_equals",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 300,
+   "name": "_spacebound_string_concat",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 288,
+   "name": "_sb_gc_map_set",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 288,
+   "name": "_sb_gc_find",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 288,
+   "name": "_primitive_simple_name",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 288,
+   "name": "_primitive_array_class",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 288,
+   "name": "_call_invocation_handler",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 284,
+   "name": "_spacebound_string_equals",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 280,
+   "name": "_spacebound_register_interfaces",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 280,
+   "name": "_sb_gc_thread_begin",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 280,
+   "name": "_sb_Hello_main__p_aLjava_slang_sString_e_qV",
+   "object": "Hello",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 280,
+   "name": "_builtin_supertypes",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 276,
+   "name": "_spacebound_enum_bind_constant",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 276,
+   "name": "_is_box_meta",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 272,
+   "name": "_unit_of_place",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 272,
+   "name": "_sb_gc_alloc_large",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 268,
+   "name": "_throw_type_not_present",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 268,
+   "name": "_box_hash",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 264,
+   "name": "_spacebound_object_hash",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  }
+ ],
+ "dead_stripped_by_component": {
+  "app": 19,
+  "runtime": 3093987
+ }
+}

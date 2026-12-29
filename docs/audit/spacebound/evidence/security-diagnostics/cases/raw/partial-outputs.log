@@ -1,0 +1,11 @@
+baseline: abe5b7497ba4e265 101010807 1798560394
+compile-error exit=1 app: abe5b7497ba4e265 101010807 1798560394
+  stats written on compile error: linked= False diagnostics= 1
+link-failure exit=1 app: abe5b7497ba4e265 101010807 1798560394
+  leftovers next to -o: app.tmp.21048 
+  stats written on link failure: no
+  temp dir reported: /var/folders/3f/7dw5_v3d6qq3ymb859wvtztr0000gn/T/spacebound-build-1CB7964B-8278-40DF-99A8-514F5DFED449; exists: yes; files:       46
+stats-unwritable exit=1; -o replaced: yes
+-o == input jar: exit=0 ; file type now: Mach-O 64-bit executable arm64
+-o == input .class: exit=0 ; file type now: Mach-O 64-bit executable arm64
+SIGINT exit=0; new temp dirs left: 1; leftovers next to -o: app-int 

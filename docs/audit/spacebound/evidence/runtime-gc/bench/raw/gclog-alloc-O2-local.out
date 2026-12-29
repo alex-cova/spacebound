@@ -1,0 +1,1 @@
+mode=local n=100000000 ns_per_alloc=1.257 allocs_per_sec=795639893 checksum=5624999900000000 ring=false

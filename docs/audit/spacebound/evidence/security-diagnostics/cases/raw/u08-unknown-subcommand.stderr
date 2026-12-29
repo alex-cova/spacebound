@@ -1,0 +1,3 @@
+Error: Unexpected argument 'frobnicate'
+Usage: spacebound <subcommand>
+  See 'spacebound --help' for more information.

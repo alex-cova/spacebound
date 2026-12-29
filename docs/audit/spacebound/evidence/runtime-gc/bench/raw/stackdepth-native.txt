@@ -1,0 +1,8 @@
+# -O0
+case=main depth=74095
+case=worker_default depth=4202
+case=worker_stacksize_8m depth=4202
+# -O2
+case=main depth=259340
+case=worker_default depth=14713
+case=worker_stacksize_8m depth=14713

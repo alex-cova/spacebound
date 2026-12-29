@@ -1,0 +1,45 @@
+#!/bin/bash
+# Clang wrapper for audit measurements. Pass it as `spacebound build --clang <this>`.
+# - Logs every invocation to $CLANGCAP_DIR/invocations.log.
+# - Copies textual IR inputs (*.ll) to $CLANGCAP_DIR/ll/ when CLANGCAP_IR=1.
+# - For the final link (no -c), adds -Wl,-map,$CLANGCAP_DIR/link.map and, when
+#   CLANGCAP_OBJS=1, copies the linked objects to $CLANGCAP_DIR/objs/.
+# Everything else is passed through unchanged to $CLANGCAP_REAL (default /usr/bin/clang).
+CAP=${CLANGCAP_DIR:-/tmp/clangcap-out}
+REAL=${CLANGCAP_REAL:-/usr/bin/clang}
+mkdir -p "$CAP"
+echo "$(date +%s) $PWD :: $*" >> "$CAP/invocations.log"
+args=("$@")
+# Expand a response file for inspection (Spacebound uses @file above 1000 args).
+expanded=()
+for a in "$@"; do
+  if [[ "$a" == @* && -f "${a#@}" ]]; then
+    cp "${a#@}" "$CAP/$(basename "${a#@}").rsp"
+    while IFS= read -r line; do line="${line#\"}"; line="${line%\"}"; expanded+=("$line"); done < "${a#@}"
+  else
+    expanded+=("$a")
+  fi
+done
+is_compile=0
+for a in "${expanded[@]}"; do [[ "$a" == "-c" ]] && is_compile=1; done
+if [[ $is_compile == 1 && "${CLANGCAP_IR:-0}" == 1 ]]; then
+  mkdir -p "$CAP/ll"
+  for a in "${expanded[@]}"; do
+    if [[ "$a" == *.ll ]]; then
+      if [[ -f "$a" ]]; then cp "$a" "$CAP/ll/"; elif [[ -f "$PWD/$a" ]]; then cp "$PWD/$a" "$CAP/ll/"; fi
+    fi
+  done
+fi
+if [[ $is_compile == 0 && "${#expanded[@]}" -gt 2 ]]; then
+  if [[ "${CLANGCAP_OBJS:-0}" == 1 ]]; then
+    mkdir -p "$CAP/objs"
+    for a in "${expanded[@]}"; do [[ "$a" == *.o || "$a" == *.a ]] && [[ -f "$a" ]] && cp "$a" "$CAP/objs/"; done
+  fi
+  start=$(python3 -c 'import time; print(time.time())')
+  "$REAL" "${args[@]}" -Wl,-map,"$CAP/link.map"
+  status=$?
+  end=$(python3 -c 'import time; print(time.time())')
+  echo "link_seconds $(python3 -c "print($end-$start)")" >> "$CAP/invocations.log"
+  exit $status
+fi
+exec "$REAL" "${args[@]}"

@@ -1,0 +1,29 @@
+Segment __PAGEZERO: 4294967296 (zero fill) 
+Segment __TEXT: 180224
+	Section __text: 133792
+	Section __stubs: 732
+	Section __init_offsets: 8
+	Section __const: 378
+	Section __cstring: 32326
+	Section __sb_lines: 20
+	Section __sb_methods: 8
+	total 167264
+Segment __DATA_CONST: 32768
+	Section __const: 24328
+	Section __got: 520
+	total 24848
+Segment __DATA: 3227648
+	Section __data: 9016
+	Section __thread_vars: 552
+	Section __thread_bss: 12840 (zerofill)
+	Section __bss: 1072568 (zerofill)
+	Section __common: 2129920 (zerofill)
+	total 3224896
+Segment __LINKEDIT: 16384
+total 4298424320
+  segname __LINKEDIT
+   vmaddr 0x0000000100348000
+   vmsize 0x0000000000004000
+  fileoff 229376
+ filesize 6336
+  maxprot 0x00000001

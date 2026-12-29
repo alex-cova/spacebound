@@ -1,0 +1,85 @@
+non-idle self samples: 66685; idle self samples: 93698
+
+Top self (non-idle):
+    4607   6.9%  trimUnusedIRDeclarations(_:)  [spacebound]
+    3122   4.7%  Substring.subscript.getter  [libswiftCore.dylib]
+    3106   4.7%  specialized static String._uncheckedFromUTF8(_:isASCII:precalculatedUTF16Count:)  [libswiftCore.dylib]
+    1969   3.0%  __open  [libsystem_kernel.dylib]
+    1953   2.9%  _allASCII(_:)  [libswiftCore.dylib]
+    1882   2.8%  String._uncheckedIndex(after:)  [libswiftCore.dylib]
+    1868   2.8%  _stringCompareWithSmolCheck(_:_:expecting:)  [libswiftCore.dylib]
+    1801   2.7%  _platform_memmove  [libsystem_platform.dylib]
+    1726   2.6%  swift_release  [libswiftCore.dylib]
+    1622   2.4%  ???  [<unknown binary>]
+    1571   2.4%  _StringGuts._opaqueCharacterStride(endingAt:in:)  [libswiftCore.dylib]
+    1508   2.3%  swift_bridgeObjectRelease  [libswiftCore.dylib]
+    1263   1.9%  Substring.index(_:offsetBy:)  [libswiftCore.dylib]
+    1154   1.7%  swift_retain  [libswiftCore.dylib]
+    1152   1.7%  Substring.index(after:)  [libswiftCore.dylib]
+    1129   1.7%  String.subscript.getter  [libswiftCore.dylib]
+    1056   1.6%  specialized BidirectionalCollection._range<A>(of:anchored:backwards:)  [Foundation]
+     994   1.5%  __unlink  [libsystem_kernel.dylib]
+     889   1.3%  _StringGuts.validateScalarIndex(_:)  [libswiftCore.dylib]
+     851   1.3%  _stringCompareInternal(_:_:expecting:)  [libswiftCore.dylib]
+     850   1.3%  hasBreakWhenPaired #1 (_:) in _quickHasGraphemeBreakBetween(_:_:)  [libswiftCore.dylib]
+     824   1.2%  _xzm_free_tc  [libsystem_malloc.dylib]
+     809   1.2%  specialized __RawDictionaryStorage.find<A>(_:hashValue:)  [spacebound]
+     785   1.2%  swift_bridgeObjectRetain  [libswiftCore.dylib]
+     783   1.2%  Substring._uncheckedIndex(before:)  [libswiftCore.dylib]
+     756   1.1%  _StringGuts.validateInclusiveCharacterIndex(_:in:)  [libswiftCore.dylib]
+     718   1.1%  fsync  [libsystem_kernel.dylib]
+     713   1.1%  specialized closure #1 in Collection<>.split(separator:maxSplits:omittingEmptySubsequences:)  [spacebound]
+     698   1.0%  write  [libsystem_kernel.dylib]
+     682   1.0%  _StringGuts.validateCharacterIndex(_:)  [libswiftCore.dylib]
+     673   1.0%  DYLD-STUB$$swift_bridgeObjectRelease  [spacebound]
+     670   1.0%  _StringGuts.validateCharacterIndex(_:in:)  [libswiftCore.dylib]
+     638   1.0%  DYLD-STUB$$_stringCompareWithSmolCheck(_:_:expecting:)  [spacebound]
+     575   0.9%  _StringGuts.append(_:)  [libswiftCore.dylib]
+     538   0.8%  Hasher.combine(bytes:)  [libswiftCore.dylib]
+     507   0.8%  _xzm_malloc_tc  [libsystem_malloc.dylib]
+     481   0.7%  fsetxattr  [libsystem_kernel.dylib]
+     469   0.7%  specialized static Hasher._hash(seed:_:)  [libswiftCore.dylib]
+     416   0.6%  _xzm_xzone_malloc_tiny  [libsystem_malloc.dylib]
+     410   0.6%  __getattrlist  [libsystem_kernel.dylib]
+
+Top inclusive frames in spacebound (counted once per path; includes idle descendants):
+  130832  thunk for @escaping @callee_guaranteed @Sendable () -> ()
+   63256  specialized closure #1 in parallelMap<A, B>(items:width:work:)
+   60310  partial apply for closure #1 in BackendExecutor.start()
+   60310  BackendExecutor.compileWorkerLoop()
+   57443  partial apply for thunk for @escaping @callee_guaranteed @Sendable (@guaranteed String) -> (@out GeneratedModule #1 in buildExecutable(_:too
+   57442  partial apply for closure #51 in buildExecutable(_:toolchain:started:toolchainSeconds:fingerprintSeconds:springSeconds:)
+   57439  closure #51 in buildExecutable(_:toolchain:started:toolchainSeconds:fingerprintSeconds:springSeconds:)
+   40935  generateModuleLenient(_:methods:unsupported:context:)
+   40685  ModuleGen.runLenient()
+   31509  runClang(_:args:directory:)
+   30842  ObjectCompiler.compileIRBatchRaw(_:workingDirectory:)
+   27609  MethodEmitter.emitBody()
+   26853  MethodEmitter.emitInsn(_:frame:)
+   18745  MethodEmitter.emit(_:)
+   11354  reflectionMetadataBytesEstimate(_:)
+    9582  SlotValues.follow(_:)
+    9461  specialized Collection.split(maxSplits:omittingEmptySubsequences:whereSeparator:)
+    8596  MethodEmitter.emitInvoke(insn:frame:depth:)
+    8120  main
+    8120  specialized static Main.main()
+    8120  protocol witness for ParsableCommand.run() in conformance Build
+    8120  Build.run()
+    8120  runBuild(_:)
+    8115  buildExecutable(_:toolchain:started:toolchainSeconds:fingerprintSeconds:springSeconds:)
+    7266  partial apply for closure #2 in BackendExecutor.start()
+    7266  BackendExecutor.finalizeWorkerLoop()
+    5897  trimUnusedIRDeclarations(_:)
+    5524  MethodEmitter.emitField(insn:frame:depth:)
+    4797  MethodEmitter.emitDirectCall(insn:definingClass:name:descriptor:parsed:isStatic:depth:)
+    4380  MethodEmitter.emitInstanceField(insn:owner:name:descriptor:fieldType:memory:isVolatile:depth:)
+    3548  specialized parallelMap<A, B>(items:width:work:)
+    3231  partial apply for closure #44 in buildExecutable(_:toolchain:started:toolchainSeconds:fingerprintSeconds:springSeconds:)
+    3231  closure #44 in buildExecutable(_:toolchain:started:toolchainSeconds:fingerprintSeconds:springSeconds:)
+    3228  objectUses(_:methods:context:)
+    2790  specialized pushFloat #1 (_:) in MethodEmitter.emitInsn(_:frame:)
+    2366  MethodEmitter.objectUse(_:)
+    2219  specialized popInt #1 () in MethodEmitter.emitInsn(_:frame:)
+    2121  partial apply for specialized closure #1 in Collection<>.split(separator:maxSplits:omittingEmptySubsequences:)
+    1903  specialized _ArrayBuffer._consumeAndCreateNew(bufferIsUnique:minimumCapacity:growForAppend:)
+    1898  specialized closure #1 in Collection<>.split(separator:maxSplits:omittingEmptySubsequences:)

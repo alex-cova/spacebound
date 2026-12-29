@@ -1,0 +1,20 @@
+asan cold-checks: exit=0 (2 s)
+asan warm-checks-newout: exit=0 (3 s)
+asan nocache-O2-hello: exit=0 (6 s)
+asan nested-jar: exit=0 (1 s)
+asan garbage-jar: exit=1 (1 s)
+asan lazy-jar-runtime: exit=0 (2 s)
+asan streamops-pipeline: exit=0 (9 s)
+asan concurrency-cold: exit=0 (7 s)
+asan concurrency-warm-verify: exit=0 (7 s)
+asan program checks output matches JVM: yes
+asan reports: 0
+asan fake.jar exit=1
+asan empty.jar exit=1
+asan badnested.jar exit=1
+asan trunc-helper.jar exit=1
+asan garbage-helper.jar exit=1
+asan v27-helper.jar exit=1
+asan nest9.jar exit=1
+asan trunc-dir exit=1
+asan report files: 0

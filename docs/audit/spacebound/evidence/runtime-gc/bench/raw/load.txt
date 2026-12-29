@@ -1,0 +1,13 @@
+# 10:15:58 load averages: 20.51 30.98 19.96
+# 10:15:58 load averages: 20.51 30.98 19.96
+# 10:16:02 load averages: 19.10 30.52 19.86
+# 10:19:23 load averages: 16.05 22.50 18.55
+# 10:20:21 load averages: 33.35 25.94 20.08
+# 10:20:58 load averages: 28.45 25.28 20.06
+# 10:21:37 load averages: 34.94 27.65 21.19
+# 10:22:17 load averages: 48.24 31.54 22.88
+# 10:23:11 load averages: 64.90 39.01 26.20
+# 10:23:14 load averages: 60.02 38.43 26.07
+# 10:24:55 load averages: 26.40 32.37 25.05
+# 10:25:20 load averages: 27.44 32.26 25.23
+# 10:25:20 load averages: 27.44 32.26 25.23

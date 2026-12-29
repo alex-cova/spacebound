@@ -1,0 +1,21 @@
+run 0 wall_ms=324.618 rss_kib=13344 status=0
+run 1 wall_ms=316.493 rss_kib=13248 status=0
+run 2 wall_ms=310.402 rss_kib=13216 status=0
+run 3 wall_ms=329.911 rss_kib=13296 status=0
+run 4 wall_ms=315.429 rss_kib=13264 status=0
+run 5 wall_ms=315.452 rss_kib=13248 status=0
+run 6 wall_ms=313.273 rss_kib=13232 status=0
+run 7 wall_ms=312.145 rss_kib=13328 status=0
+run 8 wall_ms=313.766 rss_kib=13264 status=0
+run 9 wall_ms=309.877 rss_kib=13216 status=0
+run 10 wall_ms=316.040 rss_kib=13312 status=0
+run 11 wall_ms=311.522 rss_kib=13216 status=0
+run 12 wall_ms=312.583 rss_kib=13216 status=0
+run 13 wall_ms=313.055 rss_kib=13312 status=0
+run 14 wall_ms=313.510 rss_kib=13200 status=0
+run 15 wall_ms=331.678 rss_kib=13328 status=0
+run 16 wall_ms=323.149 rss_kib=13280 status=0
+run 17 wall_ms=334.801 rss_kib=13232 status=0
+run 18 wall_ms=323.518 rss_kib=13264 status=0
+run 19 wall_ms=320.902 rss_kib=13264 status=0
+SUMMARY runs=20 wall_ms median=315.440 min=309.877 max=334.801 rss_kib median=13264 min=13200 max=13344

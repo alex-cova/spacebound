@@ -1,0 +1,145 @@
+Fetching https://github.com/apple/swift-argument-parser from cache
+Fetching https://github.com/weichsel/ZIPFoundation from cache
+Fetched https://github.com/apple/swift-argument-parser from cache (0.75s)
+Fetched https://github.com/weichsel/ZIPFoundation from cache (0.75s)
+Computing version for https://github.com/weichsel/ZIPFoundation
+warning: 'zipfoundation': /Package@swift-5.9.swift:23:61: warning: 'v4' is deprecated: watchOS 9.0 is the oldest supported version [#DeprecatedDeclaration]
+21 |     name: "ZIPFoundation",
+22 |     platforms: [
+23 |         .macOS(.v10_13), .iOS(.v12), .tvOS(.v12), .watchOS(.v4), .visionOS(.v1)
+   |                                                             `- warning: 'v4' is deprecated: watchOS 9.0 is the oldest supported version [#DeprecatedDeclaration]
+24 |     ],
+25 |     products: [
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+Computed https://github.com/weichsel/ZIPFoundation at 0.9.20 (1.14s)
+Computing version for https://github.com/apple/swift-argument-parser
+Computed https://github.com/apple/swift-argument-parser at 1.8.2 (0.36s)
+Creating working copy for https://github.com/weichsel/ZIPFoundation
+Working copy of https://github.com/weichsel/ZIPFoundation resolved at 0.9.20
+Creating working copy for https://github.com/apple/swift-argument-parser
+Working copy of https://github.com/apple/swift-argument-parser resolved at 1.8.2
+warning: 'zipfoundation': /var/tmp/sb-audit/build-release/checkouts/ZIPFoundation/Package@swift-5.9.swift:23:61: warning: 'v4' is deprecated: watchOS 9.0 is the oldest supported version [#DeprecatedDeclaration]
+21 |     name: "ZIPFoundation",
+22 |     platforms: [
+23 |         .macOS(.v10_13), .iOS(.v12), .tvOS(.v12), .watchOS(.v4), .visionOS(.v1)
+   |                                                             `- warning: 'v4' is deprecated: watchOS 9.0 is the oldest supported version [#DeprecatedDeclaration]
+24 |     ],
+25 |     products: [
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+Building for production...
+[Pre-planning 1 / 430]
+[Planning deferred tasks]
+[98 / 182] spacebound_spacebound
+[100 / 182]
+[110 / 192]
+[118 / 192] ZIPFoundation
+[142 / 265]
+[153 / 265]
+[165 / 266] ArgumentParserToolInfo
+[165 / 266]
+[176 / 280]
+[185 / 280]
+[202 / 280]
+[205 / 280]
+[208 / 280]
+[211 / 280]
+[215 / 280] Cache
+[221 / 280] ZIPFoundation
+[228 / 281] ClassFile
+[232 / 284] ArgumentParser
+[238 / 284] ClassFile
+[246 / 286] SpaceboundTestSupport
+[250 / 288] SpaceboundTestSupport
+[256 / 288] Analysis
+/Users/alex/Developer/spacebound/Sources/Analysis/ReflectionInference.swift:676:40: [1;33mwarning: [1;39mimmutable value 'fieldName' was never used; consider replacing with '_' or removing it[0;0m [#]8;;https://docs.swift.org/compiler/documentation/diagnostics/no-usage\NoUsage]8;;\]
+ [0;36m674 |[0;0m             } else if case .lookupMethod = receiver {
+ [0;36m675 |[0;0m                 // not a field
+ [0;36m676 |[0;0m             } else if case .string(let fieldName) = receiver {
+     [0;36m|[0;0m                                        `- [1;33mwarning: [1;39mimmutable value 'fieldName' was never used; consider replacing with '_' or removing it[0;0m [#]8;;https://docs.swift.org/compiler/documentation/diagnostics/no-usage\NoUsage]8;;\]
+ [0;36m677 |[0;0m                 // only a name cannot identify the owner
+ [0;36m678 |[0;0m                 unresolved(offset, operation: "Field.\(name)", reason: "field owner is unknown", scope: "application",
+
+/Users/alex/Developer/spacebound/Sources/Analysis/ReflectionInference.swift:521:9: [1;33mwarning: [1;39mdefault will never be executed[0;0m
+ [0;36m519 |[0;0m         case .jsr, .ret, .jsrW, .wide:
+ [0;36m520 |[0;0m             budgetExhausted = true
+ [0;36m521 |[0;0m         default:
+     [0;36m|[0;0m         `- [1;33mwarning: [1;39mdefault will never be executed[0;0m
+ [0;36m522 |[0;0m             break
+ [0;36m523 |[0;0m         }
+
+[#NoUsage]: <https://docs.swift.org/compiler/documentation/diagnostics/no-usage>
+[263 / 289] Optimizer
+[265 / 290] Optimizer
+[272 / 291] Codegen
+[274 / 292] Codegen
+[281 / 293] Driver
+/Users/alex/Developer/spacebound/Sources/Driver/Build.swift:202:13: [1;33mwarning: [1;39minitialization of immutable value 'explicitMethodQuery' was never used; consider replacing with assignment to '_' or removing it[0;0m [#]8;;https://docs.swift.org/compiler/documentation/diagnostics/no-usage\NoUsage]8;;\]
+ [0;36m200 |[0;0m             }
+ [0;36m201 |[0;0m         }
+ [0;36m202 |[0;0m         let explicitMethodQuery = isMethodQuery
+     [0;36m|[0;0m             `- [1;33mwarning: [1;39minitialization of immutable value 'explicitMethodQuery' was never used; consider replacing with assignment to '_' or removing it[0;0m [#]8;;https://docs.swift.org/compiler/documentation/diagnostics/no-usage\NoUsage]8;;\]
+ [0;36m203 |[0;0m         if !matchingRequirements.isEmpty {
+ [0;36m204 |[0;0m             for requirement in matchingRequirements.keys.sorted(by: {
+
+/Users/alex/Developer/spacebound/Sources/Driver/Build.swift:814:12: [1;33mwarning: [1;39mimmutable value 'jdkCatalog' was never used; consider replacing with '_' or removing it[0;0m [#]8;;https://docs.swift.org/compiler/documentation/diagnostics/no-usage\NoUsage]8;;\]
+ [0;36m812 |[0;0m     // and the second one the methods of the JDK that these name.
+ [0;36m813 |[0;0m     var requiredMethods: Set<MethodRef>?
+ [0;36m814 |[0;0m     if let jdkCatalog, request.reflection != .minimal,
+     [0;36m|[0;0m            `- [1;33mwarning: [1;39mimmutable value 'jdkCatalog' was never used; consider replacing with '_' or removing it[0;0m [#]8;;https://docs.swift.org/compiler/documentation/diagnostics/no-usage\NoUsage]8;;\]
+ [0;36m815 |[0;0m         reachability.classes.contains("org/springframework/expression/ExpressionParser")
+ [0;36m816 |[0;0m     {
+
+/Users/alex/Developer/spacebound/Sources/Driver/BuildRecord.swift:150:9: [1;33mwarning: [1;39mvariable 'files' was never mutated; consider changing to 'let' constant[0;0m [#]8;;https://docs.swift.org/compiler/documentation/diagnostics/variable-never-mutated\VariableNeverMutated]8;;\]
+[0;36m148 |[0;0m         }
+[0;36m149 |[0;0m     }
+[0;36m150 |[0;0m     var files = [request.runtimeDir] + request.inputs
+    [0;36m|[0;0m         `- [1;33mwarning: [1;39mvariable 'files' was never mutated; consider changing to 'let' constant[0;0m [#]8;;https://docs.swift.org/compiler/documentation/diagnostics/variable-never-mutated\VariableNeverMutated]8;;\]
+[0;36m151 |[0;0m     for path in files {
+[0;36m152 |[0;0m         guard let contents = contentParts(of: path) else { return nil }
+
+/Users/alex/Developer/spacebound/Sources/Driver/ReachabilityMetadata.swift:45:44: [1;33mwarning: [1;39m'as' test is always true[0;0m
+ [0;36m43 |[0;0m                 marker.source = file.name
+ [0;36m44 |[0;0m                 for case let proxy as [String: Any] in proxies {
+ [0;36m45 |[0;0m                     for case let interface as String in proxy["interfaces"] as? [String] ?? [] {
+    [0;36m|[0;0m                                            `- [1;33mwarning: [1;39m'as' test is always true[0;0m
+ [0;36m46 |[0;0m                         marker.proxyInterfaces.append(binaryName(interface))
+ [0;36m47 |[0;0m                     }
+
+/Users/alex/Developer/spacebound/Sources/Driver/SwiftBindings.swift:189:26: [1;33mwarning: [1;39mno calls to throwing functions occur within 'try' expression[0;0m [#]8;;https://docs.swift.org/compiler/documentation/diagnostics/unnecessary-effect-marker\UnnecessaryEffectMarker]8;;\]
+[0;36m187 |[0;0m         } else {
+[0;36m188 |[0;0m             if method.returns != nil { lines.append("@discardableResult") }
+[0;36m189 |[0;0m             let result = try? method.returns.map { " -> \(resultType($0, from: type))\($0.isPrimitive ? "" : "!")" } ?? ""
+    [0;36m|[0;0m                          `- [1;33mwarning: [1;39mno calls to throwing functions occur within 'try' expression[0;0m [#]8;;https://docs.swift.org/compiler/documentation/diagnostics/unnecessary-effect-marker\UnnecessaryEffectMarker]8;;\]
+[0;36m190 |[0;0m             lines.append(
+[0;36m191 |[0;0m                 "public \(modifiers)func \(swiftName(swiftIdentifier(method.ref.name)))\(generic)(\(parameters)) throws\(result ?? "") {")
+
+[#NoUsage]: <https://docs.swift.org/compiler/documentation/diagnostics/no-usage>
+[#UnnecessaryEffectMarker]: <https://docs.swift.org/compiler/documentation/diagnostics/unnecessary-effect-marker>
+[#VariableNeverMutated]: <https://docs.swift.org/compiler/documentation/diagnostics/variable-never-mutated>
+[283 / 294] Driver
+[290 / 295] spacebound-product
+[292 / 296] spacebound-product
+[294 / 296] spacebound-product
+[295 / 296] spacebound-product
+Build complete! (106.53 sec)
+      116.63 real       144.35 user         8.29 sys
+          2067185664  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+             1410845  page reclaims
+               39917  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                  32  messages sent
+                  91  messages received
+                   0  signals received
+               11978  voluntary context switches
+              136398  involuntary context switches
+         64700101913  instructions retired
+         25965093429  cycles elapsed
+           394806832  peak memory footprint
+exit=0

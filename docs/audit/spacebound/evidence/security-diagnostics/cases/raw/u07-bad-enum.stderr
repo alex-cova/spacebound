@@ -1,0 +1,4 @@
+Error: The value 'maybe' is invalid for '--missing-classes <missing-classes>'
+Help:  --missing-classes <missing-classes>  Classes no input provides: error (default) or runtime (throw NoClassDefFoundError when used).
+Usage: spacebound build [<options>] [<inputs> ...]
+  See 'spacebound build --help' for more information.

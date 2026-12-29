@@ -1,0 +1,3 @@
+Error: --dev and --release cannot be combined
+Usage: spacebound build [<options>] [<inputs> ...]
+  See 'spacebound build --help' for more information.

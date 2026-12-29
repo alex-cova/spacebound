@@ -1,0 +1,344 @@
+# calls-O2: /tmp/sb-audit/runtime/out/calls-O2 50000000 x20
+## run 0 exit=0
+case=static_other_class ns_per_call=1.252 checksum=50000000
+case=static_same_class ns_per_call=0.278 checksum=50000000
+case=virtual_mono_site ns_per_call=1.286 checksum=50000000
+case=virtual_bimorphic ns_per_call=1.353 checksum=50000000
+case=interface_mono_site ns_per_call=1.247 checksum=50000000
+case=interface_bimorphic ns_per_call=1.567 checksum=50000000
+case=loop_only ns_per_call=0.250 checksum=50000000
+## run 1 exit=0
+case=static_other_class ns_per_call=1.223 checksum=50000000
+case=static_same_class ns_per_call=0.273 checksum=50000000
+case=virtual_mono_site ns_per_call=1.269 checksum=50000000
+case=virtual_bimorphic ns_per_call=1.260 checksum=50000000
+case=interface_mono_site ns_per_call=1.226 checksum=50000000
+case=interface_bimorphic ns_per_call=1.649 checksum=50000000
+case=loop_only ns_per_call=0.237 checksum=50000000
+## run 2 exit=0
+case=static_other_class ns_per_call=1.169 checksum=50000000
+case=static_same_class ns_per_call=0.275 checksum=50000000
+case=virtual_mono_site ns_per_call=1.169 checksum=50000000
+case=virtual_bimorphic ns_per_call=1.227 checksum=50000000
+case=interface_mono_site ns_per_call=1.171 checksum=50000000
+case=interface_bimorphic ns_per_call=1.559 checksum=50000000
+case=loop_only ns_per_call=0.234 checksum=50000000
+## run 3 exit=0
+case=static_other_class ns_per_call=1.168 checksum=50000000
+case=static_same_class ns_per_call=0.241 checksum=50000000
+case=virtual_mono_site ns_per_call=1.171 checksum=50000000
+case=virtual_bimorphic ns_per_call=1.266 checksum=50000000
+case=interface_mono_site ns_per_call=1.321 checksum=50000000
+case=interface_bimorphic ns_per_call=1.516 checksum=50000000
+case=loop_only ns_per_call=0.234 checksum=50000000
+## run 4 exit=0
+case=static_other_class ns_per_call=1.169 checksum=50000000
+case=static_same_class ns_per_call=0.298 checksum=50000000
+case=virtual_mono_site ns_per_call=1.169 checksum=50000000
+case=virtual_bimorphic ns_per_call=1.279 checksum=50000000
+case=interface_mono_site ns_per_call=1.267 checksum=50000000
+case=interface_bimorphic ns_per_call=1.527 checksum=50000000
+case=loop_only ns_per_call=0.234 checksum=50000000
+## run 5 exit=0
+case=static_other_class ns_per_call=1.170 checksum=50000000
+case=static_same_class ns_per_call=0.241 checksum=50000000
+case=virtual_mono_site ns_per_call=1.170 checksum=50000000
+case=virtual_bimorphic ns_per_call=1.260 checksum=50000000
+case=interface_mono_site ns_per_call=1.245 checksum=50000000
+case=interface_bimorphic ns_per_call=1.471 checksum=50000000
+case=loop_only ns_per_call=0.258 checksum=50000000
+## run 6 exit=0
+case=static_other_class ns_per_call=1.184 checksum=50000000
+case=static_same_class ns_per_call=0.242 checksum=50000000
+case=virtual_mono_site ns_per_call=1.174 checksum=50000000
+case=virtual_bimorphic ns_per_call=1.195 checksum=50000000
+case=interface_mono_site ns_per_call=1.302 checksum=50000000
+case=interface_bimorphic ns_per_call=1.463 checksum=50000000
+case=loop_only ns_per_call=0.234 checksum=50000000
+## run 7 exit=0
+case=static_other_class ns_per_call=1.168 checksum=50000000
+case=static_same_class ns_per_call=0.233 checksum=50000000
+case=virtual_mono_site ns_per_call=1.171 checksum=50000000
+case=virtual_bimorphic ns_per_call=1.192 checksum=50000000
+case=interface_mono_site ns_per_call=1.197 checksum=50000000
+case=interface_bimorphic ns_per_call=1.571 checksum=50000000
+case=loop_only ns_per_call=0.236 checksum=50000000
+## run 8 exit=0
+case=static_other_class ns_per_call=1.172 checksum=50000000
+case=static_same_class ns_per_call=0.261 checksum=50000000
+case=virtual_mono_site ns_per_call=1.188 checksum=50000000
+case=virtual_bimorphic ns_per_call=1.335 checksum=50000000
+case=interface_mono_site ns_per_call=1.282 checksum=50000000
+case=interface_bimorphic ns_per_call=1.770 checksum=50000000
+case=loop_only ns_per_call=0.249 checksum=50000000
+## run 9 exit=0
+case=static_other_class ns_per_call=1.206 checksum=50000000
+case=static_same_class ns_per_call=0.290 checksum=50000000
+case=virtual_mono_site ns_per_call=1.230 checksum=50000000
+case=virtual_bimorphic ns_per_call=1.303 checksum=50000000
+case=interface_mono_site ns_per_call=1.298 checksum=50000000
+case=interface_bimorphic ns_per_call=1.701 checksum=50000000
+case=loop_only ns_per_call=0.245 checksum=50000000
+## run 10 exit=0
+case=static_other_class ns_per_call=1.209 checksum=50000000
+case=static_same_class ns_per_call=0.252 checksum=50000000
+case=virtual_mono_site ns_per_call=1.231 checksum=50000000
+case=virtual_bimorphic ns_per_call=1.283 checksum=50000000
+case=interface_mono_site ns_per_call=1.382 checksum=50000000
+case=interface_bimorphic ns_per_call=1.620 checksum=50000000
+case=loop_only ns_per_call=0.233 checksum=50000000
+## run 11 exit=0
+case=static_other_class ns_per_call=1.175 checksum=50000000
+case=static_same_class ns_per_call=0.241 checksum=50000000
+case=virtual_mono_site ns_per_call=1.176 checksum=50000000
+case=virtual_bimorphic ns_per_call=1.211 checksum=50000000
+case=interface_mono_site ns_per_call=1.208 checksum=50000000
+case=interface_bimorphic ns_per_call=1.611 checksum=50000000
+case=loop_only ns_per_call=0.233 checksum=50000000
+## run 12 exit=0
+case=static_other_class ns_per_call=1.165 checksum=50000000
+case=static_same_class ns_per_call=0.233 checksum=50000000
+case=virtual_mono_site ns_per_call=1.220 checksum=50000000
+case=virtual_bimorphic ns_per_call=1.283 checksum=50000000
+case=interface_mono_site ns_per_call=1.354 checksum=50000000
+case=interface_bimorphic ns_per_call=1.729 checksum=50000000
+case=loop_only ns_per_call=0.251 checksum=50000000
+## run 13 exit=0
+case=static_other_class ns_per_call=1.298 checksum=50000000
+case=static_same_class ns_per_call=0.351 checksum=50000000
+case=virtual_mono_site ns_per_call=1.176 checksum=50000000
+case=virtual_bimorphic ns_per_call=1.320 checksum=50000000
+case=interface_mono_site ns_per_call=1.256 checksum=50000000
+case=interface_bimorphic ns_per_call=1.727 checksum=50000000
+case=loop_only ns_per_call=0.256 checksum=50000000
+## run 14 exit=0
+case=static_other_class ns_per_call=1.282 checksum=50000000
+case=static_same_class ns_per_call=0.255 checksum=50000000
+case=virtual_mono_site ns_per_call=1.185 checksum=50000000
+case=virtual_bimorphic ns_per_call=1.258 checksum=50000000
+case=interface_mono_site ns_per_call=1.259 checksum=50000000
+case=interface_bimorphic ns_per_call=1.709 checksum=50000000
+case=loop_only ns_per_call=0.269 checksum=50000000
+## run 15 exit=0
+case=static_other_class ns_per_call=1.203 checksum=50000000
+case=static_same_class ns_per_call=0.243 checksum=50000000
+case=virtual_mono_site ns_per_call=1.212 checksum=50000000
+case=virtual_bimorphic ns_per_call=1.238 checksum=50000000
+case=interface_mono_site ns_per_call=1.354 checksum=50000000
+case=interface_bimorphic ns_per_call=1.738 checksum=50000000
+case=loop_only ns_per_call=0.235 checksum=50000000
+## run 16 exit=0
+case=static_other_class ns_per_call=1.324 checksum=50000000
+case=static_same_class ns_per_call=0.251 checksum=50000000
+case=virtual_mono_site ns_per_call=1.188 checksum=50000000
+case=virtual_bimorphic ns_per_call=1.249 checksum=50000000
+case=interface_mono_site ns_per_call=1.333 checksum=50000000
+case=interface_bimorphic ns_per_call=1.687 checksum=50000000
+case=loop_only ns_per_call=0.239 checksum=50000000
+## run 17 exit=0
+case=static_other_class ns_per_call=1.189 checksum=50000000
+case=static_same_class ns_per_call=0.243 checksum=50000000
+case=virtual_mono_site ns_per_call=1.182 checksum=50000000
+case=virtual_bimorphic ns_per_call=1.197 checksum=50000000
+case=interface_mono_site ns_per_call=1.296 checksum=50000000
+case=interface_bimorphic ns_per_call=1.723 checksum=50000000
+case=loop_only ns_per_call=0.245 checksum=50000000
+## run 18 exit=0
+case=static_other_class ns_per_call=1.192 checksum=50000000
+case=static_same_class ns_per_call=0.260 checksum=50000000
+case=virtual_mono_site ns_per_call=1.195 checksum=50000000
+case=virtual_bimorphic ns_per_call=1.310 checksum=50000000
+case=interface_mono_site ns_per_call=1.232 checksum=50000000
+case=interface_bimorphic ns_per_call=1.829 checksum=50000000
+case=loop_only ns_per_call=0.241 checksum=50000000
+## run 19 exit=0
+case=static_other_class ns_per_call=1.224 checksum=50000000
+case=static_same_class ns_per_call=0.357 checksum=50000000
+case=virtual_mono_site ns_per_call=1.211 checksum=50000000
+case=virtual_bimorphic ns_per_call=1.333 checksum=50000000
+case=interface_mono_site ns_per_call=1.316 checksum=50000000
+case=interface_bimorphic ns_per_call=1.713 checksum=50000000
+case=loop_only ns_per_call=0.237 checksum=50000000
+SUMMARY calls-O2 case=static_other_class ns_per_call: runs=20 median=1.191 min=1.165 max=1.324
+SUMMARY calls-O2 case=static_same_class ns_per_call: runs=20 median=0.2535 min=0.233 max=0.357
+SUMMARY calls-O2 case=virtual_mono_site ns_per_call: runs=20 median=1.187 min=1.169 max=1.286
+SUMMARY calls-O2 case=virtual_bimorphic ns_per_call: runs=20 median=1.263 min=1.192 max=1.353
+SUMMARY calls-O2 case=interface_mono_site ns_per_call: runs=20 median=1.274 min=1.171 max=1.382
+SUMMARY calls-O2 case=interface_bimorphic ns_per_call: runs=20 median=1.668 min=1.463 max=1.829
+SUMMARY calls-O2 case=loop_only ns_per_call: runs=20 median=0.238 min=0.233 max=0.269
+# calls-O0: /tmp/sb-audit/runtime/out/calls-O0 50000000 x10
+## run 0 exit=0
+case=static_other_class ns_per_call=5.799 checksum=50000000
+case=static_same_class ns_per_call=5.867 checksum=50000000
+case=virtual_mono_site ns_per_call=8.049 checksum=50000000
+case=virtual_bimorphic ns_per_call=9.285 checksum=50000000
+case=interface_mono_site ns_per_call=7.272 checksum=50000000
+case=interface_bimorphic ns_per_call=7.403 checksum=50000000
+case=loop_only ns_per_call=2.292 checksum=50000000
+## run 1 exit=0
+case=static_other_class ns_per_call=6.401 checksum=50000000
+case=static_same_class ns_per_call=5.723 checksum=50000000
+case=virtual_mono_site ns_per_call=7.738 checksum=50000000
+case=virtual_bimorphic ns_per_call=9.479 checksum=50000000
+case=interface_mono_site ns_per_call=7.603 checksum=50000000
+case=interface_bimorphic ns_per_call=7.502 checksum=50000000
+case=loop_only ns_per_call=2.505 checksum=50000000
+## run 2 exit=0
+case=static_other_class ns_per_call=6.495 checksum=50000000
+case=static_same_class ns_per_call=6.342 checksum=50000000
+case=virtual_mono_site ns_per_call=8.253 checksum=50000000
+case=virtual_bimorphic ns_per_call=9.960 checksum=50000000
+case=interface_mono_site ns_per_call=7.685 checksum=50000000
+case=interface_bimorphic ns_per_call=7.898 checksum=50000000
+case=loop_only ns_per_call=2.590 checksum=50000000
+## run 3 exit=0
+case=static_other_class ns_per_call=5.896 checksum=50000000
+case=static_same_class ns_per_call=5.609 checksum=50000000
+case=virtual_mono_site ns_per_call=7.173 checksum=50000000
+case=virtual_bimorphic ns_per_call=8.840 checksum=50000000
+case=interface_mono_site ns_per_call=7.526 checksum=50000000
+case=interface_bimorphic ns_per_call=8.009 checksum=50000000
+case=loop_only ns_per_call=2.542 checksum=50000000
+## run 4 exit=0
+case=static_other_class ns_per_call=6.467 checksum=50000000
+case=static_same_class ns_per_call=6.619 checksum=50000000
+case=virtual_mono_site ns_per_call=8.343 checksum=50000000
+case=virtual_bimorphic ns_per_call=9.757 checksum=50000000
+case=interface_mono_site ns_per_call=7.840 checksum=50000000
+case=interface_bimorphic ns_per_call=7.430 checksum=50000000
+case=loop_only ns_per_call=2.491 checksum=50000000
+## run 5 exit=0
+case=static_other_class ns_per_call=6.270 checksum=50000000
+case=static_same_class ns_per_call=6.482 checksum=50000000
+case=virtual_mono_site ns_per_call=8.050 checksum=50000000
+case=virtual_bimorphic ns_per_call=9.584 checksum=50000000
+case=interface_mono_site ns_per_call=7.530 checksum=50000000
+case=interface_bimorphic ns_per_call=7.425 checksum=50000000
+case=loop_only ns_per_call=2.360 checksum=50000000
+## run 6 exit=0
+case=static_other_class ns_per_call=6.350 checksum=50000000
+case=static_same_class ns_per_call=6.161 checksum=50000000
+case=virtual_mono_site ns_per_call=8.123 checksum=50000000
+case=virtual_bimorphic ns_per_call=9.670 checksum=50000000
+case=interface_mono_site ns_per_call=7.545 checksum=50000000
+case=interface_bimorphic ns_per_call=8.089 checksum=50000000
+case=loop_only ns_per_call=2.336 checksum=50000000
+## run 7 exit=0
+case=static_other_class ns_per_call=6.375 checksum=50000000
+case=static_same_class ns_per_call=6.420 checksum=50000000
+case=virtual_mono_site ns_per_call=7.963 checksum=50000000
+case=virtual_bimorphic ns_per_call=9.723 checksum=50000000
+case=interface_mono_site ns_per_call=9.081 checksum=50000000
+case=interface_bimorphic ns_per_call=14.827 checksum=50000000
+case=loop_only ns_per_call=2.933 checksum=50000000
+## run 8 exit=0
+case=static_other_class ns_per_call=5.866 checksum=50000000
+case=static_same_class ns_per_call=6.066 checksum=50000000
+case=virtual_mono_site ns_per_call=8.446 checksum=50000000
+case=virtual_bimorphic ns_per_call=9.881 checksum=50000000
+case=interface_mono_site ns_per_call=7.750 checksum=50000000
+case=interface_bimorphic ns_per_call=7.617 checksum=50000000
+case=loop_only ns_per_call=2.481 checksum=50000000
+## run 9 exit=0
+case=static_other_class ns_per_call=6.637 checksum=50000000
+case=static_same_class ns_per_call=6.315 checksum=50000000
+case=virtual_mono_site ns_per_call=7.702 checksum=50000000
+case=virtual_bimorphic ns_per_call=9.142 checksum=50000000
+case=interface_mono_site ns_per_call=21.381 checksum=50000000
+case=interface_bimorphic ns_per_call=34.722 checksum=50000000
+case=loop_only ns_per_call=3.566 checksum=50000000
+SUMMARY calls-O0 case=static_other_class ns_per_call: runs=10 median=6.362 min=5.799 max=6.637
+SUMMARY calls-O0 case=static_same_class ns_per_call: runs=10 median=6.238 min=5.609 max=6.619
+SUMMARY calls-O0 case=virtual_mono_site ns_per_call: runs=10 median=8.05 min=7.173 max=8.446
+SUMMARY calls-O0 case=virtual_bimorphic ns_per_call: runs=10 median=9.627 min=8.84 max=9.96
+SUMMARY calls-O0 case=interface_mono_site ns_per_call: runs=10 median=7.644 min=7.272 max=21.38
+SUMMARY calls-O0 case=interface_bimorphic ns_per_call: runs=10 median=7.758 min=7.403 max=34.72
+SUMMARY calls-O0 case=loop_only ns_per_call: runs=10 median=2.498 min=2.292 max=3.566
+# calls-java: /Users/alex/.sdkman/candidates/java/21.0.11-oracle/bin/java -cp /tmp/sb-audit/runtime/classes/calls Calls 50000000 x10
+## run 0 exit=0
+case=static_other_class ns_per_call=0.351 checksum=50000000
+case=static_same_class ns_per_call=0.261 checksum=50000000
+case=virtual_mono_site ns_per_call=0.266 checksum=50000000
+case=virtual_bimorphic ns_per_call=0.906 checksum=50000000
+case=interface_mono_site ns_per_call=0.277 checksum=50000000
+case=interface_bimorphic ns_per_call=0.905 checksum=50000000
+case=loop_only ns_per_call=0.264 checksum=50000000
+## run 1 exit=0
+case=static_other_class ns_per_call=0.401 checksum=50000000
+case=static_same_class ns_per_call=0.267 checksum=50000000
+case=virtual_mono_site ns_per_call=0.299 checksum=50000000
+case=virtual_bimorphic ns_per_call=0.894 checksum=50000000
+case=interface_mono_site ns_per_call=0.276 checksum=50000000
+case=interface_bimorphic ns_per_call=0.946 checksum=50000000
+case=loop_only ns_per_call=0.677 checksum=50000000
+## run 2 exit=0
+case=static_other_class ns_per_call=0.307 checksum=50000000
+case=static_same_class ns_per_call=0.261 checksum=50000000
+case=virtual_mono_site ns_per_call=0.291 checksum=50000000
+case=virtual_bimorphic ns_per_call=0.945 checksum=50000000
+case=interface_mono_site ns_per_call=0.273 checksum=50000000
+case=interface_bimorphic ns_per_call=0.835 checksum=50000000
+case=loop_only ns_per_call=0.260 checksum=50000000
+## run 3 exit=0
+case=static_other_class ns_per_call=0.292 checksum=50000000
+case=static_same_class ns_per_call=0.281 checksum=50000000
+case=virtual_mono_site ns_per_call=0.302 checksum=50000000
+case=virtual_bimorphic ns_per_call=0.689 checksum=50000000
+case=interface_mono_site ns_per_call=0.279 checksum=50000000
+case=interface_bimorphic ns_per_call=0.875 checksum=50000000
+case=loop_only ns_per_call=0.267 checksum=50000000
+## run 4 exit=0
+case=static_other_class ns_per_call=0.284 checksum=50000000
+case=static_same_class ns_per_call=0.279 checksum=50000000
+case=virtual_mono_site ns_per_call=0.400 checksum=50000000
+case=virtual_bimorphic ns_per_call=0.583 checksum=50000000
+case=interface_mono_site ns_per_call=0.334 checksum=50000000
+case=interface_bimorphic ns_per_call=0.962 checksum=50000000
+case=loop_only ns_per_call=0.450 checksum=50000000
+## run 5 exit=0
+case=static_other_class ns_per_call=0.297 checksum=50000000
+case=static_same_class ns_per_call=0.277 checksum=50000000
+case=virtual_mono_site ns_per_call=0.310 checksum=50000000
+case=virtual_bimorphic ns_per_call=0.977 checksum=50000000
+case=interface_mono_site ns_per_call=0.293 checksum=50000000
+case=interface_bimorphic ns_per_call=1.809 checksum=50000000
+case=loop_only ns_per_call=0.319 checksum=50000000
+## run 6 exit=0
+case=static_other_class ns_per_call=0.315 checksum=50000000
+case=static_same_class ns_per_call=0.273 checksum=50000000
+case=virtual_mono_site ns_per_call=0.782 checksum=50000000
+case=virtual_bimorphic ns_per_call=1.515 checksum=50000000
+case=interface_mono_site ns_per_call=0.274 checksum=50000000
+case=interface_bimorphic ns_per_call=0.883 checksum=50000000
+case=loop_only ns_per_call=0.258 checksum=50000000
+## run 7 exit=0
+case=static_other_class ns_per_call=0.319 checksum=50000000
+case=static_same_class ns_per_call=0.273 checksum=50000000
+case=virtual_mono_site ns_per_call=0.284 checksum=50000000
+case=virtual_bimorphic ns_per_call=0.659 checksum=50000000
+case=interface_mono_site ns_per_call=0.275 checksum=50000000
+case=interface_bimorphic ns_per_call=0.589 checksum=50000000
+case=loop_only ns_per_call=0.259 checksum=50000000
+## run 8 exit=0
+case=static_other_class ns_per_call=0.302 checksum=50000000
+case=static_same_class ns_per_call=0.308 checksum=50000000
+case=virtual_mono_site ns_per_call=0.271 checksum=50000000
+case=virtual_bimorphic ns_per_call=0.762 checksum=50000000
+case=interface_mono_site ns_per_call=0.268 checksum=50000000
+case=interface_bimorphic ns_per_call=0.747 checksum=50000000
+case=loop_only ns_per_call=0.261 checksum=50000000
+## run 9 exit=0
+case=static_other_class ns_per_call=0.300 checksum=50000000
+case=static_same_class ns_per_call=0.273 checksum=50000000
+case=virtual_mono_site ns_per_call=0.289 checksum=50000000
+case=virtual_bimorphic ns_per_call=0.681 checksum=50000000
+case=interface_mono_site ns_per_call=0.304 checksum=50000000
+case=interface_bimorphic ns_per_call=0.881 checksum=50000000
+case=loop_only ns_per_call=0.605 checksum=50000000
+SUMMARY calls-java case=static_other_class ns_per_call: runs=10 median=0.3045 min=0.284 max=0.401
+SUMMARY calls-java case=static_same_class ns_per_call: runs=10 median=0.273 min=0.261 max=0.308
+SUMMARY calls-java case=virtual_mono_site ns_per_call: runs=10 median=0.295 min=0.266 max=0.782
+SUMMARY calls-java case=virtual_bimorphic ns_per_call: runs=10 median=0.828 min=0.583 max=1.515
+SUMMARY calls-java case=interface_mono_site ns_per_call: runs=10 median=0.2765 min=0.268 max=0.334
+SUMMARY calls-java case=interface_bimorphic ns_per_call: runs=10 median=0.882 min=0.589 max=1.809
+SUMMARY calls-java case=loop_only ns_per_call: runs=10 median=0.2655 min=0.258 max=0.677

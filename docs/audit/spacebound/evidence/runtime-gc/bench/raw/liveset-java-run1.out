@@ -1,0 +1,12 @@
+[0.004s][info][gc] Using G1
+[0.043s][info][gc] GC(0) Pause Young (Normal) (G1 Evacuation Pause) 57M->50M(1032M) 5.997ms
+[0.061s][info][gc] GC(1) Pause Young (Normal) (G1 Evacuation Pause) 106M->98M(1032M) 6.244ms
+[0.071s][info][gc] GC(2) Pause Young (Normal) (G1 Evacuation Pause) 138M->103M(1032M) 2.837ms
+[0.083s][info][gc] GC(3) Pause Young (Normal) (G1 Evacuation Pause) 143M->103M(1032M) 0.747ms
+[0.099s][info][gc] GC(4) Pause Young (Normal) (G1 Evacuation Pause) 159M->104M(2600M) 1.301ms
+[0.222s][info][gc] GC(5) Pause Young (Normal) (G1 Evacuation Pause) 464M->110M(2600M) 1.746ms
+[0.351s][info][gc] GC(6) Pause Young (Normal) (G1 Evacuation Pause) 566M->118M(2600M) 3.000ms
+[0.437s][info][gc] GC(7) Pause Young (Normal) (G1 Evacuation Pause) 462M->124M(2600M) 3.032ms
+[0.660s][info][gc] GC(8) Pause Young (Normal) (G1 Evacuation Pause) 908M->127M(2600M) 5.795ms
+[0.736s][info][gc] GC(9) Pause Full (System.gc()) 351M->85M(512M) 23.739ms
+entries=1000000 build_ms=32 churn_ms=661 ns_per_garbage_alloc=6.610 used_after_gc_mb=85.8 checksum=50000000

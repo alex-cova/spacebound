@@ -1,0 +1,21 @@
+modules 1196, IR bytes 60005403 (app modules 52114223, JDK modules 7891180), defined functions 13443, instruction lines 1014043
+   353102  34.8%  load/store of a JVM slot
+   256140  25.3%  conversion (sext/trunc/inttoptr/...)
+    82543   8.1%  branch
+    54480   5.4%  call
+    51481   5.1%  arithmetic/compare/select/switch/phi
+    47310   4.7%  alloca (slot/local)
+    38786   3.8%  exception/stack compare
+    33884   3.3%  other load/store
+    32236   3.2%  pending-exception flag load
+    27373   2.7%  ret
+    20523   2.0%  getelementptr
+    15248   1.5%  stack-limit check
+      484   0.0%  other: musttail
+      380   0.0%  other: unreachable
+       33   0.0%  other: cmpxchg
+       33   0.0%  other: extractvalue
+        3   0.0%  other: atomicrmw
+        2   0.0%  other: sitofp
+        1   0.0%  other: fpext
+        1   0.0%  other: fence

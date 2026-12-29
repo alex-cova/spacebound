@@ -1,0 +1,173 @@
+# mon-O2: /tmp/sb-audit/runtime/out/monitors-O2 5000000 8 1000000 x10
+## run 0 exit=0
+case=single ns_per_lock=17.4 checksum=5000000
+case=private_t1 wall_ms=86.7 ns_per_lock_per_thread=17.3 checksum=5000000
+case=private_t2 wall_ms=999.3 ns_per_lock_per_thread=199.9 checksum=10000000
+case=private_t4 wall_ms=1275.1 ns_per_lock_per_thread=255.0 checksum=20000000
+case=private_t8 wall_ms=2107.1 ns_per_lock_per_thread=421.4 checksum=40000000
+case=distinct ns_per_first_lock=119.6 checksum=1
+## run 1 exit=0
+case=single ns_per_lock=17.2 checksum=5000000
+case=private_t1 wall_ms=92.0 ns_per_lock_per_thread=18.4 checksum=5000000
+case=private_t2 wall_ms=485.8 ns_per_lock_per_thread=97.2 checksum=10000000
+case=private_t4 wall_ms=1423.2 ns_per_lock_per_thread=284.6 checksum=20000000
+case=private_t8 wall_ms=3792.3 ns_per_lock_per_thread=758.5 checksum=40000000
+case=distinct ns_per_first_lock=254.0 checksum=1
+## run 2 exit=0
+case=single ns_per_lock=32.8 checksum=5000000
+case=private_t1 wall_ms=123.2 ns_per_lock_per_thread=24.6 checksum=5000000
+case=private_t2 wall_ms=1017.2 ns_per_lock_per_thread=203.4 checksum=10000000
+case=private_t4 wall_ms=1376.1 ns_per_lock_per_thread=275.2 checksum=20000000
+case=private_t8 wall_ms=3839.7 ns_per_lock_per_thread=767.9 checksum=40000000
+case=distinct ns_per_first_lock=125.5 checksum=1
+## run 3 exit=0
+case=single ns_per_lock=18.4 checksum=5000000
+case=private_t1 wall_ms=93.0 ns_per_lock_per_thread=18.6 checksum=5000000
+case=private_t2 wall_ms=666.8 ns_per_lock_per_thread=133.4 checksum=10000000
+case=private_t4 wall_ms=1494.4 ns_per_lock_per_thread=298.9 checksum=20000000
+case=private_t8 wall_ms=3496.6 ns_per_lock_per_thread=699.3 checksum=40000000
+case=distinct ns_per_first_lock=141.3 checksum=1
+## run 4 exit=0
+case=single ns_per_lock=18.8 checksum=5000000
+case=private_t1 wall_ms=88.5 ns_per_lock_per_thread=17.7 checksum=5000000
+case=private_t2 wall_ms=991.6 ns_per_lock_per_thread=198.3 checksum=10000000
+case=private_t4 wall_ms=753.0 ns_per_lock_per_thread=150.6 checksum=20000000
+case=private_t8 wall_ms=4192.2 ns_per_lock_per_thread=838.4 checksum=40000000
+case=distinct ns_per_first_lock=134.6 checksum=1
+## run 5 exit=0
+case=single ns_per_lock=18.4 checksum=5000000
+case=private_t1 wall_ms=90.8 ns_per_lock_per_thread=18.2 checksum=5000000
+case=private_t2 wall_ms=1158.1 ns_per_lock_per_thread=231.6 checksum=10000000
+case=private_t4 wall_ms=2035.2 ns_per_lock_per_thread=407.0 checksum=20000000
+case=private_t8 wall_ms=4445.4 ns_per_lock_per_thread=889.1 checksum=40000000
+case=distinct ns_per_first_lock=125.6 checksum=1
+## run 6 exit=0
+case=single ns_per_lock=18.5 checksum=5000000
+case=private_t1 wall_ms=93.4 ns_per_lock_per_thread=18.7 checksum=5000000
+case=private_t2 wall_ms=393.2 ns_per_lock_per_thread=78.6 checksum=10000000
+case=private_t4 wall_ms=1736.5 ns_per_lock_per_thread=347.3 checksum=20000000
+case=private_t8 wall_ms=4153.3 ns_per_lock_per_thread=830.7 checksum=40000000
+case=distinct ns_per_first_lock=124.5 checksum=1
+## run 7 exit=0
+case=single ns_per_lock=18.7 checksum=5000000
+case=private_t1 wall_ms=93.6 ns_per_lock_per_thread=18.7 checksum=5000000
+case=private_t2 wall_ms=740.0 ns_per_lock_per_thread=148.0 checksum=10000000
+case=private_t4 wall_ms=1687.8 ns_per_lock_per_thread=337.6 checksum=20000000
+case=private_t8 wall_ms=4168.5 ns_per_lock_per_thread=833.7 checksum=40000000
+case=distinct ns_per_first_lock=128.5 checksum=1
+## run 8 exit=0
+case=single ns_per_lock=18.2 checksum=5000000
+case=private_t1 wall_ms=100.9 ns_per_lock_per_thread=20.2 checksum=5000000
+case=private_t2 wall_ms=426.3 ns_per_lock_per_thread=85.3 checksum=10000000
+case=private_t4 wall_ms=1548.5 ns_per_lock_per_thread=309.7 checksum=20000000
+case=private_t8 wall_ms=3529.0 ns_per_lock_per_thread=705.8 checksum=40000000
+case=distinct ns_per_first_lock=172.0 checksum=1
+## run 9 exit=0
+case=single ns_per_lock=19.8 checksum=5000000
+case=private_t1 wall_ms=99.5 ns_per_lock_per_thread=19.9 checksum=5000000
+case=private_t2 wall_ms=522.1 ns_per_lock_per_thread=104.4 checksum=10000000
+case=private_t4 wall_ms=1250.0 ns_per_lock_per_thread=250.0 checksum=20000000
+case=private_t8 wall_ms=2760.2 ns_per_lock_per_thread=552.0 checksum=40000000
+case=distinct ns_per_first_lock=359.6 checksum=1
+SUMMARY mon-O2 case=single ns_per_lock: runs=10 median=18.45 min=17.2 max=32.8
+SUMMARY mon-O2 case=private_t1 wall_ms: runs=10 median=93.2 min=86.7 max=123.2
+SUMMARY mon-O2 case=private_t1 ns_per_lock_per_thread: runs=10 median=18.65 min=17.3 max=24.6
+SUMMARY mon-O2 case=private_t2 wall_ms: runs=10 median=703.4 min=393.2 max=1158
+SUMMARY mon-O2 case=private_t2 ns_per_lock_per_thread: runs=10 median=140.7 min=78.6 max=231.6
+SUMMARY mon-O2 case=private_t4 wall_ms: runs=10 median=1459 min=753 max=2035
+SUMMARY mon-O2 case=private_t4 ns_per_lock_per_thread: runs=10 median=291.8 min=150.6 max=407
+SUMMARY mon-O2 case=private_t8 wall_ms: runs=10 median=3816 min=2107 max=4445
+SUMMARY mon-O2 case=private_t8 ns_per_lock_per_thread: runs=10 median=763.2 min=421.4 max=889.1
+SUMMARY mon-O2 case=distinct ns_per_first_lock: runs=10 median=131.6 min=119.6 max=359.6
+# mon-O0: /tmp/sb-audit/runtime/out/monitors-O0 5000000 8 1000000 x5
+## run 0 exit=0
+case=single ns_per_lock=33.8 checksum=5000000
+case=private_t1 wall_ms=181.2 ns_per_lock_per_thread=36.2 checksum=5000000
+case=private_t2 wall_ms=634.1 ns_per_lock_per_thread=126.8 checksum=10000000
+case=private_t4 wall_ms=1566.0 ns_per_lock_per_thread=313.2 checksum=20000000
+case=private_t8 wall_ms=4034.6 ns_per_lock_per_thread=806.9 checksum=40000000
+case=distinct ns_per_first_lock=277.0 checksum=1
+## run 1 exit=0
+case=single ns_per_lock=28.2 checksum=5000000
+case=private_t1 wall_ms=141.3 ns_per_lock_per_thread=28.3 checksum=5000000
+case=private_t2 wall_ms=768.3 ns_per_lock_per_thread=153.7 checksum=10000000
+case=private_t4 wall_ms=1663.1 ns_per_lock_per_thread=332.6 checksum=20000000
+case=private_t8 wall_ms=4046.3 ns_per_lock_per_thread=809.3 checksum=40000000
+case=distinct ns_per_first_lock=290.0 checksum=1
+## run 2 exit=0
+case=single ns_per_lock=31.8 checksum=5000000
+case=private_t1 wall_ms=158.0 ns_per_lock_per_thread=31.6 checksum=5000000
+case=private_t2 wall_ms=724.2 ns_per_lock_per_thread=144.8 checksum=10000000
+case=private_t4 wall_ms=1681.6 ns_per_lock_per_thread=336.3 checksum=20000000
+case=private_t8 wall_ms=4329.9 ns_per_lock_per_thread=866.0 checksum=40000000
+case=distinct ns_per_first_lock=235.5 checksum=1
+## run 3 exit=0
+case=single ns_per_lock=25.4 checksum=5000000
+case=private_t1 wall_ms=133.5 ns_per_lock_per_thread=26.7 checksum=5000000
+case=private_t2 wall_ms=503.1 ns_per_lock_per_thread=100.6 checksum=10000000
+case=private_t4 wall_ms=1589.9 ns_per_lock_per_thread=318.0 checksum=20000000
+case=private_t8 wall_ms=4299.5 ns_per_lock_per_thread=859.9 checksum=40000000
+case=distinct ns_per_first_lock=295.1 checksum=1
+## run 4 exit=0
+case=single ns_per_lock=31.0 checksum=5000000
+case=private_t1 wall_ms=182.1 ns_per_lock_per_thread=36.4 checksum=5000000
+case=private_t2 wall_ms=592.9 ns_per_lock_per_thread=118.6 checksum=10000000
+case=private_t4 wall_ms=1959.2 ns_per_lock_per_thread=391.8 checksum=20000000
+case=private_t8 wall_ms=4165.3 ns_per_lock_per_thread=833.1 checksum=40000000
+case=distinct ns_per_first_lock=443.0 checksum=1
+SUMMARY mon-O0 case=single ns_per_lock: runs=5 median=31 min=25.4 max=33.8
+SUMMARY mon-O0 case=private_t1 wall_ms: runs=5 median=158 min=133.5 max=182.1
+SUMMARY mon-O0 case=private_t1 ns_per_lock_per_thread: runs=5 median=31.6 min=26.7 max=36.4
+SUMMARY mon-O0 case=private_t2 wall_ms: runs=5 median=634.1 min=503.1 max=768.3
+SUMMARY mon-O0 case=private_t2 ns_per_lock_per_thread: runs=5 median=126.8 min=100.6 max=153.7
+SUMMARY mon-O0 case=private_t4 wall_ms: runs=5 median=1663 min=1566 max=1959
+SUMMARY mon-O0 case=private_t4 ns_per_lock_per_thread: runs=5 median=332.6 min=313.2 max=391.8
+SUMMARY mon-O0 case=private_t8 wall_ms: runs=5 median=4165 min=4035 max=4330
+SUMMARY mon-O0 case=private_t8 ns_per_lock_per_thread: runs=5 median=833.1 min=806.9 max=866
+SUMMARY mon-O0 case=distinct ns_per_first_lock: runs=5 median=290 min=235.5 max=443
+# mon-java: /Users/alex/.sdkman/candidates/java/21.0.11-oracle/bin/java -cp /tmp/sb-audit/runtime/classes/monitors Monitors 5000000 8 1000000 x5
+## run 0 exit=0
+case=single ns_per_lock=7.2 checksum=5000000
+case=private_t1 wall_ms=26.5 ns_per_lock_per_thread=5.3 checksum=5000000
+case=private_t2 wall_ms=51.0 ns_per_lock_per_thread=10.2 checksum=10000000
+case=private_t4 wall_ms=40.2 ns_per_lock_per_thread=8.0 checksum=20000000
+case=private_t8 wall_ms=61.3 ns_per_lock_per_thread=12.3 checksum=40000000
+case=distinct ns_per_first_lock=6.5 checksum=1
+## run 1 exit=0
+case=single ns_per_lock=5.5 checksum=5000000
+case=private_t1 wall_ms=26.6 ns_per_lock_per_thread=5.3 checksum=5000000
+case=private_t2 wall_ms=30.2 ns_per_lock_per_thread=6.0 checksum=10000000
+case=private_t4 wall_ms=29.8 ns_per_lock_per_thread=6.0 checksum=20000000
+case=private_t8 wall_ms=31.8 ns_per_lock_per_thread=6.4 checksum=40000000
+case=distinct ns_per_first_lock=5.9 checksum=1
+## run 2 exit=0
+case=single ns_per_lock=6.0 checksum=5000000
+case=private_t1 wall_ms=29.5 ns_per_lock_per_thread=5.9 checksum=5000000
+case=private_t2 wall_ms=31.9 ns_per_lock_per_thread=6.4 checksum=10000000
+case=private_t4 wall_ms=30.9 ns_per_lock_per_thread=6.2 checksum=20000000
+case=private_t8 wall_ms=35.3 ns_per_lock_per_thread=7.1 checksum=40000000
+case=distinct ns_per_first_lock=6.2 checksum=1
+## run 3 exit=0
+case=single ns_per_lock=7.5 checksum=5000000
+case=private_t1 wall_ms=31.6 ns_per_lock_per_thread=6.3 checksum=5000000
+case=private_t2 wall_ms=38.2 ns_per_lock_per_thread=7.6 checksum=10000000
+case=private_t4 wall_ms=32.8 ns_per_lock_per_thread=6.6 checksum=20000000
+case=private_t8 wall_ms=31.4 ns_per_lock_per_thread=6.3 checksum=40000000
+case=distinct ns_per_first_lock=6.5 checksum=1
+## run 4 exit=0
+case=single ns_per_lock=6.3 checksum=5000000
+case=private_t1 wall_ms=34.0 ns_per_lock_per_thread=6.8 checksum=5000000
+case=private_t2 wall_ms=33.3 ns_per_lock_per_thread=6.7 checksum=10000000
+case=private_t4 wall_ms=31.6 ns_per_lock_per_thread=6.3 checksum=20000000
+case=private_t8 wall_ms=44.4 ns_per_lock_per_thread=8.9 checksum=40000000
+case=distinct ns_per_first_lock=5.8 checksum=1
+SUMMARY mon-java case=single ns_per_lock: runs=5 median=6.3 min=5.5 max=7.5
+SUMMARY mon-java case=private_t1 wall_ms: runs=5 median=29.5 min=26.5 max=34
+SUMMARY mon-java case=private_t1 ns_per_lock_per_thread: runs=5 median=5.9 min=5.3 max=6.8
+SUMMARY mon-java case=private_t2 wall_ms: runs=5 median=33.3 min=30.2 max=51
+SUMMARY mon-java case=private_t2 ns_per_lock_per_thread: runs=5 median=6.7 min=6 max=10.2
+SUMMARY mon-java case=private_t4 wall_ms: runs=5 median=31.6 min=29.8 max=40.2
+SUMMARY mon-java case=private_t4 ns_per_lock_per_thread: runs=5 median=6.3 min=6 max=8
+SUMMARY mon-java case=private_t8 wall_ms: runs=5 median=35.3 min=31.4 max=61.3
+SUMMARY mon-java case=private_t8 ns_per_lock_per_thread: runs=5 median=7.1 min=6.3 max=12.3
+SUMMARY mon-java case=distinct ns_per_first_lock: runs=5 median=6.2 min=5.8 max=6.5

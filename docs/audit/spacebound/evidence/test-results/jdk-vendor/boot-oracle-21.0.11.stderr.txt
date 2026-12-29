@@ -1,0 +1,9 @@
+spacebound: warning: 695 classes are not in the inputs; using them throws NoClassDefFoundError: android.os.Build$VERSION, apple.security.package-info, ch.qos.logback.classic.boolex.package-info, ch.qos.logback.classic.encoder.package-info, ch.qos.logback.classic.filter.package-info, ch.qos.logback.classic.joran.action.package-info, ch.qos.logback.classic.joran.package-info, ch.qos.logback.classic.joran.sanity.package-info, ch.qos.logback.classic.jul.package-info, ch.qos.logback.classic.layout.package-info and 685 more
+Error: sun/nio/fs/UnixNativeDispatcher.exists(Lsun/nio/fs/UnixPath;)Z @13: cannot compile call to sun/nio/fs/UnixNativeDispatcher.exists0(J)Z: no implementation
+sun/nio/fs/UnixNativeDispatcher.fstat(ILsun/nio/fs/UnixFileAttributes;)V @6: internal error: no field sun/nio/fs/UnixFileAttributes.st_birthtime_nsec:J
+sun/nio/fs/UnixNativeDispatcher.lstat(Lsun/nio/fs/UnixPath;Lsun/nio/fs/UnixFileAttributes;)V @14: internal error: no field sun/nio/fs/UnixFileAttributes.st_birthtime_nsec:J
+sun/nio/fs/UnixNativeDispatcher.stat(Lsun/nio/fs/UnixPath;Lsun/nio/fs/UnixFileAttributes;)V @14: internal error: no field sun/nio/fs/UnixFileAttributes.st_birthtime_nsec:J
+sun/nio/fs/UnixNativeDispatcher.stat2(Lsun/nio/fs/UnixPath;Lsun/nio/fs/UnixFileAttributes;)I @14: internal error: no field sun/nio/fs/UnixFileAttributes.st_birthtime_nsec:J
+real 26.65
+user 147.80
+sys 45.28

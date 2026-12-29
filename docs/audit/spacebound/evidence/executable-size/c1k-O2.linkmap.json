@@ -1,0 +1,2185 @@
+{
+ "sections": [
+  {
+   "segment": "__TEXT",
+   "section": "__text",
+   "bytes": 3021396
+  },
+  {
+   "segment": "__TEXT",
+   "section": "__stubs",
+   "bytes": 1068
+  },
+  {
+   "segment": "__TEXT",
+   "section": "__init_offsets",
+   "bytes": 4788
+  },
+  {
+   "segment": "__TEXT",
+   "section": "__const",
+   "bytes": 240320
+  },
+  {
+   "segment": "__TEXT",
+   "section": "__cstring",
+   "bytes": 366242
+  },
+  {
+   "segment": "__TEXT",
+   "section": "__sb_lines",
+   "bytes": 173929
+  },
+  {
+   "segment": "__TEXT",
+   "section": "__sb_methods",
+   "bytes": 60992
+  },
+  {
+   "segment": "__DATA_CONST",
+   "section": "__const",
+   "bytes": 1593920
+  },
+  {
+   "segment": "__DATA_CONST",
+   "section": "__got",
+   "bytes": 744
+  },
+  {
+   "segment": "__DATA",
+   "section": "__data",
+   "bytes": 83712
+  },
+  {
+   "segment": "__DATA",
+   "section": "__thread_vars",
+   "bytes": 600
+  },
+  {
+   "segment": "__DATA",
+   "section": "__thread_bss",
+   "bytes": 12856
+  },
+  {
+   "segment": "__DATA",
+   "section": "__common",
+   "bytes": 2129920
+  },
+  {
+   "segment": "__DATA",
+   "section": "__bss",
+   "bytes": 1115544
+  }
+ ],
+ "by_component": {
+  "system": 7200,
+  "app": 4231639,
+  "jdk": 782088,
+  "runtime": 3715134,
+  "launcher": 245
+ },
+ "by_component_section": {
+  "system|?": 0,
+  "app|__TEXT,__text": 2557932,
+  "jdk|__TEXT,__text": 242284,
+  "runtime|__TEXT,__text": 221012,
+  "launcher|__TEXT,__text": 168,
+  "system|__TEXT,__stubs": 1068,
+  "system|__TEXT,__init_offsets": 4788,
+  "app|__TEXT,__const": 44156,
+  "jdk|__TEXT,__const": 10443,
+  "runtime|__TEXT,__const": 185008,
+  "app|__TEXT,__cstring": 114263,
+  "jdk|__TEXT,__cstring": 158483,
+  "runtime|__TEXT,__cstring": 51282,
+  "launcher|__TEXT,__cstring": 37,
+  "app|__TEXT,__sb_lines": 158477,
+  "jdk|__TEXT,__sb_lines": 15291,
+  "system|__TEXT,__sb_methods": 0,
+  "app|__TEXT,__sb_methods": 56816,
+  "jdk|__TEXT,__sb_methods": 4176,
+  "app|__DATA_CONST,__const": 1205851,
+  "jdk|__DATA_CONST,__const": 335704,
+  "runtime|__DATA_CONST,__const": 44120,
+  "launcher|__DATA_CONST,__const": 40,
+  "system|__DATA_CONST,__got": 744,
+  "app|__DATA,__data": 52580,
+  "jdk|__DATA,__data": 9885,
+  "runtime|__DATA,__data": 8924,
+  "system|__DATA,__thread_vars": 600,
+  "runtime|__DATA,__thread_bss": 12848,
+  "app|__DATA,__common": 23964,
+  "jdk|__DATA,__common": 2694,
+  "runtime|__DATA,__common": 2097156,
+  "app|__DATA,__bss": 17600,
+  "jdk|__DATA,__bss": 3128,
+  "runtime|__DATA,__bss": 1094784
+ },
+ "by_kind": {
+  "system|?|other": 0,
+  "app|__TEXT,__text|code+metadata": 2557900,
+  "app|__TEXT,__text|interface-call stubs": 32,
+  "jdk|__TEXT,__text|code+metadata": 240812,
+  "jdk|__TEXT,__text|interface-call stubs": 1472,
+  "runtime|__TEXT,__text|runtime": 97492,
+  "runtime|__TEXT,__text|code+metadata": 19220,
+  "runtime|__TEXT,__text|other": 104300,
+  "launcher|__TEXT,__text|other": 168,
+  "system|__TEXT,__stubs|other": 1068,
+  "system|__TEXT,__init_offsets|other": 4788,
+  "app|__TEXT,__const|local labels": 44156,
+  "jdk|__TEXT,__const|local labels": 10259,
+  "jdk|__TEXT,__const|other": 184,
+  "runtime|__TEXT,__const|code+metadata": 159064,
+  "runtime|__TEXT,__const|other": 25944,
+  "app|__TEXT,__cstring|other": 114263,
+  "jdk|__TEXT,__cstring|other": 158483,
+  "runtime|__TEXT,__cstring|other": 51282,
+  "launcher|__TEXT,__cstring|other": 37,
+  "app|__TEXT,__sb_lines|line tables": 158477,
+  "jdk|__TEXT,__sb_lines|line tables": 15291,
+  "system|__TEXT,__sb_methods|other": 0,
+  "app|__TEXT,__sb_methods|method table": 56816,
+  "jdk|__TEXT,__sb_methods|method table": 4176,
+  "app|__DATA_CONST,__const|local labels": 1205851,
+  "jdk|__DATA_CONST,__const|local labels": 335704,
+  "runtime|__DATA_CONST,__const|runtime": 144,
+  "runtime|__DATA_CONST,__const|local labels": 160,
+  "runtime|__DATA_CONST,__const|other": 43816,
+  "launcher|__DATA_CONST,__const|other": 40,
+  "system|__DATA_CONST,__got|other": 744,
+  "app|__DATA,__data|code+metadata": 52580,
+  "jdk|__DATA,__data|code+metadata": 9885,
+  "runtime|__DATA,__data|code+metadata": 200,
+  "runtime|__DATA,__data|runtime": 5976,
+  "runtime|__DATA,__data|other": 2748,
+  "system|__DATA,__thread_vars|code+metadata": 48,
+  "system|__DATA,__thread_vars|runtime": 72,
+  "system|__DATA,__thread_vars|other": 480,
+  "runtime|__DATA,__thread_bss|other": 12808,
+  "runtime|__DATA,__thread_bss|code+metadata": 16,
+  "runtime|__DATA,__thread_bss|runtime": 24,
+  "app|__DATA,__common|code+metadata": 23964,
+  "jdk|__DATA,__common|code+metadata": 2694,
+  "runtime|__DATA,__common|runtime": 2097156,
+  "app|__DATA,__bss|code+metadata": 8000,
+  "app|__DATA,__bss|string literals": 8000,
+  "app|__DATA,__bss|other": 1600,
+  "jdk|__DATA,__bss|other": 1144,
+  "jdk|__DATA,__bss|code+metadata": 200,
+  "jdk|__DATA,__bss|string literals": 1784,
+  "runtime|__DATA,__bss|code+metadata": 290864,
+  "runtime|__DATA,__bss|other": 794604,
+  "runtime|__DATA,__bss|runtime": 9316
+ },
+ "top_objects": [
+  [
+   "spacebound_runtime.o",
+   3715134
+  ],
+  [
+   "bench_g_G1",
+   61212
+  ],
+  [
+   "bench_g_G2",
+   61207
+  ],
+  [
+   "bench_g_G3",
+   61207
+  ],
+  [
+   "bench_g_G6",
+   61207
+  ],
+  [
+   "bench_g_G8",
+   61207
+  ],
+  [
+   "bench_g_G9",
+   61207
+  ],
+  [
+   "bench_g_G5",
+   61203
+  ],
+  [
+   "bench_g_G4",
+   61183
+  ],
+  [
+   "bench_g_G7",
+   61183
+  ],
+  [
+   "jdk_internal_misc_Unsafe",
+   59315
+  ],
+  [
+   "bench_g_G0",
+   56262
+  ],
+  [
+   "java_util_concurrent_ConcurrentHashMap",
+   43813
+  ],
+  [
+   "java_util_Formatter$FormatSpecifier",
+   29124
+  ],
+  [
+   "java_util_Locale",
+   25365
+  ],
+  [
+   "java_util_Arrays",
+   24153
+  ],
+  [
+   "java_util_Collections",
+   20110
+  ],
+  [
+   "java_math_BigInteger",
+   17810
+  ],
+  [
+   "sun_util_locale_BaseLocale",
+   16074
+  ],
+  [
+   "java_lang_Thread",
+   14984
+  ],
+  [
+   "java_util_HashMap",
+   14849
+  ],
+  [
+   "jdk_internal_access_SharedSecrets",
+   14693
+  ],
+  [
+   "java_util_ArrayList",
+   14438
+  ],
+  [
+   "java_util_concurrent_locks_AbstractQueuedSynchronizer",
+   14385
+  ],
+  [
+   "java_text_DecimalFormat",
+   13926
+  ],
+  [
+   "java_util_concurrent_ConcurrentHashMap$TreeBin",
+   12997
+  ],
+  [
+   "jdk_internal_access_JavaLangAccess",
+   12712
+  ],
+  [
+   "java_util_HashMap$TreeNode",
+   12612
+  ],
+  [
+   "java_util_Properties",
+   11948
+  ],
+  [
+   "java_lang_Math",
+   10982
+  ],
+  [
+   "jdk_internal_util_Preconditions",
+   10883
+  ],
+  [
+   "java_util_Formatter",
+   10800
+  ],
+  [
+   "jdk_internal_util_StaticProperty",
+   7692
+  ],
+  [
+   "jdk_internal_util_ArraysSupport",
+   7202
+  ],
+  [
+   "java_util_Map",
+   6770
+  ],
+  [
+   "java_util_List",
+   6562
+  ],
+  [
+   "java_util_AbstractMap",
+   6220
+  ],
+  [
+   "java_util_ImmutableCollections",
+   6204
+  ],
+  [
+   "java_lang_ref_ReferenceQueue",
+   5889
+  ],
+  [
+   "java_text_NumberFormat",
+   5774
+  ],
+  [
+   "java_util_StringJoiner",
+   5584
+  ],
+  [
+   "jdk_internal_misc_VM",
+   5494
+  ],
+  [
+   "java_util_Hashtable",
+   5452
+  ],
+  [
+   "linker synthesized",
+   5388
+  ],
+  [
+   "sun_util_locale_BaseLocale$Key",
+   5335
+  ],
+  [
+   "java_util_ImmutableCollections$MapN",
+   5330
+  ],
+  [
+   "sun_util_locale_LocaleUtils",
+   5312
+  ],
+  [
+   "java_io_ObjectStreamField",
+   5289
+  ],
+  [
+   "java_lang_Throwable",
+   4952
+  ],
+  [
+   "java_util_Collections$SynchronizedCollection",
+   4872
+  ],
+  [
+   "java_util_Locale$Category",
+   4845
+  ],
+  [
+   "java_util_concurrent_locks_ReentrantLock",
+   4697
+  ],
+  [
+   "java_util_Set",
+   4683
+  ],
+  [
+   "java_util_ImmutableCollections$AbstractImmutableList",
+   4520
+  ],
+  [
+   "sun_util_locale_LocaleExtensions",
+   4449
+  ],
+  [
+   "java_util_Properties$EntrySet",
+   4438
+  ],
+  [
+   "bench_p0_C10",
+   4387
+  ],
+  [
+   "bench_p0_C0",
+   4358
+  ],
+  [
+   "bench_p0_C110",
+   4352
+  ],
+  [
+   "bench_p0_C120",
+   4352
+  ],
+  [
+   "bench_p0_C130",
+   4352
+  ],
+  [
+   "bench_p0_C140",
+   4352
+  ],
+  [
+   "bench_p0_C150",
+   4352
+  ],
+  [
+   "bench_p0_C160",
+   4352
+  ],
+  [
+   "bench_p0_C170",
+   4352
+  ],
+  [
+   "bench_p0_C180",
+   4352
+  ],
+  [
+   "bench_p0_C190",
+   4352
+  ],
+  [
+   "bench_p0_C210",
+   4352
+  ],
+  [
+   "bench_p0_C220",
+   4352
+  ],
+  [
+   "bench_p0_C230",
+   4352
+  ],
+  [
+   "bench_p0_C240",
+   4352
+  ],
+  [
+   "bench_p0_C250",
+   4352
+  ],
+  [
+   "bench_p0_C260",
+   4352
+  ],
+  [
+   "bench_p0_C270",
+   4352
+  ],
+  [
+   "bench_p0_C280",
+   4352
+  ],
+  [
+   "bench_p0_C290",
+   4352
+  ],
+  [
+   "bench_p0_C310",
+   4352
+  ],
+  [
+   "bench_p0_C320",
+   4352
+  ],
+  [
+   "bench_p0_C330",
+   4352
+  ],
+  [
+   "bench_p0_C340",
+   4352
+  ],
+  [
+   "bench_p0_C350",
+   4352
+  ],
+  [
+   "bench_p0_C360",
+   4352
+  ],
+  [
+   "bench_p0_C370",
+   4352
+  ],
+  [
+   "bench_p0_C380",
+   4352
+  ],
+  [
+   "bench_p0_C390",
+   4352
+  ],
+  [
+   "bench_p0_C410",
+   4352
+  ],
+  [
+   "bench_p0_C420",
+   4352
+  ],
+  [
+   "bench_p0_C430",
+   4352
+  ],
+  [
+   "bench_p0_C440",
+   4352
+  ],
+  [
+   "bench_p0_C450",
+   4352
+  ],
+  [
+   "bench_p0_C460",
+   4352
+  ],
+  [
+   "bench_p0_C470",
+   4352
+  ],
+  [
+   "bench_p0_C480",
+   4352
+  ],
+  [
+   "bench_p0_C490",
+   4352
+  ],
+  [
+   "bench_p0_C510",
+   4352
+  ],
+  [
+   "bench_p0_C520",
+   4352
+  ],
+  [
+   "bench_p0_C530",
+   4352
+  ],
+  [
+   "bench_p0_C540",
+   4352
+  ],
+  [
+   "bench_p0_C550",
+   4352
+  ],
+  [
+   "bench_p0_C560",
+   4352
+  ],
+  [
+   "bench_p0_C570",
+   4352
+  ],
+  [
+   "bench_p0_C580",
+   4352
+  ],
+  [
+   "bench_p0_C590",
+   4352
+  ],
+  [
+   "bench_p0_C610",
+   4352
+  ],
+  [
+   "bench_p0_C620",
+   4352
+  ],
+  [
+   "bench_p0_C630",
+   4352
+  ],
+  [
+   "bench_p0_C640",
+   4352
+  ],
+  [
+   "bench_p0_C650",
+   4352
+  ],
+  [
+   "bench_p0_C660",
+   4352
+  ],
+  [
+   "bench_p0_C670",
+   4352
+  ],
+  [
+   "bench_p0_C690",
+   4352
+  ],
+  [
+   "bench_p0_C710",
+   4352
+  ],
+  [
+   "bench_p0_C720",
+   4352
+  ],
+  [
+   "bench_p0_C730",
+   4352
+  ],
+  [
+   "bench_p0_C740",
+   4352
+  ],
+  [
+   "bench_p0_C750",
+   4352
+  ],
+  [
+   "bench_p0_C760",
+   4352
+  ],
+  [
+   "bench_p0_C770",
+   4352
+  ],
+  [
+   "bench_p0_C780",
+   4352
+  ],
+  [
+   "bench_p0_C790",
+   4352
+  ],
+  [
+   "bench_p0_C810",
+   4352
+  ],
+  [
+   "bench_p0_C820",
+   4352
+  ],
+  [
+   "bench_p0_C830",
+   4352
+  ],
+  [
+   "bench_p0_C840",
+   4352
+  ],
+  [
+   "bench_p0_C850",
+   4352
+  ],
+  [
+   "bench_p0_C860",
+   4352
+  ],
+  [
+   "bench_p0_C870",
+   4352
+  ],
+  [
+   "bench_p0_C880",
+   4352
+  ],
+  [
+   "bench_p0_C890",
+   4352
+  ],
+  [
+   "bench_p0_C910",
+   4352
+  ],
+  [
+   "bench_p0_C920",
+   4352
+  ],
+  [
+   "bench_p0_C930",
+   4352
+  ],
+  [
+   "bench_p0_C940",
+   4352
+  ],
+  [
+   "bench_p0_C950",
+   4352
+  ],
+  [
+   "bench_p0_C960",
+   4352
+  ],
+  [
+   "bench_p0_C980",
+   4352
+  ],
+  [
+   "bench_p0_C990",
+   4352
+  ],
+  [
+   "java_util_AbstractCollection",
+   4350
+  ],
+  [
+   "bench_p0_C20",
+   4348
+  ],
+  [
+   "bench_p0_C30",
+   4348
+  ],
+  [
+   "bench_p0_C40",
+   4348
+  ],
+  [
+   "bench_p0_C50",
+   4348
+  ],
+  [
+   "bench_p0_C60",
+   4348
+  ],
+  [
+   "bench_p0_C680",
+   4348
+  ],
+  [
+   "bench_p0_C70",
+   4348
+  ],
+  [
+   "bench_p0_C80",
+   4348
+  ],
+  [
+   "bench_p0_C90",
+   4348
+  ],
+  [
+   "bench_p0_C970",
+   4348
+  ],
+  [
+   "java_util_ImmutableCollections$SetN",
+   4300
+  ],
+  [
+   "java_lang_ref_Reference",
+   4115
+  ],
+  [
+   "bench_p0_C100",
+   4104
+  ],
+  [
+   "bench_p0_C200",
+   4104
+  ],
+  [
+   "bench_p0_C300",
+   4104
+  ],
+  [
+   "bench_p0_C400",
+   4104
+  ],
+  [
+   "bench_p0_C500",
+   4104
+  ],
+  [
+   "bench_p0_C600",
+   4104
+  ],
+  [
+   "bench_p0_C700",
+   4104
+  ],
+  [
+   "bench_p0_C800",
+   4104
+  ],
+  [
+   "bench_p0_C900",
+   4104
+  ],
+  [
+   "jdk_internal_access_JavaLangAccessMethods",
+   4089
+  ],
+  [
+   "java_util_concurrent_locks_AbstractQueuedSynchronizer$ConditionObject",
+   4062
+  ],
+  [
+   "java_util_concurrent_ConcurrentHashMap$CollectionView",
+   3901
+  ],
+  [
+   "java_util_Collections$SingletonMap",
+   3706
+  ],
+  [
+   "java_util_Collections$EmptyList",
+   3699
+  ],
+  [
+   "java_lang_StackTraceElement",
+   3697
+  ],
+  [
+   "sun_util_locale_UnicodeLocaleExtension",
+   3678
+  ],
+  [
+   "java_util_ImmutableCollections$List12",
+   3675
+  ],
+  [
+   "java_util_Collections$EmptyMap",
+   3663
+  ],
+  [
+   "sun_util_locale_LocaleObjectCache",
+   3644
+  ],
+  [
+   "java_util_concurrent_ConcurrentHashMap$EntrySetView",
+   3589
+  ],
+  [
+   "java_util_concurrent_locks_ReentrantLock$Sync",
+   3585
+  ],
+  [
+   "bench_p0_C1",
+   3550
+  ],
+  [
+   "bench_p0_C11",
+   3549
+  ],
+  [
+   "bench_p0_C101",
+   3544
+  ],
+  [
+   "bench_p0_C102",
+   3544
+  ],
+  [
+   "bench_p0_C103",
+   3544
+  ],
+  [
+   "bench_p0_C104",
+   3544
+  ],
+  [
+   "bench_p0_C105",
+   3544
+  ],
+  [
+   "bench_p0_C106",
+   3544
+  ],
+  [
+   "bench_p0_C107",
+   3544
+  ],
+  [
+   "bench_p0_C108",
+   3544
+  ],
+  [
+   "bench_p0_C109",
+   3544
+  ],
+  [
+   "bench_p0_C111",
+   3544
+  ],
+  [
+   "bench_p0_C112",
+   3544
+  ],
+  [
+   "bench_p0_C113",
+   3544
+  ],
+  [
+   "bench_p0_C114",
+   3544
+  ],
+  [
+   "bench_p0_C115",
+   3544
+  ],
+  [
+   "bench_p0_C116",
+   3544
+  ],
+  [
+   "bench_p0_C117",
+   3544
+  ],
+  [
+   "bench_p0_C118",
+   3544
+  ],
+  [
+   "bench_p0_C119",
+   3544
+  ],
+  [
+   "bench_p0_C121",
+   3544
+  ],
+  [
+   "bench_p0_C122",
+   3544
+  ],
+  [
+   "bench_p0_C123",
+   3544
+  ],
+  [
+   "bench_p0_C124",
+   3544
+  ],
+  [
+   "bench_p0_C125",
+   3544
+  ],
+  [
+   "bench_p0_C126",
+   3544
+  ],
+  [
+   "bench_p0_C127",
+   3544
+  ],
+  [
+   "bench_p0_C128",
+   3544
+  ],
+  [
+   "bench_p0_C129",
+   3544
+  ]
+ ],
+ "top_symbols": [
+  {
+   "bytes": 2097152,
+   "name": "_spacebound_gc_cards",
+   "object": "spacebound_runtime.o",
+   "section": "__DATA,__common"
+  },
+  {
+   "bytes": 262144,
+   "name": "_sb_gc_map",
+   "object": "spacebound_runtime.o",
+   "section": "__DATA,__bss"
+  },
+  {
+   "bytes": 131072,
+   "name": "_reflect_memos",
+   "object": "spacebound_runtime.o",
+   "section": "__DATA,__bss"
+  },
+  {
+   "bytes": 65536,
+   "name": "_sb_bmp_type",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__const"
+  },
+  {
+   "bytes": 65536,
+   "name": "_registry",
+   "object": "spacebound_runtime.o",
+   "section": "__DATA,__bss"
+  },
+  {
+   "bytes": 65536,
+   "name": "_reflect_by_name",
+   "object": "spacebound_runtime.o",
+   "section": "__DATA,__bss"
+  },
+  {
+   "bytes": 65536,
+   "name": "_reflect_by_class",
+   "object": "spacebound_runtime.o",
+   "section": "__DATA,__bss"
+  },
+  {
+   "bytes": 65536,
+   "name": "_instance_sizes",
+   "object": "spacebound_runtime.o",
+   "section": "__DATA,__bss"
+  },
+  {
+   "bytes": 65536,
+   "name": "_iface_regs",
+   "object": "spacebound_runtime.o",
+   "section": "__DATA,__bss"
+  },
+  {
+   "bytes": 65536,
+   "name": "_enum_inits",
+   "object": "spacebound_runtime.o",
+   "section": "__DATA,__bss"
+  },
+  {
+   "bytes": 65536,
+   "name": "_enum_binding_buckets",
+   "object": "spacebound_runtime.o",
+   "section": "__DATA,__bss"
+  },
+  {
+   "bytes": 65536,
+   "name": "_direct_iface_regs",
+   "object": "spacebound_runtime.o",
+   "section": "__DATA,__bss"
+  },
+  {
+   "bytes": 65536,
+   "name": "_array_classes",
+   "object": "spacebound_runtime.o",
+   "section": "__DATA,__bss"
+  },
+  {
+   "bytes": 49660,
+   "name": "_sb_bench_sg_sG9_run__pI_qJ",
+   "object": "bench_g_G9",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 49660,
+   "name": "_sb_bench_sg_sG8_run__pI_qJ",
+   "object": "bench_g_G8",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 49660,
+   "name": "_sb_bench_sg_sG6_run__pI_qJ",
+   "object": "bench_g_G6",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 49660,
+   "name": "_sb_bench_sg_sG3_run__pI_qJ",
+   "object": "bench_g_G3",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 49660,
+   "name": "_sb_bench_sg_sG2_run__pI_qJ",
+   "object": "bench_g_G2",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 49660,
+   "name": "_sb_bench_sg_sG1_run__pI_qJ",
+   "object": "bench_g_G1",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 49656,
+   "name": "_sb_bench_sg_sG5_run__pI_qJ",
+   "object": "bench_g_G5",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 49636,
+   "name": "_sb_bench_sg_sG7_run__pI_qJ",
+   "object": "bench_g_G7",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 49636,
+   "name": "_sb_bench_sg_sG4_run__pI_qJ",
+   "object": "bench_g_G4",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 44828,
+   "name": "_sb_bench_sg_sG0_run__pI_qJ",
+   "object": "bench_g_G0",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 34296,
+   "name": "_sb_language_numbers",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__const"
+  },
+  {
+   "bytes": 32768,
+   "name": "_array_class_of.known",
+   "object": "spacebound_runtime.o",
+   "section": "__DATA,__bss"
+  },
+  {
+   "bytes": 26112,
+   "name": "l_sb_refl_m_jdk_sinternal_smisc_sUnsafe",
+   "object": "jdk_internal_misc_Unsafe",
+   "section": "__DATA_CONST,__const"
+  },
+  {
+   "bytes": 18528,
+   "name": "_jdk_pkgs",
+   "object": "spacebound_runtime.o",
+   "section": "__DATA_CONST,__const"
+  },
+  {
+   "bytes": 15808,
+   "name": "l_sb_refl_m_java_sutil_sArrays",
+   "object": "java_util_Arrays",
+   "section": "__DATA_CONST,__const"
+  },
+  {
+   "bytes": 14736,
+   "name": "l_sb_refl_a_jdk_sinternal_smisc_sUnsafe",
+   "object": "jdk_internal_misc_Unsafe",
+   "section": "__DATA_CONST,__const"
+  },
+  {
+   "bytes": 13256,
+   "name": "_rx_scripts",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__const"
+  },
+  {
+   "bytes": 12672,
+   "name": "_sb_wb_values",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__const"
+  },
+  {
+   "bytes": 12288,
+   "name": "_type_checks$tlv$init",
+   "object": "spacebound_runtime.o",
+   "section": "__DATA,__thread_bss"
+  },
+  {
+   "bytes": 12096,
+   "name": "_rx_block_names",
+   "object": "spacebound_runtime.o",
+   "section": "__DATA_CONST,__const"
+  },
+  {
+   "bytes": 12016,
+   "name": "_sb_gc_shared_cache",
+   "object": "spacebound_runtime.o",
+   "section": "__DATA,__bss"
+  },
+  {
+   "bytes": 9216,
+   "name": "l_sb_refl_m_java_smath_sBigInteger",
+   "object": "java_math_BigInteger",
+   "section": "__DATA_CONST,__const"
+  },
+  {
+   "bytes": 8964,
+   "name": "_sb_supp_type",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__const"
+  },
+  {
+   "bytes": 8192,
+   "name": "_permitted_classes",
+   "object": "spacebound_runtime.o",
+   "section": "__DATA,__bss"
+  },
+  {
+   "bytes": 8192,
+   "name": "_nestings",
+   "object": "spacebound_runtime.o",
+   "section": "__DATA,__bss"
+  },
+  {
+   "bytes": 8192,
+   "name": "_member_classes",
+   "object": "spacebound_runtime.o",
+   "section": "__DATA,__bss"
+  },
+  {
+   "bytes": 8192,
+   "name": "_class_signatures",
+   "object": "spacebound_runtime.o",
+   "section": "__DATA,__bss"
+  },
+  {
+   "bytes": 6876,
+   "name": "_sb_gc_collect_some",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 6464,
+   "name": "l_sb_refl_m_java_slang_sThread",
+   "object": "java_lang_Thread",
+   "section": "__DATA_CONST,__const"
+  },
+  {
+   "bytes": 6464,
+   "name": "l_sb_refl_m_java_slang_sMath",
+   "object": "java_lang_Math",
+   "section": "__DATA_CONST,__const"
+  },
+  {
+   "bytes": 5856,
+   "name": "_rx_alpha_ranges",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__const"
+  },
+  {
+   "bytes": 5696,
+   "name": "l_sb_refl_m_java_sutil_sconcurrent_sConcurrentHashMap",
+   "object": "java_util_concurrent_ConcurrentHashMap",
+   "section": "__DATA_CONST,__const"
+  },
+  {
+   "bytes": 5632,
+   "name": "_locale_numbers.recent",
+   "object": "spacebound_runtime.o",
+   "section": "__DATA,__bss"
+  },
+  {
+   "bytes": 5504,
+   "name": "l_sb_refl_m_java_sutil_sCollections",
+   "object": "java_util_Collections",
+   "section": "__DATA_CONST,__const"
+  },
+  {
+   "bytes": 5440,
+   "name": "l_sb_refl_m_jdk_sinternal_saccess_sJavaLangAccess",
+   "object": "jdk_internal_access_JavaLangAccess",
+   "section": "__DATA_CONST,__const"
+  },
+  {
+   "bytes": 5312,
+   "name": "l_sb_refl_m_java_stext_sDecimalFormat",
+   "object": "java_text_DecimalFormat",
+   "section": "__DATA_CONST,__const"
+  },
+  {
+   "bytes": 5272,
+   "name": "_sb_letter_ranges",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__const"
+  },
+  {
+   "bytes": 5240,
+   "name": "_rx_parse_piece",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 5120,
+   "name": "_rx_script_names",
+   "object": "spacebound_runtime.o",
+   "section": "__DATA_CONST,__const"
+  },
+  {
+   "bytes": 5000,
+   "name": "_sb_lower_ranges",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__const"
+  },
+  {
+   "bytes": 4856,
+   "name": "_sb_upper_ranges",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__const"
+  },
+  {
+   "bytes": 4800,
+   "name": "l_sb_refl_m_java_sutil_sLocale",
+   "object": "java_util_Locale",
+   "section": "__DATA_CONST,__const"
+  },
+  {
+   "bytes": 4724,
+   "name": "_sb_sun_sutil_slocale_sBaseLocale__lclinit_g__p_qV",
+   "object": "sun_util_locale_BaseLocale",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 4544,
+   "name": "l_sb_refl_m_jdk_sinternal_saccess_sSharedSecrets",
+   "object": "jdk_internal_access_SharedSecrets",
+   "section": "__DATA_CONST,__const"
+  },
+  {
+   "bytes": 4096,
+   "name": "l_sb_refl_m_java_sutil_sArrayList",
+   "object": "java_util_ArrayList",
+   "section": "__DATA_CONST,__const"
+  },
+  {
+   "bytes": 3648,
+   "name": "l_sb_refl_m_java_sutil_sProperties",
+   "object": "java_util_Properties",
+   "section": "__DATA_CONST,__const"
+  },
+  {
+   "bytes": 3596,
+   "name": "_sb_jdk_sinternal_sutil_sPreconditions_outOfBoundsMessage__pLjava_slang_sString_eLjava_sutil_sList_e_qLjava_slang_sString_e",
+   "object": "jdk_internal_util_Preconditions",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 3560,
+   "name": "_sb_wb_supp",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__const"
+  },
+  {
+   "bytes": 3440,
+   "name": "_rx_go",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 3332,
+   "name": "_register_builtins",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 3328,
+   "name": "l_sb_refl_m_java_sutil_sHashMap",
+   "object": "java_util_HashMap",
+   "section": "__DATA_CONST,__const"
+  },
+  {
+   "bytes": 3264,
+   "name": "l_sb_refl_m_java_sutil_sFormatter_dFormatSpecifier",
+   "object": "java_util_Formatter$FormatSpecifier",
+   "section": "__DATA_CONST,__const"
+  },
+  {
+   "bytes": 3136,
+   "name": "l_sb_refl_m_java_sutil_sList",
+   "object": "java_util_List",
+   "section": "__DATA_CONST,__const"
+  },
+  {
+   "bytes": 3132,
+   "name": "_spacebound_member_to_string",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 3100,
+   "name": "_spacebound_matcher_to_string",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 3036,
+   "name": "_sb_java_sutil_sLocale__lclinit_g__p_qV",
+   "object": "java_util_Locale",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 3031,
+   "name": "literal string: java/util/concurrent/ConcurrentHashMap$Node;java/util/concurrent/ConcurrentHashMap$Traverser;java/util/concurrent/ConcurrentHashMap$TreeBin;java/util/concurrent/ConcurrentHashMap$TreeNode;java/util/concurrent/ConcurrentHashMap$ReservationNode;java/util/concurrent/ConcurrentHashMap$KeySetView;java/util/concurrent/ConcurrentHashMap$ValuesView;java/util/concurrent/ConcurrentHashMap$EntrySetView;java/util/concurrent/ConcurrentHashMap$Segment;java/util/concurrent/ConcurrentHashMap$KeyIterator;java/util/concurrent/ConcurrentHashMap$ValueIterator;java/util/concurrent/ConcurrentHashMap$CounterCell;java/util/concurrent/ConcurrentHashMap$ForwardingNode;java/util/concurrent/ConcurrentHashMap$ForEachMappingTask;java/util/concurrent/ConcurrentHashMap$BulkTask;java/util/concurrent/ConcurrentHashMap$ForEachTransformedMappingTask;java/util/concurrent/ConcurrentHashMap$SearchMappingsTask;java/util/concurrent/ConcurrentHashMap$MapReduceMappingsTask;java/util/concurrent/ConcurrentHashMap$MapReduceMappingsToDoubleTask;java/util/concurrent/ConcurrentHashMap$MapReduceMappingsToLongTask;java/util/concurrent/ConcurrentHashMap$MapReduceMappingsToIntTask;java/util/concurrent/ConcurrentHashMap$ForEachKeyTask;java/util/concurrent/ConcurrentHashMap$ForEachTransformedKeyTask;java/util/concurrent/ConcurrentHashMap$SearchKeysTask;java/util/concurrent/ConcurrentHashMap$ReduceKeysTask;java/util/concurrent/ConcurrentHashMap$MapReduceKeysTask;java/util/concurrent/ConcurrentHashMap$MapReduceKeysToDoubleTask;java/util/concurrent/ConcurrentHashMap$MapReduceKeysToLongTask;java/util/concurrent/ConcurrentHashMap$MapReduceKeysToIntTask;java/util/concurrent/ConcurrentHashMap$ForEachValueTask;java/util/concurrent/ConcurrentHashMap$ForEachTransformedValueTask;java/util/concurrent/ConcurrentHashMap$SearchValuesTask;java/util/concurrent/ConcurrentHashMap$ReduceValuesTask;java/util/concurrent/ConcurrentHashMap$MapReduceValuesTask;java/util/concurrent/ConcurrentHashMap$MapReduceValuesToDoubleTask;java/util/concurrent/ConcurrentHashMap$MapReduceValuesToLongTask;java/util/concurrent/ConcurrentHashMap$MapReduceValuesToIntTask;java/util/concurrent/ConcurrentHashMap$ForEachEntryTask;java/util/concurrent/ConcurrentHashMap$ForEachTransformedEntryTask;java/util/concurrent/ConcurrentHashMap$SearchEntriesTask;java/util/concurrent/ConcurrentHashMap$ReduceEntriesTask;java/util/concurrent/ConcurrentHashMap$MapReduceEntriesTask;java/util/concurrent/ConcurrentHashMap$MapReduceEntriesToDoubleTask;java/util/concurrent/ConcurrentHashMap$MapReduceEntriesToLongTask;java/util/concurrent/ConcurrentHashMap$MapReduceEntriesToIntTask;java/util/concurrent/ConcurrentHashMap$CollectionView;java/util/concurrent/ConcurrentHashMap$EntrySpliterator;java/util/concurrent/ConcurrentHashMap$ValueSpliterator;java/util/concurrent/ConcurrentHashMap$KeySpliterator;java/util/concurrent/ConcurrentHashMap$MapEntry;java/util/concurrent/ConcurrentHashMap$EntryIterator;java/util/concurrent/ConcurrentHashMap$BaseIterator;java/util/concurrent/ConcurrentHashMap$TableStack;",
+   "object": "java_util_concurrent_ConcurrentHashMap",
+   "section": "__TEXT,__cstring"
+  },
+  {
+   "bytes": 3028,
+   "name": "_inflate_all",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 3020,
+   "name": "_spacebound_string_compare",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 3008,
+   "name": "l_sb_refl_m_java_stext_sNumberFormat",
+   "object": "java_text_NumberFormat",
+   "section": "__DATA_CONST,__const"
+  },
+  {
+   "bytes": 2988,
+   "name": "_sb_java_sutil_sconcurrent_sConcurrentHashMap_transfer__p_aLjava_sutil_sconcurrent_sConcurrentHashMap_dNode_e_aLjava_sutil_sconcurrent_sConcurrentHashMap_dNode_e_qV",
+   "object": "java_util_concurrent_ConcurrentHashMap",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 2868,
+   "name": "_sysprop_seed",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 2824,
+   "name": "l_sb_jdk_sinternal_smisc_sUnsafe_vtable",
+   "object": "jdk_internal_misc_Unsafe",
+   "section": "__DATA_CONST,__const"
+  },
+  {
+   "bytes": 2640,
+   "name": "l_sb_refl_f_java_stext_sDecimalFormat",
+   "object": "java_text_DecimalFormat",
+   "section": "__DATA_CONST,__const"
+  },
+  {
+   "bytes": 2624,
+   "name": "l_sb_refl_m_java_sutil_sconcurrent_slocks_sAbstractQueuedSynchronizer",
+   "object": "java_util_concurrent_locks_AbstractQueuedSynchronizer",
+   "section": "__DATA_CONST,__const"
+  },
+  {
+   "bytes": 2624,
+   "name": "l_sb_refl_m_java_sutil_sHashtable",
+   "object": "java_util_Hashtable",
+   "section": "__DATA_CONST,__const"
+  },
+  {
+   "bytes": 2616,
+   "name": "_rx_blocks",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__const"
+  },
+  {
+   "bytes": 2552,
+   "name": "_spacebound_integer_parse_range",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 2552,
+   "name": "_sb_jdk_sinternal_sutil_sStaticProperty__lclinit_g__p_qV",
+   "object": "jdk_internal_util_StaticProperty",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 2496,
+   "name": "l_sb_refl_m_java_sutil_sMap",
+   "object": "java_util_Map",
+   "section": "__DATA_CONST,__const"
+  },
+  {
+   "bytes": 2440,
+   "name": "_spacebound_sb_append_charsequence",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 2400,
+   "name": "_spacebound_pattern_quote",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 2400,
+   "name": "_sb_gc_partial",
+   "object": "spacebound_runtime.o",
+   "section": "__DATA,__bss"
+  },
+  {
+   "bytes": 2400,
+   "name": "_sb_gc_move.staying",
+   "object": "spacebound_runtime.o",
+   "section": "__DATA,__bss"
+  },
+  {
+   "bytes": 2400,
+   "name": "_sb_gc_move.objects",
+   "object": "spacebound_runtime.o",
+   "section": "__DATA,__bss"
+  },
+  {
+   "bytes": 2400,
+   "name": "_sb_gc_move.leaving",
+   "object": "spacebound_runtime.o",
+   "section": "__DATA,__bss"
+  },
+  {
+   "bytes": 2400,
+   "name": "_sb_gc_move.chunks",
+   "object": "spacebound_runtime.o",
+   "section": "__DATA,__bss"
+  },
+  {
+   "bytes": 2400,
+   "name": "_sb_gc_current",
+   "object": "spacebound_runtime.o",
+   "section": "__DATA,__bss"
+  },
+  {
+   "bytes": 2380,
+   "name": "_sb_upper_to",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__const"
+  },
+  {
+   "bytes": 2380,
+   "name": "_sb_upper_from",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__const"
+  },
+  {
+   "bytes": 2348,
+   "name": "_spacebound_proxy_invoke",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 2346,
+   "name": "_sb_lower_to",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__const"
+  },
+  {
+   "bytes": 2346,
+   "name": "_sb_lower_from",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__const"
+  },
+  {
+   "bytes": 2312,
+   "name": "_string_map_case",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 2248,
+   "name": "_spacebound_sb_append_subsequence",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 2232,
+   "name": "_spacebound_string_indexof",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 2212,
+   "name": "_spacebound_object_tostring",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 2208,
+   "name": "_rx_parse_property",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 2172,
+   "name": "_sb_gc_mark_places",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 2152,
+   "name": "_sb_java_sutil_sImmutableCollections__lclinit_g__p_qV",
+   "object": "java_util_ImmutableCollections",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 2144,
+   "name": "_anno_str_value",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 2136,
+   "name": "_rx_class_has",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 2112,
+   "name": "l_sb_refl_m_jdk_sinternal_smisc_sVM",
+   "object": "jdk_internal_misc_VM",
+   "section": "__DATA_CONST,__const"
+  },
+  {
+   "bytes": 2112,
+   "name": "l_sb_refl_a_java_slang_sMath",
+   "object": "java_lang_Math",
+   "section": "__DATA_CONST,__const"
+  },
+  {
+   "bytes": 2080,
+   "name": "_sb_supp_upper",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__const"
+  },
+  {
+   "bytes": 2080,
+   "name": "_sb_supp_lower",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__const"
+  },
+  {
+   "bytes": 2064,
+   "name": "l_sb_refl_f_java_sutil_sLocale",
+   "object": "java_util_Locale",
+   "section": "__DATA_CONST,__const"
+  },
+  {
+   "bytes": 2064,
+   "name": "l_sb_refl_f_java_smath_sBigInteger",
+   "object": "java_math_BigInteger",
+   "section": "__DATA_CONST,__const"
+  },
+  {
+   "bytes": 2052,
+   "name": "_sb_gc_classes",
+   "object": "spacebound_runtime.o",
+   "section": "__DATA,__bss"
+  },
+  {
+   "bytes": 2048,
+   "name": "_spacebound_short_valueof.cache",
+   "object": "spacebound_runtime.o",
+   "section": "__DATA,__bss"
+  },
+  {
+   "bytes": 2048,
+   "name": "_spacebound_long_valueof.cache",
+   "object": "spacebound_runtime.o",
+   "section": "__DATA,__bss"
+  },
+  {
+   "bytes": 2048,
+   "name": "_spacebound_integer_valueof.cache",
+   "object": "spacebound_runtime.o",
+   "section": "__DATA,__bss"
+  },
+  {
+   "bytes": 2048,
+   "name": "_spacebound_byte_valueof.cache",
+   "object": "spacebound_runtime.o",
+   "section": "__DATA,__bss"
+  },
+  {
+   "bytes": 2040,
+   "name": "_sb_upper_exp",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__const"
+  },
+  {
+   "bytes": 1912,
+   "name": "_rx_parse_class_items",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 1888,
+   "name": "_builtin_class_modifiers.table",
+   "object": "spacebound_runtime.o",
+   "section": "__DATA_CONST,__const"
+  },
+  {
+   "bytes": 1880,
+   "name": "_spacebound_string_equals_ignore_case",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 1856,
+   "name": "literal string: java/util/Collections$UnmodifiableCollection;java/util/Collections$UnmodifiableSequencedCollection;java/util/Collections$UnmodifiableSet;java/util/Collections$UnmodifiableSequencedSet;java/util/Collections$UnmodifiableSortedSet;java/util/Collections$UnmodifiableNavigableSet;java/util/Collections$UnmodifiableList;java/util/Collections$UnmodifiableRandomAccessList;java/util/Collections$UnmodifiableMap;java/util/Collections$UnmodifiableSequencedMap;java/util/Collections$UnmodifiableSortedMap;java/util/Collections$UnmodifiableNavigableMap;java/util/Collections$SynchronizedCollection;java/util/Collections$SynchronizedSet;java/util/Collections$SynchronizedSortedSet;java/util/Collections$SynchronizedNavigableSet;java/util/Collections$SynchronizedRandomAccessList;java/util/Collections$SynchronizedList;java/util/Collections$SynchronizedMap;java/util/Collections$SynchronizedSortedMap;java/util/Collections$SynchronizedNavigableMap;java/util/Collections$CheckedCollection;java/util/Collections$CheckedQueue;java/util/Collections$CheckedSet;java/util/Collections$CheckedSortedSet;java/util/Collections$CheckedNavigableSet;java/util/Collections$CheckedRandomAccessList;java/util/Collections$CheckedList;java/util/Collections$CheckedMap;java/util/Collections$CheckedSortedMap;java/util/Collections$CheckedNavigableMap;java/util/Collections$EmptyIterator;java/util/Collections$EmptyListIterator;java/util/Collections$EmptyEnumeration;java/util/Collections$SingletonSet;java/util/Collections$SingletonList;java/util/Collections$SingletonMap;java/util/Collections$CopiesList;java/util/Collections$ReverseComparator;java/util/Collections$ReverseComparator2;java/util/Collections$SetFromMap;java/util/Collections$SequencedSetFromMap;java/util/Collections$AsLIFOQueue;java/util/Collections$EmptySet;java/util/Collections$EmptyList;java/util/Collections$EmptyMap;",
+   "object": "java_util_Collections",
+   "section": "__TEXT,__cstring"
+  },
+  {
+   "bytes": 1856,
+   "name": "l_sb_refl_m_jdk_sinternal_sutil_sArraysSupport",
+   "object": "jdk_internal_util_ArraysSupport",
+   "section": "__DATA_CONST,__const"
+  },
+  {
+   "bytes": 1856,
+   "name": "l_sb_refl_m_java_sutil_sSet",
+   "object": "java_util_Set",
+   "section": "__DATA_CONST,__const"
+  },
+  {
+   "bytes": 1824,
+   "name": "_spacebound_concat",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 1784,
+   "name": "_sb_set_units",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 1776,
+   "name": "l_sb_refl_f_java_sutil_sconcurrent_sConcurrentHashMap",
+   "object": "java_util_concurrent_ConcurrentHashMap",
+   "section": "__DATA_CONST,__const"
+  },
+  {
+   "bytes": 1768,
+   "name": "_sb_java_sutil_sconcurrent_sConcurrentHashMap_replaceNode__pLjava_slang_sObject_eLjava_slang_sObject_eLjava_slang_sObject_e_qLjava_slang_sObject_e",
+   "object": "java_util_concurrent_ConcurrentHashMap",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 1768,
+   "name": "_proxy_class_for",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 1760,
+   "name": "_annotation_to_string",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 1740,
+   "name": "_sb_java_sutil_sconcurrent_sConcurrentHashMap_putVal__pLjava_slang_sObject_eLjava_slang_sObject_eZ_qLjava_slang_sObject_e",
+   "object": "java_util_concurrent_ConcurrentHashMap",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 1716,
+   "name": "_sb_java_sutil_sconcurrent_slocks_sAbstractQueuedSynchronizer_acquire__pLjava_sutil_sconcurrent_slocks_sAbstractQueuedSynchronizer_dNode_eIZZZJ_qI",
+   "object": "java_util_concurrent_locks_AbstractQueuedSynchronizer",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 1688,
+   "name": "_rx_match_apart",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 1680,
+   "name": "l_sb_refl_f_jdk_sinternal_saccess_sSharedSecrets",
+   "object": "jdk_internal_access_SharedSecrets",
+   "section": "__DATA_CONST,__const"
+  },
+  {
+   "bytes": 1628,
+   "name": "_format_fp",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 1588,
+   "name": "_rx_escaped_point",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 1584,
+   "name": "_sb_java_sutil_sconcurrent_sConcurrentHashMap__lclinit_g__p_qV",
+   "object": "java_util_concurrent_ConcurrentHashMap",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 1564,
+   "name": "_sb_java_sutil_sconcurrent_sConcurrentHashMap_fullAddCount__pJZ_qV",
+   "object": "java_util_concurrent_ConcurrentHashMap",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 1560,
+   "name": "_rx_find_property.general",
+   "object": "spacebound_runtime.o",
+   "section": "__DATA_CONST,__const"
+  },
+  {
+   "bytes": 1541,
+   "name": "_sb_line_rows",
+   "object": "bench_g_G9",
+   "section": "__TEXT,__sb_lines"
+  },
+  {
+   "bytes": 1541,
+   "name": "_sb_line_rows",
+   "object": "bench_g_G8",
+   "section": "__TEXT,__sb_lines"
+  },
+  {
+   "bytes": 1541,
+   "name": "_sb_line_rows",
+   "object": "bench_g_G7",
+   "section": "__TEXT,__sb_lines"
+  },
+  {
+   "bytes": 1541,
+   "name": "_sb_line_rows",
+   "object": "bench_g_G6",
+   "section": "__TEXT,__sb_lines"
+  },
+  {
+   "bytes": 1541,
+   "name": "_sb_line_rows",
+   "object": "bench_g_G5",
+   "section": "__TEXT,__sb_lines"
+  },
+  {
+   "bytes": 1541,
+   "name": "_sb_line_rows",
+   "object": "bench_g_G4",
+   "section": "__TEXT,__sb_lines"
+  },
+  {
+   "bytes": 1541,
+   "name": "_sb_line_rows",
+   "object": "bench_g_G3",
+   "section": "__TEXT,__sb_lines"
+  },
+  {
+   "bytes": 1541,
+   "name": "_sb_line_rows",
+   "object": "bench_g_G2",
+   "section": "__TEXT,__sb_lines"
+  },
+  {
+   "bytes": 1541,
+   "name": "_sb_line_rows",
+   "object": "bench_g_G1",
+   "section": "__TEXT,__sb_lines"
+  },
+  {
+   "bytes": 1538,
+   "name": "_sb_line_rows",
+   "object": "bench_g_G0",
+   "section": "__TEXT,__sb_lines"
+  },
+  {
+   "bytes": 1532,
+   "name": "_sb_java_sutil_sLocale_toString__p_qLjava_slang_sString_e",
+   "object": "java_util_Locale",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 1508,
+   "name": "_direct_interface_name",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 1500,
+   "name": "_new_annotation",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 1496,
+   "name": "_sb_java_sutil_sFormatter_dFormatSpecifier_print__pLjava_sutil_sFormatter_eLjava_smath_sBigInteger_eLjava_sutil_sLocale_e_qV",
+   "object": "java_util_Formatter$FormatSpecifier",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 1488,
+   "name": "l_sb_refl_f_java_sutil_sFormatter_dDateTime",
+   "object": "java_util_Formatter$DateTime",
+   "section": "__DATA_CONST,__const"
+  },
+  {
+   "bytes": 1472,
+   "name": "l_sb_refl_m_java_sutil_sCollections_dEmptyMap",
+   "object": "java_util_Collections$EmptyMap",
+   "section": "__DATA_CONST,__const"
+  },
+  {
+   "bytes": 1472,
+   "name": "_sb_java_sutil_sconcurrent_sConcurrentHashMap_dTreeBin_removeTreeNode__pLjava_sutil_sconcurrent_sConcurrentHashMap_dTreeNode_e_qZ",
+   "object": "java_util_concurrent_ConcurrentHashMap$TreeBin",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 1468,
+   "name": "_natural_compare",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 1460,
+   "name": "_spacebound_string_get_chars",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 1416,
+   "name": "_spacebound_arraycopy",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 1412,
+   "name": "_spacebound_clinit_failed",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 1408,
+   "name": "l_sb_refl_m_java_slang_sThrowable",
+   "object": "java_lang_Throwable",
+   "section": "__DATA_CONST,__const"
+  },
+  {
+   "bytes": 1400,
+   "name": "_sb_jdk_sinternal_smisc_sUnsafe__lclinit_g__p_qV",
+   "object": "jdk_internal_misc_Unsafe",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 1389,
+   "name": "_sb_line_rows",
+   "object": "java_util_Formatter$FormatSpecifier",
+   "section": "__TEXT,__sb_lines"
+  },
+  {
+   "bytes": 1376,
+   "name": "_spacebound_sb_insert_string",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 1364,
+   "name": "_annotation_slot_value",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 1344,
+   "name": "l_sb_refl_m_java_sutil_sObjects",
+   "object": "java_util_Objects",
+   "section": "__DATA_CONST,__const"
+  },
+  {
+   "bytes": 1344,
+   "name": "l_sb_refl_m_java_sutil_sCollections_dSynchronizedCollection",
+   "object": "java_util_Collections$SynchronizedCollection",
+   "section": "__DATA_CONST,__const"
+  },
+  {
+   "bytes": 1344,
+   "name": "l_sb_refl_m_java_slang_sStackTraceElement",
+   "object": "java_lang_StackTraceElement",
+   "section": "__DATA_CONST,__const"
+  },
+  {
+   "bytes": 1344,
+   "name": "l_sb_refl_f_sun_sutil_slocale_sBaseLocale",
+   "object": "sun_util_locale_BaseLocale",
+   "section": "__DATA_CONST,__const"
+  },
+  {
+   "bytes": 1344,
+   "name": "_sb_java_sutil_sHashMap_resize__p_q_aLjava_sutil_sHashMap_dNode_e",
+   "object": "java_util_HashMap",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 1340,
+   "name": "_executable_to_string",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 1324,
+   "name": "_spacebound_string_substring",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 1312,
+   "name": "_sb_java_sutil_sFormatter_dFormatSpecifier_print__pLjava_sutil_sFormatter_eJLjava_sutil_sLocale_e_qV",
+   "object": "java_util_Formatter$FormatSpecifier",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 1312,
+   "name": "_sb_java_sutil_sFormatter_dFormatSpecifier_printCharacter__pLjava_sutil_sFormatter_eLjava_slang_sObject_eLjava_sutil_sLocale_e_qV",
+   "object": "java_util_Formatter$FormatSpecifier",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 1304,
+   "name": "_sb_java_sutil_sFormatter_format__pLjava_sutil_sLocale_eLjava_slang_sString_e_aLjava_slang_sObject_e_qLjava_sutil_sFormatter_e",
+   "object": "java_util_Formatter",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 1300,
+   "name": "_text_place",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 1300,
+   "name": "_sb_line_rows",
+   "object": "java_util_concurrent_ConcurrentHashMap",
+   "section": "__TEXT,__sb_lines"
+  },
+  {
+   "bytes": 1296,
+   "name": "l_sb_refl_f_java_slang_sThread",
+   "object": "java_lang_Thread",
+   "section": "__DATA_CONST,__const"
+  },
+  {
+   "bytes": 1292,
+   "name": "_host_locale",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 1280,
+   "name": "l_sb_refl_m_java_sutil_sCollections_dSingletonMap",
+   "object": "java_util_Collections$SingletonMap",
+   "section": "__DATA_CONST,__const"
+  },
+  {
+   "bytes": 1280,
+   "name": "l_sb_refl_m_java_sutil_sCollection",
+   "object": "java_util_Collection",
+   "section": "__DATA_CONST,__const"
+  },
+  {
+   "bytes": 1280,
+   "name": "_spacebound_check_cast",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 1256,
+   "name": "_sb_sun_sutil_slocale_sBaseLocale_toString__p_qLjava_slang_sString_e",
+   "object": "sun_util_locale_BaseLocale",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 1248,
+   "name": "_sb_java_sutil_sconcurrent_sConcurrentHashMap_dTreeBin_putTreeVal__pILjava_slang_sObject_eLjava_slang_sObject_e_qLjava_sutil_sconcurrent_sConcurrentHashMap_dTreeNode_e",
+   "object": "java_util_concurrent_ConcurrentHashMap$TreeBin",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 1224,
+   "name": "_sb_java_sutil_sImmutableCollections_dMapN__linit_g__p_aLjava_slang_sObject_e_qV",
+   "object": "java_util_ImmutableCollections$MapN",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 1220,
+   "name": "_sb_jdk_sinternal_sutil_sArraysSupport__lclinit_g__p_qV",
+   "object": "jdk_internal_util_ArraysSupport",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 1216,
+   "name": "l_sb_refl_m_sun_sutil_slocale_sLocaleUtils",
+   "object": "sun_util_locale_LocaleUtils",
+   "section": "__DATA_CONST,__const"
+  },
+  {
+   "bytes": 1216,
+   "name": "l_sb_refl_m_jdk_sinternal_sutil_sStaticProperty",
+   "object": "jdk_internal_util_StaticProperty",
+   "section": "__DATA_CONST,__const"
+  },
+  {
+   "bytes": 1216,
+   "name": "l_sb_refl_m_jdk_sinternal_saccess_sJavaLangAccessMethods",
+   "object": "jdk_internal_access_JavaLangAccessMethods",
+   "section": "__DATA_CONST,__const"
+  },
+  {
+   "bytes": 1216,
+   "name": "l_sb_refl_m_java_sutil_sconcurrent_slocks_sReentrantLock",
+   "object": "java_util_concurrent_locks_ReentrantLock",
+   "section": "__DATA_CONST,__const"
+  },
+  {
+   "bytes": 1216,
+   "name": "l_sb_refl_m_java_sutil_sAbstractList",
+   "object": "java_util_AbstractList",
+   "section": "__DATA_CONST,__const"
+  },
+  {
+   "bytes": 1216,
+   "name": "l_sb_refl_m_java_slang_sref_sReference",
+   "object": "java_lang_ref_Reference",
+   "section": "__DATA_CONST,__const"
+  },
+  {
+   "bytes": 1216,
+   "name": "l_sb_refl_c_java_sutil_sFormatter",
+   "object": "java_util_Formatter",
+   "section": "__DATA_CONST,__const"
+  },
+  {
+   "bytes": 1216,
+   "name": "_sb_java_sutil_sFormatter_parse__pLjava_slang_sString_e_qLjava_sutil_sList_e",
+   "object": "java_util_Formatter",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 1208,
+   "name": "_rx_emoji",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__const"
+  },
+  {
+   "bytes": 1172,
+   "name": "_spacebound_string_hash",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 1172,
+   "name": "_sb_sun_sutil_slocale_sBaseLocale_getInstance__pLjava_slang_sString_eLjava_slang_sString_eLjava_slang_sString_eLjava_slang_sString_e_qLsun_sutil_slocale_sBaseLocale_e",
+   "object": "sun_util_locale_BaseLocale",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 1172,
+   "name": "_sb_java_sutil_sHashMap_dTreeNode_split__pLjava_sutil_sHashMap_e_aLjava_sutil_sHashMap_dNode_eII_qV",
+   "object": "java_util_HashMap$TreeNode",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 1168,
+   "name": "_rx_parse_alt",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 1164,
+   "name": "_spacebound_clinit_erroneous",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  },
+  {
+   "bytes": 1164,
+   "name": "_outlined_class",
+   "object": "spacebound_runtime.o",
+   "section": "__TEXT,__text"
+  }
+ ],
+ "dead_stripped_by_component": {
+  "app": 260432,
+  "jdk": 132545,
+  "runtime": 2735291,
+  "launcher": 20
+ }
+}

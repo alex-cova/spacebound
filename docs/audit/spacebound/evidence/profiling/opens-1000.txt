@@ -1,0 +1,15 @@
+pid 76916 opens 4878 distinct 3656 stat+lstat 4755
+  ext .class  1218 opens
+  ext .jmod   4 opens
+  ext .ll     1196 opens
+  ext .o      2329 opens
+  ext .bin    1 opens
+  ext .c      1 opens
+  ext .h      22 opens
+  ext other   107 opens
+  x3     /private/var/tmp/sb-audit/bench-work/classes-1000/classes
+  x3     /private/var/tmp/sb-audit/bench-work/classes-1000/classes/bench/p0
+  x76    /dev/null
+  x3     /private/var/tmp/sb-audit/bench-work/classes-1000/classes/bench/g
+  x3     /private/var/tmp/sb-audit/bench-work/classes-1000/classes/bench
+  x4     /Users/alex/.sdkman/candidates/java/21.0.11-oracle/jmods/java.base.jmod

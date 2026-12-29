@@ -1,0 +1,4 @@
+Error: Missing value for '-j <jobs>'
+Help:  -j <jobs>  Maximum parallel Clang jobs.
+Usage: spacebound build [<options>] [<inputs> ...]
+  See 'spacebound build --help' for more information.

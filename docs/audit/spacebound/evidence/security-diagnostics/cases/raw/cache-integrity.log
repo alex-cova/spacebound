@@ -1,0 +1,24 @@
+C1 first build exit=0 run: hello 0
+C1 Hello object: objects/5c/e50ec82b90ebe74ea84925d059a7d32e94fc2cfdc403fc220c54d16524dcb7.o
+C1 rebuild to new -o after patching cached object: exit=0; hits 23 misses 0 layers {"build_record": {"hit": false}, "link": {"skipped": false}, "module_index": {"hits": 21, "misses": 0}, "object": {"hits": 2, "misses": 0}, "reachability": {"hits": 3, "misses": 0}} miss_reasons {}
+C1 new executable prints: HACKD 0
+C2 garbage object: exit=1; stderr: pression -o /tmp/sb-audit/secdiag/work/cachetests/c2-b.tmp.75054 ld: unknown file type in '/var/folders/3f/7dw5_v3d6qq3ymb859wvtztr0000gn/T/spacebound-build-D7C0D871-7B22-452A-BCFD-79F4557744E2/Hello-185f8db32271fe25.o' clang: error: linker command failed with exit code 1 (use -v to see invocation) 
+C2 second rebuild (does the cache heal?): exit=1
+C2 with --no-cache: exit=0
+C3 empty object: exit=0; run: hello 0; hits 22 misses 1 layers {"build_record": {"hit": false}, "link": {"skipped": false}, "module_index": {"hits": 20, "misses": 1}, "object": {"hits": 2, "misses": 1}, "reachability": {"hits": 3, "misses": 0}} miss_reasons {"cached object missing or unreadable": 1}
+C4 garbled module index: exit=0; hits 23 misses 0 layers {"build_record": {"hit": false}, "link": {"skipped": false}, "module_index": {"hits": 0, "misses": 21}, "object": {"hits": 23, "misses": 0}, "reachability": {"hits": 3, "misses": 0}} miss_reasons {"cache index unreadable or corrupt": 21}
+C5 summary file: reachability/summaries/5b2bae63e0c2e76945007ece52bdc2b688c454c4a28ac901d9cd1a78dc32919e.bin (1529 bytes)
+C5 huge string count: exit=0; maxrss: 84754432; run: hello 0
+C5 summary stats: loaded 0 hits 0 misses 3
+C5 truncated summary: exit=0; run: hello 0
+C6 garbled build record, same -o: exit=0; up_to_date=None
+C6 garbled link stamp: exit=0; link_skipped=False
+C7 poisoned clangVersion: exit=0; hits 0 misses 23 layers {"build_record": {"hit": false}, "link": {"skipped": false}, "module_index": {"hits": 0, "misses": 21}, "object": {"hits": 0, "misses": 23}, "reachability": {"hits": 3, "misses": 0}} miss_reasons {"no prior cache context (first build or build inputs/options changed)": 21}
+C7 objects keyed with new version string (cache misses expected if version is in key): see above; verbose mentions: 
+C8 build with old selection: exit=0; hits 0 misses 23 layers {"build_record": {"hit": false}, "link": {"skipped": false}, "module_index": {"hits": 0, "misses": 21}, "object": {"hits": 0, "misses": 23}, "reachability": {"hits": 0, "misses": 3}} miss_reasons {"no prior cache context (first build or build inputs/options changed)": 21}
+C8 after switch, 'spacebound version' reports: clang version: Apple clang version 99.0.0 (simulated newer Xcode)
+C8 build after switch (new -o): exit=0; hits 23 misses 0 layers {"build_record": {"hit": false}, "link": {"skipped": false}, "module_index": {"hits": 21, "misses": 0}, "object": {"hits": 2, "misses": 0}, "reachability": {"hits": 3, "misses": 0}} miss_reasons {}
+C8 cached toolchain entry still says: {"clangVersion":"Apple clang version 21.0.0 (clang-2100.5.3.3)","targetTriple":"arm64-apple-darwin27.3.0"}
+C9 dry run exit=0: spacebound: would remove 2 files, 31 B from /tmp/sb-audit/secdiag/work/cachetests/not-a-cache 
+C9 clean exit=0: spacebound: cleaned /tmp/sb-audit/secdiag/work/cachetests/not-a-cache (2 files, 31 B) 
+C9 left in the directory: ./src/main.c 

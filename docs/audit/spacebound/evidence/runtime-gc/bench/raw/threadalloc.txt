@@ -1,0 +1,196 @@
+# talloc-O2: /tmp/sb-audit/runtime/out/threadalloc-O2 1 25000000 x10
+## run 0 exit=0
+case=t1 wall_ms=145.2 million_allocs_per_sec=172.2 checksum=39062487500000
+## run 1 exit=0
+case=t1 wall_ms=135.7 million_allocs_per_sec=184.2 checksum=39062487500000
+## run 2 exit=0
+case=t1 wall_ms=124.8 million_allocs_per_sec=200.3 checksum=39062487500000
+## run 3 exit=0
+case=t1 wall_ms=121.2 million_allocs_per_sec=206.3 checksum=39062487500000
+## run 4 exit=0
+case=t1 wall_ms=123.0 million_allocs_per_sec=203.2 checksum=39062487500000
+## run 5 exit=0
+case=t1 wall_ms=161.9 million_allocs_per_sec=154.4 checksum=39062487500000
+## run 6 exit=0
+case=t1 wall_ms=138.2 million_allocs_per_sec=181.0 checksum=39062487500000
+## run 7 exit=0
+case=t1 wall_ms=136.9 million_allocs_per_sec=182.6 checksum=39062487500000
+## run 8 exit=0
+case=t1 wall_ms=144.0 million_allocs_per_sec=173.6 checksum=39062487500000
+## run 9 exit=0
+case=t1 wall_ms=146.6 million_allocs_per_sec=170.5 checksum=39062487500000
+SUMMARY talloc-O2 case=t1 wall_ms: runs=10 median=137.6 min=121.2 max=161.9
+SUMMARY talloc-O2 case=t1 million_allocs_per_sec: runs=10 median=181.8 min=154.4 max=206.3
+# talloc-O2: /tmp/sb-audit/runtime/out/threadalloc-O2 2 25000000 x10
+## run 0 exit=0
+case=t2 wall_ms=171.5 million_allocs_per_sec=291.6 checksum=78124975000000
+## run 1 exit=0
+case=t2 wall_ms=168.3 million_allocs_per_sec=297.1 checksum=78124975000000
+## run 2 exit=0
+case=t2 wall_ms=162.8 million_allocs_per_sec=307.1 checksum=78124975000000
+## run 3 exit=0
+case=t2 wall_ms=151.0 million_allocs_per_sec=331.2 checksum=78124975000000
+## run 4 exit=0
+case=t2 wall_ms=143.9 million_allocs_per_sec=347.5 checksum=78124975000000
+## run 5 exit=0
+case=t2 wall_ms=139.6 million_allocs_per_sec=358.1 checksum=78124975000000
+## run 6 exit=0
+case=t2 wall_ms=138.8 million_allocs_per_sec=360.2 checksum=78124975000000
+## run 7 exit=0
+case=t2 wall_ms=144.5 million_allocs_per_sec=346.0 checksum=78124975000000
+## run 8 exit=0
+case=t2 wall_ms=142.0 million_allocs_per_sec=352.2 checksum=78124975000000
+## run 9 exit=0
+case=t2 wall_ms=147.2 million_allocs_per_sec=339.7 checksum=78124975000000
+SUMMARY talloc-O2 case=t2 wall_ms: runs=10 median=145.8 min=138.8 max=171.5
+SUMMARY talloc-O2 case=t2 million_allocs_per_sec: runs=10 median=342.9 min=291.6 max=360.2
+# talloc-O2: /tmp/sb-audit/runtime/out/threadalloc-O2 4 25000000 x10
+## run 0 exit=0
+case=t4 wall_ms=155.4 million_allocs_per_sec=643.4 checksum=156249950000000
+## run 1 exit=0
+case=t4 wall_ms=152.7 million_allocs_per_sec=654.9 checksum=156249950000000
+## run 2 exit=0
+case=t4 wall_ms=152.9 million_allocs_per_sec=653.9 checksum=156249950000000
+## run 3 exit=0
+case=t4 wall_ms=155.5 million_allocs_per_sec=642.9 checksum=156249950000000
+## run 4 exit=0
+case=t4 wall_ms=153.6 million_allocs_per_sec=651.0 checksum=156249950000000
+## run 5 exit=0
+case=t4 wall_ms=155.6 million_allocs_per_sec=642.7 checksum=156249950000000
+## run 6 exit=0
+case=t4 wall_ms=152.1 million_allocs_per_sec=657.4 checksum=156249950000000
+## run 7 exit=0
+case=t4 wall_ms=150.4 million_allocs_per_sec=664.9 checksum=156249950000000
+## run 8 exit=0
+case=t4 wall_ms=155.1 million_allocs_per_sec=644.9 checksum=156249950000000
+## run 9 exit=0
+case=t4 wall_ms=169.3 million_allocs_per_sec=590.7 checksum=156249950000000
+SUMMARY talloc-O2 case=t4 wall_ms: runs=10 median=154.3 min=150.4 max=169.3
+SUMMARY talloc-O2 case=t4 million_allocs_per_sec: runs=10 median=648 min=590.7 max=664.9
+# talloc-O2: /tmp/sb-audit/runtime/out/threadalloc-O2 8 25000000 x10
+## run 0 exit=0
+case=t8 wall_ms=212.8 million_allocs_per_sec=940.0 checksum=312499900000000
+## run 1 exit=0
+case=t8 wall_ms=218.8 million_allocs_per_sec=913.9 checksum=312499900000000
+## run 2 exit=0
+case=t8 wall_ms=213.3 million_allocs_per_sec=937.8 checksum=312499900000000
+## run 3 exit=0
+case=t8 wall_ms=248.2 million_allocs_per_sec=805.8 checksum=312499900000000
+## run 4 exit=0
+case=t8 wall_ms=207.9 million_allocs_per_sec=961.9 checksum=312499900000000
+## run 5 exit=0
+case=t8 wall_ms=214.9 million_allocs_per_sec=930.8 checksum=312499900000000
+## run 6 exit=0
+case=t8 wall_ms=203.1 million_allocs_per_sec=984.9 checksum=312499900000000
+## run 7 exit=0
+case=t8 wall_ms=233.0 million_allocs_per_sec=858.4 checksum=312499900000000
+## run 8 exit=0
+case=t8 wall_ms=199.7 million_allocs_per_sec=1001.3 checksum=312499900000000
+## run 9 exit=0
+case=t8 wall_ms=229.2 million_allocs_per_sec=872.7 checksum=312499900000000
+SUMMARY talloc-O2 case=t8 wall_ms: runs=10 median=214.1 min=199.7 max=248.2
+SUMMARY talloc-O2 case=t8 million_allocs_per_sec: runs=10 median=934.3 min=805.8 max=1001
+# talloc-O0: /tmp/sb-audit/runtime/out/threadalloc-O0 1 25000000 x5
+## run 0 exit=0
+case=t1 wall_ms=488.4 million_allocs_per_sec=51.2 checksum=39062487500000
+## run 1 exit=0
+case=t1 wall_ms=507.2 million_allocs_per_sec=49.3 checksum=39062487500000
+## run 2 exit=0
+case=t1 wall_ms=651.4 million_allocs_per_sec=38.4 checksum=39062487500000
+## run 3 exit=0
+case=t1 wall_ms=577.2 million_allocs_per_sec=43.3 checksum=39062487500000
+## run 4 exit=0
+case=t1 wall_ms=522.9 million_allocs_per_sec=47.8 checksum=39062487500000
+SUMMARY talloc-O0 case=t1 wall_ms: runs=5 median=522.9 min=488.4 max=651.4
+SUMMARY talloc-O0 case=t1 million_allocs_per_sec: runs=5 median=47.8 min=38.4 max=51.2
+# talloc-O0: /tmp/sb-audit/runtime/out/threadalloc-O0 2 25000000 x5
+## run 0 exit=0
+case=t2 wall_ms=523.9 million_allocs_per_sec=95.4 checksum=78124975000000
+## run 1 exit=0
+case=t2 wall_ms=1173.7 million_allocs_per_sec=42.6 checksum=78124975000000
+## run 2 exit=0
+case=t2 wall_ms=1215.1 million_allocs_per_sec=41.1 checksum=78124975000000
+## run 3 exit=0
+case=t2 wall_ms=624.1 million_allocs_per_sec=80.1 checksum=78124975000000
+## run 4 exit=0
+case=t2 wall_ms=609.8 million_allocs_per_sec=82.0 checksum=78124975000000
+SUMMARY talloc-O0 case=t2 wall_ms: runs=5 median=624.1 min=523.9 max=1215
+SUMMARY talloc-O0 case=t2 million_allocs_per_sec: runs=5 median=80.1 min=41.1 max=95.4
+# talloc-O0: /tmp/sb-audit/runtime/out/threadalloc-O0 4 25000000 x5
+## run 0 exit=0
+case=t4 wall_ms=666.1 million_allocs_per_sec=150.1 checksum=156249950000000
+## run 1 exit=0
+case=t4 wall_ms=658.2 million_allocs_per_sec=151.9 checksum=156249950000000
+## run 2 exit=0
+case=t4 wall_ms=1085.2 million_allocs_per_sec=92.2 checksum=156249950000000
+## run 3 exit=0
+case=t4 wall_ms=622.2 million_allocs_per_sec=160.7 checksum=156249950000000
+## run 4 exit=0
+case=t4 wall_ms=605.9 million_allocs_per_sec=165.1 checksum=156249950000000
+SUMMARY talloc-O0 case=t4 wall_ms: runs=5 median=658.2 min=605.9 max=1085
+SUMMARY talloc-O0 case=t4 million_allocs_per_sec: runs=5 median=151.9 min=92.2 max=165.1
+# talloc-O0: /tmp/sb-audit/runtime/out/threadalloc-O0 8 25000000 x5
+## run 0 exit=0
+case=t8 wall_ms=2094.4 million_allocs_per_sec=95.5 checksum=312499900000000
+## run 1 exit=0
+case=t8 wall_ms=783.5 million_allocs_per_sec=255.3 checksum=312499900000000
+## run 2 exit=0
+case=t8 wall_ms=1030.2 million_allocs_per_sec=194.1 checksum=312499900000000
+## run 3 exit=0
+case=t8 wall_ms=827.8 million_allocs_per_sec=241.6 checksum=312499900000000
+## run 4 exit=0
+case=t8 wall_ms=766.6 million_allocs_per_sec=260.9 checksum=312499900000000
+SUMMARY talloc-O0 case=t8 wall_ms: runs=5 median=827.8 min=766.6 max=2094
+SUMMARY talloc-O0 case=t8 million_allocs_per_sec: runs=5 median=241.6 min=95.5 max=260.9
+# talloc-java: /Users/alex/.sdkman/candidates/java/21.0.11-oracle/bin/java -cp /tmp/sb-audit/runtime/classes/threadalloc ThreadAlloc 1 25000000 x5
+## run 0 exit=0
+case=t1 wall_ms=159.8 million_allocs_per_sec=156.4 checksum=39062487500000
+## run 1 exit=0
+case=t1 wall_ms=141.1 million_allocs_per_sec=177.2 checksum=39062487500000
+## run 2 exit=0
+case=t1 wall_ms=135.2 million_allocs_per_sec=184.9 checksum=39062487500000
+## run 3 exit=0
+case=t1 wall_ms=137.6 million_allocs_per_sec=181.7 checksum=39062487500000
+## run 4 exit=0
+case=t1 wall_ms=700.2 million_allocs_per_sec=35.7 checksum=39062487500000
+SUMMARY talloc-java case=t1 wall_ms: runs=5 median=141.1 min=135.2 max=700.2
+SUMMARY talloc-java case=t1 million_allocs_per_sec: runs=5 median=177.2 min=35.7 max=184.9
+# talloc-java: /Users/alex/.sdkman/candidates/java/21.0.11-oracle/bin/java -cp /tmp/sb-audit/runtime/classes/threadalloc ThreadAlloc 2 25000000 x5
+## run 0 exit=0
+case=t2 wall_ms=979.2 million_allocs_per_sec=51.1 checksum=78124975000000
+## run 1 exit=0
+case=t2 wall_ms=914.2 million_allocs_per_sec=54.7 checksum=78124975000000
+## run 2 exit=0
+case=t2 wall_ms=879.5 million_allocs_per_sec=56.9 checksum=78124975000000
+## run 3 exit=0
+case=t2 wall_ms=1415.9 million_allocs_per_sec=35.3 checksum=78124975000000
+## run 4 exit=0
+case=t2 wall_ms=1191.3 million_allocs_per_sec=42.0 checksum=78124975000000
+SUMMARY talloc-java case=t2 wall_ms: runs=5 median=979.2 min=879.5 max=1416
+SUMMARY talloc-java case=t2 million_allocs_per_sec: runs=5 median=51.1 min=35.3 max=56.9
+# talloc-java: /Users/alex/.sdkman/candidates/java/21.0.11-oracle/bin/java -cp /tmp/sb-audit/runtime/classes/threadalloc ThreadAlloc 4 25000000 x5
+## run 0 exit=0
+case=t4 wall_ms=1169.0 million_allocs_per_sec=85.5 checksum=156249950000000
+## run 1 exit=0
+case=t4 wall_ms=1026.4 million_allocs_per_sec=97.4 checksum=156249950000000
+## run 2 exit=0
+case=t4 wall_ms=1086.7 million_allocs_per_sec=92.0 checksum=156249950000000
+## run 3 exit=0
+case=t4 wall_ms=238.6 million_allocs_per_sec=419.0 checksum=156249950000000
+## run 4 exit=0
+case=t4 wall_ms=215.1 million_allocs_per_sec=465.0 checksum=156249950000000
+SUMMARY talloc-java case=t4 wall_ms: runs=5 median=1026 min=215.1 max=1169
+SUMMARY talloc-java case=t4 million_allocs_per_sec: runs=5 median=97.4 min=85.5 max=465
+# talloc-java: /Users/alex/.sdkman/candidates/java/21.0.11-oracle/bin/java -cp /tmp/sb-audit/runtime/classes/threadalloc ThreadAlloc 8 25000000 x5
+## run 0 exit=0
+case=t8 wall_ms=236.2 million_allocs_per_sec=846.8 checksum=312499900000000
+## run 1 exit=0
+case=t8 wall_ms=226.5 million_allocs_per_sec=883.1 checksum=312499900000000
+## run 2 exit=0
+case=t8 wall_ms=214.3 million_allocs_per_sec=933.2 checksum=312499900000000
+## run 3 exit=0
+case=t8 wall_ms=236.8 million_allocs_per_sec=844.6 checksum=312499900000000
+## run 4 exit=0
+case=t8 wall_ms=349.5 million_allocs_per_sec=572.2 checksum=312499900000000
+SUMMARY talloc-java case=t8 wall_ms: runs=5 median=236.2 min=214.3 max=349.5
+SUMMARY talloc-java case=t8 million_allocs_per_sec: runs=5 median=846.8 min=572.2 max=933.2
