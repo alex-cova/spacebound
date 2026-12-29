@@ -18102,6 +18102,11 @@ typedef struct {
 typedef struct {
     spacebound_class_t *cls;
     void *handler;
+    // Keep the dynamic-proxy header so annotation proxies never look like
+    // native callback proxies in `spacebound_proxy_invoke`.
+    spacebound_native_callback_t native_fn;
+    void *native_context;
+    spacebound_native_release_t native_release;
     spacebound_class_t *anno_type;
     int nmembers;
     annotation_slot_t *slots; // in the order of the JVM
@@ -18651,6 +18656,9 @@ static void *new_annotation(spacebound_class_t *type, const annotation_slot_t *g
     spacebound_annotation_t *p = alloc_struct(sizeof(spacebound_annotation_t));
     p->cls = proxy_class_for(&type, 1);
     p->handler = NULL;
+    p->native_fn = NULL;
+    p->native_context = NULL;
+    p->native_release = NULL;
     p->anno_type = type;
     p->nmembers = filled;
     p->slots = slots;

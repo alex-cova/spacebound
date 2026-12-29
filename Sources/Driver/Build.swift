@@ -845,10 +845,11 @@ private func buildExecutable(
             reachability = try findReachable()
         }
     }
+    let expressionReachableClasses = reachability.classes
     if let jdkCatalog, !expressions.isEmpty || !reachability.namedMembers.isEmpty {
         let calls = try callClasses(
             for: expressions, found: reachability.namedMembers,
-            classes: workingClasses.filter { reachability.classes.contains($0.key) }, catalog: jdkCatalog)
+            classes: workingClasses.filter { expressionReachableClasses.contains($0.key) }, catalog: jdkCatalog)
         for call in calls {
             workingClasses[call.thisClass] = call
             reflectedClasses.insert(call.thisClass)
@@ -865,7 +866,8 @@ private func buildExecutable(
         let calls = try runtimeReflectionCallClasses(
             for: Set(reachability.reflectedExternalMethods.keys),
             reflectedMethods: reachability.reflectedExternalMethods,
-            catalog: jdkCatalog, existingClasses: workingClasses)
+            catalog: jdkCatalog, existingClasses: workingClasses,
+            reachableClasses: expressionReachableClasses, expressionFields: expressions.fields)
         for call in calls {
             workingClasses[call.thisClass] = call
             reflectedClasses.insert(call.thisClass)
@@ -1121,6 +1123,11 @@ private func buildExecutable(
     // Record this before the analysis dictionary is released after codegen.
     let methodsAnalyzed = analyses.count
     var layoutSeconds = 0.0
+    var layoutCacheHit = false
+    var layoutKeyTiming = 0.0
+    var layoutLookupTiming = 0.0
+    var layoutComputeTiming = 0.0
+    var layoutDataTiming = 0.0
     var resourceSeconds = 0.0
     var irBytesGenerated = 0
     var metadataModules = 0
@@ -1315,6 +1322,11 @@ private func buildExecutable(
                 // Shared sub-phases of codegen; module_generation includes
                 // LLVM IR emission and module-index/object-cache lookups.
                 "layout": layoutSeconds,
+                "layout_cache_hit": layoutCacheHit,
+                "layout_key_seconds": layoutKeyTiming,
+                "layout_lookup_seconds": layoutLookupTiming,
+                "layout_compute_seconds": layoutComputeTiming,
+                "layout_data_seconds": layoutDataTiming,
                 "stack_objects": stackObjectsSeconds,
                 "module_index": moduleIndexSeconds,
                 "module_generation": moduleGenerationSeconds,
@@ -1431,14 +1443,46 @@ private func buildExecutable(
         }
     }
     let layoutStarted = Date()
-    let slots = vtableSlots(classes: universe.all, reserved: universe.reserved, libraries: universe.libNames)
+    let layoutKey = LayoutCache.key(
+        classes: universe.all, reserved: universe.reserved, libraries: universe.libNames,
+        pinnedNumbers: universe.libraryVtableNumbers,
+        extraParts: [
+            Toolchain.version, String(Toolchain.runtimeABIVersion), report.targetTriple,
+            request.jdkHome ?? "", jdkRelease?.javaRuntimeVersion ?? "",
+            jdkRelease?.javaVersion ?? "", jdkRelease?.implementor ?? "",
+            jdkRelease?.osArch ?? "", jdkRelease?.osName ?? "",
+            String(jdkCatalog != nil),
+        ], cacheDir: request.cacheDir)
+    let layoutKeySeconds = Date().timeIntervalSince(layoutStarted)
+    let layoutStartedLookup = Date()
+    let cachedLayout = LayoutCache.load(cacheDir: request.cacheDir, key: layoutKey)
+    let layoutLookupSeconds = Date().timeIntervalSince(layoutStartedLookup)
+    var layoutComputeSeconds = 0.0
+    let layoutData: LayoutCacheData
+    if let cachedLayout {
+        layoutData = cachedLayout
+    } else {
+        let computeStarted = Date()
+        let slots = vtableSlots(classes: universe.all, reserved: universe.reserved, libraries: universe.libNames)
+        try checkLibrarySlotLayout(universe.librarySlotTables, slots: slots)
+        let hasLibraryNumbers = !universe.libraryVtableNumbers.isEmpty
+        let sharedSlots = (jdkCatalog != nil || hasLibraryNumbers)
+            ? sharedVtableNumbers(
+                slots: slots, hierarchy: hierarchy, reservedCount: universe.reserved.count,
+                pinnedNumbers: universe.libraryVtableNumbers)
+            : nil
+        layoutData = LayoutCacheData(
+            slots: slots, sharedSlots: sharedSlots, enumClasses: enumClassNames(classes: universe.all))
+        layoutComputeSeconds = Date().timeIntervalSince(computeStarted)
+        LayoutCache.store(layoutData, cacheDir: request.cacheDir, key: layoutKey)
+    }
+    let slots = layoutData.slots
     try checkLibrarySlotLayout(universe.librarySlotTables, slots: slots)
-    let hasLibraryNumbers = !universe.libraryVtableNumbers.isEmpty
-    let sharedSlots = (jdkCatalog != nil || hasLibraryNumbers)
-        ? sharedVtableNumbers(
-            slots: slots, hierarchy: hierarchy, reservedCount: universe.reserved.count,
-            pinnedNumbers: universe.libraryVtableNumbers)
-        : nil
+    let sharedSlots = layoutData.sharedSlots
+    let dataStarted = Date()
+    let jdkData = try (jdkCatalog?.dataFiles(for: universe.all) ?? [:]).merging(
+        packageVersions(of: universe.all, catalog: resourceCatalog), uniquingKeysWith: { data, _ in data })
+    let layoutDataSeconds = Date().timeIntervalSince(dataStarted)
     var context = CodegenContext(
         hierarchy: hierarchy, clinits: clinits, targetTriple: report.targetTriple,
         vtableSlots: slots,
@@ -1446,7 +1490,7 @@ private func buildExecutable(
         libs: universe.libNames,
         uncompiledLibraryMethods: universe.libUncompiled,
         deadInvokes: reachability.deadInvokes,
-        enumClasses: enumClassNames(classes: universe.all),
+        enumClasses: layoutData.enumClasses,
         compiledMethods: compiledMethods,
         requiredMethods: requiredMethods,
         assertionsAsDisabled: assertionsAsDisabled,
@@ -1457,8 +1501,7 @@ private func buildExecutable(
         makesProxies: reachability.makesProxies || !exports.callbackInterfaces.isEmpty,
         callbackInterfaces: exports.callbackInterfaces,
         missingClasses: missingClasses,
-        jdkData: try (jdkCatalog?.dataFiles(for: universe.all) ?? [:]).merging(
-            packageVersions(of: universe.all, catalog: resourceCatalog), uniquingKeysWith: { data, _ in data }),
+        jdkData: jdkData,
         recordsCoverage: request.recordsCoverage,
         hasHostResolverProvider: hasHostResolverProvider,
         reflectionTablesForReflectedOnly: request.reflection == .app || request.reflection == .inferred
@@ -1466,6 +1509,11 @@ private func buildExecutable(
         usesJavaIR: request.javaIR,
         hidesInternalSymbols: request.swiftLibrary != nil)
     layoutSeconds = Date().timeIntervalSince(layoutStarted)
+    layoutCacheHit = cachedLayout != nil
+    layoutKeyTiming = layoutKeySeconds
+    layoutLookupTiming = layoutLookupSeconds
+    layoutComputeTiming = layoutComputeSeconds
+    layoutDataTiming = layoutDataSeconds
     // A precompiled library has no code to look at.
     if request.profile.runsStackAllocationAnalysis, universe.libNames.isEmpty, !request.recordsCoverage {
         let stackStarted = Date()

@@ -35,6 +35,41 @@ private let runtimeValueClasses =
         "concurrent/atomic/AtomicInteger", "concurrent/atomic/AtomicLong", "concurrent/atomic/AtomicReference",
     ].map { "java/util/" + $0 } + ["java/time/temporal/ChronoUnit", "java/nio/file/Path"]
 
+private func callSupertypes(_ catalog: OnDemandJDKCatalog) throws -> [ClassFile] {
+    try ["Number", "CharSequence", "Comparable", "Object"].compactMap {
+        try catalog.declaration(of: "java/lang/" + $0)
+    }
+}
+
+/// Generate a call class consistently for expression and runtime-reflection
+/// passes, so adding reflection methods preserves existing method bytecode.
+private func makeCallClass(
+    of target: ClassFile, methods: [MethodInfo], fields: [FieldInfo], isLoaded: Bool,
+    supertypes: [ClassFile]
+) throws -> ClassFile {
+    // Runtime-owned JDK classes are also rewritten by the runtime-reflection
+    // pass. Generate them the same way in both passes so continuing across
+    // that pass keeps the class definition stable; only other classes need
+    // the supertype declaration mapping.
+    let outer = String(target.thisClass.prefix { $0 != "$" })
+    if runtimeJDKClasses.contains(outer) {
+        return try CallClass.make(calling: methods, reading: fields, of: target)
+    }
+    return try CallClass.make(calling: methods, reading: fields, of: target) { method in
+        guard !isLoaded, method.accessFlags & 0x0008 == 0,
+            !isIntrinsic(
+                owner: target.thisClass, name: method.name, descriptor: method.descriptor, isStatic: false)
+        else { return nil }
+        // `Comparable` has it with a type parameter.
+        let descriptor = method.name == "compareTo" ? "(Ljava/lang/Object;)I" : method.descriptor
+        let owner = supertypes.first { supertype in
+            ([target.superClass, "java/lang/Object"] + target.interfaces).contains(supertype.thisClass)
+                && supertype.methods.contains { $0.name == method.name && $0.descriptor == descriptor }
+        }
+        return owner.map { ($0, descriptor) }
+    }
+}
+
 /// Classes that call the methods of the JDK that the runtime implements, and
 /// that expressions name or the program finds by name. See `CallClass`.
 func callClasses(
@@ -42,9 +77,7 @@ func callClasses(
 ) throws -> [ClassFile] {
     var result: [ClassFile] = []
     // Their methods are called on objects of many classes, so more of them work.
-    let supertypes = try ["Number", "CharSequence", "Comparable", "Object"].compactMap {
-        try catalog.declaration(of: "java/lang/" + $0)
-    }
+    let supertypes = try callSupertypes(catalog)
     func add(_ target: ClassFile, isLoaded: Bool) throws {
         let foundNames = found[target.thisClass] ?? []
         func isCalled(_ method: MethodInfo) -> Bool {
@@ -78,19 +111,8 @@ func callClasses(
             ? []
             : target.fields.filter { $0.accessFlags & 0x0009 == 0x0009 && names.fields.contains($0.name) }
         guard !methods.isEmpty || !fields.isEmpty else { return }
-        result.append(try CallClass.make(calling: methods, reading: fields, of: target) { method in
-            guard !isLoaded, method.accessFlags & 0x0008 == 0,
-                !isIntrinsic(
-                    owner: target.thisClass, name: method.name, descriptor: method.descriptor, isStatic: false)
-            else { return nil }
-            // `Comparable` has it with a type parameter.
-            let descriptor = method.name == "compareTo" ? "(Ljava/lang/Object;)I" : method.descriptor
-            let owner = supertypes.first { supertype in
-                ([target.superClass, "java/lang/Object"] + target.interfaces).contains(supertype.thisClass)
-                    && supertype.methods.contains { $0.name == method.name && $0.descriptor == descriptor }
-            }
-            return owner.map { ($0, descriptor) }
-        })
+        result.append(try makeCallClass(
+            of: target, methods: methods, fields: fields, isLoaded: isLoaded, supertypes: supertypes))
     }
     for name in classes.keys.sorted() where name.hasPrefix("java/") || found[name] != nil {
         guard let file = classes[name],
@@ -109,10 +131,12 @@ func callClasses(
 /// can discover and invoke the methods the runtime implements for them.
 func runtimeReflectionCallClasses(
     for names: Set<String>, reflectedMethods: [String: Set<String>], catalog: OnDemandJDKCatalog,
-    existingClasses: [String: ClassFile]
+    existingClasses: [String: ClassFile], reachableClasses: Set<String> = [],
+    expressionFields: Set<String> = []
 ) throws -> [ClassFile] {
     var result: [ClassFile] = []
     var declarations: [String: ClassFile] = [:]
+    let supertypes = try callSupertypes(catalog)
     func adds(_ added: MethodRef) -> Bool {
         let cls: ClassFile?
         if let known = declarations[added.className] {
@@ -128,29 +152,55 @@ func runtimeReflectionCallClasses(
     for name in names.sorted() where runtimeJDKClasses.contains(String(name.prefix { $0 != "$" })) {
         let callName = CallClass.prefix + name
         guard let file = try? catalog.declaration(of: name) else { continue }
-        let present = existingClasses[callName].map { calls in
+        let existing = existingClasses[callName]
+        let present = existing.map { calls in
             Set(calls.methods.map { $0.name + "\t" + $0.descriptor })
         } ?? []
         let needed = reflectedMethods[name] ?? []
-        let methods = file.methods.filter { method in
+        // Keep existing call methods in their current order so regenerated
+        // bytecode for them is unchanged, then append new reflection methods.
+        var methods: [MethodInfo] = []
+        var selected = Set<String>()
+        if let existing {
+            for old in existing.methods {
+                guard let method = file.methods.first(where: {
+                    let caller = CallClass.method(calling: $0, of: name)
+                    return caller.name == old.name && caller.descriptor == old.descriptor
+                }) else { continue }
+                let caller = CallClass.method(calling: method, of: name)
+                let key = caller.name + "\t" + caller.descriptor
+                if selected.insert(key).inserted { methods.append(method) }
+            }
+        }
+        for method in file.methods {
             let isStatic = method.accessFlags & 0x0008 != 0
             let caller = CallClass.method(calling: method, of: name)
-            if present.contains(caller.name + "\t" + caller.descriptor) { return true }
-            guard needed.contains(method.name), method.accessFlags & 0x0001 != 0,
-                method.name != "<init>"
-            else { return false }
-            if isIntrinsic(
-                owner: name, name: method.name, descriptor: method.descriptor, isStatic: isStatic, isLoaded: false)
-            {
-                return true
-            }
-            guard let added = addedMethod(
-                caller: callName, owner: name, name: method.name, descriptor: method.descriptor, isStatic: isStatic)
-            else { return false }
-            return adds(added)
+            let key = caller.name + "\t" + caller.descriptor
+            guard selected.contains(key) || present.contains(key) || {
+                guard needed.contains(method.name), method.accessFlags & 0x0001 != 0,
+                    method.name != "<init>"
+                else { return false }
+                if isIntrinsic(
+                    owner: name, name: method.name, descriptor: method.descriptor, isStatic: isStatic, isLoaded: false)
+                {
+                    return true
+                }
+                guard let added = addedMethod(
+                    caller: callName, owner: name, name: method.name, descriptor: method.descriptor,
+                    isStatic: isStatic)
+                else { return false }
+                return adds(added)
+            }()
+            else { continue }
+            if selected.insert(key).inserted { methods.append(method) }
         }
-        guard !methods.isEmpty else { continue }
-        result.append(try CallClass.make(calling: methods, reading: [], of: file))
+        let isLoaded = reachableClasses.contains(name) && existingClasses[name] != nil
+        let fields = isLoaded ? [] : file.fields.filter {
+            $0.accessFlags & 0x0009 == 0x0009 && expressionFields.contains($0.name)
+        }
+        guard !methods.isEmpty || !fields.isEmpty else { continue }
+        result.append(try makeCallClass(
+            of: file, methods: methods, fields: fields, isLoaded: isLoaded, supertypes: supertypes))
     }
     return result
 }

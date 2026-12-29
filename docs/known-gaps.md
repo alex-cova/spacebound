@@ -68,13 +68,24 @@ ChaCha20-Poly1305 and AES-CBC have no native loop, so they are slow.
   initialization, enqueue and member-type actions; LangCore replay fell from
   279 ms to 264 ms in the local debug measurement.
 - Monotonic reachability session continuation reuses one session across
-  `findReachable` passes instead of replaying the closure; it falls back to a
-  fresh session when a class file is rewritten (Boot pass 3 regenerates its
-  generated `CallClass`). On the Boot body-edit benchmark, total fell 24.45 s →
-  20.58 s, reachability 13.51 s → 9.75 s, replay 9.53 s → 6.62 s and scan calls
-  266,693 → 177,993; all 3 passes pass `--verify-reachability`
-  (`docs/development-evidence/reachability-continuation/summary.json`). Boot
-  cold fell 73.11 s → 65.74 s; the <1 s edit target remains unmet.
+  `findReachable` passes instead of replaying the closure. Generated call
+  classes are now generated consistently across expression and runtime
+  reflection passes and may only extend with preserved existing method
+  bytecode, so both later Boot passes reuse (`reuses=2, rejects=0`). On the
+  Boot body-edit benchmark, total fell 24.45 s → **16.31 s**, reachability
+  13.51 s → **5.91 s**, replay 9.53 s → 3.68 s and scan calls
+  266,693 → 177,993; all 3 passes pass `--verify-reachability`. Cold Boot fell
+  73.11 s → 60.00 s; the <1 s edit target remains unmet
+  (`docs/development-evidence/layout-cache/summary.json`).
+- Structural layout/vtable caching persists `vtableSlots`,
+  `sharedVtableNumbers` and enum classes keyed by class/hierarchy/lambda-site
+  shape and JDK/library context under `cache/layout/v1/`, with per-class shape
+  hashes cached by source digest. Boot edit layout fell 0.75 s → 0.35 s with a
+  cache hit; remaining key/lookup cost is ~0.30 s.
+- Annotation proxies now carry the dynamic-proxy native-callback header so
+  `spacebound_proxy_invoke` cannot mistake an annotation type pointer for a
+  native callback; `KEEP_JAR=1 scripts/check-boot.sh --dev` passes JVM parity
+  for both profiles (`docs/development-evidence/boot-runtime/`).
 - Codegen zeroes reference-capable frame locals/operand slots on entry, clears
   popped reference slots, and clears reference slots on return/unwind.
   `fixtures/gc/src/StackSlots.java` now clears the dead object like the JVM in

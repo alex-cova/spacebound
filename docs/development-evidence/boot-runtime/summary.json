@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-29",
+  "gate": "JAVA_HOME=<JDK21> KEEP_JAR=1 scripts/check-boot.sh --dev",
+  "result": "ok on the JVM; ok natively, profile default; ok natively, profile formal",
+  "fix": "Annotation proxy objects now carry the same null native callback header as dynamic proxies before annotation fields, preventing spacebound_proxy_invoke from treating an annotation type pointer as native_fn.",
+  "log": "check-boot.log"
+}

@@ -57,6 +57,11 @@ with `jmods`). Do not treat these as a guarantee for another host/toolchain.
 - `stack-slots/summary.json` — `StackSlots` GC fixture before/after output and
   `check-gc.sh`/`swift test` results for clearing generated reference stack
   slots.
+- `layout-cache/summary.json` — Boot `--dev` cold + body-edit stats, layout
+  cache hit/timings, two-pass continuation reuse and `--verify-reachability`
+  after consistent `CallClass` generation and structural layout caching.
+- `boot-runtime/summary.json` and `check-boot.log` — `scripts/check-boot.sh
+  --dev` JVM/native parity after fixing annotation-proxy dispatch.
 
 ## LangCore benchmark
 

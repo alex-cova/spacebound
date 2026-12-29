@@ -382,9 +382,27 @@ public final class ReachabilitySession {
                 || old.methods.count != newFile.methods.count
                 || old.fields.count != newFile.fields.count
             {
-                // A rewritten call class can change what its methods call, so
-                // a fresh session is needed.
-                return false
+                guard CallClass.contains(name),
+                    newFile.accessFlags == old.accessFlags,
+                    newFile.fields.count == old.fields.count
+                else { return false }
+                func callMethodKey(_ method: MethodInfo) -> String {
+                    "\(method.name)\t\(method.descriptor)"
+                }
+                var byKey: [String: MethodInfo] = [:]
+                for method in newFile.methods { byKey[callMethodKey(method)] = method }
+                for method in old.methods {
+                    guard let updated = byKey[callMethodKey(method)],
+                        updated.accessFlags == method.accessFlags,
+                        updated.code?.code == method.code?.code
+                    else { return false }
+                }
+                if !old.fields.isEmpty {
+                    guard old.fields.map({ "\($0.name)\t\($0.descriptor)\t\($0.accessFlags)" })
+                        == newFile.fields.map({ "\($0.name)\t\($0.descriptor)\t\($0.accessFlags)" })
+                    else { return false }
+                }
+                addedClasses.append(newFile)
             }
         }
         for name in workingClasses.keys where newClasses[name] == nil { return false }
@@ -1429,6 +1447,7 @@ public final class ReachabilitySession {
                 noteClass(superName)
                 result.initializedClasses.insert(superName)
                 enqueueClinit(superName)
+                if usesThreadPool { keepCopyConstructor(of: superName) }
             }
         }
         }
