@@ -15,7 +15,10 @@ struct SpaceboundCommand: ParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "spacebound",
         abstract: "Ahead-of-time JVM bytecode to native compiler.",
-        subcommands: [Build.self, SwiftLibraryCommand.self, Lib.self, JdkInventory.self, Clean.self, Dump.self, Version.self]
+        subcommands: [
+            Build.self, SwiftLibraryCommand.self, Lib.self, JdkInventory.self, CacheCommand.self,
+            Clean.self, Dump.self, Version.self,
+        ]
     )
 }
 
@@ -35,6 +38,7 @@ struct CacheOptions: ParsableArguments {
     var directory: String? { cacheDirectory(explicit: cacheDir, disabled: noCache) }
 
     func validate() throws {
+        _ = try validatedCacheDirectory(cacheDir)
         if noCache, cacheDir != nil {
             throw ValidationError("--no-cache and --cache-dir exclude each other")
         }
@@ -112,12 +116,12 @@ struct Build: ParsableCommand {
         if reflectionStrict && reflection.mode != .inferred {
             throw ValidationError("--reflection-strict requires --reflection=inferred")
         }
-    }
-
-    func run() throws {
         if inputs.isEmpty {
             throw ValidationError("need at least one input JAR or directory")
         }
+    }
+
+    func run() throws {
         guard let runtimeDir = Bundle.module.url(forResource: "runtime", withExtension: nil)?.path else {
             throw ExitCode(1)
         }
@@ -290,7 +294,7 @@ struct Lib: ParsableCommand {
     @OptionGroup var optimizationOption: OptimizationOption
     @OptionGroup var clangOption: ClangOption
 
-    func run() throws {
+    func validate() throws {
         if inputs.isEmpty && admit.isEmpty {
             throw ValidationError("need at least one input JAR or directory")
         }
@@ -300,6 +304,9 @@ struct Lib: ParsableCommand {
         if !admit.isEmpty && root.isEmpty {
             throw ValidationError("--root is required when --admit is set")
         }
+    }
+
+    func run() throws {
         guard let runtimeDir = Bundle.module.url(forResource: "runtime", withExtension: nil)?.path else {
             throw ExitCode(1)
         }
@@ -343,12 +350,18 @@ struct JdkInventory: ParsableCommand {
 
     @OptionGroup var clangOption: ClangOption
 
-    func run() throws {
-        guard let jdk else {
+    func validate() throws {
+        if jdk == nil {
             throw ValidationError("--jdk is required")
         }
         if !modules.isEmpty && !probe {
             throw ValidationError("--module requires --probe (classification always covers every JMOD)")
+        }
+    }
+
+    func run() throws {
+        guard let jdk else {
+            throw ValidationError("--jdk is required")
         }
         guard let runtimeDir = Bundle.module.url(forResource: "runtime", withExtension: nil)?.path else {
             throw ExitCode(1)
@@ -364,10 +377,15 @@ struct JdkInventory: ParsableCommand {
 }
 
 struct Clean: ParsableCommand {
-    static let configuration = CommandConfiguration(abstract: "Remove cached compilation artifacts.")
+    static let configuration = CommandConfiguration(
+        abstract: "Remove cached compilation artifacts (same as cache clean).")
 
     @Option(name: .customLong("cache-dir"), help: "Compilation cache directory to remove (default: the one builds use).")
     var cacheDir: String?
+
+    func validate() throws {
+        _ = try validatedCacheDirectory(cacheDir)
+    }
 
     func run() throws {
         let cacheDir = cacheDir ?? defaultCacheDirectory()
@@ -385,10 +403,14 @@ struct Dump: ParsableCommand {
     @Argument(help: "Class name, class file, or JAR to dump.")
     var target: String?
 
-    func run() throws {
-        guard let target else {
+    func validate() throws {
+        if target == nil {
             throw ValidationError("missing TARGET (a .class file, directory, or .jar)")
         }
+    }
+
+    func run() throws {
+        guard let target else { return }
         for entry in try ClassSource.load(path: target) {
             let classFile = try ClassFile.parse(entry.data, source: entry.name)
             print(dump(classFile, source: entry.name))

@@ -20,6 +20,122 @@ struct DefaultCacheTests {
         #expect(cacheDirectory(explicit: "/c", disabled: false) == "/c")
     }
 
+    @Test("Cache location records whether --cache-dir, the environment, or the default supplied it")
+    func locationSource() {
+        let explicit = resolveCacheLocation(
+            explicit: "/flag", environment: ["SPACEBOUND_CACHE_DIR": "/env", "HOME": "/h"])
+        #expect(explicit == CacheLocation(path: "/flag", source: .argument))
+        let environment = resolveCacheLocation(
+            explicit: nil, environment: ["SPACEBOUND_CACHE_DIR": "/env", "HOME": "/h"])
+        #expect(environment == CacheLocation(path: "/env", source: .environment))
+        let platform = resolveCacheLocation(
+            explicit: nil, environment: ["SPACEBOUND_CACHE_DIR": "", "HOME": "/h"])
+        #expect(platform.path == defaultCacheDirectory(environment: ["HOME": "/h"]))
+        #expect(platform.source == .platform)
+    }
+
+    @Test("Describing a cache is read-only and counts only compiler categories")
+    func cacheDescription() throws {
+        let files = FileManager.default
+        let root = files.temporaryDirectory
+            .appendingPathComponent("spacebound-describe-\(UUID().uuidString)")
+        defer { try? files.removeItem(at: root) }
+        let cache = root.appendingPathComponent("cache")
+        for category in CacheLayout.categories {
+            try files.createDirectory(
+                at: cache.appendingPathComponent(category), withIntermediateDirectories: true)
+        }
+        try files.createDirectory(
+            at: cache.appendingPathComponent("objects/ab"), withIntermediateDirectories: true)
+        try Data(repeating: 1, count: 100).write(to: cache.appendingPathComponent("objects/ab/one.o"))
+        try Data(repeating: 2, count: 50).write(to: cache.appendingPathComponent("objects/two.o"))
+        try Data(repeating: 3, count: 25).write(to: cache.appendingPathComponent("links/link"))
+        try Data(repeating: 4, count: 10).write(to: cache.appendingPathComponent("builds/build"))
+        try Data(repeating: 5, count: 5).write(to: cache.appendingPathComponent("module-index/index"))
+        let notes = root.appendingPathComponent("notes")
+        try files.createDirectory(at: notes, withIntermediateDirectories: true)
+        try Data(repeating: 6, count: 1000).write(to: notes.appendingPathComponent("keep.txt"))
+
+        let report = describeCache(CacheLocation(path: cache.path, source: .argument))
+        #expect(report.path == cache.path)
+        #expect(report.source == .argument)
+        #expect(report.exists && report.isDirectory && report.readable && report.writable)
+        #expect(!report.creatable && report.usable)
+        #expect(report.totalFiles == 5)
+        #expect(report.totalBytes == 190)
+        #expect(report.pruneLimitBytes == CacheLayout.pruneLimitBytes)
+        let byName = Dictionary(uniqueKeysWithValues: report.categories.map { ($0.name, $0) })
+        #expect(byName["objects"] == CacheCategoryReport(name: "objects", exists: true, files: 2, bytes: 150))
+        #expect(byName["links"] == CacheCategoryReport(name: "links", exists: true, files: 1, bytes: 25))
+        #expect(byName["builds"] == CacheCategoryReport(name: "builds", exists: true, files: 1, bytes: 10))
+        #expect(
+            byName["module-index"] == CacheCategoryReport(
+                name: "module-index", exists: true, files: 1, bytes: 5))
+
+        // A missing cache is described without being created.
+        let missing = root.appendingPathComponent("never/created")
+        let absent = describeCache(CacheLocation(path: missing.path, source: .environment))
+        #expect(!files.fileExists(atPath: missing.path))
+        #expect(!absent.exists && !absent.readable && !absent.writable)
+        #expect(absent.creatable && absent.usable)
+        #expect(absent.totalFiles == 0 && absent.totalBytes == 0)
+        #expect(absent.categories.allSatisfy { !$0.exists && $0.files == 0 && $0.bytes == 0 })
+
+        // A path below a regular file cannot be created, and a file is not a directory.
+        let blocker = root.appendingPathComponent("blocker")
+        try Data("not a directory".utf8).write(to: blocker)
+        let blocked = describeCache(
+            CacheLocation(path: blocker.appendingPathComponent("cache").path, source: .argument))
+        #expect(!blocked.exists && !blocked.creatable && !blocked.usable)
+        let asFile = describeCache(CacheLocation(path: blocker.path, source: .argument))
+        #expect(asFile.exists && !asFile.isDirectory && !asFile.usable)
+    }
+
+    @Test("Dry-run describes what clean would remove and real clean keeps unrelated files")
+    func cleanAt() throws {
+        let files = FileManager.default
+        let root = files.temporaryDirectory
+            .appendingPathComponent("spacebound-clean-at-\(UUID().uuidString)")
+        defer { try? files.removeItem(at: root) }
+        let cache = root.appendingPathComponent("cache")
+        try files.createDirectory(
+            at: cache.appendingPathComponent("objects/ab"), withIntermediateDirectories: true)
+        try files.createDirectory(
+            at: cache.appendingPathComponent("links"), withIntermediateDirectories: true)
+        try Data(repeating: 7, count: 64).write(to: cache.appendingPathComponent("objects/ab/one.o"))
+        try Data(repeating: 8, count: 6).write(to: cache.appendingPathComponent("links/link"))
+        try files.createDirectory(at: root.appendingPathComponent("notes"), withIntermediateDirectories: true)
+        let keep = root.appendingPathComponent("notes/keep.txt")
+        try Data("mine".utf8).write(to: keep)
+        let location = CacheLocation(path: cache.path, source: .argument)
+
+        let dryRun = try cleanCache(at: location, dryRun: true)
+        #expect(dryRun.dryRun && dryRun.found && !dryRun.deleted)
+        #expect(dryRun.files == 2 && dryRun.bytes == 70)
+        #expect(files.fileExists(atPath: cache.appendingPathComponent("objects/ab/one.o").path))
+        #expect(files.fileExists(atPath: keep.path))
+
+        let cleaned = try cleanCache(at: location)
+        #expect(!cleaned.dryRun && cleaned.found && cleaned.deleted)
+        #expect(cleaned.files == 2 && cleaned.bytes == 70)
+        #expect(!files.fileExists(atPath: cache.appendingPathComponent("objects").path))
+        #expect(!files.fileExists(atPath: cache.appendingPathComponent("links").path))
+        #expect(files.fileExists(atPath: keep.path))
+
+        let again = try cleanCache(at: location)
+        #expect(!again.found && !again.deleted && again.files == 0 && again.bytes == 0)
+
+        // With nothing else in the cache, clean removes the directory too.
+        let only = root.appendingPathComponent("only")
+        try files.createDirectory(at: only.appendingPathComponent("objects"), withIntermediateDirectories: true)
+        try Data([1]).write(to: only.appendingPathComponent("objects/a.o"))
+        _ = try cleanCache(at: CacheLocation(path: only.path, source: .argument))
+        #expect(!files.fileExists(atPath: only.path))
+
+        #expect(throws: BuildError.self) { try cleanCache("   ") }
+        #expect(throws: BuildError.self) { try cleanCache("/") }
+    }
+
     @Test("Cleaning leaves files that are not from a build")
     func clean() throws {
         let dir = FileManager.default.temporaryDirectory

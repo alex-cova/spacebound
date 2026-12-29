@@ -97,7 +97,9 @@ spacebound build [options] <input.jar | classes-dir>...
 
 Builds keep their objects in `~/Library/Caches/spacebound`, or in `SPACEBOUND_CACHE_DIR` if that is set. All programs share it. After a change, Clang only runs for the classes whose generated code is new. If no class changed since some earlier build, only the resources or `-o`, the build does not generate code at all. If the inputs, options, compiler, Clang and JDK are those of the last build to the same `-o`, the build ends without reading a class. `--stats-json` then has `"up_to_date": true`.
 
-When a build finds more than 5 GB there, it removes the objects that were not used for the longest time. `spacebound clean` removes all of them.
+When a build finds more than 5 GB there, it removes the objects that were not used for the longest time. `spacebound cache` (or `spacebound cache describe`) shows the cache path, how it was chosen, whether it is usable, and the files and bytes in `objects`, `links`, `builds`, and `module-index`; add `--json` for a machine-readable report. `spacebound cache describe` does not create the directory.
+
+`spacebound cache clean` removes all of them (`--dry-run` shows what would go, `--json` prints the result). `spacebound clean` remains as an alias. Precompiled libraries (`.a` and `.sbmeta`) are explicit outputs, not cache entries, and are never removed by either command.
 
 With `--spring-classes`, a build that is up to date does not run Spring on the JVM either. If the program's static initializers read something other than the inputs, use `--no-cache` after that changes.
 
@@ -138,7 +140,9 @@ This makes the Swift package `TextTools`. An app that depends on it calls the pu
 | Command | Description |
 |---|---|
 | `spacebound jdk-inventory --jdk <JAVA_HOME>` | Inventory classes/methods in a pinned OpenJDK's JMODs (`--probe` codegens concrete methods to find the first blocker) |
-| `spacebound clean` | Remove cached compilation artifacts (`--cache-dir <dir>` for another cache) |
+| `spacebound cache [describe]` | Show the compilation cache: path, source, usability, and per-category file/byte counts (`--json` for JSON; `--cache-dir` to inspect another cache) |
+| `spacebound cache clean` | Remove cached compilation artifacts (`--dry-run` previews, `--json` prints the result, `--cache-dir` selects another cache) |
+| `spacebound clean` | Alias for `spacebound cache clean`, kept for compatibility |
 | `spacebound dump <file.jar\|dir\|class>` | Dump class-file contents (small `javap` equivalent) |
 | `spacebound version` | Print Spacebound, runtime ABI, Swift, Clang, and target triple versions |
 
