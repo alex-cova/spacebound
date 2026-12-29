@@ -1,6 +1,8 @@
-// Spacebound garbage collector core: a stop-the-world, non-moving
-// mark-and-sweep heap. Included once by spacebound_runtime.c, and by the
-// unit test in Tests/RuntimeTests, so it depends on nothing but POSIX.
+// Spacebound garbage collector core: a stop-the-world, generational,
+// mark-sweep-compact heap. Young and full collections mark and sweep; a
+// collection may move survivors from sparse chunks and correct references.
+// Included once by spacebound_runtime.c, and by the unit test in
+// Tests/RuntimeTests, so it depends on nothing but POSIX.
 //
 // Heap. 256 KiB aligned chunks each hold cells of one size and one kind.
 // Objects above SB_GC_SMALL_MAX get a mapping of their own that starts with
@@ -173,9 +175,13 @@ _Atomic int spacebound_gc_stop = 0;
 #define SB_GC_CARD_SHIFT 10
 #define SB_GC_CARD_SIZE ((size_t)1 << SB_GC_CARD_SHIFT)
 #define SB_GC_CARDS ((size_t)1 << 21)
-unsigned char spacebound_gc_cards[SB_GC_CARDS];
+// Allocated on first use (mmap/calloc gives lazy zero pages), not carried
+// as 2 MiB of zero-fill in every executable.
+unsigned char *spacebound_gc_cards = NULL;
 
 static inline unsigned char *sb_gc_card(const void *p) {
+    static unsigned char sink;
+    if (!spacebound_gc_cards) return &sink;
     return &spacebound_gc_cards[((uintptr_t)p >> SB_GC_CARD_SHIFT) & (SB_GC_CARDS - 1)];
 }
 
@@ -197,7 +203,26 @@ static inline void sb_gc_touch_range(const void *from, size_t bytes) {
     }
 }
 
-static sb_gc_chunk_t **sb_gc_map[SB_GC_MAP_LEVEL];
+static sb_gc_chunk_t ***sb_gc_map;
+static void *sb_gc_lazy_table(void *slot, size_t bytes) {
+    void **cell = (void **)slot;
+    void *value = __atomic_load_n(cell, __ATOMIC_ACQUIRE);
+    if (value) return value;
+    void *fresh = calloc(1, bytes);
+    if (!fresh) {
+        fprintf(stderr, "spacebound: out of memory for a runtime table\n");
+        exit(1);
+    }
+    void *expected = NULL;
+    if (!__atomic_compare_exchange_n(cell, &expected, fresh, 0, __ATOMIC_RELEASE, __ATOMIC_ACQUIRE)) {
+        free(fresh);
+        value = expected;
+    } else {
+        value = fresh;
+    }
+    return value;
+}
+#define SB_GC_LAZY_TABLE(var, count) ((__typeof__(var))sb_gc_lazy_table((void *)&(var), (size_t)(count) * sizeof(*(var))))
 static sb_gc_chunk_t *sb_gc_chunks = NULL;
 static sb_gc_chunk_t *sb_gc_free_chunks = NULL;
 
@@ -329,7 +354,7 @@ static inline sb_gc_chunk_t *sb_gc_chunk_of(uintptr_t p) {
         return NULL;
     }
     size_t page = p >> SB_GC_CHUNK_SHIFT;
-    sb_gc_chunk_t **leaf = sb_gc_map[page >> SB_GC_MAP_BITS];
+    sb_gc_chunk_t **leaf = SB_GC_LAZY_TABLE(sb_gc_map, SB_GC_MAP_LEVEL)[page >> SB_GC_MAP_BITS];
     return leaf ? leaf[page & (SB_GC_MAP_LEVEL - 1)] : NULL;
 }
 
@@ -340,7 +365,7 @@ static int sb_gc_map_set(void *start, size_t bytes, sb_gc_chunk_t *value) {
         return 0;
     }
     for (size_t page = first; page <= last; page++) {
-        sb_gc_chunk_t ***slot = &sb_gc_map[page >> SB_GC_MAP_BITS];
+        sb_gc_chunk_t ***slot = &SB_GC_LAZY_TABLE(sb_gc_map, SB_GC_MAP_LEVEL)[page >> SB_GC_MAP_BITS];
         if (!*slot) {
             *slot = calloc(SB_GC_MAP_LEVEL, sizeof(sb_gc_chunk_t *));
             if (!*slot) {
@@ -1132,6 +1157,7 @@ static void sb_gc_sweep_dead(sb_gc_chunk_t *c, size_t w, uint64_t dead) {
 }
 
 static void sb_gc_clean_cards(const char *from, size_t bytes) {
+    if (!spacebound_gc_cards) return;
     size_t first = ((uintptr_t)from >> SB_GC_CARD_SHIFT) & (SB_GC_CARDS - 1);
     size_t count = (bytes >> SB_GC_CARD_SHIFT) + 1;
     if (count > SB_GC_CARDS) {
@@ -1669,6 +1695,13 @@ static inline void *sb_gc_alloc(size_t size, int kind) {
 // raises OutOfMemoryError when a full collection cannot satisfy an allocation.
 // SPACEBOUND_GC_PERCENT=N collects after allocating N% of the live heap.
 static void sb_gc_start(void *stack_base) {
+    if (!spacebound_gc_cards) {
+        spacebound_gc_cards = calloc(SB_GC_CARDS, 1);
+        if (!spacebound_gc_cards) {
+            fprintf(stderr, "spacebound: out of memory for the card table\n");
+            exit(1);
+        }
+    }
     const char *off = getenv("SPACEBOUND_GC");
     const char *log = getenv("SPACEBOUND_GC_LOG");
     const char *stress = getenv("SPACEBOUND_GC_STRESS");

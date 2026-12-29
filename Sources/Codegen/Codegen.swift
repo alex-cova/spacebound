@@ -293,6 +293,8 @@ public struct CodegenContext: Sendable {
     let overrides: OverrideIndex?
     /// See `Inlining.bodies`. Empty without cross-class inlining.
     public var inlineBodies: [String: String] = [:]
+    /// Shared memo for layouts and other pure derivations within this build.
+    let memo = CodegenMemo()
 
     public init(
         hierarchy: ClassHierarchy, clinits: Set<String>, targetTriple: String,
@@ -760,9 +762,10 @@ struct ModuleGen {
     /// `MethodEmitter.layout(of:)`, for the code that registers the class.
     mutating func layout(of className: String) -> (fields: [String: FieldLayout], size: Int)? {
         consultedLayouts.insert(className)
-        return try? instanceLayout(
+        return try? cachedInstanceLayout(
             of: className, hierarchy: context.hierarchy,
-            context: MethodContext(className: classFile.thisClass, methodName: "", descriptor: ""))
+            context: MethodContext(className: classFile.thisClass, methodName: "", descriptor: ""),
+            memo: context.memo)
     }
 
     mutating func runLenient() -> (module: [UInt8], diagnostics: [UnsupportedDiagnostic]) {
@@ -955,10 +958,25 @@ struct ModuleGen {
     /// The method in the optimizer's IR, or nil if the direct emitter has to
     /// compile it: the IR doesn't cover it, or the emitter changes what some of
     /// its instructions do.
+    /// The direct emitter rewrites `new String(...)` constructors in place;
+    /// the optimizer IR does not model that rewrite. Checking bytecode first
+    /// avoids building and discarding an IR graph for such methods.
+    private func methodMakesNewString(_ method: MethodInfo) -> Bool {
+        guard let code = method.code else { return false }
+        for instruction in code.instructions where instruction.opcode == .new_ {
+            guard case .constantPool(let index) = instruction.operand else { continue }
+            if (try? classFile.pool.className(at: index, source: classFile.thisClass)) == "java/lang/String" {
+                return true
+            }
+        }
+        return false
+    }
+
     func javaIR(of method: MethodInfo, analysis: MethodAnalysis) -> Function? {
         guard context.usesJavaIR,
             !isDefaultedInitializer(owner: classFile.thisClass, name: method.name),
-            !drainsClearedReferences(owner: classFile.thisClass, name: method.name)
+            !drainsClearedReferences(owner: classFile.thisClass, name: method.name),
+            !methodMakesNewString(method)
         else { return nil }
         do {
             var function = try buildFunction(classFile, method, analysis: analysis)
@@ -1175,8 +1193,9 @@ struct ModuleGen {
             ? "ptr null"
             : "ptr @\(mangleVtable(className: cls))"
         let refsRef = emitReferenceMap(
-            referenceOffsets(of: cls, hierarchy: context.hierarchy),
-            weak: weakReferenceOffsets(of: cls, hierarchy: context.hierarchy), className: cls)
+            referenceOffsets(of: cls, hierarchy: context.hierarchy, memo: context.memo),
+            weak: weakReferenceOffsets(of: cls, hierarchy: context.hierarchy, memo: context.memo),
+            className: cls)
         emit("@\(mangleClassMeta(className: cls)) = global %spacebound_class_t { ptr @spacebound_Class_class, ptr \(constPtr(nameLabel, nameLen)), \(superRef), \(vtableRef), i32 \(entries.count), \(refsRef) }")
     }
 
@@ -1774,6 +1793,18 @@ struct MethodEmitter {
     private(set) var nodes: TraceNodes?
     // Cached per-method data.
     let methodContext: MethodContext
+    var sourceFileName: String {
+        for attribute in classFile.attributes where attribute.name == "SourceFile" {
+            let bytes = [UInt8](attribute.data)
+            if bytes.count == 2 {
+                let index = Int(bytes[0]) << 8 | Int(bytes[1])
+                if let name = try? classFile.pool.utf8(at: index, source: classFile.thisClass) {
+                    return name
+                }
+            }
+        }
+        return (classFile.thisClass.split(separator: "/").last.map(String.init) ?? classFile.thisClass) + ".java"
+    }
     let parsed: ParsedMethodDescriptor
     let code: CodeAttribute
     let maxLocals: Int
@@ -2090,7 +2121,7 @@ struct MethodEmitter {
     }
 
     func fail(_ message: String, at offset: Int?) -> UnsupportedDiagnostic {
-        UnsupportedDiagnostic(context: methodContext, offset: offset, message: message)
+        UnsupportedDiagnostic(context: methodContext, offset: offset, message: message, line: line, sourceFile: sourceFileName)
     }
 
     /// Module-level string constant; returns label and byte length incl. NUL.
@@ -2339,7 +2370,7 @@ struct MethodEmitter {
         var depth = frame.stack.count
         defer { postDepth = depth }
         func fail(_ message: String) -> UnsupportedDiagnostic {
-            UnsupportedDiagnostic(context: methodContext, offset: offset, message: message)
+            UnsupportedDiagnostic(context: methodContext, offset: offset, message: message, line: line, sourceFile: sourceFileName)
         }
         // Pops return the SSA value and its JVM type.
         func pop() throws -> (String, JvmType) {
@@ -3046,7 +3077,7 @@ struct MethodEmitter {
     /// fails as `unsupported invokedynamic bootstrap`.
     mutating func emitInvokeDynamic(insn: Instruction, frame _: inout Frame, depth: inout Int) throws {
         func fail(_ message: String) -> UnsupportedDiagnostic {
-            UnsupportedDiagnostic(context: methodContext, offset: insn.offset, message: message)
+            UnsupportedDiagnostic(context: methodContext, offset: insn.offset, message: message, line: line, sourceFile: sourceFileName)
         }
         guard case .invokeDynamic(let index) = insn.operand else { throw fail("internal error") }
         switch parseLambdaMetafactory(classFile: classFile, invokeDynamicIndex: index) {
@@ -3229,7 +3260,7 @@ struct MethodEmitter {
         insn: Instruction, bootstrap: BootstrapMethod, isEnum: Bool, depth: inout Int
     ) throws {
         func fail(_ message: String) -> UnsupportedDiagnostic {
-            UnsupportedDiagnostic(context: methodContext, offset: insn.offset, message: message)
+            UnsupportedDiagnostic(context: methodContext, offset: insn.offset, message: message, line: line, sourceFile: sourceFileName)
         }
         let start = try popIntSlot(depth: &depth)
         let obj = try popRefSlot(depth: &depth)
@@ -3306,7 +3337,7 @@ struct MethodEmitter {
         insn: Instruction, bootstrap: BootstrapMethod, natIndex: Int, depth: inout Int
     ) throws {
         func fail(_ message: String) -> UnsupportedDiagnostic {
-            UnsupportedDiagnostic(context: methodContext, offset: insn.offset, message: message)
+            UnsupportedDiagnostic(context: methodContext, offset: insn.offset, message: message, line: line, sourceFile: sourceFileName)
         }
         let (indyName, _) = try nameAndType(at: natIndex)
         guard bootstrap.argumentIndices.count >= 2 else {
@@ -3655,7 +3686,7 @@ struct MethodEmitter {
     /// plain slot shuffles validated against the dataflow types.
     mutating func emitStackOp(_ opcode: Opcode, frame: inout Frame, depth: inout Int, offset: Int) throws {
         func fail(_ message: String) -> UnsupportedDiagnostic {
-            UnsupportedDiagnostic(context: methodContext, offset: offset, message: message)
+            UnsupportedDiagnostic(context: methodContext, offset: offset, message: message, line: line, sourceFile: sourceFileName)
         }
         let stack = frame.stack
         func loadSlot(_ i: Int) -> String {
@@ -3710,14 +3741,15 @@ struct MethodEmitter {
     /// from `consultedLayouts` that the module depends on the class.
     mutating func layout(of className: String) throws -> (fields: [String: FieldLayout], size: Int) {
         consultedLayouts.insert(className)
-        return try instanceLayout(of: className, hierarchy: context.hierarchy, context: methodContext)
+        return try cachedInstanceLayout(
+            of: className, hierarchy: context.hierarchy, context: methodContext, memo: context.memo)
     }
 
     /// Field access with lazy `<clinit>` guards for statics. `System.out` is
     /// an intrinsic marker (pushed as 0, consumed only by println).
     mutating func emitField(insn: Instruction, frame _: inout Frame, depth: inout Int) throws {
         func fail(_ message: String) -> UnsupportedDiagnostic {
-            UnsupportedDiagnostic(context: methodContext, offset: insn.offset, message: message)
+            UnsupportedDiagnostic(context: methodContext, offset: insn.offset, message: message, line: line, sourceFile: sourceFileName)
         }
         guard case .constantPool(let index) = insn.operand else { throw fail("internal error") }
         let entry = try poolEntry(index)
@@ -4043,7 +4075,7 @@ struct MethodEmitter {
         fieldType: JvmType, memory: MemoryType, isVolatile: Bool, depth: inout Int
     ) throws {
         func fail(_ message: String) -> UnsupportedDiagnostic {
-            UnsupportedDiagnostic(context: methodContext, offset: insn.offset, message: message)
+            UnsupportedDiagnostic(context: methodContext, offset: insn.offset, message: message, line: line, sourceFile: sourceFileName)
         }
         let layout: [String: FieldLayout]
         do {
@@ -4503,7 +4535,7 @@ struct MethodEmitter {
             case .found(let declaring, _) = context.hierarchy.method(
                 in: owner, name: name, descriptor: descriptor, kind: isStatic ? .static : .special),
             declaring != owner,
-            isIntrinsic(
+            context.memo.intrinsic(
                 owner: declaring, name: name, descriptor: descriptor, isStatic: isStatic,
                 isLoaded: hasJDKVersion(declaring))
         {
@@ -4515,7 +4547,7 @@ struct MethodEmitter {
 
     mutating func emitInvoke(insn: Instruction, frame: inout Frame, depth: inout Int) throws {
         func fail(_ message: String) -> UnsupportedDiagnostic {
-            UnsupportedDiagnostic(context: methodContext, offset: insn.offset, message: message)
+            UnsupportedDiagnostic(context: methodContext, offset: insn.offset, message: message, line: line, sourceFile: sourceFileName)
         }
         let isStatic = insn.opcode == .invokestatic
         let entry: ConstantPoolEntry
@@ -4549,8 +4581,9 @@ struct MethodEmitter {
         if context.recordsCoverage {
             // A call that the runtime answers has no compiled method to report it.
             let target = hookOwner(of: insn.opcode, owner: owner, name: name, descriptor: descriptor)
-            if isIntrinsic(
-                owner: target, name: name, descriptor: descriptor, isStatic: isStatic, isLoaded: hasJDKVersion(target))
+            if context.memo.intrinsic(
+                owner: target, name: name, descriptor: descriptor, isStatic: isStatic,
+                isLoaded: hasJDKVersion(target))
             {
                 emitCoverage(kind: "runtime", owner: target, name: name, descriptor: descriptor)
             }
@@ -4976,7 +5009,9 @@ struct MethodEmitter {
                 }
                 throw fail("no implementation: \(owner).\(name)\(descriptor)")
             }
-            throw fail("cannot compile call to unloaded class \(owner): \(name)\(descriptor)")
+            throw fail(
+                "cannot compile call to unloaded class \(owner): \(name)\(descriptor); "
+                    + "no input provides \(owner); add the jar that has it, or pass --missing-classes=runtime")
         }
     }
 
@@ -4997,7 +5032,7 @@ struct MethodEmitter {
         parsed: ParsedMethodDescriptor, isStatic: Bool, depth: inout Int
     ) throws {
         func fail(_ message: String) -> UnsupportedDiagnostic {
-            UnsupportedDiagnostic(context: methodContext, offset: insn.offset, message: message)
+            UnsupportedDiagnostic(context: methodContext, offset: insn.offset, message: message, line: line, sourceFile: sourceFileName)
         }
         // Pop arguments first (pure stack traffic).
         var argValues: [String] = []
@@ -5182,7 +5217,7 @@ struct MethodEmitter {
         parsed: ParsedMethodDescriptor, depth: inout Int
     ) throws {
         func fail(_ message: String) -> UnsupportedDiagnostic {
-            UnsupportedDiagnostic(context: methodContext, offset: insn.offset, message: message)
+            UnsupportedDiagnostic(context: methodContext, offset: insn.offset, message: message, line: line, sourceFile: sourceFileName)
         }
         if let target = places.targets[insn.offset] {
             try emitDirectCall(
@@ -5287,7 +5322,7 @@ struct MethodEmitter {
         runtimeFn: String, depth: inout Int
     ) throws {
         func fail(_ message: String) -> UnsupportedDiagnostic {
-            UnsupportedDiagnostic(context: methodContext, offset: insn.offset, message: message)
+            UnsupportedDiagnostic(context: methodContext, offset: insn.offset, message: message, line: line, sourceFile: sourceFileName)
         }
         callsObjectDefault = true
         // Pop declared args (equals takes one), then the receiver.
@@ -5353,7 +5388,7 @@ struct MethodEmitter {
         depth: inout Int, offset: Int
     ) throws {
         func fail(_ message: String) -> UnsupportedDiagnostic {
-            UnsupportedDiagnostic(context: methodContext, offset: offset, message: message)
+            UnsupportedDiagnostic(context: methodContext, offset: offset, message: message, line: line, sourceFile: sourceFileName)
         }
         if let target = places.targets[offset], let insn = code.instructions.first(where: { $0.offset == offset }) {
             try emitDirectCall(
@@ -5531,7 +5566,7 @@ struct MethodEmitter {
 
     mutating func emitPrintln(descriptor: String, depth: inout Int, offset: Int, newline: Bool = true) throws {
         func fail(_ message: String) -> UnsupportedDiagnostic {
-            UnsupportedDiagnostic(context: methodContext, offset: nil, message: message)
+            UnsupportedDiagnostic(context: methodContext, offset: nil, message: message, line: line, sourceFile: sourceFileName)
         }
         let stem = newline ? "println" : "print"
         switch descriptor {
@@ -5711,7 +5746,7 @@ struct MethodEmitter {
 
     func arrayElementSize(opcode: Opcode, offset: Int) throws -> Int {
         func fail(_ message: String) -> UnsupportedDiagnostic {
-            UnsupportedDiagnostic(context: methodContext, offset: offset, message: message)
+            UnsupportedDiagnostic(context: methodContext, offset: offset, message: message, line: line, sourceFile: sourceFileName)
         }
         switch opcode {
         case .baload, .bastore: return 1
@@ -5726,7 +5761,7 @@ struct MethodEmitter {
 
     mutating func emitNewArray(insn: Instruction, frame _: inout Frame, depth: inout Int) throws {
         func fail(_ message: String) -> UnsupportedDiagnostic {
-            UnsupportedDiagnostic(context: methodContext, offset: insn.offset, message: message)
+            UnsupportedDiagnostic(context: methodContext, offset: insn.offset, message: message, line: line, sourceFile: sourceFileName)
         }
         guard depth > 0 else { throw fail("operand stack underflow") }
         depth -= 1
@@ -5795,7 +5830,7 @@ struct MethodEmitter {
 
     mutating func emitMultiNewArray(insn: Instruction, depth: inout Int, offset: Int) throws {
         func fail(_ message: String) -> UnsupportedDiagnostic {
-            UnsupportedDiagnostic(context: methodContext, offset: offset, message: message)
+            UnsupportedDiagnostic(context: methodContext, offset: offset, message: message, line: line, sourceFile: sourceFileName)
         }
         guard case .multiArray(let index, let ndims) = insn.operand else {
             throw fail("internal error")
@@ -5839,7 +5874,7 @@ struct MethodEmitter {
         opcode: Opcode, depth: inout Int, offset: Int
     ) throws -> (ptr: String, elemSize: Int, isRef: Bool) {
         func fail(_ message: String) -> UnsupportedDiagnostic {
-            UnsupportedDiagnostic(context: methodContext, offset: offset, message: message)
+            UnsupportedDiagnostic(context: methodContext, offset: offset, message: message, line: line, sourceFile: sourceFileName)
         }
         let size = try arrayElementSize(opcode: opcode, offset: offset)
         let isRef = opcode == .aaload || opcode == .aastore
@@ -5899,7 +5934,7 @@ struct MethodEmitter {
 
     mutating func emitArrayLength(frame _: inout Frame, depth: inout Int, offset: Int) throws {
         func fail(_ message: String) -> UnsupportedDiagnostic {
-            UnsupportedDiagnostic(context: methodContext, offset: offset, message: message)
+            UnsupportedDiagnostic(context: methodContext, offset: offset, message: message, line: line, sourceFile: sourceFileName)
         }
         guard depth > 0 else { throw fail("operand stack underflow") }
         depth -= 1
@@ -5921,7 +5956,7 @@ struct MethodEmitter {
 
     mutating func emitArrayLoad(opcode: Opcode, frame _: inout Frame, depth: inout Int, offset: Int) throws {
         func fail(_ message: String) -> UnsupportedDiagnostic {
-            UnsupportedDiagnostic(context: methodContext, offset: offset, message: message)
+            UnsupportedDiagnostic(context: methodContext, offset: offset, message: message, line: line, sourceFile: sourceFileName)
         }
         let (ptr, size, isRef) = try emitArrayAddress(opcode: opcode, depth: &depth, offset: offset)
         if isRef {
@@ -5961,7 +5996,7 @@ struct MethodEmitter {
 
     mutating func emitArrayStore(opcode: Opcode, frame _: inout Frame, depth: inout Int, offset: Int) throws {
         func fail(_ message: String) -> UnsupportedDiagnostic {
-            UnsupportedDiagnostic(context: methodContext, offset: offset, message: message)
+            UnsupportedDiagnostic(context: methodContext, offset: offset, message: message, line: line, sourceFile: sourceFileName)
         }
         let isRef = opcode == .aastore
         let size = try arrayElementSize(opcode: opcode, offset: offset)
@@ -6049,7 +6084,7 @@ struct MethodEmitter {
     /// instanceof / checkcast against a binary or array type name.
     mutating func emitCheckCast(insn: Instruction, frame _: inout Frame, depth: inout Int) throws {
         func fail(_ message: String) -> UnsupportedDiagnostic {
-            UnsupportedDiagnostic(context: methodContext, offset: insn.offset, message: message)
+            UnsupportedDiagnostic(context: methodContext, offset: insn.offset, message: message, line: line, sourceFile: sourceFileName)
         }
         guard case .constantPool(let index) = insn.operand else { throw fail("internal error") }
         let entry = try poolEntry(index)
@@ -6256,7 +6291,7 @@ struct MethodEmitter {
     /// runtime; loaded classes allocate instance structs with metadata.
     mutating func emitNew(insn: Instruction, depth: inout Int) throws {
         func fail(_ message: String) -> UnsupportedDiagnostic {
-            UnsupportedDiagnostic(context: methodContext, offset: insn.offset, message: message)
+            UnsupportedDiagnostic(context: methodContext, offset: insn.offset, message: message, line: line, sourceFile: sourceFileName)
         }
         guard case .constantPool(let index) = insn.operand else { throw fail("internal error") }
         let entry = try poolEntry(index)
@@ -6330,7 +6365,7 @@ struct MethodEmitter {
             // including the dup javac leaves behind while it evaluates the
             // arguments. The other constructors have no runtime hook.
             if let descriptor = try nextStringInitDescriptor(after: insn.offset),
-                isIntrinsic(owner: name, name: "<init>", descriptor: descriptor, isStatic: false)
+                context.memo.intrinsic(owner: name, name: "<init>", descriptor: descriptor, isStatic: false)
             {
                 let obj = fresh("%o")
                 emit("  \(obj) = call ptr @spacebound_alloc(i64 8)")
@@ -6400,7 +6435,7 @@ struct MethodEmitter {
         parsed: ParsedMethodDescriptor, depth: inout Int
     ) throws {
         func fail(_ message: String) -> UnsupportedDiagnostic {
-            UnsupportedDiagnostic(context: methodContext, offset: insn.offset, message: message)
+            UnsupportedDiagnostic(context: methodContext, offset: insn.offset, message: message, line: line, sourceFile: sourceFileName)
         }
         if insn.opcode != .invokestatic, owner == "java/lang/Object", name == "<init>", descriptor == "()V" {
             _ = try popRefSlot(depth: &depth)
@@ -9915,7 +9950,7 @@ struct MethodEmitter {
             emit("  call void @spacebound_thread_yield()")
             return
         }
-        if isPlatformHook(
+        if context.memo.platformHook(
             owner: owner, name: name, descriptor: descriptor, isStatic: insn.opcode == .invokestatic)
         {
             try emitPlatformHook(
@@ -11319,7 +11354,7 @@ struct MethodEmitter {
         parsed: ParsedMethodDescriptor, depth: inout Int
     ) throws {
         func fail(_ message: String) -> UnsupportedDiagnostic {
-            UnsupportedDiagnostic(context: methodContext, offset: insn.offset, message: message)
+            UnsupportedDiagnostic(context: methodContext, offset: insn.offset, message: message, line: line, sourceFile: sourceFileName)
         }
         switch (owner, name, descriptor) {
         case ("java/util/regex/Pattern", "compile", "(Ljava/lang/String;)Ljava/util/regex/Pattern;"):
@@ -12283,10 +12318,12 @@ extension MethodEmitter {
         let bits = fresh("%gcb"), page = fresh("%gcb"), index = fresh("%gcb")
         let card = fresh("%gcc"), value = fresh("%gcv"), isClean = fresh("%gcz")
         let mark = fresh("gcmark"), done = fresh("gcdone")
+        let base = fresh("%gct")
+        emit("  \(base) = load ptr, ptr @spacebound_gc_cards")
         emit("  \(bits) = ptrtoint ptr \(address) to i64")
         emit("  \(page) = lshr i64 \(bits), \(gcCardShift)")
         emit("  \(index) = and i64 \(page), \(gcCardCount - 1)")
-        emit("  \(card) = getelementptr i8, ptr @spacebound_gc_cards, i64 \(index)")
+        emit("  \(card) = getelementptr i8, ptr \(base), i64 \(index)")
         emit("  \(value) = load atomic i8, ptr \(card) monotonic, align 1")
         emit("  \(isClean) = icmp eq i8 \(value), 0")
         emit("  br i1 \(isClean), label %\(mark), label %\(done)")

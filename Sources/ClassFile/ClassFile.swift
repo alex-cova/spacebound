@@ -1,5 +1,6 @@
 import Foundation
 import Cache
+@_exported import Library
 
 /// Raw attribute: name resolved, bytes kept for later stages.
 public struct AttributeInfo: Sendable {
@@ -212,9 +213,48 @@ private func parseAttributes(
         let name = try pool.utf8(at: Int(try reader.readU16()), source: source)
         let length = Int(try reader.readU32())
         let bytes = try reader.readBytes(length)
+        try validateAttribute(name: name, bytes: bytes, source: source)
         out.append(AttributeInfo(name: name, data: Data(bytes)))
     }
     return out
+}
+
+/// Reject malformed fixed-layout attributes where they enter the model, with
+/// the class file's location, rather than trapping later during analysis.
+private func validateAttribute(name: String, bytes: [UInt8], source: String) throws {
+    func invalid(_ detail: String) -> ClassFileError {
+        ClassFileError(source: source, offset: 0, message: "malformed \(name) attribute: \(detail)")
+    }
+    switch name {
+    case "EnclosingMethod":
+        guard bytes.count == 4 else { throw invalid("expected 4 bytes, found \(bytes.count)") }
+    case "InnerClasses":
+        guard bytes.count >= 2, (bytes.count - 2) % 8 == 0 else {
+            throw invalid("expected 2 + 8n bytes, found \(bytes.count)")
+        }
+    case "LineNumberTable":
+        guard bytes.count >= 2 else { throw invalid("expected at least 2 bytes, found \(bytes.count)") }
+        let count = Int(bytes[0]) << 8 | Int(bytes[1])
+        guard bytes.count == 2 + 4 * count else {
+            throw invalid("count \(count) needs \(2 + 4 * count) bytes, found \(bytes.count)")
+        }
+    case "LocalVariableTable", "LocalVariableTypeTable":
+        guard bytes.count >= 2 else { throw invalid("expected at least 2 bytes, found \(bytes.count)") }
+        let count = Int(bytes[0]) << 8 | Int(bytes[1])
+        guard bytes.count == 2 + 10 * count else {
+            throw invalid("count \(count) needs \(2 + 10 * count) bytes, found \(bytes.count)")
+        }
+    case "SourceFile", "Signature", "NestHost", "ConstantValue":
+        guard bytes.count == 2 else { throw invalid("expected 2 bytes, found \(bytes.count)") }
+    case "NestMembers", "PermittedSubclasses", "Exceptions":
+        guard bytes.count >= 2 else { throw invalid("expected at least 2 bytes, found \(bytes.count)") }
+        let count = Int(bytes[0]) << 8 | Int(bytes[1])
+        guard bytes.count == 2 + 2 * count else {
+            throw invalid("count \(count) needs \(2 + 2 * count) bytes, found \(bytes.count)")
+        }
+    default:
+        break
+    }
 }
 
 private func parseFields(

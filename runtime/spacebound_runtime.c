@@ -153,7 +153,26 @@ void spacebound_cover(char *place) {
 // without a lock while another one adds to it under `class_tables_mu`: arrays
 // and proxies add classes while the program runs.
 #define CLASS_BUCKETS 8192
-static reg_t *registry[CLASS_BUCKETS];
+static void *sb_lazy_table(void *slot, size_t bytes) {
+    void **cell = (void **)slot;
+    void *value = __atomic_load_n(cell, __ATOMIC_ACQUIRE);
+    if (value) return value;
+    void *fresh = calloc(1, bytes);
+    if (!fresh) {
+        fprintf(stderr, "spacebound: out of memory for a runtime table\n");
+        exit(1);
+    }
+    void *expected = NULL;
+    if (!__atomic_compare_exchange_n(cell, &expected, fresh, 0, __ATOMIC_RELEASE, __ATOMIC_ACQUIRE)) {
+        free(fresh);
+        value = expected;
+    } else {
+        value = fresh;
+    }
+    return value;
+}
+#define SB_LAZY_TABLE(var, count) ((__typeof__(var))sb_lazy_table((void *)&(var), (size_t)(count) * sizeof(*(var))))
+static reg_t **registry;
 static pthread_mutex_t class_tables_mu = PTHREAD_MUTEX_INITIALIZER;
 
 #define NAME_HASH_START 2166136261u
@@ -166,7 +185,7 @@ static uint32_t name_hash(uint32_t hash, const char *text, size_t length) {
 }
 
 static reg_t **registry_bucket(const char *name) {
-    return &registry[name_hash(NAME_HASH_START, name, strlen(name)) % CLASS_BUCKETS];
+    return &SB_LAZY_TABLE(registry, CLASS_BUCKETS)[name_hash(NAME_HASH_START, name, strlen(name)) % CLASS_BUCKETS];
 }
 
 static reg_t *find_registered(const char *name) {
@@ -757,7 +776,7 @@ typedef struct iface_reg {
     struct iface_reg *next;
 } iface_reg_t;
 
-static iface_reg_t *iface_regs[CLASS_BUCKETS];
+static iface_reg_t **iface_regs;
 
 static size_t address_hash(const void *p) {
     uint64_t h = (uint64_t)(uintptr_t)p >> 4;
@@ -776,7 +795,7 @@ static int address_identity_hash(const void *p) {
 // The next entry of a class after `after`, or its first one.
 static iface_reg_t *next_interfaces(const spacebound_class_t *cls, const iface_reg_t *after) {
     iface_reg_t *e = after ? after->next
-                           : __atomic_load_n(&iface_regs[address_hash(cls) % CLASS_BUCKETS], __ATOMIC_ACQUIRE);
+                           : __atomic_load_n(&SB_LAZY_TABLE(iface_regs, CLASS_BUCKETS)[address_hash(cls) % CLASS_BUCKETS], __ATOMIC_ACQUIRE);
     while (e && e->cls != cls) {
         e = e->next;
     }
@@ -795,7 +814,7 @@ void spacebound_register_interfaces(spacebound_class_t *cls, const char **names,
     e->cls = cls;
     e->names = names;
     e->count = count;
-    iface_reg_t **bucket = &iface_regs[address_hash(cls) % CLASS_BUCKETS];
+    iface_reg_t **bucket = &SB_LAZY_TABLE(iface_regs, CLASS_BUCKETS)[address_hash(cls) % CLASS_BUCKETS];
     pthread_mutex_lock(&class_tables_mu);
     e->next = *bucket;
     __atomic_store_n(bucket, e, __ATOMIC_RELEASE);
@@ -5842,11 +5861,11 @@ typedef struct arrayclass {
     char name[];
 } arrayclass_t;
 
-static arrayclass_t *array_classes[CLASS_BUCKETS];
+static arrayclass_t **array_classes;
 
 static arrayclass_t *find_array_class(uint32_t hash, const char *elem, size_t elem_length, int is_ref, int dims) {
     size_t length = (size_t)dims + elem_length + (is_ref ? 2 : 0);
-    for (arrayclass_t *c = __atomic_load_n(&array_classes[hash % CLASS_BUCKETS], __ATOMIC_ACQUIRE); c; c = c->next) {
+    for (arrayclass_t *c = __atomic_load_n(&SB_LAZY_TABLE(array_classes, CLASS_BUCKETS)[hash % CLASS_BUCKETS], __ATOMIC_ACQUIRE); c; c = c->next) {
         if (c->hash == hash && strlen(c->name) == length && c->name[dims - 1] == '[' && c->name[dims] != '['
             && memcmp(c->name + dims + (is_ref ? 1 : 0), elem, elem_length) == 0)
         {
@@ -5902,16 +5921,18 @@ static spacebound_class_t *array_class_for(const char *elem, int is_ref, int dim
     }
     // Type checks look the class up by its name, so it is registered first.
     spacebound_register_class(&c->base);
-    c->next = array_classes[hash % CLASS_BUCKETS];
-    __atomic_store_n(&array_classes[hash % CLASS_BUCKETS], c, __ATOMIC_RELEASE);
+    c->next = SB_LAZY_TABLE(array_classes, CLASS_BUCKETS)[hash % CLASS_BUCKETS];
+    __atomic_store_n(&SB_LAZY_TABLE(array_classes, CLASS_BUCKETS)[hash % CLASS_BUCKETS], c, __ATOMIC_RELEASE);
     pthread_mutex_unlock(&lock);
     return &c->base;
 }
 
 // The class of the arrays of `elem`, which most programs make many of.
 static spacebound_class_t *array_class_of(const spacebound_class_t *elem) {
-    static _Atomic(arrayclass_t *) known[4096];
-    _Atomic(arrayclass_t *) *slot = &known[address_hash(elem) % (sizeof(known) / sizeof(known[0]))];
+    static _Atomic(arrayclass_t *) *known;
+    _Atomic(arrayclass_t *) *table = (_Atomic(arrayclass_t *) *)sb_lazy_table(
+        &known, 4096 * sizeof(_Atomic(arrayclass_t *)));
+    _Atomic(arrayclass_t *) *slot = &table[address_hash(elem) % 4096];
     arrayclass_t *c = atomic_load_explicit(slot, memory_order_acquire);
     if (c && atomic_load_explicit(&c->element, memory_order_relaxed) == elem) {
         return &c->base;
@@ -7289,7 +7310,7 @@ void *spacebound_module_packages(void *moduleObj) {
         }
     } else {
         for (int b = 0; b < CLASS_BUCKETS; b++) {
-            for (reg_t *r = registry[b]; r; r = r->next) {
+            for (reg_t *r = SB_LAZY_TABLE(registry, CLASS_BUCKETS)[b]; r; r = r->next) {
                 long length = module_pkg_length(r->cls, 2);
                 if (length < 0) {
                     continue;
@@ -7543,7 +7564,7 @@ static long package_length(const spacebound_class_t *cls, int loader) {
 void *spacebound_package_member(int loader, void *package) {
     const string_t *wanted = package;
     for (int b = 0; b < CLASS_BUCKETS; b++) {
-        for (reg_t *each = registry[b]; each; each = each->next) {
+        for (reg_t *each = SB_LAZY_TABLE(registry, CLASS_BUCKETS)[b]; each; each = each->next) {
             long length = package_length(each->cls, loader);
             if (length != wanted->len) {
                 continue;
@@ -7565,7 +7586,7 @@ void *spacebound_package_names(int loader) {
     size_t length = 0;
     FILE *out = open_memstream(&text, &length);
     for (int b = 0; out && b < CLASS_BUCKETS; b++) {
-        for (reg_t *each = registry[b]; each; each = each->next) {
+        for (reg_t *each = SB_LAZY_TABLE(registry, CLASS_BUCKETS)[b]; each; each = each->next) {
             long count = package_length(each->cls, loader);
             if (count < 0) {
                 continue;
@@ -8114,11 +8135,16 @@ enum { MEMO_NAME, MEMO_CLASS, MEMO_METHOD, MEMO_CONSTRUCTOR, MEMO_FIELD, MEMO_ME
 
 #define REFLECT_MEMOS 16384
 
-static _Atomic(reflect_memo_t *) reflect_memos[REFLECT_MEMOS];
+static _Atomic(reflect_memo_t *) *reflect_memos;
+
+static _Atomic(reflect_memo_t *) *reflect_memo_table(void) {
+    return (_Atomic(reflect_memo_t *) *)sb_lazy_table(
+        &reflect_memos, (size_t)REFLECT_MEMOS * sizeof(_Atomic(reflect_memo_t *)));
+}
 
 static _Atomic(reflect_memo_t *) *reflect_memo_bucket(const spacebound_class_t *cls, int kind, int index) {
     uint64_t hash = ((uintptr_t)cls >> 4) * 31 + (uint64_t)(uint32_t)index * 5 + (uint64_t)kind;
-    return &reflect_memos[hash * 0x9E3779B97F4A7C15u >> 50];
+    return &reflect_memo_table()[hash * 0x9E3779B97F4A7C15u >> 50];
 }
 
 static void *reflect_memo_in(reflect_memo_t *entry, const spacebound_class_t *cls, int kind, int index) {
@@ -9331,14 +9357,26 @@ static void *cached_number_box(spacebound_class_t *meta, int64_t bits) {
     return fill_number_box(alloc_immortal(16), meta, bits);
 }
 
+// Lazily fill one immutable small-value box cache. The box is initialized
+// before its pointer is published with release semantics, and readers acquire
+// the pointer before using the box. This keeps JLS 5.1.7 identity across
+// concurrent first use without a lock on the common path.
+static void *cached_box_slot(_Atomic(void *) *slot, spacebound_class_t *meta, int64_t bits) {
+    void *box = atomic_load_explicit(slot, memory_order_acquire);
+    if (box) return box;
+    void *fresh = cached_number_box(meta, bits);
+    void *expected = NULL;
+    if (!atomic_compare_exchange_strong_explicit(
+            slot, &expected, fresh, memory_order_release, memory_order_acquire)) {
+        return expected;
+    }
+    return fresh;
+}
+
 void *spacebound_integer_valueof(int value) {
     if (value >= -128 && value <= 127) {
-        static void *cache[256];
-        int idx = value + 128;
-        if (!cache[idx]) {
-            cache[idx] = cached_number_box(&spacebound_Integer_class, (int32_t)value);
-        }
-        return cache[idx];
+        static _Atomic(void *) cache[256];
+        return cached_box_slot(&cache[value + 128], &spacebound_Integer_class, (int32_t)value);
     }
     return alloc_number_box(&spacebound_Integer_class, (int32_t)value);
 }
@@ -9368,12 +9406,8 @@ int spacebound_integer_equals(void *recv, void *other) {
 
 void *spacebound_long_valueof(long long value) {
     if (value >= -128 && value <= 127) {
-        static void *cache[256];
-        int idx = (int)value + 128;
-        if (!cache[idx]) {
-            cache[idx] = cached_number_box(&spacebound_Long_class, value);
-        }
-        return cache[idx];
+        static _Atomic(void *) cache[256];
+        return cached_box_slot(&cache[(int)value + 128], &spacebound_Long_class, value);
     }
     return alloc_number_box(&spacebound_Long_class, value);
 }
@@ -9388,12 +9422,8 @@ long long spacebound_long_longvalue(void *obj) {
 
 void *spacebound_byte_valueof(int value) {
     value = (int)(int8_t)value;
-    static void *cache[256];
-    int idx = value + 128;
-    if (!cache[idx]) {
-        cache[idx] = cached_number_box(&spacebound_Byte_class, (int8_t)value);
-    }
-    return cache[idx];
+    static _Atomic(void *) cache[256];
+    return cached_box_slot(&cache[value + 128], &spacebound_Byte_class, (int8_t)value);
 }
 
 int spacebound_byte_bytevalue(void *obj) {
@@ -9407,12 +9437,8 @@ int spacebound_byte_bytevalue(void *obj) {
 void *spacebound_short_valueof(int value) {
     value = (int)(int16_t)value;
     if (value >= -128 && value <= 127) {
-        static void *cache[256];
-        int idx = value + 128;
-        if (!cache[idx]) {
-            cache[idx] = cached_number_box(&spacebound_Short_class, (int16_t)value);
-        }
-        return cache[idx];
+        static _Atomic(void *) cache[256];
+        return cached_box_slot(&cache[value + 128], &spacebound_Short_class, (int16_t)value);
     }
     return alloc_number_box(&spacebound_Short_class, (int16_t)value);
 }
@@ -9428,11 +9454,8 @@ int spacebound_short_shortvalue(void *obj) {
 void *spacebound_character_valueof(int code) {
     code = (uint16_t)code;
     if (code <= 127) {
-        static void *cache[128];
-        if (!cache[code]) {
-            cache[code] = cached_number_box(&spacebound_Character_class, (uint16_t)code);
-        }
-        return cache[code];
+        static _Atomic(void *) cache[128];
+        return cached_box_slot(&cache[code], &spacebound_Character_class, (uint16_t)code);
     }
     return alloc_number_box(&spacebound_Character_class, (uint16_t)code);
 }
@@ -10094,18 +10117,18 @@ static void *boolean_boxed(int value) {
 }
 
 static void *boolean_singleton(int value) {
-    static void *true_box;
-    static void *false_box;
-    if (value) {
-        if (!true_box) {
-            true_box = boolean_boxed(1);
-        }
-        return true_box;
+    static _Atomic(void *) true_box;
+    static _Atomic(void *) false_box;
+    _Atomic(void *) *slot = value ? &true_box : &false_box;
+    void *box = atomic_load_explicit(slot, memory_order_acquire);
+    if (box) return box;
+    void *fresh = boolean_boxed(value ? 1 : 0);
+    void *expected = NULL;
+    if (!atomic_compare_exchange_strong_explicit(
+            slot, &expected, fresh, memory_order_release, memory_order_acquire)) {
+        return expected;
     }
-    if (!false_box) {
-        false_box = boolean_boxed(0);
-    }
-    return false_box;
+    return fresh;
 }
 
 int spacebound_boolean_boolean_value(void *obj) {
@@ -10178,10 +10201,10 @@ typedef struct enum_binding {
 } enum_binding_t;
 
 static enum_binding_t *enum_bindings = NULL;
-static enum_binding_t *enum_binding_buckets[CLASS_BUCKETS];
+static enum_binding_t **enum_binding_buckets;
 
 static enum_binding_t **enum_binding_bucket(const spacebound_class_t *cls) {
-    return &enum_binding_buckets[address_hash(cls) % CLASS_BUCKETS];
+    return &SB_LAZY_TABLE(enum_binding_buckets, CLASS_BUCKETS)[address_hash(cls) % CLASS_BUCKETS];
 }
 
 static enum_binding_t *find_enum_binding(spacebound_class_t *cls, const char *name) {
@@ -10259,7 +10282,7 @@ typedef struct enum_init {
     struct enum_init *next;
 } enum_init_t;
 
-static enum_init_t *enum_inits[CLASS_BUCKETS];
+static enum_init_t **enum_inits;
 
 void spacebound_enum_bind_init(spacebound_class_t *cls, void (*guard)(void)) {
     enum_init_t *e = malloc(sizeof(enum_init_t));
@@ -10269,7 +10292,7 @@ void spacebound_enum_bind_init(spacebound_class_t *cls, void (*guard)(void)) {
     }
     e->cls = cls;
     e->guard = guard;
-    enum_init_t **bucket = &enum_inits[address_hash(cls) % CLASS_BUCKETS];
+    enum_init_t **bucket = &SB_LAZY_TABLE(enum_inits, CLASS_BUCKETS)[address_hash(cls) % CLASS_BUCKETS];
     e->next = *bucket;
     *bucket = e;
 }
@@ -10373,7 +10396,7 @@ static enum_binding_t *find_enum_binding_n(spacebound_class_t *cls, const char *
 // is enough. An array class has none.
 static void initialize_class(spacebound_class_t *cls) {
     for (spacebound_class_t *c = cls; c; c = c->super) {
-        for (enum_init_t *e = enum_inits[address_hash(c) % CLASS_BUCKETS]; e; e = e->next) {
+        for (enum_init_t *e = SB_LAZY_TABLE(enum_inits, CLASS_BUCKETS)[address_hash(c) % CLASS_BUCKETS]; e; e = e->next) {
             if (e->cls == c) {
                 if (!e->guard) {
                     char name[512];
@@ -10398,7 +10421,7 @@ typedef struct instance_size {
     struct instance_size *next;
 } instance_size_t;
 
-static instance_size_t *instance_sizes[CLASS_BUCKETS];
+static instance_size_t **instance_sizes;
 
 void spacebound_register_instance_size(spacebound_class_t *cls, int64_t size) {
     // Runs in module constructors, before any other thread exists.
@@ -10407,14 +10430,14 @@ void spacebound_register_instance_size(spacebound_class_t *cls, int64_t size) {
         fprintf(stderr, "spacebound: out of memory\n");
         exit(1);
     }
-    instance_size_t **bucket = &instance_sizes[address_hash(cls) % CLASS_BUCKETS];
+    instance_size_t **bucket = &SB_LAZY_TABLE(instance_sizes, CLASS_BUCKETS)[address_hash(cls) % CLASS_BUCKETS];
     *e = (instance_size_t){cls, size, *bucket};
     *bucket = e;
 }
 
 // Or 0, for a class that no compiled module registered.
 static int64_t registered_instance_size(const spacebound_class_t *cls) {
-    for (instance_size_t *e = instance_sizes[address_hash(cls) % CLASS_BUCKETS]; e; e = e->next) {
+    for (instance_size_t *e = SB_LAZY_TABLE(instance_sizes, CLASS_BUCKETS)[address_hash(cls) % CLASS_BUCKETS]; e; e = e->next) {
         if (e->cls == cls) {
             return e->size;
         }
@@ -15708,18 +15731,18 @@ typedef struct reflect_reg {
 } reflect_reg_t;
 
 static reflect_reg_t *reflect_registry = NULL;
-static reflect_reg_t *reflect_by_class[CLASS_BUCKETS];
-static reflect_reg_t *reflect_by_name[CLASS_BUCKETS];
+static reflect_reg_t **reflect_by_class;
+static reflect_reg_t **reflect_by_name;
 
 static reflect_reg_t **reflect_name_bucket(const char *name) {
-    return &reflect_by_name[name_hash(NAME_HASH_START, name, strlen(name)) % CLASS_BUCKETS];
+    return &SB_LAZY_TABLE(reflect_by_name, CLASS_BUCKETS)[name_hash(NAME_HASH_START, name, strlen(name)) % CLASS_BUCKETS];
 }
 
 static void add_reflection(reflect_reg_t *reg) {
     const spacebound_class_t *cls = reg->bundle.declaring;
     reg->next = reflect_registry;
     reflect_registry = reg;
-    reflect_reg_t **bucket = &reflect_by_class[address_hash(cls) % CLASS_BUCKETS];
+    reflect_reg_t **bucket = &SB_LAZY_TABLE(reflect_by_class, CLASS_BUCKETS)[address_hash(cls) % CLASS_BUCKETS];
     reg->by_class = *bucket;
     *bucket = reg;
     if (cls->name) {
@@ -15775,7 +15798,7 @@ typedef struct {
 static reflect_reg_t *bundle_for_name(const char *binaryName);
 
 static reflect_reg_t *bundle_for(spacebound_class_t *declaring) {
-    for (reflect_reg_t *r = reflect_by_class[address_hash(declaring) % CLASS_BUCKETS]; r; r = r->by_class) {
+    for (reflect_reg_t *r = SB_LAZY_TABLE(reflect_by_class, CLASS_BUCKETS)[address_hash(declaring) % CLASS_BUCKETS]; r; r = r->by_class) {
         if (r->bundle.declaring == declaring) {
             return r;
         }
@@ -16714,11 +16737,11 @@ typedef struct direct_iface_reg {
     _Atomic(spacebound_class_t **) classes; // for `names`, once asked for
 } direct_iface_reg_t;
 
-static direct_iface_reg_t *direct_iface_regs[CLASS_BUCKETS];
+static direct_iface_reg_t **direct_iface_regs;
 
 static direct_iface_reg_t *direct_interfaces_of(const spacebound_class_t *cls) {
     direct_iface_reg_t *e =
-        __atomic_load_n(&direct_iface_regs[address_hash(cls) % CLASS_BUCKETS], __ATOMIC_ACQUIRE);
+        __atomic_load_n(&SB_LAZY_TABLE(direct_iface_regs, CLASS_BUCKETS)[address_hash(cls) % CLASS_BUCKETS], __ATOMIC_ACQUIRE);
     while (e && e->cls != cls) {
         e = e->next;
     }
@@ -16738,7 +16761,7 @@ void spacebound_register_direct_interfaces(spacebound_class_t *cls, const char *
     e->names = names;
     e->count = count;
     atomic_init(&e->classes, NULL);
-    direct_iface_reg_t **bucket = &direct_iface_regs[address_hash(cls) % CLASS_BUCKETS];
+    direct_iface_reg_t **bucket = &SB_LAZY_TABLE(direct_iface_regs, CLASS_BUCKETS)[address_hash(cls) % CLASS_BUCKETS];
     e->next = *bucket;
     __atomic_store_n(bucket, e, __ATOMIC_RELEASE);
 }
@@ -34096,7 +34119,7 @@ static void sb_gc_mark_roots(void) {
         sb_gc_mark((uintptr_t)b->cached);
     }
     for (int i = 0; i < REFLECT_MEMOS; i++) {
-        for (reflect_memo_t *entry = atomic_load(&reflect_memos[i]); entry; entry = entry->next) {
+        for (reflect_memo_t *entry = atomic_load(&reflect_memo_table()[i]); entry; entry = entry->next) {
             sb_gc_visit(&entry->value);
         }
     }

@@ -643,7 +643,7 @@ private func loadAdmittedJDKClasses(
         }
         guard let found else {
             throw BuildError.io(
-                "spacebound: JDK has no class \(name) in its jmods or runtime overlay")
+                "JDK has no class \(name) in its jmods or runtime overlay")
         }
         classes.append(found)
     }
@@ -663,7 +663,7 @@ func admitJDKClasses(
         return nil
     }
     guard let javaHome, !javaHome.isEmpty else {
-        throw BuildError.io("spacebound: --jdk is required when --admit is set")
+        throw BuildError.io("--jdk is required when --admit is set")
     }
     let home = URL(fileURLWithPath: javaHome).resolvingSymlinksInPath().path
     let release = try readJDKRelease(javaHome: home)
@@ -672,7 +672,7 @@ func admitJDKClasses(
     }
     let binaries = names.map(binaryClassName).filter { !$0.isEmpty }
     if binaries.isEmpty {
-        throw BuildError.io("spacebound: --admit did not name a class")
+        throw BuildError.io("--admit did not name a class")
     }
     let loaded: (jmodPath: String, classes: [AdmittedClassBytes])
     do {
@@ -681,7 +681,7 @@ func admitJDKClasses(
     } catch let error as JmodError {
         throw BuildError.io(error.description)
     } catch {
-        throw BuildError.io("spacebound: cannot read JDK classes: \(error)")
+        throw BuildError.io("cannot read JDK classes: \(error)")
     }
     var provenance: [String: OpenJDKClassProvenance] = [:]
     let jmodPath = URL(fileURLWithPath: loaded.jmodPath).resolvingSymlinksInPath().path
@@ -694,11 +694,11 @@ func admitJDKClasses(
         }
         if parsed.thisClass != item.name {
             throw BuildError.io(
-                "spacebound: admitted \(item.name) but \(item.entry) is \(parsed.thisClass)")
+                "admitted \(item.name) but \(item.entry) is \(parsed.thisClass)")
         }
         if universe.libNames.contains(parsed.thisClass) {
             throw BuildError.io(
-                "spacebound: admitted class \(parsed.thisClass) is already provided by --lib")
+                "admitted class \(parsed.thisClass) is already provided by --lib")
         }
         universe.app[parsed.thisClass] = parsed
         universe.all[parsed.thisClass] = parsed
@@ -797,7 +797,7 @@ func readJDKRelease(javaHome: String) throws -> JDKRelease {
         text = try String(contentsOfFile: path, encoding: .utf8)
     } catch {
         throw BuildError.io(
-            "spacebound: cannot read the JDK release file at \(path); default builds need JDK 21 through 27; pass --jdk <JDK 21-27>")
+            "cannot read the JDK release file at \(path); default builds need JDK 21 through 27; pass --jdk <JDK 21-27>")
     }
     var fields: [String: String] = [:]
     for raw in text.split(whereSeparator: \.isNewline) {
@@ -842,14 +842,14 @@ func requireDefaultBuildJDK(_ release: JDKRelease) throws {
     guard !release.javaVersion.isEmpty, let major = javaMajorVersion(release.javaVersion) else {
         let found = shown.isEmpty ? "no JAVA_VERSION" : "JAVA_VERSION=\(shown)"
         throw BuildError.io(
-            "spacebound: cannot read the JDK version at \(release.javaHome) (\(found) in its release file); "
+            "cannot read the JDK version at \(release.javaHome) (\(found) in its release file); "
                 + "default builds require JDK 21 through 27; pass --jdk <JDK 21-27>")
     }
     guard supportedDefaultBuildJDKMajors.contains(major) else {
         let full = release.javaRuntimeVersion.isEmpty
             ? release.javaVersion : "\(release.javaVersion), runtime \(release.javaRuntimeVersion)"
         throw BuildError.io(
-            "spacebound: default builds require JDK 21 through 27, but \(release.javaHome) is JDK \(major) (\(full)); "
+            "default builds require JDK 21 through 27, but \(release.javaHome) is JDK \(major) (\(full)); "
                 + "pass --jdk <JDK 21-27> or --no-default-jdk")
     }
 }

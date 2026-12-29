@@ -1,3 +1,4 @@
+import Foundation
 import ClassFile
 import Analysis
 
@@ -1780,6 +1781,140 @@ public let unloadedEnumBinaries: Set<String> = [
     "java/util/Locale$Category",
 ]
 
+// MARK: - Per-build codegen memo
+
+/// Shared, lock-protected memo for derived codegen values that many call
+/// sites ask for repeatedly: class layouts and (through JvmType) parsed
+/// method descriptors. One instance is copied with `CodegenContext` into
+/// every module task.
+final class CodegenMemo: @unchecked Sendable {
+    struct LayoutValue {
+        let fields: [String: FieldLayout]
+        let size: Int
+    }
+
+    private struct IntrinsicKey: Hashable {
+        let owner: String
+        let name: String
+        let descriptor: String
+        let isStatic: Bool
+        let isLoaded: Bool
+    }
+
+    private struct FunctionKey: Hashable {
+        let owner: String
+        let name: String
+        let descriptor: String
+        let isStatic: Bool
+    }
+
+    private let lock = NSLock()
+    private var layouts: [String: LayoutValue] = [:]
+    private var referenceOffsetsMemo: [String: [Int]?] = [:]
+    private var weakOffsetsMemo: [String: (referent: Int, queue: Int)?] = [:]
+    private var intrinsicMemo: [IntrinsicKey: Bool] = [:]
+    private var platformHookMemo: [FunctionKey: Bool] = [:]
+    private var runtimeFunctionMemo: [FunctionKey: String] = [:]
+    private var runtimeFunctionMisses: Set<FunctionKey> = []
+
+    func intrinsic(
+        owner: String, name: String, descriptor: String, isStatic: Bool, isLoaded: Bool = false
+    ) -> Bool {
+        let key = IntrinsicKey(
+            owner: owner, name: name, descriptor: descriptor, isStatic: isStatic, isLoaded: isLoaded)
+        lock.lock()
+        if let cached = intrinsicMemo[key] { lock.unlock(); return cached }
+        lock.unlock()
+        let value = isIntrinsic(
+            owner: owner, name: name, descriptor: descriptor, isStatic: isStatic, isLoaded: isLoaded)
+        lock.lock()
+        intrinsicMemo[key] = value
+        lock.unlock()
+        return value
+    }
+
+    func platformHook(owner: String, name: String, descriptor: String, isStatic: Bool) -> Bool {
+        let key = FunctionKey(owner: owner, name: name, descriptor: descriptor, isStatic: isStatic)
+        lock.lock()
+        if let cached = platformHookMemo[key] { lock.unlock(); return cached }
+        lock.unlock()
+        let value = isPlatformHook(owner: owner, name: name, descriptor: descriptor, isStatic: isStatic)
+        lock.lock()
+        platformHookMemo[key] = value
+        lock.unlock()
+        return value
+    }
+
+    func runtimeHookFunction(
+        owner: String, name: String, descriptor: String, isStatic: Bool
+    ) -> String? {
+        let key = FunctionKey(owner: owner, name: name, descriptor: descriptor, isStatic: isStatic)
+        lock.lock()
+        if let cached = runtimeFunctionMemo[key] { lock.unlock(); return cached }
+        if runtimeFunctionMisses.contains(key) { lock.unlock(); return nil }
+        lock.unlock()
+        let value = runtimeFunction(
+            owner: owner, name: name, descriptor: descriptor, isStatic: isStatic)
+        lock.lock()
+        if let value { runtimeFunctionMemo[key] = value } else { runtimeFunctionMisses.insert(key) }
+        lock.unlock()
+        return value
+    }
+
+    func layout(of className: String) -> LayoutValue? {
+        lock.lock()
+        defer { lock.unlock() }
+        return layouts[className]
+    }
+
+    func storeLayout(of className: String, _ value: LayoutValue) {
+        lock.lock()
+        layouts[className] = value
+        lock.unlock()
+    }
+
+    func referenceOffsets(of className: String) -> (found: Bool, value: [Int]?) {
+        lock.lock()
+        defer { lock.unlock() }
+        if let keyed = referenceOffsetsMemo.index(forKey: className) {
+            return (true, referenceOffsetsMemo[keyed].value)
+        }
+        return (false, nil)
+    }
+
+    func storeReferenceOffsets(of className: String, _ value: [Int]?) {
+        lock.lock()
+        referenceOffsetsMemo[className] = value
+        lock.unlock()
+    }
+
+    func weakOffsets(of className: String) -> (found: Bool, value: (referent: Int, queue: Int)?) {
+        lock.lock()
+        defer { lock.unlock() }
+        if let keyed = weakOffsetsMemo.index(forKey: className) {
+            return (true, weakOffsetsMemo[keyed].value)
+        }
+        return (false, nil)
+    }
+
+    func storeWeakOffsets(of className: String, _ value: (referent: Int, queue: Int)?) {
+        lock.lock()
+        weakOffsetsMemo[className] = value
+        lock.unlock()
+    }
+}
+
+/// Instance layout with per-build memoization. The memo key is the class
+/// name; the hierarchy and context are immutable for one CodegenContext.
+func cachedInstanceLayout(
+    of className: String, hierarchy: ClassHierarchy, context: MethodContext, memo: CodegenMemo
+) throws -> (fields: [String: FieldLayout], size: Int) {
+    if let cached = memo.layout(of: className) { return (cached.fields, cached.size) }
+    let value = try instanceLayout(of: className, hierarchy: hierarchy, context: context)
+    memo.storeLayout(of: className, CodegenMemo.LayoutValue(fields: value.fields, size: value.size))
+    return value
+}
+
 // MARK: - Instance layout
 
 /// One instance field's codegen layout.
@@ -1854,35 +1989,87 @@ public func instanceLayout(
 /// that is not loaded can keep runtime data in the object), so the
 /// collector must treat every word as a possible reference.
 public func referenceOffsets(of className: String, hierarchy: ClassHierarchy) -> [Int]? {
-    if hierarchy.superclassChain(of: className).contains(threadOwner) { return nil }
-    let context = MethodContext(className: className, methodName: "", descriptor: "")
-    // A layout is keyed by field name, so a field that hides an inherited
-    // one replaces it there. Asking every superclass as well finds both.
-    var offsets = Set<Int>()
-    var current: String? = className
-    while let cls = current, cls != "java/lang/Object", cls != "java/lang/Enum" {
-        guard hierarchy.isLoaded(cls),
-            let layout = try? instanceLayout(of: cls, hierarchy: hierarchy, context: context)
-        else { return nil }
-        offsets.formUnion(layout.fields.values.filter { $0.llvmType == "ptr" }.map(\.byteOffset))
-        current = hierarchy.superclassName(of: cls)
+    referenceOffsets(of: className, hierarchy: hierarchy, memo: nil)
+}
+
+func referenceOffsets(
+    of className: String, hierarchy: ClassHierarchy, memo: CodegenMemo?
+) -> [Int]? {
+    if let memo {
+        let cached = memo.referenceOffsets(of: className)
+        if cached.found { return cached.value }
     }
-    return offsets.sorted()
+    func compute() -> [Int]? {
+        if hierarchy.superclassChain(of: className).contains(threadOwner) { return nil }
+        let context = MethodContext(className: className, methodName: "", descriptor: "")
+        // A layout is keyed by field name, so a field that hides an inherited
+        // one replaces it there. Asking every superclass as well finds both.
+        var offsets = Set<Int>()
+        var current: String? = className
+        while let cls = current, cls != "java/lang/Object", cls != "java/lang/Enum" {
+            guard hierarchy.isLoaded(cls) else { return nil }
+            let layout: (fields: [String: FieldLayout], size: Int)
+            if let memo, let cached = memo.layout(of: cls) {
+                layout = (cached.fields, cached.size)
+            } else if let computed = try? instanceLayout(of: cls, hierarchy: hierarchy, context: context) {
+                if let memo {
+                    memo.storeLayout(
+                        of: cls,
+                        CodegenMemo.LayoutValue(fields: computed.fields, size: computed.size))
+                }
+                layout = computed
+            } else {
+                return nil
+            }
+            offsets.formUnion(layout.fields.values.filter { $0.llvmType == "ptr" }.map(\.byteOffset))
+            current = hierarchy.superclassName(of: cls)
+        }
+        return offsets.sorted()
+    }
+    let result = compute()
+    memo?.storeReferenceOffsets(of: className, result)
+    return result
 }
 
 /// Where the collector finds the referent and the queue of a weak or phantom
 /// reference, or nil for any other class. A soft reference counts as strong:
 /// it must only be cleared before memory runs out, which ends the process.
-func weakReferenceOffsets(of className: String, hierarchy: ClassHierarchy) -> (referent: Int, queue: Int)? {
+func weakReferenceOffsets(
+    of className: String, hierarchy: ClassHierarchy, memo: CodegenMemo? = nil
+) -> (referent: Int, queue: Int)? {
+    if let memo {
+        let cached = memo.weakOffsets(of: className)
+        if cached.found { return cached.value }
+    }
     let chain = hierarchy.superclassChain(of: className)
-    guard chain.contains(referenceOwner), !chain.contains("java/lang/ref/SoftReference"),
-        let layout = try? instanceLayout(
-            of: referenceOwner, hierarchy: hierarchy,
-            context: MethodContext(className: referenceOwner, methodName: "", descriptor: "")),
-        let referent = layout.fields["referent:Ljava/lang/Object;"],
+    guard chain.contains(referenceOwner), !chain.contains("java/lang/ref/SoftReference") else {
+        memo?.storeWeakOffsets(of: className, nil)
+        return nil
+    }
+    let context = MethodContext(className: referenceOwner, methodName: "", descriptor: "")
+    let layout: (fields: [String: FieldLayout], size: Int)
+    if let memo, let cached = memo.layout(of: referenceOwner) {
+        layout = (cached.fields, cached.size)
+    } else if let computed = try? instanceLayout(of: referenceOwner, hierarchy: hierarchy, context: context) {
+        if let memo {
+            memo.storeLayout(
+                of: referenceOwner,
+                CodegenMemo.LayoutValue(fields: computed.fields, size: computed.size))
+        }
+        layout = computed
+    } else {
+        memo?.storeWeakOffsets(of: className, nil)
+        return nil
+    }
+    guard let referent = layout.fields["referent:Ljava/lang/Object;"],
         let queue = layout.fields["queue:Ljava/lang/ref/ReferenceQueue;"]
-    else { return nil }
-    return (referent.byteOffset, queue.byteOffset)
+    else {
+        memo?.storeWeakOffsets(of: className, nil)
+        return nil
+    }
+    let result = (referent.byteOffset, queue.byteOffset)
+    memo?.storeWeakOffsets(of: className, result)
+    return result
 }
 
 // MARK: - Vtable numbering

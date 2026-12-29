@@ -9,8 +9,7 @@ older audit is in [05_PERFORMANCE_BASELINE.md](audit/beta/05_PERFORMANCE_BASELIN
 
 All of it is in the cache directory. `--no-cache` turns it off,
 `spacebound cache describe` inspects it, `spacebound cache clean` deletes it
-(`spacebound clean` remains an alias), and a file that is missing or damaged
-only makes the build take longer.
+(`spacebound clean` remains an alias), and a file that is missing or damaged is treated as a cache miss and rebuilt; security-relevant caches also verify integrity before use.
 
 | Reused | If this is unchanged | Saves |
 |---|---|---|

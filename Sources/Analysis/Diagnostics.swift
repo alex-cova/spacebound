@@ -19,11 +19,20 @@ public struct UnsupportedDiagnostic: Error, CustomStringConvertible, Sendable {
     public let context: MethodContext
     public let offset: Int?
     public let message: String
+    /// Source line from the method's LineNumberTable, when present.
+    public let line: Int?
+    /// Java source file name, when known.
+    public let sourceFile: String?
 
-    public init(context: MethodContext, offset: Int?, message: String) {
+    public init(
+        context: MethodContext, offset: Int?, message: String,
+        line: Int? = nil, sourceFile: String? = nil
+    ) {
         self.context = context
         self.offset = offset
         self.message = message
+        self.line = line
+        self.sourceFile = sourceFile
     }
 
     public var description: String {
@@ -35,6 +44,9 @@ public struct UnsupportedDiagnostic: Error, CustomStringConvertible, Sendable {
         } else {
             where_ = "\(context.className).\(context.methodName)\(context.descriptor)"
         }
-        return "\(where_): \(message)"
+        let location = line.map { l in
+            " (\(sourceFile ?? (context.className.split(separator: "/").last.map(String.init) ?? context.className) + ".java"):\(l))"
+        } ?? ""
+        return "\(where_)\(location): \(message)"
     }
 }

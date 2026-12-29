@@ -29,7 +29,24 @@ extension MethodEmitter {
         emitPrologue()
 
         var instructions: [Int: Instruction] = [:]
+        instructions.reserveCapacity(code.instructions.count)
         for instruction in code.instructions { instructions[instruction.offset] = instruction }
+        var blockEnds: [Int: Int] = [:]
+        blockEnds.reserveCapacity(analysis.blocks.count)
+        var lastForBlock: [Int: Instruction] = [:]
+        lastForBlock.reserveCapacity(analysis.blocks.count)
+        var instructionIndex = 0
+        for block in analysis.blocks {
+            blockEnds[block.start] = block.end
+            var last: Instruction?
+            while instructionIndex < code.instructions.count,
+                code.instructions[instructionIndex].offset < block.end
+            {
+                last = code.instructions[instructionIndex]
+                instructionIndex += 1
+            }
+            if let last { lastForBlock[block.start] = last }
+        }
         // What each edge stores, and the values that are never null.
         var copies: [(edge: Edge, to: Int, phi: Value, value: Value)] = []
         var nonNull: Set<Value> = [.parameter("this", .ptr)]
@@ -119,9 +136,7 @@ extension MethodEmitter {
             }
             facts.leaving(block, with: known)
             if block.terminator == .thrown { continue }
-            if let end = analysis.blocks.first(where: { $0.start == block.id })?.end,
-                let instruction = code.instructions.last(where: { $0.offset < end })
-            {
+            if blockEnds[block.id] != nil, let instruction = lastForBlock[block.id] {
                 last = instruction
                 line = code.lineNumber(at: instruction.offset)
             }

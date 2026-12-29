@@ -88,6 +88,11 @@ public struct ObjectCache: Sendable {
             guard rename(temporary.path, target.path) == 0 else {
                 throw CacheError.io(String(cString: strerror(errno)))
             }
+            if let attributes = try? FileManager.default.attributesOfItem(atPath: target.path),
+                let size = attributes[.size] as? NSNumber
+            {
+                adjustUsage(by: size.int64Value)
+            }
         } catch {
             unlink(temporary.path)
             unlink(temporaryDigest.path)
@@ -160,6 +165,46 @@ public struct ObjectCache: Sendable {
         return digest.finalize()
     }
 
+    private func usagePath() -> String { objects + "/.usage" }
+
+    private func readUsage() -> Int64? {
+        let fd = open(usagePath(), O_RDONLY)
+        guard fd >= 0 else { return nil }
+        defer { close(fd) }
+        var buffer = [UInt8](repeating: 0, count: 64)
+        let count = read(fd, &buffer, buffer.count)
+        guard count > 0 else { return nil }
+        let text = String(decoding: buffer[0 ..< count], as: UTF8.self)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return Int64(text)
+    }
+
+    private func adjustUsage(by delta: Int64) {
+        let fd = open(usagePath(), O_RDWR)
+        guard fd >= 0 else { return }
+        defer { close(fd) }
+        _ = flock(fd, LOCK_EX)
+        defer { _ = flock(fd, LOCK_UN) }
+        var buffer = [UInt8](repeating: 0, count: 64)
+        let count = read(fd, &buffer, buffer.count)
+        let text = count > 0
+            ? String(decoding: buffer[0 ..< count], as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+            : "0"
+        let value = max(0, (Int64(text) ?? 0) + delta)
+        let bytes = Array("\(value)\n".utf8)
+        _ = lseek(fd, 0, SEEK_SET)
+        _ = ftruncate(fd, 0)
+        _ = bytes.withUnsafeBytes { write(fd, $0.baseAddress, $0.count) }
+    }
+
+    private func writeUsage(_ value: Int64) {
+        let path = usagePath()
+        let temp = path + "-tmp-\(ProcessInfo.processInfo.processIdentifier)"
+        let data = Data("\(value)\n".utf8)
+        guard FileManager.default.createFile(atPath: temp, contents: data) else { return }
+        if rename(temp, path) != 0 { unlink(temp) }
+    }
+
     /// Remove the entries that were not used for the longest time if the
     /// cache is larger than `limit` bytes, and what builds recorded about
     /// outputs a month ago. Entries of the last hour stay, because a build
@@ -167,6 +212,9 @@ public struct ObjectCache: Sendable {
     public func prune(limit: Int = 5 << 30, now: Date = Date()) {
         // Nothing is removed from a directory that is not only a cache.
         guard CacheMarker.isMarked(dir.path) else { return }
+        // Fast path: an up-to-date usage marker under the limit avoids
+        // enumerating the whole cache on every build with many cache misses.
+        if let used = readUsage(), used <= Int64(limit) { return }
         let keys: Set<URLResourceKey> = [.isRegularFileKey, .fileSizeKey, .contentModificationDateKey]
         func files(in directory: String) -> [(url: URL, size: Int, used: Date)] {
             let all = FileManager.default.enumerator(
@@ -183,9 +231,16 @@ public struct ObjectCache: Sendable {
             try? FileManager.default.removeItem(at: record.url)
         }
         // An object's digest goes with it.
-        let entries = files(in: "objects").filter { $0.url.pathExtension != "sha256" } + files(in: "module-index")
+        let entries = files(in: "objects").filter {
+            $0.url.pathExtension != "sha256"
+                && $0.url.lastPathComponent != ".usage"
+                && !$0.url.lastPathComponent.hasPrefix(".usage-")
+        } + files(in: "module-index")
         var size = entries.reduce(0) { $0 + $1.size }
-        guard size > limit else { return }
+        guard size > limit else {
+            writeUsage(Int64(size))
+            return
+        }
         // Some room, so that the next build does not have to do this again.
         for entry in entries.sorted(by: { $0.used < $1.used }) {
             if size <= limit / 5 * 4 || now.timeIntervalSince(entry.used) < 3600 { break }
@@ -195,6 +250,7 @@ public struct ObjectCache: Sendable {
             }
             size -= entry.size
         }
+        writeUsage(Int64(size))
     }
 }
 

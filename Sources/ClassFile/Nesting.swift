@@ -30,10 +30,12 @@ extension ClassFile {
             }
             if let enclosing = attributes.first(where: { $0.name == "EnclosingMethod" }) {
                 let bytes = [UInt8](enclosing.data)
-                nesting.kind = nesting.kind == .member ? .local : nesting.kind
-                nesting.enclosingClass = try? pool.className(at: index(bytes, 0), source: thisClass)
-                if index(bytes, 2) != 0 {
-                    nesting.method = try? pool.nameAndType(at: index(bytes, 2), source: thisClass)
+                if bytes.count >= 4 {
+                    nesting.kind = nesting.kind == .member ? .local : nesting.kind
+                    nesting.enclosingClass = try? pool.className(at: index(bytes, 0), source: thisClass)
+                    if index(bytes, 2) != 0 {
+                        nesting.method = try? pool.nameAndType(at: index(bytes, 2), source: thisClass)
+                    }
                 }
             }
             return nesting

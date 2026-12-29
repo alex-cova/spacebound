@@ -766,7 +766,7 @@ func runtimeDeclarationLines() -> [String] {
     emit("%spacebound_class_t = type { ptr, ptr, ptr, ptr, i32, ptr }")
     emit("%spacebound_print_stream_t = type { ptr, i32 }")
     emit("@spacebound_gc_stop = external global i32")
-    emit("@spacebound_gc_cards = external global [\(gcCardCount) x i8]")
+    emit("@spacebound_gc_cards = external global ptr")
     emit("declare void @spacebound_gc_poll()")
     emit("declare void @spacebound_gc_register_statics(ptr, i32)")
     return lines

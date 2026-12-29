@@ -89,4 +89,20 @@ struct ReachabilitySummaryStoreTests {
         #expect(second.priorCount == 1)
         #expect(second.lookup(ref("a"), classDigest: "d1", variant: "v") != nil)
     }
+    @Test("Huge cache counts are rejected before reserving storage")
+    func hugeCounts() throws {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("spacebound-summary-bad-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let file = dir.appendingPathComponent("bad.bin")
+        var bytes = Array("SBRH".utf8)
+        bytes += [4, 0, 0, 0] // version 4
+        bytes += [0xFF, 0xFF, 0xFF, 0xFF] // string count
+        try Data(bytes).write(to: file)
+        let store = ReachabilitySummaryStore(fileURL: file)
+        #expect(store.unreadable)
+        #expect(store.priorCount == 0)
+    }
+
 }

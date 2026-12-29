@@ -167,4 +167,80 @@ struct ClassIndexTests {
             #expect(index.locations[parsed.thisClass] != nil)
         }
     }
+    @Test("Nested archive limits reject oversized and too-deep archives with the entry name")
+    func archiveLimits() throws {
+        let root = URL(fileURLWithPath: NSTemporaryDirectory())
+            .appendingPathComponent("archive-limits-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let innerDir = root.appendingPathComponent("inner")
+        let middleDir = root.appendingPathComponent("middle")
+        try FileManager.default.createDirectory(at: innerDir, withIntermediateDirectories: true)
+        try Data(repeating: 7, count: 64).write(to: innerDir.appendingPathComponent("Inner.class"))
+        func zip(_ from: URL, _ to: URL, _ names: [String]) throws {
+            let process = Process()
+            process.executableURL = URL(fileURLWithPath: "/usr/bin/zip")
+            process.currentDirectoryURL = from
+            process.arguments = ["-q", "-r", to.path] + names
+            try process.run()
+            process.waitUntilExit()
+            try #require(process.terminationStatus == 0)
+        }
+        try zip(innerDir, root.appendingPathComponent("inner.jar"), ["."])
+        try FileManager.default.createDirectory(at: middleDir, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: middleDir.appendingPathComponent("sub"), withIntermediateDirectories: true)
+        try FileManager.default.copyItem(
+            at: root.appendingPathComponent("inner.jar"),
+            to: middleDir.appendingPathComponent("sub/inner.jar"))
+        let middleJar = root.appendingPathComponent("middle.jar")
+        try zip(middleDir, middleJar, ["sub"])
+        let outerDir = root.appendingPathComponent("outer")
+        try FileManager.default.createDirectory(at: outerDir, withIntermediateDirectories: true)
+        try FileManager.default.copyItem(
+            at: middleJar, to: outerDir.appendingPathComponent("middle.jar"))
+        try zip(outerDir, root.appendingPathComponent("outer.jar"), ["middle.jar"])
+        // A small per-entry cap fails while naming the nested entry.
+        do {
+            _ = try ClassSource.buildIndex(
+                path: root.appendingPathComponent("outer.jar").path,
+                limits: ArchiveLimits(
+                    perEntryBytes: 32, totalBytes: 1 << 20, maxNestedArchives: 100, maxDepth: 8))
+            Issue.record("expected the oversized nested archive to fail")
+        } catch {
+            let message = String(describing: error)
+            #expect(message.contains("outer.jar!middle.jar"))
+            #expect(message.contains("over the limit"))
+        }
+        // A depth cap fails with the archive chain, not a silent miss.
+        do {
+            _ = try ClassSource.buildIndex(
+                path: root.appendingPathComponent("outer.jar").path,
+                limits: ArchiveLimits(
+                    perEntryBytes: 1 << 20, totalBytes: 1 << 20, maxNestedArchives: 100, maxDepth: 1))
+            Issue.record("expected the too-deep archive to fail")
+        } catch {
+            let message = String(describing: error)
+            #expect(message.contains("depth limit"))
+            #expect(message.contains("outer.jar!middle.jar!sub/inner.jar"))
+        }
+    }
+
+    @Test("Malformed fixed-length class attributes are rejected with the class name")
+    func malformedAttributes() throws {
+        var bytes: [UInt8] = [0xCA, 0xFE, 0xBA, 0xBE, 0, 0, 0, 52]
+        bytes += [0, 4] // constant pool count
+        bytes += [1, 0, 3] + Array("Bad".utf8)
+        bytes += [7, 0, 1]
+        bytes += [1, 0, 15] + Array("EnclosingMethod".utf8)
+        bytes += [0, 0, 0, 2, 0, 0, 0, 0] // access, this, super, interfaces
+        bytes += [0, 0, 0, 0] // fields, methods
+        bytes += [0, 1, 0, 3, 0, 0, 0, 2, 0, 0] // one 2-byte EnclosingMethod attribute
+        do {
+            _ = try ClassFile.parse(Data(bytes), source: "Bad.class")
+            Issue.record("expected malformed EnclosingMethod to fail")
+        } catch let error as ClassFileError {
+            #expect(error.source == "Bad.class")
+            #expect(error.description.contains("EnclosingMethod"))
+        }
+    }
+
 }

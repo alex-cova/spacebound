@@ -533,7 +533,9 @@ private func decodeAction(_ reader: inout SummaryReader) -> ScanAction? {
 
 private func decodeEntryActions(_ bytes: [UInt8], range: Range<Int>) -> [ScanAction]? {
     var header = SummaryReader(bytes: bytes, start: range.lowerBound, end: range.upperBound)
-    guard let count = header.u32(), let count = Int(exactly: count) else { return nil }
+    guard let count = header.u32(), let count = Int(exactly: count),
+        count <= header.remaining / 4
+    else { return nil }
     var table: [String] = []
     table.reserveCapacity(count)
     for _ in 0 ..< count {
@@ -637,6 +639,10 @@ public final class ReachabilitySummaryStore: @unchecked Sendable {
             unreadable = true
             return
         }
+        guard stringCount <= reader.remaining / 4 else {
+            unreadable = true
+            return
+        }
         var strings: [String] = []
         strings.reserveCapacity(stringCount)
         for _ in 0 ..< stringCount {
@@ -647,6 +653,10 @@ public final class ReachabilitySummaryStore: @unchecked Sendable {
             strings.append(value)
         }
         guard let payloadCount = reader.u32(), let payloadCount = Int(exactly: payloadCount) else {
+            unreadable = true
+            return
+        }
+        guard payloadCount <= reader.remaining / 4 else {
             unreadable = true
             return
         }
@@ -664,7 +674,7 @@ public final class ReachabilitySummaryStore: @unchecked Sendable {
             ranges.append(start ..< start + length)
         }
         guard let count = reader.u32(), let count = Int(exactly: count),
-            count <= reader.remaining
+            count <= reader.remaining / 24
         else {
             unreadable = true
             return

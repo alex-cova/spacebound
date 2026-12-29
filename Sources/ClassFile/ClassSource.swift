@@ -50,8 +50,10 @@ public enum ClassSource {
             return try loadDirectory(path)
         }
         if path.hasSuffix(".jar") || path.hasSuffix(".zip") {
+            let budget = ArchiveBudget(limits: .default)
             let archive = try InputArchive.open(url: URL(fileURLWithPath: path), location: path)
-            return try loadArchive(archive, prefix: path + "!", archiveLocation: path, depth: 0)
+            return try loadArchive(
+                archive, prefix: path + "!", archiveLocation: path, depth: 0, budget: budget)
         }
         if path.hasSuffix(".class") {
             return [ClassEntry(name: path, data: try Data(contentsOf: URL(fileURLWithPath: path)))]
@@ -75,22 +77,25 @@ public enum ClassSource {
     }
 
     static func loadArchive(
-        _ archive: Archive, prefix: String, archiveLocation: String, depth: Int
+        _ archive: Archive, prefix: String, archiveLocation: String, depth: Int,
+        budget: ArchiveBudget
     ) throws -> [ClassEntry] {
         var out: [ClassEntry] = []
-        for (_, entry) in try classEntries(of: archive, location: archiveLocation) {
-            let data = try InputArchive.extract(archive, entry, from: archiveLocation)
+        for (_, entry) in try classEntries(of: archive, location: archiveLocation, budget: budget) {
+            let data = try InputArchive.extract(
+                archive, entry, from: archiveLocation, budget: budget)
             out.append(ClassEntry(name: prefix + entry.path, data: data))
         }
-        for entry in archive {
-            if depth < 8, entry.path.hasSuffix(".jar") || entry.path.hasSuffix(".zip") {
-                let data = try InputArchive.extract(archive, entry, from: archiveLocation)
-                let nestedLocation = prefix + entry.path
-                let nested = try InputArchive.open(data: data, location: nestedLocation)
-                out += try loadArchive(
-                    nested, prefix: prefix + entry.path + "!", archiveLocation: nestedLocation,
-                    depth: depth + 1)
-            }
+        for entry in archive where entry.path.hasSuffix(".jar") || entry.path.hasSuffix(".zip") {
+            let nestedLocation = prefix + entry.path
+            try budget.checkDepth(depth + 1, next: nestedLocation)
+            try budget.noteNestedArchive(location: nestedLocation)
+            let data = try InputArchive.extract(
+                archive, entry, from: archiveLocation, budget: budget)
+            let nested = try InputArchive.open(data: data, location: nestedLocation)
+            out += try loadArchive(
+                nested, prefix: prefix + entry.path + "!", archiveLocation: nestedLocation,
+                depth: depth + 1, budget: budget)
         }
         return out.sorted { $0.name < $1.name }
     }
@@ -139,9 +144,11 @@ public enum ClassSource {
         guard path.hasSuffix(".jar") || path.hasSuffix(".zip") else { return [] }
         let archive = try reader?.cachedArchive(path: path, nested: [])
             ?? InputArchive.open(url: url, location: path)
+        let budget = ArchiveBudget(limits: .default)
         return try resources(
             in: archive, root: root, isIncluded: isIncluded, depth: 0,
-            path: path, nestedPath: [], includeClassBytes: includeClassBytes, reader: reader)
+            path: path, nestedPath: [], includeClassBytes: includeClassBytes, reader: reader,
+            budget: budget)
     }
 
     private static func omitClassBytes(_ name: String, including classes: Set<String>?) -> Bool {
@@ -151,7 +158,8 @@ public enum ClassSource {
 
     private static func resources(
         in archive: Archive, root: String, isIncluded: (String) -> Bool, depth: Int,
-        path: String, nestedPath: [String], includeClassBytes: Set<String>?, reader: JarReader?
+        path: String, nestedPath: [String], includeClassBytes: Set<String>?, reader: JarReader?,
+        budget: ArchiveBudget
     ) throws -> [Resource] {
         var out: [Resource] = []
         var nested: [Resource] = []
@@ -172,9 +180,11 @@ public enum ClassSource {
                 continue
             }
             let name = isInClasses ? String(entry.path.dropFirst(classes.count)) : entry.path
-            let isArchive = depth < 8 && (entry.path.hasSuffix(".jar") || entry.path.hasSuffix(".zip"))
+            let isArchive = entry.path.hasSuffix(".jar") || entry.path.hasSuffix(".zip")
             let included = isIncluded(name)
             guard isArchive || included else { continue }
+            let nextLocation = ([path] + nestedPath + [entry.path]).joined(separator: "!")
+            if isArchive { try budget.checkDepth(depth + 1, next: nextLocation) }
             let omitted = omitClassBytes(name, including: includeClassBytes)
             let nextNested = nestedPath + [entry.path]
             let cached = isArchive ? reader?.cachedArchive(path: path, nested: nextNested) : nil
@@ -182,7 +192,9 @@ public enum ClassSource {
             // In a filtered scan (e.g. META-INF/services), reuse an already
             // open nested archive without decompressing the container again.
             if included && !omitted || isArchive && cached == nil {
-                data = try InputArchive.extract(archive, entry, from: archiveLocation)
+                if isArchive && cached == nil { try budget.noteNestedArchive(location: nextLocation) }
+                data = try InputArchive.extract(
+                    archive, entry, from: archiveLocation, budget: budget)
             }
             if included {
                 out.append(Resource(root: isInClasses ? "\(root)/BOOT-INF/classes" : root, name: name, data: data))
@@ -196,7 +208,8 @@ public enum ClassSource {
                 } else { throw ClassSourceError.unsupported(entry.path) }
                 nested += try resources(
                     in: inner, root: "\(root)/\(entry.path)", isIncluded: isIncluded, depth: depth + 1,
-                    path: path, nestedPath: nextNested, includeClassBytes: includeClassBytes, reader: reader)
+                    path: path, nestedPath: nextNested, includeClassBytes: includeClassBytes,
+                    reader: reader, budget: budget)
             }
         }
         return out + nested

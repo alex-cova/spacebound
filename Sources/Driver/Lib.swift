@@ -611,21 +611,16 @@ public func runLib(_ request: LibRequest) throws {
     } catch {
         throw BuildError.io("cannot create temp dir: \(error)")
     }
-    var removeTempOnSuccess = true
-    defer {
-        if removeTempOnSuccess {
-            try? FileManager.default.removeItem(at: tempDir)
-        }
-    }
+    defer { try? FileManager.default.removeItem(at: tempDir) }
     func failKeepingTemp(_ error: Error) throws -> Never {
-        removeTempOnSuccess = false
-        writeStandardError("spacebound: keeping temp files at \(tempDir.path)\n")
         throw error
     }
 
     // One module per class, generated leniently so every blocker is
     // reported together; modules and objects compile in parallel like a
     // build. Large dependency packs would otherwise spawn one Clang per class.
+    BuildCancellation.shared.install()
+    try BuildCancellation.shared.check()
     let compiler = ObjectCompiler(
         clang: clang.path, targetTriple: report.targetTriple, optimization: request.optimization,
         keyPrefix: objectKeyPrefix(report), cache: objectCache)
@@ -642,14 +637,17 @@ public func runLib(_ request: LibRequest) throws {
     let pipelineOverride = ProcessInfo.processInfo.environment["SPACEBOUND_CLANG_PIPELINE"]
     let useBackendPipeline = pipelineOverride.map { $0 != "0" && $0.lowercased() != "false" }
         ?? (classNames.count >= 1024)
+    let pipelineCodegenJobs = useBackendPipeline && jobs > 1 ? max(1, jobs / 3) : jobs
+    let pipelineClangJobs = useBackendPipeline && jobs > 1 ? max(1, jobs - pipelineCodegenJobs) : jobs
     let backend = BackendExecutor(
-        compiler: compiler, width: jobs, expectedModules: classNames.count,
+        compiler: compiler, width: pipelineClangJobs, expectedModules: classNames.count,
         pipeline: useBackendPipeline)
     backend.start()
     let moduleGenerationStarted = Date()
     let generatedModules: [LibModuleResult]
     do {
-        generatedModules = try parallelMap(items: classNames, width: jobs) { className in
+        generatedModules = try parallelMap(items: classNames, width: pipelineCodegenJobs) { className in
+            try BuildCancellation.shared.check()
             guard let classFile = emitClasses[className] else {
                 return LibModuleResult(
                     className: className, methodCount: 0, llURL: nil, oURL: nil, diagnostics: [])
@@ -682,14 +680,17 @@ public func runLib(_ request: LibRequest) throws {
             }
             let base = temporaryName(for: className)
             let llURL = tempDir.appendingPathComponent("\(base).ll")
-            let oURL = tempDir.appendingPathComponent("\(base).o")
+            var oURL = tempDir.appendingPathComponent("\(base).o")
             do {
                 try Data(module).write(to: llURL)
             } catch {
                 throw BuildError.io("cannot write \(llURL.path): \(error)")
             }
             let digest = compiler.moduleDigest(module)
-            let cached = compiler.fetch(digest: digest, output: oURL)
+            let cached = compiler.cachedObjectURL(digest: digest).map { url in
+                oURL = url
+                return true
+            } ?? false
             if !cached {
                 backend.submitIR(
                     ObjectCompiler.IRJob(digest: digest, input: llURL, output: oURL),
@@ -910,6 +911,7 @@ func runAr(archive: String, objects: [String]) throws {
         let end = min(objects.count, start + chunkSize)
         let chunk = Array(objects[start ..< end])
         let command = ["ar", "rcs", archive] + chunk
+        try BuildCancellation.shared.check()
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
         process.arguments = command
@@ -926,10 +928,15 @@ func runAr(archive: String, objects: [String]) throws {
         } catch {
             throw BuildError.arFailed(command: command.joined(separator: " "), output: "\(error)")
         }
+        BuildCancellation.shared.register(process)
+        defer { BuildCancellation.shared.unregister(process) }
         // Drain the pipe before waiting so warnings larger than the pipe
         // buffer cannot deadlock the child.
         let data = pipe.fileHandleForReading.readDataToEndOfFile()
         process.waitUntilExit()
+        if let signal = BuildCancellation.shared.interruptedSignal {
+            throw BuildError.cancelled(signal)
+        }
         if process.terminationStatus != 0 {
             throw BuildError.arFailed(
                 command: command.joined(separator: " "),

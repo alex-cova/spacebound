@@ -6,6 +6,71 @@ import Darwin
 import Glibc
 #endif
 
+
+/// Tracks active child processes so an interrupted build can terminate them
+/// and unwind through normal cleanup.
+public final class BuildCancellation: @unchecked Sendable {
+    public static let shared = BuildCancellation()
+
+    private let lock = NSLock()
+    private var installed = false
+    private var sources: [DispatchSourceSignal] = []
+    private var signalNumber: Int32?
+    private var processes: [ObjectIdentifier: Process] = [:]
+
+    private init() {}
+
+    public func install() {
+        lock.lock()
+        defer { lock.unlock() }
+        guard !installed else { return }
+        installed = true
+        for number in [SIGINT, SIGTERM] {
+            signal(number, SIG_IGN)
+            let source = DispatchSource.makeSignalSource(signal: number, queue: .global())
+            source.setEventHandler { [weak self] in self?.interrupt(number) }
+            source.resume()
+            sources.append(source)
+        }
+    }
+
+    private func interrupt(_ number: Int32) {
+        lock.lock()
+        if signalNumber == nil { signalNumber = number }
+        let active = Array(processes.values)
+        lock.unlock()
+        for process in active where process.isRunning {
+            process.terminate()
+        }
+    }
+
+    public var interruptedSignal: Int32? {
+        lock.lock()
+        defer { lock.unlock() }
+        return signalNumber
+    }
+
+    public func check() throws {
+        if let signal = interruptedSignal {
+            throw BuildError.cancelled(signal)
+        }
+    }
+
+    func register(_ process: Process) {
+        lock.lock()
+        processes[ObjectIdentifier(process)] = process
+        let cancelled = signalNumber != nil
+        lock.unlock()
+        if cancelled, process.isRunning { process.terminate() }
+    }
+
+    func unregister(_ process: Process) {
+        lock.lock()
+        processes.removeValue(forKey: ObjectIdentifier(process))
+        lock.unlock()
+    }
+}
+
 /// A located Clang binary.
 public struct ResolvedClang: Sendable {
     /// Absolute path of the Clang binary to invoke.
@@ -116,6 +181,8 @@ func captureOutput(
         } catch {
             throw error
         }
+        BuildCancellation.shared.register(process)
+        defer { BuildCancellation.shared.unregister(process) }
         DispatchQueue.global(qos: .userInitiated).async {
             let data = pipe.fileHandleForReading.readDataToEndOfFile()
             box.store(data)
@@ -126,6 +193,9 @@ func captureOutput(
             if exited.wait(timeout: .now() + 1) == .timedOut {
                 kill(process.processIdentifier, SIGKILL)
                 _ = exited.wait(timeout: .now() + 2)
+            }
+            if BuildCancellation.shared.interruptedSignal != nil {
+                throw BuildError.cancelled(BuildCancellation.shared.interruptedSignal!)
             }
             _ = readDone.wait(timeout: .now() + 2)
             throw ClangError.commandFailed("\(command) (timed out after \(timeout)s)", -1)
@@ -138,10 +208,15 @@ func captureOutput(
     }
 
     try process.run()
+    BuildCancellation.shared.register(process)
+    defer { BuildCancellation.shared.unregister(process) }
     // Read to EOF before waiting: the child blocks on write once the pipe
     // buffer (64 KiB on macOS) is full.
     let data = pipe.fileHandleForReading.readDataToEndOfFile()
     process.waitUntilExit()
+    if BuildCancellation.shared.interruptedSignal != nil {
+        throw BuildError.cancelled(BuildCancellation.shared.interruptedSignal!)
+    }
     guard process.terminationStatus == 0 else {
         throw ClangError.commandFailed(command, process.terminationStatus)
     }

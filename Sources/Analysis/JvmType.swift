@@ -1,3 +1,5 @@
+import Foundation
+
 /// JVM verification types, descriptor parsing, and the join lattice
 /// used when control-flow paths merge.
 public indirect enum JvmType: Hashable, Sendable {
@@ -40,7 +42,27 @@ public func parseFieldDescriptor(_ descriptor: String) throws -> JvmType {
     return type
 }
 
+private final class DescriptorCache: @unchecked Sendable {
+    private let lock = NSLock()
+    private var values: [String: ParsedMethodDescriptor] = [:]
+
+    func get(_ descriptor: String) -> ParsedMethodDescriptor? {
+        lock.lock()
+        defer { lock.unlock() }
+        return values[descriptor]
+    }
+
+    func put(_ descriptor: String, _ parsed: ParsedMethodDescriptor) {
+        lock.lock()
+        values[descriptor] = parsed
+        lock.unlock()
+    }
+}
+
+private let methodDescriptorCache = DescriptorCache()
+
 public func parseMethodDescriptor(_ descriptor: String) throws -> ParsedMethodDescriptor {
+    if let cached = methodDescriptorCache.get(descriptor) { return cached }
     var parser = DescriptorCursor(descriptor)
     guard parser.consume("(") else {
         throw malformedDescriptor(descriptor)
@@ -52,13 +74,17 @@ public func parseMethodDescriptor(_ descriptor: String) throws -> ParsedMethodDe
         }
         parameters.append(type)
     }
+    let parsed: ParsedMethodDescriptor
     if parser.consume("V"), parser.rest == "" {
-        return ParsedMethodDescriptor(parameters: parameters, returns: nil)
+        parsed = ParsedMethodDescriptor(parameters: parameters, returns: nil)
+    } else {
+        guard let returns = try parser.fieldType(), parser.rest == "" else {
+            throw malformedDescriptor(descriptor)
+        }
+        parsed = ParsedMethodDescriptor(parameters: parameters, returns: returns)
     }
-    guard let returns = try parser.fieldType(), parser.rest == "" else {
-        throw malformedDescriptor(descriptor)
-    }
-    return ParsedMethodDescriptor(parameters: parameters, returns: returns)
+    methodDescriptorCache.put(descriptor, parsed)
+    return parsed
 }
 
 private func malformedDescriptor(_ descriptor: String) -> UnsupportedDiagnostic {
