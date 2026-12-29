@@ -1,0 +1,173 @@
+sections total (vm size of linked sections): 8,806,031 bytes
+
+Sections:
+  __TEXT,__text                        3,021,396
+  __DATA,__common                      2,129,920
+  __DATA_CONST,__const                       1,593,920
+  __DATA,__bss                         1,115,544
+  __TEXT,__cstring                       366,242
+  __TEXT,__const                         240,320
+  __TEXT,__sb_lines                      173,929
+  __DATA,__data                           83,712
+  __TEXT,__sb_methods                     60,992
+  __DATA,__thread_bss                     12,856
+  __TEXT,__init_offsets                    4,788
+  __TEXT,__stubs                           1,068
+  __DATA_CONST,__got                               744
+  __DATA,__thread_vars                       600
+
+By component (symbol bytes):
+  app                   4,231,639   48.4%
+  runtime               3,715,134   42.5%
+  jdk                     782,088    9.0%
+  system                    7,200    0.1%
+  launcher                    245    0.0%
+
+Component x section:
+  app              __TEXT,__text                       2,557,932
+  runtime          __DATA,__common                     2,097,156
+  app              __DATA_CONST,__const                1,205,851
+  runtime          __DATA,__bss                        1,094,784
+  jdk              __DATA_CONST,__const                  335,704
+  jdk              __TEXT,__text                         242,284
+  runtime          __TEXT,__text                         221,012
+  runtime          __TEXT,__const                        185,008
+  jdk              __TEXT,__cstring                      158,483
+  app              __TEXT,__sb_lines                     158,477
+  app              __TEXT,__cstring                      114,263
+  app              __TEXT,__sb_methods                    56,816
+  app              __DATA,__data                          52,580
+  runtime          __TEXT,__cstring                       51,282
+  app              __TEXT,__const                         44,156
+  runtime          __DATA_CONST,__const                   44,120
+  app              __DATA,__common                        23,964
+  app              __DATA,__bss                           17,600
+  jdk              __TEXT,__sb_lines                      15,291
+  runtime          __DATA,__thread_bss                    12,848
+  jdk              __TEXT,__const                         10,443
+  jdk              __DATA,__data                           9,885
+  runtime          __DATA,__data                           8,924
+  system           __TEXT,__init_offsets                   4,788
+  jdk              __TEXT,__sb_methods                     4,176
+  jdk              __DATA,__bss                            3,128
+  jdk              __DATA,__common                         2,694
+  system           __TEXT,__stubs                          1,068
+  system           __DATA_CONST,__got                        744
+  system           __DATA,__thread_vars                      600
+  launcher         __TEXT,__text                             168
+  launcher         __DATA_CONST,__const                       40
+  launcher         __TEXT,__cstring                           37
+  system           ?                                           0
+  system           __TEXT,__sb_methods                         0
+
+Component x section x symbol kind (top 40):
+  app        __TEXT,__text                code+metadata             2,557,900
+  runtime    __DATA,__common              runtime                   2,097,156
+  app        __DATA_CONST,__const         local labels              1,205,851
+  runtime    __DATA,__bss                 other                       794,604
+  jdk        __DATA_CONST,__const         local labels                335,704
+  runtime    __DATA,__bss                 code+metadata               290,864
+  jdk        __TEXT,__text                code+metadata               240,812
+  runtime    __TEXT,__const               code+metadata               159,064
+  jdk        __TEXT,__cstring             other                       158,483
+  app        __TEXT,__sb_lines            line tables                 158,477
+  app        __TEXT,__cstring             other                       114,263
+  runtime    __TEXT,__text                other                       104,300
+  runtime    __TEXT,__text                runtime                      97,492
+  app        __TEXT,__sb_methods          method table                 56,816
+  app        __DATA,__data                code+metadata                52,580
+  runtime    __TEXT,__cstring             other                        51,282
+  app        __TEXT,__const               local labels                 44,156
+  runtime    __DATA_CONST,__const         other                        43,816
+  runtime    __TEXT,__const               other                        25,944
+  app        __DATA,__common              code+metadata                23,964
+  runtime    __TEXT,__text                code+metadata                19,220
+  jdk        __TEXT,__sb_lines            line tables                  15,291
+  runtime    __DATA,__thread_bss          other                        12,808
+  jdk        __TEXT,__const               local labels                 10,259
+  jdk        __DATA,__data                code+metadata                 9,885
+  runtime    __DATA,__bss                 runtime                       9,316
+  app        __DATA,__bss                 code+metadata                 8,000
+  app        __DATA,__bss                 string literals               8,000
+  runtime    __DATA,__data                runtime                       5,976
+  system     __TEXT,__init_offsets        other                         4,788
+  jdk        __TEXT,__sb_methods          method table                  4,176
+  runtime    __DATA,__data                other                         2,748
+  jdk        __DATA,__common              code+metadata                 2,694
+  jdk        __DATA,__bss                 string literals               1,784
+  app        __DATA,__bss                 other                         1,600
+  jdk        __TEXT,__text                interface-call stubs          1,472
+  jdk        __DATA,__bss                 other                         1,144
+  system     __TEXT,__stubs               other                         1,068
+  system     __DATA_CONST,__got           other                           744
+  system     __DATA,__thread_vars         other                           480
+
+Top 30 objects:
+     3,715,134  spacebound_runtime.o
+        61,212  bench_g_G1
+        61,207  bench_g_G2
+        61,207  bench_g_G3
+        61,207  bench_g_G6
+        61,207  bench_g_G8
+        61,207  bench_g_G9
+        61,203  bench_g_G5
+        61,183  bench_g_G4
+        61,183  bench_g_G7
+        59,315  jdk_internal_misc_Unsafe
+        56,262  bench_g_G0
+        43,813  java_util_concurrent_ConcurrentHashMap
+        29,124  java_util_Formatter$FormatSpecifier
+        25,365  java_util_Locale
+        24,153  java_util_Arrays
+        20,110  java_util_Collections
+        17,810  java_math_BigInteger
+        16,074  sun_util_locale_BaseLocale
+        14,984  java_lang_Thread
+        14,849  java_util_HashMap
+        14,693  jdk_internal_access_SharedSecrets
+        14,438  java_util_ArrayList
+        14,385  java_util_concurrent_locks_AbstractQueuedSynchronizer
+        13,926  java_text_DecimalFormat
+        12,997  java_util_concurrent_ConcurrentHashMap$TreeBin
+        12,712  jdk_internal_access_JavaLangAccess
+        12,612  java_util_HashMap$TreeNode
+        11,948  java_util_Properties
+        10,982  java_lang_Math
+
+Top 30 symbols:
+     2,097,152  __DATA,__common          spacebound_runtime.o                     _spacebound_gc_cards
+       262,144  __DATA,__bss             spacebound_runtime.o                     _sb_gc_map
+       131,072  __DATA,__bss             spacebound_runtime.o                     _reflect_memos
+        65,536  __TEXT,__const           spacebound_runtime.o                     _sb_bmp_type
+        65,536  __DATA,__bss             spacebound_runtime.o                     _registry
+        65,536  __DATA,__bss             spacebound_runtime.o                     _reflect_by_name
+        65,536  __DATA,__bss             spacebound_runtime.o                     _reflect_by_class
+        65,536  __DATA,__bss             spacebound_runtime.o                     _instance_sizes
+        65,536  __DATA,__bss             spacebound_runtime.o                     _iface_regs
+        65,536  __DATA,__bss             spacebound_runtime.o                     _enum_inits
+        65,536  __DATA,__bss             spacebound_runtime.o                     _enum_binding_buckets
+        65,536  __DATA,__bss             spacebound_runtime.o                     _direct_iface_regs
+        65,536  __DATA,__bss             spacebound_runtime.o                     _array_classes
+        49,660  __TEXT,__text            bench_g_G9                               _sb_bench_sg_sG9_run__pI_qJ
+        49,660  __TEXT,__text            bench_g_G8                               _sb_bench_sg_sG8_run__pI_qJ
+        49,660  __TEXT,__text            bench_g_G6                               _sb_bench_sg_sG6_run__pI_qJ
+        49,660  __TEXT,__text            bench_g_G3                               _sb_bench_sg_sG3_run__pI_qJ
+        49,660  __TEXT,__text            bench_g_G2                               _sb_bench_sg_sG2_run__pI_qJ
+        49,660  __TEXT,__text            bench_g_G1                               _sb_bench_sg_sG1_run__pI_qJ
+        49,656  __TEXT,__text            bench_g_G5                               _sb_bench_sg_sG5_run__pI_qJ
+        49,636  __TEXT,__text            bench_g_G7                               _sb_bench_sg_sG7_run__pI_qJ
+        49,636  __TEXT,__text            bench_g_G4                               _sb_bench_sg_sG4_run__pI_qJ
+        44,828  __TEXT,__text            bench_g_G0                               _sb_bench_sg_sG0_run__pI_qJ
+        34,296  __TEXT,__const           spacebound_runtime.o                     _sb_language_numbers
+        32,768  __DATA,__bss             spacebound_runtime.o                     _array_class_of.known
+        26,112  __DATA_CONST,__const     jdk_internal_misc_Unsafe                 l_sb_refl_m_jdk_sinternal_smisc_sUnsafe
+        18,528  __DATA_CONST,__const     spacebound_runtime.o                     _jdk_pkgs
+        15,808  __DATA_CONST,__const     java_util_Arrays                         l_sb_refl_m_java_sutil_sArrays
+        14,736  __DATA_CONST,__const     jdk_internal_misc_Unsafe                 l_sb_refl_a_jdk_sinternal_smisc_sUnsafe
+        13,256  __TEXT,__const           spacebound_runtime.o                     _rx_scripts
+
+Dead-stripped bytes by component:
+  runtime               2,735,291
+  app                     260,432
+  jdk                     132,545
+  launcher                     20

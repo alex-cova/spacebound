@@ -1,0 +1,5 @@
+FAIL read-after-insert: JVM 'b=2' native 'b=1'
+FAIL write-after-remove: JVM 'sum=588890 first=v0 direct=v0' native 'sum=588890 first=v0 direct=null'
+./run.sh: line 66: 86129 Segmentation fault: 11     SPACEBOUND_GC_STRESS=1000 ./prog > /dev/null 2>&1
+FAIL write-after-remove under GC stress: exit 139
+info --verify-module-index exit 1 (non-zero means the index would reuse a stale object)

@@ -79,8 +79,8 @@ struct ObjectCacheTests {
             let entry = cache.path(forKey: key)
             #expect(try Data(contentsOf: entry) == Data([2, 3]))
             #expect(
-                try FileManager.default.contentsOfDirectory(atPath: entry.deletingLastPathComponent().path)
-                    == [entry.lastPathComponent])
+                try FileManager.default.contentsOfDirectory(atPath: entry.deletingLastPathComponent().path).sorted()
+                    == [entry.lastPathComponent, cache.digestPath(forKey: key).lastPathComponent].sorted())
         }
     }
 
@@ -90,6 +90,57 @@ struct ObjectCacheTests {
             let key = cacheKey(parts: ["k"])
             try store([], key: key, in: cache, dir)
             #expect(cache.lookup(key: key) == nil)
+        }
+    }
+
+    @Test("An object changed in place is a miss, and is removed")
+    func damagedObject() throws {
+        try withCache { cache, dir in
+            let key = cacheKey(parts: ["k"])
+            try store([1, 2, 3, 4], key: key, in: cache, dir)
+            let entry = cache.path(forKey: key)
+            // The same size, as an edit of a string in the object would be.
+            chmod(entry.path, 0o644)
+            try Data([1, 2, 9, 4]).write(to: entry)
+            let used = dir.appendingPathComponent("used.o")
+            #expect(throws: CacheError.self) { try cache.fetch(key: key, to: used) }
+            #expect(!FileManager.default.fileExists(atPath: used.path))
+            #expect(!FileManager.default.fileExists(atPath: entry.path))
+            #expect(cache.lookup(key: key) == nil)
+            // Stored again, it is good.
+            try store([1, 2, 3, 4], key: key, in: cache, dir)
+            try cache.fetch(key: key, to: used)
+            #expect(try Data(contentsOf: used) == Data([1, 2, 3, 4]))
+        }
+    }
+
+    @Test("An object without its digest is a miss")
+    func objectWithoutDigest() throws {
+        try withCache { cache, dir in
+            let key = cacheKey(parts: ["k"])
+            try store([5], key: key, in: cache, dir)
+            #expect(cache.lookup(key: key) != nil)
+            unlink(cache.digestPath(forKey: key).path)
+            #expect(cache.lookup(key: key) == nil)
+        }
+    }
+
+    @Test("Entries are read-only, and neither the stored nor the fetched file is the entry")
+    func entriesAreSeparateFiles() throws {
+        try withCache { cache, dir in
+            let key = cacheKey(parts: ["k"])
+            try store([7, 7], key: key, in: cache, dir)
+            let entry = cache.path(forKey: key)
+            var info = stat()
+            #expect(stat(entry.path, &info) == 0 && info.st_mode & 0o222 == 0)
+            #if canImport(Darwin)
+            let used = dir.appendingPathComponent("used.o")
+            try cache.fetch(key: key, to: used)
+            #expect(stat(entry.path, &info) == 0 && info.st_nlink == 1)
+            // The build's own object can still change without changing the entry.
+            try Data([8]).write(to: dir.appendingPathComponent("source.o"))
+            #expect(try Data(contentsOf: entry) == Data([7, 7]))
+            #endif
         }
     }
 
@@ -112,9 +163,32 @@ struct ObjectCacheTests {
             try cache.fetch(key: keys[0], to: dir.appendingPathComponent("used.o"))
             cache.prune(limit: 300, now: now)
             #expect(present() == [true, false, false, true])
+            // The digests of the removed objects went with them.
+            #expect(!FileManager.default.fileExists(atPath: cache.digestPath(forKey: keys[1]).path))
+            #expect(FileManager.default.fileExists(atPath: cache.digestPath(forKey: keys[0]).path))
             cache.prune(limit: 0, now: now)
             #expect(present() == [true, false, false, true])
         }
+    }
+
+    @Test("A new cache is marked; one with other files is not, and is never pruned")
+    func marker() throws {
+        let files = FileManager.default
+        let root = files.temporaryDirectory.appendingPathComponent("spacebound-marker-\(UUID().uuidString)")
+        defer { try? files.removeItem(at: root) }
+        let fresh = try ObjectCache(dir: root.appendingPathComponent("fresh").path)
+        #expect(CacheMarker.isMarked(fresh.dir.path))
+        let project = root.appendingPathComponent("project")
+        try files.createDirectory(at: project.appendingPathComponent("builds"), withIntermediateDirectories: true)
+        let script = project.appendingPathComponent("builds/release.sh")
+        try Data("precious".utf8).write(to: script)
+        try files.setAttributes(
+            [.modificationDate: Date().addingTimeInterval(-90 * 24 * 3600)], ofItemAtPath: script.path)
+        let used = try ObjectCache(dir: project.path)
+        #expect(!CacheMarker.isMarked(project.path))
+        #expect(CacheMarker.foreignEntries(project.path).isEmpty == false)
+        used.prune(limit: 0)
+        #expect(files.fileExists(atPath: script.path))
     }
 
     @Test("Store, lookup, and fetch round-trip")

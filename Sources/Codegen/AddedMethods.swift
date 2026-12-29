@@ -131,6 +131,7 @@ extension ModuleGen {
                     stringStaticInits: &stringStaticInits)
             {
                 declares = added
+                consultedLayouts.formUnion(emitter.consultedLayouts)
                 globals[mangleClassMeta(className: owner)] = nil
                 fieldGlobals.merge(globals) { known, _ in known }
                 return body.replacingOccurrences(of: "define ", with: "define weak ")

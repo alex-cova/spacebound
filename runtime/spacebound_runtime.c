@@ -6,6 +6,7 @@
 #include <compression.h>
 #endif
 #include <ctype.h>
+#include <dlfcn.h>
 #include <limits.h>
 #include <locale.h>
 #include <math.h>
@@ -12524,6 +12525,18 @@ int spacebound_nio_access(long long path, int mode) {
     return file_access(PATH(path), mode) == 0 ? 0 : errno;
 }
 
+// The `access0` of JDK builds that throw instead of returning the errno
+// (Oracle's 21.0.11).
+void spacebound_nio_check_access(long long path, int mode) {
+    nio_errno = file_access(PATH(path), mode) == 0 ? 0 : errno;
+}
+
+// `UnixNativeDispatcher.exists0`, which some JDK 21 builds have: whether
+// anything is at the path. Not an exception.
+int spacebound_nio_exists(long long path) {
+    return file_access(PATH(path), F_OK) == 0;
+}
+
 void *spacebound_nio_getcwd(void) {
     char path[PATH_MAX + 1];
     if (!getcwd(path, sizeof(path))) {
@@ -12588,8 +12601,9 @@ void *spacebound_nio_readdir(long long dir) {
 }
 
 // The fields of UnixFileAttributes, in the order that `emitFileAttributes`
-// reads them.
-static _Thread_local long long nio_attributes[16];
+// reads them. The last says whether the birth time is known
+// (`birthtime_available`, which JDK 27 has).
+static _Thread_local long long nio_attributes[17];
 
 long long *spacebound_nio_attributes(void) {
     return nio_attributes;
@@ -12601,14 +12615,17 @@ static int nio_attributes_of(int failed, const struct stat *st) {
     }
 #ifdef __APPLE__
     struct timespec atime = st->st_atimespec, mtime = st->st_mtimespec, ctime = st->st_ctimespec;
-    struct timespec birth = st->st_birthtimespec;
+    // The JDK's own natives store only the seconds of the birth time on macOS.
+    struct timespec birth = {st->st_birthtimespec.tv_sec, 0};
+    long long birth_known = 1;
 #else
     struct timespec atime = st->st_atim, mtime = st->st_mtim, ctime = st->st_ctim;
     struct timespec birth = {0, 0};
+    long long birth_known = 0;
 #endif
-    long long fields[16] = {st->st_mode, (long long)st->st_ino, (long long)st->st_dev, (long long)st->st_rdev,
+    long long fields[17] = {st->st_mode, (long long)st->st_ino, (long long)st->st_dev, (long long)st->st_rdev,
         (long long)st->st_nlink, st->st_uid, st->st_gid, (long long)st->st_size, atime.tv_sec, atime.tv_nsec,
-        mtime.tv_sec, mtime.tv_nsec, ctime.tv_sec, ctime.tv_nsec, birth.tv_sec, birth.tv_nsec};
+        mtime.tv_sec, mtime.tv_nsec, ctime.tv_sec, ctime.tv_nsec, birth.tv_sec, birth.tv_nsec, birth_known};
     memcpy(nio_attributes, fields, sizeof(fields));
     return 0;
 }
@@ -18097,16 +18114,12 @@ typedef struct {
     int64_t ivalue;
 } annotation_slot_t;
 
-// Annotation instances are proxies with a NULL handler; the
-// dispatcher is defined with the rest of the annotation machinery below.
+// Annotation instances are proxies with a NULL handler and no native
+// callback; the dispatcher is defined with the rest of the annotation
+// machinery below. They start as every proxy does, because the code for
+// proxies reads them as one.
 typedef struct {
-    spacebound_class_t *cls;
-    void *handler;
-    // Keep the dynamic-proxy header so annotation proxies never look like
-    // native callback proxies in `spacebound_proxy_invoke`.
-    spacebound_native_callback_t native_fn;
-    void *native_context;
-    spacebound_native_release_t native_release;
+    spacebound_dynamic_proxy_t proxy;
     spacebound_class_t *anno_type;
     int nmembers;
     annotation_slot_t *slots; // in the order of the JVM
@@ -18654,11 +18667,11 @@ static void *new_annotation(spacebound_class_t *type, const annotation_slot_t *g
     }
     void **values = alloc_refs((size_t)filled + 1);
     spacebound_annotation_t *p = alloc_struct(sizeof(spacebound_annotation_t));
-    p->cls = proxy_class_for(&type, 1);
-    p->handler = NULL;
-    p->native_fn = NULL;
-    p->native_context = NULL;
-    p->native_release = NULL;
+    p->proxy.cls = proxy_class_for(&type, 1);
+    p->proxy.handler = NULL;
+    p->proxy.native_fn = NULL;
+    p->proxy.native_context = NULL;
+    p->proxy.native_release = NULL;
     p->anno_type = type;
     p->nmembers = filled;
     p->slots = slots;
@@ -19004,7 +19017,8 @@ static int annotation_equals(spacebound_annotation_t *a, void *other) {
         return 1;
     }
     // A program's own implementation of the annotation type is not equal.
-    if (!other || !spacebound_object_is_dynamic_proxy(other) || b->handler || b->anno_type != a->anno_type
+    if (!other || !spacebound_object_is_dynamic_proxy(other) || b->proxy.handler || b->proxy.native_fn
+        || b->anno_type != a->anno_type
         || b->nmembers != a->nmembers) {
         return 0;
     }

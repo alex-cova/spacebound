@@ -1,0 +1,4 @@
+Error: The value '3' is invalid for '-O <opt-level>'
+Help:  -O <opt-level>  Clang optimization level: 0 or 2. Defaults to 0 (2 with --release). Overrides the profile default. Joins as -O2.
+Usage: spacebound build [<options>] [<inputs> ...]
+  See 'spacebound build --help' for more information.

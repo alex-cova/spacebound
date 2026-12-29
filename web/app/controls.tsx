@@ -31,6 +31,7 @@ export function Navigation() {
       <div className={open ? "open" : ""} onClick={() => setOpen(false)}>
         <a href="#pipeline">How it works</a>
         <a href="#features">Features</a>
+        <a href="#performance">Performance</a>
         <a href="#quick-start">Quick start</a>
       </div>
     </nav>

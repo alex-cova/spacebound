@@ -1,0 +1,9 @@
+round 1 different -o: exits 0/0; program output digests 9b7a3ee97e30/9b7a3ee97e30; warnings: 0
+round 1 same -o: exits 0/0; runs: done; leftovers: 0
+round 1 warm rebuild exit=0; up_to_date=True
+round 2 different -o: exits 0/0; program output digests 9b7a3ee97e30/9b7a3ee97e30; warnings: 0
+round 2 same -o: exits 0/0; runs: done; leftovers: 0
+round 2 warm rebuild exit=0; up_to_date=True
+round 3 different -o: exits 0/0; program output digests 9b7a3ee97e30/9b7a3ee97e30; warnings: 0
+round 3 same -o: exits 0/0; runs: done; leftovers: 0
+round 3 warm rebuild exit=0; up_to_date=True

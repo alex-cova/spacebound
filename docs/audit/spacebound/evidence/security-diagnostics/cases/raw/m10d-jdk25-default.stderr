@@ -1,0 +1,1 @@
+Error: spacebound: default builds require JDK 21, but /Users/alex/.sdkman/candidates/java/25.0.5.1+2-tem is JDK 25 (25.0.5.1, runtime 25.0.5.1+2-LTS); pass --jdk <JDK 21> or --no-default-jdk

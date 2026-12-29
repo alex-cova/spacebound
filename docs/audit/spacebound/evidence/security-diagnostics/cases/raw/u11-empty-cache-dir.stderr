@@ -1,0 +1,3 @@
+Error: --cache-dir must not be empty
+Usage: spacebound build [<options>] [<inputs> ...]
+  See 'spacebound build --help' for more information.

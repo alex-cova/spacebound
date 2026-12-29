@@ -1,0 +1,69 @@
+OVERVIEW: Compile a JAR or class directory to a native executable.
+
+USAGE: spacebound build [<options>] [<inputs> ...]
+
+ARGUMENTS:
+  <inputs>                JAR file(s) or class directorie(s) to compile.
+
+OPTIONS:
+  -o, --output <output>   Output executable path. (default: a.out)
+  --main-class <main-class>
+                          Entry point class (default: manifest Main-Class).
+  --lib <lib>             Precompiled library metadata (.sbmeta). May repeat.
+  --pack <pack>           Dependency pack name or path. May repeat.
+  -j, --jobs <jobs>       Maximum parallel Clang jobs.
+  -v, --verbose           Verbose progress.
+  --why <why>             Print the calls that bring a method, such as
+                          java.util.HashMap.put, or a class into the program
+                          (repeatable).
+  --stats-json <stats-json>
+                          Write build stats JSON to this file.
+  --verify-module-index   Regenerate every module and fail if a reused object
+                          would differ (also SPACEBOUND_VERIFY_MODULE_INDEX).
+  --verify-reachability   Run reachability incrementally and fresh, and fail if
+                          the results differ (also
+                          SPACEBOUND_VERIFY_REACHABILITY).
+  --inventory <inventory> Diagnostic sweep: full (default) or fail-fast.
+                          (default: full)
+  --jdk <jdk>             JAVA_HOME of the pinned OpenJDK for --admit and
+                          default JDK slices.
+  --admit <admit>         Extra class to compile from java.base (binary or
+                          dotted). May repeat.
+  --no-default-jdk        Do not admit the built-in OpenJDK slice (e.g.
+                          java.util.ArrayList) on this build.
+  --reflection <reflection>
+                          Reflection mode: minimal (default), app (the input
+                          with the main class), inferred (framework and
+                          bytecode rules) or full. (default: minimal)
+  --reflection-strict     With --reflection=inferred, reject unresolved
+                          reflection sites instead of applying a bounded
+                          fallback.
+  --missing-classes <missing-classes>
+                          Classes no input provides: error (default) or runtime
+                          (throw NoClassDefFoundError when used). (default:
+                          error)
+  --spring-classes        Run Spring on the JVM during the build, to make its
+                          subclasses of configuration classes and beans.
+  --coverage              Make a program that appends each method it runs to
+                          the file SPACEBOUND_COVERAGE names. For tests: it is
+                          slow.
+  --java-ir               Experimental: compile simple methods through the
+                          optimization IR.
+  --dev                   Development profile: fast iterative native builds
+                          (heap objects, no whole-program stack-allocation
+                          pass; -O0 unless -O overrides).
+  --release               Release profile: optimized native executable for
+                          deployment (-O2 unless -O overrides).
+  --cache-dir <cache-dir> Compilation cache directory (default:
+                          SPACEBOUND_CACHE_DIR, or spacebound in the user's
+                          cache directory).
+  --no-cache              Compile everything again, and keep nothing for the
+                          next build.
+  -O, --opt-level <opt-level>
+                          Clang optimization level: 0 or 2. Defaults to 0 (2
+                          with --release). Overrides the profile default. Joins
+                          as -O2.
+  --clang <clang>         Path to the Clang binary (default: first clang on
+                          PATH).
+  -h, --help              Show help information.
+

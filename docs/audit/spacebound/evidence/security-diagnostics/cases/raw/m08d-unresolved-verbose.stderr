@@ -1,0 +1,2 @@
+spacebound: indexed 1 classes (lazy jar ingest)
+Error: Main.main([Ljava/lang/String;)V @16: cannot compile call to unloaded class Helper: greet()Ljava/lang/String;

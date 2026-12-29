@@ -1,0 +1,108 @@
+# tover-O2: /tmp/sb-audit/runtime/out/threadoverhead-O2 0 x10
+## run 0 exit=0
+case=n0 start_all_ms=0.00 us_per_thread_start=0.00
+## run 1 exit=0
+case=n0 start_all_ms=0.00 us_per_thread_start=0.00
+## run 2 exit=0
+case=n0 start_all_ms=0.00 us_per_thread_start=0.00
+## run 3 exit=0
+case=n0 start_all_ms=0.00 us_per_thread_start=0.00
+## run 4 exit=0
+case=n0 start_all_ms=0.00 us_per_thread_start=0.00
+## run 5 exit=0
+case=n0 start_all_ms=0.00 us_per_thread_start=0.00
+## run 6 exit=0
+case=n0 start_all_ms=0.00 us_per_thread_start=0.00
+## run 7 exit=0
+case=n0 start_all_ms=0.00 us_per_thread_start=0.00
+## run 8 exit=0
+case=n0 start_all_ms=0.00 us_per_thread_start=0.00
+## run 9 exit=0
+case=n0 start_all_ms=0.00 us_per_thread_start=0.00
+SUMMARY tover-O2 case=n0 start_all_ms: runs=10 median=0 min=0 max=0
+SUMMARY tover-O2 case=n0 us_per_thread_start: runs=10 median=0 min=0 max=0
+# tover-java: /Users/alex/.sdkman/candidates/java/21.0.11-oracle/bin/java -cp /tmp/sb-audit/runtime/classes/threadoverhead ThreadOverhead 0 x5
+## run 0 exit=0
+case=n0 start_all_ms=0.00 us_per_thread_start=0.00
+## run 1 exit=0
+case=n0 start_all_ms=0.00 us_per_thread_start=0.00
+## run 2 exit=0
+case=n0 start_all_ms=0.00 us_per_thread_start=0.00
+## run 3 exit=0
+case=n0 start_all_ms=0.00 us_per_thread_start=0.00
+## run 4 exit=0
+case=n0 start_all_ms=0.00 us_per_thread_start=0.00
+SUMMARY tover-java case=n0 start_all_ms: runs=5 median=0 min=0 max=0
+SUMMARY tover-java case=n0 us_per_thread_start: runs=5 median=0 min=0 max=0
+# tover-O2: /tmp/sb-audit/runtime/out/threadoverhead-O2 100 x10
+## run 0 exit=0
+case=n100 start_all_ms=2.30 us_per_thread_start=23.00
+## run 1 exit=0
+case=n100 start_all_ms=2.30 us_per_thread_start=22.95
+## run 2 exit=0
+case=n100 start_all_ms=2.52 us_per_thread_start=25.22
+## run 3 exit=0
+case=n100 start_all_ms=2.54 us_per_thread_start=25.35
+## run 4 exit=0
+case=n100 start_all_ms=3.18 us_per_thread_start=31.79
+## run 5 exit=0
+case=n100 start_all_ms=3.07 us_per_thread_start=30.68
+## run 6 exit=0
+case=n100 start_all_ms=2.54 us_per_thread_start=25.38
+## run 7 exit=0
+case=n100 start_all_ms=2.76 us_per_thread_start=27.59
+## run 8 exit=0
+case=n100 start_all_ms=2.57 us_per_thread_start=25.73
+## run 9 exit=0
+case=n100 start_all_ms=2.35 us_per_thread_start=23.53
+SUMMARY tover-O2 case=n100 start_all_ms: runs=10 median=2.54 min=2.3 max=3.18
+SUMMARY tover-O2 case=n100 us_per_thread_start: runs=10 median=25.37 min=22.95 max=31.79
+# tover-java: /Users/alex/.sdkman/candidates/java/21.0.11-oracle/bin/java -cp /tmp/sb-audit/runtime/classes/threadoverhead ThreadOverhead 100 x5
+## run 0 exit=0
+case=n100 start_all_ms=61.16 us_per_thread_start=611.59
+## run 1 exit=0
+case=n100 start_all_ms=17.14 us_per_thread_start=171.36
+## run 2 exit=0
+case=n100 start_all_ms=18.28 us_per_thread_start=182.84
+## run 3 exit=0
+case=n100 start_all_ms=10.97 us_per_thread_start=109.69
+## run 4 exit=0
+case=n100 start_all_ms=12.24 us_per_thread_start=122.43
+SUMMARY tover-java case=n100 start_all_ms: runs=5 median=17.14 min=10.97 max=61.16
+SUMMARY tover-java case=n100 us_per_thread_start: runs=5 median=171.4 min=109.7 max=611.6
+# tover-O2: /tmp/sb-audit/runtime/out/threadoverhead-O2 1000 x10
+## run 0 exit=0
+case=n1000 start_all_ms=16.96 us_per_thread_start=16.96
+## run 1 exit=0
+case=n1000 start_all_ms=16.28 us_per_thread_start=16.28
+## run 2 exit=0
+case=n1000 start_all_ms=15.54 us_per_thread_start=15.54
+## run 3 exit=0
+case=n1000 start_all_ms=15.08 us_per_thread_start=15.08
+## run 4 exit=0
+case=n1000 start_all_ms=35.76 us_per_thread_start=35.76
+## run 5 exit=0
+case=n1000 start_all_ms=10.13 us_per_thread_start=10.13
+## run 6 exit=0
+case=n1000 start_all_ms=14.36 us_per_thread_start=14.36
+## run 7 exit=0
+case=n1000 start_all_ms=13.28 us_per_thread_start=13.28
+## run 8 exit=0
+case=n1000 start_all_ms=13.35 us_per_thread_start=13.35
+## run 9 exit=0
+case=n1000 start_all_ms=13.61 us_per_thread_start=13.61
+SUMMARY tover-O2 case=n1000 start_all_ms: runs=10 median=14.72 min=10.13 max=35.76
+SUMMARY tover-O2 case=n1000 us_per_thread_start: runs=10 median=14.72 min=10.13 max=35.76
+# tover-java: /Users/alex/.sdkman/candidates/java/21.0.11-oracle/bin/java -cp /tmp/sb-audit/runtime/classes/threadoverhead ThreadOverhead 1000 x5
+## run 0 exit=0
+case=n1000 start_all_ms=54.72 us_per_thread_start=54.72
+## run 1 exit=0
+case=n1000 start_all_ms=39.62 us_per_thread_start=39.62
+## run 2 exit=0
+case=n1000 start_all_ms=43.48 us_per_thread_start=43.48
+## run 3 exit=0
+case=n1000 start_all_ms=29.80 us_per_thread_start=29.80
+## run 4 exit=0
+case=n1000 start_all_ms=964.95 us_per_thread_start=964.95
+SUMMARY tover-java case=n1000 start_all_ms: runs=5 median=43.48 min=29.8 max=965
+SUMMARY tover-java case=n1000 us_per_thread_start: runs=5 median=43.48 min=29.8 max=965

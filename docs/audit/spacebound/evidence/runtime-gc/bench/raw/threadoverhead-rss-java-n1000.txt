@@ -1,0 +1,11 @@
+run 0 wall_ms=401.221 rss_kib=108000 status=0
+run 1 wall_ms=540.624 rss_kib=106976 status=0
+run 2 wall_ms=621.042 rss_kib=99376 status=0
+run 3 wall_ms=934.027 rss_kib=107568 status=0
+run 4 wall_ms=805.856 rss_kib=99664 status=0
+run 5 wall_ms=537.605 rss_kib=108048 status=0
+run 6 wall_ms=995.053 rss_kib=100256 status=0
+run 7 wall_ms=514.237 rss_kib=107440 status=0
+run 8 wall_ms=488.489 rss_kib=107424 status=0
+run 9 wall_ms=424.396 rss_kib=107280 status=0
+SUMMARY runs=10 wall_ms median=539.115 min=401.221 max=995.053 rss_kib median=107352 min=99376 max=108048

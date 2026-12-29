@@ -47,7 +47,7 @@ extension MethodEmitter {
     mutating func emitJavaNew(_ constructor: MethodRef, _ arguments: [String], offset: Int) throws -> String {
         let cls = constructor.className
         let function = try declareMethod(constructor, isStatic: false)
-        let layout = try instanceLayout(of: cls, hierarchy: context.hierarchy, context: methodContext)
+        let layout = try self.layout(of: cls)
         let meta = mangleClassMeta(className: cls)
         if cls != classFile.thisClass { fieldGlobals[meta] = "@\(meta) = external global %spacebound_class_t" }
         try emitGuard(for: cls, at: offset)

@@ -1,0 +1,12 @@
+Tue Dec 29 10:15:58 CST 2026
+Darwin Alexs-MacBook-Pro.local 27.3.0 Darwin Kernel Version 27.3.0: Sat Nov 14 16:59:30 PST 2026; root:xnu-13432.61.2~6/RELEASE_ARM64_T6050 arm64
+Apple M5 Max
+18
+68719476736
+ProductName:		macOS
+ProductVersion:		27.3
+BuildVersion:		26C62
+10:15  up 12 days, 26 mins, 4 users, load averages: 20.51 30.98 19.96
+java version "21.0.11" 2026-04-21 LTS
+Java(TM) SE Runtime Environment (build 21.0.11+9-LTS-211)
+Java HotSpot(TM) 64-Bit Server VM (build 21.0.11+9-LTS-211, mixed mode, sharing)

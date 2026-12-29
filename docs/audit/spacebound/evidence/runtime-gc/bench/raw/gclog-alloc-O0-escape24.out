@@ -1,0 +1,1 @@
+mode=escape24 n=100000000 ns_per_alloc=19.523 allocs_per_sec=51220796 checksum=350000000 ring=true

@@ -659,14 +659,14 @@ public func runLib(_ request: LibRequest) throws {
             let module: String
             if methods.isEmpty {
                 do {
-                    module = try generateMetadataModule(classFile, context: codegenContext)
+                    module = try generateMetadataModule(classFile, context: codegenContext).module
                 } catch let error as UnsupportedDiagnostic {
                     return LibModuleResult(
                         className: className, methodCount: 0, llURL: nil, oURL: nil,
                         diagnostics: [error])
                 }
             } else {
-                let (text, moduleDiagnostics, _, _) = generateModuleLenient(
+                let (text, moduleDiagnostics, _, _, _) = generateModuleLenient(
                     classFile, methods: methods, context: codegenContext)
                 if !moduleDiagnostics.isEmpty {
                     return LibModuleResult(

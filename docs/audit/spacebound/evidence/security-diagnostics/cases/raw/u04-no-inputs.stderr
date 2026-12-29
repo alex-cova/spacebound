@@ -1,0 +1,3 @@
+Error: need at least one input JAR or directory
+Usage: spacebound build [<options>] [<inputs> ...]
+  See 'spacebound build --help' for more information.

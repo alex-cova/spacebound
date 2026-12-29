@@ -1,0 +1,21 @@
+hello -O0: da0c5260f1902afe vs 661d5f4d37fb5996: differ (50 bytes)
+  LC_UUID a=95DC131A-7043-3BB9-94DC-0D5260A40C15 b=3929FC81-CF3E-3B34-BC78-3631E8E76E64
+  without code signature: differ (15 bytes)
+  size -m equal: yes
+checks -O0: 7ba5fc75e05b2776 vs 67a117474e42a457: differ (51 bytes)
+  LC_UUID a=8D7190BE-AC8B-3E02-A2EC-A23D60CF18B2 b=AA55DFC5-30FB-3160-BE5F-50A4FC8C870E
+  without code signature: differ (16 bytes)
+  size -m equal: yes
+hello -O0 built from another input path: differs (2137 bytes)
+hello -O2: b8960f636fdb194b vs 5f68387a5d182486: differ (50 bytes)
+  LC_UUID a=01099582-70F8-3A80-A94D-22072A29E03F b=C0A8D490-13B7-3F4C-8215-12FD98E46ED0
+  without code signature: differ (16 bytes)
+  size -m equal: yes
+checks -O2: 5ff96b94b9f58616 vs d3a0e56794d96ef5: differ (51 bytes)
+  LC_UUID a=30118E31-7FA5-3DDA-9E3D-677F655217DF b=D8E04788-09B2-3776-8678-31738CFCFC71
+  without code signature: differ (16 bytes)
+  size -m equal: yes
+hello -O2 built from another input path: differs (2013 bytes)
+strings in hello-O0: 
+strings in hello-elsewhere-O0: 
+strings in checks-O2: 

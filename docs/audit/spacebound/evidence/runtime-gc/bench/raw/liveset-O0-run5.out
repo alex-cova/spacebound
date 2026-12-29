@@ -1,0 +1,1 @@
+entries=1000000 build_ms=208 churn_ms=11038 ns_per_garbage_alloc=110.385 used_after_gc_mb=107.6 checksum=50000000

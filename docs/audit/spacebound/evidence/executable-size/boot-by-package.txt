@@ -1,0 +1,46 @@
+non-zerofill symbol bytes: 141,503,365
+   23,230,212   16.4%  launcher (resource image, class tables)
+   13,916,357    9.8%  Tomcat
+   13,852,164    9.8%  Spring core/context/beans/aop
+   11,754,474    8.3%  Jackson 3
+    9,601,305    6.8%  Spring Boot
+    7,254,413    5.1%  JDK XML (xerces)
+    6,978,183    4.9%  JDK security/TLS
+    6,920,048    4.9%  Spring Web
+    4,579,717    3.2%  JDK java.util
+    3,390,137    2.4%  JDK java.time
+    3,162,307    2.2%  JDK crypto
+    2,487,150    1.8%  Logback
+    2,471,955    1.7%  JDK XSLT (xalan)
+    2,204,686    1.6%  JDK internal
+    2,131,108    1.5%  JDK java.lang
+    1,776,890    1.3%  JDK concurrent
+    1,621,380    1.1%  Log4j API
+    1,537,422    1.1%  C runtime
+    1,320,727    0.9%  JDK BCEL (XSLTC)
+    1,318,892    0.9%  JDK other javax
+    1,311,929    0.9%  JDK nio internals
+    1,268,239    0.9%  JDK charsets
+    1,171,414    0.8%  JDK streams
+    1,162,588    0.8%  JDK XML (serializer)
+    1,156,266    0.8%  JDK security
+    1,034,744    0.7%  JDK text
+    1,012,210    0.7%  JDK nio
+    1,006,515    0.7%  JDK other com.sun
+      952,586    0.7%  JDK net internals
+      912,248    0.6%  SnakeYAML
+      906,823    0.6%  JDK net
+      829,282    0.6%  JDK io
+      762,342    0.5%  JDK other sun.*
+      740,343    0.5%  JDK math
+      652,803    0.5%  JDK locale
+      541,567    0.4%  other: org
+      522,000    0.4%  Jakarta APIs
+      497,278    0.4%  JDK other jdk.*
+      414,111    0.3%  JDK other java.*
+      412,230    0.3%  JDK XML (javax.xml)
+      403,616    0.3%  JDK sun.util
+      361,339    0.3%  Micrometer
+      306,443    0.2%  Jackson annotations
+      298,191    0.2%  SLF4J
+      292,769    0.2%  other: spacebound

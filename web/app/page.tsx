@@ -13,6 +13,126 @@ import {
 import { Pipeline, QuickStart, Navigation } from "./controls";
 
 const repo = "https://github.com/alex-cova/spacebound";
+const benchmarks = [
+  {
+    title: "Hello startup",
+    description: "Median process lifetime across 20 runs, in milliseconds.",
+    context: "Apple M5 Max · JDK 21 · startup-dominated microbenchmark",
+    source: "/blob/main/docs/audit/beta/05_PERFORMANCE_BASELINE.md#runtime-startup--wall-process-lifetime",
+    rows: [["Native", 1.99, "1.99 ms"], ["JVM", 21.92, "21.92 ms"]],
+  },
+  {
+    title: "Spring Boot cold build",
+    description: "Project B build time with and without a prebuilt dependency pack, in seconds.",
+    context: "JDK 21 · fresh build caches · single runs; pack creation takes 89.21 s separately",
+    source: "/blob/main/docs/development-compilation.md#phase-4-dependency-pack-measurements",
+    rows: [["With pack", 6.70, "6.70 s"], ["Without pack", 64.36, "64.36 s"]],
+  },
+  {
+    title: "Backend changes",
+    description: "Spring Boot cold build without a pack, before and after backend changes, in seconds.",
+    context: "Apple M1 Pro · JDK 21 · fresh caches · single runs",
+    source: "/blob/main/docs/compiler-performance.md#phase-5-backend-throughput-macos-arm64-2026-12-29",
+    rows: [["Before", 64.39, "64.39 s"], ["After", 63.06, "63.06 s"]],
+  },
+  {
+    title: "Hello peak memory",
+    description: "Peak resident memory during the Hello workload, in MiB.",
+    context: "Apple M5 Max · JDK 21 · measured with time -l",
+    source: "/blob/main/docs/audit/beta/05_PERFORMANCE_BASELINE.md#size-and-rss",
+    rows: [["Native", 1769472, "1.69 MiB"], ["JVM", 41435136, "39.52 MiB"]],
+  },
+  {
+    title: "Features peak memory",
+    description: "Peak resident memory during the features workload, in MiB.",
+    context: "Apple M5 Max · JDK 21 · measured with time -l",
+    source: "/blob/main/docs/audit/beta/05_PERFORMANCE_BASELINE.md#size-and-rss",
+    rows: [["Native", 2162688, "2.06 MiB"], ["JVM", 55181312, "52.62 MiB"]],
+  },
+  {
+    title: "AllocDrop peak memory",
+    description: "Approximate peak memory for an allocation-heavy workload, in MB.",
+    context: "Apple M5 Max · allocation volume grows and nothing is freed",
+    source: "/blob/main/docs/audit/beta/05_PERFORMANCE_BASELINE.md#size-and-rss",
+    rows: [["Native", 554, "~554 MB"], ["JVM", 110, "~110 MB"]],
+  },
+  {
+    title: "Parallel build scaling",
+    description: "Wall time to build 10,000 classes at different worker counts, in seconds.",
+    context: "Apple M5 Max · no cache · default profile",
+    source: "/blob/main/docs/audit/spacebound/05_PARALLELISM_AUDIT.md#1-scaling",
+    rows: [["1 job", 86.70, "86.70 s"], ["2 jobs", 49.84, "49.84 s"], ["4 jobs", 30.46, "30.46 s"], ["8 jobs", 19.99, "19.99 s"], ["12 jobs", 17.81, "17.81 s"], ["18 jobs", 16.42, "16.42 s"]],
+  },
+  {
+    title: "LangCore incremental build",
+    description: "Cold build and a method-body edit, measured after Phase 3, in seconds.",
+    context: "Release compiler · --dev · single runs on the same host",
+    source: "/blob/main/docs/development-compilation.md#phase-3-incremental-reachability-measurements",
+    rows: [["Cold", 2.12, "2.12 s"], ["Body edit", 0.77, "0.77 s"]],
+  },
+  {
+    title: "Spring Boot incremental build",
+    description: "Cold build and a method-body edit, measured after Phase 3, in seconds.",
+    context: "Release compiler · --dev · single runs on the same host",
+    source: "/blob/main/docs/development-compilation.md#phase-3-incremental-reachability-measurements",
+    rows: [["Cold", 72.22, "72.22 s"], ["Body edit", 26.41, "26.41 s"]],
+  },
+  {
+    title: "PetClinic binary size",
+    description: "Executable size at two optimization levels, in MiB.",
+    context: "macOS arm64 · JDK 21 · final post-merge build",
+    source: "/blob/main/docs/binary-size.md",
+    rows: [["-O0", 654.46, "654.46 MiB"], ["-O2", 360.88, "360.88 MiB"]],
+  },
+  {
+    title: "Cold and warm cache",
+    description: "Phase 4 Ops build wall time with a cold and warm cache, in seconds.",
+    context: "Apple M5 Max · --no-default-jdk · one job",
+    source: "/blob/main/docs/audit/beta/05_PERFORMANCE_BASELINE.md#spacebound-build-release-binary",
+    rows: [["Cold", 0.70, "0.70 s"], ["Warm", 0.36, "0.36 s"]],
+  },
+  {
+    title: "Cross-class static calls",
+    description: "Time per call in a dependent-chain microbenchmark, in nanoseconds.",
+    context: "Native -O2 vs HotSpot · host under load; source recommends remeasurement",
+    source: "/blob/main/docs/audit/spacebound/evidence/runtime-gc/NOTES.md#34-calls-rawcallstxt-50000000-calls-per-case-dependent-chain-load-334",
+    rows: [["Native", 1.191, "1.191 ns"], ["HotSpot", 0.3045, "0.3045 ns"]],
+  },
+] as const;
+
+function Performance() {
+  return (
+    <section id="performance" className="wrap section performance">
+      <h2 className="label">Performance</h2>
+      <div className="performance-heading">
+        <h3>Measured, with context.</h3>
+        <p>Selected results from the repository’s benchmarks. Lower values are better; results depend on the workload and machine.</p>
+      </div>
+      <div className="benchmark-grid">
+        {benchmarks.map((benchmark) => {
+          const maximum = Math.max(...benchmark.rows.map(([, value]) => value));
+          return (
+            <article className="benchmark" key={benchmark.title}>
+              <h4>{benchmark.title}</h4>
+              <p>{benchmark.description}</p>
+              <div className="benchmark-chart" aria-label={`${benchmark.title}: ${benchmark.rows.map(([label, , value]) => `${label} ${value}`).join(", ")}`} role="img">
+                {benchmark.rows.map(([label, value, display]) => (
+                  <div className="benchmark-row" key={label}>
+                    <div className="benchmark-row-label"><span>{label}</span><strong>{display}</strong></div>
+                    <div className="benchmark-track"><div className="benchmark-bar" style={{ width: `${value / maximum * 100}%` }} /></div>
+                  </div>
+                ))}
+              </div>
+              <p className="benchmark-context">{benchmark.context}</p>
+              <a href={repo + benchmark.source}>View benchmark <ArrowUpRight size={15} /></a>
+            </article>
+          );
+        })}
+      </div>
+      <p className="benchmark-note">These are measurements on individual machines, not general performance guarantees. The startup results do not measure application throughput.</p>
+    </section>
+  );
+}
 const features = [
   [
     Zap,
@@ -94,7 +214,7 @@ export default function Home() {
             fetchPriority="high"
           />
           <div className="wrap">
-            <div className="label">Ahead-of-time compiler</div>
+            <div className="label">Ahead-of-time compiler · Beta</div>
             <h1>
               JVM bytecode.
               <br />
@@ -103,6 +223,7 @@ export default function Home() {
             <p>
               Spacebound compiles your JARs into standalone native executables.
               Built in Swift with LLVM and Clang. No JVM required at runtime.
+              The compiler is currently in beta.
             </p>
             <div className="actions">
               <a className="primary" href="#quick-start">
@@ -133,6 +254,7 @@ export default function Home() {
             ))}
           </div>
         </section>
+        <Performance />
         <section id="quick-start" className="wrap section start">
           <div>
             <h2 className="label">Quick start</h2>

@@ -1,0 +1,4 @@
+spacebound: warning: 1 classes are not in the inputs; using them throws NoClassDefFoundError: Helper
+Error: cannot write stats JSON: Error Domain=NSCocoaErrorDomain Code=4 "The folder “s.json” doesn’t exist." UserInfo={NSUserStringVariant=(
+    Folder
+), NSFilePath=/nonexistent-dir/s.json, NSURL=file:///nonexistent-dir/s.json, NSUnderlyingError=0x78c90c1ec0 {Error Domain=NSPOSIXErrorDomain Code=2 "No such file or directory"}}

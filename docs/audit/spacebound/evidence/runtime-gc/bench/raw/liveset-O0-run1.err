@@ -1,0 +1,118 @@
+spacebound: gc 1: young, 32812 KB allocated, 28532 KB live, 0 moved, 18.03 ms
+spacebound: gc 2: young, 32807 KB allocated, 61222 KB live, 0 moved, 22.07 ms
+spacebound: gc 3: full, 41307 KB allocated, 98302 KB live, 0 moved, 54.40 ms
+spacebound: gc 4: young, 32807 KB allocated, 118561 KB live, 0 moved, 27.27 ms
+spacebound: gc 5: young, 32819 KB allocated, 119100 KB live, 9920 moved, 26.04 ms
+spacebound: gc 6: young, 32777 KB allocated, 119637 KB live, 10044 moved, 24.45 ms
+spacebound: gc 7: young, 32799 KB allocated, 120176 KB live, 11237 moved, 29.40 ms
+spacebound: gc 8: young, 32821 KB allocated, 120714 KB live, 10416 moved, 24.08 ms
+spacebound: gc 9: young, 32778 KB allocated, 121252 KB live, 10540 moved, 24.74 ms
+spacebound: gc 10: young, 32800 KB allocated, 121790 KB live, 10664 moved, 26.11 ms
+spacebound: gc 11: young, 32814 KB allocated, 122329 KB live, 10788 moved, 21.66 ms
+spacebound: gc 12: young, 32772 KB allocated, 122866 KB live, 10912 moved, 27.00 ms
+spacebound: gc 13: young, 32794 KB allocated, 123404 KB live, 11036 moved, 26.50 ms
+spacebound: gc 14: young, 32816 KB allocated, 123943 KB live, 11160 moved, 23.22 ms
+spacebound: gc 15: young, 32773 KB allocated, 124481 KB live, 11284 moved, 25.13 ms
+spacebound: gc 16: young, 32796 KB allocated, 125019 KB live, 11408 moved, 22.22 ms
+spacebound: gc 17: young, 32809 KB allocated, 125557 KB live, 11532 moved, 23.69 ms
+spacebound: gc 18: young, 32831 KB allocated, 126096 KB live, 12725 moved, 24.34 ms
+spacebound: gc 19: young, 32788 KB allocated, 126634 KB live, 12849 moved, 24.25 ms
+spacebound: gc 20: young, 32810 KB allocated, 127172 KB live, 12028 moved, 23.47 ms
+spacebound: gc 21: young, 32768 KB allocated, 127710 KB live, 12152 moved, 24.64 ms
+spacebound: gc 22: young, 32790 KB allocated, 128248 KB live, 12276 moved, 24.49 ms
+spacebound: gc 23: young, 32804 KB allocated, 128786 KB live, 12400 moved, 25.17 ms
+spacebound: gc 24: young, 32826 KB allocated, 129325 KB live, 13593 moved, 26.42 ms
+spacebound: gc 25: young, 32783 KB allocated, 129863 KB live, 13717 moved, 24.85 ms
+spacebound: gc 26: young, 32806 KB allocated, 130401 KB live, 12896 moved, 23.34 ms
+spacebound: gc 27: young, 32827 KB allocated, 130939 KB live, 13020 moved, 23.59 ms
+spacebound: gc 28: young, 32785 KB allocated, 131477 KB live, 13144 moved, 24.18 ms
+spacebound: gc 29: young, 32799 KB allocated, 132016 KB live, 13268 moved, 24.10 ms
+spacebound: gc 30: young, 32820 KB allocated, 132554 KB live, 14461 moved, 22.16 ms
+spacebound: gc 31: young, 32778 KB allocated, 133092 KB live, 14585 moved, 24.16 ms
+spacebound: gc 32: young, 32800 KB allocated, 133630 KB live, 13764 moved, 23.88 ms
+spacebound: gc 33: young, 32822 KB allocated, 134169 KB live, 13888 moved, 31.47 ms
+spacebound: gc 34: young, 32780 KB allocated, 134706 KB live, 14012 moved, 23.66 ms
+spacebound: gc 35: young, 32794 KB allocated, 135245 KB live, 14136 moved, 22.51 ms
+spacebound: gc 36: young, 32815 KB allocated, 135783 KB live, 15329 moved, 25.98 ms
+spacebound: gc 37: young, 32773 KB allocated, 136321 KB live, 15453 moved, 25.29 ms
+spacebound: gc 38: young, 32795 KB allocated, 136859 KB live, 14632 moved, 24.21 ms
+spacebound: gc 39: young, 32817 KB allocated, 137397 KB live, 14756 moved, 23.37 ms
+spacebound: gc 40: young, 32775 KB allocated, 137935 KB live, 14880 moved, 20.74 ms
+spacebound: gc 41: young, 32789 KB allocated, 138473 KB live, 15004 moved, 20.10 ms
+spacebound: gc 42: young, 32811 KB allocated, 139012 KB live, 15128 moved, 20.55 ms
+spacebound: gc 43: young, 32769 KB allocated, 139549 KB live, 16197 moved, 21.13 ms
+spacebound: gc 44: young, 32791 KB allocated, 140087 KB live, 15376 moved, 23.98 ms
+spacebound: gc 45: young, 32813 KB allocated, 140626 KB live, 15500 moved, 23.61 ms
+spacebound: gc 46: young, 32771 KB allocated, 141163 KB live, 15624 moved, 22.68 ms
+spacebound: gc 47: young, 32785 KB allocated, 141701 KB live, 15748 moved, 22.65 ms
+spacebound: gc 48: young, 32807 KB allocated, 142240 KB live, 16941 moved, 23.07 ms
+spacebound: gc 49: young, 32829 KB allocated, 142778 KB live, 16120 moved, 22.55 ms
+spacebound: gc 50: young, 32786 KB allocated, 143316 KB live, 16120 moved, 21.88 ms
+spacebound: gc 51: young, 32808 KB allocated, 143854 KB live, 16120 moved, 24.12 ms
+spacebound: gc 52: young, 32822 KB allocated, 144393 KB live, 16120 moved, 24.53 ms
+spacebound: gc 53: young, 32779 KB allocated, 144931 KB live, 15996 moved, 24.12 ms
+spacebound: gc 54: young, 32801 KB allocated, 145469 KB live, 17065 moved, 23.04 ms
+spacebound: gc 55: young, 32823 KB allocated, 146008 KB live, 16120 moved, 24.09 ms
+spacebound: gc 56: young, 32780 KB allocated, 146546 KB live, 16120 moved, 23.61 ms
+spacebound: gc 57: young, 32803 KB allocated, 147084 KB live, 16120 moved, 25.04 ms
+spacebound: gc 58: young, 32816 KB allocated, 147622 KB live, 16120 moved, 22.50 ms
+spacebound: gc 59: young, 32774 KB allocated, 148160 KB live, 15996 moved, 23.67 ms
+spacebound: gc 60: young, 32796 KB allocated, 148698 KB live, 15996 moved, 21.96 ms
+spacebound: gc 61: young, 32818 KB allocated, 149237 KB live, 16120 moved, 22.67 ms
+spacebound: gc 62: young, 32775 KB allocated, 149775 KB live, 16120 moved, 22.47 ms
+spacebound: gc 63: young, 32798 KB allocated, 150313 KB live, 16120 moved, 24.55 ms
+spacebound: gc 64: young, 32811 KB allocated, 150851 KB live, 16120 moved, 23.93 ms
+spacebound: gc 65: young, 32769 KB allocated, 151389 KB live, 15996 moved, 23.92 ms
+spacebound: gc 66: young, 32791 KB allocated, 151927 KB live, 17065 moved, 23.41 ms
+spacebound: gc 67: young, 32813 KB allocated, 152465 KB live, 16120 moved, 22.19 ms
+spacebound: gc 68: young, 32771 KB allocated, 153003 KB live, 16120 moved, 22.45 ms
+spacebound: gc 69: young, 32793 KB allocated, 153541 KB live, 16120 moved, 22.64 ms
+spacebound: gc 70: young, 32807 KB allocated, 154080 KB live, 16120 moved, 22.59 ms
+spacebound: gc 71: young, 32828 KB allocated, 154618 KB live, 17065 moved, 22.81 ms
+spacebound: gc 72: young, 32786 KB allocated, 155156 KB live, 15996 moved, 23.47 ms
+spacebound: gc 73: young, 32808 KB allocated, 155695 KB live, 16120 moved, 23.56 ms
+spacebound: gc 74: young, 32830 KB allocated, 156233 KB live, 16120 moved, 24.28 ms
+spacebound: gc 75: young, 32787 KB allocated, 156771 KB live, 16120 moved, 25.54 ms
+spacebound: gc 76: young, 32801 KB allocated, 157309 KB live, 16120 moved, 25.04 ms
+spacebound: gc 77: young, 32823 KB allocated, 157848 KB live, 17065 moved, 24.46 ms
+spacebound: gc 78: young, 32780 KB allocated, 158386 KB live, 15996 moved, 28.70 ms
+spacebound: gc 79: young, 32802 KB allocated, 158924 KB live, 16120 moved, 29.16 ms
+spacebound: gc 80: young, 32824 KB allocated, 159463 KB live, 16120 moved, 73.20 ms
+spacebound: gc 81: young, 32781 KB allocated, 160001 KB live, 16120 moved, 95.68 ms
+spacebound: gc 82: young, 32796 KB allocated, 160539 KB live, 15996 moved, 104.64 ms
+spacebound: gc 83: young, 32817 KB allocated, 161077 KB live, 17065 moved, 42.23 ms
+spacebound: gc 84: young, 32775 KB allocated, 161615 KB live, 15996 moved, 96.26 ms
+spacebound: gc 85: young, 32797 KB allocated, 162153 KB live, 16120 moved, 82.86 ms
+spacebound: gc 86: young, 32819 KB allocated, 162692 KB live, 16120 moved, 60.21 ms
+spacebound: gc 87: young, 32777 KB allocated, 163229 KB live, 16120 moved, 40.38 ms
+spacebound: gc 88: young, 32791 KB allocated, 163768 KB live, 15996 moved, 28.83 ms
+spacebound: gc 89: young, 32813 KB allocated, 164306 KB live, 17065 moved, 27.55 ms
+spacebound: gc 90: young, 32770 KB allocated, 164844 KB live, 15996 moved, 26.76 ms
+spacebound: gc 91: young, 32792 KB allocated, 165382 KB live, 16120 moved, 26.64 ms
+spacebound: gc 92: young, 32814 KB allocated, 165920 KB live, 16120 moved, 28.05 ms
+spacebound: gc 93: young, 32772 KB allocated, 166458 KB live, 16120 moved, 26.60 ms
+spacebound: gc 94: young, 32786 KB allocated, 166996 KB live, 15996 moved, 27.14 ms
+spacebound: gc 95: young, 32808 KB allocated, 167534 KB live, 17065 moved, 27.03 ms
+spacebound: gc 96: young, 32830 KB allocated, 168073 KB live, 16120 moved, 31.52 ms
+spacebound: gc 97: young, 32787 KB allocated, 168611 KB live, 16120 moved, 25.24 ms
+spacebound: gc 98: young, 32809 KB allocated, 169149 KB live, 16120 moved, 24.95 ms
+spacebound: gc 99: young, 32823 KB allocated, 169688 KB live, 16120 moved, 26.43 ms
+spacebound: gc 100: full, 32284 KB allocated, 110173 KB live, 17521 moved, 92.05 ms
+        6.51 real         5.10 user         0.09 sys
+           235667456  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+               15606  page reclaims
+                  27  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                   0  voluntary context switches
+               12273  involuntary context switches
+         82362098030  instructions retired
+         21155602280  cycles elapsed
+           233980408  peak memory footprint

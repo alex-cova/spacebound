@@ -1,0 +1,8 @@
+lib build exit=0; files: helper.a helper.sbmeta 
+sbmeta: $W/libtest/lib/helper.sbmeta
+intact:  exit-run: before helper says hi after 
+archive byte changed: Error: $W/libtest/lib/helper.a is not the archive $W/libtest/lib/helper.sbmeta was written with (sha256 06f1971cd4a1c8ef79e6692d3acc6a3f44fdd244a63b8409cdb31deb7bffe061, expected 35fcfe5f88609ce775686647c4ac2b688f4fe88604f099fe4b7c051780706a50); rebuil
+archive missing: Error: $W/libtest/lib/helper.sbmeta: archive missing (expected at $W/libtest/lib/helper.a) 
+garbled sbmeta: Error: cannot parse $W/libtest/lib/helper.sbmeta as .sbmeta: DecodingError.dataCorrupted: Data was corrupted. Debug description: The given data was not valid JSON.. Underlying error: Error Domain=NSCocoaErrorDomain Code=3840 "Unexpected end of file" UserInfo={NSDebugDescripti
+older runtime ABI: Error: $W/libtest/lib/helper.sbmeta: runtime ABI 19, this build uses 20; rebuild the library 
+class in both input and lib: exit=1 Error: Helper is in the inputs and in $W/libtest/lib/helper.sbmeta; remove it from one of them 

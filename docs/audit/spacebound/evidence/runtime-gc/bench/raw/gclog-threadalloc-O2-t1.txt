@@ -1,0 +1,11 @@
+spacebound: gc 1: young, 32778 KB allocated, 26 KB live, 0 moved, 1.79 ms
+spacebound: gc 2: young, 32784 KB allocated, 42 KB live, 0 moved, 0.25 ms
+spacebound: gc 3: young, 32768 KB allocated, 58 KB live, 0 moved, 0.29 ms
+spacebound: gc 4: young, 32816 KB allocated, 74 KB live, 0 moved, 0.31 ms
+spacebound: gc 5: young, 32800 KB allocated, 90 KB live, 0 moved, 0.48 ms
+spacebound: gc 6: young, 32784 KB allocated, 106 KB live, 0 moved, 0.23 ms
+spacebound: gc 7: young, 32768 KB allocated, 122 KB live, 0 moved, 0.26 ms
+spacebound: gc 8: young, 32816 KB allocated, 138 KB live, 0 moved, 0.25 ms
+spacebound: gc 9: young, 32800 KB allocated, 154 KB live, 0 moved, 0.23 ms
+spacebound: gc 10: young, 32784 KB allocated, 170 KB live, 0 moved, 0.24 ms
+spacebound: gc 11: young, 32768 KB allocated, 186 KB live, 0 moved, 0.23 ms

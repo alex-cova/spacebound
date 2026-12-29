@@ -1,0 +1,4 @@
+Exception in thread "main" java.lang.NoClassDefFoundError: Helper
+	at Main.main(Main.java:5)
+Caused by: java.lang.ClassNotFoundException: Helper
+	... 1 more

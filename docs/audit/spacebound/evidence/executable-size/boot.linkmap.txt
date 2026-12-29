@@ -1,0 +1,174 @@
+sections total (vm size of linked sections): 147,571,266 bytes
+
+Sections:
+  __TEXT,__text                       78,492,236
+  __TEXT,__const                      24,677,979
+  __DATA_CONST,__const                      19,117,832
+  __TEXT,__cstring                    17,401,281
+  __DATA,__common                      2,359,296
+  __TEXT,__sb_lines                    2,175,630
+  __DATA,__bss                         1,838,904
+  __DATA,__data                          864,624
+  __TEXT,__sb_methods                    569,144
+  __TEXT,__init_offsets                   55,660
+  __DATA,__thread_bss                     13,496
+  __TEXT,__stubs                           2,664
+  __DATA_CONST,__got                             1,824
+  __DATA,__thread_vars                       696
+
+By component (symbol bytes):
+  app                  64,151,947   44.0%
+  jdk                  53,470,606   36.7%
+  launcher             23,230,212   15.9%
+  runtime               4,784,698    3.3%
+  system                   60,844    0.0%
+
+Component x section:
+  jdk              __TEXT,__text                      40,182,328
+  app              __TEXT,__text                      37,772,620
+  launcher         __TEXT,__const                     21,934,155
+  app              __DATA_CONST,__const               13,640,069
+  app              __TEXT,__cstring                    9,562,710
+  jdk              __TEXT,__cstring                    5,304,157
+  jdk              __DATA_CONST,__const                4,827,431
+  runtime          __DATA,__common                     2,097,156
+  app              __TEXT,__sb_lines                   1,168,841
+  runtime          __DATA,__bss                        1,136,624
+  jdk              __TEXT,__const                      1,112,134
+  jdk              __TEXT,__sb_lines                     995,163
+  runtime          __TEXT,__const                        881,111
+  launcher         __TEXT,__cstring                      787,741
+  app              __TEXT,__const                        711,432
+  runtime          __TEXT,__text                         537,012
+  app              __DATA,__data                         510,682
+  launcher         __DATA_CONST,__const                  508,040
+  jdk              __DATA,__bss                          370,991
+  app              __DATA,__bss                          328,017
+  app              __TEXT,__sb_methods                   322,208
+  jdk              __DATA,__data                         318,176
+  jdk              __TEXT,__sb_methods                   246,936
+  app              __DATA,__common                       135,368
+  jdk              __DATA,__common                       113,290
+  system           __TEXT,__init_offsets                  55,660
+  runtime          __DATA_CONST,__const                   50,088
+  runtime          __TEXT,__cstring                       42,267
+  runtime          __DATA,__data                          26,944
+  runtime          __DATA,__thread_bss                    13,496
+  system           __TEXT,__stubs                          2,664
+  system           __DATA_CONST,__got                      1,824
+  system           __DATA,__thread_vars                      696
+  launcher         __TEXT,__text                             276
+  system           ?                                           0
+  system           __TEXT,__sb_methods                         0
+
+Component x section x symbol kind (top 40):
+  jdk        __TEXT,__text                code+metadata            39,693,872
+  app        __TEXT,__text                code+metadata            37,244,068
+  launcher   __TEXT,__const               runtime                  21,934,155
+  app        __DATA_CONST,__const         local labels             13,640,069
+  app        __TEXT,__cstring             other                     9,562,710
+  jdk        __TEXT,__cstring             other                     5,304,157
+  jdk        __DATA_CONST,__const         local labels              4,827,431
+  runtime    __DATA,__common              runtime                   2,097,156
+  app        __TEXT,__sb_lines            line tables               1,168,841
+  jdk        __TEXT,__sb_lines            line tables                 995,163
+  runtime    __TEXT,__const               code+metadata               854,690
+  runtime    __DATA,__bss                 other                       811,664
+  launcher   __TEXT,__cstring             other                       787,741
+  app        __TEXT,__const               local labels                711,428
+  jdk        __TEXT,__const               runtime                     606,092
+  app        __TEXT,__text                interface-call stubs        519,104
+  app        __DATA,__data                code+metadata               510,682
+  launcher   __DATA_CONST,__const         other                       508,040
+  jdk        __TEXT,__const               local labels                506,042
+  jdk        __TEXT,__text                interface-call stubs        476,108
+  app        __TEXT,__sb_methods          method table                322,208
+  jdk        __DATA,__data                code+metadata               318,176
+  runtime    __DATA,__bss                 code+metadata               290,864
+  jdk        __DATA,__bss                 string literals             270,328
+  runtime    __TEXT,__text                other                       263,576
+  jdk        __TEXT,__sb_methods          method table                246,936
+  runtime    __TEXT,__text                runtime                     244,792
+  app        __DATA,__bss                 string literals             194,136
+  app        __DATA,__common              code+metadata               135,368
+  jdk        __DATA,__common              code+metadata               113,290
+  app        __DATA,__bss                 other                       113,248
+  jdk        __DATA,__bss                 other                        89,440
+  system     __TEXT,__init_offsets        other                        55,660
+  runtime    __DATA_CONST,__const         other                        48,184
+  runtime    __TEXT,__cstring             other                        42,267
+  runtime    __DATA,__bss                 runtime                      34,096
+  runtime    __TEXT,__text                code+metadata                28,456
+  runtime    __TEXT,__const               other                        25,447
+  app        __DATA,__bss                 code+metadata                20,633
+  runtime    __DATA,__data                other                        20,448
+
+Top 30 objects:
+    23,230,212  _launcher.o
+     4,784,698  spacebound_runtime.o
+     1,189,359  java_time_format_ZoneName
+       891,095  com_sun_crypto_provider_AESCrypt
+       580,331  com_sun_crypto_provider_DESCrypt
+       496,427  java_lang_Character$UnicodeBlock
+       431,656  com_sun_org_apache_bcel_internal_Const
+       425,054  sun_nio_cs_GB18030
+       406,736  org_apache_tomcat_util_buf_CharsetCache
+       323,335  com_sun_org_apache_xerces_internal_impl_xs_traversers_XSDHandler
+       308,914  org_apache_tomcat_util_net_openssl_ciphers_Cipher
+       307,645  org_apache_catalina_core_StandardContext
+       293,758  sun_util_locale_LocaleEquivalentMaps
+       289,345  java_math_BigInteger
+       287,609  org_apache_tomcat_util_descriptor_web_WebXml
+       272,577  org_apache_catalina_startup_ContextConfig
+       261,897  org_apache_logging_log4j_Logger
+       259,698  sun_nio_cs_StandardCharsets$Aliases
+       254,619  sun_security_ssl_CipherSuite
+       246,621  org_apache_logging_log4j_spi_AbstractLogger
+       245,532  tools_jackson_core_internal_shaded_fdp_FastDoubleMath
+       241,991  java_math_BigDecimal
+       239,829  sun_security_util_math_intpoly_P521OrderField
+       233,897  tools_jackson_core_io_schubfach_MathUtils
+       233,333  jdk_internal_math_MathUtils
+       226,344  sun_security_util_KnownOIDs
+       214,052  com_sun_org_apache_xerces_internal_impl_xs_XMLSchemaValidator
+       209,252  tools_jackson_core_json_UTF8StreamJsonParser
+       208,089  com_sun_org_apache_xerces_internal_impl_dv_xs_XSSimpleTypeDecl
+       204,823  java_util_DualPivotQuicksort
+
+Top 30 symbols:
+    21,934,155  __TEXT,__const           _launcher.o                              _spacebound_resource_data
+     2,097,152  __DATA,__common          spacebound_runtime.o                     _spacebound_gc_cards
+     1,153,836  __TEXT,__text            java_time_format_ZoneName                _sb_java_stime_sformat_sZoneName__lclinit_g__p_qV
+       772,944  __TEXT,__text            com_sun_crypto_provider_AESCrypt         _sb_com_ssun_scrypto_sprovider_sAESCrypt__lclinit_g__p_qV
+       504,607  __TEXT,__const           spacebound_runtime.o                     _sb_language_zones
+       497,640  __DATA_CONST,__const     _launcher.o                              _resources
+       465,228  __TEXT,__text            java_lang_Character$UnicodeBlock         _sb_java_slang_sCharacter_dUnicodeBlock__lclinit_g__p_qV
+       418,724  __TEXT,__text            com_sun_org_apache_bcel_internal_Const   _sb_com_ssun_sorg_sapache_sbcel_sinternal_sConst__lclinit_g__p_qV
+       386,352  __TEXT,__text            org_apache_tomcat_util_buf_CharsetCache  _sb_org_sapache_stomcat_sutil_sbuf_sCharsetCache__lclinit_g__p_qV
+       315,536  __TEXT,__text            com_sun_crypto_provider_DESCrypt         _sb_com_ssun_scrypto_sprovider_sDESCrypt_expandKey__p_aB_qV
+       272,392  __TEXT,__text            sun_util_locale_LocaleEquivalentMaps     _sb_sun_sutil_slocale_sLocaleEquivalentMaps__lclinit_g__p_qV
+       262,144  __DATA,__bss             spacebound_runtime.o                     _sb_gc_map
+       252,904  __TEXT,__text            sun_nio_cs_StandardCharsets$Aliases      _sb_sun_snio_scs_sStandardCharsets_dAliases_init__p_aLjava_slang_sObject_e_qV
+       239,820  __TEXT,__text            tools_jackson_core_internal_shaded_fdp_FastDoubleMath _sb_tools_sjackson_score_sinternal_sshaded_sfdp_sFastDoubleMath__lclinit_g__p_qV
+       230,712  __TEXT,__text            tools_jackson_core_io_schubfach_MathUtils _sb_tools_sjackson_score_sio_sschubfach_sMathUtils__lclinit_g__p_qV
+       230,712  __TEXT,__text            jdk_internal_math_MathUtils              _sb_jdk_sinternal_smath_sMathUtils__lclinit_g__p_qV
+       228,596  __TEXT,__text            com_sun_crypto_provider_DESCrypt         _sb_com_ssun_scrypto_sprovider_sDESCrypt__lclinit_g__p_qV
+       180,016  __TEXT,__text            org_apache_tomcat_util_net_openssl_ciphers_Cipher _sb_org_sapache_stomcat_sutil_snet_sopenssl_sciphers_sCipher__lclinit_g__p_qV
+       179,131  __TEXT,__const           spacebound_runtime.o                     _sb_language_dates
+       173,460  __TEXT,__text            com_sun_crypto_provider_BlowfishCrypt    _sb_com_ssun_scrypto_sprovider_sBlowfishCrypt__lclinit_g__p_qV
+       163,068  __TEXT,__text            com_sun_org_apache_xalan_internal_xsltc_compiler_parser_actions _sb_com_ssun_sorg_sapache_sxalan_sinternal_sxsltc_scompiler_sparser_uactions_parser_udo_ua
+       157,712  __TEXT,__const           java_lang_CharacterName                  _spacebound_data_classes_sjava_slang_suniName_x2edat
+       151,372  __TEXT,__text            java_lang_CharacterData00                _sb_java_slang_sCharacterData00__lclinit_g__p_qV
+       141,040  __TEXT,__const           jdk_internal_icu_impl_UCharacterProperty _spacebound_data_classes_sjdk_sinternal_sicu_simpl_sdata_sicudt72b_suprops_x2eicu
+       131,160  __TEXT,__text            sun_nio_cs_GB18030                       _sb_sun_snio_scs_sGB18030__lclinit_g__p_qV
+       131,072  __DATA,__bss             spacebound_runtime.o                     _reflect_memos
+       125,384  __TEXT,__text            sun_security_ssl_CipherSuite             _sb_sun_ssecurity_sssl_sCipherSuite__lclinit_g__p_qV
+       121,420  __TEXT,__text            java_lang_CharacterDataLatin1            _sb_java_slang_sCharacterDataLatin1__lclinit_g__p_qV
+       108,432  __TEXT,__text            com_sun_org_apache_xalan_internal_xsltc_compiler_util_ErrorMessages _sb_com_ssun_sorg_sapache_sxalan_sinternal_sxsltc_scompiler_sutil_sErrorMessages_getConten
+       104,744  __TEXT,__text            com_sun_org_apache_xerces_internal_util_XMLChar _sb_com_ssun_sorg_sapache_sxerces_sinternal_sutil_sXMLChar__lclinit_g__p_qV
+
+Dead-stripped bytes by component:
+  app                  24,098,827
+  jdk                  11,996,367
+  runtime               1,690,672
+  launcher                  4,734

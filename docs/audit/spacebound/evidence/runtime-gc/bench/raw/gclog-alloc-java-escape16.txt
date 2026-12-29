@@ -1,0 +1,6 @@
+[0.004s][info][gc] Using G1
+[0.028s][info][gc] GC(0) Pause Young (Normal) (G1 Evacuation Pause) 49M->1M(1032M) 0.709ms
+[0.152s][info][gc] GC(1) Pause Young (Normal) (G1 Evacuation Pause) 601M->1M(1032M) 0.591ms
+[0.280s][info][gc] GC(2) Pause Young (Normal) (G1 Evacuation Pause) 601M->1M(1032M) 0.513ms
+[0.361s][info][gc] GC(3) Pause Young (Normal) (G1 Evacuation Pause) 601M->1M(1032M) 0.458ms
+mode=escape16 n=100000000 ns_per_alloc=4.020 allocs_per_sec=248744333 checksum=624999950000000 ring=true

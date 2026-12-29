@@ -74,13 +74,22 @@ struct ObjectCompiler: Sendable {
     func fetch(digest: String, output: URL) -> Bool {
         // A failure is a lost race or an unreadable entry: compile instead.
         guard let cache, cache.lookup(key: digest) != nil else { return false }
-        return (try? cache.fetch(key: digest, to: output)) != nil
+        do {
+            try cache.fetch(key: digest, to: output)
+            return true
+        } catch CacheError.damaged(let path) {
+            writeStandardError("spacebound: warning: removed \(path), which differs from the object stored there; compiling it again\n")
+            return false
+        } catch {
+            return false
+        }
     }
 
     /// The cached object itself, without materializing a hard link or copy in
-    /// a temporary directory. The linker can read the cache file directly.
+    /// a temporary directory. The linker can read the cache file directly
+    /// after its stored digest has been verified.
     func cachedObjectURL(digest: String) -> URL? {
-        guard let cache, let url = cache.lookup(key: digest) else { return nil }
+        guard let cache, let url = cache.verifiedObject(key: digest) else { return nil }
         cache.touch(url)
         return url
     }

@@ -1,0 +1,9 @@
+    1755 Thread_13845997   DispatchQueue_1: com.apple.main-thread  (serial)
+    +         1755 Build.run()  (in spacebound) + 624  [0x104087914]  Spacebound.swift:194
+    +           1755 runBuild(_:)  (in spacebound) + 2320  [0x1043a3d60]  Build.swift:392
+    +             1755 resolveJDKHome(explicit:)  (in spacebound) + 680  [0x1044626dc]  OpenJDK.swift:508
+    +               1755 discoverJavaHomeFromRuntime()  (in spacebound) + 512  [0x10446dee0]  OpenJDK.swift:523
+    +                 1755 -[NSConcreteTask waitUntilExit]  (in Foundation) + 332  [0x1942c05d8]
+    1755 Thread_13846007
+    1755 Thread_13846009
+--- ps at 8 s: spacebound (pid) -> child: java -XshowSettings:properties -version (both alive, state S)

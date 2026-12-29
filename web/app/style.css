@@ -286,6 +286,52 @@ h3 {
 .features h3 svg {
   color: #788397;
 }
+.performance-heading {
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+  gap: 24px;
+  margin: 25px 0 32px;
+}
+.performance-heading h3 {
+  font-size: clamp(30px, 3vw, 42px);
+  line-height: 1.1;
+  margin: 0;
+}
+.performance-heading p { max-width: 480px; }
+.benchmark-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+.benchmark {
+  display: flex;
+  flex-direction: column;
+  padding: 26px;
+  background: #0d121c;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.benchmark h4 { margin: 0 0 10px; font-size: 20px; }
+.benchmark > p { font-size: 14px; }
+.benchmark-chart { margin: 28px 0; }
+.benchmark-row + .benchmark-row { margin-top: 18px; }
+.benchmark-row-label {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 8px;
+  font: 12px var(--mono);
+  color: #c2c8d3;
+}
+.benchmark-row-label strong { color: #faf7ef; font-weight: 400; }
+.benchmark-track { height: 8px; background: #222a37; border-radius: 8px; }
+.benchmark-bar { height: 100%; min-width: 3px; background: var(--accent); border-radius: inherit; }
+.benchmark-row:nth-child(2) .benchmark-bar { background: #798aa4; }
+.benchmark .benchmark-context { margin-top: auto; color: #8995a8; font-size: 12px; }
+.benchmark a { display: inline-flex; align-items: center; gap: 5px; width: fit-content; margin-top: 18px; color: var(--accent); font-size: 14px; }
+.benchmark a:hover { color: #ffad74; }
+.benchmark-note { margin-top: 20px; font-size: 13px; }
 .start {
   display: grid;
   grid-template-columns: 36% 56%;
@@ -372,6 +418,8 @@ footer .brand {
   }
 }
 @media (max-width: 900px) {
+  .benchmark-grid { grid-template-columns: 1fr; }
+  .performance-heading { align-items: start; flex-direction: column; }
   .steps {
     display: grid;
     grid-template-columns: 1fr 1fr;
@@ -432,6 +480,7 @@ footer .brand {
     border-block: 1px solid var(--line);
     justify-content: center;
     font-size: 14px;
+    flex-wrap: wrap;
   }
   .hero {
     background:

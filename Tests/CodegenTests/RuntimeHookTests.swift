@@ -53,4 +53,19 @@ struct RuntimeHookTests {
         #expect(isAccessRegistration(owner: owner, name: "setJavaIOCPrintWriterAccess"))
         #expect(isAccessRegistration(owner: owner, name: "setJavaIOCPrintStreamAccess"))
     }
+
+    @Test("File natives follow the JDK build: access0 that returns or throws, and exists0")
+    func fileNativesOfJDKBuilds() {
+        let owner = "sun/nio/fs/UnixNativeDispatcher"
+        // Corretto 21 and JDK 27 return the errno; Oracle's 21.0.11 throws.
+        #expect(fileSystemFunction(owner: owner, name: "access0", descriptor: "(JI)I") == "spacebound_nio_access")
+        #expect(!throwsUnixException(owner: owner, name: "access0", descriptor: "(JI)I"))
+        #expect(fileSystemFunction(owner: owner, name: "access0", descriptor: "(JI)V") == "spacebound_nio_check_access")
+        #expect(throwsUnixException(owner: owner, name: "access0", descriptor: "(JI)V"))
+        // Oracle's 21.0.11 also asks whether a path exists, without an exception.
+        #expect(fileSystemFunction(owner: owner, name: "exists0", descriptor: "(J)Z") == "spacebound_nio_exists")
+        #expect(!throwsUnixException(owner: owner, name: "exists0", descriptor: "(J)Z"))
+        #expect(!throwsUnixException(owner: owner, name: "stat0", descriptor: "(JLsun/nio/fs/UnixFileAttributes;)I"))
+        #expect(throwsUnixException(owner: owner, name: "lstat0", descriptor: "(JLsun/nio/fs/UnixFileAttributes;)V"))
+    }
 }

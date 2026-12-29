@@ -1,0 +1,11 @@
+tsan cold-checks: exit=0 (10 s)
+tsan warm-checks-newout: exit=0 (5 s)
+tsan nocache-O2-hello: exit=0 (10 s)
+tsan nested-jar: exit=0 (4 s)
+tsan garbage-jar: exit=1 (4 s)
+tsan lazy-jar-runtime: exit=0 (4 s)
+tsan streamops-pipeline: exit=0 (19 s)
+tsan concurrency-cold: exit=0 (20 s)
+tsan concurrency-warm-verify: exit=0 (11 s)
+tsan program checks output matches JVM: yes
+tsan reports: 0

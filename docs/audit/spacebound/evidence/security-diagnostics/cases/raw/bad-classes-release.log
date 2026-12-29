@@ -1,0 +1,34 @@
+ArgumentConfusion | exit=0 |  | native run: exit=0  
+   JVM: Error: Unable to initialize main class ArgumentConfusion Caused by: java.lang.VerifyError: Bad type on operand stack 
+BadCPIndex | exit=1 | Error: BadCPIndex: constant pool index 999 out of range (size 7) 
+   JVM: Error: Unable to initialize main class BadCPIndex Caused by: java.lang.VerifyError: Illegal constant pool index 999 in class BadCPIndex 
+BadHandler | exit=1 | Error: BadHandler.main([Ljava/lang/String;)V @50: exception handler target 50 is not an instruction start 
+   JVM: Error: LinkageError occurred while loading main class BadHandler 	java.lang.ClassFormatError: Illegal exception table handler in class file BadHandler 
+BadLocal | exit=1 | Error: BadLocal.main([Ljava/lang/String;)V @0: local variable index 50 out of bounds (max 1) 
+   JVM: Error: Unable to initialize main class BadLocal Caused by: java.lang.VerifyError: Local variable table overflow 
+Control | exit=0 |  | native run: exit=0 control ok 
+   JVM: control ok 
+FallOffEnd | exit=1 | Error: FallOffEnd.main([Ljava/lang/String;)V @0: control falls off the end of the code 
+   JVM: Error: Unable to initialize main class FallOffEnd Caused by: java.lang.VerifyError: Control flow falls through code end 
+HugeAttrLength | exit=1 | Error: /private$W/badclasses/HugeAttrLength/HugeAttrLength.class: offset 117: truncated class file (need 4294967280 bytes, have 4) 
+   JVM: Error: LinkageError occurred while loading main class HugeAttrLength 	java.lang.ClassFormatError: Truncated class file 
+JsrRet | exit=1 | Error: JsrRet.main([Ljava/lang/String;)V @0: subroutines (jsr) are not supported 
+   JVM: 
+LineTableTruncated | exit=0 |  | native run: exit=1 line table case Exception in thread "main" java.lang.IllegalStateException 	at LineTableTruncated.main(Unknown Source) 
+   JVM: Error: LinkageError occurred while loading main class LineTableTruncated 	java.lang.ClassFormatError: LineNumberTable attribute has wrong length in class file L
+MidInstruction | exit=1 | Error: MidInstruction.main([Ljava/lang/String;)V @0: branch target 4 is not an instruction start 
+   JVM: Error: Unable to initialize main class MidInstruction Caused by: java.lang.VerifyError: Expecting a stackmap frame at branch target 4 
+ReceiverConfusion | exit=0 |  | native run: exit=0 0 
+   JVM: Error: Unable to initialize main class ReceiverConfusion Caused by: java.lang.VerifyError: Bad type on operand stack 
+StackOverflowMax | exit=1 | Error: StackOverflowMax.main([Ljava/lang/String;)V @1: operand stack overflow (2 > max 1) 
+   JVM: Error: Unable to initialize main class StackOverflowMax Caused by: java.lang.VerifyError: Operand stack overflow 
+StackUnderflow | exit=1 | Error: StackUnderflow.main([Ljava/lang/String;)V @0: operand stack underflow 
+   JVM: Error: Unable to initialize main class StackUnderflow Caused by: java.lang.VerifyError: Operand stack underflow 
+TruncatedInsn | exit=1 | Error: /private$W/badclasses/TruncatedInsn/TruncatedInsn.class: offset 0: in main([Ljava/lang/String;)V: truncated code (need 2 bytes, have 0) 
+   JVM: Error: Unable to initialize main class TruncatedInsn Caused by: java.lang.VerifyError: Bad instruction 
+TypeConfusion | exit=1 | Error: TypeConfusion.main([Ljava/lang/String;)V @1: arraylength of non-array (int) 
+   JVM: Error: Unable to initialize main class TypeConfusion Caused by: java.lang.VerifyError: Bad type on operand stack 
+UnknownOpcode | exit=1 | Error: /private$W/badclasses/UnknownOpcode/UnknownOpcode.class: offset 0: in main([Ljava/lang/String;)V: unsupported opcode 0xcb 
+   JVM: Error: Unable to initialize main class UnknownOpcode Caused by: java.lang.VerifyError: Bad instruction 
+WildBranch | exit=1 | Error: WildBranch.main([Ljava/lang/String;)V @0: branch target 100 is not an instruction start 
+   JVM: Error: Unable to initialize main class WildBranch Caused by: java.lang.VerifyError: Expecting a stackmap frame at branch target 100 

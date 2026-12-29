@@ -1,0 +1,6 @@
+run 0 wall_ms=171.260 rss_kib=209792 status=0
+run 1 wall_ms=169.890 rss_kib=209712 status=0
+run 2 wall_ms=195.520 rss_kib=209872 status=0
+run 3 wall_ms=170.447 rss_kib=209888 status=0
+run 4 wall_ms=144.799 rss_kib=209904 status=0
+SUMMARY runs=5 wall_ms median=170.447 min=144.799 max=195.520 rss_kib median=209872 min=209712 max=209904

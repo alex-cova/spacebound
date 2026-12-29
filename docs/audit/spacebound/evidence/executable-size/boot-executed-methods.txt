@@ -1,0 +1,20 @@
+reachable methods (stats): 86117  executed distinct: 18820 (21.9%)
+executed methods by family:
+    4332 Spring
+    2964 Spring Boot
+    2248 Tomcat
+    2140 Jackson
+    2103 JDK other
+    1474 JDK java.util
+     802 JDK java.lang
+     524 Logback
+     468 JDK concurrent
+     367 other
+     337 JDK streams
+     299 JDK java.time
+     290 JDK internal
+     167 JDK security/TLS
+     159 Log4j API
+      81 JDK charsets
+      60 Application
+       5 JDK crypto

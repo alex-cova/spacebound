@@ -1792,7 +1792,9 @@ public struct FieldLayout: Sendable {
 /// Instance layout: 8-byte header (class pointer), superclass fields
 /// first, declaration order within a class, natural alignment, size
 /// rounded up to 8. Float fields are 4-byte IEEE bits; double fields
-/// are 8-byte IEEE bits.
+/// are 8-byte IEEE bits. Code generation asks `MethodEmitter.layout(of:)`
+/// or `ModuleGen.layout(of:)` instead, which note the class as one that
+/// the module depends on.
 public func instanceLayout(
     of className: String, hierarchy: ClassHierarchy, context: MethodContext
 ) throws -> (fields: [String: FieldLayout], size: Int) {

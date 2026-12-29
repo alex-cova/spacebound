@@ -1,0 +1,258 @@
+# str-O2: /tmp/sb-audit/runtime/out/stringops-O2 20000 x20
+## run 0 exit=0
+case=charAt_ascii ns_per_char=2.221 checksum=2188320000
+case=charAt_nonascii ns_per_char=8.345 checksum=3419160000
+case=charAt_nonascii_100k_stride97_backwards ns_per_char=49.292 checksum=176349000
+case=length_nonascii ns_per_call=1.222 checksum=20000000000
+case=sb_append_char ns_per_char=3.163 checksum=20000000
+## run 1 exit=0
+case=charAt_ascii ns_per_char=2.060 checksum=2188320000
+case=charAt_nonascii ns_per_char=8.341 checksum=3419160000
+case=charAt_nonascii_100k_stride97_backwards ns_per_char=70.565 checksum=176349000
+case=length_nonascii ns_per_call=1.301 checksum=20000000000
+case=sb_append_char ns_per_char=3.242 checksum=20000000
+## run 2 exit=0
+case=charAt_ascii ns_per_char=2.429 checksum=2188320000
+case=charAt_nonascii ns_per_char=10.078 checksum=3419160000
+case=charAt_nonascii_100k_stride97_backwards ns_per_char=95.253 checksum=176349000
+case=length_nonascii ns_per_call=1.231 checksum=20000000000
+case=sb_append_char ns_per_char=7.407 checksum=20000000
+## run 3 exit=0
+case=charAt_ascii ns_per_char=3.578 checksum=2188320000
+case=charAt_nonascii ns_per_char=10.205 checksum=3419160000
+case=charAt_nonascii_100k_stride97_backwards ns_per_char=155.210 checksum=176349000
+case=length_nonascii ns_per_call=1.317 checksum=20000000000
+case=sb_append_char ns_per_char=4.153 checksum=20000000
+## run 4 exit=0
+case=charAt_ascii ns_per_char=2.712 checksum=2188320000
+case=charAt_nonascii ns_per_char=14.141 checksum=3419160000
+case=charAt_nonascii_100k_stride97_backwards ns_per_char=90.465 checksum=176349000
+case=length_nonascii ns_per_call=1.763 checksum=20000000000
+case=sb_append_char ns_per_char=4.109 checksum=20000000
+## run 5 exit=0
+case=charAt_ascii ns_per_char=2.466 checksum=2188320000
+case=charAt_nonascii ns_per_char=8.958 checksum=3419160000
+case=charAt_nonascii_100k_stride97_backwards ns_per_char=55.028 checksum=176349000
+case=length_nonascii ns_per_call=1.295 checksum=20000000000
+case=sb_append_char ns_per_char=3.427 checksum=20000000
+## run 6 exit=0
+case=charAt_ascii ns_per_char=2.223 checksum=2188320000
+case=charAt_nonascii ns_per_char=8.668 checksum=3419160000
+case=charAt_nonascii_100k_stride97_backwards ns_per_char=57.608 checksum=176349000
+case=length_nonascii ns_per_call=1.855 checksum=20000000000
+case=sb_append_char ns_per_char=8.206 checksum=20000000
+## run 7 exit=0
+case=charAt_ascii ns_per_char=2.538 checksum=2188320000
+case=charAt_nonascii ns_per_char=19.924 checksum=3419160000
+case=charAt_nonascii_100k_stride97_backwards ns_per_char=124.992 checksum=176349000
+case=length_nonascii ns_per_call=1.306 checksum=20000000000
+case=sb_append_char ns_per_char=4.832 checksum=20000000
+## run 8 exit=0
+case=charAt_ascii ns_per_char=3.182 checksum=2188320000
+case=charAt_nonascii ns_per_char=18.531 checksum=3419160000
+case=charAt_nonascii_100k_stride97_backwards ns_per_char=109.781 checksum=176349000
+case=length_nonascii ns_per_call=2.627 checksum=20000000000
+case=sb_append_char ns_per_char=4.000 checksum=20000000
+## run 9 exit=0
+case=charAt_ascii ns_per_char=2.653 checksum=2188320000
+case=charAt_nonascii ns_per_char=9.700 checksum=3419160000
+case=charAt_nonascii_100k_stride97_backwards ns_per_char=80.273 checksum=176349000
+case=length_nonascii ns_per_call=1.486 checksum=20000000000
+case=sb_append_char ns_per_char=4.927 checksum=20000000
+## run 10 exit=0
+case=charAt_ascii ns_per_char=3.158 checksum=2188320000
+case=charAt_nonascii ns_per_char=10.740 checksum=3419160000
+case=charAt_nonascii_100k_stride97_backwards ns_per_char=94.178 checksum=176349000
+case=length_nonascii ns_per_call=1.396 checksum=20000000000
+case=sb_append_char ns_per_char=3.180 checksum=20000000
+## run 11 exit=0
+case=charAt_ascii ns_per_char=2.122 checksum=2188320000
+case=charAt_nonascii ns_per_char=8.542 checksum=3419160000
+case=charAt_nonascii_100k_stride97_backwards ns_per_char=52.866 checksum=176349000
+case=length_nonascii ns_per_call=1.283 checksum=20000000000
+case=sb_append_char ns_per_char=2.975 checksum=20000000
+## run 12 exit=0
+case=charAt_ascii ns_per_char=2.277 checksum=2188320000
+case=charAt_nonascii ns_per_char=7.656 checksum=3419160000
+case=charAt_nonascii_100k_stride97_backwards ns_per_char=52.804 checksum=176349000
+case=length_nonascii ns_per_call=1.198 checksum=20000000000
+case=sb_append_char ns_per_char=2.999 checksum=20000000
+## run 13 exit=0
+case=charAt_ascii ns_per_char=2.001 checksum=2188320000
+case=charAt_nonascii ns_per_char=8.349 checksum=3419160000
+case=charAt_nonascii_100k_stride97_backwards ns_per_char=51.762 checksum=176349000
+case=length_nonascii ns_per_call=1.192 checksum=20000000000
+case=sb_append_char ns_per_char=3.154 checksum=20000000
+## run 14 exit=0
+case=charAt_ascii ns_per_char=1.996 checksum=2188320000
+case=charAt_nonascii ns_per_char=8.458 checksum=3419160000
+case=charAt_nonascii_100k_stride97_backwards ns_per_char=72.999 checksum=176349000
+case=length_nonascii ns_per_call=3.807 checksum=20000000000
+case=sb_append_char ns_per_char=5.992 checksum=20000000
+## run 15 exit=0
+case=charAt_ascii ns_per_char=2.449 checksum=2188320000
+case=charAt_nonascii ns_per_char=18.547 checksum=3419160000
+case=charAt_nonascii_100k_stride97_backwards ns_per_char=136.408 checksum=176349000
+case=length_nonascii ns_per_call=3.841 checksum=20000000000
+case=sb_append_char ns_per_char=14.799 checksum=20000000
+## run 16 exit=0
+case=charAt_ascii ns_per_char=4.229 checksum=2188320000
+case=charAt_nonascii ns_per_char=14.174 checksum=3419160000
+case=charAt_nonascii_100k_stride97_backwards ns_per_char=195.328 checksum=176349000
+case=length_nonascii ns_per_call=1.447 checksum=20000000000
+case=sb_append_char ns_per_char=4.233 checksum=20000000
+## run 17 exit=0
+case=charAt_ascii ns_per_char=2.640 checksum=2188320000
+case=charAt_nonascii ns_per_char=9.832 checksum=3419160000
+case=charAt_nonascii_100k_stride97_backwards ns_per_char=99.046 checksum=176349000
+case=length_nonascii ns_per_call=1.663 checksum=20000000000
+case=sb_append_char ns_per_char=4.085 checksum=20000000
+## run 18 exit=0
+case=charAt_ascii ns_per_char=2.481 checksum=2188320000
+case=charAt_nonascii ns_per_char=8.849 checksum=3419160000
+case=charAt_nonascii_100k_stride97_backwards ns_per_char=61.364 checksum=176349000
+case=length_nonascii ns_per_call=1.271 checksum=20000000000
+case=sb_append_char ns_per_char=3.191 checksum=20000000
+## run 19 exit=0
+case=charAt_ascii ns_per_char=2.200 checksum=2188320000
+case=charAt_nonascii ns_per_char=9.060 checksum=3419160000
+case=charAt_nonascii_100k_stride97_backwards ns_per_char=64.348 checksum=176349000
+case=length_nonascii ns_per_call=1.246 checksum=20000000000
+case=sb_append_char ns_per_char=4.114 checksum=20000000
+SUMMARY str-O2 case=charAt_ascii ns_per_char: runs=20 median=2.458 min=1.996 max=4.229
+SUMMARY str-O2 case=charAt_nonascii ns_per_char: runs=20 median=9.38 min=7.656 max=19.92
+SUMMARY str-O2 case=charAt_nonascii_100k_stride97_backwards ns_per_char: runs=20 median=76.64 min=49.29 max=195.3
+SUMMARY str-O2 case=length_nonascii ns_per_call: runs=20 median=1.312 min=1.192 max=3.841
+SUMMARY str-O2 case=sb_append_char ns_per_char: runs=20 median=4.097 min=2.975 max=14.8
+# str-O0: /tmp/sb-audit/runtime/out/stringops-O0 20000 x10
+## run 0 exit=0
+case=charAt_ascii ns_per_char=5.886 checksum=2188320000
+case=charAt_nonascii ns_per_char=24.991 checksum=3419160000
+case=charAt_nonascii_100k_stride97_backwards ns_per_char=123.280 checksum=176349000
+case=length_nonascii ns_per_call=3.588 checksum=20000000000
+case=sb_append_char ns_per_char=9.180 checksum=20000000
+## run 1 exit=0
+case=charAt_ascii ns_per_char=6.245 checksum=2188320000
+case=charAt_nonascii ns_per_char=26.436 checksum=3419160000
+case=charAt_nonascii_100k_stride97_backwards ns_per_char=176.627 checksum=176349000
+case=length_nonascii ns_per_call=6.119 checksum=20000000000
+case=sb_append_char ns_per_char=9.942 checksum=20000000
+## run 2 exit=0
+case=charAt_ascii ns_per_char=6.271 checksum=2188320000
+case=charAt_nonascii ns_per_char=26.756 checksum=3419160000
+case=charAt_nonascii_100k_stride97_backwards ns_per_char=144.372 checksum=176349000
+case=length_nonascii ns_per_call=4.200 checksum=20000000000
+case=sb_append_char ns_per_char=12.404 checksum=20000000
+## run 3 exit=0
+case=charAt_ascii ns_per_char=6.750 checksum=2188320000
+case=charAt_nonascii ns_per_char=40.182 checksum=3419160000
+case=charAt_nonascii_100k_stride97_backwards ns_per_char=299.196 checksum=176349000
+case=length_nonascii ns_per_call=6.295 checksum=20000000000
+case=sb_append_char ns_per_char=19.819 checksum=20000000
+## run 4 exit=0
+case=charAt_ascii ns_per_char=8.340 checksum=2188320000
+case=charAt_nonascii ns_per_char=32.267 checksum=3419160000
+case=charAt_nonascii_100k_stride97_backwards ns_per_char=130.231 checksum=176349000
+case=length_nonascii ns_per_call=5.336 checksum=20000000000
+case=sb_append_char ns_per_char=16.768 checksum=20000000
+## run 5 exit=0
+case=charAt_ascii ns_per_char=7.172 checksum=2188320000
+case=charAt_nonascii ns_per_char=44.675 checksum=3419160000
+case=charAt_nonascii_100k_stride97_backwards ns_per_char=145.826 checksum=176349000
+case=length_nonascii ns_per_call=3.904 checksum=20000000000
+case=sb_append_char ns_per_char=9.727 checksum=20000000
+## run 6 exit=0
+case=charAt_ascii ns_per_char=6.437 checksum=2188320000
+case=charAt_nonascii ns_per_char=27.017 checksum=3419160000
+case=charAt_nonascii_100k_stride97_backwards ns_per_char=166.457 checksum=176349000
+case=length_nonascii ns_per_call=4.090 checksum=20000000000
+case=sb_append_char ns_per_char=10.672 checksum=20000000
+## run 7 exit=0
+case=charAt_ascii ns_per_char=7.062 checksum=2188320000
+case=charAt_nonascii ns_per_char=39.977 checksum=3419160000
+case=charAt_nonascii_100k_stride97_backwards ns_per_char=213.729 checksum=176349000
+case=length_nonascii ns_per_call=4.713 checksum=20000000000
+case=sb_append_char ns_per_char=12.334 checksum=20000000
+## run 8 exit=0
+case=charAt_ascii ns_per_char=6.872 checksum=2188320000
+case=charAt_nonascii ns_per_char=26.440 checksum=3419160000
+case=charAt_nonascii_100k_stride97_backwards ns_per_char=123.705 checksum=176349000
+case=length_nonascii ns_per_call=3.635 checksum=20000000000
+case=sb_append_char ns_per_char=9.998 checksum=20000000
+## run 9 exit=0
+case=charAt_ascii ns_per_char=6.292 checksum=2188320000
+case=charAt_nonascii ns_per_char=26.497 checksum=3419160000
+case=charAt_nonascii_100k_stride97_backwards ns_per_char=147.083 checksum=176349000
+case=length_nonascii ns_per_call=3.933 checksum=20000000000
+case=sb_append_char ns_per_char=10.513 checksum=20000000
+SUMMARY str-O0 case=charAt_ascii ns_per_char: runs=10 median=6.594 min=5.886 max=8.34
+SUMMARY str-O0 case=charAt_nonascii ns_per_char: runs=10 median=26.89 min=24.99 max=44.67
+SUMMARY str-O0 case=charAt_nonascii_100k_stride97_backwards ns_per_char: runs=10 median=146.5 min=123.3 max=299.2
+SUMMARY str-O0 case=length_nonascii ns_per_call: runs=10 median=4.145 min=3.588 max=6.295
+SUMMARY str-O0 case=sb_append_char ns_per_char: runs=10 median=10.59 min=9.18 max=19.82
+# str-java: /Users/alex/.sdkman/candidates/java/21.0.11-oracle/bin/java -cp /tmp/sb-audit/runtime/classes/stringops StringOps 20000 x10
+## run 0 exit=0
+case=charAt_ascii ns_per_char=0.786 checksum=2188320000
+case=charAt_nonascii ns_per_char=0.677 checksum=3419160000
+case=charAt_nonascii_100k_stride97_backwards ns_per_char=3.072 checksum=176349000
+case=length_nonascii ns_per_call=0.263 checksum=20000000000
+case=sb_append_char ns_per_char=1.435 checksum=20000000
+## run 1 exit=0
+case=charAt_ascii ns_per_char=0.780 checksum=2188320000
+case=charAt_nonascii ns_per_char=0.713 checksum=3419160000
+case=charAt_nonascii_100k_stride97_backwards ns_per_char=3.203 checksum=176349000
+case=length_nonascii ns_per_call=0.245 checksum=20000000000
+case=sb_append_char ns_per_char=1.417 checksum=20000000
+## run 2 exit=0
+case=charAt_ascii ns_per_char=0.916 checksum=2188320000
+case=charAt_nonascii ns_per_char=0.802 checksum=3419160000
+case=charAt_nonascii_100k_stride97_backwards ns_per_char=3.206 checksum=176349000
+case=length_nonascii ns_per_call=0.240 checksum=20000000000
+case=sb_append_char ns_per_char=1.523 checksum=20000000
+## run 3 exit=0
+case=charAt_ascii ns_per_char=0.823 checksum=2188320000
+case=charAt_nonascii ns_per_char=0.690 checksum=3419160000
+case=charAt_nonascii_100k_stride97_backwards ns_per_char=3.578 checksum=176349000
+case=length_nonascii ns_per_call=0.290 checksum=20000000000
+case=sb_append_char ns_per_char=1.511 checksum=20000000
+## run 4 exit=0
+case=charAt_ascii ns_per_char=0.931 checksum=2188320000
+case=charAt_nonascii ns_per_char=0.705 checksum=3419160000
+case=charAt_nonascii_100k_stride97_backwards ns_per_char=3.103 checksum=176349000
+case=length_nonascii ns_per_call=0.281 checksum=20000000000
+case=sb_append_char ns_per_char=1.553 checksum=20000000
+## run 5 exit=0
+case=charAt_ascii ns_per_char=0.868 checksum=2188320000
+case=charAt_nonascii ns_per_char=0.800 checksum=3419160000
+case=charAt_nonascii_100k_stride97_backwards ns_per_char=3.347 checksum=176349000
+case=length_nonascii ns_per_call=0.808 checksum=20000000000
+case=sb_append_char ns_per_char=2.837 checksum=20000000
+## run 6 exit=0
+case=charAt_ascii ns_per_char=0.876 checksum=2188320000
+case=charAt_nonascii ns_per_char=0.836 checksum=3419160000
+case=charAt_nonascii_100k_stride97_backwards ns_per_char=3.621 checksum=176349000
+case=length_nonascii ns_per_call=0.302 checksum=20000000000
+case=sb_append_char ns_per_char=1.584 checksum=20000000
+## run 7 exit=0
+case=charAt_ascii ns_per_char=0.862 checksum=2188320000
+case=charAt_nonascii ns_per_char=0.736 checksum=3419160000
+case=charAt_nonascii_100k_stride97_backwards ns_per_char=10.319 checksum=176349000
+case=length_nonascii ns_per_call=0.630 checksum=20000000000
+case=sb_append_char ns_per_char=4.748 checksum=20000000
+## run 8 exit=0
+case=charAt_ascii ns_per_char=1.596 checksum=2188320000
+case=charAt_nonascii ns_per_char=0.826 checksum=3419160000
+case=charAt_nonascii_100k_stride97_backwards ns_per_char=3.226 checksum=176349000
+case=length_nonascii ns_per_call=0.285 checksum=20000000000
+case=sb_append_char ns_per_char=2.194 checksum=20000000
+## run 9 exit=0
+case=charAt_ascii ns_per_char=0.921 checksum=2188320000
+case=charAt_nonascii ns_per_char=0.869 checksum=3419160000
+case=charAt_nonascii_100k_stride97_backwards ns_per_char=3.563 checksum=176349000
+case=length_nonascii ns_per_call=0.275 checksum=20000000000
+case=sb_append_char ns_per_char=1.713 checksum=20000000
+SUMMARY str-java case=charAt_ascii ns_per_char: runs=10 median=0.872 min=0.78 max=1.596
+SUMMARY str-java case=charAt_nonascii ns_per_char: runs=10 median=0.768 min=0.677 max=0.869
+SUMMARY str-java case=charAt_nonascii_100k_stride97_backwards ns_per_char: runs=10 median=3.287 min=3.072 max=10.32
+SUMMARY str-java case=length_nonascii ns_per_call: runs=10 median=0.283 min=0.24 max=0.808
+SUMMARY str-java case=sb_append_char ns_per_char: runs=10 median=1.569 min=1.417 max=4.748

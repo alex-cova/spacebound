@@ -626,7 +626,7 @@ public func generateModule(
     methods: [(method: MethodInfo, analysis: MethodAnalysis)],
     context: CodegenContext
 ) throws -> String {
-    let (module, diagnostics, _, _) = generateModuleLenient(classFile, methods: methods, context: context)
+    let (module, diagnostics, _, _, _) = generateModuleLenient(classFile, methods: methods, context: context)
     if let first = diagnostics.first {
         throw first
     }
@@ -637,25 +637,33 @@ public func generateModule(
 /// of stopping at the first. Failing methods are omitted from the module, so
 /// it is only compilable when `diagnostics` is empty; the driver enforces
 /// that by throwing before invoking Clang whenever any diagnostic exists.
+/// `consultedLayouts` are the classes whose field offsets or sizes the module
+/// has as numbers rather than symbols.
 public func generateModuleLenient(
     _ classFile: ClassFile,
     methods: [(method: MethodInfo, analysis: MethodAnalysis)], unsupported: [MethodInfo] = [],
     context: CodegenContext
-) -> (module: String, diagnostics: [UnsupportedDiagnostic], viaJavaIR: Int, consultedInlines: Set<String>) {
+) -> (
+    module: String, diagnostics: [UnsupportedDiagnostic], viaJavaIR: Int, consultedInlines: Set<String>,
+    consultedLayouts: Set<String>
+) {
     var gen = ModuleGen(classFile: classFile, methods: methods, context: context)
     gen.unsupported = unsupported
     let result = gen.runLenient()
     let module = context.hidesInternalSymbols ? hidingInternalSymbols(result.module) : result.module
-    return (module, result.diagnostics, gen.viaJavaIR, gen.consultedInlines)
+    return (module, result.diagnostics, gen.viaJavaIR, gen.consultedInlines, gen.consultedLayouts)
 }
 
 /// Emit a metadata-only module for a loaded superclass with no reachable
 /// methods of its own: class metadata, vtable, and registration, so that
-/// subclass metadata links and dynamic dispatch keep working.
-public func generateMetadataModule(_ classFile: ClassFile, context: CodegenContext) throws -> String {
+/// subclass metadata links and dynamic dispatch keep working. See
+/// `generateModuleLenient` for `consultedLayouts`.
+public func generateMetadataModule(
+    _ classFile: ClassFile, context: CodegenContext
+) throws -> (module: String, consultedLayouts: Set<String>) {
     var gen = ModuleGen(classFile: classFile, methods: [], context: context)
     let module = try gen.runMetadataOnly()
-    return context.hidesInternalSymbols ? hidingInternalSymbols(module) : module
+    return (context.hidesInternalSymbols ? hidingInternalSymbols(module) : module, gen.consultedLayouts)
 }
 
 /// Adds `hidden` visibility to every external function and global that the
@@ -724,6 +732,9 @@ struct ModuleGen {
     /// The methods of other classes that this module calls directly, and the
     /// bodies to inline for some of them.
     var consultedInlines: Set<String> = []
+    /// The classes whose layout the module has as numbers. See
+    /// `MethodEmitter.layout(of:)`.
+    var consultedLayouts: Set<String> = []
     private var inlined: [String: String] = [:]
 
     init(classFile: ClassFile, methods: [(method: MethodInfo, analysis: MethodAnalysis)], context: CodegenContext) {
@@ -731,6 +742,14 @@ struct ModuleGen {
         self.methods = methods
         self.context = context
         self.source = classFile.thisClass
+    }
+
+    /// `MethodEmitter.layout(of:)`, for the code that registers the class.
+    mutating func layout(of className: String) -> (fields: [String: FieldLayout], size: Int)? {
+        consultedLayouts.insert(className)
+        return try? instanceLayout(
+            of: className, hierarchy: context.hierarchy,
+            context: MethodContext(className: classFile.thisClass, methodName: "", descriptor: ""))
     }
 
     mutating func runLenient() -> (module: String, diagnostics: [UnsupportedDiagnostic]) {
@@ -799,6 +818,7 @@ struct ModuleGen {
                 }
                 lambdas.append(contentsOf: emitter.emittedLambdas)
                 consultedInlines.formUnion(emitter.consultedInlines)
+                consultedLayouts.formUnion(emitter.consultedLayouts)
                 inlined.merge(emitter.inlined) { first, _ in first }
                 emitted.append(symbol)
                 if context.stackObjects.into[MethodRef(
@@ -810,6 +830,7 @@ struct ModuleGen {
                     let body = try emitter.run(
                         declares: &declares, fieldGlobals: &fieldGlobals, stringConstants: &stringConstants,
                         stringStaticInits: &stringStaticInits, into: true)
+                    consultedLayouts.formUnion(emitter.consultedLayouts)
                     if let nodes = emitter.nodes, nodes.changes > 0 {
                         trace(symbol + StackObjects.intoSuffix, name: method.name, nodes: nodes)
                         tracedBodies.append(body)
@@ -2287,10 +2308,7 @@ struct ModuleGen {
         }
         // Reflection and Spring create objects of a compiled class without
         // a generated __construct allocation. Record the JVM-like layout size.
-        if let layout = try? instanceLayout(
-            of: classFile.thisClass, hierarchy: context.hierarchy,
-            context: MethodContext(className: classFile.thisClass, methodName: "<init>", descriptor: "()V"))
-        {
+        if let layout = self.layout(of: classFile.thisClass) {
             emit("  call void @spacebound_register_instance_size(ptr @\(meta), i64 \(layout.size))")
         }
         // `Class.forName` runs the initializer, and so do the constants of an enum.
@@ -2789,6 +2807,8 @@ struct MethodEmitter {
     var inertCalls: Set<Int> = []
     var initializerCalls: Set<Int> = []
     var consultedInlines: Set<String> = []
+    /// The classes whose layout the code has as numbers. See `layout(of:)`.
+    var consultedLayouts: Set<String> = []
     var inlined: [String: String] = [:]
     /// Slots that hold a reference somewhere in this method. The collector
     /// scans the whole frame conservatively, so zero these on entry and clear
@@ -4283,7 +4303,7 @@ struct MethodEmitter {
             let (fname, fdesc) = try nameAndType(at: nat)
             getters.append(FieldGetter(owner: ownerName, name: fname, descriptor: fdesc))
         }
-        let layout = try instanceLayout(of: recordClass, hierarchy: context.hierarchy, context: methodContext)
+        let layout = try self.layout(of: recordClass)
         switch indyName {
         case "hashCode":
             // The receiver contributes nothing to the mix: result starts
@@ -4650,6 +4670,14 @@ struct MethodEmitter {
 
     // MARK: - fields
 
+    /// The layout of a class whose field offsets or size the code then has as
+    /// numbers. No symbol of that class names them, so the module index learns
+    /// from `consultedLayouts` that the module depends on the class.
+    mutating func layout(of className: String) throws -> (fields: [String: FieldLayout], size: Int) {
+        consultedLayouts.insert(className)
+        return try instanceLayout(of: className, hierarchy: context.hierarchy, context: methodContext)
+    }
+
     /// Field access with lazy `<clinit>` guards for statics. `System.out` is
     /// an intrinsic marker (pushed as 0, consumed only by println).
     mutating func emitField(insn: Instruction, frame _: inout Frame, depth: inout Int) throws {
@@ -4663,6 +4691,9 @@ struct MethodEmitter {
         }
         var owner = try className(at: ownerIndex)
         let (fieldName, descriptor) = try nameAndType(at: natIndex)
+        // Which class defines the field, and how the code reaches it, depend
+        // on the fields of the named class and of those above it.
+        consultedLayouts.insert(owner)
         let isStatic = insn.opcode == .getstatic || insn.opcode == .putstatic
         if insn.opcode == .getstatic, let added = addedFields(owner: owner),
             case .found(let definer, _) = context.hierarchy.field(
@@ -4981,7 +5012,7 @@ struct MethodEmitter {
         }
         let layout: [String: FieldLayout]
         do {
-            layout = try instanceLayout(of: owner, hierarchy: context.hierarchy, context: methodContext).fields
+            layout = try self.layout(of: owner).fields
         } catch {
             throw fail("cannot lay out \(dotted(owner))")
         }
@@ -7287,7 +7318,7 @@ struct MethodEmitter {
         if loaded.accessFlags & 0x0200 != 0 || loaded.accessFlags & 0x0400 != 0 {
             throw fail("cannot instantiate \(abstractKind(loaded.accessFlags)) \(dotted(name))")
         }
-        let layout = try instanceLayout(of: name, hierarchy: context.hierarchy, context: methodContext)
+        let layout = try self.layout(of: name)
         let meta = mangleClassMeta(className: name)
         if name != classFile.thisClass {
             fieldGlobals[meta] = "@\(meta) = external global %spacebound_class_t"
@@ -12673,8 +12704,7 @@ struct MethodEmitter {
                 at: offset)
         }
         _ = try requireLambdaBody(site, kind: .special, at: offset)
-        let layout = try instanceLayout(
-            of: site.implOwner, hierarchy: context.hierarchy, context: methodContext)
+        let layout = try self.layout(of: site.implOwner)
         let metaName = mangleClassMeta(className: site.implOwner)
         if site.implOwner != classFile.thisClass {
             fieldGlobals[metaName] = "@\(metaName) = external global %spacebound_class_t"
@@ -13051,7 +13081,7 @@ extension MethodEmitter {
     }
 
     /// `objectFieldOffset(C.class, "field")` as a compile-time constant.
-    private func unsafeFieldOffset(at offset: Int) throws -> Int {
+    private mutating func unsafeFieldOffset(at offset: Int) throws -> Int {
         try constantField(at: offset, pushed: 2, use: "Unsafe.objectFieldOffset").byteOffset
     }
 
@@ -13065,21 +13095,21 @@ extension MethodEmitter {
 
     /// The instance field that a constant class and name select. They are the
     /// first of the `pushed` arguments of the call at `offset`.
-    func constantField(at offset: Int, pushed count: Int, use: String) throws -> (descriptor: String, byteOffset: Int) {
+    mutating func constantField(at offset: Int, pushed count: Int, use: String) throws -> (descriptor: String, byteOffset: Int) {
         guard let pushed = instructions(before: offset, count: count),
             case .class(let classIndex)? = try loadedConstant(pushed[pushed.startIndex]),
             case .string(let nameIndex)? = try loadedConstant(pushed[pushed.startIndex + 1])
         else { throw fail("\(use) needs a constant class and field name", at: offset) }
         let owner = try utf8(at: classIndex)
         let fieldName = try utf8(at: nameIndex)
+        // Whether the class has the field decides the code too.
+        consultedLayouts.insert(owner)
         // The runtime lays out Thread itself.
         guard owner != "java/lang/Thread",
             let field = context.hierarchy.classes[owner]?.fields.first(where: {
                 $0.name == fieldName && $0.accessFlags & 0x0008 == 0
             }),
-            let layout = try instanceLayout(
-                of: owner, hierarchy: context.hierarchy, context: methodContext
-            ).fields["\(fieldName):\(field.descriptor)"]
+            let layout = try self.layout(of: owner).fields["\(fieldName):\(field.descriptor)"]
         else {
             throw fail("\(use): no field layout for \(dotted(owner)).\(fieldName)", at: offset)
         }
@@ -14033,10 +14063,7 @@ extension ModuleGen {
     /// a static one.
     private mutating func reflectFieldArrayLine(stem: String, statics: Set<String>) -> String? {
         guard !classFile.fields.isEmpty else { return nil }
-        let layout = try? instanceLayout(
-            of: classFile.thisClass, hierarchy: context.hierarchy,
-            context: MethodContext(className: classFile.thisClass, methodName: "<init>", descriptor: "()V")
-        ).fields
+        let layout = self.layout(of: classFile.thisClass)?.fields
         let arrayName = "sb_refl_f_\(stem)"
         var entries: [String] = []
         for (i, field) in classFile.fields.enumerated() {

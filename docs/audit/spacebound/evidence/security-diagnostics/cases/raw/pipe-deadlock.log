@@ -1,0 +1,12 @@
+CLASSPATH length: 104999 bytes; java on PATH: /Users/alex/.sdkman/candidates/java/21.0.11-oracle/bin/java
+short: exit=0 after 2 s
+long: still running after 60 s; process tree:
+  PID  PPID STAT ELAPSED COMMAND
+76473 79169 Ss     01:03 /bin/zsh -c cd /Users/alex/Developer/spacebound/docs/audit/spacebound/evidence/security-diagnostics/cases && bash pipe-deadlo
+76475 76473 S      01:03 bash pipe-deadlock.sh
+76476 76473 S      01:03 cut -c1-220
+76647 76475 S      01:01 /tmp/sb-audit/build-release/release/spacebound build --no-cache -j 4 /tmp/sb-audit/secdiag/work/in/hello.jar -o /tmp/sb-audit
+92359 76475 R      00:00 ps -o pid,ppid,stat,etime,command -g 76473
+92360 76475 S      00:00 cut -c1-150
+92365 76475 S      00:00 tee -a /Users/alex/Developer/spacebound/docs/audit/spacebound/evidence/security-diagnostics/cases/raw/pipe-deadlock.log
+long: HUNG (killed by watchdog)

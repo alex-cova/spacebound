@@ -1,0 +1,16 @@
+DefinesClass [default] build exit=0:  | run exit=0: start caught java.lang.UnsupportedOperationException: MethodHandles.Lookup.defineClass is not supported: a native image has no JVM to load class bytes 
+DefinesClass [reflection-app] build exit=0:  | run exit=0: start caught java.lang.UnsupportedOperationException: MethodHandles.Lookup.defineClass is not supported: a native image has no JVM to load class bytes 
+DefinesClass [nodefault] build exit=1: Error: DefinesClass.main([Ljava/lang/String;)V @36: cannot compile call to unloaded class java/lang/invoke/MethodHandles$Lookup: defineClass([B)Ljava/lang/Class; 
+   JVM: start caught java.lang.ClassFormatError: Invalid ClassFile structure 
+DynamicReflection [default] build exit=0:  | run exit=1: Exception in thread "main" java.lang.IllegalStateException: Spacebound did not keep DynamicReflection.<init>()V for reflection; name it in the reachability metadata, or build with --reflection=full 	at DynamicReflection.main(DynamicReflection.java:8) 
+DynamicReflection [reflection-app] build exit=0:  | run exit=0: hidden ran done 
+DynamicReflection [nodefault] build exit=0:  | run exit=1: Exception in thread "main" java.lang.IllegalStateException: Spacebound did not keep DynamicReflection.<init>()V for reflection; name it in the reachability metadata, or build with --reflection=full 	at DynamicReflection.main(DynamicReflection.java:8) 
+   JVM: hidden ran done 
+UsesHttpClient [default] build exit=1: Error: sun/nio/fs/UnixNativeDispatcher.lstat(Lsun/nio/fs/UnixPath;Lsun/nio/fs/UnixFileAttributes;)V @14: internal error: no field sun/nio/fs/UnixFileAttributes.st_birthtime_nsec:J sun/nio/fs/UnixNativeDispatcher.stat(Lsun/nio/fs/UnixPath;Lsun/nio/fs/UnixFileAt
+UsesHttpClient [reflection-app] build exit=1: Error: sun/nio/fs/UnixNativeDispatcher.lstat(Lsun/nio/fs/UnixPath;Lsun/nio/fs/UnixFileAttributes;)V @14: internal error: no field sun/nio/fs/UnixFileAttributes.st_birthtime_nsec:J sun/nio/fs/UnixNativeDispatcher.stat(Lsun/nio/fs/UnixPath;Lsun/nio/fs/UnixFileAt
+UsesHttpClient [nodefault] build exit=1: Error: UsesHttpClient.main([Ljava/lang/String;)V @8: cannot compile call to unloaded class java/net/http/HttpClient: newHttpClient()Ljava/net/http/HttpClient; 
+   JVM: start HTTP_2 
+UsesXml [default] build exit=1: Error: sun/nio/fs/UnixNativeDispatcher.lstat(Lsun/nio/fs/UnixPath;Lsun/nio/fs/UnixFileAttributes;)V @14: internal error: no field sun/nio/fs/UnixFileAttributes.st_birthtime_nsec:J sun/nio/fs/UnixNativeDispatcher.stat(Lsun/nio/fs/UnixPath;Lsun/nio/fs/UnixFileAt
+UsesXml [reflection-app] build exit=1: Error: sun/nio/fs/UnixNativeDispatcher.lstat(Lsun/nio/fs/UnixPath;Lsun/nio/fs/UnixFileAttributes;)V @14: internal error: no field sun/nio/fs/UnixFileAttributes.st_birthtime_nsec:J sun/nio/fs/UnixNativeDispatcher.stat(Lsun/nio/fs/UnixPath;Lsun/nio/fs/UnixFileAt
+UsesXml [nodefault] build exit=1: Error: UsesXml.main([Ljava/lang/String;)V @3: cannot compile call to unloaded class javax/xml/parsers/DocumentBuilderFactory: newInstance()Ljavax/xml/parsers/DocumentBuilderFactory; 
+   JVM: true 

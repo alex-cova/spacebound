@@ -1,0 +1,12 @@
+full jar: 7012 bytes
+full: exit=0
+cut to    701 bytes: exit=1 Error: missingEndOfCentralDirectoryRecord
+cut to   1753 bytes: exit=1 Error: missingEndOfCentralDirectoryRecord
+cut to   2804 bytes: exit=1 Error: missingEndOfCentralDirectoryRecord
+cut to   3506 bytes: exit=1 Error: missingEndOfCentralDirectoryRecord
+cut to   4207 bytes: exit=1 Error: missingEndOfCentralDirectoryRecord
+cut to   5259 bytes: exit=1 Error: missingEndOfCentralDirectoryRecord
+cut to   6310 bytes: exit=1 Error: missingEndOfCentralDirectoryRecord
+cut to   6661 bytes: exit=1 Error: missingEndOfCentralDirectoryRecord
+cut to   6941 bytes: exit=1 Error: missingEndOfCentralDirectoryRecord
+cut to   7011 bytes: exit=1 Error: missingEndOfCentralDirectoryRecord

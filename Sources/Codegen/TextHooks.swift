@@ -88,9 +88,7 @@ extension ModuleGen {
     mutating func emitPatternErrorAdoption(meta: String) {
         let constructor = patternErrorConstructor
         guard classFile.thisClass == constructor.className, context.compiledMethods?.contains(constructor) ?? true,
-            let layout = try? instanceLayout(
-                of: constructor.className, hierarchy: context.hierarchy,
-                context: MethodContext(className: constructor.className, methodName: "<clinit>", descriptor: "()V"))
+            let layout = self.layout(of: constructor.className)
         else { return }
         let function = mangleMethod(
             className: constructor.className, name: constructor.name, descriptor: constructor.descriptor)

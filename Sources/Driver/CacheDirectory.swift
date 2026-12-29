@@ -1,3 +1,4 @@
+import Cache
 import Foundation
 
 /// Why a cache directory was chosen.
@@ -56,6 +57,8 @@ public struct CacheReport: Codable, Equatable, Sendable {
     public let writable: Bool
     public let creatable: Bool
     public let usable: Bool
+    /// Whether the directory has the cache directory tag; see `CacheMarker`.
+    public let marked: Bool
     public let totalFiles: Int
     public let totalBytes: Int64
     public let pruneLimitBytes: Int64
@@ -63,7 +66,7 @@ public struct CacheReport: Codable, Equatable, Sendable {
 
     public init(
         path: String, source: CacheLocationSource, exists: Bool, isDirectory: Bool,
-        readable: Bool, writable: Bool, creatable: Bool, usable: Bool,
+        readable: Bool, writable: Bool, creatable: Bool, usable: Bool, marked: Bool = false,
         totalFiles: Int, totalBytes: Int64, pruneLimitBytes: Int64,
         categories: [CacheCategoryReport]
     ) {
@@ -75,6 +78,7 @@ public struct CacheReport: Codable, Equatable, Sendable {
         self.writable = writable
         self.creatable = creatable
         self.usable = usable
+        self.marked = marked
         self.totalFiles = totalFiles
         self.totalBytes = totalBytes
         self.pruneLimitBytes = pruneLimitBytes
@@ -176,6 +180,7 @@ public func describeCache(_ location: CacheLocation) -> CacheReport {
         path: location.path, source: location.source, exists: exists, isDirectory: directory,
         readable: readable, writable: writable, creatable: creatable,
         usable: (readable && writable) || creatable,
+        marked: directory && CacheMarker.isMarked(location.path),
         totalFiles: categories.reduce(0) { $0 + $1.files },
         totalBytes: categories.reduce(Int64(0)) { $0 + $1.bytes },
         pruneLimitBytes: CacheLayout.pruneLimitBytes,
@@ -184,10 +189,15 @@ public func describeCache(_ location: CacheLocation) -> CacheReport {
 
 /// Remove cached compilation artifacts, or with `dryRun` only report what
 /// would be removed. Files outside the compiler's categories are left alone.
-public func cleanCache(at location: CacheLocation, dryRun: Bool = false) throws -> CacheCleanResult {
+/// Throws, also for a dry run, for a directory that is not a cache; see
+/// `requireCacheDirectory`.
+public func cleanCache(
+    at location: CacheLocation, dryRun: Bool = false, force: Bool = false
+) throws -> CacheCleanResult {
     let report = describeCache(location)
     let found = report.categories.contains(where: \.exists)
-    let deleted = !dryRun && found ? try cleanCache(location.path) : false
+    if found { try requireCacheDirectory(location.path, force: force) }
+    let deleted = !dryRun && found ? try cleanCache(location.path, force: force) : false
     return CacheCleanResult(
         path: location.path, source: location.source, dryRun: dryRun, found: found, deleted: deleted,
         files: report.totalFiles, bytes: report.totalBytes, categories: report.categories)
@@ -244,9 +254,23 @@ private func canCreateDirectory(atPath path: String) -> Bool {
     return files.isWritableFile(atPath: cursor.path)
 }
 
+/// Throws unless `dir` is a Spacebound cache: it has the cache directory
+/// tag, or holds only what builds put in a cache. `force` skips the check,
+/// for a directory that the user knows is one. Writes nothing.
+public func requireCacheDirectory(_ dir: String, force: Bool) throws {
+    guard !force, !CacheMarker.isMarked(dir) else { return }
+    let found = CacheMarker.foreignEntries(dir)
+    guard !found.isEmpty else { return }
+    throw BuildError.io(
+        "spacebound: refusing to clean \(dir): it has no \(CacheMarker.fileName) and holds files that a "
+            + "Spacebound cache does not (\(found.joined(separator: ", "))). If it is a cache, "
+            + "pass --force to remove its \(CacheLayout.categories.joined(separator: ", ")) directories")
+}
+
 /// Remove what builds put in a cache directory, and the directory if nothing
-/// else is in it. Returns whether there was anything.
-public func cleanCache(_ dir: String) throws -> Bool {
+/// else is in it. Returns whether there was anything. Throws for a directory
+/// that is not a cache, unless `force`.
+public func cleanCache(_ dir: String, force: Bool = false) throws -> Bool {
     guard !dir.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
         throw BuildError.io("cache directory path is empty")
     }
@@ -254,13 +278,16 @@ public func cleanCache(_ dir: String) throws -> Bool {
         throw BuildError.io("refusing to clean the filesystem root")
     }
     let files = FileManager.default
-    var found = false
-    for name in CacheLayout.categories where files.fileExists(atPath: dir + "/" + name) {
+    let present = CacheLayout.categories.filter { files.fileExists(atPath: dir + "/" + $0) }
+    guard !present.isEmpty else { return false }
+    try requireCacheDirectory(dir, force: force)
+    for name in present {
         try files.removeItem(atPath: dir + "/" + name)
-        found = true
     }
-    if let rest = try? files.contentsOfDirectory(atPath: dir), rest.isEmpty {
+    if let rest = try? files.contentsOfDirectory(atPath: dir),
+        rest.allSatisfy({ $0 == CacheMarker.fileName || $0 == ".DS_Store" })
+    {
         try files.removeItem(atPath: dir)
     }
-    return found
+    return true
 }
