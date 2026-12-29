@@ -5,6 +5,7 @@
 #define _GNU_SOURCE
 #endif
 #include "sb_gc.h"
+#include <unistd.h>
 
 typedef struct node {
     void *cls; // unused; stands in for the class pointer
@@ -502,6 +503,86 @@ static void test_budget(void) {
     collect();
 }
 
+// Collect at a log level with stderr in a file; the file's text in `out`.
+static void logged_collections(int level, char *out, size_t size) {
+    char path[] = "/tmp/sb_gc_test_log.XXXXXX";
+    int fd = mkstemp(path);
+    check(fd >= 0, "a file for the log");
+    if (fd < 0) {
+        out[0] = 0;
+        return;
+    }
+    unlink(path);
+    fflush(stderr);
+    int saved = dup(STDERR_FILENO);
+    dup2(fd, STDERR_FILENO);
+    sb_gc_log = level;
+    sb_gc_moves = 1;
+    root = sparse_list(20000); // young survivors that move and need updating
+    collect_young();
+    collect();
+    root = NULL;
+    collect();
+    sb_gc_moves = 0;
+    sb_gc_log = 0;
+    fflush(stderr);
+    dup2(saved, STDERR_FILENO);
+    close(saved);
+    ssize_t n = pread(fd, out, size - 1, 0);
+    out[n > 0 ? n : 0] = 0;
+    close(fd);
+}
+
+// SPACEBOUND_GC_LOG=1 prints one line per collection; level 2 adds a line with
+// the time of each phase, and they add up to about the pause.
+static void test_phase_log(void) {
+    static char text[8192];
+    logged_collections(1, text, sizeof(text));
+    size_t cycle;
+    char kind[8];
+    unsigned long allocated, live, moved;
+    double pause;
+    check(sscanf(text, "spacebound: gc %zu: %7[a-z], %lu KB allocated, %lu KB live, %lu moved, %lf ms\n", &cycle,
+              kind, &allocated, &live, &moved, &pause) == 6 && strcmp(kind, "young") == 0,
+        "level 1 keeps its line");
+    check(!strstr(text, "phases:"), "level 1 has no phase line");
+
+    logged_collections(2, text, sizeof(text));
+    int lines = 0, phases = 0, moved_any = 0;
+    for (char *line = text; *line; line = strchr(line, '\n') + 1) {
+        if (!strchr(line, '\n')) {
+            break;
+        }
+        lines++;
+        if (sscanf(line, "spacebound: gc %zu: %7[a-z], %lu KB allocated, %lu KB live, %lu moved, %lf ms\n", &cycle,
+                kind, &allocated, &live, &moved, &pause) == 6) {
+            moved_any |= moved > 0;
+            char *next = strchr(line, '\n') + 1;
+            char prefix[64];
+            snprintf(prefix, sizeof(prefix), "spacebound: gc %zu phases:", cycle);
+            check(strncmp(next, prefix, strlen(prefix)) == 0, "a phase line follows each collection line");
+            double sum = 0, ms;
+            const char *at = next + strlen(prefix);
+            for (int i = 0; i <= SB_GC_PHASES; i++) {
+                char name[16];
+                int used = 0;
+                if (sscanf(at, " %15[a-z] %lf%n", name, &ms, &used) != 2 || used == 0) {
+                    check(0, "a phase line has a name and milliseconds per phase");
+                    break;
+                }
+                check(strcmp(name, i < SB_GC_PHASES ? sb_gc_phase_names[i] : "other") == 0, "phases come in order");
+                check(ms >= 0, "phases take no negative time");
+                sum += ms;
+                at += used + (at[used] == ',');
+            }
+            check(sum <= pause + 0.01 && sum >= pause - 0.01 - pause / 100, "the phases add up to the pause");
+            phases++;
+        }
+    }
+    check(phases == 3 && lines == 6, "level 2 prints two lines per collection");
+    check(moved_any, "the logged collections move objects");
+}
+
 int main(void) {
     setenv("SPACEBOUND_GC", "1", 1);
     unsetenv("SPACEBOUND_GC_STRESS");
@@ -518,6 +599,7 @@ int main(void) {
     test_old_limit();
     test_threads();
     test_budget();
+    test_phase_log();
     if (failures) {
         return 1;
     }

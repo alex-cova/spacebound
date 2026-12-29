@@ -3,6 +3,7 @@
 # loading, Class.forName/getName and static calls match the JVM byte for byte.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+. scripts/sb-check-env.sh
 
 SPACEBOUND=${SPACEBOUND:-.build/debug/spacebound}
 command -v javac >/dev/null || { echo "need javac on PATH"; exit 2; }

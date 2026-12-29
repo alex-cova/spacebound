@@ -4,9 +4,10 @@
 # one of its methods goes through the IR.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+. scripts/sb-check-env.sh
 
 SPACEBOUND=${SPACEBOUND:-.build/debug/spacebound}
-OUT=/tmp/spacebound-java-ir
+OUT=$SB_CHECK_TMP/spacebound-java-ir
 [ -x "${JAVA_HOME:-}/bin/javac" ] || { echo "set JAVA_HOME to a JDK 21"; exit 2; }
 mkdir -p "$OUT/classes"
 swift build >"$OUT/swift-build.log" 2>&1 || { grep error: "$OUT/swift-build.log" | head; echo "JAVA IR FAILED: swift build"; exit 1; }

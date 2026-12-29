@@ -12,12 +12,13 @@
 # java on PATH decides it.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+. scripts/sb-check-env.sh
 
 SPACEBOUND=${SPACEBOUND:-.build/debug/spacebound}
 REPO=https://github.com/spring-petclinic/spring-petclinic-kotlin
 PETCLINIC_COMMIT=${PETCLINIC_COMMIT:-a2a84574c73051783dbe6ef8dc02490a47ebc0c0}
-CLONE_DIR=${PETCLINIC_DIR:-/tmp/spring-petclinic-kotlin}
-NATIVE_OUT=${NATIVE_OUT:-/tmp/spacebound-petclinic}
+CLONE_DIR=${PETCLINIC_DIR:-$SB_CHECK_TMP/spring-petclinic-kotlin}
+NATIVE_OUT=${NATIVE_OUT:-$SB_CHECK_TMP/spacebound-petclinic}
 
 command -v git >/dev/null || { echo "need git on PATH"; exit 2; }
 command -v java >/dev/null || { echo "need java on PATH"; exit 2; }

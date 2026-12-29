@@ -5,11 +5,12 @@
 # poisoned so that a missed reference shows. Garbage does not pile up.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+. scripts/sb-check-env.sh
 
 SPACEBOUND=${SPACEBOUND:-.build/debug/spacebound}
 FIX=fixtures/gc
 OUT=$FIX/build
-NATIVE_OUT=/tmp/spacebound-gc
+NATIVE_OUT=$SB_CHECK_TMP/spacebound-gc
 PEAK_LIMIT_MB=260
 
 command -v javac >/dev/null || { echo "need javac on PATH"; exit 2; }
@@ -127,9 +128,10 @@ for main in StreamOps StreamOrder StreamTypes; do
 done
 
 # AllocDrop makes about 450 MB of garbage and keeps under 65 MB at a time.
-if [ "$(uname -s)" = Darwin ]; then
-  /usr/bin/time -l "$NATIVE_OUT/AllocDrop" >/dev/null 2>"$NATIVE_OUT/peak"
-  peak=$(awk '/maximum resident set size/ {print int($1 / 1048576)}' "$NATIVE_OUT/peak")
+if ! peak_rss "$NATIVE_OUT/peak" "$NATIVE_OUT/AllocDrop" >/dev/null 2>"$NATIVE_OUT/peak.err"; then
+  echo "FAIL peak memory: AllocDrop or time failed"; tail -5 "$NATIVE_OUT/peak.err"; fail=1
+else
+  peak=$(( $(cat "$NATIVE_OUT/peak") / 1048576 ))
   if [ "$peak" -le "$PEAK_LIMIT_MB" ]; then
     echo "peak: ${peak} MB" # apart from the ok line, which -O0 and -O2 runs compare
     echo "ok peak memory"

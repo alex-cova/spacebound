@@ -5,11 +5,12 @@
 # Needs javac and java 21 on PATH, plus that JDK's jmods (default build).
 set -euo pipefail
 cd "$(dirname "$0")/.."
+. scripts/sb-check-env.sh
 
 SPACEBOUND=${SPACEBOUND:-.build/debug/spacebound}
 FIX=fixtures/core
 OUT=$FIX/build
-NATIVE_OUT=/tmp/spacebound-core
+NATIVE_OUT=$SB_CHECK_TMP/spacebound-core
 
 command -v javac >/dev/null || { echo "need javac on PATH"; exit 2; }
 command -v java >/dev/null || { echo "need java on PATH"; exit 2; }

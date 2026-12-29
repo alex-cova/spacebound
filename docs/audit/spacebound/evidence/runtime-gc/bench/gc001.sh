@@ -8,29 +8,36 @@
 set -eu
 W=${1:?usage: gc001.sh <dir> [runs]}
 RUNS=${2:-3}
-summary() { # label stderr-of-time-l
+. ${0:A:h}/../../../../../../scripts/sb-check-env.sh # peak_rss
+zmodload zsh/datetime
+measure() { # command...: stderr to $W/run.err, wall seconds to $W/run.wall, peak RSS bytes to $W/run.rss
+    local start=$EPOCHREALTIME
+    peak_rss $W/run.rss "$@" > /dev/null 2> $W/run.err
+    print $(( EPOCHREALTIME - start )) > $W/run.wall
+}
+summary() { # label stderr wall-seconds-file rss-bytes-file
     python3 - "$@" <<'EOF'
 import re, statistics, sys
-label, path = sys.argv[1], sys.argv[2]
+label, path, wall, rss = sys.argv[1:5]
 text = open(path).read()
 young = [float(x) for x in re.findall(r': young, .*?([0-9.]+) ms', text)]
 full = [float(x) for x in re.findall(r': full, .*?([0-9.]+) ms', text)]
-real = re.search(r'([0-9.]+) real', text)
-rss = re.search(r'(\d+)\s+maximum resident set size', text)
+real = float(open(wall).read())
+rss = int(open(rss).read())
 gc_ms = sum(young) + sum(full)
 med = lambda v: f"{statistics.median(v):.2f}" if v else "-"
-print(f"{label:28} wall {float(real.group(1)):6.2f} s  young {len(young):4d} median {med(young):>6} ms"
+print(f"{label:28} wall {real:6.2f} s  young {len(young):4d} median {med(young):>6} ms"
       f"  full {len(full):3d} median {med(full):>6} ms  gc total {gc_ms/1000:6.2f} s"
-      f"  rss {int(rss.group(1)) / 2**20:7.1f} MiB")
+      f"  rss {rss / 2**20:7.1f} MiB")
 EOF
 }
 for i in $(seq $RUNS); do
     for name in old new; do
         for args in "1000000 100000000" "1000000 100000000 static" "5000000 100000000"; do
-            SPACEBOUND_GC_LOG=1 /usr/bin/time -l $W/liveset-$name ${=args} > /dev/null 2> $W/run.err
-            summary "liveset-$name ${args// /,}" $W/run.err
+            SPACEBOUND_GC_LOG=1 measure $W/liveset-$name ${=args}
+            summary "liveset-$name ${args// /,}" $W/run.err $W/run.wall $W/run.rss
         done
-        SPACEBOUND_GC_LOG=1 /usr/bin/time -l $W/allocloop-$name 100000000 escape24 > /dev/null 2> $W/run.err
-        summary "allocloop-$name escape24" $W/run.err
+        SPACEBOUND_GC_LOG=1 measure $W/allocloop-$name 100000000 escape24
+        summary "allocloop-$name escape24" $W/run.err $W/run.wall $W/run.rss
     done
 done

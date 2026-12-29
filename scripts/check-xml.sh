@@ -5,11 +5,12 @@
 # parser's stderr message on malformed XML.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+. scripts/sb-check-env.sh
 
 SPACEBOUND=${SPACEBOUND:-.build/debug/spacebound}
 FIX=fixtures/xml
 OUT=$FIX/build
-NATIVE_OUT=/tmp/spacebound-xml
+NATIVE_OUT=$SB_CHECK_TMP/spacebound-xml
 
 command -v javac >/dev/null || { echo "need javac on PATH"; exit 2; }
 command -v java >/dev/null || { echo "need java on PATH"; exit 2; }

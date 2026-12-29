@@ -2,9 +2,10 @@
 # Language catalogue gate: features.jar JVM vs native parity for feature.Main.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+. scripts/sb-check-env.sh
 
 SPACEBOUND=${SPACEBOUND:-.build/debug/spacebound}
-NATIVE_OUT=/tmp/spacebound-features
+NATIVE_OUT=$SB_CHECK_TMP/spacebound-features
 MAIN=feature.Main
 
 command -v javac >/dev/null || { echo "need javac on PATH"; exit 2; }

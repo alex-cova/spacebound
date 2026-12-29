@@ -7,10 +7,11 @@
 # KEEP_JAR=1 uses the jar of an earlier run. PORT is the port of both runs.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+. scripts/sb-check-env.sh
 
 SPACEBOUND=${SPACEBOUND:-.build/release/spacebound}
 PORT=${PORT:-18080}
-OUT=${OUT:-/tmp/spacebound-boot}
+OUT=${OUT:-$SB_CHECK_TMP/spacebound-boot}
 rm -rf "$OUT"; mkdir -p "$OUT/app"
 JAR=fixtures/boot/target/beta.jar
 [ -n "${KEEP_JAR:-}" ] && [ -f "$JAR" ] || mvn -q -B -f fixtures/boot/pom.xml clean package >"$OUT/mvn.log" 2>&1 || { tail -20 "$OUT/mvn.log"; exit 1; }

@@ -4,11 +4,12 @@
 # diffs stdout, stderr, and exit status byte for byte.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+. scripts/sb-check-env.sh
 
 SPACEBOUND=${SPACEBOUND:-.build/debug/spacebound}
 FIX=fixtures/phase4
 OUT=$FIX/build
-NATIVE_OUT=/tmp/spacebound-phase4
+NATIVE_OUT=$SB_CHECK_TMP/spacebound-phase4
 
 command -v javac >/dev/null || { echo "need javac on PATH"; exit 2; }
 command -v java >/dev/null || { echo "need java on PATH"; exit 2; }

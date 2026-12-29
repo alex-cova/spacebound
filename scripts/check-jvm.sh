@@ -6,11 +6,12 @@
 # Longer runs: RANDOM_SEEDS="$(seq 100 140)" scripts/check-jvm.sh
 set -euo pipefail
 cd "$(dirname "$0")/.."
+. scripts/sb-check-env.sh
 
 SPACEBOUND=${SPACEBOUND:-.build/debug/spacebound}
 FIX=fixtures/jvm
 OUT=$FIX/build
-NATIVE_OUT=/tmp/spacebound-jvm
+NATIVE_OUT=$SB_CHECK_TMP/spacebound-jvm
 RANDOM_SEEDS=${RANDOM_SEEDS:-1 2 3}
 # The generators use the copy of ASM in JDK 21.
 ASM=java.base/jdk.internal.org.objectweb.asm=ALL-UNNAMED

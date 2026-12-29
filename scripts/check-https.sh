@@ -5,11 +5,12 @@
 # collecting garbage constantly. Nothing outside this computer is asked.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+. scripts/sb-check-env.sh
 
 SPACEBOUND=${SPACEBOUND:-.build/debug/spacebound}
 FIX=fixtures/https
 OUT=$FIX/build
-NATIVE_OUT=/tmp/spacebound-https
+NATIVE_OUT=$SB_CHECK_TMP/spacebound-https
 
 command -v javac >/dev/null || { echo "need javac on PATH"; exit 2; }
 JAVA_HOME=$(java -XshowSettings:properties -version 2>&1 | sed -n 's/^ *java.home = //p')

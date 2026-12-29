@@ -8,8 +8,9 @@
 # Exits 1 when a script fails at either level or the levels differ.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+. scripts/sb-check-env.sh
 
-OUT=/tmp/spacebound-opt-levels
+OUT=$SB_CHECK_TMP/spacebound-opt-levels
 if [ "$#" -gt 0 ]; then
   SUITES=("$@")
 else
@@ -29,14 +30,14 @@ run_suite() { # level suite
   local level=$1 suite=$2 dir=$OUT/O$1/$2 code=0
   mkdir -p "$dir"
   # Drop outputs of earlier runs, so a failed build leaves a gap.
-  rm -rf "/tmp/spacebound-$suite"
+  rm -rf "$SB_CHECK_TMP/spacebound-$suite"
   (
     SPACEBOUND=.build/spacebound-O$level exec "scripts/check-$suite.sh"
   ) >"$dir/log" 2>&1 || code=$?
   echo "$code" >"$dir/status"
   # Some ok lines end in a build time, which is not a result.
   grep -E '^(ok|FAIL) ' "$dir/log" | sed -E 's/seconds [0-9.]+/seconds N/' >"$dir/checks" || true
-  find "/tmp/spacebound-$suite" -maxdepth 1 \( -name '*.sb.*' -o -name '*.got.*' \) -exec cp {} "$dir" \; 2>/dev/null || true
+  find "$SB_CHECK_TMP/spacebound-$suite" -maxdepth 1 \( -name '*.sb.*' -o -name '*.got.*' \) -exec cp {} "$dir" \; 2>/dev/null || true
   echo "-O$level $suite: exit $code, $(grep -c '^ok' "$dir/checks" || true) ok, $(grep -c '^FAIL' "$dir/checks" || true) failed"
 }
 

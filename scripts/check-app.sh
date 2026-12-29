@@ -11,6 +11,7 @@
 # PORT is the port of both runs.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+. scripts/sb-check-env.sh
 
 SPACEBOUND=${SPACEBOUND:-.build/release/spacebound}
 PORT=${PORT:-18090}
@@ -44,7 +45,7 @@ answers() {
 # check APP [build flags...]
 check() {
   app=$1; shift
-  OUT=/tmp/spacebound-$app
+  OUT=$SB_CHECK_TMP/spacebound-$app
   rm -rf "$OUT"; mkdir -p "$OUT/app"
   local jar=fixtures/$app/target/$app.jar
   [ -n "${KEEP_JAR:-}" ] && [ -f "$jar" ] || mvn -q -B -f "fixtures/$app/pom.xml" clean package >"$OUT/mvn.log" 2>&1 || { tail -20 "$OUT/mvn.log"; return 1; }

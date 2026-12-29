@@ -34,7 +34,7 @@ jobs:
         run: |
           apt-get update
           DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-            openjdk-21-jdk-headless python3 zip
+            openjdk-21-jdk-headless python3 zip time
       - name: Show toolchain
         run: |
           uname -a
@@ -61,3 +61,4 @@ jobs:
           scripts/check-long-names.sh
           scripts/check-features.sh
           scripts/check-swift.sh
+          scripts/check-gc.sh

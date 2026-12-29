@@ -5,11 +5,12 @@
 # out-of-subset fixtures fail with a precise diagnostic.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+. scripts/sb-check-env.sh
 
 SPACEBOUND=${SPACEBOUND:-.build/debug/spacebound}
 FIX=fixtures/phase5
 OUT=$FIX/build
-NATIVE_OUT=/tmp/spacebound-phase5
+NATIVE_OUT=$SB_CHECK_TMP/spacebound-phase5
 
 command -v javac >/dev/null || { echo "need javac on PATH"; exit 2; }
 command -v java >/dev/null || { echo "need java on PATH"; exit 2; }
@@ -129,7 +130,7 @@ spacebound_only callerhook CallerHook "$OUT/caller" "CallerHook"
 
 # multianewarray is lowered in codegen.
 mkdir -p "$OUT/multi"
-cat > /tmp/spacebound-phase5/Multi2D.java <<'EOF'
+cat > "$NATIVE_OUT/Multi2D.java" <<'EOF'
 public class Multi2D {
     public static void main(String[] args) {
         int[][] m = new int[2][3];
@@ -139,7 +140,7 @@ public class Multi2D {
     }
 }
 EOF
-javac --release 17 -d "$OUT/multi" /tmp/spacebound-phase5/Multi2D.java
+javac --release 17 -d "$OUT/multi" "$NATIVE_OUT/Multi2D.java"
 check multi2d Multi2D "$OUT/multi"
 
 exit "$fail"

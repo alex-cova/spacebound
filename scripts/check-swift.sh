@@ -8,11 +8,12 @@
 # example in examples/swift.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+. scripts/sb-check-env.sh
 
 SPACEBOUND=${SPACEBOUND:-.build/debug/spacebound}
 FIX=fixtures/swift
 OUT=$FIX/build
-NATIVE_OUT=/tmp/spacebound-swift
+NATIVE_OUT=$SB_CHECK_TMP/spacebound-swift
 
 command -v javac >/dev/null || { echo "need javac on PATH"; exit 2; }
 command -v java >/dev/null || { echo "need java on PATH"; exit 2; }

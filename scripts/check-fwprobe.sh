@@ -6,11 +6,12 @@
 # a class member that is not in the program throws when it is read.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+. scripts/sb-check-env.sh
 
 SPACEBOUND=${SPACEBOUND:-.build/debug/spacebound}
 FIX=fixtures/fwprobe
 OUT=$FIX/build
-NATIVE_OUT=/tmp/spacebound-fwprobe
+NATIVE_OUT=$SB_CHECK_TMP/spacebound-fwprobe
 
 command -v javac >/dev/null || { echo "need javac on PATH"; exit 2; }
 command -v java >/dev/null || { echo "need java on PATH"; exit 2; }

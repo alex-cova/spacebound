@@ -2,9 +2,10 @@
 # Compare runtime behavior with the JVM before changing reflection roots.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+. scripts/sb-check-env.sh
 SPACEBOUND=${SPACEBOUND:-.build/release/spacebound}
 JDK=${SPACEBOUND_JDK_HOME:-${JAVA_HOME:?Set JAVA_HOME to a JDK with jmods}}
-out=$(mktemp -d "${TMPDIR:-/tmp}/reflection-analysis.XXXXXX")
+out=$(mktemp -d "$SB_CHECK_TMP/reflection-analysis.XXXXXX")
 echo "Results in $out"
 mkdir "$out/classes"
 "$JDK/bin/javac" -d "$out/classes" fixtures/reflection-analysis/*.java

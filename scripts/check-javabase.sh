@@ -4,11 +4,12 @@
 # virtual-thread state paths, Module access and ConstantPool explicit rejection.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+. scripts/sb-check-env.sh
 
 SPACEBOUND=${SPACEBOUND:-.build/debug/spacebound}
 FIX=fixtures/javabase
 OUT=$FIX/build
-NATIVE_OUT=/tmp/spacebound-javabase
+NATIVE_OUT=$SB_CHECK_TMP/spacebound-javabase
 
 command -v javac >/dev/null || { echo "need javac on PATH"; exit 2; }
 command -v java >/dev/null || { echo "need java on PATH"; exit 2; }

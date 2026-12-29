@@ -32,6 +32,7 @@ Environment variables of the compiled program:
 |---|---|
 | `SPACEBOUND_GC=0` | Never collect |
 | `SPACEBOUND_GC_LOG=1` | One line on stderr per collection: young or full, allocated, live, objects moved, pause |
+| `SPACEBOUND_GC_LOG=2` | Also a second line per collection, `spacebound: gc N phases: stop …, pin …, roots …, cards …, rescan …, drain …, weak …, move …, update …, sweep …, other … ms`: milliseconds spent stopping threads, clearing pin bitmaps, marking thread stacks and roots, scanning dirty cards (young), rescanning old REFS/STRUCT/NATIVE objects (young), draining, clearing weak references, moving, updating moved references, sweeping, and the rest (such as `SPACEBOUND_GC_VERIFY`) |
 | `SPACEBOUND_GC_STRESS=N` | Collect every N allocations, every eighth time in full, move every object that can move, and overwrite freed memory, to find missed references |
 | `SPACEBOUND_GC_MOVE=0` | Leave all objects in place. A mistake that goes away with this is a reference that was not corrected |
 | `SPACEBOUND_GC_PERCENT=N` | Collect after allocating N% of the live heap, and at least 32 MB (default 50). Lower trades time for memory; 0 collects every 32 MB as before |

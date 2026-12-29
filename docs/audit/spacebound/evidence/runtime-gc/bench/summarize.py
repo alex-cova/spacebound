@@ -6,7 +6,8 @@
 For each file that holds Spacebound GC lines (SPACEBOUND_GC_LOG=1, on stderr)
 or HotSpot -Xlog:gc pause lines: count of collections by kind, pause
 median/p95/max/total in ms, largest live size, and the peak RSS that
-/usr/bin/time -l printed in the same file. Prints one line per file.
+/usr/bin/time -l (macOS) or GNU time -v (Linux) printed in the same file.
+Prints one line per file.
 """
 import glob
 import os
@@ -18,6 +19,7 @@ raw = sys.argv[1]
 sb = re.compile(r"spacebound: gc (\d+): (young|full), (\d+) KB allocated, (\d+) KB live, (\d+) moved, ([\d.]+) ms")
 hs = re.compile(r"\[gc\s*\] GC\(\d+\) (Pause [^0-9]*?)\s+(\d+)M->(\d+)M\((\d+)M\) ([\d.]+)ms")
 rss = re.compile(r"(\d+)\s+maximum resident set size")
+rss_kb = re.compile(r"Maximum resident set size \(kbytes\): (\d+)")  # GNU time -v
 
 
 def pct(xs, p):
@@ -43,6 +45,10 @@ for path in sorted(glob.glob(os.path.join(raw, "*"))):
         live.append(int(m.group(3)) * 1024)
         pauses.append(float(m.group(5)))
     r = rss.search(text)
+    peak = int(r.group(1)) if r else None
+    if not r:
+        r = rss_kb.search(text)
+        peak = int(r.group(1)) * 1024 if r else None
     if not pauses and not r:
         continue
     out = [os.path.basename(path)]
@@ -57,5 +63,5 @@ for path in sorted(glob.glob(os.path.join(raw, "*"))):
         if moved:
             out.append("objects_moved=%d" % moved)
     if r:
-        out.append("peak_rss_MB=%.1f" % (int(r.group(1)) / 1048576.0))
+        out.append("peak_rss_MB=%.1f" % (peak / 1048576.0))
     print(" ".join(out))

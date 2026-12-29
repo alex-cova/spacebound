@@ -6,11 +6,12 @@
 # the no-op logger is a documented divergence. See fixtures/v9probe/README.md.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+. scripts/sb-check-env.sh
 
 SPACEBOUND=${SPACEBOUND:-.build/debug/spacebound}
 FIX=fixtures/v9probe
 OUT=$FIX/build
-NATIVE_OUT=/tmp/spacebound-v9
+NATIVE_OUT=$SB_CHECK_TMP/spacebound-v9
 
 command -v javac >/dev/null || { echo "need javac on PATH"; exit 2; }
 command -v java >/dev/null || { echo "need java on PATH"; exit 2; }

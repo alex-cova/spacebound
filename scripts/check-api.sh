@@ -12,6 +12,7 @@
 # OUT a directory to keep the programs and their answers in.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+. scripts/sb-check-env.sh
 
 LEVEL=0
 if [ "${1:-}" = -O ]; then

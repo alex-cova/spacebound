@@ -8,6 +8,7 @@
 # 3. Optional suites run with --dev: scripts/check-dev-profile.sh core classes ...
 set -euo pipefail
 cd "$(dirname "$0")/.."
+. scripts/sb-check-env.sh
 
 if [ "$#" -gt 0 ]; then
   SUITES=("$@")
@@ -25,7 +26,7 @@ swift build -c release 2>&1 | grep -E "error:" && exit 1 || true
 SPACEBOUND="$PWD/.build/release/spacebound"
 "$SPACEBOUND" version
 
-OUT=/tmp/spacebound-dev-profile
+OUT=$SB_CHECK_TMP/spacebound-dev-profile
 rm -rf "$OUT"
 mkdir -p "$OUT/stack/classes"
 fail=0

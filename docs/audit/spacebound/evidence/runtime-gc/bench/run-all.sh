@@ -13,6 +13,8 @@ REP=(python3 $B/rep.py)
 mkdir -p $R $S/bin
 [ -x $RUNNER ] || clang -O2 -o $RUNNER $B/runner.c
 SECTIONS=${SECTIONS:-"machine startup alloc liveset calls exceptions threadalloc threadoverhead headersize monitors strings stackdepth"}
+# Peak RSS in the raw files: -l on macOS, GNU time -v on Linux (summarize.py reads both).
+if [[ $(uname -s) == Darwin ]]; then TIME_RSS=(/usr/bin/time -l); else TIME_RSS=(/usr/bin/time -v); fi
 load() { echo "# $(date '+%H:%M:%S') $(uptime | sed 's/.*load/load/')" >> $R/load.txt; }
 
 for section in ${=SECTIONS}; do
@@ -50,14 +52,14 @@ alloc)
 liveset)
     for o in O2 O0; do
         for i in 1 2 3 4 5; do
-            SPACEBOUND_GC_LOG=1 /usr/bin/time -l $S/out/liveset-$o 1000000 100000000 > $R/liveset-$o-run$i.out 2> $R/liveset-$o-run$i.err
+            SPACEBOUND_GC_LOG=1 $TIME_RSS $S/out/liveset-$o 1000000 100000000 > $R/liveset-$o-run$i.out 2> $R/liveset-$o-run$i.err
         done
     done
     for i in 1 2 3; do
-        /usr/bin/time -l $JAVA -Xlog:gc -cp $S/classes/liveset LiveSet 1000000 100000000 > $R/liveset-java-run$i.out 2> $R/liveset-java-run$i.err
+        $TIME_RSS $JAVA -Xlog:gc -cp $S/classes/liveset LiveSet 1000000 100000000 > $R/liveset-java-run$i.out 2> $R/liveset-java-run$i.err
     done
     # Same with collection off: the mutator cost alone, and the memory it takes.
-    SPACEBOUND_GC=0 /usr/bin/time -l $S/out/liveset-O2 1000000 100000000 > $R/liveset-O2-nogc.out 2> $R/liveset-O2-nogc.err
+    SPACEBOUND_GC=0 $TIME_RSS $S/out/liveset-O2 1000000 100000000 > $R/liveset-O2-nogc.out 2> $R/liveset-O2-nogc.err
     ;;
 calls)
     rm -f $R/calls.txt

@@ -265,6 +265,46 @@ static int sb_gc_moves = 1; // move survivors at all
 static int sb_gc_updating = 0; // references follow the objects that moved
 static size_t sb_gc_moved = 0; // objects that the last collection moved
 
+// SPACEBOUND_GC_LOG=2 also reports where each collection spent its time.
+enum {
+    SB_GC_PHASE_STOP, // stopping the other threads, emptying their caches
+    SB_GC_PHASE_PIN, // clearing the pin bitmaps
+    SB_GC_PHASE_ROOTS, // thread stacks and registers, process roots, held objects
+    SB_GC_PHASE_CARDS, // old objects under dirty cards (young only)
+    SB_GC_PHASE_RESCAN, // every old REFS/STRUCT/NATIVE object (young only)
+    SB_GC_PHASE_DRAIN, // scanning the gray objects and weak-table values
+    SB_GC_PHASE_WEAK, // clearing weak references and tables, finalizers
+    SB_GC_PHASE_MOVE, // pinning keys, choosing chunks, copying
+    SB_GC_PHASE_UPDATE, // correcting references to the objects that moved
+    SB_GC_PHASE_SWEEP,
+    SB_GC_PHASES
+};
+static const char *const sb_gc_phase_names[SB_GC_PHASES] = {
+    "stop", "pin", "roots", "cards", "rescan", "drain", "weak", "move", "update", "sweep"};
+static uint64_t sb_gc_phase_ns[SB_GC_PHASES];
+
+static inline uint64_t sb_gc_clock_ns(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (uint64_t)ts.tv_sec * 1000000000u + (uint64_t)ts.tv_nsec;
+}
+
+// Whether to time a phase now: not the verifying mark, and not the second
+// pass of sb_gc_mark_places, which counts as update.
+static inline int sb_gc_timing(void) {
+    return sb_gc_log > 1 && !sb_gc_checking && !sb_gc_updating;
+}
+
+static inline uint64_t sb_gc_phase_begin(void) {
+    return sb_gc_timing() ? sb_gc_clock_ns() : 0;
+}
+
+static inline void sb_gc_phase_end(int phase, uint64_t start) {
+    if (start) {
+        sb_gc_phase_ns[phase] += sb_gc_clock_ns() - start;
+    }
+}
+
 static inline size_t sb_gc_used_bytes(void) {
     return sb_gc_live + atomic_load_explicit(&sb_gc_since, memory_order_relaxed);
 }
@@ -886,18 +926,22 @@ static void sb_gc_scan_cards(sb_gc_chunk_t *c) {
 
 // What a young collection needs besides the roots.
 static void sb_gc_mark_from_old(void) {
+    uint64_t t = sb_gc_phase_begin();
     for (size_t i = 0; i < sb_gc_held_before.count; i++) {
         void *obj = sb_gc_held_before.items[i];
         if (!sb_gc_updating && (i == 0 || obj != sb_gc_held_before.items[i - 1])) {
             sb_gc_append(&sb_gc_gray, obj);
         }
     }
+    sb_gc_phase_end(SB_GC_PHASE_ROOTS, t);
     for (sb_gc_chunk_t *c = sb_gc_chunks; c; c = c->next) {
         if (c->live == 0 || c->kind == SB_GC_ATOMIC) {
             continue;
         }
+        t = sb_gc_phase_begin();
         if (c->kind == SB_GC_OBJECT) {
             sb_gc_scan_cards(c);
+            sb_gc_phase_end(SB_GC_PHASE_CARDS, t);
             continue;
         }
         size_t words = (c->ncells + 63) / 64;
@@ -907,6 +951,7 @@ static void sb_gc_mark_from_old(void) {
                 sb_gc_scan(sb_gc_data(c) + i * c->cell, c);
             }
         }
+        sb_gc_phase_end(SB_GC_PHASE_RESCAN, t);
     }
 }
 
@@ -1097,11 +1142,18 @@ static void sb_gc_move(void) {
     if (sb_gc_moved == 0) {
         return;
     }
+    uint64_t t = sb_gc_phase_begin();
     sb_gc_updating = 1;
     sb_gc_mark_places();
     sb_gc_update_objects();
     sb_gc_visit_weak();
     sb_gc_updating = 0;
+    if (t) {
+        // sb_gc_collect_some counts all of sb_gc_move as move.
+        uint64_t spent = sb_gc_clock_ns() - t;
+        sb_gc_phase_ns[SB_GC_PHASE_UPDATE] += spent;
+        sb_gc_phase_ns[SB_GC_PHASE_MOVE] -= spent;
+    }
     for (sb_gc_chunk_t *c = sb_gc_chunks; c; c = c->next) {
         if (c->leaving) {
             c->leaving = 0;
@@ -1435,10 +1487,12 @@ static void sb_gc_forget_marks(void) {
 
 // Where marking starts. Runs once more to correct these places.
 static void sb_gc_mark_places(void) {
+    uint64_t start = sb_gc_phase_begin();
     for (sb_gc_thread_t *t = sb_gc_threads; t; t = t->next) {
         sb_gc_mark_thread(t);
     }
     sb_gc_mark_roots();
+    sb_gc_phase_end(SB_GC_PHASE_ROOTS, start);
     if (sb_gc_young && !sb_gc_checking) {
         sb_gc_mark_from_old();
     }
@@ -1446,9 +1500,11 @@ static void sb_gc_mark_places(void) {
 
 static void sb_gc_mark_all(void) {
     sb_gc_mark_places();
+    uint64_t t = sb_gc_phase_begin();
     do {
         sb_gc_drain();
     } while (sb_gc_mark_weak());
+    sb_gc_phase_end(SB_GC_PHASE_DRAIN, t);
 }
 
 // Mark again from nothing, and stop the program at the first object that the
@@ -1492,11 +1548,14 @@ __attribute__((noinline)) static void sb_gc_collect_some(void) {
     }
     struct timespec t0, t1;
     clock_gettime(CLOCK_MONOTONIC, &t0);
+    memset(sb_gc_phase_ns, 0, sizeof(sb_gc_phase_ns));
+    uint64_t t = sb_gc_phase_begin();
     sb_gc_collecting = 1;
     sb_gc_ask_to_stop(1);
     sb_gc_save_context(self);
     sb_gc_await_stop();
     sb_gc_empty_caches();
+    sb_gc_phase_end(SB_GC_PHASE_STOP, t);
 
     sb_gc_young = !atomic_exchange(&sb_gc_want_full, 0);
     if (!sb_gc_young) {
@@ -1507,11 +1566,13 @@ __attribute__((noinline)) static void sb_gc_collect_some(void) {
     sb_gc_held_before = sb_gc_held;
     sb_gc_held = held;
     sb_gc_held.count = 0;
+    t = sb_gc_phase_begin();
     for (sb_gc_chunk_t *c = sb_gc_chunks; c && sb_gc_moves; c = c->next) {
         if (c->ncells) {
             memset(c->pin, 0, (c->ncells + 63) / 64 * sizeof(uint64_t));
         }
     }
+    sb_gc_phase_end(SB_GC_PHASE_PIN, t);
     if (sb_gc_held_before.count) {
         qsort(sb_gc_held_before.items, sb_gc_held_before.count, sizeof(void *), sb_gc_compare);
     }
@@ -1519,14 +1580,20 @@ __attribute__((noinline)) static void sb_gc_collect_some(void) {
     if (sb_gc_young && sb_gc_verify) {
         sb_gc_check_young();
     }
+    t = sb_gc_phase_begin();
     sb_gc_clear_weak();
+    sb_gc_phase_end(SB_GC_PHASE_WEAK, t);
     if (sb_gc_moves) {
+        t = sb_gc_phase_begin();
         sb_gc_pin_keys();
         sb_gc_move();
         sb_gc_scanned.count = 0;
+        sb_gc_phase_end(SB_GC_PHASE_MOVE, t);
     }
     size_t allocated = atomic_load(&sb_gc_since);
+    t = sb_gc_phase_begin();
     sb_gc_live = sb_gc_sweep();
+    sb_gc_phase_end(SB_GC_PHASE_SWEEP, t);
     atomic_store(&sb_gc_since, 0);
     size_t grown = sb_gc_live / 100 * sb_gc_percent;
     sb_gc_threshold = grown > sb_gc_min_threshold ? grown : sb_gc_min_threshold;
@@ -1545,6 +1612,21 @@ __attribute__((noinline)) static void sb_gc_collect_some(void) {
         fprintf(stderr, "spacebound: gc %zu: %s, %zu KB allocated, %zu KB live, %zu moved, %.2f ms\n", sb_gc_cycles,
                 sb_gc_young ? "young" : "full", allocated >> 10, sb_gc_live >> 10, sb_gc_moved,
                 (double)(t1.tv_sec - t0.tv_sec) * 1e3 + (double)(t1.tv_nsec - t0.tv_nsec) / 1e6);
+        if (sb_gc_log > 1) {
+            // other: what no phase covers (the young check of SPACEBOUND_GC_VERIFY, bookkeeping).
+            double total = (double)(t1.tv_sec - t0.tv_sec) * 1e3 + (double)(t1.tv_nsec - t0.tv_nsec) / 1e6;
+            char line[512];
+            int n = snprintf(line, sizeof(line), "spacebound: gc %zu phases:", sb_gc_cycles);
+            for (int i = 0; i < SB_GC_PHASES && n > 0 && (size_t)n < sizeof(line); i++) {
+                double ms = (double)sb_gc_phase_ns[i] / 1e6;
+                total -= ms;
+                n += snprintf(line + n, sizeof(line) - (size_t)n, " %s %.3f,", sb_gc_phase_names[i], ms);
+            }
+            if (n > 0 && (size_t)n < sizeof(line)) {
+                snprintf(line + n, sizeof(line) - (size_t)n, " other %.3f ms", total > 0 ? total : 0.0);
+            }
+            fprintf(stderr, "%s\n", line);
+        }
     }
     pthread_mutex_unlock(&sb_gc_world_mu);
 }
@@ -1662,6 +1744,7 @@ static inline void *sb_gc_alloc(size_t size, int kind) {
 }
 
 // SPACEBOUND_GC=0 turns collection off, SPACEBOUND_GC_LOG=1 reports each one,
+// SPACEBOUND_GC_LOG=2 adds a line with the milliseconds of each phase,
 // SPACEBOUND_GC_STRESS=N collects every N allocations and moves all that can
 // move, SPACEBOUND_GC_VERIFY=1 checks each young collection,
 // SPACEBOUND_GC_MOVE=0 leaves all objects in place, and
@@ -1673,7 +1756,10 @@ static void sb_gc_start(void *stack_base) {
     const char *log = getenv("SPACEBOUND_GC_LOG");
     const char *stress = getenv("SPACEBOUND_GC_STRESS");
     const char *maxHeap = getenv("SPACEBOUND_MAX_HEAP");
-    sb_gc_log = log && strcmp(log, "0") != 0;
+    sb_gc_log = log ? (int)strtol(log, NULL, 10) : 0;
+    if (log && sb_gc_log < 1 && strcmp(log, "0") != 0) {
+        sb_gc_log = 1; // any other value, as before levels
+    }
     sb_gc_stress = stress ? strtol(stress, NULL, 10) : 0;
     if (sb_gc_stress < 0) {
         sb_gc_stress = 0;

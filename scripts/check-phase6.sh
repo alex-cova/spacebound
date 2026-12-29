@@ -9,11 +9,12 @@
 #    plus a stats JSON (phase timings, counts, linked=false).
 set -euo pipefail
 cd "$(dirname "$0")/.."
+. scripts/sb-check-env.sh
 
 SPACEBOUND=${SPACEBOUND:-.build/debug/spacebound}
 FIX=fixtures/phase6
 OUT=$FIX/build
-NATIVE_OUT=/tmp/spacebound-phase6
+NATIVE_OUT=$SB_CHECK_TMP/spacebound-phase6
 
 command -v javac >/dev/null || { echo "need javac on PATH"; exit 2; }
 command -v java >/dev/null || { echo "need java on PATH"; exit 2; }

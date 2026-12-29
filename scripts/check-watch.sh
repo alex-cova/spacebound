@@ -5,9 +5,10 @@
 # and stops the child on SIGTERM.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+. scripts/sb-check-env.sh
 
 SPACEBOUND=${SPACEBOUND:-.build/debug/spacebound}
-OUT=/tmp/spacebound-watch
+OUT=$SB_CHECK_TMP/spacebound-watch
 LOG=$OUT/watch.log
 
 command -v javac >/dev/null || { echo "need javac on PATH"; exit 2; }

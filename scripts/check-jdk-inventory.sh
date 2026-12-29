@@ -4,9 +4,10 @@
 # that other modules keep their totals and that blockers name a method.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+. scripts/sb-check-env.sh
 
 SPACEBOUND=${SPACEBOUND:-.build/debug/spacebound}
-OUT=/tmp/spacebound-jdk-inventory
+OUT=$SB_CHECK_TMP/spacebound-jdk-inventory
 
 command -v java >/dev/null || { echo "need java on PATH"; exit 2; }
 command -v python3 >/dev/null || { echo "need python3 on PATH"; exit 2; }

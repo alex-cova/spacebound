@@ -2,9 +2,10 @@
 # Internal Driver gate for application roots. Use a frozen Beta JAR and JDK 21.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+. scripts/sb-check-env.sh
 : "${JAVA_HOME:?Set JAVA_HOME to a JDK 21 with jmods}"
 SPACEBOUND=${SPACEBOUND:-.build/release/spacebound}
-work=$(mktemp -d "${TMPDIR:-/tmp}/spring-reflection.XXXXXX")
+work=$(mktemp -d "$SB_CHECK_TMP/spring-reflection.XXXXXX")
 echo "Results in $work"
 mkdir -p "$work/lib" "$work/app" "$work/dep"
 unzip -q -j fixtures/boot/target/beta.jar 'BOOT-INF/lib/*.jar' -d "$work/lib"
