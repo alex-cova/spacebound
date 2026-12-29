@@ -6380,13 +6380,14 @@ struct MethodEmitter {
             let elemMeta: String
             if let builtin = builtinClassMetaGlobal(name, in: context.hierarchy) {
                 elemMeta = builtin
-            } else if name == "java/nio/file/attribute/FileAttribute" || name == "java/nio/file/OpenOption" {
-                elemMeta = "@spacebound_Object_class"
             } else if context.hierarchy.isLoaded(name) {
                 elemMeta = "@\(mangleClassMeta(className: name))"
                 if name != classFile.thisClass {
                     fieldGlobals[mangleClassMeta(className: name)] = "@\(mangleClassMeta(className: name)) = external global %spacebound_class_t"
                 }
+            } else if name == "java/nio/file/attribute/FileAttribute" || name == "java/nio/file/OpenOption" {
+                // Without the JDK's classes. The array has no elements there.
+                elemMeta = "@spacebound_Object_class"
             } else if isUnimplementedClass(caller: classFile.thisClass, name: name) {
                 emitUnimplementedJDKTrap(name, depth: &depth, offset: insn.offset)
                 return

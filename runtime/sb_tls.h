@@ -65,7 +65,8 @@ static void *tls_byte_array(const unsigned char *bytes, int length) {
     X(SecTrustSetAnchorCertificates) X(SecTrustSetAnchorCertificatesOnly) X(SecCertificateCreateWithData)            \
     X(SecCertificateCopyData) X(CFRelease) X(CFDataCreate) X(CFDataGetLength) X(CFDataGetBytePtr) X(CFErrorGetCode)  \
     X(CFErrorCopyDescription) X(CFStringGetCString) X(CFArrayGetCount) X(CFArrayGetValueAtIndex)                     \
-    X(CFArrayCreateMutable) X(CFArrayAppendValue)
+    X(CFArrayCreateMutable) X(CFArrayAppendValue) X(SSLSetALPNProtocols) X(SSLCopyALPNProtocols)                      \
+    X(CFStringCreateWithBytes)
 
 static struct {
 #define TLS_DECLARE(name) __typeof__(&name) name;
@@ -291,6 +292,34 @@ static int tls_status(tls_t *tls, OSStatus status) {
     return TLS_FAILED;
 }
 
+// `names` has the length before each name.
+static void tls_offer(tls_t *tls, const unsigned char *names, int length) {
+    CFMutableArrayRef list = tls_library.CFArrayCreateMutable(NULL, 0, tls_library.array_callbacks);
+    for (int i = 0; i < length; i += names[i] + 1) {
+        CFStringRef name = tls_library.CFStringCreateWithBytes(NULL, names + i + 1, names[i], kCFStringEncodingISOLatin1, false);
+        tls_library.CFArrayAppendValue(list, name);
+        tls_library.CFRelease(name);
+    }
+    if (tls->context) {
+        tls_library.SSLSetALPNProtocols(tls->context, list);
+    }
+    tls_library.CFRelease(list);
+}
+
+static int tls_chosen(tls_t *tls, char *name, int length) {
+    CFArrayRef list = NULL;
+    int found = 0;
+    if (tls_library.SSLCopyALPNProtocols(tls->context, &list) == errSecSuccess && list
+        && tls_library.CFArrayGetCount(list) > 0) {
+        found = tls_library.CFStringGetCString(tls_library.CFArrayGetValueAtIndex(list, 0), name, length,
+                                               kCFStringEncodingISOLatin1);
+    }
+    if (list) {
+        tls_library.CFRelease(list);
+    }
+    return found;
+}
+
 static int tls_handshake(tls_t *tls) {
     while (1) {
         OSStatus status = tls_library.SSLHandshake(tls->context);
@@ -441,7 +470,9 @@ static void *tls_certificate(tls_t *tls, int index) {
     X(void, ERR_clear_error, (void))                                                                                 \
     X(const char *, ERR_reason_error_string, (unsigned long))                                                        \
     X(void, CRYPTO_free, (void *, const char *, int))                                                                \
-    X(unsigned long, OpenSSL_version_num, (void))
+    X(unsigned long, OpenSSL_version_num, (void))                                                                    \
+    X(int, SSL_set_alpn_protos, (void *, const unsigned char *, unsigned))                                           \
+    X(void, SSL_get0_alpn_selected, (void *, const unsigned char **, unsigned *))
 
 static struct {
 #define TLS_DECLARE(result, name, parameters) result(*name) parameters;
@@ -549,6 +580,23 @@ static int tls_result(tls_t *tls, int result) {
     return TLS_FAILED;
 }
 
+// `names` has the length before each name.
+static void tls_offer(tls_t *tls, const unsigned char *names, int length) {
+    tls_library.SSL_set_alpn_protos(tls->ssl, names, (unsigned)length);
+}
+
+static int tls_chosen(tls_t *tls, char *name, int length) {
+    const unsigned char *bytes = NULL;
+    unsigned count = 0;
+    tls_library.SSL_get0_alpn_selected(tls->ssl, &bytes, &count);
+    if (!bytes || count == 0 || (int)count >= length) {
+        return 0;
+    }
+    memcpy(name, bytes, count);
+    name[count] = 0;
+    return 1;
+}
+
 static int tls_handshake(tls_t *tls) {
     tls_library.ERR_clear_error();
     return tls_result(tls, tls_library.SSL_connect(tls->ssl));
@@ -636,6 +684,21 @@ int64_t spacebound_tls_open(void *name, int checks_trust, int has12, int has13, 
 }
 
 #define TLS_OF(address) ((tls_t *)(intptr_t)(address))
+
+void spacebound_tls_offer(int64_t address, void *names) {
+    int length = ((array_header_t *)names)->length;
+    unsigned char *bytes = malloc((size_t)length + 1);
+    for (int i = 0; i < length; i++) {
+        bytes[i] = (unsigned char)((int8_t *)ARRAY_DATA(names))[i];
+    }
+    tls_offer(TLS_OF(address), bytes, length);
+    free(bytes);
+}
+
+void *spacebound_tls_chosen(int64_t address) {
+    char name[256];
+    return tls_chosen(TLS_OF(address), name, (int)sizeof(name)) ? spacebound_new_string(name, (int)strlen(name)) : NULL;
+}
 
 int spacebound_tls_handshake(int64_t address) {
     tls_t *tls = TLS_OF(address);

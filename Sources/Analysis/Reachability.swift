@@ -1612,6 +1612,13 @@ public final class ReachabilitySession {
                         kind: insn.opcode == .invokespecial ? .special : .virtual),
                     name: target.name, descriptor: target.descriptor)
                 noteStandardStreams(caller: classFile, owner: target.owner, descriptor: target.descriptor)
+                if makesObjectsOfClasses(owner: target.owner, name: target.name) {
+                    for type in classesPassed(byCallAt: insn.offset, in: method, of: classFile) {
+                        var hint = ReachabilityHint(type: type)
+                        hint.publicConstructors = true
+                        follow(hint)
+                    }
+                }
                 if isMemberLookup(owner: target.owner, name: target.name) {
                     if let hint = membersFound(by: insn.offset, in: method, of: classFile) {
                         follow(hint)

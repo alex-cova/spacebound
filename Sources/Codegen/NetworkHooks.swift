@@ -108,7 +108,8 @@ func networkFunction(owner: String, name: String) -> String? {
         ][name]
     case "sun/security/ssl/SystemTLS":
         return [
-            "open": "spacebound_tls_open", "handshake": "spacebound_tls_handshake", "read": "spacebound_tls_read",
+            "open": "spacebound_tls_open", "offer": "spacebound_tls_offer",
+            "chosen": "spacebound_tls_chosen", "handshake": "spacebound_tls_handshake", "read": "spacebound_tls_read",
             "write": "spacebound_tls_write", "available": "spacebound_tls_available",
             "input": "spacebound_tls_input", "output": "spacebound_tls_output",
             "hasOutput": "spacebound_tls_has_output", "close": "spacebound_tls_close",
