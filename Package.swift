@@ -19,7 +19,7 @@ let package = Package(
                 .product(name: "ZIPFoundation", package: "ZIPFoundation")
             ]
         ),
-        .target(name: "Analysis", dependencies: ["ClassFile"]),
+        .target(name: "Analysis", dependencies: ["ClassFile", "Cache"]),
         .target(name: "Optimizer", dependencies: ["ClassFile", "Analysis"]),
         .target(name: "Codegen", dependencies: ["ClassFile", "Analysis", "Optimizer"]),
         .target(name: "Cache"),

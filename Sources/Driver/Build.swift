@@ -46,6 +46,8 @@ public struct BuildRequest: Sendable {
     public var why: [String]
     /// Regenerate every module and fail if a reused object would differ.
     public var verifyModuleIndex: Bool
+    /// Run reachability once incrementally and once from scratch; fail on any difference.
+    public var verifyReachability: Bool
     /// Makes a library for Swift, whose archive is `output`, and no executable.
     public var swiftLibrary: SwiftLibrary?
     /// The directory with those classes, which is also the last input.
@@ -63,6 +65,7 @@ public struct BuildRequest: Sendable {
         optimization: OptimizationLevel = .none,
         missingClasses: MissingClassesMode = .error, springClasses: Bool = false,
         recordsCoverage: Bool = false, why: [String] = [], verifyModuleIndex: Bool = false,
+        verifyReachability: Bool = false,
         swiftLibrary: SwiftLibrary? = nil, javaIR: Bool = false,
         profile: CompilationProfile = .standard
     ) {
@@ -72,6 +75,7 @@ public struct BuildRequest: Sendable {
         self.why = why
         self.recordsCoverage = recordsCoverage
         self.verifyModuleIndex = verifyModuleIndex
+        self.verifyReachability = verifyReachability
         self.output = output
         self.mainClass = mainClass
         self.libs = libs
@@ -563,17 +567,32 @@ private func buildExecutable(
     }
     let mainEntry = MethodRef(className: mainBinaryName, name: "main", descriptor: "([Ljava/lang/String;)V")
     let loadClass: ClassLoadHook?
+    let loadShell: ClassLoadHook?
     if universe.lazyCatalog != nil || jdkCatalog != nil {
         let inputCatalog = universe.lazyCatalog
         loadClass = { name in
             try inputCatalog?.load(binary: name) ?? jdkCatalog?.load(binary: name)
         }
+        // Hierarchy shells of the JDK are filled from java.base so a class
+        // loaded on demand has its superclass chain before any recomputation.
+        loadShell = { name in
+            guard name.hasPrefix("java/") || name.hasPrefix("jdk/") else { return nil }
+            guard let file = try jdkCatalog?.declaration(of: name) else { return nil }
+            return withoutDeadBranches(file)
+        }
     } else {
         loadClass = nil
+        loadShell = nil
     }
     let resourceCatalog = universe.lazyCatalog
     lazy var serviceProviders = inputServiceProviders(request.inputs, catalog: resourceCatalog)
     let hasHostResolverProvider = !(serviceProviders["java/net/spi/InetAddressResolverProvider"] ?? []).isEmpty
+    let verifyReachability = request.verifyReachability
+        || ProcessInfo.processInfo.environment["SPACEBOUND_VERIFY_REACHABILITY"] != nil
+    let reachCache = ReachabilityCache(
+        cacheDir: request.cacheDir, request: request, toolchain: report,
+        workingClasses: workingClasses, lazyCatalog: universe.lazyCatalog,
+        jdkRelease: jdkRelease, hasHostResolverProvider: hasHostResolverProvider)
     let reachStarted = Date()
     let skipReflectBody = { (ref: MethodRef, _: MethodInfo) -> Bool in
         // A program that supplies an InetAddressResolverProvider runs the
@@ -718,13 +737,15 @@ private func buildExecutable(
             reachabilityPasses += 1
             let result = computeProgramReachability(
                 entries: entries, classes: &workingClasses,
-                skipBody: skipReflectBody, loadClass: loadClass, needsAllFormats: allFormats,
+                skipBody: skipReflectBody, loadClass: loadClass, loadShell: loadShell,
+                needsAllFormats: allFormats,
                 keepsNamedConstructors: request.reflection == .app,
                 namedTextClasses: request.reflection == .app ? applicationClasses : nil,
                 sameArchive: resourceCatalog.map { catalog in { catalog.sameArchive($0, $1) } },
                 expressions: expressions, hints: hints, requirements: requirements,
                 inferReflection: applicationInference, inferenceClasses: applicationClasses,
-                findServiceProviders: { serviceProviders }, findClasses: classesNamed)
+                findServiceProviders: { serviceProviders }, findClasses: classesNamed,
+                summaryStore: reachCache?.summaryStore, verifyIncremental: verifyReachability)
             allFormats = needsAllFormats(result)
             return result
         }
@@ -890,9 +911,11 @@ private func buildExecutable(
         // the first pass did.
         let extra = computeProgramReachability(
             entries: entries + extraEntries, classes: &workingClasses,
-            skipBody: skipReflectBody, loadClass: loadClass, needsAllFormats: allFormats,
+            skipBody: skipReflectBody, loadClass: loadClass, loadShell: loadShell,
+            needsAllFormats: allFormats,
             expressions: expressions, hints: hints, findServiceProviders: { serviceProviders },
-            findClasses: classesNamed)
+            findClasses: classesNamed, summaryStore: reachCache?.summaryStore,
+            verifyIncremental: verifyReachability)
         reachability = extra
     }
     reflectedClasses.formUnion(reachability.namedClasses.union(reachability.setterClasses))
@@ -930,6 +953,10 @@ private func buildExecutable(
     assertionsAsDisabled.formUnion(universe.app.keys.filter { useDefaultJDK || $0.hasPrefix("org/aspectj/") })
     let classes = universe.app
     let allClasses = universe.all
+    if let failure = reachCache?.store?.verificationFailure {
+        throw BuildError.io(failure)
+    }
+    reachCache?.finish(loadedClasses: workingClasses)
     let reachSeconds = Date().timeIntervalSince(reachStarted)
     if reachability.methods.isEmpty {
         throw BuildError.noMainMethod(mainBinaryName)
@@ -1151,6 +1178,19 @@ private func buildExecutable(
             "reflection_fallback_roots": appliedReflectionFallback ? applicationRoots.count : 0,
             "methods_analyzed": methodsAnalyzed,
             "reachability_outer_passes": reachabilityPasses,
+            "reachability_summary_hits": reachCache?.store?.hits ?? 0,
+            "reachability_summary_misses": reachCache?.store?.misses ?? 0,
+            "reachability_summary_recorded": reachCache?.store?.recorded ?? 0,
+            "reachability_summary_loaded": reachCache?.store?.priorCount ?? 0,
+            "reachability_verified_passes": reachCache?.store?.verificationChecks ?? 0,
+            "reachability_summary_load_seconds": reachCache?.store?.loadSeconds ?? 0,
+            "reachability_summary_save_seconds": reachCache?.store?.saveSeconds ?? 0,
+            "reachability_summary_decode_seconds": reachCache?.store?.decodeSeconds ?? 0,
+            "reachability_summary_replay_seconds": reachCache?.store?.replaySeconds ?? 0,
+            "reachability_summary_scan_seconds": reachCache?.store?.scanSeconds ?? 0,
+            "reachability_summary_scan_calls": reachCache?.store?.scanCount ?? 0,
+            "reachability_summary_drain_seconds": reachCache?.store?.drainSeconds ?? 0,
+            "reachability_summary_start_seconds": reachCache?.store?.startSeconds ?? 0,
             "metadata_modules": metadataModules,
             "ir_bytes_generated": irBytesGenerated,
             "ir_cache_hits": irCacheHits,
@@ -1166,6 +1206,10 @@ private func buildExecutable(
             "cache_layers": [
                 "module_index": ["hits": moduleIndexHits, "misses": moduleIndexMisses],
                 "object": ["hits": objectHits, "misses": objectMisses],
+                "reachability": [
+                    "hits": reachCache?.store?.hits ?? 0,
+                    "misses": reachCache?.store?.misses ?? 0,
+                ],
                 "link": ["skipped": linkSkipped],
                 "build_record": ["hit": false],
             ] as [String: Any],

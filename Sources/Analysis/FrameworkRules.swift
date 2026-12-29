@@ -323,12 +323,16 @@ final class FrameworkRules {
     /// A `Class.getMethod` call names a method and often a class nearby. Root
     /// the method on the non-platform classes that the same class names and
     /// that share its archive, as Hibernate's validation integrator does.
+    func isReflectionGetMethod(_ target: MemberTarget) -> Bool {
+        target.owner == "java/lang/Class"
+            && ["getMethod", "getDeclaredMethod"].contains(target.name)
+            && target.descriptor.hasPrefix("(Ljava/lang/String;")
+    }
+
     func keepReflectionGetMethod(
         target: MemberTarget, insn: Instruction, code: CodeAttribute, classFile: ClassFile
     ) {
-        guard target.owner == "java/lang/Class",
-            ["getMethod", "getDeclaredMethod"].contains(target.name),
-            target.descriptor.hasPrefix("(Ljava/lang/String;"),
+        guard isReflectionGetMethod(target),
             let position = code.instructions.firstIndex(where: { $0.offset == insn.offset })
         else { return }
         var methodName: String?
@@ -419,15 +423,17 @@ final class FrameworkRules {
 
     /// Spring's bean definition builders name a class and factory method by
     /// text. Keep that method too.
-    func keepSpringBeanDefinitionFactory(
-        target: MemberTarget, insn: Instruction, code: CodeAttribute, classFile: ClassFile
-    ) {
-        let isBeanDefinitionFactory =
-            (target.owner.hasSuffix("BeanDefinitionBuilder") || target.owner.hasSuffix("RootBeanDefinition"))
+    func isBeanDefinitionFactory(_ target: MemberTarget) -> Bool {
+        (target.owner.hasSuffix("BeanDefinitionBuilder") || target.owner.hasSuffix("RootBeanDefinition"))
             && (["rootBeanDefinition", "genericBeanDefinition", "<init>"].contains(target.name)
                 || target.owner.hasSuffix("BeanDefinitionBuilder") && target.name == "setFactoryMethod")
             && target.descriptor.contains("Ljava/lang/String;")
-        guard isBeanDefinitionFactory else { return }
+    }
+
+    func keepSpringBeanDefinitionFactory(
+        target: MemberTarget, insn: Instruction, code: CodeAttribute, classFile: ClassFile
+    ) {
+        guard isBeanDefinitionFactory(target) else { return }
         var namedClass: String?
         var namedMethod: String?
         let position = code.instructions.firstIndex(where: { $0.offset == insn.offset }) ?? 0

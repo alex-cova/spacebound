@@ -77,6 +77,11 @@ struct Build: ParsableCommand {
         help: "Regenerate every module and fail if a reused object would differ (also SPACEBOUND_VERIFY_MODULE_INDEX)."
     )
     var verifyModuleIndex: Bool = false
+    @Flag(
+        name: .customLong("verify-reachability"),
+        help: "Run reachability incrementally and fresh, and fail if the results differ (also SPACEBOUND_VERIFY_REACHABILITY)."
+    )
+    var verifyReachability: Bool = false
     @Option(name: .customLong("inventory"), help: "Diagnostic sweep: full (default) or fail-fast.")
     var inventory: BuildInventory = .full
     @Option(name: .customLong("jdk"), help: "JAVA_HOME of the pinned OpenJDK for --admit and default JDK slices.")
@@ -168,6 +173,7 @@ struct Build: ParsableCommand {
             springClasses: springClasses,
             recordsCoverage: coverage, why: why,
             verifyModuleIndex: verifyModuleIndex,
+            verifyReachability: verifyReachability,
             javaIR: javaIR,
             profile: selectedProfile))
     }

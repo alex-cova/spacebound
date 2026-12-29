@@ -138,6 +138,84 @@ struct DevelopmentProfileTests {
         #expect(try Self.run(output.path, []).output == "8\n")
     }
 
+    @Test("Reachability summaries verify, reuse across body edits, and miss safely")
+    func reachabilitySummaries() throws {
+        let spacebound = Self.spacebound()
+        guard FileManager.default.fileExists(atPath: spacebound.path) else { return }
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("spacebound-reach-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let classes = dir.appendingPathComponent("classes")
+        try FileManager.default.createDirectory(at: classes, withIntermediateDirectories: true)
+        let cache = dir.appendingPathComponent("cache")
+        let output = dir.appendingPathComponent("app")
+        let statsURL = dir.appendingPathComponent("stats.json")
+
+        func build(verify: Bool = true) throws -> [String: Any] {
+            if FileManager.default.fileExists(atPath: statsURL.path) {
+                try FileManager.default.removeItem(at: statsURL)
+            }
+            var args = [
+                "build", "--dev", "--no-default-jdk", "--main-class", "Caller",
+                "-o", output.path, "--cache-dir", cache.path,
+                "--stats-json", statsURL.path,
+            ]
+            if verify { args.append("--verify-reachability") }
+            args.append(classes.path)
+            let result = try Self.run(spacebound.path, args)
+            #expect(result.status == 0, "\(result.output)")
+            return try JSONSerialization.jsonObject(with: Data(contentsOf: statsURL)) as! [String: Any]
+        }
+
+        try Self.callerClass().write(to: classes.appendingPathComponent("Caller.class"))
+        try Self.helperClass(returnValue: 7, extraMethod: false)
+            .write(to: classes.appendingPathComponent("Helper.class"))
+        let first = try build()
+        #expect((first["reachability_summary_recorded"] as? Int ?? 0) > 0)
+        #expect(try Self.run(output.path, []).output == "7\n")
+
+        // A body edit re-resolves only the edited class's methods; callers
+        // keep their reachability summaries and verification passes.
+        try Self.helperClass(returnValue: 8, extraMethod: false)
+            .write(to: classes.appendingPathComponent("Helper.class"))
+        let edited = try build()
+        #expect((edited["reachability_summary_hits"] as? Int ?? 0) > 0)
+        #expect((edited["reachability_summary_misses"] as? Int ?? 0) > 0)
+        #expect((edited["reachability_verified_passes"] as? Int ?? 0) > 0)
+        #expect(try Self.run(output.path, []).output == "8\n")
+
+        // A structural edit changes the shape context, so every summary is a miss.
+        try Self.helperClass(returnValue: 8, extraMethod: true)
+            .write(to: classes.appendingPathComponent("Helper.class"))
+        let structural = try build()
+        #expect((structural["reachability_summary_hits"] as? Int ?? 0) == 0)
+        #expect((structural["reachability_summary_recorded"] as? Int ?? 0) > 0)
+        #expect(try Self.run(output.path, []).output == "8\n")
+
+        // A damaged summary file is a safe miss and is replaced by the build.
+        let summaryDir = cache.appendingPathComponent("reachability").appendingPathComponent("summaries")
+        let files = (FileManager.default.enumerator(atPath: summaryDir.path)?
+            .compactMap { $0 as? String } ?? []).filter { $0.hasSuffix(".bin") || $0.hasSuffix(".fmt") }
+        #expect(!files.isEmpty)
+        for name in files {
+            try "corrupt\n".write(
+                to: summaryDir.appendingPathComponent(name), atomically: true, encoding: .utf8)
+        }
+        try Self.helperClass(returnValue: 9, extraMethod: true)
+            .write(to: classes.appendingPathComponent("Helper.class"))
+        let recovered = try build()
+        #expect((recovered["reachability_summary_loaded"] as? Int ?? 0) == 0)
+        #expect((recovered["reachability_summary_misses"] as? Int ?? 0) > 0)
+        #expect(try Self.run(output.path, []).output == "9\n")
+
+        // Editing the same class again reuses the freshly written summaries.
+        try Self.helperClass(returnValue: 10, extraMethod: true)
+            .write(to: classes.appendingPathComponent("Helper.class"))
+        let again = try build()
+        #expect((again["reachability_summary_hits"] as? Int ?? 0) > 0)
+        #expect(try Self.run(output.path, []).output == "10\n")
+    }
+
     @Test("Profile flags, precedence, stats, cache layers and failed builds")
     func commandLine() throws {
         let spacebound = Self.spacebound()

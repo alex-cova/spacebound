@@ -1,15 +1,17 @@
 # Development compilation
 
 > Status on this branch (`ad19cbd` plus the working-tree changes described
-> below), measured on 2026-12-28. This report separates what was verified from
+> below), measured on 2026-12-28/29. This report separates what was verified from
 > what remains missing; see [Remaining work](#remaining-work).
 
 The goal of this work is the edit/rebuild/run loop for native Java development.
-Milestone A (Phases 0–2) is the scope of this change: honest build measurements,
-a development profile that changes code generation, fast unchanged builds, and
-correct per-module reuse with explainable invalidation. Later phases (incremental
-program analysis, dependency packs, backend throughput, watch/restart) remain
-tracked below with concrete next experiments.
+Milestone A (Phases 0–2) added honest build measurements, a development profile
+that changes code generation, fast unchanged builds, and correct per-module reuse
+with explainable invalidation. Phase 3 now adds persistent reachability scan
+summaries, a persistent format-suppression collection cache, one-pass JDK shell
+loading, and `--verify-reachability`; layout and the multiple reflection passes
+are still recomputed. Later phases (dependency packs, backend throughput,
+watch/restart) remain tracked below with concrete next experiments.
 
 ## What exists now
 
@@ -109,6 +111,51 @@ Fixes and additions in this change:
 6. **Verification.** `--verify-module-index` remains the fresh-vs-reused
    module/object check and reports forced regeneration separately in stats.
 
+### Incremental reachability summaries (Phase 3)
+
+Reachability now keeps persistent semantic summaries under
+`<cache>/reachability/`:
+
+- `manifests/<input-set>.txt` records each input class's cheap archive
+  fingerprint, its member shape (`superclass`, interfaces, fields, method
+  declarations and code presence, not method bodies or attributes) and a
+  stable shape token. Root archive classes have their shape computed on first
+  use; nested repository jars remain lazy. A body edit that keeps the member
+  shape reuses the same token and context, while added/removed members or
+  classes change the context and conservatively miss every summary.
+- `summaries/<context>.bin` stores per-method scan action summaries keyed by
+  method, class source digest, session configuration, call state (entries,
+  hints, requirements, expressions), initial class names and the Formatter
+  dead-invoke variant where it matters. Actions carry semantic inputs (calls,
+  classes, virtual sites, hints, reflection results) and are replayed on a fresh
+  session, so unchanged methods skip bytecode decoding, resolution and rule
+  scanning while changed methods are scanned and recorded live. The file format
+  interns strings and action payloads; corrupt/missing files are safe misses.
+  Summary entries are only loaded from the same compiler binary identity,
+  toolchain, inputs and structural context.
+- `summaries/<context>.fmt` caches per-method format-closure collections and
+  class "names a format method" results across passes and builds.
+- `loadShell` completes JDK superclass/interface shells from `java.base` while
+  a class is loaded, so `findReachable` no longer needs a second full
+  reachability pass after shell expansion (LangCore outer passes 2 → 1).
+- `--verify-reachability` (or `SPACEBOUND_VERIFY_REACHABILITY=1`) runs each
+  incremental reachability computation and a fresh computation from the same
+  initial classes, then fails the build if methods, classes, initialized/object
+  sets, external/dynamic/reflection facts, `foundIn` or loaded classes differ.
+- New stats: `reachability_summary_hits`, `_misses`, `_recorded`, `_loaded`,
+  `reachability_verified_passes`, `_load_seconds`, `_save_seconds`,
+  `_decode_seconds`, `_replay_seconds`, `_scan_seconds` and
+  `_scan_calls`; `cache_layers.reachability` reports hits/misses. An
+  up-to-date build reports `reachability: skipped`.
+
+The summaries are conservative around semantic state: changed member shape,
+changed call state/initial classes, or a different compiler binary invalidates
+the affected context instead of guessing. Within a matching context, unchanged
+methods replay their recorded scan actions. Known limits: the summary file for
+Boot is 44 MiB (rewritten in ~1.5 s on an edit), three reflection-driven
+`findReachable` passes each replay the reachable closure, and hierarchy/layout
+and searched-method/follow expansions are still recomputed.
+
 ## Verification performed on this host
 
 Host: macOS arm64, Apple M1 Pro, Swift 6.4.4, Apple Clang 21.0.0, JDK
@@ -120,12 +167,14 @@ compiler built from this tree. Baseline compiler was a clean worktree of
 | Gate | Result |
 |---|---|
 | `swift build -c release` | passed |
-| `swift test` (214 tests) | passed (includes new profile, dependency, corrupt-index, failed-publish, toolchain-cache tests) |
+| `swift test` (215 tests) | passed (includes new profile, dependency, corrupt-index, failed-publish, toolchain-cache and reachability-summary tests) |
 | `scripts/check-dev-profile.sh` | passed: StackObjects JVM parity at `--dev`, `--dev -O2`, `--release`, standard `-O0`; standard placed 39 objects in 35 methods and dev placed 0; body edit/rebuild/revert (including a concatenation adding a bootstrap entry); structural invalidation; suites `core`, `classes`, `phase8` with `--dev` |
 | `SPACEBOUND_VERIFY_MODULE_INDEX=1` on LangCore | passed: 414 modules regenerated and matched; forced-regeneration reason reported |
 | `scripts/check-opt-levels.sh core phase8 reflection` | passed: all 25 checks at each of `-O0` and `-O2`, outputs identical between levels |
 | `scripts/check-boot.sh --dev` | passed: Spring Boot `fixtures/boot` matches JVM for default and formal profiles; native binary has no JVM |
 | Real Boot edit→native→HTTP | passed: `ShopController.greeting` body edited to `"edited:" + ...`, rebuilt natively, HTTP returned `{"message":"edited:Hi, Ada"}` (200), graceful shutdown |
+| Phase 3 `--verify-reachability` | passed for LangCore edit (1 pass) and Boot edit (3 passes), plus new unit test in `DevelopmentProfileTests` |
+| Phase 3 `scripts/check-core.sh` | passed with a fresh cache (LangCore, CollectionsCore, ConcurrencyCore and their gc-stress variants) |
 | `scripts/check-petclinic-kotlin.sh`, full `scripts/ci.sh` | not run in this change (time); see remaining work |
 | Full CI (`scripts/ci.sh`) | not run end-to-end here; see remaining work/blocked gates |
 
@@ -144,8 +193,8 @@ compiler built from this tree. Baseline compiler was a clean worktree of
 | Reverted edit reuses prior cached objects | VERIFIED |
 | Corrupt index safe miss and atomic publish | VERIFIED |
 | Unchanged-build target (p95 < 250 ms) | VERIFIED after toolchain cache (see table below) |
-| Incremental reachability/analysis summaries (Phase 3) | MISSING |
-| Fresh-vs-incremental analysis verification beyond object hashes | PARTIAL (`--verify-module-index` covers objects, not a future incremental reachability) |
+| Incremental reachability/analysis summaries (Phase 3) | PARTIAL — persistent method scan summaries + format-collection cache + shell loading VERIFIED; full layout/hierarchy cache and early-pass skipping still missing |
+| Fresh-vs-incremental analysis verification beyond object hashes | VERIFIED for reachability (`--verify-reachability`; LangCore edit 1 pass, Boot edit 3 passes) and objects (`--verify-module-index`) |
 | Precompiled JDK/Spring dependency packs (Phase 4) | PARTIAL (existing `.sbmeta` library support; no dependency packs or cross-project pack benchmark) |
 | Smarter Clang grouping/persistent workers/pipelining (Phase 5) | PARTIAL (existing batches up to 16 IR modules per Clang process; persistent workers and pipelining MISSING) |
 | Watch/restart workflow (Phase 6) | MISSING; atomic publication is VERIFIED |
@@ -216,14 +265,45 @@ dependents (5 modules out of 13,914). The dominant cost is unchanged: full
 reachability analysis, not object reuse. The Boot target (median < 1 s, p95
 < 2 s) is **not met** without incremental analysis.
 
+### Phase 3 incremental reachability measurements
+
+Single runs on the same host, release compiler `--dev`, fresh caches for cold
+builds. Evidence summaries and trimmed stats are in
+[`development-evidence/phase3/summary.json`](development-evidence/phase3/summary.json).
+The baseline values are the 20-run medians from the earlier report below.
+
+| Workload / case | Before | Phase 3 | Change |
+|---|---:|---:|---:|
+| LangCore cold total wall | 2.318 s | 2.12 s | -9% (single run; cold summary recording/save is offset by one-pass reachability) |
+| LangCore cold reachability | 0.344 s | 0.218 s | -37% |
+| LangCore body edit total wall | 1.022 s | **0.77 s** | **-25%** |
+| LangCore body edit reachability | 0.344 s | **0.132 s** | **-62%** |
+| LangCore edit summaries | — | 2,167 hits / 12 misses (2,179 loaded) | 1 outer pass; 12 changed-method entries recorded |
+| LangCore edit with `--verify-reachability` | — | 0.89 s, 1 verified pass, linked | equal to fresh reachability |
+| Boot cold total wall | 71.11 s | 72.22 s | +1.5% (summary save 1.20 s; reach 23.88 s vs 22.46 s) |
+| Boot body edit total wall | 33.41 s | **26.41 s** | **-21%** |
+| Boot body edit reachability | 22.54 s | **15.54 s** | **-31%** |
+| Boot edit summaries | — | 257,981 hits / 147 misses / 147 recorded (3 outer passes) | replay 10.07 s, scan 12.14 s, load 0.15 s, save 1.47 s |
+| Boot edit with `--verify-reachability` | — | 44.12 s, 3 verified passes, linked | equal to fresh reachability on every pass |
+
+Other edit phases on LangCore remain: load 0.086 s, analyze 0.015 s, codegen
+0.138 s, Clang 0.128 s, link 0.144 s. On Boot edit: codegen 5.50 s, analyze
+0.51 s, Clang 0.23 s, link 1.24 s; 5 modules regenerate and 13,909 reuse
+(3 objects compiled). The Boot edit target (median < 1 s, p95 < 2 s) is still
+not met: most remaining reachability time is action replay across the three
+reflection-driven passes; the full layout/hierarchy pass and link/codegen
+remain.
+
 ### Remaining critical path and next experiments
 
 Ranked candidate edit critical path (LangCore, 414 modules, 1.022 s wall):
 
-1. **Full reachability re-analysis, 0.344 s (35%).** The analyzer still
-   rebuilds the whole reachable graph and reflection analysis on every edit;
-   module-index reuse starts only at codegen. This is the Milestone B
-   bottleneck and matches Boot (22.5 s of 33.4 s).
+1. **Full reachability re-analysis.** Before Phase 3 this was 0.344 s (35%)
+   on LangCore and 22.5 s of 33.4 s on Boot; after Phase 3 it is 0.132 s and
+   15.5 s. The analyzer still rebuilds the whole reachable graph through
+   action replay and the reflection-driven passes; module-index reuse starts
+   only at codegen. Reducing the replay cost and reflection passes remains the
+   main Milestone B bottleneck.
 2. **Link, 0.147 s (15%).** One link of the unchanged runtime plus changed
    object; runtime objects are reused, the executable is relinked because its
    module digest changes.
@@ -242,10 +322,13 @@ Ranked candidate edit critical path (LangCore, 414 modules, 1.022 s wall):
 
 Next experiments, in order:
 
-1. Persistent semantic dependency summaries and delta reachability (Phase 3),
-   including reflection/annotation roots and class-initialization edges; make
-   invalidation conservative on unknown structural changes. Target: remove the
-   full 0.344 s LangCore / 22.5 s Boot pass.
+1. Finish Phase 3: stop replaying unchanged method summaries for the
+   reflection-driven passes (the three Boot passes cost ~10 s of replay),
+   cache searched-method/follow expansion and layout/hierarchy assumptions,
+   and avoid rewriting the whole summary file on edits (1.5 s Boot). The
+   persistent summaries, conservative structural invalidation, format cache
+   and verification mode are in place; target remains the 0.344 s / 22.5 s
+   pass, now reduced to 0.132 s / 15.5 s.
 2. Reuse layout/hierarchy/reflection metadata and skip re-fingerprinting
    unchanged inputs when the build record already proves identity (or hash
    incrementally), to attack the next 0.18 s of load+codegen copies.
@@ -260,12 +343,14 @@ and the Clang probe is cached.
 
 ## Remaining work
 
-- **Milestone B (Phases 3–4)**: persistent semantic dependency summaries and
-  delta reachability. On the LangCore edit, `reachability` is still recomputed
-  for the whole program; reusing per-module objects cannot remove that phase.
-  Also needed: incremental or cached hierarchy/layout/reflection assumptions,
-  invalidation for removed/added roots and edges, and a verification mode that
-  compares incremental analysis against fresh analysis beyond object hashes.
+- **Milestone B (Phases 3–4)**: Phase 3 persistent reachability summaries,
+  format-collection cache, one-pass JDK shell loading and
+  `--verify-reachability` are implemented and verified (LangCore 0.344 → 0.132 s
+  edit reachability; Boot 22.5 → 15.5 s, total 33.4 → 26.4 s). Remaining:
+  replaying all three Boot reflection passes (~10 s), searched-method/follow
+  expansion, cached hierarchy/layout, and avoiding the full 44 MiB summary
+  rewrite on edit; cold Boot pays ~1.2 s summary save. LangCore edit total is
+  0.77 s and Boot edit 26.4 s, so the <1 s Boot target is still unmet.
   Dependency packs for JDK/Spring `.sbmeta` artifacts and cross-project reuse
   tests remain.
 - **Spring Boot and PetClinic gates**: not demonstrated in this change. The

@@ -24,6 +24,9 @@ with `jmods`). Do not treat these as a guarantee for another host/toolchain.
   summary keeps the count and full phase seconds, edited names/reasons).
 - `dev-profile-gate.log` — output of `scripts/check-dev-profile.sh` on the
   final tree.
+- `phase3/summary.json` — trimmed Phase 3 reachability summary measurements
+  (LangCore and Boot cold/edit/edit-with-`--verify-reachability`), single runs
+  with the release compiler `--dev`; stats fields are those of the build.
 
 ## LangCore benchmark
 
@@ -107,7 +110,7 @@ and 13,909 reused.
 ```sh
 swift build
 swift build -c release
-swift test                                      # 214 tests passed
+swift test                                      # 215 tests passed
 scripts/check-dev-profile.sh                    # output in dev-profile-gate.log
 scripts/check-opt-levels.sh core phase8 reflection  # 25 checks at each level
 SPACEBOUND_VERIFY_MODULE_INDEX=1 ... build --dev ...  # 414 forced, matched

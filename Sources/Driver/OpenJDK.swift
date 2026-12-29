@@ -866,13 +866,14 @@ func computeProgramReachability(
     return computeProgramReachability(
         entries: entries, classes: &copy, includeObjectToString: includeObjectToString,
         skipBody: skipBody, loadClass: nil, externalOwnerSites: externalOwnerSites,
-        inferReflection: inferReflection, inferenceClasses: inferenceClasses)
+        inferReflection: inferReflection, inferenceClasses: inferenceClasses, summaryStore: nil)
 }
 
 func computeProgramReachability(
     entries: [MethodRef], classes: inout [String: ClassFile], includeObjectToString: Bool = true,
     skipBody: ((MethodRef, MethodInfo) -> Bool)? = nil,
     loadClass: ClassLoadHook? = nil,
+    loadShell: ClassLoadHook? = nil,
     externalOwnerSites: Bool = true,
     needsAllFormats: Bool = false,
     keepsNamedConstructors: Bool = false,
@@ -882,10 +883,128 @@ func computeProgramReachability(
     hints: [ReachabilityHint] = [], requirements: ReflectionRequirements = [:],
     inferReflection: Bool = false, inferenceClasses: Set<String>? = nil,
     findServiceProviders: @escaping () -> [String: [String]] = { [:] },
-    findClasses: @escaping (_ prefix: String) -> [String] = { _ in [] }
+    findClasses: @escaping (_ prefix: String) -> [String] = { _ in [] },
+    summaryStore: ReachabilitySummaryStore? = nil,
+    verifyIncremental: Bool = false
+) -> ReachabilityResult {
+    guard verifyIncremental, let summaryStore, classes.count > 0 else {
+        return computeProgramReachabilityCore(
+            entries: entries, classes: &classes, includeObjectToString: includeObjectToString,
+            skipBody: skipBody, loadClass: loadClass, loadShell: loadShell,
+            externalOwnerSites: externalOwnerSites,
+            needsAllFormats: needsAllFormats, keepsNamedConstructors: keepsNamedConstructors,
+            namedTextClasses: namedTextClasses, sameArchive: sameArchive, expressions: expressions,
+            hints: hints, requirements: requirements, inferReflection: inferReflection,
+            inferenceClasses: inferenceClasses, findServiceProviders: findServiceProviders,
+            findClasses: findClasses, summaryStore: summaryStore)
+    }
+    let original = classes
+    let result = computeProgramReachabilityCore(
+        entries: entries, classes: &classes, includeObjectToString: includeObjectToString,
+        skipBody: skipBody, loadClass: loadClass, loadShell: loadShell,
+            externalOwnerSites: externalOwnerSites,
+        needsAllFormats: needsAllFormats, keepsNamedConstructors: keepsNamedConstructors,
+        namedTextClasses: namedTextClasses, sameArchive: sameArchive, expressions: expressions,
+        hints: hints, requirements: requirements, inferReflection: inferReflection,
+        inferenceClasses: inferenceClasses, findServiceProviders: findServiceProviders,
+        findClasses: findClasses, summaryStore: summaryStore)
+    var freshClasses = original
+    let fresh = computeProgramReachabilityCore(
+        entries: entries, classes: &freshClasses, includeObjectToString: includeObjectToString,
+        skipBody: skipBody, loadClass: loadClass, loadShell: loadShell,
+            externalOwnerSites: externalOwnerSites,
+        needsAllFormats: needsAllFormats, keepsNamedConstructors: keepsNamedConstructors,
+        namedTextClasses: namedTextClasses, sameArchive: sameArchive, expressions: expressions,
+        hints: hints, requirements: requirements, inferReflection: inferReflection,
+        inferenceClasses: inferenceClasses, findServiceProviders: findServiceProviders,
+        findClasses: findClasses, summaryStore: nil)
+    if fresh != result {
+        let detail = reachabilityDifference(fresh, result)
+        summaryStore.noteVerificationFailure(
+            "reachability verification failed: incremental result differs from fresh analysis: \(detail)")
+    } else {
+        let freshNames = Set(freshClasses.keys)
+        let loadedNames = Set(classes.keys)
+        if freshNames != loadedNames {
+            let onlyFresh = freshNames.subtracting(loadedNames).sorted().prefix(5).joined(separator: ", ")
+            let onlyIncremental = loadedNames.subtracting(freshNames).sorted().prefix(5).joined(separator: ", ")
+            summaryStore.noteVerificationFailure(
+                "reachability verification failed: loaded classes differ (fresh only: \(onlyFresh); incremental only: \(onlyIncremental))")
+        }
+    }
+    summaryStore.noteVerification()
+    return result
+}
+
+private func reachabilityDifference(
+    _ fresh: ReachabilityResult, _ incremental: ReachabilityResult
+) -> String {
+    var parts: [String] = []
+    func check<T: Equatable>(_ name: String, _ a: T, _ b: T) {
+        if a != b { parts.append(name) }
+    }
+    if fresh.methods != incremental.methods {
+        let onlyFresh = fresh.methods.subtracting(incremental.methods).prefix(3).map {
+            "\($0.className).\($0.name)\($0.descriptor)"
+        }
+        let onlyIncremental = incremental.methods.subtracting(fresh.methods).prefix(3).map {
+            "\($0.className).\($0.name)\($0.descriptor)"
+        }
+        parts.append("methods(fresh=\(fresh.methods.count),incremental=\(incremental.methods.count),onlyFresh=\(onlyFresh),onlyIncremental=\(onlyIncremental))")
+    }
+    if fresh.externalClasses != incremental.externalClasses {
+        let onlyFresh = fresh.externalClasses.subtracting(incremental.externalClasses).prefix(3)
+        let onlyIncremental = incremental.externalClasses.subtracting(fresh.externalClasses).prefix(3)
+        parts.append("externalClasses(fresh=\(fresh.externalClasses.count),incremental=\(incremental.externalClasses.count),onlyFresh=\(onlyFresh),onlyIncremental=\(onlyIncremental))")
+    }
+    check("classes", fresh.classes, incremental.classes)
+    check("initializedClasses", fresh.initializedClasses, incremental.initializedClasses)
+    check("classesWithObjects", fresh.classesWithObjects, incremental.classesWithObjects)
+    check("externalClasses", fresh.externalClasses, incremental.externalClasses)
+    check("dynamicSites", fresh.dynamicSites, incremental.dynamicSites)
+    check("deadInvokes", fresh.deadInvokes, incremental.deadInvokes)
+    check("findsResources", fresh.findsResources, incremental.findsResources)
+    check("namedClasses", fresh.namedClasses, incremental.namedClasses)
+    check("namedMembers", fresh.namedMembers, incremental.namedMembers)
+    check("setterClasses", fresh.setterClasses, incremental.setterClasses)
+    check("copiedThrowables", fresh.copiedThrowables, incremental.copiedThrowables)
+    check("namedPlatformInterfaces", fresh.namedPlatformInterfaces, incremental.namedPlatformInterfaces)
+    check("serviceProviders", fresh.serviceProviders, incremental.serviceProviders)
+    check("classesOfJDK", fresh.classesOfJDK, incremental.classesOfJDK)
+    check("convertsCharsets", fresh.convertsCharsets, incremental.convertsCharsets)
+    check("classesOfExpressions", fresh.classesOfExpressions, incremental.classesOfExpressions)
+    check("makesProxies", fresh.makesProxies, incremental.makesProxies)
+    check("proxiedPlatformInterfaces", fresh.proxiedPlatformInterfaces, incremental.proxiedPlatformInterfaces)
+    check("readsGenerics", fresh.readsGenerics, incremental.readsGenerics)
+    check("reflectedExternalMethods", fresh.reflectedExternalMethods, incremental.reflectedExternalMethods)
+    check("reflection", fresh.reflection, incremental.reflection)
+    check("unresolvedReflection", fresh.unresolvedReflection, incremental.unresolvedReflection)
+    check("foundIn", fresh.foundIn, incremental.foundIn)
+    return parts.isEmpty ? "different state" : parts.joined(separator: ", ")
+}
+
+private func computeProgramReachabilityCore(
+    entries: [MethodRef], classes: inout [String: ClassFile], includeObjectToString: Bool = true,
+    skipBody: ((MethodRef, MethodInfo) -> Bool)? = nil,
+    loadClass: ClassLoadHook? = nil,
+    loadShell: ClassLoadHook? = nil,
+    externalOwnerSites: Bool = true,
+    needsAllFormats: Bool = false,
+    keepsNamedConstructors: Bool = false,
+    namedTextClasses: Set<String>? = nil,
+    sameArchive: ((String, String) -> Bool)? = nil,
+    expressions: ExpressionNames = ExpressionNames(),
+    hints: [ReachabilityHint] = [], requirements: ReflectionRequirements = [:],
+    inferReflection: Bool = false, inferenceClasses: Set<String>? = nil,
+    findServiceProviders: @escaping () -> [String: [String]] = { [:] },
+    findClasses: @escaping (_ prefix: String) -> [String] = { _ in [] },
+    summaryStore: ReachabilitySummaryStore? = nil
 ) -> ReachabilityResult {
     // The formatter loads on demand. Its body tells which calls can go, before
     // the first pass loads what they need.
+    let formatCache = summaryStore?.formatCache ?? FormatCollectionCache()
+    let callStateKey = reachabilityCallStateKey(
+        entries: entries, hints: hints, requirements: requirements, expressions: expressions)
     let specifier = "java/util/Formatter$FormatSpecifier"
     let formatter = classes[specifier] ?? (try? loadClass?(specifier)) ?? nil
     let maximum = maximumFormatSuppression(classes: formatter.map { [specifier: $0] } ?? classes)
@@ -896,13 +1015,14 @@ func computeProgramReachability(
     ) -> ReachabilitySession {
         ReachabilitySession(
             entries: entries, classes: classes, includeObjectToString: includeToString,
-            skipBody: skipBody, deadInvokes: dead, loadClass: loadClass,
+            skipBody: skipBody, deadInvokes: dead, loadClass: loadClass, loadShell: loadShell,
             externalOwnerSites: externalOwnerSites,
             keepsNamedConstructors: keepsNamedConstructors, namedTextClasses: namedTextClasses,
             sameArchive: sameArchive, expressions: expressions, hints: hints, requirements: requirements,
             inferReflection: inferReflection, inferenceClasses: inferenceClasses,
             stopsAt: endsProgram(caller:owner:member:), hasRuntimeBody: hasRuntimeBody,
-            findServiceProviders: findServiceProviders, findClasses: findClasses)
+            findServiceProviders: findServiceProviders, findClasses: findClasses,
+            summaryStore: summaryStore, summaryStateKey: callStateKey)
     }
 
     if maximum.isEmpty || formatsInExpressions || needsAllFormats {
@@ -932,7 +1052,8 @@ func computeProgramReachability(
         }
         if !reachesFormatPrint(reachability.methods) { return reachability }
         switch formatSuppression(
-            methods: reachability.methods, classes: classes, entries: Set(entries))
+            methods: reachability.methods, classes: classes, entries: Set(entries),
+            cache: formatCache)
         {
         case .unknown:
             if dead.isEmpty { return reachability }

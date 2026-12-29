@@ -15,6 +15,7 @@ only makes the build take longer.
 | Reused | If this is unchanged | Saves |
 |---|---|---|
 | The executable (`builds`) | Inputs, options, compiler, Clang, JDK and `-o` | The whole build |
+| A method's reachability scan (`reachability`) | Class source digest, method code, session/call/initial-class state and structural shape context | Bytecode scanning, resolution and rules for unchanged methods; format-closure collections are cached separately |
 | A module's object (`module-index`) | Its own source digest, its module signature, its context key, and the structural metadata of the classes its IR names | LLVM IR and Clang for that class |
 | One object (`objects`) | The LLVM IR of the class, the options and Clang | Clang for that class |
 | The link (`links`) | All objects, the runtime, the resources and `-o` | The link |

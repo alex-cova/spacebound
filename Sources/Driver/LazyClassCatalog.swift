@@ -25,6 +25,13 @@ public final class LazyClassCatalog: @unchecked Sendable {
         index.locations.keys.sorted()
     }
 
+    /// Cheap archive-entry identity for every indexed class.
+    func indexedFingerprints() -> [String: String] {
+        Dictionary(uniqueKeysWithValues: index.locations.map { ($0.key, $0.value.fingerprint) })
+    }
+
+    func indexedLocations() -> [String: ClassLocation] { index.locations }
+
     func neighbors(of name: String) -> [String]? { index.neighbors(of: name) }
 
     /// Whether two classes come from the same archive (or nested jar).

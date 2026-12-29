@@ -1,4 +1,5 @@
 import ClassFile
+import Foundation
 
 /// One invoke the constant-format proof says this closure never takes.
 /// Reachability does not enqueue it. Codegen throws if it is taken.
@@ -160,7 +161,8 @@ public func maximumFormatSuppression(classes: [String: ClassFile]) -> Set<DeadIn
 /// call was seen. `entries` are methods that code outside of `methods` calls
 /// too, so nothing is known about their arguments.
 public func constantFormatStrings(
-    methods: Set<MethodRef>, classes: [String: ClassFile], entries: Set<MethodRef> = []
+    methods: Set<MethodRef>, classes: [String: ClassFile], entries: Set<MethodRef> = [],
+    cache: FormatCollectionCache? = nil
 ) -> [String]? {
     // Most programs have a format string that is not a constant, or have only
     // constants. The few methods with a call of `format` tell. Whether a class
@@ -168,12 +170,12 @@ public func constantFormatStrings(
     var namesFormatByClass: [String: Bool] = [:]
     func classNamesFormat(_ name: String) -> Bool {
         if let cached = namesFormatByClass[name] { return cached }
-        let result = classes[name].map(namesFormat) ?? false
+        let result = classes[name].map { cache?.classNamesFormat($0) ?? namesFormat($0) } ?? false
         namesFormatByClass[name] = result
         return result
     }
     let callers = methods.filter { classNamesFormat($0.className) }
-    let direct = collectFormatUses(methods: callers, classes: classes)
+    let direct = collectFormatUses(methods: callers, classes: classes, cache: cache)
     if direct.unknown { return nil }
     var strings = Set<String>()
     var isPassed = false
@@ -185,7 +187,7 @@ public func constantFormatStrings(
         }
     }
     if !isPassed { return strings.sorted() }
-    let collected = collectFormatUses(methods: methods, classes: classes)
+    let collected = collectFormatUses(methods: methods, classes: classes, cache: cache)
     if collected.unknown { return nil }
     return resolveFormatStrings(
         sites: collected.sites, calls: collected.calls, entries: entries, classes: classes)?.sorted()
@@ -195,9 +197,11 @@ public func constantFormatStrings(
 /// A non-constant format string, or `FormatSpecifier.print` reached without
 /// any visible format call, yields `.unknown` (no suppression).
 public func formatSuppression(
-    methods: Set<MethodRef>, classes: [String: ClassFile], entries: Set<MethodRef> = []
+    methods: Set<MethodRef>, classes: [String: ClassFile], entries: Set<MethodRef> = [],
+    cache: FormatCollectionCache? = nil
 ) -> FormatSuppression {
-    guard let strings = constantFormatStrings(methods: methods, classes: classes, entries: entries)
+    guard let strings = constantFormatStrings(
+        methods: methods, classes: classes, entries: entries, cache: cache)
     else { return .unknown }
     if strings.isEmpty { return reachesFormatPrint(methods) ? .unknown : .suppress([]) }
     var needs = FormatNeeds()
@@ -400,18 +404,18 @@ enum StackVal: Sendable {
     case other
 }
 
-private enum FormatArg: Sendable {
+enum FormatArg: Sendable {
     case constant(String)
     case param(Int)
     case unknown
 }
 
-private struct FormatSite {
+struct FormatSite {
     var caller: MethodRef
     var arg: FormatArg
 }
 
-private struct RecordedCall {
+struct RecordedCall {
     var caller: MethodRef
     var callee: MethodRef
     var operands: [StackVal]
@@ -457,7 +461,7 @@ private func handledMethods(_ insn: Instruction, _ classFile: ClassFile) -> [Met
     }
 }
 
-private struct FormatCollection {
+struct FormatCollection {
     var sites: [FormatSite]
     var calls: [RecordedCall]
     var unknown: Bool
@@ -467,8 +471,286 @@ private struct FormatCollection {
 /// arrived from a predecessor is `.other`. An `ldc` of a string in the block
 /// stays a constant through `dup`, array stores, and other modeled ops.
 /// An unmodeled opcode taints the rest of the block.
+public final class FormatCollectionCache: @unchecked Sendable {
+    private struct Key: Hashable {
+        let className: String
+        let name: String
+        let descriptor: String
+        let classDigest: String
+    }
+    private var collections: [Key: FormatCollection] = [:]
+    private var names: [String: Bool] = [:]
+    private let fileURL: URL?
+    private var dirty = false
+
+    public init() { fileURL = nil }
+
+    init(fileURL: URL?) {
+        self.fileURL = fileURL
+        load()
+    }
+
+    fileprivate func collection(for ref: MethodRef, classDigest: String) -> FormatCollection? {
+        collections[Key(
+            className: ref.className, name: ref.name, descriptor: ref.descriptor,
+            classDigest: classDigest)]
+    }
+    fileprivate func store(_ collection: FormatCollection, for ref: MethodRef, classDigest: String) {
+        collections[Key(
+            className: ref.className, name: ref.name, descriptor: ref.descriptor,
+            classDigest: classDigest)] = collection
+        dirty = true
+    }
+    fileprivate func classNamesFormat(_ classFile: ClassFile) -> Bool {
+        guard let digest = classFile.sourceDigest else { return namesFormat(classFile) }
+        if let cached = names[digest] { return cached }
+        let value = namesFormat(classFile)
+        names[digest] = value
+        dirty = true
+        return value
+    }
+
+    private func load() {
+        guard let fileURL, let data = try? Data(contentsOf: fileURL) else { return }
+        let bytes = [UInt8](data)
+        guard bytes.count >= 8, Array(bytes[0 ..< 4]) == Array("SBFF".utf8) else { return }
+        var reader = SummaryReader(bytes: bytes, start: 4, end: bytes.count)
+        guard let version = reader.u32(), version == 1,
+            let namesCount = reader.u32(), let namesCount = Int(exactly: namesCount)
+        else { return }
+        var loadedNames: [String: Bool] = [:]
+        for _ in 0 ..< namesCount {
+            guard let digest = reader.string(), let value = reader.bool() else { return }
+            loadedNames[digest] = value
+        }
+        guard let collectionCount = reader.u32(), let collectionCount = Int(exactly: collectionCount)
+        else { return }
+        var loaded: [Key: FormatCollection] = [:]
+        for _ in 0 ..< collectionCount {
+            guard let className = reader.string(), let name = reader.string(),
+                let descriptor = reader.string(), let digest = reader.string(),
+                let payloadLength = reader.u32(), let payloadLength = Int(exactly: payloadLength),
+                payloadLength <= reader.remaining
+            else { return }
+            let payloadEnd = reader.position + payloadLength
+            var payload = SummaryReader(bytes: bytes, start: reader.position, end: payloadEnd)
+            guard let unknown = payload.bool(), let siteCount = payload.u32(),
+                let siteCount = Int(exactly: siteCount)
+            else { return }
+            var sites: [FormatSite] = []
+            for _ in 0 ..< siteCount {
+                guard let caller = payload.methodRef(), let kind = payload.u8() else { return }
+                let arg: FormatArg
+                switch kind {
+                case 0:
+                    guard let text = payload.string() else { return }
+                    arg = .constant(text)
+                case 1:
+                    guard let slot = payload.int() else { return }
+                    arg = .param(slot)
+                case 2:
+                    arg = .unknown
+                default:
+                    return
+                }
+                sites.append(FormatSite(caller: caller, arg: arg))
+            }
+            guard let callCount = payload.u32(), let callCount = Int(exactly: callCount) else { return }
+            var calls: [RecordedCall] = []
+            for _ in 0 ..< callCount {
+                guard let caller = payload.methodRef(), let callee = payload.methodRef(),
+                    let operandCount = payload.u32(), let operandCount = Int(exactly: operandCount)
+                else { return }
+                var operands: [StackVal] = []
+                for _ in 0 ..< operandCount {
+                    guard let kind = payload.u8() else { return }
+                    switch kind {
+                    case 0:
+                        guard let text = payload.string() else { return }
+                        operands.append(.constant(text))
+                    case 1:
+                        guard let type = payload.string() else { return }
+                        operands.append(.type(type))
+                    case 2:
+                        guard let slot = payload.int() else { return }
+                        operands.append(.param(slot))
+                    case 3:
+                        operands.append(.other)
+                    default:
+                        return
+                    }
+                }
+                guard let trusted = payload.bool(), let hasReceiver = payload.bool() else { return }
+                calls.append(RecordedCall(
+                    caller: caller, callee: callee, operands: operands,
+                    trusted: trusted, hasReceiver: hasReceiver))
+            }
+            reader.position = payloadEnd
+            let key = Key(
+                className: className, name: name, descriptor: descriptor, classDigest: digest)
+            loaded[key] = FormatCollection(sites: sites, calls: calls, unknown: unknown)
+        }
+        names = loadedNames
+        collections = loaded
+        dirty = false
+    }
+
+    func saveIfDirty(to fileURL: URL) {
+        guard dirty else { return }
+        var writer = SummaryWriter()
+        writer.bytes = Array("SBFF".utf8)
+        writer.u32(1)
+        let sortedNames = names.keys.sorted()
+        writer.u32(UInt32(sortedNames.count))
+        for digest in sortedNames {
+            writer.string(digest)
+            writer.bool(names[digest] ?? false)
+        }
+        let keys = collections.keys.sorted {
+            ($0.className, $0.name, $0.descriptor, $0.classDigest)
+                < ($1.className, $1.name, $1.descriptor, $1.classDigest)
+        }
+        writer.u32(UInt32(keys.count))
+        for key in keys {
+            guard let collection = collections[key] else { continue }
+            var payload = SummaryWriter()
+            payload.bool(collection.unknown)
+            payload.u32(UInt32(collection.sites.count))
+            for site in collection.sites {
+                payload.methodRef(site.caller)
+                switch site.arg {
+                case .constant(let text):
+                    payload.u8(0); payload.string(text)
+                case .param(let slot):
+                    payload.u8(1); payload.int(slot)
+                case .unknown:
+                    payload.u8(2)
+                }
+            }
+            payload.u32(UInt32(collection.calls.count))
+            for call in collection.calls {
+                payload.methodRef(call.caller)
+                payload.methodRef(call.callee)
+                payload.u32(UInt32(call.operands.count))
+                for operand in call.operands {
+                    switch operand {
+                    case .constant(let text):
+                        payload.u8(0); payload.string(text)
+                    case .type(let type):
+                        payload.u8(1); payload.string(type)
+                    case .param(let slot):
+                        payload.u8(2); payload.int(slot)
+                    case .other:
+                        payload.u8(3)
+                    }
+                }
+                payload.bool(call.trusted)
+                payload.bool(call.hasReceiver)
+            }
+            writer.string(key.className)
+            writer.string(key.name)
+            writer.string(key.descriptor)
+            writer.string(key.classDigest)
+            writer.u32(UInt32(payload.bytes.count))
+            writer.bytes.append(contentsOf: payload.bytes)
+        }
+        do {
+            try FileManager.default.createDirectory(
+                at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data(writer.bytes).write(to: fileURL, options: .atomic)
+            dirty = false
+        } catch {
+            // A failed cache write only makes the next build recompute.
+        }
+    }
+}
+
+private func collectFormatUsesForMethod(
+    _ ref: MethodRef, classFile: ClassFile, method: MethodInfo, code: CodeAttribute
+) -> FormatCollection {
+    var sites: [FormatSite] = []
+    var calls: [RecordedCall] = []
+    var unknown = false
+    let assigned = assignedLocalSlots(code.instructions)
+    let parameters = referenceParameterSlots(method)
+    let context = MethodContext(
+        className: ref.className, methodName: ref.name, descriptor: ref.descriptor)
+    let blocks = try? buildBasicBlocks(
+        code.instructions, context: context, source: classFile.thisClass,
+        handlerPCs: code.exceptionTable.map(\.handlerPC))
+    guard let blocks else {
+        if containsFormatInvoke(code.instructions, classFile: classFile) {
+            unknown = true
+        }
+        return FormatCollection(sites: sites, calls: calls, unknown: unknown)
+    }
+    let instructions = code.instructions
+    var cursor = 0
+    for block in blocks {
+        while cursor < instructions.count && instructions[cursor].offset < block.start {
+            cursor += 1
+        }
+        var sim = BlockSim(parameters: parameters, assignedAnywhere: assigned)
+        while cursor < instructions.count && instructions[cursor].offset < block.end {
+            let insn = instructions[cursor]
+            cursor += 1
+            let outcome = sim.apply(insn, classFile: classFile)
+            switch outcome {
+            case .ok(let call):
+                if insn.opcode == .invokedynamic {
+                    for callee in handledMethods(insn, classFile) {
+                        if formatSpec(
+                            owner: callee.className, name: callee.name,
+                            descriptor: callee.descriptor) != nil
+                        {
+                            sites.append(FormatSite(caller: ref, arg: .unknown))
+                        }
+                        calls.append(RecordedCall(
+                            caller: ref, callee: callee, operands: [], trusted: false,
+                            hasReceiver: false))
+                    }
+                }
+                if let call {
+                    calls.append(RecordedCall(
+                        caller: ref, callee: call.callee, operands: call.operands,
+                        trusted: !sim.tainted, hasReceiver: call.hasReceiver))
+                    if call.callee.className == "java/lang/String",
+                        call.callee.name == "format" || call.callee.name == "formatted"
+                    {
+                        let descriptor = "(Ljava/lang/String;[Ljava/lang/Object;)Ljava/util/Formatter;"
+                        let hasLocale = call.callee.descriptor.hasPrefix("(Ljava/util/Locale;")
+                        calls.append(RecordedCall(
+                            caller: ref,
+                            callee: MethodRef(
+                                className: "java/util/Formatter", name: "format",
+                                descriptor: hasLocale
+                                    ? "(Ljava/util/Locale;" + descriptor.dropFirst() : descriptor),
+                            operands: [.other] + call.operands, trusted: !sim.tainted,
+                            hasReceiver: true))
+                    }
+                    if let spec = formatSpec(
+                        owner: call.callee.className, name: call.callee.name,
+                        descriptor: call.callee.descriptor)
+                    {
+                        sites.append(FormatSite(
+                            caller: ref,
+                            arg: formatArgument(
+                                operands: call.operands, index: spec.operandIndex,
+                                tainted: sim.tainted)))
+                    }
+                }
+            case .taint:
+                sim.tainted = true
+                if isInvokeOpcode(insn.opcode) { unknown = true }
+            }
+        }
+    }
+    return FormatCollection(sites: sites, calls: calls, unknown: unknown)
+}
+
 private func collectFormatUses(
-    methods: Set<MethodRef>, classes: [String: ClassFile]
+    methods: Set<MethodRef>, classes: [String: ClassFile],
+    cache: FormatCollectionCache? = nil
 ) -> FormatCollection {
     var sites: [FormatSite] = []
     var calls: [RecordedCall] = []
@@ -480,83 +762,20 @@ private func collectFormatUses(
             }),
             let code = method.code
         else { continue }
-        let assigned = assignedLocalSlots(code.instructions)
-        let parameters = referenceParameterSlots(method)
-        let context = MethodContext(
-            className: ref.className, methodName: ref.name, descriptor: ref.descriptor)
-        let blocks = try? buildBasicBlocks(
-            code.instructions, context: context, source: classFile.thisClass,
-            handlerPCs: code.exceptionTable.map(\.handlerPC))
-        guard let blocks else {
-            if containsFormatInvoke(code.instructions, classFile: classFile) {
-                unknown = true
-            }
-            continue
-        }
-        // Blocks are ordered and partition the instruction list. Walk each
-        // instruction once instead of filtering the whole method per block.
-        let instructions = code.instructions
-        var cursor = 0
-        for block in blocks {
-            while cursor < instructions.count && instructions[cursor].offset < block.start {
-                cursor += 1
-            }
-            var sim = BlockSim(parameters: parameters, assignedAnywhere: assigned)
-            while cursor < instructions.count && instructions[cursor].offset < block.end {
-                let insn = instructions[cursor]
-                cursor += 1
-                let outcome = sim.apply(insn, classFile: classFile)
-                switch outcome {
-                case .ok(let call):
-                    if insn.opcode == .invokedynamic {
-                        for callee in handledMethods(insn, classFile) {
-                            if formatSpec(
-                                owner: callee.className, name: callee.name,
-                                descriptor: callee.descriptor) != nil
-                            {
-                                sites.append(FormatSite(caller: ref, arg: .unknown))
-                            }
-                            calls.append(RecordedCall(
-                                caller: ref, callee: callee, operands: [], trusted: false,
-                                hasReceiver: false))
-                        }
-                    }
-                    if let call {
-                        calls.append(RecordedCall(
-                            caller: ref, callee: call.callee, operands: call.operands,
-                            trusted: !sim.tainted, hasReceiver: call.hasReceiver))
-                        if call.callee.className == "java/lang/String",
-                            call.callee.name == "format" || call.callee.name == "formatted"
-                        {
-                            // `String` has no body here. The code generator makes this call.
-                            let descriptor = "(Ljava/lang/String;[Ljava/lang/Object;)Ljava/util/Formatter;"
-                            let hasLocale = call.callee.descriptor.hasPrefix("(Ljava/util/Locale;")
-                            calls.append(RecordedCall(
-                                caller: ref,
-                                callee: MethodRef(
-                                    className: "java/util/Formatter", name: "format",
-                                    descriptor: hasLocale
-                                        ? "(Ljava/util/Locale;" + descriptor.dropFirst() : descriptor),
-                                operands: [.other] + call.operands, trusted: !sim.tainted,
-                                hasReceiver: true))
-                        }
-                        if let spec = formatSpec(
-                            owner: call.callee.className, name: call.callee.name,
-                            descriptor: call.callee.descriptor)
-                        {
-                            sites.append(FormatSite(
-                                caller: ref,
-                                arg: formatArgument(
-                                    operands: call.operands, index: spec.operandIndex,
-                                    tainted: sim.tainted)))
-                        }
-                    }
-                case .taint:
-                    sim.tainted = true
-                    if isInvokeOpcode(insn.opcode) { unknown = true }
-                }
+        let collection: FormatCollection
+        if let cache, let digest = classFile.sourceDigest,
+            let cached = cache.collection(for: ref, classDigest: digest)
+        {
+            collection = cached
+        } else {
+            collection = collectFormatUsesForMethod(ref, classFile: classFile, method: method, code: code)
+            if let cache, let digest = classFile.sourceDigest {
+                cache.store(collection, for: ref, classDigest: digest)
             }
         }
+        sites += collection.sites
+        calls += collection.calls
+        if collection.unknown { unknown = true }
     }
     return FormatCollection(sites: sites, calls: calls, unknown: unknown)
 }

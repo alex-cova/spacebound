@@ -6,11 +6,18 @@ public struct ClassLocation: Sendable, Hashable {
     public let displayName: String
     public let jarPath: String
     public let entryPath: String
+    /// Cheap identity of the archive entry's bytes (ZIP CRC-32 and
+    /// uncompressed size), or empty when unknown. Used to tell unchanged
+    /// classes from edited ones without decompressing the whole archive.
+    public let fingerprint: String
 
-    public init(displayName: String, jarPath: String, entryPath: String) {
+    public init(
+        displayName: String, jarPath: String, entryPath: String, fingerprint: String = ""
+    ) {
         self.displayName = displayName
         self.jarPath = jarPath
         self.entryPath = entryPath
+        self.fingerprint = fingerprint
     }
 }
 
@@ -121,10 +128,11 @@ extension ClassSource {
         into locations: inout [String: ClassLocation]
     ) throws {
         for (binary, entry) in try classEntries(of: archive) where locations[binary] == nil {
+            let fingerprint = "\(entry.checksum)-\(entry.uncompressedSize)"
             locations[binary] = ClassLocation(
                 displayName: prefix + entry.path,
                 jarPath: jarPath,
-                entryPath: entry.path)
+                entryPath: entry.path, fingerprint: fingerprint)
         }
         for entry in archive {
             if depth < 8, entry.path.hasSuffix(".jar") || entry.path.hasSuffix(".zip") {
@@ -146,10 +154,12 @@ extension ClassSource {
         displayPrefix: String, depth: Int, into locations: inout [String: ClassLocation]
     ) throws {
         for (binary, entry) in try classEntries(of: nested) where locations[binary] == nil {
+            let fingerprint = "\(entry.checksum)-\(entry.uncompressedSize)"
             locations[binary] = ClassLocation(
                 displayName: displayPrefix + entry.path,
                 jarPath: outerJarPath,
-                entryPath: nestedEntryPath + "!" + entry.path)
+                entryPath: nestedEntryPath + "!" + entry.path,
+                fingerprint: fingerprint)
         }
         for entry in nested {
             if depth < 8, entry.path.hasSuffix(".jar") || entry.path.hasSuffix(".zip") {

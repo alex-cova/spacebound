@@ -1,0 +1,211 @@
+import Analysis
+import Cache
+import ClassFile
+import Foundation
+
+/// The structural member shape of one class: what reachability's scan-time
+/// decisions may depend on (hierarchy, members, modifiers and body presence),
+/// without bytecode, attributes or constant-pool indices. A body edit keeps
+/// this shape; adding/removing a member or changing the hierarchy does not.
+func reachabilityMemberShape(of file: ClassFile) -> String {
+    var parts: [String] = [
+        "class", file.thisClass, String(file.accessFlags),
+        file.superClass ?? "", String(file.interfaces.count),
+    ]
+    parts += file.interfaces
+    parts.append("fields:\(file.fields.count)")
+    for field in file.fields {
+        parts += [field.name, field.descriptor, String(field.accessFlags)]
+    }
+    parts.append("methods:\(file.methods.count)")
+    for method in file.methods {
+        parts += [
+            method.name, method.descriptor, String(method.accessFlags),
+            method.code == nil ? "no-code" : "code",
+        ]
+    }
+    return cacheKey(parts: parts)
+}
+
+private struct ManifestEntry {
+    var fingerprint: String
+    var token: String
+    var shape: String?
+}
+
+private struct ShapeManifest {
+    var entries: [String: ManifestEntry] = [:]
+
+    static func load(_ url: URL) -> ShapeManifest? {
+        guard let text = try? String(contentsOf: url, encoding: .utf8) else { return nil }
+        var manifest = ShapeManifest()
+        var lines = text.split(separator: "\n")[...]
+        guard lines.first == "v1" else { return nil }
+        lines = lines.dropFirst()
+        for line in lines {
+            let fields = line.split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
+            guard fields.count == 4 else { return nil }
+            let shape = fields[3].isEmpty ? nil : fields[3]
+            manifest.entries[fields[0]] = ManifestEntry(
+                fingerprint: fields[1], token: fields[2], shape: shape)
+        }
+        return manifest
+    }
+
+    func save(_ url: URL) {
+        var lines = ["v1"]
+        for name in entries.keys.sorted() {
+            guard let entry = entries[name] else { continue }
+            lines.append("\(name)\t\(entry.fingerprint)\t\(entry.token)\t\(entry.shape ?? "")")
+        }
+        do {
+            try FileManager.default.createDirectory(
+                at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try (lines.joined(separator: "\n") + "\n").write(to: url, atomically: true, encoding: .utf8)
+        } catch {
+            // A missing manifest only makes the next build miss its summaries.
+        }
+    }
+}
+
+/// Sets up and finishes the persistent reachability summary layer for one
+/// build. Context and structural tokens live in the manifest; a body-only
+/// edit keeps every token and therefore reuses the same summary file.
+final class ReachabilityCache {
+    let store: ReachabilitySummaryStore?
+    private var manifest: ShapeManifest?
+    private let manifestURL: URL?
+    private let catalog: LazyClassCatalog?
+    private let manifestInputNames: Set<String>
+
+    init?(
+        cacheDir: String?, request: BuildRequest, toolchain: ToolchainReport,
+        workingClasses: [String: ClassFile],
+        lazyCatalog: LazyClassCatalog?, jdkRelease: JDKRelease?,
+        hasHostResolverProvider: Bool
+    ) {
+        guard let cacheDir, request.libs.isEmpty, request.generatedInput == nil,
+            !request.springClasses
+        else { return nil }
+        let root = URL(fileURLWithPath: cacheDir, isDirectory: true)
+            .appendingPathComponent("reachability", isDirectory: true)
+        let compilerPath = Bundle.main.executablePath ?? ""
+        var contextParts: [String] = [
+            "reachability-cache-v1", Toolchain.version, String(Toolchain.runtimeABIVersion),
+            compilerPath, fileIdentity(compilerPath) ?? "",
+            toolchain.targetTriple, request.reflection.rawValue,
+            String(request.reflectionStrict), String(request.inferApplicationReflection),
+            String(request.defaultJDKAdmits), String(describing: request.missingClasses),
+            String(hasHostResolverProvider),
+            request.jdkHome ?? "", jdkRelease?.javaRuntimeVersion ?? "",
+            jdkRelease?.javaVersion ?? "", jdkRelease?.implementor ?? "",
+            jdkRelease?.osArch ?? "", jdkRelease?.osName ?? "",
+        ]
+        contextParts.append("inputs:\(request.inputs.count)")
+        contextParts += request.inputs
+        var shapeParts: [String] = []
+
+        if let catalog = lazyCatalog {
+            let fingerprints = catalog.indexedFingerprints()
+            let locations = catalog.indexedLocations()
+            let manifestKey = cacheKey(parts: ["reachability-manifest-v1"] + request.inputs)
+            let url = root.appendingPathComponent("manifests", isDirectory: true)
+                .appendingPathComponent(manifestKey + ".txt")
+            var old = ShapeManifest.load(url) ?? ShapeManifest()
+            var updated = ShapeManifest()
+            func rootShape(_ name: String) -> String? {
+                guard let location = locations[name], !location.entryPath.contains("!") else { return nil }
+                guard let file = try? catalog.load(binary: name) else { return nil }
+                return reachabilityMemberShape(of: file)
+            }
+            for name in fingerprints.keys.sorted() {
+                let fingerprint = fingerprints[name] ?? ""
+                if let previous = old.entries[name], previous.fingerprint == fingerprint {
+                    var entry = previous
+                    if entry.shape == nil, let shape = rootShape(name) {
+                        entry.shape = shape
+                    }
+                    updated.entries[name] = entry
+                    shapeParts.append("\(name)=\(previous.token)")
+                } else if let previous = old.entries[name] {
+                    // The archive entry changed. Only a body edit is a reuse;
+                    // parse this class to compare its member shape.
+                    var shape: String?
+                    do {
+                        if let file = try catalog.load(binary: name) {
+                            shape = reachabilityMemberShape(of: file)
+                        }
+                    } catch {}
+                    if let shape, let oldShape = previous.shape, oldShape == shape {
+                        updated.entries[name] = ManifestEntry(
+                            fingerprint: fingerprint, token: previous.token, shape: shape)
+                        shapeParts.append("\(name)=\(previous.token)")
+                    } else {
+                        let token = shape.map { "s:" + $0 } ?? ("fp:" + fingerprint)
+                        updated.entries[name] = ManifestEntry(
+                            fingerprint: fingerprint, token: token, shape: shape)
+                        shapeParts.append("\(name)=\(token)")
+                    }
+                } else {
+                    // Root application classes are few: remember their member
+                    // shapes now so a later rebuild that touches them can tell
+                    // a body edit from a structural change even before they
+                    // become reachable. Nested library jars are left lazy.
+                    let shape = rootShape(name)
+                    let token = shape.map { "s:" + $0 } ?? ("fp:" + fingerprint)
+                    updated.entries[name] = ManifestEntry(
+                        fingerprint: fingerprint, token: token, shape: shape)
+                    shapeParts.append("\(name)=\(token)")
+                }
+            }
+            old = updated
+            self.manifest = old
+            self.manifestURL = url
+            self.catalog = catalog
+            self.manifestInputNames = Set(fingerprints.keys)
+            // Eagerly parsed non-jar inputs (for example a class directory
+            // next to a jar) have no ZIP fingerprint; hash their shapes.
+            for (name, file) in workingClasses where fingerprints[name] == nil
+                && !isPlatformClassName(name)
+            {
+                if old.entries[name] == nil && !name.hasPrefix("java/") && !name.hasPrefix("jdk/") {
+                    shapeParts.append("eager:\(name)=\(reachabilityMemberShape(of: file))")
+                }
+            }
+        } else {
+            for name in workingClasses.keys.sorted() where !isPlatformClassName(name) {
+                if let file = workingClasses[name] {
+                    shapeParts.append("\(name)=\(reachabilityMemberShape(of: file))")
+                }
+            }
+            self.manifest = nil
+            self.manifestURL = nil
+            self.catalog = nil
+            self.manifestInputNames = []
+        }
+        let contextKey = cacheKey(parts: contextParts + shapeParts)
+        let summaryURL = root.appendingPathComponent("summaries", isDirectory: true)
+            .appendingPathComponent(contextKey + ".bin")
+        self.store = ReachabilitySummaryStore(fileURL: summaryURL)
+    }
+
+    /// Persist newly scanned summaries and remember the shapes of classes
+    /// loaded during this build (without changing their context tokens).
+    func finish(loadedClasses: [String: ClassFile]) {
+        if var manifest {
+            var changed = false
+            for name in manifest.entries.keys {
+                guard let file = loadedClasses[name], manifest.entries[name]?.shape == nil else { continue }
+                manifest.entries[name]?.shape = reachabilityMemberShape(of: file)
+                changed = true
+            }
+            if changed || manifestURL != nil {
+                manifest.save(manifestURL!)
+            }
+            self.manifest = manifest
+        }
+        store?.save()
+    }
+
+    var summaryStore: ReachabilitySummaryStore? { store }
+}

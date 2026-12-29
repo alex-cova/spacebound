@@ -42,6 +42,7 @@ struct BuildRecord: Codable {
             layers["build_record"] = ["hit": true]
             layers["module_index"] = ["skipped": true]
             layers["object"] = ["skipped": true]
+            layers["reachability"] = ["skipped": true]
             layers["link"] = ["skipped": true]
             stats["cache_layers"] = layers
         }
@@ -57,6 +58,20 @@ struct BuildRecord: Codable {
         stats["ir_cache_hits"] = 0
         stats["metadata_modules"] = 0
         stats["reachability_outer_passes"] = 0
+        stats["reachability_summary_hits"] = 0
+        stats["reachability_summary_misses"] = 0
+        stats["reachability_summary_recorded"] = 0
+        stats["reachability_summary_loaded"] = 0
+        stats["reachability_summary_verified_passes"] = 0
+        for key in [
+            "reachability_summary_load_seconds", "reachability_summary_save_seconds",
+            "reachability_summary_decode_seconds", "reachability_summary_replay_seconds",
+            "reachability_summary_scan_seconds", "reachability_summary_drain_seconds",
+            "reachability_summary_start_seconds",
+        ] {
+            stats[key] = 0.0
+        }
+        stats["reachability_summary_scan_calls"] = 0
         stats["link_skipped"] = true
         stats["up_to_date"] = true
         stats["peak_rss_bytes"] = peakResidentSetBytes()
