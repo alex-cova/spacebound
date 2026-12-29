@@ -1,5 +1,12 @@
 import ClassFile
 
+/// Why reflection inference could not bound a site. Only the first case is
+/// known at build time to depend on a name computed at run time.
+public enum ReflectionUnresolvedKind: String, Hashable, Sendable {
+    case computedClassName
+    case other
+}
+
 /// A reflection site whose target cannot be proven from bytecode alone.
 /// Strict inferred builds reject these; default inferred builds retain a
 /// conservative fallback for their declared scope.
@@ -10,10 +17,11 @@ public struct ReflectionUnresolvedSite: Hashable, Sendable {
     public let reason: String
     public let fallbackScope: String
     public let suggestedHint: String
+    public let kind: ReflectionUnresolvedKind
 
     public init(
         caller: MethodRef, offset: Int, operation: String, reason: String,
-        fallbackScope: String, suggestedHint: String
+        fallbackScope: String, suggestedHint: String, kind: ReflectionUnresolvedKind = .other
     ) {
         self.caller = caller
         self.offset = offset
@@ -21,6 +29,7 @@ public struct ReflectionUnresolvedSite: Hashable, Sendable {
         self.reason = reason
         self.fallbackScope = fallbackScope
         self.suggestedHint = suggestedHint
+        self.kind = kind
     }
 }
 
@@ -263,11 +272,12 @@ private final class Engine {
     }
 
     private func recordUnresolved(
-        offset: Int, operation: String, reason: String, fallbackScope: String, hint: String
+        offset: Int, operation: String, reason: String, fallbackScope: String, hint: String,
+        kind: ReflectionUnresolvedKind = .other
     ) {
         let site = ReflectionUnresolvedSite(
             caller: caller, offset: offset, operation: operation, reason: reason,
-            fallbackScope: fallbackScope, suggestedHint: hint)
+            fallbackScope: fallbackScope, suggestedHint: hint, kind: kind)
         if explicitHintCloses(site) { return }
         outcome.unresolved.insert(site)
     }
@@ -697,7 +707,7 @@ private final class Engine {
                 }
                 let hintName = stringValue(args.first).map { "{\"type\":\"\($0)\"}" } ?? "a reachability-metadata reflection entry"
                 unresolved(offset, operation: "Class.forName", reason: "class name is not a constant", scope: "application",
-                    hint: hintName)
+                    hint: hintName, kind: stringValue(args.first) == nil ? .computedClassName : .other)
                 return [.other]
             case "getMethod", "getDeclaredMethod", "getConstructor", "getDeclaredConstructor",
                 "getMethods", "getDeclaredMethods", "getConstructors", "getDeclaredConstructors",
@@ -826,7 +836,8 @@ private final class Engine {
                 return [.classType(type)]
             }
             unresolved(offset, operation: "ClassLoader.loadClass", reason: "class name is not a constant",
-                scope: "application", hint: "a reachability-metadata reflection entry")
+                scope: "application", hint: "a reachability-metadata reflection entry",
+                kind: stringValue(args.first) == nil ? .computedClassName : .other)
             return [.other]
         }
         if owner == "java/lang/invoke/MethodHandles" && (name == "lookup" || name == "publicLookup") {
@@ -1150,9 +1161,12 @@ private final class Engine {
     }
 
     private func unresolved(
-        _ offset: Int, operation: String, reason: String, scope: String, hint: String
+        _ offset: Int, operation: String, reason: String, scope: String, hint: String,
+        kind: ReflectionUnresolvedKind = .other
     ) {
-        recordUnresolved(offset: offset, operation: operation, reason: reason, fallbackScope: scope, hint: hint)
+        recordUnresolved(
+            offset: offset, operation: operation, reason: reason, fallbackScope: scope, hint: hint,
+            kind: kind)
     }
 
     private func stringValue(_ value: RValue?) -> String? {
@@ -1304,5 +1318,95 @@ private func jvmDescriptor(_ type: JvmType) -> String? {
             return nil
         }() else { return nil }
         return String(repeating: "[", count: dimensions) + base
+    }
+}
+
+private final class DiagnosticReflectionClasses {
+    let initial: [String: ClassFile]
+    let loader: (String) -> ClassFile?
+    var loaded: [String: ClassFile] = [:]
+
+    init(initial: [String: ClassFile], loader: @escaping (String) -> ClassFile?) {
+        self.initial = initial
+        self.loader = loader
+    }
+
+    func file(_ name: String) -> ClassFile? {
+        if let file = initial[name] { return file }
+        if let file = loaded[name] { return file }
+        guard let file = loader(name) else { return nil }
+        loaded[name] = file
+        return file
+    }
+
+    func method(_ ref: MethodRef) -> (ClassFile, MethodInfo)? {
+        guard let file = file(ref.className),
+            let method = file.methods.first(where: {
+                $0.name == ref.name && $0.descriptor == ref.descriptor
+            }), method.code != nil
+        else { return nil }
+        return (file, method)
+    }
+
+    func resolveMethod(owner: String, name: String, descriptor: String) -> MethodRef? {
+        var seen = Set<String>()
+        var pending = [owner]
+        while let current = pending.popLast() {
+            guard seen.insert(current).inserted, let file = file(current) else { continue }
+            if file.methods.contains(where: { $0.name == name && $0.descriptor == descriptor }) {
+                return MethodRef(className: current, name: name, descriptor: descriptor)
+            }
+            pending += file.interfaces
+            if let superClass = file.superClass { pending.append(superClass) }
+        }
+        return nil
+    }
+
+    func ancestors(_ name: String) -> [String] {
+        var out: [String] = []
+        var seen = Set<String>([name])
+        var current = name
+        while let file = file(current), let superClass = file.superClass, seen.insert(superClass).inserted {
+            out.append(superClass)
+            current = superClass
+        }
+        return out
+    }
+}
+
+/// Reachable application methods whose `Class.forName` or
+/// `ClassLoader.loadClass` argument is computed at run time. This is a
+/// diagnostic-only pass in modes that do not otherwise run reflection
+/// inference; it does not add roots or requirements.
+public func computedClassNameReflectionSites(
+    methods: [MethodRef], classes: [String: ClassFile],
+    applicationClasses: Set<String>,
+    load: @escaping (String) -> ClassFile? = { _ in nil }
+) -> [ReflectionUnresolvedSite] {
+    let resolver = DiagnosticReflectionClasses(initial: classes, loader: load)
+    let dependencies = ReflectionInferenceDependencies(
+        load: { resolver.file($0) },
+        resolveMethod: { resolver.resolveMethod(owner: $0, name: $1, descriptor: $2) },
+        body: { resolver.method($0) },
+        ancestors: { resolver.ancestors($0) },
+        isPlatform: { isPlatformClassName($0) },
+        metadataHints: [])
+    var found = Set<ReflectionUnresolvedSite>()
+    var seenMethods = Set<MethodRef>()
+    for ref in methods.sorted(by: {
+        ($0.className, $0.name, $0.descriptor) < ($1.className, $1.name, $1.descriptor)
+    }) where applicationClasses.contains(ref.className) {
+        guard seenMethods.insert(ref).inserted, let (classFile, method) = resolver.method(ref),
+            let code = method.code, ReflectionInference.mentionsReflection(classFile, code)
+        else { continue }
+        let outcome = ReflectionInference.inspect(
+            caller: ref, classFile: classFile, method: method, dependencies: dependencies)
+        for site in outcome.unresolved where site.kind == .computedClassName {
+            found.insert(site)
+        }
+    }
+    return found.sorted {
+        ($0.caller.className, $0.caller.name, $0.caller.descriptor, $0.offset, $0.operation)
+            < ($1.caller.className, $1.caller.name, $1.caller.descriptor, $1.offset, $1.operation)
     }
 }

@@ -114,6 +114,35 @@ struct ReflectionRequirementTests {
         let entry = MethodRef(className: "Main", name: "main", descriptor: "([Ljava/lang/String;)V")
         let result = computeReachability(
             entries: [entry], classes: ["Main": main], inferReflection: true)
-        #expect(result.unresolvedReflection.contains { $0.operation == "Class.forName" })
+        #expect(result.unresolvedReflection.contains {
+            $0.operation == "Class.forName" && $0.kind == .computedClassName
+        })
+        let sites = computedClassNameReflectionSites(
+            methods: [entry], classes: ["Main": main], applicationClasses: ["Main"])
+        #expect(sites.count == 1)
+        #expect(sites.first?.kind == .computedClassName)
+        #expect(computedClassNameReflectionSites(
+            methods: [entry], classes: ["Main": main], applicationClasses: []).isEmpty)
+    }
+
+    @Test func onlyComputedClassNamesProduceWarnings() {
+        let asm = Asm()
+        let forName = asm.methodref(
+            owner: "java/lang/Class", name: "forName", desc: "(Ljava/lang/String;)Ljava/lang/Class;")
+        let target = asm.string("Target")
+        func hi(_ value: Int) -> UInt8 { UInt8((value >> 8) & 0xFF) }
+        func lo(_ value: Int) -> UInt8 { UInt8(value & 0xFF) }
+        let code: [UInt8] = [
+            0x12, UInt8(target),
+            0xb8, hi(forName), lo(forName),
+            0x57, 0xb1,
+        ]
+        let main = asm.build(thisClass: "Main", methods: [
+            .init(access: 0x0009, name: "main", desc: "([Ljava/lang/String;)V",
+                  maxStack: 1, maxLocals: 1, code: code, handlers: []),
+        ])
+        let entry = MethodRef(className: "Main", name: "main", descriptor: "([Ljava/lang/String;)V")
+        #expect(computedClassNameReflectionSites(
+            methods: [entry], classes: ["Main": main], applicationClasses: ["Main"]).isEmpty)
     }
 }

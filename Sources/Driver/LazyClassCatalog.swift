@@ -2,6 +2,25 @@ import Analysis
 import ClassFile
 import Foundation
 
+/// A class that an input indexed but could not supply when the build needed
+/// it. Its location and cause must reach the user instead of becoming a
+/// generic "unloaded class" diagnostic later.
+public struct ClassLoadFailure: Error, CustomStringConvertible, Sendable, Hashable {
+    public let binaryName: String
+    public let location: String
+    public let reason: String
+
+    public init(binaryName: String, location: String, reason: String) {
+        self.binaryName = binaryName
+        self.location = location
+        self.reason = reason
+    }
+
+    public var description: String {
+        "cannot load class \(binaryName.replacingOccurrences(of: "/", with: ".")): \(reason)"
+    }
+}
+
 /// Parses `.class` bytes on demand from a `ClassIndex` (jar ingest).
 public final class LazyClassCatalog: @unchecked Sendable {
     private let index: ClassIndex
@@ -10,6 +29,7 @@ public final class LazyClassCatalog: @unchecked Sendable {
     private var cache: [String: ClassFile] = [:]
     private var loadOrder: [String] = []
     private var manifests: [String: JarManifest?] = [:]
+    private var failures: [String: ClassLoadFailure] = [:]
 
     public init(index: ClassIndex, preloaded: [String: ClassFile] = [:]) {
         self.index = index
@@ -51,29 +71,46 @@ public final class LazyClassCatalog: @unchecked Sendable {
         lock.withLock { loadOrder }
     }
 
+    /// Every indexed class whose read or parse has failed, by binary name.
+    public var loadFailures: [String: ClassLoadFailure] {
+        lock.withLock { failures }
+    }
+
     /// Load by binary name when present in the index; returns nil if unknown.
     @discardableResult
     public func load(binary name: String) throws -> ClassFile? {
         if let cached = lock.withLock({ cache[name] }) {
             return cached
         }
+        if let failure = lock.withLock({ failures[name] }) {
+            throw failure
+        }
         guard let location = index.locations[name] else {
             return nil
         }
-        let data = try lock.withLock { try reader.read(location) }
-        let parsed = withoutDeadBranches(try ClassFile.parse(data, source: location.displayName))
-        if parsed.minorVersion == 65535 || !acceptedMajorVersions.contains(parsed.majorVersion) {
-            throw ClassFileError(
-                source: location.displayName, offset: 6,
-                message: "class-file version \(parsed.majorVersion).\(parsed.minorVersion) is unsupported; Java 5 (49) to 27 (71) only")
-        }
-        lock.withLock {
-            if cache[name] == nil {
-                cache[name] = parsed
-                loadOrder.append(name)
+        do {
+            let data = try lock.withLock { try reader.read(location) }
+            let parsed = withoutDeadBranches(try ClassFile.parse(data, source: location.displayName))
+            if parsed.minorVersion == 65535 || !acceptedMajorVersions.contains(parsed.majorVersion) {
+                throw ClassFileError(
+                    source: location.displayName, offset: 6,
+                    message: "class-file version \(parsed.majorVersion).\(parsed.minorVersion) is unsupported; Java 5 (49) to 27 (71) only")
             }
+            lock.withLock {
+                if cache[name] == nil {
+                    cache[name] = parsed
+                    loadOrder.append(name)
+                }
+            }
+            return lock.withLock { cache[name] }
+        } catch {
+            let failure = ClassLoadFailure(
+                binaryName: name, location: location.displayName, reason: String(describing: error))
+            lock.withLock {
+                if failures[name] == nil { failures[name] = failure }
+            }
+            throw error
         }
-        return lock.withLock { cache[name] }
     }
 
     /// The manifest of the jar that holds a class. Nil for a class that is not

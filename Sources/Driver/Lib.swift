@@ -340,6 +340,7 @@ public func runLib(_ request: LibRequest) throws {
                 findsResources: reachability.findsResources,
                 makesProxies: reachability.makesProxies))
         }
+        try throwInputLoadFailures(universe.lazyCatalog)
         var analyzed: [MethodRef: MethodAnalysis] = [:]
         var diagnostics: [UnsupportedDiagnostic] = []
         for ref in reachableMethods.sorted(by: methodRefLess) {

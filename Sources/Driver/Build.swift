@@ -500,6 +500,31 @@ private func writeStatsFile(_ stats: Data, path: String) throws {
     }
 }
 
+/// A lazy input class that failed to read or parse is an input error, not a
+/// missing class. Surface it before codegen can turn it into an "unloaded
+/// class" diagnostic or a runtime NoClassDefFoundError.
+func throwInputLoadFailures(_ catalog: LazyClassCatalog?) throws {
+    guard let failures = catalog?.loadFailures, !failures.isEmpty else { return }
+    let messages = failures.values.sorted {
+        ($0.binaryName, $0.location) < ($1.binaryName, $1.location)
+    }.map(\.description)
+    throw BuildError.io(messages.joined(separator: "\n"))
+}
+
+/// Reachable application code may load a class that the image omits when the
+/// name is computed at run time. Warn, without changing the build's roots.
+private func computedClassNameWarning(_ sites: [ReflectionUnresolvedSite]) -> String? {
+    guard !sites.isEmpty else { return nil }
+    let shown = sites.prefix(10).map { site in
+        let caller = "\(dotted(site.caller.className)).\(site.caller.name)\(site.caller.descriptor)"
+        return "  \(caller) @\(site.offset): \(site.operation) computes the class name at run time"
+    }
+    let more = sites.count > 10 ? "\n  and \(sites.count - 10) more" : ""
+    return "spacebound: warning: \(sites.count) reflection site(s) load a class by a computed name; "
+        + "the class may be missing from the image. Use a constant name, add reachability metadata, "
+        + "or pass --reflection=full.\n" + shown.joined(separator: "\n") + more + "\n"
+}
+
 /// The build succeeds without these classes, so say which code cannot work.
 private func missingClassesWarning(_ names: Set<String>) -> String? {
     guard !names.isEmpty else { return nil }
@@ -677,19 +702,25 @@ private func buildExecutable(
     var requirements: ReflectionRequirements = [:]
     var applicationRoots = Set<MethodRef>()
     let applicationInference = request.reflection == .inferred || request.inferApplicationReflection
-    if request.reflection == .app || request.reflection == .inferred {
+    func mainInputClassNames() throws -> Set<String> {
+        var names = Set<String>()
         if let neighbors = universe.lazyCatalog?.neighbors(of: mainBinaryName) {
-            reflectedClasses = Set(neighbors)
+            names = Set(neighbors)
         } else {
-            for input in request.inputs where reflectedClasses.isEmpty {
-                reflectedClasses = Set(try ClassSource.neighbors(of: mainBinaryName, inInput: input) ?? [])
+            for input in request.inputs where names.isEmpty {
+                names = Set(try ClassSource.neighbors(of: mainBinaryName, inInput: input) ?? [])
             }
         }
         if let generated = request.generatedInput {
             for file in try ClassSource.load(path: generated) {
-                reflectedClasses.insert(try ClassFile.parse(file.data, source: file.name).thisClass)
+                names.insert(try ClassFile.parse(file.data, source: file.name).thisClass)
             }
         }
+        return names
+    }
+    let mainInputClasses = request.reflection == .full ? Set<String>() : try mainInputClassNames()
+    if request.reflection == .app || request.reflection == .inferred {
+        reflectedClasses = mainInputClasses
         for name in reflectedClasses.sorted() {
             guard let classFile = try workingClasses[name] ?? loadClass?(name) else { continue }
             workingClasses[name] = classFile
@@ -831,6 +862,7 @@ private func buildExecutable(
             }
         }
     }
+    try throwInputLoadFailures(resourceCatalog)
     // The first search finds the classes whose annotations have expressions,
     // and the second one the methods of the JDK that these name.
     var requiredMethods: Set<MethodRef>?
@@ -1348,6 +1380,7 @@ private func buildExecutable(
         }
     }
 
+    try throwInputLoadFailures(resourceCatalog)
     explain(request.why, in: reachability, classes: allClasses)
     if !diagnostics.isEmpty {
         if let path = request.statsJson {
@@ -1430,6 +1463,19 @@ private func buildExecutable(
         compiledMethods.insert(ref)
     }
     var warnings = exportWarnings
+    if request.reflection != .full {
+        let sites = computedClassNameReflectionSites(
+            methods: reachability.methods.sorted(by: methodRefLess),
+            classes: allClasses, applicationClasses: mainInputClasses,
+            load: { name in
+                if let loaded = workingClasses[name] { return loaded }
+                return (try? resourceCatalog?.load(binary: name)) ?? nil
+            })
+        if let warning = computedClassNameWarning(sites) {
+            writeStandardError(warning)
+            warnings.append(warning)
+        }
+    }
     var missingClasses = MissingClasses.none
     if request.missingClasses == .runtime {
         let inputCatalog = universe.lazyCatalog

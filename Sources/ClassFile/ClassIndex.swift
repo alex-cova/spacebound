@@ -53,10 +53,11 @@ extension ClassSource {
         guard path.hasSuffix(".jar") || path.hasSuffix(".zip") else {
             throw ClassSourceError.unsupported(path)
         }
-        let archive = try Archive(url: URL(fileURLWithPath: path), accessMode: .read)
+        let archive = try InputArchive.open(url: URL(fileURLWithPath: path), location: path)
         var locations: [String: ClassLocation] = [:]
         try indexArchive(
-            archive, jarPath: path, prefix: path + "!", depth: 0, into: &locations)
+            archive, jarPath: path, prefix: path + "!", archiveLocation: path, depth: 0,
+            into: &locations)
         return ClassIndex(locations: locations)
     }
 
@@ -88,7 +89,9 @@ extension ClassSource {
     /// The class files of a jar and the names of their classes. A jar whose
     /// manifest says `Multi-Release: true` has classes for later releases
     /// under `META-INF/versions`. Module descriptors are no classes.
-    static func classEntries(of archive: Archive) throws -> [(name: String, entry: Entry)] {
+    static func classEntries(
+        of archive: Archive, location: String
+    ) throws -> [(name: String, entry: Entry)] {
         let versions = "META-INF/versions/"
         var found: [(name: String, entry: Entry)] = []
         var versioned: [String: (release: Int, entry: Entry)] = [:]
@@ -104,7 +107,7 @@ extension ClassSource {
             guard let slash = rest.firstIndex(of: "/"), let release = Int(rest[..<slash]), release <= Self.release
             else { continue }
             if isMultiRelease == nil {
-                isMultiRelease = try manifest(of: archive)["Multi-Release"]?.lowercased() == "true"
+                isMultiRelease = try manifest(of: archive, location: location)["Multi-Release"]?.lowercased() == "true"
             }
             let binary = String(rest[rest.index(after: slash)...])
             if isMultiRelease == true, release > versioned[binary]?.release ?? 8 { versioned[binary] = (release, entry) }
@@ -123,11 +126,20 @@ extension ClassSource {
         return JarManifest(data).main
     }
 
+    private static func manifest(
+        of archive: Archive, location: String
+    ) throws -> [String: String] {
+        guard let entry = archive["META-INF/MANIFEST.MF"] else { return [:] }
+        let data = try InputArchive.extract(archive, entry, from: location)
+        return JarManifest(data).main
+    }
+
     static func indexArchive(
-        _ archive: Archive, jarPath: String, prefix: String, depth: Int,
-        into locations: inout [String: ClassLocation]
+        _ archive: Archive, jarPath: String, prefix: String, archiveLocation: String,
+        depth: Int, into locations: inout [String: ClassLocation]
     ) throws {
-        for (binary, entry) in try classEntries(of: archive) where locations[binary] == nil {
+        for (binary, entry) in try classEntries(of: archive, location: archiveLocation)
+        where locations[binary] == nil {
             let fingerprint = "\(entry.checksum)-\(entry.uncompressedSize)"
             locations[binary] = ClassLocation(
                 displayName: prefix + entry.path,
@@ -136,13 +148,13 @@ extension ClassSource {
         }
         for entry in archive {
             if depth < 8, entry.path.hasSuffix(".jar") || entry.path.hasSuffix(".zip") {
-                var data = Data()
-                _ = try archive.extract(entry, skipCRC32: false, consumer: { data.append($0) })
-                let nested = try Archive(data: data, accessMode: .read)
+                let data = try InputArchive.extract(archive, entry, from: archiveLocation)
+                let nestedLocation = prefix + entry.path
+                let nested = try InputArchive.open(data: data, location: nestedLocation)
                 try indexNestedArchive(
                     nested, outerJarPath: jarPath, nestedEntryPath: entry.path,
-                    displayPrefix: prefix + entry.path + "!", depth: depth + 1,
-                    into: &locations)
+                    displayPrefix: prefix + entry.path + "!", archiveLocation: nestedLocation,
+                    depth: depth + 1, into: &locations)
             }
         }
     }
@@ -151,9 +163,11 @@ extension ClassSource {
     /// are recorded relative to that outer archive.
     static func indexNestedArchive(
         _ nested: Archive, outerJarPath: String, nestedEntryPath: String,
-        displayPrefix: String, depth: Int, into locations: inout [String: ClassLocation]
+        displayPrefix: String, archiveLocation: String, depth: Int,
+        into locations: inout [String: ClassLocation]
     ) throws {
-        for (binary, entry) in try classEntries(of: nested) where locations[binary] == nil {
+        for (binary, entry) in try classEntries(of: nested, location: archiveLocation)
+        where locations[binary] == nil {
             let fingerprint = "\(entry.checksum)-\(entry.uncompressedSize)"
             locations[binary] = ClassLocation(
                 displayName: displayPrefix + entry.path,
@@ -163,14 +177,14 @@ extension ClassSource {
         }
         for entry in nested {
             if depth < 8, entry.path.hasSuffix(".jar") || entry.path.hasSuffix(".zip") {
-                var data = Data()
-                _ = try nested.extract(entry, skipCRC32: false, consumer: { data.append($0) })
-                let inner = try Archive(data: data, accessMode: .read)
+                let data = try InputArchive.extract(nested, entry, from: archiveLocation)
+                let innerLocation = archiveLocation + "!" + entry.path
+                let inner = try InputArchive.open(data: data, location: innerLocation)
                 try indexNestedArchive(
                     inner, outerJarPath: outerJarPath,
                     nestedEntryPath: nestedEntryPath + "!" + entry.path,
-                    displayPrefix: displayPrefix + entry.path + "!", depth: depth + 1,
-                    into: &locations)
+                    displayPrefix: displayPrefix + entry.path + "!",
+                    archiveLocation: innerLocation, depth: depth + 1, into: &locations)
             }
         }
     }
@@ -219,9 +233,7 @@ public final class JarReader {
         guard let entry = jar.entries[path] else {
             throw ClassSourceError.notFound((["\(jarPath):"] + nested.map { $0 + "!" } + [path]).joined())
         }
-        var data = Data()
-        _ = try jar.archive.extract(entry, skipCRC32: false, consumer: { data.append($0) })
-        return data
+        return try InputArchive.extract(jar.archive, entry, from: ([jarPath] + nested).joined(separator: "!"))
     }
 
     private func open(_ jarPath: String, nested: [String]) throws -> OpenJar {
@@ -229,10 +241,10 @@ public final class JarReader {
         if let jar = jars[key] { return jar }
         let archive: Archive
         if let last = nested.last {
-            archive = try Archive(
-                data: try read(last, inJar: jarPath, nested: nested.dropLast()), accessMode: .read)
+            archive = try InputArchive.open(
+                data: try read(last, inJar: jarPath, nested: nested.dropLast()), location: key)
         } else {
-            archive = try Archive(url: URL(fileURLWithPath: jarPath), accessMode: .read)
+            archive = try InputArchive.open(url: URL(fileURLWithPath: jarPath), location: jarPath)
         }
         // The first of two entries with one name counts, as in the index.
         let jar = OpenJar(

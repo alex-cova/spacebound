@@ -50,8 +50,8 @@ public enum ClassSource {
             return try loadDirectory(path)
         }
         if path.hasSuffix(".jar") || path.hasSuffix(".zip") {
-            let archive = try Archive(url: URL(fileURLWithPath: path), accessMode: .read)
-            return try loadArchive(archive, prefix: path + "!", depth: 0)
+            let archive = try InputArchive.open(url: URL(fileURLWithPath: path), location: path)
+            return try loadArchive(archive, prefix: path + "!", archiveLocation: path, depth: 0)
         }
         if path.hasSuffix(".class") {
             return [ClassEntry(name: path, data: try Data(contentsOf: URL(fileURLWithPath: path)))]
@@ -74,19 +74,22 @@ public enum ClassSource {
         return out.sorted { $0.name < $1.name }
     }
 
-    static func loadArchive(_ archive: Archive, prefix: String, depth: Int) throws -> [ClassEntry] {
+    static func loadArchive(
+        _ archive: Archive, prefix: String, archiveLocation: String, depth: Int
+    ) throws -> [ClassEntry] {
         var out: [ClassEntry] = []
-        for (_, entry) in try classEntries(of: archive) {
-            var data = Data()
-            _ = try archive.extract(entry, skipCRC32: false, consumer: { data.append($0) })
+        for (_, entry) in try classEntries(of: archive, location: archiveLocation) {
+            let data = try InputArchive.extract(archive, entry, from: archiveLocation)
             out.append(ClassEntry(name: prefix + entry.path, data: data))
         }
         for entry in archive {
             if depth < 8, entry.path.hasSuffix(".jar") || entry.path.hasSuffix(".zip") {
-                var data = Data()
-                _ = try archive.extract(entry, skipCRC32: false, consumer: { data.append($0) })
-                let nested = try Archive(data: data, accessMode: .read)
-                out += try loadArchive(nested, prefix: prefix + entry.path + "!", depth: depth + 1)
+                let data = try InputArchive.extract(archive, entry, from: archiveLocation)
+                let nestedLocation = prefix + entry.path
+                let nested = try InputArchive.open(data: data, location: nestedLocation)
+                out += try loadArchive(
+                    nested, prefix: prefix + entry.path + "!", archiveLocation: nestedLocation,
+                    depth: depth + 1)
             }
         }
         return out.sorted { $0.name < $1.name }
@@ -134,7 +137,8 @@ public enum ClassSource {
             }
         }
         guard path.hasSuffix(".jar") || path.hasSuffix(".zip") else { return [] }
-        let archive = try reader?.cachedArchive(path: path, nested: []) ?? Archive(url: url, accessMode: .read)
+        let archive = try reader?.cachedArchive(path: path, nested: [])
+            ?? InputArchive.open(url: url, location: path)
         return try resources(
             in: archive, root: root, isIncluded: isIncluded, depth: 0,
             path: path, nestedPath: [], includeClassBytes: includeClassBytes, reader: reader)
@@ -151,6 +155,7 @@ public enum ClassSource {
     ) throws -> [Resource] {
         var out: [Resource] = []
         var nested: [Resource] = []
+        let archiveLocation = ([path] + nestedPath).joined(separator: "!")
         for entry in archive {
             // As the launcher of Spring Boot does.
             let classes = "BOOT-INF/classes/"
@@ -177,9 +182,7 @@ public enum ClassSource {
             // In a filtered scan (e.g. META-INF/services), reuse an already
             // open nested archive without decompressing the container again.
             if included && !omitted || isArchive && cached == nil {
-                var extracted = Data()
-                _ = try archive.extract(entry, skipCRC32: false, consumer: { extracted.append($0) })
-                data = extracted
+                data = try InputArchive.extract(archive, entry, from: archiveLocation)
             }
             if included {
                 out.append(Resource(root: isInClasses ? "\(root)/BOOT-INF/classes" : root, name: name, data: data))
@@ -187,8 +190,10 @@ public enum ClassSource {
             if isArchive {
                 let inner: Archive
                 if let cached { inner = cached }
-                else if let data { inner = try Archive(data: data, accessMode: .read) }
-                else { throw ClassSourceError.unsupported(entry.path) }
+                else if let data {
+                    inner = try InputArchive.open(
+                        data: data, location: ([path] + nextNested).joined(separator: "!"))
+                } else { throw ClassSourceError.unsupported(entry.path) }
                 nested += try resources(
                     in: inner, root: "\(root)/\(entry.path)", isIncluded: isIncluded, depth: depth + 1,
                     path: path, nestedPath: nextNested, includeClassBytes: includeClassBytes, reader: reader)
