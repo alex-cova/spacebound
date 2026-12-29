@@ -153,6 +153,8 @@ void spacebound_cover(char *place) {
     }
 }
 
+
+
 // Classes by the hash of their name, the newest first. Threads read a list
 // without a lock while another one adds to it under `class_tables_mu`: arrays
 // and proxies add classes while the program runs.
@@ -199,6 +201,108 @@ static reg_t *find_registered(const char *name) {
         }
     }
     return NULL;
+}
+
+// Registration records emitted by code generation into a linker section.
+// The section is writable so each record has an atomic "registration started"
+// state; the function pointer and roots are immutable.
+typedef struct sb_registration {
+    spacebound_class_t *meta;
+    void (*register_fn)(void);
+    void ***roots;
+    int32_t root_count;
+    int32_t state; // 0 pending, 1 in progress, 2 done
+    struct sb_registration *next;
+} sb_registration_t;
+
+#ifdef __APPLE__
+extern sb_registration_t sb_registrations_start[] __asm("section$start$__DATA$__sb_regs");
+extern sb_registration_t sb_registrations_end[] __asm("section$end$__DATA$__sb_regs");
+#else
+extern sb_registration_t sb_registrations_start[] __asm("__start_sb_regs") __attribute__((weak, visibility("hidden")));
+extern sb_registration_t sb_registrations_end[] __asm("__stop_sb_regs") __attribute__((weak, visibility("hidden")));
+#endif
+
+static sb_registration_t **registration_buckets;
+static int registration_indexed = 0;
+static pthread_mutex_t registration_mu = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t registration_cv = PTHREAD_COND_INITIALIZER;
+static _Thread_local sb_registration_t *registering_descriptor = NULL;
+
+static size_t registration_count(void) {
+    if (!sb_registrations_start) return 0;
+    return (size_t)(sb_registrations_end - sb_registrations_start);
+}
+
+static void index_registrations_locked(void) {
+    if (registration_indexed) return;
+    registration_buckets = SB_LAZY_TABLE(registration_buckets, CLASS_BUCKETS);
+    size_t count = registration_count();
+    for (size_t i = 0; i < count; i++) {
+        sb_registration_t *d = &sb_registrations_start[i];
+        if (!d->meta || !d->meta->name) continue;
+        size_t bucket = name_hash(NAME_HASH_START, d->meta->name, strlen(d->meta->name)) % CLASS_BUCKETS;
+        d->next = registration_buckets[bucket];
+        registration_buckets[bucket] = d;
+    }
+    registration_indexed = 1;
+}
+
+static sb_registration_t *registration_for_name_locked(const char *name) {
+    index_registrations_locked();
+    size_t bucket = name_hash(NAME_HASH_START, name, strlen(name)) % CLASS_BUCKETS;
+    for (sb_registration_t *d = registration_buckets[bucket]; d; d = d->next) {
+        if (d->meta && d->meta->name && strcmp(d->meta->name, name) == 0) return d;
+    }
+    return NULL;
+}
+
+// Run the lazy registration for a class name if a descriptor exists and the
+// class is not registered yet. Reentrant lookups are allowed; concurrent
+// threads wait for the registering thread.
+static void ensure_registered(const char *name) {
+    if (!name || !name[0]) return;
+    sb_registration_t *d = NULL;
+    pthread_mutex_lock(&registration_mu);
+    d = registration_for_name_locked(name);
+    while (d && d->state == 1 && registering_descriptor != d) {
+        pthread_cond_wait(&registration_cv, &registration_mu);
+    }
+    if (d && d->state == 0) {
+        d->state = 1;
+        registering_descriptor = d;
+        void (*function)(void) = d->register_fn;
+        pthread_mutex_unlock(&registration_mu);
+        function();
+        pthread_mutex_lock(&registration_mu);
+        d->state = 2;
+        registering_descriptor = NULL;
+        pthread_cond_broadcast(&registration_cv);
+    }
+    pthread_mutex_unlock(&registration_mu);
+}
+
+void spacebound_keep_registrations(const void *const *records, size_t count) {
+    // Table-driven startup: the launcher hands us every descriptor so the
+    // linker keeps them; run their registration functions from one runtime
+    // pass instead of one module constructor per class.
+    for (size_t i = 0; i < count; i++) {
+        const sb_registration_t *record = records[i];
+        if (record && record->meta && record->meta->name) {
+            ensure_registered(record->meta->name);
+        }
+    }
+}
+
+static void mark_registration_roots(void) {
+    size_t count = registration_count();
+    for (size_t i = 0; i < count; i++) {
+        sb_registration_t *d = &sb_registrations_start[i];
+        if (!d->roots || d->root_count <= 0) continue;
+        for (int32_t j = 0; j < d->root_count; j++) {
+            sb_gc_visit(d->roots[j]);
+        }
+    }
 }
 
 // Every class is itself a java.lang.Class object, so it starts with that class.
@@ -767,6 +871,10 @@ static spacebound_class_t *outlined_class(const char *name);
 
 static spacebound_class_t *lookup(const char *name) {
     reg_t *r = find_registered(name);
+    if (!r) {
+        ensure_registered(name);
+        r = find_registered(name);
+    }
     return r ? r->cls : outlined_class(name);
 }
 
@@ -15801,10 +15909,15 @@ typedef struct {
 static reflect_reg_t *bundle_for_name(const char *binaryName);
 
 static reflect_reg_t *bundle_for(spacebound_class_t *declaring) {
-    for (reflect_reg_t *r = SB_LAZY_TABLE(reflect_by_class, CLASS_BUCKETS)[address_hash(declaring) % CLASS_BUCKETS]; r; r = r->by_class) {
-        if (r->bundle.declaring == declaring) {
-            return r;
+    for (int attempt = 0; attempt < 2; attempt++) {
+        for (reflect_reg_t *r = SB_LAZY_TABLE(reflect_by_class, CLASS_BUCKETS)[address_hash(declaring) % CLASS_BUCKETS];
+             r; r = r->by_class) {
+            if (r->bundle.declaring == declaring) {
+                return r;
+            }
         }
+        if (!declaring || !declaring->name || attempt > 0) break;
+        ensure_registered(declaring->name);
     }
     return NULL;
 }
@@ -17086,6 +17199,7 @@ static void add_all_interfaces(const char *name, const char **all, int *count) {
             return;
         }
     }
+    ensure_registered(name);
     reg_t *known = find_registered(name);
     if (!known || *count == 256) {
         return;
@@ -18436,10 +18550,14 @@ static reflect_reg_t *bundle_for_name(const char *binaryName) {
     if (!binaryName) {
         return NULL;
     }
-    for (reflect_reg_t *r = *reflect_name_bucket(binaryName); r; r = r->by_name) {
-        if (strcmp(r->bundle.declaring->name, binaryName) == 0) {
-            return r;
+    for (int attempt = 0; attempt < 2; attempt++) {
+        for (reflect_reg_t *r = *reflect_name_bucket(binaryName); r; r = r->by_name) {
+            if (strcmp(r->bundle.declaring->name, binaryName) == 0) {
+                return r;
+            }
         }
+        if (attempt > 0) break;
+        ensure_registered(binaryName);
     }
     return NULL;
 }
@@ -34113,6 +34231,7 @@ static void library_visit_references(void); // in sb_library.h
 
 static void sb_gc_mark_roots(void) {
     forget_text_places();
+    mark_registration_roots();
     for (static_roots_t *e = static_roots; e; e = e->next) {
         for (int i = 0; i < e->count; i++) {
             sb_gc_visit(e->fields[i]);

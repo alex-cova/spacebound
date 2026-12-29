@@ -693,6 +693,7 @@ func hidingInternalSymbols(_ module: String) -> String {
     }
     return module.split(separator: "\n", omittingEmptySubsequences: false).map { raw in
         let line = String(raw)
+        if line.contains("section \"__DATA,__sb_regs") || line.contains("section \"sb_regs\"") { return line }
         if line.hasPrefix("define ") {
             var parts = line.components(separatedBy: " ")
             guard parts.count > 2, !parts.contains("hidden") else { return line }
@@ -750,6 +751,8 @@ struct ModuleGen {
     /// The classes whose layout the module has as numbers. See
     /// `MethodEmitter.layout(of:)`.
     var consultedLayouts: Set<String> = []
+    /// Registration records emitted for this module, kept by @llvm.compiler.used.
+    var registrationSymbols: [String] = []
     private var inlined: [String: String] = [:]
 
     init(classFile: ClassFile, methods: [(method: MethodInfo, analysis: MethodAnalysis)], context: CodegenContext) {
@@ -1001,7 +1004,7 @@ struct ModuleGen {
     /// line table doesn't say where one ends that another kind follows.
     private mutating func emitTraced(_ bodies: IRBuffer) {
         output.append(bodies)
-        for line in lineTables(of: traced, nodes: nodeLines) {
+        for line in lineTables(of: traced, nodes: nodeLines, alsoUsed: registrationSymbols) {
             emit(line)
         }
     }
@@ -1072,6 +1075,10 @@ struct ModuleGen {
         // Same late flush as the full path: static String initializers
         // are interned while the register body emits.
         emitStringConstants(stringConstants)
+        if !registrationSymbols.isEmpty {
+            emit("@llvm.used = appending global [\(registrationSymbols.count) x ptr] ["
+                + registrationSymbols.map { "ptr \($0)" }.joined(separator: ", ") + "], section \"llvm.metadata\"")
+        }
         for body in callers {
             emit(body)
         }
@@ -1456,13 +1463,13 @@ struct ModuleGen {
         }
         let registerFn = mangleRegister(className: classFile.thisClass)
         let meta = mangleClassMeta(className: classFile.thisClass)
+        let stem = mangleComponent(classFile.thisClass)
         var enumConstLabels: [(label: String, len: Int, global: String, ord: Int)] = []
         let enumInit = isEnumClass(classFile.thisClass, hierarchy: context.hierarchy)
             && context.clinits.contains(classFile.thisClass)
         // Without a compiled `<clinit>` the constants never exist, and this
         // module does not define their globals. The guard then traps.
         if enumInit, methods.contains(where: { $0.method.name == "<clinit>" }) {
-            let stem = mangleComponent(classFile.thisClass)
             for (constName, ord) in enumConstantFields(of: classFile) {
                 let global = mangleField(
                     className: classFile.thisClass, name: constName,
@@ -1476,18 +1483,63 @@ struct ModuleGen {
             }
         }
         // Static reference fields defined here, and singleton lambdas, are
-        // roots of the collector.
+        // roots of the collector. The descriptor section lets the collector
+        // find them without running the class registration first.
         var staticRoots = fieldGlobals.filter { $0.value == "@\($0.key) = global ptr null" }.map(\.key).sorted()
         staticRoots += lambdas.filter { $0.captureCount == 0 }.map { mangleLambdaSingleton(className: $0.className) }
         if !staticRoots.isEmpty {
             let list = staticRoots.map { "ptr @\($0)" }.joined(separator: ", ")
             emit("@.gcroots = private constant [\(staticRoots.count) x ptr] [\(list)]")
         }
+        // Eager setup that must be visible before class registration is looked
+        // up: static String ConstantValue fields and singleton lambda objects.
+        let singletonLambdas = lambdaArrays.filter { $0.singleton != nil }
+        let needsEnumBind = enumInit || methods.contains(where: { $0.method.name == "<clinit>" })
+            || context.interfaceClinits[classFile.thisClass] != nil
+            || classFile.methods.contains(where: { $0.name == "<clinit>" })
+        let hasEagerInit = !stringStaticInits.isEmpty || !singletonLambdas.isEmpty
+            || needsEnumBind || !enumConstLabels.isEmpty
+        let initFn = registerFn + "_init"
+        if hasEagerInit {
+            emit("define internal void @\(initFn)() \(LineTable.caller) {")
+            emit("entry:")
+            if enumInit || methods.contains(where: { $0.method.name == "<clinit>" })
+                || context.interfaceClinits[classFile.thisClass] != nil
+            {
+                emit(
+                    "  call void @spacebound_enum_bind_init(ptr @\(meta), ptr @\(mangleGuard(className: classFile.thisClass)))"
+                )
+            } else if classFile.methods.contains(where: { $0.name == "<clinit>" }) {
+                emit("  call void @spacebound_enum_bind_init(ptr @\(meta), ptr null)")
+            }
+            for entry in enumConstLabels {
+                emit(
+                    "  call void @spacebound_enum_bind_constant(ptr @\(meta), ptr \(constPtr(entry.label, entry.len)), i32 \(entry.ord), ptr @\(entry.global))"
+                )
+            }
+            for initEntry in stringStaticInits {
+                let (label, length) = stringConstant(initEntry.value, prefix: ".strinit")
+                emit("  %s\(initEntry.global) = call ptr @spacebound_new_string(ptr \(constPtr(label, length)), i32 \(length - 1))")
+                emit("  store ptr %s\(initEntry.global), ptr @\(initEntry.global)")
+            }
+            for (i, lam) in lambdaArrays.enumerated() {
+                guard let singleton = lam.singleton else { continue }
+                emit("  %lam\(i) = call ptr @spacebound_alloc(i64 8)")
+                emit("  store ptr @\(lam.meta), ptr %lam\(i)")
+                emit("  store ptr %lam\(i), ptr @\(singleton)")
+            }
+            emit("  ret void")
+            emit("}")
+            emit("@\"llvm.global_ctors\" = appending global [1 x { i32, ptr, ptr }] [{ i32, ptr, ptr } { i32 65535, ptr @\(initFn), ptr null }]")
+        }
+        let doneFlag = "sb_registered_\(stem)"
+        emit("@\(doneFlag) = internal global i8 0")
         emit("define internal void @\(registerFn)() \(LineTable.caller) {")
         emit("entry:")
-        if !staticRoots.isEmpty {
-            emit("  call void @spacebound_gc_register_statics(ptr @.gcroots, i32 \(staticRoots.count))")
-        }
+        emit("  %reg.done = load atomic i8, ptr @\(doneFlag) acquire, align 1")
+        emit("  %reg.is = icmp ne i8 %reg.done, 0")
+        emit("  br i1 %reg.is, label %reg.exit, label %reg.run")
+        emit("reg.run:")
         emit("  call void @spacebound_register_class(ptr @\(meta))")
         let serializationFlags = serializationHookFlags(of: classFile, in: context.hierarchy)
         if serializationFlags != 0 {
@@ -1575,38 +1627,14 @@ struct ModuleGen {
                 emit("  call void @spacebound_register_bean_method(ptr @\(meta), \(values.joined(separator: ", ")))")
             }
         }
-        // Reflection and Spring create objects of a compiled class without
-        // a generated __construct allocation. Record the JVM-like layout size.
         if let layout = self.layout(of: classFile.thisClass) {
             emit("  call void @spacebound_register_instance_size(ptr @\(meta), i64 \(layout.size))")
-        }
-        // `Class.forName` runs the initializer, and so do the constants of an enum.
-        if enumInit || methods.contains(where: { $0.method.name == "<clinit>" })
-            || context.interfaceClinits[classFile.thisClass] != nil
-        {
-            emit(
-                "  call void @spacebound_enum_bind_init(ptr @\(meta), ptr @\(mangleGuard(className: classFile.thisClass)))"
-            )
-        } else if classFile.methods.contains(where: { $0.name == "<clinit>" }) {
-            // Nothing that the build follows initializes the class. A name that
-            // the program puts together can still ask for it.
-            emit("  call void @spacebound_enum_bind_init(ptr @\(meta), ptr null)")
-        }
-        for entry in enumConstLabels {
-            emit(
-                "  call void @spacebound_enum_bind_constant(ptr @\(meta), ptr \(constPtr(entry.label, entry.len)), i32 \(entry.ord), ptr @\(entry.global))"
-            )
         }
         emitLoaderAdoption(meta: meta)
         emitLocaleAdoption(meta: meta)
         emitAddressAdoption(meta: meta)
         emitPatternErrorAdoption(meta: meta)
         emitJDKDataFiles()
-        for initEntry in stringStaticInits {
-            let (label, length) = stringConstant(initEntry.value, prefix: ".strinit")
-            emit("  %s\(initEntry.global) = call ptr @spacebound_new_string(ptr \(constPtr(label, length)), i32 \(length - 1))")
-            emit("  store ptr %s\(initEntry.global), ptr @\(initEntry.global)")
-        }
         for (i, lam) in lambdaArrays.enumerated() {
             emit("  call void @spacebound_register_class(ptr @\(lam.meta))")
             emit(
@@ -1615,15 +1643,29 @@ struct ModuleGen {
             emit(
                 "  call void @spacebound_register_direct_interfaces(ptr @\(lam.meta), ptr @\(lam.array), i32 \(lam.direct))"
             )
-            if let singleton = lam.singleton {
-                emit("  %lam\(i) = call ptr @spacebound_alloc(i64 8)")
-                emit("  store ptr @\(lam.meta), ptr %lam\(i)")
-                emit("  store ptr %lam\(i), ptr @\(singleton)")
+            if lam.singleton != nil {
+                // Singleton object creation is eager; meta registration is lazy.
             }
         }
+        emit("  store atomic i8 1, ptr @\(doneFlag) release, align 1")
+        emit("  br label %reg.exit")
+        emit("reg.exit:")
         emit("  ret void")
         emit("}")
-        emit("@\"llvm.global_ctors\" = appending global [1 x { i32, ptr, ptr }] [{ i32, ptr, ptr } { i32 65535, ptr @\(registerFn), ptr null }]")
+        let regSection = context.targetTriple.contains("apple") ? "__DATA,__sb_regs,regular,live_support" : "sb_regs"
+        let rootsPtr = staticRoots.isEmpty ? "ptr null" : "ptr @.gcroots"
+        let registrationName = "sb_registration_\(stem)"
+        emit(
+            "@\(registrationName) = global %sb_registration_t { ptr @\(meta), ptr @\(registerFn), \(rootsPtr), i32 \(staticRoots.count), i32 0, ptr null }, section \"\(regSection)\", align 8"
+        )
+        registrationSymbols.append("@\(registrationName)")
+        for (i, lam) in lambdaArrays.enumerated() {
+            let lambdaName = "sb_registration_\(stem)_lam\(i)"
+            emit(
+                "@\(lambdaName) = global %sb_registration_t { ptr @\(lam.meta), ptr @\(registerFn), ptr null, i32 0, i32 0, ptr null }, section \"\(regSection)\", align 8"
+            )
+            registrationSymbols.append("@\(lambdaName)")
+        }
     }
 
     /// JVMS §5.5 initialization state: 0 not started, 1 in progress (a

@@ -112,8 +112,18 @@ func isCall(_ line: String) -> Bool {
 
 extension ModuleGen {
     /// The tables of the module, and the metadata of its functions.
-    func lineTables(of functions: [TracedFunction], nodes: [String]) -> [String] {
-        guard !functions.isEmpty else { return [] }
+    func lineTables(
+        of functions: [TracedFunction], nodes: [String], alsoUsed: [String] = []
+    ) -> [String] {
+        guard !functions.isEmpty || !alsoUsed.isEmpty else { return [] }
+        if functions.isEmpty {
+            guard !alsoUsed.isEmpty else { return [] }
+            return [
+                "@llvm.used = appending global [\(alsoUsed.count) x ptr] ["
+                    + alsoUsed.map { "ptr \($0)" }.joined(separator: ", ")
+                    + "], section \"llvm.metadata\"",
+            ]
+        }
         let isApple = context.targetTriple.contains("apple")
         // The linker leaves out the entry of a method that it leaves out.
         let methods = isApple ? "__TEXT,__sb_methods,regular,live_support" : "sb_methods"
@@ -148,9 +158,15 @@ extension ModuleGen {
                 + "\(distance("sb_place.\(number)", from: "getelementptr (i8, ptr @sb_method.\(number), i64 4)")) }, "
                 + "section \"\(methods)\", align 4")
         }
-        out.append("@llvm.compiler.used = appending global [\(functions.count) x ptr] ["
-            + functions.indices.map { "ptr @sb_method.\($0)" }.joined(separator: ", ")
+        let used = functions.indices.map { "@sb_method.\($0)" }
+        out.append("@llvm.compiler.used = appending global [\(used.count) x ptr] ["
+            + used.map { "ptr \($0)" }.joined(separator: ", ")
             + "], section \"llvm.metadata\"")
+        if !alsoUsed.isEmpty {
+            out.append("@llvm.used = appending global [\(alsoUsed.count) x ptr] ["
+                + alsoUsed.map { "ptr \($0)" }.joined(separator: ", ")
+                + "], section \"llvm.metadata\"")
+        }
         out += [
             "attributes #0 = { nomerge }",
             "!llvm.dbg.cu = !{!0}",

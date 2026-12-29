@@ -1977,7 +1977,11 @@ private func buildExecutable(
         release: jdkRelease,
         outlines: try codegenContext.hasMemberClasses
             ? jdkCatalog.map { try outlines(of: reachability.classes, classes: reachability.classes.compactMap { workingClasses[$0] }, catalog: $0) } ?? []
-            : [])
+            : [],
+        registrationSymbols: Array(Set(
+            moduleNames.map { "sb_registration_\(mangleComponent($0))" }
+            + universe.libNames.map { "sb_registration_\(mangleComponent($0))" }
+        )).sorted())
     var resourceHash = SHA256.Digest()
     resources.data.withUnsafeBytes { resourceHash.update($0) }
     let resourceDigest = resourceHash.finalize()
@@ -2489,7 +2493,8 @@ struct ResourceImage {
 private func launcherSource(
     library: SwiftLibrary?, exports: ExportedAPI,
     mainMangled: String, mainGuard: String?, context: CodegenContext, generics: Bool, charsets: Bool,
-    resources: ResourceImage, release: JDKRelease?, outlines: [ClassOutline]
+    resources: ResourceImage, release: JDKRelease?, outlines: [ClassOutline],
+    registrationSymbols: [String] = []
 ) -> String {
     func slot(_ name: String, _ descriptor: String) -> Int {
         vtableIndex(of: name, descriptor: descriptor, in: context) ?? -1
@@ -2498,6 +2503,11 @@ private func launcherSource(
         "#include \"spacebound_runtime.h\"",
         "extern void \(mainMangled)(void *);",
     ]
+    if !registrationSymbols.isEmpty {
+        lines += registrationSymbols.map { "extern char \($0)[];" }
+        lines.append("static const void *const sb_keep_registrations[] = {"
+            + registrationSymbols.map { " (const void *)\($0)" }.joined(separator: ",") + " };")
+    }
     if let mainGuard {
         lines.append("extern void \(mainGuard)(void);")
     }
@@ -2557,6 +2567,9 @@ private func launcherSource(
         "int main(int argc, char **argv) {",
         "    spacebound_gc_start();",
     ]
+    if !registrationSymbols.isEmpty {
+        lines.append("    spacebound_keep_registrations(sb_keep_registrations, \(registrationSymbols.count));")
+    }
     if release != nil { lines.append("    spacebound_set_java_release(&java_release);") }
     if generics { lines.append("    spacebound_register_generics(&generics);") }
     if charsets { lines.append("    spacebound_register_charsets(\(converters.joined(separator: ", ")));") }

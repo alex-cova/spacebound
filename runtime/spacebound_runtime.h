@@ -23,6 +23,9 @@ extern _Thread_local spacebound_tls_block_t spacebound_tls_block;
 // emits one; builtin JDK stand-ins live in the runtime. It is also the
 // java.lang.Class object, so it starts with an object header (always
 // spacebound_Class_class) and any code that takes an Object can take it.
+// Keeps the registration-record array referenced by generated launchers.
+void spacebound_keep_registrations(const void *const *records, size_t count);
+
 typedef struct spacebound_class {
     struct spacebound_class *cls;
     const char *name;
