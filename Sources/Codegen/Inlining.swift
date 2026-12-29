@@ -63,8 +63,13 @@ extension ModuleGen {
                 stringConstants: &stringConstants, stringStaticInits: &stringStaticInits)
         }
         guard let body = bytes.map({ String(decoding: $0, as: UTF8.self) }), emitter.nodes?.changes == 0, emitter.emittedLambdas.isEmpty,
-            let header = body.firstIndex(of: "\n"), !body[header...].contains("@")
+            let header = body.firstIndex(of: "\n")
         else { return nil }
+        // Every method starts by computing its single TLS block address; the
+        // intrinsic does not make a class method ineligible for inlining.
+        let bodyForCheck = body.replacingOccurrences(
+            of: "  %sb.tls = call ptr @llvm.threadlocal.address.p0(ptr @spacebound_tls_block)\n", with: "")
+        guard !bodyForCheck[header...].contains("@") else { return nil }
         return "define available_externally " + body[..<header].dropFirst("define ".count)
             .replacingOccurrences(of: ") nounwind {", with: ") alwaysinline nounwind {") + body[header...]
     }

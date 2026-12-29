@@ -3,6 +3,7 @@ import Cache
 import ClassFile
 import Foundation
 import ZIPFoundation
+import BuildSupport
 
 /// One compiled library file in a dependency pack.
 public struct PackLibrary: Codable, Sendable, Hashable {

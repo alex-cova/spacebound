@@ -6,6 +6,7 @@ import Dispatch
 #elseif canImport(Glibc)
 import Glibc
 import Dispatch
+import BuildSupport
 #endif
 
 /// One file's identity in a watch snapshot. Directory timestamps are

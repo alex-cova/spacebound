@@ -1,5 +1,6 @@
 import Cache
 import Foundation
+import BuildSupport
 
 /// What a finished build leaves in the cache directory, so that the next one
 /// can tell that there is nothing to do.

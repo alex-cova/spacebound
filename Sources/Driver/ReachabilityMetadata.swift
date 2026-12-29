@@ -1,6 +1,7 @@
 import Analysis
 import ClassFile
 import Foundation
+import BuildSupport
 
 /// The reachability metadata in the inputs: what the program and its libraries
 /// reach by reflection only. `reachability-metadata.json` is the format since

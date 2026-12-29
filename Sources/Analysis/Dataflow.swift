@@ -205,7 +205,7 @@ public func analyzeMethod(
 
 /// Both inputs are in bytecode order. Each instruction belongs to one
 /// contiguous block, so the cursor advances at most once per instruction.
-func blockInstructionRanges(blocks: [BasicBlock], instructions: [Instruction]) -> [Int: Range<Int>] {
+public func blockInstructionRanges(blocks: [BasicBlock], instructions: [Instruction]) -> [Int: Range<Int>] {
     var ranges: [Int: Range<Int>] = [:]
     ranges.reserveCapacity(blocks.count)
     var cursor = 0

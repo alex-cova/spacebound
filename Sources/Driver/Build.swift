@@ -10,6 +10,7 @@ import ZIPFoundation
 import Darwin
 #elseif canImport(Glibc)
 import Glibc
+import BuildSupport
 #endif
 
 /// All inputs `spacebound build` needs, including the runtime sources
@@ -114,59 +115,6 @@ public struct BuildRequest: Sendable {
     }
 }
 
-public enum BuildError: Error, CustomStringConvertible, Sendable {
-    case noInputs
-    case noMainClass
-    case noMainManifest
-    case ambiguousMain([String])
-    case noSuchClass(String)
-    case noMainMethod(String)
-    case diagnostics([UnsupportedDiagnostic])
-    case unresolvedReflection([ReflectionUnresolvedSite])
-    case clangFailed(command: String, output: String)
-    case arFailed(command: String, output: String)
-    case io(String)
-    /// Command-line usage error (exit status 2).
-    case usage(String)
-    /// The build received SIGINT or SIGTERM.
-    case cancelled(Int32)
-
-    public var description: String {
-        switch self {
-        case .noInputs:
-            return "need at least one input JAR or directory"
-        case .usage(let message):
-            return message
-        case .cancelled(let signal):
-            return "interrupted by signal \(signal)"
-        case .noMainClass:
-            return "no class has a `public static void main(String[])` (use --main-class)"
-        case .noMainManifest:
-            return "no Main-Class in MANIFEST.MF (use --main-class)"
-        case .ambiguousMain(let candidates):
-            let names = candidates.sorted().joined(separator: ", ")
-            return "multiple main classes found, use --main-class (\(names))"
-        case .diagnostics(let diagnostics):
-            return diagnostics.map(\.description).joined(separator: "\n")
-        case .unresolvedReflection(let sites):
-            return sites.map { site in
-                "\(dotted(site.caller.className)).\(site.caller.name)\(site.caller.descriptor) at offset \(site.offset): "
-                    + "unresolved reflection site (\(site.operation)): \(site.reason). "
-                    + "Suggested hint: \(site.suggestedHint)"
-            }.sorted().joined(separator: "\n")
-        case .noSuchClass(let name):
-            return "main class not found: \(dotted(name))"
-        case .noMainMethod(let name):
-            return "\(dotted(name)) has no `public static void main(String[])`"
-        case .clangFailed(let command, let output):
-            return output.isEmpty ? "clang failed: \(command)" : "clang failed:\n\(output)\n  command: \(command)"
-        case .arFailed(let command, let output):
-            return output.isEmpty ? "ar failed: \(command)" : "ar failed:\n\(output)\n  command: \(command)"
-        case .io(let message):
-            return message
-        }
-    }
-}
 
 /// Total order for method refs: Set iteration is hash-seed randomized per
 /// process, so every sort over reachability results must break ties past the
@@ -343,9 +291,6 @@ func reachableMethodIsStatic(_ ref: MethodRef, classes: [String: ClassFile]) -> 
     return asStatic && !asInstance
 }
 
-func dotted(_ binary: String) -> String {
-    binary.replacingOccurrences(of: "/", with: ".")
-}
 
 /// JVMS 4.4.7: a CONSTANT_Utf8 entry, and so a binary class name, holds at
 /// most 65,535 bytes of Modified UTF-8. The parser enforces the constant-pool
@@ -2411,15 +2356,6 @@ private func runtimeSources(_ runtimeURL: URL) throws -> String {
     return parts.joined(separator: "\n")
 }
 
-/// The text as the contents of a C string literal.
-func cEscape(_ text: String) -> String {
-    text.utf8.map { byte in
-        switch byte {
-        case 0x20 ..< 0x7F where byte != 0x22 && byte != 0x5C && byte != 0x3F: String(UnicodeScalar(byte))
-        default: "\\" + String(repeating: "0", count: byte < 8 ? 2 : byte < 64 ? 1 : 0) + String(byte, radix: 8)
-        }
-    }.joined()
-}
 
 extension MethodRef {
     /// Among `GenericReflection.methods`.
@@ -2750,53 +2686,6 @@ private func readManifestEntry(jar: String, key: String) -> String? {
     }
 }
 
-/// Arguments in the form of a file that Clang reads with `@`.
-func responseFile(_ args: [String]) -> String {
-    args.map {
-        "\"" + $0.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"") + "\"\n"
-    }.joined()
-}
-
-func runClang(
-    _ clang: String, args: [String], directory: URL? = nil, commandSummary: String? = nil
-) throws {
-    try BuildCancellation.shared.check()
-    let process = Process()
-    process.executableURL = URL(fileURLWithPath: clang)
-    process.arguments = args
-    process.currentDirectoryURL = directory
-    // On macOS, a process gets at most 4,096 arguments. A large program has
-    // an object file for each of its classes.
-    let file = FileManager.default.temporaryDirectory.appendingPathComponent("spacebound-args-\(UUID().uuidString)")
-    defer { try? FileManager.default.removeItem(at: file) }
-    let argumentBytes = args.reduce(0) { $0 + $1.utf8.count + 1 }
-    if args.count > 1000 || argumentBytes > 64_000 {
-        try responseFile(args).write(to: file, atomically: true, encoding: .utf8)
-        process.arguments = ["@" + file.path]
-    }
-    let pipe = Pipe()
-    process.standardOutput = pipe
-    process.standardError = pipe
-    let summary = commandSummary ?? ([clang] + args).joined(separator: " ")
-    do {
-        try process.run()
-    } catch {
-        throw BuildError.clangFailed(command: summary, output: "\(error)")
-    }
-    BuildCancellation.shared.register(process)
-    defer { BuildCancellation.shared.unregister(process) }
-    let data = pipe.fileHandleForReading.readDataToEndOfFile()
-    process.waitUntilExit()
-    if let signal = BuildCancellation.shared.interruptedSignal {
-        throw BuildError.cancelled(signal)
-    }
-    if process.terminationStatus != 0 {
-        let output = String(data: data, encoding: .utf8) ?? ""
-        // Put the linker/compiler diagnostic first, then a bounded command
-        // summary instead of megabytes of object paths.
-        throw BuildError.clangFailed(command: summary, output: output)
-    }
-}
 
 
 private func summaryStats(_ summaries: [MethodRef: Summary]) -> [String: Any] {

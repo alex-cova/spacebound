@@ -77,14 +77,17 @@ private struct Builder {
         for block in reachable { try declare(block.start) }
         try enter(reachable[0].start, from: .entry, with: initial)
         var blocks: [Block] = []
+        let instructionRanges = blockInstructionRanges(
+            blocks: analysis.blocks, instructions: code.instructions)
         for (index, block) in analysis.blocks.enumerated() {
             guard let join = joins[block.start] else { continue }
             state = join.state
             var operations: [Operation] = []
             var terminator: Terminator?
-            for instruction in code.instructions
-            where instruction.offset >= block.start && instruction.offset < block.end {
-                terminator = try lower(instruction, into: &operations)
+            if let range = instructionRanges[block.start] {
+                for instruction in code.instructions[range] {
+                    terminator = try lower(instruction, into: &operations)
+                }
             }
             if terminator == nil {
                 guard index + 1 < analysis.blocks.count else { throw Unsupported(reason: "falls off the end") }

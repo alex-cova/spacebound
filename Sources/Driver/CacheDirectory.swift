@@ -1,5 +1,6 @@
 import Cache
 import Foundation
+import BuildSupport
 
 /// Why a cache directory was chosen.
 public enum CacheLocationSource: String, Codable, Sendable {

@@ -3,12 +3,13 @@ import Foundation
 import Darwin
 #elseif canImport(Glibc)
 import Glibc
+import BuildSupport
 #endif
 
 /// Writes text to standard error without touching the imported `stderr`
 /// global variable, which Swift 6 treats as unsafe shared mutable state on
 /// Linux. No spacebound diagnostic is allowed to be silently lost.
-func writeStandardError(_ text: String) {
+public func writeStandardError(_ text: String) {
     let bytes = Array(text.utf8)
     guard !bytes.isEmpty else { return }
     bytes.withUnsafeBytes { buffer in

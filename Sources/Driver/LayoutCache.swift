@@ -2,6 +2,7 @@ import Analysis
 import Cache
 import ClassFile
 import Foundation
+import BuildSupport
 
 /// Derived codegen layout that depends only on class structure and hierarchy:
 /// global vtable slots, compact shared numbers and enum classes.

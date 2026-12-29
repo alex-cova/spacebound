@@ -7,10 +7,17 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#include <stdatomic.h>
 
-// Pending-exception flag; checked by generated code after every call
-// that can throw, every division, array access, checkcast, and athrow.
-extern _Thread_local int spacebound_pending;
+// Hot per-thread state used by generated code. One TLS descriptor gives both
+// the pending-exception flag and the stack limit (safepoint poll).
+typedef struct spacebound_tls_block {
+    int pending;
+    _Atomic(const char *) stack_limit;
+} spacebound_tls_block_t;
+extern _Thread_local spacebound_tls_block_t spacebound_tls_block;
+#define spacebound_pending (spacebound_tls_block.pending)
+#define spacebound_stack_limit (spacebound_tls_block.stack_limit)
 
 // Class metadata: name, superclass link, vtable. Every compiled class
 // emits one; builtin JDK stand-ins live in the runtime. It is also the

@@ -3,6 +3,7 @@ import Cache
 import ClassFile
 import Codegen
 import Foundation
+import BuildSupport
 
 /// One module's entry in the module object index.
 private struct ModuleRecord: Sendable {

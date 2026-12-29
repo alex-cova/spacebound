@@ -1,4 +1,5 @@
 import Foundation
+import BuildSupport
 
 /// Writes the lines of a module's calls into its object, from the DWARF line
 /// table that Clang made. `LineTable` in Codegen tells what they are for.

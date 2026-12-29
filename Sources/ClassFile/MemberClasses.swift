@@ -1,4 +1,4 @@
-import Cache
+import Hashing
 import Foundation
 
 /// The members of a class of the JDK that the runtime has in C. A program that

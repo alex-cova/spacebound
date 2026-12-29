@@ -1,4 +1,4 @@
-import Cache
+import Hashing
 import Foundation
 
 /// The runtime implements many methods of the JDK itself, and calls to them

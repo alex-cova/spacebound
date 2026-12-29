@@ -1,6 +1,7 @@
 import Analysis
 import ClassFile
 import Codegen
+import BuildSupport
 
 /// What a program knows of a class of the JDK that only the members of other
 /// classes name, as the type of a parameter or what a method returns.

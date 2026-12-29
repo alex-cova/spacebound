@@ -1,5 +1,5 @@
 import Foundation
-import Cache
+import Hashing
 @_exported import Library
 
 /// Raw attribute: name resolved, bytes kept for later stages.

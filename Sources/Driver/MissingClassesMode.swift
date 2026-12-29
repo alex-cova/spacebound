@@ -1,3 +1,4 @@
+import BuildSupport
 /// What `spacebound build` does with a reference to a class that no input,
 /// library, or JDK provides.
 public enum MissingClassesMode: String, Sendable, Codable {

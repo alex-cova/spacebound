@@ -3,6 +3,7 @@ import Cache
 import ClassFile
 import Codegen
 import Foundation
+import BuildSupport
 
 /// Fields parsed from `$JAVA_HOME/release` plus the jmod that was opened.
 struct JDKRelease: Sendable {
@@ -500,39 +501,6 @@ func withoutComments(_ text: [UInt8]) -> [UInt8] {
 }
 
 /// Explicit `--jdk`, then `JAVA_HOME`, then `java -XshowSettings:properties`.
-public func resolveJDKHome(explicit: String?) -> String? {
-    if let explicit, !explicit.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-        return URL(fileURLWithPath: explicit).resolvingSymlinksInPath().path
-    }
-    if let env = ProcessInfo.processInfo.environment["JAVA_HOME"],
-        !env.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-    {
-        return URL(fileURLWithPath: env).resolvingSymlinksInPath().path
-    }
-    return discoverJavaHomeFromRuntime()
-}
-
-private func discoverJavaHomeFromRuntime() -> String? {
-    // The JVM prints `java.class.path` from CLASSPATH; a long class path
-    // makes the child produce a lot of output. Drop it from the environment
-    // and drain the pipe while the child runs, with a timeout.
-    var environment = ProcessInfo.processInfo.environment
-    environment.removeValue(forKey: "CLASSPATH")
-    guard let text = try? captureOutput(
-        "/usr/bin/env", ["java", "-XshowSettings:properties", "-version"],
-        environment: environment, timeout: 15)
-    else { return nil }
-    for line in text.split(whereSeparator: \.isNewline) {
-        let trimmed = line.trimmingCharacters(in: .whitespaces)
-        guard trimmed.hasPrefix("java.home = ") else { continue }
-        let home = String(trimmed.dropFirst("java.home = ".count))
-            .trimmingCharacters(in: .whitespaces)
-        if !home.isEmpty {
-            return URL(fileURLWithPath: home).resolvingSymlinksInPath().path
-        }
-    }
-    return nil
-}
 
 /// Default admits plus any extra `--admit` names, in stable order without dupes.
 func mergedBuildJDKAdmits(extra: [String]) -> [String] {

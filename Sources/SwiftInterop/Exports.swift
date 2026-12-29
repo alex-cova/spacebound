@@ -1,10 +1,11 @@
 import Analysis
 import ClassFile
 import Foundation
+import BuildSupport
 
 /// What the members of a library for Swift take and return. Java has no
 /// unsigned types but `char`, and Swift has the same sizes.
-indirect enum ExportedType: Hashable, Sendable {
+public indirect enum ExportedType: Hashable, Sendable {
     case boolean, byte, char, short, int, long, float, double
     case string
     /// `Integer` and the like, with the primitive type.
@@ -43,15 +44,15 @@ indirect enum ExportedType: Hashable, Sendable {
         }
     }
 
-    static let boxes: [String: ExportedType] = [
+    public static let boxes: [String: ExportedType] = [
         "java/lang/Boolean": .boolean, "java/lang/Byte": .byte, "java/lang/Character": .char,
         "java/lang/Short": .short, "java/lang/Integer": .int, "java/lang/Long": .long, "java/lang/Float": .float,
         "java/lang/Double": .double,
     ]
 
-    static let anyObject = ExportedType.object("java/lang/Object")
+    public static let anyObject = ExportedType.object("java/lang/Object")
 
-    var descriptor: String {
+    public var descriptor: String {
         switch self {
         case .boolean: "Z"
         case .byte: "B"
@@ -68,7 +69,7 @@ indirect enum ExportedType: Hashable, Sendable {
         }
     }
 
-    var isPrimitive: Bool {
+    public var isPrimitive: Bool {
         switch self {
         case .boolean, .byte, .char, .short, .int, .long, .float, .double: true
         default: false
@@ -76,7 +77,7 @@ indirect enum ExportedType: Hashable, Sendable {
     }
 
     /// The class or interface in it, if Swift has a type of its own for that.
-    var className: String? {
+    public var className: String? {
         switch self {
         case .array(let element): element.className
         case .object(let name) where name != "java/lang/Object": name
@@ -85,14 +86,14 @@ indirect enum ExportedType: Hashable, Sendable {
     }
 
     /// Whether Swift has it as a reference to an object, and not a copy.
-    var isReference: Bool {
+    public var isReference: Bool {
         switch self {
         case .box, .array, .object: true
         default: false
         }
     }
 
-    var java: String {
+    public var java: String {
         switch self {
         case .string: "String"
         case .box: dotted(String(descriptor.dropFirst().dropLast())).components(separatedBy: ".").last!
@@ -104,7 +105,7 @@ indirect enum ExportedType: Hashable, Sendable {
     }
 
     /// A primitive type in the header.
-    var c: String {
+    public var c: String {
         switch self {
         case .boolean: "bool"
         case .byte: "int8_t"
@@ -119,7 +120,7 @@ indirect enum ExportedType: Hashable, Sendable {
     }
 
     /// In a compiled method, which has the bits of a floating-point number.
-    var compiled: String {
+    public var compiled: String {
         switch self {
         case .boolean, .byte, .char, .short, .int, .float: "int32_t"
         case .long, .double: "int64_t"
@@ -128,7 +129,7 @@ indirect enum ExportedType: Hashable, Sendable {
     }
 
     /// A primitive type in Swift.
-    var swiftNumber: String {
+    public var swiftNumber: String {
         switch self {
         case .boolean: "Bool"
         case .byte: "Int8"
@@ -143,51 +144,51 @@ indirect enum ExportedType: Hashable, Sendable {
 }
 
 /// Something of a Java class that Swift can call.
-struct ExportedMethod: Sendable {
-    enum Kind: Equatable, Sendable {
+public struct ExportedMethod: Sendable {
+    public enum Kind: Equatable, Sendable {
         case staticMethod, method, constructor
         case getter(isStatic: Bool), setter
         /// One of `SwiftMethods`, for the types that every library has.
         case support
     }
 
-    var kind: Kind
+    public var kind: Kind
     /// The member as its class has it. Fields have their type as descriptor.
-    var ref: MethodRef
+    public var ref: MethodRef
     /// The class that Swift has it in, which can inherit it.
-    var owner: String
+    public var owner: String
     /// Without the object of the member.
-    var parameters: [(name: String, type: ExportedType)]
+    public var parameters: [(name: String, type: ExportedType)]
     /// Nil for void.
-    var returns: ExportedType?
+    public var returns: ExportedType?
     /// Whether the method of a superclass has the same types in Swift.
-    var overrides = false
+    public var overrides = false
     /// A parameter that has to be generic in Swift. A method of a superclass
     /// takes a more specific class there. In Java that is another overload, and
     /// Swift would take this one for an override.
-    var genericParameter: Int?
+    public var genericParameter: Int?
     /// The static method that the exported function calls.
-    var callee: MethodRef
+    public var callee: MethodRef
     /// The name in the C header, which is unique there.
-    var cName = ""
+    public var cName = ""
     /// The types as Java writes them, with type parameters: those of
     /// `parameters`, and then the result.
-    var javaTypes: [String] = []
+    public var javaTypes: [String] = []
     /// The method/constructor generic signature's parameter types, when it has one.
-    var genericParameterTypes: [SignatureType]?
+    public var genericParameterTypes: [SignatureType]?
     /// The method/constructor generic signature's result type, when it has one.
-    var genericResultType: SignatureType?
+    public var genericResultType: SignatureType?
     /// Generic type parameters declared by the method itself.
-    var genericTypeParameters: [String] = []
+    public var genericTypeParameters: [String] = []
     /// For a field, the generic signature's field type.
-    var genericFieldType: SignatureType?
+    public var genericFieldType: SignatureType?
 
     /// Whether its first argument is the object that it belongs to.
-    var takesObject: Bool { kind == .method || kind == .getter(isStatic: false) || kind == .setter }
-    var isField: Bool { kind == .getter(isStatic: true) || kind == .getter(isStatic: false) || kind == .setter }
+    public var takesObject: Bool { kind == .method || kind == .getter(isStatic: false) || kind == .setter }
+    public var isField: Bool { kind == .getter(isStatic: true) || kind == .getter(isStatic: false) || kind == .setter }
 
     /// As Java writes it, for comments and messages.
-    var signature: String {
+    public var signature: String {
         let types = javaTypes.count == parameters.count + 1
             ? javaTypes : parameters.map(\.type.java) + [returns?.java ?? "void"]
         let list = zip(types, parameters).map { "\($0) \($1.name)" }.joined(separator: ", ")
@@ -201,79 +202,80 @@ struct ExportedMethod: Sendable {
 }
 
 /// A Java class or interface that is a type in Swift.
-struct ExportedClass: Sendable {
+public struct ExportedClass: Sendable {
     /// Its binary name.
-    var name: String
-    var isInterface: Bool
-    var isFinal: Bool
+    public var name: String
+    public var isInterface: Bool
+    public var isFinal: Bool
     /// Whether the members say that Swift can have objects of it. One that only
     /// has static members is an enum in Swift.
-    var isObject: Bool
+    public var isObject: Bool
     /// The closest superclass that is a type too.
-    var superclass: String?
+    public var superclass: String?
     /// The interfaces that it implements and that are types, but not those that
     /// the superclass in Swift has.
-    var interfaces: [String]
+    public var interfaces: [String]
     /// Its name in Swift, with those of the types around it.
-    var path: [String] = []
+    public var path: [String] = []
     /// For an interface: what a parameter of this type takes.
-    var protocolName = ""
+    public var protocolName = ""
     /// Generic type parameters declared by the class (input classes only).
-    var typeParameters: [String] = []
+    public var typeParameters: [String] = []
 }
 
 /// The single abstract method of a functional interface, as Swift sees it.
-struct ExportedSAM: Sendable {
-    var name: String
-    var descriptor: String
-    var parameters: [(name: String, type: ExportedType)]
-    var returns: ExportedType?
+public struct ExportedSAM: Sendable {
+    public var name: String
+    public var descriptor: String
+    public var parameters: [(name: String, type: ExportedType)]
+    public var returns: ExportedType?
 }
 
-struct ExportedSubclassConstructor: Sendable {
-    var descriptor: String
-    var factoryName: String
-    var supportName: String
+public struct ExportedSubclassConstructor: Sendable {
+    public var descriptor: String
+    public var factoryName: String
+    public var supportName: String
 }
 
-struct ExportedSubclass: Sendable {
-    var baseName: String
-    var adapterName: String
-    var handlerName: String
-    var methods: [ExportedSAM]
-    var constructors: [ExportedSubclassConstructor]
+public struct ExportedSubclass: Sendable {
+    public var baseName: String
+    public var adapterName: String
+    public var handlerName: String
+    public var methods: [ExportedSAM]
+    public var constructors: [ExportedSubclassConstructor]
 }
 
 /// All that a library shows to Swift.
-struct ExportedAPI: Sendable {
+public struct ExportedAPI: Sendable {
+    public init() {}
     /// A class comes after its superclass.
-    var classes: [ExportedClass] = []
-    var methods: [ExportedMethod] = []
+    public var classes: [ExportedClass] = []
+    public var methods: [ExportedMethod] = []
     /// Functional interfaces by binary name.
-    var callbacks: [String: ExportedSAM] = [:]
+    public var callbacks: [String: ExportedSAM] = [:]
     /// The abstract methods of interfaces that Swift can implement.
-    var interfaceMethods: [String: [ExportedSAM]] = [:]
+    public var interfaceMethods: [String: [ExportedSAM]] = [:]
     /// Interfaces whose proxy calls are emitted for Swift closures/delegates.
-    var callbackInterfaces: Set<String> = []
+    public var callbackInterfaces: Set<String> = []
     /// Interface default methods and adapter methods that callbacks use.
-    var callbackRoots: [MethodRef] = []
+    public var callbackRoots: [MethodRef] = []
     /// Concrete classes that Swift can implement by subclass delegate.
-    var subclasses: [ExportedSubclass] = []
-    var hasCallbacks: Bool { !callbackInterfaces.isEmpty }
+    public var subclasses: [ExportedSubclass] = []
+    public var hasCallbacks: Bool { !callbackInterfaces.isEmpty }
     /// The classes with the methods that exported functions call, where that
     /// isn't a method of the library.
-    var bridges: [ClassFile] = []
+    public var bridges: [ClassFile] = []
     /// Whether Swift can have objects, and so needs what works for any object.
-    var hasObjects = false
+    public var hasObjects = false
     /// The interfaces of `String` and of the boxes, by their Swift types.
-    var valueInterfaces: [(swift: String, interfaces: [String])] = []
+    public var valueInterfaces: [(swift: String, interfaces: [String])] = []
     /// Lines about what was left out.
-    var skipped: [String] = []
+    public var skipped: [String] = []
 
-    func find(_ name: String) -> ExportedClass? { classes.first { $0.name == name } }
+    public func find(_ name: String) -> ExportedClass? { classes.first { $0.name == name } }
 
     /// The names of the types with objects in the order of their numbers.
-    var typeNames: [String] { classes.filter(\.isObject).map(\.name).sorted { $0.utf8.lexicographicallyPrecedes($1.utf8) } }
+    public var typeNames: [String] { classes.filter(\.isObject).map(\.name).sorted { $0.utf8.lexicographicallyPrecedes($1.utf8) } }
 }
 
 /// Finds what `--export` names. An option is a class, for all of its public
@@ -288,7 +290,7 @@ struct ExportedAPI: Sendable {
 ///
 /// The runtime has some classes of the JDK in C, without all of their methods.
 /// `isMissing` tells which of a class of the JDK can't be called.
-func exportedAPI(
+public func exportedAPI(
     _ options: [String], module: String, isMissing: @escaping (MethodRef, Bool) throws -> Bool = { _, _ in false },
     find: @escaping (String) throws -> (file: ClassFile, isInput: Bool)?
 ) throws -> ExportedAPI {
@@ -1122,7 +1124,7 @@ func descriptorTypes(_ descriptor: String) -> (parameters: [String], returns: St
     return (parameters, String(rest.dropFirst()))
 }
 
-private func javaTypeName(_ descriptor: String) -> String { ExportedType(descriptor: descriptor)?.java ?? "void" }
+public func javaTypeName(_ descriptor: String) -> String { ExportedType(descriptor: descriptor)?.java ?? "void" }
 
 /// From the class file, which has them after `javac -parameters` or `-g`.
 private func parameterNames(

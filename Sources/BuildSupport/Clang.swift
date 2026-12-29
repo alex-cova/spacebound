@@ -77,6 +77,11 @@ public struct ResolvedClang: Sendable {
     public let path: String
     /// True when the path came from `--clang` rather than PATH lookup.
     public let fromExplicitFlag: Bool
+
+    public init(path: String, fromExplicitFlag: Bool) {
+        self.path = path
+        self.fromExplicitFlag = fromExplicitFlag
+    }
 }
 
 public enum ClangError: Error, CustomStringConvertible, Sendable {
@@ -116,7 +121,7 @@ public enum Clang {
 
 /// The Apple SDK flag a target needs (iOS device or simulator). macOS uses
 /// the host SDK that the system Clang driver selects itself.
-func targetSDKFlags(_ target: String) -> [String] {
+public func targetSDKFlags(_ target: String) -> [String] {
     guard target.contains("-apple-ios") else { return [] }
     let sdk = target.contains("-simulator") ? "iphonesimulator" : "iphoneos"
     guard let path = try? captureOutput("/usr/bin/xcrun", ["--sdk", sdk, "--show-sdk-path"])
@@ -126,7 +131,7 @@ func targetSDKFlags(_ target: String) -> [String] {
 }
 
 /// First executable named `name` on PATH, or nil.
-func findOnPath(_ name: String) -> String? {
+public func findOnPath(_ name: String) -> String? {
     let pathEnv = ProcessInfo.processInfo.environment["PATH"] ?? "/usr/bin:/bin"
     for dir in pathEnv.split(separator: ":") {
         let candidate = (dir as NSString).appendingPathComponent(name)
@@ -155,7 +160,7 @@ private final class ProcessOutputBox: @unchecked Sendable {
 /// the pipe buffer cannot deadlock before exit. An optional timeout kills a
 /// child that does not finish in time. Throws on launch failure, timeout or
 /// nonzero exit.
-func captureOutput(
+public func captureOutput(
     _ path: String, _ args: [String], environment: [String: String]? = nil,
     timeout: TimeInterval? = nil
 ) throws -> String {

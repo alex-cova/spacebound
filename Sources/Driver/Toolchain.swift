@@ -1,5 +1,6 @@
 import Cache
 import Foundation
+import BuildSupport
 
 /// Product-wide version constants. The object-key and link-manifest
 /// computations (milestone 6) consume these, so they live in Driver.
@@ -25,7 +26,7 @@ public enum Toolchain {
     /// their address. 16: each place with a literal keeps its String. 18: a call
     /// that can meet a proxy goes through a function of the interface. 19: a
     /// concatenation passes its values as they are.
-    public static let runtimeABIVersion = 21
+    public static let runtimeABIVersion = 22
 }
 
 /// Complete toolchain description reported by `spacebound version` and

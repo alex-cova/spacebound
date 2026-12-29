@@ -3,6 +3,7 @@ import ClassFile
 import Codegen
 import Analysis
 import Foundation
+import BuildSupport
 
 /// All inputs `spacebound lib` needs. With no roots, every coded method of
 /// the inputs is compiled. With `--root`, only the closure of those
@@ -902,46 +903,3 @@ public func runLib(_ request: LibRequest) throws {
     }
 }
 
-func runAr(archive: String, objects: [String]) throws {
-    // A large dependency pack can have many thousands of objects; keep each
-    // ar invocation well below the platform argument-length limit.
-    let chunkSize = 400
-    var start = 0
-    repeat {
-        let end = min(objects.count, start + chunkSize)
-        let chunk = Array(objects[start ..< end])
-        let command = ["ar", "rcs", archive] + chunk
-        try BuildCancellation.shared.check()
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-        process.arguments = command
-        // Member mtimes would make the archive, and so its recorded digest,
-        // differ between identical builds.
-        var environment = ProcessInfo.processInfo.environment
-        environment["ZERO_AR_DATE"] = "1"
-        process.environment = environment
-        let pipe = Pipe()
-        process.standardOutput = pipe
-        process.standardError = pipe
-        do {
-            try process.run()
-        } catch {
-            throw BuildError.arFailed(command: command.joined(separator: " "), output: "\(error)")
-        }
-        BuildCancellation.shared.register(process)
-        defer { BuildCancellation.shared.unregister(process) }
-        // Drain the pipe before waiting so warnings larger than the pipe
-        // buffer cannot deadlock the child.
-        let data = pipe.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
-        if let signal = BuildCancellation.shared.interruptedSignal {
-            throw BuildError.cancelled(signal)
-        }
-        if process.terminationStatus != 0 {
-            throw BuildError.arFailed(
-                command: command.joined(separator: " "),
-                output: String(data: data, encoding: .utf8) ?? "")
-        }
-        start = end
-    } while start < objects.count
-}

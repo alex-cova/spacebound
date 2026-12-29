@@ -1,4 +1,5 @@
 import Foundation
+import BuildSupport
 
 /// Largest effective job count relative to the machine's processors. A user
 /// typo such as `-j 1000` must not reserve thousands of 16 MiB stacks or

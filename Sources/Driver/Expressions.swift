@@ -2,6 +2,7 @@ import Analysis
 import ClassFile
 import Codegen
 import Foundation
+import BuildSupport
 
 /// The names in the expressions of a program: those of its classes, and those
 /// in the files that Spring reads values and beans from.

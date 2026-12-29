@@ -5,6 +5,7 @@ import Foundation
 import Darwin
 #elseif canImport(Glibc)
 import Glibc
+import BuildSupport
 #endif
 
 /// The digests of files that builds have read, so that a file that is as it

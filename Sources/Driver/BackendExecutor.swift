@@ -1,4 +1,5 @@
 import Foundation
+import BuildSupport
 
 /// Statistics gathered by the persistent backend worker pool.
 struct BackendStats: Sendable {

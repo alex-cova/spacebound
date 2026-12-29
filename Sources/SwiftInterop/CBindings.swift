@@ -1,5 +1,6 @@
 import Analysis
 import Foundation
+import BuildSupport
 
 // The C functions of a library for Swift: one for each exported member, and if
 // Swift can have objects, some that work for any of them. `sb_library.h` has
@@ -109,7 +110,7 @@ private func objectFunctions(_ names: CNames) -> [(comment: String, declaration:
     }
 }
 
-func cHeader(_ api: ExportedAPI, module: String) -> String {
+public func cHeader(_ api: ExportedAPI, module: String) -> String {
     let names = CNames(module: module)
     var lines = """
         // \(SwiftPackageLayout.mark)
@@ -195,7 +196,7 @@ func cHeader(_ api: ExportedAPI, module: String) -> String {
 }
 
 /// The names of all functions in the header.
-func cFunctionNames(_ api: ExportedAPI, module: String) -> [String] {
+public func cFunctionNames(_ api: ExportedAPI, module: String) -> [String] {
     let objects = api.hasObjects ? objectFunctions(CNames(module: module)) : []
     let objectNames = objects.map { function in
         String(function.declaration.prefix { $0 != "(" }.reversed().prefix { $0 != "*" && $0 != " " }.reversed())
@@ -207,7 +208,7 @@ func cFunctionNames(_ api: ExportedAPI, module: String) -> [String] {
 
 /// The functions of the header. `setup` are the lines that set the runtime
 /// up, and `guardOf` gives the initializer of a class that has one.
-func exportedFunctions(
+public func exportedFunctions(
     _ api: ExportedAPI, module: String, setup: [String], guardOf: (MethodRef) -> String?,
     symbolOf: (MethodRef) -> String
 ) -> [String] {

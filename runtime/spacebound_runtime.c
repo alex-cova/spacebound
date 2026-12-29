@@ -86,7 +86,11 @@ static int spacebound_random_fill(void *data, size_t length) {
 // another's frames. LLVM references @spacebound_pending as a threadlocal
 // global (see the module header); everything else here stays in this TU,
 // so plain _Thread_local suffices.
-_Thread_local int spacebound_pending = 0;
+_Thread_local spacebound_tls_block_t spacebound_tls_block = {0, NULL};
+
+int spacebound_pending_load(void) {
+    return spacebound_tls_block.pending;
+}
 int spacebound_slot_tostring = -1;
 int spacebound_slot_equals = -1;
 int spacebound_slot_hashcode = -1;
@@ -1225,7 +1229,6 @@ static void native_stack_bounds(void **top, size_t *size) {
 
 // What compiled methods compare their frame with. To stop the threads, a
 // collection sets that of each above all addresses.
-_Thread_local _Atomic(const char *) spacebound_stack_limit = NULL;
 // The real one. The stack of a thread doesn't move, so the thread looks it up
 // once, before it runs compiled code. On Linux, that reads a file for the main
 // thread.

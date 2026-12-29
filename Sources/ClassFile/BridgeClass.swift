@@ -1,4 +1,4 @@
-import Cache
+import Hashing
 import Foundation
 
 /// A static method in bytecode that does one thing with a member of a class:

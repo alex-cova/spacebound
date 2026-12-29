@@ -1658,6 +1658,7 @@ struct ModuleGen {
         }
         emit("define void @\(guardName)() \(LineTable.caller) {")
         emit("entry:")
+        emit("  %sb.tls = call ptr @llvm.threadlocal.address.p0(ptr @spacebound_tls_block)")
         // The acquire pairs with the release in `spacebound_clinit_end`, so a
         // thread that sees 2 also sees what the initializer wrote.
         emit("  %st = load atomic i8, ptr @\(state) acquire, align 1")
@@ -1669,14 +1670,16 @@ struct ModuleGen {
         emit("run:")
         for (number, other) in guards.enumerated() {
             emit("  call void @\(mangleGuard(className: other))()")
-            emit("  %sp\(number) = load i32, ptr @spacebound_pending")
+            emit("  %spp\(number) = getelementptr %sb_thread_state_t, ptr %sb.tls, i32 0, i32 0")
+            emit("  %sp\(number) = load i32, ptr %spp\(number)")
             emit("  %sf\(number) = icmp ne i32 %sp\(number), 0")
             emit("  br i1 %sf\(number), label %superfailed, label %body\(number)")
             emit("body\(number):")
         }
         // A class can be here for its interfaces only.
         if hasInitializer { emit("  call void @\(clinit)()") }
-        emit("  %p = load i32, ptr @spacebound_pending")
+        emit("  %pp = getelementptr %sb_thread_state_t, ptr %sb.tls, i32 0, i32 0")
+        emit("  %p = load i32, ptr %pp")
         emit("  %f = icmp ne i32 %p, 0")
         emit("  br i1 %f, label %failed, label %ok")
         emit("ok:")
@@ -1939,6 +1942,7 @@ struct MethodEmitter {
             emit("define \(localLinkage)\(llvmReturn(parsed.returns)) @\(mangled)(\(parameters)) nounwind {")
         }
         emit("entry:")
+        emit("  %sb.tls = call ptr @llvm.threadlocal.address.p0(ptr @spacebound_tls_block)")
         for i in 0 ..< maxLocals {
             emit("  %l\(i) = alloca i64")
         }
@@ -2183,9 +2187,11 @@ struct MethodEmitter {
         // A throw on a side branch leaves the lock held on the other path.
         heldBuilderLock = nil
         let t = fresh("%pend")
+        let p = fresh("%pendp")
         let c = fresh("%has")
         let k = fresh("%Cont")
-        emit("  \(t) = load i32, ptr @spacebound_pending")
+        emit("  \(p) = getelementptr %sb_thread_state_t, ptr %sb.tls, i32 0, i32 0")
+        emit("  \(t) = load i32, ptr \(p)")
         emit("  \(c) = icmp ne i32 \(t), 0")
         emit("  br i1 \(c), label \(target), label \(k)")
         emitStraight(k)
@@ -2222,7 +2228,12 @@ struct MethodEmitter {
                     "\(taken.dropFirst()):",
                 ]
             }
-            trailer += ["  store i32 0, ptr @spacebound_pending", "  br label %L\(handler.handlerPC)"]
+            let clear = fresh("%clrp")
+            trailer += [
+                "  \(clear) = getelementptr %sb_thread_state_t, ptr %sb.tls, i32 0, i32 0",
+                "  store i32 0, ptr \(clear)",
+                "  br label %L\(handler.handlerPC)",
+            ]
             // Nothing gets past a handler of everything.
             if handler.catchType == nil { return target }
             trailer.append("\(next.dropFirst()):")
@@ -2292,12 +2303,14 @@ struct MethodEmitter {
         var check = IRBuffer()
         for line in [
             "  %frame.at = call ptr @llvm.frameaddress.p0(i32 0)",
-            "  %frame.limit = load ptr, ptr @spacebound_stack_limit",
+            "  %frame.limitp = getelementptr %sb_thread_state_t, ptr %sb.tls, i32 0, i32 1",
+            "  %frame.limit = load ptr, ptr %frame.limitp",
             "  %frame.low = icmp ult ptr %frame.at, %frame.limit",
             "  br i1 %frame.low, label %FrameLow, label %FrameFine",
             "FrameLow:",
             "  call void @spacebound_enter_slow()\(nodes.attachment(line: nil))",
-            "  %frame.pending = load i32, ptr @spacebound_pending",
+            "  %frame.pendingp = getelementptr %sb_thread_state_t, ptr %sb.tls, i32 0, i32 0",
+            "  %frame.pending = load i32, ptr %frame.pendingp",
             "  %frame.throws = icmp ne i32 %frame.pending, 0",
             "  br i1 %frame.throws, label %Unwind, label %FrameFine",
             "FrameFine:",
@@ -11939,7 +11952,7 @@ struct MethodEmitter {
         let cmp = ir.fresh("%has")
         let bad = ir.fresh("%P")
         let ok = ir.fresh("%C")
-        ir.emit("  \(flag) = load i32, ptr @spacebound_pending")
+        ir.emit("  \(flag) = call i32 @spacebound_pending_load()")
         ir.emit("  \(cmp) = icmp ne i32 \(flag), 0")
         ir.emit("  br i1 \(cmp), label \(bad), label \(ok)")
         ir.emit("\(String(bad.dropFirst())):")

@@ -1,4 +1,5 @@
 import Foundation
+import BuildSupport
 
 /// What `spacebound swift` adds to a build.
 public struct SwiftLibrary: Sendable {
@@ -28,15 +29,15 @@ private let oldestMacOS = "14.0"
 /// On macOS the library is an XCFramework, which Xcode takes on its own too.
 /// Swift packages on Linux have no such thing that Swift 6.0 knows, so there
 /// the package names the directory of the archive to the linker.
-struct SwiftPackageLayout: Sendable {
-    var name: String
-    var directory: URL
+public struct SwiftPackageLayout: Sendable {
+    public var name: String
+    public var directory: URL
     /// The slice this build writes.
-    var target: String
+    public var target: String
     /// Every slice the package declares.
-    var targets: [String]
+    public var targets: [String]
 
-    init(_ library: SwiftLibrary, target: String) {
+    public init(_ library: SwiftLibrary, target: String) {
         name = library.name
         directory = URL(fileURLWithPath: library.directory, isDirectory: true)
         self.target = target
@@ -48,10 +49,10 @@ struct SwiftPackageLayout: Sendable {
         targets = all
     }
 
-    var isApple: Bool { target.contains("apple") }
-    var isIOS: Bool { target.contains("-apple-ios") }
+    public var isApple: Bool { target.contains("apple") }
+    public var isIOS: Bool { target.contains("-apple-ios") }
     /// The C module.
-    var module: String { "C" + name }
+    public var module: String { "C" + name }
     private func architecture(_ t: String) -> String {
         t.hasPrefix("aarch64") || t.hasPrefix("arm64") ? "arm64" : String(t.prefix { $0 != "-" })
     }
@@ -107,14 +108,14 @@ struct SwiftPackageLayout: Sendable {
     private func finalArchive(for group: [String]) -> String {
         "\(framework)/\(identifier(for: group))/lib\(module).a"
     }
-    func archive(for t: String) -> String {
+    public func archive(for t: String) -> String {
         if t.contains("apple") {
             return group(for: t).count > 1 ? stagingArchive(for: t) : finalArchive(for: group(for: t))
         }
         let suffix = targets.count == 1 ? "" : "-\(architecture(t))"
         return "\(artifactBundle)/lib\(module)\(suffix).a"
     }
-    var archive: String { archive(for: target) }
+    public var archive: String { archive(for: target) }
     /// In a directory with the name of the module, because Xcode copies the
     /// headers of all XCFrameworks of an app to one place.
     private func headers(forSlice id: String) -> String {
@@ -125,7 +126,7 @@ struct SwiftPackageLayout: Sendable {
     }
 
     /// The files besides the archive, by path in the package.
-    func files(_ api: ExportedAPI) -> [(path: String, text: String)] {
+    public func files(_ api: ExportedAPI) -> [(path: String, text: String)] {
         var files = [
             ("Package.swift", manifest),
             ("Sources/\(name)/\(name).swift", swiftSource(api, name: name)),
@@ -149,7 +150,7 @@ struct SwiftPackageLayout: Sendable {
     }
 
     /// Every file of a finished package, for `fileIdentity`.
-    var paths: [String] {
+    public var paths: [String] {
         let metadata = files(ExportedAPI()).map(\.path)
         if isApple {
             return metadata + groups.map(finalArchive(for:))
@@ -159,13 +160,13 @@ struct SwiftPackageLayout: Sendable {
 
     /// The metadata files and this slice's archive, so a multi-slice build
     /// records and reuses each slice on its own.
-    var slicePaths: [String] {
+    public var slicePaths: [String] {
         let otherArchives = Set(targets.filter { $0 != target }.map(archive(for:)))
         let metadata = files(ExportedAPI()).map(\.path).filter { !otherArchives.contains($0) }
         return metadata + [archive]
     }
 
-    static let mark = "Made by `spacebound swift`, which replaces this file."
+    public static let mark = "Made by `spacebound swift`, which replaces this file."
 
     private var platformList: String {
         var entries: [String] = []
@@ -291,7 +292,7 @@ struct SwiftPackageLayout: Sendable {
 
     /// Combines multi-architecture Apple slices with lipo. Called after all
     /// slices of a universal run have been built.
-    func combineAppleSlices() throws {
+    public func combineAppleSlices() throws {
         guard isApple else { return }
         let lipo = findOnPath("lipo") ?? "/usr/bin/lipo"
         for group in groups where group.count > 1 {
@@ -315,7 +316,7 @@ struct SwiftPackageLayout: Sendable {
     }
 
     /// A directory that holds something else is not replaced.
-    func checkDirectory() throws {
+    public func checkDirectory() throws {
         let manager = FileManager.default
         guard let present = try? manager.contentsOfDirectory(atPath: directory.path), !present.isEmpty else { return }
         let manifest = try? String(contentsOf: directory.appendingPathComponent("Package.swift"), encoding: .utf8)
@@ -324,7 +325,7 @@ struct SwiftPackageLayout: Sendable {
         }
     }
 
-    func write(_ api: ExportedAPI) throws {
+    public func write(_ api: ExportedAPI) throws {
         for (path, text) in files(api) {
             let url = directory.appendingPathComponent(path)
             // Xcode and SwiftPM build again what has a new date.
@@ -353,7 +354,7 @@ private func artifactBundleTriples(target: String) -> [String] {
 
 /// Swift apps name the oldest macOS they run on, and Clang takes the one of
 /// this computer unless the target says it.
-func swiftLibraryTarget(_ target: String) -> String {
+public func swiftLibraryTarget(_ target: String) -> String {
     guard target.contains("apple") else { return target }
     return target.prefix { $0 != "-" } + "-apple-macosx" + oldestMacOS
 }
@@ -364,7 +365,7 @@ func swiftLibraryTarget(_ target: String) -> String {
 /// global names. The linker of an app takes just the members of an archive
 /// that something refers to, and nothing refers to the constructors that
 /// register the classes. Two libraries in one app each have a runtime.
-func linkLibrary(
+public func linkLibrary(
     _ objects: [String], archives: [String] = [], exports: [String], clang: String, target: String,
     directory: URL, output: String
 ) throws {

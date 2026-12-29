@@ -3,6 +3,7 @@ import ClassFile
 import Analysis
 import Codegen
 import Foundation
+import BuildSupport
 
 /// One loaded `--lib` dependency: metadata plus the resolved archive.
 struct LoadedLib: Sendable {

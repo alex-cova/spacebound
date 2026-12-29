@@ -1,5 +1,6 @@
 import Cache
 import Foundation
+import BuildSupport
 
 /// Clang invocations with an optional content-addressed object cache.
 /// Keys embed every input affecting the object, so hits are always valid;

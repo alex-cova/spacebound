@@ -2,6 +2,7 @@ import Analysis
 import Cache
 import ClassFile
 import Foundation
+import BuildSupport
 
 /// The structural member shape of one class: what reachability's scan-time
 /// decisions may depend on (hierarchy, members, modifiers and body presence),
