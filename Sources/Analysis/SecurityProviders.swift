@@ -6,6 +6,7 @@ import ClassFile
 private let providerTables: Set<String> = [
     "sun/security/provider/SunEntries", "sun/security/rsa/SunRsaSignEntries", "com/sun/crypto/provider/SunJCE",
     ellipticCurveProvider,
+    "sun/security/ssl/SunJSSE",
     // XML signatures register their services in an action of the constructor.
     xmlSignatureProvider + "$2",
 ]
@@ -16,11 +17,6 @@ let ellipticCurveProvider = "sun/security/ec/SunEC"
 
 /// The provider of `java.xml.crypto`.
 let xmlSignatureProvider = "org/jcp/xml/dsig/internal/dom/XMLDSigRI"
-
-/// Its contexts and signatures are not those of the JDK: `runtime/java` has a
-/// context over the TLS library of the system. Its trust managers are.
-private let secureSocketsProvider = "sun/security/ssl/SunJSSE"
-private let algorithmsOfManagers: Set<String> = ["PKIX", "SunX509"]
 
 let keyStoreClass = "java/security/KeyStore"
 /// In place of the name of a class: the condition that the program itself, not
@@ -46,8 +42,7 @@ func providedServices(by method: MethodRef, in classFile: ClassFile, code: CodeA
     if method.name == "<init>", classFile.superClass == "sun/security/util/KeyStoreDelegator" {
         return keyStores(namedIn: code, of: classFile)
     }
-    let isSecureSockets = method.className == secureSocketsProvider
-    guard isSecureSockets || providerTables.contains(method.className) else { return [] }
+    guard providerTables.contains(method.className) else { return [] }
     var kind: String?
     var hints: [ReachabilityHint] = []
     for insn in code.instructions {
@@ -64,9 +59,7 @@ func providedServices(by method: MethodRef, in classFile: ClassFile, code: CodeA
                 hint.publicConstructors = true
                 hints.append(hint)
             }
-        } else if isSecureSockets, text.first?.isUppercase == true, !algorithmsOfManagers.contains(text) {
-            kind = text.hasSuffix("ManagerFactory") ? "javax/net/ssl/" + text : nil
-        } else if !isSecureSockets, let known = serviceKinds[text] {
+        } else if let known = serviceKinds[text] {
             kind = known
         }
     }
@@ -100,6 +93,7 @@ private let serviceKinds: [String: String] = {
     for name in certificates { kinds[name] = "java/security/cert/\(name)" }
     for name in crypto { kinds[name] = "javax/crypto/\(name)" }
     for name in ["XMLSignatureFactory", "TransformService"] { kinds[name] = "javax/xml/crypto/dsig/\(name)" }
+    for name in ["SSLContext", "KeyManagerFactory", "TrustManagerFactory"] { kinds[name] = "javax/net/ssl/\(name)" }
     kinds["KeyInfoFactory"] = "javax/xml/crypto/dsig/keyinfo/KeyInfoFactory"
     return kinds
 }()
