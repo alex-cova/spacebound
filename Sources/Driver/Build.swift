@@ -25,6 +25,8 @@ public struct BuildRequest: Sendable {
     public var shadowLibs: [String]
     /// Internal: write the probe closure report here and stop before codegen.
     var packProbeReport: String?
+    /// The digests of the files that this build reads.
+    var digests: DigestCache?
     public var cacheDir: String?
     public var jobs: Int?
     public var clang: String?
@@ -352,8 +354,6 @@ func temporaryName(for className: String) -> String {
 
 /// What an object of a class is found by in the cache. Not "module": under that,
 /// builds from before `temporaryName` can have kept the object of another class.
-func moduleKey(_ text: String) -> [String] { ["class", text] }
-
 private func resolveJDKHomeForBuild(request: BuildRequest) throws -> String {
     guard let home = resolveJDKHome(explicit: request.jdkHome) else {
         throw BuildError.io(
@@ -430,7 +430,12 @@ public func runBuild(_ request: BuildRequest) throws {
             return
         }
         let fingerprintStarted = Date()
-        let wanted = request.cacheDir == nil ? nil : fingerprint(of: request, toolchain: toolchain)
+        let digests = DigestCache(
+            cacheDir: request.cacheDir,
+            key: ([request.runtimeDir] + request.inputs + request.libs).map(canonicalOutputPath))
+        request.digests = digests
+        defer { digests.save() }
+        let wanted = request.cacheDir == nil ? nil : fingerprint(of: request, toolchain: toolchain, digests: digests)
         let fingerprintSeconds = Date().timeIntervalSince(fingerprintStarted)
 
         guard let cacheDir = request.cacheDir, let wanted else {
@@ -462,7 +467,7 @@ public func runBuild(_ request: BuildRequest) throws {
         // An input that changed during the build may or may not be in it.
         let recheckStarted = Date()
         let output = outputIdentity(request, toolchain: toolchain)
-        let after = fingerprint(of: request, toolchain: toolchain)
+        let after = fingerprint(of: request, toolchain: toolchain, digests: digests)
         let fingerprintAfter = Date().timeIntervalSince(recheckStarted)
         if let output, after == wanted {
             // Without a record the next build only takes longer.
@@ -1268,7 +1273,7 @@ private func buildExecutable(
             return nil // Reported as missing above.
         }
         do {
-            return .success(try analyzeMethod(classFile, method, hierarchy: hierarchy))
+            return .success(try analyzeMethod(classFile, method, hierarchy: hierarchy, keepingFrames: false))
         } catch let error as UnsupportedDiagnostic {
             return .failure(error)
         }
@@ -1335,9 +1340,8 @@ private func buildExecutable(
     var resourcesBytes = 0
     var objectsCompiled = 0
     var changedModules: [String] = []
-    let inputBytes = totalInputBytes(request.inputs)
-
     let analyzeSeconds = Date().timeIntervalSince(analyzeStarted)
+    let inputBytes = totalInputBytes(request.inputs)
     // What only expressions and names reach never fails the build.
     for diagnostic in missing {
         let context = diagnostic.context
@@ -1573,7 +1577,7 @@ private func buildExecutable(
             }),
             !byClass[className]!.contains(where: { $0.method.name == handlerInvoke.0 })
         else { continue }
-        let analysis = try analyzeMethod(classFile, method, hierarchy: hierarchy)
+        let analysis = try analyzeMethod(classFile, method, hierarchy: hierarchy, keepingFrames: false)
         byClass[className, default: []].append((method, analysis))
     }
     // Library classes with a `<clinit>` need guard calls too; their guard
@@ -1786,7 +1790,7 @@ private func buildExecutable(
     }
     let inliningContext = codegenContext
     let moduleIndexStarted = Date()
-    let libraryDigests = request.libs.map { contentDigest(of: $0) ?? "" }
+    let libraryDigests = request.libs.map { contentDigest(of: $0, digests: request.digests) ?? "" }
     let moduleIndex: ModuleObjectIndex? = (request.inventory == .full && request.generatedInput == nil)
         ? ModuleObjectIndex(
             cacheDir: request.cacheDir, compiler: compiler, codegen: codegenContext,
@@ -1794,7 +1798,7 @@ private func buildExecutable(
             reflected: reflectedClasses, reflection: request.reflection, missingMode: request.missingClasses,
             requirements: reachability.reflection,
             indexedNames: universe.lazyCatalog?.indexedBinaryNames() ?? [],
-            libraryDigests: libraryDigests)
+            libraryDigests: libraryDigests, digests: request.digests)
         : nil
     moduleIndexSeconds = Date().timeIntervalSince(moduleIndexStarted)
     // Generate the modules in parallel, and look for their objects in the
@@ -1861,12 +1865,13 @@ private func buildExecutable(
         let base = temporaryName(for: className)
         result.llURL = tempDir.appendingPathComponent("\(base).ll")
         result.oURL = tempDir.appendingPathComponent("\(base).o")
-        let text: String
+        let text: [UInt8]
         var consulted: Set<String> = []
         var layouts: Set<String> = []
         if methods.isEmpty, unsupported.isEmpty {
             do {
-                (text, layouts) = try generateMetadataModule(allClasses[className]!, context: inliningContext)
+                (text, layouts, result.reflectionMetadataBytes) = try generateMetadataModule(
+                    allClasses[className]!, context: inliningContext)
             } catch let error as UnsupportedDiagnostic {
                 result.diagnostics = [error]
                 return result
@@ -1877,11 +1882,11 @@ private func buildExecutable(
             (text, result.diagnostics, result.viaJavaIR) = (generated.module, generated.diagnostics, generated.viaJavaIR)
             consulted = generated.consultedInlines
             layouts = generated.consultedLayouts
+            result.reflectionMetadataBytes = generated.reflectionMetadataBytes
             if !result.diagnostics.isEmpty { return result }
         }
-        result.irBytes = text.utf8.count
-        result.reflectionMetadataBytes = reflectionMetadataBytesEstimate(text)
-        result.digest = compiler.digest(language: .ir, key: moduleKey(text))
+        result.irBytes = text.count
+        result.digest = compiler.moduleDigest(text)
         if verifyModuleIndex, let expected = earlierObjects[className], expected != result.digest {
             throw BuildError.io(
                 "module-index check failed for \(dotted(className)): reused object would differ")
@@ -1898,7 +1903,7 @@ private func buildExecutable(
             result.oURL = cachedURL
         } else {
             do {
-                try text.write(to: result.llURL, atomically: false, encoding: .utf8)
+                try Data(text).write(to: result.llURL)
             } catch {
                 throw BuildError.io("cannot write \(result.llURL.path): \(error)")
             }
@@ -2708,33 +2713,6 @@ func runClang(_ clang: String, args: [String], directory: URL? = nil) throws {
     }
 }
 
-
-/// Deterministic estimate of reflection table and payload bytes from the
-/// emitted LLVM constants. Counts each metadata array and its `.rf*` string
-/// constants; excludes method code and unrelated global data.
-func reflectionMetadataBytesEstimate(_ text: String) -> Int {
-    var total = 0
-    for line in text.split(separator: "\n") {
-        if line.hasPrefix("@sb_refl") || line.hasPrefix("@sb_rfl") {
-            if line.contains("%sb_reflect_method_t"), let count = arrayCount(line) { total += count * 56 }
-            else if line.contains("%sb_reflect_field_t"), let count = arrayCount(line) { total += count * 48 }
-            else if line.contains("%sb_reflect_anno_t"), let count = arrayCount(line) { total += count * 48 }
-            else if line.contains("%sb_reflect_anno_member_t"), let count = arrayCount(line) { total += count * 32 }
-            else if line.contains(" x ptr]"), let count = arrayCount(line) { total += count * 8 }
-            else if line.contains(" x i32]"), let count = arrayCount(line) { total += count * 4 }
-        } else if line.hasPrefix("@.rf") && line.contains("private unnamed_addr constant"),
-            let count = arrayCount(line)
-        {
-            total += count
-        }
-    }
-    return total
-}
-
-private func arrayCount(_ line: Substring) -> Int? {
-    guard let open = line.firstIndex(of: "["), let space = line[open...].firstIndex(of: " ") else { return nil }
-    return Int(line[line.index(after: open) ..< space])
-}
 
 private func summaryStats(_ summaries: [MethodRef: Summary]) -> [String: Any] {
     let all = summaries.values

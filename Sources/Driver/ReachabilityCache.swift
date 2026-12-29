@@ -106,7 +106,7 @@ final class ReachabilityCache {
         // even if the app inputs keep the same bytes.
         for lib in request.libs {
             contextParts.append(lib)
-            contextParts.append(contentDigest(of: lib) ?? "")
+            contextParts.append(contentDigest(of: lib, digests: request.digests) ?? "")
         }
         contextParts.append("inputs:\(request.inputs.count)")
         contextParts += request.inputs

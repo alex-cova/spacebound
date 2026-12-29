@@ -52,17 +52,17 @@ extension ModuleGen {
         var fieldGlobals: [String: String] = [:]
         var stringConstants: [(label: String, value: [UInt8])] = []
         var stringStaticInits: [(global: String, value: [UInt8])] = []
-        let body: String?
+        let bytes: [UInt8]?
         if let function = javaIR(of: method, analysis: analysis) {
-            body = try? emitter.run(
+            bytes = try? emitter.run(
                 function, declares: &declares, fieldGlobals: &fieldGlobals,
                 stringConstants: &stringConstants, stringStaticInits: &stringStaticInits)
         } else {
-            body = try? emitter.run(
+            bytes = try? emitter.run(
                 declares: &declares, fieldGlobals: &fieldGlobals,
                 stringConstants: &stringConstants, stringStaticInits: &stringStaticInits)
         }
-        guard let body, emitter.nodes?.changes == 0, emitter.emittedLambdas.isEmpty,
+        guard let body = bytes.map({ String(decoding: $0, as: UTF8.self) }), emitter.nodes?.changes == 0, emitter.emittedLambdas.isEmpty,
             let header = body.firstIndex(of: "\n"), !body[header...].contains("@")
         else { return nil }
         return "define available_externally " + body[..<header].dropFirst("define ".count)

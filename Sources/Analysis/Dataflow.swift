@@ -23,8 +23,34 @@ public struct MethodAnalysis: Sendable {
     public let blocks: [BasicBlock]
     /// Entry frame per block, keyed by block start offset.
     public let entryFrames: [Int: Frame]
-    /// Frame before each instruction, keyed by bytecode offset.
-    public let frames: [Int: Frame]
+    /// Frame before each instruction, keyed by bytecode offset; empty if it
+    /// was not kept, until `expanded` computes it again.
+    public private(set) var frames: [Int: Frame]
+
+    /// This analysis of `method` with `frames`. They take far more memory
+    /// than the rest, so whoever holds many analyses drops them.
+    public func expanded(
+        _ classFile: ClassFile, _ method: MethodInfo, hierarchy: ClassHierarchy
+    ) throws -> MethodAnalysis {
+        guard frames.isEmpty, let code = method.code else { return self }
+        let context = MethodContext(
+            className: classFile.thisClass, methodName: method.name, descriptor: method.descriptor)
+        let returns = try parseMethodDescriptor(method.descriptor).returns
+        let ranges = blockInstructionRanges(blocks: blocks, instructions: code.instructions)
+        var result = self
+        result.frames.reserveCapacity(code.instructions.count)
+        // The entry frames are the ones that the last look at each block saw.
+        for block in blocks {
+            guard var frame = entryFrames[block.start], let range = ranges[block.start] else { continue }
+            for insn in code.instructions[range] {
+                result.frames[insn.offset] = frame
+                frame = try apply(
+                    insn, to: frame, code: code, classFile: classFile, method: method,
+                    returns: returns, hierarchy: hierarchy, context: context)
+            }
+        }
+        return result
+    }
 }
 
 /// Blocks that wait to be looked at, each once, first those that come first in
@@ -52,7 +78,7 @@ struct BlockQueue {
 /// offset for unverifiable code and unsupported constructs (`jsr`/`ret`,
 /// `ldc` of a dynamically-computed constant, unresolvable shapes).
 public func analyzeMethod(
-    _ classFile: ClassFile, _ method: MethodInfo, hierarchy: ClassHierarchy
+    _ classFile: ClassFile, _ method: MethodInfo, hierarchy: ClassHierarchy, keepingFrames: Bool = true
 ) throws -> MethodAnalysis {
     let context = MethodContext(
         className: classFile.thisClass, methodName: method.name, descriptor: method.descriptor)
@@ -129,7 +155,7 @@ public func analyzeMethod(
         let handlers = handlersByBlock.map { $0[block.start] ?? [] } ?? code.exceptionTable
         for insn in code.instructions[range] {
             let insnOffset = insn.offset
-            pre[insnOffset] = frame
+            if keepingFrames { pre[insnOffset] = frame }
             for handler in handlers where handler.startPC <= insnOffset && insnOffset < handler.endPC {
                 let base = handlerLocals[handler.handlerPC] ?? Array(
                     repeating: .unassigned, count: code.maxLocals)

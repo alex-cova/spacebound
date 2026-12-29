@@ -235,6 +235,16 @@ public func cacheKey(parts: [String]) -> String {
     return digest.finalize()
 }
 
+/// `cacheKey(parts:)` of the parts and one more that is bytes.
+public func cacheKey(parts: [String], last: [UInt8]) -> String {
+    var digest = SHA256.Digest()
+    updateCacheKey(&digest, parts: parts)
+    digest.update("\(last.count):")
+    digest.update(last)
+    digest.update("\n")
+    return digest.finalize()
+}
+
 public enum CacheError: Error, Sendable, CustomStringConvertible {
     case io(String)
     /// The object at this path was not the one stored, and is removed.

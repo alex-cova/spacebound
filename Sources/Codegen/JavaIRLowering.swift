@@ -15,7 +15,7 @@ extension MethodEmitter {
         fieldGlobals: inout [String: String],
         stringConstants: inout [(label: String, value: [UInt8])],
         stringStaticInits: inout [(global: String, value: [UInt8])]
-    ) throws -> String {
+    ) throws -> [UInt8] {
         self.declares = declares
         self.fieldGlobals = fieldGlobals
         self.stringConstants = stringConstants
@@ -36,7 +36,7 @@ extension MethodEmitter {
         var facts = CheckFacts(function)
         for block in function.blocks {
             for phi in block.phis {
-                emit("  \(slotName(of: phi.result)) = alloca \(llvmType(phi.result.type))")
+                emitAlloca("  \(slotName(of: phi.result)) = alloca \(llvmType(phi.result.type))")
                 for incoming in phi.incoming {
                     copies.append((incoming.from, block.id, phi.result, incoming.value))
                 }
@@ -145,8 +145,7 @@ extension MethodEmitter {
                 break
             }
         }
-        emitTrailer()
-        return lines.joined(separator: "\n")
+        return emitTrailer()
     }
 
     private func llvmType(_ type: ValueType) -> String {

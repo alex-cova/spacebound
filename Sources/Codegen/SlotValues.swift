@@ -68,16 +68,23 @@ struct SlotValues {
             // The values themselves stay what they are.
             return
         }
-        if line.hasPrefix("  store i64 ") {
-            let parts = line.split(separator: " ")
+        guard text.starts(with: "  ".utf8) else { return }
+        let code = text.dropFirst(2)
+        if code.starts(with: "store i64 ".utf8) {
             // store i64 VALUE, ptr SLOT
-            guard parts.count == 5, isSlot(parts[4]) else { return }
-            let slot = String(parts[4])
+            let operands = code.dropFirst("store i64 ".utf8.count)
+            guard let comma = operands.firstIndex(of: UInt8(ascii: ",")),
+                !operands[..<comma].contains(UInt8(ascii: " ")),
+                operands[comma...].starts(with: ", ptr ".utf8),
+                let slot = String(operands[comma...].dropFirst(", ptr ".utf8.count)), isSlot(slot[...])
+            else { return }
             stored.append(slot)
-            slots[slot] = names[String(parts[2].dropLast())]
-        } else if line.hasPrefix("  %"), let range = line.range(of: " = load i64, ptr %") {
-            let slot = "%" + line[range.upperBound...]
-            guard isSlot(slot[...]) else { return }
+            slots[slot] = String(operands[..<comma]).flatMap { names[$0] }
+        } else if code.first == UInt8(ascii: "%"), let space = code.firstIndex(of: UInt8(ascii: " ")),
+            code[space...].starts(with: " = load i64, ptr %".utf8),
+            let slot = String(code[space...].dropFirst(" = load i64, ptr ".utf8.count)), isSlot(slot[...]),
+            let name = String(code[..<space])
+        {
             let number: Int
             if let known = slots[slot] {
                 number = known
@@ -87,7 +94,7 @@ struct SlotValues {
                 slots[slot] = number
                 stored.append(slot)
             }
-            names[String(line[line.index(line.startIndex, offsetBy: 2)..<range.lowerBound])] = number
+            names[name] = number
         }
     }
 

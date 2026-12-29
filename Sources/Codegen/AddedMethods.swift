@@ -134,7 +134,7 @@ extension ModuleGen {
                 consultedLayouts.formUnion(emitter.consultedLayouts)
                 globals[mangleClassMeta(className: owner)] = nil
                 fieldGlobals.merge(globals) { known, _ in known }
-                return body.replacingOccurrences(of: "define ", with: "define weak ")
+                return String(decoding: body, as: UTF8.self).replacingOccurrences(of: "define ", with: "define weak ")
             }
             let (label, length) = stringConstant("\(owner).\(method.name)", prefix: ".unjdk")
             let result = llvmReturn(parsed.returns)

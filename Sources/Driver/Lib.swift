@@ -374,7 +374,7 @@ public func runLib(_ request: LibRequest) throws {
                 continue
             }
             do {
-                analyzed[ref] = try analyzeMethod(classFile, method, hierarchy: universe.hierarchy)
+                analyzed[ref] = try analyzeMethod(classFile, method, hierarchy: universe.hierarchy, keepingFrames: false)
             } catch let error as UnsupportedDiagnostic {
                 diagnostics.append(error)
             }
@@ -499,7 +499,7 @@ public func runLib(_ request: LibRequest) throws {
                     className: className, name: method.name, descriptor: method.descriptor)
                 do {
                     analyzed[ref] = try analyzeMethod(
-                        universe.app[className]!, method, hierarchy: universe.hierarchy)
+                        universe.app[className]!, method, hierarchy: universe.hierarchy, keepingFrames: false)
                 } catch let error as UnsupportedDiagnostic {
                     diagnostics.append(error)
                 }
@@ -661,7 +661,7 @@ public func runLib(_ request: LibRequest) throws {
                 guard let analysis = analyses[ref] else { continue }
                 methods.append((method, analysis))
             }
-            let module: String
+            let module: [UInt8]
             if methods.isEmpty {
                 do {
                     module = try generateMetadataModule(classFile, context: codegenContext).module
@@ -671,7 +671,7 @@ public func runLib(_ request: LibRequest) throws {
                         diagnostics: [error])
                 }
             } else {
-                let (text, moduleDiagnostics, _, _, _) = generateModuleLenient(
+                let (text, moduleDiagnostics, _, _, _, _) = generateModuleLenient(
                     classFile, methods: methods, context: codegenContext)
                 if !moduleDiagnostics.isEmpty {
                     return LibModuleResult(
@@ -684,16 +684,16 @@ public func runLib(_ request: LibRequest) throws {
             let llURL = tempDir.appendingPathComponent("\(base).ll")
             let oURL = tempDir.appendingPathComponent("\(base).o")
             do {
-                try module.write(to: llURL, atomically: true, encoding: .utf8)
+                try Data(module).write(to: llURL)
             } catch {
                 throw BuildError.io("cannot write \(llURL.path): \(error)")
             }
-            let digest = compiler.digest(language: .ir, key: moduleKey(module))
+            let digest = compiler.moduleDigest(module)
             let cached = compiler.fetch(digest: digest, output: oURL)
             if !cached {
                 backend.submitIR(
                     ObjectCompiler.IRJob(digest: digest, input: llURL, output: oURL),
-                    bytes: module.utf8.count)
+                    bytes: module.count)
             }
             return LibModuleResult(
                 className: className, methodCount: methods.count, llURL: llURL, oURL: oURL,

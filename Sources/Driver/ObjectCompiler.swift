@@ -65,6 +65,11 @@ struct ObjectCompiler: Sendable {
         cacheKey(parts: identity(for: language) + key)
     }
 
+    /// The key of the object of an LLVM module.
+    func moduleDigest(_ module: [UInt8]) -> String {
+        cacheKey(parts: identity(for: .ir) + ["class"], last: module)
+    }
+
     /// Compile with `args` to `output`, reusing the cache when enabled.
     /// The optimization flags are added here. Returns whether the object
     /// came from the cache.
@@ -127,7 +132,7 @@ struct ObjectCompiler: Sendable {
             let module = try String(contentsOf: input, encoding: .utf8)
             guard let room = module.range(of: #"(?<=\n@sb_line_rows = internal constant \[)\d+"#, options: .regularExpression)
             else { throw error }
-            try module.replacingCharacters(in: room, with: "\(error.needed)").write(to: input, atomically: true, encoding: .utf8)
+            try Data(module.replacingCharacters(in: room, with: "\(error.needed)").utf8).write(to: input)
             try runClang(clang, args: args)
             try LineTableFiller.fill(object)
         }

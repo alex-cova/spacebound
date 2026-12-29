@@ -127,7 +127,10 @@ let clangEnvironment: [String] = [
 /// options, the toolchain, the JDK, and the contents of the inputs, the
 /// libraries and the runtime. Nil if something cannot be read, which the
 /// build then reports.
-func fingerprint(of request: BuildRequest, toolchain: ToolchainReport) -> String? {
+func fingerprint(
+    of request: BuildRequest, toolchain: ToolchainReport,
+    digests: DigestCache = DigestCache(cacheDir: nil, key: [])
+) -> String? {
     guard let compiler = Bundle.main.executablePath.flatMap(fileIdentity) else { return nil }
     var parts = [
         compiler, Toolchain.version, String(Toolchain.runtimeABIVersion),
@@ -154,12 +157,12 @@ func fingerprint(of request: BuildRequest, toolchain: ToolchainReport) -> String
     }
     var files = [request.runtimeDir] + request.inputs
     for path in files {
-        guard let contents = contentParts(of: path) else { return nil }
+        guard let contents = contentParts(of: path, digests: digests) else { return nil }
         parts.append(String(contents.count))
         parts += contents
     }
     for lib in request.libs {
-        guard let contents = contentParts(of: lib),
+        guard let contents = contentParts(of: lib, digests: digests),
             let info = try? loadLibInfo(path: lib, target: nil)
         else { return nil }
         let meta = info.meta
@@ -175,23 +178,16 @@ func fingerprint(of request: BuildRequest, toolchain: ToolchainReport) -> String
 
 /// Content digest of a file or directory tree, independent of its path.
 /// Nil when the path cannot be read. Used by dependency-pack cache keys.
-func contentDigest(of path: String) -> String? {
-    guard let parts = contentParts(of: path) else { return nil }
+func contentDigest(of path: String, digests: DigestCache? = nil) -> String? {
+    guard let parts = contentParts(of: path, digests: digests ?? DigestCache(cacheDir: nil, key: [])) else { return nil }
     return cacheKey(parts: parts)
 }
 
 /// Names and digests of the files at a path.
-func contentParts(of path: String) -> [String]? {
-    func digest(_ file: String) -> String? {
-        (try? Data(contentsOf: URL(fileURLWithPath: file), options: .mappedIfSafe)).map { data in
-            var digest = SHA256.Digest()
-            data.withUnsafeBytes { digest.update($0) }
-            return digest.finalize()
-        }
-    }
+func contentParts(of path: String, digests: DigestCache) -> [String]? {
     var isDirectory: ObjCBool = false
     guard FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory) else { return nil }
-    guard isDirectory.boolValue else { return digest(path).map { [$0] } }
+    guard isDirectory.boolValue else { return digests.digest(of: path).map { [$0] } }
     guard let names = FileManager.default.enumerator(atPath: path)?.compactMap({ $0 as? String }) else { return nil }
     var parts: [String] = []
     for name in names.sorted() {
@@ -205,7 +201,7 @@ func contentParts(of path: String) -> [String]? {
         if isDirectory.boolValue {
             parts += [name, "directory"]
         } else {
-            guard let digest = digest(file) else { return nil }
+            guard let digest = digests.digest(of: file) else { return nil }
             parts += [name, digest]
         }
     }
