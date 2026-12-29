@@ -52,6 +52,17 @@ struct BuildRecord: Codable {
         stats["objects_compiled"] = 0
         stats["module_miss_reasons"] = [String: Int]()
         stats["clang_invocations"] = 0
+        stats["clang_pipeline_enabled"] = false
+        stats["clang_ir_batches"] = 0
+        stats["clang_ir_modules"] = 0
+        stats["clang_ir_batch_max_modules"] = 0
+        stats["clang_ir_batch_max_bytes"] = 0
+        stats["clang_processes"] = 0
+        stats["clang_compile_sum_seconds"] = 0.0
+        stats["clang_line_table_sum_seconds"] = 0.0
+        stats["clang_cache_store_sum_seconds"] = 0.0
+        stats["pipeline_overlap_seconds"] = 0.0
+        stats["backend_span_seconds"] = 0.0
         stats["methods_analyzed"] = 0
         stats["codegen_modules_attempted"] = 0
         stats["ir_bytes_generated"] = 0

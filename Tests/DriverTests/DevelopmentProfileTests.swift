@@ -12,10 +12,17 @@ struct DevelopmentProfileTests {
             .appendingPathComponent(".build/debug/spacebound")
     }
 
-    private static func run(_ path: String, _ args: [String]) throws -> (status: Int32, output: String) {
+    private static func run(
+        _ path: String, _ args: [String], environment: [String: String]? = nil
+    ) throws -> (status: Int32, output: String) {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: path)
         process.arguments = args
+        if let environment {
+            var env = ProcessInfo.processInfo.environment
+            for (key, value) in environment { env[key] = value }
+            process.environment = env
+        }
         let pipe = Pipe()
         process.standardOutput = pipe
         process.standardError = pipe
@@ -290,6 +297,12 @@ struct DevelopmentProfileTests {
         #expect(dev.status == 0, "\(dev.log)")
         #expect(dev.stats["stack_objects_placed"] as? Int == 0)
         #expect(dev.stats["stack_objects_methods"] as? Int == 0)
+        #expect(dev.stats["clang_pipeline_enabled"] as? Bool == false)
+        #expect((dev.stats["clang_ir_batches"] as? Int ?? 0) >= 1)
+        #expect((dev.stats["clang_ir_modules"] as? Int ?? 0) >= 1)
+        #expect((dev.stats["clang_processes"] as? Int ?? 0) >=
+            (dev.stats["clang_ir_batches"] as? Int ?? 0))
+        #expect((dev.stats["backend_span_seconds"] as? Double ?? 0) > 0)
         #expect((dev.stats["seconds"] as? [String: Any])?["stack_objects"] as? Double == 0)
         #expect(try Self.run(devOutput.path, []).output == defaultExpected)
 
@@ -359,5 +372,74 @@ struct DevelopmentProfileTests {
         #expect(failed.status == 1)
         #expect(try Data(contentsOf: good) == before)
         #expect(try Self.run(good.path, []).output == defaultExpected)
+    }
+
+    @Test("Backend worker batching honors count, byte and pipeline overrides")
+    func backendBatching() throws {
+        let spacebound = Self.spacebound()
+        guard FileManager.default.fileExists(atPath: spacebound.path) else { return }
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("spacebound-backend-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let classes = dir.appendingPathComponent("classes")
+        try FileManager.default.createDirectory(at: classes, withIntermediateDirectories: true)
+        try Self.callerClass().write(to: classes.appendingPathComponent("Caller.class"))
+        try Self.helperClass(returnValue: 7, extraMethod: false)
+            .write(to: classes.appendingPathComponent("Helper.class"))
+
+        func build(
+            name: String, environment: [String: String]
+        ) throws -> (output: URL, stats: [String: Any]) {
+            let root = dir.appendingPathComponent(name)
+            let output = root.appendingPathComponent("app")
+            let statsURL = root.appendingPathComponent("stats.json")
+            let result = try Self.run(
+                spacebound.path,
+                ["build", "--dev", "--no-default-jdk", "--main-class", "Caller",
+                 "-o", output.path, "--cache-dir", root.appendingPathComponent("cache").path,
+                 "--stats-json", statsURL.path, classes.path],
+                environment: environment)
+            #expect(result.status == 0, "\(result.output)")
+            #expect(try Self.run(output.path, []).output == "7\n")
+            let stats = try JSONSerialization.jsonObject(with: Data(contentsOf: statsURL)) as! [String: Any]
+            return (output, stats)
+        }
+
+        // One module per batch and explicit pipelining: both modules still
+        // compile correctly and the stats describe the real batch shape.
+        let single = try build(
+            name: "single",
+            environment: [
+                "SPACEBOUND_CLANG_BATCH_MODULES": "1",
+                "SPACEBOUND_CLANG_PIPELINE": "1",
+            ])
+        #expect(single.stats["clang_pipeline_enabled"] as? Bool == true)
+        #expect(single.stats["clang_ir_batches"] as? Int == 2)
+        #expect(single.stats["clang_ir_modules"] as? Int == 2)
+        #expect(single.stats["clang_ir_batch_max_modules"] as? Int == 1)
+        #expect((single.stats["clang_processes"] as? Int ?? 0) >= 2)
+        #expect((single.stats["backend_span_seconds"] as? Double ?? 0) > 0)
+        #expect(((single.stats["seconds"] as? [String: Any])?["pipeline_overlap"] as? Double ?? -1) >= 0)
+        for key in [
+            "clang_compile_sum_seconds", "clang_line_table_sum_seconds",
+            "clang_cache_store_sum_seconds",
+        ] {
+            let value = single.stats[key] as? Double ?? -1
+            #expect(value >= 0, "\(key)")
+        }
+
+        // A tiny byte budget forces one module per batch even with a large
+        // module-count setting.
+        let bytes = try build(
+            name: "bytes",
+            environment: [
+                "SPACEBOUND_CLANG_BATCH_MODULES": "64",
+                "SPACEBOUND_CLANG_BATCH_BYTES": "1",
+                "SPACEBOUND_CLANG_PIPELINE": "0",
+            ])
+        #expect(bytes.stats["clang_pipeline_enabled"] as? Bool == false)
+        #expect(bytes.stats["clang_ir_batches"] as? Int == 2)
+        #expect(bytes.stats["clang_ir_batch_max_modules"] as? Int == 1)
+        #expect(bytes.stats["clang_ir_modules"] as? Int == 2)
     }
 }

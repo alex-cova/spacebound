@@ -1,0 +1,4 @@
+swift test: 221 tests in 51 suites passed
+scripts/check-packs.sh: PHASE 4 PACKS PASSED
+scripts/check-phase7.sh: PHASE 7 PASSED
+scripts/check-phase9.sh: PHASE 9 PASSED

@@ -13,8 +13,11 @@ loading, and `--verify-reachability`; layout and the multiple reflection passes
 are still recomputed. Phase 4 adds cached dependency packs (`spacebound pack`
 and `build --pack`), JDK/Spring `.sbmeta` pack workflows, and removes the
 `--lib` exclusions from default-JDK admission, the module index and the
-reachability cache. Later phases (backend throughput and watch/restart) remain
-tracked below with concrete next experiments.
+reachability cache. Phase 5 adds a persistent backend worker pool, adaptive
+byte-balanced Clang batches up to 64 IR modules, a codegen/Clang pipeline with
+separate object-finalization workers, and shared backend statistics for both
+`build` and `lib`; watch/restart remains tracked below with concrete next
+experiments.
 
 ## What exists now
 
@@ -52,9 +55,20 @@ New/expanded fields alongside the existing phase timings:
 - Per-phase seconds: `toolchain`, `fingerprint_before`, `load`, `reachability`,
   `analyze`, `layout`, `stack_objects`, `module_index`, `module_generation`,
   `codegen`, `resources_and_launcher`, `clang`, `clang_support_sum`,
-  `clang_modules_sum`, `link`, `fingerprint_after`, `total`.
+  `clang_modules_sum`, `pipeline_overlap`, `link`, `fingerprint_after`, `total`.
   `clang_support_sum` and `clang_modules_sum` are summed task durations inside
-  the parallel Clang stage and can exceed wall-clock `clang`.
+  the parallel backend stage and can exceed wall-clock `clang` (and the
+  pipeline overlap can make the sum of phase times exceed `total`).
+- Backend shape (`--dev`/normal builds and `lib`): `clang_pipeline_enabled`,
+  `clang_ir_batches`, `clang_ir_modules`, `clang_ir_batch_max_modules`,
+  `clang_ir_batch_max_bytes`, `clang_processes`, `clang_compile_sum_seconds`,
+  `clang_line_table_sum_seconds`, `clang_cache_store_sum_seconds`,
+  `pipeline_overlap_seconds`, `backend_span_seconds`. Legacy
+  `clang_invocations` keeps its object-work semantics (cache misses plus link)
+  for existing gates; `clang_processes` counts actual driver invocations
+  (support jobs, IR batches and any per-file fallback). Tune the batching with
+  `SPACEBOUND_CLANG_BATCH_MODULES` and `SPACEBOUND_CLANG_BATCH_BYTES`; force
+  pipeline mode on or off with `SPACEBOUND_CLANG_PIPELINE=1|0`.
 - Reuse counters: `modules_reused`, `modules_regenerated`, `changed_modules`,
   `objects_compiled`, `ir_bytes_generated`, `ir_cache_hits`.
 - Explainable misses: `module_miss_reasons` counts (no prior context, method
@@ -194,15 +208,18 @@ Cache describe/clean include the new `packs` and `reachability` categories.
   (`readsGenerics`, `convertsCharsets`, `findsResources`, `makesProxies`).
   `runLib` then compiles those exact roots (`exactRoots`): no closure
   recomputation is needed, so a representative closure stays deterministic and
-  fast. Class files are written in parallel, Clang batches up to 16 modules,
-  and `ar` is chunked under the argument-size limit.
+  fast. Class files are written in parallel, the persistent backend compiles
+  adaptive byte-balanced batches of up to 64 IR modules (16 minimum in the
+  automatic formula, 8 MiB byte cap), and `ar` is chunked under the
+  argument-size limit.
 - Explicit packs (`--root`, `--admit`, `--jdk`, optional `--lib`/`--pack` and
   `--default-jdk`/`--no-default-jdk`) use the extended `spacebound lib`
   compiler. `lib` gained `--reflection`, `--reflection-strict`,
   `--missing-classes`, `--spring-classes`, `--default-jdk`, `--pack`,
   `--include-class`, JDK admission for any default on-demand JMOD module plus
   Spacebound's runtime-overlay classes, parallel module codegen and batched
-  Clang compilation. Its reachability uses the same metadata/Spring hints and
+  persistent-worker Clang compilation (with the same optional codegen/Clang
+  pipeline). Its reachability uses the same metadata/Spring hints and
   service-provider hooks as a build.
 
 **`.sbmeta` extensions** are backward compatible (format remains 1; older
@@ -296,11 +313,12 @@ compiler built from this tree. Baseline compiler was a clean worktree of
 | Gate | Result |
 |---|---|
 | `swift build -c release` | passed |
-| `swift test` (220 tests) | passed (adds pack manifest/tamper/cross-project CLI, pinned vtable numbering and LibMeta extension tests) |
+| `swift test` (221 tests) | passed (adds backend batching/count/byte/pipeline override test plus pack manifest/tamper/cross-project CLI, pinned vtable numbering and LibMeta extension tests) |
 | `scripts/check-packs.sh` | passed: cross-project shared-library pack, reuse, shadowing/duplicate rejection, module index with pack, JDK `.sbmeta` pack, Spring reflection Wire pack, pack list/show/path/clean |
 | `scripts/check-phase7.sh`, `scripts/check-phase9.sh` | passed after legacy archive-only cases opt into `--no-default-jdk` (new default-JDK-with-`--lib` behavior is covered by `check-packs.sh`) |
 | `KEEP_JAR=1 scripts/check-boot.sh --dev` | passed with the final release compiler (`ok natively` for default and formal profiles) |
 | Boot pack benchmark | passed: pack create 89.2 s (13,597 classes, 380 MB archive); project B with pack 6.70 s vs 64.36 s without; warm 0.72 s; alternate output reused 118 modules; HTTP edited response verified |
+| Phase 5 backend benchmark | passed: Boot no-pack 64.39→63.06 s (pipeline overlap 25.61 s, 215 IR batches/max 64 vs 857/16), pack create 88.36→85.42 s, LangCore 2.242→2.229 s median; pack reuse/build still valid (0.90 s / 5.32 s) |
 | `scripts/check-dev-profile.sh` | passed: StackObjects JVM parity at `--dev`, `--dev -O2`, `--release`, standard `-O0`; standard placed 39 objects in 35 methods and dev placed 0; body edit/rebuild/revert (including a concatenation adding a bootstrap entry); structural invalidation; suites `core`, `classes`, `phase8` with `--dev` |
 | `SPACEBOUND_VERIFY_MODULE_INDEX=1` on LangCore | passed: 414 modules regenerated and matched; forced-regeneration reason reported |
 | `scripts/check-opt-levels.sh core phase8 reflection` | passed: all 25 checks at each of `-O0` and `-O2`, outputs identical between levels |
@@ -329,7 +347,7 @@ compiler built from this tree. Baseline compiler was a clean worktree of
 | Incremental reachability/analysis summaries (Phase 3) | PARTIAL — persistent method scan summaries + format-collection cache + shell loading VERIFIED; full layout/hierarchy cache and early-pass skipping still missing |
 | Fresh-vs-incremental analysis verification beyond object hashes | VERIFIED for reachability (`--verify-reachability`; LangCore edit 1 pass, Boot edit 3 passes) and objects (`--verify-module-index`) |
 | Precompiled JDK/Spring dependency packs (Phase 4) | VERIFIED — `pack` cache/create/list/show/path/clean, probe-derived Spring/Spring Boot packs, JDK pack, compact vtable numbers, `.sbmeta` features/declarations, `--lib` default-JDK/module-index/reachability-cache support, cross-project reuse and Boot benchmark |
-| Smarter Clang grouping/persistent workers/pipelining (Phase 5) | PARTIAL (existing batches up to 16 IR modules per Clang process; persistent workers and pipelining MISSING) |
+| Smarter Clang grouping/persistent workers/pipelining (Phase 5) | VERIFIED — persistent compile/finalize worker pools shared by build and lib, adaptive byte-balanced batches up to 64 modules with env overrides, codegen/Clang pipeline above 1,024 modules, backend stats/tests and before/after measurements (Boot −2.1%, pack create −3.3%, LangCore −0.6% within noise, no semantic/cache regressions) |
 | Watch/restart workflow (Phase 6) | MISSING; atomic publication is VERIFIED |
 | Spring Boot edit→HTTP response reflects edit | VERIFIED for `fixtures/boot` (manual edit/build/run; no watch/restart); PetClinic not run |
 
@@ -454,6 +472,40 @@ compiles no JDK classes (`jdk_classes_compiled: []`) and reuses the
 13,597-class pack archive; without the pack it compiles 2,551 JDK classes and
 13,699 modules.
 
+### Phase 5 backend throughput measurements
+
+Release compiler before (`636e665`) and after (working tree) on the same host,
+JDK 21.0.11. Evidence and exact command lines:
+[`development-evidence/phase5/summary.json`](development-evidence/phase5/summary.json).
+The backend pool has `jobs` persistent compile workers plus up to two
+finalization workers (line-table fill and cache publish). Module generation
+feeds IR files directly into the queue; batches are formed from the live queue
+with adaptive size (16–64 modules, 8 MiB cap) and evenly-spaced byte sizes for
+backlogs. Pipelining is enabled automatically at 1,024+ expected modules and
+can be forced with `SPACEBOUND_CLANG_PIPELINE=1|0`.
+
+| Workload / case | Before | After | Change |
+|---|---:|---:|---:|
+| LangCore cold total (5-run median, fresh caches) | 2.242 s | 2.229 s | -0.6% (within run noise; no small-build regression; 26 batches of 16, pipeline off) |
+| Boot no-pack cold wall | 64.39 s | **63.06 s** | **-2.1%** (−1.33 s) |
+| Boot no-pack with pipeline forced off | — | 63.36 s | batch grouping/persistent workers: −1.6% |
+| Boot no-pack stats total | 64.36 s | 63.03 s | −2.1% |
+| Boot Clang IR batches / driver processes | 857 batches (up to 16) / 13,702 object-work count | 215 batches (max 64, max 8.36 MB) / 217 driver processes | 4× fewer IR batches |
+| Boot codegen/Clang overlap | 0 s | 25.61 s | pipelined (0.30 s extra wall saving over pipeline-off in this pair) |
+| Pack create `spring-boot` (13,597 classes, fresh cache) | 88.36 s wall | **85.42 s** wall | **-3.3%**; lib stats total 64.38 s, 213 batches, overlap 20.77 s; archive byte-identical to Phase 4 (`3b918ca1…`) |
+| Pack reuse / pack-backed project build | 0.90 s / 6.70 s | 0.90 s / 5.32 s | valid archive, 118 modules reused, 120 objects compiled |
+
+The pipeline overlaps module generation with Clang but both stages are
+CPU-bound on this 10-core host, so the gain is modest rather than the full
+overlap, and single Boot runs vary by a few tenths of a second. During the
+25.61 s overlap, Boot module generation stretches from 11.6 s to 25.65 s while
+Clang finishes in an 11.7 s tail; the pipeline-off run already captures most of
+the improvement through adaptive 16→64-module batches and persistent workers,
+because Clang still runs a separate `cc1` per module. `lib` uses the same
+backend and pipeline (3.3% on pack creation). The new stats also split Clang
+compile, line-table fill and cache store time so future backend work can
+target the remaining costs.
+
 ### Remaining critical path and next experiments
 
 Ranked candidate edit critical path (LangCore, 414 modules, 1.022 s wall):
@@ -521,10 +573,13 @@ and the Clang probe is cached.
 - **Spring Boot and PetClinic gates**: the Boot fixture builds and runs with
   and without a dependency pack; a real Spring Boot edit→native→HTTP demo and
   pinned PetClinic remain acceptance work for Milestone B.
-- **Phase 5/6**: evaluate persistent LLVM workers, better cold grouping, and a
-  watch/dev session after the analysis bottleneck is addressed. The watch loop
-  must debounce writes, keep the previous process on errors, and make restart
-  opt-in.
+- **Phase 5/6**: persistent Spacebound backend workers, adaptive grouping and
+  codegen/Clang pipelining are implemented and measured (Boot −2.1%, pack
+  creation −3.3%, LangCore −0.6% within noise). Clang itself still runs one driver process per
+  batch and `cc1` per module; a true long-lived LLVM/Clang server or in-memory
+  IR path remains future work if it can share compiler internals without a
+  fork/exec per module. The watch/dev session follows: it must debounce writes,
+  keep the previous process on errors, and make restart opt-in.
 - **Operational notes**: the unchanged path still pays process startup and
   input fingerprinting; toolchain caching uses Clang's file identity (same trust
   model as the existing build fingerprint). Builds without a cache directory

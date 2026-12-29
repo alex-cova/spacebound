@@ -1112,6 +1112,17 @@ private func buildExecutable(
     var stackObjectsMethods = 0
     var moduleIndexSeconds = 0.0
     var moduleGenerationSeconds = 0.0
+    var clangIRBatches = 0
+    var clangIRModules = 0
+    var clangPipelineEnabled = false
+    var clangCompileSeconds = 0.0
+    var clangLineTableSeconds = 0.0
+    var clangStoreSeconds = 0.0
+    var clangIRMaxBatchModules = 0
+    var clangIRMaxBatchBytes = 0
+    var backendClangProcesses = 0
+    var pipelineOverlapSeconds = 0.0
+    var backendSpanSeconds = 0.0
     var modulesReused = 0
     var modulesRegenerated = 0
     var clangSupportSeconds = 0.0
@@ -1246,6 +1257,17 @@ private func buildExecutable(
             "external_classes": reachability.externalClasses.count,
             "dynamic_sites": reachability.dynamicSites.count,
             "clang_invocations": clangInvocations,
+            "clang_pipeline_enabled": clangPipelineEnabled,
+            "clang_ir_batches": clangIRBatches,
+            "clang_ir_modules": clangIRModules,
+            "clang_compile_sum_seconds": clangCompileSeconds,
+            "clang_line_table_sum_seconds": clangLineTableSeconds,
+            "clang_cache_store_sum_seconds": clangStoreSeconds,
+            "clang_ir_batch_max_modules": clangIRMaxBatchModules,
+            "clang_ir_batch_max_bytes": clangIRMaxBatchBytes,
+            "clang_processes": backendClangProcesses,
+            "pipeline_overlap_seconds": pipelineOverlapSeconds,
+            "backend_span_seconds": backendSpanSeconds,
             "linked": linked,
             "link_skipped": linkSkipped,
             "jdk_classes_compiled": jdkClasses,
@@ -1273,6 +1295,7 @@ private func buildExecutable(
                 // can exceed the wall-clock `clang` time.
                 "clang_support_sum": clangSupportSeconds,
                 "clang_modules_sum": clangModulesSumSeconds,
+                "pipeline_overlap": pipelineOverlapSeconds,
                 "link": linkSeconds,
                 "total": Date().timeIntervalSince(started),
             ],
@@ -1529,6 +1552,19 @@ private func buildExecutable(
     let verifyModuleIndex = request.verifyModuleIndex
         || ProcessInfo.processInfo.environment["SPACEBOUND_VERIFY_MODULE_INDEX"] != nil
     let throwingMethods = unsupportedMethods
+    // Persistent workers receive IR modules as they are generated rather
+    // than waiting for every module to finish first. On short builds the
+    // module-generation stage is too small to amortize sharing the CPU with
+    // Clang, so the pipeline is enabled only above a module-count threshold.
+    // The environment override is useful for benchmarking either mode.
+    let pipelineOverride = ProcessInfo.processInfo.environment["SPACEBOUND_CLANG_PIPELINE"]
+    let useBackendPipeline = pipelineOverride.map { $0 != "0" && $0.lowercased() != "false" }
+        ?? (moduleNames.count >= 1024)
+    clangPipelineEnabled = useBackendPipeline
+    let backend = BackendExecutor(
+        compiler: compiler, width: jobs, expectedModules: moduleNames.count,
+        pipeline: useBackendPipeline)
+    backend.start()
     let generate = { @Sendable (className: String) throws -> GeneratedModule in
         let methods = moduleMethods[className] ?? []
         let unsupported = throwingMethods[className] ?? []
@@ -1586,6 +1622,10 @@ private func buildExecutable(
             } catch {
                 throw BuildError.io("cannot write \(result.llURL.path): \(error)")
             }
+            backend.submitIR(
+                ObjectCompiler.IRJob(
+                    digest: result.digest, input: result.llURL, output: result.oURL),
+                bytes: result.irBytes)
         }
         return result
     }
@@ -1604,9 +1644,11 @@ private func buildExecutable(
             modules = try parallelMap(items: moduleNames, width: jobs, work: generate)
         }
     } catch {
+        backend.abort()
         try failKeepingTemp(error)
     }
-    moduleGenerationSeconds = Date().timeIntervalSince(moduleGenerationStarted)
+    let moduleGenerationEnded = Date()
+    moduleGenerationSeconds = moduleGenerationEnded.timeIntervalSince(moduleGenerationStarted)
     codegenModulesAttempted = modules.count
     metadataModules = modules.filter { $0.methodCount == 0 }.count
     irBytesGenerated = modules.reduce(0) { $0 + $1.irBytes }
@@ -1623,6 +1665,7 @@ private func buildExecutable(
     analyses.removeAll(keepingCapacity: false)
     let codegenSeconds = Date().timeIntervalSince(codegenStarted)
     if !codegenDiagnostics.isEmpty {
+        backend.abort()
         if let path = request.statsJson {
             try? writeStatsFile(
                 makeStats(
@@ -1669,49 +1712,21 @@ private func buildExecutable(
     resources.data.withUnsafeBytes { resourceHash.update($0) }
     let resourceDigest = resourceHash.finalize()
 
-    // Compile what the cache does not have, with at most `jobs` Clang jobs in
-    // flight. The runtime takes longest by far, so it goes first. Several
-    // classes share one LLVM compile: a process is a fixed cost, while the
-    // object and its cache entry stay per class.
+    // Runtime and launcher support objects share the persistent backend pool
+    // with the IR modules that began compiling during module generation.
     struct ClangJob: Sendable {
         var language: ObjectCompiler.Language
         var digest: String
         var args: [String]
         var output: URL
     }
-    enum ClangTask: Sendable {
-        case single(ClangJob)
-        case batch([ObjectCompiler.IRJob])
-    }
-    func balancedBatches<T>(
-        _ items: [(item: T, bytes: Int)], maxCount: Int = 16
-    ) -> [[T]] {
-        guard !items.isEmpty else { return [] }
-        let batchCount = (items.count + maxCount - 1) / maxCount
-        var bins = Array(repeating: [T](), count: batchCount)
-        var loads = Array(repeating: 0, count: batchCount)
-        let ordered = items.enumerated().sorted { left, right in
-            if left.element.bytes != right.element.bytes { return left.element.bytes > right.element.bytes }
-            return left.offset < right.offset
-        }
-        for (_, entry) in ordered {
-            var best = -1
-            for i in 0 ..< batchCount where bins[i].count < maxCount {
-                if best == -1 || loads[i] < loads[best] { best = i }
-            }
-            bins[best].append(entry.item)
-            loads[best] += entry.bytes
-        }
-        return bins
-    }
     var clangJobs: [ClangJob] = []
-    var clangStarted = Date()
+    var backendStats = BackendStats()
     do {
         try launcherSource.write(to: launcherC, atomically: true, encoding: .utf8)
         try resources.data.write(to: resourceFile)
         resourceSeconds = Date().timeIntervalSince(resourcesStarted)
         resourcesBytes = resources.data.count
-        clangStarted = Date()
         for job in [
             ClangJob(
                 language: .c, digest: compiler.digest(language: .c, key: ["file", runtimeContent]),
@@ -1733,35 +1748,31 @@ private func buildExecutable(
         ] where !compiler.fetch(digest: job.digest, output: job.output) {
             clangJobs.append(job)
         }
-        let uncachedModules = modules.filter { !$0.cached }
+        for job in clangJobs {
+            backend.submitSingle(
+                language: job.language, digest: job.digest, args: job.args, output: job.output)
+        }
         supportObjectMisses = clangJobs.count
         objectsCompiled = modules.filter { !$0.cached }.count + clangJobs.count
-        let irBatches = balancedBatches(
-            uncachedModules.map { (item: $0, bytes: $0.irBytes) }, maxCount: 16)
-        var tasks = clangJobs.map(ClangTask.single)
-        tasks += irBatches.map { batch in
-            .batch(batch.map { module in
-                ObjectCompiler.IRJob(digest: module.digest, input: module.llURL, output: module.oURL)
-            })
+        backend.finishProducing()
+        backendStats = try backend.wait()
+        clangSupportSeconds = backendStats.supportTaskSeconds
+        clangModulesSumSeconds = backendStats.moduleTaskSeconds
+        clangIRBatches = backendStats.irBatches
+        clangIRModules = backendStats.irModules
+        clangCompileSeconds = backendStats.moduleCompileSeconds
+        clangLineTableSeconds = backendStats.moduleLineTableSeconds
+        clangStoreSeconds = backendStats.moduleStoreSeconds
+        clangIRMaxBatchModules = backendStats.maxBatchModules
+        clangIRMaxBatchBytes = backendStats.maxBatchBytes
+        backendClangProcesses = backendStats.clangProcesses
+        if let first = backendStats.firstWorkStarted, let last = backendStats.lastWorkEnded {
+            backendSpanSeconds = last.timeIntervalSince(first)
         }
-        struct TaskTiming: Sendable {
-            var support: Double
-            var modules: Double
-        }
-        let timings = try parallelMap(items: tasks, width: jobs) { task -> TaskTiming in
-            let taskStarted = Date()
-            switch task {
-            case .single(let job):
-                try compiler.build(language: job.language, digest: job.digest, args: job.args, output: job.output)
-                return TaskTiming(support: Date().timeIntervalSince(taskStarted), modules: 0)
-            case .batch(let jobs):
-                try compiler.compileIRBatch(jobs, workingDirectory: tempDir)
-                return TaskTiming(support: 0, modules: Date().timeIntervalSince(taskStarted))
-            }
-        }
-        for timing in timings {
-            clangSupportSeconds += timing.support
-            clangModulesSumSeconds += timing.modules
+        if let irStart = backendStats.firstIRStarted, let irEnd = backendStats.lastIREnded {
+            let overlapStart = max(irStart, moduleGenerationStarted)
+            let overlapEnd = min(irEnd, moduleGenerationEnded)
+            pipelineOverlapSeconds = max(0, overlapEnd.timeIntervalSince(overlapStart))
         }
         if irCacheHits < modules.count {
             var updates: [String: (digest: String, dependencies: [String])] = [:]
@@ -1771,6 +1782,7 @@ private func buildExecutable(
             moduleIndex?.store(updates: updates)
         }
     } catch {
+        backend.abort()
         try failKeepingTemp(error)
     }
     if request.verbose {
@@ -1811,7 +1823,7 @@ private func buildExecutable(
     }
     // A few large builds a day would fill a disk in the end.
     if cacheMisses >= 100 { objectCache?.prune() }
-    let clangSeconds = Date().timeIntervalSince(clangStarted)
+    let clangSeconds = backendSpanSeconds
 
     // Link to a temp path, then rename over the output. Library archives
     // link whole: static archives only pull referenced members, which would
@@ -2356,7 +2368,8 @@ func runClang(_ clang: String, args: [String], directory: URL? = nil) throws {
     // an object file for each of its classes.
     let file = FileManager.default.temporaryDirectory.appendingPathComponent("spacebound-args-\(UUID().uuidString)")
     defer { try? FileManager.default.removeItem(at: file) }
-    if args.count > 1000 {
+    let argumentBytes = args.reduce(0) { $0 + $1.utf8.count + 1 }
+    if args.count > 1000 || argumentBytes > 64_000 {
         try responseFile(args).write(to: file, atomically: true, encoding: .utf8)
         process.arguments = ["@" + file.path]
     }

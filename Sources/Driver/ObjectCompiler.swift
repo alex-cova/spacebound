@@ -117,17 +117,42 @@ struct ObjectCompiler: Sendable {
         }
     }
 
+    struct BatchResult: Sendable {
+        var processInvocations = 0
+        var compileSeconds = 0.0
+        var lineTableSeconds = 0.0
+        var storeSeconds = 0.0
+    }
+
+    struct RawIRBatch: Sendable {
+        var processInvocations = 0
+        var compileSeconds = 0.0
+        /// False when the batch failed and each module was compiled (and
+        /// finalized) individually as a fallback.
+        var needsFinalize = true
+    }
+
+    struct FinalizeResult: Sendable {
+        var lineTableSeconds = 0.0
+        var storeSeconds = 0.0
+    }
+
     /// Compile several LLVM modules with one Clang process. Clang writes each
     /// object beside its input when no `-o` is given, so `workingDirectory`
     /// must be the directory that holds the `.ll` files. If the batch fails,
     /// compile its files one by one so the error names the class.
-    func compileIRBatch(_ jobs: [IRJob], workingDirectory: URL) throws {
-        guard !jobs.isEmpty else { return }
+    func compileIRBatchRaw(_ jobs: [IRJob], workingDirectory: URL) throws -> RawIRBatch {
+        guard !jobs.isEmpty else { return RawIRBatch() }
         let inputs = jobs.map(\.input.path)
         let args = optimizationFlags(for: .ir)
             + ["-c", "-x", "ir"] + inputs + ["--target=\(targetTriple)"]
+        let compileStarted = Date()
         do {
             try runClang(clang, args: args, directory: workingDirectory)
+            return RawIRBatch(
+                processInvocations: 1,
+                compileSeconds: Date().timeIntervalSince(compileStarted),
+                needsFinalize: true)
         } catch {
             for job in jobs {
                 try build(
@@ -138,15 +163,43 @@ struct ObjectCompiler: Sendable {
                     ],
                     output: job.output)
             }
-            return
+            return RawIRBatch(
+                processInvocations: 1 + jobs.count,
+                compileSeconds: Date().timeIntervalSince(compileStarted),
+                needsFinalize: false)
         }
+    }
+
+    /// Fill the line table section and publish each object after a raw batch
+    /// compile. Kept separate so backend workers can overlap this I/O with
+    /// another Clang process.
+    func finalizeIRBatch(_ jobs: [IRJob]) throws -> FinalizeResult {
+        var result = FinalizeResult()
         for job in jobs {
+            let lineStarted = Date()
             try fillLineTable(
                 of: job.output,
                 args: optimizationFlags(for: .ir) + [
                     "-c", "-x", "ir", job.input.path, "-o", job.output.path, "--target=\(targetTriple)",
                 ])
+            result.lineTableSeconds += Date().timeIntervalSince(lineStarted)
+            let storeStarted = Date()
             store(digest: job.digest, output: job.output)
+            result.storeSeconds += Date().timeIntervalSince(storeStarted)
         }
+        return result
+    }
+
+    @discardableResult
+    func compileIRBatch(_ jobs: [IRJob], workingDirectory: URL) throws -> BatchResult {
+        let raw = try compileIRBatchRaw(jobs, workingDirectory: workingDirectory)
+        var result = BatchResult(
+            processInvocations: raw.processInvocations, compileSeconds: raw.compileSeconds)
+        if raw.needsFinalize {
+            let finalized = try finalizeIRBatch(jobs)
+            result.lineTableSeconds = finalized.lineTableSeconds
+            result.storeSeconds = finalized.storeSeconds
+        }
+        return result
     }
 }

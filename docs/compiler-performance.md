@@ -39,11 +39,12 @@ another one regenerates all modules, as an added class does.
 `--verify-module-index` (or `SPACEBOUND_VERIFY_MODULE_INDEX=1`) regenerates
 every module and fails if any reused object would differ.
 
-The clean-build Clang step groups up to 16 LLVM modules per Clang process,
-balanced by IR size. Each module still has its own object and object-cache
-key; if a batch fails, its files are compiled one by one so the diagnostic
-names the class. Codegen also emits only the declarations, external globals and
-private constants each module uses.
+Persistent backend workers compile LLVM modules in adaptive, byte-balanced
+batches (16–64 modules, 8 MiB cap; see Phase 5 below) and overlap Clang with
+module generation on large builds. Each module still has its own object and
+object-cache key; if a batch fails, its files are compiled one by one so the
+diagnostic names the class. Codegen also emits only the declarations, external
+globals and private constants each module uses.
 
 ## Timings
 
@@ -66,6 +67,8 @@ Clean builds vary by 5 s from run to run, so that difference is not a finding.
 - **Indexes of the methods and fields of each class.** Reachability took 0.4 s
   longer, and code generation no less time.
 - **Starting Clang on the largest classes first.** Clean builds took as long.
+- **Clang `-fintegrated-cc1` on Apple Clang 21.** A 32-module batch stayed at
+  ~0.63 s with or without the flag, so the batched driver path is unchanged.
 
 ## Post-merge PetClinic baseline (macOS arm64, 2026-12-27)
 
@@ -83,6 +86,36 @@ sample `-O1`/`-Os`/`-Oz` matched `-O2` object size (11.38/11.35/11.35 vs
 11.38 MiB), so selective optimization levels are not a size win.
 Measurements and GC/startup profile:
 [`docs/audit/beta/evidence/29-post-merge-audit-2026-12-27/`](audit/beta/evidence/29-post-merge-audit-2026-12-27/NOTES.md).
+
+## Phase 5 backend throughput (macOS arm64, 2026-12-29)
+
+`Sources/Driver/BackendExecutor.swift` keeps `jobs` persistent compile workers
+plus up to two finalization workers for a build or `lib` invocation. Module
+generation writes an IR file and submits it to the live queue immediately;
+compile workers form adaptive byte-balanced batches (16–64 modules, 8 MiB
+default cap, `SPACEBOUND_CLANG_BATCH_MODULES`/`SPACEBOUND_CLANG_BATCH_BYTES`)
+and hand finished objects to finalization workers for line-table filling and
+cache publication. Pipelining turns on automatically at 1,024+ expected
+modules (or `SPACEBOUND_CLANG_PIPELINE=1|0`). This replaces the old static
+`balancedBatches(maxCount: 16)` loops in `Build.swift` and `Lib.swift`.
+
+Release before (`636e665`) vs after on the same M1 Pro (10 cores), JDK 21.0.11,
+fresh caches, `--dev` for LangCore and Boot no-pack:
+
+| Case | Before | After | Notes |
+|---|---:|---:|---|
+| LangCore cold (5-run median) | 2.242 s | 2.229 s | 414 IR modules; pipeline off below threshold; 26 batches of 16 |
+| Boot no-pack cold (wall / stats) | 64.39 / 64.36 s | 63.06 / 63.03 s | 215 IR batches (max 64, max 8.36 MB); 217 Clang processes; 25.61 s pipeline overlap |
+| Boot no-pack, pipeline off | — | 63.36 s | isolates batch grouping + persistent workers (−1.0 s) |
+| Boot pack create (13,597 classes) | 88.36 s | 85.42 s | lib stats: 213 batches, 20.77 s overlap, total 64.38 s |
+
+Boot's module generation stretches from 11.6 s to 25.65 s during overlap and
+Clang finishes in an 11.7 s tail; both stages are CPU-bound, so the pipeline
+saves about 1.3 s over baseline (and 0.3 s in the final paired pipeline-off/on
+run) rather than hiding the full Clang stage. The remaining backend costs are
+visible in new stats: Boot Clang compile task sum 365.2 s, line-table fill
+2.9 s, cache store 23.1 s. Raw evidence:
+[`docs/development-evidence/phase5/summary.json`](development-evidence/phase5/summary.json).
 
 ## Benchmark protocol
 
@@ -140,10 +173,11 @@ Workload order:
   conservative snapshot key for bytecode edits. Compare IR/object digests
   with a fresh full build and test class addition, removal, signatures,
   annotations, resources, JDK and runtime changes. Avoid unsafe partial keys.
-- Measure Clang process startup versus optimization. A fused pipeline must
-  retain deterministic diagnostic aggregation and the guarantee that
-  rejected input is not linked; concurrent IR generation and Clang must
-  share CPU/RSS budgets.
+- Measure Clang process startup versus optimization. Phase 5 added persistent
+  Spacebound backend workers, adaptive batches and pipelining while retaining
+  deterministic diagnostics/rejection; a truly persistent Clang/LLVM server
+  (avoiding one `cc1` per module) remains to be evaluated against CPU/RSS and
+  correctness budgets.
 - Run the documented `.sbmeta` precompiled-library workflow with pinned
   framework/JDK inputs. Compare against ordinary builds at both optimization
   levels; preserve library ABI/slot consistency and reflection semantics.

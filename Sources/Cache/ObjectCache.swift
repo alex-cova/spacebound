@@ -47,14 +47,21 @@ public struct ObjectCache: Sendable {
         let target = path(forKey: key)
         let parent = target.deletingLastPathComponent()
         let temporary = parent.appendingPathComponent("tmp-\(UUID().uuidString).o")
+        func linked() -> Bool { link(object.path, temporary.path) == 0 }
         do {
-            try FileManager.default.createDirectory(at: parent, withIntermediateDirectories: true)
-            try linkOrCopy(object, to: temporary)
+            // Most objects go into an existing fan-out directory. Avoid a
+            // createDirectory call per object; create it only on ENOENT.
+            if !linked() {
+                try FileManager.default.createDirectory(at: parent, withIntermediateDirectories: true)
+                if !linked() {
+                    try FileManager.default.copyItem(at: object, to: temporary)
+                }
+            }
             // Replaces an entry that another build just stored.
             guard rename(temporary.path, target.path) == 0 else {
                 throw CacheError.io(String(cString: strerror(errno)))
             }
-            // If both are links to one file, `rename` leaves them alone.
+            // If both names were links to one file, `rename` leaves both.
             unlink(temporary.path)
         } catch {
             unlink(temporary.path)

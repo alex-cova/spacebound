@@ -615,14 +615,27 @@ public func runLib(_ request: LibRequest) throws {
     // One module per class, generated leniently so every blocker is
     // reported together; modules and objects compile in parallel like a
     // build. Large dependency packs would otherwise spawn one Clang per class.
+    let compiler = ObjectCompiler(
+        clang: clang.path, targetTriple: report.targetTriple, optimization: request.optimization,
+        keyPrefix: objectKeyPrefix(report), cache: objectCache)
     struct LibModuleResult: Sendable {
         var className: String
         var methodCount: Int
         var llURL: URL?
         var oURL: URL?
+        var digest: String = ""
+        var cached = false
         var diagnostics: [UnsupportedDiagnostic]
     }
     let classNames = emitClasses.keys.sorted()
+    let pipelineOverride = ProcessInfo.processInfo.environment["SPACEBOUND_CLANG_PIPELINE"]
+    let useBackendPipeline = pipelineOverride.map { $0 != "0" && $0.lowercased() != "false" }
+        ?? (classNames.count >= 1024)
+    let backend = BackendExecutor(
+        compiler: compiler, width: jobs, expectedModules: classNames.count,
+        pipeline: useBackendPipeline)
+    backend.start()
+    let moduleGenerationStarted = Date()
     let generatedModules: [LibModuleResult]
     do {
         generatedModules = try parallelMap(items: classNames, width: jobs) { className in
@@ -664,15 +677,25 @@ public func runLib(_ request: LibRequest) throws {
             } catch {
                 throw BuildError.io("cannot write \(llURL.path): \(error)")
             }
+            let digest = compiler.digest(language: .ir, key: moduleKey(module))
+            let cached = compiler.fetch(digest: digest, output: oURL)
+            if !cached {
+                backend.submitIR(
+                    ObjectCompiler.IRJob(digest: digest, input: llURL, output: oURL),
+                    bytes: module.utf8.count)
+            }
             return LibModuleResult(
                 className: className, methodCount: methods.count, llURL: llURL, oURL: oURL,
-                diagnostics: [])
+                digest: digest, cached: cached, diagnostics: [])
         }
     } catch {
+        backend.abort()
         try failKeepingTemp(error)
     }
+    let moduleGenerationEnded = Date()
     let codegenDiagnostics = generatedModules.flatMap(\.diagnostics)
     if !codegenDiagnostics.isEmpty {
+        backend.abort()
         throw BuildError.diagnostics(
             codegenDiagnostics.sorted { $0.description < $1.description })
     }
@@ -687,6 +710,7 @@ public func runLib(_ request: LibRequest) throws {
         do {
             text = try String(contentsOf: llURL, encoding: .utf8)
         } catch {
+            backend.abort()
             try failKeepingTemp(BuildError.io("cannot read \(llURL.path): \(error)"))
         }
         if !firstModuleInDigest { moduleDigest.update("\n") }
@@ -695,49 +719,22 @@ public func runLib(_ request: LibRequest) throws {
     }
     let modulesSha256 = moduleDigest.finalize()
 
-    let compiler = ObjectCompiler(
-        clang: clang.path, targetTriple: report.targetTriple, optimization: request.optimization,
-        keyPrefix: objectKeyPrefix(report), cache: objectCache)
-    struct LibCompileJob: Sendable {
-        var digest: String
-        var input: URL
-        var output: URL
-    }
-    var compileJobs: [LibCompileJob] = []
+    var backendStats = BackendStats()
     do {
-        for (_, llURL, oURL) in pending {
-            let text = try String(contentsOf: llURL, encoding: .utf8)
-            let digest = compiler.digest(language: .ir, key: moduleKey(text))
-            if !compiler.fetch(digest: digest, output: oURL) {
-                compileJobs.append(LibCompileJob(digest: digest, input: llURL, output: oURL))
-            }
-        }
+        backendStats = try backend.wait()
     } catch {
+        backend.abort()
         try failKeepingTemp(error)
     }
-    func libBatches(_ jobs: [LibCompileJob], maxCount: Int = 16) -> [[LibCompileJob]] {
-        guard !jobs.isEmpty else { return [] }
-        let batchCount = (jobs.count + maxCount - 1) / maxCount
-        var bins = Array(repeating: [LibCompileJob](), count: batchCount)
-        for job in jobs {
-            let target = bins.indices.min { bins[$0].count < bins[$1].count } ?? 0
-            bins[target].append(job)
-        }
-        return bins
+    var pipelineOverlapSeconds = 0.0
+    var backendSpanSeconds = 0.0
+    if let first = backendStats.firstWorkStarted, let last = backendStats.lastWorkEnded {
+        backendSpanSeconds = last.timeIntervalSince(first)
     }
-    let compileBatches = libBatches(compileJobs)
-    if !compileBatches.isEmpty {
-        do {
-            _ = try parallelMap(items: compileBatches, width: jobs) { batch in
-                try compiler.compileIRBatch(
-                    batch.map {
-                        ObjectCompiler.IRJob(digest: $0.digest, input: $0.input, output: $0.output)
-                    },
-                    workingDirectory: tempDir)
-            }
-        } catch {
-            try failKeepingTemp(error)
-        }
+    if let irStart = backendStats.firstIRStarted, let irEnd = backendStats.lastIREnded {
+        let overlapStart = max(irStart, moduleGenerationStarted)
+        let overlapEnd = min(irEnd, moduleGenerationEnded)
+        pipelineOverlapSeconds = max(0, overlapEnd.timeIntervalSince(overlapStart))
     }
     var objectFiles: [String] = []
     for (module, _, oURL) in pending {
@@ -863,7 +860,23 @@ public func runLib(_ request: LibRequest) throws {
             "target": report.targetTriple,
             "opt_level": request.optimization.rawValue,
             "runtime_abi_version": Toolchain.runtimeABIVersion,
-            "seconds": ["total": Date().timeIntervalSince(started)],
+            "clang_pipeline_enabled": useBackendPipeline,
+            "clang_ir_batches": backendStats.irBatches,
+            "clang_ir_modules": backendStats.irModules,
+            "clang_ir_batch_max_modules": backendStats.maxBatchModules,
+            "clang_ir_batch_max_bytes": backendStats.maxBatchBytes,
+            "clang_processes": backendStats.clangProcesses,
+            "clang_compile_sum_seconds": backendStats.moduleCompileSeconds,
+            "clang_line_table_sum_seconds": backendStats.moduleLineTableSeconds,
+            "clang_cache_store_sum_seconds": backendStats.moduleStoreSeconds,
+            "pipeline_overlap_seconds": pipelineOverlapSeconds,
+            "backend_span_seconds": backendSpanSeconds,
+            "seconds": [
+                "total": Date().timeIntervalSince(started),
+                "module_generation": moduleGenerationEnded.timeIntervalSince(moduleGenerationStarted),
+                "clang": backendSpanSeconds,
+                "pipeline_overlap": pipelineOverlapSeconds,
+            ],
         ]
         do {
             let data = try JSONSerialization.data(withJSONObject: stats, options: [.prettyPrinted, .sortedKeys])

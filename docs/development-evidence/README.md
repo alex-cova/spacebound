@@ -32,6 +32,11 @@ with `jmods`). Do not treat these as a guarantee for another host/toolchain.
   output, pack artifact sizes/features/key, and JVM/HTTP verification).
 - `phase4/packs-gate.log` — final `scripts/check-packs.sh` output on the
   release compiler.
+- `phase5/summary.json` — Phase 5 backend throughput before/after (LangCore
+  5-run medians, Boot no-pack baseline vs pipeline off/on, pack creation and
+  validation) plus gate status; `phase5/langcore-before-summary.json` and
+  `phase5/langcore-after-summary.json` are the raw benchmark summaries and
+  `phase5/gates.log` records the final test/gate outcomes.
 
 ## LangCore benchmark
 

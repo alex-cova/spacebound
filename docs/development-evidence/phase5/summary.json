@@ -1,0 +1,318 @@
+{
+  "binaries": {
+    "after": {
+      "description": "Phase 5 working tree release build",
+      "sha256": "830de303d7a975259322ca707a859952af1561ee1a4d14714718b15cf910fbd5"
+    },
+    "before": {
+      "description": "Phase 4 commit 636e665 release build",
+      "sha256": "d7ddb86a3539a7cbab0d25275ef81d3336587f312b2fde09eefc17f1f36b1002"
+    }
+  },
+  "boot_nopack": {
+    "after_pipelined": {
+      "phase_times": {
+        "analyze": 0.5057419538497925,
+        "clang": 37.35124695301056,
+        "clang_modules_sum": 391.31259620189667,
+        "clang_support_sum": 1.1405359506607056,
+        "codegen": 29.340606927871704,
+        "layout": 0.7372609376907349,
+        "link": 1.1845759153366089,
+        "load": 0.23335397243499756,
+        "module_generation": 25.652853965759277,
+        "pipeline_overlap": 25.606799006462097,
+        "reachability": 14.836756944656372,
+        "resources_and_launcher": 0.9034130573272705,
+        "stack_objects": 0.9785590171813965,
+        "total": 63.02871096134186
+      },
+      "stats": {
+        "backend_span_seconds": 37.35124695301056,
+        "clang_cache_store_sum_seconds": 23.148140907287598,
+        "clang_compile_sum_seconds": 365.16719222068787,
+        "clang_invocations": 13702,
+        "clang_ir_batch_max_bytes": 8362712,
+        "clang_ir_batch_max_modules": 64,
+        "clang_ir_batches": 215,
+        "clang_ir_modules": 13699,
+        "clang_line_table_sum_seconds": 2.9233368635177612,
+        "clang_pipeline_enabled": true,
+        "clang_processes": 217,
+        "classes": 10986,
+        "diagnostics": 0,
+        "linked": true,
+        "modules_regenerated": 13699,
+        "modules_reused": 0,
+        "objects_compiled": 13701,
+        "output_bytes": 155149248,
+        "peak_rss_bytes": 1905147904,
+        "pipeline_overlap_seconds": 25.606799006462097
+      },
+      "sys_seconds": 94.71,
+      "user_seconds": 256.89,
+      "wall_seconds": 63.06
+    },
+    "after_sequential_pipeline_off": {
+      "phase_times": {
+        "analyze": 0.5090579986572266,
+        "clang": 26.26149094104767,
+        "clang_modules_sum": 275.6269018650055,
+        "clang_support_sum": 0.9603499174118042,
+        "codegen": 14.937389969825745,
+        "layout": 0.7051770687103271,
+        "link": 1.2912499904632568,
+        "load": 0.22933495044708252,
+        "module_generation": 11.342716932296753,
+        "pipeline_overlap": 0,
+        "reachability": 14.579664945602417,
+        "resources_and_launcher": 0.6620389223098755,
+        "stack_objects": 0.9515379667282104,
+        "total": 63.31831407546997
+      },
+      "stats": {
+        "backend_span_seconds": 26.26149094104767,
+        "clang_cache_store_sum_seconds": 17.35574698448181,
+        "clang_compile_sum_seconds": 256.00231540203094,
+        "clang_invocations": 13702,
+        "clang_ir_batch_max_bytes": 8361439,
+        "clang_ir_batch_max_modules": 64,
+        "clang_ir_batches": 215,
+        "clang_ir_modules": 13699,
+        "clang_line_table_sum_seconds": 2.2095108032226562,
+        "clang_pipeline_enabled": false,
+        "clang_processes": 217,
+        "classes": 10986,
+        "diagnostics": 0,
+        "linked": true,
+        "modules_regenerated": 13699,
+        "modules_reused": 0,
+        "objects_compiled": 13701,
+        "output_bytes": 155149248,
+        "peak_rss_bytes": 1899937792,
+        "pipeline_overlap_seconds": 0
+      },
+      "sys_seconds": 96.86,
+      "user_seconds": 253.31,
+      "wall_seconds": 63.36
+    },
+    "before": {
+      "phase_times": {
+        "analyze": 0.5213760137557983,
+        "clang": 27.36394691467285,
+        "clang_modules_sum": 268.5492560863495,
+        "clang_support_sum": 1.0884130001068115,
+        "codegen": 15.092426061630249,
+        "layout": 0.7204530239105225,
+        "link": 1.153515100479126,
+        "load": 0.23395001888275146,
+        "module_generation": 11.514936923980713,
+        "reachability": 14.50857698917389,
+        "resources_and_launcher": 0.6558049917221069,
+        "stack_objects": 0.9524569511413574,
+        "total": 64.35887098312378
+      },
+      "stats": {
+        "clang_invocations": 13702,
+        "classes": 10986,
+        "diagnostics": 0,
+        "linked": true,
+        "modules_regenerated": 13699,
+        "modules_reused": 0,
+        "objects_compiled": 13701,
+        "output_bytes": 155149248,
+        "peak_rss_bytes": 1883439104
+      },
+      "sys_seconds": 99.38,
+      "user_seconds": 255.86,
+      "wall_seconds": 64.39
+    },
+    "flags": "--jdk <JDK21> --reflection=app --missing-classes=runtime --main-class com.example.beta.BetaApplication",
+    "input": "/tmp/sb-p4-final/app-b + 34 dependency JARs"
+  },
+  "gates": {
+    "check_packs": "passed",
+    "check_phase7": "passed",
+    "check_phase9": "passed",
+    "swift_test": "221 tests in 51 suites passed"
+  },
+  "host": {
+    "clang": "Apple Clang 21.0.0",
+    "jdk": "21.0.11-amzn",
+    "platform": "macOS arm64 (Apple M1 Pro, 10 cores)",
+    "swift": "6.4.4"
+  },
+  "langcore_cold": {
+    "after": {
+      "backend_stats_run_001": {
+        "backend_span_seconds": 0.9826929569244385,
+        "clang_cache_store_sum_seconds": 0.5129121541976929,
+        "clang_compile_sum_seconds": 7.759118318557739,
+        "clang_invocations": 417,
+        "clang_ir_batch_max_bytes": 2201575,
+        "clang_ir_batch_max_modules": 16,
+        "clang_ir_batches": 26,
+        "clang_ir_modules": 414,
+        "clang_line_table_sum_seconds": 0.0532606840133667,
+        "clang_pipeline_enabled": false,
+        "clang_processes": 28,
+        "classes": 326,
+        "diagnostics": 0,
+        "linked": true,
+        "modules_regenerated": 414,
+        "modules_reused": 0,
+        "objects_compiled": 416,
+        "output_bytes": 4107568,
+        "peak_rss_bytes": 148455424,
+        "pipeline_overlap_seconds": 0
+      },
+      "distinct_stdout_hashes": 1,
+      "median_phase_seconds": {
+        "analyze": 0.014678001403808594,
+        "clang": 0.9377830028533936,
+        "clang_modules_sum": 8.272179007530212,
+        "clang_support_sum": 0.9053051471710205,
+        "codegen": 0.4338279962539673,
+        "fingerprint_after": 0.035456061363220215,
+        "fingerprint_before": 0.03837299346923828,
+        "layout": 0.023720979690551758,
+        "link": 0.1462770700454712,
+        "load": 0.09061598777770996,
+        "module_generation": 0.3621940612792969,
+        "module_index": 0.03523707389831543,
+        "pipeline_overlap": 0,
+        "reachability": 0.21788692474365234,
+        "resources_and_launcher": 0.0038909912109375,
+        "spring_classes": 0,
+        "stack_objects": 0,
+        "toolchain": 0.14502203464508057,
+        "total": 2.1699140071868896
+      },
+      "median_seconds": 2.2290772919659503,
+      "p95_seconds": 2.2543846250046045,
+      "run_statuses": [
+        0
+      ],
+      "runs": 5,
+      "successful": 5
+    },
+    "before": {
+      "backend_stats_run_001": {
+        "clang_invocations": 417,
+        "classes": 326,
+        "diagnostics": 0,
+        "linked": true,
+        "modules_regenerated": 414,
+        "modules_reused": 0,
+        "objects_compiled": 416,
+        "output_bytes": 4107568,
+        "peak_rss_bytes": 148881408
+      },
+      "distinct_stdout_hashes": 1,
+      "median_phase_seconds": {
+        "analyze": 0.01448202133178711,
+        "clang": 0.9699239730834961,
+        "clang_modules_sum": 7.832978129386902,
+        "clang_support_sum": 0.910804033279419,
+        "codegen": 0.4320780038833618,
+        "fingerprint_after": 0.034947991371154785,
+        "fingerprint_before": 0.038665056228637695,
+        "layout": 0.0237729549407959,
+        "link": 0.1443009376525879,
+        "load": 0.0889970064163208,
+        "module_generation": 0.3612940311431885,
+        "module_index": 0.03317999839782715,
+        "reachability": 0.2160789966583252,
+        "resources_and_launcher": 0.003952980041503906,
+        "spring_classes": 0,
+        "stack_objects": 0,
+        "toolchain": 0.14402902126312256,
+        "total": 2.1701550483703613
+      },
+      "median_seconds": 2.2422320000478067,
+      "p95_seconds": 2.3057432919740677,
+      "run_statuses": [
+        0
+      ],
+      "runs": 5,
+      "successful": 5
+    },
+    "command": "scripts/benchmark-compiler.py --input fixtures/core/build --runs 5 --execute -- --jdk <JDK21> -O0 --dev --main-class LangCore"
+  },
+  "pack_create_spring_boot": {
+    "after": {
+      "artifact": {
+        "archive_bytes": 379643920,
+        "archive_sha256": "3b918ca1dfe4cbea5fed3817a3a5d1671d96c48a13c457732c0674deb763e4ab",
+        "matches_phase4_archive_sha256": true,
+        "sbmeta_bytes": 50495508,
+        "sbmeta_sha256": "81f1a82eaa06ae71250d484b1dd36d05e76384f9bfe265aafed89a8b052d2287"
+      },
+      "library_stats": {
+        "backend_span_seconds": 35.268848061561584,
+        "clang_cache_store_sum_seconds": 22.984442591667175,
+        "clang_compile_sum_seconds": 345.54749727249146,
+        "clang_ir_batch_max_bytes": 8364855,
+        "clang_ir_batch_max_modules": 64,
+        "clang_ir_batches": 213,
+        "clang_ir_modules": 13597,
+        "clang_line_table_sum_seconds": 2.725413680076599,
+        "clang_pipeline_enabled": true,
+        "clang_processes": 213,
+        "classes": 13597,
+        "methods": 82784,
+        "pipeline_overlap_seconds": 20.76705801486969,
+        "seconds": {
+          "clang": 35.268848061561584,
+          "module_generation": 20.809863924980164,
+          "pipeline_overlap": 20.76705801486969,
+          "total": 64.38273501396179
+        }
+      },
+      "stats": {
+        "classes": 13597,
+        "key": "8029d98944379af3b933a8f3d3b57a68b4d5890a784a04167eb412a813240022",
+        "libraries": 1,
+        "name": "spring-boot",
+        "path": "/tmp/p5-pack-cand/cache/packs/spring-boot/8029d98944379af3b933a8f3d3b57a68b4d5890a784a04167eb412a813240022",
+        "reused": false,
+        "seconds": 85.37559497356415
+      },
+      "sys_seconds": 106.69,
+      "user_seconds": 230.16,
+      "wall_seconds": 85.42
+    },
+    "before": {
+      "stats": {
+        "classes": 13597,
+        "key": "383e418fc50a28b517393bcdfbd5d77792b50c6add7d6b990f6fec8607c68d0a",
+        "libraries": 1,
+        "name": "spring-boot",
+        "path": "/tmp/p5-final-pack-base/cache/packs/spring-boot/383e418fc50a28b517393bcdfbd5d77792b50c6add7d6b990f6fec8607c68d0a",
+        "reused": false,
+        "seconds": 88.31300604343414
+      },
+      "sys_seconds": 111.7,
+      "user_seconds": 229.37,
+      "wall_seconds": 88.36
+    },
+    "input": "/tmp/sb-p4-final/app-b + 34 dependency JARs, exact compiled 13,597 classes"
+  },
+  "pack_reuse_and_build_check": {
+    "pack_backed_build": {
+      "linked": true,
+      "modules_regenerated": 118,
+      "modules_reused": 0,
+      "objects_compiled": 120
+    },
+    "reuse": {
+      "classes": 13597,
+      "key": "8029d98944379af3b933a8f3d3b57a68b4d5890a784a04167eb412a813240022",
+      "libraries": 1,
+      "name": "spring-boot",
+      "path": "/tmp/p5-pack-cand/cache/packs/spring-boot/8029d98944379af3b933a8f3d3b57a68b4d5890a784a04167eb412a813240022",
+      "reused": true,
+      "seconds": 0.8970979452133179
+    }
+  }
+}

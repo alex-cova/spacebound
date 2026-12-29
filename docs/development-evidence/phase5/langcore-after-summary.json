@@ -1,0 +1,286 @@
+{
+  "cold": {
+    "samples": 5,
+    "successful": 5,
+    "failed": 0,
+    "median_seconds": 2.2290772919659503,
+    "p95_seconds": 2.2543846250046045,
+    "peak_rss_bytes": 153698304,
+    "median_seconds_by_phase": {
+      "analyze": 0.014678001403808594,
+      "clang": 0.9377830028533936,
+      "clang_modules_sum": 8.272179007530212,
+      "clang_support_sum": 0.9053051471710205,
+      "codegen": 0.4338279962539673,
+      "fingerprint_after": 0.035456061363220215,
+      "fingerprint_before": 0.03837299346923828,
+      "layout": 0.023720979690551758,
+      "link": 0.1462770700454712,
+      "load": 0.09061598777770996,
+      "module_generation": 0.3621940612792969,
+      "module_index": 0.03523707389831543,
+      "pipeline_overlap": 0,
+      "reachability": 0.21788692474365234,
+      "resources_and_launcher": 0.0038909912109375,
+      "spring_classes": 0,
+      "stack_objects": 0,
+      "toolchain": 0.14502203464508057,
+      "total": 2.1699140071868896
+    },
+    "median_modules_regenerated": 414,
+    "median_modules_reused": 0,
+    "median_objects_compiled": 416,
+    "median_stack_objects_placed": 0,
+    "median_output_bytes": 4107568,
+    "cache_layers": {
+      "build_record": {
+        "samples": 5,
+        "median_hits": null,
+        "median_misses": null,
+        "hit_or_skipped_samples": 0
+      },
+      "link": {
+        "samples": 5,
+        "median_hits": null,
+        "median_misses": null,
+        "hit_or_skipped_samples": 0
+      },
+      "module_index": {
+        "samples": 5,
+        "median_hits": 0,
+        "median_misses": 414,
+        "hit_or_skipped_samples": 0
+      },
+      "object": {
+        "samples": 5,
+        "median_hits": 0,
+        "median_misses": 416,
+        "hit_or_skipped_samples": 0
+      },
+      "reachability": {
+        "samples": 5,
+        "median_hits": 0,
+        "median_misses": 2179,
+        "hit_or_skipped_samples": 0
+      }
+    },
+    "run_statuses": [
+      0
+    ],
+    "distinct_stdout_hashes": 1,
+    "stderr_nonempty": false
+  },
+  "unchanged": {
+    "samples": 5,
+    "successful": 5,
+    "failed": 0,
+    "median_seconds": 0.08777345798444003,
+    "p95_seconds": 0.09020462504122406,
+    "peak_rss_bytes": 10698752,
+    "median_seconds_by_phase": {
+      "analyze": 0,
+      "clang": 0,
+      "clang_modules_sum": 0,
+      "clang_support_sum": 0,
+      "codegen": 0,
+      "fingerprint_after": 0,
+      "fingerprint_before": 0.03242206573486328,
+      "layout": 0,
+      "link": 0,
+      "load": 0,
+      "module_generation": 0,
+      "module_index": 0,
+      "pipeline_overlap": 0,
+      "reachability": 0,
+      "resources_and_launcher": 0,
+      "spring_classes": 0,
+      "stack_objects": 0,
+      "toolchain": 0.0010759830474853516,
+      "total": 0.033802032470703125
+    },
+    "median_modules_regenerated": 0,
+    "median_modules_reused": 414,
+    "median_objects_compiled": 0,
+    "median_stack_objects_placed": 0,
+    "median_output_bytes": 4107568,
+    "cache_layers": {
+      "build_record": {
+        "samples": 5,
+        "median_hits": null,
+        "median_misses": null,
+        "hit_or_skipped_samples": 5
+      },
+      "link": {
+        "samples": 5,
+        "median_hits": null,
+        "median_misses": null,
+        "hit_or_skipped_samples": 5
+      },
+      "module_index": {
+        "samples": 5,
+        "median_hits": null,
+        "median_misses": null,
+        "hit_or_skipped_samples": 5
+      },
+      "object": {
+        "samples": 5,
+        "median_hits": null,
+        "median_misses": null,
+        "hit_or_skipped_samples": 5
+      },
+      "reachability": {
+        "samples": 5,
+        "median_hits": null,
+        "median_misses": null,
+        "hit_or_skipped_samples": 5
+      }
+    },
+    "run_statuses": [
+      0
+    ],
+    "distinct_stdout_hashes": 1,
+    "stderr_nonempty": false
+  },
+  "alternate-output": {
+    "samples": 5,
+    "successful": 5,
+    "failed": 0,
+    "median_seconds": 0.6756410420057364,
+    "p95_seconds": 0.6924356250092387,
+    "peak_rss_bytes": 132546560,
+    "median_seconds_by_phase": {
+      "analyze": 0.014801979064941406,
+      "clang": 0,
+      "clang_modules_sum": 0,
+      "clang_support_sum": 0,
+      "codegen": 0.1468600034713745,
+      "fingerprint_after": 0.034777045249938965,
+      "fingerprint_before": 0.031890034675598145,
+      "layout": 0.023169994354248047,
+      "link": 0.14541304111480713,
+      "load": 0.08939099311828613,
+      "module_generation": 0.0684969425201416,
+      "module_index": 0.04062604904174805,
+      "pipeline_overlap": 0,
+      "reachability": 0.10817110538482666,
+      "resources_and_launcher": 0.004703998565673828,
+      "spring_classes": 0,
+      "stack_objects": 0,
+      "toolchain": 0.001071929931640625,
+      "total": 0.6346429586410522
+    },
+    "median_modules_regenerated": 0,
+    "median_modules_reused": 414,
+    "median_objects_compiled": 0,
+    "median_stack_objects_placed": 0,
+    "median_output_bytes": 4107568,
+    "cache_layers": {
+      "build_record": {
+        "samples": 5,
+        "median_hits": null,
+        "median_misses": null,
+        "hit_or_skipped_samples": 0
+      },
+      "link": {
+        "samples": 5,
+        "median_hits": null,
+        "median_misses": null,
+        "hit_or_skipped_samples": 0
+      },
+      "module_index": {
+        "samples": 5,
+        "median_hits": 414,
+        "median_misses": 0,
+        "hit_or_skipped_samples": 0
+      },
+      "object": {
+        "samples": 5,
+        "median_hits": 2,
+        "median_misses": 0,
+        "hit_or_skipped_samples": 0
+      },
+      "reachability": {
+        "samples": 5,
+        "median_hits": 2179,
+        "median_misses": 0,
+        "hit_or_skipped_samples": 0
+      }
+    },
+    "run_statuses": [
+      0
+    ],
+    "distinct_stdout_hashes": 1,
+    "stderr_nonempty": false
+  },
+  "no-cache": {
+    "samples": 5,
+    "successful": 5,
+    "failed": 0,
+    "median_seconds": 1.9882425420219079,
+    "p95_seconds": 2.044233124994207,
+    "peak_rss_bytes": 152567808,
+    "median_seconds_by_phase": {
+      "analyze": 0.015075087547302246,
+      "clang": 0.8913470506668091,
+      "clang_modules_sum": 7.311567068099976,
+      "clang_support_sum": 0.8491469621658325,
+      "codegen": 0.39444196224212646,
+      "fingerprint_after": 0,
+      "fingerprint_before": 0,
+      "layout": 0.024067044258117676,
+      "link": 0.1402149200439453,
+      "load": 0.09188508987426758,
+      "module_generation": 0.3560110330581665,
+      "module_index": 0.0003180503845214844,
+      "pipeline_overlap": 0,
+      "reachability": 0.16630101203918457,
+      "resources_and_launcher": 0.003990054130554199,
+      "spring_classes": 0,
+      "stack_objects": 0,
+      "toolchain": 0.14404797554016113,
+      "total": 1.9371880292892456
+    },
+    "median_modules_regenerated": 414,
+    "median_modules_reused": 0,
+    "median_objects_compiled": 416,
+    "median_stack_objects_placed": 0,
+    "median_output_bytes": 4107576,
+    "cache_layers": {
+      "build_record": {
+        "samples": 5,
+        "median_hits": null,
+        "median_misses": null,
+        "hit_or_skipped_samples": 0
+      },
+      "link": {
+        "samples": 5,
+        "median_hits": null,
+        "median_misses": null,
+        "hit_or_skipped_samples": 0
+      },
+      "module_index": {
+        "samples": 5,
+        "median_hits": 0,
+        "median_misses": 414,
+        "hit_or_skipped_samples": 0
+      },
+      "object": {
+        "samples": 5,
+        "median_hits": 0,
+        "median_misses": 416,
+        "hit_or_skipped_samples": 0
+      },
+      "reachability": {
+        "samples": 5,
+        "median_hits": 0,
+        "median_misses": 0,
+        "hit_or_skipped_samples": 0
+      }
+    },
+    "run_statuses": [
+      0
+    ],
+    "distinct_stdout_hashes": 1,
+    "stderr_nonempty": false
+  }
+}
