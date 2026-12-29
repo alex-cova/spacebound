@@ -106,17 +106,6 @@ func networkFunction(owner: String, name: String) -> String? {
             "getLocalHostName": "spacebound_net_host_name", "getHostByAddr": "spacebound_net_host_of",
             "lookupAllHostAddr": owner.contains("6") ? "spacebound_net_lookup" : "spacebound_net_lookup_ipv4",
         ][name]
-    case "sun/security/ssl/SystemTLS":
-        return [
-            "open": "spacebound_tls_open", "offer": "spacebound_tls_offer",
-            "chosen": "spacebound_tls_chosen", "handshake": "spacebound_tls_handshake", "read": "spacebound_tls_read",
-            "write": "spacebound_tls_write", "available": "spacebound_tls_available",
-            "input": "spacebound_tls_input", "output": "spacebound_tls_output",
-            "hasOutput": "spacebound_tls_has_output", "close": "spacebound_tls_close",
-            "free": "spacebound_tls_free", "suite": "spacebound_tls_suite", "version": "spacebound_tls_version",
-            "sessionId": "spacebound_tls_session_id", "certificate": "spacebound_tls_certificate",
-            "failure": "spacebound_tls_failure", "failureText": "spacebound_tls_failure_text",
-        ][name]
     case "sun/nio/ch/PollSelectorImpl": return name == "poll" ? "spacebound_net_poll_selector" : nil
     case "sun/net/dns/ResolverConfigurationImpl":
         return name == "fallbackDomain0" ? "spacebound_net_fallback_domain" : nil

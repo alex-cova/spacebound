@@ -24,11 +24,27 @@ macOS either.
 
 All are programs of `fixtures/javabase`, run by `scripts/check-javabase.sh`. Linux has not been run.
 
+## Fixed in phase 2
+
+TLS is now the JDK's own `SunJSSE` in place of Secure Transport and OpenSSL: TLS 1.3, servers, client certificates,
+`SSLEngine` tasks and the key store properties (`scripts/check-https.sh`, `OwnServer`). AES-CTR/GCM and GHASH run with
+processor instructions (`AesModes`). Certificates installed only in the operating system are no longer trusted.
+
+One run of each, a 52 MB download from a local server on an M1 Pro:
+
+| | Handshake | Transfer | Binary |
+|---|---|---|---|
+| System TLS, `-O2` (before) | 16 ms | 76 ms | 13.7 MB |
+| JSSE, `-O2` | 44 ms | 80 ms | 21.9 MB |
+| System TLS, `-O0` (before) | 47 ms | 143 ms | 20.6 MB |
+| JSSE, `-O0` | 319 ms | 741 ms | 34.3 MB |
+
+ChaCha20-Poly1305 and AES-CBC have no native loop, so they are slow.
+
 ## Confirmed and open
 
 | Gap | Phase |
 |---|---|
-| TLS 1.3, TLS servers, client certificates, `SSLEngine` tasks | 2 |
 | `WatchService`, extended attributes, `ExtendedOpenOption.DIRECT` | 3 |
 | `ftp` and `mailto` URLs; `isReachable` of a local address is false | 3 |
 | `Pattern.CANON_EQ`; more than 63 groups | 4 |
@@ -37,5 +53,5 @@ All are programs of `fixtures/javabase`, run by `scripts/check-javabase.sh`. Lin
 
 ## Not probed yet
 
-Digest authentication, `javax.net.ssl.trustStore` over a real connection, `StackStreamFactory` internals,
+Digest authentication, `StackStreamFactory` internals,
 `findNative`, the size of `getDisplayName` tables.

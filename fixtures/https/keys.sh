@@ -25,8 +25,18 @@ server() { # name authority subject-alternative-names options...
   tool -importcert -noprompt -keystore "$name.p12" -alias key -file "$name.pem"
 }
 
+# A certificate that is for clients.
+client() { # name authority
+  tool -genkeypair -keystore "$1.p12" -alias key -keyalg RSA -keysize 2048 -dname "CN=$1" -validity 700
+  tool -certreq -keystore "$1.p12" -alias key >"$1.csr"
+  tool -gencert -rfc -keystore "$2.p12" -alias key -infile "$1.csr" -ext eku=clientAuth -validity 600 >"$1.pem"
+  tool -importcert -noprompt -keystore "$1.p12" -alias authority -file "$2.pem"
+  tool -importcert -noprompt -keystore "$1.p12" -alias key -file "$1.pem"
+}
+
 authority authority
 authority stranger
+client caller authority &
 server trusted authority dns:localhost,ip:127.0.0.1,dns:*.example.test -validity 600 &
 server other authority dns:other.test -validity 600 &
 server expired authority dns:localhost -startdate -30d -validity 10 &
