@@ -104,7 +104,7 @@ spacebound build [options] <input.jar | classes-dir>...
 
 Builds keep their objects in `~/Library/Caches/spacebound`, or in `SPACEBOUND_CACHE_DIR` if that is set. All programs share it. After a change, Clang only runs for the classes whose generated code is new. If no class changed since some earlier build, only the resources or `-o`, the build does not generate code at all. If the inputs, options, compiler, Clang and JDK are those of the last build to the same `-o`, the build ends without reading a class. `--stats-json` then has `"up_to_date": true`.
 
-When a build finds more than 5 GB there, it removes the objects that were not used for the longest time. `spacebound cache` (or `spacebound cache describe`) shows the cache path, how it was chosen, whether it is usable, and the files and bytes in `objects`, `links`, `builds`, and `module-index`; add `--json` for a machine-readable report. `spacebound cache describe` does not create the directory.
+When a build finds more than 5 GB there, it removes the objects that were not used for the longest time. `spacebound cache` (or `spacebound cache describe`) shows the cache path, how it was chosen, whether it is usable, and the files and bytes in `objects`, `links`, `builds`, `module-index`, and `reachability`; add `--json` for a machine-readable report. `spacebound cache describe` does not create the directory.
 
 `spacebound cache clean` removes all of them (`--dry-run` shows what would go, `--json` prints the result). `spacebound clean` remains as an alias. Precompiled libraries (`.a` and `.sbmeta`) are explicit outputs, not cache entries, and are never removed by either command.
 
