@@ -2265,6 +2265,7 @@ static int is_reflect_member(spacebound_class_t *meta) {
 
 extern spacebound_class_t spacebound_Module_class;
 void *spacebound_module_to_string(void *module);
+void *spacebound_module_layer_to_string(void *obj);
 void *spacebound_proxy_to_string(void *proxy);
 int spacebound_proxy_equals(void *proxy, void *other);
 int spacebound_proxy_hash(void *proxy);
@@ -2379,6 +2380,10 @@ void *spacebound_object_tostring(void *obj) {
     }
     if (meta == &spacebound_Module_class) {
         return spacebound_module_to_string(obj);
+    }
+    void *module_names = spacebound_module_layer_to_string(obj);
+    if (module_names) {
+        return module_names;
     }
     if (is_proxy_class(meta)) {
         return spacebound_proxy_to_string(obj);
@@ -7088,6 +7093,32 @@ void *spacebound_module_parts(void *receiver) {
         }
     }
     return array;
+}
+
+// ModuleLayer.toString and Configuration.toString: the names of the modules.
+// Null for another object.
+void *spacebound_module_layer_to_string(void *obj) {
+    const spacebound_class_t *cls = *(spacebound_class_t **)obj;
+    if (cls != &module_layer_class && cls != &module_configuration_class) {
+        return NULL;
+    }
+    char text[4096];
+    size_t length = 0;
+    if (obj == module_layer_boot || obj == module_configuration_boot) {
+        for (size_t i = 0; i < sizeof(jdk_modules) / sizeof(jdk_modules[0]); i++) {
+            size_t name = strlen(jdk_modules[i].name);
+            if (!jdk_modules[i].in_boot_layer || length + name + 2 > sizeof(text)) {
+                continue;
+            }
+            if (length > 0) {
+                memcpy(text + length, ", ", 2);
+                length += 2;
+            }
+            memcpy(text + length, jdk_modules[i].name, name);
+            length += name;
+        }
+    }
+    return new_text(text, (int)length);
 }
 
 void *spacebound_module_descriptor(void *reference) {
