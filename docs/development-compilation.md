@@ -16,8 +16,9 @@ and `build --pack`), JDK/Spring `.sbmeta` pack workflows, and removes the
 reachability cache. Phase 5 adds a persistent backend worker pool, adaptive
 byte-balanced Clang batches up to 64 IR modules, a codegen/Clang pipeline with
 separate object-finalization workers, and shared backend statistics for both
-`build` and `lib`; watch/restart remains tracked below with concrete next
-experiments.
+`build` and `lib`. Phase 6 adds `spacebound watch`: debounced input watching,
+an optional development process, opt-in restart, failure handling that keeps
+the previous process and atomic output, and clean signal shutdown.
 
 ## What exists now
 
@@ -47,6 +48,34 @@ spacebound build --dev -O2 app.jar -o app   # explicit level overrides profile d
   shared between profiles when inputs and flags match.
 - The selected values are reported in `--stats-json` as `profile`
   (`default`, `dev`, `release`) and `opt_level` (`0`, `2`).
+
+### Watch and restart (Phase 6)
+
+```sh
+spacebound watch --dev --main-class Main -o app classes/ -- --port 8080
+spacebound watch --dev --no-run classes/
+spacebound watch --dev --restart classes/
+```
+
+`watch` shares all build flags through the same option structure as `build`,
+then takes input paths followed optionally by `--` and program arguments. It
+polls the input paths recursively (plus explicit `--lib` metadata paths), keeps
+a canonical snapshot of file identity/size/mtime, ignores the output
+executable, stats file and cache directory even inside a watched tree, and
+rebuilds once changes have been quiet for the debounce window (`--debounce-ms`,
+default 150 ms; `--poll-ms`, default 100 ms). A burst of writes therefore
+coalesces into one rebuild.
+
+The first successful build launches the native executable by default
+(`--run`/`--no-run`; `--once` exits after one build and, when running, waits
+for the program). Program arguments after `--` are forwarded. On a failed
+rebuild, the diagnostic is printed and the previous process keeps running;
+atomic output publication leaves the previous executable untouched. On a later
+successful rebuild the running process is kept unless `--restart` is set; with
+`--restart`, the old process gets SIGTERM (SIGKILL after the grace period) and
+the new executable starts. `SIGINT`/`SIGTERM` stop the watcher and its child.
+The implementation lives in `Sources/Driver/Watch.swift` and
+`Sources/spacebound/WatchCommand.swift`; `Build`/`Watch` share `BuildOptions`.
 
 ### Stats and measurements (`--stats-json`)
 
@@ -313,12 +342,13 @@ compiler built from this tree. Baseline compiler was a clean worktree of
 | Gate | Result |
 |---|---|
 | `swift build -c release` | passed |
-| `swift test` (221 tests) | passed (adds backend batching/count/byte/pipeline override test plus pack manifest/tamper/cross-project CLI, pinned vtable numbering and LibMeta extension tests) |
+| `swift test` (226 tests) | passed (adds 5 Watch watcher/session tests: snapshot exclusions, debounce, restart/keep process, opt-in restart/passthrough, help/validation; plus backend batching/count/byte/pipeline override and pack/LibMeta tests) |
 | `scripts/check-packs.sh` | passed: cross-project shared-library pack, reuse, shadowing/duplicate rejection, module index with pack, JDK `.sbmeta` pack, Spring reflection Wire pack, pack list/show/path/clean |
 | `scripts/check-phase7.sh`, `scripts/check-phase9.sh` | passed after legacy archive-only cases opt into `--no-default-jdk` (new default-JDK-with-`--lib` behavior is covered by `check-packs.sh`) |
 | `KEEP_JAR=1 scripts/check-boot.sh --dev` | passed with the final release compiler (`ok natively` for default and formal profiles) |
 | Boot pack benchmark | passed: pack create 89.2 s (13,597 classes, 380 MB archive); project B with pack 6.70 s vs 64.36 s without; warm 0.72 s; alternate output reused 118 modules; HTTP edited response verified |
 | Phase 5 backend benchmark | passed: Boot no-pack 64.39→63.06 s (pipeline overlap 25.61 s, 215 IR batches/max 64 vs 857/16), pack create 88.36→85.42 s, LangCore 2.242→2.229 s median; pack reuse/build still valid (0.90 s / 5.32 s) |
+| Phase 6 `scripts/check-watch.sh` | passed: debounced burst→one rebuild, restart only with `--restart`, failed build keeps previous PID, fixed input restarts with new code, output/stats inside watched dir ignored, args after `--` forwarded, SIGTERM stops watcher and child |
 | `scripts/check-dev-profile.sh` | passed: StackObjects JVM parity at `--dev`, `--dev -O2`, `--release`, standard `-O0`; standard placed 39 objects in 35 methods and dev placed 0; body edit/rebuild/revert (including a concatenation adding a bootstrap entry); structural invalidation; suites `core`, `classes`, `phase8` with `--dev` |
 | `SPACEBOUND_VERIFY_MODULE_INDEX=1` on LangCore | passed: 414 modules regenerated and matched; forced-regeneration reason reported |
 | `scripts/check-opt-levels.sh core phase8 reflection` | passed: all 25 checks at each of `-O0` and `-O2`, outputs identical between levels |
@@ -348,8 +378,8 @@ compiler built from this tree. Baseline compiler was a clean worktree of
 | Fresh-vs-incremental analysis verification beyond object hashes | VERIFIED for reachability (`--verify-reachability`; LangCore edit 1 pass, Boot edit 3 passes) and objects (`--verify-module-index`) |
 | Precompiled JDK/Spring dependency packs (Phase 4) | VERIFIED — `pack` cache/create/list/show/path/clean, probe-derived Spring/Spring Boot packs, JDK pack, compact vtable numbers, `.sbmeta` features/declarations, `--lib` default-JDK/module-index/reachability-cache support, cross-project reuse and Boot benchmark |
 | Smarter Clang grouping/persistent workers/pipelining (Phase 5) | VERIFIED — persistent compile/finalize worker pools shared by build and lib, adaptive byte-balanced batches up to 64 modules with env overrides, codegen/Clang pipeline above 1,024 modules, backend stats/tests and before/after measurements (Boot −2.1%, pack create −3.3%, LangCore −0.6% within noise, no semantic/cache regressions) |
-| Watch/restart workflow (Phase 6) | MISSING; atomic publication is VERIFIED |
-| Spring Boot edit→HTTP response reflects edit | VERIFIED for `fixtures/boot` (manual edit/build/run; no watch/restart); PetClinic not run |
+| Watch/restart workflow (Phase 6) | VERIFIED — `spacebound watch` with recursive debounced polling, `--run/--no-run`, `--once`, opt-in `--restart`, `-- program args`, canonical output/stats/cache exclusions, keep-previous-process-on-error, SIGINT/SIGTERM child cleanup, shared `BuildOptions`, tests and `check-watch.sh` gate |
+| Spring Boot edit→HTTP response reflects edit | VERIFIED for `fixtures/boot` (manual edit/build/run; Phase 6 watch/restart verified separately on the gate fixture; PetClinic not run under watch) |
 
 ## Measurements
 
@@ -506,6 +536,30 @@ backend and pipeline (3.3% on pack creation). The new stats also split Clang
 compile, line-table fill and cache store time so future backend work can
 target the remaining costs.
 
+### Phase 6 watch/restart measurements
+
+Evidence: [`development-evidence/phase6/summary.json`](development-evidence/phase6/summary.json),
+with the full gate log and session logs in that directory. Host: macOS arm64
+(Apple M1 Pro, 10 cores), JDK 21.0.11, release compiler. `scripts/check-watch.sh`
+and the 5 Watch tests cover:
+
+| Scenario | Result |
+|---|---|
+| Initial watch build and launch (`--dev`, `--no-default-jdk`, small class dir) | 1.10 s build; program ran with forwarded `-- hello` args |
+| Three rapid class-file replacements | debounced into one rebuild (build 2, 0.22 s); no extra build from output/stats writes inside the watched dir |
+| `--restart` after successful rebuild | old PID stopped and replaced by new PID; new code observed |
+| Broken class-file build | failed with diagnostic, previous PID stayed alive and kept running; output executable unchanged |
+| Fix after failure | rebuilt (build 4, 0.23 s), restarted to a third PID, new code observed |
+| Same rebuild without `--restart` | successful build kept the original PID and printed the restart-disabled message |
+| Watcher SIGTERM | watcher and child both stopped |
+| `--once` with passthrough `-- arg` | build succeeded, program printed forwarded argument, exited 0 |
+| Help and validation | `watch --help` lists options; `--restart` + `--no-run` combination rejected with exit 2 |
+
+Remaining watch limitations are explicit: it is a portable polling watcher
+rather than FSEvents/inotify, it watches input files and explicit library
+metadata (not arbitrary external dependency-pack cache contents), and a child
+that ignores SIGTERM is killed after a 1 s grace period.
+
 ### Remaining critical path and next experiments
 
 Ranked candidate edit critical path (LangCore, 414 modules, 1.022 s wall):
@@ -573,13 +627,15 @@ and the Clang probe is cached.
 - **Spring Boot and PetClinic gates**: the Boot fixture builds and runs with
   and without a dependency pack; a real Spring Boot edit→native→HTTP demo and
   pinned PetClinic remain acceptance work for Milestone B.
-- **Phase 5/6**: persistent Spacebound backend workers, adaptive grouping and
+- **Phases 5–6**: persistent Spacebound backend workers, adaptive grouping and
   codegen/Clang pipelining are implemented and measured (Boot −2.1%, pack
-  creation −3.3%, LangCore −0.6% within noise). Clang itself still runs one driver process per
-  batch and `cc1` per module; a true long-lived LLVM/Clang server or in-memory
-  IR path remains future work if it can share compiler internals without a
-  fork/exec per module. The watch/dev session follows: it must debounce writes,
-  keep the previous process on errors, and make restart opt-in.
+  creation −3.3%, LangCore −0.6% within noise). Clang itself still runs one
+  driver process per batch and `cc1` per module; a true long-lived LLVM/Clang
+  server or in-memory IR path remains future work if it can share compiler
+  internals without a fork/exec per module. `spacebound watch` now provides
+  debounced rebuilds, failure-safe keep-previous-process behavior and opt-in
+  restart with SIGTERM/SIGINT cleanup; using OS notification APIs and watching
+  external pack contents remain possible future refinements.
 - **Operational notes**: the unchanged path still pays process startup and
   input fingerprinting; toolchain caching uses Clang's file identity (same trust
   model as the existing build fingerprint). Builds without a cache directory
@@ -598,5 +654,8 @@ and the Clang probe is cached.
   Boot pack benchmark documented and gated.
 - [ ] Spring Boot edit→native→HTTP <1 s target met or bottleneck documented
   (pack build is 6.7 s for the 90-class app, still above 1 s without pack).
-- [ ] Full change matrix, Boot/PetClinic benchmarks, and watch/restart
-  delivered (future milestones).
+- [x] `spacebound watch` debounces input changes, keeps the previous process
+  across build errors, makes restart opt-in, forwards program arguments after
+  `--`, and cleans up the child on SIGINT/SIGTERM.
+- [ ] Full change matrix and Boot/PetClinic benchmarks delivered (future
+  milestones); watch/restart itself is verified on the gate fixture.

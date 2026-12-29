@@ -16,8 +16,8 @@ struct SpaceboundCommand: ParsableCommand {
         commandName: "spacebound",
         abstract: "Ahead-of-time JVM bytecode to native compiler.",
         subcommands: [
-            Build.self, SwiftLibraryCommand.self, Lib.self, PackCommand.self, JdkInventory.self,
-            CacheCommand.self, Clean.self, Dump.self, Version.self,
+            Build.self, Watch.self, SwiftLibraryCommand.self, Lib.self, PackCommand.self,
+            JdkInventory.self, CacheCommand.self, Clean.self, Dump.self, Version.self,
         ]
     )
 }
@@ -55,9 +55,7 @@ struct OptimizationOption: ParsableArguments {
     var explicitLevel: OptimizationLevel? { level?.mode }
 }
 
-struct Build: ParsableCommand {
-    static let configuration = CommandConfiguration(abstract: "Compile a JAR or class directory to a native executable.")
-
+struct BuildOptions: ParsableArguments {
     @Option(name: .shortAndLong, help: "Output executable path.")
     var output: String = "a.out"
     @Option(name: .customLong("main-class"), help: "Entry point class (default: manifest Main-Class).")
@@ -111,8 +109,6 @@ struct Build: ParsableCommand {
     var springClasses: Bool = false
     @Flag(help: "Make a program that appends each method it runs to the file SPACEBOUND_COVERAGE names. For tests: it is slow.")
     var coverage: Bool = false
-    @Argument(help: "JAR file(s) or class directorie(s) to compile.")
-    var inputs: [String] = []
 
     @Flag(name: .customLong("java-ir"), help: "Experimental: compile simple methods through the optimization IR.")
     var javaIR = false
@@ -135,9 +131,6 @@ struct Build: ParsableCommand {
         if reflectionStrict && reflection.mode != .inferred {
             throw ValidationError("--reflection-strict requires --reflection=inferred")
         }
-        if inputs.isEmpty {
-            throw ValidationError("need at least one input JAR or directory")
-        }
         if dev && release {
             throw ValidationError("--dev and --release cannot be combined")
         }
@@ -149,12 +142,9 @@ struct Build: ParsableCommand {
         return .standard
     }
 
-    func run() throws {
-        guard let runtimeDir = Bundle.module.url(forResource: "runtime", withExtension: nil)?.path else {
-            throw ExitCode(1)
-        }
+    func makeRequest(inputs: [String], runtimeDir: String) -> BuildRequest {
         let selectedProfile = profile
-        try runBuild(BuildRequest(
+        return BuildRequest(
             output: output,
             mainClass: mainClass,
             libs: libs,
@@ -178,7 +168,30 @@ struct Build: ParsableCommand {
             verifyReachability: verifyReachability,
             javaIR: javaIR,
             profile: selectedProfile,
-            packs: packs))
+            packs: packs)
+    }
+}
+
+struct Build: ParsableCommand {
+    static let configuration = CommandConfiguration(
+        abstract: "Compile a JAR or class directory to a native executable.")
+
+    @OptionGroup var options: BuildOptions
+    @Argument(help: "JAR file(s) or class directorie(s) to compile.")
+    var inputs: [String] = []
+
+    func validate() throws {
+        if inputs.isEmpty {
+            throw ValidationError("need at least one input JAR or directory")
+        }
+        try options.validate()
+    }
+
+    func run() throws {
+        guard let runtimeDir = Bundle.module.url(forResource: "runtime", withExtension: nil)?.path else {
+            throw ExitCode(1)
+        }
+        try runBuild(options.makeRequest(inputs: inputs, runtimeDir: runtimeDir))
     }
 }
 

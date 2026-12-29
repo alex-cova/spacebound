@@ -137,6 +137,30 @@ Precedence: `--dev` and `--release` cannot be combined (a usage error, exit stat
 
 A failed build or link leaves the previous executable at `-o` untouched; a successful build publishes the new binary with an atomic rename only after linking completes. Cache entries for objects are content-addressed and atomically published; a missing, empty or corrupt module-index entry is treated as an explained cache miss and rebuilt.
 
+### `spacebound watch` — rebuild and restart during development
+
+```sh
+spacebound watch --dev --main-class com.example.App -o app classes/ -- --port 8080
+spacebound watch --dev --no-run classes/             # rebuild only
+spacebound watch --dev --restart classes/            # opt-in restart after each success
+```
+
+`watch` accepts the normal `build` options before the positional inputs, then
+any program arguments after `--`. The first successful build starts the native
+executable by default (`--no-run` turns that off; `--once` builds once and, if
+running, waits for the program to exit). File changes are polled recursively
+and debounced (`--debounce-ms`, default 150 ms; `--poll-ms`, default 100 ms), so
+a burst of writes causes one rebuild. The output executable, `--stats-json` and
+cache directory are ignored even when they live inside a watched directory.
+
+A failed rebuild prints its diagnostics, leaves the previous executable intact
+because publication is atomic, and keeps the previous process running. After a
+later successful rebuild, the running program is left alone by default; pass
+`--restart` to stop it and start the new executable (SIGTERM with a short
+grace period before SIGKILL). `SIGINT`/`SIGTERM` stop both the watcher and its
+child. New files and deleted files under input directories are watched too;
+explicit `--lib` metadata paths are watched as well.
+
 ### `spacebound lib` — precompile a library
 
 ```sh
@@ -186,6 +210,7 @@ This makes the Swift package `TextTools`. An app that depends on it has `Text` a
 
 | Command | Description |
 |---|---|
+| `spacebound watch [build options] [inputs] [-- args]` | Rebuild on input changes, run the result, optionally `--restart`; debounced and keeps the previous process across build errors |
 | `spacebound pack create\|list\|show\|path\|clean` | Create, inspect, locate or remove cached dependency packs |
 | `spacebound jdk-inventory --jdk <JAVA_HOME>` | Inventory classes/methods in a pinned OpenJDK's JMODs (`--probe` codegens concrete methods to find the first blocker) |
 | `spacebound cache [describe]` | Show the compilation cache: path, source, usability, and per-category file/byte counts (`--json` for JSON; `--cache-dir` to inspect another cache) |

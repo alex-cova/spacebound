@@ -37,6 +37,10 @@ with `jmods`). Do not treat these as a guarantee for another host/toolchain.
   validation) plus gate status; `phase5/langcore-before-summary.json` and
   `phase5/langcore-after-summary.json` are the raw benchmark summaries and
   `phase5/gates.log` records the final test/gate outcomes.
+- `phase6/summary.json` — Phase 6 watch/restart session summary, with
+  `watch-gate.log`, `session-restart.log` and `session-opt-in.log` recording
+  debounce, restart, keep-previous-process, opt-in restart and signal cleanup
+  observations.
 
 ## LangCore benchmark
 

@@ -1,0 +1,6 @@
+spacebound: watch: watching 1 input path(s) (debounce 120 ms, poll 25 ms)
+spacebound: watch: build 1 succeeded in 0.09 s
+spacebound: watch: started /private/tmp/spacebound-watch/classes/app (pid 85647)
+WATCH-V3 
+spacebound: watch: build 2 succeeded in 0.22 s
+spacebound: watch: restart disabled; keeping process 85647

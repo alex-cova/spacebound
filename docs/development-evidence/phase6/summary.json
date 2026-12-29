@@ -1,0 +1,65 @@
+{
+  "artifacts": {
+    "opt_in_session_log": "session-opt-in.log",
+    "restart_session_log": "session-restart.log",
+    "watch_gate_log": "watch-gate.log"
+  },
+  "command": "spacebound watch [build options] [inputs] [-- program args]",
+  "defaults": {
+    "debounce_ms": 150,
+    "poll_ms": 100,
+    "restart": false,
+    "run": true
+  },
+  "existing_gates": {
+    "check_packs": "passed",
+    "check_phase7": "passed",
+    "check_phase9": "passed"
+  },
+  "gate": {
+    "result": "PHASE 6 WATCH PASSED",
+    "script": "scripts/check-watch.sh",
+    "tests": "swift test: 226 tests in 52 suites passed (includes 5 Watch watcher/session tests)"
+  },
+  "host": {
+    "clang": "Apple Clang 21.0.0",
+    "jdk": "21.0.11-amzn",
+    "platform": "macOS arm64 (Apple M1 Pro, 10 cores)",
+    "swift": "6.4.4"
+  },
+  "implementation": {
+    "command": "Sources/spacebound/WatchCommand.swift: BuildOptions reuse, --restart/--run/--no-run/--once/--debounce/--poll, -- program args",
+    "process": "first success launches the program; --restart stops old process (SIGTERM then SIGKILL grace) and launches new; failed rebuild keeps previous process and atomic output untouched; SIGINT/SIGTERM stops child",
+    "watcher": "Sources/Driver/Watch.swift: recursive file snapshot polling, canonical paths, ignored output/stats/cache paths, debounce window"
+  },
+  "observed_opt_in_session": {
+    "events": [
+      "without --restart, successful V4 rebuild kept previous PID and printed restart-disabled message",
+      "SIGTERM stopped the watcher and child"
+    ],
+    "started_pids": [
+      85647
+    ]
+  },
+  "observed_restart_session": {
+    "events": [
+      "initial V1 build + run + forwarded args",
+      "three rapid class writes debounced into one rebuild (build 2)",
+      "V2 restarted old PID after success",
+      "corrupt class failed build 3 and kept previous PID alive",
+      "V3 fix rebuilt and restarted to new PID",
+      "output and stats inside watched dir caused no self-rebuild"
+    ],
+    "failed_build_kept_pid": 85583,
+    "started_pids": [
+      85548,
+      85583,
+      85626
+    ],
+    "successful_build_seconds": [
+      1.1,
+      0.22,
+      0.23
+    ]
+  }
+}
