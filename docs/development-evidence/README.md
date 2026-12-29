@@ -73,6 +73,9 @@ with `jmods`). Do not treat these as a guarantee for another host/toolchain.
   hard-links/paths for reused modules.
 - `module-index-set/summary.json` — Boot `--dev` cold/edit/verify stats after
   replacing sorted method-set hashing with order-independent set digests.
+- `resource-image-fast/summary.json` — Boot `--dev` cold/edit/verify stats
+  after edge-hashed resource dedup keys, memcmp nested-resource matching and
+  grouped method sorting.
 
 ## LangCore benchmark
 

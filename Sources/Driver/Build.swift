@@ -1366,26 +1366,33 @@ private func buildExecutable(
     // on it).
     let codegenStarted = Date()
     var byClass: [String: [(method: MethodInfo, analysis: MethodAnalysis)]] = [:]
-    for ref in reachability.methods.sorted(by: methodRefLess) {
-        if isRuntimeOwnedClass(ref.className), !compilesIntrinsicBody(ref) {
-            continue
+    var methodsByClass: [String: [MethodRef]] = [:]
+    methodsByClass.reserveCapacity(reachability.classes.count)
+    for ref in reachability.methods {
+        methodsByClass[ref.className, default: []].append(ref)
+    }
+    for className in methodsByClass.keys.sorted() {
+        for ref in (methodsByClass[className] ?? []).sorted(by: methodRefLess) {
+            if isRuntimeOwnedClass(ref.className), !compilesIntrinsicBody(ref) {
+                continue
+            }
+            let hostResolverBody = hasHostResolverProvider
+                && ref.className == "java/net/InetAddress" && ref.name == "resolver"
+            if isIntrinsic(
+                owner: ref.className, name: ref.name, descriptor: ref.descriptor,
+                isStatic: reachableMethodIsStatic(ref, classes: allClasses), isLoaded: hasJDKVersion(ref.className)),
+                !compilesIntrinsicBody(ref), !hostResolverBody
+            {
+                continue
+            }
+            guard let classFile = allClasses[ref.className],
+                let method = classFile.methods.first(where: { $0.name == ref.name && $0.descriptor == ref.descriptor }),
+                method.code != nil, let analysis = analyses[ref]
+            else {
+                continue
+            }
+            byClass[ref.className, default: []].append((method, analysis))
         }
-        let hostResolverBody = hasHostResolverProvider
-            && ref.className == "java/net/InetAddress" && ref.name == "resolver"
-        if isIntrinsic(
-            owner: ref.className, name: ref.name, descriptor: ref.descriptor,
-            isStatic: reachableMethodIsStatic(ref, classes: allClasses), isLoaded: hasJDKVersion(ref.className)),
-            !compilesIntrinsicBody(ref), !hostResolverBody
-        {
-            continue
-        }
-        guard let classFile = allClasses[ref.className],
-            let method = classFile.methods.first(where: { $0.name == ref.name && $0.descriptor == ref.descriptor }),
-            method.code != nil, let analysis = analyses[ref]
-        else {
-            continue
-        }
-        byClass[ref.className, default: []].append((method, analysis))
     }
   let handlerInvoke = ("invoke", "(Ljava/lang/Object;Ljava/lang/reflect/Method;[Ljava/lang/Object;)Ljava/lang/Object;")
     for className in byClass.keys {
@@ -2219,12 +2226,43 @@ struct ResourceImage {
         let compressedSize: Int
     }
 
+    /// Deduplication key that hashes only the length and edge bytes; equality
+    /// still compares the full Data, so collisions cost a memcmp but large
+    /// nested archives do not hash megabytes on every lookup.
+    private struct DataKey: Hashable {
+        let data: Data
+        let digest: Int
+
+        init(_ data: Data) {
+            self.data = data
+            var hasher = Hasher()
+            data.withUnsafeBytes { raw in
+                hasher.combine(raw.count)
+                let edge = min(64, raw.count)
+                var index = 0
+                while index < edge {
+                    hasher.combine(raw[index])
+                    index += 1
+                }
+                index = max(edge, raw.count - 64)
+                while index < raw.count {
+                    hasher.combine(raw[index])
+                    index += 1
+                }
+            }
+            digest = hasher.finalize()
+        }
+
+        static func == (a: DataKey, b: DataKey) -> Bool { a.data == b.data }
+        func hash(into hasher: inout Hasher) { hasher.combine(digest) }
+    }
+
     private(set) var entries: [Entry] = []
     private(set) var data = Data()
 
     init(_ resources: [Resource], classes: Set<String>) {
         var seen = Set<String>()
-        var locations = [Data: ResourceLocation]()
+        var locations = [DataKey: ResourceLocation]()
         var members = [String: ResourceLocation]()
         for resource in resources where seen.insert("\(resource.root)/\(resource.name)").inserted {
             let isLeftOut = resource.name.hasSuffix(".class") && !classes.contains(String(resource.name.dropLast(6)))
@@ -2232,14 +2270,15 @@ struct ResourceImage {
             let path = "\(resource.root)/\(resource.name)"
             var location = ResourceLocation(offset: data.count)
             if size > 0, let bytes = resource.data {
-                if let existing = locations[bytes] {
+                let key = DataKey(bytes)
+                if let existing = locations[key] {
                     location = existing
                 } else if let member = members[path], member.matches(bytes, in: data) {
                     location = member
                 } else {
                     data.append(bytes)
                 }
-                locations[bytes] = location
+                locations[key] = location
                 if location.compressedSize == 0 && (path.hasSuffix(".jar") || path.hasSuffix(".zip")) {
                     indexArchive(bytes, root: path, base: location.offset, members: &members)
                 }

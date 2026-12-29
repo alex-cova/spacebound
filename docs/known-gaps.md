@@ -85,14 +85,17 @@ ChaCha20-Poly1305 and AES-CBC have no native loop, so they are slow.
   per-part String allocations, the module index hashes sorted
   compiled/required method sets directly, and cached module objects link
   directly from the object cache instead of being hard-linked into the temp
-  directory, and module-index compiled/required sets use an order-independent
-  256-bit digest instead of sorting 88k method refs. On the Boot body-edit
-  benchmark, total fell 24.45 s → **11.26 s**, reachability 13.51 s →
-  **4.83 s**, replay 9.53 s → 2.32 s, module generation 2.40 s → 0.35 s,
-  module-index 1.81 s → 1.15 s and scan calls 266,693 → 177,993; all 3 passes
-  pass `--verify-reachability`. Cold Boot fell 73.11 s → 58.57 s; the <1 s
-  edit target remains unmet
-  (`docs/development-evidence/module-index-set/summary.json`,
+  directory, module-index compiled/required sets use an order-independent
+  256-bit digest instead of sorting 88k method refs, and resource images hash
+  only edge bytes for dedup with exact equality plus `memcmp` for nested
+  archive checks. On the Boot body-edit benchmark, total fell 24.45 s →
+  **10.87 s**, reachability 13.51 s → **4.87 s**, replay 9.53 s → 2.32 s,
+  module generation 2.40 s → 0.39 s, module-index 1.81 s → 1.13 s, resources
+  1.00 s → 0.66 s and scan calls 266,693 → 177,993; all 3 passes pass
+  `--verify-reachability`. Cold Boot fell 73.11 s → 57.35 s; the <1 s edit
+  target remains unmet
+  (`docs/development-evidence/resource-image-fast/summary.json`,
+  `docs/development-evidence/module-index-set/summary.json`,
   `docs/development-evidence/object-link-path/summary.json`,
   `docs/development-evidence/module-index-fast/summary.json`,
   `docs/development-evidence/search-batch/summary.json`,
