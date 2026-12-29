@@ -40,7 +40,7 @@ check() { # name main-class [build flags...]
   if [ "$bad" = 0 ]; then echo "ok $name"; else fail=1; fi
 }
 
-for main in LangCore CollectionsCore ConcurrencyCore IdentityHashes; do
+for main in LangCore CollectionsCore ConcurrencyCore IdentityHashes MonitorNesting; do
   check "$main" "$main"
 done
 export SPACEBOUND_GC_STRESS=50
@@ -48,5 +48,6 @@ check LangCore-gc-stress LangCore
 check CollectionsCore-gc-stress CollectionsCore
 check ConcurrencyCore-gc-stress ConcurrencyCore
 check IdentityHashes-gc-stress IdentityHashes
+check MonitorNesting-gc-stress MonitorNesting
 
 if [ "$fail" = 0 ]; then echo "CORE PASSED"; else echo "CORE FAILED"; exit 1; fi
