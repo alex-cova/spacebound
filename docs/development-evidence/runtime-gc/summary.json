@@ -1,27 +1,34 @@
 {
+  "cleaner": {
+    "command": "spacebound build --jdk <JDK 21|27> --missing-classes=runtime --main-class Cleaners -o <app> <classes>",
+    "fixture": "fixtures/spring/java21/Cleaners.java",
+    "result": "native output matches JVM byte-for-byte on JDK 21.0.11 and JDK 27.0.1.1"
+  },
   "date": "2026-12-29",
-  "host": "macOS 27.3 arm64, Apple M1 Pro 10 cores, Swift 6.4.4, Apple Clang 21.0.0",
+  "finalizers": {
+    "coverage": "direct and inherited finalize overrides, exception thrown by a finalizer is ignored, live finalizable objects survive GC and are finalized after becoming unreachable, once-only execution",
+    "fixture": "fixtures/gc/src/FinalizerTest.java",
+    "result": "JVM/native match: finalized 15 5 / once true in normal and SPACEBOUND_GC_STRESS=1000 modes on JDK 21.0.11 and JDK 27.0.1.1"
+  },
   "heap_limit": {
-    "fixture": "fixtures/gc/src/HeapLimit.java",
     "command": "SPACEBOUND_MAX_HEAP=16M <native-heap-limit>",
+    "fixture": "fixtures/gc/src/HeapLimit.java",
+    "jdk_versions": [
+      "21.0.11-amzn",
+      "27.0.1.1.4-amzn"
+    ],
     "jvm_command": "java -Xmx16m -cp <classes> HeapLimit",
-    "jdk_versions": ["21.0.11-amzn", "27.0.1.1.4-amzn"],
     "output_match": "caught java.lang.OutOfMemoryError Java heap space\nlimits true true\nsmall 16",
     "test": "scripts/check-gc.sh -> ok HeapLimit, GC PASSED"
   },
-  "cleaner": {
-    "fixture": "fixtures/spring/java21/Cleaners.java",
-    "command": "spacebound build --jdk <JDK 21|27> --missing-classes=runtime --main-class Cleaners -o <app> <classes>",
-    "result": "native output matches JVM byte-for-byte on JDK 21.0.11 and JDK 27.0.1.1"
-  },
-  "settings": {
-    "SPACEBOUND_MAX_HEAP": "accepts bytes or K/M/G suffix with optional B; 0/unset is unlimited",
-    "Runtime.maxMemory": "returns the limit when set, Long.MAX_VALUE otherwise",
-    "management_heap_max": "reports the limit when set, -1 otherwise"
-  },
+  "host": "macOS 27.3 arm64, Apple M1 Pro 10 cores, Swift 6.4.4, Apple Clang 21.0.0",
   "remaining": [
-    "finalize() finalizers are not run",
     "conservative stack scanning can retain stale garbage longer",
     "OS mmap/malloc allocation failure still terminates the process"
-  ]
+  ],
+  "settings": {
+    "Runtime.maxMemory": "returns the limit when set, Long.MAX_VALUE otherwise",
+    "SPACEBOUND_MAX_HEAP": "accepts bytes or K/M/G suffix with optional B; 0/unset is unlimited",
+    "management_heap_max": "reports the limit when set, -1 otherwise"
+  }
 }

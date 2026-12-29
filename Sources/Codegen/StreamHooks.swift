@@ -54,6 +54,8 @@ func streamFunction(owner: String, name: String, descriptor: String) -> String? 
     case ("java/lang/ref/ReferenceMethods", "nextCleared", _): return "spacebound_next_cleared_reference"
     case ("java/lang/ref/ReferenceMethods", "openPending", _): return "spacebound_open_cleared_references"
     case ("java/lang/ref/ReferenceMethods", "waitForPending", _): return "spacebound_wait_for_cleared_reference"
+    case ("java/lang/ref/ReferenceMethods", "registerFinalizer0", _): return "spacebound_register_finalizer0"
+    case ("java/lang/ref/ReferenceMethods", "processFinalizers", _): return "spacebound_process_finalizers"
     case ("jdk/internal/misc/VM", "maxDirectMemory", _): return "spacebound_max_direct_memory"
     case ("java/net/NetworkInterfaceMethods", "describe", _): return "spacebound_net_interfaces"
     case ("java/lang/RuntimeMethods", "addHook", _): return "spacebound_runtime_add_hook"

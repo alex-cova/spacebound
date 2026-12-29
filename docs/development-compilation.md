@@ -201,7 +201,11 @@ Reachability now keeps persistent semantic summaries under
   4,096 collection entries; a damaged delta is ignored as a safe miss. On
   LangCore a cold build wrote the base files once, an edit appended
   `24 KiB`/`37 KiB` deltas to the `806 KiB`/`1.3 MiB` base files, and the
-  post-edit summary save fell from 37 ms to 0.44 ms.
+  post-edit summary save fell from 37 ms to 0.44 ms. Replay also skips
+  actions whose class/object/initialization/enqueue/member-type effect is
+  already present: on the same LangCore debug edit measurement, reachability
+  fell from 0.473 s to 0.456 s and summary replay from 279 ms to 264 ms
+  (`docs/development-evidence/replay-fast-paths/summary.json`).
 
 The summaries are conservative around semantic state: changed member shape,
 changed call state/initial classes, or a different compiler binary invalidates

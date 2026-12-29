@@ -67,6 +67,19 @@ check GcBuilders 1000 97
 check StackObjects 1000 97
 check AllocDrop 20000
 check NoGarbage
+# finalize() runs once for dead objects with overrides, and an exception from
+# one finalizer does not stop the handler. A live array of finalizable objects
+# exercises pointer updates while the collector moves them.
+"$SPACEBOUND" build -o "$NATIVE_OUT/FinalizerTest" --main-class FinalizerTest \
+  --jdk "$JAVA_HOME" "$CLASSES" >"$NATIVE_OUT/FinalizerTest.build.log" 2>&1 || {
+  echo "FAIL FinalizerTest: spacebound build failed"; tail -5 "$NATIVE_OUT/FinalizerTest.build.log"; fail=1
+}
+if [ -x "$NATIVE_OUT/FinalizerTest" ]; then
+  java -cp "$CLASSES" FinalizerTest >"$NATIVE_OUT/FinalizerTest.jvm.out" 2>&1
+  run "FinalizerTest on" FinalizerTest SPACEBOUND_GC=1
+  run "FinalizerTest stress=1000" FinalizerTest SPACEBOUND_GC_STRESS=1000
+fi
+
 # A heap limit raises a catchable OutOfMemoryError and collection recovers.
 "$SPACEBOUND" build -o "$NATIVE_OUT/HeapLimit" --main-class HeapLimit \
   --jdk "$JAVA_HOME" "$CLASSES" >"$NATIVE_OUT/HeapLimit.build.log" 2>&1 || {

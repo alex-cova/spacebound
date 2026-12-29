@@ -9,7 +9,7 @@
 > - **Class files:** Java 5 through 27 (major 49–71) load.
 > - **Serialization and proxies:** `ObjectStreamClass.getSerialVersionUID`/`toString` match the JVM; sorted collections with serializable comparators round-trip; `Proxy.getProxyClass` returns the shared proxy class.
 > - **Networking and tooling:** `java.net.http.HttpClient`, TLS servers/`KeyStore`/`SSLEngine`, and `DatagramChannel` with `Selector` work; `check-features.sh` passes on JDK 21 and runs in CI; the PetClinic workflow is scheduled nightly; `ftp`/`mailto` URLs remain unsupported.
-> - **GC/runtime:** `SPACEBOUND_MAX_HEAP` bounds the managed heap and raises a catchable `OutOfMemoryError: Java heap space`; `Runtime.maxMemory()` and heap `MemoryUsage` report the limit; `java.lang.ref.Cleaner` works on JDK 21 and 27. `finalize()` finalizers still do not run, conservative stack scanning can keep stale garbage longer, and OS allocation failure still ends the process.
+> - **GC/runtime:** `SPACEBOUND_MAX_HEAP` bounds the managed heap and raises a catchable `OutOfMemoryError: Java heap space`; `Runtime.maxMemory()` and heap `MemoryUsage` report the limit; `java.lang.ref.Cleaner` works on JDK 21 and 27; `finalize()` overrides run once for unreachable objects created by `new` (exceptions ignored). Conservative stack scanning can keep stale garbage longer, and OS allocation failure still ends the process.
 > - **Dependency packs:** non-class resources are packaged in `resources.zip` and added automatically to consumer builds; `.class` resource bytes still need dependency inputs.
 > - **Swift interop:** closures, interface delegates, concrete-class subclassing, generics, async waiting methods, `--lib` inputs and universal macOS/iOS XCFrameworks are supported.
 

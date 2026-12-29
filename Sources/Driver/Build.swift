@@ -2280,6 +2280,7 @@ private func launcherSource(
         "    spacebound_set_virtual_slots(\(slot("toString", "()Ljava/lang/String;")), \(slot("equals", "(Ljava/lang/Object;)Z")), \(slot("hashCode", "()I")), \(slot("compareTo", "(Ljava/lang/Object;)I")));",
         "    spacebound_slot_run = \(slot("run", "()V"));",
         "    spacebound_slot_uncaught = \(slot("uncaughtException", "(Ljava/lang/Thread;Ljava/lang/Throwable;)V"));",
+        "    spacebound_slot_finalize = \(slot("finalize", "()V"));",
         "    spacebound_set_throwable_slots(\(slot("getMessage", "()Ljava/lang/String;")), \(slot("getLocalizedMessage", "()Ljava/lang/String;")), \(slot("getCause", "()Ljava/lang/Throwable;")), \(slot("fillInStackTrace", "()Ljava/lang/Throwable;")));",
     ]
     if let library {

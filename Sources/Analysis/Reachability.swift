@@ -208,6 +208,7 @@ public final class ReachabilitySession {
     var serviceProviders: [String: [String]] = [:]
     var namedByText = Set<String>()
     var notedThreadIsVirtual = false
+    var finalizerSupportAdded = false
     var serializationConstructorsKept = Set<String>()
     var enumTokens: Set<String> = []
     var reachesEnumLookup = false
@@ -727,6 +728,13 @@ public final class ReachabilitySession {
     /// The classes that the program looks for by a constant name.
     func noteClass(_ name: String) {
         record(.noteClass(name)) {
+        if result.classes.contains(name) {
+            // A class noted again (common while replaying method summaries)
+            // needs no loading or rule work. Only a deferred signature read
+            // can still have work for it.
+            if !isReadingSignatures, knownBySignature.remove(name) != nil { signed.append(name) }
+            return
+        }
         if !usesThreadPool, ThreadPoolUse.isPool(name) { noteThreadPool() }
         ensureLoaded(name)
         if hierarchy.isLoaded(name) {
@@ -926,12 +934,29 @@ public final class ReachabilitySession {
     /// any of its classes, so there every class counts.
     func noteObjects(of name: String, evenIfAbstract: Bool = false) {
         record(.noteObjects(name, evenIfAbstract)) {
+        if result.classesWithObjects.contains(name) {
+            if result.classes.contains(name) {
+                if !isReadingSignatures, knownBySignature.remove(name) != nil { signed.append(name) }
+                return
+            }
+            noteClass(name)
+            return
+        }
         noteClass(name)
         guard let file = hierarchy.classes[name], evenIfAbstract || file.accessFlags & 0x0400 == 0 || !externalOwnerSites,
             result.classesWithObjects.insert(name).inserted
         else { return }
         sortedObjectTypesDirty = true
         if !searchedMethods.isEmpty { keepSearchedMethods(searchedMethods, of: name) }
+        if let finalize = finalizeOverride(of: name, hierarchy: hierarchy) {
+            if !finalizerSupportAdded {
+                finalizerSupportAdded = true
+                enqueue(MethodRef(
+                    className: "java/lang/ref/ReferenceMethods", name: "registerFinalizer",
+                    descriptor: "(Ljava/lang/Object;)V"))
+            }
+            enqueue(finalize)
+        }
         // The walk stops at a superclass that is not loaded, such as
         // `java/lang/Record`, but every object is an `Object`.
         var seen = Set<String>()
@@ -991,6 +1016,7 @@ public final class ReachabilitySession {
     /// and signatures, even when no bytecode names them.
     func noteMemberTypes(of name: String) {
         record(.noteMemberTypes(name)) {
+        guard !notedMemberTypes.contains(name) else { return }
         ensureLoaded(name)
         guard let file = hierarchy.classes[name],
             notedMemberTypes.insert(name).inserted
@@ -1195,6 +1221,10 @@ public final class ReachabilitySession {
 
     func noteInitialized(_ name: String, makesObjects: Bool = true) {
         record(.noteInitialized(name, makesObjects)) {
+        if result.initializedClasses.contains(name) {
+            if makesObjects { noteObjects(of: name) }
+            return
+        }
         noteClass(name)
         guard hierarchy.isLoaded(name) else { return }
         if makesObjects { noteObjects(of: name) }
@@ -1302,6 +1332,7 @@ public final class ReachabilitySession {
 
     func enqueue(_ ref: MethodRef) {
         record(.enqueue(ref)) {
+        guard !result.methods.contains(ref) else { return }
         if hasRuntimeBody(ref) { return }
         if ref.className == "java/math/BigInteger", ref.name.hasPrefix("parallel") { noteThreadPool() }
         guard result.methods.insert(ref).inserted else { return }

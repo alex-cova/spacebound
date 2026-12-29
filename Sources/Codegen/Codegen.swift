@@ -7239,6 +7239,14 @@ struct MethodEmitter {
             emit("  \(mem) = call ptr @spacebound_alloc(i64 \(layout.size))")
             emit("  store ptr @\(meta), ptr \(mem)")
         }
+        if finalizeOverride(of: name, hierarchy: context.hierarchy) != nil {
+            let symbol = mangleMethod(
+                className: "java/lang/ref/ReferenceMethods", name: "registerFinalizer",
+                descriptor: "(Ljava/lang/Object;)V")
+            declares.insert("declare void @\(symbol)(ptr)")
+            emit("  call void @\(symbol)(ptr \(mem))")
+            emitPendingCheck(at: insn.offset)
+        }
         pushPtr(mem, depth: &depth)
     }
 

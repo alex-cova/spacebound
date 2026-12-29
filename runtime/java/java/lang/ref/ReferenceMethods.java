@@ -39,12 +39,31 @@ public final class ReferenceMethods {
     /** A reference that the collector cleared and nothing has heard of, or null. */
     private static native Reference<?> nextCleared();
 
+    /** Registers an object that overrides finalize()V for finalization. */
+    public static void registerFinalizer(Object object) {
+        registerFinalizer0(object);
+        Handler.start();
+    }
+
+    private static native void registerFinalizer0(Object object);
+
+    /** Runs one ready finalizer, or returns false when none is ready. */
+    private static native boolean processFinalizers();
+
     /** Hands the cleared references to their queues. Tells whether there were any. */
     public static boolean processPending() {
         boolean any = false;
         for (Reference<?> reference = nextCleared(); reference != null; reference = nextCleared()) {
             any = true;
             enqueue(reference);
+        }
+        while (true) {
+            try {
+                if (!processFinalizers()) break;
+                any = true;
+            } catch (Throwable ignored) {
+                any = true;
+            }
         }
         return any;
     }

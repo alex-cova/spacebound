@@ -437,6 +437,27 @@ extension ClassHierarchy {
     }
 }
 
+/// The concrete `finalize()V` override that instances of `name` run, if any.
+/// `Object.finalize()` is the runtime's no-op and does not count.
+public func finalizeOverride(of name: String, hierarchy: ClassHierarchy) -> MethodRef? {
+    var current: String? = name
+    while let cls = current {
+        if cls == "java/lang/Object" { return nil }
+        guard let file = hierarchy.classes[cls] else { return nil }
+        if let method = file.methods.first(where: {
+            $0.name == "finalize" && $0.descriptor == "()V"
+        }) {
+            guard method.accessFlags & 0x0008 == 0, method.accessFlags & 0x0002 == 0,
+                method.accessFlags & 0x0400 == 0, method.accessFlags & 0x0100 == 0,
+                method.code != nil
+            else { return nil }
+            return MethodRef(className: cls, name: "finalize", descriptor: "()V")
+        }
+        current = file.superClass
+    }
+    return nil
+}
+
 public let throwableOwner = "java/lang/Throwable"
 
 /// `getStackTrace` and `setStackTrace`; see `ThrowableMethods`.

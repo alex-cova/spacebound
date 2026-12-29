@@ -59,6 +59,14 @@ ChaCha20-Poly1305 and AES-CBC have no native loop, so they are slow.
   and upstream packs into a validated `resources.zip` that consumer builds add
   automatically, so dependency JARs are no longer needed for ordinary
   resources (`.class` resource bytes still require dependency inputs).
+- `finalize()V` overrides run once for unreachable objects created by `new`:
+  the collector resurrects and queues them, and the reference handler thread
+  runs the override (exceptions ignored). Verified by
+  `fixtures/gc/src/FinalizerTest.java` in normal and GC-stress modes on JDK 21
+  and 27.
+- Reachability summary replay short-circuits already-applied class, object,
+  initialization, enqueue and member-type actions; LangCore replay fell from
+  279 ms to 264 ms in the local debug measurement.
 
 ## Confirmed and open
 
@@ -68,7 +76,7 @@ ChaCha20-Poly1305 and AES-CBC have no native loop, so they are slow.
 | `ftp` and `mailto` URLs; `isReachable` of a local address is false | 3 |
 | `Pattern.CANON_EQ`; more than 63 groups | 4 |
 | `HotSpotDiagnosticMXBean` options, `jar:` resource URLs, `MethodHandle.describeConstable` | 5 |
-| `finalize()` finalizers are not run; conservative stack scanning can retain stale garbage | not planned yet |
+| Conservative stack scanning can retain stale garbage | not planned yet |
 | `toLowerCase()` and `toUpperCase()` ignore a Turkish, Azeri or Lithuanian default locale | not planned yet |
 
 ## Not probed yet

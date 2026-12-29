@@ -49,6 +49,8 @@ with `jmods`). Do not treat these as a guarantee for another host/toolchain.
 - `pack-resources/summary.json` — `scripts/check-packs.sh` result showing
   project B reads a dependency resource from the pack `resources.zip` without
   the dependency directory/JAR on the build input list.
+- `replay-fast-paths/summary.json` — LangCore body-edit before/after for the
+  already-applied-action fast paths in reachability summary replay.
 
 ## LangCore benchmark
 
