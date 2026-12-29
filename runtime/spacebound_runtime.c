@@ -765,6 +765,14 @@ static size_t address_hash(const void *p) {
     return (size_t)(h ^ (h >> 32));
 }
 
+// The identity hash code of an object that stays where it is: 31 bits of its
+// address, mixed. The address alone has its low 4 bits zero (cells are 16
+// bytes, class metadata 8), and HashMap and ConcurrentHashMap take their
+// bucket from the low bits.
+static int address_identity_hash(const void *p) {
+    return (int)((((uint64_t)(uintptr_t)p >> 3) * 0x9E3779B97F4A7C15ull) >> 33);
+}
+
 // The next entry of a class after `after`, or its first one.
 static iface_reg_t *next_interfaces(const spacebound_class_t *cls, const iface_reg_t *after) {
     iface_reg_t *e = after ? after->next
@@ -2545,7 +2553,7 @@ int spacebound_object_hash(void *obj) {
         }
     }
     sb_gc_stay(obj);
-    return (int)((uintptr_t)obj & 0x7fffffffu);
+    return address_identity_hash(obj);
 }
 
 int spacebound_identity_hash_code(void *obj) {
@@ -2553,7 +2561,7 @@ int spacebound_identity_hash_code(void *obj) {
         return 0;
     }
     sb_gc_stay(obj);
-    return (int)((uintptr_t)obj & 0x7fffffffu);
+    return address_identity_hash(obj);
 }
 
 void *spacebound_current_thread(void) {
@@ -18178,7 +18186,7 @@ void *spacebound_proxy_invoke(void *proxy, const char *ifaceBinary, const char *
             return spacebound_new_string(text, length);
         }
         if (strcmp(name, "hashCode") == 0 && strcmp(descriptor, "()I") == 0) {
-            return spacebound_integer_valueof((int)((uintptr_t)proxy & 0x7fffffffu));
+            return spacebound_integer_valueof(address_identity_hash(proxy));
         }
         if (strcmp(name, "equals") == 0 && strcmp(descriptor, "(Ljava/lang/Object;)Z") == 0) {
             void *other = args ? objarray_get(args, 0) : NULL;
