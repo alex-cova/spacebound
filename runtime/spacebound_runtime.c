@@ -6,6 +6,7 @@
 #include <compression.h>
 #endif
 #include <ctype.h>
+#include <dlfcn.h>
 #include <limits.h>
 #include <locale.h>
 #include <math.h>
