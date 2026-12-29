@@ -100,7 +100,7 @@ s = json.load(open(sys.argv[1]))
 assert s["linked"] is True and s["diagnostics"] == 0, s
 assert s["libs"] and len(s["packs"]) == 1, (s["libs"], s["packs"])
 assert s["jdk_classes_compiled"] == [], s["jdk_classes_compiled"]
-print("ok cross-project pack build (modules %d, objects %d, %.3fs)" % (
+print("ok cross-project pack build (modules %d, objects %d, seconds %.3f)" % (
     s["modules_regenerated"], s["objects_compiled"], s["seconds"]["total"]))
 PY
   # A different output path with the same cache reuses app modules through the
