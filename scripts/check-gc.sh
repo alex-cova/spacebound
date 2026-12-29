@@ -63,7 +63,16 @@ check GcSockets 1000 7
 check GcStrings 1000 1
 check GcGenerations 1000 97
 check GcMoves 20000
+check GcBuilders 1000 97
+check StackObjects 1000 97
 check AllocDrop 20000
+check NoGarbage
+# Objects that never leave their method are not in the heap.
+if SPACEBOUND_GC_LOG=1 "$NATIVE_OUT/NoGarbage" 2>&1 | grep "gc 1:"; then
+  echo "FAIL NoGarbage: collects"; fail=1
+else
+  echo "ok no garbage"
+fi
 
 # The stream pipeline runs Java callbacks from C, so force collections there.
 for main in StreamOps StreamOrder StreamTypes; do

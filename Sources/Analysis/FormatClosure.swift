@@ -1295,6 +1295,20 @@ func membersFound(by offset: Int, in method: MethodInfo, of classFile: ClassFile
     return hint
 }
 
+/// Whether this method of the JDK keeps the classes that it gets, to make an
+/// object of each by reflection later.
+func makesObjectsOfClasses(owner: String, name: String) -> Bool {
+    owner == "jdk/internal/net/http/HttpClientImpl" && name == "addFilter"
+}
+
+/// The constant classes that the call at `offset` gets.
+func classesPassed(byCallAt offset: Int, in method: MethodInfo, of classFile: ClassFile) -> [String] {
+    (operands(ofCallAt: offset, in: method, of: classFile)?.operands ?? []).compactMap {
+        if case .type(let type) = $0 { return type }
+        return nil
+    }
+}
+
 /// The constant name of the method that the call at `offset` looks for, if it
 /// says nothing about the class. That can be the one of any object, as in
 /// `object.getClass().getMethod("close")`.

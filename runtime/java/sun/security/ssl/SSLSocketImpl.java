@@ -10,8 +10,8 @@ import java.net.Socket;
 import java.net.SocketAddress;
 import java.net.SocketException;
 import java.net.UnknownHostException;
+import java.security.AlgorithmConstraints;
 import java.security.cert.CertificateException;
-import java.security.cert.X509Certificate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -19,7 +19,6 @@ import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.BiFunction;
 import javax.net.ssl.HandshakeCompletedEvent;
 import javax.net.ssl.HandshakeCompletedListener;
-import javax.net.ssl.SNIHostName;
 import javax.net.ssl.SNIServerName;
 import javax.net.ssl.SSLException;
 import javax.net.ssl.SSLHandshakeException;
@@ -28,9 +27,6 @@ import javax.net.ssl.SSLSession;
 import javax.net.ssl.SSLSocket;
 import javax.net.ssl.X509ExtendedTrustManager;
 import javax.net.ssl.X509TrustManager;
-
-import sun.net.util.IPAddressUtil;
-import sun.security.util.HostnameChecker;
 
 /**
  * A socket of a client that gives its bytes to the TLS library of the system.
@@ -62,6 +58,8 @@ public final class SSLSocketImpl extends BaseSSLSocketImpl {
     private String[] suites;
     private String identification;
     private List<SNIServerName> serverNames;
+    /** For the trust manager. The library does not know them. */
+    private AlgorithmConstraints constraints;
     private boolean createsSessions = true;
     private volatile SSLSessionImpl session = new SSLSessionImpl();
     private SSLSessionImpl handshakeSession;
@@ -167,6 +165,7 @@ public final class SSLSocketImpl extends BaseSSLSocketImpl {
         SSLParameters parameters = new SSLParameters(getEnabledCipherSuites(), getEnabledProtocols());
         if (identification != null) parameters.setEndpointIdentificationAlgorithm(identification);
         if (serverNames != null) parameters.setServerNames(serverNames);
+        parameters.setAlgorithmConstraints(constraints);
         return parameters;
     }
 
@@ -178,6 +177,7 @@ public final class SSLSocketImpl extends BaseSSLSocketImpl {
             identification = parameters.getEndpointIdentificationAlgorithm();
         }
         if (parameters.getServerNames() != null) serverNames = parameters.getServerNames();
+        constraints = parameters.getAlgorithmConstraints();
     }
 
     @Override
@@ -297,7 +297,7 @@ public final class SSLSocketImpl extends BaseSSLSocketImpl {
                     "No appropriate protocol (protocol is disabled or cipher suites are inappropriate)");
             }
             if (!createsSessions) throw new SSLHandshakeException("No existing session to resume");
-            name = nameToSend();
+            name = PeerChecks.nameToSend(peerHost, serverNames);
             synchronized (library) {
                 tls = SystemTLS.open(name, manager == null, has12, has13, SystemTLS.suiteNumbers(suites));
                 if (tls == 0) {
@@ -349,22 +349,6 @@ public final class SSLSocketImpl extends BaseSSLSocketImpl {
         isConnected = true;
     }
 
-    /** The host, unless it is an address or has a single label, as in the JDK. */
-    private String nameToSend() {
-        if (serverNames != null) {
-            for (SNIServerName name : serverNames) {
-                if (name instanceof SNIHostName) return ((SNIHostName) name).getAsciiName();
-            }
-            return null;
-        }
-        String host = peerHost;
-        if (host == null || host.indexOf('.') <= 0 || host.endsWith(".") || IPAddressUtil.isIPv4LiteralAddress(host)
-                || host.indexOf(':') >= 0) {
-            return null;
-        }
-        return host;
-    }
-
     /** The checks that the library does not do. */
     private void checkPeer(SSLSessionImpl made, X509TrustManager manager, String name) throws CertificateException {
         if (manager instanceof X509ExtendedTrustManager) {
@@ -376,27 +360,7 @@ public final class SSLSocketImpl extends BaseSSLSocketImpl {
         synchronized (this) {
             algorithm = identification;
         }
-        if (algorithm == null || algorithm.isEmpty()) return;
-        byte kind;
-        if (algorithm.equalsIgnoreCase("HTTPS")) {
-            kind = HostnameChecker.TYPE_TLS;
-        } else if (algorithm.equalsIgnoreCase("LDAPS")) {
-            kind = HostnameChecker.TYPE_LDAP;
-        } else {
-            throw new CertificateException("Unknown identification algorithm: " + algorithm);
-        }
-        String host = peerHost == null ? "" : peerHost;
-        if (host.startsWith("[") && host.endsWith("]")) host = host.substring(1, host.length() - 1);
-        X509Certificate certificate = made.certificates()[0];
-        if (name != null && !name.equalsIgnoreCase(host)) {
-            try {
-                HostnameChecker.getInstance(kind).match(name, certificate);
-                return;
-            } catch (CertificateException e) {
-                // The name of the peer may match.
-            }
-        }
-        HostnameChecker.getInstance(kind).match(host, certificate);
+        PeerChecks.checkName(algorithm, peerHost, name, made.certificates()[0]);
     }
 
     private void tellListeners() {

@@ -314,11 +314,70 @@ long long spacebound_management_start(void *receiver) {
     return known;
 }
 
+int spacebound_management_on(void *receiver) {
+    (void)receiver;
+    return 1;
+}
+
 long long spacebound_management_uptime(void *receiver) {
     return clock_millis(CLOCK_REALTIME) - spacebound_management_start(receiver);
 }
 
 int spacebound_management_processors(void *receiver) { return spacebound_runtime_available_processors(receiver); }
+
+#ifdef __APPLE__
+#include <mach/mach.h>
+#endif
+
+// The nanoseconds of processor time that a thread has had, or only those in the
+// program and not in the system. -1 if it does not run.
+long long spacebound_management_cpu_time(void *thread, int user) {
+    spacebound_thread_obj_t *t = thread;
+    int is_main = t == &spacebound_main_thread;
+    long long time = -1;
+    // The system forgets a thread only after it has finished.
+    pthread_mutex_lock(&t->sleep_mu);
+    if ((t->started || is_main) && !t->finished) {
+        pthread_t id = t == spacebound_thread_self() ? pthread_self() : t->pthread;
+#ifdef __APPLE__
+        thread_basic_info_data_t info;
+        mach_msg_type_number_t size = THREAD_BASIC_INFO_COUNT;
+        if (thread_info(pthread_mach_thread_np(id), THREAD_BASIC_INFO, (thread_info_t)&info, &size) == KERN_SUCCESS) {
+            time_value_t spent = info.user_time;
+            if (!user) {
+                time_value_add(&spent, &info.system_time);
+            }
+            time = spent.seconds * 1000000000LL + spent.microseconds * 1000LL;
+        }
+#else
+        clockid_t clock;
+        struct timespec spent;
+        if (!user) {
+            if (pthread_getcpuclockid(id, &clock) == 0 && clock_gettime(clock, &spent) == 0) {
+                time = spent.tv_sec * 1000000000LL + spent.tv_nsec;
+            }
+        } else {
+            char path[64];
+            char text[1024];
+            snprintf(path, sizeof path, "/proc/self/task/%d/stat", is_main ? getpid() : t->task);
+            FILE *file = fopen(path, "r");
+            size_t length = file ? fread(text, 1, sizeof text - 1, file) : 0;
+            if (file) {
+                fclose(file);
+            }
+            text[length] = 0;
+            // The name is in parentheses, and can have some itself.
+            char *rest = strrchr(text, ')');
+            unsigned long long ticks;
+            if (rest && sscanf(rest + 1, " %*c %*d %*d %*d %*d %*d %*u %*u %*u %*u %*u %llu", &ticks) == 1) {
+                time = (long long)(ticks * (1000000000ULL / (unsigned long long)sysconf(_SC_CLK_TCK)));
+            }
+        }
+#endif
+    }
+    pthread_mutex_unlock(&t->sleep_mu);
+    return time;
+}
 
 // sun.management.VMManagementImpl.
 static long long thread_count_of(const int *count) {
@@ -375,19 +434,11 @@ long long spacebound_management_unloaded(void *self) {
     return 0;
 }
 
-// The heap is not divided into pools with managers.
-static void *management_none(const char *name) {
-    spacebound_class_t *type = lookup(name);
-    return spacebound_new_objarray(type ? type : &spacebound_Object_class, 0);
-}
-
 void *spacebound_management_no_options(void *self) {
     (void)self;
-    return management_none("java/lang/String");
+    return spacebound_new_objarray(&spacebound_String_class, 0);
 }
 
-void *spacebound_management_no_pools(void) { return management_none("java/lang/management/MemoryPoolMXBean"); }
-void *spacebound_management_no_managers(void) { return management_none("java/lang/management/MemoryManagerMXBean"); }
 
 // jdk.internal.misc.Signal.
 

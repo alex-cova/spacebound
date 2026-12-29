@@ -73,7 +73,10 @@ public struct GenericSignature: Sendable {
     }
 }
 
-func classesInSignature(_ signature: String) -> [String] {
+/// The classes that a generic signature names (JVMS §4.7.9.1), with slashes.
+/// The name of a member class can come in parts, after the type arguments of
+/// the class around it.
+public func classesInSignature(_ signature: String) -> [String] {
     var parser = SignatureParser(signature)
     _ = parser.parse()
     return parser.found
@@ -180,6 +183,60 @@ private struct SignatureParser {
     }
 }
 
+/// The types in the generic signature of a method as Java writes them, those of
+/// the parameters and then the result. That of a field has one.
+public func javaTypes(inSignature signature: String) -> [String] {
+    var text = Substring(signature)
+    if text.first == "<" {
+        // The type parameters, with their bounds.
+        var depth = 0
+        repeat {
+            let next = text.removeFirst()
+            depth += next == "<" ? 1 : next == ">" ? -1 : 0
+        } while depth > 0 && !text.isEmpty
+    }
+    var types: [String] = []
+    while let next = text.first, next != "^" {
+        if "()".contains(next) { text.removeFirst() } else { types.append(readJavaType(&text)) }
+    }
+    return types
+}
+
+private func readJavaType(_ text: inout Substring) -> String {
+    switch text.popFirst() {
+    case "[": return readJavaType(&text) + "[]"
+    case "+": return "? extends " + readJavaType(&text)
+    case "-": return "? super " + readJavaType(&text)
+    case "*": return "?"
+    case "T":
+        let name = text.prefix { $0 != ";" }
+        text = text.dropFirst(name.count + 1)
+        return String(name)
+    case "L":
+        var name = ""
+        while let next = text.popFirst(), next != ";" {
+            guard next == "<" else {
+                name.append("/$".contains(next) ? "." : next)
+                continue
+            }
+            var arguments: [String] = []
+            while let next = text.first, next != ">" { arguments.append(readJavaType(&text)) }
+            text = text.dropFirst()
+            name += "<\(arguments.joined(separator: ", "))>"
+        }
+        return name.hasPrefix("java.lang.") && !name.dropFirst(10).prefix { $0 != "<" }.contains(".") ? String(name.dropFirst(10)) : name
+    case "Z": return "boolean"
+    case "B": return "byte"
+    case "C": return "char"
+    case "S": return "short"
+    case "I": return "int"
+    case "J": return "long"
+    case "F": return "float"
+    case "D": return "double"
+    default: return "void"
+    }
+}
+
 extension ClassFile {
     public func genericSignature(in attributes: [AttributeInfo], descriptor: String) -> GenericSignature? {
         guard attributes.contains(where: { $0.name == "Signature" }) else { return GenericSignature(descriptor) }
@@ -200,7 +257,8 @@ extension ClassFile {
         return names
     }
 
-    private func signature(in attributes: [AttributeInfo]) -> String? {
+    /// The generic signature of a member, if it has one.
+    public func signature(in attributes: [AttributeInfo]) -> String? {
         guard let data = attributes.first(where: { $0.name == "Signature" })?.data, data.count == 2 else { return nil }
         let bytes = [UInt8](data)
         return try? pool.utf8(at: Int(bytes[0]) << 8 | Int(bytes[1]), source: thisClass)

@@ -25,10 +25,19 @@ enum LineTable {
     /// The first number of a metadata node that belongs to a method.
     static let firstNode = 10
     /// What a function in the tables needs. The runtime follows the frame
-    /// pointers; a call in place of a return would leave no trace.
-    static let attributes = "\(caller) \"disable-tail-calls\"=\"true\""
+    /// pointers; a call in place of a return would leave no trace. On arm64,
+    /// Clang moves equal code of a method that always throws into a function
+    /// that they share, and its lines are gone then.
+    static let attributes = "\(caller) \"disable-tail-calls\"=\"true\" \"nooutline\""
     /// What any other function needs that calls something: the way through it.
     static let caller = "nounwind \"frame-pointer\"=\"all\""
+
+    /// The body of a function without lines that Clang can put in place of a
+    /// call. Two such calls have the lines of the places that they came from,
+    /// so they must not become one, as with `TraceNodes.attachment`.
+    static func inlinable(_ body: [String]) -> [String] {
+        body.map { $0.contains(" call ") ? $0 + " nomerge" : $0 }
+    }
 
     static func location(line: Int?, scope: Int) -> String {
         "!DILocation(line: \(line.map { $0 + lineBias } ?? 1), scope: !\(scope))"

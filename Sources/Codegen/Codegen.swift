@@ -6,6 +6,8 @@ import Analysis
 /// Labels of the texts of literals. Each has a variable of its own that keeps
 /// the String, `@<label>.string`.
 private let literalPrefix = ".lit"
+/// Names of classes that code checks objects against.
+private let checkPrefix = ".check"
 
 // MARK: - Mangling
 //
@@ -192,6 +194,8 @@ struct MemoryType: Equatable {
 /// LLVM target triple recorded in every module.
 public struct CodegenContext: Sendable {
     public let hierarchy: ClassHierarchy
+    /// The driver finds them once it has the rest of the context.
+    public var stackObjects = StackObjects(places: [:], into: [:])
     public let clinits: Set<String>
     /// For classes of this unit, the interfaces whose initializers run before
     /// their own; see `initializedInterfaces`. A class that has some and no
@@ -730,6 +734,24 @@ struct ModuleGen {
                 consultedInlines.formUnion(emitter.consultedInlines)
                 inlined.merge(emitter.inlined) { first, _ in first }
                 emitted.append(symbol)
+                if context.stackObjects.into[MethodRef(
+                    className: classFile.thisClass, name: method.name, descriptor: method.descriptor)] != nil
+                {
+                    var emitter = try MethodEmitter(
+                        classFile: classFile, method: method, analysis: analysis,
+                        context: context, source: source, nodes: TraceNodes(first: nextNode, number: traced.count))
+                    let body = try emitter.run(
+                        declares: &declares, fieldGlobals: &fieldGlobals, stringConstants: &stringConstants,
+                        stringStaticInits: &stringStaticInits, into: true)
+                    if let nodes = emitter.nodes, nodes.changes > 0 {
+                        trace(symbol + StackObjects.intoSuffix, name: method.name, nodes: nodes)
+                        tracedBodies.append(body)
+                    } else {
+                        bodies.append(body)
+                    }
+                    // Its lambdas are those of the other version.
+                    emitted.append(symbol + StackObjects.intoSuffix)
+                }
             } catch let error as UnsupportedDiagnostic {
                 if context.requiredMethods?.contains(MethodRef(
                     className: classFile.thisClass, name: method.name, descriptor: method.descriptor)) == false
@@ -769,6 +791,18 @@ struct ModuleGen {
             bodies.append("  ret \(parsed.returns == nil ? "void" : "\(llvmReturn(parsed.returns)) zeroinitializer")")
             bodies.append("}")
             emitted.append(mangled)
+            if context.stackObjects.into[MethodRef(
+                className: classFile.thisClass, name: method.name, descriptor: method.descriptor)] != nil
+            {
+                let list = llvmParamList(parsed.parameters, isStatic: method.accessFlags & 0x0008 != 0)
+                let name = mangled + StackObjects.intoSuffix
+                bodies += [
+                    "define \(localLinkage)ptr @\(name)(ptr %result\(list.isEmpty ? "" : ", ")\(list)) \(LineTable.caller) {",
+                    "  call void @spacebound_throw_builtin(ptr \(constPtr(exception, exceptionLength)), ptr \(constPtr(message, messageLength)))",
+                    "  ret ptr null", "}",
+                ]
+                emitted.append(name)
+            }
         }
         bodies += nativeCallers(fieldGlobals: &fieldGlobals, stringStaticInits: &stringStaticInits)
         defineReflectedStatics(fieldGlobals: &fieldGlobals, stringStaticInits: &stringStaticInits)
@@ -935,6 +969,7 @@ struct ModuleGen {
             let kind = label.hasPrefix(".cover") ? "global" : "unnamed_addr constant"
             emit("@\(label) = private \(kind) [\(value.count + 1) x i8] c\"\(llvmEscape(value))\\00\"")
             if label.hasPrefix(literalPrefix) { emit("@\(label).string = internal global ptr null") }
+            if label.hasPrefix(checkPrefix) { emit("@\(label).seen = internal global ptr null") }
         }
     }
 
@@ -1301,7 +1336,7 @@ struct ModuleGen {
         emit("declare void @spacebound_digits_put_latin1(ptr, i32, i32)")
         emit("declare ptr @spacebound_default_tostring(ptr)")
         emit("declare ptr @spacebound_new_objarray(ptr, i32)")
-        emit("declare i32 @spacebound_instanceof(ptr, ptr)")
+        emit("declare i32 @spacebound_is_a(ptr, ptr, ptr)")
         emit("declare i32 @spacebound_class_is_instance(ptr, ptr)")
         emit("declare i32 @spacebound_is_array_class(ptr)")
         emit("declare i32 @spacebound_class_is_assignable_from(ptr, ptr)")
@@ -1330,6 +1365,7 @@ struct ModuleGen {
         emit("declare ptr @spacebound_bean_parameter_types(ptr, ptr)")
         emit("declare ptr @spacebound_comparable_class_for(ptr)")
         emit("declare void @spacebound_check_cast(ptr, ptr)")
+        emit("declare void @spacebound_cast_to(ptr, ptr, ptr)")
         emit("declare void @spacebound_check_astore(ptr, ptr)")
         emit("declare ptr @spacebound_object_getclass(ptr)")
         emit("declare ptr @spacebound_array_class(ptr)")
@@ -1572,7 +1608,6 @@ struct ModuleGen {
         emit("@spacebound_StringBuilder_class = external global %spacebound_class_t")
         emit("@spacebound_boolean_array_class = external global %spacebound_class_t")
         emit("@spacebound_StringBuffer_class = external global %spacebound_class_t")
-        emit("declare i32 @spacebound_is_builder_class(ptr)")
         emit("@spacebound_Thread_class = external global %spacebound_class_t")
         emit("@spacebound_StackWalker_class = external global %spacebound_class_t")
         emit("@spacebound_Optional_class = external global %spacebound_class_t")
@@ -1839,40 +1874,11 @@ struct ModuleGen {
     /// was left out of this image traps as omitted rather than falling back
     /// to a default. Returns an IR value reference.
     mutating func vtableImpl(name: String, descriptor: String) -> String? {
-        if let slot = packageSlot(name) {
-            guard let target = context.hierarchy.packageMethod(
-                in: classFile.thisClass, package: slot.package, name: slot.method, descriptor: descriptor),
-                target.className != threadOwner,
-                target.method.code != nil || libImplements(
-                    className: target.className, accessFlags: target.method.accessFlags, libs: context.libs)
-            else { return nil }
-            return compiledReference(toMethodOn: target.className, name: slot.method, descriptor: descriptor)
+        switch context.tableMethod(of: classFile.thisClass, name: name, descriptor: descriptor) {
+        case .method(let ref): return compiledReference(toMethodOn: ref.className, name: ref.name, descriptor: descriptor)
+        case .native(let method, let owner): return nativeCallerReference(to: method, of: owner)
+        case nil: return nil
         }
-        var current: String? = classFile.thisClass
-        // The runtime has the methods of `Object` and `Thread`.
-        while let cls = current, cls != "java/lang/Object", cls != threadOwner {
-            guard let superFile = context.hierarchy.classes[cls] else { break }
-            if let method = superFile.methods.first(where: {
-                $0.name == name && $0.descriptor == descriptor
-                    && $0.accessFlags & 0x0008 == 0 && $0.accessFlags & 0x0002 == 0
-            }) {
-                if needsNativeCaller(method, of: cls) { return nativeCallerReference(to: method, of: cls) }
-                // An abstract or native declaration overrides any default.
-                guard method.code != nil || libImplements(
-                    className: cls, accessFlags: method.accessFlags, libs: context.libs
-                ) else { return nil }
-                if isThrowableBody(owner: cls, name: name, descriptor: descriptor) { return nil }
-                return compiledReference(toMethodOn: cls, name: name, descriptor: descriptor)
-            }
-            current = superFile.superClass
-        }
-        if let provider = interfaceDefaultProvider(
-            hierarchy: context.hierarchy, start: classFile.thisClass,
-            name: name, descriptor: descriptor, libs: context.libs
-        ) {
-            return compiledReference(toMethodOn: provider.className, name: name, descriptor: descriptor)
-        }
-        return nil
     }
 
     /// Whether this unit (or an archive) defines the body's symbol.
@@ -2684,6 +2690,15 @@ struct MethodEmitter {
     var fieldGlobals: [String: String]!
     var stringConstants: [(label: String, value: [UInt8])]!
     var emittedLambdas: [EmittedLambda] = []
+    /// Where this version of the method has its objects.
+    private var places = StackObjects.Places()
+    /// What the last instructions did, for `objectUse`.
+    var directCalls: [(ref: MethodRef, isStatic: Bool)] = []
+    var virtualCalls: [(owner: String, slot: String, descriptor: String, isObjectMethod: Bool)] = []
+    var callsObjectDefault = false
+    /// Whether the code is only looked at.
+    private var isLooking = false
+    var newObject: (name: String, size: Int)?
     /// The `StringBuffer` whose monitor the code emitted next still holds.
     /// The next `emitPendingCheck` releases it.
     var heldBuilderLock: String?
@@ -2743,7 +2758,7 @@ struct MethodEmitter {
         declares: inout Set<String>,
         fieldGlobals: inout [String: String],
         stringConstants: inout [(label: String, value: [UInt8])],
-        stringStaticInits: inout [(global: String, value: [UInt8])]
+        stringStaticInits: inout [(global: String, value: [UInt8])], into: Bool = false
     ) throws -> String {
         self.declares = declares
         self.fieldGlobals = fieldGlobals
@@ -2755,12 +2770,14 @@ struct MethodEmitter {
             stringConstants = self.stringConstants
             stringStaticInits = self.stringStaticInits
         }
-        emitPrologue()
+        emitPrologue(into: into)
         return try emitBody()
     }
 
     /// The header of the function, its slots, and what it does on entry.
-    mutating func emitPrologue() {
+    mutating func emitPrologue(into: Bool = false) {
+        let ref = MethodRef(className: classFile.thisClass, name: method.name, descriptor: method.descriptor)
+        places = (into ? context.stackObjects.into[ref] : context.stackObjects.places[ref]) ?? StackObjects.Places()
         // llvmParamList names arguments %p0..%p{n-1}. The prologue names
         // locals %l0..%l{maxLocals-1}, stack slots %s0..%s{maxStack-1}, and
         // widened parameters %px0..%px{n-1}. fresh() shares one counter
@@ -2771,7 +2788,12 @@ struct MethodEmitter {
         let mangled = mangleMethod(
             className: classFile.thisClass, name: method.name, descriptor: method.descriptor)
         let localLinkage = isModuleLocalMethod(method, in: classFile) ? "internal " : ""
-        emit("define \(localLinkage)\(llvmReturn(parsed.returns)) @\(mangled)(\(llvmParamList(parsed.parameters, isStatic: isStatic))) nounwind {")
+        let parameters = llvmParamList(parsed.parameters, isStatic: isStatic)
+        if into {
+            emit("define \(localLinkage)ptr @\(mangled)\(StackObjects.intoSuffix)(\(intoParameters(parameters))) nounwind {")
+        } else {
+            emit("define \(localLinkage)\(llvmReturn(parsed.returns)) @\(mangled)(\(parameters)) nounwind {")
+        }
         emit("entry:")
         for i in 0 ..< maxLocals {
             emit("  %l\(i) = alloca i64")
@@ -2892,6 +2914,23 @@ struct MethodEmitter {
 
     // MARK: helpers
 
+    /// For `objectUse`, which emits single instructions.
+    mutating func prepareForLooking() {
+        isLooking = true
+        declares = []
+        fieldGlobals = [:]
+        stringConstants = []
+        stringStaticInits = []
+        temp = max(parsed.parameters.count, max(maxLocals, maxStack + 2))
+    }
+
+    /// Memory of the frame for one object.
+    private mutating func emitFrameObject(size: Int) -> String {
+        let memory = fresh("%object")
+        emit("  \(memory) = alloca [\(size) x i8], align 8")
+        return memory
+    }
+
     /// With `--coverage`, records that control came here, once per place.
     mutating func emitCoverage(kind: String, owner: String, name: String, descriptor: String) {
         guard context.recordsCoverage else { return }
@@ -2905,6 +2944,10 @@ struct MethodEmitter {
             lines.insert(s, at: index)
             allocaInsertIndex = index + 1
             if let entry = entryIndex { entryIndex = entry + 1 }
+            return
+        }
+        if isLooking {
+            lines.append(s)
             return
         }
         values.follow(s)
@@ -3872,7 +3915,8 @@ struct MethodEmitter {
         guard case .string(let recipeIndex) = recipeEntry else {
             throw fail("StringConcatFactory recipe must be a string constant")
         }
-        let recipe = try utf8(at: recipeIndex)
+        // Not as a Swift string, which has no halves of characters.
+        let recipe = try utf8Bytes(at: recipeIndex)
         // Constants: each bootstrap argument after the recipe must be a string
         // constant. javac makes one for a text with the characters 1 or 2,
         // which mean something else in a recipe.
@@ -3883,27 +3927,38 @@ struct MethodEmitter {
             }
             constants.append(try utf8Bytes(at: stringIndex))
         }
-        // The runtime's recipe has a letter after each 1 for the kind of the
-        // argument, and the constants in place, with a 2 before each byte that
-        // is a 1 or a 2 itself. A zero byte ends it, so a zero character is
-        // C0 80, as in a class file.
+        // The runtime's recipe has a letter for the kind of each argument. A
+        // text between them has a `t` and its length first, or a `u` where it
+        // is not ASCII. A zero byte ends the recipe.
         let kinds = concatKinds(descriptor: indyDesc)
         guard kinds.count == parsed.parameters.count else { throw fail("internal error") }
         var recipeBytes: [UInt8] = []
+        var text: [UInt8] = []
+        func endText() {
+            let isASCII = text.allSatisfy { $0 < 0x80 }
+            var rest = text[...]
+            while !rest.isEmpty {
+                let part = rest.prefix(255)
+                recipeBytes += [UInt8(ascii: isASCII ? "t" : "u"), UInt8(part.count)] + part
+                rest = rest.dropFirst(255)
+            }
+            text.removeAll()
+        }
         var nextKind = kinds.makeIterator()
         var nextConstant = constants.makeIterator()
-        for byte in recipe.utf8 {
+        for byte in recipe {
             switch byte {
-            case 0: recipeBytes += [0xC0, 0x80]
             case 1:
                 guard let kind = nextKind.next() else { throw fail("bad StringConcatFactory recipe") }
-                recipeBytes += [1, kind.letter]
+                endText()
+                recipeBytes.append(kind.letter)
             case 2:
                 guard let constant = nextConstant.next() else { throw fail("bad StringConcatFactory recipe") }
-                recipeBytes += constant.flatMap { $0 == 0 ? [0xC0, 0x80] : $0 <= 2 ? [2, $0] : [$0] }
-            default: recipeBytes.append(byte)
+                text += constant
+            default: text.append(byte)
             }
         }
+        endText()
         // The arguments as they are. The runtime writes numbers straight into
         // the new string, without a String for each.
         var values: [String] = []
@@ -5761,8 +5816,17 @@ struct MethodEmitter {
             }
         }
         argValues.reverse()
-        let mangled = mangleMethod(className: definingClass, name: name, descriptor: descriptor)
-        declares.insert(llvmDeclare(mangled: mangled, returns: parsed.returns, params: parsed.parameters, isStatic: isStatic))
+        if isLooking { directCalls.append((MethodRef(className: definingClass, name: name, descriptor: descriptor), isStatic)) }
+        var mangled = mangleMethod(className: definingClass, name: name, descriptor: descriptor)
+        var first: [String] = []
+        let made = places.calls[insn.offset]
+        if let made {
+            mangled += StackObjects.intoSuffix
+            first = ["ptr \(made.place == .result ? "%result" : emitFrameObject(size: made.size))"]
+            declares.insert("declare ptr @\(mangled)(\(intoParameters(llvmParamList(parsed.parameters, isStatic: isStatic))))")
+        } else {
+            declares.insert(llvmDeclare(mangled: mangled, returns: parsed.returns, params: parsed.parameters, isStatic: isStatic))
+        }
         // A method that can be inlined can't throw.
         var mayThrow = true
         if definingClass != classFile.thisClass, let body = context.inlineBodies[mangled] {
@@ -5776,7 +5840,7 @@ struct MethodEmitter {
             if staticCallInitializes(definingClass) {
                 try emitGuard(for: definingClass, at: insn.offset, proves: true)
             }
-            let callArgs = argValues.joined(separator: ", ")
+            let callArgs = (first + argValues).joined(separator: ", ")
             if parsed.returns == nil {
                 emit("  call void @\(mangled)(\(callArgs))")
             } else {
@@ -5785,6 +5849,7 @@ struct MethodEmitter {
                 pushCallResult(callResult, type: parsed.returns, depth: &depth)
             }
             if mayThrow { emitPendingCheck(at: insn.offset) }
+            if let made, made.replacesArgument { emitReplacement(size: made.size, depth: depth) }
         } else {
             // Receiver first, with a null check (fresh <init> receivers are
             // non-null by construction, the check is still harmless).
@@ -5793,7 +5858,7 @@ struct MethodEmitter {
             let rawRecv = fresh("%o")
             emit("  \(rawRecv) = load i64, ptr \(slot(depth))")
             let recv = try emitReceiverCheck(rawRecv, offset: insn.offset)
-            var callArgs = ["ptr \(recv)"]
+            var callArgs = first + ["ptr \(recv)"]
             callArgs += argValues
             if parsed.returns == nil {
                 emit("  call void @\(mangled)(\(callArgs.joined(separator: ", ")))")
@@ -5803,7 +5868,45 @@ struct MethodEmitter {
                 pushCallResult(callResult, type: parsed.returns, depth: &depth)
             }
             if mayThrow { emitPendingCheck(at: insn.offset) }
+            if let made, made.replacesArgument { emitReplacement(size: made.size, depth: depth) }
         }
+    }
+
+    /// Moves the object on top of the stack, if there is one, to the memory of
+    /// the frame where the one was that the call read.
+    private mutating func emitReplacement(size: Int, depth: Int) {
+        let memory = emitFrameObject(size: size)
+        let raw = fresh("%new")
+        let new = fresh("%new")
+        let isNull = fresh("%z")
+        let move = fresh("%Move")
+        let moved = fresh("%Moved")
+        emit("  \(raw) = load i64, ptr \(slot(depth - 1))")
+        emit("  \(new) = inttoptr i64 \(raw) to ptr")
+        emit("  \(isNull) = icmp eq ptr \(new), null")
+        emit("  br i1 \(isNull), label \(moved), label \(move)")
+        emit("\(move.dropFirst()):")
+        declares.insert("declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)")
+        emit("  call void @llvm.memcpy.p0.p0.i64(ptr align 8 \(memory), ptr align 8 \(new), i64 \(size), i1 false)")
+        let address = fresh("%new")
+        emit("  \(address) = ptrtoint ptr \(memory) to i64")
+        emit("  store i64 \(address), ptr \(slot(depth - 1))")
+        emit("  br label \(moved)")
+        emit("\(moved.dropFirst()):")
+    }
+
+    private func intoParameters(_ parameters: String) -> String {
+        "ptr %result" + (parameters.isEmpty ? "" : ", ") + parameters
+    }
+
+    /// The collector treats these apart from other objects of the heap.
+    private func extendsReference(_ name: String) -> Bool {
+        var current: String? = name
+        while let cls = current {
+            if cls == "java/lang/ref/Reference" { return true }
+            current = context.hierarchy.superclassName(of: cls)
+        }
+        return false
     }
 
     mutating func pushCallResult(_ value: String, type: JvmType?, depth: inout Int) {
@@ -5877,8 +5980,17 @@ struct MethodEmitter {
         func fail(_ message: String) -> UnsupportedDiagnostic {
             UnsupportedDiagnostic(context: methodContext, offset: insn.offset, message: message)
         }
+        if let target = places.targets[insn.offset] {
+            try emitDirectCall(
+                insn: insn, definingClass: target.className, name: name, descriptor: descriptor, parsed: parsed,
+                isStatic: false, depth: &depth)
+            return
+        }
         guard let slotIndex = context.vtableIndex(ofMethodIn: owner, name: name, descriptor: descriptor) else {
             throw fail("no vtable slot for \(name)\(descriptor)")
+        }
+        if isLooking {
+            virtualCalls.append((owner, context.slotName(ofMethodIn: owner, name: name, descriptor: descriptor), descriptor, false))
         }
         // Pop arguments, then the receiver.
         var argValues: [String] = []
@@ -5906,6 +6018,9 @@ struct MethodEmitter {
         let rawRecv = fresh("%o")
         emit("  \(rawRecv) = load i64, ptr \(slot(depth))")
         let recv = try emitReceiverCheck(rawRecv, offset: insn.offset)
+        let guessed = places.calls[insn.offset].flatMap { made in
+            made.guess.map { emitGuessedCall($0, size: made.size, receiver: recv, arguments: argValues, parsed: parsed) }
+        }
         let (dispatch, fn) = dispatchTarget(
             receiver: recv, slot: slotIndex, owner: owner, name: name, descriptor: descriptor,
             tag: fresh("%vd"))
@@ -5921,8 +6036,44 @@ struct MethodEmitter {
             let callResult = fresh("%r")
             emit("  \(callResult) = call \(llvmReturn(parsed.returns)) \(typed)(\(callArgs.joined(separator: ", ")))")
             pushCallResult(callResult, type: parsed.returns, depth: &depth)
+            if let guessed {
+                emit("  br label \(guessed.join)")
+                emit("\(guessed.made.dropFirst()):")
+                depth -= 1
+                pushCallResult(guessed.result, type: parsed.returns, depth: &depth)
+                emit("  br label \(guessed.join)")
+                emit("\(guessed.join.dropFirst()):")
+            }
         }
         emitPendingCheck(at: insn.offset)
+    }
+
+    /// Calls the method that makes its result in this frame, if the receiver
+    /// has the class of the method. What follows is for the other receivers.
+    private mutating func emitGuessedCall(
+        _ guess: MethodRef, size: Int, receiver: String, arguments: [String], parsed: ParsedMethodDescriptor
+    ) -> (made: String, result: String, join: String) {
+        let meta = mangleClassMeta(className: guess.className)
+        if guess.className != classFile.thisClass, fieldGlobals[meta] == nil {
+            fieldGlobals[meta] = "@\(meta) = external global %spacebound_class_t"
+        }
+        let symbol = mangleMethod(className: guess.className, name: guess.name, descriptor: guess.descriptor) + StackObjects.intoSuffix
+        declares.insert("declare ptr @\(symbol)(\(intoParameters(llvmParamList(parsed.parameters, isStatic: false))))")
+        let found = fresh("%cls")
+        let isGuess = fresh("%is")
+        let make = fresh("%Make")
+        let made = fresh("%Made")
+        let other = fresh("%Other")
+        let result = fresh("%r")
+        emit("  \(found) = load ptr, ptr \(receiver)")
+        emit("  \(isGuess) = icmp eq ptr \(found), @\(meta)")
+        emit("  br i1 \(isGuess), label \(make), label \(other)")
+        emit("\(make.dropFirst()):")
+        let all = ["ptr \(emitFrameObject(size: size))", "ptr \(receiver)"] + arguments
+        emit("  \(result) = call ptr @\(symbol)(\(all.joined(separator: ", ")))")
+        emit("  br label \(made)")
+        emit("\(other.dropFirst()):")
+        return (made, result, fresh("%Join"))
     }
 
     /// Object.toString/hashCode/equals defaults for receivers without a
@@ -5934,6 +6085,7 @@ struct MethodEmitter {
         func fail(_ message: String) -> UnsupportedDiagnostic {
             UnsupportedDiagnostic(context: methodContext, offset: insn.offset, message: message)
         }
+        callsObjectDefault = true
         // Pop declared args (equals takes one), then the receiver.
         for _ in parsed.parameters {
             guard depth > 0 else { throw fail("operand stack underflow") }
@@ -5999,6 +6151,13 @@ struct MethodEmitter {
         func fail(_ message: String) -> UnsupportedDiagnostic {
             UnsupportedDiagnostic(context: methodContext, offset: offset, message: message)
         }
+        if let target = places.targets[offset], let insn = code.instructions.first(where: { $0.offset == offset }) {
+            try emitDirectCall(
+                insn: insn, definingClass: target.className, name: name, descriptor: descriptor, parsed: parsed,
+                isStatic: false, depth: &depth)
+            return
+        }
+        if isLooking { virtualCalls.append(("java/lang/Object", name, descriptor, true)) }
         // Pop declared args (equals takes one), then the receiver.
         var argPtr: String?
         for _ in parsed.parameters {
@@ -6020,100 +6179,50 @@ struct MethodEmitter {
         emit("  \(outAlloca) = alloca \(returnsInt ? "i32" : "ptr")")
         let meta = fresh("%meta")
         emit("  \(meta) = load ptr, ptr \(recv)")
-        // Route labels. Builders and arrays share the identity/default
-        // path for hashCode/equals; toString needs them apart.
+        // A String has functions of its own. The other classes of the runtime
+        // and arrays have no table, and one function that knows them all.
+        // Compiled classes have a table; its abstract slots trap.
         let strPath = fresh("%DStr")
-        let chkBld = fresh("%DChkB")
-        let bldPath = fresh("%DBld")
-        let chkArr = fresh("%DChkA")
-        let arrPath = fresh("%DArr")
-        let dynPath = fresh("%DDyn")
+        let others = fresh("%DOther")
         let merge = fresh("%DMerge")
         let isStr = fresh("%isstr")
         emit("  \(isStr) = icmp eq ptr \(meta), @spacebound_String_class")
-        emit("  br i1 \(isStr), label \(strPath), label \(chkBld)")
-        emit("\(String(chkBld.dropFirst())):")
-        let isBld = fresh("%isbld")
-        let isBldFlag = fresh("%bld")
-        emit("  \(isBldFlag) = call i32 @spacebound_is_builder_class(ptr \(meta))")
-        emit("  \(isBld) = icmp ne i32 \(isBldFlag), 0")
-        emit("  br i1 \(isBld), label \(bldPath), label \(chkArr)")
-        emit("\(String(chkArr.dropFirst())):")
-        let isArr = fresh("%isarr")
-        emit("  \(isArr) = call i32 @spacebound_is_array_class(ptr \(meta))")
-        let isArrBool = fresh("%isarrb")
-        emit("  \(isArrBool) = icmp ne i32 \(isArr), 0")
-        emit("  br i1 \(isArrBool), label \(arrPath), label \(dynPath)")
+        emit("  br i1 \(isStr), label \(strPath), label \(others)")
+        emit("\(String(strPath.dropFirst())):")
+        let ofRuntime: String
         switch name {
         case "toString":
-            emit("\(String(strPath.dropFirst())):")
             emit("  store ptr \(recv), ptr \(outAlloca)")
-            emit("  br label \(merge)")
-            let b = fresh("%b")
-            emit("\(String(bldPath.dropFirst())):")
-            emit("  \(b) = call ptr @spacebound_sb_tostring(ptr \(recv))")
-            emit("  store ptr \(b), ptr \(outAlloca)")
-            emit("  br label \(merge)")
-            let d = fresh("%d")
-            emit("\(String(arrPath.dropFirst())):")
-            emit("  \(d) = call ptr @spacebound_object_tostring(ptr \(recv))")
-            emit("  store ptr \(d), ptr \(outAlloca)")
-            emit("  br label \(merge)")
+            ofRuntime = "ptr @spacebound_default_tostring(ptr \(recv))"
         case "hashCode", "equals":
-            let isEq = name == "equals"
-            let arg = argPtr ?? recv
+            let arguments = name == "equals" ? "(ptr \(recv), ptr \(argPtr ?? recv))" : "(ptr \(recv))"
             let s = fresh("%s")
-            emit("\(String(strPath.dropFirst())):")
-            emit("  \(s) = call i32 @spacebound_string_\(isEq ? "equals" : "hash")(ptr \(recv)\(isEq ? ", ptr \(arg)" : ""))")
+            emit("  \(s) = call i32 @spacebound_string_\(name == "equals" ? "equals" : "hash")\(arguments)")
             emit("  store i32 \(s), ptr \(outAlloca)")
-            emit("  br label \(merge)")
-            // Builders and arrays share the identity path.
-            emit("\(String(bldPath.dropFirst())):")
-            emit("  br label \(arrPath)")
-            let d = fresh("%d")
-            let dfn = isEq ? "spacebound_object_equals" : "spacebound_object_hash"
-            emit("\(String(arrPath.dropFirst())):")
-            emit("  \(d) = call i32 @\(dfn)(ptr \(recv)\(isEq ? ", ptr \(arg)" : ""))")
-            emit("  store i32 \(d), ptr \(outAlloca)")
-            emit("  br label \(merge)")
+            ofRuntime = "i32 @spacebound_object_\(name == "equals" ? "equals" : "hash")\(arguments)"
         default:
             throw fail("internal error: no dynamic dispatch for \(name)")
         }
-        // Compiled classes dispatch through the vtable; abstract slots trap.
-        emit("\(String(dynPath.dropFirst())):")
+        emit("  br label \(merge)")
+        emit("\(String(others.dropFirst())):")
         if let slotIndex = vtableIndex(of: name, descriptor: descriptor, in: context) {
             var callArgs = ["ptr \(recv)"]
             if name == "equals", let arg = argPtr {
                 callArgs.append("ptr \(arg)")
             }
-            let vt = fresh("%vt")
-            emit("  \(vt) = load ptr, ptr \(recv)")
             let vtable = fresh("%vtable")
-            emit("  \(vtable) = getelementptr %spacebound_class_t, ptr \(vt), i32 0, i32 3")
+            emit("  \(vtable) = getelementptr %spacebound_class_t, ptr \(meta), i32 0, i32 3")
             let vtp = fresh("%vtp")
             emit("  \(vtp) = load ptr, ptr \(vtable)")
-            // Builtin receivers (Object, exceptions) have a null vtable.
-            // Fall through to the Object/Throwable default instead of
-            // loading a slot through that null.
             let noVt = fresh("%novt")
             let vtOk = fresh("%VTok")
             let vtMiss = fresh("%VTmiss")
             emit("  \(noVt) = icmp eq ptr \(vtp), null")
             emit("  br i1 \(noVt), label \(vtMiss), label \(vtOk)")
             emit("\(String(vtMiss.dropFirst())):")
-            if name == "toString" {
-                let d = fresh("%d")
-                emit("  \(d) = call ptr @spacebound_default_tostring(ptr \(recv))")
-                emit("  store ptr \(d), ptr \(outAlloca)")
-            } else if name == "equals", let arg = argPtr {
-                let d = fresh("%d")
-                emit("  \(d) = call i32 @spacebound_object_equals(ptr \(recv), ptr \(arg))")
-                emit("  store i32 \(d), ptr \(outAlloca)")
-            } else {
-                let d = fresh("%d")
-                emit("  \(d) = call i32 @spacebound_object_hash(ptr \(recv))")
-                emit("  store i32 \(d), ptr \(outAlloca)")
-            }
+            let d = fresh("%d")
+            emit("  \(d) = call \(ofRuntime)")
+            emit("  store \(returnsInt ? "i32" : "ptr") \(d), ptr \(outAlloca)")
             emit("  br label \(merge)")
             emit("\(String(vtOk.dropFirst())):")
             let slotp = fresh("%slot")
@@ -6134,16 +6243,8 @@ struct MethodEmitter {
         } else {
             // No loaded implementation anywhere: the Object default.
             let d = fresh("%d")
-            if name == "toString" {
-                emit("  \(d) = call ptr @spacebound_default_tostring(ptr \(recv))")
-                emit("  store ptr \(d), ptr \(outAlloca)")
-            } else if name == "equals", let arg = argPtr {
-                emit("  \(d) = call i32 @spacebound_object_equals(ptr \(recv), ptr \(arg))")
-                emit("  store i32 \(d), ptr \(outAlloca)")
-            } else {
-                emit("  \(d) = call i32 @spacebound_object_hash(ptr \(recv))")
-                emit("  store i32 \(d), ptr \(outAlloca)")
-            }
+            emit("  \(d) = call \(ofRuntime)")
+            emit("  store \(returnsInt ? "i32" : "ptr") \(d), ptr \(outAlloca)")
         }
         emit("  br label \(merge)")
         emit("\(String(merge.dropFirst())):")
@@ -6211,7 +6312,7 @@ struct MethodEmitter {
 
     /// The receiver of the call at `offset`, once it is known not to be null.
     mutating func emitReceiverCheck(_ raw: String, offset: Int) throws -> String {
-        return try emitNullCheck(raw, offset: offset, message: invokeNullMessage(at: offset))
+        return try emitNullCheck(raw, offset: offset, message: isLooking ? nil : invokeNullMessage(at: offset))
     }
 
     /// Loud abort for a reached JDK helper the verified subset never
@@ -6301,22 +6402,9 @@ struct MethodEmitter {
         emit("  \(meta) = load ptr, ptr \(receiver)")
         let isStr = fresh("%isstr")
         emit("  \(isStr) = icmp eq ptr \(meta), @spacebound_String_class")
-        let isSb = fresh("%issb")
-        let isSbFlag = fresh("%bld")
-        emit("  \(isSbFlag) = call i32 @spacebound_is_builder_class(ptr \(meta))")
-        emit("  \(isSb) = icmp ne i32 \(isSbFlag), 0")
         let strPath = fresh("%VStr")
-        let sbBranch = fresh("%VSbBr")
-        let sbPath = fresh("%VSb")
         let dynPath = fresh("%VDyn")
-        emit("  br i1 \(isStr), label \(strPath), label \(sbBranch)")
-        emit("\(String(sbBranch.dropFirst())):")
-        emit("  br i1 \(isSb), label \(sbPath), label \(dynPath)")
-        emit("\(String(sbPath.dropFirst())):")
-        let sbTxt = fresh("%sbt")
-        emit("  \(sbTxt) = call ptr @spacebound_sb_tostring(ptr \(receiver))")
-        emit("  store ptr \(sbTxt), ptr \(slot)")
-        emit("  br label \(toMerge)")
+        emit("  br i1 \(isStr), label \(strPath), label \(dynPath)")
         emit("\(String(strPath.dropFirst())):")
         emit("  store ptr \(receiver), ptr \(slot)")
         emit("  br label \(toMerge)")
@@ -6332,15 +6420,14 @@ struct MethodEmitter {
             emit("  \(r) = load ptr, ptr \(slot)")
             return r
         }
-        let d = fresh("%d")
-        emit("  \(d) = load ptr, ptr \(receiver)")
         let vt = fresh("%vt")
-        emit("  \(vt) = getelementptr %spacebound_class_t, ptr \(d), i32 0, i32 3")
+        emit("  \(vt) = getelementptr %spacebound_class_t, ptr \(meta), i32 0, i32 3")
         let vtp = fresh("%vtp")
         emit("  \(vtp) = load ptr, ptr \(vt)")
         let noVt = fresh("%novt")
         let vtOk = fresh("%VTok")
         let vtMiss = fresh("%VTmiss")
+        // Builders and the other classes of the runtime have no table.
         emit("  \(noVt) = icmp eq ptr \(vtp), null")
         emit("  br i1 \(noVt), label \(vtMiss), label \(vtOk)")
         emit("\(String(vtMiss.dropFirst())):")
@@ -6479,13 +6566,14 @@ struct MethodEmitter {
             let elemMeta: String
             if let builtin = builtinClassMetaGlobal(name, in: context.hierarchy) {
                 elemMeta = builtin
-            } else if name == "java/nio/file/attribute/FileAttribute" || name == "java/nio/file/OpenOption" {
-                elemMeta = "@spacebound_Object_class"
             } else if context.hierarchy.isLoaded(name) {
                 elemMeta = "@\(mangleClassMeta(className: name))"
                 if name != classFile.thisClass {
                     fieldGlobals[mangleClassMeta(className: name)] = "@\(mangleClassMeta(className: name)) = external global %spacebound_class_t"
                 }
+            } else if name == "java/nio/file/attribute/FileAttribute" || name == "java/nio/file/OpenOption" {
+                // Without the JDK's classes. The array has no elements there.
+                elemMeta = "@spacebound_Object_class"
             } else if isUnimplementedClass(caller: classFile.thisClass, name: name) {
                 emitUnimplementedJDKTrap(name, depth: &depth, offset: insn.offset)
                 return
@@ -6781,7 +6869,7 @@ struct MethodEmitter {
             }
             return
         }
-        let (label, length) = stringConstant(target, prefix: ".cast")
+        let (label, length) = stringConstant(target, prefix: checkPrefix)
         if insn.opcode == .instanceof {
             guard depth > 0 else { throw fail("operand stack underflow") }
             depth -= 1
@@ -6789,8 +6877,18 @@ struct MethodEmitter {
             emit("  \(raw) = load i64, ptr \(slot(depth))")
             let obj = fresh("%p")
             emit("  \(obj) = inttoptr i64 \(raw) to ptr")
+            let answer = fresh("%rs")
+            emit("  \(answer) = alloca i32")
+            let done = fresh("%IsDone")
+            emit("  store i32 0, ptr \(answer)")
+            emitSeenCheck(obj, of: label, nonNull: values.isNonNull(raw), done: done, answer: answer)
+            let found = fresh("%r")
+            emit("  \(found) = call i32 @spacebound_is_a(ptr \(obj), ptr \(constPtr(label, length)), ptr @\(label).seen)")
+            emit("  store i32 \(found), ptr \(answer)")
+            emit("  br label \(done)")
+            emitStraight(done)
             let r = fresh("%r")
-            emit("  \(r) = call i32 @spacebound_instanceof(ptr \(obj), ptr \(constPtr(label, length)))")
+            emit("  \(r) = load i32, ptr \(answer)")
             let e = fresh("%e")
             emit("  \(e) = sext i32 \(r) to i64")
             emit("  store i64 \(e), ptr \(slot(depth))")
@@ -6803,9 +6901,46 @@ struct MethodEmitter {
             emit("  \(raw) = load i64, ptr \(slot(depth - 1))")
             let obj = fresh("%p")
             emit("  \(obj) = inttoptr i64 \(raw) to ptr")
-            emit("  call void @spacebound_check_cast(ptr \(obj), ptr \(constPtr(label, length)))")
+            if heldBuilderLock != nil {
+                // A throw gives the lock back on one of the two paths only.
+                emit("  call void @spacebound_check_cast(ptr \(obj), ptr \(constPtr(label, length)))")
+                emitPendingCheck(at: insn.offset)
+                return
+            }
+            let done = fresh("%CastDone")
+            emitSeenCheck(obj, of: label, nonNull: values.isNonNull(raw), done: done, answer: nil)
+            emit("  call void @spacebound_cast_to(ptr \(obj), ptr \(constPtr(label, length)), ptr @\(label).seen)")
             emitPendingCheck(at: insn.offset)
+            emit("  br label \(done)")
+            emitStraight(done)
         }
+    }
+
+    /// Goes to `done` for null, and for an object of the class that passed this
+    /// check last, which `answer` then says. The code that follows is for any
+    /// other object: it asks the runtime, which notes a class that passes.
+    private mutating func emitSeenCheck(_ obj: String, of label: String, nonNull: Bool, done: String, answer: String?) {
+        if !nonNull {
+            let isNull = fresh("%z")
+            let some = fresh("%CastSome")
+            emit("  \(isNull) = icmp eq ptr \(obj), null")
+            emit("  br i1 \(isNull), label \(done), label \(some)")
+            emitStraight(some)
+        }
+        let cls = fresh("%cls")
+        emit("  \(cls) = load ptr, ptr \(obj)")
+        let seen = fresh("%seen")
+        emit("  \(seen) = load atomic ptr, ptr @\(label).seen monotonic, align 8")
+        let same = fresh("%same")
+        emit("  \(same) = icmp eq ptr \(cls), \(seen)")
+        if let answer {
+            let yes = fresh("%e")
+            emit("  \(yes) = zext i1 \(same) to i32")
+            emit("  store i32 \(yes), ptr \(answer)")
+        }
+        let ask = fresh("%CastAsk")
+        emit("  br i1 \(same), label \(done), label \(ask)")
+        emitStraight(ask)
     }
 
     // MARK: - objects
@@ -7020,11 +7155,17 @@ struct MethodEmitter {
             fieldGlobals[meta] = "@\(meta) = external global %spacebound_class_t"
         }
         try emitGuard(for: name, at: insn.offset, proves: true)
-        let mem = fresh("%m")
+        var mem = fresh("%m")
         if extendsThread(name, hierarchy: context.hierarchy) {
             declares.insert("declare ptr @spacebound_thread_new(ptr, i64)")
             emit("  \(mem) = call ptr @spacebound_thread_new(ptr @\(meta), i64 \(layout.size))")
+        } else if let place = places.new[insn.offset] {
+            mem = place == .result ? "%result" : emitFrameObject(size: layout.size)
+            declares.insert("declare void @llvm.memset.p0.i64(ptr, i8, i64, i1)")
+            emit("  call void @llvm.memset.p0.i64(ptr align 8 \(mem), i8 0, i64 \(layout.size), i1 false)")
+            emit("  store ptr @\(meta), ptr \(mem)")
         } else {
+            if !extendsReference(name) { newObject = (name, layout.size) }
             emit("  \(mem) = call ptr @spacebound_alloc(i64 \(layout.size))")
             emit("  store ptr @\(meta), ptr \(mem)")
         }
@@ -12722,7 +12863,7 @@ extension MethodEmitter {
         return code.instructions[(index - count) ..< index]
     }
 
-    private func localLoaded(by insn: Instruction) -> Int? {
+    func localLoaded(by insn: Instruction) -> Int? {
         switch insn.opcode {
         case .aload:
             if case .localSlot(let local) = insn.operand { return local }
@@ -12732,7 +12873,7 @@ extension MethodEmitter {
         }
     }
 
-    private func localStored(by insn: Instruction) -> Int? {
+    func localStored(by insn: Instruction) -> Int? {
         switch insn.opcode {
         case .astore:
             if case .localSlot(let local) = insn.operand { return local }

@@ -79,6 +79,12 @@ func streamFunction(owner: String, name: String, descriptor: String) -> String? 
     case ("java/lang/ProcessHandleImpl$InfoMethods", "start", _): return "spacebound_process_start"
     case ("java/lang/ProcessHandleImpl$InfoMethods", "time", _): return "spacebound_process_time"
     case ("sun/management/ThreadImplMethods", "monitorHolder", _): return "spacebound_management_monitor_holder"
+    case ("sun/management/ThreadImplMethods", "monitorAwaited", _): return "spacebound_management_monitor_awaited"
+    case ("sun/management/ThreadImplMethods", "monitorOf", _): return "spacebound_management_monitor_of"
+    case ("sun/management/ThreadImplMethods", "cpuTime", "(Ljava/lang/Thread;Z)J"):
+        return "spacebound_management_cpu_time"
+    case ("sun/management/ThreadImplMethods", "ownedLocks", _): return "spacebound_management_owned"
+    case ("sun/management/ThreadImplMethods", "waits", _): return "spacebound_management_waits"
     case ("sun/management/VMManagementImpl", "getVersion0", _): return "spacebound_management_version"
     case ("sun/management/VMManagementImpl", "getUptime0", _): return "spacebound_management_uptime"
     case ("sun/management/VMManagementImpl", "getStartupTime", _): return "spacebound_management_start"
@@ -89,10 +95,9 @@ func streamFunction(owner: String, name: String, descriptor: String) -> String? 
     case ("sun/management/VMManagementImpl", "getPeakThreadCount", _): return "spacebound_management_peak_threads"
     case ("sun/management/VMManagementImpl", "getTotalThreadCount", _): return "spacebound_management_all_threads"
     case ("sun/management/ThreadImpl", "resetPeakThreadCount0", _): return "spacebound_management_reset_peak"
-    case ("sun/management/ThreadImplMethods", "monitorHolder", _): return "spacebound_management_monitor_holder"
-    // The times and the memory of single threads are not measured, and nothing is printed.
+    case ("sun/management/VMManagementImpl", "isThreadCpuTimeEnabled", _): return "spacebound_management_on"
+    // The times of waiting and the memory of single threads are not measured, and nothing is printed.
     case ("sun/management/VMManagementImpl", "isThreadContentionMonitoringEnabled", _),
-        ("sun/management/VMManagementImpl", "isThreadCpuTimeEnabled", _),
         ("sun/management/VMManagementImpl", "isThreadAllocatedMemoryEnabled", _),
         ("sun/management/VMManagementImpl", "getVerboseClass", _), ("sun/management/VMManagementImpl", "getVerboseGC", _):
         return "spacebound_management_off"
@@ -100,8 +105,12 @@ func streamFunction(owner: String, name: String, descriptor: String) -> String? 
     case ("sun/management/VMManagementImpl", "getUnloadedClassCount", _): return "spacebound_management_unloaded"
     // A native program gets no options for a JVM.
     case ("sun/management/VMManagementImpl", "getVmArguments0", _): return "spacebound_management_no_options"
-    case ("sun/management/MemoryImpl", "getMemoryPools0", _): return "spacebound_management_no_pools"
-    case ("sun/management/MemoryImpl", "getMemoryManagers0", _): return "spacebound_management_no_managers"
+    case ("sun/management/GarbageCollectorImpl", "getCollectionCount", _): return "spacebound_management_collections"
+    case ("com/sun/management/internal/OperatingSystemImpl", _, _): return systemFunctions[name]
+    case ("jdk/internal/platform/CgroupMetrics", "isUseContainerSupport", _): return "spacebound_system_uses_containers"
+    case ("jdk/internal/platform/CgroupMetrics", "isContainerized0", _): return "spacebound_system_is_container"
+    case ("jdk/internal/platform/CgroupMetrics", "getTotalMemorySize0", _): return "spacebound_system_memory"
+    case ("jdk/internal/platform/CgroupMetrics", "getTotalSwapSize0", _): return "spacebound_system_swap"
     case ("java/io/Console", "ttyStatus", _): return "spacebound_console_status"
     case ("java/io/Console", "encoding", _): return "spacebound_console_encoding"
     case ("java/io/RandomAccessFile", "open0", _): return "spacebound_fd_open_random"
@@ -197,6 +206,7 @@ func isStreamNoOp(owner: String, name: String) -> Bool {
     // What the native code would tell the class about itself stays as it is.
     if owner == "java/lang/ProcessHandleImpl" && name == "initNative" || owner == "java/lang/ProcessImpl" && name == "init"
         || owner == "sun/management/VMManagementImpl" && name == "initOptionalSupportFields"
+        || owner == "com/sun/management/internal/OperatingSystemImpl" && name == "initialize0"
     { return true }
     switch (owner, name) {
     case ("java/util/zip/ZipUtils", "loadLibrary"),
@@ -471,3 +481,15 @@ extension MethodEmitter {
         }
     }
 }
+
+/// What `OperatingSystemMXBean` tells about the computer and the program.
+private let systemFunctions = [
+    "getCommittedVirtualMemorySize0": "spacebound_system_virtual", "getFreeMemorySize0": "spacebound_system_free_memory",
+    "getFreeSwapSpaceSize0": "spacebound_system_free_swap", "getMaxFileDescriptorCount0": "spacebound_system_most_files",
+    "getOpenFileDescriptorCount0": "spacebound_system_open_files", "getProcessCpuTime0": "spacebound_system_own_time",
+    "getProcessCpuLoad0": "spacebound_system_own_load", "getCpuLoad0": "spacebound_system_load",
+    "getTotalMemorySize0": "spacebound_system_memory_of", "getTotalSwapSpaceSize0": "spacebound_system_swap_of",
+    "getSingleCpuLoad0": "spacebound_system_load_of_one", "getHostConfiguredCpuCount0": "spacebound_system_processors",
+    "getHostOnlineCpuCount0": "spacebound_system_online_processors",
+    "getHostTotalCpuTicks0": "spacebound_system_all_time",
+]

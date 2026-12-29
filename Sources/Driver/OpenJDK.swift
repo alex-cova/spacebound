@@ -121,6 +121,7 @@ let onDemandJDKModules: [(module: String, packages: [String])] = [
     ("java.security.jgss", ["org/ietf/jgss/", "sun/security/jgss/", "sun/security/krb5/", "javax/security/auth/kerberos/"]),
     ("java.instrument", ["java/lang/instrument/"]),
     ("java.naming", ["javax/naming/", "com/sun/naming/", "com/sun/jndi/"]),
+    ("java.net.http", ["java/net/http/", "jdk/internal/net/http/"]),
     ("java.scripting", ["javax/script/"]),
     ("java.compiler", ["javax/lang/model/"]),
     ("jdk.management", ["com/sun/management/"]),

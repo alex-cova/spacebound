@@ -99,11 +99,60 @@ public func sharedVtableNumbers(
 extension CodegenContext {
     /// The entry that a call of a method reads, which `owner` declares.
     func vtableIndex(ofMethodIn owner: String, name: String, descriptor: String) -> Int? {
+        vtableIndex["\(slotName(ofMethodIn: owner, name: name, descriptor: descriptor))\n\(descriptor)"]
+    }
+
+    /// The name in the signature of that entry.
+    func slotName(ofMethodIn owner: String, name: String, descriptor: String) -> String {
         if let method = hierarchy.classes[owner]?.methods.first(where: { $0.name == name && $0.descriptor == descriptor }),
-            isPackagePrivate(method),
-            let number = vtableIndex["\(packageSlotName(of: owner, method: name))\n\(descriptor)"]
-        { return number }
-        return vtableIndex["\(name)\n\(descriptor)"]
+            isPackagePrivate(method)
+        {
+            let slot = packageSlotName(of: owner, method: name)
+            if vtableIndex["\(slot)\n\(descriptor)"] != nil { return slot }
+        }
+        return name
+    }
+
+    /// What Java code gives an entry of the table of a class.
+    enum TableMethod {
+        case method(MethodRef)
+        /// The function that calls a native method, which the class declares.
+        case native(MethodInfo, owner: String)
+    }
+
+    /// The method that an object of exactly this class has for an entry, or
+    /// nil for a default of the runtime or none. It can be one that the
+    /// program left out.
+    func tableMethod(of className: String, name: String, descriptor: String) -> TableMethod? {
+        if let slot = packageSlot(name) {
+            guard let target = hierarchy.packageMethod(
+                in: className, package: slot.package, name: slot.method, descriptor: descriptor),
+                target.className != threadOwner,
+                target.method.code != nil || libImplements(
+                    className: target.className, accessFlags: target.method.accessFlags, libs: libs)
+            else { return nil }
+            return .method(MethodRef(className: target.className, name: slot.method, descriptor: descriptor))
+        }
+        var current: String? = className
+        // The runtime has the methods of `Object` and `Thread`.
+        while let cls = current, cls != "java/lang/Object", cls != threadOwner {
+            guard let file = hierarchy.classes[cls] else { break }
+            if let method = file.methods.first(where: {
+                $0.name == name && $0.descriptor == descriptor
+                    && $0.accessFlags & 0x0008 == 0 && $0.accessFlags & 0x0002 == 0
+            }) {
+                if needsNativeCaller(method, of: cls) { return .native(method, owner: cls) }
+                // An abstract or native declaration overrides any default.
+                guard method.code != nil || libImplements(className: cls, accessFlags: method.accessFlags, libs: libs),
+                    !isThrowableBody(owner: cls, name: name, descriptor: descriptor)
+                else { return nil }
+                return .method(MethodRef(className: cls, name: name, descriptor: descriptor))
+            }
+            current = file.superClass
+        }
+        return interfaceDefaultProvider(
+            hierarchy: hierarchy, start: className, name: name, descriptor: descriptor, libs: libs
+        ).map { .method(MethodRef(className: $0.className, name: name, descriptor: descriptor)) }
     }
 
     /// The entries of a vtable: `implementation` for the signatures that

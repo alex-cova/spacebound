@@ -232,6 +232,7 @@ struct ModuleObjectIndex: Sendable {
             for method in module.unsupported {
                 signatureParts.append("unsupported:\(method.name)\(method.descriptor)")
             }
+            signatureParts += codegen.stackObjects.signature(ofMethods: module.methods, in: module.name)
             let signature = cacheKey(parts: signatureParts)
             moduleSignatures[module.name] = signature
             moduleSignaturesByName[module.name] = signature

@@ -7,6 +7,7 @@ The [v10 contract](beta-subset-v10.md) includes the collector.
 ## Design
 
 - **Each thread allocates from cells of its own.** It takes a range of free cells of one size from the shared chunks under a lock, 8 KB at first and up to 64 KB as it goes on, and then hands them out by advancing a pointer. Most allocations therefore take no lock and write no shared memory. Objects above 32 KB get memory of their own under the lock. A range counts as allocated from the moment a thread takes it. Each collection takes back the cells that threads have not used, and a finished thread leaves its cells to the next one that starts.
+- **An object that never leaves its method is not allocated.** The compiler follows each new object through the whole program ([`StackObjects.swift`](../Sources/Codegen/StackObjects.swift)). If no field, array, thread or runtime function can get it, it lives in the frame of the method. A method that makes an object for its result has a second version, which makes it in the frame of the caller when the caller keeps it to itself. That covers the iterator of a loop over a list too: the call compares the class of the list with `ArrayList` first. Objects above 256 bytes, strings, boxes, lambdas and arrays always go to the heap, and so does an object that one round of a loop makes while the one of the last round is still in use.
 - **Stop-the-world mark-sweep.** One collection runs at a time while every other Java thread is stopped. It starts when the program has allocated 32 MB since the last one.
 - **Two generations.** The mark bits of a collection stay set, and that makes its survivors old. A young collection starts from the roots, stops at old objects and frees only what was allocated since the last one, so its cost follows the new objects that survive. A full collection clears all marks first. It runs when the old objects have doubled, and by at least 32 MB, or when the program calls `System.gc()`.
 - **Cards find the old objects that changed.** Compiled code sets a byte for the 1 KB around the place where it stores a reference in an object or array, and `sb_gc_touch` does the same for the runtime's C code. A young collection scans the old objects in those places. It also scans once more each object that a stack or register has pointed to since it was new, because the frame that made the object can still fill it in without setting a card. Buffers and structs that the runtime writes (`alloc_refs`, `alloc_struct`, `alloc_native`) are always scanned.
@@ -31,7 +32,7 @@ Environment variables of the compiled program:
 | `SPACEBOUND_GC_LOG=1` | One line on stderr per collection: young or full, allocated, live, objects moved, pause |
 | `SPACEBOUND_GC_STRESS=N` | Collect every N allocations, every eighth time in full, move every object that can move, and overwrite freed memory, to find missed references |
 | `SPACEBOUND_GC_MOVE=0` | Leave all objects in place. A mistake that goes away with this is a reference that was not corrected |
-| `SPACEBOUND_GC_VERIFY=1` | Mark everything again after each young collection, and stop at the first object it would have freed by mistake. The message names the object and the one that refers to it |
+| `SPACEBOUND_GC_VERIFY=1` | Mark everything again after each young collection, and stop at the first object it would have freed by mistake, or at a reference from the heap to an object on a stack. The message names the object and the one that refers to it |
 
 `System.gc()` runs a full collection at once.
 
@@ -46,5 +47,6 @@ Breaking one of these frees a live object or hangs a collection.
 5. Never allocate, poll, or call Java code while holding a mutex that a running thread can wait for.
 6. A new field in a struct with a reference map, or a new builtin class with native resources, needs a case in `sb_gc_scan_object` or `sb_gc_release`.
 7. An object shared by the whole process and stored in a C static comes from `alloc_immortal`.
+8. An object can be on the stack of its thread. The functions that casts, `instanceof`, `switch`, `getClass`, `identityHashCode` and Object's own `equals`, `hashCode` and `toString` call may see one and must not keep its address. All other functions only get objects of the heap.
 
 `scripts/check-gc.sh` runs the collector's unit test and compares the fixtures in `fixtures/gc` with the JVM in normal and stress modes, with each young collection checked in the stress modes.

@@ -176,10 +176,12 @@ spacebound_class_t spacebound_Serializable_class = {CLASS_HEADER, "java/io/Seria
 spacebound_class_t spacebound_String_class = {CLASS_HEADER, "java/lang/String", &spacebound_Object_class, NULL, 0};
 static spacebound_class_t AbstractStringBuilder_class = {
     CLASS_HEADER, "java/lang/AbstractStringBuilder", &spacebound_Object_class, NULL, 0};
+#define BUILDER_BUFFER_OFFSET 16
+static const int32_t builder_refs[] = {1, BUILDER_BUFFER_OFFSET};
 spacebound_class_t spacebound_StringBuilder_class = {
-    CLASS_HEADER, "java/lang/StringBuilder", &AbstractStringBuilder_class, NULL, 0};
+    CLASS_HEADER, "java/lang/StringBuilder", &AbstractStringBuilder_class, NULL, 0, builder_refs};
 spacebound_class_t spacebound_StringBuffer_class = {
-    CLASS_HEADER, "java/lang/StringBuffer", &AbstractStringBuilder_class, NULL, 0};
+    CLASS_HEADER, "java/lang/StringBuffer", &AbstractStringBuilder_class, NULL, 0, builder_refs};
 
 int spacebound_is_builder_class(void *cls) {
     return cls == &spacebound_StringBuilder_class || cls == &spacebound_StringBuffer_class;
@@ -294,6 +296,10 @@ typedef struct {
     void *group; // NULL for the group of the main thread
     void *exit_action; // what its container does at the end
     void *_Atomic blocker; // what LockSupport.getBlocker answers
+    void *joining; // the thread whose end it waits for, guarded by sleep_mu
+    _Atomic int64_t blocked_count; // waits to lock a monitor
+    _Atomic int64_t waited_count; // all other waits
+    int task; // its number for the system; Linux only
 } spacebound_thread_obj_t;
 
 // `threadObjectSize` in ThreadHooks.swift. Fields of a class that extends
@@ -301,6 +307,11 @@ typedef struct {
 _Static_assert(sizeof(spacebound_thread_obj_t) <= 512, "the fields of Thread subclasses overlap the runtime's");
 
 typedef enum { RUNS = 0, WAITS, WAITS_WITH_LIMIT, WAITS_FOR_MONITOR } thread_wait_t;
+
+static void begin_waiting(spacebound_thread_obj_t *self, thread_wait_t what) {
+    atomic_store(&self->waits, what);
+    atomic_fetch_add(what == WAITS_FOR_MONITOR ? &self->blocked_count : &self->waited_count, 1);
+}
 
 static spacebound_thread_obj_t spacebound_main_thread = {
     .cls = &spacebound_Thread_class,
@@ -1874,13 +1885,17 @@ static void write_trace_indent(FILE *out, int indent) {
     }
 }
 
-// The head of string_t, which is declared further down.
+// Strings and builders hold generalized UTF-8: a supplementary code point
+// is one 4-byte sequence (two UTF-16 units) and an unpaired surrogate is a
+// 3-byte sequence (one unit). Java indexes, lengths, and hashes count
+// UTF-16 units, so every index-taking API maps units to bytes.
 typedef struct {
-    void *cls;
-    int32_t len;
-    int32_t units;
+    spacebound_class_t *cls;
+    int len; // bytes
+    int units; // UTF-16 length, or -1 until first computed
+    _Atomic(int32_t) hash; // Java's hash code, or 0 until first computed, as in the JVM
     char data[];
-} string_view_t;
+} string_t;
 
 static const char *throwable_class_name(void *obj, const char *fallback) {
     if (obj) {
@@ -1920,7 +1935,7 @@ static void *shielded_call(void *(*function)(void *), void *obj) {
     return result;
 }
 
-static string_view_t *throwable_text(void *obj) {
+static string_t *throwable_text(void *obj) {
     return obj ? shielded_call(spacebound_virtual_tostring, obj) : NULL;
 }
 
@@ -1954,13 +1969,13 @@ __attribute__((noinline)) static void print_current_frames(void) {
 // `obj` is null for an exception the runtime threw without an object.
 static void report_throwable(FILE *out, void *obj, const char *cls, void *message, const trace_entry_t *trace,
                              size_t count, size_t shared, int indent) {
-    string_view_t *text = throwable_text(obj);
+    string_t *text = throwable_text(obj);
     if (text) {
         fprintf(out, "%.*s", text->len, text->data);
     } else {
         print_dotted(out, throwable_class_name(obj, cls));
         if (message) {
-            string_view_t *m = message;
+            string_t *m = message;
             fprintf(out, ": %.*s", m->len, m->data);
         }
     }
@@ -2032,7 +2047,7 @@ static void report_enclosed(FILE *out, void *obj, const char *caption, const tra
     write_trace_indent(out, indent);
     fprintf(out, "%s", caption);
     if (was_printed(printed, obj)) {
-        string_view_t *text = throwable_text(obj);
+        string_t *text = throwable_text(obj);
         fprintf(out, "[CIRCULAR REFERENCE: %.*s]\n", text ? text->len : 0, text ? text->data : "");
         return;
     }
@@ -2389,6 +2404,10 @@ static int unboxable(void *obj, const char *box) {
     if (!obj) {
         spacebound_throw_builtin("java/lang/NullPointerException", NULL);
         return 0;
+    }
+    // Only the name of Integer has an I there.
+    if (*(spacebound_class_t **)obj == &spacebound_Integer_class && box[sizeof("java/lang/") - 1] == 'I') {
+        return 1;
     }
     spacebound_check_cast(obj, box);
     return !spacebound_pending;
@@ -3493,7 +3512,7 @@ void *spacebound_exception_tostring(void *exc) {
         }
     }
     size_t nlen = strlen(name);
-    size_t mlen = stored ? (size_t)((string_view_t *)stored)->len : 0;
+    size_t mlen = stored ? (size_t)((string_t *)stored)->len : 0;
     char *buf = malloc(nlen + 2 + mlen + 1);
     if (!buf) {
         fprintf(stderr, "spacebound: out of memory\n");
@@ -3504,7 +3523,7 @@ void *spacebound_exception_tostring(void *exc) {
         buf[pos++] = name[i] == '/' ? '.' : name[i];
     }
     if (stored) {
-        string_view_t *sv = stored;
+        string_t *sv = stored;
         buf[pos++] = ':';
         buf[pos++] = ' ';
         memcpy(buf + pos, sv->data, (size_t)sv->len);
@@ -3531,17 +3550,6 @@ void *spacebound_default_tostring(void *obj) {
 // ---------------------------------------------------------------------------
 // Strings.
 // ---------------------------------------------------------------------------
-
-// Strings and builders hold generalized UTF-8: a supplementary code point
-// is one 4-byte sequence (two UTF-16 units) and an unpaired surrogate is a
-// 3-byte sequence (one unit). Java indexes, lengths, and hashes count
-// UTF-16 units, so every index-taking API maps units to bytes.
-typedef struct {
-    spacebound_class_t *cls;
-    int len; // bytes
-    int units; // UTF-16 length, or -1 until first computed
-    char data[];
-} string_t;
 
 static void *thread_text(spacebound_thread_obj_t *t) {
     int finished = spacebound_thread_is_terminated(t);
@@ -3571,6 +3579,7 @@ static string_t *string_alloc(int len) {
     s->cls = &spacebound_String_class;
     s->len = len;
     s->units = -1;
+    atomic_init(&s->hash, 0);
     s->data[len] = '\0';
     return s;
 }
@@ -3636,7 +3645,24 @@ static int encode_code_point(uint32_t cp, char *out) {
     return 4;
 }
 
+static int is_ascii(const char *p, int n) {
+    uint64_t seen = 0;
+    int i = 0;
+    for (; i + 8 <= n; i += 8) {
+        uint64_t word;
+        memcpy(&word, p + i, sizeof(word));
+        seen |= word;
+    }
+    for (; i < n; i++) {
+        seen |= (unsigned char)p[i];
+    }
+    return (seen & 0x8080808080808080u) == 0;
+}
+
 static int utf16_count(const char *p, int n) {
+    if (is_ascii(p, n)) {
+        return n;
+    }
     int units = 0;
     for (int i = 0; i < n;) {
         int k = seq_len_at(p + i, n - i);
@@ -3867,6 +3893,7 @@ void *spacebound_literal(void **slot, const char *utf8, int len) {
             s->cls = &spacebound_String_class;
             s->len = len;
             s->units = -1;
+            atomic_init(&s->hash, 0);
             memcpy(s->data, utf8, (size_t)len);
         }
         intern_add(&literals, s, hash);
@@ -3901,23 +3928,57 @@ static void *string_of(const char *cstr) {
     return spacebound_new_string(cstr, (int)strlen(cstr));
 }
 
+// Copies `n` bytes that don't overlap. Most texts are a few bytes, where a call
+// of memcpy takes longer than the copy.
+static inline void copy_text(char *to, const char *from, size_t n) {
+    if (n > 16) {
+        memcpy(to, from, n);
+    } else if (n >= 8) {
+        uint64_t first, last;
+        memcpy(&first, from, 8);
+        memcpy(&last, from + n - 8, 8);
+        memcpy(to, &first, 8);
+        memcpy(to + n - 8, &last, 8);
+    } else if (n >= 4) {
+        uint32_t first, last;
+        memcpy(&first, from, 4);
+        memcpy(&last, from + n - 4, 4);
+        memcpy(to, &first, 4);
+        memcpy(to + n - 4, &last, 4);
+    } else if (n > 0) {
+        to[0] = from[0];
+        to[n / 2] = from[n / 2];
+        to[n - 1] = from[n - 1];
+    }
+}
+
 // Writes a number in decimal, without a zero byte, and returns its length.
 static int put_decimal(char out[20], long long value) {
+    static const char pairs[] =
+        "00010203040506070809101112131415161718192021222324252627282930313233343536373839404142434445464748"
+        "49505152535455565758596061626364656667686970717273747576777879808182838485868788899091929394959697"
+        "9899";
     char digits[20];
-    int n = 0;
+    int at = 20;
     unsigned long long rest = value < 0 ? 0 - (unsigned long long)value : (unsigned long long)value;
-    do {
-        digits[n++] = (char)('0' + rest % 10);
-        rest /= 10;
-    } while (rest);
-    int length = 0;
-    if (value < 0) {
-        out[length++] = '-';
+    while (rest >= 100) {
+        unsigned pair = (unsigned)(rest % 100) * 2;
+        rest /= 100;
+        at -= 2;
+        digits[at] = pairs[pair];
+        digits[at + 1] = pairs[pair + 1];
     }
-    while (n > 0) {
-        out[length++] = digits[--n];
+    if (rest >= 10) {
+        at -= 2;
+        digits[at] = pairs[rest * 2];
+        digits[at + 1] = pairs[rest * 2 + 1];
+    } else {
+        digits[--at] = (char)('0' + rest);
     }
-    return length;
+    int sign = value < 0;
+    out[0] = '-';
+    copy_text(out + sign, digits + at, (size_t)(20 - at));
+    return sign + 20 - at;
 }
 
 int spacebound_string_length(void *v) {
@@ -4094,21 +4155,26 @@ int spacebound_string_hash(void *v) {
     if (!s) {
         return 0;
     }
+    int32_t known = atomic_load_explicit(&s->hash, memory_order_relaxed);
+    if (known) {
+        return known;
+    }
     uint32_t h = 0;
     if (string_units(s) == s->len) {
         for (int i = 0; i < s->len; i++) {
             h = 31 * h + (unsigned char)s->data[i];
         }
-        return (int)h;
-    }
-    for (int i = 0; i < s->len;) {
-        int width = seq_len_at(s->data + i, s->len - i);
-        h = 31 * h + (uint32_t)unit_of_place(s->data, s->len, (text_place_t){i, 0});
-        if (width == 4) {
-            h = 31 * h + (uint32_t)unit_of_place(s->data, s->len, (text_place_t){i, 1});
+    } else {
+        for (int i = 0; i < s->len;) {
+            int width = seq_len_at(s->data + i, s->len - i);
+            h = 31 * h + (uint32_t)unit_of_place(s->data, s->len, (text_place_t){i, 0});
+            if (width == 4) {
+                h = 31 * h + (uint32_t)unit_of_place(s->data, s->len, (text_place_t){i, 1});
+            }
+            i += width;
         }
-        i += width;
     }
+    atomic_store_explicit(&s->hash, (int32_t)h, memory_order_relaxed);
     return (int)h;
 }
 
@@ -4197,9 +4263,9 @@ void *spacebound_string_null(void) {
     return LITERAL("null");
 }
 
-// Concatenation. In the recipe, 1 and a letter stand for the next argument,
-// 2 comes before a byte that is a 1 or a 2 itself, and C0 80 is a zero
-// character. `emitInvokeDynamic` in Codegen.swift writes it.
+// Concatenation. The recipe has a letter for each argument, which says what it
+// is, and before a constant text a `t` and its length, or a `u` where the text
+// is not ASCII. `emitInvokeDynamic` in Codegen.swift writes it.
 //
 // The new String is the only object that this makes: numbers are written to
 // the stack first.
@@ -4213,16 +4279,19 @@ void *spacebound_concat(const char *recipe, const int64_t *args, int count) {
     char numbers[count * WIDEST + 1];
     size_t total = 0;
     int used = 0;
+    int ascii = 1;
     for (const char *p = recipe; *p; p++) {
-        if (*p != '\001') {
-            p += *p == '\002' || *p == '\xC0';
-            total++;
+        if (*p == 't' || *p == 'u') {
+            ascii &= *p == 't';
+            size_t length = (unsigned char)*++p;
+            total += length;
+            p += length;
             continue;
         }
         int64_t value = args[used];
         char *number = numbers + used * WIDEST;
         piece_t piece = {number, 0};
-        switch (*++p) {
+        switch (*p) {
         case 'I':
             piece.len = put_decimal(number, (int)value);
             break;
@@ -4231,6 +4300,7 @@ void *spacebound_concat(const char *recipe, const int64_t *args, int count) {
             break;
         case 'C':
             piece.len = encode_code_point((uint32_t)value & 0xffffu, number);
+            ascii &= piece.len == 1;
             break;
         case 'Z':
             piece = value & 1 ? (piece_t){"true", 4} : (piece_t){"false", 5};
@@ -4251,8 +4321,9 @@ void *spacebound_concat(const char *recipe, const int64_t *args, int count) {
             break;
         }
         default: {
-            const string_t *s = (const string_t *)(uintptr_t)value;
+            string_t *s = (string_t *)(uintptr_t)value;
             piece = s ? (piece_t){s->data, s->len} : (piece_t){"null", 4};
+            ascii &= !s || string_units(s) == s->len;
         }
         }
         pieces[used++] = piece;
@@ -4262,19 +4333,22 @@ void *spacebound_concat(const char *recipe, const int64_t *args, int count) {
     char *dst = out->data;
     used = 0;
     for (const char *p = recipe; *p; p++) {
-        if (*p == '\001') {
-            memcpy(dst, pieces[used].data, (size_t)pieces[used].len);
-            dst += pieces[used++].len;
-            p++;
-        } else if (*p == '\xC0') {
-            *dst++ = '\0';
-            p++;
+        size_t length;
+        if (*p == 't' || *p == 'u') {
+            length = (unsigned char)*++p;
+            copy_text(dst, p + 1, length);
+            p += length;
         } else {
-            p += *p == '\002';
-            *dst++ = *p;
+            length = (size_t)pieces[used].len;
+            copy_text(dst, pieces[used++].data, length);
         }
+        dst += length;
     }
-    *dst = '\0';
+    if (ascii) {
+        out->units = out->len;
+        return out;
+    }
+    // Two halves of a character can meet here.
     return joined(out);
 }
 
@@ -4293,6 +4367,7 @@ typedef struct {
     int ccap; // Java capacity, in UTF-16 units
     uint64_t stamp; // names the text for `text_place` while it only grows, or 0
 } sb_t;
+_Static_assert(offsetof(sb_t, buf) == BUILDER_BUFFER_OFFSET, "where the collector finds the buffer");
 
 static void sb_note_units(sb_t *sb) {
     if (sb->units <= sb->ccap) {
@@ -4306,48 +4381,48 @@ static void sb_note_units(sb_t *sb) {
 }
 
 static void sb_recount(sb_t *sb) {
-    sb->ascii = 1;
-    for (int i = 0; i < sb->len; i++) {
-        if ((unsigned char)sb->buf[i] >= 0x80) {
-            sb->ascii = 0;
-            break;
-        }
-    }
+    sb->ascii = is_ascii(sb->buf, sb->len);
     sb->units = sb->ascii ? sb->len : utf16_count(sb->buf, sb->len);
+}
+
+// The buffer is a cell of the heap that only this builder points to.
+static void sb_grow(sb_t *sb, int capacity) {
+    char *grown = alloc_atomic(capacity);
+    if (sb->len > 0) {
+        memcpy(grown, sb->buf, (size_t)sb->len);
+    }
+    sb->buf = grown;
+    sb->cap = capacity;
+    sb_gc_touch((void **)&sb->buf);
 }
 
 static void sb_reserve(sb_t *sb, int extra) {
     if (sb->len + extra <= sb->cap) {
         return;
     }
-    int next = sb->cap == 0 ? 16 : sb->cap * 2;
+    int next = sb->cap == 0 ? 64 : sb->cap * 2;
     while (next < sb->len + extra) {
         next *= 2;
     }
-    char *grown = realloc(sb->buf, (size_t)next);
-    if (!grown) {
-        fprintf(stderr, "spacebound: out of memory\n");
-        exit(1);
+    sb_grow(sb, next);
+}
+
+// Adds `n` bytes that are `units` characters of Java.
+static inline void sb_put_units(sb_t *sb, const char *bytes, int n, int units) {
+    if (n > sb->cap - sb->len) {
+        sb_reserve(sb, n);
     }
-    sb->buf = grown;
-    sb->cap = next;
-    sb_gc_note_external((size_t)next);
+    copy_text(sb->buf + sb->len, bytes, (size_t)n);
+    sb->len += n;
+    sb->units += units;
+    sb->ascii &= units == n;
+    if (sb->units > sb->ccap) {
+        sb_note_units(sb);
+    }
 }
 
 static void sb_put(sb_t *sb, const char *bytes, int n) {
-    sb_reserve(sb, n);
-    memcpy(sb->buf + sb->len, bytes, (size_t)n);
-    sb->len += n;
-    int ascii = 1;
-    for (int i = 0; i < n; i++) {
-        if ((unsigned char)bytes[i] >= 0x80) {
-            ascii = 0;
-            break;
-        }
-    }
-    sb->units += ascii ? n : utf16_count(bytes, n);
-    sb->ascii = sb->ascii && ascii;
-    sb_note_units(sb);
+    sb_put_units(sb, bytes, n, utf16_count(bytes, n));
 }
 
 // Replace the contents with `n` UTF-16 units.
@@ -4363,17 +4438,13 @@ static void sb_set_units(sb_t *sb, const uint16_t *units, int n) {
 }
 
 void *spacebound_sb_new(void) {
-    sb_t *sb = alloc_native(sizeof(sb_t));
+    sb_t *sb = spacebound_alloc(sizeof(sb_t));
     // Builders carry metadata so Object-typed dynamic dispatch can
     // recognize them; they still have no vtable (see below).
     sb->cls = &spacebound_StringBuilder_class;
     sb->len = 0;
-    sb->cap = 16;
-    sb->buf = malloc(16);
-    if (!sb->buf) {
-        fprintf(stderr, "spacebound: out of memory\n");
-        exit(1);
-    }
+    sb->cap = 0; // the first text brings the buffer
+    sb->buf = NULL;
     sb->units = 0;
     sb->ascii = 1;
     sb->ccap = 16;
@@ -4402,17 +4473,8 @@ void spacebound_sb_init_capacity(void *sb, int capacity) {
     if (capacity == 0) {
         return;
     }
-    if (capacity <= s->cap) {
-        return;
-    }
-    char *buf = realloc(s->buf, (size_t)capacity);
-    if (!buf) {
-        spacebound_throw_builtin("java/lang/OutOfMemoryError", "StringBuilder");
-        return;
-    }
-    s->buf = buf;
-    s->cap = capacity;
-    sb_gc_note_external((size_t)capacity);
+    // A program can ask for far more than it writes.
+    sb_reserve(s, capacity < 1 << 20 ? capacity : 1 << 20);
 }
 
 void spacebound_sb_init_string(void *sb, void *text) {
@@ -4432,14 +4494,7 @@ void spacebound_sb_init_string(void *sb, void *text) {
     sb_t *b = sb;
     b->ccap = cap;
     if (cap > b->cap) {
-        char *buf = realloc(b->buf, (size_t)cap);
-        if (!buf) {
-            fprintf(stderr, "spacebound: out of memory\n");
-            exit(1);
-        }
-        b->buf = buf;
-        b->cap = cap;
-        sb_gc_note_external((size_t)cap);
+        sb_grow(b, cap);
     }
     spacebound_sb_append_string(sb, text);
 }
@@ -4448,20 +4503,22 @@ void spacebound_sb_append_string(void *v, void *s) {
     sb_t *sb = v;
     string_t *x = s;
     if (!x) {
-        sb_put(sb, "null", 4);
+        sb_put_units(sb, "null", 4, 4);
     } else {
-        sb_put(sb, x->data, x->len);
+        sb_put_units(sb, x->data, x->len, string_units(x));
     }
 }
 
 void spacebound_sb_append_int(void *v, int x) {
     char buf[20];
-    sb_put(v, buf, put_decimal(buf, x));
+    int n = put_decimal(buf, x);
+    sb_put_units(v, buf, n, n);
 }
 
 void spacebound_sb_append_long(void *v, long long x) {
     char buf[20];
-    sb_put(v, buf, put_decimal(buf, x));
+    int n = put_decimal(buf, x);
+    sb_put_units(v, buf, n, n);
 }
 
 void spacebound_sb_append_bool(void *v, int x) {
@@ -4485,7 +4542,7 @@ void spacebound_sb_append_char(void *v, int x) {
     }
     char buf[4];
     int n = encode_code_point(unit, buf);
-    sb_put(sb, buf, n);
+    sb_put_units(sb, buf, n, 1);
 }
 
 void spacebound_sb_append_object(void *v, void *o) {
@@ -4495,8 +4552,7 @@ void spacebound_sb_append_object(void *v, void *o) {
     }
     spacebound_class_t *meta = *(spacebound_class_t **)o;
     if (meta == &spacebound_String_class) {
-        string_t *x = o;
-        sb_put(v, x->data, x->len);
+        spacebound_sb_append_string(v, o);
         return;
     }
     // Only Object.toString's default shape is reachable here; overrides
@@ -5947,6 +6003,35 @@ int spacebound_instanceof(void *obj, const char *target) {
     return check->result;
 }
 
+// The two checks that compiled code makes itself for the class that passed
+// last, which `seen` has. `obj` is not null.
+//
+// Each thread notes a class once, when the class at this place is new to its own
+// table of checks. So a place that sees many classes doesn't write all the time
+// to memory that all threads read, and goes by the table.
+static int is_a(void *obj, const char *target, spacebound_class_t **seen) {
+    spacebound_class_t *meta = *(spacebound_class_t **)obj;
+    int known;
+    type_check_t *check = type_check(meta, seen, &known);
+    if (!known) {
+        check->result = instance_of_name(obj, target);
+        if (check->result) {
+            __atomic_store_n(seen, meta, __ATOMIC_RELAXED);
+        }
+    }
+    return check->result;
+}
+
+int spacebound_is_a(void *obj, const char *target, spacebound_class_t **seen) {
+    return is_a(obj, target, seen);
+}
+
+void spacebound_cast_to(void *obj, const char *target, spacebound_class_t **seen) {
+    if (!is_a(obj, target, seen)) {
+        spacebound_check_cast(obj, target);
+    }
+}
+
 static void dotted_binary(const char *binary, char *out, size_t outsz) {
     size_t i = 0;
     if (!binary || outsz == 0) {
@@ -6056,6 +6141,15 @@ void spacebound_check_astore(void *array, void *value) {
     if (!array) {
         spacebound_throw_builtin("java/lang/NullPointerException", NULL);
         return;
+    }
+    // Most arrays hold any object, or objects of exactly their class.
+    spacebound_class_t *meta = *(spacebound_class_t **)array;
+    if (meta->name[1] == 'L') {
+        const spacebound_class_t *element =
+            atomic_load_explicit(&((arrayclass_t *)meta)->element, memory_order_relaxed);
+        if (element && (element == &spacebound_Object_class || element == *(spacebound_class_t **)value)) {
+            return;
+        }
     }
     if (!array_store_ok(array, value)) {
         // The JVM names the stored value's class: "java.lang.Integer", "[I".
@@ -7599,6 +7693,35 @@ static int image_entry(const char *path) {
     return found;
 }
 
+// When the file of the program was made. Its files in the image count as
+// changed then, as those of a jar do with the jar.
+static struct timespec program_time;
+
+static void find_program_time(void) {
+    struct stat st;
+#ifdef __APPLE__
+    char path[4096];
+    uint32_t size = sizeof(path);
+    if (_NSGetExecutablePath(path, &size) == 0 && stat(path, &st) == 0) {
+        program_time = st.st_mtimespec;
+    }
+#else
+    if (stat("/proc/self/exe", &st) == 0) {
+        program_time = st.st_mtim;
+    }
+#endif
+}
+
+static void set_program_time(struct stat *st) {
+    static pthread_once_t once = PTHREAD_ONCE_INIT;
+    pthread_once(&once, find_program_time);
+#ifdef __APPLE__
+    st->st_atimespec = st->st_mtimespec = st->st_ctimespec = st->st_birthtimespec = program_time;
+#else
+    st->st_atim = st->st_mtim = st->st_ctim = program_time;
+#endif
+}
+
 // stat and access, for the files of the image too.
 static int file_stat(const char *path, struct stat *st) {
     if (is_below(path, JDK_HOME, sizeof(JDK_HOME) - 1) && path[sizeof(JDK_HOME) - 1] == '/') {
@@ -7611,6 +7734,7 @@ static int file_stat(const char *path, struct stat *st) {
         st->st_mode = S_IFREG | 0444;
         st->st_nlink = 1;
         st->st_size = (off_t)size;
+        set_program_time(st);
         return 0;
     }
     if (!is_image_path(path)) {
@@ -7627,6 +7751,7 @@ static int file_stat(const char *path, struct stat *st) {
     st->st_nlink = 1;
     st->st_ino = (ino_t)(entry + 2);
     st->st_size = is_directory || resources[entry].size < 0 ? 0 : (off_t)resources[entry].size;
+    set_program_time(st);
     return 0;
 }
 
@@ -7729,13 +7854,14 @@ static listing_t *list_directory(const char *path) {
 static spacebound_class_t *lookup_class_by_name(const char *binary);
 
 // ServiceLoader looks for providers in the JDK's modules first. These are the
-// services that have some, in JDK 21 and later. A program can have the provider
-// of zip files and the one of elliptic curves. For `java.security.Provider` it
+// services that have some, in JDK 21 and later. A program can have the providers
+// of zip files, of elliptic curves and of management beans. For `java.security.Provider` it
 // goes on with the ones of java.base otherwise. The charsets of `jdk.charsets`
 // are missing, as in an image of the JDK without this module.
 void *spacebound_service_module_provider(void *service) {
     static const char zip_files[] = "jdk/nio/zipfs/ZipFileSystemProvider";
     static const char curves[] = "sun/security/ec/SunEC";
+    static const char beans[] = "com/sun/management/internal/PlatformMBeanProviderImpl";
     static const char *const provided[] = {
         "com/sun/jdi/connect/Connector", "com/sun/tools/attach/spi/AttachProvider",
         "java/net/ContentHandlerFactory",
@@ -7752,6 +7878,9 @@ void *spacebound_service_module_provider(void *service) {
     const char *binary = ((spacebound_class_t *)service)->name;
     if (strcmp(binary, "java/nio/file/spi/FileSystemProvider") == 0 && lookup_class_by_name(zip_files)) {
         return spacebound_new_string("jdk.nio.zipfs.ZipFileSystemProvider", (int)strlen(zip_files));
+    }
+    if (strcmp(binary, "sun/management/spi/PlatformMBeanProvider") == 0 && lookup_class_by_name(beans)) {
+        return spacebound_new_string("com.sun.management.internal.PlatformMBeanProviderImpl", (int)strlen(beans));
     }
     if (strcmp(binary, "java/security/Provider") == 0 && lookup_class_by_name(curves)) {
         return spacebound_new_string("sun.security.ec.SunEC", (int)strlen(curves));
@@ -10435,6 +10564,9 @@ static void *thread_trampoline(void *arg) {
     spacebound_thread_obj_t *t = arg;
     sb_gc_thread_t *gc = t->gc_thread;
     sb_gc_thread_begin(gc, measure_stack());
+#ifdef __linux__
+    t->task = gettid();
+#endif
     // Only now: until it runs, a collection can read this thread's entry.
     gc_add_thread_locals(gc);
     spacebound_cur_thread_obj = t;
@@ -10878,7 +11010,11 @@ void spacebound_thread_join_millis(void *thread, long long millis) {
     spacebound_thread_obj_t *self = spacebound_thread_self();
     int interrupted = 0;
     int reap = 0;
-    atomic_store(&self->waits, limit ? WAITS_WITH_LIMIT : WAITS);
+    begin_waiting(self, limit ? WAITS_WITH_LIMIT : WAITS);
+    pthread_mutex_lock(&self->sleep_mu);
+    self->joining = t;
+    sb_gc_touch(&self->joining);
+    pthread_mutex_unlock(&self->sleep_mu);
     sb_gc_enter_safe();
     pthread_mutex_lock(&t->sleep_mu);
     while (!t->finished && !(interrupted = take_interrupt(self))) {
@@ -10903,6 +11039,9 @@ void spacebound_thread_join_millis(void *thread, long long millis) {
         pthread_join(t->pthread, NULL);
     }
     sb_gc_leave_safe();
+    pthread_mutex_lock(&self->sleep_mu);
+    self->joining = NULL;
+    pthread_mutex_unlock(&self->sleep_mu);
     atomic_store(&self->waits, RUNS);
     if (interrupted) {
         spacebound_throw_builtin("java/lang/InterruptedException", NULL);
@@ -10942,7 +11081,7 @@ void spacebound_park(long long nanos) {
     if (nanos >= 0) {
         deadline = deadline_after(nanos / 1000000LL, (long)(nanos % 1000000LL));
     }
-    atomic_store(&self->waits, nanos < 0 ? WAITS : WAITS_WITH_LIMIT);
+    begin_waiting(self, nanos < 0 ? WAITS : WAITS_WITH_LIMIT);
     sb_gc_enter_safe();
     pthread_mutex_lock(&self->sleep_mu);
     while (!self->permit && !atomic_load(&self->interrupted)) {
@@ -11051,6 +11190,37 @@ void *spacebound_management_monitor_holder(void *thread) {
     return owner == t ? NULL : owner;
 }
 
+// What a thread waits for: the object whose monitor it waits to enter, whose
+// `wait` it called, or the thread whose end it waits for. NULL if nothing.
+void *spacebound_management_monitor_awaited(void *thread) {
+    spacebound_thread_obj_t *t = thread;
+    pthread_mutex_lock(&t->sleep_mu);
+    monitor_node_t *n = t->wanted_monitor ? t->wanted_monitor : t->waiting_monitor;
+    void *obj = n ? n->obj : t->joining;
+    pthread_mutex_unlock(&t->sleep_mu);
+    return obj;
+}
+
+// The object with this number of those that a thread has locked, or NULL.
+void *spacebound_management_monitor_of(void *thread, int index) {
+    void *obj = NULL;
+    pthread_mutex_lock(&spacebound_monitors_mu);
+    for (size_t i = 0; i < monitor_buckets && !obj; i++) {
+        for (monitor_node_t *n = monitor_table[i]; n && !obj; n = n->next) {
+            if (atomic_load(&n->owner) == thread && index-- == 0) {
+                obj = n->obj;
+            }
+        }
+    }
+    pthread_mutex_unlock(&spacebound_monitors_mu);
+    return obj;
+}
+
+int64_t spacebound_management_waits(void *thread, int to_lock) {
+    spacebound_thread_obj_t *t = thread;
+    return atomic_load(to_lock ? &t->blocked_count : &t->waited_count);
+}
+
 void spacebound_monitor_enter(void *obj) {
     if (!obj) {
         spacebound_throw_builtin("java/lang/NullPointerException", NULL);
@@ -11070,8 +11240,7 @@ void spacebound_monitor_enter(void *obj) {
     }
     n->users++;
     pthread_mutex_unlock(&n->mu);
-    _Atomic int *waits = &((spacebound_thread_obj_t *)self)->waits;
-    atomic_store(waits, WAITS_FOR_MONITOR);
+    begin_waiting(self, WAITS_FOR_MONITOR);
     set_wanted_monitor(self, n);
     sb_gc_enter_safe();
     pthread_mutex_lock(&n->mu);
@@ -11079,7 +11248,7 @@ void spacebound_monitor_enter(void *obj) {
     pthread_mutex_unlock(&n->mu);
     sb_gc_leave_safe();
     set_wanted_monitor(self, NULL);
-    atomic_store(waits, RUNS);
+    atomic_store(&((spacebound_thread_obj_t *)self)->waits, RUNS);
     n->users--; // not before leaving: a collection may be reading it
 }
 
@@ -11135,7 +11304,7 @@ void spacebound_monitor_wait(void *obj, long long millis, int nanos) {
     monitor_waiter_t waiter = {.notified = 0, .next = NULL};
     pthread_cond_init(&waiter.cond, NULL);
 
-    atomic_store(&self->waits, timed ? WAITS_WITH_LIMIT : WAITS);
+    begin_waiting(self, timed ? WAITS_WITH_LIMIT : WAITS);
     sb_gc_enter_safe();
     pthread_mutex_lock(&self->sleep_mu);
     self->waiting_monitor = n;
@@ -25977,7 +26146,7 @@ void spacebound_thread_sleep(long long millis) {
     spacebound_thread_obj_t *self = spacebound_thread_self();
     struct timespec deadline = deadline_after(millis, 0);
     int interrupted;
-    atomic_store(&self->waits, WAITS_WITH_LIMIT);
+    begin_waiting(self, WAITS_WITH_LIMIT);
     sb_gc_enter_safe();
     pthread_mutex_lock(&self->sleep_mu);
     // An already-interrupted thread throws without sleeping, and the
@@ -30986,14 +31155,9 @@ void spacebound_sb_ensure_capacity(void *v, int minimum) {
         next = minimum;
     }
     sb->ccap = next;
-    if (next > sb->cap) {
-        char *buf = realloc(sb->buf, (size_t)next * 4u);
-        if (!buf) {
-            fprintf(stderr, "spacebound: out of memory\n");
-            exit(1);
-        }
-        sb->buf = buf;
-        sb->cap = next * 4;
+    int room = next < 1 << 20 ? next : 1 << 20;
+    if (room > sb->cap) {
+        sb_grow(sb, room);
     }
 }
 
@@ -33296,6 +33460,8 @@ static const char *sb_gc_name(void *obj) {
     return cls && cls->name ? cls->name : "an object";
 }
 
+static void library_visit_references(void); // in sb_library.h
+
 static void sb_gc_mark_roots(void) {
     forget_text_places();
     for (static_roots_t *e = static_roots; e; e = e->next) {
@@ -33344,6 +33510,7 @@ static void sb_gc_mark_roots(void) {
             }
         }
     }
+    library_visit_references();
 }
 
 static void visit_exception_record(exception_record_t *n) {
@@ -33487,9 +33654,7 @@ static void sb_gc_clear_weak(void) {
 
 static void sb_gc_release(void *obj) {
     spacebound_class_t *cls = *(spacebound_class_t **)obj;
-    if (spacebound_is_builder_class(cls)) {
-        free(((sb_t *)obj)->buf);
-    } else if (is_thread_class(cls)) {
+    if (is_thread_class(cls)) {
         spacebound_thread_obj_t *t = obj;
         if (t->started && !t->joined) {
             pthread_detach(t->pthread);
@@ -34311,6 +34476,7 @@ void spacebound_box_init_float_double(void *box, long long double_bits) {
 #include "sb_zip.h"
 #include "sb_process.h"
 #include "sb_exec.h"
+#include "sb_system.h"
 #include "sb_library.h"
 
 // Runtime.totalMemory and freeMemory. The collector next runs when as much as

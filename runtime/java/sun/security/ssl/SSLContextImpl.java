@@ -108,12 +108,13 @@ public final class SSLContextImpl extends SSLContextSpi {
 
     @Override
     protected SSLEngine engineCreateSSLEngine() {
-        throw new UnsupportedOperationException("Spacebound does not support SSLEngine");
+        return engineCreateSSLEngine(null, -1);
     }
 
     @Override
     protected SSLEngine engineCreateSSLEngine(String host, int port) {
-        return engineCreateSSLEngine();
+        if (!isInitialized) throw new IllegalStateException("SSLContext is not initialized");
+        return new SSLEngineImpl(this, host, port);
     }
 
     @Override
