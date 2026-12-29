@@ -1,0 +1,15 @@
+{
+  "date": "2026-12-29",
+  "command": "PATH=<JDK 21> scripts/check-packs.sh",
+  "result": "PHASE 4 PACKS PASSED",
+  "observations": [
+    "pack create metadata: 255 classes, 707 roots, 1 resource",
+    "pack cache reuse: 0.029 s",
+    "cross-project pack build: 1 module regenerated, 3 objects compiled",
+    "module index with pack: 1 module reused, 0 objects compiled",
+    "pack resource read: project B read shared/pricing.txt with only the pack on its input list (no dependency directory or jar)",
+    "plain --lib duplicate rejection still passes",
+    "JDK .sbmeta pack (6 classes) and Spring reflection pack (257 classes) still pass"
+  ],
+  "tamper_check": "PackTests.manifestValidation validates a changed resources.zip SHA-256 is rejected"
+}

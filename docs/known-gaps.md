@@ -55,6 +55,10 @@ ChaCha20-Poly1305 and AES-CBC have no native loop, so they are slow.
 - `java.lang.ref.Cleaner` works on JDK 21 and JDK 27. The runtime reference
   handler no longer links the JDK-21-only `jdk.internal.ref.Cleaner` class,
   which broke modern Cleaner on JDK 27.
+- Dependency packs collect non-class resources from their dependency inputs
+  and upstream packs into a validated `resources.zip` that consumer builds add
+  automatically, so dependency JARs are no longer needed for ordinary
+  resources (`.class` resource bytes still require dependency inputs).
 
 ## Confirmed and open
 

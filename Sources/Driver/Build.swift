@@ -392,6 +392,9 @@ public func runBuild(_ request: BuildRequest) throws {
                     if !request.libs.contains(lib) { request.libs.append(lib) }
                     if !request.shadowLibs.contains(lib) { request.shadowLibs.append(lib) }
                 }
+                if let resources = resolved.resources, !request.inputs.contains(resources) {
+                    request.inputs.append(resources)
+                }
             }
         }
         var toolchain = try probeBuildToolchain(explicitClangPath: request.clang, cacheDir: request.cacheDir)

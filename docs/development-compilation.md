@@ -334,13 +334,14 @@ to create it: methods a different project reaches that were not reached by the
 probe produce the existing uncompiled-method diagnostic. Pack creation is
 currently a one-time ~89 s / ~380 MB archive for Boot (13.6k classes); its
 `pack.json` + `.sbmeta` JSON is ~50 MB total and is parsed on each build.
-Resources are not packaged into `.sbmeta`; dependency JARs must remain inputs
-when the program reads their resources (or a future pack resource section is
-needed). Uncompressed archive members are linked whole, so the native binary is
-153 MB vs 148 MB without the pack. A probe pack with no probes reached falls
-back to explicit roots. The pack key includes project inputs, so two different
-projects that want the same dependency pack should share the created pack
-instead of running `pack create` themselves.
+Non-class resources from the dependency inputs and upstream packs are stored
+in `resources.zip` and added as a build input automatically; dependency JARs
+are no longer needed for those, but `.class` resource bytes still come from
+dependency inputs. Uncompressed archive members are linked whole, so the
+native binary is 153 MB vs 148 MB without the pack. A probe pack with no probes
+reached falls back to explicit roots. The pack key includes project inputs, so
+two different projects that want the same dependency pack should share the
+created pack instead of running `pack create` themselves.
 
 ## Verification performed on this host
 
@@ -612,10 +613,10 @@ Next experiments, in order:
 3. Evaluate linker and Clang backend options (Phase 5/6) only after analysis
    is incremental; currently link and Clang together are ~0.27 s per edit.
 4. Dependency packs (Phase 4) reduce cold project B from 64.4 s to 6.7 s;
-   pack creation is a one-time 89 s for Boot. The remaining pack costs are
-   loading/parsing the 380 MB archive + 50 MB metadata (~1 s) and linking the
-   whole archive (~1 s); keep resources from dependency inputs until packs
-   carry resources.
+   pack creation is a one-time 89 s for Boot. Packs now carry non-class
+   resources in `resources.zip`; `.class` resource bytes still require the
+   dependency inputs. The remaining pack costs are loading/parsing the 380 MB
+   archive + 50 MB metadata (~1 s) and linking the whole archive (~1 s).
 
 The unchanged-build path now meets the stretch target (0.089 s median,
 0.091 s p95) because the build record short-circuits before loading classes
@@ -635,8 +636,9 @@ and the Clang probe is cached.
   target is still unmet.
   Phase 4 dependency packs, JDK/Spring workflows and cross-project reuse tests
   are implemented (project B 64.4 s → 6.7 s with a pack; one-time Boot pack
-  creation 89 s). Pack creation is a representative closure; pack resources
-  and smaller/lazily parsed metadata remain future work.
+  creation 89 s). Pack creation is a representative closure; packs now carry
+  non-class resources (class-file resource bytes still need dependency
+  inputs), and smaller/lazily parsed metadata remains future work.
 - **Spring Boot and PetClinic gates**: the Boot fixture builds and runs with
   and without a dependency pack; a real Spring Boot edit→native→HTTP demo and
   pinned PetClinic remain acceptance work for Milestone B.

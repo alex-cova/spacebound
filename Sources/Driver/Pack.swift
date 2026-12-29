@@ -2,6 +2,7 @@ import Analysis
 import Cache
 import ClassFile
 import Foundation
+import ZIPFoundation
 
 /// One compiled library file in a dependency pack.
 public struct PackLibrary: Codable, Sendable, Hashable {
@@ -16,6 +17,20 @@ public struct PackLibrary: Codable, Sendable, Hashable {
         self.metaSha256 = metaSha256
         self.archiveSha256 = archiveSha256
         self.classes = classes
+    }
+}
+
+/// Non-class resources collected from the pack's dependency inputs.
+public struct PackResources: Codable, Sendable, Hashable {
+    /// Path relative to the pack directory, e.g. `resources.zip`.
+    public var path: String
+    public var sha256: String
+    public var entries: Int
+
+    public init(path: String, sha256: String, entries: Int) {
+        self.path = path
+        self.sha256 = sha256
+        self.entries = entries
     }
 }
 
@@ -80,11 +95,13 @@ public struct PackMeta: Codable, Sendable {
     public var options: PackOptions
     public var inputs: [PackInput]
     public var openjdk: OpenJDKIdentity?
+    public var resources: PackResources?
 
     public init(
         format: Int = 1, name: String, key: String, target: String, runtimeABI: Int,
         libraries: [PackLibrary], classes: Int, roots: [String], rootCount: Int? = nil,
-        options: PackOptions, inputs: [PackInput], openjdk: OpenJDKIdentity? = nil
+        options: PackOptions, inputs: [PackInput], openjdk: OpenJDKIdentity? = nil,
+        resources: PackResources? = nil
     ) {
         self.format = format
         self.name = name
@@ -98,15 +115,17 @@ public struct PackMeta: Codable, Sendable {
         self.options = options
         self.inputs = inputs
         self.openjdk = openjdk
+        self.resources = resources
     }
 }
 
-/// A resolved pack: its manifest, directory, and absolute `.sbmeta` paths in
-/// link order.
+/// A resolved pack: its manifest, directory, absolute `.sbmeta` paths in
+/// link order, and the resource archive when present.
 public struct ResolvedPack: Sendable {
     public var meta: PackMeta
     public var directory: String
     public var libraries: [String]
+    public var resources: String?
 }
 
 /// Request for `spacebound pack create`.
@@ -297,7 +316,63 @@ public func resolvePackReference(_ reference: String, cacheDir: String) throws -
         }
         libraries.append(path)
     }
-    return ResolvedPack(meta: meta, directory: entryDir.path, libraries: libraries)
+    var resourcePath: String?
+    if let resources = meta.resources {
+        let path = entryDir.appendingPathComponent(resources.path).path
+        guard FileManager.default.fileExists(atPath: path) else {
+            throw BuildError.io(
+                "\(manifestURL.path): resource archive \(resources.path) is missing; recreate the pack")
+        }
+        let digest: String
+        do {
+            digest = try fileSHA256(path)
+        } catch {
+            throw BuildError.io("\(manifestURL.path): cannot read \(resources.path): \(error)")
+        }
+        guard digest == resources.sha256 else {
+            throw BuildError.io(
+                "\(manifestURL.path): resource archive \(resources.path) does not match its recorded digest; recreate the pack")
+        }
+        resourcePath = path
+    }
+    return ResolvedPack(
+        meta: meta, directory: entryDir.path, libraries: libraries, resources: resourcePath)
+}
+
+private func writePackResources(paths: [String], to output: URL) throws -> PackResources? {
+    var seen = Set<String>()
+    var entries: [(name: String, data: Data)] = []
+    for path in paths {
+        let resources = (try? ClassSource.resources(
+            path: path, root: "", includeClassBytes: [])) ?? []
+        for resource in resources {
+            guard let data = resource.data, !resource.name.isEmpty,
+                !resource.name.hasSuffix(".class"), !resource.name.hasSuffix(".jar"),
+                !resource.name.hasSuffix(".zip"), seen.insert(resource.name).inserted
+            else { continue }
+            entries.append((resource.name, data))
+        }
+    }
+    guard !entries.isEmpty else { return nil }
+    entries.sort { $0.name < $1.name }
+    try FileManager.default.createDirectory(
+        at: output.deletingLastPathComponent(), withIntermediateDirectories: true)
+    do {
+        let archive = try Archive(url: output, accessMode: .create)
+        for entry in entries {
+            let data = entry.data
+            try archive.addEntry(
+                with: entry.name, type: .file, uncompressedSize: Int64(data.count),
+                compressionMethod: .deflate
+            ) { position, size in
+                let start = Int(position)
+                let end = min(start + size, data.count)
+                return start < end ? data.subdata(in: start ..< end) : Data()
+            }
+        }
+    }
+    return PackResources(
+        path: output.lastPathComponent, sha256: try fileSHA256(output.path), entries: entries.count)
 }
 
 private struct PackProbeDeadInvoke: Decodable {
@@ -399,6 +474,7 @@ public func runPackCreate(_ request: PackCreateRequest) throws -> PackCreateOutc
 
     // Resolve upstream libraries and packs, checking they are readable.
     var upstreamPaths: [String] = []
+    var upstreamResourcePaths: [String] = []
     var seenUpstream = Set<String>()
     func addUpstream(_ path: String) throws {
         let canonical = URL(fileURLWithPath: path).standardizedFileURL.path
@@ -412,6 +488,9 @@ public func runPackCreate(_ request: PackCreateRequest) throws -> PackCreateOutc
     for reference in request.packs {
         let resolved = try resolvePackReference(reference, cacheDir: request.cacheDir)
         for lib in resolved.libraries { try addUpstream(lib) }
+        if let resources = resolved.resources, !upstreamResourcePaths.contains(resources) {
+            upstreamResourcePaths.append(resources)
+        }
     }
 
     // Input digests and toolchain identity determine the content address.
@@ -455,6 +534,10 @@ public func runPackCreate(_ request: PackCreateRequest) throws -> PackCreateOutc
             contentDigest(of: path) ?? "",
             contentDigest(of: loaded.archive) ?? "",
         ]
+    }
+    keyParts.append("upstream-resources:\(upstreamResourcePaths.count)")
+    for path in upstreamResourcePaths {
+        keyParts.append(contentDigest(of: path) ?? "")
     }
     keyParts.append("roots:\(request.roots.count)")
     keyParts += request.roots
@@ -686,6 +769,9 @@ public func runPackCreate(_ request: PackCreateRequest) throws -> PackCreateOutc
             path: path, contentDigest: contentDigest(of: path) ?? "", role: "library"))
     }
     let openjdk = ownLoaded.meta.openjdk
+    let packedResources = try writePackResources(
+        paths: request.inputs + upstreamResourcePaths,
+        to: staging.appendingPathComponent("resources.zip"))
     let options = PackOptions(
         reflection: request.reflection.rawValue, reflectionStrict: request.reflectionStrict,
         missingClasses: request.missingClasses.rawValue, springClasses: request.springClasses,
@@ -696,7 +782,7 @@ public func runPackCreate(_ request: PackCreateRequest) throws -> PackCreateOutc
         name: name, key: key, target: toolchain.targetTriple,
         runtimeABI: Toolchain.runtimeABIVersion, libraries: libraryManifest,
         classes: totalClasses, roots: request.roots, rootCount: probeRootCount,
-        options: options, inputs: provenance, openjdk: openjdk)
+        options: options, inputs: provenance, openjdk: openjdk, resources: packedResources)
     do {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]

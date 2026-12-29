@@ -46,6 +46,9 @@ with `jmods`). Do not treat these as a guarantee for another host/toolchain.
   delta append, unchanged base hashes, save time, and unit/driver test gates.
 - `runtime-gc/summary.json` — `SPACEBOUND_MAX_HEAP` heap-limit/OutOfMemoryError
   and Cleaner results on JDK 21 and 27, plus the `check-gc.sh` gate.
+- `pack-resources/summary.json` — `scripts/check-packs.sh` result showing
+  project B reads a dependency resource from the pack `resources.zip` without
+  the dependency directory/JAR on the build input list.
 
 ## LangCore benchmark
 

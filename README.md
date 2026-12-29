@@ -210,15 +210,15 @@ spacebound pack list --cache-dir /shared/cache
 spacebound pack show shop-deps --cache-dir /shared/cache
 spacebound pack path shop-deps --cache-dir /shared/cache
 
-# Project B uses the same pack from its own build cache. Keep deps/*.jar as
-# inputs when the program reads their resources; the pack shadows their classes.
+# Project B uses the same pack from its own build cache. Non-class resources
+# come from the pack's resources.zip; add deps/*.jar only for .class resources.
 spacebound build --pack /shared/cache/packs/shop-deps/<key> \
-  --cache-dir b-cache --main-class b.Main -o b app-b/classes deps/*.jar
+  --cache-dir b-cache --main-class b.Main -o b app-b/classes
 ```
 
-A pack is a content-addressed cache entry under `<cache>/packs/<name>/<key>/` containing a `pack.json` manifest and one or more `.sbmeta` + `.a` libraries. Its key covers input digests, probe project inputs, options, toolchain/compiler, JDK identity and upstream libraries/packs; creating the same pack again reuses it (`pack create` prints `reused`). `--from-project` runs the normal build reachability (including `--reflection=...`, `--spring-classes` and `--missing-classes=runtime`), takes every reached dependency/JDK method as an exact root, and compiles them into a `.sbmeta` archive with full method declarations, reflection metadata, compact shared vtable numbers, JDK data files and runtime feature flags (generic reflection, charsets, resources, proxies). For a plain JDK or library pack, pass `--root` and `--admit` (and optionally `--jdk`, `--no-default-jdk`, `--default-jdk`) instead of `--from-project`.
+A pack is a content-addressed cache entry under `<cache>/packs/<name>/<key>/` containing a `pack.json` manifest, one or more `.sbmeta` + `.a` libraries, and `resources.zip` with the non-class resources of its dependency inputs (and of any upstream packs). Its key covers input digests, probe project inputs, options, toolchain/compiler, JDK identity and upstream libraries/packs; creating the same pack again reuses it (`pack create` prints `reused`). The resource archive is validated by manifest SHA-256 before use. `--from-project` runs the normal build reachability (including `--reflection=...`, `--spring-classes` and `--missing-classes=runtime`), takes every reached dependency/JDK method as an exact root, and compiles them into a `.sbmeta` archive with full method declarations, reflection metadata, compact shared vtable numbers, JDK data files and runtime feature flags (generic reflection, charsets, resources, proxies). For a plain JDK or library pack, pass `--root` and `--admit` (and optionally `--jdk`, `--no-default-jdk`, `--default-jdk`) instead of `--from-project`.
 
-`--pack` accepts a pack name (resolved in the build cache) or a pack directory path. Classes supplied by the pack shadow identical classes in input jars, so the jars can stay on the command line for resources; plain `--lib` keeps rejecting a class present in both. A probe-derived pack is a representative closure: a project that reaches a dependency method the probe did not reach needs that method added to the pack's roots or the pack recreated from a broader project. See [docs/development-compilation.md](docs/development-compilation.md#dependency-packs-phase-4) for the workflow, Spring Boot evidence and benchmark.
+`--pack` accepts a pack name (resolved in the build cache) or a pack directory path. Classes supplied by the pack shadow identical classes in input jars, so the jars can stay on the command line when the program reads `.class` resource bytes; ordinary property, service and metadata resources come from the pack itself. Plain `--lib` keeps rejecting a class present in both. A probe-derived pack is a representative closure: a project that reaches a dependency method the probe did not reach needs that method added to the pack's roots or the pack recreated from a broader project. See [docs/development-compilation.md](docs/development-compilation.md#dependency-packs-phase-4) for the workflow, Spring Boot evidence and benchmark.
 
 ### `spacebound swift` — a Java library for a Swift app
 
