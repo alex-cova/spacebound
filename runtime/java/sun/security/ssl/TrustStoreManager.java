@@ -11,19 +11,15 @@ import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.Set;
 
+import jdk.internal.util.StaticProperty;
 import sun.security.action.GetPropertyAction;
 
 /**
- * The certificates that a trust manager without a store of the program trusts.
- * There is no JDK with a file of them, so they are those of the system.
+ * The certificates that a trust manager without a store of the program trusts:
+ * those of the <code>cacerts</code> of the JDK that built the program, which
+ * the program holds, and those of the file that <code>SSL_CERT_FILE</code> names.
  */
 final class TrustStoreManager {
-    /** The files of macOS and of the common distributions of Linux. */
-    private static final String[] FILES = {
-        "/etc/ssl/certs/ca-certificates.crt", "/etc/pki/tls/certs/ca-bundle.crt",
-        "/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem", "/etc/ssl/ca-bundle.pem", "/etc/ssl/cert.pem",
-    };
-
     private static KeyStore store;
     private static Set<X509Certificate> certificates;
 
@@ -47,40 +43,39 @@ final class TrustStoreManager {
 
     private static Set<X509Certificate> read() throws Exception {
         String name = GetPropertyAction.privilegedGetProperty("javax.net.ssl.trustStore");
-        if (name != null) return ofStore(name);
-        Set<X509Certificate> all = new LinkedHashSet<>();
+        if (name != null) {
+            return ofStore(name, GetPropertyAction.privilegedGetProperty("javax.net.ssl.trustStoreType", KeyStore.getDefaultType()),
+                    GetPropertyAction.privilegedGetProperty("javax.net.ssl.trustStorePassword", ""));
+        }
+        Set<X509Certificate> all = new LinkedHashSet<>(
+                ofStore(StaticProperty.javaHome() + "/lib/security/cacerts", "PKCS12", ""));
         String more = System.getenv("SSL_CERT_FILE");
         if (more != null) add(new File(more), all);
-        for (String file : FILES) {
-            if (add(new File(file), all)) break;
-        }
         return Collections.unmodifiableSet(all);
     }
 
-    private static boolean add(File file, Set<X509Certificate> all) throws Exception {
-        if (!file.canRead()) return false;
+    private static void add(File file, Set<X509Certificate> all) throws Exception {
+        if (!file.canRead()) return;
         CertificateFactory factory = CertificateFactory.getInstance("X.509");
         try (InputStream in = new BufferedInputStream(new FileInputStream(file))) {
             while (true) {
                 in.mark(1);
-                if (in.read() < 0) return true;
+                if (in.read() < 0) return;
                 in.reset();
                 try {
                     all.add((X509Certificate) factory.generateCertificate(in));
                 } catch (java.security.cert.CertificateException e) {
                     // One that Java cannot read, or text after the last one.
-                    if (in.available() == 0) return true;
+                    if (in.available() == 0) return;
                 }
             }
         }
     }
 
     /** As the JDK does it: a file that is missing leaves nothing to trust. */
-    private static Set<X509Certificate> ofStore(String name) throws Exception {
+    private static Set<X509Certificate> ofStore(String name, String type, String password) throws Exception {
         File file = new File(name);
         if (name.equals("NONE") || !file.canRead()) return Collections.emptySet();
-        String type = GetPropertyAction.privilegedGetProperty("javax.net.ssl.trustStoreType", KeyStore.getDefaultType());
-        String password = GetPropertyAction.privilegedGetProperty("javax.net.ssl.trustStorePassword", "");
         KeyStore named = KeyStore.getInstance(type);
         try (InputStream in = new FileInputStream(file)) {
             named.load(in, password.isEmpty() ? null : password.toCharArray());

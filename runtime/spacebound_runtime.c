@@ -14547,6 +14547,8 @@ int spacebound_crc32_memory(int crc, long long address, int from, int count) {
     return (int)~crc_of(~(uint32_t)crc, (const uint8_t *)(intptr_t)address + from, count, &crc32_table);
 }
 
+#include "sb_aes.h"
+
 // URLConnection.guessContentTypeFromName: the types in the JDK's
 // sun/net/www/content-types.properties, sorted by file extension.
 static const char *const content_types[][2] = {
@@ -34713,7 +34715,6 @@ void spacebound_box_init_float_double(void *box, long long double_bits) {
     ((int64_t *)((uint8_t *)box + 8))[0] = (int64_t)(int32_t)bits;
 }
 
-#include "sb_tls.h"
 #include "sb_zip.h"
 #include "sb_process.h"
 #include "sb_exec.h"
@@ -34735,4 +34736,18 @@ long long spacebound_heap_used(void) {
 long long spacebound_heap_size(void) {
     size_t since = atomic_load(&sb_gc_since);
     return (long long)(sb_gc_live + (since > sb_gc_threshold ? since : sb_gc_threshold));
+}
+
+// java.security.Security, for the names of algorithms in a certificate.
+void *spacebound_no_providers(void) { return spacebound_new_objarray(&spacebound_Object_class, 0); }
+
+int spacebound_is_normalized(void *text, void *form) {
+    (void)text;
+    (void)form;
+    return 1;
+}
+
+void *spacebound_normalized(void *text, void *form) {
+    (void)form;
+    return text;
 }

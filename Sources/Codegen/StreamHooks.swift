@@ -43,6 +43,8 @@ func streamFunction(owner: String, name: String, descriptor: String) -> String? 
     case ("java/lang/ModuleMethods", "packageNames", _): return "spacebound_module_packages"
     case ("java/nio/channels/spi/AbstractInterruptibleChannelMethods", "onInterrupt", _):
         return "spacebound_thread_on_interrupt"
+    case ("com/sun/crypto/provider/CounterModeMethods", "aes", _): return "spacebound_aes_ctr"
+    case ("com/sun/crypto/provider/GHASH", "processBlocks", _): return "spacebound_ghash_blocks"
     case ("java/lang/Packages", "text", _): return "spacebound_package_versions"
     case ("java/lang/Packages", "member", _): return "spacebound_package_member"
     case ("java/lang/Packages", "names", _): return "spacebound_package_names"
