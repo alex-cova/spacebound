@@ -8,7 +8,7 @@ func packageVersions(of classes: [String: ClassFile], catalog: LazyClassCatalog?
     guard classes["java/lang/Packages"] != nil, let catalog else { return [:] }
     let attributes = ["Specification", "Implementation"].flatMap { part in
         ["Title", "Version", "Vendor"].map { "\(part)-\($0)" }
-    }
+    } + ["Sealed"]
     var packages = Set<String>()
     var text = ""
     // A package can be in more than one jar. The JVM goes by the first class

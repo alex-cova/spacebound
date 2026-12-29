@@ -6,11 +6,16 @@ import ClassFile
 private let providerTables: Set<String> = [
     "sun/security/provider/SunEntries", "sun/security/rsa/SunRsaSignEntries", "com/sun/crypto/provider/SunJCE",
     ellipticCurveProvider,
+    // XML signatures register their services in an action of the constructor.
+    xmlSignatureProvider + "$2",
 ]
 
 /// The provider of `jdk.crypto.ec`, which the JDK finds as a service. See
 /// `spacebound_service_module_provider`.
 let ellipticCurveProvider = "sun/security/ec/SunEC"
+
+/// The provider of `java.xml.crypto`.
+let xmlSignatureProvider = "org/jcp/xml/dsig/internal/dom/XMLDSigRI"
 
 /// Its contexts and signatures are not those of the JDK: `runtime/java` has a
 /// context over the TLS library of the system. Its trust managers are.
@@ -50,7 +55,7 @@ func providedServices(by method: MethodRef, in classFile: ClassFile, code: CodeA
             case .string(let place) = try? classFile.pool.entry(at: index, source: classFile.thisClass),
             let text = try? classFile.pool.utf8(at: place, source: classFile.thisClass)
         else { continue }
-        if text.hasPrefix("sun.security.") || text.hasPrefix("com.sun.crypto.") {
+        if ["sun.security.", "com.sun.crypto.", "org.jcp.xml."].contains(where: text.hasPrefix) {
             guard let kind else { continue }
             // A property decides how the name of one class ends.
             for ending in text.hasSuffix("$") ? ["Current", "Legacy"] : [""] {
@@ -92,5 +97,7 @@ private let serviceKinds: [String: String] = {
     let crypto = ["Cipher", "KeyAgreement", "KeyGenerator", "Mac", "SecretKeyFactory", "KEM"]
     return Dictionary(uniqueKeysWithValues:
         [("KeyStore", keyStoreUse)] + security.map { ($0, "java/security/\($0)") } + certificates.map { ($0, "java/security/cert/\($0)") }
-            + crypto.map { ($0, "javax/crypto/\($0)") })
+            + crypto.map { ($0, "javax/crypto/\($0)") }
+            + ["XMLSignatureFactory", "TransformService"].map { ($0, "javax/xml/crypto/dsig/\($0)") }
+            + [("KeyInfoFactory", "javax/xml/crypto/dsig/keyinfo/KeyInfoFactory")])
 }()

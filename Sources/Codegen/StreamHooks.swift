@@ -41,6 +41,8 @@ func streamFunction(owner: String, name: String, descriptor: String) -> String? 
         return "spacebound_module_add_exports_to_all_unnamed0"
     case ("java/lang/ModuleMethods", "hasPackage", _): return "spacebound_module_has_package"
     case ("java/lang/ModuleMethods", "packageNames", _): return "spacebound_module_packages"
+    case ("java/nio/channels/spi/AbstractInterruptibleChannelMethods", "onInterrupt", _):
+        return "spacebound_thread_on_interrupt"
     case ("java/lang/Packages", "text", _): return "spacebound_package_versions"
     case ("java/lang/Packages", "member", _): return "spacebound_package_member"
     case ("java/lang/Packages", "names", _): return "spacebound_package_names"
