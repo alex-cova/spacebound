@@ -18099,11 +18099,12 @@ typedef struct {
     int64_t ivalue;
 } annotation_slot_t;
 
-// Annotation instances are proxies with a NULL handler; the
-// dispatcher is defined with the rest of the annotation machinery below.
+// Annotation instances are proxies with a NULL handler and no native
+// callback; the dispatcher is defined with the rest of the annotation
+// machinery below. They start as every proxy does, because the code for
+// proxies reads them as one.
 typedef struct {
-    spacebound_class_t *cls;
-    void *handler;
+    spacebound_dynamic_proxy_t proxy;
     spacebound_class_t *anno_type;
     int nmembers;
     annotation_slot_t *slots; // in the order of the JVM
@@ -18651,8 +18652,11 @@ static void *new_annotation(spacebound_class_t *type, const annotation_slot_t *g
     }
     void **values = alloc_refs((size_t)filled + 1);
     spacebound_annotation_t *p = alloc_struct(sizeof(spacebound_annotation_t));
-    p->cls = proxy_class_for(&type, 1);
-    p->handler = NULL;
+    p->proxy.cls = proxy_class_for(&type, 1);
+    p->proxy.handler = NULL;
+    p->proxy.native_fn = NULL;
+    p->proxy.native_context = NULL;
+    p->proxy.native_release = NULL;
     p->anno_type = type;
     p->nmembers = filled;
     p->slots = slots;
@@ -18998,7 +19002,8 @@ static int annotation_equals(spacebound_annotation_t *a, void *other) {
         return 1;
     }
     // A program's own implementation of the annotation type is not equal.
-    if (!other || !spacebound_object_is_dynamic_proxy(other) || b->handler || b->anno_type != a->anno_type
+    if (!other || !spacebound_object_is_dynamic_proxy(other) || b->proxy.handler || b->proxy.native_fn
+        || b->anno_type != a->anno_type
         || b->nmembers != a->nmembers) {
         return 0;
     }
