@@ -37,8 +37,12 @@ public class SystemFigures {
         System.out.println(system.getName().equals(System.getProperty("os.name")) + " " + system.getAvailableProcessors());
         long start = System.nanoTime();
         long own = system.getProcessCpuTime();
-        while (System.nanoTime() - start < 300_000_000) sink += Math.sqrt(start);
-        long spent = system.getProcessCpuTime() - own;
+        long spent;
+        // A busy machine gives a program little of its time, so this waits for its share.
+        do {
+            for (int i = 0; i < 100_000; i++) sink += Math.sqrt(start);
+            spent = system.getProcessCpuTime() - own;
+        } while (spent <= 50_000_000 && System.nanoTime() - start < 20_000_000_000L);
         System.out.println("own time " + (own > 0) + " " + (spent > 50_000_000));
         double ownLoad = system.getProcessCpuLoad(), load = system.getCpuLoad();
         System.out.println("loads " + (ownLoad >= 0 && ownLoad <= 1) + " " + (load >= 0 && load <= 1));
