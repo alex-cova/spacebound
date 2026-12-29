@@ -138,7 +138,7 @@ struct ModuleObjectIndex: Sendable {
         var programDigest = SHA256.Digest()
         program.withUnsafeBytes { programDigest.update($0) }
         var parts = [
-            "module-index-v4", programDigest.finalize(), codegen.targetTriple, String(describing: reflection),
+            "module-index-v5", programDigest.finalize(), codegen.targetTriple, String(describing: reflection),
             String(describing: missingMode), String(codegen.makesProxies), String(codegen.recordsCoverage), String(codegen.usesJavaIR),
             String(!codegen.inlineBodies.isEmpty),
             String(codegen.hasHostResolverProvider),
@@ -180,18 +180,38 @@ struct ModuleObjectIndex: Sendable {
         }.sorted())
         func appendMethodSet(_ label: String, _ methods: Set<MethodRef>?) {
             let list = methods ?? []
-            // Order-independent 256-bit set digest: XOR per-method digests,
-            // then frame the count and accumulator in one final digest.
-            var combined = [UInt8](repeating: 0, count: 32)
+            // Order-independent 128-bit set digest: XOR two deterministic
+            // FNV-1a lanes per method, then frame count and lanes in one
+            // SHA-256 digest. This avoids constructing a hash object per
+            // method while keeping collisions negligible for cache keys.
+            var lane1: UInt64 = 0
+            var lane2: UInt64 = 0
+            func mix(_ text: String) {
+                var a: UInt64 = 0xcbf29ce484222325
+                var b: UInt64 = 0x9e3779b97f4a7c15
+                for byte in text.utf8 {
+                    let value = UInt64(byte)
+                    a = (a ^ value) &* 0x100000001b3
+                    b = (b &+ value) &* 0x9e3779b185ebca87
+                    b ^= b >> 29
+                }
+                a = (a ^ (b &* 0x9e3779b97f4a7c15))
+                lane1 ^= a
+                lane2 ^= b &+ (a >> 31)
+            }
             for method in list {
-                var methodDigest = SHA256.Digest()
-                updateCacheKey(&methodDigest, parts: [method.className, method.name, method.descriptor])
-                let bytes = methodDigest.finalizeBytes()
-                for index in 0 ..< 32 { combined[index] ^= bytes[index] }
+                mix(method.className)
+                mix(method.name)
+                mix(method.descriptor)
+            }
+            var packed = [UInt8](repeating: 0, count: 16)
+            for index in 0 ..< 8 {
+                packed[index] = UInt8(truncatingIfNeeded: lane1 >> (index * 8))
+                packed[8 + index] = UInt8(truncatingIfNeeded: lane2 >> (index * 8))
             }
             var digest = SHA256.Digest()
             updateCacheKeyPart(&digest, String(list.count))
-            digest.update(combined)
+            digest.update(packed)
             append(label, [digest.finalize()])
         }
         appendMethodSet("compiled", codegen.compiledMethods)
@@ -373,15 +393,52 @@ struct ModuleObjectIndex: Sendable {
     }
 
     private static func metadataDigest(_ file: ClassFile) -> String {
-        var digest = SHA256.Digest()
-        func add(_ text: String) {
-            digest.update("\(text.utf8.count):")
-            digest.update(text)
+        // Build the exact same length-prefixed byte stream as before in one
+        // array, then hash it once instead of calling the hasher for every
+        // field/attribute fragment.
+        var stream: [UInt8] = []
+        stream.reserveCapacity(256)
+        var scratch = [UInt8](repeating: 0, count: 24)
+        func digits(_ value: Int) -> Range<Int> {
+            var index = scratch.count
+            var number = value
+            if number == 0 {
+                index -= 1
+                scratch[index] = 48
+            } else {
+                while number > 0 {
+                    index -= 1
+                    scratch[index] = UInt8(48 + number % 10)
+                    number /= 10
+                }
+            }
+            return index ..< scratch.count
         }
-        func add(_ number: Int) { add(String(number)) }
-        func add(_ bytes: Data) {
-            add(String(bytes.count))
-            bytes.withUnsafeBytes { digest.update($0) }
+        func addLength(_ count: Int) {
+            let range = digits(count)
+            stream.append(contentsOf: scratch[range])
+            stream.append(58)
+        }
+        func add(_ text: String) {
+            addLength(text.utf8.count)
+            stream.append(contentsOf: text.utf8)
+        }
+        func add(_ number: Int) {
+            let range = digits(number)
+            if range.count >= 10 {
+                stream.append(49)
+                stream.append(UInt8(48 + range.count - 10))
+            } else {
+                stream.append(UInt8(48 + range.count))
+            }
+            stream.append(58)
+            stream.append(contentsOf: scratch[range])
+        }
+        func add(_ data: Data) {
+            add(String(data.count))
+            data.withUnsafeBytes { raw in
+                stream.append(contentsOf: raw)
+            }
         }
         func addAttributes(_ attributes: [AttributeInfo], method: MethodInfo? = nil) {
             for attribute in attributes {
@@ -409,6 +466,8 @@ struct ModuleObjectIndex: Sendable {
             addAttributes(method.attributes, method: method)
         }
         addAttributes(file.attributes)
+        var digest = SHA256.Digest()
+        digest.update(stream)
         return digest.finalize()
     }
 

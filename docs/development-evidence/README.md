@@ -76,6 +76,9 @@ with `jmods`). Do not treat these as a guarantee for another host/toolchain.
 - `resource-image-fast/summary.json` — Boot `--dev` cold/edit/verify stats
   after edge-hashed resource dedup keys, memcmp nested-resource matching and
   grouped method sorting.
+- `module-index-stream/summary.json` — Boot `--dev` cold/edit/verify stats
+  after streamed metadata digests and 128-bit method-set digests, plus exact
+  metadata-digest equivalence across all 14,554 classes.
 
 ## LangCore benchmark
 
