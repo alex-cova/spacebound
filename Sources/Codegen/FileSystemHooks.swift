@@ -22,8 +22,12 @@ func fileSystemFunction(owner: String, name: String, descriptor: String) -> Stri
             "chmod0", "fchmod0", "utimes0", "futimes0", "futimens0", "lutimes0", "opendir0", "closedir",
             "readdir0", "read0", "write0", "getpwuid", "getgrgid", "getpwnam0", "getgrnam0", "strerror", "init",
             "statvfs0", "dup", "openat0", "rewind", "getlinelen", "unlinkat0", "mknod0", "renameat0",
-            "fstatat0", "fdopendir", "fgetxattr0", "fsetxattr0", "fremovexattr0", "flistxattr",
+            "fstatat0", "fdopendir", "fgetxattr0", "fsetxattr0", "fremovexattr0", "flistxattr", "exists0",
         ]
+        // Oracle's JDK 21.0.11 throws from `access0`; other builds return the errno.
+        if name == "access0", !returnsErrno(name: name, descriptor: descriptor) {
+            return "spacebound_nio_check_access"
+        }
         // `close`, `chown` and others also name the Java method that calls
         // the native one; `fchown0` and `closedir` do not differ that way.
         return natives.contains(name) ? "spacebound_nio_\(plain)" : nil
@@ -254,7 +258,11 @@ extension MethodEmitter {
     mutating func fieldAddress(_ key: String, of cls: String, in object: String, offset: Int) throws -> String {
         let layout = try self.layout(of: cls)
         guard let slot = layout.fields[key] else {
-            throw fail("internal error: no field \(cls).\(key)", at: offset)
+            // Every caller names a private field of the JDK, which differs between JDK builds.
+            throw fail(
+                "this JDK's \(dotted(cls)) has no field \(key), which Spacebound reads; "
+                    + "build with a JDK that Spacebound supports (see README.md, JDK licensing and recommended builds)",
+                at: offset)
         }
         let address = fresh("%fdf")
         emit("  \(address) = getelementptr i8, ptr \(object), i64 \(slot.byteOffset)")
@@ -292,28 +300,39 @@ extension MethodEmitter {
         return type == .object(fileAttributes) ? nil : value
     }
 
-    /// Copies what `stat` found into the object the native method fills.
+    /// Copies what `stat` found into the object the native method fills. The
+    /// JDK builds differ in the fields after `st_ctime_nsec`: some have no
+    /// `st_birthtime_nsec`, and JDK 27 adds `birthtime_available`. Those are
+    /// set when the class has them.
     mutating func emitFileAttributes(into object: String, offset: Int) throws {
-        let fields = [
+        let fields: [(key: String, required: Bool)] = [
             "st_mode:I", "st_ino:J", "st_dev:J", "st_rdev:J", "st_nlink:I", "st_uid:I", "st_gid:I", "st_size:J",
             "st_atime_sec:J", "st_atime_nsec:J", "st_mtime_sec:J", "st_mtime_nsec:J", "st_ctime_sec:J",
-            "st_ctime_nsec:J", "st_birthtime_sec:J", "st_birthtime_nsec:J",
-        ]
+            "st_ctime_nsec:J",
+        ].map { ($0, true) } + ["st_birthtime_sec:J", "st_birthtime_nsec:J", "birthtime_available:Z"].map { ($0, false) }
+        let layout = try self.layout(of: fileAttributes).fields
         let found = fresh("%sta")
         declares.insert("declare ptr @spacebound_nio_attributes()")
         emit("  \(found) = call ptr @spacebound_nio_attributes()")
         for (index, field) in fields.enumerated() {
-            let address = try fieldAddress(field, of: fileAttributes, in: object, offset: offset)
+            guard let slot = layout[field.key] else {
+                if !field.required { continue }
+                throw fail(
+                    "this JDK's \(dotted(fileAttributes)) has no field \(field.key), which Spacebound fills from stat; "
+                        + "build with a JDK that Spacebound supports (see README.md, JDK licensing and recommended builds)", at: offset)
+            }
+            let address = fresh("%fdf")
+            emit("  \(address) = getelementptr i8, ptr \(object), i64 \(slot.byteOffset)")
             let source = fresh("%sts")
             let value = fresh("%stv")
             emit("  \(source) = getelementptr i64, ptr \(found), i64 \(index)")
             emit("  \(value) = load i64, ptr \(source)")
-            if field.hasSuffix(":I") {
-                let narrow = fresh("%stn")
-                emit("  \(narrow) = trunc i64 \(value) to i32")
-                emit("  store i32 \(narrow), ptr \(address)")
-            } else {
+            if slot.llvmType == "i64" {
                 emit("  store i64 \(value), ptr \(address)")
+            } else {
+                let narrow = fresh("%stn")
+                emit("  \(narrow) = trunc i64 \(value) to \(slot.llvmType)")
+                emit("  store \(slot.llvmType) \(narrow), ptr \(address)")
             }
         }
     }
@@ -345,9 +364,21 @@ extension MethodEmitter {
 }
 
 /// Native methods declared to throw `UnixException`.
-func throwsUnixException(owner: String, name: String) -> Bool {
+func throwsUnixException(owner: String, name: String, descriptor: String) -> Bool {
     owner == bsdNatives || owner == "sun/nio/fs/UnixFileSystem"
-        || owner == unixNatives && !["stat0", "access0", "strerror", "init"].contains(name)
+        || owner == unixNatives && !returnsErrno(name: name, descriptor: descriptor)
+            && !["exists0", "strerror", "init"].contains(name)
+}
+
+/// Natives of `UnixNativeDispatcher` that return the errno instead of
+/// throwing. JDK builds differ: `access0` returns `int` in most and `void` in
+/// Oracle's 21.0.11.
+private func returnsErrno(name: String, descriptor: String) -> Bool {
+    switch name {
+    case "stat0": return true
+    case "access0": return descriptor.hasSuffix(")I")
+    default: return false
+    }
 }
 
 func fillsFileAttributes(owner: String, descriptor: String) -> Bool {

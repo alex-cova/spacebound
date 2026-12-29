@@ -491,14 +491,14 @@ extension MethodEmitter {
         let call = "call \(returns) @\(function)(\(arguments.joined(separator: ", ")))"
         guard let returnType = parsed.returns else {
             emit("  \(call)")
-            if throwsUnixException(owner: owner, name: name) { try emitUnixExceptionCheck(offset: offset) }
+            if throwsUnixException(owner: owner, name: name, descriptor: descriptor) { try emitUnixExceptionCheck(offset: offset) }
             if let attributes { try emitFileAttributes(into: attributes, offset: offset) }
             emitPendingCheck(at: offset)
             return
         }
         let result = fresh("%hk")
         emit("  \(result) = \(call)")
-        if throwsUnixException(owner: owner, name: name) { try emitUnixExceptionCheck(offset: offset) }
+        if throwsUnixException(owner: owner, name: name, descriptor: descriptor) { try emitUnixExceptionCheck(offset: offset) }
         if let attributes { try emitFileAttributes(into: attributes, offset: offset) }
         switch returnType {
         case .int, .float: pushIntValue(result, depth: &depth)
