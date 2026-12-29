@@ -38,7 +38,7 @@ check() { # name main-class [build flags...]
   if [ "$bad" = 0 ]; then echo "ok $name"; else fail=1; fi
 }
 
-for main in ClassPrint ClassUse BuiltinInterfaces RecordValues InitRace; do
+for main in ClassPrint ClassUse BuiltinInterfaces RecordValues InitRace InitOrder; do
   check "$main" "$main"
   check "$main-reflection" "$main" --reflection=full
 done
@@ -46,5 +46,6 @@ export SPACEBOUND_GC_STRESS=50
 check ClassPrint-gc-stress ClassPrint
 check BuiltinInterfaces-gc-stress BuiltinInterfaces
 check InitRace-gc-stress InitRace
+check InitOrder-gc-stress InitOrder
 
 if [ "$fail" = 0 ]; then echo "CLASSES PASSED"; else echo "CLASSES FAILED"; exit 1; fi

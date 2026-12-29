@@ -2815,6 +2815,34 @@ struct MethodEmitter {
     /// those that the instruction just lowered has initialized on every path.
     var initializedClasses: Set<String> = []
     var provenClasses: Set<String> = []
+    /// The classes whose guards return at once in this method, because the
+    /// class is initialized or the running thread is initializing it (JVMS
+    /// §5.5). A `<clinit>` runs after its guard has initialized the
+    /// superclasses and interfaces, on the thread that initializes them or
+    /// after they are done: all the guards that guard calls, transitively.
+    /// A static method is entered only through the guard of its class (calls,
+    /// lambdas, method handles and reflection all run it first), and its own
+    /// code calls static methods of the class without one: that guard only.
+    /// Its superclasses can still be in progress on another thread, when one
+    /// of them initializes this class. Instance methods and constructors keep
+    /// every guard: an instance, or a subclass, can reach another thread while
+    /// an initializer runs, and that thread must wait at its first static use.
+    lazy var selfInitialized: Set<String> = {
+        var out = Set<String>()
+        func visit(_ name: String?) {
+            guard let name, let cls = initGuardClass(for: name, context: context), out.insert(cls).inserted else {
+                return
+            }
+            visit(context.hierarchy.classes[cls]?.superClass)
+            (context.interfaceClinits[cls] ?? []).forEach(visit)
+        }
+        if method.name == "<clinit>" {
+            visit(classFile.thisClass)
+        } else if method.accessFlags & 0x0008 != 0, let cls = initGuardClass(for: classFile.thisClass, context: context) {
+            out.insert(cls)
+        }
+        return out
+    }()
     /// For summaries, by instruction offset: the calls that run one compiled
     /// method, those that do nothing, and what may run a class initializer.
     var directTargets: [Int: MethodRef] = [:]
@@ -5461,7 +5489,7 @@ struct MethodEmitter {
     mutating func emitGuard(for target: String, at offset: Int, proves: Bool = false) throws {
         guard let cls = initGuardClass(for: target, context: context) else { return }
         // A held lock is released by the check that follows the call.
-        if initializedClasses.contains(cls), heldBuilderLock == nil { return }
+        if initializedClasses.contains(cls) || selfInitialized.contains(cls), heldBuilderLock == nil { return }
         if proves { provenClasses.insert(cls) }
         initializerCalls.insert(offset)
         let guardName = mangleGuard(className: cls)

@@ -1,0 +1,73 @@
+ir-old Guards.down guard_calls=1
+ir-old Guards.leaf guard_calls=0
+ir-new Guards.down guard_calls=0
+ir-new Guards.leaf guard_calls=0
+## round 1 load 10.66 8.37 7.94
+old case=recursion_class_with_clinit ns_per_level=6.730 checksum=200000000
+old case=recursion_class_without_clinit ns_per_level=5.675 checksum=200000000
+old case=leaf_call_own_class_with_clinit ns_per_call=1.168 checksum=200000000
+old case=leaf_call_other_class_without_clinit ns_per_call=1.175 checksum=200000000
+new case=recursion_class_with_clinit ns_per_level=5.763 checksum=200000000
+new case=recursion_class_without_clinit ns_per_level=5.683 checksum=200000000
+new case=leaf_call_own_class_with_clinit ns_per_call=0.315 checksum=200000000
+new case=leaf_call_other_class_without_clinit ns_per_call=1.160 checksum=200000000
+java case=recursion_class_with_clinit ns_per_level=0.449 checksum=200000000
+java case=recursion_class_without_clinit ns_per_level=0.449 checksum=200000000
+java case=leaf_call_own_class_with_clinit ns_per_call=0.242 checksum=200000000
+java case=leaf_call_other_class_without_clinit ns_per_call=0.253 checksum=200000000
+## round 2 load 10.29 8.33 7.93
+old case=recursion_class_with_clinit ns_per_level=6.650 checksum=200000000
+old case=recursion_class_without_clinit ns_per_level=5.752 checksum=200000000
+old case=leaf_call_own_class_with_clinit ns_per_call=1.210 checksum=200000000
+old case=leaf_call_other_class_without_clinit ns_per_call=1.175 checksum=200000000
+new case=recursion_class_with_clinit ns_per_level=5.719 checksum=200000000
+new case=recursion_class_without_clinit ns_per_level=5.761 checksum=200000000
+new case=leaf_call_own_class_with_clinit ns_per_call=0.263 checksum=200000000
+new case=leaf_call_other_class_without_clinit ns_per_call=1.192 checksum=200000000
+java case=recursion_class_with_clinit ns_per_level=0.471 checksum=200000000
+java case=recursion_class_without_clinit ns_per_level=0.581 checksum=200000000
+java case=leaf_call_own_class_with_clinit ns_per_call=0.252 checksum=200000000
+java case=leaf_call_other_class_without_clinit ns_per_call=0.251 checksum=200000000
+## round 3 load 9.33 8.18 7.89
+old case=recursion_class_with_clinit ns_per_level=6.725 checksum=200000000
+old case=recursion_class_without_clinit ns_per_level=5.485 checksum=200000000
+old case=leaf_call_own_class_with_clinit ns_per_call=1.327 checksum=200000000
+old case=leaf_call_other_class_without_clinit ns_per_call=1.201 checksum=200000000
+new case=recursion_class_with_clinit ns_per_level=5.595 checksum=200000000
+new case=recursion_class_without_clinit ns_per_level=5.708 checksum=200000000
+new case=leaf_call_own_class_with_clinit ns_per_call=0.262 checksum=200000000
+new case=leaf_call_other_class_without_clinit ns_per_call=1.230 checksum=200000000
+java case=recursion_class_with_clinit ns_per_level=0.576 checksum=200000000
+java case=recursion_class_without_clinit ns_per_level=0.588 checksum=200000000
+java case=leaf_call_own_class_with_clinit ns_per_call=0.261 checksum=200000000
+java case=leaf_call_other_class_without_clinit ns_per_call=0.269 checksum=200000000
+## round 4 load 9.22 8.18 7.89
+old case=recursion_class_with_clinit ns_per_level=6.902 checksum=200000000
+old case=recursion_class_without_clinit ns_per_level=6.436 checksum=200000000
+old case=leaf_call_own_class_with_clinit ns_per_call=1.649 checksum=200000000
+old case=leaf_call_other_class_without_clinit ns_per_call=1.486 checksum=200000000
+new case=recursion_class_with_clinit ns_per_level=6.688 checksum=200000000
+new case=recursion_class_without_clinit ns_per_level=6.244 checksum=200000000
+new case=leaf_call_own_class_with_clinit ns_per_call=0.330 checksum=200000000
+new case=leaf_call_other_class_without_clinit ns_per_call=1.432 checksum=200000000
+java case=recursion_class_with_clinit ns_per_level=0.919 checksum=200000000
+java case=recursion_class_without_clinit ns_per_level=1.045 checksum=200000000
+java case=leaf_call_own_class_with_clinit ns_per_call=0.295 checksum=200000000
+java case=leaf_call_other_class_without_clinit ns_per_call=0.336 checksum=200000000
+## round 5 load 9.36 8.23 7.91
+old case=recursion_class_with_clinit ns_per_level=9.863 checksum=200000000
+old case=recursion_class_without_clinit ns_per_level=8.179 checksum=200000000
+old case=leaf_call_own_class_with_clinit ns_per_call=1.743 checksum=200000000
+old case=leaf_call_other_class_without_clinit ns_per_call=1.463 checksum=200000000
+new case=recursion_class_with_clinit ns_per_level=6.179 checksum=200000000
+new case=recursion_class_without_clinit ns_per_level=6.496 checksum=200000000
+new case=leaf_call_own_class_with_clinit ns_per_call=0.371 checksum=200000000
+new case=leaf_call_other_class_without_clinit ns_per_call=1.471 checksum=200000000
+java case=recursion_class_with_clinit ns_per_level=1.004 checksum=200000000
+java case=recursion_class_without_clinit ns_per_level=0.945 checksum=200000000
+java case=leaf_call_own_class_with_clinit ns_per_call=0.298 checksum=200000000
+java case=leaf_call_other_class_without_clinit ns_per_call=0.334 checksum=200000000
+summary leaf_call_other_class_without_clinit     old median 1.201 min 1.175  new median 1.230 min 1.160  java median 0.269 min 0.251
+summary leaf_call_own_class_with_clinit          old median 1.327 min 1.168  new median 0.315 min 0.262  java median 0.261 min 0.242
+summary recursion_class_with_clinit              old median 6.730 min 6.650  new median 5.763 min 5.595  java median 0.576 min 0.449
+summary recursion_class_without_clinit           old median 5.752 min 5.485  new median 5.761 min 5.683  java median 0.588 min 0.449
