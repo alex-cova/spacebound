@@ -65,8 +65,52 @@ check GcGenerations 1000 97
 check GcMoves 20000
 check GcBuilders 1000 97
 check StackObjects 1000 97
+# StackSlots relies on an explicit System.gc(), which collecting-off mode
+# disables, so run it like FinalizerTest with collection enabled/stressed.
+"$SPACEBOUND" build -o "$NATIVE_OUT/StackSlots" --main-class StackSlots \
+  --jdk "$JAVA_HOME" "$CLASSES" > "$NATIVE_OUT/StackSlots.build.log" 2>&1 || {
+  echo "FAIL StackSlots: spacebound build failed"; tail -5 "$NATIVE_OUT/StackSlots.build.log"; fail=1
+}
+if [ -x "$NATIVE_OUT/StackSlots" ]; then
+  java -cp "$CLASSES" StackSlots >"$NATIVE_OUT/StackSlots.jvm.out" 2>&1
+  run "StackSlots on" StackSlots SPACEBOUND_GC=1
+  run "StackSlots stress=1000" StackSlots SPACEBOUND_GC_STRESS=1000 SPACEBOUND_GC_VERIFY=1
+  run "StackSlots stress=97" StackSlots SPACEBOUND_GC_STRESS=97 SPACEBOUND_GC_VERIFY=1
+fi
 check AllocDrop 20000
 check NoGarbage
+# finalize() runs once for dead objects with overrides, and an exception from
+# one finalizer does not stop the handler. A live array of finalizable objects
+# exercises pointer updates while the collector moves them.
+"$SPACEBOUND" build -o "$NATIVE_OUT/FinalizerTest" --main-class FinalizerTest \
+  --jdk "$JAVA_HOME" "$CLASSES" >"$NATIVE_OUT/FinalizerTest.build.log" 2>&1 || {
+  echo "FAIL FinalizerTest: spacebound build failed"; tail -5 "$NATIVE_OUT/FinalizerTest.build.log"; fail=1
+}
+if [ -x "$NATIVE_OUT/FinalizerTest" ]; then
+  java -cp "$CLASSES" FinalizerTest >"$NATIVE_OUT/FinalizerTest.jvm.out" 2>&1
+  run "FinalizerTest on" FinalizerTest SPACEBOUND_GC=1
+  run "FinalizerTest stress=1000" FinalizerTest SPACEBOUND_GC_STRESS=1000
+fi
+
+# A heap limit raises a catchable OutOfMemoryError and collection recovers.
+"$SPACEBOUND" build -o "$NATIVE_OUT/HeapLimit" --main-class HeapLimit \
+  --jdk "$JAVA_HOME" "$CLASSES" >"$NATIVE_OUT/HeapLimit.build.log" 2>&1 || {
+  echo "FAIL HeapLimit: spacebound build failed"; tail -5 "$NATIVE_OUT/HeapLimit.build.log"; fail=1
+}
+if [ -x "$NATIVE_OUT/HeapLimit" ]; then
+  java -Xmx16m -cp "$CLASSES" HeapLimit >"$NATIVE_OUT/HeapLimit.jvm.out" 2>&1
+  SPACEBOUND_MAX_HEAP=16M "$NATIVE_OUT/HeapLimit" >"$NATIVE_OUT/HeapLimit.sb.out" 2>&1 || {
+    echo "FAIL HeapLimit: native exited nonzero"; fail=1
+  }
+  if cmp -s "$NATIVE_OUT/HeapLimit.jvm.out" "$NATIVE_OUT/HeapLimit.sb.out"; then
+    echo "ok HeapLimit"
+  else
+    echo "FAIL HeapLimit: output differs"
+    diff "$NATIVE_OUT/HeapLimit.jvm.out" "$NATIVE_OUT/HeapLimit.sb.out" | head -10 || true
+    fail=1
+  fi
+fi
+
 # Objects that never leave their method are not in the heap.
 if SPACEBOUND_GC_LOG=1 "$NATIVE_OUT/NoGarbage" 2>&1 | grep "gc 1:"; then
   echo "FAIL NoGarbage: collects"; fail=1

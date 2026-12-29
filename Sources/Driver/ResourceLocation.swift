@@ -1,4 +1,9 @@
 import Foundation
+#if canImport(Darwin)
+import Darwin
+#elseif canImport(Glibc)
+import Glibc
+#endif
 #if canImport(Compression)
 import Compression
 #else
@@ -26,7 +31,12 @@ struct ResourceLocation {
             defer { buffer.deallocate() }
             let count = compression_decode_buffer(buffer, bytes.count + 1,
                 source.bindMemory(to: UInt8.self).baseAddress! + offset, compressedSize, nil, COMPRESSION_ZLIB)
-            return count == bytes.count && bytes.elementsEqual(UnsafeBufferPointer(start: buffer, count: count))
+            guard count == bytes.count else { return false }
+            guard count > 0 else { return true }
+            return bytes.withUnsafeBytes { raw in
+                guard let base = raw.baseAddress else { return false }
+                return memcmp(base, buffer, count) == 0
+            }
         }
         #else
         // The loader found that the entry it read has this checksum.

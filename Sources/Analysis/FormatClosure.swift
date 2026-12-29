@@ -481,6 +481,11 @@ public final class FormatCollectionCache: @unchecked Sendable {
     private var collections: [Key: FormatCollection] = [:]
     private var names: [String: Bool] = [:]
     private let fileURL: URL?
+    private var deltaNames: [String: Bool] = [:]
+    private var deltaCollections: [Key: FormatCollection] = [:]
+    private var pendingNames: [String: Bool] = [:]
+    private var pendingCollections: [Key: FormatCollection] = [:]
+    private var baseValid = false
     private var dirty = false
 
     public init() { fileURL = nil }
@@ -490,15 +495,17 @@ public final class FormatCollectionCache: @unchecked Sendable {
         load()
     }
 
-    fileprivate func collection(for ref: MethodRef, classDigest: String) -> FormatCollection? {
+    func collection(for ref: MethodRef, classDigest: String) -> FormatCollection? {
         collections[Key(
             className: ref.className, name: ref.name, descriptor: ref.descriptor,
             classDigest: classDigest)]
     }
-    fileprivate func store(_ collection: FormatCollection, for ref: MethodRef, classDigest: String) {
-        collections[Key(
+    func store(_ collection: FormatCollection, for ref: MethodRef, classDigest: String) {
+        let key = Key(
             className: ref.className, name: ref.name, descriptor: ref.descriptor,
-            classDigest: classDigest)] = collection
+            classDigest: classDigest)
+        collections[key] = collection
+        pendingCollections[key] = collection
         dirty = true
     }
     fileprivate func classNamesFormat(_ classFile: ClassFile) -> Bool {
@@ -506,8 +513,104 @@ public final class FormatCollectionCache: @unchecked Sendable {
         if let cached = names[digest] { return cached }
         let value = namesFormat(classFile)
         names[digest] = value
+        pendingNames[digest] = value
         dirty = true
         return value
+    }
+
+    private func decodeCollection(_ bytes: [UInt8], start: Int, end: Int) -> FormatCollection? {
+        var payload = SummaryReader(bytes: bytes, start: start, end: end)
+        guard let unknown = payload.bool(), let siteCount = payload.u32(),
+            let siteCount = Int(exactly: siteCount)
+        else { return nil }
+        var sites: [FormatSite] = []
+        for _ in 0 ..< siteCount {
+            guard let caller = payload.methodRef(), let kind = payload.u8() else { return nil }
+            let arg: FormatArg
+            switch kind {
+            case 0:
+                guard let text = payload.string() else { return nil }
+                arg = .constant(text)
+            case 1:
+                guard let slot = payload.int() else { return nil }
+                arg = .param(slot)
+            case 2:
+                arg = .unknown
+            default:
+                return nil
+            }
+            sites.append(FormatSite(caller: caller, arg: arg))
+        }
+        guard let callCount = payload.u32(), let callCount = Int(exactly: callCount) else { return nil }
+        var calls: [RecordedCall] = []
+        for _ in 0 ..< callCount {
+            guard let caller = payload.methodRef(), let callee = payload.methodRef(),
+                let operandCount = payload.u32(), let operandCount = Int(exactly: operandCount)
+            else { return nil }
+            var operands: [StackVal] = []
+            for _ in 0 ..< operandCount {
+                guard let kind = payload.u8() else { return nil }
+                switch kind {
+                case 0:
+                    guard let text = payload.string() else { return nil }
+                    operands.append(.constant(text))
+                case 1:
+                    guard let type = payload.string() else { return nil }
+                    operands.append(.type(type))
+                case 2:
+                    guard let slot = payload.int() else { return nil }
+                    operands.append(.param(slot))
+                case 3:
+                    operands.append(.other)
+                default:
+                    return nil
+                }
+            }
+            guard let trusted = payload.bool(), let hasReceiver = payload.bool() else { return nil }
+            calls.append(RecordedCall(
+                caller: caller, callee: callee, operands: operands,
+                trusted: trusted, hasReceiver: hasReceiver))
+        }
+        guard payload.position == end else { return nil }
+        return FormatCollection(sites: sites, calls: calls, unknown: unknown)
+    }
+
+    private func encodeCollection(_ collection: FormatCollection) -> [UInt8] {
+        var payload = SummaryWriter()
+        payload.bool(collection.unknown)
+        payload.u32(UInt32(collection.sites.count))
+        for site in collection.sites {
+            payload.methodRef(site.caller)
+            switch site.arg {
+            case .constant(let text):
+                payload.u8(0); payload.string(text)
+            case .param(let slot):
+                payload.u8(1); payload.int(slot)
+            case .unknown:
+                payload.u8(2)
+            }
+        }
+        payload.u32(UInt32(collection.calls.count))
+        for call in collection.calls {
+            payload.methodRef(call.caller)
+            payload.methodRef(call.callee)
+            payload.u32(UInt32(call.operands.count))
+            for operand in call.operands {
+                switch operand {
+                case .constant(let text):
+                    payload.u8(0); payload.string(text)
+                case .type(let type):
+                    payload.u8(1); payload.string(type)
+                case .param(let slot):
+                    payload.u8(2); payload.int(slot)
+                case .other:
+                    payload.u8(3)
+                }
+            }
+            payload.bool(call.trusted)
+            payload.bool(call.hasReceiver)
+        }
+        return payload.bytes
     }
 
     private func load() {
@@ -533,70 +636,122 @@ public final class FormatCollectionCache: @unchecked Sendable {
                 payloadLength <= reader.remaining
             else { return }
             let payloadEnd = reader.position + payloadLength
-            var payload = SummaryReader(bytes: bytes, start: reader.position, end: payloadEnd)
-            guard let unknown = payload.bool(), let siteCount = payload.u32(),
-                let siteCount = Int(exactly: siteCount)
+            guard let collection = decodeCollection(bytes, start: reader.position, end: payloadEnd)
             else { return }
-            var sites: [FormatSite] = []
-            for _ in 0 ..< siteCount {
-                guard let caller = payload.methodRef(), let kind = payload.u8() else { return }
-                let arg: FormatArg
-                switch kind {
-                case 0:
-                    guard let text = payload.string() else { return }
-                    arg = .constant(text)
-                case 1:
-                    guard let slot = payload.int() else { return }
-                    arg = .param(slot)
-                case 2:
-                    arg = .unknown
-                default:
-                    return
-                }
-                sites.append(FormatSite(caller: caller, arg: arg))
-            }
-            guard let callCount = payload.u32(), let callCount = Int(exactly: callCount) else { return }
-            var calls: [RecordedCall] = []
-            for _ in 0 ..< callCount {
-                guard let caller = payload.methodRef(), let callee = payload.methodRef(),
-                    let operandCount = payload.u32(), let operandCount = Int(exactly: operandCount)
-                else { return }
-                var operands: [StackVal] = []
-                for _ in 0 ..< operandCount {
-                    guard let kind = payload.u8() else { return }
-                    switch kind {
-                    case 0:
-                        guard let text = payload.string() else { return }
-                        operands.append(.constant(text))
-                    case 1:
-                        guard let type = payload.string() else { return }
-                        operands.append(.type(type))
-                    case 2:
-                        guard let slot = payload.int() else { return }
-                        operands.append(.param(slot))
-                    case 3:
-                        operands.append(.other)
-                    default:
-                        return
-                    }
-                }
-                guard let trusted = payload.bool(), let hasReceiver = payload.bool() else { return }
-                calls.append(RecordedCall(
-                    caller: caller, callee: callee, operands: operands,
-                    trusted: trusted, hasReceiver: hasReceiver))
-            }
             reader.position = payloadEnd
             let key = Key(
                 className: className, name: name, descriptor: descriptor, classDigest: digest)
-            loaded[key] = FormatCollection(sites: sites, calls: calls, unknown: unknown)
+            loaded[key] = collection
         }
+        guard reader.position == bytes.count else { return }
         names = loadedNames
         collections = loaded
+        baseValid = true
         dirty = false
+        loadDelta()
+    }
+
+    private static let deltaMagic: [UInt8] = Array("SBFD".utf8)
+
+    private func loadDelta() {
+        guard let fileURL else { return }
+        let deltaURL = fileURL.appendingPathExtension("delta")
+        guard FileManager.default.fileExists(atPath: deltaURL.path),
+            let data = try? Data(contentsOf: deltaURL)
+        else { return }
+        let bytes = [UInt8](data)
+        guard bytes.count >= 12, Array(bytes[0 ..< 4]) == Self.deltaMagic else { return }
+        var reader = SummaryReader(bytes: bytes, start: 4, end: bytes.count)
+        guard let version = reader.u32(), version == 1,
+            let namesCount = reader.u32(), let namesCount = Int(exactly: namesCount),
+            namesCount <= 1_000_000
+        else { return }
+        var loadedNames: [String: Bool] = [:]
+        for _ in 0 ..< namesCount {
+            guard let digest = reader.rawString(), let value = reader.bool() else { return }
+            loadedNames[digest] = value
+        }
+        guard let collectionCount = reader.u32(), let collectionCount = Int(exactly: collectionCount),
+            collectionCount <= 1_000_000
+        else { return }
+        var loaded: [Key: FormatCollection] = [:]
+        for _ in 0 ..< collectionCount {
+            guard let className = reader.rawString(), let name = reader.rawString(),
+                let descriptor = reader.rawString(), let digest = reader.rawString(),
+                let payloadLength = reader.u32(), let payloadLength = Int(exactly: payloadLength),
+                payloadLength <= reader.remaining
+            else { return }
+            let payloadEnd = reader.position + payloadLength
+            guard let collection = decodeCollection(bytes, start: reader.position, end: payloadEnd)
+            else { return }
+            reader.position = payloadEnd
+            let key = Key(
+                className: className, name: name, descriptor: descriptor, classDigest: digest)
+            loaded[key] = collection
+        }
+        guard reader.position == bytes.count else { return }
+        deltaNames = loadedNames
+        deltaCollections = loaded
+        for (digest, value) in loadedNames { names[digest] = value }
+        for (key, value) in loaded { collections[key] = value }
+    }
+
+    private func encodeDelta(names: [String: Bool], collections: [Key: FormatCollection]) -> [UInt8] {
+        var writer = SummaryWriter()
+        writer.bytes = Self.deltaMagic
+        writer.u32(1)
+        let sortedNames = names.keys.sorted()
+        writer.u32(UInt32(sortedNames.count))
+        for digest in sortedNames {
+            writer.rawString(digest)
+            writer.bool(names[digest] ?? false)
+        }
+        let keys = collections.keys.sorted {
+            ($0.className, $0.name, $0.descriptor, $0.classDigest)
+                < ($1.className, $1.name, $1.descriptor, $1.classDigest)
+        }
+        writer.u32(UInt32(keys.count))
+        for key in keys {
+            guard let collection = collections[key] else { continue }
+            let payload = encodeCollection(collection)
+            writer.rawString(key.className)
+            writer.rawString(key.name)
+            writer.rawString(key.descriptor)
+            writer.rawString(key.classDigest)
+            writer.u32(UInt32(payload.count))
+            writer.bytes.append(contentsOf: payload)
+        }
+        return writer.bytes
     }
 
     func saveIfDirty(to fileURL: URL) {
         guard dirty else { return }
+        let deltaURL = fileURL.appendingPathExtension("delta")
+        var updatedNames = deltaNames
+        for (digest, value) in pendingNames { updatedNames[digest] = value }
+        var updatedCollections = deltaCollections
+        for (key, value) in pendingCollections { updatedCollections[key] = value }
+        let deltaBytes = encodeDelta(names: updatedNames, collections: updatedCollections)
+        let attributes = try? FileManager.default.attributesOfItem(atPath: fileURL.path)
+        let baseSize = (attributes?[.size] as? NSNumber)?.intValue ?? 0
+        let deltaLimit = min(1 << 20, max(64 << 10, baseSize / 4))
+        if baseValid, !updatedNames.isEmpty || !updatedCollections.isEmpty,
+            deltaBytes.count <= deltaLimit, updatedCollections.count <= 4096
+        {
+            do {
+                try FileManager.default.createDirectory(
+                    at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try Data(deltaBytes).write(to: deltaURL, options: .atomic)
+                deltaNames = updatedNames
+                deltaCollections = updatedCollections
+                pendingNames = [:]
+                pendingCollections = [:]
+                dirty = false
+                return
+            } catch {
+                // Fall through to a full atomic write if the delta cannot be saved.
+            }
+        }
         var writer = SummaryWriter()
         writer.bytes = Array("SBFF".utf8)
         writer.u32(1)
@@ -613,51 +768,24 @@ public final class FormatCollectionCache: @unchecked Sendable {
         writer.u32(UInt32(keys.count))
         for key in keys {
             guard let collection = collections[key] else { continue }
-            var payload = SummaryWriter()
-            payload.bool(collection.unknown)
-            payload.u32(UInt32(collection.sites.count))
-            for site in collection.sites {
-                payload.methodRef(site.caller)
-                switch site.arg {
-                case .constant(let text):
-                    payload.u8(0); payload.string(text)
-                case .param(let slot):
-                    payload.u8(1); payload.int(slot)
-                case .unknown:
-                    payload.u8(2)
-                }
-            }
-            payload.u32(UInt32(collection.calls.count))
-            for call in collection.calls {
-                payload.methodRef(call.caller)
-                payload.methodRef(call.callee)
-                payload.u32(UInt32(call.operands.count))
-                for operand in call.operands {
-                    switch operand {
-                    case .constant(let text):
-                        payload.u8(0); payload.string(text)
-                    case .type(let type):
-                        payload.u8(1); payload.string(type)
-                    case .param(let slot):
-                        payload.u8(2); payload.int(slot)
-                    case .other:
-                        payload.u8(3)
-                    }
-                }
-                payload.bool(call.trusted)
-                payload.bool(call.hasReceiver)
-            }
+            let payload = encodeCollection(collection)
             writer.string(key.className)
             writer.string(key.name)
             writer.string(key.descriptor)
             writer.string(key.classDigest)
-            writer.u32(UInt32(payload.bytes.count))
-            writer.bytes.append(contentsOf: payload.bytes)
+            writer.u32(UInt32(payload.count))
+            writer.bytes.append(contentsOf: payload)
         }
         do {
             try FileManager.default.createDirectory(
                 at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
             try Data(writer.bytes).write(to: fileURL, options: .atomic)
+            try? FileManager.default.removeItem(at: deltaURL)
+            deltaNames = [:]
+            deltaCollections = [:]
+            pendingNames = [:]
+            pendingCollections = [:]
+            baseValid = true
             dirty = false
         } catch {
             // A failed cache write only makes the next build recompute.

@@ -19,18 +19,16 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
-      # The last version listed is the default: parity runs on 21, and
-      # check-phase5.sh alone uses 27.
       - uses: actions/setup-java@v6
         with:
           distribution: corretto
-          java-version: 21
-      - name: Show toolchain
+          java-version: '21.0.11.10.1'
+      - name: Show toolchain and verify pinned JDK
         run: |
           swift --version
           clang --version
           java -version
-          ls "$JAVA_HOME/jmods/java.base.jmod"
+          scripts/check-jdk-pin.sh "$JAVA_HOME/bin/java" 21.0.11
       - name: Build, test, and compare with the JVM
         run: scripts/ci.sh
 
@@ -44,7 +42,9 @@ jobs:
       - uses: actions/setup-java@v6
         with:
           distribution: corretto
-          java-version: 21
+          java-version: '21.0.11.10.1'
+      - name: Verify pinned JDK
+        run: scripts/check-jdk-pin.sh "$JAVA_HOME/bin/java" 21.0.11
       - name: Compare -O0 and -O2
         run: SKIP_SUITE=spring scripts/check-opt-levels.sh
 
@@ -56,7 +56,9 @@ jobs:
       - uses: actions/setup-java@v6
         with:
           distribution: corretto
-          java-version: 21
+          java-version: '21.0.11.10.1'
+      - name: Verify pinned JDK
+        run: scripts/check-jdk-pin.sh "$JAVA_HOME/bin/java" 21.0.11
       - name: Compare -O0 and -O2
         run: scripts/check-opt-levels.sh spring
 
@@ -70,7 +72,9 @@ jobs:
       - uses: actions/setup-java@v6
         with:
           distribution: corretto
-          java-version: 21
+          java-version: '21.0.11.10.1'
+      - name: Verify pinned JDK
+        run: scripts/check-jdk-pin.sh "$JAVA_HOME/bin/java" 21.0.11
       - run: swift build -c release
       - name: Compare with the JVM
         run: scripts/check-boot.sh
@@ -85,7 +89,35 @@ jobs:
       - uses: actions/setup-java@v6
         with:
           distribution: corretto
-          java-version: 21
+          java-version: '21.0.11.10.1'
+      - name: Verify pinned JDK
+        run: scripts/check-jdk-pin.sh "$JAVA_HOME/bin/java" 21.0.11
       - run: swift build -c release
       - name: Compare with the JVM
         run: scripts/check-api.sh
+
+  budgets:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: corretto
+          java-version: '21.0.11.10.1'
+      - name: Verify pinned JDK
+        run: scripts/check-jdk-pin.sh "$JAVA_HOME/bin/java" 21.0.11
+      - name: Build release compiler
+        run: swift build -c release
+      - name: Check compile-time and binary-size budgets
+        env:
+          SPACEBOUND_BUDGET_RESULTS: /tmp/spacebound-budgets.json
+        run: python3 scripts/check-budgets.py
+      - name: Upload budget results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: budgets-${{ github.run_id }}
+          if-no-files-found: ignore
+          retention-days: 14
+          path: /tmp/spacebound-budgets.json

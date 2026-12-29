@@ -30,24 +30,51 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
-      - name: Install JDK 21 and tools
+      - name: Install pinned Corretto 21 and tools
         run: |
           apt-get update
           DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-            openjdk-21-jdk-headless python3 zip
-      - name: Show toolchain
+            curl ca-certificates python3 zip
+          version=21.0.11.10.1
+          case "$(uname -m)" in
+            x86_64)
+              archive=amazon-corretto-${version}-linux-x64.tar.gz
+              sha=5b4dc8817df13f88f9bfc434e5d018adb535889ff2fe0ccf758bcebcc216f394
+              ;;
+            aarch64)
+              archive=amazon-corretto-${version}-linux-aarch64.tar.gz
+              sha=bc419602d71d819bce147239fbdc48bfbc900fa1d60693537fb9a22bd6b86475
+              ;;
+            *) echo "unsupported Linux architecture: $(uname -m)" >&2; exit 2 ;;
+          esac
+          curl -fsSL "https://corretto.aws/downloads/resources/${version}/${archive}" -o "/tmp/${archive}"
+          echo "${sha}  /tmp/${archive}" | sha256sum -c -
+          mkdir -p /opt/corretto
+          tar -xzf "/tmp/${archive}" -C /opt/corretto
+          jdk=$(find /opt/corretto -mindepth 1 -maxdepth 1 -type d -name 'amazon-corretto-*' | head -1)
+          [ -n "$jdk" ] || { echo "Corretto archive did not unpack" >&2; exit 2; }
+          echo "JAVA_HOME=$jdk" >> "$GITHUB_ENV"
+          echo "${jdk}/bin" >> "$GITHUB_PATH"
+      - name: Show toolchain and verify pinned JDK
         run: |
           uname -a
           swift --version
           clang --version | head -1
           java -version
-          ls "$(java -XshowSettings:properties -version 2>&1 | sed -n 's/^ *java.home = //p')/jmods/java.base.jmod"
+          scripts/check-jdk-pin.sh "$JAVA_HOME/bin/java" 21.0.11
       - name: Build and run unit tests
         env:
           LANG: C.UTF-8
         run: |
           swift build -c release
-          swift test
+          TEST_CACHE=$(mktemp -d /tmp/spacebound-test-cache.XXXXXX)
+          SPACEBOUND_CACHE_DIR="$TEST_CACHE" swift test
+          if [ -n "$(ls -A "$TEST_CACHE")" ]; then
+            echo "unit tests wrote to SPACEBOUND_CACHE_DIR ($TEST_CACHE)" >&2
+            ls -la "$TEST_CACHE" >&2
+            exit 1
+          fi
+          rm -rf "$TEST_CACHE"
       - name: Run portable gates
         env:
           LANG: C.UTF-8

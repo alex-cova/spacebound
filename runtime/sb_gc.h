@@ -254,6 +254,8 @@ static size_t sb_gc_live = 0; // bytes that survived the last collection
 static size_t sb_gc_old_limit = (size_t)32 << 20; // a full collection comes when more than this is live
 static _Atomic size_t sb_gc_external = 0; // malloc memory noted since the last full one
 static _Atomic int sb_gc_want_full = 0;
+static size_t sb_gc_max_heap = 0; // SPACEBOUND_MAX_HEAP; 0 is unlimited
+static _Thread_local int sb_gc_limit_bypass = 0; // true while raising an OOM
 static int sb_gc_young = 0; // the running collection is a young one
 static int sb_gc_verify = 0; // check each young collection against a full one
 static int sb_gc_checking = 0; // that check is running
@@ -262,6 +264,44 @@ static size_t sb_gc_cycles = 0;
 static int sb_gc_moves = 1; // move survivors at all
 static int sb_gc_updating = 0; // references follow the objects that moved
 static size_t sb_gc_moved = 0; // objects that the last collection moved
+
+static inline size_t sb_gc_used_bytes(void) {
+    return sb_gc_live + atomic_load_explicit(&sb_gc_since, memory_order_relaxed);
+}
+
+static inline int sb_gc_over_heap_limit(void) {
+    return sb_gc_max_heap != 0 && sb_gc_used_bytes() > sb_gc_max_heap;
+}
+
+static size_t sb_gc_parse_size(const char *text) {
+    if (!text || !*text) {
+        return 0;
+    }
+    errno = 0;
+    char *end = NULL;
+    unsigned long long value = strtoull(text, &end, 10);
+    if (errno != 0 || end == text || value == 0) {
+        return 0;
+    }
+    size_t unit = 1;
+    if (*end == 'k' || *end == 'K') {
+        unit = (size_t)1 << 10;
+        end++;
+    } else if (*end == 'm' || *end == 'M') {
+        unit = (size_t)1 << 20;
+        end++;
+    } else if (*end == 'g' || *end == 'G') {
+        unit = (size_t)1 << 30;
+        end++;
+    }
+    if (*end == 'b' || *end == 'B') {
+        end++;
+    }
+    if (*end != '\0' || value > (unsigned long long)(SIZE_MAX / unit)) {
+        return 0;
+    }
+    return (size_t)value * unit;
+}
 
 typedef struct {
     void **items;
@@ -1555,6 +1595,16 @@ static void sb_gc_note_external(size_t bytes) {
 // What sb_gc_alloc does when the thread has no run of the right cells left.
 __attribute__((noinline)) static void *sb_gc_alloc_slow(size_t size, int kind) {
     sb_gc_check();
+    if (size == 0) {
+        size = 1;
+    }
+    if (sb_gc_max_heap && !sb_gc_limit_bypass && !sb_gc_collecting
+        && sb_gc_used_bytes() + size > sb_gc_max_heap) {
+        // A heap limit asks for a full collection before deciding the request
+        // cannot be satisfied; the allocation still succeeds so the caller
+        // can turn the limit hit into a catchable OutOfMemoryError.
+        sb_gc_collect();
+    }
     if (sb_gc_enabled) {
         if (sb_gc_stress && __atomic_add_fetch(&sb_gc_stress_count, 1, __ATOMIC_RELAXED) % sb_gc_stress == 0) {
             if (sb_gc_cycles % 8 == 7) {
@@ -1565,9 +1615,6 @@ __attribute__((noinline)) static void *sb_gc_alloc_slow(size_t size, int kind) {
         } else if (atomic_load_explicit(&sb_gc_since, memory_order_relaxed) >= sb_gc_threshold) {
             sb_gc_collect_some();
         }
-    }
-    if (size == 0) {
-        size = 1;
     }
     sb_gc_cache_t *cache = sb_gc_own_cache;
     void *p = NULL;
@@ -1597,6 +1644,10 @@ __attribute__((noinline)) static void *sb_gc_alloc_slow(size_t size, int kind) {
 // Zeroed memory of `kind`, or NULL when the system is out of memory. Does not
 // poll while the thread has a run: that is at most 64 allocations.
 static inline void *sb_gc_alloc(size_t size, int kind) {
+    if (sb_gc_max_heap && !sb_gc_limit_bypass
+        && sb_gc_used_bytes() + size > sb_gc_max_heap) {
+        return sb_gc_alloc_slow(size, kind);
+    }
     sb_gc_cache_t *cache = sb_gc_own_cache;
     if (cache && size <= SB_GC_SMALL_MAX) {
         int k = sb_gc_class_for(size);
@@ -1614,11 +1665,14 @@ static inline void *sb_gc_alloc(size_t size, int kind) {
 // SPACEBOUND_GC_STRESS=N collects every N allocations and moves all that can
 // move, SPACEBOUND_GC_VERIFY=1 checks each young collection,
 // SPACEBOUND_GC_MOVE=0 leaves all objects in place, and
+// SPACEBOUND_MAX_HEAP=<bytes|K|M|G> limits allocated plus live bytes and
+// raises OutOfMemoryError when a full collection cannot satisfy an allocation.
 // SPACEBOUND_GC_PERCENT=N collects after allocating N% of the live heap.
 static void sb_gc_start(void *stack_base) {
     const char *off = getenv("SPACEBOUND_GC");
     const char *log = getenv("SPACEBOUND_GC_LOG");
     const char *stress = getenv("SPACEBOUND_GC_STRESS");
+    const char *maxHeap = getenv("SPACEBOUND_MAX_HEAP");
     sb_gc_log = log && strcmp(log, "0") != 0;
     sb_gc_stress = stress ? strtol(stress, NULL, 10) : 0;
     if (sb_gc_stress < 0) {
@@ -1628,6 +1682,7 @@ static void sb_gc_start(void *stack_base) {
     sb_gc_verify = verify && strcmp(verify, "0") != 0;
     const char *moves = getenv("SPACEBOUND_GC_MOVE");
     sb_gc_moves = !(moves && strcmp(moves, "0") == 0);
+    sb_gc_max_heap = sb_gc_parse_size(maxHeap);
     const char *percent = getenv("SPACEBOUND_GC_PERCENT");
     if (percent) {
         long value = strtol(percent, NULL, 10);

@@ -25,12 +25,14 @@ rm -rf "$OUT" "$NATIVE_OUT"
 mkdir -p "$OUT/shared" "$OUT/a" "$OUT/b" "$OUT/jdk" "$NATIVE_OUT"
 
 javac --release 17 -d "$OUT/shared" "$FIX"/shared/shared/*.java
+cp "$FIX/shared/shared/pricing.txt" "$OUT/shared/shared/pricing.txt"
 javac --release 17 -cp "$OUT/shared" -d "$OUT/a" "$FIX"/project-a/a/*.java
 javac --release 17 -cp "$OUT/shared" -d "$OUT/b" "$FIX"/project-b/b/*.java
 javac --release 17 -d "$OUT/jdk" "$FIX"/jdk/*.java
 
 java -cp "$OUT/shared:$OUT/a" a.Main >"$NATIVE_OUT/a.jvm"
 java -cp "$OUT/shared:$OUT/b" b.Main >"$NATIVE_OUT/b.jvm"
+java -cp "$OUT/shared:$OUT/b" b.ResourceMain >"$NATIVE_OUT/b-resource.jvm"
 java -cp "$OUT/jdk" Main >"$NATIVE_OUT/jdk.jvm"
 
 fail=0
@@ -66,7 +68,9 @@ assert show["name"] == "pricing" and show["key"] == out["key"], show
 assert show["libraries"][0]["path"] == "libs/pricing.sbmeta", show["libraries"]
 assert len(show["inputs"]) == 2 and {i["role"] for i in show["inputs"]} == {"dependency", "project"}, show["inputs"]
 assert show["options"]["roots"] == [] and show["rootCount"] > 0, show["rootCount"]
-print("ok pack create metadata (%d classes, %d roots)" % (out["classes"], show["rootCount"]))
+assert show["resources"]["entries"] >= 1 and pathlib.Path(path, show["resources"]["path"]).exists(), show["resources"]
+print("ok pack create metadata (%d classes, %d roots, %d resources)" % (
+    out["classes"], show["rootCount"], show["resources"]["entries"]))
 PY
   # Same project/dependencies again: the content-addressed cache reuses it.
   "$SPACEBOUND" pack create --name pricing --cache-dir "$CACHE" \
@@ -113,6 +117,17 @@ assert s["cache_layers"]["module_index"]["hits"] == s["modules_reused"], s["cach
 assert s["objects_compiled"] == 0 and s["linked"] is True, s
 print("ok module index with pack (%d modules reused)" % s["modules_reused"])
 PY
+  # Project B reads a resource from the dependency without being given the
+  # dependency directory or jar; it comes from the pack's resources.zip.
+  "$SPACEBOUND" build --pack "$PACK_PATH" --cache-dir "$NATIVE_OUT/b-resource-cache" \
+    --main-class b.ResourceMain --stats-json "$NATIVE_OUT/build-b-resource.json" \
+    -o "$OUT/mainbr" "$OUT/b" >"$NATIVE_OUT/build-b-resource.log" 2>&1 || {
+    echo "FAIL pack resource build"; tail -60 "$NATIVE_OUT/build-b-resource.log"; fail=1; }
+  if [ "$fail" = 0 ]; then
+    "$OUT/mainbr" >"$NATIVE_OUT/br.out"
+    same "pack resource read" "$NATIVE_OUT/b-resource.jvm" "$NATIVE_OUT/br.out"
+  fi
+
   # Passing the original dependency directory for its resources is allowed
   # with --pack (the pack shadows its classes), but plain --lib still rejects it.
   "$SPACEBOUND" build --no-default-jdk --pack "$PACK_PATH" --cache-dir "$NATIVE_OUT/b-shadow-cache" \

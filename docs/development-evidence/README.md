@@ -2,7 +2,7 @@
 
 Raw summaries, toolchain/input provenance and selected raw build results for
 [`../development-compilation.md`](../development-compilation.md). Measured on
-2026-12-28 on Apple M1 Pro (10 cores), macOS 27.3, Swift 6.4.4, Apple Clang
+2026-12-28/29 on Apple M1 Pro (10 cores), macOS 27.3, Swift 6.4.4, Apple Clang
 21.0.0, JDK 21.0.11 (`/Users/alex/.sdkman/candidates/java/21.0.11-amzn`,
 with `jmods`). Do not treat these as a guarantee for another host/toolchain.
 
@@ -41,6 +41,44 @@ with `jmods`). Do not treat these as a guarantee for another host/toolchain.
   `watch-gate.log`, `session-restart.log` and `session-opt-in.log` recording
   debounce, restart, keep-previous-process, opt-in restart and signal cleanup
   observations.
+- `summary-delta/summary.json` — reachability and format-cache delta-sidecar
+  verification on LangCore (`--dev`, JDK 21): cold base write vs body-edit
+  delta append, unchanged base hashes, save time, and unit/driver test gates.
+- `runtime-gc/summary.json` — `SPACEBOUND_MAX_HEAP` heap-limit/OutOfMemoryError
+  and Cleaner results on JDK 21 and 27, plus the `check-gc.sh` gate.
+- `pack-resources/summary.json` — `scripts/check-packs.sh` result showing
+  project B reads a dependency resource from the pack `resources.zip` without
+  the dependency directory/JAR on the build input list.
+- `replay-fast-paths/summary.json` — LangCore body-edit before/after for the
+  already-applied-action fast paths in reachability summary replay.
+- `reachability-continuation/summary.json` — Boot `--dev` cold + body-edit
+  before/after stats and three-pass `--verify-reachability` for monotonic
+  reachability session continuation (with rewritten-class fallback).
+- `stack-slots/summary.json` — `StackSlots` GC fixture before/after output and
+  `check-gc.sh`/`swift test` results for clearing generated reference stack
+  slots.
+- `layout-cache/summary.json` — Boot `--dev` cold + body-edit stats, layout
+  cache hit/timings, two-pass continuation reuse and `--verify-reachability`
+  after consistent `CallClass` generation and structural layout caching.
+- `boot-runtime/summary.json` and `check-boot.log` — `scripts/check-boot.sh
+  --dev` JVM/native parity after fixing annotation-proxy dispatch.
+- `search-batch/summary.json` — Boot `--dev` cold/edit/verify stats after
+  batching searched-method replay and caching method-name buckets/ancestors.
+- `pack-metadata/summary.json` — compact `.sbmeta`/`pack.json` size reduction
+  and process-local metadata cache details, with `check-packs.sh` gate.
+- `module-index-fast/summary.json` — Boot `--dev` cold/edit/verify stats after
+  allocation-free cache-key hashing and direct module-index method-set hashing.
+- `object-link-path/summary.json` — Boot `--dev` cold/edit/verify stats after
+  linking cached objects directly from the object cache and avoiding temp
+  hard-links/paths for reused modules.
+- `module-index-set/summary.json` — Boot `--dev` cold/edit/verify stats after
+  replacing sorted method-set hashing with order-independent set digests.
+- `resource-image-fast/summary.json` — Boot `--dev` cold/edit/verify stats
+  after edge-hashed resource dedup keys, memcmp nested-resource matching and
+  grouped method sorting.
+- `module-index-stream/summary.json` — Boot `--dev` cold/edit/verify stats
+  after streamed metadata digests and 128-bit method-set digests, plus exact
+  metadata-digest equivalence across all 14,554 classes.
 
 ## LangCore benchmark
 

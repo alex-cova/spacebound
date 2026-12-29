@@ -1,0 +1,43 @@
+{
+  "body_edit": {
+    "reachability_outer_passes": 1,
+    "reachability_summary_delta_rewrites": 0,
+    "reachability_summary_delta_writes": 1,
+    "reachability_summary_full_compactions": 0,
+    "reachability_summary_full_writes": 0,
+    "reachability_summary_hits": 2167,
+    "reachability_summary_loaded": 2179,
+    "reachability_summary_misses": 12,
+    "reachability_summary_recorded": 12,
+    "reachability_summary_save_seconds": 0.00043904781341552734
+  },
+  "cold": {
+    "reachability_outer_passes": 1,
+    "reachability_summary_delta_rewrites": 0,
+    "reachability_summary_delta_writes": 0,
+    "reachability_summary_full_compactions": 0,
+    "reachability_summary_full_writes": 1,
+    "reachability_summary_hits": 0,
+    "reachability_summary_loaded": 0,
+    "reachability_summary_misses": 2179,
+    "reachability_summary_recorded": 2179,
+    "reachability_summary_save_seconds": 0.037145018577575684
+  },
+  "command_template": ".build/debug/spacebound build --dev --jdk <JDK21> --main-class LangCore --cache-dir <cache> --stats-json <stats> -o <app> <classes>",
+  "date": "2026-12-29",
+  "files_after_edit": {
+    "base_bin_bytes": 824898,
+    "base_files_unchanged": true,
+    "base_fmt_bytes": 1383508,
+    "bin_delta_bytes": 24124,
+    "fmt_delta_bytes": 38165,
+    "note": "exact stat sizes; base .bin and .fmt SHA-256 matched before/after the edit"
+  },
+  "gates": [
+    "swift test --filter FormatCollectionCacheTests",
+    "swift test --filter ReachabilitySummaryStoreTests",
+    "swift test --filter DevelopmentProfileTests"
+  ],
+  "host": "macOS 27.3 arm64, Apple M1 Pro 10 cores, Swift 6.4.4, Apple Clang 21.0.0",
+  "workload": "fixtures/core/src LangCore (8 classes), --dev --jdk JDK 21.0.11, debug compiler from working tree"
+}

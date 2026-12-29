@@ -1,0 +1,24 @@
+{
+  "date": "2026-12-29",
+  "host": "macOS 27.3 arm64, Apple M1 Pro, Swift 6.4.4, Apple Clang 21.0.0, JDK 21.0.11",
+  "workload": "fixtures/core LangCore body edit, --dev debug compiler",
+  "before": {
+    "total_seconds": 1.6964,
+    "reachability_seconds": 0.4730,
+    "summary_replay_seconds": 0.2787,
+    "summary_hits": 2167
+  },
+  "after": {
+    "total_seconds": 1.6761,
+    "reachability_seconds": 0.4557,
+    "summary_replay_seconds": 0.2638,
+    "summary_hits": 2167
+  },
+  "changes": [
+    "noteClass returns immediately when the class is already recorded (handling deferred signatures)",
+    "noteObjects returns immediately when already in classesWithObjects",
+    "noteInitialized returns immediately when already initialized (still notes objects)",
+    "enqueue returns immediately when the method is already reachable",
+    "noteMemberTypes returns immediately when already noted"
+  ]
+}

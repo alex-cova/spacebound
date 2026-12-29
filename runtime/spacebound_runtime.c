@@ -844,11 +844,20 @@ int spacebound_is_subclass(const char *child, const char *parent) {
 // Allocation.
 // ---------------------------------------------------------------------------
 
+static _Thread_local int spacebound_raising_oom = 0;
+
 static void *alloc_kind(int64_t size, int kind) {
     void *p = sb_gc_alloc((size_t)size, kind);
     if (!p) {
         fprintf(stderr, "spacebound: out of memory\n");
         exit(1);
+    }
+    if (!spacebound_raising_oom && !spacebound_pending && sb_gc_over_heap_limit()) {
+        spacebound_raising_oom = 1;
+        sb_gc_limit_bypass++;
+        spacebound_throw_builtin("java/lang/OutOfMemoryError", "Java heap space");
+        sb_gc_limit_bypass--;
+        spacebound_raising_oom = 0;
     }
     return p;
 }
@@ -1301,6 +1310,7 @@ void *spacebound_throw_obj(void *obj) {
 }
 
 static void throw_builtin_message(const char *class_name, void *message_obj) {
+    sb_gc_limit_bypass++;
     void *obj = NULL;
     // Allocate a real exception value so handlers can bind and rethrow it.
     spacebound_class_t *meta = lookup(class_name);
@@ -1313,22 +1323,27 @@ static void throw_builtin_message(const char *class_name, void *message_obj) {
         remember_exception_message(obj, message_obj);
     }
     capture(class_name, message_obj, obj);
+    sb_gc_limit_bypass--;
 }
 
 void spacebound_throw_builtin(const char *class_name, const char *message) {
+    sb_gc_limit_bypass++;
     void *message_obj = NULL;
     if (message) {
         message_obj = new_text(message, (int)strlen(message));
     }
     throw_builtin_message(class_name, message_obj);
+    sb_gc_limit_bypass--;
 }
 
 static void spacebound_throw_builtin_len(const char *class_name, const char *message, int len) {
+    sb_gc_limit_bypass++;
     void *message_obj = NULL;
     if (message) {
         message_obj = new_text(message, len);
     }
     throw_builtin_message(class_name, message_obj);
+    sb_gc_limit_bypass--;
 }
 
 // Intrinsic exception layout: {meta, message}. Matches what
@@ -32080,6 +32095,7 @@ static int natural_compare(void *left, void *right, const char *who) {
 
 int spacebound_slot_run = -1;
 int spacebound_slot_uncaught = -1;
+int spacebound_slot_finalize = -1;
 
 void spacebound_trap_builtin_call(void *recv, const char *method) {
     spacebound_class_t *meta = *(spacebound_class_t **)recv;
@@ -33892,6 +33908,62 @@ static reference_list_t cleared_references;
 static pthread_mutex_t cleared_mu = PTHREAD_MUTEX_INITIALIZER;
 static atomic_size_t cleared_count;
 
+typedef struct {
+    void *obj;
+    int ready;
+} finalizer_entry_t;
+
+static finalizer_entry_t *finalizer_entries = NULL;
+static size_t finalizer_count = 0;
+static size_t finalizer_capacity = 0;
+static pthread_mutex_t finalizer_mu = PTHREAD_MUTEX_INITIALIZER;
+static int finalizer_ready_new = 0;
+
+void spacebound_register_finalizer0(void *obj) {
+    if (!obj) {
+        return;
+    }
+    pthread_mutex_lock(&finalizer_mu);
+    if (finalizer_count == finalizer_capacity) {
+        size_t capacity = finalizer_capacity ? finalizer_capacity * 2 : 64;
+        finalizer_entry_t *grown = realloc(finalizer_entries, capacity * sizeof(*grown));
+        if (!grown) {
+            pthread_mutex_unlock(&finalizer_mu);
+            fprintf(stderr, "spacebound: out of memory in finalizer table\n");
+            exit(1);
+        }
+        finalizer_entries = grown;
+        finalizer_capacity = capacity;
+    }
+    finalizer_entries[finalizer_count++] = (finalizer_entry_t){.obj = obj, .ready = 0};
+    pthread_mutex_unlock(&finalizer_mu);
+}
+
+int spacebound_process_finalizers(void) {
+    void *obj = NULL;
+    pthread_mutex_lock(&finalizer_mu);
+    for (size_t i = 0; i < finalizer_count; i++) {
+        if (finalizer_entries[i].ready) {
+            obj = finalizer_entries[i].obj;
+            finalizer_entries[i] = finalizer_entries[--finalizer_count];
+            break;
+        }
+    }
+    pthread_mutex_unlock(&finalizer_mu);
+    if (!obj) {
+        return 0;
+    }
+    spacebound_class_t *meta = *(spacebound_class_t **)obj;
+    if (meta && meta->vtable && spacebound_slot_finalize >= 0
+        && spacebound_slot_finalize < meta->vtable_len) {
+        void (*finalize)(void *) = (void (*)(void *))meta->vtable[spacebound_slot_finalize];
+        if (finalize) {
+            finalize(obj);
+        }
+    }
+    return 1;
+}
+
 static void reference_list_push(reference_list_t *list, void *obj) {
     if (list->count == list->capacity) {
         list->capacity = list->capacity ? list->capacity * 2 : 64;
@@ -34044,6 +34116,11 @@ static void sb_gc_mark_roots(void) {
     for (int i = 0; i < SYSTEM_HOOKS; i++) {
         sb_gc_mark((uintptr_t)atomic_load(&system_hooks[i]));
     }
+    for (size_t i = 0; i < finalizer_count; i++) {
+        if (finalizer_entries[i].ready) {
+            sb_gc_mark((uintptr_t)finalizer_entries[i].obj);
+        }
+    }
     sb_gc_mark_range(&spacebound_main_thread, &spacebound_main_thread + 1);
     sb_gc_mark((uintptr_t)atomic_load(&main_group));
     sb_gc_mark_range(class_loaders, (char *)class_loaders + sizeof(class_loaders));
@@ -34101,6 +34178,11 @@ static void sb_gc_visit_weak(void) {
             sb_gc_visit(&e->s);
         }
     }
+    for (size_t i = 0; i < finalizer_count; i++) {
+        if (finalizer_entries[i].obj && sb_gc_is_live(finalizer_entries[i].obj)) {
+            sb_gc_visit(&finalizer_entries[i].obj);
+        }
+    }
 }
 
 static int sb_gc_mark_weak(void) {
@@ -34151,12 +34233,29 @@ static void sb_gc_clear_references(void) {
     met_references.count = 0;
     atomic_store(&cleared_count, cleared_references.count);
     // Full already is as good as another byte.
-    if (cleared_references.count > 0 && cleared_pipe[1] >= 0 && write(cleared_pipe[1], "", 1) < 0) {
+    if ((cleared_references.count > 0 || finalizer_ready_new)
+        && cleared_pipe[1] >= 0 && write(cleared_pipe[1], "", 1) < 0) {
         errno = 0;
     }
+    finalizer_ready_new = 0;
 }
 
 static void sb_gc_clear_weak(void) {
+    for (size_t i = 0; i < finalizer_count; i++) {
+        if (finalizer_entries[i].ready) {
+            continue;
+        }
+        if (!sb_gc_is_live(finalizer_entries[i].obj)) {
+            finalizer_entries[i].ready = 1;
+            sb_gc_mark((uintptr_t)finalizer_entries[i].obj);
+            finalizer_ready_new = 1;
+        }
+    }
+    if (finalizer_ready_new) {
+        do {
+            sb_gc_drain();
+        } while (sb_gc_mark_weak());
+    }
     sb_gc_clear_references();
     for (size_t i = 0; i < exception_buckets; i++) {
         exception_record_t **link = &exception_records[i];
@@ -35049,12 +35148,24 @@ long long spacebound_max_direct_memory(void) {
 }
 
 long long spacebound_heap_used(void) {
-    return (long long)(sb_gc_live + atomic_load(&sb_gc_since));
+    size_t used = sb_gc_live + atomic_load(&sb_gc_since);
+    if (sb_gc_max_heap && used > sb_gc_max_heap) {
+        used = sb_gc_max_heap;
+    }
+    return (long long)used;
 }
 
 long long spacebound_heap_size(void) {
     size_t since = atomic_load(&sb_gc_since);
-    return (long long)(sb_gc_live + (since > sb_gc_threshold ? since : sb_gc_threshold));
+    size_t size = sb_gc_live + (since > sb_gc_threshold ? since : sb_gc_threshold);
+    if (sb_gc_max_heap && size > sb_gc_max_heap) {
+        size = sb_gc_max_heap;
+    }
+    return (long long)size;
+}
+
+long long spacebound_max_heap(void) {
+    return sb_gc_max_heap ? (long long)sb_gc_max_heap : (long long)LLONG_MAX;
 }
 
 // java.security.Security, for the names of algorithms in a certificate.

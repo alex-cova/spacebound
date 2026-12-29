@@ -204,6 +204,11 @@ extension MethodEmitter {
         var originAt: [Int: Int] = [:]
         for insn in code.instructions where insn.opcode == .new_ && origins < 63 {
             originAt[insn.offset] = origins
+            if let name = newClassName(insn),
+                finalizeOverride(of: name, hierarchy: context.hierarchy) != nil
+            {
+                use.escaped |= 1 << UInt64(origins)
+            }
             origins += 1
         }
         for insn in code.instructions where origins < 63 && insn.opcode != .invokedynamic {
@@ -398,6 +403,13 @@ extension MethodEmitter {
         let found = calledMethod(at: index)
         calls.names[index] = .some(found)
         return found
+    }
+
+    private func newClassName(_ insn: Instruction) -> String? {
+        guard insn.opcode == .new_, case .constantPool(let index) = insn.operand,
+            case .class(let nameIndex) = try? poolEntry(index)
+        else { return nil }
+        return try? utf8(at: nameIndex)
     }
 
     private func calledConstant(_ insn: Instruction) -> Int? {

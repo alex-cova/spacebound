@@ -15,7 +15,8 @@ only makes the build take longer.
 | Reused | If this is unchanged | Saves |
 |---|---|---|
 | The executable (`builds`) | Inputs, options, compiler, Clang, JDK and `-o` | The whole build |
-| A method's reachability scan (`reachability`) | Class source digest, method code, session/call/initial-class state and structural shape context | Bytecode scanning, resolution and rules for unchanged methods; format-closure collections are cached separately |
+| A method's reachability scan (`reachability`) | Class source digest, method code, session/call/initial-class state and structural shape context | Bytecode scanning, resolution and rules for unchanged methods; format-closure collections are cached separately, and monotonic `findReachable` passes continue one session instead of replaying (stable generated call classes keep all Boot passes reused; searched-method names/types are batched per drain and method-name buckets/ancestors cached). Body edits append only new entries to `.bin.delta`/`.fmt.delta` sidecars until they compact at 1 MiB or 4,096 entries |
+| Layout/vtable numbering (`layout`) | Structural class/hierarchy/lambda-site shapes, libraries, reserved slots, toolchain and JDK identity | `vtableSlots`, shared vtable numbers and enum classes; per-class shape hashes are cached by source digest so body edits keep the layout cache hit (Boot edit layout 0.75 s → 0.35 s) |
 | A dependency pack (`packs`) | Inputs/project digests, options, compiler/toolchain, JDK identity and upstream libraries | Probe reachability, Clang and codegen for the dependency/JDK closure; cross-project builds reuse the `.sbmeta` archives (Spring Boot project B 64.4 s → 6.7 s) |
 | A module's object (`module-index`) | Its own source digest, its module signature, its context key, and the structural metadata of the classes its IR names | LLVM IR and Clang for that class |
 | One object (`objects`) | The LLVM IR of the class, the options and Clang | Clang for that class |
@@ -119,6 +120,28 @@ run) rather than hiding the full Clang stage. The remaining backend costs are
 visible in new stats: Boot Clang compile task sum 365.2 s, line-table fill
 2.9 s, cache store 23.1 s. Raw evidence:
 [`docs/development-evidence/phase5/summary.json`](development-evidence/phase5/summary.json).
+
+## CI budgets
+
+The `budgets` job in `.github/workflows/ci.yml` runs
+`python3 scripts/check-budgets.py` with the pinned JDK and release compiler.
+The ceilings and provenance live in `scripts/budgets.json`:
+
+- `langcore-cold`: median wall time of three clean `fixtures/core` `LangCore`
+  builds with fresh caches (`-O0`, default JDK), budget 30 s.
+- `langcore-warm-noop`: median wall time of three unchanged rebuilds against
+  one primed cache, budget 2 s.
+- Executable sizes: `fixtures/phase4` `Ops` at `-O0` and `-O2` (450 KB each)
+  and `fixtures/core` `LangCore` at `-O0` (10 MB).
+
+The ceilings are deliberately loose because hosted runners vary; they are
+regression fences, not benchmark claims. When intentionally changing a budget,
+measure on the pinned CI runner, record the new baseline and reason in the PR,
+and update `scripts/budgets.json` together with this section. The local
+baseline on Apple M1 Pro (10 cores), macOS 27.3, Corretto 21.0.11.10.1 was
+5.97 s cold, 0.13 s warm, 219,024 bytes for `Ops`, and 4,437,592 bytes for
+`LangCore`. `SPACEBOUND_BUDGET_RESULTS=/tmp/budgets.json` writes the machine
+readable results uploaded by CI.
 
 ## Benchmark protocol
 

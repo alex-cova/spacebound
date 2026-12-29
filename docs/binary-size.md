@@ -1,5 +1,10 @@
 # PetClinic binary size
 
+> CI also enforces small executable-size budgets for `fixtures/phase4` `Ops`
+> and `fixtures/core` `LangCore`; see `scripts/budgets.json` and the
+> [CI budgets](compiler-performance.md#ci-budgets) section. The PetClinic
+> figures below are measured outside the per-PR budget job.
+
 ## What was measured
 
 Spring PetClinic Kotlin 4.2.0 (pinned commit `a2a84574`) built with JDK 21

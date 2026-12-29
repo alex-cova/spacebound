@@ -90,6 +90,15 @@ struct ObjectCompiler: Sendable {
         }
     }
 
+    /// The cached object itself, without materializing a hard link or copy in
+    /// a temporary directory. The linker can read the cache file directly
+    /// after its stored digest has been verified.
+    func cachedObjectURL(digest: String) -> URL? {
+        guard let cache, let url = cache.verifiedObject(key: digest) else { return nil }
+        cache.touch(url)
+        return url
+    }
+
     /// One LLVM module of a batch, with the cache key of its object.
     struct IRJob: Sendable {
         let digest: String

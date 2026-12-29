@@ -1,0 +1,131 @@
+{
+  "date": "2026-12-29",
+  "host": "macOS 27.3 arm64, Apple M1 Pro 10 cores, Swift 6.4.4, Apple Clang 21.0.0, JDK 21.0.11",
+  "workload": "fixtures/boot/target/beta.jar --dev --jdk JDK21 --missing-classes=runtime --reflection=app; ShopController.greeting body edit prefixed with \"edited:\"",
+  "changes": [
+    "ModuleObjectIndex.metadataDigest assembles the same length-prefixed metadata stream in one byte array and hashes it once, instead of making per-field/per-attribute SHA update calls.",
+    "Compiled/required module method sets now XOR two deterministic 64-bit FNV-1a lanes per method and fold the 128-bit accumulator into one SHA-256 digest, avoiding one SHA-256 object per method; context label module-index-v5."
+  ],
+  "before": {
+    "cold": {
+      "total_seconds": 57.35253596305847,
+      "reachability_seconds": 8.868598937988281,
+      "codegen_seconds": 30.431715965270996,
+      "module_generation_seconds": 28.146722078323364,
+      "module_index_seconds": 0.8251539468765259,
+      "layout_seconds": 0.9939850568771362,
+      "resources_and_launcher_seconds": 0.8604340553283691,
+      "clang_seconds": 40.00828003883362,
+      "link_seconds": 1.309244990348816,
+      "resources_bytes": 21934155,
+      "output_bytes": 161007376,
+      "methods_reachable": 88976,
+      "classes": 11797,
+      "modules_regenerated": 14524,
+      "modules_reused": 0,
+      "reachability_summary_replay_seconds": 0.0003037452697753906,
+      "reachability_summary_hits": 19,
+      "reachability_continuation_reuses": 2,
+      "reachability_continuation_rejects": 0,
+      "reachability_verified_passes": 0
+    },
+    "edit": {
+      "total_seconds": 10.871541976928711,
+      "reachability_seconds": 4.86469304561615,
+      "codegen_seconds": 2.3497999906539917,
+      "module_generation_seconds": 0.3899359703063965,
+      "module_index_seconds": 1.1257270574569702,
+      "layout_seconds": 0.35417604446411133,
+      "resources_and_launcher_seconds": 0.6620849370956421,
+      "clang_seconds": 0.17877793312072754,
+      "link_seconds": 1.135833978652954,
+      "resources_bytes": 21934549,
+      "output_bytes": 161007376,
+      "methods_reachable": 88976,
+      "classes": 11797,
+      "modules_regenerated": 5,
+      "modules_reused": 14519,
+      "reachability_summary_replay_seconds": 2.358389973640442,
+      "reachability_summary_hits": 88927,
+      "reachability_continuation_reuses": 2,
+      "reachability_continuation_rejects": 0,
+      "reachability_verified_passes": 0
+    }
+  },
+  "after": {
+    "cold": {
+      "total_seconds": 57.55238699913025,
+      "reachability_seconds": 8.826883912086487,
+      "codegen_seconds": 30.55078399181366,
+      "module_generation_seconds": 28.424800992012024,
+      "module_index_seconds": 0.5917218923568726,
+      "layout_seconds": 1.067020058631897,
+      "resources_and_launcher_seconds": 0.8825509548187256,
+      "clang_seconds": 40.04636108875275,
+      "link_seconds": 1.406978964805603,
+      "methods_reachable": 88976,
+      "classes": 11797,
+      "modules_regenerated": 14524,
+      "modules_reused": 0,
+      "reachability_summary_replay_seconds": 0.0003126859664916992,
+      "reachability_summary_hits": 19,
+      "reachability_continuation_reuses": 2,
+      "reachability_continuation_rejects": 0,
+      "reachability_verified_passes": 0
+    },
+    "edit": {
+      "total_seconds": 10.742727994918823,
+      "reachability_seconds": 4.875805020332336,
+      "codegen_seconds": 2.1352959871292114,
+      "module_generation_seconds": 0.38058197498321533,
+      "module_index_seconds": 0.9183750152587891,
+      "layout_seconds": 0.35883498191833496,
+      "resources_and_launcher_seconds": 0.6755900382995605,
+      "clang_seconds": 0.17670798301696777,
+      "link_seconds": 1.1503159999847412,
+      "methods_reachable": 88976,
+      "classes": 11797,
+      "modules_regenerated": 5,
+      "modules_reused": 14519,
+      "reachability_summary_replay_seconds": 2.353348970413208,
+      "reachability_summary_hits": 88927,
+      "reachability_continuation_reuses": 2,
+      "reachability_continuation_rejects": 0,
+      "reachability_verified_passes": 0
+    }
+  },
+  "verify": {
+    "exit_status": 0,
+    "stats": {
+      "total_seconds": 23.386765003204346,
+      "reachability_seconds": 17.89297592639923,
+      "codegen_seconds": 2.070443034172058,
+      "module_generation_seconds": 0.3631700277328491,
+      "module_index_seconds": 0.9104559421539307,
+      "layout_seconds": 0.33709704875946045,
+      "resources_and_launcher_seconds": 0.6563249826431274,
+      "clang_seconds": 0,
+      "link_seconds": 1.1104049682617188,
+      "methods_reachable": 88976,
+      "classes": 11797,
+      "modules_regenerated": 0,
+      "modules_reused": 14524,
+      "reachability_summary_replay_seconds": 2.331447958946228,
+      "reachability_summary_hits": 88941,
+      "reachability_continuation_reuses": 2,
+      "reachability_continuation_rejects": 0,
+      "reachability_verified_passes": 3
+    }
+  },
+  "metadata_equivalence": {
+    "classes_compared": 14554,
+    "differing_metadata_digests": 0,
+    "note": "All module-index meta digests for the 14,554 classes match the pre-change module index exactly."
+  },
+  "measurements": "Boot body edit module_index 1.126 s -> 0.918 s (-18.5%), codegen 2.350 s -> 2.135 s, total 10.872 s -> 10.743 s (-1.2%); cold module_index 0.825 s -> 0.592 s (-28.2%), cold total 57.353 s -> 57.552 s (noise). Continuation reuses=2 rejects=0; --verify-reachability passed 3 passes.",
+  "gates": [
+    "swift test -> 236 tests passed",
+    "--verify-reachability -> exit 0, 3 passes",
+    "scripts/check-boot.sh --dev -> JVM and native default/formal profiles pass"
+  ]
+}

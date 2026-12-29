@@ -77,25 +77,75 @@ func loadClasses(path: String) throws -> [ClassEntry] {
     }
 }
 
-/// Load one `.sbmeta` and its archive. With `target`, the library must have
-/// been compiled for that triple and this runtime ABI, and the archive must
-/// be the one the metadata was written with.
-func loadLib(path: String, target: String?) throws -> LoadedLib {
+private final class LibMetaCache: @unchecked Sendable {
+    private let lock = NSLock()
+    private var entries: [String: (identity: String, meta: LibMeta)] = [:]
+
+    func get(_ path: String, identity: String) -> LibMeta? {
+        lock.lock()
+        defer { lock.unlock() }
+        guard let entry = entries[path], entry.identity == identity else { return nil }
+        return entry.meta
+    }
+
+    func put(_ meta: LibMeta, at path: String, identity: String) {
+        lock.lock()
+        entries[path] = (identity, meta)
+        lock.unlock()
+    }
+}
+
+private final class LibArchiveValidationCache: @unchecked Sendable {
+    private let lock = NSLock()
+    private var valid: [String: (identity: String, expected: String)] = [:]
+
+    func isValid(_ path: String, identity: String, expected: String) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        guard let entry = valid[path] else { return false }
+        return entry.identity == identity && entry.expected == expected
+    }
+
+    func markValid(_ path: String, identity: String, expected: String) {
+        lock.lock()
+        valid[path] = (identity, expected)
+        lock.unlock()
+    }
+}
+
+private let libMetaCache = LibMetaCache()
+private let libArchiveValidationCache = LibArchiveValidationCache()
+
+/// Decode `.sbmeta` metadata and locate its sibling archive. With `target`,
+/// the library must have been compiled for that triple and this runtime ABI,
+/// and the archive must be the one the metadata was written with. Callers
+/// that only need metadata avoid building synthetic class files, and repeated
+/// loads of an unchanged file reuse the decoded metadata and archive check.
+func loadLibInfo(path: String, target: String?) throws -> (meta: LibMeta, archive: String) {
     let url = URL(fileURLWithPath: path)
-    let data: Data
-    do {
-        data = try Data(contentsOf: url)
-    } catch {
-        throw BuildError.io("cannot read library metadata \(path): \(error)")
-    }
+    let canonical = url.standardizedFileURL.path
+    let identity = fileIdentity(canonical) ?? ""
     let meta: LibMeta
-    do {
-        meta = try JSONDecoder().decode(LibMeta.self, from: data)
-    } catch {
-        throw BuildError.io("cannot parse \(path) as .sbmeta: \(error)")
-    }
-    guard meta.format == 1 else {
-        throw BuildError.io("\(path): unsupported .sbmeta format \(meta.format) (need 1)")
+    if let cached = libMetaCache.get(canonical, identity: identity) {
+        meta = cached
+    } else {
+        let data: Data
+        do {
+            data = try Data(contentsOf: url)
+        } catch {
+            throw BuildError.io("cannot read library metadata \(path): \(error)")
+        }
+        let decoded: LibMeta
+        do {
+            decoded = try JSONDecoder().decode(LibMeta.self, from: data)
+        } catch {
+            throw BuildError.io("cannot parse \(path) as .sbmeta: \(error)")
+        }
+        guard decoded.format == 1 else {
+            throw BuildError.io("\(path): unsupported .sbmeta format \(decoded.format) (need 1)")
+        }
+        libMetaCache.put(decoded, at: canonical, identity: identity)
+        meta = decoded
     }
     if let target {
         guard meta.target == target else {
@@ -117,24 +167,36 @@ func loadLib(path: String, target: String?) throws -> LoadedLib {
         guard let expected = meta.archiveSha256 else {
             throw BuildError.io("\(path): no archive digest recorded; rebuild the library")
         }
-        let bytes: Data
-        do {
-            bytes = try Data(contentsOf: archiveURL)
-        } catch {
-            throw BuildError.io("cannot read library archive \(archiveURL.path): \(error)")
-        }
-        let actual = SHA256.hex([UInt8](bytes))
-        guard actual == expected else {
-            throw BuildError.io(
-                "\(archiveURL.path) is not the archive \(path) was written with "
-                    + "(sha256 \(actual), expected \(expected)); rebuild the library")
+        let archiveIdentity = fileIdentity(archiveURL.path) ?? ""
+        if !libArchiveValidationCache.isValid(archiveURL.path, identity: archiveIdentity, expected: expected) {
+            let bytes: Data
+            do {
+                bytes = try Data(contentsOf: archiveURL)
+            } catch {
+                throw BuildError.io("cannot read library archive \(archiveURL.path): \(error)")
+            }
+            let actual = SHA256.hex([UInt8](bytes))
+            guard actual == expected else {
+                throw BuildError.io(
+                    "\(archiveURL.path) is not the archive \(path) was written with "
+                        + "(sha256 \(actual), expected \(expected)); rebuild the library")
+            }
+            libArchiveValidationCache.markValid(archiveURL.path, identity: archiveIdentity, expected: expected)
         }
     }
+    return (meta, archiveURL.path)
+}
+
+/// Load one `.sbmeta` and its archive. With `target`, the library must have
+/// been compiled for that triple and this runtime ABI, and the archive must
+/// be the one the metadata was written with.
+func loadLib(path: String, target: String?) throws -> LoadedLib {
+    let info = try loadLibInfo(path: path, target: target)
     var classes: [String: ClassFile] = [:]
-    for c in meta.classes {
+    for c in info.meta.classes {
         classes[c.name] = syntheticClassFile(from: c)
     }
-    return LoadedLib(meta: meta, archive: archiveURL.path, classes: classes)
+    return LoadedLib(meta: info.meta, archive: info.archive, classes: classes)
 }
 
 private func inputUsesLazyJarIngest(_ inputs: [String]) -> Bool {

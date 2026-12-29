@@ -108,6 +108,52 @@ struct ClassIndexTests {
         #expect(plain == ["a/Same": Data([1]), "a/Newer": Data([2])])
     }
 
+    @Test("Malformed jars name the file and explain the zip failure")
+    func malformedJarErrors() throws {
+        let root = URL(fileURLWithPath: NSTemporaryDirectory())
+            .appendingPathComponent("archive-errors-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+
+        let text = root.appendingPathComponent("bad.jar")
+        try Data("not a zip".utf8).write(to: text)
+        let empty = root.appendingPathComponent("empty.jar")
+        try Data().write(to: empty)
+        for path in [text.path, empty.path] {
+            do {
+                _ = try ClassSource.buildIndex(path: path)
+                Issue.record("expected \(path) to fail")
+            } catch {
+                let message = String(describing: error)
+                #expect(message.contains(path))
+                #expect(message.contains("not a valid jar/zip"))
+                #expect(message.contains("truncated or not a zip"))
+                #expect(!message.contains("missingEndOfCentralDirectoryRecord"))
+            }
+        }
+
+        let nested = root.appendingPathComponent("nested/lib")
+        try FileManager.default.createDirectory(at: nested, withIntermediateDirectories: true)
+        try Data("not a zip".utf8).write(to: nested.appendingPathComponent("bad.jar"))
+        let outer = root.appendingPathComponent("badnested.jar")
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/zip")
+        process.currentDirectoryURL = root.appendingPathComponent("nested")
+        process.arguments = ["-q", "-r", outer.path, "lib/bad.jar"]
+        try process.run()
+        process.waitUntilExit()
+        try #require(process.terminationStatus == 0)
+        do {
+            _ = try ClassSource.buildIndex(path: outer.path)
+            Issue.record("expected the nested jar to fail")
+        } catch {
+            let message = String(describing: error)
+            #expect(message.contains("\(outer.path)!lib/bad.jar"))
+            #expect(message.contains("not a valid jar/zip"))
+            #expect(!message.contains("missingEndOfCentralDirectoryRecord"))
+        }
+    }
+
     @Test("Lazy index matches eager load count for test.jar", .enabled(if: hasRepositoryTestJar))
     func testJarIndexCount() throws {
         let jar = repositoryTestJar

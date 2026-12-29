@@ -59,6 +59,8 @@ public final class RuntimeMethods {
 
     private static native long heapUsed();
 
+    private static native long maxHeap();
+
     static long totalMemory(Runtime runtime) {
         return heapSize();
     }
@@ -67,9 +69,9 @@ public final class RuntimeMethods {
         return heapSize() - heapUsed();
     }
 
-    /** Only the system limits the heap. */
+    /** SPACEBOUND_MAX_HEAP when set; otherwise unlimited. */
     static long maxMemory(Runtime runtime) {
-        return Long.MAX_VALUE;
+        return maxHeap();
     }
 
     static void load(Runtime runtime, String path) {

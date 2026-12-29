@@ -5,10 +5,8 @@ import Testing
 
 @testable import Driver
 
-private func packCLI() -> URL {
-    URL(fileURLWithPath: #filePath)
-        .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-        .appendingPathComponent(".build/debug/spacebound")
+private func packCLI() throws -> URL {
+    try builtSpaceboundURL()
 }
 
 private func runTool(_ path: String, _ arguments: [String]) throws -> (status: Int32, output: String) {
@@ -70,6 +68,9 @@ struct PackTests {
         let lib = libs.appendingPathComponent("lib.sbmeta")
         let bytes = Data("metadata".utf8)
         try bytes.write(to: lib)
+        let resourceBytes = Data("resource".utf8)
+        let resource = entry.appendingPathComponent("resources.zip")
+        try resourceBytes.write(to: resource)
         let meta = PackMeta(
             name: "test", key: "key", target: "arm64-apple-darwin", runtimeABI: Toolchain.runtimeABIVersion,
             libraries: [
@@ -81,13 +82,21 @@ struct PackTests {
                 reflection: "minimal", reflectionStrict: false, missingClasses: "error",
                 springClasses: false, defaultJDKAdmits: false, optimization: "0",
                 roots: [], admits: [], includeClasses: []),
-            inputs: [])
+            inputs: [],
+            resources: PackResources(
+                path: "resources.zip", sha256: SHA256.hex([UInt8](resourceBytes)), entries: 1))
         try JSONEncoder().encode(meta).write(to: entry.appendingPathComponent("pack.json"))
         let resolved = try resolvePackReference(entry.path, cacheDir: root.path)
         #expect(resolved.libraries == [lib.path])
+        #expect(resolved.resources == resource.path)
         #expect(resolved.meta.name == "test")
-        // A changed library file is rejected before linking.
+        // A changed library or resource archive is rejected before linking.
         try Data("changed".utf8).write(to: lib)
+        #expect(throws: BuildError.self) {
+            try resolvePackReference(entry.path, cacheDir: root.path)
+        }
+        try bytes.write(to: lib)
+        try Data("changed-resource".utf8).write(to: resource)
         #expect(throws: BuildError.self) {
             try resolvePackReference(entry.path, cacheDir: root.path)
         }
@@ -95,8 +104,7 @@ struct PackTests {
 
     @Test("Pack create caches, probe roots compile, and another project reuses the pack")
     func crossProjectReuse() throws {
-        let binary = packCLI()
-        guard FileManager.default.fileExists(atPath: binary.path) else { return }
+        let binary = try packCLI()
         let root = FileManager.default.temporaryDirectory
             .appendingPathComponent("spacebound-pack-cli-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: root) }

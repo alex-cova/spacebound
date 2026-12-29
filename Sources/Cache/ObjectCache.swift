@@ -95,6 +95,27 @@ public struct ObjectCache: Sendable {
         }
     }
 
+    /// Record that a cached object was used, for prune's LRU.
+    public func touch(_ url: URL) {
+        utimes(url.path, nil)
+    }
+
+    /// Check that the cached object still matches its stored digest, removing
+    /// a damaged entry and returning the verified read-only path. The linker
+    /// can read this path directly instead of cloning it into a temp file.
+    public func verifiedObject(key: String) -> URL? {
+        guard let url = lookup(key: key) else { return nil }
+        let digestFile = digestPath(forKey: key)
+        guard let stored = try? String(contentsOf: digestFile, encoding: .utf8),
+            let actual = Self.digest(of: url), actual == stored
+        else {
+            unlink(url.path)
+            unlink(digestFile.path)
+            return nil
+        }
+        return url
+    }
+
     /// Put a cached object at `dst` (overwriting a stale temp file). Throws
     /// `CacheError.damaged`, and removes the entry, if the object is not
     /// the one that was stored.
@@ -177,15 +198,40 @@ public struct ObjectCache: Sendable {
     }
 }
 
+/// A length-prefixed part of a cache key. Decimal digits are written straight
+/// into a small stack buffer instead of allocating a String per part.
+public func updateCacheKeyPart(_ digest: inout SHA256.Digest, _ part: String) {
+    let count = part.utf8.count
+    withUnsafeTemporaryAllocation(of: UInt8.self, capacity: 25) { buffer in
+        var position = 24
+        var value = count
+        if value == 0 {
+            position -= 1
+            buffer[position] = 48
+        } else {
+            while value > 0 {
+                position -= 1
+                buffer[position] = UInt8(48 + value % 10)
+                value /= 10
+            }
+        }
+        buffer[24] = 58 // ':'
+        digest.update(UnsafeRawBufferPointer(
+            start: buffer.baseAddress!.advanced(by: position), count: 25 - position))
+    }
+    digest.update(part)
+    digest.update("\n")
+}
+
+public func updateCacheKey(_ digest: inout SHA256.Digest, parts: [String]) {
+    for part in parts { updateCacheKeyPart(&digest, part) }
+}
+
 /// Length-prefixed key over the ordered parts: no ambiguity from
 /// concatenation, no dependence on part contents.
 public func cacheKey(parts: [String]) -> String {
     var digest = SHA256.Digest()
-    for part in parts {
-        digest.update("\(part.utf8.count):")
-        digest.update(part)
-        digest.update("\n")
-    }
+    updateCacheKey(&digest, parts: parts)
     return digest.finalize()
 }
 

@@ -3,8 +3,8 @@ import ClassFile
 /// What one entry of a program's reachability metadata says that reflection
 /// needs. The format is the one of GraalVM, and libraries have such files for
 /// themselves. Spring writes one for a program during its build.
-public struct ReachabilityHint: Sendable {
-    public struct Method: Sendable {
+public struct ReachabilityHint: Equatable, Sendable {
+    public struct Method: Equatable, Sendable {
         public var name: String
         /// Such as `(Ljava/lang/String;I)`, or nil for every method of the name.
         public var parameters: String?

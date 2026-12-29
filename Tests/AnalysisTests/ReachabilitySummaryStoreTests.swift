@@ -1,0 +1,92 @@
+import ClassFile
+import Foundation
+import Testing
+
+@testable import Analysis
+
+@Suite("Reachability summary store")
+struct ReachabilitySummaryStoreTests {
+    private func ref(_ name: String) -> MethodRef {
+        MethodRef(className: "Main", name: name, descriptor: "()V")
+    }
+
+    @Test("Body edits append a delta and leave the base archive untouched")
+    func deltaAppendAndLoad() throws {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("spacebound-summary-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let base = dir.appendingPathComponent("summary.bin")
+        let delta = base.appendingPathExtension("delta")
+        let first = ReachabilitySummaryStore(fileURL: base)
+        first.record(ref("a"), classDigest: "d1", variant: "v", actions: [.noteClass("A")])
+        first.save()
+        #expect(first.fullWrites == 1)
+        #expect(first.deltaWrites == 0)
+        #expect(FileManager.default.fileExists(atPath: base.path))
+        #expect(!FileManager.default.fileExists(atPath: delta.path))
+        let originalBase = try Data(contentsOf: base)
+
+        let second = ReachabilitySummaryStore(fileURL: base)
+        #expect(second.priorCount == 1)
+        #expect(second.lookup(ref("a"), classDigest: "d1", variant: "v") != nil)
+        #expect(second.lookup(ref("a"), classDigest: "d2", variant: "v") == nil)
+        second.record(ref("b"), classDigest: "d2", variant: "v", actions: [.noteClass("B")])
+        second.save()
+        #expect(second.deltaWrites == 1)
+        #expect(second.fullWrites == 0)
+        #expect(try Data(contentsOf: base) == originalBase)
+        #expect(FileManager.default.fileExists(atPath: delta.path))
+
+        let third = ReachabilitySummaryStore(fileURL: base)
+        #expect(third.priorCount == 2)
+        #expect(third.lookup(ref("a"), classDigest: "d1", variant: "v") != nil)
+        #expect(third.lookup(ref("b"), classDigest: "d2", variant: "v") != nil)
+        #expect(third.lookup(ref("c"), classDigest: "d3", variant: "v") == nil)
+    }
+
+    @Test("A large delta compacts back into the base archive")
+    func deltaCompaction() throws {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("spacebound-summary-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let base = dir.appendingPathComponent("summary.bin")
+        let delta = base.appendingPathExtension("delta")
+        let first = ReachabilitySummaryStore(fileURL: base)
+        first.record(ref("a"), classDigest: "d1", variant: "v", actions: [.noteClass("A")])
+        first.save()
+
+        // The small base gives a 64 KiB delta limit; one huge action forces compaction.
+        let second = ReachabilitySummaryStore(fileURL: base)
+        second.record(
+            ref("b"), classDigest: "d2", variant: "v",
+            actions: [.noteClass(String(repeating: "x", count: 80_000))])
+        second.save()
+        #expect(second.fullWrites == 1)
+        #expect(second.deltaWrites == 0)
+        #expect(!FileManager.default.fileExists(atPath: delta.path))
+
+        let third = ReachabilitySummaryStore(fileURL: base)
+        #expect(third.priorCount == 2)
+        #expect(third.lookup(ref("a"), classDigest: "d1", variant: "v") != nil)
+        #expect(third.lookup(ref("b"), classDigest: "d2", variant: "v") != nil)
+    }
+
+    @Test("A damaged delta is ignored as a safe miss")
+    func corruptDelta() throws {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("spacebound-summary-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let base = dir.appendingPathComponent("summary.bin")
+        let delta = base.appendingPathExtension("delta")
+        let first = ReachabilitySummaryStore(fileURL: base)
+        first.record(ref("a"), classDigest: "d1", variant: "v", actions: [.noteClass("A")])
+        first.save()
+        try "broken".write(to: delta, atomically: true, encoding: .utf8)
+        let second = ReachabilitySummaryStore(fileURL: base)
+        #expect(second.priorCount == 1)
+        #expect(second.lookup(ref("a"), classDigest: "d1", variant: "v") != nil)
+    }
+}

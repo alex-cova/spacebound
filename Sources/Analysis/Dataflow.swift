@@ -925,18 +925,20 @@ private func applyInvoke(
     }
     let isStatic = insn.opcode == .invokestatic
     let parsed: ParsedMethodDescriptor
+    let owner: String
     switch insn.operand {
     case .constantPool(let index):
         let entry = try poolEntry(classFile, at: index, source: source, offset: offset)
         switch (insn.opcode, entry) {
-        case (.invokeinterface, .interfaceMethodref(_, let nat)),
-            (.invokevirtual, .methodref(_, let nat)),
+        case (.invokeinterface, .interfaceMethodref(let className, let nat)),
+            (.invokevirtual, .methodref(let className, let nat)),
             // invokespecial/invokestatic may name interface methods
             // (super-calls, private interface methods, interface statics).
-            (.invokespecial, .methodref(_, let nat)),
-            (.invokespecial, .interfaceMethodref(_, let nat)),
-            (.invokestatic, .methodref(_, let nat)),
-            (.invokestatic, .interfaceMethodref(_, let nat)):
+            (.invokespecial, .methodref(let className, let nat)),
+            (.invokespecial, .interfaceMethodref(let className, let nat)),
+            (.invokestatic, .methodref(let className, let nat)),
+            (.invokestatic, .interfaceMethodref(let className, let nat)):
+            owner = try classFile.pool.className(at: className, source: source)
             let (_, descriptor) = try classFile.pool.nameAndType(at: nat, source: source)
             parsed = try methodDescriptorType(descriptor, context: context, offset: offset)
         default:
@@ -944,9 +946,10 @@ private func applyInvoke(
         }
     case .invokeInterface(let index, _):
         let entry = try poolEntry(classFile, at: index, source: source, offset: offset)
-        guard case .interfaceMethodref(_, let nat) = entry else {
+        guard case .interfaceMethodref(let className, let nat) = entry else {
             throw fail("invokeinterface of non-interface-method constant")
         }
+        owner = try classFile.pool.className(at: className, source: source)
         let (_, descriptor) = try classFile.pool.nameAndType(at: nat, source: source)
         parsed = try methodDescriptorType(descriptor, context: context, offset: offset)
     default:
@@ -965,6 +968,14 @@ private func applyInvoke(
         let receiver = try pop()
         guard receiver.isReference else {
             throw fail("non-reference receiver (\(receiver))")
+        }
+        let ownerType: JvmType = owner.first == "["
+            ? try fieldDescriptorType(owner, context: context, offset: offset) : .object(owner)
+        // A widened Object (from a merge) is accepted, as for arguments.
+        if receiver != .null, !hierarchy.isWidened(receiver),
+            !hierarchy.verifies(from: receiver, to: ownerType)
+        {
+            throw fail("receiver \(receiver) not assignable to \(ownerType)")
         }
     }
     if let ret = parsed.returns {

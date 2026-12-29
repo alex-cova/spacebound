@@ -74,6 +74,10 @@ struct BuildRecord: Codable {
         stats["reachability_summary_recorded"] = 0
         stats["reachability_summary_loaded"] = 0
         stats["reachability_summary_verified_passes"] = 0
+        stats["reachability_summary_delta_writes"] = 0
+        stats["reachability_summary_full_writes"] = 0
+        stats["reachability_summary_delta_rewrites"] = 0
+        stats["reachability_summary_full_compactions"] = 0
         for key in [
             "reachability_summary_load_seconds", "reachability_summary_save_seconds",
             "reachability_summary_decode_seconds", "reachability_summary_replay_seconds",
@@ -156,14 +160,15 @@ func fingerprint(of request: BuildRequest, toolchain: ToolchainReport) -> String
     }
     for lib in request.libs {
         guard let contents = contentParts(of: lib),
-            let meta = try? loadLib(path: lib, target: nil)
+            let info = try? loadLibInfo(path: lib, target: nil)
         else { return nil }
+        let meta = info.meta
         parts.append(String(contents.count))
         parts += contents
         // Packs can contain hundreds of megabytes of archive. The metadata
         // already records the archive's SHA-256; its file identity catches a
         // replacement without hashing the archive on every warm build.
-        parts += [meta.archive, fileIdentity(meta.archive) ?? "", meta.meta.archiveSha256 ?? ""]
+        parts += [meta.archive, fileIdentity(meta.archive) ?? "", meta.archiveSha256 ?? ""]
     }
     return cacheKey(parts: parts)
 }

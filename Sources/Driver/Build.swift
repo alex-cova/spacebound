@@ -123,11 +123,15 @@ public enum BuildError: Error, CustomStringConvertible, Sendable {
     case clangFailed(command: String, output: String)
     case arFailed(command: String, output: String)
     case io(String)
+    /// Command-line usage error (exit status 2).
+    case usage(String)
 
     public var description: String {
         switch self {
         case .noInputs:
             return "need at least one input JAR or directory"
+        case .usage(let message):
+            return message
         case .noMainClass:
             return "cannot determine the main class (use --main-class)"
         case .ambiguousMain(let candidates):
@@ -365,6 +369,8 @@ private func resolveJDKHomeForBuild(request: BuildRequest) throws -> String {
 /// With a cache directory, a build whose inputs, options and tools are those
 /// of the last one to the same `-o` does nothing.
 public func runBuild(_ request: BuildRequest) throws {
+    var request = request
+    request.jobs = try effectiveJobs(request.jobs)
     let started = Date()
     if let library = request.swiftLibrary, !library.targets.isEmpty, request.targetTriple == nil {
         for target in library.targets {
@@ -376,21 +382,25 @@ public func runBuild(_ request: BuildRequest) throws {
         try layout.combineAppleSlices()
         return
     }
-    var request = request
     do {
         if request.inputs.isEmpty && request.libs.isEmpty {
             throw BuildError.noInputs
         }
+        var protectedPackDirectories: [String] = []
         if !request.packs.isEmpty {
             let packCache = request.cacheDir ?? defaultCacheDirectory()
             var seenLibraries = Set(request.libs.map { contentDigest(of: $0) ?? $0 })
             for reference in request.packs {
                 let resolved = try resolvePackReference(reference, cacheDir: packCache)
+                protectedPackDirectories.append(resolved.directory)
                 for lib in resolved.libraries {
                     let identity = contentDigest(of: lib) ?? lib
                     guard seenLibraries.insert(identity).inserted else { continue }
                     if !request.libs.contains(lib) { request.libs.append(lib) }
                     if !request.shadowLibs.contains(lib) { request.shadowLibs.append(lib) }
+                }
+                if let resources = resolved.resources, !request.inputs.contains(resources) {
+                    request.inputs.append(resources)
                 }
             }
         }
@@ -404,6 +414,10 @@ public func runBuild(_ request: BuildRequest) throws {
             try layout.checkDirectory()
             request.output = layout.directory.appendingPathComponent(layout.archive).path
         }
+        if request.verbose {
+            print("spacebound: clang version: \(toolchain.clangVersion) (\(toolchain.clang.path))")
+        }
+        try validateOutputPaths(request, packDirectories: protectedPackDirectories)
         if request.springClasses || !request.admits.isEmpty || request.defaultJDKAdmits {
             // Asking `java` for its home takes time, so do it once.
             request.jdkHome = resolveJDKHome(explicit: request.jdkHome)
@@ -468,6 +482,131 @@ public func runBuild(_ request: BuildRequest) throws {
     }
 }
 
+private struct FileIdentityKey: Hashable {
+    let device: dev_t
+    let inode: ino_t
+}
+
+private func fileIdentityKey(atPath path: String) -> FileIdentityKey? {
+    var info = stat()
+    guard stat(path, &info) == 0 else { return nil }
+    return FileIdentityKey(device: info.st_dev, inode: info.st_ino)
+}
+
+private func resolvedExistingPath(_ path: String) -> String {
+    if let resolved = realpath(path, nil) {
+        defer { free(resolved) }
+        return String(cString: resolved)
+    }
+    return canonicalOutputPath(path)
+}
+
+/// Whether an existing file is a linked executable (Mach-O or ELF), as
+/// opposed to a class file, jar or other input that `-o` must not replace.
+private func looksLikeNativeExecutable(atPath path: String) -> Bool {
+    var isDirectory: ObjCBool = false
+    guard FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory),
+        !isDirectory.boolValue, let handle = FileHandle(forReadingAtPath: path)
+    else { return false }
+    defer { try? handle.close() }
+    guard let head = try? handle.read(upToCount: 4), head.count == 4 else { return false }
+    let bytes = [UInt8](head)
+    let elf = bytes == [0x7f, 0x45, 0x4c, 0x46]
+    // Thin Mach-O headers. Fat headers share their magic with Java class
+    // files (0xCAFEBABE), so they are not treated as proof here.
+    let machO = bytes == [0xce, 0xfa, 0xed, 0xfe] || bytes == [0xcf, 0xfa, 0xed, 0xfe]
+        || bytes == [0xfe, 0xed, 0xfa, 0xce] || bytes == [0xfe, 0xed, 0xfa, 0xcf]
+    return elf || machO
+}
+
+/// Refuse to publish `-o` or `--stats-json` over an input file, library
+/// metadata/archive, dependency pack or file in an input directory. Also
+/// warn when `-o` is inside an input directory (it becomes a resource of the
+/// next build).
+private func validateOutputPaths(_ request: BuildRequest, packDirectories: [String]) throws {
+    let outputPath = request.output
+    let statsPath = request.statsJson
+    if let statsPath, !outputPath.isEmpty,
+        resolvedExistingPath(statsPath) == resolvedExistingPath(outputPath)
+    {
+        throw BuildError.usage("--stats-json and -o name the same file: \(outputPath)")
+    }
+    let outputKey = fileIdentityKey(atPath: outputPath)
+    let statsKey = statsPath.flatMap { fileIdentityKey(atPath: $0) }
+
+    var files: [String] = []
+    var directories: [(path: String, isInput: Bool)] = []
+    var seen = Set<String>()
+    func addPath(_ path: String, isInput: Bool) {
+        guard !path.isEmpty else { return }
+        let canonical = resolvedExistingPath(path)
+        var isDirectory: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory) else { return }
+        if isDirectory.boolValue {
+            if seen.insert("d:" + canonical).inserted {
+                directories.append((canonical, isInput))
+            }
+        } else if seen.insert("f:" + canonical).inserted {
+            files.append(canonical)
+        }
+    }
+    for input in request.inputs { addPath(input, isInput: true) }
+    for lib in request.libs {
+        addPath(lib, isInput: false)
+        if let loaded = try? loadLibInfo(path: lib, target: nil) {
+            addPath(loaded.archive, isInput: false)
+        }
+    }
+    for lib in request.shadowLibs { addPath(lib, isInput: false) }
+    for directory in packDirectories { addPath(directory, isInput: false) }
+
+    let outputCanonical = resolvedExistingPath(outputPath)
+    // A previous executable written inside an input directory is not a new
+    // overwrite of an input; warn and let the build proceed.
+    let outputInsideInput = directories.contains { directory in
+        directory.isInput
+            && (directory.path == "/" ? outputCanonical.hasPrefix("/")
+                : outputCanonical.hasPrefix(directory.path + "/"))
+    }
+    let skipOwnOutput = outputKey != nil && outputInsideInput
+        && looksLikeNativeExecutable(atPath: outputPath)
+
+    func checkConflict(_ path: String) throws {
+        guard let key = fileIdentityKey(atPath: path) else { return }
+        let canonical = resolvedExistingPath(path)
+        if let outputKey, key == outputKey {
+            if skipOwnOutput, canonical == outputCanonical { return }
+            throw BuildError.usage(
+                "refusing to overwrite input \(path) with -o \(outputPath)")
+        }
+        if let statsKey, key == statsKey {
+            throw BuildError.usage(
+                "refusing to overwrite input \(path) with --stats-json \(statsPath ?? "")")
+        }
+    }
+    for file in files { try checkConflict(file) }
+    for directory in directories {
+        try checkConflict(directory.path)
+        guard outputKey != nil || statsKey != nil,
+            let enumerator = FileManager.default.enumerator(atPath: directory.path)
+        else { continue }
+        for case let name as String in enumerator {
+            try checkConflict(directory.path + "/" + name)
+        }
+    }
+    if outputInsideInput {
+        for directory in directories where directory.isInput {
+            let prefix = directory.path == "/" ? "/" : directory.path + "/"
+            if outputCanonical.hasPrefix(prefix) {
+                writeStandardError(
+                    "spacebound: warning: -o \(outputPath) is inside input directory "
+                        + "\(directory.path); the executable becomes a resource of the next build\n")
+                break
+            }
+        }
+    }
+}
+
 /// Keep the reported wall time honest: the final fingerprint can hash a
 /// large application again, after compile/link. External wall time also
 /// includes startup and writing this final stats file.
@@ -495,6 +634,31 @@ private func writeStatsFile(_ stats: Data, path: String) throws {
     } catch {
         throw BuildError.io("cannot write stats JSON: \(error)")
     }
+}
+
+/// A lazy input class that failed to read or parse is an input error, not a
+/// missing class. Surface it before codegen can turn it into an "unloaded
+/// class" diagnostic or a runtime NoClassDefFoundError.
+func throwInputLoadFailures(_ catalog: LazyClassCatalog?) throws {
+    guard let failures = catalog?.loadFailures, !failures.isEmpty else { return }
+    let messages = failures.values.sorted {
+        ($0.binaryName, $0.location) < ($1.binaryName, $1.location)
+    }.map(\.description)
+    throw BuildError.io(messages.joined(separator: "\n"))
+}
+
+/// Reachable application code may load a class that the image omits when the
+/// name is computed at run time. Warn, without changing the build's roots.
+private func computedClassNameWarning(_ sites: [ReflectionUnresolvedSite]) -> String? {
+    guard !sites.isEmpty else { return nil }
+    let shown = sites.prefix(10).map { site in
+        let caller = "\(dotted(site.caller.className)).\(site.caller.name)\(site.caller.descriptor)"
+        return "  \(caller) @\(site.offset): \(site.operation) computes the class name at run time"
+    }
+    let more = sites.count > 10 ? "\n  and \(sites.count - 10) more" : ""
+    return "spacebound: warning: \(sites.count) reflection site(s) load a class by a computed name; "
+        + "the class may be missing from the image. Use a constant name, add reachability metadata, "
+        + "or pass --reflection=full.\n" + shown.joined(separator: "\n") + more + "\n"
 }
 
 /// The build succeeds without these classes, so say which code cannot work.
@@ -529,6 +693,7 @@ private func buildExecutable(
     }
     let loadStarted = Date()
     let jobs = max(1, request.jobs ?? ProcessInfo.processInfo.activeProcessorCount)
+    let jobsEffective = jobs
 
     let clang = report.clang
 
@@ -674,19 +839,25 @@ private func buildExecutable(
     var requirements: ReflectionRequirements = [:]
     var applicationRoots = Set<MethodRef>()
     let applicationInference = request.reflection == .inferred || request.inferApplicationReflection
-    if request.reflection == .app || request.reflection == .inferred {
+    func mainInputClassNames() throws -> Set<String> {
+        var names = Set<String>()
         if let neighbors = universe.lazyCatalog?.neighbors(of: mainBinaryName) {
-            reflectedClasses = Set(neighbors)
+            names = Set(neighbors)
         } else {
-            for input in request.inputs where reflectedClasses.isEmpty {
-                reflectedClasses = Set(try ClassSource.neighbors(of: mainBinaryName, inInput: input) ?? [])
+            for input in request.inputs where names.isEmpty {
+                names = Set(try ClassSource.neighbors(of: mainBinaryName, inInput: input) ?? [])
             }
         }
         if let generated = request.generatedInput {
             for file in try ClassSource.load(path: generated) {
-                reflectedClasses.insert(try ClassFile.parse(file.data, source: file.name).thisClass)
+                names.insert(try ClassFile.parse(file.data, source: file.name).thisClass)
             }
         }
+        return names
+    }
+    let mainInputClasses = request.reflection == .full ? Set<String>() : try mainInputClassNames()
+    if request.reflection == .app || request.reflection == .inferred {
+        reflectedClasses = mainInputClasses
         for name in reflectedClasses.sorted() {
             guard let classFile = try workingClasses[name] ?? loadClass?(name) else { continue }
             workingClasses[name] = classFile
@@ -731,6 +902,7 @@ private func buildExecutable(
     var expressions = ExpressionNames()
     var reachabilityPasses = 0
     var allFormats = false
+    let reachContinuation = ReachabilityContinuation()
     func findReachable() throws -> ReachabilityResult {
         func compute() -> ReachabilityResult {
             reachabilityPasses += 1
@@ -744,7 +916,8 @@ private func buildExecutable(
                 expressions: expressions, hints: hints, requirements: requirements,
                 inferReflection: applicationInference, inferenceClasses: applicationClasses,
                 findServiceProviders: { serviceProviders }, findClasses: classesNamed,
-                summaryStore: reachCache?.summaryStore, verifyIncremental: verifyReachability)
+                summaryStore: reachCache?.summaryStore, verifyIncremental: verifyReachability,
+                continuation: reachContinuation)
             allFormats = needsAllFormats(result)
             return result
         }
@@ -826,6 +999,7 @@ private func buildExecutable(
             }
         }
     }
+    try throwInputLoadFailures(resourceCatalog)
     // The first search finds the classes whose annotations have expressions,
     // and the second one the methods of the JDK that these name.
     var requiredMethods: Set<MethodRef>?
@@ -840,10 +1014,11 @@ private func buildExecutable(
             reachability = try findReachable()
         }
     }
+    let expressionReachableClasses = reachability.classes
     if let jdkCatalog, !expressions.isEmpty || !reachability.namedMembers.isEmpty {
         let calls = try callClasses(
             for: expressions, found: reachability.namedMembers,
-            classes: workingClasses.filter { reachability.classes.contains($0.key) }, catalog: jdkCatalog)
+            classes: workingClasses.filter { expressionReachableClasses.contains($0.key) }, catalog: jdkCatalog)
         for call in calls {
             workingClasses[call.thisClass] = call
             reflectedClasses.insert(call.thisClass)
@@ -860,7 +1035,8 @@ private func buildExecutable(
         let calls = try runtimeReflectionCallClasses(
             for: Set(reachability.reflectedExternalMethods.keys),
             reflectedMethods: reachability.reflectedExternalMethods,
-            catalog: jdkCatalog, existingClasses: workingClasses)
+            catalog: jdkCatalog, existingClasses: workingClasses,
+            reachableClasses: expressionReachableClasses, expressionFields: expressions.fields)
         for call in calls {
             workingClasses[call.thisClass] = call
             reflectedClasses.insert(call.thisClass)
@@ -1116,6 +1292,11 @@ private func buildExecutable(
     // Record this before the analysis dictionary is released after codegen.
     let methodsAnalyzed = analyses.count
     var layoutSeconds = 0.0
+    var layoutCacheHit = false
+    var layoutKeyTiming = 0.0
+    var layoutLookupTiming = 0.0
+    var layoutComputeTiming = 0.0
+    var layoutDataTiming = 0.0
     var resourceSeconds = 0.0
     var irBytesGenerated = 0
     var metadataModules = 0
@@ -1205,6 +1386,7 @@ private func buildExecutable(
             "target": report.targetTriple,
             "profile": request.profile.rawValue,
             "opt_level": request.optimization.rawValue,
+            "jobs_effective": jobsEffective,
             "methods_via_java_ir": methodsViaJavaIR,
             // Methods of other classes that modules were given to inline.
             "cross_class_inlines": crossClassInlines,
@@ -1232,6 +1414,8 @@ private func buildExecutable(
             "reflection_fallback_roots": appliedReflectionFallback ? applicationRoots.count : 0,
             "methods_analyzed": methodsAnalyzed,
             "reachability_outer_passes": reachabilityPasses,
+            "reachability_continuation_reuses": reachContinuation.extendedPasses,
+            "reachability_continuation_rejects": reachContinuation.rejectedPasses,
             "reachability_summary_hits": reachCache?.store?.hits ?? 0,
             "reachability_summary_misses": reachCache?.store?.misses ?? 0,
             "reachability_summary_recorded": reachCache?.store?.recorded ?? 0,
@@ -1239,6 +1423,10 @@ private func buildExecutable(
             "reachability_verified_passes": reachCache?.store?.verificationChecks ?? 0,
             "reachability_summary_load_seconds": reachCache?.store?.loadSeconds ?? 0,
             "reachability_summary_save_seconds": reachCache?.store?.saveSeconds ?? 0,
+            "reachability_summary_delta_writes": reachCache?.store?.deltaWrites ?? 0,
+            "reachability_summary_full_writes": reachCache?.store?.fullWrites ?? 0,
+            "reachability_summary_delta_rewrites": reachCache?.store?.deltaRewrites ?? 0,
+            "reachability_summary_full_compactions": reachCache?.store?.fullCompactions ?? 0,
             "reachability_summary_decode_seconds": reachCache?.store?.decodeSeconds ?? 0,
             "reachability_summary_replay_seconds": reachCache?.store?.replaySeconds ?? 0,
             "reachability_summary_scan_seconds": reachCache?.store?.scanSeconds ?? 0,
@@ -1304,6 +1492,11 @@ private func buildExecutable(
                 // Shared sub-phases of codegen; module_generation includes
                 // LLVM IR emission and module-index/object-cache lookups.
                 "layout": layoutSeconds,
+                "layout_cache_hit": layoutCacheHit,
+                "layout_key_seconds": layoutKeyTiming,
+                "layout_lookup_seconds": layoutLookupTiming,
+                "layout_compute_seconds": layoutComputeTiming,
+                "layout_data_seconds": layoutDataTiming,
                 "stack_objects": stackObjectsSeconds,
                 "module_index": moduleIndexSeconds,
                 "module_generation": moduleGenerationSeconds,
@@ -1325,6 +1518,7 @@ private func buildExecutable(
         }
     }
 
+    try throwInputLoadFailures(resourceCatalog)
     explain(request.why, in: reachability, classes: allClasses)
     if !diagnostics.isEmpty {
         if let path = request.statsJson {
@@ -1343,26 +1537,33 @@ private func buildExecutable(
     // on it).
     let codegenStarted = Date()
     var byClass: [String: [(method: MethodInfo, analysis: MethodAnalysis)]] = [:]
-    for ref in reachability.methods.sorted(by: methodRefLess) {
-        if isRuntimeOwnedClass(ref.className), !compilesIntrinsicBody(ref) {
-            continue
+    var methodsByClass: [String: [MethodRef]] = [:]
+    methodsByClass.reserveCapacity(reachability.classes.count)
+    for ref in reachability.methods {
+        methodsByClass[ref.className, default: []].append(ref)
+    }
+    for className in methodsByClass.keys.sorted() {
+        for ref in (methodsByClass[className] ?? []).sorted(by: methodRefLess) {
+            if isRuntimeOwnedClass(ref.className), !compilesIntrinsicBody(ref) {
+                continue
+            }
+            let hostResolverBody = hasHostResolverProvider
+                && ref.className == "java/net/InetAddress" && ref.name == "resolver"
+            if isIntrinsic(
+                owner: ref.className, name: ref.name, descriptor: ref.descriptor,
+                isStatic: reachableMethodIsStatic(ref, classes: allClasses), isLoaded: hasJDKVersion(ref.className)),
+                !compilesIntrinsicBody(ref), !hostResolverBody
+            {
+                continue
+            }
+            guard let classFile = allClasses[ref.className],
+                let method = classFile.methods.first(where: { $0.name == ref.name && $0.descriptor == ref.descriptor }),
+                method.code != nil, let analysis = analyses[ref]
+            else {
+                continue
+            }
+            byClass[ref.className, default: []].append((method, analysis))
         }
-        let hostResolverBody = hasHostResolverProvider
-            && ref.className == "java/net/InetAddress" && ref.name == "resolver"
-        if isIntrinsic(
-            owner: ref.className, name: ref.name, descriptor: ref.descriptor,
-            isStatic: reachableMethodIsStatic(ref, classes: allClasses), isLoaded: hasJDKVersion(ref.className)),
-            !compilesIntrinsicBody(ref), !hostResolverBody
-        {
-            continue
-        }
-        guard let classFile = allClasses[ref.className],
-            let method = classFile.methods.first(where: { $0.name == ref.name && $0.descriptor == ref.descriptor }),
-            method.code != nil, let analysis = analyses[ref]
-        else {
-            continue
-        }
-        byClass[ref.className, default: []].append((method, analysis))
     }
   let handlerInvoke = ("invoke", "(Ljava/lang/Object;Ljava/lang/reflect/Method;[Ljava/lang/Object;)Ljava/lang/Object;")
     for className in byClass.keys {
@@ -1400,6 +1601,19 @@ private func buildExecutable(
         compiledMethods.insert(ref)
     }
     var warnings = exportWarnings
+    if request.reflection != .full {
+        let sites = computedClassNameReflectionSites(
+            methods: reachability.methods.sorted(by: methodRefLess),
+            classes: allClasses, applicationClasses: mainInputClasses,
+            load: { name in
+                if let loaded = workingClasses[name] { return loaded }
+                return (try? resourceCatalog?.load(binary: name)) ?? nil
+            })
+        if let warning = computedClassNameWarning(sites) {
+            writeStandardError(warning)
+            warnings.append(warning)
+        }
+    }
     var missingClasses = MissingClasses.none
     if request.missingClasses == .runtime {
         let inputCatalog = universe.lazyCatalog
@@ -1420,14 +1634,46 @@ private func buildExecutable(
         }
     }
     let layoutStarted = Date()
-    let slots = vtableSlots(classes: universe.all, reserved: universe.reserved, libraries: universe.libNames)
+    let layoutKey = LayoutCache.key(
+        classes: universe.all, reserved: universe.reserved, libraries: universe.libNames,
+        pinnedNumbers: universe.libraryVtableNumbers,
+        extraParts: [
+            Toolchain.version, String(Toolchain.runtimeABIVersion), report.targetTriple,
+            request.jdkHome ?? "", jdkRelease?.javaRuntimeVersion ?? "",
+            jdkRelease?.javaVersion ?? "", jdkRelease?.implementor ?? "",
+            jdkRelease?.osArch ?? "", jdkRelease?.osName ?? "",
+            String(jdkCatalog != nil),
+        ], cacheDir: request.cacheDir)
+    let layoutKeySeconds = Date().timeIntervalSince(layoutStarted)
+    let layoutStartedLookup = Date()
+    let cachedLayout = LayoutCache.load(cacheDir: request.cacheDir, key: layoutKey)
+    let layoutLookupSeconds = Date().timeIntervalSince(layoutStartedLookup)
+    var layoutComputeSeconds = 0.0
+    let layoutData: LayoutCacheData
+    if let cachedLayout {
+        layoutData = cachedLayout
+    } else {
+        let computeStarted = Date()
+        let slots = vtableSlots(classes: universe.all, reserved: universe.reserved, libraries: universe.libNames)
+        try checkLibrarySlotLayout(universe.librarySlotTables, slots: slots)
+        let hasLibraryNumbers = !universe.libraryVtableNumbers.isEmpty
+        let sharedSlots = (jdkCatalog != nil || hasLibraryNumbers)
+            ? sharedVtableNumbers(
+                slots: slots, hierarchy: hierarchy, reservedCount: universe.reserved.count,
+                pinnedNumbers: universe.libraryVtableNumbers)
+            : nil
+        layoutData = LayoutCacheData(
+            slots: slots, sharedSlots: sharedSlots, enumClasses: enumClassNames(classes: universe.all))
+        layoutComputeSeconds = Date().timeIntervalSince(computeStarted)
+        LayoutCache.store(layoutData, cacheDir: request.cacheDir, key: layoutKey)
+    }
+    let slots = layoutData.slots
     try checkLibrarySlotLayout(universe.librarySlotTables, slots: slots)
-    let hasLibraryNumbers = !universe.libraryVtableNumbers.isEmpty
-    let sharedSlots = (jdkCatalog != nil || hasLibraryNumbers)
-        ? sharedVtableNumbers(
-            slots: slots, hierarchy: hierarchy, reservedCount: universe.reserved.count,
-            pinnedNumbers: universe.libraryVtableNumbers)
-        : nil
+    let sharedSlots = layoutData.sharedSlots
+    let dataStarted = Date()
+    let jdkData = try (jdkCatalog?.dataFiles(for: universe.all) ?? [:]).merging(
+        packageVersions(of: universe.all, catalog: resourceCatalog), uniquingKeysWith: { data, _ in data })
+    let layoutDataSeconds = Date().timeIntervalSince(dataStarted)
     var context = CodegenContext(
         hierarchy: hierarchy, clinits: clinits, targetTriple: report.targetTriple,
         vtableSlots: slots,
@@ -1435,7 +1681,7 @@ private func buildExecutable(
         libs: universe.libNames,
         uncompiledLibraryMethods: universe.libUncompiled,
         deadInvokes: reachability.deadInvokes,
-        enumClasses: enumClassNames(classes: universe.all),
+        enumClasses: layoutData.enumClasses,
         compiledMethods: compiledMethods,
         requiredMethods: requiredMethods,
         assertionsAsDisabled: assertionsAsDisabled,
@@ -1446,8 +1692,7 @@ private func buildExecutable(
         makesProxies: reachability.makesProxies || !exports.callbackInterfaces.isEmpty,
         callbackInterfaces: exports.callbackInterfaces,
         missingClasses: missingClasses,
-        jdkData: try (jdkCatalog?.dataFiles(for: universe.all) ?? [:]).merging(
-            packageVersions(of: universe.all, catalog: resourceCatalog), uniquingKeysWith: { data, _ in data }),
+        jdkData: jdkData,
         recordsCoverage: request.recordsCoverage,
         hasHostResolverProvider: hasHostResolverProvider,
         reflectionTablesForReflectedOnly: request.reflection == .app || request.reflection == .inferred
@@ -1455,6 +1700,11 @@ private func buildExecutable(
         usesJavaIR: request.javaIR,
         hidesInternalSymbols: request.swiftLibrary != nil)
     layoutSeconds = Date().timeIntervalSince(layoutStarted)
+    layoutCacheHit = cachedLayout != nil
+    layoutKeyTiming = layoutKeySeconds
+    layoutLookupTiming = layoutLookupSeconds
+    layoutComputeTiming = layoutComputeSeconds
+    layoutDataTiming = layoutDataSeconds
     // A precompiled library has no code to look at.
     if request.profile.runsStackAllocationAnalysis, universe.libNames.isEmpty, !request.recordsCoverage {
         let stackStarted = Date()
@@ -1588,10 +1838,9 @@ private func buildExecutable(
     let generate = { @Sendable (className: String) throws -> GeneratedModule in
         let methods = moduleMethods[className] ?? []
         let unsupported = throwingMethods[className] ?? []
-        let base = temporaryName(for: className)
         var result = GeneratedModule(
             className: className, methodCount: methods.count,
-            llURL: tempDir.appendingPathComponent("\(base).ll"), oURL: tempDir.appendingPathComponent("\(base).o"))
+            llURL: tempDir.appendingPathComponent("unused.ll"), oURL: tempDir.appendingPathComponent("unused.o"))
         if className.utf8.count > longestClassName {
             result.diagnostics = [
                 UnsupportedDiagnostic(
@@ -1601,13 +1850,17 @@ private func buildExecutable(
             return result
         }
         if !verifyModuleIndex, let digest = earlierObjects[className],
-            compiler.fetch(digest: digest, output: result.oURL)
+            let cachedURL = compiler.cachedObjectURL(digest: digest)
         {
             result.digest = digest
             result.cached = true
             result.skippedIR = true
+            result.oURL = cachedURL
             return result
         }
+        let base = temporaryName(for: className)
+        result.llURL = tempDir.appendingPathComponent("\(base).ll")
+        result.oURL = tempDir.appendingPathComponent("\(base).o")
         let text: String
         var consulted: Set<String> = []
         var layouts: Set<String> = []
@@ -1640,8 +1893,10 @@ private func buildExecutable(
                 + index.classDependencies(layouts)
         }
         result.inlines = consulted.count { inliningContext.inlineBodies[$0]?.isEmpty == false }
-        result.cached = compiler.fetch(digest: result.digest, output: result.oURL)
-        if !result.cached {
+        if let cachedURL = compiler.cachedObjectURL(digest: result.digest) {
+            result.cached = true
+            result.oURL = cachedURL
+        } else {
             do {
                 try text.write(to: result.llURL, atomically: false, encoding: .utf8)
             } catch {
@@ -2160,12 +2415,43 @@ struct ResourceImage {
         let compressedSize: Int
     }
 
+    /// Deduplication key that hashes only the length and edge bytes; equality
+    /// still compares the full Data, so collisions cost a memcmp but large
+    /// nested archives do not hash megabytes on every lookup.
+    private struct DataKey: Hashable {
+        let data: Data
+        let digest: Int
+
+        init(_ data: Data) {
+            self.data = data
+            var hasher = Hasher()
+            data.withUnsafeBytes { raw in
+                hasher.combine(raw.count)
+                let edge = min(64, raw.count)
+                var index = 0
+                while index < edge {
+                    hasher.combine(raw[index])
+                    index += 1
+                }
+                index = max(edge, raw.count - 64)
+                while index < raw.count {
+                    hasher.combine(raw[index])
+                    index += 1
+                }
+            }
+            digest = hasher.finalize()
+        }
+
+        static func == (a: DataKey, b: DataKey) -> Bool { a.data == b.data }
+        func hash(into hasher: inout Hasher) { hasher.combine(digest) }
+    }
+
     private(set) var entries: [Entry] = []
     private(set) var data = Data()
 
     init(_ resources: [Resource], classes: Set<String>) {
         var seen = Set<String>()
-        var locations = [Data: ResourceLocation]()
+        var locations = [DataKey: ResourceLocation]()
         var members = [String: ResourceLocation]()
         for resource in resources where seen.insert("\(resource.root)/\(resource.name)").inserted {
             let isLeftOut = resource.name.hasSuffix(".class") && !classes.contains(String(resource.name.dropLast(6)))
@@ -2173,14 +2459,15 @@ struct ResourceImage {
             let path = "\(resource.root)/\(resource.name)"
             var location = ResourceLocation(offset: data.count)
             if size > 0, let bytes = resource.data {
-                if let existing = locations[bytes] {
+                let key = DataKey(bytes)
+                if let existing = locations[key] {
                     location = existing
                 } else if let member = members[path], member.matches(bytes, in: data) {
                     location = member
                 } else {
                     data.append(bytes)
                 }
-                locations[bytes] = location
+                locations[key] = location
                 if location.compressedSize == 0 && (path.hasSuffix(".jar") || path.hasSuffix(".zip")) {
                     indexArchive(bytes, root: path, base: location.offset, members: &members)
                 }
@@ -2278,6 +2565,7 @@ private func launcherSource(
         "    spacebound_set_virtual_slots(\(slot("toString", "()Ljava/lang/String;")), \(slot("equals", "(Ljava/lang/Object;)Z")), \(slot("hashCode", "()I")), \(slot("compareTo", "(Ljava/lang/Object;)I")));",
         "    spacebound_slot_run = \(slot("run", "()V"));",
         "    spacebound_slot_uncaught = \(slot("uncaughtException", "(Ljava/lang/Thread;Ljava/lang/Throwable;)V"));",
+        "    spacebound_slot_finalize = \(slot("finalize", "()V"));",
         "    spacebound_set_throwable_slots(\(slot("getMessage", "()Ljava/lang/String;")), \(slot("getLocalizedMessage", "()Ljava/lang/String;")), \(slot("getCause", "()Ljava/lang/Throwable;")), \(slot("fillInStackTrace", "()Ljava/lang/Throwable;")));",
     ]
     if let library {

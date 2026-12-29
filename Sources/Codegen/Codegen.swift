@@ -2810,6 +2810,12 @@ struct MethodEmitter {
     /// The classes whose layout the code has as numbers. See `layout(of:)`.
     var consultedLayouts: Set<String> = []
     var inlined: [String: String] = [:]
+    /// Slots that hold a reference somewhere in this method. The collector
+    /// scans the whole frame conservatively, so zero these on entry and clear
+    /// them once their value is popped or the method returns.
+    private let referenceLocalSlots: [Int]
+    private let referenceStackSlots: [Int]
+    private var postDepth = 0
 
     init(
         classFile: ClassFile, method: MethodInfo, analysis: MethodAnalysis,
@@ -2840,6 +2846,18 @@ struct MethodEmitter {
         self.maxLocals = code.maxLocals
         self.maxStack = code.maxStack
         self.reservedSlots = code.maxStack
+        var refLocals = Set<Int>()
+        var refStack = Set<Int>()
+        for frame in Array(analysis.frames.values) + Array(analysis.entryFrames.values) {
+            for (index, slot) in frame.locals.enumerated() {
+                if case .value(let type) = slot, type.isReference { refLocals.insert(index) }
+            }
+            for (index, type) in frame.stack.enumerated() where type.isReference {
+                refStack.insert(index)
+            }
+        }
+        self.referenceLocalSlots = refLocals.sorted()
+        self.referenceStackSlots = refStack.sorted()
     }
 
     var stringStaticInits: [(global: String, value: [UInt8])]!
@@ -2918,6 +2936,13 @@ struct MethodEmitter {
             }
             paramIndex += type.isCategory2 ? 2 : 1
         }
+        let parameterSlots = parameterLocalSlots()
+        for index in referenceLocalSlots where !parameterSlots.contains(index) {
+            emit("  store i64 0, ptr %l\(index)")
+        }
+        for index in referenceStackSlots {
+            emit("  store i64 0, ptr %s\(index)")
+        }
         // Synchronized methods hold the monitor from before any throwing
         // operation, so every unwind path below releases exactly what entry
         // acquired. Instance methods lock `this`; static methods lock the
@@ -2952,6 +2977,9 @@ struct MethodEmitter {
             guard let entryFrame = analysis.entryFrames[block.start] else { continue }
             emit("L\(block.start):")
             values.startBlock(knownLocal: keepsThis ? "%l0" : nil)
+            for index in referenceStackSlots where index >= entryFrame.stack.count {
+                emit("  store i64 0, ptr \(slot(index))")
+            }
             // Exception-handler entry: bind the recorded exception object.
             // (Handler blocks have no normal predecessors in javac output;
             // the merged frame always has exactly the exception on top.)
@@ -2980,7 +3008,13 @@ struct MethodEmitter {
                 }
                 values.startInstruction()
                 line = code.lineNumber(at: insn.offset)
+                let stackBefore = frame.stack
                 try emitInsn(insn, frame: &frame)
+                if !lastWasTerminator, postDepth < stackBefore.count {
+                    for index in postDepth ..< stackBefore.count where stackBefore[index].isReference {
+                        emit("  store i64 0, ptr \(slot(index))")
+                    }
+                }
                 switch insn.opcode {
                 case .new_: values.setNonNull(slot(pre.stack.count))
                 case .ldc, .ldcW:
@@ -3174,6 +3208,7 @@ struct MethodEmitter {
         let calls = nodes?.changes ?? 0 > 0
         if unwinds || calls {
             lines.append("Unwind:")
+            emitClearReferenceSlots()
             emitSyncMethodExit()
             lines.append("  \(defaultReturn())")
         }
@@ -3233,6 +3268,32 @@ struct MethodEmitter {
         "%s\(depth)"
     }
 
+    private func parameterLocalSlots() -> Set<Int> {
+        let isStatic = method.accessFlags & 0x0008 != 0
+        var slots = Set<Int>()
+        var index = 0
+        if !isStatic {
+            slots.insert(0)
+            index = 1
+        }
+        for type in parsed.parameters {
+            slots.insert(index)
+            index += type.isCategory2 ? 2 : 1
+        }
+        return slots
+    }
+
+    /// Clear every reference-capable slot before leaving the frame so later
+    /// frames that reuse this stack memory do not inherit stale pointers.
+    mutating func emitClearReferenceSlots() {
+        for index in referenceLocalSlots {
+            emit("  store i64 0, ptr %l\(index)")
+        }
+        for index in referenceStackSlots {
+            emit("  store i64 0, ptr %s\(index)")
+        }
+    }
+
     // MARK: - Instruction emission
 
     /// Emit one instruction. `frame` is the dataflow pre-frame: stack and
@@ -3241,6 +3302,7 @@ struct MethodEmitter {
     mutating func emitInsn(_ insn: Instruction, frame: inout Frame) throws {
         let offset = insn.offset
         var depth = frame.stack.count
+        defer { postDepth = depth }
         func fail(_ message: String) -> UnsupportedDiagnostic {
             UnsupportedDiagnostic(context: methodContext, offset: offset, message: message)
         }
@@ -3863,27 +3925,33 @@ struct MethodEmitter {
             let r = fresh("%r")
             emit("  \(r) = trunc i64 \(v) to i32")
             let result = narrowed(r, to: String(method.descriptor.suffix(1)), before: offset)
+            emitClearReferenceSlots()
             emitSyncMethodExit()
             emit("  ret i32 \(result)")
         case .lreturn:
             let (v, _) = try pop()
+            emitClearReferenceSlots()
             emitSyncMethodExit()
             emit("  ret i64 \(v)")
         case .freturn:
             let frb = try popFloat()
+            emitClearReferenceSlots()
             emitSyncMethodExit()
             emit("  ret i32 \(frb)")
         case .dreturn:
             let drb = try popDouble()
+            emitClearReferenceSlots()
             emitSyncMethodExit()
             emit("  ret i64 \(drb)")
         case .areturn:
             let (v, _) = try pop()
             let obj = fresh("%o")
             emit("  \(obj) = inttoptr i64 \(v) to ptr")
+            emitClearReferenceSlots()
             emitSyncMethodExit()
             emit("  ret ptr \(obj)")
         case .return_:
+            emitClearReferenceSlots()
             emitSyncMethodExit()
             emit("  ret void")
         case .getstatic, .putstatic, .getfield, .putfield:
@@ -7269,6 +7337,14 @@ struct MethodEmitter {
             if !extendsReference(name) { newObject = (name, layout.size) }
             emit("  \(mem) = call ptr @spacebound_alloc(i64 \(layout.size))")
             emit("  store ptr @\(meta), ptr \(mem)")
+        }
+        if finalizeOverride(of: name, hierarchy: context.hierarchy) != nil {
+            let symbol = mangleMethod(
+                className: "java/lang/ref/ReferenceMethods", name: "registerFinalizer",
+                descriptor: "(Ljava/lang/Object;)V")
+            declares.insert("declare void @\(symbol)(ptr)")
+            emit("  call void @\(symbol)(ptr \(mem))")
+            emitPendingCheck(at: insn.offset)
         }
         pushPtr(mem, depth: &depth)
     }

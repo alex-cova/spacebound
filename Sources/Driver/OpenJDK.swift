@@ -513,20 +513,15 @@ public func resolveJDKHome(explicit: String?) -> String? {
 }
 
 private func discoverJavaHomeFromRuntime() -> String? {
-    let process = Process()
-    process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-    process.arguments = ["java", "-XshowSettings:properties", "-version"]
-    let pipe = Pipe()
-    process.standardOutput = pipe
-    process.standardError = pipe
-    do {
-        try process.run()
-    } catch {
-        return nil
-    }
-    process.waitUntilExit()
-    let data = pipe.fileHandleForReading.readDataToEndOfFile()
-    guard let text = String(data: data, encoding: .utf8) else { return nil }
+    // The JVM prints `java.class.path` from CLASSPATH; a long class path
+    // makes the child produce a lot of output. Drop it from the environment
+    // and drain the pipe while the child runs, with a timeout.
+    var environment = ProcessInfo.processInfo.environment
+    environment.removeValue(forKey: "CLASSPATH")
+    guard let text = try? captureOutput(
+        "/usr/bin/env", ["java", "-XshowSettings:properties", "-version"],
+        environment: environment, timeout: 15)
+    else { return nil }
     for line in text.split(whereSeparator: \.isNewline) {
         let trimmed = line.trimmingCharacters(in: .whitespaces)
         guard trimmed.hasPrefix("java.home = ") else { continue }
@@ -954,6 +949,12 @@ func computeProgramReachability(
         inferReflection: inferReflection, inferenceClasses: inferenceClasses, summaryStore: nil)
 }
 
+final class ReachabilityContinuation {
+    var session: ReachabilitySession?
+    var extendedPasses = 0
+    var rejectedPasses = 0
+}
+
 func computeProgramReachability(
     entries: [MethodRef], classes: inout [String: ClassFile], includeObjectToString: Bool = true,
     skipBody: ((MethodRef, MethodInfo) -> Bool)? = nil,
@@ -970,7 +971,8 @@ func computeProgramReachability(
     findServiceProviders: @escaping () -> [String: [String]] = { [:] },
     findClasses: @escaping (_ prefix: String) -> [String] = { _ in [] },
     summaryStore: ReachabilitySummaryStore? = nil,
-    verifyIncremental: Bool = false
+    verifyIncremental: Bool = false,
+    continuation: ReachabilityContinuation? = nil
 ) -> ReachabilityResult {
     guard verifyIncremental, let summaryStore, classes.count > 0 else {
         return computeProgramReachabilityCore(
@@ -981,7 +983,7 @@ func computeProgramReachability(
             namedTextClasses: namedTextClasses, sameArchive: sameArchive, expressions: expressions,
             hints: hints, requirements: requirements, inferReflection: inferReflection,
             inferenceClasses: inferenceClasses, findServiceProviders: findServiceProviders,
-            findClasses: findClasses, summaryStore: summaryStore)
+            findClasses: findClasses, summaryStore: summaryStore, continuation: continuation)
     }
     let original = classes
     let result = computeProgramReachabilityCore(
@@ -992,7 +994,7 @@ func computeProgramReachability(
         namedTextClasses: namedTextClasses, sameArchive: sameArchive, expressions: expressions,
         hints: hints, requirements: requirements, inferReflection: inferReflection,
         inferenceClasses: inferenceClasses, findServiceProviders: findServiceProviders,
-        findClasses: findClasses, summaryStore: summaryStore)
+        findClasses: findClasses, summaryStore: summaryStore, continuation: continuation)
     var freshClasses = original
     let fresh = computeProgramReachabilityCore(
         entries: entries, classes: &freshClasses, includeObjectToString: includeObjectToString,
@@ -1002,11 +1004,17 @@ func computeProgramReachability(
         namedTextClasses: namedTextClasses, sameArchive: sameArchive, expressions: expressions,
         hints: hints, requirements: requirements, inferReflection: inferReflection,
         inferenceClasses: inferenceClasses, findServiceProviders: findServiceProviders,
-        findClasses: findClasses, summaryStore: nil)
-    if fresh != result {
-        let detail = reachabilityDifference(fresh, result)
+        findClasses: findClasses, summaryStore: nil, continuation: nil)
+    // `foundIn` only feeds diagnostic call paths and depends on traversal
+    // order; continuing a session keeps the finder from the earlier pass.
+    var expected = fresh
+    var actual = result
+    expected.foundIn = [:]
+    actual.foundIn = [:]
+    if expected != actual {
+        let detail = reachabilityDifference(expected, actual)
         summaryStore.noteVerificationFailure(
-            "reachability verification failed: incremental result differs from fresh analysis: \(detail)")
+            "reachability verification failed: incremental result differs from fresh analysis (entries=\(entries.count)): \(detail)")
     } else {
         let freshNames = Set(freshClasses.keys)
         let loadedNames = Set(classes.keys)
@@ -1042,17 +1050,23 @@ private func reachabilityDifference(
         let onlyIncremental = incremental.externalClasses.subtracting(fresh.externalClasses).prefix(3)
         parts.append("externalClasses(fresh=\(fresh.externalClasses.count),incremental=\(incremental.externalClasses.count),onlyFresh=\(onlyFresh),onlyIncremental=\(onlyIncremental))")
     }
-    check("classes", fresh.classes, incremental.classes)
-    check("initializedClasses", fresh.initializedClasses, incremental.initializedClasses)
-    check("classesWithObjects", fresh.classesWithObjects, incremental.classesWithObjects)
-    check("externalClasses", fresh.externalClasses, incremental.externalClasses)
+    func checkSet<T: Hashable & CustomStringConvertible>(_ name: String, _ a: Set<T>, _ b: Set<T>) {
+        guard a != b else { return }
+        let onlyFresh = a.subtracting(b).sorted { $0.description < $1.description }.prefix(5)
+        let onlyIncremental = b.subtracting(a).sorted { $0.description < $1.description }.prefix(5)
+        parts.append("\(name)(fresh=\(a.count),incremental=\(b.count),onlyFresh=\(onlyFresh),onlyIncremental=\(onlyIncremental))")
+    }
+    checkSet("classes", fresh.classes, incremental.classes)
+    checkSet("initializedClasses", fresh.initializedClasses, incremental.initializedClasses)
+    checkSet("classesWithObjects", fresh.classesWithObjects, incremental.classesWithObjects)
+    checkSet("externalClasses", fresh.externalClasses, incremental.externalClasses)
     check("dynamicSites", fresh.dynamicSites, incremental.dynamicSites)
     check("deadInvokes", fresh.deadInvokes, incremental.deadInvokes)
     check("findsResources", fresh.findsResources, incremental.findsResources)
-    check("namedClasses", fresh.namedClasses, incremental.namedClasses)
+    checkSet("namedClasses", fresh.namedClasses, incremental.namedClasses)
     check("namedMembers", fresh.namedMembers, incremental.namedMembers)
-    check("setterClasses", fresh.setterClasses, incremental.setterClasses)
-    check("copiedThrowables", fresh.copiedThrowables, incremental.copiedThrowables)
+    checkSet("setterClasses", fresh.setterClasses, incremental.setterClasses)
+    checkSet("copiedThrowables", fresh.copiedThrowables, incremental.copiedThrowables)
     check("namedPlatformInterfaces", fresh.namedPlatformInterfaces, incremental.namedPlatformInterfaces)
     check("serviceProviders", fresh.serviceProviders, incremental.serviceProviders)
     check("classesOfJDK", fresh.classesOfJDK, incremental.classesOfJDK)
@@ -1064,7 +1078,8 @@ private func reachabilityDifference(
     check("reflectedExternalMethods", fresh.reflectedExternalMethods, incremental.reflectedExternalMethods)
     check("reflection", fresh.reflection, incremental.reflection)
     check("unresolvedReflection", fresh.unresolvedReflection, incremental.unresolvedReflection)
-    check("foundIn", fresh.foundIn, incremental.foundIn)
+    check("makesProxies", fresh.makesProxies, incremental.makesProxies)
+    checkSet("proxiedPlatformInterfaces", fresh.proxiedPlatformInterfaces, incremental.proxiedPlatformInterfaces)
     return parts.isEmpty ? "different state" : parts.joined(separator: ", ")
 }
 
@@ -1083,7 +1098,8 @@ private func computeProgramReachabilityCore(
     inferReflection: Bool = false, inferenceClasses: Set<String>? = nil,
     findServiceProviders: @escaping () -> [String: [String]] = { [:] },
     findClasses: @escaping (_ prefix: String) -> [String] = { _ in [] },
-    summaryStore: ReachabilitySummaryStore? = nil
+    summaryStore: ReachabilitySummaryStore? = nil,
+    continuation: ReachabilityContinuation? = nil
 ) -> ReachabilityResult {
     // The formatter loads on demand. Its body tells which calls can go, before
     // the first pass loads what they need.
@@ -1110,15 +1126,45 @@ private func computeProgramReachabilityCore(
             summaryStore: summaryStore, summaryStateKey: callStateKey)
     }
 
-    if maximum.isEmpty || formatsInExpressions || needsAllFormats {
+    var continuedSession: ReachabilitySession?
+    let newConfigKey = reachabilitySummaryConfigKey(
+        keepsNamedConstructors: keepsNamedConstructors, externalOwnerSites: externalOwnerSites,
+        inferReflection: inferReflection, namedTextClasses: namedTextClasses,
+        inferenceClasses: inferenceClasses)
+    let newInitialClassKey = cacheKey(parts: ["initial-classes"] + classes.keys.sorted())
+    if let candidate = continuation?.session {
+        if candidate.extend(
+            entries: entries, expressions: expressions, classes: classes,
+            includeObjectToString: includeObjectToString, hints: hints,
+            requirements: requirements, configKey: newConfigKey, stateKey: callStateKey,
+            initialClassKey: newInitialClassKey)
+        {
+            continuedSession = candidate
+            continuation?.extendedPasses += 1
+            classes = candidate.loadedClasses
+        } else {
+            continuation?.session = nil
+            continuation?.rejectedPasses += 1
+        }
+    }
+    if continuedSession == nil && (maximum.isEmpty || formatsInExpressions || needsAllFormats) {
         let session = makeSession(classes: classes, dead: [], includeToString: includeObjectToString)
         let result = session.run(deadInvokes: [], includeObjectToString: includeObjectToString)!
         classes = session.loadedClasses
+        continuation?.session = session
         return result
     }
-    var dead = maximum
+    var session: ReachabilitySession
+    var dead: Set<DeadInvoke>
     var includeToString = includeObjectToString
-    var session = makeSession(classes: classes, dead: dead, includeToString: includeToString)
+    if let continued = continuedSession {
+        session = continued
+        dead = maximum.isEmpty || formatsInExpressions || needsAllFormats
+            ? [] : continued.currentDeadInvokes
+    } else {
+        dead = maximum
+        session = makeSession(classes: classes, dead: dead, includeToString: includeToString)
+    }
     for _ in 0 ..< 8 {
         // A suppression set that only shrinks adds edges, and turning on
         // `Object.toString` adds a site: continue the same session. Anything
@@ -1135,21 +1181,31 @@ private func computeProgramReachabilityCore(
             includeToString = true
             continue
         }
-        if !reachesFormatPrint(reachability.methods) { return reachability }
+        if !reachesFormatPrint(reachability.methods) {
+            continuation?.session = session
+            return reachability
+        }
         switch formatSuppression(
             methods: reachability.methods, classes: classes, entries: Set(entries),
             cache: formatCache)
         {
         case .unknown:
-            if dead.isEmpty { return reachability }
+            if dead.isEmpty {
+                continuation?.session = session
+                return reachability
+            }
             dead = []
         case .suppress(let next):
-            if next == dead { return reachability }
+            if next == dead {
+                continuation?.session = session
+                return reachability
+            }
             dead = next
         }
     }
     let finalSession = makeSession(classes: classes, dead: [], includeToString: true)
     let result = finalSession.run(deadInvokes: [], includeObjectToString: true)!
     classes = finalSession.loadedClasses
+    continuation?.session = finalSession
     return result
 }

@@ -409,6 +409,7 @@ void spacebound_trap_unimplemented_jdk(const char *method);
 // Interface calls whose receiver is a built-in class, which has no vtable.
 extern int spacebound_slot_run;
 extern int spacebound_slot_uncaught;
+extern int spacebound_slot_finalize;
 void spacebound_trap_builtin_call(void *recv, const char *method);
 void *spacebound_builtin_to_string(void *recv);
 int spacebound_builtin_equals(void *recv, void *other);
