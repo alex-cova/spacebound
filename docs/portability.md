@@ -1,13 +1,14 @@
 # Portability
 
-The supported platform remains macOS 14+ arm64 (the CI and package platform).
-Two additional configurations are verified on this tree:
+The compiler and generated binaries build and run on macOS 14+ arm64 and on
+Linux (x86_64 and arm64). The release CI platform is macOS arm64; Linux CI
+runs the same unit tests and portable parity gates on both architectures.
 
-## Linux arm64
+## Linux arm64 and x86_64
 
-The compiler and generated binaries now build and run on Linux arm64
-(Ubuntu 24.04, Swift 6.0.3 toolchain, Clang 17, OpenJDK 21). Fixes needed for
-Linux were:
+The compiler and generated binaries build and run on Linux x86_64 and arm64
+(Ubuntu 24.04, Swift 6.0 toolchain, Clang 17, OpenJDK 21; the CI matrix runs
+both runners). Fixes needed for Linux were:
 
 - `runtime/spacebound_runtime.c`: define `_GNU_SOURCE` before headers; include
   `<xlocale.h>` only on Apple; use glibc's 4/2/3-argument `fgetxattr`/

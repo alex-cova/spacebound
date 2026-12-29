@@ -43,6 +43,7 @@ check() { # name main-class [build flags...]
 
 check ObjectStreams ObjectStreams
 check SerializationHooks SerializationHooks
+check ObjectSuid ObjectSuid
 
 check_expected() { # name main expected-output
   local name=$1 main=$2 expected=$3 bad=0

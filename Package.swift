@@ -21,7 +21,7 @@ let package = Package(
         ),
         .target(name: "Analysis", dependencies: ["ClassFile", "Cache"]),
         .target(name: "Optimizer", dependencies: ["ClassFile", "Analysis"]),
-        .target(name: "Codegen", dependencies: ["ClassFile", "Analysis", "Optimizer"]),
+        .target(name: "Codegen", dependencies: ["Cache", "ClassFile", "Analysis", "Optimizer"]),
         .target(name: "Cache"),
         .target(name: "Driver", dependencies: ["Cache", "ClassFile", "Analysis", "Codegen", "Optimizer"]),
         .target(name: "Library"),

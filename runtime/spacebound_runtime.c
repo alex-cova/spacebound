@@ -690,6 +690,38 @@ static char name_char(const char *p) {
     return *p == '/' ? '.' : *p == '+' && p[1] == '0' && p[2] == 'x' ? '/' : *p;
 }
 
+// Temporary C strings for the runtime's class-name operations. Class names may
+// be as long as the JVM limit (65,535 bytes), so fixed 512-byte stack buffers
+// would truncate or reject valid programs.
+static char *name_copy_n(const char *s, size_t n) {
+    char *out = malloc(n + 1);
+    if (!out) {
+        fprintf(stderr, "spacebound: out of memory\n");
+        exit(1);
+    }
+    if (n) {
+        memcpy(out, s, n);
+    }
+    out[n] = '\0';
+    return out;
+}
+
+static char *name_copy(const char *s) {
+    return name_copy_n(s ? s : "", s ? strlen(s) : 0);
+}
+
+static char *dotted_name_copy(const char *binary) {
+    if (!binary) {
+        binary = "";
+    }
+    size_t len = strlen(binary);
+    char *out = name_copy_n(binary, len);
+    for (size_t i = 0; i < len; i++) {
+        out[i] = name_char(binary + i);
+    }
+    return out;
+}
+
 static spacebound_class_t *outlined_class(const char *name);
 
 static spacebound_class_t *lookup(const char *name) {
@@ -1735,15 +1767,24 @@ static int meta_is_throwable(spacebound_class_t *meta) {
 }
 
 void spacebound_clinit_erroneous(const char *class_name) {
-    char buf[512];
-    int n = snprintf(buf, sizeof(buf), "Could not initialize class %s", class_name);
-    for (int i = 0; i < n && i < (int)sizeof(buf); i++) {
+    const char *prefix = "Could not initialize class ";
+    size_t prefix_len = strlen(prefix);
+    char *buf = malloc(prefix_len + strlen(class_name) + 1);
+    if (!buf) {
+        fprintf(stderr, "spacebound: out of memory\n");
+        exit(1);
+    }
+    memcpy(buf, prefix, prefix_len);
+    strcpy(buf + prefix_len, class_name);
+    int n = (int)strlen(buf);
+    for (int i = 0; i < n; i++) {
         if (buf[i] == '/') {
             buf[i] = '.';
         }
     }
     void *ncdfe = spacebound_new_builtin_exception("java/lang/NoClassDefFoundError");
     void *msg = new_text(buf, n);
+    free(buf);
     spacebound_exception_init_msg(ncdfe, msg);
     // JDK 21 records a fresh ExceptionInInitializerError as the cause.
     // That wrapper's message names the original failure; its own cause is null.
@@ -2363,13 +2404,19 @@ void *spacebound_object_tostring(void *obj) {
     if (spacebound_pending) {
         return NULL;
     }
-    char buf[256];
+    char *buf = malloc(strlen(name) + 24);
+    if (!buf) {
+        fprintf(stderr, "spacebound: out of memory\n");
+        exit(1);
+    }
     size_t pos = 0;
-    for (const char *p = name; *p && pos < sizeof(buf) - 12; p++) {
+    for (const char *p = name; *p; p++) {
         buf[pos++] = name_char(p);
     }
-    pos += (size_t)snprintf(buf + pos, sizeof(buf) - pos, "@%x", (unsigned)hash);
-    return new_text(buf, (int)pos);
+    pos += (size_t)snprintf(buf + pos, 24, "@%x", (unsigned)hash);
+    void *text = new_text(buf, (int)pos);
+    free(buf);
+    return text;
 }
 
 // Builtin boxes keep their value at offset 8: an int32 for the int-like
@@ -3373,22 +3420,26 @@ static class_origin_t origin_of_binary(const char *binary) {
             return base;
         }
     }
-    char buf[512];
+    const char *plain = name;
+    size_t plain_len = strlen(name);
     if (name[0] == 'L') {
-        snprintf(buf, sizeof(buf), "%s", name + 1);
-        size_t n = strlen(buf);
-        if (n > 0 && buf[n - 1] == ';') {
-            buf[n - 1] = '\0';
+        plain = name + 1;
+        plain_len = strlen(plain);
+        if (plain_len > 0 && plain[plain_len - 1] == ';') {
+            plain_len--;
         }
-    } else {
-        snprintf(buf, sizeof(buf), "%s", name);
     }
-    char *slash = strrchr(buf, '/');
-    if (!slash) {
+    const char *slash = plain + plain_len;
+    while (slash > plain && slash[-1] != '/') {
+        slash--;
+    }
+    if (slash == plain) {
         return app;
     }
-    *slash = '\0';
-    const jdk_pkg_t *found = find_jdk_pkg(buf);
+    size_t pkg_len = (size_t)(slash - plain - 1);
+    char *pkg = name_copy_n(plain, pkg_len);
+    const jdk_pkg_t *found = find_jdk_pkg(pkg);
+    free(pkg);
     if (!found) {
         return app;
     }
@@ -5894,25 +5945,15 @@ static int array_length_of(void *array) {
     return ((array_header_t *)array)->length;
 }
 
-static void normalize_class_target(const char *target, char *out, size_t outsz) {
-    if (!target || outsz == 0) {
-        if (outsz > 0) {
-            out[0] = '\0';
-        }
-        return;
+static char *normalize_class_target_alloc(const char *target) {
+    if (!target) {
+        return name_copy("");
     }
     size_t len = strlen(target);
     if (len >= 3 && target[0] == 'L' && target[len - 1] == ';') {
-        size_t n = len - 2;
-        if (n >= outsz) {
-            n = outsz - 1;
-        }
-        memcpy(out, target + 1, n);
-        out[n] = '\0';
-        return;
+        return name_copy_n(target + 1, len - 2);
     }
-    strncpy(out, target, outsz - 1);
-    out[outsz - 1] = '\0';
+    return name_copy_n(target, len);
 }
 
 int spacebound_object_is_dynamic_proxy(void *obj) {
@@ -5948,20 +5989,28 @@ static int array_is_assignable(const char *from, const char *to) {
         return strcmp(from, to) == 0;
     }
     // Strip trailing ';' for the subclass check.
-    char wanted[512];
-    snprintf(wanted, sizeof(wanted), "%s", to + 1);
-    wanted[strcspn(wanted, ";")] = '\0';
+    const char *wanted_start = to + 1;
+    const char *wanted_end = strchr(wanted_start, ';');
+    size_t wanted_len = wanted_end ? (size_t)(wanted_end - wanted_start) : strlen(wanted_start);
+    char *wanted = name_copy_n(wanted_start, wanted_len);
     if (*from == '[') {
         // An array of arrays, where one of objects is expected.
-        return spacebound_is_subclass(from, wanted);
+        int result = spacebound_is_subclass(from, wanted);
+        free(wanted);
+        return result;
     }
     if (*from != 'L') {
+        free(wanted);
         return 0;
     }
-    char element[512];
-    snprintf(element, sizeof(element), "%s", from + 1);
-    element[strcspn(element, ";")] = '\0';
-    return spacebound_is_subclass(element, wanted);
+    const char *element_start = from + 1;
+    const char *element_end = strchr(element_start, ';');
+    size_t element_len = element_end ? (size_t)(element_end - element_start) : strlen(element_start);
+    char *element = name_copy_n(element_start, element_len);
+    int result = spacebound_is_subclass(element, wanted);
+    free(element);
+    free(wanted);
+    return result;
 }
 
 // `spacebound_instanceof` for a `target` that may not outlive this call.
@@ -5969,22 +6018,23 @@ static int instance_of_name(void *obj, const char *target) {
     if (!obj) {
         return 0;
     }
-    char normalized[512];
-    normalize_class_target(target, normalized, sizeof(normalized));
+    char *normalized = normalize_class_target_alloc(target);
     target = normalized;
+    int result = 0;
     // Array targets ("[I", "[[Ljava/lang/String;", ...).
     if (target[0] == '[') {
         spacebound_class_t *meta = *(spacebound_class_t **)obj;
-        if (!meta || !meta->name || meta->name[0] != '[') {
-            return 0;
+        if (meta && meta->name && meta->name[0] == '[') {
+            result = array_is_assignable(meta->name, target);
         }
-        return array_is_assignable(meta->name, target);
+    } else {
+        spacebound_class_t *meta = *(spacebound_class_t **)obj;
+        if (meta && meta->name) {
+            result = spacebound_is_subclass(meta->name, target);
+        }
     }
-    spacebound_class_t *meta = *(spacebound_class_t **)obj;
-    if (!meta || !meta->name) {
-        return 0;
-    }
-    return spacebound_is_subclass(meta->name, target);
+    free(normalized);
+    return result;
 }
 
 int spacebound_instanceof(void *obj, const char *target) {
@@ -6066,40 +6116,52 @@ void spacebound_check_cast(void *obj, const char *target) {
         return;
     }
     if (!spacebound_instanceof(obj, target)) {
-        char normalized[512];
-        normalize_class_target(target, normalized, sizeof(normalized));
+        char *normalized = normalize_class_target_alloc(target);
+        const char *target_binary = normalized[0] ? normalized : (target ? target : "java/lang/Object");
         const char *source = cast_source_binary(obj);
-        char source_dot[512];
-        char target_dot[512];
-        dotted_binary(source, source_dot, sizeof(source_dot));
-        dotted_binary(normalized[0] ? normalized : (target ? target : "java/lang/Object"), target_dot,
-                      sizeof(target_dot));
+        char *source_dot = dotted_name_copy(source);
+        char *target_dot = dotted_name_copy(target_binary);
         class_origin_t source_origin = origin_of_binary(source);
-        class_origin_t target_origin = origin_of_binary(normalized[0] ? normalized : target);
+        class_origin_t target_origin = origin_of_binary(target_binary);
         int same_module = source_origin.loader == target_origin.loader
             && ((source_origin.module == NULL && target_origin.module == NULL)
                 || (source_origin.module && target_origin.module
                     && strcmp(source_origin.module, target_origin.module) == 0));
-        char detail[1400];
+        const char *loader_name = origin_loader_name(source_origin.loader);
+        size_t cap = strlen(source_dot) + strlen(target_dot) + strlen(loader_name) + 160;
+        if (source_origin.module) cap += strlen(source_origin.module) + 8;
+        if (target_origin.module) cap += strlen(target_origin.module) + 8;
+        if (!same_module) cap *= 2;
+        char *message = malloc(cap);
+        if (!message) {
+            fprintf(stderr, "spacebound: out of memory\n");
+            exit(1);
+        }
         if (same_module) {
             if (source_origin.module) {
-                snprintf(detail, sizeof(detail), "%s and %s are in module %s of loader '%s'", source_dot,
-                         target_dot, source_origin.module, origin_loader_name(source_origin.loader));
+                snprintf(message, cap, "class %s cannot be cast to class %s (%s and %s are in module %s of loader '%s')",
+                         source_dot, target_dot, source_dot, target_dot, source_origin.module, loader_name);
             } else {
-                snprintf(detail, sizeof(detail), "%s and %s are in unnamed module of loader '%s'", source_dot,
-                         target_dot, origin_loader_name(source_origin.loader));
+                snprintf(message, cap, "class %s cannot be cast to class %s (%s and %s are in unnamed module of loader '%s')",
+                         source_dot, target_dot, source_dot, target_dot, loader_name);
             }
         } else {
-            char left[640];
-            char right[640];
-            describe_origin(left, sizeof(left), source_dot, source_origin);
-            describe_origin(right, sizeof(right), target_dot, target_origin);
-            snprintf(detail, sizeof(detail), "%s; %s", left, right);
+            const char *source_module = source_origin.module ? source_origin.module : NULL;
+            const char *target_module = target_origin.module ? target_origin.module : NULL;
+            size_t used = (size_t)snprintf(message, cap, "class %s cannot be cast to class %s (%s is in ",
+                                           source_dot, target_dot, source_dot);
+            used += (size_t)snprintf(message + used, cap - used, "%s%s of loader '%s'; %s is in ",
+                                     source_module ? "module " : "unnamed module", source_module ? source_module : "",
+                                     origin_loader_name(source_origin.loader), target_dot);
+            snprintf(message + used, cap - used, "%s%s of loader '%s')",
+                     target_module ? "module " : "unnamed module", target_module ? target_module : "",
+                     origin_loader_name(target_origin.loader));
         }
-        char message[2048];
-        snprintf(message, sizeof(message), "class %s cannot be cast to class %s (%s)", source_dot, target_dot,
-                 detail);
         spacebound_throw_builtin("java/lang/ClassCastException", message);
+        free(message);
+        free(source_dot);
+        free(target_dot);
+        free(normalized);
     }
 }
 
@@ -6116,11 +6178,13 @@ static int array_store_ok(void *array, void *value) {
     const char *elem = (meta && meta->name && meta->name[0] == '[') ? meta->name + 1 : NULL;
     int ok = 0;
     if (elem && elem[0] == 'L') {
-        char en[512];
-        snprintf(en, sizeof(en), "%s", elem + 1);
-        en[strcspn(en, ";")] = '\0';
+        const char *start = elem + 1;
+        const char *semi = strchr(start, ';');
+        size_t n = semi ? (size_t)(semi - start) : strlen(start);
+        char *en = name_copy_n(start, n);
         spacebound_class_t *vmeta = *(spacebound_class_t **)value;
         ok = spacebound_is_subclass((vmeta && vmeta->name) ? vmeta->name : "", en);
+        free(en);
     } else if (elem && elem[0] == '[') {
         // Array of arrays: the value must be an array of the component type
         // (`anewarray` of `[C` stores a `char[]` into a `char[][]`).
@@ -6154,12 +6218,9 @@ void spacebound_check_astore(void *array, void *value) {
     if (!array_store_ok(array, value)) {
         // The JVM names the stored value's class: "java.lang.Integer", "[I".
         spacebound_class_t *vmeta = *(spacebound_class_t **)value;
-        char dotted[256];
-        snprintf(dotted, sizeof(dotted), "%s", vmeta && vmeta->name ? vmeta->name : "java/lang/Object");
-        for (char *c = dotted; *c; c++) {
-            *c = *c == '/' ? '.' : *c;
-        }
+        char *dotted = dotted_name_copy(vmeta && vmeta->name ? vmeta->name : "java/lang/Object");
         spacebound_throw_builtin("java/lang/ArrayStoreException", dotted);
+        free(dotted);
     }
 }
 
@@ -6194,13 +6255,16 @@ spacebound_class_t *spacebound_array_class(const char *desc) {
             return NULL;
         }
         size_t n = (size_t)(semi - start);
-        if (n >= 500) {
-            return NULL;
+        char *buf = malloc(n + 1);
+        if (!buf) {
+            fprintf(stderr, "spacebound: out of memory\n");
+            exit(1);
         }
-        char buf[512];
         memcpy(buf, start, n);
         buf[n] = '\0';
-        return array_class_for(buf, 1, dims);
+        spacebound_class_t *made = array_class_for(buf, 1, dims);
+        free(buf);
+        return made;
     }
     char prim[2] = {p[0], '\0'};
     return array_class_for(prim, 0, dims);
@@ -6239,20 +6303,16 @@ static int write_simple_name(const char *name, char *buf, size_t cap) {
                 return -1;
             }
         }
-        char elem[512];
         if (*p == 'L') {
             const char *start = p + 1;
             const char *semi = strchr(start, ';');
             if (!semi || semi == start) {
                 return -1;
             }
-            size_t n = (size_t)(semi - start);
-            if (n >= sizeof(elem)) {
-                return -1;
-            }
-            memcpy(elem, start, n);
-            elem[n] = '\0';
-            if (write_simple_name(elem, buf, cap) < 0) {
+            char *elem = name_copy_n(start, (size_t)(semi - start));
+            int rc = write_simple_name(elem, buf, cap);
+            free(elem);
+            if (rc < 0) {
                 return -1;
             }
         } else {
@@ -6304,20 +6364,20 @@ void *spacebound_class_for_name(void *nameStr) {
         return NULL;
     }
     string_t *s = nameStr;
-    char buf[512];
-    int j = 0;
-    for (int i = 0; i < s->len && j < (int)sizeof(buf) - 1; i++) {
-        char c = s->data[i];
-        if (c == '.') {
-            c = '/';
-        }
-        buf[j++] = c;
+    char *buf = malloc((size_t)s->len + 1);
+    if (!buf) {
+        fprintf(stderr, "spacebound: out of memory\n");
+        exit(1);
     }
-    buf[j] = '\0';
+    for (int i = 0; i < s->len; i++) {
+        buf[i] = s->data[i] == '.' ? '/' : s->data[i];
+    }
+    buf[s->len] = '\0';
     spacebound_class_t *found = lookup(buf);
     if (!found && buf[0] == '[') {
         found = spacebound_array_class(buf);
     }
+    free(buf);
     if (!found) {
         throw_builtin_message("java/lang/ClassNotFoundException", nameStr);
         return NULL;
@@ -7413,18 +7473,25 @@ void *spacebound_package_names(int loader) {
 // loaders knows: the application loader knows all of them, the platform
 // loader and the JVM itself those of the JDK.
 static void *find_loaded(string_t *name, int loader) {
-    char buf[512];
-    if (name->len >= (int)sizeof(buf) || name->len == 0 || name->data[0] == '[') {
+    if (name->len == 0 || name->data[0] == '[') {
         return NULL;
     }
     for (int i = 0; i < name->len; i++) {
         if (name->data[i] == '/') {
             return NULL;
         }
+    }
+    char *buf = malloc((size_t)name->len + 1);
+    if (!buf) {
+        fprintf(stderr, "spacebound: out of memory\n");
+        exit(1);
+    }
+    for (int i = 0; i < name->len; i++) {
         buf[i] = name->data[i] == '.' ? '/' : (char)name->data[i];
     }
     buf[name->len] = '\0';
     spacebound_class_t *found = primitive_class_name(buf) ? NULL : lookup(buf);
+    free(buf);
     return found && origin_of_binary(found->name).loader <= loader ? found : NULL;
 }
 
@@ -7972,12 +8039,10 @@ void *spacebound_class_get_name(void *token) {
     if (known) {
         return known;
     }
-    char buf[512];
-    int j = 0;
-    for (const char *p = meta->name; *p && j < (int)sizeof(buf) - 1; p++) {
-        buf[j++] = name_char(p);
-    }
-    return keep_reflect_memo(meta, MEMO_NAME, 0, spacebound_new_string(buf, j));
+    char *buf = dotted_name_copy(meta->name);
+    void *made = keep_reflect_memo(meta, MEMO_NAME, 0, spacebound_new_string(buf, (int)strlen(buf)));
+    free(buf);
+    return made;
 }
 
 void *spacebound_class_simple_name(void *cls) {
@@ -7986,13 +8051,22 @@ void *spacebound_class_simple_name(void *cls) {
         spacebound_throw_builtin("java/lang/NullPointerException", NULL);
         return NULL;
     }
-    char buf[1024];
-    int n = write_simple_name(meta->name, buf, sizeof(buf));
+    size_t name_len = strlen(meta->name);
+    size_t cap = name_len + 2 * 256 + 16;
+    char *buf = malloc(cap);
+    if (!buf) {
+        fprintf(stderr, "spacebound: out of memory\n");
+        exit(1);
+    }
+    int n = write_simple_name(meta->name, buf, cap);
     if (n < 0) {
+        free(buf);
         spacebound_throw_builtin("java/lang/InternalError", "bad class name");
         return NULL;
     }
-    return spacebound_new_string(buf, n);
+    void *made = spacebound_new_string(buf, n);
+    free(buf);
+    return made;
 }
 
 spacebound_class_t *spacebound_class_component(void *cls) {
@@ -8005,12 +8079,17 @@ spacebound_class_t *spacebound_class_component(void *cls) {
         return spacebound_array_class(rest);
     }
     if (rest[0] == 'L') {
-        char buf[512];
-        snprintf(buf, sizeof(buf), "%s", rest + 1);
-        buf[strcspn(buf, ";")] = '\0';
+        const char *start = rest + 1;
+        const char *semi = strchr(start, ';');
+        if (!semi || semi == start) {
+            return NULL;
+        }
+        char *buf = name_copy_n(start, (size_t)(semi - start));
         // A missing reference class (not registered) yields null, and
         // newInstance then NPEs.
-        return lookup(buf);
+        spacebound_class_t *found = lookup(buf);
+        free(buf);
+        return found;
     }
     // Primitive element: the primitive class token (the JVM answers
     // `int.class` for `[I`, never null).
@@ -8047,10 +8126,15 @@ static void *multianewarray_inner(const char *desc, int ndims, const int *dims) 
             return spacebound_array_new_instance(comp, len);
         }
         case 'L': {
-            char buf[512];
-            snprintf(buf, sizeof(buf), "%s", desc + 2);
-            buf[strcspn(buf, ";")] = '\0';
+            const char *start = desc + 2;
+            const char *semi = strchr(start, ';');
+            if (!semi) {
+                spacebound_throw_builtin("java/lang/InternalError", "bad array descriptor");
+                return NULL;
+            }
+            char *buf = name_copy_n(start, (size_t)(semi - start));
             spacebound_class_t *elem = lookup(buf);
+            free(buf);
             if (!elem) {
                 elem = &spacebound_Object_class;
             }
@@ -8114,13 +8198,16 @@ void *spacebound_array_new_instance(void *component, int length) {
     // wrap the name as `L...;`, which is wrong for a component that is
     // already an array (`[Ljava/lang/Object;` → `[[Ljava/lang/Object;`).
     if (meta->name[0] == '[') {
-        char buf[512];
-        int n = snprintf(buf, sizeof(buf), "[%s", meta->name);
-        if (n < 0 || n >= (int)sizeof(buf)) {
+        size_t name_len = strlen(meta->name);
+        char *buf = malloc(name_len + 2);
+        if (!buf) {
             spacebound_throw_builtin("java/lang/OutOfMemoryError", "array class name");
             return NULL;
         }
+        buf[0] = '[';
+        memcpy(buf + 1, meta->name, name_len + 1);
         spacebound_class_t *cls = spacebound_array_class(buf);
+        free(buf);
         uint8_t *mem = spacebound_alloc(sizeof(array_header_t) + sizeof(void *) * (size_t)length);
         ((array_header_t *)mem)->cls = cls;
         ((array_header_t *)mem)->length = length;
@@ -8224,9 +8311,9 @@ void *spacebound_object_clone(void *object) {
         return spacebound_array_clone(object);
     }
     if (!spacebound_instanceof(object, "java/lang/Cloneable")) {
-        char name[512];
-        dotted_binary(meta && meta->name ? meta->name : "java/lang/Object", name, sizeof(name));
+        char *name = dotted_name_copy(meta && meta->name ? meta->name : "java/lang/Object");
         spacebound_throw_builtin("java/lang/CloneNotSupportedException", name);
+        free(name);
         return NULL;
     }
     sb_gc_chunk_t *chunk = sb_gc_chunk_of((uintptr_t)object);
@@ -9049,18 +9136,24 @@ void spacebound_print_string(int stream, void *s) {
 static int is_of_type(void *obj, const char *type) {
     spacebound_class_t *meta = *(spacebound_class_t **)obj;
     const char *obj_name = (meta && meta->name) ? meta->name : "";
-    char normalized[512];
-    normalize_class_target(type, normalized, sizeof(normalized));
+    char *normalized = normalize_class_target_alloc(type);
     if (strcmp(obj_name, normalized) == 0) {
+        free(normalized);
         return 1;
     }
     spacebound_class_t *target = lookup(normalized);
+    int found = 0;
     for (spacebound_class_t *s = meta; s; s = s->super) {
         if (s == target) {
-            return 1;
+            found = 1;
+            break;
         }
     }
-    return instance_of_name(obj, normalized);
+    if (!found) {
+        found = instance_of_name(obj, normalized);
+    }
+    free(normalized);
+    return found;
 }
 
 // The first label from `start` that the object has. Each has a kind and two
@@ -16058,20 +16151,45 @@ void *spacebound_class_array_type(void *token) {
                                  "java.lang.IllegalArgumentException");
         return NULL;
     }
-    char buf[512];
+    size_t name_len = strlen(meta->name);
+    char *buf;
     if (class_token_is_prim(token)) {
         char code = prim_descriptor_code(meta->name);
         if (!code) {
             spacebound_throw_builtin("java/lang/InternalError", "bad primitive class");
             return NULL;
         }
-        snprintf(buf, sizeof(buf), "[%c", code);
+        buf = malloc(3);
+        if (!buf) {
+            fprintf(stderr, "spacebound: out of memory\n");
+            exit(1);
+        }
+        buf[0] = '[';
+        buf[1] = code;
+        buf[2] = '\0';
     } else if (meta->name[0] == '[') {
-        snprintf(buf, sizeof(buf), "[%s", meta->name);
+        buf = malloc(name_len + 2);
+        if (!buf) {
+            fprintf(stderr, "spacebound: out of memory\n");
+            exit(1);
+        }
+        buf[0] = '[';
+        memcpy(buf + 1, meta->name, name_len + 1);
     } else {
-        snprintf(buf, sizeof(buf), "[L%s;", meta->name);
+        buf = malloc(name_len + 5);
+        if (!buf) {
+            fprintf(stderr, "spacebound: out of memory\n");
+            exit(1);
+        }
+        buf[0] = '[';
+        buf[1] = 'L';
+        memcpy(buf + 2, meta->name, name_len);
+        buf[name_len + 2] = ';';
+        buf[name_len + 3] = '\0';
     }
-    return spacebound_array_class(buf);
+    spacebound_class_t *made = spacebound_array_class(buf);
+    free(buf);
+    return made;
 }
 
 void *spacebound_class_get_package_name(void *token) {
@@ -16085,7 +16203,7 @@ void *spacebound_class_get_package_name(void *token) {
         return LITERAL("java.lang");
     }
     const char *binary = name;
-    char elem[512];
+    size_t binary_len = strlen(name);
     if (name[0] == '[') {
         const char *e = name + class_name_dims(name);
         if (*e != 'L') {
@@ -16093,25 +16211,33 @@ void *spacebound_class_get_package_name(void *token) {
         }
         const char *start = e + 1;
         const char *semi = strchr(start, ';');
-        if (!semi || semi == start || (size_t)(semi - start) >= sizeof(elem)) {
+        if (!semi || semi == start) {
             spacebound_throw_builtin("java/lang/InternalError", "bad array class name");
             return NULL;
         }
-        memcpy(elem, start, (size_t)(semi - start));
-        elem[semi - start] = '\0';
-        binary = elem;
+        binary = start;
+        binary_len = (size_t)(semi - start);
     }
-    const char *slash = strrchr(binary, '/');
-    if (!slash) {
+    const char *slash = binary + binary_len;
+    while (slash > binary && slash[-1] != '/') {
+        slash--;
+    }
+    if (slash == binary) {
         return LITERAL("");
     }
-    char buf[512];
-    size_t i = 0;
-    for (const char *p = binary; p < slash && i + 1 < sizeof(buf); p++) {
-        buf[i++] = *p == '/' ? '.' : *p;
+    size_t i = (size_t)(slash - binary - 1);
+    char *buf = malloc(i + 1);
+    if (!buf) {
+        fprintf(stderr, "spacebound: out of memory\n");
+        exit(1);
+    }
+    for (size_t j = 0; j < i; j++) {
+        buf[j] = binary[j] == '/' ? '.' : binary[j];
     }
     buf[i] = '\0';
-    return spacebound_new_string(buf, (int)i);
+    void *made = spacebound_new_string(buf, (int)i);
+    free(buf);
+    return made;
 }
 
 // Type name of one binary name: dotted classes, keyword primitives, and
@@ -16123,46 +16249,50 @@ static int write_type_name(const char *name, char *buf, size_t cap) {
     if (name[0] == '[') {
         int dims = class_name_dims(name);
         const char *e = name + dims;
-        char elem[512];
+        size_t n = 0;
         if (*e == 'L') {
             const char *start = e + 1;
             const char *semi = strchr(start, ';');
-            if (!semi || semi == start || (size_t)(semi - start) >= sizeof(elem)) {
+            if (!semi || semi == start) {
                 return -1;
             }
-            size_t n = 0;
-            for (const char *p = start; p < semi && n + 1 < sizeof(elem); p++) {
-                elem[n++] = *p == '/' ? '.' : *p;
+            for (const char *p = start; p < semi; p++) {
+                if (n + 1 >= cap) {
+                    return -1;
+                }
+                buf[n++] = *p == '/' ? '.' : *p;
             }
-            elem[n] = '\0';
         } else {
             const char *prim = primitive_simple_name(*e);
             if (!prim || e[1] != '\0') {
                 return -1;
             }
-            snprintf(elem, sizeof(elem), "%s", prim);
+            size_t len = strlen(prim);
+            if (n + len >= cap) {
+                return -1;
+            }
+            memcpy(buf, prim, len);
+            n += len;
         }
-        size_t n = strlen(elem);
-        if (n >= cap) {
-            return -1;
-        }
-        memcpy(buf, elem, n + 1);
         for (int i = 0; i < dims; i++) {
             if (n + 2 >= cap) {
                 return -1;
             }
             buf[n++] = '[';
             buf[n++] = ']';
-            buf[n] = '\0';
         }
+        buf[n] = '\0';
         return (int)n;
     }
-    size_t n = 0;
-    for (const char *p = name; *p && n + 1 < cap; p++) {
-        buf[n++] = name_char(p);
+    size_t len = strlen(name);
+    if (len + 1 > cap) {
+        return -1;
     }
-    buf[n] = '\0';
-    return (int)n;
+    for (size_t i = 0; i < len; i++) {
+        buf[i] = name_char(name + i);
+    }
+    buf[len] = '\0';
+    return (int)len;
 }
 
 static void *class_type_name_string(void *token) {
@@ -16171,12 +16301,20 @@ static void *class_type_name_string(void *token) {
         spacebound_throw_builtin("java/lang/NullPointerException", NULL);
         return NULL;
     }
-    char buf[1024];
-    if (write_type_name(meta->name, buf, sizeof(buf)) < 0) {
+    size_t cap = strlen(meta->name) + 2 * 256 + 16;
+    char *buf = malloc(cap);
+    if (!buf) {
+        fprintf(stderr, "spacebound: out of memory\n");
+        exit(1);
+    }
+    if (write_type_name(meta->name, buf, cap) < 0) {
+        free(buf);
         spacebound_throw_builtin("java/lang/InternalError", "bad class name");
         return NULL;
     }
-    return spacebound_new_string(buf, (int)strlen(buf));
+    void *made = spacebound_new_string(buf, (int)strlen(buf));
+    free(buf);
+    return made;
 }
 
 void *spacebound_class_get_type_name(void *token) {
@@ -16231,20 +16369,35 @@ void *spacebound_class_get_canonical_name(void *token) {
     if (!strchr(name, '$')) {
         return class_type_name_string(token);
     }
-    char binary[1024];
-    char text[1024];
     // An array of a class has its descriptor for a name.
-    snprintf(binary, sizeof(binary), "%s", dimensions > 0 ? name + dimensions + 1 : name);
+    const char *binary_start = dimensions > 0 ? name + dimensions + 1 : name;
+    size_t binary_len;
     if (dimensions > 0) {
-        binary[strcspn(binary, ";")] = '\0';
+        const char *semi = strchr(binary_start, ';');
+        binary_len = semi ? (size_t)(semi - binary_start) : strlen(binary_start);
+    } else {
+        binary_len = strlen(name);
     }
-    if (!write_canonical_name(binary, text, sizeof(text) - 2 * dimensions)) {
+    char *binary = name_copy_n(binary_start, binary_len);
+    size_t cap = strlen(name) + 2 * dimensions + 16;
+    char *text = malloc(cap);
+    if (!text) {
+        free(binary);
+        fprintf(stderr, "spacebound: out of memory\n");
+        exit(1);
+    }
+    if (!write_canonical_name(binary, text, cap - 2 * dimensions)) {
+        free(binary);
+        free(text);
         return NULL;
     }
+    free(binary);
     for (size_t i = 0; i < dimensions; i++) {
         strcat(text, "[]");
     }
-    return spacebound_new_string(text, (int)strlen(text));
+    void *made = spacebound_new_string(text, (int)strlen(text));
+    free(text);
+    return made;
 }
 
 void *spacebound_class_cast(void *token, void *obj) {
@@ -19621,29 +19774,26 @@ void *spacebound_reflect_check_ref(void *v, const char *fieldDesc) {
         reflect_iae();
         return NULL;
     }
-    char target[512];
+    char *target = NULL;
     if (fieldDesc[0] == 'L') {
         size_t n = strlen(fieldDesc);
-        if (n < 3 || fieldDesc[n - 1] != ';' || n - 2 >= sizeof(target)) {
+        if (n < 3 || fieldDesc[n - 1] != ';') {
             reflect_iae();
             return NULL;
         }
-        memcpy(target, fieldDesc + 1, n - 2);
-        target[n - 2] = '\0';
+        target = name_copy_n(fieldDesc + 1, n - 2);
     } else if (fieldDesc[0] == '[') {
-        if (strlen(fieldDesc) >= sizeof(target)) {
-            reflect_iae();
-            return NULL;
-        }
-        strcpy(target, fieldDesc);
+        target = name_copy(fieldDesc);
     } else {
         reflect_iae();
         return NULL;
     }
     if (!instance_of_name(v, target)) {
+        free(target);
         reflect_iae();
         return NULL;
     }
+    free(target);
     return v;
 }
 
@@ -19677,13 +19827,10 @@ void *spacebound_reflect_token_for_slot(const char *desc) {
         if (n < 3 || desc[n - 1] != ';') {
             return NULL;
         }
-        char name[512];
-        if (n - 2 >= sizeof(name)) {
-            return NULL;
-        }
-        memcpy(name, desc + 1, n - 2);
-        name[n - 2] = '\0';
-        return lookup(name);
+        char *name = name_copy_n(desc + 1, n - 2);
+        spacebound_class_t *found = lookup(name);
+        free(name);
+        return found;
     }
     case '[':
         return spacebound_array_class(desc);

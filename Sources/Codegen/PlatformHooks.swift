@@ -40,7 +40,8 @@ func runtimeFunction(owner: String, name: String, descriptor: String, isStatic: 
         ("java/io/ObjectInputStream", "serializationHooks", "(Ljava/lang/Class;)I", true):
         return "spacebound_serialization_hooks"
     case ("java/io/ObjectOutputStream", "serializationOwnHooks", "(Ljava/lang/Class;)I", true),
-        ("java/io/ObjectInputStream", "serializationOwnHooks", "(Ljava/lang/Class;)I", true):
+        ("java/io/ObjectInputStream", "serializationOwnHooks", "(Ljava/lang/Class;)I", true),
+        ("java/io/ObjectStreamClass", "serializationOwnHooks", "(Ljava/lang/Class;)I", true):
         return "spacebound_serialization_own_hooks"
     case ("java/io/ObjectOutputStream", "invokeSerializationHook",
         "(Ljava/lang/Class;Ljava/lang/Object;ILjava/lang/Object;)Ljava/lang/Object;", true),
@@ -549,5 +550,9 @@ func serializationHookFlags(of classFile: ClassFile, in hierarchy: ClassHierarch
     var externalizableSeen = Set<String>()
     if conformsTo(classFile.thisClass, "java/io/Externalizable", seen: &externalizableSeen) { flags |= 64 }
     if classFile.superClass == "java/lang/Record" { flags |= 128 }
+    // Bit 8 is internal to ObjectStreamClass's default serialVersionUID
+    // computation: the class has a static initializer, which the JDK includes
+    // as a synthetic `<clinit>` method in the digest.
+    if methods.contains(where: { $0.name == "<clinit>" }) { flags |= 256 }
     return flags
 }

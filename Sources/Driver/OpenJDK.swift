@@ -798,7 +798,7 @@ func readJDKRelease(javaHome: String) throws -> JDKRelease {
         text = try String(contentsOfFile: path, encoding: .utf8)
     } catch {
         throw BuildError.io(
-            "spacebound: cannot read the JDK release file at \(path); default builds need JDK 21; pass --jdk <JDK 21>")
+            "spacebound: cannot read the JDK release file at \(path); default builds need JDK 21 through 27; pass --jdk <JDK 21-27>")
     }
     var fields: [String: String] = [:]
     for raw in text.split(whereSeparator: \.isNewline) {
@@ -833,22 +833,25 @@ func javaMajorVersion(_ version: String) -> Int? {
     return major
 }
 
-/// Default builds compile `java.base` from a JDK 21 whose class files and
-/// runtime behavior the compiler is tested against.
+/// Default builds support JDK 21 through JDK 27.
+let supportedDefaultBuildJDKMajors = 21...27
+
+/// Default builds compile `java.base` from a JDK 21 through 27 whose class
+/// files and runtime behavior the compiler is tested against.
 func requireDefaultBuildJDK(_ release: JDKRelease) throws {
     let shown = release.javaVersion.isEmpty ? release.javaRuntimeVersion : release.javaVersion
     guard !release.javaVersion.isEmpty, let major = javaMajorVersion(release.javaVersion) else {
         let found = shown.isEmpty ? "no JAVA_VERSION" : "JAVA_VERSION=\(shown)"
         throw BuildError.io(
             "spacebound: cannot read the JDK version at \(release.javaHome) (\(found) in its release file); "
-                + "default builds require JDK 21; pass --jdk <JDK 21>")
+                + "default builds require JDK 21 through 27; pass --jdk <JDK 21-27>")
     }
-    guard major == 21 else {
+    guard supportedDefaultBuildJDKMajors.contains(major) else {
         let full = release.javaRuntimeVersion.isEmpty
             ? release.javaVersion : "\(release.javaVersion), runtime \(release.javaRuntimeVersion)"
         throw BuildError.io(
-            "spacebound: default builds require JDK 21, but \(release.javaHome) is JDK \(major) (\(full)); "
-                + "pass --jdk <JDK 21> or --no-default-jdk")
+            "spacebound: default builds require JDK 21 through 27, but \(release.javaHome) is JDK \(major) (\(full)); "
+                + "pass --jdk <JDK 21-27> or --no-default-jdk")
     }
 }
 

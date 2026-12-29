@@ -23,28 +23,32 @@ struct JDKVersionTests {
         #expect(javaMajorVersion("21-ea") == nil)
     }
 
-    @Test("Accepts JDK 21 and rejects JDK 27 with path and suggestion")
+    @Test("Accepts JDK 21 through 27, rejects older and newer JDKs with path and suggestion")
     func versions() throws {
-        let ok = try release("""
-            JAVA_VERSION="21.0.11"
-            JAVA_RUNTIME_VERSION="21.0.11+9-LTS"
-            """)
-        defer { try? FileManager.default.removeItem(atPath: ok.dir) }
-        #expect(throws: Never.self) { try requireDefaultBuildJDK(ok.release) }
+        for major in 21...27 {
+            let ok = try release("""
+                JAVA_VERSION="\(major).0.1"
+                JAVA_RUNTIME_VERSION="\(major).0.1+1-LTS"
+                """)
+            defer { try? FileManager.default.removeItem(atPath: ok.dir) }
+            #expect(throws: Never.self) { try requireDefaultBuildJDK(ok.release) }
+        }
 
-        let old = try release("""
-            JAVA_VERSION="27.0.1.1"
-            JAVA_RUNTIME_VERSION="27.0.1.1+4-LTS"
-            """)
-        defer { try? FileManager.default.removeItem(atPath: old.dir) }
-        do {
-            try requireDefaultBuildJDK(old.release)
-            Issue.record("JDK 27 was accepted")
-        } catch {
-            let message = String(describing: error)
-            #expect(message.contains("JDK 27"))
-            #expect(message.contains(old.dir))
-            #expect(message.contains("--jdk <JDK 21>"))
+        for major in [20, 28] {
+            let bad = try release("""
+                JAVA_VERSION="\(major).0.1"
+                JAVA_RUNTIME_VERSION="\(major).0.1+1-LTS"
+                """)
+            defer { try? FileManager.default.removeItem(atPath: bad.dir) }
+            do {
+                try requireDefaultBuildJDK(bad.release)
+                Issue.record("JDK \(major) was accepted")
+            } catch {
+                let message = String(describing: error)
+                #expect(message.contains("JDK \(major)"))
+                #expect(message.contains(bad.dir))
+                #expect(message.contains("--jdk <JDK 21-27>"))
+            }
         }
     }
 
@@ -58,7 +62,7 @@ struct JDKVersionTests {
         } catch {
             let message = String(describing: error)
             #expect(message.contains(missing.path))
-            #expect(message.contains("--jdk <JDK 21>"))
+            #expect(message.contains("--jdk <JDK 21-27>"))
         }
 
         let malformed = try release("""
@@ -73,7 +77,7 @@ struct JDKVersionTests {
             let message = String(describing: error)
             #expect(message.contains(malformed.dir))
             #expect(message.contains("not-a-version"))
-            #expect(message.contains("--jdk <JDK 21>"))
+            #expect(message.contains("--jdk <JDK 21-27>"))
         }
     }
 }

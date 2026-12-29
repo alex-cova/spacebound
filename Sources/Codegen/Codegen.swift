@@ -1,3 +1,4 @@
+import Cache
 import ClassFile
 import Foundation
 import Optimizer
@@ -18,15 +19,15 @@ private let checkPrefix = ".check"
 // is injective, so distinct entities never collide; it stays readable for
 // `a/b/C.m(I)V` -> `sb_a_sb_C_m__pI_qV`.
 //
-// Known limitation (accepted): names differing only in ways the escape
-// preserves are fine, but two *different* source spellings that escape
-// identically would collide. The escape covers every character the JVM
-// allows in these positions, so this cannot happen.
+// Components longer than 256 bytes are represented by `_H<sha256>`. The escape
+// never produces an uppercase `H` after `_`, so hashed components cannot collide
+// with escaped ones, and a Java class name near the 65,535-byte JVM limit stays
+// a short linker symbol. The full name remains in class metadata and strings.
+private let hashedMangleThreshold = 256
 
 public func mangleComponent(_ s: String) -> String {
-    // Bytes, because this makes most of the names in a module.
     var out: [UInt8] = []
-    out.reserveCapacity(s.utf8.count + 16)
+    out.reserveCapacity(min(s.utf8.count + 16, hashedMangleThreshold + 16))
     func escape(_ letter: Unicode.Scalar) {
         out.append(UInt8(ascii: "_"))
         out.append(UInt8(ascii: letter))
@@ -44,6 +45,9 @@ public func mangleComponent(_ s: String) -> String {
         case "[": escape("a")
         case ";": escape("e")
         default: out += "_x\(String(scalar.value, radix: 16))".utf8
+        }
+        if out.count > hashedMangleThreshold {
+            return "_H" + SHA256.hex(Array(s.utf8))
         }
     }
     return String(decoding: out, as: UTF8.self)

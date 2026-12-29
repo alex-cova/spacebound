@@ -33,4 +33,19 @@ struct ManglingTests {
     func readable() {
         #expect(mangleComponent("com/foo/Bar$Baz") == "com_sfoo_sBar_dBaz")
     }
+
+    @Test("Long components hash to bounded, distinct symbols")
+    func longComponents() {
+        let a = String(repeating: "a", count: 60_000) + "/One"
+        let b = String(repeating: "a", count: 60_000) + "/Two"
+        let ma = mangleComponent(a)
+        let mb = mangleComponent(b)
+        #expect(ma.count < 80)
+        #expect(mb.count < 80)
+        #expect(ma != mb)
+        #expect(ma.hasPrefix("_H"))
+        #expect(ma == mangleComponent(a))
+        #expect(mangleMethod(className: a, name: "run", descriptor: "()V")
+            == "sb_\(ma)_run__p_qV")
+    }
 }

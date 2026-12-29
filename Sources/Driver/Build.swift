@@ -327,9 +327,10 @@ func dotted(_ binary: String) -> String {
     binary.replacingOccurrences(of: "/", with: ".")
 }
 
-/// The runtime has room for this many bytes of a name, and for what the
-/// descriptor of an array of the class adds to it.
-private let longestClassName = 500
+/// JVMS 4.4.7: a CONSTANT_Utf8 entry, and so a binary class name, holds at
+/// most 65,535 bytes of Modified UTF-8. The parser enforces the constant-pool
+/// bound; this catches names assembled or renamed after parsing.
+private let longestClassName = 65_535
 
 /// The name of the files that a class becomes on the way. Two classes can differ
 /// in what these cannot show, as `a/b_C` and `a_b/C`, or `a/C` and `a/c` on a Mac,
@@ -1576,7 +1577,7 @@ private func buildExecutable(
             result.diagnostics = [
                 UnsupportedDiagnostic(
                     context: MethodContext(className: className, methodName: "", descriptor: ""), offset: nil,
-                    message: "the name of this class is longer than \(longestClassName) bytes")
+                    message: "the name of this class is longer than \(longestClassName) bytes (the JVM limit)")
             ]
             return result
         }

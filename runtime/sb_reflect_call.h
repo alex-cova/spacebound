@@ -82,13 +82,10 @@ static int fits_type(void *value, const char *type) {
     if (actual && strncmp(actual, type, length) == 0 && actual[length] == '\0') {
         return 1;
     }
-    char name[512];
-    if (length >= sizeof(name)) {
-        return 0;
-    }
-    memcpy(name, type, length);
-    name[length] = '\0';
-    return instance_of_name(value, name);
+    char *name = name_copy_n(type, length);
+    int ok = instance_of_name(value, name);
+    free(name);
+    return ok;
 }
 
 // Adds an object as a value of the type, or throws.

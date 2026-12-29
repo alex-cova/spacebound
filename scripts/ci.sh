@@ -32,6 +32,7 @@ gate check-core.sh
 gate check-javabase.sh
 gate check-xml.sh
 gate check-serialization.sh
+gate check-long-names.sh
 gate check-phase4.sh
 if [ -n "${SPACEBOUND_JDK27_HOME:-}" ]; then
   gate check-phase5.sh "$SPACEBOUND_JDK27_HOME"

@@ -65,7 +65,7 @@ public final class LazyClassCatalog: @unchecked Sendable {
         if parsed.minorVersion == 65535 || !acceptedMajorVersions.contains(parsed.majorVersion) {
             throw ClassFileError(
                 source: location.displayName, offset: 6,
-                message: "class-file version \(parsed.majorVersion).\(parsed.minorVersion) is unsupported; Java 5 (49) to 21 (65) only")
+                message: "class-file version \(parsed.majorVersion).\(parsed.minorVersion) is unsupported; Java 5 (49) to 27 (71) only")
         }
         lock.withLock {
             if cache[name] == nil {
