@@ -62,6 +62,8 @@ with `jmods`). Do not treat these as a guarantee for another host/toolchain.
   after consistent `CallClass` generation and structural layout caching.
 - `boot-runtime/summary.json` and `check-boot.log` — `scripts/check-boot.sh
   --dev` JVM/native parity after fixing annotation-proxy dispatch.
+- `search-batch/summary.json` — Boot `--dev` cold/edit/verify stats after
+  batching searched-method replay and caching method-name buckets/ancestors.
 
 ## LangCore benchmark
 

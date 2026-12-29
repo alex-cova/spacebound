@@ -71,12 +71,16 @@ ChaCha20-Poly1305 and AES-CBC have no native loop, so they are slow.
   `findReachable` passes instead of replaying the closure. Generated call
   classes are now generated consistently across expression and runtime
   reflection passes and may only extend with preserved existing method
-  bytecode, so both later Boot passes reuse (`reuses=2, rejects=0`). On the
-  Boot body-edit benchmark, total fell 24.45 s → **16.31 s**, reachability
-  13.51 s → **5.91 s**, replay 9.53 s → 3.68 s and scan calls
+  bytecode, so both later Boot passes reuse (`reuses=2, rejects=0`). New
+  searched method names and object-capable types are batched until the queue
+  drains; `follow` runs once per type per batch with only new names, uses
+  per-class method-name buckets, and session `ancestors(of:)` results are
+  cached. On the Boot body-edit benchmark, total fell 24.45 s → **15.26 s**,
+  reachability 13.51 s → **4.82 s**, replay 9.53 s → 2.32 s and scan calls
   266,693 → 177,993; all 3 passes pass `--verify-reachability`. Cold Boot fell
-  73.11 s → 60.00 s; the <1 s edit target remains unmet
-  (`docs/development-evidence/layout-cache/summary.json`).
+  73.11 s → 58.85 s; the <1 s edit target remains unmet
+  (`docs/development-evidence/search-batch/summary.json`,
+  `docs/development-evidence/layout-cache/summary.json`).
 - Structural layout/vtable caching persists `vtableSlots`,
   `sharedVtableNumbers` and enum classes keyed by class/hierarchy/lambda-site
   shape and JDK/library context under `cache/layout/v1/`, with per-class shape

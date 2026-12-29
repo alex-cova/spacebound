@@ -223,6 +223,9 @@ public final class ReachabilitySession {
     private var methodNameIndex: [String: [String: [Int]]] = [:]
     private var sortedObjectTypes: [String] = []
     private var sortedObjectTypesDirty = true
+    private var pendingSearchedMethodNames = Set<String>()
+    private var pendingSearchedObjectTypes = Set<String>()
+    private var ancestorsCache: [String: [String]] = [:]
     var usesThreadPool = false
     var scansBeforePool: [MethodRef] = []
     var deadInvokes: Set<DeadInvoke>
@@ -675,6 +678,8 @@ public final class ReachabilitySession {
                     generatedMemberClasses[name] = member
                     noteClass(member)
                 }
+            } else if !pendingSearchedMethodNames.isEmpty || !pendingSearchedObjectTypes.isEmpty {
+                flushSearchedMethods()
             } else {
                 guard keepsNamedConstructors, result.makesProxies else { return }
                 // Reflection answers with all methods of an interface or with
@@ -740,6 +745,7 @@ public final class ReachabilitySession {
         resolveCache.removeAll(keepingCapacity: true)
         superChainCache.removeAll(keepingCapacity: true)
         interfacesCache.removeAll(keepingCapacity: true)
+        ancestorsCache.removeAll(keepingCapacity: true)
         // Method resolution walks the superclass and interface chains, and
         // layout reads inherited fields. Load those shells when a class is
         // loaded just to resolve a call as well as when it is reachable.
@@ -772,6 +778,7 @@ public final class ReachabilitySession {
     }
 
     func ancestors(of name: String) -> [String] {
+        if let cached = ancestorsCache[name] { return cached }
         var out = [name]
         var current: String? = name
         while let cls = current, hierarchy.isLoaded(cls) {
@@ -783,6 +790,7 @@ public final class ReachabilitySession {
             }
         }
         out += orderedInterfaces(of: name)
+        ancestorsCache[name] = out
         return out
     }
 
@@ -1134,7 +1142,7 @@ public final class ReachabilitySession {
             result.classesWithObjects.insert(name).inserted
         else { return }
         sortedObjectTypesDirty = true
-        if !searchedMethods.isEmpty { keepSearchedMethods(searchedMethods, of: name) }
+        if !searchedMethods.isEmpty { pendingSearchedObjectTypes.insert(name) }
         if let finalize = finalizeOverride(of: name, hierarchy: hierarchy) {
             if !finalizerSupportAdded {
                 finalizerSupportAdded = true
@@ -1227,19 +1235,18 @@ public final class ReachabilitySession {
         }
     }
 
-    private func methodIndices(of file: ClassFile, name: String) -> [Int]? {
-        let byName: [String: [Int]]
-        if let cached = methodNameIndex[file.thisClass] {
-            byName = cached
-        } else {
-            var built: [String: [Int]] = [:]
-            for (index, method) in file.methods.enumerated() {
-                built[method.name, default: []].append(index)
-            }
-            methodNameIndex[file.thisClass] = built
-            byName = built
+    private func methodNameBuckets(of file: ClassFile) -> [String: [Int]] {
+        if let cached = methodNameIndex[file.thisClass] { return cached }
+        var built: [String: [Int]] = [:]
+        for (index, method) in file.methods.enumerated() {
+            built[method.name, default: []].append(index)
         }
-        return byName[name]
+        methodNameIndex[file.thisClass] = built
+        return built
+    }
+
+    private func methodIndices(of file: ClassFile, name: String) -> [Int]? {
+        methodNameBuckets(of: file)[name]
     }
 
     /// `makesObjects` is false when only a static member is used.
@@ -1340,8 +1347,8 @@ public final class ReachabilitySession {
             }
             if onlyNamedMethods, let methodIndex {
                 var selected = Set<Int>()
-                for (name, candidates) in methodIndex {
-                    guard let indices = methodIndices(of: file, name: name) else { continue }
+                let buckets = methodNameBuckets(of: file)
+                func choose(_ indices: [Int], _ candidates: [ReachabilityHint.Method]) {
                     for index in indices {
                         let method = file.methods[index]
                         if method.name == "<clinit>" || (inherited && method.name == "<init>") { continue }
@@ -1350,6 +1357,17 @@ public final class ReachabilitySession {
                         }) {
                             selected.insert(index)
                         }
+                    }
+                }
+                if buckets.count <= methodIndex.count {
+                    for (name, indices) in buckets {
+                        guard let candidates = methodIndex[name] else { continue }
+                        choose(indices, candidates)
+                    }
+                } else {
+                    for (name, candidates) in methodIndex {
+                        guard let indices = buckets[name] else { continue }
+                        choose(indices, candidates)
                     }
                 }
                 for index in selected.sorted() { process(file.methods[index]) }
@@ -1391,18 +1409,38 @@ public final class ReachabilitySession {
     func noteSearchedMethod(_ name: String) {
         record(.noteSearchedMethod(name)) {
         guard searchedMethods.insert(name).inserted else { return }
+        pendingSearchedMethodNames.insert(name)
+        }
+    }
+
+    /// Apply newly found searched method names and object types together.
+    /// Calling `follow` once per type per batch avoids multiplying every new
+    /// method name by every class that already has objects, and passing only
+    /// the names that are new in this batch keeps per-type diffs small.
+    private func flushSearchedMethods() {
+        guard !pendingSearchedMethodNames.isEmpty || !pendingSearchedObjectTypes.isEmpty else { return }
         if sortedObjectTypesDirty {
             sortedObjectTypes = result.classesWithObjects.sorted()
             sortedObjectTypesDirty = false
         }
-        for type in sortedObjectTypes { keepSearchedMethods([name], of: type) }
+        let newNames = pendingSearchedMethodNames
+        let newTypes = pendingSearchedObjectTypes
+        pendingSearchedMethodNames.removeAll(keepingCapacity: true)
+        pendingSearchedObjectTypes.removeAll(keepingCapacity: true)
+        for type in sortedObjectTypes {
+            if newTypes.contains(type) {
+                keepSearchedMethods(searchedMethods, of: type)
+            } else if !newNames.isEmpty {
+                keepSearchedMethods(newNames, of: type)
+            }
         }
     }
 
     func keepSearchedMethods(_ names: Set<String>, of type: String) {
         guard !isPlatformClassName(type) else { return }
         var seen = searchedMethodsByType[type] ?? []
-        let added = names.subtracting(seen)
+        var added = Set<String>()
+        for name in names where !seen.contains(name) { added.insert(name) }
         guard !added.isEmpty else { return }
         seen.formUnion(added)
         searchedMethodsByType[type] = seen
