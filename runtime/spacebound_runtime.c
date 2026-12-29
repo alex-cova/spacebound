@@ -835,11 +835,20 @@ int spacebound_is_subclass(const char *child, const char *parent) {
 // Allocation.
 // ---------------------------------------------------------------------------
 
+static _Thread_local int spacebound_raising_oom = 0;
+
 static void *alloc_kind(int64_t size, int kind) {
     void *p = sb_gc_alloc((size_t)size, kind);
     if (!p) {
         fprintf(stderr, "spacebound: out of memory\n");
         exit(1);
+    }
+    if (!spacebound_raising_oom && !spacebound_pending && sb_gc_over_heap_limit()) {
+        spacebound_raising_oom = 1;
+        sb_gc_limit_bypass++;
+        spacebound_throw_builtin("java/lang/OutOfMemoryError", "Java heap space");
+        sb_gc_limit_bypass--;
+        spacebound_raising_oom = 0;
     }
     return p;
 }
@@ -1292,6 +1301,7 @@ void *spacebound_throw_obj(void *obj) {
 }
 
 static void throw_builtin_message(const char *class_name, void *message_obj) {
+    sb_gc_limit_bypass++;
     void *obj = NULL;
     // Allocate a real exception value so handlers can bind and rethrow it.
     spacebound_class_t *meta = lookup(class_name);
@@ -1304,22 +1314,27 @@ static void throw_builtin_message(const char *class_name, void *message_obj) {
         remember_exception_message(obj, message_obj);
     }
     capture(class_name, message_obj, obj);
+    sb_gc_limit_bypass--;
 }
 
 void spacebound_throw_builtin(const char *class_name, const char *message) {
+    sb_gc_limit_bypass++;
     void *message_obj = NULL;
     if (message) {
         message_obj = new_text(message, (int)strlen(message));
     }
     throw_builtin_message(class_name, message_obj);
+    sb_gc_limit_bypass--;
 }
 
 static void spacebound_throw_builtin_len(const char *class_name, const char *message, int len) {
+    sb_gc_limit_bypass++;
     void *message_obj = NULL;
     if (message) {
         message_obj = new_text(message, len);
     }
     throw_builtin_message(class_name, message_obj);
+    sb_gc_limit_bypass--;
 }
 
 // Intrinsic exception layout: {meta, message}. Matches what
@@ -34939,12 +34954,24 @@ long long spacebound_max_direct_memory(void) {
 }
 
 long long spacebound_heap_used(void) {
-    return (long long)(sb_gc_live + atomic_load(&sb_gc_since));
+    size_t used = sb_gc_live + atomic_load(&sb_gc_since);
+    if (sb_gc_max_heap && used > sb_gc_max_heap) {
+        used = sb_gc_max_heap;
+    }
+    return (long long)used;
 }
 
 long long spacebound_heap_size(void) {
     size_t since = atomic_load(&sb_gc_since);
-    return (long long)(sb_gc_live + (since > sb_gc_threshold ? since : sb_gc_threshold));
+    size_t size = sb_gc_live + (since > sb_gc_threshold ? since : sb_gc_threshold);
+    if (sb_gc_max_heap && size > sb_gc_max_heap) {
+        size = sb_gc_max_heap;
+    }
+    return (long long)size;
+}
+
+long long spacebound_max_heap(void) {
+    return sb_gc_max_heap ? (long long)sb_gc_max_heap : (long long)LLONG_MAX;
 }
 
 // java.security.Security, for the names of algorithms in a certificate.

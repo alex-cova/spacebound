@@ -20,7 +20,9 @@ The [v10 contract](beta-subset-v10.md) includes the collector.
 - **Threads stop themselves.** They check a flag on method entry, at backward branches, and when an allocation needs more cells, which is at least every 64 allocations of one size. A thread that blocks (monitor, `wait`, `sleep`, `join`, socket or stdin I/O) counts as stopped until it returns.
 - **Threads of a Swift app join at their first call.** In a library of `spacebound swift` ([`runtime/sb_library.h`](../runtime/sb_library.h)), a thread that the runtime didn't start counts as stopped between two calls. During a call, only the stack below the exported function is scanned. Arguments and results are copied, so no address of an object leaves the heap.
 
-There is no heap limit option. `OutOfMemoryError` handling is unchanged: running out of memory ends the process. Finalizers and `Cleaner` get no support from the collector. An unreachable open file or socket is closed when it is freed.
+`SPACEBOUND_MAX_HEAP` bounds the managed heap (live bytes plus bytes allocated since the last collection). A request that would cross the limit runs a full collection first; if the heap is still over the limit after that, the allocation sets a catchable `OutOfMemoryError` with the message `Java heap space`, and a handler can release references, collect and continue. `Runtime.maxMemory()` and the heap `MemoryUsage` report the configured limit; without the variable they report unlimited (`Long.MAX_VALUE` and `-1`). A failure of the OS allocation itself (`mmap`/`malloc`) still ends the process.
+
+`java.lang.ref.Cleaner` actions run when their registered object is collected, on the cleaner's own thread (created by the supplied thread factory, or the JDK default; verified by `fixtures/spring/java21/Cleaners.java` on JDK 21 and 27). `finalize()` finalizers are not run. An unreachable open file or socket is closed when it is freed, and conservative stack scanning can still keep a stale reference alive longer than a JVM would.
 
 ## Settings
 
@@ -33,6 +35,7 @@ Environment variables of the compiled program:
 | `SPACEBOUND_GC_STRESS=N` | Collect every N allocations, every eighth time in full, move every object that can move, and overwrite freed memory, to find missed references |
 | `SPACEBOUND_GC_MOVE=0` | Leave all objects in place. A mistake that goes away with this is a reference that was not corrected |
 | `SPACEBOUND_GC_VERIFY=1` | Mark everything again after each young collection, and stop at the first object it would have freed by mistake, or at a reference from the heap to an object on a stack. The message names the object and the one that refers to it |
+| `SPACEBOUND_MAX_HEAP=16M` | Limit the managed heap; accepts bytes or a `K`, `M` or `G` suffix (with optional `B`). Crossing it after a full collection raises catchable `OutOfMemoryError: Java heap space` |
 
 `System.gc()` runs a full collection at once.
 

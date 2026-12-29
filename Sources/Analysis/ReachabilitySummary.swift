@@ -566,10 +566,13 @@ public final class ReachabilitySummaryStore: @unchecked Sendable {
     }
 
     private let fileURL: URL?
+    private let deltaURL: URL?
     private var archive: [UInt8] = []
     private var payloadRanges: [Range<Int>] = []
     private var priorPayloads: [EntryKey: Int] = [:]
     private var priorOrder: [EntryKey] = []
+    private var deltaEntries: [(EntryKey, [UInt8])] = []
+    private var deltaIndex: [EntryKey: Int] = [:]
     private var newEntries: [EntryKey: [UInt8]] = [:]
     private var decodedCache: [EntryKey: [ScanAction]] = [:]
     private var dirty = false
@@ -578,6 +581,10 @@ public final class ReachabilitySummaryStore: @unchecked Sendable {
     public private(set) var recorded = 0
     public private(set) var priorCount = 0
     public private(set) var unreadable = false
+    public private(set) var deltaWrites = 0
+    public private(set) var fullWrites = 0
+    public private(set) var deltaRewrites = 0
+    public private(set) var fullCompactions = 0
     public private(set) var verificationChecks = 0
     public private(set) var verificationFailure: String?
     public let formatCache: FormatCollectionCache
@@ -593,6 +600,7 @@ public final class ReachabilitySummaryStore: @unchecked Sendable {
 
     public init(fileURL: URL?) {
         self.fileURL = fileURL
+        self.deltaURL = fileURL?.appendingPathExtension("delta")
         let formatURL = fileURL?.deletingPathExtension().appendingPathExtension("fmt")
         self.formatURL = formatURL
         self.formatCache = FormatCollectionCache(fileURL: formatURL)
@@ -689,6 +697,71 @@ public final class ReachabilitySummaryStore: @unchecked Sendable {
         priorPayloads = payloads
         priorOrder = order
         priorCount = payloads.count
+        loadDelta()
+    }
+
+    private static let deltaMagic: [UInt8] = Array("SBRD".utf8)
+    private static let deltaVersion: UInt32 = 1
+
+    private func loadDelta() {
+        guard let deltaURL, FileManager.default.fileExists(atPath: deltaURL.path),
+            let data = try? Data(contentsOf: deltaURL)
+        else { return }
+        let bytes = [UInt8](data)
+        guard bytes.count >= 12, Array(bytes[0 ..< 4]) == Self.deltaMagic else { return }
+        var reader = SummaryReader(bytes: bytes, start: 4, end: bytes.count)
+        guard let version = reader.u32(), version == Self.deltaVersion,
+            let count = reader.u32(), let count = Int(exactly: count), count <= 1_000_000
+        else { return }
+        var entries: [(EntryKey, [UInt8])] = []
+        entries.reserveCapacity(count)
+        for _ in 0 ..< count {
+            guard let className = reader.rawString(), let methodName = reader.rawString(),
+                let descriptor = reader.rawString(), let digest = reader.rawString(),
+                let variant = reader.rawString(), let length = reader.u32(),
+                let length = Int(exactly: length), length <= reader.remaining
+            else { return }
+            let payload = Array(bytes[reader.position ..< reader.position + length])
+            reader.position += length
+            entries.append((EntryKey(
+                className: className, methodName: methodName, descriptor: descriptor,
+                classDigest: digest, variant: variant), payload))
+        }
+        guard reader.position == bytes.count else { return }
+        for (key, payload) in entries {
+            let start = archive.count
+            archive.append(contentsOf: payload)
+            let index = priorPayloads[key]
+            payloadRanges.append(start ..< archive.count)
+            if index == nil {
+                priorOrder.append(key)
+            }
+            priorPayloads[key] = payloadRanges.count - 1
+            if let existing = deltaIndex[key] {
+                deltaEntries[existing] = (key, payload)
+            } else {
+                deltaIndex[key] = deltaEntries.count
+                deltaEntries.append((key, payload))
+            }
+        }
+        priorCount = priorPayloads.count
+    }
+
+    private func encodeDelta(_ entries: [(EntryKey, [UInt8])]) -> [UInt8] {
+        var writer = SummaryWriter()
+        writer.bytes = Self.deltaMagic
+        writer.u32(Self.deltaVersion)
+        writer.u32(UInt32(entries.count))
+        for (key, payload) in entries {
+            writer.rawString(key.className)
+            writer.rawString(key.methodName)
+            writer.rawString(key.descriptor)
+            writer.rawString(key.classDigest)
+            writer.rawString(key.variant)
+            writer.u32(UInt32(payload.count))
+            writer.bytes.append(contentsOf: payload)
+        }
+        return writer.bytes
     }
 
     private func key(_ ref: MethodRef, _ classDigest: String, _ variant: String) -> EntryKey {
@@ -747,13 +820,47 @@ public final class ReachabilitySummaryStore: @unchecked Sendable {
         recorded += 1
     }
 
-    /// Merge the previous file with the summaries recorded in this build and
-    /// write atomically.
+    /// Merge the previous file with the summaries recorded in this build.
+    /// Small edits append to a sidecar delta file so a body edit does not
+    /// rewrite the whole (tens of MiB) summary; large deltas compact atomically
+    /// back into the main file.
     public func save() {
         if let formatURL { formatCache.saveIfDirty(to: formatURL) }
         guard let fileURL, dirty else { return }
         let started = Date()
         defer { saveSeconds += Date().timeIntervalSince(started) }
+        var updatedDelta = deltaEntries
+        var updatedIndex = deltaIndex
+        for (key, payload) in newEntries {
+            if let existing = updatedIndex[key] {
+                updatedDelta[existing] = (key, payload)
+            } else {
+                updatedIndex[key] = updatedDelta.count
+                updatedDelta.append((key, payload))
+            }
+        }
+        let baseExists = FileManager.default.fileExists(atPath: fileURL.path)
+        let deltaBytes = encodeDelta(updatedDelta)
+        let attributes = try? FileManager.default.attributesOfItem(atPath: fileURL.path)
+        let baseSize = (attributes?[.size] as? NSNumber)?.intValue ?? 0
+        let deltaLimit = min(1 << 20, max(64 << 10, baseSize / 4))
+        if let deltaURL, baseExists, !unreadable, !updatedDelta.isEmpty,
+            deltaBytes.count <= deltaLimit, updatedDelta.count <= 4096
+        {
+            do {
+                try FileManager.default.createDirectory(
+                    at: deltaURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try Data(deltaBytes).write(to: deltaURL, options: .atomic)
+                dirty = false
+                deltaEntries = updatedDelta
+                deltaIndex = updatedIndex
+                deltaWrites += 1
+                if deltaEntries.count > newEntries.count { deltaRewrites += 1 }
+                return
+            } catch {
+                // Fall through to a full atomic write if the delta cannot be saved.
+            }
+        }
         var records: [EntryKey: [UInt8]] = [:]
         records.reserveCapacity(priorPayloads.count + newEntries.count)
         for key in priorOrder {
@@ -799,6 +906,15 @@ public final class ReachabilitySummaryStore: @unchecked Sendable {
             try FileManager.default.createDirectory(
                 at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
             try Data(writer.bytes).write(to: fileURL, options: .atomic)
+            if let deltaURL { try? FileManager.default.removeItem(at: deltaURL) }
+            if !deltaEntries.isEmpty {
+                fullCompactions += 1
+            }
+            deltaEntries = []
+            deltaIndex = [:]
+            deltaWrites = 0 // counts only the current delta file
+            fullWrites += 1
+            dirty = false
         } catch {
             // Cache I/O is best-effort; the build already has its result.
         }

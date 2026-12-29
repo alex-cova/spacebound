@@ -27,7 +27,10 @@ final class MemoryImplMethods {
         }
         Runtime runtime = Runtime.getRuntime();
         long committed = runtime.totalMemory();
-        return new MemoryUsage(0, Math.max(0, committed - runtime.freeMemory()), committed, -1);
+        long max = runtime.maxMemory();
+        return new MemoryUsage(
+            0, Math.max(0, committed - runtime.freeMemory()), committed,
+            max == Long.MAX_VALUE ? -1 : max);
     }
 
     static void setVerboseGC(MemoryImpl memory, boolean on) {

@@ -65,6 +65,7 @@ func streamFunction(owner: String, name: String, descriptor: String) -> String? 
     case ("jdk/internal/misc/Signal", "await", _): return "spacebound_signal_await"
     case ("java/lang/RuntimeMethods", "heapSize", _): return "spacebound_heap_size"
     case ("java/lang/RuntimeMethods", "heapUsed", _): return "spacebound_heap_used"
+    case ("java/lang/RuntimeMethods", "maxHeap", _): return "spacebound_max_heap"
     case ("java/lang/ThreadMethods", "setMainGroup", _): return "spacebound_thread_set_main_group"
     case ("java/lang/ThreadMethods", "nextName", _): return "spacebound_thread_next_name"
     case ("java/lang/ThreadMethods", "state", _): return "spacebound_thread_state"

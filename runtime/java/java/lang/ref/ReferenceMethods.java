@@ -44,11 +44,7 @@ public final class ReferenceMethods {
         boolean any = false;
         for (Reference<?> reference = nextCleared(); reference != null; reference = nextCleared()) {
             any = true;
-            if (reference instanceof jdk.internal.ref.Cleaner cleaner) {
-                cleaner.clean();
-            } else {
-                enqueue(reference);
-            }
+            enqueue(reference);
         }
         return any;
     }

@@ -74,6 +74,10 @@ struct BuildRecord: Codable {
         stats["reachability_summary_recorded"] = 0
         stats["reachability_summary_loaded"] = 0
         stats["reachability_summary_verified_passes"] = 0
+        stats["reachability_summary_delta_writes"] = 0
+        stats["reachability_summary_full_writes"] = 0
+        stats["reachability_summary_delta_rewrites"] = 0
+        stats["reachability_summary_full_compactions"] = 0
         for key in [
             "reachability_summary_load_seconds", "reachability_summary_save_seconds",
             "reachability_summary_decode_seconds", "reachability_summary_replay_seconds",

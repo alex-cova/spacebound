@@ -41,6 +41,21 @@ One run of each, a 52 MB download from a local server on an M1 Pro:
 
 ChaCha20-Poly1305 and AES-CBC have no native loop, so they are slow.
 
+## Fixed in the incremental and runtime pass (2026-12-29)
+
+- Reachability summaries and format-collection caches append body edits to
+  small `.delta` sidecars instead of rewriting their 13–44 MiB base files;
+  deltas compact back at 1 MiB or 4,096 entries. LangCore's post-edit summary
+  save fell from 37 ms to 0.4 ms, with the base `.bin` and `.fmt` hashes
+  unchanged.
+- `SPACEBOUND_MAX_HEAP` limits the managed heap. A request that cannot fit
+  after a full collection raises a catchable `OutOfMemoryError: Java heap
+  space` instead of ending the process; `Runtime.maxMemory()` and the heap
+  `MemoryUsage` report the limit.
+- `java.lang.ref.Cleaner` works on JDK 21 and JDK 27. The runtime reference
+  handler no longer links the JDK-21-only `jdk.internal.ref.Cleaner` class,
+  which broke modern Cleaner on JDK 27.
+
 ## Confirmed and open
 
 | Gap | Phase |
@@ -48,7 +63,8 @@ ChaCha20-Poly1305 and AES-CBC have no native loop, so they are slow.
 | `WatchService`, extended attributes, `ExtendedOpenOption.DIRECT` | 3 |
 | `ftp` and `mailto` URLs; `isReachable` of a local address is false | 3 |
 | `Pattern.CANON_EQ`; more than 63 groups | 4 |
-| Heap maximum, `HotSpotDiagnosticMXBean` options, `jar:` resource URLs, `MethodHandle.describeConstable` | 5 |
+| `HotSpotDiagnosticMXBean` options, `jar:` resource URLs, `MethodHandle.describeConstable` | 5 |
+| `finalize()` finalizers are not run; conservative stack scanning can retain stale garbage | not planned yet |
 | `toLowerCase()` and `toUpperCase()` ignore a Turkish, Azeri or Lithuanian default locale | not planned yet |
 
 ## Not probed yet

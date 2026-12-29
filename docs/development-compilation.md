@@ -190,17 +190,28 @@ Reachability now keeps persistent semantic summaries under
   sets, external/dynamic/reflection facts, `foundIn` or loaded classes differ.
 - New stats: `reachability_summary_hits`, `_misses`, `_recorded`, `_loaded`,
   `reachability_verified_passes`, `_load_seconds`, `_save_seconds`,
+  `_delta_writes`, `_full_writes`, `_delta_rewrites`, `_full_compactions`,
   `_decode_seconds`, `_replay_seconds`, `_scan_seconds` and
   `_scan_calls`; `cache_layers.reachability` reports hits/misses. An
   up-to-date build reports `reachability: skipped`.
+- Body edits append new reachability summaries to `<context>.bin.delta` and
+  format-collection changes to `<context>.fmt.delta`, leaving the base files
+  untouched. Deltas are rewritten only while small and compact back into the
+  base atomically once they exceed `min(1 MiB, max(64 KiB, baseSize / 4))` or
+  4,096 collection entries; a damaged delta is ignored as a safe miss. On
+  LangCore a cold build wrote the base files once, an edit appended
+  `24 KiB`/`37 KiB` deltas to the `806 KiB`/`1.3 MiB` base files, and the
+  post-edit summary save fell from 37 ms to 0.44 ms.
 
 The summaries are conservative around semantic state: changed member shape,
 changed call state/initial classes, or a different compiler binary invalidates
 the affected context instead of guessing. Within a matching context, unchanged
 methods replay their recorded scan actions. Known limits: the summary file for
-Boot is 44 MiB (rewritten in ~1.5 s on an edit), three reflection-driven
-`findReachable` passes each replay the reachable closure, and hierarchy/layout
-and searched-method/follow expansions are still recomputed.
+Boot is 44 MiB and its format cache about 20 MiB (cold builds write them once;
+edits append small `.delta` sidecars instead of rewriting the base files),
+three reflection-driven `findReachable` passes each replay the reachable
+closure, and hierarchy/layout and searched-method/follow expansions are still
+recomputed.
 
 ### Dependency packs (Phase 4)
 
@@ -374,7 +385,7 @@ compiler built from this tree. Baseline compiler was a clean worktree of
 | Reverted edit reuses prior cached objects | VERIFIED |
 | Corrupt index safe miss and atomic publish | VERIFIED |
 | Unchanged-build target (p95 < 250 ms) | VERIFIED after toolchain cache (see table below) |
-| Incremental reachability/analysis summaries (Phase 3) | PARTIAL — persistent method scan summaries + format-collection cache + shell loading VERIFIED; full layout/hierarchy cache and early-pass skipping still missing |
+| Incremental reachability/analysis summaries (Phase 3) | PARTIAL — persistent method scan summaries + format-collection cache + shell loading + delta sidecar saves VERIFIED; full layout/hierarchy cache and early-pass skipping still missing |
 | Fresh-vs-incremental analysis verification beyond object hashes | VERIFIED for reachability (`--verify-reachability`; LangCore edit 1 pass, Boot edit 3 passes) and objects (`--verify-module-index`) |
 | Precompiled JDK/Spring dependency packs (Phase 4) | VERIFIED — `pack` cache/create/list/show/path/clean, probe-derived Spring/Spring Boot packs, JDK pack, compact vtable numbers, `.sbmeta` features/declarations, `--lib` default-JDK/module-index/reachability-cache support, cross-project reuse and Boot benchmark |
 | Smarter Clang grouping/persistent workers/pipelining (Phase 5) | VERIFIED — persistent compile/finalize worker pools shared by build and lib, adaptive byte-balanced batches up to 64 modules with env overrides, codegen/Clang pipeline above 1,024 modules, backend stats/tests and before/after measurements (Boot −2.1%, pack create −3.3%, LangCore −0.6% within noise, no semantic/cache regressions) |
@@ -590,11 +601,11 @@ Next experiments, in order:
 
 1. Finish Phase 3: stop replaying unchanged method summaries for the
    reflection-driven passes (the three Boot passes cost ~10 s of replay),
-   cache searched-method/follow expansion and layout/hierarchy assumptions,
-   and avoid rewriting the whole summary file on edits (1.5 s Boot). The
-   persistent summaries, conservative structural invalidation, format cache
-   and verification mode are in place; target remains the 0.344 s / 22.5 s
-   pass, now reduced to 0.132 s / 15.5 s.
+   cache searched-method/follow expansion and layout/hierarchy assumptions.
+   The persistent summaries, conservative structural invalidation, format
+   cache, verification mode and delta sidecars for both summary caches are in
+   place; target remains the 0.344 s / 22.5 s pass, now reduced to
+   0.132 s / 15.5 s.
 2. Reuse layout/hierarchy/reflection metadata and skip re-fingerprinting
    unchanged inputs when the build record already proves identity (or hash
    incrementally), to attack the next 0.18 s of load+codegen copies.
@@ -615,11 +626,13 @@ and the Clang probe is cached.
 - **Milestone B (Phases 3–4)**: Phase 3 persistent reachability summaries,
   format-collection cache, one-pass JDK shell loading and
   `--verify-reachability` are implemented and verified (LangCore 0.344 → 0.132 s
-  edit reachability; Boot 22.5 → 15.5 s, total 33.4 → 26.4 s). Remaining:
-  replaying all three Boot reflection passes (~10 s), searched-method/follow
-  expansion, cached hierarchy/layout, and avoiding the full 44 MiB summary
-  rewrite on edit; cold Boot pays ~1.2 s summary save. LangCore edit total is
-  0.77 s and Boot edit 26.4 s, so the <1 s Boot target is still unmet.
+  edit reachability; Boot 22.5 → 15.5 s, total 33.4 → 26.4 s). Delta
+  sidecars now avoid the full 44 MiB summary and 20 MiB format-cache rewrites
+  on edits; remaining are replaying all three Boot reflection passes (~10 s),
+  searched-method/follow expansion, and cached hierarchy/layout; cold Boot
+  still pays the one-time base summary save. LangCore edit total is 0.77 s and
+  Boot edit 26.4 s (measured before the delta sidecars), so the <1 s Boot
+  target is still unmet.
   Phase 4 dependency packs, JDK/Spring workflows and cross-project reuse tests
   are implemented (project B 64.4 s → 6.7 s with a pack; one-time Boot pack
   creation 89 s). Pack creation is a representative closure; pack resources

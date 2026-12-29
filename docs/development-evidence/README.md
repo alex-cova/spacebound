@@ -2,7 +2,7 @@
 
 Raw summaries, toolchain/input provenance and selected raw build results for
 [`../development-compilation.md`](../development-compilation.md). Measured on
-2026-12-28 on Apple M1 Pro (10 cores), macOS 27.3, Swift 6.4.4, Apple Clang
+2026-12-28/29 on Apple M1 Pro (10 cores), macOS 27.3, Swift 6.4.4, Apple Clang
 21.0.0, JDK 21.0.11 (`/Users/alex/.sdkman/candidates/java/21.0.11-amzn`,
 with `jmods`). Do not treat these as a guarantee for another host/toolchain.
 
@@ -41,6 +41,11 @@ with `jmods`). Do not treat these as a guarantee for another host/toolchain.
   `watch-gate.log`, `session-restart.log` and `session-opt-in.log` recording
   debounce, restart, keep-previous-process, opt-in restart and signal cleanup
   observations.
+- `summary-delta/summary.json` — reachability and format-cache delta-sidecar
+  verification on LangCore (`--dev`, JDK 21): cold base write vs body-edit
+  delta append, unchanged base hashes, save time, and unit/driver test gates.
+- `runtime-gc/summary.json` — `SPACEBOUND_MAX_HEAP` heap-limit/OutOfMemoryError
+  and Cleaner results on JDK 21 and 27, plus the `check-gc.sh` gate.
 
 ## LangCore benchmark
 

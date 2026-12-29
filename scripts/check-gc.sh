@@ -67,6 +67,25 @@ check GcBuilders 1000 97
 check StackObjects 1000 97
 check AllocDrop 20000
 check NoGarbage
+# A heap limit raises a catchable OutOfMemoryError and collection recovers.
+"$SPACEBOUND" build -o "$NATIVE_OUT/HeapLimit" --main-class HeapLimit \
+  --jdk "$JAVA_HOME" "$CLASSES" >"$NATIVE_OUT/HeapLimit.build.log" 2>&1 || {
+  echo "FAIL HeapLimit: spacebound build failed"; tail -5 "$NATIVE_OUT/HeapLimit.build.log"; fail=1
+}
+if [ -x "$NATIVE_OUT/HeapLimit" ]; then
+  java -Xmx16m -cp "$CLASSES" HeapLimit >"$NATIVE_OUT/HeapLimit.jvm.out" 2>&1
+  SPACEBOUND_MAX_HEAP=16M "$NATIVE_OUT/HeapLimit" >"$NATIVE_OUT/HeapLimit.sb.out" 2>&1 || {
+    echo "FAIL HeapLimit: native exited nonzero"; fail=1
+  }
+  if cmp -s "$NATIVE_OUT/HeapLimit.jvm.out" "$NATIVE_OUT/HeapLimit.sb.out"; then
+    echo "ok HeapLimit"
+  else
+    echo "FAIL HeapLimit: output differs"
+    diff "$NATIVE_OUT/HeapLimit.jvm.out" "$NATIVE_OUT/HeapLimit.sb.out" | head -10 || true
+    fail=1
+  fi
+fi
+
 # Objects that never leave their method are not in the heap.
 if SPACEBOUND_GC_LOG=1 "$NATIVE_OUT/NoGarbage" 2>&1 | grep "gc 1:"; then
   echo "FAIL NoGarbage: collects"; fail=1

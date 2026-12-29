@@ -15,7 +15,7 @@ only makes the build take longer.
 | Reused | If this is unchanged | Saves |
 |---|---|---|
 | The executable (`builds`) | Inputs, options, compiler, Clang, JDK and `-o` | The whole build |
-| A method's reachability scan (`reachability`) | Class source digest, method code, session/call/initial-class state and structural shape context | Bytecode scanning, resolution and rules for unchanged methods; format-closure collections are cached separately |
+| A method's reachability scan (`reachability`) | Class source digest, method code, session/call/initial-class state and structural shape context | Bytecode scanning, resolution and rules for unchanged methods; format-closure collections are cached separately. Body edits append only new entries to `.bin.delta`/`.fmt.delta` sidecars until they compact at 1 MiB or 4,096 entries |
 | A dependency pack (`packs`) | Inputs/project digests, options, compiler/toolchain, JDK identity and upstream libraries | Probe reachability, Clang and codegen for the dependency/JDK closure; cross-project builds reuse the `.sbmeta` archives (Spring Boot project B 64.4 s → 6.7 s) |
 | A module's object (`module-index`) | Its own source digest, its module signature, its context key, and the structural metadata of the classes its IR names | LLVM IR and Clang for that class |
 | One object (`objects`) | The LLVM IR of the class, the options and Clang | Clang for that class |

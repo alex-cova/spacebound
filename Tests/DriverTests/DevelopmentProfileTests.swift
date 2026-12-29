@@ -189,6 +189,8 @@ struct DevelopmentProfileTests {
         #expect((edited["reachability_summary_hits"] as? Int ?? 0) > 0)
         #expect((edited["reachability_summary_misses"] as? Int ?? 0) > 0)
         #expect((edited["reachability_verified_passes"] as? Int ?? 0) > 0)
+        #expect((edited["reachability_summary_delta_writes"] as? Int ?? 0) > 0)
+        #expect((edited["reachability_summary_full_writes"] as? Int ?? 0) == 0)
         #expect(try Self.run(output.path, []).output == "8\n")
 
         // A structural edit changes the shape context, so every summary is a miss.
