@@ -122,7 +122,7 @@ func fingerprint(of request: BuildRequest, toolchain: ToolchainReport) -> String
         "\(request.missingClasses)", String(request.springClasses), String(request.recordsCoverage), String(request.javaIR), request.jdkHome ?? "",
     ]
     for list in [
-        clangEnvironment, request.admits, request.libs, request.inputs,
+        clangEnvironment, request.admits, request.libs, request.shadowLibs, request.inputs,
         request.swiftLibrary.map { [$0.name] + $0.exports } ?? [],
     ] {
         parts.append(String(list.count))
@@ -137,22 +137,34 @@ func fingerprint(of request: BuildRequest, toolchain: ToolchainReport) -> String
         }
     }
     var files = [request.runtimeDir] + request.inputs
-    for lib in request.libs {
-        files.append(lib)
-        // The archive is next to its metadata, which has its digest.
-        guard let meta = try? loadLib(path: lib, target: nil) else { return nil }
-        files.append(meta.archive)
-    }
     for path in files {
         guard let contents = contentParts(of: path) else { return nil }
         parts.append(String(contents.count))
         parts += contents
     }
+    for lib in request.libs {
+        guard let contents = contentParts(of: lib),
+            let meta = try? loadLib(path: lib, target: nil)
+        else { return nil }
+        parts.append(String(contents.count))
+        parts += contents
+        // Packs can contain hundreds of megabytes of archive. The metadata
+        // already records the archive's SHA-256; its file identity catches a
+        // replacement without hashing the archive on every warm build.
+        parts += [meta.archive, fileIdentity(meta.archive) ?? "", meta.meta.archiveSha256 ?? ""]
+    }
+    return cacheKey(parts: parts)
+}
+
+/// Content digest of a file or directory tree, independent of its path.
+/// Nil when the path cannot be read. Used by dependency-pack cache keys.
+func contentDigest(of path: String) -> String? {
+    guard let parts = contentParts(of: path) else { return nil }
     return cacheKey(parts: parts)
 }
 
 /// Names and digests of the files at a path.
-private func contentParts(of path: String) -> [String]? {
+func contentParts(of path: String) -> [String]? {
     func digest(_ file: String) -> String? {
         (try? Data(contentsOf: URL(fileURLWithPath: file), options: .mappedIfSafe)).map { data in
             var digest = SHA256.Digest()

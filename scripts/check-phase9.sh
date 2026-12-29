@@ -160,7 +160,7 @@ jvm_exit=$?
 set -e
 
 set +e
-"$SPACEBOUND" build -j 1 --cache-dir "$NATIVE_OUT/app/cache" \
+"$SPACEBOUND" build --no-default-jdk -j 1 --cache-dir "$NATIVE_OUT/app/cache" \
   --lib "$NATIVE_OUT/lib1/arraylist.sbmeta" \
   --main-class Main --stats-json "$NATIVE_OUT/app/cold.json" \
   -o "$NATIVE_OUT/app/main9" "$OUT/app" >"$NATIVE_OUT/app/cold.log" 2>&1
@@ -209,7 +209,7 @@ open(sys.argv[2], "w").write(text.replace(old, new, 1))
 PY
   javac --release 17 -d "$OUT/app" "$NATIVE_OUT/edit-src/Main.java"
   set +e
-  "$SPACEBOUND" build -j 1 --cache-dir "$NATIVE_OUT/app/cache" \
+  "$SPACEBOUND" build --no-default-jdk -j 1 --cache-dir "$NATIVE_OUT/app/cache" \
     --lib "$NATIVE_OUT/lib1/arraylist.sbmeta" \
     --main-class Main --stats-json "$NATIVE_OUT/app/edit.json" \
     -o "$NATIVE_OUT/app/main9" "$OUT/app" >"$NATIVE_OUT/app/edit.log" 2>&1
@@ -230,7 +230,7 @@ print("ok app edit (archive reused, misses 1, clang 2)")
 PY
 
   set +e
-  "$SPACEBOUND" build -j 1 --cache-dir "$NATIVE_OUT/app/cache" \
+  "$SPACEBOUND" build --no-default-jdk -j 1 --cache-dir "$NATIVE_OUT/app/cache" \
     --lib "$NATIVE_OUT/lib1/arraylist.sbmeta" \
     --main-class Main --stats-json "$NATIVE_OUT/app/warm.json" \
     -o "$NATIVE_OUT/app/main9" "$OUT/app" >"$NATIVE_OUT/app/warm.log" 2>&1
@@ -423,7 +423,7 @@ PY
     set +e
     java -cp "$cp" "$main" >"$NATIVE_OUT/$name.jvm.out" 2>"$NATIVE_OUT/$name.jvm.err"
     local jvm_exit=$?
-    "$SPACEBOUND" build --lib "$NATIVE_OUT/getlib/arraylist-get.sbmeta" \
+    "$SPACEBOUND" build --no-default-jdk --lib "$NATIVE_OUT/getlib/arraylist-get.sbmeta" \
       --jdk "$JAVA_HOME" "${GET_ADMIT[@]}" \
       --main-class "$main" -o "$NATIVE_OUT/$name" "$cp" \
       >"$NATIVE_OUT/$name.build.log" 2>&1

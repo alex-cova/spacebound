@@ -56,7 +56,7 @@ print("ok sbmeta (chained slot tables)")
 EOF
 
 set +e
-"$OLDPWD/$SPACEBOUND" build --lib geobase.sbmeta --lib geosquare.sbmeta \
+"$OLDPWD/$SPACEBOUND" build --no-default-jdk --lib geobase.sbmeta --lib geosquare.sbmeta \
   --main-class app.Main "$OLDPWD/$OUT/app" -o main7 >build.log 2>&1
 code=$?
 set -e

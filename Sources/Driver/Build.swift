@@ -18,6 +18,13 @@ public struct BuildRequest: Sendable {
     public var output: String
     public var mainClass: String?
     public var libs: [String]
+    /// Dependency packs (cache names or paths) resolved into `libs` by
+    /// `runBuild`. Their classes may shadow matching classes in inputs.
+    public var packs: [String]
+    /// Metadata paths from `--pack` whose classes shadow input classes.
+    public var shadowLibs: [String]
+    /// Internal: write the probe closure report here and stop before codegen.
+    var packProbeReport: String?
     public var cacheDir: String?
     public var jobs: Int?
     public var clang: String?
@@ -67,7 +74,8 @@ public struct BuildRequest: Sendable {
         recordsCoverage: Bool = false, why: [String] = [], verifyModuleIndex: Bool = false,
         verifyReachability: Bool = false,
         swiftLibrary: SwiftLibrary? = nil, javaIR: Bool = false,
-        profile: CompilationProfile = .standard
+        profile: CompilationProfile = .standard,
+        packs: [String] = [], shadowLibs: [String] = []
     ) {
         self.profile = profile
         self.javaIR = javaIR
@@ -79,6 +87,9 @@ public struct BuildRequest: Sendable {
         self.output = output
         self.mainClass = mainClass
         self.libs = libs
+        self.packs = packs
+        self.shadowLibs = shadowLibs
+        self.packProbeReport = nil
         self.cacheDir = cacheDir
         self.jobs = jobs
         self.clang = clang
@@ -356,6 +367,19 @@ public func runBuild(_ request: BuildRequest) throws {
         if request.inputs.isEmpty {
             throw BuildError.noInputs
         }
+        if !request.packs.isEmpty {
+            let packCache = request.cacheDir ?? defaultCacheDirectory()
+            var seenLibraries = Set(request.libs.map { contentDigest(of: $0) ?? $0 })
+            for reference in request.packs {
+                let resolved = try resolvePackReference(reference, cacheDir: packCache)
+                for lib in resolved.libraries {
+                    let identity = contentDigest(of: lib) ?? lib
+                    guard seenLibraries.insert(identity).inserted else { continue }
+                    if !request.libs.contains(lib) { request.libs.append(lib) }
+                    if !request.shadowLibs.contains(lib) { request.shadowLibs.append(lib) }
+                }
+            }
+        }
         var toolchain = try probeBuildToolchain(explicitClangPath: request.clang, cacheDir: request.cacheDir)
         if let library = request.swiftLibrary {
             toolchain.targetTriple = swiftLibraryTarget(toolchain.targetTriple)
@@ -363,11 +387,17 @@ public func runBuild(_ request: BuildRequest) throws {
             try layout.checkDirectory()
             request.output = layout.directory.appendingPathComponent(layout.archive).path
         }
-        if request.springClasses || !request.admits.isEmpty || request.defaultJDKAdmits && request.libs.isEmpty {
+        if request.springClasses || !request.admits.isEmpty || request.defaultJDKAdmits {
             // Asking `java` for its home takes time, so do it once.
             request.jdkHome = resolveJDKHome(explicit: request.jdkHome)
         }
         let toolchainSeconds = Date().timeIntervalSince(started)
+        if request.packProbeReport != nil {
+            _ = try buildExecutable(
+                request, toolchain: toolchain, started: started,
+                toolchainSeconds: toolchainSeconds, fingerprintSeconds: 0)
+            return
+        }
         let fingerprintStarted = Date()
         let wanted = request.cacheDir == nil ? nil : fingerprint(of: request, toolchain: toolchain)
         let fingerprintSeconds = Date().timeIntervalSince(fingerprintStarted)
@@ -499,9 +529,10 @@ private func buildExecutable(
     // Load inputs (eager dirs, lazy jar indexes) plus library metadata.
     var universe = try prepareUniverse(
         inputs: request.inputs, libs: request.libs, verbose: request.verbose,
-        target: report.targetTriple, generatedInput: request.generatedInput)
+        target: report.targetTriple, generatedInput: request.generatedInput,
+        shadowLibs: Set(request.shadowLibs))
     var resolvedAdmitNames: [String]
-    let useDefaultJDK = request.defaultJDKAdmits && request.libs.isEmpty
+    let useDefaultJDK = request.defaultJDKAdmits
     if useDefaultJDK {
         resolvedAdmitNames = mergedBuildJDKAdmits(extra: request.admits)
     } else {
@@ -510,28 +541,39 @@ private func buildExecutable(
             !$0.isEmpty && seen.insert($0).inserted
         }
     }
+    // A pack or library can supply some of the JDK classes; admit only those
+    // it does not provide, and keep default JDK loading for everything else.
     resolvedAdmitNames.removeAll { universe.libNames.contains($0) }
     // Shells for late-loaded classes are expanded again after reachability
     // below; nil here keeps `--no-default-jdk` builds JDK-free.
-    let javaHomeForShells: String?
+    var javaHomeForShells: String?
     var jdkRelease: JDKRelease?
-    if !resolvedAdmitNames.isEmpty {
+    if useDefaultJDK || !resolvedAdmitNames.isEmpty || request.springClasses {
         let javaHome = try resolveJDKHomeForBuild(request: request)
-        let admission = try admitJDKClasses(
-            javaHome: javaHome, names: resolvedAdmitNames, into: &universe,
-            requireDefaultJDK: useDefaultJDK)
-        jdkRelease = admission?.release
-        try expandJDKHierarchyShells(javaHome: javaHome, into: &universe)
-        for (name, classFile) in universe.app where name.hasPrefix("java/") || name.hasPrefix("jdk/") {
-            universe.jdkPinned[name] = classFile
-        }
-        if request.verbose, let admission {
-            let version = admission.release.javaRuntimeVersion
-            print("spacebound: openjdk \(version.isEmpty ? admission.release.javaHome : version)")
-        }
         javaHomeForShells = javaHome
-    } else {
-        javaHomeForShells = nil
+        if useDefaultJDK {
+            let release = try readJDKRelease(javaHome: javaHome)
+            try requireDefaultBuildJDK(release)
+            jdkRelease = release
+        }
+        if !resolvedAdmitNames.isEmpty {
+            let admission = try admitJDKClasses(
+                javaHome: javaHome, names: resolvedAdmitNames, into: &universe,
+                requireDefaultJDK: useDefaultJDK, runtimeDir: request.runtimeDir)
+            if let admission {
+                jdkRelease = admission.release
+                if request.verbose {
+                    let version = admission.release.javaRuntimeVersion
+                    print("spacebound: openjdk \(version.isEmpty ? admission.release.javaHome : version)")
+                }
+            }
+        }
+        if useDefaultJDK || !resolvedAdmitNames.isEmpty {
+            try expandJDKHierarchyShells(javaHome: javaHome, into: &universe)
+            for (name, classFile) in universe.app where name.hasPrefix("java/") || name.hasPrefix("jdk/") {
+                universe.jdkPinned[name] = classFile
+            }
+        }
     }
     var workingClasses = universe.all
     let loadSeconds = Date().timeIntervalSince(loadStarted)
@@ -570,12 +612,15 @@ private func buildExecutable(
     let loadShell: ClassLoadHook?
     if universe.lazyCatalog != nil || jdkCatalog != nil {
         let inputCatalog = universe.lazyCatalog
+        let libraryClassNames = universe.libNames
         loadClass = { name in
-            try inputCatalog?.load(binary: name) ?? jdkCatalog?.load(binary: name)
+            if libraryClassNames.contains(name) { return nil }
+            return try inputCatalog?.load(binary: name) ?? jdkCatalog?.load(binary: name)
         }
         // Hierarchy shells of the JDK are filled from java.base so a class
         // loaded on demand has its superclass chain before any recomputation.
         loadShell = { name in
+            if libraryClassNames.contains(name) { return nil }
             guard name.hasPrefix("java/") || name.hasPrefix("jdk/") else { return nil }
             guard let file = try jdkCatalog?.declaration(of: name) else { return nil }
             return withoutDeadBranches(file)
@@ -655,77 +700,13 @@ private func buildExecutable(
     // and of auto-configurations whose classpath conditions can hold.
     lazy var springHints: [ReachabilityHint] = {
         guard request.reflection != .minimal else { return [] }
-        let resources = loadSpringResources(request.inputs, catalog: resourceCatalog)
-        func provided(_ binary: String) -> Bool {
-            inputNames.contains(binary) || isPlatformClassName(binary)
-        }
-        let hasServlet = provided("jakarta/servlet/Servlet") || provided("javax/servlet/Servlet")
-        let hasReactive = provided("reactor/core/publisher/Flux")
-            || provided("org/springframework/web/reactive/DispatcherHandler")
-        let importReader = "org/springframework/boot/context/annotation/ImportCandidates"
-        var hints: [ReachabilityHint] = []
-        // A factory implementation is needed only when code asks for its
-        // factory type: the type's class literal is in that code, while the
-        // implementations are only in the resource.
-        for key in resources.factories.keys.sorted() {
-            for name in resources.factories[key] ?? [] {
-                var hint = ReachabilityHint(type: name, condition: key)
-                hint.allConstructors = true
-                hint.allMethods = true
-                hints.append(hint)
-            }
-        }
-        func classFile(_ name: String) -> ClassFile? {
-            if let loaded = workingClasses[name] { return loaded }
-            return (try? resourceCatalog?.load(binary: name)) ?? nil
-        }
-        func configurationPossible(_ name: String) -> Bool {
-            springBootConfigurationIsPossible(
-                name, resources: resources, hasClass: provided,
-                hasServlet: hasServlet, hasReactive: hasReactive)
-        }
-        for stem in resources.imports.keys.sorted() where !stem.contains(".test.") {
-            let listed = resources.imports[stem] ?? []
-            for name in listed where provided(name) {
-                var hint = ReachabilityHint(type: name, condition: importReader)
-                hint.presentOnly = true
-                hints.append(hint)
-            }
-            var pending = listed.filter(configurationPossible)
-            var configurations = Set<String>()
-            while let name = pending.popLast() {
-                guard configurations.insert(name).inserted, provided(name), configurationPossible(name)
-                else { continue }
-                guard let file = classFile(name) else { continue }
-                let entryPoints = springEntryPointMethods(of: file)
-                for imported in springImportedClasses(of: file) where provided(imported) {
-                    pending.append(imported)
-                }
-                let nested = file.memberClasses.filter { member in
-                    guard provided(member), !configurations.contains(member),
-                        configurationPossible(member), let memberFile = classFile(member)
-                    else { return false }
-                    let nestedAnnotations = (try? runtimeAnnotations(
-                        of: memberFile.attributes, pool: memberFile.pool, source: member)) ?? []
-                    let isConfiguration = nestedAnnotations.contains { annotation in
-                        [
-                            "org/springframework/context/annotation/Configuration",
-                            "org/springframework/boot/autoconfigure/AutoConfiguration",
-                            "org/springframework/context/annotation/Import",
-                            "org/springframework/context/annotation/ImportResource",
-                            "org/springframework/stereotype/Component",
-                        ].contains(annotation.type)
-                    }
-                    return isConfiguration || !springEntryPointMethods(of: memberFile).isEmpty
-                }
-                pending += nested
-                var hint = ReachabilityHint(type: name, condition: importReader)
-                hint.allConstructors = true
-                hint.methods = entryPoints
-                hints.append(hint)
-            }
-        }
-        return hints
+        return springReachabilityHints(
+            inputs: request.inputs, catalog: resourceCatalog,
+            provided: { inputNames.contains($0) || isPlatformClassName($0) },
+            classFile: { name in
+                if let loaded = workingClasses[name] { return loaded }
+                return (try? resourceCatalog?.load(binary: name)) ?? nil
+            })
     }()
     lazy var hints: [ReachabilityHint] = metadataHints + springHints
     func classesNamed(_ prefix: String) -> [String] { inputNames.filter { $0.hasPrefix(prefix) } }
@@ -926,6 +907,13 @@ private func buildExecutable(
     reflectedClasses.formUnion(reachability.copiedThrowables)
     syncUniverseAfterReachability(universe: &universe, classes: workingClasses)
     pinOnDemandClasses()
+    // Precompiled library bodies are not scanned by this build's reachability,
+    // so propagate the runtime features they used (generic reflection,
+    // charset tables, resource lookup, dynamic proxies).
+    if universe.libFeatures.readsGenerics { reachability.readsGenerics = true }
+    if universe.libFeatures.convertsCharsets { reachability.convertsCharsets = true }
+    if universe.libFeatures.findsResources { reachability.findsResources = true }
+    if universe.libFeatures.makesProxies { reachability.makesProxies = true }
     // Admitted JDK classes with assert statements compile asserts as disabled
     // (`-ea` is never honored, matching the JVM default). Membership needs
     // no reachability condition: classes with no compiled bodies emit
@@ -960,6 +948,42 @@ private func buildExecutable(
     let reachSeconds = Date().timeIntervalSince(reachStarted)
     if reachability.methods.isEmpty {
         throw BuildError.noMainMethod(mainBinaryName)
+    }
+    if let probePath = request.packProbeReport {
+        let deadInvokes = reachability.deadInvokes.map { dead -> [String: String] in
+            [
+                "caller": canonicalRoot(dead.caller),
+                "owner": dead.owner,
+                "name": dead.name,
+                "descriptor": dead.descriptor,
+                "conversion": dead.conversion,
+            ]
+        }.sorted {
+            ($0["caller"] ?? "", $0["owner"] ?? "", $0["name"] ?? "", $0["descriptor"] ?? "")
+                < ($1["caller"] ?? "", $1["owner"] ?? "", $1["name"] ?? "", $1["descriptor"] ?? "")
+        }
+        let report: [String: Any] = [
+            "format": 1,
+            "main_class": mainBinaryName,
+            "methods": reachability.methods.sorted(by: methodRefLess).map(canonicalRoot),
+            "classes": Set(workingClasses.keys).union(universe.all.keys).union(universe.jdkPinned.keys).sorted(),
+            "reflected_classes": reflectedClasses.sorted(),
+            "dead_invokes": deadInvokes,
+            "features": [
+                "reads_generics": reachability.readsGenerics,
+                "converts_charsets": reachability.convertsCharsets,
+                "finds_resources": reachability.findsResources,
+                "makes_proxies": reachability.makesProxies,
+            ],
+        ]
+        do {
+            let data = try JSONSerialization.data(
+                withJSONObject: report, options: [.prettyPrinted, .sortedKeys])
+            try data.write(to: URL(fileURLWithPath: probePath), options: .atomic)
+        } catch {
+            throw BuildError.io("cannot write pack probe report: \(error)")
+        }
+        return BuildOutcome(stats: Data("{}".utf8), warnings: [])
     }
 
     let makesPrintStreams = reachability.methods.contains(printStreamMethods[2])
@@ -1161,6 +1185,7 @@ private func buildExecutable(
             "classes_loaded": universe.indexedClassCount ?? universe.all.count,
             "classes_parsed": universe.all.count,
             "libs": request.libs,
+            "packs": request.packs,
             "classes": classCount,
             "classes_emitted": classCount,
             "methods_reachable": reachability.methods.count,
@@ -1356,13 +1381,19 @@ private func buildExecutable(
     let layoutStarted = Date()
     let slots = vtableSlots(classes: universe.all, reserved: universe.reserved, libraries: universe.libNames)
     try checkLibrarySlotLayout(universe.librarySlotTables, slots: slots)
-    let sharedSlots = jdkCatalog != nil && universe.libNames.isEmpty
-        ? sharedVtableNumbers(slots: slots, hierarchy: hierarchy) : nil
+    let hasLibraryNumbers = !universe.libraryVtableNumbers.isEmpty
+    let sharedSlots = (jdkCatalog != nil || hasLibraryNumbers)
+        ? sharedVtableNumbers(
+            slots: slots, hierarchy: hierarchy, reservedCount: universe.reserved.count,
+            pinnedNumbers: universe.libraryVtableNumbers)
+        : nil
     var context = CodegenContext(
         hierarchy: hierarchy, clinits: clinits, targetTriple: report.targetTriple,
         vtableSlots: slots,
         sharedVtableNumbers: sharedSlots,
-        libs: universe.libNames, deadInvokes: reachability.deadInvokes,
+        libs: universe.libNames,
+        uncompiledLibraryMethods: universe.libUncompiled,
+        deadInvokes: reachability.deadInvokes,
         enumClasses: enumClassNames(classes: universe.all),
         compiledMethods: compiledMethods,
         requiredMethods: requiredMethods,
@@ -1462,13 +1493,15 @@ private func buildExecutable(
     }
     let inliningContext = codegenContext
     let moduleIndexStarted = Date()
+    let libraryDigests = request.libs.map { contentDigest(of: $0) ?? "" }
     let moduleIndex: ModuleObjectIndex? = (request.inventory == .full && request.generatedInput == nil)
         ? ModuleObjectIndex(
             cacheDir: request.cacheDir, compiler: compiler, codegen: codegenContext,
             modules: moduleNames.map { ($0, (byClass[$0] ?? []).map(\.method), unsupportedMethods[$0] ?? []) }, slots: sharedSlots,
             reflected: reflectedClasses, reflection: request.reflection, missingMode: request.missingClasses,
             requirements: reachability.reflection,
-            indexedNames: universe.lazyCatalog?.indexedBinaryNames() ?? [])
+            indexedNames: universe.lazyCatalog?.indexedBinaryNames() ?? [],
+            libraryDigests: libraryDigests)
         : nil
     moduleIndexSeconds = Date().timeIntervalSince(moduleIndexStarted)
     // Generate the modules in parallel, and look for their objects in the
@@ -1611,7 +1644,10 @@ private func buildExecutable(
     let mainMangled = mangleMethod(className: mainBinaryName, name: "main", descriptor: "([Ljava/lang/String;)V")
     let launcherC = tempDir.appendingPathComponent("_launcher.c")
     let launcherO = tempDir.appendingPathComponent("_launcher.o")
-    let resourceClasses = reachability.classes.union(applicationClasses)
+    // Library/pack classes are part of the program even though this build
+    // does not scan their bodies; class resources named from them must stay
+    // available to ClassLoader.getResource.
+    let resourceClasses = reachability.classes.union(applicationClasses).union(universe.libNames)
     var resourceInputs: [Resource] = reachability.findsResources
         ? try inputResources(request.inputs, classes: resourceClasses, catalog: resourceCatalog) : []
     if reachability.findsResources, let jdkCatalog {
@@ -2051,7 +2087,7 @@ private func inputResources(
 
 /// The classes that files of the inputs name for each service, as `ServiceLoader`
 /// reads them.
-private func inputServiceProviders(_ inputs: [String], catalog: LazyClassCatalog?) -> [String: [String]] {
+func inputServiceProviders(_ inputs: [String], catalog: LazyClassCatalog?) -> [String: [String]] {
     let directory = "META-INF/services/"
     var result: [String: [String]] = [:]
     for input in inputs {

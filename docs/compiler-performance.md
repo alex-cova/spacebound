@@ -16,6 +16,7 @@ only makes the build take longer.
 |---|---|---|
 | The executable (`builds`) | Inputs, options, compiler, Clang, JDK and `-o` | The whole build |
 | A method's reachability scan (`reachability`) | Class source digest, method code, session/call/initial-class state and structural shape context | Bytecode scanning, resolution and rules for unchanged methods; format-closure collections are cached separately |
+| A dependency pack (`packs`) | Inputs/project digests, options, compiler/toolchain, JDK identity and upstream libraries | Probe reachability, Clang and codegen for the dependency/JDK closure; cross-project builds reuse the `.sbmeta` archives (Spring Boot project B 64.4 s → 6.7 s) |
 | A module's object (`module-index`) | Its own source digest, its module signature, its context key, and the structural metadata of the classes its IR names | LLVM IR and Clang for that class |
 | One object (`objects`) | The LLVM IR of the class, the options and Clang | Clang for that class |
 | The link (`links`) | All objects, the runtime, the resources and `-o` | The link |
@@ -29,7 +30,9 @@ modules that depend on the changed class (including subclasses through the
 recursive superclass/interface digest). The index keeps earlier records for a
 module too, so switching back to an earlier source state still reuses its
 object. A new property of `CodegenContext` has to go into the shared context
-key. Builds with `--lib` or generated Spring classes do not use the index.
+key. Builds with `--lib`/`--pack` include the library metadata digests and
+compact vtable numbering in the context key; generated Spring classes still
+skip the index.
 The superclass of every class is in that key, because a call is direct when no
 class below the receiver's overrides the method: a class that starts to extend
 another one regenerates all modules, as an added class does.

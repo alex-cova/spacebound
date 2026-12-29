@@ -9,8 +9,10 @@ struct CacheCommand: ParsableCommand {
         abstract: "Inspect or clean cached compilation artifacts.",
         usage: "spacebound cache [--cache-dir <dir>] [--json]\nspacebound cache clean [--cache-dir <dir>] [--dry-run] [--json]",
         discussion: """
-            The cache holds compiled objects, link and build records, and the module index.
-            Precompiled libraries (.a and .sbmeta) are explicit outputs and are not cache entries.
+            The cache holds compiled objects, link and build records, the module index,
+            reachability summaries, and dependency packs. Precompiled libraries written
+            directly by `spacebound lib` (.a and .sbmeta) are explicit outputs and are not
+            cache entries.
             Running this command without a subcommand describes the cache.
             """,
         subcommands: [CacheDescribe.self, CacheClean.self],

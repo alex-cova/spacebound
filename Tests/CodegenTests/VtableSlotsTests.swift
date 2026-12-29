@@ -82,6 +82,18 @@ struct SharedVtableNumberTests {
         #expect(numbers["b\n()I"] == 1)
         #expect(numbers["c\n()I"] == 1)
     }
+
+    @Test("Pinned pack numbers stay exact and new signatures are above them")
+    func pinned() {
+        let files = [meta("A", methods: ["a"]), meta("B", methods: ["b"])]
+        let classes = Dictionary(uniqueKeysWithValues: files.map { ($0.thisClass, $0) })
+        let slots = vtableSlots(classes: classes)
+        let pinned = ["a\n()I": 7]
+        let result = sharedVtableNumbers(
+            slots: slots, hierarchy: ClassHierarchy(classes: classes), pinnedNumbers: pinned)
+        #expect(result["a\n()I"] == 7)
+        #expect((result["b\n()I"] ?? -1) > 7)
+    }
 }
 
 @Suite("Concrete vtable slots")

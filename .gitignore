@@ -26,5 +26,6 @@ fixtures/jvm/build/
 fixtures/boot/target/
 fixtures/clinic/target/
 fixtures/bench/build/
+fixtures/pack/build/
 fixtures/office/target/
 fixtures/post/target/

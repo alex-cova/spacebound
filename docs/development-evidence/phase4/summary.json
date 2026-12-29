@@ -1,0 +1,284 @@
+{
+  "boot_jar_sha256": "4468f19c41d24bf51fdb266877be68de7221a212b1de423a7111a9a9b041ff4f",
+  "edited_jar_sha256": "9e7036ceacfede3b6dd33a2e42bb16c6fceba9dc97afae60f9d250f79f87d01d",
+  "host": {
+    "clang": "Apple Clang 21.0.0",
+    "jdk": "21.0.11-amzn",
+    "platform": "macOS arm64",
+    "swift": "6.4.4"
+  },
+  "http_check": {
+    "greeting": "edited:Hi, Ada",
+    "order_status": 201,
+    "shop": "Corner Shop"
+  },
+  "pack": {
+    "archive_bytes": 379643920,
+    "archive_sha256": "3b918ca1dfe4cbea5fed3817a3a5d1671d96c48a13c457732c0674deb763e4ab",
+    "classes": 13597,
+    "create_peak_rss_bytes": 3228368896,
+    "create_stats": {
+      "classes": 13597,
+      "key": "2288098e988b126094132714defaf0356a86caa95938ceb8e438806c04cdfdc7",
+      "libraries": 1,
+      "name": "spring-boot",
+      "path": "/tmp/sb-p4-final/cache/packs/spring-boot/2288098e988b126094132714defaf0356a86caa95938ceb8e438806c04cdfdc7",
+      "reused": false,
+      "seconds": 88.78263401985168
+    },
+    "create_wall_seconds": 89.21,
+    "features": {
+      "convertsCharsets": true,
+      "findsResources": true,
+      "makesProxies": true,
+      "readsGenerics": true
+    },
+    "key": "2288098e988b126094132714defaf0356a86caa95938ceb8e438806c04cdfdc7",
+    "manifest_bytes": 1700551,
+    "name": "spring-boot",
+    "path": "/tmp/sb-p4-final/cache/packs/spring-boot/2288098e988b126094132714defaf0356a86caa95938ceb8e438806c04cdfdc7",
+    "reuse_peak_rss_bytes": 1015595008,
+    "reuse_stats": {
+      "classes": 13597,
+      "key": "2288098e988b126094132714defaf0356a86caa95938ceb8e438806c04cdfdc7",
+      "libraries": 1,
+      "name": "spring-boot",
+      "path": "/tmp/sb-p4-final/cache/packs/spring-boot/2288098e988b126094132714defaf0356a86caa95938ceb8e438806c04cdfdc7",
+      "reused": true,
+      "seconds": 0.8893589973449707
+    },
+    "reuse_wall_seconds": 0.9,
+    "roots": 83232,
+    "sbmeta_bytes": 50495508,
+    "vtable_numbers": 34235,
+    "vtable_slots": 34235
+  },
+  "project_b_alt_output_with_pack": {
+    "stats": {
+      "cache_layers": {
+        "build_record": {
+          "hit": false
+        },
+        "link": {
+          "skipped": false
+        },
+        "module_index": {
+          "hits": 118,
+          "misses": 0
+        },
+        "object": {
+          "hits": 2,
+          "misses": 0
+        },
+        "reachability": {
+          "hits": 0,
+          "misses": 952
+        }
+      },
+      "classes": 90,
+      "diagnostics": 0,
+      "jdk_classes_compiled_count": 0,
+      "libs_count": 1,
+      "linked": true,
+      "methods_reachable": 569,
+      "modules_regenerated": 0,
+      "modules_reused": 118,
+      "objects_compiled": 0,
+      "output_bytes": 160733528,
+      "packs_count": 1,
+      "peak_rss_bytes": 1216266240,
+      "seconds": {
+        "analyze": 0.009570002555847168,
+        "clang": 0.003448009490966797,
+        "clang_modules_sum": 0,
+        "clang_support_sum": 0,
+        "codegen": 0.8536388874053955,
+        "fingerprint_after": 0.6301710605621338,
+        "fingerprint_before": 0.6316790580749512,
+        "layout": 0.4112730026245117,
+        "link": 0.9358779191970825,
+        "load": 0.9769270420074463,
+        "module_generation": 0.018420100212097168,
+        "module_index": 0.39709508419036865,
+        "reachability": 0.5010700225830078,
+        "resources_and_launcher": 0.5351840257644653,
+        "spring_classes": 0,
+        "stack_objects": 0,
+        "toolchain": 0.07181894779205322,
+        "total": 5.423043966293335
+      }
+    }
+  },
+  "project_b_warm_with_pack": {
+    "stats": {
+      "cache_layers": {
+        "build_record": {
+          "hit": true
+        },
+        "link": {
+          "skipped": true
+        },
+        "module_index": {
+          "skipped": true
+        },
+        "object": {
+          "skipped": true
+        },
+        "reachability": {
+          "skipped": true
+        }
+      },
+      "classes": 90,
+      "diagnostics": 0,
+      "jdk_classes_compiled_count": 0,
+      "libs_count": 1,
+      "linked": true,
+      "methods_reachable": 569,
+      "modules_regenerated": 0,
+      "modules_reused": 118,
+      "objects_compiled": 0,
+      "output_bytes": 160733520,
+      "packs_count": 1,
+      "peak_rss_bytes": 251871232,
+      "seconds": {
+        "analyze": 0,
+        "clang": 0,
+        "clang_modules_sum": 0,
+        "clang_support_sum": 0,
+        "codegen": 0,
+        "fingerprint_after": 0,
+        "fingerprint_before": 0.6414890289306641,
+        "layout": 0,
+        "link": 0,
+        "load": 0,
+        "module_generation": 0,
+        "module_index": 0,
+        "reachability": 0,
+        "resources_and_launcher": 0,
+        "spring_classes": 0,
+        "stack_objects": 0,
+        "toolchain": 0.0764310359954834,
+        "total": 0.718500018119812
+      }
+    },
+    "up_to_date": true
+  },
+  "project_b_with_pack": {
+    "binary_bytes": 160733520,
+    "peak_rss_bytes": 1751416832,
+    "stats": {
+      "cache_layers": {
+        "build_record": {
+          "hit": false
+        },
+        "link": {
+          "skipped": false
+        },
+        "module_index": {
+          "hits": 0,
+          "misses": 118
+        },
+        "object": {
+          "hits": 0,
+          "misses": 120
+        },
+        "reachability": {
+          "hits": 0,
+          "misses": 952
+        }
+      },
+      "classes": 90,
+      "diagnostics": 0,
+      "jdk_classes_compiled_count": 0,
+      "libs_count": 1,
+      "linked": true,
+      "methods_reachable": 569,
+      "modules_regenerated": 118,
+      "modules_reused": 0,
+      "objects_compiled": 120,
+      "output_bytes": 160733520,
+      "packs_count": 1,
+      "peak_rss_bytes": 1311965184,
+      "seconds": {
+        "analyze": 0.010168910026550293,
+        "clang": 0.8316459655761719,
+        "clang_modules_sum": 2.0827380418777466,
+        "clang_support_sum": 0.9517050981521606,
+        "codegen": 0.8530079126358032,
+        "fingerprint_after": 0.6261110305786133,
+        "fingerprint_before": 0.6644810438156128,
+        "layout": 0.4095609188079834,
+        "link": 0.9571570158004761,
+        "load": 0.9849059581756592,
+        "module_generation": 0.08167707920074463,
+        "module_index": 0.33548498153686523,
+        "reachability": 0.4970790147781372,
+        "resources_and_launcher": 0.5235000848770142,
+        "spring_classes": 0,
+        "stack_objects": 0,
+        "toolchain": 0.2071700096130371,
+        "total": 6.688609957695007
+      }
+    },
+    "wall_seconds": 6.7
+  },
+  "project_b_without_pack": {
+    "binary_bytes": 155149256,
+    "peak_rss_bytes": 1881800704,
+    "stats": {
+      "cache_layers": {
+        "build_record": {
+          "hit": false
+        },
+        "link": {
+          "skipped": false
+        },
+        "module_index": {
+          "hits": 0,
+          "misses": 13699
+        },
+        "object": {
+          "hits": 0,
+          "misses": 13701
+        },
+        "reachability": {
+          "hits": 38,
+          "misses": 167537
+        }
+      },
+      "classes": 10986,
+      "diagnostics": 0,
+      "jdk_classes_compiled_count": 2551,
+      "libs_count": 0,
+      "linked": true,
+      "methods_reachable": 83922,
+      "modules_regenerated": 13699,
+      "modules_reused": 0,
+      "objects_compiled": 13701,
+      "output_bytes": 155149256,
+      "packs_count": 0,
+      "peak_rss_bytes": 1872003072,
+      "seconds": {
+        "analyze": 0.5069400072097778,
+        "clang": 27.520116925239563,
+        "clang_modules_sum": 269.79382359981537,
+        "clang_support_sum": 1.120507001876831,
+        "codegen": 15.003821015357971,
+        "fingerprint_after": 0.055700063705444336,
+        "fingerprint_before": 0.05718505382537842,
+        "layout": 0.7237610816955566,
+        "link": 1.126257061958313,
+        "load": 0.23170506954193115,
+        "module_generation": 11.422984957695007,
+        "module_index": 1.3951209783554077,
+        "reachability": 14.633911967277527,
+        "resources_and_launcher": 0.6588600873947144,
+        "spring_classes": 0,
+        "stack_objects": 0.9657789468765259,
+        "toolchain": 0.13700103759765625,
+        "total": 64.32467806339264
+      }
+    },
+    "wall_seconds": 64.36
+  }
+}

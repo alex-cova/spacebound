@@ -24,7 +24,9 @@ public struct CacheLocation: Equatable, Sendable {
 /// What builds put in the cache, and when old entries are removed.
 public enum CacheLayout {
     /// Subdirectories that belong to the compiler. Cleaning touches nothing else.
-    public static let categories = ["objects", "links", "builds", "module-index"]
+    /// `reachability` holds persistent analysis summaries and `packs` holds
+    /// cached dependency packs (`.sbmeta` archives plus manifests).
+    public static let categories = ["objects", "links", "builds", "module-index", "reachability", "packs"]
     /// `ObjectCache.prune` starts removing least-recently-used objects above this size.
     public static let pruneLimitBytes: Int64 = Int64(5) << 30
 }

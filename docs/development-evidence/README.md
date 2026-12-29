@@ -27,6 +27,11 @@ with `jmods`). Do not treat these as a guarantee for another host/toolchain.
 - `phase3/summary.json` — trimmed Phase 3 reachability summary measurements
   (LangCore and Boot cold/edit/edit-with-`--verify-reachability`), single runs
   with the release compiler `--dev`; stats fields are those of the build.
+- `phase4/summary.json` — Phase 4 Spring Boot dependency-pack benchmark
+  (pack create/reuse, edited project B with and without pack, warm/alternate
+  output, pack artifact sizes/features/key, and JVM/HTTP verification).
+- `phase4/packs-gate.log` — final `scripts/check-packs.sh` output on the
+  release compiler.
 
 ## LangCore benchmark
 
