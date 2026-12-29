@@ -1,0 +1,18 @@
+# run.sh, 2026-12-29T19:04Z
+== with the SEC-001 fix (working tree on 3a55365, debug build)
+ok   C1-patched-constant (hello 0); hits 22 misses 1 miss_reasons {"cached object missing, unreadable or damaged": 1}
+     spacebound: warning: removed <work>/c1/objects/5c/e50ec82b90ebe74ea84925d059a7d32e94fc2cfdc403fc220c54d16524dcb7.o, which differs from the object stored there; compiling it again
+ok   C2-garbage (hello 0); hits 22 misses 1 miss_reasons {"cached object missing, unreadable or damaged": 1}
+     spacebound: warning: removed <work>/c2/objects/5c/e50ec82b90ebe74ea84925d059a7d32e94fc2cfdc403fc220c54d16524dcb7.o, which differs from the object stored there; compiling it again
+ok   C2-next-build (hello 0); hits 23 misses 0 miss_reasons {}
+ok   no cache object has a second link
+exit=0
+== without it (f9a4d44, release build)
+FAIL C1-patched-constant: expected 'hello 0', got 'HACKD 0'
+FAIL C2: build exit 1
+Error: clang failed: /usr/bin/clang <tmp>/Hello-185f8db32271fe25.o /var/folders/3f/7dw5_v3d6qq3ymb859wvtztr0000gn/T/spacebound-build-AAC15DFD-8
+ld: unknown file type in '<tmp>/Hello-185f8db32271fe25.o'
+clang: error: linker command failed with exit code 1 (use -v to see invocation)
+FAIL C2 next build: exit 1
+ok   no cache object has a second link
+exit=1

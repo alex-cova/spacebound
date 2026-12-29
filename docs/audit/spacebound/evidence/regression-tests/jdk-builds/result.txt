@@ -1,0 +1,25 @@
+# run.sh with .build/release/spacebound (HEAD 3a55365 plus the JAVA-001 fix, working tree, 2026-12-29T18:53Z)
+ok   Oracle Corporation 21.0.11+9-LTS-211 Attrs
+ok   Oracle Corporation 21.0.11+9-LTS-211 Created
+ok   Amazon.com Inc. 21.0.11+10-LTS Attrs
+ok   Amazon.com Inc. 21.0.11+10-LTS Created
+exit=0
+# the same with the unfixed compiler (f9a4d44, debug)
+FAIL Oracle Corporation 21.0.11+9-LTS-211 Attrs: build failed
+Error: sun/nio/fs/UnixNativeDispatcher.exists(Lsun/nio/fs/UnixPath;)Z @13: cannot compile call to sun/nio/fs/UnixNativeDispatcher.exists0(J)Z: no implementation
+sun/nio/fs/UnixNativeDispatcher.lstat(Lsun/nio/fs/UnixPath;Lsun/nio/fs/UnixFileAttributes;)V @14: internal error: no field sun/nio/fs/UnixFileAttributes.st_birthtime_nsec:J
+sun/nio/fs/UnixNativeDispatcher.stat(Lsun/nio/fs/UnixPath;Lsun/nio/fs/UnixFileAttributes;)V @14: internal error: no field sun/nio/fs/UnixFileAttributes.st_birthtime_nsec:J
+FAIL Oracle Corporation 21.0.11+9-LTS-211 Created: build failed
+Error: sun/nio/fs/UnixNativeDispatcher.lstat(Lsun/nio/fs/UnixPath;Lsun/nio/fs/UnixFileAttributes;)V @14: internal error: no field sun/nio/fs/UnixFileAttributes.st_birthtime_nsec:J
+sun/nio/fs/UnixNativeDispatcher.stat(Lsun/nio/fs/UnixPath;Lsun/nio/fs/UnixFileAttributes;)V @14: internal error: no field sun/nio/fs/UnixFileAttributes.st_birthtime_nsec:J
+FAIL Amazon.com Inc. 21.0.11+10-LTS Attrs
+4c4
+< created=1798570424000
+---
+> created=1798570424405
+FAIL Amazon.com Inc. 21.0.11+10-LTS Created
+1c1
+< 1798570424000
+---
+> 1798570424405
+exit=1

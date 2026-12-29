@@ -1,0 +1,2 @@
+{"compiler": "unfixed", "reps": 3, "median_s": 9.195, "all_s": [9.815, 9.195, 9.043], "modules_reused": 10285}
+{"compiler": "fixed", "reps": 3, "median_s": 7.492, "all_s": [7.486, 7.492, 7.917], "modules_reused": 10285}
