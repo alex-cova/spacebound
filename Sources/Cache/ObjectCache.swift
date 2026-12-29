@@ -25,6 +25,12 @@ public struct ObjectCache: Sendable {
     public init(dir: String) throws {
         let root = URL(fileURLWithPath: dir)
         objects = root.path + "/objects"
+        if !CacheMarker.adopt(root.path) {
+            let found = CacheMarker.foreignEntries(root.path).joined(separator: ", ")
+            FileHandle.standardError.write(Data((
+                "spacebound: warning: \(root.path) has no \(CacheMarker.fileName) and holds files that are not "
+                    + "from a build (\(found)); builds use it as a cache but never remove anything from it\n").utf8))
+        }
         do {
             try FileManager.default.createDirectory(atPath: objects, withIntermediateDirectories: true)
         } catch {
@@ -138,6 +144,8 @@ public struct ObjectCache: Sendable {
     /// outputs a month ago. Entries of the last hour stay, because a build
     /// may be using them.
     public func prune(limit: Int = 5 << 30, now: Date = Date()) {
+        // Nothing is removed from a directory that is not only a cache.
+        guard CacheMarker.isMarked(dir.path) else { return }
         let keys: Set<URLResourceKey> = [.isRegularFileKey, .fileSizeKey, .contentModificationDateKey]
         func files(in directory: String) -> [(url: URL, size: Int, used: Date)] {
             let all = FileManager.default.enumerator(

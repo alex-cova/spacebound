@@ -1,3 +1,4 @@
+import Cache
 import Foundation
 import SpaceboundTestSupport
 import Testing
@@ -107,7 +108,7 @@ struct DefaultCacheTests {
         try files.createDirectory(
             at: cache.appendingPathComponent("links"), withIntermediateDirectories: true)
         try Data(repeating: 7, count: 64).write(to: cache.appendingPathComponent("objects/ab/one.o"))
-        try Data(repeating: 8, count: 6).write(to: cache.appendingPathComponent("links/link"))
+        try Data(repeating: 8, count: 6).write(to: cache.appendingPathComponent("links/link.stamp"))
         try files.createDirectory(at: root.appendingPathComponent("notes"), withIntermediateDirectories: true)
         let keep = root.appendingPathComponent("notes/keep.txt")
         try Data("mine".utf8).write(to: keep)
@@ -131,8 +132,8 @@ struct DefaultCacheTests {
 
         // With nothing else in the cache, clean removes the directory too.
         let only = root.appendingPathComponent("only")
-        try files.createDirectory(at: only.appendingPathComponent("objects"), withIntermediateDirectories: true)
-        try Data([1]).write(to: only.appendingPathComponent("objects/a.o"))
+        try files.createDirectory(at: only.appendingPathComponent("objects/cd"), withIntermediateDirectories: true)
+        try Data([1]).write(to: only.appendingPathComponent("objects/cd/a.o"))
         _ = try cleanCache(at: CacheLocation(path: only.path, source: .argument))
         #expect(!files.fileExists(atPath: only.path))
 
@@ -140,21 +141,62 @@ struct DefaultCacheTests {
         #expect(throws: BuildError.self) { try cleanCache("/") }
     }
 
-    @Test("Cleaning leaves files that are not from a build")
+    @Test("A marked cache is cleaned, and its own files and the user's are kept")
     func clean() throws {
         let dir = FileManager.default.temporaryDirectory
             .appendingPathComponent("spacebound-clean-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: dir) }
         try FileManager.default.createDirectory(
             at: dir.appendingPathComponent("objects/ab"), withIntermediateDirectories: true)
+        #expect(CacheMarker.adopt(dir.path))
+        // Put there after it became a cache.
         let other = dir.appendingPathComponent("notes.txt")
         try Data("mine".utf8).write(to: other)
         #expect(try cleanCache(dir.path))
-        #expect(try FileManager.default.contentsOfDirectory(atPath: dir.path) == ["notes.txt"])
+        #expect(
+            try FileManager.default.contentsOfDirectory(atPath: dir.path).sorted()
+                == [CacheMarker.fileName, "notes.txt"])
         #expect(try !cleanCache(dir.path))
         try FileManager.default.removeItem(at: other)
         #expect(try !cleanCache(dir.path))
-        #expect(!FileManager.default.fileExists(atPath: dir.path))
+        #expect(FileManager.default.fileExists(atPath: dir.path))
+    }
+
+    @Test("A directory that is not a cache is not cleaned, unless forced")
+    func cleanRefusesOtherDirectories() throws {
+        let files = FileManager.default
+        let dir = files.temporaryDirectory.appendingPathComponent("spacebound-not-cache-\(UUID().uuidString)")
+        defer { try? files.removeItem(at: dir) }
+        for path in ["builds", "objects", "src"] {
+            try files.createDirectory(at: dir.appendingPathComponent(path), withIntermediateDirectories: true)
+        }
+        let kept = ["builds/release.sh", "objects/notes.txt", "src/main.c"]
+        for path in kept { try Data("precious".utf8).write(to: dir.appendingPathComponent(path)) }
+        let location = CacheLocation(path: dir.path, source: .argument)
+        #expect(throws: BuildError.self) { try cleanCache(at: location, dryRun: true) }
+        #expect(throws: BuildError.self) { try cleanCache(at: location) }
+        #expect(throws: BuildError.self) { try cleanCache(dir.path) }
+        for path in kept { #expect(files.fileExists(atPath: dir.appendingPathComponent(path).path)) }
+        #expect(!files.fileExists(atPath: dir.appendingPathComponent(CacheMarker.fileName).path))
+        #expect(!describeCache(location).marked)
+        // The user says that it is one.
+        #expect(try cleanCache(at: location, force: true).deleted)
+        #expect(try files.contentsOfDirectory(atPath: dir.path) == ["src"])
+    }
+
+    @Test("A cache from before the marker is cleaned, and a dry run writes nothing")
+    func cleanUnmarkedCache() throws {
+        let files = FileManager.default
+        let dir = files.temporaryDirectory.appendingPathComponent("spacebound-old-cache-\(UUID().uuidString)")
+        defer { try? files.removeItem(at: dir) }
+        try files.createDirectory(at: dir.appendingPathComponent("objects/ab"), withIntermediateDirectories: true)
+        try files.createDirectory(at: dir.appendingPathComponent("module-index/v2"), withIntermediateDirectories: true)
+        try Data([1]).write(to: dir.appendingPathComponent("objects/ab/one.o"))
+        let location = CacheLocation(path: dir.path, source: .argument)
+        #expect(try cleanCache(at: location, dryRun: true).found)
+        #expect(!files.fileExists(atPath: dir.appendingPathComponent(CacheMarker.fileName).path))
+        #expect(try cleanCache(at: location).deleted)
+        #expect(!files.fileExists(atPath: dir.path))
     }
 
     @Test("The fingerprint covers inputs, options and the runtime")

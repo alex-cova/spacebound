@@ -157,12 +157,16 @@ struct CacheCommandTests {
             let keep = cache.appendingPathComponent("my-library.a")
             try write([1, 2, 3, 4, 5], to: object)
             try write([6, 7], to: link)
+            // A build marked the cache; the library was put there later.
+            try write(Array("Signature: 8a477f597d28d172789f06886806bc55\n".utf8), to: cache.appendingPathComponent("CACHEDIR.TAG"))
             try write([9], to: keep)
 
             let dryRun = try runCLI(["cache", "clean", "--cache-dir", cache.path, "--dry-run"])
             #expect(dryRun.status == 0)
             #expect(dryRun.stderr.isEmpty)
-            #expect(dryRun.stdout == "spacebound: would remove 2 files, 7 B from \(cache.path)\n")
+            #expect(
+                dryRun.stdout
+                    == "spacebound: would remove 2 files, 7 B from \(cache.path):\n  objects/  1 file, 5 B\n  links/  1 file, 2 B\n")
             #expect(FileManager.default.fileExists(atPath: object.path))
             #expect(FileManager.default.fileExists(atPath: link.path))
 
@@ -182,6 +186,29 @@ struct CacheCommandTests {
             #expect(again.status == 0)
             #expect(again.stdout == "spacebound: nothing to clean at \(cache.path)\n")
             #expect(again.stderr.isEmpty)
+        }
+    }
+
+    @Test("cache clean refuses a directory with other files and no marker, unless forced")
+    func cleanRefusesOtherDirectories() throws {
+        try withTemporaryDirectory { root in
+            let project = root.appendingPathComponent("project")
+            let script = project.appendingPathComponent("builds/release.sh")
+            let notes = project.appendingPathComponent("objects/notes.txt")
+            let source = project.appendingPathComponent("src/main.c")
+            for file in [script, notes, source] { try write(Array("precious".utf8), to: file) }
+            let pack = project.appendingPathComponent("packs/web/manifest.json")
+            try write(Array("{}".utf8), to: pack)
+            for arguments in [["cache", "clean", "--dry-run"], ["cache", "clean"], ["clean"], ["pack", "clean"]] {
+                let refused = try runCLI(arguments + ["--cache-dir", project.path])
+                #expect(refused.status != 0, "\(arguments)")
+                #expect(refused.stderr.contains("CACHEDIR.TAG"), "\(arguments): \(refused.stderr)")
+            }
+            for file in [script, notes, source, pack] { #expect(FileManager.default.fileExists(atPath: file.path)) }
+            let forced = try runCLI(["cache", "clean", "--cache-dir", project.path, "--force"])
+            #expect(forced.status == 0)
+            #expect(!FileManager.default.fileExists(atPath: script.path))
+            #expect(FileManager.default.fileExists(atPath: source.path))
         }
     }
 

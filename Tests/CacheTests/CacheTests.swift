@@ -165,6 +165,26 @@ struct ObjectCacheTests {
         }
     }
 
+    @Test("A new cache is marked; one with other files is not, and is never pruned")
+    func marker() throws {
+        let files = FileManager.default
+        let root = files.temporaryDirectory.appendingPathComponent("spacebound-marker-\(UUID().uuidString)")
+        defer { try? files.removeItem(at: root) }
+        let fresh = try ObjectCache(dir: root.appendingPathComponent("fresh").path)
+        #expect(CacheMarker.isMarked(fresh.dir.path))
+        let project = root.appendingPathComponent("project")
+        try files.createDirectory(at: project.appendingPathComponent("builds"), withIntermediateDirectories: true)
+        let script = project.appendingPathComponent("builds/release.sh")
+        try Data("precious".utf8).write(to: script)
+        try files.setAttributes(
+            [.modificationDate: Date().addingTimeInterval(-90 * 24 * 3600)], ofItemAtPath: script.path)
+        let used = try ObjectCache(dir: project.path)
+        #expect(!CacheMarker.isMarked(project.path))
+        #expect(CacheMarker.foreignEntries(project.path).isEmpty == false)
+        used.prune(limit: 0)
+        #expect(files.fileExists(atPath: script.path))
+    }
+
     @Test("Store, lookup, and fetch round-trip")
     func roundTrip() throws {
         let dir = FileManager.default.temporaryDirectory

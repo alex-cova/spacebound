@@ -7,12 +7,14 @@ struct CacheCommand: ParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "cache",
         abstract: "Inspect or clean cached compilation artifacts.",
-        usage: "spacebound cache [--cache-dir <dir>] [--json]\nspacebound cache clean [--cache-dir <dir>] [--dry-run] [--json]",
+        usage: "spacebound cache [--cache-dir <dir>] [--json]\nspacebound cache clean [--cache-dir <dir>] [--dry-run] [--force] [--json]",
         discussion: """
             The cache holds compiled objects, link and build records, the module index,
             reachability summaries, and dependency packs. Precompiled libraries written
             directly by `spacebound lib` (.a and .sbmeta) are explicit outputs and are not
             cache entries.
+            A cache is marked by a CACHEDIR.TAG file. Clean removes nothing from a
+            directory without it that holds other files too, unless --force is given.
             Running this command without a subcommand describes the cache.
             """,
         subcommands: [CacheDescribe.self, CacheClean.self],
@@ -56,6 +58,10 @@ struct CacheClean: ParsableCommand {
     var cacheDir: String?
     @Flag(name: .customLong("dry-run"), help: "Show what would be removed without deleting anything.")
     var dryRun: Bool = false
+    @Flag(
+        name: .customLong("force"),
+        help: "Clean a directory without the cache marker (CACHEDIR.TAG) that holds other files too.")
+    var force: Bool = false
     @Flag(name: .customLong("json"), help: "Print the result as JSON.")
     var json: Bool = false
 
@@ -65,7 +71,7 @@ struct CacheClean: ParsableCommand {
 
     func run() throws {
         let location = resolveCacheLocation(explicit: cacheDir)
-        let result = try cleanCache(at: location, dryRun: dryRun)
+        let result = try cleanCache(at: location, dryRun: dryRun, force: force)
         if json {
             try printCacheJSON(result)
         } else {
@@ -92,6 +98,9 @@ private func printCacheDescription(_ report: CacheReport) {
     print("Cache: \(report.path)")
     print("Source: \(cacheSourceDescription(report.source))")
     print("State: \(cacheStateDescription(report))")
+    if report.exists {
+        print("Marker: \(report.marked ? "CACHEDIR.TAG" : "none; a build adds CACHEDIR.TAG unless other files are here")")
+    }
     print("Size: \(formatByteCount(report.totalBytes)) in \(fileCount(report.totalFiles))")
     print("Prune limit: \(formatByteCount(report.pruneLimitBytes))")
     for category in report.categories {
@@ -108,9 +117,12 @@ private func printCacheCleanResult(_ result: CacheCleanResult) {
     }
     let amount = "\(fileCount(result.files)), \(formatByteCount(result.bytes))"
     if result.dryRun {
-        print("spacebound: would remove \(amount) from \(result.path)")
+        print("spacebound: would remove \(amount) from \(result.path):")
     } else {
-        print("spacebound: cleaned \(result.path) (\(amount))")
+        print("spacebound: cleaned \(result.path) (\(amount)):")
+    }
+    for category in result.categories where category.exists {
+        print("  \(category.name)/  \(fileCount(category.files)), \(formatByteCount(category.bytes))")
     }
 }
 

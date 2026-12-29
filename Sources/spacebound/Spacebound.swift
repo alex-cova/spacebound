@@ -641,6 +641,8 @@ struct PackClean: ParsableCommand {
     var cacheDir: String?
     @Flag(name: .customLong("dry-run"), help: "Show what would be removed.")
     var dryRun: Bool = false
+    @Flag(name: .customLong("force"), help: "Clean a directory without the cache marker (CACHEDIR.TAG) that holds other files too.")
+    var force: Bool = false
 
     func run() throws {
         let cache = try packCacheDirectory(cacheDir)
@@ -650,6 +652,7 @@ struct PackClean: ParsableCommand {
             print("spacebound: no dependency packs at \(root.path)")
             return
         }
+        try requireCacheDirectory(cache, force: force)
         let packs = listDependencyPacks(cacheDir: cache)
         if dryRun {
             print("spacebound: would remove \(packs.count) dependency pack(s) from \(root.path)")
@@ -721,6 +724,8 @@ struct Clean: ParsableCommand {
 
     @Option(name: .customLong("cache-dir"), help: "Compilation cache directory to remove (default: the one builds use).")
     var cacheDir: String?
+    @Flag(name: .customLong("force"), help: "Clean a directory without the cache marker (CACHEDIR.TAG) that holds other files too.")
+    var force: Bool = false
 
     func validate() throws {
         _ = try validatedCacheDirectory(cacheDir)
@@ -728,7 +733,7 @@ struct Clean: ParsableCommand {
 
     func run() throws {
         let cacheDir = cacheDir ?? defaultCacheDirectory()
-        if try cleanCache(cacheDir) {
+        if try cleanCache(cacheDir, force: force) {
             print("spacebound: cleaned \(cacheDir)")
         } else {
             print("spacebound: nothing to clean at \(cacheDir)")
