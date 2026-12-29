@@ -1,0 +1,386 @@
+{
+  "cold": {
+    "samples": 20,
+    "successful": 20,
+    "failed": 0,
+    "median_seconds": 2.318472312501399,
+    "p95_seconds": 2.4319667919771746,
+    "peak_rss_bytes": 173817856,
+    "median_seconds_by_phase": {
+      "analyze": 0.014538943767547607,
+      "clang": 0.9493390321731567,
+      "clang_modules_sum": 7.834837973117828,
+      "clang_support_sum": 0.8527685403823853,
+      "codegen": 0.4292675256729126,
+      "fingerprint_after": 0.0342940092086792,
+      "fingerprint_before": 0.03947746753692627,
+      "layout": 0.022335529327392578,
+      "link": 0.14313900470733643,
+      "load": 0.08590549230575562,
+      "module_generation": 0.359405517578125,
+      "module_index": 0.03334498405456543,
+      "reachability": 0.3435325026512146,
+      "resources_and_launcher": 0.003855407238006592,
+      "spring_classes": 0.0,
+      "stack_objects": 0.0,
+      "toolchain": 0.14468348026275635,
+      "total": 2.2532869577407837
+    },
+    "median_modules_regenerated": 414.0,
+    "median_modules_reused": 0.0,
+    "median_objects_compiled": 416.0,
+    "median_stack_objects_placed": 0.0,
+    "median_output_bytes": 4107568.0,
+    "cache_layers": {
+      "build_record": {
+        "samples": 20,
+        "median_hits": null,
+        "median_misses": null,
+        "hit_or_skipped_samples": 0
+      },
+      "link": {
+        "samples": 20,
+        "median_hits": null,
+        "median_misses": null,
+        "hit_or_skipped_samples": 0
+      },
+      "module_index": {
+        "samples": 20,
+        "median_hits": 0.0,
+        "median_misses": 414.0,
+        "hit_or_skipped_samples": 0
+      },
+      "object": {
+        "samples": 20,
+        "median_hits": 0.0,
+        "median_misses": 416.0,
+        "hit_or_skipped_samples": 0
+      }
+    },
+    "run_statuses": [
+      0
+    ],
+    "distinct_stdout_hashes": 1,
+    "stderr_nonempty": false
+  },
+  "unchanged": {
+    "samples": 20,
+    "successful": 20,
+    "failed": 0,
+    "median_seconds": 0.08883693750249222,
+    "p95_seconds": 0.09103974996833131,
+    "peak_rss_bytes": 10698752,
+    "median_seconds_by_phase": {
+      "analyze": 0.0,
+      "clang": 0.0,
+      "clang_modules_sum": 0.0,
+      "clang_support_sum": 0.0,
+      "codegen": 0.0,
+      "fingerprint_after": 0.0,
+      "fingerprint_before": 0.03443354368209839,
+      "layout": 0.0,
+      "link": 0.0,
+      "load": 0.0,
+      "module_generation": 0.0,
+      "module_index": 0.0,
+      "reachability": 0.0,
+      "resources_and_launcher": 0.0,
+      "spring_classes": 0.0,
+      "stack_objects": 0.0,
+      "toolchain": 0.001233518123626709,
+      "total": 0.036079466342926025
+    },
+    "median_modules_regenerated": 0.0,
+    "median_modules_reused": 414.0,
+    "median_objects_compiled": 0.0,
+    "median_stack_objects_placed": 0.0,
+    "median_output_bytes": 4107568.0,
+    "cache_layers": {
+      "build_record": {
+        "samples": 20,
+        "median_hits": null,
+        "median_misses": null,
+        "hit_or_skipped_samples": 20
+      },
+      "link": {
+        "samples": 20,
+        "median_hits": null,
+        "median_misses": null,
+        "hit_or_skipped_samples": 20
+      },
+      "module_index": {
+        "samples": 20,
+        "median_hits": null,
+        "median_misses": null,
+        "hit_or_skipped_samples": 20
+      },
+      "object": {
+        "samples": 20,
+        "median_hits": null,
+        "median_misses": null,
+        "hit_or_skipped_samples": 20
+      }
+    },
+    "run_statuses": [
+      0
+    ],
+    "distinct_stdout_hashes": 1,
+    "stderr_nonempty": false
+  },
+  "alternate-output": {
+    "samples": 20,
+    "successful": 20,
+    "failed": 0,
+    "median_seconds": 0.9028256459860131,
+    "p95_seconds": 0.9208248750073835,
+    "peak_rss_bytes": 145129472,
+    "median_seconds_by_phase": {
+      "analyze": 0.014506518840789795,
+      "clang": 0.0031164884567260742,
+      "clang_modules_sum": 0.0,
+      "clang_support_sum": 0.0,
+      "codegen": 0.14071297645568848,
+      "fingerprint_after": 0.03409701585769653,
+      "fingerprint_before": 0.03178048133850098,
+      "layout": 0.022644996643066406,
+      "link": 0.14512598514556885,
+      "load": 0.08612853288650513,
+      "module_generation": 0.06551796197891235,
+      "module_index": 0.03987151384353638,
+      "reachability": 0.3433459997177124,
+      "resources_and_launcher": 0.004631936550140381,
+      "spring_classes": 0.0,
+      "stack_objects": 0.0,
+      "toolchain": 0.0010344982147216797,
+      "total": 0.8494964838027954
+    },
+    "median_modules_regenerated": 0.0,
+    "median_modules_reused": 414.0,
+    "median_objects_compiled": 0.0,
+    "median_stack_objects_placed": 0.0,
+    "median_output_bytes": 4107568.0,
+    "cache_layers": {
+      "build_record": {
+        "samples": 20,
+        "median_hits": null,
+        "median_misses": null,
+        "hit_or_skipped_samples": 0
+      },
+      "link": {
+        "samples": 20,
+        "median_hits": null,
+        "median_misses": null,
+        "hit_or_skipped_samples": 0
+      },
+      "module_index": {
+        "samples": 20,
+        "median_hits": 414.0,
+        "median_misses": 0.0,
+        "hit_or_skipped_samples": 0
+      },
+      "object": {
+        "samples": 20,
+        "median_hits": 2.0,
+        "median_misses": 0.0,
+        "hit_or_skipped_samples": 0
+      }
+    },
+    "run_statuses": [
+      0
+    ],
+    "distinct_stdout_hashes": 1,
+    "stderr_nonempty": false
+  },
+  "edited-input": {
+    "samples": 20,
+    "successful": 20,
+    "failed": 0,
+    "median_seconds": 1.0219991249905434,
+    "p95_seconds": 1.0597999999881722,
+    "peak_rss_bytes": 147570688,
+    "median_seconds_by_phase": {
+      "analyze": 0.014518976211547852,
+      "clang": 0.12595653533935547,
+      "clang_modules_sum": 0.12112349271774292,
+      "clang_support_sum": 0.0,
+      "codegen": 0.14297997951507568,
+      "fingerprint_after": 0.03394448757171631,
+      "fingerprint_before": 0.03709399700164795,
+      "layout": 0.02237492799758911,
+      "link": 0.14728492498397827,
+      "load": 0.0858609676361084,
+      "module_generation": 0.06737244129180908,
+      "module_index": 0.039597511291503906,
+      "reachability": 0.34385645389556885,
+      "resources_and_launcher": 0.004126012325286865,
+      "spring_classes": 0.0,
+      "stack_objects": 0.0,
+      "toolchain": 0.0011845231056213379,
+      "total": 0.9785864949226379
+    },
+    "median_modules_regenerated": 1.0,
+    "median_modules_reused": 413.0,
+    "median_objects_compiled": 1.0,
+    "median_stack_objects_placed": 0.0,
+    "median_output_bytes": 4107568.0,
+    "cache_layers": {
+      "build_record": {
+        "samples": 20,
+        "median_hits": null,
+        "median_misses": null,
+        "hit_or_skipped_samples": 0
+      },
+      "link": {
+        "samples": 20,
+        "median_hits": null,
+        "median_misses": null,
+        "hit_or_skipped_samples": 0
+      },
+      "module_index": {
+        "samples": 20,
+        "median_hits": 413.0,
+        "median_misses": 1.0,
+        "hit_or_skipped_samples": 0
+      },
+      "object": {
+        "samples": 20,
+        "median_hits": 2.0,
+        "median_misses": 1.0,
+        "hit_or_skipped_samples": 0
+      }
+    },
+    "run_statuses": [
+      0
+    ],
+    "distinct_stdout_hashes": 1,
+    "stderr_nonempty": false
+  },
+  "reverted-input": {
+    "samples": 20,
+    "successful": 20,
+    "failed": 0,
+    "median_seconds": 0.902313687489368,
+    "p95_seconds": 0.9143723329761997,
+    "peak_rss_bytes": 145440768,
+    "median_seconds_by_phase": {
+      "analyze": 0.014647483825683594,
+      "clang": 0.0030515193939208984,
+      "clang_modules_sum": 0.0,
+      "clang_support_sum": 0.0,
+      "codegen": 0.14076745510101318,
+      "fingerprint_after": 0.034200966358184814,
+      "fingerprint_before": 0.03662848472595215,
+      "layout": 0.02274101972579956,
+      "link": 0.14581894874572754,
+      "load": 0.0860549807548523,
+      "module_generation": 0.06529557704925537,
+      "module_index": 0.039654552936553955,
+      "reachability": 0.34325945377349854,
+      "resources_and_launcher": 0.004593491554260254,
+      "spring_classes": 0.0,
+      "stack_objects": 0.0,
+      "toolchain": 0.0011595487594604492,
+      "total": 0.8533010482788086
+    },
+    "median_modules_regenerated": 0.0,
+    "median_modules_reused": 414.0,
+    "median_objects_compiled": 0.0,
+    "median_stack_objects_placed": 0.0,
+    "median_output_bytes": 4107568.0,
+    "cache_layers": {
+      "build_record": {
+        "samples": 20,
+        "median_hits": null,
+        "median_misses": null,
+        "hit_or_skipped_samples": 0
+      },
+      "link": {
+        "samples": 20,
+        "median_hits": null,
+        "median_misses": null,
+        "hit_or_skipped_samples": 0
+      },
+      "module_index": {
+        "samples": 20,
+        "median_hits": 414.0,
+        "median_misses": 0.0,
+        "hit_or_skipped_samples": 0
+      },
+      "object": {
+        "samples": 20,
+        "median_hits": 2.0,
+        "median_misses": 0.0,
+        "hit_or_skipped_samples": 0
+      }
+    },
+    "run_statuses": [
+      0
+    ],
+    "distinct_stdout_hashes": 1,
+    "stderr_nonempty": false
+  },
+  "no-cache": {
+    "samples": 20,
+    "successful": 20,
+    "failed": 0,
+    "median_seconds": 2.139312416984467,
+    "p95_seconds": 2.2058912080246955,
+    "peak_rss_bytes": 169410560,
+    "median_seconds_by_phase": {
+      "analyze": 0.014932990074157715,
+      "clang": 0.9086930155754089,
+      "clang_modules_sum": 7.283072233200073,
+      "clang_support_sum": 0.8306009769439697,
+      "codegen": 0.3892809748649597,
+      "fingerprint_after": 0.0,
+      "fingerprint_before": 0.0,
+      "layout": 0.022513985633850098,
+      "link": 0.13962650299072266,
+      "load": 0.0911339521408081,
+      "module_generation": 0.35331857204437256,
+      "module_index": 0.000330507755279541,
+      "reachability": 0.34238046407699585,
+      "resources_and_launcher": 0.003973066806793213,
+      "spring_classes": 0.0,
+      "stack_objects": 0.0,
+      "toolchain": 0.1424185037612915,
+      "total": 2.1000855565071106
+    },
+    "median_modules_regenerated": 414.0,
+    "median_modules_reused": 0.0,
+    "median_objects_compiled": 416.0,
+    "median_stack_objects_placed": 0.0,
+    "median_output_bytes": 4107576.0,
+    "cache_layers": {
+      "build_record": {
+        "samples": 20,
+        "median_hits": null,
+        "median_misses": null,
+        "hit_or_skipped_samples": 0
+      },
+      "link": {
+        "samples": 20,
+        "median_hits": null,
+        "median_misses": null,
+        "hit_or_skipped_samples": 0
+      },
+      "module_index": {
+        "samples": 20,
+        "median_hits": 0.0,
+        "median_misses": 414.0,
+        "hit_or_skipped_samples": 0
+      },
+      "object": {
+        "samples": 20,
+        "median_hits": 0.0,
+        "median_misses": 416.0,
+        "hit_or_skipped_samples": 0
+      }
+    },
+    "run_statuses": [
+      0
+    ],
+    "distinct_stdout_hashes": 1,
+    "stderr_nonempty": false
+  }
+}

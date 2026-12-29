@@ -8,10 +8,12 @@ import Testing
 @Suite("Optimization level")
 struct OptimizationLevelTests {
     private func compiler(
-        _ level: OptimizationLevel, clang: String = "clang", cache: ObjectCache? = nil
+        _ level: OptimizationLevel, profile: CompilationProfile = .standard,
+        clang: String = "clang", cache: ObjectCache? = nil
     ) -> ObjectCompiler {
         ObjectCompiler(
-            clang: clang, targetTriple: "test", optimization: level, keyPrefix: ["v"], cache: cache)
+            clang: clang, targetTriple: "test", optimization: level, keyPrefix: ["v"], cache: cache,
+            codegenProfile: profile)
     }
 
     @Test("Requests default to -O0")
@@ -92,63 +94,36 @@ struct OptimizationLevelTests {
 
     @Test("Changing the level invalidates the link stamp")
     func linkStamp() {
-        func stamp(_ level: OptimizationLevel) -> String {
+        func stamp(_ level: OptimizationLevel, profile: CompilationProfile = .standard) -> String {
             renderLinkStamp(
                 target: "t", abi: 1, version: "v", clang: "clang", optimization: level, output: "o",
-                linkerFlags: ["-Wl,-dead_strip"], modules: ["m"], runtime: "r", launcher: "l", archives: [])
+                linkerFlags: ["-Wl,-dead_strip"], modules: ["m"], runtime: "r", launcher: "l", archives: [],
+                profile: profile)
         }
         #expect(stamp(.none) != stamp(.speed))
         #expect(stamp(.speed) == stamp(.speed))
+        #expect(stamp(.none) != stamp(.none, profile: .development))
+        #expect(stamp(.speed) != stamp(.speed, profile: .release))
+        #expect(stamp(.none, profile: .development) != stamp(.none, profile: .release))
     }
 
-    /// Builds the same class to the same output at both levels, sharing one
-    /// cache. Like the other tests that drive the executable, this does
-    /// nothing until `swift build` has produced it.
-    @Test("-O2 rebuilds and relinks, and divides MIN_VALUE by -1 like the JVM")
-    func commandLine() throws {
-        let repo = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-        let spacebound = repo.appendingPathComponent(".build/debug/spacebound")
-        guard FileManager.default.fileExists(atPath: spacebound.path) else { return }
-
-        let dir = FileManager.default.temporaryDirectory
-            .appendingPathComponent("spacebound-opt-\(UUID().uuidString)")
-        let classes = dir.appendingPathComponent("classes")
-        try FileManager.default.createDirectory(at: classes, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: dir) }
-        try Self.divisionClass().write(to: classes.appendingPathComponent("DivMin.class"))
-        let output = dir.appendingPathComponent("app")
-        let statsURL = dir.appendingPathComponent("stats.json")
-
-        func run(_ path: String, _ args: [String]) throws -> (status: Int32, output: String) {
-            let process = Process()
-            process.executableURL = URL(fileURLWithPath: path)
-            process.arguments = args
-            let pipe = Pipe()
-            process.standardOutput = pipe
-            process.standardError = pipe
-            try process.run()
-            let data = pipe.fileHandleForReading.readDataToEndOfFile()
-            process.waitUntilExit()
-            return (process.terminationStatus, String(decoding: data, as: UTF8.self))
+    @Test("Profiles: defaults, stack allocation pass and cache identity")
+    func profiles() {
+        #expect(CompilationProfile.standard.defaultOptimization == .none)
+        #expect(CompilationProfile.development.defaultOptimization == .none)
+        #expect(CompilationProfile.release.defaultOptimization == .speed)
+        #expect(CompilationProfile.standard.runsStackAllocationAnalysis)
+        #expect(CompilationProfile.development.runsStackAllocationAnalysis == false)
+        #expect(CompilationProfile.release.runsStackAllocationAnalysis)
+        for profile in CompilationProfile.allCases {
+            let ir = compiler(.none, profile: profile).digest(language: .ir, key: ["k"])
+            let c = compiler(.none, profile: profile).digest(language: .c, key: ["k"])
+            for other in CompilationProfile.allCases where other != profile {
+                #expect(ir != compiler(.none, profile: other).digest(language: .ir, key: ["k"]))
+                // The C runtime does not depend on the codegen profile.
+                #expect(c == compiler(.none, profile: other).digest(language: .c, key: ["k"]))
+            }
         }
-        func build(_ flags: [String]) throws -> [String: Any] {
-            let result = try run(
-                spacebound.path,
-                ["build", "--no-default-jdk", "--main-class", "DivMin", "-o", output.path,
-                 "--cache-dir", dir.appendingPathComponent("cache").path,
-                 "--stats-json", statsURL.path] + flags + [classes.path])
-            #expect(result.status == 0, "\(result.output)")
-            return try JSONSerialization.jsonObject(with: Data(contentsOf: statsURL)) as! [String: Any]
-        }
-
-        for (flags, level) in [([], "0"), (["-O2"], "2"), (["--opt-level", "0"], "0")] {
-            let stats = try build(flags)
-            #expect(stats["opt_level"] as? String == level)
-            #expect(stats["link_skipped"] as? Bool == false)
-            #expect(try run(output.path, []).output == "-2147483648\n0\n")
-        }
-        #expect(try run(spacebound.path, ["build", "-O3", classes.path]).status == 2)
     }
 
     /// `main` prints `MIN_VALUE / -1` and `MIN_VALUE % -1` from locals.

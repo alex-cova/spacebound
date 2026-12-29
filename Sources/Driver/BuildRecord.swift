@@ -37,6 +37,19 @@ struct BuildRecord: Codable {
         cache["hits"] = (cache["hits"] as? Int ?? 0) + (cache["misses"] as? Int ?? 0)
         cache["misses"] = 0
         stats["cache"] = cache
+        let moduleCount = (stats["modules_reused"] as? Int ?? 0) + (stats["modules_regenerated"] as? Int ?? 0)
+        if var layers = stats["cache_layers"] as? [String: Any] {
+            layers["build_record"] = ["hit": true]
+            layers["module_index"] = ["skipped": true]
+            layers["object"] = ["skipped": true]
+            layers["link"] = ["skipped": true]
+            stats["cache_layers"] = layers
+        }
+        stats["modules_reused"] = moduleCount
+        stats["modules_regenerated"] = 0
+        stats["changed_modules"] = [String]()
+        stats["objects_compiled"] = 0
+        stats["module_miss_reasons"] = [String: Int]()
         stats["clang_invocations"] = 0
         stats["methods_analyzed"] = 0
         stats["codegen_modules_attempted"] = 0
@@ -46,6 +59,7 @@ struct BuildRecord: Codable {
         stats["reachability_outer_passes"] = 0
         stats["link_skipped"] = true
         stats["up_to_date"] = true
+        stats["peak_rss_bytes"] = peakResidentSetBytes()
         var times = phases.mapValues { _ in 0.0 }
         times["toolchain"] = toolchainSeconds
         times["fingerprint_before"] = fingerprintSeconds
@@ -89,7 +103,7 @@ func fingerprint(of request: BuildRequest, toolchain: ToolchainReport) -> String
         toolchain.clang.path, fileIdentity(toolchain.clang.path) ?? "", toolchain.clangVersion,
         toolchain.targetTriple,
         canonicalOutputPath(request.output), request.mainClass ?? "", request.inventory.rawValue,
-        String(request.defaultJDKAdmits), String(request.inferApplicationReflection), String(request.reflectionStrict), "\(request.reflection)", "\(request.optimization)",
+        String(request.defaultJDKAdmits), String(request.inferApplicationReflection), String(request.reflectionStrict), "\(request.reflection)", "\(request.optimization)", request.profile.rawValue,
         "\(request.missingClasses)", String(request.springClasses), String(request.recordsCoverage), String(request.javaIR), request.jdkHome ?? "",
     ]
     for list in [

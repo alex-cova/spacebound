@@ -48,6 +48,7 @@ gate check-v9.sh
 gate check-gc.sh
 gate check-enums.sh
 gate check-classes.sh
+gate check-dev-profile.sh
 gate check-streams.sh
 gate check-spring.sh
 gate check-https.sh

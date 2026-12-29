@@ -1,3 +1,4 @@
+import Cache
 import Foundation
 
 /// Product-wide version constants. The object-key and link-manifest
@@ -63,8 +64,66 @@ public func probeToolchain(explicitClangPath: String?) throws -> ToolchainReport
 
 /// `probeToolchain` for commands that compile: the target triple keys the
 /// cache and library metadata, so a failed `-dumpmachine` is an error.
-public func probeBuildToolchain(explicitClangPath: String?) throws -> ToolchainReport {
-    try probeToolchain(explicitClangPath: explicitClangPath, requireTriple: true)
+///
+/// With a cache directory, the Clang version and target triple are remembered
+/// under the Clang binary's path and file identity (and the environment that
+/// can change what it reports). The two Clang subprocesses cost about 140 ms
+/// on every build; an unchanged warm build should not pay that again.
+public func probeBuildToolchain(explicitClangPath: String?, cacheDir: String? = nil) throws -> ToolchainReport {
+    let clang = try Clang.resolve(explicitPath: explicitClangPath)
+    if let cacheDir {
+        let identity = fileIdentity(clang.path) ?? ""
+        let key = cacheKey(parts: [
+            "toolchain-v1", clang.path, identity, clangEnvironment.joined(separator: "\u{1F}"),
+        ])
+        let file = URL(fileURLWithPath: cacheDir, isDirectory: true)
+            .appendingPathComponent("builds", isDirectory: true)
+            .appendingPathComponent("toolchain-\(key).json")
+        struct Cached: Codable {
+            var clangVersion: String
+            var targetTriple: String
+        }
+        if let data = try? Data(contentsOf: file),
+            let cached = try? JSONDecoder().decode(Cached.self, from: data),
+            !cached.clangVersion.isEmpty, !cached.targetTriple.isEmpty
+        {
+            try? FileManager.default.setAttributes(
+                [.modificationDate: Date()], ofItemAtPath: file.path)
+            return ToolchainReport(
+                swiftVersion: "unknown (not asked)", clang: clang,
+                clangVersion: cached.clangVersion, targetTriple: cached.targetTriple)
+        }
+        let probed = try probeToolchainWith(clang: clang, requireTriple: true)
+        let cached = Cached(clangVersion: probed.clangVersion, targetTriple: probed.targetTriple)
+        if let data = try? JSONEncoder().encode(cached) {
+            try? FileManager.default.createDirectory(
+                at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try? data.write(to: file, options: .atomic)
+        }
+        return probed
+    }
+    return try probeToolchainWith(clang: clang, requireTriple: true)
+}
+
+private func probeToolchainWith(clang: ResolvedClang, requireTriple: Bool) throws -> ToolchainReport {
+    let clangVersion =
+        (try? captureOutput(clang.path, ["--version"]).firstLine)
+        ?? "unknown (clang --version failed)"
+    let triple: String
+    do {
+        triple = try captureOutput(clang.path, ["-dumpmachine"]).trimmed
+    } catch {
+        if requireTriple {
+            throw BuildError.io("cannot determine the target triple: \(clang.path) -dumpmachine failed: \(error)")
+        }
+        triple = "unknown (clang -dumpmachine failed)"
+    }
+    if triple.isEmpty, requireTriple {
+        throw BuildError.io("cannot determine the target triple: \(clang.path) -dumpmachine printed nothing")
+    }
+    return ToolchainReport(
+        swiftVersion: "unknown (not asked)", clang: clang,
+        clangVersion: clangVersion, targetTriple: triple)
 }
 
 private func probeToolchain(explicitClangPath: String?, requireTriple: Bool) throws -> ToolchainReport {

@@ -57,6 +57,17 @@ public struct StackObjects: Sendable {
     static let largestObject = 256
     static let largestFrame = 1024
 
+    /// Methods that place at least one object in a frame (or a caller's frame),
+    /// for build statistics.
+    public var placedMethodCount: Int {
+        places.values.filter { !$0.new.isEmpty || !$0.calls.isEmpty }.count + into.count
+    }
+
+    /// Objects placed in frames instead of the heap, for build statistics.
+    public var placedObjectCount: Int {
+        (Array(places.values) + Array(into.values)).reduce(0) { $0 + $1.new.count }
+    }
+
     /// What the code of the module of a class depends on.
     public func signature(ofMethods methods: [MethodInfo], in className: String) -> [String] {
         var parts: [String] = []

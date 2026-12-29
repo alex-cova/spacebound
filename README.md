@@ -92,7 +92,9 @@ spacebound build [options] <input.jar | classes-dir>...
 | `--no-default-jdk` | Don't admit the built-in JDK slice |
 | `--inventory full\|fail-fast` | Diagnostic sweep mode (default `full`) |
 | `--stats-json <file>` | Write build stats (phase timings, classes loaded/parsed) |
-| `-O0`, `-O2` (`--opt-level 0\|2`) | Clang optimization level for generated code and the runtime (default `-O0`) |
+| `-O0`, `-O2` (`--opt-level 0\|2`) | Clang optimization level for generated code and the runtime (default `-O0`, or `-O2` with `--release`; an explicit `-O` always wins) |
+| `--dev` | Development profile: native executable with heap-allocated objects and no whole-program stack-allocation pass (fast iterative rebuilds; `-O0` unless `-O` overrides) |
+| `--release` | Release profile: optimized native executable for deployment (`-O2` unless `-O` overrides) |
 | `--coverage` | The program adds the name of each method it runs to the file that `SPACEBOUND_COVERAGE` names |
 | `--clang <path>` | Clang binary to use |
 | `--why <class.method>` | Print the calls that bring a method, such as `java.util.HashMap.put`, or a whole class into the program (repeatable) |
@@ -117,6 +119,22 @@ spacebound build -O2 app.jar -o app
 `-O2` compiles the generated modules, the C runtime, and the launcher with Clang's `-O2`. The default stays `-O0`. The runtime is additionally built with `-fno-strict-aliasing -fwrapv -ffp-contract=off`, because it reads heap objects through several struct types and must keep Java's integer wrapping and floating-point rounding. Both levels can share a cache: the level is part of the cache key and the link stamp.
 
 `spacebound lib` takes the same option. A library keeps the level it was built with, whatever level the app uses, and the two can be mixed. The level is reported as `opt_level` in `--stats-json`.
+
+#### Development and release profiles
+
+```sh
+spacebound build --dev app.jar -o app       # iterative native development
+spacebound build --release app.jar -o app   # optimized deployment binary
+spacebound build --dev -O2 app.jar -o app   # profile plus explicit level
+```
+
+Both flags produce the same kind of verified, self-contained native executable as the default build: there is no JVM, interpreter, or skipped verification at run time. `--dev` skips the optional whole-program stack-allocation pass, so objects that would live in a method frame are allocated on the heap by the existing runtime. Java semantics, exceptions, class initialization, dispatch, reflection, GC, safepoints, line traces and the verifier stay intact. It only changes code generation when that pass would have placed an object or created a caller-result method variant; when it places nothing the generated IR is unchanged. `--release` selects `-O2` and keeps the stack-allocation pass.
+
+Precedence: `--dev` and `--release` cannot be combined (a usage error, exit status 2). Without either flag the default profile is unchanged: `-O0` with stack allocation. An explicit `-O0` or `-O2` overrides a profile's default level, so `--release -O0` is the release profile at `-O0` and `--dev -O2` is the development profile at `-O2`. The selected profile is reported as `profile` (`default`, `dev` or `release`) and the level as `opt_level` in `--stats-json`; both are part of the build fingerprint, module-index context, object cache key for LLVM modules and link stamp, so cached artifacts from different profiles are never mixed. The C runtime and launcher objects stay shared between profiles when their inputs and optimization flags match.
+
+`--dev` does not make an unchanged or edited build magically incremental: existing module-index, object and link caches already reuse unchanged modules and dependency objects. `--stats-json` reports `modules_reused`, `modules_regenerated`, `changed_modules`, `objects_compiled`, `module_miss_reasons`, `stack_objects_placed`, `stack_objects_methods`, `input_bytes`, `resources_bytes`, `output_bytes`, `peak_rss_bytes` and `cache_layers` (`build_record`, `module_index`, `object`, `link`) alongside the phase timings (`fingerprint_before`, `load`, `reachability`, `analyze`, `layout`, `stack_objects`, `module_index`, `module_generation`, `codegen`, `resources_and_launcher`, `clang`, `clang_support_sum`, `clang_modules_sum`, `link`, `fingerprint_after`, `total`). See [docs/development-compilation.md](docs/development-compilation.md) for the measured profile comparison, cache behavior and remaining work.
+
+A failed build or link leaves the previous executable at `-o` untouched; a successful build publishes the new binary with an atomic rename only after linking completes. Cache entries for objects are content-addressed and atomically published; a missing, empty or corrupt module-index entry is treated as an explained cache miss and rebuilt.
 
 ### `spacebound lib` — precompile a library
 

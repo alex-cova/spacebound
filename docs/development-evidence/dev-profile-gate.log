@@ -1,0 +1,26 @@
+spacebound 0.1.0
+runtime ABI version: 20
+swift: swift-driver version: 1.168.6 Apple Swift version 6.4.4 (swiftlang-6.4.4.3.6 clang-2100.5.3.3)
+clang: /usr/bin/clang
+clang version: Apple clang version 21.0.0 (clang-2100.5.3.3)
+target: arm64-apple-darwin27.3.0
+ok stack --dev
+ok stack --dev -O2
+ok stack --release
+ok stack -O0
+ok stack_objects: standard placed 39 in 35 methods, dev placed 0
+ok edit first: value=41
+ok edit unchanged: value=41
+ok edit edited: value=9
+ok edit reverted: value=41
+ok incremental edits: body edit rebuilt 1 module, revert reused cached object
+ok struct body edit: v=11
+ok struct structural edit: v=11
+ok structural invalidation: callers of Helper regenerated with it
+==> dev core
+ok suite core (6 checks)
+==> dev classes
+ok suite classes (13 checks)
+==> dev phase8
+ok suite phase8 (14 checks)
+DEV PROFILE PASSED

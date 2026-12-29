@@ -1,0 +1,118 @@
+# Development compilation evidence
+
+Raw summaries, toolchain/input provenance and selected raw build results for
+[`../development-compilation.md`](../development-compilation.md). Measured on
+2026-12-28 on Apple M1 Pro (10 cores), macOS 27.3, Swift 6.4.4, Apple Clang
+21.0.0, JDK 21.0.11 (`/Users/alex/.sdkman/candidates/java/21.0.11-amzn`,
+with `jmods`). Do not treat these as a guarantee for another host/toolchain.
+
+## Files
+
+- `baseline/summary.json`, `baseline/provenance.json` — clean worktree at
+  `ad19cbd` (`/.../sb-baseline`, release compiler SHA-256
+  `d8ea13b642e5d7d485a1fa5539462ff339bb7cac7849ce11e4c475a1e78255c0`),
+  flags `--jdk <JDK21> -O0`.
+- `candidate/summary.json`, `candidate/provenance.json` — working tree
+  release compiler (SHA-256
+  `a376f52a72f4b04ef6448105e58e50fa0201aa7b34fe32cba627034ae0601511`),
+  flags `--jdk <JDK21> -O0 --dev`.
+- `candidate/run-001/*.json` — one complete raw `result.json` per case from
+  the candidate run, including stats and executed-binary stdout preview/hash
+  (cold/reverted hash `a7c5cbb3…`, edited hash `58f81ea8…`).
+- `boot/summary.json` — Spring Boot fixture cold/unchanged/edited build
+  summaries (full cold stats included 13,914 changed module names; the
+  summary keeps the count and full phase seconds, edited names/reasons).
+- `dev-profile-gate.log` — output of `scripts/check-dev-profile.sh` on the
+  final tree.
+
+## LangCore benchmark
+
+Inputs were compiled once with `javac --release 21`:
+
+```sh
+# original: fixtures/core/src/LangCore.java copied to src-orig/
+javac --release 21 -d orig/classes src-orig/LangCore.java
+# edited: same file with System.out.println("edit-marker-2") added at the
+# end of main, compiled to edited/classes
+javac --release 21 -d edited/classes src-edited/LangCore.java
+```
+
+The edit changes only `LangCore.class` (8 class files total). Provenance
+digests in the JSON files are `sha256` of input trees (`orig/classes`
+`59dc09959c37…` and replacement `3a24740543af…` in the recorded digest
+format).
+
+Exact benchmark commands (20 runs each, fresh cache per run, binaries
+executed after every successful build):
+
+```sh
+BASE=/.../sb-baseline/.build/release/spacebound
+CAND=$PWD/.build/release/spacebound
+
+python3 scripts/benchmark-compiler.py \
+  --compiler "$BASE" --input .../orig/classes --replacement .../edited/classes \
+  --output-dir .../sb-bench-20/baseline --runs 20 --execute -- \
+  --jdk "$JAVA_HOME" -O0
+
+python3 scripts/benchmark-compiler.py \
+  --compiler "$CAND" --input .../orig/classes --replacement .../edited/classes \
+  --output-dir .../sb-bench-20-final/candidate --runs 20 --execute -- \
+  --jdk "$JAVA_HOME" -O0 --dev
+```
+
+## Spring Boot fixture
+
+`check-boot.sh` parity:
+
+```sh
+KEEP_JAR=1 scripts/check-boot.sh --dev
+# ok on the JVM; ok natively, profile default; ok natively, profile formal
+```
+
+Manual edit→native→HTTP run used `fixtures/boot/target/beta.jar` (SHA-256
+`4468f19c41d24bf51fdb266877be68de7221a212b1de423a7111a9a9b041ff4f`) with
+`spring.aot.enabled=true` in an adjacent `app/spring.properties`, and an
+edited jar built offline from a copy of `fixtures/boot/src` with
+`ShopController.greeting` changed from
+
+```java
+return Map.of("message", greeter.greet(name));
+```
+
+to
+
+```java
+return Map.of("message", "edited:" + greeter.greet(name));
+```
+
+(`mvn -q -B -o package` in the copy; edited jar SHA-256
+`58e3c5197430f1015e53b072523b3e931c52df6bc3bdf261bdafc8ed19652f09`). Build
+command:
+
+```sh
+spacebound build --dev --jdk "$JAVA_HOME" \
+  --missing-classes=runtime --reflection=app \
+  --cache-dir .../cache --stats-json .../<case>.json \
+  -o .../beta .../input/app .../input/beta.jar
+```
+
+After the edited rebuild, `SERVER_PORT=18093 .../beta` served
+`GET /greeting?name=Ada` → `{"message":"edited:Hi, Ada"}` with HTTP 200 and
+shut down gracefully on SIGTERM (exit 143). The original and edited jar differ
+in application/AOT classes; the edited build reported 5 regenerated modules
+and 13,909 reused.
+
+## Gates run on the final tree
+
+```sh
+swift build
+swift build -c release
+swift test                                      # 214 tests passed
+scripts/check-dev-profile.sh                    # output in dev-profile-gate.log
+scripts/check-opt-levels.sh core phase8 reflection  # 25 checks at each level
+SPACEBOUND_VERIFY_MODULE_INDEX=1 ... build --dev ...  # 414 forced, matched
+KEEP_JAR=1 scripts/check-boot.sh --dev
+```
+
+Not run: full `scripts/ci.sh`, PetClinic gate, Spring Boot cold/warm 20-run
+statistics (Boot numbers are single runs), watch/restart workflow.

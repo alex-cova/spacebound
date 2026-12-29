@@ -17,6 +17,22 @@ struct ObjectCompiler: Sendable {
     let optimization: OptimizationLevel
     let keyPrefix: [String]
     let cache: ObjectCache?
+    /// Codegen profile of LLVM modules. C runtime objects do not depend on it,
+    /// so their cache keys stay shared between profiles when the flags match.
+    let codegenProfile: CompilationProfile
+
+    init(
+        clang: String, targetTriple: String, optimization: OptimizationLevel,
+        keyPrefix: [String], cache: ObjectCache?,
+        codegenProfile: CompilationProfile = .standard
+    ) {
+        self.clang = clang
+        self.targetTriple = targetTriple
+        self.optimization = optimization
+        self.keyPrefix = keyPrefix
+        self.cache = cache
+        self.codegenProfile = codegenProfile
+    }
 
     func optimizationFlags(for language: Language) -> [String] {
         switch language {
@@ -25,10 +41,20 @@ struct ObjectCompiler: Sendable {
         }
     }
 
+    /// Everything above the object's own key. The profile is part of LLVM
+    /// module identity because it changes generated code (stack vs heap
+    /// objects); the C runtime and launcher are keyed by their exact inputs.
+    func identity(for language: Language) -> [String] {
+        var parts = keyPrefix
+        if language == .ir { parts += ["profile", codegenProfile.rawValue] }
+        parts.append(optimizationFlags(for: language).joined(separator: " "))
+        return parts
+    }
+
     /// Cache key for one object. The optimization flags are part of it, so
     /// levels never share objects.
     func digest(language: Language, key: [String]) -> String {
-        cacheKey(parts: keyPrefix + [optimizationFlags(for: language).joined(separator: " ")] + key)
+        cacheKey(parts: identity(for: language) + key)
     }
 
     /// Compile with `args` to `output`, reusing the cache when enabled.

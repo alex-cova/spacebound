@@ -1,0 +1,285 @@
+import Foundation
+import SpaceboundTestSupport
+import Testing
+
+@testable import Driver
+
+@Suite("Development profile and incremental artifacts")
+struct DevelopmentProfileTests {
+    private static func spacebound() -> URL {
+        URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent(".build/debug/spacebound")
+    }
+
+    private static func run(_ path: String, _ args: [String]) throws -> (status: Int32, output: String) {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: path)
+        process.arguments = args
+        let pipe = Pipe()
+        process.standardOutput = pipe
+        process.standardError = pipe
+        try process.run()
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        return (process.terminationStatus, String(decoding: data, as: UTF8.self))
+    }
+
+    /// `main` prints `1 << shift` divided and remainder by `-1`, from locals.
+    private static func divisionClass(shift: Int = 31) -> Data {
+        let asm = Asm()
+        let out = asm.fieldref(owner: "java/lang/System", name: "out", desc: "Ljava/io/PrintStream;")
+        let println = asm.methodref(owner: "java/io/PrintStream", name: "println", desc: "(I)V")
+        func u16(_ v: Int) -> [UInt8] { [UInt8(v >> 8), UInt8(v & 0xFF)] }
+        // iconst_1; bipush shift; ishl; istore_1; iconst_m1; istore_2
+        var code: [UInt8] = [0x04, 0x10, UInt8(shift), 0x78, 0x3C, 0x02, 0x3D]
+        for divide: UInt8 in [0x6C, 0x70] {  // idiv, irem
+            code += [0xB2]
+            code += u16(out)
+            code += [0x1B, 0x1C, divide, 0xB6]
+            code += u16(println)
+        }
+        code.append(0xB1)
+        return asm.buildData(
+            thisClass: "DivMin",
+            methods: [
+                Asm.AsmMethod(
+                    access: 0x0009, name: "main", desc: "([Ljava/lang/String;)V",
+                    maxStack: 3, maxLocals: 3, code: code),
+            ])
+    }
+
+
+    private static func helperClass(returnValue: Int, extraMethod: Bool) -> Data {
+        var methods = [
+            Asm.AsmMethod(
+                access: 0x0009, name: "value", desc: "()I", maxStack: 1, maxLocals: 0,
+                code: [0x10, UInt8(returnValue), 0xAC])
+        ]
+        if extraMethod {
+            // A structural addition: not called by Main, but visible metadata.
+            methods.append(Asm.AsmMethod(
+                access: 0x0009, name: "added", desc: "()I", maxStack: 1, maxLocals: 0,
+                code: [0x03, 0xAC]))
+        }
+        return Asm().buildData(thisClass: "Helper", methods: methods)
+    }
+
+    private static func callerClass() -> Data {
+        let asm = Asm()
+        let out = asm.fieldref(owner: "java/lang/System", name: "out", desc: "Ljava/io/PrintStream;")
+        let value = asm.methodref(owner: "Helper", name: "value", desc: "()I")
+        let println = asm.methodref(owner: "java/io/PrintStream", name: "println", desc: "(I)V")
+        func u16(_ v: Int) -> [UInt8] { [UInt8(v >> 8), UInt8(v & 0xFF)] }
+        var code: [UInt8] = [0xB2]
+        code += u16(out)
+        code += [0xB8]
+        code += u16(value)
+        code += [0xB6]
+        code += u16(println)
+        code.append(0xB1)
+        return asm.buildData(
+            thisClass: "Caller",
+            methods: [
+                Asm.AsmMethod(
+                    access: 0x0009, name: "main", desc: "([Ljava/lang/String;)V",
+                    maxStack: 2, maxLocals: 1, code: code)
+            ])
+    }
+
+    @Test("Cross-class dependencies: body edit reuses callers, structural edit invalidates them")
+    func dependencies() throws {
+        let spacebound = Self.spacebound()
+        guard FileManager.default.fileExists(atPath: spacebound.path) else { return }
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("spacebound-deps-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let classes = dir.appendingPathComponent("classes")
+        try FileManager.default.createDirectory(at: classes, withIntermediateDirectories: true)
+        let cache = dir.appendingPathComponent("cache")
+        let output = dir.appendingPathComponent("app")
+        let statsURL = dir.appendingPathComponent("stats.json")
+        func build() throws -> [String: Any] {
+            if FileManager.default.fileExists(atPath: statsURL.path) {
+                try FileManager.default.removeItem(at: statsURL)
+            }
+            let result = try Self.run(
+                spacebound.path,
+                ["build", "--dev", "--no-default-jdk", "--main-class", "Caller", "-o", output.path,
+                 "--cache-dir", cache.path, "--stats-json", statsURL.path, classes.path])
+            #expect(result.status == 0, "\(result.output)")
+            return try JSONSerialization.jsonObject(with: Data(contentsOf: statsURL)) as! [String: Any]
+        }
+        try Self.callerClass().write(to: classes.appendingPathComponent("Caller.class"))
+        try Self.helperClass(returnValue: 7, extraMethod: false)
+            .write(to: classes.appendingPathComponent("Helper.class"))
+        let first = try build()
+        #expect(first["modules_regenerated"] as? Int == 2)
+        #expect(try Self.run(output.path, []).output == "7\n")
+
+        // Body edit: only Helper's module changes; Caller's dependency metadata is unchanged.
+        try Self.helperClass(returnValue: 8, extraMethod: false)
+            .write(to: classes.appendingPathComponent("Helper.class"))
+        let body = try build()
+        #expect(body["modules_regenerated"] as? Int == 1)
+        #expect(body["changed_modules"] as? [String] == ["Helper"])
+        #expect((body["module_miss_reasons"] as? [String: Int])?["method body changed"] == 1)
+        #expect(try Self.run(output.path, []).output == "8\n")
+
+        // Structural edit: an added method invalidates Caller as well.
+        try Self.helperClass(returnValue: 8, extraMethod: true)
+            .write(to: classes.appendingPathComponent("Helper.class"))
+        let structure = try build()
+        #expect(structure["modules_regenerated"] as? Int == 2)
+        #expect(Set(structure["changed_modules"] as? [String] ?? []) == ["Caller", "Helper"])
+        let structureReasons = structure["module_miss_reasons"] as? [String: Int] ?? [:]
+        #expect(structureReasons["class structure/metadata changed"] == 1)
+        #expect(structureReasons["dependency changed"] == 1)
+        #expect(try Self.run(output.path, []).output == "8\n")
+    }
+
+    @Test("Profile flags, precedence, stats, cache layers and failed builds")
+    func commandLine() throws {
+        let spacebound = Self.spacebound()
+        guard FileManager.default.fileExists(atPath: spacebound.path) else { return }
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("spacebound-profile-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let originalClasses = dir.appendingPathComponent("original")
+        let editedClasses = dir.appendingPathComponent("edited")
+        try FileManager.default.createDirectory(at: originalClasses, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: editedClasses, withIntermediateDirectories: true)
+        try Self.divisionClass().write(to: originalClasses.appendingPathComponent("DivMin.class"))
+        try Self.divisionClass(shift: 30).write(to: editedClasses.appendingPathComponent("DivMin.class"))
+        let statsURL = dir.appendingPathComponent("stats.json")
+
+        func build(
+            _ flags: [String], mainClass: String = "DivMin", input: URL = originalClasses,
+            output: URL, cache: URL
+        ) throws -> (status: Int32, log: String, stats: [String: Any]) {
+            if FileManager.default.fileExists(atPath: statsURL.path) {
+                try FileManager.default.removeItem(at: statsURL)
+            }
+            let result = try Self.run(
+                spacebound.path,
+                ["build", "--no-default-jdk", "--main-class", mainClass, "-o", output.path,
+                 "--cache-dir", cache.path, "--stats-json", statsURL.path] + flags + [input.path])
+            let stats = (try? JSONSerialization.jsonObject(with: Data(contentsOf: statsURL)))
+                as? [String: Any] ?? [:]
+            return (result.status, result.output, stats)
+        }
+        let defaultExpected = "-2147483648\n0\n"
+        let editedExpected = "-1073741824\n0\n"
+        let profileCache = dir.appendingPathComponent("profile-cache")
+
+        // Default, development and release profiles; explicit -O wins over the profile default.
+        for (flags, profile, level) in [
+            ([], "default", "0"), (["--dev"], "dev", "0"), (["--release"], "release", "2"),
+            (["--release", "-O0"], "release", "0"), (["--dev", "-O2"], "dev", "2"),
+            (["--release", "--opt-level", "0"], "release", "0"),
+        ] {
+            let output = dir.appendingPathComponent("app-\(profile)-\(level)")
+            let built = try build(flags, output: output, cache: profileCache)
+            #expect(built.status == 0, "\(flags): \(built.log)")
+            #expect(built.stats["profile"] as? String == profile)
+            #expect(built.stats["opt_level"] as? String == level)
+            #expect(built.stats["linked"] as? Bool == true)
+            #expect(try Self.run(output.path, []).output == defaultExpected)
+        }
+        let conflict = try build(
+            ["--dev", "--release"], output: dir.appendingPathComponent("conflict"), cache: profileCache)
+        #expect(conflict.status == 2)
+        #expect(conflict.log.contains("cannot be combined"))
+
+        // The Clang version and target triple are cached under their file identity.
+        let buildsDir = profileCache.appendingPathComponent("builds")
+        let toolchainFiles = (FileManager.default.enumerator(atPath: buildsDir.path)?
+            .compactMap { $0 as? String } ?? []).filter {
+                $0.hasPrefix("toolchain-") && $0.hasSuffix(".json")
+            }
+        #expect(!toolchainFiles.isEmpty)
+        for name in toolchainFiles {
+            let data = try Data(contentsOf: buildsDir.appendingPathComponent(name))
+            let cached = try JSONSerialization.jsonObject(with: data) as? [String: Any]
+            #expect((cached?["clangVersion"] as? String)?.isEmpty == false)
+            #expect((cached?["targetTriple"] as? String)?.isEmpty == false)
+        }
+
+        // Development skips the stack-allocation pass, and its stats say so.
+        let devOutput = dir.appendingPathComponent("dev")
+        let dev = try build(
+            ["--dev"], output: devOutput, cache: dir.appendingPathComponent("dev-cache"))
+        #expect(dev.status == 0, "\(dev.log)")
+        #expect(dev.stats["stack_objects_placed"] as? Int == 0)
+        #expect(dev.stats["stack_objects_methods"] as? Int == 0)
+        #expect((dev.stats["seconds"] as? [String: Any])?["stack_objects"] as? Double == 0)
+        #expect(try Self.run(devOutput.path, []).output == defaultExpected)
+
+        // Body edit: one module regenerated with an explainable reason.
+        let incrementalCache = dir.appendingPathComponent("incremental-cache")
+        let app = dir.appendingPathComponent("incremental-app")
+        let first = try build(["--dev"], output: app, cache: incrementalCache)
+        #expect(first.status == 0, "\(first.log)")
+        #expect(first.stats["modules_regenerated"] as? Int == 1)
+        let reasons = first.stats["module_miss_reasons"] as? [String: Int] ?? [:]
+        #expect(reasons["no prior cache context (first build or build inputs/options changed)"] == 1)
+
+        let edited = try build(
+            ["--dev"], input: editedClasses, output: app, cache: incrementalCache)
+        #expect(edited.status == 0, "\(edited.log)")
+        #expect(edited.stats["modules_regenerated"] as? Int == 1)
+        #expect(edited.stats["modules_reused"] as? Int == 0)
+        let editReasons = edited.stats["module_miss_reasons"] as? [String: Int] ?? [:]
+        #expect(editReasons["method body changed"] == 1)
+        #expect(try Self.run(app.path, []).output == editedExpected)
+
+        // Restoring the original bytes reuses the earlier object, not a rebuild.
+        let restored = try build(["--dev"], output: app, cache: incrementalCache)
+        #expect(restored.status == 0, "\(restored.log)")
+        #expect(restored.stats["modules_regenerated"] as? Int == 0)
+        #expect(restored.stats["modules_reused"] as? Int == 1)
+        #expect(try Self.run(app.path, []).output == defaultExpected)
+
+        // Unchanged build: whole build record hit, coherent layer stats.
+        let unchanged = try build(["--dev"], output: app, cache: incrementalCache)
+        #expect(unchanged.status == 0, "\(unchanged.log)")
+        #expect(unchanged.stats["up_to_date"] as? Bool == true)
+        #expect(unchanged.stats["modules_regenerated"] as? Int == 0)
+        #expect(unchanged.stats["modules_reused"] as? Int == 1)
+        let layers = unchanged.stats["cache_layers"] as? [String: Any]
+        #expect((layers?["build_record"] as? [String: Any])?["hit"] as? Bool == true)
+        #expect(((layers?["module_index"] as? [String: Any])?["skipped"] as? Bool) == true)
+        #expect(((layers?["object"] as? [String: Any])?["skipped"] as? Bool) == true)
+        #expect((unchanged.stats["seconds"] as? [String: Any])?["stack_objects"] as? Double == 0)
+
+        // A corrupt module index is a safe, explained cache miss.
+        let indexDir = incrementalCache.appendingPathComponent("module-index")
+        let indexFiles = (FileManager.default.enumerator(atPath: indexDir.path)?
+            .compactMap { $0 as? String } ?? []).filter { $0.hasSuffix(".txt") }
+        #expect(!indexFiles.isEmpty)
+        for name in indexFiles {
+            try "corrupt\n".write(
+                to: indexDir.appendingPathComponent(name), atomically: true, encoding: .utf8)
+        }
+        let recoveredOutput = dir.appendingPathComponent("recovered-app")
+        let recovered = try build(
+            ["--dev"], output: recoveredOutput, cache: incrementalCache)
+        #expect(recovered.status == 0, "\(recovered.log)")
+        #expect(recovered.stats["modules_regenerated"] as? Int == 1)
+        let recoveredReasons = recovered.stats["module_miss_reasons"] as? [String: Int] ?? [:]
+        #expect(recoveredReasons["cache index unreadable or corrupt"] == 1)
+        #expect(try Self.run(recoveredOutput.path, []).output == defaultExpected)
+
+        // A failed build keeps the last successfully published output intact.
+        let good = dir.appendingPathComponent("good-app")
+        let keepCache = dir.appendingPathComponent("keep-cache")
+        let built = try build(["--dev"], output: good, cache: keepCache)
+        #expect(built.status == 0, "\(built.log)")
+        let before = try Data(contentsOf: good)
+        let failed = try build(
+            ["--dev"], mainClass: "DoesNotExist", output: good, cache: keepCache)
+        #expect(failed.status == 1)
+        #expect(try Data(contentsOf: good) == before)
+        #expect(try Self.run(good.path, []).output == defaultExpected)
+    }
+}

@@ -1,0 +1,29 @@
+{
+  "compiler": "/Users/alex/Developer/spacebound/.build/out/Products/Release/spacebound",
+  "sha256": "6bd7aff0d5d166c8305f16cff8042f0be9bdb366a1513c48415b169ae31ad339",
+  "version": "spacebound 0.1.0\nruntime ABI version: 20\nswift: swift-driver version: 1.168.6 Apple Swift version 6.4.4 (swiftlang-6.4.4.3.6 clang-2100.5.3.3)\nclang: /usr/bin/clang\nclang version: Apple clang version 21.0.0 (clang-2100.5.3.3)\ntarget: arm64-apple-darwin27.3.0",
+  "platform": {
+    "sysname": "Darwin",
+    "nodename": "Alexs-MacBook-Pro-M1.local",
+    "release": "27.3.0",
+    "version": "Darwin Kernel Version 27.3.0: Sat Nov 14 17:11:08 PST 2026; root:xnu-13432.61.2~6/RELEASE_ARM64_T6000",
+    "machine": "arm64"
+  },
+  "flags": [
+    "--jdk",
+    "/Users/alex/.sdkman/candidates/java/21.0.11-amzn",
+    "-O0",
+    "--dev"
+  ],
+  "inputs": [
+    {
+      "path": "/private/var/folders/wv/rkrsk6zx3_13jwt1swt7py840000gn/T/opencode/sb-bench-inputs/orig/classes",
+      "sha256": "59dc09959c37829ab4fb34a0d8ace8ec4099df4aaad438495edd4b0f7710140a"
+    }
+  ],
+  "replacement": {
+    "index": 0,
+    "path": "/private/var/folders/wv/rkrsk6zx3_13jwt1swt7py840000gn/T/opencode/sb-bench-inputs/edited/classes",
+    "sha256": "3a24740543afe2b50a214c80dfa587bd1fac7a1bef18b3748f3acc2e0939ed6b"
+  }
+}

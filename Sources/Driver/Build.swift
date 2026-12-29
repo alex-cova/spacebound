@@ -6,6 +6,12 @@ import Analysis
 import Foundation
 import ZIPFoundation
 
+#if canImport(Darwin)
+import Darwin
+#elseif canImport(Glibc)
+import Glibc
+#endif
+
 /// All inputs `spacebound build` needs, including the runtime sources
 /// directory (resolved by the CLI from its own bundle resources).
 public struct BuildRequest: Sendable {
@@ -27,6 +33,8 @@ public struct BuildRequest: Sendable {
     /// In inferred mode, unresolved reflection sites fail instead of falling back.
     public var reflectionStrict: Bool
     public var optimization: OptimizationLevel
+    /// Which compilation profile (`--dev`, `--release`, or the established default) runs.
+    public var profile: CompilationProfile
     public var missingClasses: MissingClassesMode
     /// Whether Spring runs on the JVM to make classes; see `makeSpringClasses`.
     public var springClasses: Bool
@@ -55,8 +63,10 @@ public struct BuildRequest: Sendable {
         optimization: OptimizationLevel = .none,
         missingClasses: MissingClassesMode = .error, springClasses: Bool = false,
         recordsCoverage: Bool = false, why: [String] = [], verifyModuleIndex: Bool = false,
-        swiftLibrary: SwiftLibrary? = nil, javaIR: Bool = false
+        swiftLibrary: SwiftLibrary? = nil, javaIR: Bool = false,
+        profile: CompilationProfile = .standard
     ) {
+        self.profile = profile
         self.javaIR = javaIR
         self.swiftLibrary = swiftLibrary
         self.why = why
@@ -329,8 +339,9 @@ private func resolveJDKHomeForBuild(request: BuildRequest) throws -> String {
     return home
 }
 
-/// Compile inputs to a native executable. A failed build removes an
-/// existing `-o`, so a stale binary is never mistaken for the new one.
+/// Compile inputs to a native executable. A failed build leaves any existing
+/// `-o` untouched; a successful build atomically replaces it after linking
+/// and verification succeed.
 ///
 /// With a cache directory, a build whose inputs, options and tools are those
 /// of the last one to the same `-o` does nothing.
@@ -341,7 +352,7 @@ public func runBuild(_ request: BuildRequest) throws {
         if request.inputs.isEmpty {
             throw BuildError.noInputs
         }
-        var toolchain = try probeBuildToolchain(explicitClangPath: request.clang)
+        var toolchain = try probeBuildToolchain(explicitClangPath: request.clang, cacheDir: request.cacheDir)
         if let library = request.swiftLibrary {
             toolchain.targetTriple = swiftLibraryTarget(toolchain.targetTriple)
             let layout = SwiftPackageLayout(library, target: toolchain.targetTriple)
@@ -400,9 +411,8 @@ public func runBuild(_ request: BuildRequest) throws {
                                    fingerprintAfter: fingerprintAfter), path: path)
         }
     } catch {
-        if FileManager.default.fileExists(atPath: request.output) {
-            try? FileManager.default.removeItem(atPath: request.output)
-        }
+        // Keep the last successfully published output; linking only ever
+        // replaces it atomically after a complete successful build.
         throw error
     }
 }
@@ -1046,6 +1056,25 @@ private func buildExecutable(
     var methodsViaJavaIR = 0
     var crossClassInlines = 0
     var javaIRSummaries: [String: Any] = [:]
+    var stackObjectsSeconds = 0.0
+    var stackObjectsPlaced = 0
+    var stackObjectsMethods = 0
+    var moduleIndexSeconds = 0.0
+    var moduleGenerationSeconds = 0.0
+    var modulesReused = 0
+    var modulesRegenerated = 0
+    var clangSupportSeconds = 0.0
+    var clangModulesSumSeconds = 0.0
+    var moduleIndexHits = 0
+    var moduleIndexMisses = 0
+    var objectHits = 0
+    var objectMisses = 0
+    var supportObjectMisses = 0
+    var missReasonCounts: [String: Int] = [:]
+    var resourcesBytes = 0
+    var objectsCompiled = 0
+    var changedModules: [String] = []
+    let inputBytes = totalInputBytes(request.inputs)
 
     let analyzeSeconds = Date().timeIntervalSince(analyzeStarted)
     // What only expressions and names reach never fails the build.
@@ -1076,6 +1105,13 @@ private func buildExecutable(
         linkSkipped: Bool = false, jdkClasses: [String] = [],
         modulesAttempted: Int? = nil, stoppedEarly: Bool? = nil
     ) throws -> Data {
+        var outputSize = 0
+        if linked, request.swiftLibrary == nil,
+            let attributes = try? FileManager.default.attributesOfItem(atPath: request.output),
+            let size = attributes[.size] as? NSNumber
+        {
+            outputSize = size.intValue
+        }
         let stats: [String: Any] = [
             "cache": [
                 "dir": request.cacheDir ?? NSNull(),
@@ -1087,6 +1123,7 @@ private func buildExecutable(
             "clang": clang.path,
             "clang_explicit": clang.fromExplicitFlag,
             "target": report.targetTriple,
+            "profile": request.profile.rawValue,
             "opt_level": request.optimization.rawValue,
             "methods_via_java_ir": methodsViaJavaIR,
             // Methods of other classes that modules were given to inline.
@@ -1117,6 +1154,23 @@ private func buildExecutable(
             "metadata_modules": metadataModules,
             "ir_bytes_generated": irBytesGenerated,
             "ir_cache_hits": irCacheHits,
+            "modules_reused": modulesReused,
+            "modules_regenerated": modulesRegenerated,
+            "changed_modules": changedModules,
+            "objects_compiled": objectsCompiled,
+            "module_miss_reasons": missReasonCounts,
+            "stack_objects_placed": stackObjectsPlaced,
+            "stack_objects_methods": stackObjectsMethods,
+            "input_bytes": inputBytes,
+            "resources_bytes": resourcesBytes,
+            "cache_layers": [
+                "module_index": ["hits": moduleIndexHits, "misses": moduleIndexMisses],
+                "object": ["hits": objectHits, "misses": objectMisses],
+                "link": ["skipped": linkSkipped],
+                "build_record": ["hit": false],
+            ] as [String: Any],
+            "output_bytes": outputSize,
+            "peak_rss_bytes": peakResidentSetBytes(),
             "reflect_omitted": reflectOmitted.sorted(by: methodRefLess).map {
                 "\(dotted($0.className)).\($0.name)\($0.descriptor)"
             },
@@ -1138,11 +1192,18 @@ private func buildExecutable(
                 "reachability": reachSeconds,
                 "analyze": analyzeSeconds,
                 "codegen": codegenSeconds,
-                // Layout is a subset of codegen; resource work is excluded
-                // from clang below so the subprocess stage is comparable.
+                // Shared sub-phases of codegen; module_generation includes
+                // LLVM IR emission and module-index/object-cache lookups.
                 "layout": layoutSeconds,
+                "stack_objects": stackObjectsSeconds,
+                "module_index": moduleIndexSeconds,
+                "module_generation": moduleGenerationSeconds,
                 "resources_and_launcher": resourceSeconds,
                 "clang": clangSeconds,
+                // Summed task durations inside the parallel Clang stage; these
+                // can exceed the wall-clock `clang` time.
+                "clang_support_sum": clangSupportSeconds,
+                "clang_modules_sum": clangModulesSumSeconds,
                 "link": linkSeconds,
                 "total": Date().timeIntervalSince(started),
             ],
@@ -1277,7 +1338,8 @@ private func buildExecutable(
         usesJavaIR: request.javaIR)
     layoutSeconds = Date().timeIntervalSince(layoutStarted)
     // A precompiled library has no code to look at.
-    if universe.libNames.isEmpty, !request.recordsCoverage {
+    if request.profile.runsStackAllocationAnalysis, universe.libNames.isEmpty, !request.recordsCoverage {
+        let stackStarted = Date()
         let names = byClass.keys.sorted()
         let methods = byClass
         let plain = context
@@ -1285,6 +1347,9 @@ private func buildExecutable(
             objectUses(allClasses[name]!, methods: methods[name] ?? [], context: plain)
         }
         context.stackObjects = StackObjects(uses, context: plain)
+        stackObjectsSeconds = Date().timeIntervalSince(stackStarted)
+        stackObjectsPlaced = context.stackObjects.placedObjectCount
+        stackObjectsMethods = context.stackObjects.placedMethodCount
     }
     var codegenContext = context
 
@@ -1331,7 +1396,8 @@ private func buildExecutable(
     moduleClasses.subtract(universe.libNames)
     let compiler = ObjectCompiler(
         clang: clang.path, targetTriple: report.targetTriple, optimization: request.optimization,
-        keyPrefix: objectKeyPrefix(report), cache: objectCache)
+        keyPrefix: objectKeyPrefix(report), cache: objectCache,
+        codegenProfile: request.profile)
     let moduleNames = moduleClasses.filter { allClasses[$0] != nil }.sorted()
     // Nothing is optimized with the summaries yet, so they are only made to
     // be reported.
@@ -1351,7 +1417,8 @@ private func buildExecutable(
             context: codegenContext)
     }
     let inliningContext = codegenContext
-    let moduleIndex = request.inventory == .full && request.generatedInput == nil
+    let moduleIndexStarted = Date()
+    let moduleIndex: ModuleObjectIndex? = (request.inventory == .full && request.generatedInput == nil)
         ? ModuleObjectIndex(
             cacheDir: request.cacheDir, compiler: compiler, codegen: codegenContext,
             modules: moduleNames.map { ($0, (byClass[$0] ?? []).map(\.method), unsupportedMethods[$0] ?? []) }, slots: sharedSlots,
@@ -1359,6 +1426,7 @@ private func buildExecutable(
             requirements: reachability.reflection,
             indexedNames: universe.lazyCatalog?.indexedBinaryNames() ?? [])
         : nil
+    moduleIndexSeconds = Date().timeIntervalSince(moduleIndexStarted)
     // Generate the modules in parallel, and look for their objects in the
     // cache. Only the LLVM IR of those that are not there goes to a file, so
     // the text is not retained for every class at once. Results are in module
@@ -1445,6 +1513,7 @@ private func buildExecutable(
         return result
     }
     var modules: [GeneratedModule] = []
+    let moduleGenerationStarted = Date()
     do {
         if request.inventory == .failFast {
             for className in moduleNames {
@@ -1460,6 +1529,7 @@ private func buildExecutable(
     } catch {
         try failKeepingTemp(error)
     }
+    moduleGenerationSeconds = Date().timeIntervalSince(moduleGenerationStarted)
     codegenModulesAttempted = modules.count
     metadataModules = modules.filter { $0.methodCount == 0 }.count
     irBytesGenerated = modules.reduce(0) { $0 + $1.irBytes }
@@ -1469,6 +1539,9 @@ private func buildExecutable(
     methodsViaJavaIR = modules.reduce(0) { $0 + $1.viaJavaIR }
     crossClassInlines = modules.reduce(0) { $0 + $1.inlines }
     irCacheHits = modules.filter(\.skippedIR).count
+    modulesReused = irCacheHits
+    modulesRegenerated = modules.count - modulesReused
+    changedModules = modules.filter { !$0.skippedIR }.map(\.className)
     let codegenDiagnostics = modules.flatMap(\.diagnostics)
     analyses.removeAll(keepingCapacity: false)
     let codegenSeconds = Date().timeIntervalSince(codegenStarted)
@@ -1557,6 +1630,7 @@ private func buildExecutable(
         try launcherSource.write(to: launcherC, atomically: true, encoding: .utf8)
         try resources.data.write(to: resourceFile)
         resourceSeconds = Date().timeIntervalSince(resourcesStarted)
+        resourcesBytes = resources.data.count
         clangStarted = Date()
         for job in [
             ClangJob(
@@ -1580,6 +1654,8 @@ private func buildExecutable(
             clangJobs.append(job)
         }
         let uncachedModules = modules.filter { !$0.cached }
+        supportObjectMisses = clangJobs.count
+        objectsCompiled = modules.filter { !$0.cached }.count + clangJobs.count
         let irBatches = balancedBatches(
             uncachedModules.map { (item: $0, bytes: $0.irBytes) }, maxCount: 16)
         var tasks = clangJobs.map(ClangTask.single)
@@ -1588,13 +1664,24 @@ private func buildExecutable(
                 ObjectCompiler.IRJob(digest: module.digest, input: module.llURL, output: module.oURL)
             })
         }
-        _ = try parallelMap(items: tasks, width: jobs) { task in
+        struct TaskTiming: Sendable {
+            var support: Double
+            var modules: Double
+        }
+        let timings = try parallelMap(items: tasks, width: jobs) { task -> TaskTiming in
+            let taskStarted = Date()
             switch task {
             case .single(let job):
                 try compiler.build(language: job.language, digest: job.digest, args: job.args, output: job.output)
+                return TaskTiming(support: Date().timeIntervalSince(taskStarted), modules: 0)
             case .batch(let jobs):
                 try compiler.compileIRBatch(jobs, workingDirectory: tempDir)
+                return TaskTiming(support: 0, modules: Date().timeIntervalSince(taskStarted))
             }
+        }
+        for timing in timings {
+            clangSupportSeconds += timing.support
+            clangModulesSumSeconds += timing.modules
         }
         if irCacheHits < modules.count {
             var updates: [String: (digest: String, dependencies: [String])] = [:]
@@ -1619,6 +1706,29 @@ private func buildExecutable(
     let cacheMisses = clangJobs.count + modules.filter { !$0.cached }.count
     let cacheHits = modules.count + 2 - cacheMisses
     var clangInvocations = cacheMisses
+    // Per-layer cache accounting. A module whose object was found by the
+    // module index counts as a module-index hit; one whose IR was regenerated
+    // but whose identical object was already in the object store is an object hit.
+    let supportJobs = 2
+    objectHits = modules.filter { $0.cached && !$0.skippedIR }.count + (supportJobs - supportObjectMisses)
+    objectMisses = modules.filter { !$0.cached }.count + supportObjectMisses
+    moduleIndexHits = irCacheHits
+    moduleIndexMisses = modules.count - moduleIndexHits
+    if let moduleIndex {
+        for module in modules where !module.skippedIR {
+            let reason: String
+            if verifyModuleIndex, moduleIndex.objects[module.className] != nil {
+                reason = "forced regeneration (--verify-module-index)"
+            } else if let miss = moduleIndex.missReasons[module.className] {
+                reason = miss.rawValue
+            } else if moduleIndex.objects[module.className] != nil {
+                reason = "cached object missing or unreadable"
+            } else {
+                reason = "not in module index"
+            }
+            missReasonCounts[reason, default: 0] += 1
+        }
+    }
     // A few large builds a day would fill a disk in the end.
     if cacheMisses >= 100 { objectCache?.prune() }
     let clangSeconds = Date().timeIntervalSince(clangStarted)
@@ -1647,7 +1757,7 @@ private func buildExecutable(
         version: Toolchain.version, clang: clang.path, optimization: request.optimization,
         output: outputPath, linkerFlags: linkFlags,
         modules: modules.map(\.digest), runtime: runtimeContent, launcher: launcherSource + resourceDigest,
-        archives: archiveDigests)
+        archives: archiveDigests, profile: request.profile)
     let stampURL = request.cacheDir.map { dir in
         URL(fileURLWithPath: dir, isDirectory: true)
             .appendingPathComponent("links", isDirectory: true)
@@ -1686,13 +1796,13 @@ private func buildExecutable(
         } catch {
             try failKeepingTemp(error)
         }
-        do {
-            if FileManager.default.fileExists(atPath: request.output) {
-                try FileManager.default.removeItem(atPath: request.output)
-            }
-            try FileManager.default.moveItem(atPath: tmpOut, toPath: request.output)
-        } catch {
-            try failKeepingTemp(BuildError.io("cannot publish \(request.output): \(error)"))
+        // Publish atomically: rename replaces any previous executable only
+        // once the new link is complete. A failed build never truncates or
+        // removes the last successful output.
+        if rename(tmpOut, request.output) != 0 {
+            let reason = String(cString: strerror(errno))
+            try? FileManager.default.removeItem(atPath: tmpOut)
+            try failKeepingTemp(BuildError.io("cannot publish \(request.output): \(reason)"))
         }
         if let stampURL {
             do {
@@ -1731,20 +1841,60 @@ func objectKeyPrefix(_ toolchain: ToolchainReport) -> [String] {
     ] + clangEnvironment
 }
 
+/// Total size in bytes of files under the given inputs (JARs and class
+/// directories), for build statistics.
+func totalInputBytes(_ paths: [String]) -> Int {
+    var total = 0
+    for path in paths {
+        var isDirectory: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory) else { continue }
+        if !isDirectory.boolValue {
+            let size = (try? FileManager.default.attributesOfItem(atPath: path))?[.size] as? NSNumber
+            total += size?.intValue ?? 0
+            continue
+        }
+        guard let enumerator = FileManager.default.enumerator(atPath: path) else { continue }
+        for case let name as String in enumerator {
+            let file = path + "/" + name
+            var subdirectory: ObjCBool = false
+            guard FileManager.default.fileExists(atPath: file, isDirectory: &subdirectory), !subdirectory.boolValue
+            else { continue }
+            let size = (try? FileManager.default.attributesOfItem(atPath: file))?[.size] as? NSNumber
+            total += size?.intValue ?? 0
+        }
+    }
+    return total
+}
+
+/// Peak resident set size of this process. Darwin reports bytes; Linux
+/// reports kilobytes, which are normalized here.
+func peakResidentSetBytes() -> Int {
+    var usage = rusage()
+    guard getrusage(RUSAGE_SELF, &usage) == 0 else { return 0 }
+    #if canImport(Darwin)
+    return Int(usage.ru_maxrss)
+    #else
+    return Int(usage.ru_maxrss) * 1024
+    #endif
+}
+
 /// Equality record for skipping a relink. Modules are given by the digest of
 /// their object, and the runtime is hashed; archive paths are paired with the SHA-256 of the `.a` bytes
 /// (`ar` timestamps mean the archive is not compared as text). The module
-/// digests come from IR rather than objects, so the level needs its own line.
+/// digests come from IR rather than objects, so the level and profile need
+/// their own lines.
 func renderLinkStamp(
     target: String, abi: Int, version: String, clang: String,
     optimization: OptimizationLevel, output: String, linkerFlags: [String] = [],
-    modules: [String], runtime: String, launcher: String, archives: [(String, String)]
+    modules: [String], runtime: String, launcher: String, archives: [(String, String)],
+    profile: CompilationProfile = .standard
 ) -> String {
     var lines = [
         "target \(target)",
         "abi \(abi)",
         "version \(version)",
         "clang \(clang)",
+        "profile \(profile.rawValue)",
         "opt \(optimization.rawValue)",
         "link \(linkerFlags.joined(separator: " "))",
         "output \(output)",

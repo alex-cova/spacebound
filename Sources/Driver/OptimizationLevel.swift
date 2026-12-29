@@ -1,3 +1,37 @@
+/// Compilation profile: which optional whole-program passes run and which
+/// optimization level is the default when `-O` is not given explicitly.
+///
+/// The default profile preserves the compiler's established behavior. The
+/// development profile skips the interprocedural stack-allocation pass so
+/// objects are heap allocated through the existing runtime; Java semantics,
+/// verification, reflection, GC, safepoints and line traces are unchanged.
+/// The release profile is the optimized deployment profile.
+public enum CompilationProfile: String, Sendable, Codable, CaseIterable {
+    /// Existing behavior, with optimization chosen by `-O` (default `-O0`).
+    case standard = "default"
+    /// Iterative development: cheap codegen without optional whole-program passes.
+    case development = "dev"
+    /// Optimized native executable for deployment.
+    case release = "release"
+
+    /// Optimization level used when the command line has no explicit `-O`.
+    public var defaultOptimization: OptimizationLevel {
+        switch self {
+        case .standard, .development: return .none
+        case .release: return .speed
+        }
+    }
+
+    /// Whether to run the interprocedural object-use/stack-allocation pass.
+    /// Without it every object is allocated on the heap by the existing runtime.
+    public var runsStackAllocationAnalysis: Bool {
+        switch self {
+        case .standard, .release: return true
+        case .development: return false
+        }
+    }
+}
+
 /// Clang optimization level for generated modules, the runtime, and the
 /// launcher. Raw values are the CLI spellings (`-O0`, `-O2`).
 public enum OptimizationLevel: String, Sendable, Codable, CaseIterable {

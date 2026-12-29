@@ -45,7 +45,7 @@ def digest_input(path):
     return h.hexdigest()
 
 
-def run_case(compiler, inputs, cache, output, case_dir, flags, timeout, uncached=False):
+def run_case(compiler, inputs, cache, output, case_dir, flags, timeout, uncached=False, execute=False):
     case_dir.mkdir(parents=True)
     stats_path = case_dir / "stats.json"
     command = [str(compiler), "build", *flags, "-o", str(output), "--stats-json", str(stats_path)]
@@ -73,16 +73,71 @@ def run_case(compiler, inputs, cache, output, case_dir, flags, timeout, uncached
     value = {"command": command, "status": status, "successful": successful,
              "wall_seconds": elapsed, "peak_rss_bytes": int(match.group(1)) if match else None,
              "stats": stats, "binary_bytes": output.stat().st_size if successful else None}
+    if execute and successful:
+        try:
+            ran = subprocess.run([str(output)], capture_output=True, timeout=timeout)
+            stdout = ran.stdout
+            stderr = ran.stderr
+            value["run"] = {
+                "status": ran.returncode,
+                "stdout_sha256": hashlib.sha256(stdout).hexdigest(),
+                "stdout_bytes": len(stdout),
+                "stdout_preview": stdout[:4096].decode("utf-8", "replace"),
+                "stderr_preview": stderr[:1024].decode("utf-8", "replace"),
+            }
+        except subprocess.TimeoutExpired:
+            value["run"] = {"status": "timeout"}
     (case_dir / "result.json").write_text(json.dumps(value, indent=2) + "\n")
     return value
 
 
 def summarize(samples):
-    values = sorted(x["wall_seconds"] for x in samples if x["successful"])
+    successful = [x for x in samples if x["successful"]]
+    values = sorted(x["wall_seconds"] for x in successful)
+    def median_stat(key):
+        found = []
+        for x in successful:
+            value = (x.get("stats") or {}).get(key)
+            if isinstance(value, (int, float)) and not isinstance(value, bool):
+                found.append(value)
+        return statistics.median(found) if found else None
+    phase_keys = set()
+    for x in successful:
+        phase_keys.update(((x.get("stats") or {}).get("seconds") or {}).keys())
+    phases = {}
+    for key in sorted(phase_keys):
+        found = []
+        for x in successful:
+            value = ((x.get("stats") or {}).get("seconds") or {}).get(key)
+            if isinstance(value, (int, float)) and not isinstance(value, bool):
+                found.append(value)
+        phases[key] = statistics.median(found) if found else None
+    layers = {}
+    for x in successful:
+        for name, data in ((x.get("stats") or {}).get("cache_layers") or {}).items():
+            layers.setdefault(name, []).append(data)
+    layer_summary = {}
+    for name, items in sorted(layers.items()):
+        hits = [d["hits"] for d in items if isinstance(d.get("hits"), int)]
+        misses = [d["misses"] for d in items if isinstance(d.get("misses"), int)]
+        layer_summary[name] = {
+            "samples": len(items),
+            "median_hits": statistics.median(hits) if hits else None,
+            "median_misses": statistics.median(misses) if misses else None,
+            "hit_or_skipped_samples": sum(1 for d in items if d.get("hit") is True or d.get("skipped") is True),
+        }
+    output_sizes = sorted(x["binary_bytes"] for x in successful if isinstance(x.get("binary_bytes"), int))
     return {"samples": len(samples), "successful": len(values), "failed": len(samples) - len(values),
             "median_seconds": statistics.median(values) if values else None,
             "p95_seconds": values[max(0, math.ceil(.95 * len(values)) - 1)] if values else None,
-            "peak_rss_bytes": max((x["peak_rss_bytes"] or 0 for x in samples if x["successful"]), default=0) or None}
+            "peak_rss_bytes": max((x["peak_rss_bytes"] or 0 for x in successful), default=0) or None,
+            "median_seconds_by_phase": phases,
+            "median_modules_regenerated": median_stat("modules_regenerated"),
+            "median_modules_reused": median_stat("modules_reused"),
+            "median_objects_compiled": median_stat("objects_compiled"),
+            "median_stack_objects_placed": median_stat("stack_objects_placed"),
+            "median_output_bytes": statistics.median(output_sizes) if output_sizes else None,
+            "cache_layers": layer_summary}
 
 
 def main():
@@ -95,6 +150,7 @@ def main():
     p.add_argument("--runs", type=int, default=10)
     p.add_argument("--timeout", type=int, default=600)
     p.add_argument("--allow-rejected", action="store_true", help="record rejected inventory only; never report successful timings for failures")
+    p.add_argument("--execute", action="store_true", help="run each built executable and record its exit status and stdout hash")
     p.add_argument("flags", nargs=argparse.REMAINDER, help="compiler flags after --")
     args = p.parse_args()
     if args.runs < 1 or args.timeout < 1:
@@ -127,7 +183,7 @@ def main():
         cache = run / "cache"
         executable = run / "app"
         def sample(name, output=executable, uncached=False):
-            result = run_case(compiler, staged, cache, output, run / name, flags, args.timeout, uncached)
+            result = run_case(compiler, staged, cache, output, run / name, flags, args.timeout, uncached, args.execute)
             matrix.setdefault(name, []).append(result)
             print(f"{i + 1}/{args.runs} {name}: {result['status']}, {result['wall_seconds']:.3f}s", flush=True)
             return result["successful"]
@@ -139,11 +195,25 @@ def main():
                 copy_input(edited, staged[args.replacement_index])
                 sample("edited-input")
                 copy_input(sources[args.replacement_index], staged[args.replacement_index])
+                sample("reverted-input")
             sample("no-cache", run / "app-nocache", uncached=True)
         elif not args.allow_rejected:
             print("cold build did not link; continuing would benchmark failures, not successful compilation", file=sys.stderr)
             break
     summary = {name: summarize(samples) for name, samples in matrix.items()}
+    if args.execute:
+        for name, samples in matrix.items():
+            outputs = []
+            for x in samples:
+                run_info = x.get("run")
+                if isinstance(run_info, dict):
+                    outputs.append(run_info.get("stdout_sha256"))
+            summary[name]["run_statuses"] = sorted({
+                (x.get("run") or {}).get("status") for x in samples if isinstance(x.get("run"), dict)
+            }, key=str)
+            summary[name]["distinct_stdout_hashes"] = len(set(outputs))
+            summary[name]["stderr_nonempty"] = any(
+                (x.get("run") or {}).get("stderr_preview") for x in samples if isinstance(x.get("run"), dict))
     (out / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")
     print(json.dumps(summary, indent=2))
     return 0 if args.allow_rejected or all(x["successful"] == args.runs for x in summary.values()) else 1

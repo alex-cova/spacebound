@@ -48,9 +48,11 @@ struct CacheOptions: ParsableArguments {
 struct OptimizationOption: ParsableArguments {
     @Option(
         name: [.customShort("O", allowingJoined: true), .customLong("opt-level")],
-        help: "Clang optimization level: 0 (default) or 2. Joins as -O2."
+        help: "Clang optimization level: 0 or 2. Defaults to 0 (2 with --release). Overrides the profile default. Joins as -O2."
     )
-    var level: OptimizationChoice = .none
+    var level: OptimizationChoice?
+
+    var explicitLevel: OptimizationLevel? { level?.mode }
 }
 
 struct Build: ParsableCommand {
@@ -107,6 +109,16 @@ struct Build: ParsableCommand {
 
     @Flag(name: .customLong("java-ir"), help: "Experimental: compile simple methods through the optimization IR.")
     var javaIR = false
+    @Flag(
+        name: .customLong("dev"),
+        help: "Development profile: fast iterative native builds (heap objects, no whole-program stack-allocation pass; -O0 unless -O overrides)."
+    )
+    var dev = false
+    @Flag(
+        name: .customLong("release"),
+        help: "Release profile: optimized native executable for deployment (-O2 unless -O overrides)."
+    )
+    var release = false
 
     @OptionGroup var cacheOptions: CacheOptions
     @OptionGroup var optimizationOption: OptimizationOption
@@ -119,12 +131,22 @@ struct Build: ParsableCommand {
         if inputs.isEmpty {
             throw ValidationError("need at least one input JAR or directory")
         }
+        if dev && release {
+            throw ValidationError("--dev and --release cannot be combined")
+        }
+    }
+
+    private var profile: CompilationProfile {
+        if dev { return .development }
+        if release { return .release }
+        return .standard
     }
 
     func run() throws {
         guard let runtimeDir = Bundle.module.url(forResource: "runtime", withExtension: nil)?.path else {
             throw ExitCode(1)
         }
+        let selectedProfile = profile
         try runBuild(BuildRequest(
             output: output,
             mainClass: mainClass,
@@ -141,12 +163,13 @@ struct Build: ParsableCommand {
             admits: admit,
             defaultJDKAdmits: !noDefaultJDK,
             reflection: reflection.mode, reflectionStrict: reflectionStrict,
-            optimization: optimizationOption.level.mode,
+            optimization: optimizationOption.explicitLevel ?? selectedProfile.defaultOptimization,
             missingClasses: missingClasses.mode,
             springClasses: springClasses,
             recordsCoverage: coverage, why: why,
             verifyModuleIndex: verifyModuleIndex,
-            javaIR: javaIR))
+            javaIR: javaIR,
+            profile: selectedProfile))
     }
 }
 
@@ -210,7 +233,7 @@ struct SwiftLibraryCommand: ParsableCommand {
         try runBuild(BuildRequest(
             output: "", cacheDir: cacheOptions.directory, jobs: jobs, clang: clangOption.clang, verbose: verbose,
             statsJson: statsJson, runtimeDir: runtimeDir, inputs: inputs, jdkHome: jdk,
-            defaultJDKAdmits: !noDefaultJDK, reflection: reflection.mode, optimization: optimizationOption.level.mode,
+            defaultJDKAdmits: !noDefaultJDK, reflection: reflection.mode, optimization: optimizationOption.explicitLevel ?? .none,
             missingClasses: missingClasses.mode,
             swiftLibrary: SwiftLibrary(name: name, exports: export, directory: output ?? name)))
     }
@@ -323,7 +346,7 @@ struct Lib: ParsableCommand {
             roots: root,
             runtimeDir: runtimeDir,
             inputs: inputs,
-            optimization: optimizationOption.level.mode))
+            optimization: optimizationOption.explicitLevel ?? .none))
     }
 }
 

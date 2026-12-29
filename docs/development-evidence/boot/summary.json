@@ -1,0 +1,117 @@
+{
+  "cold": {
+    "profile": "dev",
+    "opt_level": "0",
+    "linked": true,
+    "up_to_date": null,
+    "modules_regenerated": 13914,
+    "modules_reused": 0,
+    "objects_compiled": 13916,
+    "output_bytes": 143957872,
+    "peak_rss_bytes": 2107588608,
+    "module_miss_reasons": {
+      "no prior cache context (first build or build inputs/options changed)": 13914
+    },
+    "changed_modules_count": 13914,
+    "seconds": {
+      "analyze": 0.5015950202941895,
+      "clang": 27.72965896129608,
+      "clang_modules_sum": 272.26722025871277,
+      "clang_support_sum": 1.0610660314559937,
+      "codegen": 14.234890937805176,
+      "fingerprint_after": 0.04313004016876221,
+      "fingerprint_before": 0.07436800003051758,
+      "layout": 0.7357630729675293,
+      "link": 1.1925280094146729,
+      "load": 0.16053307056427002,
+      "module_generation": 11.519154071807861,
+      "module_index": 1.471729040145874,
+      "reachability": 22.45937204360962,
+      "resources_and_launcher": 1.010673999786377,
+      "spring_classes": 0,
+      "stack_objects": 0,
+      "toolchain": 0.13812899589538574,
+      "total": 71.06342101097107
+    }
+  },
+  "unchanged": {
+    "profile": "dev",
+    "opt_level": "0",
+    "linked": true,
+    "up_to_date": true,
+    "modules_regenerated": 0,
+    "modules_reused": 13914,
+    "objects_compiled": 0,
+    "output_bytes": 143957872,
+    "peak_rss_bytes": 29655040,
+    "module_miss_reasons": {},
+    "changed_modules": [],
+    "seconds": {
+      "analyze": 0,
+      "clang": 0,
+      "clang_modules_sum": 0,
+      "clang_support_sum": 0,
+      "codegen": 0,
+      "fingerprint_after": 0,
+      "fingerprint_before": 0.041101932525634766,
+      "layout": 0,
+      "link": 0,
+      "load": 0,
+      "module_generation": 0,
+      "module_index": 0,
+      "reachability": 0,
+      "resources_and_launcher": 0,
+      "spring_classes": 0,
+      "stack_objects": 0,
+      "toolchain": 0.0010570287704467773,
+      "total": 0.04444003105163574
+    }
+  },
+  "edited": {
+    "profile": "dev",
+    "opt_level": "0",
+    "linked": true,
+    "up_to_date": null,
+    "modules_regenerated": 5,
+    "modules_reused": 13909,
+    "objects_compiled": 3,
+    "output_bytes": 143957872,
+    "peak_rss_bytes": 2037022720,
+    "module_miss_reasons": {
+      "class structure/metadata changed": 1,
+      "dependency changed": 3,
+      "method body changed": 1
+    },
+    "changed_modules": [
+      "com/example/beta/BetaApplication__BeanFactoryRegistrations",
+      "com/example/beta/Greeters$$SpringCGLIB$$FastClass$$1",
+      "com/example/beta/ShopController",
+      "com/example/beta/ShopController$NewOrder",
+      "com/example/beta/ShopController__BeanDefinitions"
+    ],
+    "seconds": {
+      "analyze": 0.5207610130310059,
+      "clang": 0.16022098064422607,
+      "clang_modules_sum": 0.11026298999786377,
+      "clang_support_sum": 0.11080896854400635,
+      "codegen": 5.590163946151733,
+      "fingerprint_after": 0.04394090175628662,
+      "fingerprint_before": 0.336669921875,
+      "layout": 0.7280400991439819,
+      "link": 1.223338007926941,
+      "load": 0.16212689876556396,
+      "module_generation": 2.577939987182617,
+      "module_index": 1.7658129930496216,
+      "reachability": 22.537005066871643,
+      "resources_and_launcher": 0.9976229667663574,
+      "spring_classes": 0,
+      "stack_objects": 0,
+      "toolchain": 0.0011169910430908203,
+      "total": 33.3779479265213
+    }
+  },
+  "edited_run": {
+    "greeting_name_Ada": "{\"message\":\"edited:Hi, Ada\"} [200]",
+    "server_exit": 143
+  }
+}
