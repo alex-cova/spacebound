@@ -401,6 +401,16 @@ Severity: P0 crash or data loss in common use; P1 large performance or correctne
 - **Measured** (§3.3): LiveSet at -O2: 98 young collections at 7.2-7.3 ms (median, runs 1-2) while each keeps about 0.5 MB; GC = 55% of wall time, 0.76 of 1.33 CPU seconds, 16.0 G of 34.0 G instructions. HotSpot G1: 9 young pauses totalling 31-35 ms, churn 5.8-6.6 ns per allocation vs 13.4-13.7 ns. The trade-off in the other direction: 224 MB peak RSS vs 1,092-1,327 MB on HotSpot.
 - **Impact**: programs with a large and changing live set (servers, caches, in-memory indexes) spend about half their time collecting, and the collection rate stays at one per 32 MiB however large the heap. The small nursery is good for cache locality when almost nothing survives (AllocLoop: GC under 2% of time).
 - **Recommended change**: make the trigger grow with the heap, for example max(32 MiB, live/4), or a GOGC-like target, with an environment override for tuning; keep the full-collection rule and stress-mode behavior. Then reduce the fixed per-collection work (GC-002, GC-003).
+- **Status (working tree on `8cdd23f`): fixed, for the trigger.** After each collection the threshold becomes 50% of what survived, at least 32 MiB; `SPACEBOUND_GC_PERCENT=N` sets the percentage and `0` restores the fixed 32 MiB. The full-collection rule, stress mode and the memory that the heap keeps (`sb_gc_return_memory` follows the threshold) are unchanged. Measured with `bench/gc001.sh` (`bench/raw/gc001.txt`, `--release` builds, 3 rounds on a host with load average 8-12):
+
+  | Program | Young collections | GC time | Wall time | Peak RSS |
+  |---|---|---|---|---|
+  | LiveSet 1M, update | 98 → 47 | 0.66-0.84 → 0.50-1.02 s | 1.25-1.50 → 1.15-2.69 s | 224 → 274 MiB |
+  | LiveSet 1M, static | 98 → 54 | 0.32-0.48 → 0.23-0.30 s | 0.88-1.23 → 0.84-0.94 s | 176 → 202 MiB |
+  | LiveSet 5M, update | 109 → 16 | 2.18-3.23 → 0.77-0.82 s | 3.35-5.24 → 1.57-1.64 s | 682 → 990 MiB |
+  | AllocLoop escape24 | 95 → 95 | 0.02-0.03 s | unchanged | 48 MiB |
+
+  Young pauses get longer (5M: median 19-25 → 34-43 ms) because each collects more garbage, and peak RSS grows by up to half the live set; HotSpot G1 used 1,092-1,327 MB for LiveSet 1M. The Spring Boot fixture keeps less than 64 MiB live, so nothing changes for it (13-14 young collections, 0.05 s, 177 MiB over 20,000 requests, either setting). `check-gc` (peak 101 MB against its 260 MB limit), `check-core`, `check-jvm` and `check-javabase` pass. GC-002 and GC-003 (the fixed work per collection) remain.
 - **Verify**: LiveSet in update and `static` modes (collections, pause distribution, CPU, RSS), AllocLoop (no regression), `scripts/check-gc.sh` including the AllocDrop peak-memory limit of 260 MB (`scripts/check-gc.sh:13, 85-95`) and the stress and verify modes.
 
 ### GC-002: A young collection that moves objects scans roots and dirty cards twice
