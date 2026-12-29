@@ -52,6 +52,7 @@ struct DefaultCacheTests {
         try Data(repeating: 3, count: 25).write(to: cache.appendingPathComponent("links/link"))
         try Data(repeating: 4, count: 10).write(to: cache.appendingPathComponent("builds/build"))
         try Data(repeating: 5, count: 5).write(to: cache.appendingPathComponent("module-index/index"))
+        try Data(repeating: 9, count: 3).write(to: cache.appendingPathComponent("reachability/summary"))
         let notes = root.appendingPathComponent("notes")
         try files.createDirectory(at: notes, withIntermediateDirectories: true)
         try Data(repeating: 6, count: 1000).write(to: notes.appendingPathComponent("keep.txt"))
@@ -61,8 +62,8 @@ struct DefaultCacheTests {
         #expect(report.source == .argument)
         #expect(report.exists && report.isDirectory && report.readable && report.writable)
         #expect(!report.creatable && report.usable)
-        #expect(report.totalFiles == 5)
-        #expect(report.totalBytes == 190)
+        #expect(report.totalFiles == 6)
+        #expect(report.totalBytes == 193)
         #expect(report.pruneLimitBytes == CacheLayout.pruneLimitBytes)
         let byName = Dictionary(uniqueKeysWithValues: report.categories.map { ($0.name, $0) })
         #expect(byName["objects"] == CacheCategoryReport(name: "objects", exists: true, files: 2, bytes: 150))
@@ -71,6 +72,9 @@ struct DefaultCacheTests {
         #expect(
             byName["module-index"] == CacheCategoryReport(
                 name: "module-index", exists: true, files: 1, bytes: 5))
+        #expect(
+            byName["reachability"] == CacheCategoryReport(
+                name: "reachability", exists: true, files: 1, bytes: 3))
 
         // A missing cache is described without being created.
         let missing = root.appendingPathComponent("never/created")
