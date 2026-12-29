@@ -9,7 +9,8 @@ ask GET /actuator/health; ask GET /actuator/info; ask GET /actuator/info -u $use
 ask GET /actuator/caches -u $admin; ask GET /actuator/scheduledtasks -u $admin; ask GET /actuator/loggers/com.example -u $admin
 ask POST /actuator/loggers/com.example -u $admin -H "$json" -d '{"configuredLevel":"DEBUG"}'; ask GET /actuator/loggers/com.example -u $admin
 ask GET /actuator/metrics/office.echoes -u $admin
-echo "== the endpoints"; actuator '' | tr '{' '\n' | sort
+# The JVM has the methods of a class in no particular order, and so the links of an endpoint: one to a line, with its name.
+echo "== the endpoints"; actuator '' | tr '}' '\n' | sed 's/^,//' | sort
 # The collector of the JVM has figures of its own, and it compiles.
 echo "== the metrics"; actuator /metrics | tr ',[]' '\n\n\n' | grep '\.' | grep -v 'jvm\.gc\|jvm\.compilation\|usage\.after\.gc' | sort
 for name in disk.total jvm.memory.used process.cpu.time process.files.open system.cpu.count; do
