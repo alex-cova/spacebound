@@ -1,0 +1,30 @@
+.galaxy {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  mask-image: linear-gradient(90deg, #0007, #0003 24%, #0005 42%, black 62%);
+}
+.motion {
+  position: absolute;
+  right: 3%;
+  bottom: 22px;
+  z-index: 2;
+  padding: 10px;
+  border: 1px solid #ffffff38;
+  border-radius: 50%;
+  background: #080d18a8;
+}
+.motion:hover {
+  color: var(--accent);
+}
+@media (max-width: 760px) {
+  .galaxy {
+    mask-image: linear-gradient(black 35%, #0004 59%, #0002);
+  }
+  .motion {
+    top: 18px;
+    bottom: auto;
+    right: 5%;
+  }
+}

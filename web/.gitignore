@@ -1,0 +1,9 @@
+node_modules/
+dist/
+.wrangler/
+.vinext/
+.vite/
+.dev.vars*
+.env*
+.next/
+next-env.d.ts
