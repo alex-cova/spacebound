@@ -1,7 +1,18 @@
 # Spacebound Beta subset v12
 
-**Status:** FROZEN 2026-12-27.
-**Authority:** this file is the Beta contract from this freeze forward and replaces [`docs/beta-subset-v11.md`](beta-subset-v11.md) (v11, frozen 2026-12-26). v11 and earlier are kept unmodified as history; where they disagree, this file wins. Everything not listed here is unchanged from v11.
+> **Post-freeze status (historical file):** This file records the Beta contract frozen on 2026-12-27 and is kept as a historical baseline; some rows below have been superseded by later work. Current behavior is documented in the [README Status](../README.md#status), [`docs/known-gaps.md`](known-gaps.md), [`docs/portability.md`](portability.md) and [`docs/spring.md`](spring.md), with evidence in [`docs/audit/beta/evidence/30-gap-closure-2026-12-29/NOTES.md`](audit/beta/evidence/30-gap-closure-2026-12-29/NOTES.md).
+>
+> Superseded rows below:
+>
+> - **Platform and JDK:** Linux x86_64/arm64 and macOS x86_64 are supported alongside macOS arm64; default builds accept JDK 21–27. Windows remains unsupported.
+> - **Runtime ABI:** current ABI is **20** (v12 recorded 15).
+> - **Class files:** Java 5 through 27 (major 49–71) load.
+> - **Serialization and proxies:** `ObjectStreamClass.getSerialVersionUID`/`toString` match the JVM; sorted collections with serializable comparators round-trip; `Proxy.getProxyClass` returns the shared proxy class.
+> - **Networking and tooling:** `java.net.http.HttpClient`, TLS servers/`KeyStore`/`SSLEngine`, and `DatagramChannel` with `Selector` work; `check-features.sh` passes on JDK 21 and runs in CI; the PetClinic workflow is scheduled nightly; `ftp`/`mailto` URLs remain unsupported.
+> - **Swift interop:** closures, interface delegates, concrete-class subclassing, generics, async waiting methods, `--lib` inputs and universal macOS/iOS XCFrameworks are supported.
+
+**Status:** FROZEN 2026-12-27; historical baseline (see the post-freeze status note above).
+**Authority at freeze:** this file replaced [`docs/beta-subset-v11.md`](beta-subset-v11.md) (v11, frozen 2026-12-26). v11 and earlier are kept unmodified as history; where they disagree, this file won the freeze. Everything not listed here is unchanged from v11.
 **Evidence:** code commit `de7b98e` on the v12 branch contains every script listed below. Local verification on macOS 14+ arm64 (Darwin 27.3, Swift 6.4.4, Apple Clang 21, Corretto 21.0.11 for parity, Corretto 27.0.1.1 for phase 5): `swift test` (**162 tests in 36 suites**, exit 0), `scripts/check-serialization.sh` (`ok ObjectStreams`, `ok SerializationHooks`, `ok SerializationLimits`; `SERIALIZATION PASSED`), and `scripts/check-phase5.sh` under JDK 27 (`ok` for every case). A default build on JDK 27 now fails with one error naming the version and path and suggesting `--jdk <JDK 21>`; `--no-default-jdk` still builds with JDK 27. `fixtures/boot` reachability is unchanged across the framework-rules move (**10,956 classes, 80,171 reachable methods**). The GitHub CI run for the v12 freeze PR is required before merge; this local working copy does not have a CI run URL to cite.
 
 A later change to this contract needs a new freeze. Expanding the subset requires compile-and-run evidence against the JVM, or an explicit reject/trap diagnostic naming the call.

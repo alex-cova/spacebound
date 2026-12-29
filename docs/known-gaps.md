@@ -1,12 +1,12 @@
 # Known gaps
 
-What the listed gaps did when each was probed against JDK 21 on macOS arm64, 2026-12-29, at `origin/main` c728d85.
+What the listed gaps did when each was probed against JDK 21 on macOS arm64, 2026-12-29, at `origin/main` c728d85, the baseline before phases 1 and 2 below; current `main` includes those fixes.
 A probe is one small program compared with the JVM, so "matches" covers only what it called.
 
 ## Already matched before this work
 
 `BigInteger` random and prime numbers, `SHA1PRNG`, `AsynchronousFileChannel`, `DatagramChannel` with a `Selector`
-(so the "unsupported" row of the v12 subset is out of date), `Object.clone` of the collections tried, number and date
+(superseded in the historical v12 rows by its post-freeze status note), `Object.clone` of the collections tried, number and date
 formatting for `nl`, `ru`, `ar`, `hi`, `tr` and `th`, the speed of repeated `Matcher.find` (200,000 matches in 20 ms),
 `loadLibrary` of a missing library, `dumpAllThreads` having frames. `SecureDirectoryStream` is not offered by the JVM on
 macOS either.

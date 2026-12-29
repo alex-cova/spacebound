@@ -15,9 +15,10 @@ work as path or versioned package dependencies.
 
 ## Linux arm64 and x86_64
 
-The compiler and generated binaries build and run on Linux x86_64 and arm64
-(Ubuntu 24.04, Swift 6.0 toolchain, Clang 17, OpenJDK 21; the CI matrix runs
-both runners). Fixes needed for Linux were:
+The compiler and generated binaries build and run on Linux x86_64 and arm64.
+The initial port was verified on Ubuntu 24.04 with a Swift 6.0 toolchain, Clang
+17 and OpenJDK 21; current CI runs `swift:6.2-noble` for both runners (see
+[Linux CI](#linux-ci)). Fixes needed for Linux were:
 
 - `runtime/spacebound_runtime.c`: define `_GNU_SOURCE` before headers; include
   `<xlocale.h>` only on Apple; use glibc's 4/2/3-argument `fgetxattr`/
@@ -34,7 +35,9 @@ both runners). Fixes needed for Linux were:
   StandardError.swift`) instead of the concurrency-unsafe imported `stderr`
   global.
 
-Verified in the Apple-container Linux arm64 environment:
+Verified in the Apple-container Linux arm64 environment. This record is from
+the original port (runtime ABI 15 and 162 tests at that time; the current suite
+has 227 tests and the current ABI is printed by `spacebound version`):
 
 ```text
 spacebound 0.1.0 (runtime ABI 15, target aarch64-unknown-linux-gnu)
@@ -56,9 +59,9 @@ the networking changes. Evidence for the checks above is in
 
 Linux tests use `LANG=C.UTF-8` so JVM `stdout.encoding` matches the UTF-8
 output of the runtime; on a POSIX/C locale the JVM replaces non-ASCII text
-with `?` while the native runtime writes UTF-8. A clean copy of the tree
-without macOS `.build` artifacts passes `swift test` on Linux: **162 tests,
-status 0** (log in
+with `?` while the native runtime writes UTF-8. At the time of that port, a
+clean copy of the tree without macOS `.build` artifacts passed `swift test` on
+Linux: **162 tests, status 0** (log in
 [`docs/audit/beta/evidence/26-goals-2026-12-27/linux/swift-test.log`](audit/beta/evidence/26-goals-2026-12-27/linux/swift-test.log)).
 Tests that shell out to `.build/debug/spacebound` skip when that path is not
 built, which is the normal fresh-checkout case.
@@ -81,6 +84,8 @@ runtime's GC spill code already has an x86_64 implementation in
 ## Linux CI
 
 A Linux CI job (`.github/workflows/linux.yml`) builds and tests Ubuntu 24.04
-using the Swift 6.0 noble image and OpenJDK 21 jmods, running the same phase-4,
-phase-8, serialization and framework-probe gates verified locally. The macOS
-workflows remain the release gates.
+with the `swift:6.2-noble` image and OpenJDK 21 on x86_64 and arm64, running
+the unit tests plus `check-phase4.sh`, `check-phase8.sh`,
+`check-serialization.sh`, `check-fwprobe.sh`, `check-long-names.sh`,
+`check-features.sh` and `check-swift.sh`. The macOS workflows remain the
+release gates.

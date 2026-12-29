@@ -278,8 +278,8 @@ both. The updated build behavior removes the old `--lib` constraints:
 
 - Default JDK admission runs with `--lib`/`--pack`. Classes already supplied by
   a library are skipped during admission and on-demand loading; JDK hierarchy
-  shell expansion also skips library-provided classes. A default build still
-  requires JDK 21; `--no-default-jdk` opts out.
+  shell expansion also skips library-provided classes. A default build requires
+  a supported JDK (21 through 27) with `jmods`; `--no-default-jdk` opts out.
 - The module index and reachability summary cache are enabled with libraries.
   Library metadata/archive identity is included in their context keys; the
   module index's `vtableSlots` map is hashed into its global key. Warm and

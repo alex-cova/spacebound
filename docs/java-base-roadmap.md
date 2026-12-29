@@ -1,8 +1,8 @@
 # Roadmap: java.base, then a Spring Boot program
 
-> **Contract:** the frozen subset is [`docs/beta-subset-v12.md`](beta-subset-v12.md) (v12, 2026-12-27).
+> **Contract:** the historical frozen baseline is [`docs/beta-subset-v12.md`](beta-subset-v12.md) (v12, 2026-12-27); its post-freeze note lists superseded rows. Current status and open gaps are in the [README Status](../README.md#status) and [`docs/known-gaps.md`](known-gaps.md).
 >
-> **Platform note:** the supported target and CI are macOS 14+ arm64. The Linux runs in this file are historical measurements made with local wrappers that are not checked into the repository (see [Baseline](#baseline)); they document compiler logic, not an out-of-the-box Linux build.
+> **Platform note:** the release target and primary CI are macOS 14+ arm64; Linux x86_64/arm64 and macOS x86_64 are also supported (see [`docs/portability.md`](portability.md)). The Linux runs in this file are historical measurements made with local wrappers that are not checked into the repository (see [Baseline](#baseline)); they document compiler logic, not current performance.
 
 The goal is a real Spring Boot program that runs natively with no JVM. The way
 there is `java.base` of OpenJDK 21, compiled from its own bytecode and compared
@@ -29,7 +29,7 @@ still open, and the table says how far each part is.
 | 5. Concurrency | The atomics, locks, queues and futures give the JVM's answers for calls of one thread, and `check-core.sh` (`ConcurrencyCore`) matches. Programs of many threads are fewer |
 | 6. Reflection and dynamic features | Mostly there: any class of `java.base` loads, and method handles, proxies, generic types, class loaders and reachability metadata work. See [below](#phase-6-reflection-and-dynamic-features) |
 | 7. The rest of `java.base` | Started with what Spring Boot needs: channels, mapped files, `jar:` URLs, security providers, resource bundles; `java.xml` has a verified DOM/SAX/XPath/Transformer/StAX and W3C XML Schema validation baseline (`scripts/check-xml.sh`) |
-| 8. Spring Boot | The fixture web program passes in CI. PetClinic Kotlin 4.2.0 at pinned commit `a2a84574` runs natively on macOS arm64: with JDK 21 `--missing-classes=runtime --reflection=app`, Spacebound compiles and links it with 0 diagnostics (37,799 classes loaded, 212,571 reachable methods) and serves the home/search pages, vets views, owner/pet/visit forms and validation, `/oups`, and actuator endpoints; `scripts/check-petclinic-kotlin.sh` is the gate and `.github/workflows/petclinic.yml` is manual for now (JDK 17 Gradle, JDK 21 Spacebound), evidence in `docs/audit/beta/evidence/25-petclinic-http-surface-2026-12-27/`; frozen contract [`docs/beta-subset-v12.md`](beta-subset-v12.md) |
+| 8. Spring Boot | The fixture web program passes in CI. PetClinic Kotlin 4.2.0 at pinned commit `a2a84574` runs natively on macOS arm64: with JDK 21 `--missing-classes=runtime --reflection=app`, Spacebound compiles and links it with 0 diagnostics (37,799 classes loaded, 212,571 reachable methods) and serves the home/search pages, vets views, owner/pet/visit forms and validation, `/oups`, and actuator endpoints; `scripts/check-petclinic-kotlin.sh` is the gate and `.github/workflows/petclinic.yml` runs nightly and on manual dispatch (JDK 17 Gradle, JDK 21 Spacebound), evidence in `docs/audit/beta/evidence/25-petclinic-http-surface-2026-12-27/`; historical frozen baseline [`docs/beta-subset-v12.md`](beta-subset-v12.md) |
 
 ## The words
 
@@ -173,9 +173,10 @@ the macOS arm64 CI and the post-freeze audit evidence linked below.
 | Suites at `-O0` | All 15 pass | Pass in CI |
 | Suites at `-O2` | Not run whole | Pass in CI |
 
-The repository says that Linux is not supported, and it does not build there as
-it is. This work used wrappers around `clang` and `swift` that supply the
-missing header `xlocale.h`, define `_GNU_SOURCE` and link `-lm -ldl -lpthread`.
+At that baseline (2026-12-26), the repository said Linux was not supported and
+it did not build there as it was. This work used wrappers around `clang` and
+`swift` that supply the missing header `xlocale.h`, define `_GNU_SOURCE` and
+link `-lm -ldl -lpthread`.
 They are not in the repository. So evidence from Linux is about the compiler's
 logic and the shared runtime, and CI is the evidence for macOS.
 
@@ -401,10 +402,10 @@ nothing about programs in which many threads work at once.
    diagnostics (37,799 classes loaded, 212,571 reachable methods) and verifies
    the home/search pages, vets views, owner/pet/visit forms and validation,
    `/oups` and actuator endpoints; see
-   `docs/audit/beta/evidence/25-petclinic-http-surface-2026-12-27/`. The manual
-   `.github/workflows/petclinic.yml` uses JDK 17 for Gradle and JDK 21 for
-   Spacebound; nightly scheduling follows once its runner time and disk use are
-   known. Framework reflection rules live in `Sources/Analysis/FrameworkRules.swift`.
+   `docs/audit/beta/evidence/25-petclinic-http-surface-2026-12-27/`. The
+   scheduled nightly `.github/workflows/petclinic.yml` also supports manual
+   runs, using JDK 17 for Gradle and JDK 21 for Spacebound. Framework
+   reflection rules live in `Sources/Analysis/FrameworkRules.swift`.
    The build keeps Spring metadata resource classes narrowly by reachable
    factory/auto-config conditions and Hibernate runs with its no-proxy
    `BytecodeProvider` (runtime class definition is not supported).
