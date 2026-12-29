@@ -3,6 +3,7 @@
 
 #include <sys/resource.h>
 #ifdef __APPLE__
+#include <TargetConditionals.h>
 #include <mach/mach.h>
 #include <mach/mach_host.h>
 #else
@@ -110,7 +111,9 @@ long long spacebound_system_most_files(void *self) {
 
 long long spacebound_system_open_files(void *self) {
     (void)self;
-#ifdef __APPLE__
+#if defined(__APPLE__) && TARGET_OS_IPHONE
+    return -1;
+#elif defined(__APPLE__)
     int bytes = proc_pidinfo(getpid(), PROC_PIDLISTFDS, 0, NULL, 0);
     struct proc_fdinfo *all = bytes > 0 ? malloc((size_t)bytes) : NULL;
     int used = all ? proc_pidinfo(getpid(), PROC_PIDLISTFDS, 0, all, bytes) : -1;

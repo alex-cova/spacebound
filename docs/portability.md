@@ -2,7 +2,16 @@
 
 The compiler and generated binaries build and run on macOS 14+ arm64 and on
 Linux (x86_64 and arm64). The release CI platform is macOS arm64; Linux CI
-runs the same unit tests and portable parity gates on both architectures.
+runs the same unit tests and portable parity gates on both architectures. The
+Linux CI image uses Swift 6.2 because `spacebound swift` emits SwiftPM
+static-library artifact bundles (SE-0482); the compiler itself still builds on
+Swift 6.0+.
+
+`spacebound swift` also builds universal macOS packages (`--universal`, arm64
+and x86_64 XCFramework slices) and iOS packages (`--ios`, arm64 device plus
+arm64/x86_64 simulator slices). Linux libraries are self-contained artifact
+bundles: they need no `objcopy` on `PATH`, no linker-path `unsafeFlags`, and
+work as path or versioned package dependencies.
 
 ## Linux arm64 and x86_64
 

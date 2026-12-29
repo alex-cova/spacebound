@@ -11,6 +11,14 @@ private func fixture(_ name: String) -> URL {
         .appendingPathComponent(name)
 }
 
+private let testJarPath = URL(fileURLWithPath: #filePath)
+    .deletingLastPathComponent()
+    .deletingLastPathComponent()
+    .deletingLastPathComponent()
+    .appendingPathComponent("test.jar")
+
+private let hasTestJar = FileManager.default.fileExists(atPath: testJarPath.path)
+
 @Suite("Class-file parsing")
 struct ParserTests {
     @Test("Rejects bad magic")
@@ -20,10 +28,9 @@ struct ParserTests {
         }
     }
 
-    @Test("Parses every top-level class in test.jar")
+    @Test("Parses every top-level class in test.jar", .enabled(if: hasTestJar))
     func topLevelClasses() throws {
         let jar = fixture("test.jar")
-        guard FileManager.default.fileExists(atPath: jar.path) else { return }
         let entries = try ClassSource.load(path: jar.path)
         let topLevel = entries.filter { !$0.name.contains("BOOT-INF/lib/") }
         #expect(topLevel.count == 229)
@@ -32,10 +39,9 @@ struct ParserTests {
         }
     }
 
-    @Test("Parses every class in test.jar, including nested jars")
+    @Test("Parses every class in test.jar, including nested jars", .enabled(if: hasTestJar))
     func entireJar() throws {
         let jar = fixture("test.jar")
-        guard FileManager.default.fileExists(atPath: jar.path) else { return }
         let entries = try ClassSource.load(path: jar.path)
         #expect(entries.count > 50_000)
         var failures: [String] = []

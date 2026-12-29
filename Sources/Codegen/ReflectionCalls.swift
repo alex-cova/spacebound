@@ -43,8 +43,8 @@ extension ModuleGen {
     mutating func prepareReflectCalls(
         emitted: Set<String>, hasBodies: Bool, fieldGlobals: inout [String: String]
     ) {
-        guard isCalledByReflection else { return }
         if let table = proxyCallTable(of: classFile, context: context) { declares.formUnion(table.definitions) }
+        guard isCalledByReflection else { return }
         let rows = classFile.reflectedMethods
         let methods = rows.filter { $0.name != "<init>" }
         for method in methods {

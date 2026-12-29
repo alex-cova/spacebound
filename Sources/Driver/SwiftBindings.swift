@@ -1,3 +1,4 @@
+import Analysis
 import Foundation
 
 // The Swift source of a library: a class for each Java class or interface that
@@ -32,7 +33,7 @@ private struct SwiftWriter {
     }
 
     mutating func source() -> String {
-        var lines = ["// \(SwiftPackageLayout.mark)", "import \(module)", "import Foundation"]
+        var lines = ["// \(SwiftPackageLayout.mark)", "import \(module)", "import Foundation", "import Dispatch"]
         for type in api.classes {
             lines.append("")
             let declaration = self.declaration(type)
@@ -51,19 +52,44 @@ private struct SwiftWriter {
                 "public protocol \(type.protocolName): \((parents.isEmpty ? ["JavaValue"] : parents).joined(separator: ", ")) {}",
             ]
         }
+        for name in api.callbackInterfaces.sorted() {
+            guard let declared = classes[name], let methods = api.interfaceMethods[name], !methods.isEmpty else { continue }
+            let implName = implementationProtocolName(declared)
+            var reqs: [String] = []
+            for method in methods {
+                let params = method.parameters.map { parameter in
+                    "_ \(swiftName(parameter.name)): \(callbackParameterType(parameter.type, from: declared))"
+                }.joined(separator: ", ")
+                let ret = method.returns.map { " -> \(callbackResultType($0, from: declared))" } ?? ""
+                reqs.append("    func \(swiftName(swiftIdentifier(method.name)))(\(params)) throws\(ret)")
+            }
+            lines += ["", "/// Methods a Swift object implements for \(dotted(name)).",
+                      "public protocol \(implName) {"] + reqs + ["}"]
+        }
+        let callbackHelpers = (api.callbacks.isEmpty && api.callbackInterfaces.isEmpty) ? [] : callbackSupport()
         for name in aliases.sorted() {
-            lines += ["", "public typealias \(identifier(name)) = \(classes[name]!.path.map(swiftName).joined(separator: "."))"]
+            lines += ["", "public typealias \(identifier(name)) = \(defaultSpecialization(name))"]
         }
         lines.append("")
         if api.hasObjects { lines += objectSupport() }
+        lines += callbackHelpers
         lines += support().components(separatedBy: "\n")
         return lines.joined(separator: "\n")
     }
 
     // MARK: Types
 
-    /// The name of a type where `scope` uses it.
-    private mutating func reference(_ name: String, from scope: ExportedClass?) -> String {
+    private var genericDefaults: String { "" }
+
+    private func defaultSpecialization(_ name: String) -> String {
+        guard let type = classes[name] else { return "JavaObject" }
+        let base = type.path.map(swiftName).joined(separator: ".")
+        guard !type.typeParameters.isEmpty else { return base }
+        let args = Array(repeating: "JavaObject", count: type.typeParameters.count).joined(separator: ", ")
+        return "\(base)<\(args)>"
+    }
+
+    private mutating func referenceBase(_ name: String, from scope: ExportedClass?) -> String {
         guard let type = classes[name] else { return "JavaObject" }
         var around = scope
         while let current = around {
@@ -80,6 +106,18 @@ private struct SwiftWriter {
             around = outer.isEmpty ? nil : api.classes.first { $0.path == outer }
         }
         return type.path.map(swiftName).joined(separator: ".")
+    }
+
+    /// The name of a type where `scope` uses it. A generic class is specialized
+    /// with `JavaObject` unless a generic signature supplies its arguments.
+    private mutating func reference(_ name: String, from scope: ExportedClass?) -> String {
+        guard let type = classes[name], !type.typeParameters.isEmpty else {
+            return referenceBase(name, from: scope)
+        }
+        let base = referenceBase(name, from: scope)
+        if aliases.contains(name) { return base }
+        let args = Array(repeating: "JavaObject", count: type.typeParameters.count).joined(separator: ", ")
+        return "\(base)<\(args)>"
     }
 
     /// Without the mark for null.
@@ -133,6 +171,13 @@ private struct SwiftWriter {
         let kind = type.isInterface ? "interface" : "class"
         var lines = ["/// The Java \(kind) \(dotted(type.name))."]
         let name = swiftName(type.path.last!)
+        let genericDeclaration: String
+        if type.typeParameters.isEmpty {
+            genericDeclaration = ""
+        } else {
+            let params = type.typeParameters.map { "\(swiftName(identifier($0))): JavaValue" }.joined(separator: ", ")
+            genericDeclaration = "<\(params)>"
+        }
         var members: [[String]] = []
         if type.isObject {
             let scope = classes[type.path.dropLast().joined(separator: ".")]
@@ -141,7 +186,7 @@ private struct SwiftWriter {
             // A protocol brings those that it refines.
             let interfaces = type.interfaces.compactMap { classes[$0] }
             if !type.isInterface { parents += interfaces.map(\.protocolName) }
-            lines.append("public \(type.isFinal ? "final " : "")class \(name): \(parents.joined(separator: ", ")), @unchecked Sendable {")
+            lines.append("public \(type.isFinal ? "final " : "")class \(name)\(genericDeclaration): \(parents.joined(separator: ", ")), @unchecked Sendable {")
             members.append(["override class var __type: Int32 { \(numbers[type.name]!) }"])
             members.append([
                 "required init(__taking reference: UnsafeMutablePointer<\(module)_object>) { super.init(__taking: reference) }",
@@ -152,10 +197,11 @@ private struct SwiftWriter {
         let own = methods[type.name] ?? []
         let setters = Dictionary(own.filter { $0.kind == .setter }.map { ($0.ref.name, $0) }) { first, _ in first }
         for method in own where method.kind != .setter {
-            members.append(
-                method.isField
-                    ? property(method, setter: method.kind == .getter(isStatic: false) ? setters[method.ref.name] : nil, in: type)
-                    : function(method, in: type))
+            if method.isField {
+                members.append(property(method, setter: method.kind == .getter(isStatic: false) ? setters[method.ref.name] : nil, in: type))
+            } else {
+                members += functionVariants(method, in: type)
+            }
         }
         for (index, member) in members.enumerated() {
             if index > 0 { lines.append("") }
@@ -169,10 +215,575 @@ private struct SwiftWriter {
 
     private func shared(_ type: ExportedClass) -> String { type.isObject && !type.isFinal ? "class" : "static" }
 
+    // MARK: Generic signatures
+
+    private func swiftPrimitive(_ code: Character) -> String? {
+        switch code {
+        case "Z": return "Bool"
+        case "B": return "Int8"
+        case "C": return "UInt16"
+        case "S": return "Int16"
+        case "I": return "Int32"
+        case "J": return "Int64"
+        case "F": return "Float"
+        case "D": return "Double"
+        default: return nil
+        }
+    }
+
+    private mutating func renderSignatureClass(
+        _ name: String, arguments: [SignatureType], from scope: ExportedClass?, parameter: Bool,
+        variables: Set<String>
+    ) -> String {
+        guard let declared = classes[name], !declared.typeParameters.isEmpty else {
+            return referenceBase(name, from: scope)
+        }
+        let base = referenceBase(name, from: scope)
+        if aliases.contains(name) { return base }
+        var rendered: [String] = []
+        for index in 0 ..< declared.typeParameters.count {
+            if index < arguments.count {
+                let argument = arguments[index]
+                switch argument {
+                case .wildcard, .extends, .supertype:
+                    rendered.append("JavaObject")
+                case .variable(let variable):
+                    rendered.append(variables.contains(variable) ? swiftName(identifier(variable)) : "JavaObject")
+                default:
+                    rendered.append(renderSignatureType(argument, from: scope, parameter: false, variables: variables).text)
+                }
+            } else {
+                rendered.append("JavaObject")
+            }
+        }
+        return "\(base)<\(rendered.joined(separator: ", "))>"
+    }
+
+    private mutating func renderSignatureType(
+        _ type: SignatureType, from scope: ExportedClass?, parameter: Bool,
+        variables: Set<String> = []
+    ) -> (text: String, primitive: Bool) {
+        switch type {
+        case .primitive(let code):
+            if let number = swiftPrimitive(code) { return (number, true) }
+            return ("Void", true)
+        case .variable(let name):
+            if variables.contains(name) || scope?.typeParameters.contains(name) == true {
+                return (swiftName(identifier(name)), false)
+            }
+            return (parameter ? "(any JavaValue)" : "JavaObject", false)
+        case .array(let element):
+            if case .primitive(let code) = element {
+                if code == "B" { return ("Data", false) }
+                if let number = swiftPrimitive(code) { return ("[\(number)]", false) }
+            }
+            let inner = renderSignatureType(element, from: scope, parameter: parameter, variables: variables).text
+            return ("[\(inner)?]", false)
+        case .named(let name, let arguments, _):
+            if name == "java/lang/String" { return ("String", false) }
+            if let box = ExportedType.boxes[name] { return (box.swiftNumber, false) }
+            if name == "java/lang/Object" {
+                return (parameter ? "(any JavaValue)" : "JavaObject", false)
+            }
+            if let declared = classes[name], declared.isInterface, parameter {
+                return ("(any \(declared.protocolName))", false)
+            }
+            return (renderSignatureClass(
+                name, arguments: arguments, from: scope, parameter: parameter, variables: variables), false)
+        case .extends, .supertype, .wildcard:
+            return ("JavaObject", false)
+        }
+    }
+
+    private mutating func genericParameterType(
+        _ method: ExportedMethod, index: Int, in type: ExportedClass
+    ) -> String {
+        if let types = method.genericParameterTypes, index < types.count {
+            let variables = Set(type.typeParameters).union(method.genericTypeParameters)
+            let rendered = renderSignatureType(types[index], from: type, parameter: true, variables: variables)
+            return rendered.text + (rendered.primitive ? "" : "?")
+        }
+        let swiftType = parameterType(method.parameters[index].type, from: type)
+        return swiftType + (method.parameters[index].type.isPrimitive ? "" : "?")
+    }
+
+    private mutating func genericResultType(_ method: ExportedMethod, in type: ExportedClass) -> String? {
+        if method.genericParameterTypes != nil {
+            guard let result = method.genericResultType else { return nil }
+            let variables = Set(type.typeParameters).union(method.genericTypeParameters)
+            let rendered = renderSignatureType(result, from: type, parameter: false, variables: variables)
+            return rendered.text + (rendered.primitive ? "" : "!")
+        }
+        guard let returns = method.returns else { return nil }
+        return resultType(returns, from: type) + (returns.isPrimitive ? "" : "!")
+    }
+
+    private mutating func genericFieldType(_ getter: ExportedMethod, in type: ExportedClass) -> String? {
+        if let field = getter.genericFieldType {
+            let rendered = renderSignatureType(
+                field, from: type, parameter: false, variables: Set(type.typeParameters))
+            return rendered.text + (rendered.primitive ? "" : "!")
+        }
+        guard let returns = getter.returns else { return nil }
+        return resultType(returns, from: type) + (returns.isPrimitive ? "" : "!")
+    }
+
+    private mutating func genericElementConversion(
+        _ type: SignatureType, reference: String, from scope: ExportedClass?
+    ) -> String {
+        switch type {
+        case .array(let element):
+            if case .primitive(let code) = element {
+                if code == "B" { return "__bytes(of: \(reference))" }
+                return "__numbers(of: \(reference))"
+            }
+            let inside = genericElementConversion(element, reference: "$0", from: scope)
+            return "__elements(\(reference)) { \(inside) }"
+        case .named, .variable, .extends, .supertype, .wildcard:
+            return "__value(\(reference))"
+        case .primitive:
+            return "fatalError()"
+        }
+    }
+
+    private func signatureUsesVariable(_ type: SignatureType, variables: Set<String>) -> Bool {
+        switch type {
+        case .variable(let name): return variables.contains(name)
+        case .named(_, let args, let owner):
+            return args.contains { signatureUsesVariable($0, variables: variables) }
+                || (owner.map { signatureUsesVariable($0, variables: variables) } ?? false)
+        case .array(let element): return signatureUsesVariable(element, variables: variables)
+        case .extends(let bound), .supertype(let bound): return signatureUsesVariable(bound, variables: variables)
+        default: return false
+        }
+    }
+
+    private mutating func genericResultConversionLines(
+        runtime: ExportedType, signature: SignatureType, scope: ExportedClass?, variables: Set<String>
+    ) -> [String] {
+        switch runtime {
+        case .string: return ["return __text(__result)"]
+        case .numbers(.byte): return ["return __bytes(__result)"]
+        case .numbers: return ["return __numbers(__result)"]
+        case .box: return ["return __value(__result)"]
+        case .object:
+            if signatureUsesVariable(signature, variables: variables) {
+                return ["return __value(__result)"]
+            }
+            return ["return \(value(of: runtime, "__result"))"]
+        case .array(let element):
+            if case .array(let signatureElement) = signature {
+                if signatureUsesVariable(signatureElement, variables: variables) {
+                    return ["return __elements(__result) { \(genericElementConversion(signatureElement, reference: "$0", from: scope)) }"]
+                }
+                return ["return \(value(of: runtime, "__result"))"]
+            }
+            return ["return \(value(of: runtime, "__result"))"]
+        default:
+            return ["return __result"]
+        }
+    }
+
+    // MARK: Callbacks
+
+    private mutating func callbackCoreType(_ type: ExportedType, from scope: ExportedClass?) -> String {
+        switch type {
+        case .string: return "String"
+        case .numbers(.byte): return "Data"
+        case .numbers(let element): return "[\(element.swiftNumber)]"
+        case .box(let primitive): return primitive.swiftNumber
+        case .array(let element): return "[\(callbackCoreType(element, from: scope))?]"
+        case .object("java/lang/Object"): return "JavaObject"
+        case .object(let name): return reference(name, from: scope)
+        default: return type.swiftNumber
+        }
+    }
+
+    private mutating func callbackParameterType(_ type: ExportedType, from scope: ExportedClass?) -> String {
+        let core = callbackCoreType(type, from: scope)
+        return type.isPrimitive ? core : core + "?"
+    }
+
+    private mutating func callbackResultType(_ type: ExportedType, from scope: ExportedClass?) -> String {
+        if type.isPrimitive { return type.swiftNumber }
+        return callbackCoreType(type, from: scope) + "?"
+    }
+
+    private mutating func closureType(_ sam: ExportedSAM, scope: ExportedClass?) -> String {
+        let parameters = sam.parameters.map { callbackParameterType($0.type, from: scope) }.joined(separator: ", ")
+        let returns = sam.returns.map { callbackResultType($0, from: scope) } ?? "Void"
+        return "(\(parameters)) throws -> \(returns)"
+    }
+
+    private func callbackIdentifier(_ name: String) -> String {
+        identifier(name.replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "$", with: "_"))
+    }
+
+    private mutating func decodeCallbackValue(
+        _ type: ExportedType, reference value: String, from scope: ExportedClass?
+    ) -> String {
+        switch type {
+        case .string, .box:
+            return "__value(\(value))"
+        case .numbers(.byte):
+            return "__bytes(of: \(value))"
+        case .numbers:
+            return "__numbers(of: \(value))"
+        case .array(let element):
+            let elementType = callbackParameterType(element, from: scope)
+            return "__elements(\(value)) { (__e: UnsafeMutablePointer<\(module)_object>?) -> \(elementType) in \(decodeCallbackValue(element, reference: "__e", from: scope)) }"
+        case .object:
+            return "__wrapped(\(value))"
+        default:
+            return "__value(\(value))!"
+        }
+    }
+
+    /// Overloads taking Swift closures in place of Java functional interfaces.
+    private mutating func functionVariants(_ method: ExportedMethod, in type: ExportedClass) -> [[String]] {
+        var variants = [function(method, in: type)]
+        if isWaitingMethod(method) {
+            let asyncVariant = asyncFunction(method, in: type)
+            if !asyncVariant.isEmpty { variants.append(asyncVariant) }
+        }
+        guard method.genericParameter == nil,
+            method.genericTypeParameters.isEmpty, !method.isField, method.kind != .setter
+        else { return variants }
+        let n = method.parameters.count
+        guard n > 0, n <= 5 else { return variants }
+        for mask in 1 ..< (1 << n) {
+            var selected = Set<Int>()
+            var valid = true
+            var allClosures = true
+            for index in 0 ..< n where mask & (1 << index) != 0 {
+                if case .object(let name) = method.parameters[index].type, api.interfaceMethods[name] != nil {
+                    selected.insert(index)
+                    if api.callbacks[name] == nil { allClosures = false }
+                } else {
+                    valid = false
+                    break
+                }
+            }
+            if valid, !selected.isEmpty {
+                if allClosures { variants.append(callbackFunction(method, selected: selected, in: type)) }
+                variants.append(delegateFunction(method, selected: selected, in: type))
+            }
+        }
+        return variants
+    }
+
+    private mutating func callbackFunction(
+        _ method: ExportedMethod, selected: Set<Int>, in type: ExportedClass
+    ) -> [String] {
+        let isConstructor = method.kind == .constructor
+        let parameters = method.parameters.enumerated().map { index, parameter -> String in
+            let name = swiftName(parameter.name)
+            if selected.contains(index), case .object(let className) = parameter.type,
+                let sam = api.callbacks[className]
+            {
+                return "_ \(name): @escaping \(closureType(sam, scope: type))"
+            }
+            if method.genericParameterTypes != nil {
+                return "_ \(name): \(genericParameterType(method, index: index, in: type))"
+            }
+            let swiftType = parameterType(parameter.type, from: type)
+            return "_ \(name): \(swiftType)\(parameter.type.isPrimitive ? "" : "?")"
+        }.joined(separator: ", ")
+        var lines = ["/// `\(method.signature)`, with a Swift closure for a functional interface."]
+        let modifiers = "\(method.overrides ? "override " : "")\(method.kind == .staticMethod ? shared(type) + " " : "")"
+        if isConstructor {
+            lines.append("public \(modifiers)init(\(parameters)) throws {")
+        } else {
+            if method.returns != nil { lines.append("@discardableResult") }
+            let result = genericResultType(method, in: type).map { " -> \($0)" } ?? ""
+            lines.append(
+                "public \(modifiers)func \(swiftName(swiftIdentifier(method.ref.name)))(\(parameters)) throws\(result) {")
+        }
+        var values: [String] = []
+        var prelude: [String] = []
+        for (index, parameter) in method.parameters.enumerated() {
+            if selected.contains(index), case .object(let className) = parameter.type {
+                let helper = callbackIdentifier(className)
+                let local = "__callback\(index)"
+                prelude.append("let \(local) = try __makeCallback_\(helper)(\(swiftName(parameter.name)))")
+                values.append(local)
+            } else {
+                values.append(swiftName(parameter.name))
+            }
+        }
+        lines += prelude
+        lines += body(method, arguments: values, throwing: true, scope: type)
+        if isConstructor {
+            lines.append("    super.init(__taking: __result!)")
+        }
+        lines.append("}")
+        return lines
+    }
+
+    private func implementationProtocolName(_ declared: ExportedClass) -> String {
+        declared.protocolName + "Delegate"
+    }
+
+    private mutating func delegateFunction(
+        _ method: ExportedMethod, selected: Set<Int>, in type: ExportedClass
+    ) -> [String] {
+        let isConstructor = method.kind == .constructor
+        let parameters = method.parameters.enumerated().map { index, parameter -> String in
+            let name = swiftName(parameter.name)
+            if selected.contains(index), case .object(let className) = parameter.type,
+                let declared = classes[className]
+            {
+                return "_ \(name): any \(implementationProtocolName(declared))"
+            }
+            if method.genericParameterTypes != nil {
+                return "_ \(name): \(genericParameterType(method, index: index, in: type))"
+            }
+            let swiftType = parameterType(parameter.type, from: type)
+            return "_ \(name): \(swiftType)\(parameter.type.isPrimitive ? "" : "?")"
+        }.joined(separator: ", ")
+        var lines = ["/// `\(method.signature)`, with a Swift object implementing an interface."]
+        let modifiers = "\(method.overrides ? "override " : "")\(method.kind == .staticMethod ? shared(type) + " " : "")"
+        if isConstructor {
+            lines.append("public \(modifiers)init(\(parameters)) throws {")
+        } else {
+            if method.returns != nil { lines.append("@discardableResult") }
+            let result = genericResultType(method, in: type).map { " -> \($0)" } ?? ""
+            lines.append(
+                "public \(modifiers)func \(swiftName(swiftIdentifier(method.ref.name)))(\(parameters)) throws\(result) {")
+        }
+        var values: [String] = []
+        var prelude: [String] = []
+        for (index, parameter) in method.parameters.enumerated() {
+            if selected.contains(index), case .object(let className) = parameter.type {
+                let helper = callbackIdentifier(className)
+                let local = "__delegate\(index)"
+                prelude.append("let \(local) = try __makeDelegate_\(helper)(\(swiftName(parameter.name)))")
+                values.append(local)
+            } else {
+                values.append(swiftName(parameter.name))
+            }
+        }
+        lines += prelude
+        lines += body(method, arguments: values, throwing: true, scope: type)
+        if isConstructor {
+            lines.append("    super.init(__taking: __result!)")
+        }
+        lines.append("}")
+        return lines
+    }
+
+    private mutating func callbackSupport() -> [String] {
+        var lines: [String] = []
+        for name in api.callbacks.keys.sorted() {
+            guard let sam = api.callbacks[name], let declared = classes[name] else { continue }
+            let scope = declared
+            let id = callbackIdentifier(name)
+            let classType = declared.path.map(swiftName).joined(separator: ".")
+            let closure = closureType(sam, scope: scope)
+            let closureParams = sam.parameters.map { callbackParameterType($0.type, from: scope) }.joined(separator: ", ")
+            lines += [
+                "",
+                "private final class __SBClosureBox_\(id) {",
+                "    let function: \(closure)",
+                "    init(_ function: @escaping \(closure)) { self.function = function }",
+                "}",
+                "",
+                "private func __makeCallback_\(id)(_ function: @escaping \(closure)) throws -> \(classType) {",
+                "    let box = __SBClosureBox_\(id)(function)",
+                "    let context = Unmanaged.passRetained(box).toOpaque()",
+                "    var error = \(module)_error()",
+                "    let reference = \"\(name)\".withCString { \(module)_callback_new($0, context, __sbCallback_\(id), &error) }",
+                "    try __check(error)",
+                "    guard let reference else { fatalError(\"callback proxy was not created\") }",
+                "    return \(classType)(__taking: reference)",
+                "}",
+                "",
+                "private func __sbCallback_\(id)(",
+                "    _ context: UnsafeMutableRawPointer?, _ name: UnsafePointer<CChar>?, _ descriptor: UnsafePointer<CChar>?,",
+                "    _ arguments: UnsafeMutablePointer<UnsafeMutablePointer<\(module)_object>?>?, _ count: Int64",
+                ") -> UnsafeMutablePointer<\(module)_object>? {",
+                "    guard let context else { return nil }",
+                "    let box = Unmanaged<__SBClosureBox_\(id)>.fromOpaque(context).takeUnretainedValue()",
+                "    do {",
+            ]
+            var arguments: [String] = []
+            for (index, parameter) in sam.parameters.enumerated() {
+                let local = "__a\(index)"
+                let type = callbackParameterType(parameter.type, from: scope)
+                let expression = decodeCallbackValue(
+                    parameter.type, reference: "arguments?[\(index)]", from: scope)
+                lines.append("        let \(local): \(type) = \(expression)")
+                arguments.append(local)
+            }
+            if let returns = sam.returns {
+                lines.append("        let __result = try box.function(\(arguments.joined(separator: ", ")))")
+                let expression = object(of: returns, "__result")
+                lines.append("        let __made: JavaObject? = \(expression)")
+                lines.append("        return __callbackRetain(__made)")
+            } else {
+                lines.append("        _ = try box.function(\(arguments.joined(separator: ", ")))")
+                lines.append("        return nil")
+            }
+            lines += [
+                "    } catch {",
+                "        let bytes = Array(String(describing: error).utf8)",
+                "        bytes.withUnsafeBufferPointer { buffer in",
+                "            \(module)_throw(buffer.baseAddress, Int64(buffer.count))",
+                "        }",
+                "        return nil",
+                "    }",
+                "}",
+            ]
+        }
+        // Delegates: one Swift object implements every abstract method of an interface.
+        for name in api.callbackInterfaces.sorted() {
+            guard let declared = classes[name], let methods = api.interfaceMethods[name], !methods.isEmpty else { continue }
+            let scope = declared
+            let id = callbackIdentifier(name)
+            let implName = implementationProtocolName(declared)
+            let classType = defaultSpecialization(name)
+            lines += [
+                "",
+                "private final class __SBDelegateBox_\(id) {",
+                "    let object: any \(implName)",
+                "    init(_ object: any \(implName)) { self.object = object }",
+                "}",
+                "",
+                "private func __makeDelegate_\(id)(_ object: any \(implName)) throws -> \(classType) {",
+                "    let box = __SBDelegateBox_\(id)(object)",
+                "    let context = Unmanaged.passRetained(box).toOpaque()",
+                "    var error = \(module)_error()",
+                "    let reference = \"\(name)\".withCString { \(module)_callback_new($0, context, __sbDelegateCallback_\(id), &error) }",
+                "    try __check(error)",
+                "    guard let reference else { fatalError(\"callback proxy was not created\") }",
+                "    return \(classType)(__taking: reference)",
+                "}",
+                "",
+                "private func __sbDelegateCallback_\(id)(",
+                "    _ context: UnsafeMutableRawPointer?, _ name: UnsafePointer<CChar>?, _ descriptor: UnsafePointer<CChar>?,",
+                "    _ arguments: UnsafeMutablePointer<UnsafeMutablePointer<\(module)_object>?>?, _ count: Int64",
+                ") -> UnsafeMutablePointer<\(module)_object>? {",
+                "    guard let context else { return nil }",
+                "    let box = Unmanaged<__SBDelegateBox_\(id)>.fromOpaque(context).takeUnretainedValue()",
+                "    let __name = name.map { String(cString: $0) } ?? \"\"",
+                "    let __descriptor = descriptor.map { String(cString: $0) } ?? \"\"",
+                "    do {",
+                "        switch (__name, __descriptor) {",
+            ]
+            for method in methods {
+                lines.append("        case (\"\(method.name)\", \"\(method.descriptor)\"):")
+                var args: [String] = []
+                for (index, parameter) in method.parameters.enumerated() {
+                    let local = "__a\(index)"
+                    let type = callbackParameterType(parameter.type, from: scope)
+                    let expression = decodeCallbackValue(
+                        parameter.type, reference: "arguments?[\(index)]", from: scope)
+                    lines.append("            let \(local): \(type) = \(expression)")
+                    args.append(local)
+                }
+                let call = "try box.object.\(swiftName(swiftIdentifier(method.name)))(\(args.joined(separator: ", ")))"
+                if let returns = method.returns {
+                    lines.append("            let __result = \(call)")
+                    let expression = object(of: returns, "__result")
+                    lines.append("            let __made: JavaObject? = \(expression)")
+                    lines.append("            return __callbackRetain(__made)")
+                } else {
+                    lines.append("            _ = \(call)")
+                    lines.append("            return nil")
+                }
+            }
+            lines += [
+                "        default:",
+                "            return nil",
+                "        }",
+                "    } catch {",
+                "        let bytes = Array(String(describing: error).utf8)",
+                "        bytes.withUnsafeBufferPointer { buffer in",
+                "            \(module)_throw(buffer.baseAddress, Int64(buffer.count))",
+                "        }",
+                "        return nil",
+                "    }",
+                "}",
+            ]
+        }
+        return lines
+    }
+
+    private func isWaitingMethod(_ method: ExportedMethod) -> Bool {
+        guard method.kind == .method || method.kind == .staticMethod else { return false }
+        let owner = method.ref.className
+        let name = method.ref.name
+        if name.hasPrefix("await") || name.hasPrefix("wait") { return true }
+        if ["join", "sleep", "take", "put", "lock", "lockInterruptibly", "acquire",
+            "acquireUninterruptibly", "read", "readLine", "readFully", "write", "flush",
+            "connect", "accept"].contains(name) { return true }
+        if ["get", "getNow", "poll", "offer", "tryLock", "tryAcquire"].contains(name) {
+            return owner.contains("concurrent") || owner.contains("Future") || owner.contains("Blocking")
+                || owner.contains("Queue") || owner.contains("Lock") || owner.contains("Semaphore")
+                || owner.contains("Socket") || owner.contains("Channel")
+        }
+        return false
+    }
+
+    private mutating func asyncFunction(_ method: ExportedMethod, in type: ExportedClass) -> [String] {
+        guard !method.isField, method.kind == .method || method.kind == .staticMethod,
+            method.genericParameter == nil, method.genericParameterTypes == nil,
+            method.genericTypeParameters.isEmpty
+        else { return [] }
+        for parameter in method.parameters {
+            if case .object(let name) = parameter.type, api.callbacks[name] != nil { return [] }
+        }
+        let parameters = method.parameters.enumerated().map { index, parameter in
+            "_ \(swiftName(parameter.name)): \(genericParameterType(method, index: index, in: type))"
+        }.joined(separator: ", ")
+        let returns = genericResultType(method, in: type)
+        let result = returns.map { " -> \($0)" } ?? ""
+        let continuationType: String
+        if let returns {
+            continuationType = returns.hasSuffix("!") ? String(returns.dropLast()) + "?" : returns
+        } else {
+            continuationType = "Void"
+        }
+        let modifiers = "\(method.overrides ? "override " : "")\(method.kind == .staticMethod ? shared(type) + " " : "")"
+        let target = method.kind == .staticMethod ? "Self" : "self"
+        let name = swiftName(swiftIdentifier(method.ref.name))
+        let args = method.parameters.map { swiftName($0.name) }.joined(separator: ", ")
+        let call = "try \(target).\(name)(\(args))"
+        var lines = ["/// `\(method.signature)`", "/// Waits without blocking the Swift cooperative executor."]
+        if returns != nil { lines.append("@discardableResult") }
+        lines.append("public \(modifiers)func \(name)(\(parameters)) async throws\(result) {")
+        lines.append("    try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<\(continuationType), Error>) in")
+        lines.append("        DispatchQueue.global().async {")
+        lines.append("            do {")
+        if returns != nil {
+            lines.append("                let __value = \(call)")
+            lines.append("                continuation.resume(returning: __value)")
+        } else {
+            lines.append("                _ = \(call)")
+            lines.append("                continuation.resume(returning: ())")
+        }
+        lines.append("            } catch {")
+        lines.append("                continuation.resume(throwing: error)")
+        lines.append("            }")
+        lines.append("        }")
+        lines.append("    }")
+        lines.append("}")
+        return lines
+    }
+
     private mutating func function(_ method: ExportedMethod, in type: ExportedClass) -> [String] {
         let isConstructor = method.kind == .constructor
         var generic = ""
+        if !method.genericTypeParameters.isEmpty {
+            let params = method.genericTypeParameters.map {
+                "\(swiftName(identifier($0))): JavaValue"
+            }.joined(separator: ", ")
+            generic = "<\(params)>"
+        }
         let parameters = method.parameters.enumerated().map { index, parameter in
+            if method.genericParameterTypes != nil {
+                return "_ \(swiftName(parameter.name)): \(genericParameterType(method, index: index, in: type))"
+            }
             var swiftType = parameterType(parameter.type, from: type)
             if index == method.genericParameter {
                 generic = "<__Object: \(swiftType)>"
@@ -186,11 +797,11 @@ private struct SwiftWriter {
             lines.append("public \(modifiers)init\(generic)(\(parameters)) throws {")
         } else {
             if method.returns != nil { lines.append("@discardableResult") }
-            let result = try? method.returns.map { " -> \(resultType($0, from: type))\($0.isPrimitive ? "" : "!")" } ?? ""
+            let result = genericResultType(method, in: type).map { " -> \($0)" } ?? ""
             lines.append(
-                "public \(modifiers)func \(swiftName(swiftIdentifier(method.ref.name)))\(generic)(\(parameters)) throws\(result ?? "") {")
+                "public \(modifiers)func \(swiftName(swiftIdentifier(method.ref.name)))\(generic)(\(parameters)) throws\(result) {")
         }
-        lines += body(method, arguments: method.parameters.map { swiftName($0.name) }, throwing: true).map(indented)
+        lines += body(method, arguments: method.parameters.map { swiftName($0.name) }, throwing: true, scope: type).map(indented)
         if isConstructor {
             lines.append("    super.init(__taking: __result!)")
         }
@@ -201,18 +812,19 @@ private struct SwiftWriter {
     private mutating func property(_ getter: ExportedMethod, setter: ExportedMethod?, in type: ExportedClass) -> [String] {
         let returns = getter.returns!
         let isStatic = getter.kind == .getter(isStatic: true)
-        let swiftType = "\(resultType(returns, from: type))\(returns.isPrimitive ? "" : "!")"
+        let swiftType = genericFieldType(getter, in: type)
+            ?? "\(resultType(returns, from: type))\(returns.isPrimitive ? "" : "!")"
         // To read a static field, Java can have to initialize its class first.
         var lines = [
             "/// `\(getter.signature)`",
             "public \(isStatic ? shared(type) + " " : "")var \(swiftName(swiftIdentifier(getter.ref.name))): \(swiftType) {",
             "    get\(isStatic ? " throws" : "") {",
         ]
-        lines += body(getter, arguments: [], throwing: isStatic).map { indented(indented($0)) }
+        lines += body(getter, arguments: [], throwing: isStatic, scope: type).map { indented(indented($0)) }
         lines.append("    }")
         if let setter {
             lines.append("    set {")
-            lines += body(setter, arguments: ["newValue"], throwing: false).map { indented(indented($0)) }
+            lines += body(setter, arguments: ["newValue"], throwing: false, scope: type).map { indented(indented($0)) }
             lines.append("    }")
         }
         return lines + ["}"]
@@ -220,7 +832,9 @@ private struct SwiftWriter {
 
     /// Calls the C function, and returns what it returns. For a constructor,
     /// `__result` stays there.
-    private func body(_ method: ExportedMethod, arguments values: [String], throwing: Bool) -> [String] {
+    private mutating func body(
+        _ method: ExportedMethod, arguments values: [String], throwing: Bool, scope: ExportedClass?
+    ) -> [String] {
         var lines: [String] = []
         // Swift would otherwise be free to let go of an object once the call
         // has its reference.
@@ -264,6 +878,17 @@ private struct SwiftWriter {
             lines.append(indent + "}")
         }
         if throwing { lines.append("try __check(__error)") }
+        if method.kind != .constructor, method.kind != .setter,
+            let returns = method.returns,
+            let field = method.genericFieldType ?? method.genericResultType,
+            method.genericParameterTypes != nil || method.genericFieldType != nil && method.isField
+        {
+            if case .primitive("V") = field { return lines }
+            let variables = Set(scope?.typeParameters ?? []).union(method.genericTypeParameters)
+            lines += genericResultConversionLines(
+                runtime: returns, signature: field, scope: scope, variables: variables)
+            return lines
+        }
         guard let returns = method.returns, method.kind != .constructor else { return lines }
         switch returns {
         case .string: lines.append("return __text(__result)")
@@ -358,7 +983,7 @@ private struct SwiftWriter {
 
             /// What a Java parameter of the type `Object` takes. A `String`, a number and a `Bool`
             /// become a `String`, an `Integer` and so on, with the class for exactly this type.
-            public protocol JavaValue {
+            public protocol JavaValue: Sendable {
                 /// The value as a Java object, such as an `Integer` for an `Int32`.
                 func toJava() throws -> JavaObject
                 /// Nil if the object is none of these.
@@ -413,7 +1038,7 @@ private struct SwiftWriter {
             parts.append("extension \(swift): \(names.joined(separator: ", ")) {}\n")
         }
         parts += collectionSupport(function)
-        let types = api.typeNames.map { "    \(classes[$0]!.path.map(swiftName).joined(separator: ".")).self,\n" }
+        let types = api.typeNames.map { "    \(defaultSpecialization($0)).self,\n" }
         parts.append("""
             /// By their numbers in C.
             private let __types: [JavaObject.Type] = [
@@ -614,6 +1239,13 @@ private struct SwiftWriter {
 
     private func support() -> String {
         let object = api.hasObjects
+        let retainHelper = api.callbackInterfaces.isEmpty ? "" : """
+            private func __callbackRetain(_ object: JavaObject?) -> UnsafeMutablePointer<\(module)_object>? {
+                guard let object else { return nil }
+                return \(module)_retain(object.__reference)
+            }
+
+            """
         return """
             /// What a Java method threw.
             public struct JavaException: Error, LocalizedError, CustomStringConvertible, Sendable {
@@ -634,7 +1266,7 @@ private struct SwiftWriter {
                 public var errorDescription: String? { description }
             }
 
-            private func __check(_ error: \(module)_error) throws {
+            \(retainHelper)private func __check(_ error: \(module)_error) throws {
                 guard let classes = __text(error.classes) else { return }
                 throw JavaException(
                     classNames: classes.split(separator: "\\n").map(String.init), message: __text(error.message),

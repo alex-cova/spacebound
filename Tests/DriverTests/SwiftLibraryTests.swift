@@ -188,7 +188,13 @@ struct SwiftLibraryTests {
         let files = layout.files(try exports("com.example.Text"))
         #expect(files.map(\.path) + [layout.archive] == layout.paths)
         let isApple = target.contains("apple")
-        #expect(layout.archive == (isApple ? "CLib.xcframework/macos-arm64/libCLib.a" : "CLib/libCLib.a"))
+        #expect(layout.archive == (isApple ? "CLib.xcframework/macos-arm64/libCLib.a" : "CLib.artifactbundle/libCLib.a"))
+        if isApple {
+            #expect(files.contains { $0.path == "CLib.xcframework/Info.plist" })
+        } else {
+            #expect(files.contains { $0.path == "CLib.artifactbundle/info.json" })
+            #expect(files.contains { $0.path == "CLib.artifactbundle/include/CLib.h" })
+        }
         let source = files.first { $0.path == "Sources/Lib/Lib.swift" }!.text
         #expect(source.contains("public static func trim(_ arg0: String?, _ arg1: Int32) throws -> String! {"))
         let header = files.first { $0.path.hasSuffix("CLib.h") }!.text
@@ -201,7 +207,7 @@ struct SwiftLibraryTests {
         let found = try exports("org.tree.Tree")
         let header = cHeader(found, module: "CLib")
         let names = cFunctionNames(found, module: "CLib")
-        let declared = header.components(separatedBy: "\n").filter { $0.hasSuffix(");") }
+        let declared = header.components(separatedBy: "\n").filter { $0.hasSuffix(");") && !$0.hasPrefix("typedef ") }
         #expect(declared.count == names.count)
         for (line, name) in zip(declared, names) { #expect(line.contains("\(name)("), "\(line)") }
     }

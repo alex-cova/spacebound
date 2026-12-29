@@ -128,5 +128,92 @@ else
   bad "example"; diff examples/swift/expected.txt "$NATIVE_OUT/example.out" || true; tail -5 "$NATIVE_OUT/example.err"
 fi
 
+# Advanced Swift interop: closures, interface delegates, generics, async.
+ADV=$FIX/advanced
+ADV_OUT=$NATIVE_OUT/advanced
+rm -rf "$ADV_OUT"
+mkdir -p "$ADV_OUT/classes" "$ADV_OUT/lib"
+if javac -parameters --release 17 -d "$ADV_OUT/classes" "$ADV/src/adv"/*.java >"$ADV_OUT/javac.log" 2>&1 &&
+  "$SPACEBOUND" swift --name Adv --export adv.Api --export adv.IntOp --export adv.Adder --export adv.Box \
+    -o "$ADV_OUT/Adv" --jdk "$JAVA_HOME" "$ADV_OUT/classes" >"$ADV_OUT/Adv.log" 2>&1; then
+  cp -R "$ADV/app" "$ADV_OUT/app"
+  if swift build --package-path "$ADV_OUT/app" >"$ADV_OUT/app.log" 2>&1 &&
+    "$(swift build --package-path "$ADV_OUT/app" --show-bin-path)/App" >"$ADV_OUT/app.out" 2>"$ADV_OUT/app.err" &&
+    cmp -s "$ADV/expected.txt" "$ADV_OUT/app.out"; then
+    ok "advanced Swift interop"
+  else
+    bad "advanced Swift interop"; diff "$ADV/expected.txt" "$ADV_OUT/app.out" 2>/dev/null | head -20 || true
+    tail -10 "$ADV_OUT/app.log" "$ADV_OUT/app.err"
+  fi
+else
+  bad "advanced Swift library"; tail -15 "$ADV_OUT/Adv.log"
+fi
+
+# --lib input for a Swift library.
+case "$(uname -s)-$(uname -m)" in
+  Darwin-arm64) SWIFT_LIB_TARGET=arm64-apple-macosx14.0 ;;
+  Darwin-x86_64) SWIFT_LIB_TARGET=x86_64-apple-macosx14.0 ;;
+  *) SWIFT_LIB_TARGET=$(clang -dumpmachine) ;;
+esac
+if (
+  cd "$ADV_OUT/lib" &&
+    "$SPACEBOUND" lib --name AdvSmall --target "$SWIFT_LIB_TARGET" \
+      --root 'adv.Small.twice(I)I' "$ADV_OUT/classes" >"$ADV_OUT/lib.log" 2>&1
+) &&
+  "$SPACEBOUND" swift --name AdvSmallPack --export adv.Small \
+    --lib "$ADV_OUT/lib/AdvSmall.sbmeta" --target "$SWIFT_LIB_TARGET" \
+    -o "$ADV_OUT/AdvSmallPack" --jdk "$JAVA_HOME" >"$ADV_OUT/AdvSmallPack.log" 2>&1; then
+  cp -R "$ADV/libapp" "$ADV_OUT/libapp"
+  if swift build --package-path "$ADV_OUT/libapp" >"$ADV_OUT/libapp.log" 2>&1 &&
+    [ "$("$(swift build --package-path "$ADV_OUT/libapp" --show-bin-path)/LibApp" 2>"$ADV_OUT/libapp.err")" = "42" ]; then
+    ok "--lib Swift input"
+  else
+    bad "--lib Swift input"; tail -10 "$ADV_OUT/libapp.log"
+  fi
+else
+  bad "--lib Swift input"; tail -15 "$ADV_OUT/lib.log" "$ADV_OUT/AdvSmallPack.log"
+fi
+
+if [ "$(uname -s)" = Darwin ]; then
+  # Universal macOS package.
+  if "$SPACEBOUND" swift --name AdvUni --export adv.Small --universal \
+    -o "$ADV_OUT/AdvUni" --jdk "$JAVA_HOME" "$ADV_OUT/classes" >"$ADV_OUT/AdvUni.log" 2>&1; then
+    uni_archive=$(find "$ADV_OUT/AdvUni" -name libCAdvUni.a -path '*macos-arm64_x86_64*' | head -1)
+    if [ -n "$uni_archive" ] && lipo -info "$uni_archive" 2>/dev/null | grep -q 'arm64' &&
+      lipo -info "$uni_archive" 2>/dev/null | grep -q 'x86_64'; then
+      ok "universal macOS package"
+    else
+      bad "universal macOS package"
+    fi
+  else
+    bad "universal macOS package"; tail -15 "$ADV_OUT/AdvUni.log"
+  fi
+
+  # iOS simulator app compile/link, and full --ios device+simulator package shape.
+  IOS_SDK=$(xcrun --sdk iphonesimulator --show-sdk-path 2>/dev/null || true)
+  if [ -n "$IOS_SDK" ]; then
+    if "$SPACEBOUND" swift --name AdvIOS --export adv.Small --target arm64-apple-ios16.0-simulator \
+      -o "$ADV_OUT/AdvIOS" --jdk "$JAVA_HOME" "$ADV_OUT/classes" >"$ADV_OUT/AdvIOS.log" 2>&1; then
+      cp -R "$ADV/iosapp" "$ADV_OUT/ios-app"
+      if swift build --package-path "$ADV_OUT/ios-app" --triple arm64-apple-ios16.0-simulator \
+        --sdk "$IOS_SDK" >"$ADV_OUT/ios-app.log" 2>&1; then
+        ok "iOS simulator package build"
+      else
+        bad "iOS simulator package build"; tail -15 "$ADV_OUT/ios-app.log"
+      fi
+    else
+      bad "iOS simulator package"; tail -15 "$ADV_OUT/AdvIOS.log"
+    fi
+    if "$SPACEBOUND" swift --name AdvIOSAll --export adv.Small --ios \
+      -o "$ADV_OUT/AdvIOSAll" --jdk "$JAVA_HOME" "$ADV_OUT/classes" >"$ADV_OUT/AdvIOSAll.log" 2>&1 &&
+      grep -q 'ios-arm64' "$ADV_OUT/AdvIOSAll/CAdvIOSAll.xcframework/Info.plist" &&
+      grep -q 'ios-arm64_x86_64-simulator' "$ADV_OUT/AdvIOSAll/CAdvIOSAll.xcframework/Info.plist"; then
+      ok "iOS device and simulator slices"
+    else
+      bad "iOS device and simulator slices"; tail -15 "$ADV_OUT/AdvIOSAll.log"
+    fi
+  fi
+fi
+
 if [ "$fail" = 0 ]; then echo "SWIFT PASSED"; else echo "SWIFT FAILED"; fi
 exit "$fail"

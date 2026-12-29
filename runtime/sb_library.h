@@ -107,11 +107,21 @@ static void library_join_thread(void *frame) {
 #endif
 }
 
+// Calls can nest: an exported function can call Java which calls a Swift
+// callback that uses another exported function. Each enter saves the frame
+// that leave restores.
+static _Thread_local void *library_frames[64];
+static _Thread_local int library_frame_depth = 0;
+
 // The start of an exported function. `frame` is its frame address: references
 // can only be on the stack below it. `start` sets the runtime up, once.
 void spacebound_library_enter(void (*start)(void), void *frame) {
     static pthread_once_t started = PTHREAD_ONCE_INIT;
     pthread_once(&started, start);
+    if (library_frame_depth < 64) {
+        library_frames[library_frame_depth] = sb_gc_self ? (void *)stack_base : NULL;
+    }
+    library_frame_depth++;
     if (sb_gc_self) {
         library_set_frame(sb_gc_self, frame);
     } else {
@@ -348,7 +358,12 @@ void spacebound_library_leave(spacebound_library_error_t *error) {
     if (error) {
         *error = thrown;
     }
-    library_set_frame(sb_gc_self, NULL);
+    if (library_frame_depth > 0) {
+        library_frame_depth--;
+    }
+    void *previous = library_frame_depth > 0 && library_frame_depth <= 64
+        ? library_frames[library_frame_depth] : NULL;
+    library_set_frame(sb_gc_self, previous);
 }
 
 // What Swift does with objects of any class. These are whole calls, with the
@@ -477,6 +492,28 @@ void **spacebound_library_elements(void (*start)(void), void *reference, int64_t
     }
     spacebound_library_leave(NULL);
     return result;
+}
+
+// A Java dynamic proxy whose InvocationHandler is a C function. Each argument
+// is a library reference owned by the callback, which releases it. The result
+// is a library reference owned by the runtime, or NULL.
+void *spacebound_library_new_callback(
+    const char *interface_name, void *context, spacebound_native_callback_t function) {
+    spacebound_class_t *iface = lookup(interface_name);
+    if (!iface || !spacebound_class_is_interface(iface)) {
+        spacebound_throw_builtin("java/lang/IllegalArgumentException", "not an interface");
+        return NULL;
+    }
+    spacebound_class_t *cls = proxy_class_for(&iface, 1);
+    if (!cls) {
+        return NULL;
+    }
+    spacebound_dynamic_proxy_t *p = alloc_struct(sizeof(spacebound_dynamic_proxy_t));
+    p->cls = cls;
+    p->handler = NULL;
+    p->native_fn = function;
+    p->native_context = context;
+    return p;
 }
 
 #endif

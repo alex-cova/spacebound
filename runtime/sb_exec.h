@@ -274,15 +274,21 @@ void *spacebound_process_environment(void) {
     return all;
 }
 
-#ifdef __APPLE__
-#include <libproc.h>
+#if defined(__APPLE__)
+#include <TargetConditionals.h>
 #include <mach/mach_time.h>
+#if !TARGET_OS_IPHONE
+#include <libproc.h>
+#endif
 #endif
 
 // The processor time of a process in nanoseconds, or -1. The JDK for macOS
 // only tells that of the program itself.
 long long spacebound_process_time(long long pid) {
-#ifdef __APPLE__
+#if defined(__APPLE__) && TARGET_OS_IPHONE
+    (void)pid;
+    return -1;
+#elif defined(__APPLE__)
     struct proc_taskinfo task;
     if (pid != getpid() || proc_pidinfo((int)pid, PROC_PIDTASKINFO, 0, &task, sizeof task) != (int)sizeof task) {
         return -1;
@@ -318,7 +324,11 @@ static char *exec_arguments(long long pid, char *command, size_t room, int *coun
     char *all = NULL;
     *count = 0;
     command[0] = 0;
-#ifdef __APPLE__
+#if defined(__APPLE__) && TARGET_OS_IPHONE
+    (void)pid;
+    (void)room;
+    return NULL;
+#elif defined(__APPLE__)
     int limit = 0;
     size_t size = sizeof limit;
     if (sysctl((int[]){CTL_KERN, KERN_ARGMAX}, 2, &limit, &size, NULL, 0) != 0) {
@@ -369,7 +379,10 @@ static char *exec_arguments(long long pid, char *command, size_t room, int *coun
 
 void *spacebound_process_texts(long long pid) {
     uid_t owner;
-#ifdef __APPLE__
+#if defined(__APPLE__) && TARGET_OS_IPHONE
+    (void)pid;
+    return NULL;
+#elif defined(__APPLE__)
     struct proc_bsdshortinfo known;
     if (proc_pidinfo((int)pid, PROC_PIDT_SHORTBSDINFO, 0, &known, sizeof known) != (int)sizeof known) {
         return NULL;

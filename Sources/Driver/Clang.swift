@@ -43,6 +43,17 @@ public enum Clang {
     }
 }
 
+/// The Apple SDK flag a target needs (iOS device or simulator). macOS uses
+/// the host SDK that the system Clang driver selects itself.
+func targetSDKFlags(_ target: String) -> [String] {
+    guard target.contains("-apple-ios") else { return [] }
+    let sdk = target.contains("-simulator") ? "iphonesimulator" : "iphoneos"
+    guard let path = try? captureOutput("/usr/bin/xcrun", ["--sdk", sdk, "--show-sdk-path"])
+        .trimmingCharacters(in: .whitespacesAndNewlines), !path.isEmpty
+    else { return [] }
+    return ["-isysroot", path]
+}
+
 /// First executable named `name` on PATH, or nil.
 func findOnPath(_ name: String) -> String? {
     let pathEnv = ProcessInfo.processInfo.environment["PATH"] ?? "/usr/bin:/bin"

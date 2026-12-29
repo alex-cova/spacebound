@@ -5,8 +5,6 @@
 # that fails at both levels is not an optimization problem; a difference is.
 # Usage: scripts/check-opt-levels.sh [name...]   e.g. phase4 reflection
 # Without names it runs all, except the one that SKIP_SUITE names.
-# phase5 needs JDK 27: it uses SPACEBOUND_JDK27_HOME, and by default is skipped
-# without it. Not run by default: features, which does not build at any level.
 # Exits 1 when a script fails at either level or the levels differ.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -15,12 +13,7 @@ OUT=/tmp/spacebound-opt-levels
 if [ "$#" -gt 0 ]; then
   SUITES=("$@")
 else
-  SUITES=(jvm core javabase xml serialization phase4 phase6 phase7 phase8 phase9 packs reflection fwprobe v9 gc enums classes streams https swift spring)
-  if [ -n "${SPACEBOUND_JDK27_HOME:-}" ]; then
-    SUITES+=(phase5)
-  else
-    echo "SKIP phase5: set SPACEBOUND_JDK27_HOME"
-  fi
+  SUITES=(jvm core javabase xml serialization phase4 phase5 phase6 phase7 phase8 phase9 packs reflection fwprobe v9 gc enums classes streams https swift spring features)
   all=("${SUITES[@]}") SUITES=()
   for suite in "${all[@]}"; do
     if [ "$suite" = "${SKIP_SUITE:-}" ]; then echo "SKIP $suite: SKIP_SUITE"; else SUITES+=("$suite"); fi
@@ -38,9 +31,6 @@ run_suite() { # level suite
   # Drop outputs of earlier runs, so a failed build leaves a gap.
   rm -rf "/tmp/spacebound-$suite"
   (
-    if [ "$suite" = phase5 ] && [ -n "${SPACEBOUND_JDK27_HOME:-}" ]; then
-      export JAVA_HOME="$SPACEBOUND_JDK27_HOME" PATH="$SPACEBOUND_JDK27_HOME/bin:$PATH"
-    fi
     SPACEBOUND=.build/spacebound-O$level exec "scripts/check-$suite.sh"
   ) >"$dir/log" 2>&1 || code=$?
   echo "$code" >"$dir/status"

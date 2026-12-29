@@ -3,6 +3,13 @@ import Testing
 
 @testable import ClassFile
 
+private let repositoryTestJar = URL(fileURLWithPath: #filePath)
+    .deletingLastPathComponent()
+    .deletingLastPathComponent()
+    .deletingLastPathComponent()
+    .appendingPathComponent("test.jar")
+private let hasRepositoryTestJar = FileManager.default.fileExists(atPath: repositoryTestJar.path)
+
 @Suite("Class index")
 struct ClassIndexTests {
     @Test("Resource inventory omits only the bytes of intentionally excluded classes")
@@ -101,14 +108,9 @@ struct ClassIndexTests {
         #expect(plain == ["a/Same": Data([1]), "a/Newer": Data([2])])
     }
 
-    @Test("Lazy index matches eager load count for test.jar")
+    @Test("Lazy index matches eager load count for test.jar", .enabled(if: hasRepositoryTestJar))
     func testJarIndexCount() throws {
-        let root = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent()
-            .deletingLastPathComponent()
-            .deletingLastPathComponent()
-        let jar = root.appendingPathComponent("test.jar")
-        guard FileManager.default.fileExists(atPath: jar.path) else { return }
+        let jar = repositoryTestJar
         let index = try ClassSource.buildIndex(path: jar.path)
         let eager = try ClassSource.load(path: jar.path)
         // Eager ingest may list duplicate paths for the same binary name.

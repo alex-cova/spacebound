@@ -11,12 +11,21 @@ private func fixture(_ name: String) -> URL {
         .appendingPathComponent(name)
 }
 
+private let hasRepositoryTestJar = FileManager.default.fileExists(atPath: fixturePath("test.jar").path)
+
+private func fixturePath(_ name: String) -> URL {
+    URL(fileURLWithPath: #filePath)
+        .deletingLastPathComponent()
+        .deletingLastPathComponent()
+        .deletingLastPathComponent()
+        .appendingPathComponent(name)
+}
+
 @Suite("Lib jar policy")
 struct LibJarPolicyTests {
-    @Test("Unrooted lib over a jar is rejected")
+    @Test("Unrooted lib over a jar is rejected", .enabled(if: hasRepositoryTestJar))
     func unrootedJar() throws {
         let jar = fixture("test.jar")
-        guard FileManager.default.fileExists(atPath: jar.path) else { return }
         let universe = try prepareUniverse(inputs: [jar.path], libs: [], verbose: false)
         #expect(universe.lazyCatalog != nil)
         #expect(throws: BuildError.self) {

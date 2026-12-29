@@ -69,13 +69,24 @@ func proxySymbol(owner: String, name: String, descriptor: String) -> String {
 /// proxy, for example those of a `Runnable` that a thread runs. Entries are
 /// the number of a method in a vtable and its `ProxyCall`.
 func proxyCallTable(of classFile: ClassFile, context: CodegenContext) -> (symbol: String, count: Int, definitions: [String])? {
-    guard context.makesProxies, classFile.accessFlags & 0x2200 == 0x0200, isPlatformClassName(classFile.thisClass),
-        context.isReflected(classFile.thisClass)
+    let callback = context.callbackInterfaces.contains(classFile.thisClass)
+    guard context.makesProxies || callback,
+        classFile.accessFlags & 0x2200 == 0x0200,
+        callback || (isPlatformClassName(classFile.thisClass) && context.isReflected(classFile.thisClass))
     else { return nil }
     var entries: [String] = []
     var definitions: [String] = []
     for method in classFile.methods where method.accessFlags & 0x000A == 0 && method.name != "<clinit>" {
         guard let slot = vtableIndex(of: method.name, descriptor: method.descriptor, in: context) else { continue }
+        // A default method has its own body; a proxy's slot calls it directly
+        // instead of going through the handler.
+        let ref = MethodRef(className: classFile.thisClass, name: method.name, descriptor: method.descriptor)
+        if method.accessFlags & 0x0400 == 0, method.code != nil,
+            context.compiledMethods?.contains(ref) ?? true
+        {
+            entries.append("{ i64, ptr } { i64 \(slot), ptr @\(mangleMethod(className: classFile.thisClass, name: method.name, descriptor: method.descriptor)) }")
+            continue
+        }
         let call = ProxyCall(owner: classFile.thisClass, name: method.name, descriptor: method.descriptor)
         if !context.definesProxyCall(classFile.thisClass, name: method.name, descriptor: method.descriptor) {
             definitions.append(call.definition)

@@ -173,6 +173,14 @@ struct ExportedMethod: Sendable {
     /// The types as Java writes them, with type parameters: those of
     /// `parameters`, and then the result.
     var javaTypes: [String] = []
+    /// The method/constructor generic signature's parameter types, when it has one.
+    var genericParameterTypes: [SignatureType]?
+    /// The method/constructor generic signature's result type, when it has one.
+    var genericResultType: SignatureType?
+    /// Generic type parameters declared by the method itself.
+    var genericTypeParameters: [String] = []
+    /// For a field, the generic signature's field type.
+    var genericFieldType: SignatureType?
 
     /// Whether its first argument is the object that it belongs to.
     var takesObject: Bool { kind == .method || kind == .getter(isStatic: false) || kind == .setter }
@@ -210,6 +218,16 @@ struct ExportedClass: Sendable {
     var path: [String] = []
     /// For an interface: what a parameter of this type takes.
     var protocolName = ""
+    /// Generic type parameters declared by the class (input classes only).
+    var typeParameters: [String] = []
+}
+
+/// The single abstract method of a functional interface, as Swift sees it.
+struct ExportedSAM: Sendable {
+    var name: String
+    var descriptor: String
+    var parameters: [(name: String, type: ExportedType)]
+    var returns: ExportedType?
 }
 
 /// All that a library shows to Swift.
@@ -217,6 +235,15 @@ struct ExportedAPI: Sendable {
     /// A class comes after its superclass.
     var classes: [ExportedClass] = []
     var methods: [ExportedMethod] = []
+    /// Functional interfaces by binary name.
+    var callbacks: [String: ExportedSAM] = [:]
+    /// The abstract methods of interfaces that Swift can implement.
+    var interfaceMethods: [String: [ExportedSAM]] = [:]
+    /// Interfaces whose proxy calls are emitted for Swift closures/delegates.
+    var callbackInterfaces: Set<String> = []
+    /// Interface default methods that proxies for Swift callbacks use.
+    var callbackRoots: [MethodRef] = []
+    var hasCallbacks: Bool { !callbackInterfaces.isEmpty }
     /// The classes with the methods that exported functions call, where that
     /// isn't a method of the library.
     var bridges: [ClassFile] = []
@@ -583,6 +610,78 @@ private struct ExportFinder {
         }
     }
 
+    // MARK: Callbacks
+
+    /// The abstract methods of an interface, ignoring Object methods and
+    /// default methods.
+    private mutating func abstractMethods(of name: String) throws -> [ExportedSAM] {
+        var abstracts: [(name: String, descriptor: String, declaring: String)] = []
+        var seen = Set<String>()
+        func visit(_ interface: String) throws {
+            guard let file = try load(interface)?.file, file.accessFlags & 0x0200 != 0 else { return }
+            for method in file.methods where method.accessFlags & 0x0008 == 0
+                && method.accessFlags & 0x0400 != 0 && method.accessFlags & 0x1040 == 0
+                && method.name != "<init>" && method.name != "<clinit>"
+                && !objectMethods.contains(method.name + method.descriptor)
+            {
+                let key = method.name + method.descriptor
+                if seen.insert(key).inserted {
+                    abstracts.append((method.name, method.descriptor, interface))
+                }
+            }
+            for parent in file.interfaces where seen.insert("iface:" + parent).inserted {
+                try visit(parent)
+            }
+        }
+        try visit(name)
+        var result: [ExportedSAM] = []
+        for (methodName, descriptor, _) in abstracts {
+            let parsed = descriptorTypes(descriptor)
+            let types = parsed.parameters.map { ExportedType(descriptor: $0) }
+            let returns = ExportedType(descriptor: parsed.returns)
+            guard !types.contains(where: { $0 == nil }), returns != nil || parsed.returns == "V" else { continue }
+            result.append(ExportedSAM(
+                name: methodName, descriptor: descriptor,
+                parameters: types.enumerated().map { ("arg\($0.offset)", $0.element!) },
+                returns: returns))
+        }
+        return result
+    }
+
+    /// Concrete (default) methods of an interface, including inherited ones.
+    private mutating func defaultMethods(of name: String) throws -> [ExportedSAM] {
+        var methods: [(name: String, descriptor: String)] = []
+        var seen = Set<String>()
+        func visit(_ interface: String) throws {
+            guard let file = try load(interface)?.file, file.accessFlags & 0x0200 != 0 else { return }
+            for method in file.methods where method.accessFlags & 0x0008 == 0
+                && method.accessFlags & 0x0002 == 0 && method.accessFlags & 0x0400 == 0
+                && method.accessFlags & 0x1040 == 0 && method.code != nil
+                && method.name != "<init>" && method.name != "<clinit>"
+                && !objectMethods.contains(method.name + method.descriptor)
+            {
+                let key = method.name + method.descriptor
+                if seen.insert(key).inserted { methods.append((method.name, method.descriptor)) }
+            }
+            for parent in file.interfaces where seen.insert("iface:" + parent).inserted {
+                try visit(parent)
+            }
+        }
+        try visit(name)
+        var result: [ExportedSAM] = []
+        for (methodName, descriptor) in methods {
+            let parsed = descriptorTypes(descriptor)
+            let types = parsed.parameters.map { ExportedType(descriptor: $0) }
+            let returns = ExportedType(descriptor: parsed.returns)
+            guard !types.contains(where: { $0 == nil }), returns != nil || parsed.returns == "V" else { continue }
+            result.append(ExportedSAM(
+                name: methodName, descriptor: descriptor,
+                parameters: types.enumerated().map { ("arg\($0.offset)", $0.element!) },
+                returns: returns))
+        }
+        return result
+    }
+
     // MARK: The result
 
     private mutating func build(_ chosen: [String: [Member]]) throws -> ExportedAPI {
@@ -620,10 +719,17 @@ private struct ExportFinder {
             let isInterface = file.accessFlags & 0x0200 != 0
             let interfaces = try allInterfaces(of: name).filter { known.contains($0) }
             let inherited = Set(try superclasses[name].map { try allInterfaces(of: $0) } ?? [])
+            var typeParameters: [String] = []
+            if !isPlatformClassName(name), let text = file.signature(in: file.attributes),
+                let parsed = GenericSignature(text)
+            {
+                typeParameters = parsed.parameters.map(\.name)
+            }
             api.classes.append(ExportedClass(
                 name: name, isInterface: isInterface, isFinal: file.accessFlags & 0x0010 != 0,
                 isObject: objects[name]!, superclass: superclasses[name],
-                interfaces: interfaces.filter { !inherited.contains($0) }))
+                interfaces: interfaces.filter { !inherited.contains($0) },
+                typeParameters: typeParameters))
         }
         if api.hasObjects {
             for (name, swift) in [("java/lang/String", "String")] + ExportedType.boxes.map({ ($0.key, $0.value.swiftNumber) }).sorted(by: { $0.0 < $1.0 }) {
@@ -632,6 +738,57 @@ private struct ExportFinder {
             }
         }
         try addMethods(chosen, to: &api)
+        for name in sorted where api.find(name)?.isInterface == true {
+            let abstracts = try abstractMethods(of: name)
+            let defaults = try defaultMethods(of: name)
+            var all: [ExportedSAM] = []
+            var seenKeys = Set<String>()
+            for method in abstracts + defaults where seenKeys.insert(method.name + method.descriptor).inserted {
+                all.append(method)
+            }
+            if !all.isEmpty { api.interfaceMethods[name] = all }
+            if abstracts.count == 1 { api.callbacks[name] = abstracts[0] }
+        }
+        func usesInterface(_ type: ExportedType) -> Bool {
+            switch type {
+            case .object(let name): return api.find(name)?.isInterface == true && api.interfaceMethods[name] != nil
+            case .array(let element): return usesInterface(element)
+            default: return false
+            }
+        }
+        for method in api.methods where method.kind != .support && method.kind != .setter {
+            for parameter in method.parameters where usesInterface(parameter.type) {
+                if case .object(let name) = parameter.type {
+                    api.callbackInterfaces.insert(name)
+                    // Also cover interfaces that it extends.
+                    var pending = [name]
+                    while let current = pending.popLast() {
+                        guard let file = try load(current)?.file else { continue }
+                        for parent in file.interfaces where api.callbackInterfaces.insert(parent).inserted {
+                            pending.append(parent)
+                        }
+                    }
+                }
+            }
+        }
+        // Default methods of callback interfaces need their bodies compiled
+        // for the proxy class vtable to call them directly.
+        var defaultRoots: [MethodRef] = []
+        var visited = Set<String>()
+        for root in api.callbackInterfaces.sorted() {
+            var pending = [root]
+            while let current = pending.popLast(), visited.insert(current).inserted {
+                guard let file = try load(current)?.file else { continue }
+                for method in file.methods where method.accessFlags & 0x000A == 0
+                    && method.code != nil && method.name != "<init>" && method.name != "<clinit>"
+                {
+                    defaultRoots.append(MethodRef(
+                        className: current, name: method.name, descriptor: method.descriptor))
+                }
+                pending += file.interfaces
+            }
+        }
+        api.callbackRoots = defaultRoots
         api.skipped = skipped
         return api
     }
@@ -686,6 +843,49 @@ private struct ExportFinder {
                     returns: ExportedType(descriptor: types.1),
                     callee: MethodRef(className: member.declarer, name: member.name, descriptor: member.descriptor))
                 if let signature = member.signature { method.javaTypes = javaTypes(inSignature: signature) }
+                if let signature = member.signature, let parsed = GenericSignature(signature) {
+                    if member.kind == .field {
+                        method.genericFieldType = parsed.types.first
+                    } else {
+                        func variableCounts(_ type: SignatureType, _ counts: inout [String: Int]) {
+                            switch type {
+                            case .variable(let name): counts[name, default: 0] += 1
+                            case .named(_, let args, let owner):
+                                for arg in args { variableCounts(arg, &counts) }
+                                if let owner { variableCounts(owner, &counts) }
+                            case .array(let element): variableCounts(element, &counts)
+                            case .extends(let bound), .supertype(let bound): variableCounts(bound, &counts)
+                            default: break
+                            }
+                        }
+                        var counts: [String: Int] = [:]
+                        for type in parsed.types { variableCounts(type, &counts) }
+                        // A variable shared by two parameters cannot enforce
+                        // the same Swift type without rejecting JVM-accepted
+                        // raw calls; keep the erased Swift signature for those.
+                        let repeats = counts.values.contains { $0 > 1 }
+                        if parsed.types.count == method.parameters.count, !repeats {
+                            var names = parsed.parameters.map(\.name)
+                            var collisionNames = Set(type.typeParameters)
+                            var rename: [String: SignatureType] = [:]
+                            for index in names.indices where collisionNames.contains(names[index]) {
+                                var candidate = names[index] + "_"
+                                while collisionNames.contains(candidate) { candidate += "_" }
+                                collisionNames.insert(candidate)
+                                rename[names[index]] = .variable(candidate)
+                                names[index] = candidate
+                            }
+                            method.genericParameterTypes = parsed.types.map { $0.substituting(rename) }
+                            method.genericTypeParameters = names
+                            let result = parsed.result?.substituting(rename)
+                            if case .primitive("V")? = result {
+                                method.genericResultType = nil
+                            } else {
+                                method.genericResultType = result
+                            }
+                        }
+                    }
+                }
                 switch member.kind {
                 case .constructor: method.kind = .constructor; method.returns = .object(type.name)
                 case .field: method.kind = .getter(isStatic: member.isStatic)
@@ -757,6 +957,7 @@ private struct ExportFinder {
                     setter.parameters = [("newValue", method.returns!)]
                     setter.returns = nil
                     setter.javaTypes = []
+                    setter.genericFieldType = method.genericFieldType
                     setter.callee = bridge(.write, member, "set$" + member.name)
                     api.methods.append(setter)
                 }

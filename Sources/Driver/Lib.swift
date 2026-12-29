@@ -44,6 +44,8 @@ public struct LibRequest: Sendable {
     /// Runtime capabilities the library depends on (from a pack probe or its
     /// own reachability closure).
     public var features: LibRuntimeFeatures?
+    /// Target triple for the archive (default: the host Clang target).
+    public var targetTriple: String?
 
     public init(
         name: String? = nil, libs: [String] = [], packs: [String] = [],
@@ -55,7 +57,8 @@ public struct LibRequest: Sendable {
         reflectionStrict: Bool = false, missingClasses: MissingClassesMode = .error,
         springClasses: Bool = false, defaultJDKAdmits: Bool = false,
         outputDirectory: String? = nil, exactRoots: Bool = false,
-        deadInvokes: Set<DeadInvoke> = [], features: LibRuntimeFeatures? = nil
+        deadInvokes: Set<DeadInvoke> = [], features: LibRuntimeFeatures? = nil,
+        targetTriple: String? = nil
     ) {
         self.name = name
         self.libs = libs
@@ -81,6 +84,7 @@ public struct LibRequest: Sendable {
         self.exactRoots = exactRoots
         self.deadInvokes = deadInvokes
         self.features = features
+        self.targetTriple = targetTriple
     }
 }
 
@@ -135,7 +139,8 @@ public func runLib(_ request: LibRequest) throws {
     defer { if let springTemp { try? FileManager.default.removeItem(at: springTemp) } }
 
     let clang = try Clang.resolve(explicitPath: request.clang)
-    let report = try probeBuildToolchain(explicitClangPath: request.clang, cacheDir: request.cacheDir)
+    var report = try probeBuildToolchain(explicitClangPath: request.clang, cacheDir: request.cacheDir)
+    if let target = request.targetTriple { report.targetTriple = target }
     var universe = try prepareUniverse(
         inputs: effectiveInputs, libs: libs, verbose: request.verbose,
         target: report.targetTriple, generatedInput: generatedInput)
@@ -591,7 +596,8 @@ public func runLib(_ request: LibRequest) throws {
         isReflected: exactReflected,
         makesProxies: libFeatures.makesProxies,
         missingClasses: missingClasses,
-        jdkData: jdkDataForLib)
+        jdkData: jdkDataForLib,
+        hidesInternalSymbols: true)
 
     let tempDir = FileManager.default.temporaryDirectory
         .appendingPathComponent("spacebound-lib-\(UUID().uuidString)")

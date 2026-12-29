@@ -20,6 +20,8 @@ struct ObjectCompiler: Sendable {
     /// Codegen profile of LLVM modules. C runtime objects do not depend on it,
     /// so their cache keys stay shared between profiles when the flags match.
     let codegenProfile: CompilationProfile
+    /// SDK flags for iOS device/simulator targets.
+    let sdkFlags: [String]
 
     init(
         clang: String, targetTriple: String, optimization: OptimizationLevel,
@@ -32,6 +34,7 @@ struct ObjectCompiler: Sendable {
         self.keyPrefix = keyPrefix
         self.cache = cache
         self.codegenProfile = codegenProfile
+        self.sdkFlags = targetSDKFlags(targetTriple)
     }
 
     func optimizationFlags(for language: Language) -> [String] {
@@ -145,7 +148,7 @@ struct ObjectCompiler: Sendable {
         guard !jobs.isEmpty else { return RawIRBatch() }
         let inputs = jobs.map(\.input.path)
         let args = optimizationFlags(for: .ir)
-            + ["-c", "-x", "ir"] + inputs + ["--target=\(targetTriple)"]
+            + ["-c", "-x", "ir"] + inputs + ["--target=\(targetTriple)"] + sdkFlags
         let compileStarted = Date()
         do {
             try runClang(clang, args: args, directory: workingDirectory)
@@ -160,7 +163,7 @@ struct ObjectCompiler: Sendable {
                     args: [
                         "-c", "-x", "ir", job.input.path, "-o", job.output.path,
                         "--target=\(targetTriple)",
-                    ],
+                    ] + sdkFlags,
                     output: job.output)
             }
             return RawIRBatch(
@@ -181,7 +184,7 @@ struct ObjectCompiler: Sendable {
                 of: job.output,
                 args: optimizationFlags(for: .ir) + [
                     "-c", "-x", "ir", job.input.path, "-o", job.output.path, "--target=\(targetTriple)",
-                ])
+                ] + sdkFlags)
             result.lineTableSeconds += Date().timeIntervalSince(lineStarted)
             let storeStarted = Date()
             store(digest: job.digest, output: job.output)

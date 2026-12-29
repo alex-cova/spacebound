@@ -84,6 +84,8 @@ struct BuildOptions: ParsableArguments {
     var verifyReachability: Bool = false
     @Option(name: .customLong("inventory"), help: "Diagnostic sweep: full (default) or fail-fast.")
     var inventory: BuildInventory = .full
+    @Option(name: .customLong("target"), help: "Target triple for generated code (default: the host Clang target).")
+    var target: String?
     @Option(name: .customLong("jdk"), help: "JAVA_HOME of the pinned OpenJDK for --admit and default JDK slices.")
     var jdk: String?
     @Option(name: .customLong("admit"), help: "Extra class to compile from java.base (binary or dotted). May repeat.")
@@ -168,7 +170,8 @@ struct BuildOptions: ParsableArguments {
             verifyReachability: verifyReachability,
             javaIR: javaIR,
             profile: selectedProfile,
-            packs: packs)
+            packs: packs,
+            targetTriple: target)
     }
 }
 
@@ -217,6 +220,14 @@ struct SwiftLibraryCommand: ParsableCommand {
     var verbose: Bool = false
     @Option(name: .customLong("stats-json"), help: "Write build stats JSON to this file.")
     var statsJson: String?
+    @Option(name: .customLong("lib"), help: "Precompiled library metadata (.sbmeta). May repeat.")
+    var libs: [String] = []
+    @Option(name: .customLong("target"), help: "Target triple for the library (repeatable; default: macOS deployment target of the host).")
+    var targets: [String] = []
+    @Flag(name: .customLong("universal"), help: "Build arm64 and x86_64 macOS slices into one XCFramework.")
+    var universal: Bool = false
+    @Flag(name: .customLong("ios"), help: "Build iOS device and simulator slices into one XCFramework.")
+    var ios: Bool = false
     @Option(name: .customLong("jdk"), help: "JAVA_HOME of the pinned OpenJDK.")
     var jdk: String?
     @Flag(name: .customLong("no-default-jdk"), help: "Do not admit the built-in OpenJDK slice on this build.")
@@ -235,9 +246,26 @@ struct SwiftLibraryCommand: ParsableCommand {
     @OptionGroup var optimizationOption: OptimizationOption
     @OptionGroup var clangOption: ClangOption
 
+    private var resolvedSwiftTargets: [String] {
+        var result = targets
+        if universal {
+            for target in ["arm64-apple-macosx14.0", "x86_64-apple-macosx14.0"] where !result.contains(target) {
+                result.append(target)
+            }
+        }
+        if ios {
+            for target in [
+                "arm64-apple-ios16.0", "arm64-apple-ios16.0-simulator", "x86_64-apple-ios16.0-simulator",
+            ] where !result.contains(target) {
+                result.append(target)
+            }
+        }
+        return result
+    }
+
     func validate() throws {
-        if inputs.isEmpty {
-            throw ValidationError("need at least one input JAR or directory")
+        if inputs.isEmpty && libs.isEmpty {
+            throw ValidationError("need at least one input JAR, directory, or --lib")
         }
         if export.isEmpty {
             throw ValidationError("need at least one --export: a class or a member that Swift uses")
@@ -253,11 +281,13 @@ struct SwiftLibraryCommand: ParsableCommand {
         }
         // `runBuild` puts the archive where the package has it.
         try runBuild(BuildRequest(
-            output: "", cacheDir: cacheOptions.directory, jobs: jobs, clang: clangOption.clang, verbose: verbose,
-            statsJson: statsJson, runtimeDir: runtimeDir, inputs: inputs, jdkHome: jdk,
+            output: "", libs: libs, cacheDir: cacheOptions.directory, jobs: jobs, clang: clangOption.clang,
+            verbose: verbose, statsJson: statsJson, runtimeDir: runtimeDir, inputs: inputs, jdkHome: jdk,
             defaultJDKAdmits: !noDefaultJDK, reflection: reflection.mode, optimization: optimizationOption.explicitLevel ?? .none,
             missingClasses: missingClasses.mode,
-            swiftLibrary: SwiftLibrary(name: name, exports: export, directory: output ?? name)))
+            swiftLibrary: SwiftLibrary(
+                name: name, exports: export, directory: output ?? name,
+                targets: resolvedSwiftTargets)))
     }
 }
 
@@ -349,6 +379,8 @@ struct Lib: ParsableCommand {
     var admit: [String] = []
     @Option(name: .customLong("root"), help: "Reachability root owner.name(descriptor). May repeat. Required with --admit.")
     var root: [String] = []
+    @Option(name: .customLong("target"), help: "Target triple for the archive (default: the host Clang target).")
+    var target: String?
     @Argument(help: "JAR file(s) or class directorie(s) to precompile.")
     var inputs: [String] = []
 
@@ -395,7 +427,8 @@ struct Lib: ParsableCommand {
             reflectionStrict: reflectionStrict,
             missingClasses: missingClasses.mode,
             springClasses: springClasses,
-            defaultJDKAdmits: defaultJDK))
+            defaultJDKAdmits: defaultJDK,
+            targetTriple: target))
     }
 }
 

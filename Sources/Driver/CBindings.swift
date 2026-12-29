@@ -33,7 +33,7 @@ private func declaration(_ method: ExportedMethod, names: CNames) -> String {
         parameters += names.parameters(parameter.type, "arg\(index)")
     }
     parameters.append("\(names.error) *error")
-    return "\(names.result(method.returns))\(method.cName)(\(parameters.joined(separator: ", ")))"
+    return "\(names.module)_EXPORT \(names.result(method.returns))\(method.cName)(\(parameters.joined(separator: ", ")))"
 }
 
 /// What works for any object: a comment, the declaration, and the call of the
@@ -44,7 +44,7 @@ private func objectFunctions(_ names: CNames) -> [(comment: String, declaration:
     func returnsBuffer(_ call: String) -> String {
         "\(buffer) result = {0, 0}; result.data = \(call); return result;"
     }
-    return [
+    let functions: [(comment: String, declaration: String, body: String)] = [
         (
             "Gives a reference back. The object lives on while Java or another one refers to it.",
             "void \(module)_release(\(object) *reference)", "spacebound_library_release(reference);"
@@ -100,6 +100,13 @@ private func objectFunctions(_ names: CNames) -> [(comment: String, declaration:
             "return (\(object) **)spacebound_library_elements(start, reference, length);"
         ),
     ]
+    return functions.map { entry in
+        var declaration = entry.declaration
+        if !declaration.hasPrefix("\(module)_EXPORT ") {
+            declaration = "\(module)_EXPORT " + declaration
+        }
+        return (entry.comment, declaration, entry.body)
+    }
 }
 
 func cHeader(_ api: ExportedAPI, module: String) -> String {
@@ -115,6 +122,12 @@ func cHeader(_ api: ExportedAPI, module: String) -> String {
 
         #include <stdbool.h>
         #include <stdint.h>
+
+        #if defined(__GNUC__) || defined(__clang__)
+        #define \(module)_EXPORT __attribute__((visibility("default")))
+        #else
+        #define \(module)_EXPORT
+        #endif
 
         #ifdef __cplusplus
         extern "C" {
@@ -153,6 +166,21 @@ func cHeader(_ api: ExportedAPI, module: String) -> String {
         if !types.isEmpty { lines += ["enum {"] + types + ["};", ""] }
         for function in objectFunctions(names) { lines += ["// \(function.comment)", function.declaration + ";", ""] }
     }
+    if api.hasCallbacks {
+        lines += [
+            "// A Swift closure used as a Java functional interface. Each argument is a",
+            "// reference owned by the callback, which releases it; the result is owned",
+            "// by the runtime. Returning NULL with an exception pending throws it in Java.",
+            "typedef \(names.object) *(*\(module)_callback_fn)(void *context, const char *name, const char *descriptor, \(names.object) **arguments, int64_t count);",
+            "// A Java proxy implementing the interface, whose methods call `function`.",
+            "\(module)_EXPORT \(names.object) *\(module)_callback_new(const char *interface_name, void *context, \(module)_callback_fn function, \(names.error) *error);",
+            "// A new reference to the same object, for returning from a callback.",
+            "\(module)_EXPORT \(names.object) *\(module)_retain(\(names.object) *reference);",
+            "// Throw a RuntimeException from a callback after it returns NULL.",
+            "\(module)_EXPORT void \(module)_throw(const uint8_t *message, int64_t length);",
+            "",
+        ]
+    }
     for method in api.methods { lines += ["// \(method.signature)", declaration(method, names: names) + ";", ""] }
     lines += """
         #ifdef __cplusplus
@@ -168,9 +196,12 @@ func cHeader(_ api: ExportedAPI, module: String) -> String {
 /// The names of all functions in the header.
 func cFunctionNames(_ api: ExportedAPI, module: String) -> [String] {
     let objects = api.hasObjects ? objectFunctions(CNames(module: module)) : []
-    return objects.map { function in
+    let objectNames = objects.map { function in
         String(function.declaration.prefix { $0 != "(" }.reversed().prefix { $0 != "*" && $0 != " " }.reversed())
-    } + api.methods.map(\.cName)
+    }
+    let callbackNames = api.hasCallbacks
+        ? ["\(module)_callback_new", "\(module)_retain", "\(module)_throw"] : []
+    return objectNames + callbackNames + api.methods.map(\.cName)
 }
 
 /// The functions of the header. `setup` are the lines that set the runtime
@@ -182,7 +213,7 @@ func exportedFunctions(
     let names = CNames(module: module)
     // The declarations come with the header's types, so that a mistake here is
     // an error of the C compiler.
-    var lines = ["#include <string.h>"] + cHeader(api, module: module).components(separatedBy: "\n")
+    var lines = ["#include <string.h>", "#include <stdlib.h>"] + cHeader(api, module: module).components(separatedBy: "\n")
     lines.append("_Static_assert(sizeof(\(names.error)) == sizeof(spacebound_library_error_t), \"layout\");")
     if api.hasObjects {
         lines.append("static const char *const types[] = {")
@@ -195,6 +226,33 @@ func exportedFunctions(
     lines += setup + ["    spacebound_library_started();", "}"]
     if api.hasObjects {
         for function in objectFunctions(names) { lines.append("\(function.declaration) { \(function.body) }") }
+    }
+    if api.hasCallbacks {
+        lines += [
+            "\(module)_EXPORT \(names.object) *\(module)_callback_new(const char *interface_name, void *context, \(module)_callback_fn function, \(names.error) *error) {",
+            "    \(names.object) *result = NULL;",
+            "    spacebound_library_enter(start, __builtin_frame_address(0));",
+            "    if (!spacebound_pending) {",
+            "        void *proxy = spacebound_library_new_callback(interface_name, context, (spacebound_native_callback_t)function);",
+            "        if (!spacebound_pending && proxy) result = spacebound_library_reference(proxy);",
+            "    }",
+            "    spacebound_library_leave((spacebound_library_error_t *)error);",
+            "    return result;",
+            "}",
+            "\(module)_EXPORT \(names.object) *\(module)_retain(\(names.object) *reference) {",
+            "    if (!reference) return NULL;",
+            "    return spacebound_library_reference(spacebound_library_object(reference));",
+            "}",
+            "\(module)_EXPORT void \(module)_throw(const uint8_t *message, int64_t length) {",
+            "    char *copy = malloc((size_t)(length < 0 ? 0 : length) + 1);",
+            "    if (!copy) return;",
+            "    if (length > 0 && message) memcpy(copy, message, (size_t)length);",
+            "    copy[length < 0 ? 0 : length] = 0;",
+            "    spacebound_throw_builtin(\"java/lang/RuntimeException\", copy);",
+            "    free(copy);",
+            "}",
+            "",
+        ]
     }
     for name in Set(api.methods.map(\.callee).compactMap(guardOf)).sorted() { lines.append("extern void \(name)(void);") }
     var declared = Set<String>()

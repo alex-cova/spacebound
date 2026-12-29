@@ -22,8 +22,8 @@ still open, and the table says how far each part is.
 
 | Phase | State |
 |---|---|
-| 1. JVM fundamentals | Done on Linux. See [below](#phase-1-jvm-fundamentals) for the exceptions |
-| 2. Object model | Done on Linux. See [below](#phase-2-object-model) for the exceptions |
+| 1. JVM fundamentals | Done (historical Linux evidence; current gates are `scripts/check-jvm.sh` in CI). See [below](#phase-1-jvm-fundamentals) for the exceptions |
+| 2. Object model | Done (historical Linux evidence; current gate is `scripts/check-jvm.sh` in CI). See [below](#phase-2-object-model) for the exceptions |
 | 3. Core `java.lang` | The public methods of its values, strings, boxes and exceptions give the JVM's answers, see [below](#phases-3-to-5-calls-with-sample-values), and `scripts/check-core.sh` (`LangCore`, GC-stress variant) matches. `Thread` and `Process` are compared by programs only |
 | 4. Collections and utilities | The public methods of the collections, `java.math`, `java.time`, `java.text`, regular expressions and streams give the JVM's answers, and `check-core.sh` (`CollectionsCore`) matches |
 | 5. Concurrency | The atomics, locks, queues and futures give the JVM's answers for calls of one thread, and `check-core.sh` (`ConcurrencyCore`) matches. Programs of many threads are fewer |
@@ -49,8 +49,10 @@ none of these numbers.
 
 ## Inventory of java.base
 
-OpenJDK 21.0.13.1+2-LTS (Corretto) for Linux x86-64: 7,616 classes and 67,589
-methods, 3,963 of them abstract. "Before" is main at 2d9dac8, "Open" is with
+Historical pre-freeze inventory (OpenJDK 21.0.13.1+2-LTS for Linux x86-64):
+7,616 classes and 67,589 methods, 3,963 of them abstract. These counts come
+from the local-wrapper Linux run and are not current supported-platform
+evidence. "Before" is main at 2d9dac8, "Open" is with
 every class of `java.base` open to a default build, "Memory" has memory laid out
 as on the JVM too, and "Now" is with what Spring Boot needed.
 
@@ -155,11 +157,14 @@ the previous 18-suite baseline is kept in
 `22-roadmap-followup-2026-12-26/` and the old Module/ConstantPool baseline in
 `21-java-base-blockers-2026-12-26/`.
 
-## Baseline
+## Historical baseline (pre-freeze, local wrappers)
 
-Commit a1049be of main, 2026-12-26.
+Commit a1049be of main, 2026-12-26, before the v12 freeze. The Linux column is
+historical only: it was measured with local wrappers not in the repository and
+is not reproducible from this checkout. Current supported-platform evidence is
+the macOS arm64 CI and the post-freeze audit evidence linked below.
 
-| | Linux, measured here | macOS |
+| | Historical Linux (local wrappers, not in repo) | macOS CI |
 |---|---|---|
 | System | x86-64, 4 cores, 15 GB, kernel 6.18 | arm64, the runner of CI |
 | Swift | 6.4.4, in Swift 5 language mode | See the CI log |

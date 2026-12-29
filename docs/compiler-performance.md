@@ -46,10 +46,13 @@ object-cache key; if a batch fails, its files are compiled one by one so the
 diagnostic names the class. Codegen also emits only the declarations, external
 globals and private constants each module uses.
 
-## Timings
+## Historical timings (pre-freeze Linux wrappers)
 
-The Spring program `shop.Shop` at `-O0` on Linux x86-64 with 4 cores, main at
-1e85ca0 against this change. Not measured on macOS.
+These numbers are historical and are **not** a current supported-platform
+measurement. They were taken on Linux x86-64 with four cores, main at
+`1e85ca0`, using local compiler wrappers that are not in the repository. They
+predate the v12 freeze. Current supported-platform measurements are in the
+macOS arm64 sections below and the linked evidence directories.
 
 | Build | Before | After |
 |---|---|---|
@@ -154,7 +157,8 @@ Workload order:
 
 1. Branch-heavy verifier fixture and small phase-8 cache fixture.
 2. The pinned Spring Framework DI/AOP probes in `scripts/spring-inventory.sh`
-   using their documented Spring/AspectJ versions.
+   using their documented Spring/AspectJ versions, downloaded and verified with
+   `scripts/fetch-spring-jars.sh`.
 3. A pinned standard Spring Boot Web executable JAR once it links, starts
    without a runtime JVM, serves expected JSON from a real HTTP request and
    shuts down cleanly.

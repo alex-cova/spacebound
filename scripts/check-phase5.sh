@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Phase-5 gate (needs javac and java on PATH; scripts/ci.sh runs it under JDK 27).
+# Phase-5 gate (needs javac and java on PATH).
 # Rebuilds fixtures/phase5, records the JVM baseline, builds with spacebound,
 # and diffs stdout, stderr, and exit status byte for byte. Also checks that
 # out-of-subset fixtures fail with a precise diagnostic.
@@ -67,10 +67,9 @@ check seqhooks SeqHooks "$OUT/seq"
 # String(byte[], byte) is in java.lang. javac and java need --patch-module.
 # Spacebound reads the class directory directly.
 mkdir -p "$OUT/latin1"
-# --release rejects --patch-module/--add-exports, but the Beta version gate
-# accepts majors 61/65 only, so these special fixtures use -source/-target
-# to stay inside the gate. They need a JDK whose internal APIs still carry
-# the hooked methods (JDK 27; they do not compile on 21 or Temurin 25).
+# --release rejects --patch-module/--add-exports. Compile these internal-API
+# fixtures with -source/-target so they stay inside the accepted class-file
+# range; they compile on JDK 21 and later.
 javac -source 17 -target 17 --patch-module java.base="$FIX/latin1" -d "$OUT/latin1" "$FIX"/latin1/java/lang/Latin1New.java
 set +e
 java --patch-module java.base="$OUT/latin1" java.lang.Latin1New >"$NATIVE_OUT/latin1.jvm.out" 2>"$NATIVE_OUT/latin1.jvm.err"
@@ -102,7 +101,11 @@ javac -source 17 -target 17 --add-exports java.base/jdk.internal.reflect=ALL-UNN
 javac -source 17 -target 17 --patch-module java.base="$FIX/latin1" -d "$OUT/latin1wide" "$FIX"/latin1/java/lang/Latin1Wide.java
 # --release rejects --add-exports of java.base. The class file is still
 # the simple invokeinterface this hook lowers.
-javac -source 17 -target 17 --add-exports java.base/jdk.internal.access=ALL-UNNAMED -d "$OUT/access" "$FIX"/access/AccessHook.java
+# JDK 21 does not declare the methods AccessHook exercises on
+# JavaLangAccess. Compile against the small interface shim, which javac uses
+# instead of the JDK's own declaration; only AccessHook.class is emitted.
+javac -source 17 -target 17 --add-exports java.base/jdk.internal.access=ALL-UNNAMED \
+  --patch-module java.base="$FIX/access-stub" -d "$OUT/access" "$FIX"/access/AccessHook.java
 spacebound_only() {
   local name=$1 main=$2 cp=$3 expected=$4
   "$SPACEBOUND" build -o "$NATIVE_OUT/$name" --main-class "$main" --no-default-jdk "$cp" >"$NATIVE_OUT/$name.build.log" 2>&1 || {

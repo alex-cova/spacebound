@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # CI entry point: release build, unit tests, then the JVM comparison scripts.
-# Needs macOS arm64 and a JDK 21 with jmods. check-phase5.sh needs JDK 27:
-# point SPACEBOUND_JDK27_HOME at one, or it is reported as skipped.
+# Needs macOS arm64 and a JDK 21 with jmods.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -34,11 +33,7 @@ gate check-xml.sh
 gate check-serialization.sh
 gate check-long-names.sh
 gate check-phase4.sh
-if [ -n "${SPACEBOUND_JDK27_HOME:-}" ]; then
-  gate check-phase5.sh "$SPACEBOUND_JDK27_HOME"
-else
-  skipped+=("check-phase5.sh (set SPACEBOUND_JDK27_HOME)")
-fi
+gate check-phase5.sh
 gate check-phase6.sh
 gate check-phase7.sh
 gate check-phase8.sh
@@ -55,6 +50,7 @@ gate check-dev-profile.sh
 gate check-streams.sh
 gate check-spring.sh
 gate check-https.sh
+gate check-features.sh
 gate check-swift.sh
 
 echo "==> summary"

@@ -109,8 +109,9 @@ func fileIdentity(_ path: String) -> String? {
 func outputIdentity(_ request: BuildRequest, toolchain: ToolchainReport) -> String? {
     guard let library = request.swiftLibrary else { return fileIdentity(request.output) }
     let layout = SwiftPackageLayout(library, target: toolchain.targetTriple)
-    let identities = layout.paths.compactMap { fileIdentity(layout.directory.appendingPathComponent($0).path) }
-    return identities.count == layout.paths.count ? identities.joined(separator: "\n") : nil
+    let paths = layout.slicePaths
+    let identities = paths.compactMap { fileIdentity(layout.directory.appendingPathComponent($0).path) }
+    return identities.count == paths.count ? identities.joined(separator: "\n") : nil
 }
 
 /// Variables that change what Clang makes of the same arguments.
@@ -134,7 +135,7 @@ func fingerprint(of request: BuildRequest, toolchain: ToolchainReport) -> String
     ]
     for list in [
         clangEnvironment, request.admits, request.libs, request.shadowLibs, request.inputs,
-        request.swiftLibrary.map { [$0.name] + $0.exports } ?? [],
+        request.swiftLibrary.map { [$0.name] + $0.exports + $0.targets } ?? [],
     ] {
         parts.append(String(list.count))
         parts += list

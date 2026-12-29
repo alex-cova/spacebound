@@ -237,6 +237,10 @@ public struct CodegenContext: Sendable {
     /// Whether reflection can call a method without looking for one that
     /// overrides it.
     var callsExactly: Bool { compiledMethods?.contains(exactCallMethod) ?? true }
+    /// Hide every externally linked symbol this module defines, so a library
+    /// can localize its implementation without rewriting the object's symbol
+    /// table. Public C entry points are defined in the launcher instead.
+    public let hidesInternalSymbols: Bool
     /// Whether the program asks for the classes of a nest.
     var nestNames: Bool {
         compiledMethods?.contains { $0.className == "java/lang/ClassMethods" && $0.name == "getNestMembers" } ?? true
@@ -266,6 +270,9 @@ public struct CodegenContext: Sendable {
     public let expressionClasses: Set<String>
     /// Whether the program makes dynamic proxies.
     public let makesProxies: Bool
+    /// Functional interfaces whose proxy calls the library emits for Swift
+    /// closures.
+    public let callbackInterfaces: Set<String>
     /// Classes nothing provides, when the build lowers them to run-time errors.
     public let missingClasses: MissingClasses
     /// Contents of the `jdkDataFiles` that classes of this build read, by path.
@@ -303,13 +310,16 @@ public struct CodegenContext: Sendable {
         expressionMethods: Set<String> = [],
         expressionClasses: Set<String> = [],
         makesProxies: Bool = false,
+        callbackInterfaces: Set<String> = [],
         missingClasses: MissingClasses = .none,
         jdkData: [String: [UInt8]] = [:],
         recordsCoverage: Bool = false,
         hasHostResolverProvider: Bool = false,
         reflectionTablesForReflectedOnly: Bool = false,
-        usesJavaIR: Bool = false
+        usesJavaIR: Bool = false,
+        hidesInternalSymbols: Bool = false
     ) {
+        self.hidesInternalSymbols = hidesInternalSymbols
         self.usesJavaIR = usesJavaIR
         self.recordsCoverage = recordsCoverage
         self.hasHostResolverProvider = hasHostResolverProvider
@@ -338,6 +348,7 @@ public struct CodegenContext: Sendable {
         self.expressionMethods = expressionMethods
         self.expressionClasses = expressionClasses
         self.makesProxies = makesProxies
+        self.callbackInterfaces = callbackInterfaces
         sharesVtableNumbers = sharedVtableNumbers != nil
         if let sharedVtableNumbers {
             self.vtableIndex = sharedVtableNumbers
@@ -634,7 +645,8 @@ public func generateModuleLenient(
     var gen = ModuleGen(classFile: classFile, methods: methods, context: context)
     gen.unsupported = unsupported
     let result = gen.runLenient()
-    return (result.module, result.diagnostics, gen.viaJavaIR, gen.consultedInlines)
+    let module = context.hidesInternalSymbols ? hidingInternalSymbols(result.module) : result.module
+    return (module, result.diagnostics, gen.viaJavaIR, gen.consultedInlines)
 }
 
 /// Emit a metadata-only module for a loaded superclass with no reachable
@@ -642,7 +654,52 @@ public func generateModuleLenient(
 /// subclass metadata links and dynamic dispatch keep working.
 public func generateMetadataModule(_ classFile: ClassFile, context: CodegenContext) throws -> String {
     var gen = ModuleGen(classFile: classFile, methods: [], context: context)
-    return try gen.runMetadataOnly()
+    let module = try gen.runMetadataOnly()
+    return context.hidesInternalSymbols ? hidingInternalSymbols(module) : module
+}
+
+/// Adds `hidden` visibility to every external function and global that the
+/// module defines. A linker can then localize those symbols in one step
+/// (`ld -r --localize-hidden`), so two libraries can share one process without
+/// exposing or colliding on the runtime and generated Java symbols.
+func hidingInternalSymbols(_ module: String) -> String {
+    let linkage: Set<String> = [
+        "private", "internal", "available_externally", "linkonce", "linkonce_odr", "weak",
+        "weak_odr", "common", "appending", "extern_weak", "external",
+    ]
+    func addVisibility(_ tokens: [String], after keyword: String) -> [String] {
+        guard let index = tokens.firstIndex(of: keyword) else { return tokens }
+        var result = tokens
+        result.insert("hidden", at: index + 1)
+        return result
+    }
+    return module.split(separator: "\n", omittingEmptySubsequences: false).map { raw in
+        let line = String(raw)
+        if line.hasPrefix("define ") {
+            var parts = line.components(separatedBy: " ")
+            guard parts.count > 2, !parts.contains("hidden") else { return line }
+            guard let keywordIndex = parts.indices.dropFirst().first(where: { linkage.contains(parts[$0]) }) else {
+                parts.insert("hidden", at: 1)
+                return parts.joined(separator: " ")
+            }
+            if ["private", "internal", "available_externally"].contains(parts[keywordIndex]) { return line }
+            parts.insert("hidden", at: keywordIndex + 1)
+            return parts.joined(separator: " ")
+        }
+        guard line.hasPrefix("@"), let equals = line.range(of: " = ") else { return line }
+        let name = line[..<equals.lowerBound]
+        let rhs = String(line[equals.upperBound...])
+        if rhs.hasPrefix("external ") || rhs.hasPrefix("alias ") || rhs.hasPrefix("ifunc ") { return line }
+        var parts = rhs.components(separatedBy: " ")
+        guard !parts.contains("hidden") else { return line }
+        guard let keywordIndex = parts.firstIndex(where: { linkage.contains($0) }) else {
+            parts.insert("hidden", at: 0)
+            return "\(name) = \(parts.joined(separator: " "))"
+        }
+        if ["private", "internal", "available_externally", "appending"].contains(parts[keywordIndex]) { return line }
+        parts.insert("hidden", at: keywordIndex + 1)
+        return "\(name) = \(parts.joined(separator: " "))"
+    }.joined(separator: "\n")
 }
 
 struct ModuleGen {

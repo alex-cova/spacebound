@@ -21,7 +21,7 @@ do {
 }
 ```
 
-`-O2`, `--jdk`, `--missing-classes`, `--reflection` and the cache options are those of `spacebound build`.
+`-O2`, `--jdk`, `--missing-classes`, `--reflection` and the cache options are those of `spacebound build`. `--lib` accepts precompiled `.sbmeta` libraries as inputs. `--target` selects an explicit triple, `--universal` emits arm64 and x86_64 macOS slices in one XCFramework, and `--ios` emits iOS device and simulator slices.
 
 ## What Swift sees
 
@@ -52,6 +52,7 @@ The command names what it leaves out, such as a field with the name of a method.
 | `Object` | `JavaObject`; as a parameter, any `JavaValue` |
 
 - What can be null is an optional as a parameter, and has a `!` as a result, because nothing in a class file says when Java returns null. `String!` is what Swift makes of C and Objective-C functions like that: use it as a `String`, or compare it with `nil`.
+- **Generic signatures** of classes, fields and methods become Swift generics where they can be expressed soundly: `Box<T>`, `Shapes.echo<T>(T)`, and parameterized references such as `Box<String>`. Java's erasure is still the runtime ABI: Swift generic arguments are checked when values are converted, and raw or wildcard uses fall back to `JavaObject`. Generic JDK types such as `List` keep their erased `JavaList` Swift class because the JDK classes are compiled on demand.
 - Texts and arrays are copied in both directions. So Swift doesn't see what Java writes to an array that it was given, such as that of `InputStream.read(byte[])`.
 - Every method and constructor can throw, since any in Java can. The error is a `JavaException` with the names of the class and its superclasses, the message, the stack trace and the exception's object: `(error.object as? HttpStatusException)?.getStatusCode()`.
 - Parameters have no labels, because a class file only has their names after `javac -g` or `-parameters`.
@@ -69,6 +70,14 @@ A class has its name without the package, and a member class is in the one aroun
 - `as(_:)` also gives Swift values: `object.as(String.self)`, `object.as([String: Int32].self)`. It is `nil` if the object is something else. An `Integer` is an `Int32` and no `Int64`.
 - `==` and `hashValue` call `equals` and `hashCode`, and `description` calls `toString`. `isSame(as:)` is Java's `==`.
 - References can go to other threads. As in Java, the class of the object says whether threads can share it.
+
+### Closures, interfaces and async
+
+- **Functional interfaces** accept Swift closures in addition to the protocol parameter. A Java method `void run(Runnable r)` has an overload taking `{ ... }`, and Java invokes the closure through a native callback proxy. Closures and delegates may throw; a Swift error becomes a Java `RuntimeException` whose message is its description.
+- **Interfaces implemented in Swift**: every exported interface gets a generated `...ProtocolDelegate` with its abstract and default methods. Passing a Swift object conforming to it (or a closure for a functional interface) creates a Java proxy whose methods call the Swift implementation. Default methods are included in the delegate protocol, so the Swift implementation decides their behavior; an interface's default body is not inherited automatically.
+- **Waiting methods** have `async throws` overloads alongside their synchronous methods. The synchronous call runs on a GCD worker thread (where it can block safely) and resumes the Swift task with the result or error. This covers common wait names such as `await*`, `wait*`, `join`, `sleep`, `take`, `put`, `lock`, `acquire`, `read`, `write`, `connect`, `accept`, and `Future`/`BlockingQueue`/`Semaphore` `get`/`poll`/`offer`/`try*`.
+- **Callback lifetime**: a created Java proxy keeps its Swift closure or delegate alive for the lifetime of the process; Java proxies do not currently run a native release hook when collected. Avoid creating an unbounded number of fresh callback proxies in a long-running process.
+- **Still not supported**: implementing a Java **class** (including abstract classes) in Swift. Interfaces and functional interfaces are supported; classes are not.
 
 ### Collections and `Object`
 
@@ -102,10 +111,7 @@ The package has a static library, in an XCFramework on macOS. All of it is one o
 
 ## Not yet
 
-- Java that calls Swift: interfaces and classes implemented in Swift, and closures for functional interfaces.
-- Generic types in Swift.
-- `async` functions for methods that wait.
-- iOS, and one package for both arm64 and x86_64 Macs.
-- `--lib`. All Java code of a library comes from the inputs.
+- Java classes (including abstract classes) implemented in Swift. Interfaces and functional interfaces are supported; classes still need a Java-side generated subclass and are not implemented yet.
+- Release of Swift callback contexts when Java proxy objects are collected (see the callback lifetime note above).
 
-On Linux, the package works by path only, because it names a directory to the linker, and `objcopy` has to be on `PATH`. `scripts/check-swift.sh` tests all of this against the JVM.
+`scripts/check-swift.sh` tests all of this against the JVM, including closures, interface delegates, generic types, async waiting methods, `--lib`, universal macOS slices and `--ios` package generation where the SDKs exist. On Linux, the package is an artifact bundle and needs no linker-path `unsafeFlags` or `objcopy` on `PATH`; it requires Swift 6.2 or newer for SE-0482.

@@ -266,6 +266,10 @@ void *spacebound_method_get_name(void *method);
 void *spacebound_method_get_declaring_class(void *method);
 int spacebound_object_is_dynamic_proxy(void *obj);
 void *spacebound_proxy_new_instance(void *loader, void *interfaceArray, void *handler);
+typedef void *(*spacebound_native_callback_t)(
+    void *context, const char *name, const char *descriptor, void **references, int count);
+void *spacebound_library_new_callback(
+    const char *interface_name, void *context, spacebound_native_callback_t function);
 // Closed-image Class.getClassLoader: null for bootstrap types, otherwise the
 // application or platform loader singleton for that class token.
 void *spacebound_class_get_class_loader(void *classToken);

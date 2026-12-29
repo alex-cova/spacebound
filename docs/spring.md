@@ -9,7 +9,8 @@ Goal: build and run a program that uses Spring's dependency injection. Eight sma
 ## Measuring
 
 ```sh
-scripts/spring-inventory.sh <directory with the jars>
+scripts/fetch-spring-jars.sh /tmp/spacebound-spring-jars
+scripts/spring-inventory.sh /tmp/spacebound-spring-jars
 ```
 
 The script builds eight programs with `--missing-classes=runtime` and `--reflection=app`, runs them, and fails if one prints something else than on the JVM:
@@ -23,7 +24,7 @@ The script builds eight programs with `--missing-classes=runtime` and `--reflect
 - [`Studio`](../fixtures/spring/probe/studio/Studio.java): aspects written with `@Aspect`: every kind of advice, named pointcuts, bound arguments and annotations, and two aspects in order. Built with `--spring-classes`, and skipped without the jar of `aspectjweaver`.
 - [`Depot`](../fixtures/spring/probe/depot/Depot.java): aspects on beans whose interfaces are the JDK's, such as `Supplier`, `Runnable`, `Comparator` and `List`, one of them a lambda. It is skipped without that jar too.
 
-The jars are not in the repository, so `scripts/spring-inventory.sh` is not part of CI. The counts below used `spring-core`, `spring-beans`, `spring-context`, `spring-aop` and `spring-expression` 7.0.12, `commons-logging` 1.3.5 and `jspecify` 1.0.1, with JDK 21 on Linux (historical local wrappers; see the platform note above). `Studio` and `Depot` use `aspectjweaver` 1.9.25.
+The jars are not in the repository. `scripts/fetch-spring-jars.sh` downloads the pinned Maven Central artifacts and verifies their SHA-1 checksums; `scripts/spring-inventory.sh` remains outside the default CI gate. The counts below used `spring-core`, `spring-beans`, `spring-context`, `spring-aop` and `spring-expression` 7.0.12, `commons-logging` 1.3.5 and `jspecify` 1.0.1, with JDK 21 on Linux (historical local wrappers; see the platform note above). `Studio` and `Depot` use `aspectjweaver` 1.9.25.
 
 | Step | Build errors |
 |---|---|

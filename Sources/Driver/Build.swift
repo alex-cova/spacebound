@@ -55,6 +55,8 @@ public struct BuildRequest: Sendable {
     public var verifyModuleIndex: Bool
     /// Run reachability once incrementally and once from scratch; fail on any difference.
     public var verifyReachability: Bool
+    /// Target triple for generated code (default: the host Clang target).
+    public var targetTriple: String?
     /// Makes a library for Swift, whose archive is `output`, and no executable.
     public var swiftLibrary: SwiftLibrary?
     /// The directory with those classes, which is also the last input.
@@ -75,11 +77,12 @@ public struct BuildRequest: Sendable {
         verifyReachability: Bool = false,
         swiftLibrary: SwiftLibrary? = nil, javaIR: Bool = false,
         profile: CompilationProfile = .standard,
-        packs: [String] = [], shadowLibs: [String] = []
+        packs: [String] = [], shadowLibs: [String] = [], targetTriple: String? = nil
     ) {
         self.profile = profile
         self.javaIR = javaIR
         self.swiftLibrary = swiftLibrary
+        self.targetTriple = targetTriple
         self.why = why
         self.recordsCoverage = recordsCoverage
         self.verifyModuleIndex = verifyModuleIndex
@@ -363,9 +366,19 @@ private func resolveJDKHomeForBuild(request: BuildRequest) throws -> String {
 /// of the last one to the same `-o` does nothing.
 public func runBuild(_ request: BuildRequest) throws {
     let started = Date()
+    if let library = request.swiftLibrary, !library.targets.isEmpty, request.targetTriple == nil {
+        for target in library.targets {
+            var slice = request
+            slice.targetTriple = target
+            try runBuild(slice)
+        }
+        let layout = SwiftPackageLayout(library, target: library.targets[0])
+        try layout.combineAppleSlices()
+        return
+    }
     var request = request
     do {
-        if request.inputs.isEmpty {
+        if request.inputs.isEmpty && request.libs.isEmpty {
             throw BuildError.noInputs
         }
         if !request.packs.isEmpty {
@@ -382,8 +395,11 @@ public func runBuild(_ request: BuildRequest) throws {
             }
         }
         var toolchain = try probeBuildToolchain(explicitClangPath: request.clang, cacheDir: request.cacheDir)
+        if let target = request.targetTriple { toolchain.targetTriple = target }
         if let library = request.swiftLibrary {
-            toolchain.targetTriple = swiftLibraryTarget(toolchain.targetTriple)
+            if request.targetTriple == nil {
+                toolchain.targetTriple = swiftLibraryTarget(toolchain.targetTriple)
+            }
             let layout = SwiftPackageLayout(library, target: toolchain.targetTriple)
             try layout.checkDirectory()
             request.output = layout.directory.appendingPathComponent(layout.archive).path
@@ -651,7 +667,8 @@ private func buildExecutable(
         return isRuntimeOwnedClass(ref.className)
             || isHookedJDKBody(owner: ref.className, name: ref.name, descriptor: ref.descriptor)
     }
-    var entries = request.swiftLibrary == nil ? [mainEntry] : exports.methods.map(\.callee)
+    var entries = request.swiftLibrary == nil ? [mainEntry]
+        : exports.methods.map(\.callee) + exports.callbackRoots
     // The classes whose members reflection reaches, for `ReflectionMode.app`.
     var reflectedClasses = Set<String>()
     var requirements: ReflectionRequirements = [:]
@@ -1426,7 +1443,8 @@ private func buildExecutable(
         isReflected: { [reflectedClasses] in request.reflection == .full || reflectedClasses.contains($0) },
         expressionMethods: expressions.methods,
         expressionClasses: reachability.classesOfExpressions,
-        makesProxies: reachability.makesProxies,
+        makesProxies: reachability.makesProxies || !exports.callbackInterfaces.isEmpty,
+        callbackInterfaces: exports.callbackInterfaces,
         missingClasses: missingClasses,
         jdkData: try (jdkCatalog?.dataFiles(for: universe.all) ?? [:]).merging(
             packageVersions(of: universe.all, catalog: resourceCatalog), uniquingKeysWith: { data, _ in data }),
@@ -1434,7 +1452,8 @@ private func buildExecutable(
         hasHostResolverProvider: hasHostResolverProvider,
         reflectionTablesForReflectedOnly: request.reflection == .app || request.reflection == .inferred
             || request.inferApplicationReflection,
-        usesJavaIR: request.javaIR)
+        usesJavaIR: request.javaIR,
+        hidesInternalSymbols: request.swiftLibrary != nil)
     layoutSeconds = Date().timeIntervalSince(layoutStarted)
     // A precompiled library has no code to look at.
     if request.profile.runsStackAllocationAnalysis, universe.libNames.isEmpty, !request.recordsCoverage {
@@ -1734,7 +1753,8 @@ private func buildExecutable(
                 args: [
                     "-c", runtimeC.path,
                     "-o", runtimeO.path, "-I", runtimeURL.path, "--target=\(report.targetTriple)",
-                ],
+                ] + targetSDKFlags(report.targetTriple)
+                    + (request.swiftLibrary != nil ? ["-fvisibility=hidden"] : []),
                 output: runtimeO),
             ClangJob(
                 language: .c,
@@ -1744,7 +1764,8 @@ private func buildExecutable(
                     "-c", launcherC.path, "-o", launcherO.path,
                     "-I", runtimeURL.path, "--target=\(report.targetTriple)",
                     "-DSPACEBOUND_RESOURCES=\"\(resourceFile.path)\"",
-                ],
+                ] + targetSDKFlags(report.targetTriple)
+                    + (request.swiftLibrary != nil ? ["-fvisibility=hidden"] : []),
                 output: launcherO),
         ] where !compiler.fetch(digest: job.digest, output: job.output) {
             clangJobs.append(job)
@@ -1880,8 +1901,9 @@ private func buildExecutable(
             let objects = objectFiles + [runtimeO.path, launcherO.path]
             if let library = request.swiftLibrary {
                 try linkLibrary(
-                    objects, exports: cFunctionNames(exports, module: "C" + library.name), clang: clang.path, target: report.targetTriple,
-                    directory: tempDir, output: tmpOut)
+                    objects, archives: universe.archives,
+                    exports: cFunctionNames(exports, module: "C" + library.name), clang: clang.path,
+                    target: report.targetTriple, directory: tempDir, output: tmpOut)
             } else {
                 try runClang(clang.path, args: objects + archiveArgs + linkFlags + ["-o", tmpOut])
             }

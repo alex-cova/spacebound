@@ -26,7 +26,9 @@
 #include <grp.h>
 #include <pwd.h>
 #include <sys/utsname.h>
+#ifndef __APPLE__
 #include <sys/random.h>
+#endif
 #include <sys/ioctl.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
@@ -54,6 +56,15 @@
 #include <float.h>
 #include <fcntl.h>
 #include <stdatomic.h>
+
+static int spacebound_random_fill(void *data, size_t length) {
+#if defined(__APPLE__)
+    arc4random_buf(data, length);
+    return 0;
+#else
+    return getentropy(data, length);
+#endif
+}
 
 // Linux compilers predefine `unix` and `linux` as macros, which collide with
 // identifiers in the regex engine below.
@@ -260,6 +271,8 @@ spacebound_class_t spacebound_DynamicProxy_class = {
 typedef struct {
     spacebound_class_t *cls;
     void *handler;
+    spacebound_native_callback_t native_fn;
+    void *native_context;
 } spacebound_dynamic_proxy_t;
 
 typedef struct {
@@ -6581,7 +6594,7 @@ int spacebound_channel_random_bytes(void *bytes) {
     char *data = ARRAY_DATA(bytes);
     while (length > 0) {
         int part = length < 256 ? length : 256;
-        if (getentropy(data, (size_t)part) != 0) {
+        if (spacebound_random_fill(data, (size_t)part) != 0) {
             return 0;
         }
         data += part;
@@ -12302,7 +12315,7 @@ void spacebound_secure_random_fill(void *bytes) {
     while (left > 0) {
         // It gives at most 256 bytes at a time.
         size_t part = left < 256 ? left : 256;
-        if (getentropy(data, part) != 0) {
+        if (spacebound_random_fill(data, part) != 0) {
             fprintf(stderr, "spacebound: no random numbers from the system\n");
             abort();
         }
@@ -17721,6 +17734,9 @@ void *spacebound_method_get_declaring_class(void *method) {
     return m->declaring;
 }
 
+void *spacebound_integer_valueof(int value);
+void *spacebound_boolean_valueof(int v);
+
 static void *call_invocation_handler(void *handler, void *proxy, void *method, void *args) {
     if (spacebound_slot_invocation_handler_invoke < 0 || !handler) {
         spacebound_throw_builtin("java/lang/IllegalStateException", "InvocationHandler.invoke not linked");
@@ -17977,6 +17993,8 @@ void *spacebound_proxy_new_instance(void *loader, void *interfaceArray, void *ha
     spacebound_dynamic_proxy_t *p = alloc_struct(sizeof(spacebound_dynamic_proxy_t));
     p->cls = cls;
     p->handler = handler;
+    p->native_fn = NULL;
+    p->native_context = NULL;
     return p;
 }
 
@@ -18056,6 +18074,41 @@ void *spacebound_proxy_invoke(void *proxy, const char *ifaceBinary, const char *
     if (!p || !spacebound_object_is_dynamic_proxy(proxy)) {
         spacebound_throw_builtin("java/lang/IllegalArgumentException", NULL);
         return NULL;
+    }
+    if (p->native_fn) {
+        // Object's methods have their default identity behavior; the closure
+        // answers the interface's own methods.
+        if (strcmp(name, "toString") == 0 && strcmp(descriptor, "()Ljava/lang/String;") == 0) {
+            char text[64];
+            int length = snprintf(text, sizeof text, "spacebound.proxy@%lx", (unsigned long)((uintptr_t)proxy & 0xffffffffu));
+            return spacebound_new_string(text, length);
+        }
+        if (strcmp(name, "hashCode") == 0 && strcmp(descriptor, "()I") == 0) {
+            return spacebound_integer_valueof((int)((uintptr_t)proxy & 0x7fffffffu));
+        }
+        if (strcmp(name, "equals") == 0 && strcmp(descriptor, "(Ljava/lang/Object;)Z") == 0) {
+            void *other = args ? objarray_get(args, 0) : NULL;
+            return spacebound_boolean_valueof(other == proxy);
+        }
+        int count = args ? array_length_of(args) : 0;
+        void **references = count > 0 ? malloc(sizeof(void *) * (size_t)count) : NULL;
+        if (count > 0 && !references) {
+            fprintf(stderr, "spacebound: out of memory\n");
+            exit(1);
+        }
+        for (int i = 0; i < count; i++) {
+            references[i] = spacebound_library_reference(objarray_get(args, i));
+        }
+        void *result_reference = p->native_fn(p->native_context, name, descriptor, references, count);
+        for (int i = 0; i < count; i++) {
+            spacebound_library_release(references[i]);
+        }
+        free(references);
+        void *result = result_reference ? spacebound_library_object(result_reference) : NULL;
+        if (result_reference) {
+            spacebound_library_release(result_reference);
+        }
+        return result;
     }
     if (!p->handler) {
         return annotation_invoke(

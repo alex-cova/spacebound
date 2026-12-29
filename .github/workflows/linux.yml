@@ -26,7 +26,7 @@ jobs:
           - arch: arm64
             runner: ubuntu-24.04-arm
     runs-on: ${{ matrix.runner }}
-    container: swift:6.0-noble
+    container: swift:6.2-noble
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
@@ -59,4 +59,5 @@ jobs:
           scripts/check-serialization.sh
           scripts/check-fwprobe.sh
           scripts/check-long-names.sh
+          scripts/check-features.sh
           scripts/check-swift.sh

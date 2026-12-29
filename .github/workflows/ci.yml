@@ -24,9 +24,7 @@ jobs:
       - uses: actions/setup-java@v6
         with:
           distribution: corretto
-          java-version: |
-            27
-            21
+          java-version: 21
       - name: Show toolchain
         run: |
           swift --version
@@ -34,8 +32,7 @@ jobs:
           java -version
           ls "$JAVA_HOME/jmods/java.base.jmod"
       - name: Build, test, and compare with the JVM
-        # :? fails the job if the variable is missing, so phase 5 is never skipped here.
-        run: SPACEBOUND_JDK27_HOME="${JAVA_HOME_27_AARCH64:?}" scripts/ci.sh
+        run: scripts/ci.sh
 
   # Every comparison again, built at -O0 and at -O2, and the two compared.
   # The Spring suite takes about as long as all others, so it has its own job.
@@ -47,11 +44,9 @@ jobs:
       - uses: actions/setup-java@v6
         with:
           distribution: corretto
-          java-version: |
-            27
-            21
+          java-version: 21
       - name: Compare -O0 and -O2
-        run: SKIP_SUITE=spring SPACEBOUND_JDK27_HOME="${JAVA_HOME_27_AARCH64:?}" scripts/check-opt-levels.sh
+        run: SKIP_SUITE=spring scripts/check-opt-levels.sh
 
   opt-levels-spring:
     runs-on: macos-26

@@ -10,6 +10,14 @@ MAIN=feature.Main
 command -v javac >/dev/null || { echo "need javac on PATH"; exit 2; }
 command -v java >/dev/null || { echo "need java on PATH"; exit 2; }
 command -v jar >/dev/null || { echo "need jar on PATH"; exit 2; }
+java_major=$(java -version 2>&1 | sed -n '1s/.*version "\([0-9][0-9]*\).*/\1/p')
+if [ -z "$java_major" ]; then
+  java_major=$(java -version 2>&1 | sed -n '1s/.*version "1\.\([0-9][0-9]*\).*/\1/p')
+fi
+if [ "$java_major" != 21 ]; then
+  echo "check-features.sh needs JDK 21 (found ${java_major:-unknown}); put JDK 21 on JAVA_HOME and PATH" >&2
+  exit 2
+fi
 
 swift build 2>&1 | grep -E "^.*error:" && exit 1 || true
 "$(dirname "$0")/build-features-jar.sh"
