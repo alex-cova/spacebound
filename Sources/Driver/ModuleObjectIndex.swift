@@ -122,6 +122,7 @@ struct ModuleObjectIndex: Sendable {
         var parts = [
             "module-index-v2", programDigest.finalize(), codegen.targetTriple, String(describing: reflection),
             String(describing: missingMode), String(codegen.makesProxies), String(codegen.recordsCoverage), String(codegen.usesJavaIR),
+            String(!codegen.inlineBodies.isEmpty),
             String(codegen.hasHostResolverProvider),
             String(codegen.reflectionTablesForReflectedOnly),
         ]
@@ -205,6 +206,11 @@ struct ModuleObjectIndex: Sendable {
         metadata.reserveCapacity(classes.count)
         for name in classes.keys {
             metadata[name] = recursive(name)
+        }
+        // A module depends on what it could inline of each method that it
+        // calls, which its body decides.
+        for (symbol, body) in codegen.inlineBodies {
+            metadata[Self.inlineDependency(symbol)] = body.isEmpty ? "-" : cacheKey(parts: [body])
         }
         self.metadata = metadata
 
@@ -296,6 +302,11 @@ struct ModuleObjectIndex: Sendable {
         try? FileManager.default.createDirectory(
             at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         try? (lines.joined(separator: "\n") + "\n").write(to: file, atomically: true, encoding: .utf8)
+    }
+
+    /// What a module that calls `symbol` of another class depends on.
+    static func inlineDependency(_ symbol: String) -> String {
+        "inline " + symbol
     }
 
     /// The classes whose symbols appear in `text`, for the module's next key.

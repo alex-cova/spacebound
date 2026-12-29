@@ -61,3 +61,24 @@ BenchIterators	2	4.33	450696	0.762	62594
 BenchRecords	0	1.15	268808	1.834	1408896
 BenchRecords	2	4.29	235592	0.776	1408870
 ```
+
+## Cross-class inlining
+
+With `--java-ir` and `-O2`, a small method is also given to the modules of other classes that call it directly, as an `available_externally` body that LLVM inlines. LLVM already inlines within a class. The calls are those that the emitter makes to one compiled method: static, private and never overridden.
+
+A method qualifies if its bytecode is at most 35 bytes long and its compiled code calls nothing and names no symbol. Such a method is in no stack trace: it can't throw, has no stack check, asks nothing about its caller and takes no monitor. Checks on the receiver and class initialization stay at the call. This leaves out every method with a check that can fail, an allocation, a call, a static field or a literal; inlining those needs line information for inlined frames. It needs no `--lib`.
+
+The inlining works on the LLVM code, not on the IR, so the IR doesn't see into an inlined method.
+
+A module records the body, or the lack of one, of every method of another class that it calls, so editing an inlined method rebuilds its callers. Two checks in `check-phase8.sh` expect a body edit to rebuild one module, so they fail with `--java-ir -O2`. `cross_class_inlines` in `--stats-json` counts the bodies that modules were given.
+
+```
+program	level	build_s	binary_bytes	run_s	allocated_kb
+BenchBoxing	2	4.27	235528	0.239	939276
+BenchBuilders	2	4.28	235528	0.206	235000
+BenchCalls	2	4.30	235544	0.075	8
+BenchIterators	2	4.39	450696	0.763	62594
+BenchRecords	2	4.21	235592	0.411	1408870
+```
+
+BenchCalls goes from 0.41 s to 0.075 s and BenchRecords from 0.78 s to 0.41 s. The others don't change.

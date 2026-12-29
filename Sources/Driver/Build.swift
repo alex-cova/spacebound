@@ -1034,6 +1034,7 @@ private func buildExecutable(
     var reflectionMetadataBytes = 0
     var methodsEmitted = 0
     var methodsViaJavaIR = 0
+    var crossClassInlines = 0
     var javaIRSummaries: [String: Any] = [:]
 
     let analyzeSeconds = Date().timeIntervalSince(analyzeStarted)
@@ -1078,6 +1079,8 @@ private func buildExecutable(
             "target": report.targetTriple,
             "opt_level": request.optimization.rawValue,
             "methods_via_java_ir": methodsViaJavaIR,
+            // Methods of other classes that modules were given to inline.
+            "cross_class_inlines": crossClassInlines,
             "java_ir_summaries": javaIRSummaries,
             "output": request.output,
             "main_class": dotted(mainBinaryName),
@@ -1240,7 +1243,7 @@ private func buildExecutable(
     try checkLibrarySlotLayout(universe.librarySlotTables, slots: slots)
     let sharedSlots = jdkCatalog != nil && universe.libNames.isEmpty
         ? sharedVtableNumbers(slots: slots, hierarchy: hierarchy) : nil
-    let codegenContext = CodegenContext(
+    var codegenContext = CodegenContext(
         hierarchy: hierarchy, clinits: clinits, targetTriple: report.targetTriple,
         vtableSlots: slots,
         sharedVtableNumbers: sharedSlots,
@@ -1321,6 +1324,12 @@ private func buildExecutable(
         javaIRSummaries["seconds"] = Date().timeIntervalSince(summariesStarted)
         if logsSummaries { writeStandardError(summaryLog(summaries)) }
     }
+    if request.javaIR, request.optimization != .none, universe.libNames.isEmpty {
+        codegenContext.inlineBodies = Inlining.bodies(
+            moduleNames.compactMap { name in byClass[name].map { (allClasses[name]!, $0) } },
+            context: codegenContext)
+    }
+    let inliningContext = codegenContext
     let moduleIndex = request.inventory == .full && request.generatedInput == nil
         ? ModuleObjectIndex(
             cacheDir: request.cacheDir, compiler: compiler, codegen: codegenContext,
@@ -1345,6 +1354,7 @@ private func buildExecutable(
         var diagnostics: [UnsupportedDiagnostic] = []
         var viaJavaIR = 0
         var dependencies: [String]?
+        var inlines = 0
         var llURL: URL
         var oURL: URL
     }
@@ -1377,16 +1387,19 @@ private func buildExecutable(
             return result
         }
         let text: String
+        var consulted: Set<String> = []
         if methods.isEmpty, unsupported.isEmpty {
             do {
-                text = try generateMetadataModule(allClasses[className]!, context: codegenContext)
+                text = try generateMetadataModule(allClasses[className]!, context: inliningContext)
             } catch let error as UnsupportedDiagnostic {
                 result.diagnostics = [error]
                 return result
             }
         } else {
-            (text, result.diagnostics, result.viaJavaIR) = generateModuleLenient(
-                allClasses[className]!, methods: methods, unsupported: unsupported, context: codegenContext)
+            let generated = generateModuleLenient(
+                allClasses[className]!, methods: methods, unsupported: unsupported, context: inliningContext)
+            (text, result.diagnostics, result.viaJavaIR) = (generated.module, generated.diagnostics, generated.viaJavaIR)
+            consulted = generated.consultedInlines
             if !result.diagnostics.isEmpty { return result }
         }
         result.irBytes = text.utf8.count
@@ -1396,7 +1409,10 @@ private func buildExecutable(
             throw BuildError.io(
                 "module-index check failed for \(dotted(className)): reused object would differ")
         }
-        result.dependencies = moduleIndex?.dependencies(in: text)
+        result.dependencies = moduleIndex.map { index in
+            index.dependencies(in: text) + consulted.map(ModuleObjectIndex.inlineDependency)
+        }
+        result.inlines = consulted.count { inliningContext.inlineBodies[$0]?.isEmpty == false }
         result.cached = compiler.fetch(digest: result.digest, output: result.oURL)
         if !result.cached {
             do {
@@ -1430,6 +1446,7 @@ private func buildExecutable(
     methodsEmitted = modules.reduce(0) { $0 + $1.methodCount }
     // A module whose object was reused is not generated, and counts as none.
     methodsViaJavaIR = modules.reduce(0) { $0 + $1.viaJavaIR }
+    crossClassInlines = modules.reduce(0) { $0 + $1.inlines }
     irCacheHits = modules.filter(\.skippedIR).count
     let codegenDiagnostics = modules.flatMap(\.diagnostics)
     analyses.removeAll(keepingCapacity: false)

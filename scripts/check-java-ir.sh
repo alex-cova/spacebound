@@ -13,7 +13,7 @@ swift build >"$OUT/swift-build.log" 2>&1 || { grep error: "$OUT/swift-build.log"
 "$JAVA_HOME/bin/javac" --release 21 -d "$OUT/classes" fixtures/javair/src/*.java
 
 fail=0
-for main in LeafOps Shapes Cleanup Summaries; do
+for main in LeafOps Shapes Cleanup Summaries Inlines; do
   # Shapes ends with an uncaught exception, so both runs have to fail alike.
   code=0
   "$JAVA_HOME/bin/java" -cp "$OUT/classes" "$main" >"$OUT/$main.jvm.out" 2>/dev/null || code=$?
@@ -31,7 +31,7 @@ for main in LeafOps Shapes Cleanup Summaries; do
     else
       echo "FAIL $main -O$level: build"; tail -20 "$OUT/$main.build.log"; fail=1
     fi
-    grep -E '"methods_(via_java_ir|emitted)"' "$OUT/$main.json" || true
+    grep -E '"(methods_(via_java_ir|emitted)|cross_class_inlines)"' "$OUT/$main.json" || true
   done
 done
 
@@ -40,5 +40,24 @@ SPACEBOUND_JAVA_IR_LOG=1 "$SPACEBOUND" build --java-ir --no-cache --jdk "$JAVA_H
   -o "$OUT/Summaries" "$OUT/classes" 2>&1 | grep '^java-ir: summary Summaries\.' |
   grep -v '\.\(main\|<init>\)(' | sed 's/^java-ir: summary Summaries\.//; s/ size=[0-9]*//' >"$OUT/summaries.got" || true
 if diff fixtures/javair/summaries.txt "$OUT/summaries.got"; then echo "ok summaries"; else echo "FAIL summaries"; fail=1; fi
+
+# Editing a method that was inlined into another class rebuilds that class.
+rm -rf "$OUT/edit" && mkdir -p "$OUT/edit/src" "$OUT/edit/classes"
+cat >"$OUT/edit/src/Edit.java" <<'JAVA'
+public class Edit {
+    public static void main(String[] args) { System.out.println(Edited.value(20)); }
+}
+JAVA
+for factor in 2 3; do
+  echo "final class Edited { static int value(int x) { return x * $factor; } }" >"$OUT/edit/src/Edited.java"
+  "$JAVA_HOME/bin/javac" --release 21 -d "$OUT/edit/classes" "$OUT"/edit/src/*.java
+  got=$("$SPACEBOUND" build --java-ir -O2 --cache-dir "$OUT/edit/cache" --jdk "$JAVA_HOME" --main-class Edit \
+    --stats-json "$OUT/edit/stats.json" -o "$OUT/edit/Edit" "$OUT/edit/classes" >"$OUT/edit/build.log" 2>&1 && "$OUT/edit/Edit") || got=failed
+  if [ "$got" = $((20 * factor)) ] && grep -q '"cross_class_inlines" *: *[1-9]' "$OUT/edit/stats.json"; then
+    echo "ok inlined edit $factor"
+  else
+    echo "FAIL inlined edit $factor: $got"; fail=1
+  fi
+done
 
 if [ "$fail" = 0 ]; then echo "JAVA IR PASSED"; else echo "JAVA IR FAILED"; exit 1; fi

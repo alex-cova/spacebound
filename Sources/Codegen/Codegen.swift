@@ -272,6 +272,8 @@ public struct CodegenContext: Sendable {
     public let reflectionTablesForReflectedOnly: Bool
     /// What subclasses override, or nil where classes outside this build can.
     let overrides: OverrideIndex?
+    /// See `Inlining.bodies`. Empty without cross-class inlining.
+    public var inlineBodies: [String: String] = [:]
 
     public init(
         hierarchy: ClassHierarchy, clinits: Set<String>, targetTriple: String,
@@ -599,7 +601,7 @@ public func generateModule(
     methods: [(method: MethodInfo, analysis: MethodAnalysis)],
     context: CodegenContext
 ) throws -> String {
-    let (module, diagnostics, _) = generateModuleLenient(classFile, methods: methods, context: context)
+    let (module, diagnostics, _, _) = generateModuleLenient(classFile, methods: methods, context: context)
     if let first = diagnostics.first {
         throw first
     }
@@ -614,11 +616,11 @@ public func generateModuleLenient(
     _ classFile: ClassFile,
     methods: [(method: MethodInfo, analysis: MethodAnalysis)], unsupported: [MethodInfo] = [],
     context: CodegenContext
-) -> (module: String, diagnostics: [UnsupportedDiagnostic], viaJavaIR: Int) {
+) -> (module: String, diagnostics: [UnsupportedDiagnostic], viaJavaIR: Int, consultedInlines: Set<String>) {
     var gen = ModuleGen(classFile: classFile, methods: methods, context: context)
     gen.unsupported = unsupported
     let result = gen.runLenient()
-    return (result.module, result.diagnostics, gen.viaJavaIR)
+    return (result.module, result.diagnostics, gen.viaJavaIR, gen.consultedInlines)
 }
 
 /// Emit a metadata-only module for a loaded superclass with no reachable
@@ -648,6 +650,10 @@ struct ModuleGen {
     var reflectCalls = ReflectCalls()
     /// Methods compiled through the optimizer's IR.
     var viaJavaIR = 0
+    /// The methods of other classes that this module calls directly, and the
+    /// bodies to inline for some of them.
+    var consultedInlines: Set<String> = []
+    private var inlined: [String: String] = [:]
 
     init(classFile: ClassFile, methods: [(method: MethodInfo, analysis: MethodAnalysis)], context: CodegenContext) {
         self.classFile = classFile
@@ -721,6 +727,8 @@ struct ModuleGen {
                     bodies.append(body)
                 }
                 lambdas.append(contentsOf: emitter.emittedLambdas)
+                consultedInlines.formUnion(emitter.consultedInlines)
+                inlined.merge(emitter.inlined) { first, _ in first }
                 emitted.append(symbol)
             } catch let error as UnsupportedDiagnostic {
                 if context.requiredMethods?.contains(MethodRef(
@@ -769,7 +777,7 @@ struct ModuleGen {
         emitMetaGlobals(fieldGlobals: &fieldGlobals)
         // Declares shadowed by a same-module define are redundant;
         // LLVM tolerates them, but skipping keeps modules clean.
-        let defined: Set<String> = Set(emitted)
+        let defined: Set<String> = Set(emitted).union(inlined.keys)
         for label in declares.sorted() {
             let name = label.split(separator: "@", maxSplits: 1).last?.split(separator: "(").first.map(String.init) ?? ""
             if defined.contains(name) { continue }
@@ -796,6 +804,9 @@ struct ModuleGen {
         emitStringConstants(stringConstants)
         emit("")
         for body in bodies {
+            emit(body)
+        }
+        for (_, body) in inlined.sorted(by: { $0.key < $1.key }) {
             emit(body)
         }
         for lam in lambdas {
@@ -2692,6 +2703,8 @@ struct MethodEmitter {
     var directTargets: [Int: MethodRef] = [:]
     var inertCalls: Set<Int> = []
     var initializerCalls: Set<Int> = []
+    var consultedInlines: Set<String> = []
+    var inlined: [String: String] = [:]
 
     init(
         classFile: ClassFile, method: MethodInfo, analysis: MethodAnalysis,
@@ -5750,6 +5763,15 @@ struct MethodEmitter {
         argValues.reverse()
         let mangled = mangleMethod(className: definingClass, name: name, descriptor: descriptor)
         declares.insert(llvmDeclare(mangled: mangled, returns: parsed.returns, params: parsed.parameters, isStatic: isStatic))
+        // A method that can be inlined can't throw.
+        var mayThrow = true
+        if definingClass != classFile.thisClass, let body = context.inlineBodies[mangled] {
+            consultedInlines.insert(mangled)
+            if !body.isEmpty {
+                inlined[mangled] = body
+                mayThrow = heldBuilderLock != nil
+            }
+        }
         if isStatic {
             if staticCallInitializes(definingClass) {
                 try emitGuard(for: definingClass, at: insn.offset, proves: true)
@@ -5762,7 +5784,7 @@ struct MethodEmitter {
                 emit("  \(callResult) = call \(llvmReturn(parsed.returns)) @\(mangled)(\(callArgs))")
                 pushCallResult(callResult, type: parsed.returns, depth: &depth)
             }
-            emitPendingCheck(at: insn.offset)
+            if mayThrow { emitPendingCheck(at: insn.offset) }
         } else {
             // Receiver first, with a null check (fresh <init> receivers are
             // non-null by construction, the check is still harmless).
@@ -5780,7 +5802,7 @@ struct MethodEmitter {
                 emit("  \(callResult) = call \(llvmReturn(parsed.returns)) @\(mangled)(\(callArgs.joined(separator: ", ")))")
                 pushCallResult(callResult, type: parsed.returns, depth: &depth)
             }
-            emitPendingCheck(at: insn.offset)
+            if mayThrow { emitPendingCheck(at: insn.offset) }
         }
     }
 
