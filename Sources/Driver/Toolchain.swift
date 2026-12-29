@@ -62,19 +62,54 @@ public func probeToolchain(explicitClangPath: String?) throws -> ToolchainReport
     try probeToolchain(explicitClangPath: explicitClangPath, requireTriple: false)
 }
 
+/// Extra identity of the real compiler behind a shim such as Apple's
+/// `/usr/bin/clang`: the shim itself does not change when `xcode-select`
+/// switches developer directories or Xcode is updated.
+private func clangCompilerIdentity(_ clang: ResolvedClang) -> [String] {
+    var parts: [String] = [fileIdentity(clang.path) ?? ""]
+    #if os(macOS)
+    let resolved = URL(fileURLWithPath: clang.path).resolvingSymlinksInPath().path
+    parts.append(resolved)
+    parts.append(fileIdentity(resolved) ?? "")
+    var developerDir = ProcessInfo.processInfo.environment["DEVELOPER_DIR"]
+    if developerDir == nil,
+        let selected = try? FileManager.default.destinationOfSymbolicLink(
+            atPath: "/var/db/xcode_select_link")
+    {
+        developerDir = selected
+    }
+    if let developerDir, !developerDir.isEmpty {
+        parts.append("DEVELOPER_DIR=\(developerDir)")
+        let toolchainClang = URL(fileURLWithPath: developerDir, isDirectory: true)
+            .appendingPathComponent("Toolchains/XcodeDefault.xctoolchain/usr/bin/clang").path
+        parts.append(toolchainClang)
+        parts.append(fileIdentity(toolchainClang) ?? "")
+    }
+    #endif
+    return parts
+}
+
+private func currentClangVersion(_ clang: ResolvedClang) -> String {
+    (try? captureOutput(clang.path, ["--version"]).firstLine)
+        ?? "unknown (clang --version failed)"
+}
+
 /// `probeToolchain` for commands that compile: the target triple keys the
 /// cache and library metadata, so a failed `-dumpmachine` is an error.
 ///
-/// With a cache directory, the Clang version and target triple are remembered
-/// under the Clang binary's path and file identity (and the environment that
-/// can change what it reports). The two Clang subprocesses cost about 140 ms
-/// on every build; an unchanged warm build should not pay that again.
+/// With a cache directory, the target triple is remembered under the Clang
+/// binary's path, file identity, the real compiler behind a shim, and the
+/// environment that can change what it reports. `--version` is still asked
+/// on every build: a wrapper script at a fixed path can select another
+/// compiler without changing its own file identity, and a stale version
+/// string would key objects from the old compiler as if they were current.
 public func probeBuildToolchain(explicitClangPath: String?, cacheDir: String? = nil) throws -> ToolchainReport {
     let clang = try Clang.resolve(explicitPath: explicitClangPath)
     if let cacheDir {
-        let identity = fileIdentity(clang.path) ?? ""
         let key = cacheKey(parts: [
-            "toolchain-v1", clang.path, identity, clangEnvironment.joined(separator: "\u{1F}"),
+            "toolchain-v2", clang.path,
+        ] + clangCompilerIdentity(clang) + [
+            clangEnvironment.joined(separator: "\u{1F}"),
         ])
         let file = URL(fileURLWithPath: cacheDir, isDirectory: true)
             .appendingPathComponent("builds", isDirectory: true)
@@ -83,17 +118,20 @@ public func probeBuildToolchain(explicitClangPath: String?, cacheDir: String? = 
             var clangVersion: String
             var targetTriple: String
         }
+        let clangVersion = currentClangVersion(clang)
         if let data = try? Data(contentsOf: file),
             let cached = try? JSONDecoder().decode(Cached.self, from: data),
-            !cached.clangVersion.isEmpty, !cached.targetTriple.isEmpty
+            !cached.clangVersion.isEmpty, !cached.targetTriple.isEmpty,
+            cached.clangVersion == clangVersion
         {
             try? FileManager.default.setAttributes(
                 [.modificationDate: Date()], ofItemAtPath: file.path)
             return ToolchainReport(
                 swiftVersion: "unknown (not asked)", clang: clang,
-                clangVersion: cached.clangVersion, targetTriple: cached.targetTriple)
+                clangVersion: clangVersion, targetTriple: cached.targetTriple)
         }
-        let probed = try probeToolchainWith(clang: clang, requireTriple: true)
+        let probed = try probeToolchainWith(
+            clang: clang, clangVersion: clangVersion, requireTriple: true)
         let cached = Cached(clangVersion: probed.clangVersion, targetTriple: probed.targetTriple)
         if let data = try? JSONEncoder().encode(cached) {
             try? FileManager.default.createDirectory(
@@ -102,13 +140,14 @@ public func probeBuildToolchain(explicitClangPath: String?, cacheDir: String? = 
         }
         return probed
     }
-    return try probeToolchainWith(clang: clang, requireTriple: true)
+    return try probeToolchainWith(
+        clang: clang, clangVersion: currentClangVersion(clang), requireTriple: true)
 }
 
-private func probeToolchainWith(clang: ResolvedClang, requireTriple: Bool) throws -> ToolchainReport {
-    let clangVersion =
-        (try? captureOutput(clang.path, ["--version"]).firstLine)
-        ?? "unknown (clang --version failed)"
+private func probeToolchainWith(
+    clang: ResolvedClang, clangVersion: String, requireTriple: Bool,
+    swiftVersion: String = "unknown (not asked)"
+) throws -> ToolchainReport {
     let triple: String
     do {
         triple = try captureOutput(clang.path, ["-dumpmachine"]).trimmed
@@ -122,7 +161,7 @@ private func probeToolchainWith(clang: ResolvedClang, requireTriple: Bool) throw
         throw BuildError.io("cannot determine the target triple: \(clang.path) -dumpmachine printed nothing")
     }
     return ToolchainReport(
-        swiftVersion: "unknown (not asked)", clang: clang,
+        swiftVersion: swiftVersion, clang: clang,
         clangVersion: clangVersion, targetTriple: triple)
 }
 
@@ -134,27 +173,9 @@ private func probeToolchain(explicitClangPath: String?, requireTriple: Bool) thr
         ? "unknown (not asked)"
         : findOnPath("swift").flatMap { try? captureOutput($0, ["--version"]).firstLine }
             ?? "unknown (swift not on PATH)"
-    let clangVersion =
-        (try? captureOutput(clang.path, ["--version"]).firstLine)
-        ?? "unknown (clang --version failed)"
-    let triple: String
-    do {
-        triple = try captureOutput(clang.path, ["-dumpmachine"]).trimmed
-    } catch {
-        if requireTriple {
-            throw BuildError.io("cannot determine the target triple: \(clang.path) -dumpmachine failed: \(error)")
-        }
-        triple = "unknown (clang -dumpmachine failed)"
-    }
-    if triple.isEmpty, requireTriple {
-        throw BuildError.io("cannot determine the target triple: \(clang.path) -dumpmachine printed nothing")
-    }
-    return ToolchainReport(
-        swiftVersion: swiftVersion,
-        clang: clang,
-        clangVersion: clangVersion,
-        targetTriple: triple
-    )
+    return try probeToolchainWith(
+        clang: clang, clangVersion: currentClangVersion(clang), requireTriple: requireTriple,
+        swiftVersion: swiftVersion)
 }
 
 private extension String {

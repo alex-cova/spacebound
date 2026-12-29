@@ -130,6 +130,9 @@ struct BuildOptions: ParsableArguments {
     @OptionGroup var clangOption: ClangOption
 
     func validate() throws {
+        if let jobs, jobs < 1 {
+            throw ValidationError("-j must be at least 1")
+        }
         if reflectionStrict && reflection.mode != .inferred {
             throw ValidationError("--reflection-strict requires --reflection=inferred")
         }
@@ -264,6 +267,9 @@ struct SwiftLibraryCommand: ParsableCommand {
     }
 
     func validate() throws {
+        if let jobs, jobs < 1 {
+            throw ValidationError("-j must be at least 1")
+        }
         if inputs.isEmpty && libs.isEmpty {
             throw ValidationError("need at least one input JAR, directory, or --lib")
         }
@@ -389,6 +395,9 @@ struct Lib: ParsableCommand {
     @OptionGroup var clangOption: ClangOption
 
     func validate() throws {
+        if let jobs, jobs < 1 {
+            throw ValidationError("-j must be at least 1")
+        }
         if inputs.isEmpty && admit.isEmpty {
             throw ValidationError("need at least one input JAR or directory")
         }
@@ -513,6 +522,9 @@ struct PackCreate: ParsableCommand {
     @OptionGroup var clangOption: ClangOption
 
     func validate() throws {
+        if let jobs, jobs < 1 {
+            throw ValidationError("-j must be at least 1")
+        }
         if defaultJDK && noDefaultJDK {
             throw ValidationError("--default-jdk and --no-default-jdk exclude each other")
         }
@@ -809,7 +821,13 @@ struct Main {
                 let suffixed = text.hasSuffix("\n") ? text : text + "\n"
                 FileHandle.standardError.write(Data(suffixed.utf8))
             }
-            exit(code == .validationFailure ? 2 : 1)
+            let usageError: Bool
+            if let buildError = error as? BuildError, case .usage = buildError {
+                usageError = true
+            } else {
+                usageError = false
+            }
+            exit(usageError || code == .validationFailure ? 2 : 1)
         }
     }
 }

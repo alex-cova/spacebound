@@ -1,5 +1,32 @@
 import Foundation
 
+/// Largest effective job count relative to the machine's processors. A user
+/// typo such as `-j 1000` must not reserve thousands of 16 MiB stacks or
+/// spawn thousands of Clang processes.
+let maxJobsPerProcessor = 2
+
+/// Validate and cap a requested `-j` value. Below 1 is a usage error.
+func effectiveJobs(
+    _ requested: Int?, activeProcessors: Int = ProcessInfo.processInfo.activeProcessorCount
+) throws -> Int {
+    if let requested, requested < 1 {
+        throw BuildError.usage("-j must be at least 1")
+    }
+    let active = max(1, activeProcessors)
+    let requested = requested ?? active
+    let cap = max(1, active * maxJobsPerProcessor)
+    if requested > cap {
+        writeStandardError(
+            "spacebound: warning: -j \(requested) exceeds the limit of \(cap); using \(cap) jobs\n")
+        return cap
+    }
+    return requested
+}
+
+func cappedJobs(_ requested: Int, activeProcessors: Int = ProcessInfo.processInfo.activeProcessorCount) -> Int {
+    min(max(1, requested), max(1, max(1, activeProcessors) * maxJobsPerProcessor))
+}
+
 private final class ParallelState<R: Sendable>: @unchecked Sendable {
     private let lock = NSLock()
     private var next = 0
@@ -43,7 +70,7 @@ private final class ParallelState<R: Sendable>: @unchecked Sendable {
 func parallelMap<T: Sendable, R: Sendable>(
     items: [T], width: Int, work: @Sendable @escaping (T) throws -> R
 ) throws -> [R] {
-    let workers = min(max(1, width), items.count)
+    let workers = min(cappedJobs(width), items.count)
     if workers <= 1 { return try items.map(work) }
     let state = ParallelState<R>(items.count)
     let done = DispatchGroup()

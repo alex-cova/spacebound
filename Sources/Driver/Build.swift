@@ -123,11 +123,15 @@ public enum BuildError: Error, CustomStringConvertible, Sendable {
     case clangFailed(command: String, output: String)
     case arFailed(command: String, output: String)
     case io(String)
+    /// Command-line usage error (exit status 2).
+    case usage(String)
 
     public var description: String {
         switch self {
         case .noInputs:
             return "need at least one input JAR or directory"
+        case .usage(let message):
+            return message
         case .noMainClass:
             return "cannot determine the main class (use --main-class)"
         case .ambiguousMain(let candidates):
@@ -365,6 +369,8 @@ private func resolveJDKHomeForBuild(request: BuildRequest) throws -> String {
 /// With a cache directory, a build whose inputs, options and tools are those
 /// of the last one to the same `-o` does nothing.
 public func runBuild(_ request: BuildRequest) throws {
+    var request = request
+    request.jobs = try effectiveJobs(request.jobs)
     let started = Date()
     if let library = request.swiftLibrary, !library.targets.isEmpty, request.targetTriple == nil {
         for target in library.targets {
@@ -376,16 +382,17 @@ public func runBuild(_ request: BuildRequest) throws {
         try layout.combineAppleSlices()
         return
     }
-    var request = request
     do {
         if request.inputs.isEmpty && request.libs.isEmpty {
             throw BuildError.noInputs
         }
+        var protectedPackDirectories: [String] = []
         if !request.packs.isEmpty {
             let packCache = request.cacheDir ?? defaultCacheDirectory()
             var seenLibraries = Set(request.libs.map { contentDigest(of: $0) ?? $0 })
             for reference in request.packs {
                 let resolved = try resolvePackReference(reference, cacheDir: packCache)
+                protectedPackDirectories.append(resolved.directory)
                 for lib in resolved.libraries {
                     let identity = contentDigest(of: lib) ?? lib
                     guard seenLibraries.insert(identity).inserted else { continue }
@@ -407,6 +414,10 @@ public func runBuild(_ request: BuildRequest) throws {
             try layout.checkDirectory()
             request.output = layout.directory.appendingPathComponent(layout.archive).path
         }
+        if request.verbose {
+            print("spacebound: clang version: \(toolchain.clangVersion) (\(toolchain.clang.path))")
+        }
+        try validateOutputPaths(request, packDirectories: protectedPackDirectories)
         if request.springClasses || !request.admits.isEmpty || request.defaultJDKAdmits {
             // Asking `java` for its home takes time, so do it once.
             request.jdkHome = resolveJDKHome(explicit: request.jdkHome)
@@ -468,6 +479,131 @@ public func runBuild(_ request: BuildRequest) throws {
         // Keep the last successfully published output; linking only ever
         // replaces it atomically after a complete successful build.
         throw error
+    }
+}
+
+private struct FileIdentityKey: Hashable {
+    let device: dev_t
+    let inode: ino_t
+}
+
+private func fileIdentityKey(atPath path: String) -> FileIdentityKey? {
+    var info = stat()
+    guard stat(path, &info) == 0 else { return nil }
+    return FileIdentityKey(device: info.st_dev, inode: info.st_ino)
+}
+
+private func resolvedExistingPath(_ path: String) -> String {
+    if let resolved = realpath(path, nil) {
+        defer { free(resolved) }
+        return String(cString: resolved)
+    }
+    return canonicalOutputPath(path)
+}
+
+/// Whether an existing file is a linked executable (Mach-O or ELF), as
+/// opposed to a class file, jar or other input that `-o` must not replace.
+private func looksLikeNativeExecutable(atPath path: String) -> Bool {
+    var isDirectory: ObjCBool = false
+    guard FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory),
+        !isDirectory.boolValue, let handle = FileHandle(forReadingAtPath: path)
+    else { return false }
+    defer { try? handle.close() }
+    guard let head = try? handle.read(upToCount: 4), head.count == 4 else { return false }
+    let bytes = [UInt8](head)
+    let elf = bytes == [0x7f, 0x45, 0x4c, 0x46]
+    // Thin Mach-O headers. Fat headers share their magic with Java class
+    // files (0xCAFEBABE), so they are not treated as proof here.
+    let machO = bytes == [0xce, 0xfa, 0xed, 0xfe] || bytes == [0xcf, 0xfa, 0xed, 0xfe]
+        || bytes == [0xfe, 0xed, 0xfa, 0xce] || bytes == [0xfe, 0xed, 0xfa, 0xcf]
+    return elf || machO
+}
+
+/// Refuse to publish `-o` or `--stats-json` over an input file, library
+/// metadata/archive, dependency pack or file in an input directory. Also
+/// warn when `-o` is inside an input directory (it becomes a resource of the
+/// next build).
+private func validateOutputPaths(_ request: BuildRequest, packDirectories: [String]) throws {
+    let outputPath = request.output
+    let statsPath = request.statsJson
+    if let statsPath, !outputPath.isEmpty,
+        resolvedExistingPath(statsPath) == resolvedExistingPath(outputPath)
+    {
+        throw BuildError.usage("--stats-json and -o name the same file: \(outputPath)")
+    }
+    let outputKey = fileIdentityKey(atPath: outputPath)
+    let statsKey = statsPath.flatMap { fileIdentityKey(atPath: $0) }
+
+    var files: [String] = []
+    var directories: [(path: String, isInput: Bool)] = []
+    var seen = Set<String>()
+    func addPath(_ path: String, isInput: Bool) {
+        guard !path.isEmpty else { return }
+        let canonical = resolvedExistingPath(path)
+        var isDirectory: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory) else { return }
+        if isDirectory.boolValue {
+            if seen.insert("d:" + canonical).inserted {
+                directories.append((canonical, isInput))
+            }
+        } else if seen.insert("f:" + canonical).inserted {
+            files.append(canonical)
+        }
+    }
+    for input in request.inputs { addPath(input, isInput: true) }
+    for lib in request.libs {
+        addPath(lib, isInput: false)
+        if let loaded = try? loadLibInfo(path: lib, target: nil) {
+            addPath(loaded.archive, isInput: false)
+        }
+    }
+    for lib in request.shadowLibs { addPath(lib, isInput: false) }
+    for directory in packDirectories { addPath(directory, isInput: false) }
+
+    let outputCanonical = resolvedExistingPath(outputPath)
+    // A previous executable written inside an input directory is not a new
+    // overwrite of an input; warn and let the build proceed.
+    let outputInsideInput = directories.contains { directory in
+        directory.isInput
+            && (directory.path == "/" ? outputCanonical.hasPrefix("/")
+                : outputCanonical.hasPrefix(directory.path + "/"))
+    }
+    let skipOwnOutput = outputKey != nil && outputInsideInput
+        && looksLikeNativeExecutable(atPath: outputPath)
+
+    func checkConflict(_ path: String) throws {
+        guard let key = fileIdentityKey(atPath: path) else { return }
+        let canonical = resolvedExistingPath(path)
+        if let outputKey, key == outputKey {
+            if skipOwnOutput, canonical == outputCanonical { return }
+            throw BuildError.usage(
+                "refusing to overwrite input \(path) with -o \(outputPath)")
+        }
+        if let statsKey, key == statsKey {
+            throw BuildError.usage(
+                "refusing to overwrite input \(path) with --stats-json \(statsPath ?? "")")
+        }
+    }
+    for file in files { try checkConflict(file) }
+    for directory in directories {
+        try checkConflict(directory.path)
+        guard outputKey != nil || statsKey != nil,
+            let enumerator = FileManager.default.enumerator(atPath: directory.path)
+        else { continue }
+        for case let name as String in enumerator {
+            try checkConflict(directory.path + "/" + name)
+        }
+    }
+    if outputInsideInput {
+        for directory in directories where directory.isInput {
+            let prefix = directory.path == "/" ? "/" : directory.path + "/"
+            if outputCanonical.hasPrefix(prefix) {
+                writeStandardError(
+                    "spacebound: warning: -o \(outputPath) is inside input directory "
+                        + "\(directory.path); the executable becomes a resource of the next build\n")
+                break
+            }
+        }
     }
 }
 
@@ -557,6 +693,7 @@ private func buildExecutable(
     }
     let loadStarted = Date()
     let jobs = max(1, request.jobs ?? ProcessInfo.processInfo.activeProcessorCount)
+    let jobsEffective = jobs
 
     let clang = report.clang
 
@@ -1249,6 +1386,7 @@ private func buildExecutable(
             "target": report.targetTriple,
             "profile": request.profile.rawValue,
             "opt_level": request.optimization.rawValue,
+            "jobs_effective": jobsEffective,
             "methods_via_java_ir": methodsViaJavaIR,
             // Methods of other classes that modules were given to inline.
             "cross_class_inlines": crossClassInlines,

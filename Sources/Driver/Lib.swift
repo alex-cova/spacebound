@@ -91,6 +91,8 @@ public struct LibRequest: Sendable {
 /// Precompile inputs to a static archive plus `.sbmeta` metadata.
 /// Fails with aggregated diagnostics when any method cannot compile.
 public func runLib(_ request: LibRequest) throws {
+    var request = request
+    request.jobs = try effectiveJobs(request.jobs)
     let started = Date()
     if request.inputs.isEmpty && request.admits.isEmpty && !request.defaultJDKAdmits {
         throw BuildError.noInputs
@@ -104,6 +106,7 @@ public func runLib(_ request: LibRequest) throws {
         throw BuildError.io("spacebound: --reflection-strict requires --reflection=inferred")
     }
     let jobs = max(1, request.jobs ?? ProcessInfo.processInfo.activeProcessorCount)
+    let jobsEffective = jobs
 
     var libs = request.libs
     if !request.packs.isEmpty {
@@ -582,7 +585,8 @@ public func runLib(_ request: LibRequest) throws {
     jdkDataForLib = jdkDataForLib.merging(
         try packageVersions(of: universe.all, catalog: universe.lazyCatalog),
         uniquingKeysWith: { first, _ in first })
-    let exactReflected: @Sendable (String) -> Bool = { _ in request.exactRoots }
+    let exactRoots = request.exactRoots
+    let exactReflected: @Sendable (String) -> Bool = { _ in exactRoots }
     let codegenContext = CodegenContext(
         hierarchy: codegenHierarchy, clinits: clinits,
         targetTriple: report.targetTriple, vtableSlots: slots,
@@ -868,6 +872,7 @@ public func runLib(_ request: LibRequest) throws {
             "roots": parsedRoots.map(canonicalRoot),
             "target": report.targetTriple,
             "opt_level": request.optimization.rawValue,
+            "jobs_effective": jobsEffective,
             "runtime_abi_version": Toolchain.runtimeABIVersion,
             "clang_pipeline_enabled": useBackendPipeline,
             "clang_ir_batches": backendStats.irBatches,
@@ -921,9 +926,11 @@ func runAr(archive: String, objects: [String]) throws {
         } catch {
             throw BuildError.arFailed(command: command.joined(separator: " "), output: "\(error)")
         }
+        // Drain the pipe before waiting so warnings larger than the pipe
+        // buffer cannot deadlock the child.
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
         process.waitUntilExit()
         if process.terminationStatus != 0 {
-            let data = pipe.fileHandleForReading.readDataToEndOfFile()
             throw BuildError.arFailed(
                 command: command.joined(separator: " "),
                 output: String(data: data, encoding: .utf8) ?? "")

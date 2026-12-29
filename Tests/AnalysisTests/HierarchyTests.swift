@@ -200,6 +200,16 @@ struct HierarchyTests {
         #expect(ba == .object("I"))
     }
 
+    @Test("Runtime-implemented classes have known supertypes")
+    func runtimeClassAssignability() {
+        let hierarchy = ClassHierarchy()
+        #expect(!hierarchy.isClassAssignable(from: "java/lang/Integer", to: "java/lang/String"))
+        #expect(!hierarchy.isClassAssignable(from: "java/lang/String", to: "java/lang/Integer"))
+        #expect(hierarchy.isClassAssignable(from: "java/lang/Integer", to: "java/lang/Number"))
+        #expect(hierarchy.isClassAssignable(from: "java/lang/String", to: "java/lang/CharSequence"))
+        #expect(hierarchy.isClassAssignable(from: "java/lang/Integer", to: "java/io/Serializable"))
+    }
+
     @Test("JDK 21+ List subtyping through SequencedCollection and immutable lists")
     func jdkListSubtyping() throws {
         guard let home = jdkHomeForHierarchyTests() else { return }

@@ -78,7 +78,11 @@ final class BackendExecutor: @unchecked Sendable {
     private var producersDone = false
     private var cancelled = false
     private var started = false
+    private var compileWorkersStarted = 0
+    private var finalizeWorkersStarted = 0
     private var compileWorkersExited = 0
+    private var submittedCompileJobs = 0
+    private var submittedFinalizeBatches = 0
     private var nextSequence = 0
     private var firstFailure: (sequence: Int, error: Error)?
     private var stats = BackendStats()
@@ -88,7 +92,7 @@ final class BackendExecutor: @unchecked Sendable {
         pipeline: Bool = true, maxBatchModules: Int? = nil, maxBatchBytes: Int? = nil
     ) {
         self.compiler = compiler
-        self.width = max(1, width)
+        self.width = cappedJobs(width)
         self.finalizeWidth = self.width == 1 ? 1 : min(2, self.width / 2)
         self.pipeline = pipeline
         let environment = ProcessInfo.processInfo.environment
@@ -108,8 +112,31 @@ final class BackendExecutor: @unchecked Sendable {
             return
         }
         started = true
+        if submittedCompileJobs > 0 {
+            ensureCompileWorkersLocked()
+        }
         condition.unlock()
-        for _ in 0 ..< width {
+    }
+
+    private func estimatedIRBatchesLocked() -> Int {
+        guard !irQueue.isEmpty else { return 0 }
+        let byModules = (irQueue.count + maxBatchModules - 1) / maxBatchModules
+        let byBytes = irQueueBytes <= 0 ? 1 : max(1, (irQueueBytes + maxBatchBytes - 1) / maxBatchBytes)
+        return max(1, max(byModules, byBytes))
+    }
+
+    /// Start compile workers lazily: only as many as there is dispatchable
+    /// work (batches or support jobs), up to `width`. A huge `-j` with three
+    /// modules must not reserve three thousand threads, let alone ten
+    /// thousand.
+    private func ensureCompileWorkersLocked() {
+        var work = supportQueue.count
+        if !irQueue.isEmpty, producersDone || pipeline && shouldDispatchIRLocked() {
+            work += estimatedIRBatchesLocked()
+        }
+        let wanted = min(width, min(submittedCompileJobs, work))
+        while compileWorkersStarted < wanted {
+            compileWorkersStarted += 1
             compileGroup.enter()
             let thread = Thread { [self] in
                 defer { compileGroup.leave() }
@@ -120,7 +147,12 @@ final class BackendExecutor: @unchecked Sendable {
             thread.stackSize = 16 << 20
             thread.start()
         }
-        for _ in 0 ..< finalizeWidth {
+    }
+
+    private func ensureFinalizeWorkersLocked() {
+        let wanted = min(finalizeWidth, submittedFinalizeBatches)
+        while finalizeWorkersStarted < wanted {
+            finalizeWorkersStarted += 1
             finalizeGroup.enter()
             let thread = Thread { [self] in
                 defer { finalizeGroup.leave() }
@@ -136,8 +168,12 @@ final class BackendExecutor: @unchecked Sendable {
         condition.lock()
         let sequence = nextSequence
         nextSequence += 1
+        submittedCompileJobs += 1
         irQueue.append(QueuedIR(job: job, bytes: bytes, sequence: sequence))
         irQueueBytes += bytes
+        if started {
+            ensureCompileWorkersLocked()
+        }
         if pipeline && shouldDispatchIRLocked() {
             condition.broadcast()
         }
@@ -152,9 +188,13 @@ final class BackendExecutor: @unchecked Sendable {
         condition.lock()
         let sequence = nextSequence
         nextSequence += 1
+        submittedCompileJobs += 1
         supportQueue.append(SingleJob(
             language: language, digest: digest, args: args, output: output,
             sequence: sequence))
+        if started {
+            ensureCompileWorkersLocked()
+        }
         condition.broadcast()
         condition.unlock()
         return sequence
@@ -164,6 +204,9 @@ final class BackendExecutor: @unchecked Sendable {
     func finishProducing() {
         condition.lock()
         producersDone = true
+        if submittedCompileJobs > 0 {
+            ensureCompileWorkersLocked()
+        }
         condition.broadcast()
         condition.unlock()
     }
@@ -296,7 +339,7 @@ final class BackendExecutor: @unchecked Sendable {
         if !finalizeQueue.isEmpty {
             return .finalize(finalizeQueue.removeFirst())
         }
-        if producersDone && compileWorkersExited == width && finalizeQueue.isEmpty {
+        if producersDone && compileWorkersExited == compileWorkersStarted && finalizeQueue.isEmpty {
             return .stop
         }
         return .wait
@@ -310,7 +353,7 @@ final class BackendExecutor: @unchecked Sendable {
             case .stop:
                 if producersDone && firstFailure == nil && !cancelled {
                     compileWorkersExited += 1
-                    if compileWorkersExited == width { condition.broadcast() }
+                    if compileWorkersExited == compileWorkersStarted { condition.broadcast() }
                 }
                 condition.unlock()
                 return
@@ -362,6 +405,8 @@ final class BackendExecutor: @unchecked Sendable {
                     finalizeQueue.append(FinalizeBatch(
                         jobs: batch.map(\.job),
                         sequence: batch.map(\.sequence).min() ?? 0))
+                    submittedFinalizeBatches += 1
+                    ensureFinalizeWorkersLocked()
                     condition.broadcast()
                 } else {
                     recordEndLocked(compiledAt, ir: true)

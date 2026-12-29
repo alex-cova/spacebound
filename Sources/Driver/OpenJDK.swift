@@ -513,20 +513,15 @@ public func resolveJDKHome(explicit: String?) -> String? {
 }
 
 private func discoverJavaHomeFromRuntime() -> String? {
-    let process = Process()
-    process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-    process.arguments = ["java", "-XshowSettings:properties", "-version"]
-    let pipe = Pipe()
-    process.standardOutput = pipe
-    process.standardError = pipe
-    do {
-        try process.run()
-    } catch {
-        return nil
-    }
-    process.waitUntilExit()
-    let data = pipe.fileHandleForReading.readDataToEndOfFile()
-    guard let text = String(data: data, encoding: .utf8) else { return nil }
+    // The JVM prints `java.class.path` from CLASSPATH; a long class path
+    // makes the child produce a lot of output. Drop it from the environment
+    // and drain the pipe while the child runs, with a timeout.
+    var environment = ProcessInfo.processInfo.environment
+    environment.removeValue(forKey: "CLASSPATH")
+    guard let text = try? captureOutput(
+        "/usr/bin/env", ["java", "-XshowSettings:properties", "-version"],
+        environment: environment, timeout: 15)
+    else { return nil }
     for line in text.split(whereSeparator: \.isNewline) {
         let trimmed = line.trimmingCharacters(in: .whitespaces)
         guard trimmed.hasPrefix("java.home = ") else { continue }
