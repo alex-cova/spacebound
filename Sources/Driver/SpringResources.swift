@@ -200,6 +200,80 @@ func springEntryPointMethods(of classFile: ClassFile) -> [ReachabilityHint.Metho
     return result
 }
 
+/// Spring framework hints derived from `spring.factories`, `.imports` files,
+/// and auto-configuration metadata. Shared by `build` and `lib`/pack
+/// precompilation so both retain the same reflected classes.
+func springReachabilityHints(
+    inputs: [String], catalog: LazyClassCatalog?,
+    provided: (String) -> Bool,
+    classFile: (String) -> ClassFile?
+) -> [ReachabilityHint] {
+    let resources = loadSpringResources(inputs, catalog: catalog)
+    let hasServlet = provided("jakarta/servlet/Servlet") || provided("javax/servlet/Servlet")
+    let hasReactive = provided("reactor/core/publisher/Flux")
+        || provided("org/springframework/web/reactive/DispatcherHandler")
+    let importReader = "org/springframework/boot/context/annotation/ImportCandidates"
+    var hints: [ReachabilityHint] = []
+    // A factory implementation is needed only when code asks for its factory
+    // type: the type's class literal is in that code, while the
+    // implementations are only in the resource.
+    for key in resources.factories.keys.sorted() {
+        for name in resources.factories[key] ?? [] {
+            var hint = ReachabilityHint(type: name, condition: key)
+            hint.allConstructors = true
+            hint.allMethods = true
+            hints.append(hint)
+        }
+    }
+    func configurationPossible(_ name: String) -> Bool {
+        springBootConfigurationIsPossible(
+            name, resources: resources, hasClass: provided,
+            hasServlet: hasServlet, hasReactive: hasReactive)
+    }
+    for stem in resources.imports.keys.sorted() where !stem.contains(".test.") {
+        let listed = resources.imports[stem] ?? []
+        for name in listed where provided(name) {
+            var hint = ReachabilityHint(type: name, condition: importReader)
+            hint.presentOnly = true
+            hints.append(hint)
+        }
+        var pending = listed.filter(configurationPossible)
+        var configurations = Set<String>()
+        while let name = pending.popLast() {
+            guard configurations.insert(name).inserted, provided(name), configurationPossible(name)
+            else { continue }
+            guard let file = classFile(name) else { continue }
+            let entryPoints = springEntryPointMethods(of: file)
+            for imported in springImportedClasses(of: file) where provided(imported) {
+                pending.append(imported)
+            }
+            let nested = file.memberClasses.filter { member in
+                guard provided(member), !configurations.contains(member),
+                    configurationPossible(member), let memberFile = classFile(member)
+                else { return false }
+                let nestedAnnotations = (try? runtimeAnnotations(
+                    of: memberFile.attributes, pool: memberFile.pool, source: member)) ?? []
+                let isConfiguration = nestedAnnotations.contains { annotation in
+                    [
+                        "org/springframework/context/annotation/Configuration",
+                        "org/springframework/boot/autoconfigure/AutoConfiguration",
+                        "org/springframework/context/annotation/Import",
+                        "org/springframework/context/annotation/ImportResource",
+                        "org/springframework/stereotype/Component",
+                    ].contains(annotation.type)
+                }
+                return isConfiguration || !springEntryPointMethods(of: memberFile).isEmpty
+            }
+            pending += nested
+            var hint = ReachabilityHint(type: name, condition: importReader)
+            hint.allConstructors = true
+            hint.methods = entryPoints
+            hints.append(hint)
+        }
+    }
+    return hints
+}
+
 /// Classes named by `@Import` on a configuration class.
 func springImportedClasses(of classFile: ClassFile) -> [String] {
     let annotations = (try? runtimeAnnotations(

@@ -582,11 +582,83 @@ func canonicalRoot(_ ref: MethodRef) -> String {
     "\(ref.className).\(ref.name)\(ref.descriptor)"
 }
 
-/// Load admitted classes from `java.base` and merge them into the universe
-/// as ordinary compilable classes. Returns nil when nothing was admitted.
+/// One class read from the JDK (or Spacebound's runtime overlay).
+private struct AdmittedClassBytes {
+    var name: String
+    var entry: String
+    var data: Data
+    var module: String?
+    var jmodPath: String
+}
+
+/// Find classes in the pinned JDK's jmods (any module a default build uses)
+/// or in the runtime overlay. This keeps library compilation consistent with
+/// builds, which load the same classes on demand.
+private func loadAdmittedJDKClasses(
+    javaHome: String, runtimeDirectory: String?, binaries: [String]
+) throws -> (jmodPath: String, classes: [AdmittedClassBytes]) {
+    var indexes: [String: JmodClassIndex] = [:]
+    func index(_ module: String) throws -> JmodClassIndex {
+        if let known = indexes[module] { return known }
+        let built = try JmodClassIndex(javaHome: javaHome, module: module)
+        indexes[module] = built
+        return built
+    }
+    let baseJmod = URL(fileURLWithPath: javaHome)
+        .appendingPathComponent(JmodLoader.relativeJmod).resolvingSymlinksInPath().path
+    let runtimeClasses = runtimeDirectory.map {
+        URL(fileURLWithPath: $0).appendingPathComponent("classes")
+    }
+    var classes: [AdmittedClassBytes] = []
+    for name in binaries {
+        // Runtime replacements and synthetic members/methods are class files
+        // beside the runtime sources, not members of a jmod.
+        if let runtimeClasses {
+            let file = runtimeClasses.appendingPathComponent(name + ".class")
+            if let data = try? Data(contentsOf: file) {
+                classes.append(AdmittedClassBytes(
+                    name: name, entry: "runtime/classes/" + name + ".class", data: data,
+                    module: "runtime", jmodPath: baseJmod))
+                continue
+            }
+        }
+        var modules = onDemandModules(of: name)
+        if modules.isEmpty { modules = ["java.base"] }
+        var found: AdmittedClassBytes?
+        for module in modules {
+            guard let item = try index(module).read(name) else { continue }
+            let jmodPath = URL(fileURLWithPath: javaHome)
+                .appendingPathComponent("jmods/\(module).jmod").resolvingSymlinksInPath().path
+            found = AdmittedClassBytes(
+                name: name, entry: item.entry, data: item.data,
+                module: module == "java.base" ? nil : module, jmodPath: jmodPath)
+            break
+        }
+        if found == nil {
+            // Explicit `--admit` may name a withheld class of java.base.
+            if let item = try index("java.base").read(name) {
+                found = AdmittedClassBytes(
+                    name: name, entry: item.entry, data: item.data,
+                    module: nil, jmodPath: baseJmod)
+            }
+        }
+        guard let found else {
+            throw BuildError.io(
+                "spacebound: JDK has no class \(name) in its jmods or runtime overlay")
+        }
+        classes.append(found)
+    }
+    let jmodPath = classes.first(where: { $0.module != "runtime" })?.jmodPath ?? baseJmod
+    return (jmodPath, classes)
+}
+
+/// Load admitted classes from the pinned OpenJDK and merge them into the
+/// universe as ordinary compilable classes. Classes of `java.base` and of
+/// default on-demand modules are supported, as are Spacebound's runtime
+/// overlay class files. Returns nil when nothing was admitted.
 func admitJDKClasses(
     javaHome: String?, names: [String], into universe: inout Universe,
-    requireDefaultJDK: Bool = false
+    requireDefaultJDK: Bool = false, runtimeDir: String? = nil
 ) throws -> JDKAdmission? {
     if names.isEmpty {
         return nil
@@ -603,9 +675,10 @@ func admitJDKClasses(
     if binaries.isEmpty {
         throw BuildError.io("spacebound: --admit did not name a class")
     }
-    let loaded: (jmodPath: String, classes: [JmodClassBytes])
+    let loaded: (jmodPath: String, classes: [AdmittedClassBytes])
     do {
-        loaded = try JmodLoader.loadJavaBase(javaHome: home, binaryNames: binaries)
+        loaded = try loadAdmittedJDKClasses(
+            javaHome: home, runtimeDirectory: runtimeDir, binaries: binaries)
     } catch let error as JmodError {
         throw BuildError.io(error.description)
     } catch {
@@ -620,9 +693,9 @@ func admitJDKClasses(
         } catch let error as ClassFileError {
             throw BuildError.io(error.description)
         }
-        if parsed.thisClass != item.binaryName {
+        if parsed.thisClass != item.name {
             throw BuildError.io(
-                "spacebound: admitted \(item.binaryName) but \(item.entry) is \(parsed.thisClass)")
+                "spacebound: admitted \(item.name) but \(item.entry) is \(parsed.thisClass)")
         }
         if universe.libNames.contains(parsed.thisClass) {
             throw BuildError.io(
@@ -635,7 +708,8 @@ func admitJDKClasses(
         }
         provenance[parsed.thisClass] = OpenJDKClassProvenance(
             name: parsed.thisClass, entry: item.entry,
-            sha256: SHA256.hex([UInt8](item.data)), size: item.data.count)
+            sha256: SHA256.hex([UInt8](item.data)), size: item.data.count,
+            module: item.module)
     }
     universe.hierarchy = ClassHierarchy(classes: universe.all)
     var identity = release
@@ -650,7 +724,9 @@ func expandJDKHierarchyShells(javaHome: String, into universe: inout Universe) t
     let home = URL(fileURLWithPath: javaHome).resolvingSymlinksInPath().path
     var pending = Set<String>()
     func consider(_ name: String?) {
-        guard let name, !name.isEmpty, universe.app[name] == nil else { return }
+        guard let name, !name.isEmpty, universe.all[name] == nil,
+            !universe.libNames.contains(name)
+        else { return }
         if name.hasPrefix("java/") || name.hasPrefix("jdk/") {
             pending.insert(name)
         }
@@ -692,7 +768,9 @@ func expandJDKHierarchyShells(javaHome: String, into universe: inout Universe) t
             } catch let error as ClassFileError {
                 throw BuildError.io(error.description)
             }
-            guard universe.app[parsed.thisClass] == nil else { continue }
+            guard universe.all[parsed.thisClass] == nil,
+                !universe.libNames.contains(parsed.thisClass)
+            else { continue }
             universe.app[parsed.thisClass] = parsed
             universe.all[parsed.thisClass] = parsed
             if !universe.loadOrder.contains(parsed.thisClass) {

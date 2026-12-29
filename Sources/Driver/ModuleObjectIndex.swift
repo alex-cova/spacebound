@@ -126,10 +126,13 @@ struct ModuleObjectIndex: Sendable {
         cacheDir: String?, compiler: ObjectCompiler, codegen: CodegenContext,
         modules: [(name: String, methods: [MethodInfo], unsupported: [MethodInfo])], slots: [String: Int]?,
         reflected: Set<String>, reflection: ReflectionMode, missingMode: MissingClassesMode,
-        requirements: ReflectionRequirements = [:], indexedNames: [String]
+        requirements: ReflectionRequirements = [:], indexedNames: [String],
+        libraryDigests: [String] = []
     ) {
-        // A library has only the names of its methods, not their code.
-        guard let cacheDir, codegen.libs.isEmpty, let executable = Bundle.main.executablePath,
+        // Library classes have only their names and metadata, not their code,
+        // but every module generated here is an app module. Library metadata
+        // is part of the context so changing an archive invalidates reuse.
+        guard let cacheDir, let executable = Bundle.main.executablePath,
             let program = try? Data(contentsOf: URL(fileURLWithPath: executable), options: .mappedIfSafe)
         else { return nil }
         var programDigest = SHA256.Digest()
@@ -145,6 +148,7 @@ struct ModuleObjectIndex: Sendable {
             parts += [name, String(values.count)] + values
         }
         append("compiler", compiler.identity(for: .ir))
+        append("libraries", libraryDigests)
         let classes = codegen.hierarchy.classes
         append("class-names", classes.keys.sorted())
         // Which calls need no table depends on every class below the receiver's.

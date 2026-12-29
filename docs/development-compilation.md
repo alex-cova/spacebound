@@ -7,11 +7,14 @@
 The goal of this work is the edit/rebuild/run loop for native Java development.
 Milestone A (Phases 0–2) added honest build measurements, a development profile
 that changes code generation, fast unchanged builds, and correct per-module reuse
-with explainable invalidation. Phase 3 now adds persistent reachability scan
+with explainable invalidation. Phase 3 adds persistent reachability scan
 summaries, a persistent format-suppression collection cache, one-pass JDK shell
 loading, and `--verify-reachability`; layout and the multiple reflection passes
-are still recomputed. Later phases (dependency packs, backend throughput,
-watch/restart) remain tracked below with concrete next experiments.
+are still recomputed. Phase 4 adds cached dependency packs (`spacebound pack`
+and `build --pack`), JDK/Spring `.sbmeta` pack workflows, and removes the
+`--lib` exclusions from default-JDK admission, the module index and the
+reachability cache. Later phases (backend throughput and watch/restart) remain
+tracked below with concrete next experiments.
 
 ## What exists now
 
@@ -156,6 +159,132 @@ Boot is 44 MiB (rewritten in ~1.5 s on an edit), three reflection-driven
 `findReachable` passes each replay the reachable closure, and hierarchy/layout
 and searched-method/follow expansions are still recomputed.
 
+### Dependency packs (Phase 4)
+
+`spacebound pack` builds reusable dependency packs in the cache. A pack is a
+content-addressed directory `<cache>/packs/<name>/<key>/` containing a small
+`pack.json` manifest and one or more `.sbmeta` + `.a` libraries (upstream
+libraries/packs are copied in, so a pack is self-contained):
+
+```sh
+spacebound pack create --name shop-deps --cache-dir /shared/cache \
+  --from-project app-a/classes --main-class a.Main --reflection=app \
+  --missing-classes=runtime deps/*.jar
+spacebound pack list --cache-dir /shared/cache
+spacebound pack show shop-deps --cache-dir /shared/cache --json
+spacebound pack path shop-deps --cache-dir /shared/cache
+spacebound pack clean --cache-dir /shared/cache --dry-run
+```
+
+The key covers dependency input digests, probe-project input digests, options
+(reflection, missing classes, Spring classes, optimization, roots/admits),
+compiler/toolchain/target, resolved JDK identity (release and JMOD identities)
+and upstream library/pack contents. Repeating `pack create` with the same
+inputs returns `reused` without recompiling. `pack list/show/path` read the
+manifest; `pack clean` removes only `<cache>/packs` and supports `--dry-run`.
+Cache describe/clean include the new `packs` and `reachability` categories.
+
+**Creation models.**
+
+- `--from-project` runs the normal build reachability probe over the project
+  and dependency inputs with the requested `--reflection`, `--missing-classes`,
+  `--spring-classes`, JDK and optimization settings. It records the reached
+  dependency/JDK methods as roots, all loaded dependency/JDK classes as
+  metadata shells, the Formatter dead-invoke set and runtime features
+  (`readsGenerics`, `convertsCharsets`, `findsResources`, `makesProxies`).
+  `runLib` then compiles those exact roots (`exactRoots`): no closure
+  recomputation is needed, so a representative closure stays deterministic and
+  fast. Class files are written in parallel, Clang batches up to 16 modules,
+  and `ar` is chunked under the argument-size limit.
+- Explicit packs (`--root`, `--admit`, `--jdk`, optional `--lib`/`--pack` and
+  `--default-jdk`/`--no-default-jdk`) use the extended `spacebound lib`
+  compiler. `lib` gained `--reflection`, `--reflection-strict`,
+  `--missing-classes`, `--spring-classes`, `--default-jdk`, `--pack`,
+  `--include-class`, JDK admission for any default on-demand JMOD module plus
+  Spacebound's runtime-overlay classes, parallel module codegen and batched
+  Clang compilation. Its reachability uses the same metadata/Spring hints and
+  service-provider hooks as a build.
+
+**`.sbmeta` extensions** are backward compatible (format remains 1; older
+readers ignore extra optional fields):
+
+- `LibClassMeta.uncompiledMethods` keeps concrete method declarations whose
+  bodies are not in the archive. Callers resolve their signatures, vtable
+  entries trap instead of referencing missing symbols, and a reachable call
+  still produces the actionable "not compiled into its archive" diagnostic.
+- `LibMeta.vtableNumbers` records compact shared vtable numbers for pack
+  modules. Signatures that never co-occur on one class may share an index,
+  keeping large archive modules small. Consumers keep every recorded number
+  exact and allocate new signatures above the highest recorded index; old
+  linear `vtableSlots` are still written and validated for compatibility.
+- `LibMeta.features` propagates runtime flags from library bodies so a
+  consumer's launcher registers generic reflection tables, charset conversion
+  helpers and resources/proxy support even though it did not scan library
+  bytecode. `LibMeta.openjdk` provenance records the JMOD module for non-base
+  classes and runtime-overlay entries.
+
+**Consumption.** `build --pack <name-or-path>` resolves to the manifest's
+libraries. Classes supplied by a pack may shadow identical classes in input
+JARs/directories: this lets a project keep dependency JARs on the command line
+for resources (`META-INF/spring.factories`, service files, properties) while
+linking the precompiled union. Plain `--lib` still rejects a class present in
+both. The updated build behavior removes the old `--lib` constraints:
+
+- Default JDK admission runs with `--lib`/`--pack`. Classes already supplied by
+  a library are skipped during admission and on-demand loading; JDK hierarchy
+  shell expansion also skips library-provided classes. A default build still
+  requires JDK 21; `--no-default-jdk` opts out.
+- The module index and reachability summary cache are enabled with libraries.
+  Library metadata/archive identity is included in their context keys; the
+  module index's `vtableSlots` map is hashed into its global key. Warm and
+  alternate-output builds reuse app modules with packs linked.
+- Shared vtable numbering pins library numbers and places new signatures above
+  them. Pack compiles populate `includeClasses` metadata shells and embed JDK
+  data files (`tzdb.dat`, charset/currency tables and manifest package
+  versions). Consumer builds include library class names in resource images so
+  `ClassLoader.getResource("...class")` resolves resources from the dependency
+  inputs instead of trapping.
+- Pack manifests and `.sbmeta` files are validated (manifest digests, target
+  triple, runtime ABI, archive SHA-256); tampering or stale metadata is
+  rejected before linking.
+
+**JDK and Spring workflows.**
+
+1. *JDK pack*: `spacebound pack create --name jdk-collections --jdk "$JAVA_HOME"
+   --admit java/util/ArrayList ... --root 'java/util/ArrayList.get(I)Ljava/lang/Object;'`
+   produces a reusable JDK `.sbmeta`. A project can build with
+   `--no-default-jdk --pack <path>`; `fixtures/pack/jdk` and
+   `scripts/check-packs.sh` verify JVM parity. Default builds can also use a
+   JDK pack while still admitting any JDK classes it does not provide.
+2. *Spring probe pack*: `spacebound pack create --name wire --from-project
+   app/classes --main-class shop.App --reflection=app --missing-classes=runtime
+   framework.jar` probes the reflection-using framework and compiles it plus
+   its JDK dependencies. `scripts/check-packs.sh` runs this on
+   `fixtures/spring/framework` and builds a project with
+   `--no-default-jdk --reflection=app --missing-classes=runtime --pack ...`.
+3. *Spring Boot*: for `fixtures/boot/target/beta.jar` split into app classes
+   and 34 dependency JARs, the pack probe compiles 13,597 classes (including
+   5,915 JDK/runtime-overlay classes) and the consumer project has only 90 app
+   classes. A second project (the edited Boot jar with the same dependency
+   JARs) builds natively in 6.7 s with the pack versus 64.4 s without it and
+   serves `{"message":"edited:Hi, Ada"}`, `/shop` and orders over HTTP. JDK
+   data files, resource lookups, generic reflection, charset tables and
+   reflection invocation metadata all come from the pack plus dependency input
+   resources.
+
+**Limitations.** A probe pack is a representative closure of the project used
+to create it: methods a different project reaches that were not reached by the
+probe produce the existing uncompiled-method diagnostic. Pack creation is
+currently a one-time ~89 s / ~380 MB archive for Boot (13.6k classes); its
+`pack.json` + `.sbmeta` JSON is ~50 MB total and is parsed on each build.
+Resources are not packaged into `.sbmeta`; dependency JARs must remain inputs
+when the program reads their resources (or a future pack resource section is
+needed). Uncompressed archive members are linked whole, so the native binary is
+153 MB vs 148 MB without the pack. A probe pack with no probes reached falls
+back to explicit roots. The pack key includes project inputs, so two different
+projects that want the same dependency pack should share the created pack
+instead of running `pack create` themselves.
+
 ## Verification performed on this host
 
 Host: macOS arm64, Apple M1 Pro, Swift 6.4.4, Apple Clang 21.0.0, JDK
@@ -167,7 +296,11 @@ compiler built from this tree. Baseline compiler was a clean worktree of
 | Gate | Result |
 |---|---|
 | `swift build -c release` | passed |
-| `swift test` (215 tests) | passed (includes new profile, dependency, corrupt-index, failed-publish, toolchain-cache and reachability-summary tests) |
+| `swift test` (220 tests) | passed (adds pack manifest/tamper/cross-project CLI, pinned vtable numbering and LibMeta extension tests) |
+| `scripts/check-packs.sh` | passed: cross-project shared-library pack, reuse, shadowing/duplicate rejection, module index with pack, JDK `.sbmeta` pack, Spring reflection Wire pack, pack list/show/path/clean |
+| `scripts/check-phase7.sh`, `scripts/check-phase9.sh` | passed after legacy archive-only cases opt into `--no-default-jdk` (new default-JDK-with-`--lib` behavior is covered by `check-packs.sh`) |
+| `KEEP_JAR=1 scripts/check-boot.sh --dev` | passed with the final release compiler (`ok natively` for default and formal profiles) |
+| Boot pack benchmark | passed: pack create 89.2 s (13,597 classes, 380 MB archive); project B with pack 6.70 s vs 64.36 s without; warm 0.72 s; alternate output reused 118 modules; HTTP edited response verified |
 | `scripts/check-dev-profile.sh` | passed: StackObjects JVM parity at `--dev`, `--dev -O2`, `--release`, standard `-O0`; standard placed 39 objects in 35 methods and dev placed 0; body edit/rebuild/revert (including a concatenation adding a bootstrap entry); structural invalidation; suites `core`, `classes`, `phase8` with `--dev` |
 | `SPACEBOUND_VERIFY_MODULE_INDEX=1` on LangCore | passed: 414 modules regenerated and matched; forced-regeneration reason reported |
 | `scripts/check-opt-levels.sh core phase8 reflection` | passed: all 25 checks at each of `-O0` and `-O2`, outputs identical between levels |
@@ -195,7 +328,7 @@ compiler built from this tree. Baseline compiler was a clean worktree of
 | Unchanged-build target (p95 < 250 ms) | VERIFIED after toolchain cache (see table below) |
 | Incremental reachability/analysis summaries (Phase 3) | PARTIAL — persistent method scan summaries + format-collection cache + shell loading VERIFIED; full layout/hierarchy cache and early-pass skipping still missing |
 | Fresh-vs-incremental analysis verification beyond object hashes | VERIFIED for reachability (`--verify-reachability`; LangCore edit 1 pass, Boot edit 3 passes) and objects (`--verify-module-index`) |
-| Precompiled JDK/Spring dependency packs (Phase 4) | PARTIAL (existing `.sbmeta` library support; no dependency packs or cross-project pack benchmark) |
+| Precompiled JDK/Spring dependency packs (Phase 4) | VERIFIED — `pack` cache/create/list/show/path/clean, probe-derived Spring/Spring Boot packs, JDK pack, compact vtable numbers, `.sbmeta` features/declarations, `--lib` default-JDK/module-index/reachability-cache support, cross-project reuse and Boot benchmark |
 | Smarter Clang grouping/persistent workers/pipelining (Phase 5) | PARTIAL (existing batches up to 16 IR modules per Clang process; persistent workers and pipelining MISSING) |
 | Watch/restart workflow (Phase 6) | MISSING; atomic publication is VERIFIED |
 | Spring Boot edit→HTTP response reflects edit | VERIFIED for `fixtures/boot` (manual edit/build/run; no watch/restart); PetClinic not run |
@@ -294,6 +427,33 @@ not met: most remaining reachability time is action replay across the three
 reflection-driven passes; the full layout/hierarchy pass and link/codegen
 remain.
 
+### Phase 4 dependency pack measurements
+
+Single release-compiler runs on the same host, JDK 21.0.11. Evidence:
+[`development-evidence/phase4/summary.json`](development-evidence/phase4/summary.json).
+Pack input: `fixtures/boot/target/beta.jar` split into app classes and 34
+dependency JARs; project B is the same dependency set with the edited
+`ShopController` app. All builds use `--reflection=app --missing-classes=runtime`.
+
+| Workload / case | Value |
+|---|---:|
+| `pack create spring-boot` (probe + exact compile of 13,597 classes) | 88.78 s stats / 89.21 s wall; peak RSS 3.01 GiB; archive 379,643,920 B; sbmeta 50,495,508 B |
+| `pack create` repeat (cache reuse) | 0.89 s stats / 0.90 s wall; `reused: true` |
+| Project B cold build with pack (fresh build cache) | **6.69 s stats / 6.70 s wall**; 118 app modules, 120 objects; 153 MB binary |
+| Project B cold build without pack (fresh cache) | 64.33 s stats / 64.36 s wall; 13,699 modules, 13,701 objects; 148 MB binary |
+| Speedup (cold project B) | **9.6×** (statistics total; wall 9.6×) |
+| Project B unchanged warm with pack | 0.72 s stats; `up_to_date: true` (fingerprint still reads the pack metadata) |
+| Project B alternate output with pack | 5.42 s stats; 118 modules reused, 0 regenerated; module-index hits 118 |
+| Small shared-library fixture pack (`check-packs.sh`) | 90 classes, 4 roots; project B with pack build 1.10 s (fresh cache); plain `--lib` duplicate still rejected |
+| JDK `.sbmeta` pack (ArrayList slice) | 6 classes; `--no-default-jdk --pack` parity passed |
+
+Project B with pack phase split (seconds): load 0.985, reachability 0.497,
+analyze 0.010, codegen 0.853, resources/launcher 0.524, Clang 0.832, link
+0.957, fingerprint before/after 0.664/0.626, total 6.689. The pack build
+compiles no JDK classes (`jdk_classes_compiled: []`) and reuses the
+13,597-class pack archive; without the pack it compiles 2,551 JDK classes and
+13,699 modules.
+
 ### Remaining critical path and next experiments
 
 Ranked candidate edit critical path (LangCore, 414 modules, 1.022 s wall):
@@ -334,8 +494,11 @@ Next experiments, in order:
    incrementally), to attack the next 0.18 s of load+codegen copies.
 3. Evaluate linker and Clang backend options (Phase 5/6) only after analysis
    is incremental; currently link and Clang together are ~0.27 s per edit.
-4. Dependency packs / `.sbmeta` reuse (Phase 4) to reduce cold Boot 71 s
-   (Clang 27.7 s, reachability 22.5 s, codegen 14.2 s).
+4. Dependency packs (Phase 4) reduce cold project B from 64.4 s to 6.7 s;
+   pack creation is a one-time 89 s for Boot. The remaining pack costs are
+   loading/parsing the 380 MB archive + 50 MB metadata (~1 s) and linking the
+   whole archive (~1 s); keep resources from dependency inputs until packs
+   carry resources.
 
 The unchanged-build path now meets the stretch target (0.089 s median,
 0.091 s p95) because the build record short-circuits before loading classes
@@ -351,11 +514,12 @@ and the Clang probe is cached.
   expansion, cached hierarchy/layout, and avoiding the full 44 MiB summary
   rewrite on edit; cold Boot pays ~1.2 s summary save. LangCore edit total is
   0.77 s and Boot edit 26.4 s, so the <1 s Boot target is still unmet.
-  Dependency packs for JDK/Spring `.sbmeta` artifacts and cross-project reuse
-  tests remain.
-- **Spring Boot and PetClinic gates**: not demonstrated in this change. The
-  existing Boot fixture previously stopped on codegen diagnostics (see
-  `docs/compiler-performance.md`); a real Spring Boot edit→native→HTTP demo and
+  Phase 4 dependency packs, JDK/Spring workflows and cross-project reuse tests
+  are implemented (project B 64.4 s → 6.7 s with a pack; one-time Boot pack
+  creation 89 s). Pack creation is a representative closure; pack resources
+  and smaller/lazily parsed metadata remain future work.
+- **Spring Boot and PetClinic gates**: the Boot fixture builds and runs with
+  and without a dependency pack; a real Spring Boot edit→native→HTTP demo and
   pinned PetClinic remain acceptance work for Milestone B.
 - **Phase 5/6**: evaluate persistent LLVM workers, better cold grouping, and a
   watch/dev session after the analysis bottleneck is addressed. The watch loop
@@ -375,7 +539,9 @@ and the Clang probe is cached.
 - [x] Unchanged and body-edit builds reuse unchanged modules/objects, with
   explainable invalidation and clean equivalence tests for the exercised cases.
 - [x] Existing default behavior and `-O0`/`-O2` semantics preserved by tests.
-- [ ] Spring Boot edit→native→HTTP target met or bottleneck documented (still
-  open, blocked at analysis/end-to-end fixture level).
+- [x] Dependency packs, JDK/Spring `.sbmeta` workflow, cross-project reuse and
+  Boot pack benchmark documented and gated.
+- [ ] Spring Boot edit→native→HTTP <1 s target met or bottleneck documented
+  (pack build is 6.7 s for the 90-class app, still above 1 s without pack).
 - [ ] Full change matrix, Boot/PetClinic benchmarks, and watch/restart
   delivered (future milestones).

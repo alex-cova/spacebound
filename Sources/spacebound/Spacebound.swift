@@ -16,8 +16,8 @@ struct SpaceboundCommand: ParsableCommand {
         commandName: "spacebound",
         abstract: "Ahead-of-time JVM bytecode to native compiler.",
         subcommands: [
-            Build.self, SwiftLibraryCommand.self, Lib.self, JdkInventory.self, CacheCommand.self,
-            Clean.self, Dump.self, Version.self,
+            Build.self, SwiftLibraryCommand.self, Lib.self, PackCommand.self, JdkInventory.self,
+            CacheCommand.self, Clean.self, Dump.self, Version.self,
         ]
     )
 }
@@ -64,6 +64,8 @@ struct Build: ParsableCommand {
     var mainClass: String?
     @Option(name: .customLong("lib"), help: "Precompiled library metadata (.sbmeta). May repeat.")
     var libs: [String] = []
+    @Option(name: .customLong("pack"), help: "Dependency pack name or path. May repeat.")
+    var packs: [String] = []
     @Option(name: .shortAndLong, help: "Maximum parallel Clang jobs.")
     var jobs: Int?
     @Flag(name: .shortAndLong, help: "Verbose progress.")
@@ -175,7 +177,8 @@ struct Build: ParsableCommand {
             verifyModuleIndex: verifyModuleIndex,
             verifyReachability: verifyReachability,
             javaIR: javaIR,
-            profile: selectedProfile))
+            profile: selectedProfile,
+            packs: packs))
     }
 }
 
@@ -304,6 +307,23 @@ struct Lib: ParsableCommand {
     var name: String?
     @Option(name: .customLong("lib"), help: "Precompiled library metadata (.sbmeta) this library builds against. May repeat, dependents first.")
     var libs: [String] = []
+    @Option(name: .customLong("pack"), help: "Dependency pack name or path this library builds against. May repeat.")
+    var packs: [String] = []
+    @Option(name: .customLong("include-class"), help: "Class whose metadata shell is kept even without a root. May repeat.")
+    var includeClass: [String] = []
+    @Option(name: .customLong("reflection"), help: "Reflection mode: minimal (default), app, inferred or full.")
+    var reflection: ReflectionOption = .minimal
+    @Flag(name: .customLong("reflection-strict"), help: "With --reflection=inferred, reject unresolved reflection sites.")
+    var reflectionStrict: Bool = false
+    @Option(
+        name: .customLong("missing-classes"),
+        help: "Classes no input provides: error (default) or runtime (throw NoClassDefFoundError when used)."
+    )
+    var missingClasses: MissingClassesOption = .error
+    @Flag(name: .customLong("spring-classes"), help: "Run Spring on the JVM to make its subclasses of input classes.")
+    var springClasses: Bool = false
+    @Flag(name: .customLong("default-jdk"), help: "Admit the built-in OpenJDK default slice in addition to --admit.")
+    var defaultJDK: Bool = false
     @Option(name: .shortAndLong, help: "Maximum parallel Clang jobs.")
     var jobs: Int?
     @Flag(name: .shortAndLong, help: "Verbose progress.")
@@ -330,8 +350,11 @@ struct Lib: ParsableCommand {
         if !admit.isEmpty && jdk == nil {
             throw ValidationError("--jdk is required when --admit is set")
         }
-        if !admit.isEmpty && root.isEmpty {
+        if (!admit.isEmpty || defaultJDK) && root.isEmpty && reflection != .full {
             throw ValidationError("--root is required when --admit is set")
+        }
+        if reflectionStrict && reflection != .inferred {
+            throw ValidationError("--reflection-strict requires --reflection=inferred")
         }
     }
 
@@ -342,6 +365,7 @@ struct Lib: ParsableCommand {
         try runLib(LibRequest(
             name: name,
             libs: libs,
+            packs: packs,
             cacheDir: cacheOptions.directory,
             jobs: jobs,
             clang: clangOption.clang,
@@ -352,8 +376,248 @@ struct Lib: ParsableCommand {
             roots: root,
             runtimeDir: runtimeDir,
             inputs: inputs,
-            optimization: optimizationOption.explicitLevel ?? .none))
+            optimization: optimizationOption.explicitLevel ?? .none,
+            includeClasses: includeClass,
+            reflection: reflection.mode,
+            reflectionStrict: reflectionStrict,
+            missingClasses: missingClasses.mode,
+            springClasses: springClasses,
+            defaultJDKAdmits: defaultJDK))
     }
+}
+
+struct PackCommand: ParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "pack",
+        abstract: "Create, inspect, and locate cached dependency packs.",
+        subcommands: [
+            PackCreate.self, PackList.self, PackShow.self, PackPath.self, PackClean.self,
+        ],
+        defaultSubcommand: PackList.self)
+}
+
+private func packCacheDirectory(_ explicit: String?) throws -> String {
+    _ = try validatedCacheDirectory(explicit)
+    let raw = explicit ?? defaultCacheDirectory()
+    guard !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+        throw BuildError.io("spacebound: --cache-dir must not be empty")
+    }
+    return URL(fileURLWithPath: raw, isDirectory: true).standardizedFileURL.path
+}
+
+private func writablePackCacheDirectory(_ explicit: String?) throws -> String {
+    _ = try validatedCacheDirectory(explicit)
+    guard let directory = cacheDirectory(explicit: explicit, disabled: false) else {
+        throw BuildError.io(
+            "spacebound: dependency packs need a writable cache directory (pass --cache-dir)")
+    }
+    return URL(fileURLWithPath: directory, isDirectory: true).standardizedFileURL.path
+}
+
+struct PackCreate: ParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "create",
+        abstract: "Build a dependency pack into the cache from .class/.jar inputs or a project probe.")
+
+    @Option(name: .shortAndLong, help: "Pack name.")
+    var name: String
+    @Option(name: .customLong("cache-dir"), help: "Cache directory for packs (default: SPACEBOUND_CACHE_DIR or the user's cache).")
+    var cacheDir: String?
+    @Option(name: .customLong("lib"), help: "Upstream library metadata (.sbmeta) to include. May repeat.")
+    var libs: [String] = []
+    @Option(name: .customLong("pack"), help: "Upstream dependency pack name or path. May repeat.")
+    var packs: [String] = []
+    @Option(name: .customLong("from-project"), help: "Project input (classes/JAR) used to probe the reachable dependency roots. May repeat.")
+    var fromProject: [String] = []
+    @Option(name: .customLong("main-class"), help: "Entry point class for --from-project probing.")
+    var mainClass: String?
+    @Option(name: .customLong("jdk"), help: "JAVA_HOME of the pinned OpenJDK.")
+    var jdk: String?
+    @Option(name: .customLong("admit"), help: "Class to compile from the OpenJDK. May repeat.")
+    var admit: [String] = []
+    @Option(name: .customLong("root"), help: "Reachability root owner.name(descriptor). May repeat.")
+    var root: [String] = []
+    @Option(name: .customLong("include-class"), help: "Class whose metadata shell is always kept. May repeat.")
+    var includeClass: [String] = []
+    @Option(name: .customLong("reflection"), help: "Reflection mode: minimal (default), app, inferred or full.")
+    var reflection: ReflectionOption = .minimal
+    @Flag(name: .customLong("reflection-strict"), help: "With --reflection=inferred, reject unresolved reflection sites.")
+    var reflectionStrict: Bool = false
+    @Option(
+        name: .customLong("missing-classes"),
+        help: "Classes no input provides: error (default) or runtime."
+    )
+    var missingClasses: MissingClassesOption = .error
+    @Flag(name: .customLong("spring-classes"), help: "Run Spring on the JVM during probing/precompilation.")
+    var springClasses: Bool = false
+    @Flag(name: .customLong("default-jdk"), help: "Admit the built-in OpenJDK default slice.")
+    var defaultJDK: Bool = false
+    @Flag(name: .customLong("no-default-jdk"), help: "Do not admit the built-in OpenJDK default slice.")
+    var noDefaultJDK: Bool = false
+    @Option(name: .shortAndLong, help: "Maximum parallel Clang jobs.")
+    var jobs: Int?
+    @Flag(name: .shortAndLong, help: "Verbose progress.")
+    var verbose: Bool = false
+    @Option(name: .customLong("stats-json"), help: "Write pack creation stats JSON to this file.")
+    var statsJson: String?
+    @Argument(help: "Dependency JAR(s) or class directorie(s) to precompile into the pack.")
+    var inputs: [String] = []
+
+    @OptionGroup var optimizationOption: OptimizationOption
+    @OptionGroup var clangOption: ClangOption
+
+    func validate() throws {
+        if defaultJDK && noDefaultJDK {
+            throw ValidationError("--default-jdk and --no-default-jdk exclude each other")
+        }
+        if reflectionStrict && reflection != .inferred {
+            throw ValidationError("--reflection-strict requires --reflection=inferred")
+        }
+        if inputs.isEmpty && admit.isEmpty && fromProject.isEmpty && !defaultJDK && !noDefaultJDK {
+            throw ValidationError("need at least one input JAR/directory, --from-project, or --admit")
+        }
+        _ = try validatedCacheDirectory(cacheDir)
+    }
+
+    func run() throws {
+        guard let runtimeDir = Bundle.module.url(forResource: "runtime", withExtension: nil)?.path else {
+            throw ExitCode(1)
+        }
+        let cache = try writablePackCacheDirectory(cacheDir)
+        let outcome = try runPackCreate(PackCreateRequest(
+            name: name,
+            inputs: inputs,
+            projectInputs: fromProject,
+            mainClass: mainClass,
+            libs: libs,
+            packs: packs,
+            cacheDir: cache,
+            runtimeDir: runtimeDir,
+            jdkHome: jdk,
+            admits: admit,
+            roots: root,
+            includeClasses: includeClass,
+            defaultJDKAdmits: noDefaultJDK ? false : (defaultJDK ? true : nil),
+            reflection: reflection.mode,
+            reflectionStrict: reflectionStrict,
+            missingClasses: missingClasses.mode,
+            springClasses: springClasses,
+            optimization: optimizationOption.explicitLevel ?? .none,
+            jobs: jobs,
+            clang: clangOption.clang,
+            verbose: verbose,
+            statsJson: statsJson))
+        let action = outcome.reused ? "reused" : "created"
+        print("spacebound: \(action) dependency pack \(outcome.name) "
+            + "(\(outcome.classes) classes, \(outcome.libraries) librar\(outcome.libraries == 1 ? "y" : "ies"))")
+        print(outcome.path)
+    }
+}
+
+struct PackList: ParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "list", abstract: "List dependency packs in the cache.")
+
+    @Option(name: .customLong("cache-dir"), help: "Cache directory to inspect.")
+    var cacheDir: String?
+    @Flag(name: .customLong("json"), help: "Print the list as JSON.")
+    var json: Bool = false
+
+    func validate() throws {
+        _ = try validatedCacheDirectory(cacheDir)
+    }
+
+    func run() throws {
+        let cache = try packCacheDirectory(cacheDir)
+        let packs = listDependencyPacks(cacheDir: cache)
+        if json {
+            try printPackJSON(packs)
+            return
+        }
+        for pack in packs {
+            print("\(pack.name)\t\(pack.key.prefix(12))\t\(pack.classes) classes\t\(pack.libraries.count) libraries")
+        }
+    }
+}
+
+struct PackShow: ParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "show", abstract: "Print a dependency pack manifest.")
+
+    @Argument(help: "Pack name or path.")
+    var target: String
+    @Option(name: .customLong("cache-dir"), help: "Cache directory to inspect.")
+    var cacheDir: String?
+    @Flag(name: .customLong("json"), help: "Print the manifest as JSON.")
+    var json: Bool = false
+
+    func run() throws {
+        let cache = try packCacheDirectory(cacheDir)
+        let resolved = try resolvePackReference(target, cacheDir: cache)
+        if json {
+            try printPackJSON(resolved.meta)
+            return
+        }
+        print("Pack: \(resolved.meta.name)")
+        print("Key: \(resolved.meta.key)")
+        print("Path: \(resolved.directory)")
+        print("Target: \(resolved.meta.target)")
+        print("Classes: \(resolved.meta.classes)")
+        print("Libraries: \(resolved.meta.libraries.count)")
+        for library in resolved.meta.libraries {
+            print("  \(library.path) (\(library.classes) classes)")
+        }
+        print("Roots: \(resolved.meta.rootCount ?? resolved.meta.roots.count)")
+    }
+}
+
+struct PackPath: ParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "path", abstract: "Print the directory of a dependency pack.")
+
+    @Argument(help: "Pack name or path.")
+    var target: String
+    @Option(name: .customLong("cache-dir"), help: "Cache directory to inspect.")
+    var cacheDir: String?
+
+    func run() throws {
+        let cache = try packCacheDirectory(cacheDir)
+        let resolved = try resolvePackReference(target, cacheDir: cache)
+        print(resolved.directory)
+    }
+}
+
+struct PackClean: ParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "clean", abstract: "Remove cached dependency packs.")
+
+    @Option(name: .customLong("cache-dir"), help: "Cache directory to clean.")
+    var cacheDir: String?
+    @Flag(name: .customLong("dry-run"), help: "Show what would be removed.")
+    var dryRun: Bool = false
+
+    func run() throws {
+        let cache = try packCacheDirectory(cacheDir)
+        let root = URL(fileURLWithPath: cache, isDirectory: true).appendingPathComponent("packs")
+        let fm = FileManager.default
+        guard fm.fileExists(atPath: root.path) else {
+            print("spacebound: no dependency packs at \(root.path)")
+            return
+        }
+        let packs = listDependencyPacks(cacheDir: cache)
+        if dryRun {
+            print("spacebound: would remove \(packs.count) dependency pack(s) from \(root.path)")
+            return
+        }
+        try fm.removeItem(at: root)
+        print("spacebound: cleaned dependency packs at \(root.path)")
+    }
+}
+
+private func printPackJSON<T: Encodable>(_ value: T) throws {
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+    print(String(decoding: try encoder.encode(value), as: UTF8.self))
 }
 
 struct JdkInventory: ParsableCommand {

@@ -15,7 +15,7 @@ OUT=/tmp/spacebound-opt-levels
 if [ "$#" -gt 0 ]; then
   SUITES=("$@")
 else
-  SUITES=(jvm core javabase xml serialization phase4 phase6 phase7 phase8 phase9 reflection fwprobe v9 gc enums classes streams https swift spring)
+  SUITES=(jvm core javabase xml serialization phase4 phase6 phase7 phase8 phase9 packs reflection fwprobe v9 gc enums classes streams https swift spring)
   if [ -n "${SPACEBOUND_JDK27_HOME:-}" ]; then
     SUITES+=(phase5)
   else
@@ -57,7 +57,7 @@ SUITE_JOBS=${SUITE_JOBS:-3}
 alone=() together=()
 for suite in "${SUITES[@]}"; do
   case "$suite" in
-    phase4 | spring) alone+=("$suite") ;;
+    phase4 | spring | packs) alone+=("$suite") ;;
     *) together+=("$suite") ;;
   esac
 done

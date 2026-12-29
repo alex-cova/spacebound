@@ -84,7 +84,7 @@ final class ReachabilityCache {
         lazyCatalog: LazyClassCatalog?, jdkRelease: JDKRelease?,
         hasHostResolverProvider: Bool
     ) {
-        guard let cacheDir, request.libs.isEmpty, request.generatedInput == nil,
+        guard let cacheDir, request.generatedInput == nil,
             !request.springClasses
         else { return nil }
         let root = URL(fileURLWithPath: cacheDir, isDirectory: true)
@@ -100,7 +100,14 @@ final class ReachabilityCache {
             request.jdkHome ?? "", jdkRelease?.javaRuntimeVersion ?? "",
             jdkRelease?.javaVersion ?? "", jdkRelease?.implementor ?? "",
             jdkRelease?.osArch ?? "", jdkRelease?.osName ?? "",
+            "libs:\(request.libs.count)",
         ]
+        // Library classes resolve differently when a pack or library changes,
+        // even if the app inputs keep the same bytes.
+        for lib in request.libs {
+            contextParts.append(lib)
+            contextParts.append(contentDigest(of: lib) ?? "")
+        }
         contextParts.append("inputs:\(request.inputs.count)")
         contextParts += request.inputs
         var shapeParts: [String] = []

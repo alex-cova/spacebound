@@ -1,0 +1,13 @@
+ok pack create metadata (90 classes, 4 roots)
+ok pack cache reuse (seconds 0.012)
+ok cross-project pack build output
+ok cross-project pack build (modules 1, objects 3, 1.102s)
+ok project B relink output
+ok module index with pack (1 modules reused)
+ok pack shadowing input
+ok plain --lib duplicate rejection
+ok JDK pack build output
+ok JDK .sbmeta pack (6 classes)
+ok Spring reflection pack output
+ok Spring reflection pack (259 classes)
+PHASE 4 PACKS PASSED

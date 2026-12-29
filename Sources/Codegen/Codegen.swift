@@ -214,6 +214,10 @@ public struct CodegenContext: Sendable {
     /// methods resolve to archive symbols; their bodies are never compiled
     /// here, so `code == nil` is expected, not missing.
     public let libs: Set<String>
+    /// Library method declarations whose bodies are not present in any
+    /// archive; vtable entries for them trap rather than reference a
+    /// missing symbol.
+    public let uncompiledLibraryMethods: Set<MethodRef>
     /// Invokes a constant-format proof excluded. A taken edge throws.
     /// Inventory passes an empty set so a probe still reports the real blocker.
     public let deadInvokes: Set<DeadInvoke>
@@ -284,6 +288,7 @@ public struct CodegenContext: Sendable {
         vtableSlots: [(name: String, descriptor: String)] = [],
         sharedVtableNumbers: [String: Int]? = nil,
         libs: Set<String> = [],
+        uncompiledLibraryMethods: Set<MethodRef> = [],
         deadInvokes: Set<DeadInvoke> = [],
         enumClasses: Set<String> = [],
         compiledMethods: Set<MethodRef>? = nil,
@@ -341,6 +346,7 @@ public struct CodegenContext: Sendable {
             self.vtableIndex = index
         }
         self.libs = libs
+        self.uncompiledLibraryMethods = uncompiledLibraryMethods
         self.deadInvokes = deadInvokes
         if let compiledMethods, libs.isEmpty {
             overrides = OverrideIndex(hierarchy: hierarchy) { owner, method in
@@ -1883,7 +1889,10 @@ struct ModuleGen {
 
     /// Whether this unit (or an archive) defines the body's symbol.
     func isCompiled(className: String, name: String, descriptor: String) -> Bool {
-        if context.libs.contains(className) { return true }
+        if context.libs.contains(className) {
+            return !context.uncompiledLibraryMethods.contains(MethodRef(
+                className: className, name: name, descriptor: descriptor))
+        }
         if className == classFile.thisClass {
             return methods.contains { $0.method.name == name && $0.method.descriptor == descriptor }
         }

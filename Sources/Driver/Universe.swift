@@ -28,6 +28,8 @@ struct Universe: Sendable {
     var reserved: [(name: String, descriptor: String)]
     /// Each library's own slot table, checked against the merged numbering.
     var librarySlotTables: [(path: String, slots: [LibSlot])] = []
+    /// Compact shared vtable numbering from dependency-pack libraries.
+    var libraryVtableNumbers: [String: Int] = [:]
     /// Jar index + parse cache when inputs used lazy ingest.
     var lazyCatalog: LazyClassCatalog?
     /// Classes listed in lazy jar indexes (not yet parsed).
@@ -39,6 +41,12 @@ struct Universe: Sendable {
     /// of a library class that no archive compiled is an actionable build
     /// error, not a link failure.
     var libProvided: [MethodRef: String] = [:]
+    /// Declarations present in library metadata whose bodies are not in the
+    /// archives. Caller resolution may use them, but vtable entries trap
+    /// instead of referencing a missing symbol.
+    var libUncompiled: Set<MethodRef> = []
+    /// Runtime capabilities required by compiled library bodies.
+    var libFeatures: LibRuntimeFeatures = LibRuntimeFeatures()
 }
 
 /// Class files of Java 5 (major 49) to 21 (major 65). Libraries often still
@@ -134,8 +142,22 @@ private func inputUsesLazyJarIngest(_ inputs: [String]) -> Bool {
 }
 
 func prepareUniverse(
-    inputs: [String], libs: [String], verbose: Bool, target: String? = nil, generatedInput: String? = nil
+    inputs: [String], libs: [String], verbose: Bool, target: String? = nil,
+    generatedInput: String? = nil, shadowLibs: Set<String> = []
 ) throws -> Universe {
+    // Load library metadata first: a dependency pack may stand in for the
+    // classes of an input jar that is still passed for its resources. Plain
+    // `--lib` keeps rejecting a class present in both places.
+    var loadedLibs: [(path: String, lib: LoadedLib)] = []
+    for lib in libs {
+        loadedLibs.append((lib, try loadLib(path: lib, target: target)))
+    }
+    var shadowedNames = Set<String>()
+    if !shadowLibs.isEmpty {
+        for entry in loadedLibs where shadowLibs.contains(entry.path) {
+            shadowedNames.formUnion(entry.lib.classes.keys)
+        }
+    }
     // A class made during the build can stand in for one of a library.
     var made = Set<String>()
     if let generatedInput {
@@ -158,7 +180,7 @@ func prepareUniverse(
             }
             if input.hasSuffix(".jar") || input.hasSuffix(".zip") {
                 let index = try ClassSource.buildIndex(path: input)
-                for (name, loc) in index.locations where !made.contains(name) {
+                for (name, loc) in index.locations where !made.contains(name) && !shadowedNames.contains(name) {
                     if locations[name] != nil || app[name] != nil {
                         throw BuildError.io(
                             "duplicate class \(dotted(name)) in \(loc.displayName)")
@@ -176,6 +198,7 @@ func prepareUniverse(
                 }
                 try requireBetaClassFile(parsed, source: entry.name)
                 if input != generatedInput, made.contains(parsed.thisClass) { continue }
+                if shadowedNames.contains(parsed.thisClass) { continue }
                 if app[parsed.thisClass] != nil || locations[parsed.thisClass] != nil {
                     throw BuildError.io(
                         "duplicate class \(dotted(parsed.thisClass)) in \(entry.name)")
@@ -201,6 +224,7 @@ func prepareUniverse(
                 }
                 try requireBetaClassFile(parsed, source: entry.name)
                 if input != generatedInput, made.contains(parsed.thisClass) { continue }
+                if shadowedNames.contains(parsed.thisClass) { continue }
                 if app[parsed.thisClass] != nil {
                     throw BuildError.io(
                         "duplicate class \(dotted(parsed.thisClass)) in \(entry.name)")
@@ -216,12 +240,24 @@ func prepareUniverse(
     var seenSlots = Set<String>()
     var all = app
     var librarySlotTables: [(path: String, slots: [LibSlot])] = []
+    var libraryVtableNumbers: [String: Int] = [:]
     var definingLib: [String: String] = [:]
     var libProvided: [MethodRef: String] = [:]
-    for lib in libs {
-        let loaded = try loadLib(path: lib, target: target)
+    var libUncompiled: Set<MethodRef> = []
+    var libFeatures = LibRuntimeFeatures()
+    for (lib, loaded) in loadedLibs {
         archives.append(loaded.archive)
         librarySlotTables.append((lib, loaded.meta.vtableSlots))
+        if let features = loaded.meta.features { libFeatures.merge(features) }
+        for number in loaded.meta.vtableNumbers ?? [] {
+            let key = "\(number.name)\n\(number.descriptor)"
+            if let previous = libraryVtableNumbers[key], previous != number.index {
+                throw BuildError.io(
+                    "\(lib): vtable slot \(dotted(number.name))\(number.descriptor) is "
+                        + "\(number.index) but an earlier library records \(previous); rebuild with --lib on each library listed before it")
+            }
+            libraryVtableNumbers[key] = number.index
+        }
         for slot in loaded.meta.vtableSlots {
             if seenSlots.insert("\(slot.name)\n\(slot.descriptor)").inserted {
                 reserved.append((slot.name, slot.descriptor))
@@ -248,14 +284,20 @@ func prepareUniverse(
                         className: metaClass.name, name: member.name,
                         descriptor: member.descriptor)] = lib
             }
+            for member in metaClass.uncompiledMethods ?? [] {
+                libUncompiled.insert(MethodRef(
+                    className: metaClass.name, name: member.name,
+                    descriptor: member.descriptor))
+            }
         }
     }
     var universe = Universe(
         app: app, loadOrder: loadOrder, libNames: libNames, archives: archives,
         all: all, hierarchy: ClassHierarchy(classes: all), reserved: reserved,
         lazyCatalog: lazyCatalog, indexedClassCount: indexedClassCount,
-        libProvided: libProvided)
+        libProvided: libProvided, libUncompiled: libUncompiled, libFeatures: libFeatures)
     universe.librarySlotTables = librarySlotTables
+    universe.libraryVtableNumbers = libraryVtableNumbers
     return universe
 }
 

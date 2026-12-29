@@ -33,16 +33,40 @@ func dispatchedSignatures(of name: String, hierarchy: ClassHierarchy) -> [(name:
 /// have thousands of entries for every class, nearly all of them unused.
 ///
 /// A call reads the entry of its signature without looking at the class, so
-/// this needs the interfaces of every class: it is for programs built with
-/// the JDK's classes and without precompiled libraries, whose tables have
-/// numbers of their own.
+/// this needs the interfaces of every class.
+///
+/// `reservedCount` prefixes the table with precompiled libraries' slots.
+/// Those slots must keep the exact numbers the archives were compiled with,
+/// so they are pinned at `0 ..< reservedCount` and every signature added for
+/// this build is packed above them.
 public func sharedVtableNumbers(
-    slots: [(name: String, descriptor: String)], hierarchy: ClassHierarchy
+    slots: [(name: String, descriptor: String)], hierarchy: ClassHierarchy,
+    reservedCount: Int = 0, pinnedNumbers: [String: Int] = [:]
 ) -> [String: Int] {
     let keys = Set(slots.map { "\($0.name)\n\($0.descriptor)" })
     var numbers: [String: Int] = [:]
-    for key in universalSignatures where keys.contains(key) { numbers[key] = numbers.count }
-    let universal = numbers.count
+    var next: Int
+    if pinnedNumbers.isEmpty {
+        let pinned = min(max(0, reservedCount), slots.count)
+        for index in 0 ..< pinned {
+            let slot = slots[index]
+            numbers["\(slot.name)\n\(slot.descriptor)"] = index
+        }
+        next = pinned
+    } else {
+        // A dependency pack recorded a compact numbering for its archives.
+        // Keep every recorded number exactly and place all new signatures
+        // above the highest one.
+        for (key, index) in pinnedNumbers where keys.contains(key) {
+            numbers[key] = index
+        }
+        next = (numbers.values.max() ?? -1) + 1
+    }
+    for key in universalSignatures where keys.contains(key) && numbers[key] == nil {
+        numbers[key] = next
+        next += 1
+    }
+    let base = next
 
     var groups: [[String]] = []
     for (name, classFile) in hierarchy.classes.sorted(by: { $0.key < $1.key }) {
@@ -91,7 +115,7 @@ public func sharedVtableNumbers(
             while used[group].count <= word { used[group].append(0) }
             used[group][word] |= 1 << UInt64(bit)
         }
-        numbers[key] = universal + word * 64 + bit
+        numbers[key] = base + word * 64 + bit
     }
     return numbers
 }

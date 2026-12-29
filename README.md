@@ -84,6 +84,7 @@ spacebound build [options] <input.jar | classes-dir>...
 | `-o, --output` | Output executable path (default `a.out`) |
 | `--main-class` | Entry point class (default: manifest `Main-Class`) |
 | `--lib <foo.sbmeta>` | Link a precompiled library (repeatable) |
+| `--pack <name\|path>` | Use a cached dependency pack (repeatable; matching input classes are shadowed while their jars still provide resources) |
 | `--cache-dir <dir>` | Compilation cache directory (see [Build cache](#build-cache)) |
 | `--no-cache` | Compile everything again, and keep nothing |
 | `-j, --jobs <n>` | Max parallel Clang jobs (default: CPU count) |
@@ -104,9 +105,9 @@ spacebound build [options] <input.jar | classes-dir>...
 
 Builds keep their objects in `~/Library/Caches/spacebound`, or in `SPACEBOUND_CACHE_DIR` if that is set. All programs share it. After a change, Clang only runs for the classes whose generated code is new. If no class changed since some earlier build, only the resources or `-o`, the build does not generate code at all. If the inputs, options, compiler, Clang and JDK are those of the last build to the same `-o`, the build ends without reading a class. `--stats-json` then has `"up_to_date": true`.
 
-When a build finds more than 5 GB there, it removes the objects that were not used for the longest time. `spacebound cache` (or `spacebound cache describe`) shows the cache path, how it was chosen, whether it is usable, and the files and bytes in `objects`, `links`, `builds`, `module-index`, and `reachability`; add `--json` for a machine-readable report. `spacebound cache describe` does not create the directory.
+When a build finds more than 5 GB there, it removes the objects that were not used for the longest time. `spacebound cache` (or `spacebound cache describe`) shows the cache path, how it was chosen, whether it is usable, and the files and bytes in `objects`, `links`, `builds`, `module-index`, `reachability`, and `packs`; add `--json` for a machine-readable report. `spacebound cache describe` does not create the directory.
 
-`spacebound cache clean` removes all of them (`--dry-run` shows what would go, `--json` prints the result). `spacebound clean` remains as an alias. Precompiled libraries (`.a` and `.sbmeta`) are explicit outputs, not cache entries, and are never removed by either command.
+`spacebound cache clean` removes all of them (`--dry-run` shows what would go, `--json` prints the result). `spacebound clean` remains as an alias. Explicit precompiled libraries written by `spacebound lib` (`.a` and `.sbmeta`) are outputs, not cache entries; cached dependency packs under `<cache>/packs/` are compiler cache entries and are cleaned with the rest.
 
 With `--spring-classes`, a build that is up to date does not run Spring on the JVM either. If the program's static initializers read something other than the inputs, use `--no-cache` after that changes.
 
@@ -141,14 +142,37 @@ A failed build or link leaves the previous executable at `-o` untouched; a succe
 ```sh
 spacebound lib --name foo classes/            # compile everything
 spacebound lib --name foo --lib base.sbmeta classes/
+spacebound lib --name foo --jdk "$JAVA_HOME" --admit java/util/ArrayList --root 'java/util/ArrayList.size()I' classes/
 spacebound build --lib foo.sbmeta app.jar -o app
 ```
 
-With `--admit` (taken from a pinned JDK's `java.base.jmod`), `--jdk` and at least one `--root owner.name(descriptor)` are required; the archive then contains only the reachable closure. JAR inputs additionally require `--root` so lazy indexing doesn't load the whole archive.
+With `--admit` or `--default-jdk`, `--jdk` (or `JAVA_HOME`/`java` for `--default-jdk`) and at least one `--root owner.name(descriptor)` are required; the archive then contains only the reachable closure. JAR inputs additionally require `--root` so lazy indexing doesn't load the whole archive. `--reflection=minimal|app|inferred|full`, `--missing-classes=error|runtime`, `--spring-classes`, `--pack`, `--include-class` and `--default-jdk` mirror the build rules where they apply to a library. JDK admission reads any default on-demand JMOD module and Spacebound's runtime overlay, not only `java.base`; rooted `lib` compilation batches Clang modules and writes archives in argument-size-safe chunks.
 
-Each `.sbmeta` is validated before use: target triple and runtime ABI (currently **15**) must match, the `.a` must hash to the recorded SHA-256, vtable slot indexes must agree, and a class may come from only one library. Libraries built for earlier ABI versions must be rebuilt.
+Each `.sbmeta` is validated before use: target triple and runtime ABI (currently **20**) must match, the `.a` must hash to the recorded SHA-256, vtable slot indexes must agree, and a class may come from only one library. Libraries built for earlier ABI versions must be rebuilt. Builds with `--lib` no longer disable default JDK admission, the module index or the reachability cache: library metadata is part of those cache identities, and default-JDK classes already supplied by a library are skipped rather than duplicated.
 
 A package-private method of a library keeps one place for its name and types, so a method of the same signature in another package overrides it, which the JVM does not do.
+
+### `spacebound pack` — dependency packs and cross-project reuse
+
+```sh
+# Precompile merge-selected dependency + JDK roots from a project probe.
+spacebound pack create --name shop-deps --cache-dir /shared/cache \
+  --from-project app-a/classes --main-class a.Main --reflection=app \
+  --missing-classes=runtime deps/*.jar
+
+spacebound pack list --cache-dir /shared/cache
+spacebound pack show shop-deps --cache-dir /shared/cache
+spacebound pack path shop-deps --cache-dir /shared/cache
+
+# Project B uses the same pack from its own build cache. Keep deps/*.jar as
+# inputs when the program reads their resources; the pack shadows their classes.
+spacebound build --pack /shared/cache/packs/shop-deps/<key> \
+  --cache-dir b-cache --main-class b.Main -o b app-b/classes deps/*.jar
+```
+
+A pack is a content-addressed cache entry under `<cache>/packs/<name>/<key>/` containing a `pack.json` manifest and one or more `.sbmeta` + `.a` libraries. Its key covers input digests, probe project inputs, options, toolchain/compiler, JDK identity and upstream libraries/packs; creating the same pack again reuses it (`pack create` prints `reused`). `--from-project` runs the normal build reachability (including `--reflection=...`, `--spring-classes` and `--missing-classes=runtime`), takes every reached dependency/JDK method as an exact root, and compiles them into a `.sbmeta` archive with full method declarations, reflection metadata, compact shared vtable numbers, JDK data files and runtime feature flags (generic reflection, charsets, resources, proxies). For a plain JDK or library pack, pass `--root` and `--admit` (and optionally `--jdk`, `--no-default-jdk`, `--default-jdk`) instead of `--from-project`.
+
+`--pack` accepts a pack name (resolved in the build cache) or a pack directory path. Classes supplied by the pack shadow identical classes in input jars, so the jars can stay on the command line for resources; plain `--lib` keeps rejecting a class present in both. A probe-derived pack is a representative closure: a project that reaches a dependency method the probe did not reach needs that method added to the pack's roots or the pack recreated from a broader project. See [docs/development-compilation.md](docs/development-compilation.md#dependency-packs-phase-4) for the workflow, Spring Boot evidence and benchmark.
 
 ### `spacebound swift` — a Java library for a Swift app
 
@@ -162,6 +186,7 @@ This makes the Swift package `TextTools`. An app that depends on it has `Text` a
 
 | Command | Description |
 |---|---|
+| `spacebound pack create\|list\|show\|path\|clean` | Create, inspect, locate or remove cached dependency packs |
 | `spacebound jdk-inventory --jdk <JAVA_HOME>` | Inventory classes/methods in a pinned OpenJDK's JMODs (`--probe` codegens concrete methods to find the first blocker) |
 | `spacebound cache [describe]` | Show the compilation cache: path, source, usability, and per-category file/byte counts (`--json` for JSON; `--cache-dir` to inspect another cache) |
 | `spacebound cache clean` | Remove cached compilation artifacts (`--dry-run` previews, `--json` prints the result, `--cache-dir` selects another cache) |
@@ -200,7 +225,7 @@ JDK XML baseline: the JDK's own DOM, SAX, XPath, StAX and identity Transformer c
 
 ```
 Sources/
-  spacebound/  CLI (ArgumentParser): build, swift, lib, jdk-inventory, clean, dump, version
+  spacebound/  CLI (ArgumentParser): build, swift, lib, pack, jdk-inventory, clean, dump, version
   ClassFile/   class-file parser, constant pool, disassembler, JMOD reader
   Analysis/    reachability, dataflow verification, hierarchy, diagnostics
   Codegen/     LLVM IR emission, object layout, vtables, name mangling
@@ -208,7 +233,7 @@ Sources/
   Library/     .sbmeta archive format
   Cache/       compilation cache, object cache, SHA-256
 runtime/       C runtime linked into every binary, and Java classes that replace some of the JDK's
-fixtures/      Java parity fixtures (phase4–phase9, reflection, fwprobe, v9probe, gc, spring, https, swift, features, jdk, api)
+fixtures/      Java parity fixtures (phase4–phase9, reflection, fwprobe, v9probe, gc, spring, https, swift, features, jdk, api, pack)
 examples/      a Swift app that uses a Java library
 scripts/       check-*.sh parity scripts + ci.sh
 docs/          milestone findings, roadmaps, scope ledger
@@ -226,6 +251,7 @@ scripts/check-phase6.sh    # reference comparison, reflection, JDK statics parit
 scripts/check-phase7.sh    # precompiled libraries
 scripts/check-phase8.sh    # cache + parallelism
 scripts/check-phase9.sh    # admitted OpenJDK classes (needs jmods)
+scripts/check-packs.sh     # dependency packs, cross-project reuse, JDK/Spring pack workflow
 scripts/check-reflection.sh # --reflection=full parity
 scripts/check-fwprobe.sh   # DI, proxy, and annotation patterns
 scripts/check-v9.sh        # the probes behind the v9 contract

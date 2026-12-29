@@ -21,11 +21,19 @@ public struct LibClassMeta: Sendable, Codable, Hashable {
     public var interfaces: [String]
     public var accessFlags: UInt16
     public var fields: [LibMember]
+    /// Methods compiled into the sibling archive (and abstract/native
+    /// declarations that have no body to compile).
     public var methods: [LibMember]
+    /// Concrete methods whose declaration callers need for resolution, but
+    /// whose bodies are not in this archive (pack closures trap if reached).
+    /// They are deliberately not in `methods`, so a reachable call still gets
+    /// an actionable missing-library diagnostic.
+    public var uncompiledMethods: [LibMember]?
 
     public init(
         name: String, superClass: String?, interfaces: [String], accessFlags: UInt16,
-        fields: [LibMember], methods: [LibMember]
+        fields: [LibMember], methods: [LibMember],
+        uncompiledMethods: [LibMember]? = nil
     ) {
         self.name = name
         self.superClass = superClass
@@ -33,6 +41,7 @@ public struct LibClassMeta: Sendable, Codable, Hashable {
         self.accessFlags = accessFlags
         self.fields = fields
         self.methods = methods
+        self.uncompiledMethods = uncompiledMethods
     }
 }
 
@@ -46,18 +55,66 @@ public struct LibSlot: Sendable, Codable, Hashable {
     }
 }
 
+/// One entry of a library's compact (shared) vtable numbering. Signatures
+/// that no single class has together may share an index, so the table is a
+/// map rather than an ordered array. Dependency packs record this map so
+/// consumers compile new modules with the same slot numbers.
+public struct LibVtableNumber: Sendable, Codable, Hashable {
+    public var name: String
+    public var descriptor: String
+    public var index: Int
+
+    public init(name: String, descriptor: String, index: Int) {
+        self.name = name
+        self.descriptor = descriptor
+        self.index = index
+    }
+}
+
 /// One class file taken from a pinned OpenJDK `java.base` jmod.
 public struct OpenJDKClassProvenance: Sendable, Codable {
     public var name: String
     public var entry: String
     public var sha256: String
     public var size: Int
+    /// JMOD module the entry came from, when it is not `java.base` (or
+    /// `runtime` for Spacebound's runtime-overlay class files).
+    public var module: String?
 
-    public init(name: String, entry: String, sha256: String, size: Int) {
+    public init(name: String, entry: String, sha256: String, size: Int, module: String? = nil) {
         self.name = name
         self.entry = entry
         self.sha256 = sha256
         self.size = size
+        self.module = module
+    }
+}
+
+/// Runtime capabilities a library's compiled bodies depend on. A consumer
+/// build must register the same launcher tables (generic reflection, charset
+/// conversions, resources, proxy dispatch) even though it does not scan the
+/// library's method bodies.
+public struct LibRuntimeFeatures: Sendable, Codable, Hashable {
+    public var readsGenerics: Bool
+    public var convertsCharsets: Bool
+    public var findsResources: Bool
+    public var makesProxies: Bool
+
+    public init(
+        readsGenerics: Bool = false, convertsCharsets: Bool = false,
+        findsResources: Bool = false, makesProxies: Bool = false
+    ) {
+        self.readsGenerics = readsGenerics
+        self.convertsCharsets = convertsCharsets
+        self.findsResources = findsResources
+        self.makesProxies = makesProxies
+    }
+
+    public mutating func merge(_ other: LibRuntimeFeatures) {
+        readsGenerics = readsGenerics || other.readsGenerics
+        convertsCharsets = convertsCharsets || other.convertsCharsets
+        findsResources = findsResources || other.findsResources
+        makesProxies = makesProxies || other.makesProxies
     }
 }
 
@@ -104,6 +161,12 @@ public struct LibMeta: Sendable, Codable {
     /// Consumers seed their numbering with these, in `--lib` order, then
     /// append new methods — so slots agree across artifacts.
     public var vtableSlots: [LibSlot]
+    /// Compact shared numbering used by newer dependency packs. When present,
+    /// consumers use these exact numbers instead of the linear table and add
+    /// their own signatures above the highest recorded index.
+    public var vtableNumbers: [LibVtableNumber]?
+    /// Runtime capabilities the archive's bodies depend on.
+    public var features: LibRuntimeFeatures?
     /// Target triple this archive was compiled for. Nil on metadata
     /// written before phase 9.
     public var target: String?
@@ -121,12 +184,15 @@ public struct LibMeta: Sendable, Codable {
     public init(
         format: Int, archive: String, classes: [LibClassMeta], vtableSlots: [LibSlot],
         target: String? = nil, runtimeABI: Int? = nil, openjdk: OpenJDKIdentity? = nil,
-        roots: [String]? = nil, archiveSha256: String? = nil
+        roots: [String]? = nil, archiveSha256: String? = nil,
+        vtableNumbers: [LibVtableNumber]? = nil, features: LibRuntimeFeatures? = nil
     ) {
         self.format = format
         self.archive = archive
         self.classes = classes
         self.vtableSlots = vtableSlots
+        self.vtableNumbers = vtableNumbers
+        self.features = features
         self.target = target
         self.runtimeABI = runtimeABI
         self.openjdk = openjdk
@@ -135,7 +201,7 @@ public struct LibMeta: Sendable, Codable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case format, archive, classes, vtableSlots, target, runtimeABI, openjdk, roots, archiveSha256
+        case format, archive, classes, vtableSlots, vtableNumbers, features, target, runtimeABI, openjdk, roots, archiveSha256
     }
 
     public init(from decoder: Decoder) throws {
@@ -144,6 +210,8 @@ public struct LibMeta: Sendable, Codable {
         archive = try container.decode(String.self, forKey: .archive)
         classes = try container.decode([LibClassMeta].self, forKey: .classes)
         vtableSlots = try container.decode([LibSlot].self, forKey: .vtableSlots)
+        vtableNumbers = try container.decodeIfPresent([LibVtableNumber].self, forKey: .vtableNumbers)
+        features = try container.decodeIfPresent(LibRuntimeFeatures.self, forKey: .features)
         target = try container.decodeIfPresent(String.self, forKey: .target)
         runtimeABI = try container.decodeIfPresent(Int.self, forKey: .runtimeABI)
         openjdk = try container.decodeIfPresent(OpenJDKIdentity.self, forKey: .openjdk)
@@ -157,6 +225,8 @@ public struct LibMeta: Sendable, Codable {
         try container.encode(archive, forKey: .archive)
         try container.encode(classes, forKey: .classes)
         try container.encode(vtableSlots, forKey: .vtableSlots)
+        try container.encodeIfPresent(vtableNumbers, forKey: .vtableNumbers)
+        try container.encodeIfPresent(features, forKey: .features)
         try container.encodeIfPresent(target, forKey: .target)
         try container.encodeIfPresent(runtimeABI, forKey: .runtimeABI)
         try container.encodeIfPresent(openjdk, forKey: .openjdk)
@@ -182,7 +252,7 @@ public func syntheticClassFile(from meta: LibClassMeta) -> ClassFile {
             FieldInfo(
                 accessFlags: $0.accessFlags, name: $0.name, descriptor: $0.descriptor, attributes: [])
         },
-        methods: meta.methods.map {
+        methods: (meta.methods + (meta.uncompiledMethods ?? [])).map {
             MethodInfo(
                 accessFlags: $0.accessFlags, name: $0.name, descriptor: $0.descriptor,
                 attributes: [], code: nil)
