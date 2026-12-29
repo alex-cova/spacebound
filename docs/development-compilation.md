@@ -374,7 +374,12 @@ both. The updated build behavior removes the old `--lib` constraints:
 to create it: methods a different project reaches that were not reached by the
 probe produce the existing uncompiled-method diagnostic. Pack creation is
 currently a one-time ~89 s / ~380 MB archive for Boot (13.6k classes); its
-`pack.json` + `.sbmeta` JSON is ~50 MB total and is parsed on each build.
+`pack.json` + `.sbmeta` metadata is compact deterministic JSON (~34% smaller
+than the earlier pretty JSON; wire pack 1.23 MB → 0.81 MB, Boot `.sbmeta`
+50.5 MB → ~34.7 MB projected). `loadLibInfo` caches decoded metadata and
+successful archive validation per process and lets fingerprinting avoid
+building synthetic class files; each build still decodes the metadata once
+(`docs/development-evidence/pack-metadata/summary.json`).
 Non-class resources from the dependency inputs and upstream packs are stored
 in `resources.zip` and added as a build input automatically; dependency JARs
 are no longer needed for those, but `.class` resource bytes still come from

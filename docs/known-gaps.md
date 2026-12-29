@@ -59,6 +59,12 @@ ChaCha20-Poly1305 and AES-CBC have no native loop, so they are slow.
   and upstream packs into a validated `resources.zip` that consumer builds add
   automatically, so dependency JARs are no longer needed for ordinary
   resources (`.class` resource bytes still require dependency inputs).
+- Pack `.sbmeta` and `pack.json` metadata use compact deterministic JSON
+  (format 1 unchanged), and `loadLibInfo` reuses decoded metadata/validated
+  archives within a process while avoiding synthetic class construction during
+  fingerprinting. Wire pack metadata shrank 1,234,466 → 811,209 bytes (−34.3%);
+  `scripts/check-packs.sh` and `swift test` pass
+  (`docs/development-evidence/pack-metadata/summary.json`).
 - `finalize()V` overrides run once for unreachable objects created by `new`:
   the collector resurrects and queues them, and the reference handler thread
   runs the override (exceptions ignored). Verified by

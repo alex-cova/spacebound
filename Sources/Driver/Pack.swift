@@ -409,7 +409,7 @@ private func inputClassNames(
 private func copyPackLibrary(
     metaPath: String, into directory: URL, relativeTo staging: URL
 ) throws -> (stagedMeta: String, relative: String, archiveSha256: String?, classes: Int) {
-    let loaded = try loadLib(path: metaPath, target: nil)
+    let loaded = try loadLibInfo(path: metaPath, target: nil)
     let fm = FileManager.default
     try fm.createDirectory(at: directory, withIntermediateDirectories: true)
     let metaName = URL(fileURLWithPath: metaPath).lastPathComponent
@@ -478,7 +478,7 @@ public func runPackCreate(_ request: PackCreateRequest) throws -> PackCreateOutc
     var seenUpstream = Set<String>()
     func addUpstream(_ path: String) throws {
         let canonical = URL(fileURLWithPath: path).standardizedFileURL.path
-        let loaded = try loadLib(path: canonical, target: nil)
+        let loaded = try loadLibInfo(path: canonical, target: nil)
         let identity = (contentDigest(of: canonical) ?? canonical)
             + ":" + (contentDigest(of: loaded.archive) ?? loaded.archive)
         guard seenUpstream.insert(identity).inserted else { return }
@@ -529,7 +529,7 @@ public func runPackCreate(_ request: PackCreateRequest) throws -> PackCreateOutc
     }
     keyParts.append("upstream:\(upstreamPaths.count)")
     for path in upstreamPaths {
-        let loaded = try loadLib(path: path, target: nil)
+        let loaded = try loadLibInfo(path: path, target: nil)
         keyParts += [
             contentDigest(of: path) ?? "",
             contentDigest(of: loaded.archive) ?? "",
@@ -571,7 +571,7 @@ public func runPackCreate(_ request: PackCreateRequest) throws -> PackCreateOutc
         do {
             let resolved = try resolvePackReference(entryDir.path, cacheDir: request.cacheDir)
             for lib in resolved.libraries {
-                _ = try loadLib(path: lib, target: toolchain.targetTriple)
+                _ = try loadLibInfo(path: lib, target: toolchain.targetTriple)
             }
             try publishCurrent(existing)
         } catch {
@@ -665,8 +665,8 @@ public func runPackCreate(_ request: PackCreateRequest) throws -> PackCreateOutc
         let appNames = try inputClassNames(request.projectInputs, target: toolchain.targetTriple)
         var upstreamNames = Set<String>()
         for path in upstreamPaths {
-            let loaded = try loadLib(path: path, target: nil)
-            upstreamNames.formUnion(loaded.classes.keys)
+            let loaded = try loadLibInfo(path: path, target: nil)
+            upstreamNames.formUnion(loaded.meta.classes.map(\.name))
         }
         func packable(_ owner: String) -> Bool {
             if depNames.contains(owner) { return true }
@@ -752,7 +752,7 @@ public func runPackCreate(_ request: PackCreateRequest) throws -> PackCreateOutc
         features: probeFeatures))
 
     let ownMetaPath = stagingLibs.appendingPathComponent(ownLibraryName + ".sbmeta").path
-    let ownLoaded = try loadLib(path: ownMetaPath, target: toolchain.targetTriple)
+    let ownLoaded = try loadLibInfo(path: ownMetaPath, target: toolchain.targetTriple)
     let ownRelative = "libs/\(ownLibraryName).sbmeta"
     libraryManifest.append(PackLibrary(
         path: ownRelative,
@@ -785,7 +785,7 @@ public func runPackCreate(_ request: PackCreateRequest) throws -> PackCreateOutc
         options: options, inputs: provenance, openjdk: openjdk, resources: packedResources)
     do {
         let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        encoder.outputFormatting = [.sortedKeys]
         try encoder.encode(meta).write(
             to: staging.appendingPathComponent("pack.json"), options: .atomic)
     } catch {

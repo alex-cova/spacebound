@@ -1,0 +1,23 @@
+{
+  "date": "2026-12-29",
+  "host": "macOS 27.3 arm64, Swift 6.4.4, JDK 21.0.11",
+  "changes": [
+    ".sbmeta and pack.json are encoded as deterministic compact JSON (sortedKeys without prettyPrinted); format stays 1 and existing pretty JSON remains readable.",
+    "loadLibInfo(path:target:) decodes metadata without constructing synthetic ClassFiles; loadLib uses it for consumers that need classes.",
+    "Process-local caches reuse decoded LibMeta by path/file identity and successful archive SHA-256 validation by archive/file identity/expected digest; BuildRecord fingerprint and Pack callers use loadLibInfo when classes are not needed."
+  ],
+  "measurements": {
+    "wire_pack_sbmeta_before_bytes": 1234466,
+    "wire_pack_sbmeta_after_bytes": 811209,
+    "wire_pack_sbmeta_reduction_percent": 34.3,
+    "boot_pack_sbmeta_before_bytes": 50495508,
+    "boot_pack_sbmeta_compact_projection_bytes": 34742572,
+    "boot_pack_manifest_before_bytes": 1700551,
+    "boot_pack_manifest_compact_projection_bytes": 1279455,
+    "note": "Wire pack is an actual fresh check-packs.sh build; Boot projections apply the same compact JSON encoding to the measured phase-4 Boot pack metadata."
+  },
+  "gates": [
+    "scripts/check-packs.sh -> PHASE 4 PACKS PASSED (compact wire pack built, cross-project/module-index/resource/shadowing/JDK/Spring checks)",
+    "swift test -> 236 tests passed"
+  ]
+}

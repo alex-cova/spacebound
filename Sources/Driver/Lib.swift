@@ -847,8 +847,10 @@ public func runLib(_ request: LibRequest) throws {
         features: (request.exactRoots || request.features != nil
             || libFeatures != LibRuntimeFeatures()) ? libFeatures : nil)
     do {
+        // Metadata is a cache artifact: compact deterministic JSON keeps the
+        // large pack libraries smaller and faster to decode.
         let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        encoder.outputFormatting = [.sortedKeys]
         try encoder.encode(meta).write(to: metaURL, options: .atomic)
     } catch {
         try failKeepingTemp(BuildError.io("cannot write \(metaURL.path): \(error)"))
