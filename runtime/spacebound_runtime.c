@@ -14547,6 +14547,8 @@ int spacebound_crc32_memory(int crc, long long address, int from, int count) {
     return (int)~crc_of(~(uint32_t)crc, (const uint8_t *)(intptr_t)address + from, count, &crc32_table);
 }
 
+#include "sb_aes.h"
+
 // URLConnection.guessContentTypeFromName: the types in the JDK's
 // sun/net/www/content-types.properties, sorted by file extension.
 static const char *const content_types[][2] = {

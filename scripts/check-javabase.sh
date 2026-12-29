@@ -19,7 +19,7 @@ swift build
 rm -rf "$OUT" "$NATIVE_OUT"
 mkdir -p "$OUT/plain" "$OUT/host" "$OUT/carrier" "$OUT/base" "$OUT/app" "$NATIVE_OUT"
 
-javac --release 21 -d "$OUT/plain" "$FIX"/src/ClassMetadata.java "$FIX"/src/OptionalReflection.java "$FIX"/src/ApiGaps.java "$FIX"/src/VirtualThreadPaths.java "$FIX"/src/RuntimeApis.java "$FIX"/src/CaseMapping.java "$FIX"/src/LibraryGaps.java "$FIX"/src/Interrupts.java "$FIX"/src/XmlSignatures.java
+javac --release 21 -d "$OUT/plain" "$FIX"/src/ClassMetadata.java "$FIX"/src/OptionalReflection.java "$FIX"/src/ApiGaps.java "$FIX"/src/VirtualThreadPaths.java "$FIX"/src/RuntimeApis.java "$FIX"/src/CaseMapping.java "$FIX"/src/LibraryGaps.java "$FIX"/src/Interrupts.java "$FIX"/src/XmlSignatures.java "$FIX"/src/AesModes.java
 javac --release 21 --patch-module java.base="$FIX/src/modulebase" -d "$OUT/base" \
   "$FIX"/src/modulebase/java/lang/ModuleAccessBase.java
 javac --release 21 -cp "$OUT/base" -d "$OUT/app" "$FIX"/src/moduleapp/fixture/app/ModuleAccess.java
@@ -56,6 +56,7 @@ check CaseMapping CaseMapping "$OUT/plain"
 check LibraryGaps LibraryGaps "$OUT/plain"
 check Interrupts Interrupts "$OUT/plain"
 check XmlSignatures XmlSignatures "$OUT/plain"
+check AesModes AesModes "$OUT/plain"
 
 # Sealing is in the manifest, so this one is a jar.
 mkdir -p "$OUT/sealed"
