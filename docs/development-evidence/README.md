@@ -51,6 +51,12 @@ with `jmods`). Do not treat these as a guarantee for another host/toolchain.
   the dependency directory/JAR on the build input list.
 - `replay-fast-paths/summary.json` — LangCore body-edit before/after for the
   already-applied-action fast paths in reachability summary replay.
+- `reachability-continuation/summary.json` — Boot `--dev` cold + body-edit
+  before/after stats and three-pass `--verify-reachability` for monotonic
+  reachability session continuation (with rewritten-class fallback).
+- `stack-slots/summary.json` — `StackSlots` GC fixture before/after output and
+  `check-gc.sh`/`swift test` results for clearing generated reference stack
+  slots.
 
 ## LangCore benchmark
 

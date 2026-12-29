@@ -67,6 +67,22 @@ ChaCha20-Poly1305 and AES-CBC have no native loop, so they are slow.
 - Reachability summary replay short-circuits already-applied class, object,
   initialization, enqueue and member-type actions; LangCore replay fell from
   279 ms to 264 ms in the local debug measurement.
+- Monotonic reachability session continuation reuses one session across
+  `findReachable` passes instead of replaying the closure; it falls back to a
+  fresh session when a class file is rewritten (Boot pass 3 regenerates its
+  generated `CallClass`). On the Boot body-edit benchmark, total fell 24.45 s →
+  20.58 s, reachability 13.51 s → 9.75 s, replay 9.53 s → 6.62 s and scan calls
+  266,693 → 177,993; all 3 passes pass `--verify-reachability`
+  (`docs/development-evidence/reachability-continuation/summary.json`). Boot
+  cold fell 73.11 s → 65.74 s; the <1 s edit target remains unmet.
+- Codegen zeroes reference-capable frame locals/operand slots on entry, clears
+  popped reference slots, and clears reference slots on return/unwind.
+  `fixtures/gc/src/StackSlots.java` now clears the dead object like the JVM in
+  normal and GC-stress modes (`cleared=true live=true`, baseline
+  `cleared=false`), with `scripts/check-gc.sh` and 234 `swift test` tests
+  passing (`docs/development-evidence/stack-slots/summary.json`). Registers,
+  C runtime frames and dead locals within a live frame remain conservatively
+  scanned, so the broader gap is only partly mitigated.
 
 ## Confirmed and open
 
@@ -76,7 +92,7 @@ ChaCha20-Poly1305 and AES-CBC have no native loop, so they are slow.
 | `ftp` and `mailto` URLs; `isReachable` of a local address is false | 3 |
 | `Pattern.CANON_EQ`; more than 63 groups | 4 |
 | `HotSpotDiagnosticMXBean` options, `jar:` resource URLs, `MethodHandle.describeConstable` | 5 |
-| Conservative stack scanning can retain stale garbage | not planned yet |
+| Conservative registers/C frames and dead locals in live frames can still retain stale garbage (compiled reference frame slots are now cleared) | GC/runtime (partly mitigated) |
 | `toLowerCase()` and `toUpperCase()` ignore a Turkish, Azeri or Lithuanian default locale | not planned yet |
 
 ## Not probed yet

@@ -65,6 +65,18 @@ check GcGenerations 1000 97
 check GcMoves 20000
 check GcBuilders 1000 97
 check StackObjects 1000 97
+# StackSlots relies on an explicit System.gc(), which collecting-off mode
+# disables, so run it like FinalizerTest with collection enabled/stressed.
+"$SPACEBOUND" build -o "$NATIVE_OUT/StackSlots" --main-class StackSlots \
+  --jdk "$JAVA_HOME" "$CLASSES" > "$NATIVE_OUT/StackSlots.build.log" 2>&1 || {
+  echo "FAIL StackSlots: spacebound build failed"; tail -5 "$NATIVE_OUT/StackSlots.build.log"; fail=1
+}
+if [ -x "$NATIVE_OUT/StackSlots" ]; then
+  java -cp "$CLASSES" StackSlots >"$NATIVE_OUT/StackSlots.jvm.out" 2>&1
+  run "StackSlots on" StackSlots SPACEBOUND_GC=1
+  run "StackSlots stress=1000" StackSlots SPACEBOUND_GC_STRESS=1000 SPACEBOUND_GC_VERIFY=1
+  run "StackSlots stress=97" StackSlots SPACEBOUND_GC_STRESS=97 SPACEBOUND_GC_VERIFY=1
+fi
 check AllocDrop 20000
 check NoGarbage
 # finalize() runs once for dead objects with overrides, and an exception from

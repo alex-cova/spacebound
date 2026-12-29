@@ -1,0 +1,17 @@
+{
+  "date": "2026-12-29",
+  "host": "macOS 27.3 arm64, Apple M1 Pro, Swift 6.4.4, Apple Clang 21.0.0, JDK 21.0.11",
+  "fixture": "fixtures/gc/src/StackSlots.java",
+  "jvm_output": "cleared=true\nlive=true\n",
+  "before_baseline_output": "cleared=false\nlive=true\n",
+  "after_candidate_output": "cleared=true\nlive=true\n",
+  "changes": [
+    "MethodEmitter computes reference-capable local and operand slots from dataflow frames, zeroes them on entry and clears them on return/unwind paths.",
+    "Popped reference operand slots are zeroed after non-terminator instructions and block entries clear slots above the entry depth; handler entry writes the caught exception into the cleared frame."
+  ],
+  "gates": [
+    "PATH=<JDK21>/bin:$PATH scripts/check-gc.sh -> StackSlots on/stress=1000/stress=97 ok, GC PASSED",
+    "swift test -> 234 tests passed"
+  ],
+  "remaining": "Conservative scanning still scans registers, C runtime frames and dead locals within an active frame; residual retention possible."
+}

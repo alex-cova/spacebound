@@ -150,6 +150,7 @@ public final class ReachabilitySession {
     let sameArchive: ((String, String) -> Bool)?
     var expressions: ExpressionNames
     var hints: [ReachabilityHint]
+    let inputRequirements: ReflectionRequirements
     let stopsAt: (_ caller: String, _ owner: String, _ member: (name: String, descriptor: String)?) -> Bool
     let hasRuntimeBody: (MethodRef) -> Bool
     let findServiceProviders: () -> [String: [String]]
@@ -233,11 +234,11 @@ public final class ReachabilitySession {
     private var summaryRecording: [ScanAction]?
     private var summaryDepth = 0
     let summaryConfigKey: String
-    let summaryStateKey: String
-    let summaryInitialClassKey: String
+    var summaryStateKey: String
+    var summaryInitialClassKey: String
     var summaryDeadVariant: String
-    let summaryVariantPool0: String
-    let summaryVariantPool1: String
+    var summaryVariantPool0: String
+    var summaryVariantPool1: String
     var summaryVariantDeadPool0: String
     var summaryVariantDeadPool1: String
     var deadSkipped = Set<MethodRef>()
@@ -251,6 +252,21 @@ public final class ReachabilitySession {
     private var resolveCache: [ResolveKey: ResolvedMethod] = [:]
     private var superChainCache: [String: [String]] = [:]
     private var interfacesCache: [String: [String]] = [:]
+    /// Callers that saw a class missing when they named one of its members.
+    /// Once the class is loaded, those callers are scanned again live so the
+    /// continued session matches one that had the class from the start.
+    private var pendingExternalCallers: [String: Set<MethodRef>] = [:]
+    private var pendingRescans: [MethodRef] = []
+    private var pendingRescanSet = Set<MethodRef>()
+    private var pendingNotes: [String] = []
+    private var pendingNoteSet = Set<String>()
+    private var pendingMemberTypeRetries: [String] = []
+    private var pendingMemberTypeRetrySet = Set<String>()
+    private var deferredMemberTypes = Set<String>()
+    private var loadedMissingNamedTypes = Set<String>()
+    private var missingNamedTypes = Set<String>()
+    private var generatedMemberClasses: [String: String] = [:]
+    private var retryThrowableCopies = false
 
     public init(
         entries: [MethodRef], classes: [String: ClassFile], includeObjectToString: Bool,
@@ -278,6 +294,7 @@ public final class ReachabilitySession {
         self.sameArchive = sameArchive
         self.expressions = expressions
         self.hints = hints
+        self.inputRequirements = requirements
         analyzedSpringBeans = Set(requirements.compactMap { requirement, origins in
             guard case .type(let name) = requirement.target,
                 origins.contains(.springComponent)
@@ -319,8 +336,97 @@ public final class ReachabilitySession {
         result.deadInvokes = deadInvokes
     }
 
+    private func refreshSummaryVariants() {
+        let base = summaryConfigKey + "|state=" + summaryStateKey + "|initial=" + summaryInitialClassKey
+        summaryVariantPool0 = base + "|pool=0"
+        summaryVariantPool1 = base + "|pool=1"
+        summaryVariantDeadPool0 = base + "|pool=0|" + summaryDeadVariant
+        summaryVariantDeadPool1 = base + "|pool=1|" + summaryDeadVariant
+    }
+
+    /// Continue this session for a later build pass that only appends roots,
+    /// expression names or synthetic call classes. All changes are additive, so
+    /// the existing reachable graph and work caches stay valid; only the new
+    /// effects are queued for the next `run`. Returns false when anything was
+    /// removed or changed in a way that needs a fresh session.
+    @discardableResult
+    public func extend(
+        entries newEntries: [MethodRef], expressions newExpressions: ExpressionNames,
+        classes newClasses: [String: ClassFile], includeObjectToString newInclude: Bool,
+        hints newHints: [ReachabilityHint], requirements newRequirements: ReflectionRequirements,
+        configKey newConfigKey: String, stateKey newStateKey: String,
+        initialClassKey newInitialClassKey: String
+    ) -> Bool {
+        guard started, queue.isEmpty, reflectionQueue.isEmpty, conditional.isEmpty,
+            annotated.isEmpty, signed.isEmpty, !listsMembers,
+            !(includeObjectToString && !newInclude),
+            summaryConfigKey == newConfigKey,
+            hints == newHints, inputRequirements == newRequirements,
+            newExpressions.methods.isSuperset(of: expressions.methods),
+            newExpressions.fields.isSuperset(of: expressions.fields),
+            newExpressions.types.isSuperset(of: expressions.types),
+            newEntries.count >= entries.count,
+            Array(newEntries.prefix(entries.count)) == entries
+        else { return false }
+        var addedClasses: [ClassFile] = []
+        for (name, newFile) in newClasses {
+            guard let old = workingClasses[name] else {
+                // Only generated call classes may appear between passes. They
+                // are not named by existing bytecode, so old scans stay valid.
+                guard CallClass.contains(name) else { return false }
+                addedClasses.append(newFile)
+                continue
+            }
+            if old.sourceDigest != newFile.sourceDigest
+                || old.accessFlags != newFile.accessFlags
+                || old.methods.count != newFile.methods.count
+                || old.fields.count != newFile.fields.count
+            {
+                // A rewritten call class can change what its methods call, so
+                // a fresh session is needed.
+                return false
+            }
+        }
+        for name in workingClasses.keys where newClasses[name] == nil { return false }
+        let addedMethods = newExpressions.methods.subtracting(expressions.methods)
+        let addedTypes = newExpressions.types.subtracting(expressions.types)
+        if !addedClasses.isEmpty {
+            for file in addedClasses {
+                workingClasses[file.thisClass] = file
+                hierarchy.add(file)
+            }
+            resolveCache.removeAll(keepingCapacity: true)
+            superChainCache.removeAll(keepingCapacity: true)
+            interfacesCache.removeAll(keepingCapacity: true)
+            retryThrowableCopies = true
+        }
+        expressions = newExpressions
+        let newRoots = Array(newEntries[entries.count...])
+        entries = newEntries
+        entryClasses.formUnion(newRoots.map(\.className))
+        summaryStateKey = newStateKey
+        summaryInitialClassKey = newInitialClassKey
+        refreshSummaryVariants()
+        scanned = nil
+        if !addedTypes.isEmpty {
+            for type in addedTypes.sorted() { keepExpressionType(type) }
+        }
+        if !addedMethods.isEmpty {
+            for name in classOrder { keepExpressionMethods(of: name, names: addedMethods) }
+        }
+        for root in newRoots {
+            // A fresh session enqueues every entry before scanning, so no root
+            // carries a "found in" parent.
+            result.foundIn.removeValue(forKey: root)
+            noteInitialized(root.className)
+            enqueue(root)
+        }
+        return true
+    }
+
     /// The classes currently loaded, including those loaded during the search.
     public var loadedClasses: [String: ClassFile] { workingClasses }
+    public var currentDeadInvokes: Set<DeadInvoke> { deadInvokes }
 
     @inline(__always)
     private func record<T>(_ action: @autoclosure () -> ScanAction, _ body: () -> T) -> T {
@@ -359,6 +465,16 @@ public final class ReachabilitySession {
     }
     private func recordExternalClassValue(_ name: String) {
         _ = result.externalClasses.insert(name)
+        guard !hierarchy.isLoaded(name), let caller = scanned else { return }
+        pendingExternalCallers[name, default: []].insert(caller)
+    }
+
+    private func queueRescan(_ ref: MethodRef) {
+        if pendingRescanSet.insert(ref).inserted { pendingRescans.append(ref) }
+    }
+
+    private func queuePendingNote(_ name: String) {
+        if pendingNoteSet.insert(name).inserted { pendingNotes.append(name) }
     }
     private func recordDynamicSiteValue(_ site: DynamicSite) {
         _ = result.dynamicSites.insert(site)
@@ -413,6 +529,16 @@ public final class ReachabilitySession {
         record(.serviceHint(hint)) { applyServiceHint(hint) }
     }
 
+    /// A copy of the result with named types that only became loadable after
+    /// they were first seen. The live session keeps its own state unchanged so
+    /// later proxy/reflection expansions match a fresh pass.
+    private func returnedResult() -> ReachabilityResult {
+        guard !loadedMissingNamedTypes.isEmpty else { return result }
+        var copy = result
+        copy.namedClasses.formUnion(loadedMissingNamedTypes)
+        return copy
+    }
+
     /// Run the search, or continue from the previous run when `deadInvokes`
     /// only removed suppressions and `includeObjectToString` only turned on.
     /// Returns nil when the change would remove edges or sites; the caller
@@ -425,7 +551,7 @@ public final class ReachabilitySession {
             start()
             started = true
             drain()
-            return result
+            return returnedResult()
         }
         guard newDead.isSubset(of: deadInvokes) else { return nil }
         guard !(includeObjectToString && !newInclude) else { return nil }
@@ -441,7 +567,7 @@ public final class ReachabilitySession {
             for ref in deadSkippedOrder { scan(ref) }
         }
         drain()
-        return result
+        return returnedResult()
     }
 
     func noteDeadSkipped(_ ref: MethodRef) {
@@ -510,9 +636,27 @@ public final class ReachabilitySession {
                 noteAnnotations(of: next)
             } else if let next = signed.popLast() {
                 noteSignatures(of: next)
+            } else if let name = pendingMemberTypeRetries.popLast() {
+                pendingMemberTypeRetrySet.remove(name)
+                noteMemberTypes(of: name)
+            } else if let name = pendingNotes.popLast() {
+                pendingNoteSet.remove(name)
+                noteClass(name)
+            } else if let ref = pendingRescans.popLast() {
+                pendingRescanSet.remove(ref)
+                scanForced(ref)
+            } else if retryThrowableCopies {
+                retryThrowableCopies = false
+                if usesThreadPool {
+                    for name in result.initializedClasses.sorted() { keepCopyConstructor(of: name) }
+                }
             } else if listsMembers {
                 listsMembers = false
-                for name in classesWithMembers where !hierarchy.isLoaded(name) { noteClass(MemberClass.prefix + name) }
+                for name in classesWithMembers where !hierarchy.isLoaded(name) {
+                    let member = MemberClass.prefix + name
+                    generatedMemberClasses[name] = member
+                    noteClass(member)
+                }
             } else {
                 guard keepsNamedConstructors, result.makesProxies else { return }
                 // Reflection answers with all methods of an interface or with
@@ -545,6 +689,30 @@ public final class ReachabilitySession {
         guard let classFile = loadedFile else { return }
         workingClasses[name] = classFile
         hierarchy.add(classFile)
+        if let member = generatedMemberClasses.removeValue(forKey: name),
+            result.classes.remove(member) != nil
+        {
+            classOrder.removeAll { $0 == member }
+            result.initializedClasses.remove(member)
+            result.classesWithObjects.remove(member)
+            result.namedClasses.remove(member)
+            result.classesOfJDK.remove(member)
+            signed.removeAll { $0 == member }
+            annotated.removeAll { $0 == member }
+        }
+        retryThrowableCopies = true
+        if deferredMemberTypes.remove(name) != nil {
+            if pendingMemberTypeRetrySet.insert(name).inserted { pendingMemberTypeRetries.append(name) }
+        }
+        if missingNamedTypes.remove(name) != nil {
+            loadedMissingNamedTypes.insert(name)
+        }
+        if result.externalClasses.remove(name) != nil { queuePendingNote(name) }
+        if let waiting = pendingExternalCallers.removeValue(forKey: name), !waiting.isEmpty {
+            for caller in waiting.sorted(by: {
+                ($0.className, $0.name, $0.descriptor) < ($1.className, $1.name, $1.descriptor)
+            }) { queueRescan(caller) }
+        }
         for pending in pendingReflection.removeValue(forKey: name) ?? [] {
             if followedReflection.contains(pending) || queuedReflection.contains(pending) { continue }
             queuedReflection.insert(pending)
@@ -682,13 +850,14 @@ public final class ReachabilitySession {
     /// Keep the methods of the JDK that expressions name, on every public class
     /// that the program has. Spring calls an override in any other class
     /// through the public class or interface that declares it.
-    func keepExpressionMethods(of name: String) {
+    func keepExpressionMethods(of name: String, names: Set<String>? = nil) {
         guard name.hasPrefix("java/") || name.hasPrefix("javax/"), let file = hierarchy.classes[name],
             (file.nesting?.accessFlags ?? file.accessFlags) & 0x0001 != 0
         else { return }
+        let wanted = names ?? expressions.methods
         let isInterface = file.accessFlags & 0x0200 != 0
         for method in file.methods
-        where method.accessFlags & 0x0001 != 0 && expressions.methods.contains(method.name) {
+        where method.accessFlags & 0x0001 != 0 && wanted.contains(method.name) {
             result.classesOfExpressions.insert(name)
             if method.accessFlags & 0x0008 == 0 {
                 recordSite(VirtualSite(
@@ -1020,7 +1189,10 @@ public final class ReachabilitySession {
         ensureLoaded(name)
         guard let file = hierarchy.classes[name],
             notedMemberTypes.insert(name).inserted
-        else { return }
+        else {
+            if hierarchy.classes[name] == nil { deferredMemberTypes.insert(name) }
+            return
+        }
         var names = Set<String>()
         for field in file.fields { names.formUnion(descriptorClassNames(field.descriptor)) }
         for method in file.methods { names.formUnion(descriptorClassNames(method.descriptor)) }
@@ -1030,6 +1202,8 @@ public final class ReachabilitySession {
             if hierarchy.isLoaded(type) {
                 noteClass(type)
                 result.namedClasses.insert(type)
+            } else {
+                missingNamedTypes.insert(type)
             }
         }
         }
@@ -1998,6 +2172,32 @@ public final class ReachabilitySession {
                 store.replaySeconds += Date().timeIntervalSince(replayStarted)
                 return
             }
+            summaryRecording = []
+            summaryDepth = 0
+            scanLive(ref: ref, classFile: classFile, method: method, code: code)
+            let actions = summaryRecording ?? []
+            summaryRecording = nil
+            summaryDepth = 0
+            store.record(ref, classDigest: digest, variant: variant, actions: actions)
+            return
+        }
+        summaryRecording = nil
+        summaryDepth = 0
+        scanLive(ref: ref, classFile: classFile, method: method, code: code)
+    }
+
+    /// Scan one caller again with its current hierarchy. Used when a class it
+    /// named while missing has since been loaded.
+    private func scanForced(_ ref: MethodRef) {
+        if scanned == ref { scanned = nil }
+        scanned = ref
+        guard let classFile = workingClasses[ref.className] else { return }
+        guard let method = classFile.methods.first(where: {
+            $0.name == ref.name && $0.descriptor == ref.descriptor
+        }) else { return }
+        guard let code = method.code else { return }
+        if let store = summaryStore, let digest = classFile.sourceDigest {
+            let variant = summaryVariant(for: ref)
             summaryRecording = []
             summaryDepth = 0
             scanLive(ref: ref, classFile: classFile, method: method, code: code)

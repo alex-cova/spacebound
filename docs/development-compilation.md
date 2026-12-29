@@ -184,16 +184,30 @@ Reachability now keeps persistent semantic summaries under
 - `loadShell` completes JDK superclass/interface shells from `java.base` while
   a class is loaded, so `findReachable` no longer needs a second full
   reachability pass after shell expansion (LangCore outer passes 2 → 1).
+- `findReachable` continues one `ReachabilitySession` across monotonic passes
+  that only append roots, expression names or generated `CallClass` classes
+  (`ReachabilitySession.extend`), instead of replaying the already-scanned
+  closure. A pass falls back to a fresh session when a class file is rewritten,
+  a root/expression is removed, or configuration changes; Boot's pass 3
+  rewrites its generated `spacebound/calls/java/lang/String` class for runtime
+  reflection, so Boot reports `continuation_reuses=1, continuation_rejects=1`.
+  Within a continued session, callers that saw a missing external class are
+  rescanned when it loads, delayed member-type work and throwable copy checks
+  are retried, and synthetic member classes are dropped once their real class
+  loads.
 - `--verify-reachability` (or `SPACEBOUND_VERIFY_REACHABILITY=1`) runs each
   incremental reachability computation and a fresh computation from the same
   initial classes, then fails the build if methods, classes, initialized/object
-  sets, external/dynamic/reflection facts, `foundIn` or loaded classes differ.
+  sets, external/dynamic/reflection facts, named classes or loaded classes
+  differ (`foundIn` is diagnostic-only and depends on traversal order, so a
+  continued session keeps its earlier finder).
 - New stats: `reachability_summary_hits`, `_misses`, `_recorded`, `_loaded`,
   `reachability_verified_passes`, `_load_seconds`, `_save_seconds`,
   `_delta_writes`, `_full_writes`, `_delta_rewrites`, `_full_compactions`,
   `_decode_seconds`, `_replay_seconds`, `_scan_seconds` and
-  `_scan_calls`; `cache_layers.reachability` reports hits/misses. An
-  up-to-date build reports `reachability: skipped`.
+  `_scan_calls`, plus `reachability_continuation_reuses` and
+  `reachability_continuation_rejects`; `cache_layers.reachability` reports
+  hits/misses. An up-to-date build reports `reachability: skipped`.
 - Body edits append new reachability summaries to `<context>.bin.delta` and
   format-collection changes to `<context>.fmt.delta`, leaving the base files
   untouched. Deltas are rewritten only while small and compact back into the
@@ -210,12 +224,17 @@ Reachability now keeps persistent semantic summaries under
 The summaries are conservative around semantic state: changed member shape,
 changed call state/initial classes, or a different compiler binary invalidates
 the affected context instead of guessing. Within a matching context, unchanged
-methods replay their recorded scan actions. Known limits: the summary file for
-Boot is 44 MiB and its format cache about 20 MiB (cold builds write them once;
-edits append small `.delta` sidecars instead of rewriting the base files),
-three reflection-driven `findReachable` passes each replay the reachable
-closure, and hierarchy/layout and searched-method/follow expansions are still
-recomputed.
+methods replay their recorded scan actions. On the Boot body-edit benchmark
+(JDK 21, release compiler, fresh cache) continuing the session across passes
+reduced edit total 24.45 s → **20.58 s** (−15.8%), reachability 13.51 s →
+**9.75 s** (−27.8%), summary replay 9.53 s → 6.62 s, and scan calls
+266,693 → 177,993; three passes verified equal (`--verify-reachability`).
+Cold Boot fell 73.11 s → 65.74 s (reachability 23.84 s → 16.84 s). Remaining
+limits: Boot's 44 MiB summary plus ~10 MiB format cache still need one-time
+cold writes (edits append a delta), pass 3 falls back to a fresh session when
+the generated call class is rewritten, and hierarchy/layout, searched-method/
+follow expansion and the <1 s Boot edit target remain open
+(`docs/development-evidence/reachability-continuation/summary.json`).
 
 ### Dependency packs (Phase 4)
 
@@ -358,7 +377,7 @@ compiler built from this tree. Baseline compiler was a clean worktree of
 | Gate | Result |
 |---|---|
 | `swift build -c release` | passed |
-| `swift test` (226 tests) | passed (adds 5 Watch watcher/session tests: snapshot exclusions, debounce, restart/keep process, opt-in restart/passthrough, help/validation; plus backend batching/count/byte/pipeline override and pack/LibMeta tests) |
+| `swift test` (234 tests) | passed (adds 5 Watch watcher/session tests: snapshot exclusions, debounce, restart/keep process, opt-in restart/passthrough, help/validation; plus backend batching/count/byte/pipeline override and pack/LibMeta tests) |
 | `scripts/check-packs.sh` | passed: cross-project shared-library pack, reuse, shadowing/duplicate rejection, module index with pack, JDK `.sbmeta` pack, Spring reflection Wire pack, pack list/show/path/clean |
 | `scripts/check-phase7.sh`, `scripts/check-phase9.sh` | passed after legacy archive-only cases opt into `--no-default-jdk` (new default-JDK-with-`--lib` behavior is covered by `check-packs.sh`) |
 | `KEEP_JAR=1 scripts/check-boot.sh --dev` | passed with the final release compiler (`ok natively` for default and formal profiles) |
@@ -390,8 +409,8 @@ compiler built from this tree. Baseline compiler was a clean worktree of
 | Reverted edit reuses prior cached objects | VERIFIED |
 | Corrupt index safe miss and atomic publish | VERIFIED |
 | Unchanged-build target (p95 < 250 ms) | VERIFIED after toolchain cache (see table below) |
-| Incremental reachability/analysis summaries (Phase 3) | PARTIAL — persistent method scan summaries + format-collection cache + shell loading + delta sidecar saves VERIFIED; full layout/hierarchy cache and early-pass skipping still missing |
-| Fresh-vs-incremental analysis verification beyond object hashes | VERIFIED for reachability (`--verify-reachability`; LangCore edit 1 pass, Boot edit 3 passes) and objects (`--verify-module-index`) |
+| Incremental reachability/analysis summaries (Phase 3) | PARTIAL — persistent summaries, format cache, shell loading, delta saves and monotonic session continuation VERIFIED (Boot edit 20.58 s, 3 verify passes); pass 3 fallback, hierarchy/layout cache and <1 s target still open |
+| Fresh-vs-incremental analysis verification beyond object hashes | VERIFIED for reachability (`--verify-reachability`; LangCore edit 1 pass, Boot edit 3 passes after session continuation) and objects (`--verify-module-index`) |
 | Precompiled JDK/Spring dependency packs (Phase 4) | VERIFIED — `pack` cache/create/list/show/path/clean, probe-derived Spring/Spring Boot packs, JDK pack, compact vtable numbers, `.sbmeta` features/declarations, `--lib` default-JDK/module-index/reachability-cache support, cross-project reuse and Boot benchmark |
 | Smarter Clang grouping/persistent workers/pipelining (Phase 5) | VERIFIED — persistent compile/finalize worker pools shared by build and lib, adaptive byte-balanced batches up to 64 modules with env overrides, codegen/Clang pipeline above 1,024 modules, backend stats/tests and before/after measurements (Boot −2.1%, pack create −3.3%, LangCore −0.6% within noise, no semantic/cache regressions) |
 | Watch/restart workflow (Phase 6) | VERIFIED — `spacebound watch` with recursive debounced polling, `--run/--no-run`, `--once`, opt-in `--restart`, `-- program args`, canonical output/stats/cache exclusions, keep-previous-process-on-error, SIGINT/SIGTERM child cleanup, shared `BuildOptions`, tests and `check-watch.sh` gate |
@@ -484,12 +503,12 @@ The baseline values are the 20-run medians from the earlier report below.
 | Boot edit with `--verify-reachability` | — | 44.12 s, 3 verified passes, linked | equal to fresh reachability on every pass |
 
 Other edit phases on LangCore remain: load 0.086 s, analyze 0.015 s, codegen
-0.138 s, Clang 0.128 s, link 0.144 s. On Boot edit: codegen 5.50 s, analyze
-0.51 s, Clang 0.23 s, link 1.24 s; 5 modules regenerate and 13,909 reuse
-(3 objects compiled). The Boot edit target (median < 1 s, p95 < 2 s) is still
-not met: most remaining reachability time is action replay across the three
-reflection-driven passes; the full layout/hierarchy pass and link/codegen
-remain.
+0.138 s, Clang 0.128 s, link 0.144 s. On Boot edit after session continuation:
+total 20.58 s, reachability 9.75 s (replays of the remaining fresh pass and
+new pass-3 roots), codegen 5.55 s, analyze 0.53 s, Clang 0.17 s, link 1.26 s;
+5 modules regenerate and 13,909 reuse (3 objects compiled). The Boot edit
+target (median < 1 s, p95 < 2 s) is still not met: reachability replay/scanning,
+layout/hierarchy and link/codegen remain.
 
 ### Phase 4 dependency pack measurements
 
@@ -629,15 +648,14 @@ and the Clang probe is cached.
 ## Remaining work
 
 - **Milestone B (Phases 3–4)**: Phase 3 persistent reachability summaries,
-  format-collection cache, one-pass JDK shell loading and
-  `--verify-reachability` are implemented and verified (LangCore 0.344 → 0.132 s
-  edit reachability; Boot 22.5 → 15.5 s, total 33.4 → 26.4 s). Delta
-  sidecars now avoid the full 44 MiB summary and 20 MiB format-cache rewrites
-  on edits; remaining are replaying all three Boot reflection passes (~10 s),
-  searched-method/follow expansion, and cached hierarchy/layout; cold Boot
-  still pays the one-time base summary save. LangCore edit total is 0.77 s and
-  Boot edit 26.4 s (measured before the delta sidecars), so the <1 s Boot
-  target is still unmet.
+  format-collection cache, one-pass JDK shell loading,
+  `--verify-reachability` and monotonic session continuation are implemented
+  and verified. LangCore edit reachability is 0.132 s; Boot body edit is
+  24.45 s → 20.58 s total and 13.51 s → 9.75 s reachability after continuation
+  (cold 73.11 s → 65.74 s). Delta sidecars avoid full 44 MiB summary and
+  ~10 MiB format-cache rewrites on edits; remaining are the fresh pass-3
+  fallback when a generated call class is rewritten, searched-method/follow
+  expansion, cached hierarchy/layout, and the <1 s Boot target (still unmet).
   Phase 4 dependency packs, JDK/Spring workflows and cross-project reuse tests
   are implemented (project B 64.4 s → 6.7 s with a pack; one-time Boot pack
   creation 89 s). Pack creation is a representative closure; packs now carry

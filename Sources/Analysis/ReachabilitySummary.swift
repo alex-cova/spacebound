@@ -48,7 +48,7 @@ enum ScanAction: Sendable {
 /// Stable key for everything that changes which actions one method scan
 /// records. The dead-invoke set only matters for the Formatter arm class,
 /// appended per method by `summaryVariant`.
-func reachabilitySummaryConfigKey(
+public func reachabilitySummaryConfigKey(
     keepsNamedConstructors: Bool, externalOwnerSites: Bool, inferReflection: Bool,
     namedTextClasses: Set<String>?, inferenceClasses: Set<String>?
 ) -> String {

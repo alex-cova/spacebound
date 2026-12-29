@@ -734,6 +734,7 @@ private func buildExecutable(
     var expressions = ExpressionNames()
     var reachabilityPasses = 0
     var allFormats = false
+    let reachContinuation = ReachabilityContinuation()
     func findReachable() throws -> ReachabilityResult {
         func compute() -> ReachabilityResult {
             reachabilityPasses += 1
@@ -747,7 +748,8 @@ private func buildExecutable(
                 expressions: expressions, hints: hints, requirements: requirements,
                 inferReflection: applicationInference, inferenceClasses: applicationClasses,
                 findServiceProviders: { serviceProviders }, findClasses: classesNamed,
-                summaryStore: reachCache?.summaryStore, verifyIncremental: verifyReachability)
+                summaryStore: reachCache?.summaryStore, verifyIncremental: verifyReachability,
+                continuation: reachContinuation)
             allFormats = needsAllFormats(result)
             return result
         }
@@ -1235,6 +1237,8 @@ private func buildExecutable(
             "reflection_fallback_roots": appliedReflectionFallback ? applicationRoots.count : 0,
             "methods_analyzed": methodsAnalyzed,
             "reachability_outer_passes": reachabilityPasses,
+            "reachability_continuation_reuses": reachContinuation.extendedPasses,
+            "reachability_continuation_rejects": reachContinuation.rejectedPasses,
             "reachability_summary_hits": reachCache?.store?.hits ?? 0,
             "reachability_summary_misses": reachCache?.store?.misses ?? 0,
             "reachability_summary_recorded": reachCache?.store?.recorded ?? 0,
