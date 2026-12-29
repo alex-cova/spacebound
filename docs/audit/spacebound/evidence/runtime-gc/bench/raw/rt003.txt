@@ -1,0 +1,40 @@
+# HashSpread, --release builds: old = f9a4d44 (identity hash = address), new = working tree on a398015 (mixed address); jvm = Oracle 21.0.11. buckets_used is of the table HashMap would have for n keys; times are the best of the rounds, random-order get.
+== n rounds = 1000 2000
+   jvm n=1000 buckets_used=812/2048 random_get_ns hashmap=3.0 identityhashmap=2.5
+   old n=1000 buckets_used=128/2048 random_get_ns hashmap=13.0 identityhashmap=13.0
+   new n=1000 buckets_used=797/2048 random_get_ns hashmap=9.0 identityhashmap=8.0
+== n rounds = 20000 100
+   jvm n=20000 buckets_used=17228/65536 random_get_ns hashmap=5.1 identityhashmap=2.9
+   old n=20000 buckets_used=20000/65536 random_get_ns hashmap=15.7 identityhashmap=19.9
+   new n=20000 buckets_used=17400/65536 random_get_ns hashmap=13.7 identityhashmap=16.8
+== n rounds = 200000 10
+   jvm n=200000 buckets_used=166376/524288 random_get_ns hashmap=14.5 identityhashmap=9.3
+   old n=200000 buckets_used=63488/524288 random_get_ns hashmap=52.4 identityhashmap=33.0
+   new n=200000 buckets_used=168976/524288 random_get_ns hashmap=37.8 identityhashmap=27.6
+== n rounds = 2000000 3
+   jvm n=2000000 buckets_used=1591409/4194304 random_get_ns hashmap=66.4 identityhashmap=32.2
+   old n=2000000 buckets_used=253952/4194304 random_get_ns hashmap=198.0 identityhashmap=108.3
+   new n=2000000 buckets_used=1681996/4194304 random_get_ns hashmap=246.0 identityhashmap=189.5
+
+# Repeated, old and new alternating, 5 runs each (load average 11-18: another spacebound process outside this session was using the host). Best-of-rounds ns per random-order get:
+200000 10 old hashmap=47.5 identityhashmap=33.0
+200000 10 new hashmap=38.7 identityhashmap=28.4
+200000 10 old hashmap=51.0 identityhashmap=30.2
+200000 10 new hashmap=37.7 identityhashmap=26.9
+200000 10 old hashmap=56.1 identityhashmap=30.1
+200000 10 new hashmap=42.4 identityhashmap=36.2
+200000 10 old hashmap=56.3 identityhashmap=34.6
+200000 10 new hashmap=37.1 identityhashmap=25.9
+200000 10 old hashmap=46.6 identityhashmap=28.9
+200000 10 new hashmap=34.2 identityhashmap=24.9
+2000000 3 old hashmap=204.0 identityhashmap=103.5
+2000000 3 new hashmap=114.4 identityhashmap=74.1
+2000000 3 old hashmap=190.5 identityhashmap=109.5
+2000000 3 new hashmap=111.5 identityhashmap=73.6
+2000000 3 old hashmap=196.3 identityhashmap=105.9
+2000000 3 new hashmap=223.8 identityhashmap=136.5
+2000000 3 old hashmap=223.4 identityhashmap=117.0
+2000000 3 new hashmap=119.4 identityhashmap=78.3
+2000000 3 old hashmap=197.9 identityhashmap=107.0
+2000000 3 new hashmap=114.9 identityhashmap=80.3
+# medians: 200,000 keys HashMap old 51.0 new 37.7, IdentityHashMap old 30.2 new 26.9; 2,000,000 keys HashMap old 197.9 new 114.9, IdentityHashMap old 107.0 new 78.3
