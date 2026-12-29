@@ -14,4 +14,14 @@ public class Api {
         return (System.nanoTime() - started) / 1000000L;
     }
     public static int twice(int x) { return x * 2; }
+    public static String useGreeter(Greeter g, String name) {
+        return g.greet(name) + ":" + g.count(3) + ":" + g.fixed();
+    }
+    public static void collect() {
+        for (int i = 0; i < 4; i++) {
+            byte[] junk = new byte[1 << 20];
+            if (junk.length == 0) System.out.println("unreachable");
+        }
+        System.gc();
+    }
 }

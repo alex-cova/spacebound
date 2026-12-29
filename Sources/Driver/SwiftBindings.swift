@@ -66,7 +66,22 @@ private struct SwiftWriter {
             lines += ["", "/// Methods a Swift object implements for \(dotted(name)).",
                       "public protocol \(implName) {"] + reqs + ["}"]
         }
-        let callbackHelpers = (api.callbacks.isEmpty && api.callbackInterfaces.isEmpty) ? [] : callbackSupport()
+        for subclass in api.subclasses {
+            guard let declared = classes[subclass.baseName] else { continue }
+            let implName = subclassDelegateName(declared)
+            var reqs: [String] = []
+            for method in subclass.methods {
+                let params = method.parameters.map { parameter in
+                    "_ \(swiftName(parameter.name)): \(callbackParameterType(parameter.type, from: declared))"
+                }.joined(separator: ", ")
+                let ret = method.returns.map { " -> \(callbackResultType($0, from: declared))" } ?? ""
+                reqs.append("    func \(swiftName(swiftIdentifier(method.name)))(\(params)) throws\(ret)")
+            }
+            lines += ["", "/// Methods a Swift subclass of \(dotted(subclass.baseName)) overrides.",
+                      "public protocol \(implName) {"] + reqs + ["}"]
+        }
+        let needCallbacks = !api.callbacks.isEmpty || !api.callbackInterfaces.isEmpty || !api.subclasses.isEmpty
+        let callbackHelpers = needCallbacks ? callbackSupport() : []
         for name in aliases.sorted() {
             lines += ["", "public typealias \(identifier(name)) = \(defaultSpecialization(name))"]
         }
@@ -201,6 +216,41 @@ private struct SwiftWriter {
                 members.append(property(method, setter: method.kind == .getter(isStatic: false) ? setters[method.ref.name] : nil, in: type))
             } else {
                 members += functionVariants(method, in: type)
+            }
+        }
+        for subclass in api.subclasses where subclass.baseName == type.name {
+            for ctor in subclass.constructors {
+                guard let support = api.methods.first(where: {
+                    $0.kind == .support && $0.ref.name == ctor.supportName
+                }), let baseCtor = api.methods.first(where: {
+                    $0.kind == .constructor && $0.owner == type.name && $0.ref.descriptor == ctor.descriptor
+                }) else { continue }
+                let implName = subclassDelegateName(type)
+                let paramNames = baseCtor.parameters.indices.map { "arg\($0)" }
+                let params = zip(baseCtor.parameters, paramNames).enumerated().map { index, pair in
+                    let (base, name) = pair
+                    let swiftType: String
+                    if baseCtor.genericParameterTypes != nil {
+                        swiftType = genericParameterType(baseCtor, index: index, in: type)
+                    } else {
+                        let rendered = parameterType(base.type, from: type)
+                        swiftType = rendered + (base.type.isPrimitive ? "" : "?")
+                    }
+                    return "_ \(name): \(swiftType)"
+                }.joined(separator: ", ")
+                let signature = params.isEmpty
+                    ? "_ delegate: any \(implName)"
+                    : "_ delegate: any \(implName), \(params)"
+                let id = callbackIdentifier(type.name)
+                var factory = [
+                    "/// A Java \(dotted(type.name)) whose overridden methods call a Swift object.",
+                    "public static func withDelegate(\(signature)) throws -> Self! {",
+                    "    let __handler = try __makeSubclassHandler_\(id)(delegate)",
+                ]
+                let values = ["__handler"] + paramNames
+                factory += body(support, arguments: values, throwing: true, scope: type).map(indented)
+                factory.append("}")
+                members.append(factory)
             }
         }
         for (index, member) in members.enumerated() {
@@ -520,6 +570,10 @@ private struct SwiftWriter {
         return lines
     }
 
+    private func subclassDelegateName(_ declared: ExportedClass) -> String {
+        identifier(declared.path.map { $0.replacingOccurrences(of: "`", with: "") }.joined(separator: "_") + "SubclassDelegate")
+    }
+
     private func implementationProtocolName(_ declared: ExportedClass) -> String {
         declared.protocolName + "Delegate"
     }
@@ -592,7 +646,7 @@ private struct SwiftWriter {
                 "    let box = __SBClosureBox_\(id)(function)",
                 "    let context = Unmanaged.passRetained(box).toOpaque()",
                 "    var error = \(module)_error()",
-                "    let reference = \"\(name)\".withCString { \(module)_callback_new($0, context, __sbCallback_\(id), &error) }",
+                "    let reference = \"\(name)\".withCString { \(module)_callback_new($0, context, __sbCallback_\(id), __sbReleaseCallback, &error) }",
                 "    try __check(error)",
                 "    guard let reference else { fatalError(\"callback proxy was not created\") }",
                 "    return \(classType)(__taking: reference)",
@@ -653,7 +707,7 @@ private struct SwiftWriter {
                 "    let box = __SBDelegateBox_\(id)(object)",
                 "    let context = Unmanaged.passRetained(box).toOpaque()",
                 "    var error = \(module)_error()",
-                "    let reference = \"\(name)\".withCString { \(module)_callback_new($0, context, __sbDelegateCallback_\(id), &error) }",
+                "    let reference = \"\(name)\".withCString { \(module)_callback_new($0, context, __sbDelegateCallback_\(id), __sbReleaseCallback, &error) }",
                 "    try __check(error)",
                 "    guard let reference else { fatalError(\"callback proxy was not created\") }",
                 "    return \(classType)(__taking: reference)",
@@ -671,6 +725,80 @@ private struct SwiftWriter {
                 "        switch (__name, __descriptor) {",
             ]
             for method in methods {
+                lines.append("        case (\"\(method.name)\", \"\(method.descriptor)\"):")
+                var args: [String] = []
+                for (index, parameter) in method.parameters.enumerated() {
+                    let local = "__a\(index)"
+                    let type = callbackParameterType(parameter.type, from: scope)
+                    let expression = decodeCallbackValue(
+                        parameter.type, reference: "arguments?[\(index)]", from: scope)
+                    lines.append("            let \(local): \(type) = \(expression)")
+                    args.append(local)
+                }
+                let call = "try box.object.\(swiftName(swiftIdentifier(method.name)))(\(args.joined(separator: ", ")))"
+                if let returns = method.returns {
+                    lines.append("            let __result = \(call)")
+                    let expression = object(of: returns, "__result")
+                    lines.append("            let __made: JavaObject? = \(expression)")
+                    lines.append("            return __callbackRetain(__made)")
+                } else {
+                    lines.append("            _ = \(call)")
+                    lines.append("            return nil")
+                }
+            }
+            lines += [
+                "        default:",
+                "            return nil",
+                "        }",
+                "    } catch {",
+                "        let bytes = Array(String(describing: error).utf8)",
+                "        bytes.withUnsafeBufferPointer { buffer in",
+                "            \(module)_throw(buffer.baseAddress, Int64(buffer.count))",
+                "        }",
+                "        return nil",
+                "    }",
+                "}",
+            ]
+        }
+        // Subclass delegates: a generated Java adapter overrides base methods
+        // and calls a handler proxy backed by the Swift delegate.
+        for subclass in api.subclasses {
+            guard let declared = classes[subclass.baseName] else { continue }
+            let scope = declared
+            let id = callbackIdentifier(subclass.baseName)
+            let implName = subclassDelegateName(declared)
+            let boxName = "__SBSubclassBox_\(id)"
+            let makeName = "__makeSubclassHandler_\(id)"
+            let callbackName = "__sbSubclassHandler_\(id)"
+            lines += [
+                "",
+                "private final class \(boxName) {",
+                "    let object: any \(implName)",
+                "    init(_ object: any \(implName)) { self.object = object }",
+                "}",
+                "",
+                "private func \(makeName)(_ object: any \(implName)) throws -> JavaObject {",
+                "    let box = \(boxName)(object)",
+                "    let context = Unmanaged.passRetained(box).toOpaque()",
+                "    var error = \(module)_error()",
+                "    let reference = \"\(subclass.handlerName)\".withCString { \(module)_callback_new($0, context, \(callbackName), __sbReleaseCallback, &error) }",
+                "    try __check(error)",
+                "    guard let reference else { fatalError(\"subclass handler proxy was not created\") }",
+                "    return JavaObject(__taking: reference)",
+                "}",
+                "",
+                "private func \(callbackName)(",
+                "    _ context: UnsafeMutableRawPointer?, _ name: UnsafePointer<CChar>?, _ descriptor: UnsafePointer<CChar>?,",
+                "    _ arguments: UnsafeMutablePointer<UnsafeMutablePointer<\(module)_object>?>?, _ count: Int64",
+                ") -> UnsafeMutablePointer<\(module)_object>? {",
+                "    guard let context else { return nil }",
+                "    let box = Unmanaged<\(boxName)>.fromOpaque(context).takeUnretainedValue()",
+                "    let __name = name.map { String(cString: $0) } ?? \"\"",
+                "    let __descriptor = descriptor.map { String(cString: $0) } ?? \"\"",
+                "    do {",
+                "        switch (__name, __descriptor) {",
+            ]
+            for method in subclass.methods {
                 lines.append("        case (\"\(method.name)\", \"\(method.descriptor)\"):")
                 var args: [String] = []
                 for (index, parameter) in method.parameters.enumerated() {
@@ -1243,6 +1371,11 @@ private struct SwiftWriter {
             private func __callbackRetain(_ object: JavaObject?) -> UnsafeMutablePointer<\(module)_object>? {
                 guard let object else { return nil }
                 return \(module)_retain(object.__reference)
+            }
+
+            private func __sbReleaseCallback(_ context: UnsafeMutableRawPointer?) {
+                guard let context else { return }
+                Unmanaged<AnyObject>.fromOpaque(context).release()
             }
 
             """

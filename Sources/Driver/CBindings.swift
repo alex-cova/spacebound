@@ -172,8 +172,9 @@ func cHeader(_ api: ExportedAPI, module: String) -> String {
             "// reference owned by the callback, which releases it; the result is owned",
             "// by the runtime. Returning NULL with an exception pending throws it in Java.",
             "typedef \(names.object) *(*\(module)_callback_fn)(void *context, const char *name, const char *descriptor, \(names.object) **arguments, int64_t count);",
+            "typedef void (*\(module)_callback_release_fn)(void *context);",
             "// A Java proxy implementing the interface, whose methods call `function`.",
-            "\(module)_EXPORT \(names.object) *\(module)_callback_new(const char *interface_name, void *context, \(module)_callback_fn function, \(names.error) *error);",
+            "\(module)_EXPORT \(names.object) *\(module)_callback_new(const char *interface_name, void *context, \(module)_callback_fn function, \(module)_callback_release_fn release, \(names.error) *error);",
             "// A new reference to the same object, for returning from a callback.",
             "\(module)_EXPORT \(names.object) *\(module)_retain(\(names.object) *reference);",
             "// Throw a RuntimeException from a callback after it returns NULL.",
@@ -229,11 +230,11 @@ func exportedFunctions(
     }
     if api.hasCallbacks {
         lines += [
-            "\(module)_EXPORT \(names.object) *\(module)_callback_new(const char *interface_name, void *context, \(module)_callback_fn function, \(names.error) *error) {",
+            "\(module)_EXPORT \(names.object) *\(module)_callback_new(const char *interface_name, void *context, \(module)_callback_fn function, \(module)_callback_release_fn release, \(names.error) *error) {",
             "    \(names.object) *result = NULL;",
             "    spacebound_library_enter(start, __builtin_frame_address(0));",
             "    if (!spacebound_pending) {",
-            "        void *proxy = spacebound_library_new_callback(interface_name, context, (spacebound_native_callback_t)function);",
+            "        void *proxy = spacebound_library_new_callback(interface_name, context, (spacebound_native_callback_t)function, (spacebound_native_release_t)release);",
             "        if (!spacebound_pending && proxy) result = spacebound_library_reference(proxy);",
             "    }",
             "    spacebound_library_leave((spacebound_library_error_t *)error);",

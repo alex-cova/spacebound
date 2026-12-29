@@ -230,6 +230,20 @@ struct ExportedSAM: Sendable {
     var returns: ExportedType?
 }
 
+struct ExportedSubclassConstructor: Sendable {
+    var descriptor: String
+    var factoryName: String
+    var supportName: String
+}
+
+struct ExportedSubclass: Sendable {
+    var baseName: String
+    var adapterName: String
+    var handlerName: String
+    var methods: [ExportedSAM]
+    var constructors: [ExportedSubclassConstructor]
+}
+
 /// All that a library shows to Swift.
 struct ExportedAPI: Sendable {
     /// A class comes after its superclass.
@@ -241,8 +255,10 @@ struct ExportedAPI: Sendable {
     var interfaceMethods: [String: [ExportedSAM]] = [:]
     /// Interfaces whose proxy calls are emitted for Swift closures/delegates.
     var callbackInterfaces: Set<String> = []
-    /// Interface default methods that proxies for Swift callbacks use.
+    /// Interface default methods and adapter methods that callbacks use.
     var callbackRoots: [MethodRef] = []
+    /// Concrete classes that Swift can implement by subclass delegate.
+    var subclasses: [ExportedSubclass] = []
     var hasCallbacks: Bool { !callbackInterfaces.isEmpty }
     /// The classes with the methods that exported functions call, where that
     /// isn't a method of the library.
@@ -786,6 +802,94 @@ private struct ExportFinder {
                         className: current, name: method.name, descriptor: method.descriptor))
                 }
                 pending += file.interfaces
+            }
+        }
+        // Concrete classes implemented by a generated Java subclass and a
+        // Swift delegate. Abstract and final classes are left for later.
+        for name in sorted {
+            guard let file = try load(name)?.file, !isPlatformClassName(name),
+                file.accessFlags & 0x0001 != 0, file.accessFlags & 0x0200 == 0,
+                file.accessFlags & 0x0400 == 0, file.accessFlags & 0x0010 == 0
+            else { continue }
+            var methods: [ExportedSAM] = []
+            var seenMethods = Set<String>()
+            var currentClass: String? = name
+            while let className = currentClass, let classFile = try load(className)?.file {
+                if className != name, isPlatformClassName(className) { break }
+                for method in classFile.methods where method.name != "<init>" && method.name != "<clinit>" {
+                    let key = method.name + method.descriptor
+                    guard seenMethods.insert(key).inserted else { continue }
+                    guard method.accessFlags & 0x0008 == 0, method.accessFlags & 0x0002 == 0,
+                        method.accessFlags & 0x1040 == 0,
+                        (method.accessFlags & 0x0001 != 0 || method.accessFlags & 0x0004 != 0)
+                    else { continue }
+                    if method.accessFlags & 0x0010 != 0 { continue }
+                    let parsed = descriptorTypes(method.descriptor)
+                    let types = parsed.parameters.map { ExportedType(descriptor: $0) }
+                    let returns = ExportedType(descriptor: parsed.returns)
+                    guard !types.contains(where: { $0 == nil }),
+                        returns != nil || parsed.returns == "V" else { continue }
+                    methods.append(ExportedSAM(
+                        name: method.name, descriptor: method.descriptor,
+                        parameters: types.enumerated().map { ("arg\($0.offset)", $0.element!) },
+                        returns: returns))
+                }
+                guard let superName = classFile.superClass, !isPlatformClassName(superName) else { break }
+                currentClass = superName
+            }
+            guard !methods.isEmpty else { continue }
+            let publicConstructors = file.methods.filter { method in
+                method.name == "<init>" && method.accessFlags & 0x0001 != 0
+                    && api.methods.contains(where: { candidate in
+                        candidate.kind == .constructor && candidate.owner == name
+                            && candidate.ref.descriptor == method.descriptor
+                    })
+            }
+            guard !publicConstructors.isEmpty else { continue }
+            let baseIdent = identifier(name.replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "$", with: "_"))
+            let handlerName = "\(BridgeClass.prefix)\(name)$Handler"
+            let adapterName = "\(BridgeClass.prefix)\(name)$Adapter"
+            var adapterConstructors: [SubclassAdapterConstructor] = []
+            var constructors: [ExportedSubclassConstructor] = []
+            for (index, ctor) in publicConstructors.enumerated() {
+                let factoryName = "$sbNew\(index)"
+                adapterConstructors.append(SubclassAdapterConstructor(
+                    descriptor: ctor.descriptor, factoryName: factoryName))
+                constructors.append(ExportedSubclassConstructor(
+                    descriptor: ctor.descriptor, factoryName: factoryName,
+                    supportName: "subclass_\(baseIdent)_\(index)"))
+            }
+            let adapterMethods = methods.map { method -> SubclassAdapterMethod in
+                let flags = file.methods.first { $0.name == method.name && $0.descriptor == method.descriptor }?.accessFlags ?? 0x0001
+                return SubclassAdapterMethod(name: method.name, descriptor: method.descriptor, accessFlags: flags)
+            }
+            do {
+                let made = try SubclassAdapter.make(
+                    baseName: name, handlerName: handlerName, adapterName: adapterName,
+                    methods: adapterMethods, constructors: adapterConstructors)
+                api.bridges.append(made.adapter)
+                api.bridges.append(made.handler)
+                api.callbackInterfaces.insert(handlerName)
+                for method in methods {
+                    defaultRoots.append(MethodRef(className: adapterName, name: method.name, descriptor: method.descriptor))
+                }
+                for ctor in constructors {
+                    let factoryDescriptor = made.factories.first { $0.name == ctor.factoryName }!.descriptor
+                    let ref = MethodRef(className: adapterName, name: ctor.factoryName, descriptor: factoryDescriptor)
+                    let params = descriptorTypes(factoryDescriptor).parameters.compactMap(ExportedType.init)
+                    api.methods.append(ExportedMethod(
+                        kind: .support, ref: MethodRef(
+                            className: "java/util/SwiftMethods", name: ctor.supportName, descriptor: factoryDescriptor),
+                        owner: "java/util/SwiftMethods",
+                        parameters: params.enumerated().map { index, type in ("arg\(index)", type) },
+                        returns: .object(name), callee: ref))
+                    defaultRoots.append(ref)
+                }
+                api.subclasses.append(ExportedSubclass(
+                    baseName: name, adapterName: adapterName, handlerName: handlerName,
+                    methods: methods, constructors: constructors))
+            } catch {
+                // A shape this increment cannot subclass is skipped, not fatal.
             }
         }
         api.callbackRoots = defaultRoots

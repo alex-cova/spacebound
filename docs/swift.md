@@ -75,9 +75,10 @@ A class has its name without the package, and a member class is in the one aroun
 
 - **Functional interfaces** accept Swift closures in addition to the protocol parameter. A Java method `void run(Runnable r)` has an overload taking `{ ... }`, and Java invokes the closure through a native callback proxy. Closures and delegates may throw; a Swift error becomes a Java `RuntimeException` whose message is its description.
 - **Interfaces implemented in Swift**: every exported interface gets a generated `...ProtocolDelegate` with its abstract and default methods. Passing a Swift object conforming to it (or a closure for a functional interface) creates a Java proxy whose methods call the Swift implementation. Default methods are included in the delegate protocol, so the Swift implementation decides their behavior; an interface's default body is not inherited automatically.
+- **Concrete classes implemented in Swift**: every exported public non-final, non-abstract class gets a generated `...SubclassDelegate` protocol for the public/protected overridable methods declared by the class and its input superclasses. Static factories `Base.withDelegate(_ delegate:, ...base constructor arguments)` mirror the class's public constructors, create a generated Java subclass whose overridden methods call the Swift delegate, and return a `Base` wrapper. Abstract and final classes are not supported yet, nor are methods inherited only from JDK superclasses (including `Object`).
 - **Waiting methods** have `async throws` overloads alongside their synchronous methods. The synchronous call runs on a GCD worker thread (where it can block safely) and resumes the Swift task with the result or error. This covers common wait names such as `await*`, `wait*`, `join`, `sleep`, `take`, `put`, `lock`, `acquire`, `read`, `write`, `connect`, `accept`, and `Future`/`BlockingQueue`/`Semaphore` `get`/`poll`/`offer`/`try*`.
-- **Callback lifetime**: a created Java proxy keeps its Swift closure or delegate alive for the lifetime of the process; Java proxies do not currently run a native release hook when collected. Avoid creating an unbounded number of fresh callback proxies in a long-running process.
-- **Still not supported**: implementing a Java **class** (including abstract classes) in Swift. Interfaces and functional interfaces are supported; classes are not.
+- **Callback lifetime**: the runtime releases the Swift closure/delegate box when the Java proxy is collected by the garbage collector. A callback proxy that Java keeps alive keeps its closure/delegate alive; dropping it lets the next collection release it.
+- **Still not supported**: abstract and final Java classes implemented in Swift, and overriding methods inherited only from JDK superclasses.
 
 ### Collections and `Object`
 
@@ -111,7 +112,6 @@ The package has a static library, in an XCFramework on macOS. All of it is one o
 
 ## Not yet
 
-- Java classes (including abstract classes) implemented in Swift. Interfaces and functional interfaces are supported; classes still need a Java-side generated subclass and are not implemented yet.
-- Release of Swift callback contexts when Java proxy objects are collected (see the callback lifetime note above).
+- Abstract and final Java classes implemented in Swift, and overriding methods inherited only from JDK superclasses.
 
 `scripts/check-swift.sh` tests all of this against the JVM, including closures, interface delegates, generic types, async waiting methods, `--lib`, universal macOS slices and `--ios` package generation where the SDKs exist. On Linux, the package is an artifact bundle and needs no linker-path `unsafeFlags` or `objcopy` on `PATH`; it requires Swift 6.2 or newer for SE-0482.

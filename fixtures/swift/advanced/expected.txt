@@ -5,4 +5,6 @@ box one
 box two
 id 41
 greet hi!
+subclass HI:Bob:6:fixed
+released true
 async true

@@ -273,6 +273,7 @@ typedef struct {
     void *handler;
     spacebound_native_callback_t native_fn;
     void *native_context;
+    spacebound_native_release_t native_release;
 } spacebound_dynamic_proxy_t;
 
 typedef struct {
@@ -17995,6 +17996,7 @@ void *spacebound_proxy_new_instance(void *loader, void *interfaceArray, void *ha
     p->handler = handler;
     p->native_fn = NULL;
     p->native_context = NULL;
+    p->native_release = NULL;
     return p;
 }
 
@@ -33885,6 +33887,13 @@ static void sb_gc_clear_weak(void) {
 
 static void sb_gc_release(void *obj) {
     spacebound_class_t *cls = *(spacebound_class_t **)obj;
+    if (is_proxy_class(cls)) {
+        spacebound_dynamic_proxy_t *p = obj;
+        if (p->native_release && p->native_context) {
+            p->native_release(p->native_context);
+        }
+        return;
+    }
     if (is_thread_class(cls)) {
         spacebound_thread_obj_t *t = obj;
         if (t->started && !t->joined) {

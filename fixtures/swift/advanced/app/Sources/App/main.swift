@@ -25,6 +25,28 @@ let greeted = try Api.greet({ value in
 }, "hi")
 print("greet", greeted ?? "nil")
 
+final class GreeterImpl: GreeterSubclassDelegate {
+    func greet(_ arg0: String?) throws -> String? { "HI:" + (arg0 ?? "") }
+    func count(_ arg0: Int32) throws -> Int32 { arg0 * 2 }
+}
+let greeter = try Greeter.withDelegate(GreeterImpl(), "P:")
+print("subclass", (try Api.useGreeter(greeter, "Bob"))!)
+
+final class Token {
+    static var released = 0
+    deinit { Token.released += 1 }
+}
+do {
+    let token = Token()
+    let captured = try Box<String>("captured")
+    _ = try Api.apply({ a, b in
+        withExtendedLifetime((token, captured)) {}
+        return a + b
+    }, 1, 2)
+}
+for _ in 0..<6 { try Api.collect() }
+print("released", Token.released >= 1)
+
 let elapsed = try await runAsync()
 print("async", elapsed >= 20)
 

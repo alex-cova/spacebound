@@ -61,6 +61,15 @@ contract file was edited.
   async Swift context; top-level script code in Swift 5 mode prefers the sync
   overload.)
 
+- Concrete non-final, non-abstract Java classes can be implemented in Swift: a
+  generated Java subclass overrides the class's declared public/protected
+  methods and forwards to a native handler proxy backed by a Swift
+  `...SubclassDelegate`. Static `withDelegate` factories mirror public
+  constructors.
+- Native callback contexts are allocated as GC-managed native objects and
+  released when the Java proxy is collected; verified by a Swift `deinit`
+  counter with forced Java collections.
+
 ## Verified in this workspace
 
 - `swift test` — all test targets passed (227 tests across the test runs; visible skips for absent test.jar).
@@ -76,7 +85,6 @@ contract file was edited.
 
 ## Known remaining limits
 
-- Java classes (including abstract classes) implemented in Swift are still not
-  supported; interfaces and functional interfaces are.
-- Swift callback contexts are retained for the process lifetime (Java proxies
-  do not yet have a native release hook on collection).
+- Abstract and final Java classes implemented in Swift are not supported.
+- Overriding methods inherited only from JDK superclasses (including
+  `Object`) is not supported yet; methods from input superclasses are included.

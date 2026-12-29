@@ -498,7 +498,8 @@ void **spacebound_library_elements(void (*start)(void), void *reference, int64_t
 // is a library reference owned by the callback, which releases it. The result
 // is a library reference owned by the runtime, or NULL.
 void *spacebound_library_new_callback(
-    const char *interface_name, void *context, spacebound_native_callback_t function) {
+    const char *interface_name, void *context, spacebound_native_callback_t function,
+    spacebound_native_release_t release) {
     spacebound_class_t *iface = lookup(interface_name);
     if (!iface || !spacebound_class_is_interface(iface)) {
         spacebound_throw_builtin("java/lang/IllegalArgumentException", "not an interface");
@@ -508,11 +509,12 @@ void *spacebound_library_new_callback(
     if (!cls) {
         return NULL;
     }
-    spacebound_dynamic_proxy_t *p = alloc_struct(sizeof(spacebound_dynamic_proxy_t));
+    spacebound_dynamic_proxy_t *p = alloc_native(sizeof(spacebound_dynamic_proxy_t));
     p->cls = cls;
     p->handler = NULL;
     p->native_fn = function;
     p->native_context = context;
+    p->native_release = release;
     return p;
 }
 
