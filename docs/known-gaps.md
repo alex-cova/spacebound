@@ -82,13 +82,16 @@ ChaCha20-Poly1305 and AES-CBC have no native loop, so they are slow.
   drains; `follow` runs once per type per batch with only new names, uses
   per-class method-name buckets, and session `ancestors(of:)` results are
   cached. Cache-key hashing writes hex/decimal framing without per-byte or
-  per-part String allocations, and the module index hashes sorted
-  compiled/required method sets directly. On the Boot body-edit benchmark,
-  total fell 24.45 s → **14.79 s**, reachability 13.51 s → **4.85 s**, replay
-  9.53 s → 2.32 s, module-index 1.81 s → 1.33 s and scan calls 266,693 →
-  177,993; all 3 passes pass `--verify-reachability`. Cold Boot fell 73.11 s →
-  57.99 s; the <1 s edit target remains unmet
-  (`docs/development-evidence/module-index-fast/summary.json`,
+  per-part String allocations, the module index hashes sorted
+  compiled/required method sets directly, and cached module objects link
+  directly from the object cache instead of being hard-linked into the temp
+  directory. On the Boot body-edit benchmark, total fell 24.45 s →
+  **11.49 s**, reachability 13.51 s → **4.85 s**, replay 9.53 s → 2.32 s,
+  module generation 2.40 s → 0.36 s, module-index 1.81 s → 1.33 s and scan
+  calls 266,693 → 177,993; all 3 passes pass `--verify-reachability`. Cold
+  Boot fell 73.11 s → 58.01 s; the <1 s edit target remains unmet
+  (`docs/development-evidence/object-link-path/summary.json`,
+  `docs/development-evidence/module-index-fast/summary.json`,
   `docs/development-evidence/search-batch/summary.json`,
   `docs/development-evidence/layout-cache/summary.json`).
 - Structural layout/vtable caching persists `vtableSlots`,

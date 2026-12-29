@@ -1647,10 +1647,9 @@ private func buildExecutable(
     let generate = { @Sendable (className: String) throws -> GeneratedModule in
         let methods = moduleMethods[className] ?? []
         let unsupported = throwingMethods[className] ?? []
-        let base = temporaryName(for: className)
         var result = GeneratedModule(
             className: className, methodCount: methods.count,
-            llURL: tempDir.appendingPathComponent("\(base).ll"), oURL: tempDir.appendingPathComponent("\(base).o"))
+            llURL: tempDir.appendingPathComponent("unused.ll"), oURL: tempDir.appendingPathComponent("unused.o"))
         if className.utf8.count > longestClassName {
             result.diagnostics = [
                 UnsupportedDiagnostic(
@@ -1660,13 +1659,17 @@ private func buildExecutable(
             return result
         }
         if !verifyModuleIndex, let digest = earlierObjects[className],
-            compiler.fetch(digest: digest, output: result.oURL)
+            let cachedURL = compiler.cachedObjectURL(digest: digest)
         {
             result.digest = digest
             result.cached = true
             result.skippedIR = true
+            result.oURL = cachedURL
             return result
         }
+        let base = temporaryName(for: className)
+        result.llURL = tempDir.appendingPathComponent("\(base).ll")
+        result.oURL = tempDir.appendingPathComponent("\(base).o")
         let text: String
         var consulted: Set<String> = []
         if methods.isEmpty, unsupported.isEmpty {
@@ -1694,8 +1697,10 @@ private func buildExecutable(
             index.dependencies(in: text) + consulted.map(ModuleObjectIndex.inlineDependency)
         }
         result.inlines = consulted.count { inliningContext.inlineBodies[$0]?.isEmpty == false }
-        result.cached = compiler.fetch(digest: result.digest, output: result.oURL)
-        if !result.cached {
+        if let cachedURL = compiler.cachedObjectURL(digest: result.digest) {
+            result.cached = true
+            result.oURL = cachedURL
+        } else {
             do {
                 try text.write(to: result.llURL, atomically: false, encoding: .utf8)
             } catch {

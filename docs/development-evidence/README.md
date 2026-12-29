@@ -68,6 +68,9 @@ with `jmods`). Do not treat these as a guarantee for another host/toolchain.
   and process-local metadata cache details, with `check-packs.sh` gate.
 - `module-index-fast/summary.json` — Boot `--dev` cold/edit/verify stats after
   allocation-free cache-key hashing and direct module-index method-set hashing.
+- `object-link-path/summary.json` — Boot `--dev` cold/edit/verify stats after
+  linking cached objects directly from the object cache and avoiding temp
+  hard-links/paths for reused modules.
 
 ## LangCore benchmark
 

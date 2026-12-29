@@ -69,6 +69,11 @@ public struct ObjectCache: Sendable {
         }
     }
 
+    /// Record that a cached object was used, for prune's LRU.
+    public func touch(_ url: URL) {
+        utimes(url.path, nil)
+    }
+
     /// Put a cached object at `dst` (overwriting a stale temp file).
     public func fetch(key: String, to dst: URL) throws {
         guard let src = lookup(key: key) else {

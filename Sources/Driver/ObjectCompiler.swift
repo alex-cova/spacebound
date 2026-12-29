@@ -77,6 +77,14 @@ struct ObjectCompiler: Sendable {
         return (try? cache.fetch(key: digest, to: output)) != nil
     }
 
+    /// The cached object itself, without materializing a hard link or copy in
+    /// a temporary directory. The linker can read the cache file directly.
+    func cachedObjectURL(digest: String) -> URL? {
+        guard let cache, let url = cache.lookup(key: digest) else { return nil }
+        cache.touch(url)
+        return url
+    }
+
     /// One LLVM module of a batch, with the cache key of its object.
     struct IRJob: Sendable {
         let digest: String
