@@ -115,7 +115,7 @@ spacebound build [options] <input.jar | classes-dir>...
 | `--no-default-jdk` | Don't admit the built-in JDK slice |
 | `--inventory full\|fail-fast` | Diagnostic sweep mode (default `full`) |
 | `--stats-json <file>` | Write build stats (phase timings, classes loaded/parsed) |
-| `-O0`, `-O2` (`--opt-level 0\|2`) | Clang optimization level for generated code and the runtime (default `-O0`, or `-O2` with `--release`; an explicit `-O` always wins) |
+| `-O0`, `-O2` (`--opt-level 0\|2`) | Clang optimization level for generated code and the launcher (default `-O0`, or `-O2` with `--release`; an explicit `-O` always wins). The C runtime is always built at `-O2` |
 | `--dev` | Development profile: native executable with heap-allocated objects and no whole-program stack-allocation pass (fast iterative rebuilds; `-O0` unless `-O` overrides) |
 | `--release` | Release profile: optimized native executable for deployment (`-O2` unless `-O` overrides) |
 | `--coverage` | The program adds the name of each method it runs to the file that `SPACEBOUND_COVERAGE` names |
@@ -139,7 +139,7 @@ With `--spring-classes`, a build that is up to date does not run Spring on the J
 spacebound build -O2 app.jar -o app
 ```
 
-`-O2` compiles the generated modules, the C runtime, and the launcher with Clang's `-O2`. The default stays `-O0`. The runtime is additionally built with `-fno-strict-aliasing -fwrapv -ffp-contract=off`, because it reads heap objects through several struct types and must keep Java's integer wrapping and floating-point rounding. Both levels can share a cache: the level is part of the cache key and the link stamp.
+`-O2` compiles the generated modules and the launcher with Clang's `-O2`. The default stays `-O0`. The C runtime, which holds the collector, is built at `-O2` with every level and profile: it is compiled once for each runtime in a cache, and at `-O0` it ran about 3 times slower. It is additionally built with `-fno-strict-aliasing -fwrapv -ffp-contract=off`, because it reads heap objects through several struct types and must keep Java's integer wrapping and floating-point rounding. Both levels can share a cache: the level is part of the cache key and the link stamp.
 
 `spacebound lib` takes the same option. A library keeps the level it was built with, whatever level the app uses, and the two can be mixed. The level is reported as `opt_level` in `--stats-json`.
 

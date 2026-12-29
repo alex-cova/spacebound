@@ -57,6 +57,18 @@ struct OptimizationLevelTests {
         }
     }
 
+    @Test("The runtime is optimized at every level, the launcher follows -O")
+    func runtimeFlags() {
+        for level in OptimizationLevel.allCases {
+            #expect(compiler(level).optimizationFlags(for: .runtime) == OptimizationLevel.speed.cFlags)
+            #expect(compiler(level).optimizationFlags(for: .c) == level.cFlags)
+        }
+        // So the runtime object of a -O0 build is the one of a -O2 build.
+        #expect(
+            compiler(.none).digest(language: .runtime, key: ["k"])
+                == compiler(.speed, profile: .release).digest(language: .runtime, key: ["k"]))
+    }
+
     @Test("A cached -O0 object is not reused at -O2")
     func cachedObjects() throws {
         let dir = FileManager.default.temporaryDirectory

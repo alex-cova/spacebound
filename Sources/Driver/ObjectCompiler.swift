@@ -10,6 +10,10 @@ struct ObjectCompiler: Sendable {
     enum Language: Sendable {
         case ir
         case c
+        /// The C runtime. Every profile optimizes it: at `-O0` the collector
+        /// and every runtime function run about 3 times slower, and its
+        /// object is compiled once for each runtime in a cache.
+        case runtime
     }
 
     let clang: String
@@ -41,6 +45,7 @@ struct ObjectCompiler: Sendable {
         switch language {
         case .ir: optimization.irFlags
         case .c: optimization.cFlags
+        case .runtime: OptimizationLevel.speed.cFlags
         }
     }
 
