@@ -1,21 +1,18 @@
 import Foundation
+import SpaceboundTestSupport
 import Testing
 
 @Suite("Build inventory mode")
 struct InventoryModeTests {
     @Test("fail-fast stops codegen before full inventory")
     func failFastCodegen() throws {
-        let repo = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent()
-            .deletingLastPathComponent()
-            .deletingLastPathComponent()
-        let spacebound = repo.appendingPathComponent(".build/debug/spacebound")
-        guard FileManager.default.fileExists(atPath: spacebound.path) else { return }
+        let spacebound = try builtSpaceboundURL()
 
         let classDir = FileManager.default.temporaryDirectory
             .appendingPathComponent("spacebound-inv-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: classDir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: classDir) }
+        let cache = classDir.appendingPathComponent("cache")
 
         try InventoryProbeClasses.write(to: classDir)
 
@@ -27,7 +24,8 @@ struct InventoryModeTests {
         func runSpacebound(inventory: String?, stats: URL, output: URL) throws -> Int32 {
             var args = [
                 spacebound.path, "build", "--no-default-jdk", "-o", output.path,
-                "--main-class", "InvSunA", "--stats-json", stats.path, classDir.path,
+                "--main-class", "InvSunA", "--stats-json", stats.path,
+                "--cache-dir", cache.path, classDir.path,
             ]
             if let inventory {
                 args.insert(contentsOf: ["--inventory", inventory], at: 2)

@@ -5,10 +5,8 @@ import Testing
 
 @testable import Driver
 
-private func packCLI() -> URL {
-    URL(fileURLWithPath: #filePath)
-        .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-        .appendingPathComponent(".build/debug/spacebound")
+private func packCLI() throws -> URL {
+    try builtSpaceboundURL()
 }
 
 private func runTool(_ path: String, _ arguments: [String]) throws -> (status: Int32, output: String) {
@@ -106,8 +104,7 @@ struct PackTests {
 
     @Test("Pack create caches, probe roots compile, and another project reuses the pack")
     func crossProjectReuse() throws {
-        let binary = packCLI()
-        guard FileManager.default.fileExists(atPath: binary.path) else { return }
+        let binary = try packCLI()
         let root = FileManager.default.temporaryDirectory
             .appendingPathComponent("spacebound-pack-cli-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: root) }

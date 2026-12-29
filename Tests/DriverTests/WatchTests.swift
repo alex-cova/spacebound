@@ -10,10 +10,8 @@ import Darwin
 import Glibc
 #endif
 
-private func watchSpacebound() -> URL {
-    URL(fileURLWithPath: #filePath)
-        .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-        .appendingPathComponent(".build/debug/spacebound")
+private func watchSpacebound() throws -> URL {
+    try builtSpaceboundURL()
 }
 
 private func watchClass(version: String) -> Data {
@@ -202,8 +200,7 @@ struct WatchTests {
 
     @Test("Watch debounces a burst of writes into one rebuild")
     func debounce() throws {
-        let spacebound = watchSpacebound()
-        guard FileManager.default.fileExists(atPath: spacebound.path) else { return }
+        let spacebound = try watchSpacebound()
         let root = FileManager.default.temporaryDirectory
             .appendingPathComponent("spacebound-watch-debounce-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: root) }
@@ -237,8 +234,7 @@ struct WatchTests {
 
     @Test("Watch restarts an opted-in process and keeps it on build errors")
     func restartAndKeepPrevious() throws {
-        let spacebound = watchSpacebound()
-        guard FileManager.default.fileExists(atPath: spacebound.path) else { return }
+        let spacebound = try watchSpacebound()
         let root = FileManager.default.temporaryDirectory
             .appendingPathComponent("spacebound-watch-restart-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: root) }
@@ -282,8 +278,7 @@ struct WatchTests {
 
     @Test("Watch keeps the running process without --restart and forwards -- arguments once")
     func optInRestartAndPassthrough() throws {
-        let spacebound = watchSpacebound()
-        guard FileManager.default.fileExists(atPath: spacebound.path) else { return }
+        let spacebound = try watchSpacebound()
         let root = FileManager.default.temporaryDirectory
             .appendingPathComponent("spacebound-watch-optin-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: root) }
@@ -335,8 +330,7 @@ struct WatchTests {
 
     @Test("Watch help and restart validation")
     func helpAndValidation() throws {
-        let spacebound = watchSpacebound()
-        guard FileManager.default.fileExists(atPath: spacebound.path) else { return }
+        let spacebound = try watchSpacebound()
         func run(_ arguments: [String]) throws -> (status: Int32, output: String) {
             let process = Process()
             process.executableURL = spacebound

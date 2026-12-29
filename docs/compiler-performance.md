@@ -121,6 +121,28 @@ visible in new stats: Boot Clang compile task sum 365.2 s, line-table fill
 2.9 s, cache store 23.1 s. Raw evidence:
 [`docs/development-evidence/phase5/summary.json`](development-evidence/phase5/summary.json).
 
+## CI budgets
+
+The `budgets` job in `.github/workflows/ci.yml` runs
+`python3 scripts/check-budgets.py` with the pinned JDK and release compiler.
+The ceilings and provenance live in `scripts/budgets.json`:
+
+- `langcore-cold`: median wall time of three clean `fixtures/core` `LangCore`
+  builds with fresh caches (`-O0`, default JDK), budget 30 s.
+- `langcore-warm-noop`: median wall time of three unchanged rebuilds against
+  one primed cache, budget 2 s.
+- Executable sizes: `fixtures/phase4` `Ops` at `-O0` and `-O2` (450 KB each)
+  and `fixtures/core` `LangCore` at `-O0` (10 MB).
+
+The ceilings are deliberately loose because hosted runners vary; they are
+regression fences, not benchmark claims. When intentionally changing a budget,
+measure on the pinned CI runner, record the new baseline and reason in the PR,
+and update `scripts/budgets.json` together with this section. The local
+baseline on Apple M1 Pro (10 cores), macOS 27.3, Corretto 21.0.11.10.1 was
+5.97 s cold, 0.13 s warm, 219,024 bytes for `Ops`, and 4,437,592 bytes for
+`LangCore`. `SPACEBOUND_BUDGET_RESULTS=/tmp/budgets.json` writes the machine
+readable results uploaded by CI.
+
 ## Benchmark protocol
 
 Build **release** Spacebound binaries at the baseline and candidate commits,

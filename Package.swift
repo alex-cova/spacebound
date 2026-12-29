@@ -43,8 +43,12 @@ let package = Package(
             dependencies: ["ClassFile"],
             path: "Tests/SpaceboundTestSupport"
         ),
-        .testTarget(name: "DriverTests", dependencies: ["Cache", "Driver", "SpaceboundTestSupport"]),
-        .testTarget(name: "CLITests", dependencies: ["Driver", "spacebound"]),
+        .testTarget(
+            name: "DriverTests",
+            dependencies: ["Cache", "Driver", "SpaceboundTestSupport", "spacebound"]),
+        .testTarget(
+            name: "CLITests",
+            dependencies: ["Driver", "SpaceboundTestSupport", "spacebound"]),
         .testTarget(name: "ClassFileTests", dependencies: ["ClassFile"]),
         .testTarget(
             name: "AnalysisTests", dependencies: ["Analysis", "ClassFile", "SpaceboundTestSupport"]),

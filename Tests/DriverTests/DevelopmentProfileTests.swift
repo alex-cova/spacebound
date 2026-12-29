@@ -6,10 +6,8 @@ import Testing
 
 @Suite("Development profile and incremental artifacts")
 struct DevelopmentProfileTests {
-    private static func spacebound() -> URL {
-        URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent(".build/debug/spacebound")
+    private static func spacebound() throws -> URL {
+        try builtSpaceboundURL()
     }
 
     private static func run(
@@ -96,8 +94,7 @@ struct DevelopmentProfileTests {
 
     @Test("Cross-class dependencies: body edit reuses callers, structural edit invalidates them")
     func dependencies() throws {
-        let spacebound = Self.spacebound()
-        guard FileManager.default.fileExists(atPath: spacebound.path) else { return }
+        let spacebound = try Self.spacebound()
         let dir = FileManager.default.temporaryDirectory
             .appendingPathComponent("spacebound-deps-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: dir) }
@@ -208,8 +205,7 @@ struct DevelopmentProfileTests {
 
     @Test("Cross-class field layout: a moved field regenerates the classes that read it")
     func fieldLayoutDependencies() throws {
-        let spacebound = Self.spacebound()
-        guard FileManager.default.fileExists(atPath: spacebound.path) else { return }
+        let spacebound = try Self.spacebound()
         let dir = FileManager.default.temporaryDirectory
             .appendingPathComponent("spacebound-layout-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: dir) }
@@ -260,8 +256,7 @@ struct DevelopmentProfileTests {
 
     @Test("Reachability summaries verify, reuse across body edits, and miss safely")
     func reachabilitySummaries() throws {
-        let spacebound = Self.spacebound()
-        guard FileManager.default.fileExists(atPath: spacebound.path) else { return }
+        let spacebound = try Self.spacebound()
         let dir = FileManager.default.temporaryDirectory
             .appendingPathComponent("spacebound-reach-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: dir) }
@@ -340,8 +335,7 @@ struct DevelopmentProfileTests {
 
     @Test("Profile flags, precedence, stats, cache layers and failed builds")
     func commandLine() throws {
-        let spacebound = Self.spacebound()
-        guard FileManager.default.fileExists(atPath: spacebound.path) else { return }
+        let spacebound = try Self.spacebound()
         let dir = FileManager.default.temporaryDirectory
             .appendingPathComponent("spacebound-profile-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: dir) }
@@ -491,8 +485,7 @@ struct DevelopmentProfileTests {
 
     @Test("Backend worker batching honors count, byte and pipeline overrides")
     func backendBatching() throws {
-        let spacebound = Self.spacebound()
-        guard FileManager.default.fileExists(atPath: spacebound.path) else { return }
+        let spacebound = try Self.spacebound()
         let dir = FileManager.default.temporaryDirectory
             .appendingPathComponent("spacebound-backend-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: dir) }
