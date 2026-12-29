@@ -14,5 +14,17 @@ public class Concats {
         String zero = "\0" + i + "\0"; System.out.println(zero.length() + " " + (int) zero.charAt(0));
         try { System.out.println("" + a + new Failing() + b); } catch (IllegalStateException t) { System.out.println(t); }
         System.out.println(Integer.MIN_VALUE + "," + i + (char) 0xd83d + (char) 0xde00 + (byte) -1 + (short) 300);
+        // Numbers of every length, and texts longer than the 255 bytes that a recipe has in one piece.
+        for (long k = 1; k > 0 && k < Long.MAX_VALUE / 10; k *= 10) System.out.println("n" + (k - 1) + "," + k + "," + -k + "," + (int) k + "," + 7 * k);
+        System.out.println(Long.MIN_VALUE + "" + Long.MAX_VALUE + Integer.MAX_VALUE + 99 + 100 + 0 + -1 + -10);
+        String wide = i + "%1$s".repeat(0) + "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef" + x + "éüéüéüéüéüéüéüéüéüéüéüéüéüéüéüéüéüéüéüéüéüéüéüéüéüéüéüéüéüéüéüéüéüéüéüéüéüéüéüéüéüéüéüéüéüéüéüéüéüéüéüéüéüéüéüéüéüéüéüéüéüéüéüéüéüéüéüéüéüéüéüéüéüéüéüéüéüéüéüéüéüéüéüéüéüéüéüéüéüéüéüéüéüéüéüéüéüéüéüéüéüéüéüéüéüéüéüéüéüéüéüéüéüéüéüéüéüéüéüéüéüéüéüéüéüéüéüéüéüéüéüéüéüéüéüéüéüéüéüéü" + i;
+        System.out.println(wide + " " + wide.length() + " " + wide.hashCode());
+        // Halves of a character that meet, or don't, and lengths that count both.
+        String high = "a\ud83d", low = "\ude00b";
+        for (String half : new String[] {high + low, low + high, high + i + low, high + (char) 0xde00, "" + high + null, high + ""})
+            System.out.println(half.length() + " " + half.hashCode() + " " + half.codePointCount(0, half.length()) + " " + (half + "é").length());
+        // A hash that is kept has to be that of this text, and equal texts have the same.
+        String key = "key" + i, same = new StringBuilder("key").append(i).toString(), none = "" + "".trim();
+        for (int k = 0; k < 2; k++) System.out.println(key.hashCode() + " " + same.hashCode() + " " + none.hashCode() + " " + (key + k).hashCode() + " " + ("f5a5a608" + "").hashCode());
     }
 }

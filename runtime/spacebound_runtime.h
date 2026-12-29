@@ -714,6 +714,8 @@ void *spacebound_main_args(int argc, char **argv);
 int spacebound_class_is_instance(void *class_token, void *obj);
 int spacebound_instanceof(void *obj, const char *target);
 void spacebound_check_cast(void *obj, const char *target);
+int spacebound_is_a(void *obj, const char *target, spacebound_class_t **seen);
+void spacebound_cast_to(void *obj, const char *target, spacebound_class_t **seen);
 void spacebound_check_astore(void *array, void *value);
 
 // VM hooks for compiled JDK bytecode. Class tokens are `spacebound_class_t *`
