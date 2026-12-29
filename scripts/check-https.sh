@@ -20,11 +20,12 @@ if scripts/build-runtime-classes.sh --check; then echo "ok runtime-classes"; els
 
 swift build
 rm -rf "$OUT" "$NATIVE_OUT"
-mkdir -p "$OUT/classes" "$OUT/client" "$OUT/stores" "$OUT/server" "$NATIVE_OUT"
+mkdir -p "$OUT/own" "$OUT/classes" "$OUT/client" "$OUT/stores" "$OUT/server" "$NATIVE_OUT"
 javac --release 17 -d "$OUT/classes" "$FIX/HttpsRequests.java"
 javac -d "$OUT/client" "$FIX/ClientRequests.java"
 javac -d "$OUT/stores" "$FIX/TrustStores.java"
 javac -d "$OUT/server" "$FIX/Server.java"
+javac -d "$OUT/own" "$FIX/OwnServer.java"
 "$FIX/keys.sh" "$OUT/keys"
 
 java -cp "$OUT/server" Server "$OUT/keys" "$OUT/ports" >"$OUT/server.log" 2>&1 &
@@ -81,4 +82,5 @@ check() { # class directory
 check HttpsRequests "$OUT/classes"
 check ClientRequests "$OUT/client"
 check TrustStores "$OUT/stores"
+check OwnServer "$OUT/own"
 exit "$fail"

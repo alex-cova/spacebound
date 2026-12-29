@@ -190,6 +190,7 @@ public final class ReachabilitySession {
     var classOrder: [String] = []
     var usesPackages = false
     var keepsEllipticCurves = false
+    var keepsXMLSignatures = false
     var keepsManagementProvider = false
     /// See `noteManagementBean`.
     var introspectsBeans = false
@@ -1435,6 +1436,10 @@ public final class ReachabilitySession {
                 keepsKeyStores = true
                 conditional += hintsByCondition.removeValue(forKey: keyStoreUse) ?? []
             }
+        }
+        if owner.hasPrefix("javax/xml/crypto/"), caller.map({ !isPlatformClassName($0) }) == true, !keepsXMLSignatures {
+            keepsXMLSignatures = true
+            keepProvider(xmlSignatureProvider)
         }
         if owner == "java/lang/Class", name == "getPackage", !usesPackages {
             usesPackages = true

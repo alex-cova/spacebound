@@ -129,6 +129,7 @@ let onDemandJDKModules: [(module: String, packages: [String])] = [
     ("java.xml", ["javax/xml/", "org/w3c/dom/", "org/xml/sax/", "com/sun/org/apache/", "com/sun/java_cup/", "com/sun/xml/internal/", "jdk/xml/internal/"]),
     ("jdk.zipfs", ["jdk/nio/zipfs/"]),
     ("jdk.crypto.ec", ["sun/security/ec/"]),
+    ("java.xml.crypto", ["javax/xml/crypto/", "org/jcp/xml/", "com/sun/org/apache/xml/internal/security/", "com/sun/org/slf4j/internal/"]),
     ("java.sql", ["java/sql/", "javax/sql/"]),
     ("java.transaction.xa", ["javax/transaction/xa/"]),
     ("java.compiler", ["javax/tools/", "javax/lang/model/", "javax/annotation/processing/"]),
@@ -456,27 +457,30 @@ final class OnDemandJDKCatalog: @unchecked Sendable {
 
     /// Non-class files of on-demand JDK modules that compiled JDK code reads
     /// through the class loader, for the image's resource table. The XML
-    /// stack loads message and entity tables from its module; include the
+    /// stacks load message and entity tables from their modules; include a
     /// module's non-class files when any of its classes are in the program.
     func classResources(for classes: [String: ClassFile]) throws -> [Resource] {
-        let xmlPrefixes = [
-            "javax/xml/", "com/sun/org/apache/", "com/sun/xml/internal/", "com/sun/java_cup/",
-            "org/w3c/dom/", "org/xml/sax/", "jdk/xml/internal/",
+        let modules = [
+            "java.xml": [
+                "javax/xml/", "com/sun/org/apache/", "com/sun/xml/internal/", "com/sun/java_cup/",
+                "org/w3c/dom/", "org/xml/sax/", "jdk/xml/internal/",
+            ],
+            "java.xml.crypto": ["javax/xml/crypto/", "org/jcp/xml/", "com/sun/org/apache/xml/internal/security/"],
         ]
-        guard classes.keys.contains(where: { name in xmlPrefixes.contains { name.hasPrefix($0) } }) else {
-            return []
-        }
-        return try lock.withLock {
-            let index = try indexes["java.xml"] ?? JmodClassIndex(javaHome: javaHome, module: "java.xml")
-            indexes["java.xml"] = index
-            var out: [Resource] = []
-            for path in index.filePaths.sorted() where path.hasPrefix("classes/") {
-                let name = String(path.dropFirst("classes/".count))
-                guard let bytes = try index.readFile(path) else { continue }
-                out.append(Resource(root: "java.xml", name: name, data: Data(bytes)))
+        var out: [Resource] = []
+        for (module, prefixes) in modules.sorted(by: { $0.key < $1.key })
+        where classes.keys.contains(where: { name in prefixes.contains { name.hasPrefix($0) } }) {
+            try lock.withLock {
+                let index = try indexes[module] ?? JmodClassIndex(javaHome: javaHome, module: module)
+                indexes[module] = index
+                for path in index.filePaths.sorted() where path.hasPrefix("classes/") {
+                    let name = String(path.dropFirst("classes/".count))
+                    guard let bytes = try index.readFile(path) else { continue }
+                    out.append(Resource(root: module, name: name, data: Data(bytes)))
+                }
             }
-            return out
         }
+        return out
     }
 }
 

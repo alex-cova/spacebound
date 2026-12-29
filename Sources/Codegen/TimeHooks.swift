@@ -33,6 +33,7 @@ public let jdkDataFiles = [
     JDKDataFile(path: "\(icuData)/nfkc.nrm", readers: ["jdk/internal/icu/impl/Norm2AllModes$NFKCSingleton"]),
     JDKDataFile(path: "classes/sun/net/idn/uidna.spp", readers: ["java/net/IDN", "java/net/IDN$1"]),
     JDKDataFile(path: "conf/security/java.security", readers: ["java/security/Security"]),
+    JDKDataFile(path: "lib/security/cacerts", readers: ["sun/security/ssl/TrustStoreManager"]),
     JDKDataFile(path: "conf/net.properties", readers: ["sun/net/NetProperties"]),
     JDKDataFile(path: packageVersionsFile, isMade: true, readers: ["java/lang/Packages"]),
     JDKDataFile(path: "conf/logging.properties", module: "java.logging", readers: ["java/util/logging/LogManager"]),

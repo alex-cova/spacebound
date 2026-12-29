@@ -19,7 +19,7 @@ swift build
 rm -rf "$OUT" "$NATIVE_OUT"
 mkdir -p "$OUT/plain" "$OUT/host" "$OUT/carrier" "$OUT/base" "$OUT/app" "$NATIVE_OUT"
 
-javac --release 21 -d "$OUT/plain" "$FIX"/src/ClassMetadata.java "$FIX"/src/OptionalReflection.java "$FIX"/src/ApiGaps.java "$FIX"/src/VirtualThreadPaths.java "$FIX"/src/RuntimeApis.java
+javac --release 21 -d "$OUT/plain" "$FIX"/src/ClassMetadata.java "$FIX"/src/OptionalReflection.java "$FIX"/src/ApiGaps.java "$FIX"/src/VirtualThreadPaths.java "$FIX"/src/RuntimeApis.java "$FIX"/src/CaseMapping.java "$FIX"/src/LibraryGaps.java "$FIX"/src/Interrupts.java "$FIX"/src/XmlSignatures.java "$FIX"/src/AesModes.java
 javac --release 21 --patch-module java.base="$FIX/src/modulebase" -d "$OUT/base" \
   "$FIX"/src/modulebase/java/lang/ModuleAccessBase.java
 javac --release 21 -cp "$OUT/base" -d "$OUT/app" "$FIX"/src/moduleapp/fixture/app/ModuleAccess.java
@@ -52,6 +52,18 @@ check ThreadCarrier ThreadCarrier "$OUT/carrier" $CARRIER_EXPORTS
 check ApiGaps ApiGaps "$OUT/plain"
 check VirtualThreadPaths VirtualThreadPaths "$OUT/plain"
 check RuntimeApis RuntimeApis "$OUT/plain"
+check CaseMapping CaseMapping "$OUT/plain"
+check LibraryGaps LibraryGaps "$OUT/plain"
+check Interrupts Interrupts "$OUT/plain"
+check XmlSignatures XmlSignatures "$OUT/plain"
+check AesModes AesModes "$OUT/plain"
+
+# Sealing is in the manifest, so this one is a jar.
+mkdir -p "$OUT/sealed"
+javac --release 21 -d "$OUT/sealed/classes" "$FIX"/src/sealedpkg/Sealing.java
+echo "Sealed: true" >"$OUT/sealed/manifest"
+jar cfm "$OUT/sealed/sealed.jar" "$OUT/sealed/manifest" -C "$OUT/sealed/classes" .
+check Sealing sealedpkg.Sealing "$OUT/sealed/sealed.jar"
 check ModuleAccess fixture.app.ModuleAccess "$OUT/base:$OUT/app" \
   --patch-module "java.base=$OUT/base"
 

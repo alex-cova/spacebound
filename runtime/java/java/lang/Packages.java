@@ -1,5 +1,8 @@
 package java.lang;
 
+import java.net.MalformedURLException;
+import java.net.URI;
+import java.net.URL;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -59,7 +62,16 @@ final class Packages {
         String[] versions = module.isNamed() ? null : VERSIONS.get(name);
         return versions == null ? new Package(name, module)
                 : new Package(name, versions[0], versions[1], versions[2], versions[3], versions[4], versions[5],
-                        null, type.getClassLoader());
+                        "true".equalsIgnoreCase(versions[6]) ? sealBase() : null, type.getClassLoader());
+    }
+
+    /** The JVM has the URL of the jar here. The program stands for all of its inputs. */
+    private static URL sealBase() {
+        try {
+            return URI.create("file:/spacebound-image/").toURL();
+        } catch (MalformedURLException e) {
+            throw new AssertionError(e);
+        }
     }
 
     /**
@@ -74,7 +86,7 @@ final class Packages {
         int at = 0;
         while (at < text.length()) {
             String name = null;
-            String[] values = new String[6];
+            String[] values = new String[7];
             for (int i = -1; i < values.length; i++) {
                 int end = text.indexOf('\n', at);
                 String line = text.substring(at, end);

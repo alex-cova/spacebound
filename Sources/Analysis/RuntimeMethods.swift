@@ -67,6 +67,7 @@ public func referenceHandler(for name: String) -> MethodRef {
 
 /// Methods of the JDK's own classes that ones of `<class>Methods` replace.
 private let replacedMethods: [String: Set<String>] = [
+    "com/sun/crypto/provider/CounterMode": ["implCrypt"],
     "java/io/Console": ["instantiateConsole"],
     "java/lang/ClassLoader": [
         "definePackage", "getDefinedPackage", "getDefinedPackages", "packages", "preDefineClass",
@@ -86,6 +87,9 @@ private let replacedMethods: [String: Set<String>] = [
     "java/lang/SecurityManager": ["addNonExportedPackages", "getClassContext"],
     "java/security/AccessController": ["doPrivileged", "doPrivilegedWithCombiner", "getProtectionDomain"],
     "java/net/URL": ["checkSpecifyHandler"],
+    "java/nio/channels/spi/AbstractInterruptibleChannel": ["blockedOn"],
+    "java/text/DecimalFormatSymbols": ["getAvailableLocales"],
+    "java/text/NumberFormat": ["getAvailableLocales"],
     "java/time/chrono/HijrahChronology": ["readConfigProperties"],
     "java/util/Currency": ["getDisplayName"],
     "java/util/Locale": ["getDisplayString", "initDefault"],
@@ -108,7 +112,6 @@ private let replacedMethods: [String: Set<String>] = [
     ],
     "sun/management/GarbageCollectorImpl": ["getCollectionTime"],
     "javax/crypto/JceSecurity": ["getCodeBase", "getVerificationResult", "setupJurisdictionPolicies"],
-    "sun/security/ssl/SSLAlgorithmConstraints": ["getUserSpecifiedConstraints"],
     "sun/management/ThreadImpl": [
         "dumpThreads0", "findDeadlockedThreads0", "findMonitorDeadlockedThreads0", "getThreadInfo1",
         "getThreadAllocatedMemory0", "getThreadAllocatedMemory1", "getTotalThreadAllocatedMemory",

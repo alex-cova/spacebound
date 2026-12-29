@@ -5,8 +5,9 @@ Java classes of Spacebound. Most replace JDK classes with the same names.
   method of the same name in `StringMethods`, `DoubleMethods` and so on, which
   takes the object first. To add a method, declare it there; a new class also
   needs its name in `Sources/Analysis/RuntimeMethods.swift`.
-- `javax/net/ssl` and `sun/security/ssl` put the TLS library of the system in
-  place of the JDK's own implementation of TLS.
+- `sun/security/ssl/TrustStoreManager` trusts the certificates that the program holds, those of the
+  `cacerts` of the JDK that built it. The rest of TLS is the JDK's own.
+- `com/sun/crypto/provider/CounterModeMethods` hands the loop of AES in counter mode to the runtime.
 - `java/util/concurrent/ThreadLocalRandom` keeps a generator for each thread
   without the fields of the JDK's `Thread`.
 - The classes in `sun/util/resources` and `sun/util/locale/provider` give the

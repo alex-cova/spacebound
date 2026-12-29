@@ -314,6 +314,9 @@ typedef struct {
     _Atomic int64_t blocked_count; // waits to lock a monitor
     _Atomic int64_t waited_count; // all other waits
     int task; // its number for the system; Linux only
+    // What an interrupt runs, to close the channel that the thread is blocked
+    // on. A Runnable, guarded by sleep_mu.
+    void *on_interrupt;
 } spacebound_thread_obj_t;
 
 // `threadObjectSize` in ThreadHooks.swift. Fields of a class that extends
@@ -6630,10 +6633,56 @@ void *spacebound_nio_normalize_path(void *chars, int form) {
     return chars;
 }
 
+// The type that macOS knows for the extension of a file, as the JDK's
+// UTIFileTypeDetector asks for it. CoreServices is opened at the first call,
+// so that no other program loads it.
 void *spacebound_nio_probe_type(void *detector, void *extension) {
     (void)detector;
+#ifdef __APPLE__
+    typedef const void *(*create_t)(const void *, const char *, uint32_t);
+    typedef unsigned char (*text_t)(const void *, char *, long, uint32_t);
+    typedef const void *(*identifier_t)(const void *, const void *, const void *);
+    typedef const void *(*tag_t)(const void *, const void *);
+    typedef void (*release_t)(const void *);
+    static const uint32_t utf8 = 0x08000100;
+    void *services = dlopen("/System/Library/Frameworks/CoreServices.framework/CoreServices", RTLD_LAZY);
+    if (!services) {
+        return NULL;
+    }
+    create_t create = (create_t)dlsym(services, "CFStringCreateWithCString");
+    text_t text = (text_t)dlsym(services, "CFStringGetCString");
+    release_t release = (release_t)dlsym(services, "CFRelease");
+    identifier_t identifier = (identifier_t)dlsym(services, "UTTypeCreatePreferredIdentifierForTag");
+    tag_t tag = (tag_t)dlsym(services, "UTTypeCopyPreferredTagWithClass");
+    const void **of_extension = (const void **)dlsym(services, "kUTTagClassFilenameExtension");
+    const void **of_type = (const void **)dlsym(services, "kUTTagClassMIMEType");
+    if (!create || !text || !release || !identifier || !tag || !of_extension || !of_type) {
+        return NULL;
+    }
+    string_t *name = extension;
+    const void *ending = create(NULL, name->data, utf8);
+    if (!ending) {
+        return NULL;
+    }
+    void *found = NULL;
+    const void *type = identifier(*of_extension, ending, NULL);
+    const void *mime = type ? tag(type, *of_type) : NULL;
+    char buffer[256];
+    if (mime && text(mime, buffer, sizeof(buffer), utf8)) {
+        found = spacebound_new_string(buffer, (int)strlen(buffer));
+    }
+    if (mime) {
+        release(mime);
+    }
+    if (type) {
+        release(type);
+    }
+    release(ending);
+    return found;
+#else
     (void)extension;
     return NULL;
+#endif
 }
 
 // Modules of the JDK and the unnamed module of the application. Every class
@@ -7974,6 +8023,7 @@ void *spacebound_service_module_provider(void *service) {
     static const char zip_files[] = "jdk/nio/zipfs/ZipFileSystemProvider";
     static const char curves[] = "sun/security/ec/SunEC";
     static const char beans[] = "com/sun/management/internal/PlatformMBeanProviderImpl";
+    static const char signatures[] = "org/jcp/xml/dsig/internal/dom/XMLDSigRI";
     static const char *const provided[] = {
         "com/sun/jdi/connect/Connector", "com/sun/tools/attach/spi/AttachProvider",
         "java/net/ContentHandlerFactory",
@@ -7994,8 +8044,17 @@ void *spacebound_service_module_provider(void *service) {
     if (strcmp(binary, "sun/management/spi/PlatformMBeanProvider") == 0 && lookup_class_by_name(beans)) {
         return spacebound_new_string("com.sun.management.internal.PlatformMBeanProviderImpl", (int)strlen(beans));
     }
-    if (strcmp(binary, "java/security/Provider") == 0 && lookup_class_by_name(curves)) {
-        return spacebound_new_string("sun.security.ec.SunEC", (int)strlen(curves));
+    // The security providers of other modules, separated by spaces.
+    if (strcmp(binary, "java/security/Provider") == 0) {
+        int has_curves = lookup_class_by_name(curves) != NULL;
+        int has_signatures = lookup_class_by_name(signatures) != NULL;
+        if (has_curves || has_signatures) {
+            char names[128];
+            snprintf(names, sizeof(names), "%s%s%s", has_curves ? "sun.security.ec.SunEC" : "",
+                has_curves && has_signatures ? " " : "",
+                has_signatures ? "org.jcp.xml.dsig.internal.dom.XMLDSigRI" : "");
+            return spacebound_new_string(names, (int)strlen(names));
+        }
     }
     for (size_t i = 0; i < sizeof(provided) / sizeof(provided[0]); i++) {
         if (strcmp(binary, provided[i]) == 0) {
@@ -11208,7 +11267,20 @@ void spacebound_thread_interrupt(void *thread) {
         pthread_cond_signal(&t->waiter->cond);
         pthread_mutex_unlock(&n->mu);
     }
+    void *action = t->on_interrupt;
     pthread_mutex_unlock(&t->sleep_mu);
+    // Outside of the lock: closing a channel takes locks of its own.
+    if (action) {
+        spacebound_vtable_invoke_run(action, spacebound_slot_run);
+    }
+}
+
+void spacebound_thread_on_interrupt(void *action) {
+    spacebound_thread_obj_t *self = spacebound_current_thread();
+    pthread_mutex_lock(&self->sleep_mu);
+    self->on_interrupt = action;
+    pthread_mutex_unlock(&self->sleep_mu);
+
 }
 
 // LockSupport. Consumes the permit, or waits for one, an interrupt (which
@@ -14581,6 +14653,8 @@ int spacebound_crc32_bytes(int crc, void *bytes, int from, int count) {
 int spacebound_crc32_memory(int crc, long long address, int from, int count) {
     return (int)~crc_of(~(uint32_t)crc, (const uint8_t *)(intptr_t)address + from, count, &crc32_table);
 }
+
+#include "sb_aes.h"
 
 // URLConnection.guessContentTypeFromName: the types in the JDK's
 // sun/net/www/content-types.properties, sorted by file extension.
@@ -22065,7 +22139,25 @@ static void case_emit_cp(uint16_t *out, int *w, int cp) {
     }
 }
 
-static void *string_map_case(void *v, int upper) {
+enum { CASE_ROOT, CASE_TURKIC, CASE_LITHUANIAN };
+
+static int case_language_mapping(
+    int lithuanian, int upper, const uint16_t *u, int n, int index, int cp, int *out);
+
+static int case_has_upper(const uint16_t *u, int n) {
+    for (int i = 0; i < n;) {
+        int advance = 1;
+        int cp = wb_code_point_at(u, n, i, &advance);
+        int expanded[3];
+        if (case_upper_expansion(cp, expanded) > 0 || spacebound_character_upper(cp) != cp) {
+            return 1;
+        }
+        i += advance;
+    }
+    return 0;
+}
+
+static void *string_map_case(void *v, int upper, int rules) {
     string_t *s = v;
     int n = 0;
     uint16_t *u = utf16_units(s->data, s->len, &n);
@@ -22076,12 +22168,23 @@ static void *string_map_case(void *v, int upper) {
     }
     int w = 0;
     int changed = 0;
+    // As in the JDK, a text with no letter to raise stays as it is, so
+    // Lithuanian does not drop a dot from it.
+    if (upper && rules == CASE_LITHUANIAN && !case_has_upper(u, n)) {
+        free(u);
+        free(out);
+        return s;
+    }
     for (int i = 0; i < n;) {
         int advance = 1;
         int cp = wb_code_point_at(u, n, i, &advance);
         int mapped[3];
         int mapped_n = 1;
-        if (!upper && cp == 0x0130) {
+        int own = rules == CASE_ROOT ? -1
+            : case_language_mapping(rules == CASE_LITHUANIAN, upper, u, n, i, cp, mapped);
+        if (own >= 0) {
+            mapped_n = own;
+        } else if (!upper && cp == 0x0130) {
             mapped[0] = 0x0069;
             mapped[1] = 0x0307;
             mapped_n = 2;
@@ -22097,7 +22200,7 @@ static void *string_map_case(void *v, int upper) {
         } else {
             mapped[0] = spacebound_character_lower(cp);
         }
-        if (mapped_n != advance || mapped[0] != cp || (mapped_n > 1)) {
+        if (mapped_n != 1 || mapped[0] != cp) {
             changed = 1;
         } else if (advance == 2) {
             // Supplementary identity still has to be copied as the original units.
@@ -22119,28 +22222,137 @@ static void *string_map_case(void *v, int upper) {
 }
 
 void *spacebound_string_lower(void *v) {
-    return string_map_case(v, 0);
+    return string_map_case(v, 0, CASE_ROOT);
 }
 
 void *spacebound_string_upper(void *v) {
-    return string_map_case(v, 1);
+    return string_map_case(v, 1, CASE_ROOT);
 }
 
-// Turkish, Azeri and Lithuanian have their own case rules, which this
-// runtime does not have.
+// Turkish, Azeri and Lithuanian have their own case rules, those of the JDK's
+// ConditionalSpecialCasing.
+
+#include "sb_jdk21_combining.h"
+
+// 0, 230 or, for any other combining class, 1.
+static int case_combining(int cp) {
+    int low = 0;
+    int high = (int)(sizeof(sb_combining) / sizeof(sb_combining[0])) - 1;
+    while (low <= high) {
+        int mid = (low + high) / 2;
+        if (cp < sb_combining[mid][0]) {
+            high = mid - 1;
+        } else if (cp > sb_combining[mid][1]) {
+            low = mid + 1;
+        } else {
+            return sb_combining[mid][2] ? 230 : 1;
+        }
+    }
+    return 0;
+}
+
+static int case_is_soft_dotted(int cp) {
+    return cp == 'i' || cp == 'j' || cp == 0x012F || cp == 0x0268 || cp == 0x0456 || cp == 0x0458
+        || cp == 0x1D62 || cp == 0x1E2D || cp == 0x1ECB || cp == 0x2071;
+}
+
+static int case_after_soft_dotted(const uint16_t *u, int index) {
+    while (index > 0) {
+        int cp = case_code_point_before(u, index, &index);
+        if (case_is_soft_dotted(cp)) {
+            return 1;
+        }
+        int combining = case_combining(cp);
+        if (combining == 0 || combining == 230) {
+            return 0;
+        }
+    }
+    return 0;
+}
+
+static int case_after_capital_i(const uint16_t *u, int index) {
+    while (index > 0) {
+        int cp = case_code_point_before(u, index, &index);
+        if (cp == 'I') {
+            return 1;
+        }
+        int combining = case_combining(cp);
+        if (combining == 0 || combining == 230) {
+            return 0;
+        }
+    }
+    return 0;
+}
+
+// Whether a mark above follows, or only U+0307 when dot_only is set.
+static int case_before_above(const uint16_t *u, int n, int index, int dot_only) {
+    while (index < n) {
+        int advance = 1;
+        int cp = wb_code_point_at(u, n, index, &advance);
+        int combining = case_combining(cp);
+        if (dot_only ? cp == 0x0307 : combining == 230) {
+            return 1;
+        }
+        if (combining == 0 || combining == 230) {
+            return 0;
+        }
+        index += advance;
+    }
+    return 0;
+}
+
+// The mapping of the code point at index where the language has its own, as the
+// number of code points it maps to, or -1 where it has the usual one.
+static int case_language_mapping(
+    int lithuanian, int upper, const uint16_t *u, int n, int index, int cp, int *out) {
+    if (lithuanian) {
+        if (upper) {
+            return cp == 0x0307 && case_after_soft_dotted(u, index) ? 0 : -1;
+        }
+        int accent = cp == 0x00CC ? 0x0300 : cp == 0x00CD ? 0x0301 : cp == 0x0128 ? 0x0303 : 0;
+        if (accent) {
+            out[0] = 'i';
+            out[1] = 0x0307;
+            out[2] = accent;
+            return 3;
+        }
+        if ((cp == 'I' || cp == 'J' || cp == 0x012E) && case_before_above(u, n, index + 1, 0)) {
+            out[0] = cp == 'I' ? 'i' : cp == 'J' ? 'j' : 0x012F;
+            out[1] = 0x0307;
+            return 2;
+        }
+        return -1;
+    }
+    if (upper) {
+        out[0] = 0x0130;
+        return cp == 'i' ? 1 : -1;
+    }
+    if (cp == 0x0130) {
+        out[0] = 'i';
+        return 1;
+    }
+    if (cp == 0x0307) {
+        return case_after_capital_i(u, index) ? 0 : -1;
+    }
+    out[0] = 0x0131;
+    return cp == 'I' && !case_before_above(u, n, index + 1, 1) ? 1 : -1;
+}
+
 void *spacebound_string_case_locale(void *v, void *locale, int upper) {
     if (!locale) {
         spacebound_throw_builtin("java/lang/NullPointerException", NULL);
         return NULL;
     }
     string_t *language = spacebound_locale_get_language(locale);
-    if (language && language->len == 2
-        && (memcmp(language->data, "tr", 2) == 0 || memcmp(language->data, "az", 2) == 0
-            || memcmp(language->data, "lt", 2) == 0))
-    {
-        spacebound_trap_unimplemented_jdk("java/lang/String case mapping for tr, az and lt");
+    int rules = 0;
+    if (language && language->len == 2) {
+        if (memcmp(language->data, "tr", 2) == 0 || memcmp(language->data, "az", 2) == 0) {
+            rules = CASE_TURKIC;
+        } else if (memcmp(language->data, "lt", 2) == 0) {
+            rules = CASE_LITHUANIAN;
+        }
     }
-    return string_map_case(v, upper);
+    return string_map_case(v, upper, rules);
 }
 
 void *spacebound_string_replace_char(void *v, int old_ch, int new_ch) {
@@ -34712,7 +34924,6 @@ void spacebound_box_init_float_double(void *box, long long double_bits) {
     ((int64_t *)((uint8_t *)box + 8))[0] = (int64_t)(int32_t)bits;
 }
 
-#include "sb_tls.h"
 #include "sb_zip.h"
 #include "sb_process.h"
 #include "sb_exec.h"
@@ -34734,4 +34945,18 @@ long long spacebound_heap_used(void) {
 long long spacebound_heap_size(void) {
     size_t since = atomic_load(&sb_gc_since);
     return (long long)(sb_gc_live + (since > sb_gc_threshold ? since : sb_gc_threshold));
+}
+
+// java.security.Security, for the names of algorithms in a certificate.
+void *spacebound_no_providers(void) { return spacebound_new_objarray(&spacebound_Object_class, 0); }
+
+int spacebound_is_normalized(void *text, void *form) {
+    (void)text;
+    (void)form;
+    return 1;
+}
+
+void *spacebound_normalized(void *text, void *form) {
+    (void)form;
+    return text;
 }

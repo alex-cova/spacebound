@@ -6,16 +6,17 @@ import ClassFile
 private let providerTables: Set<String> = [
     "sun/security/provider/SunEntries", "sun/security/rsa/SunRsaSignEntries", "com/sun/crypto/provider/SunJCE",
     ellipticCurveProvider,
+    "sun/security/ssl/SunJSSE",
+    // XML signatures register their services in an action of the constructor.
+    xmlSignatureProvider + "$2",
 ]
 
 /// The provider of `jdk.crypto.ec`, which the JDK finds as a service. See
 /// `spacebound_service_module_provider`.
 let ellipticCurveProvider = "sun/security/ec/SunEC"
 
-/// Its contexts and signatures are not those of the JDK: `runtime/java` has a
-/// context over the TLS library of the system. Its trust managers are.
-private let secureSocketsProvider = "sun/security/ssl/SunJSSE"
-private let algorithmsOfManagers: Set<String> = ["PKIX", "SunX509"]
+/// The provider of `java.xml.crypto`.
+let xmlSignatureProvider = "org/jcp/xml/dsig/internal/dom/XMLDSigRI"
 
 let keyStoreClass = "java/security/KeyStore"
 /// In place of the name of a class: the condition that the program itself, not
@@ -41,8 +42,7 @@ func providedServices(by method: MethodRef, in classFile: ClassFile, code: CodeA
     if method.name == "<init>", classFile.superClass == "sun/security/util/KeyStoreDelegator" {
         return keyStores(namedIn: code, of: classFile)
     }
-    let isSecureSockets = method.className == secureSocketsProvider
-    guard isSecureSockets || providerTables.contains(method.className) else { return [] }
+    guard providerTables.contains(method.className) else { return [] }
     var kind: String?
     var hints: [ReachabilityHint] = []
     for insn in code.instructions {
@@ -50,7 +50,7 @@ func providedServices(by method: MethodRef, in classFile: ClassFile, code: CodeA
             case .string(let place) = try? classFile.pool.entry(at: index, source: classFile.thisClass),
             let text = try? classFile.pool.utf8(at: place, source: classFile.thisClass)
         else { continue }
-        if text.hasPrefix("sun.security.") || text.hasPrefix("com.sun.crypto.") {
+        if ["sun.security.", "com.sun.crypto.", "org.jcp.xml."].contains(where: text.hasPrefix) {
             guard let kind else { continue }
             // A property decides how the name of one class ends.
             for ending in text.hasSuffix("$") ? ["Current", "Legacy"] : [""] {
@@ -59,9 +59,7 @@ func providedServices(by method: MethodRef, in classFile: ClassFile, code: CodeA
                 hint.publicConstructors = true
                 hints.append(hint)
             }
-        } else if isSecureSockets, text.first?.isUppercase == true, !algorithmsOfManagers.contains(text) {
-            kind = text.hasSuffix("ManagerFactory") ? "javax/net/ssl/" + text : nil
-        } else if !isSecureSockets, let known = serviceKinds[text] {
+        } else if let known = serviceKinds[text] {
             kind = known
         }
     }
@@ -90,7 +88,12 @@ private let serviceKinds: [String: String] = {
     ]
     let certificates = ["CertificateFactory", "CertPathBuilder", "CertPathValidator", "CertStore"]
     let crypto = ["Cipher", "KeyAgreement", "KeyGenerator", "Mac", "SecretKeyFactory", "KEM"]
-    return Dictionary(uniqueKeysWithValues:
-        [("KeyStore", keyStoreUse)] + security.map { ($0, "java/security/\($0)") } + certificates.map { ($0, "java/security/cert/\($0)") }
-            + crypto.map { ($0, "javax/crypto/\($0)") })
+    var kinds: [String: String] = ["KeyStore": keyStoreUse]
+    for name in security { kinds[name] = "java/security/\(name)" }
+    for name in certificates { kinds[name] = "java/security/cert/\(name)" }
+    for name in crypto { kinds[name] = "javax/crypto/\(name)" }
+    for name in ["XMLSignatureFactory", "TransformService"] { kinds[name] = "javax/xml/crypto/dsig/\(name)" }
+    for name in ["SSLContext", "KeyManagerFactory", "TrustManagerFactory"] { kinds[name] = "javax/net/ssl/\(name)" }
+    kinds["KeyInfoFactory"] = "javax/xml/crypto/dsig/keyinfo/KeyInfoFactory"
+    return kinds
 }()

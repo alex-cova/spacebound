@@ -125,8 +125,6 @@ func isFileSystemNoOp(owner: String, name: String) -> Bool {
         ("java/io/UnixFileSystem", "initIDs"), ("java/io/FileCleanable", "cleanupClose0"),
         ("sun/nio/ch/IOUtil", "initIDs"), ("sun/nio/ch/FileKey", "initIDs"), ("sun/nio/ch/FileDispatcherImpl", "init0"),
         ("java/nio/Bits", "reserveMemory"), ("java/nio/Bits", "unreserveMemory"),
-        // An interrupt does not close the channel a thread is blocked on.
-        ("java/nio/channels/spi/AbstractInterruptibleChannel", "blockedOn"),
         ("sun/nio/fs/UnixUserDefinedFileAttributeView", "copyExtendedAttributes"):
         return true
     default: return isNetworkNoOp(owner: owner, name: name)
@@ -227,13 +225,13 @@ func isUnimplementedFileSystemClass(caller: String, name: String) -> Bool {
     let isChannel = caller.hasPrefix("java/nio/channels/") || caller.hasPrefix("sun/nio/ch/")
     guard isChannel || caller.hasPrefix("java/nio/file/") || caller.hasPrefix("sun/nio/fs/") else { return false }
     // Channels find their provider as a service, and so do file systems.
-    if isChannel || caller.hasPrefix("java/nio/file/spi/FileSystemProvider"), ["java/util/ServiceLoader", "java/security/AccessController"].contains(name) { return false }
+    if isChannel || caller.hasPrefix("java/nio/file/spi/FileSystemProvider")
+        || caller.hasPrefix("java/nio/file/Files$FileTypeDetectors"), ["java/util/ServiceLoader", "java/security/AccessController"].contains(name) { return false }
     return [
         "java/lang/SecurityManager", "java/lang/RuntimePermission", "java/security/AccessController",
         "java/util/ServiceLoader", "java/io/FilePermission",
         "sun/nio/fs/LinuxWatchService", "sun/nio/fs/PollingWatchService", "sun/nio/fs/LinuxDosFileAttributeView",
         "sun/nio/fs/LinuxUserDefinedFileAttributeView", "sun/nio/fs/BsdUserDefinedFileAttributeView",
-        "sun/nio/fs/MimeTypesFileTypeDetector",
         "sun/nio/fs/UnixSecureDirectoryStream",
     ].contains(name)
 }
