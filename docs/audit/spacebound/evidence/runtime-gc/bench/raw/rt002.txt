@@ -1,0 +1,52 @@
+# rt002.sh: old = f9a4d44 release (runtime -O0 in the default profile), new = working tree on da376b6, debug compiler (runtime -O2). Program timings depend only on the generated code and runtime; the cold-hello lines of this run used the debug compiler and are superseded by cold-build below.
+cold-hello-old run1 0.80950212478637695 s
+cold-hello-old run2 0.82641005516052246 s
+cold-hello-old run3 0.81950187683105469 s
+cold-hello-new run1 3.2332711219787598 s
+cold-hello-new run2 3.2037129402160645 s
+cold-hello-new run3 3.181128978729248 s
+liveset-old run1 young n=98 median=19.67 ms full n=2 median=54.94500000000001 ms
+liveset-old run2 young n=98 median=19.54 ms full n=2 median=55.095 ms
+liveset-old run3 young n=98 median=19.83 ms full n=2 median=55.769999999999996 ms
+SUMMARY mon-old case=single ns_per_lock: runs=5 median=23.2 min=23 max=23.5
+SUMMARY mon-old case=private_t1 wall_ms: runs=5 median=122.8 min=120.7 max=125.7
+SUMMARY mon-old case=private_t1 ns_per_lock_per_thread: runs=5 median=24.6 min=24.1 max=25.1
+SUMMARY mon-old case=private_t2 wall_ms: runs=5 median=1143 min=758.9 max=1165
+SUMMARY mon-old case=private_t2 ns_per_lock_per_thread: runs=5 median=228.7 min=151.8 max=233.1
+SUMMARY mon-old case=private_t4 wall_ms: runs=5 median=2153 min=2107 max=2232
+SUMMARY mon-old case=private_t4 ns_per_lock_per_thread: runs=5 median=430.7 min=421.4 max=446.4
+SUMMARY mon-old case=private_t8 wall_ms: runs=5 median=5010 min=4982 max=5069
+SUMMARY mon-old case=private_t8 ns_per_lock_per_thread: runs=5 median=1002 min=996.3 max=1014
+SUMMARY mon-old case=distinct ns_per_first_lock: runs=5 median=155.5 min=153.7 max=160.4
+SUMMARY str-old case=charAt_ascii ns_per_char: runs=10 median=5.724 min=5.675 max=6.377
+SUMMARY str-old case=charAt_nonascii ns_per_char: runs=10 median=23.06 min=22.78 max=23.29
+SUMMARY str-old case=charAt_nonascii_100k_stride97_backwards ns_per_char: runs=10 median=107.2 min=106.1 max=109.3
+SUMMARY str-old case=length_nonascii ns_per_call: runs=10 median=3.24 min=3.224 max=3.279
+SUMMARY str-old case=sb_append_char ns_per_char: runs=10 median=8.335 min=8.201 max=8.389
+liveset-new run1 young n=98 median=5.905 ms full n=2 median=18.205 ms
+liveset-new run2 young n=98 median=5.775 ms full n=2 median=18.439999999999998 ms
+liveset-new run3 young n=98 median=5.865 ms full n=2 median=18.83 ms
+SUMMARY mon-new case=single ns_per_lock: runs=5 median=18 min=17.9 max=20.6
+SUMMARY mon-new case=private_t1 wall_ms: runs=5 median=91.6 min=90.8 max=92.3
+SUMMARY mon-new case=private_t1 ns_per_lock_per_thread: runs=5 median=18.3 min=18.2 max=18.5
+SUMMARY mon-new case=private_t2 wall_ms: runs=5 median=588.1 min=568.6 max=1297
+SUMMARY mon-new case=private_t2 ns_per_lock_per_thread: runs=5 median=117.6 min=113.7 max=259.4
+SUMMARY mon-new case=private_t4 wall_ms: runs=5 median=2306 min=2243 max=2384
+SUMMARY mon-new case=private_t4 ns_per_lock_per_thread: runs=5 median=461.3 min=448.6 max=476.8
+SUMMARY mon-new case=private_t8 wall_ms: runs=5 median=5264 min=5222 max=5411
+SUMMARY mon-new case=private_t8 ns_per_lock_per_thread: runs=5 median=1053 min=1044 max=1082
+SUMMARY mon-new case=distinct ns_per_first_lock: runs=5 median=126.1 min=120.4 max=129.6
+SUMMARY str-new case=charAt_ascii ns_per_char: runs=10 median=4.198 min=4.193 max=4.704
+SUMMARY str-new case=charAt_nonascii ns_per_char: runs=10 median=8.245 min=7.944 max=8.469
+SUMMARY str-new case=charAt_nonascii_100k_stride97_backwards ns_per_char: runs=10 median=50.14 min=47.06 max=67.92
+SUMMARY str-new case=length_nonascii ns_per_call: runs=10 median=2.023 min=2.019 max=2.073
+SUMMARY str-new case=sb_append_char ns_per_char: runs=10 median=5.291 min=5.217 max=5.386
+
+# cold-build: both release compilers, Hello, -j 4: a cold cache, then a second output with that cache, then --no-cache
+old cold 0.82 s  warm-new-output 0.22 s  no-cache 0.76 s
+old cold 0.82 s  warm-new-output 0.22 s  no-cache 0.76 s
+old cold 0.82 s  warm-new-output 0.22 s  no-cache 0.76 s
+new cold 3.55 s  warm-new-output 0.22 s  no-cache 3.12 s
+new cold 3.35 s  warm-new-output 0.23 s  no-cache 3.27 s
+new cold 3.37 s  warm-new-output 0.24 s  no-cache 3.18 s
+# clang alone on runtime/spacebound_runtime.c (1.24 MB), 3 runs: -O0 0.42-0.44 s, -O1 2.07-2.12 s, -O2 2.65 s
