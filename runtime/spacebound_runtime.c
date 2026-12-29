@@ -11132,32 +11132,50 @@ typedef struct monitor_node {
     struct monitor_node *next;
 } monitor_node_t;
 
-static monitor_node_t **monitor_table = NULL;
-static size_t monitor_buckets = 0;
-static size_t monitor_count = 0;
-static pthread_mutex_t spacebound_monitors_mu = PTHREAD_MUTEX_INITIALIZER;
+// The table of monitors is split by address into segments that lock on
+// their own, so threads that lock different objects rarely wait for each
+// other. A collection runs with every other thread stopped, and reads the
+// segments without their locks.
+#define MONITOR_SEGMENTS 256
+typedef struct {
+    pthread_mutex_t mu;
+    monitor_node_t **table;
+    size_t buckets;
+    size_t count;
+} monitor_segment_t;
+
+static monitor_segment_t monitor_segments[MONITOR_SEGMENTS] = {
+    [0 ... MONITOR_SEGMENTS - 1] = {.mu = PTHREAD_MUTEX_INITIALIZER},
+};
+
+// The top bits of the hash pick the segment, and the low bits the bucket.
+static monitor_segment_t *monitor_segment(const void *obj) {
+    return &monitor_segments[address_hash(obj) >> (sizeof(size_t) * 8 - 8)];
+}
 
 // The node stays valid until the caller's next poll or allocation, and for
 // as long as it has an owner or users.
 static monitor_node_t *spacebound_monitor_for(void *obj) {
-    pthread_mutex_lock(&spacebound_monitors_mu);
-    if (monitor_buckets > 0) {
-        for (monitor_node_t *n = monitor_table[address_hash(obj) & (monitor_buckets - 1)]; n; n = n->next) {
+    monitor_segment_t *segment = monitor_segment(obj);
+    size_t hash = address_hash(obj);
+    pthread_mutex_lock(&segment->mu);
+    if (segment->buckets > 0) {
+        for (monitor_node_t *n = segment->table[hash & (segment->buckets - 1)]; n; n = n->next) {
             if (n->obj == obj) {
-                pthread_mutex_unlock(&spacebound_monitors_mu);
+                pthread_mutex_unlock(&segment->mu);
                 return n;
             }
         }
     }
-    if (monitor_count >= monitor_buckets) {
-        size_t buckets = monitor_buckets ? monitor_buckets * 2 : 64;
+    if (segment->count >= segment->buckets) {
+        size_t buckets = segment->buckets ? segment->buckets * 2 : 8;
         monitor_node_t **table = calloc(buckets, sizeof(monitor_node_t *));
         if (!table) {
             fprintf(stderr, "spacebound: out of memory\n");
             exit(1);
         }
-        for (size_t i = 0; i < monitor_buckets; i++) {
-            monitor_node_t *n = monitor_table[i];
+        for (size_t i = 0; i < segment->buckets; i++) {
+            monitor_node_t *n = segment->table[i];
             while (n) {
                 monitor_node_t *next = n->next;
                 size_t slot = address_hash(n->obj) & (buckets - 1);
@@ -11166,9 +11184,9 @@ static monitor_node_t *spacebound_monitor_for(void *obj) {
                 n = next;
             }
         }
-        free(monitor_table);
-        monitor_table = table;
-        monitor_buckets = buckets;
+        free(segment->table);
+        segment->table = table;
+        segment->buckets = buckets;
     }
     monitor_node_t *n = calloc(1, sizeof(monitor_node_t));
     if (!n) {
@@ -11178,11 +11196,11 @@ static monitor_node_t *spacebound_monitor_for(void *obj) {
     pthread_mutex_init(&n->mu, NULL);
     pthread_cond_init(&n->entry, NULL);
     n->obj = obj;
-    size_t slot = address_hash(obj) & (monitor_buckets - 1);
-    n->next = monitor_table[slot];
-    monitor_table[slot] = n;
-    monitor_count++;
-    pthread_mutex_unlock(&spacebound_monitors_mu);
+    size_t slot = hash & (segment->buckets - 1);
+    n->next = segment->table[slot];
+    segment->table[slot] = n;
+    segment->count++;
+    pthread_mutex_unlock(&segment->mu);
     return n;
 }
 
@@ -11393,6 +11411,46 @@ int spacebound_thread_interrupted(void) {
     return atomic_compare_exchange_strong(&self->interrupted, &expected, 0);
 }
 
+// The monitors that this thread holds, the last entered last, so that an
+// exit or a reentry finds its node without the table. An object locked
+// with more held than this has no entry and is found in the table. A held
+// object stays (its node pins it) and its node stays (it has an owner).
+#define HELD_MONITORS 16
+typedef struct {
+    void *obj;
+    monitor_node_t *node;
+} held_monitor_t;
+static _Thread_local held_monitor_t held_monitors[HELD_MONITORS];
+static _Thread_local int held_count;
+
+static monitor_node_t *held_node(const void *obj) {
+    for (int i = held_count - 1; i >= 0; i--) {
+        if (held_monitors[i].obj == obj) {
+            return held_monitors[i].node;
+        }
+    }
+    return NULL;
+}
+
+static void hold(void *obj, monitor_node_t *n) {
+    if (held_count < HELD_MONITORS) {
+        held_monitors[held_count++] = (held_monitor_t){obj, n};
+    }
+}
+
+// Bytecode may exit monitors in another order than it entered them.
+static void unhold(const void *obj) {
+    for (int i = held_count - 1; i >= 0; i--) {
+        if (held_monitors[i].obj == obj) {
+            for (int j = i + 1; j < held_count; j++) {
+                held_monitors[j - 1] = held_monitors[j];
+            }
+            held_count--;
+            return;
+        }
+    }
+}
+
 // Caller holds n->mu and is not the owner. Returns owning the monitor.
 static void monitor_acquire(monitor_node_t *n, void *self, int depth) {
     while (atomic_load(&n->owner)) {
@@ -11438,15 +11496,18 @@ void *spacebound_management_monitor_awaited(void *thread) {
 // The object with this number of those that a thread has locked, or NULL.
 void *spacebound_management_monitor_of(void *thread, int index) {
     void *obj = NULL;
-    pthread_mutex_lock(&spacebound_monitors_mu);
-    for (size_t i = 0; i < monitor_buckets && !obj; i++) {
-        for (monitor_node_t *n = monitor_table[i]; n && !obj; n = n->next) {
-            if (atomic_load(&n->owner) == thread && index-- == 0) {
-                obj = n->obj;
+    for (size_t k = 0; k < MONITOR_SEGMENTS && !obj; k++) {
+        monitor_segment_t *segment = &monitor_segments[k];
+        pthread_mutex_lock(&segment->mu);
+        for (size_t i = 0; i < segment->buckets && !obj; i++) {
+            for (monitor_node_t *n = segment->table[i]; n && !obj; n = n->next) {
+                if (atomic_load(&n->owner) == thread && index-- == 0) {
+                    obj = n->obj;
+                }
             }
         }
+        pthread_mutex_unlock(&segment->mu);
     }
-    pthread_mutex_unlock(&spacebound_monitors_mu);
     return obj;
 }
 
@@ -11460,7 +11521,12 @@ void spacebound_monitor_enter(void *obj) {
         spacebound_throw_builtin("java/lang/NullPointerException", NULL);
         return;
     }
-    monitor_node_t *n = spacebound_monitor_for(obj);
+    monitor_node_t *n = held_node(obj);
+    if (n) {
+        n->depth++;
+        return;
+    }
+    n = spacebound_monitor_for(obj);
     void *self = spacebound_thread_self();
     if (atomic_load(&n->owner) == self) {
         n->depth++;
@@ -11470,6 +11536,7 @@ void spacebound_monitor_enter(void *obj) {
     if (!atomic_load(&n->owner)) {
         monitor_acquire(n, self, 1);
         pthread_mutex_unlock(&n->mu);
+        hold(obj, n);
         return;
     }
     n->users++;
@@ -11484,6 +11551,7 @@ void spacebound_monitor_enter(void *obj) {
     set_wanted_monitor(self, NULL);
     atomic_store(&((spacebound_thread_obj_t *)self)->waits, RUNS);
     n->users--; // not before leaving: a collection may be reading it
+    hold(obj, n);
 }
 
 int spacebound_thread_holds_lock(void *obj) {
@@ -11491,7 +11559,7 @@ int spacebound_thread_holds_lock(void *obj) {
         spacebound_throw_builtin("java/lang/NullPointerException", NULL);
         return 0;
     }
-    return atomic_load(&spacebound_monitor_for(obj)->owner) == spacebound_thread_self();
+    return held_node(obj) || atomic_load(&spacebound_monitor_for(obj)->owner) == spacebound_thread_self();
 }
 
 // The node if this thread owns the monitor of `obj`. Otherwise throws and
@@ -11501,7 +11569,11 @@ static monitor_node_t *monitor_owned(void *obj, const char *message) {
         spacebound_throw_builtin("java/lang/NullPointerException", NULL);
         return NULL;
     }
-    monitor_node_t *n = spacebound_monitor_for(obj);
+    monitor_node_t *n = held_node(obj);
+    if (n) {
+        return n;
+    }
+    n = spacebound_monitor_for(obj);
     if (atomic_load(&n->owner) != (void *)spacebound_thread_self()) {
         spacebound_throw_builtin("java/lang/IllegalMonitorStateException", message);
         return NULL;
@@ -11514,6 +11586,7 @@ void spacebound_monitor_exit(void *obj) {
     if (!n || --n->depth > 0) {
         return;
     }
+    unhold(obj);
     pthread_mutex_lock(&n->mu);
     monitor_release(n);
     pthread_mutex_unlock(&n->mu);
@@ -34055,10 +34128,12 @@ static void sb_gc_mark_roots(void) {
     sb_gc_mark((uintptr_t)atomic_load(&exit_action));
     // An owned or contended monitor keeps its object, so that the exit
     // finds the same monitor again.
-    for (size_t i = 0; i < monitor_buckets; i++) {
-        for (monitor_node_t *n = monitor_table[i]; n; n = n->next) {
-            if (atomic_load(&n->owner) || n->users > 0) {
-                sb_gc_mark((uintptr_t)n->obj);
+    for (size_t k = 0; k < MONITOR_SEGMENTS; k++) {
+        for (size_t i = 0; i < monitor_segments[k].buckets; i++) {
+            for (monitor_node_t *n = monitor_segments[k].table[i]; n; n = n->next) {
+                if (atomic_load(&n->owner) || n->users > 0) {
+                    sb_gc_mark((uintptr_t)n->obj);
+                }
             }
         }
     }
@@ -34080,9 +34155,11 @@ static void sb_gc_pin_keys(void) {
             sb_gc_pin(n->obj);
         }
     }
-    for (size_t i = 0; i < monitor_buckets; i++) {
-        for (monitor_node_t *n = monitor_table[i]; n; n = n->next) {
-            sb_gc_pin(n->obj);
+    for (size_t k = 0; k < MONITOR_SEGMENTS; k++) {
+        for (size_t i = 0; i < monitor_segments[k].buckets; i++) {
+            for (monitor_node_t *n = monitor_segments[k].table[i]; n; n = n->next) {
+                sb_gc_pin(n->obj);
+            }
         }
     }
 }
@@ -34209,19 +34286,22 @@ static void sb_gc_clear_weak(void) {
             free(e);
         }
     }
-    for (size_t i = 0; i < monitor_buckets; i++) {
-        monitor_node_t **link = &monitor_table[i];
-        while (*link) {
-            monitor_node_t *n = *link;
-            if (sb_gc_is_live(n->obj)) {
-                link = &n->next;
-                continue;
+    for (size_t k = 0; k < MONITOR_SEGMENTS; k++) {
+        monitor_segment_t *segment = &monitor_segments[k];
+        for (size_t i = 0; i < segment->buckets; i++) {
+            monitor_node_t **link = &segment->table[i];
+            while (*link) {
+                monitor_node_t *n = *link;
+                if (sb_gc_is_live(n->obj)) {
+                    link = &n->next;
+                    continue;
+                }
+                *link = n->next;
+                segment->count--;
+                pthread_mutex_destroy(&n->mu);
+                pthread_cond_destroy(&n->entry);
+                free(n);
             }
-            *link = n->next;
-            monitor_count--;
-            pthread_mutex_destroy(&n->mu);
-            pthread_cond_destroy(&n->entry);
-            free(n);
         }
     }
 }
