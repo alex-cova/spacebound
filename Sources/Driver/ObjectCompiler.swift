@@ -74,7 +74,15 @@ struct ObjectCompiler: Sendable {
     func fetch(digest: String, output: URL) -> Bool {
         // A failure is a lost race or an unreadable entry: compile instead.
         guard let cache, cache.lookup(key: digest) != nil else { return false }
-        return (try? cache.fetch(key: digest, to: output)) != nil
+        do {
+            try cache.fetch(key: digest, to: output)
+            return true
+        } catch CacheError.damaged(let path) {
+            writeStandardError("spacebound: warning: removed \(path), which differs from the object stored there; compiling it again\n")
+            return false
+        } catch {
+            return false
+        }
     }
 
     /// One LLVM module of a batch, with the cache key of its object.

@@ -1841,7 +1841,7 @@ private func buildExecutable(
             } else if let miss = moduleIndex.missReasons[module.className] {
                 reason = miss.rawValue
             } else if moduleIndex.objects[module.className] != nil {
-                reason = "cached object missing or unreadable"
+                reason = "cached object missing, unreadable or damaged"
             } else {
                 reason = "not in module index"
             }
