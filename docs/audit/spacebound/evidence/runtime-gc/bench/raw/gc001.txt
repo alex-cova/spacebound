@@ -1,0 +1,37 @@
+# gc001.sh, 3 rounds, --release builds; old = f9a4d44, new = working tree on 8cdd23f (threshold 50% of live, at least 32 MiB). load: load averages: 8.38 8.75 11.88
+liveset-old 1000000,100000000 wall   1.46 s  young   98 median   6.82 ms  full   2 median  21.86 ms  gc total   0.80 s  rss   223.5 MiB
+liveset-old 1000000,100000000,static wall   1.23 s  young   98 median   4.08 ms  full   2 median  17.60 ms  gc total   0.48 s  rss   175.8 MiB
+liveset-old 5000000,100000000 wall   4.27 s  young  109 median  22.60 ms  full   4 median  50.38 ms  gc total   2.82 s  rss   682.1 MiB
+allocloop-old escape24       wall   0.65 s  young   95 median   0.22 ms  full   0 median      - ms  gc total   0.02 s  rss    48.2 MiB
+liveset-new 1000000,100000000 wall   1.24 s  young   47 median  10.62 ms  full   2 median  21.04 ms  gc total   0.56 s  rss   274.6 MiB
+liveset-new 1000000,100000000,static wall   0.84 s  young   54 median   3.42 ms  full   2 median  18.29 ms  gc total   0.23 s  rss   202.0 MiB
+liveset-new 5000000,100000000 wall   1.57 s  young   16 median  33.66 ms  full   3 median  72.51 ms  gc total   0.77 s  rss   990.6 MiB
+allocloop-new escape24       wall   0.58 s  young   95 median   0.20 ms  full   0 median      - ms  gc total   0.02 s  rss    48.1 MiB
+liveset-old 1000000,100000000 wall   1.25 s  young   98 median   6.13 ms  full   2 median  20.07 ms  gc total   0.66 s  rss   224.5 MiB
+liveset-old 1000000,100000000,static wall   0.89 s  young   98 median   2.77 ms  full   2 median  14.69 ms  gc total   0.32 s  rss   175.8 MiB
+liveset-old 5000000,100000000 wall   5.24 s  young  109 median  25.17 ms  full   4 median  46.47 ms  gc total   3.23 s  rss   681.1 MiB
+allocloop-old escape24       wall   0.70 s  young   95 median   0.35 ms  full   0 median      - ms  gc total   0.03 s  rss    48.2 MiB
+liveset-new 1000000,100000000 wall   1.15 s  young   46 median   9.79 ms  full   2 median  24.71 ms  gc total   0.50 s  rss   272.3 MiB
+liveset-new 1000000,100000000,static wall   0.90 s  young   54 median   3.84 ms  full   2 median  16.77 ms  gc total   0.25 s  rss   201.9 MiB
+liveset-new 5000000,100000000 wall   1.64 s  young   16 median  42.73 ms  full   3 median  52.30 ms  gc total   0.82 s  rss   989.6 MiB
+allocloop-new escape24       wall   0.69 s  young   95 median   0.35 ms  full   0 median      - ms  gc total   0.03 s  rss    48.2 MiB
+liveset-old 1000000,100000000 wall   1.50 s  young   98 median   8.10 ms  full   2 median  25.66 ms  gc total   0.84 s  rss   223.7 MiB
+liveset-old 1000000,100000000,static wall   0.88 s  young   98 median   2.86 ms  full   2 median  14.88 ms  gc total   0.32 s  rss   174.9 MiB
+liveset-old 5000000,100000000 wall   3.35 s  young  109 median  18.74 ms  full   4 median  47.15 ms  gc total   2.18 s  rss   682.3 MiB
+allocloop-old escape24       wall   0.58 s  young   95 median   0.20 ms  full   0 median      - ms  gc total   0.02 s  rss    48.2 MiB
+liveset-new 1000000,100000000 wall   2.69 s  young   47 median  10.64 ms  full   2 median  39.36 ms  gc total   1.02 s  rss   274.6 MiB
+liveset-new 1000000,100000000,static wall   0.94 s  young   54 median   3.88 ms  full   2 median  22.92 ms  gc total   0.30 s  rss   201.8 MiB
+liveset-new 5000000,100000000 wall   1.63 s  young   16 median  43.05 ms  full   3 median  52.00 ms  gc total   0.82 s  rss   989.6 MiB
+allocloop-new escape24       wall   0.69 s  young   95 median   0.32 ms  full   0 median      - ms  gc total   0.03 s  rss    48.2 MiB
+# new with SPACEBOUND_GC_PERCENT=0 (the old fixed 32 MiB)
+young collections: 109
+        4.04 real         3.83 user         0.09 sys
+           714194944  maximum resident set size
+
+# fixtures/boot (beta.jar at c728d850), built by the new compiler, boot_load.py with 20,000 requests, 3 runs each; the f9a4d44 build exits with SIGBUS before it answers (the annotation layout bug fixed in 8083176)
+fixed-32MiB (PERCENT=0) first_response 0.11 s  20000 requests 9.72 s (0.49 ms each)  young 13 full 0 gc 0.05 s  peak rss 177 MiB
+growing (default 50)    first_response 0.11 s  20000 requests 10.54 s (0.53 ms each)  young 13 full 0 gc 0.05 s  peak rss 177 MiB
+fixed-32MiB (PERCENT=0) first_response 0.12 s  20000 requests 9.96 s (0.50 ms each)  young 14 full 0 gc 0.05 s  peak rss 177 MiB
+growing (default 50)    first_response 0.11 s  20000 requests 10.04 s (0.50 ms each)  young 14 full 0 gc 0.05 s  peak rss 177 MiB
+fixed-32MiB (PERCENT=0) first_response 0.11 s  20000 requests 10.26 s (0.51 ms each)  young 14 full 0 gc 0.05 s  peak rss 177 MiB
+growing (default 50)    first_response 0.18 s  20000 requests 9.25 s (0.46 ms each)  young 13 full 0 gc 0.05 s  peak rss 177 MiB

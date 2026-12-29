@@ -242,7 +242,12 @@ static int sb_gc_log = 0;
 static long sb_gc_stress = 0; // collect every N allocations; poisons freed cells
 static long sb_gc_stress_count = 0;
 static size_t sb_gc_min_threshold = (size_t)32 << 20;
-static size_t sb_gc_threshold = (size_t)32 << 20; // allocate this much between two
+static _Atomic size_t sb_gc_threshold = (size_t)32 << 20; // allocate this much between two
+// The threshold grows with the heap: this many percent of what survived, at
+// least sb_gc_min_threshold. A young collection costs more for a larger heap
+// whatever survives it, so a fixed threshold spends more and more time
+// collecting as the live set grows. SPACEBOUND_GC_PERCENT sets it.
+static size_t sb_gc_percent = 50;
 // Bytes given to threads since the last collection, used by them or not.
 static _Atomic size_t sb_gc_since = 0;
 static size_t sb_gc_live = 0; // bytes that survived the last collection
@@ -1523,6 +1528,8 @@ __attribute__((noinline)) static void sb_gc_collect_some(void) {
     size_t allocated = atomic_load(&sb_gc_since);
     sb_gc_live = sb_gc_sweep();
     atomic_store(&sb_gc_since, 0);
+    size_t grown = sb_gc_live / 100 * sb_gc_percent;
+    sb_gc_threshold = grown > sb_gc_min_threshold ? grown : sb_gc_min_threshold;
     if (!sb_gc_young) {
         sb_gc_old_limit = sb_gc_live + (sb_gc_live > sb_gc_min_threshold ? sb_gc_live : sb_gc_min_threshold);
     } else if (sb_gc_live + atomic_load(&sb_gc_external) > sb_gc_old_limit) {
@@ -1660,6 +1667,7 @@ static inline void *sb_gc_alloc(size_t size, int kind) {
 // SPACEBOUND_GC_MOVE=0 leaves all objects in place, and
 // SPACEBOUND_MAX_HEAP=<bytes|K|M|G> limits allocated plus live bytes and
 // raises OutOfMemoryError when a full collection cannot satisfy an allocation.
+// SPACEBOUND_GC_PERCENT=N collects after allocating N% of the live heap.
 static void sb_gc_start(void *stack_base) {
     const char *off = getenv("SPACEBOUND_GC");
     const char *log = getenv("SPACEBOUND_GC_LOG");
@@ -1675,6 +1683,11 @@ static void sb_gc_start(void *stack_base) {
     const char *moves = getenv("SPACEBOUND_GC_MOVE");
     sb_gc_moves = !(moves && strcmp(moves, "0") == 0);
     sb_gc_max_heap = sb_gc_parse_size(maxHeap);
+    const char *percent = getenv("SPACEBOUND_GC_PERCENT");
+    if (percent) {
+        long value = strtol(percent, NULL, 10);
+        sb_gc_percent = value > 0 ? (size_t)value : 0;
+    }
     sb_gc_enabled = !(off && strcmp(off, "0") == 0);
     sb_gc_fill_classes();
     if (!sb_gc_self) {

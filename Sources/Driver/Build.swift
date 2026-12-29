@@ -1825,7 +1825,7 @@ private func buildExecutable(
         resourcesBytes = resources.data.count
         for job in [
             ClangJob(
-                language: .c, digest: compiler.digest(language: .c, key: ["file", runtimeContent]),
+                language: .runtime, digest: compiler.digest(language: .runtime, key: ["file", runtimeContent]),
                 args: [
                     "-c", runtimeC.path,
                     "-o", runtimeO.path, "-I", runtimeURL.path, "--target=\(report.targetTriple)",
