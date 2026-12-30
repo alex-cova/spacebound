@@ -112,8 +112,10 @@ struct BuildOptions: ParsableArguments {
     @Flag(help: "Make a program that appends each method it runs to the file SPACEBOUND_COVERAGE names. For tests: it is slow.")
     var coverage: Bool = false
 
-    @Flag(name: .customLong("java-ir"), help: "Experimental: compile simple methods through the optimization IR.")
-    var javaIR = false
+    @Flag(
+        name: .customLong("java-ir"), inversion: .prefixedNo,
+        help: "Compile the methods that the optimization IR covers through it (default: with -O2, not with -O0).")
+    var javaIR: Bool?
     @Flag(
         name: .customLong("dev"),
         help: "Development profile: fast iterative native builds (heap objects, no whole-program stack-allocation pass; -O0 unless -O overrides)."

@@ -47,7 +47,8 @@ public struct BuildRequest: Sendable {
     public var springClasses: Bool
     /// Whether the program records the methods that run.
     public var recordsCoverage: Bool
-    /// Compile what the optimizer's IR covers through it. Experimental.
+    /// Compile what the optimizer's IR covers through it. Without a choice
+    /// (`--java-ir`, `--no-java-ir`), with `-O2` and not with `-O0`.
     public var javaIR: Bool
     /// Methods to explain, as `java.util.HashMap.put`: which calls lead there.
     public var why: [String]
@@ -75,12 +76,12 @@ public struct BuildRequest: Sendable {
         missingClasses: MissingClassesMode = .error, springClasses: Bool = false,
         recordsCoverage: Bool = false, why: [String] = [], verifyModuleIndex: Bool = false,
         verifyReachability: Bool = false,
-        swiftLibrary: SwiftLibrary? = nil, javaIR: Bool = false,
+        swiftLibrary: SwiftLibrary? = nil, javaIR: Bool? = nil,
         profile: CompilationProfile = .standard,
         packs: [String] = [], shadowLibs: [String] = [], targetTriple: String? = nil
     ) {
         self.profile = profile
-        self.javaIR = javaIR
+        self.javaIR = javaIR ?? (optimization != .none)
         self.swiftLibrary = swiftLibrary
         self.targetTriple = targetTriple
         self.why = why
@@ -1167,6 +1168,7 @@ private func buildExecutable(
     var reflectionMetadataBytes = 0
     var methodsEmitted = 0
     var methodsViaJavaIR = 0
+    var javaIRFallbacks = 0
     var crossClassInlines = 0
     var javaIRSummaries: [String: Any] = [:]
     var stackObjectsSeconds = 0.0
@@ -1250,6 +1252,7 @@ private func buildExecutable(
             "profile": request.profile.rawValue,
             "opt_level": request.optimization.rawValue,
             "methods_via_java_ir": methodsViaJavaIR,
+            "java_ir_fallbacks": javaIRFallbacks,
             // Methods of other classes that modules were given to inline.
             "cross_class_inlines": crossClassInlines,
             "java_ir_summaries": javaIRSummaries,
@@ -1632,7 +1635,7 @@ private func buildExecutable(
     // Nothing is optimized with the summaries yet, so they are only made to
     // be reported.
     let logsSummaries = ProcessInfo.processInfo.environment["SPACEBOUND_JAVA_IR_LOG"] != nil
-    if request.javaIR, request.statsJson != nil || logsSummaries {
+    if request.javaIR, logsSummaries {
         let summariesStarted = Date()
         let summaries = methodSummaries(
             moduleNames.compactMap { name in byClass[name].map { (allClasses[name]!, $0) } },
@@ -1674,6 +1677,7 @@ private func buildExecutable(
         var skippedIR = false
         var diagnostics: [UnsupportedDiagnostic] = []
         var viaJavaIR = 0
+        var javaIRFallbacks = 0
         var dependencies: [String]?
         var inlines = 0
         var llURL: URL
@@ -1737,6 +1741,7 @@ private func buildExecutable(
             let generated = generateModuleLenient(
                 allClasses[className]!, methods: methods, unsupported: unsupported, context: inliningContext)
             (text, result.diagnostics, result.viaJavaIR) = (generated.module, generated.diagnostics, generated.viaJavaIR)
+            result.javaIRFallbacks = generated.javaIRFallbacks
             consulted = generated.consultedInlines
             layouts = generated.consultedLayouts
             if !result.diagnostics.isEmpty { return result }
@@ -1798,6 +1803,7 @@ private func buildExecutable(
     methodsEmitted = modules.reduce(0) { $0 + $1.methodCount }
     // A module whose object was reused is not generated, and counts as none.
     methodsViaJavaIR = modules.reduce(0) { $0 + $1.viaJavaIR }
+    javaIRFallbacks = modules.reduce(0) { $0 + $1.javaIRFallbacks }
     crossClassInlines = modules.reduce(0) { $0 + $1.inlines }
     irCacheHits = modules.filter(\.skippedIR).count
     modulesReused = irCacheHits

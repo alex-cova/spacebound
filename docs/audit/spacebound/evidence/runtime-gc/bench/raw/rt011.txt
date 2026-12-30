@@ -1,0 +1,387 @@
+18:53  up  8:25, 3 users, load averages: 59.85 47.72 39.02
+build Calls-old 5.76 s methods_via_java_ir=0 cross_class_inlines=0
+build Calls-new 8.52 s methods_via_java_ir=970 cross_class_inlines=69
+build AllocLoop-old 6.31 s methods_via_java_ir=0 cross_class_inlines=0
+build AllocLoop-new 6.44 s methods_via_java_ir=963 cross_class_inlines=67
+build StringOps-old 5.10 s methods_via_java_ir=0 cross_class_inlines=0
+build StringOps-new 5.39 s methods_via_java_ir=963 cross_class_inlines=66
+## round 1 load 44.96 45.73 38.71
+old Calls case=static_other_class ns_per_call=1.314 checksum=50000000
+old Calls case=static_same_class ns_per_call=0.299 checksum=50000000
+old Calls case=virtual_mono_site ns_per_call=1.399 checksum=50000000
+old Calls case=virtual_bimorphic ns_per_call=2.070 checksum=50000000
+old Calls case=interface_mono_site ns_per_call=3.319 checksum=50000000
+old Calls case=interface_bimorphic ns_per_call=2.916 checksum=50000000
+old Calls case=loop_only ns_per_call=0.300 checksum=50000000
+new Calls case=static_other_class ns_per_call=0.235 checksum=50000000
+new Calls case=static_same_class ns_per_call=0.349 checksum=50000000
+new Calls case=virtual_mono_site ns_per_call=1.250 checksum=50000000
+new Calls case=virtual_bimorphic ns_per_call=1.783 checksum=50000000
+new Calls case=interface_mono_site ns_per_call=1.355 checksum=50000000
+new Calls case=interface_bimorphic ns_per_call=1.621 checksum=50000000
+new Calls case=loop_only ns_per_call=0.314 checksum=50000000
+java Calls case=static_other_class ns_per_call=0.281 checksum=50000000
+java Calls case=static_same_class ns_per_call=0.262 checksum=50000000
+java Calls case=virtual_mono_site ns_per_call=0.261 checksum=50000000
+java Calls case=virtual_bimorphic ns_per_call=0.760 checksum=50000000
+java Calls case=interface_mono_site ns_per_call=0.305 checksum=50000000
+java Calls case=interface_bimorphic ns_per_call=0.641 checksum=50000000
+java Calls case=loop_only ns_per_call=0.300 checksum=50000000
+old AllocLoop mode=escape16 n=100000000 ns_per_alloc=7.441 allocs_per_sec=134389275 checksum=624999950000000 ring=true
+new AllocLoop mode=escape16 n=100000000 ns_per_alloc=9.023 allocs_per_sec=110824077 checksum=624999950000000 ring=true
+java AllocLoop mode=escape16 n=100000000 ns_per_alloc=4.105 allocs_per_sec=243619899 checksum=624999950000000 ring=true
+old AllocLoop mode=escape24 n=100000000 ns_per_alloc=9.967 allocs_per_sec=100335119 checksum=350000000 ring=true
+new AllocLoop mode=escape24 n=100000000 ns_per_alloc=9.263 allocs_per_sec=107960115 checksum=350000000 ring=true
+java AllocLoop mode=escape24 n=100000000 ns_per_alloc=4.870 allocs_per_sec=205336929 checksum=350000000 ring=true
+old AllocLoop mode=local n=100000000 ns_per_alloc=1.250 allocs_per_sec=800288104 checksum=5624999900000000 ring=false
+new AllocLoop mode=local n=100000000 ns_per_alloc=0.380 allocs_per_sec=2632479532 checksum=5624999900000000 ring=false
+java AllocLoop mode=local n=100000000 ns_per_alloc=0.377 allocs_per_sec=2654409242 checksum=5624999900000000 ring=false
+old StringOps case=charAt_ascii ns_per_char=2.294 checksum=2188320000
+old StringOps case=charAt_nonascii ns_per_char=9.272 checksum=3419160000
+old StringOps case=charAt_nonascii_100k_stride97_backwards ns_per_char=118.222 checksum=176349000
+old StringOps case=length_nonascii ns_per_call=1.246 checksum=20000000000
+old StringOps case=sb_append_char ns_per_char=5.296 checksum=20000000
+new StringOps case=charAt_ascii ns_per_char=2.269 checksum=2188320000
+new StringOps case=charAt_nonascii ns_per_char=8.974 checksum=3419160000
+new StringOps case=charAt_nonascii_100k_stride97_backwards ns_per_char=61.348 checksum=176349000
+new StringOps case=length_nonascii ns_per_call=1.165 checksum=20000000000
+new StringOps case=sb_append_char ns_per_char=4.169 checksum=20000000
+java StringOps case=charAt_ascii ns_per_char=0.790 checksum=2188320000
+java StringOps case=charAt_nonascii ns_per_char=0.729 checksum=3419160000
+java StringOps case=charAt_nonascii_100k_stride97_backwards ns_per_char=2.776 checksum=176349000
+java StringOps case=length_nonascii ns_per_call=0.251 checksum=20000000000
+java StringOps case=sb_append_char ns_per_char=1.367 checksum=20000000
+## round 2 load 44.56 45.64 38.71
+old Calls case=static_other_class ns_per_call=1.341 checksum=50000000
+old Calls case=static_same_class ns_per_call=0.346 checksum=50000000
+old Calls case=virtual_mono_site ns_per_call=1.313 checksum=50000000
+old Calls case=virtual_bimorphic ns_per_call=1.520 checksum=50000000
+old Calls case=interface_mono_site ns_per_call=1.562 checksum=50000000
+old Calls case=interface_bimorphic ns_per_call=1.801 checksum=50000000
+old Calls case=loop_only ns_per_call=0.243 checksum=50000000
+new Calls case=static_other_class ns_per_call=0.278 checksum=50000000
+new Calls case=static_same_class ns_per_call=0.686 checksum=50000000
+new Calls case=virtual_mono_site ns_per_call=1.449 checksum=50000000
+new Calls case=virtual_bimorphic ns_per_call=4.282 checksum=50000000
+new Calls case=interface_mono_site ns_per_call=1.436 checksum=50000000
+new Calls case=interface_bimorphic ns_per_call=3.867 checksum=50000000
+new Calls case=loop_only ns_per_call=0.440 checksum=50000000
+java Calls case=static_other_class ns_per_call=0.330 checksum=50000000
+java Calls case=static_same_class ns_per_call=0.300 checksum=50000000
+java Calls case=virtual_mono_site ns_per_call=0.341 checksum=50000000
+java Calls case=virtual_bimorphic ns_per_call=0.977 checksum=50000000
+java Calls case=interface_mono_site ns_per_call=0.433 checksum=50000000
+java Calls case=interface_bimorphic ns_per_call=1.032 checksum=50000000
+java Calls case=loop_only ns_per_call=1.401 checksum=50000000
+old AllocLoop mode=escape16 n=100000000 ns_per_alloc=9.496 allocs_per_sec=105303838 checksum=624999950000000 ring=true
+new AllocLoop mode=escape16 n=100000000 ns_per_alloc=7.826 allocs_per_sec=127783769 checksum=624999950000000 ring=true
+java AllocLoop mode=escape16 n=100000000 ns_per_alloc=3.757 allocs_per_sec=266141805 checksum=624999950000000 ring=true
+old AllocLoop mode=escape24 n=100000000 ns_per_alloc=7.457 allocs_per_sec=134099488 checksum=350000000 ring=true
+new AllocLoop mode=escape24 n=100000000 ns_per_alloc=7.473 allocs_per_sec=133812382 checksum=350000000 ring=true
+java AllocLoop mode=escape24 n=100000000 ns_per_alloc=3.651 allocs_per_sec=273892624 checksum=350000000 ring=true
+old AllocLoop mode=local n=100000000 ns_per_alloc=1.275 allocs_per_sec=784516777 checksum=5624999900000000 ring=false
+new AllocLoop mode=local n=100000000 ns_per_alloc=0.380 allocs_per_sec=2630125457 checksum=5624999900000000 ring=false
+java AllocLoop mode=local n=100000000 ns_per_alloc=0.355 allocs_per_sec=2813236277 checksum=5624999900000000 ring=false
+old StringOps case=charAt_ascii ns_per_char=2.247 checksum=2188320000
+old StringOps case=charAt_nonascii ns_per_char=9.039 checksum=3419160000
+old StringOps case=charAt_nonascii_100k_stride97_backwards ns_per_char=62.944 checksum=176349000
+old StringOps case=length_nonascii ns_per_call=1.356 checksum=20000000000
+old StringOps case=sb_append_char ns_per_char=3.584 checksum=20000000
+new StringOps case=charAt_ascii ns_per_char=2.219 checksum=2188320000
+new StringOps case=charAt_nonascii ns_per_char=8.638 checksum=3419160000
+new StringOps case=charAt_nonascii_100k_stride97_backwards ns_per_char=78.753 checksum=176349000
+new StringOps case=length_nonascii ns_per_call=1.285 checksum=20000000000
+new StringOps case=sb_append_char ns_per_char=4.493 checksum=20000000
+java StringOps case=charAt_ascii ns_per_char=0.711 checksum=2188320000
+java StringOps case=charAt_nonascii ns_per_char=0.586 checksum=3419160000
+java StringOps case=charAt_nonascii_100k_stride97_backwards ns_per_char=3.154 checksum=176349000
+java StringOps case=length_nonascii ns_per_call=0.330 checksum=20000000000
+java StringOps case=sb_append_char ns_per_char=1.114 checksum=20000000
+## round 3 load 43.03 45.28 38.67
+old Calls case=static_other_class ns_per_call=1.206 checksum=50000000
+old Calls case=static_same_class ns_per_call=0.322 checksum=50000000
+old Calls case=virtual_mono_site ns_per_call=1.256 checksum=50000000
+old Calls case=virtual_bimorphic ns_per_call=1.334 checksum=50000000
+old Calls case=interface_mono_site ns_per_call=1.374 checksum=50000000
+old Calls case=interface_bimorphic ns_per_call=1.721 checksum=50000000
+old Calls case=loop_only ns_per_call=0.232 checksum=50000000
+new Calls case=static_other_class ns_per_call=0.246 checksum=50000000
+new Calls case=static_same_class ns_per_call=0.323 checksum=50000000
+new Calls case=virtual_mono_site ns_per_call=1.214 checksum=50000000
+new Calls case=virtual_bimorphic ns_per_call=1.447 checksum=50000000
+new Calls case=interface_mono_site ns_per_call=1.408 checksum=50000000
+new Calls case=interface_bimorphic ns_per_call=1.813 checksum=50000000
+new Calls case=loop_only ns_per_call=0.258 checksum=50000000
+java Calls case=static_other_class ns_per_call=0.310 checksum=50000000
+java Calls case=static_same_class ns_per_call=0.352 checksum=50000000
+java Calls case=virtual_mono_site ns_per_call=0.453 checksum=50000000
+java Calls case=virtual_bimorphic ns_per_call=0.905 checksum=50000000
+java Calls case=interface_mono_site ns_per_call=0.620 checksum=50000000
+java Calls case=interface_bimorphic ns_per_call=0.894 checksum=50000000
+java Calls case=loop_only ns_per_call=0.276 checksum=50000000
+old AllocLoop mode=escape16 n=100000000 ns_per_alloc=9.600 allocs_per_sec=104162110 checksum=624999950000000 ring=true
+new AllocLoop mode=escape16 n=100000000 ns_per_alloc=6.741 allocs_per_sec=148344182 checksum=624999950000000 ring=true
+java AllocLoop mode=escape16 n=100000000 ns_per_alloc=3.773 allocs_per_sec=265070354 checksum=624999950000000 ring=true
+old AllocLoop mode=escape24 n=100000000 ns_per_alloc=8.209 allocs_per_sec=121818556 checksum=350000000 ring=true
+new AllocLoop mode=escape24 n=100000000 ns_per_alloc=8.314 allocs_per_sec=120285558 checksum=350000000 ring=true
+java AllocLoop mode=escape24 n=100000000 ns_per_alloc=3.989 allocs_per_sec=250697827 checksum=350000000 ring=true
+old AllocLoop mode=local n=100000000 ns_per_alloc=1.317 allocs_per_sec=759174625 checksum=5624999900000000 ring=false
+new AllocLoop mode=local n=100000000 ns_per_alloc=0.322 allocs_per_sec=3105493618 checksum=5624999900000000 ring=false
+java AllocLoop mode=local n=100000000 ns_per_alloc=0.358 allocs_per_sec=2794678518 checksum=5624999900000000 ring=false
+old StringOps case=charAt_ascii ns_per_char=2.528 checksum=2188320000
+old StringOps case=charAt_nonascii ns_per_char=8.937 checksum=3419160000
+old StringOps case=charAt_nonascii_100k_stride97_backwards ns_per_char=58.857 checksum=176349000
+old StringOps case=length_nonascii ns_per_call=1.296 checksum=20000000000
+old StringOps case=sb_append_char ns_per_char=3.984 checksum=20000000
+new StringOps case=charAt_ascii ns_per_char=2.224 checksum=2188320000
+new StringOps case=charAt_nonascii ns_per_char=8.427 checksum=3419160000
+new StringOps case=charAt_nonascii_100k_stride97_backwards ns_per_char=66.471 checksum=176349000
+new StringOps case=length_nonascii ns_per_call=1.464 checksum=20000000000
+new StringOps case=sb_append_char ns_per_char=4.830 checksum=20000000
+java StringOps case=charAt_ascii ns_per_char=0.850 checksum=2188320000
+java StringOps case=charAt_nonascii ns_per_char=0.712 checksum=3419160000
+java StringOps case=charAt_nonascii_100k_stride97_backwards ns_per_char=2.793 checksum=176349000
+java StringOps case=length_nonascii ns_per_call=0.232 checksum=20000000000
+java StringOps case=sb_append_char ns_per_char=1.417 checksum=20000000
+## round 4 load 40.07 44.63 38.48
+old Calls case=static_other_class ns_per_call=1.177 checksum=50000000
+old Calls case=static_same_class ns_per_call=0.360 checksum=50000000
+old Calls case=virtual_mono_site ns_per_call=1.232 checksum=50000000
+old Calls case=virtual_bimorphic ns_per_call=1.311 checksum=50000000
+old Calls case=interface_mono_site ns_per_call=1.327 checksum=50000000
+old Calls case=interface_bimorphic ns_per_call=1.964 checksum=50000000
+old Calls case=loop_only ns_per_call=0.418 checksum=50000000
+new Calls case=static_other_class ns_per_call=0.329 checksum=50000000
+new Calls case=static_same_class ns_per_call=0.353 checksum=50000000
+new Calls case=virtual_mono_site ns_per_call=1.543 checksum=50000000
+new Calls case=virtual_bimorphic ns_per_call=2.539 checksum=50000000
+new Calls case=interface_mono_site ns_per_call=2.991 checksum=50000000
+new Calls case=interface_bimorphic ns_per_call=3.709 checksum=50000000
+new Calls case=loop_only ns_per_call=1.160 checksum=50000000
+java Calls case=static_other_class ns_per_call=0.285 checksum=50000000
+java Calls case=static_same_class ns_per_call=0.287 checksum=50000000
+java Calls case=virtual_mono_site ns_per_call=0.327 checksum=50000000
+java Calls case=virtual_bimorphic ns_per_call=1.147 checksum=50000000
+java Calls case=interface_mono_site ns_per_call=0.274 checksum=50000000
+java Calls case=interface_bimorphic ns_per_call=2.143 checksum=50000000
+java Calls case=loop_only ns_per_call=0.261 checksum=50000000
+old AllocLoop mode=escape16 n=100000000 ns_per_alloc=13.182 allocs_per_sec=75859296 checksum=624999950000000 ring=true
+new AllocLoop mode=escape16 n=100000000 ns_per_alloc=6.366 allocs_per_sec=157088706 checksum=624999950000000 ring=true
+java AllocLoop mode=escape16 n=100000000 ns_per_alloc=3.659 allocs_per_sec=273310262 checksum=624999950000000 ring=true
+old AllocLoop mode=escape24 n=100000000 ns_per_alloc=7.614 allocs_per_sec=131341496 checksum=350000000 ring=true
+new AllocLoop mode=escape24 n=100000000 ns_per_alloc=8.217 allocs_per_sec=121696251 checksum=350000000 ring=true
+java AllocLoop mode=escape24 n=100000000 ns_per_alloc=3.917 allocs_per_sec=255284659 checksum=350000000 ring=true
+old AllocLoop mode=local n=100000000 ns_per_alloc=1.343 allocs_per_sec=744512940 checksum=5624999900000000 ring=false
+new AllocLoop mode=local n=100000000 ns_per_alloc=0.546 allocs_per_sec=1829859650 checksum=5624999900000000 ring=false
+java AllocLoop mode=local n=100000000 ns_per_alloc=0.516 allocs_per_sec=1938845592 checksum=5624999900000000 ring=false
+old StringOps case=charAt_ascii ns_per_char=2.821 checksum=2188320000
+old StringOps case=charAt_nonascii ns_per_char=10.173 checksum=3419160000
+old StringOps case=charAt_nonascii_100k_stride97_backwards ns_per_char=123.724 checksum=176349000
+old StringOps case=length_nonascii ns_per_call=1.198 checksum=20000000000
+old StringOps case=sb_append_char ns_per_char=6.932 checksum=20000000
+new StringOps case=charAt_ascii ns_per_char=2.874 checksum=2188320000
+new StringOps case=charAt_nonascii ns_per_char=8.684 checksum=3419160000
+new StringOps case=charAt_nonascii_100k_stride97_backwards ns_per_char=363.765 checksum=176349000
+new StringOps case=length_nonascii ns_per_call=1.492 checksum=20000000000
+new StringOps case=sb_append_char ns_per_char=9.998 checksum=20000000
+java StringOps case=charAt_ascii ns_per_char=0.896 checksum=2188320000
+java StringOps case=charAt_nonascii ns_per_char=0.774 checksum=3419160000
+java StringOps case=charAt_nonascii_100k_stride97_backwards ns_per_char=3.435 checksum=176349000
+java StringOps case=length_nonascii ns_per_call=0.277 checksum=20000000000
+java StringOps case=sb_append_char ns_per_char=1.581 checksum=20000000
+## round 5 load 44.48 45.42 38.83
+old Calls case=static_other_class ns_per_call=1.652 checksum=50000000
+old Calls case=static_same_class ns_per_call=0.580 checksum=50000000
+old Calls case=virtual_mono_site ns_per_call=2.778 checksum=50000000
+old Calls case=virtual_bimorphic ns_per_call=4.082 checksum=50000000
+old Calls case=interface_mono_site ns_per_call=1.561 checksum=50000000
+old Calls case=interface_bimorphic ns_per_call=1.903 checksum=50000000
+old Calls case=loop_only ns_per_call=0.240 checksum=50000000
+new Calls case=static_other_class ns_per_call=0.320 checksum=50000000
+new Calls case=static_same_class ns_per_call=0.377 checksum=50000000
+new Calls case=virtual_mono_site ns_per_call=1.486 checksum=50000000
+new Calls case=virtual_bimorphic ns_per_call=1.792 checksum=50000000
+new Calls case=interface_mono_site ns_per_call=1.620 checksum=50000000
+new Calls case=interface_bimorphic ns_per_call=1.520 checksum=50000000
+new Calls case=loop_only ns_per_call=0.242 checksum=50000000
+java Calls case=static_other_class ns_per_call=0.383 checksum=50000000
+java Calls case=static_same_class ns_per_call=0.347 checksum=50000000
+java Calls case=virtual_mono_site ns_per_call=0.430 checksum=50000000
+java Calls case=virtual_bimorphic ns_per_call=1.275 checksum=50000000
+java Calls case=interface_mono_site ns_per_call=0.409 checksum=50000000
+java Calls case=interface_bimorphic ns_per_call=0.843 checksum=50000000
+java Calls case=loop_only ns_per_call=0.273 checksum=50000000
+old AllocLoop mode=escape16 n=100000000 ns_per_alloc=10.622 allocs_per_sec=94140684 checksum=624999950000000 ring=true
+new AllocLoop mode=escape16 n=100000000 ns_per_alloc=14.333 allocs_per_sec=69771109 checksum=624999950000000 ring=true
+java AllocLoop mode=escape16 n=100000000 ns_per_alloc=8.306 allocs_per_sec=120400567 checksum=624999950000000 ring=true
+old AllocLoop mode=escape24 n=100000000 ns_per_alloc=8.823 allocs_per_sec=113334610 checksum=350000000 ring=true
+new AllocLoop mode=escape24 n=100000000 ns_per_alloc=7.875 allocs_per_sec=126984611 checksum=350000000 ring=true
+java AllocLoop mode=escape24 n=100000000 ns_per_alloc=3.604 allocs_per_sec=277469639 checksum=350000000 ring=true
+old AllocLoop mode=local n=100000000 ns_per_alloc=1.306 allocs_per_sec=765984175 checksum=5624999900000000 ring=false
+new AllocLoop mode=local n=100000000 ns_per_alloc=0.361 allocs_per_sec=2772387025 checksum=5624999900000000 ring=false
+java AllocLoop mode=local n=100000000 ns_per_alloc=0.392 allocs_per_sec=2551701166 checksum=5624999900000000 ring=false
+old StringOps case=charAt_ascii ns_per_char=2.384 checksum=2188320000
+old StringOps case=charAt_nonascii ns_per_char=10.332 checksum=3419160000
+old StringOps case=charAt_nonascii_100k_stride97_backwards ns_per_char=77.305 checksum=176349000
+old StringOps case=length_nonascii ns_per_call=1.805 checksum=20000000000
+old StringOps case=sb_append_char ns_per_char=5.010 checksum=20000000
+new StringOps case=charAt_ascii ns_per_char=2.347 checksum=2188320000
+new StringOps case=charAt_nonascii ns_per_char=10.449 checksum=3419160000
+new StringOps case=charAt_nonascii_100k_stride97_backwards ns_per_char=51.825 checksum=176349000
+new StringOps case=length_nonascii ns_per_call=1.281 checksum=20000000000
+new StringOps case=sb_append_char ns_per_char=3.673 checksum=20000000
+java StringOps case=charAt_ascii ns_per_char=0.722 checksum=2188320000
+java StringOps case=charAt_nonascii ns_per_char=0.597 checksum=3419160000
+java StringOps case=charAt_nonascii_100k_stride97_backwards ns_per_char=2.627 checksum=176349000
+java StringOps case=length_nonascii ns_per_call=0.324 checksum=20000000000
+java StringOps case=sb_append_char ns_per_char=0.997 checksum=20000000
+summary Calls case=static_other_class ns_per_call | old 1.314 (min 1.177)  new 0.278 (min 0.235)  java 0.310 (min 0.281)
+summary Calls case=static_same_class ns_per_call | old 0.346 (min 0.299)  new 0.353 (min 0.323)  java 0.300 (min 0.262)
+summary Calls case=virtual_mono_site ns_per_call | old 1.313 (min 1.232)  new 1.449 (min 1.214)  java 0.341 (min 0.261)
+summary Calls case=virtual_bimorphic ns_per_call | old 1.520 (min 1.311)  new 1.792 (min 1.447)  java 0.977 (min 0.760)
+summary Calls case=interface_mono_site ns_per_call | old 1.561 (min 1.327)  new 1.436 (min 1.355)  java 0.409 (min 0.274)
+summary Calls case=interface_bimorphic ns_per_call | old 1.903 (min 1.721)  new 1.813 (min 1.520)  java 0.894 (min 0.641)
+summary Calls case=loop_only ns_per_call | old 0.243 (min 0.232)  new 0.314 (min 0.242)  java 0.276 (min 0.261)
+summary AllocLoop mode=escape16 ring=true ns_per_alloc | old 9.600 (min 7.441)  new 7.826 (min 6.366)  java 3.773 (min 3.659)
+summary AllocLoop mode=escape24 ring=true ns_per_alloc | old 8.209 (min 7.457)  new 8.217 (min 7.473)  java 3.917 (min 3.604)
+summary AllocLoop mode=local ring=false ns_per_alloc | old 1.306 (min 1.250)  new 0.380 (min 0.322)  java 0.377 (min 0.355)
+summary StringOps case=charAt_ascii ns_per_char | old 2.384 (min 2.247)  new 2.269 (min 2.219)  java 0.790 (min 0.711)
+summary StringOps case=charAt_nonascii ns_per_char | old 9.272 (min 8.937)  new 8.684 (min 8.427)  java 0.712 (min 0.586)
+summary StringOps case=charAt_nonascii_100k_stride97_backwards ns_per_char | old 77.305 (min 58.857)  new 66.471 (min 51.825)  java 2.793 (min 2.627)
+summary StringOps case=length_nonascii ns_per_call | old 1.296 (min 1.198)  new 1.285 (min 1.165)  java 0.277 (min 0.232)
+summary StringOps case=sb_append_char ns_per_char | old 5.010 (min 3.584)  new 4.493 (min 3.673)  java 1.367 (min 0.997)
+
+## Calls again: 9 alternating rounds old (--no-java-ir) / new, same binaries rebuilt, load average at the end 30.96 41.34 37.79
+old case=static_other_class ns_per_call=1.196 checksum=50000000
+old case=static_same_class ns_per_call=0.296 checksum=50000000
+old case=virtual_mono_site ns_per_call=1.253 checksum=50000000
+old case=virtual_bimorphic ns_per_call=1.257 checksum=50000000
+old case=interface_mono_site ns_per_call=1.268 checksum=50000000
+old case=interface_bimorphic ns_per_call=1.538 checksum=50000000
+old case=loop_only ns_per_call=0.237 checksum=50000000
+new case=static_other_class ns_per_call=0.244 checksum=50000000
+new case=static_same_class ns_per_call=0.252 checksum=50000000
+new case=virtual_mono_site ns_per_call=1.229 checksum=50000000
+new case=virtual_bimorphic ns_per_call=1.442 checksum=50000000
+new case=interface_mono_site ns_per_call=1.240 checksum=50000000
+new case=interface_bimorphic ns_per_call=1.404 checksum=50000000
+new case=loop_only ns_per_call=0.238 checksum=50000000
+old case=static_other_class ns_per_call=1.180 checksum=50000000
+old case=static_same_class ns_per_call=0.271 checksum=50000000
+old case=virtual_mono_site ns_per_call=1.209 checksum=50000000
+old case=virtual_bimorphic ns_per_call=1.469 checksum=50000000
+old case=interface_mono_site ns_per_call=1.800 checksum=50000000
+old case=interface_bimorphic ns_per_call=2.045 checksum=50000000
+old case=loop_only ns_per_call=0.246 checksum=50000000
+new case=static_other_class ns_per_call=0.238 checksum=50000000
+new case=static_same_class ns_per_call=0.348 checksum=50000000
+new case=virtual_mono_site ns_per_call=1.212 checksum=50000000
+new case=virtual_bimorphic ns_per_call=1.338 checksum=50000000
+new case=interface_mono_site ns_per_call=1.514 checksum=50000000
+new case=interface_bimorphic ns_per_call=1.425 checksum=50000000
+new case=loop_only ns_per_call=0.235 checksum=50000000
+old case=static_other_class ns_per_call=1.206 checksum=50000000
+old case=static_same_class ns_per_call=0.360 checksum=50000000
+old case=virtual_mono_site ns_per_call=1.229 checksum=50000000
+old case=virtual_bimorphic ns_per_call=1.348 checksum=50000000
+old case=interface_mono_site ns_per_call=1.373 checksum=50000000
+old case=interface_bimorphic ns_per_call=1.698 checksum=50000000
+old case=loop_only ns_per_call=0.245 checksum=50000000
+new case=static_other_class ns_per_call=0.243 checksum=50000000
+new case=static_same_class ns_per_call=0.249 checksum=50000000
+new case=virtual_mono_site ns_per_call=1.219 checksum=50000000
+new case=virtual_bimorphic ns_per_call=1.299 checksum=50000000
+new case=interface_mono_site ns_per_call=1.288 checksum=50000000
+new case=interface_bimorphic ns_per_call=1.450 checksum=50000000
+new case=loop_only ns_per_call=0.239 checksum=50000000
+old case=static_other_class ns_per_call=1.211 checksum=50000000
+old case=static_same_class ns_per_call=0.240 checksum=50000000
+old case=virtual_mono_site ns_per_call=1.175 checksum=50000000
+old case=virtual_bimorphic ns_per_call=1.397 checksum=50000000
+old case=interface_mono_site ns_per_call=1.337 checksum=50000000
+old case=interface_bimorphic ns_per_call=1.824 checksum=50000000
+old case=loop_only ns_per_call=0.256 checksum=50000000
+new case=static_other_class ns_per_call=0.246 checksum=50000000
+new case=static_same_class ns_per_call=0.251 checksum=50000000
+new case=virtual_mono_site ns_per_call=1.298 checksum=50000000
+new case=virtual_bimorphic ns_per_call=1.319 checksum=50000000
+new case=interface_mono_site ns_per_call=1.392 checksum=50000000
+new case=interface_bimorphic ns_per_call=1.631 checksum=50000000
+new case=loop_only ns_per_call=0.259 checksum=50000000
+old case=static_other_class ns_per_call=1.280 checksum=50000000
+old case=static_same_class ns_per_call=0.265 checksum=50000000
+old case=virtual_mono_site ns_per_call=1.263 checksum=50000000
+old case=virtual_bimorphic ns_per_call=1.273 checksum=50000000
+old case=interface_mono_site ns_per_call=1.364 checksum=50000000
+old case=interface_bimorphic ns_per_call=1.767 checksum=50000000
+old case=loop_only ns_per_call=0.290 checksum=50000000
+new case=static_other_class ns_per_call=0.251 checksum=50000000
+new case=static_same_class ns_per_call=0.267 checksum=50000000
+new case=virtual_mono_site ns_per_call=1.288 checksum=50000000
+new case=virtual_bimorphic ns_per_call=1.295 checksum=50000000
+new case=interface_mono_site ns_per_call=1.267 checksum=50000000
+new case=interface_bimorphic ns_per_call=1.485 checksum=50000000
+new case=loop_only ns_per_call=0.252 checksum=50000000
+old case=static_other_class ns_per_call=1.254 checksum=50000000
+old case=static_same_class ns_per_call=0.271 checksum=50000000
+old case=virtual_mono_site ns_per_call=1.220 checksum=50000000
+old case=virtual_bimorphic ns_per_call=1.350 checksum=50000000
+old case=interface_mono_site ns_per_call=1.284 checksum=50000000
+old case=interface_bimorphic ns_per_call=1.777 checksum=50000000
+old case=loop_only ns_per_call=0.256 checksum=50000000
+new case=static_other_class ns_per_call=0.238 checksum=50000000
+new case=static_same_class ns_per_call=0.309 checksum=50000000
+new case=virtual_mono_site ns_per_call=1.306 checksum=50000000
+new case=virtual_bimorphic ns_per_call=1.359 checksum=50000000
+new case=interface_mono_site ns_per_call=1.471 checksum=50000000
+new case=interface_bimorphic ns_per_call=2.342 checksum=50000000
+new case=loop_only ns_per_call=0.405 checksum=50000000
+old case=static_other_class ns_per_call=1.187 checksum=50000000
+old case=static_same_class ns_per_call=0.349 checksum=50000000
+old case=virtual_mono_site ns_per_call=1.193 checksum=50000000
+old case=virtual_bimorphic ns_per_call=1.372 checksum=50000000
+old case=interface_mono_site ns_per_call=1.467 checksum=50000000
+old case=interface_bimorphic ns_per_call=1.851 checksum=50000000
+old case=loop_only ns_per_call=0.351 checksum=50000000
+new case=static_other_class ns_per_call=0.234 checksum=50000000
+new case=static_same_class ns_per_call=0.349 checksum=50000000
+new case=virtual_mono_site ns_per_call=1.235 checksum=50000000
+new case=virtual_bimorphic ns_per_call=1.260 checksum=50000000
+new case=interface_mono_site ns_per_call=1.389 checksum=50000000
+new case=interface_bimorphic ns_per_call=1.429 checksum=50000000
+new case=loop_only ns_per_call=0.236 checksum=50000000
+old case=static_other_class ns_per_call=1.163 checksum=50000000
+old case=static_same_class ns_per_call=0.349 checksum=50000000
+old case=virtual_mono_site ns_per_call=1.199 checksum=50000000
+old case=virtual_bimorphic ns_per_call=1.273 checksum=50000000
+old case=interface_mono_site ns_per_call=1.240 checksum=50000000
+old case=interface_bimorphic ns_per_call=1.647 checksum=50000000
+old case=loop_only ns_per_call=0.236 checksum=50000000
+new case=static_other_class ns_per_call=0.236 checksum=50000000
+new case=static_same_class ns_per_call=0.242 checksum=50000000
+new case=virtual_mono_site ns_per_call=1.171 checksum=50000000
+new case=virtual_bimorphic ns_per_call=1.313 checksum=50000000
+new case=interface_mono_site ns_per_call=1.233 checksum=50000000
+new case=interface_bimorphic ns_per_call=1.538 checksum=50000000
+new case=loop_only ns_per_call=0.245 checksum=50000000
+old case=static_other_class ns_per_call=1.232 checksum=50000000
+old case=static_same_class ns_per_call=0.244 checksum=50000000
+old case=virtual_mono_site ns_per_call=1.218 checksum=50000000
+old case=virtual_bimorphic ns_per_call=1.255 checksum=50000000
+old case=interface_mono_site ns_per_call=1.286 checksum=50000000
+old case=interface_bimorphic ns_per_call=1.480 checksum=50000000
+old case=loop_only ns_per_call=0.235 checksum=50000000
+new case=static_other_class ns_per_call=0.233 checksum=50000000
+new case=static_same_class ns_per_call=0.240 checksum=50000000
+new case=virtual_mono_site ns_per_call=1.173 checksum=50000000
+new case=virtual_bimorphic ns_per_call=1.212 checksum=50000000
+new case=interface_mono_site ns_per_call=1.180 checksum=50000000
+new case=interface_bimorphic ns_per_call=1.471 checksum=50000000
+new case=loop_only ns_per_call=0.236 checksum=50000000
+summary2 Calls interface_bimorphic | old 1.767 (min 1.480) new 1.471 (min 1.404)
+summary2 Calls interface_mono_site | old 1.337 (min 1.240) new 1.288 (min 1.180)
+summary2 Calls loop_only | old 0.246 (min 0.235) new 0.239 (min 0.235)
+summary2 Calls static_other_class | old 1.206 (min 1.163) new 0.238 (min 0.233)
+summary2 Calls static_same_class | old 0.271 (min 0.240) new 0.252 (min 0.240)
+summary2 Calls virtual_bimorphic | old 1.348 (min 1.255) new 1.313 (min 1.212)
+summary2 Calls virtual_mono_site | old 1.218 (min 1.175) new 1.229 (min 1.171)

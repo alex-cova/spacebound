@@ -20,13 +20,13 @@ BenchRecords	2	4.23	235592	0.765	1408871
 
 ## What the IR covers
 
-`--java-ir` compiles methods through `Sources/Optimizer`. The IR has SSA values and phis, branches and switches, and a `JavaOperation` for calls, field and array access, allocation, type checks, monitors, throws, division, floating point and constant pool objects. Each operation says whether its receiver still needs a null check, whether a class may need initializing, and which handlers its exceptions reach.
+A build at `-O2` (so `--release` too) compiles methods through `Sources/Optimizer`; `--java-ir` turns that on at `-O0` as well, and `--no-java-ir` turns it off. The choice is part of the build fingerprint and of each module's cache key. The IR has SSA values and phis, branches and switches, and a `JavaOperation` for calls, field and array access, allocation, type checks, monitors, throws, division, floating point and constant pool objects. Each operation says whether its receiver still needs a null check, whether a class may need initializing, and which handlers its exceptions reach.
 
 `Sources/Codegen/JavaIRLowering.swift` turns it into LLVM. Every `JavaOperation` goes through the direct emitter, so hooks, checks, exceptions and stack traces are the same on both paths. The class init flag records what the operation may do; the emitter decides.
 
-A method stays with the direct emitter if it makes a `new String` (the constructor rewrites the emitter's locals), or if the emitter replaces parts of it (some JDK class initializers and reference queue methods). `methods_via_java_ir` in `--stats-json` counts the methods of the modules that a build generated, and `SPACEBOUND_JAVA_IR_LOG=1` prints why each other method was left out.
+A method stays with the direct emitter if it makes a `new String` (the constructor rewrites the emitter's locals), or if the emitter replaces parts of it (some JDK class initializers and reference queue methods). A method whose lowering fails goes to the direct emitter too, from the start, and `java_ir_fallbacks` in `--stats-json` counts those. `methods_via_java_ir` counts the methods of the modules that a build generated through the IR, and `SPACEBOUND_JAVA_IR_LOG=1` prints why each other method was left out.
 
-`scripts/check-java-ir.sh` compares `fixtures/javair` with the JVM at `-O0` and `-O2`.
+`scripts/check-java-ir.sh` compares `fixtures/javair` with the JVM at `-O0` and `-O2`, checks that methods went through the IR, and that `-O2` uses it without a flag and not with `--no-java-ir`. `scripts/ci.sh` runs it.
 
 ## Cleanup
 
@@ -42,7 +42,7 @@ A call counts as known only where the direct emitter makes a plain call of one c
 
 Escaping is shallow: it is about the object passed, not what it refers to. Volatile reads are not counted as effects.
 
-Nothing is optimized with summaries yet. A build makes them only for `--stats-json` (`java_ir_summaries`) or `SPACEBOUND_JAVA_IR_LOG=1`, which prints one line per method. Each method is lowered once more to hear the emitter, which took 0.8 s for 659 methods in a debug build of the compiler. `scripts/check-java-ir.sh` compares the summaries of `fixtures/javair/src/Summaries.java` with `fixtures/javair/summaries.txt`.
+Nothing is optimized with summaries yet. A build makes them only with `SPACEBOUND_JAVA_IR_LOG=1`, which prints one line per method and puts them in `java_ir_summaries` of `--stats-json`. Each method is lowered once more to hear the emitter, which took 0.8 s for 659 methods in a debug build of the compiler. `scripts/check-java-ir.sh` compares the summaries of `fixtures/javair/src/Summaries.java` with `fixtures/javair/summaries.txt`.
 
 ## With `--java-ir`
 
@@ -64,13 +64,13 @@ BenchRecords	2	4.29	235592	0.776	1408870
 
 ## Cross-class inlining
 
-With `--java-ir` and `-O2`, a small method is also given to the modules of other classes that call it directly, as an `available_externally` body that LLVM inlines. LLVM already inlines within a class. The calls are those that the emitter makes to one compiled method: static, private and never overridden.
+At `-O2` with the IR, a small method is also given to the modules of other classes that call it directly, as an `available_externally` body that LLVM inlines. LLVM already inlines within a class. The calls are those that the emitter makes to one compiled method: static, private and never overridden.
 
 A method qualifies if its bytecode is at most 35 bytes long and its compiled code calls nothing and names no symbol. Such a method is in no stack trace: it can't throw, has no stack check, asks nothing about its caller and takes no monitor. Checks on the receiver and class initialization stay at the call. This leaves out every method with a check that can fail, an allocation, a call, a static field or a literal; inlining those needs line information for inlined frames. It needs no `--lib`.
 
 The inlining works on the LLVM code, not on the IR, so the IR doesn't see into an inlined method.
 
-A module records the body, or the lack of one, of every method of another class that it calls, so editing an inlined method rebuilds its callers. Two checks in `check-phase8.sh` expect a body edit to rebuild one module, so they fail with `--java-ir -O2`. `cross_class_inlines` in `--stats-json` counts the bodies that modules were given.
+A module records the body, or the lack of one, of every method of another class that it calls, so editing an inlined method rebuilds its callers. The body-edit check of `check-phase8.sh` therefore expects the edited class and, at `-O2`, the two classes that inlined its method to be generated again. When the edit is undone, the objects all come from the cache, but those two modules are generated again first: the module index keeps one record per module source and signature, and the body edit replaced theirs with one that depends on the edited body. `cross_class_inlines` in `--stats-json` counts the bodies that modules were given.
 
 ```
 program	level	build_s	binary_bytes	run_s	allocated_kb

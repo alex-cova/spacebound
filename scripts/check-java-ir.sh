@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Optimization IR gate (dev-only: needs a JDK 21 in JAVA_HOME).
+# Optimization IR gate (needs a JDK 21: JAVA_HOME, or the java on PATH).
 # Each fixture matches the JVM with --java-ir, at -O0 and -O2, and at least
 # one of its methods goes through the IR.
 set -euo pipefail
@@ -8,7 +8,12 @@ cd "$(dirname "$0")/.."
 
 SPACEBOUND=${SPACEBOUND:-.build/debug/spacebound}
 OUT=$SB_CHECK_TMP/spacebound-java-ir
+# Without JAVA_HOME, the JDK of the java on PATH (as in the Linux runner).
+if [ -z "${JAVA_HOME:-}" ] && command -v java >/dev/null; then
+  JAVA_HOME=$(java -XshowSettings:properties -version 2>&1 | sed -n 's/^ *java.home = //p')
+fi
 [ -x "${JAVA_HOME:-}/bin/javac" ] || { echo "set JAVA_HOME to a JDK 21"; exit 2; }
+export JAVA_HOME
 mkdir -p "$OUT/classes"
 swift build >"$OUT/swift-build.log" 2>&1 || { grep error: "$OUT/swift-build.log" | head; echo "JAVA IR FAILED: swift build"; exit 1; }
 "$JAVA_HOME/bin/javac" --release 21 -d "$OUT/classes" fixtures/javair/src/*.java
@@ -32,8 +37,22 @@ for main in LeafOps Shapes Cleanup Summaries Inlines; do
     else
       echo "FAIL $main -O$level: build"; tail -20 "$OUT/$main.build.log"; fail=1
     fi
-    grep -E '"(methods_(via_java_ir|emitted)|cross_class_inlines)"' "$OUT/$main.json" || true
+    grep -E '"(methods_(via_java_ir|emitted)|cross_class_inlines|java_ir_fallbacks)"' "$OUT/$main.json" || true
+    grep -q '"methods_via_java_ir" *: *[1-9]' "$OUT/$main.json" || { echo "FAIL $main -O$level: no method went through the IR"; fail=1; }
   done
+done
+
+# -O2 uses the IR without --java-ir, and --no-java-ir turns it off.
+for choice in "" --no-java-ir; do
+  if "$SPACEBOUND" build $choice --no-cache -O2 --jdk "$JAVA_HOME" --main-class LeafOps \
+      --stats-json "$OUT/default$choice.json" -o "$OUT/default$choice" "$OUT/classes" >"$OUT/default$choice.log" 2>&1 &&
+      "$OUT/default$choice" | cmp -s "$OUT/LeafOps.jvm.out" -; then
+    if [ -z "$choice" ]; then want='[1-9]'; else want='0([^0-9]|$)'; fi
+    if grep -Eq "\"methods_via_java_ir\" *: *$want" "$OUT/default$choice.json"; then echo "ok -O2 ${choice:-default}"; else
+      echo "FAIL -O2 ${choice:-default}: $(grep methods_via_java_ir "$OUT/default$choice.json")"; fail=1; fi
+  else
+    echo "FAIL -O2 ${choice:-default}: build or output"; tail -20 "$OUT/default$choice.log"; fail=1
+  fi
 done
 
 # What the summaries say about some methods of Summaries, sizes aside.

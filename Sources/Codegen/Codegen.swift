@@ -637,7 +637,7 @@ public func generateModule(
     methods: [(method: MethodInfo, analysis: MethodAnalysis)],
     context: CodegenContext
 ) throws -> String {
-    let (module, diagnostics, _, _, _) = generateModuleLenient(classFile, methods: methods, context: context)
+    let (module, diagnostics, _, _, _, _) = generateModuleLenient(classFile, methods: methods, context: context)
     if let first = diagnostics.first {
         throw first
     }
@@ -655,14 +655,16 @@ public func generateModuleLenient(
     methods: [(method: MethodInfo, analysis: MethodAnalysis)], unsupported: [MethodInfo] = [],
     context: CodegenContext
 ) -> (
-    module: String, diagnostics: [UnsupportedDiagnostic], viaJavaIR: Int, consultedInlines: Set<String>,
-    consultedLayouts: Set<String>
+    module: String, diagnostics: [UnsupportedDiagnostic], viaJavaIR: Int, javaIRFallbacks: Int,
+    consultedInlines: Set<String>, consultedLayouts: Set<String>
 ) {
     var gen = ModuleGen(classFile: classFile, methods: methods, context: context)
     gen.unsupported = unsupported
     let result = gen.runLenient()
     let module = context.hidesInternalSymbols ? hidingInternalSymbols(result.module) : result.module
-    return (module, result.diagnostics, gen.viaJavaIR, gen.consultedInlines, gen.consultedLayouts)
+    return (
+        module, result.diagnostics, gen.viaJavaIR, gen.loweringFallbacks, gen.consultedInlines, gen.consultedLayouts
+    )
 }
 
 /// Emit a metadata-only module for a loaded superclass with no reachable
@@ -738,8 +740,10 @@ struct ModuleGen {
     var nodeLines: [String] = []
     var nextNode = LineTable.firstNode
     var reflectCalls = ReflectCalls()
-    /// Methods compiled through the optimizer's IR.
+    /// Methods compiled through the optimizer's IR, and those whose lowering
+    /// failed, which the direct emitter compiled instead.
     var viaJavaIR = 0
+    var loweringFallbacks = 0
     /// The methods of other classes that this module calls directly, and the
     /// bodies to inline for some of them.
     var consultedInlines: Set<String> = []
@@ -808,12 +812,33 @@ struct ModuleGen {
                 var emitter = try MethodEmitter(
                     classFile: classFile, method: method, analysis: analysis,
                     context: context, source: source, nodes: TraceNodes(first: nextNode, number: traced.count))
-                let body: String
+                var lowered: String?
                 if let function = javaIR(of: method, analysis: analysis) {
-                    body = try emitter.run(
-                        function, declares: &declares, fieldGlobals: &fieldGlobals,
-                        stringConstants: &stringConstants, stringStaticInits: &stringStaticInits)
-                    viaJavaIR += 1
+                    // What the lowering wrote before it failed is dropped, and
+                    // the direct emitter compiles the method from the start.
+                    let kept = (declares, fieldGlobals, stringConstants, stringStaticInits)
+                    do {
+                        lowered = try emitter.run(
+                            function, declares: &declares, fieldGlobals: &fieldGlobals,
+                            stringConstants: &stringConstants, stringStaticInits: &stringStaticInits)
+                        viaJavaIR += 1
+                    } catch {
+                        if ProcessInfo.processInfo.environment["SPACEBOUND_JAVA_IR_LOG"] != nil {
+                            FileHandle.standardError.write(Data(
+                                "java-ir: \(classFile.thisClass).\(method.name)\(method.descriptor): lowering: \(error)\n"
+                                    .utf8))
+                        }
+                        (declares, fieldGlobals, stringConstants, stringStaticInits) = kept
+                        loweringFallbacks += 1
+                        emitter = try MethodEmitter(
+                            classFile: classFile, method: method, analysis: analysis,
+                            context: context, source: source,
+                            nodes: TraceNodes(first: nextNode, number: traced.count))
+                    }
+                }
+                let body: String
+                if let lowered {
+                    body = lowered
                 } else {
                     body = try emitter.run(
                         declares: &declares, fieldGlobals: &fieldGlobals,

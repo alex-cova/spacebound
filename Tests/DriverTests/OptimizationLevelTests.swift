@@ -27,6 +27,14 @@ struct OptimizationLevelTests {
                     "-fno-asynchronous-unwind-tables"])
     }
 
+    @Test("The Java IR follows the level unless the request chooses")
+    func javaIRDefault() {
+        #expect(!BuildRequest(output: "a", runtimeDir: "r", inputs: []).javaIR)
+        #expect(BuildRequest(output: "a", runtimeDir: "r", inputs: [], optimization: .speed).javaIR)
+        #expect(BuildRequest(output: "a", runtimeDir: "r", inputs: [], optimization: .none, javaIR: true).javaIR)
+        #expect(!BuildRequest(output: "a", runtimeDir: "r", inputs: [], optimization: .speed, javaIR: false).javaIR)
+    }
+
     @Test("-O2 keeps the C runtime's aliasing, overflow, and rounding rules")
     func speedFlags() {
         #expect(OptimizationLevel.speed.irFlags == ["-O2", "-ffunction-sections"])

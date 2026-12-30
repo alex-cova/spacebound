@@ -147,6 +147,9 @@ import json, sys
 s = json.load(open(sys.argv[1]))
 want = int(sys.argv[2])
 hits, misses, clang = s["cache"]["hits"], s["cache"]["misses"], s["clang_invocations"]
+# Modules that inline methods of other classes (Main and Epsilon), at -O2
+# with the Java IR.
+inl = 2 if s["cross_class_inlines"] else 0
 assert eval(sys.argv[3]), s
 EOF
   then echo "ok $name"; else echo "FAIL $name: stats"; fail=1; fi
@@ -168,12 +171,16 @@ mkdir -p "$NATIVE_OUT/changed-src"
 sed 's/return a + b;/return a + b + 1;/' "$FIX/src/Alpha.java" >"$NATIVE_OUT/changed-src/Alpha.java"
 javac --release 17 -d "$OUT" "$NATIVE_OUT/changed-src/Alpha.java"
 java -cp "$OUT" Main >"$NATIVE_OUT/jvm.out"
-# Only the edited class generates IR now; the other modules are reused.
-plain body-edit 'misses == 1 and hits == want - 1 and s["ir_cache_hits"] == want - 3 and 0 < s["ir_bytes_generated"] < 10000'
+# Only the edited class generates IR now, and at -O2 (cross-class inlining)
+# Main and Epsilon, which inlined Alpha.sum; the other modules are reused.
+plain body-edit 'misses == 1 + inl and hits == want - misses and s["ir_cache_hits"] == want - 2 - misses and sorted(s["changed_modules"]) == (["Alpha", "Epsilon", "Main"] if inl else ["Alpha"]) and 0 < s["ir_bytes_generated"] < 10000 + 15000 * inl'
 javac --release 17 -d "$OUT" "$FIX/src/Alpha.java"
 java -cp "$OUT" Main >"$NATIVE_OUT/jvm.out"
-# With the old class back, no code is generated.
-plain edit-back '(hits, misses) == (want, 0) and s["ir_cache_hits"] == want - 2 and s["ir_bytes_generated"] == 0'
+# With the old class back, no object is compiled. At -O2 the module index
+# still generates IR for Main and Epsilon: it keeps one record per module
+# source, which the body edit replaced with one that depends on the edited
+# body, and the old objects come from the object cache.
+plain edit-back '(hits, misses) == (want, 0) and s["ir_cache_hits"] == want - 2 - inl and sorted(s.get("changed_modules", [])) == (["Epsilon", "Main"] if inl else []) and (s["ir_bytes_generated"] == 0) == (inl == 0)'
 "$SPACEBOUND" clean >"$NATIVE_OUT/clean3.log" 2>&1 || { echo "FAIL clean-default"; fail=1; }
 [ ! -e "$SPACEBOUND_CACHE_DIR" ] || { echo "FAIL clean-default: still there"; fail=1; }
 plain no-cache '(hits, misses, clang) == (0, want, want + 1)' --no-cache
