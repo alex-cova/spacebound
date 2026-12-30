@@ -54,6 +54,12 @@ public class SystemFigures {
     }
 
     static void heap() {
+        List<Object> kept = new ArrayList<>();
+        long before = collections();
+        for (int i = 0; i < 200; i++) kept.add(new byte[100_000]);
+        System.gc();
+        System.out.println("collections " + (collections() > before) + " " + kept.size());
+        // Before a first collection, G1 can count nothing as used.
         long all = 0;
         for (MemoryPoolMXBean pool : ManagementFactory.getMemoryPoolMXBeans()) {
             if (pool.getType() != MemoryType.HEAP) continue;
@@ -61,11 +67,6 @@ public class SystemFigures {
             if (!pool.isValid() || pool.getMemoryManagerNames().length == 0) System.out.println("odd pool " + pool.getName());
         }
         System.out.println("pools " + (all > 0));
-        List<Object> kept = new ArrayList<>();
-        long before = collections();
-        for (int i = 0; i < 200; i++) kept.add(new byte[100_000]);
-        System.gc();
-        System.out.println("collections " + (collections() > before) + " " + kept.size());
         for (GarbageCollectorMXBean collector : ManagementFactory.getGarbageCollectorMXBeans()) {
             if (!collector.isValid() || collector.getMemoryPoolNames().length == 0) System.out.println("odd collector " + collector.getName());
         }
