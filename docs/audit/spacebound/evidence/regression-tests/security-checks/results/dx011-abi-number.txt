@@ -1,0 +1,8 @@
+# dx011
+# compiler: /var/tmp/sb-audit2/base/.build/release/spacebound
+# JDK: OpenJDK Runtime Environment Corretto-21.0.11.10.1 (build 21.0.11+10-LTS)
+
+runtime ABI version: 25
+README.md:26:current runtime ABI (23
+README.md:197:currently **23**
+docs/beta-subset-v12.md:8:current ABI is **20**

@@ -1,0 +1,13 @@
+# sec025
+# compiler: /var/tmp/sb-audit2/base/.build/release/spacebound
+# JDK: OpenJDK Runtime Environment Corretto-21.0.11.10.1 (build 21.0.11+10-LTS)
+
+$ spacebound lib --cache-dir cache --name l --default-jdk --root Lists.size()I --jdk /var/tmp/sb-audit2/tools/amazon-corretto-21.jdk/Contents/Home $SCRATCH/sec025/dep
+[exit 0]
+javaHome: /var/tmp/sb-audit2/tools/amazon-corretto-21.jdk/Contents/Home
+jmod:     /var/tmp/sb-audit2/tools/amazon-corretto-21.jdk/Contents/Home/jmods/java.base.jmod
+$ spacebound pack create --cache-dir cache --name p --default-jdk --jdk /var/tmp/sb-audit2/tools/amazon-corretto-21.jdk/Contents/Home $SCRATCH/sec025/dep --root Lists.size()I
+spacebound: created dependency pack p (27 classes, 1 library)
+$SCRATCH/sec025/cache/packs/p/39aac015332e929f6772ef31b2f5a718cae609dc341548ac53e147ee4b86d38e
+[exit 0]
+pack inputs: ['$SCRATCH/sec025/dep']

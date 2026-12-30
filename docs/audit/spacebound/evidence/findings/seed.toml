@@ -1,0 +1,553 @@
+# Findings that existed before this audit, to be re-verified on 06b6e5d8.
+
+[[finding]]
+id = "ARCH-001"
+title = "God objects"
+category = "ARCH"
+priority = "P2"
+status = "to-verify"
+written_up = "01_CURRENT_ARCHITECTURE.md"
+
+[[finding]]
+id = "ARCH-002"
+title = "Textual LLVM IR is the only backend interface"
+category = "ARCH"
+priority = "P2"
+status = "to-verify"
+written_up = "01_CURRENT_ARCHITECTURE.md"
+
+[[finding]]
+id = "ARCH-003"
+title = "JDK knowledge is spread through every layer"
+category = "ARCH"
+priority = "P2"
+status = "to-verify"
+written_up = "01_CURRENT_ARCHITECTURE.md"
+
+[[finding]]
+id = "ARCH-004"
+title = "Whole-program numbering inside per-class modules"
+category = "ARCH"
+priority = "P1"
+status = "to-verify"
+written_up = "01_CURRENT_ARCHITECTURE.md"
+
+[[finding]]
+id = "ARCH-005"
+title = "Module dependencies are found by scanning symbols"
+category = "ARCH"
+priority = "P1"
+status = "to-verify"
+written_up = "01_CURRENT_ARCHITECTURE.md"
+
+[[finding]]
+id = "ARCH-006"
+title = "Reachability is serial, monolithic and re-run"
+category = "ARCH"
+priority = "P1"
+status = "to-verify"
+written_up = "01_CURRENT_ARCHITECTURE.md"
+
+[[finding]]
+id = "ARCH-007"
+title = "Build and lib pipelines duplicate orchestration"
+category = "ARCH"
+priority = "P3"
+status = "to-verify"
+written_up = "01_CURRENT_ARCHITECTURE.md"
+
+[[finding]]
+id = "ARCH-008"
+title = "Module boundaries do not match responsibilities"
+category = "ARCH"
+priority = "P3"
+status = "to-verify"
+written_up = "01_CURRENT_ARCHITECTURE.md"
+
+[[finding]]
+id = "PERF-001"
+title = "One Clang cc1 process per module"
+category = "PERF"
+priority = "P2"
+status = "to-verify"
+written_up = "01_CURRENT_ARCHITECTURE.md"
+
+[[finding]]
+id = "PERF-002"
+title = "IR text volume and repeated passes over it"
+category = "PERF"
+priority = "P2"
+status = "to-verify"
+written_up = "01_CURRENT_ARCHITECTURE.md"
+
+[[finding]]
+id = "PERF-003"
+title = "Statistics-only metadata scan in module generation"
+category = "PERF"
+priority = "P2"
+status = "to-verify"
+written_up = "04_SWIFT_PERFORMANCE_AUDIT.md"
+
+[[finding]]
+id = "PERF-004"
+title = "Emitter re-reads its own output text"
+category = "PERF"
+priority = "P2"
+status = "to-verify"
+written_up = "04_SWIFT_PERFORMANCE_AUDIT.md"
+
+[[finding]]
+id = "PERF-005"
+title = "Runtime declarations emitted then trimmed per module"
+category = "PERF"
+priority = "P2"
+status = "to-verify"
+written_up = "04_SWIFT_PERFORMANCE_AUDIT.md"
+
+[[finding]]
+id = "PERF-006"
+title = "Build inputs hashed twice"
+category = "PERF"
+priority = "P3"
+status = "to-verify"
+written_up = "01_CURRENT_ARCHITECTURE.md"
+
+[[finding]]
+id = "PERF-007"
+title = "jmod re-read on every call"
+category = "PERF"
+priority = "P2"
+status = "to-verify"
+written_up = "01_CURRENT_ARCHITECTURE.md"
+
+[[finding]]
+id = "PERF-012"
+title = "IR files written with String.write"
+category = "PERF"
+priority = "P3"
+status = "to-verify"
+written_up = "04_SWIFT_PERFORMANCE_AUDIT.md"
+
+[[finding]]
+id = "PERF-013"
+title = "Layout, descriptor and hook lookups recomputed"
+category = "PERF"
+priority = "P3"
+status = "to-verify"
+written_up = "04_SWIFT_PERFORMANCE_AUDIT.md"
+
+[[finding]]
+id = "MEM-001"
+title = "Verifier frames and parsed classes retained"
+category = "MEM"
+priority = "P2"
+status = "to-verify"
+written_up = "04_SWIFT_PERFORMANCE_AUDIT.md"
+
+[[finding]]
+id = "MEM-002"
+title = "Allocation volume of the compiler"
+category = "MEM"
+priority = "P2"
+status = "to-verify"
+written_up = "04_SWIFT_PERFORMANCE_AUDIT.md"
+
+[[finding]]
+id = "CACHE-001"
+title = "Stale objects after a field-layout change"
+category = "CACHE"
+priority = "P0"
+status = "to-verify"
+written_up = "08_INCREMENTAL_COMPILATION_AUDIT.md"
+
+[[finding]]
+id = "CACHE-002"
+title = "Global numbering in the module cache key"
+category = "CACHE"
+priority = "P1"
+status = "to-verify"
+written_up = "01_CURRENT_ARCHITECTURE.md"
+
+[[finding]]
+id = "CACHE-007"
+title = "Reused modules are still verified"
+category = "CACHE"
+priority = "P3"
+status = "to-verify"
+written_up = "04_SWIFT_PERFORMANCE_AUDIT.md"
+
+[[finding]]
+id = "CONC-002"
+title = "Unbounded -j"
+category = "CONC"
+priority = "P2"
+status = "to-verify"
+written_up = "01_CURRENT_ARCHITECTURE.md"
+
+[[finding]]
+id = "JAVA-001"
+title = "JDK builds differ in UnixFileAttributes layout"
+category = "JAVA"
+priority = "P1"
+status = "to-verify"
+written_up = "01_CURRENT_ARCHITECTURE.md"
+
+[[finding]]
+id = "SEC-001"
+title = "Cached objects linked without an integrity check"
+category = "SEC"
+priority = "P1"
+status = "to-verify"
+written_up = "evidence/security-diagnostics/NOTES.md"
+
+[[finding]]
+id = "SEC-002"
+title = "cache clean deletes files in any directory"
+category = "SEC"
+priority = "P1"
+status = "to-verify"
+written_up = "evidence/security-diagnostics/NOTES.md"
+
+[[finding]]
+id = "SEC-003"
+title = "Hard-coded private JDK field layout"
+category = "SEC"
+priority = "P1"
+status = "to-verify"
+written_up = "evidence/security-diagnostics/NOTES.md"
+
+[[finding]]
+id = "SEC-004"
+title = "-o may overwrite an input"
+category = "SEC"
+priority = "P2"
+status = "to-verify"
+written_up = "evidence/security-diagnostics/NOTES.md"
+
+[[finding]]
+id = "SEC-005"
+title = "Stale toolchain probe"
+category = "SEC"
+priority = "P2"
+status = "to-verify"
+written_up = "evidence/security-diagnostics/NOTES.md"
+
+[[finding]]
+id = "SEC-006"
+title = "Pipe-buffer deadlock on child output"
+category = "SEC"
+priority = "P2"
+status = "to-verify"
+written_up = "evidence/security-diagnostics/NOTES.md"
+
+[[finding]]
+id = "SEC-007"
+title = "Unbounded -j sizes thread pools"
+category = "SEC"
+priority = "P2"
+status = "to-verify"
+written_up = "evidence/security-diagnostics/NOTES.md"
+
+[[finding]]
+id = "SEC-008"
+title = "Verifier accepts type-confused references"
+category = "SEC"
+priority = "P2"
+status = "to-verify"
+written_up = "evidence/security-diagnostics/NOTES.md"
+
+[[finding]]
+id = "SEC-009"
+title = "Temporary files left behind"
+category = "SEC"
+priority = "P3"
+status = "to-verify"
+written_up = "evidence/security-diagnostics/NOTES.md"
+
+[[finding]]
+id = "SEC-010"
+title = "Unbounded reserveCapacity from cache file counts"
+category = "SEC"
+priority = "P3"
+status = "to-verify"
+written_up = "evidence/security-diagnostics/NOTES.md"
+
+[[finding]]
+id = "SEC-011"
+title = "No limits on nested archives"
+category = "SEC"
+priority = "P3"
+status = "to-verify"
+written_up = "evidence/security-diagnostics/NOTES.md"
+
+[[finding]]
+id = "SEC-012"
+title = "Unchecked EnclosingMethod read"
+category = "SEC"
+priority = "P3"
+status = "to-verify"
+written_up = "evidence/security-diagnostics/NOTES.md"
+
+[[finding]]
+id = "SEC-013"
+title = "Executables not bit-reproducible"
+category = "SEC"
+priority = "P3"
+status = "to-verify"
+written_up = "evidence/security-diagnostics/NOTES.md"
+
+[[finding]]
+id = "DX-001"
+title = "Unreadable jar class reported as unloaded"
+category = "DX"
+priority = "P2"
+status = "to-verify"
+written_up = "evidence/security-diagnostics/NOTES.md"
+
+[[finding]]
+id = "DX-002"
+title = "ZIP errors name no file"
+category = "DX"
+priority = "P2"
+status = "to-verify"
+written_up = "evidence/security-diagnostics/NOTES.md"
+
+[[finding]]
+id = "DX-003"
+title = "Stats failure breaks the exit contract"
+category = "DX"
+priority = "P3"
+status = "to-verify"
+written_up = "evidence/security-diagnostics/NOTES.md"
+
+[[finding]]
+id = "DX-004"
+title = "Output errors found late, huge link messages"
+category = "DX"
+priority = "P3"
+status = "to-verify"
+written_up = "evidence/security-diagnostics/NOTES.md"
+
+[[finding]]
+id = "DX-005"
+title = "Nested-jar depth limit drops classes silently"
+category = "DX"
+priority = "P3"
+status = "to-verify"
+written_up = "evidence/security-diagnostics/NOTES.md"
+
+[[finding]]
+id = "DX-006"
+title = "Invalid -j values accepted or misreported"
+category = "DX"
+priority = "P3"
+status = "to-verify"
+written_up = "evidence/security-diagnostics/NOTES.md"
+
+[[finding]]
+id = "DX-007"
+title = "Exit statuses coarser than documented"
+category = "DX"
+priority = "P3"
+status = "to-verify"
+written_up = "evidence/security-diagnostics/NOTES.md"
+
+[[finding]]
+id = "DX-008"
+title = "Lenient or undocumented class-file handling"
+category = "DX"
+priority = "P3"
+status = "to-verify"
+written_up = "evidence/security-diagnostics/NOTES.md"
+
+[[finding]]
+id = "DX-009"
+title = "Messages omit line, cause or fix"
+category = "DX"
+priority = "P3"
+status = "to-verify"
+written_up = "evidence/security-diagnostics/NOTES.md"
+
+[[finding]]
+id = "DX-010"
+title = "Duplicate-class errors name one location"
+category = "DX"
+priority = "P3"
+status = "to-verify"
+written_up = "evidence/security-diagnostics/NOTES.md"
+
+[[finding]]
+id = "DX-011"
+title = "Documentation contradicts implementation"
+category = "DX"
+priority = "P3"
+status = "to-verify"
+written_up = "evidence/security-diagnostics/NOTES.md"
+
+[[finding]]
+id = "DX-012"
+title = "Misplaced binary traps without a message"
+category = "DX"
+priority = "P3"
+status = "to-verify"
+written_up = "evidence/security-diagnostics/NOTES.md"
+
+[[finding]]
+id = "RT-001"
+title = "One mutex serializes all monitors"
+category = "RT"
+priority = "P1"
+status = "to-verify"
+written_up = "evidence/runtime-gc/NOTES.md"
+
+[[finding]]
+id = "RT-002"
+title = "Runtime built at -O0 in default builds"
+category = "RT"
+priority = "P1"
+status = "to-verify"
+written_up = "evidence/runtime-gc/NOTES.md"
+
+[[finding]]
+id = "RT-003"
+title = "Identity hash low bits always zero"
+category = "RT"
+priority = "P1"
+status = "to-verify"
+written_up = "evidence/runtime-gc/NOTES.md"
+
+[[finding]]
+id = "RT-004"
+title = "Worker stack size"
+category = "RT"
+priority = "P2"
+status = "to-verify"
+written_up = "evidence/runtime-gc/NOTES.md"
+
+[[finding]]
+id = "RT-005"
+title = "Slow String access"
+category = "RT"
+priority = "P2"
+status = "to-verify"
+written_up = "evidence/runtime-gc/NOTES.md"
+
+[[finding]]
+id = "RT-006"
+title = "No publication fence for final fields"
+category = "RT"
+priority = "P2"
+status = "to-verify"
+written_up = "evidence/runtime-gc/NOTES.md"
+
+[[finding]]
+id = "RT-007"
+title = "Box cache race"
+category = "RT"
+priority = "P3"
+status = "to-verify"
+written_up = "evidence/runtime-gc/NOTES.md"
+
+[[finding]]
+id = "RT-008"
+title = "Class-initialization guard overhead"
+category = "RT"
+priority = "P2"
+status = "to-verify"
+written_up = "evidence/runtime-gc/NOTES.md"
+
+[[finding]]
+id = "RT-009"
+title = "Loop back-edge poll overhead"
+category = "RT"
+priority = "P2"
+status = "to-verify"
+written_up = "evidence/runtime-gc/NOTES.md"
+
+[[finding]]
+id = "RT-010"
+title = "Thread-local access cost on macOS"
+category = "RT"
+priority = "P3"
+status = "to-verify"
+written_up = "evidence/runtime-gc/NOTES.md"
+
+[[finding]]
+id = "RT-011"
+title = "No inlining of runtime or cross-class calls"
+category = "RT"
+priority = "P2"
+status = "to-verify"
+written_up = "evidence/runtime-gc/NOTES.md"
+
+[[finding]]
+id = "RT-012"
+title = "512-byte name buffers"
+category = "RT"
+priority = "P3"
+status = "to-verify"
+written_up = "evidence/runtime-gc/NOTES.md"
+
+[[finding]]
+id = "RT-013"
+title = "Per-class constructors run before main"
+category = "RT"
+priority = "P3"
+status = "to-verify"
+written_up = "evidence/runtime-gc/NOTES.md"
+
+[[finding]]
+id = "GC-001"
+title = "Fixed 32 MiB collection trigger"
+category = "GC"
+priority = "P1"
+status = "to-verify"
+written_up = "evidence/runtime-gc/NOTES.md"
+
+[[finding]]
+id = "GC-002"
+title = "Young moving collection scans roots twice"
+category = "GC"
+priority = "P2"
+status = "to-verify"
+written_up = "evidence/runtime-gc/NOTES.md"
+
+[[finding]]
+id = "GC-003"
+title = "Young collection work grows with heap size"
+category = "GC"
+priority = "P2"
+status = "to-verify"
+written_up = "evidence/runtime-gc/NOTES.md"
+
+[[finding]]
+id = "GC-004"
+title = "Size classes waste memory"
+category = "GC"
+priority = "P2"
+status = "to-verify"
+written_up = "evidence/runtime-gc/NOTES.md"
+
+[[finding]]
+id = "GC-005"
+title = "Heap exhaustion exits the process"
+category = "GC"
+priority = "P2"
+status = "to-verify"
+written_up = "evidence/runtime-gc/NOTES.md"
+
+[[finding]]
+id = "GC-006"
+title = "Runtime documentation and tooling drift"
+category = "GC"
+priority = "P3"
+status = "to-verify"
+written_up = "evidence/runtime-gc/NOTES.md"
+
+[[finding]]
+id = "GC-007"
+title = "Single-threaded collector phases"
+category = "GC"
+priority = "P3"
+status = "to-verify"
+written_up = "evidence/runtime-gc/NOTES.md"

@@ -17,7 +17,7 @@ import sys
 
 raw = sys.argv[1]
 sb = re.compile(r"spacebound: gc (\d+): (young|full), (\d+) KB allocated, (\d+) KB live, (\d+) moved, ([\d.]+) ms")
-hs = re.compile(r"\[gc\s*\] GC\(\d+\) (Pause [^0-9]*?)\s+(\d+)M->(\d+)M\((\d+)M\) ([\d.]+)ms")
+hs = re.compile(r"\[gc\s*\] GC\(\d+\) (Pause .*?)\s+(\d+)M->(\d+)M\((\d+)M\) ([\d.]+)ms")
 rss = re.compile(r"(\d+)\s+maximum resident set size")
 rss_kb = re.compile(r"Maximum resident set size \(kbytes\): (\d+)")  # GNU time -v
 

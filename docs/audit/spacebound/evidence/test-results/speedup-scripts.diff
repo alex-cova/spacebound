@@ -1,0 +1,949 @@
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+index 488db6b1..4547a405 100644
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -29,8 +29,17 @@ jobs:
+           clang --version
+           java -version
+           scripts/check-jdk-pin.sh "$JAVA_HOME/bin/java" 21.0.13
++      - uses: ./.github/actions/compiler-cache
+       - name: Build, test, and compare with the JVM
+         run: scripts/ci.sh
++      # Later runs, and the other jobs, start from this build.
++      - uses: actions/cache/save@v4
++        if: always()
++        with:
++          path: |
++            .build
++            !.build/happy
++          key: compiler-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Package.resolved') }}-${{ github.sha }}
+ 
+   # Every comparison again, built at -O0 and at -O2, and the two compared.
+   # The Spring suite takes about as long as all others, so it has its own job.
+@@ -45,6 +54,7 @@ jobs:
+           java-version: '21.0.13.1.2'
+       - name: Verify pinned JDK
+         run: scripts/check-jdk-pin.sh "$JAVA_HOME/bin/java" 21.0.13
++      - uses: ./.github/actions/compiler-cache
+       - name: Compare -O0 and -O2
+         run: SKIP_SUITE=spring scripts/check-opt-levels.sh
+ 
+@@ -59,6 +69,7 @@ jobs:
+           java-version: '21.0.13.1.2'
+       - name: Verify pinned JDK
+         run: scripts/check-jdk-pin.sh "$JAVA_HOME/bin/java" 21.0.13
++      - uses: ./.github/actions/compiler-cache
+       - name: Compare -O0 and -O2
+         run: scripts/check-opt-levels.sh spring
+ 
+@@ -75,7 +86,8 @@ jobs:
+           java-version: '21.0.13.1.2'
+       - name: Verify pinned JDK
+         run: scripts/check-jdk-pin.sh "$JAVA_HOME/bin/java" 21.0.13
+-      - run: swift build -c release
++      - uses: ./.github/actions/compiler-cache
++      - run: swift build -c release --build-system native
+       - name: Compare with the JVM
+         run: scripts/check-boot.sh
+ 
+@@ -92,7 +104,8 @@ jobs:
+           java-version: '21.0.13.1.2'
+       - name: Verify pinned JDK
+         run: scripts/check-jdk-pin.sh "$JAVA_HOME/bin/java" 21.0.13
+-      - run: swift build -c release
++      - uses: ./.github/actions/compiler-cache
++      - run: swift build -c release --build-system native
+       - name: Compare with the JVM
+         run: scripts/check-api.sh
+ 
+@@ -107,8 +120,9 @@ jobs:
+           java-version: '21.0.13.1.2'
+       - name: Verify pinned JDK
+         run: scripts/check-jdk-pin.sh "$JAVA_HOME/bin/java" 21.0.13
++      - uses: ./.github/actions/compiler-cache
+       - name: Build release compiler
+-        run: swift build -c release
++        run: swift build -c release --build-system native
+       - name: Check compile-time and binary-size budgets
+         env:
+           SPACEBOUND_BUDGET_RESULTS: /tmp/spacebound-budgets.json
+diff --git a/.github/workflows/linux.yml b/.github/workflows/linux.yml
+index 03410d59..f4f2cdf9 100644
+--- a/.github/workflows/linux.yml
++++ b/.github/workflows/linux.yml
+@@ -62,19 +62,28 @@ jobs:
+           clang --version | head -1
+           java -version
+           scripts/check-jdk-pin.sh "$JAVA_HOME/bin/java" 21.0.13
++      - uses: ./.github/actions/compiler-cache
+       - name: Build and run unit tests
+         env:
+           LANG: C.UTF-8
+         run: |
+-          swift build -c release
++          swift build -c release --build-system native
+           TEST_CACHE=$(mktemp -d /tmp/spacebound-test-cache.XXXXXX)
+-          SPACEBOUND_CACHE_DIR="$TEST_CACHE" swift test
++          SPACEBOUND_CACHE_DIR="$TEST_CACHE" swift test --build-system native
+           if [ -n "$(ls -A "$TEST_CACHE")" ]; then
+             echo "unit tests wrote to SPACEBOUND_CACHE_DIR ($TEST_CACHE)" >&2
+             ls -la "$TEST_CACHE" >&2
+             exit 1
+           fi
+           rm -rf "$TEST_CACHE"
++      # Later runs, and the other jobs, start from this build.
++      - uses: actions/cache/save@v4
++        if: always()
++        with:
++          path: |
++            .build
++            !.build/happy
++          key: compiler-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Package.resolved') }}-${{ github.sha }}
+       - name: Run portable gates
+         env:
+           LANG: C.UTF-8
+diff --git a/.github/workflows/petclinic.yml b/.github/workflows/petclinic.yml
+index e08fc01d..c885f03a 100644
+--- a/.github/workflows/petclinic.yml
++++ b/.github/workflows/petclinic.yml
+@@ -45,8 +45,9 @@ jobs:
+           clang --version
+           scripts/check-jdk-pin.sh "$JAVA_HOME_17_AARCH64/bin/java" 17.0.21
+           scripts/check-jdk-pin.sh "$JAVA_HOME_21_AARCH64/bin/java" 21.0.13
++      - uses: ./.github/actions/compiler-cache
+       - name: Build release compiler
+-        run: swift build -c release
++        run: swift build -c release --build-system native
+       - name: Build and query PetClinic natively
+         env:
+           JAVA_HOME: ${{ env.JAVA_HOME_17_AARCH64 }}
+diff --git a/scripts/check-classes.sh b/scripts/check-classes.sh
+index 3e6c9c9f..88c79e81 100755
+--- a/scripts/check-classes.sh
++++ b/scripts/check-classes.sh
+@@ -16,7 +16,7 @@ command -v java >/dev/null || { echo "need java on PATH"; exit 2; }
+ JAVA_HOME=$(java -XshowSettings:properties -version 2>&1 | sed -n 's/^ *java.home = //p')
+ [ -n "$JAVA_HOME" ] || { echo "cannot find java.home"; exit 2; }
+ 
+-swift build
++sb_build
+ rm -rf "$OUT" "$NATIVE_OUT"
+ mkdir -p "$OUT" "$NATIVE_OUT"
+ javac --release 17 -d "$OUT" "$FIX"/src/*.java
+@@ -26,6 +26,7 @@ check() { # name main-class [build flags...]
+   local name=$1 main=$2 want=0 got=0 part bad=0; shift 2
+   local base="$NATIVE_OUT/$name"
+   java -cp "$OUT" "$main" >"$base.want.out" 2>"$base.want.err" || want=$?
++  echo "$want" >"$base.want.status"
+   "$SPACEBOUND" build -o "$base" --main-class "$main" --jdk "$JAVA_HOME" "$@" "$OUT" \
+     >"$base.build.log" 2>&1 || {
+     echo "FAIL $name: spacebound build failed"; tail -20 "$base.build.log"; fail=1; return
+@@ -38,14 +39,25 @@ check() { # name main-class [build flags...]
+   if [ "$bad" = 0 ]; then echo "ok $name"; else fail=1; fi
+ }
+ 
++# Runs a program that `check` built once more, collecting garbage constantly.
++# The variable changes only how the program runs, so there is nothing to build.
++stress() { # name
++  local name=$1-gc-stress want got=0 part bad=0
++  want=$(cat "$NATIVE_OUT/$1.want.status")
++  SPACEBOUND_GC_STRESS=50 "$NATIVE_OUT/$1" >"$NATIVE_OUT/$name.got.out" 2>"$NATIVE_OUT/$name.got.err" || got=$?
++  for part in out err; do
++    diff -u "$NATIVE_OUT/$1.want.$part" "$NATIVE_OUT/$name.got.$part" || { echo "FAIL $name: std$part differs"; bad=1; }
++  done
++  [ "$want" = "$got" ] || { echo "FAIL $name: exit $want (JVM) vs $got (spacebound)"; bad=1; }
++  if [ "$bad" = 0 ]; then echo "ok $name"; else fail=1; fi
++}
++
+ for main in ClassPrint ClassUse BuiltinInterfaces RecordValues InitRace InitOrder; do
+   check "$main" "$main"
+   check "$main-reflection" "$main" --reflection=full
+ done
+-export SPACEBOUND_GC_STRESS=50
+-check ClassPrint-gc-stress ClassPrint
+-check BuiltinInterfaces-gc-stress BuiltinInterfaces
+-check InitRace-gc-stress InitRace
+-check InitOrder-gc-stress InitOrder
++for name in ClassPrint BuiltinInterfaces InitRace InitOrder; do
++  stress "$name"
++done
+ 
+ if [ "$fail" = 0 ]; then echo "CLASSES PASSED"; else echo "CLASSES FAILED"; exit 1; fi
+diff --git a/scripts/check-core.sh b/scripts/check-core.sh
+index d584d364..5164791d 100755
+--- a/scripts/check-core.sh
++++ b/scripts/check-core.sh
+@@ -19,7 +19,7 @@ JAVA_HOME=$(java -XshowSettings:properties -version 2>&1 | sed -n 's/^ *java.hom
+ [ -f "$JAVA_HOME/jmods/java.base.jmod" ] || {
+   echo "JDK has no jmods/java.base.jmod ($JAVA_HOME)"; exit 2; }
+ 
+-swift build
++sb_build
+ rm -rf "$OUT" "$NATIVE_OUT"
+ mkdir -p "$OUT" "$NATIVE_OUT"
+ javac --release 21 -d "$OUT" "$FIX"/src/*.java
+@@ -29,6 +29,7 @@ check() { # name main-class [build flags...]
+   local name=$1 main=$2 want=0 got=0 part bad=0; shift 2
+   local base="$NATIVE_OUT/$name"
+   java -cp "$OUT" "$main" >"$base.want.out" 2>"$base.want.err" || want=$?
++  echo "$want" >"$base.want.status"
+   if ! "$SPACEBOUND" build -o "$base" --main-class "$main" --jdk "$JAVA_HOME" "$@" "$OUT" \
+     >"$base.build.log" 2>&1; then
+     echo "FAIL $name: spacebound build failed"; tail -20 "$base.build.log"; fail=1; return
+@@ -41,18 +42,26 @@ check() { # name main-class [build flags...]
+   if [ "$bad" = 0 ]; then echo "ok $name"; else fail=1; fi
+ }
+ 
++# Runs a program that `check` built once more, collecting garbage constantly.
++# The variable changes only how the program runs, so there is nothing to build.
++stress() { # name
++  local name=$1-gc-stress want got=0 part bad=0
++  want=$(cat "$NATIVE_OUT/$1.want.status")
++  SPACEBOUND_GC_STRESS=50 "$NATIVE_OUT/$1" >"$NATIVE_OUT/$name.got.out" 2>"$NATIVE_OUT/$name.got.err" || got=$?
++  for part in out err; do
++    diff -u "$NATIVE_OUT/$1.want.$part" "$NATIVE_OUT/$name.got.$part" || { echo "FAIL $name: std$part differs"; bad=1; }
++  done
++  [ "$want" = "$got" ] || { echo "FAIL $name: exit $want (JVM) vs $got (spacebound)"; bad=1; }
++  if [ "$bad" = 0 ]; then echo "ok $name"; else fail=1; fi
++}
++
+ for main in LangCore CollectionsCore ConcurrencyCore IdentityHashes MonitorNesting; do
+   check "$main" "$main"
+ done
+ check StringStorage StringStorage
+ check Latin1Appends Latin1Appends
+-export SPACEBOUND_GC_STRESS=50
+-check LangCore-gc-stress LangCore
+-check CollectionsCore-gc-stress CollectionsCore
+-check ConcurrencyCore-gc-stress ConcurrencyCore
+-check IdentityHashes-gc-stress IdentityHashes
+-check StringStorage-gc-stress StringStorage
+-check Latin1Appends-gc-stress Latin1Appends
+-check MonitorNesting-gc-stress MonitorNesting
++for name in LangCore CollectionsCore ConcurrencyCore IdentityHashes StringStorage Latin1Appends MonitorNesting; do
++  stress "$name"
++done
+ 
+ if [ "$fail" = 0 ]; then echo "CORE PASSED"; else echo "CORE FAILED"; exit 1; fi
+diff --git a/scripts/check-dev-profile.sh b/scripts/check-dev-profile.sh
+index 2ba0a140..291db85f 100755
+--- a/scripts/check-dev-profile.sh
++++ b/scripts/check-dev-profile.sh
+@@ -22,8 +22,12 @@ JAVA_HOME=$(java -XshowSettings:properties -version 2>&1 | sed -n 's/^ *java.hom
+ [ -n "$JAVA_HOME" ] || { echo "cannot find java.home"; exit 2; }
+ [ -f "$JAVA_HOME/jmods/java.base.jmod" ] || { echo "JDK has no jmods/java.base.jmod ($JAVA_HOME)"; exit 2; }
+ 
+-swift build -c release 2>&1 | grep -E "error:" && exit 1 || true
+-SPACEBOUND="$PWD/.build/release/spacebound"
++# A caller that named a compiler built it already.
++if [ -z "$SB_GIVEN_COMPILER" ]; then
++  swift build -c release --build-system native 2>&1 | grep -E "error:" && exit 1 || true
++  SPACEBOUND=.build/release/spacebound
++fi
++case $SPACEBOUND in /*) ;; *) SPACEBOUND=$PWD/$SPACEBOUND ;; esac
+ "$SPACEBOUND" version
+ 
+ OUT=$SB_CHECK_TMP/spacebound-dev-profile
+@@ -197,7 +201,7 @@ EOF
+ wrapper="$PWD/.build/spacebound-dev"
+ cat >"$wrapper" <<WRAPPER
+ #!/usr/bin/env bash
+-real="$PWD/.build/release/spacebound"
++real="$SPACEBOUND"
+ case "\${1:-}" in
+   build) shift; exec "\$real" build --dev "\$@" ;;
+   *) exec "\$real" "\$@" ;;
+diff --git a/scripts/check-enums.sh b/scripts/check-enums.sh
+index e7fea45d..2811e663 100755
+--- a/scripts/check-enums.sh
++++ b/scripts/check-enums.sh
+@@ -17,7 +17,7 @@ command -v java >/dev/null || { echo "need java on PATH"; exit 2; }
+ JAVA_HOME=$(java -XshowSettings:properties -version 2>&1 | sed -n 's/^ *java.home = //p')
+ [ -n "$JAVA_HOME" ] || { echo "cannot find java.home"; exit 2; }
+ 
+-swift build
++sb_build
+ rm -rf "$OUT" "$NATIVE_OUT"
+ mkdir -p "$OUT" "$NATIVE_OUT"
+ javac --release 17 -d "$OUT" "$FIX"/src/*.java
+diff --git a/scripts/check-features.sh b/scripts/check-features.sh
+index 22a5dc85..0bcf9d5c 100755
+--- a/scripts/check-features.sh
++++ b/scripts/check-features.sh
+@@ -20,7 +20,7 @@ if [ "$java_major" != 21 ]; then
+   exit 2
+ fi
+ 
+-swift build 2>&1 | grep -E "^.*error:" && exit 1 || true
++sb_build
+ "$(dirname "$0")/build-features-jar.sh"
+ [ -f features.jar ] || { echo "need features.jar"; exit 2; }
+ 
+diff --git a/scripts/check-fwprobe.sh b/scripts/check-fwprobe.sh
+index 33ee19b1..f620bb8e 100755
+--- a/scripts/check-fwprobe.sh
++++ b/scripts/check-fwprobe.sh
+@@ -18,7 +18,7 @@ command -v java >/dev/null || { echo "need java on PATH"; exit 2; }
+ JAVA_HOME=$(java -XshowSettings:properties -version 2>&1 | sed -n 's/^ *java.home = //p')
+ [ -n "$JAVA_HOME" ] || { echo "cannot find java.home"; exit 2; }
+ 
+-swift build 2>&1 | grep -E "^.*error:" && exit 1 || true
++sb_build
+ mkdir -p "$OUT" "$NATIVE_OUT"
+ rm -f "$OUT"/*.class
+ javac -d "$OUT" "$FIX"/src/*.java
+diff --git a/scripts/check-gc.sh b/scripts/check-gc.sh
+index 19c6b5a8..8e69f0f0 100755
+--- a/scripts/check-gc.sh
++++ b/scripts/check-gc.sh
+@@ -18,7 +18,7 @@ command -v java >/dev/null || { echo "need java on PATH"; exit 2; }
+ JAVA_HOME=$(java -XshowSettings:properties -version 2>&1 | sed -n 's/^ *java.home = //p')
+ [ -n "$JAVA_HOME" ] || { echo "cannot find java.home"; exit 2; }
+ 
+-swift build 2>&1 | grep -E "^.*error:" && exit 1 || true
++sb_build
+ mkdir -p "$OUT" "$NATIVE_OUT"
+ rm -f "${OUT:?}"/*.class
+ javac -d "$OUT" "$FIX"/src/*.java
+diff --git a/scripts/check-happy.py b/scripts/check-happy.py
+index 48555167..292c7f8f 100755
+--- a/scripts/check-happy.py
++++ b/scripts/check-happy.py
+@@ -112,8 +112,10 @@ def find_compiler(env):
+             raise SetupError(f"SPACEBOUND is not an executable: {path}")
+         return path
+     started = time.monotonic()
++    # The native build system, as in the check scripts: see sb-check-env.sh.
+     build = subprocess.run(
+-        ["swift", "build", "--product", "spacebound"], cwd=ROOT, capture_output=True, text=True)
++        ["swift", "build", "--build-system", "native", "--product", "spacebound"],
++        cwd=ROOT, capture_output=True, text=True)
+     if build.returncode != 0:
+         output = (build.stdout + build.stderr).splitlines()
+         errors = [line for line in output if "error:" in line] or output[-SHOWN_LINES:]
+diff --git a/scripts/check-https.sh b/scripts/check-https.sh
+index 94fc56c2..2113916d 100755
+--- a/scripts/check-https.sh
++++ b/scripts/check-https.sh
+@@ -19,7 +19,7 @@ JAVA_HOME=$(java -XshowSettings:properties -version 2>&1 | sed -n 's/^ *java.hom
+ fail=0
+ if scripts/build-runtime-classes.sh --check; then echo "ok runtime-classes"; else echo "FAIL runtime-classes"; fail=1; fi
+ 
+-swift build
++sb_build
+ rm -rf "$OUT" "$NATIVE_OUT"
+ mkdir -p "$OUT/own" "$OUT/classes" "$OUT/client" "$OUT/stores" "$OUT/server" "$NATIVE_OUT"
+ javac --release 17 -d "$OUT/classes" "$FIX/HttpsRequests.java"
+@@ -41,16 +41,16 @@ done
+ run() { # name command...
+   local name=$1 code=0; shift
+   "$@" >"$NATIVE_OUT/$name.out" 2>"$NATIVE_OUT/$name.err" &
+-  local child=$! seconds=0
++  local child=$! ticks=0
+   while kill -0 "$child" 2>/dev/null; do
+-    if [ "$seconds" -ge 60 ]; then
++    if [ "$ticks" -ge 600 ]; then
+       kill -9 "$child" 2>/dev/null || true
+       echo "FAIL $name: timed out after 60s" >>"$NATIVE_OUT/$name.err"
+       code=124
+       break
+     fi
+-    sleep 1
+-    seconds=$((seconds + 1))
++    sleep 0.1
++    ticks=$((ticks + 1))
+   done
+   if [ "$code" = 0 ]; then
+     wait "$child" || code=$?
+diff --git a/scripts/check-java-ir.sh b/scripts/check-java-ir.sh
+index 46640ebc..2d062fc6 100755
+--- a/scripts/check-java-ir.sh
++++ b/scripts/check-java-ir.sh
+@@ -15,7 +15,13 @@ fi
+ [ -x "${JAVA_HOME:-}/bin/javac" ] || { echo "set JAVA_HOME to a JDK 21"; exit 2; }
+ export JAVA_HOME
+ mkdir -p "$OUT/classes"
+-swift build >"$OUT/swift-build.log" 2>&1 || { grep error: "$OUT/swift-build.log" | head; echo "JAVA IR FAILED: swift build"; exit 1; }
++sb_build
++# Two caches of this run's own, so that the C runtime is compiled once for
++# each and not by every build. The builds whose checks read what code
++# generation logs use the second one, where each is the first of its program
++# and options, so none takes over a module from an earlier build.
++CACHE=$OUT/cache LOGCACHE=$OUT/log-cache
++rm -rf "$CACHE" "$LOGCACHE"
+ "$JAVA_HOME/bin/javac" --release 21 -d "$OUT/classes" fixtures/javair/src/*.java
+ 
+ fail=0
+@@ -25,7 +31,7 @@ for main in LeafOps Shapes Cleanup Summaries Inlines LoopEdges SpinStop; do
+   "$JAVA_HOME/bin/java" -cp "$OUT/classes" "$main" >"$OUT/$main.jvm.out" 2>/dev/null || code=$?
+   for level in 0 2; do
+     got=0
+-    if "$SPACEBOUND" build --java-ir --no-cache "-O$level" --jdk "$JAVA_HOME" --main-class "$main" \
++    if "$SPACEBOUND" build --java-ir --cache-dir "$CACHE" "-O$level" --jdk "$JAVA_HOME" --main-class "$main" \
+         --stats-json "$OUT/$main.json" -o "$OUT/$main" "$OUT/classes" >"$OUT/$main.build.log" 2>&1; then
+       "$OUT/$main" >"$OUT/$main.sb.out" 2>"$OUT/$main.sb.err" || got=$?
+       if [ "$got" = "$code" ] && cmp -s "$OUT/$main.jvm.out" "$OUT/$main.sb.out"; then
+@@ -47,7 +53,7 @@ done
+ # polls a call made unneeded. SpinStop has threads spinning in such loops while
+ # the main thread allocates: under GC stress a missing poll aborts it.
+ for level in 0 2; do
+-  if SPACEBOUND_JAVA_IR_LOG=1 SPACEBOUND_STRIP_LENGTH=3 "$SPACEBOUND" build --java-ir --no-cache "-O$level" \
++  if SPACEBOUND_JAVA_IR_LOG=1 SPACEBOUND_STRIP_LENGTH=3 "$SPACEBOUND" build --java-ir --cache-dir "$LOGCACHE" "-O$level" \
+       --jdk "$JAVA_HOME" --main-class LoopEdges -o "$OUT/LoopEdges3" "$OUT/classes" >"$OUT/LoopEdges3.log" 2>&1 &&
+       "$OUT/LoopEdges3" | cmp -s "$OUT/LoopEdges.jvm.out" - &&
+       grep -q 'LoopEdges.twoLoops(II)J: polls: 2 strip-mined' "$OUT/LoopEdges3.log" &&
+@@ -57,7 +63,7 @@ for level in 0 2; do
+   else
+     echo "FAIL LoopEdges strips of 3 -O$level"; grep 'polls:' "$OUT/LoopEdges3.log" | head; fail=1
+   fi
+-  SPACEBOUND_JAVA_IR_LOG=1 "$SPACEBOUND" build --java-ir --no-cache "-O$level" --jdk "$JAVA_HOME" \
++  SPACEBOUND_JAVA_IR_LOG=1 "$SPACEBOUND" build --java-ir --cache-dir "$LOGCACHE" "-O$level" --jdk "$JAVA_HOME" \
+     --main-class SpinStop -o "$OUT/SpinStop$level" "$OUT/classes" >"$OUT/SpinStop$level.log" 2>&1 || true
+   # Polls are dropped only where a call has an entry check, which the
+   # inlining pass finds at -O2.
+@@ -75,7 +81,7 @@ done
+ 
+ # -O2 uses the IR without --java-ir, and --no-java-ir turns it off.
+ for choice in "" --no-java-ir; do
+-  if "$SPACEBOUND" build $choice --no-cache -O2 --jdk "$JAVA_HOME" --main-class LeafOps \
++  if "$SPACEBOUND" build $choice --cache-dir "$LOGCACHE" -O2 --jdk "$JAVA_HOME" --main-class LeafOps \
+       --stats-json "$OUT/default$choice.json" -o "$OUT/default$choice" "$OUT/classes" >"$OUT/default$choice.log" 2>&1 &&
+       "$OUT/default$choice" | cmp -s "$OUT/LeafOps.jvm.out" -; then
+     if [ -z "$choice" ]; then want='[1-9]'; else want='0([^0-9]|$)'; fi
+@@ -87,7 +93,7 @@ for choice in "" --no-java-ir; do
+ done
+ 
+ # What the summaries say about some methods of Summaries, sizes aside.
+-SPACEBOUND_JAVA_IR_LOG=1 "$SPACEBOUND" build --java-ir --no-cache --jdk "$JAVA_HOME" --main-class Summaries \
++SPACEBOUND_JAVA_IR_LOG=1 "$SPACEBOUND" build --java-ir --cache-dir "$LOGCACHE" --jdk "$JAVA_HOME" --main-class Summaries \
+   -o "$OUT/Summaries" "$OUT/classes" 2>&1 | grep '^java-ir: summary Summaries\.' |
+   grep -v '\.\(main\|<init>\)(' | sed 's/^java-ir: summary Summaries\.//; s/ size=[0-9]*//' >"$OUT/summaries.got" || true
+ if diff fixtures/javair/summaries.txt "$OUT/summaries.got"; then echo "ok summaries"; else echo "FAIL summaries"; fail=1; fi
+diff --git a/scripts/check-javabase.sh b/scripts/check-javabase.sh
+index a65f1847..f41faa82 100755
+--- a/scripts/check-javabase.sh
++++ b/scripts/check-javabase.sh
+@@ -16,7 +16,7 @@ command -v java >/dev/null || { echo "need java on PATH"; exit 2; }
+ JAVA_HOME=$(java -XshowSettings:properties -version 2>&1 | sed -n 's/^ *java.home = //p')
+ [ -n "$JAVA_HOME" ] || { echo "cannot find java.home"; exit 2; }
+ 
+-swift build
++sb_build
+ rm -rf "$OUT" "$NATIVE_OUT"
+ mkdir -p "$OUT/plain" "$OUT/host" "$OUT/carrier" "$OUT/base" "$OUT/app" "$NATIVE_OUT"
+ 
+diff --git a/scripts/check-jdk-inventory.sh b/scripts/check-jdk-inventory.sh
+index 5a477c18..c80c75f6 100755
+--- a/scripts/check-jdk-inventory.sh
++++ b/scripts/check-jdk-inventory.sh
+@@ -17,7 +17,7 @@ JAVA_HOME=$(java -XshowSettings:properties -version 2>&1 | sed -n 's/^ *java.hom
+ [ -d "$JAVA_HOME/jmods" ] || { echo "JDK has no jmods ($JAVA_HOME)"; exit 2; }
+ [ -f "$JAVA_HOME/release" ] || { echo "JDK has no release file"; exit 2; }
+ 
+-swift build 2>&1 | grep -E "^.*error:" && exit 1 || true
++sb_build
+ rm -rf "$OUT"
+ mkdir -p "$OUT"
+ 
+diff --git a/scripts/check-jvm.sh b/scripts/check-jvm.sh
+index c97a2e50..aa28b959 100755
+--- a/scripts/check-jvm.sh
++++ b/scripts/check-jvm.sh
+@@ -21,7 +21,7 @@ command -v java >/dev/null || { echo "need java on PATH"; exit 2; }
+ JAVA_HOME=$(java -XshowSettings:properties -version 2>&1 | sed -n 's/^ *java.home = //p')
+ [ -n "$JAVA_HOME" ] || { echo "cannot find java.home"; exit 2; }
+ 
+-swift build
++sb_build
+ rm -rf "$OUT" "$NATIVE_OUT"
+ mkdir -p "$OUT/src" "$OUT/gen" "$OUT/code" "$OUT/bad" "$NATIVE_OUT"
+ find "$FIX/src" -name "*.java" -print0 | sort -z | xargs -0 javac --release 21 -d "$OUT/src"
+diff --git a/scripts/check-long-names.sh b/scripts/check-long-names.sh
+index ca1fc0b8..a6895187 100755
+--- a/scripts/check-long-names.sh
++++ b/scripts/check-long-names.sh
+@@ -14,7 +14,7 @@ JAVA_HOME=$(java -XshowSettings:properties -version 2>&1 | sed -n 's/^ *java.hom
+ [ -f "$JAVA_HOME/jmods/java.base.jmod" ] || {
+   echo "JDK has no jmods/java.base.jmod ($JAVA_HOME)"; exit 2; }
+ 
+-swift build 2>&1 | grep -E "^.*error:" && exit 1 || true
++sb_build
+ OUT=$(mktemp -d)
+ trap 'rm -rf "$OUT"' EXIT
+ 
+diff --git a/scripts/check-opt-levels.sh b/scripts/check-opt-levels.sh
+index 947335e7..b9a51d60 100755
+--- a/scripts/check-opt-levels.sh
++++ b/scripts/check-opt-levels.sh
+@@ -22,7 +22,7 @@ else
+ fi
+ 
+ # A release build of the compiler takes half the time for each program.
+-swift build -c release
++swift build -c release --build-system native
+ rm -rf "$OUT"
+ mkdir -p "$OUT"
+ 
+diff --git a/scripts/check-packs.sh b/scripts/check-packs.sh
+index 34a3c26c..a6e3a887 100755
+--- a/scripts/check-packs.sh
++++ b/scripts/check-packs.sh
+@@ -21,7 +21,7 @@ JAVA_HOME=$(java -XshowSettings:properties -version 2>&1 | sed -n 's/^ *java.hom
+ [ -n "$JAVA_HOME" ] || { echo "cannot find java.home"; exit 2; }
+ [ -f "$JAVA_HOME/jmods/java.base.jmod" ] || { echo "JDK has no jmods/java.base.jmod ($JAVA_HOME)"; exit 2; }
+ 
+-swift build --build-system native 2>&1 | grep -E "^.*error:" && exit 1 || true
++sb_build
+ rm -rf "$OUT" "$NATIVE_OUT"
+ mkdir -p "$OUT/shared" "$OUT/a" "$OUT/b" "$OUT/jdk" "$NATIVE_OUT"
+ 
+diff --git a/scripts/check-petclinic-kotlin.sh b/scripts/check-petclinic-kotlin.sh
+index 83c6ac76..9d0a7721 100755
+--- a/scripts/check-petclinic-kotlin.sh
++++ b/scripts/check-petclinic-kotlin.sh
+@@ -28,7 +28,7 @@ SPACEBOUND_JDK=${SPACEBOUND_JDK_HOME:-$(java -XshowSettings:properties -version
+   echo "need a JDK 21 with jmods (set SPACEBOUND_JDK_HOME)"; exit 2; }
+ 
+ if [ "${SPACEBOUND_BUILD:-1}" = 1 ]; then
+-  swift build 2>&1 | grep -E "^.*error:" && exit 1 || true
++  sb_build
+ fi
+ mkdir -p "$NATIVE_OUT"
+ 
+diff --git a/scripts/check-phase4.sh b/scripts/check-phase4.sh
+index 9c5215d1..f3aceec6 100755
+--- a/scripts/check-phase4.sh
++++ b/scripts/check-phase4.sh
+@@ -14,7 +14,7 @@ NATIVE_OUT=$SB_CHECK_TMP/spacebound-phase4
+ command -v javac >/dev/null || { echo "need javac on PATH"; exit 2; }
+ command -v java >/dev/null || { echo "need java on PATH"; exit 2; }
+ 
+-swift build 2>&1 | grep -E "^.*error:" && exit 1 || true
++sb_build
+ mkdir -p "$OUT" "$NATIVE_OUT"
+ javac --release 17 -d "$OUT" "$FIX"/src/*.java
+ 
+diff --git a/scripts/check-phase5.sh b/scripts/check-phase5.sh
+index b643be4a..da2ed1f8 100755
+--- a/scripts/check-phase5.sh
++++ b/scripts/check-phase5.sh
+@@ -15,7 +15,7 @@ NATIVE_OUT=$SB_CHECK_TMP/spacebound-phase5
+ command -v javac >/dev/null || { echo "need javac on PATH"; exit 2; }
+ command -v java >/dev/null || { echo "need java on PATH"; exit 2; }
+ 
+-swift build 2>&1 | grep -E "^.*error:" && exit 1 || true
++sb_build
+ # Whole-input builds reject class files from other JDKs (Beta accepts majors
+ # 61/65 only), so start from a clean output tree instead of reusing stale
+ # artifacts that would poison every build on this shared classpath.
+diff --git a/scripts/check-phase6.sh b/scripts/check-phase6.sh
+index 70ebb1dc..c706d516 100755
+--- a/scripts/check-phase6.sh
++++ b/scripts/check-phase6.sh
+@@ -20,7 +20,7 @@ command -v javac >/dev/null || { echo "need javac on PATH"; exit 2; }
+ command -v java >/dev/null || { echo "need java on PATH"; exit 2; }
+ command -v python3 >/dev/null || { echo "need python3 on PATH"; exit 2; }
+ 
+-swift build 2>&1 | grep -E "^.*error:" && exit 1 || true
++sb_build
+ mkdir -p "$OUT" "$NATIVE_OUT"
+ # InvSunA.java documents the bytecode that InventoryProbeClasses synthesizes;
+ # its sun.util literals are not exported under --release, so javac skips it.
+diff --git a/scripts/check-phase7.sh b/scripts/check-phase7.sh
+index c72f3508..d76c8ab8 100755
+--- a/scripts/check-phase7.sh
++++ b/scripts/check-phase7.sh
+@@ -18,7 +18,7 @@ command -v javac >/dev/null || { echo "need javac on PATH"; exit 2; }
+ command -v java >/dev/null || { echo "need java on PATH"; exit 2; }
+ command -v python3 >/dev/null || { echo "need python3 on PATH"; exit 2; }
+ 
+-swift build 2>&1 | grep -E "^.*error:" && exit 1 || true
++sb_build
+ mkdir -p "$OUT"/base "$OUT"/square "$OUT"/app "$NATIVE_OUT"
+ javac --release 17 -d "$OUT/base" "$FIX"/src-base/geo/*.java
+ javac --release 17 -cp "$OUT/base" -d "$OUT/square" "$FIX"/src-square/geo/*.java
+diff --git a/scripts/check-phase8.sh b/scripts/check-phase8.sh
+index 267512e3..3a062807 100755
+--- a/scripts/check-phase8.sh
++++ b/scripts/check-phase8.sh
+@@ -24,7 +24,7 @@ command -v javac >/dev/null || { echo "need javac on PATH"; exit 2; }
+ command -v java >/dev/null || { echo "need java on PATH"; exit 2; }
+ command -v python3 >/dev/null || { echo "need python3 on PATH"; exit 2; }
+ 
+-swift build 2>&1 | grep -E "^.*error:" && exit 1 || true
++sb_build
+ mkdir -p "$OUT" "$NATIVE_OUT"
+ # Leftover objects in /tmp would count as hits. Both caches start empty.
+ rm -rf "$NATIVE_OUT/cacheA" "$NATIVE_OUT/cacheB"
+diff --git a/scripts/check-phase9.sh b/scripts/check-phase9.sh
+index f9b22495..50eedbdb 100755
+--- a/scripts/check-phase9.sh
++++ b/scripts/check-phase9.sh
+@@ -20,7 +20,7 @@ JAVA_HOME=$(java -XshowSettings:properties -version 2>&1 | sed -n 's/^ *java.hom
+ [ -n "$JAVA_HOME" ] || { echo "cannot find java.home"; exit 2; }
+ [ -f "$JAVA_HOME/jmods/java.base.jmod" ] || { echo "JDK has no jmods/java.base.jmod ($JAVA_HOME)"; exit 2; }
+ 
+-swift build 2>&1 | grep -E "^.*error:" && exit 1 || true
++sb_build
+ 
+ rm -rf "$NATIVE_OUT" "$OUT"
+ mkdir -p "$OUT/app" "$OUT/get" "$NATIVE_OUT/lib1" "$NATIVE_OUT/lib2" "$NATIVE_OUT/app"
+diff --git a/scripts/check-reflection.sh b/scripts/check-reflection.sh
+index c875a6a4..ef4ead88 100755
+--- a/scripts/check-reflection.sh
++++ b/scripts/check-reflection.sh
+@@ -17,7 +17,7 @@ command -v java >/dev/null || { echo "need java on PATH"; exit 2; }
+ JAVA_HOME=$(java -XshowSettings:properties -version 2>&1 | sed -n 's/^ *java.home = //p')
+ [ -n "$JAVA_HOME" ] || { echo "cannot find java.home"; exit 2; }
+ 
+-swift build 2>&1 | grep -E "^.*error:" && exit 1 || true
++sb_build
+ mkdir -p "$OUT" "$NATIVE_OUT"
+ rm -f "$OUT"/*.class "$OUT"/pkg/*.class
+ # The classes with parameter names are a second input, inside the first.
+diff --git a/scripts/check-serialization.sh b/scripts/check-serialization.sh
+index d00ccd1a..fd37521b 100755
+--- a/scripts/check-serialization.sh
++++ b/scripts/check-serialization.sh
+@@ -20,7 +20,7 @@ JAVA_HOME=$(java -XshowSettings:properties -version 2>&1 | sed -n 's/^ *java.hom
+ [ -f "$JAVA_HOME/jmods/java.base.jmod" ] || {
+   echo "JDK has no jmods/java.base.jmod ($JAVA_HOME)"; exit 2; }
+ 
+-swift build 2>&1 | grep -E "^.*error:" && exit 1 || true
++sb_build
+ rm -rf "$OUT" "$NATIVE_OUT"
+ mkdir -p "$OUT" "$NATIVE_OUT"
+ javac --release 21 -d "$OUT" "$FIX"/src/*.java
+diff --git a/scripts/check-spring.sh b/scripts/check-spring.sh
+index 8fab9a3a..b80b085e 100755
+--- a/scripts/check-spring.sh
++++ b/scripts/check-spring.sh
+@@ -17,7 +17,7 @@ command -v java >/dev/null || { echo "need java on PATH"; exit 2; }
+ JAVA_HOME=$(java -XshowSettings:properties -version 2>&1 | sed -n 's/^ *java.home = //p')
+ [ -n "$JAVA_HOME" ] || { echo "cannot find java.home"; exit 2; }
+ 
+-swift build
++sb_build
+ rm -rf "$OUT" "$NATIVE_OUT"
+ mkdir -p "$OUT/classes" "$OUT/optional" "$NATIVE_OUT"
+ # The optional library is compiled against, then left out of the class path.
+@@ -190,9 +190,11 @@ for main in ConcurrentMaps CollectionViews BeanProperties Members TypeAnnotation
+   CHECKS+=("$main-reflection $main $classes --reflection=full")
+ done
+ 
+-# A build keeps about one core busy, so JOBS of them run at a time. Reports
+-# are printed in order at the end.
+-JOBS=${JOBS:-3}
++# A build keeps about one core busy for most of its time, so JOBS of them run at
++# a time: one for every two CPUs, at least 3 and at most 8. Reports are printed
++# in order at the end.
++cpus=$(getconf _NPROCESSORS_ONLN)
++JOBS=${JOBS:-$((cpus / 2 < 3 ? 3 : cpus / 2 > 8 ? 8 : cpus / 2))}
+ lane() {
+   local i
+   for ((i = $1; i < ${#CHECKS[@]}; i += JOBS)); do
+diff --git a/scripts/check-streams.sh b/scripts/check-streams.sh
+index 6c82ff0f..cbcfc444 100755
+--- a/scripts/check-streams.sh
++++ b/scripts/check-streams.sh
+@@ -15,7 +15,7 @@ command -v java >/dev/null || { echo "need java on PATH"; exit 2; }
+ JAVA_HOME=$(java -XshowSettings:properties -version 2>&1 | sed -n 's/^ *java.home = //p')
+ [ -f "$JAVA_HOME/jmods/java.base.jmod" ] || { echo "JDK has no jmods/java.base.jmod ($JAVA_HOME)"; exit 2; }
+ 
+-swift build 2>&1 | grep -E "^.*error:" && exit 1 || true
++sb_build
+ rm -rf "$OUT" "$NATIVE_OUT"
+ mkdir -p "$NATIVE_OUT"
+ 
+diff --git a/scripts/check-swift.sh b/scripts/check-swift.sh
+index ed607be2..6ae52ce7 100755
+--- a/scripts/check-swift.sh
++++ b/scripts/check-swift.sh
+@@ -20,7 +20,7 @@ command -v java >/dev/null || { echo "need java on PATH"; exit 2; }
+ JAVA_HOME=$(java -XshowSettings:properties -version 2>&1 | sed -n 's/^ *java.home = //p')
+ [ -n "$JAVA_HOME" ] || { echo "cannot find java.home"; exit 2; }
+ 
+-swift build 2>&1 | grep -E "^.*error:" && exit 1 || true
++sb_build
+ rm -rf "$OUT" "$NATIVE_OUT"
+ mkdir -p "$OUT" "$NATIVE_OUT"
+ javac -parameters -d "$OUT" "$FIX"/src/*.java "$FIX"/src/*/*.java
+diff --git a/scripts/check-v9.sh b/scripts/check-v9.sh
+index caa64e8b..1992a327 100755
+--- a/scripts/check-v9.sh
++++ b/scripts/check-v9.sh
+@@ -39,7 +39,7 @@ if [ "${1:-}" = --jvm-only ]; then
+   exit 0
+ fi
+ 
+-swift build
++sb_build
+ 
+ fail=0
+ native() { # name main-class input-dir; leaves $name.sb.{out,err,exit}
+diff --git a/scripts/check-watch.sh b/scripts/check-watch.sh
+index e1244111..c44fa390 100755
+--- a/scripts/check-watch.sh
++++ b/scripts/check-watch.sh
+@@ -14,7 +14,7 @@ LOG=$OUT/watch.log
+ command -v javac >/dev/null || { echo "need javac on PATH"; exit 2; }
+ command -v java >/dev/null || { echo "need java on PATH"; exit 2; }
+ 
+-swift build --build-system native 2>&1 | grep -E "^.*error:" && exit 1 || true
++sb_build
+ rm -rf "$OUT"
+ mkdir -p "$OUT/classes" "$OUT/src"
+ 
+diff --git a/scripts/check-xml.sh b/scripts/check-xml.sh
+index a7a14fa7..a87c3fdc 100755
+--- a/scripts/check-xml.sh
++++ b/scripts/check-xml.sh
+@@ -21,7 +21,7 @@ JAVA_HOME=$(java -XshowSettings:properties -version 2>&1 | sed -n 's/^ *java.hom
+ [ -f "$JAVA_HOME/jmods/java.xml.jmod" ] || {
+   echo "JDK has no jmods/java.xml.jmod ($JAVA_HOME)"; exit 2; }
+ 
+-swift build 2>&1 | grep -E "^.*error:" && exit 1 || true
++sb_build
+ rm -rf "$OUT" "$NATIVE_OUT"
+ mkdir -p "$OUT" "$NATIVE_OUT"
+ javac --release 21 -d "$OUT" "$FIX"/src/*.java
+diff --git a/scripts/ci.sh b/scripts/ci.sh
+index dd7b9c85..4d83acda 100755
+--- a/scripts/ci.sh
++++ b/scripts/ci.sh
+@@ -1,6 +1,9 @@
+ #!/usr/bin/env bash
+ # CI entry point: release build, unit tests, then the JVM comparison scripts.
+ # Needs macOS arm64 and a JDK 21 with jmods.
++#
++# SB_CI_LANES sets how many scripts run at a time (default: one for every four
++# CPUs, at least 2). With 1, each script's output shows as it runs.
+ set -euo pipefail
+ cd "$(dirname "$0")/.."
+ 
+@@ -8,11 +11,14 @@ if [ "$(uname -s)-$(uname -m)" != Darwin-arm64 ]; then
+   echo "scripts/ci.sh needs macOS arm64 (got $(uname -s) $(uname -m))"; exit 2
+ fi
+ 
+-swift build -c release
++# The native build system: with SwiftPM's default one in Swift 6.4, the debug
++# build of the tests would make the next release build compile everything again.
++swift build -c release --build-system native
+ # No unit test may fall back to the user's real cache.
+ TEST_CACHE=$(mktemp -d "${TMPDIR:-/tmp}/spacebound-test-cache.XXXXXX")
+-trap 'rm -rf "$TEST_CACHE"' EXIT
+-SPACEBOUND_CACHE_DIR="$TEST_CACHE" swift test
++LOGS=$(mktemp -d "${TMPDIR:-/tmp}/spacebound-ci.XXXXXX")
++trap 'rm -rf "$TEST_CACHE" "$LOGS"' EXIT
++SPACEBOUND_CACHE_DIR="$TEST_CACHE" swift test --build-system native
+ if [ -n "$(ls -A "$TEST_CACHE")" ]; then
+   echo "unit tests wrote to SPACEBOUND_CACHE_DIR ($TEST_CACHE)" >&2
+   ls -la "$TEST_CACHE" >&2
+@@ -23,49 +29,85 @@ fi
+ export SPACEBOUND=.build/release/spacebound
+ "$SPACEBOUND" version
+ 
+-# Run every gate even after a failure, so one run reports all of them.
+-passed=() failed=() skipped=()
+-gate() { # script [jdk-home]
+-  local script=$1 jdk=${2:-}
+-  echo "==> $script"
+-  if (
+-    if [ -n "$jdk" ]; then export JAVA_HOME="$jdk" PATH="$jdk/bin:$PATH"; fi
+-    "scripts/$script"
+-  ); then passed+=("$script"); else failed+=("$script"); fi
++# The scripts of ALONE run one at a time, because they measure time or run
++# several builds at once themselves. Each line of TOGETHER is one unit of work,
++# its scripts run one after the other, because they write to the same
++# directories; SB_CI_LANES units run at a time, the longest first.
++ALONE=(
++  check-happy.py
++  check-spring.sh
++  check-watch.sh
++  check-phase4.sh
++)
++TOGETHER=(
++  "check-core.sh check-classes.sh check-phase8.sh check-dev-profile.sh"
++  check-java-ir.sh
++  check-https.sh
++  check-swift.sh
++  check-javabase.sh
++  check-gc.sh
++  check-jvm.sh
++  check-packs.sh
++  check-xml.sh
++  check-reflection.sh
++  check-fwprobe.sh
++  check-serialization.sh
++  check-phase9.sh
++  check-phase5.sh
++  check-streams.sh
++  check-v9.sh
++  check-enums.sh
++  check-phase6.sh
++  check-features.sh
++  check-phase7.sh
++  check-long-names.sh
++)
++cpus=$(getconf _NPROCESSORS_ONLN)
++LANES=${SB_CI_LANES:-$((cpus / 4 < 2 ? 2 : cpus / 4))}
++
++# Runs one script. Its output shows as it runs when nothing else runs, and as a
++# whole when it ends otherwise.
++run() { # script alone|together
++  local script=$1 code=0 start=$SECONDS
++  if [ "$2" = alone ] || [ "$LANES" = 1 ]; then
++    echo "==> $script"
++    "scripts/$script" || code=$?
++    echo "==> $script: exit $code after $((SECONDS - start)) s"
++  else
++    "scripts/$script" >"$LOGS/$script.log" 2>&1 || code=$?
++    until mkdir "$LOGS/printing" 2>/dev/null; do sleep 0.1; done
++    echo "==> $script"
++    cat "$LOGS/$script.log"
++    echo "==> $script: exit $code after $((SECONDS - start)) s"
++    rmdir "$LOGS/printing"
++  fi
++  echo "$code" >"$LOGS/$script.status"
++}
++
++# Takes the units that no other lane has taken, until none is left.
++lane() {
++  local i script
++  for ((i = 0; i < ${#TOGETHER[@]}; i++)); do
++    mkdir "$LOGS/taken.$i" 2>/dev/null || continue
++    for script in ${TOGETHER[$i]}; do run "$script" together; done
++  done
+ }
+ 
+-gate check-happy.py
+-gate check-jvm.sh
+-gate check-core.sh
+-gate check-javabase.sh
+-gate check-xml.sh
+-gate check-serialization.sh
+-gate check-long-names.sh
+-gate check-phase4.sh
+-gate check-phase5.sh
+-gate check-phase6.sh
+-gate check-phase7.sh
+-gate check-phase8.sh
+-gate check-phase9.sh
+-gate check-packs.sh
+-gate check-watch.sh
+-gate check-reflection.sh
+-gate check-fwprobe.sh
+-gate check-v9.sh
+-gate check-gc.sh
+-gate check-enums.sh
+-gate check-classes.sh
+-gate check-java-ir.sh
+-gate check-dev-profile.sh
+-gate check-streams.sh
+-gate check-spring.sh
+-gate check-https.sh
+-gate check-features.sh
+-gate check-swift.sh
++# Run every script even after a failure, so one run reports all of them.
++for script in "${ALONE[@]}"; do run "$script" alone; done
++for ((n = 0; n < LANES; n++)); do lane & done
++wait
+ 
+ echo "==> summary"
+-# ${a[@]+...}: macOS bash 3.2 treats an empty array as unset under set -u.
+-for s in ${passed[@]+"${passed[@]}"}; do echo "passed  $s"; done
+-for s in ${skipped[@]+"${skipped[@]}"}; do echo "skipped $s"; done
+-for s in ${failed[@]+"${failed[@]}"}; do echo "FAILED  $s"; done
+-[ "${#failed[@]}" = 0 ]
++failed=0
++for unit in "${ALONE[@]}" "${TOGETHER[@]}"; do
++  for script in $unit; do
++    # A missing status means that the script did not finish.
++    if [ "$(cat "$LOGS/$script.status" 2>/dev/null)" = 0 ]; then
++      echo "passed  $script"
++    else
++      echo "FAILED  $script"; failed=1
++    fi
++  done
++done
++[ "$failed" = 0 ]
+diff --git a/scripts/sb-check-env.sh b/scripts/sb-check-env.sh
+index 26ee95e3..9d3390be 100644
+--- a/scripts/sb-check-env.sh
++++ b/scripts/sb-check-env.sh
+@@ -9,7 +9,26 @@
+ #
+ #   SB_CHECK_TMP=/tmp/sb-mystream scripts/check-gc.sh
+ #
+-# Also defines peak_rss.
++# Also defines sb_build and peak_rss.
++
++# The compiler that the caller named, if any.
++SB_GIVEN_COMPILER=${SPACEBOUND:-}
++
++# sb_build builds the debug compiler, unless the caller named another one in
++# SPACEBOUND, as ci.sh does with the release compiler that it built once.
++#
++# Every script builds with SwiftPM's native build system. With its default one
++# in Swift 6.4, any debug build makes the next release build compile all of the
++# compiler and its dependencies again.
++sb_build() {
++  [ -z "$SB_GIVEN_COMPILER" ] || [ "$SB_GIVEN_COMPILER" = .build/debug/spacebound ] || return 0
++  local log
++  log=$(swift build --build-system native 2>&1) || {
++    printf '%s\n' "$log" | grep -E 'error:' || printf '%s\n' "$log" | tail -20
++    echo "swift build failed"; exit 1
++  }
++}
++
+ if [ -n "${SB_CHECK_TMP:-}" ]; then
+   mkdir -p "$SB_CHECK_TMP"
+   SB_CHECK_TMP=$(cd "$SB_CHECK_TMP" && pwd)
+diff --git a/scripts/stable-mtimes.py b/scripts/stable-mtimes.py
+new file mode 100755
+index 00000000..24d20aa1
+--- /dev/null
++++ b/scripts/stable-mtimes.py
+@@ -0,0 +1,19 @@
++#!/usr/bin/env python3
++"""Give every tracked file a modification time that depends only on its content.
++
++SwiftPM rebuilds what changed in size or modification time. A fresh checkout
++gives every file a new time, so CI's restored .build would be of no use.
++"""
++import os
++import subprocess
++
++# In a CI container the checkout belongs to another user.
++listing = subprocess.run(["git", "-c", "safe.directory=*", "ls-files", "-s", "-z"],
++                         capture_output=True, check=True).stdout
++for entry in filter(None, listing.split(b"\0")):
++    meta, path = entry.split(b"\t", 1)
++    mode, blob = meta.split()[:2]
++    if mode != b"160000":  # not a submodule
++        # Between 2000 and 2009, so never newer than a build.
++        stamp = 946_684_800 + int(blob[:7], 16)
++        os.utime(path, (stamp, stamp), follow_symlinks=False)
+diff --git a/.github/actions/compiler-cache/action.yml b/.github/actions/compiler-cache/action.yml
+new file mode 100644
+index 00000000..e84453d1
+--- /dev/null
++++ b/.github/actions/compiler-cache/action.yml
+@@ -0,0 +1,17 @@
++name: Restore the compiler build
++description: >-
++  Restores .build from an earlier run and sets file times from their content,
++  so that SwiftPM compiles only what changed.
++runs:
++  using: composite
++  steps:
++    - uses: actions/cache/restore@v4
++      with:
++        path: |
++          .build
++          !.build/happy
++        key: compiler-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Package.resolved') }}-${{ github.sha }}
++        restore-keys: |
++          compiler-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Package.resolved') }}-
++    - run: scripts/stable-mtimes.py
++      shell: bash

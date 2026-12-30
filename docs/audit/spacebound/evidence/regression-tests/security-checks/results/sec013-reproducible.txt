@@ -1,0 +1,25 @@
+# sec013
+# compiler: /var/tmp/sb-audit2/base/.build/release/spacebound
+# JDK: OpenJDK Runtime Environment Corretto-21.0.11.10.1 (build 21.0.11+10-LTS)
+
+identical: a/app0 b/app0
+identical: a/app2 b/app2
+## cold cache against warm cache, -O0
+identical: c/app0 d/app0
+identical: a/app0 c/app0
+## another output name (the ad-hoc signature holds the name)
+DIFFER: a/app0 b/other (21919 bytes)
+with the signatures removed: 15 bytes differ (LC_UUID is 16 bytes)
+7.0 {a=1, b=2}
+a resource
+7.0 {a=1, b=2}
+a resource
+## lib twice
+identical: a/l.a b/l.a
+identical: a/l.sbmeta b/l.sbmeta
+## lib with a cache: the first build fills it, the second reads it (SEC-023)
+DIFFER: e/l.a f/l.a (2398 bytes)
+DIFFER: e/l.sbmeta f/l.sbmeta (60 bytes)
+members, cold: Util-fb6f4ec3f4d7e8a4.o 
+members, warm: 8ff8d1555f4e9a38bed1092b8e9392748bfd114bbe9e6404ca9a0d8d00a9cf.o 
+the member bytes are identical

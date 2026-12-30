@@ -1,0 +1,17 @@
+# sec016
+# compiler: /var/tmp/sb-audit2/base/.build/release/spacebound
+# JDK: OpenJDK Runtime Environment Corretto-21.0.11.10.1 (build 21.0.11+10-LTS)
+
+## classes: A.class B.class Main.class 
+JVM: Exception in thread "main" java.lang.ClassCircularityError: A
+$ spacebound build --no-cache --main-class Main classes -o app
+watchdog: status -9, 30.0 s, peak 64 MB, KILLED: still running after 30 s (signal SIGKILL)
+[exit 137]
+## interfaces: I.class J.class Main.class Main$C.class 
+JVM: Exception in thread "main" java.lang.ClassCircularityError: I
+$ spacebound build --no-cache --main-class Main interfaces -o app
+watchdog: status 0, 3.1 s, peak 69 MB
+[exit 0]
+$ ./app
+true
+[exit 0]

@@ -1,0 +1,14 @@
+field-layout-undo
+  ok   original: JVM '2\n', native '2\n' (exit 0)
+  ok   B's body edited: JVM '2\n', native '2\n' (exit 0)
+  ok   A's layout changed: JVM '2\n', native '2\n' (exit 0)
+  FAIL B's edit undone: JVM '2\n', native '0\n' (exit 0)
+lambda-interface
+  ok   Task alone: JVM 'false\ngo\n', native 'false\ngo\n' (exit 0)
+  FAIL Task extends Tagged: JVM 'true\ngo\n', native 'false\ngo\n' (exit 0)
+pack-override
+  ok   whole-program build: JVM 'override\nbase\n', native 'override\nbase\n' (exit 0)
+  FAIL build with the project's pack: JVM 'override\nbase\n', native 'base\nbase\n' (exit 0)
+strip-length-env
+  FAIL second build regenerated Main.sum with the new strip length: False
+differs from the JVM: field-layout-undo, lambda-interface, pack-override, strip-length-env

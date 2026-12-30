@@ -1,199 +1,884 @@
-# Spacebound Beta Readiness Audit
+# Spacebound — Compiler Correctness and Bug-Fixing Campaign
 
-## Constraints
+You are a principal compiler engineer responsible for improving
+the correctness, reliability and stability of Spacebound, a
+Java-to-native AOT compiler implemented in Swift.
 
-- Do **not** modify compiler, runtime, tests, scripts, or README. Write only under [`docs/audit/beta/`](docs/audit/beta/) and [`docs/audit/beta/evidence/`](docs/audit/beta/evidence/).
-- Do **not** commit.
-- Do **not** trust README, comments, fixture READMEs, or test counts. Every compatibility status must be VERIFIED only after a reproducible compile+run (or an explicit reject diagnostic).
-- Distinguish **verified findings**, **hypotheses**, and **unverified capabilities**.
-- Final verdict must be GO / CONDITIONAL GO / NO-GO based on evidence. A high score cannot override a release blocker.
+Your mission is to FIND, REPRODUCE, FIX and VERIFY bugs throughout
+the compiler and its runtime.
 
-## Preliminary source-level picture (not yet execution-verified)
+This is an implementation task.
 
-Spacebound is a **whole-program AOT bytecode compiler**, not a Java-source compiler and not a transpiler:
+Do not stop after producing an audit, recommendations or an
+implementation plan.
 
-```mermaid
-flowchart LR
-  inputs["JAR / class dir / .class"] --> classFile[ClassFile parser]
-  classFile --> analysis[Reachability plus dataflow]
-  analysis --> codegen[LLVM IR per class]
-  codegen --> clang["Clang -O0 compile"]
-  runtimeC[runtime C] --> clang
-  clang --> link[Link native executable]
-  jdk["Pinned OpenJDK jmods"] --> classFile
-```
+Work autonomously through successive batches of fixes until
+the scoped investigation is complete or you encounter a genuine
+blocker.
 
-- Entry: [`Sources/spacebound/Spacebound.swift`](Sources/spacebound/Spacebound.swift) (`build`, `lib`, `jdk-inventory`, `clean`, `dump`, `version`).
-- Pipeline: [`Sources/Driver/Build.swift`](Sources/Driver/Build.swift) → [`Sources/Analysis`](Sources/Analysis) → [`Sources/Codegen/Codegen.swift`](Sources/Codegen/Codegen.swift) (textual LLVM IR) → Clang `-O0` → link with [`runtime/spacebound_runtime.c`](runtime/spacebound_runtime.c).
-- No Java lexer/parser/typechecker. Frontend is class-file parsing + bytecode dataflow. `StackMapTable` is not parsed.
-- IR is textual LLVM, one module per class: JVM locals and the operand stack live in `i64` slots, not JVM SSA/`phi`. No Spacebound optimization passes. Clang is invoked at `-O0`.
-- Analysis and IR emission are sequential; only Clang object compiles use `-j`. JAR `build` indexes lazily; `dump` extracts eagerly.
-- Version printed as `0.1.0` ([`Sources/Driver/Toolchain.swift`](Sources/Driver/Toolchain.swift)). Package platforms: macOS 14+ only ([`Package.swift`](Package.swift)).
-- This workspace is **not a git repo**, has **no LICENSE**, **no `.github`**, **no `docs/`** (README links four missing docs), and **no `test.jar`** (required by [`Tests/ClassFileTests/ParserTests.swift`](Tests/ClassFileTests/ParserTests.swift) and [`scripts/check-phase6.sh`](scripts/check-phase6.sh)).
-- Host observed: macOS 27.3 arm64, Swift 6.4.4, Apple Clang 21. PATH `java` is Temurin **25.0.5.1** and **has no `jmods/java.base.jmod`**. `JAVA_HOME` currently points at that same JDK. JDKs with jmods exist under sdkman (`21.0.11-oracle`, `26.0.1-oracle`, Amazon 27). Fixtures compile with `--release 17` or `--release 21`.
-- Only `.build/debug/spacebound` is present; no release binary yet.
-- README GitHub URL `https://github.com/alex-cova/spacebound-compiler.git` was reported HTTP 404 during read-only discovery; re-check during the DX pass.
-- Swift tests: about 71 `@Test` methods. No codegen IR emission tests, no runtime C tests, no CLI suite. `ParserTests` hard-require missing `test.jar` and do not skip.
+# 1. Primary objectives
 
-### Hypotheses that execution must confirm or refute
+Prioritize work in this exact order:
 
-These are source-backed risks, not yet proven by running programs:
+1. Silent miscompilations.
+2. Incorrect generated executable behavior.
+3. Runtime crashes and memory correctness problems.
+4. Compiler crashes on supported inputs.
+5. Incorrect Java semantics.
+6. Incorrect bytecode translation.
+7. Incorrect cache and incremental compilation behavior.
+8. Concurrency and synchronization bugs.
+9. Incorrect diagnostics and silent failures.
+10. Architectural defects directly responsible for bugs.
+11. Defensive engineering and robustness improvements.
 
-- README says locks are no-ops / single-threaded; codegen treats `monitorenter`/`monitorexit` as pops ([`Sources/Codegen/Codegen.swift`](Sources/Codegen/Codegen.swift) ~2108). Runtime also has `pthread_create`/`join` and `features.jar` runs concurrent `AtomicInteger` workers. `spacebound_pending` is a process-global `int`. `spacebound_current_thread()` always returns the main thread object.
-- Allocation is `calloc` and never frees; OOM prints and `exit(1)` instead of `OutOfMemoryError`.
-- `volatile` is not handled in codegen. `ACC_SYNCHRONIZED` is dumped, not enforced.
-- Class-file `majorVersion` is stored and never rejected.
-- README claims reflection is out of scope; [`Sources/Codegen/Layout.swift`](Sources/Codegen/Layout.swift) and phase-6 fixtures include closed-image reflection, `Class.forName`, and `Proxy.newProxyInstance`.
-- Default `spacebound build` admits a JDK slice unless `--no-default-jdk`, so compilation of even simple apps may require a JDK with `jmods`.
-- [`Sources/Library/Library.swift`](Sources/Library/Library.swift), [`Sources/Cache/Cache.swift`](Sources/Cache/Cache.swift), and [`Sources/Analysis/Analysis.swift`](Sources/Analysis/Analysis.swift) are empty enums; real implementations live in sibling files. `Library` is never imported.
-- CI script [`scripts/ci.sh`](scripts/ci.sh) builds, tests, and prints version only. Parity scripts are marked dev-only.
-- Identity hash is pointer bits; `HashMap` correctness depends on `equals`/`hashCode` overrides being compiled correctly.
-- `System.out` / `err` / `in` all push `0`; `PrintStream.println` always writes stdout, so `System.err` programs can silently match the wrong stream ([`Sources/Codegen/Codegen.swift`](Sources/Codegen/Codegen.swift) ~2704).
-- `Thread.interrupt` is a no-op; `desiredAssertionStatus` always returns 0; several `close()`, Stream, and `StackWalker.walk` paths are stubs rather than diagnostics.
-- `runBuild` calls `isIntrinsic(..., isStatic: false)` ([`Sources/Driver/Build.swift`](Sources/Driver/Build.swift) ~198), so static hooks such as `Objects.equals` / `String.valueOf` may be treated as ordinary methods on app builds.
-- Passing `--lib` disables the default JDK slice ([`Build.swift`](Sources/Driver/Build.swift) ~146). Static calls into `java/`, `jdk/`, `sun/` skip owner `<clinit>` ([`Sources/Analysis/Reachability.swift`](Sources/Analysis/Reachability.swift) ~418).
-- The verifier is not JVMS: no `StackMapTable`, lenient local joins, no uninitialized-object tracking. Malformed `BootstrapMethods` / `LineNumberTable` truncate instead of failing ([`Sources/ClassFile/ClassFile.swift`](Sources/ClassFile/ClassFile.swift) ~257). Duplicate class names keep the first definition, often silently.
-- `--admit` can load only `java.base.jmod`. JDK admit is larger than the README summary (`HashMap`, `Thread`, `WeakReference`, …).
-- Runtime header still says single-threaded phase 5; pthreads, atomics, files, sockets, and closed-image reflection are in [`runtime/spacebound_runtime.c`](runtime/spacebound_runtime.c).
-- `String.concat(null)` is implemented as concatenating `"null"`; Java throws NPE ([`spacebound_runtime.c`](runtime/spacebound_runtime.c) ~1289, [`Codegen.swift`](Sources/Codegen/Codegen.swift) ~4906).
-- `Throwable.getMessage` on non-builtin exceptions returns the last recorded pending message, not an instance field ([`spacebound_runtime.c`](runtime/spacebound_runtime.c) ~580). `addSuppressed` checks arguments and discards the throwable ([`Codegen.swift`](Sources/Codegen/Codegen.swift) ~5936).
-- `String.format` runtime hook returns the format string and ignores args ([`spacebound_runtime.c`](runtime/spacebound_runtime.c) ~2105). Fixtures do not appear to call `String.format`; this must be probed directly. Format-closure may rewrite some constant formats before that hook.
-- `bastore` stores a full `i32` with no 8-bit narrowing ([`Codegen.swift`](Sources/Codegen/Codegen.swift) ~4411). `byte[]` store of 256 may not become 0.
-- `new Integer` emits `spacebound_integer_new`, which is not defined in the C runtime. Boxing usually uses `Integer.valueOf`; `new Integer(...)` may fail at link.
-- `AtomicInteger.compareAndSet` is load/compare/store, not `atomic_compare_exchange`. `AtomicReference` get/CAS are plain pointer operations. `AtomicLong` / `FileReader` / `BufferedReader` `new` do not set a class pointer.
-- Generic `invokevirtual` loads a vtable with no null check; several builtin classes have `vtable = NULL`.
-- `is_class_token` reinterprets an arbitrary pointer as `spacebound_class_t *`; `instanceof Class` on a normal object may crash.
-- I/O `close` is a no-op; sockets bind/connect to loopback and ignore requested ports/timeouts; `BufferedReader` splits lines at 1024 bytes.
-- Default-admitted `WeakReference` cannot clear referents because there is no GC.
+Spacebound is intended to eventually provide Go-like compilation
+speed and lean native executables.
 
-## Audit execution method
+However, correctness and stability are the current priorities.
 
-Work in this order. Capture every command, toolchain version, stdout/stderr, and exit code under `docs/audit/beta/evidence/`.
+DO NOT perform premature optimization.
 
-### 0. Environment snapshot
+DO NOT redesign working components simply because another
+architecture looks more elegant.
 
-Record `uname`, `swift --version`, `clang --version`, `java -version`, `JAVA_HOME`, presence/absence of `jmods` for **both** PATH/`JAVA_HOME` and any sdkman JDKs that have jmods, GraalVM/`native-image`, Maven, Gradle. Note missing `test.jar`, `docs/`, git, LICENSE.
+Record performance opportunities for a future campaign.
 
-Default-admit builds must be attempted twice: once with the host default JDK (likely no jmods) and once with an explicit `--jdk` pointing at a jmod-capable JDK. Do not silently switch JDKs and then claim the README quick-start works.
+# 2. Non-negotiable rules
 
-### 1. Build the compiler
+- Read AGENTS.md and repository documentation.
+- Inspect the current implementation before making assumptions.
+- Preserve existing user changes.
+- Respect the existing architecture where practical.
+- Prefer small, focused and maintainable fixes.
+- Fix root causes instead of hiding symptoms.
+- Do not introduce unrelated refactoring.
+- Do not rewrite entire subsystems without demonstrated necessity.
+- Do not introduce unnecessary dependencies.
+- Do not weaken existing assertions.
+- Do not disable failing tests.
+- Do not silently skip unsupported behavior.
+- Do not replace incorrect behavior with hardcoded results.
+- Do not change expected test results merely to make tests pass.
+- Do not commit or push unless explicitly requested.
+- Do not stop after the first successful batch.
 
-```sh
-swift build
-swift build -c release
-.build/release/spacebound version
-.build/release/spacebound --help
-```
+A successful compilation does not prove that the generated
+executable is correct.
 
-Record cold/warm times and whether the debug binary already in `.build` matches a clean rebuild.
+Always verify observable behavior where applicable.
 
-### 2. Run existing tests without trusting them
+# 3. Testing strategy — IMPORTANT
 
-- `swift test` — expect `ParserTests` to fail if `test.jar` is absent (`ClassIndexTests` skips; `ParserTests` does not). Record exact failures. Analysis tests that need jmods will skip on the default Temurin 25 JDK.
-- `scripts/ci.sh` — this is the only CI entry; it does not run parity scripts.
-- Parity scripts if prerequisites exist: `check-phase4.sh` through `check-phase9.sh`, `check-features.sh`, `check-jdk-inventory.sh`.
-- `check-phase4.sh`, `check-features.sh`, and several later scripts do **not** pass `--no-default-jdk`. On this host they may fail before compilation unless `--jdk` / `JAVA_HOME` is a jmod JDK. Record that as a getting-started defect if it happens; then re-run with an explicit jmod JDK to measure actual compiler capability.
-- `check-phase5.sh` uses `--no-default-jdk` for most cases. Its header still claims out-of-subset diagnostic checks; the body instead has three **Spacebound-only** runs (`latin1wide`, `accesshook`, `callerhook`) that are not JVM diffs. Treat those as documented divergences, not parity.
-- `check-phase8.sh` compares stderr on the warm binary but not on every later run; do not treat a green script as full stderr parity.
-- `check-features.sh` runs only `feature.Main`. Also compile/run `feature.probe.*` mains separately.
-- `check-phase6.sh` and `inventory-blockers.sh --run` only if `test.jar` can be obtained without modifying the compiler. GitHub clone is unlikely if the README URL 404s. If `test.jar` cannot be obtained, mark Spring Boot fat-jar claims **UNVERIFIED**.
-- `check-phase9.sh` and `check-jdk-inventory.sh` require `jmods`; they will exit 2 on the default Temurin 25 JDK. Re-run with a jmod JDK.
-- `check-petclinic-kotlin.sh` is optional and network-heavy; run only if time allows, and treat expected rejection as evidence of current Spring/Kotlin limits, not as Beta success.
+The complete Spacebound test suite takes more than one hour.
 
-Do not treat a passing fixture as proof of a whole language feature. Fixtures can be single-threaded, assertion-light, Spacebound-only, or compiled with `--no-default-jdk`.
+DO NOT run the complete test suite.
 
-### 3. Differential harness (JVM vs native)
+DO NOT run it after each batch.
 
-For each program:
+DO NOT run it at the end of this campaign.
 
-1. `javac` with a declared `--release` (17 and 21 at minimum; also try 25 class files from the host JDK).
-2. Run on the JVM; capture stdout, stderr, exit code.
-3. Compile with Spacebound (`--no-default-jdk` when the program does not need admitted JDK classes; default admit when it does).
-4. Run the native binary on this machine.
-5. Diff observable behavior. Normalize only documented nondeterminism (identity hash values, temp paths, timestamps).
+Use focused, lightweight verification throughout the campaign.
 
-Required categories:
+Before starting, discover how the repository supports:
 
-- Hello World, arithmetic, overflow, division by zero, NaN/Inf, arrays, switches, recursion.
-- OOP: constructors, inheritance, interfaces, default methods, overloading/overriding, nested/anonymous, `<clinit>` order and failure.
-- Exceptions: try/catch/finally, implicit NPE/AIOOBE, try-with-resources, suppressed exceptions, uncaught traces vs JVM (normalize frames if needed, but record divergence).
-- Modern: records, enums, sealed/pattern/`typeSwitch`, lambdas, method refs, `invokedynamic` concat.
-- Concurrency probes that fixtures may hide: two threads incrementing a shared `int` under `synchronized`; `volatile` publication; `Thread.currentThread()` on a worker; `wait`/`notify` (expect reject or document).
-- Silent-stub probes: `System.err.println` vs stdout; `java -ea` assertions; `Thread.interrupt`; try-with-resources `close()` side effects; `Stream`/`StackWalker` if they compile.
-- Runtime semantic probes: `String.concat(null)`; user-defined exception `getMessage`; `addSuppressed` then `getSuppressed`; `String.format("%s", "x")`; `byte[]` store of 256 then load; `new Integer(1)` vs `Integer.valueOf`; `instanceof Class`; virtual call on a `Thread`/`File` builtin; `AtomicInteger.compareAndSet` under two threads; `WeakReference.get` after the referent is unreachable; `ServerSocket` requested port vs `getLocalPort`; `BufferedReader.readLine` on a line longer than 1024.
-- Driver/JDK probes: hello-world with and without `--no-default-jdk`; `--lib` with collections; static call that should trigger `<clinit>`; `Objects.equals` / `String.valueOf` on a default-admit build; `--admit` of a non-`java.base` class.
-- Invalid programs and unsupported features: confirm **explicit diagnostics**, not successful miscompile. Include `ldc` of MethodHandle, `altMetafactory`, and method-handle invoke.
-- Malformed class files / truncated jars / missing deps / missing main / duplicate class names / truncated `BootstrapMethods`.
-- At least one small real CLI app using admitted collections (`ArrayList`/`HashMap`) and file I/O.
-- Jackson/Gson/Guava/Picocli only as **compatibility probes**; they are not assumed Beta targets.
+- Individual test execution.
+- Test filtering.
+- Target-specific tests.
+- Existing smoke tests.
+- Existing compiler fixtures.
+- Incremental Swift builds.
+- End-to-end native executable tests.
 
-Silent miscompilation of supported behavior is a **release blocker**.
+Use the smallest meaningful test selection for each fix.
 
-### 4. Runtime and memory experiments
+For every batch execute only:
 
-- Cyclic graphs and allocation growth (RSS vs object count) to confirm leak-by-design.
-- Null, identity `==`, `equals`/`hashCode` for String and boxed values. Check whether non-literal strings intern (`==` succeeding where Java would not).
-- Exception pending-flag across calls; uncaught exception exit code vs JVM; worker-thread throw vs `join`.
-- Thread + shared mutable state; `currentThread` on a worker; race sanitizer if available (`-fsanitize=thread` rebuild of a generated binary is an experiment, not a product change).
-- Alignment/stride of `byte[]` (runtime comments say stride 4); `bastore` narrowing.
-- Builtin object headers: `getClass` / `instanceof` on `AtomicLong`, `FileReader`, `BufferedReader`.
-- Clean-machine execution: `otool -L` / `nm` on a generated binary; confirm no JVM dylibs; `nm` for unresolved `spacebound_integer_new` if `new Integer` links.
+1. The regression tests associated with the bugs being fixed.
+2. A small selection of directly related existing tests.
+3. A lightweight happy-path compilation and execution.
 
-### 5. Performance baseline (measure, do not invent targets)
+Avoid rebuilding the entire compiler unnecessarily.
 
-On this host only, with documented flags:
+Reuse existing build products and incremental builds.
 
-- Compiler: cold/warm `spacebound build` of phase-4, features.jar, and a larger admitted-JDK program; `--stats-json` phase timings; peak RSS (`/usr/bin/time -l`); `-j1` vs default jobs.
-- Runtime: startup and wall time of native vs `java` for the same programs; binary size; peak RSS.
-- GraalVM Native Image comparison only if `native-image` is installed; otherwise mark UNKNOWN.
-- OpenJDK comparison for the same workloads.
+Do not clean build directories unless a demonstrated issue
+requires it.
 
-No claim of superiority without these numbers.
+Target a verification time of approximately 1–5 minutes per
+batch when practical.
 
-### 6. Developer experience dry run
+If a test takes substantially longer, investigate whether a
+smaller representative test can provide sufficient coverage.
 
-Follow README install/quick-start on this tree: `swift build -c release`, compile a fresh Hello World jar, run it. Do this with the default `JAVA_HOME` first, then with `--no-default-jdk` and with `--jdk` pointing at a jmod JDK. Record missing docs, broken GitHub URL if still 404, help text, diagnostics for unsupported bytecode, exit codes 0/1/2, and whether a JDK is required at compile time and at runtime.
+Never claim that the complete test suite passes when it has
+not been executed.
 
-### 7. Write the required documents
+# 4. Working methodology
 
-Create all files listed below. Every matrix row needs status, source refs, tests, reproduction, and limitations. Scores 0–5 or UNKNOWN.
+Organize the campaign into small batches of approximately
+3–8 related bugs when possible.
 
-## Deliverables
+Do not combine unrelated fixes merely to reach a batch size.
 
-All under [`docs/audit/beta/`](docs/audit/beta/):
+For every batch:
 
-- `00_EXECUTIVE_SUMMARY.md` — maturity, risks, Beta recommendation, scorecard, GO/CONDITIONAL GO/NO-GO
-- `01_ARCHITECTURE_AUDIT.md` — actual pipeline, modules, technical debt, architecture diagram from implementation
-- `02_JAVA_COMPATIBILITY_MATRIX.md` — language, bytecode, stdlib; statuses from the request
-- `03_COMPILER_CORRECTNESS_AUDIT.md` — differential results and miscompilations
-- `04_RUNTIME_AND_MEMORY_AUDIT.md` — allocation, exceptions, threads, Java vs C semantics
-- `05_PERFORMANCE_BASELINE.md` — measured numbers and methodology
-- `06_TESTING_AND_RELIABILITY.md` — coverage gaps, fuzzing strategy, robustness
-- `07_DEVELOPER_EXPERIENCE_AUDIT.md` — CLI, diagnostics, install, build integration
-- `08_BETA_SCOPE.md` — realistic limited Beta; P0–P3 classification
-- `09_IMPLEMENTATION_ROADMAP.md` — dependency-aware tasks with IDs, evidence, files, tests, DoD
-- `10_BETA_RELEASE_CHECKLIST.md` — measurable gates with verification procedures
-- `11_RISK_REGISTER.md` — severity, probability, impact, mitigation
-- `12_AGENT_EXECUTION_PLAN.md` — self-contained work packages for later coding agents
-- `evidence/` — commands, logs, diffs, benchmark raw output
+## Step A — Investigate
 
-## Preliminary Beta-scope hypothesis (to be revised after execution)
+Inspect a specific compiler subsystem.
 
-A trustworthy first Beta, if earned, is more likely to be:
+Read the implementation, callers, relevant tests and documented
+behavior.
 
-- Input: JAR / class directory / `.class` of a **documented bytecode subset**
-- Platform: **macOS arm64** first (only declared package platform)
-- Runtime: no JVM at run time; Clang required to compile; JDK with jmods likely required to compile when default admits are on
-- Apps: small CLI programs using the verified language subset and a **named** stdlib slice
-- Explicitly out of Beta unless proven otherwise: full JMM, GC/weak refs, general reflection, method handles, invokedynamic beyond the implemented bootstraps, Spring Boot, Maven/Gradle plugins, multi-OS distribution
+Identify concrete correctness problems.
 
-Do not expand Beta scope to Spring/Petclinic unless those apps actually link and run.
+## Step B — Reproduce
 
-## Success criteria for the audit itself
+Create the smallest possible deterministic reproducer.
 
-- Every claimed feature is either executed or marked unverified.
-- Compatibility statuses are evidence-backed.
-- Known silent miscompilations, if any, are reproduced with commands.
-- Roadmap tasks are specific enough to implement without re-auditing the repo.
-- Verdict is conservative: correctness over breadth.
+For Java semantic issues:
 
+- Create a minimal Java program.
+- Compile it using the appropriate JDK.
+- Run it using OpenJDK.
+- Compile it using Spacebound.
+- Run the generated native executable.
+- Compare observable behavior.
+
+For compiler-internal issues, create a focused unit test.
+
+Confirm the failure before modifying production code whenever
+possible.
+
+## Step C — Identify the root cause
+
+Trace the incorrect behavior through the compilation pipeline.
+
+Determine whether the defect originates in:
+
+- Parsing.
+- Resolution.
+- Analysis.
+- Lowering.
+- Optimization.
+- Code generation.
+- Linking.
+- Runtime implementation.
+- Cache invalidation.
+
+Check whether the same root cause affects other code paths.
+
+## Step D — Fix
+
+Implement the smallest correct and maintainable solution.
+
+Preserve existing supported behavior.
+
+Avoid introducing unrelated abstractions.
+
+Add permanent regression coverage.
+
+## Step E — Verify
+
+Run only:
+
+- New regression tests.
+- Directly affected existing tests.
+- The lightweight happy-path smoke test.
+
+Review the resulting diff.
+
+Confirm that the original failure is resolved.
+
+## Step F — Continue
+
+Record the completed batch in the progress document.
+
+Immediately continue investigating the next subsystem.
+
+Do not wait for user approval between ordinary batches.
+
+# 5. Lightweight happy-path smoke test
+
+Reuse an existing smoke test if one provides equivalent coverage.
+
+Otherwise, create a small deterministic Java application covering:
+
+- Application startup.
+- Main method invocation.
+- Integer arithmetic.
+- String concatenation.
+- Object allocation.
+- Constructor invocation.
+- Instance fields.
+- Static fields.
+- Virtual method calls.
+- Interface dispatch.
+- Arrays.
+- Conditional branches.
+- Loops.
+- Basic exception handling.
+- Standard output.
+- Successful process termination.
+
+Restrict the baseline smoke test to functionality Spacebound
+already claims to support.
+
+Compile the application into a JAR.
+
+Generate a native executable using Spacebound.
+
+Execute the native application.
+
+Compare its output and exit code with the reference JVM.
+
+Reuse this fixture after each batch.
+
+Keep the fixture small and fast.
+
+Do not allow the smoke test to gradually become a full
+integration suite.
+
+# 6. Investigation areas
+
+Investigate the following areas systematically.
+
+Prioritize areas with complex implementation, weak test coverage,
+known failures or evidence of incorrect behavior.
+
+## A. Bytecode parsing and decoding
+
+Review:
+
+- Constant pool indexing.
+- Long and double constant pool entries.
+- Modified UTF-8 decoding.
+- Attribute parsing.
+- Signed and unsigned operand decoding.
+- Branch offsets.
+- Wide instructions.
+- tableswitch alignment.
+- lookupswitch alignment.
+- Exception tables.
+- StackMapTable handling.
+- Bootstrap methods.
+- Nested class metadata.
+- Multi-release JAR selection.
+
+Verify correct processing of valid supported class files.
+
+## B. JVM operand stack and local variables
+
+Review:
+
+- Category 1 values.
+- Category 2 values.
+- Long and double local variable slots.
+- dup instruction variants.
+- pop and pop2.
+- swap.
+- Stack merging.
+- Branch joins.
+- Exception handler entry stacks.
+- Local variable reuse.
+- Uninitialized object references.
+- Constructor initialization.
+
+Pay special attention to incorrect stack state after control
+flow merges.
+
+## C. Numeric correctness
+
+Review:
+
+- Integer overflow.
+- Long overflow.
+- Signed arithmetic.
+- Unsigned right shifts.
+- Shift distance masking.
+- Integer division.
+- Division by zero.
+- Minimum integer divided by -1.
+- Remainder semantics.
+- Floating-point conversions.
+- NaN comparisons.
+- Positive and negative infinity.
+- Negative zero.
+- Narrowing conversions.
+- Sign extension.
+- Zero extension.
+- char and boolean conversions.
+
+Pay particular attention to differences between Java semantics,
+Swift semantics and native backend semantics.
+
+## D. Class and method resolution
+
+Review:
+
+- Method descriptor matching.
+- Overloaded methods.
+- Overridden methods.
+- Inherited methods.
+- Static method hiding.
+- Field hiding.
+- Private methods.
+- Protected access.
+- Package-private access.
+- Bridge methods.
+- Synthetic methods.
+- Covariant return types.
+- Constructor resolution.
+- Superclass method invocation.
+- Interface default methods.
+- Multiple interface inheritance.
+- Abstract method resolution.
+
+Verify that method references resolve to the correct declaration
+and implementation.
+
+## E. Dynamic dispatch and object model
+
+Review:
+
+- invokevirtual.
+- invokespecial.
+- invokestatic.
+- invokeinterface.
+- Virtual method tables.
+- Interface dispatch tables.
+- Object identity.
+- Reference equality.
+- instanceof.
+- checkcast.
+- getClass.
+- Object allocation.
+- Object field layout.
+- Inherited field offsets.
+- Null reference handling.
+
+Verify behavior across multiple levels of inheritance.
+
+## F. Class initialization
+
+Review:
+
+- Static field initialization.
+- Static initializer execution order.
+- Superclass initialization.
+- Interface initialization.
+- Compile-time constants.
+- Recursive initialization.
+- Initialization exactly once.
+- Failed initialization.
+- Concurrent initialization.
+
+Verify that class initialization is neither omitted nor performed
+earlier than Java semantics permit.
+
+## G. Arrays
+
+Review:
+
+- Primitive arrays.
+- Object arrays.
+- Multidimensional arrays.
+- Default initialization.
+- Array length.
+- Negative array sizes.
+- Bounds checks.
+- Null checks.
+- Array covariance.
+- ArrayStoreException.
+- System.arraycopy.
+- Array cloning.
+
+Verify exception ordering and partial-copy behavior where
+applicable.
+
+## H. Exceptions and control flow
+
+Review:
+
+- NullPointerException.
+- ArithmeticException.
+- ClassCastException.
+- ArrayIndexOutOfBoundsException.
+- NegativeArraySizeException.
+- Exception propagation.
+- Catch handler selection.
+- Nested try/catch.
+- Finally execution.
+- Rethrowing exceptions.
+- Exceptions during construction.
+- Exceptions during class initialization.
+- Try-with-resources.
+- Suppressed exceptions.
+- Return statements inside finally.
+- Monitor release during exceptional control flow.
+
+Verify that exceptions preserve Java evaluation order and
+observable side effects.
+
+## I. Strings and standard library behavior
+
+Review supported implementations of:
+
+- String equality.
+- String identity.
+- String interning.
+- String concatenation.
+- StringBuilder.
+- UTF-16 indexing.
+- Unicode surrogate pairs.
+- Empty strings.
+- Embedded null characters.
+- substring.
+- charAt.
+- hashCode.
+- Numeric string conversion.
+- Primitive wrapper classes.
+- Boxing and unboxing.
+- Wrapper value caching.
+
+Compare supported behavior directly against OpenJDK.
+
+## J. Lambdas and invokedynamic
+
+Review:
+
+- LambdaMetafactory.
+- Captured variables.
+- Captured object references.
+- Method references.
+- Constructor references.
+- Static method references.
+- Bound and unbound references.
+- Functional interfaces.
+- Primitive specialization.
+- StringConcatFactory.
+- Bootstrap argument resolution.
+
+Distinguish unsupported features from incorrectly implemented
+supported features.
+
+## K. Reflection
+
+Review supported reflective operations:
+
+- Class lookup.
+- Declared fields.
+- Inherited fields.
+- Declared methods.
+- Constructors.
+- Method overload resolution.
+- Reflective invocation.
+- Primitive conversion.
+- Static field access.
+- Runtime metadata retention.
+- Annotation lookup.
+- Class identity.
+- Access control semantics.
+
+Check that generated reflection metadata agrees with actual
+compiled classes and methods.
+
+## L. Intermediate representation
+
+Review:
+
+- Invalid IR construction.
+- Incorrect type propagation.
+- Incorrect control flow graphs.
+- Missing predecessor edges.
+- Incorrect successor edges.
+- PHI node construction.
+- Unreachable blocks.
+- Incorrect dominance assumptions.
+- Invalid value lifetimes.
+- Missing side effects.
+- Incorrect exception edges.
+- Incorrect evaluation order.
+
+Add focused invariant checks in existing verification infrastructure
+where justified.
+
+## M. Existing optimization correctness
+
+Audit existing optimization passes for bugs.
+
+Do not add new optimization passes.
+
+Review:
+
+- Constant folding.
+- Constant propagation.
+- Dead code elimination.
+- Branch simplification.
+- Inlining.
+- Devirtualization.
+- Null-check elimination.
+- Bounds-check elimination.
+- Escape analysis.
+- Unreachable method removal.
+- Reachability analysis.
+
+Verify that optimizations preserve:
+
+- Exceptions.
+- Side effects.
+- Object identity.
+- Class initialization.
+- Synchronization.
+- Floating-point behavior.
+- Evaluation order.
+
+When multiple compilation modes exist, compare their observable
+behavior using the same regression fixture.
+
+## N. Native code generation and ABI
+
+Review:
+
+- Calling conventions.
+- Argument passing.
+- Return values.
+- Register preservation.
+- Stack alignment.
+- Stack frame construction.
+- Large argument lists.
+- Floating-point arguments.
+- Mixed primitive and reference arguments.
+- Sign extension.
+- Structure layout.
+- Branch target calculation.
+- Relocations.
+- Symbol visibility.
+- Native runtime calls.
+
+Verify supported target architectures independently where
+the execution environment permits.
+
+Do not claim platform coverage without testing it.
+
+## O. Runtime and garbage collection
+
+Review:
+
+- Object lifetime.
+- Allocation initialization.
+- Root registration.
+- Root removal.
+- Stack maps.
+- Temporary references.
+- References held across runtime calls.
+- References held across allocations.
+- Write barriers.
+- Safepoints.
+- Thread registration.
+- Array references.
+- Static references.
+- Exception references.
+- Object identity preservation.
+- Runtime initialization and shutdown.
+
+Use small deterministic allocation and collection tests.
+
+Avoid long-running stress suites during this campaign.
+
+## P. Concurrency
+
+Review:
+
+- Shared mutable compiler state.
+- Parallel compilation.
+- Cache synchronization.
+- Deterministic output.
+- Runtime thread initialization.
+- Monitor ownership.
+- Reentrant synchronization.
+- Monitor release.
+- Volatile semantics.
+- Atomic operations.
+- Thread-local state.
+
+Prefer deterministic regression tests over timing-dependent
+tests and arbitrary sleeps.
+
+## Q. Incremental compilation and caching
+
+Verify correctness after:
+
+- No source changes.
+- Method body changes.
+- Method signature changes.
+- Field changes.
+- Superclass changes.
+- Interface changes.
+- Static constant changes.
+- Dependency replacement.
+- Resource changes.
+- Compiler configuration changes.
+- Target architecture changes.
+- Runtime changes.
+
+Compare incremental compilation results with equivalent clean
+compilation results using small fixtures.
+
+Investigate stale semantic information, stale native objects,
+incorrect invalidation and incorrect cache reuse.
+
+Do not optimize cache performance during this campaign.
+
+## R. Compiler robustness and defensive engineering
+
+Review existing implementation contracts for:
+
+- Error propagation.
+- Resource cleanup.
+- Temporary file ownership.
+- Output file handling.
+- Subprocess argument construction.
+- Swift unsafe memory ownership.
+- Resource consumption limits.
+- Cache integrity.
+- Dependency handling.
+- Runtime safety checks.
+
+Improve defensive implementation practices where concrete
+correctness issues are demonstrated.
+
+Keep this work focused on routine defensive engineering,
+functional verification and safe handling of documented inputs.
+
+## S. CLI and diagnostics
+
+Review:
+
+- Incorrect exit codes.
+- Missing compiler errors.
+- Swallowed exceptions.
+- Misleading warnings.
+- Silent compilation failures.
+- Unresolved classes.
+- Unresolved methods.
+- Unsupported instructions.
+- Partial output generation.
+- Incorrect output paths.
+- Stale executables after failed compilation.
+- Accidental success messages.
+- Incorrect source locations.
+
+The compiler must never report successful compilation when
+required compilation stages have failed.
+
+# 7. Differential testing infrastructure
+
+Create or reuse a lightweight differential testing helper.
+
+It should support the following workflow:
+
+Java source
+    → javac
+    → JAR
+    → OpenJDK execution
+    → Spacebound compilation
+    → Native execution
+    → Observable behavior comparison
+
+Compare applicable behavior:
+
+- Standard output.
+- Standard error.
+- Exit code.
+- Exception type.
+- Deterministic return values.
+- Observable side effects.
+
+Avoid comparing irrelevant platform-specific differences such
+as native addresses or nondeterministic stack trace formatting.
+
+Use this helper to reproduce new bugs efficiently.
+
+Keep individual fixtures independent.
+
+Do not build an unnecessarily complex testing framework.
+
+# 8. Search for recurring bug patterns
+
+Whenever a bug is confirmed, search the repository for other
+occurrences of the same underlying mistake.
+
+Examples:
+
+- Incorrect signed conversion in multiple lowering paths.
+- Missing null checks in related instructions.
+- Incorrect method resolution shared across several dispatch paths.
+- Duplicate implementations of numeric semantics.
+- Incorrect field offsets in multiple object layouts.
+- Missing initialization dependencies.
+- Incorrect cache keys across related artifact types.
+
+Fix related confirmed defects together when appropriate.
+
+Do not mechanically change similar-looking code without verifying
+that the same semantic requirement applies.
+
+# 9. Scope control
+
+The following work is explicitly deferred:
+
+- Compilation speed optimization.
+- Executable size optimization.
+- New optimization passes.
+- New compiler backends.
+- Replacing the garbage collector.
+- Large architectural rewrites.
+- Code formatting campaigns.
+- Naming convention campaigns.
+- Unrelated code cleanup.
+- New language features.
+- Expanding Java compatibility beyond the current contract.
+- Large benchmark campaigns.
+- Full test suite execution.
+
+If an architectural problem directly causes a confirmed bug,
+perform the minimum necessary architectural correction.
+
+If a correctness fix introduces an obvious performance regression,
+look for a simpler correct alternative.
+
+Do not turn this campaign into a performance engineering project.
+
+# 10. Progress tracking
+
+Maintain two concise documents:
+
+docs/quality/BUG_FIX_CAMPAIGN.md
+docs/quality/DEFERRED_IMPROVEMENTS.md
+
+The first document should track:
+
+| ID | Subsystem | Severity | Root cause | Fix | Regression test | Status |
+|----|-----------|----------|------------|-----|-----------------|--------|
+
+Use statuses:
+
+- Confirmed
+- Fixed and verified
+- Fixed but verification blocked
+- Unconfirmed
+- Deferred
+- Pre-existing unrelated failure
+
+The second document should record:
+
+- Performance opportunities.
+- Executable size opportunities.
+- Architectural improvements.
+- Missing functionality.
+- Larger follow-up investigations.
+
+Keep documentation concise.
+
+Spend the majority of available time investigating and fixing
+actual bugs.
+
+# 11. Severity classification
+
+P0 — Silent miscompilation, incorrect observable results,
+     critical runtime correctness failures or data corruption.
+
+P1 — Compiler crashes, runtime crashes, incorrect Java semantics,
+     incorrect generated code or stale compilation results.
+
+P2 — Incorrect diagnostics, edge-case behavior, recoverable
+     failures and localized reliability issues.
+
+P3 — Minor inconsistencies and low-impact defects.
+
+Always prioritize confirmed higher-severity defects.
+
+Do not inflate severity.
+
+# 12. Autonomous execution
+
+Continue working through successive batches.
+
+After each batch:
+
+1. Verify the fixes.
+2. Review your changes.
+3. Update the progress document.
+4. Select the next highest-value investigation.
+5. Continue immediately.
+
+Do not stop because:
+
+- One batch is complete.
+- Several bugs have already been fixed.
+- Documentation has been generated.
+- A particular subsystem appears healthy.
+- A performance opportunity was discovered.
+
+Move to the next subsystem when the current investigation is
+complete.
+
+If a particular fix becomes disproportionately complex,
+document the blocker and continue with independent fixes.
+
+Do not set an arbitrary minimum number of bugs to discover.
+
+Never manufacture findings to satisfy a quota.
+
+# 13. Final verification
+
+At the end of the campaign:
+
+- Run the lightweight happy-path smoke test.
+- Run the focused regression tests for the final batch.
+- Review the accumulated Git diff.
+- Check for accidental unrelated modifications.
+- Check for leftover temporary instrumentation.
+- Check that permanent regression tests are included.
+- Confirm that documentation reflects actual results.
+
+DO NOT RUN THE FULL TEST SUITE.
+
+# 14. Final report
+
+Provide a concise report containing:
+
+- Total confirmed bugs.
+- Total fixed bugs.
+- Total verified fixes.
+- Bugs grouped by severity.
+- Bugs grouped by subsystem.
+- Most important root causes.
+- Regression tests added.
+- Happy-path verification results.
+- Remaining known issues.
+- Deferred performance opportunities.
+- Unverified platforms or compilation modes.
+- Files modified.
+
+Explicitly state that the full test suite was intentionally
+not executed.
+
+Recommend the highest-value next correctness investigation
+based on actual findings.
+
+# Final instruction
+
+Start by inspecting the repository and discovering the fastest
+available focused testing workflow.
+
+Establish a lightweight happy-path baseline.
+
+Then immediately begin finding and fixing bugs.
+
+Correctness first.
+Reliability second.
+Optimization later.
+
+Work autonomously and keep going.

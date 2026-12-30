@@ -1,0 +1,48 @@
+# sec001
+# compiler: /var/tmp/sb-audit2/base/.build/release/spacebound
+# JDK: OpenJDK Runtime Environment Corretto-21.0.11.10.1 (build 21.0.11+10-LTS)
+
+$ spacebound build --cache-dir cache hello.jar -o app1
+[exit 0]
+$ ./app1
+hello 0
+[exit 0]
+entry holding the string: cache/objects/ad/bf642f68f49c6317bb80835c55ca591973bb50216f602e06e914d8fe4a2152.o
+
+## 1. five bytes changed in place, digest left alone
+$ spacebound build --cache-dir cache hello.jar -o app2 --stats-json s2.json
+[exit 0] stderr bytes: 0
+$ ./app2
+hello 0
+[exit 0]
+object layer: {'hits': 2, 'misses': 1}
+module_miss_reasons: {'cached object missing, unreadable or damaged': 1}
+entry holds 'hello 0' again: 1
+
+## 2. entry overwritten with random bytes of the same size
+$ spacebound build --cache-dir cache hello.jar -o app3   (stderr only)
+[exit 0]
+stderr bytes: 0
+$ ./app3
+hello 0
+[exit 0]
+
+## 3. digest file removed
+$ spacebound build --cache-dir cache hello.jar -o app4 --stats-json s4.json
+[exit 0]
+object layer: {'hits': 2, 'misses': 1}
+module_miss_reasons: {'cached object missing, unreadable or damaged': 1}
+$ ./app4
+hello 0
+[exit 0]
+
+## 4. (SEC-019) object and digest changed together by a cache writer
+$ spacebound build --cache-dir cache hello.jar -o app5
+[exit 0]
+$ ./app5
+jello 0
+[exit 0]
+
+## 5. (SEC-019) cache root writable by everyone
+drwxrwxrwx
+[exit 0] stderr bytes: 0

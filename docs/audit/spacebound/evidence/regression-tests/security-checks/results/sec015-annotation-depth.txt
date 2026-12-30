@@ -1,0 +1,28 @@
+# sec015
+# compiler: /var/tmp/sb-audit2/base/.build/release/spacebound
+# JDK: OpenJDK Runtime Environment Corretto-21.0.11.10.1 (build 21.0.11+10-LTS)
+
+## depth 20000
+class file: 60405 bytes
+JVM: annotated
+$ spacebound build --no-cache --main-class Main d20000 -o app
+watchdog: status 0, 3.4 s, peak 76 MB
+[exit 0]
+$ ./app
+annotated
+[exit 0]
+$ spacebound build --cache-dir cache20000 --main-class Main d20000 -o app
+watchdog: status 0, 3.4 s, peak 79 MB
+[exit 0]
+$ ./app
+annotated
+[exit 0]
+## depth 40000
+class file: 120405 bytes
+JVM: annotated
+$ spacebound build --no-cache --main-class Main d40000 -o app
+watchdog: status -11, 0.3 s, peak 71 MB (signal SIGSEGV)
+[exit 139]
+$ spacebound build --cache-dir cache40000 --main-class Main d40000 -o app
+watchdog: status -11, 0.3 s, peak 61 MB (signal SIGSEGV)
+[exit 139]

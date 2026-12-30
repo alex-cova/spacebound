@@ -1,0 +1,160 @@
+program	mode	build	build_s	run_s	jvm_exit	native_exit	stdout_match	stderr_match	exit_match	verdict	detail
+Annotations2	default	ok	4.5	0.25	0	0	False	True	True	MISMATCH	stdout line 16: jvm='repeatable = [@Annotations2.Tag("one"), @Annotations2.Tag("two")] null 2' native='repeatable = AnnotationFormatError'
+Annotations2	dev	ok	4.5	0.24	0	0	False	True	True	MISMATCH	stdout line 16: jvm='repeatable = [@Annotations2.Tag("one"), @Annotations2.Tag("two")] null 2' native='repeatable = AnnotationFormatError'
+Annotations2	release	ok	5.6	0.23	0	0	False	True	True	MISMATCH	stdout line 16: jvm='repeatable = [@Annotations2.Tag("one"), @Annotations2.Tag("two")] null 2' native='repeatable = AnnotationFormatError'
+Annotations2	javair-release	ok	5.6	0.20	0	0	False	True	True	MISMATCH	stdout line 16: jvm='repeatable = [@Annotations2.Tag("one"), @Annotations2.Tag("two")] null 2' native='repeatable = AnnotationFormatError'
+Annotations2	gcstress	ok		0.01	0	0	False	True	True	MISMATCH	stdout line 16: jvm='repeatable = [@Annotations2.Tag("one"), @Annotations2.Tag("two")] null 2' native='repeatable = AnnotationFormatError'
+ArraysDeepEqualsCycle	default	ok	3.4	0.16	0	-11	False	True	False	CRASH(signal 11)	stdout line 1: jvm='deepHashCode cycle = StackOverflowError' native='<EOF>'
+ArraysDeepEqualsCycle	dev	ok	3.3	0.13	0	-11	False	True	False	CRASH(signal 11)	stdout line 1: jvm='deepHashCode cycle = StackOverflowError' native='<EOF>'
+ArraysDeepEqualsCycle	release	ok	3.3	0.16	0	-11	False	True	False	CRASH(signal 11)	stdout line 1: jvm='deepHashCode cycle = StackOverflowError' native='<EOF>'
+ArraysDeepEqualsCycle	javair-release	ok	3.5	0.13	0	-11	False	True	False	CRASH(signal 11)	stdout line 1: jvm='deepHashCode cycle = StackOverflowError' native='<EOF>'
+ArraysDeepEqualsCycle	gcstress	ok		0.00	0	-11	False	True	False	CRASH(signal 11)	stdout line 1: jvm='deepHashCode cycle = StackOverflowError' native='<EOF>'
+Callbacks	default	ok	3.7	0.28	0	0	True	True	True	PASS	
+Callbacks	dev	ok	4.0	0.19	0	0	True	True	True	PASS	
+Callbacks	release	ok	3.9	0.19	0	0	True	True	True	PASS	
+Callbacks	javair-release	ok	3.7	0.15	0	0	True	True	True	PASS	
+Callbacks	gcstress	ok		0.01	0	0	True	True	True	PASS	
+CharProps	default	ok	4.2	1.19	0	0	True	True	True	PASS	
+CharProps	dev	ok	4.3	1.14	0	0	True	True	True	PASS	
+CharProps	release	ok	5.0	1.06	0	0	True	True	True	PASS	
+CharProps	javair-release	ok	4.7	0.97	0	0	True	True	True	PASS	
+CharProps	gcstress	ok		10.31	0	0	True	True	True	PASS	
+CharsetRoundtrip	default	ok	11.3	0.37	0	0	True	True	True	PASS	
+CharsetRoundtrip	dev	ok	11.6	0.37	0	0	True	True	True	PASS	
+CharsetRoundtrip	release	ok	16.7	0.31	0	0	True	True	True	PASS	
+CharsetRoundtrip	javair-release	ok	16.7	0.28	0	0	True	True	True	PASS	
+CharsetRoundtrip	gcstress	ok		0.13	0	0	True	True	True	PASS	
+DeepRecursion	default	ok	4.0	4.95	0	0	True	True	True	PASS	
+DeepRecursion	dev	ok	3.4	4.90	0	0	True	True	True	PASS	
+DeepRecursion	release	ok	3.9	18.12	0	0	True	True	True	PASS	
+DeepRecursion	javair-release	ok	3.4	17.52	0	0	True	True	True	PASS	
+DeepRecursion	gcstress	ok		4.62	0	0	True	True	True	PASS	
+FinalizeWeak	default	ok	3.2	6.59	0	0	False	True	True	MISMATCH	stdout line 2: jvm='weak finalizable cleared by gc = true' native='weak finalizable cleared by gc = false'
+FinalizeWeak	dev	ok	3.2	6.54	0	0	False	True	True	MISMATCH	stdout line 2: jvm='weak finalizable cleared by gc = true' native='weak finalizable cleared by gc = false'
+FinalizeWeak	release	ok	3.2	10.93	0	0	False	True	True	MISMATCH	stdout line 2: jvm='weak finalizable cleared by gc = true' native='weak finalizable cleared by gc = false'
+FinalizeWeak	javair-release	ok	3.2	10.88	0	0	False	True	True	MISMATCH	stdout line 2: jvm='weak finalizable cleared by gc = true' native='weak finalizable cleared by gc = false'
+FinalizeWeak	gcstress	ok		6.52	0	0	False	True	True	MISMATCH	stdout line 2: jvm='weak finalizable cleared by gc = true' native='weak finalizable cleared by gc = false'
+ForNamePrimitiveName	default	ok	3.0	0.16	0	0	False	True	True	MISMATCH	stdout line 4: jvm='java/lang/String = ClassNotFoundException java/lang/String' native='java/lang/String = java.lang.String'
+ForNamePrimitiveName	dev	ok	3.0	0.14	0	0	False	True	True	MISMATCH	stdout line 4: jvm='java/lang/String = ClassNotFoundException java/lang/String' native='java/lang/String = java.lang.String'
+ForNamePrimitiveName	release	ok	3.1	0.15	0	0	False	True	True	MISMATCH	stdout line 4: jvm='java/lang/String = ClassNotFoundException java/lang/String' native='java/lang/String = java.lang.String'
+ForNamePrimitiveName	javair-release	ok	3.0	0.14	0	0	False	True	True	MISMATCH	stdout line 4: jvm='java/lang/String = ClassNotFoundException java/lang/String' native='java/lang/String = java.lang.String'
+ForNamePrimitiveName	gcstress	ok		0.01	0	0	False	True	True	MISMATCH	stdout line 4: jvm='java/lang/String = ClassNotFoundException java/lang/String' native='java/lang/String = java.lang.String'
+InitConcurrent	default	ok	4.2	0.35	0	0	True	True	True	PASS	
+InitConcurrent	dev	ok	4.2	0.32	0	0	True	True	True	PASS	
+InitConcurrent	release	ok	4.7	0.33	0	0	True	True	True	PASS	
+InitConcurrent	javair-release	ok	4.7	0.31	0	0	True	True	True	PASS	
+InitConcurrent	gcstress	ok		0.15	0	0	True	True	True	PASS	
+IntrinsicNpeAndFrames	default	ok	3.3	0.16	0	0	False	True	True	MISMATCH	stdout line 1: jvm='sb.append((char[]) null) = NullPointerException: Cannot read the array length because "str" is null | top frame java.lang.AbstractStringBuilder.append' native='sb.append((char[]) null) = NullPointerException: null | top frame IntrinsicNpeAndFrames.lambda$main$0'
+IntrinsicNpeAndFrames	dev	ok	3.2	0.13	0	0	False	True	True	MISMATCH	stdout line 1: jvm='sb.append((char[]) null) = NullPointerException: Cannot read the array length because "str" is null | top frame java.lang.AbstractStringBuilder.append' native='sb.append((char[]) null) = NullPointerException: null | top frame IntrinsicNpeAndFrames.lambda$main$0'
+IntrinsicNpeAndFrames	release	ok	3.4	0.16	0	0	False	True	True	MISMATCH	stdout line 1: jvm='sb.append((char[]) null) = NullPointerException: Cannot read the array length because "str" is null | top frame java.lang.AbstractStringBuilder.append' native='sb.append((char[]) null) = NullPointerException: null | top frame IntrinsicNpeAndFrames.lambda$main$0'
+IntrinsicNpeAndFrames	javair-release	ok	3.4	0.13	0	0	False	True	True	MISMATCH	stdout line 1: jvm='sb.append((char[]) null) = NullPointerException: Cannot read the array length because "str" is null | top frame java.lang.AbstractStringBuilder.append' native='sb.append((char[]) null) = NullPointerException: null | top frame IntrinsicNpeAndFrames.lambda$main$0'
+IntrinsicNpeAndFrames	gcstress	ok		0.00	0	0	False	True	True	MISMATCH	stdout line 1: jvm='sb.append((char[]) null) = NullPointerException: Cannot read the array length because "str" is null | top frame java.lang.AbstractStringBuilder.append' native='sb.append((char[]) null) = NullPointerException: null | top frame IntrinsicNpeAndFrames.lambda$main$0'
+JdkExceptions	default	ok	4.9	0.23	0	0	False	True	True	MISMATCH	stdout line 11: jvm='getChars dst = java.lang.StringIndexOutOfBoundsException: Range [0, 0 + 3) out of bounds for length 2' native='getChars dst = java.lang.IndexOutOfBoundsException: Range [0, 3) out of bounds for length 2'
+JdkExceptions	dev	ok	4.8	0.23	0	0	False	True	True	MISMATCH	stdout line 11: jvm='getChars dst = java.lang.StringIndexOutOfBoundsException: Range [0, 0 + 3) out of bounds for length 2' native='getChars dst = java.lang.IndexOutOfBoundsException: Range [0, 3) out of bounds for length 2'
+JdkExceptions	release	ok	6.7	0.21	0	0	False	True	True	MISMATCH	stdout line 11: jvm='getChars dst = java.lang.StringIndexOutOfBoundsException: Range [0, 0 + 3) out of bounds for length 2' native='getChars dst = java.lang.IndexOutOfBoundsException: Range [0, 3) out of bounds for length 2'
+JdkExceptions	javair-release	ok	6.4	0.18	0	0	False	True	True	MISMATCH	stdout line 11: jvm='getChars dst = java.lang.StringIndexOutOfBoundsException: Range [0, 0 + 3) out of bounds for length 2' native='getChars dst = java.lang.IndexOutOfBoundsException: Range [0, 3) out of bounds for length 2'
+JdkExceptions	gcstress	ok		0.01	0	0	False	True	True	MISMATCH	stdout line 11: jvm='getChars dst = java.lang.StringIndexOutOfBoundsException: Range [0, 0 + 3) out of bounds for length 2' native='getChars dst = java.lang.IndexOutOfBoundsException: Range [0, 3) out of bounds for length 2'
+LocaleCharset	default	ok	12.9	0.24	0	0	True	True	True	PASS	
+LocaleCharset	dev	ok	12.3	0.24	0	0	True	True	True	PASS	
+LocaleCharset	release	ok	13.3	0.21	0	0	True	True	True	PASS	
+LocaleCharset	javair-release	ok	13.4	0.21	0	0	True	True	True	PASS	
+LocaleCharset	gcstress	ok		0.02	0	0	True	True	True	PASS	
+MathPowSpecials	default	ok	3.3	0.16	0	0	False	True	True	MISMATCH	stdout line 1: jvm='pow(1, NaN) = NaN' native='pow(1, NaN) = 1.0'
+MathPowSpecials	dev	ok	3.2	0.13	0	0	False	True	True	MISMATCH	stdout line 1: jvm='pow(1, NaN) = NaN' native='pow(1, NaN) = 1.0'
+MathPowSpecials	release	ok	3.1	0.15	0	0	False	True	True	MISMATCH	stdout line 1: jvm='pow(1, NaN) = NaN' native='pow(1, NaN) = 1.0'
+MathPowSpecials	javair-release	ok	3.1	0.13	0	0	False	True	True	MISMATCH	stdout line 1: jvm='pow(1, NaN) = NaN' native='pow(1, NaN) = 1.0'
+MathPowSpecials	gcstress	ok		0.00	0	0	False	True	True	MISMATCH	stdout line 1: jvm='pow(1, NaN) = NaN' native='pow(1, NaN) = 1.0'
+MathSpecials	default	ok	3.6	0.16	0	0	False	True	True	MISMATCH	stdout line 26: jvm='d2 1.0 = 0.0,1.0,1.0,1.0,1.5707963267948966,1.0,NaN,0.9999999999999999;-0.0,1.0,-1.0,1.0,1.5707963267948966,1.0,NaN,0.9999999999999999;1.0,1.0,1.0,1.0,0.7853981' native='d2 1.0 = 0.0,1.0,1.0,1.0,1.5707963267948966,1.0,NaN,0.9999999999999999;-0.0,1.0,-1.0,1.0,1.5707963267948966,1.0,NaN,0.9999999999999999;1.0,1.0,1.0,1.0,0.7853981'
+MathSpecials	dev	ok	3.3	0.14	0	0	False	True	True	MISMATCH	stdout line 26: jvm='d2 1.0 = 0.0,1.0,1.0,1.0,1.5707963267948966,1.0,NaN,0.9999999999999999;-0.0,1.0,-1.0,1.0,1.5707963267948966,1.0,NaN,0.9999999999999999;1.0,1.0,1.0,1.0,0.7853981' native='d2 1.0 = 0.0,1.0,1.0,1.0,1.5707963267948966,1.0,NaN,0.9999999999999999;-0.0,1.0,-1.0,1.0,1.5707963267948966,1.0,NaN,0.9999999999999999;1.0,1.0,1.0,1.0,0.7853981'
+MathSpecials	release	ok	3.1	0.17	0	0	False	True	True	MISMATCH	stdout line 26: jvm='d2 1.0 = 0.0,1.0,1.0,1.0,1.5707963267948966,1.0,NaN,0.9999999999999999;-0.0,1.0,-1.0,1.0,1.5707963267948966,1.0,NaN,0.9999999999999999;1.0,1.0,1.0,1.0,0.7853981' native='d2 1.0 = 0.0,1.0,1.0,1.0,1.5707963267948966,1.0,NaN,0.9999999999999999;-0.0,1.0,-1.0,1.0,1.5707963267948966,1.0,NaN,0.9999999999999999;1.0,1.0,1.0,1.0,0.7853981'
+MathSpecials	javair-release	ok	3.1	0.14	0	0	False	True	True	MISMATCH	stdout line 26: jvm='d2 1.0 = 0.0,1.0,1.0,1.0,1.5707963267948966,1.0,NaN,0.9999999999999999;-0.0,1.0,-1.0,1.0,1.5707963267948966,1.0,NaN,0.9999999999999999;1.0,1.0,1.0,1.0,0.7853981' native='d2 1.0 = 0.0,1.0,1.0,1.0,1.5707963267948966,1.0,NaN,0.9999999999999999;-0.0,1.0,-1.0,1.0,1.5707963267948966,1.0,NaN,0.9999999999999999;1.0,1.0,1.0,1.0,0.7853981'
+MathSpecials	gcstress	ok		0.01	0	0	False	True	True	MISMATCH	stdout line 26: jvm='d2 1.0 = 0.0,1.0,1.0,1.0,1.5707963267948966,1.0,NaN,0.9999999999999999;-0.0,1.0,-1.0,1.0,1.5707963267948966,1.0,NaN,0.9999999999999999;1.0,1.0,1.0,1.0,0.7853981' native='d2 1.0 = 0.0,1.0,1.0,1.0,1.5707963267948966,1.0,NaN,0.9999999999999999;-0.0,1.0,-1.0,1.0,1.5707963267948966,1.0,NaN,0.9999999999999999;1.0,1.0,1.0,1.0,0.7853981'
+MemoryModel	default	ok	4.0	0.27	0	0	True	True	True	PASS	
+MemoryModel	dev	ok	3.8	0.27	0	0	True	True	True	PASS	
+MemoryModel	release	ok	3.8	0.31	0	0	True	True	True	PASS	
+MemoryModel	javair-release	ok	3.7	0.27	0	0	True	True	True	PASS	
+MemoryModel	gcstress	ok		0.18	0	0	True	True	True	PASS	
+MethodHandles1	default	ok	4.8	0.20	0	0	True	True	True	PASS	
+MethodHandles1	dev	ok	4.7	0.20	0	0	True	True	True	PASS	
+MethodHandles1	release	ok	5.2	0.19	0	0	True	True	True	PASS	
+MethodHandles1	javair-release	ok	5.6	0.16	0	0	True	True	True	PASS	
+MethodHandles1	gcstress	ok		0.01	0	0	True	True	True	PASS	
+NativeLoops	default	ok	11.5	0.80	0	0	True	True	True	PASS	
+NativeLoops	dev	ok	10.3	0.81	0	0	True	True	True	PASS	
+NativeLoops	release	ok	15.2	0.35	0	0	True	True	True	PASS	
+NativeLoops	javair-release	ok	15.0	0.32	0	0	True	True	True	PASS	
+NativeLoops	gcstress	ok		0.61	0	0	True	True	True	PASS	
+NumberText	default	ok	3.6	0.30	0	0	True	True	True	PASS	
+NumberText	dev	ok	3.9	0.31	0	0	True	True	True	PASS	
+NumberText	release	ok	4.0	0.29	0	0	True	True	True	PASS	
+NumberText	javair-release	ok	3.7	0.25	0	0	True	True	True	PASS	
+NumberText	gcstress	ok		0.14	0	0	True	True	True	PASS	
+ObjectBridges	default	ok	3.9	0.17	0	0	True	True	True	PASS	
+ObjectBridges	dev	ok	3.5	0.17	0	0	True	True	True	PASS	
+ObjectBridges	release	ok	3.4	0.16	0	0	True	True	True	PASS	
+ObjectBridges	javair-release	ok	3.2	0.14	0	0	True	True	True	PASS	
+ObjectBridges	gcstress	ok		0.01	0	0	True	True	True	PASS	
+OptLoops	default	ok	3.6	0.16	0	0	True	True	True	PASS	
+OptLoops	dev	ok	3.5	0.14	0	0	True	True	True	PASS	
+OptLoops	release	ok	3.4	0.17	0	0	True	True	True	PASS	
+OptLoops	javair-release	ok	3.2	0.13	0	0	True	True	True	PASS	
+OptLoops	gcstress	ok		0.01	0	0	True	True	True	PASS	
+OptSync	default	ok	3.1	0.53	0	0	True	True	True	PASS	
+OptSync	dev	ok	3.1	0.48	0	0	True	True	True	PASS	
+OptSync	release	ok	3.1	0.39	0	0	True	True	True	PASS	
+OptSync	javair-release	ok	3.1	0.34	0	0	True	True	True	PASS	
+OptSync	gcstress	ok		0.36	0	0	True	True	True	PASS	
+OptTryState	default	ok	3.1	0.16	0	0	True	True	True	PASS	
+OptTryState	dev	ok	3.1	0.16	0	0	True	True	True	PASS	
+OptTryState	release	ok	3.1	0.17	0	0	True	True	True	PASS	
+OptTryState	javair-release	ok	3.1	0.13	0	0	True	True	True	PASS	
+OptTryState	gcstress	ok		0.00	0	0	True	True	True	PASS	
+Proxies	default	ok	4.2	0.23	0	0	False	True	True	MISMATCH	stdout line 19: jvm='undeclared = from handler none' native='undeclared NOT wrapped = IOException'
+Proxies	dev	ok	4.2	0.19	0	0	False	True	True	MISMATCH	stdout line 19: jvm='undeclared = from handler none' native='undeclared NOT wrapped = IOException'
+Proxies	release	ok	4.6	0.18	0	0	False	True	True	MISMATCH	stdout line 19: jvm='undeclared = from handler none' native='undeclared NOT wrapped = IOException'
+Proxies	javair-release	ok	4.9	0.16	0	0	False	True	True	MISMATCH	stdout line 19: jvm='undeclared = from handler none' native='undeclared NOT wrapped = IOException'
+Proxies	gcstress	ok		0.00	0	0	False	True	True	MISMATCH	stdout line 19: jvm='undeclared = from handler none' native='undeclared NOT wrapped = IOException'
+ProxyUndeclaredThrowable	default	ok	3.2	0.16	0	0	False	True	True	MISMATCH	stdout line 1: jvm='plain throws IOException = wrapped IOException true' native='plain throws IOException = IOException'
+ProxyUndeclaredThrowable	dev	ok	3.3	0.13	0	0	False	True	True	MISMATCH	stdout line 1: jvm='plain throws IOException = wrapped IOException true' native='plain throws IOException = IOException'
+ProxyUndeclaredThrowable	release	ok	3.2	0.16	0	0	False	True	True	MISMATCH	stdout line 1: jvm='plain throws IOException = wrapped IOException true' native='plain throws IOException = IOException'
+ProxyUndeclaredThrowable	javair-release	ok	3.3	0.13	0	0	False	True	True	MISMATCH	stdout line 1: jvm='plain throws IOException = wrapped IOException true' native='plain throws IOException = IOException'
+ProxyUndeclaredThrowable	gcstress	ok		0.00	0	0	False	True	True	MISMATCH	stdout line 1: jvm='plain throws IOException = wrapped IOException true' native='plain throws IOException = IOException'
+ReflectMeta	default	ok	6.6	0.23	0	0	False	True	True	MISMATCH	stdout line 18: jvm='forName int = CNFE int' native='forName int = int'
+ReflectMeta	dev	ok	6.3	0.22	0	0	False	True	True	MISMATCH	stdout line 18: jvm='forName int = CNFE int' native='forName int = int'
+ReflectMeta	release	ok	8.2	0.27	0	0	False	True	True	MISMATCH	stdout line 18: jvm='forName int = CNFE int' native='forName int = int'
+ReflectMeta	javair-release	ok	8.3	0.19	0	0	False	True	True	MISMATCH	stdout line 18: jvm='forName int = CNFE int' native='forName int = int'
+ReflectMeta	gcstress	ok		0.01	0	0	False	True	True	MISMATCH	stdout line 18: jvm='forName int = CNFE int' native='forName int = int'
+RepeatableAnnotations	default	ok	3.6	0.18	0	1	False	False	False	MISMATCH	stdout line 4: jvm='handler present true' native='handler present false'
+RepeatableAnnotations	dev	ok	3.8	0.17	0	1	False	False	False	MISMATCH	stdout line 4: jvm='handler present true' native='handler present false'
+RepeatableAnnotations	release	ok	3.6	0.17	0	1	False	False	False	MISMATCH	stdout line 4: jvm='handler present true' native='handler present false'
+RepeatableAnnotations	javair-release	ok	4.0	0.15	0	1	False	False	False	MISMATCH	stdout line 4: jvm='handler present true' native='handler present false'
+RepeatableAnnotations	gcstress	ok		0.00	0	1	False	False	False	MISMATCH	stdout line 4: jvm='handler present true' native='handler present false'
+StringArraysFuzz	default	ok	4.6	0.25	0	0	True	True	True	PASS	
+StringArraysFuzz	dev	ok	4.7	0.24	0	0	True	True	True	PASS	
+StringArraysFuzz	release	ok	4.7	0.22	0	0	True	True	True	PASS	
+StringArraysFuzz	javair-release	ok	4.7	0.20	0	0	True	True	True	PASS	
+StringArraysFuzz	gcstress	ok		0.13	0	0	True	True	True	PASS	
+StringGetCharsException	default	ok	3.5	0.16	0	1	False	False	False	MISMATCH	stdout line 1: jvm='caught StringIndexOutOfBoundsException: Range [0, 0 + 3) out of bounds for length 2' native='<EOF>'
+StringGetCharsException	dev	ok	3.3	0.13	0	1	False	False	False	MISMATCH	stdout line 1: jvm='caught StringIndexOutOfBoundsException: Range [0, 0 + 3) out of bounds for length 2' native='<EOF>'
+StringGetCharsException	release	ok	3.3	0.16	0	1	False	False	False	MISMATCH	stdout line 1: jvm='caught StringIndexOutOfBoundsException: Range [0, 0 + 3) out of bounds for length 2' native='<EOF>'
+StringGetCharsException	javair-release	ok	3.1	0.13	0	1	False	False	False	MISMATCH	stdout line 1: jvm='caught StringIndexOutOfBoundsException: Range [0, 0 + 3) out of bounds for length 2' native='<EOF>'
+StringGetCharsException	gcstress	ok		0.00	0	1	False	False	False	MISMATCH	stdout line 1: jvm='caught StringIndexOutOfBoundsException: Range [0, 0 + 3) out of bounds for length 2' native='<EOF>'
+ThrowableCorners	default	ok	3.1	0.18	1	1	False	True	True	MISMATCH	stdout line 47: jvm='\tat loader/mod@1.0/g.H.i(H.java)' native='\tat g.H.i(H.java)'
+ThrowableCorners	dev	ok	3.3	0.16	1	1	False	True	True	MISMATCH	stdout line 47: jvm='\tat loader/mod@1.0/g.H.i(H.java)' native='\tat g.H.i(H.java)'
+ThrowableCorners	release	ok	3.2	0.16	1	1	False	True	True	MISMATCH	stdout line 47: jvm='\tat loader/mod@1.0/g.H.i(H.java)' native='\tat g.H.i(H.java)'
+ThrowableCorners	javair-release	ok	3.3	0.14	1	1	False	True	True	MISMATCH	stdout line 47: jvm='\tat loader/mod@1.0/g.H.i(H.java)' native='\tat g.H.i(H.java)'
+ThrowableCorners	gcstress	ok		0.00	1	1	False	True	True	MISMATCH	stdout line 47: jvm='\tat loader/mod@1.0/g.H.i(H.java)' native='\tat g.H.i(H.java)'
+VarHandleDiscardedResult	default	fail(1)	0.2		0					BUILD-FAIL	Error: VarHandleDiscardedResult.main([Ljava/lang/String;)V @85: VarHandle.getVolatile needs a result type
+VarHandleDiscardedResult	dev	fail(1)	0.2		0					BUILD-FAIL	Error: VarHandleDiscardedResult.main([Ljava/lang/String;)V @85: VarHandle.getVolatile needs a result type
+VarHandleDiscardedResult	release	fail(1)	0.2		0					BUILD-FAIL	Error: VarHandleDiscardedResult.main([Ljava/lang/String;)V @85: VarHandle.getVolatile needs a result type
+VarHandleDiscardedResult	javair-release	fail(1)	0.2		0					BUILD-FAIL	Error: VarHandleDiscardedResult.main([Ljava/lang/String;)V @85: VarHandle.getVolatile needs a result type
+VirtualThreads	default	ok	3.5	0.25	0	0	True	True	True	PASS	
+VirtualThreads	dev	ok	3.5	0.25	0	0	True	True	True	PASS	
+VirtualThreads	release	ok	3.6	0.25	0	0	True	True	True	PASS	
+VirtualThreads	javair-release	ok	3.6	0.22	0	0	True	True	True	PASS	
+VirtualThreads	gcstress	ok		0.09	0	0	True	True	True	PASS	
+WeakRefToFinalizable	default	ok	3.2	0.25	0	0	False	True	True	MISMATCH	stdout line 2: jvm='finalizable cleared true' native='finalizable cleared false'
+WeakRefToFinalizable	dev	ok	3.2	0.22	0	0	False	True	True	MISMATCH	stdout line 2: jvm='finalizable cleared true' native='finalizable cleared false'
+WeakRefToFinalizable	release	ok	3.1	0.24	0	0	False	True	True	MISMATCH	stdout line 2: jvm='finalizable cleared true' native='finalizable cleared false'
+WeakRefToFinalizable	javair-release	ok	3.1	0.20	0	0	False	True	True	MISMATCH	stdout line 2: jvm='finalizable cleared true' native='finalizable cleared false'
+WeakRefToFinalizable	gcstress	ok		0.09	0	0	False	True	True	MISMATCH	stdout line 2: jvm='finalizable cleared true' native='finalizable cleared false'

@@ -1,0 +1,29 @@
+# dx009
+# compiler: /var/tmp/sb-audit2/base/.build/release/spacebound
+# JDK: OpenJDK Runtime Environment Corretto-21.0.11.10.1 (build 21.0.11+10-LTS)
+
+## 1. one missing class
+$ spacebound build --no-cache --missing-classes=runtime --main-class Main cls -o app
+spacebound: warning: 1 classes are not in the inputs; using them throws NoClassDefFoundError: Gone
+[exit 0]
+## 2. a .sbmeta that is valid JSON of the wrong shape, and one that is not JSON
+$ spacebound build --no-cache --lib empty.sbmeta --main-class Main cls -o app
+Error: cannot parse empty.sbmeta as .sbmeta: DecodingError.keyNotFound: Key 'format' not found in keyed decoding container. Debug description: No value associated with key CodingKeys(stringValue: "format", intValue: nil) ("format").
+[exit 1]
+$ spacebound build --no-cache --lib text.sbmeta --main-class Main cls -o app
+Error: cannot parse text.sbmeta as .sbmeta: DecodingError.dataCorrupted: Data was corrupted. Debug description: The given data was not valid JSON.. Underlying error: Error Domain=NSCocoaErrorDomain Code=3840 "Unexpected character 'o' in expected null value around line 1, column 2." UserInfo={NSDebugDescription=Unexpected character 'o' in expected null value around line 1, column 2., NSJSONSerializationErrorIndex=1}
+[exit 1]
+## 3. lib errors carry a second prefix
+$ spacebound lib --no-cache --name u util.jar
+Error: spacebound: unrooted library build cannot use a JAR or ZIP input (1 indexed classes); pass --root owner.name(descriptor) or use a class directory
+[exit 1]
+## 4. a verifier error in a method with a line number table
+       0: pop
+      line 7: 0
+$ spacebound build --no-cache --main-class Main v -o app
+Error: Main.main([Ljava/lang/String;)V @0: operand stack underflow
+[exit 1]
+## 5. a lib that needs a JDK class, without --default-jdk
+$ spacebound lib --no-cache --name l l
+Error: Lists.size()I @0 (Lists.java:2): cannot compile new java.util.ArrayList: no implementation
+[exit 1]

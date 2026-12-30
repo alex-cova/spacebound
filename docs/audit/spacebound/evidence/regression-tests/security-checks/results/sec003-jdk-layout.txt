@@ -1,0 +1,30 @@
+# sec003
+# compiler: /var/tmp/sb-audit2/base/.build/release/spacebound
+# JDK: OpenJDK Runtime Environment Corretto-21.0.11.10.1 (build 21.0.11+10-LTS)
+
+## IMPLEMENTOR="Amazon.com Inc." JAVA_RUNTIME_VERSION="21.0.11+10-LTS" 
+JVM: 3 true true true
+$ spacebound build --no-cache --jdk /var/tmp/sb-audit2/tools/amazon-corretto-21.jdk/Contents/Home --main-class Attrs cls -o Attrs.bin
+[exit 0]
+$ ./Attrs.bin
+3 true true true
+[exit 0]
+JVM: true
+$ spacebound build --no-cache --jdk /var/tmp/sb-audit2/tools/amazon-corretto-21.jdk/Contents/Home --main-class UsesXml cls -o UsesXml.bin
+[exit 0]
+$ ./UsesXml.bin
+true
+[exit 0]
+## IMPLEMENTOR="Oracle Corporation" JAVA_RUNTIME_VERSION="21.0.11+9-LTS-211" 
+JVM: 3 true true true
+$ spacebound build --no-cache --jdk /Users/alex/.sdkman/candidates/java/21.0.11-oracle --main-class Attrs cls -o Attrs.bin
+[exit 0]
+$ ./Attrs.bin
+3 true true true
+[exit 0]
+JVM: true
+$ spacebound build --no-cache --jdk /Users/alex/.sdkman/candidates/java/21.0.11-oracle --main-class UsesXml cls -o UsesXml.bin
+[exit 0]
+$ ./UsesXml.bin
+true
+[exit 0]

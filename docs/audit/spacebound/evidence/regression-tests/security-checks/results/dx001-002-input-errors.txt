@@ -1,0 +1,30 @@
+# dx001-002
+# compiler: /var/tmp/sb-audit2/base/.build/release/spacebound
+# JDK: OpenJDK Runtime Environment Corretto-21.0.11.10.1 (build 21.0.11+10-LTS)
+
+## DX-001
+$ spacebound build --no-cache trunc.jar -o app
+Error: cannot load class Helper: trunc.jar!Helper.class: offset 60: truncated class file (need 1 bytes, have 0)
+[exit 1]
+$ spacebound build --no-cache --missing-classes=runtime trunc.jar -o app
+Error: cannot load class Helper: trunc.jar!Helper.class: offset 60: truncated class file (need 1 bytes, have 0)
+[exit 1]
+$ spacebound build --no-cache garbage.jar -o app
+Error: cannot load class Helper: garbage.jar!Helper.class: offset 0: bad magic (not a class file)
+[exit 1]
+$ spacebound build --no-cache v72.jar -o app
+Error: cannot load class Helper: v72.jar!Helper.class: offset 6: class-file version 72.0 is unsupported; Java 1.1 (45) to 27 (71) only
+[exit 1]
+## DX-002
+$ spacebound build --no-cache fake.jar -o app
+Error: fake.jar: not a valid jar/zip (end of central directory not found; the file is truncated or not a zip)
+[exit 1]
+$ spacebound build --no-cache empty.jar -o app
+Error: empty.jar: not a valid jar/zip (end of central directory not found; the file is truncated or not a zip)
+[exit 1]
+$ spacebound build --no-cache cut.jar -o app
+Error: cut.jar: not a valid jar/zip (end of central directory not found; the file is truncated or not a zip)
+[exit 1]
+$ spacebound build --no-cache nested.jar -o app
+Error: nested.jar!lib/bad.jar: not a valid jar/zip (end of central directory not found; the file is truncated or not a zip)
+[exit 1]

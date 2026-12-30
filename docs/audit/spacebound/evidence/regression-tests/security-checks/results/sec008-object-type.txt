@@ -1,0 +1,60 @@
+# sec008
+# compiler: /var/tmp/sb-audit2/base/.build/release/spacebound
+# JDK: OpenJDK Runtime Environment Corretto-21.0.11.10.1 (build 21.0.11+10-LTS)
+
+## control
+JVM: control ok
+$ spacebound build --cache-dir cache --main-class Main control -o control.bin
+[exit 0]
+$ ./control.bin
+control ok
+[exit 0]
+## integer-receiver
+JVM: Caused by: java.lang.VerifyError: Bad type on operand stack
+JVM: Exception Details:
+$ spacebound build --cache-dir cache --main-class Main integer-receiver -o integer-receiver.bin
+Error: Main.main([Ljava/lang/String;)V @7: receiver object("java/lang/Integer") not assignable to object("java/lang/String")
+[exit 1]
+## object-receiver
+JVM: Caused by: java.lang.VerifyError: Bad type on operand stack
+JVM: Exception Details:
+$ spacebound build --cache-dir cache --main-class Main object-receiver -o object-receiver.bin
+[exit 0]
+$ ./object-receiver.bin
+0
+[exit 0]
+## object-argument
+JVM: Caused by: java.lang.VerifyError: Bad type on operand stack
+JVM: Exception Details:
+$ spacebound build --cache-dir cache --main-class Main object-argument -o object-argument.bin
+[exit 0]
+$ ./object-argument.bin
+
+[exit 0]
+## object-field
+JVM: Caused by: java.lang.VerifyError: Bad type on operand stack
+JVM: Exception Details:
+$ spacebound build --cache-dir cache --main-class Main object-field -o object-field.bin
+[exit 0]
+$ ./object-field.bin
+0
+[exit 0]
+## object-return
+JVM: Caused by: java.lang.VerifyError: Bad return type
+JVM: Exception Details:
+$ spacebound build --cache-dir cache --main-class Main object-return -o object-return.bin
+[exit 0]
+$ ./object-return.bin
+0
+[exit 0]
+## gaps that docs/java-base-roadmap.md lists (built only, not run)
+## byte-array
+JVM: Caused by: java.lang.VerifyError: Bad type on operand stack in iaload
+JVM: Exception Details:
+$ spacebound build --cache-dir cache --main-class Main byte-array -o byte-array.bin
+[exit 0]
+## uninitialized
+JVM: Caused by: java.lang.VerifyError: Bad type on operand stack
+JVM: Exception Details:
+$ spacebound build --cache-dir cache --main-class Main uninitialized -o uninitialized.bin
+[exit 0]

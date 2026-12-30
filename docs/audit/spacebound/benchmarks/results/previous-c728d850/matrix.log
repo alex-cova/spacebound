@@ -1,0 +1,49 @@
+[10:47:08 load 2.32] hello
+[10:47:34 load 2.64] hello --no-default-jdk
+[10:47:34 load 2.64] classes 10
+[10:49:35 load 4.26] classes 100
+[10:52:02 load 3.97] classes 1000
+[10:55:15 load 9.68] classes 10000
+[11:02:44 load 9.99] classes 10000 nocache
+[11:04:11 load 15.21] matrix done
+[11:11:10 load 6.50] methods 100
+[11:11:25 load 6.79] cfg 50
+[11:13:10 load 8.76] strings 200
+[11:14:19 load 5.04] inherit 25
+[11:14:30 load 5.91] iface 500
+[11:14:42 load 5.94] lambda 200
+[11:14:55 load 5.04] reflect 100
+[11:15:02 load 4.79] deps 20
+[11:15:19 load 7.08] biglib 5000
+[11:15:26 load 6.46] classes 10000 reachable 0.1
+[11:15:49 load 7.37] classes 10000 jar
+[11:18:35 load 8.47] classes 100 --dev
+[11:18:35 load 8.47] classes 100 --release
+[11:18:35 load 8.47] classes 1000 --dev
+[11:18:35 load 8.47] classes 1000 --release
+[11:18:36 load 8.47] classes 10000 --dev
+[11:18:36 load 8.47] classes 10000 --release
+[11:18:36 load 8.47] hello --release
+[11:18:36 load 8.47] classes 1000 --java-ir --release
+[11:19:00 load 7.54] classes 10000 -j 1
+[11:20:37 load 4.28] classes 10000 -j 2
+[11:21:38 load 3.95] classes 10000 -j 4
+[11:22:18 load 4.37] classes 10000 -j 8
+[11:22:48 load 5.06] classes 10000 -j 12
+[11:23:16 load 6.32] classes 10000 -j 18
+[11:23:43 load 7.36] classes 1000 -j 1
+[11:24:20 load 5.38] classes 1000 -j 2
+[11:24:43 load 5.05] classes 1000 -j 4
+[11:24:59 load 6.16] classes 1000 -j 8
+[11:25:12 load 6.91] classes 1000 -j 18
+[11:25:22 load 7.43] classes 50000
+[11:32:01 load 4.74] matrix done
+[11:45:52 load 10.64] hello --no-default-jdk
+[11:46:06 load 9.30] classes 100 --dev
+[11:46:17 load 8.32] classes 100 --release
+[11:46:35 load 6.84] classes 1000 --dev
+[11:47:03 load 6.12] classes 1000 --release
+[11:47:39 load 9.51] classes 10000 --dev
+[11:51:07 load 5.49] classes 10000 --release
+[11:54:44 load 8.50] hello --release
+[11:55:03 load 6.57] matrix done

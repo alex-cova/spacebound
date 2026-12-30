@@ -1,0 +1,50 @@
+# safety
+# compiler: /var/tmp/sb-audit2/base/.build/release/spacebound
+# JDK: OpenJDK Runtime Environment Corretto-21.0.11.10.1 (build 21.0.11+10-LTS)
+
+JVM exit 0
+$ spacebound build --cache-dir cache -O0 --main-class Main cls -o app0
+[exit 0]
+native -O0 exit 0
+-O0 differs from the JVM:
+8c8
+< too large: java.lang.OutOfMemoryError
+---
+> too large: 2147483647
+$ spacebound build --cache-dir cache -O2 --main-class Main cls -o app2
+[exit 0]
+native -O2 exit 0
+-O2 differs from the JVM:
+8c8
+< too large: java.lang.OutOfMemoryError
+---
+> too large: 2147483647
+## with a heap limit (the JVM has one by default; a native program has none)
+SPACEBOUND_MAX_HEAP=1g    too large: java.lang.OutOfMemoryError
+SPACEBOUND_MAX_HEAP=1GB   too large: java.lang.OutOfMemoryError
+SPACEBOUND_MAX_HEAP=1GiB  too large: 2147483647
+SPACEBOUND_MAX_HEAP=1,g   too large: 2147483647
+SPACEBOUND_MAX_HEAP=abc   too large: 2147483647
+JVM with the same kind of value: Invalid maximum heap size: -Xmx1GiB
+JVM output:
+  index 4 of 4: java.lang.ArrayIndexOutOfBoundsException
+  index -1: java.lang.ArrayIndexOutOfBoundsException
+  store past the end: java.lang.ArrayIndexOutOfBoundsException
+  null array: java.lang.NullPointerException
+  bad cast: java.lang.ClassCastException
+  array store: java.lang.ArrayStoreException
+  negative size: java.lang.NegativeArraySizeException
+  too large: java.lang.OutOfMemoryError
+  divide by zero: java.lang.ArithmeticException
+  charAt: java.lang.StringIndexOutOfBoundsException
+  substring: java.lang.StringIndexOutOfBoundsException
+  arraycopy bounds: java.lang.ArrayIndexOutOfBoundsException
+  arraycopy type: java.lang.ArrayStoreException
+  builder charAt: java.lang.StringIndexOutOfBoundsException
+  buffer get: java.lang.IndexOutOfBoundsException
+  direct buffer get: java.lang.IndexOutOfBoundsException
+  direct buffer put: java.lang.IndexOutOfBoundsException
+  var handle: java.lang.ArrayIndexOutOfBoundsException
+  monitor not owned: java.lang.IllegalMonitorStateException
+  deep recursion: java.lang.StackOverflowError
+  done

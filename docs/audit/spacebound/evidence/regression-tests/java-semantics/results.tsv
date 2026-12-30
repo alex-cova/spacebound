@@ -1,0 +1,206 @@
+program	mode	build	build_s	run_s	jvm_exit	native_exit	stdout_match	stderr_match	exit_match	verdict	detail
+Arrays1	default	ok	8.1	0.18	0	0	True	True	True	PASS	
+Arrays1	dev	ok	7.4	0.19	0	0	True	True	True	PASS	
+Arrays1	release	ok	7.7	0.18	0	0	True	True	True	PASS	
+Arrays1	javair-release	ok	6.0	0.15	0	0	True	True	True	PASS	
+Arrays1	gcstress	ok		0.02	0	0	True	True	True	PASS	
+Boxing	default	ok	8.2	0.18	0	0	True	True	True	PASS	
+Boxing	dev	ok	7.1	0.18	0	0	True	True	True	PASS	
+Boxing	release	ok	7.7	0.19	0	0	True	True	True	PASS	
+Boxing	javair-release	ok	5.7	0.15	0	0	True	True	True	PASS	
+Boxing	gcstress	ok		0.01	0	0	True	True	True	PASS	
+Builders	default	ok	8.2	0.16	0	0	True	True	True	PASS	
+Builders	dev	ok	7.1	0.17	0	0	True	True	True	PASS	
+Builders	release	ok	7.7	0.16	0	0	True	True	True	PASS	
+Builders	javair-release	ok	5.8	0.15	0	0	True	True	True	PASS	
+Builders	gcstress	ok		0.01	0	0	True	True	True	PASS	
+Collections1	default	ok	17.6	0.35	0	0	True	True	True	PASS	
+Collections1	dev	ok	16.4	0.29	0	0	True	True	True	PASS	
+Collections1	release	ok	22.1	0.25	0	0	True	True	True	PASS	
+Collections1	javair-release	ok	27.9	0.25	0	0	True	True	True	PASS	
+Collections1	gcstress	ok		0.05	0	0	True	True	True	PASS	
+Concat	default	ok	5.3	0.15	0	0	True	True	True	PASS	
+Concat	dev	ok	7.4	0.17	0	0	True	True	True	PASS	
+Concat	release	ok	6.6	0.15	0	0	True	True	True	PASS	
+Concat	javair-release	ok	5.4	0.12	0	0	True	True	True	PASS	
+Concat	gcstress	ok		0.00	0	0	True	True	True	PASS	
+Concurrency1	default	ok	6.2	0.32	0	0	True	True	True	PASS	
+Concurrency1	dev	ok	7.5	0.36	0	0	True	True	True	PASS	
+Concurrency1	release	ok	7.5	0.71	0	0	True	True	True	PASS	
+Concurrency1	javair-release	ok	6.7	0.32	0	0	True	True	True	PASS	
+Concurrency1	gcstress	ok		0.17	0	0	True	True	True	PASS	
+ControlFlow	default	ok	5.7	0.16	0	0	True	True	True	PASS	
+ControlFlow	dev	ok	4.8	0.13	0	0	True	True	True	PASS	
+ControlFlow	release	ok	4.3	0.16	0	0	True	True	True	PASS	
+ControlFlow	javair-release	ok	5.5	0.12	0	0	True	True	True	PASS	
+ControlFlow	gcstress	ok		0.01	0	0	True	True	True	PASS	
+Dispatch2	default	ok	4.9	0.15	0	0	True	True	True	PASS	
+Dispatch2	dev	ok	4.3	0.16	0	0	True	True	True	PASS	
+Dispatch2	release	ok	5.6	0.15	0	0	True	True	True	PASS	
+Dispatch2	javair-release	ok	7.5	0.12	0	0	True	True	True	PASS	
+Dispatch2	gcstress	ok		0.00	0	0	True	True	True	PASS	
+EnumsRecords	default	ok	8.3	0.23	0	0	True	True	True	PASS	
+EnumsRecords	dev	ok	7.1	0.21	0	0	True	True	True	PASS	
+EnumsRecords	release	ok	11.4	0.19	0	0	True	True	True	PASS	
+EnumsRecords	javair-release	ok	9.0	0.18	0	0	True	True	True	PASS	
+EnumsRecords	gcstress	ok		0.02	0	0	True	True	True	PASS	
+EscapeProbe	default	ok	7.5	0.19	0	0	True	True	True	PASS	
+EscapeProbe	dev	ok	11.5	0.22	0	0	True	True	True	PASS	
+EscapeProbe	release	ok	9.7	0.18	0	0	True	True	True	PASS	
+EscapeProbe	javair-release	ok	10.8	0.15	0	0	True	True	True	PASS	
+EscapeProbe	gcstress	ok		0.02	0	0	True	True	True	PASS	
+Exceptions1	default	ok	8.3	0.17	0	0	True	True	True	PASS	
+Exceptions1	dev	ok	5.8	0.18	0	0	True	True	True	PASS	
+Exceptions1	release	ok	5.9	0.17	0	0	True	True	True	PASS	
+Exceptions1	javair-release	ok	5.7	0.14	0	0	True	True	True	PASS	
+Exceptions1	gcstress	ok		0.02	0	0	True	True	True	PASS	
+ExitHook	default	ok	8.2	0.15	3	3	True	True	True	PASS	
+ExitHook	dev	ok	5.7	0.13	3	3	True	True	True	PASS	
+ExitHook	release	ok	5.8	0.15	3	3	True	True	True	PASS	
+ExitHook	javair-release	ok	5.7	0.12	3	3	True	True	True	PASS	
+ExitHook	gcstress	ok		0.01	3	3	True	True	True	PASS	
+ForNameInit	default	ok	5.8	0.15	0	1	False	False	False	MISMATCH	stdout line 2: jvm='ForNameInitTarget.<clinit>' native='<EOF>'
+ForNameInit	dev	ok	5.7	0.13	0	1	False	False	False	MISMATCH	stdout line 2: jvm='ForNameInitTarget.<clinit>' native='<EOF>'
+ForNameInit	release	ok	5.5	0.15	0	1	False	False	False	MISMATCH	stdout line 2: jvm='ForNameInitTarget.<clinit>' native='<EOF>'
+ForNameInit	javair-release	ok	5.3	0.12	0	1	False	False	False	MISMATCH	stdout line 2: jvm='ForNameInitTarget.<clinit>' native='<EOF>'
+ForNameInit	gcstress	ok		0.00	0	1	False	False	False	MISMATCH	stdout line 2: jvm='ForNameInitTarget.<clinit>' native='<EOF>'
+ForNameOnly	default	ok	5.4	0.16	0	0	True	True	True	PASS	
+ForNameOnly	dev	ok	6.5	0.13	0	0	True	True	True	PASS	
+ForNameOnly	release	ok	5.2	0.15	0	0	True	True	True	PASS	
+ForNameOnly	javair-release	ok	5.3	0.13	0	0	True	True	True	PASS	
+ForNameOnly	gcstress	ok		0.01	0	0	True	True	True	PASS	
+ForNameOnlyApp	default	ok	5.3	0.16	0	0	True	True	True	PASS	
+ForNameOnlyApp	dev	ok	6.5	0.12	0	0	True	True	True	PASS	
+ForNameOnlyApp	release	ok	5.1	0.15	0	0	True	True	True	PASS	
+ForNameOnlyApp	javair-release	ok	5.3	0.13	0	0	True	True	True	PASS	
+ForNameOnlyApp	gcstress	ok		0.01	0	0	True	True	True	PASS	
+ForNameOnlyFull	default	ok	6.7	0.15	0	0	True	True	True	PASS	
+ForNameOnlyFull	dev	ok	4.9	0.13	0	0	True	True	True	PASS	
+ForNameOnlyFull	release	ok	5.7	0.15	0	0	True	True	True	PASS	
+ForNameOnlyFull	javair-release	ok	5.3	0.13	0	0	True	True	True	PASS	
+ForNameOnlyFull	gcstress	ok		0.00	0	0	True	True	True	PASS	
+Generics	default	ok	5.5	0.16	0	0	True	True	True	PASS	
+Generics	dev	ok	6.3	0.16	0	0	True	True	True	PASS	
+Generics	release	ok	6.4	0.17	0	0	True	True	True	PASS	
+Generics	javair-release	ok	4.9	0.13	0	0	True	True	True	PASS	
+Generics	gcstress	ok		0.01	0	0	True	True	True	PASS	
+InitFail	default	ok	5.2	0.15	0	0	True	True	True	PASS	
+InitFail	dev	ok	6.1	0.15	0	0	True	True	True	PASS	
+InitFail	release	ok	5.7	0.16	0	0	True	True	True	PASS	
+InitFail	javair-release	ok	5.3	0.13	0	0	True	True	True	PASS	
+InitFail	gcstress	ok		0.01	0	0	True	True	True	PASS	
+InitOrder	default	ok	5.3	0.15	0	0	True	True	True	PASS	
+InitOrder	dev	ok	5.9	0.17	0	0	True	True	True	PASS	
+InitOrder	release	ok	4.5	0.15	0	0	True	True	True	PASS	
+InitOrder	javair-release	ok	5.2	0.13	0	0	True	True	True	PASS	
+InitOrder	gcstress	ok		0.00	0	0	True	True	True	PASS	
+InitOrder2	default	ok	4.9	0.16	0	0	True	True	True	PASS	
+InitOrder2	dev	ok	5.4	0.15	0	0	True	True	True	PASS	
+InitOrder2	release	ok	4.9	0.16	0	0	True	True	True	PASS	
+InitOrder2	javair-release	ok	5.2	0.14	0	0	True	True	True	PASS	
+InitOrder2	gcstress	ok		0.00	0	0	True	True	True	PASS	
+InnerClasses	default	ok	5.7	0.18	0	0	True	True	True	PASS	
+InnerClasses	dev	ok	5.8	0.16	0	0	True	True	True	PASS	
+InnerClasses	release	ok	5.1	0.17	0	0	True	True	True	PASS	
+InnerClasses	javair-release	ok	5.7	0.14	0	0	True	True	True	PASS	
+InnerClasses	gcstress	ok		0.01	0	0	True	True	True	PASS	
+Lambdas	default	ok	5.9	0.17	0	0	True	True	True	PASS	
+Lambdas	dev	ok	5.0	0.18	0	0	True	True	True	PASS	
+Lambdas	release	ok	5.7	0.24	0	0	True	True	True	PASS	
+Lambdas	javair-release	ok	5.5	0.15	0	0	True	True	True	PASS	
+Lambdas	gcstress	ok		0.00	0	0	True	True	True	PASS	
+NpeMessages	default	ok	5.0	0.17	0	0	False	True	True	MISMATCH	stdout line 67: jvm='StringBuilder append null char[] = Cannot read the array length because "str" is null' native='StringBuilder append null char[] = null'
+NpeMessages	dev	ok	4.6	0.15	0	0	False	True	True	MISMATCH	stdout line 67: jvm='StringBuilder append null char[] = Cannot read the array length because "str" is null' native='StringBuilder append null char[] = null'
+NpeMessages	release	ok	5.1	0.18	0	0	False	True	True	MISMATCH	stdout line 67: jvm='StringBuilder append null char[] = Cannot read the array length because "str" is null' native='StringBuilder append null char[] = null'
+NpeMessages	javair-release	ok	4.1	0.13	0	0	False	True	True	MISMATCH	stdout line 67: jvm='StringBuilder append null char[] = Cannot read the array length because "str" is null' native='StringBuilder append null char[] = null'
+NpeMessages	gcstress	ok		0.01	0	0	False	True	True	MISMATCH	stdout line 67: jvm='StringBuilder append null char[] = Cannot read the array length because "str" is null' native='StringBuilder append null char[] = null'
+NpeMessagesG	default	ok	5.0	0.17	0	0	False	True	True	MISMATCH	stdout line 67: jvm='StringBuilder append null char[] = Cannot read the array length because "str" is null' native='StringBuilder append null char[] = null'
+NpeMessagesG	dev	ok	5.1	0.15	0	0	False	True	True	MISMATCH	stdout line 67: jvm='StringBuilder append null char[] = Cannot read the array length because "str" is null' native='StringBuilder append null char[] = null'
+NpeMessagesG	release	ok	4.5	0.16	0	0	False	True	True	MISMATCH	stdout line 67: jvm='StringBuilder append null char[] = Cannot read the array length because "str" is null' native='StringBuilder append null char[] = null'
+NpeMessagesG	javair-release	ok	4.7	0.13	0	0	False	True	True	MISMATCH	stdout line 67: jvm='StringBuilder append null char[] = Cannot read the array length because "str" is null' native='StringBuilder append null char[] = null'
+NpeMessagesG	gcstress	ok		0.00	0	0	False	True	True	MISMATCH	stdout line 67: jvm='StringBuilder append null char[] = Cannot read the array length because "str" is null' native='StringBuilder append null char[] = null'
+ObjClass	default	ok	5.6	0.18	0	0	True	True	True	PASS	
+ObjClass	dev	ok	4.5	0.18	0	0	True	True	True	PASS	
+ObjClass	release	ok	5.5	0.17	0	0	True	True	True	PASS	
+ObjClass	javair-release	ok	6.5	0.13	0	0	True	True	True	PASS	
+ObjClass	gcstress	ok		0.01	0	0	True	True	True	PASS	
+ObjModel	default	ok	5.5	0.17	0	0	True	True	True	PASS	
+ObjModel	dev	ok	6.0	0.16	0	0	True	True	True	PASS	
+ObjModel	release	ok	6.7	0.16	0	0	True	True	True	PASS	
+ObjModel	javair-release	ok	5.6	0.13	0	0	True	True	True	PASS	
+ObjModel	gcstress	ok		0.01	0	0	True	True	True	PASS	
+OptEval	default	ok	5.9	0.15	0	0	True	True	True	PASS	
+OptEval	dev	ok	6.1	0.15	0	0	True	True	True	PASS	
+OptEval	release	ok	5.7	0.16	0	0	True	True	True	PASS	
+OptEval	javair-release	ok	5.0	0.12	0	0	True	True	True	PASS	
+OptEval	gcstress	ok		0.00	0	0	True	True	True	PASS	
+OptFold	default	ok	6.3	0.15	0	0	True	True	True	PASS	
+OptFold	dev	ok	5.2	0.13	0	0	True	True	True	PASS	
+OptFold	release	ok	4.7	0.15	0	0	True	True	True	PASS	
+OptFold	javair-release	ok	5.6	0.12	0	0	True	True	True	PASS	
+OptFold	gcstress	ok		0.01	0	0	True	True	True	PASS	
+OptGuards	default	ok	4.8	0.15	0	0	True	True	True	PASS	
+OptGuards	dev	ok	5.4	0.15	0	0	True	True	True	PASS	
+OptGuards	release	ok	5.8	0.15	0	0	True	True	True	PASS	
+OptGuards	javair-release	ok	6.4	0.12	0	0	True	True	True	PASS	
+OptGuards	gcstress	ok		0.01	0	0	True	True	True	PASS	
+OptInline	default	ok	5.1	0.15	0	0	True	True	True	PASS	
+OptInline	dev	ok	5.2	0.16	0	0	True	True	True	PASS	
+OptInline	release	ok	6.7	0.15	0	0	True	True	True	PASS	
+OptInline	javair-release	ok	5.7	0.44	0	0	True	True	True	PASS	
+OptInline	gcstress	ok		0.00	0	0	True	True	True	PASS	
+OptMisc	default	ok	6.2	0.17	0	0	True	True	True	PASS	
+OptMisc	dev	ok	6.8	0.16	0	0	True	True	True	PASS	
+OptMisc	release	ok	5.5	0.16	0	0	True	True	True	PASS	
+OptMisc	javair-release	ok	5.6	0.13	0	0	True	True	True	PASS	
+OptMisc	gcstress	ok		0.01	0	0	True	True	True	PASS	
+PrimFloat	default	ok	5.3	0.16	0	0	True	True	True	PASS	
+PrimFloat	dev	ok	5.6	0.16	0	0	True	True	True	PASS	
+PrimFloat	release	ok	5.1	0.17	0	0	True	True	True	PASS	
+PrimFloat	javair-release	ok	5.2	0.14	0	0	True	True	True	PASS	
+PrimFloat	gcstress	ok		0.01	0	0	True	True	True	PASS	
+PrimInt	default	ok	4.7	0.16	0	0	True	True	True	PASS	
+PrimInt	dev	ok	5.2	0.13	0	0	True	True	True	PASS	
+PrimInt	release	ok	4.6	0.15	0	0	True	True	True	PASS	
+PrimInt	javair-release	ok	5.0	0.13	0	0	True	True	True	PASS	
+PrimInt	gcstress	ok		0.01	0	0	True	True	True	PASS	
+PrimMath	default	ok	5.1	0.18	0	0	False	True	True	MISMATCH	stdout line 8: jvm='Math3 1.0 = 0.8414709848078965 0.5403023058681398 1.5574077246549023 2.7182818284590455 0.0 0.0 1.0 1.0 0.7853981633974483 1.0 2.0 2.356194490192345 3.162277660' native='Math3 1.0 = 0.8414709848078965 0.5403023058681398 1.557407724654902 2.718281828459045 0.0 0.0 1.0 1.0 0.7853981633974483 1.0 2.0 2.356194490192345 3.16227766016'
+PrimMath	dev	ok	5.2	0.17	0	0	False	True	True	MISMATCH	stdout line 8: jvm='Math3 1.0 = 0.8414709848078965 0.5403023058681398 1.5574077246549023 2.7182818284590455 0.0 0.0 1.0 1.0 0.7853981633974483 1.0 2.0 2.356194490192345 3.162277660' native='Math3 1.0 = 0.8414709848078965 0.5403023058681398 1.557407724654902 2.718281828459045 0.0 0.0 1.0 1.0 0.7853981633974483 1.0 2.0 2.356194490192345 3.16227766016'
+PrimMath	release	ok	7.0	0.19	0	0	False	True	True	MISMATCH	stdout line 8: jvm='Math3 1.0 = 0.8414709848078965 0.5403023058681398 1.5574077246549023 2.7182818284590455 0.0 0.0 1.0 1.0 0.7853981633974483 1.0 2.0 2.356194490192345 3.162277660' native='Math3 1.0 = 0.8414709848078965 0.5403023058681398 1.557407724654902 2.718281828459045 0.0 0.0 1.0 1.0 0.7853981633974483 1.0 2.0 2.356194490192345 3.16227766016'
+PrimMath	javair-release	ok	9.7	0.14	0	0	False	True	True	MISMATCH	stdout line 8: jvm='Math3 1.0 = 0.8414709848078965 0.5403023058681398 1.5574077246549023 2.7182818284590455 0.0 0.0 1.0 1.0 0.7853981633974483 1.0 2.0 2.356194490192345 3.162277660' native='Math3 1.0 = 0.8414709848078965 0.5403023058681398 1.557407724654902 2.718281828459045 0.0 0.0 1.0 1.0 0.7853981633974483 1.0 2.0 2.356194490192345 3.16227766016'
+PrimMath	gcstress	ok		0.00	0	0	False	True	True	MISMATCH	stdout line 8: jvm='Math3 1.0 = 0.8414709848078965 0.5403023058681398 1.5574077246549023 2.7182818284590455 0.0 0.0 1.0 1.0 0.7853981633974483 1.0 2.0 2.356194490192345 3.162277660' native='Math3 1.0 = 0.8414709848078965 0.5403023058681398 1.557407724654902 2.718281828459045 0.0 0.0 1.0 1.0 0.7853981633974483 1.0 2.0 2.356194490192345 3.16227766016'
+Reflect1	default	ok	8.0	0.20	0	0	True	True	True	PASS	
+Reflect1	dev	ok	11.5	0.21	0	0	True	True	True	PASS	
+Reflect1	release	ok	9.2	0.19	0	0	True	True	True	PASS	
+Reflect1	javair-release	ok	12.3	0.15	0	0	True	True	True	PASS	
+Reflect1	gcstress	ok		0.01	0	0	True	True	True	PASS	
+StackOps	default	ok	6.1	0.15	0	0	True	True	True	PASS	
+StackOps	dev	ok	9.2	0.15	0	0	True	True	True	PASS	
+StackOps	release	ok	5.7	0.15	0	0	True	True	True	PASS	
+StackOps	javair-release	ok	7.2	0.12	0	0	True	True	True	PASS	
+StackOps	gcstress	ok		0.00	0	0	True	True	True	PASS	
+StackTraces	default	ok	6.6	0.17	0	0	True	True	True	PASS	
+StackTraces	dev	ok	6.4	0.17	0	0	True	True	True	PASS	
+StackTraces	release	ok	11.2	0.16	0	0	True	True	True	PASS	
+StackTraces	javair-release	ok	9.3	0.13	0	0	True	True	True	PASS	
+StackTraces	gcstress	ok		0.01	0	0	True	True	True	PASS	
+Strings1	default	ok	12.1	0.58	0	0	False	True	True	MISMATCH	stdout line 14: jvm='getChars bad = java.lang.StringIndexOutOfBoundsException: Range [0, 0 + 3) out of bounds for length 2' native='getChars bad = java.lang.IndexOutOfBoundsException: Range [0, 3) out of bounds for length 2'
+Strings1	dev	ok	10.2	0.54	0	0	False	True	True	MISMATCH	stdout line 14: jvm='getChars bad = java.lang.StringIndexOutOfBoundsException: Range [0, 0 + 3) out of bounds for length 2' native='getChars bad = java.lang.IndexOutOfBoundsException: Range [0, 3) out of bounds for length 2'
+Strings1	release	ok	12.7	0.51	0	0	False	True	True	MISMATCH	stdout line 14: jvm='getChars bad = java.lang.StringIndexOutOfBoundsException: Range [0, 0 + 3) out of bounds for length 2' native='getChars bad = java.lang.IndexOutOfBoundsException: Range [0, 3) out of bounds for length 2'
+Strings1	javair-release	ok	9.4	0.51	0	0	False	True	True	MISMATCH	stdout line 14: jvm='getChars bad = java.lang.StringIndexOutOfBoundsException: Range [0, 0 + 3) out of bounds for length 2' native='getChars bad = java.lang.IndexOutOfBoundsException: Range [0, 3) out of bounds for length 2'
+Strings1	gcstress	ok		0.36	0	0	False	True	True	MISMATCH	stdout line 14: jvm='getChars bad = java.lang.StringIndexOutOfBoundsException: Range [0, 0 + 3) out of bounds for length 2' native='getChars bad = java.lang.IndexOutOfBoundsException: Range [0, 3) out of bounds for length 2'
+Switches	default	ok	8.6	0.15	0	0	True	True	True	PASS	
+Switches	dev	ok	5.6	0.13	0	0	True	True	True	PASS	
+Switches	release	ok	10.3	0.15	0	0	True	True	True	PASS	
+Switches	javair-release	ok	7.4	0.14	0	0	True	True	True	PASS	
+Switches	gcstress	ok		0.01	0	0	True	True	True	PASS	
+UncaughtMain	default	ok	5.6	0.16	1	1	True	True	True	PASS	
+UncaughtMain	dev	ok	9.7	0.12	1	1	True	True	True	PASS	
+UncaughtMain	release	ok	7.3	0.17	1	1	True	True	True	PASS	
+UncaughtMain	javair-release	ok	8.2	0.13	1	1	True	True	True	PASS	
+UncaughtMain	gcstress	ok		0.01	1	1	True	True	True	PASS	
+UncaughtThread	default	ok	8.6	0.17	0	0	True	True	True	PASS	
+UncaughtThread	dev	ok	9.8	0.14	0	0	True	True	True	PASS	
+UncaughtThread	release	ok	14.8	0.15	0	0	True	True	True	PASS	
+UncaughtThread	javair-release	ok	9.6	0.13	0	0	True	True	True	PASS	
+UncaughtThread	gcstress	ok		0.01	0	0	True	True	True	PASS	

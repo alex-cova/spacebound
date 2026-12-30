@@ -1,0 +1,50 @@
+# sec007
+# compiler: /var/tmp/sb-audit2/base/.build/release/spacebound
+# JDK: OpenJDK Runtime Environment Corretto-21.0.11.10.1 (build 21.0.11+10-LTS)
+
+host: 18 active processors
+$ spacebound build --no-cache -j 0 m.jar -o bad
+Error: -j must be at least 1
+Usage: spacebound build [<options>] [<inputs> ...]
+  See 'spacebound build --help' for more information.
+[exit 2]
+$ spacebound build --no-cache -j -3 m.jar -o bad
+Error: Missing value for '-j <jobs>'
+Help:  -j <jobs>  Maximum parallel codegen/Clang workers.
+Usage: spacebound build [<options>] [<inputs> ...]
+  See 'spacebound build --help' for more information.
+[exit 2]
+$ spacebound build --no-cache -j abc m.jar -o bad
+Error: The value 'abc' is invalid for '-j <jobs>'
+Help:  -j <jobs>  Maximum parallel codegen/Clang workers.
+Usage: spacebound build [<options>] [<inputs> ...]
+  See 'spacebound build --help' for more information.
+[exit 2]
+## -j 1
+watchdog: status 0, 3.3 s, peak 68 MB, peak 5 threads
+jobs_effective: 1
+$ ./app
+300
+[exit 0]
+## -j default
+watchdog: status 0, 3.0 s, peak 70 MB, peak 9 threads
+jobs_effective: 18
+$ ./app
+300
+[exit 0]
+## -j 100000
+spacebound: warning: -j 100000 exceeds the limit of 36; using 36 jobs
+watchdog: status 0, 3.0 s, peak 70 MB, peak 7 threads
+jobs_effective: 36
+$ ./app
+300
+[exit 0]
+## lib and pack create with -j 100000
+$ spacebound lib --no-cache --name l -j 100000 cls
+spacebound: warning: -j 100000 exceeds the limit of 36; using 36 jobs
+[exit 0]
+$ spacebound pack create --cache-dir cache --name p -j 100000 cls
+spacebound: warning: -j 100000 exceeds the limit of 36; using 36 jobs
+spacebound: created dependency pack p (25 classes, 1 library)
+$SCRATCH/sec007/cache/packs/p/79456e954ec58ab4a5ec537218d397f325dcf4cde99c288028204d59ae872733
+[exit 0]

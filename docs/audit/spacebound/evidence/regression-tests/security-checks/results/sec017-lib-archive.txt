@@ -1,0 +1,39 @@
+# sec017
+# compiler: /var/tmp/sb-audit2/base/.build/release/spacebound
+# JDK: OpenJDK Runtime Environment Corretto-21.0.11.10.1 (build 21.0.11+10-LTS)
+
+$ spacebound lib --cache-dir cache --name l util
+[exit 0]
+  l.a 4180aad8005d 2664 bytes
+  l.sbmeta bae7ae99f9cd 402 bytes
+$ spacebound build --cache-dir cache --lib l.sbmeta --main-class Main app -o main
+[exit 0]
+$ ./main
+1
+[exit 0]
+
+## lib again, ar fails (none)
+$ spacebound lib --cache-dir cache --name l util
+Error: ar failed:
+ar: no space left on device
+
+  command: ar rcs $SCRATCH/sec017/l.a $SCRATCH/sec017/cache/objects/fe/a2500d83d236a0ed1db3d1022e714b4f98335db4159e70d17c8025e1d0a483.o
+[exit 1]
+  l.a is missing
+  l.sbmeta 9c6cc3d4169b 402 bytes
+$ spacebound build --cache-dir cache --lib l.sbmeta --main-class Main app -o main
+Error: l.sbmeta: archive missing (expected at $SCRATCH/sec017/l.a)
+[exit 1]
+
+## lib again, ar fails (partial)
+$ spacebound lib --cache-dir cache --name l util
+Error: ar failed:
+ar: no space left on device
+
+  command: ar rcs $SCRATCH/sec017/l.a $SCRATCH/sec017/cache/objects/fe/a2500d83d236a0ed1db3d1022e714b4f98335db4159e70d17c8025e1d0a483.o
+[exit 1]
+  l.a f0a17a43c74d 8 bytes
+  l.sbmeta 9c6cc3d4169b 402 bytes
+$ spacebound build --cache-dir cache --lib l.sbmeta --main-class Main app -o main
+Error: $SCRATCH/sec017/l.a is not the archive l.sbmeta was written with (sha256 f0a17a43c74d2fe5474fa2fd29c8f14799e777d7d75a2cc4d11c20a6e7b161c5, expected 079b55253440d7016f395a4420c92946422c10d7a8e893f87b7c8d232822f231); rebuild the library
+[exit 1]

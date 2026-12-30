@@ -1,0 +1,37 @@
+# sec018
+# compiler: /var/tmp/sb-audit2/base/.build/release/spacebound
+# JDK: OpenJDK Runtime Environment Corretto-21.0.11.10.1 (build 21.0.11+10-LTS)
+
+## layout cache
+$ spacebound build --cache-dir cache --main-class Main cls -o app
+[exit 0]
+$ ./app
+v1 circle red
+[exit 0]
+vtable numbers: color ()Ljava/lang/String; 15;kind ()Ljava/lang/String; 16;
+changed to:     color ()Ljava/lang/String; 15;kind ()Ljava/lang/String; 15;
+$ spacebound build --cache-dir cache --main-class Main cls -o app2
+[exit 0]
+$ ./app2
+v2 circle circle
+[exit 0]
+JVM: v2 circle red
+
+## reachability summary
+$ spacebound build --cache-dir cache --main-class Main cls -o app
+[exit 0]
+$ ./app
+v1 circle
+[exit 0]
+changed byte 1403 of 2477: kindname -> kindnamf
+$ spacebound build --cache-dir cache --main-class Main cls -o app2
+[exit 0]
+$ ./app2
+spacebound: virtual call reached a method omitted from this closed image
+	at Helper.run(Helper.java:1)
+	at Main.main(Main.java:3)
+[exit 134]
+## the same cache with --verify-reachability
+$ spacebound build --verify-reachability --cache-dir cache --main-class Main cls -o app3
+Error: reachability verification failed: incremental result differs from fresh analysis (entries=1): methods(fresh=9,incremental=7,onlyFresh=["Circle.kindname()Ljava/lang/String;", "Shape.kindname()Lj
+[exit 1]

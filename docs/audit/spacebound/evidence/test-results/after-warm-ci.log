@@ -1,0 +1,2018 @@
+[0/1] Planning build
+[1/1] Compiling plugin GenerateManual
+[2/2] Compiling plugin GenerateDoccReference
+Building for production...
+[2/4] Write swift-version--58304C5D6DBC2206.txt
+Build complete! (0.82s)
+Test Suite 'All tests' started at 2026-12-30 13:00:26.911.
+Test Suite 'All tests' passed at 2026-12-30 13:00:26.911.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.001) seconds
+􀟈  Test run started.
+􀄵  Testing Library Version: 2503
+􀄵  Target Platform: arm64e-apple-macos14.0
+􀟈  Suite "SHA-256" started.
+􀟈  Suite "CLI cache commands" started.
+􀟈  Suite "Optimization IR" started.
+􀟈  Suite "Names of temporary files" started.
+􀟈  Suite "Build inventory mode" started.
+􀟈  Suite "Disassembler edge cases" started.
+􀟈  Suite "Object cache" started.
+􀟈  Suite "Runtime annotations" started.
+􀟈  Suite DigestCacheTests started.
+􀟈  Suite "Loops" started.
+􀟈  Suite "Class-file parsing" started.
+􀟈  Suite "Optimization level" started.
+􀟈  Suite IRForwardingTests started.
+􀟈  Suite "Summaries" started.
+􀟈  Suite "Constant regular expressions" started.
+􀟈  Suite "Opcode table" started.
+􀟈  Suite "Reachability session continuation" started.
+􀟈  Suite "Format closure" started.
+􀟈  Suite "Default build JDK version" started.
+􀟈  Suite "Class index" started.
+􀟈  Suite "Vtable slot numbering" started.
+􀟈  Suite "Input diagnostics" started.
+􀟈  Suite "Mangling" started.
+􀟈  Suite JarManifestTests started.
+􀟈  Suite "Lines of calls" started.
+􀟈  Suite "Library metadata extensions" started.
+􀟈  Suite "Development profile and incremental artifacts" started.
+􀟈  Suite "Type dataflow" started.
+􀟈  Suite "Missing classes" started.
+􀟈  Suite "Format collection cache" started.
+􀟈  Suite "Process runners" started.
+􀟈  Suite "Weak references in the reference map" started.
+􀟈  Suite "Calls without a table" started.
+􀟈  Suite "Lazy jar hierarchy shells" started.
+􀟈  Suite ExpressionNamesTests started.
+􀟈  Suite "Hierarchy and resolution" started.
+􀟈  Suite "Copies of stack values" started.
+􀟈  Suite "What the JDK finds by name" started.
+􀟈  Suite "What the code knows about the slots of a method" started.
+􀟈  Suite "Libraries for Swift" started.
+􀟈  Suite "Watch watcher and session" started.
+􀟈  Suite "Methods inherited from Throwable and Enum" started.
+􀟈  Suite "Added methods of runtime classes" started.
+􀟈  Suite "Dead branches" started.
+􀟈  Suite "JDK methods that are one runtime call" started.
+􀟈  Suite "Parallel map" started.
+􀟈  Suite "Runtime/codegen shared constants" started.
+􀟈  Suite "Reference maps" started.
+􀟈  Suite "Shared vtable numbers" started.
+􀟈  Suite "Clang discovery" started.
+􀟈  Suite "JDK inventory" started.
+􀟈  Suite "Spring resources" started.
+􀟈  Suite "String layout" started.
+􀟈  Suite "Dependency packs" started.
+􀟈  Suite "Output paths" started.
+􀟈  Suite "Index of the objects of earlier builds" started.
+􀟈  Suite ReflectionRequirementTests started.
+􀟈  Suite "Concrete vtable slots" started.
+􀟈  Test signaturesNameTheirClasses() started.
+􀟈  Suite "Lib jar policy" started.
+􀟈  Suite SpringReflectionTests started.
+􀟈  Test "cache describe reports SPACEBOUND_CACHE_DIR as the source" started.
+􀟈  Test "Keys separate ambiguous part boundaries" started.
+􀟈  Suite "Reachability" started.
+􀟈  Suite "Layout cache" started.
+􀟈  Test "an empty --cache-dir is a usage error with the subcommand's own usage" started.
+􀟈  Test "spacebound clean keeps its existing messages" started.
+􀟈  Test "cache clean refuses a directory with other files and no marker, unless forced" started.
+􀟈  Test "describe --json reports the cache and never creates a missing one" started.
+􀟈  Test "Where the paths agree there is none" started.
+􀟈  Test "NIST vectors" started.
+􀟈  Test "A handler has the locals of the instructions that throw into it" started.
+􀟈  Test "Each class has its own, which a file system can hold" started.
+􀟈  Test "Padding is right for every length around a block" started.
+􀟈  Test "Folding wraps and shifts as Java does" started.
+􀟈  Test "A loop's end dominates nothing, and its header dominates it" started.
+􀟈  Test "A loop has phis for what it changes, and for nothing else" started.
+􀟈  Test "cache clean supports dry-run, JSON and preserves unrelated files" started.
+􀟈  Test "Rejects unknown opcodes with offset" started.
+􀟈  Test "Integrated: parse hand-built class and check every instruction" started.
+􀟈  Test "Invisible annotations are skipped" started.
+􀟈  Test "Constants fold, and a decided branch takes its dead code along" started.
+􀟈  Test "fail-fast stops codegen before full inventory" started.
+􀟈  Test "Primitive, class, and enum members parse" started.
+􀟈  Suite "Embedded resource storage" started.
+􀟈  Test "String member parses with binary type name" started.
+􀟈  Test "An inner class constructor has an unlisted outer instance" started.
+􀟈  Test unchangedFilesAreNotReadAgain() started.
+􀟈  Test "bare cache prints a human-readable summary" started.
+􀟈  Test "A straight method has no loop" started.
+􀟈  Test "Where two paths bring different values there is a phi" started.
+􀟈  Test aLocalKeepsItsStore() started.
+􀟈  Test "A counted loop has its test as header and its increment as latch" started.
+􀟈  Test "A bound that the loop changes makes no counted loop" started.
+􀟈  Test "Parameter annotations keep the parameter they belong to" started.
+􀟈  Test aStoredValueIsUsedWithoutItsConversions() started.
+􀟈  Test "Truncated bytes fail loudly" started.
+􀟈  Test "Method parameters may lack a name" started.
+􀟈  Suite "Default cache" started.
+􀟈  Test replacedFileIsSeen() started.
+􀟈  Test "A step above 1 needs a constant bound that the counter can't pass" started.
+􀟈  Test "Incremental digest matches one-shot hex" started.
+􀟈  Test "Only the inner of two nested loops is innermost" started.
+􀟈  Test aStoreThatALaterBlockReadsStays() started.
+􀙟  Test "Parses every class in test.jar, including nested jars" skipped.
+􀟈  Test "Changing the level invalidates the link stamp" started.
+􀟈  Test "The linker leaves out what nothing refers to" started.
+􀙟  Test "Parses every top-level class in test.jar" skipped.
+􀟈  Test sameSizeEditWithRestoredTimeIsSeen() started.
+􀟈  Test "Profiles: defaults, stack allocation pass and cache identity" started.
+􀟈  Test "Rejects truncated code with offset" started.
+􀟈  Test "A parameter that is returned or stored says so" started.
+􀟈  Test "Rejects bad magic" started.
+􀟈  Test "-O2 keeps the C runtime's aliasing, overflow, and rounding rules" started.
+􀟈  Test "Storing a key again replaces the object and leaves no other files" started.
+􀟈  Test aSlotWhoseAddressIsPassedOnIsLeftAlone() started.
+􀟈  Test aTypedStoreForgetsWhatTheSlotHeld() started.
+􀟈  Suite "Reachability summary store" started.
+􀟈  Test "An object changed in place is a miss, and is removed" started.
+􀟈  Test "The runtime is optimized at every level, the launcher follows -O" started.
+􀟈  Test "An object without its digest is a miss" started.
+􀟈  Test "Requests default to -O0" started.
+􀟈  Test "Every byte 0x00...0xC9 decodes; 0xCA...0xFF does not" started.
+􀟈  Test "Entries are read-only, and neither the stored nor the fetched file is the entry" started.
+􀟈  Test "An empty object is a miss" started.
+􀟈  Test "Mnemonics match javap" started.
+􀟈  Test "A call of an unknown method may do anything with its arguments" started.
+􀟈  Test "Store, lookup, and fetch round-trip" started.
+􀟈  Test "A parameter passed through String.format stays the caller's constant" started.
+􀟈  Test "Accepts JDK 21 through 27, rejects older and newer JDKs with path and suggestion" started.
+􀟈  Test "Pruning removes what was unused for longest, but nothing recent" started.
+􀟈  Test "Splitting at a character needs no expression" started.
+􀟈  Test "Parses major versions" started.
+􀟈  Test "Levels never share a cache key" started.
+􀟈  Test "A cached -O0 object is not reused at -O2" started.
+􀟈  Test recentlyWrittenFilesAreReadAgain() started.
+􀟈  Test "A constant counts where it can reach an override, and says nothing about an entry" started.
+􀟈  Test "Unknown conversion syntax disables suppression" started.
+􀟈  Test "Malformed jars name the file and explain the zip failure" started.
+􀟈  Test "outOfBoundsMessage constants survive the real bytecode" started.
+􀟈  Test "%s keeps printString and drops printDateTime" started.
+􀟈  Test "A text that only the running program knows needs everything" started.
+􀟈  Test aSlotThatHeldAValueIsStillCleared() started.
+􀟈  Test "A test of i <= n is no counted loop: n may be MAX_VALUE" started.
+􀟈  Test "Preconditions format strings are string conversions" started.
+􀟈  Test "An expression needs only the tables that it names" started.
+􀟈  Test "Reserved slots come first, new methods append sorted" started.
+􀟈  Test "Malformed fixed-length class attributes are rejected with the class name" started.
+􀟈  Test "A jar with classes for later releases gives those for Java 21" started.
+􀟈  Test "Continuing a session matches a fresh computation for new roots, expressions and call classes" started.
+􀟈  Test "Field, guard, and done-flag names" started.
+􀟈  Test "A class that fails to parse is remembered with its jar entry and cause" started.
+􀟈  Test "Escape keeps distinct names distinct" started.
+􀟈  Test "Long components hash to bounded, distinct symbols" started.
+􀟈  Test "The Java IR follows the level unless the request chooses" started.
+􀟈  Test "Main entry mangles as documented" started.
+􀟈  Test "Resource inventory omits only the bytes of intentionally excluded classes" started.
+􀟈  Test "A new cache is marked; one with other files is not, and is never pruned" started.
+􀟈  Test "%t keeps printDateTime and drops printString" started.
+􀟈  Test "Loading a class later rechecks callers that named it while missing" started.
+􀟈  Test "Large branch-heavy methods visit their contiguous instructions" started.
+􀟈  Test "Duplicate reservations collapse to first occurrence" started.
+􀟈  Test "Exception handler enters with the catch type on the stack" started.
+􀟈  Test "Builds that do not ask for it have no missing classes" started.
+􀟈  Test "Older metadata without the new fields still decodes" started.
+􀟈  Test "Without reservation the table is fully sorted" started.
+􀟈  Test "Profile flags, precedence, stats, cache layers and failed builds" started.
+􀟈  Test "Cross-class field layout: a moved field regenerates the classes that read it" started.
+􀟈  Test "long and double occupy two slots" started.
+􀟈  Test "Handler block indexing preserves order and partial coverage" started.
+􀟈  Test "Cross-class dependencies: body edit reuses callers, structural edit invalidates them" started.
+􀟈  Test "Missing and malformed release files are clear errors" started.
+􀟈  Test "Handler merges are lenient where normal joins are strict" started.
+􀟈  Test "Reachability summaries verify, reuse across body edits, and miss safely" started.
+􀟈  Test "A method has the rows between its start and the next one's" started.
+􀟈  Test "Nested archive limits reject oversized and too-deep archives with the entry name" started.
+􀟈  Test "Another kind of file has no sections" started.
+􀟈  Test "jsr/ret are reported with offset" started.
+􀟈  Test "Descriptors resolve parameters first, then the return type" started.
+􀟈  Test "Backend worker batching honors count, byte and pipeline overrides" started.
+􀟈  Test attributesOfPackages() started.
+􀟈  Test withoutAnEmptyLineAtTheEnd() started.
+􀟈  Test "A format parameter with no constant caller is not specialized" started.
+􀟈  Test "Unknown hierarchy assumes assignability; loaded stays strict" started.
+􀟈  Test "Pack metadata round-trips shared numbers, declarations and features" started.
+􀟈  Test "Subclasses keep the offsets of Reference, not of their own fields" started.
+􀟈  Test "Edits append a delta without rewriting the base format cache" started.
+􀟈  Test "A damaged delta is ignored and the base cache still loads" started.
+􀟈  Test "The compiler knows every class that the runtime makes objects of" started.
+􀟈  Test "Slashes and dollars survive readably" started.
+􀟈  Test "A class fails with the first supertype that cannot load" started.
+􀟈  Test "Least upper bound of siblings is their common superclass" started.
+􀟈  Test "Arrays report their own name when the element is missing" started.
+􀟈  Test "Running a command leaves no file open" started.
+􀟈  Test "The rows of a method end where the runtime expects" started.
+􀟈  Test "Only classes nothing provides are missing" started.
+􀟈  Test "Inconsistent stack depth at a join fails with offset" started.
+􀟈  Test "Soft references are flagged, with the offsets of Reference" started.
+􀟈  Test variablesBeansAndOperators() started.
+􀟈  Test "aaload on a multi-dimensional array drops one dimension" started.
+􀟈  Test "Join of two int paths verifies" started.
+􀟈  Test "Only what a class below declares counts, and private and static methods don't" started.
+􀟈  Test "Join prefers the loaded side when exactly one side is unknown" started.
+􀙟  Test "Lazy index matches eager load count for test.jar" skipped.
+􀟈  Test whatLooksLikeAnExpression() started.
+􀟈  Test "Type-confused receiver and argument are rejected" started.
+􀟈  Test "Conflicting locals degrade to top instead of failing" started.
+􀟈  Test "A charset's name can be in these arguments" started.
+􀟈  Test "Unknown classes resolve external" started.
+􀟈  Test callsAndProperties() started.
+􀟈  Test "Every form of JVMS 6.5, with a long as one value" started.
+􀟈  Test "Virtual dispatch finds the override" started.
+􀟈  Test "Incompatible stack merge (int vs reference) fails" started.
+􀟈  Test "Cached nested JARs preserve class and service resource lookup" started.
+􀟈  Test "A dead invoke is not enqueued and does not mark the owner external" started.
+􀟈  Test "The service loader leaves modules to the runtime" started.
+􀟈  Test "A class whose superclass is not loaded can extend anything" started.
+􀟈  Test "JDK 21+ List subtyping through SequencedCollection and immutable lists" started.
+􀟈  Test "Other texts name no charset" started.
+􀟈  Test classes() started.
+􀟈  Test "A long is never split" started.
+􀟈  Test "invokespecial on an interface finds the superinterface default" started.
+􀟈  Test "Lazy jar ingest sees the same JDK supers as eager dirs" started.
+􀟈  Test "Inherited methods resolve through the superclass" started.
+􀟈  Test "Join of unknown types is order-independent" started.
+􀟈  Test "A class with static members only" started.
+􀟈  Test "A method of the JDK's own class can be replaced" started.
+􀟈  Test templates() started.
+􀟈  Test "A method alone, all of its overloads or one" started.
+􀟈  Test "Join of incompatible primitive arrays falls back to Object" started.
+􀟈  Test "invokeinterface skips private and static methods of superinterfaces" started.
+􀟈  Test "FileTreeWatcher reports file changes and ignores output/cache paths" started.
+􀟈  Test "Runtime-implemented classes have known supertypes" started.
+􀟈  Test "Hooks do not claim methods that only share a name" started.
+􀟈  Test "Basic blocks split at branches with right successors" started.
+􀟈  Test "Watch restarts an opted-in process and keeps it on build errors" started.
+􀟈  Test "Names that two classes or Swift itself would share" started.
+􀟈  Test "Every function of the header is one that the linker keeps" started.
+􀟈  Test "There is no security manager to ask" started.
+􀟈  Test "Subtyping through loaded and external links" started.
+􀟈  Test "What can't be exported is an error if nothing else is" started.
+􀟈  Test "The path of the archive is the same before and after its directories exist" started.
+􀟈  Test "Generic types in comments" started.
+􀟈  Test "The oldest macOS is that of Swift apps, whatever this computer has" started.
+􀟈  Test "Only the formats of numbers and calendars go without an adapter" started.
+􀟈  Test "Inherited methods run in the runtime" started.
+􀟈  Test "Watch help and restart validation" started.
+􀟈  Test "The object is the first argument" started.
+􀟈  Test "A stack trace names the class that has the method in the JDK" started.
+􀟈  Test "The boot module layer is not initialized" started.
+􀟈  Test "The number of a thread needs no random numbers" started.
+􀟈  Test "Only exceptions get Throwable's vtable entries" started.
+􀟈  Test "The files of a package" started.
+􀟈  Test "A class keeps a method it declares or inherits from the program" started.
+􀟈  Test "Watch keeps the running process without --restart and forwards -- arguments once" started.
+􀟈  Test "File natives follow the JDK build: access0 that returns or throws, and exists0" started.
+􀟈  Test "Only the JDK's own threads are known to exist" started.
+􀟈  Test "SharedSecrets stream and writer accessors are null hooks" started.
+􀟈  Test "Both ways to format a string are hooked, for String only" started.
+􀟈  Test "Superclasses in Swift" started.
+􀟈  Test "A class brings the types of its members" started.
+􀟈  Test "Throws the first failure by index" started.
+􀟈  Test "A variable that another path sets decides nothing" started.
+􀟈  Test "An unknown superclass means the whole object is scanned" started.
+􀟈  Test "A field that hides an inherited one adds a slot" started.
+􀟈  Test "Control must not pass the last instruction" started.
+􀟈  Test "Unrelated classes use the same numbers" started.
+􀟈  Test "Maps in order at any width" started.
+􀟈  Test "A value that was checked is not null wherever it goes, until the slot gets another" started.
+􀟈  Test "Card-table constants match runtime/sb_gc.h" started.
+􀟈  Test "Other classes, constructors and the class itself have none" started.
+􀟈  Test "A hook declares its function unless every module does" started.
+􀟈  Test "Only instance reference fields are listed" started.
+􀟈  Test "A slow item does not hold up the others" started.
+􀟈  Test "Tells how a default build gets a class" started.
+􀟈  Test offsetsAgreeWithTheRuntime() started.
+􀟈  Test "What the runtime looks up on any object has a number of its own" started.
+􀟈  Test "Empty input maps to empty output" started.
+􀟈  Test "Nested factory class names use the binary name from the index" started.
+􀟈  Test "Code that branches inside an instruction leaves nothing behind" started.
+􀟈  Test "Pinned pack numbers stay exact and new signatures are above them" started.
+􀟈  Test "Pack create caches, probe roots compile, and another project reuses the pack" started.
+􀟈  Test "Methods of one object differ, wherever they are declared" started.
+􀟈  Test "The formatter prints dates and numbers, and only its symbols of a locale are left out" started.
+􀟈  Test "Groups blockers that one fix unlocks" started.
+􀟈  Test "Reads factories, imports and auto-configuration conditions" started.
+􀟈  Test "Honors an explicit path" started.
+􀟈  Test "Rejects a missing explicit path" started.
+􀟈  Test "Reflection and atomic hooks do not claim program classes" started.
+􀟈  Test "A damaged index is a miss" started.
+􀟈  Test "Inherited references and arrays are listed" started.
+􀟈  Test "Pack manifests validate library digests and reject tampering" started.
+􀟈  Test "Many conditions with variables of their own need few rounds" started.
+􀟈  Test "Statistics that are named as an input are not overwritten" started.
+􀟈  Test "Watch debounces a burst of writes into one rebuild" started.
+􀟈  Test "Other files of an input directory are not overwritten by --stats-json" started.
+􀟈  Test "Shell expansion skips supers outside java.base" started.
+􀟈  Test "A cached probe notices a compiler change behind an unchanged wrapper" started.
+􀟈  Test "Probes version and target triple" started.
+􀟈  Test "Passes thousands of arguments, also ones with spaces, quotes and backslashes" started.
+􀟈  Test "Drains more than a pipe buffer before the child exits" started.
+􀟈  Test "Resolves clang from PATH by default" started.
+􀟈  Test "A build writes over the statistics that the last build left in an input directory" started.
+􀟈  Test metadataAndInvocationAreIndependent() started.
+􀟈  Test genericArgumentsAndMethodVariables() started.
+􀟈  Test dynamicClassNameIsReportedUnresolved() started.
+􀟈  Test "An abstract class method overrides an interface default" started.
+􀟈  Test "A unique interface default provides the slot" started.
+􀟈  Test bytecodeInferenceSeparatesLookupAndInvocation() started.
+􀟈  Test onlyComputedClassNamesProduceWarnings() started.
+􀟈  Test "Two unrelated defaults leave the slot empty" started.
+􀟈  Test "A concrete library class does not provide an inherited abstract method" started.
+􀟈  Test "Bytecode in this compilation provides the slot" started.
+􀟈  Test "The more specific interface default wins" started.
+spacebound: warning: /var/folders/3f/7dw5_v3d6qq3ymb859wvtztr0000gn/T/spacebound-marker-8E30A613-C9B9-4E9C-BC3C-3A888A043B5B/project has no CACHEDIR.TAG and holds files that are not from a build (builds/release.sh); builds use it as a cache but never remove anything from it
+􀟈  Test "Unrooted lib over a directory still allowed" started.
+􀙟  Test "Unrooted lib over a jar is rejected" skipped.
+􀟈  Test case passing 2 arguments option → "com.example.Text.lost", text → "there is no class com.example.None" to "What can't be exported is an error if nothing else is" started.
+􀟈  Test springRoots() started.
+􀟈  Test buildSpringFixture() started.
+􀟈  Test case passing 2 arguments option → "com.example.Text.hidden", text → "com.example.Text.hidden() is not public" to "What can't be exported is an error if nothing else is" started.
+􀟈  Test case passing 2 arguments option → "com.example.Text.none", text → "nothing there can be exported" to "What can't be exported is an error if nothing else is" started.
+􀟈  Test case passing 1 argument target → "arm64-apple-macosx14.0" to "The files of a package" started.
+􀟈  Test case passing 1 argument target → "aarch64-unknown-linux-gnu" to "The files of a package" started.
+􀟈  Test case passing 2 arguments option → "com.example.Empty", text → "nothing there can be exported" to "What can't be exported is an error if nothing else is" started.
+􀟈  Test case passing 2 arguments option → "com.example.None", text → "no such class or method" to "What can't be exported is an error if nothing else is" started.
+􀟈  Test case passing 2 arguments option → "java.lang.Math.fma", text → "java.lang.Math.fma(float, float, float) is not one that Swift can call" to "What can't be exported is an error if nothing else is" started.
+􀟈  Test "Interface calls resolve through the receiver hierarchy" started.
+􀟈  Test "Virtual calls discover overrides in instantiated subclasses" started.
+􀟈  Test "A virtual call reaches only classes that have objects" started.
+􀟈  Test "An interface call reaches a body inherited from a superclass outside the interface" started.
+􀟈  Test "Only application text names classes outside Class.forName" started.
+􀟈  Test "Thymeleaf expression objects keep their public methods" started.
+􀟈  Test "invokedynamic is recorded, not followed" started.
+􀟈  Test "Object-rooted sites reach overrides under unloaded supers" started.
+􀟈  Test "Layout cache round-trips slots, shared numbers and enum classes" started.
+􀟈  Test "Calls to unloaded classes are recorded external" started.
+􀟈  Test "Layout key ignores method body changes but changes with member shape or hierarchy" started.
+􀟈  Test "Spring Data repository implementations keep called interface methods" started.
+􀟈  Test "Static calls and instantiation pull in targets and clinits" started.
+􀟈  Test "A reached interface keeps its superinterfaces" started.
+􀟈  Test "Jackson keeps public accessors of actuator and health response types" started.
+􁁛  Test signaturesNameTheirClasses() passed after 0.082 seconds.
+􁁛  Test "NIST vectors" passed after 0.082 seconds.
+􁁛  Test "Keys separate ambiguous part boundaries" passed after 0.082 seconds.
+􁁛  Test "Invisible annotations are skipped" passed after 0.082 seconds.
+􁁛  Test "Primitive, class, and enum members parse" passed after 0.082 seconds.
+􀟈  Test nestedArchive() started.
+􀟈  Test duplicatesAndSentinels() started.
+􁁛  Test "An inner class constructor has an unlisted outer instance" passed after 0.082 seconds.
+􁁛  Test "Rejects unknown opcodes with offset" passed after 0.082 seconds.
+􁁛  Test "Each class has its own, which a file system can hold" passed after 0.082 seconds.
+􁁛  Test "Integrated: parse hand-built class and check every instruction" passed after 0.082 seconds.
+􁁛  Test "String member parses with binary type name" passed after 0.082 seconds.
+􁁛  Test "Where the paths agree there is none" passed after 0.082 seconds.
+􁁛  Test "Where two paths bring different values there is a phi" passed after 0.082 seconds.
+􁁛  Test "A loop has phis for what it changes, and for nothing else" passed after 0.082 seconds.
+􁁛  Test "Folding wraps and shifts as Java does" passed after 0.082 seconds.
+􁁛  Test "A handler has the locals of the instructions that throw into it" passed after 0.082 seconds.
+􁁛  Test "Constants fold, and a decided branch takes its dead code along" passed after 0.082 seconds.
+􁁛  Test "Parameter annotations keep the parameter they belong to" passed after 0.082 seconds.
+􁁛  Test "Truncated bytes fail loudly" passed after 0.082 seconds.
+􀟈  Test "SPACEBOUND_CACHE_DIR wins over the user's cache directory" started.
+􀟈  Test "Cache location records whether --cache-dir, the environment, or the default supplied it" started.
+􀟈  Test "A marked cache is cleaned, and its own files and the user's are kept" started.
+􀟈  Test "Dry-run describes what clean would remove and real clean keeps unrelated files" started.
+􀟈  Test "Describing a cache is read-only and counts only compiler categories" started.
+􁁛  Test "Method parameters may lack a name" passed after 0.082 seconds.
+􀟈  Test "A cache from before the marker is cleaned, and a dry run writes nothing" started.
+􀟈  Test "A directory that is not a cache is not cleaned, unless forced" started.
+􀟈  Test "The fingerprint covers inputs, options and the runtime" started.
+􁁛  Test "A loop's end dominates nothing, and its header dominates it" passed after 0.083 seconds.
+􁁛  Test "A straight method has no loop" passed after 0.083 seconds.
+􁁛  Test "Incremental digest matches one-shot hex" passed after 0.082 seconds.
+􁁛  Test "A bound that the loop changes makes no counted loop" passed after 0.083 seconds.
+􁁛  Test aStoreThatALaterBlockReadsStays() passed after 0.082 seconds.
+􁁛  Test aStoredValueIsUsedWithoutItsConversions() passed after 0.083 seconds.
+􁁛  Test "The linker leaves out what nothing refers to" passed after 0.082 seconds.
+􁁛  Test "A counted loop has its test as header and its increment as latch" passed after 0.083 seconds.
+􁁛  Test aLocalKeepsItsStore() passed after 0.083 seconds.
+􁁛  Test unchangedFilesAreNotReadAgain() passed after 0.083 seconds.
+􁁛  Test "Rejects truncated code with offset" passed after 0.083 seconds.
+􁁛  Test "Rejects bad magic" passed after 0.083 seconds.
+􁁛  Test "-O2 keeps the C runtime's aliasing, overflow, and rounding rules" passed after 0.083 seconds.
+􁁛  Test aSlotWhoseAddressIsPassedOnIsLeftAlone() passed after 0.083 seconds.
+􁁛  Test "A step above 1 needs a constant bound that the counter can't pass" passed after 0.083 seconds.
+􀟈  Test "A damaged delta is ignored as a safe miss" started.
+􀟈  Test "A large delta compacts back into the base archive" started.
+􀟈  Test "Body edits append a delta and leave the base archive untouched" started.
+􀟈  Test "Huge cache counts are rejected before reserving storage" started.
+􁁛  Test "A parameter that is returned or stored says so" passed after 0.083 seconds.
+􁁛  Test aTypedStoreForgetsWhatTheSlotHeld() passed after 0.083 seconds.
+􁁛  Test "Changing the level invalidates the link stamp" passed after 0.084 seconds.
+􁁛  Test "The runtime is optimized at every level, the launcher follows -O" passed after 0.084 seconds.
+􁁛  Test "Only the inner of two nested loops is innermost" passed after 0.084 seconds.
+􁁛  Test "Profiles: defaults, stack allocation pass and cache identity" passed after 0.084 seconds.
+􁁛  Test "Requests default to -O0" passed after 0.084 seconds.
+􁁛  Test "Every byte 0x00...0xC9 decodes; 0xCA...0xFF does not" passed after 0.084 seconds.
+􁁛  Test "Mnemonics match javap" passed after 0.084 seconds.
+􁁛  Test "Padding is right for every length around a block" passed after 0.084 seconds.
+􁁛  Test "A call of an unknown method may do anything with its arguments" passed after 0.084 seconds.
+􁁛  Test "A parameter passed through String.format stays the caller's constant" passed after 0.084 seconds.
+􁁛  Test replacedFileIsSeen() passed after 0.084 seconds.
+􁁛  Test "Splitting at a character needs no expression" passed after 0.084 seconds.
+􁁛  Test "Parses major versions" passed after 0.084 seconds.
+􁁛  Test "Levels never share a cache key" passed after 0.084 seconds.
+􁁛  Test sameSizeEditWithRestoredTimeIsSeen() passed after 0.084 seconds.
+􁁛  Test "An empty object is a miss" passed after 0.084 seconds.
+􁁛  Test "An object without its digest is a miss" passed after 0.084 seconds.
+􁁛  Test "A constant counts where it can reach an override, and says nothing about an entry" passed after 0.084 seconds.
+􁁛  Test "Unknown conversion syntax disables suppression" passed after 0.084 seconds.
+􁁛  Test recentlyWrittenFilesAreReadAgain() passed after 0.084 seconds.
+􁁛  Test "Store, lookup, and fetch round-trip" passed after 0.084 seconds.
+􁁛  Test "Entries are read-only, and neither the stored nor the fetched file is the entry" passed after 0.084 seconds.
+􁁛  Test "%s keeps printString and drops printDateTime" passed after 0.084 seconds.
+􁁛  Test aSlotThatHeldAValueIsStillCleared() passed after 0.085 seconds.
+􁁛  Test "A text that only the running program knows needs everything" passed after 0.084 seconds.
+􁁛  Test "Preconditions format strings are string conversions" passed after 0.084 seconds.
+􁁛  Test "A test of i <= n is no counted loop: n may be MAX_VALUE" passed after 0.085 seconds.
+􁁛  Test "Malformed fixed-length class attributes are rejected with the class name" passed after 0.084 seconds.
+􁁛  Test "Reserved slots come first, new methods append sorted" passed after 0.084 seconds.
+􁁛  Test "An object changed in place is a miss, and is removed" passed after 0.085 seconds.
+􁁛  Test "Field, guard, and done-flag names" passed after 0.084 seconds.
+􁁛  Test "An expression needs only the tables that it names" passed after 0.085 seconds.
+􁁛  Test "Escape keeps distinct names distinct" passed after 0.084 seconds.
+􁁛  Test "Storing a key again replaces the object and leaves no other files" passed after 0.085 seconds.
+􁁛  Test "The Java IR follows the level unless the request chooses" passed after 0.084 seconds.
+􁁛  Test "Main entry mangles as documented" passed after 0.084 seconds.
+􁁛  Test "Long components hash to bounded, distinct symbols" passed after 0.084 seconds.
+􁁛  Test "Accepts JDK 21 through 27, rejects older and newer JDKs with path and suggestion" passed after 0.085 seconds.
+􁁛  Test "Resource inventory omits only the bytes of intentionally excluded classes" passed after 0.085 seconds.
+􁁛  Test "%t keeps printDateTime and drops printString" passed after 0.085 seconds.
+􁁛  Test "Continuing a session matches a fresh computation for new roots, expressions and call classes" passed after 0.084 seconds.
+􁁛  Test "Duplicate reservations collapse to first occurrence" passed after 0.084 seconds.
+􁁛  Test "Exception handler enters with the catch type on the stack" passed after 0.084 seconds.
+􁁛  Test "Builds that do not ask for it have no missing classes" passed after 0.084 seconds.
+􁁛  Test "Malformed jars name the file and explain the zip failure" passed after 0.085 seconds.
+􁁛  Test "Without reservation the table is fully sorted" passed after 0.085 seconds.
+􁁛  Test "A new cache is marked; one with other files is not, and is never pruned" passed after 0.084 seconds.
+􁁛  Test "Handler block indexing preserves order and partial coverage" passed after 0.084 seconds.
+􁁛  Test "Loading a class later rechecks callers that named it while missing" passed after 0.085 seconds.
+􁁛  Test "A class that fails to parse is remembered with its jar entry and cause" passed after 0.085 seconds.
+􁁛  Test "Older metadata without the new fields still decodes" passed after 0.085 seconds.
+􁁛  Test "long and double occupy two slots" passed after 0.084 seconds.
+􁁛  Test "Missing and malformed release files are clear errors" passed after 0.084 seconds.
+􁁛  Test "A method has the rows between its start and the next one's" passed after 0.085 seconds.
+􁁛  Test "Handler merges are lenient where normal joins are strict" passed after 0.085 seconds.
+􁁛  Test "Another kind of file has no sections" passed after 0.084 seconds.
+􁁛  Test "jsr/ret are reported with offset" passed after 0.085 seconds.
+􁁛  Test "Descriptors resolve parameters first, then the return type" passed after 0.085 seconds.
+􁁛  Test "Pruning removes what was unused for longest, but nothing recent" passed after 0.085 seconds.
+􁁛  Test attributesOfPackages() passed after 0.085 seconds.
+􁁛  Test "bare cache prints a human-readable summary" passed after 0.085 seconds.
+􁁛  Test withoutAnEmptyLineAtTheEnd() passed after 0.085 seconds.
+􁁛  Test "Unknown hierarchy assumes assignability; loaded stays strict" passed after 0.085 seconds.
+􁁛  Test "cache describe reports SPACEBOUND_CACHE_DIR as the source" passed after 0.085 seconds.
+􁁛  Test "Subclasses keep the offsets of Reference, not of their own fields" passed after 0.085 seconds.
+􁁛  Test "Pack metadata round-trips shared numbers, declarations and features" passed after 0.085 seconds.
+􁁛  Test "A format parameter with no constant caller is not specialized" passed after 0.085 seconds.
+􁁛  Test "Slashes and dollars survive readably" passed after 0.085 seconds.
+􁁛  Test "A damaged delta is ignored and the base cache still loads" passed after 0.085 seconds.
+􁁛  Test "Least upper bound of siblings is their common superclass" passed after 0.085 seconds.
+􁁛  Test "Arrays report their own name when the element is missing" passed after 0.085 seconds.
+􁁛  Test "A class fails with the first supertype that cannot load" passed after 0.085 seconds.
+􁁛  Test "Only classes nothing provides are missing" passed after 0.085 seconds.
+􁁛  Test "The rows of a method end where the runtime expects" passed after 0.085 seconds.
+􁁛  Test "Inconsistent stack depth at a join fails with offset" passed after 0.085 seconds.
+􁁛  Test "Soft references are flagged, with the offsets of Reference" passed after 0.085 seconds.
+􁁛  Test variablesBeansAndOperators() passed after 0.085 seconds.
+􁁛  Test "Join prefers the loaded side when exactly one side is unknown" passed after 0.085 seconds.
+􁁛  Test "Join of two int paths verifies" passed after 0.085 seconds.
+􁁛  Test whatLooksLikeAnExpression() passed after 0.085 seconds.
+􁁛  Test "aaload on a multi-dimensional array drops one dimension" passed after 0.085 seconds.
+􁁛  Test "Conflicting locals degrade to top instead of failing" passed after 0.085 seconds.
+􁁛  Test "Type-confused receiver and argument are rejected" passed after 0.085 seconds.
+􁁛  Test "Unknown classes resolve external" passed after 0.085 seconds.
+􁁛  Test "A charset's name can be in these arguments" passed after 0.085 seconds.
+􁁛  Test "Only what a class below declares counts, and private and static methods don't" passed after 0.085 seconds.
+􁁛  Test callsAndProperties() passed after 0.085 seconds.
+􁁛  Test "Every form of JVMS 6.5, with a long as one value" passed after 0.085 seconds.
+􁁛  Test "Large branch-heavy methods visit their contiguous instructions" passed after 0.085 seconds.
+􁁛  Test "Incompatible stack merge (int vs reference) fails" passed after 0.085 seconds.
+􁁛  Test "Virtual dispatch finds the override" passed after 0.085 seconds.
+􁁛  Test "A jar with classes for later releases gives those for Java 21" passed after 0.085 seconds.
+􁁛  Test "The service loader leaves modules to the runtime" passed after 0.085 seconds.
+􁁛  Test "Nested archive limits reject oversized and too-deep archives with the entry name" passed after 0.085 seconds.
+􁁛  Test "A class whose superclass is not loaded can extend anything" passed after 0.085 seconds.
+􁁛  Test "Edits append a delta without rewriting the base format cache" passed after 0.085 seconds.
+􁁛  Test "A dead invoke is not enqueued and does not mark the owner external" passed after 0.085 seconds.
+􁁛  Test "Other texts name no charset" passed after 0.085 seconds.
+􁁛  Test classes() passed after 0.085 seconds.
+􁁛  Test "A long is never split" passed after 0.085 seconds.
+􁁛  Test "invokespecial on an interface finds the superinterface default" passed after 0.085 seconds.
+􁁛  Test "Inherited methods resolve through the superclass" passed after 0.085 seconds.
+􁁛  Test "Join of unknown types is order-independent" passed after 0.085 seconds.
+􁁛  Test "spacebound clean keeps its existing messages" passed after 0.086 seconds.
+􁁛  Test "A method of the JDK's own class can be replaced" passed after 0.085 seconds.
+􁁛  Test "A method alone, all of its overloads or one" passed after 0.085 seconds.
+􁁛  Test templates() passed after 0.085 seconds.
+􁁛  Test "Join of incompatible primitive arrays falls back to Object" passed after 0.085 seconds.
+􁁛  Test "Runtime-implemented classes have known supertypes" passed after 0.085 seconds.
+􁁛  Test "A class with static members only" passed after 0.085 seconds.
+􁁛  Test "invokeinterface skips private and static methods of superinterfaces" passed after 0.085 seconds.
+􁁛  Test "Hooks do not claim methods that only share a name" passed after 0.085 seconds.
+􁁛  Test "Basic blocks split at branches with right successors" passed after 0.085 seconds.
+􁁛  Test "Cached nested JARs preserve class and service resource lookup" passed after 0.085 seconds.
+􁁛  Test "There is no security manager to ask" passed after 0.085 seconds.
+􁁛  Test "Names that two classes or Swift itself would share" passed after 0.085 seconds.
+􁁛  Test "Subtyping through loaded and external links" passed after 0.085 seconds.
+􁁛  Test "FileTreeWatcher reports file changes and ignores output/cache paths" passed after 0.085 seconds.
+􁁛  Test "What can't be exported is an error if nothing else is" with 6 test cases passed after 0.085 seconds.
+􁁛  Test "The path of the archive is the same before and after its directories exist" passed after 0.085 seconds.
+􁁛  Test "Generic types in comments" passed after 0.085 seconds.
+􁁛  Test "The oldest macOS is that of Swift apps, whatever this computer has" passed after 0.085 seconds.
+􁁛  Test "Only the formats of numbers and calendars go without an adapter" passed after 0.085 seconds.
+􁁛  Test "Inherited methods run in the runtime" passed after 0.085 seconds.
+􁁛  Test "Every function of the header is one that the linker keeps" passed after 0.085 seconds.
+􁁛  Test "The object is the first argument" passed after 0.085 seconds.
+􁁛  Test "A stack trace names the class that has the method in the JDK" passed after 0.085 seconds.
+􁁛  Test "The boot module layer is not initialized" passed after 0.085 seconds.
+􁁛  Test "The number of a thread needs no random numbers" passed after 0.085 seconds.
+􁁛  Test "A class keeps a method it declares or inherits from the program" passed after 0.085 seconds.
+􁁛  Test "an empty --cache-dir is a usage error with the subcommand's own usage" passed after 0.086 seconds.
+􁁛  Test "Only exceptions get Throwable's vtable entries" passed after 0.085 seconds.
+􁁛  Test "File natives follow the JDK build: access0 that returns or throws, and exists0" passed after 0.085 seconds.
+􁁛  Test "describe --json reports the cache and never creates a missing one" passed after 0.086 seconds.
+􁁛  Test "The files of a package" with 2 test cases passed after 0.085 seconds.
+􁁛  Test "Only the JDK's own threads are known to exist" passed after 0.085 seconds.
+􁁛  Test "SharedSecrets stream and writer accessors are null hooks" passed after 0.085 seconds.
+􁁛  Test "Both ways to format a string are hooked, for String only" passed after 0.085 seconds.
+􁁛  Test "cache clean supports dry-run, JSON and preserves unrelated files" passed after 0.086 seconds.
+􁁛  Test "A variable that another path sets decides nothing" passed after 0.085 seconds.
+􁁛  Test "An unknown superclass means the whole object is scanned" passed after 0.085 seconds.
+􁁛  Test "A field that hides an inherited one adds a slot" passed after 0.085 seconds.
+􁁛  Test "Throws the first failure by index" passed after 0.085 seconds.
+􁁛  Test "Control must not pass the last instruction" passed after 0.085 seconds.
+􁁛  Test "A class brings the types of its members" passed after 0.085 seconds.
+􁁛  Test "Unrelated classes use the same numbers" passed after 0.085 seconds.
+􁁛  Test "A value that was checked is not null wherever it goes, until the slot gets another" passed after 0.085 seconds.
+􁁛  Test "Other classes, constructors and the class itself have none" passed after 0.085 seconds.
+􁁛  Test "Card-table constants match runtime/sb_gc.h" passed after 0.085 seconds.
+􁁛  Test "Only instance reference fields are listed" passed after 0.085 seconds.
+􁁛  Test "A hook declares its function unless every module does" passed after 0.085 seconds.
+􁁛  Test "A slow item does not hold up the others" passed after 0.085 seconds.
+􁁛  Test "Tells how a default build gets a class" passed after 0.085 seconds.
+􁁛  Test offsetsAgreeWithTheRuntime() passed after 0.085 seconds.
+􁁛  Test "What the runtime looks up on any object has a number of its own" passed after 0.085 seconds.
+􁁛  Test "Empty input maps to empty output" passed after 0.086 seconds.
+􁁛  Test "Maps in order at any width" passed after 0.086 seconds.
+􁁛  Test "Superclasses in Swift" passed after 0.086 seconds.
+􁁛  Test "A cached -O0 object is not reused at -O2" passed after 0.089 seconds.
+􁁛  Test "Code that branches inside an instruction leaves nothing behind" passed after 0.088 seconds.
+􁁛  Test "Pinned pack numbers stay exact and new signatures are above them" passed after 0.089 seconds.
+􁁛  Test "The formatter prints dates and numbers, and only its symbols of a locale are left out" passed after 0.089 seconds.
+􁁛  Test "Groups blockers that one fix unlocks" passed after 0.089 seconds.
+􁁛  Test "Methods of one object differ, wherever they are declared" passed after 0.089 seconds.
+􁁛  Test "Honors an explicit path" passed after 0.089 seconds.
+􁁛  Test "Rejects a missing explicit path" passed after 0.089 seconds.
+􁁛  Test "Reflection and atomic hooks do not claim program classes" passed after 0.089 seconds.
+􁁛  Test "Nested factory class names use the binary name from the index" passed after 0.089 seconds.
+􁁛  Test "Inherited references and arrays are listed" passed after 0.090 seconds.
+􁁛  Test "A damaged index is a miss" passed after 0.089 seconds.
+􁁛  Test "Reads factories, imports and auto-configuration conditions" passed after 0.089 seconds.
+􁁛  Test "Statistics that are named as an input are not overwritten" passed after 0.089 seconds.
+􁁛  Test "Pack manifests validate library digests and reject tampering" passed after 0.089 seconds.
+􁁛  Test "Many conditions with variables of their own need few rounds" passed after 0.090 seconds.
+􁁛  Test "Other files of an input directory are not overwritten by --stats-json" passed after 0.089 seconds.
+􁁛  Test "The compiler knows every class that the runtime makes objects of" passed after 0.090 seconds.
+􁁛  Test "outOfBoundsMessage constants survive the real bytecode" passed after 0.090 seconds.
+􁁛  Test "cache clean refuses a directory with other files and no marker, unless forced" passed after 0.091 seconds.
+􁁛  Test "JDK 21+ List subtyping through SequencedCollection and immutable lists" passed after 0.090 seconds.
+􁁛  Test "Resolves clang from PATH by default" passed after 0.089 seconds.
+􁁛  Test "A build writes over the statistics that the last build left in an input directory" passed after 0.089 seconds.
+􁁛  Test metadataAndInvocationAreIndependent() passed after 0.102 seconds.
+􁁛  Test genericArgumentsAndMethodVariables() passed after 0.106 seconds.
+􁁛  Test "Drains more than a pipe buffer before the child exits" passed after 0.110 seconds.
+􁁛  Test "An abstract class method overrides an interface default" passed after 0.106 seconds.
+􁁛  Test "A unique interface default provides the slot" passed after 0.105 seconds.
+􁁛  Test dynamicClassNameIsReportedUnresolved() passed after 0.106 seconds.
+􁁛  Test onlyComputedClassNamesProduceWarnings() passed after 0.105 seconds.
+􁁛  Test "Two unrelated defaults leave the slot empty" passed after 0.105 seconds.
+􁁛  Test "A concrete library class does not provide an inherited abstract method" passed after 0.105 seconds.
+􁁛  Test "Bytecode in this compilation provides the slot" passed after 0.104 seconds.
+􁁛  Test "The more specific interface default wins" passed after 0.104 seconds.
+􁁛  Test bytecodeInferenceSeparatesLookupAndInvocation() passed after 0.106 seconds.
+􁁛  Test springRoots() passed after 0.064 seconds.
+􁁛  Test buildSpringFixture() passed after 0.064 seconds.
+􁁛  Test "Interface calls resolve through the receiver hierarchy" passed after 0.055 seconds.
+􁁛  Test "Virtual calls discover overrides in instantiated subclasses" passed after 0.054 seconds.
+􁁛  Test "Unrooted lib over a directory still allowed" passed after 0.078 seconds.
+􁁛  Test "An interface call reaches a body inherited from a superclass outside the interface" passed after 0.054 seconds.
+􁁛  Test "Only application text names classes outside Class.forName" passed after 0.054 seconds.
+􁁛  Test "A virtual call reaches only classes that have objects" passed after 0.054 seconds.
+􁁛  Test "Thymeleaf expression objects keep their public methods" passed after 0.054 seconds.
+􁁛  Test "invokedynamic is recorded, not followed" passed after 0.054 seconds.
+􁁛  Test "Object-rooted sites reach overrides under unloaded supers" passed after 0.054 seconds.
+􁁛  Test "Calls to unloaded classes are recorded external" passed after 0.054 seconds.
+􁁛  Test "Layout key ignores method body changes but changes with member shape or hierarchy" passed after 0.054 seconds.
+􁁛  Test "Spring Data repository implementations keep called interface methods" passed after 0.054 seconds.
+􁁛  Test "Static calls and instantiation pull in targets and clinits" passed after 0.054 seconds.
+􁁛  Test "A reached interface keeps its superinterfaces" passed after 0.054 seconds.
+􁁛  Test "Layout cache round-trips slots, shared numbers and enum classes" passed after 0.054 seconds.
+􁁛  Test "Jackson keeps public accessors of actuator and health response types" passed after 0.054 seconds.
+􁁛  Suite "SHA-256" passed after 0.112 seconds.
+􁁛  Suite "Runtime annotations" passed after 0.112 seconds.
+􁁛  Test duplicatesAndSentinels() passed after 0.029 seconds.
+􁁛  Suite "Disassembler edge cases" passed after 0.112 seconds.
+􁁛  Suite "Names of temporary files" passed after 0.113 seconds.
+􁁛  Suite "Optimization IR" passed after 0.113 seconds.
+􁁛  Test "SPACEBOUND_CACHE_DIR wins over the user's cache directory" passed after 0.029 seconds.
+􁁛  Test "Cache location records whether --cache-dir, the environment, or the default supplied it" passed after 0.029 seconds.
+􁁛  Test "A marked cache is cleaned, and its own files and the user's are kept" passed after 0.029 seconds.
+􁁛  Test nestedArchive() passed after 0.029 seconds.
+􁁛  Test "Dry-run describes what clean would remove and real clean keeps unrelated files" passed after 0.029 seconds.
+􁁛  Test "Passes thousands of arguments, also ones with spaces, quotes and backslashes" passed after 0.110 seconds.
+􁁛  Test "A cache from before the marker is cleaned, and a dry run writes nothing" passed after 0.029 seconds.
+􁁛  Test "Describing a cache is read-only and counts only compiler categories" passed after 0.029 seconds.
+􁁛  Suite "Loops" passed after 0.113 seconds.
+􁁛  Suite IRForwardingTests passed after 0.113 seconds.
+􁁛  Suite "Optimization level" passed after 0.113 seconds.
+􁁛  Suite DigestCacheTests passed after 0.113 seconds.
+􁁛  Suite "Class-file parsing" passed after 0.113 seconds.
+􁁛  Test "A directory that is not a cache is not cleaned, unless forced" passed after 0.029 seconds.
+􁁛  Test "A damaged delta is ignored as a safe miss" passed after 0.028 seconds.
+􁁛  Test "Body edits append a delta and leave the base archive untouched" passed after 0.028 seconds.
+􁁛  Test "Huge cache counts are rejected before reserving storage" passed after 0.028 seconds.
+􁁛  Suite "Summaries" passed after 0.113 seconds.
+􁁛  Suite "Opcode table" passed after 0.113 seconds.
+􁁛  Suite "Format closure" passed after 0.113 seconds.
+􁁛  Suite "Constant regular expressions" passed after 0.113 seconds.
+􁁛  Suite "Default build JDK version" passed after 0.113 seconds.
+􁁛  Suite "Object cache" passed after 0.113 seconds.
+􁁛  Suite "Class index" passed after 0.113 seconds.
+􁁛  Suite "Vtable slot numbering" passed after 0.113 seconds.
+􁁛  Suite "Mangling" passed after 0.113 seconds.
+􁁛  Suite "Reachability session continuation" passed after 0.113 seconds.
+􁁛  Suite "Type dataflow" passed after 0.113 seconds.
+􁁛  Suite "Missing classes" passed after 0.113 seconds.
+􁁛  Suite "Input diagnostics" passed after 0.113 seconds.
+􁁛  Suite "Library metadata extensions" passed after 0.113 seconds.
+􁁛  Suite "Lines of calls" passed after 0.113 seconds.
+􁁛  Suite JarManifestTests passed after 0.113 seconds.
+􁁛  Suite "CLI cache commands" passed after 0.113 seconds.
+􁁛  Suite "Weak references in the reference map" passed after 0.113 seconds.
+􁁛  Suite "Format collection cache" passed after 0.113 seconds.
+􁁛  Suite ExpressionNamesTests passed after 0.113 seconds.
+􁁛  Suite "Hierarchy and resolution" passed after 0.113 seconds.
+􁁛  Suite "What the JDK finds by name" passed after 0.113 seconds.
+􁁛  Suite "Calls without a table" passed after 0.113 seconds.
+􁁛  Suite "Copies of stack values" passed after 0.113 seconds.
+􁁛  Suite "Added methods of runtime classes" passed after 0.113 seconds.
+􁁛  Suite "Libraries for Swift" passed after 0.113 seconds.
+􁁛  Suite "Methods inherited from Throwable and Enum" passed after 0.113 seconds.
+􁁛  Suite "Dead branches" passed after 0.113 seconds.
+􁁛  Suite "JDK methods that are one runtime call" passed after 0.113 seconds.
+􁁛  Suite "Reference maps" passed after 0.113 seconds.
+􁁛  Suite "Parallel map" passed after 0.113 seconds.
+􁁛  Suite "Shared vtable numbers" passed after 0.113 seconds.
+􁁛  Suite "What the code knows about the slots of a method" passed after 0.113 seconds.
+􁁛  Suite "Runtime/codegen shared constants" passed after 0.113 seconds.
+􁁛  Suite "JDK inventory" passed after 0.113 seconds.
+􁁛  Suite "String layout" passed after 0.113 seconds.
+􁁛  Suite "Spring resources" passed after 0.113 seconds.
+􁁛  Suite "Index of the objects of earlier builds" passed after 0.113 seconds.
+􁁛  Suite "Output paths" passed after 0.113 seconds.
+􁁛  Suite ReflectionRequirementTests passed after 0.113 seconds.
+􁁛  Suite "Concrete vtable slots" passed after 0.113 seconds.
+􁁛  Suite SpringReflectionTests passed after 0.113 seconds.
+􁁛  Test "A large delta compacts back into the base archive" passed after 0.029 seconds.
+􁁛  Suite "Lib jar policy" passed after 0.113 seconds.
+􁁛  Suite "Layout cache" passed after 0.113 seconds.
+􁁛  Suite "Reachability" passed after 0.113 seconds.
+􁁛  Suite "Embedded resource storage" passed after 0.113 seconds.
+􁁛  Suite "Reachability summary store" passed after 0.113 seconds.
+􁁛  Test "The fingerprint covers inputs, options and the runtime" passed after 0.034 seconds.
+􁁛  Suite "Default cache" passed after 0.117 seconds.
+􁁛  Test "Shell expansion skips supers outside java.base" passed after 0.157 seconds.
+􁁛  Test "Watch help and restart validation" passed after 0.173 seconds.
+􁁛  Test "Probes version and target triple" passed after 0.180 seconds.
+spacebound: warning: -o /var/folders/3f/7dw5_v3d6qq3ymb859wvtztr0000gn/T/spacebound-inv-2421EEDD-A10C-419F-8A67-37AB0087494E/out-full is inside input directory /private/var/folders/3f/7dw5_v3d6qq3ymb859wvtztr0000gn/T/spacebound-inv-2421EEDD-A10C-419F-8A67-37AB0087494E; the executable becomes a resource of the next build
+Error: InvSunA.touchA()V @0: class literals need reflection (unsupported): sun.util.spi.CalendarProvider
+InvSunB.touch()V @0: class literals need reflection (unsupported): sun.util.calendar.BaseCalendar
+􁁛  Test "A cached probe notices a compiler change behind an unchanged wrapper" passed after 0.431 seconds.
+􁁛  Suite "Clang discovery" passed after 0.433 seconds.
+spacebound: warning: -o /var/folders/3f/7dw5_v3d6qq3ymb859wvtztr0000gn/T/spacebound-inv-2421EEDD-A10C-419F-8A67-37AB0087494E/out-fast is inside input directory /private/var/folders/3f/7dw5_v3d6qq3ymb859wvtztr0000gn/T/spacebound-inv-2421EEDD-A10C-419F-8A67-37AB0087494E; the executable becomes a resource of the next build
+Error: InvSunA.touchA()V @0: class literals need reflection (unsupported): sun.util.spi.CalendarProvider
+􁁛  Test "fail-fast stops codegen before full inventory" passed after 0.525 seconds.
+􁁛  Suite "Build inventory mode" passed after 0.526 seconds.
+􁁛  Test "Running a command leaves no file open" passed after 0.609 seconds.
+􁁛  Suite "Process runners" passed after 0.610 seconds.
+􁁛  Test "Cross-class dependencies: body edit reuses callers, structural edit invalidates them" passed after 4.856 seconds.
+􁁛  Test "Pack create caches, probe roots compile, and another project reuses the pack" passed after 4.965 seconds.
+􁁛  Suite "Dependency packs" passed after 4.967 seconds.
+􁁛  Test "Watch restarts an opted-in process and keeps it on build errors" passed after 5.120 seconds.
+􁁛  Test "Watch debounces a burst of writes into one rebuild" passed after 5.142 seconds.
+􁁛  Test "Cross-class field layout: a moved field regenerates the classes that read it" passed after 5.156 seconds.
+􁁛  Test "Reachability summaries verify, reuse across body edits, and miss safely" passed after 5.775 seconds.
+􁁛  Test "Backend worker batching honors count, byte and pipeline overrides" passed after 7.367 seconds.
+􁁛  Test "Watch keeps the running process without --restart and forwards -- arguments once" passed after 7.927 seconds.
+􁁛  Suite "Watch watcher and session" passed after 7.928 seconds.
+􁁛  Test "Lazy jar ingest sees the same JDK supers as eager dirs" passed after 8.004 seconds.
+􁁛  Suite "Lazy jar hierarchy shells" passed after 8.005 seconds.
+􁁛  Test "Profile flags, precedence, stats, cache layers and failed builds" passed after 16.911 seconds.
+􁁛  Suite "Development profile and incremental artifacts" passed after 16.912 seconds.
+􁁛  Test run with 282 tests in 65 suites passed after 16.912 seconds.
+spacebound 0.1.0
+runtime ABI version: 25
+swift: swift-driver version: 1.168.6 Apple Swift version 6.4.4 (swiftlang-6.4.4.3.6 clang-2100.5.3.3)
+clang: /usr/bin/clang
+clang version: Apple clang version 21.0.0 (clang-2100.5.3.3)
+target: arm64-apple-darwin27.3.0
+==> check-happy.py
+ok Main 0.5s
+ok Ops 0.5s
+ok LambdaHooks 0.5s
+ok Numbers 0.5s
+ok Dispatch 0.5s
+ok Traces 0.5s
+ok StreamOps 0.8s
+ok CollectionsCore 0.9s
+ok LangCore 0.9s
+ok EnumBasics 0.5s
+ok ConcurrencyCore 1.1s
+ok RecordValues 0.5s
+ok ObjectStreams 1.8s
+ok FwProxy 0.5s
+ok GcGraph 0.7s
+ok app.Main 0.8s
+ok ReflectCalls 1.2s
+HAPPY PASSED (17 programs, 3 s; not the full gate)
+==> check-happy.py: exit 0 after 2 s
+==> check-spring.sh
+ok ReflectArrays
+ok ReflectArrays-gc-stress
+ok ConcurrentMaps
+ok ConcurrentMaps-gc-stress
+ok Locks
+ok Locks-gc-stress
+ok PropertyEditors
+ok PropertyEditors-gc-stress
+ok CollectionViews
+ok CollectionViews-gc-stress
+ok CauseChain
+ok CauseChain-gc-stress
+ok References
+ok References-gc-stress
+ok ExceptionMethods
+ok ExceptionMethods-gc-stress
+ok Locations
+ok Locations-gc-stress
+ok Urls
+ok Urls-gc-stress
+ok Formats
+ok Formats-gc-stress
+ok Atomics
+ok Atomics-gc-stress
+ok ByteStreams
+ok ByteStreams-gc-stress
+ok FileStreams
+ok FileStreams-gc-stress
+ok CharSequences
+ok CharSequences-gc-stress
+ok ThreadLocals
+ok ThreadLocals-gc-stress
+ok MethodReferences
+ok MethodReferences-gc-stress
+ok FilePaths
+ok FilePaths-gc-stress
+ok FileOperations
+ok FileOperations-gc-stress
+ok FileContents
+ok FileContents-gc-stress
+ok FileUrls
+ok FileUrls-gc-stress
+ok BigIntegers
+ok BigIntegers-gc-stress
+ok SmallCollections
+ok SmallCollections-gc-stress
+ok NumberMethods
+ok NumberMethods-gc-stress
+ok Decimals
+ok Decimals-gc-stress
+ok Dates
+ok Dates-gc-stress
+ok Values
+ok Values-gc-stress
+ok StaticFields
+ok StaticFields-gc-stress
+ok Patterns
+ok Patterns-gc-stress
+ok PatternMatches
+ok PatternMatches-gc-stress
+ok PatternEscapes
+ok PatternEscapes-gc-stress
+ok Locales
+ok Locales-gc-stress
+ok CharacterClasses
+ok CharacterClasses-gc-stress
+ok SystemState
+ok SystemState-gc-stress
+ok ClassLoading
+ok ClassLoading-gc-stress
+ok Modules
+ok Modules-gc-stress
+ok InheritedEquals
+ok InheritedEquals-gc-stress
+ok ConcurrentQueues
+ok ConcurrentQueues-gc-stress
+ok Futures
+ok Futures-gc-stress
+ok StreamPieces
+ok StreamPieces-gc-stress
+ok TextFormats
+ok TextFormats-gc-stress
+ok InheritedConstants
+ok InheritedConstants-gc-stress
+ok Annotations
+ok Annotations-gc-stress
+ok ProxyClasses
+ok ProxyClasses-gc-stress
+ok StackTexts
+ok StackTexts-gc-stress
+ok StandardStreams
+ok StandardStreams-gc-stress
+ok StreamObjects
+ok StreamObjects-gc-stress
+ok ThreadSubclasses
+ok ThreadSubclasses-gc-stress
+ok ThreadHandlers
+ok ThreadHandlers-gc-stress
+ok ForkJoin
+ok ForkJoin-gc-stress
+ok PoolUsers
+ok PoolUsers-gc-stress
+ok Addresses
+ok Addresses-gc-stress
+ok Sockets
+ok Sockets-gc-stress
+ok Networks
+ok Networks-gc-stress
+ok PrintStreams
+ok PrintStreams-gc-stress
+ok SortedMaps
+ok SortedMaps-gc-stress
+ok HttpRequests
+ok HttpRequests-gc-stress
+ok ArrayKinds
+ok ArrayKinds-gc-stress
+ok HostNames
+ok HostNames-gc-stress
+ok PublicMethods
+ok PublicMethods-gc-stress
+ok PatternNames
+ok PatternNames-gc-stress
+ok FieldAccess
+ok FieldAccess-gc-stress
+ok VariableHandles
+ok VariableHandles-gc-stress
+ok NormalForms
+ok NormalForms-gc-stress
+ok ClassObjects
+ok ClassObjects-gc-stress
+ok ClassTexts
+ok ClassTexts-gc-stress
+ok RawMemory
+ok RawMemory-gc-stress
+ok DirectBuffers
+ok DirectBuffers-gc-stress
+ok MethodHandleCalls
+ok MethodHandleCalls-gc-stress
+ok PlatformProxies
+ok PlatformProxies-gc-stress
+ok MissingClasses
+ok MissingClasses-gc-stress
+ok OtherVersion
+ok OtherVersion-gc-stress
+ok Legacy
+ok Legacy-gc-stress
+ok Packages
+ok Packages-gc-stress
+ok Packages-jar
+ok Packages-jar-gc-stress
+ok DateFormats
+ok DateFormats-gc-stress
+ok EverydayMethods
+ok EverydayMethods-gc-stress
+ok RandomNumbers
+ok RandomNumbers-gc-stress
+ok TextSearch
+ok TextSearch-gc-stress
+ok OpenConcurrency
+ok OpenConcurrency-gc-stress
+ok OpenStreams
+ok OpenStreams-gc-stress
+ok OpenText
+ok OpenText-gc-stress
+ok OpenBuffers
+ok OpenBuffers-gc-stress
+ok OpenFiles
+ok OpenFiles-gc-stress
+ok OpenSystem
+ok OpenSystem-gc-stress
+ok OpenWalk
+ok OpenWalk-gc-stress
+ok Channels
+ok Channels-gc-stress
+ok Cleaners
+ok Cleaners-gc-stress
+ok MappedFiles
+ok MappedFiles-gc-stress
+ok VirtualThreads
+ok VirtualThreads-gc-stress
+ok ProgramEnd
+ok ProgramEnd-gc-stress
+ok LocaleParts
+ok LocaleParts-gc-stress
+ok Bundles
+ok Bundles-gc-stress
+ok ThreadTraces
+ok ThreadTraces-gc-stress
+ok NoParameters
+ok NoParameters-gc-stress
+ok EndingFiles
+ok EndingFiles-gc-stress
+ok JarConnections
+ok JarConnections-gc-stress
+ok GenericTexts
+ok GenericTexts-gc-stress
+ok Interfaces
+ok Interfaces-gc-stress
+ok LoaderPackages
+ok LoaderPackages-gc-stress
+ok NamedMethods
+ok NamedMethods-gc-stress
+ok Management
+ok Management-gc-stress
+ok ModuleLayers
+ok ModuleLayers-gc-stress
+ok ModuleChanges
+ok ModuleChanges-gc-stress
+ok ConstantFields
+ok ConstantFields-gc-stress
+ok SignatureTypes
+ok SignatureTypes-gc-stress
+ok SharedReads
+ok SharedReads-gc-stress
+ok RandomPatterns
+ok RandomPatterns-gc-stress
+ok ConstantPatterns
+ok ConstantPatterns-gc-stress
+ok PatternFlags
+ok PatternFlags-gc-stress
+ok FormatArguments
+ok FormatArguments-gc-stress
+ok FormatByReference
+ok FormatByReference-gc-stress
+ok FormatByInterface
+ok FormatByInterface-gc-stress
+ok FormatInField
+ok FormatInField-gc-stress
+ok FormatInLambda
+ok FormatInLambda-gc-stress
+ok LambdaClasses
+ok LambdaClasses-gc-stress
+ok ZipFileSystems
+ok ZipFileSystems-gc-stress
+ok Charsets
+ok Charsets-gc-stress
+ok DisplayNames
+ok DisplayNames-gc-stress
+ok SystemStreams
+ok SystemStreams-gc-stress
+ok StandardInput
+ok StandardInput-gc-stress
+ok Processes
+ok Processes-gc-stress
+ok Deadlocks
+ok Deadlocks-gc-stress
+ok InheritedFields
+ok InheritedFields-gc-stress
+ok ParentTypes
+ok ParentTypes-gc-stress
+ok SpecialCalls
+ok SpecialCalls-gc-stress
+ok ObjectCalls
+ok ObjectCalls-gc-stress
+ok Encryption
+ok Encryption-gc-stress
+ok PublicKeys
+ok PublicKeys-gc-stress
+ok ThreadDetails
+ok ThreadDetails-gc-stress
+ok HttpClients
+ok HttpClients-gc-stress
+ok ArrayTypes
+ok ArrayTypes-gc-stress
+ok SystemFigures
+ok SystemFigures-gc-stress
+ok ResourceTimes
+ok ResourceTimes-gc-stress
+ok InheritedByInterface
+ok InheritedByInterface-gc-stress
+ok InterfaceSuper
+ok InterfaceSuper-gc-stress
+ok NamedStatics
+ok NamedStatics-gc-stress
+ok OtherModules
+ok OtherModules-gc-stress
+ok WebServers
+ok WebServers-gc-stress
+ok FastArithmetic
+ok FastArithmetic-gc-stress
+ok InterfaceRefs
+ok InterfaceRefs-gc-stress
+ok NamedLookups
+ok NamedLookups-gc-stress
+ok FileWatching
+ok FileWatching-gc-stress
+ok MoreServices
+ok MoreServices-gc-stress
+ok ByteViews
+ok ByteViews-gc-stress
+ok UnsafeMembers
+ok UnsafeMembers-gc-stress
+ok ClosedMembers
+ok ClosedMembers-gc-stress
+ok RevealedHandles
+ok RevealedHandles-gc-stress
+ok ConstantCharsets
+ok ConstantCharsets-gc-stress
+ok MoreCharsets-once
+ok SocketExtras
+ok SocketExtras-gc-stress
+ok NamesByDns
+ok NamesByDns-gc-stress
+ok OwnCharsets
+ok OwnCharsets-gc-stress
+ok BeanProperties
+ok BeanProperties-gc-stress
+ok ClosedMembers-options
+ok ClosedMembers-options-gc-stress
+ok ClosedMembers-jar
+ok ClosedMembers-jar-gc-stress
+ok MadeLambdas
+ok MadeLambdas-gc-stress
+ok MemberLists
+ok MemberLists-gc-stress
+ok NamedCalls
+ok NamedCalls-gc-stress
+ok NeverMade-jar
+ok NeverMade-jar-gc-stress
+ok QuotedClasses
+ok QuotedClasses-gc-stress
+--- /var/tmp/sb-audit2/work/after-cold/spacebound-spring/AllLanguages-once.want.out	2026-12-30 13:01:48
++++ /var/tmp/sb-audit2/work/after-cold/spacebound-spring/AllLanguages-once.got.out	2026-12-30 13:01:56
+@@ -300,35 +300,35 @@
+ eo-001 8a9339f1
+ eo-Latn-001 ad905fef
+ es 171c1e04
+-es-419 4f167290
+-es-AR fb3fd732
+-es-BO 167b4ff5
+-es-BR 9dfc295d
+-es-BZ 9413e090
+-es-CL 13df7325
+-es-CO a50434a1
+-es-CR 360a2c86
+-es-CU 776176c8
+-es-DO ac497498
++es-419 8d57fb20
++es-AR 44a4e8c2
++es-BO 14bcb585
++es-BR fad154d
++es-BZ e9ff9480
++es-CL cc6935
++es-CO ebe45a11
++es-CR d640daf6
++es-CU cdb24238
++es-DO 41b32908
+ es-EA 85994989
+-es-EC 5d13ae48
++es-EC e301aed8
+ es-ES 143a08e0
+ es-GQ 956cdc1b
+-es-GT 94942173
+-es-HN f6453d44
++es-GT 522e3e83
++es-HN 8e113434
+ es-IC 33595fe
+ es-Latn-ES 59cb556b
+-es-MX 47955110
+-es-NI 7e6391b
+-es-PA 8e51e55c
+-es-PE f65988a4
++es-MX fb593c80
++es-NI f89b792b
++es-PA b414ba4c
++es-PE 7f39d814
+ es-PH b36e4395
+-es-PR 6b5585d9
+-es-PY 416cb1b5
+-es-SV 478c90a5
+-es-US 19710d9e
+-es-UY 4e97ce83
+-es-VE ba158b38
++es-PR 26b50369
++es-PY 93da7625
++es-SV 8ab00cb5
++es-US f76c5b0e
++es-UY 27e1d813
++es-VE 46a5c8c8
+ et ab69c887
+ et-EE aaf4ab20
+ et-Latn-EE 20894d51
+@@ -781,19 +781,19 @@
+ ps-Arab-AF ab15e6e7
+ ps-PK 625cb7eb
+ pt 708b80e0
+-pt-AO 80e78e0d
+-pt-BR 8ffa046a
+-pt-CH 29b10d9d
+-pt-CV 88ffeb79
+-pt-GQ 390b7c9e
+-pt-GW 24bcb3f9
+-pt-LU 1021f253
+-pt-Latn-BR 91e4b969
+-pt-MO f0ad6247
+-pt-MZ f201147e
+-pt-PT 347e1807
+-pt-ST 75b18a04
+-pt-TL 796f84d9
++pt-AO 5ef638f
++pt-BR c79d77d5
++pt-CH 9cdbbddb
++pt-CV 48cf693b
++pt-GQ bde0b760
++pt-GW e6efb2fb
++pt-LU 511b6995
++pt-Latn-BR 36d11bde
++pt-MO 15b2b445
++pt-MZ abb44680
++pt-PT bfaef449
++pt-ST ebc5b4c2
++pt-TL 26166f57
+ qu 76a5360
+ qu-BO 68a790d8
+ qu-EC 2595f769
+@@ -856,7 +856,7 @@
+ sd-IN 1b58aaff
+ sd-PK eb3594ae
+ se f4312758
+-se-FI 1da8ae38
++se-FI 6d8af240
+ se-Latn-NO fba8f124
+ se-NO 1f1dacc6
+ se-SE 151fde05
+@@ -906,12 +906,12 @@
+ sq-XK 79832213
+ sr 44895519
+ sr-Cyrl 537ef1d6
+-sr-Cyrl-BA ac05af96
++sr-Cyrl-BA c186add6
+ sr-Cyrl-ME e63f88ae
+ sr-Cyrl-RS 66c08208
+ sr-Cyrl-XK 30717cc2
+ sr-Latn e8bc7383
+-sr-Latn-BA 150af8d9
++sr-Latn-BA 5341e279
+ sr-Latn-ME 757d76
+ sr-Latn-RS b66e7754
+ sr-Latn-XK 95d27035
+@@ -928,7 +928,7 @@
+ sv-SE a9573549
+ sw 5ddbc653
+ sw-CD 4af0f547
+-sw-KE afa3e508
++sw-KE 57b02524
+ sw-Latn-TZ 330cd53d
+ sw-TZ 5f4e9fcc
+ sw-UG d7818435
+@@ -984,37 +984,37 @@
+ uk-Cyrl-UA a12fb518
+ uk-UA 8e6358a3
+ und e5c3650a
+-ur ecfe6b61
+-ur-Arab-PK 54fa67f1
+-ur-IN 8d9a7021
+-ur-PK f682a6a8
+-uz 6ecff4b
+-uz-AF 10d9ac40
++ur 54d87a1
++ur-Arab-PK acf81eb1
++ur-IN 9d69d6e1
++ur-PK 2b60b2e8
++uz 99af71df
++uz-AF 7fb9baac
+ uz-Arab 7d9551af
+ uz-Arab-AF f23e10de
+ uz-Cyrl dbc2f5ac
+ uz-Cyrl-UZ 8e3e98f5
+-uz-Latn f8be4c2f
+-uz-Latn-UZ bc2ab6cf
+-uz-UZ d3d6ac7
++uz-Latn c374e99b
++uz-Latn-UZ 696e9da3
++uz-UZ 94fe3bf3
+ vai eec32e05
+ vai-LR addcfd99
+ vai-Latn 35c13490
+ vai-Latn-LR 45848a7f
+ vai-Vaii 9266f631
+ vai-Vaii-LR 510b5155
+-vi 31525a72
+-vi-Latn-VN bba63513
+-vi-VN a05fa8d5
++vi 14443592
++vi-Latn-VN 4bd29f73
++vi-VN 8e9c3975
+ vun bca0f95c
+ vun-Latn-TZ 91bde1d9
+ vun-TZ 5b7ac40d
+ wae 8c140226
+ wae-CH 95ff8f3
+ wae-Latn-CH a0ccf60d
+-wo 3d4f784c
+-wo-Latn-SN 99518198
+-wo-SN 961f50b0
++wo 21cf71ac
++wo-Latn-SN d206a1b8
++wo-SN 12fab90
+ xh 72fbcb4
+ xh-Latn-ZA 8449069e
+ xh-ZA 5124dc07
+@@ -1027,55 +1027,55 @@
+ yi b25f84e4
+ yi-001 f8dea28b
+ yi-Hebr-001 f91e238
+-yo b40db369
+-yo-BJ 31470404
+-yo-Latn-NG bc41bf7b
+-yo-NG db3634d8
+-yrl 7a1006f9
+-yrl-BR 8cab076
+-yrl-CO 4e55bf3d
+-yrl-Latn-BR be1db51c
+-yrl-VE 484e8085
+-yue c4bf7750
+-yue-CN 62c90360
+-yue-HK 802f193b
+-yue-Hans 6a2dbc7
+-yue-Hans-CN 8c737e21
+-yue-Hant 838606a9
+-yue-Hant-HK 80c42e48
++yo 6565fe8b
++yo-BJ 44760f34
++yo-Latn-NG 4b100859
++yo-NG c8f17e3a
++yrl b6ab5b59
++yrl-BR 52a67ed6
++yrl-CO 918ef79d
++yrl-Latn-BR b7c07f7c
++yrl-VE b5baaa25
++yue d48eebd0
++yue-CN 382c39e0
++yue-HK 68b6b8bb
++yue-Hans f0102507
++yue-Hans-CN 58a586e1
++yue-Hant dc43b929
++yue-Hant-HK 96ffcfc8
+ zgh a8eaa11f
+ zgh-MA f452f202
+ zgh-Tfng-MA 65537f90
+-zh 405204f1
+-zh-CN f8f1de1b
+-zh-HK 49029868
+-zh-Hans 5467742d
+-zh-Hans-CN f81e5cd9
+-zh-Hans-HK 72686380
+-zh-Hans-MO e2f697df
+-zh-Hans-SG 1c65e2fc
+-zh-Hant 7931b234
+-zh-Hant-HK c071f824
+-zh-Hant-MO da88701b
+-zh-Hant-TW ff1d3155
+-zh-MO c4e9dc71
+-zh-TW c33cbc12
+-zu 9fed1cb5
+-zu-Latn-ZA 1cfc61e4
+-zu-ZA 6ce3c68
++zh fabad021
++zh-CN bc43d5cb
++zh-HK 610ba28
++zh-Hans 2b262e1d
++zh-Hans-CN df83e5c9
++zh-Hans-HK 9a870690
++zh-Hans-MO 5b44606f
++zh-Hans-SG 96241a8c
++zh-Hant 40af31f4
++zh-Hant-HK 17e5ee64
++zh-Hant-MO b979265b
++zh-Hant-TW 419e4515
++zh-MO 2f985e31
++zh-TW 19e42fd2
++zu 1cb5db61
++zu-Latn-ZA 6ec0f510
++zu-ZA 78def3c
+  e5c3650a
+ xx 21fc18df
+ xx-PL 82398806
+ tlh e8280b6d
+ pl-US 9d9e815
+-zh-Hant 7931b234
+-zh-Hans-DE 69763801
++zh-Hant 40af31f4
++zh-Hans-DE 7a57af71
+ sr-Latn-XX 5a9dac97
+ ar-EG-u-nu-latn b0a33c7
+ hi-IN-u-nu-deva d76530b1
+-de-u-nu-thai df4e411a
++de-u-nu-thai a6fd69a0
+ en-150 e63566fd
+-es-BR 9dfc295d
++es-BR fad154d
+ en-US-POSIX 5f60b876
+ no 9f27a48d
+ nb-SJ 2408b799
+FAIL AllLanguages-once: stdout differs
+ok NamedLibrary
+ok NamedLibrary-gc-stress
+ok RandomValues
+ok RandomValues-gc-stress
+ok NestedResources
+ok NestedResources-gc-stress
+ok Resources
+ok Resources-gc-stress
+ok Resources-jar
+ok Resources-jar-gc-stress
+ok Services
+ok Services-gc-stress
+ok Resolvers
+ok Resolvers-gc-stress
+ok Factories
+ok Factories-gc-stress
+ok LibraryCalls
+ok LibraryCalls-gc-stress
+ok Framework
+ok Framework-gc-stress
+ok NewInstance
+ok NewInstance-gc-stress
+ok Logging
+ok Logging-gc-stress
+ok Expressions
+ok Expressions-gc-stress
+ok ConcurrentMaps-reflection
+ok CollectionViews-reflection
+ok BeanProperties-reflection
+ok Members-reflection
+ok TypeAnnotations-reflection
+ok GenericTypes-reflection
+ok FormatArguments-size
+ok FormatInField-size
+ok missing-error
+SPRING FAILED
+==> check-spring.sh: exit 1 after 77 s
+==> check-watch.sh
+PHASE 6 WATCH PASSED
+==> check-watch.sh: exit 0 after 8 s
+==> check-phase4.sh
+ok ops (exit 0)
+ok divzero (exit 1)
+ok divzeronest (exit 1)
+ok volops (exit 0)
+ok volspin (exit 0)
+ok volpub (exit 0)
+ok nomain (rejected)
+==> check-phase4.sh: exit 0 after 1 s
+==> check-core.sh
+ok LangCore
+ok CollectionsCore
+ok ConcurrencyCore
+ok IdentityHashes
+ok MonitorNesting
+ok StringStorage
+ok Latin1Appends
+ok LangCore-gc-stress
+ok CollectionsCore-gc-stress
+ok ConcurrencyCore-gc-stress
+ok IdentityHashes-gc-stress
+ok StringStorage-gc-stress
+ok Latin1Appends-gc-stress
+ok MonitorNesting-gc-stress
+CORE PASSED
+==> check-core.sh: exit 0 after 7 s
+==> check-classes.sh
+ok ClassPrint
+ok ClassPrint-reflection
+ok ClassUse
+ok ClassUse-reflection
+ok BuiltinInterfaces
+ok BuiltinInterfaces-reflection
+ok RecordValues
+ok RecordValues-reflection
+ok InitRace
+ok InitRace-reflection
+ok InitOrder
+ok InitOrder-reflection
+ok ClassPrint-gc-stress
+ok BuiltinInterfaces-gc-stress
+ok InitRace-gc-stress
+ok InitOrder-gc-stress
+CLASSES PASSED
+==> check-classes.sh: exit 0 after 11 s
+==> check-java-ir.sh
+ok LeafOps -O0
+  "cross_class_inlines" : 0,
+  "java_ir_fallbacks" : 0,
+  "methods_emitted" : 15,
+  "methods_via_java_ir" : 15,
+ok LeafOps -O2
+  "cross_class_inlines" : 0,
+  "java_ir_fallbacks" : 0,
+  "methods_emitted" : 15,
+  "methods_via_java_ir" : 15,
+ok Shapes -O0
+  "cross_class_inlines" : 0,
+  "java_ir_fallbacks" : 0,
+  "methods_emitted" : 1078,
+  "methods_via_java_ir" : 1069,
+ok Shapes -O2
+  "cross_class_inlines" : 54,
+  "java_ir_fallbacks" : 0,
+  "methods_emitted" : 1078,
+  "methods_via_java_ir" : 1069,
+ok Cleanup -O0
+  "cross_class_inlines" : 0,
+  "java_ir_fallbacks" : 0,
+  "methods_emitted" : 66,
+  "methods_via_java_ir" : 66,
+ok Cleanup -O2
+  "cross_class_inlines" : 4,
+  "java_ir_fallbacks" : 0,
+  "methods_emitted" : 66,
+  "methods_via_java_ir" : 66,
+ok Summaries -O0
+  "cross_class_inlines" : 0,
+  "java_ir_fallbacks" : 0,
+  "methods_emitted" : 14,
+  "methods_via_java_ir" : 14,
+ok Summaries -O2
+  "cross_class_inlines" : 0,
+  "java_ir_fallbacks" : 0,
+  "methods_emitted" : 14,
+  "methods_via_java_ir" : 14,
+ok Inlines -O0
+  "cross_class_inlines" : 0,
+  "java_ir_fallbacks" : 0,
+  "methods_emitted" : 1546,
+  "methods_via_java_ir" : 1537,
+ok Inlines -O2
+  "cross_class_inlines" : 85,
+  "java_ir_fallbacks" : 0,
+  "methods_emitted" : 1546,
+  "methods_via_java_ir" : 1537,
+ok LoopEdges -O0
+  "cross_class_inlines" : 0,
+  "java_ir_fallbacks" : 0,
+  "methods_emitted" : 18,
+  "methods_via_java_ir" : 18,
+ok LoopEdges -O2
+  "cross_class_inlines" : 0,
+  "java_ir_fallbacks" : 0,
+  "methods_emitted" : 18,
+  "methods_via_java_ir" : 18,
+ok SpinStop -O0
+  "cross_class_inlines" : 0,
+  "java_ir_fallbacks" : 0,
+  "methods_emitted" : 11,
+  "methods_via_java_ir" : 11,
+ok SpinStop -O2
+  "cross_class_inlines" : 0,
+  "java_ir_fallbacks" : 0,
+  "methods_emitted" : 11,
+  "methods_via_java_ir" : 11,
+ok LoopEdges strips of 3 -O0
+ok SpinStop -O0 stress=97
+ok SpinStop -O0 stress=1000
+ok LoopEdges strips of 3 -O2
+ok SpinStop -O2 stress=97
+ok SpinStop -O2 stress=1000
+ok -O2 default
+ok -O2 --no-java-ir
+ok summaries
+ok inlined edit 2
+ok inlined edit 3
+JAVA IR PASSED
+==> check-java-ir.sh: exit 0 after 27 s
+==> check-phase8.sh
+ok cold (misses=29)
+ok warm (hits=29, link-only clang)
+ok par (misses=29)
+ok par (identical objects to sequential run)
+ok par (exit 0)
+ok clean
+ok clean-again
+ok plain
+ok up-to-date
+ok overwritten
+ok unrelated
+ok body-edit
+ok edit-back
+ok no-cache
+==> check-phase8.sh: exit 0 after 18 s
+==> check-swift.sh
+ok library
+ok skipped members
+ok names
+ok header Demo
+ok header ShapeKit
+ok nothing to do
+ok a missing file
+ok refuses: demo.Numbers.hidden() is not public
+ok refuses: the inputs and the JDK have no such class or method
+ok refuses: is not a package of
+ok app
+ok no warnings
+ok App stress=97
+ok App stress=1000
+ok App calls and threads
+ok Objects stress=97
+ok Objects stress=1000, checked
+ok Objects threads
+ok objects moved
+ok example
+ok advanced Swift interop
+ok --lib Swift input
+ok universal macOS package
+ok iOS simulator package build
+ok iOS device and simulator slices
+SWIFT PASSED
+==> check-swift.sh: exit 0 after 38 s
+==> check-https.sh
+Note: runtime/java/java/lang/invoke/MethodHandles.java uses or overrides a deprecated API.
+Note: Recompile with -Xlint:deprecation for details.
+Note: Some input files use or override a deprecated API that is marked for removal.
+Note: Recompile with -Xlint:removal for details.
+runtime/classes matches its sources
+ok runtime-classes
+ok HttpsRequests
+ok HttpsRequests-gc-stress
+ok ClientRequests
+ok ClientRequests-gc-stress
+ok TrustStores
+ok TrustStores-gc-stress
+ok OwnServer
+ok OwnServer-gc-stress
+==> check-https.sh: exit 0 after 44 s
+==> check-javabase.sh
+fixtures/javabase/src/VirtualThreadPaths.java:53: warning: [removal] countStackFrames() in Thread has been deprecated and marked for removal
+        try { fresh.countStackFrames(); } catch (UnsupportedOperationException e) { System.out.println("frames=unsupported"); }
+                   ^
+fixtures/javabase/src/RuntimeApis.java:9: warning: [removal] Byte(byte) in Byte has been deprecated and marked for removal
+        System.out.println(new Byte((byte) -3) + " " + new Short((short) 1234) + " " + new Integer("42")
+                           ^
+fixtures/javabase/src/RuntimeApis.java:9: warning: [removal] Short(short) in Short has been deprecated and marked for removal
+        System.out.println(new Byte((byte) -3) + " " + new Short((short) 1234) + " " + new Integer("42")
+                                                       ^
+fixtures/javabase/src/RuntimeApis.java:9: warning: [removal] Integer(String) in Integer has been deprecated and marked for removal
+        System.out.println(new Byte((byte) -3) + " " + new Short((short) 1234) + " " + new Integer("42")
+                                                                                       ^
+fixtures/javabase/src/RuntimeApis.java:10: warning: [removal] Long(String) in Long has been deprecated and marked for removal
+                + " " + new Long("-77") + " " + new Float("1.5") + " " + new Double("2.25") + " " + new Character('Z'));
+                        ^
+fixtures/javabase/src/RuntimeApis.java:10: warning: [removal] Float(String) in Float has been deprecated and marked for removal
+                + " " + new Long("-77") + " " + new Float("1.5") + " " + new Double("2.25") + " " + new Character('Z'));
+                                                ^
+fixtures/javabase/src/RuntimeApis.java:10: warning: [removal] Double(String) in Double has been deprecated and marked for removal
+                + " " + new Long("-77") + " " + new Float("1.5") + " " + new Double("2.25") + " " + new Character('Z'));
+                                                                         ^
+fixtures/javabase/src/RuntimeApis.java:10: warning: [removal] Character(char) in Character has been deprecated and marked for removal
+                + " " + new Long("-77") + " " + new Float("1.5") + " " + new Double("2.25") + " " + new Character('Z'));
+                                                                                                    ^
+fixtures/javabase/src/RuntimeApis.java:11: warning: [removal] Float(double) in Float has been deprecated and marked for removal
+        System.out.println(new Float(1.5d) + " " + new Character('q'));
+                           ^
+fixtures/javabase/src/RuntimeApis.java:11: warning: [removal] Character(char) in Character has been deprecated and marked for removal
+        System.out.println(new Float(1.5d) + " " + new Character('q'));
+                                                   ^
+Note: fixtures/javabase/src/ApiGaps.java uses or overrides a deprecated API.
+Note: Recompile with -Xlint:deprecation for details.
+10 warnings
+ok ClassMetadata
+ok HostLocale
+ok OptionalReflection
+ok ThreadCarrier
+ok ApiGaps
+ok VirtualThreadPaths
+ok RuntimeApis
+ok CaseMapping
+ok LibraryGaps
+ok Interrupts
+ok XmlSignatures
+ok AesModes
+ok Sealing
+ok ModuleAccess
+ok ConstantPoolProbe
+JAVABASE PASSED
+==> check-javabase.sh: exit 0 after 26 s
+==> check-gc.sh
+fixtures/gc/src/FinalizerTest.java:8: warning: [removal] finalize() in Object has been deprecated and marked for removal
+        protected void finalize() {
+                       ^
+fixtures/gc/src/FinalizerTest.java:16: warning: [removal] finalize() in Object has been deprecated and marked for removal
+        protected void finalize() {
+                       ^
+2 warnings
+collector core tests passed
+ok core
+ok core threads=1
+ok core threads=4
+ok GcGraph off
+ok GcGraph on
+ok GcGraph stress=1000
+ok GcGraph stress=97
+ok GcArrays off
+ok GcArrays on
+ok GcArrays stress=1000
+ok GcArrays stress=13
+ok GcRuntime off
+ok GcRuntime on
+ok GcRuntime stress=1000
+ok GcRuntime stress=97
+ok GcThreads off
+ok GcThreads on
+ok GcThreads stress=1000
+ok GcThreads stress=97
+ok ThreadStacks off
+ok ThreadStacks on
+ok ThreadStacks stress=1000
+ok ThreadStacks stress=97
+ok Publication off
+ok Publication on
+ok Publication stress=1000
+ok GcSockets off
+ok GcSockets on
+ok GcSockets stress=1000
+ok GcSockets stress=7
+ok GcStrings off
+ok GcStrings on
+ok GcStrings stress=1000
+ok GcStrings stress=1
+ok GcGenerations off
+ok GcGenerations on
+ok GcGenerations stress=1000
+ok GcGenerations stress=97
+ok GcMoves off
+ok GcMoves on
+ok GcMoves stress=20000
+ok GcTables off
+ok GcTables on
+ok GcTables stress=1000
+ok GcTables stress=20000
+ok GcTables stress=97 no verify
+ok GcBuilders off
+ok GcBuilders on
+ok GcBuilders stress=1000
+ok GcBuilders stress=97
+ok StackObjects off
+ok StackObjects on
+ok StackObjects stress=1000
+ok StackObjects stress=97
+ok StackSlots StackSlots on
+ok StackSlots StackSlots stress=1000
+ok StackSlots StackSlots stress=97
+ok AllocDrop off
+ok AllocDrop on
+ok AllocDrop stress=20000
+ok NoGarbage off
+ok NoGarbage on
+ok FinalizerTest FinalizerTest on
+ok FinalizerTest FinalizerTest stress=1000
+ok HeapLimit
+ok OutOfMemory max heap 64m
+ok SoftCache max heap 64m
+ok SoftCache max heap 64m stress=1000
+ok SoftCache max heap 64m stress=97
+ok no garbage
+ok StreamOps off
+ok StreamOps on
+ok StreamOps stress=1000
+ok StreamOps stress=7
+ok StreamOps stress=1
+ok StreamOrder off
+ok StreamOrder on
+ok StreamOrder stress=1000
+ok StreamOrder stress=7
+ok StreamOrder stress=1
+ok StreamTypes off
+ok StreamTypes on
+ok StreamTypes stress=1000
+ok StreamTypes stress=7
+ok StreamTypes stress=1
+peak: 104 MB
+ok peak memory
+GC PASSED
+==> check-gc.sh: exit 0 after 20 s
+==> check-xml.sh
+ok XmlCore
+ok XmlCore-documents
+ok XmlCore-no-default-jdk (rejected)
+XML PASSED
+==> check-xml.sh: exit 0 after 6 s
+==> check-reflection.sh
+fixtures/reflection/src/ReflInvoke.java:131: warning: non-varargs call of varargs method with inexact argument type for last parameter;
+            mCount.invoke(null, new String[]{"z"});
+                                ^
+  cast to Object for a varargs call
+  cast to Object[] for a non-varargs call and to suppress this warning
+1 warning
+ok fields (exit 0)
+ok lookups (exit 0)
+ok many-parameters (exit 0)
+ok invoke (exit 0)
+ok calls (exit 0)
+ok inherited (exit 0)
+ok inherited-parameters (exit 0)
+REFLECTION PASSED
+==> check-reflection.sh: exit 0 after 3 s
+==> check-fwprobe.sh
+Note: fixtures/fwprobe/src/FwProxyClass.java uses or overrides a deprecated API.
+Note: Recompile with -Xlint:deprecation for details.
+ok inject (exit 0)
+ok proxy (exit 0)
+ok anno (exit 0)
+ok annoclass (exit 0)
+ok annomissing (exit 0)
+ok classquery (exit 0)
+ok tpvars (exit 0)
+ok methodtp (exit 0)
+ok canonical (exit 0)
+ok annoenum (exit 0)
+ok builtiniface (exit 0)
+ok domain (exit 0)
+ok proxyclass (exit 0)
+ok missingmember (TNP)
+FWPROBE PASSED
+==> check-fwprobe.sh: exit 0 after 2 s
+==> check-jvm.sh
+Note: fixtures/jvm/src/DirectCalls.java uses unchecked or unsafe operations.
+Note: Recompile with -Xlint:unchecked for details.
+ok Numbers
+ok Arrays1
+ok Flow
+ok ArrayClasses
+ok Thrown
+ok Traces
+ok TraceLines
+ok Concats
+ok TypeChecks
+ok Dispatch
+ok DirectCalls
+ok Identity
+ok Startup
+ok SwitchLabels
+ok LambdaBridges
+ok one.Leaf
+ok Raw
+ok Old1
+ok Old4
+ok Dynamic
+ok Random1
+ok Random2
+ok Random3
+ok HiddenMethods
+ok one.two_Leaf
+ok Edges
+ok LongTexts
+ok Checksums
+ok NullCauses
+ok NullCauses
+ok coverage
+ok ArrayKind (rejected)
+ok ArrayStoreKind (rejected)
+ok FallsOff (rejected)
+ok HalfLong (rejected)
+ok IntAsObject (rejected)
+ok LengthOfString (rejected)
+ok LocalTooFar (rejected)
+ok LongAsInt (rejected)
+ok MixedJoin (rejected)
+ok NeverInit (rejected)
+ok NoSuchField (rejected)
+ok NoSuchMethod (rejected)
+ok NotStatic (rejected)
+ok ObjectAsInt (rejected)
+ok Overflow (rejected)
+ok SplitsLong (rejected)
+ok SwapsLong (rejected)
+ok Underflow (rejected)
+ok UnevenJoin (rejected)
+ok UnsetLocal (rejected)
+ok WrongArgument (rejected)
+ok WrongField (rejected)
+ok WrongReturn (rejected)
+JVM PASSED
+==> check-jvm.sh: exit 0 after 30 s
+==> check-serialization.sh
+Note: fixtures/serialization/src/ObjectStreams.java uses or overrides a deprecated API.
+Note: Recompile with -Xlint:deprecation for details.
+ok ObjectStreams
+ok SerializationHooks
+ok ObjectSuid
+ok SerializationLimits
+SERIALIZATION PASSED
+==> check-serialization.sh: exit 0 after 7 s
+==> check-packs.sh
+ok pack create metadata (331 classes, 1220 roots, 1 resources)
+ok pack cache reuse (seconds 0.096)
+ok cross-project pack build output
+ok cross-project pack build (modules 1, objects 3, seconds 3.386)
+ok project B relink output
+ok module index with pack (1 modules reused)
+ok pack resource read
+ok pack shadowing input
+ok plain --lib duplicate rejection
+ok JDK pack build output
+ok JDK .sbmeta pack (6 classes)
+ok Spring reflection pack output
+ok Spring reflection pack (115 classes)
+PHASE 4 PACKS PASSED
+==> check-packs.sh: exit 0 after 23 s
+==> check-phase5.sh
+ok main (exit 0)
+ok floatnope (exit 0)
+ok floatops (exit 0)
+ok pop2 (exit 0)
+ok arrayclone (exit 0)
+ok sbhooks (exit 0)
+ok errhooks (exit 0)
+ok simplename (exit 0)
+ok ifacecast (exit 0)
+ok lambdahooks (exit 0)
+ok identityhashhooks (exit 0)
+ok systempropertyhooks (exit 0)
+ok threadhooks (exit 0)
+ok asserthook (exit 0)
+ok mathhooks (exit 0)
+ok defaultmethod (exit 0)
+ok seqhooks (exit 0)
+warning: [options] system modules path not set in conjunction with -source 17
+1 warning
+ok latin1 (exit 0)
+ok sbwide (exit 0)
+warning: [options] system modules path not set in conjunction with -source 17
+1 warning
+warning: [options] system modules path not set in conjunction with -source 17
+1 warning
+warning: [options] system modules path not set in conjunction with -source 17
+1 warning
+ok latin1wide (spacebound only)
+ok accesshook (spacebound only)
+ok callerhook (spacebound only)
+ok multi2d (exit 0)
+==> check-phase5.sh: exit 0 after 5 s
+==> check-streams.sh
+ok StreamOps (exit 0)
+ok StreamOrder (exit 0)
+ok StreamTypes (exit 0)
+ok OwnSpliterator (exit 0)
+ok OwnCollector (exit 0)
+ok StreamCalls (exit 0)
+==> check-streams.sh: exit 0 after 6 s
+==> check-phase9.sh
+ok sbmeta (byte-identical)
+ok provenance (21.0.11+10-LTS, 6 classes)
+lib cold seconds 0.400
+lib repeat seconds 0.308
+ok archive symbols (add present, get and toString absent)
+ok parity (exit 0)
+ok app cold (jdk classes 0, misses 3, clang 4, seconds 3.295)
+ok app edit (archive reused, misses 1, clang 2)
+ok app warm (clang 0, link skipped, seconds 0.092)
+phase9: admits absent from this JDK: java/util/Formatter$FormatSpecifierParser jdk/internal/util/DecimalDigits
+ok get archive exports ArrayList.get
+ok getmain parity (exit 0)
+ok getparity parity (exit 0)
+ok arraylist-only default-admit parity (exit 0)
+ok hashmap-only default-admit parity (exit 0)
+ok stringjoiner-only explicit-admit parity (exit 0)
+ok arraydeque-only explicit-admit parity (exit 0)
+PHASE 9 PASSED
+==> check-phase9.sh: exit 0 after 9 s
+==> check-phase6.sh
+ok nullcheck (exit 0)
+ok classliteral (exit 0)
+ok classforname (exit 0)
+ok bootclassarray (exit 0)
+ok reflectarrays (exit 0)
+ok enumprobe (exit 0)
+ok timeunitgetstatic (exit 0)
+ok chronounitgetstatic (exit 0)
+ok booleangetstatic (exit 0)
+ok wrapperhooks (exit 0)
+ok jdkstatics (exit 0)
+ok levelgetstatic (exit 0)
+ok localegetstatic (exit 0)
+ok reflectmembers (exit 0)
+ok proxydemo (exit 0)
+ok multi (exit 0)
+SKIP fulljar: no test.jar at repo root
+==> check-phase6.sh: exit 0 after 2 s
+==> check-v9.sh
+ok ClsProbe
+ok MethProbe
+ok StmProbe
+ok CofProbe
+ok DefProbe
+ok ClsLoader0Probe
+ok LogProbe
+V9 PASSED
+==> check-v9.sh: exit 0 after 5 s
+==> check-features.sh
+fixtures/features/src/feature/PrimitivesSuite.java:32: warning: [strictfp] as of release 17, all floating-point expressions are evaluated strictly and 'strictfp' is not required
+    static strictfp double strict() {
+                           ^
+1 warning
+wrote /Users/alex/Developer/spacebound/features.jar (70 entries)
+ok features (exit 0)
+==> check-features.sh: exit 0 after 2 s
+==> check-phase7.sh
+ok sbmeta (chained slot tables)
+ok main7 (exit 0)
+ok nolib (rejected with diagnostic)
+==> check-phase7.sh: exit 0 after 2 s
+==> check-enums.sh
+ok EnumBasics
+ok EnumBasics-reflection
+ok EnumDispatch
+ok EnumDispatch-reflection
+ok EnumInit
+ok EnumInit-reflection
+ok EnumToken
+ok EnumToken-reflection
+ENUMS PASSED
+==> check-enums.sh: exit 0 after 6 s
+==> check-long-names.sh
+ok long-1000
+ok long-65520
+LONG NAMES PASSED
+==> check-long-names.sh: exit 0 after 1 s
+==> check-dev-profile.sh
+spacebound 0.1.0
+runtime ABI version: 25
+swift: swift-driver version: 1.168.6 Apple Swift version 6.4.4 (swiftlang-6.4.4.3.6 clang-2100.5.3.3)
+clang: /usr/bin/clang
+clang version: Apple clang version 21.0.0 (clang-2100.5.3.3)
+target: arm64-apple-darwin27.3.0
+ok stack --dev
+ok stack --dev -O2
+ok stack --release
+ok stack -O0
+ok stack_objects: standard placed 43 in 40 methods, dev placed 0
+ok edit first: value=41
+ok edit unchanged: value=41
+ok edit edited: value=9
+ok edit reverted: value=41
+ok incremental edits: body edit rebuilt 1 module, revert reused cached object
+ok struct body edit: v=11
+ok struct structural edit: v=11
+ok structural invalidation: callers of Helper regenerated with it
+==> dev core
+ok suite core (14 checks)
+==> dev classes
+ok suite classes (16 checks)
+==> dev phase8
+ok suite phase8 (14 checks)
+DEV PROFILE PASSED
+==> check-dev-profile.sh: exit 0 after 54 s
+==> summary
+passed  check-happy.py
+FAILED  check-spring.sh
+passed  check-watch.sh
+passed  check-phase4.sh
+passed  check-core.sh
+passed  check-classes.sh
+passed  check-phase8.sh
+passed  check-dev-profile.sh
+passed  check-java-ir.sh
+passed  check-https.sh
+passed  check-swift.sh
+passed  check-javabase.sh
+passed  check-gc.sh
+passed  check-jvm.sh
+passed  check-packs.sh
+passed  check-xml.sh
+passed  check-reflection.sh
+passed  check-fwprobe.sh
+passed  check-serialization.sh
+passed  check-phase9.sh
+passed  check-phase5.sh
+passed  check-streams.sh
+passed  check-v9.sh
+passed  check-enums.sh
+passed  check-phase6.sh
+passed  check-features.sh
+passed  check-phase7.sh
+passed  check-long-names.sh

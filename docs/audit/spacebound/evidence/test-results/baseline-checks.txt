@@ -1,0 +1,776 @@
+FAIL AllLanguages-once: stdout differs
+ok --lib Swift input
+ok -O2 --no-java-ir
+ok -O2 default
+ok a missing file
+ok accesshook (spacebound only)
+ok Addresses
+ok Addresses-gc-stress
+ok advanced Swift interop
+ok AesModes
+ok AllocDrop off
+ok AllocDrop on
+ok AllocDrop stress=20000
+ok anno (exit 0)
+ok annoclass (exit 0)
+ok annoenum (exit 0)
+ok annomissing (exit 0)
+ok Annotations
+ok Annotations-gc-stress
+ok ApiGaps
+ok app
+ok App calls and threads
+ok app cold (jdk classes 0, misses 3, clang 4, seconds N)
+ok app edit (archive reused, misses 1, clang 2)
+ok App stress=1000
+ok App stress=97
+ok app warm (clang 0, link skipped, seconds N)
+ok app.Main 1.9s
+ok archive symbols (add present, get and toString absent)
+ok ArrayClasses
+ok arrayclone (exit 0)
+ok arraydeque-only explicit-admit parity (exit 0)
+ok ArrayKind (rejected)
+ok ArrayKinds
+ok ArrayKinds-gc-stress
+ok arraylist-only default-admit parity (exit 0)
+ok Arrays1
+ok ArrayStoreKind (rejected)
+ok ArrayTypes
+ok ArrayTypes-gc-stress
+ok asserthook (exit 0)
+ok Atomics
+ok Atomics-gc-stress
+ok BeanProperties
+ok BeanProperties-gc-stress
+ok BeanProperties-reflection
+ok BigIntegers
+ok BigIntegers-gc-stress
+ok body-edit
+ok booleangetstatic (exit 0)
+ok bootclassarray (exit 0)
+ok builtiniface (exit 0)
+ok BuiltinInterfaces
+ok BuiltinInterfaces-gc-stress
+ok BuiltinInterfaces-reflection
+ok Bundles
+ok Bundles-gc-stress
+ok ByteStreams
+ok ByteStreams-gc-stress
+ok ByteViews
+ok ByteViews-gc-stress
+ok callerhook (spacebound only)
+ok calls (exit 0)
+ok canonical (exit 0)
+ok CaseMapping
+ok CauseChain
+ok CauseChain-gc-stress
+ok Channels
+ok Channels-gc-stress
+ok CharacterClasses
+ok CharacterClasses-gc-stress
+ok CharSequences
+ok CharSequences-gc-stress
+ok Charsets
+ok Charsets-gc-stress
+ok Checksums
+ok chronounitgetstatic (exit 0)
+ok classforname (exit 0)
+ok classliteral (exit 0)
+ok ClassLoading
+ok ClassLoading-gc-stress
+ok ClassMetadata
+ok ClassObjects
+ok ClassObjects-gc-stress
+ok ClassPrint
+ok ClassPrint-gc-stress
+ok ClassPrint-reflection
+ok classquery (exit 0)
+ok ClassTexts
+ok ClassTexts-gc-stress
+ok ClassUse
+ok ClassUse-reflection
+ok clean
+ok clean-again
+ok Cleaners
+ok Cleaners-gc-stress
+ok Cleanup -O0
+ok Cleanup -O2
+ok ClientRequests
+ok ClientRequests-gc-stress
+ok ClosedMembers
+ok ClosedMembers-gc-stress
+ok ClosedMembers-jar
+ok ClosedMembers-jar-gc-stress
+ok ClosedMembers-options
+ok ClosedMembers-options-gc-stress
+ok ClsLoader0Probe
+ok ClsProbe
+ok CofProbe
+ok cold (misses=29)
+ok CollectionsCore
+ok CollectionsCore 4.5s
+ok CollectionsCore-gc-stress
+ok CollectionViews
+ok CollectionViews-gc-stress
+ok CollectionViews-reflection
+ok Concats
+ok ConcurrencyCore
+ok ConcurrencyCore 4.5s
+ok ConcurrencyCore-gc-stress
+ok ConcurrentMaps
+ok ConcurrentMaps-gc-stress
+ok ConcurrentMaps-reflection
+ok ConcurrentQueues
+ok ConcurrentQueues-gc-stress
+ok ConstantCharsets
+ok ConstantCharsets-gc-stress
+ok ConstantFields
+ok ConstantFields-gc-stress
+ok ConstantPatterns
+ok ConstantPatterns-gc-stress
+ok ConstantPoolProbe
+ok core
+ok core threads=1
+ok core threads=4
+ok coverage
+ok cross-project pack build (modules 1, objects 3, seconds N)
+ok cross-project pack build output
+ok DateFormats
+ok DateFormats-gc-stress
+ok Dates
+ok Dates-gc-stress
+ok Deadlocks
+ok Deadlocks-gc-stress
+ok Decimals
+ok Decimals-gc-stress
+ok defaultmethod (exit 0)
+ok DefProbe
+ok DirectBuffers
+ok DirectBuffers-gc-stress
+ok DirectCalls
+ok Dispatch
+ok Dispatch 5.7s
+ok DisplayNames
+ok DisplayNames-gc-stress
+ok divzero (exit 1)
+ok divzeronest (exit 1)
+ok domain (exit 0)
+ok Dynamic
+ok Edges
+ok edit edited: value=9
+ok edit first: value=41
+ok edit reverted: value=41
+ok edit unchanged: value=41
+ok edit-back
+ok Encryption
+ok Encryption-gc-stress
+ok EndingFiles
+ok EndingFiles-gc-stress
+ok EnumBasics
+ok EnumBasics 2.5s
+ok EnumBasics-reflection
+ok EnumDispatch
+ok EnumDispatch-reflection
+ok EnumInit
+ok EnumInit-reflection
+ok enumprobe (exit 0)
+ok EnumToken
+ok EnumToken-reflection
+ok errhooks (exit 0)
+ok EverydayMethods
+ok EverydayMethods-gc-stress
+ok example
+ok ExceptionMethods
+ok ExceptionMethods-gc-stress
+ok Expressions
+ok Expressions-gc-stress
+ok Factories
+ok Factories-gc-stress
+ok FallsOff (rejected)
+ok FastArithmetic
+ok FastArithmetic-gc-stress
+ok features (exit 0)
+ok FieldAccess
+ok FieldAccess-gc-stress
+ok fields (exit 0)
+ok FileContents
+ok FileContents-gc-stress
+ok FileOperations
+ok FileOperations-gc-stress
+ok FilePaths
+ok FilePaths-gc-stress
+ok FileStreams
+ok FileStreams-gc-stress
+ok FileUrls
+ok FileUrls-gc-stress
+ok FileWatching
+ok FileWatching-gc-stress
+ok FinalizerTest FinalizerTest on
+ok FinalizerTest FinalizerTest stress=1000
+ok floatnope (exit 0)
+ok floatops (exit 0)
+ok Flow
+ok ForkJoin
+ok ForkJoin-gc-stress
+ok FormatArguments
+ok FormatArguments-gc-stress
+ok FormatArguments-size
+ok FormatByInterface
+ok FormatByInterface-gc-stress
+ok FormatByReference
+ok FormatByReference-gc-stress
+ok FormatInField
+ok FormatInField-gc-stress
+ok FormatInField-size
+ok FormatInLambda
+ok FormatInLambda-gc-stress
+ok Formats
+ok Formats-gc-stress
+ok Framework
+ok Framework-gc-stress
+ok Futures
+ok Futures-gc-stress
+ok FwProxy 1.3s
+ok GcArrays off
+ok GcArrays on
+ok GcArrays stress=1000
+ok GcArrays stress=13
+ok GcBuilders off
+ok GcBuilders on
+ok GcBuilders stress=1000
+ok GcBuilders stress=97
+ok GcGenerations off
+ok GcGenerations on
+ok GcGenerations stress=1000
+ok GcGenerations stress=97
+ok GcGraph 1.8s
+ok GcGraph off
+ok GcGraph on
+ok GcGraph stress=1000
+ok GcGraph stress=97
+ok GcMoves off
+ok GcMoves on
+ok GcMoves stress=20000
+ok GcRuntime off
+ok GcRuntime on
+ok GcRuntime stress=1000
+ok GcRuntime stress=97
+ok GcSockets off
+ok GcSockets on
+ok GcSockets stress=1000
+ok GcSockets stress=7
+ok GcStrings off
+ok GcStrings on
+ok GcStrings stress=1
+ok GcStrings stress=1000
+ok GcTables off
+ok GcTables on
+ok GcTables stress=1000
+ok GcTables stress=20000
+ok GcTables stress=97 no verify
+ok GcThreads off
+ok GcThreads on
+ok GcThreads stress=1000
+ok GcThreads stress=97
+ok GenericTexts
+ok GenericTexts-gc-stress
+ok GenericTypes-reflection
+ok get archive exports ArrayList.get
+ok getmain parity (exit 0)
+ok getparity parity (exit 0)
+ok HalfLong (rejected)
+ok hashmap-only default-admit parity (exit 0)
+ok header Demo
+ok header ShapeKit
+ok HeapLimit
+ok HiddenMethods
+ok HostLocale
+ok HostNames
+ok HostNames-gc-stress
+ok HttpClients
+ok HttpClients-gc-stress
+ok HttpRequests
+ok HttpRequests-gc-stress
+ok HttpsRequests
+ok HttpsRequests-gc-stress
+ok Identity
+ok IdentityHashes
+ok IdentityHashes-gc-stress
+ok identityhashhooks (exit 0)
+ok ifacecast (exit 0)
+ok incremental edits: body edit rebuilt 1 module, revert reused cached object
+ok inherited (exit 0)
+ok inherited-parameters (exit 0)
+ok InheritedByInterface
+ok InheritedByInterface-gc-stress
+ok InheritedConstants
+ok InheritedConstants-gc-stress
+ok InheritedEquals
+ok InheritedEquals-gc-stress
+ok InheritedFields
+ok InheritedFields-gc-stress
+ok InitOrder
+ok InitOrder-gc-stress
+ok InitOrder-reflection
+ok InitRace
+ok InitRace-gc-stress
+ok InitRace-reflection
+ok inject (exit 0)
+ok inlined edit 2
+ok inlined edit 3
+ok Inlines -O0
+ok Inlines -O2
+ok IntAsObject (rejected)
+ok InterfaceRefs
+ok InterfaceRefs-gc-stress
+ok Interfaces
+ok Interfaces-gc-stress
+ok InterfaceSuper
+ok InterfaceSuper-gc-stress
+ok Interrupts
+ok invoke (exit 0)
+ok iOS device and simulator slices
+ok iOS simulator package build
+ok JarConnections
+ok JarConnections-gc-stress
+ok JDK .sbmeta pack (6 classes)
+ok JDK pack build output
+ok jdkstatics (exit 0)
+ok LambdaBridges
+ok LambdaClasses
+ok LambdaClasses-gc-stress
+ok lambdahooks (exit 0)
+ok LambdaHooks 5.2s
+ok LangCore
+ok LangCore 4.1s
+ok LangCore-gc-stress
+ok latin1 (exit 0)
+ok Latin1Appends
+ok Latin1Appends-gc-stress
+ok latin1wide (spacebound only)
+ok LeafOps -O0
+ok LeafOps -O2
+ok Legacy
+ok Legacy-gc-stress
+ok LengthOfString (rejected)
+ok levelgetstatic (exit 0)
+ok library
+ok LibraryCalls
+ok LibraryCalls-gc-stress
+ok LibraryGaps
+ok LoaderPackages
+ok LoaderPackages-gc-stress
+ok localegetstatic (exit 0)
+ok LocaleParts
+ok LocaleParts-gc-stress
+ok Locales
+ok Locales-gc-stress
+ok LocalTooFar (rejected)
+ok Locations
+ok Locations-gc-stress
+ok Locks
+ok Locks-gc-stress
+ok Logging
+ok Logging-gc-stress
+ok LogProbe
+ok long-1000
+ok long-65520
+ok LongAsInt (rejected)
+ok LongTexts
+ok lookups (exit 0)
+ok LoopEdges -O0
+ok LoopEdges -O2
+ok LoopEdges strips of 3 -O0
+ok LoopEdges strips of 3 -O2
+ok MadeLambdas
+ok MadeLambdas-gc-stress
+ok main (exit 0)
+ok Main 5.2s
+ok main7 (exit 0)
+ok Management
+ok Management-gc-stress
+ok many-parameters (exit 0)
+ok MappedFiles
+ok MappedFiles-gc-stress
+ok mathhooks (exit 0)
+ok MemberLists
+ok MemberLists-gc-stress
+ok Members-reflection
+ok MethodHandleCalls
+ok MethodHandleCalls-gc-stress
+ok MethodReferences
+ok MethodReferences-gc-stress
+ok methodtp (exit 0)
+ok MethProbe
+ok missing-error
+ok MissingClasses
+ok MissingClasses-gc-stress
+ok missingmember (TNP)
+ok MixedJoin (rejected)
+ok module index with pack (1 modules reused)
+ok ModuleAccess
+ok ModuleChanges
+ok ModuleChanges-gc-stress
+ok ModuleLayers
+ok ModuleLayers-gc-stress
+ok Modules
+ok Modules-gc-stress
+ok MonitorNesting
+ok MonitorNesting-gc-stress
+ok MoreCharsets-once
+ok MoreServices
+ok MoreServices-gc-stress
+ok multi (exit 0)
+ok multi2d (exit 0)
+ok NamedCalls
+ok NamedCalls-gc-stress
+ok NamedLibrary
+ok NamedLibrary-gc-stress
+ok NamedLookups
+ok NamedLookups-gc-stress
+ok NamedMethods
+ok NamedMethods-gc-stress
+ok NamedStatics
+ok NamedStatics-gc-stress
+ok names
+ok NamesByDns
+ok NamesByDns-gc-stress
+ok NestedResources
+ok NestedResources-gc-stress
+ok Networks
+ok Networks-gc-stress
+ok NeverInit (rejected)
+ok NeverMade-jar
+ok NeverMade-jar-gc-stress
+ok NewInstance
+ok NewInstance-gc-stress
+ok no garbage
+ok no warnings
+ok no-cache
+ok NoGarbage off
+ok NoGarbage on
+ok nolib (rejected with diagnostic)
+ok nomain (rejected)
+ok NoParameters
+ok NoParameters-gc-stress
+ok NormalForms
+ok NormalForms-gc-stress
+ok NoSuchField (rejected)
+ok NoSuchMethod (rejected)
+ok nothing to do
+ok NotStatic (rejected)
+ok NullCauses
+ok NullCauses
+ok nullcheck (exit 0)
+ok NumberMethods
+ok NumberMethods-gc-stress
+ok Numbers
+ok Numbers 5.6s
+ok ObjectAsInt (rejected)
+ok ObjectCalls
+ok ObjectCalls-gc-stress
+ok objects moved
+ok Objects stress=1000, checked
+ok Objects stress=97
+ok Objects threads
+ok ObjectStreams
+ok ObjectStreams 6.9s
+ok ObjectSuid
+ok Old1
+ok Old4
+ok one.Leaf
+ok one.two_Leaf
+ok OpenBuffers
+ok OpenBuffers-gc-stress
+ok OpenConcurrency
+ok OpenConcurrency-gc-stress
+ok OpenFiles
+ok OpenFiles-gc-stress
+ok OpenStreams
+ok OpenStreams-gc-stress
+ok OpenSystem
+ok OpenSystem-gc-stress
+ok OpenText
+ok OpenText-gc-stress
+ok OpenWalk
+ok OpenWalk-gc-stress
+ok ops (exit 0)
+ok Ops 5.1s
+ok OptionalReflection
+ok OtherModules
+ok OtherModules-gc-stress
+ok OtherVersion
+ok OtherVersion-gc-stress
+ok OutOfMemory max heap 64m
+ok Overflow (rejected)
+ok overwritten
+ok OwnCharsets
+ok OwnCharsets-gc-stress
+ok OwnCollector (exit 0)
+ok OwnServer
+ok OwnServer-gc-stress
+ok OwnSpliterator (exit 0)
+ok pack cache reuse (seconds N)
+ok pack create metadata (331 classes, 1220 roots, 1 resources)
+ok pack resource read
+ok pack shadowing input
+ok Packages
+ok Packages-gc-stress
+ok Packages-jar
+ok Packages-jar-gc-stress
+ok par (exit 0)
+ok par (identical objects to sequential run)
+ok par (misses=29)
+ok ParentTypes
+ok ParentTypes-gc-stress
+ok parity (exit 0)
+ok PatternEscapes
+ok PatternEscapes-gc-stress
+ok PatternFlags
+ok PatternFlags-gc-stress
+ok PatternMatches
+ok PatternMatches-gc-stress
+ok PatternNames
+ok PatternNames-gc-stress
+ok Patterns
+ok Patterns-gc-stress
+ok peak memory
+ok plain
+ok plain --lib duplicate rejection
+ok PlatformProxies
+ok PlatformProxies-gc-stress
+ok PoolUsers
+ok PoolUsers-gc-stress
+ok pop2 (exit 0)
+ok PrintStreams
+ok PrintStreams-gc-stress
+ok Processes
+ok Processes-gc-stress
+ok ProgramEnd
+ok ProgramEnd-gc-stress
+ok project B relink output
+ok PropertyEditors
+ok PropertyEditors-gc-stress
+ok provenance (21.0.11+10-LTS, 6 classes)
+ok proxy (exit 0)
+ok proxyclass (exit 0)
+ok ProxyClasses
+ok ProxyClasses-gc-stress
+ok proxydemo (exit 0)
+ok Publication off
+ok Publication on
+ok Publication stress=1000
+ok PublicKeys
+ok PublicKeys-gc-stress
+ok PublicMethods
+ok PublicMethods-gc-stress
+ok QuotedClasses
+ok QuotedClasses-gc-stress
+ok Random1
+ok Random2
+ok Random3
+ok RandomNumbers
+ok RandomNumbers-gc-stress
+ok RandomPatterns
+ok RandomPatterns-gc-stress
+ok RandomValues
+ok RandomValues-gc-stress
+ok Raw
+ok RawMemory
+ok RawMemory-gc-stress
+ok RecordValues
+ok RecordValues 3.2s
+ok RecordValues-reflection
+ok References
+ok References-gc-stress
+ok ReflectArrays
+ok reflectarrays (exit 0)
+ok ReflectArrays-gc-stress
+ok ReflectCalls 4.7s
+ok reflectmembers (exit 0)
+ok refuses: demo.Numbers.hidden() is not public
+ok refuses: is not a package of
+ok refuses: the inputs and the JDK have no such class or method
+ok Resolvers
+ok Resolvers-gc-stress
+ok Resources
+ok Resources-gc-stress
+ok Resources-jar
+ok Resources-jar-gc-stress
+ok ResourceTimes
+ok ResourceTimes-gc-stress
+ok RevealedHandles
+ok RevealedHandles-gc-stress
+ok runtime-classes
+ok RuntimeApis
+ok sbhooks (exit 0)
+ok sbmeta (byte-identical)
+ok sbmeta (chained slot tables)
+ok sbwide (exit 0)
+ok Sealing
+ok seqhooks (exit 0)
+ok SerializationHooks
+ok SerializationLimits
+ok Services
+ok Services-gc-stress
+ok Shapes -O0
+ok Shapes -O2
+ok SharedReads
+ok SharedReads-gc-stress
+ok SignatureTypes
+ok SignatureTypes-gc-stress
+ok simplename (exit 0)
+ok skipped members
+ok SmallCollections
+ok SmallCollections-gc-stress
+ok SocketExtras
+ok SocketExtras-gc-stress
+ok Sockets
+ok Sockets-gc-stress
+ok SoftCache max heap 64m
+ok SoftCache max heap 64m stress=1000
+ok SoftCache max heap 64m stress=97
+ok SortedMaps
+ok SortedMaps-gc-stress
+ok SpecialCalls
+ok SpecialCalls-gc-stress
+ok SpinStop -O0
+ok SpinStop -O0 stress=1000
+ok SpinStop -O0 stress=97
+ok SpinStop -O2
+ok SpinStop -O2 stress=1000
+ok SpinStop -O2 stress=97
+ok SplitsLong (rejected)
+ok Spring reflection pack (115 classes)
+ok Spring reflection pack output
+ok stack --dev
+ok stack --dev -O2
+ok stack --release
+ok stack -O0
+ok stack_objects: standard placed 43 in 40 methods, dev placed 0
+ok StackObjects off
+ok StackObjects on
+ok StackObjects stress=1000
+ok StackObjects stress=97
+ok StackSlots StackSlots on
+ok StackSlots StackSlots stress=1000
+ok StackSlots StackSlots stress=97
+ok StackTexts
+ok StackTexts-gc-stress
+ok StandardInput
+ok StandardInput-gc-stress
+ok StandardStreams
+ok StandardStreams-gc-stress
+ok Startup
+ok StaticFields
+ok StaticFields-gc-stress
+ok StmProbe
+ok StreamCalls (exit 0)
+ok StreamObjects
+ok StreamObjects-gc-stress
+ok StreamOps (exit 0)
+ok StreamOps 4.0s
+ok StreamOps off
+ok StreamOps on
+ok StreamOps stress=1
+ok StreamOps stress=1000
+ok StreamOps stress=7
+ok StreamOrder (exit 0)
+ok StreamOrder off
+ok StreamOrder on
+ok StreamOrder stress=1
+ok StreamOrder stress=1000
+ok StreamOrder stress=7
+ok StreamPieces
+ok StreamPieces-gc-stress
+ok StreamTypes (exit 0)
+ok StreamTypes off
+ok StreamTypes on
+ok StreamTypes stress=1
+ok StreamTypes stress=1000
+ok StreamTypes stress=7
+ok stringjoiner-only explicit-admit parity (exit 0)
+ok StringStorage
+ok StringStorage-gc-stress
+ok struct body edit: v=11
+ok struct structural edit: v=11
+ok structural invalidation: callers of Helper regenerated with it
+ok suite classes (16 checks)
+ok suite core (14 checks)
+ok suite phase8 (14 checks)
+ok summaries
+ok Summaries -O0
+ok Summaries -O2
+ok SwapsLong (rejected)
+ok SwitchLabels
+ok SystemFigures
+ok SystemFigures-gc-stress
+ok systempropertyhooks (exit 0)
+ok SystemState
+ok SystemState-gc-stress
+ok SystemStreams
+ok SystemStreams-gc-stress
+ok TextFormats
+ok TextFormats-gc-stress
+ok TextSearch
+ok TextSearch-gc-stress
+ok ThreadCarrier
+ok ThreadDetails
+ok ThreadDetails-gc-stress
+ok ThreadHandlers
+ok ThreadHandlers-gc-stress
+ok threadhooks (exit 0)
+ok ThreadLocals
+ok ThreadLocals-gc-stress
+ok ThreadStacks off
+ok ThreadStacks on
+ok ThreadStacks stress=1000
+ok ThreadStacks stress=97
+ok ThreadSubclasses
+ok ThreadSubclasses-gc-stress
+ok ThreadTraces
+ok ThreadTraces-gc-stress
+ok Thrown
+ok timeunitgetstatic (exit 0)
+ok tpvars (exit 0)
+ok TraceLines
+ok Traces
+ok Traces 1.0s
+ok TrustStores
+ok TrustStores-gc-stress
+ok TypeAnnotations-reflection
+ok TypeChecks
+ok Underflow (rejected)
+ok UnevenJoin (rejected)
+ok universal macOS package
+ok unrelated
+ok UnsafeMembers
+ok UnsafeMembers-gc-stress
+ok UnsetLocal (rejected)
+ok up-to-date
+ok Urls
+ok Urls-gc-stress
+ok Values
+ok Values-gc-stress
+ok VariableHandles
+ok VariableHandles-gc-stress
+ok VirtualThreadPaths
+ok VirtualThreads
+ok VirtualThreads-gc-stress
+ok volops (exit 0)
+ok volpub (exit 0)
+ok volspin (exit 0)
+ok warm (hits=29, link-only clang)
+ok WebServers
+ok WebServers-gc-stress
+ok wrapperhooks (exit 0)
+ok WrongArgument (rejected)
+ok WrongField (rejected)
+ok WrongReturn (rejected)
+ok XmlCore
+ok XmlCore-documents
+ok XmlCore-no-default-jdk (rejected)
+ok XmlSignatures
+ok ZipFileSystems
+ok ZipFileSystems-gc-stress

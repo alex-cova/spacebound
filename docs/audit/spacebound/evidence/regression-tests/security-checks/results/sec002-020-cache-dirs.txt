@@ -1,0 +1,34 @@
+# sec002-020
+# compiler: /var/tmp/sb-audit2/base/.build/release/spacebound
+# JDK: OpenJDK Runtime Environment Corretto-21.0.11.10.1 (build 21.0.11+10-LTS)
+
+## a project given as the cache directory
+$ spacebound cache clean --cache-dir proj --dry-run
+Error: spacebound: refusing to clean proj: it has no CACHEDIR.TAG and holds files that a Spacebound cache does not (src, objects/notes.txt, builds/release.sh). If it is a cache, pass --force to remove its objects, links, builds, module-index, reachability, packs, layout directories
+[exit 1]
+$ spacebound cache clean --cache-dir proj
+Error: spacebound: refusing to clean proj: it has no CACHEDIR.TAG and holds files that a Spacebound cache does not (src, objects/notes.txt, builds/release.sh). If it is a cache, pass --force to remove its objects, links, builds, module-index, reachability, packs, layout directories
+[exit 1]
+$ spacebound clean --cache-dir proj
+Error: spacebound: refusing to clean proj: it has no CACHEDIR.TAG and holds files that a Spacebound cache does not (src, objects/notes.txt, builds/release.sh). If it is a cache, pass --force to remove its objects, links, builds, module-index, reachability, packs, layout directories
+[exit 1]
+$ spacebound pack clean --cache-dir proj
+spacebound: no dependency packs at $SCRATCH/sec002-020/proj/packs
+[exit 0]
+proj/builds/release.sh proj/objects/notes.txt proj/src/main.c 
+## a directory with only packs/ and layout/ (their contents are not checked)
+$ spacebound cache clean --cache-dir other
+spacebound: cleaned other (2 files, 4 B):
+  packs/  1 file, 2 B
+  layout/  1 file, 2 B
+[exit 0]
+find: other: No such file or directory
+
+## SEC-020: an unmarked cache that holds builds/digests-<key>.txt
+$ spacebound build --cache-dir old --main-class Main cls -o app
+spacebound: warning: $SCRATCH/sec002-020/old has no CACHEDIR.TAG and holds files that are not from a build (builds/digests-0123.txt); builds use it as a cache but never remove anything from it
+[exit 0]
+ls: old/CACHEDIR.TAG: No such file or directory
+$ spacebound cache clean --cache-dir old
+Error: spacebound: refusing to clean old: it has no CACHEDIR.TAG and holds files that a Spacebound cache does not (builds/digests-0123.txt, builds/digests-0efba74cc9ab0a4056066ad49ef0b01050989cec56ad30c13dc651e363f1bd9f.txt). If it is a cache, pass --force to remove its objects, links, builds, module-index, reachability, packs, layout directories
+[exit 1]

@@ -1,0 +1,422 @@
+[10:47:08 load 2.32] hello
+workload hello n=1 reachable=1.0 packaging=dir: 1 class files, javac 0.2s, JVM output 'Hello, World!'
+rep 1/10
+  cold: exit 0 wall 0.937s cpu 0.87s rss 149MB match=True
+  nocache: exit 0 wall 0.759s cpu 0.77s rss 149MB match=True
+  nochange: exit 0 wall 0.042s cpu 0.04s rss 11MB
+  altout: exit 0 wall 0.226s cpu 0.23s rss 84MB match=True
+rep 2/10
+  cold: exit 0 wall 0.815s cpu 0.85s rss 149MB match=True
+  nocache: exit 0 wall 0.740s cpu 0.75s rss 149MB match=True
+  nochange: exit 0 wall 0.042s cpu 0.04s rss 11MB
+  altout: exit 0 wall 0.226s cpu 0.22s rss 85MB match=True
+rep 3/10
+  cold: exit 0 wall 0.817s cpu 0.85s rss 149MB match=True
+  nocache: exit 0 wall 0.740s cpu 0.75s rss 149MB match=True
+  nochange: exit 0 wall 0.045s cpu 0.04s rss 11MB
+  altout: exit 0 wall 0.226s cpu 0.21s rss 84MB match=True
+rep 4/10
+  cold: exit 0 wall 0.806s cpu 0.84s rss 149MB match=True
+  nocache: exit 0 wall 0.725s cpu 0.74s rss 149MB match=True
+  nochange: exit 0 wall 0.044s cpu 0.04s rss 11MB
+  altout: exit 0 wall 0.224s cpu 0.22s rss 85MB match=True
+rep 5/10
+  cold: exit 0 wall 0.794s cpu 0.82s rss 149MB match=True
+  nocache: exit 0 wall 0.728s cpu 0.73s rss 149MB match=True
+  nochange: exit 0 wall 0.042s cpu 0.04s rss 11MB
+  altout: exit 0 wall 0.222s cpu 0.21s rss 84MB match=True
+rep 6/10
+  cold: exit 0 wall 0.797s cpu 0.82s rss 149MB match=True
+  nocache: exit 0 wall 0.743s cpu 0.76s rss 149MB match=True
+  nochange: exit 0 wall 0.043s cpu 0.04s rss 11MB
+  altout: exit 0 wall 0.233s cpu 0.22s rss 85MB match=True
+rep 7/10
+  cold: exit 0 wall 0.814s cpu 0.83s rss 149MB match=True
+  nocache: exit 0 wall 0.731s cpu 0.74s rss 149MB match=True
+  nochange: exit 0 wall 0.044s cpu 0.04s rss 11MB
+  altout: exit 0 wall 0.224s cpu 0.23s rss 85MB match=True
+rep 8/10
+  cold: exit 0 wall 0.865s cpu 0.82s rss 149MB match=True
+  nocache: exit 0 wall 0.801s cpu 0.83s rss 149MB match=True
+  nochange: exit 0 wall 0.037s cpu 0.03s rss 11MB
+  altout: exit 0 wall 0.222s cpu 0.22s rss 84MB match=True
+rep 9/10
+  cold: exit 0 wall 0.819s cpu 0.84s rss 149MB match=True
+  nocache: exit 0 wall 0.733s cpu 0.74s rss 149MB match=True
+  nochange: exit 0 wall 0.043s cpu 0.04s rss 11MB
+  altout: exit 0 wall 0.224s cpu 0.21s rss 84MB match=True
+rep 10/10
+  cold: exit 0 wall 0.819s cpu 0.84s rss 149MB match=True
+  nocache: exit 0 wall 0.734s cpu 0.75s rss 149MB match=True
+  nochange: exit 0 wall 0.044s cpu 0.04s rss 11MB
+  altout: exit 0 wall 0.225s cpu 0.22s rss 84MB match=True
+[10:47:34 load 2.64] hello --no-default-jdk
+usage: bench.py --sb SB --jdk JDK --results RESULTS workload
+       [-h] [--n N] [--reachable REACHABLE] [--packaging {dir,jar}]
+       [--reps REPS] [--scenarios SCENARIOS] [--extra EXTRA]
+       [--app-reps APP_REPS] [--sample-temp] [--keep-caches]
+       kind
+bench.py --sb SB --jdk JDK --results RESULTS workload: error: argument --extra: expected one argument
+[10:47:34 load 2.64] classes 10
+workload classes n=10 reachable=1.0 packaging=dir: 14 class files, javac 0.3s, JVM output 'checksum=3149'
+rep 1/10
+  cold: exit 0 wall 1.074s cpu 3.85s rss 152MB match=True
+  nocache: exit 0 wall 0.940s cpu 3.50s rss 150MB match=True
+  nochange: exit 0 wall 0.045s cpu 0.04s rss 11MB
+  altout: exit 0 wall 0.311s cpu 0.79s rss 102MB match=True
+  edit:body: exit 0 wall 0.342s cpu 0.81s rss 103MB match=True
+  edit:private: exit 0 wall 0.342s cpu 0.80s rss 103MB match=True
+  edit:classimpl: exit 0 wall 0.343s cpu 0.82s rss 103MB match=True
+  edit:api: exit 0 wall 0.455s cpu 1.07s rss 105MB match=True
+  edit:constant: exit 0 wall 0.346s cpu 0.80s rss 103MB match=True
+  edit:clinit: exit 0 wall 0.405s cpu 0.81s rss 103MB match=True
+  edit:superclass: exit 0 wall 0.519s cpu 1.11s rss 105MB match=True
+  edit:interface: exit 0 wall 0.522s cpu 1.09s rss 106MB match=True
+rep 2/10
+  cold: exit 0 wall 0.988s cpu 3.64s rss 149MB match=True
+  nocache: exit 0 wall 0.928s cpu 3.43s rss 150MB match=True
+  nochange: exit 0 wall 0.046s cpu 0.04s rss 11MB
+  altout: exit 0 wall 0.307s cpu 0.79s rss 102MB match=True
+  edit:body: exit 0 wall 0.335s cpu 0.78s rss 103MB match=True
+  edit:private: exit 0 wall 0.339s cpu 0.81s rss 103MB match=True
+  edit:classimpl: exit 0 wall 0.333s cpu 0.77s rss 103MB match=True
+  edit:api: exit 0 wall 0.382s cpu 1.06s rss 105MB match=True
+  edit:constant: exit 0 wall 0.344s cpu 0.77s rss 103MB match=True
+  edit:clinit: exit 0 wall 0.407s cpu 0.79s rss 103MB match=True
+  edit:superclass: exit 0 wall 0.514s cpu 1.11s rss 106MB match=True
+  edit:interface: exit 0 wall 0.446s cpu 1.11s rss 105MB match=True
+rep 3/10
+  cold: exit 0 wall 0.998s cpu 3.67s rss 152MB match=True
+  nocache: exit 0 wall 0.942s cpu 3.53s rss 149MB match=True
+  nochange: exit 0 wall 0.046s cpu 0.04s rss 11MB
+  altout: exit 0 wall 0.313s cpu 0.81s rss 102MB match=True
+  edit:body: exit 0 wall 0.332s cpu 0.78s rss 104MB match=True
+  edit:private: exit 0 wall 0.334s cpu 0.80s rss 104MB match=True
+  edit:classimpl: exit 0 wall 0.338s cpu 0.80s rss 104MB match=True
+  edit:api: exit 0 wall 0.386s cpu 1.06s rss 107MB match=True
+  edit:constant: exit 0 wall 0.343s cpu 0.79s rss 104MB match=True
+  edit:clinit: exit 0 wall 0.338s cpu 0.77s rss 104MB match=True
+  edit:superclass: exit 0 wall 0.445s cpu 1.09s rss 106MB match=True
+  edit:interface: exit 0 wall 0.461s cpu 1.09s rss 106MB match=True
+rep 4/10
+  cold: exit 0 wall 1.032s cpu 3.79s rss 151MB match=True
+  nocache: exit 0 wall 0.945s cpu 3.51s rss 151MB match=True
+  nochange: exit 0 wall 0.045s cpu 0.04s rss 11MB
+  altout: exit 0 wall 0.309s cpu 0.78s rss 102MB match=True
+  edit:body: exit 0 wall 0.335s cpu 0.77s rss 104MB match=True
+  edit:private: exit 0 wall 0.342s cpu 0.79s rss 103MB match=True
+  edit:classimpl: exit 0 wall 0.336s cpu 0.80s rss 103MB match=True
+  edit:api: exit 0 wall 0.390s cpu 1.06s rss 105MB match=True
+  edit:constant: exit 0 wall 0.425s cpu 0.79s rss 104MB match=True
+  edit:clinit: exit 0 wall 0.348s cpu 0.80s rss 103MB match=True
+  edit:superclass: exit 0 wall 0.454s cpu 1.12s rss 106MB match=True
+  edit:interface: exit 0 wall 0.460s cpu 1.12s rss 107MB match=True
+rep 5/10
+  cold: exit 0 wall 1.015s cpu 3.70s rss 149MB match=True
+  nocache: exit 0 wall 0.956s cpu 3.53s rss 150MB match=True
+  nochange: exit 0 wall 0.047s cpu 0.04s rss 11MB
+  altout: exit 0 wall 0.313s cpu 0.80s rss 102MB match=True
+  edit:body: exit 0 wall 0.349s cpu 0.79s rss 103MB match=True
+  edit:private: exit 0 wall 0.347s cpu 0.76s rss 103MB match=True
+  edit:classimpl: exit 0 wall 0.344s cpu 0.78s rss 103MB match=True
+  edit:api: exit 0 wall 0.390s cpu 1.06s rss 106MB match=True
+  edit:constant: exit 0 wall 0.348s cpu 0.80s rss 103MB match=True
+  edit:clinit: exit 0 wall 0.336s cpu 0.79s rss 103MB match=True
+  edit:superclass: exit 0 wall 0.462s cpu 1.11s rss 105MB match=True
+  edit:interface: exit 0 wall 0.465s cpu 1.10s rss 106MB match=True
+rep 6/10
+  cold: exit 0 wall 1.011s cpu 3.68s rss 152MB match=True
+  nocache: exit 0 wall 0.942s cpu 3.45s rss 152MB match=True
+  nochange: exit 0 wall 0.045s cpu 0.04s rss 11MB
+  altout: exit 0 wall 0.313s cpu 0.79s rss 102MB match=True
+  edit:body: exit 0 wall 0.336s cpu 0.80s rss 103MB match=True
+  edit:private: exit 0 wall 0.346s cpu 0.81s rss 103MB match=True
+  edit:classimpl: exit 0 wall 0.346s cpu 0.82s rss 103MB match=True
+  edit:api: exit 0 wall 0.389s cpu 1.07s rss 106MB match=True
+  edit:constant: exit 0 wall 0.342s cpu 0.81s rss 104MB match=True
+  edit:clinit: exit 0 wall 0.337s cpu 0.78s rss 103MB match=True
+  edit:superclass: exit 0 wall 0.457s cpu 1.11s rss 106MB match=True
+  edit:interface: exit 0 wall 0.448s cpu 1.10s rss 105MB match=True
+rep 7/10
+  cold: exit 0 wall 0.995s cpu 3.66s rss 151MB match=True
+  nocache: exit 0 wall 0.903s cpu 3.38s rss 149MB match=True
+  nochange: exit 0 wall 0.046s cpu 0.04s rss 11MB
+  altout: exit 0 wall 0.313s cpu 0.76s rss 102MB match=True
+  edit:body: exit 0 wall 0.336s cpu 0.79s rss 103MB match=True
+  edit:private: exit 0 wall 0.337s cpu 0.77s rss 103MB match=True
+  edit:classimpl: exit 0 wall 0.339s cpu 0.79s rss 103MB match=True
+  edit:api: exit 0 wall 0.385s cpu 1.07s rss 105MB match=True
+  edit:constant: exit 0 wall 0.345s cpu 0.81s rss 104MB match=True
+  edit:clinit: exit 0 wall 0.337s cpu 0.77s rss 103MB match=True
+  edit:superclass: exit 0 wall 0.446s cpu 1.11s rss 105MB match=True
+  edit:interface: exit 0 wall 0.514s cpu 1.10s rss 105MB match=True
+rep 8/10
+  cold: exit 0 wall 0.978s cpu 3.62s rss 150MB match=True
+  nocache: exit 0 wall 0.937s cpu 3.46s rss 150MB match=True
+  nochange: exit 0 wall 0.039s cpu 0.04s rss 11MB
+  altout: exit 0 wall 0.314s cpu 0.62s rss 102MB match=True
+  edit:body: exit 0 wall 0.346s cpu 0.80s rss 103MB match=True
+  edit:private: exit 0 wall 0.348s cpu 0.79s rss 103MB match=True
+  edit:classimpl: exit 0 wall 0.424s cpu 0.77s rss 104MB match=True
+  edit:api: exit 0 wall 0.398s cpu 1.05s rss 106MB match=True
+  edit:constant: exit 0 wall 0.358s cpu 0.84s rss 103MB match=True
+  edit:clinit: exit 0 wall 0.343s cpu 0.79s rss 104MB match=True
+  edit:superclass: exit 0 wall 0.526s cpu 1.12s rss 105MB match=True
+  edit:interface: exit 0 wall 0.454s cpu 1.11s rss 106MB match=True
+rep 9/10
+  cold: exit 0 wall 0.989s cpu 3.62s rss 151MB match=True
+  nocache: exit 0 wall 0.933s cpu 3.41s rss 150MB match=True
+  nochange: exit 0 wall 0.041s cpu 0.04s rss 11MB
+  altout: exit 0 wall 0.308s cpu 0.77s rss 102MB match=True
+  edit:body: exit 0 wall 0.338s cpu 0.78s rss 103MB match=True
+  edit:private: exit 0 wall 0.339s cpu 0.78s rss 103MB match=True
+  edit:classimpl: exit 0 wall 0.336s cpu 0.78s rss 103MB match=True
+  edit:api: exit 0 wall 0.460s cpu 1.05s rss 105MB match=True
+  edit:constant: exit 0 wall 0.345s cpu 0.81s rss 103MB match=True
+  edit:clinit: exit 0 wall 0.347s cpu 0.79s rss 104MB match=True
+  edit:superclass: exit 0 wall 0.453s cpu 1.11s rss 105MB match=True
+  edit:interface: exit 0 wall 0.452s cpu 1.11s rss 106MB match=True
+rep 10/10
+  cold: exit 0 wall 0.991s cpu 3.61s rss 151MB match=True
+  nocache: exit 0 wall 0.933s cpu 3.48s rss 150MB match=True
+  nochange: exit 0 wall 0.046s cpu 0.04s rss 11MB
+  altout: exit 0 wall 0.309s cpu 0.76s rss 102MB match=True
+  edit:body: exit 0 wall 0.338s cpu 0.80s rss 103MB match=True
+  edit:private: exit 0 wall 0.338s cpu 0.78s rss 104MB match=True
+  edit:classimpl: exit 0 wall 0.337s cpu 0.79s rss 103MB match=True
+  edit:api: exit 0 wall 0.388s cpu 1.07s rss 106MB match=True
+  edit:constant: exit 0 wall 0.347s cpu 0.80s rss 103MB match=True
+  edit:clinit: exit 0 wall 0.336s cpu 0.79s rss 103MB match=True
+  edit:superclass: exit 0 wall 0.467s cpu 1.12s rss 105MB match=True
+  edit:interface: exit 0 wall 0.447s cpu 1.10s rss 105MB match=True
+[10:49:35 load 4.26] classes 100
+workload classes n=100 reachable=1.0 packaging=dir: 104 class files, javac 0.5s, JVM output 'checksum=54235'
+rep 1/10
+  cold: exit 0 wall 1.120s cpu 5.57s rss 154MB match=True
+  nocache: exit 0 wall 1.024s cpu 5.19s rss 154MB match=True
+  nochange: exit 0 wall 0.049s cpu 0.04s rss 11MB
+  altout: exit 0 wall 0.374s cpu 1.07s rss 112MB match=True
+  edit:body: exit 0 wall 0.476s cpu 0.92s rss 113MB match=True
+  edit:private: exit 0 wall 0.498s cpu 1.13s rss 114MB match=True
+  edit:classimpl: exit 0 wall 0.424s cpu 1.10s rss 113MB match=True
+  edit:api: exit 0 wall 0.517s cpu 1.58s rss 122MB match=True
+  edit:constant: exit 0 wall 0.460s cpu 1.13s rss 115MB match=True
+  edit:clinit: exit 0 wall 0.431s cpu 1.12s rss 114MB match=True
+  edit:superclass: exit 0 wall 0.651s cpu 2.44s rss 121MB match=True
+  edit:interface: exit 0 wall 0.700s cpu 2.46s rss 120MB match=True
+rep 2/10
+  cold: exit 0 wall 1.119s cpu 5.39s rss 153MB match=True
+  nocache: exit 0 wall 1.047s cpu 5.18s rss 152MB match=True
+  nochange: exit 0 wall 0.048s cpu 0.04s rss 11MB
+  altout: exit 0 wall 0.376s cpu 1.07s rss 112MB match=True
+  edit:body: exit 0 wall 0.497s cpu 1.11s rss 113MB match=True
+  edit:private: exit 0 wall 0.413s cpu 1.14s rss 113MB match=True
+  edit:classimpl: exit 0 wall 0.410s cpu 1.11s rss 113MB match=True
+  edit:api: exit 0 wall 0.501s cpu 1.59s rss 123MB match=True
+  edit:constant: exit 0 wall 0.443s cpu 1.16s rss 114MB match=True
+  edit:clinit: exit 0 wall 0.412s cpu 1.13s rss 113MB match=True
+  edit:superclass: exit 0 wall 0.641s cpu 2.45s rss 121MB match=True
+  edit:interface: exit 0 wall 0.690s cpu 2.56s rss 122MB match=True
+rep 3/10
+  cold: exit 0 wall 1.182s cpu 5.59s rss 153MB match=True
+  nocache: exit 0 wall 1.059s cpu 5.31s rss 152MB match=True
+  nochange: exit 0 wall 0.040s cpu 0.04s rss 11MB
+  altout: exit 0 wall 0.392s cpu 1.06s rss 112MB match=True
+  edit:body: exit 0 wall 0.411s cpu 1.08s rss 113MB match=True
+  edit:private: exit 0 wall 0.417s cpu 1.11s rss 113MB match=True
+  edit:classimpl: exit 0 wall 0.425s cpu 1.09s rss 113MB match=True
+  edit:api: exit 0 wall 0.616s cpu 1.62s rss 119MB match=True
+  edit:constant: exit 0 wall 0.468s cpu 1.15s rss 115MB match=True
+  edit:clinit: exit 0 wall 0.443s cpu 0.99s rss 113MB match=True
+  edit:superclass: exit 0 wall 0.739s cpu 2.69s rss 122MB match=True
+  edit:interface: exit 0 wall 0.690s cpu 2.57s rss 122MB match=True
+rep 4/10
+  cold: exit 0 wall 1.172s cpu 5.67s rss 153MB match=True
+  nocache: exit 0 wall 1.046s cpu 5.24s rss 153MB match=True
+  nochange: exit 0 wall 0.050s cpu 0.04s rss 11MB
+  altout: exit 0 wall 0.385s cpu 1.07s rss 113MB match=True
+  edit:body: exit 0 wall 0.418s cpu 1.10s rss 113MB match=True
+  edit:private: exit 0 wall 0.428s cpu 1.11s rss 113MB match=True
+  edit:classimpl: exit 0 wall 0.496s cpu 1.09s rss 113MB match=True
+  edit:api: exit 0 wall 0.523s cpu 1.61s rss 121MB match=True
+  edit:constant: exit 0 wall 0.458s cpu 1.15s rss 114MB match=True
+  edit:clinit: exit 0 wall 0.420s cpu 1.11s rss 113MB match=True
+  edit:superclass: exit 0 wall 0.652s cpu 2.45s rss 122MB match=True
+  edit:interface: exit 0 wall 0.645s cpu 2.41s rss 122MB match=True
+rep 5/10
+  cold: exit 0 wall 1.137s cpu 5.52s rss 152MB match=True
+  nocache: exit 0 wall 1.064s cpu 5.29s rss 150MB match=True
+  nochange: exit 0 wall 0.050s cpu 0.04s rss 11MB
+  altout: exit 0 wall 0.380s cpu 1.08s rss 112MB match=True
+  edit:body: exit 0 wall 0.421s cpu 1.12s rss 114MB match=True
+  edit:private: exit 0 wall 0.433s cpu 1.11s rss 113MB match=True
+  edit:classimpl: exit 0 wall 0.430s cpu 1.10s rss 113MB match=True
+  edit:api: exit 0 wall 0.594s cpu 1.57s rss 119MB match=True
+  edit:constant: exit 0 wall 0.464s cpu 1.15s rss 114MB match=True
+  edit:clinit: exit 0 wall 0.424s cpu 1.09s rss 113MB match=True
+  edit:superclass: exit 0 wall 0.628s cpu 2.39s rss 122MB match=True
+  edit:interface: exit 0 wall 0.670s cpu 2.36s rss 120MB match=True
+rep 6/10
+  cold: exit 0 wall 1.106s cpu 5.41s rss 155MB match=True
+  nocache: exit 0 wall 1.029s cpu 5.27s rss 151MB match=True
+  nochange: exit 0 wall 0.048s cpu 0.04s rss 11MB
+  altout: exit 0 wall 0.372s cpu 1.12s rss 112MB match=True
+  edit:body: exit 0 wall 0.413s cpu 1.10s rss 113MB match=True
+  edit:private: exit 0 wall 0.481s cpu 1.12s rss 113MB match=True
+  edit:classimpl: exit 0 wall 0.417s cpu 1.10s rss 113MB match=True
+  edit:api: exit 0 wall 0.502s cpu 1.58s rss 121MB match=True
+  edit:constant: exit 0 wall 0.450s cpu 1.16s rss 115MB match=True
+  edit:clinit: exit 0 wall 0.541s cpu 1.11s rss 114MB match=True
+  edit:superclass: exit 0 wall 0.680s cpu 2.47s rss 121MB match=True
+  edit:interface: exit 0 wall 0.627s cpu 2.36s rss 121MB match=True
+rep 7/10
+  cold: exit 0 wall 1.144s cpu 5.64s rss 151MB match=True
+  nocache: exit 0 wall 1.044s cpu 5.26s rss 155MB match=True
+  nochange: exit 0 wall 0.048s cpu 0.04s rss 11MB
+  altout: exit 0 wall 0.372s cpu 1.06s rss 112MB match=True
+  edit:body: exit 0 wall 0.425s cpu 1.14s rss 113MB match=True
+  edit:private: exit 0 wall 0.413s cpu 1.15s rss 113MB match=True
+  edit:classimpl: exit 0 wall 0.418s cpu 1.12s rss 113MB match=True
+  edit:api: exit 0 wall 0.506s cpu 1.57s rss 121MB match=True
+  edit:constant: exit 0 wall 0.458s cpu 1.14s rss 115MB match=True
+  edit:clinit: exit 0 wall 0.411s cpu 1.11s rss 113MB match=True
+  edit:superclass: exit 0 wall 0.641s cpu 2.44s rss 121MB match=True
+  edit:interface: exit 0 wall 0.670s cpu 2.36s rss 122MB match=True
+rep 8/10
+  cold: exit 0 wall 1.119s cpu 5.62s rss 155MB match=True
+  nocache: exit 0 wall 1.035s cpu 5.18s rss 151MB match=True
+  nochange: exit 0 wall 0.045s cpu 0.04s rss 11MB
+  altout: exit 0 wall 0.374s cpu 1.11s rss 112MB match=True
+  edit:body: exit 0 wall 0.420s cpu 1.12s rss 113MB match=True
+  edit:private: exit 0 wall 0.419s cpu 1.14s rss 113MB match=True
+  edit:classimpl: exit 0 wall 0.490s cpu 1.10s rss 113MB match=True
+  edit:api: exit 0 wall 0.577s cpu 1.58s rss 120MB match=True
+  edit:constant: exit 0 wall 0.449s cpu 1.16s rss 114MB match=True
+  edit:clinit: exit 0 wall 0.414s cpu 1.13s rss 113MB match=True
+  edit:superclass: exit 0 wall 0.686s cpu 2.42s rss 122MB match=True
+  edit:interface: exit 0 wall 0.668s cpu 2.37s rss 123MB match=True
+rep 9/10
+  cold: exit 0 wall 1.131s cpu 5.62s rss 154MB match=True
+  nocache: exit 0 wall 1.045s cpu 5.34s rss 152MB match=True
+  nochange: exit 0 wall 0.049s cpu 0.04s rss 11MB
+  altout: exit 0 wall 0.376s cpu 1.08s rss 113MB match=True
+  edit:body: exit 0 wall 0.417s cpu 1.10s rss 113MB match=True
+  edit:private: exit 0 wall 0.416s cpu 1.12s rss 113MB match=True
+  edit:classimpl: exit 0 wall 0.509s cpu 1.00s rss 115MB match=True
+  edit:api: exit 0 wall 0.571s cpu 1.57s rss 122MB match=True
+  edit:constant: exit 0 wall 0.450s cpu 1.14s rss 115MB match=True
+  edit:clinit: exit 0 wall 0.407s cpu 1.12s rss 113MB match=True
+  edit:superclass: exit 0 wall 0.688s cpu 2.43s rss 123MB match=True
+  edit:interface: exit 0 wall 0.674s cpu 2.39s rss 121MB match=True
+rep 10/10
+  cold: exit 0 wall 1.113s cpu 5.43s rss 152MB match=True
+  nocache: exit 0 wall 1.030s cpu 5.20s rss 151MB match=True
+  nochange: exit 0 wall 0.048s cpu 0.04s rss 11MB
+  altout: exit 0 wall 0.375s cpu 1.09s rss 112MB match=True
+  edit:body: exit 0 wall 0.414s cpu 1.10s rss 113MB match=True
+  edit:private: exit 0 wall 0.483s cpu 1.12s rss 114MB match=True
+  edit:classimpl: exit 0 wall 0.416s cpu 1.12s rss 114MB match=True
+  edit:api: exit 0 wall 0.504s cpu 1.57s rss 122MB match=True
+  edit:constant: exit 0 wall 0.450s cpu 1.16s rss 115MB match=True
+  edit:clinit: exit 0 wall 0.416s cpu 1.12s rss 113MB match=True
+  edit:superclass: exit 0 wall 0.674s cpu 2.38s rss 123MB match=True
+  edit:interface: exit 0 wall 0.677s cpu 2.40s rss 122MB match=True
+[10:52:02 load 3.97] classes 1000
+workload classes n=1000 reachable=1.0 packaging=dir: 1013 class files, javac 1.1s, JVM output 'checksum=917446'
+rep 1/5
+  cold: exit 0 wall 2.579s cpu 21.17s rss 255MB match=True
+  nocache: exit 0 wall 2.186s cpu 19.73s rss 250MB match=True
+  nochange: exit 0 wall 0.088s cpu 0.08s rss 12MB
+  altout: exit 0 wall 0.935s cpu 4.15s rss 215MB match=True
+  edit:body: exit 0 wall 1.087s cpu 4.27s rss 218MB match=True
+  edit:private: exit 0 wall 1.102s cpu 4.19s rss 218MB match=True
+  edit:classimpl: exit 0 wall 1.116s cpu 4.11s rss 218MB match=True
+  edit:api: exit 0 wall 1.407s cpu 6.30s rss 254MB match=True
+  edit:constant: exit 0 wall 1.111s cpu 4.24s rss 219MB match=True
+  edit:clinit: exit 0 wall 1.093s cpu 4.21s rss 216MB match=True
+  edit:superclass: exit 0 wall 2.243s cpu 17.79s rss 250MB match=True
+  edit:interface: exit 0 wall 2.212s cpu 17.78s rss 256MB match=True
+rep 2/5
+  cold: exit 0 wall 2.506s cpu 21.18s rss 255MB match=True
+  nocache: exit 0 wall 2.191s cpu 19.57s rss 233MB match=True
+  nochange: exit 0 wall 0.086s cpu 0.08s rss 12MB
+  altout: exit 0 wall 0.958s cpu 4.20s rss 216MB match=True
+  edit:body: exit 0 wall 1.089s cpu 4.19s rss 218MB match=True
+  edit:private: exit 0 wall 1.092s cpu 4.25s rss 215MB match=True
+  edit:classimpl: exit 0 wall 1.088s cpu 4.24s rss 218MB match=True
+  edit:api: exit 0 wall 1.387s cpu 6.32s rss 251MB match=True
+  edit:constant: exit 0 wall 1.094s cpu 4.19s rss 219MB match=True
+  edit:clinit: exit 0 wall 1.104s cpu 4.26s rss 220MB match=True
+  edit:superclass: exit 0 wall 2.208s cpu 17.60s rss 259MB match=True
+  edit:interface: exit 0 wall 2.220s cpu 17.73s rss 252MB match=True
+rep 3/5
+  cold: exit 0 wall 2.643s cpu 21.37s rss 257MB match=True
+  nocache: exit 0 wall 2.357s cpu 20.28s rss 239MB match=True
+  nochange: exit 0 wall 0.084s cpu 0.08s rss 12MB
+  altout: exit 0 wall 0.963s cpu 4.16s rss 214MB match=True
+  edit:body: exit 0 wall 1.098s cpu 4.22s rss 218MB match=True
+  edit:private: exit 0 wall 1.105s cpu 4.23s rss 218MB match=True
+  edit:classimpl: exit 0 wall 1.124s cpu 4.23s rss 215MB match=True
+  edit:api: exit 0 wall 1.381s cpu 6.40s rss 255MB match=True
+  edit:constant: exit 0 wall 1.150s cpu 4.26s rss 218MB match=True
+  edit:clinit: exit 0 wall 1.110s cpu 4.22s rss 216MB match=True
+  edit:superclass: exit 0 wall 2.305s cpu 17.87s rss 252MB match=True
+  edit:interface: exit 0 wall 2.335s cpu 18.07s rss 249MB match=True
+rep 4/5
+  cold: exit 0 wall 2.597s cpu 21.33s rss 259MB match=True
+  nocache: exit 0 wall 2.569s cpu 20.12s rss 230MB match=True
+  nochange: exit 0 wall 0.083s cpu 0.08s rss 12MB
+  altout: exit 0 wall 0.955s cpu 3.88s rss 213MB match=True
+  edit:body: exit 0 wall 1.173s cpu 4.16s rss 217MB match=True
+  edit:private: exit 0 wall 1.096s cpu 4.26s rss 217MB match=True
+  edit:classimpl: exit 0 wall 1.102s cpu 4.03s rss 219MB match=True
+  edit:api: exit 0 wall 1.336s cpu 6.45s rss 256MB match=True
+  edit:constant: exit 0 wall 1.118s cpu 4.24s rss 216MB match=True
+  edit:clinit: exit 0 wall 1.099s cpu 4.22s rss 220MB match=True
+  edit:superclass: exit 0 wall 2.211s cpu 17.77s rss 259MB match=True
+  edit:interface: exit 0 wall 2.269s cpu 17.93s rss 254MB match=True
+rep 5/5
+  cold: exit 0 wall 2.884s cpu 21.86s rss 254MB match=True
+  nocache: exit 0 wall 2.422s cpu 20.41s rss 239MB match=True
+  nochange: exit 0 wall 0.081s cpu 0.08s rss 12MB
+  altout: exit 0 wall 1.076s cpu 3.52s rss 217MB match=True
+  edit:body: exit 0 wall 1.113s cpu 4.20s rss 217MB match=True
+  edit:private: exit 0 wall 1.136s cpu 4.03s rss 216MB match=True
+  edit:classimpl: exit 0 wall 1.106s cpu 3.96s rss 219MB match=True
+  edit:api: exit 0 wall 1.372s cpu 6.39s rss 253MB match=True
+  edit:constant: exit 0 wall 1.184s cpu 3.85s rss 218MB match=True
+  edit:clinit: exit 0 wall 1.123s cpu 4.07s rss 219MB match=True
+  edit:superclass: exit 0 wall 2.351s cpu 18.33s rss 243MB match=True
+  edit:interface: exit 0 wall 2.339s cpu 18.06s rss 245MB match=True
+[10:55:15 load 9.68] classes 10000
+workload classes n=10000 reachable=1.0 packaging=dir: 10103 class files, javac 4.5s, JVM output 'checksum=10317265'
+rep 1/3
+  cold: exit 0 wall 21.487s cpu 183.56s rss 1195MB match=True
+  nochange: exit 0 wall 0.486s cpu 0.48s rss 20MB
+  altout: exit 0 wall 7.348s cpu 33.53s rss 1226MB match=True
+  edit:body: exit 0 wall 8.709s cpu 31.60s rss 1255MB match=True
+  edit:api: exit 0 wall 11.159s cpu 54.48s rss 1175MB match=True
+  edit:superclass: exit 0 wall 19.489s cpu 170.58s rss 1213MB match=True
+rep 2/3
+  cold: exit 0 wall 19.883s cpu 179.08s rss 1209MB match=True
+  nochange: exit 0 wall 0.456s cpu 0.45s rss 20MB
+  altout: exit 0 wall 7.402s cpu 35.04s rss 1222MB match=True
+  edit:body: exit 0 wall 8.340s cpu 34.71s rss 1269MB match=True
+  edit:api: exit 0 wall 10.468s cpu 52.93s rss 1185MB match=True
+  edit:superclass: exit 0 wall 19.700s cpu 167.93s rss 1209MB match=True
+rep 3/3
+  cold: exit 0 wall 19.921s cpu 179.16s rss 1199MB match=True
+  nochange: exit 0 wall 0.440s cpu 0.43s rss 20MB
+  altout: exit 0 wall 7.416s cpu 33.42s rss 1219MB match=True
+  edit:body: exit 0 wall 8.250s cpu 35.66s rss 1269MB match=True
+  edit:api: exit 0 wall 10.002s cpu 53.99s rss 1159MB match=True
+  edit:superclass: exit 0 wall 18.961s cpu 166.81s rss 1204MB match=True
+[11:02:44 load 9.99] classes 10000 nocache
+workload classes n=10000 reachable=1.0 packaging=dir: 10103 class files, javac 4.5s, JVM output 'checksum=10317265'
+rep 1/3
+  nocache: exit 0 wall 17.194s cpu 165.50s rss 1080MB match=True
+rep 2/3
+  nocache: exit 0 wall 17.565s cpu 168.58s rss 1080MB match=True
+rep 3/3
+  nocache: exit 0 wall 17.710s cpu 168.85s rss 1072MB match=True
+[11:04:11 load 15.21] matrix done

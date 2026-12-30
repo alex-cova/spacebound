@@ -1,0 +1,12 @@
+# sec014
+# compiler: /var/tmp/sb-audit2/base/.build/release/spacebound
+# JDK: OpenJDK Runtime Environment Corretto-21.0.11.10.1 (build 21.0.11+10-LTS)
+
+JVM: Error: LinkageError occurred while loading main class Main
+JVM: 	java.lang.ClassFormatError: Arguments can't fit into locals in class file Main
+$ spacebound build --no-cache --main-class Main cls -o app
+[exit 133]
+compiler stdout: 0 bytes
+compiler stderr (the watchdog line included):
+watchdog: status -5, 0.2 s, peak 3 MB (signal SIGTRAP)
+ls: app: No such file or directory

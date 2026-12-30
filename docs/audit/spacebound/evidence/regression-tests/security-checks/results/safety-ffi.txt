@@ -1,0 +1,6 @@
+# safety-ffi
+# compiler: /var/tmp/sb-audit2/base/.build/release/spacebound
+# JDK: OpenJDK Runtime Environment Corretto-21.0.11.10.1 (build 21.0.11+10-LTS)
+
+741 names declared by literal strings, 741 compared with a definition, 0 not defined in this file, 0 mismatches
+declarations built by interpolation, not compared: 21

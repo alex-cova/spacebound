@@ -1,0 +1,21 @@
+# sec005-006
+# compiler: /var/tmp/sb-audit2/base/.build/release/spacebound
+# JDK: OpenJDK Runtime Environment Corretto-21.0.11.10.1 (build 21.0.11+10-LTS)
+
+## SEC-005
+$ spacebound build -v --cache-dir cache --clang $SCRATCH/sec005-006/clang --main-class Main cls -o app --stats-json s.json
+spacebound: clang version: wrapper clang 1 ($SCRATCH/sec005-006/clang)
+[exit 0]
+object layer: {'hits': 0, 'misses': 23}
+$ spacebound build -v --cache-dir cache --clang $SCRATCH/sec005-006/clang --main-class Main cls -o app --stats-json s.json
+spacebound: clang version: wrapper clang 2 ($SCRATCH/sec005-006/clang)
+[exit 0]
+object layer: {'hits': 0, 'misses': 23}
+## SEC-006
+CLASSPATH: 124999 bytes, JAVA_HOME unset
+$ env -u JAVA_HOME CLASSPATH=<long> spacebound build --no-cache --main-class Main cls -o app2
+[exit 0]
+took 3 s
+$ ./app2
+ok
+[exit 0]

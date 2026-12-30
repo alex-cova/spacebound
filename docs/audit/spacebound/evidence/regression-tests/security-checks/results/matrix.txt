@@ -1,0 +1,336 @@
+# matrix
+# compiler: /var/tmp/sb-audit2/base/.build/release/spacebound
+# JDK: OpenJDK Runtime Environment Corretto-21.0.11.10.1 (build 21.0.11+10-LTS)
+
+## inputs
+
+=== ok
+$ spacebound build --cache-dir cache hello.jar -o app
+[exit 0]
+
+=== missing-jar
+$ spacebound build --cache-dir cache does-not-exist.jar -o x
+Error: `does-not-exist.jar` does not exist (need a .class file, directory, or .jar)
+[exit 1]
+
+=== missing-dir
+$ spacebound build --cache-dir cache does-not-exist -o x
+Error: `does-not-exist` does not exist (need a .class file, directory, or .jar)
+[exit 1]
+
+=== wrong-extension
+$ spacebound build --cache-dir cache src/Hello.java -o x
+Error: `src/Hello.java` is not a .class file, directory, or .jar
+[exit 1]
+## main class
+
+=== main-not-found
+$ spacebound build --cache-dir cache --main-class does.not.Exist hello.jar -o x
+Error: main class not found: does.not.Exist
+[exit 1]
+
+=== no-manifest
+$ spacebound build --cache-dir cache nomanifest.jar -o x
+Error: no Main-Class in MANIFEST.MF (use --main-class)
+[exit 1]
+
+=== no-main-class
+$ spacebound build --cache-dir cache plain.jar -o x
+Error: no Main-Class in MANIFEST.MF (use --main-class)
+[exit 1]
+
+=== ambiguous-main
+$ spacebound build --cache-dir cache cls/A cls/B -o x
+Error: multiple main classes found, use --main-class (A, B)
+[exit 1]
+
+=== class-without-main
+$ spacebound build --cache-dir cache --main-class NoMain cls/NoMain -o x
+Error: NoMain has no `public static void main(String[])`
+[exit 1]
+
+=== no-main-anywhere
+$ spacebound build --cache-dir cache cls/NoMain -o x
+Error: no class has a `public static void main(String[])` (use --main-class)
+[exit 1]
+## duplicate classes (DX-010)
+
+=== two-jars
+$ spacebound build --cache-dir cache hello.jar again.jar -o x
+Error: duplicate class Hello: hello.jar!Hello.class and again.jar!Hello.class
+[exit 1]
+
+=== same-jar-twice
+$ spacebound build --cache-dir cache hello.jar hello.jar -o x
+Error: input hello.jar is listed more than once
+[exit 1]
+
+=== jar-and-dir
+$ spacebound build --cache-dir cache hello.jar cls/Hello -o x
+Error: duplicate class Hello: hello.jar!Hello.class and $SCRATCH/matrix/cls/Hello/Hello.class
+[exit 1]
+## nesting (DX-005)
+
+=== nest-8
+$ spacebound build --cache-dir cache --main-class Hello nest8.jar -o nest8.bin
+[exit 0]
+
+=== nest-9
+$ spacebound build --cache-dir cache --main-class Hello nest9.jar -o nest9.bin
+Error: nest9.jar!lib/n9.jar!lib/n8.jar!lib/n7.jar!lib/n6.jar!lib/n5.jar!lib/n4.jar!lib/n3.jar!lib/n2.jar!lib/n1.jar: nested archive exceeds the depth limit of 8
+[exit 1]
+## missing classes
+
+=== missing-default
+$ spacebound build --cache-dir cache --main-class Uses cls/Uses -o x
+Error: Uses.main([Ljava/lang/String;)V @11 (Uses.java:4): cannot compile call to unloaded class Gone: hi()Ljava/lang/String;; no input provides Gone; add the jar that has it, or pass --missing-classes=runtime
+[exit 1]
+
+=== missing-runtime
+$ spacebound build --cache-dir cache --missing-classes=runtime --main-class Uses cls/Uses -o uses.bin
+spacebound: warning: 1 classes are not in the inputs; using them throws NoClassDefFoundError: Gone
+[exit 0]
+
+=== missing-run
+$ ./uses.bin
+start
+Exception in thread "main" java.lang.NoClassDefFoundError: Gone
+	at Uses.main(Uses.java:4)
+Caused by: java.lang.ClassNotFoundException: Gone
+	... 1 more
+[exit 1]
+## malformed and unsupported code
+
+=== stack-underflow
+$ spacebound build --cache-dir cache --main-class Main g/stack-underflow -o g/stack-underflow.bin
+Error: Main.main([Ljava/lang/String;)V @0: operand stack underflow
+[exit 1]
+
+=== underflow
+$ spacebound build --cache-dir cache --main-class Main g/underflow -o g/underflow.bin
+Error: Main.main([Ljava/lang/String;)V @0: operand stack underflow
+[exit 1]
+
+=== wild-branch
+$ spacebound build --cache-dir cache --main-class Main g/wild-branch -o g/wild-branch.bin
+Error: Main.main([Ljava/lang/String;)V @0: branch target 100 is not an instruction start
+[exit 1]
+
+=== bad-handler
+$ spacebound build --cache-dir cache --main-class Main g/bad-handler -o g/bad-handler.bin
+Error: Main.main([Ljava/lang/String;)V @50: exception handler target 50 is not an instruction start
+[exit 1]
+
+=== bad-constant
+$ spacebound build --cache-dir cache --main-class Main g/bad-constant -o g/bad-constant.bin
+Error: Main: constant pool index 999 out of range (size 7)
+[exit 1]
+
+=== bad-local
+$ spacebound build --cache-dir cache --main-class Main g/bad-local -o g/bad-local.bin
+Error: Main.main([Ljava/lang/String;)V @0: local variable index 50 out of bounds (max 1)
+[exit 1]
+
+=== fall-off-end
+$ spacebound build --cache-dir cache --main-class Main g/fall-off-end -o g/fall-off-end.bin
+Error: Main.main([Ljava/lang/String;)V @0: control falls off the end of the code
+[exit 1]
+
+=== truncated-instruction
+$ spacebound build --cache-dir cache --main-class Main g/truncated-instruction -o g/truncated-instruction.bin
+Error: $SCRATCH/matrix/g/truncated-instruction/Main.class: offset 0: in main([Ljava/lang/String;)V: truncated code (need 2 bytes, have 0)
+[exit 1]
+
+=== unknown-opcode
+$ spacebound build --cache-dir cache --main-class Main g/unknown-opcode -o g/unknown-opcode.bin
+Error: $SCRATCH/matrix/g/unknown-opcode/Main.class: offset 0: in main([Ljava/lang/String;)V: unsupported opcode 0xcb
+[exit 1]
+
+=== huge-attribute
+$ spacebound build --cache-dir cache --main-class Main g/huge-attribute -o g/huge-attribute.bin
+Error: $SCRATCH/matrix/g/huge-attribute/Main.class: offset 107: truncated class file (need 4294967280 bytes, have 4)
+[exit 1]
+
+=== short-line-table
+$ spacebound build --cache-dir cache --main-class Main g/short-line-table -o g/short-line-table.bin
+Error: $SCRATCH/matrix/g/short-line-table/Main.class: offset 0: in main([Ljava/lang/String;)V: malformed LineNumberTable attribute: count 5 needs 22 bytes, found 6
+[exit 1]
+
+=== short-bootstrap
+$ spacebound build --cache-dir cache --main-class Main g/short-bootstrap -o g/short-bootstrap.bin
+[exit 0]
+
+=== custom-indy
+$ spacebound build --cache-dir cache --main-class Main g/custom-indy -o g/custom-indy.bin
+[exit 0]
+short-bootstrap on the JVM: ClassFormatError: Truncated class file
+
+=== custom-indy-run
+$ g/custom-indy.bin
+Exception in thread "main" java.lang.BootstrapMethodError: CallSite bootstrap method initialization exception
+	at java.base/java.lang.invoke.DynamicSites.link(DynamicSites.java:33)
+	at Main.spacebound$site$0$link(Unknown Source)
+	at Main.spacebound$site$0(Unknown Source)
+	at Main.main(Unknown Source)
+Caused by: java.lang.ClassCastException: CallSite bootstrap method failed to produce an instance of CallSite
+	at java.base/java.lang.invoke.DynamicSites.link(DynamicSites.java:27)
+	... 3 more
+[exit 1]
+custom-indy on the JVM: Exception in thread "main" java.lang.BootstrapMethodError: CallSite bootstrap method initialization exception
+
+=== jsr
+$ spacebound build --cache-dir cache --main-class Main jsr -o x
+Error: Main.main([Ljava/lang/String;)V @0: subroutines (jsr) are not supported
+[exit 1]
+## unsupported APIs
+
+=== native-method
+$ spacebound build --cache-dir cache --main-class Native cls/Native -o native.bin
+[exit 0]
+
+=== native-run
+$ ./native.bin
+Exception in thread "main" java.lang.UnsatisfiedLinkError: 'void Native.call()'
+	at Native.main(Native.java:3)
+[exit 1]
+
+=== define-class
+$ spacebound build --cache-dir cache --main-class Defines cls/Defines -o defines.bin
+[exit 0]
+
+=== define-class-run
+$ ./defines.bin
+java.lang.UnsupportedOperationException: Spacebound compiles classes ahead of time and cannot define a class while the program runs
+[exit 0]
+
+=== dynamic-name
+$ spacebound build --cache-dir cache --main-class Dynamic cls/Dynamic -o dynamic.bin
+spacebound: warning: 1 reflection site(s) load a class by a computed name; the class may be missing from the image. Use a constant name, add reachability metadata, or pass --reflection=full.
+  Dynamic.main([Ljava/lang/String;)V @20: Class.forName computes the class name at run time
+[exit 0]
+
+=== dynamic-name-run
+$ ./dynamic.bin
+Exception in thread "main" java.lang.ClassNotFoundException: Dynamic$Target
+	at Dynamic.main(Dynamic.java:5)
+[exit 1]
+dynamic-name on the JVM: found
+## toolchain and JDK (DX-007)
+
+=== clang-missing
+$ spacebound build --cache-dir cache --clang /nonexistent/clang hello.jar -o x
+Error: `/nonexistent/clang` is not an executable file
+[exit 1]
+
+=== clang-not-clang
+$ spacebound build --cache-dir cache --clang /usr/bin/false hello.jar -o x
+Error: cannot determine the target triple: /usr/bin/false -dumpmachine failed: `/usr/bin/false -dumpmachine` exited with status 1
+[exit 1]
+
+=== clang-compile-fail
+$ spacebound build --no-cache --clang $SCRATCH/matrix/clang-nocompile hello.jar -o x --stats-json cc.json
+Error: clang failed:
+clang: error: simulated compile failure
+
+  command: $SCRATCH/matrix/clang-nocompile -O0 -ffunction-sections -c -x ir $TMPDIR/spacebound-build-7D899457-2CF0-45D5-91AC-16402017B3C1/java_util_Iterator-4d0d813684d2949b.ll -o $TMPDIR/spacebound-build-7D899457-2CF0-45D5-91AC-16402017B3C1/java_util_Iterator-4d0d813684d2949b.o --target=arm64-apple-darwin27.3.0
+[exit 1]
+stats after a compile failure in clang: none
+
+=== jdk-missing
+$ spacebound build --cache-dir cache --jdk /nonexistent/jdk hello.jar -o x
+Error: cannot read the JDK release file at /nonexistent/jdk/release; default builds need JDK 21 through 27; pass --jdk <JDK 21-27>
+[exit 1]
+
+=== jdk-no-release
+$ spacebound build --cache-dir cache --jdk $SCRATCH/matrix/norelease hello.jar -o x
+Error: cannot read the JDK release file at $SCRATCH/matrix/norelease/release; default builds need JDK 21 through 27; pass --jdk <JDK 21-27>
+[exit 1]
+
+=== pack-bad-name
+$ spacebound pack create --cache-dir cache --name a/b cls/Hello
+Error: spacebound: pack name must use letters, digits, '.', '_' or '-' (got `a/b`)
+[exit 1]
+
+=== pack-unknown
+$ spacebound build --cache-dir cache --pack no-such-pack hello.jar -o x
+Error: spacebound: dependency pack `no-such-pack` not found under $SCRATCH/matrix/cache/packs
+[exit 1]
+## output paths (DX-004)
+
+=== output-dir-missing
+$ spacebound build --cache-dir cache hello.jar -o /nonexistent-dir/app
+Error: cannot publish /nonexistent-dir/app: directory /nonexistent-dir does not exist or is not writable
+[exit 2]
+
+=== output-is-dir
+$ spacebound build --cache-dir cache hello.jar -o isdir
+Error: cannot publish isdir: Is a directory
+[exit 2]
+=== swift-link-fail
+$ spacebound swift --name Greet --export Greeter.greet --clang clang-nolink -o pkg greet
+[exit 1]
+message: 3655 bytes
+Error: clang failed:
+ld: simulated link failure
+
+  command: $SCRATCH/matrix/clang-nolink --target=arm64-apple-macosx14.0 -nostdlib -r $TMPDIR/spacebound-build-48F66CA0-3801-49DB-AC98-252E5FA4B161/Greeter-3f798d9602eb0b0b.o /var/folders ...
+## previous output after a failure
+app is d1fed0af270a
+
+=== link-fail
+$ spacebound build --no-cache --clang $SCRATCH/matrix/clang-nolink hello.jar -o app --stats-json link.json
+Error: clang failed:
+ld: simulated link failure
+
+  command: clang 23 objects ... -o app
+[exit 1]
+app is d1fed0af270a
+stats after the link failure: linked = False
+
+=== compile-fail
+$ spacebound build --cache-dir cache --main-class Uses cls/Uses -o app --stats-json compile.json
+Error: Uses.main([Ljava/lang/String;)V @11 (Uses.java:4): cannot compile call to unloaded class Gone: hi()Ljava/lang/String;; no input provides Gone; add the jar that has it, or pass --missing-classes=runtime
+[exit 1]
+app is d1fed0af270a
+stats after a codegen diagnostic: linked = False
+## usage
+
+=== bare
+$ spacebound
+spacebound: missing subcommand (try --help)
+[exit 2]
+
+=== unknown-flag
+$ spacebound build --no-such-flag hello.jar
+Error: Unknown option '--no-such-flag'
+Usage: spacebound build [<options>] [<inputs> ...]
+  See 'spacebound build --help' for more information.
+[exit 2]
+
+=== no-inputs
+$ spacebound build -o x
+Error: need at least one input JAR or directory
+Usage: spacebound build [<options>] [<inputs> ...]
+  See 'spacebound build --help' for more information.
+[exit 2]
+
+=== dev-and-release
+$ spacebound build --dev --release hello.jar -o x
+Error: --dev and --release cannot be combined
+Usage: spacebound build [<options>] [<inputs> ...]
+  See 'spacebound build --help' for more information.
+[exit 2]
+
+=== strict-alone
+$ spacebound build --reflection-strict hello.jar -o x
+Error: --reflection-strict requires --reflection=inferred
+Usage: spacebound build [<options>] [<inputs> ...]
+  See 'spacebound build --help' for more information.
+[exit 2]
+
+=== cache-dir-empty
+$ spacebound build --cache-dir  hello.jar -o x
+Error: --cache-dir must not be empty
+Usage: spacebound build [<options>] [<inputs> ...]
+  See 'spacebound build --help' for more information.
+[exit 2]

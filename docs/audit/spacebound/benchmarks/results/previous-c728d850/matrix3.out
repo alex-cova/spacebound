@@ -1,0 +1,144 @@
+[11:45:52 load 10.64] hello --no-default-jdk
+workload hello n=1 reachable=1.0 packaging=dir: 1 class files, javac 0.2s, JVM output 'Hello, World!'
+rep 1/10
+  cold: exit 0 wall 0.772s cpu 0.59s rss 149MB match=True
+  nochange: exit 0 wall 0.034s cpu 0.03s rss 11MB
+  altout: exit 0 wall 0.160s cpu 0.12s rss 45MB match=True
+rep 2/10
+  cold: exit 0 wall 0.738s cpu 0.61s rss 149MB match=True
+  nochange: exit 0 wall 0.033s cpu 0.03s rss 11MB
+  altout: exit 0 wall 0.163s cpu 0.12s rss 45MB match=True
+rep 3/10
+  cold: exit 0 wall 0.738s cpu 0.61s rss 149MB match=True
+  nochange: exit 0 wall 0.033s cpu 0.03s rss 11MB
+  altout: exit 0 wall 0.160s cpu 0.12s rss 45MB match=True
+rep 4/10
+  cold: exit 0 wall 0.734s cpu 0.60s rss 149MB match=True
+  nochange: exit 0 wall 0.033s cpu 0.03s rss 11MB
+  altout: exit 0 wall 0.159s cpu 0.12s rss 45MB match=True
+rep 5/10
+  cold: exit 0 wall 0.735s cpu 0.60s rss 149MB match=True
+  nochange: exit 0 wall 0.033s cpu 0.03s rss 11MB
+  altout: exit 0 wall 0.161s cpu 0.12s rss 45MB match=True
+rep 6/10
+  cold: exit 0 wall 0.735s cpu 0.60s rss 149MB match=True
+  nochange: exit 0 wall 0.033s cpu 0.03s rss 11MB
+  altout: exit 0 wall 0.161s cpu 0.12s rss 45MB match=True
+rep 7/10
+  cold: exit 0 wall 0.749s cpu 0.62s rss 149MB match=True
+  nochange: exit 0 wall 0.034s cpu 0.03s rss 11MB
+  altout: exit 0 wall 0.168s cpu 0.13s rss 45MB match=True
+rep 8/10
+  cold: exit 0 wall 0.736s cpu 0.61s rss 149MB match=True
+  nochange: exit 0 wall 0.033s cpu 0.03s rss 11MB
+  altout: exit 0 wall 0.158s cpu 0.12s rss 45MB match=True
+rep 9/10
+  cold: exit 0 wall 0.741s cpu 0.61s rss 149MB match=True
+  nochange: exit 0 wall 0.033s cpu 0.03s rss 11MB
+  altout: exit 0 wall 0.161s cpu 0.12s rss 45MB match=True
+rep 10/10
+  cold: exit 0 wall 0.733s cpu 0.60s rss 149MB match=True
+  nochange: exit 0 wall 0.033s cpu 0.03s rss 11MB
+  altout: exit 0 wall 0.157s cpu 0.12s rss 45MB match=True
+[11:46:06 load 9.30] classes 100 --dev
+workload classes n=100 reachable=1.0 packaging=dir: 104 class files, javac 0.5s, JVM output 'checksum=54235'
+rep 1/3
+  cold: exit 0 wall 1.130s cpu 5.50s rss 152MB match=True
+  altout: exit 0 wall 0.371s cpu 0.99s rss 110MB match=True
+  edit:body: exit 0 wall 0.402s cpu 1.07s rss 111MB match=True
+rep 2/3
+  cold: exit 0 wall 1.106s cpu 5.55s rss 153MB match=True
+  altout: exit 0 wall 0.373s cpu 1.01s rss 111MB match=True
+  edit:body: exit 0 wall 0.401s cpu 1.05s rss 112MB match=True
+rep 3/3
+  cold: exit 0 wall 1.101s cpu 5.44s rss 153MB match=True
+  altout: exit 0 wall 0.371s cpu 1.04s rss 111MB match=True
+  edit:body: exit 0 wall 0.414s cpu 1.03s rss 112MB match=True
+[11:46:17 load 8.32] classes 100 --release
+workload classes n=100 reachable=1.0 packaging=dir: 104 class files, javac 0.5s, JVM output 'checksum=54235'
+rep 1/3
+  cold: exit 0 wall 3.555s cpu 10.37s rss 340MB match=True
+  altout: exit 0 wall 0.389s cpu 1.09s rss 112MB match=True
+  edit:body: exit 0 wall 0.419s cpu 1.13s rss 113MB match=True
+rep 2/3
+  cold: exit 0 wall 3.575s cpu 10.16s rss 333MB match=True
+  altout: exit 0 wall 0.380s cpu 1.11s rss 112MB match=True
+  edit:body: exit 0 wall 0.424s cpu 1.11s rss 113MB match=True
+rep 3/3
+  cold: exit 0 wall 3.463s cpu 10.00s rss 339MB match=True
+  altout: exit 0 wall 0.382s cpu 1.10s rss 113MB match=True
+  edit:body: exit 0 wall 0.428s cpu 1.12s rss 113MB match=True
+[11:46:35 load 6.84] classes 1000 --dev
+workload classes n=1000 reachable=1.0 packaging=dir: 1013 class files, javac 1.1s, JVM output 'checksum=917446'
+rep 1/3
+  cold: exit 0 wall 2.520s cpu 20.61s rss 257MB match=True
+  altout: exit 0 wall 0.922s cpu 3.85s rss 204MB match=True
+  edit:body: exit 0 wall 1.045s cpu 3.92s rss 209MB match=True
+rep 2/3
+  cold: exit 0 wall 2.426s cpu 20.66s rss 248MB match=True
+  altout: exit 0 wall 1.091s cpu 2.69s rss 207MB match=True
+  edit:body: exit 0 wall 1.082s cpu 3.74s rss 209MB match=True
+rep 3/3
+  cold: exit 0 wall 2.845s cpu 20.92s rss 247MB match=True
+  altout: exit 0 wall 0.981s cpu 3.14s rss 205MB match=True
+  edit:body: exit 0 wall 1.037s cpu 3.12s rss 207MB match=True
+[11:47:03 load 6.12] classes 1000 --release
+workload classes n=1000 reachable=1.0 packaging=dir: 1013 class files, javac 1.1s, JVM output 'checksum=917446'
+rep 1/3
+  cold: exit 0 wall 5.102s cpu 37.71s rss 339MB match=True
+  altout: exit 0 wall 0.985s cpu 3.96s rss 216MB match=True
+  edit:body: exit 0 wall 1.116s cpu 4.22s rss 217MB match=True
+rep 2/3
+  cold: exit 0 wall 6.760s cpu 38.56s rss 334MB match=True
+  altout: exit 0 wall 1.015s cpu 3.79s rss 214MB match=True
+  edit:body: exit 0 wall 1.148s cpu 3.88s rss 218MB match=True
+rep 3/3
+  cold: exit 0 wall 5.328s cpu 38.36s rss 329MB match=True
+  altout: exit 0 wall 0.986s cpu 4.15s rss 213MB match=True
+  edit:body: exit 0 wall 1.117s cpu 3.71s rss 217MB match=True
+[11:47:39 load 9.51] classes 10000 --dev
+workload classes n=10000 reachable=1.0 packaging=dir: 10103 class files, javac 4.5s, JVM output 'checksum=10317265'
+rep 1/3
+  cold: exit 0 wall 20.317s cpu 176.46s rss 1172MB match=True
+  altout: exit 0 wall 6.838s cpu 32.66s rss 1188MB match=True
+  edit:body: exit 0 wall 7.844s cpu 32.54s rss 1251MB match=True
+rep 2/3
+  cold: exit 0 wall 20.390s cpu 171.00s rss 1145MB match=True
+  altout: exit 0 wall 7.042s cpu 32.49s rss 1210MB match=True
+  edit:body: exit 0 wall 8.288s cpu 32.28s rss 1256MB match=True
+rep 3/3
+  cold: exit 0 wall 19.149s cpu 171.75s rss 1178MB match=True
+  altout: exit 0 wall 6.852s cpu 32.79s rss 1201MB match=True
+  edit:body: exit 0 wall 7.922s cpu 32.87s rss 1263MB match=True
+[11:51:07 load 5.49] classes 10000 --release
+workload classes n=10000 reachable=1.0 packaging=dir: 10103 class files, javac 4.5s, JVM output 'checksum=10317265'
+rep 1/3
+  cold: exit 0 wall 27.650s cpu 304.54s rss 1194MB match=True
+  altout: exit 0 wall 7.206s cpu 34.05s rss 1207MB match=True
+  edit:body: exit 0 wall 8.251s cpu 35.34s rss 1269MB match=True
+rep 2/3
+  cold: exit 0 wall 27.097s cpu 304.07s rss 1199MB match=True
+  altout: exit 0 wall 7.135s cpu 35.12s rss 1208MB match=True
+  edit:body: exit 0 wall 8.197s cpu 35.22s rss 1270MB match=True
+rep 3/3
+  cold: exit 0 wall 26.683s cpu 305.09s rss 1178MB match=True
+  altout: exit 0 wall 7.122s cpu 34.68s rss 1214MB match=True
+  edit:body: exit 0 wall 8.178s cpu 33.14s rss 1272MB match=True
+[11:54:44 load 8.50] hello --release
+workload hello n=1 reachable=1.0 packaging=dir: 1 class files, javac 0.2s, JVM output 'Hello, World!'
+rep 1/5
+  cold: exit 0 wall 3.037s cpu 3.10s rss 328MB match=True
+  altout: exit 0 wall 0.223s cpu 0.23s rss 84MB match=True
+rep 2/5
+  cold: exit 0 wall 3.027s cpu 3.09s rss 328MB match=True
+  altout: exit 0 wall 0.221s cpu 0.21s rss 85MB match=True
+rep 3/5
+  cold: exit 0 wall 3.045s cpu 3.11s rss 328MB match=True
+  altout: exit 0 wall 0.217s cpu 0.21s rss 85MB match=True
+rep 4/5
+  cold: exit 0 wall 3.042s cpu 3.11s rss 327MB match=True
+  altout: exit 0 wall 0.222s cpu 0.22s rss 84MB match=True
+rep 5/5
+  cold: exit 0 wall 3.008s cpu 3.08s rss 327MB match=True
+  altout: exit 0 wall 0.219s cpu 0.21s rss 84MB match=True
+[11:55:03 load 6.57] matrix done

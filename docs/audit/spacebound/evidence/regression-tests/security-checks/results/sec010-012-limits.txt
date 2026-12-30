@@ -1,0 +1,32 @@
+# sec010-012
+# compiler: /var/tmp/sb-audit2/base/.build/release/spacebound
+# JDK: OpenJDK Runtime Environment Corretto-21.0.11.10.1 (build 21.0.11+10-LTS)
+
+## SEC-010: string count 0xFFFFFFFF in a summary
+$ spacebound build --cache-dir cache --main-class Main cls -o app
+[exit 0]
+watchdog: status 0, 0.4 s, peak 69 MB
+[exit 0]
+reachability layer: {'hits': 0, 'misses': 3}
+$ ./app
+v2
+[exit 0]
+
+## SEC-011: a nested entry that declares 513 MiB, and 4097 nested jars
+big.jar: 523353 bytes
+many.jar: 500352 bytes
+$ spacebound build --no-cache --main-class Main big.jar -o big
+Error: big.jar!lib/huge.jar: entry is 537919488 bytes uncompressed, over the limit of 536870912 bytes
+[exit 1]
+maximum resident set: 16 MB
+$ spacebound build --no-cache --main-class Main many.jar -o many
+Error: many.jar!lib/4096.jar: too many nested archives (limit 4096)
+[exit 1]
+maximum resident set: 16 MB
+
+## SEC-012: a 2-byte EnclosingMethod
+JVM: Error: LinkageError occurred while loading main class Main
+JVM: 	java.lang.ClassFormatError: Wrong EnclosingMethod attribute length 2 in class file Main
+$ spacebound build --no-cache --main-class Main e -o app3
+Error: $SCRATCH/sec010-012/e/Main.class: offset 0: malformed EnclosingMethod attribute: expected 4 bytes, found 2
+[exit 1]

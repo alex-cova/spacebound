@@ -1,0 +1,68 @@
+# sec004
+# compiler: /var/tmp/sb-audit2/base/.build/release/spacebound
+# JDK: OpenJDK Runtime Environment Corretto-21.0.11.10.1 (build 21.0.11+10-LTS)
+
+## build
+  in.jar       046f32009173  Java archive data (JAR)
+$ spacebound build --cache-dir cache in.jar -o in.jar
+Error: refusing to overwrite input $SCRATCH/sec004/in.jar with -o in.jar
+[exit 2]
+$ spacebound build --cache-dir cache in.jar -o app --stats-json in.jar
+Error: refusing to overwrite input $SCRATCH/sec004/in.jar with --stats-json in.jar
+[exit 2]
+$ spacebound build --cache-dir cache in.jar -o hard.jar
+Error: refusing to overwrite input $SCRATCH/sec004/in.jar with -o hard.jar
+[exit 2]
+$ spacebound build --cache-dir cache --main-class Hello d -o d/Hello.class
+Error: refusing to overwrite input $SCRATCH/sec004/d/Hello.class with -o d/Hello.class
+[exit 2]
+  in.jar       046f32009173  Java archive data (JAR)
+
+## lib: --stats-json names an input jar
+  victim-lib.jar 4356c0096095  Java archive data (JAR)
+$ spacebound lib --cache-dir cache --name out --root Util.twice(I)I --stats-json victim-lib.jar victim-lib.jar
+[exit 0]
+  victim-lib.jar ac03b8671d23  ASCII text
+  first bytes: {  "backend_span_seconds" : 0.016754031
+
+## lib: --name matches the --lib archive
+$ spacebound lib --cache-dir cache --name base dep
+[exit 0]
+  base.a       a442a8a38647  current ar archive random library
+  base.sbmeta  9ee1c06b6278  JSON data
+  classes in base.sbmeta: ['Util']
+$ spacebound lib --cache-dir cache --name base --lib base.sbmeta cls
+[exit 0]
+  base.a       83b37fa39fcd  current ar archive random library
+  base.sbmeta  42bf437bed9a  JSON data
+  classes in base.sbmeta: ['Hello']
+
+## pack create: --stats-json names an input jar
+  victim-pack.jar 4356c0096095  Java archive data (JAR)
+$ spacebound pack create --cache-dir cache --name p --root Util.twice(I)I --stats-json victim-pack.jar victim-pack.jar
+spacebound: created dependency pack p (1 classes, 1 library)
+$SCRATCH/sec004/cache/packs/p/48d94e47dfc89c23d6bfbbd3a028a610a689313e3c1399389ac61599c1fb204c
+[exit 0]
+  victim-pack.jar 8986dc571823  JSON data
+  first bytes: {  "classes" : 1,  "key" : "48d94e47df
+
+## stats path in a directory that does not exist (DX-003)
+$ spacebound build --cache-dir cache both.jar -o app --stats-json no-dir/s.json
+Error: cannot write stats JSON to no-dir/s.json: directory $SCRATCH/sec004/no-dir does not exist or is not writable
+[exit 2]
+$ spacebound lib --cache-dir cache --name late --stats-json no-dir/s.json dep
+Error: cannot write stats JSON: Error Domain=NSCocoaErrorDomain Code=4 "The folder “s.json” doesn’t exist." UserInfo={NSUserStringVariant=(
+    Folder
+), NSFilePath=$SCRATCH/sec004/no-dir/s.json, NSURL=no-dir/s.json -- file://$SCRATCH/sec004/, NSUnderlyingError=0x792b0b40c0 {Error Domain=NSPOSIXErrorDomain Code=2 "No such file or directory"}}
+[exit 1]
+late.a
+late.sbmeta
+$ spacebound pack create --cache-dir cache --name q --stats-json no-dir/s.json dep
+Error: cannot write pack stats JSON: Error Domain=NSCocoaErrorDomain Code=4 "The folder “s.json” doesn’t exist." UserInfo={NSUserStringVariant=(
+    Folder
+), NSFilePath=$SCRATCH/sec004/no-dir/s.json, NSURL=no-dir/s.json -- file://$SCRATCH/sec004/, NSUnderlyingError=0x7c9d0b4630 {Error Domain=NSPOSIXErrorDomain Code=2 "No such file or directory"}}
+[exit 1]
+$ spacebound pack list --cache-dir cache
+p	48d94e47dfc8	1 classes	1 libraries
+q	8ae642d7f966	1 classes	1 libraries
+[exit 0]

@@ -1,25 +1,28 @@
 #!/usr/bin/env bash
-# The compile-time benchmark matrix of the 2026-12-29 audit. Runs every case
+# The compile-time benchmark matrix of the audit. Runs every case
 # one after another (never in parallel) so timings are not perturbed by the
 # harness itself. Results: $RESULTS/runs.jsonl (one JSON object per build).
 #
 #   run-matrix.sh <spacebound> <JDK 21 home> <results-dir> [phase...]
+#
+# WORK (default /var/tmp/sb-audit2/bench-work) holds the generated workloads.
 # Phases: small medium large kinds profiles jobs huge   (default: all of them)
 set -u
 SB=${1:?spacebound}; J=${2:?jdk}; R=${3:?results}; shift 3
 PHASES=${*:-small medium large kinds profiles jobs huge}
 HERE=$(cd "$(dirname "$0")" && pwd)
-B="python3 $HERE/bench.py --sb $SB --jdk $J --results $R"
+WORK=${WORK:-/var/tmp/sb-audit2/bench-work}
+B="python3 $HERE/bench.py --sb $SB --jdk $J --results $R --work $WORK"
 mkdir -p "$R"
 EDITS=edit:body,edit:private,edit:classimpl,edit:api,edit:constant,edit:clinit,edit:superclass,edit:interface
 log() { echo "[$(date +%H:%M:%S) load $(sysctl -n vm.loadavg | awk '{print $2}')] $*" | tee -a "$R/matrix.log"; }
 for phase in $PHASES; do
   case $phase in
     small)
-      log "hello"; $B workload hello --n 1 --reps 10 --scenarios cold,nocache,nochange,altout --app-reps 20
+      log "hello"; $B workload hello --n 1 --reps 20 --scenarios cold,nocache,nochange,altout --app-reps 20
       log "hello --no-default-jdk"; $B workload hello --n 1 --reps 10 --scenarios cold,nochange,altout --extra="--no-default-jdk" --app-reps 20
-      log "classes 10"; $B workload classes --n 10 --reps 10 --scenarios cold,nocache,nochange,altout,$EDITS
-      log "classes 100"; $B workload classes --n 100 --reps 10 --scenarios cold,nocache,nochange,altout,$EDITS --sample-temp
+      log "classes 10"; $B workload classes --n 10 --reps 20 --scenarios cold,nocache,nochange,altout,$EDITS
+      log "classes 100"; $B workload classes --n 100 --reps 20 --scenarios cold,nocache,nochange,altout,$EDITS --sample-temp
       ;;
     medium)
       log "classes 1000"; $B workload classes --n 1000 --reps 5 --scenarios cold,nocache,nochange,altout,$EDITS --sample-temp
@@ -31,7 +34,9 @@ for phase in $PHASES; do
     kinds)
       for spec in "methods 100" "cfg 50" "strings 200" "inherit 25" "iface 500" "lambda 200" "reflect 100" "deps 20" "biglib 5000"; do
         set -- $spec
-        log "$1 $2"; $B workload "$1" --n "$2" --reps 3 --scenarios cold,nochange,altout
+        # Classes named by computed strings need reflection metadata.
+        extra=; [ "$1" = reflect ] && extra=--reflection=app
+        log "$1 $2"; $B workload "$1" --n "$2" --reps 3 --scenarios cold,nochange,altout ${extra:+--extra=$extra}
       done
       log "classes 10000 reachable 0.1"; $B workload classes --n 10000 --reachable 0.1 --reps 3 --scenarios cold,nochange
       log "classes 10000 jar"; $B workload classes --n 10000 --packaging jar --reps 3 --scenarios cold,nochange,altout

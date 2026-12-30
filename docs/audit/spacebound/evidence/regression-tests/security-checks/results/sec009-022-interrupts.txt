@@ -1,0 +1,29 @@
+# sec009-022
+# compiler: /var/tmp/sb-audit2/base/.build/release/spacebound
+# JDK: OpenJDK Runtime Environment Corretto-21.0.11.10.1 (build 21.0.11+10-LTS)
+
+## SEC-009: signal while Clang runs
+sent SIGINT after 1 s
+status 130, ended 1.2 s after the clock started
+   2   removed: spacebound-build-<uuid>
+  next to -o: 0 entries (counts of temporary directories above)
+sent SIGTERM after 1 s
+status 143, ended 1.2 s after the clock started
+   2   removed: spacebound-build-<uuid>
+  next to -o: 0 entries (counts of temporary directories above)
+## SEC-009: link failure
+Error: clang failed:
+ld: simulated link failure
+
+[exit 1]
+   3   removed: spacebound-build-<uuid>
+  next to -o: 0 entries (counts of temporary directories above)
+## SEC-022: signals during analysis
+undisturbed: total 10.7 s; module generation starts after about 2.3 s
+sent SIGINT after 0.3 s
+status 130, ended 2.5 s after the clock started
+sent SIGINT after 0.3 s
+sent SIGINT after 0.6 s
+sent SIGINT after 0.9 s
+status 130, ended 2.2 s after the clock started
+  next to -o: 0 entries
