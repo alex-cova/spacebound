@@ -22,13 +22,13 @@ jobs:
       - uses: actions/setup-java@v6
         with:
           distribution: corretto
-          java-version: '21.0.11.10.1'
+          java-version: '21.0.13.1.2'
       - name: Show toolchain and verify pinned JDK
         run: |
           swift --version
           clang --version
           java -version
-          scripts/check-jdk-pin.sh "$JAVA_HOME/bin/java" 21.0.11
+          scripts/check-jdk-pin.sh "$JAVA_HOME/bin/java" 21.0.13
       - name: Build, test, and compare with the JVM
         run: scripts/ci.sh
 
@@ -42,9 +42,9 @@ jobs:
       - uses: actions/setup-java@v6
         with:
           distribution: corretto
-          java-version: '21.0.11.10.1'
+          java-version: '21.0.13.1.2'
       - name: Verify pinned JDK
-        run: scripts/check-jdk-pin.sh "$JAVA_HOME/bin/java" 21.0.11
+        run: scripts/check-jdk-pin.sh "$JAVA_HOME/bin/java" 21.0.13
       - name: Compare -O0 and -O2
         run: SKIP_SUITE=spring scripts/check-opt-levels.sh
 
@@ -56,9 +56,9 @@ jobs:
       - uses: actions/setup-java@v6
         with:
           distribution: corretto
-          java-version: '21.0.11.10.1'
+          java-version: '21.0.13.1.2'
       - name: Verify pinned JDK
-        run: scripts/check-jdk-pin.sh "$JAVA_HOME/bin/java" 21.0.11
+        run: scripts/check-jdk-pin.sh "$JAVA_HOME/bin/java" 21.0.13
       - name: Compare -O0 and -O2
         run: scripts/check-opt-levels.sh spring
 
@@ -72,9 +72,9 @@ jobs:
       - uses: actions/setup-java@v6
         with:
           distribution: corretto
-          java-version: '21.0.11.10.1'
+          java-version: '21.0.13.1.2'
       - name: Verify pinned JDK
-        run: scripts/check-jdk-pin.sh "$JAVA_HOME/bin/java" 21.0.11
+        run: scripts/check-jdk-pin.sh "$JAVA_HOME/bin/java" 21.0.13
       - run: swift build -c release
       - name: Compare with the JVM
         run: scripts/check-boot.sh
@@ -89,9 +89,9 @@ jobs:
       - uses: actions/setup-java@v6
         with:
           distribution: corretto
-          java-version: '21.0.11.10.1'
+          java-version: '21.0.13.1.2'
       - name: Verify pinned JDK
-        run: scripts/check-jdk-pin.sh "$JAVA_HOME/bin/java" 21.0.11
+        run: scripts/check-jdk-pin.sh "$JAVA_HOME/bin/java" 21.0.13
       - run: swift build -c release
       - name: Compare with the JVM
         run: scripts/check-api.sh
@@ -104,9 +104,9 @@ jobs:
       - uses: actions/setup-java@v6
         with:
           distribution: corretto
-          java-version: '21.0.11.10.1'
+          java-version: '21.0.13.1.2'
       - name: Verify pinned JDK
-        run: scripts/check-jdk-pin.sh "$JAVA_HOME/bin/java" 21.0.11
+        run: scripts/check-jdk-pin.sh "$JAVA_HOME/bin/java" 21.0.13
       - name: Build release compiler
         run: swift build -c release
       - name: Check compile-time and binary-size budgets
