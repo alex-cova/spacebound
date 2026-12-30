@@ -454,6 +454,66 @@ static void test_moving(void) {
     sb_gc_moves = 0;
 }
 
+// Marking on several threads: every object is found, and a young collection
+// that moves still corrects every reference, from the places that the serial
+// root and card passes noted and the objects that each marker scanned.
+static void test_parallel(void) {
+    int workers = sb_gc_worker_count, verify = sb_gc_verify;
+    size_t least = sb_gc_parallel_min;
+    sb_gc_worker_count = 4;
+    sb_gc_parallel_min = 1;
+    enum { width = 512, kept = 4 };
+    root = NULL;
+    collect();
+    // The first word stands in for the class pointer, which scans skip.
+    void **fan = root = sb_gc_alloc((width + 1) * sizeof(void *), SB_GC_OBJECT);
+    fan++;
+    sb_gc_enabled = 0;
+    for (int i = 0; i < width; i++) {
+        node_t *n = new_node();
+        n->value = i;
+        n->next = new_node();
+        n->next->value = -i;
+        fan[i] = n;
+    }
+    sb_gc_enabled = 1;
+    collect();
+    check(sb_gc_markers > 1, "a wide graph is marked on several threads");
+    int ok = 1;
+    for (int i = 0; i < width; i++) {
+        node_t *n = fan[i];
+        ok &= start_of(n) == n && n->value == i && start_of(n->next) == n->next && n->next->value == -i;
+    }
+    check(ok, "parallel marking keeps every object");
+    check(sb_gc_live == sb_gc_chunk_of((uintptr_t)fan)->cell + 2 * width * sizeof(node_t), "parallel marking keeps nothing else");
+
+    sb_gc_moves = 1;
+    sb_gc_verify = 1; // a young check, and a full update that aborts at any stale place
+    node_t *before[width];
+    for (int i = 0; i < width; i++) {
+        before[i] = sparse_list(kept);
+        fan[i] = before[i];
+        sb_gc_touch(&fan[i]);
+    }
+    collect_young();
+    check(sb_gc_markers > 1, "a young collection marks on several threads");
+    int moved = 0;
+    ok = 1;
+    for (int i = 0; i < width; i++) {
+        moved += fan[i] != before[i];
+        ok &= is_sparse_list(fan[i], kept);
+    }
+    check(ok, "references follow survivors that parallel markers found");
+    check(moved > 0, "the young collection moved survivors");
+    root = NULL;
+    collect();
+    check(sb_gc_live == 0, "nothing is left after parallel marking");
+    sb_gc_moves = 0;
+    sb_gc_verify = verify;
+    sb_gc_worker_count = workers;
+    sb_gc_parallel_min = least;
+}
+
 static void test_old_limit(void) {
     size_t cycles = sb_gc_cycles;
     node_t *head = NULL;
@@ -739,6 +799,7 @@ int main(void) {
     test_large();
     test_young();
     test_moving();
+    test_parallel();
     test_old_limit();
     test_exhaustion();
     test_threads();

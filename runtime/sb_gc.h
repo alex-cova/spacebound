@@ -1008,6 +1008,10 @@ static inline void sb_gc_scan(void *obj, sb_gc_chunk_t *c) {
 }
 
 static int sb_gc_worker_count = 1;
+// A drain that starts with fewer gray objects stays on the collecting thread.
+// SPACEBOUND_GC_PARALLEL_MIN lowers it, so that tests mark small heaps in
+// parallel too.
+static size_t sb_gc_parallel_min = 512;
 static int sb_gc_markers = 1; // the most threads that marked at once in this collection
 
 typedef struct sb_gc_parallel_worker sb_gc_parallel_worker_t;
@@ -1103,7 +1107,7 @@ static void *sb_gc_parallel_work(void *argument) {
 
 static int sb_gc_drain_parallel(void) {
     int count = sb_gc_worker_count;
-    if (count < 2 || sb_gc_gray.count < 512 || !sb_gc_enabled) return 0;
+    if (count < 2 || sb_gc_gray.count == 0 || sb_gc_gray.count < sb_gc_parallel_min || !sb_gc_enabled) return 0;
     if (count > 16) count = 16;
     sb_gc_parallel_worker_t *workers = calloc((size_t)count, sizeof(*workers));
     pthread_t *threads = calloc((size_t)count - 1, sizeof(*threads));
@@ -2260,6 +2264,7 @@ static inline void *sb_gc_alloc_or_fail(size_t size, int kind) {
 // SPACEBOUND_GC=0 turns collection off, SPACEBOUND_GC_LOG=1 reports each one,
 // SPACEBOUND_GC_LOG=2 adds a line with the milliseconds of each phase,
 // SPACEBOUND_GC_THREADS=N sets the parallel marking worker count (1 disables),
+// SPACEBOUND_GC_PARALLEL_MIN=N marks in parallel from N gray objects (512),
 // SPACEBOUND_GC_STRESS=N collects every N allocations and moves all that can
 // move, SPACEBOUND_GC_VERIFY=1 checks each young collection,
 // SPACEBOUND_GC_MOVE=0 leaves all objects in place, and
@@ -2304,6 +2309,11 @@ static void sb_gc_start(void *stack_base) {
     } else {
         long cpus = sysconf(_SC_NPROCESSORS_ONLN);
         sb_gc_worker_count = cpus > 1 ? (int)(cpus > 8 ? 8 : cpus) : 1;
+    }
+    const char *parallel_min = getenv("SPACEBOUND_GC_PARALLEL_MIN");
+    if (parallel_min) {
+        long value = strtol(parallel_min, NULL, 10);
+        sb_gc_parallel_min = value > 0 ? (size_t)value : 1;
     }
     sb_gc_enabled = !(off && strcmp(off, "0") == 0);
     sb_gc_fill_classes();

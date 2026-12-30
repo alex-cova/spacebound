@@ -40,6 +40,7 @@ Environment variables of the compiled program:
 | `SPACEBOUND_GC_PERCENT=N` | Collect after allocating N% of the live heap, and at least 32 MB (default 50). Lower trades time for memory; 0 collects every 32 MB as before |
 | `SPACEBOUND_GC_VERIFY=1` | Mark everything again after each young collection, and stop at the first object it would have freed by mistake, or at a reference from the heap to an object on a stack. The message names the object and the one that refers to it |
 | `SPACEBOUND_GC_THREADS=N` | Number of marking workers (default min(8, CPUs); `1` disables parallel marking) |
+| `SPACEBOUND_GC_PARALLEL_MIN=N` | Mark in parallel only when a drain starts with at least N gray objects (default 512). Tests set it low so that small heaps are marked on several threads too |
 | `SPACEBOUND_MAX_HEAP=16M` | Limit the managed heap; accepts bytes or a `K`, `M` or `G` suffix (with optional `B`). Crossing it after a full collection and one that clears soft references raises catchable `OutOfMemoryError: Java heap space` |
 
 `System.gc()` runs a full collection at once.
