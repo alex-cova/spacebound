@@ -499,8 +499,10 @@ private func validateOutputPaths(_ request: BuildRequest, packDirectories: [Stri
         }
         let parent = url.deletingLastPathComponent().path
         var parentIsDir: ObjCBool = false
-        guard FileManager.default.fileExists(atPath: parent, isDirectory: &parentIsDir),
-            parentIsDir.boolValue, FileManager.default.isWritableFile(atPath: parent)
+        let found = FileManager.default.fileExists(atPath: parent, isDirectory: &parentIsDir)
+        // Linking a Swift package makes the folder of its archive.
+        guard !found && request.swiftLibrary != nil
+            || found && parentIsDir.boolValue && FileManager.default.isWritableFile(atPath: parent)
         else {
             throw BuildError.usage("cannot publish \(outputPath): directory \(parent) does not exist or is not writable")
         }
