@@ -1033,6 +1033,7 @@ struct ModuleGen {
     func javaIR(of method: MethodInfo, analysis: MethodAnalysis) -> Function? {
         guard context.usesJavaIR,
             !isDefaultedInitializer(owner: classFile.thisClass, name: method.name),
+            !hasFastMethod(method.name, of: classFile.thisClass),
             !drainsClearedReferences(owner: classFile.thisClass, name: method.name),
             !methodMakesNewString(method)
         else { return nil }
@@ -2129,6 +2130,7 @@ struct MethodEmitter {
         for index in referenceStackSlots {
             emit("  store i64 0, ptr %s\(index)")
         }
+        emitFastMethod(name: method.name, parameters: parsed.parameters)
         // Synchronized methods hold the monitor from before any throwing
         // operation, so every unwind path below releases exactly what entry
         // acquired. Instance methods lock `this`; static methods lock the

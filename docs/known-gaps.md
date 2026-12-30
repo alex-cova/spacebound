@@ -41,6 +41,10 @@ One run of each, a 52 MB download from a local server on an M1 Pro:
 
 ChaCha20-Poly1305 and AES-CBC have no native loop, so they are slow.
 
+The four loops of `BigInteger` that RSA spends its time in run as C (`runtime/sb_fast.h`). Ten handshakes with
+RSA-2048 in one program on an M1 Pro, before and after: the first fell from 110 to 81 ms at `-O0` and from 16 to 12 ms
+at `-O2`, and each later one from 33 to 5 ms and from 4 to 1 ms.
+
 ## Fixed in the incremental and runtime pass (2026-12-29)
 
 - Reachability summaries and format-collection caches append body edits to
