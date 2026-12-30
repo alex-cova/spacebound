@@ -35,6 +35,9 @@ public func runClang(
         process.arguments = ["@" + file.path]
     }
     let pipe = Pipe()
+    // A worker thread runs one job after another and drains no autorelease
+    // pool, so the pipe would stay open until the build ends.
+    defer { try? pipe.fileHandleForReading.close() }
     process.standardOutput = pipe
     process.standardError = pipe
     let summary = commandSummary ?? ([clang] + args).joined(separator: " ")
@@ -69,6 +72,7 @@ public func localizeHidden(_ object: String) throws {
         process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
         process.arguments = [tool, "--localize-hidden", object]
         let pipe = Pipe()
+        defer { try? pipe.fileHandleForReading.close() }
         process.standardOutput = pipe
         process.standardError = pipe
         do {
@@ -111,6 +115,7 @@ public func runAr(archive: String, objects: [String]) throws {
         environment["ZERO_AR_DATE"] = "1"
         process.environment = environment
         let pipe = Pipe()
+        defer { try? pipe.fileHandleForReading.close() }
         process.standardOutput = pipe
         process.standardError = pipe
         do {
