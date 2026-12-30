@@ -70,6 +70,8 @@ static void sb_gc_release(void *obj) {
     released++;
 }
 
+static void sb_gc_forget_young(void) {}
+
 static void check(int ok, const char *what) {
     if (!ok) {
         printf("FAIL %s\n", what);
@@ -260,6 +262,7 @@ static void test_young(void) {
     node_t *young = old->next, *dead = new_node();
     collect_young();
     check(start_of(young) == young, "a store in an old object with a card keeps a young one");
+    check(*sb_gc_card(&old->next) == 0, "a young collection cleans the dirty cards it read");
     check(!start_of(dead), "a young collection frees a dead young object");
     old->next = NULL;
     collect_young();
@@ -415,6 +418,14 @@ static void test_moving(void) {
     sb_gc_collect();
     check(is_sparse_list(root, kept), "references to pinned and moved objects are both right");
     check(start_of(third) == third && third->value == (kept - 3) * 100, "an object that a stack points into stays");
+    sb_gc_self->stack_base = NULL;
+    sb_gc_chunk_t *pinned = sb_gc_chunk_of((uintptr_t)third);
+    collect();
+    int clear = !pinned->pinned;
+    for (size_t w = 0; w < SB_GC_WORDS; w++) {
+        clear &= pinned->pin[w] == 0;
+    }
+    check(clear, "a pin lasts for one collection");
     pinned_key = sparse_list(1);
     collect();
     check(sb_gc_live == (size_t)kept * sizeof(node_t), "a pin keeps nothing alive");

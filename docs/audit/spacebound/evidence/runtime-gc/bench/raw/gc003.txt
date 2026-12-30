@@ -1,0 +1,214 @@
+# old: --release build of 2b27561 (GC-002); new: --release build of the GC-003 commit. macOS arm64, 18 cores, shared with other streams.
+# SPRING_OLD/SPRING_NEW: check-spring.sh output dirs of the same two runtimes. Command: gc003.sh <old> <new> 5
+## round 1 load: 14.44 23.33 29.79
+liveset-old 1000000 static         wall=1.00 young=51 young_median_ms=3.51 full=2 full_median_ms=14.48 gc_total_s=0.22 rss_mib=171.1 rescan_share=0.0%
+                                   young phases (median ms): stop=0.001 pin=0.049 roots=0.012 cards=0.131 rescan=0.000 drain=3.160 weak=0.000 move=0.080 update=0.000 sweep=0.052 other=0.014
+liveset-old 5000000 static         wall=1.21 young=15 young_median_ms=14.71 full=3 full_median_ms=42.24 gc_total_s=0.37 rss_mib=787.8 rescan_share=0.0%
+                                   young phases (median ms): stop=0.001 pin=0.533 roots=0.015 cards=0.084 rescan=0.000 drain=12.880 weak=0.000 move=0.595 update=0.000 sweep=0.335 other=0.148
+liveset-old 20000000 static        wall=2.79 young=9 young_median_ms=36.72 full=5 full_median_ms=138.30 gc_total_s=1.47 rss_mib=3275.9 rescan_share=0.0%
+                                   young phases (median ms): stop=0.001 pin=0.140 roots=0.014 cards=4.357 rescan=0.000 drain=31.708 weak=0.000 move=0.313 update=0.000 sweep=0.117 other=0.067
+liveset-old 1000000                wall=1.17 young=44 young_median_ms=8.89 full=2 full_median_ms=20.67 gc_total_s=0.43 rss_mib=224.2 rescan_share=0.0%
+                                   young phases (median ms): stop=0.001 pin=0.105 roots=0.015 cards=0.390 rescan=0.000 drain=3.790 weak=0.001 move=1.433 update=2.945 sweep=0.081 other=0.023
+structheavy-old 100000             wall=0.94 young=72 young_median_ms=1.83 full=0 full_median_ms=- gc_total_s=0.13 rss_mib=60.9 rescan_share=68.2%
+                                   young phases (median ms): stop=0.001 pin=0.015 roots=0.012 cards=0.178 rescan=1.252 drain=0.212 weak=0.093 move=0.031 update=0.000 sweep=0.029 other=0.004
+structheavy-old 1000000            wall=1.50 young=56 young_median_ms=14.75 full=1 full_median_ms=14.23 gc_total_s=0.83 rss_mib=159.1 rescan_share=84.2%
+                                   young phases (median ms): stop=0.001 pin=0.053 roots=0.013 cards=0.151 rescan=12.420 drain=1.867 weak=0.094 move=0.080 update=0.000 sweep=0.045 other=0.011
+allocloop-old mode=escape16 n=100000000 ns_per_alloc=5.692 allocs_per_sec=175674061 checksum=624999950000000 ring=true
+allocloop-old mode=escape24 n=100000000 ns_per_alloc=6.914 allocs_per_sec=144638051 checksum=350000000 ring=true
+spring-old stress=50               young=230405 young_total_ms=16591.0 young_median_ms=0.050 rescan_share_of_total=0.5%
+                                   young phases (median ms): stop=0.001 pin=0.001 roots=0.016 cards=0.002 rescan=0.000 drain=0.007 weak=0.005 move=0.005 update=0.000 sweep=0.002 other=0.003
+                                   young phases (total ms): stop=320.6 pin=405.8 roots=6279.3 cards=710.1 rescan=84.8 drain=1890.9 weak=2879.1 move=2241.4 update=11.3 sweep=477.1 other=1282.8
+liveset-new 1000000 static         wall=1.00 young=51 young_median_ms=3.48 full=2 full_median_ms=14.83 gc_total_s=0.22 rss_mib=171.1 rescan_share=0.0%
+                                   young phases (median ms): stop=0.001 pin=0.044 roots=0.007 cards=0.127 rescan=0.000 drain=3.158 weak=0.000 move=0.076 update=0.000 sweep=0.043 other=0.010
+liveset-new 5000000 static         wall=1.16 young=15 young_median_ms=14.44 full=3 full_median_ms=40.50 gc_total_s=0.38 rss_mib=787.7 rescan_share=0.0%
+                                   young phases (median ms): stop=0.001 pin=0.500 roots=0.009 cards=0.072 rescan=0.000 drain=12.729 weak=0.000 move=0.551 update=0.000 sweep=0.332 other=0.144
+liveset-new 20000000 static        wall=2.84 young=9 young_median_ms=36.10 full=5 full_median_ms=135.77 gc_total_s=1.50 rss_mib=3275.7 rescan_share=0.0%
+                                   young phases (median ms): stop=0.001 pin=0.206 roots=0.008 cards=4.363 rescan=0.000 drain=31.145 weak=0.000 move=0.229 update=0.000 sweep=0.086 other=0.065
+liveset-new 1000000                wall=1.10 young=44 young_median_ms=7.97 full=2 full_median_ms=20.71 gc_total_s=0.39 rss_mib=224.8 rescan_share=0.0%
+                                   young phases (median ms): stop=0.001 pin=0.058 roots=0.008 cards=0.340 rescan=0.000 drain=3.580 weak=0.000 move=1.022 update=2.795 sweep=0.064 other=0.015
+structheavy-new 100000             wall=1.00 young=72 young_median_ms=1.67 full=0 full_median_ms=- gc_total_s=0.12 rss_mib=60.9 rescan_share=71.9%
+                                   young phases (median ms): stop=0.001 pin=0.010 roots=0.005 cards=0.183 rescan=1.201 drain=0.199 weak=0.005 move=0.025 update=0.000 sweep=0.024 other=0.003
+structheavy-new 1000000            wall=1.49 young=56 young_median_ms=14.27 full=1 full_median_ms=13.66 gc_total_s=0.80 rss_mib=162.5 rescan_share=83.8%
+                                   young phases (median ms): stop=0.001 pin=0.046 roots=0.007 cards=0.121 rescan=11.958 drain=1.987 weak=0.007 move=0.073 update=0.000 sweep=0.044 other=0.010
+allocloop-new mode=escape16 n=100000000 ns_per_alloc=6.513 allocs_per_sec=153530354 checksum=624999950000000 ring=true
+allocloop-new mode=escape24 n=100000000 ns_per_alloc=6.918 allocs_per_sec=144552538 checksum=350000000 ring=true
+spring-new stress=50               young=235718 young_total_ms=10332.7 young_median_ms=0.030 rescan_share_of_total=0.8%
+                                   young phases (median ms): stop=0.001 pin=0.002 roots=0.009 cards=0.002 rescan=0.000 drain=0.007 weak=0.000 move=0.003 update=0.000 sweep=0.002 other=0.003
+                                   young phases (total ms): stop=320.4 pin=516.3 roots=4038.3 cards=735.3 rescan=83.3 drain=1820.7 weak=31.9 move=795.4 update=4.6 sweep=485.3 other=1303.6
+## round 2 load: 3.99 14.69 25.05
+liveset-old 1000000 static         wall=0.88 young=51 young_median_ms=3.38 full=2 full_median_ms=14.15 gc_total_s=0.21 rss_mib=171.3 rescan_share=0.0%
+                                   young phases (median ms): stop=0.001 pin=0.052 roots=0.012 cards=0.129 rescan=0.000 drain=3.017 weak=0.000 move=0.075 update=0.000 sweep=0.050 other=0.016
+liveset-old 5000000 static         wall=1.16 young=15 young_median_ms=14.57 full=3 full_median_ms=42.26 gc_total_s=0.38 rss_mib=787.7 rescan_share=0.0%
+                                   young phases (median ms): stop=0.001 pin=0.438 roots=0.014 cards=0.072 rescan=0.000 drain=12.969 weak=0.000 move=0.525 update=0.000 sweep=0.337 other=0.146
+liveset-old 20000000 static        wall=2.86 young=9 young_median_ms=36.21 full=5 full_median_ms=137.05 gc_total_s=1.50 rss_mib=3275.7 rescan_share=0.0%
+                                   young phases (median ms): stop=0.001 pin=0.147 roots=0.015 cards=4.365 rescan=0.000 drain=31.349 weak=0.000 move=0.179 update=0.000 sweep=0.097 other=0.059
+liveset-old 1000000                wall=1.14 young=44 young_median_ms=8.03 full=2 full_median_ms=20.21 gc_total_s=0.40 rss_mib=224.2 rescan_share=0.0%
+                                   young phases (median ms): stop=0.001 pin=0.081 roots=0.014 cards=0.358 rescan=0.000 drain=3.700 weak=0.000 move=1.035 update=2.762 sweep=0.067 other=0.018
+structheavy-old 100000             wall=0.81 young=72 young_median_ms=1.81 full=0 full_median_ms=- gc_total_s=0.13 rss_mib=60.9 rescan_share=69.3%
+                                   young phases (median ms): stop=0.001 pin=0.013 roots=0.010 cards=0.184 rescan=1.254 drain=0.204 weak=0.085 move=0.022 update=0.000 sweep=0.024 other=0.004
+structheavy-old 1000000            wall=1.49 young=56 young_median_ms=14.80 full=1 full_median_ms=14.21 gc_total_s=0.83 rss_mib=159.1 rescan_share=84.6%
+                                   young phases (median ms): stop=0.001 pin=0.045 roots=0.012 cards=0.153 rescan=12.522 drain=1.853 weak=0.104 move=0.072 update=0.000 sweep=0.044 other=0.011
+allocloop-old mode=escape16 n=100000000 ns_per_alloc=5.644 allocs_per_sec=177178678 checksum=624999950000000 ring=true
+allocloop-old mode=escape24 n=100000000 ns_per_alloc=7.192 allocs_per_sec=139052662 checksum=350000000 ring=true
+spring-old stress=50               young=232332 young_total_ms=16360.3 young_median_ms=0.050 rescan_share_of_total=0.5%
+                                   young phases (median ms): stop=0.001 pin=0.001 roots=0.017 cards=0.002 rescan=0.000 drain=0.007 weak=0.005 move=0.006 update=0.000 sweep=0.002 other=0.003
+                                   young phases (total ms): stop=323.6 pin=403.9 roots=6030.7 cards=716.5 rescan=85.0 drain=1958.2 weak=2859.8 move=2202.1 update=13.0 sweep=473.2 other=1288.3
+liveset-new 1000000 static         wall=0.88 young=51 young_median_ms=3.39 full=2 full_median_ms=14.69 gc_total_s=0.21 rss_mib=171.2 rescan_share=0.0%
+                                   young phases (median ms): stop=0.001 pin=0.048 roots=0.007 cards=0.131 rescan=0.000 drain=3.028 weak=0.000 move=0.085 update=0.000 sweep=0.052 other=0.013
+liveset-new 5000000 static         wall=1.21 young=15 young_median_ms=14.77 full=3 full_median_ms=41.48 gc_total_s=0.38 rss_mib=787.7 rescan_share=0.0%
+                                   young phases (median ms): stop=0.001 pin=0.550 roots=0.009 cards=0.078 rescan=0.000 drain=13.029 weak=0.000 move=0.567 update=0.000 sweep=0.340 other=0.144
+liveset-new 20000000 static        wall=2.85 young=9 young_median_ms=36.57 full=5 full_median_ms=134.21 gc_total_s=1.51 rss_mib=3275.9 rescan_share=0.0%
+                                   young phases (median ms): stop=0.001 pin=0.226 roots=0.010 cards=4.402 rescan=0.000 drain=31.468 weak=0.000 move=0.295 update=0.000 sweep=0.103 other=0.066
+liveset-new 1000000                wall=1.12 young=44 young_median_ms=8.61 full=2 full_median_ms=21.11 gc_total_s=0.42 rss_mib=224.2 rescan_share=0.0%
+                                   young phases (median ms): stop=0.001 pin=0.070 roots=0.009 cards=0.358 rescan=0.000 drain=3.768 weak=0.000 move=1.145 update=3.054 sweep=0.069 other=0.019
+structheavy-new 100000             wall=0.76 young=72 young_median_ms=1.71 full=0 full_median_ms=- gc_total_s=0.12 rss_mib=60.8 rescan_share=71.0%
+                                   young phases (median ms): stop=0.001 pin=0.011 roots=0.006 cards=0.178 rescan=1.215 drain=0.204 weak=0.005 move=0.033 update=0.000 sweep=0.028 other=0.004
+structheavy-new 1000000            wall=1.47 young=56 young_median_ms=14.46 full=1 full_median_ms=13.92 gc_total_s=0.81 rss_mib=159.4 rescan_share=83.7%
+                                   young phases (median ms): stop=0.001 pin=0.042 roots=0.007 cards=0.124 rescan=12.111 drain=1.937 weak=0.008 move=0.080 update=0.000 sweep=0.046 other=0.010
+allocloop-new mode=escape16 n=100000000 ns_per_alloc=5.898 allocs_per_sec=169559062 checksum=624999950000000 ring=true
+allocloop-new mode=escape24 n=100000000 ns_per_alloc=7.441 allocs_per_sec=134393971 checksum=350000000 ring=true
+spring-new stress=50               young=235912 young_total_ms=10381.9 young_median_ms=0.040 rescan_share_of_total=0.8%
+                                   young phases (median ms): stop=0.001 pin=0.002 roots=0.009 cards=0.002 rescan=0.000 drain=0.007 weak=0.000 move=0.003 update=0.000 sweep=0.002 other=0.003
+                                   young phases (total ms): stop=302.6 pin=534.2 roots=4068.6 cards=726.6 rescan=83.0 drain=1885.6 weak=31.5 move=791.1 update=5.0 sweep=483.8 other=1301.0
+## round 3 load: 3.84 9.97 21.25
+liveset-old 1000000 static         wall=0.88 young=51 young_median_ms=3.51 full=2 full_median_ms=14.46 gc_total_s=0.22 rss_mib=171.2 rescan_share=0.0%
+                                   young phases (median ms): stop=0.001 pin=0.053 roots=0.012 cards=0.126 rescan=0.000 drain=3.145 weak=0.000 move=0.083 update=0.000 sweep=0.053 other=0.014
+liveset-old 5000000 static         wall=1.18 young=15 young_median_ms=14.57 full=3 full_median_ms=41.64 gc_total_s=0.38 rss_mib=787.7 rescan_share=0.0%
+                                   young phases (median ms): stop=0.001 pin=0.541 roots=0.014 cards=0.071 rescan=0.000 drain=12.786 weak=0.000 move=0.537 update=0.000 sweep=0.339 other=0.152
+liveset-old 20000000 static        wall=2.80 young=9 young_median_ms=36.10 full=5 full_median_ms=133.53 gc_total_s=1.48 rss_mib=3275.7 rescan_share=0.0%
+                                   young phases (median ms): stop=0.001 pin=0.209 roots=0.014 cards=4.310 rescan=0.000 drain=31.131 weak=0.000 move=0.279 update=0.000 sweep=0.081 other=0.074
+liveset-old 1000000                wall=1.15 young=44 young_median_ms=8.68 full=2 full_median_ms=20.21 gc_total_s=0.42 rss_mib=224.1 rescan_share=0.0%
+                                   young phases (median ms): stop=0.001 pin=0.091 roots=0.015 cards=0.358 rescan=0.000 drain=3.716 weak=0.000 move=1.289 update=2.896 sweep=0.075 other=0.022
+structheavy-old 100000             wall=0.83 young=72 young_median_ms=1.87 full=0 full_median_ms=- gc_total_s=0.14 rss_mib=60.9 rescan_share=69.1%
+                                   young phases (median ms): stop=0.001 pin=0.019 roots=0.013 cards=0.191 rescan=1.292 drain=0.207 weak=0.097 move=0.036 update=0.000 sweep=0.035 other=0.006
+structheavy-old 1000000            wall=1.61 young=56 young_median_ms=15.81 full=1 full_median_ms=15.03 gc_total_s=0.88 rss_mib=159.1 rescan_share=82.7%
+                                   young phases (median ms): stop=0.001 pin=0.071 roots=0.014 cards=0.161 rescan=13.076 drain=2.087 weak=0.112 move=0.096 update=0.000 sweep=0.057 other=0.015
+allocloop-old mode=escape16 n=100000000 ns_per_alloc=5.692 allocs_per_sec=175691654 checksum=624999950000000 ring=true
+allocloop-old mode=escape24 n=100000000 ns_per_alloc=7.282 allocs_per_sec=137318688 checksum=350000000 ring=true
+spring-old stress=50               young=229202 young_total_ms=16558.5 young_median_ms=0.050 rescan_share_of_total=0.5%
+                                   young phases (median ms): stop=0.001 pin=0.001 roots=0.016 cards=0.002 rescan=0.000 drain=0.007 weak=0.005 move=0.005 update=0.000 sweep=0.002 other=0.003
+                                   young phases (total ms): stop=291.8 pin=405.9 roots=6171.9 cards=719.6 rescan=87.4 drain=1928.1 weak=2915.9 move=2241.7 update=12.9 sweep=476.5 other=1288.8
+liveset-new 1000000 static         wall=0.95 young=51 young_median_ms=3.89 full=2 full_median_ms=15.32 gc_total_s=0.24 rss_mib=171.2 rescan_share=0.0%
+                                   young phases (median ms): stop=0.001 pin=0.062 roots=0.009 cards=0.141 rescan=0.000 drain=3.463 weak=0.000 move=0.097 update=0.000 sweep=0.062 other=0.021
+liveset-new 5000000 static         wall=1.23 young=15 young_median_ms=15.79 full=3 full_median_ms=46.67 gc_total_s=0.41 rss_mib=787.7 rescan_share=0.0%
+                                   young phases (median ms): stop=0.001 pin=0.500 roots=0.010 cards=0.084 rescan=0.000 drain=14.082 weak=0.000 move=0.544 update=0.000 sweep=0.352 other=0.146
+liveset-new 20000000 static        wall=3.09 young=9 young_median_ms=36.50 full=5 full_median_ms=154.59 gc_total_s=1.62 rss_mib=3275.7 rescan_share=0.0%
+                                   young phases (median ms): stop=0.002 pin=0.239 roots=0.010 cards=4.607 rescan=0.000 drain=31.232 weak=0.000 move=0.214 update=0.000 sweep=0.103 other=0.098
+liveset-new 1000000                wall=1.16 young=44 young_median_ms=8.82 full=2 full_median_ms=21.16 gc_total_s=0.43 rss_mib=224.8 rescan_share=0.0%
+                                   young phases (median ms): stop=0.001 pin=0.079 roots=0.009 cards=0.377 rescan=0.000 drain=3.804 weak=0.000 move=1.304 update=3.090 sweep=0.076 other=0.022
+structheavy-new 100000             wall=0.97 young=72 young_median_ms=1.86 full=0 full_median_ms=- gc_total_s=0.13 rss_mib=60.9 rescan_share=71.0%
+                                   young phases (median ms): stop=0.001 pin=0.015 roots=0.008 cards=0.208 rescan=1.321 drain=0.219 weak=0.006 move=0.035 update=0.000 sweep=0.032 other=0.004
+structheavy-new 1000000            wall=1.68 young=56 young_median_ms=16.19 full=1 full_median_ms=15.67 gc_total_s=0.91 rss_mib=159.2 rescan_share=82.4%
+                                   young phases (median ms): stop=0.001 pin=0.077 roots=0.009 cards=0.174 rescan=13.341 drain=2.232 weak=0.010 move=0.103 update=0.000 sweep=0.061 other=0.018
+allocloop-new mode=escape16 n=100000000 ns_per_alloc=6.448 allocs_per_sec=155081317 checksum=624999950000000 ring=true
+allocloop-new mode=escape24 n=100000000 ns_per_alloc=8.205 allocs_per_sec=121882995 checksum=350000000 ring=true
+spring-new stress=50               young=230148 young_total_ms=10624.7 young_median_ms=0.040 rescan_share_of_total=0.9%
+                                   young phases (median ms): stop=0.001 pin=0.002 roots=0.009 cards=0.002 rescan=0.000 drain=0.007 weak=0.000 move=0.002 update=0.000 sweep=0.002 other=0.003
+                                   young phases (total ms): stop=329.3 pin=542.3 roots=4153.5 cards=740.1 rescan=91.8 drain=1934.4 weak=32.1 move=810.4 update=4.6 sweep=494.6 other=1325.9
+## round 4 load: 4.63 7.66 18.29
+liveset-old 1000000 static         wall=0.93 young=51 young_median_ms=3.50 full=2 full_median_ms=14.70 gc_total_s=0.22 rss_mib=171.1 rescan_share=0.0%
+                                   young phases (median ms): stop=0.001 pin=0.064 roots=0.013 cards=0.136 rescan=0.000 drain=3.108 weak=0.000 move=0.087 update=0.000 sweep=0.053 other=0.016
+liveset-old 5000000 static         wall=1.22 young=15 young_median_ms=15.52 full=3 full_median_ms=46.58 gc_total_s=0.39 rss_mib=787.6 rescan_share=0.0%
+                                   young phases (median ms): stop=0.001 pin=0.439 roots=0.014 cards=0.081 rescan=0.000 drain=13.842 weak=0.000 move=0.551 update=0.000 sweep=0.348 other=0.145
+liveset-old 20000000 static        wall=2.98 young=9 young_median_ms=37.69 full=5 full_median_ms=140.60 gc_total_s=1.58 rss_mib=3275.9 rescan_share=0.0%
+                                   young phases (median ms): stop=0.001 pin=0.178 roots=0.015 cards=4.615 rescan=0.000 drain=32.387 weak=0.000 move=0.307 update=0.000 sweep=0.117 other=0.065
+liveset-old 1000000                wall=1.18 young=44 young_median_ms=8.96 full=2 full_median_ms=20.96 gc_total_s=0.43 rss_mib=226.0 rescan_share=0.0%
+                                   young phases (median ms): stop=0.001 pin=0.092 roots=0.014 cards=0.363 rescan=0.000 drain=3.939 weak=0.000 move=1.290 update=3.068 sweep=0.076 other=0.022
+structheavy-old 100000             wall=0.83 young=72 young_median_ms=1.90 full=0 full_median_ms=- gc_total_s=0.14 rss_mib=60.9 rescan_share=65.8%
+                                   young phases (median ms): stop=0.001 pin=0.017 roots=0.013 cards=0.194 rescan=1.251 drain=0.206 weak=0.101 move=0.035 update=0.000 sweep=0.033 other=0.004
+structheavy-old 1000000            wall=1.59 young=56 young_median_ms=15.01 full=1 full_median_ms=14.18 gc_total_s=0.85 rss_mib=159.2 rescan_share=82.7%
+                                   young phases (median ms): stop=0.001 pin=0.058 roots=0.013 cards=0.157 rescan=12.415 drain=2.055 weak=0.111 move=0.086 update=0.000 sweep=0.049 other=0.012
+allocloop-old mode=escape16 n=100000000 ns_per_alloc=5.964 allocs_per_sec=167668205 checksum=624999950000000 ring=true
+allocloop-old mode=escape24 n=100000000 ns_per_alloc=7.607 allocs_per_sec=131465990 checksum=350000000 ring=true
+spring-old stress=50               young=216055 young_total_ms=17971.2 young_median_ms=0.040 rescan_share_of_total=0.5%
+                                   young phases (median ms): stop=0.001 pin=0.001 roots=0.015 cards=0.002 rescan=0.000 drain=0.006 weak=0.005 move=0.004 update=0.000 sweep=0.002 other=0.003
+                                   young phases (total ms): stop=315.5 pin=453.5 roots=6816.1 cards=719.4 rescan=90.5 drain=1968.9 weak=3331.9 move=2448.3 update=11.7 sweep=472.7 other=1342.2
+liveset-new 1000000 static         wall=1.03 young=51 young_median_ms=3.87 full=2 full_median_ms=15.27 gc_total_s=0.24 rss_mib=171.2 rescan_share=0.0%
+                                   young phases (median ms): stop=0.001 pin=0.068 roots=0.009 cards=0.172 rescan=0.000 drain=3.390 weak=0.000 move=0.104 update=0.000 sweep=0.059 other=0.021
+liveset-new 5000000 static         wall=1.26 young=15 young_median_ms=16.21 full=3 full_median_ms=45.12 gc_total_s=0.41 rss_mib=787.7 rescan_share=0.0%
+                                   young phases (median ms): stop=0.002 pin=0.542 roots=0.010 cards=0.079 rescan=0.000 drain=14.221 weak=0.000 move=0.617 update=0.000 sweep=0.359 other=0.144
+liveset-new 20000000 static        wall=3.08 young=9 young_median_ms=38.59 full=5 full_median_ms=148.49 gc_total_s=1.63 rss_mib=3275.7 rescan_share=0.0%
+                                   young phases (median ms): stop=0.002 pin=0.231 roots=0.010 cards=4.422 rescan=0.000 drain=33.417 weak=0.000 move=0.315 update=0.000 sweep=0.122 other=0.067
+liveset-new 1000000                wall=1.21 young=44 young_median_ms=9.31 full=2 full_median_ms=22.57 gc_total_s=0.45 rss_mib=224.2 rescan_share=0.0%
+                                   young phases (median ms): stop=0.001 pin=0.095 roots=0.009 cards=0.385 rescan=0.000 drain=3.960 weak=0.000 move=1.354 update=3.258 sweep=0.078 other=0.024
+structheavy-new 100000             wall=0.81 young=72 young_median_ms=1.86 full=0 full_median_ms=- gc_total_s=0.13 rss_mib=60.8 rescan_share=70.0%
+                                   young phases (median ms): stop=0.001 pin=0.015 roots=0.008 cards=0.204 rescan=1.302 drain=0.218 weak=0.005 move=0.042 update=0.000 sweep=0.035 other=0.005
+structheavy-new 1000000            wall=1.67 young=56 young_median_ms=15.56 full=1 full_median_ms=14.18 gc_total_s=0.91 rss_mib=159.1 rescan_share=84.1%
+                                   young phases (median ms): stop=0.002 pin=0.057 roots=0.008 cards=0.157 rescan=13.084 drain=2.124 weak=0.009 move=0.092 update=0.000 sweep=0.052 other=0.015
+allocloop-new mode=escape16 n=100000000 ns_per_alloc=6.081 allocs_per_sec=164434739 checksum=624999950000000 ring=true
+allocloop-new mode=escape24 n=100000000 ns_per_alloc=8.082 allocs_per_sec=123731903 checksum=350000000 ring=true
+spring-new stress=50               young=224475 young_total_ms=11737.8 young_median_ms=0.040 rescan_share_of_total=1.0%
+                                   young phases (median ms): stop=0.001 pin=0.002 roots=0.011 cards=0.002 rescan=0.000 drain=0.007 weak=0.000 move=0.002 update=0.000 sweep=0.002 other=0.003
+                                   young phases (total ms): stop=451.3 pin=589.5 roots=4715.4 cards=821.4 rescan=117.4 drain=1980.6 weak=35.2 move=860.1 update=4.6 sweep=519.9 other=1404.4
+## round 5 load: 9.24 8.35 16.65
+liveset-old 1000000 static         wall=1.28 young=51 young_median_ms=4.13 full=2 full_median_ms=45.01 gc_total_s=0.33 rss_mib=171.4 rescan_share=0.0%
+                                   young phases (median ms): stop=0.001 pin=0.105 roots=0.017 cards=0.187 rescan=0.000 drain=3.517 weak=0.000 move=0.128 update=0.000 sweep=0.079 other=0.027
+liveset-old 5000000 static         wall=1.32 young=15 young_median_ms=16.21 full=3 full_median_ms=45.23 gc_total_s=0.42 rss_mib=787.7 rescan_share=0.0%
+                                   young phases (median ms): stop=0.001 pin=0.535 roots=0.015 cards=0.085 rescan=0.000 drain=14.415 weak=0.000 move=0.649 update=0.000 sweep=0.367 other=0.152
+liveset-old 20000000 static        wall=3.43 young=9 young_median_ms=39.26 full=5 full_median_ms=143.62 gc_total_s=1.76 rss_mib=3275.8 rescan_share=0.0%
+                                   young phases (median ms): stop=0.002 pin=0.251 roots=0.016 cards=4.717 rescan=0.000 drain=33.764 weak=0.000 move=0.311 update=0.000 sweep=0.123 other=0.074
+liveset-old 1000000                wall=1.23 young=44 young_median_ms=9.38 full=2 full_median_ms=23.42 gc_total_s=0.45 rss_mib=224.2 rescan_share=0.0%
+                                   young phases (median ms): stop=0.001 pin=0.085 roots=0.014 cards=0.371 rescan=0.000 drain=3.959 weak=0.000 move=1.340 update=3.213 sweep=0.071 other=0.026
+structheavy-old 100000             wall=0.83 young=72 young_median_ms=1.97 full=0 full_median_ms=- gc_total_s=0.14 rss_mib=60.8 rescan_share=66.6%
+                                   young phases (median ms): stop=0.001 pin=0.016 roots=0.013 cards=0.194 rescan=1.312 drain=0.222 weak=0.097 move=0.037 update=0.000 sweep=0.033 other=0.005
+structheavy-old 1000000            wall=1.61 young=56 young_median_ms=15.57 full=1 full_median_ms=14.40 gc_total_s=0.88 rss_mib=159.1 rescan_share=83.1%
+                                   young phases (median ms): stop=0.001 pin=0.062 roots=0.013 cards=0.153 rescan=12.944 drain=2.141 weak=0.111 move=0.089 update=0.000 sweep=0.056 other=0.014
+allocloop-old mode=escape16 n=100000000 ns_per_alloc=6.175 allocs_per_sec=161947254 checksum=624999950000000 ring=true
+allocloop-old mode=escape24 n=100000000 ns_per_alloc=8.425 allocs_per_sec=118694503 checksum=350000000 ring=true
+spring-old stress=50               young=210385 young_total_ms=19487.1 young_median_ms=0.050 rescan_share_of_total=0.6%
+                                   young phases (median ms): stop=0.001 pin=0.001 roots=0.016 cards=0.002 rescan=0.000 drain=0.006 weak=0.004 move=0.004 update=0.000 sweep=0.002 other=0.003
+                                   young phases (total ms): stop=347.9 pin=447.1 roots=7335.7 cards=816.2 rescan=119.9 drain=2187.5 weak=3715.2 move=2778.7 update=10.6 sweep=545.5 other=1362.3
+liveset-new 1000000 static         wall=1.13 young=51 young_median_ms=3.98 full=2 full_median_ms=21.21 gc_total_s=0.26 rss_mib=171.2 rescan_share=0.0%
+                                   young phases (median ms): stop=0.001 pin=0.072 roots=0.009 cards=0.151 rescan=0.000 drain=3.422 weak=0.000 move=0.110 update=0.000 sweep=0.066 other=0.024
+liveset-new 5000000 static         wall=1.72 young=15 young_median_ms=19.87 full=3 full_median_ms=50.45 gc_total_s=0.58 rss_mib=789.7 rescan_share=0.0%
+                                   young phases (median ms): stop=0.001 pin=0.565 roots=0.011 cards=0.115 rescan=0.000 drain=17.153 weak=0.000 move=0.801 update=0.000 sweep=0.382 other=0.140
+liveset-new 20000000 static        wall=4.14 young=9 young_median_ms=46.75 full=5 full_median_ms=181.31 gc_total_s=2.14 rss_mib=3275.8 rescan_share=0.0%
+                                   young phases (median ms): stop=0.001 pin=0.252 roots=0.012 cards=5.764 rescan=0.000 drain=40.179 weak=0.000 move=0.331 update=0.000 sweep=0.130 other=0.084
+liveset-new 1000000                wall=1.22 young=44 young_median_ms=9.02 full=2 full_median_ms=23.21 gc_total_s=0.45 rss_mib=224.2 rescan_share=0.0%
+                                   young phases (median ms): stop=0.001 pin=0.091 roots=0.009 cards=0.366 rescan=0.000 drain=3.859 weak=0.000 move=1.280 update=3.161 sweep=0.080 other=0.020
+structheavy-new 100000             wall=0.82 young=72 young_median_ms=1.83 full=0 full_median_ms=- gc_total_s=0.13 rss_mib=60.8 rescan_share=70.7%
+                                   young phases (median ms): stop=0.001 pin=0.012 roots=0.006 cards=0.194 rescan=1.297 drain=0.246 weak=0.005 move=0.036 update=0.000 sweep=0.031 other=0.004
+structheavy-new 1000000            wall=2.10 young=56 young_median_ms=16.43 full=1 full_median_ms=14.20 gc_total_s=1.12 rss_mib=159.2 rescan_share=80.8%
+                                   young phases (median ms): stop=0.001 pin=0.102 roots=0.010 cards=0.203 rescan=13.280 drain=2.689 weak=0.010 move=0.112 update=0.000 sweep=0.070 other=0.018
+allocloop-new mode=escape16 n=100000000 ns_per_alloc=7.366 allocs_per_sec=135758155 checksum=624999950000000 ring=true
+allocloop-new mode=escape24 n=100000000 ns_per_alloc=9.603 allocs_per_sec=104134016 checksum=350000000 ring=true
+spring-new stress=50               young=224423 young_total_ms=10916.2 young_median_ms=0.030 rescan_share_of_total=0.8%
+                                   young phases (median ms): stop=0.001 pin=0.002 roots=0.009 cards=0.002 rescan=0.000 drain=0.006 weak=0.000 move=0.002 update=0.000 sweep=0.002 other=0.003
+                                   young phases (total ms): stop=358.5 pin=569.6 roots=4367.3 cards=748.0 rescan=91.9 drain=1878.1 weak=33.3 move=815.9 update=4.6 sweep=488.0 other=1357.4
+
+## AllocLoop again, 7 passes alternating which build runs first (gc003.sh runs old first in every round)
+## pass 1 load: 14.31 13.76 16.71
+old mode=escape16 n=100000000 ns_per_alloc=6.015 allocs_per_sec=166238050 checksum=624999950000000 ring=true
+old mode=escape24 n=100000000 ns_per_alloc=7.628 allocs_per_sec=131097681 checksum=350000000 ring=true
+new mode=escape16 n=100000000 ns_per_alloc=6.032 allocs_per_sec=165784692 checksum=624999950000000 ring=true
+new mode=escape24 n=100000000 ns_per_alloc=7.449 allocs_per_sec=134240261 checksum=350000000 ring=true
+## pass 2 load: 14.31 13.76 16.71
+new mode=escape16 n=100000000 ns_per_alloc=5.914 allocs_per_sec=169080574 checksum=624999950000000 ring=true
+new mode=escape24 n=100000000 ns_per_alloc=7.387 allocs_per_sec=135370570 checksum=350000000 ring=true
+old mode=escape16 n=100000000 ns_per_alloc=5.834 allocs_per_sec=171403400 checksum=624999950000000 ring=true
+old mode=escape24 n=100000000 ns_per_alloc=7.625 allocs_per_sec=131148401 checksum=350000000 ring=true
+## pass 3 load: 13.65 13.63 16.65
+old mode=escape16 n=100000000 ns_per_alloc=6.234 allocs_per_sec=160403961 checksum=624999950000000 ring=true
+old mode=escape24 n=100000000 ns_per_alloc=7.757 allocs_per_sec=128909004 checksum=350000000 ring=true
+new mode=escape16 n=100000000 ns_per_alloc=5.951 allocs_per_sec=168032208 checksum=624999950000000 ring=true
+new mode=escape24 n=100000000 ns_per_alloc=8.091 allocs_per_sec=123601297 checksum=350000000 ring=true
+## pass 4 load: 15.12 13.93 16.74
+new mode=escape16 n=100000000 ns_per_alloc=6.154 allocs_per_sec=162499634 checksum=624999950000000 ring=true
+new mode=escape24 n=100000000 ns_per_alloc=7.211 allocs_per_sec=138682214 checksum=350000000 ring=true
+old mode=escape16 n=100000000 ns_per_alloc=6.213 allocs_per_sec=160942997 checksum=624999950000000 ring=true
+old mode=escape24 n=100000000 ns_per_alloc=7.706 allocs_per_sec=129774905 checksum=350000000 ring=true
+## pass 5 load: 15.12 13.93 16.74
+old mode=escape16 n=100000000 ns_per_alloc=6.218 allocs_per_sec=160835314 checksum=624999950000000 ring=true
+old mode=escape24 n=100000000 ns_per_alloc=7.347 allocs_per_sec=136114423 checksum=350000000 ring=true
+new mode=escape16 n=100000000 ns_per_alloc=6.083 allocs_per_sec=164394191 checksum=624999950000000 ring=true
+new mode=escape24 n=100000000 ns_per_alloc=7.316 allocs_per_sec=136681109 checksum=350000000 ring=true
+## pass 6 load: 14.31 13.78 16.67
+new mode=escape16 n=100000000 ns_per_alloc=5.828 allocs_per_sec=171590455 checksum=624999950000000 ring=true
+new mode=escape24 n=100000000 ns_per_alloc=9.502 allocs_per_sec=105243217 checksum=350000000 ring=true
+old mode=escape16 n=100000000 ns_per_alloc=6.192 allocs_per_sec=161489580 checksum=624999950000000 ring=true
+old mode=escape24 n=100000000 ns_per_alloc=7.344 allocs_per_sec=136164279 checksum=350000000 ring=true
+## pass 7 load: 14.31 13.78 16.67
+old mode=escape16 n=100000000 ns_per_alloc=5.953 allocs_per_sec=167969550 checksum=624999950000000 ring=true
+old mode=escape24 n=100000000 ns_per_alloc=7.477 allocs_per_sec=133739724 checksum=350000000 ring=true
+new mode=escape16 n=100000000 ns_per_alloc=5.900 allocs_per_sec=169482908 checksum=624999950000000 ring=true
+new mode=escape24 n=100000000 ns_per_alloc=7.481 allocs_per_sec=133673398 checksum=350000000 ring=true

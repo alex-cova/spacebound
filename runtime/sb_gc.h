@@ -102,6 +102,8 @@ typedef struct sb_gc_chunk {
     int size_class; // -1 for a large object
     int touched; // cells were handed out since the last collection
     int leaving; // its objects are moving out
+    int pinned; // has pin bits to clear before the next collection
+    int dirty; // a young collection found a dirty card of it
     uint64_t used[SB_GC_WORDS];
     uint64_t mark[SB_GC_WORDS]; // reached, now or in an earlier collection
     uint64_t pin[SB_GC_WORDS]; // must not move in this collection
@@ -166,6 +168,7 @@ static void sb_gc_clear_weak(void); // drop table entries whose keys are dead
 static void sb_gc_pin_keys(void); // sb_gc_pin the live objects whose address is a key
 static void sb_gc_visit_weak(void); // sb_gc_visit what the weak tables hold
 static void sb_gc_release(void *obj); // free native resources of a dead NATIVE object
+static void sb_gc_forget_young(void); // after a collection: no table entry is new any more
 
 // Read by compiled code at loop back edges. Nonzero asks threads to stop.
 _Atomic int spacebound_gc_stop = 0;
@@ -313,6 +316,14 @@ static inline void sb_gc_phase_end(int phase, uint64_t start) {
     if (start) {
         sb_gc_phase_ns[phase] += sb_gc_clock_ns() - start;
     }
+}
+
+// Whether the hooks may look at only the entries of their tables that are new
+// since the last collection. Old entries refer to old objects, which a young
+// collection neither frees nor moves. The checks of SPACEBOUND_GC_VERIFY look
+// at everything.
+static inline int sb_gc_young_tables(void) {
+    return sb_gc_young && !sb_gc_checking && !sb_gc_update_check;
 }
 
 static inline size_t sb_gc_used_bytes(void) {
@@ -763,6 +774,7 @@ static inline void sb_gc_mark_cell(sb_gc_chunk_t *c, size_t i, void *obj) {
 
 static inline void sb_gc_pin_cell(sb_gc_chunk_t *c, size_t i) {
     c->pin[i / 64] |= (uint64_t)1 << (i & 63);
+    c->pinned = 1;
 }
 
 static void sb_gc_pin(void *obj) {
@@ -980,6 +992,7 @@ static void sb_gc_scan_cards(sb_gc_chunk_t *c) {
         if (!*card) {
             continue;
         }
+        c->dirty = 1; // so that the sweep cleans its cards
         const char *to = at + SB_GC_CARD_SIZE < end ? at + SB_GC_CARD_SIZE : end;
         size_t last = (size_t)(to - 1 - data) / c->cell;
         for (size_t i = (size_t)(at - data) / c->cell; i <= last; i++) {
@@ -1153,7 +1166,10 @@ static void sb_gc_move(void) {
             continue;
         }
         size_t live = 0;
-        busy += c->live || c->touched;
+        if (!c->live && !c->touched) {
+            continue; // free: nothing is marked
+        }
+        busy++;
         if (sb_gc_can_leave(c, &live)) {
             c->next_free = leaving[c->kind][c->size_class];
             leaving[c->kind][c->size_class] = c;
@@ -1327,6 +1343,7 @@ static size_t sb_gc_sweep(void) {
     while (*link) {
         sb_gc_chunk_t *c = *link;
         size_t count = c->live;
+        int touched = c->touched;
         if (c->touched || !sb_gc_young) {
             size_t words = (c->ncells + 63) / 64;
             count = 0;
@@ -1342,9 +1359,14 @@ static size_t sb_gc_sweep(void) {
             c->live = count;
             c->touched = 0;
         }
-        if (c->kind == SB_GC_OBJECT && c->ncells) {
+        // A young collection read the cards of every chunk with old objects
+        // and noted those with a dirty one. New objects can have dirty cards
+        // too. Other chunks have none, unless a card that they share with
+        // one of those is dirty, which that one cleans.
+        if (c->kind == SB_GC_OBJECT && c->ncells && (!sb_gc_young || touched || c->dirty)) {
             sb_gc_clean_cards(sb_gc_data(c), c->ncells * c->cell);
         }
+        c->dirty = 0;
         live += count * c->cell;
         if (c->size_class < 0) {
             if (count == 0) {
@@ -1670,8 +1692,9 @@ __attribute__((noinline)) static void sb_gc_collect_some(void) {
     sb_gc_held.count = 0;
     t = sb_gc_phase_begin();
     for (sb_gc_chunk_t *c = sb_gc_chunks; c && sb_gc_moves; c = c->next) {
-        if (c->ncells) {
-            memset(c->pin, 0, (c->ncells + 63) / 64 * sizeof(uint64_t));
+        if (c->pinned) {
+            memset(c->pin, 0, sizeof(c->pin)); // whatever its cells were then
+            c->pinned = 0;
         }
     }
     sb_gc_phase_end(SB_GC_PHASE_PIN, t);
@@ -1706,6 +1729,7 @@ __attribute__((noinline)) static void sb_gc_collect_some(void) {
         atomic_store(&sb_gc_want_full, 1); // the next one
     }
     sb_gc_cycles++;
+    sb_gc_forget_young();
 
     sb_gc_collecting = 0;
     sb_gc_ask_to_stop(0);

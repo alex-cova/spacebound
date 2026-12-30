@@ -1414,23 +1414,38 @@ typedef struct exception_record {
     int is_untraced; // made without a trace, which stays empty
     int is_unsuppressed; // made without a list of suppressed exceptions
     int marked; // the collector already visited the references above
+    size_t young_cycle; // listed in young_records while this is sb_gc_cycles + 1
     struct exception_record *next;
+    struct exception_record *young_next;
 } exception_record_t;
 
 static exception_record_t **exception_records = NULL;
 static size_t exception_buckets = 0;
 static size_t exception_count = 0;
+// Records made or written since the last collection. Only they can refer to
+// new objects, or be of one. Guarded by exception_memo_mu.
+static exception_record_t *young_records = NULL;
+
+static exception_record_t *list_young_record(exception_record_t *n) {
+    if (n->young_cycle != sb_gc_cycles + 1) {
+        n->young_cycle = sb_gc_cycles + 1;
+        n->young_next = young_records;
+        young_records = n;
+    }
+    return n;
+}
 
 // Guards the table shape and first writes. No allocation from the
 // collected heap happens under it.
 static pthread_mutex_t exception_memo_mu = PTHREAD_MUTEX_INITIALIZER;
 
-// Caller holds exception_memo_mu.
+// Caller holds exception_memo_mu. Callers that write a record ask to create
+// it, which lists it as young.
 static exception_record_t *exception_record_locked(void *obj, int create) {
     if (exception_buckets > 0) {
         for (exception_record_t *n = exception_records[address_hash(obj) & (exception_buckets - 1)]; n; n = n->next) {
             if (n->obj == obj) {
-                return n;
+                return create ? list_young_record(n) : n;
             }
         }
     }
@@ -1468,7 +1483,7 @@ static exception_record_t *exception_record_locked(void *obj, int create) {
     n->next = exception_records[slot];
     exception_records[slot] = n;
     exception_count++;
-    return n;
+    return list_young_record(n);
 }
 
 // The record stays valid while the caller can reach `obj`.
@@ -3910,6 +3925,7 @@ typedef struct intern {
     string_t *s;
     uint32_t hash;
     struct intern *next;
+    struct intern *young_next;
 } intern_t;
 
 typedef struct {
@@ -3924,6 +3940,8 @@ static intern_table_t literals;
 // Strings of `String.intern` and names that the runtime makes. This table is
 // weak: the collector drops strings nothing else refers to.
 static intern_table_t interned;
+// Entries of `interned` added since the last collection. Guarded by intern_mu.
+static intern_t *young_interned = NULL;
 // Heap strings that became literals after `String.intern` made them unique.
 static string_t **kept_strings = NULL;
 static size_t kept_count = 0;
@@ -3967,7 +3985,7 @@ static string_t *intern_find(const char *p, int len, uint32_t hash) {
 }
 
 // Caller holds intern_mu, and the table has no string equal to `s`.
-static void intern_add(intern_table_t *table, string_t *s, uint32_t hash) {
+static intern_t *intern_add(intern_table_t *table, string_t *s, uint32_t hash) {
     if (table->count >= table->size) {
         size_t size = table->size ? table->size * 2 : 1024;
         intern_t **buckets = intern_memory(size, sizeof(intern_t *));
@@ -3990,6 +4008,7 @@ static void intern_add(intern_table_t *table, string_t *s, uint32_t hash) {
     e->next = table->buckets[hash & (table->size - 1)];
     table->buckets[hash & (table->size - 1)] = e;
     table->count++;
+    return e;
 }
 
 // The interned string equal to `s`, which becomes it if there is none.
@@ -3997,7 +4016,9 @@ static string_t *intern_insert(string_t *s, uint32_t hash) {
     pthread_mutex_lock(&intern_mu);
     string_t *found = intern_find(s->data, s->len, hash);
     if (!found) {
-        intern_add(&interned, s, hash);
+        intern_t *e = intern_add(&interned, s, hash);
+        e->young_next = young_interned;
+        young_interned = e;
         found = s;
     }
     pthread_mutex_unlock(&intern_mu);
@@ -8173,6 +8194,7 @@ typedef struct reflect_memo {
     int index;
     void *value;
     struct reflect_memo *next;
+    struct reflect_memo *young_next;
 } reflect_memo_t;
 
 enum { MEMO_NAME, MEMO_CLASS, MEMO_METHOD, MEMO_CONSTRUCTOR, MEMO_FIELD, MEMO_METHOD_NAME };
@@ -8180,6 +8202,8 @@ enum { MEMO_NAME, MEMO_CLASS, MEMO_METHOD, MEMO_CONSTRUCTOR, MEMO_FIELD, MEMO_ME
 #define REFLECT_MEMOS 16384
 
 static _Atomic(reflect_memo_t *) reflect_memos[REFLECT_MEMOS];
+// Entries kept since the last collection, whose values can be new objects.
+static _Atomic(reflect_memo_t *) young_memos = NULL;
 
 static _Atomic(reflect_memo_t *) *reflect_memo_bucket(const spacebound_class_t *cls, int kind, int index) {
     uint64_t hash = ((uintptr_t)cls >> 4) * 31 + (uint64_t)(uint32_t)index * 5 + (uint64_t)kind;
@@ -8207,7 +8231,7 @@ static void *keep_reflect_memo(const spacebound_class_t *cls, int kind, int inde
     if (!entry) {
         return value;
     }
-    *entry = (reflect_memo_t){cls, kind, index, value, atomic_load(bucket)};
+    *entry = (reflect_memo_t){cls, kind, index, value, atomic_load(bucket), NULL};
     do {
         void *known = reflect_memo_in(entry->next, cls, kind, index);
         if (known) {
@@ -8215,6 +8239,9 @@ static void *keep_reflect_memo(const spacebound_class_t *cls, int kind, int inde
             return known;
         }
     } while (!atomic_compare_exchange_weak(bucket, &entry->next, entry));
+    entry->young_next = atomic_load(&young_memos);
+    while (!atomic_compare_exchange_weak(&young_memos, &entry->young_next, entry)) {
+    }
     return value;
 }
 
@@ -11234,12 +11261,15 @@ typedef struct monitor_node {
     _Atomic int users; // threads entering or waiting; keeps the node in the table
     monitor_waiter_t *waiters;
     struct monitor_node *next;
+    struct monitor_node *young_next;
 } monitor_node_t;
 
 static monitor_node_t **monitor_table = NULL;
 static size_t monitor_buckets = 0;
 static size_t monitor_count = 0;
 static pthread_mutex_t spacebound_monitors_mu = PTHREAD_MUTEX_INITIALIZER;
+// Nodes made since the last collection. Guarded by spacebound_monitors_mu.
+static monitor_node_t *young_monitors = NULL;
 
 // The node stays valid until the caller's next poll or allocation, and for
 // as long as it has an owner or users.
@@ -11285,6 +11315,8 @@ static monitor_node_t *spacebound_monitor_for(void *obj) {
     size_t slot = address_hash(obj) & (monitor_buckets - 1);
     n->next = monitor_table[slot];
     monitor_table[slot] = n;
+    n->young_next = young_monitors;
+    young_monitors = n;
     monitor_count++;
     pthread_mutex_unlock(&spacebound_monitors_mu);
     return n;
@@ -34139,9 +34171,15 @@ static void sb_gc_mark_roots(void) {
     for (enum_binding_t *b = enum_bindings; b; b = b->next) {
         sb_gc_mark((uintptr_t)b->cached);
     }
-    for (int i = 0; i < REFLECT_MEMOS; i++) {
-        for (reflect_memo_t *entry = atomic_load(&reflect_memos[i]); entry; entry = entry->next) {
+    if (sb_gc_young_tables()) {
+        for (reflect_memo_t *entry = atomic_load(&young_memos); entry; entry = entry->young_next) {
             sb_gc_visit(&entry->value);
+        }
+    } else {
+        for (int i = 0; i < REFLECT_MEMOS; i++) {
+            for (reflect_memo_t *entry = atomic_load(&reflect_memos[i]); entry; entry = entry->next) {
+                sb_gc_visit(&entry->value);
+            }
         }
     }
     for (size_t i = 0; i < kept_count; i++) {
@@ -34172,10 +34210,18 @@ static void sb_gc_mark_roots(void) {
     sb_gc_mark((uintptr_t)atomic_load(&exit_action));
     // An owned or contended monitor keeps its object, so that the exit
     // finds the same monitor again.
-    for (size_t i = 0; i < monitor_buckets; i++) {
-        for (monitor_node_t *n = monitor_table[i]; n; n = n->next) {
+    if (sb_gc_young_tables()) {
+        for (monitor_node_t *n = young_monitors; n; n = n->young_next) {
             if (atomic_load(&n->owner) || n->users > 0) {
                 sb_gc_mark((uintptr_t)n->obj);
+            }
+        }
+    } else {
+        for (size_t i = 0; i < monitor_buckets; i++) {
+            for (monitor_node_t *n = monitor_table[i]; n; n = n->next) {
+                if (atomic_load(&n->owner) || n->users > 0) {
+                    sb_gc_mark((uintptr_t)n->obj);
+                }
             }
         }
     }
@@ -34190,32 +34236,69 @@ static void visit_exception_record(exception_record_t *n) {
     }
 }
 
-// The tables of exceptions and monitors find an object by its address.
+// Whether the collector looks at young_records only.
+static int young_records_only(void) {
+    return sb_gc_young_tables();
+}
+
+// The tables of exceptions and monitors find an object by its address. A
+// young collection moves no old object.
 static void sb_gc_pin_keys(void) {
-    for (size_t i = 0; i < exception_buckets; i++) {
-        for (exception_record_t *n = exception_records[i]; n; n = n->next) {
+    if (young_records_only()) {
+        for (exception_record_t *n = young_records; n; n = n->young_next) {
             sb_gc_pin(n->obj);
         }
+    } else {
+        for (size_t i = 0; i < exception_buckets; i++) {
+            for (exception_record_t *n = exception_records[i]; n; n = n->next) {
+                sb_gc_pin(n->obj);
+            }
+        }
     }
-    for (size_t i = 0; i < monitor_buckets; i++) {
-        for (monitor_node_t *n = monitor_table[i]; n; n = n->next) {
+    if (sb_gc_young_tables()) {
+        for (monitor_node_t *n = young_monitors; n; n = n->young_next) {
             sb_gc_pin(n->obj);
+        }
+    } else {
+        for (size_t i = 0; i < monitor_buckets; i++) {
+            for (monitor_node_t *n = monitor_table[i]; n; n = n->next) {
+                sb_gc_pin(n->obj);
+            }
         }
     }
 }
 
+static void sb_gc_forget_young(void) {
+    young_records = NULL;
+    young_monitors = NULL;
+    young_interned = NULL;
+    atomic_store(&young_memos, NULL);
+}
+
 static void sb_gc_visit_weak(void) {
-    for (size_t i = 0; i < exception_buckets; i++) {
-        for (exception_record_t *n = exception_records[i]; n; n = n->next) {
+    if (young_records_only()) {
+        for (exception_record_t *n = young_records; n; n = n->young_next) {
             visit_exception_record(n);
+        }
+    } else {
+        for (size_t i = 0; i < exception_buckets; i++) {
+            for (exception_record_t *n = exception_records[i]; n; n = n->next) {
+                visit_exception_record(n);
+            }
         }
     }
     for (size_t i = 0; i < cleared_references.count; i++) {
         sb_gc_visit(&cleared_references.items[i]);
     }
-    for (size_t i = 0; i < interned.size; i++) {
-        for (intern_t *e = interned.buckets[i]; e; e = e->next) {
+    if (sb_gc_young_tables()) {
+        for (intern_t *e = young_interned; e; e = e->young_next) {
             sb_gc_visit(&e->s);
+        }
+    } else {
+        for (size_t i = 0; i < interned.size; i++) {
+            for (intern_t *e = interned.buckets[i]; e; e = e->next) {
+                sb_gc_visit(&e->s);
+            }
         }
     }
     for (size_t i = 0; i < finalizer_count; i++) {
@@ -34234,6 +34317,16 @@ static int sb_gc_mark_weak(void) {
             sb_gc_mark((uintptr_t)ref);
             any = 1;
         }
+    }
+    if (young_records_only()) {
+        for (exception_record_t *n = young_records; n; n = n->young_next) {
+            if (!n->marked && sb_gc_is_live(n->obj)) {
+                n->marked = 1;
+                any = 1;
+                visit_exception_record(n);
+            }
+        }
+        return any;
     }
     for (size_t i = 0; i < exception_buckets; i++) {
         for (exception_record_t *n = exception_records[i]; n; n = n->next) {
@@ -34297,14 +34390,20 @@ static void sb_gc_clear_weak(void) {
         } while (sb_gc_mark_weak());
     }
     sb_gc_clear_references();
-    for (size_t i = 0; i < exception_buckets; i++) {
-        exception_record_t **link = &exception_records[i];
-        while (*link) {
-            exception_record_t *n = *link;
+    // A young collection drops entries from the lists of new ones too, as
+    // the lists are walked again when objects move.
+    if (young_records_only()) {
+        for (exception_record_t **young = &young_records; *young;) {
+            exception_record_t *n = *young;
             if (n->marked) {
                 n->marked = 0;
-                link = &n->next;
+                young = &n->young_next;
                 continue;
+            }
+            *young = n->young_next;
+            exception_record_t **link = &exception_records[address_hash(n->obj) & (exception_buckets - 1)];
+            while (*link != n) {
+                link = &(*link)->next;
             }
             *link = n->next;
             exception_count--;
@@ -34312,33 +34411,94 @@ static void sb_gc_clear_weak(void) {
             free(n->suppressed);
             free(n);
         }
+        // The check of SPACEBOUND_GC_VERIFY marked old records as well.
+        for (size_t i = 0; sb_gc_verify && i < exception_buckets; i++) {
+            for (exception_record_t *n = exception_records[i]; n; n = n->next) {
+                n->marked = 0;
+            }
+        }
+    } else {
+        for (size_t i = 0; i < exception_buckets; i++) {
+            exception_record_t **link = &exception_records[i];
+            while (*link) {
+                exception_record_t *n = *link;
+                if (n->marked) {
+                    n->marked = 0;
+                    link = &n->next;
+                    continue;
+                }
+                *link = n->next;
+                exception_count--;
+                free(n->trace);
+                free(n->suppressed);
+                free(n);
+            }
+        }
     }
-    for (size_t i = 0; i < interned.size; i++) {
-        intern_t **link = &interned.buckets[i];
-        while (*link) {
-            intern_t *e = *link;
+    if (sb_gc_young_tables()) {
+        for (intern_t **young = &young_interned; *young;) {
+            intern_t *e = *young;
             if (sb_gc_is_live(e->s)) {
-                link = &e->next;
+                young = &e->young_next;
                 continue;
+            }
+            *young = e->young_next;
+            intern_t **link = &interned.buckets[e->hash & (interned.size - 1)];
+            while (*link != e) {
+                link = &(*link)->next;
             }
             *link = e->next;
             interned.count--;
             free(e);
         }
+    } else {
+        for (size_t i = 0; i < interned.size; i++) {
+            intern_t **link = &interned.buckets[i];
+            while (*link) {
+                intern_t *e = *link;
+                if (sb_gc_is_live(e->s)) {
+                    link = &e->next;
+                    continue;
+                }
+                *link = e->next;
+                interned.count--;
+                free(e);
+            }
+        }
     }
-    for (size_t i = 0; i < monitor_buckets; i++) {
-        monitor_node_t **link = &monitor_table[i];
-        while (*link) {
-            monitor_node_t *n = *link;
+    if (sb_gc_young_tables()) {
+        for (monitor_node_t **young = &young_monitors; *young;) {
+            monitor_node_t *n = *young;
             if (sb_gc_is_live(n->obj)) {
-                link = &n->next;
+                young = &n->young_next;
                 continue;
+            }
+            *young = n->young_next;
+            monitor_node_t **link = &monitor_table[address_hash(n->obj) & (monitor_buckets - 1)];
+            while (*link != n) {
+                link = &(*link)->next;
             }
             *link = n->next;
             monitor_count--;
             pthread_mutex_destroy(&n->mu);
             pthread_cond_destroy(&n->entry);
             free(n);
+        }
+    } else {
+        for (size_t i = 0; i < monitor_buckets; i++) {
+            monitor_node_t **link = &monitor_table[i];
+            while (*link) {
+                monitor_node_t *n = *link;
+                if (sb_gc_is_live(n->obj)) {
+                    link = &n->next;
+                    continue;
+                }
+                *link = n->next;
+                monitor_count--;
+                pthread_mutex_destroy(&n->mu);
+                pthread_cond_destroy(&n->entry);
+                free(n);
+            }
         }
     }
 }

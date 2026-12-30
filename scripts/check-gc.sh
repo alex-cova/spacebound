@@ -68,6 +68,8 @@ check GcSockets 1000 7
 check GcStrings 1000 1
 check GcGenerations 1000 97
 check GcMoves 20000
+check GcTables 1000 20000
+run "stress=97 no verify" GcTables SPACEBOUND_GC_STRESS=97
 check GcBuilders 1000 97
 check StackObjects 1000 97
 # StackSlots relies on an explicit System.gc(), which collecting-off mode
