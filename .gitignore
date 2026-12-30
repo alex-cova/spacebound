@@ -1,4 +1,6 @@
 .build/
+.tmp/
+.agents/
 *.o
 .DS_Store
 fixtures/phase4/build/
