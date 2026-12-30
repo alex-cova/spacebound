@@ -19667,7 +19667,11 @@ static int class_visible(spacebound_class_t *caller, spacebound_class_t *cls) {
         return 0;
     }
     module_t *from = spacebound_class_get_module(caller), *module = spacebound_class_get_module(cls);
-    return from == module || !module || !module->name || module_shares(module, package_of(cls), from, 0);
+    // The program is in the unnamed module. The modules of the JDK are open to
+    // each other here, as for setAccessible: the image does not have the
+    // packages that they export to some modules only.
+    return from == module || (from && from->name) || !module || !module->name
+        || module_shares(module, package_of(cls), from, 0);
 }
 
 static int reflect_member_accessible(
