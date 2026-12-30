@@ -1,7 +1,6 @@
 # Members whose native answers differ from the JVM, as "member: reason".
 public java.lang.String[][] java.text.DateFormatSymbols.getZoneStrings(): the zones are in the order of English, and 15 old ones have names in every language
 public int java.text.DateFormatSymbols.hashCode(): counts the names of zones
-public static java.util.SortedMap java.nio.charset.Charset.availableCharsets(): those of the module jdk.charsets are missing
 public java.util.Set java.lang.Module.getPackages(): a program does not know the packages of the modules of the JDK
 public java.lang.module.ModuleDescriptor java.lang.Module.getDescriptor(): a program knows the modules of the JDK by name only; the JVM lists their parts in an order that mostly changes
 public java.lang.ModuleLayer java.lang.Module.getLayer(): the JVM names the modules in an order that mostly changes
