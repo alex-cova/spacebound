@@ -59,6 +59,39 @@ public func runClang(
 }
 
 
+/// Makes the hidden symbols of an ELF object local to it.
+public func localizeHidden(_ object: String) throws {
+    var missing = ""
+    // llvm-objcopy also reads objects of other processors.
+    for tool in ["llvm-objcopy", "objcopy"] {
+        try BuildCancellation.shared.check()
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
+        process.arguments = [tool, "--localize-hidden", object]
+        let pipe = Pipe()
+        process.standardOutput = pipe
+        process.standardError = pipe
+        do {
+            try process.run()
+        } catch {
+            throw BuildError.objcopyFailed(output: "\(error)")
+        }
+        BuildCancellation.shared.register(process)
+        defer { BuildCancellation.shared.unregister(process) }
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        if let signal = BuildCancellation.shared.interruptedSignal {
+            throw BuildError.cancelled(signal)
+        }
+        let output = String(data: data, encoding: .utf8) ?? ""
+        if process.terminationStatus == 0 { return }
+        // The status of env for a program that it doesn't find.
+        guard process.terminationStatus == 127 else { throw BuildError.objcopyFailed(output: output) }
+        missing += output
+    }
+    throw BuildError.objcopyFailed(output: "needs llvm-objcopy or objcopy on PATH\n" + missing)
+}
+
 public func runAr(archive: String, objects: [String]) throws {
     // A large dependency pack can have many thousands of objects; keep each
     // ar invocation well below the platform argument-length limit.

@@ -392,9 +392,10 @@ public func linkLibrary(
         try runClang(clang, args: combine + ["-Wl,-exported_symbols_list,\(list.path)"])
     } else {
         // Internal symbols are hidden by code generation and the hidden
-        // visibility of the runtime/launcher objects; localize them in the
-        // combined object instead of rewriting its symbol table with objcopy.
-        try runClang(clang, args: combine + ["-Wl,--localize-hidden"])
+        // visibility of the runtime/launcher objects. The linker keeps them
+        // global in a combined object, so objcopy makes them local.
+        try runClang(clang, args: combine)
+        try localizeHidden(object)
     }
     try runAr(archive: output, objects: [object])
 }

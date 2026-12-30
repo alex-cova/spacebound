@@ -13,6 +13,7 @@ public enum BuildError: Error, CustomStringConvertible, Sendable {
     case unresolvedReflection([ReflectionUnresolvedSite])
     case clangFailed(command: String, output: String)
     case arFailed(command: String, output: String)
+    case objcopyFailed(output: String)
     case io(String)
     /// Command-line usage error (exit status 2).
     case usage(String)
@@ -50,6 +51,8 @@ public enum BuildError: Error, CustomStringConvertible, Sendable {
             return output.isEmpty ? "clang failed: \(command)" : "clang failed:\n\(output)\n  command: \(command)"
         case .arFailed(let command, let output):
             return output.isEmpty ? "ar failed: \(command)" : "ar failed:\n\(output)\n  command: \(command)"
+        case .objcopyFailed(let output):
+            return "objcopy failed:\n\(output)"
         case .io(let message):
             return message
         }
