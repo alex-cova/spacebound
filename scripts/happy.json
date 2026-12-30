@@ -1,0 +1,193 @@
+{
+  "about": [
+    "Programs of scripts/check-happy.py, taken from the gates, with the same flags.",
+    "A suite compiles its sources once. Its programs are a name or an object:",
+    "main, name, core, slow (started first), flags, runs (one environment per native run), env, jvm, exit, isolate.",
+    "{main} in a source pattern compiles each program's source on its own."
+  ],
+  "areas": {
+    "lang": [
+      {
+        "gate": "check-phase4.sh",
+        "sources": ["fixtures/phase4/src/*.java"],
+        "release": 17,
+        "programs": [
+          {"main": "Ops", "core": true},
+          {"main": "DivZero", "exit": 1},
+          {"main": "DivZeroNest", "exit": 1},
+          "VolatileOps", "VolatileSpin", "VolatilePub"
+        ]
+      },
+      {
+        "gate": "check-phase5.sh",
+        "sources": ["fixtures/phase5/src/*.java"],
+        "release": 17,
+        "default_jdk": false,
+        "programs": [
+          {"main": "Main", "core": true},
+          {"main": "LambdaHooks", "core": true},
+          "FloatNope", "FloatOps", "Pop2", "ArrayClone", "SbHooks", "ErrHooks", "SimpleName",
+          "IfaceCast", "IdentityHashHooks", "SystemPropertyHooks", "ThreadHooks", "AssertHook",
+          "MathHooks", "DefaultMethod"
+        ]
+      },
+      {
+        "gate": "check-phase5.sh",
+        "sources": ["fixtures/phase5/seq/SeqHooks.java"],
+        "release": 21,
+        "default_jdk": false,
+        "programs": ["SeqHooks"]
+      },
+      {
+        "gate": "check-phase5.sh",
+        "sources": ["fixtures/phase5/wide/SbWide.java"],
+        "release": 17,
+        "default_jdk": false,
+        "programs": ["SbWide"]
+      }
+    ],
+    "jvm": [
+      {
+        "gate": "check-jvm.sh",
+        "sources": ["fixtures/jvm/src/**/*.java"],
+        "release": 21,
+        "programs": [
+          {"main": "Numbers", "core": true},
+          {"main": "Dispatch", "core": true},
+          {"main": "Traces", "core": true},
+          "Arrays1", "Flow", "ArrayClasses", {"main": "Thrown", "exit": 1}, "TraceLines", "Concats", "TypeChecks",
+          "DirectCalls", "Identity", "Startup", "SwitchLabels", "LambdaBridges", "one.Leaf",
+          "HiddenMethods", "one.two_Leaf", "LongTexts", "Checksums", "NullCauses"
+        ]
+      }
+    ],
+    "core": [
+      {
+        "gate": "check-core.sh",
+        "sources": ["fixtures/core/src/*.java"],
+        "release": 21,
+        "programs": [
+          {"main": "LangCore", "core": true},
+          {"main": "CollectionsCore", "core": true},
+          {"main": "ConcurrencyCore", "core": true},
+          "IdentityHashes", "MonitorNesting"
+        ]
+      }
+    ],
+    "streams": [
+      {
+        "gate": "check-streams.sh",
+        "sources": ["fixtures/streams/src/{main}.java"],
+        "release": 21,
+        "programs": [
+          {"main": "StreamOps", "core": true},
+          "StreamOrder", "StreamTypes", "OwnSpliterator", "OwnCollector", "StreamCalls"
+        ]
+      }
+    ],
+    "enums": [
+      {
+        "gate": "check-enums.sh",
+        "sources": ["fixtures/enums/src/*.java"],
+        "release": 17,
+        "programs": [
+          {"main": "EnumBasics", "core": true},
+          "EnumDispatch", "EnumInit", "EnumToken",
+          {"main": "EnumBasics", "name": "EnumBasics-reflection", "flags": ["--reflection=full"]},
+          {"main": "EnumDispatch", "name": "EnumDispatch-reflection", "flags": ["--reflection=full"]},
+          {"main": "EnumInit", "name": "EnumInit-reflection", "flags": ["--reflection=full"]},
+          {"main": "EnumToken", "name": "EnumToken-reflection", "flags": ["--reflection=full"]}
+        ]
+      }
+    ],
+    "classes": [
+      {
+        "gate": "check-classes.sh",
+        "sources": ["fixtures/classes/src/*.java"],
+        "release": 17,
+        "programs": [
+          {"main": "RecordValues", "core": true},
+          "ClassPrint", {"main": "ClassUse", "exit": 1}, "BuiltinInterfaces", "InitRace",
+          {"main": "RecordValues", "name": "RecordValues-reflection", "flags": ["--reflection=full"]},
+          {"main": "ClassPrint", "name": "ClassPrint-reflection", "flags": ["--reflection=full"]},
+          {"main": "ClassUse", "name": "ClassUse-reflection", "exit": 1, "flags": ["--reflection=full"]},
+          {"main": "BuiltinInterfaces", "name": "BuiltinInterfaces-reflection", "flags": ["--reflection=full"]},
+          {"main": "InitRace", "name": "InitRace-reflection", "flags": ["--reflection=full"]}
+        ]
+      }
+    ],
+    "reflection": [
+      {
+        "gate": "check-reflection.sh",
+        "sources": ["fixtures/reflection/src/**/*.java"],
+        "flags": ["--reflection=full"],
+        "programs": [
+          {"main": "ReflectCalls", "core": true},
+          "ReflFields", "ReflLookups", "ReflManyParameters", "ReflInvoke"
+        ]
+      }
+    ],
+    "fwprobe": [
+      {
+        "gate": "check-fwprobe.sh",
+        "sources": ["fixtures/fwprobe/src/*.java"],
+        "flags": ["--reflection=full"],
+        "isolate": true,
+        "programs": [
+          {"main": "FwProxy", "core": true},
+          "FwInject", "FwAnno", "FwAnnoClass", "FwAnnoMissing", "FwClassQuery",
+          "FwClassQueryTPVars", "FwClassQueryMethodTP", "FwClassQueryCanonical", "FwAnnoEnum",
+          "FwClassQueryBuiltinIface", "FwClassQueryDomain", "FwProxyClass"
+        ]
+      }
+    ],
+    "serialization": [
+      {
+        "gate": "check-serialization.sh",
+        "sources": ["fixtures/serialization/src/*.java"],
+        "release": 21,
+        "programs": [
+          {"main": "ObjectStreams", "core": true, "slow": true},
+          {"main": "SerializationHooks", "slow": true},
+          {"main": "ObjectSuid", "slow": true}
+        ]
+      }
+    ],
+    "gc": [
+      {
+        "gate": "check-gc.sh",
+        "sources": ["fixtures/gc/src/*.java"],
+        "programs": [
+          {"main": "GcGraph", "core": true, "runs": [{}, {"SPACEBOUND_GC_STRESS": "97", "SPACEBOUND_GC_VERIFY": "1"}]},
+          {"main": "GcArrays", "runs": [{}, {"SPACEBOUND_GC_STRESS": "13", "SPACEBOUND_GC_VERIFY": "1"}]},
+          {"main": "GcRuntime", "runs": [{}, {"SPACEBOUND_GC_STRESS": "97", "SPACEBOUND_GC_VERIFY": "1"}]},
+          {"main": "GcThreads", "runs": [{}, {"SPACEBOUND_GC_STRESS": "97", "SPACEBOUND_GC_VERIFY": "1"}]},
+          {"main": "GcSockets", "runs": [{}, {"SPACEBOUND_GC_STRESS": "7", "SPACEBOUND_GC_VERIFY": "1"}]},
+          {"main": "GcStrings", "runs": [{}, {"SPACEBOUND_GC_STRESS": "1", "SPACEBOUND_GC_VERIFY": "1"}]},
+          {"main": "GcGenerations", "runs": [{}, {"SPACEBOUND_GC_STRESS": "97", "SPACEBOUND_GC_VERIFY": "1"}]},
+          {"main": "GcMoves", "runs": [{}, {"SPACEBOUND_GC_STRESS": "20000", "SPACEBOUND_GC_VERIFY": "1"}]},
+          {"main": "GcBuilders", "runs": [{}, {"SPACEBOUND_GC_STRESS": "97", "SPACEBOUND_GC_VERIFY": "1"}]},
+          {"main": "StackObjects", "runs": [{}, {"SPACEBOUND_GC_STRESS": "97", "SPACEBOUND_GC_VERIFY": "1"}]},
+          {"main": "StackSlots", "runs": [{"SPACEBOUND_GC": "1"}, {"SPACEBOUND_GC_STRESS": "97", "SPACEBOUND_GC_VERIFY": "1"}]},
+          {"main": "FinalizerTest", "runs": [{"SPACEBOUND_GC": "1"}, {"SPACEBOUND_GC_STRESS": "1000"}]},
+          {"main": "HeapLimit", "jvm": ["-Xmx16m"], "env": {"SPACEBOUND_MAX_HEAP": "16M"}},
+          {"main": "AllocDrop", "runs": [{}, {"SPACEBOUND_GC_STRESS": "20000", "SPACEBOUND_GC_VERIFY": "1"}]},
+          "NoGarbage"
+        ]
+      }
+    ],
+    "lib": [
+      {
+        "gate": "check-phase7.sh",
+        "sources": ["fixtures/phase7/src-app/app/*.java"],
+        "libs": [
+          {"name": "geobase", "sources": ["fixtures/phase7/src-base/geo/*.java"]},
+          {"name": "geosquare", "sources": ["fixtures/phase7/src-square/geo/*.java"]}
+        ],
+        "release": 17,
+        "default_jdk": false,
+        "programs": [{"main": "app.Main", "core": true}]
+      }
+    ]
+  }
+}
