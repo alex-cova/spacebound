@@ -391,11 +391,11 @@ public func linkLibrary(
     if isApple {
         try runClang(clang, args: combine + ["-Wl,-exported_symbols_list,\(list.path)"])
     } else {
-        // Internal symbols are hidden by code generation and the hidden
-        // visibility of the runtime/launcher objects. The linker keeps them
-        // global in a combined object, so objcopy makes them local.
+        // The linker of GNU has no list of exports for a combined object, so
+        // objcopy makes the other symbols local. Each library of an app has
+        // a runtime, whose names would meet.
         try runClang(clang, args: combine)
-        try localizeHidden(object)
+        try keepGlobalSymbols(object, listedIn: list.path)
     }
     try runAr(archive: output, objects: [object])
 }

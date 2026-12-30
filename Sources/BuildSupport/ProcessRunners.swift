@@ -62,15 +62,16 @@ public func runClang(
 }
 
 
-/// Makes the hidden symbols of an ELF object local to it.
-public func localizeHidden(_ object: String) throws {
+/// Makes every symbol that an ELF object defines local to it, but for those
+/// that a file names, one on each line.
+public func keepGlobalSymbols(_ object: String, listedIn list: String) throws {
     var missing = ""
     // llvm-objcopy also reads objects of other processors.
     for tool in ["llvm-objcopy", "objcopy"] {
         try BuildCancellation.shared.check()
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-        process.arguments = [tool, "--localize-hidden", object]
+        process.arguments = [tool, "--keep-global-symbols=\(list)", object]
         let pipe = Pipe()
         defer { try? pipe.fileHandleForReading.close() }
         process.standardOutput = pipe
