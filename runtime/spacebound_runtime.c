@@ -20594,15 +20594,6 @@ void *spacebound_reflect_array_new_dims(void *component, void *dims) {
 
 static _Thread_local int32_t thread_probe;
 
-#include "sb_watch.h"
-
-#ifdef __APPLE__
-typedef struct {
-    int count;
-    int next;
-    struct statfs *entries;
-} bsd_mount_list_t;
-
 int spacebound_thread_probe(void) {
     return thread_probe;
 }
@@ -20739,6 +20730,15 @@ static void set_private_long(spacebound_class_t *cls, void *object, const char *
         *(long long *)((char *)object + (intptr_t)field->place) = value;
     }
 }
+
+#include "sb_watch.h"
+
+#ifdef __APPLE__
+typedef struct {
+    int count;
+    int next;
+    struct statfs *entries;
+} bsd_mount_list_t;
 
 long long spacebound_nio_getfsstat(void) {
     int count = getfsstat(NULL, 0, MNT_NOWAIT);
