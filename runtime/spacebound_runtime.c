@@ -27601,12 +27601,18 @@ void *spacebound_uri_decode(void *text, int keep_in_brackets) {
     }
     int in_brackets = 0;
     for (int i = 0; i < string_utf8_length(s);) {
-        char c = string_utf8(s)[i];
-        in_brackets = c == '[' || (in_brackets && c != ']');
-        if (c != '%' || (in_brackets && keep_in_brackets)) {
-            sb_put(sb, &c, 1);
-            i++;
-            continue;
+        // Text that stays goes in whole runs, as a character has several bytes.
+        int from = i;
+        for (; i < string_utf8_length(s); i++) {
+            char c = string_utf8(s)[i];
+            in_brackets = c == '[' || (in_brackets && c != ']');
+            if (c == '%' && !(in_brackets && keep_in_brackets)) {
+                break;
+            }
+        }
+        sb_put(sb, string_utf8(s) + from, i - from);
+        if (i >= string_utf8_length(s)) {
+            break;
         }
         int n = 0;
         for (; i + 2 < string_utf8_length(s) && string_utf8(s)[i] == '%'; i += 3) {
@@ -31230,12 +31236,17 @@ void *spacebound_quote_replacement(void *text) {
     }
     string_t *s = text;
     void *sb = spacebound_sb_new();
-    for (int i = 0; i < string_utf8_length(s); i++) {
-        if (string_utf8(s)[i] == '\\' || string_utf8(s)[i] == '$') {
+    // The runs between the characters to quote are whole, as those are ASCII.
+    const char *bytes = string_utf8(s);
+    int length = string_utf8_length(s), from = 0;
+    for (int i = 0; i < length; i++) {
+        if (bytes[i] == '\\' || bytes[i] == '$') {
+            sb_put(sb, bytes + from, i - from);
             sb_put(sb, "\\", 1);
+            from = i;
         }
-        sb_put(sb, string_utf8(s) + i, 1);
     }
+    sb_put(sb, bytes + from, length - from);
     return spacebound_sb_tostring(sb);
 }
 

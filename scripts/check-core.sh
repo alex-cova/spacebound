@@ -45,12 +45,14 @@ for main in LangCore CollectionsCore ConcurrencyCore IdentityHashes MonitorNesti
   check "$main" "$main"
 done
 check StringStorage StringStorage
+check Latin1Appends Latin1Appends
 export SPACEBOUND_GC_STRESS=50
 check LangCore-gc-stress LangCore
 check CollectionsCore-gc-stress CollectionsCore
 check ConcurrencyCore-gc-stress ConcurrencyCore
 check IdentityHashes-gc-stress IdentityHashes
 check StringStorage-gc-stress StringStorage
+check Latin1Appends-gc-stress Latin1Appends
 check MonitorNesting-gc-stress MonitorNesting
 
 if [ "$fail" = 0 ]; then echo "CORE PASSED"; else echo "CORE FAILED"; exit 1; fi
