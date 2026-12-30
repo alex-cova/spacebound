@@ -484,11 +484,19 @@ private func looksLikeNativeExecutable(atPath path: String) -> Bool {
     return elf || machO
 }
 
+/// Whether an existing file is statistics that a build of Spacebound wrote.
+private func looksLikeOwnStats(atPath path: String) -> Bool {
+    guard let data = FileManager.default.contents(atPath: path),
+        let stats = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+    else { return false }
+    return stats["spacebound_version"] is String && stats["linked"] is Bool
+}
+
 /// Refuse to publish `-o` or `--stats-json` over an input file, library
 /// metadata/archive, dependency pack or file in an input directory. Also
 /// warn when `-o` is inside an input directory (it becomes a resource of the
 /// next build).
-private func validateOutputPaths(_ request: BuildRequest, packDirectories: [String]) throws {
+func validateOutputPaths(_ request: BuildRequest, packDirectories: [String]) throws {
     let outputPath = request.output
     let statsPath = request.statsJson
     if !outputPath.isEmpty {
@@ -565,6 +573,15 @@ private func validateOutputPaths(_ request: BuildRequest, packDirectories: [Stri
     }
     let skipOwnOutput = outputKey != nil && outputInsideInput
         && looksLikeNativeExecutable(atPath: outputPath)
+    // The same for the statistics of a previous build, unless the file is
+    // named as an input itself.
+    let statsCanonical = statsPath.map { resolvedExistingPath($0) } ?? ""
+    let skipOwnStats = statsKey != nil && !files.contains(statsCanonical)
+        && directories.contains { directory in
+            directory.isInput
+                && statsCanonical.hasPrefix(directory.path == "/" ? "/" : directory.path + "/")
+        }
+        && looksLikeOwnStats(atPath: statsCanonical)
 
     func checkConflict(_ path: String) throws {
         guard let key = fileIdentityKey(atPath: path) else { return }
@@ -575,6 +592,7 @@ private func validateOutputPaths(_ request: BuildRequest, packDirectories: [Stri
                 "refusing to overwrite input \(path) with -o \(outputPath)")
         }
         if let statsKey, key == statsKey {
+            if skipOwnStats, canonical == statsCanonical { return }
             throw BuildError.usage(
                 "refusing to overwrite input \(path) with --stats-json \(statsPath ?? "")")
         }
