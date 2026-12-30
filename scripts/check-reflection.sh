@@ -20,6 +20,8 @@ JAVA_HOME=$(java -XshowSettings:properties -version 2>&1 | sed -n 's/^ *java.hom
 swift build 2>&1 | grep -E "^.*error:" && exit 1 || true
 mkdir -p "$OUT" "$NATIVE_OUT"
 rm -f "$OUT"/*.class "$OUT"/pkg/*.class
+# The classes with parameter names are a second input, inside the first.
+rm -rf "$OUT/parameters"
 mkdir -p "$OUT/pkg"
 javac -d "$OUT" "$FIX"/src/*.java "$FIX"/src/pkg/*.java
 

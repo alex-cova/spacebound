@@ -179,7 +179,9 @@ func runtimeReflectionCallClasses(
             let key = caller.name + "\t" + caller.descriptor
             guard selected.contains(key) || present.contains(key) || {
                 guard needed.contains(method.name), method.accessFlags & 0x0001 != 0,
-                    method.name != "<init>"
+                    method.name != "<init>",
+                    // A call of one would end the build, as `Thread.stop` does.
+                    betaSubsetInvokeRejection(owner: name, name: method.name) == nil
                 else { return false }
                 if isIntrinsic(
                     owner: name, name: method.name, descriptor: method.descriptor, isStatic: isStatic, isLoaded: false)

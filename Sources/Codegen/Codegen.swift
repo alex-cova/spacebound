@@ -587,7 +587,7 @@ func lambdaNativeType(_ descriptor: String) -> String {
 /// Emit one LLVM module (textual IR) for a class. `methods` carries the
 /// reachable methods of this class with their dataflow analyses; methods
 /// outside the phase-4 subset throw `UnsupportedDiagnostic`.
-func betaSubsetInvokeRejection(owner: String, name: String) -> String? {
+public func betaSubsetInvokeRejection(owner: String, name: String) -> String? {
     // Thread.start/join/interrupt lower to joinable pthreads with a sticky
     // interrupt flag; interruption during wait/notify stays out (wait/notify
     // do), as do the ThreadDeath and stop/suspend/resume relics.
