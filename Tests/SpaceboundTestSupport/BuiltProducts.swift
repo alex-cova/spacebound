@@ -24,9 +24,16 @@ public func builtSpaceboundURL() throws -> URL {
     let fileManager = FileManager.default
     // Swift Testing may run tests from a toolchain-owned driver executable, so
     // locate this test image itself instead of trusting argv[0].
+    #if canImport(Darwin)
     var image = Dl_info()
     let hasImage = dladdr(#dsohandle, &image) != 0 && image.dli_fname != nil
     let imagePath = hasImage ? String(cString: image.dli_fname!) : (CommandLine.arguments.first ?? "")
+    #else
+    // Glibc declares dladdr only with _GNU_SOURCE, which Swift does not set.
+    // Tests link into one executable there, so it is the running one.
+    let imagePath = (try? fileManager.destinationOfSymbolicLink(atPath: "/proc/self/exe"))
+        ?? CommandLine.arguments.first ?? ""
+    #endif
     let executable = URL(fileURLWithPath: imagePath)
         .standardizedFileURL
         .resolvingSymlinksInPath()
