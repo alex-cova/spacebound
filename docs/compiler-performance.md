@@ -120,6 +120,22 @@ visible in new stats: Boot Clang compile task sum 365.2 s, line-table fill
 2.9 s, cache store 23.1 s. Raw evidence:
 [`docs/development-evidence/phase5/summary.json`](development-evidence/phase5/summary.json).
 
+## The quick check
+
+`scripts/check-happy.py` builds the debug compiler and compares 17 ordinary
+programs with the JVM. Measured on 2026-12-29 on an 18-core Mac, including the
+`swift build`:
+
+| Case | Time |
+|---|---|
+| Nothing changed | 11 to 21 s |
+| A compiler edit that leaves the generated IR alone | about 25 s |
+| No cache of its own, or an edit that changes the IR everywhere | 40 to 60 s |
+
+`ObjectStreams` is the longest build. The compiler is built for debugging
+because after a one-line edit in `Codegen` that build took 22 s and the release
+build 115 s, more than the release compiler saves.
+
 ## CI budgets
 
 The `budgets` job in `.github/workflows/ci.yml` runs

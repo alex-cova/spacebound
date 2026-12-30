@@ -290,6 +290,7 @@ Tests/         Swift test suites mirroring Sources/
 ## Testing
 
 ```sh
+scripts/check-happy.py     # quick check while working: a few programs against the JVM, not the full gate
 swift test                 # unit tests
 scripts/ci.sh              # full gate: release build + tests + the parity scripts below
 scripts/check-phase4.sh    # fixture parity (needs javac/java)

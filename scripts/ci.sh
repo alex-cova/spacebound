@@ -34,6 +34,7 @@ gate() { # script [jdk-home]
   ); then passed+=("$script"); else failed+=("$script"); fi
 }
 
+gate check-happy.py
 gate check-jvm.sh
 gate check-core.sh
 gate check-javabase.sh
