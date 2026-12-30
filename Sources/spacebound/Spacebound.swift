@@ -31,7 +31,12 @@ struct ClangOption: ParsableArguments {
 /// Locate the SwiftPM resource bundle without touching `Bundle.module`: its
 /// generated accessor calls `fatalError` when the bundle is missing.
 func runtimeDirectory() throws -> String {
+    // SwiftPM names the bundle differently on Linux.
+    #if os(macOS)
     let bundleName = "spacebound_spacebound.bundle"
+    #else
+    let bundleName = "spacebound_spacebound.resources"
+    #endif
     var candidates: [URL] = []
     let environment = ProcessInfo.processInfo.environment
     if let override = environment["PACKAGE_RESOURCE_BUNDLE_PATH"]
