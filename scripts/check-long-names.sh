@@ -139,4 +139,10 @@ for length in 1000 65520; do
     echo "ok long-$length"
   fi
 done
+# Reflection and annotations with 600-character names of members and types.
+if python3 fixtures/long-names/run.py --sb "$SPACEBOUND" --java-home "$JAVA_HOME" --work "$OUT/members"; then
+  echo "ok long-members"
+else
+  echo "FAIL long-members"; fail=1
+fi
 [ "$fail" = 0 ] && echo "LONG NAMES PASSED" || { echo "LONG NAMES FAILED"; exit 1; }

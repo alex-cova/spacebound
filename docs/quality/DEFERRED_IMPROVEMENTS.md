@@ -26,3 +26,5 @@ These items are intentionally outside the correctness batches unless one is show
 - JAVA-013: determine whether the PetClinic webjar URL difference is startup timing, resource lookup, or a compiler/runtime defect.
 - Platform coverage: Linux x86_64/arm64, macOS x86_64, JDK 22-27, non-javac class files, and other build modes remain unverified by the differential matrix.
 - LINK-001 keeps every method a library class could call. Recording the virtual call sites in `.sbmeta` would keep fewer.
+- Objects made by clone or reflection get no `finalize()` call, as docs/garbage-collection.md says of reflection. The JVM finalizes them.
+- Exceptions from intrinsics and C replacements have no frame for the JDK method (JAVA-005).

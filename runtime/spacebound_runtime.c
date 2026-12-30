@@ -827,6 +827,9 @@ static char name_char(const char *p) {
     return *p == '/' ? '.' : *p == '+' && p[1] == '0' && p[2] == 'x' ? '/' : *p;
 }
 
+// Room for any class name as Java source writes it: 65,535 bytes and 255 "[]".
+#define SB_TYPE_NAME_MAX 66560
+
 // Temporary C strings for the runtime's class-name operations. Class names may
 // be as long as the JVM limit (65,535 bytes), so fixed 512-byte stack buffers
 // would truncate or reject valid programs.
@@ -840,6 +843,16 @@ static char *name_copy_n(const char *s, size_t n) {
         memcpy(out, s, n);
     }
     out[n] = '\0';
+    return out;
+}
+
+// SB_TYPE_NAME_MAX bytes for the caller to free.
+static char *name_scratch(void) {
+    char *out = malloc(SB_TYPE_NAME_MAX);
+    if (!out) {
+        fprintf(stderr, "spacebound: out of memory\n");
+        exit(1);
+    }
     return out;
 }
 
@@ -5732,7 +5745,8 @@ void *spacebound_string_from_bytes_and_coder(void *array, int coder) {
 
 void spacebound_sb_append_chars(void *sb, void *chars) {
     if (!sb || !chars) {
-        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
+        spacebound_throw_builtin("java/lang/NullPointerException",
+            sb ? "Cannot read the array length because \"str\" is null" : NULL);
         return;
     }
     array_header_t *header = chars;
@@ -5741,7 +5755,8 @@ void spacebound_sb_append_chars(void *sb, void *chars) {
 
 void spacebound_sb_append_chars_range(void *sb, void *chars, int offset, int len) {
     if (!sb || !chars) {
-        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
+        spacebound_throw_builtin("java/lang/NullPointerException",
+            sb ? "Cannot read the array length because \"str\" is null" : NULL);
         return;
     }
     array_header_t *header = chars;
@@ -17232,30 +17247,25 @@ static const char *signature_after_parameters(const char *text) {
     return text;
 }
 
-// The interface at a place in the declaration of a class.
-static int direct_interface_name(spacebound_class_t *cls, int index, char *name, size_t size) {
+// The interface at a place in the declaration of a class, for the caller to
+// free. NULL past the last one.
+static char *direct_interface_name(spacebound_class_t *cls, int index) {
     direct_iface_reg_t *direct = direct_interfaces_of(cls);
     if (direct) {
-        if (index < direct->count) {
-            snprintf(name, size, "%s", direct->names[index]);
-        }
-        return index < direct->count;
+        return index < direct->count ? name_copy_n(direct->names[index], strlen(direct->names[index])) : NULL;
     }
     const char *text = class_signature(cls);
     if (!text) {
         text = builtin_supertypes(cls);
     }
     if (!text) {
-        return 0;
+        return NULL;
     }
     text = signature_type_end(signature_after_parameters(text));
     for (; *text && index > 0; index--) {
         text = signature_type_end(text);
     }
-    if (*text) {
-        snprintf(name, size, "%.*s", (int)strcspn(text + 1, "<;"), text + 1);
-    }
-    return *text != 0;
+    return *text ? name_copy_n(text + 1, strcspn(text + 1, "<;")) : NULL;
 }
 
 // Classes that only the members of others name, sorted by name.
@@ -17283,9 +17293,10 @@ static void add_all_interfaces(const char *name, const char **all, int *count) {
         return;
     }
     all[(*count)++] = known->cls->name;
-    char next[512];
-    for (int i = 0; direct_interface_name(known->cls, i, next, sizeof(next)); i++) {
+    char *next;
+    for (int i = 0; (next = direct_interface_name(known->cls, i)); i++) {
         add_all_interfaces(next, all, count);
+        free(next);
     }
 }
 
@@ -17949,8 +17960,15 @@ static int token_param_type(spacebound_class_t *meta, const char **out_desc) {
         *out_desc = "V";
         return 1;
     }
-    static __thread char param_buf[512];
-    snprintf(param_buf, sizeof(param_buf), "L%s;", meta->name);
+    static __thread char *param_buf;
+    size_t size = strlen(meta->name) + 3;
+    free(param_buf);
+    param_buf = malloc(size);
+    if (!param_buf) {
+        fprintf(stderr, "spacebound: out of memory\n");
+        exit(1);
+    }
+    snprintf(param_buf, size, "L%s;", meta->name);
     *out_desc = param_buf;
     return 1;
 }
@@ -17973,21 +17991,12 @@ static int match_params(const char *descriptor, void *paramTypes, int paramCount
             if (p[0] != 'L') {
                 return 0;
             }
-            char got[512];
-            int j = 0;
-            p++;
-            while (*p && *p != ';' && j < (int)sizeof(got) - 2) {
-                got[j++] = *p++;
-            }
-            got[j] = '\0';
-            if (*p == ';') {
-                p++;
-            }
-            char expect[520];
-            snprintf(expect, sizeof(expect), "L%s;", got);
-            if (strcmp(want, expect) != 0) {
+            const char *end = strchr(p, ';');
+            size_t length = end ? (size_t)(end + 1 - p) : 0;
+            if (!end || strlen(want) != length || memcmp(want, p, length) != 0) {
                 return 0;
             }
+            p = end + 1;
         } else if (want[0] == '[') {
             if (strncmp(p, want, strlen(want)) != 0) {
                 return 0;
@@ -18686,18 +18695,12 @@ static void *annotation_class_value(const char *descriptor) {
             throw_type_not_present(descriptor);
             return NULL;
         }
-        char binary[512];
-        size_t n = len - 2;
-        if (n >= sizeof(binary)) {
-            n = sizeof(binary) - 1;
-        }
-        memcpy(binary, descriptor + 1, n);
-        binary[n] = '\0';
+        char *binary = name_copy_n(descriptor + 1, len - 2);
         spacebound_class_t *meta = lookup(binary);
         if (!meta) {
             throw_type_not_present(binary);
-            return NULL;
         }
+        free(binary);
         return meta;
     }
     if (descriptor[0] == '[') {
@@ -18737,11 +18740,13 @@ static void *annotation_box(char tag, int64_t bits) {
 }
 
 static void *annotation_enum_value(const char *type, int type_length, const char *name, int name_length) {
-    char binary[512];
-    snprintf(binary, sizeof(binary), "%.*s", type_length, type);
+    char *binary = name_copy_n(type, (size_t)type_length);
     spacebound_class_t *cls = lookup_class_by_name(binary);
     if (!cls) {
         throw_type_not_present(binary);
+    }
+    free(binary);
+    if (!cls) {
         return NULL;
     }
     return spacebound_enum_value_of(cls, spacebound_new_string(name, name_length));
@@ -18810,8 +18815,7 @@ static const char *copy_annotation_text(const char *text, int length) {
 static void *read_annotation(const char **at) {
     int length = 0;
     const char *name = read_annotation_text(at, &length);
-    char binary[512];
-    snprintf(binary, sizeof(binary), "%.*s", length, name);
+    char *binary = name_copy_n(name, (size_t)length);
     int count = (int)read_annotation_number(at);
     annotation_slot_t *given = alloc_annotation_slots(count + 1);
     for (int i = 0; i < count; i++) {
@@ -18827,9 +18831,15 @@ static void *read_annotation(const char **at) {
             int constant_length = 0;
             const char *type = read_annotation_text(at, &length);
             const char *constant = read_annotation_text(at, &constant_length);
-            char joined[1024];
-            int n = snprintf(joined, sizeof(joined), "%.*s|%.*s", length, type, constant_length, constant);
+            size_t size = (size_t)length + (size_t)constant_length + 2;
+            char *joined = malloc(size);
+            if (!joined) {
+                fprintf(stderr, "spacebound: out of memory\n");
+                exit(1);
+            }
+            int n = snprintf(joined, size, "%.*s|%.*s", length, type, constant_length, constant);
             slot->text = copy_annotation_text(joined, n);
+            free(joined);
         } else if (slot->tag == '@' || slot->tag == '[') {
             slot->text = start;
             const char *value = start - 1;
@@ -18842,6 +18852,9 @@ static void *read_annotation(const char **at) {
     spacebound_class_t *type = lookup(binary);
     if (!type) {
         throw_type_not_present(binary);
+    }
+    free(binary);
+    if (!type) {
         return NULL;
     }
     return new_annotation(type, given, count);
@@ -18869,11 +18882,13 @@ static void *read_annotation_array(const char **at, const char *descriptor) {
         }
         return array;
     }
-    char binary[512];
-    snprintf(binary, sizeof(binary), "%.*s", (int)strcspn(type + 1, ";"), type + 1);
+    char *binary = name_copy_n(type + 1, strcspn(type + 1, ";"));
     spacebound_class_t *element = lookup_class_by_name(binary);
     if (!element) {
         throw_type_not_present(binary);
+    }
+    free(binary);
+    if (!element) {
         return NULL;
     }
     void *array = spacebound_new_objarray(element, count);
@@ -20749,20 +20764,13 @@ void spacebound_thread_yield(void) {
 // state is never shared between reflection objects.
 // ---------------------------------------------------------------------------
 
-static const char *reflect_string_bytes(void *s, char *buf, size_t cap) {
-    if (!s) {
-        return NULL;
-    }
+// A copy of a member name, for the caller to free. NULL if `s` is no String.
+static char *reflect_string_copy(void *s) {
     string_t *str = s;
-    if (str->cls != &spacebound_String_class) {
+    if (!str || str->cls != &spacebound_String_class) {
         return NULL;
     }
-    if ((size_t)string_utf8_length(str) + 1 > cap) {
-        return NULL;
-    }
-    memcpy(buf, string_utf8(str), (size_t)string_utf8_length(str));
-    buf[string_utf8_length(str)] = '\0';
-    return buf;
+    return name_copy_n((const char *)string_utf8(str), (size_t)string_utf8_length(str));
 }
 
 // The public field of a name in a class, its interfaces or its superclass, in
@@ -20774,10 +20782,11 @@ static spacebound_reflect_field_entry_t *public_field_named(spacebound_class_t *
             return &reg->bundle.fields[i];
         }
     }
-    char interface[512];
+    char *interface;
     spacebound_class_t *of = *cls;
-    for (int i = 0; direct_interface_name(of, i, interface, sizeof(interface)); i++) {
+    for (int i = 0; (interface = direct_interface_name(of, i)); i++) {
         spacebound_class_t *next = lookup(interface);
+        free(interface);
         spacebound_reflect_field_entry_t *entry = next ? public_field_named(&next, name) : NULL;
         if (entry) {
             *cls = next;
@@ -20908,17 +20917,19 @@ void *spacebound_class_get_declared_field(void *classToken, void *name) {
     if (refuses_members(classToken)) {
         return NULL;
     }
-    char text[512];
-    if (!reflect_string_bytes(name, text, sizeof(text))) {
+    char *text = reflect_string_copy(name);
+    if (!text) {
         reflect_iae();
         return NULL;
     }
     spacebound_reflect_field_entry_t *entry =
         is_hidden_field(classToken, text) ? NULL : field_entry_named(classToken, text);
     if (entry) {
+        free(text);
         return field_from_entry(classToken, entry);
     }
     spacebound_throw_builtin("java/lang/NoSuchFieldException", text);
+    free(text);
     return NULL;
 }
 
@@ -20927,17 +20938,19 @@ void *spacebound_class_get_field(void *classToken, void *name) {
     if (refuses_members(classToken)) {
         return NULL;
     }
-    char nameBuf[512];
-    if (!reflect_string_bytes(name, nameBuf, sizeof(nameBuf))) {
+    char *nameBuf = reflect_string_copy(name);
+    if (!nameBuf) {
         reflect_iae();
         return NULL;
     }
     spacebound_class_t *declaring = classToken;
     spacebound_reflect_field_entry_t *entry = public_field_named(&declaring, nameBuf);
     if (entry) {
+        free(nameBuf);
         return field_from_entry(declaring, entry);
     }
     spacebound_throw_builtin("java/lang/NoSuchFieldException", nameBuf);
+    free(nameBuf);
     return NULL;
 }
 
@@ -20973,9 +20986,10 @@ static void add_public_fields(public_fields_t *all, spacebound_class_t *cls) {
         all->found[all->count].declaring = cls;
         all->found[all->count++].entry = entry;
     }
-    char name[512];
-    for (int i = 0; direct_interface_name(cls, i, name, sizeof(name)); i++) {
+    char *name;
+    for (int i = 0; (name = direct_interface_name(cls, i)); i++) {
         spacebound_class_t *interface = lookup(name);
+        free(name);
         if (interface) {
             add_public_fields(all, interface);
         }
@@ -21175,13 +21189,13 @@ void *spacebound_unsafe_static_base(void *access, void *field) {
 // Unsafe.objectFieldOffset for a class or name that only the running program
 // knows.
 long long spacebound_unsafe_named_field_offset(void *cls, void *name) {
-    char text[512];
     if (!cls || !name) {
         spacebound_throw_builtin("java/lang/NullPointerException", NULL);
         return 0;
     }
-    spacebound_reflect_field_entry_t *entry =
-        reflect_string_bytes(name, text, sizeof(text)) ? field_entry_named(cls, text) : NULL;
+    char *text = reflect_string_copy(name);
+    spacebound_reflect_field_entry_t *entry = text ? field_entry_named(cls, text) : NULL;
+    free(text);
     if (!entry || !entry->place) {
         char message[1100];
         snprintf(message, sizeof(message), "no field offset for %s of %s", entry ? entry->name : "the field",
@@ -21305,7 +21319,7 @@ int spacebound_field_is_enum_constant(void *field) {
 
 // Copies the type at `*at`, in the parentheses of a descriptor, and moves on.
 // Returns 0 at the end, and -1 for anything else.
-static int next_parameter(const char **at, char slot[512]) {
+static int next_parameter(const char **at, char slot[SB_TYPE_NAME_MAX]) {
     const char *end = *at + strspn(*at, "[");
     if (*end == ')' && end == *at) {
         return 0;
@@ -21319,7 +21333,7 @@ static int next_parameter(const char **at, char slot[512]) {
         return -1;
     }
     size_t length = (size_t)(end + 1 - *at);
-    if (length >= 512) {
+    if (length >= SB_TYPE_NAME_MAX) {
         return -1;
     }
     memcpy(slot, *at, length);
@@ -21350,17 +21364,19 @@ static void *parameter_types(const char *descriptor) {
         return NULL;
     }
     void **elements = (void **)ARRAY_DATA(types);
-    char slot[512];
+    char *slot = name_scratch();
     const char *at = descriptor + 1;
     int more;
     while ((more = next_parameter(&at, slot)) > 0) {
         *elements = spacebound_reflect_token_for_slot(slot);
         if (!*elements) {
             spacebound_throw_builtin("java/lang/NoClassDefFoundError", slot);
+            free(slot);
             return NULL;
         }
         elements++;
     }
+    free(slot);
     if (more < 0) {
         reflect_iae();
         return NULL;
@@ -21539,16 +21555,18 @@ static int slot_type_name(const char *slot, char *buf, size_t cap) {
     }
     if (slot[0] == 'L') {
         const char *semi = strchr(slot, ';');
-        if (!semi || semi == slot + 1 || (size_t)(semi - (slot + 1)) >= 512) {
+        if (!semi || semi == slot + 1) {
             return -1;
         }
-        char bin[512];
-        size_t n = 0;
-        for (const char *p = slot + 1; p < semi && n + 1 < sizeof(bin); p++) {
-            bin[n++] = *p == '/' ? '.' : *p;
+        char *bin = name_copy_n(slot + 1, (size_t)(semi - (slot + 1)));
+        for (char *p = bin; *p; p++) {
+            if (*p == '/') {
+                *p = '.';
+            }
         }
-        bin[n] = '\0';
-        return write_type_name(bin, buf, cap);
+        int written = write_type_name(bin, buf, cap);
+        free(bin);
+        return written;
     }
     if (slot[0] == 'V' && slot[1] == '\0') {
         if (cap < 5) {
@@ -21634,27 +21652,29 @@ static void *executable_to_string(void *executable) {
         fputs("default ", out);
     }
     int valid = 1;
-    char type[1024];
+    char *type = name_scratch();
     if (m->name) {
         const char *result = reflect_return_slot(m->descriptor);
-        valid = result && slot_type_name(result, type, sizeof(type)) >= 0;
+        valid = result && slot_type_name(result, type, SB_TYPE_NAME_MAX) >= 0;
         fprintf(out, "%s ", valid ? type : "");
     }
-    valid = valid && write_type_name(m->declaring->name, type, sizeof(type)) >= 0;
+    valid = valid && write_type_name(m->declaring->name, type, SB_TYPE_NAME_MAX) >= 0;
     fprintf(out, "%s%s%s(", valid ? type : "", m->name ? "." : "", m->name ? m->name : "");
-    char slot[512];
+    char *slot = name_scratch();
     const char *at = m->descriptor + 1;
     int more;
     for (const char *comma = ""; valid && (more = next_parameter(&at, slot)) != 0; comma = ",") {
-        valid = more > 0 && slot_type_name(slot, type, sizeof(type)) >= 0;
+        valid = more > 0 && slot_type_name(slot, type, SB_TYPE_NAME_MAX) >= 0;
         fprintf(out, "%s%s", comma, valid ? type : "");
     }
     fputc(')', out);
     for (int i = 0; valid && i < m->nexceptions; i++) {
-        valid = m->exceptions && write_type_name(m->exceptions[i], type, sizeof(type)) >= 0;
+        valid = m->exceptions && write_type_name(m->exceptions[i], type, SB_TYPE_NAME_MAX) >= 0;
         fprintf(out, "%s%s", i ? "," : " throws ", valid ? type : "");
     }
     fclose(out);
+    free(slot);
+    free(type);
     void *made = NULL;
     if (valid) {
         made = new_text(text, (int)length);
@@ -21805,9 +21825,10 @@ static void add_public_methods(public_methods_t *all, spacebound_class_t *cls, i
 }
 
 static void add_interface_methods(public_methods_t *all, spacebound_class_t *cls) {
-    char name[512];
-    for (int i = 0; direct_interface_name(cls, i, name, sizeof(name)); i++) {
+    char *name;
+    for (int i = 0; (name = direct_interface_name(cls, i)); i++) {
         spacebound_class_t *interface = lookup(name);
+        free(name);
         if (interface) {
             add_public_methods(all, interface, 1);
             add_interface_methods(all, interface);
@@ -21872,9 +21893,10 @@ static public_methods_t methods_named(
     if (cls->super && !spacebound_class_is_interface(cls)) {
         all = methods_named(cls->super, name, paramTypes, paramCount, with_static);
     }
-    char interface_name[512];
-    for (int i = 0; direct_interface_name(cls, i, interface_name, sizeof(interface_name)); i++) {
+    char *interface_name;
+    for (int i = 0; (interface_name = direct_interface_name(cls, i)); i++) {
         spacebound_class_t *interface = lookup(interface_name);
+        free(interface_name);
         public_methods_t more = interface
             ? methods_named(interface, name, paramTypes, paramCount, 0) : (public_methods_t){0};
         for (int j = 0; j < more.count; j++) {
@@ -21889,12 +21911,13 @@ void *spacebound_class_get_method(void *classToken, void *name, void *paramTypes
     if (refuses_members(classToken)) {
         return NULL;
     }
-    char nameBuf[512];
-    if (!reflect_string_bytes(name, nameBuf, sizeof(nameBuf))) {
+    char *nameBuf = reflect_string_copy(name);
+    if (!nameBuf) {
         reflect_iae();
         return NULL;
     }
     public_methods_t all = methods_named(classToken, nameBuf, paramTypes, paramCount, 1);
+    free(nameBuf);
     public_method_t found = all.count ? all.found[0] : (public_method_t){0};
     for (int i = 1; i < all.count; i++) {
         const char *before = strchr(found.entry->descriptor, ')') + 1, *type = strchr(all.found[i].entry->descriptor, ')') + 1;
@@ -23496,7 +23519,9 @@ int spacebound_string_code_point_at(void *sv, int index) {
 
 void *spacebound_string_join_seq(void *delim, void *parts) {
     if (!delim || !parts) {
-        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
+        spacebound_throw_builtin("java/lang/NullPointerException", !delim
+            ? "Cannot invoke \"java.lang.CharSequence.toString()\" because \"delimiter\" is null"
+            : "Cannot read the array length because \"elements\" is null");
         return NULL;
     }
     array_header_t *header = parts;
@@ -23546,7 +23571,8 @@ void *spacebound_sb_substring(void *v, int begin, int end) {
 
 int spacebound_sb_indexof(void *v, void *part) {
     if (!v || !part) {
-        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
+        spacebound_throw_builtin("java/lang/NullPointerException",
+            v ? "Cannot invoke \"String.length()\" because \"tgtStr\" is null" : NULL);
         return -1;
     }
     void *text = spacebound_sb_tostring(v);
@@ -24669,8 +24695,8 @@ void *spacebound_var_handle_of_field(void *field) {
 // Lookup.findVarHandle and findStaticVarHandle for names that only the running
 // program knows.
 void *spacebound_var_handle_find(void *owner, void *name, void *type, int is_static) {
-    char text[512] = "";
-    if (!owner || !type || !reflect_string_bytes(name, text, sizeof(text))) {
+    char *text = owner && type ? reflect_string_copy(name) : NULL;
+    if (!text) {
         spacebound_throw_builtin("java/lang/NullPointerException", NULL);
         return NULL;
     }
@@ -24687,13 +24713,16 @@ void *spacebound_var_handle_find(void *owner, void *name, void *type, int is_sta
             spacebound_throw_builtin(
                 "java/lang/IllegalAccessException",
                 is_static ? "expected static field, but the field is not" : "the field is static");
+            free(text);
             return NULL;
         }
+        free(text);
         return spacebound_var_handle_of_field(field);
     }
     char message[1400];
     int length = snprintf(message, sizeof(message), "no such field: %s.%s", ((spacebound_class_t *)owner)->name, text);
     int type_end = length + 1 + snprintf(message + length, sizeof(message) - (size_t)length, "/%s", ((spacebound_class_t *)type)->name);
+    free(text);
     for (int i = 0; i < type_end - 1 && message[i]; i++) {
         message[i] = message[i] == '/' && i != length ? '.' : message[i];
     }
@@ -25729,7 +25758,8 @@ int spacebound_objects_check_index(int index, int length) {
 
 int spacebound_sb_last_indexof(void *sb, void *part) {
     if (!sb || !part) {
-        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
+        spacebound_throw_builtin("java/lang/NullPointerException",
+            sb ? "Cannot read field \"value\" because \"tgtStr\" is null" : NULL);
         return -1;
     }
     return spacebound_string_last_indexof_str(spacebound_sb_tostring(sb), part);
@@ -25737,7 +25767,8 @@ int spacebound_sb_last_indexof(void *sb, void *part) {
 
 int spacebound_sb_indexof_from(void *sb, void *part, int from) {
     if (!sb || !part) {
-        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
+        spacebound_throw_builtin("java/lang/NullPointerException",
+            sb ? "Cannot invoke \"String.length()\" because \"tgtStr\" is null" : NULL);
         return -1;
     }
     return spacebound_string_indexof_str(spacebound_sb_tostring(sb), part, from);
@@ -28051,6 +28082,11 @@ static void *decode_bytes(void *bytes, int from, int count, int kind) {
 }
 
 void *spacebound_string_decode(void *bytes) {
+    if (!bytes) {
+        spacebound_throw_builtin("java/lang/NullPointerException",
+            "Cannot read the array length because \"bytes\" is null");
+        return NULL;
+    }
     return decode_bytes(bytes, 0, bytes ? ((array_header_t *)bytes)->length : 0, 1);
 }
 
@@ -28780,7 +28816,12 @@ void spacebound_sb_insert_chars(void *v, int offset, void *chars, int start, int
     if (v && is_outside_builder(v, offset, ((sb_t *)v)->count)) {
         return;
     }
-    if (ranged && chars) {
+    if (!chars) {
+        spacebound_throw_builtin("java/lang/NullPointerException",
+            "Cannot read the array length because \"str\" is null");
+        return;
+    }
+    if (ranged) {
         int length = ((array_header_t *)chars)->length;
         int end = (int)((unsigned)start + (unsigned)len);
         if (start < 0 || start > end || end > length) {
@@ -31230,6 +31271,30 @@ static int sb_gc_mark_weak(void) {
     return any;
 }
 
+static int is_phantom_reference(void *ref) {
+    for (spacebound_class_t *cls = *(spacebound_class_t **)ref; cls; cls = cls->super) {
+        if (strcmp(cls->name, "java/lang/ref/PhantomReference") == 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+// Clears a met reference whose referent nothing marked, and hands it to its
+// queue.
+static void clear_if_unreachable(void *ref) {
+    void **referent = weak_field(ref, WEAK_REFERENT);
+    if (!*referent || sb_gc_is_live(*referent)) {
+        return;
+    }
+    *referent = NULL;
+    // ReferenceQueue$Null stands for "no queue" and "already enqueued".
+    void *queue = *weak_field(ref, WEAK_QUEUE);
+    if (queue && strcmp((*(spacebound_class_t **)queue)->name, "java/lang/ref/ReferenceQueue$Null") != 0) {
+        reference_list_push(&cleared_references, ref);
+    }
+}
+
 static void sb_gc_clear_references(void) {
     size_t kept = 0;
     for (size_t i = 0; i < cleared_references.count; i++) {
@@ -31240,17 +31305,7 @@ static void sb_gc_clear_references(void) {
     }
     cleared_references.count = kept;
     for (size_t i = 0; i < met_references.count; i++) {
-        void *ref = met_references.items[i];
-        void **referent = weak_field(ref, WEAK_REFERENT);
-        if (!*referent || sb_gc_is_live(*referent)) {
-            continue;
-        }
-        *referent = NULL;
-        // ReferenceQueue$Null stands for "no queue" and "already enqueued".
-        void *queue = *weak_field(ref, WEAK_QUEUE);
-        if (queue && strcmp((*(spacebound_class_t **)queue)->name, "java/lang/ref/ReferenceQueue$Null") != 0) {
-            reference_list_push(&cleared_references, ref);
-        }
+        clear_if_unreachable(met_references.items[i]);
     }
     met_references.count = 0;
     atomic_store(&cleared_count, cleared_references.count);
@@ -31263,6 +31318,19 @@ static void sb_gc_clear_references(void) {
 }
 
 static void sb_gc_clear_weak(void) {
+    // As on the JVM, soft and weak references to an object that only its
+    // finalizer will see again are cleared before that keeps it alive. Phantom
+    // references wait until it is dead for good.
+    for (size_t i = 0; i < finalizer_count; i++) {
+        if (!finalizer_entries[i].ready && !sb_gc_is_live(finalizer_entries[i].obj)) {
+            for (size_t k = 0; k < met_references.count; k++) {
+                if (!is_phantom_reference(met_references.items[k])) {
+                    clear_if_unreachable(met_references.items[k]);
+                }
+            }
+            break;
+        }
+    }
     for (size_t i = 0; i < finalizer_count; i++) {
         if (finalizer_entries[i].ready) {
             continue;
@@ -31859,26 +31927,33 @@ static void *field_to_string(spacebound_field_obj_t *f) {
         {0x0001, "public "}, {0x0004, "protected "}, {0x0002, "private "}, {0x0008, "static "},
         {0x0010, "final "}, {0x0080, "transient "}, {0x0040, "volatile "},
     };
-    char type[1024];
-    char owner[1024];
-    if (slot_type_name(f->descriptor, type, sizeof(type)) < 0
-        || write_type_name(f->declaring->name, owner, sizeof(owner)) < 0) {
+    char *type = name_scratch();
+    char *owner = name_scratch();
+    char *text = NULL;
+    size_t length = 0;
+    void *made = NULL;
+    if (slot_type_name(f->descriptor, type, SB_TYPE_NAME_MAX) < 0
+        || write_type_name(f->declaring->name, owner, SB_TYPE_NAME_MAX) < 0) {
         spacebound_throw_builtin("java/lang/InternalError", "bad field descriptor");
-        return NULL;
-    }
-    char text[4096];
-    int n = 0;
-    for (size_t i = 0; i < sizeof(words) / sizeof(words[0]); i++) {
-        if (f->modifiers & words[i].flag) {
-            n += snprintf(text + n, sizeof(text) - (size_t)n, "%s", words[i].word);
+    } else {
+        FILE *out = open_memstream(&text, &length);
+        if (!out) {
+            spacebound_throw_builtin("java/lang/OutOfMemoryError", NULL);
+        } else {
+            for (size_t i = 0; i < sizeof(words) / sizeof(words[0]); i++) {
+                if (f->modifiers & words[i].flag) {
+                    fputs(words[i].word, out);
+                }
+            }
+            fprintf(out, "%s %s.%s", type, owner, f->name);
+            fclose(out);
+            made = new_text(text, (int)length);
         }
     }
-    n += snprintf(text + n, sizeof(text) - (size_t)n, "%s %s.%s", type, owner, f->name);
-    if ((size_t)n >= sizeof(text)) {
-        spacebound_throw_builtin("java/lang/InternalError", "field name too long");
-        return NULL;
-    }
-    return new_text(text, n);
+    free(text);
+    free(type);
+    free(owner);
+    return made;
 }
 
 void *spacebound_member_to_string(void *member) {
@@ -32195,7 +32270,7 @@ void *spacebound_component_accessor(void *component) {
 // Proxies, and numbers from text.
 // ---------------------------------------------------------------------------
 
-// NULL for an annotation, whose handler is not a Java object.
+// NULL for an annotation; ProxyMethods makes a handler for one.
 void *spacebound_proxy_invocation_handler(void *proxy) {
     if (!spacebound_object_is_dynamic_proxy(proxy)) {
         spacebound_throw_builtin("java/lang/IllegalArgumentException", "not a proxy instance");

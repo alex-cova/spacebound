@@ -25,6 +25,7 @@ func streamFunction(owner: String, name: String, descriptor: String) -> String? 
     case ("java/lang/ClassMethods", "rawAccessFlags", _): return "spacebound_class_access_flags_raw"
     case ("java/lang/reflect/RecordComponentMethods", "signature", _): return "spacebound_component_signature"
     case ("java/lang/reflect/MethodMethods", "callExactly", _): return "spacebound_reflect_call_exactly"
+    case ("java/lang/reflect/ProxyMethods", "handlerOf", _): return "spacebound_proxy_invocation_handler"
     case ("java/lang/ClassMethods", "nestNames", _): return "spacebound_class_nest_members"
     case ("sun/reflect/annotation/TypeAnnotationParserMethods", "found", _): return "spacebound_element_type_annotations"
     case ("java/lang/ClassMethods", "hasHiddenName", _): return "spacebound_class_is_hidden"

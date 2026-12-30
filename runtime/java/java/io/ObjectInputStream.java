@@ -604,7 +604,19 @@ public class ObjectInputStream extends InputStream implements ObjectInput {
         }
         if (tag == CLASS) {
             String className = readStringValue();
-            Class<?> value = Class.forName(className);
+            // forName has no class for the name of a primitive type.
+            Class<?> value = switch (className) {
+                case "boolean" -> boolean.class;
+                case "byte" -> byte.class;
+                case "char" -> char.class;
+                case "short" -> short.class;
+                case "int" -> int.class;
+                case "long" -> long.class;
+                case "float" -> float.class;
+                case "double" -> double.class;
+                case "void" -> void.class;
+                default -> Class.forName(className);
+            };
             handles.add(value);
             return value;
         }

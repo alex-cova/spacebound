@@ -87,8 +87,6 @@ func runtimeFunction(owner: String, name: String, descriptor: String, isStatic: 
     case ("java/lang/reflect/Proxy", "getProxyClass",
         "(Ljava/lang/ClassLoader;[Ljava/lang/Class;)Ljava/lang/Class;", true):
         return "spacebound_proxy_class"
-    case ("java/lang/reflect/Proxy", "getInvocationHandler", _, true):
-        return "spacebound_proxy_invocation_handler"
     case ("java/lang/Float", "valueOf", "(Ljava/lang/String;)Ljava/lang/Float;", true):
         return "spacebound_float_valueof_string"
     case ("java/lang/Double", "valueOf", "(Ljava/lang/String;)Ljava/lang/Double;", true):

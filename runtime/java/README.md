@@ -22,8 +22,6 @@ Java classes of Spacebound. Most replace JDK classes with the same names.
   reflection and combine calls with objects. The JDK makes classes for that.
 - `java/lang/VirtualThread`, `jdk/internal/vm/ThreadContainer` and
   `jdk/internal/misc/Signal` stand for parts of the JVM.
-- `sun/reflect/annotation/AnnotationSupportMethods` reads repeated annotations without the
-  InvocationHandler that the annotations of the runtime do not have.
 - `java/time/chrono/HijrahChronologyMethods` replaces a method of the JDK's
   class of that name without the suffix.
 - The others are small versions of classes that need security providers, tables
