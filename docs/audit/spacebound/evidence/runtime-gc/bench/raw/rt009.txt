@@ -1,0 +1,462 @@
+# RT-009 bench/rt009.sh, macOS arm64 (18 cores, shared with other audit streams). old = compiler at 63042b6 with --java-ir; new = audit/javair with RT-009 (default -O2 IR); n100/n10000 = new with SPACEBOUND_STRIP_LENGTH.
+
+## Final run (array-length loops keep their poll), 7 rounds
+build old 4.03 s
+build new 4.29 s
+build n100 4.07 s
+build n10000 4.13 s
+warning: overriding the module target triple with arm64-apple-macosx27.3.0 [-Woverride-module]
+1 warning generated.
+vectorize old passed 0: 
+vectorize old missed CantVectorizeLibcall: breaks__p_aII_qI divides__p_aII_qI down__pI_qI inclusive__pI_qI longs__pJJ_qJ main__p_aLjava_slang_sString_e_qV nested__pII_qJ reads__p_aII_qI stepSeven__pI_qI stepTwo__pI_qI sumFrom__pII_aI_qJ sumTo__pI_qJ sum__p_aI_qI twoLoops__pII_qJ upToMax__p_qI wraps__p_qI writes__p_aII_qI
+vectorize old missed NoCFGForSelect: breaks__p_aII_qI divides__p_aII_qI down__pI_qI inclusive__pI_qI longs__pJJ_qJ main__p_aLjava_slang_sString_e_qV nested__pII_qJ reads__p_aII_qI statics__pI_qI stepSeven__pI_qI stepTwo__pI_qI sumFrom__pII_aI_qJ sumTo__pI_qJ sum__p_aI_qI twoLoops__pII_qJ upToMax__p_qI wraps__p_qI writes__p_aII_qI
+vectorize old missed NonReductionValueUsedOutsideLoop: statics__pI_qI
+vectorize old missed NonSimpleLoad: breaks__p_aII_qI divides__p_aII_qI down__pI_qI inclusive__pI_qI longs__pJJ_qJ main__p_aLjava_slang_sString_e_qV nested__pII_qJ reads__p_aII_qI statics__pI_qI stepSeven__pI_qI stepTwo__pI_qI sumFrom__pII_aI_qJ sumTo__pI_qJ sum__p_aI_qI twoLoops__pII_qJ upToMax__p_qI wraps__p_qI writes__p_aII_qI
+vectorize old missed RecurrencesInEarlyExitLoop: divides__p_aII_qI reads__p_aII_qI sumFrom__pII_aI_qJ
+vectorize old missed TooManyUncountableEarlyExits: breaks__p_aII_qI
+vectorize old missed UnsupportedUncountableLoop: main__p_aLjava_slang_sString_e_qV sum__p_aI_qI writes__p_aII_qI
+warning: overriding the module target triple with arm64-apple-macosx27.3.0 [-Woverride-module]
+1 warning generated.
+vectorize new passed 7: longs__pJJ_qJ:Interleaved nested__pII_qJ:Interleaved stepSeven__pI_qI:Vectorized sumFrom__pII_aI_qJ:Vectorized sumTo__pI_qJ:Vectorized twoLoops__pII_qJ:Vectorized twoLoops__pII_qJ:Vectorized
+vectorize new missed CantComputeNumberOfIterations: statics__pI_qI stepTwo__pI_qI
+vectorize new missed CantVectorizeLibcall: breaks__p_aII_qI divides__p_aII_qI down__pI_qI inclusive__pI_qI main__p_aLjava_slang_sString_e_qV sum__p_aI_qI wraps__p_qI writes__p_aII_qI
+vectorize new missed NoCFGForSelect: breaks__p_aII_qI divides__p_aII_qI down__pI_qI inclusive__pI_qI main__p_aLjava_slang_sString_e_qV statics__pI_qI stepTwo__pI_qI sum__p_aI_qI upToMax__p_qI wraps__p_qI writes__p_aII_qI
+vectorize new missed NonReductionValueUsedOutsideLoop: statics__pI_qI stepTwo__pI_qI upToMax__p_qI
+vectorize new missed NonSimpleLoad: breaks__p_aII_qI divides__p_aII_qI down__pI_qI inclusive__pI_qI main__p_aLjava_slang_sString_e_qV sum__p_aI_qI upToMax__p_qI wraps__p_qI writes__p_aII_qI
+vectorize new missed RecurrencesInEarlyExitLoop: divides__p_aII_qI reads__p_aII_qI
+vectorize new missed TooManyUncountableEarlyExits: breaks__p_aII_qI
+vectorize new missed UnsupportedUncountableLoop: main__p_aLjava_slang_sString_e_qV statics__pI_qI stepTwo__pI_qI sum__p_aI_qI writes__p_aII_qI
+vectorize new missed VectorizationNotBeneficial: longs__pJJ_qJ nested__pII_qJ
+## round 1 load 3.90 9.49 20.75
+old case=int_array_sum ns_per_turn=0.2530 checksum=198089760000
+old case=int_array_sum_n ns_per_turn=0.2895 checksum=198089760000
+old case=counted_sum ns_per_turn=0.2455 checksum=59999999700000000
+old case=array_scale ns_per_turn=0.2565 checksum=741565968
+old case=short_inner_7 ns_per_turn=0.1993 checksum=2857142642857194
+old case=call_per_turn ns_per_turn=1.8659 checksum=1250000025000000
+old case=gc_while_spinning us_per_gc=41.1 us_worst=269.0 checksum=20
+new case=int_array_sum ns_per_turn=0.2485 checksum=198089760000
+new case=int_array_sum_n ns_per_turn=0.2620 checksum=198089760000
+new case=counted_sum ns_per_turn=0.1266 checksum=59999999700000000
+new case=array_scale ns_per_turn=0.2567 checksum=741565968
+new case=short_inner_7 ns_per_turn=0.0814 checksum=2857142642857194
+new case=call_per_turn ns_per_turn=1.8642 checksum=1250000025000000
+new case=gc_while_spinning us_per_gc=42.0 us_worst=270.0 checksum=20
+n100 case=int_array_sum ns_per_turn=0.2435 checksum=198089760000
+n100 case=int_array_sum_n ns_per_turn=0.3092 checksum=198089760000
+n100 case=counted_sum ns_per_turn=0.1343 checksum=59999999700000000
+n100 case=array_scale ns_per_turn=0.2693 checksum=741565968
+n100 case=short_inner_7 ns_per_turn=0.0900 checksum=2857142642857194
+n100 case=call_per_turn ns_per_turn=1.8574 checksum=1250000025000000
+n100 case=gc_while_spinning us_per_gc=76.0 us_worst=675.0 checksum=20
+n10000 case=int_array_sum ns_per_turn=0.2664 checksum=198089760000
+n10000 case=int_array_sum_n ns_per_turn=0.2817 checksum=198089760000
+n10000 case=counted_sum ns_per_turn=0.1262 checksum=59999999700000000
+n10000 case=array_scale ns_per_turn=0.2743 checksum=741565968
+n10000 case=short_inner_7 ns_per_turn=0.0834 checksum=2857142642857194
+n10000 case=call_per_turn ns_per_turn=1.8570 checksum=1250000025000000
+n10000 case=gc_while_spinning us_per_gc=49.6 us_worst=319.0 checksum=20
+java case=int_array_sum ns_per_turn=0.2357 checksum=198089760000
+java case=int_array_sum_n ns_per_turn=0.2539 checksum=198089760000
+java case=counted_sum ns_per_turn=0.2468 checksum=59999999700000000
+java case=array_scale ns_per_turn=0.0545 checksum=741565968
+java case=short_inner_7 ns_per_turn=0.2705 checksum=2857142642857194
+java case=call_per_turn ns_per_turn=0.2406 checksum=1250000025000000
+java case=gc_while_spinning us_per_gc=1443.0 us_worst=2408.1 checksum=20
+## round 2 load 3.91 9.31 20.56
+old case=int_array_sum ns_per_turn=0.2853 checksum=198089760000
+old case=int_array_sum_n ns_per_turn=0.2635 checksum=198089760000
+old case=counted_sum ns_per_turn=0.2506 checksum=59999999700000000
+old case=array_scale ns_per_turn=0.2759 checksum=741565968
+old case=short_inner_7 ns_per_turn=0.1863 checksum=2857142642857194
+old case=call_per_turn ns_per_turn=1.8839 checksum=1250000025000000
+old case=gc_while_spinning us_per_gc=36.4 us_worst=158.0 checksum=20
+new case=int_array_sum ns_per_turn=0.2555 checksum=198089760000
+new case=int_array_sum_n ns_per_turn=0.3279 checksum=198089760000
+new case=counted_sum ns_per_turn=0.1266 checksum=59999999700000000
+new case=array_scale ns_per_turn=0.2614 checksum=741565968
+new case=short_inner_7 ns_per_turn=0.0806 checksum=2857142642857194
+new case=call_per_turn ns_per_turn=1.7876 checksum=1250000025000000
+new case=gc_while_spinning us_per_gc=36.9 us_worst=189.0 checksum=20
+n100 case=int_array_sum ns_per_turn=0.2662 checksum=198089760000
+n100 case=int_array_sum_n ns_per_turn=0.2937 checksum=198089760000
+n100 case=counted_sum ns_per_turn=0.1323 checksum=59999999700000000
+n100 case=array_scale ns_per_turn=0.2579 checksum=741565968
+n100 case=short_inner_7 ns_per_turn=0.0825 checksum=2857142642857194
+n100 case=call_per_turn ns_per_turn=1.8231 checksum=1250000025000000
+n100 case=gc_while_spinning us_per_gc=37.8 us_worst=166.0 checksum=20
+n10000 case=int_array_sum ns_per_turn=0.2464 checksum=198089760000
+n10000 case=int_array_sum_n ns_per_turn=0.2879 checksum=198089760000
+n10000 case=counted_sum ns_per_turn=0.1226 checksum=59999999700000000
+n10000 case=array_scale ns_per_turn=0.2660 checksum=741565968
+n10000 case=short_inner_7 ns_per_turn=0.0795 checksum=2857142642857194
+n10000 case=call_per_turn ns_per_turn=1.8814 checksum=1250000025000000
+n10000 case=gc_while_spinning us_per_gc=37.5 us_worst=176.0 checksum=20
+java case=int_array_sum ns_per_turn=0.2344 checksum=198089760000
+java case=int_array_sum_n ns_per_turn=0.2359 checksum=198089760000
+java case=counted_sum ns_per_turn=0.2400 checksum=59999999700000000
+java case=array_scale ns_per_turn=0.0541 checksum=741565968
+java case=short_inner_7 ns_per_turn=0.2411 checksum=2857142642857194
+java case=call_per_turn ns_per_turn=0.2509 checksum=1250000025000000
+java case=gc_while_spinning us_per_gc=1550.5 us_worst=4733.3 checksum=20
+## round 3 load 3.84 9.20 20.45
+old case=int_array_sum ns_per_turn=0.2506 checksum=198089760000
+old case=int_array_sum_n ns_per_turn=0.2781 checksum=198089760000
+old case=counted_sum ns_per_turn=0.2371 checksum=59999999700000000
+old case=array_scale ns_per_turn=0.2582 checksum=741565968
+old case=short_inner_7 ns_per_turn=0.2505 checksum=2857142642857194
+old case=call_per_turn ns_per_turn=1.8664 checksum=1250000025000000
+old case=gc_while_spinning us_per_gc=38.1 us_worst=169.0 checksum=20
+new case=int_array_sum ns_per_turn=0.2527 checksum=198089760000
+new case=int_array_sum_n ns_per_turn=0.2572 checksum=198089760000
+new case=counted_sum ns_per_turn=0.1282 checksum=59999999700000000
+new case=array_scale ns_per_turn=0.2907 checksum=741565968
+new case=short_inner_7 ns_per_turn=0.0797 checksum=2857142642857194
+new case=call_per_turn ns_per_turn=1.9054 checksum=1250000025000000
+new case=gc_while_spinning us_per_gc=34.1 us_worst=173.0 checksum=20
+n100 case=int_array_sum ns_per_turn=0.2657 checksum=198089760000
+n100 case=int_array_sum_n ns_per_turn=0.2885 checksum=198089760000
+n100 case=counted_sum ns_per_turn=0.1529 checksum=59999999700000000
+n100 case=array_scale ns_per_turn=0.2642 checksum=741565968
+n100 case=short_inner_7 ns_per_turn=0.0845 checksum=2857142642857194
+n100 case=call_per_turn ns_per_turn=2.0084 checksum=1250000025000000
+n100 case=gc_while_spinning us_per_gc=38.0 us_worst=178.0 checksum=20
+n10000 case=int_array_sum ns_per_turn=0.2569 checksum=198089760000
+n10000 case=int_array_sum_n ns_per_turn=0.2624 checksum=198089760000
+n10000 case=counted_sum ns_per_turn=0.1217 checksum=59999999700000000
+n10000 case=array_scale ns_per_turn=0.2738 checksum=741565968
+n10000 case=short_inner_7 ns_per_turn=0.0793 checksum=2857142642857194
+n10000 case=call_per_turn ns_per_turn=1.8159 checksum=1250000025000000
+n10000 case=gc_while_spinning us_per_gc=138.8 us_worst=1443.0 checksum=20
+java case=int_array_sum ns_per_turn=0.2350 checksum=198089760000
+java case=int_array_sum_n ns_per_turn=0.2351 checksum=198089760000
+java case=counted_sum ns_per_turn=0.2365 checksum=59999999700000000
+java case=array_scale ns_per_turn=0.0535 checksum=741565968
+java case=short_inner_7 ns_per_turn=0.2407 checksum=2857142642857194
+java case=call_per_turn ns_per_turn=0.2517 checksum=1250000025000000
+java case=gc_while_spinning us_per_gc=1459.8 us_worst=2248.4 checksum=20
+## round 4 load 4.25 9.20 20.38
+old case=int_array_sum ns_per_turn=0.2512 checksum=198089760000
+old case=int_array_sum_n ns_per_turn=0.2576 checksum=198089760000
+old case=counted_sum ns_per_turn=0.2336 checksum=59999999700000000
+old case=array_scale ns_per_turn=0.2622 checksum=741565968
+old case=short_inner_7 ns_per_turn=0.2119 checksum=2857142642857194
+old case=call_per_turn ns_per_turn=1.9602 checksum=1250000025000000
+old case=gc_while_spinning us_per_gc=43.9 us_worst=194.0 checksum=20
+new case=int_array_sum ns_per_turn=0.2489 checksum=198089760000
+new case=int_array_sum_n ns_per_turn=0.2749 checksum=198089760000
+new case=counted_sum ns_per_turn=0.1274 checksum=59999999700000000
+new case=array_scale ns_per_turn=0.2623 checksum=741565968
+new case=short_inner_7 ns_per_turn=0.0788 checksum=2857142642857194
+new case=call_per_turn ns_per_turn=1.7744 checksum=1250000025000000
+new case=gc_while_spinning us_per_gc=37.5 us_worst=176.0 checksum=20
+n100 case=int_array_sum ns_per_turn=0.2506 checksum=198089760000
+n100 case=int_array_sum_n ns_per_turn=0.2928 checksum=198089760000
+n100 case=counted_sum ns_per_turn=0.1308 checksum=59999999700000000
+n100 case=array_scale ns_per_turn=0.2677 checksum=741565968
+n100 case=short_inner_7 ns_per_turn=0.0792 checksum=2857142642857194
+n100 case=call_per_turn ns_per_turn=1.9506 checksum=1250000025000000
+n100 case=gc_while_spinning us_per_gc=64.0 us_worst=387.0 checksum=20
+n10000 case=int_array_sum ns_per_turn=0.2501 checksum=198089760000
+n10000 case=int_array_sum_n ns_per_turn=0.2776 checksum=198089760000
+n10000 case=counted_sum ns_per_turn=0.1299 checksum=59999999700000000
+n10000 case=array_scale ns_per_turn=0.2686 checksum=741565968
+n10000 case=short_inner_7 ns_per_turn=0.0841 checksum=2857142642857194
+n10000 case=call_per_turn ns_per_turn=1.9009 checksum=1250000025000000
+n10000 case=gc_while_spinning us_per_gc=39.2 us_worst=170.0 checksum=20
+java case=int_array_sum ns_per_turn=0.2364 checksum=198089760000
+java case=int_array_sum_n ns_per_turn=0.2463 checksum=198089760000
+java case=counted_sum ns_per_turn=0.2361 checksum=59999999700000000
+java case=array_scale ns_per_turn=0.0535 checksum=741565968
+java case=short_inner_7 ns_per_turn=0.2420 checksum=2857142642857194
+java case=call_per_turn ns_per_turn=0.2567 checksum=1250000025000000
+java case=gc_while_spinning us_per_gc=1410.4 us_worst=2502.3 checksum=20
+## round 5 load 4.15 9.10 20.28
+old case=int_array_sum ns_per_turn=0.2565 checksum=198089760000
+old case=int_array_sum_n ns_per_turn=0.3547 checksum=198089760000
+old case=counted_sum ns_per_turn=0.2475 checksum=59999999700000000
+old case=array_scale ns_per_turn=0.3777 checksum=741565968
+old case=short_inner_7 ns_per_turn=0.2097 checksum=2857142642857194
+old case=call_per_turn ns_per_turn=1.9418 checksum=1250000025000000
+old case=gc_while_spinning us_per_gc=40.1 us_worst=169.0 checksum=20
+new case=int_array_sum ns_per_turn=0.2842 checksum=198089760000
+new case=int_array_sum_n ns_per_turn=0.2630 checksum=198089760000
+new case=counted_sum ns_per_turn=0.1258 checksum=59999999700000000
+new case=array_scale ns_per_turn=0.2727 checksum=741565968
+new case=short_inner_7 ns_per_turn=0.0794 checksum=2857142642857194
+new case=call_per_turn ns_per_turn=1.8545 checksum=1250000025000000
+new case=gc_while_spinning us_per_gc=39.6 us_worst=187.0 checksum=20
+n100 case=int_array_sum ns_per_turn=0.2495 checksum=198089760000
+n100 case=int_array_sum_n ns_per_turn=0.3240 checksum=198089760000
+n100 case=counted_sum ns_per_turn=0.1309 checksum=59999999700000000
+n100 case=array_scale ns_per_turn=0.2642 checksum=741565968
+n100 case=short_inner_7 ns_per_turn=0.0771 checksum=2857142642857194
+n100 case=call_per_turn ns_per_turn=1.9253 checksum=1250000025000000
+n100 case=gc_while_spinning us_per_gc=40.1 us_worst=169.0 checksum=20
+n10000 case=int_array_sum ns_per_turn=0.2489 checksum=198089760000
+n10000 case=int_array_sum_n ns_per_turn=0.2773 checksum=198089760000
+n10000 case=counted_sum ns_per_turn=0.1269 checksum=59999999700000000
+n10000 case=array_scale ns_per_turn=0.2847 checksum=741565968
+n10000 case=short_inner_7 ns_per_turn=0.0792 checksum=2857142642857194
+n10000 case=call_per_turn ns_per_turn=1.8981 checksum=1250000025000000
+n10000 case=gc_while_spinning us_per_gc=45.4 us_worst=163.0 checksum=20
+java case=int_array_sum ns_per_turn=0.2344 checksum=198089760000
+java case=int_array_sum_n ns_per_turn=0.2344 checksum=198089760000
+java case=counted_sum ns_per_turn=0.2401 checksum=59999999700000000
+java case=array_scale ns_per_turn=0.0537 checksum=741565968
+java case=short_inner_7 ns_per_turn=0.2682 checksum=2857142642857194
+java case=call_per_turn ns_per_turn=0.2568 checksum=1250000025000000
+java case=gc_while_spinning us_per_gc=1542.8 us_worst=2962.5 checksum=20
+## round 6 load 4.06 9.00 20.18
+old case=int_array_sum ns_per_turn=0.2452 checksum=198089760000
+old case=int_array_sum_n ns_per_turn=0.2573 checksum=198089760000
+old case=counted_sum ns_per_turn=0.2373 checksum=59999999700000000
+old case=array_scale ns_per_turn=0.2680 checksum=741565968
+old case=short_inner_7 ns_per_turn=0.2350 checksum=2857142642857194
+old case=call_per_turn ns_per_turn=1.8747 checksum=1250000025000000
+old case=gc_while_spinning us_per_gc=40.5 us_worst=163.0 checksum=20
+new case=int_array_sum ns_per_turn=0.2529 checksum=198089760000
+new case=int_array_sum_n ns_per_turn=0.2570 checksum=198089760000
+new case=counted_sum ns_per_turn=0.1281 checksum=59999999700000000
+new case=array_scale ns_per_turn=0.2666 checksum=741565968
+new case=short_inner_7 ns_per_turn=0.0783 checksum=2857142642857194
+new case=call_per_turn ns_per_turn=1.8011 checksum=1250000025000000
+new case=gc_while_spinning us_per_gc=346.4 us_worst=4432.0 checksum=20
+n100 case=int_array_sum ns_per_turn=0.2642 checksum=198089760000
+n100 case=int_array_sum_n ns_per_turn=0.3071 checksum=198089760000
+n100 case=counted_sum ns_per_turn=0.1363 checksum=59999999700000000
+n100 case=array_scale ns_per_turn=0.2707 checksum=741565968
+n100 case=short_inner_7 ns_per_turn=0.0801 checksum=2857142642857194
+n100 case=call_per_turn ns_per_turn=1.8836 checksum=1250000025000000
+n100 case=gc_while_spinning us_per_gc=41.0 us_worst=167.0 checksum=20
+n10000 case=int_array_sum ns_per_turn=0.2638 checksum=198089760000
+n10000 case=int_array_sum_n ns_per_turn=0.2713 checksum=198089760000
+n10000 case=counted_sum ns_per_turn=0.1265 checksum=59999999700000000
+n10000 case=array_scale ns_per_turn=0.2599 checksum=741565968
+n10000 case=short_inner_7 ns_per_turn=0.0816 checksum=2857142642857194
+n10000 case=call_per_turn ns_per_turn=1.7693 checksum=1250000025000000
+n10000 case=gc_while_spinning us_per_gc=36.7 us_worst=176.0 checksum=20
+java case=int_array_sum ns_per_turn=0.2489 checksum=198089760000
+java case=int_array_sum_n ns_per_turn=0.2509 checksum=198089760000
+java case=counted_sum ns_per_turn=0.2395 checksum=59999999700000000
+java case=array_scale ns_per_turn=0.0594 checksum=741565968
+java case=short_inner_7 ns_per_turn=0.2631 checksum=2857142642857194
+java case=call_per_turn ns_per_turn=0.2842 checksum=1250000025000000
+java case=gc_while_spinning us_per_gc=1570.1 us_worst=2677.6 checksum=20
+## round 7 load 4.21 8.95 20.10
+old case=int_array_sum ns_per_turn=0.2860 checksum=198089760000
+old case=int_array_sum_n ns_per_turn=0.2808 checksum=198089760000
+old case=counted_sum ns_per_turn=0.2571 checksum=59999999700000000
+old case=array_scale ns_per_turn=0.2702 checksum=741565968
+old case=short_inner_7 ns_per_turn=0.2464 checksum=2857142642857194
+old case=call_per_turn ns_per_turn=1.8691 checksum=1250000025000000
+old case=gc_while_spinning us_per_gc=40.6 us_worst=176.0 checksum=20
+new case=int_array_sum ns_per_turn=0.2646 checksum=198089760000
+new case=int_array_sum_n ns_per_turn=0.2642 checksum=198089760000
+new case=counted_sum ns_per_turn=0.1265 checksum=59999999700000000
+new case=array_scale ns_per_turn=0.2753 checksum=741565968
+new case=short_inner_7 ns_per_turn=0.0835 checksum=2857142642857194
+new case=call_per_turn ns_per_turn=1.8866 checksum=1250000025000000
+new case=gc_while_spinning us_per_gc=41.8 us_worst=170.0 checksum=20
+n100 case=int_array_sum ns_per_turn=0.2488 checksum=198089760000
+n100 case=int_array_sum_n ns_per_turn=0.2965 checksum=198089760000
+n100 case=counted_sum ns_per_turn=0.1306 checksum=59999999700000000
+n100 case=array_scale ns_per_turn=0.2564 checksum=741565968
+n100 case=short_inner_7 ns_per_turn=0.0773 checksum=2857142642857194
+n100 case=call_per_turn ns_per_turn=1.8421 checksum=1250000025000000
+n100 case=gc_while_spinning us_per_gc=51.4 us_worst=200.0 checksum=20
+n10000 case=int_array_sum ns_per_turn=0.2818 checksum=198089760000
+n10000 case=int_array_sum_n ns_per_turn=0.2869 checksum=198089760000
+n10000 case=counted_sum ns_per_turn=0.1607 checksum=59999999700000000
+n10000 case=array_scale ns_per_turn=0.2746 checksum=741565968
+n10000 case=short_inner_7 ns_per_turn=0.1285 checksum=2857142642857194
+n10000 case=call_per_turn ns_per_turn=2.7687 checksum=1250000025000000
+n10000 case=gc_while_spinning us_per_gc=46.4 us_worst=180.0 checksum=20
+java case=int_array_sum ns_per_turn=0.2340 checksum=198089760000
+java case=int_array_sum_n ns_per_turn=0.2361 checksum=198089760000
+java case=counted_sum ns_per_turn=0.2398 checksum=59999999700000000
+java case=array_scale ns_per_turn=0.0533 checksum=741565968
+java case=short_inner_7 ns_per_turn=0.2404 checksum=2857142642857194
+java case=call_per_turn ns_per_turn=0.2525 checksum=1250000025000000
+java case=gc_while_spinning us_per_gc=1419.9 us_worst=2700.9 checksum=20
+summary int_array_sum ns_per_turn | old 0.253 (min 0.2452)  new 0.2529 (min 0.2485)  n100 0.2506 (min 0.2435)  n10000 0.2569 (min 0.2464)  java 0.235 (min 0.234)
+summary int_array_sum_n ns_per_turn | old 0.2781 (min 0.2573)  new 0.263 (min 0.257)  n100 0.2965 (min 0.2885)  n10000 0.2776 (min 0.2624)  java 0.2361 (min 0.2344)
+summary counted_sum ns_per_turn | old 0.2455 (min 0.2336)  new 0.1266 (min 0.1258)  n100 0.1323 (min 0.1306)  n10000 0.1265 (min 0.1217)  java 0.2398 (min 0.2361)
+summary array_scale ns_per_turn | old 0.268 (min 0.2565)  new 0.2666 (min 0.2567)  n100 0.2642 (min 0.2564)  n10000 0.2738 (min 0.2599)  java 0.0537 (min 0.0533)
+summary short_inner_7 ns_per_turn | old 0.2119 (min 0.1863)  new 0.0797 (min 0.0783)  n100 0.0801 (min 0.0771)  n10000 0.0816 (min 0.0792)  java 0.242 (min 0.2404)
+summary call_per_turn ns_per_turn | old 1.875 (min 1.866)  new 1.855 (min 1.774)  n100 1.884 (min 1.823)  n10000 1.881 (min 1.769)  java 0.2525 (min 0.2406)
+summary gc_while_spinning us_per_gc | old 40.5 (min 36.4)  new 39.6 (min 34.1)  n100 41 (min 37.8)  n10000 45.4 (min 36.7)  java 1460 (min 1410)
+summary gc_while_spinning us_worst | old 169 (min 158)  new 187 (min 170)  n100 178 (min 166)  n10000 176 (min 163)  java 2678 (min 2248)
+checksums int_array_sum same
+checksums int_array_sum_n same
+checksums counted_sum same
+checksums array_scale same
+checksums short_inner_7 same
+checksums call_per_turn same
+checksums gc_while_spinning same
+
+## First run, 5 rounds, when loops to a.length were strip-mined too (int_array_sum +9%, array_scale +19%: why they are left out)
+build old 4.03 s
+build new 4.00 s
+build n100 3.99 s
+build n10000 4.01 s
+vectorize old passed 0: 
+vectorize old missed CantVectorizeLibcall: breaks__p_aII_qI divides__p_aII_qI down__pI_qI inclusive__pI_qI longs__pJJ_qJ main__p_aLjava_slang_sString_e_qV nested__pII_qJ reads__p_aII_qI stepSeven__pI_qI stepTwo__pI_qI sumFrom__pII_aI_qJ sumTo__pI_qJ sum__p_aI_qI twoLoops__pII_qJ upToMax__p_qI wraps__p_qI writes__p_aII_qI
+vectorize old missed NoCFGForSelect: breaks__p_aII_qI divides__p_aII_qI down__pI_qI inclusive__pI_qI longs__pJJ_qJ main__p_aLjava_slang_sString_e_qV nested__pII_qJ reads__p_aII_qI statics__pI_qI stepSeven__pI_qI stepTwo__pI_qI sumFrom__pII_aI_qJ sumTo__pI_qJ sum__p_aI_qI twoLoops__pII_qJ upToMax__p_qI wraps__p_qI writes__p_aII_qI
+vectorize old missed NonReductionValueUsedOutsideLoop: statics__pI_qI
+vectorize old missed NonSimpleLoad: breaks__p_aII_qI divides__p_aII_qI down__pI_qI inclusive__pI_qI longs__pJJ_qJ main__p_aLjava_slang_sString_e_qV nested__pII_qJ reads__p_aII_qI statics__pI_qI stepSeven__pI_qI stepTwo__pI_qI sumFrom__pII_aI_qJ sumTo__pI_qJ sum__p_aI_qI twoLoops__pII_qJ upToMax__p_qI wraps__p_qI writes__p_aII_qI
+vectorize old missed RecurrencesInEarlyExitLoop: divides__p_aII_qI reads__p_aII_qI sumFrom__pII_aI_qJ
+vectorize old missed TooManyUncountableEarlyExits: breaks__p_aII_qI
+vectorize old missed UnsupportedUncountableLoop: main__p_aLjava_slang_sString_e_qV sum__p_aI_qI writes__p_aII_qI
+vectorize new passed 7: longs__pJJ_qJ:Interleaved nested__pII_qJ:Interleaved stepSeven__pI_qI:Vectorized sumFrom__pII_aI_qJ:Vectorized sumTo__pI_qJ:Vectorized twoLoops__pII_qJ:Vectorized twoLoops__pII_qJ:Vectorized
+vectorize new missed CantComputeNumberOfIterations: statics__pI_qI stepTwo__pI_qI
+vectorize new missed CantVectorizeLibcall: down__pI_qI inclusive__pI_qI wraps__p_qI
+vectorize new missed NoCFGForSelect: down__pI_qI inclusive__pI_qI statics__pI_qI stepTwo__pI_qI upToMax__p_qI wraps__p_qI
+vectorize new missed NonReductionValueUsedOutsideLoop: main__p_aLjava_slang_sString_e_qV statics__pI_qI stepTwo__pI_qI upToMax__p_qI
+vectorize new missed NonSimpleLoad: down__pI_qI inclusive__pI_qI upToMax__p_qI wraps__p_qI
+vectorize new missed RecurrencesInEarlyExitLoop: divides__p_aII_qI reads__p_aII_qI sum__p_aI_qI
+vectorize new missed TooManyUncountableEarlyExits: breaks__p_aII_qI
+vectorize new missed UnsafeDep: main__p_aLjava_slang_sString_e_qV
+vectorize new missed UnsupportedUncountableLoop: statics__pI_qI stepTwo__pI_qI
+vectorize new missed VectorizationNotBeneficial: longs__pJJ_qJ nested__pII_qJ
+vectorize new missed WritesInEarlyExitLoop: main__p_aLjava_slang_sString_e_qV writes__p_aII_qI
+## round 1 load 4.35 15.12 25.32
+## round 2 load 4.25 14.92 25.19
+## round 3 load 3.99 14.69 25.05
+## round 4 load 3.91 14.49 24.92
+## round 5 load 3.75 14.28 24.79
+summary int_array_sum ns_per_turn | old 0.2453 (min 0.2433)  new 0.2679 (min 0.2614)  n100 0.2624 (min 0.2501)  n10000 0.2728 (min 0.2601)  java 0.2336 (min 0.2331)
+summary counted_sum ns_per_turn | old 0.2371 (min 0.2358)  new 0.1261 (min 0.1238)  n100 0.1302 (min 0.1283)  n10000 0.1265 (min 0.1223)  java 0.2356 (min 0.2351)
+summary array_scale ns_per_turn | old 0.2571 (min 0.2562)  new 0.3052 (min 0.2978)  n100 0.2955 (min 0.2891)  n10000 0.3008 (min 0.2929)  java 0.054 (min 0.0531)
+summary short_inner_7 ns_per_turn | old 0.2486 (min 0.205)  new 0.0751 (min 0.0749)  n100 0.075 (min 0.0749)  n10000 0.0752 (min 0.0747)  java 0.2575 (min 0.2392)
+summary call_per_turn ns_per_turn | old 1.862 (min 1.861)  new 1.861 (min 1.78)  n100 1.813 (min 1.756)  n10000 1.867 (min 1.759)  java 0.2503 (min 0.2415)
+summary gc_while_spinning us_per_gc | old 34.7 (min 32.1)  new 37.1 (min 34.1)  n100 36.6 (min 32.8)  n10000 35.3 (min 34.5)  java 1308 (min 1232)
+summary gc_while_spinning us_worst | old 160 (min 153)  new 177 (min 174)  n100 194 (min 158)  n10000 183 (min 174)  java 2238 (min 2182)
+checksums int_array_sum same
+checksums counted_sum same
+checksums array_scale same
+checksums short_inner_7 same
+checksums call_per_turn same
+checksums gc_while_spinning same
+
+## AllocLoop and Calls, old = 63042b6 --java-ir, new = RT-009, 5 alternating rounds, then AllocLoop escape16 9 rounds; load average about 4-8
+old mode=escape16 n=100000000 ns_per_alloc=5.195 allocs_per_sec=192506492 checksum=624999950000000 ring=true
+old mode=escape24 n=100000000 ns_per_alloc=7.588 allocs_per_sec=131793111 checksum=350000000 ring=true
+old mode=local n=100000000 ns_per_alloc=0.339 allocs_per_sec=2951506744 checksum=5624999900000000 ring=false
+old case=static_other_class ns_per_call=0.252 checksum=50000000
+old case=static_same_class ns_per_call=0.266 checksum=50000000
+old case=virtual_mono_site ns_per_call=1.270 checksum=50000000
+old case=virtual_bimorphic ns_per_call=1.426 checksum=50000000
+old case=interface_mono_site ns_per_call=1.288 checksum=50000000
+old case=interface_bimorphic ns_per_call=1.463 checksum=50000000
+old case=loop_only ns_per_call=0.240 checksum=50000000
+new mode=escape16 n=100000000 ns_per_alloc=5.269 allocs_per_sec=189787173 checksum=624999950000000 ring=true
+new mode=escape24 n=100000000 ns_per_alloc=6.676 allocs_per_sec=149788947 checksum=350000000 ring=true
+new mode=local n=100000000 ns_per_alloc=0.314 allocs_per_sec=3189284006 checksum=5624999900000000 ring=false
+new case=static_other_class ns_per_call=0.235 checksum=50000000
+new case=static_same_class ns_per_call=0.254 checksum=50000000
+new case=virtual_mono_site ns_per_call=1.171 checksum=50000000
+new case=virtual_bimorphic ns_per_call=1.212 checksum=50000000
+new case=interface_mono_site ns_per_call=1.306 checksum=50000000
+new case=interface_bimorphic ns_per_call=1.313 checksum=50000000
+new case=loop_only ns_per_call=0.002 checksum=50000000
+old mode=escape16 n=100000000 ns_per_alloc=5.400 allocs_per_sec=185181070 checksum=624999950000000 ring=true
+old mode=escape24 n=100000000 ns_per_alloc=7.435 allocs_per_sec=134503514 checksum=350000000 ring=true
+old mode=local n=100000000 ns_per_alloc=0.338 allocs_per_sec=2959455460 checksum=5624999900000000 ring=false
+old case=static_other_class ns_per_call=0.252 checksum=50000000
+old case=static_same_class ns_per_call=0.248 checksum=50000000
+old case=virtual_mono_site ns_per_call=1.232 checksum=50000000
+old case=virtual_bimorphic ns_per_call=1.237 checksum=50000000
+old case=interface_mono_site ns_per_call=1.313 checksum=50000000
+old case=interface_bimorphic ns_per_call=1.369 checksum=50000000
+old case=loop_only ns_per_call=0.276 checksum=50000000
+new mode=escape16 n=100000000 ns_per_alloc=5.611 allocs_per_sec=178214681 checksum=624999950000000 ring=true
+new mode=escape24 n=100000000 ns_per_alloc=7.219 allocs_per_sec=138516434 checksum=350000000 ring=true
+new mode=local n=100000000 ns_per_alloc=0.327 allocs_per_sec=3058010458 checksum=5624999900000000 ring=false
+new case=static_other_class ns_per_call=0.245 checksum=50000000
+new case=static_same_class ns_per_call=0.288 checksum=50000000
+new case=virtual_mono_site ns_per_call=1.223 checksum=50000000
+new case=virtual_bimorphic ns_per_call=1.414 checksum=50000000
+new case=interface_mono_site ns_per_call=1.456 checksum=50000000
+new case=interface_bimorphic ns_per_call=1.450 checksum=50000000
+new case=loop_only ns_per_call=0.001 checksum=50000000
+old mode=escape16 n=100000000 ns_per_alloc=5.132 allocs_per_sec=194868717 checksum=624999950000000 ring=true
+old mode=escape24 n=100000000 ns_per_alloc=7.488 allocs_per_sec=133552538 checksum=350000000 ring=true
+old mode=local n=100000000 ns_per_alloc=0.339 allocs_per_sec=2952378141 checksum=5624999900000000 ring=false
+old case=static_other_class ns_per_call=0.253 checksum=50000000
+old case=static_same_class ns_per_call=0.379 checksum=50000000
+old case=virtual_mono_site ns_per_call=1.222 checksum=50000000
+old case=virtual_bimorphic ns_per_call=1.286 checksum=50000000
+old case=interface_mono_site ns_per_call=1.252 checksum=50000000
+old case=interface_bimorphic ns_per_call=1.453 checksum=50000000
+old case=loop_only ns_per_call=0.248 checksum=50000000
+new mode=escape16 n=100000000 ns_per_alloc=5.981 allocs_per_sec=167209261 checksum=624999950000000 ring=true
+new mode=escape24 n=100000000 ns_per_alloc=7.282 allocs_per_sec=137319819 checksum=350000000 ring=true
+new mode=local n=100000000 ns_per_alloc=0.321 allocs_per_sec=3115070712 checksum=5624999900000000 ring=false
+new case=static_other_class ns_per_call=0.234 checksum=50000000
+new case=static_same_class ns_per_call=0.234 checksum=50000000
+new case=virtual_mono_site ns_per_call=1.173 checksum=50000000
+new case=virtual_bimorphic ns_per_call=1.208 checksum=50000000
+new case=interface_mono_site ns_per_call=1.391 checksum=50000000
+new case=interface_bimorphic ns_per_call=1.305 checksum=50000000
+new case=loop_only ns_per_call=0.002 checksum=50000000
+old mode=escape16 n=100000000 ns_per_alloc=5.605 allocs_per_sec=178413724 checksum=624999950000000 ring=true
+old mode=escape24 n=100000000 ns_per_alloc=8.105 allocs_per_sec=123376976 checksum=350000000 ring=true
+old mode=local n=100000000 ns_per_alloc=0.363 allocs_per_sec=2755048627 checksum=5624999900000000 ring=false
+old case=static_other_class ns_per_call=0.262 checksum=50000000
+old case=static_same_class ns_per_call=0.289 checksum=50000000
+old case=virtual_mono_site ns_per_call=1.327 checksum=50000000
+old case=virtual_bimorphic ns_per_call=1.296 checksum=50000000
+old case=interface_mono_site ns_per_call=1.289 checksum=50000000
+old case=interface_bimorphic ns_per_call=1.466 checksum=50000000
+old case=loop_only ns_per_call=0.244 checksum=50000000
+new mode=escape16 n=100000000 ns_per_alloc=5.730 allocs_per_sec=174534386 checksum=624999950000000 ring=true
+new mode=escape24 n=100000000 ns_per_alloc=7.031 allocs_per_sec=142235371 checksum=350000000 ring=true
+new mode=local n=100000000 ns_per_alloc=0.374 allocs_per_sec=2670868834 checksum=5624999900000000 ring=false
+new case=static_other_class ns_per_call=0.262 checksum=50000000
+new case=static_same_class ns_per_call=0.291 checksum=50000000
+new case=virtual_mono_site ns_per_call=1.313 checksum=50000000
+new case=virtual_bimorphic ns_per_call=1.297 checksum=50000000
+new case=interface_mono_site ns_per_call=1.285 checksum=50000000
+new case=interface_bimorphic ns_per_call=1.419 checksum=50000000
+new case=loop_only ns_per_call=0.002 checksum=50000000
+old mode=escape16 n=100000000 ns_per_alloc=5.422 allocs_per_sec=184431067 checksum=624999950000000 ring=true
+old mode=escape24 n=100000000 ns_per_alloc=7.347 allocs_per_sec=136109792 checksum=350000000 ring=true
+old mode=local n=100000000 ns_per_alloc=0.338 allocs_per_sec=2957529871 checksum=5624999900000000 ring=false
+old case=static_other_class ns_per_call=0.253 checksum=50000000
+old case=static_same_class ns_per_call=0.296 checksum=50000000
+old case=virtual_mono_site ns_per_call=1.263 checksum=50000000
+old case=virtual_bimorphic ns_per_call=1.287 checksum=50000000
+old case=interface_mono_site ns_per_call=1.228 checksum=50000000
+old case=interface_bimorphic ns_per_call=1.281 checksum=50000000
+old case=loop_only ns_per_call=0.251 checksum=50000000
+new mode=escape16 n=100000000 ns_per_alloc=5.622 allocs_per_sec=177880553 checksum=624999950000000 ring=true
+new mode=escape24 n=100000000 ns_per_alloc=6.713 allocs_per_sec=148959370 checksum=350000000 ring=true
+new mode=local n=100000000 ns_per_alloc=0.345 allocs_per_sec=2900316134 checksum=5624999900000000 ring=false
+new case=static_other_class ns_per_call=0.277 checksum=50000000
+new case=static_same_class ns_per_call=0.248 checksum=50000000
+new case=virtual_mono_site ns_per_call=1.234 checksum=50000000
+new case=virtual_bimorphic ns_per_call=1.297 checksum=50000000
+new case=interface_mono_site ns_per_call=1.311 checksum=50000000
+new case=interface_bimorphic ns_per_call=1.418 checksum=50000000
+new case=loop_only ns_per_call=0.002 checksum=50000000
+# escape16 x9
+old mode=escape16 n=100000000 ns_per_alloc=5.803 allocs_per_sec=172320502 checksum=624999950000000 ring=true
+new mode=escape16 n=100000000 ns_per_alloc=5.955 allocs_per_sec=167934573 checksum=624999950000000 ring=true
+old mode=escape16 n=100000000 ns_per_alloc=5.843 allocs_per_sec=171146131 checksum=624999950000000 ring=true
+new mode=escape16 n=100000000 ns_per_alloc=6.034 allocs_per_sec=165732488 checksum=624999950000000 ring=true
+old mode=escape16 n=100000000 ns_per_alloc=5.838 allocs_per_sec=171285083 checksum=624999950000000 ring=true
+new mode=escape16 n=100000000 ns_per_alloc=5.538 allocs_per_sec=180576146 checksum=624999950000000 ring=true
+old mode=escape16 n=100000000 ns_per_alloc=5.291 allocs_per_sec=188992331 checksum=624999950000000 ring=true
+new mode=escape16 n=100000000 ns_per_alloc=5.398 allocs_per_sec=185267183 checksum=624999950000000 ring=true
+old mode=escape16 n=100000000 ns_per_alloc=5.452 allocs_per_sec=183429022 checksum=624999950000000 ring=true
+new mode=escape16 n=100000000 ns_per_alloc=5.948 allocs_per_sec=168129110 checksum=624999950000000 ring=true
+old mode=escape16 n=100000000 ns_per_alloc=5.319 allocs_per_sec=188014455 checksum=624999950000000 ring=true
+new mode=escape16 n=100000000 ns_per_alloc=6.066 allocs_per_sec=164860619 checksum=624999950000000 ring=true
+old mode=escape16 n=100000000 ns_per_alloc=5.405 allocs_per_sec=185002581 checksum=624999950000000 ring=true
+new mode=escape16 n=100000000 ns_per_alloc=5.746 allocs_per_sec=174046530 checksum=624999950000000 ring=true
+old mode=escape16 n=100000000 ns_per_alloc=5.586 allocs_per_sec=179018976 checksum=624999950000000 ring=true
+new mode=escape16 n=100000000 ns_per_alloc=5.394 allocs_per_sec=185389113 checksum=624999950000000 ring=true
+old mode=escape16 n=100000000 ns_per_alloc=5.444 allocs_per_sec=183701287 checksum=624999950000000 ring=true
+new mode=escape16 n=100000000 ns_per_alloc=5.587 allocs_per_sec=178999429 checksum=624999950000000 ring=true
+# The IR of AllocLoop.main differs only by the RT-008 guard of escape24 (10 lines after renumbering), so the escape16 spread is not from RT-009.

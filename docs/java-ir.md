@@ -34,6 +34,16 @@ Before lowering, `optimize` folds integer constants, turns decided branches and 
 
 The lowering leaves out a null check or class initialization that was already done on every path to it. It counts only what the emitter proved: a null check that it wrote, an `ifnull` or `ifnonnull` branch, and the class guards of `getstatic`, `putstatic`, `invokestatic` and `new`. A call into a runtime hook proves nothing by itself.
 
+## Loop polls
+
+A thread stops for a collection at a poll (a volatile load of `spacebound_gc_stop`) or at the entry check of a method that calls something (the collection raises the stack limit that it compares with). The direct emitter polls at every backward branch. The IR lowering polls less (`LoopPolls` in `JavaIRLowering.swift`, loops from `Sources/Optimizer/Loops.swift`):
+
+- Natural loops come from the dominators: an edge to a block that dominates its source goes back to a loop header.
+- An innermost loop with one latch whose header tests a phi `i < bound` (in either spelling, ints or longs), with `i` stepping up by a positive constant from the latch and `bound` invariant, with no call, allocation, monitor, throw or runtime query in it and no handler in it, is strip-mined like HotSpot's `LoopStripMiningIter`. On entry, and after each strip, the limit becomes `min(bound, i + 1000 * step)`, computed without overflow; the inner loop runs to it with no poll, and the header polls once when it reaches the limit and the bound is further. A step above 1 needs a constant bound that `i` can't step past, so a counter that wraps around (as the JVM does) is left alone; so is `i <= n`. A loop to the length of an array (`i < a.length`) keeps its poll: LLVM folds that test and the index check of `a[i]` into one, and a strip limit adds a test back, which measured 9-19% slower (`bench/rt009.sh`).
+- A loop latch poll is dropped when every cycle through it runs a block that calls, without a handler before the call, a method that the inlining pass found to start with an entry check (`CodegenContext.entryChecked`: methods of at most 35 bytes of bytecode that call something). That needs `-O2`. The module then depends on that method in its cache key, as on an inlined body.
+
+`SPACEBOUND_JAVA_IR_LOG=1` prints `polls: N strip-mined, M dropped` for each method where either happened. `SPACEBOUND_STRIP_LENGTH` sets the strip length for measurements and tests; it is not part of any cache key, so use it with `--no-cache`. `fixtures/javair/src/LoopEdges.java` and `SpinStop.java` in `check-java-ir.sh` cover the edge cases and collections while threads spin in such loops.
+
 ## Summaries
 
 `summarize` says for each method the IR covers which parameters may escape, be returned or be locked, and whether it may throw, write to the heap, allocate or run code that isn't known. It works on the call graph until nothing changes, so recursion settles.

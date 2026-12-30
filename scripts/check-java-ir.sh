@@ -19,7 +19,7 @@ swift build >"$OUT/swift-build.log" 2>&1 || { grep error: "$OUT/swift-build.log"
 "$JAVA_HOME/bin/javac" --release 21 -d "$OUT/classes" fixtures/javair/src/*.java
 
 fail=0
-for main in LeafOps Shapes Cleanup Summaries Inlines; do
+for main in LeafOps Shapes Cleanup Summaries Inlines LoopEdges SpinStop; do
   # Shapes ends with an uncaught exception, so both runs have to fail alike.
   code=0
   "$JAVA_HOME/bin/java" -cp "$OUT/classes" "$main" >"$OUT/$main.jvm.out" 2>/dev/null || code=$?
@@ -39,6 +39,37 @@ for main in LeafOps Shapes Cleanup Summaries Inlines; do
     fi
     grep -E '"(methods_(via_java_ir|emitted)|cross_class_inlines|java_ir_fallbacks)"' "$OUT/$main.json" || true
     grep -q '"methods_via_java_ir" *: *[1-9]' "$OUT/$main.json" || { echo "FAIL $main -O$level: no method went through the IR"; fail=1; }
+  done
+done
+
+# Loop polls (RT-009). LoopEdges again with strips of 3 turns, so that its loops
+# cross many strip ends; the log says which loops were strip-mined and which
+# polls a call made unneeded. SpinStop has threads spinning in such loops while
+# the main thread allocates: under GC stress a missing poll aborts it.
+for level in 0 2; do
+  if SPACEBOUND_JAVA_IR_LOG=1 SPACEBOUND_STRIP_LENGTH=3 "$SPACEBOUND" build --java-ir --no-cache "-O$level" \
+      --jdk "$JAVA_HOME" --main-class LoopEdges -o "$OUT/LoopEdges3" "$OUT/classes" >"$OUT/LoopEdges3.log" 2>&1 &&
+      "$OUT/LoopEdges3" | cmp -s "$OUT/LoopEdges.jvm.out" - &&
+      grep -q 'LoopEdges.twoLoops(II)J: polls: 2 strip-mined' "$OUT/LoopEdges3.log" &&
+      grep -q 'LoopEdges.reads(\[II)I: polls: 1 strip-mined' "$OUT/LoopEdges3.log" &&
+      ! grep -q 'LoopEdges.sum(\[I)I: polls' "$OUT/LoopEdges3.log"; then
+    echo "ok LoopEdges strips of 3 -O$level"
+  else
+    echo "FAIL LoopEdges strips of 3 -O$level"; grep 'polls:' "$OUT/LoopEdges3.log" | head; fail=1
+  fi
+  SPACEBOUND_JAVA_IR_LOG=1 "$SPACEBOUND" build --java-ir --no-cache "-O$level" --jdk "$JAVA_HOME" \
+    --main-class SpinStop -o "$OUT/SpinStop$level" "$OUT/classes" >"$OUT/SpinStop$level.log" 2>&1 || true
+  # Polls are dropped only where a call has an entry check, which the
+  # inlining pass finds at -O2.
+  if [ "$level" = 2 ]; then want='SpinStop.calling()J: polls: 0 strip-mined, 1 dropped'; else want='SpinStop.inner(\[I)J: polls: 1 strip-mined'; fi
+  grep -q "$want" "$OUT/SpinStop$level.log" || { echo "FAIL SpinStop -O$level: log lacks: $want"; fail=1; }
+  for stress in 97 1000; do
+    if SPACEBOUND_GC_STRESS=$stress perl -e 'alarm 300; exec @ARGV' "$OUT/SpinStop$level" 2>&1 |
+        cmp -s "$OUT/SpinStop.jvm.out" -; then
+      echo "ok SpinStop -O$level stress=$stress"
+    else
+      echo "FAIL SpinStop -O$level stress=$stress (a hang ends after 300 s)"; fail=1
+    fi
   done
 done
 

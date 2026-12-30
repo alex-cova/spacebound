@@ -304,6 +304,8 @@ public struct CodegenContext: Sendable {
     let overrides: OverrideIndex?
     /// See `Inlining.bodies`. Empty without cross-class inlining.
     public var inlineBodies: [String: String] = [:]
+    /// The methods of `inlineBodies` that start with an entry check.
+    public var entryChecked: Set<String> = []
 
     public init(
         hierarchy: ClassHierarchy, clinits: Set<String>, targetTriple: String,
@@ -822,6 +824,13 @@ struct ModuleGen {
                             function, declares: &declares, fieldGlobals: &fieldGlobals,
                             stringConstants: &stringConstants, stringStaticInits: &stringStaticInits)
                         viaJavaIR += 1
+                        if emitter.droppedPolls + emitter.stripMinedLoops > 0,
+                            ProcessInfo.processInfo.environment["SPACEBOUND_JAVA_IR_LOG"] != nil
+                        {
+                            FileHandle.standardError.write(Data(
+                                ("java-ir: \(classFile.thisClass).\(method.name)\(method.descriptor): polls: "
+                                    + "\(emitter.stripMinedLoops) strip-mined, \(emitter.droppedPolls) dropped\n").utf8))
+                        }
                     } catch {
                         if ProcessInfo.processInfo.environment["SPACEBOUND_JAVA_IR_LOG"] != nil {
                             FileHandle.standardError.write(Data(
@@ -2819,6 +2828,13 @@ struct MethodEmitter {
     var emittedLambdas: [EmittedLambda] = []
     /// Where this version of the method has its objects.
     private var places = StackObjects.Places()
+    /// Whether the call at `offset` is to the version of a method that makes
+    /// its result in the caller's frame.
+    func makesFrameObject(at offset: Int) -> Bool { places.calls[offset] != nil }
+    /// Polls that the Java IR lowering left out, and the loops it strip-mined
+    /// (RT-009).
+    var droppedPolls = 0
+    var stripMinedLoops = 0
     /// What the last instructions did, for `objectUse`.
     var directCalls: [(ref: MethodRef, isStatic: Bool)] = []
     var virtualCalls: [(owner: String, slot: String, descriptor: String, isObjectMethod: Bool)] = []

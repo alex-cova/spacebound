@@ -1,4 +1,5 @@
 import ClassFile
+import Foundation
 import Optimizer
 
 /// LLVM code for the optimizer's IR.
@@ -34,7 +35,12 @@ extension MethodEmitter {
         var copies: [(edge: Edge, to: Int, phi: Value, value: Value)] = []
         var nonNull: Set<Value> = [.parameter("this", .ptr)]
         var facts = CheckFacts(function)
+        let polls = LoopPolls(function)
+        stripMinedLoops = polls.strips.count
         for block in function.blocks {
+            if let strip = polls.strips[block.id] {
+                emit("  \(stripLimit(strip)) = alloca \(llvmType(strip.counter.type))")
+            }
             for phi in block.phis {
                 emit("  \(slotName(of: phi.result)) = alloca \(llvmType(phi.result.type))")
                 for incoming in phi.incoming {
@@ -66,8 +72,12 @@ extension MethodEmitter {
         }
 
         store(normal[-1], &self)
-        emit("  br label %L\(function.blocks[0].id)")
+        emit("  br label \(polls.label(function.blocks[0].id, from: nil))")
+        // Where each poll is, to leave out those that a call makes unneeded.
+        // By their first line: allocas that come later go before them.
+        var pollLines: [(block: Int, first: String)] = []
         for block in function.blocks {
+            if let strip = polls.strips[block.id] { emitStripEntry(strip) }
             emit("L\(block.id):")
             values.startBlock(knownLocal: nil)
             // What holds however control got here.
@@ -125,19 +135,30 @@ extension MethodEmitter {
                 last = instruction
                 line = code.lineNumber(at: instruction.offset)
             }
-            if let last, branchesBackward(last) { emitCollectorPoll() }
+            if let last, branchesBackward(last), !polls.stripped.contains(block.id) {
+                let start = lines.count
+                emitCollectorPoll()
+                pollLines.append((block.id, lines[start]))
+            }
             store(normal[block.id], &self)
             switch block.terminator {
             case .jump(let target):
-                emit("  br label %L\(target)")
+                emit("  br label \(polls.label(target, from: block.id))")
             case .branch(let comparison, let then, let otherwise):
+                if let strip = polls.strips[block.id] {
+                    emitStripTest(strip, comparison: comparison, id: block.id, polls: polls)
+                    break
+                }
                 emit(
                     "  %ir.c\(block.id) = icmp \(comparison.predicate.rawValue) \(llvmType(comparison.left.type)) "
                         + "\(text(comparison.left)), \(text(comparison.right))")
-                emit("  br i1 %ir.c\(block.id), label %L\(then), label %L\(otherwise)")
+                emit(
+                    "  br i1 %ir.c\(block.id), label \(polls.label(then, from: block.id)), "
+                        + "label \(polls.label(otherwise, from: block.id))")
             case .select(let value, let cases, let otherwise):
-                let list = cases.map { "i32 \($0.match), label %L\($0.target)" }.joined(separator: " ")
-                emit("  switch i32 \(text(value)), label %L\(otherwise) [ \(list) ]")
+                let list = cases.map { "i32 \($0.match), label \(polls.label($0.target, from: block.id))" }
+                    .joined(separator: " ")
+                emit("  switch i32 \(text(value)), label \(polls.label(otherwise, from: block.id)) [ \(list) ]")
             case .return(let value):
                 emitConstructorFence()
                 emitSyncMethodExit()
@@ -146,8 +167,95 @@ extension MethodEmitter {
                 break
             }
         }
+        // A loop whose every turn calls a method with an entry check needs no
+        // poll of its own: that check waits for a collection too.
+        let calling = Set(function.blocks.filter { pollingCall(in: $0) }.map(\.id))
+        for poll in pollLines.reversed() where polls.isCovered(poll.block, by: calling) {
+            guard let at = lines.lastIndex(of: poll.first) else { continue }
+            lines.removeSubrange(at..<at + Self.pollLineCount)
+            droppedPolls += 1
+        }
         emitTrailer()
         return lines.joined(separator: "\n")
+    }
+
+    /// Whether every run of the block that stays in the method calls a method
+    /// that starts with an entry check: nothing before the call, or the call
+    /// itself, can throw to a handler of the method. The calls that the
+    /// emitter made have their targets recorded by now.
+    private mutating func pollingCall(in block: Block) -> Bool {
+        for case .java(let java) in block.operations {
+            guard java.handlers.isEmpty else { return false }
+            guard java.kind == .call, let target = directTargets[java.offset], !inertCalls.contains(java.offset),
+                !makesFrameObject(at: java.offset)
+            else { continue }
+            let symbol = mangleMethod(className: target.className, name: target.name, descriptor: target.descriptor)
+            guard context.entryChecked.contains(symbol) else { continue }
+            // The module depends on that, as on what it could inline.
+            if target.className != classFile.thisClass { consultedInlines.insert(symbol) }
+            return true
+        }
+        return false
+    }
+
+    /// The lines of `emitCollectorPoll`.
+    static let pollLineCount = 7
+    /// The turns of a strip-mined loop between polls, as HotSpot's
+    /// `LoopStripMiningIter`.
+    static let stripLength = Int(ProcessInfo.processInfo.environment["SPACEBOUND_STRIP_LENGTH"] ?? "") ?? 1000
+
+    private func stripLimit(_ strip: CountedLoop) -> String {
+        "%strip\(strip.loop.header).limit"
+    }
+
+    /// The outer loop of a strip-mined loop starts here, from outside and
+    /// after each poll: the inner loop may count up to `stripLength` steps
+    /// further, or to the bound. Its counter can't overflow before.
+    private mutating func emitStripEntry(_ strip: CountedLoop) {
+        let header = strip.loop.header
+        let type = llvmType(strip.counter.type)
+        let name = "%strip\(header)"
+        emit("L\(header).strip:")
+        emit("  \(name).i = load \(type), ptr \(slotName(of: strip.counter))")
+        let bound = text(strip.bound)
+        let length = Int64(Self.stripLength) * strip.step
+        if strip.counter.type == .i32 {
+            emit("  \(name).w = sext i32 \(name).i to i64")
+            emit("  \(name).far = add i64 \(name).w, \(length)")
+            emit("  \(name).b = sext i32 \(bound) to i64")
+            emit("  \(name).m = call i64 @llvm.smin.i64(i64 \(name).b, i64 \(name).far)")
+            emit("  \(name).t = trunc i64 \(name).m to i32")
+            emit("  store i32 \(name).t, ptr \(stripLimit(strip))")
+            declares.insert("declare i64 @llvm.smin.i64(i64, i64)")
+        } else {
+            emit("  \(name).room = icmp sgt i64 \(name).i, \(Int64.max - length)")
+            emit("  \(name).add = add i64 \(name).i, \(length)")
+            emit("  \(name).far = select i1 \(name).room, i64 \(Int64.max), i64 \(name).add")
+            emit("  \(name).m = call i64 @llvm.smin.i64(i64 \(bound), i64 \(name).far)")
+            emit("  store i64 \(name).m, ptr \(stripLimit(strip))")
+            declares.insert("declare i64 @llvm.smin.i64(i64, i64)")
+        }
+        emit("  br label %L\(header)")
+    }
+
+    /// The header of a strip-mined loop goes on while the counter is below the
+    /// strip's limit. Past it, the loop's own test decides whether the loop
+    /// ends or polls and starts the next strip.
+    private mutating func emitStripTest(
+        _ strip: CountedLoop, comparison: Comparison, id: Int, polls: LoopPolls
+    ) {
+        let type = llvmType(strip.counter.type)
+        emit("  %strip\(id).limit.v = load \(type), ptr \(stripLimit(strip))")
+        emit("  %ir.c\(id) = icmp slt \(type) \(text(strip.counter)), %strip\(id).limit.v")
+        emit("  br i1 %ir.c\(id), label %L\(strip.inside), label %L\(id).strip.end")
+        emit("L\(id).strip.end:")
+        emit(
+            "  %strip\(id).more = icmp slt \(type) \(text(strip.counter)), \(text(strip.bound))")
+        // The loop may leave straight to the header of another strip-mined loop.
+        emit("  br i1 %strip\(id).more, label %L\(id).strip.poll, label \(polls.label(strip.outside, from: id))")
+        emit("L\(id).strip.poll:")
+        emitCollectorPoll()
+        emit("  br label %L\(id).strip")
     }
 
     private func llvmType(_ type: ValueType) -> String {
@@ -265,5 +373,59 @@ private struct CheckFacts {
             comparison.right == .null, then != otherwise
         else { return nil }
         return to == (comparison.predicate == .ne ? then : otherwise) ? comparison.left : nil
+    }
+}
+
+/// RT-009: where loops poll for a collection.
+///
+/// Every backward branch polls, unless every cycle through it calls a method
+/// with an entry check (`isCovered`). A counted loop that only computes and
+/// accesses memory (`countedLoop`) is strip-mined instead, as HotSpot does:
+/// an inner loop without a poll runs at most `stripLength` turns, and the
+/// outer loop around it polls once per strip.
+struct LoopPolls {
+    /// By header.
+    let strips: [Int: CountedLoop]
+    /// The blocks of the strip-mined loops, whose own polls are left out.
+    let stripped: Set<Int>
+    private let successors: [Int: [Int]]
+
+    init(_ function: Function) {
+        let found = loops(of: function, dominators: dominators(of: function))
+        var strips: [Int: CountedLoop] = [:]
+        for loop in found {
+            // Not a loop to the length of an array (`for (i = 0; i < a.length;
+            // i++) a[i]`): there LLVM makes one test of the loop's test and
+            // the index check, and the strip's limit would be a second one.
+            // Measured (bench/rt009.sh): 9-19% slower strip-mined.
+            if let counted = countedLoop(loop, in: function, among: found), counted.array == nil {
+                strips[loop.header] = counted
+            }
+        }
+        self.strips = strips
+        stripped = strips.values.reduce(into: []) { $0.formUnion($1.loop.blocks) }
+        successors = Dictionary(uniqueKeysWithValues: function.blocks.map { ($0.id, $0.successors) })
+    }
+
+    /// The label to go to the start of a block: from outside a strip-mined
+    /// loop, its outer loop.
+    func label(_ target: Int, from: Int?) -> String {
+        if let strip = strips[target], from.map({ !strip.loop.blocks.contains($0) }) ?? true {
+            return "%L\(target).strip"
+        }
+        return "%L\(target)"
+    }
+
+    /// Whether every cycle through `block` goes through one of `calling`.
+    func isCovered(_ block: Int, by calling: Set<Int>) -> Bool {
+        if calling.contains(block) { return true }
+        var seen: Set<Int> = []
+        var work = successors[block] ?? []
+        while let next = work.popLast() {
+            if next == block { return false }
+            guard !calling.contains(next), seen.insert(next).inserted else { continue }
+            work += successors[next] ?? []
+        }
+        return true
     }
 }

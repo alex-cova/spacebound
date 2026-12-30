@@ -260,9 +260,11 @@ struct ModuleObjectIndex: Sendable {
             metadata[name] = recursive(name)
         }
         // A module depends on what it could inline of each method that it
-        // calls, which its body decides.
+        // calls, which its body decides, and on whether that method starts
+        // with an entry check, which lets a loop that calls it leave out its poll.
         for (symbol, body) in codegen.inlineBodies {
-            metadata[Self.inlineDependency(symbol)] = body.isEmpty ? "-" : cacheKey(parts: [body])
+            metadata[Self.inlineDependency(symbol)] =
+                body.isEmpty ? (codegen.entryChecked.contains(symbol) ? "-checked" : "-") : cacheKey(parts: [body])
         }
         self.metadata = metadata
 

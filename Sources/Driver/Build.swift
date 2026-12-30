@@ -1645,7 +1645,7 @@ private func buildExecutable(
         if logsSummaries { writeStandardError(summaryLog(summaries)) }
     }
     if request.javaIR, request.optimization != .none, universe.libNames.isEmpty {
-        codegenContext.inlineBodies = Inlining.bodies(
+        (codegenContext.inlineBodies, codegenContext.entryChecked) = Inlining.bodies(
             moduleNames.compactMap { name in byClass[name].map { (allClasses[name]!, $0) } },
             context: codegenContext)
     }

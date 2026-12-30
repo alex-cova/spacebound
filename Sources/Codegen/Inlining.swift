@@ -17,37 +17,42 @@ public enum Inlining {
     static let longestCode = 35
 
     /// For the symbol of each method with code: what to inline for it, or an
-    /// empty string.
+    /// empty string. Also the short methods that begin with an entry check,
+    /// which waits for a collection like a loop's poll (see RT-009 in
+    /// `JavaIRLowering`).
     public static func bodies(
         _ modules: [(classFile: ClassFile, methods: [(method: MethodInfo, analysis: MethodAnalysis)])],
         context: CodegenContext
-    ) -> [String: String] {
+    ) -> (bodies: [String: String], entryChecked: Set<String>) {
         var bodies: [String: String] = [:]
+        var entryChecked: Set<String> = []
         for (classFile, methods) in modules {
             var module = ModuleGen(classFile: classFile, methods: methods, context: context)
             for (method, analysis) in methods {
                 let symbol = mangleMethod(
                     className: classFile.thisClass, name: method.name, descriptor: method.descriptor)
-                bodies[symbol] = module.inlineBody(of: method, analysis: analysis) ?? ""
+                let found = module.inlineBody(of: method, analysis: analysis)
+                bodies[symbol] = found.body ?? ""
+                if found.entryChecked { entryChecked.insert(symbol) }
             }
         }
-        return bodies
+        return (bodies, entryChecked)
     }
 }
 
 extension ModuleGen {
-    mutating func inlineBody(of method: MethodInfo, analysis: MethodAnalysis) -> String? {
+    /// `entryChecked`: the method's code calls something, so it starts with
+    /// the entry check. Known only for the methods short enough to look at.
+    mutating func inlineBody(of method: MethodInfo, analysis: MethodAnalysis) -> (body: String?, entryChecked: Bool) {
         guard let code = method.code, code.instructions.last.map({ $0.offset < Inlining.longestCode }) == true,
             method.name != "<clinit>", method.accessFlags & 0x0020 == 0,
-            // Only its own class calls it, where LLVM sees it already.
-            !isModuleLocalMethod(method, in: classFile),
             !isDefaultedInitializer(owner: classFile.thisClass, name: method.name),
             !drainsClearedReferences(owner: classFile.thisClass, name: method.name),
             (try? replacementBody(of: method)) == .some(nil),
             var emitter = try? MethodEmitter(
                 classFile: classFile, method: method, analysis: analysis, context: context,
                 source: source, nodes: TraceNodes(first: LineTable.firstNode, number: 0))
-        else { return nil }
+        else { return (nil, false) }
         var declares: Set<String> = []
         var fieldGlobals: [String: String] = [:]
         var stringConstants: [(label: String, value: [UInt8])] = []
@@ -62,10 +67,16 @@ extension ModuleGen {
                 declares: &declares, fieldGlobals: &fieldGlobals,
                 stringConstants: &stringConstants, stringStaticInits: &stringStaticInits)
         }
-        guard let body, emitter.nodes?.changes == 0, emitter.emittedLambdas.isEmpty,
-            let header = body.firstIndex(of: "\n"), !body[header...].contains("@")
-        else { return nil }
-        return "define available_externally " + body[..<header].dropFirst("define ".count)
-            .replacingOccurrences(of: ") nounwind {", with: ") alwaysinline nounwind {") + body[header...]
+        guard let body else { return (nil, false) }
+        // The module's own emission makes the same calls, so it has the check too.
+        if emitter.nodes?.changes ?? 0 > 0 { return (nil, true) }
+        // Only its own class calls it, where LLVM sees it already.
+        guard !isModuleLocalMethod(method, in: classFile), emitter.emittedLambdas.isEmpty, let header = body.firstIndex(of: "\n"), !body[header...].contains("@")
+        else { return (nil, false) }
+        return (
+            "define available_externally " + body[..<header].dropFirst("define ".count)
+                .replacingOccurrences(of: ") nounwind {", with: ") alwaysinline nounwind {") + body[header...],
+            false
+        )
     }
 }
