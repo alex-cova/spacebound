@@ -1,0 +1,94 @@
+# rt006.sh on Linux aarch64, 2026-12-29T23:53:53Z
+# old: /tmp/old/.build/release/spacebound
+# new: /work/.build/release/spacebound
+# jdk: /usr/lib/jvm/java-21-openjdk-arm64
+## litmus (readers 2), load:  23:54:39 up  6:43,  0 user,  load average: 3.17, 1.68, 0.82
+litmus old rounds=10000000 mode=all run=1 exit=0 rounds 10000000, readers 2 zero final fields 1324 wrong virtual calls 120 incomplete strings 0 bad array lengths 1 bad boxes 8590 objects seen 13872189 
+litmus new rounds=10000000 mode=all run=1 exit=0 rounds 10000000, readers 2 zero final fields 0 wrong virtual calls 0 incomplete strings 0 bad array lengths 0 bad boxes 0 objects seen 14693600 
+litmus old rounds=10000000 mode=all run=2 exit=0 rounds 10000000, readers 2 zero final fields 363 wrong virtual calls 54 incomplete strings 0 bad array lengths 0 bad boxes 3677 objects seen 4050476 
+litmus new rounds=10000000 mode=all run=2 exit=0 rounds 10000000, readers 2 zero final fields 0 wrong virtual calls 0 incomplete strings 0 bad array lengths 0 bad boxes 0 objects seen 8032678 
+litmus old rounds=10000000 mode=all run=3 exit=0 rounds 10000000, readers 2 zero final fields 1497 wrong virtual calls 205 incomplete strings 0 bad array lengths 3 bad boxes 3664 objects seen 8354440 
+litmus new rounds=10000000 mode=all run=3 exit=0 rounds 10000000, readers 2 zero final fields 0 wrong virtual calls 0 incomplete strings 0 bad array lengths 0 bad boxes 0 objects seen 15293051 
+litmus old rounds=10000000 mode=all run=4 exit=0 rounds 10000000, readers 2 zero final fields 1373 wrong virtual calls 115 incomplete strings 0 bad array lengths 1 bad boxes 6664 objects seen 13722871 
+litmus new rounds=10000000 mode=all run=4 exit=0 rounds 10000000, readers 2 zero final fields 0 wrong virtual calls 0 incomplete strings 0 bad array lengths 0 bad boxes 0 objects seen 19475485 
+litmus old rounds=10000000 mode=all run=5 exit=0 rounds 10000000, readers 2 zero final fields 1656 wrong virtual calls 110 incomplete strings 0 bad array lengths 1 bad boxes 10436 objects seen 15174573 
+litmus new rounds=10000000 mode=all run=5 exit=0 rounds 10000000, readers 2 zero final fields 0 wrong virtual calls 0 incomplete strings 0 bad array lengths 0 bad boxes 0 objects seen 11110326 
+litmus old rounds=10000000 mode=fields run=1 exit=0 rounds 10000000, readers 2 zero final fields 265 wrong virtual calls 0 incomplete strings 0 bad array lengths 0 bad boxes 5325 objects seen 3288360 
+litmus new rounds=10000000 mode=fields run=1 exit=0 rounds 10000000, readers 2 zero final fields 0 wrong virtual calls 0 incomplete strings 0 bad array lengths 0 bad boxes 0 objects seen 8048392 
+litmus old rounds=10000000 mode=fields run=2 exit=0 rounds 10000000, readers 2 zero final fields 466 wrong virtual calls 0 incomplete strings 0 bad array lengths 0 bad boxes 20118 objects seen 4837540 
+litmus new rounds=10000000 mode=fields run=2 exit=0 rounds 10000000, readers 2 zero final fields 0 wrong virtual calls 0 incomplete strings 0 bad array lengths 0 bad boxes 0 objects seen 8660419 
+litmus old rounds=10000000 mode=fields run=3 exit=0 rounds 10000000, readers 2 zero final fields 1035 wrong virtual calls 0 incomplete strings 0 bad array lengths 5 bad boxes 18292 objects seen 5781427 
+litmus new rounds=10000000 mode=fields run=3 exit=0 rounds 10000000, readers 2 zero final fields 0 wrong virtual calls 0 incomplete strings 0 bad array lengths 0 bad boxes 0 objects seen 7643926 
+litmus old rounds=10000000 mode=fields run=4 exit=0 rounds 10000000, readers 2 zero final fields 653 wrong virtual calls 0 incomplete strings 0 bad array lengths 2 bad boxes 15782 objects seen 5695647 
+litmus new rounds=10000000 mode=fields run=4 exit=0 rounds 10000000, readers 2 zero final fields 0 wrong virtual calls 0 incomplete strings 0 bad array lengths 0 bad boxes 0 objects seen 8650297 
+litmus old rounds=10000000 mode=fields run=5 exit=0 rounds 10000000, readers 2 zero final fields 1553 wrong virtual calls 0 incomplete strings 0 bad array lengths 3 bad boxes 34805 objects seen 6541013 
+litmus new rounds=10000000 mode=fields run=5 exit=0 rounds 10000000, readers 2 zero final fields 0 wrong virtual calls 0 incomplete strings 0 bad array lengths 0 bad boxes 0 objects seen 11412332 
+## load after rounds=10000000:  23:54:59 up  6:44,  0 user,  load average: 3.60, 1.87, 0.91
+litmus old rounds=100000000 mode=all run=1 exit=0 rounds 100000000, readers 2 zero final fields 18607 wrong virtual calls 1534 incomplete strings 0 bad array lengths 14 bad boxes 162984 objects seen 157322455 
+litmus new rounds=100000000 mode=all run=1 exit=0 rounds 100000000, readers 2 zero final fields 0 wrong virtual calls 0 incomplete strings 0 bad array lengths 0 bad boxes 0 objects seen 221945160 
+litmus old rounds=100000000 mode=all run=2 exit=0 rounds 100000000, readers 2 zero final fields 16314 wrong virtual calls 1162 incomplete strings 0 bad array lengths 8 bad boxes 120842 objects seen 161061466 
+litmus new rounds=100000000 mode=all run=2 exit=0 rounds 100000000, readers 2 zero final fields 0 wrong virtual calls 0 incomplete strings 0 bad array lengths 0 bad boxes 0 objects seen 227149362 
+litmus old rounds=100000000 mode=all run=3 exit=0 rounds 100000000, readers 2 zero final fields 21936 wrong virtual calls 2022 incomplete strings 0 bad array lengths 34 bad boxes 170098 objects seen 154762297 
+litmus new rounds=100000000 mode=all run=3 exit=0 rounds 100000000, readers 2 zero final fields 0 wrong virtual calls 0 incomplete strings 0 bad array lengths 0 bad boxes 0 objects seen 212772028 
+litmus old rounds=100000000 mode=all run=4 exit=0 rounds 100000000, readers 2 zero final fields 18610 wrong virtual calls 2130 incomplete strings 0 bad array lengths 19 bad boxes 82318 objects seen 131634568 
+litmus new rounds=100000000 mode=all run=4 exit=0 rounds 100000000, readers 2 zero final fields 0 wrong virtual calls 0 incomplete strings 0 bad array lengths 0 bad boxes 0 objects seen 150854754 
+litmus old rounds=100000000 mode=all run=5 exit=0 rounds 100000000, readers 2 zero final fields 16059 wrong virtual calls 1312 incomplete strings 0 bad array lengths 9 bad boxes 69740 objects seen 140264206 
+litmus new rounds=100000000 mode=all run=5 exit=0 rounds 100000000, readers 2 zero final fields 0 wrong virtual calls 0 incomplete strings 0 bad array lengths 0 bad boxes 0 objects seen 222448120 
+litmus old rounds=100000000 mode=fields run=1 exit=0 rounds 100000000, readers 2 zero final fields 5504 wrong virtual calls 0 incomplete strings 0 bad array lengths 14 bad boxes 336049 objects seen 56118308 
+litmus new rounds=100000000 mode=fields run=1 exit=0 rounds 100000000, readers 2 zero final fields 0 wrong virtual calls 0 incomplete strings 0 bad array lengths 0 bad boxes 0 objects seen 94406590 
+litmus old rounds=100000000 mode=fields run=2 exit=0 rounds 100000000, readers 2 zero final fields 7960 wrong virtual calls 0 incomplete strings 0 bad array lengths 20 bad boxes 373272 objects seen 56102064 
+litmus new rounds=100000000 mode=fields run=2 exit=0 rounds 100000000, readers 2 zero final fields 0 wrong virtual calls 0 incomplete strings 0 bad array lengths 0 bad boxes 0 objects seen 51099824 
+litmus old rounds=100000000 mode=fields run=3 exit=0 rounds 100000000, readers 2 zero final fields 5866 wrong virtual calls 0 incomplete strings 0 bad array lengths 17 bad boxes 122017 objects seen 24875420 
+litmus new rounds=100000000 mode=fields run=3 exit=0 rounds 100000000, readers 2 zero final fields 0 wrong virtual calls 0 incomplete strings 0 bad array lengths 0 bad boxes 0 objects seen 69532508 
+litmus old rounds=100000000 mode=fields run=4 exit=0 rounds 100000000, readers 2 zero final fields 1217 wrong virtual calls 0 incomplete strings 0 bad array lengths 5 bad boxes 36003 objects seen 12357510 
+litmus new rounds=100000000 mode=fields run=4 exit=0 rounds 100000000, readers 2 zero final fields 0 wrong virtual calls 0 incomplete strings 0 bad array lengths 0 bad boxes 0 objects seen 38332605 
+litmus old rounds=100000000 mode=fields run=5 exit=0 rounds 100000000, readers 2 zero final fields 4699 wrong virtual calls 0 incomplete strings 0 bad array lengths 12 bad boxes 158985 objects seen 41058527 
+litmus new rounds=100000000 mode=fields run=5 exit=0 rounds 100000000, readers 2 zero final fields 0 wrong virtual calls 0 incomplete strings 0 bad array lengths 0 bad boxes 0 objects seen 78531976 
+## load after rounds=100000000:  23:58:25 up  6:47,  0 user,  load average: 5.10, 3.48, 1.74
+## cost, 7 runs alternating old/new, load:  23:58:25 up  6:47,  0 user,  load average: 5.10, 3.48, 1.74
+alloc mode=escape16 ring=true ns_per_alloc: old median 6.210 (5.563-7.011), new median 6.839 (5.894-9.049), change +10.1%
+alloc case=escape16 cpu_s: old median 0.626 (0.561-0.706), new median 0.690 (0.594-0.912), change +10.2%
+alloc mode=escape24 ring=true ns_per_alloc: old median 8.468 (7.259-9.273), new median 9.398 (9.077-10.443), change +11.0%
+alloc case=escape24 cpu_s: old median 0.851 (0.732-0.933), new median 0.944 (0.914-1.050), change +10.9%
+alloc mode=local ring=false ns_per_alloc: old median 0.970 (0.930-1.103), new median 0.977 (0.942-1.109), change +0.7%
+alloc case=local cpu_s: old median 0.101 (0.097-0.117), new median 0.102 (0.099-0.115), change +1.0%
+calls case=static_other_class ns_per_call: old median 0.965 (0.836-0.992), new median 1.057 (0.922-1.105), change +9.5%
+calls case=static_same_class ns_per_call: old median 0.448 (0.404-0.574), new median 0.441 (0.417-0.493), change -1.6%
+calls case=virtual_mono_site ns_per_call: old median 1.105 (0.953-1.169), new median 1.048 (0.964-1.093), change -5.2%
+calls case=virtual_bimorphic ns_per_call: old median 1.287 (1.183-1.391), new median 1.286 (1.090-1.404), change -0.1%
+calls case=interface_mono_site ns_per_call: old median 1.276 (1.156-1.355), new median 1.304 (1.238-1.392), change +2.2%
+calls case=interface_bimorphic ns_per_call: old median 1.274 (1.138-1.598), new median 1.307 (1.146-1.491), change +2.6%
+calls case=loop_only ns_per_call: old median 0.314 (0.274-0.388), new median 0.323 (0.286-0.408), change +2.9%
+calls case=all cpu_s: old median 0.335 (0.316-0.365), new median 0.346 (0.327-0.358), change +3.3%
+liveset  churn_ms: old median 1434.000 (1239.000-1515.000), new median 1473.000 (1312.000-1582.000), change +2.7%
+liveset  ns_per_garbage_alloc: old median 14.348 (12.391-15.155), new median 14.739 (13.121-15.827), change +2.7%
+liveset case=1M cpu_s: old median 1.592 (1.385-1.665), new median 1.629 (1.453-1.757), change +2.3%
+## load after cost:  23:59:16 up  6:48,  0 user,  load average: 3.44, 3.28, 1.77
+## vectorizer remarks for SumLoop.sum (int[]) and SumLoop.present (Object[])
+old generated: sb_SumLoop_present Analysis: loop not vectorized: control flow cannot be substituted for a select
+old generated: sb_SumLoop_present Analysis: loop not vectorized: value that could not be identified as reduction is used outside the loop
+old generated: sb_SumLoop_present Analysis: loop not vectorized: read with atomic ordering or volatile read
+old generated: sb_SumLoop_present Analysis: loop not vectorized: could not determine number of loop iterations
+old generated: sb_SumLoop_present Missed: loop not vectorized
+old generated: sb_SumLoop_sum Analysis: loop not vectorized: control flow cannot be substituted for a select
+old generated: sb_SumLoop_sum Analysis: loop not vectorized: call instruction cannot be vectorized
+old generated: sb_SumLoop_sum Analysis: loop not vectorized: read with atomic ordering or volatile read
+old generated: sb_SumLoop_sum Analysis: loop not vectorized: could not determine number of loop iterations
+old generated: sb_SumLoop_sum Missed: loop not vectorized
+old nopoll: sb_SumLoop_present Analysis: loop not vectorized: value that could not be identified as reduction is used outside the loop
+old nopoll: sb_SumLoop_present Missed: loop not vectorized
+old nopoll: sb_SumLoop_sum Passed: vectorized loop (vectorization width: 4, interleaved count: 2)
+new generated: sb_SumLoop_present Analysis: loop not vectorized: control flow cannot be substituted for a select
+new generated: sb_SumLoop_present Analysis: loop not vectorized: value that could not be identified as reduction is used outside the loop
+new generated: sb_SumLoop_present Analysis: loop not vectorized: read with atomic ordering or volatile read
+new generated: sb_SumLoop_present Analysis: loop not vectorized: could not determine number of loop iterations
+new generated: sb_SumLoop_present Missed: loop not vectorized
+new generated: sb_SumLoop_sum Analysis: loop not vectorized: control flow cannot be substituted for a select
+new generated: sb_SumLoop_sum Analysis: loop not vectorized: call instruction cannot be vectorized
+new generated: sb_SumLoop_sum Analysis: loop not vectorized: read with atomic ordering or volatile read
+new generated: sb_SumLoop_sum Analysis: loop not vectorized: could not determine number of loop iterations
+new generated: sb_SumLoop_sum Missed: loop not vectorized
+new nopoll: sb_SumLoop_present Analysis: loop not vectorized: value that could not be identified as reduction is used outside the loop
+new nopoll: sb_SumLoop_present Analysis: loop not vectorized: read with atomic ordering or volatile read
+new nopoll: sb_SumLoop_present Missed: loop not vectorized
+new nopoll: sb_SumLoop_sum Passed: vectorized loop (vectorization width: 4, interleaved count: 2)

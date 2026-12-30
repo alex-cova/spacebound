@@ -1,0 +1,117 @@
+# RT-006 measurements, macOS arm64 (this host: Apple M5 Max, 18 CPUs), shared with ~7 other audit streams.
+# old = f5ef392, new = f5ef392 + the RT-006 change (same code as the commit), both swift build -c release.
+# Run 1: litmus (10^7 and 10^8 rounds, 5 runs per mode, alternating), cost with 7 runs, vectorizer remarks.
+# The 7-run cost block of run 1 is wall-clock only and too noisy (load 15-25); run 2 repeats it with 15 runs and CPU time.
+
+# rt006.sh on Darwin arm64, 2026-12-29T23:16:40Z
+# old: /tmp/sb-rt006/build-old/release/spacebound
+# new: /tmp/sb-rt006/build-new/release/spacebound
+## litmus (readers 2), load: 17:17  up  6:49, 3 users, load averages: 10.67 11.15 9.38
+litmus old rounds=10000000 mode=all run=1 exit=139  
+litmus new rounds=10000000 mode=all run=1 exit=0 rounds 10000000, readers 2 zero final fields 0 wrong virtual calls 0 incomplete strings 0 bad array lengths 0 bad boxes 0 objects seen 28099277 
+litmus old rounds=10000000 mode=all run=2 exit=139  
+litmus new rounds=10000000 mode=all run=2 exit=0 rounds 10000000, readers 2 zero final fields 0 wrong virtual calls 0 incomplete strings 0 bad array lengths 0 bad boxes 0 objects seen 28235270 
+litmus old rounds=10000000 mode=all run=3 exit=0 Exception in thread "Thread-0" java.lang.ClassCastException: class Publication$Box cannot be cast to class Publication$Dot (Publication$Box and Publication$Dot are in unnamed module of loader 'app') Exception in thread "Thread-1" java.lang.ClassCastException: class Publication$Dot cannot be cast to class Publication$Box (Publication$Dot and Publication$Box are in unnamed module of loader 'app') ro
+litmus new rounds=10000000 mode=all run=3 exit=0 rounds 10000000, readers 2 zero final fields 0 wrong virtual calls 0 incomplete strings 0 bad array lengths 0 bad boxes 0 objects seen 28415346 
+litmus old rounds=10000000 mode=all run=4 exit=0 Exception in thread "Thread-1" java.lang.ClassCastException: class Publication$Dot cannot be cast to class Publication$Box (Publication$Dot and Publication$Box are in unnamed module of loader 'app') Exception in thread "Thread-0" java.lang.ClassCastException: class Publication$Dot cannot be cast to class Publication$Box (Publication$Dot and Publication$Box are in unnamed module of loader 'app') ro
+litmus new rounds=10000000 mode=all run=4 exit=0 rounds 10000000, readers 2 zero final fields 0 wrong virtual calls 0 incomplete strings 0 bad array lengths 0 bad boxes 0 objects seen 28248356 
+litmus old rounds=10000000 mode=all run=5 exit=139  
+litmus new rounds=10000000 mode=all run=5 exit=0 rounds 10000000, readers 2 zero final fields 0 wrong virtual calls 0 incomplete strings 0 bad array lengths 0 bad boxes 0 objects seen 28521373 
+litmus old rounds=10000000 mode=fields run=1 exit=0 rounds 10000000, readers 2 zero final fields 23215 wrong virtual calls 0 incomplete strings 117903 bad array lengths 106908 bad boxes 150024 objects seen 3052976 
+litmus new rounds=10000000 mode=fields run=1 exit=0 rounds 10000000, readers 2 zero final fields 0 wrong virtual calls 0 incomplete strings 0 bad array lengths 0 bad boxes 0 objects seen 12309369 
+litmus old rounds=10000000 mode=fields run=2 exit=0 rounds 10000000, readers 2 zero final fields 17293 wrong virtual calls 0 incomplete strings 89887 bad array lengths 80353 bad boxes 113842 objects seen 3460663 
+litmus new rounds=10000000 mode=fields run=2 exit=0 rounds 10000000, readers 2 zero final fields 0 wrong virtual calls 0 incomplete strings 0 bad array lengths 0 bad boxes 0 objects seen 10884792 
+litmus old rounds=10000000 mode=fields run=3 exit=0 rounds 10000000, readers 2 zero final fields 25680 wrong virtual calls 0 incomplete strings 106880 bad array lengths 94076 bad boxes 113012 objects seen 4266867 
+litmus new rounds=10000000 mode=fields run=3 exit=0 rounds 10000000, readers 2 zero final fields 0 wrong virtual calls 0 incomplete strings 0 bad array lengths 0 bad boxes 0 objects seen 12121348 
+litmus old rounds=10000000 mode=fields run=4 exit=0 rounds 10000000, readers 2 zero final fields 37763 wrong virtual calls 0 incomplete strings 109583 bad array lengths 95404 bad boxes 138877 objects seen 4007098 
+litmus new rounds=10000000 mode=fields run=4 exit=0 rounds 10000000, readers 2 zero final fields 0 wrong virtual calls 0 incomplete strings 0 bad array lengths 0 bad boxes 0 objects seen 10678153 
+litmus old rounds=10000000 mode=fields run=5 exit=0 rounds 10000000, readers 2 zero final fields 38102 wrong virtual calls 0 incomplete strings 120704 bad array lengths 105939 bad boxes 145043 objects seen 3499658 
+litmus new rounds=10000000 mode=fields run=5 exit=0 rounds 10000000, readers 2 zero final fields 0 wrong virtual calls 0 incomplete strings 0 bad array lengths 0 bad boxes 0 objects seen 11345472 
+## load after rounds=10000000: 17:17  up  6:49, 3 users, load averages: 12.65 11.54 9.54
+litmus old rounds=100000000 mode=all run=1 exit=0 Exception in thread "Thread-0" java.lang.ClassCastException: class Publication$Box cannot be cast to class Publication$Dot (Publication$Box and Publication$Dot are in unnamed module of loader 'app') Exception in thread "Thread-1" java.lang.ClassCastException: class Publication$Dot cannot be cast to class Publication$Box (Publication$Dot and Publication$Box are in unnamed module of loader 'app') ro
+litmus new rounds=100000000 mode=all run=1 exit=0 rounds 100000000, readers 2 zero final fields 0 wrong virtual calls 0 incomplete strings 0 bad array lengths 0 bad boxes 0 objects seen 270473595 
+litmus old rounds=100000000 mode=all run=2 exit=139  
+litmus new rounds=100000000 mode=all run=2 exit=0 rounds 100000000, readers 2 zero final fields 0 wrong virtual calls 0 incomplete strings 0 bad array lengths 0 bad boxes 0 objects seen 276638966 
+litmus old rounds=100000000 mode=all run=3 exit=139 Exception in thread "Thread-1" 
+litmus new rounds=100000000 mode=all run=3 exit=0 rounds 100000000, readers 2 zero final fields 0 wrong virtual calls 0 incomplete strings 0 bad array lengths 0 bad boxes 0 objects seen 263129267 
+litmus old rounds=100000000 mode=all run=4 exit=0 Exception in thread "Thread-1" Exception in thread "Thread-0" java.lang.ClassCastException: class Publication$Box cannot be cast to class Publication$Dot (Publication$Box and Publication$Dot are in unnamed module of loader 'app') java.lang.ClassCastException: class Publication$Box cannot be cast to class Publication$Dot (Publication$Box and Publication$Dot are in unnamed module of loader 'app') ro
+litmus new rounds=100000000 mode=all run=4 exit=0 rounds 100000000, readers 2 zero final fields 0 wrong virtual calls 0 incomplete strings 0 bad array lengths 0 bad boxes 0 objects seen 280794211 
+litmus old rounds=100000000 mode=all run=5 exit=0 Exception in thread "Thread-0" java.lang.ClassCastException: class Publication$Dot cannot be cast to class Publication$Box (Publication$Dot and Publication$Box are in unnamed module of loader 'app') Exception in thread "Thread-1" java.lang.ClassCastException: class Publication$Dot cannot be cast to class Publication$Box (Publication$Dot and Publication$Box are in unnamed module of loader 'app') ro
+litmus new rounds=100000000 mode=all run=5 exit=0 rounds 100000000, readers 2 zero final fields 0 wrong virtual calls 0 incomplete strings 0 bad array lengths 0 bad boxes 0 objects seen 230385568 
+litmus old rounds=100000000 mode=fields run=1 exit=0 rounds 100000000, readers 2 zero final fields 113429 wrong virtual calls 0 incomplete strings 799226 bad array lengths 712216 bad boxes 876508 objects seen 44586060 
+litmus new rounds=100000000 mode=fields run=1 exit=0 rounds 100000000, readers 2 zero final fields 0 wrong virtual calls 0 incomplete strings 0 bad array lengths 0 bad boxes 0 objects seen 109911401 
+litmus old rounds=100000000 mode=fields run=2 exit=0 rounds 100000000, readers 2 zero final fields 252616 wrong virtual calls 0 incomplete strings 1506614 bad array lengths 1288738 bad boxes 1593514 objects seen 40305743 
+litmus new rounds=100000000 mode=fields run=2 exit=0 rounds 100000000, readers 2 zero final fields 0 wrong virtual calls 0 incomplete strings 0 bad array lengths 0 bad boxes 0 objects seen 118897003 
+litmus old rounds=100000000 mode=fields run=3 exit=0 rounds 100000000, readers 2 zero final fields 203936 wrong virtual calls 0 incomplete strings 1386609 bad array lengths 1211370 bad boxes 1484065 objects seen 36747506 
+litmus new rounds=100000000 mode=fields run=3 exit=0 rounds 100000000, readers 2 zero final fields 0 wrong virtual calls 0 incomplete strings 0 bad array lengths 0 bad boxes 0 objects seen 114038882 
+litmus old rounds=100000000 mode=fields run=4 exit=0 rounds 100000000, readers 2 zero final fields 213742 wrong virtual calls 0 incomplete strings 1505438 bad array lengths 1309703 bad boxes 1639229 objects seen 35181169 
+litmus new rounds=100000000 mode=fields run=4 exit=0 rounds 100000000, readers 2 zero final fields 0 wrong virtual calls 0 incomplete strings 0 bad array lengths 0 bad boxes 0 objects seen 126258654 
+litmus old rounds=100000000 mode=fields run=5 exit=0 rounds 100000000, readers 2 zero final fields 117803 wrong virtual calls 0 incomplete strings 933056 bad array lengths 838103 bad boxes 941554 objects seen 41949952 
+litmus new rounds=100000000 mode=fields run=5 exit=0 rounds 100000000, readers 2 zero final fields 0 wrong virtual calls 0 incomplete strings 0 bad array lengths 0 bad boxes 0 objects seen 124702572 
+## load after rounds=100000000: 17:19  up  6:51, 3 users, load averages: 15.15 12.89 10.37
+## cost, 7 runs alternating old/new, load: 17:19  up  6:51, 3 users, load averages: 15.15 12.89 10.37
+alloc mode=escape16 ring=true ns_per_alloc: old median 7.333 (6.063-10.903), new median 9.246 (6.101-10.046), change +26.1%
+alloc mode=escape24 ring=true ns_per_alloc: old median 10.350 (7.653-17.148), new median 10.400 (7.980-13.388), change +0.5%
+alloc mode=local ring=false ns_per_alloc: old median 1.462 (1.191-1.832), new median 1.407 (1.211-1.616), change -3.8%
+calls case=static_other_class ns_per_call: old median 1.478 (1.217-1.755), new median 1.546 (1.178-1.734), change +4.6%
+calls case=static_same_class ns_per_call: old median 0.407 (0.244-0.484), new median 0.372 (0.241-0.412), change -8.6%
+calls case=virtual_mono_site ns_per_call: old median 1.525 (1.223-1.939), new median 1.484 (1.221-1.605), change -2.7%
+calls case=virtual_bimorphic ns_per_call: old median 1.743 (1.229-2.550), new median 1.636 (1.171-1.858), change -6.1%
+calls case=interface_mono_site ns_per_call: old median 1.722 (1.329-2.485), new median 1.623 (1.269-2.627), change -5.7%
+calls case=interface_bimorphic ns_per_call: old median 2.061 (1.490-3.116), new median 1.911 (1.653-3.057), change -7.3%
+calls case=loop_only ns_per_call: old median 0.293 (0.234-0.833), new median 0.275 (0.235-0.421), change -6.1%
+liveset  churn_ms: old median 1748.000 (1045.000-1946.000), new median 1370.000 (1035.000-3156.000), change -21.6%
+liveset  ns_per_garbage_alloc: old median 17.484 (10.459-19.470), new median 13.702 (10.359-31.561), change -21.6%
+## load after cost: 17:20  up  6:52, 3 users, load averages: 25.25 15.78 11.59
+## vectorizer remarks for SumLoop.sum (int[]) and SumLoop.present (Object[])
+old generated: sb_SumLoop_present Analysis: loop not vectorized: Control flow cannot be substituted for a select
+old generated: sb_SumLoop_present Analysis: loop not vectorized: value that could not be identified as reduction is used outside the loop
+old generated: sb_SumLoop_present Analysis: loop not vectorized: Cannot vectorize uncountable loop
+old generated: sb_SumLoop_present Analysis: loop not vectorized: read with atomic ordering or volatile read
+old generated: sb_SumLoop_present Missed: loop not vectorized
+old generated: sb_SumLoop_sum Analysis: loop not vectorized: Control flow cannot be substituted for a select
+old generated: sb_SumLoop_sum Analysis: loop not vectorized: call instruction cannot be vectorized
+old generated: sb_SumLoop_sum Analysis: loop not vectorized: Cannot vectorize uncountable loop
+old generated: sb_SumLoop_sum Analysis: loop not vectorized: read with atomic ordering or volatile read
+old generated: sb_SumLoop_sum Missed: loop not vectorized
+old nopoll: sb_SumLoop_present Analysis: loop not vectorized: value that could not be identified as reduction is used outside the loop
+old nopoll: sb_SumLoop_present Missed: loop not vectorized
+old nopoll: sb_SumLoop_sum Passed: vectorized loop (vectorization width: 4, interleaved count: 4)
+new generated: sb_SumLoop_present Analysis: loop not vectorized: Control flow cannot be substituted for a select
+new generated: sb_SumLoop_present Analysis: loop not vectorized: value that could not be identified as reduction is used outside the loop
+new generated: sb_SumLoop_present Analysis: loop not vectorized: Cannot vectorize uncountable loop
+new generated: sb_SumLoop_present Analysis: loop not vectorized: read with atomic ordering or volatile read
+new generated: sb_SumLoop_present Missed: loop not vectorized
+new generated: sb_SumLoop_sum Analysis: loop not vectorized: Control flow cannot be substituted for a select
+new generated: sb_SumLoop_sum Analysis: loop not vectorized: call instruction cannot be vectorized
+new generated: sb_SumLoop_sum Analysis: loop not vectorized: Cannot vectorize uncountable loop
+new generated: sb_SumLoop_sum Analysis: loop not vectorized: read with atomic ordering or volatile read
+new generated: sb_SumLoop_sum Missed: loop not vectorized
+new nopoll: sb_SumLoop_present Analysis: loop not vectorized: value that could not be identified as reduction is used outside the loop
+new nopoll: sb_SumLoop_present Analysis: loop not vectorized: read with atomic ordering or volatile read
+new nopoll: sb_SumLoop_present Missed: loop not vectorized
+new nopoll: sb_SumLoop_sum Passed: vectorized loop (vectorization width: 4, interleaved count: 4)
+
+# Run 2: SECTIONS=cost COST_RUNS=15 (script version with cpu_s)
+# rt006.sh on Darwin arm64, 2026-12-29T23:42:05Z
+# old: /tmp/sb-rt006/build-old/release/spacebound
+# new: /tmp/sb-rt006/build-new/release/spacebound
+## cost, 15 runs alternating old/new, load: 17:42  up  7:14, 3 users, load averages: 58.46 65.50 50.39
+alloc mode=escape16 ring=true ns_per_alloc: old median 8.327 (6.326-14.591), new median 8.309 (6.300-23.126), change -0.2%
+alloc case=escape16 cpu_s: old median 0.805 (0.637-0.858), new median 0.824 (0.636-0.899), change +2.4%
+alloc mode=escape24 ring=true ns_per_alloc: old median 10.782 (8.733-15.937), new median 10.366 (8.856-23.111), change -3.9%
+alloc case=escape24 cpu_s: old median 1.019 (0.881-1.069), new median 1.033 (0.887-1.168), change +1.4%
+alloc mode=local ring=false ns_per_alloc: old median 1.470 (1.326-2.177), new median 1.468 (1.304-3.740), change -0.1%
+alloc case=local cpu_s: old median 0.157 (0.142-0.169), new median 0.156 (0.140-0.180), change -0.6%
+calls case=static_other_class ns_per_call: old median 1.471 (1.308-2.408), new median 1.514 (1.310-1.900), change +2.9%
+calls case=static_same_class ns_per_call: old median 0.375 (0.274-0.676), new median 0.404 (0.300-0.457), change +7.7%
+calls case=virtual_mono_site ns_per_call: old median 1.430 (1.292-1.924), new median 1.509 (1.283-2.390), change +5.5%
+calls case=virtual_bimorphic ns_per_call: old median 1.668 (1.347-3.858), new median 1.633 (1.402-3.923), change -2.1%
+calls case=interface_mono_site ns_per_call: old median 1.662 (1.378-4.067), new median 1.733 (1.469-2.200), change +4.3%
+calls case=interface_bimorphic ns_per_call: old median 2.008 (1.821-4.370), new median 2.025 (1.830-3.433), change +0.8%
+calls case=loop_only ns_per_call: old median 0.275 (0.248-1.390), new median 0.298 (0.251-0.625), change +8.4%
+calls case=all cpu_s: old median 0.447 (0.401-0.478), new median 0.452 (0.414-0.498), change +1.1%
+liveset  churn_ms: old median 1540.000 (1072.000-2928.000), new median 1547.000 (1197.000-3775.000), change +0.5%
+liveset  ns_per_garbage_alloc: old median 15.402 (10.723-29.284), new median 15.474 (11.973-37.750), change +0.5%
+liveset case=1M cpu_s: old median 1.547 (1.167-1.653), new median 1.579 (1.296-1.689), change +2.1%
+## load after cost: 17:45  up  7:17, 3 users, load averages: 42.61 53.47 47.66

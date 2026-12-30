@@ -847,6 +847,14 @@ int spacebound_is_subclass(const char *child, const char *parent) {
 
 static _Thread_local int spacebound_raising_oom = 0;
 
+// Orders the stores that made an object (header, length, contents) before
+// the store that publishes it, as a constructor's fence does in compiled code
+// (JLS 17.5, RT-006). Call it once a runtime producer has finished an object
+// that it hands to compiled code. `dmb ish` on arm64; free on x86-64.
+static inline void sb_publish(void) {
+    atomic_thread_fence(memory_order_release);
+}
+
 static void *alloc_kind(int64_t size, int kind) {
     void *p = sb_gc_alloc((size_t)size, kind);
     if (!p) {
@@ -3685,6 +3693,12 @@ static string_t *string_alloc(int len) {
     return s;
 }
 
+// The end of every producer of a new String: `return string_publish(s);`.
+static inline void *string_publish(string_t *s) {
+    sb_publish();
+    return s;
+}
+
 static int utf8_seq_len(unsigned char b) {
     if ((b & 0x80) == 0) {
         return 1;
@@ -3817,7 +3831,7 @@ static string_t *string_from_units(const uint16_t *units, int n) {
     string_t *s = string_alloc(units_encode(units, n, NULL));
     units_encode(units, n, s->data);
     s->units = n;
-    return s;
+    return string_publish(s);
 }
 
 static int string_units(string_t *s) {
@@ -3863,7 +3877,7 @@ static string_t *text_part(const char *p, int n, uint64_t stamp, int is_builder,
     part = string_alloc(to.byte - from.byte);
     memcpy(part->data, p + from.byte, (size_t)part->len);
     part->units = end - begin;
-    return part;
+    return string_publish(part);
 }
 
 static void throw_string_index(int index, int length) {
@@ -4022,7 +4036,7 @@ void *spacebound_new_string(const char *utf8, int len) {
 static void *new_text(const char *utf8, int len) {
     string_t *s = string_alloc(len);
     memcpy(s->data, utf8, (size_t)len);
-    return s;
+    return string_publish(s);
 }
 
 static void *string_of(const char *cstr) {
@@ -4170,7 +4184,7 @@ void *spacebound_string_repeat(void *v, int count) {
     for (int i = 0; i < count; i++) {
         memcpy(out->data + (size_t)i * (size_t)s->len, s->data, (size_t)s->len);
     }
-    return joined(out);
+    return string_publish(joined(out));
 }
 
 void *spacebound_string_substring(void *v, int begin, int end) {
@@ -4197,7 +4211,7 @@ void *spacebound_string_substring(void *v, int begin, int end) {
         string_t *out = string_alloc(end - begin);
         memcpy(out->data, s->data + begin, (size_t)(end - begin));
         out->units = end - begin;
-        return out;
+        return string_publish(out);
     }
     return text_part(s->data, s->len, text_collections, 0, begin, end);
 }
@@ -4227,7 +4241,7 @@ void *spacebound_string_concat(void *a, void *b) {
     }
     // Concatenation results are fresh values; bypass interning by direct alloc.
     // (spacebound_new_string would intern; keep identity simple here.)
-    return s;
+    return string_publish(s);
 }
 
 int spacebound_string_equals(void *a, void *b) {
@@ -4447,10 +4461,10 @@ void *spacebound_concat(const char *recipe, const int64_t *args, int count) {
     }
     if (ascii) {
         out->units = out->len;
-        return out;
+        return string_publish(out);
     }
     // Two halves of a character can meet here.
-    return joined(out);
+    return string_publish(joined(out));
 }
 
 // ---------------------------------------------------------------------------
@@ -4549,6 +4563,7 @@ void *spacebound_sb_new(void) {
     sb->units = 0;
     sb->ascii = 1;
     sb->ccap = 16;
+    sb_publish();
     return sb;
 }
 
@@ -4669,7 +4684,7 @@ void *spacebound_sb_tostring(void *v) {
     if (sb && sb->len > 0) {
         memcpy(s->data, sb->buf, (size_t)sb->len);
     }
-    return !sb || sb->ascii ? s : joined(s);
+    return string_publish(!sb || sb->ascii ? s : joined(s));
 }
 
 static void reject_charsequence(void *obj) {
@@ -4928,7 +4943,7 @@ void *spacebound_cs_subsequence(void *cs, int start, int end) {
             string_t *out = string_alloc(end - start);
             memcpy(out->data, sb->buf + start, (size_t)(end - start));
             out->units = end - start;
-            return out;
+            return string_publish(out);
         }
         return joined(text_part(sb->buf, sb->len, sb_stamp(sb), 1, start, end));
     }
@@ -5597,7 +5612,7 @@ void *spacebound_string_join(void *prefix, void *suffix, void *delim, void *elts
         p += piece->len;
     }
     memcpy(p, suf->data, (size_t)suf->len);
-    return joined(out);
+    return string_publish(joined(out));
 }
 
 void *spacebound_string_from_bytes_and_coder(void *array, int coder) {
@@ -5951,6 +5966,7 @@ void *spacebound_new_primitive_array(int code, int length) {
     uint8_t *mem = alloc_atomic((int64_t)(sizeof(array_header_t) + (size_t)elem_size * (size_t)length));
     ((array_header_t *)mem)->cls = cls;
     ((array_header_t *)mem)->length = length;
+    sb_publish();
     return mem;
 }
 
@@ -5973,6 +5989,7 @@ void *spacebound_new_objarray(spacebound_class_t *elem, int length) {
     uint8_t *mem = spacebound_alloc(sizeof(array_header_t) + sizeof(void *) * (size_t)length);
     ((array_header_t *)mem)->cls = cls;
     ((array_header_t *)mem)->length = length;
+    sb_publish();
     return mem;
 }
 
@@ -5988,6 +6005,7 @@ void *spacebound_main_args(int argc, char **argv) {
         memcpy(s->data, argv[i + 1], (size_t)len);
         elements[i] = s;
     }
+    sb_publish();
     return array;
 }
 
@@ -8298,6 +8316,7 @@ static void *multianewarray_inner(const char *desc, int ndims, const int *dims) 
             return NULL;
         }
     }
+    sb_publish();
     return outer;
 }
 
@@ -8343,6 +8362,7 @@ void *spacebound_array_new_instance(void *component, int length) {
         uint8_t *mem = spacebound_alloc(sizeof(array_header_t) + sizeof(void *) * (size_t)length);
         ((array_header_t *)mem)->cls = cls;
         ((array_header_t *)mem)->length = length;
+        sb_publish();
         return mem;
     }
     return spacebound_new_objarray(meta, length);
@@ -9324,6 +9344,7 @@ int spacebound_type_switch(void *obj, int start, const char *kinds, void **label
 static void *fill_number_box(void *o, spacebound_class_t *meta, int64_t bits) {
     *(spacebound_class_t **)o = meta;
     ((int64_t *)((uint8_t *)o + 8))[0] = bits;
+    sb_publish();
     return o;
 }
 
@@ -10898,6 +10919,7 @@ void *spacebound_thread_new(void *cls, long long size) {
     atomic_init(&t->interrupted, 0);
     pthread_mutex_init(&t->sleep_mu, NULL);
     pthread_cond_init(&t->sleep_cond, NULL);
+    sb_publish();
     return t;
 }
 
@@ -15006,7 +15028,7 @@ int spacebound_byte_compare(int a, int b) {
 }
 
 void *spacebound_string_new_empty(void) {
-    return string_alloc(0);
+    return string_publish(string_alloc(0));
 }
 
 void *spacebound_string_new_copy(void *text) {
@@ -15016,7 +15038,7 @@ void *spacebound_string_new_copy(void *text) {
     }
     string_t *copy = string_alloc(((string_t *)text)->len);
     memcpy(copy->data, ((string_t *)text)->data, (size_t)copy->len);
-    return copy;
+    return string_publish(copy);
 }
 
 void *spacebound_string_new_from_builder(void *builder) {
@@ -22175,7 +22197,7 @@ static void *string_slice_units(string_t *s, int begin, int end) {
         string_t *part = string_alloc(end - begin);
         memcpy(part->data, s->data + begin, (size_t)part->len);
         part->units = part->len;
-        return part;
+        return string_publish(part);
     }
     return text_part(s->data, s->len, text_collections, 0, begin, end);
 }
@@ -22535,7 +22557,7 @@ void *spacebound_string_replace_seq(void *v, void *target, void *replacement) {
             from = hit + t->len;
         }
         memcpy(to, from, (size_t)(end - from));
-        return joined(made);
+        return string_publish(joined(made));
     }
     int hits = 0;
     for (int i = 0; i <= sl - tl;) {
@@ -25723,7 +25745,7 @@ void *spacebound_string_join_seq(void *delim, void *parts) {
         }
     }
     out->data[w] = '\0';
-    return joined(out);
+    return string_publish(joined(out));
 }
 
 // Throws if the range is not one of the characters of the builder.
@@ -25997,6 +26019,7 @@ void *spacebound_arrays_copyof(void *array, int length) {
         // Element class is recovered from the array class name.
         out = spacebound_new_objarray(&spacebound_Object_class, length);
         ((array_header_t *)out)->cls = header->cls;
+        sb_publish();
         int n = header->length < length ? header->length : length;
         memcpy(ARRAY_DATA(out), ARRAY_DATA(array), sizeof(void *) * (size_t)n);
     }
@@ -30118,7 +30141,7 @@ static void *decode_bytes(void *bytes, int from, int count, int kind) {
         memcpy(result->data, out.data, (size_t)out.len);
     }
     free(out.data);
-    return result;
+    return string_publish(result);
 }
 
 void *spacebound_string_decode(void *bytes) {
@@ -32918,6 +32941,7 @@ void *spacebound_arrays_copy_range(void *array, int from, int to) {
     } else {
         out = spacebound_new_objarray(&spacebound_Object_class, n);
         ((array_header_t *)out)->cls = header->cls;
+        sb_publish();
         int avail = header->length - from;
         int copy = avail < n ? avail : n;
         if (copy > 0) {
@@ -35077,6 +35101,7 @@ void spacebound_box_init_text(void *box, void *text, int kind) {
     }
     if (!spacebound_pending && value) {
         ((int64_t *)((uint8_t *)box + 8))[0] = ((int64_t *)((uint8_t *)value + 8))[0];
+        sb_publish();
     }
 }
 
@@ -35090,6 +35115,7 @@ void spacebound_box_init_float_double(void *box, long long double_bits) {
     int32_t bits;
     memcpy(&bits, &narrowed, sizeof(bits));
     ((int64_t *)((uint8_t *)box + 8))[0] = (int64_t)(int32_t)bits;
+    sb_publish();
 }
 
 #include "sb_zip.h"

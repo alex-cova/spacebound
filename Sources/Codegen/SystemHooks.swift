@@ -58,6 +58,7 @@ extension MethodEmitter {
         } else {
             emit("  \(object) = call ptr @spacebound_alloc(i64 \(layout.size))")
             emit("  store ptr @\(meta), ptr \(object)")
+            emitPublicationFence(for: cls)
         }
         emit("  call void @\(function)(\((["ptr \(object)"] + arguments).joined(separator: ", ")))")
         return object

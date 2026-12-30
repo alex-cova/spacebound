@@ -128,6 +128,12 @@ func reflectBoxCall(kind: Character, value: String) -> String? {
     }
 }
 
+/// Whether a class declares a final instance field. Its constructors then
+/// end with a release fence (JLS 17.5, RT-006).
+func declaresFinalInstanceField(_ classFile: ClassFile) -> Bool {
+    classFile.fields.contains { $0.accessFlags & 0x0010 != 0 && $0.accessFlags & 0x0008 == 0 }
+}
+
 /// The card table of the collector: `SB_GC_CARD_SHIFT` and `SB_GC_CARDS` in
 /// sb_gc.h.
 let gcCardShift = 10
@@ -168,14 +174,19 @@ struct MemoryType: Equatable {
         "  \(result) = \(kind == "Z" || kind == "C" ? "zext" : "sext") \(stored) \(value) to i32"
     }
 
+    /// The ordering of a plain access. A reference is `unordered`, the LLVM
+    /// ordering for Java fields: a racy read gets a value that some write
+    /// stored, never `undef` (RT-006). Other plain accesses stay non-atomic.
+    private var plainOrdering: String? { stored == "ptr" ? "unordered" : nil }
+
     /// Lines that read memory. A volatile read is a sequentially consistent
     /// atomic (JLS 17.4). Fields and elements are naturally aligned.
     func loadLines(into result: String, from address: String, isVolatile: Bool = false) -> [String] {
         let value = bytes < 4 ? "\(result).s" : result
+        let ordering = isVolatile ? "seq_cst" : plainOrdering
         let load =
-            isVolatile
-            ? "  \(value) = load atomic \(stored), ptr \(address) seq_cst, align \(bytes)"
-            : "  \(value) = load \(stored), ptr \(address)"
+            ordering.map { "  \(value) = load atomic \(stored), ptr \(address) \($0), align \(bytes)" }
+            ?? "  \(value) = load \(stored), ptr \(address)"
         return bytes < 4 ? [load, widened(value, as: result)] : [load]
     }
 
@@ -183,10 +194,10 @@ struct MemoryType: Equatable {
     func storeLines(_ value: String, to address: String, temporary: String, isVolatile: Bool = false) -> [String] {
         let narrow = bytes < 4 ? ["  \(temporary) = trunc i32 \(value) to \(stored)"] : []
         let kept = bytes < 4 ? temporary : value
+        let ordering = isVolatile ? "seq_cst" : plainOrdering
         return narrow + [
-            isVolatile
-                ? "  store atomic \(stored) \(kept), ptr \(address) seq_cst, align \(bytes)"
-                : "  store \(stored) \(kept), ptr \(address)"
+            ordering.map { "  store atomic \(stored) \(kept), ptr \(address) \($0), align \(bytes)" }
+                ?? "  store \(stored) \(kept), ptr \(address)"
         ]
     }
 }
@@ -3951,6 +3962,7 @@ struct MethodEmitter {
             emitSyncMethodExit()
             emit("  ret ptr \(obj)")
         case .return_:
+            emitConstructorFence()
             emitClearReferenceSlots()
             emitSyncMethodExit()
             emit("  ret void")
@@ -6891,7 +6903,7 @@ struct MethodEmitter {
         let (ptr, size, isRef) = try emitArrayAddress(opcode: opcode, depth: &depth, offset: offset)
         if isRef {
             let v = fresh("%v")
-            emit("  \(v) = load ptr, ptr \(ptr)")
+            emit("  \(v) = load atomic ptr, ptr \(ptr) unordered, align 8")
             pushPtr(v, depth: &depth)
             return
         }
@@ -6971,7 +6983,7 @@ struct MethodEmitter {
             emit("  \(p) = inttoptr i64 \(rawV) to ptr")
             emit("  call void @spacebound_check_astore(ptr \(arr), ptr \(p))")
             emitPendingCheck(at: offset)
-            emit("  store ptr \(p), ptr \(elem)")
+            emit("  store atomic ptr \(p), ptr \(elem) unordered, align 8")
             emitCard(at: elem)
             return
         }
@@ -7215,6 +7227,30 @@ struct MethodEmitter {
         let address = fresh("%bxv")
         emit("  \(address) = getelementptr i8, ptr \(recv), i64 8")
         emit("  store i64 \(bits), ptr \(address)")
+        // The value is a final field (RT-006).
+        emit("  fence release")
+    }
+
+    /// JLS 17.5: the end of a constructor of a class with final instance
+    /// fields orders their stores, and the class pointer, before the store
+    /// that publishes the object (HotSpot's StoreStore barrier; `dmb ish` on
+    /// arm64). See `constructorsFence`.
+    mutating func emitConstructorFence() {
+        if method.name == "<init>", declaresFinalInstanceField(classFile) { emit("  fence release") }
+    }
+
+    /// Whether every constructor of `className` ends with a fence, so that
+    /// a new object needs none after its class pointer. The answer depends
+    /// only on the fields of the class, which the layout and the module
+    /// index cover, not on code of another module.
+    func constructorsFence(_ className: String) -> Bool {
+        context.hierarchy.classes[className].map(declaresFinalInstanceField) ?? false
+    }
+
+    /// After the class pointer of a new object: a racy reader sees the class
+    /// and the zeroed fields (RT-006), unless the constructor fences anyway.
+    mutating func emitPublicationFence(for className: String) {
+        if !constructorsFence(className) { emit("  fence release") }
     }
 
     /// `new`: intrinsic exceptions and StringBuilder allocate via the
@@ -7309,6 +7345,7 @@ struct MethodEmitter {
             let mem = fresh("%m")
             emit("  \(mem) = call ptr @spacebound_alloc(i64 8)")
             emit("  store ptr @spacebound_Object_class, ptr \(mem)")
+            emit("  fence release")
             pushPtr(mem, depth: &depth)
             return
         }
@@ -7337,6 +7374,7 @@ struct MethodEmitter {
             if !extendsReference(name) { newObject = (name, layout.size) }
             emit("  \(mem) = call ptr @spacebound_alloc(i64 \(layout.size))")
             emit("  store ptr @\(meta), ptr \(mem)")
+            emitPublicationFence(for: name)
         }
         if finalizeOverride(of: name, hierarchy: context.hierarchy) != nil {
             let symbol = mangleMethod(
@@ -12541,6 +12579,8 @@ struct MethodEmitter {
                 emit("  \(addr) = getelementptr i8, ptr \(obj), i64 \(8 + 8 * i)")
                 emit("  store i64 \(cap), ptr \(addr)")
             }
+            // Captures are final fields, as in the JDK's lambda classes (RT-006).
+            emit("  fence release")
         }
         pushPtr(obj, depth: &depth)
         var trampolines: [String: String] = [:]
@@ -12956,6 +12996,7 @@ struct MethodEmitter {
                 ir.emit("  \(obj) = call ptr @spacebound_alloc(i64 \(size))")
             }
             ir.emit("  store ptr \(meta), ptr \(obj)")
+            if initMangled == nil || !constructorsFence(site.implOwner) { ir.emit("  fence release") }
             if let initMangled {
                 var callArgs = ["ptr \(obj)"]
                 callArgs.append(contentsOf: prepared.args)

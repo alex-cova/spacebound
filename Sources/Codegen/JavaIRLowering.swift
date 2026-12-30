@@ -139,6 +139,7 @@ extension MethodEmitter {
                 let list = cases.map { "i32 \($0.match), label %L\($0.target)" }.joined(separator: " ")
                 emit("  switch i32 \(text(value)), label %L\(otherwise) [ \(list) ]")
             case .return(let value):
+                emitConstructorFence()
                 emitSyncMethodExit()
                 emit(value.map { "  ret \(llvmType($0.type)) \(text($0))" } ?? "  ret void")
             case .thrown:

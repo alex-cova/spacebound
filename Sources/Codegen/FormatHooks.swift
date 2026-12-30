@@ -58,6 +58,7 @@ extension MethodEmitter {
         let object = fresh("%fm")
         emit("  \(object) = call ptr @spacebound_alloc(i64 \(layout.size))")
         emit("  store ptr @\(meta), ptr \(object)")
+        emitPublicationFence(for: formatterOwner)
         emit("  call void @\(functions[0])(ptr \(object))")
         emitPendingCheck(at: offset)
         let formatted = fresh("%fm")

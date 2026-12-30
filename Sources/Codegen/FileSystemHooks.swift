@@ -356,6 +356,7 @@ extension MethodEmitter {
         let exception = fresh("%niox")
         emit("  \(exception) = call ptr @spacebound_alloc(i64 \(layout.size))")
         emit("  store ptr @\(meta), ptr \(exception)")
+        emitPublicationFence(for: unixException)
         emit("  call void @\(initializer)(ptr \(exception), i32 \(error))")
         emit("  call ptr @spacebound_throw_obj(ptr \(exception))")
         emit("  br label \(done)")
