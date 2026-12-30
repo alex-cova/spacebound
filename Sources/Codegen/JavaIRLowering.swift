@@ -16,7 +16,7 @@ extension MethodEmitter {
         fieldGlobals: inout [String: String],
         stringConstants: inout [(label: String, value: [UInt8])],
         stringStaticInits: inout [(global: String, value: [UInt8])]
-    ) throws -> String {
+    ) throws -> [UInt8] {
         self.declares = declares
         self.fieldGlobals = fieldGlobals
         self.stringConstants = stringConstants
@@ -30,7 +30,24 @@ extension MethodEmitter {
         emitPrologue()
 
         var instructions: [Int: Instruction] = [:]
+        instructions.reserveCapacity(code.instructions.count)
         for instruction in code.instructions { instructions[instruction.offset] = instruction }
+        var blockEnds: [Int: Int] = [:]
+        blockEnds.reserveCapacity(analysis.blocks.count)
+        var lastForBlock: [Int: Instruction] = [:]
+        lastForBlock.reserveCapacity(analysis.blocks.count)
+        var instructionIndex = 0
+        for block in analysis.blocks {
+            blockEnds[block.start] = block.end
+            var last: Instruction?
+            while instructionIndex < code.instructions.count,
+                code.instructions[instructionIndex].offset < block.end
+            {
+                last = code.instructions[instructionIndex]
+                instructionIndex += 1
+            }
+            if let last { lastForBlock[block.start] = last }
+        }
         // What each edge stores, and the values that are never null.
         var copies: [(edge: Edge, to: Int, phi: Value, value: Value)] = []
         var nonNull: Set<Value> = [.parameter("this", .ptr)]
@@ -42,7 +59,7 @@ extension MethodEmitter {
                 emit("  \(stripLimit(strip)) = alloca \(llvmType(strip.counter.type))")
             }
             for phi in block.phis {
-                emit("  \(slotName(of: phi.result)) = alloca \(llvmType(phi.result.type))")
+                emitAlloca("  \(slotName(of: phi.result)) = alloca \(llvmType(phi.result.type))")
                 for incoming in phi.incoming {
                     copies.append((incoming.from, block.id, phi.result, incoming.value))
                 }
@@ -73,9 +90,9 @@ extension MethodEmitter {
 
         store(normal[-1], &self)
         emit("  br label \(polls.label(function.blocks[0].id, from: nil))")
-        // Where each poll is, to leave out those that a call makes unneeded.
-        // By their first line: allocas that come later go before them.
-        var pollLines: [(block: Int, first: String)] = []
+        // Where each poll is in the body, to leave out those that a call makes
+        // unneeded. Allocas that come later go into the entry block, before them.
+        var pollLines: [(block: Int, bytes: Range<Int>)] = []
         for block in function.blocks {
             if let strip = polls.strips[block.id] { emitStripEntry(strip) }
             emit("L\(block.id):")
@@ -129,16 +146,14 @@ extension MethodEmitter {
             }
             facts.leaving(block, with: known)
             if block.terminator == .thrown { continue }
-            if let end = analysis.blocks.first(where: { $0.start == block.id })?.end,
-                let instruction = code.instructions.last(where: { $0.offset < end })
-            {
+            if blockEnds[block.id] != nil, let instruction = lastForBlock[block.id] {
                 last = instruction
                 line = code.lineNumber(at: instruction.offset)
             }
             if let last, branchesBackward(last), !polls.stripped.contains(block.id) {
-                let start = lines.count
+                let start = bodyOffset
                 emitCollectorPoll()
-                pollLines.append((block.id, lines[start]))
+                pollLines.append((block.id, start ..< bodyOffset))
             }
             store(normal[block.id], &self)
             switch block.terminator {
@@ -170,13 +185,10 @@ extension MethodEmitter {
         // A loop whose every turn calls a method with an entry check needs no
         // poll of its own: that check waits for a collection too.
         let calling = Set(function.blocks.filter { pollingCall(in: $0) }.map(\.id))
-        for poll in pollLines.reversed() where polls.isCovered(poll.block, by: calling) {
-            guard let at = lines.lastIndex(of: poll.first) else { continue }
-            lines.removeSubrange(at..<at + Self.pollLineCount)
-            droppedPolls += 1
-        }
-        emitTrailer()
-        return lines.joined(separator: "\n")
+        let dropped = pollLines.filter { polls.isCovered($0.block, by: calling) }.map(\.bytes)
+        removeFromBody(dropped)
+        droppedPolls += dropped.count
+        return emitTrailer()
     }
 
     /// Whether every run of the block that stays in the method calls a method
@@ -198,8 +210,6 @@ extension MethodEmitter {
         return false
     }
 
-    /// The lines of `emitCollectorPoll`.
-    static let pollLineCount = 7
     /// The turns of a strip-mined loop between polls, as HotSpot's
     /// `LoopStripMiningIter`.
     static let stripLength = Int(ProcessInfo.processInfo.environment["SPACEBOUND_STRIP_LENGTH"] ?? "") ?? 1000

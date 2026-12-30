@@ -201,6 +201,51 @@ struct DataflowTests {
         #expect(analysis.frames[9]?.stack == [.array(.int, dimensions: 2), .array(.int, dimensions: 1)])
     }
 
+    @Test("Type-confused receiver and argument are rejected")
+    func typeConfusedCalls() throws {
+        func u16(_ v: Int) -> [UInt8] { [UInt8(v >> 8), UInt8(v & 0xFF)] }
+
+        // static void main(String[]): Integer.valueOf(5).length()
+        let receiverAsm = Asm()
+        let valueOf = receiverAsm.methodref(
+            owner: "java/lang/Integer", name: "valueOf", desc: "(I)Ljava/lang/Integer;")
+        let length = receiverAsm.methodref(
+            owner: "java/lang/String", name: "length", desc: "()I")
+        var receiverCode: [UInt8] = [0x08, 0xB8] + u16(valueOf)
+        receiverCode += [0xB6] + u16(length) + [0x57, 0xB1]
+        let receiverClass = receiverAsm.build(
+            thisClass: "ReceiverConfusion",
+            methods: [staticMethod(name: "main", desc: "([Ljava/lang/String;)V", code: receiverCode)])
+        do {
+            _ = try analyze(try #require(receiverClass.methods.first), in: receiverClass)
+            Issue.record("expected receiver type confusion to fail")
+        } catch let error as UnsupportedDiagnostic {
+            #expect(error.message.contains("receiver"))
+            #expect(error.message.contains("not assignable"))
+        }
+
+        // static void main(String[]): System.out.println(Integer.valueOf(5))
+        let argumentAsm = Asm()
+        let out = argumentAsm.fieldref(
+            owner: "java/lang/System", name: "out", desc: "Ljava/io/PrintStream;")
+        let valueOf2 = argumentAsm.methodref(
+            owner: "java/lang/Integer", name: "valueOf", desc: "(I)Ljava/lang/Integer;")
+        let println = argumentAsm.methodref(
+            owner: "java/io/PrintStream", name: "println", desc: "(Ljava/lang/String;)V")
+        var argumentCode: [UInt8] = [0xB2] + u16(out) + [0x08, 0xB8] + u16(valueOf2)
+        argumentCode += [0xB6] + u16(println) + [0xB1]
+        let argumentClass = argumentAsm.build(
+            thisClass: "ArgumentConfusion",
+            methods: [staticMethod(name: "main", desc: "([Ljava/lang/String;)V", code: argumentCode)])
+        do {
+            _ = try analyze(try #require(argumentClass.methods.first), in: argumentClass)
+            Issue.record("expected argument type confusion to fail")
+        } catch let error as UnsupportedDiagnostic {
+            #expect(error.message.contains("argument"))
+            #expect(error.message.contains("not assignable"))
+        }
+    }
+
     @Test("Incompatible stack merge (int vs reference) fails")
     func incompatibleMerge() throws {
         let asm = Asm()

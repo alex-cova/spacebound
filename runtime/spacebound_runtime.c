@@ -86,7 +86,11 @@ static int spacebound_random_fill(void *data, size_t length) {
 // another's frames. LLVM references @spacebound_pending as a threadlocal
 // global (see the module header); everything else here stays in this TU,
 // so plain _Thread_local suffices.
-_Thread_local int spacebound_pending = 0;
+_Thread_local spacebound_tls_block_t spacebound_tls_block = {0, NULL};
+
+int spacebound_pending_load(void) {
+    return spacebound_tls_block.pending;
+}
 int spacebound_slot_tostring = -1;
 int spacebound_slot_equals = -1;
 int spacebound_slot_hashcode = -1;
@@ -149,11 +153,32 @@ void spacebound_cover(char *place) {
     }
 }
 
+
+
 // Classes by the hash of their name, the newest first. Threads read a list
 // without a lock while another one adds to it under `class_tables_mu`: arrays
 // and proxies add classes while the program runs.
 #define CLASS_BUCKETS 8192
-static reg_t *registry[CLASS_BUCKETS];
+static void *sb_lazy_table(void *slot, size_t bytes) {
+    void **cell = (void **)slot;
+    void *value = __atomic_load_n(cell, __ATOMIC_ACQUIRE);
+    if (value) return value;
+    void *fresh = calloc(1, bytes);
+    if (!fresh) {
+        fprintf(stderr, "spacebound: out of memory for a runtime table\n");
+        exit(1);
+    }
+    void *expected = NULL;
+    if (!__atomic_compare_exchange_n(cell, &expected, fresh, 0, __ATOMIC_RELEASE, __ATOMIC_ACQUIRE)) {
+        free(fresh);
+        value = expected;
+    } else {
+        value = fresh;
+    }
+    return value;
+}
+#define SB_LAZY_TABLE(var, count) ((__typeof__(var))sb_lazy_table((void *)&(var), (size_t)(count) * sizeof(*(var))))
+static reg_t **registry;
 static pthread_mutex_t class_tables_mu = PTHREAD_MUTEX_INITIALIZER;
 
 #define NAME_HASH_START 2166136261u
@@ -166,7 +191,7 @@ static uint32_t name_hash(uint32_t hash, const char *text, size_t length) {
 }
 
 static reg_t **registry_bucket(const char *name) {
-    return &registry[name_hash(NAME_HASH_START, name, strlen(name)) % CLASS_BUCKETS];
+    return &SB_LAZY_TABLE(registry, CLASS_BUCKETS)[name_hash(NAME_HASH_START, name, strlen(name)) % CLASS_BUCKETS];
 }
 
 static reg_t *find_registered(const char *name) {
@@ -176,6 +201,108 @@ static reg_t *find_registered(const char *name) {
         }
     }
     return NULL;
+}
+
+// Registration records emitted by code generation into a linker section.
+// The section is writable so each record has an atomic "registration started"
+// state; the function pointer and roots are immutable.
+typedef struct sb_registration {
+    spacebound_class_t *meta;
+    void (*register_fn)(void);
+    void ***roots;
+    int32_t root_count;
+    int32_t state; // 0 pending, 1 in progress, 2 done
+    struct sb_registration *next;
+} sb_registration_t;
+
+#ifdef __APPLE__
+extern sb_registration_t sb_registrations_start[] __asm("section$start$__DATA$__sb_regs");
+extern sb_registration_t sb_registrations_end[] __asm("section$end$__DATA$__sb_regs");
+#else
+extern sb_registration_t sb_registrations_start[] __asm("__start_sb_regs") __attribute__((weak, visibility("hidden")));
+extern sb_registration_t sb_registrations_end[] __asm("__stop_sb_regs") __attribute__((weak, visibility("hidden")));
+#endif
+
+static sb_registration_t **registration_buckets;
+static int registration_indexed = 0;
+static pthread_mutex_t registration_mu = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t registration_cv = PTHREAD_COND_INITIALIZER;
+static _Thread_local sb_registration_t *registering_descriptor = NULL;
+
+static size_t registration_count(void) {
+    if (!sb_registrations_start) return 0;
+    return (size_t)(sb_registrations_end - sb_registrations_start);
+}
+
+static void index_registrations_locked(void) {
+    if (registration_indexed) return;
+    registration_buckets = SB_LAZY_TABLE(registration_buckets, CLASS_BUCKETS);
+    size_t count = registration_count();
+    for (size_t i = 0; i < count; i++) {
+        sb_registration_t *d = &sb_registrations_start[i];
+        if (!d->meta || !d->meta->name) continue;
+        size_t bucket = name_hash(NAME_HASH_START, d->meta->name, strlen(d->meta->name)) % CLASS_BUCKETS;
+        d->next = registration_buckets[bucket];
+        registration_buckets[bucket] = d;
+    }
+    registration_indexed = 1;
+}
+
+static sb_registration_t *registration_for_name_locked(const char *name) {
+    index_registrations_locked();
+    size_t bucket = name_hash(NAME_HASH_START, name, strlen(name)) % CLASS_BUCKETS;
+    for (sb_registration_t *d = registration_buckets[bucket]; d; d = d->next) {
+        if (d->meta && d->meta->name && strcmp(d->meta->name, name) == 0) return d;
+    }
+    return NULL;
+}
+
+// Run the lazy registration for a class name if a descriptor exists and the
+// class is not registered yet. Reentrant lookups are allowed; concurrent
+// threads wait for the registering thread.
+static void ensure_registered(const char *name) {
+    if (!name || !name[0]) return;
+    sb_registration_t *d = NULL;
+    pthread_mutex_lock(&registration_mu);
+    d = registration_for_name_locked(name);
+    while (d && d->state == 1 && registering_descriptor != d) {
+        pthread_cond_wait(&registration_cv, &registration_mu);
+    }
+    if (d && d->state == 0) {
+        d->state = 1;
+        registering_descriptor = d;
+        void (*function)(void) = d->register_fn;
+        pthread_mutex_unlock(&registration_mu);
+        function();
+        pthread_mutex_lock(&registration_mu);
+        d->state = 2;
+        registering_descriptor = NULL;
+        pthread_cond_broadcast(&registration_cv);
+    }
+    pthread_mutex_unlock(&registration_mu);
+}
+
+void spacebound_keep_registrations(const void *const *records, size_t count) {
+    // Table-driven startup: the launcher hands us every descriptor so the
+    // linker keeps them; run their registration functions from one runtime
+    // pass instead of one module constructor per class.
+    for (size_t i = 0; i < count; i++) {
+        const sb_registration_t *record = records[i];
+        if (record && record->meta && record->meta->name) {
+            ensure_registered(record->meta->name);
+        }
+    }
+}
+
+static void mark_registration_roots(void) {
+    size_t count = registration_count();
+    for (size_t i = 0; i < count; i++) {
+        sb_registration_t *d = &sb_registrations_start[i];
+        if (!d->roots || d->root_count <= 0) continue;
+        for (int32_t j = 0; j < d->root_count; j++) {
+            sb_gc_visit(d->roots[j]);
+        }
+    }
 }
 
 // Every class is itself a java.lang.Class object, so it starts with that class.
@@ -745,6 +872,10 @@ static spacebound_class_t *outlined_class(const char *name);
 
 static spacebound_class_t *lookup(const char *name) {
     reg_t *r = find_registered(name);
+    if (!r) {
+        ensure_registered(name);
+        r = find_registered(name);
+    }
     return r ? r->cls : outlined_class(name);
 }
 
@@ -758,7 +889,7 @@ typedef struct iface_reg {
     struct iface_reg *next;
 } iface_reg_t;
 
-static iface_reg_t *iface_regs[CLASS_BUCKETS];
+static iface_reg_t **iface_regs;
 
 // Heap cells and class metadata are 8-byte aligned, so the low 3 bits are zero.
 static size_t address_hash(const void *p) {
@@ -778,7 +909,7 @@ static int address_identity_hash(const void *p) {
 // The next entry of a class after `after`, or its first one.
 static iface_reg_t *next_interfaces(const spacebound_class_t *cls, const iface_reg_t *after) {
     iface_reg_t *e = after ? after->next
-                           : __atomic_load_n(&iface_regs[address_hash(cls) % CLASS_BUCKETS], __ATOMIC_ACQUIRE);
+                           : __atomic_load_n(&SB_LAZY_TABLE(iface_regs, CLASS_BUCKETS)[address_hash(cls) % CLASS_BUCKETS], __ATOMIC_ACQUIRE);
     while (e && e->cls != cls) {
         e = e->next;
     }
@@ -797,7 +928,7 @@ void spacebound_register_interfaces(spacebound_class_t *cls, const char **names,
     e->cls = cls;
     e->names = names;
     e->count = count;
-    iface_reg_t **bucket = &iface_regs[address_hash(cls) % CLASS_BUCKETS];
+    iface_reg_t **bucket = &SB_LAZY_TABLE(iface_regs, CLASS_BUCKETS)[address_hash(cls) % CLASS_BUCKETS];
     pthread_mutex_lock(&class_tables_mu);
     e->next = *bucket;
     __atomic_store_n(bucket, e, __ATOMIC_RELEASE);
@@ -1233,7 +1364,6 @@ static void native_stack_bounds(void **top, size_t *size) {
 
 // What compiled methods compare their frame with. To stop the threads, a
 // collection sets that of each above all addresses.
-_Thread_local _Atomic(const char *) spacebound_stack_limit = NULL;
 // The real one. The stack of a thread doesn't move, so the thread looks it up
 // once, before it runs compiled code. On Linux, that reads a file for the main
 // thread.
@@ -5850,11 +5980,11 @@ typedef struct arrayclass {
     char name[];
 } arrayclass_t;
 
-static arrayclass_t *array_classes[CLASS_BUCKETS];
+static arrayclass_t **array_classes;
 
 static arrayclass_t *find_array_class(uint32_t hash, const char *elem, size_t elem_length, int is_ref, int dims) {
     size_t length = (size_t)dims + elem_length + (is_ref ? 2 : 0);
-    for (arrayclass_t *c = __atomic_load_n(&array_classes[hash % CLASS_BUCKETS], __ATOMIC_ACQUIRE); c; c = c->next) {
+    for (arrayclass_t *c = __atomic_load_n(&SB_LAZY_TABLE(array_classes, CLASS_BUCKETS)[hash % CLASS_BUCKETS], __ATOMIC_ACQUIRE); c; c = c->next) {
         if (c->hash == hash && strlen(c->name) == length && c->name[dims - 1] == '[' && c->name[dims] != '['
             && memcmp(c->name + dims + (is_ref ? 1 : 0), elem, elem_length) == 0)
         {
@@ -5910,16 +6040,18 @@ static spacebound_class_t *array_class_for(const char *elem, int is_ref, int dim
     }
     // Type checks look the class up by its name, so it is registered first.
     spacebound_register_class(&c->base);
-    c->next = array_classes[hash % CLASS_BUCKETS];
-    __atomic_store_n(&array_classes[hash % CLASS_BUCKETS], c, __ATOMIC_RELEASE);
+    c->next = SB_LAZY_TABLE(array_classes, CLASS_BUCKETS)[hash % CLASS_BUCKETS];
+    __atomic_store_n(&SB_LAZY_TABLE(array_classes, CLASS_BUCKETS)[hash % CLASS_BUCKETS], c, __ATOMIC_RELEASE);
     pthread_mutex_unlock(&lock);
     return &c->base;
 }
 
 // The class of the arrays of `elem`, which most programs make many of.
 static spacebound_class_t *array_class_of(const spacebound_class_t *elem) {
-    static _Atomic(arrayclass_t *) known[4096];
-    _Atomic(arrayclass_t *) *slot = &known[address_hash(elem) % (sizeof(known) / sizeof(known[0]))];
+    static _Atomic(arrayclass_t *) *known;
+    _Atomic(arrayclass_t *) *table = (_Atomic(arrayclass_t *) *)sb_lazy_table(
+        &known, 4096 * sizeof(_Atomic(arrayclass_t *)));
+    _Atomic(arrayclass_t *) *slot = &table[address_hash(elem) % 4096];
     arrayclass_t *c = atomic_load_explicit(slot, memory_order_acquire);
     if (c && atomic_load_explicit(&c->element, memory_order_relaxed) == elem) {
         return &c->base;
@@ -7323,7 +7455,7 @@ void *spacebound_module_packages(void *moduleObj) {
         }
     } else {
         for (int b = 0; b < CLASS_BUCKETS; b++) {
-            for (reg_t *r = registry[b]; r; r = r->next) {
+            for (reg_t *r = SB_LAZY_TABLE(registry, CLASS_BUCKETS)[b]; r; r = r->next) {
                 long length = module_pkg_length(r->cls, 2);
                 if (length < 0) {
                     continue;
@@ -7577,7 +7709,7 @@ static long package_length(const spacebound_class_t *cls, int loader) {
 void *spacebound_package_member(int loader, void *package) {
     const string_t *wanted = package;
     for (int b = 0; b < CLASS_BUCKETS; b++) {
-        for (reg_t *each = registry[b]; each; each = each->next) {
+        for (reg_t *each = SB_LAZY_TABLE(registry, CLASS_BUCKETS)[b]; each; each = each->next) {
             long length = package_length(each->cls, loader);
             if (length != string_utf8_length(wanted)) {
                 continue;
@@ -7599,7 +7731,7 @@ void *spacebound_package_names(int loader) {
     size_t length = 0;
     FILE *out = open_memstream(&text, &length);
     for (int b = 0; out && b < CLASS_BUCKETS; b++) {
-        for (reg_t *each = registry[b]; each; each = each->next) {
+        for (reg_t *each = SB_LAZY_TABLE(registry, CLASS_BUCKETS)[b]; each; each = each->next) {
             long count = package_length(each->cls, loader);
             if (count < 0) {
                 continue;
@@ -8149,13 +8281,18 @@ enum { MEMO_NAME, MEMO_CLASS, MEMO_METHOD, MEMO_CONSTRUCTOR, MEMO_FIELD, MEMO_ME
 
 #define REFLECT_MEMOS 16384
 
-static _Atomic(reflect_memo_t *) reflect_memos[REFLECT_MEMOS];
+static _Atomic(reflect_memo_t *) *reflect_memos;
 // Entries kept since the last collection, whose values can be new objects.
 static _Atomic(reflect_memo_t *) young_memos = NULL;
 
+static _Atomic(reflect_memo_t *) *reflect_memo_table(void) {
+    return (_Atomic(reflect_memo_t *) *)sb_lazy_table(
+        &reflect_memos, (size_t)REFLECT_MEMOS * sizeof(_Atomic(reflect_memo_t *)));
+}
+
 static _Atomic(reflect_memo_t *) *reflect_memo_bucket(const spacebound_class_t *cls, int kind, int index) {
     uint64_t hash = ((uintptr_t)cls >> 4) * 31 + (uint64_t)(uint32_t)index * 5 + (uint64_t)kind;
-    return &reflect_memos[hash * 0x9E3779B97F4A7C15u >> 50];
+    return &reflect_memo_table()[hash * 0x9E3779B97F4A7C15u >> 50];
 }
 
 static void *reflect_memo_in(reflect_memo_t *entry, const spacebound_class_t *cls, int kind, int index) {
@@ -9374,14 +9511,26 @@ static void *cached_number_box(spacebound_class_t *meta, int64_t bits) {
     return fill_number_box(alloc_immortal(16), meta, bits);
 }
 
+// Lazily fill one immutable small-value box cache. The box is initialized
+// before its pointer is published with release semantics, and readers acquire
+// the pointer before using the box. This keeps JLS 5.1.7 identity across
+// concurrent first use without a lock on the common path.
+static void *cached_box_slot(_Atomic(void *) *slot, spacebound_class_t *meta, int64_t bits) {
+    void *box = atomic_load_explicit(slot, memory_order_acquire);
+    if (box) return box;
+    void *fresh = cached_number_box(meta, bits);
+    void *expected = NULL;
+    if (!atomic_compare_exchange_strong_explicit(
+            slot, &expected, fresh, memory_order_release, memory_order_acquire)) {
+        return expected;
+    }
+    return fresh;
+}
+
 void *spacebound_integer_valueof(int value) {
     if (value >= -128 && value <= 127) {
-        static void *cache[256];
-        int idx = value + 128;
-        if (!cache[idx]) {
-            cache[idx] = cached_number_box(&spacebound_Integer_class, (int32_t)value);
-        }
-        return cache[idx];
+        static _Atomic(void *) cache[256];
+        return cached_box_slot(&cache[value + 128], &spacebound_Integer_class, (int32_t)value);
     }
     return alloc_number_box(&spacebound_Integer_class, (int32_t)value);
 }
@@ -9411,12 +9560,8 @@ int spacebound_integer_equals(void *recv, void *other) {
 
 void *spacebound_long_valueof(long long value) {
     if (value >= -128 && value <= 127) {
-        static void *cache[256];
-        int idx = (int)value + 128;
-        if (!cache[idx]) {
-            cache[idx] = cached_number_box(&spacebound_Long_class, value);
-        }
-        return cache[idx];
+        static _Atomic(void *) cache[256];
+        return cached_box_slot(&cache[(int)value + 128], &spacebound_Long_class, value);
     }
     return alloc_number_box(&spacebound_Long_class, value);
 }
@@ -9431,12 +9576,8 @@ long long spacebound_long_longvalue(void *obj) {
 
 void *spacebound_byte_valueof(int value) {
     value = (int)(int8_t)value;
-    static void *cache[256];
-    int idx = value + 128;
-    if (!cache[idx]) {
-        cache[idx] = cached_number_box(&spacebound_Byte_class, (int8_t)value);
-    }
-    return cache[idx];
+    static _Atomic(void *) cache[256];
+    return cached_box_slot(&cache[value + 128], &spacebound_Byte_class, (int8_t)value);
 }
 
 int spacebound_byte_bytevalue(void *obj) {
@@ -9450,12 +9591,8 @@ int spacebound_byte_bytevalue(void *obj) {
 void *spacebound_short_valueof(int value) {
     value = (int)(int16_t)value;
     if (value >= -128 && value <= 127) {
-        static void *cache[256];
-        int idx = value + 128;
-        if (!cache[idx]) {
-            cache[idx] = cached_number_box(&spacebound_Short_class, (int16_t)value);
-        }
-        return cache[idx];
+        static _Atomic(void *) cache[256];
+        return cached_box_slot(&cache[value + 128], &spacebound_Short_class, (int16_t)value);
     }
     return alloc_number_box(&spacebound_Short_class, (int16_t)value);
 }
@@ -9471,11 +9608,8 @@ int spacebound_short_shortvalue(void *obj) {
 void *spacebound_character_valueof(int code) {
     code = (uint16_t)code;
     if (code <= 127) {
-        static void *cache[128];
-        if (!cache[code]) {
-            cache[code] = cached_number_box(&spacebound_Character_class, (uint16_t)code);
-        }
-        return cache[code];
+        static _Atomic(void *) cache[128];
+        return cached_box_slot(&cache[code], &spacebound_Character_class, (uint16_t)code);
     }
     return alloc_number_box(&spacebound_Character_class, (uint16_t)code);
 }
@@ -10137,18 +10271,18 @@ static void *boolean_boxed(int value) {
 }
 
 static void *boolean_singleton(int value) {
-    static void *true_box;
-    static void *false_box;
-    if (value) {
-        if (!true_box) {
-            true_box = boolean_boxed(1);
-        }
-        return true_box;
+    static _Atomic(void *) true_box;
+    static _Atomic(void *) false_box;
+    _Atomic(void *) *slot = value ? &true_box : &false_box;
+    void *box = atomic_load_explicit(slot, memory_order_acquire);
+    if (box) return box;
+    void *fresh = boolean_boxed(value ? 1 : 0);
+    void *expected = NULL;
+    if (!atomic_compare_exchange_strong_explicit(
+            slot, &expected, fresh, memory_order_release, memory_order_acquire)) {
+        return expected;
     }
-    if (!false_box) {
-        false_box = boolean_boxed(0);
-    }
-    return false_box;
+    return fresh;
 }
 
 int spacebound_boolean_boolean_value(void *obj) {
@@ -10221,10 +10355,10 @@ typedef struct enum_binding {
 } enum_binding_t;
 
 static enum_binding_t *enum_bindings = NULL;
-static enum_binding_t *enum_binding_buckets[CLASS_BUCKETS];
+static enum_binding_t **enum_binding_buckets;
 
 static enum_binding_t **enum_binding_bucket(const spacebound_class_t *cls) {
-    return &enum_binding_buckets[address_hash(cls) % CLASS_BUCKETS];
+    return &SB_LAZY_TABLE(enum_binding_buckets, CLASS_BUCKETS)[address_hash(cls) % CLASS_BUCKETS];
 }
 
 static enum_binding_t *find_enum_binding(spacebound_class_t *cls, const char *name) {
@@ -10302,7 +10436,7 @@ typedef struct enum_init {
     struct enum_init *next;
 } enum_init_t;
 
-static enum_init_t *enum_inits[CLASS_BUCKETS];
+static enum_init_t **enum_inits;
 
 void spacebound_enum_bind_init(spacebound_class_t *cls, void (*guard)(void)) {
     enum_init_t *e = malloc(sizeof(enum_init_t));
@@ -10312,7 +10446,7 @@ void spacebound_enum_bind_init(spacebound_class_t *cls, void (*guard)(void)) {
     }
     e->cls = cls;
     e->guard = guard;
-    enum_init_t **bucket = &enum_inits[address_hash(cls) % CLASS_BUCKETS];
+    enum_init_t **bucket = &SB_LAZY_TABLE(enum_inits, CLASS_BUCKETS)[address_hash(cls) % CLASS_BUCKETS];
     e->next = *bucket;
     *bucket = e;
 }
@@ -10416,7 +10550,7 @@ static enum_binding_t *find_enum_binding_n(spacebound_class_t *cls, const char *
 // is enough. An array class has none.
 static void initialize_class(spacebound_class_t *cls) {
     for (spacebound_class_t *c = cls; c; c = c->super) {
-        for (enum_init_t *e = enum_inits[address_hash(c) % CLASS_BUCKETS]; e; e = e->next) {
+        for (enum_init_t *e = SB_LAZY_TABLE(enum_inits, CLASS_BUCKETS)[address_hash(c) % CLASS_BUCKETS]; e; e = e->next) {
             if (e->cls == c) {
                 if (!e->guard) {
                     char name[512];
@@ -10441,7 +10575,7 @@ typedef struct instance_size {
     struct instance_size *next;
 } instance_size_t;
 
-static instance_size_t *instance_sizes[CLASS_BUCKETS];
+static instance_size_t **instance_sizes;
 
 void spacebound_register_instance_size(spacebound_class_t *cls, int64_t size) {
     // Runs in module constructors, before any other thread exists.
@@ -10450,14 +10584,14 @@ void spacebound_register_instance_size(spacebound_class_t *cls, int64_t size) {
         fprintf(stderr, "spacebound: out of memory\n");
         exit(1);
     }
-    instance_size_t **bucket = &instance_sizes[address_hash(cls) % CLASS_BUCKETS];
+    instance_size_t **bucket = &SB_LAZY_TABLE(instance_sizes, CLASS_BUCKETS)[address_hash(cls) % CLASS_BUCKETS];
     *e = (instance_size_t){cls, size, *bucket};
     *bucket = e;
 }
 
 // Or 0, for a class that no compiled module registered.
 static int64_t registered_instance_size(const spacebound_class_t *cls) {
-    for (instance_size_t *e = instance_sizes[address_hash(cls) % CLASS_BUCKETS]; e; e = e->next) {
+    for (instance_size_t *e = SB_LAZY_TABLE(instance_sizes, CLASS_BUCKETS)[address_hash(cls) % CLASS_BUCKETS]; e; e = e->next) {
         if (e->cls == cls) {
             return e->size;
         }
@@ -11212,34 +11346,51 @@ typedef struct monitor_node {
     struct monitor_node *young_next;
 } monitor_node_t;
 
-static monitor_node_t **monitor_table = NULL;
-static size_t monitor_buckets = 0;
-static size_t monitor_count = 0;
-static pthread_mutex_t spacebound_monitors_mu = PTHREAD_MUTEX_INITIALIZER;
-// Nodes made since the last collection. Guarded by spacebound_monitors_mu.
-static monitor_node_t *young_monitors = NULL;
+// The table of monitors is split by address into segments that lock on
+// their own, so threads that lock different objects rarely wait for each
+// other. A collection runs with every other thread stopped, and reads the
+// segments without their locks.
+#define MONITOR_SEGMENTS 256
+typedef struct {
+    pthread_mutex_t mu;
+    monitor_node_t **table;
+    size_t buckets;
+    size_t count;
+    monitor_node_t *young; // nodes made since the last collection, guarded by mu
+} monitor_segment_t;
+
+static monitor_segment_t monitor_segments[MONITOR_SEGMENTS] = {
+    [0 ... MONITOR_SEGMENTS - 1] = {.mu = PTHREAD_MUTEX_INITIALIZER},
+};
+
+// The top bits of the hash pick the segment, and the low bits the bucket.
+static monitor_segment_t *monitor_segment(const void *obj) {
+    return &monitor_segments[address_hash(obj) >> (sizeof(size_t) * 8 - 8)];
+}
 
 // The node stays valid until the caller's next poll or allocation, and for
 // as long as it has an owner or users.
 static monitor_node_t *spacebound_monitor_for(void *obj) {
-    pthread_mutex_lock(&spacebound_monitors_mu);
-    if (monitor_buckets > 0) {
-        for (monitor_node_t *n = monitor_table[address_hash(obj) & (monitor_buckets - 1)]; n; n = n->next) {
+    monitor_segment_t *segment = monitor_segment(obj);
+    size_t hash = address_hash(obj);
+    pthread_mutex_lock(&segment->mu);
+    if (segment->buckets > 0) {
+        for (monitor_node_t *n = segment->table[hash & (segment->buckets - 1)]; n; n = n->next) {
             if (n->obj == obj) {
-                pthread_mutex_unlock(&spacebound_monitors_mu);
+                pthread_mutex_unlock(&segment->mu);
                 return n;
             }
         }
     }
-    if (monitor_count >= monitor_buckets) {
-        size_t buckets = monitor_buckets ? monitor_buckets * 2 : 64;
+    if (segment->count >= segment->buckets) {
+        size_t buckets = segment->buckets ? segment->buckets * 2 : 8;
         monitor_node_t **table = calloc(buckets, sizeof(monitor_node_t *));
         if (!table) {
             fprintf(stderr, "spacebound: out of memory\n");
             exit(1);
         }
-        for (size_t i = 0; i < monitor_buckets; i++) {
-            monitor_node_t *n = monitor_table[i];
+        for (size_t i = 0; i < segment->buckets; i++) {
+            monitor_node_t *n = segment->table[i];
             while (n) {
                 monitor_node_t *next = n->next;
                 size_t slot = address_hash(n->obj) & (buckets - 1);
@@ -11248,9 +11399,9 @@ static monitor_node_t *spacebound_monitor_for(void *obj) {
                 n = next;
             }
         }
-        free(monitor_table);
-        monitor_table = table;
-        monitor_buckets = buckets;
+        free(segment->table);
+        segment->table = table;
+        segment->buckets = buckets;
     }
     monitor_node_t *n = calloc(1, sizeof(monitor_node_t));
     if (!n) {
@@ -11260,13 +11411,13 @@ static monitor_node_t *spacebound_monitor_for(void *obj) {
     pthread_mutex_init(&n->mu, NULL);
     pthread_cond_init(&n->entry, NULL);
     n->obj = obj;
-    size_t slot = address_hash(obj) & (monitor_buckets - 1);
-    n->next = monitor_table[slot];
-    monitor_table[slot] = n;
-    n->young_next = young_monitors;
-    young_monitors = n;
-    monitor_count++;
-    pthread_mutex_unlock(&spacebound_monitors_mu);
+    size_t slot = hash & (segment->buckets - 1);
+    n->next = segment->table[slot];
+    segment->table[slot] = n;
+    n->young_next = segment->young;
+    segment->young = n;
+    segment->count++;
+    pthread_mutex_unlock(&segment->mu);
     return n;
 }
 
@@ -11477,6 +11628,46 @@ int spacebound_thread_interrupted(void) {
     return atomic_compare_exchange_strong(&self->interrupted, &expected, 0);
 }
 
+// The monitors that this thread holds, the last entered last, so that an
+// exit or a reentry finds its node without the table. An object locked
+// with more held than this has no entry and is found in the table. A held
+// object stays (its node pins it) and its node stays (it has an owner).
+#define HELD_MONITORS 16
+typedef struct {
+    void *obj;
+    monitor_node_t *node;
+} held_monitor_t;
+static _Thread_local held_monitor_t held_monitors[HELD_MONITORS];
+static _Thread_local int held_count;
+
+static monitor_node_t *held_node(const void *obj) {
+    for (int i = held_count - 1; i >= 0; i--) {
+        if (held_monitors[i].obj == obj) {
+            return held_monitors[i].node;
+        }
+    }
+    return NULL;
+}
+
+static void hold(void *obj, monitor_node_t *n) {
+    if (held_count < HELD_MONITORS) {
+        held_monitors[held_count++] = (held_monitor_t){obj, n};
+    }
+}
+
+// Bytecode may exit monitors in another order than it entered them.
+static void unhold(const void *obj) {
+    for (int i = held_count - 1; i >= 0; i--) {
+        if (held_monitors[i].obj == obj) {
+            for (int j = i + 1; j < held_count; j++) {
+                held_monitors[j - 1] = held_monitors[j];
+            }
+            held_count--;
+            return;
+        }
+    }
+}
+
 // Caller holds n->mu and is not the owner. Returns owning the monitor.
 static void monitor_acquire(monitor_node_t *n, void *self, int depth) {
     while (atomic_load(&n->owner)) {
@@ -11522,15 +11713,18 @@ void *spacebound_management_monitor_awaited(void *thread) {
 // The object with this number of those that a thread has locked, or NULL.
 void *spacebound_management_monitor_of(void *thread, int index) {
     void *obj = NULL;
-    pthread_mutex_lock(&spacebound_monitors_mu);
-    for (size_t i = 0; i < monitor_buckets && !obj; i++) {
-        for (monitor_node_t *n = monitor_table[i]; n && !obj; n = n->next) {
-            if (atomic_load(&n->owner) == thread && index-- == 0) {
-                obj = n->obj;
+    for (size_t k = 0; k < MONITOR_SEGMENTS && !obj; k++) {
+        monitor_segment_t *segment = &monitor_segments[k];
+        pthread_mutex_lock(&segment->mu);
+        for (size_t i = 0; i < segment->buckets && !obj; i++) {
+            for (monitor_node_t *n = segment->table[i]; n && !obj; n = n->next) {
+                if (atomic_load(&n->owner) == thread && index-- == 0) {
+                    obj = n->obj;
+                }
             }
         }
+        pthread_mutex_unlock(&segment->mu);
     }
-    pthread_mutex_unlock(&spacebound_monitors_mu);
     return obj;
 }
 
@@ -11544,7 +11738,12 @@ void spacebound_monitor_enter(void *obj) {
         spacebound_throw_builtin("java/lang/NullPointerException", NULL);
         return;
     }
-    monitor_node_t *n = spacebound_monitor_for(obj);
+    monitor_node_t *n = held_node(obj);
+    if (n) {
+        n->depth++;
+        return;
+    }
+    n = spacebound_monitor_for(obj);
     void *self = spacebound_thread_self();
     if (atomic_load(&n->owner) == self) {
         n->depth++;
@@ -11554,6 +11753,7 @@ void spacebound_monitor_enter(void *obj) {
     if (!atomic_load(&n->owner)) {
         monitor_acquire(n, self, 1);
         pthread_mutex_unlock(&n->mu);
+        hold(obj, n);
         return;
     }
     n->users++;
@@ -11568,6 +11768,7 @@ void spacebound_monitor_enter(void *obj) {
     set_wanted_monitor(self, NULL);
     atomic_store(&((spacebound_thread_obj_t *)self)->waits, RUNS);
     n->users--; // not before leaving: a collection may be reading it
+    hold(obj, n);
 }
 
 int spacebound_thread_holds_lock(void *obj) {
@@ -11575,7 +11776,7 @@ int spacebound_thread_holds_lock(void *obj) {
         spacebound_throw_builtin("java/lang/NullPointerException", NULL);
         return 0;
     }
-    return atomic_load(&spacebound_monitor_for(obj)->owner) == spacebound_thread_self();
+    return held_node(obj) || atomic_load(&spacebound_monitor_for(obj)->owner) == spacebound_thread_self();
 }
 
 // The node if this thread owns the monitor of `obj`. Otherwise throws and
@@ -11585,7 +11786,11 @@ static monitor_node_t *monitor_owned(void *obj, const char *message) {
         spacebound_throw_builtin("java/lang/NullPointerException", NULL);
         return NULL;
     }
-    monitor_node_t *n = spacebound_monitor_for(obj);
+    monitor_node_t *n = held_node(obj);
+    if (n) {
+        return n;
+    }
+    n = spacebound_monitor_for(obj);
     if (atomic_load(&n->owner) != (void *)spacebound_thread_self()) {
         spacebound_throw_builtin("java/lang/IllegalMonitorStateException", message);
         return NULL;
@@ -11598,6 +11803,7 @@ void spacebound_monitor_exit(void *obj) {
     if (!n || --n->depth > 0) {
         return;
     }
+    unhold(obj);
     pthread_mutex_lock(&n->mu);
     monitor_release(n);
     pthread_mutex_unlock(&n->mu);
@@ -15719,18 +15925,18 @@ typedef struct reflect_reg {
 } reflect_reg_t;
 
 static reflect_reg_t *reflect_registry = NULL;
-static reflect_reg_t *reflect_by_class[CLASS_BUCKETS];
-static reflect_reg_t *reflect_by_name[CLASS_BUCKETS];
+static reflect_reg_t **reflect_by_class;
+static reflect_reg_t **reflect_by_name;
 
 static reflect_reg_t **reflect_name_bucket(const char *name) {
-    return &reflect_by_name[name_hash(NAME_HASH_START, name, strlen(name)) % CLASS_BUCKETS];
+    return &SB_LAZY_TABLE(reflect_by_name, CLASS_BUCKETS)[name_hash(NAME_HASH_START, name, strlen(name)) % CLASS_BUCKETS];
 }
 
 static void add_reflection(reflect_reg_t *reg) {
     const spacebound_class_t *cls = reg->bundle.declaring;
     reg->next = reflect_registry;
     reflect_registry = reg;
-    reflect_reg_t **bucket = &reflect_by_class[address_hash(cls) % CLASS_BUCKETS];
+    reflect_reg_t **bucket = &SB_LAZY_TABLE(reflect_by_class, CLASS_BUCKETS)[address_hash(cls) % CLASS_BUCKETS];
     reg->by_class = *bucket;
     *bucket = reg;
     if (cls->name) {
@@ -15786,10 +15992,15 @@ typedef struct {
 static reflect_reg_t *bundle_for_name(const char *binaryName);
 
 static reflect_reg_t *bundle_for(spacebound_class_t *declaring) {
-    for (reflect_reg_t *r = reflect_by_class[address_hash(declaring) % CLASS_BUCKETS]; r; r = r->by_class) {
-        if (r->bundle.declaring == declaring) {
-            return r;
+    for (int attempt = 0; attempt < 2; attempt++) {
+        for (reflect_reg_t *r = SB_LAZY_TABLE(reflect_by_class, CLASS_BUCKETS)[address_hash(declaring) % CLASS_BUCKETS];
+             r; r = r->by_class) {
+            if (r->bundle.declaring == declaring) {
+                return r;
+            }
         }
+        if (!declaring || !declaring->name || attempt > 0) break;
+        ensure_registered(declaring->name);
     }
     return NULL;
 }
@@ -16725,11 +16936,11 @@ typedef struct direct_iface_reg {
     _Atomic(spacebound_class_t **) classes; // for `names`, once asked for
 } direct_iface_reg_t;
 
-static direct_iface_reg_t *direct_iface_regs[CLASS_BUCKETS];
+static direct_iface_reg_t **direct_iface_regs;
 
 static direct_iface_reg_t *direct_interfaces_of(const spacebound_class_t *cls) {
     direct_iface_reg_t *e =
-        __atomic_load_n(&direct_iface_regs[address_hash(cls) % CLASS_BUCKETS], __ATOMIC_ACQUIRE);
+        __atomic_load_n(&SB_LAZY_TABLE(direct_iface_regs, CLASS_BUCKETS)[address_hash(cls) % CLASS_BUCKETS], __ATOMIC_ACQUIRE);
     while (e && e->cls != cls) {
         e = e->next;
     }
@@ -16749,7 +16960,7 @@ void spacebound_register_direct_interfaces(spacebound_class_t *cls, const char *
     e->names = names;
     e->count = count;
     atomic_init(&e->classes, NULL);
-    direct_iface_reg_t **bucket = &direct_iface_regs[address_hash(cls) % CLASS_BUCKETS];
+    direct_iface_reg_t **bucket = &SB_LAZY_TABLE(direct_iface_regs, CLASS_BUCKETS)[address_hash(cls) % CLASS_BUCKETS];
     e->next = *bucket;
     __atomic_store_n(bucket, e, __ATOMIC_RELEASE);
 }
@@ -17071,6 +17282,7 @@ static void add_all_interfaces(const char *name, const char **all, int *count) {
             return;
         }
     }
+    ensure_registered(name);
     reg_t *known = find_registered(name);
     if (!known || *count == 256) {
         return;
@@ -18421,10 +18633,14 @@ static reflect_reg_t *bundle_for_name(const char *binaryName) {
     if (!binaryName) {
         return NULL;
     }
-    for (reflect_reg_t *r = *reflect_name_bucket(binaryName); r; r = r->by_name) {
-        if (strcmp(r->bundle.declaring->name, binaryName) == 0) {
-            return r;
+    for (int attempt = 0; attempt < 2; attempt++) {
+        for (reflect_reg_t *r = *reflect_name_bucket(binaryName); r; r = r->by_name) {
+            if (strcmp(r->bundle.declaring->name, binaryName) == 0) {
+                return r;
+            }
         }
+        if (attempt > 0) break;
+        ensure_registered(binaryName);
     }
     return NULL;
 }
@@ -33798,6 +34014,7 @@ typedef struct {
 // can hold it while the world is stopped.
 static reference_list_t met_references;
 static reference_list_t cleared_references;
+static pthread_mutex_t met_references_mu = PTHREAD_MUTEX_INITIALIZER;
 static pthread_mutex_t cleared_mu = PTHREAD_MUTEX_INITIALIZER;
 static atomic_size_t cleared_count;
 
@@ -33946,8 +34163,11 @@ static void sb_gc_scan_object(void *obj, size_t cell) {
             if (sb_gc_updating || (soft && (sb_gc_young || !atomic_load(&sb_gc_clearing_soft)))) {
                 count += 2; // the referent, too, can have moved
             } else {
+                pthread_mutex_lock(&met_references_mu);
                 reference_list_push(&met_references, obj);
-                // Marking skips these; an old reference's can point to a new object.
+                pthread_mutex_unlock(&met_references_mu);
+                // Marking skips these; an old reference's can point to a new
+                // object. Only the serial root and card scans remember.
                 sb_gc_remember((char *)obj + refs[count + 1]);
                 sb_gc_remember((char *)obj + refs[count + 2]);
             }
@@ -33988,6 +34208,7 @@ static void library_visit_references(void); // in sb_library.h
 
 static void sb_gc_mark_roots(void) {
     forget_text_places();
+    mark_registration_roots();
     for (static_roots_t *e = static_roots; e; e = e->next) {
         for (int i = 0; i < e->count; i++) {
             sb_gc_visit(e->fields[i]);
@@ -33999,13 +34220,14 @@ static void sb_gc_mark_roots(void) {
     for (enum_binding_t *b = enum_bindings; b; b = b->next) {
         sb_gc_mark((uintptr_t)b->cached);
     }
+    _Atomic(reflect_memo_t *) *memos = __atomic_load_n(&reflect_memos, __ATOMIC_ACQUIRE);
     if (sb_gc_young_tables()) {
         for (reflect_memo_t *entry = atomic_load(&young_memos); entry; entry = entry->young_next) {
             sb_gc_visit(&entry->value);
         }
-    } else {
+    } else if (memos) { // made on the first memo
         for (int i = 0; i < REFLECT_MEMOS; i++) {
-            for (reflect_memo_t *entry = atomic_load(&reflect_memos[i]); entry; entry = entry->next) {
+            for (reflect_memo_t *entry = atomic_load(&memos[i]); entry; entry = entry->next) {
                 sb_gc_visit(&entry->value);
             }
         }
@@ -34038,15 +34260,19 @@ static void sb_gc_mark_roots(void) {
     sb_gc_mark((uintptr_t)atomic_load(&exit_action));
     // An owned or contended monitor keeps its object, so that the exit
     // finds the same monitor again.
-    if (sb_gc_young_tables()) {
-        for (monitor_node_t *n = young_monitors; n; n = n->young_next) {
-            if (atomic_load(&n->owner) || n->users > 0) {
-                sb_gc_mark((uintptr_t)n->obj);
+    int young_monitors = sb_gc_young_tables();
+    for (size_t k = 0; k < MONITOR_SEGMENTS; k++) {
+        monitor_segment_t *segment = &monitor_segments[k];
+        if (young_monitors) {
+            for (monitor_node_t *n = segment->young; n; n = n->young_next) {
+                if (atomic_load(&n->owner) || n->users > 0) {
+                    sb_gc_mark((uintptr_t)n->obj);
+                }
             }
+            continue;
         }
-    } else {
-        for (size_t i = 0; i < monitor_buckets; i++) {
-            for (monitor_node_t *n = monitor_table[i]; n; n = n->next) {
+        for (size_t i = 0; i < segment->buckets; i++) {
+            for (monitor_node_t *n = segment->table[i]; n; n = n->next) {
                 if (atomic_load(&n->owner) || n->users > 0) {
                     sb_gc_mark((uintptr_t)n->obj);
                 }
@@ -34083,13 +34309,17 @@ static void sb_gc_pin_keys(void) {
             }
         }
     }
-    if (sb_gc_young_tables()) {
-        for (monitor_node_t *n = young_monitors; n; n = n->young_next) {
-            sb_gc_pin(n->obj);
+    int young_monitors = sb_gc_young_tables();
+    for (size_t k = 0; k < MONITOR_SEGMENTS; k++) {
+        monitor_segment_t *segment = &monitor_segments[k];
+        if (young_monitors) {
+            for (monitor_node_t *n = segment->young; n; n = n->young_next) {
+                sb_gc_pin(n->obj);
+            }
+            continue;
         }
-    } else {
-        for (size_t i = 0; i < monitor_buckets; i++) {
-            for (monitor_node_t *n = monitor_table[i]; n; n = n->next) {
+        for (size_t i = 0; i < segment->buckets; i++) {
+            for (monitor_node_t *n = segment->table[i]; n; n = n->next) {
                 sb_gc_pin(n->obj);
             }
         }
@@ -34098,7 +34328,9 @@ static void sb_gc_pin_keys(void) {
 
 static void sb_gc_forget_young(void) {
     young_records = NULL;
-    young_monitors = NULL;
+    for (size_t k = 0; k < MONITOR_SEGMENTS; k++) {
+        monitor_segments[k].young = NULL;
+    }
     young_interned = NULL;
     atomic_store(&young_memos, NULL);
 }
@@ -34294,27 +34526,33 @@ static void sb_gc_clear_weak(void) {
             }
         }
     }
-    if (sb_gc_young_tables()) {
-        for (monitor_node_t **young = &young_monitors; *young;) {
-            monitor_node_t *n = *young;
-            if (sb_gc_is_live(n->obj)) {
-                young = &n->young_next;
-                continue;
+    // A young collection frees only new nodes; their objects are the only
+    // ones that can be dead. A full one also forgets the young lists below.
+    int young_monitors = sb_gc_young_tables();
+    for (size_t k = 0; k < MONITOR_SEGMENTS; k++) {
+        monitor_segment_t *segment = &monitor_segments[k];
+        if (young_monitors) {
+            for (monitor_node_t **young = &segment->young; *young;) {
+                monitor_node_t *n = *young;
+                if (sb_gc_is_live(n->obj)) {
+                    young = &n->young_next;
+                    continue;
+                }
+                *young = n->young_next;
+                monitor_node_t **link = &segment->table[address_hash(n->obj) & (segment->buckets - 1)];
+                while (*link != n) {
+                    link = &(*link)->next;
+                }
+                *link = n->next;
+                segment->count--;
+                pthread_mutex_destroy(&n->mu);
+                pthread_cond_destroy(&n->entry);
+                free(n);
             }
-            *young = n->young_next;
-            monitor_node_t **link = &monitor_table[address_hash(n->obj) & (monitor_buckets - 1)];
-            while (*link != n) {
-                link = &(*link)->next;
-            }
-            *link = n->next;
-            monitor_count--;
-            pthread_mutex_destroy(&n->mu);
-            pthread_cond_destroy(&n->entry);
-            free(n);
+            continue;
         }
-    } else {
-        for (size_t i = 0; i < monitor_buckets; i++) {
-            monitor_node_t **link = &monitor_table[i];
+        for (size_t i = 0; i < segment->buckets; i++) {
+            monitor_node_t **link = &segment->table[i];
             while (*link) {
                 monitor_node_t *n = *link;
                 if (sb_gc_is_live(n->obj)) {
@@ -34322,7 +34560,7 @@ static void sb_gc_clear_weak(void) {
                     continue;
                 }
                 *link = n->next;
-                monitor_count--;
+                segment->count--;
                 pthread_mutex_destroy(&n->mu);
                 pthread_cond_destroy(&n->entry);
                 free(n);

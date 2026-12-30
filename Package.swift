@@ -12,18 +12,29 @@ let package = Package(
         .package(url: "https://github.com/weichsel/ZIPFoundation", from: "0.9.19"),
     ],
     targets: [
+        .target(name: "Hashing"),
         .target(
             name: "ClassFile",
             dependencies: [
-                "Cache",
+                "Hashing",
+                "Library",
                 .product(name: "ZIPFoundation", package: "ZIPFoundation")
             ]
         ),
         .target(name: "Analysis", dependencies: ["ClassFile", "Cache"]),
         .target(name: "Optimizer", dependencies: ["ClassFile", "Analysis"]),
         .target(name: "Codegen", dependencies: ["Cache", "ClassFile", "Analysis", "Optimizer"]),
-        .target(name: "Cache"),
-        .target(name: "Driver", dependencies: ["Cache", "ClassFile", "Analysis", "Codegen", "Optimizer"]),
+        .target(name: "Cache", dependencies: ["Hashing"]),
+        .target(name: "BuildSupport", dependencies: ["Analysis", "ClassFile", "Hashing"]),
+        .target(name: "SpringSupport", dependencies: ["Analysis", "ClassFile", "BuildSupport"]),
+        .target(name: "SwiftInterop", dependencies: ["Analysis", "ClassFile", "BuildSupport"]),
+        .target(
+            name: "Driver",
+            dependencies: [
+                "BuildSupport", "SpringSupport", "SwiftInterop",
+                "Cache", "ClassFile", "Analysis", "Codegen", "Optimizer"
+            ]
+        ),
         .target(name: "Library"),
         .executableTarget(
             name: "spacebound",
@@ -33,6 +44,7 @@ let package = Package(
                 "Codegen",
                 "Cache",
                 "Driver",
+                "BuildSupport",
                 "Library",
                 .product(name: "ArgumentParser", package: "swift-argument-parser"),
             ],
@@ -43,8 +55,12 @@ let package = Package(
             dependencies: ["ClassFile"],
             path: "Tests/SpaceboundTestSupport"
         ),
-        .testTarget(name: "DriverTests", dependencies: ["Cache", "Driver", "SpaceboundTestSupport"]),
-        .testTarget(name: "CLITests", dependencies: ["Driver", "spacebound"]),
+        .testTarget(
+            name: "DriverTests",
+            dependencies: ["Cache", "Driver", "SpaceboundTestSupport", "spacebound"]),
+        .testTarget(
+            name: "CLITests",
+            dependencies: ["Driver", "SpaceboundTestSupport", "spacebound"]),
         .testTarget(name: "ClassFileTests", dependencies: ["ClassFile"]),
         .testTarget(
             name: "AnalysisTests", dependencies: ["Analysis", "ClassFile", "SpaceboundTestSupport"]),

@@ -1,0 +1,59 @@
+{
+  "provenance": {
+    "date": "2026-12-29",
+    "host": "macOS arm64 (Apple M1 Pro, 10 cores), macOS 27.3, Swift 6.4.4, Apple Clang 21.0.0",
+    "jdk": "Amazon Corretto 21.0.11.10.1",
+    "note": "Budgets are deliberately loose so shared CI runners do not flake. Re-measure on the pinned CI runner before changing a ceiling."
+  },
+  "compile": [
+    {
+      "name": "langcore-cold",
+      "fixture": "fixtures/core/src",
+      "main_class": "LangCore",
+      "release": 21,
+      "flags": ["-O0"],
+      "default_jdk": true,
+      "repeats": 3,
+      "budget_seconds": 30.0
+    },
+    {
+      "name": "langcore-warm-noop",
+      "fixture": "fixtures/core/src",
+      "main_class": "LangCore",
+      "release": 21,
+      "flags": ["-O0"],
+      "default_jdk": true,
+      "repeats": 3,
+      "budget_seconds": 2.0
+    }
+  ],
+  "binary_size": [
+    {
+      "name": "ops-O0",
+      "fixture": "fixtures/phase4/src",
+      "main_class": "Ops",
+      "release": 17,
+      "flags": ["-O0"],
+      "default_jdk": false,
+      "budget_bytes": 450000
+    },
+    {
+      "name": "ops-O2",
+      "fixture": "fixtures/phase4/src",
+      "main_class": "Ops",
+      "release": 17,
+      "flags": ["-O2"],
+      "default_jdk": false,
+      "budget_bytes": 450000
+    },
+    {
+      "name": "langcore-O0",
+      "fixture": "fixtures/core/src",
+      "main_class": "LangCore",
+      "release": 21,
+      "flags": ["-O0"],
+      "default_jdk": true,
+      "budget_bytes": 10000000
+    }
+  ]
+}

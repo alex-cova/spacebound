@@ -3,6 +3,7 @@ import ClassFile
 import Analysis
 import Codegen
 import Foundation
+import BuildSupport
 
 /// One loaded `--lib` dependency: metadata plus the resolved archive.
 struct LoadedLib: Sendable {
@@ -231,6 +232,22 @@ func prepareUniverse(
     var loadOrder: [String] = []
     var lazyCatalog: LazyClassCatalog?
     var indexedClassCount: Int?
+    // Remember where each bytecode class came from so duplicate diagnostics
+    // can name both inputs.
+    var classOrigins: [String: String] = [:]
+    var seenInputs = Set<String>()
+    for input in inputs where input != generatedInput {
+        let canonical: String
+        if let resolved = realpath(input, nil) {
+            canonical = String(cString: resolved)
+            free(resolved)
+        } else {
+            canonical = URL(fileURLWithPath: input).standardizedFileURL.path
+        }
+        guard seenInputs.insert(canonical).inserted else {
+            throw BuildError.io("input \(input) is listed more than once")
+        }
+    }
     let useLazy = inputUsesLazyJarIngest(inputs)
 
     if useLazy {
@@ -243,10 +260,11 @@ func prepareUniverse(
             if input.hasSuffix(".jar") || input.hasSuffix(".zip") {
                 let index = try ClassSource.buildIndex(path: input)
                 for (name, loc) in index.locations where !made.contains(name) && !shadowedNames.contains(name) {
-                    if locations[name] != nil || app[name] != nil {
+                    if let first = classOrigins[name] {
                         throw BuildError.io(
-                            "duplicate class \(dotted(name)) in \(loc.displayName)")
+                            "duplicate class \(dotted(name)): \(first) and \(loc.displayName)")
                     }
+                    classOrigins[name] = loc.displayName
                     locations[name] = loc
                 }
                 continue
@@ -261,10 +279,11 @@ func prepareUniverse(
                 try requireBetaClassFile(parsed, source: entry.name)
                 if input != generatedInput, made.contains(parsed.thisClass) { continue }
                 if shadowedNames.contains(parsed.thisClass) { continue }
-                if app[parsed.thisClass] != nil || locations[parsed.thisClass] != nil {
+                if let first = classOrigins[parsed.thisClass] {
                     throw BuildError.io(
-                        "duplicate class \(dotted(parsed.thisClass)) in \(entry.name)")
+                        "duplicate class \(dotted(parsed.thisClass)): \(first) and \(entry.name)")
                 }
+                classOrigins[parsed.thisClass] = entry.name
                 app[parsed.thisClass] = parsed
                 loadOrder.append(parsed.thisClass)
             }
@@ -287,10 +306,11 @@ func prepareUniverse(
                 try requireBetaClassFile(parsed, source: entry.name)
                 if input != generatedInput, made.contains(parsed.thisClass) { continue }
                 if shadowedNames.contains(parsed.thisClass) { continue }
-                if app[parsed.thisClass] != nil {
+                if let first = classOrigins[parsed.thisClass] {
                     throw BuildError.io(
-                        "duplicate class \(dotted(parsed.thisClass)) in \(entry.name)")
+                        "duplicate class \(dotted(parsed.thisClass)): \(first) and \(entry.name)")
                 }
+                classOrigins[parsed.thisClass] = entry.name
                 app[parsed.thisClass] = parsed
                 loadOrder.append(parsed.thisClass)
             }

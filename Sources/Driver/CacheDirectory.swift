@@ -1,5 +1,6 @@
 import Cache
 import Foundation
+import BuildSupport
 
 /// Why a cache directory was chosen.
 public enum CacheLocationSource: String, Codable, Sendable {
@@ -26,8 +27,9 @@ public struct CacheLocation: Equatable, Sendable {
 public enum CacheLayout {
     /// Subdirectories that belong to the compiler. Cleaning touches nothing else.
     /// `reachability` holds persistent analysis summaries and `packs` holds
-    /// cached dependency packs (`.sbmeta` archives plus manifests).
-    public static let categories = ["objects", "links", "builds", "module-index", "reachability", "packs"]
+    /// cached dependency packs (`.sbmeta` archives plus manifests); `layout`
+    /// holds the derived vtable and enum layout of `LayoutCache`.
+    public static let categories = ["objects", "links", "builds", "module-index", "reachability", "packs", "layout"]
     /// `ObjectCache.prune` starts removing least-recently-used objects above this size.
     public static let pruneLimitBytes: Int64 = Int64(5) << 30
 }

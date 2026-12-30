@@ -27,6 +27,34 @@ struct ClangOption: ParsableArguments {
     var clang: String?
 }
 
+
+/// Locate the SwiftPM resource bundle without touching `Bundle.module`: its
+/// generated accessor calls `fatalError` when the bundle is missing.
+func runtimeDirectory() throws -> String {
+    let bundleName = "spacebound_spacebound.bundle"
+    var candidates: [URL] = []
+    let environment = ProcessInfo.processInfo.environment
+    if let override = environment["PACKAGE_RESOURCE_BUNDLE_PATH"]
+        ?? environment["PACKAGE_RESOURCE_BUNDLE_URL"]
+    {
+        candidates.append(URL(fileURLWithPath: override))
+    }
+    if let resource = Bundle.main.resourceURL { candidates.append(resource) }
+    candidates.append(Bundle.main.bundleURL)
+    let executable = URL(fileURLWithPath: CommandLine.arguments[0]).resolvingSymlinksInPath()
+    candidates.append(executable.deletingLastPathComponent())
+    for base in candidates {
+        let bundleURL = base.appendingPathComponent(bundleName)
+        guard let bundle = Bundle(url: bundleURL),
+            let runtime = bundle.url(forResource: "runtime", withExtension: nil),
+            FileManager.default.fileExists(atPath: runtime.appendingPathComponent("spacebound_runtime.c").path)
+        else { continue }
+        return runtime.path
+    }
+    throw BuildError.io(
+        "cannot find the Spacebound runtime next to \(executable.path); expected \(bundleName)/runtime")
+}
+
 struct CacheOptions: ParsableArguments {
     @Option(
         name: .customLong("cache-dir"),
@@ -64,7 +92,7 @@ struct BuildOptions: ParsableArguments {
     var libs: [String] = []
     @Option(name: .customLong("pack"), help: "Dependency pack name or path. May repeat.")
     var packs: [String] = []
-    @Option(name: .shortAndLong, help: "Maximum parallel Clang jobs.")
+    @Option(name: .shortAndLong, help: "Maximum parallel codegen/Clang workers.")
     var jobs: Int?
     @Flag(name: .shortAndLong, help: "Verbose progress.")
     var verbose: Bool = false
@@ -132,6 +160,9 @@ struct BuildOptions: ParsableArguments {
     @OptionGroup var clangOption: ClangOption
 
     func validate() throws {
+        if let jobs, jobs < 1 {
+            throw ValidationError("-j must be at least 1")
+        }
         if reflectionStrict && reflection.mode != .inferred {
             throw ValidationError("--reflection-strict requires --reflection=inferred")
         }
@@ -193,9 +224,7 @@ struct Build: ParsableCommand {
     }
 
     func run() throws {
-        guard let runtimeDir = Bundle.module.url(forResource: "runtime", withExtension: nil)?.path else {
-            throw ExitCode(1)
-        }
+        let runtimeDir = try runtimeDirectory()
         try runBuild(options.makeRequest(inputs: inputs, runtimeDir: runtimeDir))
     }
 }
@@ -216,7 +245,7 @@ struct SwiftLibraryCommand: ParsableCommand {
     var export: [String] = []
     @Option(name: .shortAndLong, help: "Directory of the package (default: the name).")
     var output: String?
-    @Option(name: .shortAndLong, help: "Maximum parallel Clang jobs.")
+    @Option(name: .shortAndLong, help: "Maximum parallel codegen/Clang workers.")
     var jobs: Int?
     @Flag(name: .shortAndLong, help: "Verbose progress.")
     var verbose: Bool = false
@@ -266,6 +295,9 @@ struct SwiftLibraryCommand: ParsableCommand {
     }
 
     func validate() throws {
+        if let jobs, jobs < 1 {
+            throw ValidationError("-j must be at least 1")
+        }
         if inputs.isEmpty && libs.isEmpty {
             throw ValidationError("need at least one input JAR, directory, or --lib")
         }
@@ -278,9 +310,7 @@ struct SwiftLibraryCommand: ParsableCommand {
     }
 
     func run() throws {
-        guard let runtimeDir = Bundle.module.url(forResource: "runtime", withExtension: nil)?.path else {
-            throw ExitCode(1)
-        }
+        let runtimeDir = try runtimeDirectory()
         // `runBuild` puts the archive where the package has it.
         try runBuild(BuildRequest(
             output: "", libs: libs, cacheDir: cacheOptions.directory, jobs: jobs, clang: clangOption.clang,
@@ -369,7 +399,7 @@ struct Lib: ParsableCommand {
     var springClasses: Bool = false
     @Flag(name: .customLong("default-jdk"), help: "Admit the built-in OpenJDK default slice in addition to --admit.")
     var defaultJDK: Bool = false
-    @Option(name: .shortAndLong, help: "Maximum parallel Clang jobs.")
+    @Option(name: .shortAndLong, help: "Maximum parallel codegen/Clang workers.")
     var jobs: Int?
     @Flag(name: .shortAndLong, help: "Verbose progress.")
     var verbose: Bool = false
@@ -391,6 +421,9 @@ struct Lib: ParsableCommand {
     @OptionGroup var clangOption: ClangOption
 
     func validate() throws {
+        if let jobs, jobs < 1 {
+            throw ValidationError("-j must be at least 1")
+        }
         if inputs.isEmpty && admit.isEmpty {
             throw ValidationError("need at least one input JAR or directory")
         }
@@ -406,9 +439,7 @@ struct Lib: ParsableCommand {
     }
 
     func run() throws {
-        guard let runtimeDir = Bundle.module.url(forResource: "runtime", withExtension: nil)?.path else {
-            throw ExitCode(1)
-        }
+        let runtimeDir = try runtimeDirectory()
         try runLib(LibRequest(
             name: name,
             libs: libs,
@@ -502,7 +533,7 @@ struct PackCreate: ParsableCommand {
     var defaultJDK: Bool = false
     @Flag(name: .customLong("no-default-jdk"), help: "Do not admit the built-in OpenJDK default slice.")
     var noDefaultJDK: Bool = false
-    @Option(name: .shortAndLong, help: "Maximum parallel Clang jobs.")
+    @Option(name: .shortAndLong, help: "Maximum parallel codegen/Clang workers.")
     var jobs: Int?
     @Flag(name: .shortAndLong, help: "Verbose progress.")
     var verbose: Bool = false
@@ -515,6 +546,9 @@ struct PackCreate: ParsableCommand {
     @OptionGroup var clangOption: ClangOption
 
     func validate() throws {
+        if let jobs, jobs < 1 {
+            throw ValidationError("-j must be at least 1")
+        }
         if defaultJDK && noDefaultJDK {
             throw ValidationError("--default-jdk and --no-default-jdk exclude each other")
         }
@@ -528,9 +562,7 @@ struct PackCreate: ParsableCommand {
     }
 
     func run() throws {
-        guard let runtimeDir = Bundle.module.url(forResource: "runtime", withExtension: nil)?.path else {
-            throw ExitCode(1)
-        }
+        let runtimeDir = try runtimeDirectory()
         let cache = try writablePackCacheDirectory(cacheDir)
         let outcome = try runPackCreate(PackCreateRequest(
             name: name,
@@ -707,9 +739,7 @@ struct JdkInventory: ParsableCommand {
         guard let jdk else {
             throw ValidationError("--jdk is required")
         }
-        guard let runtimeDir = Bundle.module.url(forResource: "runtime", withExtension: nil)?.path else {
-            throw ExitCode(1)
-        }
+        let runtimeDir = try runtimeDirectory()
         try runJDKInventory(InventoryRequest(
             jdkHome: jdk,
             statsJson: statsJson,
@@ -798,7 +828,9 @@ struct Main {
             // printed their own message.
             exit(error.rawValue)
         } catch {
-            // Plan exit codes: 2 for usage errors, 1 for everything else.
+            if let buildError = error as? BuildError, case .cancelled(let signal) = buildError {
+                exit(128 + signal)
+            }
             let code = SpaceboundCommand.exitCode(for: error)
             let text = SpaceboundCommand.fullMessage(for: error)
             if code == .success {
@@ -811,7 +843,13 @@ struct Main {
                 let suffixed = text.hasSuffix("\n") ? text : text + "\n"
                 FileHandle.standardError.write(Data(suffixed.utf8))
             }
-            exit(code == .validationFailure ? 2 : 1)
+            let usageError: Bool
+            if let buildError = error as? BuildError, case .usage = buildError {
+                usageError = true
+            } else {
+                usageError = false
+            }
+            exit(usageError || code == .validationFailure ? 2 : 1)
         }
     }
 }

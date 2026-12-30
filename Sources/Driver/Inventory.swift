@@ -2,6 +2,7 @@ import Analysis
 import ClassFile
 import Codegen
 import Foundation
+import BuildSupport
 
 /// One JMOD's method inventory. Counts always cover the whole module.
 /// `compiled`, `blocked`, and `notAttempted` partition `concrete`.

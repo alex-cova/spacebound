@@ -1,5 +1,6 @@
 import ClassFile
 import Foundation
+import BuildSupport
 
 /// Spring makes subclasses of a program's classes at run time: of each
 /// `@Configuration` class, so that a `@Bean` method that calls another one gets
@@ -15,8 +16,8 @@ import Foundation
 /// can differ in the program. So the directory also has a version of Spring's
 /// `SpringNamingPolicy` that knows them by what they were made for. It takes
 /// the place of the one in the inputs.
-func makeSpringClasses(_ request: BuildRequest) throws -> URL? {
-    guard let home = resolveJDKHome(explicit: request.jdkHome) else {
+public func runSpringClassMaker(inputs: [String], jdkHome: String?, verbose: Bool) throws -> URL? {
+    guard let home = resolveJDKHome(explicit: jdkHome) else {
         throw BuildError.io("--spring-classes needs --jdk or JAVA_HOME (or java on PATH)")
     }
     let directory = FileManager.default.temporaryDirectory
@@ -35,9 +36,9 @@ func makeSpringClasses(_ request: BuildRequest) throws -> URL? {
     let process = Process()
     process.executableURL = URL(fileURLWithPath: home).appendingPathComponent("bin/java")
     process.arguments = [
-        "-cp", request.inputs.joined(separator: ":"),
+        "-cp", inputs.joined(separator: ":"),
         directory.appendingPathComponent("SpringClassMaker.java").path, classes.path,
-    ] + request.inputs
+    ] + inputs
     let pipe = Pipe()
     process.standardOutput = pipe
     process.standardError = pipe
@@ -52,7 +53,7 @@ func makeSpringClasses(_ request: BuildRequest) throws -> URL? {
         throw BuildError.io("--spring-classes: Spring failed on the JVM:\n\(output)")
     }
     let made = try ClassSource.load(path: classes.path).count
-    if request.verbose { writeStandardError("\(output)spacebound: Spring made \(made) classes on the JVM\n") }
+    if verbose { writeStandardError("\(output)spacebound: Spring made \(made) classes on the JVM\n") }
     guard made > 0 else { return nil }
     keep = true
     return directory

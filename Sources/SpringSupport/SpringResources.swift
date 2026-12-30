@@ -2,22 +2,30 @@ import Analysis
 import ClassFile
 import Foundation
 
+/// The resource/index interface Spring needs, implemented by the driver's
+/// lazy catalog without making the Spring support target depend on the driver.
+public protocol SpringCatalog: AnyObject {
+    func indexedBinaryNames() -> [String]
+    func springResources(path: String, root: String, directory: String, suffixes: [String]) throws -> [Resource]
+}
+import BuildSupport
+
 /// Classes that Spring names in the metadata resources of the inputs.
 /// `META-INF/spring.factories` maps a factory interface to its implementations;
 /// `META-INF/spring/*.imports` lists auto-configuration classes. Nothing in the
 /// bytecode names these classes, so the reachability search keeps them for the
 /// framework that reads the files.
-struct SpringResources: Sendable {
+public struct SpringResources: Sendable {
     /// Factory interface (binary name) -> implementation classes (binary name).
-    var factories: [String: [String]] = [:]
+    public var factories: [String: [String]] = [:]
     /// Resource stem (dotted, without `.imports`) -> classes (binary name).
-    var imports: [String: [String]] = [:]
+    public var imports: [String: [String]] = [:]
     /// `META-INF/spring-autoconfigure-metadata.properties` entries, by dotted class.
-    var conditions: [String: [String: String]] = [:]
+    public var conditions: [String: [String: String]] = [:]
 }
 
-func loadSpringResources(
-    _ inputs: [String], catalog: LazyClassCatalog?
+public func loadSpringResources(
+    _ inputs: [String], catalog: (any SpringCatalog)?
 ) -> SpringResources {
     var result = SpringResources()
     let indexed = Set(catalog?.indexedBinaryNames() ?? [])
@@ -37,7 +45,7 @@ func loadSpringResources(
         return simple
     }
     for input in inputs {
-        let factoryFiles = (try? catalog?.resources(
+        let factoryFiles = (try? catalog?.springResources(
             path: input, root: "", directory: "META-INF/", suffixes: ["/spring.factories"]))
             ?? (try? ClassSource.resources(
                 path: input, root: "", directory: "META-INF/", suffixes: ["/spring.factories"]))
@@ -54,7 +62,7 @@ func loadSpringResources(
                 }
             }
         }
-        let importFiles = (try? catalog?.resources(
+        let importFiles = (try? catalog?.springResources(
             path: input, root: "", directory: "META-INF/spring/", suffixes: [".imports"]))
             ?? (try? ClassSource.resources(
                 path: input, root: "", directory: "META-INF/spring/", suffixes: [".imports"]))
@@ -74,7 +82,7 @@ func loadSpringResources(
                 result.imports[stem, default: []].append(className(name))
             }
         }
-        let metadataFiles = (try? catalog?.resources(
+        let metadataFiles = (try? catalog?.springResources(
             path: input, root: "", directory: "META-INF/",
             suffixes: ["/spring-autoconfigure-metadata.properties"]))
             ?? (try? ClassSource.resources(
@@ -141,7 +149,7 @@ private func parseProperties(_ text: String) -> [(String, String)] {
 /// The conditions that Spring Boot records for an auto-configuration and that
 /// depend only on what the inputs provide. Returns false only when the class
 /// is definitely not selected on the JVM.
-func springBootConfigurationIsPossible(
+public func springBootConfigurationIsPossible(
     _ binaryName: String, resources: SpringResources,
     hasClass: (String) -> Bool, hasServlet: Bool, hasReactive: Bool
 ) -> Bool {
@@ -188,7 +196,7 @@ private let springEntryPointAnnotations: Set<String> = [
     "jakarta/annotation/PreDestroy",
 ]
 
-func springEntryPointMethods(of classFile: ClassFile) -> [ReachabilityHint.Method] {
+public func springEntryPointMethods(of classFile: ClassFile) -> [ReachabilityHint.Method] {
     var result: [ReachabilityHint.Method] = []
     let source = classFile.thisClass
     for method in classFile.methods where method.name != "<init>" && method.name != "<clinit>" {
@@ -203,8 +211,8 @@ func springEntryPointMethods(of classFile: ClassFile) -> [ReachabilityHint.Metho
 /// Spring framework hints derived from `spring.factories`, `.imports` files,
 /// and auto-configuration metadata. Shared by `build` and `lib`/pack
 /// precompilation so both retain the same reflected classes.
-func springReachabilityHints(
-    inputs: [String], catalog: LazyClassCatalog?,
+public func springReachabilityHints(
+    inputs: [String], catalog: (any SpringCatalog)?,
     provided: (String) -> Bool,
     classFile: (String) -> ClassFile?
 ) -> [ReachabilityHint] {
@@ -275,7 +283,7 @@ func springReachabilityHints(
 }
 
 /// Classes named by `@Import` on a configuration class.
-func springImportedClasses(of classFile: ClassFile) -> [String] {
+public func springImportedClasses(of classFile: ClassFile) -> [String] {
     let annotations = (try? runtimeAnnotations(
         of: classFile.attributes, pool: classFile.pool, source: classFile.thisClass)) ?? []
     func collect(_ value: AnnotationValue, into result: inout [String]) {

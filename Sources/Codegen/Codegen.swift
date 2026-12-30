@@ -306,6 +306,8 @@ public struct CodegenContext: Sendable {
     public var inlineBodies: [String: String] = [:]
     /// The methods of `inlineBodies` that start with an entry check.
     public var entryChecked: Set<String> = []
+    /// Shared memo for layouts and other pure derivations within this build.
+    let memo = CodegenMemo()
 
     public init(
         hierarchy: ClassHierarchy, clinits: Set<String>, targetTriple: String,
@@ -456,7 +458,7 @@ public func codegenProbe(
         let text = try emitter.run(
             declares: &declares, fieldGlobals: &fieldGlobals,
             stringConstants: &stringConstants, stringStaticInits: &stringStaticInits)
-        stops = text.contains("@spacebound_trap_unimplemented_jdk")
+        stops = String(decoding: text, as: UTF8.self).contains("@spacebound_trap_unimplemented_jdk")
         return nil
     } catch let error as UnsupportedDiagnostic {
         return methodReferenceDiagnostic(error, in: classFile)
@@ -639,11 +641,11 @@ public func generateModule(
     methods: [(method: MethodInfo, analysis: MethodAnalysis)],
     context: CodegenContext
 ) throws -> String {
-    let (module, diagnostics, _, _, _, _) = generateModuleLenient(classFile, methods: methods, context: context)
+    let (module, diagnostics, _, _, _, _, _) = generateModuleLenient(classFile, methods: methods, context: context)
     if let first = diagnostics.first {
         throw first
     }
-    return module
+    return String(decoding: module, as: UTF8.self)
 }
 
 /// Emit one LLVM module, collecting a diagnostic per failing method instead
@@ -657,16 +659,16 @@ public func generateModuleLenient(
     methods: [(method: MethodInfo, analysis: MethodAnalysis)], unsupported: [MethodInfo] = [],
     context: CodegenContext
 ) -> (
-    module: String, diagnostics: [UnsupportedDiagnostic], viaJavaIR: Int, javaIRFallbacks: Int,
-    consultedInlines: Set<String>, consultedLayouts: Set<String>
+    module: [UInt8], diagnostics: [UnsupportedDiagnostic], viaJavaIR: Int, javaIRFallbacks: Int,
+    consultedInlines: Set<String>, consultedLayouts: Set<String>, reflectionMetadataBytes: Int
 ) {
     var gen = ModuleGen(classFile: classFile, methods: methods, context: context)
     gen.unsupported = unsupported
     let result = gen.runLenient()
     let module = context.hidesInternalSymbols ? hidingInternalSymbols(result.module) : result.module
     return (
-        module, result.diagnostics, gen.viaJavaIR, gen.loweringFallbacks, gen.consultedInlines, gen.consultedLayouts
-    )
+        module, result.diagnostics, gen.viaJavaIR, gen.loweringFallbacks, gen.consultedInlines, gen.consultedLayouts,
+        gen.reflectionMetadataBytes)
 }
 
 /// Emit a metadata-only module for a loaded superclass with no reachable
@@ -675,16 +677,22 @@ public func generateModuleLenient(
 /// `generateModuleLenient` for `consultedLayouts`.
 public func generateMetadataModule(
     _ classFile: ClassFile, context: CodegenContext
-) throws -> (module: String, consultedLayouts: Set<String>) {
+) throws -> (module: [UInt8], consultedLayouts: Set<String>, reflectionMetadataBytes: Int) {
     var gen = ModuleGen(classFile: classFile, methods: [], context: context)
     let module = try gen.runMetadataOnly()
-    return (context.hidesInternalSymbols ? hidingInternalSymbols(module) : module, gen.consultedLayouts)
+    return (
+        context.hidesInternalSymbols ? hidingInternalSymbols(module) : module, gen.consultedLayouts,
+        gen.reflectionMetadataBytes)
 }
 
 /// Adds `hidden` visibility to every external function and global that the
 /// module defines. A linker can then localize those symbols in one step
 /// (`ld -r --localize-hidden`), so two libraries can share one process without
 /// exposing or colliding on the runtime and generated Java symbols.
+func hidingInternalSymbols(_ module: [UInt8]) -> [UInt8] {
+    Array(hidingInternalSymbols(String(decoding: module, as: UTF8.self)).utf8)
+}
+
 func hidingInternalSymbols(_ module: String) -> String {
     let linkage: Set<String> = [
         "private", "internal", "available_externally", "linkonce", "linkonce_odr", "weak",
@@ -698,6 +706,7 @@ func hidingInternalSymbols(_ module: String) -> String {
     }
     return module.split(separator: "\n", omittingEmptySubsequences: false).map { raw in
         let line = String(raw)
+        if line.contains("section \"__DATA,__sb_regs") || line.contains("section \"sb_regs\"") { return line }
         if line.hasPrefix("define ") {
             var parts = line.components(separatedBy: " ")
             guard parts.count > 2, !parts.contains("hidden") else { return line }
@@ -734,9 +743,14 @@ struct ModuleGen {
     var reasons: [String: String] = [:]
     let context: CodegenContext
     let source: String
-    var lines: [String] = []
+    /// The module.
+    var output = IRBuffer()
     var declares: Set<String> = []
     var stringConstants: [(label: String, value: [UInt8])] = []
+    /// Where the runtime declarations go.
+    private var preludeOffset = 0
+    /// What the reflection tables and their strings take, for the statistics.
+    var reflectionMetadataBytes = 0
     /// The functions that show up in traces, and their metadata.
     var traced: [TracedFunction] = []
     var nodeLines: [String] = []
@@ -752,6 +766,8 @@ struct ModuleGen {
     /// The classes whose layout the module has as numbers. See
     /// `MethodEmitter.layout(of:)`.
     var consultedLayouts: Set<String> = []
+    /// Registration records emitted for this module, kept by @llvm.compiler.used.
+    var registrationSymbols: [String] = []
     private var inlined: [String: String] = [:]
 
     init(classFile: ClassFile, methods: [(method: MethodInfo, analysis: MethodAnalysis)], context: CodegenContext) {
@@ -764,17 +780,18 @@ struct ModuleGen {
     /// `MethodEmitter.layout(of:)`, for the code that registers the class.
     mutating func layout(of className: String) -> (fields: [String: FieldLayout], size: Int)? {
         consultedLayouts.insert(className)
-        return try? instanceLayout(
+        return try? cachedInstanceLayout(
             of: className, hierarchy: context.hierarchy,
-            context: MethodContext(className: classFile.thisClass, methodName: "", descriptor: ""))
+            context: MethodContext(className: classFile.thisClass, methodName: "", descriptor: ""),
+            memo: context.memo)
     }
 
-    mutating func runLenient() -> (module: String, diagnostics: [UnsupportedDiagnostic]) {
+    mutating func runLenient() -> (module: [UInt8], diagnostics: [UnsupportedDiagnostic]) {
         if let message = betaSubsetClassRejection(
             classFile, assertionsAsDisabled: context.assertionsAsDisabled,
             admittedClasses: context.admittedClasses)
         {
-            return ("", [UnsupportedDiagnostic(
+            return ([], [UnsupportedDiagnostic(
                 context: MethodContext(
                     className: classFile.thisClass, methodName: "", descriptor: ""),
                 offset: nil, message: message)])
@@ -796,8 +813,8 @@ struct ModuleGen {
         // Cross-module references are collected during body emission;
         // declares go out before defines, so buffer bodies separately.
         // A failing method contributes one diagnostic and is omitted.
-        var bodies: [String] = []
-        var tracedBodies: [String] = []
+        var bodies = IRBuffer()
+        var tracedBodies = IRBuffer()
         var emitted: [String] = []
         var diagnostics: [UnsupportedDiagnostic] = []
         var fieldGlobals: [String: String] = [:] // mangled -> declare/define line
@@ -814,7 +831,7 @@ struct ModuleGen {
                 var emitter = try MethodEmitter(
                     classFile: classFile, method: method, analysis: analysis,
                     context: context, source: source, nodes: TraceNodes(first: nextNode, number: traced.count))
-                var lowered: String?
+                var lowered: [UInt8]?
                 if let function = javaIR(of: method, analysis: analysis) {
                     // What the lowering wrote before it failed is dropped, and
                     // the direct emitter compiles the method from the start.
@@ -845,7 +862,7 @@ struct ModuleGen {
                             nodes: TraceNodes(first: nextNode, number: traced.count))
                     }
                 }
-                let body: String
+                let body: [UInt8]
                 if let lowered {
                     body = lowered
                 } else {
@@ -857,9 +874,9 @@ struct ModuleGen {
                     className: classFile.thisClass, name: method.name, descriptor: method.descriptor)
                 if let nodes = emitter.nodes, nodes.changes > 0 {
                     trace(symbol, name: method.name, nodes: nodes)
-                    tracedBodies.append(body)
+                    tracedBodies.append(lines: body)
                 } else {
-                    bodies.append(body)
+                    bodies.append(lines: body)
                 }
                 lambdas.append(contentsOf: emitter.emittedLambdas)
                 consultedInlines.formUnion(emitter.consultedInlines)
@@ -878,9 +895,9 @@ struct ModuleGen {
                     consultedLayouts.formUnion(emitter.consultedLayouts)
                     if let nodes = emitter.nodes, nodes.changes > 0 {
                         trace(symbol + StackObjects.intoSuffix, name: method.name, nodes: nodes)
-                        tracedBodies.append(body)
+                        tracedBodies.append(lines: body)
                     } else {
-                        bodies.append(body)
+                        bodies.append(lines: body)
                     }
                     // Its lambdas are those of the other version.
                     emitted.append(symbol + StackObjects.intoSuffix)
@@ -929,15 +946,17 @@ struct ModuleGen {
             {
                 let list = llvmParamList(parsed.parameters, isStatic: method.accessFlags & 0x0008 != 0)
                 let name = mangled + StackObjects.intoSuffix
-                bodies += [
+                for line in [
                     "define \(localLinkage)ptr @\(name)(ptr %result\(list.isEmpty ? "" : ", ")\(list)) \(LineTable.caller) {",
                     "  call void @spacebound_throw_builtin(ptr \(constPtr(exception, exceptionLength)), ptr \(constPtr(message, messageLength)))",
                     "  ret ptr null", "}",
-                ]
+                ] { bodies.append(line) }
                 emitted.append(name)
             }
         }
-        bodies += nativeCallers(fieldGlobals: &fieldGlobals, stringStaticInits: &stringStaticInits)
+        for body in nativeCallers(fieldGlobals: &fieldGlobals, stringStaticInits: &stringStaticInits) {
+            bodies.append(body)
+        }
         defineReflectedStatics(fieldGlobals: &fieldGlobals, stringStaticInits: &stringStaticInits)
         prepareReflectCalls(emitted: Set(emitted), hasBodies: true, fieldGlobals: &fieldGlobals)
         defineRemainingStatics(fieldGlobals: &fieldGlobals)
@@ -956,6 +975,7 @@ struct ModuleGen {
         emitDispatchFunctions()
         let reflectPrep = prepareReflectionRegistry(emittedBodies: Set(emitted), statics: Set(fieldGlobals.keys))
         for line in reflectPrep.tableLines {
+            reflectionMetadataBytes += reflectionTableBytes(line)
             emit(line)
         }
         if context.clinits.contains(classFile.thisClass) {
@@ -970,9 +990,7 @@ struct ModuleGen {
         // earlier leaves those labels undefined.
         emitStringConstants(stringConstants)
         emit("")
-        for body in bodies {
-            emit(body)
-        }
+        output.append(bodies)
         for (_, body) in inlined.sorted(by: { $0.key < $1.key }) {
             emit(body)
         }
@@ -980,16 +998,31 @@ struct ModuleGen {
             emit(lam.functionIR)
         }
         emitTraced(tracedBodies)
-        return (trimUnusedIRDeclarations(lines), diagnostics)
+        return (trimUnusedIRDeclarations(output.bytes, preludeOffset: preludeOffset), diagnostics)
     }
 
     /// The method in the optimizer's IR, or nil if the direct emitter has to
     /// compile it: the IR doesn't cover it, or the emitter changes what some of
     /// its instructions do.
+    /// The direct emitter rewrites `new String(...)` constructors in place;
+    /// the optimizer IR does not model that rewrite. Checking bytecode first
+    /// avoids building and discarding an IR graph for such methods.
+    private func methodMakesNewString(_ method: MethodInfo) -> Bool {
+        guard let code = method.code else { return false }
+        for instruction in code.instructions where instruction.opcode == .new_ {
+            guard case .constantPool(let index) = instruction.operand else { continue }
+            if (try? classFile.pool.className(at: index, source: classFile.thisClass)) == "java/lang/String" {
+                return true
+            }
+        }
+        return false
+    }
+
     func javaIR(of method: MethodInfo, analysis: MethodAnalysis) -> Function? {
         guard context.usesJavaIR,
             !isDefaultedInitializer(owner: classFile.thisClass, name: method.name),
-            !drainsClearedReferences(owner: classFile.thisClass, name: method.name)
+            !drainsClearedReferences(owner: classFile.thisClass, name: method.name),
+            !methodMakesNewString(method)
         else { return nil }
         do {
             var function = try buildFunction(classFile, method, analysis: analysis)
@@ -1012,11 +1045,9 @@ struct ModuleGen {
 
     /// The functions that show up in traces stand at the end of the module. The
     /// line table doesn't say where one ends that another kind follows.
-    private mutating func emitTraced(_ bodies: [String]) {
-        for body in bodies {
-            emit(body)
-        }
-        for line in lineTables(of: traced, nodes: nodeLines) {
+    private mutating func emitTraced(_ bodies: IRBuffer) {
+        output.append(bodies)
+        for line in lineTables(of: traced, nodes: nodeLines, alsoUsed: registrationSymbols) {
             emit(line)
         }
     }
@@ -1035,7 +1066,7 @@ struct ModuleGen {
     }
 
     /// Metadata-only module: no methods, just registration material.
-    mutating func runMetadataOnly() throws -> String {
+    mutating func runMetadataOnly() throws -> [UInt8] {
         // No bodies are emitted here, so body-guarding sweeps (asserts,
         // synchronized/monitors, records/sealed layout) cannot miscompile
         // anything. JDK hierarchy classes pulled in for assignability still
@@ -1075,6 +1106,7 @@ struct ModuleGen {
         emitDispatchFunctions()
         let reflectPrep = prepareReflectionRegistry(emittedBodies: [], statics: Set(fieldGlobals.keys))
         for line in reflectPrep.tableLines {
+            reflectionMetadataBytes += reflectionTableBytes(line)
             emit(line)
         }
         if metaDefinesGuard {
@@ -1086,14 +1118,18 @@ struct ModuleGen {
         // Same late flush as the full path: static String initializers
         // are interned while the register body emits.
         emitStringConstants(stringConstants)
+        if !registrationSymbols.isEmpty {
+            emit("@llvm.used = appending global [\(registrationSymbols.count) x ptr] ["
+                + registrationSymbols.map { "ptr \($0)" }.joined(separator: ", ") + "], section \"llvm.metadata\"")
+        }
         for body in callers {
             emit(body)
         }
-        return trimUnusedIRDeclarations(lines)
+        return trimUnusedIRDeclarations(output.bytes, preludeOffset: preludeOffset)
     }
 
     mutating func emit(_ s: String) {
-        lines.append(s)
+        output.append(s)
     }
 
     mutating func emitStringConstants(_ constants: [(label: String, value: [UInt8])]) {
@@ -1101,780 +1137,15 @@ struct ModuleGen {
             // `spacebound_cover` marks the places that it has seen.
             let kind = label.hasPrefix(".cover") ? "global" : "unnamed_addr constant"
             emit("@\(label) = private \(kind) [\(value.count + 1) x i8] c\"\(llvmEscape(value))\\00\"")
+            if label.hasPrefix(".rf") { reflectionMetadataBytes += value.count + 1 }
             if label.hasPrefix(literalPrefix) { emit("@\(label).string = internal global ptr null") }
             if label.hasPrefix(checkPrefix) { emit("@\(label).seen = internal global ptr null") }
         }
     }
 
     mutating func emitRuntimeDeclares() {
-        emit("declare void @spacebound_enter_slow() cold")
-        emit("declare void @spacebound_cover(ptr)")
-        emit("declare void @spacebound_throw_null(ptr) cold")
-        emit("declare void @spacebound_throw_aioobe(i32, i32) cold")
-        emit("declare void @spacebound_throw_arith(ptr)")
-        emit("declare ptr @spacebound_throw_obj(ptr)")
-        emit("declare void @spacebound_throw_builtin(ptr, ptr)")
-        emit("declare void @spacebound_throw_missing_class(ptr)")
-        emit("declare void @spacebound_throw_aioobe(i32, i32)")
-        emit("declare ptr @spacebound_new_builtin_exception(ptr)")
-        emit("declare void @spacebound_exception_init_msg(ptr, ptr)")
-        emit("declare ptr @spacebound_catch_value()")
-        emit("declare i32 @spacebound_catch_matches(ptr)")
-        emit("declare ptr @spacebound_recorded_message()")
-        emit("declare ptr @spacebound_exception_get_message(ptr)")
-        emit("declare void @spacebound_exception_set_cause(ptr, ptr)")
-        emit("declare ptr @spacebound_exception_get_cause(ptr)")
-        emit("declare ptr @spacebound_exception_get_localized_message(ptr)")
-        emit("declare ptr @spacebound_virtual_get_message(ptr)")
-        emit("declare ptr @spacebound_virtual_get_localized_message(ptr)")
-        emit("declare ptr @spacebound_virtual_get_cause(ptr)")
-        emit("declare ptr @spacebound_virtual_tostring(ptr)")
-        emit("declare void @spacebound_add_suppressed(ptr, ptr)")
-        emit("declare ptr @spacebound_get_suppressed(ptr)")
-        emit("declare void @spacebound_abstract_error()")
-        emit("declare void @spacebound_trap_unimplemented_jdk(ptr)")
-        emit("declare void @spacebound_trap_builtin_call(ptr, ptr)")
-        emit("@spacebound_slot_run = external global i32")
-        emit("declare ptr @spacebound_builtin_to_string(ptr)")
-        emit("declare i32 @spacebound_builtin_equals(ptr, ptr)")
-        emit("declare i32 @spacebound_builtin_hash_code(ptr)")
-        for name in ["int", "short", "byte", "float"] { emit("declare i32 @spacebound_builtin_\(name)_value(ptr)") }
-        for name in ["long", "double"] { emit("declare i64 @spacebound_builtin_\(name)_value(ptr)") }
-        emit("declare i32 @spacebound_builtin_compare_to(ptr, ptr)")
-        emit("declare i32 @spacebound_builtin_is_empty(ptr)")
-        emit("declare ptr @spacebound_builtin_get_type_name(ptr)")
-        emit("declare ptr @spacebound_builtin_type_name(ptr)")
-        emit("declare void @spacebound_builtin_run(ptr)")
-        emit("declare i32 @spacebound_builtin_length(ptr)")
-        emit("declare i32 @spacebound_builtin_char_at(ptr, i32)")
-        emit("declare ptr @spacebound_builtin_sub_sequence(ptr, i32, i32)")
-        emit("declare ptr @spacebound_builtin_append(ptr, ptr)")
-        emit("declare ptr @spacebound_builtin_append_range(ptr, ptr, i32, i32)")
-        emit("declare ptr @spacebound_builtin_append_char(ptr, i32)")
-        emit("declare i32 @spacebound_builtin_read(ptr)")
-        emit("declare void @spacebound_builtin_write(ptr, i32)")
-        emit("declare void @spacebound_builtin_flush(ptr)")
-        emit("declare void @spacebound_builtin_close(ptr)")
-        emit("declare void @spacebound_builtin_uncaught(ptr, ptr, ptr)")
-        for declaration in reflectionSupertypeDeclarations { emit(declaration) }
-        emit("declare i32 @spacebound_is_big_endian()")
-        emit("declare ptr @spacebound_object_tostring(ptr)")
-        emit("declare i32 @spacebound_object_hash(ptr)")
-        emit("declare i32 @spacebound_identity_hash_code(ptr)")
-        emit("declare i32 @spacebound_virtual_hash(ptr)")
-        emit("declare ptr @spacebound_current_thread()")
-        emit("declare ptr @spacebound_get_caller_class()")
-        emit("declare i32 @spacebound_object_equals(ptr, ptr)")
-        emit("declare ptr @spacebound_exception_tostring(ptr)")
-        emit("declare ptr @spacebound_new_string(ptr, i32)")
-        emit("declare ptr @spacebound_literal(ptr, ptr, i32)")
-        emit("declare i32 @spacebound_string_length(ptr)")
-        emit("declare i32 @spacebound_string_charat(ptr, i32)")
-        emit("declare ptr @spacebound_string_concat(ptr, ptr)")
-        emit("declare i32 @spacebound_string_equals(ptr, ptr)")
-        emit("declare i32 @spacebound_string_hash(ptr)")
-        emit("declare i32 @spacebound_string_isblank(ptr)")
-        emit("declare ptr @spacebound_string_valueof_int(i32)")
-        emit("declare ptr @spacebound_string_valueof_long(i64)")
-        emit("declare ptr @spacebound_string_valueof_float(i32)")
-        emit("declare ptr @spacebound_string_valueof_double(i64)")
-        emit("declare ptr @spacebound_string_repeat(ptr, i32)")
-        emit("declare ptr @spacebound_string_valueof_bool(i32)")
-        emit("declare ptr @spacebound_string_valueof_char(i32)")
-        emit("declare ptr @spacebound_string_null()")
-        emit("declare i32 @spacebound_string_indexof(ptr, i32, i32)")
-        emit("declare ptr @spacebound_string_substring(ptr, i32, i32)")
-        emit("declare ptr @spacebound_string_from_latin1_bytes(ptr)")
-        emit("declare ptr @spacebound_string_from_bytes_and_coder(ptr, i32)")
-        emit("declare ptr @spacebound_primitive_class(ptr)")
-        emit("declare i64 @spacebound_nano_time()")
-        emit("declare i64 @spacebound_current_time_millis()")
-        emit("declare void @spacebound_exception_fill_trace(ptr)")
-        emit("declare ptr @spacebound_exception_init_cause(ptr, ptr)")
-        emit("declare void @spacebound_exception_print_stack(ptr, i32)")
-        emit("declare i32 @spacebound_string_starts_with(ptr, ptr, i32)")
-        emit("declare i32 @spacebound_string_ends_with(ptr, ptr)")
-        emit("declare i32 @spacebound_string_contains(ptr, ptr)")
-        emit("declare i32 @spacebound_string_compare(ptr, ptr)")
-        emit("declare i32 @spacebound_string_equals_ignore_case(ptr, ptr)")
-        emit("declare i32 @spacebound_string_compare_ignore_case(ptr, ptr)")
-        emit("declare ptr @spacebound_string_trim(ptr)")
-        emit("declare ptr @spacebound_string_strip(ptr)")
-        emit("declare ptr @spacebound_string_lower(ptr)")
-        emit("declare ptr @spacebound_string_upper(ptr)")
-        emit("declare i32 @spacebound_string_indexof_str(ptr, ptr, i32)")
-        emit("declare i32 @spacebound_string_last_indexof_str(ptr, ptr)")
-        emit("declare ptr @spacebound_string_replace_char(ptr, i32, i32)")
-        emit("declare ptr @spacebound_string_replace_seq(ptr, ptr, ptr)")
-        emit("declare void @spacebound_sb_insert_string(ptr, i32, ptr)")
-        emit("declare void @spacebound_sb_delete_char(ptr, i32)")
-        emit("declare void @spacebound_sb_reverse(ptr)")
-        emit("declare i32 @spacebound_math_abs_i(i32)")
-        emit("declare i64 @spacebound_math_abs_l(i64)")
-        emit("declare i32 @spacebound_math_abs_f(i32)")
-        emit("declare i64 @spacebound_math_abs_d(i64)")
-        emit("declare i32 @spacebound_math_min_i(i32, i32)")
-        emit("declare i32 @spacebound_math_max_i(i32, i32)")
-        emit("declare i64 @spacebound_math_min_l(i64, i64)")
-        emit("declare i64 @spacebound_math_max_l(i64, i64)")
-        emit("declare i64 @spacebound_math_min_d(i64, i64)")
-        emit("declare i64 @spacebound_math_max_d(i64, i64)")
-        emit("declare i64 @spacebound_math_sqrt(i64)")
-        emit("declare i64 @spacebound_math_round_d(i64)")
-        emit("declare i64 @spacebound_math_pow(i64, i64)")
-        emit("declare i32 @spacebound_integer_parse(ptr)")
-        emit("declare i64 @spacebound_long_parse(ptr)")
-        emit("declare ptr @spacebound_integer_tostring(i32)")
-        emit("declare ptr @spacebound_integer_tohex(i32)")
-        emit("declare i32 @spacebound_boolean_parse(ptr)")
-        emit("declare i32 @spacebound_float_to_int_bits(i32)")
-        emit("declare i64 @spacebound_double_to_long_bits(i64)")
-        emit("declare i32 @spacebound_float_is_nan(i32)")
-        emit("declare i32 @spacebound_double_is_nan(i64)")
-        emit("declare i32 @spacebound_double_is_infinite(i64)")
-        emit("declare i32 @spacebound_objects_hash(ptr)")
-        emit("declare ptr @spacebound_objects_tostring(ptr, ptr, i32)")
-        emit("declare ptr @spacebound_object_require_nonnull_msg(ptr, ptr)")
-        emit("declare ptr @spacebound_thread_name(ptr)")
-        emit("declare i32 @spacebound_thread_is_alive(ptr)")
-        emit("declare ptr @spacebound_optional_of(ptr, i32)")
-        emit("declare i32 @spacebound_optional_is_present(ptr)")
-        emit("declare i32 @spacebound_optional_is_empty(ptr)")
-        emit("declare ptr @spacebound_optional_get(ptr)")
-        emit("declare ptr @spacebound_string_split(ptr, ptr, i32)")
-        emit("declare ptr @spacebound_string_get_bytes(ptr)")
-        emit("declare i32 @spacebound_string_content_equals(ptr, ptr)")
-        emit("declare i32 @spacebound_string_region_matches(ptr, i32, ptr, i32, i32)")
-        emit("declare ptr @spacebound_string_strip_leading(ptr)")
-        emit("declare ptr @spacebound_string_strip_trailing(ptr)")
-        emit("declare i32 @spacebound_string_code_point_at(ptr, i32)")
-        emit("declare ptr @spacebound_string_join_seq(ptr, ptr)")
-        emit("declare ptr @spacebound_sb_substring(ptr, i32, i32)")
-        emit("declare i32 @spacebound_sb_indexof(ptr, ptr)")
-        emit("declare void @spacebound_sb_delete(ptr, i32, i32)")
-        emit("declare void @spacebound_sb_replace(ptr, i32, i32, ptr)")
-        emit("declare void @spacebound_sb_insert_int(ptr, i32, i32)")
-        emit("declare i32 @spacebound_sb_capacity(ptr)")
-        emit("declare i64 @spacebound_math_unary(i64, i32)")
-        emit("declare i64 @spacebound_math_binary(i64, i64, i32)")
-        emit("declare i32 @spacebound_math_round_f(i32)")
-        emit("declare ptr @spacebound_arrays_tostring(ptr)")
-        emit("declare i32 @spacebound_arrays_equals(ptr, ptr)")
-        emit("declare ptr @spacebound_arrays_copyof(ptr, i32)")
-        emit("declare void @spacebound_arrays_fill_int(ptr, i32)")
-        emit("declare void @spacebound_arrays_sort_int(ptr)")
-        emit("declare i32 @spacebound_arrays_binary_search_int(ptr, i32)")
-        emit("declare ptr @spacebound_integer_valueof_str(ptr)")
-        emit("declare ptr @spacebound_long_tostring(i64)")
-        emit("declare double @spacebound_double_parse(ptr)")
-        emit("declare float @spacebound_float_parse(ptr)")
-        emit("declare i32 @spacebound_integer_bitcount(i32)")
-        emit("declare i32 @spacebound_character_is_digit(i32)")
-        emit("declare i32 @spacebound_character_is_letter(i32)")
-        emit("declare i32 @spacebound_character_is_whitespace(i32)")
-        emit("declare i32 @spacebound_character_upper(i32)")
-        emit("declare i32 @spacebound_character_lower(i32)")
-        emit("declare ptr @spacebound_boolean_tostring(i32)")
-        emit("declare void @spacebound_system_gc()")
-        emit("declare void @spacebound_thread_sleep(i64)")
-        emit("declare ptr @spacebound_string_valueof_chars(ptr)")
-        emit("declare i32 @spacebound_integer_parse_radix(ptr, i32)")
-        emit("declare i64 @spacebound_long_parse_radix(ptr, i32)")
-        emit("declare ptr @spacebound_integer_to_radix(i32, i32)")
-        emit("declare i32 @spacebound_integer_highest_one(i32)")
-        emit("declare i32 @spacebound_integer_nlz(i32)")
-        emit("declare i32 @spacebound_integer_signum(i32)")
-        emit("declare i32 @spacebound_integer_compare(i32, i32)")
-        emit("declare ptr @spacebound_double_tostring(i64)")
-        emit("declare ptr @spacebound_float_tostring(i32)")
-        emit("declare i32 @spacebound_double_is_finite(i64)")
-        emit("declare i32 @spacebound_boolean_logic(i32, i32, i32)")
-        emit("declare i32 @spacebound_objects_isnull(ptr)")
-        emit("declare i32 @spacebound_objects_nonnull(ptr)")
-        emit("declare i32 @spacebound_objects_check_index(i32, i32)")
-        emit("declare i32 @spacebound_sb_last_indexof(ptr, ptr)")
-        emit("declare i32 @spacebound_sb_indexof_from(ptr, ptr, i32)")
-        emit("declare i32 @spacebound_sb_compare(ptr, ptr)")
-        emit("declare void @spacebound_arrays_sort_long(ptr)")
-        emit("declare i32 @spacebound_arrays_equals_double(ptr, ptr)")
-        emit("declare ptr @spacebound_arrays_copy_range_int(ptr, i32, i32)")
-        emit("declare ptr @spacebound_optional_or_else_throw(ptr)")
-        emit("declare i32 @spacebound_character_is_upper(i32)")
-        emit("declare i32 @spacebound_character_is_lower(i32)")
-        emit("declare i32 @spacebound_character_digit(i32, i32)")
-        emit("declare i32 @spacebound_character_numeric(i32)")
-        emit("declare i32 @spacebound_math_signum_f(i32)")
-        emit("declare i64 @spacebound_math_copysign(i64, i64)")
-        emit("declare i64 @spacebound_math_scalb(i64, i32)")
-        emit("declare i32 @spacebound_string_last_indexof_char(ptr, i32, i32)")
-        emit("declare i32 @spacebound_string_region_matches_fold(ptr, i32, i32, ptr, i32, i32)")
-        emit("declare ptr @spacebound_string_valueof_chars_range(ptr, i32, i32)")
-        emit("declare ptr @spacebound_string_indent(ptr, i32)")
-        emit("declare i32 @spacebound_math_floor_div_i(i32, i32)")
-        emit("declare i32 @spacebound_math_floor_mod_i(i32, i32)")
-        emit("declare i64 @spacebound_math_floor_div_l(i64, i64)")
-        emit("declare i64 @spacebound_math_floor_mod_l(i64, i64)")
-        emit("declare i32 @spacebound_math_mul_exact_i(i32, i32)")
-        emit("declare ptr @spacebound_long_to_hex(i64)")
-        emit("declare ptr @spacebound_boolean_valueof_str(ptr)")
-        emit("declare ptr @spacebound_character_tostring(i32)")
-        emit("declare i32 @spacebound_arrays_hash_int(ptr)")
-        emit("declare i32 @spacebound_objects_hash_array(ptr)")
-        emit("declare i32 @spacebound_double_compare(i64, i64)")
-        emit("declare i32 @spacebound_integer_parse_unsigned(ptr)")
-        emit("declare ptr @spacebound_string_intern(ptr)")
-        emit("declare i32 @spacebound_string_code_point_before(ptr, i32)")
-        emit("declare i32 @spacebound_string_code_point_count(ptr, i32, i32)")
-        emit("declare i32 @spacebound_string_offset_by_cp(ptr, i32, i32)")
-        emit("declare void @spacebound_sb_insert_char(ptr, i32, i32)")
-        emit("declare void @spacebound_sb_append_code_point(ptr, i32)")
-        emit("declare i32 @spacebound_math_add_exact_i(i32, i32)")
-        emit("declare i64 @spacebound_math_add_exact_l(i64, i64)")
-        emit("declare i32 @spacebound_math_sub_exact_i(i32, i32)")
-        emit("declare i64 @spacebound_math_sub_exact_l(i64, i64)")
-        emit("declare i64 @spacebound_math_mul_exact_l(i64, i64)")
-        emit("declare i32 @spacebound_math_to_int_exact(i64)")
-        emit("declare i32 @spacebound_math_abs_exact_i(i32)")
-        emit("declare i64 @spacebound_math_abs_exact_l(i64)")
-        emit("declare i32 @spacebound_math_inc_exact_i(i32)")
-        emit("declare i64 @spacebound_math_inc_exact_l(i64)")
-        emit("declare i32 @spacebound_math_dec_exact_i(i32)")
-        emit("declare i64 @spacebound_math_dec_exact_l(i64)")
-        emit("declare i32 @spacebound_math_neg_exact_i(i32)")
-        emit("declare i64 @spacebound_math_neg_exact_l(i64)")
-        emit("declare i32 @spacebound_math_ceil_div_i(i32, i32)")
-        emit("declare i32 @spacebound_math_ceil_mod_i(i32, i32)")
-        emit("declare i32 @spacebound_math_clamp_lii(i64, i32, i32)")
-        emit("declare i32 @spacebound_math_copysign_f(i32, i32)")
-        emit("declare i64 @spacebound_math_rint(i64)")
-        emit("declare i64 @spacebound_math_ulp(i64)")
-        emit("declare i32 @spacebound_math_get_exponent(i64)")
-        emit("declare i64 @spacebound_math_next_up(i64)")
-        emit("declare i64 @spacebound_math_next_down(i64)")
-        emit("declare i64 @spacebound_math_next_after(i64, i64)")
-        emit("declare i64 @spacebound_math_fma(i64, i64, i64)")
-        emit("declare i64 @spacebound_math_ieee_rem(i64, i64)")
-        emit("declare ptr @spacebound_integer_to_unsigned(i32, i32)")
-        emit("declare ptr @spacebound_long_to_unsigned(i64, i32)")
-        emit("declare i32 @spacebound_integer_compare_unsigned(i32, i32)")
-        emit("declare i64 @spacebound_integer_to_unsigned_long(i32)")
-        emit("declare i32 @spacebound_integer_div_unsigned(i32, i32)")
-        emit("declare i32 @spacebound_integer_rem_unsigned(i32, i32)")
-        emit("declare i32 @spacebound_integer_reverse(i32)")
-        emit("declare i32 @spacebound_integer_reverse_bytes(i32)")
-        emit("declare i32 @spacebound_integer_rotate_left(i32, i32)")
-        emit("declare i32 @spacebound_integer_rotate_right(i32, i32)")
-        emit("declare i32 @spacebound_long_compare_unsigned(i64, i64)")
-        emit("declare i32 @spacebound_long_bitcount(i64)")
-        emit("declare i64 @spacebound_long_reverse(i64)")
-        emit("declare i32 @spacebound_integer_decode(ptr)")
-        emit("declare i32 @spacebound_integer_parse_unsigned_radix(ptr, i32)")
-        emit("declare i64 @spacebound_long_parse_unsigned(ptr)")
-        emit("declare i32 @spacebound_float_is_infinite(i32)")
-        emit("declare i32 @spacebound_float_is_finite(i32)")
-        emit("declare i32 @spacebound_boolean_compare(i32, i32)")
-        emit("declare ptr @spacebound_character_tostring_cp(i32)")
-        emit("declare i32 @spacebound_character_char_count(i32)")
-        emit("declare i32 @spacebound_character_is_bmp(i32)")
-        emit("declare i32 @spacebound_character_is_supp(i32)")
-        emit("declare i32 @spacebound_character_is_surrogate(i32)")
-        emit("declare i32 @spacebound_character_is_letter_or_digit(i32)")
-        emit("declare i32 @spacebound_character_compare(i32, i32)")
-        emit("declare ptr @spacebound_character_to_chars(i32)")
-        emit("declare i32 @spacebound_arrays_hash(ptr)")
-        emit("declare void @spacebound_arrays_sort_byte(ptr)")
-        emit("declare i32 @spacebound_arrays_binary_search_long(ptr, i64)")
-        emit("declare ptr @spacebound_objects_require_else(ptr, ptr)")
-        emit("declare i32 @spacebound_objects_check_from_to(i32, i32, i32)")
-        emit("declare i32 @spacebound_objects_check_from_size(i32, i32, i32)")
-        emit("declare ptr @spacebound_system_getenv(ptr)")
-        emit("declare i32 @spacebound_character_get_type(i32)")
-        emit("declare i32 @spacebound_character_is_defined(i32)")
-        emit("declare i32 @spacebound_character_for_digit(i32, i32)")
-        emit("declare i32 @spacebound_character_is_id_start(i32)")
-        emit("declare i32 @spacebound_character_is_id_part(i32)")
-        emit("declare i32 @spacebound_character_is_space_char(i32)")
-        emit("declare i32 @spacebound_character_is_title(i32)")
-        emit("declare i32 @spacebound_character_to_title(i32)")
-        emit("declare ptr @spacebound_runtime_get()")
-        emit("declare ptr @spacebound_optional_map(ptr, ptr, i32)")
-        emit("declare ptr @spacebound_optional_filter(ptr, ptr, i32)")
-        emit("declare void @spacebound_optional_if_present(ptr, ptr, i32)")
-        emit("declare ptr @spacebound_string_transform(ptr, ptr, i32)")
-        emit("declare ptr @spacebound_string_strip_indent(ptr)")
-        emit("declare ptr @spacebound_string_translate_escapes(ptr)")
-        emit("declare ptr @spacebound_string_get_bytes_charset(ptr, ptr)")
-        emit("declare ptr @spacebound_string_get_bytes_cs(ptr, ptr)")
-        emit("declare i32 @spacebound_runtime_available_processors(ptr)")
-        emit("declare i32 @spacebound_string_matches(ptr, ptr)")
-        emit("declare ptr @spacebound_pattern_compile(ptr)")
-        emit("declare ptr @spacebound_pattern_matcher(ptr, ptr)")
-        emit("declare i32 @spacebound_matcher_find(ptr)")
-        emit("declare i32 @spacebound_matcher_matches(ptr)")
-        emit("declare i32 @spacebound_matcher_start(ptr)")
-        emit("declare i32 @spacebound_matcher_end(ptr)")
-        emit("declare ptr @spacebound_matcher_group(ptr)")
-        emit("declare i32 @spacebound_pattern_matches(ptr, ptr)")
-        emit("declare ptr @spacebound_string_replace_all(ptr, ptr, ptr)")
-        emit("declare ptr @spacebound_string_replace_first(ptr, ptr, ptr)")
-        emit("declare i32 @spacebound_arrays_compare_int(ptr, ptr)")
-        emit("declare i32 @spacebound_arrays_mismatch_int(ptr, ptr)")
-        emit("declare i32 @spacebound_arrays_compare(ptr, ptr)")
-        emit("declare i32 @spacebound_arrays_mismatch(ptr, ptr)")
-        emit("declare void @spacebound_arrays_fill_range_int(ptr, i32, i32, i32)")
-        emit("declare i32 @spacebound_arrays_deep_equals(ptr, ptr)")
-        emit("declare i32 @spacebound_arrays_deep_hash(ptr)")
-        emit("declare ptr @spacebound_arrays_deep_tostring(ptr)")
-        emit("declare ptr @spacebound_concat(ptr, ptr, i32)")
-        emit("declare ptr @spacebound_sb_new()")
-        emit("declare void @spacebound_sb_init_capacity(ptr, i32)")
-        emit("declare void @spacebound_sb_init_string(ptr, ptr)")
-        emit("declare void @spacebound_sb_append_chars(ptr, ptr)")
-        emit("declare void @spacebound_sb_append_chars_range(ptr, ptr, i32, i32)")
-        emit("declare void @spacebound_sb_append_subsequence(ptr, ptr, i32, i32)")
-        emit("declare void @spacebound_sb_append_string(ptr, ptr)")
-        emit("declare void @spacebound_sb_append_int(ptr, i32)")
-        emit("declare void @spacebound_sb_append_long(ptr, i64)")
-        emit("declare void @spacebound_sb_append_bool(ptr, i32)")
-        emit("declare void @spacebound_sb_append_char(ptr, i32)")
-        emit("declare void @spacebound_sb_append_object(ptr, ptr)")
-        emit("declare ptr @spacebound_sb_tostring(ptr)")
-        emit("declare i32 @spacebound_sb_length(ptr)")
-        emit("declare void @spacebound_sb_set_length(ptr, i32)")
-        emit("declare i32 @spacebound_sb_charat(ptr, i32)")
-        emit("declare void @spacebound_sb_set_charat(ptr, i32, i32)")
-        emit("declare void @spacebound_sb_repeat(ptr, i32, i32)")
-        emit("declare i32 @spacebound_cs_length(ptr)")
-        emit("declare i32 @spacebound_cs_charat(ptr, i32)")
-        emit("declare ptr @spacebound_cs_subsequence(ptr, i32, i32)")
-        emit("declare ptr @spacebound_cs_tostring(ptr)")
-        emit("declare void @spacebound_reject_utf16()")
-        emit("declare ptr @spacebound_string_join(ptr, ptr, ptr, ptr, i32)")
-        emit("declare ptr @spacebound_array_clone(ptr)")
-        emit("declare void @spacebound_index_exception_init(ptr, i64)")
-        emit("declare void @spacebound_sb_append_charsequence(ptr, ptr)")
-        emit("declare void @spacebound_sb_append_appendable_char(ptr, i32)")
-        emit("declare ptr @spacebound_line_separator()")
-        emit("declare ptr @spacebound_system_get_property(ptr, ptr)")
-        emit("declare ptr @spacebound_system_get_property0(ptr)")
-        emit("declare ptr @spacebound_system_set_property(ptr, ptr)")
-        emit("declare ptr @spacebound_stackwalker_new()")
-        emit("declare ptr @spacebound_optional_empty_ref()")
-        emit("declare ptr @spacebound_stackwalker_walk_empty(ptr, ptr)")
-        emit("declare ptr @spacebound_optional_or_else(ptr, ptr)")
-        emit("declare ptr @spacebound_string_format0(ptr, ptr)")
-        emit("declare ptr @spacebound_new_array(i32, i32)")
-        emit("declare ptr @spacebound_new_primitive_array(i32, i32)")
-        emit("declare ptr @spacebound_string_to_chars(ptr)")
-        emit("declare void @spacebound_digits_put_latin1(ptr, i32, i32)")
-        emit("declare ptr @spacebound_default_tostring(ptr)")
-        emit("declare ptr @spacebound_new_objarray(ptr, i32)")
-        emit("declare ptr @spacebound_newarray(i32, i32)")
-        emit("declare ptr @spacebound_anewarray(ptr, i32)")
-        emit("declare i32 @spacebound_is_a(ptr, ptr, ptr)")
-        emit("declare i32 @spacebound_class_is_instance(ptr, ptr)")
-        emit("declare i32 @spacebound_is_array_class(ptr)")
-        emit("declare i32 @spacebound_class_is_assignable_from(ptr, ptr)")
-        emit("declare i32 @spacebound_class_is_interface(ptr)")
-        emit("declare i32 @spacebound_class_is_annotation(ptr)")
-        emit("declare i32 @spacebound_class_is_primitive(ptr)")
-        emit("declare i32 @spacebound_class_get_modifiers(ptr)")
-        emit("declare ptr @spacebound_class_superclass(ptr)")
-        emit("declare ptr @spacebound_class_array_type(ptr)")
-        emit("declare ptr @spacebound_class_get_package_name(ptr)")
-        emit("declare ptr @spacebound_class_get_type_name(ptr)")
-        emit("declare ptr @spacebound_class_get_canonical_name(ptr)")
-        emit("declare ptr @spacebound_class_get_interfaces(ptr)")
-        emit("declare ptr @spacebound_class_get_type_parameters(ptr)")
-        emit("declare ptr @spacebound_class_cast(ptr, ptr)")
-        emit("declare void @spacebound_register_direct_interfaces(ptr, ptr, i32)")
-        emit("declare void @spacebound_register_self_comparable(ptr)")
-        emit("declare void @spacebound_register_bean_method(ptr, ptr, ptr, ptr, ptr)")
-        emit("declare ptr @spacebound_bean_find_method(ptr, ptr, i32, ptr)")
-        emit("declare void @spacebound_register_class_signature(ptr, ptr)")
-        emit("declare void @spacebound_register_nesting(ptr, ptr, i32, ptr, ptr)")
-        emit("declare void @spacebound_register_member_classes(ptr, ptr)")
-        emit("declare void @spacebound_register_permitted_classes(ptr, ptr)")
-        emit("declare void @spacebound_register_nest_members(ptr, ptr)")
-        emit("declare ptr @spacebound_bean_return_type(ptr, ptr)")
-        emit("declare ptr @spacebound_bean_parameter_types(ptr, ptr)")
-        emit("declare ptr @spacebound_comparable_class_for(ptr)")
-        emit("declare void @spacebound_check_cast(ptr, ptr)")
-        emit("declare void @spacebound_cast_to(ptr, ptr, ptr)")
-        emit("declare void @spacebound_check_astore(ptr, ptr)")
-        emit("declare ptr @spacebound_object_getclass(ptr)")
-        emit("declare ptr @spacebound_array_class(ptr)")
-        emit("declare ptr @spacebound_class_component(ptr)")
-        emit("declare ptr @spacebound_class_simple_name(ptr)")
-        emit("declare ptr @spacebound_wrapper_type_class(ptr)")
-        emit("declare ptr @spacebound_class_for_name(ptr)")
-        emit("declare ptr @spacebound_class_for_name_initialized(ptr)")
-        emit("declare ptr @spacebound_class_to_string(ptr)")
-        emit("declare ptr @spacebound_class_as_subclass(ptr, ptr)")
-        emit("declare ptr @spacebound_class_get_name(ptr)")
-        emit("declare void @spacebound_reflect_register(ptr, ptr, i32, ptr, i32, ptr, i32, i32, ptr, ptr, i32, ptr, ptr, i32)")
-        emit("declare void @spacebound_register_serialization_hooks(ptr, i32)")
-        emit("declare ptr @spacebound_class_get_annotation(ptr, ptr)")
-        emit("declare ptr @spacebound_class_get_annotations(ptr)")
-        emit("declare ptr @spacebound_class_get_declared_annotation(ptr, ptr)")
-        emit("declare ptr @spacebound_class_get_declared_annotations(ptr)")
-        emit("declare i32 @spacebound_class_is_annotation_present(ptr, ptr)")
-        emit("declare ptr @spacebound_method_get_annotation(ptr, ptr)")
-        emit("declare ptr @spacebound_method_get_annotations(ptr)")
-        emit("declare i32 @spacebound_method_is_annotation_present(ptr, ptr)")
-        emit("declare ptr @spacebound_ctor_get_annotation(ptr, ptr)")
-        emit("declare ptr @spacebound_ctor_get_annotations(ptr)")
-        emit("declare i32 @spacebound_ctor_is_annotation_present(ptr, ptr)")
-        emit("declare ptr @spacebound_field_get_annotation(ptr, ptr)")
-        emit("declare ptr @spacebound_field_get_annotations(ptr)")
-        emit("declare i32 @spacebound_field_is_annotation_present(ptr, ptr)")
-        emit("declare ptr @spacebound_class_get_declared_methods(ptr)")
-        emit("declare ptr @spacebound_class_get_declared_method(ptr, ptr, ptr, i32)")
-        emit("declare ptr @spacebound_class_get_declared_constructors(ptr)")
-        emit("declare ptr @spacebound_class_get_declared_constructor(ptr, ptr, i32)")
-        emit("declare ptr @spacebound_class_get_method(ptr, ptr, ptr, i32)")
-        emit("declare i32 @spacebound_array_length_or_zero(ptr)")
-        emit("declare ptr @spacebound_class_get_methods(ptr)")
-        emit("declare ptr @spacebound_class_get_constructor(ptr, ptr, i32)")
-        emit("declare ptr @spacebound_class_get_constructors(ptr)")
-        emit("declare i32 @spacebound_method_get_modifiers(ptr)")
-        emit("declare i32 @spacebound_method_is_varargs(ptr)")
-        emit("declare ptr @spacebound_method_get_return_type(ptr)")
-        emit("declare ptr @spacebound_method_get_parameter_types(ptr)")
-        emit("declare ptr @spacebound_method_get_exception_types(ptr)")
-        emit("declare i32 @spacebound_method_get_parameter_count(ptr)")
-        emit("declare i32 @spacebound_method_is_bridge(ptr)")
-        emit("declare i32 @spacebound_method_is_synthetic(ptr)")
-        emit("declare i32 @spacebound_method_is_default(ptr)")
-        emit("declare i32 @spacebound_method_equals(ptr, ptr)")
-        emit("declare i32 @spacebound_method_hash(ptr)")
-        emit("declare ptr @spacebound_method_to_string(ptr)")
-        emit("declare ptr @spacebound_ctor_get_name(ptr)")
-        emit("declare ptr @spacebound_ctor_get_declaring_class(ptr)")
-        emit("declare i32 @spacebound_ctor_get_modifiers(ptr)")
-        emit("declare ptr @spacebound_ctor_get_parameter_types(ptr)")
-        emit("declare i32 @spacebound_ctor_get_parameter_count(ptr)")
-        emit("declare ptr @spacebound_ctor_get_exception_types(ptr)")
-        emit("declare i32 @spacebound_ctor_is_varargs(ptr)")
-        emit("declare i32 @spacebound_ctor_is_synthetic(ptr)")
-        emit("declare ptr @spacebound_class_get_declared_fields(ptr)")
-        emit("declare ptr @spacebound_reflect_method_invoke(ptr, ptr, ptr)")
-        emit("declare ptr @spacebound_reflect_ctor_newInstance(ptr, ptr)")
-        emit("declare ptr @spacebound_class_new_instance(ptr)")
-        emit("declare ptr @spacebound_method_get_name(ptr)")
-        emit("declare ptr @spacebound_method_get_declaring_class(ptr)")
-        emit("declare i32 @spacebound_object_is_dynamic_proxy(ptr)")
-        emit("@spacebound_DynamicProxy_class = external global %spacebound_class_t")
-        emit("declare ptr @spacebound_proxy_new_instance(ptr, ptr, ptr)")
-        emit("declare ptr @spacebound_class_get_class_loader(ptr)")
-        emit("declare ptr @spacebound_proxy_invoke(ptr, ptr, ptr, ptr, ptr)")
-        emit("declare ptr @spacebound_proxy_result(ptr, ptr)")
-        emit("declare i64 @spacebound_proxy_primitive(ptr, i32)")
-        emit("declare void @spacebound_register_proxy_calls(ptr, ptr, i32)")
-        emit("@spacebound_slot_invocation_handler_invoke = external global i32")
-        emit("declare ptr @spacebound_array_new_instance(ptr, i32)")
-        emit("declare i32 @spacebound_reflect_array_length(ptr)")
-        emit("declare ptr @spacebound_reflect_array_get(ptr, i32)")
-        emit("declare void @spacebound_reflect_array_set(ptr, i32, ptr)")
-        emit("declare ptr @spacebound_reflect_array_new(ptr, i32)")
-        emit("declare ptr @spacebound_reflect_array_new_dims(ptr, ptr)")
-        emit("declare ptr @spacebound_string_case_locale(ptr, ptr, i32)")
-        emit("declare void @spacebound_thread_yield()")
-        emit("declare void @spacebound_park(i64)")
-        emit("declare void @spacebound_park_nanos(i64)")
-        emit("declare void @spacebound_unsafe_park(i32, i64)")
-        emit("declare void @spacebound_park_until(i64)")
-        emit("declare void @spacebound_unpark(ptr)")
-        emit("declare ptr @spacebound_class_descriptor(ptr)")
-        emit("declare i32 @spacebound_thread_probe()")
-        emit("declare void @spacebound_thread_probe_init()")
-        emit("declare i32 @spacebound_thread_probe_advance(i32)")
-        emit("declare ptr @spacebound_multianewarray(ptr, i32, ptr)")
-        emit("declare i32 @spacebound_type_switch(ptr, i32, ptr, ptr)")
-        emit("declare ptr @spacebound_integer_valueof(i32)")
-        emit("declare i32 @spacebound_integer_intvalue(ptr)")
-        emit("declare i32 @spacebound_integer_equals(ptr, ptr)")
-        emit("declare ptr @spacebound_long_valueof(i64)")
-        emit("declare i64 @spacebound_long_longvalue(ptr)")
-        emit("declare ptr @spacebound_byte_valueof(i32)")
-        emit("declare i32 @spacebound_byte_bytevalue(ptr)")
-        emit("declare ptr @spacebound_short_valueof(i32)")
-        emit("declare i32 @spacebound_short_shortvalue(ptr)")
-        emit("declare ptr @spacebound_character_valueof(i32)")
-        emit("declare i32 @spacebound_character_charvalue(ptr)")
-        emit("declare ptr @spacebound_float_valueof(i32)")
-        emit("declare i32 @spacebound_float_floatvalue(ptr)")
-        emit("declare ptr @spacebound_double_valueof(i64)")
-        emit("declare i64 @spacebound_double_doublevalue(ptr)")
-        emit("declare i32 @spacebound_wrapper_getstatic_int(ptr, ptr)")
-        emit("declare i64 @spacebound_wrapper_getstatic_long(ptr, ptr)")
-        emit("declare ptr @spacebound_collections_empty(ptr)")
-        emit("declare ptr @spacebound_level_constant(ptr)")
-        emit("declare i32 @spacebound_level_intvalue(ptr)")
-        emit("declare ptr @spacebound_level_get_name(ptr)")
-        emit("declare ptr @spacebound_log_get_log(ptr)")
-        emit("declare ptr @spacebound_locale_constant(ptr)")
-        emit("declare ptr @spacebound_locale_get_default()")
-        emit("declare i32 @spacebound_locale_static_char(ptr)")
-        emit("declare ptr @spacebound_locale_get_language(ptr)")
-        emit("declare ptr @spacebound_locale_get_country(ptr)")
-        emit("declare ptr @spacebound_locale_get_variant(ptr)")
-        emit("declare ptr @spacebound_locale_to_string(ptr)")
-        emit("declare ptr @spacebound_object_require_nonnull(ptr)")
-        emit("declare void @spacebound_enum_init(ptr, ptr, i32)")
-        emit("declare i32 @spacebound_enum_ordinal(ptr)")
-        emit("declare ptr @spacebound_enum_name(ptr)")
-        emit("declare void @spacebound_enum_bind_constant(ptr, ptr, i32, ptr)")
-        emit("declare void @spacebound_enum_bind_init(ptr, ptr)")
-        emit("declare void @spacebound_register_instance_size(ptr, i64)")
-        emit("declare ptr @spacebound_enum_constant_str(ptr, ptr)")
-        emit("declare ptr @spacebound_enum_value_of(ptr, ptr)")
-        emit("declare ptr @spacebound_boolean_constant(ptr)")
-        emit("declare ptr @spacebound_boolean_valueof(i32)")
-        emit("declare i32 @spacebound_boolean_boolean_value(ptr)")
-        emit("declare ptr @spacebound_class_get_declared_field(ptr, ptr)")
-        emit("declare ptr @spacebound_class_get_field(ptr, ptr)")
-        emit("declare ptr @spacebound_class_get_fields(ptr)")
-        emit("declare void @spacebound_accessible_set_accessible(ptr, i32)")
-        emit("declare i32 @spacebound_accessible_can_access(ptr, ptr)")
-        emit("declare i32 @spacebound_accessible_is_accessible(ptr)")
-        emit("declare ptr @spacebound_reflect_field_get(ptr, ptr)")
-        emit("declare void @spacebound_reflect_field_set(ptr, ptr, ptr)")
-        emit("declare i32 @spacebound_reflect_field_get_boolean(ptr, ptr)")
-        emit("declare i32 @spacebound_reflect_field_get_byte(ptr, ptr)")
-        emit("declare i32 @spacebound_reflect_field_get_char(ptr, ptr)")
-        emit("declare i32 @spacebound_reflect_field_get_short(ptr, ptr)")
-        emit("declare i32 @spacebound_reflect_field_get_int(ptr, ptr)")
-        emit("declare i64 @spacebound_reflect_field_get_long(ptr, ptr)")
-        emit("declare i32 @spacebound_reflect_field_get_float_bits(ptr, ptr)")
-        emit("declare i64 @spacebound_reflect_field_get_double_bits(ptr, ptr)")
-        emit("declare void @spacebound_reflect_field_set_boolean(ptr, ptr, i32)")
-        emit("declare void @spacebound_reflect_field_set_byte(ptr, ptr, i32)")
-        emit("declare void @spacebound_reflect_field_set_char(ptr, ptr, i32)")
-        emit("declare void @spacebound_reflect_field_set_short(ptr, ptr, i32)")
-        emit("declare void @spacebound_reflect_field_set_int(ptr, ptr, i32)")
-        emit("declare void @spacebound_reflect_field_set_long(ptr, ptr, i64)")
-        emit("declare void @spacebound_reflect_field_set_float_bits(ptr, ptr, i32)")
-        emit("declare void @spacebound_reflect_field_set_double_bits(ptr, ptr, i64)")
-        emit("declare ptr @spacebound_field_get_name(ptr)")
-        emit("declare ptr @spacebound_field_get_type(ptr)")
-        emit("declare i32 @spacebound_field_get_modifiers(ptr)")
-        emit("declare ptr @spacebound_field_get_declaring_class(ptr)")
-        emit("declare i32 @spacebound_field_is_synthetic(ptr)")
-        emit("declare i32 @spacebound_field_is_enum_constant(ptr)")
-        emit("declare i32 @spacebound_record_equals(ptr, ptr, ptr, ptr, ptr, i32)")
-        emit("declare void @spacebound_thread_join(ptr)")
-        emit("declare i32 @spacebound_thread_interrupted()")
-        emit("declare void @spacebound_monitor_wait(ptr, i64, i32)")
-        emit("declare void @spacebound_monitor_notify(ptr, i32)")
-        emit("declare void @spacebound_monitor_enter(ptr)")
-        emit("declare void @spacebound_monitor_exit(ptr)")
-        emit("declare void @spacebound_atomic_int_init(ptr, i32)")
-        emit("declare i32 @spacebound_atomic_int_get(ptr)")
-        emit("declare i32 @spacebound_atomic_int_inc(ptr)")
-        emit("declare i32 @spacebound_atomic_int_cas(ptr, i32, i32)")
-        emit("declare void @spacebound_atomic_long_init(ptr, i64)")
-        emit("declare i64 @spacebound_atomic_long_get(ptr)")
-        emit("declare i64 @spacebound_atomic_long_add(ptr, i64)")
-        emit("declare i32 @spacebound_atomic_long_cas(ptr, i64, i64)")
-        emit("declare void @spacebound_atomic_ref_init(ptr, ptr)")
-        emit("declare ptr @spacebound_atomic_ref_get(ptr)")
-        emit("declare i32 @spacebound_atomic_ref_cas(ptr, ptr, ptr)")
-        emit("declare void @spacebound_server_socket_init(ptr, i32)")
-        emit("declare void @spacebound_server_socket_timeout(ptr, i32)")
-        emit("declare i32 @spacebound_server_socket_local_port(ptr)")
-        emit("declare ptr @spacebound_server_socket_accept(ptr)")
-        emit("declare void @spacebound_socket_connect(ptr, ptr, i32)")
-        emit("declare void @spacebound_socket_init_host(ptr, ptr, i32)")
-        emit("declare i32 @spacebound_socket_is_connected(ptr)")
-        emit("declare i32 @spacebound_socket_remote_port(ptr)")
-        emit("declare void @spacebound_socket_close(ptr)")
-        emit("declare ptr @spacebound_socket_output_stream(ptr)")
-        emit("declare ptr @spacebound_socket_input_stream(ptr)")
-        emit("declare void @spacebound_inet_socket_address_init(ptr, ptr, i32)")
-        emit("declare ptr @spacebound_atomic_int_new()")
-        emit("declare ptr @spacebound_atomic_boolean_new()")
-        emit("declare ptr @spacebound_atomic_long_new()")
-        emit("declare ptr @spacebound_atomic_ref_new()")
-        emit("declare ptr @spacebound_locale_new()")
-        emit("declare ptr @spacebound_string_buffer_new()")
-        emit("declare ptr @spacebound_server_socket_new()")
-        emit("declare ptr @spacebound_socket_new()")
-        emit("declare ptr @spacebound_inet_socket_address_new()")
-        emit("declare ptr @spacebound_thread_new_empty()")
-        emit("declare void @spacebound_arraycopy(ptr, i32, ptr, i32, i32)")
-        emit("declare void @spacebound_trap_abstract()")
-        emit("declare void @spacebound_trap_omitted()")
-        emit("declare i32 @spacebound_clinit_begin(ptr)")
-        emit("declare void @spacebound_clinit_end(ptr, i32)")
-        emit("declare void @spacebound_clinit_failed(ptr, i32)")
-        emit("declare void @spacebound_clinit_erroneous(ptr)")
-        emit("declare void @spacebound_register_class(ptr)")
-        emit("declare void @spacebound_register_interfaces(ptr, ptr, i32)")
-        emit("declare ptr @spacebound_alloc(i64)")
-        emit("declare void @spacebound_println_void(i32)")
-        emit("declare void @spacebound_println_int(i32, i32)")
-        emit("declare void @spacebound_println_long(i32, i64)")
-        emit("declare void @spacebound_println_float(i32, i32)")
-        emit("declare void @spacebound_println_double(i32, i64)")
-        emit("declare void @spacebound_print_int(i32, i32)")
-        emit("declare void @spacebound_print_long(i32, i64)")
-        emit("declare void @spacebound_print_float(i32, i32)")
-        emit("declare void @spacebound_print_double(i32, i64)")
-        emit("declare i32 @spacebound_f2i(i32)")
-        emit("declare i64 @spacebound_f2l(i32)")
-        emit("declare i32 @spacebound_d2i(i64)")
-        emit("declare i64 @spacebound_d2l(i64)")
-        emit("declare double @floor(double)")
-        emit("declare double @ceil(double)")
-        emit("declare double @log(double)")
-        emit("declare void @spacebound_println_bool(i32, i32)")
-        emit("declare void @spacebound_println_char(i32, i32)")
-        emit("declare void @spacebound_println_string(i32, ptr)")
-        emit("declare void @spacebound_println_object(i32, ptr)")
-        emit("declare void @spacebound_print_bool(i32, i32)")
-        emit("declare void @spacebound_print_char(i32, i32)")
-        emit("declare void @spacebound_print_string(i32, ptr)")
-        emit("@spacebound_pending = external thread_local(localexec) global i32")
-        emit("@spacebound_stack_limit = external thread_local(localexec) global ptr")
-        emit("@spacebound_Object_class = external global %spacebound_class_t")
-        emit("@spacebound_Enum_class = external global %spacebound_class_t")
-        emit("@spacebound_String_class = external global %spacebound_class_t")
-        emit("@spacebound_StringBuilder_class = external global %spacebound_class_t")
-        emit("@spacebound_boolean_array_class = external global %spacebound_class_t")
-        emit("@spacebound_StringBuffer_class = external global %spacebound_class_t")
-        emit("@spacebound_Thread_class = external global %spacebound_class_t")
-        emit("@spacebound_StackWalker_class = external global %spacebound_class_t")
-        emit("@spacebound_Optional_class = external global %spacebound_class_t")
-        emit("@spacebound_Integer_class = external global %spacebound_class_t")
-        emit("@spacebound_Long_class = external global %spacebound_class_t")
-        emit("@spacebound_Byte_class = external global %spacebound_class_t")
-        emit("@spacebound_Short_class = external global %spacebound_class_t")
-        emit("@spacebound_Character_class = external global %spacebound_class_t")
-        emit("@spacebound_Float_class = external global %spacebound_class_t")
-        emit("@spacebound_Double_class = external global %spacebound_class_t")
-        emit("@spacebound_Boolean_class = external global %spacebound_class_t")
-        emit("@spacebound_Number_class = external global %spacebound_class_t")
-        emit("@spacebound_Throwable_class = external global %spacebound_class_t")
-        emit("@spacebound_Exception_class = external global %spacebound_class_t")
-        emit("@spacebound_RuntimeException_class = external global %spacebound_class_t")
-        emit("@spacebound_Error_class = external global %spacebound_class_t")
-        emit("@spacebound_Class_class = external global %spacebound_class_t")
-        emit("@spacebound_Void_class = external global %spacebound_class_t")
-        emit("@spacebound_List_class = external global %spacebound_class_t")
-        emit("@spacebound_Set_class = external global %spacebound_class_t")
-        emit("@spacebound_Map_class = external global %spacebound_class_t")
-        emit("@spacebound_LoggingLevel_class = external global %spacebound_class_t")
-        emit("@spacebound_Locale_class = external global %spacebound_class_t")
-        emit("@spacebound_Pattern_class = external global %spacebound_class_t")
-        emit("@spacebound_Method_class = external global %spacebound_class_t")
-        emit("@spacebound_Field_class = external global %spacebound_class_t")
-        emit("@spacebound_Constructor_class = external global %spacebound_class_t")
-        emit("@spacebound_AtomicBoolean_class = external global %spacebound_class_t")
-        for name in reflectionClasses {
-            emit("@spacebound_\(name)_class = external global %spacebound_class_t")
-        }
-        emit("@spacebound_Annotation_class = external global %spacebound_class_t")
-        emit("@spacebound_GenericDeclaration_class = external global %spacebound_class_t")
-        emit("@spacebound_Type_class = external global %spacebound_class_t")
-        emit("@spacebound_CharSequence_class = external global %spacebound_class_t")
-        emit("@spacebound_Comparable_class = external global %spacebound_class_t")
-        emit("declare void @spacebound_string_get_chars(ptr, i32, i32, ptr, i32)")
-        emit("declare i32 @spacebound_string_last_indexof_from(ptr, ptr, i32)")
-        emit("declare i32 @spacebound_string_indexof_range(ptr, ptr, i32, i32)")
-        emit("declare i32 @spacebound_string_indexof_cp_range(ptr, i32, i32, i32)")
-        emit("declare ptr @spacebound_string_split_delims(ptr, ptr, i32)")
-        emit("declare void @spacebound_sb_ensure_capacity(ptr, i32)")
-        emit("declare void @spacebound_sb_trim(ptr)")
-        emit("declare void @spacebound_sb_get_chars(ptr, i32, i32, ptr, i32)")
-        emit("declare void @spacebound_sb_init_cs(ptr, ptr)")
-        emit("declare void @spacebound_sb_repeat_cs(ptr, ptr, i32)")
-        emit("declare i32 @spacebound_sb_code_point_at(ptr, i32)")
-        emit("declare i32 @spacebound_sb_code_point_before(ptr, i32)")
-        emit("declare i32 @spacebound_sb_code_point_count(ptr, i32, i32)")
-        emit("declare i32 @spacebound_sb_offset_by_cp(ptr, i32, i32)")
-        emit("declare i32 @spacebound_sb_last_indexof_from(ptr, ptr, i32)")
-        emit("declare void @spacebound_sb_insert_text(ptr, i32, ptr)")
-        emit("declare void @spacebound_sb_insert_chars(ptr, i32, ptr, i32, i32, i32)")
-        emit("declare void @spacebound_sb_insert_cs_range(ptr, i32, ptr, i32, i32)")
-        emit("declare void @spacebound_arrays_sort(ptr)")
-        emit("declare void @spacebound_arrays_sort_range_int(ptr, i32, i32)")
-        emit("declare i32 @spacebound_arrays_binary_search(ptr, i64, i32)")
-        emit("declare i32 @spacebound_arrays_binary_search_obj(ptr, ptr)")
-        emit("declare ptr @spacebound_arrays_copy_range(ptr, i32, i32)")
-        emit("declare void @spacebound_arrays_fill(ptr, i64, ptr, i32)")
-        emit("declare i32 @spacebound_arrays_equals_range_int(ptr, i32, i32, ptr, i32, i32)")
-        emit("declare ptr @spacebound_long_to_radix(i64, i32)")
-        emit("declare i64 @spacebound_long_parse_unsigned_radix(ptr, i32)")
-        emit("declare ptr @spacebound_long_valueof_str(ptr, i32, i32)")
-        emit("declare i64 @spacebound_long_decode(ptr)")
-        emit("declare i32 @spacebound_long_compare(i64, i64)")
-        emit("declare i64 @spacebound_long_highest_one(i64)")
-        emit("declare i64 @spacebound_long_lowest_one(i64)")
-        emit("declare i32 @spacebound_long_nlz(i64)")
-        emit("declare i32 @spacebound_long_ntz(i64)")
-        emit("declare i64 @spacebound_long_rotate_left(i64, i32)")
-        emit("declare i64 @spacebound_long_rotate_right(i64, i32)")
-        emit("declare i64 @spacebound_long_reverse_bytes(i64)")
-        emit("declare i32 @spacebound_long_signum(i64)")
-        emit("declare i64 @spacebound_long_div_unsigned(i64, i64)")
-        emit("declare i64 @spacebound_long_rem_unsigned(i64, i64)")
-        emit("declare i32 @spacebound_long_hash(i64)")
-        emit("declare i32 @spacebound_integer_lowest_one(i32)")
-        emit("declare i32 @spacebound_integer_ntz(i32)")
-        emit("declare ptr @spacebound_integer_valueof_radix(ptr, i32)")
-        emit("declare i32 @spacebound_integer_compare_to(ptr, ptr)")
-        emit("declare i32 @spacebound_byte_parse(ptr)")
-        emit("declare i32 @spacebound_short_parse(ptr)")
-        emit("declare i32 @spacebound_float_compare(i32, i32)")
-        emit("declare i32 @spacebound_boolean_get(ptr)")
-        emit("declare i32 @spacebound_math_min_f(i32, i32)")
-        emit("declare i32 @spacebound_math_max_f(i32, i32)")
-        emit("declare i64 @spacebound_math_clamp_lll(i64, i64, i64)")
-        emit("declare i64 @spacebound_math_clamp_ddd(i64, i64, i64)")
-        emit("declare i32 @spacebound_math_clamp_fff(i32, i32, i32)")
-        emit("declare i64 @spacebound_math_ceil_div_l(i64, i64)")
-        emit("declare i64 @spacebound_math_ceil_mod_l(i64, i64)")
-        emit("declare i64 @spacebound_math_mul_exact_li(i64, i32)")
-        emit("declare i64 @spacebound_math_mul_full(i32, i32)")
-        emit("declare i64 @spacebound_math_mul_high(i64, i64)")
-        emit("declare i32 @spacebound_math_div_exact_i(i32, i32)")
-        emit("declare i64 @spacebound_math_div_exact_l(i64, i64)")
-        emit("declare i32 @spacebound_math_floor_div_exact_i(i32, i32)")
-        emit("declare i32 @spacebound_math_ceil_div_exact_i(i32, i32)")
-        emit("declare i32 @spacebound_math_fma_f(i32, i32, i32)")
-        emit("declare i32 @spacebound_math_ulp_f(i32)")
-        emit("declare ptr @spacebound_optional_or_else_get(ptr, ptr, i32)")
-        emit("declare ptr @spacebound_optional_flat_map(ptr, ptr, i32)")
-        emit("declare ptr @spacebound_optional_or(ptr, ptr, i32)")
-        emit("declare void @spacebound_optional_if_else(ptr, ptr, i32, ptr, i32)")
-        emit("declare i32 @spacebound_optional_equals(ptr, ptr)")
-        emit("declare i32 @spacebound_optional_hash(ptr)")
-        emit("declare ptr @spacebound_optional_tostring(ptr)")
-        emit("declare ptr @spacebound_optional_or_else_throw_sup(ptr, ptr, i32)")
-        emit("declare i32 @spacebound_objects_deep_equals(ptr, ptr)")
-        emit("declare ptr @spacebound_objects_require_else_get(ptr, ptr, i32)")
-        emit("declare ptr @spacebound_objects_require_msg_sup(ptr, ptr, i32)")
-        emit("declare i64 @spacebound_objects_check_index_l(i64, i64)")
-        emit("declare ptr @spacebound_throwable_fill(ptr)")
-        emit("declare i32 @spacebound_enum_compare(ptr, ptr)")
-        emit("declare ptr @spacebound_enum_declaring_class(ptr)")
-        emit("declare void @spacebound_print_chars(i32, ptr, i32)")
-        emit("declare void @spacebound_print_flush(i32)")
-        emit("@spacebound_system_out = external global %spacebound_print_stream_t")
-        emit("@spacebound_system_err = external global %spacebound_print_stream_t")
-        emit("@spacebound_system_out_now = external global ptr")
-        emit("@spacebound_system_err_now = external global ptr")
-        emit("%sb_reflect_method_t = type { ptr, ptr, i8, i8, i32, ptr, i32, ptr, i32, ptr }")
-        emit("%sb_reflect_field_t = type { ptr, ptr, i8, i32, i32, ptr, ptr }")
-        emit("%sb_reflect_anno_member_t = type { ptr, i8, ptr, i64 }")
-        emit("%sb_reflect_anno_t = type { i8, ptr, ptr, ptr, ptr, i32 }")
-        emit("%spacebound_class_t = type { ptr, ptr, ptr, ptr, i32, ptr }")
-        emit("%spacebound_print_stream_t = type { ptr, i32 }")
-        emit("@spacebound_gc_stop = external global i32")
-        emit("@spacebound_gc_cards = external global [\(gcCardCount) x i8]")
-        emit("declare void @spacebound_gc_poll()")
-        emit("declare void @spacebound_gc_register_statics(ptr, i32)")
+        // `trimUnusedIRDeclarations` puts those that the module uses here.
+        preludeOffset = output.count
         if classFile.thisClass == classLoader {
             emit("declare void @spacebound_adopt_loaders(ptr, i64, i64, i64, i64, i32)")
         }
@@ -1972,8 +1243,9 @@ struct ModuleGen {
             ? "ptr null"
             : "ptr @\(mangleVtable(className: cls))"
         let refsRef = emitReferenceMap(
-            referenceOffsets(of: cls, hierarchy: context.hierarchy),
-            weak: weakReferenceOffsets(of: cls, hierarchy: context.hierarchy), className: cls)
+            referenceOffsets(of: cls, hierarchy: context.hierarchy, memo: context.memo),
+            weak: weakReferenceOffsets(of: cls, hierarchy: context.hierarchy, memo: context.memo),
+            className: cls)
         emit("@\(mangleClassMeta(className: cls)) = global %spacebound_class_t { ptr @spacebound_Class_class, ptr \(constPtr(nameLabel, nameLen)), \(superRef), \(vtableRef), i32 \(entries.count), \(refsRef) }")
     }
 
@@ -2235,13 +1507,13 @@ struct ModuleGen {
         }
         let registerFn = mangleRegister(className: classFile.thisClass)
         let meta = mangleClassMeta(className: classFile.thisClass)
+        let stem = mangleComponent(classFile.thisClass)
         var enumConstLabels: [(label: String, len: Int, global: String, ord: Int)] = []
         let enumInit = isEnumClass(classFile.thisClass, hierarchy: context.hierarchy)
             && context.clinits.contains(classFile.thisClass)
         // Without a compiled `<clinit>` the constants never exist, and this
         // module does not define their globals. The guard then traps.
         if enumInit, methods.contains(where: { $0.method.name == "<clinit>" }) {
-            let stem = mangleComponent(classFile.thisClass)
             for (constName, ord) in enumConstantFields(of: classFile) {
                 let global = mangleField(
                     className: classFile.thisClass, name: constName,
@@ -2255,18 +1527,63 @@ struct ModuleGen {
             }
         }
         // Static reference fields defined here, and singleton lambdas, are
-        // roots of the collector.
+        // roots of the collector. The descriptor section lets the collector
+        // find them without running the class registration first.
         var staticRoots = fieldGlobals.filter { $0.value == "@\($0.key) = global ptr null" }.map(\.key).sorted()
         staticRoots += lambdas.filter { $0.captureCount == 0 }.map { mangleLambdaSingleton(className: $0.className) }
         if !staticRoots.isEmpty {
             let list = staticRoots.map { "ptr @\($0)" }.joined(separator: ", ")
             emit("@.gcroots = private constant [\(staticRoots.count) x ptr] [\(list)]")
         }
+        // Eager setup that must be visible before class registration is looked
+        // up: static String ConstantValue fields and singleton lambda objects.
+        let singletonLambdas = lambdaArrays.filter { $0.singleton != nil }
+        let needsEnumBind = enumInit || methods.contains(where: { $0.method.name == "<clinit>" })
+            || context.interfaceClinits[classFile.thisClass] != nil
+            || classFile.methods.contains(where: { $0.name == "<clinit>" })
+        let hasEagerInit = !stringStaticInits.isEmpty || !singletonLambdas.isEmpty
+            || needsEnumBind || !enumConstLabels.isEmpty
+        let initFn = registerFn + "_init"
+        if hasEagerInit {
+            emit("define internal void @\(initFn)() \(LineTable.caller) {")
+            emit("entry:")
+            if enumInit || methods.contains(where: { $0.method.name == "<clinit>" })
+                || context.interfaceClinits[classFile.thisClass] != nil
+            {
+                emit(
+                    "  call void @spacebound_enum_bind_init(ptr @\(meta), ptr @\(mangleGuard(className: classFile.thisClass)))"
+                )
+            } else if classFile.methods.contains(where: { $0.name == "<clinit>" }) {
+                emit("  call void @spacebound_enum_bind_init(ptr @\(meta), ptr null)")
+            }
+            for entry in enumConstLabels {
+                emit(
+                    "  call void @spacebound_enum_bind_constant(ptr @\(meta), ptr \(constPtr(entry.label, entry.len)), i32 \(entry.ord), ptr @\(entry.global))"
+                )
+            }
+            for initEntry in stringStaticInits {
+                let (label, length) = stringConstant(initEntry.value, prefix: ".strinit")
+                emit("  %s\(initEntry.global) = call ptr @spacebound_new_string(ptr \(constPtr(label, length)), i32 \(length - 1))")
+                emit("  store ptr %s\(initEntry.global), ptr @\(initEntry.global)")
+            }
+            for (i, lam) in lambdaArrays.enumerated() {
+                guard let singleton = lam.singleton else { continue }
+                emit("  %lam\(i) = call ptr @spacebound_alloc(i64 8)")
+                emit("  store ptr @\(lam.meta), ptr %lam\(i)")
+                emit("  store ptr %lam\(i), ptr @\(singleton)")
+            }
+            emit("  ret void")
+            emit("}")
+            emit("@\"llvm.global_ctors\" = appending global [1 x { i32, ptr, ptr }] [{ i32, ptr, ptr } { i32 65535, ptr @\(initFn), ptr null }]")
+        }
+        let doneFlag = "sb_registered_\(stem)"
+        emit("@\(doneFlag) = internal global i8 0")
         emit("define internal void @\(registerFn)() \(LineTable.caller) {")
         emit("entry:")
-        if !staticRoots.isEmpty {
-            emit("  call void @spacebound_gc_register_statics(ptr @.gcroots, i32 \(staticRoots.count))")
-        }
+        emit("  %reg.done = load atomic i8, ptr @\(doneFlag) acquire, align 1")
+        emit("  %reg.is = icmp ne i8 %reg.done, 0")
+        emit("  br i1 %reg.is, label %reg.exit, label %reg.run")
+        emit("reg.run:")
         emit("  call void @spacebound_register_class(ptr @\(meta))")
         let serializationFlags = serializationHookFlags(of: classFile, in: context.hierarchy)
         if serializationFlags != 0 {
@@ -2354,38 +1671,14 @@ struct ModuleGen {
                 emit("  call void @spacebound_register_bean_method(ptr @\(meta), \(values.joined(separator: ", ")))")
             }
         }
-        // Reflection and Spring create objects of a compiled class without
-        // a generated __construct allocation. Record the JVM-like layout size.
         if let layout = self.layout(of: classFile.thisClass) {
             emit("  call void @spacebound_register_instance_size(ptr @\(meta), i64 \(layout.size))")
-        }
-        // `Class.forName` runs the initializer, and so do the constants of an enum.
-        if enumInit || methods.contains(where: { $0.method.name == "<clinit>" })
-            || context.interfaceClinits[classFile.thisClass] != nil
-        {
-            emit(
-                "  call void @spacebound_enum_bind_init(ptr @\(meta), ptr @\(mangleGuard(className: classFile.thisClass)))"
-            )
-        } else if classFile.methods.contains(where: { $0.name == "<clinit>" }) {
-            // Nothing that the build follows initializes the class. A name that
-            // the program puts together can still ask for it.
-            emit("  call void @spacebound_enum_bind_init(ptr @\(meta), ptr null)")
-        }
-        for entry in enumConstLabels {
-            emit(
-                "  call void @spacebound_enum_bind_constant(ptr @\(meta), ptr \(constPtr(entry.label, entry.len)), i32 \(entry.ord), ptr @\(entry.global))"
-            )
         }
         emitLoaderAdoption(meta: meta)
         emitLocaleAdoption(meta: meta)
         emitAddressAdoption(meta: meta)
         emitPatternErrorAdoption(meta: meta)
         emitJDKDataFiles()
-        for initEntry in stringStaticInits {
-            let (label, length) = stringConstant(initEntry.value, prefix: ".strinit")
-            emit("  %s\(initEntry.global) = call ptr @spacebound_new_string(ptr \(constPtr(label, length)), i32 \(length - 1))")
-            emit("  store ptr %s\(initEntry.global), ptr @\(initEntry.global)")
-        }
         for (i, lam) in lambdaArrays.enumerated() {
             emit("  call void @spacebound_register_class(ptr @\(lam.meta))")
             emit(
@@ -2394,15 +1687,29 @@ struct ModuleGen {
             emit(
                 "  call void @spacebound_register_direct_interfaces(ptr @\(lam.meta), ptr @\(lam.array), i32 \(lam.direct))"
             )
-            if let singleton = lam.singleton {
-                emit("  %lam\(i) = call ptr @spacebound_alloc(i64 8)")
-                emit("  store ptr @\(lam.meta), ptr %lam\(i)")
-                emit("  store ptr %lam\(i), ptr @\(singleton)")
+            if lam.singleton != nil {
+                // Singleton object creation is eager; meta registration is lazy.
             }
         }
+        emit("  store atomic i8 1, ptr @\(doneFlag) release, align 1")
+        emit("  br label %reg.exit")
+        emit("reg.exit:")
         emit("  ret void")
         emit("}")
-        emit("@\"llvm.global_ctors\" = appending global [1 x { i32, ptr, ptr }] [{ i32, ptr, ptr } { i32 65535, ptr @\(registerFn), ptr null }]")
+        let regSection = context.targetTriple.contains("apple") ? "__DATA,__sb_regs,regular,live_support" : "sb_regs"
+        let rootsPtr = staticRoots.isEmpty ? "ptr null" : "ptr @.gcroots"
+        let registrationName = "sb_registration_\(stem)"
+        emit(
+            "@\(registrationName) = global %sb_registration_t { ptr @\(meta), ptr @\(registerFn), \(rootsPtr), i32 \(staticRoots.count), i32 0, ptr null }, section \"\(regSection)\", align 8"
+        )
+        registrationSymbols.append("@\(registrationName)")
+        for (i, lam) in lambdaArrays.enumerated() {
+            let lambdaName = "sb_registration_\(stem)_lam\(i)"
+            emit(
+                "@\(lambdaName) = global %sb_registration_t { ptr @\(lam.meta), ptr @\(registerFn), ptr null, i32 0, i32 0, ptr null }, section \"\(regSection)\", align 8"
+            )
+            registrationSymbols.append("@\(lambdaName)")
+        }
     }
 
     /// JVMS §5.5 initialization state: 0 not started, 1 in progress (a
@@ -2437,6 +1744,7 @@ struct ModuleGen {
         }
         emit("define void @\(guardName)() \(LineTable.caller) {")
         emit("entry:")
+        emit("  %sb.tls = call ptr @llvm.threadlocal.address.p0(ptr @spacebound_tls_block)")
         // The acquire pairs with the release in `spacebound_clinit_end`, so a
         // thread that sees 2 also sees what the initializer wrote.
         emit("  %st = load atomic i8, ptr @\(state) acquire, align 1")
@@ -2448,14 +1756,16 @@ struct ModuleGen {
         emit("run:")
         for (number, other) in guards.enumerated() {
             emit("  call void @\(mangleGuard(className: other))()")
-            emit("  %sp\(number) = load i32, ptr @spacebound_pending")
+            emit("  %spp\(number) = getelementptr %sb_thread_state_t, ptr %sb.tls, i32 0, i32 0")
+            emit("  %sp\(number) = load i32, ptr %spp\(number)")
             emit("  %sf\(number) = icmp ne i32 %sp\(number), 0")
             emit("  br i1 %sf\(number), label %superfailed, label %body\(number)")
             emit("body\(number):")
         }
         // A class can be here for its interfaces only.
         if hasInitializer { emit("  call void @\(clinit)()") }
-        emit("  %p = load i32, ptr @spacebound_pending")
+        emit("  %pp = getelementptr %sb_thread_state_t, ptr %sb.tls, i32 0, i32 0")
+        emit("  %p = load i32, ptr %pp")
         emit("  %f = icmp ne i32 %p, 0")
         emit("  br i1 %f, label %failed, label %ok")
         emit("ok:")
@@ -2480,256 +1790,6 @@ struct ModuleGen {
     }
 }
 
-/// Remove declarations and private globals that nothing in the module
-/// refers to. `emitRuntimeDeclares` lists every runtime entry point in every
-/// module, but a module calls only a handful of them. A much smaller module
-/// is cheaper to write, hash, read and parse in Clang, and the object is the
-/// same because LLVM ignores unreferenced declarations. Unreferenced private
-/// constants are dropped too; LLVM would have emitted some of them into the
-/// object even though no code could read them.
-private func trimUnusedIRDeclarations(_ lines: [String]) -> String {
-    let raw = lines.joined(separator: "\n")
-    var bytes = Array(raw.utf8)
-    bytes.append(10)
-    let count = bytes.count
-
-    var candidateOffsets: [Int] = []
-    var candidateLineEnds: [Int] = []
-    var symbolStarts: [Int] = []
-    var symbolEnds: [Int] = []
-    var symbolBytes: [UInt8] = []
-    let extPattern = Array(" = external ".utf8)
-    let privPattern = Array(" = private ".utf8)
-    let internalPattern = Array(" = internal ".utf8)
-    let declarePattern = Array("declare ".utf8)
-
-    @inline(__always) func matches(_ pattern: [UInt8], at offset: Int) -> Bool {
-        guard offset + pattern.count <= count else { return false }
-        var i = 0
-        while i < pattern.count {
-            if bytes[offset + i] != pattern[i] { return false }
-            i += 1
-        }
-        return true
-    }
-    @inline(__always) func contains(_ pattern: [UInt8], from: Int, to: Int) -> Bool {
-        var i = from
-        let limit = to - pattern.count
-        while i <= limit {
-            if matches(pattern, at: i) { return true }
-            i += 1
-        }
-        return false
-    }
-    @inline(__always) func symbolEndInBytes(from at: Int) -> Int {
-        var i = at + 1
-        if i < count && bytes[i] == 34 {
-            i += 1
-            while i < count && bytes[i] != 34 { i += 1 }
-            return min(i + 1, count)
-        }
-        while i < count {
-            let b = bytes[i]
-            if (b >= 48 && b <= 57) || (b >= 65 && b <= 90) || (b >= 97 && b <= 122)
-                || b == 36 || b == 46 || b == 95 || b == 45
-            {
-                i += 1
-            } else {
-                break
-            }
-        }
-        return i
-    }
-
-    var lineStart = 0
-    while lineStart < count {
-        var lineEnd = lineStart
-        while lineEnd < count && bytes[lineEnd] != 10 { lineEnd += 1 }
-        let isDeclaration = lineEnd - lineStart >= 8 && matches(declarePattern, at: lineStart)
-        let isGlobalCandidate = !isDeclaration && lineStart < lineEnd && bytes[lineStart] == 64
-            && (contains(extPattern, from: lineStart, to: lineEnd)
-                || contains(privPattern, from: lineStart, to: lineEnd)
-                || contains(internalPattern, from: lineStart, to: lineEnd))
-        if isDeclaration || isGlobalCandidate {
-            var symbolStart = lineStart
-            if isDeclaration {
-                symbolStart += 8
-                while symbolStart < lineEnd && bytes[symbolStart] != 64 { symbolStart += 1 }
-            }
-            if symbolStart < lineEnd && bytes[symbolStart] == 64 {
-                let symbolEnd = symbolEndInBytes(from: symbolStart)
-                if symbolEnd > symbolStart + 1 {
-                    candidateOffsets.append(lineStart)
-                    candidateLineEnds.append(min(lineEnd + 1, count))
-                    symbolStarts.append(symbolBytes.count)
-                    symbolBytes.append(contentsOf: bytes[symbolStart..<symbolEnd])
-                    symbolEnds.append(symbolBytes.count)
-                }
-            }
-        }
-        lineStart = lineEnd + 1
-    }
-    guard !candidateOffsets.isEmpty else { return raw + "\n" }
-
-    let candidateCount = candidateOffsets.count
-    var tableSize = 64
-    while tableSize < candidateCount * 2 { tableSize <<= 1 }
-    let mask = tableSize - 1
-    var tableHashes = [UInt64](repeating: 0, count: tableSize)
-    var tableIndices = [Int](repeating: -1, count: tableSize)
-    @inline(__always) func symbolHash(_ start: Int, _ end: Int) -> UInt64 {
-        var hash: UInt64 = 14_695_981_039_346_656_037
-        var i = start
-        while i < end {
-            hash ^= UInt64(symbolBytes[i])
-            hash = hash &* 1_099_511_628_211
-            i += 1
-        }
-        return hash
-    }
-    for candidate in 0 ..< candidateCount {
-        let start = symbolStarts[candidate]
-        let end = symbolEnds[candidate]
-        let length = end - start
-        let hash = symbolHash(start, end)
-        var slot = Int(truncatingIfNeeded: hash) & mask
-        while tableIndices[slot] != -1 {
-            let other = tableIndices[slot]
-            if tableHashes[slot] == hash && symbolEnds[other] - symbolStarts[other] == length {
-                var equal = true
-                var j = 0
-                while j < length {
-                    if symbolBytes[symbolStarts[other] + j] != symbolBytes[start + j] { equal = false; break }
-                    j += 1
-                }
-                if equal { break }
-            }
-            slot = (slot + 1) & mask
-        }
-        if tableIndices[slot] == -1 {
-            tableHashes[slot] = hash
-            tableIndices[slot] = candidate
-        }
-    }
-
-    // Each candidate's own definition offset, for telling it apart from a
-    // reference on the same line (a class metadata line uses its own name).
-    var definitionOffsets = [Int](repeating: 0, count: candidateCount)
-    for candidate in 0 ..< candidateCount {
-        let ls = candidateOffsets[candidate]
-        let le = candidateLineEnds[candidate] - 1
-        var p = ls
-        while p < le && bytes[p] != 64 { p += 1 }
-        definitionOffsets[candidate] = p
-    }
-    let definitionOrder = (0 ..< candidateCount).sorted { definitionOffsets[$0] < definitionOffsets[$1] }
-
-    var live = [Bool](repeating: false, count: candidateCount)
-    var definitionCursor = 0
-    var definitionCursorOffset = definitionOffsets[definitionOrder[0]]
-    bytes.withUnsafeBufferPointer { buffer in
-        var i = 0
-        var inString = false
-        var inComment = false
-        @inline(__always) func isDefinition(at start: Int) -> Bool {
-            if start == definitionCursorOffset {
-                definitionCursor += 1
-                if definitionCursor < candidateCount {
-                    definitionCursorOffset = definitionOffsets[definitionOrder[definitionCursor]]
-                } else {
-                    definitionCursorOffset = -1
-                }
-                return true
-            }
-            return false
-        }
-        while i < count {
-            let byte = buffer[i]
-            if inComment {
-                if byte == 10 { inComment = false }
-                i += 1
-                continue
-            }
-            if inString {
-                if byte == 92 { i += 2; continue }
-                if byte == 34 { inString = false }
-                i += 1
-                continue
-            }
-            if byte == 34 { inString = true; i += 1; continue }
-            if byte == 59 { inComment = true; i += 1; continue }
-            if byte != 64 { i += 1; continue }
-            let start = i
-            i += 1
-            if i < count && buffer[i] == 34 {
-                i += 1
-                while i < count && buffer[i] != 34 { i += 1 }
-                if i < count { i += 1 }
-                continue
-            }
-            while i < count {
-                let b = buffer[i]
-                if (b >= 48 && b <= 57) || (b >= 65 && b <= 90) || (b >= 97 && b <= 122)
-                    || b == 36 || b == 46 || b == 95 || b == 45
-                {
-                    i += 1
-                } else {
-                    break
-                }
-            }
-            if i <= start + 1 { continue }
-            var hash: UInt64 = 14_695_981_039_346_656_037
-            var j = start
-            while j < i {
-                hash ^= UInt64(buffer[j])
-                hash = hash &* 1_099_511_628_211
-                j += 1
-            }
-            var slot = Int(truncatingIfNeeded: hash) & mask
-            var matched: Int? = nil
-            while tableIndices[slot] != -1 {
-                let candidate = tableIndices[slot]
-                if tableHashes[slot] == hash {
-                    let s = symbolStarts[candidate]
-                    let e = symbolEnds[candidate]
-                    if e - s == i - start {
-                        var equal = true
-                        var k = 0
-                        while k < i - start {
-                            if symbolBytes[s + k] != buffer[start + k] { equal = false; break }
-                            k += 1
-                        }
-                        if equal { matched = candidate; break }
-                    }
-                }
-                slot = (slot + 1) & mask
-            }
-            guard let matched else { continue }
-            if isDefinition(at: start) { continue }
-            live[matched] = true
-        }
-    }
-
-    var output: [UInt8] = []
-    output.reserveCapacity(count)
-    var candidateIndex = 0
-    lineStart = 0
-    while lineStart < count {
-        var lineEnd = lineStart
-        while lineEnd < count && bytes[lineEnd] != 10 { lineEnd += 1 }
-        let afterLine = min(lineEnd + 1, count)
-        if candidateIndex < candidateCount && candidateOffsets[candidateIndex] == lineStart {
-            if live[candidateIndex] {
-                output.append(contentsOf: bytes[lineStart..<afterLine])
-            }
-            candidateIndex += 1
-        } else {
-            output.append(contentsOf: bytes[lineStart..<afterLine])
-        }
-        lineStart = afterLine
-    }
-    return String(decoding: output, as: UTF8.self)
-}
 
 func llvmReturn(_ type: JvmType?) -> String {
     guard let type else { return "void" }
@@ -2804,19 +1864,36 @@ struct MethodEmitter {
     let analysis: MethodAnalysis
     let context: CodegenContext
     let source: String
+    /// The code of the method, unless it is only looked at.
+    private var body = IRBuffer()
+    /// The code while it is only looked at; see `objectUse`.
     var lines: [String] = []
     var temp = 0
     /// Where later allocas go: the end of the entry block's alloca run.
     /// An alloca in a loop body would grow the stack every iteration.
-    var allocaInsertIndex: Int? = nil
+    var allocaOffset: Int? = nil
+    /// Those, until `emitTrailer` puts them there.
+    private var lateAllocas = IRBuffer()
     /// The line of the instruction that the code is for.
     var line: Int?
     /// Where `addEntryCheck` puts its lines.
-    private var entryIndex: Int?
+    private var entryOffset: Int?
     /// What the calls of the method add to the metadata, if traces show it.
     private(set) var nodes: TraceNodes?
     // Cached per-method data.
     let methodContext: MethodContext
+    var sourceFileName: String {
+        for attribute in classFile.attributes where attribute.name == "SourceFile" {
+            let bytes = [UInt8](attribute.data)
+            if bytes.count == 2 {
+                let index = Int(bytes[0]) << 8 | Int(bytes[1])
+                if let name = try? classFile.pool.utf8(at: index, source: classFile.thisClass) {
+                    return name
+                }
+            }
+        }
+        return (classFile.thisClass.split(separator: "/").last.map(String.init) ?? classFile.thisClass) + ".java"
+    }
     let parsed: ParsedMethodDescriptor
     let code: CodeAttribute
     let maxLocals: Int
@@ -2907,7 +1984,7 @@ struct MethodEmitter {
         self.nodes = nodes
         self.classFile = classFile
         self.method = method
-        self.analysis = analysis
+        self.analysis = try analysis.expanded(classFile, method, hierarchy: context.hierarchy)
         self.context = context
         self.source = source
         let methodContext = MethodContext(
@@ -2931,7 +2008,7 @@ struct MethodEmitter {
         self.reservedSlots = code.maxStack
         var refLocals = Set<Int>()
         var refStack = Set<Int>()
-        for frame in Array(analysis.frames.values) + Array(analysis.entryFrames.values) {
+        for frame in Array(self.analysis.frames.values) + Array(analysis.entryFrames.values) {
             for (index, slot) in frame.locals.enumerated() {
                 if case .value(let type) = slot, type.isReference { refLocals.insert(index) }
             }
@@ -2950,7 +2027,7 @@ struct MethodEmitter {
         fieldGlobals: inout [String: String],
         stringConstants: inout [(label: String, value: [UInt8])],
         stringStaticInits: inout [(global: String, value: [UInt8])], into: Bool = false
-    ) throws -> String {
+    ) throws -> [UInt8] {
         self.declares = declares
         self.fieldGlobals = fieldGlobals
         self.stringConstants = stringConstants
@@ -2986,13 +2063,14 @@ struct MethodEmitter {
             emit("define \(localLinkage)\(llvmReturn(parsed.returns)) @\(mangled)(\(parameters)) nounwind {")
         }
         emit("entry:")
+        emit("  %sb.tls = call ptr @llvm.threadlocal.address.p0(ptr @spacebound_tls_block)")
         for i in 0 ..< maxLocals {
             emit("  %l\(i) = alloca i64")
         }
         for i in 0 ..< maxStack {
             emit("  %s\(i) = alloca i64")
         }
-        allocaInsertIndex = lines.count
+        allocaOffset = body.count
         // Parameters: int/long convert to the i64 slot model, the rest
         // arrive as opaque pointers (only moves and supported uses allowed).
         var paramIndex = 0
@@ -3040,18 +2118,17 @@ struct MethodEmitter {
                 emit("  call void @spacebound_monitor_enter(ptr %this)")
             }
         }
-        entryIndex = lines.count
+        entryOffset = body.count
         emitCoverage(kind: "compiled", owner: classFile.thisClass, name: method.name, descriptor: method.descriptor)
     }
 
-    private mutating func emitBody() throws -> String {
+    private mutating func emitBody() throws -> [UInt8] {
         let isStatic = method.accessFlags & 0x0008 != 0
         guard let first = analysis.blocks.first else {
             // No code (abstract/native slipped through): return a default.
             unwinds = true
             emit("  br label %Unwind")
-            emitTrailer()
-            return lines.joined(separator: "\n")
+            return emitTrailer()
         }
         let keepsThis = !isStatic && !code.instructions.contains { localStored(by: $0) == 0 }
         emit("  br label %L\(first.start)")
@@ -3115,8 +2192,7 @@ struct MethodEmitter {
                 emit("  br label %L\(analysis.blocks[index + 1].start)")
             }
         }
-        emitTrailer()
-        return lines.joined(separator: "\n")
+        return emitTrailer()
     }
 
     // MARK: helpers
@@ -3134,7 +2210,7 @@ struct MethodEmitter {
     /// Memory of the frame for one object.
     private mutating func emitFrameObject(size: Int) -> String {
         let memory = fresh("%object")
-        emit("  \(memory) = alloca [\(size) x i8], align 8")
+        emitAlloca("  \(memory) = alloca [\(size) x i8], align 8")
         return memory
     }
 
@@ -3147,18 +2223,35 @@ struct MethodEmitter {
     }
 
     mutating func emit(_ s: String) {
-        if let index = allocaInsertIndex, s.contains(" = alloca ") {
-            lines.insert(s, at: index)
-            allocaInsertIndex = index + 1
-            if let entry = entryIndex { entryIndex = entry + 1 }
-            return
-        }
         if isLooking {
             lines.append(s)
             return
         }
         values.follow(s)
-        lines.append(nodes != nil && isCall(s) ? s + nodes!.attachment(line: line) : s)
+        body.append(nodes != nil && isCall(s) ? s + nodes!.attachment(line: line) : s)
+    }
+
+    /// Where the next emitted line starts in the body. Lines that `emitAlloca`
+    /// and `addEntryCheck` add later go before every such offset past the
+    /// entry block, so the offset stays valid until `emitTrailer`.
+    var bodyOffset: Int { body.count }
+
+    /// Leaves out the given parts of the body, which must not overlap and must
+    /// come after the entry block (see `bodyOffset`).
+    mutating func removeFromBody(_ ranges: [Range<Int>]) {
+        guard !ranges.isEmpty else { return }
+        let floor = max(allocaOffset ?? 0, entryOffset ?? 0)
+        precondition(ranges.allSatisfy { $0.lowerBound >= floor })
+        body.remove(ranges)
+    }
+
+    /// An `alloca`, which goes to the entry block wherever the code is.
+    mutating func emitAlloca(_ s: String) {
+        if allocaOffset == nil {
+            emit(s)
+        } else {
+            lateAllocas.append(s)
+        }
     }
 
     mutating func fresh(_ prefix: String) -> String {
@@ -3167,7 +2260,7 @@ struct MethodEmitter {
     }
 
     func fail(_ message: String, at offset: Int?) -> UnsupportedDiagnostic {
-        UnsupportedDiagnostic(context: methodContext, offset: offset, message: message)
+        UnsupportedDiagnostic(context: methodContext, offset: offset, message: message, line: line, sourceFile: sourceFileName)
     }
 
     /// Module-level string constant; returns label and byte length incl. NUL.
@@ -3229,9 +2322,11 @@ struct MethodEmitter {
         // A throw on a side branch leaves the lock held on the other path.
         heldBuilderLock = nil
         let t = fresh("%pend")
+        let p = fresh("%pendp")
         let c = fresh("%has")
         let k = fresh("%Cont")
-        emit("  \(t) = load i32, ptr @spacebound_pending")
+        emit("  \(p) = getelementptr %sb_thread_state_t, ptr %sb.tls, i32 0, i32 0")
+        emit("  \(t) = load i32, ptr \(p)")
         emit("  \(c) = icmp ne i32 \(t), 0")
         emit("  br i1 \(c), label \(target), label \(k)")
         emitStraight(k)
@@ -3268,7 +2363,12 @@ struct MethodEmitter {
                     "\(taken.dropFirst()):",
                 ]
             }
-            trailer += ["  store i32 0, ptr @spacebound_pending", "  br label %L\(handler.handlerPC)"]
+            let clear = fresh("%clrp")
+            trailer += [
+                "  \(clear) = getelementptr %sb_thread_state_t, ptr %sb.tls, i32 0, i32 0",
+                "  store i32 0, ptr \(clear)",
+                "  br label %L\(handler.handlerPC)",
+            ]
             // Nothing gets past a handler of everything.
             if handler.catchType == nil { return target }
             trailer.append("\(next.dropFirst()):")
@@ -3285,41 +2385,72 @@ struct MethodEmitter {
         emit("\(label.dropFirst()):")
     }
 
-    /// Ends the method: the code that places in it share.
-    mutating func emitTrailer() {
-        lines += trailer
+    /// Ends the method with the code that places in it share, and returns it
+    /// without the last newline.
+    mutating func emitTrailer() -> [UInt8] {
+        for line in trailer { body.append(line) }
         let calls = nodes?.changes ?? 0 > 0
         if unwinds || calls {
-            lines.append("Unwind:")
+            body.append("Unwind:")
             emitClearReferenceSlots()
             emitSyncMethodExit()
-            lines.append("  \(defaultReturn())")
+            body.append("  \(defaultReturn())")
         }
-        lines.append("}")
-        if calls { addEntryCheck() }
+        body.append("}")
+        return forwardingSlots(assembled(checksEntry: calls))
     }
 
-    /// What a method does first that calls something: see that there is stack
-    /// left. A collection that waits for the threads lowers the limit, so the
-    /// same test stops them. A method without calls does neither, and no trace
-    /// can have it.
-    private mutating func addEntryCheck() {
-        guard let index = entryIndex, var nodes else { return }
+    /// The code with what goes into the middle of it: the allocas, and what a
+    /// method does first that calls something.
+    private mutating func assembled(checksEntry: Bool) -> [UInt8] {
+        let check = checksEntry ? entryCheck() : nil
+        let written = body.bytes.dropLast()
+        var output: [UInt8] = []
+        output.reserveCapacity(written.count + lateAllocas.count + (check?.count ?? 0) + 64)
+        var start = written.startIndex
+        if check != nil, let end = written.firstIndex(of: UInt8(ascii: "\n")), let nodes {
+            let header = String(decoding: written[..<end], as: UTF8.self)
+            output += header.replacingOccurrences(
+                of: ") nounwind {", with: ") \(LineTable.attributes) noinline !dbg !\(nodes.scope) {").utf8
+            start = end
+        }
+        if let allocaOffset {
+            output += written[start ..< allocaOffset]
+            output += lateAllocas.bytes
+            start = allocaOffset
+        }
+        if let check, let entryOffset {
+            output += written[start ..< entryOffset]
+            output += check.bytes
+            start = entryOffset
+        }
+        output += written[start...]
+        return output
+    }
+
+    /// See that there is stack left. A collection that waits for the threads
+    /// lowers the limit, so the same test stops them. A method without calls
+    /// does neither, and no trace can have it.
+    private mutating func entryCheck() -> IRBuffer? {
+        guard entryOffset != nil, var nodes else { return nil }
         defer { self.nodes = nodes }
-        lines[0] = lines[0].replacingOccurrences(of: ") nounwind {", with: ") \(LineTable.attributes) noinline !dbg !\(nodes.scope) {")
         declares.insert("declare ptr @llvm.frameaddress.p0(i32)")
-        lines.insert(contentsOf: [
+        var check = IRBuffer()
+        for line in [
             "  %frame.at = call ptr @llvm.frameaddress.p0(i32 0)",
-            "  %frame.limit = load ptr, ptr @spacebound_stack_limit",
+            "  %frame.limitp = getelementptr %sb_thread_state_t, ptr %sb.tls, i32 0, i32 1",
+            "  %frame.limit = load ptr, ptr %frame.limitp",
             "  %frame.low = icmp ult ptr %frame.at, %frame.limit",
             "  br i1 %frame.low, label %FrameLow, label %FrameFine",
             "FrameLow:",
             "  call void @spacebound_enter_slow()\(nodes.attachment(line: nil))",
-            "  %frame.pending = load i32, ptr @spacebound_pending",
+            "  %frame.pendingp = getelementptr %sb_thread_state_t, ptr %sb.tls, i32 0, i32 0",
+            "  %frame.pending = load i32, ptr %frame.pendingp",
             "  %frame.throws = icmp ne i32 %frame.pending, 0",
             "  br i1 %frame.throws, label %Unwind, label %FrameFine",
             "FrameFine:",
-        ], at: index)
+        ] { check.append(line) }
+        return check
     }
 
     /// Release a synchronized method's monitor on one exit path. Caught
@@ -3340,7 +2471,7 @@ struct MethodEmitter {
     /// instruction needs more than the method declares.
     mutating func reserveSlots(_ count: Int) {
         while reservedSlots < count {
-            emit("  %s\(reservedSlots) = alloca i64")
+            emitAlloca("  %s\(reservedSlots) = alloca i64")
             reservedSlots += 1
         }
     }
@@ -3387,7 +2518,7 @@ struct MethodEmitter {
         var depth = frame.stack.count
         defer { postDepth = depth }
         func fail(_ message: String) -> UnsupportedDiagnostic {
-            UnsupportedDiagnostic(context: methodContext, offset: offset, message: message)
+            UnsupportedDiagnostic(context: methodContext, offset: offset, message: message, line: line, sourceFile: sourceFileName)
         }
         // Pops return the SSA value and its JVM type.
         func pop() throws -> (String, JvmType) {
@@ -4095,7 +3226,7 @@ struct MethodEmitter {
     /// fails as `unsupported invokedynamic bootstrap`.
     mutating func emitInvokeDynamic(insn: Instruction, frame _: inout Frame, depth: inout Int) throws {
         func fail(_ message: String) -> UnsupportedDiagnostic {
-            UnsupportedDiagnostic(context: methodContext, offset: insn.offset, message: message)
+            UnsupportedDiagnostic(context: methodContext, offset: insn.offset, message: message, line: line, sourceFile: sourceFileName)
         }
         guard case .invokeDynamic(let index) = insn.operand else { throw fail("internal error") }
         switch parseLambdaMetafactory(classFile: classFile, invokeDynamicIndex: index) {
@@ -4227,7 +3358,7 @@ struct MethodEmitter {
         var array = "null"
         if !values.isEmpty {
             array = fresh("%aa")
-            emit("  \(array) = alloca i64, i32 \(values.count)")
+            emitAlloca("  \(array) = alloca i64, i32 \(values.count)")
             for (i, value) in values.enumerated() {
                 let slot = fresh("%as")
                 emit("  \(slot) = getelementptr i64, ptr \(array), i32 \(i)")
@@ -4284,7 +3415,7 @@ struct MethodEmitter {
         insn: Instruction, bootstrap: BootstrapMethod, isEnum: Bool, depth: inout Int
     ) throws {
         func fail(_ message: String) -> UnsupportedDiagnostic {
-            UnsupportedDiagnostic(context: methodContext, offset: insn.offset, message: message)
+            UnsupportedDiagnostic(context: methodContext, offset: insn.offset, message: message, line: line, sourceFile: sourceFileName)
         }
         let start = try popIntSlot(depth: &depth)
         let obj = try popRefSlot(depth: &depth)
@@ -4313,7 +3444,7 @@ struct MethodEmitter {
             }
         }
         let labels = fresh("%tsa")
-        emit("  \(labels) = alloca ptr, i32 \(max(values.count, 1))")
+        emitAlloca("  \(labels) = alloca ptr, i32 \(max(values.count, 1))")
         for (i, value) in values.enumerated() {
             let place = fresh("%tss")
             emit("  \(place) = getelementptr ptr, ptr \(labels), i32 \(i)")
@@ -4361,7 +3492,7 @@ struct MethodEmitter {
         insn: Instruction, bootstrap: BootstrapMethod, natIndex: Int, depth: inout Int
     ) throws {
         func fail(_ message: String) -> UnsupportedDiagnostic {
-            UnsupportedDiagnostic(context: methodContext, offset: insn.offset, message: message)
+            UnsupportedDiagnostic(context: methodContext, offset: insn.offset, message: message, line: line, sourceFile: sourceFileName)
         }
         let (indyName, _) = try nameAndType(at: natIndex)
         guard bootstrap.argumentIndices.count >= 2 else {
@@ -4453,14 +3584,14 @@ struct MethodEmitter {
                 }
             }
             let offArr = fresh("%eqoff")
-            emit("  \(offArr) = alloca i32, i32 \(offsets.count)")
+            emitAlloca("  \(offArr) = alloca i32, i32 \(offsets.count)")
             for (i, o) in offsets.enumerated() {
                 let slotp = fresh("%eqos")
                 emit("  \(slotp) = getelementptr i32, ptr \(offArr), i32 \(i)")
                 emit("  store i32 \(o), ptr \(slotp)")
             }
             let kindArr = fresh("%eqk")
-            emit("  \(kindArr) = alloca i32, i32 \(kinds.count)")
+            emitAlloca("  \(kindArr) = alloca i32, i32 \(kinds.count)")
             for (i, k) in kinds.enumerated() {
                 let slotp = fresh("%eqks")
                 emit("  \(slotp) = getelementptr i32, ptr \(kindArr), i32 \(i)")
@@ -4710,7 +3841,7 @@ struct MethodEmitter {
     /// plain slot shuffles validated against the dataflow types.
     mutating func emitStackOp(_ opcode: Opcode, frame: inout Frame, depth: inout Int, offset: Int) throws {
         func fail(_ message: String) -> UnsupportedDiagnostic {
-            UnsupportedDiagnostic(context: methodContext, offset: offset, message: message)
+            UnsupportedDiagnostic(context: methodContext, offset: offset, message: message, line: line, sourceFile: sourceFileName)
         }
         let stack = frame.stack
         func loadSlot(_ i: Int) -> String {
@@ -4765,14 +3896,15 @@ struct MethodEmitter {
     /// from `consultedLayouts` that the module depends on the class.
     mutating func layout(of className: String) throws -> (fields: [String: FieldLayout], size: Int) {
         consultedLayouts.insert(className)
-        return try instanceLayout(of: className, hierarchy: context.hierarchy, context: methodContext)
+        return try cachedInstanceLayout(
+            of: className, hierarchy: context.hierarchy, context: methodContext, memo: context.memo)
     }
 
     /// Field access with lazy `<clinit>` guards for statics. `System.out` is
     /// an intrinsic marker (pushed as 0, consumed only by println).
     mutating func emitField(insn: Instruction, frame _: inout Frame, depth: inout Int) throws {
         func fail(_ message: String) -> UnsupportedDiagnostic {
-            UnsupportedDiagnostic(context: methodContext, offset: insn.offset, message: message)
+            UnsupportedDiagnostic(context: methodContext, offset: insn.offset, message: message, line: line, sourceFile: sourceFileName)
         }
         guard case .constantPool(let index) = insn.operand else { throw fail("internal error") }
         let entry = try poolEntry(index)
@@ -5098,7 +4230,7 @@ struct MethodEmitter {
         fieldType: JvmType, memory: MemoryType, isVolatile: Bool, depth: inout Int
     ) throws {
         func fail(_ message: String) -> UnsupportedDiagnostic {
-            UnsupportedDiagnostic(context: methodContext, offset: insn.offset, message: message)
+            UnsupportedDiagnostic(context: methodContext, offset: insn.offset, message: message, line: line, sourceFile: sourceFileName)
         }
         let layout: [String: FieldLayout]
         do {
@@ -5558,7 +4690,7 @@ struct MethodEmitter {
             case .found(let declaring, _) = context.hierarchy.method(
                 in: owner, name: name, descriptor: descriptor, kind: isStatic ? .static : .special),
             declaring != owner,
-            isIntrinsic(
+            context.memo.intrinsic(
                 owner: declaring, name: name, descriptor: descriptor, isStatic: isStatic,
                 isLoaded: hasJDKVersion(declaring))
         {
@@ -5570,7 +4702,7 @@ struct MethodEmitter {
 
     mutating func emitInvoke(insn: Instruction, frame: inout Frame, depth: inout Int) throws {
         func fail(_ message: String) -> UnsupportedDiagnostic {
-            UnsupportedDiagnostic(context: methodContext, offset: insn.offset, message: message)
+            UnsupportedDiagnostic(context: methodContext, offset: insn.offset, message: message, line: line, sourceFile: sourceFileName)
         }
         let isStatic = insn.opcode == .invokestatic
         let entry: ConstantPoolEntry
@@ -5604,8 +4736,9 @@ struct MethodEmitter {
         if context.recordsCoverage {
             // A call that the runtime answers has no compiled method to report it.
             let target = hookOwner(of: insn.opcode, owner: owner, name: name, descriptor: descriptor)
-            if isIntrinsic(
-                owner: target, name: name, descriptor: descriptor, isStatic: isStatic, isLoaded: hasJDKVersion(target))
+            if context.memo.intrinsic(
+                owner: target, name: name, descriptor: descriptor, isStatic: isStatic,
+                isLoaded: hasJDKVersion(target))
             {
                 emitCoverage(kind: "runtime", owner: target, name: name, descriptor: descriptor)
             }
@@ -6031,7 +5164,9 @@ struct MethodEmitter {
                 }
                 throw fail("no implementation: \(owner).\(name)\(descriptor)")
             }
-            throw fail("cannot compile call to unloaded class \(owner): \(name)\(descriptor)")
+            throw fail(
+                "cannot compile call to unloaded class \(owner): \(name)\(descriptor); "
+                    + "no input provides \(owner); add the jar that has it, or pass --missing-classes=runtime")
         }
     }
 
@@ -6052,7 +5187,7 @@ struct MethodEmitter {
         parsed: ParsedMethodDescriptor, isStatic: Bool, depth: inout Int
     ) throws {
         func fail(_ message: String) -> UnsupportedDiagnostic {
-            UnsupportedDiagnostic(context: methodContext, offset: insn.offset, message: message)
+            UnsupportedDiagnostic(context: methodContext, offset: insn.offset, message: message, line: line, sourceFile: sourceFileName)
         }
         // Pop arguments first (pure stack traffic).
         var argValues: [String] = []
@@ -6237,7 +5372,7 @@ struct MethodEmitter {
         parsed: ParsedMethodDescriptor, depth: inout Int
     ) throws {
         func fail(_ message: String) -> UnsupportedDiagnostic {
-            UnsupportedDiagnostic(context: methodContext, offset: insn.offset, message: message)
+            UnsupportedDiagnostic(context: methodContext, offset: insn.offset, message: message, line: line, sourceFile: sourceFileName)
         }
         if let target = places.targets[insn.offset] {
             try emitDirectCall(
@@ -6342,7 +5477,7 @@ struct MethodEmitter {
         runtimeFn: String, depth: inout Int
     ) throws {
         func fail(_ message: String) -> UnsupportedDiagnostic {
-            UnsupportedDiagnostic(context: methodContext, offset: insn.offset, message: message)
+            UnsupportedDiagnostic(context: methodContext, offset: insn.offset, message: message, line: line, sourceFile: sourceFileName)
         }
         callsObjectDefault = true
         // Pop declared args (equals takes one), then the receiver.
@@ -6408,7 +5543,7 @@ struct MethodEmitter {
         depth: inout Int, offset: Int
     ) throws {
         func fail(_ message: String) -> UnsupportedDiagnostic {
-            UnsupportedDiagnostic(context: methodContext, offset: offset, message: message)
+            UnsupportedDiagnostic(context: methodContext, offset: offset, message: message, line: line, sourceFile: sourceFileName)
         }
         if let target = places.targets[offset], let insn = code.instructions.first(where: { $0.offset == offset }) {
             try emitDirectCall(
@@ -6435,7 +5570,7 @@ struct MethodEmitter {
         let recv = try emitReceiverCheck(rawRecv, offset: offset)
         let returnsInt = parsed.returns == .int
         let outAlloca = fresh("%rs")
-        emit("  \(outAlloca) = alloca \(returnsInt ? "i32" : "ptr")")
+        emitAlloca("  \(outAlloca) = alloca \(returnsInt ? "i32" : "ptr")")
         let meta = fresh("%meta")
         emit("  \(meta) = load ptr, ptr \(recv)")
         // A String has functions of its own. The other classes of the runtime
@@ -6586,7 +5721,7 @@ struct MethodEmitter {
 
     mutating func emitPrintln(descriptor: String, depth: inout Int, offset: Int, newline: Bool = true) throws {
         func fail(_ message: String) -> UnsupportedDiagnostic {
-            UnsupportedDiagnostic(context: methodContext, offset: nil, message: message)
+            UnsupportedDiagnostic(context: methodContext, offset: nil, message: message, line: line, sourceFile: sourceFileName)
         }
         let stem = newline ? "println" : "print"
         switch descriptor {
@@ -6646,7 +5781,7 @@ struct MethodEmitter {
         let toDisp = fresh("%VDisp")
         let toMerge = fresh("%VMerge")
         let slot = fresh("%vs")
-        emit("  \(slot) = alloca ptr")
+        emitAlloca("  \(slot) = alloca ptr")
         emit("  \(isNull) = icmp eq ptr \(receiver), null")
         emit("  br i1 \(isNull), label \(toNull), label \(toDisp)")
         emit("\(String(toNull.dropFirst())):")
@@ -6766,7 +5901,7 @@ struct MethodEmitter {
 
     func arrayElementSize(opcode: Opcode, offset: Int) throws -> Int {
         func fail(_ message: String) -> UnsupportedDiagnostic {
-            UnsupportedDiagnostic(context: methodContext, offset: offset, message: message)
+            UnsupportedDiagnostic(context: methodContext, offset: offset, message: message, line: line, sourceFile: sourceFileName)
         }
         switch opcode {
         case .baload, .bastore: return 1
@@ -6781,7 +5916,7 @@ struct MethodEmitter {
 
     mutating func emitNewArray(insn: Instruction, frame _: inout Frame, depth: inout Int) throws {
         func fail(_ message: String) -> UnsupportedDiagnostic {
-            UnsupportedDiagnostic(context: methodContext, offset: insn.offset, message: message)
+            UnsupportedDiagnostic(context: methodContext, offset: insn.offset, message: message, line: line, sourceFile: sourceFileName)
         }
         guard depth > 0 else { throw fail("operand stack underflow") }
         depth -= 1
@@ -6850,7 +5985,7 @@ struct MethodEmitter {
 
     mutating func emitMultiNewArray(insn: Instruction, depth: inout Int, offset: Int) throws {
         func fail(_ message: String) -> UnsupportedDiagnostic {
-            UnsupportedDiagnostic(context: methodContext, offset: offset, message: message)
+            UnsupportedDiagnostic(context: methodContext, offset: offset, message: message, line: line, sourceFile: sourceFileName)
         }
         guard case .multiArray(let index, let ndims) = insn.operand else {
             throw fail("internal error")
@@ -6874,7 +6009,7 @@ struct MethodEmitter {
         let desc = try utf8(at: nameIndex)
         let (label, length) = stringConstant(desc, prefix: ".mna")
         let dimsArr = fresh("%dims")
-        emit("  \(dimsArr) = alloca i32, i32 \(ndims)")
+        emitAlloca("  \(dimsArr) = alloca i32, i32 \(ndims)")
         for (i, d) in dimVals.enumerated() {
             let slotp = fresh("%ds")
             emit("  \(slotp) = getelementptr i32, ptr \(dimsArr), i32 \(i)")
@@ -6894,7 +6029,7 @@ struct MethodEmitter {
         opcode: Opcode, depth: inout Int, offset: Int
     ) throws -> (ptr: String, elemSize: Int, isRef: Bool) {
         func fail(_ message: String) -> UnsupportedDiagnostic {
-            UnsupportedDiagnostic(context: methodContext, offset: offset, message: message)
+            UnsupportedDiagnostic(context: methodContext, offset: offset, message: message, line: line, sourceFile: sourceFileName)
         }
         let size = try arrayElementSize(opcode: opcode, offset: offset)
         let isRef = opcode == .aaload || opcode == .aastore
@@ -7015,7 +6150,7 @@ struct MethodEmitter {
 
     mutating func emitArrayLength(frame _: inout Frame, depth: inout Int, offset: Int) throws {
         func fail(_ message: String) -> UnsupportedDiagnostic {
-            UnsupportedDiagnostic(context: methodContext, offset: offset, message: message)
+            UnsupportedDiagnostic(context: methodContext, offset: offset, message: message, line: line, sourceFile: sourceFileName)
         }
         guard depth > 0 else { throw fail("operand stack underflow") }
         depth -= 1
@@ -7037,7 +6172,7 @@ struct MethodEmitter {
 
     mutating func emitArrayLoad(opcode: Opcode, frame _: inout Frame, depth: inout Int, offset: Int) throws {
         func fail(_ message: String) -> UnsupportedDiagnostic {
-            UnsupportedDiagnostic(context: methodContext, offset: offset, message: message)
+            UnsupportedDiagnostic(context: methodContext, offset: offset, message: message, line: line, sourceFile: sourceFileName)
         }
         let (ptr, size, isRef) = try emitArrayAddress(opcode: opcode, depth: &depth, offset: offset)
         if isRef {
@@ -7077,7 +6212,7 @@ struct MethodEmitter {
 
     mutating func emitArrayStore(opcode: Opcode, frame _: inout Frame, depth: inout Int, offset: Int) throws {
         func fail(_ message: String) -> UnsupportedDiagnostic {
-            UnsupportedDiagnostic(context: methodContext, offset: offset, message: message)
+            UnsupportedDiagnostic(context: methodContext, offset: offset, message: message, line: line, sourceFile: sourceFileName)
         }
         let isRef = opcode == .aastore
         let size = try arrayElementSize(opcode: opcode, offset: offset)
@@ -7165,7 +6300,7 @@ struct MethodEmitter {
     /// instanceof / checkcast against a binary or array type name.
     mutating func emitCheckCast(insn: Instruction, frame _: inout Frame, depth: inout Int) throws {
         func fail(_ message: String) -> UnsupportedDiagnostic {
-            UnsupportedDiagnostic(context: methodContext, offset: insn.offset, message: message)
+            UnsupportedDiagnostic(context: methodContext, offset: insn.offset, message: message, line: line, sourceFile: sourceFileName)
         }
         guard case .constantPool(let index) = insn.operand else { throw fail("internal error") }
         let entry = try poolEntry(index)
@@ -7198,7 +6333,7 @@ struct MethodEmitter {
             let obj = fresh("%p")
             emit("  \(obj) = inttoptr i64 \(raw) to ptr")
             let answer = fresh("%rs")
-            emit("  \(answer) = alloca i32")
+            emitAlloca("  \(answer) = alloca i32")
             let done = fresh("%IsDone")
             emit("  store i32 0, ptr \(answer)")
             emitSeenCheck(obj, of: label, nonNull: values.isNonNull(raw), done: done, answer: answer)
@@ -7396,7 +6531,7 @@ struct MethodEmitter {
     /// runtime; loaded classes allocate instance structs with metadata.
     mutating func emitNew(insn: Instruction, depth: inout Int) throws {
         func fail(_ message: String) -> UnsupportedDiagnostic {
-            UnsupportedDiagnostic(context: methodContext, offset: insn.offset, message: message)
+            UnsupportedDiagnostic(context: methodContext, offset: insn.offset, message: message, line: line, sourceFile: sourceFileName)
         }
         guard case .constantPool(let index) = insn.operand else { throw fail("internal error") }
         let entry = try poolEntry(index)
@@ -7471,7 +6606,7 @@ struct MethodEmitter {
             // including the dup javac leaves behind while it evaluates the
             // arguments. The other constructors have no runtime hook.
             if let descriptor = try nextStringInitDescriptor(after: insn.offset),
-                isIntrinsic(owner: name, name: "<init>", descriptor: descriptor, isStatic: false)
+                context.memo.intrinsic(owner: name, name: "<init>", descriptor: descriptor, isStatic: false)
             {
                 let obj = fresh("%o")
                 emit("  \(obj) = call ptr @spacebound_alloc(i64 8)")
@@ -7555,7 +6690,7 @@ struct MethodEmitter {
         parsed: ParsedMethodDescriptor, depth: inout Int
     ) throws {
         func fail(_ message: String) -> UnsupportedDiagnostic {
-            UnsupportedDiagnostic(context: methodContext, offset: insn.offset, message: message)
+            UnsupportedDiagnostic(context: methodContext, offset: insn.offset, message: message, line: line, sourceFile: sourceFileName)
         }
         if insn.opcode != .invokestatic, owner == "java/lang/Object", name == "<init>", descriptor == "()V" {
             _ = try popRefSlot(depth: &depth)
@@ -10984,7 +10119,7 @@ struct MethodEmitter {
             let objL = fresh("%OTObj")
             let done = fresh("%OTDone")
             let slot = fresh("%ots")
-            emit("  \(slot) = alloca ptr")
+            emitAlloca("  \(slot) = alloca ptr")
             emit("  br i1 \(isNull), label \(nullL), label \(objL)")
             emit("\(String(nullL.dropFirst())):")
             if hasFallback {
@@ -11064,7 +10199,7 @@ struct MethodEmitter {
             emit("  call void @spacebound_thread_yield()")
             return
         }
-        if isPlatformHook(
+        if context.memo.platformHook(
             owner: owner, name: name, descriptor: descriptor, isStatic: insn.opcode == .invokestatic)
         {
             try emitPlatformHook(
@@ -12468,7 +11603,7 @@ struct MethodEmitter {
         parsed: ParsedMethodDescriptor, depth: inout Int
     ) throws {
         func fail(_ message: String) -> UnsupportedDiagnostic {
-            UnsupportedDiagnostic(context: methodContext, offset: insn.offset, message: message)
+            UnsupportedDiagnostic(context: methodContext, offset: insn.offset, message: message, line: line, sourceFile: sourceFileName)
         }
         switch (owner, name, descriptor) {
         case ("java/util/regex/Pattern", "compile", "(Ljava/lang/String;)Ljava/util/regex/Pattern;"):
@@ -13055,7 +12190,7 @@ struct MethodEmitter {
         let cmp = ir.fresh("%has")
         let bad = ir.fresh("%P")
         let ok = ir.fresh("%C")
-        ir.emit("  \(flag) = load i32, ptr @spacebound_pending")
+        ir.emit("  \(flag) = call i32 @spacebound_pending_load()")
         ir.emit("  \(cmp) = icmp ne i32 \(flag), 0")
         ir.emit("  br i1 \(cmp), label \(bad), label \(ok)")
         ir.emit("\(String(bad.dropFirst())):")
@@ -13435,10 +12570,12 @@ extension MethodEmitter {
         let bits = fresh("%gcb"), page = fresh("%gcb"), index = fresh("%gcb")
         let card = fresh("%gcc"), value = fresh("%gcv"), isClean = fresh("%gcz")
         let mark = fresh("gcmark"), done = fresh("gcdone")
+        let base = fresh("%gct")
+        emit("  \(base) = load ptr, ptr @spacebound_gc_cards")
         emit("  \(bits) = ptrtoint ptr \(address) to i64")
         emit("  \(page) = lshr i64 \(bits), \(gcCardShift)")
         emit("  \(index) = and i64 \(page), \(gcCardCount - 1)")
-        emit("  \(card) = getelementptr i8, ptr @spacebound_gc_cards, i64 \(index)")
+        emit("  \(card) = getelementptr i8, ptr \(base), i64 \(index)")
         emit("  \(value) = load atomic i8, ptr \(card) monotonic, align 1")
         emit("  \(isClean) = icmp eq i8 \(value), 0")
         emit("  br i1 \(isClean), label %\(mark), label %\(done)")

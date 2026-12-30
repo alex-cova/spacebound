@@ -2,6 +2,7 @@ import Analysis
 import Cache
 import ClassFile
 import Foundation
+import BuildSupport
 
 /// The structural member shape of one class: what reachability's scan-time
 /// decisions may depend on (hierarchy, members, modifiers and body presence),
@@ -106,7 +107,7 @@ final class ReachabilityCache {
         // even if the app inputs keep the same bytes.
         for lib in request.libs {
             contextParts.append(lib)
-            contextParts.append(contentDigest(of: lib) ?? "")
+            contextParts.append(contentDigest(of: lib, digests: request.digests) ?? "")
         }
         contextParts.append("inputs:\(request.inputs.count)")
         contextParts += request.inputs

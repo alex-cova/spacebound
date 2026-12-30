@@ -57,22 +57,28 @@ extension ModuleGen {
         var fieldGlobals: [String: String] = [:]
         var stringConstants: [(label: String, value: [UInt8])] = []
         var stringStaticInits: [(global: String, value: [UInt8])] = []
-        let body: String?
+        let bytes: [UInt8]?
         if let function = javaIR(of: method, analysis: analysis) {
-            body = try? emitter.run(
+            bytes = try? emitter.run(
                 function, declares: &declares, fieldGlobals: &fieldGlobals,
                 stringConstants: &stringConstants, stringStaticInits: &stringStaticInits)
         } else {
-            body = try? emitter.run(
+            bytes = try? emitter.run(
                 declares: &declares, fieldGlobals: &fieldGlobals,
                 stringConstants: &stringConstants, stringStaticInits: &stringStaticInits)
         }
-        guard let body else { return (nil, false) }
+        guard let body = bytes.map({ String(decoding: $0, as: UTF8.self) }) else { return (nil, false) }
         // The module's own emission makes the same calls, so it has the check too.
         if emitter.nodes?.changes ?? 0 > 0 { return (nil, true) }
         // Only its own class calls it, where LLVM sees it already.
-        guard !isModuleLocalMethod(method, in: classFile), emitter.emittedLambdas.isEmpty, let header = body.firstIndex(of: "\n"), !body[header...].contains("@")
+        guard !isModuleLocalMethod(method, in: classFile), emitter.emittedLambdas.isEmpty,
+            let header = body.firstIndex(of: "\n")
         else { return (nil, false) }
+        // Every method starts by computing its single TLS block address; the
+        // intrinsic does not make a class method ineligible for inlining.
+        let bodyForCheck = body.replacingOccurrences(
+            of: "  %sb.tls = call ptr @llvm.threadlocal.address.p0(ptr @spacebound_tls_block)\n", with: "")
+        guard !bodyForCheck[header...].contains("@") else { return (nil, false) }
         return (
             "define available_externally " + body[..<header].dropFirst("define ".count)
                 .replacingOccurrences(of: ") nounwind {", with: ") alwaysinline nounwind {") + body[header...],

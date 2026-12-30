@@ -9,7 +9,15 @@ if [ "$(uname -s)-$(uname -m)" != Darwin-arm64 ]; then
 fi
 
 swift build -c release
-swift test
+# No unit test may fall back to the user's real cache.
+TEST_CACHE=$(mktemp -d "${TMPDIR:-/tmp}/spacebound-test-cache.XXXXXX")
+trap 'rm -rf "$TEST_CACHE"' EXIT
+SPACEBOUND_CACHE_DIR="$TEST_CACHE" swift test
+if [ -n "$(ls -A "$TEST_CACHE")" ]; then
+  echo "unit tests wrote to SPACEBOUND_CACHE_DIR ($TEST_CACHE)" >&2
+  ls -la "$TEST_CACHE" >&2
+  exit 1
+fi
 # The scripts below build several hundred programs. The release build takes
 # half the time of the debug build that they use by default.
 export SPACEBOUND=.build/release/spacebound
@@ -26,6 +34,7 @@ gate() { # script [jdk-home]
   ); then passed+=("$script"); else failed+=("$script"); fi
 }
 
+gate check-happy.py
 gate check-jvm.sh
 gate check-core.sh
 gate check-javabase.sh

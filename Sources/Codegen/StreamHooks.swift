@@ -118,7 +118,7 @@ func streamFunction(owner: String, name: String, descriptor: String) -> String? 
     case ("jdk/internal/platform/CgroupMetrics", "isContainerized0", _): return "spacebound_system_is_container"
     case ("jdk/internal/platform/CgroupMetrics", "getTotalMemorySize0", _): return "spacebound_system_memory"
     case ("jdk/internal/platform/CgroupMetrics", "getTotalSwapSize0", _): return "spacebound_system_swap"
-    case ("java/io/Console", "ttyStatus", _): return "spacebound_console_status"
+    case ("java/io/Console", "ttyStatus", _), ("java/io/ConsoleMethods", "ttyStatus", _): return "spacebound_console_status"
     case ("java/io/Console", "encoding", _): return "spacebound_console_encoding"
     case ("java/io/RandomAccessFile", "open0", _): return "spacebound_fd_open_random"
     case ("java/io/RandomAccessFile", "read0", _): return "spacebound_fd_read_byte"

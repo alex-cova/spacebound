@@ -1,10 +1,11 @@
 import Analysis
 import ClassFile
 import Foundation
+import BuildSupport
 
 /// Index only the application, packages reachable by component scans, and
 /// declarations reached through imports and their annotation hierarchies.
-struct SpringReflection {
+public struct SpringReflection {
     let names: Set<String>
     let application: Set<String>
     let load: (String) -> ClassFile?
@@ -25,7 +26,7 @@ struct SpringReflection {
         let kind: Kind
     }
 
-    init(names: Set<String>, application: Set<String>, load: @escaping (String) -> ClassFile?) {
+    public init(names: Set<String>, application: Set<String>, load: @escaping (String) -> ClassFile?) {
         self.names = names
         self.application = application
         self.load = load
@@ -228,7 +229,7 @@ struct SpringReflection {
         name.contains("$$SpringCGLIB$$") || name.hasSuffix("__ApplicationContextInitializer")
     }
 
-    mutating func analyze(main: String) -> ReflectionRequirements {
+    public mutating func analyze(main: String) -> ReflectionRequirements {
         var pending = [main]
         var scannedPackages = Set<String>()
         while let name = pending.popLast() {
@@ -555,7 +556,7 @@ extension SpringReflection {
     }
 }
 
-func reflectionReport(_ requirements: ReflectionRequirements) -> [[String: Any]] {
+public func reflectionReport(_ requirements: ReflectionRequirements) -> [[String: Any]] {
     requirements.keys.sorted {
         ($0.target.identity, $0.capability.rawValue) < ($1.target.identity, $1.capability.rawValue)
     }.map { requirement in
@@ -573,7 +574,7 @@ func reflectionReport(_ requirements: ReflectionRequirements) -> [[String: Any]]
 }
 
 
-func reflectionUnresolvedReport(_ sites: Set<ReflectionUnresolvedSite>) -> [[String: Any]] {
+public func reflectionUnresolvedReport(_ sites: Set<ReflectionUnresolvedSite>) -> [[String: Any]] {
     sites.sorted {
         ($0.caller.className, $0.caller.name, $0.caller.descriptor, $0.offset, $0.operation)
             < ($1.caller.className, $1.caller.name, $1.caller.descriptor, $1.offset, $1.operation)
@@ -592,7 +593,7 @@ func reflectionUnresolvedReport(_ sites: Set<ReflectionUnresolvedSite>) -> [[Str
     }
 }
 
-func reflectionRootsByReason(_ requirements: ReflectionRequirements) -> [String: Int] {
+public func reflectionRootsByReason(_ requirements: ReflectionRequirements) -> [String: Int] {
     var counts: [String: Set<String>] = [:]
     for (requirement, origins) in requirements {
         for origin in origins {

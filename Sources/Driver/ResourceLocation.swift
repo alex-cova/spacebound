@@ -8,6 +8,7 @@ import Glibc
 import Compression
 #else
 import ZIPFoundation
+import BuildSupport
 #endif
 
 struct ResourceLocation {

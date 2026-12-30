@@ -10,6 +10,7 @@ import ZIPFoundation
 import Darwin
 #elseif canImport(Glibc)
 import Glibc
+import BuildSupport
 #endif
 
 /// All inputs `spacebound build` needs, including the runtime sources
@@ -25,6 +26,8 @@ public struct BuildRequest: Sendable {
     public var shadowLibs: [String]
     /// Internal: write the probe closure report here and stop before codegen.
     var packProbeReport: String?
+    /// The digests of the files that this build reads.
+    var digests: DigestCache?
     public var cacheDir: String?
     public var jobs: Int?
     public var clang: String?
@@ -113,48 +116,6 @@ public struct BuildRequest: Sendable {
     }
 }
 
-public enum BuildError: Error, CustomStringConvertible, Sendable {
-    case noInputs
-    case noMainClass
-    case ambiguousMain([String])
-    case noSuchClass(String)
-    case noMainMethod(String)
-    case diagnostics([UnsupportedDiagnostic])
-    case unresolvedReflection([ReflectionUnresolvedSite])
-    case clangFailed(command: String, output: String)
-    case arFailed(command: String, output: String)
-    case io(String)
-
-    public var description: String {
-        switch self {
-        case .noInputs:
-            return "need at least one input JAR or directory"
-        case .noMainClass:
-            return "cannot determine the main class (use --main-class)"
-        case .ambiguousMain(let candidates):
-            let names = candidates.sorted().joined(separator: ", ")
-            return "multiple main classes found, use --main-class (\(names))"
-        case .diagnostics(let diagnostics):
-            return diagnostics.map(\.description).joined(separator: "\n")
-        case .unresolvedReflection(let sites):
-            return sites.map { site in
-                "\(dotted(site.caller.className)).\(site.caller.name)\(site.caller.descriptor) at offset \(site.offset): "
-                    + "unresolved reflection site (\(site.operation)): \(site.reason). "
-                    + "Suggested hint: \(site.suggestedHint)"
-            }.sorted().joined(separator: "\n")
-        case .noSuchClass(let name):
-            return "main class not found: \(dotted(name))"
-        case .noMainMethod(let name):
-            return "\(dotted(name)) has no `public static void main(String[])`"
-        case .clangFailed(let command, let output):
-            return "clang failed: \(command)\n\(output)"
-        case .arFailed(let command, let output):
-            return "ar failed: \(command)\n\(output)"
-        case .io(let message):
-            return message
-        }
-    }
-}
 
 /// Total order for method refs: Set iteration is hash-seed randomized per
 /// process, so every sort over reachability results must break ties past the
@@ -262,7 +223,8 @@ func explain(
                 print("spacebound: \(query) is an input class whose members are not included"
                     + (members.isEmpty ? "" : " (\(members.sorted().joined(separator: ", ")))"))
             } else {
-                print("spacebound: \(query) is not in the program")
+                print("spacebound: \(query) is not in the program; no input provides it "
+                    + "(add the jar that has it, or pass --missing-classes=runtime)")
             }
         }
 
@@ -294,6 +256,9 @@ private func printPaths(to refs: Set<MethodRef>, foundIn: [MethodRef: MethodRef]
     for ref in refs.sorted(by: methodRefLess) {
         print("spacebound: \(ref.className).\(ref.name)\(ref.descriptor) is here because of")
         var next = foundIn[ref]
+        if next == nil {
+            print("    (entry point)")
+        }
         while let caller = next {
             print("    \(caller.className).\(caller.name)\(caller.descriptor)")
             next = foundIn[caller]
@@ -327,9 +292,6 @@ func reachableMethodIsStatic(_ ref: MethodRef, classes: [String: ClassFile]) -> 
     return asStatic && !asInstance
 }
 
-func dotted(_ binary: String) -> String {
-    binary.replacingOccurrences(of: "/", with: ".")
-}
 
 /// JVMS 4.4.7: a CONSTANT_Utf8 entry, and so a binary class name, holds at
 /// most 65,535 bytes of Modified UTF-8. The parser enforces the constant-pool
@@ -349,12 +311,10 @@ func temporaryName(for className: String) -> String {
 
 /// What an object of a class is found by in the cache. Not "module": under that,
 /// builds from before `temporaryName` can have kept the object of another class.
-func moduleKey(_ text: String) -> [String] { ["class", text] }
-
 private func resolveJDKHomeForBuild(request: BuildRequest) throws -> String {
     guard let home = resolveJDKHome(explicit: request.jdkHome) else {
         throw BuildError.io(
-            "spacebound: need --jdk or JAVA_HOME (or java on PATH) to admit OpenJDK classes")
+            "need --jdk or JAVA_HOME (or java on PATH) to admit OpenJDK classes")
     }
     return home
 }
@@ -366,6 +326,10 @@ private func resolveJDKHomeForBuild(request: BuildRequest) throws -> String {
 /// With a cache directory, a build whose inputs, options and tools are those
 /// of the last one to the same `-o` does nothing.
 public func runBuild(_ request: BuildRequest) throws {
+    BuildCancellation.shared.install()
+    try BuildCancellation.shared.check()
+    var request = request
+    request.jobs = try effectiveJobs(request.jobs)
     let started = Date()
     if let library = request.swiftLibrary, !library.targets.isEmpty, request.targetTriple == nil {
         for target in library.targets {
@@ -377,16 +341,17 @@ public func runBuild(_ request: BuildRequest) throws {
         try layout.combineAppleSlices()
         return
     }
-    var request = request
     do {
         if request.inputs.isEmpty && request.libs.isEmpty {
             throw BuildError.noInputs
         }
+        var protectedPackDirectories: [String] = []
         if !request.packs.isEmpty {
             let packCache = request.cacheDir ?? defaultCacheDirectory()
             var seenLibraries = Set(request.libs.map { contentDigest(of: $0) ?? $0 })
             for reference in request.packs {
                 let resolved = try resolvePackReference(reference, cacheDir: packCache)
+                protectedPackDirectories.append(resolved.directory)
                 for lib in resolved.libraries {
                     let identity = contentDigest(of: lib) ?? lib
                     guard seenLibraries.insert(identity).inserted else { continue }
@@ -408,6 +373,10 @@ public func runBuild(_ request: BuildRequest) throws {
             try layout.checkDirectory()
             request.output = layout.directory.appendingPathComponent(layout.archive).path
         }
+        if request.verbose {
+            print("spacebound: clang version: \(toolchain.clangVersion) (\(toolchain.clang.path))")
+        }
+        try validateOutputPaths(request, packDirectories: protectedPackDirectories)
         if request.springClasses || !request.admits.isEmpty || request.defaultJDKAdmits {
             // Asking `java` for its home takes time, so do it once.
             request.jdkHome = resolveJDKHome(explicit: request.jdkHome)
@@ -419,8 +388,14 @@ public func runBuild(_ request: BuildRequest) throws {
                 toolchainSeconds: toolchainSeconds, fingerprintSeconds: 0)
             return
         }
+        try BuildCancellation.shared.check()
         let fingerprintStarted = Date()
-        let wanted = request.cacheDir == nil ? nil : fingerprint(of: request, toolchain: toolchain)
+        let digests = DigestCache(
+            cacheDir: request.cacheDir,
+            key: ([request.runtimeDir] + request.inputs + request.libs).map(canonicalOutputPath))
+        request.digests = digests
+        defer { digests.save() }
+        let wanted = request.cacheDir == nil ? nil : fingerprint(of: request, toolchain: toolchain, digests: digests)
         let fingerprintSeconds = Date().timeIntervalSince(fingerprintStarted)
 
         guard let cacheDir = request.cacheDir, let wanted else {
@@ -452,7 +427,7 @@ public func runBuild(_ request: BuildRequest) throws {
         // An input that changed during the build may or may not be in it.
         let recheckStarted = Date()
         let output = outputIdentity(request, toolchain: toolchain)
-        let after = fingerprint(of: request, toolchain: toolchain)
+        let after = fingerprint(of: request, toolchain: toolchain, digests: digests)
         let fingerprintAfter = Date().timeIntervalSince(recheckStarted)
         if let output, after == wanted {
             // Without a record the next build only takes longer.
@@ -469,6 +444,159 @@ public func runBuild(_ request: BuildRequest) throws {
         // Keep the last successfully published output; linking only ever
         // replaces it atomically after a complete successful build.
         throw error
+    }
+}
+
+private struct FileIdentityKey: Hashable {
+    let device: dev_t
+    let inode: ino_t
+}
+
+private func fileIdentityKey(atPath path: String) -> FileIdentityKey? {
+    var info = stat()
+    guard stat(path, &info) == 0 else { return nil }
+    return FileIdentityKey(device: info.st_dev, inode: info.st_ino)
+}
+
+private func resolvedExistingPath(_ path: String) -> String {
+    if let resolved = realpath(path, nil) {
+        defer { free(resolved) }
+        return String(cString: resolved)
+    }
+    return canonicalOutputPath(path)
+}
+
+/// Whether an existing file is a linked executable (Mach-O or ELF), as
+/// opposed to a class file, jar or other input that `-o` must not replace.
+private func looksLikeNativeExecutable(atPath path: String) -> Bool {
+    var isDirectory: ObjCBool = false
+    guard FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory),
+        !isDirectory.boolValue, let handle = FileHandle(forReadingAtPath: path)
+    else { return false }
+    defer { try? handle.close() }
+    guard let head = try? handle.read(upToCount: 4), head.count == 4 else { return false }
+    let bytes = [UInt8](head)
+    let elf = bytes == [0x7f, 0x45, 0x4c, 0x46]
+    // Thin Mach-O headers. Fat headers share their magic with Java class
+    // files (0xCAFEBABE), so they are not treated as proof here.
+    let machO = bytes == [0xce, 0xfa, 0xed, 0xfe] || bytes == [0xcf, 0xfa, 0xed, 0xfe]
+        || bytes == [0xfe, 0xed, 0xfa, 0xce] || bytes == [0xfe, 0xed, 0xfa, 0xcf]
+    return elf || machO
+}
+
+/// Refuse to publish `-o` or `--stats-json` over an input file, library
+/// metadata/archive, dependency pack or file in an input directory. Also
+/// warn when `-o` is inside an input directory (it becomes a resource of the
+/// next build).
+private func validateOutputPaths(_ request: BuildRequest, packDirectories: [String]) throws {
+    let outputPath = request.output
+    let statsPath = request.statsJson
+    if !outputPath.isEmpty {
+        let url = URL(fileURLWithPath: outputPath)
+        var isDir: ObjCBool = false
+        if FileManager.default.fileExists(atPath: outputPath, isDirectory: &isDir), isDir.boolValue {
+            throw BuildError.usage("cannot publish \(outputPath): Is a directory")
+        }
+        let parent = url.deletingLastPathComponent().path
+        var parentIsDir: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: parent, isDirectory: &parentIsDir),
+            parentIsDir.boolValue, FileManager.default.isWritableFile(atPath: parent)
+        else {
+            throw BuildError.usage("cannot publish \(outputPath): directory \(parent) does not exist or is not writable")
+        }
+    }
+    if let statsPath {
+        let url = URL(fileURLWithPath: statsPath)
+        var isDir: ObjCBool = false
+        if FileManager.default.fileExists(atPath: statsPath, isDirectory: &isDir), isDir.boolValue {
+            throw BuildError.usage("cannot write stats JSON to \(statsPath): Is a directory")
+        }
+        let parent = url.deletingLastPathComponent().path
+        var parentIsDir: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: parent, isDirectory: &parentIsDir),
+            parentIsDir.boolValue, FileManager.default.isWritableFile(atPath: parent)
+        else {
+            throw BuildError.usage("cannot write stats JSON to \(statsPath): directory \(parent) does not exist or is not writable")
+        }
+    }
+    if let statsPath, !outputPath.isEmpty,
+        resolvedExistingPath(statsPath) == resolvedExistingPath(outputPath)
+    {
+        throw BuildError.usage("--stats-json and -o name the same file: \(outputPath)")
+    }
+    let outputKey = fileIdentityKey(atPath: outputPath)
+    let statsKey = statsPath.flatMap { fileIdentityKey(atPath: $0) }
+
+    var files: [String] = []
+    var directories: [(path: String, isInput: Bool)] = []
+    var seen = Set<String>()
+    func addPath(_ path: String, isInput: Bool) {
+        guard !path.isEmpty else { return }
+        let canonical = resolvedExistingPath(path)
+        var isDirectory: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory) else { return }
+        if isDirectory.boolValue {
+            if seen.insert("d:" + canonical).inserted {
+                directories.append((canonical, isInput))
+            }
+        } else if seen.insert("f:" + canonical).inserted {
+            files.append(canonical)
+        }
+    }
+    for input in request.inputs { addPath(input, isInput: true) }
+    for lib in request.libs {
+        addPath(lib, isInput: false)
+        if let loaded = try? loadLibInfo(path: lib, target: nil) {
+            addPath(loaded.archive, isInput: false)
+        }
+    }
+    for lib in request.shadowLibs { addPath(lib, isInput: false) }
+    for directory in packDirectories { addPath(directory, isInput: false) }
+
+    let outputCanonical = resolvedExistingPath(outputPath)
+    // A previous executable written inside an input directory is not a new
+    // overwrite of an input; warn and let the build proceed.
+    let outputInsideInput = directories.contains { directory in
+        directory.isInput
+            && (directory.path == "/" ? outputCanonical.hasPrefix("/")
+                : outputCanonical.hasPrefix(directory.path + "/"))
+    }
+    let skipOwnOutput = outputKey != nil && outputInsideInput
+        && looksLikeNativeExecutable(atPath: outputPath)
+
+    func checkConflict(_ path: String) throws {
+        guard let key = fileIdentityKey(atPath: path) else { return }
+        let canonical = resolvedExistingPath(path)
+        if let outputKey, key == outputKey {
+            if skipOwnOutput, canonical == outputCanonical { return }
+            throw BuildError.usage(
+                "refusing to overwrite input \(path) with -o \(outputPath)")
+        }
+        if let statsKey, key == statsKey {
+            throw BuildError.usage(
+                "refusing to overwrite input \(path) with --stats-json \(statsPath ?? "")")
+        }
+    }
+    for file in files { try checkConflict(file) }
+    for directory in directories {
+        try checkConflict(directory.path)
+        guard outputKey != nil || statsKey != nil,
+            let enumerator = FileManager.default.enumerator(atPath: directory.path)
+        else { continue }
+        for case let name as String in enumerator {
+            try checkConflict(directory.path + "/" + name)
+        }
+    }
+    if outputInsideInput {
+        for directory in directories where directory.isInput {
+            let prefix = directory.path == "/" ? "/" : directory.path + "/"
+            if outputCanonical.hasPrefix(prefix) {
+                writeStandardError(
+                    "spacebound: warning: -o \(outputPath) is inside input directory "
+                        + "\(directory.path); the executable becomes a resource of the next build\n")
+                break
+            }
+        }
     }
 }
 
@@ -497,7 +625,7 @@ private func writeStatsFile(_ stats: Data, path: String) throws {
     do {
         try stats.write(to: URL(fileURLWithPath: path), options: .atomic)
     } catch {
-        throw BuildError.io("cannot write stats JSON: \(error)")
+        throw BuildError.io("cannot write stats JSON to \(path): \(error.localizedDescription)")
     }
 }
 
@@ -558,6 +686,7 @@ private func buildExecutable(
     }
     let loadStarted = Date()
     let jobs = max(1, request.jobs ?? ProcessInfo.processInfo.activeProcessorCount)
+    let jobsEffective = jobs
 
     let clang = report.clang
 
@@ -1132,7 +1261,7 @@ private func buildExecutable(
             return nil // Reported as missing above.
         }
         do {
-            return .success(try analyzeMethod(classFile, method, hierarchy: hierarchy))
+            return .success(try analyzeMethod(classFile, method, hierarchy: hierarchy, keepingFrames: false))
         } catch let error as UnsupportedDiagnostic {
             return .failure(error)
         }
@@ -1200,9 +1329,8 @@ private func buildExecutable(
     var resourcesBytes = 0
     var objectsCompiled = 0
     var changedModules: [String] = []
-    let inputBytes = totalInputBytes(request.inputs)
-
     let analyzeSeconds = Date().timeIntervalSince(analyzeStarted)
+    let inputBytes = totalInputBytes(request.inputs)
     // What only expressions and names reach never fails the build.
     for diagnostic in missing {
         let context = diagnostic.context
@@ -1251,6 +1379,7 @@ private func buildExecutable(
             "target": report.targetTriple,
             "profile": request.profile.rawValue,
             "opt_level": request.optimization.rawValue,
+            "jobs_effective": jobsEffective,
             "methods_via_java_ir": methodsViaJavaIR,
             "java_ir_fallbacks": javaIRFallbacks,
             // Methods of other classes that modules were given to inline.
@@ -1438,7 +1567,7 @@ private func buildExecutable(
             }),
             !byClass[className]!.contains(where: { $0.method.name == handlerInvoke.0 })
         else { continue }
-        let analysis = try analyzeMethod(classFile, method, hierarchy: hierarchy)
+        let analysis = try analyzeMethod(classFile, method, hierarchy: hierarchy, keepingFrames: false)
         byClass[className, default: []].append((method, analysis))
     }
     // Library classes with a `<clinit>` need guard calls too; their guard
@@ -1593,15 +1722,8 @@ private func buildExecutable(
     } catch {
         throw BuildError.io("cannot create temp dir: \(error)")
     }
-    var removeTempOnSuccess = true
-    defer {
-        if removeTempOnSuccess {
-            try? FileManager.default.removeItem(at: tempDir)
-        }
-    }
+    defer { try? FileManager.default.removeItem(at: tempDir) }
     func failKeepingTemp(_ error: Error) throws -> Never {
-        removeTempOnSuccess = false
-        writeStandardError("spacebound: keeping temp files at \(tempDir.path)\n")
         throw error
     }
 
@@ -1651,7 +1773,7 @@ private func buildExecutable(
     }
     let inliningContext = codegenContext
     let moduleIndexStarted = Date()
-    let libraryDigests = request.libs.map { contentDigest(of: $0) ?? "" }
+    let libraryDigests = request.libs.map { contentDigest(of: $0, digests: request.digests) ?? "" }
     let moduleIndex: ModuleObjectIndex? = (request.inventory == .full && request.generatedInput == nil)
         ? ModuleObjectIndex(
             cacheDir: request.cacheDir, compiler: compiler, codegen: codegenContext,
@@ -1659,7 +1781,7 @@ private func buildExecutable(
             reflected: reflectedClasses, reflection: request.reflection, missingMode: request.missingClasses,
             requirements: reachability.reflection,
             indexedNames: universe.lazyCatalog?.indexedBinaryNames() ?? [],
-            libraryDigests: libraryDigests)
+            libraryDigests: libraryDigests, digests: request.digests)
         : nil
     moduleIndexSeconds = Date().timeIntervalSince(moduleIndexStarted)
     // Generate the modules in parallel, and look for their objects in the
@@ -1697,11 +1819,16 @@ private func buildExecutable(
     let useBackendPipeline = pipelineOverride.map { $0 != "0" && $0.lowercased() != "false" }
         ?? (moduleNames.count >= 1024)
     clangPipelineEnabled = useBackendPipeline
+    // While Swift module generation and Clang compile overlap, divide the
+    // process budget between them instead of running both at full width.
+    let pipelineCodegenJobs = useBackendPipeline && jobs > 1 ? max(1, jobs / 3) : jobs
+    let pipelineClangJobs = useBackendPipeline && jobs > 1 ? max(1, jobs - pipelineCodegenJobs) : jobs
     let backend = BackendExecutor(
-        compiler: compiler, width: jobs, expectedModules: moduleNames.count,
+        compiler: compiler, width: pipelineClangJobs, expectedModules: moduleNames.count,
         pipeline: useBackendPipeline)
     backend.start()
     let generate = { @Sendable (className: String) throws -> GeneratedModule in
+        try BuildCancellation.shared.check()
         let methods = moduleMethods[className] ?? []
         let unsupported = throwingMethods[className] ?? []
         var result = GeneratedModule(
@@ -1727,12 +1854,13 @@ private func buildExecutable(
         let base = temporaryName(for: className)
         result.llURL = tempDir.appendingPathComponent("\(base).ll")
         result.oURL = tempDir.appendingPathComponent("\(base).o")
-        let text: String
+        let text: [UInt8]
         var consulted: Set<String> = []
         var layouts: Set<String> = []
         if methods.isEmpty, unsupported.isEmpty {
             do {
-                (text, layouts) = try generateMetadataModule(allClasses[className]!, context: inliningContext)
+                (text, layouts, result.reflectionMetadataBytes) = try generateMetadataModule(
+                    allClasses[className]!, context: inliningContext)
             } catch let error as UnsupportedDiagnostic {
                 result.diagnostics = [error]
                 return result
@@ -1744,11 +1872,11 @@ private func buildExecutable(
             result.javaIRFallbacks = generated.javaIRFallbacks
             consulted = generated.consultedInlines
             layouts = generated.consultedLayouts
+            result.reflectionMetadataBytes = generated.reflectionMetadataBytes
             if !result.diagnostics.isEmpty { return result }
         }
-        result.irBytes = text.utf8.count
-        result.reflectionMetadataBytes = reflectionMetadataBytesEstimate(text)
-        result.digest = compiler.digest(language: .ir, key: moduleKey(text))
+        result.irBytes = text.count
+        result.digest = compiler.moduleDigest(text)
         if verifyModuleIndex, let expected = earlierObjects[className], expected != result.digest {
             throw BuildError.io(
                 "module-index check failed for \(dotted(className)): reused object would differ")
@@ -1765,7 +1893,7 @@ private func buildExecutable(
             result.oURL = cachedURL
         } else {
             do {
-                try text.write(to: result.llURL, atomically: false, encoding: .utf8)
+                try Data(text).write(to: result.llURL)
             } catch {
                 throw BuildError.io("cannot write \(result.llURL.path): \(error)")
             }
@@ -1788,7 +1916,7 @@ private func buildExecutable(
                 }
             }
         } else {
-            modules = try parallelMap(items: moduleNames, width: jobs, work: generate)
+            modules = try parallelMap(items: moduleNames, width: pipelineCodegenJobs, work: generate)
         }
     } catch {
         backend.abort()
@@ -1831,10 +1959,10 @@ private func buildExecutable(
     let runtimeURL = URL(fileURLWithPath: request.runtimeDir)
     let runtimeC = runtimeURL.appendingPathComponent("spacebound_runtime.c")
     let runtimeContent = try runtimeSources(runtimeURL)
-    let runtimeO = tempDir.appendingPathComponent("spacebound_runtime.o")
+    var runtimeO = tempDir.appendingPathComponent("spacebound_runtime.o")
     let mainMangled = mangleMethod(className: mainBinaryName, name: "main", descriptor: "([Ljava/lang/String;)V")
     let launcherC = tempDir.appendingPathComponent("_launcher.c")
-    let launcherO = tempDir.appendingPathComponent("_launcher.o")
+    var launcherO = tempDir.appendingPathComponent("_launcher.o")
     // Library/pack classes are part of the program even though this build
     // does not scan their bodies; class resources named from them must stay
     // available to ClassLoader.getResource.
@@ -1855,7 +1983,11 @@ private func buildExecutable(
         release: jdkRelease,
         outlines: try codegenContext.hasMemberClasses
             ? jdkCatalog.map { try outlines(of: reachability.classes, classes: reachability.classes.compactMap { workingClasses[$0] }, catalog: $0) } ?? []
-            : [])
+            : [],
+        registrationSymbols: Array(Set(
+            moduleNames.map { "sb_registration_\(mangleComponent($0))" }
+            + universe.libNames.map { "sb_registration_\(mangleComponent($0))" }
+        )).sorted())
     var resourceHash = SHA256.Digest()
     resources.data.withUnsafeBytes { resourceHash.update($0) }
     let resourceDigest = resourceHash.finalize()
@@ -1875,7 +2007,7 @@ private func buildExecutable(
         try resources.data.write(to: resourceFile)
         resourceSeconds = Date().timeIntervalSince(resourcesStarted)
         resourcesBytes = resources.data.count
-        for job in [
+        let supportJobs = [
             ClangJob(
                 language: .runtime, digest: compiler.digest(language: .runtime, key: ["file", runtimeContent]),
                 args: [
@@ -1895,7 +2027,12 @@ private func buildExecutable(
                 ] + targetSDKFlags(report.targetTriple)
                     + (request.swiftLibrary != nil ? ["-fvisibility=hidden"] : []),
                 output: launcherO),
-        ] where !compiler.fetch(digest: job.digest, output: job.output) {
+        ]
+        for job in supportJobs {
+            if let cachedURL = compiler.cachedObjectURL(digest: job.digest) {
+                if job.language == .runtime { runtimeO = cachedURL } else { launcherO = cachedURL }
+                continue
+            }
             clangJobs.append(job)
         }
         for job in clangJobs {
@@ -2016,7 +2153,19 @@ private func buildExecutable(
             print("spacebound: link up to date, skipped")
         }
     } else {
-        let tmpOut = request.output + ".tmp.\(ProcessInfo.processInfo.processIdentifier)"
+        let outputURL = URL(fileURLWithPath: outputPath)
+        let outputParent = outputURL.deletingLastPathComponent()
+        let linkTempDir = outputParent.appendingPathComponent(
+            ".spacebound-link-\(ProcessInfo.processInfo.processIdentifier)-\(UUID().uuidString)")
+        do {
+            try FileManager.default.createDirectory(at: linkTempDir, withIntermediateDirectories: true)
+        } catch {
+            throw BuildError.io("cannot create link temp directory: \(error)")
+        }
+        defer { try? FileManager.default.removeItem(at: linkTempDir) }
+        // Keep the final basename so ld's LC_UUID/code-signature inputs do not
+        // depend on the temporary path.
+        let tmpOut = linkTempDir.appendingPathComponent(outputURL.lastPathComponent).path
         let archiveArgs: [String]
         if universe.archives.isEmpty {
             archiveArgs = []
@@ -2033,10 +2182,20 @@ private func buildExecutable(
                     exports: cFunctionNames(exports, module: "C" + library.name), clang: clang.path,
                     target: report.targetTriple, directory: tempDir, output: tmpOut)
             } else {
-                try runClang(clang.path, args: objects + archiveArgs + linkFlags + ["-o", tmpOut])
+                try runClang(
+                    clang.path, args: objects + archiveArgs + linkFlags + ["-o", tmpOut],
+                    commandSummary: "clang \(objects.count) objects ... -o \(request.output)")
             }
             clangInvocations += 1
         } catch {
+            if let path = request.statsJson {
+                try? writeStatsFile(
+                    makeStats(
+                        linked: false, diagnosticCount: 0, classCount: byClass.count,
+                        clangInvocations: clangInvocations, codegenSeconds: codegenSeconds,
+                        clangSeconds: 0, linkSeconds: Date().timeIntervalSince(linkStarted)),
+                    path: path)
+            }
             try failKeepingTemp(error)
         }
         // Publish atomically: rename replaces any previous executable only
@@ -2207,15 +2366,6 @@ private func runtimeSources(_ runtimeURL: URL) throws -> String {
     return parts.joined(separator: "\n")
 }
 
-/// The text as the contents of a C string literal.
-func cEscape(_ text: String) -> String {
-    text.utf8.map { byte in
-        switch byte {
-        case 0x20 ..< 0x7F where byte != 0x22 && byte != 0x5C && byte != 0x3F: String(UnicodeScalar(byte))
-        default: "\\" + String(repeating: "0", count: byte < 8 ? 2 : byte < 64 ? 1 : 0) + String(byte, radix: 8)
-        }
-    }.joined()
-}
 
 extension MethodRef {
     /// Among `GenericReflection.methods`.
@@ -2349,7 +2499,8 @@ struct ResourceImage {
 private func launcherSource(
     library: SwiftLibrary?, exports: ExportedAPI,
     mainMangled: String, mainGuard: String?, context: CodegenContext, generics: Bool, charsets: Bool,
-    resources: ResourceImage, release: JDKRelease?, outlines: [ClassOutline]
+    resources: ResourceImage, release: JDKRelease?, outlines: [ClassOutline],
+    registrationSymbols: [String] = []
 ) -> String {
     func slot(_ name: String, _ descriptor: String) -> Int {
         vtableIndex(of: name, descriptor: descriptor, in: context) ?? -1
@@ -2358,6 +2509,11 @@ private func launcherSource(
         "#include \"spacebound_runtime.h\"",
         "extern void \(mainMangled)(void *);",
     ]
+    if !registrationSymbols.isEmpty {
+        lines += registrationSymbols.map { "extern char \($0)[];" }
+        lines.append("static const void *const sb_keep_registrations[] = {"
+            + registrationSymbols.map { " (const void *)\($0)" }.joined(separator: ",") + " };")
+    }
     if let mainGuard {
         lines.append("extern void \(mainGuard)(void);")
     }
@@ -2417,6 +2573,9 @@ private func launcherSource(
         "int main(int argc, char **argv) {",
         "    spacebound_gc_start();",
     ]
+    if !registrationSymbols.isEmpty {
+        lines.append("    spacebound_keep_registrations(sb_keep_registrations, \(registrationSymbols.count));")
+    }
     if release != nil { lines.append("    spacebound_set_java_release(&java_release);") }
     if generics { lines.append("    spacebound_register_generics(&generics);") }
     if charsets { lines.append("    spacebound_register_charsets(\(converters.joined(separator: ", ")));") }
@@ -2494,12 +2653,14 @@ private func resolveMain(
         }
         return binary
     }
+    var sawManifestMain = false
     for input in request.inputs where input.hasSuffix(".jar") || input.hasSuffix(".zip") {
         // Spring Boot fat jars name the dynamic launcher as Main-Class; the
         // launcher performs runtime class loading Spacebound cannot compile.
         // Start-Class is the application entry and the right AOT root.
         for key in ["Start-Class", "Main-Class"] {
             if let fromManifest = readManifestEntry(jar: input, key: key) {
+                sawManifestMain = true
                 if let classFile = try materializeMainClass(
                     fromManifest, universe: &universe, workingClasses: &workingClasses),
                     hasMain(classFile)
@@ -2517,6 +2678,12 @@ private func resolveMain(
         return candidates[0]
     }
     if candidates.isEmpty {
+        let allJars = !request.inputs.isEmpty && request.inputs.allSatisfy {
+            $0.hasSuffix(".jar") || $0.hasSuffix(".zip")
+        }
+        if allJars && !sawManifestMain {
+            throw BuildError.noMainManifest
+        }
         throw BuildError.noMainClass
     }
     throw BuildError.ambiguousMain(candidates.map { dotted($0) })
@@ -2538,71 +2705,7 @@ private func readManifestEntry(jar: String, key: String) -> String? {
     }
 }
 
-/// Arguments in the form of a file that Clang reads with `@`.
-func responseFile(_ args: [String]) -> String {
-    args.map {
-        "\"" + $0.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"") + "\"\n"
-    }.joined()
-}
 
-func runClang(_ clang: String, args: [String], directory: URL? = nil) throws {
-    let process = Process()
-    process.executableURL = URL(fileURLWithPath: clang)
-    process.arguments = args
-    process.currentDirectoryURL = directory
-    // On macOS, a process gets at most 4,096 arguments. A large program has
-    // an object file for each of its classes.
-    let file = FileManager.default.temporaryDirectory.appendingPathComponent("spacebound-args-\(UUID().uuidString)")
-    defer { try? FileManager.default.removeItem(at: file) }
-    let argumentBytes = args.reduce(0) { $0 + $1.utf8.count + 1 }
-    if args.count > 1000 || argumentBytes > 64_000 {
-        try responseFile(args).write(to: file, atomically: true, encoding: .utf8)
-        process.arguments = ["@" + file.path]
-    }
-    let pipe = Pipe()
-    process.standardOutput = pipe
-    process.standardError = pipe
-    do {
-        try process.run()
-    } catch {
-        throw BuildError.clangFailed(command: ([clang] + args).joined(separator: " "), output: "\(error)")
-    }
-    let data = pipe.fileHandleForReading.readDataToEndOfFile()
-    process.waitUntilExit()
-    if process.terminationStatus != 0 {
-        throw BuildError.clangFailed(
-            command: ([clang] + args).joined(separator: " "),
-            output: String(data: data, encoding: .utf8) ?? "")
-    }
-}
-
-
-/// Deterministic estimate of reflection table and payload bytes from the
-/// emitted LLVM constants. Counts each metadata array and its `.rf*` string
-/// constants; excludes method code and unrelated global data.
-func reflectionMetadataBytesEstimate(_ text: String) -> Int {
-    var total = 0
-    for line in text.split(separator: "\n") {
-        if line.hasPrefix("@sb_refl") || line.hasPrefix("@sb_rfl") {
-            if line.contains("%sb_reflect_method_t"), let count = arrayCount(line) { total += count * 56 }
-            else if line.contains("%sb_reflect_field_t"), let count = arrayCount(line) { total += count * 48 }
-            else if line.contains("%sb_reflect_anno_t"), let count = arrayCount(line) { total += count * 48 }
-            else if line.contains("%sb_reflect_anno_member_t"), let count = arrayCount(line) { total += count * 32 }
-            else if line.contains(" x ptr]"), let count = arrayCount(line) { total += count * 8 }
-            else if line.contains(" x i32]"), let count = arrayCount(line) { total += count * 4 }
-        } else if line.hasPrefix("@.rf") && line.contains("private unnamed_addr constant"),
-            let count = arrayCount(line)
-        {
-            total += count
-        }
-    }
-    return total
-}
-
-private func arrayCount(_ line: Substring) -> Int? {
-    guard let open = line.firstIndex(of: "["), let space = line[open...].firstIndex(of: " ") else { return nil }
-    return Int(line[line.index(after: open) ..< space])
-}
 
 private func summaryStats(_ summaries: [MethodRef: Summary]) -> [String: Any] {
     let all = summaries.values

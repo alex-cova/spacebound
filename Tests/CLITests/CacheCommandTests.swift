@@ -1,5 +1,6 @@
 import Driver
 import Foundation
+import SpaceboundTestSupport
 import Testing
 
 private struct CLIResult {
@@ -8,38 +9,12 @@ private struct CLIResult {
     var stderr: String
 }
 
-private func cliBinary() -> URL {
-    let root = URL(fileURLWithPath: #filePath)
-        .deletingLastPathComponent()
-        .deletingLastPathComponent()
-        .deletingLastPathComponent()
-    let executable = FileManager.default.isExecutableFile
-    // Prefer the binary beside the test executable, including under a
-    // target-triple build directory. Then fall back to the stable symlinks.
-    let testPath = CommandLine.arguments.first ?? ""
-    for marker in ["/debug/", "/release/"] {
-        if let range = testPath.range(of: marker) {
-            let directory = String(testPath[..<range.lowerBound]) + String(marker.dropLast())
-            let candidate = URL(fileURLWithPath: directory).appendingPathComponent("spacebound")
-            if executable(candidate.path) { return candidate }
-        }
-    }
-    let configuration = testPath.contains("/release/") ? "release" : "debug"
-    let preferred = root.appendingPathComponent(".build/\(configuration)/spacebound")
-    if executable(preferred.path) { return preferred }
-    for name in ["debug", "release"] {
-        let candidate = root.appendingPathComponent(".build/\(name)/spacebound")
-        if executable(candidate.path) { return candidate }
-    }
-    return preferred
-}
-
 private func runCLI(
     _ arguments: [String], environment: [String: String] = [:],
     removing removed: [String] = ["SPACEBOUND_CACHE_DIR"]
 ) throws -> CLIResult {
     let process = Process()
-    process.executableURL = cliBinary()
+    process.executableURL = try builtSpaceboundURL()
     process.arguments = arguments
     var childEnvironment = ProcessInfo.processInfo.environment
     for key in removed { childEnvironment.removeValue(forKey: key) }

@@ -3,6 +3,7 @@ import Cache
 import ClassFile
 import Codegen
 import Foundation
+import BuildSupport
 
 /// Fields parsed from `$JAVA_HOME/release` plus the jmod that was opened.
 struct JDKRelease: Sendable {
@@ -500,44 +501,6 @@ func withoutComments(_ text: [UInt8]) -> [UInt8] {
 }
 
 /// Explicit `--jdk`, then `JAVA_HOME`, then `java -XshowSettings:properties`.
-public func resolveJDKHome(explicit: String?) -> String? {
-    if let explicit, !explicit.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-        return URL(fileURLWithPath: explicit).resolvingSymlinksInPath().path
-    }
-    if let env = ProcessInfo.processInfo.environment["JAVA_HOME"],
-        !env.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-    {
-        return URL(fileURLWithPath: env).resolvingSymlinksInPath().path
-    }
-    return discoverJavaHomeFromRuntime()
-}
-
-private func discoverJavaHomeFromRuntime() -> String? {
-    let process = Process()
-    process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-    process.arguments = ["java", "-XshowSettings:properties", "-version"]
-    let pipe = Pipe()
-    process.standardOutput = pipe
-    process.standardError = pipe
-    do {
-        try process.run()
-    } catch {
-        return nil
-    }
-    process.waitUntilExit()
-    let data = pipe.fileHandleForReading.readDataToEndOfFile()
-    guard let text = String(data: data, encoding: .utf8) else { return nil }
-    for line in text.split(whereSeparator: \.isNewline) {
-        let trimmed = line.trimmingCharacters(in: .whitespaces)
-        guard trimmed.hasPrefix("java.home = ") else { continue }
-        let home = String(trimmed.dropFirst("java.home = ".count))
-            .trimmingCharacters(in: .whitespaces)
-        if !home.isEmpty {
-            return URL(fileURLWithPath: home).resolvingSymlinksInPath().path
-        }
-    }
-    return nil
-}
 
 /// Default admits plus any extra `--admit` names, in stable order without dupes.
 func mergedBuildJDKAdmits(extra: [String]) -> [String] {
@@ -648,7 +611,7 @@ private func loadAdmittedJDKClasses(
         }
         guard let found else {
             throw BuildError.io(
-                "spacebound: JDK has no class \(name) in its jmods or runtime overlay")
+                "JDK has no class \(name) in its jmods or runtime overlay")
         }
         classes.append(found)
     }
@@ -668,7 +631,7 @@ func admitJDKClasses(
         return nil
     }
     guard let javaHome, !javaHome.isEmpty else {
-        throw BuildError.io("spacebound: --jdk is required when --admit is set")
+        throw BuildError.io("--jdk is required when --admit is set")
     }
     let home = URL(fileURLWithPath: javaHome).resolvingSymlinksInPath().path
     let release = try readJDKRelease(javaHome: home)
@@ -677,7 +640,7 @@ func admitJDKClasses(
     }
     let binaries = names.map(binaryClassName).filter { !$0.isEmpty }
     if binaries.isEmpty {
-        throw BuildError.io("spacebound: --admit did not name a class")
+        throw BuildError.io("--admit did not name a class")
     }
     let loaded: (jmodPath: String, classes: [AdmittedClassBytes])
     do {
@@ -686,7 +649,7 @@ func admitJDKClasses(
     } catch let error as JmodError {
         throw BuildError.io(error.description)
     } catch {
-        throw BuildError.io("spacebound: cannot read JDK classes: \(error)")
+        throw BuildError.io("cannot read JDK classes: \(error)")
     }
     var provenance: [String: OpenJDKClassProvenance] = [:]
     let jmodPath = URL(fileURLWithPath: loaded.jmodPath).resolvingSymlinksInPath().path
@@ -699,11 +662,11 @@ func admitJDKClasses(
         }
         if parsed.thisClass != item.name {
             throw BuildError.io(
-                "spacebound: admitted \(item.name) but \(item.entry) is \(parsed.thisClass)")
+                "admitted \(item.name) but \(item.entry) is \(parsed.thisClass)")
         }
         if universe.libNames.contains(parsed.thisClass) {
             throw BuildError.io(
-                "spacebound: admitted class \(parsed.thisClass) is already provided by --lib")
+                "admitted class \(parsed.thisClass) is already provided by --lib")
         }
         universe.app[parsed.thisClass] = parsed
         universe.all[parsed.thisClass] = parsed
@@ -802,7 +765,7 @@ func readJDKRelease(javaHome: String) throws -> JDKRelease {
         text = try String(contentsOfFile: path, encoding: .utf8)
     } catch {
         throw BuildError.io(
-            "spacebound: cannot read the JDK release file at \(path); default builds need JDK 21 through 27; pass --jdk <JDK 21-27>")
+            "cannot read the JDK release file at \(path); default builds need JDK 21 through 27; pass --jdk <JDK 21-27>")
     }
     var fields: [String: String] = [:]
     for raw in text.split(whereSeparator: \.isNewline) {
@@ -847,14 +810,14 @@ func requireDefaultBuildJDK(_ release: JDKRelease) throws {
     guard !release.javaVersion.isEmpty, let major = javaMajorVersion(release.javaVersion) else {
         let found = shown.isEmpty ? "no JAVA_VERSION" : "JAVA_VERSION=\(shown)"
         throw BuildError.io(
-            "spacebound: cannot read the JDK version at \(release.javaHome) (\(found) in its release file); "
+            "cannot read the JDK version at \(release.javaHome) (\(found) in its release file); "
                 + "default builds require JDK 21 through 27; pass --jdk <JDK 21-27>")
     }
     guard supportedDefaultBuildJDKMajors.contains(major) else {
         let full = release.javaRuntimeVersion.isEmpty
             ? release.javaVersion : "\(release.javaVersion), runtime \(release.javaRuntimeVersion)"
         throw BuildError.io(
-            "spacebound: default builds require JDK 21 through 27, but \(release.javaHome) is JDK \(major) (\(full)); "
+            "default builds require JDK 21 through 27, but \(release.javaHome) is JDK \(major) (\(full)); "
                 + "pass --jdk <JDK 21-27> or --no-default-jdk")
     }
 }

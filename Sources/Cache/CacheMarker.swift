@@ -17,7 +17,7 @@ public enum CacheMarker {
     /// What a Spacebound cache has at its top: the directories that builds
     /// fill, and the marker.
     public static let entries: Set<String> = [
-        "objects", "links", "builds", "module-index", "reachability", "packs", fileName,
+        "objects", "links", "builds", "module-index", "reachability", "packs", "layout", fileName,
     ]
 
     public static func isMarked(_ root: String) -> Bool {

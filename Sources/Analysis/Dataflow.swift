@@ -23,8 +23,34 @@ public struct MethodAnalysis: Sendable {
     public let blocks: [BasicBlock]
     /// Entry frame per block, keyed by block start offset.
     public let entryFrames: [Int: Frame]
-    /// Frame before each instruction, keyed by bytecode offset.
-    public let frames: [Int: Frame]
+    /// Frame before each instruction, keyed by bytecode offset; empty if it
+    /// was not kept, until `expanded` computes it again.
+    public private(set) var frames: [Int: Frame]
+
+    /// This analysis of `method` with `frames`. They take far more memory
+    /// than the rest, so whoever holds many analyses drops them.
+    public func expanded(
+        _ classFile: ClassFile, _ method: MethodInfo, hierarchy: ClassHierarchy
+    ) throws -> MethodAnalysis {
+        guard frames.isEmpty, let code = method.code else { return self }
+        let context = MethodContext(
+            className: classFile.thisClass, methodName: method.name, descriptor: method.descriptor)
+        let returns = try parseMethodDescriptor(method.descriptor).returns
+        let ranges = blockInstructionRanges(blocks: blocks, instructions: code.instructions)
+        var result = self
+        result.frames.reserveCapacity(code.instructions.count)
+        // The entry frames are the ones that the last look at each block saw.
+        for block in blocks {
+            guard var frame = entryFrames[block.start], let range = ranges[block.start] else { continue }
+            for insn in code.instructions[range] {
+                result.frames[insn.offset] = frame
+                frame = try apply(
+                    insn, to: frame, code: code, classFile: classFile, method: method,
+                    returns: returns, hierarchy: hierarchy, context: context)
+            }
+        }
+        return result
+    }
 }
 
 /// Blocks that wait to be looked at, each once, first those that come first in
@@ -52,7 +78,7 @@ struct BlockQueue {
 /// offset for unverifiable code and unsupported constructs (`jsr`/`ret`,
 /// `ldc` of a dynamically-computed constant, unresolvable shapes).
 public func analyzeMethod(
-    _ classFile: ClassFile, _ method: MethodInfo, hierarchy: ClassHierarchy
+    _ classFile: ClassFile, _ method: MethodInfo, hierarchy: ClassHierarchy, keepingFrames: Bool = true
 ) throws -> MethodAnalysis {
     let context = MethodContext(
         className: classFile.thisClass, methodName: method.name, descriptor: method.descriptor)
@@ -129,7 +155,7 @@ public func analyzeMethod(
         let handlers = handlersByBlock.map { $0[block.start] ?? [] } ?? code.exceptionTable
         for insn in code.instructions[range] {
             let insnOffset = insn.offset
-            pre[insnOffset] = frame
+            if keepingFrames { pre[insnOffset] = frame }
             for handler in handlers where handler.startPC <= insnOffset && insnOffset < handler.endPC {
                 let base = handlerLocals[handler.handlerPC] ?? Array(
                     repeating: .unassigned, count: code.maxLocals)
@@ -179,7 +205,7 @@ public func analyzeMethod(
 
 /// Both inputs are in bytecode order. Each instruction belongs to one
 /// contiguous block, so the cursor advances at most once per instruction.
-func blockInstructionRanges(blocks: [BasicBlock], instructions: [Instruction]) -> [Int: Range<Int>] {
+public func blockInstructionRanges(blocks: [BasicBlock], instructions: [Instruction]) -> [Int: Range<Int>] {
     var ranges: [Int: Range<Int>] = [:]
     ranges.reserveCapacity(blocks.count)
     var cursor = 0
@@ -925,18 +951,20 @@ private func applyInvoke(
     }
     let isStatic = insn.opcode == .invokestatic
     let parsed: ParsedMethodDescriptor
+    let owner: String
     switch insn.operand {
     case .constantPool(let index):
         let entry = try poolEntry(classFile, at: index, source: source, offset: offset)
         switch (insn.opcode, entry) {
-        case (.invokeinterface, .interfaceMethodref(_, let nat)),
-            (.invokevirtual, .methodref(_, let nat)),
+        case (.invokeinterface, .interfaceMethodref(let className, let nat)),
+            (.invokevirtual, .methodref(let className, let nat)),
             // invokespecial/invokestatic may name interface methods
             // (super-calls, private interface methods, interface statics).
-            (.invokespecial, .methodref(_, let nat)),
-            (.invokespecial, .interfaceMethodref(_, let nat)),
-            (.invokestatic, .methodref(_, let nat)),
-            (.invokestatic, .interfaceMethodref(_, let nat)):
+            (.invokespecial, .methodref(let className, let nat)),
+            (.invokespecial, .interfaceMethodref(let className, let nat)),
+            (.invokestatic, .methodref(let className, let nat)),
+            (.invokestatic, .interfaceMethodref(let className, let nat)):
+            owner = try classFile.pool.className(at: className, source: source)
             let (_, descriptor) = try classFile.pool.nameAndType(at: nat, source: source)
             parsed = try methodDescriptorType(descriptor, context: context, offset: offset)
         default:
@@ -944,9 +972,10 @@ private func applyInvoke(
         }
     case .invokeInterface(let index, _):
         let entry = try poolEntry(classFile, at: index, source: source, offset: offset)
-        guard case .interfaceMethodref(_, let nat) = entry else {
+        guard case .interfaceMethodref(let className, let nat) = entry else {
             throw fail("invokeinterface of non-interface-method constant")
         }
+        owner = try classFile.pool.className(at: className, source: source)
         let (_, descriptor) = try classFile.pool.nameAndType(at: nat, source: source)
         parsed = try methodDescriptorType(descriptor, context: context, offset: offset)
     default:
@@ -965,6 +994,14 @@ private func applyInvoke(
         let receiver = try pop()
         guard receiver.isReference else {
             throw fail("non-reference receiver (\(receiver))")
+        }
+        let ownerType: JvmType = owner.first == "["
+            ? try fieldDescriptorType(owner, context: context, offset: offset) : .object(owner)
+        // A widened Object (from a merge) is accepted, as for arguments.
+        if receiver != .null, !hierarchy.isWidened(receiver),
+            !hierarchy.verifies(from: receiver, to: ownerType)
+        {
+            throw fail("receiver \(receiver) not assignable to \(ownerType)")
         }
     }
     if let ret = parsed.returns {

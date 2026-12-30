@@ -15,12 +15,7 @@ import Testing
 struct LazyHierarchyShellTests {
     @Test("Lazy jar ingest sees the same JDK supers as eager dirs")
     func lazyJarSeesJDKSsupers() throws {
-        let repo = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent()
-            .deletingLastPathComponent()
-            .deletingLastPathComponent()
-        let spacebound = repo.appendingPathComponent(".build/debug/spacebound")
-        guard FileManager.default.fileExists(atPath: spacebound.path) else { return }
+        let spacebound = try builtSpaceboundURL()
         guard let jdkHome = jmodJDKHome() else { return }
 
         let work = FileManager.default.temporaryDirectory
@@ -37,12 +32,14 @@ struct LazyHierarchyShellTests {
 
         let jarErr = try runBuild(
             spacebound: spacebound.path, jdkHome: jdkHome, input: jarURL.path,
-            output: work.appendingPathComponent("out-jar").path)
+            output: work.appendingPathComponent("out-jar").path,
+            cache: work.appendingPathComponent("cache-jar").path)
         #expect(!jarErr.contains("not assignable"))
 
         let dirErr = try runBuild(
             spacebound: spacebound.path, jdkHome: jdkHome, input: work.path,
-            output: work.appendingPathComponent("out-dir").path)
+            output: work.appendingPathComponent("out-dir").path,
+            cache: work.appendingPathComponent("cache-dir").path)
         #expect(!dirErr.contains("not assignable"))
     }
 
@@ -66,14 +63,14 @@ struct LazyHierarchyShellTests {
         #expect(universe.app["java/util/Map"] != nil)
     }
 
-    private func runBuild(spacebound: String, jdkHome: String, input: String, output: String) throws
-        -> String
-    {
+    private func runBuild(
+        spacebound: String, jdkHome: String, input: String, output: String, cache: String
+    ) throws -> String {
         let proc = Process()
         proc.executableURL = URL(fileURLWithPath: "/usr/bin/env")
         proc.arguments = [
             spacebound, "build", "--jdk", jdkHome, "--admit", "java/util/Map",
-            "--main-class", "Sub", "-o", output, input,
+            "--main-class", "Sub", "-o", output, "--cache-dir", cache, input,
         ]
         let err = Pipe()
         proc.standardError = err

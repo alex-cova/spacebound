@@ -3,6 +3,7 @@ import Cache
 import ClassFile
 import Codegen
 import Foundation
+import BuildSupport
 
 /// One module's entry in the module object index.
 private struct ModuleRecord: Sendable {
@@ -54,10 +55,8 @@ private final class ClassSymbolIndex: @unchecked Sendable {
         }
     }
 
-    func dependencies(in text: String) -> [String] {
-        if let found = text.utf8.withContiguousStorageIfAvailable({ scan($0) }) { return found }
-        let bytes = Array(text.utf8)
-        return bytes.withUnsafeBufferPointer { scan($0) }
+    func dependencies(in text: [UInt8]) -> [String] {
+        text.withUnsafeBufferPointer { scan($0) }
     }
 
     private func scan(_ bytes: UnsafeBufferPointer<UInt8>) -> [String] {
@@ -128,18 +127,17 @@ struct ModuleObjectIndex: Sendable {
         modules: [(name: String, methods: [MethodInfo], unsupported: [MethodInfo])], slots: [String: Int]?,
         reflected: Set<String>, reflection: ReflectionMode, missingMode: MissingClassesMode,
         requirements: ReflectionRequirements = [:], indexedNames: [String],
-        libraryDigests: [String] = []
+        libraryDigests: [String] = [], digests: DigestCache? = nil
     ) {
         // Library classes have only their names and metadata, not their code,
         // but every module generated here is an app module. Library metadata
         // is part of the context so changing an archive invalidates reuse.
+        let digests = digests ?? DigestCache(cacheDir: nil, key: [])
         guard let cacheDir, let executable = Bundle.main.executablePath,
-            let program = try? Data(contentsOf: URL(fileURLWithPath: executable), options: .mappedIfSafe)
+            let programDigest = digests.digest(of: executable)
         else { return nil }
-        var programDigest = SHA256.Digest()
-        program.withUnsafeBytes { programDigest.update($0) }
         var parts = [
-            "module-index-v5", programDigest.finalize(), codegen.targetTriple, String(describing: reflection),
+            "module-index-v5", programDigest, codegen.targetTriple, String(describing: reflection),
             String(describing: missingMode), String(codegen.makesProxies), String(codegen.recordsCoverage), String(codegen.usesJavaIR),
             String(!codegen.inlineBodies.isEmpty),
             String(codegen.hasHostResolverProvider),
@@ -392,7 +390,7 @@ struct ModuleObjectIndex: Sendable {
     }
 
     /// The classes whose symbols appear in `text`, for the module's next key.
-    func dependencies(in text: String) -> [String] {
+    func dependencies(in text: [UInt8]) -> [String] {
         symbolIndex.dependencies(in: text)
     }
 

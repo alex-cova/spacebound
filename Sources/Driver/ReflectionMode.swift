@@ -1,3 +1,4 @@
+import BuildSupport
 /// Reflection compilation mode for `spacebound build`.
 public enum ReflectionMode: String, Sendable, Codable {
     /// Closed-world default: reflection metadata is emitted, but only

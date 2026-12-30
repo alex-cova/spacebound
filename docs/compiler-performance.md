@@ -9,8 +9,7 @@ older audit is in [05_PERFORMANCE_BASELINE.md](audit/beta/05_PERFORMANCE_BASELIN
 
 All of it is in the cache directory. `--no-cache` turns it off,
 `spacebound cache describe` inspects it, `spacebound cache clean` deletes it
-(`spacebound clean` remains an alias), and a file that is missing or damaged
-only makes the build take longer.
+(`spacebound clean` remains an alias), and a file that is missing or damaged is treated as a cache miss and rebuilt; security-relevant caches also verify integrity before use.
 
 | Reused | If this is unchanged | Saves |
 |---|---|---|
@@ -120,6 +119,44 @@ run) rather than hiding the full Clang stage. The remaining backend costs are
 visible in new stats: Boot Clang compile task sum 365.2 s, line-table fill
 2.9 s, cache store 23.1 s. Raw evidence:
 [`docs/development-evidence/phase5/summary.json`](development-evidence/phase5/summary.json).
+
+## The quick check
+
+`scripts/check-happy.py` builds the debug compiler and compares 17 ordinary
+programs with the JVM. Measured on 2026-12-29 on an 18-core Mac, including the
+`swift build`:
+
+| Case | Time |
+|---|---|
+| Nothing changed | 11 to 21 s |
+| A compiler edit that leaves the generated IR alone | about 25 s |
+| No cache of its own, or an edit that changes the IR everywhere | 40 to 60 s |
+
+`ObjectStreams` is the longest build. The compiler is built for debugging
+because after a one-line edit in `Codegen` that build took 22 s and the release
+build 115 s, more than the release compiler saves.
+
+## CI budgets
+
+The `budgets` job in `.github/workflows/ci.yml` runs
+`python3 scripts/check-budgets.py` with the pinned JDK and release compiler.
+The ceilings and provenance live in `scripts/budgets.json`:
+
+- `langcore-cold`: median wall time of three clean `fixtures/core` `LangCore`
+  builds with fresh caches (`-O0`, default JDK), budget 30 s.
+- `langcore-warm-noop`: median wall time of three unchanged rebuilds against
+  one primed cache, budget 2 s.
+- Executable sizes: `fixtures/phase4` `Ops` at `-O0` and `-O2` (450 KB each)
+  and `fixtures/core` `LangCore` at `-O0` (10 MB).
+
+The ceilings are deliberately loose because hosted runners vary; they are
+regression fences, not benchmark claims. When intentionally changing a budget,
+measure on the pinned CI runner, record the new baseline and reason in the PR,
+and update `scripts/budgets.json` together with this section. The local
+baseline on Apple M1 Pro (10 cores), macOS 27.3, Corretto 21.0.11.10.1 was
+5.97 s cold, 0.13 s warm, 219,024 bytes for `Ops`, and 4,437,592 bytes for
+`LangCore`. `SPACEBOUND_BUDGET_RESULTS=/tmp/budgets.json` writes the machine
+readable results uploaded by CI.
 
 ## Benchmark protocol
 

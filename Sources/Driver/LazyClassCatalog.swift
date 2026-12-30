@@ -1,6 +1,7 @@
 import Analysis
 import ClassFile
 import Foundation
+import BuildSupport
 
 /// A class that an input indexed but could not supply when the build needed
 /// it. Its location and cause must reach the user instead of becoming a

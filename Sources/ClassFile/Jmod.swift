@@ -31,8 +31,92 @@ public enum JmodError: Error, CustomStringConvertible, Sendable {
 /// Load admitted classes from a JDK's `java.base` module. Jmods are a
 /// 4-byte header (`JM` plus a version) followed by a zip archive; a bare
 /// zip is accepted too.
+
+/// Shared immutable caches for jmod payloads and already extracted classes.
+/// JDK admission calls `loadJavaBase` several times as superclasses are found;
+/// rereading and rescanning the module file each time is unnecessary.
+private final class JmodCache: @unchecked Sendable {
+    private let lock = NSLock()
+    private var payloads: [String: (identity: String, payload: Data)] = [:]
+    private var classes: [String: (identity: String, data: Data)] = [:]
+
+    func payload(path: String, identity: String, load: () throws -> Data) throws -> Data {
+        lock.lock()
+        if let hit = payloads[path], hit.identity == identity {
+            lock.unlock()
+            return hit.payload
+        }
+        lock.unlock()
+        let data = try load()
+        lock.lock()
+        payloads[path] = (identity, data)
+        lock.unlock()
+        return data
+    }
+
+    func classData(key: String, identity: String, load: () throws -> Data) throws -> Data {
+        lock.lock()
+        if let hit = classes[key], hit.identity == identity {
+            lock.unlock()
+            return hit.data
+        }
+        lock.unlock()
+        let data = try load()
+        lock.lock()
+        classes[key] = (identity, data)
+        lock.unlock()
+        return data
+    }
+}
+
 public enum JmodLoader {
+    private static let cache = JmodCache()
     public static let relativeJmod = "jmods/java.base.jmod"
+
+    static func fileIdentity(_ path: String) -> String {
+        var info = stat()
+        guard stat(path, &info) == 0 else { return "missing" }
+        return "\(info.st_size):\(info.st_mtimespec.tv_sec):\(info.st_mtimespec.tv_nsec):\(info.st_ino)"
+    }
+
+    static func cachedArchiveForIndex(path: String, url: URL) throws -> (String, Archive) {
+        try cachedArchive(path: path, url: url)
+    }
+
+    private static func cachedArchive(path: String, url: URL) throws -> (String, Archive) {
+        let identity = fileIdentity(path)
+        let raw: Data
+        do {
+            raw = try cache.payload(path: path, identity: identity) {
+                try Data(contentsOf: url)
+            }
+        } catch {
+            throw JmodError.unreadable(path, "\(error)")
+        }
+        let payload = try zipPayload(raw, path: path)
+        do {
+            return (identity, try Archive(data: payload, accessMode: .read))
+        } catch {
+            throw JmodError.badJmod(path)
+        }
+    }
+
+    static func extractCached(
+        _ archive: Archive, _ entry: Entry, location: String, identity: String,
+        key: String? = nil
+    ) throws -> Data {
+        func extract() throws -> Data {
+            var data = Data()
+            do {
+                _ = try archive.extract(entry, skipCRC32: false, consumer: { data.append($0) })
+                return data
+            } catch {
+                throw JmodError.unreadable(location, "\(error)")
+            }
+        }
+        guard let key else { return try extract() }
+        return try cache.classData(key: key, identity: identity, load: extract)
+    }
 
     public static func loadJavaBase(javaHome: String, binaryNames: [String]) throws -> (
         jmodPath: String, classes: [JmodClassBytes]
@@ -42,36 +126,22 @@ public enum JmodLoader {
         guard FileManager.default.fileExists(atPath: jmodPath) else {
             throw JmodError.missingJmod(relativeJmod)
         }
-        let raw: Data
-        do {
-            raw = try Data(contentsOf: jmodURL)
-        } catch {
-            throw JmodError.unreadable(jmodPath, "\(error)")
-        }
-        let payload = try zipPayload(raw, path: jmodPath)
-        let archive: Archive
-        do {
-            archive = try Archive(data: payload, accessMode: .read)
-        } catch {
-            throw JmodError.badJmod(jmodPath)
-        }
+        let (identity, archive) = try cachedArchive(path: jmodPath, url: jmodURL)
         var wanted: [String] = []
         var seen = Set<String>()
         for name in binaryNames where seen.insert(name).inserted {
             wanted.append(name)
         }
+        let wantedSet = Set(wanted)
         var found: [String: JmodClassBytes] = [:]
         for entry in archive {
             let path = entry.path
             guard path.hasPrefix("classes/"), path.hasSuffix(".class") else { continue }
             let binary = String(path.dropFirst("classes/".count).dropLast(".class".count))
-            guard wanted.contains(binary), found[binary] == nil else { continue }
-            var data = Data()
-            do {
-                _ = try archive.extract(entry, skipCRC32: false, consumer: { data.append($0) })
-            } catch {
-                throw JmodError.unreadable(path, "\(error)")
-            }
+            guard wantedSet.contains(binary), found[binary] == nil else { continue }
+            let data = try extractCached(
+                archive, entry, location: path, identity: identity,
+                key: jmodPath + "!" + path)
             found[binary] = JmodClassBytes(binaryName: binary, entry: path, data: data)
         }
         var classes: [JmodClassBytes] = []
@@ -116,29 +186,12 @@ public enum JmodLoader {
         jmodPath: String, _ body: (JmodClassBytes) throws -> Void
     ) throws {
         let url = URL(fileURLWithPath: jmodPath)
-        let raw: Data
-        do {
-            raw = try Data(contentsOf: url)
-        } catch {
-            throw JmodError.unreadable(jmodPath, "\(error)")
-        }
-        let payload = try zipPayload(raw, path: jmodPath)
-        let archive: Archive
-        do {
-            archive = try Archive(data: payload, accessMode: .read)
-        } catch {
-            throw JmodError.badJmod(jmodPath)
-        }
+        let (identity, archive) = try cachedArchive(path: jmodPath, url: url)
         for entry in archive {
             let path = entry.path
             guard path.hasPrefix("classes/"), path.hasSuffix(".class") else { continue }
             let binary = String(path.dropFirst("classes/".count).dropLast(".class".count))
-            var data = Data()
-            do {
-                _ = try archive.extract(entry, skipCRC32: false, consumer: { data.append($0) })
-            } catch {
-                throw JmodError.unreadable(path, "\(error)")
-            }
+            let data = try extractCached(archive, entry, location: path, identity: identity)
             try body(JmodClassBytes(binaryName: binary, entry: path, data: data))
         }
     }
@@ -159,6 +212,8 @@ public final class JmodClassIndex {
     private let archive: Archive
     private let entries: [String: Entry]
     private let files: [String: Entry]
+    private let jmodPath: String
+    private let identity: String
 
     /// Indexes one module of the JDK at `javaHome`.
     public init(javaHome: String, module: String = "java.base") throws {
@@ -167,18 +222,10 @@ public final class JmodClassIndex {
         guard FileManager.default.fileExists(atPath: url.path) else {
             throw JmodError.missingJmod(relative)
         }
-        let raw: Data
-        do {
-            raw = try Data(contentsOf: url)
-        } catch {
-            throw JmodError.unreadable(url.path, "\(error)")
-        }
-        do {
-            archive = try Archive(
-                data: try JmodLoader.zipPayload(raw, path: url.path), accessMode: .read)
-        } catch {
-            throw JmodError.badJmod(url.path)
-        }
+        let (identity, archive) = try JmodLoader.cachedArchiveForIndex(path: url.path, url: url)
+        self.archive = archive
+        self.jmodPath = url.path
+        self.identity = identity
         var entries: [String: Entry] = [:]
         var files: [String: Entry] = [:]
         for entry in archive {
@@ -213,12 +260,8 @@ public final class JmodClassIndex {
     }
 
     private func extract(_ entry: Entry) throws -> Data {
-        var data = Data()
-        do {
-            _ = try archive.extract(entry, skipCRC32: false, consumer: { data.append($0) })
-        } catch {
-            throw JmodError.unreadable(entry.path, "\(error)")
-        }
-        return data
+        try JmodLoader.extractCached(
+            archive, entry, location: entry.path, identity: identity,
+            key: jmodPath + "!" + entry.path)
     }
 }

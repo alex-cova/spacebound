@@ -26,10 +26,10 @@ jobs:
       # pinned OpenJDK whose jmods Spacebound compiles.
       - uses: actions/setup-java@v6
         with:
-          distribution: temurin
+          distribution: corretto
           java-version: |
-            21
-            17
+            21.0.11.10.1
+            17.0.21.1.2
       - name: Cache Gradle and the pinned clone
         uses: actions/cache@v4
         with:
@@ -39,12 +39,12 @@ jobs:
           key: petclinic-gradle-${{ runner.os }}-v1
           restore-keys: |
             petclinic-gradle-${{ runner.os }}-
-      - name: Show toolchain
+      - name: Show toolchain and verify pinned JDKs
         run: |
           swift --version
           clang --version
-          "$JAVA_HOME_17_AARCH64/bin/java" -version
-          "$JAVA_HOME_21_AARCH64/bin/java" -version
+          scripts/check-jdk-pin.sh "$JAVA_HOME_17_AARCH64/bin/java" 17.0.21
+          scripts/check-jdk-pin.sh "$JAVA_HOME_21_AARCH64/bin/java" 21.0.11
       - name: Build release compiler
         run: swift build -c release
       - name: Build and query PetClinic natively

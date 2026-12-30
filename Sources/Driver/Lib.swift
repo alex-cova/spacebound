@@ -3,6 +3,7 @@ import ClassFile
 import Codegen
 import Analysis
 import Foundation
+import BuildSupport
 
 /// All inputs `spacebound lib` needs. With no roots, every coded method of
 /// the inputs is compiled. With `--root`, only the closure of those
@@ -91,6 +92,8 @@ public struct LibRequest: Sendable {
 /// Precompile inputs to a static archive plus `.sbmeta` metadata.
 /// Fails with aggregated diagnostics when any method cannot compile.
 public func runLib(_ request: LibRequest) throws {
+    var request = request
+    request.jobs = try effectiveJobs(request.jobs)
     let started = Date()
     if request.inputs.isEmpty && request.admits.isEmpty && !request.defaultJDKAdmits {
         throw BuildError.noInputs
@@ -104,6 +107,7 @@ public func runLib(_ request: LibRequest) throws {
         throw BuildError.io("spacebound: --reflection-strict requires --reflection=inferred")
     }
     let jobs = max(1, request.jobs ?? ProcessInfo.processInfo.activeProcessorCount)
+    let jobsEffective = jobs
 
     var libs = request.libs
     if !request.packs.isEmpty {
@@ -371,7 +375,7 @@ public func runLib(_ request: LibRequest) throws {
                 continue
             }
             do {
-                analyzed[ref] = try analyzeMethod(classFile, method, hierarchy: universe.hierarchy)
+                analyzed[ref] = try analyzeMethod(classFile, method, hierarchy: universe.hierarchy, keepingFrames: false)
             } catch let error as UnsupportedDiagnostic {
                 diagnostics.append(error)
             }
@@ -496,7 +500,7 @@ public func runLib(_ request: LibRequest) throws {
                     className: className, name: method.name, descriptor: method.descriptor)
                 do {
                     analyzed[ref] = try analyzeMethod(
-                        universe.app[className]!, method, hierarchy: universe.hierarchy)
+                        universe.app[className]!, method, hierarchy: universe.hierarchy, keepingFrames: false)
                 } catch let error as UnsupportedDiagnostic {
                     diagnostics.append(error)
                 }
@@ -582,7 +586,8 @@ public func runLib(_ request: LibRequest) throws {
     jdkDataForLib = jdkDataForLib.merging(
         try packageVersions(of: universe.all, catalog: universe.lazyCatalog),
         uniquingKeysWith: { first, _ in first })
-    let exactReflected: @Sendable (String) -> Bool = { _ in request.exactRoots }
+    let exactRoots = request.exactRoots
+    let exactReflected: @Sendable (String) -> Bool = { _ in exactRoots }
     let codegenContext = CodegenContext(
         hierarchy: codegenHierarchy, clinits: clinits,
         targetTriple: report.targetTriple, vtableSlots: slots,
@@ -607,21 +612,16 @@ public func runLib(_ request: LibRequest) throws {
     } catch {
         throw BuildError.io("cannot create temp dir: \(error)")
     }
-    var removeTempOnSuccess = true
-    defer {
-        if removeTempOnSuccess {
-            try? FileManager.default.removeItem(at: tempDir)
-        }
-    }
+    defer { try? FileManager.default.removeItem(at: tempDir) }
     func failKeepingTemp(_ error: Error) throws -> Never {
-        removeTempOnSuccess = false
-        writeStandardError("spacebound: keeping temp files at \(tempDir.path)\n")
         throw error
     }
 
     // One module per class, generated leniently so every blocker is
     // reported together; modules and objects compile in parallel like a
     // build. Large dependency packs would otherwise spawn one Clang per class.
+    BuildCancellation.shared.install()
+    try BuildCancellation.shared.check()
     let compiler = ObjectCompiler(
         clang: clang.path, targetTriple: report.targetTriple, optimization: request.optimization,
         keyPrefix: objectKeyPrefix(report), cache: objectCache)
@@ -638,14 +638,17 @@ public func runLib(_ request: LibRequest) throws {
     let pipelineOverride = ProcessInfo.processInfo.environment["SPACEBOUND_CLANG_PIPELINE"]
     let useBackendPipeline = pipelineOverride.map { $0 != "0" && $0.lowercased() != "false" }
         ?? (classNames.count >= 1024)
+    let pipelineCodegenJobs = useBackendPipeline && jobs > 1 ? max(1, jobs / 3) : jobs
+    let pipelineClangJobs = useBackendPipeline && jobs > 1 ? max(1, jobs - pipelineCodegenJobs) : jobs
     let backend = BackendExecutor(
-        compiler: compiler, width: jobs, expectedModules: classNames.count,
+        compiler: compiler, width: pipelineClangJobs, expectedModules: classNames.count,
         pipeline: useBackendPipeline)
     backend.start()
     let moduleGenerationStarted = Date()
     let generatedModules: [LibModuleResult]
     do {
-        generatedModules = try parallelMap(items: classNames, width: jobs) { className in
+        generatedModules = try parallelMap(items: classNames, width: pipelineCodegenJobs) { className in
+            try BuildCancellation.shared.check()
             guard let classFile = emitClasses[className] else {
                 return LibModuleResult(
                     className: className, methodCount: 0, llURL: nil, oURL: nil, diagnostics: [])
@@ -657,7 +660,7 @@ public func runLib(_ request: LibRequest) throws {
                 guard let analysis = analyses[ref] else { continue }
                 methods.append((method, analysis))
             }
-            let module: String
+            let module: [UInt8]
             if methods.isEmpty {
                 do {
                     module = try generateMetadataModule(classFile, context: codegenContext).module
@@ -667,7 +670,7 @@ public func runLib(_ request: LibRequest) throws {
                         diagnostics: [error])
                 }
             } else {
-                let (text, moduleDiagnostics, _, _, _, _) = generateModuleLenient(
+                let (text, moduleDiagnostics, _, _, _, _, _) = generateModuleLenient(
                     classFile, methods: methods, context: codegenContext)
                 if !moduleDiagnostics.isEmpty {
                     return LibModuleResult(
@@ -678,18 +681,21 @@ public func runLib(_ request: LibRequest) throws {
             }
             let base = temporaryName(for: className)
             let llURL = tempDir.appendingPathComponent("\(base).ll")
-            let oURL = tempDir.appendingPathComponent("\(base).o")
+            var oURL = tempDir.appendingPathComponent("\(base).o")
             do {
-                try module.write(to: llURL, atomically: true, encoding: .utf8)
+                try Data(module).write(to: llURL)
             } catch {
                 throw BuildError.io("cannot write \(llURL.path): \(error)")
             }
-            let digest = compiler.digest(language: .ir, key: moduleKey(module))
-            let cached = compiler.fetch(digest: digest, output: oURL)
+            let digest = compiler.moduleDigest(module)
+            let cached = compiler.cachedObjectURL(digest: digest).map { url in
+                oURL = url
+                return true
+            } ?? false
             if !cached {
                 backend.submitIR(
                     ObjectCompiler.IRJob(digest: digest, input: llURL, output: oURL),
-                    bytes: module.utf8.count)
+                    bytes: module.count)
             }
             return LibModuleResult(
                 className: className, methodCount: methods.count, llURL: llURL, oURL: oURL,
@@ -868,6 +874,7 @@ public func runLib(_ request: LibRequest) throws {
             "roots": parsedRoots.map(canonicalRoot),
             "target": report.targetTriple,
             "opt_level": request.optimization.rawValue,
+            "jobs_effective": jobsEffective,
             "runtime_abi_version": Toolchain.runtimeABIVersion,
             "clang_pipeline_enabled": useBackendPipeline,
             "clang_ir_batches": backendStats.irBatches,
@@ -896,38 +903,3 @@ public func runLib(_ request: LibRequest) throws {
     }
 }
 
-func runAr(archive: String, objects: [String]) throws {
-    // A large dependency pack can have many thousands of objects; keep each
-    // ar invocation well below the platform argument-length limit.
-    let chunkSize = 400
-    var start = 0
-    repeat {
-        let end = min(objects.count, start + chunkSize)
-        let chunk = Array(objects[start ..< end])
-        let command = ["ar", "rcs", archive] + chunk
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-        process.arguments = command
-        // Member mtimes would make the archive, and so its recorded digest,
-        // differ between identical builds.
-        var environment = ProcessInfo.processInfo.environment
-        environment["ZERO_AR_DATE"] = "1"
-        process.environment = environment
-        let pipe = Pipe()
-        process.standardOutput = pipe
-        process.standardError = pipe
-        do {
-            try process.run()
-        } catch {
-            throw BuildError.arFailed(command: command.joined(separator: " "), output: "\(error)")
-        }
-        process.waitUntilExit()
-        if process.terminationStatus != 0 {
-            let data = pipe.fileHandleForReading.readDataToEndOfFile()
-            throw BuildError.arFailed(
-                command: command.joined(separator: " "),
-                output: String(data: data, encoding: .utf8) ?? "")
-        }
-        start = end
-    } while start < objects.count
-}

@@ -1,11 +1,12 @@
 import Analysis
 import Foundation
+import BuildSupport
 
 // The Swift source of a library: a class for each Java class or interface that
 // Swift sees, and what all of them need.
 
 /// The types and functions that `api` has in Swift, for the module `name`.
-func swiftSource(_ api: ExportedAPI, name: String) -> String {
+public func swiftSource(_ api: ExportedAPI, name: String) -> String {
     var writer = SwiftWriter(api: api, module: "C" + name)
     return writer.source()
 }

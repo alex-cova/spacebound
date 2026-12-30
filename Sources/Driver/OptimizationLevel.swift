@@ -1,3 +1,4 @@
+import BuildSupport
 /// Compilation profile: which optional whole-program passes run and which
 /// optimization level is the default when `-O` is not given explicitly.
 ///

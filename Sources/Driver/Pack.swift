@@ -3,6 +3,7 @@ import Cache
 import ClassFile
 import Foundation
 import ZIPFoundation
+import BuildSupport
 
 /// One compiled library file in a dependency pack.
 public struct PackLibrary: Codable, Sendable, Hashable {
@@ -457,6 +458,8 @@ private func jdkKeyParts(_ javaHome: String?) -> [String] {
 /// then rooted into the pack's `.sbmeta`, so Spring framework code and its
 /// JDK dependencies are precompiled once and reused by other projects.
 public func runPackCreate(_ request: PackCreateRequest) throws -> PackCreateOutcome {
+    var request = request
+    request.jobs = try effectiveJobs(request.jobs)
     let started = Date()
     let name = try safePackName(request.name)
     let useDefaultJDK = request.defaultJDKAdmits ?? !request.projectInputs.isEmpty

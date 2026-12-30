@@ -1,4 +1,4 @@
-import Cache
+import Hashing
 import Foundation
 
 /// A method a Java subclass overrides by calling a handler interface.

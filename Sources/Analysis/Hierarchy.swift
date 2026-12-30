@@ -50,6 +50,153 @@ public enum InvokeKind: Hashable, Sendable {
     case interface
 }
 
+/// Supertypes of classes the runtime implements in C or provides without a
+/// loaded class file. The verifier needs these as loaded classes: otherwise
+/// `Integer` and `String` both look like unknown classes and a call such as
+/// `String.length()` on an `Integer` is accepted and miscompiled.
+struct BuiltinClassInfo: Sendable {
+    let superclass: String?
+    let interfaces: [String]
+    let isInterface: Bool
+}
+
+private func objectInfo(_ interfaces: [String] = []) -> BuiltinClassInfo {
+    BuiltinClassInfo(superclass: "java/lang/Object", interfaces: interfaces, isInterface: false)
+}
+
+private func interfaceInfo(_ interfaces: [String] = []) -> BuiltinClassInfo {
+    BuiltinClassInfo(superclass: "java/lang/Object", interfaces: interfaces, isInterface: true)
+}
+
+let builtinClassTable: [String: BuiltinClassInfo] = {
+    var table: [String: BuiltinClassInfo] = [
+        "java/lang/Object": BuiltinClassInfo(superclass: nil, interfaces: [], isInterface: false),
+        "java/io/Serializable": interfaceInfo(),
+        "java/lang/Cloneable": interfaceInfo(),
+        "java/lang/Comparable": interfaceInfo(),
+        "java/lang/CharSequence": interfaceInfo(),
+        "java/lang/Iterable": interfaceInfo(),
+        "java/lang/Runnable": interfaceInfo(),
+        "java/lang/AutoCloseable": interfaceInfo(),
+        "java/lang/Appendable": interfaceInfo(),
+        "java/lang/constant/Constable": interfaceInfo(),
+        "java/lang/constant/ConstantDesc": interfaceInfo(),
+        "java/lang/reflect/AnnotatedElement": interfaceInfo(),
+        "java/lang/reflect/GenericDeclaration": interfaceInfo(["java/lang/reflect/AnnotatedElement"]),
+        "java/lang/reflect/Member": interfaceInfo(),
+        "java/lang/reflect/Type": interfaceInfo(),
+        "java/lang/invoke/TypeDescriptor$OfField": interfaceInfo(),
+        "java/time/temporal/TemporalUnit": interfaceInfo(),
+        "java/util/Collection": interfaceInfo(["java/lang/Iterable"]),
+        "java/util/SequencedCollection": interfaceInfo(["java/util/Collection"]),
+        "java/util/stream/BaseStream": interfaceInfo(["java/lang/AutoCloseable"]),
+        "java/util/regex/MatchResult": interfaceInfo(),
+        "jdk/internal/access/JavaLangAccess": interfaceInfo(),
+        "jdk/internal/access/JavaLangRefAccess": interfaceInfo(),
+        "java/lang/Number": objectInfo(["java/io/Serializable"]),
+        "java/lang/Boolean": objectInfo(["java/io/Serializable", "java/lang/Comparable", "java/lang/constant/Constable"]),
+        "java/lang/Byte": objectInfo(["java/lang/Comparable", "java/lang/constant/Constable"]),
+        "java/lang/Short": objectInfo(["java/lang/Comparable", "java/lang/constant/Constable"]),
+        "java/lang/Integer": objectInfo([
+            "java/lang/Comparable", "java/lang/constant/Constable", "java/lang/constant/ConstantDesc",
+        ]),
+        "java/lang/Long": objectInfo([
+            "java/lang/Comparable", "java/lang/constant/Constable", "java/lang/constant/ConstantDesc",
+        ]),
+        "java/lang/Float": objectInfo([
+            "java/lang/Comparable", "java/lang/constant/Constable", "java/lang/constant/ConstantDesc",
+        ]),
+        "java/lang/Double": objectInfo([
+            "java/lang/Comparable", "java/lang/constant/Constable", "java/lang/constant/ConstantDesc",
+        ]),
+        "java/lang/Character": objectInfo(["java/io/Serializable", "java/lang/Comparable", "java/lang/constant/Constable"]),
+        "java/lang/String": objectInfo([
+            "java/io/Serializable", "java/lang/Comparable", "java/lang/CharSequence",
+            "java/lang/constant/Constable", "java/lang/constant/ConstantDesc",
+        ]),
+        "java/lang/AbstractStringBuilder": objectInfo(["java/lang/Appendable", "java/lang/CharSequence"]),
+        "java/lang/StringBuilder": objectInfo([
+            "java/lang/Appendable", "java/io/Serializable", "java/lang/Comparable", "java/lang/CharSequence",
+        ]),
+        "java/lang/StringBuffer": objectInfo([
+            "java/lang/Appendable", "java/io/Serializable", "java/lang/Comparable", "java/lang/CharSequence",
+        ]),
+        "java/lang/Class": objectInfo([
+            "java/io/Serializable", "java/lang/reflect/GenericDeclaration", "java/lang/reflect/Type",
+            "java/lang/reflect/AnnotatedElement", "java/lang/invoke/TypeDescriptor$OfField",
+            "java/lang/constant/Constable",
+        ]),
+        "java/lang/Enum": objectInfo(["java/lang/constant/Constable", "java/lang/Comparable", "java/io/Serializable"]),
+        "java/lang/Module": objectInfo(["java/lang/reflect/AnnotatedElement"]),
+        "java/lang/Runtime": objectInfo(),
+        "java/lang/System": objectInfo(),
+        "java/lang/Thread": objectInfo(["java/lang/Runnable"]),
+        "java/lang/Throwable": objectInfo(["java/io/Serializable"]),
+        "java/lang/reflect/AccessibleObject": objectInfo(["java/lang/reflect/AnnotatedElement"]),
+        "java/lang/reflect/Array": objectInfo(),
+        "java/lang/reflect/Constructor": objectInfo(),
+        "java/lang/reflect/Executable": objectInfo(),
+        "java/lang/reflect/Field": objectInfo(),
+        "java/lang/reflect/Method": objectInfo(),
+        "java/lang/reflect/Parameter": objectInfo(["java/lang/reflect/AnnotatedElement"]),
+        "java/lang/reflect/Proxy": objectInfo(["java/io/Serializable"]),
+        "java/lang/reflect/RecordComponent": objectInfo(["java/lang/reflect/AnnotatedElement"]),
+        "java/util/Optional": objectInfo(),
+        "java/util/regex/Matcher": objectInfo(["java/util/regex/MatchResult"]),
+        "java/util/regex/Pattern": objectInfo(["java/io/Serializable"]),
+        "jdk/internal/loader/BootLoader": objectInfo(),
+    ]
+    // Subclasses whose superclass is one of the entries above.
+    let subclasses: [(String, String)] = [
+        ("java/lang/Byte", "java/lang/Number"),
+        ("java/lang/Short", "java/lang/Number"),
+        ("java/lang/Integer", "java/lang/Number"),
+        ("java/lang/Long", "java/lang/Number"),
+        ("java/lang/Float", "java/lang/Number"),
+        ("java/lang/Double", "java/lang/Number"),
+        ("java/lang/StringBuilder", "java/lang/AbstractStringBuilder"),
+        ("java/lang/StringBuffer", "java/lang/AbstractStringBuilder"),
+        ("java/lang/reflect/Constructor", "java/lang/reflect/Executable"),
+        ("java/lang/reflect/Method", "java/lang/reflect/Executable"),
+        ("java/lang/reflect/Executable", "java/lang/reflect/AccessibleObject"),
+        ("java/lang/reflect/Field", "java/lang/reflect/AccessibleObject"),
+        ("java/lang/Exception", "java/lang/Throwable"),
+        ("java/lang/Error", "java/lang/Throwable"),
+        ("java/lang/RuntimeException", "java/lang/Exception"),
+        ("java/lang/IllegalArgumentException", "java/lang/RuntimeException"),
+        ("java/lang/NumberFormatException", "java/lang/IllegalArgumentException"),
+    ]
+    for (name, superclass) in subclasses {
+        let existing = table[name]
+        table[name] = BuiltinClassInfo(
+            superclass: superclass,
+            interfaces: existing?.interfaces ?? [],
+            isInterface: existing?.isInterface ?? false)
+    }
+    table["java/lang/reflect/Executable"] = BuiltinClassInfo(
+        superclass: "java/lang/reflect/AccessibleObject",
+        interfaces: ["java/lang/reflect/Member", "java/lang/reflect/GenericDeclaration"],
+        isInterface: false)
+    table["java/lang/reflect/Constructor"] = BuiltinClassInfo(
+        superclass: "java/lang/reflect/Executable", interfaces: [], isInterface: false)
+    table["java/lang/reflect/Method"] = BuiltinClassInfo(
+        superclass: "java/lang/reflect/Executable", interfaces: [], isInterface: false)
+    table["java/lang/reflect/Field"] = BuiltinClassInfo(
+        superclass: "java/lang/reflect/AccessibleObject", interfaces: ["java/lang/reflect/Member"],
+        isInterface: false)
+    table["java/lang/Exception"] = BuiltinClassInfo(
+        superclass: "java/lang/Throwable", interfaces: [], isInterface: false)
+    table["java/lang/Error"] = BuiltinClassInfo(
+        superclass: "java/lang/Throwable", interfaces: [], isInterface: false)
+    table["java/lang/RuntimeException"] = BuiltinClassInfo(
+        superclass: "java/lang/Exception", interfaces: [], isInterface: false)
+    table["java/lang/IllegalArgumentException"] = BuiltinClassInfo(
+        superclass: "java/lang/RuntimeException", interfaces: [], isInterface: false)
+    table["java/lang/NumberFormatException"] = BuiltinClassInfo(
+        superclass: "java/lang/IllegalArgumentException", interfaces: [], isInterface: false)
+    return table
+}()
+
 /// Loaded classes plus resolution over them. Anything not loaded is
 /// external (the JDK, unloaded libraries): assignability through an
 /// external class degrades to identity-or-Object, which stays sound.
@@ -79,6 +226,52 @@ public struct ClassHierarchy: Sendable {
 
     public func directInterfaces(of name: String) -> [String] {
         classes[name]?.interfaces ?? []
+    }
+
+    private func known(_ name: String) -> Bool {
+        classes[name] != nil || builtinClassTable[name] != nil
+    }
+
+    private func knownInterface(_ name: String) -> Bool {
+        if let classFile = classes[name] { return classFile.accessFlags & 0x0200 != 0 }
+        return builtinClassTable[name]?.isInterface ?? false
+    }
+
+    private func knownSuperclass(of name: String) -> String? {
+        if let classFile = classes[name] { return classFile.superClass }
+        return builtinClassTable[name]?.superclass
+    }
+
+    private func knownDirectInterfaces(of name: String) -> [String] {
+        if let classFile = classes[name] { return classFile.interfaces }
+        return builtinClassTable[name]?.interfaces ?? []
+    }
+
+    /// `orderedInterfaces` including the runtime's built-in classes as known
+    /// nodes, so their supertypes do not look like unloaded unknowns.
+    private func knownOrderedAncestors(of name: String) -> [String] {
+        var seen = Set<String>()
+        var order: [String] = []
+        var work = knownDirectInterfaces(of: name)
+        if let superName = knownSuperclass(of: name) { work.append(superName) }
+        while let next = work.popLast() {
+            guard seen.insert(next).inserted else { continue }
+            order.append(next)
+            work += knownDirectInterfaces(of: next)
+            if let superName = knownSuperclass(of: next) { work.append(superName) }
+        }
+        return order
+    }
+
+    private func knownSuperclassChain(of name: String) -> [String] {
+        var seen: Set<String> = []
+        var chain: [String] = []
+        var current: String? = name
+        while let cls = current, seen.insert(cls).inserted {
+            chain.append(cls)
+            current = knownSuperclass(of: cls)
+        }
+        return chain
     }
 
     /// The interfaces that the initialization of a class initializes after the
@@ -156,7 +349,7 @@ public struct ClassHierarchy: Sendable {
     /// can merge to `Object` although both implement it, and calls check the
     /// receiver.
     func verifies(from: JvmType, to: JvmType) -> Bool {
-        if case .object(let target) = to, isInterface(target) {
+        if case .object(let target) = to, knownInterface(target) {
             switch from {
             case .object, .array, .null: return true
             default: return false
@@ -202,17 +395,16 @@ public struct ClassHierarchy: Sendable {
     func isClassAssignable(from: String, to: String) -> Bool {
         if from == to { return true }
         if to == "java/lang/Object" { return true }
-        let ancestors = [from] + orderedInterfaces(of: from)
+        let ancestors = [from] + knownOrderedAncestors(of: from)
         if ancestors.contains(to) { return true }
         // An unloaded class may have any superclass, and so may a loaded one
-        // that extends it: assume assignable. javac already checked the
-        // source; this verifier must not reject what it cannot disprove, and
-        // codegen treats all reference types uniformly (opaque pointers with
-        // explicit conversions), so leniency cannot miscompile.
-        if !isLoaded(to) { return true }
+        // that extends it: assume assignable. Classes the runtime implements
+        // (Integer, String, Thread, ...) are known above, so a type-confused
+        // pair of them is rejected rather than miscompiled.
+        if !known(to) { return true }
         // An interface that is not loaded cannot make a class extend another.
-        let unknown = isInterface(to) ? ancestors : superclassChain(of: from)
-        return unknown.contains { $0 != "java/lang/Object" && !isLoaded($0) }
+        let unknown = knownInterface(to) ? ancestors : knownSuperclassChain(of: from)
+        return unknown.contains { $0 != "java/lang/Object" && !known($0) }
     }
 
     public func method(

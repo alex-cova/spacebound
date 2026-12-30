@@ -1,12 +1,13 @@
 import Foundation
+import BuildSupport
 
 /// The name as it is, unless Swift can't have it: Java and Kotlin allow `$`.
-func swiftIdentifier(_ name: String) -> String {
+public func swiftIdentifier(_ name: String) -> String {
     name.allSatisfy { $0.isLetter || $0.isNumber || $0 == "_" } ? name : identifier(name)
 }
 
 /// Letters, digits and underscores of ASCII, not with a digit first.
-func identifier(_ name: String) -> String {
+public func identifier(_ name: String) -> String {
     let text = String(name.unicodeScalars.map { scalar in
         scalar.isASCII && scalar.properties.isAlphabetic || ("0" ... "9").contains(scalar) || scalar == "_"
             ? Character(scalar) : "_"
@@ -22,7 +23,7 @@ let swiftKeywords: Set<String> = [
     "throw", "throws", "true", "try", "typealias", "var", "where", "while",
 ]
 
-func swiftName(_ name: String) -> String { swiftKeywords.contains(name) ? "`\(name)`" : name }
+public func swiftName(_ name: String) -> String { swiftKeywords.contains(name) ? "`\(name)`" : name }
 
 /// Names that the generated Swift uses, so that no type within another one can
 /// have them.

@@ -1,6 +1,7 @@
 import ClassFile
 import Codegen
 import Foundation
+import BuildSupport
 
 /// The file that `java.lang.Packages` reads: what the manifests of the jars
 /// say about the packages of the program's classes.

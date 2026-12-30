@@ -439,7 +439,8 @@ extension MethodEmitter {
         }
         guard
             let function = replacement
-                ?? runtimeFunction(owner: owner, name: name, descriptor: descriptor, isStatic: isStatic)
+                ?? context.memo.runtimeHookFunction(
+                    owner: owner, name: name, descriptor: descriptor, isStatic: isStatic)
         else { throw fail("internal error: no runtime function for \(owner).\(name)", at: offset) }
         var arguments: [String] = []
         var attributes: String?
