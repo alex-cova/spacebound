@@ -22,7 +22,7 @@ else
 fi
 
 # A release build of the compiler takes half the time for each program.
-swift build -c release
+swift build -c release --build-system native
 rm -rf "$OUT"
 mkdir -p "$OUT"
 

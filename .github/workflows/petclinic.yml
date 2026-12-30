@@ -45,8 +45,9 @@ jobs:
           clang --version
           scripts/check-jdk-pin.sh "$JAVA_HOME_17_AARCH64/bin/java" 17.0.21
           scripts/check-jdk-pin.sh "$JAVA_HOME_21_AARCH64/bin/java" 21.0.13
+      - uses: ./.github/actions/compiler-cache
       - name: Build release compiler
-        run: swift build -c release
+        run: swift build -c release --build-system native
       - name: Build and query PetClinic natively
         env:
           JAVA_HOME: ${{ env.JAVA_HOME_17_AARCH64 }}

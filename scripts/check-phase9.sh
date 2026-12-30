@@ -20,7 +20,7 @@ JAVA_HOME=$(java -XshowSettings:properties -version 2>&1 | sed -n 's/^ *java.hom
 [ -n "$JAVA_HOME" ] || { echo "cannot find java.home"; exit 2; }
 [ -f "$JAVA_HOME/jmods/java.base.jmod" ] || { echo "JDK has no jmods/java.base.jmod ($JAVA_HOME)"; exit 2; }
 
-swift build 2>&1 | grep -E "^.*error:" && exit 1 || true
+sb_build
 
 rm -rf "$NATIVE_OUT" "$OUT"
 mkdir -p "$OUT/app" "$OUT/get" "$NATIVE_OUT/lib1" "$NATIVE_OUT/lib2" "$NATIVE_OUT/app"

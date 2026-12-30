@@ -112,8 +112,10 @@ def find_compiler(env):
             raise SetupError(f"SPACEBOUND is not an executable: {path}")
         return path
     started = time.monotonic()
+    # The native build system, as in the check scripts: see sb-check-env.sh.
     build = subprocess.run(
-        ["swift", "build", "--product", "spacebound"], cwd=ROOT, capture_output=True, text=True)
+        ["swift", "build", "--build-system", "native", "--product", "spacebound"],
+        cwd=ROOT, capture_output=True, text=True)
     if build.returncode != 0:
         output = (build.stdout + build.stderr).splitlines()
         errors = [line for line in output if "error:" in line] or output[-SHOWN_LINES:]

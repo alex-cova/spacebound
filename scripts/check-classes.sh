@@ -16,7 +16,7 @@ command -v java >/dev/null || { echo "need java on PATH"; exit 2; }
 JAVA_HOME=$(java -XshowSettings:properties -version 2>&1 | sed -n 's/^ *java.home = //p')
 [ -n "$JAVA_HOME" ] || { echo "cannot find java.home"; exit 2; }
 
-swift build
+sb_build
 rm -rf "$OUT" "$NATIVE_OUT"
 mkdir -p "$OUT" "$NATIVE_OUT"
 javac --release 17 -d "$OUT" "$FIX"/src/*.java
@@ -26,6 +26,7 @@ check() { # name main-class [build flags...]
   local name=$1 main=$2 want=0 got=0 part bad=0; shift 2
   local base="$NATIVE_OUT/$name"
   java -cp "$OUT" "$main" >"$base.want.out" 2>"$base.want.err" || want=$?
+  echo "$want" >"$base.want.status"
   "$SPACEBOUND" build -o "$base" --main-class "$main" --jdk "$JAVA_HOME" "$@" "$OUT" \
     >"$base.build.log" 2>&1 || {
     echo "FAIL $name: spacebound build failed"; tail -20 "$base.build.log"; fail=1; return
@@ -38,14 +39,25 @@ check() { # name main-class [build flags...]
   if [ "$bad" = 0 ]; then echo "ok $name"; else fail=1; fi
 }
 
+# Runs a program that `check` built once more, collecting garbage constantly.
+# The variable changes only how the program runs, so there is nothing to build.
+stress() { # name
+  local name=$1-gc-stress want got=0 part bad=0
+  want=$(cat "$NATIVE_OUT/$1.want.status")
+  SPACEBOUND_GC_STRESS=50 "$NATIVE_OUT/$1" >"$NATIVE_OUT/$name.got.out" 2>"$NATIVE_OUT/$name.got.err" || got=$?
+  for part in out err; do
+    diff -u "$NATIVE_OUT/$1.want.$part" "$NATIVE_OUT/$name.got.$part" || { echo "FAIL $name: std$part differs"; bad=1; }
+  done
+  [ "$want" = "$got" ] || { echo "FAIL $name: exit $want (JVM) vs $got (spacebound)"; bad=1; }
+  if [ "$bad" = 0 ]; then echo "ok $name"; else fail=1; fi
+}
+
 for main in ClassPrint ClassUse BuiltinInterfaces RecordValues InitRace InitOrder; do
   check "$main" "$main"
   check "$main-reflection" "$main" --reflection=full
 done
-export SPACEBOUND_GC_STRESS=50
-check ClassPrint-gc-stress ClassPrint
-check BuiltinInterfaces-gc-stress BuiltinInterfaces
-check InitRace-gc-stress InitRace
-check InitOrder-gc-stress InitOrder
+for name in ClassPrint BuiltinInterfaces InitRace InitOrder; do
+  stress "$name"
+done
 
 if [ "$fail" = 0 ]; then echo "CLASSES PASSED"; else echo "CLASSES FAILED"; exit 1; fi

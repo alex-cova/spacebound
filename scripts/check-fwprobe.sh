@@ -18,7 +18,7 @@ command -v java >/dev/null || { echo "need java on PATH"; exit 2; }
 JAVA_HOME=$(java -XshowSettings:properties -version 2>&1 | sed -n 's/^ *java.home = //p')
 [ -n "$JAVA_HOME" ] || { echo "cannot find java.home"; exit 2; }
 
-swift build 2>&1 | grep -E "^.*error:" && exit 1 || true
+sb_build
 mkdir -p "$OUT" "$NATIVE_OUT"
 rm -f "$OUT"/*.class
 javac -d "$OUT" "$FIX"/src/*.java
@@ -54,6 +54,7 @@ check() { # name main-class
 
 check inject FwInject
 check proxy FwProxy
+check proxyundeclared ProxyUndeclaredThrowable
 check anno FwAnno
 check annoclass FwAnnoClass
 check annomissing FwAnnoMissing

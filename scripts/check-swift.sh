@@ -20,7 +20,7 @@ command -v java >/dev/null || { echo "need java on PATH"; exit 2; }
 JAVA_HOME=$(java -XshowSettings:properties -version 2>&1 | sed -n 's/^ *java.home = //p')
 [ -n "$JAVA_HOME" ] || { echo "cannot find java.home"; exit 2; }
 
-swift build 2>&1 | grep -E "^.*error:" && exit 1 || true
+sb_build
 rm -rf "$OUT" "$NATIVE_OUT"
 mkdir -p "$OUT" "$NATIVE_OUT"
 javac -parameters -d "$OUT" "$FIX"/src/*.java "$FIX"/src/*/*.java

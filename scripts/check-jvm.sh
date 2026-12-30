@@ -21,7 +21,7 @@ command -v java >/dev/null || { echo "need java on PATH"; exit 2; }
 JAVA_HOME=$(java -XshowSettings:properties -version 2>&1 | sed -n 's/^ *java.home = //p')
 [ -n "$JAVA_HOME" ] || { echo "cannot find java.home"; exit 2; }
 
-swift build
+sb_build
 rm -rf "$OUT" "$NATIVE_OUT"
 mkdir -p "$OUT/src" "$OUT/gen" "$OUT/code" "$OUT/bad" "$NATIVE_OUT"
 find "$FIX/src" -name "*.java" -print0 | sort -z | xargs -0 javac --release 21 -d "$OUT/src"
@@ -44,7 +44,7 @@ check() { # main-class classes
   if [ "$bad" = 0 ]; then echo "ok $main"; else fail=1; fi
 }
 
-for main in Numbers Arrays1 Flow ArrayClasses Thrown Traces TraceLines Concats TypeChecks Dispatch DirectCalls Identity Startup SwitchLabels LambdaBridges one.Leaf; do check "$main" "$OUT/src"; done
+for main in Numbers Arrays1 ArraysDeepRecursion StringGetChars VarHandleDiscardedResult ForNameInit ForNamePrimitiveName Flow ArrayClasses Thrown Traces TraceLines Concats TypeChecks Dispatch DirectCalls Identity Startup SwitchLabels LambdaBridges one.Leaf; do check "$main" "$OUT/src"; done
 
 generate RawCode "$OUT/code"
 check Raw "$OUT/code"

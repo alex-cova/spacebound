@@ -22,8 +22,12 @@ JAVA_HOME=$(java -XshowSettings:properties -version 2>&1 | sed -n 's/^ *java.hom
 [ -n "$JAVA_HOME" ] || { echo "cannot find java.home"; exit 2; }
 [ -f "$JAVA_HOME/jmods/java.base.jmod" ] || { echo "JDK has no jmods/java.base.jmod ($JAVA_HOME)"; exit 2; }
 
-swift build -c release 2>&1 | grep -E "error:" && exit 1 || true
-SPACEBOUND="$PWD/.build/release/spacebound"
+# A caller that named a compiler built it already.
+if [ -z "$SB_GIVEN_COMPILER" ]; then
+  swift build -c release --build-system native 2>&1 | grep -E "error:" && exit 1 || true
+  SPACEBOUND=.build/release/spacebound
+fi
+case $SPACEBOUND in /*) ;; *) SPACEBOUND=$PWD/$SPACEBOUND ;; esac
 "$SPACEBOUND" version
 
 OUT=$SB_CHECK_TMP/spacebound-dev-profile
@@ -197,7 +201,7 @@ EOF
 wrapper="$PWD/.build/spacebound-dev"
 cat >"$wrapper" <<WRAPPER
 #!/usr/bin/env bash
-real="$PWD/.build/release/spacebound"
+real="$SPACEBOUND"
 case "\${1:-}" in
   build) shift; exec "\$real" build --dev "\$@" ;;
   *) exec "\$real" "\$@" ;;

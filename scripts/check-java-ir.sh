@@ -15,7 +15,13 @@ fi
 [ -x "${JAVA_HOME:-}/bin/javac" ] || { echo "set JAVA_HOME to a JDK 21"; exit 2; }
 export JAVA_HOME
 mkdir -p "$OUT/classes"
-swift build >"$OUT/swift-build.log" 2>&1 || { grep error: "$OUT/swift-build.log" | head; echo "JAVA IR FAILED: swift build"; exit 1; }
+sb_build
+# Two caches of this run's own, so that the C runtime is compiled once for
+# each and not by every build. The builds whose checks read what code
+# generation logs use the second one, where each is the first of its program
+# and options, so none takes over a module from an earlier build.
+CACHE=$OUT/cache LOGCACHE=$OUT/log-cache
+rm -rf "$CACHE" "$LOGCACHE"
 "$JAVA_HOME/bin/javac" --release 21 -d "$OUT/classes" fixtures/javair/src/*.java
 
 fail=0
@@ -25,7 +31,7 @@ for main in LeafOps Shapes Cleanup Summaries Inlines LoopEdges SpinStop; do
   "$JAVA_HOME/bin/java" -cp "$OUT/classes" "$main" >"$OUT/$main.jvm.out" 2>/dev/null || code=$?
   for level in 0 2; do
     got=0
-    if "$SPACEBOUND" build --java-ir --no-cache "-O$level" --jdk "$JAVA_HOME" --main-class "$main" \
+    if "$SPACEBOUND" build --java-ir --cache-dir "$CACHE" "-O$level" --jdk "$JAVA_HOME" --main-class "$main" \
         --stats-json "$OUT/$main.json" -o "$OUT/$main" "$OUT/classes" >"$OUT/$main.build.log" 2>&1; then
       "$OUT/$main" >"$OUT/$main.sb.out" 2>"$OUT/$main.sb.err" || got=$?
       if [ "$got" = "$code" ] && cmp -s "$OUT/$main.jvm.out" "$OUT/$main.sb.out"; then
@@ -47,7 +53,7 @@ done
 # polls a call made unneeded. SpinStop has threads spinning in such loops while
 # the main thread allocates: under GC stress a missing poll aborts it.
 for level in 0 2; do
-  if SPACEBOUND_JAVA_IR_LOG=1 SPACEBOUND_STRIP_LENGTH=3 "$SPACEBOUND" build --java-ir --no-cache "-O$level" \
+  if SPACEBOUND_JAVA_IR_LOG=1 SPACEBOUND_STRIP_LENGTH=3 "$SPACEBOUND" build --java-ir --cache-dir "$LOGCACHE" "-O$level" \
       --jdk "$JAVA_HOME" --main-class LoopEdges -o "$OUT/LoopEdges3" "$OUT/classes" >"$OUT/LoopEdges3.log" 2>&1 &&
       "$OUT/LoopEdges3" | cmp -s "$OUT/LoopEdges.jvm.out" - &&
       grep -q 'LoopEdges.twoLoops(II)J: polls: 2 strip-mined' "$OUT/LoopEdges3.log" &&
@@ -57,7 +63,7 @@ for level in 0 2; do
   else
     echo "FAIL LoopEdges strips of 3 -O$level"; grep 'polls:' "$OUT/LoopEdges3.log" | head; fail=1
   fi
-  SPACEBOUND_JAVA_IR_LOG=1 "$SPACEBOUND" build --java-ir --no-cache "-O$level" --jdk "$JAVA_HOME" \
+  SPACEBOUND_JAVA_IR_LOG=1 "$SPACEBOUND" build --java-ir --cache-dir "$LOGCACHE" "-O$level" --jdk "$JAVA_HOME" \
     --main-class SpinStop -o "$OUT/SpinStop$level" "$OUT/classes" >"$OUT/SpinStop$level.log" 2>&1 || true
   # Polls are dropped only where a call has an entry check, which the
   # inlining pass finds at -O2.
@@ -75,7 +81,7 @@ done
 
 # -O2 uses the IR without --java-ir, and --no-java-ir turns it off.
 for choice in "" --no-java-ir; do
-  if "$SPACEBOUND" build $choice --no-cache -O2 --jdk "$JAVA_HOME" --main-class LeafOps \
+  if "$SPACEBOUND" build $choice --cache-dir "$LOGCACHE" -O2 --jdk "$JAVA_HOME" --main-class LeafOps \
       --stats-json "$OUT/default$choice.json" -o "$OUT/default$choice" "$OUT/classes" >"$OUT/default$choice.log" 2>&1 &&
       "$OUT/default$choice" | cmp -s "$OUT/LeafOps.jvm.out" -; then
     if [ -z "$choice" ]; then want='[1-9]'; else want='0([^0-9]|$)'; fi
@@ -87,7 +93,7 @@ for choice in "" --no-java-ir; do
 done
 
 # What the summaries say about some methods of Summaries, sizes aside.
-SPACEBOUND_JAVA_IR_LOG=1 "$SPACEBOUND" build --java-ir --no-cache --jdk "$JAVA_HOME" --main-class Summaries \
+SPACEBOUND_JAVA_IR_LOG=1 "$SPACEBOUND" build --java-ir --cache-dir "$LOGCACHE" --jdk "$JAVA_HOME" --main-class Summaries \
   -o "$OUT/Summaries" "$OUT/classes" 2>&1 | grep '^java-ir: summary Summaries\.' |
   grep -v '\.\(main\|<init>\)(' | sed 's/^java-ir: summary Summaries\.//; s/ size=[0-9]*//' >"$OUT/summaries.got" || true
 if diff fixtures/javair/summaries.txt "$OUT/summaries.got"; then echo "ok summaries"; else echo "FAIL summaries"; fail=1; fi

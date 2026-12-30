@@ -18,7 +18,7 @@ command -v javac >/dev/null || { echo "need javac on PATH"; exit 2; }
 command -v java >/dev/null || { echo "need java on PATH"; exit 2; }
 command -v python3 >/dev/null || { echo "need python3 on PATH"; exit 2; }
 
-swift build 2>&1 | grep -E "^.*error:" && exit 1 || true
+sb_build
 mkdir -p "$OUT"/base "$OUT"/square "$OUT"/app "$NATIVE_OUT"
 javac --release 17 -d "$OUT/base" "$FIX"/src-base/geo/*.java
 javac --release 17 -cp "$OUT/base" -d "$OUT/square" "$FIX"/src-square/geo/*.java

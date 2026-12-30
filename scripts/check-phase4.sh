@@ -14,7 +14,7 @@ NATIVE_OUT=$SB_CHECK_TMP/spacebound-phase4
 command -v javac >/dev/null || { echo "need javac on PATH"; exit 2; }
 command -v java >/dev/null || { echo "need java on PATH"; exit 2; }
 
-swift build 2>&1 | grep -E "^.*error:" && exit 1 || true
+sb_build
 mkdir -p "$OUT" "$NATIVE_OUT"
 javac --release 17 -d "$OUT" "$FIX"/src/*.java
 

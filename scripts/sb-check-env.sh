@@ -9,7 +9,26 @@
 #
 #   SB_CHECK_TMP=/tmp/sb-mystream scripts/check-gc.sh
 #
-# Also defines peak_rss.
+# Also defines sb_build and peak_rss.
+
+# The compiler that the caller named, if any.
+SB_GIVEN_COMPILER=${SPACEBOUND:-}
+
+# sb_build builds the debug compiler, unless the caller named another one in
+# SPACEBOUND, as ci.sh does with the release compiler that it built once.
+#
+# Every script builds with SwiftPM's native build system. With its default one
+# in Swift 6.4, any debug build makes the next release build compile all of the
+# compiler and its dependencies again.
+sb_build() {
+  [ -z "$SB_GIVEN_COMPILER" ] || [ "$SB_GIVEN_COMPILER" = .build/debug/spacebound ] || return 0
+  local log
+  log=$(swift build --build-system native 2>&1) || {
+    printf '%s\n' "$log" | grep -E 'error:' || printf '%s\n' "$log" | tail -20
+    echo "swift build failed"; exit 1
+  }
+}
+
 if [ -n "${SB_CHECK_TMP:-}" ]; then
   mkdir -p "$SB_CHECK_TMP"
   SB_CHECK_TMP=$(cd "$SB_CHECK_TMP" && pwd)

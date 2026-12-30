@@ -19,7 +19,7 @@ JAVA_HOME=$(java -XshowSettings:properties -version 2>&1 | sed -n 's/^ *java.hom
 fail=0
 if scripts/build-runtime-classes.sh --check; then echo "ok runtime-classes"; else echo "FAIL runtime-classes"; fail=1; fi
 
-swift build
+sb_build
 rm -rf "$OUT" "$NATIVE_OUT"
 mkdir -p "$OUT/own" "$OUT/classes" "$OUT/client" "$OUT/stores" "$OUT/server" "$NATIVE_OUT"
 javac --release 17 -d "$OUT/classes" "$FIX/HttpsRequests.java"
@@ -41,16 +41,16 @@ done
 run() { # name command...
   local name=$1 code=0; shift
   "$@" >"$NATIVE_OUT/$name.out" 2>"$NATIVE_OUT/$name.err" &
-  local child=$! seconds=0
+  local child=$! ticks=0
   while kill -0 "$child" 2>/dev/null; do
-    if [ "$seconds" -ge 60 ]; then
+    if [ "$ticks" -ge 600 ]; then
       kill -9 "$child" 2>/dev/null || true
       echo "FAIL $name: timed out after 60s" >>"$NATIVE_OUT/$name.err"
       code=124
       break
     fi
-    sleep 1
-    seconds=$((seconds + 1))
+    sleep 0.1
+    ticks=$((ticks + 1))
   done
   if [ "$code" = 0 ]; then
     wait "$child" || code=$?

@@ -1,0 +1,17 @@
+name: Restore the compiler build
+description: >-
+  Restores .build from an earlier run and sets file times from their content,
+  so that SwiftPM compiles only what changed.
+runs:
+  using: composite
+  steps:
+    - uses: actions/cache/restore@v4
+      with:
+        path: |
+          .build
+          !.build/happy
+        key: compiler-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Package.resolved') }}-${{ github.sha }}
+        restore-keys: |
+          compiler-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Package.resolved') }}-
+    - run: scripts/stable-mtimes.py
+      shell: bash

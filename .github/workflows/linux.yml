@@ -62,19 +62,28 @@ jobs:
           clang --version | head -1
           java -version
           scripts/check-jdk-pin.sh "$JAVA_HOME/bin/java" 21.0.13
+      - uses: ./.github/actions/compiler-cache
       - name: Build and run unit tests
         env:
           LANG: C.UTF-8
         run: |
-          swift build -c release
+          swift build -c release --build-system native
           TEST_CACHE=$(mktemp -d /tmp/spacebound-test-cache.XXXXXX)
-          SPACEBOUND_CACHE_DIR="$TEST_CACHE" swift test
+          SPACEBOUND_CACHE_DIR="$TEST_CACHE" swift test --build-system native
           if [ -n "$(ls -A "$TEST_CACHE")" ]; then
             echo "unit tests wrote to SPACEBOUND_CACHE_DIR ($TEST_CACHE)" >&2
             ls -la "$TEST_CACHE" >&2
             exit 1
           fi
           rm -rf "$TEST_CACHE"
+      # Later runs, and the other jobs, start from this build.
+      - uses: actions/cache/save@v4
+        if: always()
+        with:
+          path: |
+            .build
+            !.build/happy
+          key: compiler-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Package.resolved') }}-${{ github.sha }}
       - name: Run portable gates
         env:
           LANG: C.UTF-8

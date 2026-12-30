@@ -17,7 +17,7 @@ command -v java >/dev/null || { echo "need java on PATH"; exit 2; }
 JAVA_HOME=$(java -XshowSettings:properties -version 2>&1 | sed -n 's/^ *java.home = //p')
 [ -n "$JAVA_HOME" ] || { echo "cannot find java.home"; exit 2; }
 
-swift build
+sb_build
 rm -rf "$OUT" "$NATIVE_OUT"
 mkdir -p "$OUT/classes" "$OUT/optional" "$NATIVE_OUT"
 # The optional library is compiled against, then left out of the class path.
@@ -190,9 +190,11 @@ for main in ConcurrentMaps CollectionViews BeanProperties Members TypeAnnotation
   CHECKS+=("$main-reflection $main $classes --reflection=full")
 done
 
-# A build keeps about one core busy, so JOBS of them run at a time. Reports
-# are printed in order at the end.
-JOBS=${JOBS:-3}
+# A build keeps about one core busy for most of its time, so JOBS of them run at
+# a time: one for every two CPUs, at least 3 and at most 8. Reports are printed
+# in order at the end.
+cpus=$(getconf _NPROCESSORS_ONLN)
+JOBS=${JOBS:-$((cpus / 2 < 3 ? 3 : cpus / 2 > 8 ? 8 : cpus / 2))}
 lane() {
   local i
   for ((i = $1; i < ${#CHECKS[@]}; i += JOBS)); do

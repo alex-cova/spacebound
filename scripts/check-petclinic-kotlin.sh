@@ -28,7 +28,7 @@ SPACEBOUND_JDK=${SPACEBOUND_JDK_HOME:-$(java -XshowSettings:properties -version 
   echo "need a JDK 21 with jmods (set SPACEBOUND_JDK_HOME)"; exit 2; }
 
 if [ "${SPACEBOUND_BUILD:-1}" = 1 ]; then
-  swift build 2>&1 | grep -E "^.*error:" && exit 1 || true
+  sb_build
 fi
 mkdir -p "$NATIVE_OUT"
 

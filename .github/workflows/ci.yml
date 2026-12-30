@@ -29,8 +29,17 @@ jobs:
           clang --version
           java -version
           scripts/check-jdk-pin.sh "$JAVA_HOME/bin/java" 21.0.13
+      - uses: ./.github/actions/compiler-cache
       - name: Build, test, and compare with the JVM
         run: scripts/ci.sh
+      # Later runs, and the other jobs, start from this build.
+      - uses: actions/cache/save@v4
+        if: always()
+        with:
+          path: |
+            .build
+            !.build/happy
+          key: compiler-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Package.resolved') }}-${{ github.sha }}
 
   # Every comparison again, built at -O0 and at -O2, and the two compared.
   # The Spring suite takes about as long as all others, so it has its own job.
@@ -45,6 +54,7 @@ jobs:
           java-version: '21.0.13.1.2'
       - name: Verify pinned JDK
         run: scripts/check-jdk-pin.sh "$JAVA_HOME/bin/java" 21.0.13
+      - uses: ./.github/actions/compiler-cache
       - name: Compare -O0 and -O2
         run: SKIP_SUITE=spring scripts/check-opt-levels.sh
 
@@ -59,6 +69,7 @@ jobs:
           java-version: '21.0.13.1.2'
       - name: Verify pinned JDK
         run: scripts/check-jdk-pin.sh "$JAVA_HOME/bin/java" 21.0.13
+      - uses: ./.github/actions/compiler-cache
       - name: Compare -O0 and -O2
         run: scripts/check-opt-levels.sh spring
 
@@ -75,7 +86,8 @@ jobs:
           java-version: '21.0.13.1.2'
       - name: Verify pinned JDK
         run: scripts/check-jdk-pin.sh "$JAVA_HOME/bin/java" 21.0.13
-      - run: swift build -c release
+      - uses: ./.github/actions/compiler-cache
+      - run: swift build -c release --build-system native
       - name: Compare with the JVM
         run: scripts/check-boot.sh
 
@@ -92,7 +104,8 @@ jobs:
           java-version: '21.0.13.1.2'
       - name: Verify pinned JDK
         run: scripts/check-jdk-pin.sh "$JAVA_HOME/bin/java" 21.0.13
-      - run: swift build -c release
+      - uses: ./.github/actions/compiler-cache
+      - run: swift build -c release --build-system native
       - name: Compare with the JVM
         run: scripts/check-api.sh
 
@@ -107,8 +120,9 @@ jobs:
           java-version: '21.0.13.1.2'
       - name: Verify pinned JDK
         run: scripts/check-jdk-pin.sh "$JAVA_HOME/bin/java" 21.0.13
+      - uses: ./.github/actions/compiler-cache
       - name: Build release compiler
-        run: swift build -c release
+        run: swift build -c release --build-system native
       - name: Check compile-time and binary-size budgets
         env:
           SPACEBOUND_BUDGET_RESULTS: /tmp/spacebound-budgets.json

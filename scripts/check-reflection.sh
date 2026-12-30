@@ -17,7 +17,7 @@ command -v java >/dev/null || { echo "need java on PATH"; exit 2; }
 JAVA_HOME=$(java -XshowSettings:properties -version 2>&1 | sed -n 's/^ *java.home = //p')
 [ -n "$JAVA_HOME" ] || { echo "cannot find java.home"; exit 2; }
 
-swift build 2>&1 | grep -E "^.*error:" && exit 1 || true
+sb_build
 mkdir -p "$OUT" "$NATIVE_OUT"
 rm -f "$OUT"/*.class "$OUT"/pkg/*.class
 # The classes with parameter names are a second input, inside the first.
@@ -51,6 +51,7 @@ check lookups ReflLookups
 check many-parameters ReflManyParameters
 check invoke ReflInvoke
 check calls ReflectCalls
+check repeatable-annotations RepeatableAnnotations
 check inherited ReflInherited
 mkdir -p "$OUT/parameters"
 javac -parameters -d "$OUT/parameters" "$FIX/src/ReflInherited.java"

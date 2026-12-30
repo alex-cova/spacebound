@@ -21,7 +21,7 @@ JAVA_HOME=$(java -XshowSettings:properties -version 2>&1 | sed -n 's/^ *java.hom
 [ -f "$JAVA_HOME/jmods/java.xml.jmod" ] || {
   echo "JDK has no jmods/java.xml.jmod ($JAVA_HOME)"; exit 2; }
 
-swift build 2>&1 | grep -E "^.*error:" && exit 1 || true
+sb_build
 rm -rf "$OUT" "$NATIVE_OUT"
 mkdir -p "$OUT" "$NATIVE_OUT"
 javac --release 21 -d "$OUT" "$FIX"/src/*.java

@@ -14,7 +14,7 @@ LOG=$OUT/watch.log
 command -v javac >/dev/null || { echo "need javac on PATH"; exit 2; }
 command -v java >/dev/null || { echo "need java on PATH"; exit 2; }
 
-swift build --build-system native 2>&1 | grep -E "^.*error:" && exit 1 || true
+sb_build
 rm -rf "$OUT"
 mkdir -p "$OUT/classes" "$OUT/src"
 

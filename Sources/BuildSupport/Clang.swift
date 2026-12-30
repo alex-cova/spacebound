@@ -155,6 +155,18 @@ private final class ProcessOutputBox: @unchecked Sendable {
     }
 }
 
+extension Process {
+    /// Starts the process and returns what waits for its end. `waitUntilExit`
+    /// runs the run loop until it notices, which is some 75 ms after the child
+    /// ended; the termination handler runs at once.
+    public func start() throws -> () -> Void {
+        let exited = DispatchSemaphore(value: 0)
+        terminationHandler = { _ in exited.signal() }
+        try run()
+        return { exited.wait() }
+    }
+}
+
 /// Run `path` with `args`, capturing merged stdout+stderr.
 /// The pipe is drained while the child runs, so a child that writes more than
 /// the pipe buffer cannot deadlock before exit. An optional timeout kills a
@@ -212,13 +224,13 @@ public func captureOutput(
         return String(data: box.value, encoding: .utf8) ?? ""
     }
 
-    try process.run()
+    let wait = try process.start()
     BuildCancellation.shared.register(process)
     defer { BuildCancellation.shared.unregister(process) }
     // Read to EOF before waiting: the child blocks on write once the pipe
     // buffer (64 KiB on macOS) is full.
     let data = pipe.fileHandleForReading.readDataToEndOfFile()
-    process.waitUntilExit()
+    wait()
     if BuildCancellation.shared.interruptedSignal != nil {
         throw BuildError.cancelled(BuildCancellation.shared.interruptedSignal!)
     }

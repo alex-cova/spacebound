@@ -21,7 +21,7 @@ JAVA_HOME=$(java -XshowSettings:properties -version 2>&1 | sed -n 's/^ *java.hom
 [ -n "$JAVA_HOME" ] || { echo "cannot find java.home"; exit 2; }
 [ -f "$JAVA_HOME/jmods/java.base.jmod" ] || { echo "JDK has no jmods/java.base.jmod ($JAVA_HOME)"; exit 2; }
 
-swift build --build-system native 2>&1 | grep -E "^.*error:" && exit 1 || true
+sb_build
 rm -rf "$OUT" "$NATIVE_OUT"
 mkdir -p "$OUT/shared" "$OUT/a" "$OUT/b" "$OUT/jdk" "$NATIVE_OUT"
 
@@ -220,6 +220,86 @@ assert build["linked"] and build["jdk_classes_compiled"] == [], build
 print("ok Spring reflection pack (%d classes)" % pack["classes"])
 PY
   fi
+fi
+
+# A pack is compiled before the application that uses it, so a method the
+# library calls must still dispatch to an override in that application.
+OV=$NATIVE_OUT/override
+rm -rf "$OV"
+mkdir -p "$OV/dep-src/lib" "$OV/app-src/app" "$OV/dep" "$OV/app"
+cat >"$OV/dep-src/lib/Base.java" <<'JAVA'
+package lib;
+public class Base {
+    public String hook() { return "base"; }
+    public String call() { return hook(); }
+    // Only the library calls what the application implements here.
+    public interface Task { String go(); }
+    public static String run(Task task) { return task.go(); }
+}
+JAVA
+cat >"$OV/app-src/app/Sub.java" <<'JAVA'
+package app;
+public class Sub extends lib.Base {
+    @Override public String hook() { return "override"; }
+}
+JAVA
+cat >"$OV/app-src/app/Main.java" <<'JAVA'
+package app;
+public class Main {
+    static class Callback implements lib.Base.Task {
+        public String go() { return "callback"; }
+    }
+    public static void main(String[] args) {
+        if (args.length > 9) return;
+        System.out.println(lib.Base.run(new Callback()));
+        System.out.println(new Sub().call());
+        System.out.println(new lib.Base().call());
+    }
+}
+JAVA
+javac --release 17 -d "$OV/dep" "$OV/dep-src/lib/Base.java"
+javac --release 17 -cp "$OV/dep" -d "$OV/app" "$OV/app-src/app/Sub.java" "$OV/app-src/app/Main.java"
+java -cp "$OV/dep:$OV/app" app.Main >"$OV/jvm.out"
+override_run() { # label binary
+  local label=$1 binary=$2 code=0
+  "$binary" >"$OV/run.out" 2>"$OV/run.err" || code=$?
+  if [ "$code" = 0 ]; then
+    same "$label" "$OV/jvm.out" "$OV/run.out"
+  else
+    echo "FAIL $label (exit $code)"; head -5 "$OV/run.out" "$OV/run.err"; fail=1
+  fi
+}
+if "$SPACEBOUND" build --main-class app.Main --cache-dir "$OV/plain-cache" \
+  -o "$OV/plain" "$OV/app" "$OV/dep" >"$OV/plain.log" 2>&1; then
+  override_run "pack override plain build" "$OV/plain"
+else
+  code=$?
+  echo "FAIL pack override plain build (exit $code)"; tail -20 "$OV/plain.log"; fail=1
+fi
+SPACEBOUND_ABS=$(cd "$(dirname "$SPACEBOUND")" && pwd)/$(basename "$SPACEBOUND")
+# `lib` writes to the current directory.
+if (cd "$OV" && "$SPACEBOUND_ABS" lib --name override-lib --cache-dir "$OV/lib-cache" dep) >"$OV/lib.log" 2>&1 \
+  && "$SPACEBOUND" build --lib "$OV/override-lib.sbmeta" --main-class app.Main \
+    --cache-dir "$OV/lib-build-cache" -o "$OV/linked" "$OV/app" >>"$OV/lib.log" 2>&1; then
+  override_run "pack override through lib" "$OV/linked"
+else
+  code=$?
+  echo "FAIL pack override lib build (exit $code)"; tail -20 "$OV/lib.log"; fail=1
+fi
+if "$SPACEBOUND" pack create --name override --cache-dir "$OV/pack-cache" \
+  --from-project "$OV/app" --main-class app.Main --jdk "$JAVA_HOME" \
+  "$OV/dep" >"$OV/pack.log" 2>&1; then
+  OV_PACK=$("$SPACEBOUND" pack path override --cache-dir "$OV/pack-cache")
+  if "$SPACEBOUND" build --pack "$OV_PACK" --main-class app.Main \
+    --cache-dir "$OV/build-cache" -o "$OV/packed" "$OV/app" >"$OV/build.log" 2>&1; then
+    override_run "pack override through pack" "$OV/packed"
+  else
+    code=$?
+    echo "FAIL pack override pack build (exit $code)"; tail -20 "$OV/build.log"; fail=1
+  fi
+else
+  code=$?
+  echo "FAIL pack override pack create (exit $code)"; tail -20 "$OV/pack.log"; fail=1
 fi
 
 # Inspection and clean commands.

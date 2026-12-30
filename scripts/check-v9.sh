@@ -39,7 +39,7 @@ if [ "${1:-}" = --jvm-only ]; then
   exit 0
 fi
 
-swift build
+sb_build
 
 fail=0
 native() { # name main-class input-dir; leaves $name.sb.{out,err,exit}

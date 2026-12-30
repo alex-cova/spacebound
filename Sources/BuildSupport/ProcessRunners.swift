@@ -41,15 +41,16 @@ public func runClang(
     process.standardOutput = pipe
     process.standardError = pipe
     let summary = commandSummary ?? ([clang] + args).joined(separator: " ")
+    let wait: () -> Void
     do {
-        try process.run()
+        wait = try process.start()
     } catch {
         throw BuildError.clangFailed(command: summary, output: "\(error)")
     }
     BuildCancellation.shared.register(process)
     defer { BuildCancellation.shared.unregister(process) }
     let data = pipe.fileHandleForReading.readDataToEndOfFile()
-    process.waitUntilExit()
+    wait()
     if let signal = BuildCancellation.shared.interruptedSignal {
         throw BuildError.cancelled(signal)
     }
@@ -76,15 +77,16 @@ public func keepGlobalSymbols(_ object: String, listedIn list: String) throws {
         defer { try? pipe.fileHandleForReading.close() }
         process.standardOutput = pipe
         process.standardError = pipe
+        let wait: () -> Void
         do {
-            try process.run()
+            wait = try process.start()
         } catch {
             throw BuildError.objcopyFailed(output: "\(error)")
         }
         BuildCancellation.shared.register(process)
         defer { BuildCancellation.shared.unregister(process) }
         let data = pipe.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
+        wait()
         if let signal = BuildCancellation.shared.interruptedSignal {
             throw BuildError.cancelled(signal)
         }
@@ -119,8 +121,9 @@ public func runAr(archive: String, objects: [String]) throws {
         defer { try? pipe.fileHandleForReading.close() }
         process.standardOutput = pipe
         process.standardError = pipe
+        let wait: () -> Void
         do {
-            try process.run()
+            wait = try process.start()
         } catch {
             throw BuildError.arFailed(command: command.joined(separator: " "), output: "\(error)")
         }
@@ -129,7 +132,7 @@ public func runAr(archive: String, objects: [String]) throws {
         // Drain the pipe before waiting so warnings larger than the pipe
         // buffer cannot deadlock the child.
         let data = pipe.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
+        wait()
         if let signal = BuildCancellation.shared.interruptedSignal {
             throw BuildError.cancelled(signal)
         }

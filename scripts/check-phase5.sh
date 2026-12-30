@@ -15,7 +15,7 @@ NATIVE_OUT=$SB_CHECK_TMP/spacebound-phase5
 command -v javac >/dev/null || { echo "need javac on PATH"; exit 2; }
 command -v java >/dev/null || { echo "need java on PATH"; exit 2; }
 
-swift build 2>&1 | grep -E "^.*error:" && exit 1 || true
+sb_build
 # Whole-input builds reject class files from other JDKs (Beta accepts majors
 # 61/65 only), so start from a clean output tree instead of reusing stale
 # artifacts that would poison every build on this shared classpath.

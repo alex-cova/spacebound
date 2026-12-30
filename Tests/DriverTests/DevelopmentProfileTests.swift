@@ -92,6 +92,36 @@ struct DevelopmentProfileTests {
             ])
     }
 
+    /// Every build waits on its main thread for `clang --version`. There,
+    /// `waitUntilExit` noticed the end of a process some 75 ms late.
+    @Test("A build that changes nothing does not wait long for clang")
+    func unchangedBuildIsQuick() throws {
+        let spacebound = try Self.spacebound()
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("spacebound-quick-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let classes = dir.appendingPathComponent("classes")
+        try FileManager.default.createDirectory(at: classes, withIntermediateDirectories: true)
+        try Self.callerClass().write(to: classes.appendingPathComponent("Caller.class"))
+        try Self.helperClass(returnValue: 7, extraMethod: false)
+            .write(to: classes.appendingPathComponent("Helper.class"))
+        let statsURL = dir.appendingPathComponent("stats.json")
+        var toolchain: [Double] = []
+        for _ in 0 ..< 6 {
+            let result = try Self.run(
+                spacebound.path,
+                ["build", "--no-default-jdk", "--main-class", "Caller", "-o", dir.appendingPathComponent("app").path,
+                 "--cache-dir", dir.appendingPathComponent("cache").path, "--stats-json", statsURL.path,
+                 classes.path])
+            #expect(result.status == 0, "\(result.output)")
+            let stats = try JSONSerialization.jsonObject(with: Data(contentsOf: statsURL)) as! [String: Any]
+            toolchain.append(((stats["seconds"] as? [String: Any])?["toolchain"] as? Double) ?? 1)
+        }
+        // The first build compiles. The fastest of the others says how long
+        // the step takes, whatever else the computer does.
+        #expect(toolchain.dropFirst().min()! < 0.06)
+    }
+
     @Test("Cross-class dependencies: body edit reuses callers, structural edit invalidates them")
     func dependencies() throws {
         let spacebound = try Self.spacebound()
@@ -168,15 +198,17 @@ struct DevelopmentProfileTests {
 
     /// `Reader.read(Holder)` returns the holder's `b`. Its code has the offset
     /// of the field, and names no symbol of `Holder`.
-    private static func readerClass() -> Data {
+    private static func readerClass(plusZero: Bool = false) -> Data {
         let asm = Asm()
         let b = asm.fieldref(owner: "Holder", name: "b", desc: "I")
+        // aload_0; getfield; [iconst_0; iadd;] ireturn
+        let add: [UInt8] = plusZero ? [0x03, 0x60] : []
         return asm.buildData(
             thisClass: "Reader",
             methods: [
                 Asm.AsmMethod(
-                    access: 0x0009, name: "read", desc: "(LHolder;)I", maxStack: 1, maxLocals: 1,
-                    code: [0x2A, 0xB4, UInt8(b >> 8), UInt8(b & 0xFF), 0xAC])  // aload_0; getfield; ireturn
+                    access: 0x0009, name: "read", desc: "(LHolder;)I", maxStack: 2, maxLocals: 1,
+                    code: [0x2A, 0xB4, UInt8(b >> 8), UInt8(b & 0xFF)] + add + [0xAC])
             ])
     }
 
@@ -251,6 +283,18 @@ struct DevelopmentProfileTests {
 
         // Each object that the index would now reuse is the one a fresh build makes.
         _ = try build(["--verify-module-index"])
+        #expect(try Self.run(output.path, []).output == "3\n")
+
+        // Undoing an edit must not bring back the object made before a layout
+        // change: edit Reader, move `b` back, then restore Reader.
+        let reader = classes.appendingPathComponent("Reader.class")
+        try Self.readerClass(plusZero: true).write(to: reader)
+        _ = try build()
+        try Self.holderClass(b: 3, inserted: false).write(to: holder)
+        _ = try build()
+        try Self.readerClass().write(to: reader)
+        let undone = try build()
+        #expect((undone["changed_modules"] as? [String] ?? []).contains("Reader"))
         #expect(try Self.run(output.path, []).output == "3\n")
     }
 

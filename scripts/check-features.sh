@@ -20,7 +20,7 @@ if [ "$java_major" != 21 ]; then
   exit 2
 fi
 
-swift build 2>&1 | grep -E "^.*error:" && exit 1 || true
+sb_build
 "$(dirname "$0")/build-features-jar.sh"
 [ -f features.jar ] || { echo "need features.jar"; exit 2; }
 

@@ -14,7 +14,7 @@ JAVA_HOME=$(java -XshowSettings:properties -version 2>&1 | sed -n 's/^ *java.hom
 [ -f "$JAVA_HOME/jmods/java.base.jmod" ] || {
   echo "JDK has no jmods/java.base.jmod ($JAVA_HOME)"; exit 2; }
 
-swift build 2>&1 | grep -E "^.*error:" && exit 1 || true
+sb_build
 OUT=$(mktemp -d)
 trap 'rm -rf "$OUT"' EXIT
 

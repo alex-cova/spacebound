@@ -24,7 +24,7 @@ command -v javac >/dev/null || { echo "need javac on PATH"; exit 2; }
 command -v java >/dev/null || { echo "need java on PATH"; exit 2; }
 command -v python3 >/dev/null || { echo "need python3 on PATH"; exit 2; }
 
-swift build 2>&1 | grep -E "^.*error:" && exit 1 || true
+sb_build
 mkdir -p "$OUT" "$NATIVE_OUT"
 # Leftover objects in /tmp would count as hits. Both caches start empty.
 rm -rf "$NATIVE_OUT/cacheA" "$NATIVE_OUT/cacheB"
@@ -185,5 +185,72 @@ plain edit-back '(hits, misses) == (want, 0) and s["ir_cache_hits"] == want - 2 
 [ ! -e "$SPACEBOUND_CACHE_DIR" ] || { echo "FAIL clean-default: still there"; fail=1; }
 plain no-cache '(hits, misses, clang) == (0, want, want + 1)' --no-cache
 [ ! -e "$SPACEBOUND_CACHE_DIR" ] || { echo "FAIL no-cache: made a cache"; fail=1; }
+
+# Edits after which the cached objects of other classes are stale. Each build
+# uses the cache of the ones before it and has to print what the JVM prints.
+EDITS=$NATIVE_OUT/edits
+rm -rf "$EDITS"
+mkdir -p "$EDITS/src"
+edit_build() { # label
+  local label=$1
+  rm -rf "$EDITS/classes"
+  javac --release 17 -d "$EDITS/classes" "$EDITS"/src/*.java
+  java -cp "$EDITS/classes" Main >"$EDITS/jvm.out"
+  "$SPACEBOUND" build --cache-dir "$EDITS/cache" -o "$EDITS/app" --main-class Main "$EDITS/classes" \
+    >"$EDITS/build.log" 2>&1 || { echo "FAIL $label: build"; tail -20 "$EDITS/build.log"; fail=1; return; }
+  if "$EDITS/app" >"$EDITS/native.out" 2>&1 && cmp -s "$EDITS/jvm.out" "$EDITS/native.out"; then
+    echo "ok $label"
+  else
+    echo "FAIL $label"; diff "$EDITS/jvm.out" "$EDITS/native.out" | head -5; fail=1
+  fi
+}
+# A lambda takes the superinterfaces of its interface by name.
+cat >"$EDITS/src/Main.java" <<'JAVA'
+public class Main {
+    public static void main(String[] args) {
+        Object task = Factory.make();
+        System.out.println(task instanceof Tagged);
+        ((Task) task).go();
+    }
+}
+interface Tagged {}
+// Not `Tasks`: the module index also finds class names inside longer ones.
+class Factory { static Task make() { return () -> System.out.println("go"); } }
+JAVA
+echo 'interface Task { void go(); }' >"$EDITS/src/Task.java"
+edit_build lambda-interface
+echo 'interface Task extends Tagged { void go(); }' >"$EDITS/src/Task.java"
+edit_build lambda-new-superinterface
+
+# A class's field layout changes while a caller's body is away and back. The
+# caller's record from before the layout change must not come back with it.
+EDITS=$NATIVE_OUT/field-layout
+rm -rf "$EDITS"
+mkdir -p "$EDITS/src"
+cat >"$EDITS/src/Main.java" <<'JAVA'
+public class Main {
+    public static void main(String[] args) {
+        System.out.println(B.read(new A()));
+    }
+}
+JAVA
+field_layout_step() { # label A.java B.java
+  local label=$1 a=$2 b=$3
+  printf '%s\n' "$a" >"$EDITS/src/A.java"
+  printf '%s\n' "$b" >"$EDITS/src/B.java"
+  edit_build "$label"
+}
+field_layout_step field-layout-original \
+  'class A { int a = 1; int b = 2; }' \
+  'class B { static int read(A x) { return x.b; } }'
+field_layout_step field-layout-body-edit \
+  'class A { int a = 1; int b = 2; }' \
+  'class B { static int read(A x) { return x.b + 0; } }'
+field_layout_step field-layout-changed \
+  'class A { long p = 7, q = 8; int a = 1; int b = 2; }' \
+  'class B { static int read(A x) { return x.b + 0; } }'
+field_layout_step field-layout-undo \
+  'class A { long p = 7, q = 8; int a = 1; int b = 2; }' \
+  'class B { static int read(A x) { return x.b; } }'
 
 exit "$fail"
