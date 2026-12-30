@@ -1160,6 +1160,7 @@ public final class ReachabilitySession {
             enqueue(finalize)
         }
         if keepsNamedConstructors { keepAnnotatedMethods(of: name) }
+        keepLibraryOverrides(of: name)
         // The walk stops at a superclass that is not loaded, such as
         // `java/lang/Record`, but every object is an `Object`.
         var seen = Set<String>()
@@ -1169,6 +1170,25 @@ public final class ReachabilitySession {
                 keepTarget(of: site, in: name)
             }
         }
+        }
+    }
+
+    /// The code of a precompiled library is not read, so it can call any
+    /// method that a class of the program takes over from a library type.
+    private func keepLibraryOverrides(of name: String) {
+        // Only the classes made from library metadata have no version.
+        func isLibrary(_ type: String) -> Bool { hierarchy.classes[type]?.majorVersion == 0 }
+        guard !isLibrary(name) else { return }
+        for type in ancestors(of: name) where isLibrary(type) {
+            guard let file = hierarchy.classes[type] else { continue }
+            // Neither static, private, nor a constructor or initializer.
+            for method in file.methods where method.accessFlags & 0x000a == 0 && !method.name.hasPrefix("<") {
+                keepTarget(
+                    of: VirtualSite(
+                        receiverRoot: type, name: method.name, descriptor: method.descriptor,
+                        isInterface: hierarchy.isInterface(type)),
+                    in: name)
+            }
         }
     }
 
@@ -1811,7 +1831,12 @@ public final class ReachabilitySession {
             readsPermittedClasses = true
             for name in classOrder { notePermittedClasses(of: name) }
         }
-        if owner == "java/lang/reflect/Proxy", name == "newProxyInstance" { result.makesProxies = true }
+        if owner == "java/lang/reflect/Proxy", name == "newProxyInstance" {
+            result.makesProxies = true
+            // The proxy path wraps undeclared checked exceptions in this
+            // class; its Throwable constructor has to be in the image.
+            keepExpressionType("java/lang/reflect/UndeclaredThrowableException")
+        }
         if owner == "java/lang/Class", name == "getInterfaces", !readsInterfaces {
             readsInterfaces = true
             for name in runtimeClassInterfaces { noteClass(name) }
@@ -2763,6 +2788,9 @@ public final class ReachabilitySession {
                         }
                         // It runs the initializer too, if the class is in the program.
                         namedByText(name)
+                        // Nothing else may mention it, as for a JDBC driver. The
+                        // JDK's own probes for classes that may be absent stay.
+                        if !isPlatformClassName(classFile.thisClass) { noteClass(name) }
                     }
                 case .methodHandle(let kind, let refIndex):
                     recordMethodHandle(caller: ref, kind: kind, refIndex: refIndex, classFile: classFile)

@@ -604,7 +604,8 @@ public func runLib(_ request: LibRequest) throws {
         makesProxies: libFeatures.makesProxies,
         missingClasses: missingClasses,
         jdkData: jdkDataForLib,
-        hidesInternalSymbols: true)
+        hidesInternalSymbols: true,
+        isClosedProgram: false)
 
     let tempDir = FileManager.default.temporaryDirectory
         .appendingPathComponent("spacebound-lib-\(UUID().uuidString)")

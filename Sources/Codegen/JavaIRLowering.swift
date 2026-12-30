@@ -9,6 +9,10 @@ import Optimizer
 /// slots and leaves the result there, so that checks, hooks, exceptions and
 /// trace tables are the same on both paths. A phi is a stack variable that
 /// each edge stores to; `mem2reg` makes it a phi again.
+/// The turns of a strip-mined loop between polls, as HotSpot's
+/// `LoopStripMiningIter`. It changes the generated code, so cache keys have it.
+public let loopStripLength = Int(ProcessInfo.processInfo.environment["SPACEBOUND_STRIP_LENGTH"] ?? "") ?? 1000
+
 extension MethodEmitter {
     mutating func run(
         _ function: Function,
@@ -210,9 +214,7 @@ extension MethodEmitter {
         return false
     }
 
-    /// The turns of a strip-mined loop between polls, as HotSpot's
-    /// `LoopStripMiningIter`.
-    static let stripLength = Int(ProcessInfo.processInfo.environment["SPACEBOUND_STRIP_LENGTH"] ?? "") ?? 1000
+    static let stripLength = loopStripLength
 
     private func stripLimit(_ strip: CountedLoop) -> String {
         "%strip\(strip.loop.header).limit"

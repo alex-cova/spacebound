@@ -104,7 +104,10 @@ extension ModuleGen {
                     return constPtr(label, length)
                 }.joined(separator: "\n")
                 if context.canBeProxy(cls) {
-                    declares.insert(ProxyCall(owner: cls, name: method.name, descriptor: method.descriptor).definition)
+                    declares.insert(ProxyCall(
+                        owner: cls, name: method.name, descriptor: method.descriptor,
+                        declaredExceptions: context.proxyDeclaredExceptions(
+                            owner: cls, name: method.name, descriptor: method.descriptor)).definition)
                 }
             }
         }

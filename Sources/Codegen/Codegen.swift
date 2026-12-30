@@ -335,7 +335,8 @@ public struct CodegenContext: Sendable {
         hasHostResolverProvider: Bool = false,
         reflectionTablesForReflectedOnly: Bool = false,
         usesJavaIR: Bool = false,
-        hidesInternalSymbols: Bool = false
+        hidesInternalSymbols: Bool = false,
+        isClosedProgram: Bool = true
     ) {
         self.hidesInternalSymbols = hidesInternalSymbols
         self.usesJavaIR = usesJavaIR
@@ -382,7 +383,9 @@ public struct CodegenContext: Sendable {
         self.libs = libs
         self.uncompiledLibraryMethods = uncompiledLibraryMethods
         self.deadInvokes = deadInvokes
-        if let compiledMethods, libs.isEmpty {
+        // A library is compiled before the program that uses it, which may
+        // override any method that the library calls.
+        if isClosedProgram, let compiledMethods, libs.isEmpty {
             overrides = OverrideIndex(hierarchy: hierarchy) { owner, method in
                 compiledMethods.contains(MethodRef(className: owner, name: method.name, descriptor: method.descriptor))
             }
@@ -1511,6 +1514,9 @@ struct ModuleGen {
         var lambdaArrays: [(meta: String, array: String, count: Int, direct: Int, singleton: String?)] = []
         for lam in lambdas {
             let stem = mangleComponent(lam.className)
+            // The names below, and the vtable, come from the lambda's interfaces
+            // and all of theirs, so a change to any of them changes this module.
+            consultedLayouts.formUnion(lam.interfaces)
             // First those of the lambda itself.
             let names = lam.interfaces + lam.interfaces.flatMap { context.hierarchy.orderedInterfaces(of: $0) }
             var pointers: [String] = []
@@ -5381,7 +5387,10 @@ struct MethodEmitter {
                         return constPtr(label, length)
                     }.joined(separator: "\n")
                     if context.canBeProxy(owner) {
-                        declares.insert(ProxyCall(owner: owner, name: name, descriptor: descriptor).definition)
+                        declares.insert(ProxyCall(
+                            owner: owner, name: name, descriptor: descriptor,
+                            declaredExceptions: context.proxyDeclaredExceptions(
+                                owner: owner, name: name, descriptor: descriptor)).definition)
                     }
                 }
             }
@@ -10498,6 +10507,7 @@ struct MethodEmitter {
                 let r = fresh("%ade")
                 emit("  \(r) = call i32 @spacebound_arrays_deep_equals(ptr \(a), ptr \(b))")
                 pushIntValue(r, depth: &depth)
+                emitPendingCheck(at: insn.offset)
                 return
             }
             if name == "deepHashCode", descriptor == "([Ljava/lang/Object;)I" {
@@ -10505,6 +10515,7 @@ struct MethodEmitter {
                 let r = fresh("%adh")
                 emit("  \(r) = call i32 @spacebound_arrays_deep_hash(ptr \(a))")
                 pushIntValue(r, depth: &depth)
+                emitPendingCheck(at: insn.offset)
                 return
             }
             if name == "deepToString", descriptor == "([Ljava/lang/Object;)Ljava/lang/String;" {
@@ -10512,6 +10523,7 @@ struct MethodEmitter {
                 let r = fresh("%adt")
                 emit("  \(r) = call ptr @spacebound_arrays_deep_tostring(ptr \(a))")
                 pushPtr(r, depth: &depth)
+                emitPendingCheck(at: insn.offset)
                 return
             }
             if name == "sort", descriptor == "([III)V" {

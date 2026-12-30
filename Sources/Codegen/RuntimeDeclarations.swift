@@ -448,6 +448,7 @@ func runtimeDeclarationLines() -> [String] {
     emit("declare ptr @spacebound_proxy_new_instance(ptr, ptr, ptr)")
     emit("declare ptr @spacebound_class_get_class_loader(ptr)")
     emit("declare ptr @spacebound_proxy_invoke(ptr, ptr, ptr, ptr, ptr)")
+    emit("declare void @spacebound_proxy_check_undeclared(ptr, i32)")
     emit("declare ptr @spacebound_proxy_result(ptr, ptr)")
     emit("declare i64 @spacebound_proxy_primitive(ptr, i32)")
     emit("declare void @spacebound_register_proxy_calls(ptr, ptr, i32)")

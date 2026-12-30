@@ -191,6 +191,14 @@ extension MethodEmitter {
             guard let types = splitRawDescriptor(descriptor) else {
                 throw fail("internal error: descriptor of VarHandle.\(name)")
             }
+            // javac gives a call whose result is unused no result, so a `get`
+            // on a field does not say what it would move. Nothing is read; the
+            // handle and the object are still checked.
+            if access == .get, types.ret == "V", types.params.count < 2, types.params.first?.hasPrefix("[") != true
+            {
+                try emitDiscardedFieldGet(hasObject: types.params.count == 1, depth: &depth, offset: offset)
+                return
+            }
             // Numbers of other types in a `byte[]` are a view of its bytes.
             let moved = access == .get ? types.ret : types.params.last ?? ""
             if types.params.first == "[B" && moved != "B" || types.params.first.map(byteBuffers.contains) == true && types.params.count > 1 {
@@ -214,6 +222,13 @@ extension MethodEmitter {
             "  \(handle) = call ptr @spacebound_var_handle_find(ptr \(owner), ptr \(name), ptr \(type), i32 \(isStatic ? 1 : 0))")
         pushPtr(handle, depth: &depth)
         emitPendingCheck(at: offset)
+    }
+
+    /// See the caller. The handle is the receiver, below the object if any.
+    private mutating func emitDiscardedFieldGet(hasObject: Bool, depth: inout Int, offset: Int) throws {
+        if hasObject { _ = try popReceiverNonNull(depth: &depth, offset: offset) }
+        _ = try emitNullCheck(try popSlot(depth: &depth), offset: offset)
+        emit("  fence seq_cst")
     }
 
     private mutating func emitNewVarHandle(
@@ -249,8 +264,12 @@ extension MethodEmitter {
             throw fail("VarHandle.\(name) is supported for fields and array elements only")
         }
         // The call site's own types say what it moves. The two values of a
-        // comparison can differ when one of them is null.
-        let moved = valueCount == 0 ? types.ret : types.params.last ?? ""
+        // comparison can differ when one of them is null. An element that is
+        // read and dropped has the type of the array.
+        let moved =
+            valueCount == 0
+            ? (isArray && types.ret == "V" ? String(types.params[0].dropFirst()) : types.ret)
+            : types.params.last ?? ""
         guard moved != "V" else { throw fail("VarHandle.\(name) needs a result type") }
         let type = MemoryType(moved)
         let shape = isArray ? varHandleOfArray : places == 0 ? varHandleOfStatic : 0

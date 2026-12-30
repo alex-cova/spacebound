@@ -151,7 +151,9 @@ extension CodegenContext {
             else { continue }
             if canBeProxy(file.thisClass) {
                 out.append(ProxyCall(
-                    owner: file.thisClass, name: method.name, descriptor: method.descriptor, linkage: "").definition)
+                    owner: file.thisClass, name: method.name, descriptor: method.descriptor, linkage: "",
+                    declaredExceptions: proxyDeclaredExceptions(
+                        owner: file.thisClass, name: method.name, descriptor: method.descriptor)).definition)
             }
             out += dispatchFunction(
                 owner: file.thisClass, name: method.name, descriptor: method.descriptor, slot: slot,

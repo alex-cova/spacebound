@@ -6565,11 +6565,20 @@ void *spacebound_class_for_name(void *nameStr) {
         fprintf(stderr, "spacebound: out of memory\n");
         exit(1);
     }
+    // A binary name has dots. The JVM finds no class by a name with a slash,
+    // and none by the name of a primitive type.
+    static const char *const primitives[] = {
+        "boolean", "byte", "char", "short", "int", "long", "float", "double", "void"};
+    int slashed = 0;
     for (int i = 0; i < string_utf8_length(s); i++) {
+        slashed |= string_utf8(s)[i] == '/';
         buf[i] = string_utf8(s)[i] == '.' ? '/' : string_utf8(s)[i];
     }
     buf[string_utf8_length(s)] = '\0';
-    spacebound_class_t *found = lookup(buf);
+    for (int i = 0; i < (int)(sizeof(primitives) / sizeof(primitives[0])); i++) {
+        slashed |= strcmp(buf, primitives[i]) == 0;
+    }
+    spacebound_class_t *found = slashed ? NULL : lookup(buf);
     if (!found && buf[0] == '[') {
         found = spacebound_array_class(buf);
     }
@@ -13289,12 +13298,22 @@ void spacebound_nio_buffered_copy(int to, int from, long long address, int size,
 // sun.nio.ch.UnixFileDispatcherImpl, for FileChannel. A FileDescriptor arrives
 // as the address of its number.
 
+#define IOS_EOF (-1)
+#define IOS_UNAVAILABLE (-2)
+#define IOS_INTERRUPTED (-3)
+#define IOS_THROWN (-5)
+
 static long long channel_result(long long result) {
     int error = spacebound_nio_error();
+    // A non-blocking descriptor with nothing to do yet. The JDK then waits for
+    // it, where an interrupt can reach the thread.
+    if (error == EAGAIN || error == EWOULDBLOCK) {
+        return IOS_UNAVAILABLE;
+    }
     if (error) {
         errno = error;
         throw_errno();
-        return -5; // IOStatus.THROWN
+        return IOS_THROWN;
     }
     return result;
 }
@@ -13379,10 +13398,6 @@ void spacebound_channel_file_key(long long *key, int32_t *fd) {
 // A FileDescriptor arrives as the address of its number.
 // ---------------------------------------------------------------------------
 
-#define IOS_EOF (-1)
-#define IOS_UNAVAILABLE (-2)
-#define IOS_INTERRUPTED (-3)
-#define IOS_THROWN (-5)
 
 static struct {
     spacebound_class_t *address;
@@ -20449,6 +20464,54 @@ void spacebound_reflect_wrap_target(void) {
     capture("java/lang/reflect/InvocationTargetException", NULL, box);
 }
 
+// A dynamic proxy method lets through the exceptions its declaration lists,
+// and every RuntimeException and Error. A handler's other checked exceptions
+// are wrapped, as the JDK's generated proxy method does.
+void spacebound_proxy_check_undeclared(const char **names, int count) {
+    if (!spacebound_pending || !pending_class || !pending_obj) {
+        return;
+    }
+    if (spacebound_is_subclass(pending_class, "java/lang/RuntimeException")
+        || spacebound_is_subclass(pending_class, "java/lang/Error")) {
+        return;
+    }
+    for (int i = 0; i < count; i++) {
+        if (names[i] && spacebound_is_subclass(pending_class, names[i])) {
+            return;
+        }
+    }
+    void *cause = pending_obj;
+    spacebound_clear_pending();
+
+    spacebound_class_t *ute = lookup("java/lang/reflect/UndeclaredThrowableException");
+    reflect_reg_t *reg = bundle_of(ute);
+    int index = -1;
+    if (reg && (reg->bundle.calls & REFLECT_CALLS_CTORS)) {
+        for (int i = 0; i < reg->bundle.nctors; i++) {
+            const char *descriptor = reg->bundle.ctors[i].descriptor;
+            if (descriptor && strcmp(descriptor, "(Ljava/lang/Throwable;)V") == 0) {
+                index = i;
+                break;
+            }
+        }
+    }
+    void *made = NULL;
+    if (reg && index >= 0) {
+        void *args = spacebound_new_objarray(&spacebound_Object_class, 1);
+        if (args && !spacebound_pending) {
+            ((void **)ARRAY_DATA(args))[0] = cause;
+            sb_gc_touch_range(ARRAY_DATA(args), sizeof(void *));
+            made = call_constructor(reg, index, args);
+        }
+    }
+    if (spacebound_pending) {
+        spacebound_clear_pending();
+    }
+    // If the class or its constructor was not kept, the original exception
+    // still has to reach the caller.
+    spacebound_throw_obj(made ? made : cause);
+}
+
 // `Class.newInstance`: the constructor without parameters. What it throws
 // goes on as it is, not wrapped as `Constructor.newInstance` does.
 void *spacebound_class_new_instance(void *cls) {
@@ -23059,7 +23122,13 @@ long long spacebound_math_round_d(unsigned long long bits) {
 }
 
 long long spacebound_math_pow(unsigned long long ab, unsigned long long bb) {
-    return (long long)d_bits(pow(bits_d(ab), bits_d(bb)));
+    double a = bits_d(ab), b = bits_d(bb);
+    // C's pow gives 1 for a NaN exponent and for 1 or -1 to an infinite
+    // power. Java gives NaN for these (Math.pow).
+    if (isnan(b) || (isinf(b) && fabs(a) == 1.0)) {
+        return (long long)d_bits((double)NAN);
+    }
+    return (long long)d_bits(pow(a, b));
 }
 
 static void throw_for_input(string_t *s, int radix) {
@@ -28244,11 +28313,26 @@ static int array_is_primitive_array(void *array) {
 
 static int arrays_deep_equals0(void *e1, void *e2);
 
+// The C replacements of the deep Arrays methods recurse once per level. Give
+// them the same stack limit as compiled methods, so a cycle or a very deep
+// array throws a catchable StackOverflowError instead of exhausting the C
+// stack. Callers check spacebound_pending after every recursive call.
+static int arrays_recursion_ok(void) {
+    if (stack_limit && (const char *)__builtin_frame_address(0) < stack_limit) {
+        spacebound_throw_builtin("java/lang/StackOverflowError", NULL);
+        return 0;
+    }
+    return 1;
+}
+
 int spacebound_arrays_deep_equals(void *a, void *b) {
     if (a == b) {
         return 1;
     }
     if (!a || !b) {
+        return 0;
+    }
+    if (!arrays_recursion_ok()) {
         return 0;
     }
     array_header_t *ha = a;
@@ -28262,7 +28346,14 @@ int spacebound_arrays_deep_equals(void *a, void *b) {
         if (ea[i] == eb[i]) {
             continue;
         }
-        if (!ea[i] || !arrays_deep_equals0(ea[i], eb[i])) {
+        if (!ea[i]) {
+            return 0;
+        }
+        int equal = arrays_deep_equals0(ea[i], eb[i]);
+        if (spacebound_pending) {
+            return 0;
+        }
+        if (!equal) {
             return 0;
         }
     }
@@ -28273,8 +28364,12 @@ static int arrays_deep_equals0(void *e1, void *e2) {
     if (!e2) {
         return 0;
     }
+    if (!arrays_recursion_ok()) {
+        return 0;
+    }
     if (array_is_object_array(e1) && array_is_object_array(e2)) {
-        return spacebound_arrays_deep_equals(e1, e2);
+        int equal = spacebound_arrays_deep_equals(e1, e2);
+        return spacebound_pending ? 0 : equal;
     }
     if (array_is_primitive_array(e1) && array_is_primitive_array(e2)
         && strcmp(array_name(e1), array_name(e2)) == 0) {
@@ -28291,6 +28386,9 @@ int spacebound_arrays_deep_hash(void *a) {
     if (!a) {
         return 0;
     }
+    if (!arrays_recursion_ok()) {
+        return 0;
+    }
     array_header_t *header = a;
     unsigned result = 1;
     void **slots = (void **)ARRAY_DATA(a);
@@ -28301,6 +28399,9 @@ int spacebound_arrays_deep_hash(void *a) {
             element_hash = 0;
         } else if (array_is_object_array(element)) {
             element_hash = spacebound_arrays_deep_hash(element);
+            if (spacebound_pending) {
+                return 0;
+            }
         } else if (array_is_primitive_array(element)) {
             element_hash = spacebound_arrays_hash(element);
         } else {
@@ -28322,12 +28423,19 @@ void *spacebound_arrays_deep_tostring(void *a) {
     if (!a) {
         return LITERAL("null");
     }
+    if (!arrays_recursion_ok()) {
+        return NULL;
+    }
     char *buf = NULL;
     int len = 0;
     int cap = 0;
     void *seen[64];
     int seen_n = 0;
     arrays_deep_tostring_rec(a, &buf, &len, &cap, seen, &seen_n, 64);
+    if (spacebound_pending) {
+        free(buf);
+        return NULL;
+    }
     void *out = new_text(buf ? buf : "", len);
     free(buf);
     return out;
@@ -28336,6 +28444,9 @@ void *spacebound_arrays_deep_tostring(void *a) {
 static void arrays_deep_tostring_rec(void *a, char **buf, int *len, int *cap, void **seen, int *seen_n, int seen_cap) {
     if (!a) {
         append_bytes(buf, len, cap, "null", 4);
+        return;
+    }
+    if (!arrays_recursion_ok()) {
         return;
     }
     array_header_t *header = a;
@@ -28369,6 +28480,9 @@ static void arrays_deep_tostring_rec(void *a, char **buf, int *len, int *cap, vo
                 append_bytes(buf, len, cap, "[...]", 5);
             } else {
                 arrays_deep_tostring_rec(element, buf, len, cap, seen, seen_n, seen_cap);
+                if (spacebound_pending) {
+                    return;
+                }
             }
         } else {
             deep_append_string(buf, len, cap, spacebound_default_tostring(element));
@@ -28391,7 +28505,20 @@ static void throw_range(const char *cls, int begin, int end, int length) {
     spacebound_throw_builtin(cls, buf);
 }
 
-void spacebound_string_get_chars(void *sv, int begin, int end, void *dst, int dst_begin) {
+// String.getChars checks its destination with checkBoundsOffCount, which
+// reports the offset, the count and the length.
+static void throw_offset_count(int offset, int count, int length) {
+    char buf[128];
+    snprintf(buf, sizeof(buf), "Range [%d, %d + %d) out of bounds for length %d",
+             offset, offset, count, length);
+    spacebound_throw_builtin("java/lang/StringIndexOutOfBoundsException", buf);
+}
+
+// string_destination selects the JAVA-004 String.getChars destination
+// exception. StringBuilder.getChars passes 0 to keep its historical
+// java/lang/IndexOutOfBoundsException destination behavior.
+static void string_get_chars_impl(void *sv, int begin, int end, void *dst,
+                                  int dst_begin, int string_destination) {
     if (!sv) {
         spacebound_throw_builtin("java/lang/NullPointerException", NULL);
         return;
@@ -28409,14 +28536,23 @@ void spacebound_string_get_chars(void *sv, int begin, int end, void *dst, int ds
     }
     array_header_t *header = dst;
     int count = end - begin;
-    if (dst_begin < 0 || count > header->length - dst_begin) {
-        throw_range("java/lang/IndexOutOfBoundsException", dst_begin, dst_begin + count, header->length);
+    if (dst_begin < 0 || dst_begin > header->length || count > header->length - dst_begin) {
+        if (string_destination) {
+            throw_offset_count(dst_begin, count, header->length);
+        } else {
+            throw_range("java/lang/IndexOutOfBoundsException", dst_begin,
+                        dst_begin + count, header->length);
+        }
         return;
     }
     uint16_t *slots = (uint16_t *)ARRAY_DATA(dst);
     for (int i = 0; i < count; i++) {
         slots[dst_begin + i] = string_unit_at(s, begin + i);
     }
+}
+
+void spacebound_string_get_chars(void *sv, int begin, int end, void *dst, int dst_begin) {
+    string_get_chars_impl(sv, begin, end, dst, dst_begin, 1);
 }
 
 int spacebound_string_last_indexof_from(void *sv, void *part, int from) {
@@ -28543,7 +28679,7 @@ void spacebound_sb_get_chars(void *v, int begin, int end, void *dst, int dst_beg
     if (spacebound_pending) {
         return;
     }
-    spacebound_string_get_chars(text, begin, end, dst, dst_begin);
+    string_get_chars_impl(text, begin, end, dst, dst_begin, 0);
 }
 
 void spacebound_sb_init_cs(void *sb, void *cs) {

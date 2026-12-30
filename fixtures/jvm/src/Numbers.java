@@ -124,6 +124,13 @@ public class Numbers {
         for (double a : DOUBLES) for (double b : DOUBLES)
             add((!(a < b) ? 1 : 0) | (!(a <= b) ? 2 : 0) | (!(a > b) ? 4 : 0) | (!(a >= b) ? 8 : 0));
         done("not dcmp");
+        // Where C's pow differs from Java's: a NaN exponent, and 1 or -1 to an
+        // infinite power. These results are exact, so no rounding can differ.
+        for (double a : DOUBLES) for (double b : new double[] {Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY, 0d, -0d, 1d}) {
+            add(Math.pow(a, b));
+            add(StrictMath.pow(a, b));
+        }
+        done("pow specials");
     }
 
     static void conversions() {

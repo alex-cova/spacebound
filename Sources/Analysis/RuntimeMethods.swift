@@ -113,6 +113,7 @@ private let replacedMethods: [String: Set<String>] = [
         "executeDiagnosticCommand", "getDiagnosticCommandInfo", "getDiagnosticCommands", "setNotificationEnabled",
     ],
     "sun/management/GarbageCollectorImpl": ["getCollectionTime"],
+    "sun/reflect/annotation/AnnotationSupport": ["getValueArray"],
     "javax/crypto/JceSecurity": ["getCodeBase", "getVerificationResult", "setupJurisdictionPolicies"],
     "sun/management/ThreadImpl": [
         "dumpThreads0", "findDeadlockedThreads0", "findMonitorDeadlockedThreads0", "getThreadInfo1",

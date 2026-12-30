@@ -59,6 +59,17 @@ struct DataflowTests {
         #expect(analysis.blocks.count == 2 * conditions + 1)
     }
 
+    @Test("An instance method without a local for its receiver is diagnosed")
+    func receiverWithoutLocal() throws {
+        let cls = Asm().build(
+            thisClass: "NoLocals",
+            methods: [Asm.AsmMethod(
+                access: 0x0001, name: "work", desc: "()V", maxStack: 0, maxLocals: 0,
+                code: [0xB1], handlers: [])])
+        let method = try #require(cls.methods.first)
+        #expect(throws: UnsupportedDiagnostic.self) { try analyze(method, in: cls) }
+    }
+
     @Test("Handler block indexing preserves order and partial coverage")
     func handlerIndex() {
         let blocks = [

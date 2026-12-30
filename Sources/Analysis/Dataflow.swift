@@ -115,6 +115,9 @@ public func analyzeMethod(
         locals: Array(repeating: .unassigned, count: code.maxLocals), stack: [])
     var slot = isStatic ? 0 : 1
     if !isStatic {
+        guard code.maxLocals > 0 else {
+            throw UnsupportedDiagnostic(context: context, offset: 0, message: "receiver overflows locals")
+        }
         initial.locals[0] = .value(.object(classFile.thisClass))
     }
     for param in descriptor.parameters {

@@ -9,7 +9,8 @@ struct ProxyCall {
     /// Its code, the same in every module that has it.
     let definition: String
 
-    init(owner: String, name: String, descriptor: String, linkage: String = "linkonce_odr ") {
+    init(owner: String, name: String, descriptor: String, linkage: String = "linkonce_odr ",
+         declaredExceptions: [String] = []) {
         let symbol = proxySymbol(owner: owner, name: name, descriptor: descriptor)
         self.symbol = symbol
         let (kinds, returned) = splitRawDescriptor(descriptor) ?? ([], "V")
@@ -21,6 +22,17 @@ struct ProxyCall {
             return "ptr @\(symbol).\(part)"
         }
         let method = [text("owner", owner), text("name", name), text("descriptor", descriptor)]
+        let exceptionNames = declaredExceptions.enumerated().map { text("exception\($0.offset)", $0.element) }
+        let exceptionTable: String
+        if exceptionNames.isEmpty {
+            exceptionTable = "ptr null"
+        } else {
+            // `text` gives a typed operand, `ptr @...`.
+            let entries = exceptionNames.joined(separator: ", ")
+            lines.append(
+                "@\(symbol).exceptions = private unnamed_addr constant [\(exceptionNames.count) x ptr] [\(entries)]")
+            exceptionTable = "ptr @\(symbol).exceptions"
+        }
         let result = reflectSlotLLVMType(returned) ?? "ptr"
         // A handler answers with an object, which has to be what the method
         // returns.
@@ -40,6 +52,7 @@ struct ProxyCall {
             lines.append("  store ptr \(value), ptr %s\(i)")
         }
         lines.append("  %r = call ptr @spacebound_proxy_invoke(ptr %self, \(method.joined(separator: ", ")), ptr %args)")
+        lines.append("  call void @spacebound_proxy_check_undeclared(\(exceptionTable), i32 \(exceptionNames.count))")
         switch result {
         case "void":
             lines.append("  ret void")
@@ -58,6 +71,25 @@ struct ProxyCall {
         }
         lines.append("}")
         definition = LineTable.inlinable(lines).joined(separator: "\n")
+    }
+}
+
+extension CodegenContext {
+    /// The exceptions a proxy method declares in its class file. Every
+    /// ProxyCall for the same method must use this same list.
+    func proxyDeclaredExceptions(owner: String, name: String, descriptor: String) -> [String] {
+        if let file = hierarchy.classes[owner],
+            let method = file.methods.first(where: { $0.name == name && $0.descriptor == descriptor })
+        {
+            return reflectExceptionNames(method: method, classFile: file)
+        }
+        // A call can name a subinterface that inherits the method.
+        let kind: InvokeKind = hierarchy.isInterface(owner) ? .interface : .virtual
+        guard case .found(let defining, let method) =
+            hierarchy.method(in: owner, name: name, descriptor: descriptor, kind: kind),
+            let file = hierarchy.classes[defining]
+        else { return [] }
+        return reflectExceptionNames(method: method, classFile: file)
     }
 }
 
@@ -87,7 +119,10 @@ func proxyCallTable(of classFile: ClassFile, context: CodegenContext) -> (symbol
             entries.append("{ i64, ptr } { i64 \(slot), ptr @\(mangleMethod(className: classFile.thisClass, name: method.name, descriptor: method.descriptor)) }")
             continue
         }
-        let call = ProxyCall(owner: classFile.thisClass, name: method.name, descriptor: method.descriptor)
+        let call = ProxyCall(
+            owner: classFile.thisClass, name: method.name, descriptor: method.descriptor,
+            declaredExceptions: context.proxyDeclaredExceptions(
+                owner: classFile.thisClass, name: method.name, descriptor: method.descriptor))
         if !context.definesProxyCall(classFile.thisClass, name: method.name, descriptor: method.descriptor) {
             definitions.append(call.definition)
         }

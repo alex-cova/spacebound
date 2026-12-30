@@ -285,6 +285,7 @@ void *spacebound_library_new_callback(
 void *spacebound_class_get_class_loader(void *classToken);
 void *spacebound_proxy_invoke(void *proxy, const char *ifaceBinary, const char *name,
                             const char *descriptor, void *args);
+void spacebound_proxy_check_undeclared(const char **names, int count);
 extern int spacebound_slot_invocation_handler_invoke;
 
 // Collected allocation (zeroed, exits on OOM); for objects pass the full

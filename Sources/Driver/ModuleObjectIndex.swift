@@ -10,7 +10,20 @@ private struct ModuleRecord: Sendable {
     var sourceDigest: String
     var signature: String
     var objectDigest: String
+    /// Of the metadata of `dependencies` when the object was made.
+    var dependencyDigest: String
     var dependencies: [String]
+
+    /// The digest of the metadata of `dependencies`, or nil if one is gone.
+    static func digest(of dependencies: [String], in metadata: [String: String]) -> String? {
+        var parts: [String] = []
+        parts.reserveCapacity(2 * dependencies.count)
+        for name in dependencies {
+            guard let digest = metadata[name] else { return nil }
+            parts += [name, digest]
+        }
+        return cacheKey(parts: parts)
+    }
 }
 
 /// Maps the IR symbols of a module back to the classes they name, so a module
@@ -137,11 +150,12 @@ struct ModuleObjectIndex: Sendable {
             let programDigest = digests.digest(of: executable)
         else { return nil }
         var parts = [
-            "module-index-v5", programDigest, codegen.targetTriple, String(describing: reflection),
+            "module-index-v6", programDigest, codegen.targetTriple, String(describing: reflection),
             String(describing: missingMode), String(codegen.makesProxies), String(codegen.recordsCoverage), String(codegen.usesJavaIR),
             String(!codegen.inlineBodies.isEmpty),
             String(codegen.hasHostResolverProvider),
             String(codegen.reflectionTablesForReflectedOnly),
+            String(loopStripLength),
         ]
         func append(_ name: String, _ values: [String]) {
             parts += [name, String(values.count)] + values
@@ -314,9 +328,10 @@ struct ModuleObjectIndex: Sendable {
                     if sameSource { matchedSource = true }
                     if sameSignature { matchedSignature = true }
                     guard sameSource, sameSignature else { continue }
-                    if record.dependencies.contains(where: { changed.contains($0) || metadata[$0] == nil }) {
-                        continue
-                    }
+                    // Not the last build's metadata: a record can be from
+                    // before an edit that was undone since.
+                    guard ModuleRecord.digest(of: record.dependencies, in: metadata) == record.dependencyDigest
+                    else { continue }
                     candidates[name] = record.objectDigest
                     break
                 }
@@ -351,11 +366,15 @@ struct ModuleObjectIndex: Sendable {
         var records = prior
         for name in moduleSources.keys {
             if let update = updates[name] {
+                let dependencies = Array(Set(update.dependencies + [name])).sorted()
+                // Without metadata for one, the record could never be used.
+                guard let dependencyDigest = ModuleRecord.digest(of: dependencies, in: metadata) else { continue }
                 let record = ModuleRecord(
                     sourceDigest: moduleSources[name]!,
                     signature: moduleSignatures[name]!,
                     objectDigest: update.digest,
-                    dependencies: Array(Set(update.dependencies + [name])).sorted())
+                    dependencyDigest: dependencyDigest,
+                    dependencies: dependencies)
                 var list = records[name] ?? []
                 if let index = list.firstIndex(where: {
                     $0.sourceDigest == record.sourceDigest && $0.signature == record.signature
@@ -375,7 +394,9 @@ struct ModuleObjectIndex: Sendable {
         }
         for (name, list) in records.sorted(by: { $0.key < $1.key }) {
             for record in list {
-                var fields = ["mod", name, record.sourceDigest, record.signature, record.objectDigest]
+                var fields = [
+                    "mod", name, record.sourceDigest, record.signature, record.objectDigest, record.dependencyDigest,
+                ]
                 fields += record.dependencies
                 lines.append(fields.joined(separator: "\t"))
             }
@@ -506,10 +527,10 @@ struct ModuleObjectIndex: Sendable {
             }
             if kind == "meta", fields.count == 3 {
                 finalMetadata[fields[1]] = fields[2]
-            } else if kind == "mod", fields.count >= 5 {
+            } else if kind == "mod", fields.count >= 6 {
                 let record = ModuleRecord(
                     sourceDigest: fields[2], signature: fields[3], objectDigest: fields[4],
-                    dependencies: Array(fields.dropFirst(5)))
+                    dependencyDigest: fields[5], dependencies: Array(fields.dropFirst(6)))
                 result.records[fields[1], default: []].append(record)
             } else {
                 malformed = true
