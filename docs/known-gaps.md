@@ -120,6 +120,10 @@ ChaCha20-Poly1305 and AES-CBC have no native loop, so they are slow.
   passing (`docs/development-evidence/stack-slots/summary.json`). Registers,
   C runtime frames and dead locals within a live frame remain conservatively
   scanned, so the broader gap is only partly mitigated.
+- At `-O2` LLVM keeps values in registers, and a dead object stayed in one
+  across `System.gc()`. Compiled code now zeroes the registers that calls
+  preserve before an explicit collection (arm64 and x86_64). Automatic
+  collections, spilled values and C frames are as before.
 
 ## Confirmed and open
 

@@ -2508,6 +2508,28 @@ struct MethodEmitter {
         }
     }
 
+    /// Zero the registers that calls preserve. After the last use of a value
+    /// LLVM leaves it in its register, where the collector takes it for a
+    /// reference; a JVM frees an object that is only there when a program asks
+    /// for a collection. Values that the method still needs move to its frame.
+    private mutating func emitScrubRegisters() {
+        let triple = context.targetTriple
+        let registers: [String]
+        let zero: (String) -> String
+        if triple.hasPrefix("arm64") || triple.hasPrefix("aarch64") {
+            registers = (19 ... 28).map { "x\($0)" }
+            zero = { "mov \($0), xzr" }
+        } else if triple.hasPrefix("x86_64") {
+            registers = ["rbx", "r12", "r13", "r14", "r15"]
+            zero = { "xorq %\($0), %\($0)" }
+        } else {
+            return
+        }
+        let text = registers.map(zero).joined(separator: "\\0A")
+        let clobbers = registers.map { "~{\($0)}" }.joined(separator: ",")
+        emit("  call void asm sideeffect \"\(text)\", \"\(clobbers)\"()")
+    }
+
     // MARK: - Instruction emission
 
     /// Emit one instruction. `frame` is the dataflow pre-frame: stack and
@@ -10871,6 +10893,7 @@ struct MethodEmitter {
             }
         }
         if insn.opcode == .invokestatic, owner == "java/lang/System", name == "gc", descriptor == "()V" {
+            emitScrubRegisters()
             emit("  call void @spacebound_system_gc()")
             return
         }
