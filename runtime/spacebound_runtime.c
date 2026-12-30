@@ -855,20 +855,37 @@ static inline void sb_publish(void) {
     atomic_thread_fence(memory_order_release);
 }
 
-static void *alloc_kind(int64_t size, int kind) {
-    void *p = sb_gc_alloc((size_t)size, kind);
-    if (!p) {
-        fprintf(stderr, "spacebound: out of memory\n");
-        exit(1);
-    }
-    if (!spacebound_raising_oom && !spacebound_pending && sb_gc_over_heap_limit()) {
+// Throws OutOfMemoryError when the collector found no memory for the
+// allocation, below SPACEBOUND_MAX_HEAP or at all. The memory it returns is
+// valid, and compiled code checks for the exception right after the
+// allocation. NULL only when there was no memory at all and the caller can
+// return the pending error; without that, the process ends.
+__attribute__((noinline)) static void *alloc_exhausted(void *p, int nullable) {
+    int failed = sb_gc_exhausted;
+    sb_gc_exhausted = 0;
+    if (failed && !spacebound_raising_oom && !spacebound_pending) {
         spacebound_raising_oom = 1;
         sb_gc_limit_bypass++;
         spacebound_throw_builtin("java/lang/OutOfMemoryError", "Java heap space");
         sb_gc_limit_bypass--;
         spacebound_raising_oom = 0;
     }
+    if (!p && (!nullable || !spacebound_pending)) {
+        sb_gc_out_of_memory(NULL);
+    }
     return p;
+}
+
+static inline void *alloc_checked(int64_t size, int kind, int nullable) {
+    void *p = nullable ? sb_gc_alloc_or_fail((size_t)size, kind) : sb_gc_alloc((size_t)size, kind);
+    if (__builtin_expect(!p || sb_gc_alarm, 0)) {
+        return alloc_exhausted(p, nullable);
+    }
+    return p;
+}
+
+static void *alloc_kind(int64_t size, int kind) {
+    return alloc_checked(size, kind, 0);
 }
 
 void *spacebound_alloc(int64_t size) {
@@ -5952,7 +5969,7 @@ int spacebound_is_array_class(void *meta) {
         && ((spacebound_class_t *)meta)->name[0] == '[';
 }
 
-void *spacebound_new_primitive_array(int code, int length) {
+static void *new_primitive_array(int code, int length, int nullable) {
     if (length < 0) {
         throw_negative_array_size(length);
         return NULL;
@@ -5963,11 +5980,24 @@ void *spacebound_new_primitive_array(int code, int length) {
         return NULL;
     }
     spacebound_class_t *cls = primitive_array_class(code);
-    uint8_t *mem = alloc_atomic((int64_t)(sizeof(array_header_t) + (size_t)elem_size * (size_t)length));
+    uint8_t *mem = alloc_checked((int64_t)(sizeof(array_header_t) + (size_t)elem_size * (size_t)length), SB_GC_ATOMIC, nullable);
+    if (!mem) {
+        return NULL; // OutOfMemoryError
+    }
     ((array_header_t *)mem)->cls = cls;
     ((array_header_t *)mem)->length = length;
     sb_publish();
     return mem;
+}
+
+void *spacebound_new_primitive_array(int code, int length) {
+    return new_primitive_array(code, length, 0);
+}
+
+// For newarray in compiled code, which checks for an exception after it:
+// NULL with OutOfMemoryError pending when there is no memory for the array.
+void *spacebound_newarray(int code, int length) {
+    return new_primitive_array(code, length, 1);
 }
 
 void *spacebound_new_array(int elem_size, int length) {
@@ -5980,17 +6010,29 @@ void *spacebound_new_array(int elem_size, int length) {
     return spacebound_new_primitive_array(code, length);
 }
 
-void *spacebound_new_objarray(spacebound_class_t *elem, int length) {
+static void *new_objarray(spacebound_class_t *elem, int length, int nullable) {
     if (length < 0) {
         throw_negative_array_size(length);
         return NULL;
     }
     spacebound_class_t *cls = array_class_of(elem ? elem : &spacebound_Object_class);
-    uint8_t *mem = spacebound_alloc(sizeof(array_header_t) + sizeof(void *) * (size_t)length);
+    uint8_t *mem = alloc_checked((int64_t)(sizeof(array_header_t) + sizeof(void *) * (size_t)length), SB_GC_OBJECT, nullable);
+    if (!mem) {
+        return NULL; // OutOfMemoryError
+    }
     ((array_header_t *)mem)->cls = cls;
     ((array_header_t *)mem)->length = length;
     sb_publish();
     return mem;
+}
+
+void *spacebound_new_objarray(spacebound_class_t *elem, int length) {
+    return new_objarray(elem, length, 0);
+}
+
+// For anewarray in compiled code, like spacebound_newarray.
+void *spacebound_anewarray(spacebound_class_t *elem, int length) {
+    return new_objarray(elem, length, 1);
 }
 
 #include "sb_host_locale_adapter.h"
@@ -34005,10 +34047,14 @@ void spacebound_wait_for_cleared_reference(void) {
     sb_gc_leave_safe();
 }
 
+// Set in the count of a soft reference's map before it is negated. Must
+// match `softReferenceFlag` in Layout.swift.
+#define SPACEBOUND_GC_REFS_SOFT 0x40000000
+
 // The two fields of a weak reference the collector treats specially.
 static void **weak_field(void *obj, int which) {
     const int32_t *refs = (*(spacebound_class_t **)obj)->gc_refs;
-    return (void **)((char *)obj + refs[1 - refs[0] + which]);
+    return (void **)((char *)obj + refs[1 + ((-refs[0]) & ~SPACEBOUND_GC_REFS_SOFT) + which]);
 }
 #define WEAK_REFERENT 0
 #define WEAK_QUEUE 1
@@ -34032,7 +34078,11 @@ static void sb_gc_scan_object(void *obj, size_t cell) {
         int32_t count = refs[0];
         if (count < 0) {
             count = -count;
-            if (sb_gc_updating) {
+            // A soft reference is strong, except in a full collection that
+            // clears them before the heap runs out.
+            int soft = count & SPACEBOUND_GC_REFS_SOFT;
+            count &= ~SPACEBOUND_GC_REFS_SOFT;
+            if (sb_gc_updating || (soft && (sb_gc_young || !atomic_load(&sb_gc_clearing_soft)))) {
                 count += 2; // the referent, too, can have moved
             } else {
                 reference_list_push(&met_references, obj);

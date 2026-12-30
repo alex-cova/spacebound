@@ -4,6 +4,7 @@
 #ifndef _GNU_SOURCE
 #define _GNU_SOURCE
 #endif
+#define SB_GC_TESTING // sb_gc_test_map_limit
 #include "sb_gc.h"
 #include <unistd.h>
 
@@ -462,6 +463,86 @@ static size_t cache_count(void) {
     return n;
 }
 
+// Running out. Under SPACEBOUND_MAX_HEAP the allocation that does not fit after
+// the collections still succeeds and flags the thread. When the system maps
+// no more, the reserve gives some chunks, then allocation fails; a later
+// collection maps a new reserve.
+static void test_exhaustion(void) {
+    sb_gc_self->stack_base = NULL;
+    collect();
+    check(sb_gc_reserve != NULL, "a reserve is mapped at the start");
+
+    sb_gc_max_heap = sb_gc_live + ((size_t)4 << 20);
+    node_t *head = NULL;
+    size_t made = 0;
+    while (!sb_gc_exhausted && made < 10000000) {
+        node_t *n = new_node();
+        n->next = head;
+        root = head = n;
+        made++;
+    }
+    check(sb_gc_exhausted && made > 100000, "a heap limit flags the allocation that does not fit");
+    check(sb_gc_used_bytes() <= sb_gc_max_heap + sb_gc_max_heap / 64 + 2 * SB_GC_MAX_QUANTUM,
+        "the heap stays near its limit");
+    sb_gc_exhausted = 0;
+    root = head = NULL;
+    collect();
+    node_t *after = new_node();
+    check(after && !sb_gc_exhausted, "the limit lets allocation go on after a collection");
+    sb_gc_max_heap = 0;
+
+    // No more mappings; whatever free chunks the heap has are used first.
+    collect();
+    sb_gc_test_map_limit = sb_gc_test_mapped;
+    made = 0;
+    while (!sb_gc_exhausted) {
+        node_t *n = new_node();
+        if (!n) {
+            break;
+        }
+        n->next = head;
+        root = head = n;
+        made++;
+    }
+    check(sb_gc_exhausted && head && sb_gc_reserve == NULL, "the reserve is released when nothing can be mapped");
+    sb_gc_exhausted = 0;
+    size_t from_reserve = 0;
+    node_t *n;
+    while ((n = new_node()) != NULL) {
+        n->next = head;
+        root = head = n;
+        from_reserve++;
+    }
+    size_t cells = (SB_GC_CHUNK_SIZE - SB_GC_HEADER_SIZE) / 32;
+    check(sb_gc_exhausted && from_reserve >= (SB_GC_RESERVE_CHUNKS - SB_GC_RESERVE_UNMAPPED - 1) * cells,
+        "the reserve becomes heap, and then allocation fails");
+    sb_gc_exhausted = 0;
+    sb_gc_alarm = 0;
+
+    // Memory comes back, but nothing more can be mapped: free chunks give
+    // their address space for a new reserve.
+    root = head = NULL;
+    collect();
+    for (int i = 0; i < 1000; i++) {
+        check(new_node() != NULL, "allocation works again after a collection");
+    }
+    check(sb_gc_reserve != NULL, "and the reserve is mapped again, from free chunks");
+    check(!sb_gc_exhausted, "without flagging");
+    sb_gc_test_map_limit = 0;
+    collect();
+
+    // A request that may fail does not get memory past the heap limit.
+    sb_gc_max_heap = sb_gc_live + ((size_t)4 << 20);
+    check(sb_gc_alloc_or_fail((size_t)8 << 20, SB_GC_ATOMIC) == NULL && sb_gc_exhausted,
+        "a request past the heap limit that may fail gets NULL");
+    sb_gc_exhausted = 0;
+    check(sb_gc_alloc_or_fail((size_t)1 << 20, SB_GC_ATOMIC) != NULL && !sb_gc_exhausted,
+        "one below it gets memory");
+    sb_gc_max_heap = 0;
+    sb_gc_alarm = 0;
+    collect();
+}
+
 static void test_threads(void) {
     sb_gc_self->stack_base = NULL;
     for (int batch = 0; batch < 3; batch++) {
@@ -597,6 +678,7 @@ int main(void) {
     test_young();
     test_moving();
     test_old_limit();
+    test_exhaustion();
     test_threads();
     test_budget();
     test_phase_log();

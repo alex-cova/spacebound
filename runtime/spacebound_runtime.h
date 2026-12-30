@@ -25,7 +25,8 @@ typedef struct spacebound_class {
     // Where instances hold references: a count, then byte offsets. NULL
     // makes the collector treat every word as a possible reference. In a
     // weak reference class the count is negated and the byte offsets of the
-    // referent and the queue follow the others.
+    // referent and the queue follow the others. A soft reference also sets
+    // SPACEBOUND_GC_REFS_SOFT in the count before it is negated.
     const int32_t *gc_refs;
 } spacebound_class_t;
 
@@ -715,6 +716,9 @@ void *spacebound_new_array(int elem_size, int length);
 // name uses that character, so char[] is "[C" rather than "[I".
 void *spacebound_new_primitive_array(int code, int length);
 void *spacebound_new_objarray(spacebound_class_t *elem, int length);
+// newarray and anewarray: NULL with OutOfMemoryError pending when no memory is left.
+void *spacebound_newarray(int code, int length);
+void *spacebound_anewarray(spacebound_class_t *elem, int length);
 // main(String[]) argument: argv[1..] as fresh (uninterned) Strings.
 void *spacebound_main_args(int argc, char **argv);
 // Resolves `obj` against a binary target name ("[I", "[[Lpkg/C;", ...).

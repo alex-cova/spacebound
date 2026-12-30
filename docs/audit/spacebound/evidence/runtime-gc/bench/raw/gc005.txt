@@ -1,0 +1,57 @@
+# uptime before: 18:51  up  8:23, 3 users, load averages: 59.12 35.44 33.55
+# round 1 done, load 18:52  up  8:24, 3 users, load averages: 76.29 45.32 37.41
+# round 2 done, load 18:53  up  8:25, 3 users, load averages: 67.84 48.45 39.11
+# round 3 done, load 18:53  up  8:25, 3 users, load averages: 56.22 47.72 39.22
+# round 4 done, load 18:54  up  8:26, 3 users, load averages: 44.56 45.64 38.71
+# round 5 done, load 18:54  up  8:26, 3 users, load averages: 44.76 45.46 38.88
+# round 6 done, load 18:55  up  8:27, 3 users, load averages: 35.21 42.98 38.24
+# round 7 done, load 18:55  up  8:27, 3 users, load averages: 30.96 41.34 37.79
+allocloop escape16 O0                     old median   33.882 ns  new median   21.995 ns  change  -35.1%  (old 20.565-68.195, new 17.419-59.213, runs 7)
+allocloop escape24 O0                     old median   25.282 ns  new median   24.619 ns  change   -2.6%  (old 18.958-84.550, new 20.994-64.697, runs 7)
+calls O0               interface_bimorphic old median   16.823 ns  new median   14.918 ns  change  -11.3%  (old 11.315-55.378, new 9.854-37.208, runs 7)
+calls O0               interface_mono_site old median    8.084 ns  new median    9.994 ns  change  +23.6%  (old 5.496-33.117, new 5.419-23.121, runs 7)
+calls O0               loop_only          old median    7.945 ns  new median    4.290 ns  change  -46.0%  (old 4.470-20.826, new 3.367-8.760, runs 7)
+calls O0               static_other_class old median    7.340 ns  new median    6.875 ns  change   -6.3%  (old 6.368-15.897, new 6.067-14.746, runs 7)
+calls O0               static_same_class  old median    7.003 ns  new median    7.537 ns  change   +7.6%  (old 6.664-19.364, new 6.688-13.402, runs 7)
+calls O0               virtual_bimorphic  old median   11.360 ns  new median   13.196 ns  change  +16.2%  (old 10.001-21.484, new 9.915-36.040, runs 7)
+calls O0               virtual_mono_site  old median    9.841 ns  new median    9.027 ns  change   -8.3%  (old 7.110-17.644, new 7.378-18.093, runs 7)
+allocloop escape16 O2                     old median    9.460 ns  new median   11.190 ns  change  +18.3%  (old 6.091-16.444, new 5.848-29.425, runs 7)
+allocloop escape24 O2                     old median   14.958 ns  new median   12.913 ns  change  -13.7%  (old 8.158-29.058, new 7.956-21.387, runs 7)
+calls O2               interface_bimorphic old median    2.694 ns  new median    2.233 ns  change  -17.1%  (old 1.738-8.302, new 1.346-4.386, runs 7)
+calls O2               interface_mono_site old median    2.163 ns  new median    2.234 ns  change   +3.3%  (old 1.395-7.519, new 1.341-4.983, runs 7)
+calls O2               loop_only          old median    0.308 ns  new median    0.373 ns  change  +21.1%  (old 0.238-1.392, new 0.244-0.772, runs 7)
+calls O2               static_other_class old median    1.444 ns  new median    1.389 ns  change   -3.8%  (old 1.235-1.897, new 1.193-4.282, runs 7)
+calls O2               static_same_class  old median    0.361 ns  new median    0.335 ns  change   -7.2%  (old 0.306-1.576, new 0.234-1.282, runs 7)
+calls O2               virtual_bimorphic  old median    2.350 ns  new median    1.910 ns  change  -18.7%  (old 1.343-5.697, new 1.253-6.784, runs 7)
+calls O2               virtual_mono_site  old median    1.715 ns  new median    1.281 ns  change  -25.3%  (old 1.244-3.486, new 1.221-4.489, runs 7)
+allocloop escape16 O0 old: 337.32 instructions per allocation
+allocloop escape16 O0 new: 305.80 instructions per allocation
+allocloop escape24 O0 old: 377.61 instructions per allocation
+allocloop escape24 O0 new: 346.06 instructions per allocation
+allocloop escape16 O2 old: 181.32 instructions per allocation
+allocloop escape16 O2 new: 160.78 instructions per allocation
+allocloop escape24 O2 old: 221.43 instructions per allocation
+allocloop escape24 O2 new: 198.93 instructions per allocation
+oom-new O2 SPACEBOUND_MAX_HEAP=64M run1 0.34106802940368652 s: round 1 caught java.lang.OutOfMemoryError: Java heap space, constructed == returned true, many true|round 2 caught java.lang.OutOfMemoryError: Java heap space, constructed == returned true, many true|big array: Java heap space|big object array: Java heap space|recovered 500|
+oom-new O2 SPACEBOUND_MAX_HEAP=64M run2 0.20070195198059082 s: round 1 caught java.lang.OutOfMemoryError: Java heap space, constructed == returned true, many true|round 2 caught java.lang.OutOfMemoryError: Java heap space, constructed == returned true, many true|big array: Java heap space|big object array: Java heap space|recovered 500|
+oom-new O2 SPACEBOUND_MAX_HEAP=64M run3 0.18466019630432129 s: round 1 caught java.lang.OutOfMemoryError: Java heap space, constructed == returned true, many true|round 2 caught java.lang.OutOfMemoryError: Java heap space, constructed == returned true, many true|big array: Java heap space|big object array: Java heap space|recovered 500|
+# uptime after: 18:55  up  8:28, 3 users, load averages: 29.03 40.58 37.56
+
+# Fixtures with the old compiler (63042b6, --release compiler, default -O0 program), SPACEBOUND_MAX_HEAP=64M:
+# OutOfMemory:
+round 1 caught java.lang.OutOfMemoryError: Java heap space, constructed == returned false, many true
+round 2 caught java.lang.OutOfMemoryError: Java heap space, constructed == returned false, many false
+big array: Java heap space
+big object array: Java heap space
+recovered 500
+# SoftCache (exit 1):
+kept by gc true true
+Exception in thread "main" java.lang.OutOfMemoryError: Java heap space
+	at SoftCache.main(SoftCache.java:23)
+# With the new compiler both match java -Xmx64m (scripts/check-gc.sh, check_limited).
+
+# Rerun of the one case whose wall-clock median rose above (allocloop escape16 -O2), at lower load,
+# 9 alternating runs of AllocLoop 100000000 escape16, --release builds, final runtime of the commit.
+# uptime before: 19:15 load averages: 14.82 10.09 16.69; after: 19:16 load averages: 16.19 10.79 16.75
+new ns_per_alloc  5.635 5.670 5.682 5.683 5.701 5.776 6.038 6.679 6.904   median 5.701
+old ns_per_alloc  6.066 6.290 6.316 6.323 6.361 6.920 7.189 7.356 7.844   median 6.361   change -10.4%

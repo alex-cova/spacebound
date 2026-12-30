@@ -95,9 +95,12 @@ struct WeakReferenceOffsetTests {
         #expect(referenceOffsets(of: "app/Entry", hierarchy: hierarchy)?.count == 3)
     }
 
-    @Test("Soft references are strong")
-    func soft() {
-        #expect(weakReferenceOffsets(of: "java/lang/ref/SoftReference", hierarchy: hierarchy) == nil)
+    @Test("Soft references are flagged, with the offsets of Reference")
+    func soft() throws {
+        let soft = try #require(weakReferenceOffsets(of: "java/lang/ref/SoftReference", hierarchy: hierarchy))
+        let weak = try #require(weakReferenceOffsets(of: "java/lang/ref/WeakReference", hierarchy: hierarchy))
+        #expect(soft.soft && !weak.soft)
+        #expect(soft.referent == weak.referent && soft.queue == weak.queue)
         #expect(weakReferenceOffsets(of: "java/lang/Object", hierarchy: hierarchy) == nil)
     }
 }

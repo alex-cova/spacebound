@@ -1435,6 +1435,8 @@ struct ModuleGen {
         emit("declare void @spacebound_digits_put_latin1(ptr, i32, i32)")
         emit("declare ptr @spacebound_default_tostring(ptr)")
         emit("declare ptr @spacebound_new_objarray(ptr, i32)")
+        emit("declare ptr @spacebound_newarray(i32, i32)")
+        emit("declare ptr @spacebound_anewarray(ptr, i32)")
         emit("declare i32 @spacebound_is_a(ptr, ptr, ptr)")
         emit("declare i32 @spacebound_class_is_instance(ptr, ptr)")
         emit("declare i32 @spacebound_is_array_class(ptr)")
@@ -1944,16 +1946,17 @@ struct ModuleGen {
     /// Where instances hold references, for the collector: a count, then
     /// byte offsets. Null makes it treat every word as a possible reference.
     /// A weak reference negates the count, leaves the referent out, and adds
-    /// the offsets of its referent and its queue at the end.
+    /// the offsets of its referent and its queue at the end. A soft reference
+    /// sets `softReferenceFlag` in the count before negating it.
     mutating func emitReferenceMap(
-        _ offsets: [Int]?, weak: (referent: Int, queue: Int)?, className: String
+        _ offsets: [Int]?, weak: (referent: Int, queue: Int, soft: Bool)?, className: String
     ) -> String {
         guard let offsets else { return "ptr null" }
         let label = "sb_gcrefs_\(mangleComponent(className))"
         var map = [offsets.count] + offsets
         if let weak {
             let strong = offsets.filter { $0 != weak.referent }
-            map = [-strong.count] + strong + [weak.referent, weak.queue]
+            map = [-(strong.count | (weak.soft ? softReferenceFlag : 0))] + strong + [weak.referent, weak.queue]
         }
         let values = map.map { "i32 \($0)" }.joined(separator: ", ")
         emit("@\(label) = private constant [\(map.count) x i32] [\(values)]")
@@ -6725,7 +6728,7 @@ struct MethodEmitter {
             case .double: code = 68 // D
             }
             let arr = fresh("%arr")
-            emit("  \(arr) = call ptr @spacebound_new_primitive_array(i32 \(code), i32 \(len))")
+            emit("  \(arr) = call ptr @spacebound_newarray(i32 \(code), i32 \(len))")
             pushPtr(arr, depth: &depth)
         case .constantPool(let index):
             let entry = try poolEntry(index)
@@ -6762,7 +6765,7 @@ struct MethodEmitter {
                 throw fail("cannot allocate array of unloaded class \(dotted(name))")
             }
             let arr = fresh("%arr")
-            emit("  \(arr) = call ptr @spacebound_new_objarray(ptr \(elemMeta), i32 \(len))")
+            emit("  \(arr) = call ptr @spacebound_anewarray(ptr \(elemMeta), i32 \(len))")
             pushPtr(arr, depth: &depth)
         default:
             throw fail("internal error")
@@ -7318,6 +7321,7 @@ struct MethodEmitter {
             emit("  \(mem) = call ptr @spacebound_alloc(i64 16)")
             emit("  store ptr \(meta), ptr \(mem)")
             pushPtr(mem, depth: &depth)
+            emitPendingCheck(at: insn.offset) // OutOfMemoryError
             return
         }
         if let stub = runtimeStubNew(name: name) {
@@ -7336,6 +7340,7 @@ struct MethodEmitter {
                 let obj = fresh("%o")
                 emit("  \(obj) = call ptr @spacebound_alloc(i64 8)")
                 pushPtr(obj, depth: &depth)
+                emitPendingCheck(at: insn.offset) // OutOfMemoryError
                 return
             }
             throw fail("use literals or concatenation instead of new String")
@@ -7347,6 +7352,7 @@ struct MethodEmitter {
             emit("  store ptr @spacebound_Object_class, ptr \(mem)")
             emit("  fence release")
             pushPtr(mem, depth: &depth)
+            emitPendingCheck(at: insn.offset) // OutOfMemoryError
             return
         }
         guard let loaded = context.hierarchy.classes[name] else {
@@ -7362,9 +7368,11 @@ struct MethodEmitter {
         }
         try emitGuard(for: name, at: insn.offset, proves: true)
         var mem = fresh("%m")
+        var allocated = false
         if extendsThread(name, hierarchy: context.hierarchy) {
             declares.insert("declare ptr @spacebound_thread_new(ptr, i64)")
             emit("  \(mem) = call ptr @spacebound_thread_new(ptr @\(meta), i64 \(layout.size))")
+            allocated = true
         } else if let place = places.new[insn.offset] {
             mem = place == .result ? "%result" : emitFrameObject(size: layout.size)
             declares.insert("declare void @llvm.memset.p0.i64(ptr, i8, i64, i1)")
@@ -7375,16 +7383,24 @@ struct MethodEmitter {
             emit("  \(mem) = call ptr @spacebound_alloc(i64 \(layout.size))")
             emit("  store ptr @\(meta), ptr \(mem)")
             emitPublicationFence(for: name)
+            allocated = true
         }
+        // An OutOfMemoryError from the allocation unwinds before the
+        // constructor runs. The check comes after the push where it can, so
+        // that at -O0 no spill slot outside the operand stack keeps the object.
         if finalizeOverride(of: name, hierarchy: context.hierarchy) != nil {
+            if allocated { emitPendingCheck(at: insn.offset) }
             let symbol = mangleMethod(
                 className: "java/lang/ref/ReferenceMethods", name: "registerFinalizer",
                 descriptor: "(Ljava/lang/Object;)V")
             declares.insert("declare void @\(symbol)(ptr)")
             emit("  call void @\(symbol)(ptr \(mem))")
             emitPendingCheck(at: insn.offset)
+            pushPtr(mem, depth: &depth)
+            return
         }
         pushPtr(mem, depth: &depth)
+        if allocated { emitPendingCheck(at: insn.offset) }
     }
 
     /// Slot of an interface method that the runtime calls back into.

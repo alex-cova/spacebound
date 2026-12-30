@@ -393,9 +393,22 @@ static int sb_gc_map_set(void *start, size_t bytes, sb_gc_chunk_t *value) {
     return 1;
 }
 
+#ifdef SB_GC_TESTING
+// A unit test can make mapping fail once this many bytes are mapped. Unmapped
+// large objects are not subtracted.
+static size_t sb_gc_test_map_limit = 0;
+static size_t sb_gc_test_mapped = 0;
+#endif
+
 // Zeroed memory aligned to the chunk size, or NULL.
 static void *sb_gc_map_aligned(size_t bytes) {
     size_t span = bytes + SB_GC_CHUNK_SIZE;
+#ifdef SB_GC_TESTING
+    if (sb_gc_test_map_limit && sb_gc_test_mapped + bytes > sb_gc_test_map_limit) {
+        return NULL;
+    }
+    sb_gc_test_mapped += bytes;
+#endif
     char *raw = mmap(NULL, span, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
     if (raw == MAP_FAILED) {
         return NULL;
@@ -671,13 +684,22 @@ static inline void *sb_gc_find(uintptr_t p, sb_gc_chunk_t **chunk, size_t *index
     return (void *)(data + i * c->cell);
 }
 
+// No memory where an OutOfMemoryError cannot be thrown, as in a collection.
+// Ends the process the way HotSpot's -XX:+ExitOnOutOfMemoryError does.
+__attribute__((noreturn, cold)) static void sb_gc_out_of_memory(const char *where) {
+    if (where) {
+        fprintf(stderr, "spacebound: out of memory %s\n", where);
+    }
+    fprintf(stderr, "Terminating due to java.lang.OutOfMemoryError: Java heap space\n");
+    exit(3);
+}
+
 static void sb_gc_append(sb_gc_list_t *list, void *obj) {
     if (list->count == list->capacity) {
         size_t capacity = list->capacity ? list->capacity * 2 : 4096;
         void **grown = realloc(list->items, capacity * sizeof(void *));
         if (!grown) {
-            fprintf(stderr, "spacebound: out of memory while collecting\n");
-            exit(1);
+            sb_gc_out_of_memory("while collecting");
         }
         list->items = grown;
         list->capacity = capacity;
@@ -1136,8 +1158,7 @@ static void sb_gc_move(void) {
                     }
                 }
                 if (full) {
-                    fprintf(stderr, "spacebound: out of memory while collecting\n");
-                    exit(1);
+                    sb_gc_out_of_memory("while collecting");
                 }
                 c->leaving = 1;
                 sb_gc_moved += n;
@@ -1679,18 +1700,140 @@ static void sb_gc_note_external(size_t bytes) {
     atomic_fetch_add_explicit(&sb_gc_external, bytes, memory_order_relaxed);
 }
 
+// ---------------------------------------------------------------------------
+// Running out: soft references and the emergency reserve.
+// ---------------------------------------------------------------------------
+
+// Nonzero while a full collection clears soft references like weak ones.
+// Otherwise they are strong. See sb_gc_scan_object.
+static _Atomic int sb_gc_clearing_soft = 0;
+
+static void sb_gc_collect_soft(void) {
+    atomic_fetch_add(&sb_gc_clearing_soft, 1);
+    sb_gc_collect();
+    atomic_fetch_sub(&sb_gc_clearing_soft, 1);
+}
+
+// Address space mapped at the start and never touched, so it costs no memory.
+// When the system maps no more, even after a collection that cleared soft
+// references, most of it becomes free chunks and the rest is unmapped for
+// malloc, so that the OutOfMemoryError can be made and thrown and handlers
+// can run. Mapping a new one is tried again once per collection.
+#define SB_GC_RESERVE_CHUNKS 8
+#define SB_GC_RESERVE_UNMAPPED 2
+static char *sb_gc_reserve = NULL; // guarded by sb_gc_heap_mu
+static size_t sb_gc_reserve_cycle = 0; // the collection of the last attempt
+// Set when an allocation of this thread found no memory below the heap
+// limit, or none without the reserve, or none at all. The caller throws
+// OutOfMemoryError.
+static _Thread_local int sb_gc_exhausted = 0;
+static int sb_gc_alarm = 0; // some thread set sb_gc_exhausted once
+
+// Gives the address space of a free chunk back to the system. The caller
+// holds sb_gc_heap_mu and has taken the chunk off sb_gc_free_chunks.
+static void sb_gc_unmap_chunk(sb_gc_chunk_t *c) {
+    for (sb_gc_chunk_t **link = &sb_gc_chunks; *link; link = &(*link)->next) {
+        if (*link == c) {
+            *link = c->next;
+            break;
+        }
+    }
+    sb_gc_map_set(c, SB_GC_CHUNK_SIZE, NULL);
+    munmap(c, SB_GC_CHUNK_SIZE);
+#ifdef SB_GC_TESTING
+    sb_gc_test_mapped -= SB_GC_CHUNK_SIZE;
+#endif
+}
+
+// The caller holds sb_gc_heap_mu. Small chunks keep their address space for
+// good, so where the system limits it (ulimit -v) a heap that ran out once
+// has none left for a new reserve. Then free chunks give theirs, if there are
+// enough of them that the program still has room.
+static void sb_gc_reserve_fill(void) {
+    sb_gc_reserve_cycle = sb_gc_cycles;
+    if (sb_gc_reserve) {
+        return;
+    }
+    sb_gc_reserve = sb_gc_map_aligned(SB_GC_RESERVE_CHUNKS * SB_GC_CHUNK_SIZE);
+    if (sb_gc_reserve) {
+        return;
+    }
+    // sb_gc_map_aligned maps one chunk more than it keeps, for alignment.
+    const size_t needed = SB_GC_RESERVE_CHUNKS + 1;
+    size_t free = 0;
+    for (sb_gc_chunk_t *c = sb_gc_free_chunks; c && free < 2 * needed; c = c->next_free) {
+        free++;
+    }
+    if (free < 2 * needed) {
+        return;
+    }
+    for (size_t i = 0; i < needed; i++) {
+        sb_gc_chunk_t *c = sb_gc_free_chunks;
+        sb_gc_free_chunks = c->next_free;
+        sb_gc_unmap_chunk(c);
+    }
+    sb_gc_reserve = sb_gc_map_aligned(SB_GC_RESERVE_CHUNKS * SB_GC_CHUNK_SIZE);
+}
+
+// The caller holds sb_gc_heap_mu. 0 if there was no reserve.
+static int sb_gc_reserve_release(void) {
+    char *mem = sb_gc_reserve;
+    if (!mem) {
+        return 0;
+    }
+    sb_gc_reserve = NULL;
+    sb_gc_reserve_cycle = sb_gc_cycles;
+    const size_t kept = SB_GC_RESERVE_CHUNKS - SB_GC_RESERVE_UNMAPPED;
+    munmap(mem + kept * SB_GC_CHUNK_SIZE, SB_GC_RESERVE_UNMAPPED * SB_GC_CHUNK_SIZE);
+#ifdef SB_GC_TESTING
+    sb_gc_test_mapped -= SB_GC_RESERVE_UNMAPPED * SB_GC_CHUNK_SIZE;
+#endif
+    for (size_t i = kept; i-- > 0;) {
+        sb_gc_chunk_t *c = (sb_gc_chunk_t *)(mem + i * SB_GC_CHUNK_SIZE);
+        if (!sb_gc_map_set(c, SB_GC_CHUNK_SIZE, c)) {
+            munmap(c, SB_GC_CHUNK_SIZE);
+            continue;
+        }
+        // Untouched: ncells 0 marks it as never used, as in sb_gc_new_chunk.
+        c->size_class = 0;
+        c->next = sb_gc_chunks;
+        sb_gc_chunks = c;
+        c->next_free = sb_gc_free_chunks;
+        sb_gc_free_chunks = c;
+    }
+    return 1;
+}
+
 // What sb_gc_alloc does when the thread has no run of the right cells left.
-__attribute__((noinline)) static void *sb_gc_alloc_slow(size_t size, int kind) {
+// With `may_fail`, a request that does not fit below SPACEBOUND_MAX_HEAP gets
+// NULL instead of memory past the limit.
+__attribute__((noinline)) static void *sb_gc_alloc_slow_or(size_t size, int kind, int may_fail) {
     sb_gc_check();
     if (size == 0) {
         size = 1;
     }
+    // Ranges count in full when a thread takes them, so the count runs ahead
+    // of what is in use by up to a range per thread. Collecting only once it
+    // is this far past the limit keeps every range near the limit from
+    // costing a full collection of its own.
+    size_t slack = sb_gc_max_heap / 64 > 2 * SB_GC_MAX_QUANTUM ? sb_gc_max_heap / 64 : 2 * SB_GC_MAX_QUANTUM;
     if (sb_gc_max_heap && !sb_gc_limit_bypass && !sb_gc_collecting
-        && sb_gc_used_bytes() + size > sb_gc_max_heap) {
-        // A heap limit asks for a full collection before deciding the request
-        // cannot be satisfied; the allocation still succeeds so the caller
-        // can turn the limit hit into a catchable OutOfMemoryError.
+        && sb_gc_used_bytes() + size > sb_gc_max_heap + slack) {
+        // A heap limit asks for a full collection, and then for one that
+        // clears soft references, before deciding the request cannot be
+        // satisfied; the allocation still succeeds so the caller can turn the
+        // limit hit into a catchable OutOfMemoryError.
         sb_gc_collect();
+        if (sb_gc_used_bytes() + size > sb_gc_max_heap) {
+            sb_gc_collect_soft();
+        }
+        if (sb_gc_used_bytes() + size > sb_gc_max_heap) {
+            sb_gc_exhausted = 1;
+            if (may_fail) {
+                sb_gc_alarm = 1;
+                return NULL;
+            }
+        }
     }
     if (sb_gc_enabled) {
         if (sb_gc_stress && __atomic_add_fetch(&sb_gc_stress_count, 1, __ATOMIC_RELAXED) % sb_gc_stress == 0) {
@@ -1705,9 +1848,21 @@ __attribute__((noinline)) static void *sb_gc_alloc_slow(size_t size, int kind) {
     }
     sb_gc_cache_t *cache = sb_gc_own_cache;
     void *p = NULL;
-    for (int attempt = 0; attempt < 2 && !p; attempt++) {
-        if (attempt > 0) {
+    // The system maps no more: collect, clear soft references, then use the
+    // reserve and have the caller throw.
+    for (int attempt = 0; attempt < 4 && !p; attempt++) {
+        if (attempt == 1) {
             sb_gc_collect();
+        } else if (attempt == 2) {
+            sb_gc_collect_soft();
+        } else if (attempt == 3) {
+            pthread_mutex_lock(&sb_gc_heap_mu);
+            int released = sb_gc_reserve_release();
+            pthread_mutex_unlock(&sb_gc_heap_mu);
+            if (!released) {
+                break;
+            }
+            sb_gc_exhausted = 1;
         }
         if (size <= SB_GC_SMALL_MAX && cache) {
             p = sb_gc_alloc_small(cache, size, kind);
@@ -1725,7 +1880,21 @@ __attribute__((noinline)) static void *sb_gc_alloc_slow(size_t size, int kind) {
         }
         pthread_mutex_unlock(&sb_gc_heap_mu);
     }
+    if (!p) {
+        sb_gc_exhausted = 1;
+    }
+    if (sb_gc_exhausted) {
+        sb_gc_alarm = 1;
+    } else if (!sb_gc_reserve && sb_gc_reserve_cycle != sb_gc_cycles) {
+        pthread_mutex_lock(&sb_gc_heap_mu);
+        sb_gc_reserve_fill();
+        pthread_mutex_unlock(&sb_gc_heap_mu);
+    }
     return p;
+}
+
+static inline void *sb_gc_alloc_slow(size_t size, int kind) {
+    return sb_gc_alloc_slow_or(size, kind, 0);
 }
 
 // Zeroed memory of `kind`, or NULL when the system is out of memory. Does not
@@ -1748,13 +1917,26 @@ static inline void *sb_gc_alloc(size_t size, int kind) {
     return sb_gc_alloc_slow(size, kind);
 }
 
+// Like sb_gc_alloc, for a caller that can throw without the memory (an array
+// that compiled code makes): NULL, with sb_gc_exhausted set, also when the
+// request does not fit below SPACEBOUND_MAX_HEAP. A program that asks for a
+// huge array then does not get the memory only to drop it.
+static inline void *sb_gc_alloc_or_fail(size_t size, int kind) {
+    if (sb_gc_max_heap && !sb_gc_limit_bypass
+        && sb_gc_used_bytes() + size > sb_gc_max_heap) {
+        return sb_gc_alloc_slow_or(size, kind, 1);
+    }
+    return sb_gc_alloc(size, kind);
+}
+
 // SPACEBOUND_GC=0 turns collection off, SPACEBOUND_GC_LOG=1 reports each one,
 // SPACEBOUND_GC_LOG=2 adds a line with the milliseconds of each phase,
 // SPACEBOUND_GC_STRESS=N collects every N allocations and moves all that can
 // move, SPACEBOUND_GC_VERIFY=1 checks each young collection,
 // SPACEBOUND_GC_MOVE=0 leaves all objects in place, and
 // SPACEBOUND_MAX_HEAP=<bytes|K|M|G> limits allocated plus live bytes and
-// raises OutOfMemoryError when a full collection cannot satisfy an allocation.
+// raises OutOfMemoryError when a full collection cannot satisfy an allocation,
+// nor one that clears soft references.
 // SPACEBOUND_GC_PERCENT=N collects after allocating N% of the live heap.
 static void sb_gc_start(void *stack_base) {
     const char *off = getenv("SPACEBOUND_GC");
@@ -1781,6 +1963,9 @@ static void sb_gc_start(void *stack_base) {
     }
     sb_gc_enabled = !(off && strcmp(off, "0") == 0);
     sb_gc_fill_classes();
+    pthread_mutex_lock(&sb_gc_heap_mu);
+    sb_gc_reserve_fill();
+    pthread_mutex_unlock(&sb_gc_heap_mu);
     if (!sb_gc_self) {
         sb_gc_thread_begin(sb_gc_add_thread(NULL), stack_base);
     }

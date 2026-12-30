@@ -116,6 +116,39 @@ if [ -x "$NATIVE_OUT/HeapLimit" ]; then
   fi
 fi
 
+# Past the limit, an allocation throws OutOfMemoryError before the
+# constructor runs, and soft references are cleared before that (GC-005).
+check_limited() { # main limit stress...; the JVM runs with -Xmx<limit>
+  local main=$1 limit=$2 n
+  shift 2
+  "$SPACEBOUND" build -o "$NATIVE_OUT/$main" --main-class "$main" \
+    --jdk "$JAVA_HOME" "$CLASSES" >"$NATIVE_OUT/$main.build.log" 2>&1 || {
+    echo "FAIL $main: spacebound build failed"; tail -5 "$NATIVE_OUT/$main.build.log"; fail=1; return
+  }
+  java "-Xmx$limit" -cp "$CLASSES" "$main" >"$NATIVE_OUT/$main.jvm.out" 2>&1
+  run "max heap $limit" "$main" SPACEBOUND_MAX_HEAP="$limit"
+  for n in "$@"; do
+    run "max heap $limit stress=$n" "$main" SPACEBOUND_MAX_HEAP="$limit" SPACEBOUND_GC_STRESS="$n" SPACEBOUND_GC_VERIFY=1
+  done
+}
+check_limited OutOfMemory 64m
+check_limited SoftCache 64m 1000 97
+# Without a heap limit, when the system maps no more: the emergency reserve
+# lets the error be thrown and caught. macOS does not enforce ulimit -v.
+if [ "$(uname -s)" = Linux ] && [ -x "$NATIVE_OUT/OutOfMemory" ]; then
+  code=0
+  (ulimit -v 393216; exec "$NATIVE_OUT/OutOfMemory") >"$NATIVE_OUT/OutOfMemory.ulimit.out" 2>&1 || code=$?
+  if [ "$code" != 0 ]; then
+    echo "FAIL OutOfMemory ulimit -v: exit $code"; tail -5 "$NATIVE_OUT/OutOfMemory.ulimit.out"; fail=1
+  elif ! cmp -s "$NATIVE_OUT/OutOfMemory.jvm.out" "$NATIVE_OUT/OutOfMemory.ulimit.out"; then
+    echo "FAIL OutOfMemory ulimit -v: output differs"
+    diff "$NATIVE_OUT/OutOfMemory.jvm.out" "$NATIVE_OUT/OutOfMemory.ulimit.out" | head -10 || true
+    fail=1
+  else
+    echo "ok OutOfMemory ulimit -v"
+  fi
+fi
+
 # Objects that never leave their method are not in the heap.
 if SPACEBOUND_GC_LOG=1 "$NATIVE_OUT/NoGarbage" 2>&1 | grep "gc 1:"; then
   echo "FAIL NoGarbage: collects"; fail=1

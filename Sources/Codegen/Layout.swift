@@ -1870,19 +1870,26 @@ public func referenceOffsets(of className: String, hierarchy: ClassHierarchy) ->
     return offsets.sorted()
 }
 
-/// Where the collector finds the referent and the queue of a weak or phantom
-/// reference, or nil for any other class. A soft reference counts as strong:
-/// it must only be cleared before memory runs out, which ends the process.
-func weakReferenceOffsets(of className: String, hierarchy: ClassHierarchy) -> (referent: Int, queue: Int)? {
+/// Set in the count of a soft reference's map before it is negated:
+/// SPACEBOUND_GC_REFS_SOFT in spacebound_runtime.c.
+let softReferenceFlag = 0x4000_0000
+
+/// Where the collector finds the referent and the queue of a weak, soft or
+/// phantom reference, or nil for any other class. The collector treats a soft
+/// reference as strong except in the collection that clears them before it
+/// reports OutOfMemoryError.
+func weakReferenceOffsets(
+    of className: String, hierarchy: ClassHierarchy
+) -> (referent: Int, queue: Int, soft: Bool)? {
     let chain = hierarchy.superclassChain(of: className)
-    guard chain.contains(referenceOwner), !chain.contains("java/lang/ref/SoftReference"),
+    guard chain.contains(referenceOwner),
         let layout = try? instanceLayout(
             of: referenceOwner, hierarchy: hierarchy,
             context: MethodContext(className: referenceOwner, methodName: "", descriptor: "")),
         let referent = layout.fields["referent:Ljava/lang/Object;"],
         let queue = layout.fields["queue:Ljava/lang/ref/ReferenceQueue;"]
     else { return nil }
-    return (referent.byteOffset, queue.byteOffset)
+    return (referent.byteOffset, queue.byteOffset, chain.contains("java/lang/ref/SoftReference"))
 }
 
 // MARK: - Vtable numbering
