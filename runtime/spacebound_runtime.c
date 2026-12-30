@@ -12812,9 +12812,23 @@ static int image_copy_open(const char *path, int flags) {
     return fd;
 }
 
+// A directory of the image that this thread has opened, to list it: the JDK for
+// Linux opens a directory and gives the descriptor to fdopendir. The descriptor
+// is of "/", so that reading it fails as reading a directory does.
+static _Thread_local int image_directory_fd = -1;
+static _Thread_local long long image_directory_path;
+
 int spacebound_nio_open(long long path, int flags, int mode) {
     int fd;
+    image_directory_fd = -1;
     if (is_image_path(PATH(path))) {
+        struct stat st;
+        if ((flags & O_ACCMODE) == O_RDONLY && file_stat(PATH(path), &st) == 0 && S_ISDIR(st.st_mode)) {
+            NIO_CALL(fd, open("/", O_RDONLY | O_CLOEXEC));
+            image_directory_fd = fd;
+            image_directory_path = path;
+            return fd;
+        }
         return image_copy_open(PATH(path), flags);
     }
     NIO_CALL(fd, open(PATH(path), flags | O_CLOEXEC, (mode_t)mode));
@@ -13021,6 +13035,11 @@ int spacebound_nio_getlinelen(long long file) {
 }
 
 long long spacebound_nio_fdopendir(int fd) {
+    if (fd >= 0 && fd == image_directory_fd) {
+        image_directory_fd = -1;
+        close(fd);
+        return spacebound_nio_opendir(image_directory_path);
+    }
     DIR *dir = fdopendir(fd);
     if (!dir) {
         nio_errno = errno;
