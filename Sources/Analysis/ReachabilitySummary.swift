@@ -26,6 +26,7 @@ enum ScanAction: Sendable {
     case noteConstantOwner(owner: String, name: String, descriptor: String)
     case deadSkipped(MethodRef)
     case keepCharsets
+    case keepBaseCharsets
     case notePrintStreams
     case noteStandardStreams
     case serviceHint(ReachabilityHint)
@@ -419,6 +420,8 @@ private func writeAction(_ action: ScanAction, to writer: inout SummaryWriter) {
         writer.u8(34); writer.string(owner); writer.string(name); writer.string(descriptor); writer.int(offset)
     case .passedName(let slot):
         writer.u8(35); writer.int(slot)
+    case .keepBaseCharsets:
+        writer.u8(36)
     }
 }
 
@@ -477,6 +480,8 @@ private func decodeAction(_ reader: inout SummaryReader) -> ScanAction? {
         return .deadSkipped(ref)
     case 16:
         return .keepCharsets
+    case 36:
+        return .keepBaseCharsets
     case 17:
         return .notePrintStreams
     case 18:

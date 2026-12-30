@@ -88,6 +88,7 @@ javac --release 21 -d "$FIX/build/java21" "$FIX"/java21/*.java
 cp -R "$FIX/java21/words" "$FIX/build/java21"
 for main in DateFormats EverydayMethods RandomNumbers TextSearch OpenConcurrency OpenStreams OpenText OpenBuffers OpenFiles OpenSystem OpenWalk Channels Cleaners MappedFiles VirtualThreads ProgramEnd LocaleParts Bundles ThreadTraces NoParameters EndingFiles JarConnections GenericTexts Interfaces LoaderPackages NamedMethods Management ModuleLayers ModuleChanges ConstantFields SignatureTypes SharedReads \
   FormatArguments FormatByReference FormatByInterface FormatInField FormatInLambda LambdaClasses ZipFileSystems Charsets DisplayNames SystemStreams StandardInput Processes Deadlocks InheritedFields ParentTypes SpecialCalls ObjectCalls Encryption PublicKeys ThreadDetails HttpClients ArrayTypes SystemFigures ResourceTimes InheritedByInterface InterfaceSuper NamedStatics OtherModules WebServers FastArithmetic InterfaceRefs NamedLookups; do CHECKS+=("$main $main $FIX/build/java21"); done
+CHECKS+=("ConstantCharsets ConstantCharsets $FIX/build/java21")
 CHECKS+=("MoreCharsets-once MoreCharsets $FIX/build/java21" "SocketExtras SocketExtras $FIX/build/java21")
 CHECKS+=("NamesByDns NamesByDns $FIX/build/java21")
 # A program brings its own charset, as a service.

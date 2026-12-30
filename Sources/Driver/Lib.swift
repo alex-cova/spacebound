@@ -341,6 +341,7 @@ public func runLib(_ request: LibRequest) throws {
             libFeatures.merge(LibRuntimeFeatures(
                 readsGenerics: reachability.readsGenerics,
                 convertsCharsets: reachability.convertsCharsets,
+                findsOtherCharsets: reachability.findsOtherCharsets,
                 findsResources: reachability.findsResources,
                 makesProxies: reachability.makesProxies))
         }

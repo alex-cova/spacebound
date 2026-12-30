@@ -387,6 +387,7 @@ private struct PackProbeDeadInvoke: Decodable {
 private struct PackProbeFeatures: Decodable {
     var reads_generics: Bool?
     var converts_charsets: Bool?
+    var finds_other_charsets: Bool?
     var finds_resources: Bool?
     var makes_proxies: Bool?
 }
@@ -712,6 +713,7 @@ public func runPackCreate(_ request: PackCreateRequest) throws -> PackCreateOutc
             probeFeatures = LibRuntimeFeatures(
                 readsGenerics: features.reads_generics ?? false,
                 convertsCharsets: features.converts_charsets ?? false,
+                findsOtherCharsets: features.finds_other_charsets ?? false,
                 findsResources: features.finds_resources ?? false,
                 makesProxies: features.makes_proxies ?? false)
         }

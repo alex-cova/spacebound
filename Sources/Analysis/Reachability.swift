@@ -54,6 +54,8 @@ public struct ReachabilityResult: Sendable, Equatable {
     public var classesOfJDK: Set<String> = []
     /// Whether the program can get a charset that the runtime does not know.
     public var convertsCharsets = false
+    /// A lookup by name can reach a charset that `java.base` does not have.
+    public var findsOtherCharsets = false
     /// Classes of the JDK with methods that expressions may call.
     public var classesOfExpressions: Set<String> = []
     /// Whether the code makes dynamic proxies.
@@ -1893,19 +1895,53 @@ public final class ReachabilitySession {
     /// The JDK finds a charset by name in a table, which has the names of
     /// classes. Those that `StandardCharsets` has fields for are there anyway.
     var keepsCharsets = false
+    var keepsBaseCharsets = false
+    var baseCharsetNames: Set<String>?
+
+    /// Keep what a lookup of `name` can find. A constant that `java.base` knows
+    /// needs nothing of `jdk.charsets`.
+    func keepCharsets(namedBy name: String?) {
+        guard let name else { return keepCharsets() }
+        if standardCharsetNames.contains(name) { return }
+        if namesOfBaseCharsets().contains(name) { keepBaseCharsets() } else { keepCharsets() }
+    }
+
+    /// The names that `java.base` of this JDK has, aliases among them.
+    func namesOfBaseCharsets() -> Set<String> {
+        if let baseCharsetNames { return baseCharsetNames }
+        var names = Set<String>()
+        for table in ["sun/nio/cs/StandardCharsets$Aliases", "sun/nio/cs/StandardCharsets$Classes"] {
+            ensureLoaded(table)
+            guard let file = hierarchy.classes[table] else { continue }
+            names.formUnion(preHashedKeys(of: file))
+        }
+        baseCharsetNames = names
+        return names
+    }
+
+    func keepBaseCharsets() {
+        record(.keepBaseCharsets) {
+        guard !keepsBaseCharsets else { return }
+        keepsBaseCharsets = true
+        keepCharsets(namedIn: "sun/nio/cs/StandardCharsets$Classes", package: "sun/nio/cs/")
+        result.convertsCharsets = true
+        for ref in StringCharsets.methods { noteCall(ref) }
+        }
+    }
+
     func keepCharsets() {
         record(.keepCharsets) {
         guard !keepsCharsets else { return }
         keepsCharsets = true
-        keepCharsets(namedIn: "sun/nio/cs/StandardCharsets$Classes", package: "sun/nio/cs/")
+        keepBaseCharsets()
         // The JDK finds this one of `jdk.charsets` as a service.
         let others = "sun/nio/cs/ext/ExtendedCharsets"
         keepCharsets(namedIn: others, package: "sun/nio/cs/ext/")
         var hint = ReachabilityHint(type: others)
         hint.publicConstructors = true
         follow(hint)
-        result.convertsCharsets = true
-        for ref in StringCharsets.methods { noteCall(ref) }
+        result.findsOtherCharsets = true
+        noteCall(StringCharsets.finder)
         }
     }
 
@@ -2255,6 +2291,7 @@ public final class ReachabilitySession {
             noteConstantOwner(of: MemberTarget(owner: owner, name: name, descriptor: descriptor))
         case .deadSkipped(let target): noteDeadSkipped(target)
         case .keepCharsets: keepCharsets()
+        case .keepBaseCharsets: keepBaseCharsets()
         case .notePrintStreams: notePrintStreams()
         case .noteStandardStreams: applyStandardStreams()
         case .serviceHint(let hint): applyServiceHint(hint)
@@ -2505,10 +2542,9 @@ public final class ReachabilitySession {
                     }
                 }
                 if takesCharsetName(owner: target.owner, name: target.name, descriptor: target.descriptor),
-                    !isPlatformClassName(ref.className) || ref.className.hasPrefix("com/sun/"),
-                    !namesStandardCharset(byCallAt: insn.offset, in: method, of: classFile)
+                    !isPlatformClassName(ref.className) || ref.className.hasPrefix("com/sun/")
                 {
-                    keepCharsets()
+                    keepCharsets(namedBy: constantCharsetName(byCallAt: insn.offset, in: method, of: classFile))
                 }
                 if target.owner == "java/lang/reflect/Method", target.name == "getName",
                     !isPlatformClassName(ref.className),

@@ -1580,8 +1580,12 @@ public enum StringCharsets {
     public static let methods = [
         ("java/lang/StringCharsets", "encode", "(Ljava/lang/String;Ljava/lang/Object;)[B"),
         ("java/lang/StringCharsets", "decode", "([BIILjava/lang/Object;)Ljava/lang/String;"),
-        ("java/nio/charset/OtherCharsets", "find", "(Ljava/lang/String;)Ljava/nio/charset/Charset;"),
     ].map { MethodRef(className: $0.0, name: $0.1, descriptor: $0.2) }
+
+    /// The one that looks for a charset that `java.base` doesn't have.
+    public static let finder = MethodRef(
+        className: "java/nio/charset/OtherCharsets", name: "find",
+        descriptor: "(Ljava/lang/String;)Ljava/nio/charset/Charset;")
 }
 
 /// Whether this method of the JDK looks for a charset by its name.
@@ -1604,15 +1608,36 @@ func takesCharsetName(owner: String, name: String, descriptor: String) -> Bool {
     }
 }
 
-/// Whether the last argument of a call is a constant that names a charset
-/// which every program has.
-func namesStandardCharset(byCallAt offset: Int, in method: MethodInfo, of classFile: ClassFile) -> Bool {
+/// The last argument of a call, in lower case, if it is a constant. That is the
+/// name of the charset for the methods of `takesCharsetName`.
+func constantCharsetName(byCallAt offset: Int, in method: MethodInfo, of classFile: ClassFile) -> String? {
     guard case .constant(let name)? = operands(ofCallAt: offset, in: method, of: classFile)?.operands.last else {
-        return false
+        return nil
     }
-    return [
-        "utf-8", "utf8", "us-ascii", "ascii", "iso-8859-1", "iso8859_1", "latin1", "utf-16", "utf-16be", "utf-16le",
-    ].contains(name.lowercased())
+    return name.lowercased()
+}
+
+/// The names of the charsets that every program has.
+let standardCharsetNames: Set<String> = [
+    "utf-8", "utf8", "us-ascii", "ascii", "iso-8859-1", "iso8859_1", "latin1", "utf-16", "utf-16be", "utf-16le",
+]
+
+/// The keys of a `sun.util.PreHashedMap` that the JDK generates: each entry
+/// stores its key at index 0 of an array.
+func preHashedKeys(of table: ClassFile) -> Set<String> {
+    var keys = Set<String>()
+    for method in table.methods {
+        guard let code = method.code else { continue }
+        for (first, second) in zip(code.instructions, code.instructions.dropFirst())
+        where first.opcode == .iconst0 {
+            guard case .constantPool(let index) = second.operand,
+                case .string(let text)? = try? table.pool.entry(at: index, source: table.thisClass),
+                let key = try? table.pool.utf8(at: text, source: table.thisClass)
+            else { continue }
+            keys.insert(key)
+        }
+    }
+    return keys
 }
 
 /// What the call at `offset` finds, if a constant of the same block says in

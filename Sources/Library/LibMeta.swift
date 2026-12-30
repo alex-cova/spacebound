@@ -97,15 +97,19 @@ public struct OpenJDKClassProvenance: Sendable, Codable {
 public struct LibRuntimeFeatures: Sendable, Codable, Hashable {
     public var readsGenerics: Bool
     public var convertsCharsets: Bool
+    /// Optional, for metadata written before it.
+    public var findsOtherCharsets: Bool?
     public var findsResources: Bool
     public var makesProxies: Bool
 
     public init(
         readsGenerics: Bool = false, convertsCharsets: Bool = false,
+        findsOtherCharsets: Bool = false,
         findsResources: Bool = false, makesProxies: Bool = false
     ) {
         self.readsGenerics = readsGenerics
         self.convertsCharsets = convertsCharsets
+        self.findsOtherCharsets = findsOtherCharsets
         self.findsResources = findsResources
         self.makesProxies = makesProxies
     }
@@ -113,6 +117,7 @@ public struct LibRuntimeFeatures: Sendable, Codable, Hashable {
     public mutating func merge(_ other: LibRuntimeFeatures) {
         readsGenerics = readsGenerics || other.readsGenerics
         convertsCharsets = convertsCharsets || other.convertsCharsets
+        findsOtherCharsets = findsOtherCharsets == true || other.findsOtherCharsets == true
         findsResources = findsResources || other.findsResources
         makesProxies = makesProxies || other.makesProxies
     }

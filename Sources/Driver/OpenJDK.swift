@@ -1055,6 +1055,7 @@ private func reachabilityDifference(
     check("serviceProviders", fresh.serviceProviders, incremental.serviceProviders)
     check("classesOfJDK", fresh.classesOfJDK, incremental.classesOfJDK)
     check("convertsCharsets", fresh.convertsCharsets, incremental.convertsCharsets)
+    check("findsOtherCharsets", fresh.findsOtherCharsets, incremental.findsOtherCharsets)
     check("classesOfExpressions", fresh.classesOfExpressions, incremental.classesOfExpressions)
     check("makesProxies", fresh.makesProxies, incremental.makesProxies)
     check("proxiedPlatformInterfaces", fresh.proxiedPlatformInterfaces, incremental.proxiedPlatformInterfaces)

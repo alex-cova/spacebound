@@ -1142,6 +1142,7 @@ private func buildExecutable(
     // charset tables, resource lookup, dynamic proxies).
     if universe.libFeatures.readsGenerics { reachability.readsGenerics = true }
     if universe.libFeatures.convertsCharsets { reachability.convertsCharsets = true }
+    if universe.libFeatures.findsOtherCharsets == true { reachability.findsOtherCharsets = true }
     if universe.libFeatures.findsResources { reachability.findsResources = true }
     if universe.libFeatures.makesProxies { reachability.makesProxies = true }
     // Admitted JDK classes with assert statements compile asserts as disabled
@@ -1202,6 +1203,7 @@ private func buildExecutable(
             "features": [
                 "reads_generics": reachability.readsGenerics,
                 "converts_charsets": reachability.convertsCharsets,
+                "finds_other_charsets": reachability.findsOtherCharsets,
                 "finds_resources": reachability.findsResources,
                 "makes_proxies": reachability.makesProxies,
             ],
@@ -2029,7 +2031,7 @@ private func buildExecutable(
         mainMangled: mainMangled,
         mainGuard: initGuardClass(for: mainBinaryName, context: codegenContext).map(mangleGuard),
         context: codegenContext, generics: reachability.readsGenerics,
-        charsets: reachability.convertsCharsets, resources: resources,
+        charsets: reachability.convertsCharsets, otherCharsets: reachability.findsOtherCharsets, resources: resources,
         release: jdkRelease,
         outlines: try codegenContext.hasMemberClasses
             ? jdkCatalog.map { try outlines(of: reachability.classes, classes: reachability.classes.compactMap { workingClasses[$0] }, catalog: $0) } ?? []
@@ -2548,7 +2550,7 @@ struct ResourceImage {
 
 private func launcherSource(
     library: SwiftLibrary?, exports: ExportedAPI,
-    mainMangled: String, mainGuard: String?, context: CodegenContext, generics: Bool, charsets: Bool,
+    mainMangled: String, mainGuard: String?, context: CodegenContext, generics: Bool, charsets: Bool, otherCharsets: Bool,
     resources: ResourceImage, release: JDKRelease?, outlines: [ClassOutline],
     registrationSymbols: [String] = []
 ) -> String {
@@ -2580,9 +2582,13 @@ private func launcherSource(
     let converters = StringCharsets.methods.map {
         mangleMethod(className: $0.className, name: $0.name, descriptor: $0.descriptor)
     }
+    let finder = mangleMethod(
+        className: StringCharsets.finder.className, name: StringCharsets.finder.name,
+        descriptor: StringCharsets.finder.descriptor)
     if charsets {
-        lines.append("extern void *\(converters[0])(void *, void *), *\(converters[1])(void *, int, int, void *), *\(converters[2])(void *);")
+        lines.append("extern void *\(converters[0])(void *, void *), *\(converters[1])(void *, int, int, void *);")
     }
+    if otherCharsets { lines.append("extern void *\(finder)(void *);") }
     if !resources.entries.isEmpty {
         lines += [
             "#ifdef __APPLE__",
@@ -2628,7 +2634,10 @@ private func launcherSource(
     }
     if release != nil { lines.append("    spacebound_set_java_release(&java_release);") }
     if generics { lines.append("    spacebound_register_generics(&generics);") }
-    if charsets { lines.append("    spacebound_register_charsets(\(converters.joined(separator: ", ")));") }
+    if charsets {
+        let all = converters + [otherCharsets ? finder : "NULL"]
+        lines.append("    spacebound_register_charsets(\(all.joined(separator: ", ")));")
+    }
     if context.hasMemberClasses { lines.append("    spacebound_register_members();") }
     if context.hasCallClasses { lines.append("    spacebound_register_calls();") }
     if !outlines.isEmpty {
