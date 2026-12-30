@@ -1,0 +1,267 @@
+# RT-004 bench/rt004.sh output. macOS arm64 run first (host shared with other audit streams, load in the "# load" lines), then Linux arm64.
+# Command: SB_CHECK_TMP=/tmp/sb-rt004/tmp bench/rt004.sh <f5ef392 release spacebound> <audit/rt004 release spacebound>  (Linux: ... /usr/lib/jvm/java-21-openjdk-arm64 5)
+
+# 2026-12-29 17:42:36 Darwin arm64 ulimit -s 8176
+java version "21.0.11" 2026-04-21 LTS
+# load load averages: 58.46 65.50 50.39
+## StackDepth (frames before StackOverflowError)
+old-O0 case=main depth=74092
+old-O0 case=worker_default depth=4203
+old-O0 case=worker_stacksize_8m depth=4203
+old-O0 case=worker_stacksize_64m depth=4203
+old-O0 ulimit512 case=main depth=4021
+old-O0 ulimit512 case=worker_default depth=4203
+old-O0 ulimit512 case=worker_stacksize_8m depth=4203
+old-O0 ulimit512 case=worker_stacksize_64m depth=4203
+old-O2 case=main depth=259332
+old-O2 case=worker_default depth=14713
+old-O2 case=worker_stacksize_8m depth=14713
+old-O2 case=worker_stacksize_64m depth=14713
+old-O2 ulimit512 case=main depth=14084
+old-O2 ulimit512 case=worker_default depth=14713
+old-O2 ulimit512 case=worker_stacksize_8m depth=14713
+old-O2 ulimit512 case=worker_stacksize_64m depth=14713
+new-O0 case=main depth=74092
+new-O0 case=worker_default depth=74420
+new-O0 case=worker_stacksize_8m depth=74420
+new-O0 case=worker_stacksize_64m depth=598708
+new-O0 ulimit512 case=main depth=4021
+new-O0 ulimit512 case=worker_default depth=74420
+new-O0 ulimit512 case=worker_stacksize_8m depth=74420
+new-O0 ulimit512 case=worker_stacksize_64m depth=598708
+new-O2 case=main depth=259332
+new-O2 case=worker_default depth=260473
+new-O2 case=worker_stacksize_8m depth=260473
+new-O2 case=worker_stacksize_64m depth=2095481
+new-O2 ulimit512 case=main depth=14084
+new-O2 ulimit512 case=worker_default depth=260473
+new-O2 ulimit512 case=worker_stacksize_8m depth=260473
+new-O2 ulimit512 case=worker_stacksize_64m depth=2095481
+hotspot case=main depth=25911
+hotspot case=worker_default depth=123524
+hotspot case=worker_stacksize_8m depth=516740
+hotspot case=worker_stacksize_64m depth=4186756
+## ThreadOverhead (peak RSS KiB, start time per thread)
+# load load averages: 39.62 60.06 49.02
+round=1 cfg=old-O2 n=0 rss_kib=13584 us_per_thread_start=0.00
+round=1 cfg=new-O2 n=0 rss_kib=13520 us_per_thread_start=0.00
+round=1 cfg=old-O0 n=0 rss_kib=14416 us_per_thread_start=0.00
+round=1 cfg=new-O0 n=0 rss_kib=14448 us_per_thread_start=0.00
+round=1 cfg=hotspot n=0 rss_kib=48576 us_per_thread_start=0.00
+round=1 cfg=old-O2 n=1000 rss_kib=48864 us_per_thread_start=14.01
+round=1 cfg=new-O2 n=1000 rss_kib=48832 us_per_thread_start=14.05
+round=1 cfg=old-O0 n=1000 rss_kib=49776 us_per_thread_start=15.67
+round=1 cfg=new-O0 n=1000 rss_kib=49744 us_per_thread_start=19.30
+round=1 cfg=hotspot n=1000 rss_kib=107440 us_per_thread_start=33.58
+round=2 cfg=old-O2 n=0 rss_kib=13504 us_per_thread_start=0.00
+round=2 cfg=new-O2 n=0 rss_kib=13488 us_per_thread_start=0.00
+round=2 cfg=old-O0 n=0 rss_kib=14432 us_per_thread_start=0.00
+round=2 cfg=new-O0 n=0 rss_kib=14352 us_per_thread_start=0.00
+round=2 cfg=hotspot n=0 rss_kib=48928 us_per_thread_start=0.00
+round=2 cfg=old-O2 n=1000 rss_kib=50096 us_per_thread_start=13.48
+round=2 cfg=new-O2 n=1000 rss_kib=48976 us_per_thread_start=13.73
+round=2 cfg=old-O0 n=1000 rss_kib=49664 us_per_thread_start=15.09
+round=2 cfg=new-O0 n=1000 rss_kib=49696 us_per_thread_start=16.07
+round=2 cfg=hotspot n=1000 rss_kib=108128 us_per_thread_start=39.53
+round=3 cfg=old-O2 n=0 rss_kib=13600 us_per_thread_start=0.00
+round=3 cfg=new-O2 n=0 rss_kib=13472 us_per_thread_start=0.00
+round=3 cfg=old-O0 n=0 rss_kib=14464 us_per_thread_start=0.00
+round=3 cfg=new-O0 n=0 rss_kib=14464 us_per_thread_start=0.00
+round=3 cfg=hotspot n=0 rss_kib=48592 us_per_thread_start=0.00
+round=3 cfg=old-O2 n=1000 rss_kib=48864 us_per_thread_start=14.42
+round=3 cfg=new-O2 n=1000 rss_kib=48896 us_per_thread_start=15.70
+round=3 cfg=old-O0 n=1000 rss_kib=52400 us_per_thread_start=14.56
+round=3 cfg=new-O0 n=1000 rss_kib=49776 us_per_thread_start=19.11
+round=3 cfg=hotspot n=1000 rss_kib=107744 us_per_thread_start=32.95
+round=4 cfg=old-O2 n=0 rss_kib=13552 us_per_thread_start=0.00
+round=4 cfg=new-O2 n=0 rss_kib=13552 us_per_thread_start=0.00
+round=4 cfg=old-O0 n=0 rss_kib=14464 us_per_thread_start=0.00
+round=4 cfg=new-O0 n=0 rss_kib=14480 us_per_thread_start=0.00
+round=4 cfg=hotspot n=0 rss_kib=49504 us_per_thread_start=0.00
+round=4 cfg=old-O2 n=1000 rss_kib=48880 us_per_thread_start=13.44
+round=4 cfg=new-O2 n=1000 rss_kib=49856 us_per_thread_start=15.06
+round=4 cfg=old-O0 n=1000 rss_kib=49728 us_per_thread_start=14.43
+round=4 cfg=new-O0 n=1000 rss_kib=49824 us_per_thread_start=21.60
+round=4 cfg=hotspot n=1000 rss_kib=108560 us_per_thread_start=45.85
+round=5 cfg=old-O2 n=0 rss_kib=13488 us_per_thread_start=0.00
+round=5 cfg=new-O2 n=0 rss_kib=13568 us_per_thread_start=0.00
+round=5 cfg=old-O0 n=0 rss_kib=14496 us_per_thread_start=0.00
+round=5 cfg=new-O0 n=0 rss_kib=14448 us_per_thread_start=0.00
+round=5 cfg=hotspot n=0 rss_kib=49568 us_per_thread_start=0.00
+round=5 cfg=old-O2 n=1000 rss_kib=48928 us_per_thread_start=14.29
+round=5 cfg=new-O2 n=1000 rss_kib=49024 us_per_thread_start=18.84
+round=5 cfg=old-O0 n=1000 rss_kib=49792 us_per_thread_start=13.66
+round=5 cfg=new-O0 n=1000 rss_kib=49760 us_per_thread_start=15.73
+round=5 cfg=hotspot n=1000 rss_kib=107568 us_per_thread_start=82.96
+round=6 cfg=old-O2 n=0 rss_kib=13504 us_per_thread_start=0.00
+round=6 cfg=new-O2 n=0 rss_kib=13472 us_per_thread_start=0.00
+round=6 cfg=old-O0 n=0 rss_kib=14400 us_per_thread_start=0.00
+round=6 cfg=new-O0 n=0 rss_kib=14448 us_per_thread_start=0.00
+round=6 cfg=hotspot n=0 rss_kib=48640 us_per_thread_start=0.00
+round=6 cfg=old-O2 n=1000 rss_kib=48928 us_per_thread_start=14.10
+round=6 cfg=new-O2 n=1000 rss_kib=48896 us_per_thread_start=13.50
+round=6 cfg=old-O0 n=1000 rss_kib=49904 us_per_thread_start=13.80
+round=6 cfg=new-O0 n=1000 rss_kib=50720 us_per_thread_start=12.82
+round=6 cfg=hotspot n=1000 rss_kib=108144 us_per_thread_start=35.08
+round=7 cfg=old-O2 n=0 rss_kib=13552 us_per_thread_start=0.00
+round=7 cfg=new-O2 n=0 rss_kib=13392 us_per_thread_start=0.00
+round=7 cfg=old-O0 n=0 rss_kib=14336 us_per_thread_start=0.00
+round=7 cfg=new-O0 n=0 rss_kib=14448 us_per_thread_start=0.00
+round=7 cfg=hotspot n=0 rss_kib=48720 us_per_thread_start=0.00
+round=7 cfg=old-O2 n=1000 rss_kib=48864 us_per_thread_start=15.12
+round=7 cfg=new-O2 n=1000 rss_kib=48832 us_per_thread_start=13.80
+round=7 cfg=old-O0 n=1000 rss_kib=49680 us_per_thread_start=14.22
+round=7 cfg=new-O0 n=1000 rss_kib=49728 us_per_thread_start=13.87
+round=7 cfg=hotspot n=1000 rss_kib=108048 us_per_thread_start=32.47
+SUMMARY threadoverhead old-O2: rss n0 median=13552 KiB n1000 median=48880 KiB (min 48864 max 50096) per_thread=35.3 KiB start median=14.10 us/thread (min 13.44 max 15.12) runs=7
+SUMMARY threadoverhead new-O2: rss n0 median=13488 KiB n1000 median=48896 KiB (min 48832 max 49856) per_thread=35.4 KiB start median=14.05 us/thread (min 13.50 max 18.84) runs=7
+SUMMARY threadoverhead old-O0: rss n0 median=14432 KiB n1000 median=49776 KiB (min 49664 max 52400) per_thread=35.3 KiB start median=14.43 us/thread (min 13.66 max 15.67) runs=7
+SUMMARY threadoverhead new-O0: rss n0 median=14448 KiB n1000 median=49760 KiB (min 49696 max 50720) per_thread=35.3 KiB start median=16.07 us/thread (min 12.82 max 21.60) runs=7
+SUMMARY threadoverhead hotspot: rss n0 median=48720 KiB n1000 median=108048 KiB (min 107440 max 108560) per_thread=59.3 KiB start median=35.08 us/thread (min 32.47 max 82.96) runs=7
+## AllocLoop escape16 100000000 at -O2 (ns per allocation)
+# load load averages: 32.78 56.74 48.14
+round=1 cfg=old-O2 ns_per_alloc=8.668
+round=1 cfg=new-O2 ns_per_alloc=8.651
+round=2 cfg=old-O2 ns_per_alloc=9.516
+round=2 cfg=new-O2 ns_per_alloc=8.159
+round=3 cfg=old-O2 ns_per_alloc=8.496
+round=3 cfg=new-O2 ns_per_alloc=8.044
+round=4 cfg=old-O2 ns_per_alloc=7.797
+round=4 cfg=new-O2 ns_per_alloc=7.945
+round=5 cfg=old-O2 ns_per_alloc=8.996
+round=5 cfg=new-O2 ns_per_alloc=7.923
+round=6 cfg=old-O2 ns_per_alloc=8.007
+round=6 cfg=new-O2 ns_per_alloc=8.075
+round=7 cfg=old-O2 ns_per_alloc=7.977
+round=7 cfg=new-O2 ns_per_alloc=8.421
+SUMMARY allocloop escape16 -O2: old median=8.496 new median=8.075 ns/alloc (-5.0%)
+# load load averages: 29.07 54.75 47.58
+
+######## Linux arm64 (scripts/linux-check.sh, Docker swift:6.2-noble, 4 CPUs; old built from f5ef392 in the container)
+# 2026-12-30 00:06:32 Linux aarch64 ulimit -s 8192
+openjdk version "21.0.13.1" 2026-11-17
+# load load average: 1.74, 2.16, 1.79
+## StackDepth (frames before StackOverflowError)
+old-O0 case=main depth=86666
+old-O0 case=worker_default depth=86500
+old-O0 case=worker_stacksize_8m depth=86500
+old-O0 case=worker_stacksize_64m depth=86500
+old-O0 ulimit512 case=main depth=4735
+old-O0 ulimit512 case=worker_default depth=4580
+old-O0 ulimit512 case=worker_stacksize_8m depth=4580
+old-O0 ulimit512 case=worker_stacksize_64m depth=4580
+old-O2 case=main depth=173338
+old-O2 case=worker_default depth=173001
+old-O2 case=worker_stacksize_8m depth=173001
+old-O2 case=worker_stacksize_64m depth=173001
+old-O2 ulimit512 case=main depth=9515
+old-O2 ulimit512 case=worker_default depth=9161
+old-O2 ulimit512 case=worker_stacksize_8m depth=9161
+old-O2 ulimit512 case=worker_stacksize_64m depth=9161
+new-O0 case=main depth=86641
+new-O0 case=worker_default depth=86500
+new-O0 case=worker_stacksize_8m depth=86500
+new-O0 case=worker_stacksize_64m depth=698169
+new-O0 ulimit512 case=main depth=4744
+new-O0 ulimit512 case=worker_default depth=86500
+new-O0 ulimit512 case=worker_stacksize_8m depth=86500
+new-O0 ulimit512 case=worker_stacksize_64m depth=698169
+new-O2 case=main depth=173325
+new-O2 case=worker_default depth=173001
+new-O2 case=worker_stacksize_8m depth=173001
+new-O2 case=worker_stacksize_64m depth=1396340
+new-O2 ulimit512 case=main depth=9500
+new-O2 ulimit512 case=worker_default depth=173001
+new-O2 ulimit512 case=worker_stacksize_8m depth=173001
+new-O2 ulimit512 case=worker_stacksize_64m depth=1396340
+hotspot case=main depth=24777
+hotspot case=worker_default depth=123930
+hotspot case=worker_stacksize_8m depth=517914
+hotspot case=worker_stacksize_64m depth=4187930
+## ThreadOverhead (peak RSS KiB, start time per thread)
+# load load average: 1.89, 2.17, 1.80
+round=1 cfg=old-O2 n=0 rss_kib=9924 us_per_thread_start=0.00
+round=1 cfg=new-O2 n=0 rss_kib=9836 us_per_thread_start=0.00
+round=1 cfg=old-O0 n=0 rss_kib=9724 us_per_thread_start=0.00
+round=1 cfg=new-O0 n=0 rss_kib=11740 us_per_thread_start=0.00
+round=1 cfg=hotspot n=0 rss_kib=48524 us_per_thread_start=0.00
+round=1 cfg=old-O2 n=1000 rss_kib=41944 us_per_thread_start=16.90
+round=1 cfg=new-O2 n=1000 rss_kib=44100 us_per_thread_start=17.26
+round=1 cfg=old-O0 n=1000 rss_kib=43600 us_per_thread_start=16.05
+round=1 cfg=new-O0 n=1000 rss_kib=47172 us_per_thread_start=16.53
+round=1 cfg=hotspot n=1000 rss_kib=94884 us_per_thread_start=49.38
+round=2 cfg=old-O2 n=0 rss_kib=7928 us_per_thread_start=0.00
+round=2 cfg=new-O2 n=0 rss_kib=9840 us_per_thread_start=0.00
+round=2 cfg=old-O0 n=0 rss_kib=9724 us_per_thread_start=0.00
+round=2 cfg=new-O0 n=0 rss_kib=11744 us_per_thread_start=0.00
+round=2 cfg=hotspot n=0 rss_kib=48524 us_per_thread_start=0.00
+round=2 cfg=old-O2 n=1000 rss_kib=44096 us_per_thread_start=16.50
+round=2 cfg=new-O2 n=1000 rss_kib=43964 us_per_thread_start=16.16
+round=2 cfg=old-O0 n=1000 rss_kib=43616 us_per_thread_start=16.36
+round=2 cfg=new-O0 n=1000 rss_kib=47148 us_per_thread_start=16.20
+round=2 cfg=hotspot n=1000 rss_kib=97664 us_per_thread_start=51.26
+round=3 cfg=old-O2 n=0 rss_kib=11884 us_per_thread_start=0.00
+round=3 cfg=new-O2 n=0 rss_kib=9848 us_per_thread_start=0.00
+round=3 cfg=old-O0 n=0 rss_kib=13448 us_per_thread_start=0.00
+round=3 cfg=new-O0 n=0 rss_kib=9724 us_per_thread_start=0.00
+round=3 cfg=hotspot n=0 rss_kib=48712 us_per_thread_start=0.00
+round=3 cfg=old-O2 n=1000 rss_kib=42080 us_per_thread_start=16.51
+round=3 cfg=new-O2 n=1000 rss_kib=45516 us_per_thread_start=16.43
+round=3 cfg=old-O0 n=1000 rss_kib=43616 us_per_thread_start=16.98
+round=3 cfg=new-O0 n=1000 rss_kib=43740 us_per_thread_start=16.73
+round=3 cfg=hotspot n=1000 rss_kib=128088 us_per_thread_start=50.02
+round=4 cfg=old-O2 n=0 rss_kib=7932 us_per_thread_start=0.00
+round=4 cfg=new-O2 n=0 rss_kib=7932 us_per_thread_start=0.00
+round=4 cfg=old-O0 n=0 rss_kib=13660 us_per_thread_start=0.00
+round=4 cfg=new-O0 n=0 rss_kib=9712 us_per_thread_start=0.00
+round=4 cfg=hotspot n=0 rss_kib=46608 us_per_thread_start=0.00
+round=4 cfg=old-O2 n=1000 rss_kib=41824 us_per_thread_start=16.72
+round=4 cfg=new-O2 n=1000 rss_kib=41952 us_per_thread_start=16.55
+round=4 cfg=old-O0 n=1000 rss_kib=43604 us_per_thread_start=16.05
+round=4 cfg=new-O0 n=1000 rss_kib=43608 us_per_thread_start=16.19
+round=4 cfg=hotspot n=1000 rss_kib=103760 us_per_thread_start=48.38
+round=5 cfg=old-O2 n=0 rss_kib=7932 us_per_thread_start=0.00
+round=5 cfg=new-O2 n=0 rss_kib=7932 us_per_thread_start=0.00
+round=5 cfg=old-O0 n=0 rss_kib=9724 us_per_thread_start=0.00
+round=5 cfg=new-O0 n=0 rss_kib=9724 us_per_thread_start=0.00
+round=5 cfg=hotspot n=0 rss_kib=44720 us_per_thread_start=0.00
+round=5 cfg=old-O2 n=1000 rss_kib=42080 us_per_thread_start=16.39
+round=5 cfg=new-O2 n=1000 rss_kib=41824 us_per_thread_start=16.46
+round=5 cfg=old-O0 n=1000 rss_kib=43616 us_per_thread_start=17.44
+round=5 cfg=new-O0 n=1000 rss_kib=45496 us_per_thread_start=16.16
+round=5 cfg=hotspot n=1000 rss_kib=110404 us_per_thread_start=47.48
+SUMMARY threadoverhead old-O2: rss n0 median=7932 KiB n1000 median=42080 KiB (min 41824 max 44096) per_thread=34.1 KiB start median=16.51 us/thread (min 16.39 max 16.90) runs=5
+SUMMARY threadoverhead new-O2: rss n0 median=9836 KiB n1000 median=43964 KiB (min 41824 max 45516) per_thread=34.1 KiB start median=16.46 us/thread (min 16.16 max 17.26) runs=5
+SUMMARY threadoverhead old-O0: rss n0 median=9724 KiB n1000 median=43616 KiB (min 43600 max 43616) per_thread=33.9 KiB start median=16.36 us/thread (min 16.05 max 17.44) runs=5
+SUMMARY threadoverhead new-O0: rss n0 median=9724 KiB n1000 median=45496 KiB (min 43608 max 47172) per_thread=35.8 KiB start median=16.20 us/thread (min 16.16 max 16.73) runs=5
+SUMMARY threadoverhead hotspot: rss n0 median=48524 KiB n1000 median=103760 KiB (min 94884 max 128088) per_thread=55.2 KiB start median=49.38 us/thread (min 47.48 max 51.26) runs=5
+## AllocLoop escape16 100000000 at -O2 (ns per allocation)
+# load load average: 1.47, 2.06, 1.77
+round=1 cfg=old-O2 ns_per_alloc=3.446
+round=1 cfg=new-O2 ns_per_alloc=3.408
+round=2 cfg=old-O2 ns_per_alloc=3.385
+round=2 cfg=new-O2 ns_per_alloc=3.385
+round=3 cfg=old-O2 ns_per_alloc=3.424
+round=3 cfg=new-O2 ns_per_alloc=3.401
+round=4 cfg=old-O2 ns_per_alloc=3.421
+round=4 cfg=new-O2 ns_per_alloc=3.524
+round=5 cfg=old-O2 ns_per_alloc=3.444
+round=5 cfg=new-O2 ns_per_alloc=3.468
+SUMMARY allocloop escape16 -O2: old median=3.424 new median=3.408 ns/alloc (-0.5%)
+# load load average: 1.44, 2.04, 1.77
+
+######## Linux check-gc (filtered)
+==> set -o pipefail; scripts/check-gc.sh | grep -E "ThreadStacks|GcThreads|core|peak|GC "
+ok core
+ok GcThreads off
+ok GcThreads on
+ok GcThreads stress=1000
+ok GcThreads stress=97
+ok ThreadStacks off
+ok ThreadStacks on
+ok ThreadStacks stress=1000
+ok ThreadStacks stress=97
+peak: 101 MB
+ok peak memory
+GC PASSED
+passed  set -o pipefail; scripts/check-gc.sh | grep -E "ThreadStacks|GcThreads|core|peak|GC "

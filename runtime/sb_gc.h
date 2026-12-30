@@ -150,6 +150,7 @@ typedef struct sb_gc_thread {
     void **runs;
     uintptr_t frame; // where it stopped
     const char *stack_limit;
+    const char *stack_end; // lowest address of the stack; NULL if unknown
     _Atomic(const char *) *stack_check;
 } sb_gc_thread_t;
 
@@ -698,11 +699,15 @@ __attribute__((noinline)) static void sb_gc_missed(void *obj) {
 }
 
 // Compiled code puts an object that never leaves its method on the stack. The
-// heap must not refer to one, nor to where one was. Threads can have more
-// stack than this, but what is near is enough to find a mistake.
+// heap must not refer to one, nor to where one was. A thread whose stack
+// bounds are unknown is checked for the 512 KiB below its base.
 __attribute__((noinline)) static void sb_gc_check_outside(void *obj) {
     for (sb_gc_thread_t *t = sb_gc_threads; t; t = t->next) {
-        if (t->stack_base && (char *)obj < t->stack_base && (char *)obj >= t->stack_base - (512 << 10)) {
+        if (!t->stack_base) {
+            continue;
+        }
+        const char *end = t->stack_end ? t->stack_end : t->stack_base - (512 << 10);
+        if ((char *)obj < t->stack_base && (const char *)obj >= end) {
             fprintf(stderr, "spacebound: gc: %s refers to %p, which is on the stack of a thread\n",
                     sb_gc_scanning ? sb_gc_name(sb_gc_scanning) : "a root", obj);
             abort();

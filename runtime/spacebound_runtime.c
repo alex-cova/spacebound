@@ -318,6 +318,7 @@ typedef struct {
     // What an interrupt runs, to close the channel that the thread is blocked
     // on. A Runnable, guarded by sleep_mu.
     void *on_interrupt;
+    size_t stack_size; // what the constructor asked for; 0 for the default
 } spacebound_thread_obj_t;
 
 // `threadObjectSize` in ThreadHooks.swift. Fields of a class that extends
@@ -1211,6 +1212,8 @@ _Thread_local _Atomic(const char *) spacebound_stack_limit = NULL;
 // once, before it runs compiled code. On Linux, that reads a file for the main
 // thread.
 static _Thread_local const char *stack_limit = NULL;
+// The lowest address of the stack, for the collector's checks.
+static _Thread_local const char *stack_end = NULL;
 
 // The bounds of the stack that runs this. Returns its base.
 static void *measure_stack(void) {
@@ -1218,6 +1221,7 @@ static void *measure_stack(void) {
     size_t size = 0;
     native_stack_bounds(&top, &size);
     stack_base = top;
+    stack_end = (char *)top - (ptrdiff_t)size;
     // Leave a margin so the throw path itself still has stack.
     stack_limit = (char *)top - (ptrdiff_t)size + 64 * 1024;
     atomic_store(&spacebound_stack_limit, stack_limit);
@@ -10626,6 +10630,7 @@ typedef struct {
 static void gc_add_thread_locals(sb_gc_thread_t *gc) {
     gc->runs = (void **)&run_calls;
     gc->stack_limit = stack_limit;
+    gc->stack_end = stack_end;
     gc->stack_check = &spacebound_stack_limit;
     follow_stop();
     sb_gc_add_thread_root(gc, &pending_obj);
@@ -10784,7 +10789,9 @@ static void leave_java(spacebound_thread_obj_t *t);
 static void *thread_trampoline(void *arg) {
     spacebound_thread_obj_t *t = arg;
     sb_gc_thread_t *gc = t->gc_thread;
-    sb_gc_thread_begin(gc, measure_stack());
+    void *base = measure_stack();
+    gc->stack_end = stack_end; // before the collector can scan this stack
+    sb_gc_thread_begin(gc, base);
 #ifdef __linux__
     t->task = gettid();
 #endif
@@ -10977,17 +10984,17 @@ void spacebound_thread_init_task_name(void *thread, void *target, void *name) {
 // With the bits of Thread.NO_INHERIT_THREAD_LOCALS and others.
 void spacebound_thread_init_builder(
     void *thread, void *group, void *name, int characteristics, void *target, long long stack_size, void *context) {
-    (void)stack_size;
     (void)context;
     ((spacebound_thread_obj_t *)thread)->group = group;
+    ((spacebound_thread_obj_t *)thread)->stack_size = stack_size > 0 ? (size_t)stack_size : 0;
     thread_init(thread, target, name, !(characteristics & 1 << 2));
 }
 
-// The size is only a hint.
+// The size is a minimum, as HotSpot reads it: 0 or less means the default.
 void spacebound_thread_init_group(
     void *thread, void *group, void *target, void *name, long long stack_size, int inherits_locals) {
-    (void)stack_size;
     ((spacebound_thread_obj_t *)thread)->group = group;
+    ((spacebound_thread_obj_t *)thread)->stack_size = stack_size > 0 ? (size_t)stack_size : 0;
     if (check_thread_name(name)) {
         thread_init(thread, target, name, inherits_locals);
     }
@@ -11080,6 +11087,29 @@ int spacebound_thread_priority(void *thread) {
     return ((spacebound_thread_obj_t *)thread)->priority;
 }
 
+// Every new thread gets at least this much stack. The platform defaults
+// differ (512 KiB on macOS, the stack rlimit with glibc, 128 KiB with musl);
+// 8 MiB is deeper than HotSpot's default of 1 MiB with its smaller frames. Only
+// what a thread uses becomes resident.
+#define THREAD_STACK_DEFAULT ((size_t)8 << 20)
+// Larger requests fail to map anyway; this keeps the rounding from overflowing.
+#define THREAD_STACK_MOST ((size_t)1 << 40)
+
+// The stack size for a thread that asked for `requested` bytes (0: no wish):
+// the larger of that and the default, in whole pages.
+static size_t thread_stack_size(size_t requested) {
+    size_t size = requested > THREAD_STACK_DEFAULT ? requested : THREAD_STACK_DEFAULT;
+    if (size > THREAD_STACK_MOST) {
+        size = THREAD_STACK_MOST;
+    }
+    if (size < (size_t)PTHREAD_STACK_MIN) {
+        size = PTHREAD_STACK_MIN;
+    }
+    long page = sysconf(_SC_PAGESIZE);
+    size_t unit = page > 0 ? (size_t)page : 16384;
+    return (size + unit - 1) / unit * unit;
+}
+
 void spacebound_thread_start(void *thread) {
     spacebound_thread_obj_t *t = thread;
     pthread_mutex_lock(&t->sleep_mu);
@@ -11097,7 +11127,16 @@ void spacebound_thread_start(void *thread) {
         count_lasting_thread(1);
     }
     count_thread(!lasts, 1);
-    if (pthread_create(&t->pthread, NULL, thread_trampoline, t) != 0) {
+    pthread_attr_t attr;
+    int made = pthread_attr_init(&attr);
+    if (made == 0) {
+        made = pthread_attr_setstacksize(&attr, thread_stack_size(t->stack_size));
+        if (made == 0) {
+            made = pthread_create(&t->pthread, &attr, thread_trampoline, t);
+        }
+        pthread_attr_destroy(&attr);
+    }
+    if (made != 0) {
         count_thread(!lasts, -1);
         if (lasts) {
             count_lasting_thread(-1);

@@ -60,6 +60,8 @@ check GcGraph 1000 97
 check GcArrays 1000 13
 check GcRuntime 1000 97
 check GcThreads 1000 97
+# New threads get at least 8 MiB of stack and a larger requested size.
+check ThreadStacks 1000 97
 check GcSockets 1000 7
 check GcStrings 1000 1
 check GcGenerations 1000 97

@@ -1,6 +1,6 @@
 // Recursion depth before StackOverflowError on the main thread and on a new
 // Thread (default stack size), plus a Thread created with an explicit
-// stackSize of 8 MiB. Usage: StackDepth
+// stackSize of 8 MiB and of 64 MiB. Usage: StackDepth
 public class StackDepth {
     static int depth;
 
@@ -30,5 +30,9 @@ public class StackDepth {
         big.start();
         big.join();
         System.out.println("case=worker_stacksize_8m depth=" + out[0]);
+        Thread huge = new Thread(null, () -> out[0] = measure(), "huge", 64L << 20);
+        huge.start();
+        huge.join();
+        System.out.println("case=worker_stacksize_64m depth=" + out[0]);
     }
 }
