@@ -143,9 +143,7 @@ func isFileSystemNoOp(owner: String, name: String) -> Bool {
     case ("jdk/internal/loader/BootLoader", "loadLibrary"), (bsdNatives, "initIDs"),
         ("java/io/UnixFileSystem", "initIDs"), ("java/io/FileCleanable", "cleanupClose0"),
         ("sun/nio/ch/IOUtil", "initIDs"), ("sun/nio/ch/FileKey", "initIDs"), ("sun/nio/ch/FileDispatcherImpl", "init0"),
-        ("java/nio/Bits", "reserveMemory"), ("java/nio/Bits", "unreserveMemory"),
-        // An interrupt does not close the channel a thread is blocked on.
-        ("java/nio/channels/spi/AbstractInterruptibleChannel", "blockedOn"):
+        ("java/nio/Bits", "reserveMemory"), ("java/nio/Bits", "unreserveMemory"):
         return true
     default: return isNetworkNoOp(owner: owner, name: name)
     }
