@@ -4180,9 +4180,15 @@ struct MethodEmitter {
             let isASCII = text.allSatisfy { $0 < 0x80 }
             var rest = text[...]
             while !rest.isEmpty {
-                let part = rest.prefix(255)
+                // A part ends between characters: the runtime decodes each
+                // part on its own.
+                var cut = min(255, rest.count)
+                while cut < rest.count, cut > 1, rest[rest.startIndex + cut] & 0xC0 == 0x80 {
+                    cut -= 1
+                }
+                let part = rest.prefix(cut)
                 recipeBytes += [UInt8(ascii: isASCII ? "t" : "u"), UInt8(part.count)] + part
-                rest = rest.dropFirst(255)
+                rest = rest.dropFirst(cut)
             }
             text.removeAll()
         }
@@ -6935,6 +6941,67 @@ struct MethodEmitter {
         return element
     }
 
+    /// String.length() of a non-null String: the field at
+    /// StringLayout.lengthOffset, which never changes after the runtime made
+    /// the String.
+    mutating func emitStringLength(_ string: String) -> String {
+        let at = fresh("%slenp")
+        emit("  \(at) = getelementptr i8, ptr \(string), i64 \(StringLayout.lengthOffset)")
+        let length = fresh("%slen")
+        emit("  \(length) = load i32, ptr \(at), align 4")
+        return length
+    }
+
+    /// String.charAt of a non-null String. An index in range reads the unit
+    /// in place; any other calls the runtime, which throws
+    /// StringIndexOutOfBoundsException. The unit is the low byte (Latin-1) or
+    /// both bytes (UTF-16) of the two bytes at value + (index << coder):
+    /// a Latin-1 value ends in a zero byte, so the second byte is always
+    /// there. Both targets are little-endian.
+    mutating func emitStringCharAt(_ string: String, index: String) -> String {
+        let length = emitStringLength(string)
+        let inRange = fresh("%sin")
+        emit("  \(inRange) = icmp ult i32 \(index), \(length)")
+        let fast = fresh("%SFast")
+        let slow = fresh("%SSlow")
+        let done = fresh("%SDone")
+        emit("  br i1 \(inRange), label \(fast), label \(slow)")
+        emit("\(fast.dropFirst()):")
+        let coderAt = fresh("%scdp")
+        emit("  \(coderAt) = getelementptr i8, ptr \(string), i64 \(StringLayout.coderOffset)")
+        let coder = fresh("%scd")
+        emit("  \(coder) = load i8, ptr \(coderAt), align 1")
+        let shift = fresh("%ssh")
+        emit("  \(shift) = zext i8 \(coder) to i64")
+        let wide = fresh("%six")
+        emit("  \(wide) = zext i32 \(index) to i64")
+        let offset = fresh("%sof")
+        emit("  \(offset) = shl i64 \(wide), \(shift)")
+        let value = fresh("%sval")
+        emit("  \(value) = getelementptr i8, ptr \(string), i64 \(StringLayout.valueOffset)")
+        let at = fresh("%sat")
+        emit("  \(at) = getelementptr i8, ptr \(value), i64 \(offset)")
+        let word = fresh("%sw")
+        emit("  \(word) = load i16, ptr \(at), align 1")
+        let latin1 = fresh("%sl1")
+        emit("  \(latin1) = icmp eq i8 \(coder), \(StringLayout.latin1)")
+        let mask = fresh("%sm")
+        emit("  \(mask) = select i1 \(latin1), i16 255, i16 -1")
+        let unit = fresh("%su")
+        emit("  \(unit) = and i16 \(word), \(mask)")
+        let fastUnit = fresh("%sfu")
+        emit("  \(fastUnit) = zext i16 \(unit) to i32")
+        emit("  br label \(done)")
+        emit("\(slow.dropFirst()):")
+        let slowUnit = fresh("%ssu")
+        emit("  \(slowUnit) = call i32 @spacebound_string_charat(ptr \(string), i32 \(index))")
+        emit("  br label \(done)")
+        emit("\(done.dropFirst()):")
+        let result = fresh("%sch")
+        emit("  \(result) = phi i32 [ \(fastUnit), \(fast) ], [ \(slowUnit), \(slow) ]")
+        return result
+    }
+
     func trapOut(offset: Int, tag: String) -> String {
         "%Trap.\(tag).\(offset)"
     }
@@ -8356,15 +8423,11 @@ struct MethodEmitter {
             switch (name, descriptor) {
             case ("length", "()I"):
                 let recv = try popReceiverNonNull(depth: &depth, offset: insn.offset)
-                let r = fresh("%r")
-                emit("  \(r) = call i32 @spacebound_string_length(ptr \(recv))")
-                pushIntValue(r, depth: &depth)
+                pushIntValue(emitStringLength(recv), depth: &depth)
             case ("charAt", "(I)C"):
                 let idx = try popIntSlot(depth: &depth)
                 let recv = try popReceiverNonNull(depth: &depth, offset: insn.offset)
-                let r = fresh("%r")
-                emit("  \(r) = call i32 @spacebound_string_charat(ptr \(recv), i32 \(idx))")
-                pushIntValue(r, depth: &depth)
+                pushIntValue(emitStringCharAt(recv, index: idx), depth: &depth)
             case ("concat", "(Ljava/lang/String;)Ljava/lang/String;"):
                 let arg = try popRefSlot(depth: &depth)
                 let recv = try popReceiverNonNull(depth: &depth, offset: insn.offset)
@@ -8380,8 +8443,7 @@ struct MethodEmitter {
                 pushIntValue(r, depth: &depth)
             case ("isEmpty", "()Z"):
                 let recv = try popReceiverNonNull(depth: &depth, offset: insn.offset)
-                let n = fresh("%n")
-                emit("  \(n) = call i32 @spacebound_string_length(ptr \(recv))")
+                let n = emitStringLength(recv)
                 let r = fresh("%r")
                 emit("  \(r) = icmp eq i32 \(n), 0")
                 let e = fresh("%e")
@@ -8417,8 +8479,7 @@ struct MethodEmitter {
             case ("substring", "(I)Ljava/lang/String;"):
                 let begin = try popIntSlot(depth: &depth)
                 let recv = try popReceiverNonNull(depth: &depth, offset: insn.offset)
-                let n = fresh("%n")
-                emit("  \(n) = call i32 @spacebound_string_length(ptr \(recv))")
+                let n = emitStringLength(recv)
                 let r = fresh("%r")
                 emit("  \(r) = call ptr @spacebound_string_substring(ptr \(recv), i32 \(begin), i32 \(n))")
                 pushPtr(r, depth: &depth)
@@ -8750,8 +8811,8 @@ struct MethodEmitter {
                 emit("  \(r) = call i32 @spacebound_string_content_equals(ptr \(recv), ptr \(other))")
                 pushIntValue(r, depth: &depth)
             case ("<init>", "([BB)V"):
-                // Coder 0 copies the byte array. Coder 1 throws: packed
-                // UTF-16 does not fit a length-prefixed byte string.
+                // Coder 0 copies Latin-1 bytes; coder 1 reads UTF-16 units
+                // packed in the platform's byte order.
                 let coder = try popIntSlot(depth: &depth)
                 let bytes = try popRefSlot(depth: &depth)
                 let dummy = try popRefSlot(depth: &depth)

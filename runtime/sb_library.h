@@ -282,7 +282,7 @@ static unsigned char *library_copy(const void *data, size_t length, int64_t *cop
 // The bytes of a String as UTF-8, or NULL for null.
 unsigned char *spacebound_library_text(void *string, int64_t *length) {
     string_t *s = string;
-    return s ? library_copy(s->data, (size_t)s->len, length) : NULL;
+    return s ? library_copy(string_utf8(s), (size_t)string_utf8_length(s), length) : NULL;
 }
 
 // The numbers of an array, or NULL for null. The length is in bytes.

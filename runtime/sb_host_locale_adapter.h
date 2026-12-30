@@ -30,11 +30,11 @@ static const char *hla_cstr(void *string, char *buf, size_t capacity) {
         return NULL;
     }
     string_t *s = string;
-    if (s->len < 0 || (size_t)s->len + 1 > capacity) {
+    if (string_utf8_length(s) < 0 || (size_t)string_utf8_length(s) + 1 > capacity) {
         return NULL;
     }
-    memcpy(buf, s->data, (size_t)s->len);
-    buf[s->len] = '\0';
+    memcpy(buf, string_utf8(s), (size_t)string_utf8_length(s));
+    buf[string_utf8_length(s)] = '\0';
     return buf;
 }
 

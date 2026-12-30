@@ -2012,17 +2012,7 @@ static void write_trace_indent(FILE *out, int indent) {
     }
 }
 
-// Strings and builders hold generalized UTF-8: a supplementary code point
-// is one 4-byte sequence (two UTF-16 units) and an unpaired surrogate is a
-// 3-byte sequence (one unit). Java indexes, lengths, and hashes count
-// UTF-16 units, so every index-taking API maps units to bytes.
-typedef struct {
-    spacebound_class_t *cls;
-    int len; // bytes
-    int units; // UTF-16 length, or -1 until first computed
-    _Atomic(int32_t) hash; // Java's hash code, or 0 until first computed, as in the JVM
-    char data[];
-} string_t;
+#include "sb_string.h"
 
 static const char *throwable_class_name(void *obj, const char *fallback) {
     if (obj) {
@@ -2098,12 +2088,12 @@ static void report_throwable(FILE *out, void *obj, const char *cls, void *messag
                              size_t count, size_t shared, int indent) {
     string_t *text = throwable_text(obj);
     if (text) {
-        fprintf(out, "%.*s", text->len, text->data);
+        fprintf(out, "%.*s", string_utf8_length(text), string_utf8(text));
     } else {
         print_dotted(out, throwable_class_name(obj, cls));
         if (message) {
             string_t *m = message;
-            fprintf(out, ": %.*s", m->len, m->data);
+            fprintf(out, ": %.*s", string_utf8_length(m), string_utf8(m));
         }
     }
     fprintf(out, "\n");
@@ -2175,7 +2165,7 @@ static void report_enclosed(FILE *out, void *obj, const char *caption, const tra
     fprintf(out, "%s", caption);
     if (was_printed(printed, obj)) {
         string_t *text = throwable_text(obj);
-        fprintf(out, "[CIRCULAR REFERENCE: %.*s]\n", text ? text->len : 0, text ? text->data : "");
+        fprintf(out, "[CIRCULAR REFERENCE: %.*s]\n", text ? string_utf8_length(text) : 0, text ? string_utf8(text) : "");
         return;
     }
     const trace_entry_t *trace = NULL;
@@ -3654,7 +3644,7 @@ void *spacebound_exception_tostring(void *exc) {
         }
     }
     size_t nlen = strlen(name);
-    size_t mlen = stored ? (size_t)((string_t *)stored)->len : 0;
+    size_t mlen = stored ? (size_t)string_utf8_length((string_t *)stored) : 0;
     char *buf = malloc(nlen + 2 + mlen + 1);
     if (!buf) {
         fprintf(stderr, "spacebound: out of memory\n");
@@ -3668,8 +3658,8 @@ void *spacebound_exception_tostring(void *exc) {
         string_t *sv = stored;
         buf[pos++] = ':';
         buf[pos++] = ' ';
-        memcpy(buf + pos, sv->data, (size_t)sv->len);
-        pos += (size_t)sv->len;
+        memcpy(buf + pos, string_utf8(sv), (size_t)string_utf8_length(sv));
+        pos += (size_t)string_utf8_length(sv);
     }
     buf[pos] = '\0';
     void *s = new_text(buf, (int)pos);
@@ -3697,7 +3687,7 @@ static void *thread_text(spacebound_thread_obj_t *t) {
     int finished = spacebound_thread_is_terminated(t);
     const char *name = t->name ? t->name : "";
     string_t *group = finished || !group_of(t) ? NULL : *(string_t **)((char *)group_of(t) + group_name_offset);
-    size_t size = strlen(name) + 64 + (group ? (size_t)group->len : 0);
+    size_t size = strlen(name) + 64 + (group ? (size_t)string_utf8_length(group) : 0);
     char *text = malloc(size);
     if (!text) {
         fprintf(stderr, "spacebound: out of memory\n");
@@ -3705,219 +3695,12 @@ static void *thread_text(spacebound_thread_obj_t *t) {
     }
     // A thread that has ended has no group.
     int length = snprintf(text, size, "Thread[#%lld,%s,%d,%s]", (long long)t->tid, name, t->priority,
-        finished ? "" : group ? group->data : group_of(t) ? "null" : "main");
+        finished ? "" : group ? string_utf8(group) : group_of(t) ? "null" : "main");
     void *string = new_text(text, length);
     free(text);
     return string;
 }
 
-static const char *string_bytes(void *string, int *length) {
-    *length = ((string_t *)string)->len;
-    return ((string_t *)string)->data;
-}
-
-static string_t *string_alloc(int len) {
-    string_t *s = alloc_atomic((int64_t)(sizeof(string_t) + (size_t)len + 1));
-    s->cls = &spacebound_String_class;
-    s->len = len;
-    s->units = -1;
-    atomic_init(&s->hash, 0);
-    s->data[len] = '\0';
-    return s;
-}
-
-// The end of every producer of a new String: `return string_publish(s);`.
-static inline void *string_publish(string_t *s) {
-    sb_publish();
-    return s;
-}
-
-static int utf8_seq_len(unsigned char b) {
-    if ((b & 0x80) == 0) {
-        return 1;
-    }
-    if ((b & 0xE0) == 0xC0) {
-        return 2;
-    }
-    if ((b & 0xF0) == 0xE0) {
-        return 3;
-    }
-    if ((b & 0xF8) == 0xF0) {
-        return 4;
-    }
-    return 1;
-}
-
-// Length of the sequence at p, clamped so a truncated tail counts bytewise.
-static int seq_len_at(const char *p, int remaining) {
-    int n = utf8_seq_len((unsigned char)p[0]);
-    return n > remaining ? 1 : n;
-}
-
-static uint32_t decode_seq(const char *s, int n) {
-    const unsigned char *p = (const unsigned char *)s;
-    switch (n) {
-    case 2:
-        return ((uint32_t)(p[0] & 0x1F) << 6) | (uint32_t)(p[1] & 0x3F);
-    case 3:
-        return ((uint32_t)(p[0] & 0x0F) << 12) | ((uint32_t)(p[1] & 0x3F) << 6) | (uint32_t)(p[2] & 0x3F);
-    case 4:
-        return ((uint32_t)(p[0] & 0x07) << 18) | ((uint32_t)(p[1] & 0x3F) << 12)
-            | ((uint32_t)(p[2] & 0x3F) << 6) | (uint32_t)(p[3] & 0x3F);
-    default:
-        return p[0];
-    }
-}
-
-// Encode a code point (surrogates included) as 1-4 bytes.
-static int encode_code_point(uint32_t cp, char *out) {
-    if (cp < 0x80) {
-        out[0] = (char)cp;
-        return 1;
-    }
-    if (cp < 0x800) {
-        out[0] = (char)(0xC0 | (cp >> 6));
-        out[1] = (char)(0x80 | (cp & 0x3F));
-        return 2;
-    }
-    if (cp < 0x10000) {
-        out[0] = (char)(0xE0 | (cp >> 12));
-        out[1] = (char)(0x80 | ((cp >> 6) & 0x3F));
-        out[2] = (char)(0x80 | (cp & 0x3F));
-        return 3;
-    }
-    out[0] = (char)(0xF0 | (cp >> 18));
-    out[1] = (char)(0x80 | ((cp >> 12) & 0x3F));
-    out[2] = (char)(0x80 | ((cp >> 6) & 0x3F));
-    out[3] = (char)(0x80 | (cp & 0x3F));
-    return 4;
-}
-
-static int is_ascii(const char *p, int n) {
-    uint64_t seen = 0;
-    int i = 0;
-    for (; i + 8 <= n; i += 8) {
-        uint64_t word;
-        memcpy(&word, p + i, sizeof(word));
-        seen |= word;
-    }
-    for (; i < n; i++) {
-        seen |= (unsigned char)p[i];
-    }
-    return (seen & 0x8080808080808080u) == 0;
-}
-
-static int utf16_count(const char *p, int n) {
-    if (is_ascii(p, n)) {
-        return n;
-    }
-    int units = 0;
-    for (int i = 0; i < n;) {
-        int k = seq_len_at(p + i, n - i);
-        units += k == 4 ? 2 : 1;
-        i += k;
-    }
-    return units;
-}
-
-// Decode bytes into a malloc'd UTF-16 unit array; *count gets its length.
-static uint16_t *utf16_units(const char *p, int n, int *count) {
-    uint16_t *units = malloc(sizeof(uint16_t) * (size_t)(n > 0 ? n : 1));
-    if (!units) {
-        fprintf(stderr, "spacebound: out of memory\n");
-        exit(1);
-    }
-    int out = 0;
-    for (int i = 0; i < n;) {
-        int k = seq_len_at(p + i, n - i);
-        uint32_t cp = decode_seq(p + i, k);
-        if (k == 4 && cp >= 0x10000 && cp <= 0x10FFFF) {
-            units[out++] = (uint16_t)(0xD800 + ((cp - 0x10000) >> 10));
-            units[out++] = (uint16_t)(0xDC00 + ((cp - 0x10000) & 0x3FF));
-        } else {
-            units[out++] = (uint16_t)(cp <= 0xFFFF ? cp : 0xFFFD);
-        }
-        i += k;
-    }
-    *count = out;
-    return units;
-}
-
-// Bytes needed for `n` units; a high surrogate followed by a low one
-// combines into one 4-byte sequence.
-static int units_encode(const uint16_t *units, int n, char *out) {
-    int len = 0;
-    char tmp[4];
-    for (int i = 0; i < n; i++) {
-        uint32_t cp = units[i];
-        if (cp >= 0xD800 && cp <= 0xDBFF && i + 1 < n && units[i + 1] >= 0xDC00 && units[i + 1] <= 0xDFFF) {
-            cp = 0x10000 + ((cp - 0xD800) << 10) + (units[i + 1] - 0xDC00);
-            i++;
-        }
-        int k = encode_code_point(cp, out ? out + len : tmp);
-        len += k;
-    }
-    return len;
-}
-
-static string_t *string_from_units(const uint16_t *units, int n) {
-    string_t *s = string_alloc(units_encode(units, n, NULL));
-    units_encode(units, n, s->data);
-    s->units = n;
-    return string_publish(s);
-}
-
-static int string_units(string_t *s) {
-    if (s->units < 0) {
-        s->units = utf16_count(s->data, s->len);
-    }
-    return s->units;
-}
-
-#include "sb_text.h"
-
-// UTF-16 unit `index` of a String, which has it.
-static int string_unit_at(const string_t *s, int index) {
-    if (s->units == s->len) {
-        return (unsigned char)s->data[index];
-    }
-    return unit_of_place(s->data, s->len, text_place(s->data, s->len, text_collections, 0, index));
-}
-
-static string_t *joined(string_t *s) {
-    int length = join_halves(s->data, s->len);
-    if (length != s->len) {
-        s->len = length;
-        s->data[length] = '\0';
-    }
-    return s;
-}
-
-// Units `begin` to `end` of a text that is not all ASCII.
-static string_t *text_part(const char *p, int n, uint64_t stamp, int is_builder, int begin, int end) {
-    text_place_t from = text_place(p, n, stamp, is_builder, begin);
-    text_place_t to = text_place(p, n, stamp, is_builder, end);
-    string_t *part;
-    if (from.inside || to.inside) {
-        // Half a character stays alone.
-        int last = to.inside ? to.byte + 4 : to.byte;
-        int count = 0;
-        uint16_t *units = utf16_units(p + from.byte, last - from.byte, &count);
-        part = string_from_units(units + from.inside, end - begin);
-        free(units);
-        return part;
-    }
-    part = string_alloc(to.byte - from.byte);
-    memcpy(part->data, p + from.byte, (size_t)part->len);
-    part->units = end - begin;
-    return string_publish(part);
-}
-
-static void throw_string_index(int index, int length) {
-    char buf[96];
-    snprintf(buf, sizeof(buf), "Index %d out of bounds for length %d", index, length);
-    spacebound_throw_builtin("java/lang/StringIndexOutOfBoundsException", buf);
-}
 
 // Interned strings: one object for each text (pointer equality matches JVM
 // literal identity).
@@ -3949,12 +3732,14 @@ static size_t kept_count = 0;
 // Guards the tables. Nothing under it allocates from the collected heap.
 static pthread_mutex_t intern_mu = PTHREAD_MUTEX_INITIALIZER;
 
+// Tables key on Java's hash code of the text, spread as HashMap does.
+static uint32_t intern_spread(int32_t code) {
+    uint32_t h = (uint32_t)code;
+    return h ^ (h >> 16);
+}
+
 static uint32_t intern_hash(const char *p, int len) {
-    uint32_t h = 2166136261u;
-    for (int i = 0; i < len; i++) {
-        h = (h ^ (unsigned char)p[i]) * 16777619u;
-    }
-    return h;
+    return intern_spread(utf8_hash_code(p, len));
 }
 
 static void *intern_memory(size_t count, size_t size) {
@@ -3966,12 +3751,28 @@ static void *intern_memory(size_t count, size_t size) {
     return p;
 }
 
+static void *intern_calloc(size_t size) {
+    return intern_memory(1, size);
+}
+
 static string_t *intern_find_in(const intern_table_t *table, const char *p, int len, uint32_t hash) {
     if (table->size == 0) {
         return NULL;
     }
     for (intern_t *e = table->buckets[hash & (table->size - 1)]; e; e = e->next) {
-        if (e->hash == hash && e->s->len == len && memcmp(e->s->data, p, (size_t)len) == 0) {
+        if (e->hash == hash && string_equals_utf8(e->s, p, (size_t)len)) {
+            return e->s;
+        }
+    }
+    return NULL;
+}
+
+static string_t *intern_find_text_in(const intern_table_t *table, const string_t *s, uint32_t hash) {
+    if (table->size == 0) {
+        return NULL;
+    }
+    for (intern_t *e = table->buckets[hash & (table->size - 1)]; e; e = e->next) {
+        if (e->hash == hash && string_same_text(e->s, s)) {
             return e->s;
         }
     }
@@ -4014,7 +3815,10 @@ static intern_t *intern_add(intern_table_t *table, string_t *s, uint32_t hash) {
 // The interned string equal to `s`, which becomes it if there is none.
 static string_t *intern_insert(string_t *s, uint32_t hash) {
     pthread_mutex_lock(&intern_mu);
-    string_t *found = intern_find(s->data, s->len, hash);
+    string_t *found = intern_find_text_in(&literals, s, hash);
+    if (!found) {
+        found = intern_find_text_in(&interned, s, hash);
+    }
     if (!found) {
         intern_t *e = intern_add(&interned, s, hash);
         e->young_next = young_interned;
@@ -4043,12 +3847,7 @@ void *spacebound_literal(void **slot, const char *utf8, int len) {
             }
             kept_strings[kept_count++] = s;
         } else {
-            s = intern_memory(1, sizeof(string_t) + (size_t)len + 1);
-            s->cls = &spacebound_String_class;
-            s->len = len;
-            s->units = -1;
-            atomic_init(&s->hash, 0);
-            memcpy(s->data, utf8, (size_t)len);
+            s = string_decode_with(intern_calloc, utf8, len);
         }
         intern_add(&literals, s, hash);
     }
@@ -4066,16 +3865,12 @@ void *spacebound_new_string(const char *utf8, int len) {
     if (found) {
         return found;
     }
-    string_t *s = string_alloc(len);
-    memcpy(s->data, utf8, (size_t)len);
-    return intern_insert(s, hash);
+    return intern_insert(string_from_utf8(utf8, len), hash);
 }
 
 // A new String of its own, as the JVM makes for a text that it computes.
 static void *new_text(const char *utf8, int len) {
-    string_t *s = string_alloc(len);
-    memcpy(s->data, utf8, (size_t)len);
-    return string_publish(s);
+    return string_from_utf8(utf8, len);
 }
 
 static void *string_of(const char *cstr) {
@@ -4136,7 +3931,7 @@ static int put_decimal(char out[20], long long value) {
 }
 
 int spacebound_string_length(void *v) {
-    return v ? string_units(v) : 0;
+    return v ? string_length(v) : 0;
 }
 
 int spacebound_string_charat(void *v, int index) {
@@ -4145,12 +3940,32 @@ int spacebound_string_charat(void *v, int index) {
         spacebound_throw_builtin("java/lang/NullPointerException", NULL);
         return 0;
     }
-    int units = string_units(s);
-    if (index < 0 || index >= units) {
+    int units = string_length(s);
+    if ((unsigned)index >= (unsigned)units) {
         throw_string_index(index, units);
         return 0;
     }
     return string_unit_at(s, index);
+}
+
+// First unit `unit` at or after `from` (which is in range), or -1.
+static int string_find_unit(const string_t *s, int unit, int from) {
+    int n = string_length(s);
+    if (string_is_latin1(s)) {
+        if (unit > 0xFF) {
+            return -1;
+        }
+        const uint8_t *p = string_latin1(s);
+        const uint8_t *hit = memchr(p + from, unit, (size_t)(n - from));
+        return hit ? (int)(hit - p) : -1;
+    }
+    const uint16_t *p = string_utf16(s);
+    for (int i = from; i < n; i++) {
+        if (p[i] == unit) {
+            return i;
+        }
+    }
+    return -1;
 }
 
 // String.indexOf(int ch, int from): a supplementary `ch` matches its
@@ -4161,38 +3976,28 @@ int spacebound_string_indexof(void *v, int ch, int from) {
         return -1;
     }
     string_t *s = v;
-    int units = string_units(s);
+    int units = string_length(s);
     if (from < 0) {
         from = 0;
     }
     if (from >= units || ch < 0 || ch > 0x10FFFF) {
         return -1;
     }
-    if (units == s->len) {
-        if (ch > 0x7F) {
-            return -1;
-        }
-        const char *hit = memchr(s->data + from, ch, (size_t)(s->len - from));
-        return hit ? (int)(hit - s->data) : -1;
+    if (ch < 0x10000) {
+        return string_find_unit(s, ch, from);
     }
-    if (ch >= 0xD800 && ch <= 0xDFFF) {
-        for (int i = from; i < units; i++) {
-            if (string_unit_at(s, i) == ch) {
-                return i;
-            }
-        }
+    if (string_is_latin1(s)) {
         return -1;
     }
-    char sought[4];
-    int width = encode_code_point((uint32_t)ch, sought);
-    text_place_t place = text_place(s->data, s->len, text_collections, 0, from);
-    const char *start = s->data + place.byte;
-    if (place.inside) {
-        start += 4;
-        from++;
+    int high = 0xD800 + ((ch - 0x10000) >> 10);
+    int low = 0xDC00 + ((ch - 0x10000) & 0x3FF);
+    const uint16_t *p = string_utf16(s);
+    for (int i = from; i + 1 < units; i++) {
+        if (p[i] == high && p[i + 1] == low) {
+            return i;
+        }
     }
-    const char *hit = memmem(start, (size_t)(s->data + s->len - start), sought, (size_t)width);
-    return hit ? from + utf16_count(start, (int)(hit - start)) : -1;
+    return -1;
 }
 
 void *spacebound_string_repeat(void *v, int count) {
@@ -4210,20 +4015,28 @@ void *spacebound_string_repeat(void *v, int count) {
         return v;
     }
     string_t *s = v;
-    if (s->len == 0 || count == 0) {
+    int units = string_length(s);
+    if (units == 0 || count == 0) {
         return LITERAL("");
     }
-    if (s->len > 2147483647 / count) {
+    if (units > 2147483647 / count) {
         spacebound_throw_builtin(
             "java/lang/OutOfMemoryError", "Required length exceeds implementation limit");
         return NULL;
     }
-    int n = s->len * count;
-    string_t *out = string_alloc(n);
+    int coder = string_is_latin1(s) ? STRING_LATIN1 : STRING_UTF16;
+    size_t width = coder == STRING_LATIN1 ? 1 : 2;
+    string_t *out = string_alloc_coder(units * count, coder);
+    char *to = coder == STRING_LATIN1 ? (char *)string_latin1_buffer(out) : (char *)string_utf16_buffer(out);
+    const char *from = coder == STRING_LATIN1 ? (const char *)string_latin1(s) : (const char *)string_utf16(s);
+    size_t bytes = (size_t)units * width;
     for (int i = 0; i < count; i++) {
-        memcpy(out->data + (size_t)i * (size_t)s->len, s->data, (size_t)s->len);
+        memcpy(to + (size_t)i * bytes, from, bytes);
     }
-    return string_publish(joined(out));
+    if (string_is_ascii(s)) {
+        string_set_ascii(out, 1);
+    }
+    return string_done(out);
 }
 
 void *spacebound_string_substring(void *v, int begin, int end) {
@@ -4232,7 +4045,7 @@ void *spacebound_string_substring(void *v, int begin, int end) {
         return NULL;
     }
     string_t *s = v;
-    int units = string_units(s);
+    int units = string_length(s);
     if (begin < 0 || end > units || begin > end) {
         char buf[96];
         snprintf(buf, sizeof(buf), "Range [%d, %d) out of bounds for length %d", begin, end, units);
@@ -4246,13 +4059,40 @@ void *spacebound_string_substring(void *v, int begin, int end) {
         return LITERAL("");
     }
     // Any other substring is a new String, never an interned literal.
-    if (units == s->len) {
-        string_t *out = string_alloc(end - begin);
-        memcpy(out->data, s->data + begin, (size_t)(end - begin));
-        out->units = end - begin;
-        return string_publish(out);
+    return string_slice(s, begin, end);
+}
+
+// A new String of the texts of `parts`, which are Strings.
+static string_t *string_join_parts(string_t *const *parts, int count) {
+    int64_t total = 0;
+    int coder = STRING_LATIN1;
+    int ascii = 1;
+    for (int i = 0; i < count; i++) {
+        total += string_length(parts[i]);
+        coder |= string_is_latin1(parts[i]) ? STRING_LATIN1 : STRING_UTF16;
+        ascii &= string_is_ascii(parts[i]);
     }
-    return text_part(s->data, s->len, text_collections, 0, begin, end);
+    if (total > 2147483647) {
+        spacebound_throw_builtin(
+            "java/lang/OutOfMemoryError", "Required length exceeds implementation limit");
+        return NULL;
+    }
+    string_t *out = string_alloc_coder((int)total, coder);
+    int at = 0;
+    for (int i = 0; i < count; i++) {
+        const string_t *part = parts[i];
+        int n = string_length(part);
+        if (coder == STRING_LATIN1) {
+            memcpy(string_latin1_buffer(out) + at, string_latin1(part), (size_t)n);
+        } else {
+            string_get_units(part, 0, n, string_utf16_buffer(out) + at);
+        }
+        at += n;
+    }
+    if (coder == STRING_LATIN1) {
+        string_set_ascii(out, ascii);
+    }
+    return string_finish(out);
 }
 
 void *spacebound_string_concat(void *a, void *b) {
@@ -4268,19 +4108,9 @@ void *spacebound_string_concat(void *a, void *b) {
             "Cannot invoke \"String.isEmpty()\" because \"str\" is null");
         return NULL;
     }
-    string_t *x = a;
-    string_t *y = b;
-    int xl = x->len;
-    int yl = y->len;
-    string_t *s = string_alloc(xl + yl);
-    memcpy(s->data, x->data, (size_t)xl);
-    memcpy(s->data + xl, y->data, (size_t)yl);
-    if (yl >= 3 && is_low_half(y->data)) {
-        joined(s);
-    }
-    // Concatenation results are fresh values; bypass interning by direct alloc.
-    // (spacebound_new_string would intern; keep identity simple here.)
-    return string_publish(s);
+    // Concatenation results are fresh values, never interned.
+    string_t *parts[2] = {a, b};
+    return string_join_parts(parts, 2);
 }
 
 int spacebound_string_equals(void *a, void *b) {
@@ -4300,36 +4130,12 @@ int spacebound_string_equals(void *a, void *b) {
     if (y->cls != &spacebound_String_class) {
         return 0;
     }
-    return x->len == y->len && memcmp(x->data, y->data, (size_t)x->len) == 0;
+    return string_same_text(x, y);
 }
 
 // Java String.hashCode: s[0]*31^(n-1) + ... over UTF-16 units.
 int spacebound_string_hash(void *v) {
-    string_t *s = v;
-    if (!s) {
-        return 0;
-    }
-    int32_t known = atomic_load_explicit(&s->hash, memory_order_relaxed);
-    if (known) {
-        return known;
-    }
-    uint32_t h = 0;
-    if (string_units(s) == s->len) {
-        for (int i = 0; i < s->len; i++) {
-            h = 31 * h + (unsigned char)s->data[i];
-        }
-    } else {
-        for (int i = 0; i < s->len;) {
-            int width = seq_len_at(s->data + i, s->len - i);
-            h = 31 * h + (uint32_t)unit_of_place(s->data, s->len, (text_place_t){i, 0});
-            if (width == 4) {
-                h = 31 * h + (uint32_t)unit_of_place(s->data, s->len, (text_place_t){i, 1});
-            }
-            i += width;
-        }
-    }
-    atomic_store_explicit(&s->hash, (int32_t)h, memory_order_relaxed);
-    return (int)h;
+    return v ? string_hash_code(v) : 0;
 }
 
 // True when empty or every byte run is Java whitespace: ASCII controls
@@ -4365,10 +4171,10 @@ static int unit_is_java_whitespace(int u);
 
 int spacebound_string_isblank(void *v) {
     string_t *s = v;
-    if (!s || s->len == 0) {
+    if (!s || string_is_empty(s)) {
         return 1;
     }
-    int n = string_units(s);
+    int n = string_length(s);
     for (int i = 0; i < n; i++) {
         if (!unit_is_java_whitespace(string_unit_at(s, i))) {
             return 0;
@@ -4408,9 +4214,8 @@ void *spacebound_string_valueof_bool(int v) {
 }
 
 void *spacebound_string_valueof_char(int v) {
-    char buf[4];
-    int n = encode_code_point((uint32_t)v & 0xffffu, buf);
-    return new_text(buf, n);
+    uint16_t unit = (uint16_t)v;
+    return string_from_units(&unit, 1);
 }
 
 void *spacebound_string_null(void) {
@@ -4425,26 +4230,37 @@ void *spacebound_string_null(void) {
 // the stack first.
 void *spacebound_concat(const char *recipe, const int64_t *args, int count) {
     enum { WIDEST = 32 }; // more than any number needs
+    // A piece is ASCII text (`string` NULL, `unit` < 0), one char (`unit`), or
+    // a String.
     typedef struct {
         const char *data;
         int len;
+        int unit;
+        const string_t *string;
     } piece_t;
     piece_t pieces[count + 1];
     char numbers[count * WIDEST + 1];
-    size_t total = 0;
+    int64_t total = 0;
     int used = 0;
     int ascii = 1;
+    uint32_t widest = 0;
     for (const char *p = recipe; *p; p++) {
         if (*p == 't' || *p == 'u') {
-            ascii &= *p == 't';
-            size_t length = (unsigned char)*++p;
-            total += length;
-            p += length;
+            size_t length = (unsigned char)p[1];
+            if (*p == 't') {
+                total += (int64_t)length;
+            } else {
+                uint32_t wide = 0;
+                total += utf8_measure(p + 2, (int)length, &wide);
+                widest |= wide;
+                ascii = 0;
+            }
+            p += 1 + length;
             continue;
         }
         int64_t value = args[used];
         char *number = numbers + used * WIDEST;
-        piece_t piece = {number, 0};
+        piece_t piece = {number, 0, -1, NULL};
         switch (*p) {
         case 'I':
             piece.len = put_decimal(number, (int)value);
@@ -4453,11 +4269,14 @@ void *spacebound_concat(const char *recipe, const int64_t *args, int count) {
             piece.len = put_decimal(number, value);
             break;
         case 'C':
-            piece.len = encode_code_point((uint32_t)value & 0xffffu, number);
-            ascii &= piece.len == 1;
+            piece.unit = (int)((uint32_t)value & 0xffffu);
+            piece.len = 1;
+            widest |= (uint32_t)piece.unit;
+            ascii &= piece.unit < 0x80;
             break;
         case 'Z':
-            piece = value & 1 ? (piece_t){"true", 4} : (piece_t){"false", 5};
+            piece.data = value & 1 ? "true" : "false";
+            piece.len = value & 1 ? 4 : 5;
             break;
         case 'F': {
             uint32_t bits = (uint32_t)value;
@@ -4475,120 +4294,305 @@ void *spacebound_concat(const char *recipe, const int64_t *args, int count) {
             break;
         }
         default: {
-            string_t *s = (string_t *)(uintptr_t)value;
-            piece = s ? (piece_t){s->data, s->len} : (piece_t){"null", 4};
-            ascii &= !s || string_units(s) == s->len;
+            const string_t *s = (const string_t *)(uintptr_t)value;
+            if (!s) {
+                piece.data = "null";
+                piece.len = 4;
+            } else {
+                piece.string = s;
+                piece.len = string_length(s);
+                widest |= string_is_latin1(s) ? 0 : 0xFFFF;
+                ascii &= string_is_ascii(s);
+            }
         }
         }
         pieces[used++] = piece;
-        total += (size_t)piece.len;
+        total += piece.len;
     }
-    string_t *out = string_alloc((int)total);
-    char *dst = out->data;
+    if (total > 2147483647) {
+        spacebound_throw_builtin(
+            "java/lang/OutOfMemoryError", "Required length exceeds implementation limit");
+        return NULL;
+    }
+    int coder = widest > 0xFF ? STRING_UTF16 : STRING_LATIN1;
+    string_t *out = string_alloc_coder((int)total, coder);
     used = 0;
-    for (const char *p = recipe; *p; p++) {
-        size_t length;
-        if (*p == 't' || *p == 'u') {
-            length = (unsigned char)*++p;
-            copy_text(dst, p + 1, length);
-            p += length;
-        } else {
-            length = (size_t)pieces[used].len;
-            copy_text(dst, pieces[used++].data, length);
+    if (coder == STRING_LATIN1) {
+        uint8_t *dst = string_latin1_buffer(out);
+        for (const char *p = recipe; *p; p++) {
+            if (*p == 't' || *p == 'u') {
+                int length = (unsigned char)p[1];
+                const char *text = p + 2;
+                if (*p == 't') {
+                    copy_text((char *)dst, text, (size_t)length);
+                    dst += length;
+                } else {
+                    for (int i = 0; i < length;) {
+                        int k = seq_len_at(text + i, length - i);
+                        *dst++ = (uint8_t)decode_seq(text + i, k);
+                        i += k;
+                    }
+                }
+                p += 1 + length;
+                continue;
+            }
+            const piece_t *piece = &pieces[used++];
+            if (piece->string) {
+                copy_text((char *)dst, (const char *)string_latin1(piece->string), (size_t)piece->len);
+            } else if (piece->unit >= 0) {
+                *dst = (uint8_t)piece->unit;
+            } else {
+                copy_text((char *)dst, piece->data, (size_t)piece->len);
+            }
+            dst += piece->len;
         }
-        dst += length;
+        string_set_ascii(out, ascii);
+        return string_finish(out);
     }
-    if (ascii) {
-        out->units = out->len;
-        return string_publish(out);
+    uint16_t *dst = string_utf16_buffer(out);
+    for (const char *p = recipe; *p; p++) {
+        if (*p == 't' || *p == 'u') {
+            int length = (unsigned char)p[1];
+            const char *text = p + 2;
+            if (*p == 't') {
+                for (int i = 0; i < length; i++) {
+                    *dst++ = (unsigned char)text[i];
+                }
+            } else {
+                uint32_t wide = 0;
+                int n = utf8_measure(text, length, &wide);
+                utf8_decode_units(text, length, dst);
+                dst += n;
+            }
+            p += 1 + length;
+            continue;
+        }
+        const piece_t *piece = &pieces[used++];
+        if (piece->string) {
+            string_get_units(piece->string, 0, piece->len, dst);
+        } else if (piece->unit >= 0) {
+            *dst = (uint16_t)piece->unit;
+        } else {
+            for (int i = 0; i < piece->len; i++) {
+                dst[i] = (unsigned char)piece->data[i];
+            }
+        }
+        dst += piece->len;
     }
-    // Two halves of a character can meet here.
-    return string_publish(joined(out));
+    // One piece has a unit above 0xFF, so this is canonical.
+    return string_finish(out);
 }
 
 // ---------------------------------------------------------------------------
 // StringBuilder.
 // ---------------------------------------------------------------------------
 
-// Same generalized UTF-8 as String; `units` tracks the Java length.
+// A builder holds UTF-16 units as AbstractStringBuilder does: one byte per
+// unit (Latin-1) until a unit above 0xFF arrives, then two. `count` is the
+// Java length; `room` how many units the buffer has space for.
 typedef struct {
     spacebound_class_t *cls;
-    int len; // bytes
-    int cap;
-    char *buf;
-    int units;
-    int ascii; // every byte < 0x80, so unit and byte indexes agree
+    int count;
+    int room;
+    char *buf; // a cell of the heap that only this builder points to
+    int coder; // STRING_LATIN1 or STRING_UTF16
+    int ascii; // Latin-1 with every unit below 0x80
     int ccap; // Java capacity, in UTF-16 units
-    uint64_t stamp; // names the text for `text_place` while it only grows, or 0
+    int spare;
 } sb_t;
 _Static_assert(offsetof(sb_t, buf) == BUILDER_BUFFER_OFFSET, "where the collector finds the buffer");
 
+static inline uint8_t *sb_latin1(const sb_t *sb) {
+    return (uint8_t *)sb->buf;
+}
+
+static inline uint16_t *sb_utf16(const sb_t *sb) {
+    return (uint16_t *)(void *)sb->buf;
+}
+
+static inline int sb_unit_at(const sb_t *sb, int index) {
+    return sb->coder == STRING_LATIN1 ? sb_latin1(sb)[index] : sb_utf16(sb)[index];
+}
+
 static void sb_note_units(sb_t *sb) {
-    if (sb->units <= sb->ccap) {
+    if (sb->count <= sb->ccap) {
         return;
     }
     int next = sb->ccap * 2 + 2;
-    if (next < sb->units) {
-        next = sb->units;
+    if (next < sb->count) {
+        next = sb->count;
     }
     sb->ccap = next;
 }
 
-static void sb_recount(sb_t *sb) {
-    sb->ascii = is_ascii(sb->buf, sb->len);
-    sb->units = sb->ascii ? sb->len : utf16_count(sb->buf, sb->len);
-}
-
-// The buffer is a cell of the heap that only this builder points to.
-static void sb_grow(sb_t *sb, int capacity) {
-    char *grown = alloc_atomic(capacity);
-    if (sb->len > 0) {
-        memcpy(grown, sb->buf, (size_t)sb->len);
+// A new buffer for `room` units of `coder`, with the units so far.
+static void sb_grow_to(sb_t *sb, int room, int coder) {
+    char *grown = alloc_atomic((int64_t)room << coder);
+    if (sb->count > 0) {
+        if (coder == sb->coder) {
+            memcpy(grown, sb->buf, (size_t)sb->count << coder);
+        } else {
+            // Latin-1 to UTF-16.
+            const uint8_t *from = sb_latin1(sb);
+            uint16_t *to = (uint16_t *)(void *)grown;
+            for (int i = 0; i < sb->count; i++) {
+                to[i] = from[i];
+            }
+        }
     }
     sb->buf = grown;
-    sb->cap = capacity;
+    sb->room = room;
+    if (coder != sb->coder) {
+        sb->coder = coder;
+        sb->ascii = 0;
+    }
     sb_gc_touch((void **)&sb->buf);
 }
 
-static void sb_reserve(sb_t *sb, int extra) {
-    if (sb->len + extra <= sb->cap) {
-        return;
-    }
-    int next = sb->cap == 0 ? 64 : sb->cap * 2;
-    while (next < sb->len + extra) {
-        next *= 2;
-    }
-    sb_grow(sb, next);
+static void sb_grow(sb_t *sb, int room) {
+    sb_grow_to(sb, room, sb->coder);
 }
 
-// Adds `n` bytes that are `units` characters of Java.
-static inline void sb_put_units(sb_t *sb, const char *bytes, int n, int units) {
-    if (n > sb->cap - sb->len) {
-        sb_reserve(sb, n);
+// Room for `extra` more units, in a buffer of at least `coder`.
+static void sb_reserve_coder(sb_t *sb, int extra, int coder) {
+    coder |= sb->coder;
+    int64_t need = (int64_t)sb->count + extra;
+    if (need <= sb->room && coder == sb->coder) {
+        return;
     }
-    copy_text(sb->buf + sb->len, bytes, (size_t)n);
-    sb->len += n;
-    sb->units += units;
-    sb->ascii &= units == n;
-    if (sb->units > sb->ccap) {
+    int64_t next = sb->room;
+    if (need > next) {
+        next = next == 0 ? 32 : next * 2;
+        while (next < need) {
+            next *= 2;
+        }
+        if (next > 2147483647) {
+            next = need;
+        }
+    }
+    sb_grow_to(sb, (int)next, coder);
+}
+
+static void sb_reserve(sb_t *sb, int extra) {
+    sb_reserve_coder(sb, extra, STRING_LATIN1);
+}
+
+static inline void sb_added(sb_t *sb, int n) {
+    sb->count += n;
+    if (sb->count > sb->ccap) {
         sb_note_units(sb);
     }
 }
 
-static void sb_put(sb_t *sb, const char *bytes, int n) {
-    sb_put_units(sb, bytes, n, utf16_count(bytes, n));
+// Adds `n` Latin-1 units; `ascii` says whether all are below 0x80.
+static inline void sb_put_latin1(sb_t *sb, const uint8_t *units, int n, int ascii) {
+    if (sb->coder == STRING_LATIN1) {
+        if (n > sb->room - sb->count) {
+            sb_reserve(sb, n);
+        }
+        copy_text(sb->buf + sb->count, (const char *)units, (size_t)n);
+        sb->ascii &= ascii;
+    } else {
+        if (n > sb->room - sb->count) {
+            sb_reserve(sb, n);
+        }
+        uint16_t *to = sb_utf16(sb) + sb->count;
+        for (int i = 0; i < n; i++) {
+            to[i] = units[i];
+        }
+    }
+    sb_added(sb, n);
 }
 
-// Replace the contents with `n` UTF-16 units.
-static void sb_set_units(sb_t *sb, const uint16_t *units, int n) {
-    int bytes = units_encode(units, n, NULL);
-    sb->stamp = 0;
-    sb->len = 0;
-    sb_reserve(sb, bytes);
-    units_encode(units, n, sb->buf);
-    sb->len = bytes;
-    sb_recount(sb);
+// Adds `n` ASCII bytes.
+static inline void sb_put_ascii(sb_t *sb, const char *text, int n) {
+    sb_put_latin1(sb, (const uint8_t *)text, n, 1);
+}
+
+// Adds `n` UTF-16 units.
+static void sb_put_utf16(sb_t *sb, const uint16_t *units, int n) {
+    uint16_t widest = units_widest(units, n);
+    if (widest <= 0xFF && sb->coder == STRING_LATIN1) {
+        sb_reserve(sb, n);
+        uint8_t *to = sb_latin1(sb) + sb->count;
+        for (int i = 0; i < n; i++) {
+            to[i] = (uint8_t)units[i];
+        }
+        sb->ascii &= widest < 0x80;
+    } else {
+        sb_reserve_coder(sb, n, widest > 0xFF ? STRING_UTF16 : STRING_LATIN1);
+        memcpy(sb_utf16(sb) + sb->count, units, (size_t)n * sizeof(uint16_t));
+    }
+    sb_added(sb, n);
+}
+
+static void sb_put_unit(sb_t *sb, int unit) {
+    uint16_t u = (uint16_t)unit;
+    if (u <= 0xFF) {
+        uint8_t b = (uint8_t)u;
+        sb_put_latin1(sb, &b, 1, u < 0x80);
+    } else {
+        sb_put_utf16(sb, &u, 1);
+    }
+}
+
+// Adds units `from` to `from + n` of a String.
+static void sb_put_string_range(sb_t *sb, const string_t *s, int from, int n) {
+    if (string_is_latin1(s)) {
+        sb_put_latin1(sb, string_latin1(s) + from, n, string_is_ascii(s));
+    } else {
+        sb_put_utf16(sb, string_utf16(s) + from, n);
+    }
+}
+
+// Adds `n` bytes of generalized UTF-8, for text that the runtime makes.
+static void sb_put(sb_t *sb, const char *bytes, int n) {
+    if (is_ascii(bytes, n)) {
+        sb_put_ascii(sb, bytes, n);
+        return;
+    }
+    uint16_t small[64];
+    uint16_t *units = n <= 64 ? small : malloc(sizeof(uint16_t) * (size_t)n);
+    if (!units) {
+        fprintf(stderr, "spacebound: out of memory\n");
+        exit(1);
+    }
+    uint32_t widest = 0;
+    int count = utf8_measure(bytes, n, &widest);
+    utf8_decode_units(bytes, n, units);
+    sb_put_utf16(sb, units, count);
+    if (units != small) {
+        free(units);
+    }
+}
+
+// Puts `n` units in place of units `begin` to `end` (in range).
+static void sb_splice_units(sb_t *sb, int begin, int end, const uint16_t *units, int n) {
+    uint16_t widest = units_widest(units, n);
+    int grow = n - (end - begin);
+    sb_reserve_coder(sb, grow > 0 ? grow : 0, widest > 0xFF ? STRING_UTF16 : STRING_LATIN1);
+    size_t shift = (size_t)sb->coder;
+    memmove(sb->buf + ((size_t)(begin + n) << shift), sb->buf + ((size_t)end << shift),
+        (size_t)(sb->count - end) << shift);
+    if (sb->coder == STRING_LATIN1) {
+        uint8_t *to = sb_latin1(sb) + begin;
+        for (int i = 0; i < n; i++) {
+            to[i] = (uint8_t)units[i];
+        }
+        sb->ascii &= widest < 0x80;
+    } else if (n > 0) {
+        memcpy(sb_utf16(sb) + begin, units, (size_t)n * sizeof(uint16_t));
+    }
+    sb->count += grow;
     sb_note_units(sb);
+}
+
+// Puts the text of `s` in place of units `begin` to `end` (in range).
+static void sb_splice_string(sb_t *sb, int begin, int end, const string_t *s) {
+    int n = 0;
+    uint16_t *units = string_copy_units(s, &n);
+    sb_splice_units(sb, begin, end, units, n);
+    free(units);
 }
 
 void *spacebound_sb_new(void) {
@@ -4596,10 +4600,10 @@ void *spacebound_sb_new(void) {
     // Builders carry metadata so Object-typed dynamic dispatch can
     // recognize them; they still have no vtable (see below).
     sb->cls = &spacebound_StringBuilder_class;
-    sb->len = 0;
-    sb->cap = 0; // the first text brings the buffer
+    sb->count = 0;
+    sb->room = 0; // the first text brings the buffer
     sb->buf = NULL;
-    sb->units = 0;
+    sb->coder = STRING_LATIN1;
     sb->ascii = 1;
     sb->ccap = 16;
     sb_publish();
@@ -4644,12 +4648,12 @@ void spacebound_sb_init_string(void *sb, void *text) {
         return;
     }
     string_t *s = text;
-    int units = string_units(s);
+    int units = string_length(s);
     int cap = units < 2147483647 - 16 ? units + 16 : 2147483647;
     sb_t *b = sb;
     b->ccap = cap;
-    if (cap > b->cap) {
-        sb_grow(b, cap);
+    if (cap > b->room || !string_is_latin1(s)) {
+        sb_grow_to(b, cap > b->room ? cap : b->room, string_is_latin1(s) ? b->coder : STRING_UTF16);
     }
     spacebound_sb_append_string(sb, text);
 }
@@ -4658,51 +4662,43 @@ void spacebound_sb_append_string(void *v, void *s) {
     sb_t *sb = v;
     string_t *x = s;
     if (!x) {
-        sb_put_units(sb, "null", 4, 4);
+        sb_put_ascii(sb, "null", 4);
     } else {
-        sb_put_units(sb, x->data, x->len, string_units(x));
+        sb_put_string_range(sb, x, 0, string_length(x));
     }
 }
 
 void spacebound_sb_append_int(void *v, int x) {
     char buf[20];
     int n = put_decimal(buf, x);
-    sb_put_units(v, buf, n, n);
+    sb_put_ascii(v, buf, n);
 }
 
 void spacebound_sb_append_long(void *v, long long x) {
     char buf[20];
     int n = put_decimal(buf, x);
-    sb_put_units(v, buf, n, n);
+    sb_put_ascii(v, buf, n);
 }
 
 void spacebound_sb_append_bool(void *v, int x) {
-    sb_put(v, x ? "true" : "false", x ? 4 : 5);
+    sb_put_ascii(v, x ? "true" : "false", x ? 4 : 5);
 }
 
 void spacebound_sb_append_char(void *v, int x) {
     sb_t *sb = v;
-    uint32_t unit = (uint32_t)x & 0xffffu;
-    const unsigned char *end = (const unsigned char *)sb->buf + sb->len;
-    // A low surrogate after a lone high surrogate completes the pair.
-    if (unit >= 0xDC00 && unit <= 0xDFFF && sb->len >= 3 && end[-3] == 0xED && (end[-2] & 0xF0) == 0xA0) {
-        uint32_t high = decode_seq((const char *)end - 3, 3);
-        sb->len -= 3;
-        sb->stamp = cut_builder(sb->stamp, sb->len, sb->units - 1);
-        sb->units -= 1;
-        char buf[4];
-        int n = encode_code_point(0x10000 + ((high - 0xD800) << 10) + (unit - 0xDC00), buf);
-        sb_put(sb, buf, n);
+    int unit = x & 0xffff;
+    if (sb->coder == STRING_LATIN1 && unit <= 0xFF && sb->count < sb->room) {
+        sb_latin1(sb)[sb->count] = (uint8_t)unit;
+        sb->ascii &= unit < 0x80;
+        sb_added(sb, 1);
         return;
     }
-    char buf[4];
-    int n = encode_code_point(unit, buf);
-    sb_put_units(sb, buf, n, 1);
+    sb_put_unit(sb, unit);
 }
 
 void spacebound_sb_append_object(void *v, void *o) {
     if (!o) {
-        sb_put(v, "null", 4);
+        sb_put_ascii(v, "null", 4);
         return;
     }
     spacebound_class_t *meta = *(spacebound_class_t **)o;
@@ -4713,17 +4709,25 @@ void spacebound_sb_append_object(void *v, void *o) {
     // Only Object.toString's default shape is reachable here; overrides
     // are dispatched by generated code before falling back to this path.
     void *s = spacebound_object_tostring(o);
-    string_t *x = s;
-    sb_put(v, x->data, x->len);
+    spacebound_sb_append_string(v, s);
+}
+
+// Units `begin` to `end` (in range) as a new String.
+static string_t *sb_slice(const sb_t *sb, int begin, int end) {
+    if (sb->coder == STRING_LATIN1) {
+        string_t *s = string_alloc_latin1(end - begin);
+        memcpy(string_latin1_buffer(s), sb_latin1(sb) + begin, (size_t)(end - begin));
+        if (sb->ascii) {
+            string_set_ascii(s, 1);
+        }
+        return string_done(s);
+    }
+    return string_from_units(sb_utf16(sb) + begin, end - begin);
 }
 
 void *spacebound_sb_tostring(void *v) {
     sb_t *sb = v;
-    string_t *s = string_alloc(sb ? sb->len : 0);
-    if (sb && sb->len > 0) {
-        memcpy(s->data, sb->buf, (size_t)sb->len);
-    }
-    return string_publish(!sb || sb->ascii ? s : joined(s));
+    return sb_slice(sb, 0, sb ? sb->count : 0);
 }
 
 static void reject_charsequence(void *obj) {
@@ -4744,23 +4748,7 @@ int spacebound_sb_length(void *v) {
         spacebound_throw_builtin("java/lang/NullPointerException", NULL);
         return 0;
     }
-    return ((sb_t *)v)->units;
-}
-
-static uint64_t sb_stamp(sb_t *sb) {
-    if (!sb->stamp) {
-        sb->stamp = atomic_fetch_add(&builder_stamps, 1) + 1;
-    }
-    return sb->stamp;
-}
-
-static int sb_splice(sb_t *sb, int begin, int end, const char *bytes, int n, int units);
-
-static int sb_unit_at(sb_t *sb, int index) {
-    if (sb->ascii) {
-        return (unsigned char)sb->buf[index];
-    }
-    return unit_of_place(sb->buf, sb->len, text_place(sb->buf, sb->len, sb_stamp(sb), 1, index));
+    return ((sb_t *)v)->count;
 }
 
 int spacebound_sb_charat(void *v, int index) {
@@ -4769,8 +4757,8 @@ int spacebound_sb_charat(void *v, int index) {
         return 0;
     }
     sb_t *sb = v;
-    if (index < 0 || index >= sb->units) {
-        throw_string_index(index, sb->units);
+    if ((unsigned)index >= (unsigned)sb->count) {
+        throw_string_index(index, sb->count);
         return 0;
     }
     return sb_unit_at(sb, index);
@@ -4788,24 +4776,8 @@ void spacebound_sb_set_length(void *v, int new_length) {
         spacebound_throw_builtin("java/lang/StringIndexOutOfBoundsException", buf);
         return;
     }
-    if (new_length <= sb->units) {
-        if (sb->ascii) {
-            sb->len = new_length;
-            sb->units = new_length;
-            return;
-        }
-        text_place_t end = text_place(sb->buf, sb->len, sb_stamp(sb), 1, new_length);
-        if (end.inside) {
-            int n = 0;
-            uint16_t *u = utf16_units(sb->buf, sb->len, &n);
-            sb_set_units(sb, u, new_length);
-            free(u);
-            return;
-        }
-        sb->stamp = cut_builder(sb->stamp, end.byte, new_length);
-        sb->len = end.byte;
-        sb->units = new_length;
-        sb->ascii = sb->len == sb->units;
+    if (new_length <= sb->count) {
+        sb->count = new_length;
         return;
     }
     // Follow the JDK's capacity arithmetic where it overflows. A UTF-16
@@ -4814,8 +4786,7 @@ void spacebound_sb_set_length(void *v, int new_length) {
     // IllegalArgumentException instead of allocating. A Latin-1 builder
     // reports an OutOfMemoryError at the array limit. Growth is done in one
     // step, so a large but valid length does not copy the buffer per char.
-    int coder = sb->ascii ? 0 : 1;
-    if (coder) {
+    if (sb->coder == STRING_UTF16) {
         int shifted = (int)((unsigned int)new_length << 1);
         if (shifted < 0) {
             int value_bytes = (sb->ccap > 0 ? sb->ccap : 0) << 1;
@@ -4826,7 +4797,7 @@ void spacebound_sb_set_length(void *v, int new_length) {
                 return;
             }
             char buf[80];
-            snprintf(buf, sizeof(buf), "fromIndex(%d) > toIndex(%d)", sb->units << 1, shifted);
+            snprintf(buf, sizeof(buf), "fromIndex(%d) > toIndex(%d)", sb->count << 1, shifted);
             spacebound_throw_builtin("java/lang/IllegalArgumentException", buf);
             return;
         }
@@ -4835,16 +4806,10 @@ void spacebound_sb_set_length(void *v, int new_length) {
             "Required length exceeds implementation limit");
         return;
     }
-    long extra = (long)new_length - sb->units;
-    if (extra < 0 || (long)sb->len + extra > 2147483639 || sb->len + (int)extra < 0) {
-        spacebound_throw_builtin("java/lang/OutOfMemoryError",
-            "Requested array size exceeds VM limit");
-        return;
-    }
-    sb_reserve(sb, (int)extra);
-    memset(sb->buf + sb->len, 0, (size_t)extra);
-    sb->len += (int)extra;
-    sb->units = new_length;
+    int extra = new_length - sb->count;
+    sb_reserve(sb, extra);
+    memset(sb->buf + ((size_t)sb->count << sb->coder), 0, (size_t)extra << sb->coder);
+    sb->count = new_length;
     sb_note_units(sb);
 }
 
@@ -4854,24 +4819,19 @@ void spacebound_sb_set_charat(void *v, int index, int ch) {
         return;
     }
     sb_t *sb = v;
-    if (index < 0 || index >= sb->units) {
-        throw_string_index(index, sb->units);
+    if ((unsigned)index >= (unsigned)sb->count) {
+        throw_string_index(index, sb->count);
         return;
     }
-    if (sb->ascii && (ch & 0xffff) < 0x80) {
-        sb->buf[index] = (char)ch;
-        return;
+    uint16_t unit = (uint16_t)ch;
+    if (sb->coder == STRING_UTF16) {
+        sb_utf16(sb)[index] = unit;
+    } else if (unit <= 0xFF) {
+        sb_latin1(sb)[index] = (uint8_t)unit;
+        sb->ascii &= unit < 0x80;
+    } else {
+        sb_splice_units(sb, index, index + 1, &unit, 1);
     }
-    char bytes[4];
-    int width = encode_code_point((uint32_t)ch & 0xffff, bytes);
-    if (sb_splice(sb, index, index + 1, bytes, width, 1)) {
-        return;
-    }
-    int n = 0;
-    uint16_t *u = utf16_units(sb->buf, sb->len, &n);
-    u[index] = (uint16_t)ch;
-    sb_set_units(sb, u, n);
-    free(u);
 }
 
 void spacebound_sb_repeat(void *v, int code_point, int count) {
@@ -4895,17 +4855,23 @@ void spacebound_sb_repeat(void *v, int code_point, int count) {
         return;
     }
     sb_t *sb = v;
-    char buf[4];
-    int n = encode_code_point((uint32_t)code_point, buf);
-    int width = code_point >= 0x10000 ? 2 : 1;
-    if ((int64_t)sb->units + (int64_t)count * width > 2147483647 || (int64_t)sb->len + (int64_t)count * n > 2147483647) {
+    uint16_t units[2];
+    int width = 1;
+    if (code_point >= 0x10000) {
+        units[0] = (uint16_t)(0xD800 + ((code_point - 0x10000) >> 10));
+        units[1] = (uint16_t)(0xDC00 + ((code_point - 0x10000) & 0x3FF));
+        width = 2;
+    } else {
+        units[0] = (uint16_t)code_point;
+    }
+    if ((int64_t)sb->count + (int64_t)count * width > 2147483647) {
         spacebound_throw_builtin(
             "java/lang/OutOfMemoryError", "Required length exceeds implementation limit");
         return;
     }
-    sb_reserve(sb, count * n);
+    sb_reserve_coder(sb, count * width, code_point > 0xFF ? STRING_UTF16 : STRING_LATIN1);
     for (int i = 0; i < count; i++) {
-        sb_put(sb, buf, n);
+        sb_put_utf16(sb, units, width);
     }
 }
 
@@ -4938,7 +4904,7 @@ int spacebound_cs_length(void *cs) {
         return spacebound_string_length(cs);
     }
     if (spacebound_is_builder_class(meta)) {
-        return ((sb_t *)cs)->units;
+        return ((sb_t *)cs)->count;
     }
     return 0;
 }
@@ -4969,22 +4935,16 @@ void *spacebound_cs_subsequence(void *cs, int start, int end) {
     }
     if (spacebound_is_builder_class(meta)) {
         sb_t *sb = cs;
-        if (start < 0 || start > end || end > sb->units) {
+        if (start < 0 || start > end || end > sb->count) {
             char buf[96];
-            snprintf(buf, sizeof(buf), "Range [%d, %d) out of bounds for length %d", start, end, sb->units);
+            snprintf(buf, sizeof(buf), "Range [%d, %d) out of bounds for length %d", start, end, sb->count);
             spacebound_throw_builtin("java/lang/StringIndexOutOfBoundsException", buf);
             return NULL;
         }
         if (start == end) {
             return LITERAL("");
         }
-        if (sb->ascii) {
-            string_t *out = string_alloc(end - start);
-            memcpy(out->data, sb->buf + start, (size_t)(end - start));
-            out->units = end - start;
-            return string_publish(out);
-        }
-        return joined(text_part(sb->buf, sb->len, sb_stamp(sb), 1, start, end));
+        return sb_slice(sb, start, end);
     }
     return NULL;
 }
@@ -5006,6 +4966,23 @@ void *spacebound_cs_tostring(void *cs) {
 
 void spacebound_reject_utf16(void) {
     spacebound_throw_builtin("java/lang/InternalError", "UTF-16 String value is not representable");
+}
+
+// Adds units `start` to `end` (in range) of builder `src`, which can be `dst`.
+static void sb_append_builder_range(sb_t *dst, sb_t *src, int start, int end) {
+    int n = end - start;
+    if (n <= 0) {
+        return;
+    }
+    if (src == dst) {
+        // Growing can replace the buffer that the units come from.
+        sb_reserve_coder(dst, n, dst->coder);
+    }
+    if (src->coder == STRING_LATIN1) {
+        sb_put_latin1(dst, sb_latin1(src) + start, n, src->ascii);
+    } else {
+        sb_put_utf16(dst, sb_utf16(src) + start, n);
+    }
 }
 
 void spacebound_sb_append_subsequence(void *sb, void *cs, int start, int end) {
@@ -5030,33 +5007,17 @@ void spacebound_sb_append_subsequence(void *sb, void *cs, int start, int end) {
         return;
     }
     spacebound_class_t *meta = *(spacebound_class_t **)cs;
-    const char *bytes = meta == &spacebound_String_class ? ((string_t *)cs)->data : ((sb_t *)cs)->buf;
-    int len = meta == &spacebound_String_class ? ((string_t *)cs)->len : ((sb_t *)cs)->len;
-    if (len == n) {
-        sb_put(sb, bytes + start, end - start);
-        return;
+    if (meta == &spacebound_String_class) {
+        sb_put_string_range(sb, cs, start, end - start);
+    } else {
+        sb_append_builder_range(sb, cs, start, end);
     }
-    string_t *part = spacebound_cs_subsequence(cs, start, end);
-    sb_put(sb, part->data, part->len);
 }
 
 static void sb_append_builder(sb_t *dst, sb_t *src) {
-    if (!src || src->len == 0) {
-        return;
+    if (src) {
+        sb_append_builder_range(dst, src, 0, src->count);
     }
-    if (src == dst) {
-        int n = src->len;
-        char *tmp = malloc((size_t)n);
-        if (!tmp) {
-            spacebound_throw_builtin("java/lang/OutOfMemoryError", "StringBuilder append");
-            return;
-        }
-        memcpy(tmp, src->buf, (size_t)n);
-        sb_put(dst, tmp, n);
-        free(tmp);
-        return;
-    }
-    sb_put(dst, src->buf, src->len);
 }
 
 void spacebound_sb_append_charsequence(void *v, void *cs) {
@@ -5070,7 +5031,7 @@ void spacebound_sb_append_charsequence(void *v, void *cs) {
         return;
     }
     if (!cs) {
-        sb_put(v, "null", 4);
+        sb_put_ascii(v, "null", 4);
         return;
     }
     cs = cs_text(cs);
@@ -5596,20 +5557,7 @@ void *spacebound_string_from_latin1_bytes(void *array) {
     if (length <= 0) {
         return LITERAL("");
     }
-    char *buf = malloc((size_t)length * 2);
-    if (!buf) {
-        spacebound_throw_builtin("java/lang/OutOfMemoryError", "latin1 string");
-        return NULL;
-    }
-    // Values above 0x7F take two UTF-8 bytes.
-    int8_t *elems = (int8_t *)ARRAY_DATA(array);
-    int n = 0;
-    for (int i = 0; i < length; i++) {
-        n += encode_code_point((uint32_t)(elems[i] & 0xff), buf + n);
-    }
-    void *s = new_text(buf, n);
-    free(buf);
-    return s;
+    return string_from_latin1((const uint8_t *)ARRAY_DATA(array), length);
 }
 
 void *spacebound_string_join(void *prefix, void *suffix, void *delim, void *elts, int count) {
@@ -5626,32 +5574,25 @@ void *spacebound_string_join(void *prefix, void *suffix, void *delim, void *elts
     string_t *suf = suffix;
     string_t *del = delim;
     void **slots = (void **)ARRAY_DATA(elts);
-    int total = pre->len + suf->len;
-    if (count > 0) {
-        total += del->len * (count - 1);
-    }
     for (int i = 0; i < count; i++) {
         if (!slots[i]) {
             spacebound_throw_builtin("java/lang/NullPointerException", NULL);
             return NULL;
         }
-        total += ((string_t *)slots[i])->len;
     }
-    string_t *out = string_alloc(total);
-    char *p = out->data;
-    memcpy(p, pre->data, (size_t)pre->len);
-    p += pre->len;
+    // The collector updates a buffer of references when it moves a String.
+    int n = count > 0 ? 2 * count + 1 : 2;
+    void **parts = alloc_refs((size_t)n);
+    int at = 0;
+    parts[at++] = pre;
     for (int i = 0; i < count; i++) {
         if (i > 0) {
-            memcpy(p, del->data, (size_t)del->len);
-            p += del->len;
+            parts[at++] = del;
         }
-        string_t *piece = slots[i];
-        memcpy(p, piece->data, (size_t)piece->len);
-        p += piece->len;
+        parts[at++] = slots[i];
     }
-    memcpy(p, suf->data, (size_t)suf->len);
-    return string_publish(joined(out));
+    parts[at++] = suf;
+    return string_join_parts((string_t *const *)parts, at);
 }
 
 void *spacebound_string_from_bytes_and_coder(void *array, int coder) {
@@ -5659,11 +5600,20 @@ void *spacebound_string_from_bytes_and_coder(void *array, int coder) {
         spacebound_throw_builtin("java/lang/NullPointerException", NULL);
         return NULL;
     }
-    if (coder != 0) {
-        spacebound_throw_builtin("java/lang/InternalError", "UTF-16 String value is not representable");
-        return NULL;
+    if (coder == 0) {
+        return spacebound_string_from_latin1_bytes(array);
     }
-    return spacebound_string_from_latin1_bytes(array);
+    // UTF-16 in the platform's byte order, as StringUTF16 packs it.
+    int length = ((array_header_t *)array)->length / 2;
+    uint16_t *units = malloc(sizeof(uint16_t) * (size_t)(length > 0 ? length : 1));
+    if (!units) {
+        fprintf(stderr, "spacebound: out of memory\n");
+        exit(1);
+    }
+    memcpy(units, ARRAY_DATA(array), (size_t)length * sizeof(uint16_t));
+    string_t *made = string_from_units(units, length);
+    free(units);
+    return made;
 }
 
 void spacebound_sb_append_chars(void *sb, void *chars) {
@@ -5704,11 +5654,11 @@ void *spacebound_string_to_chars(void *v) {
         return NULL;
     }
     string_t *s = v;
-    const unsigned char *p = (const unsigned char *)s->data;
+    const unsigned char *p = (const unsigned char *)string_utf8(s);
     int units = 0;
-    for (int i = 0; i < s->len;) {
+    for (int i = 0; i < string_utf8_length(s);) {
         int need = utf8_seq_len(p[i]);
-        if (need > s->len - i) {
+        if (need > string_utf8_length(s) - i) {
             need = 1;
         }
         units += need == 4 ? 2 : 1;
@@ -5720,9 +5670,9 @@ void *spacebound_string_to_chars(void *v) {
     }
     uint16_t *elems = (uint16_t *)ARRAY_DATA(array);
     int out = 0;
-    for (int i = 0; i < s->len;) {
+    for (int i = 0; i < string_utf8_length(s);) {
         int need = utf8_seq_len(p[i]);
-        if (need > s->len - i) {
+        if (need > string_utf8_length(s) - i) {
             need = 1;
         }
         uint32_t cp = 0xFFFD;
@@ -5844,7 +5794,7 @@ void *spacebound_primitive_class(void *name) {
     };
     for (size_t i = 0; i < sizeof(table) / sizeof(table[0]); i++) {
         size_t n = strlen(table[i].name);
-        if ((size_t)s->len == n && memcmp(s->data, table[i].name, n) == 0) {
+        if ((size_t)string_utf8_length(s) == n && memcmp(string_utf8(s), table[i].name, n) == 0) {
             return table[i].cls;
         }
     }
@@ -6065,9 +6015,7 @@ void *spacebound_main_args(int argc, char **argv) {
     void **elements = (void **)(array + sizeof(array_header_t));
     for (int i = 0; i < count; i++) {
         int len = (int)strlen(argv[i + 1]);
-        string_t *s = string_alloc(len);
-        memcpy(s->data, argv[i + 1], (size_t)len);
-        elements[i] = s;
+        elements[i] = string_from_utf8(argv[i + 1], len);
     }
     sb_publish();
     return array;
@@ -6496,15 +6444,15 @@ void *spacebound_class_for_name(void *nameStr) {
         return NULL;
     }
     string_t *s = nameStr;
-    char *buf = malloc((size_t)s->len + 1);
+    char *buf = malloc((size_t)string_utf8_length(s) + 1);
     if (!buf) {
         fprintf(stderr, "spacebound: out of memory\n");
         exit(1);
     }
-    for (int i = 0; i < s->len; i++) {
-        buf[i] = s->data[i] == '.' ? '/' : s->data[i];
+    for (int i = 0; i < string_utf8_length(s); i++) {
+        buf[i] = string_utf8(s)[i] == '.' ? '/' : string_utf8(s)[i];
     }
-    buf[s->len] = '\0';
+    buf[string_utf8_length(s)] = '\0';
     spacebound_class_t *found = lookup(buf);
     if (!found && buf[0] == '[') {
         found = spacebound_array_class(buf);
@@ -6770,7 +6718,7 @@ void *spacebound_nio_probe_type(void *detector, void *extension) {
         return NULL;
     }
     string_t *name = extension;
-    const void *ending = create(NULL, name->data, utf8);
+    const void *ending = create(NULL, string_utf8(name), utf8);
     if (!ending) {
         return NULL;
     }
@@ -6887,15 +6835,15 @@ static char *module_package_name(void *package) {
     if (!text) {
         return NULL;
     }
-    char *name = malloc((size_t)text->len + 1);
+    char *name = malloc((size_t)string_utf8_length(text) + 1);
     if (!name) {
         fprintf(stderr, "spacebound: out of memory\n");
         exit(1);
     }
-    for (int i = 0; i < text->len; i++) {
-        name[i] = text->data[i] == '.' ? '/' : (char)text->data[i];
+    for (int i = 0; i < string_utf8_length(text); i++) {
+        name[i] = string_utf8(text)[i] == '.' ? '/' : (char)string_utf8(text)[i];
     }
-    name[text->len] = '\0';
+    name[string_utf8_length(text)] = '\0';
     return name;
 }
 
@@ -7231,8 +7179,8 @@ void *spacebound_module_of_layer(void *name) {
     const string_t *wanted = name;
     for (size_t i = 0; i < sizeof(jdk_modules) / sizeof(jdk_modules[0]); i++) {
         const char *known = jdk_modules[i].name;
-        if (!jdk_modules[i].in_boot_layer || wanted->len != (int)strlen(known)
-            || memcmp(wanted->data, known, strlen(known)) != 0)
+        if (!jdk_modules[i].in_boot_layer || string_utf8_length(wanted) != (int)strlen(known)
+            || memcmp(string_utf8(wanted), known, strlen(known)) != 0)
         {
             continue;
         }
@@ -7512,8 +7460,8 @@ static int module_shares(module_t *module, void *package, module_t *other, int o
     char name[256];
     string_t *text = package;
     int n = 0;
-    for (; n < text->len && n < (int)sizeof(name) - 1; n++) {
-        name[n] = text->data[n] == '.' ? '/' : (char)text->data[n];
+    for (; n < string_utf8_length(text) && n < (int)sizeof(name) - 1; n++) {
+        name[n] = string_utf8(text)[n] == '.' ? '/' : (char)string_utf8(text)[n];
     }
     name[n] = '\0';
     if (other == module) {
@@ -7631,11 +7579,11 @@ void *spacebound_package_member(int loader, void *package) {
     for (int b = 0; b < CLASS_BUCKETS; b++) {
         for (reg_t *each = registry[b]; each; each = each->next) {
             long length = package_length(each->cls, loader);
-            if (length != wanted->len) {
+            if (length != string_utf8_length(wanted)) {
                 continue;
             }
             long same = 0;
-            while (same < length && wanted->data[same] == (each->cls->name[same] == '/' ? '.' : each->cls->name[same])) {
+            while (same < length && string_utf8(wanted)[same] == (each->cls->name[same] == '/' ? '.' : each->cls->name[same])) {
                 same++;
             }
             if (same == length) {
@@ -7677,23 +7625,23 @@ void *spacebound_package_names(int loader) {
 // loaders knows: the application loader knows all of them, the platform
 // loader and the JVM itself those of the JDK.
 static void *find_loaded(string_t *name, int loader) {
-    if (name->len == 0 || name->data[0] == '[') {
+    if (string_is_empty(name) || string_utf8(name)[0] == '[') {
         return NULL;
     }
-    for (int i = 0; i < name->len; i++) {
-        if (name->data[i] == '/') {
+    for (int i = 0; i < string_utf8_length(name); i++) {
+        if (string_utf8(name)[i] == '/') {
             return NULL;
         }
     }
-    char *buf = malloc((size_t)name->len + 1);
+    char *buf = malloc((size_t)string_utf8_length(name) + 1);
     if (!buf) {
         fprintf(stderr, "spacebound: out of memory\n");
         exit(1);
     }
-    for (int i = 0; i < name->len; i++) {
-        buf[i] = name->data[i] == '.' ? '/' : (char)name->data[i];
+    for (int i = 0; i < string_utf8_length(name); i++) {
+        buf[i] = string_utf8(name)[i] == '.' ? '/' : (char)string_utf8(name)[i];
     }
-    buf[name->len] = '\0';
+    buf[string_utf8_length(name)] = '\0';
     spacebound_class_t *found = primitive_class_name(buf) ? NULL : lookup(buf);
     free(buf);
     return found && origin_of_binary(found->name).loader <= loader ? found : NULL;
@@ -7713,7 +7661,7 @@ void *spacebound_loader_find_bootstrap(void *name) {
 // `Class.forName` with a loader.
 void *spacebound_class_for_name_with(void *name, int initialize, void *loader) {
     string_t *text = name;
-    if (!text || (text->len > 0 && text->data[0] == '[') || loader == &spacebound_app_class_loader) {
+    if (!text || (string_utf8_length(text) > 0 && string_utf8(text)[0] == '[') || loader == &spacebound_app_class_loader) {
         return initialize ? spacebound_class_for_name_initialized(name) : spacebound_class_for_name(name);
     }
     void *found = NULL;
@@ -7885,7 +7833,7 @@ void *spacebound_loader_resource_url(void *name, int position) {
         spacebound_throw_builtin("java/lang/NullPointerException", NULL);
         return NULL;
     }
-    const char *text = ((string_t *)name)->data;
+    const char *text = string_utf8((string_t *)name);
     const char *path = find_resource(text, position);
     return path ? resource_url(path, text) : NULL;
 }
@@ -7923,7 +7871,7 @@ static void *class_resource(void *cls, void *name, int as_url) {
         spacebound_throw_builtin("java/lang/NullPointerException", NULL);
         return NULL;
     }
-    char *text = resource_name(cls, ((string_t *)name)->data);
+    char *text = resource_name(cls, string_utf8((string_t *)name));
     if (!text) {
         fprintf(stderr, "spacebound: out of memory\n");
         exit(1);
@@ -9277,7 +9225,7 @@ void spacebound_println_string(int stream, void *s) {
         fprintf(out, "null\n");
     } else {
         string_t *x = s;
-        write_line(out, x->data, x->len);
+        write_line(out, string_utf8(x), string_utf8_length(x));
     }
     fflush(out);
 }
@@ -9292,7 +9240,7 @@ void spacebound_println_object(int stream, void *o) {
     spacebound_class_t *meta = *(spacebound_class_t **)o;
     if (meta == &spacebound_String_class) {
         string_t *x = o;
-        write_line(out, x->data, x->len);
+        write_line(out, string_utf8(x), string_utf8_length(x));
     } else if (meta == &spacebound_Integer_class) {
         int32_t v = ((int32_t *)((uint8_t *)o + 8))[0];
         fprintf(out, "%d\n", (int)v);
@@ -9301,7 +9249,7 @@ void spacebound_println_object(int stream, void *o) {
         // Virtual toString goes through generated code; here use the default.
         void *s = spacebound_object_tostring(o);
         string_t *x = s;
-        write_line(out, x->data, x->len);
+        write_line(out, string_utf8(x), string_utf8_length(x));
     }
     fflush(out);
 }
@@ -9350,7 +9298,7 @@ void spacebound_print_string(int stream, void *s) {
         fputs("null", out);
     } else {
         string_t *x = s;
-        write_text(out, x->data, x->len, 0);
+        write_text(out, string_utf8(x), string_utf8_length(x), 0);
     }
     fflush(out);
 }
@@ -9831,7 +9779,7 @@ void spacebound_locale_init3(void *locale, void *language, void *country, void *
     fields[1] = spacebound_string_upper(country);
     fields[2] = variant;
     for (size_t i = 0; i < sizeof(renamed) / sizeof(renamed[0]); i++) {
-        if (strcmp(((string_t *)fields[0])->data, renamed[i][0]) == 0) {
+        if (strcmp(string_utf8(((string_t *)fields[0])), renamed[i][0]) == 0) {
             fields[0] = spacebound_new_string(renamed[i][1], 2);
         }
     }
@@ -9889,7 +9837,7 @@ void *spacebound_locale_for_language_tag(void *tag) {
         spacebound_throw_builtin("java/lang/NullPointerException", NULL);
         return NULL;
     }
-    const char *text = ((string_t *)tag)->data;
+    const char *text = string_utf8((string_t *)tag);
     // The JDK uses this one. The variant means the same calendar.
     if (strcmp(text, "ja-JP-u-ca-japanese") == 0) {
         void *country = LITERAL("JP");
@@ -9922,16 +9870,16 @@ void *spacebound_locale_to_language_tag(void *locale) {
     string_t *language = spacebound_locale_get_language(locale);
     string_t *country = spacebound_locale_get_country(locale);
     string_t *variant = spacebound_locale_get_variant(locale);
-    if (variant->len) {
-        fprintf(stderr, "spacebound: language tag of a locale with variant %s is not supported\n", variant->data);
+    if (string_utf8_length(variant)) {
+        fprintf(stderr, "spacebound: language tag of a locale with variant %s is not supported\n", string_utf8(variant));
         abort();
     }
-    int has_language = tag_part_is(language->data, (size_t)language->len, 2, 8, 0);
-    int has_country = tag_part_is(country->data, (size_t)country->len, 2, 2, 0)
-        || tag_part_is(country->data, (size_t)country->len, 3, 3, 1);
+    int has_language = tag_part_is(string_utf8(language), (size_t)string_utf8_length(language), 2, 8, 0);
+    int has_country = tag_part_is(string_utf8(country), (size_t)string_utf8_length(country), 2, 2, 0)
+        || tag_part_is(string_utf8(country), (size_t)string_utf8_length(country), 3, 3, 1);
     char tag[16];
-    snprintf(tag, sizeof(tag), "%s%s%s", has_language ? language->data : "und", has_country ? "-" : "",
-        has_country ? country->data : "");
+    snprintf(tag, sizeof(tag), "%s%s%s", has_language ? string_utf8(language) : "und", has_country ? "-" : "",
+        has_country ? string_utf8(country) : "");
     return spacebound_new_string(tag, (int)strlen(tag));
 }
 
@@ -10028,11 +9976,11 @@ void *spacebound_locale_to_string(void *locale) {
     string_t *variant = spacebound_locale_get_variant(locale);
     void *sb = spacebound_sb_new();
     spacebound_sb_append_string(sb, language);
-    if (country->len || (language->len && variant->len)) {
+    if (string_utf8_length(country) || (string_utf8_length(language) && string_utf8_length(variant))) {
         sb_put(sb, "_", 1);
         spacebound_sb_append_string(sb, country);
     }
-    if (variant->len && (language->len || country->len)) {
+    if (string_utf8_length(variant) && (string_utf8_length(language) || string_utf8_length(country))) {
         sb_put(sb, "_", 1);
         spacebound_sb_append_string(sb, variant);
     }
@@ -10666,7 +10614,7 @@ void *spacebound_enum_value_of(void *class_token, void *name) {
         return NULL;
     }
     string_t *s = name;
-    enum_binding_t *b = (s && s->len >= 0) ? find_enum_binding_n(cls, s->data, s->len) : NULL;
+    enum_binding_t *b = (s && string_utf8_length(s) >= 0) ? find_enum_binding_n(cls, string_utf8(s), string_utf8_length(s)) : NULL;
     if (!b) {
         // Nested enum names use '$' in the binary name; the JVM message uses the canonical name.
         for (char *c = class_dot; *c; c++) {
@@ -10674,7 +10622,7 @@ void *spacebound_enum_value_of(void *class_token, void *name) {
                 *c = '.';
             }
         }
-        int name_len = s ? s->len : 0;
+        int name_len = s ? string_utf8_length(s) : 0;
         size_t need = strlen("No enum constant ") + strlen(class_dot) + 1 + (size_t)name_len + 1;
         char *message = malloc(need);
         if (!message) {
@@ -10683,7 +10631,7 @@ void *spacebound_enum_value_of(void *class_token, void *name) {
         }
         int written = snprintf(message, need, "No enum constant %s.", class_dot);
         if (s && name_len > 0) {
-            memcpy(message + written, s->data, (size_t)name_len);
+            memcpy(message + written, string_utf8(s), (size_t)name_len);
         }
         message[written + name_len] = '\0';
         spacebound_throw_builtin("java/lang/IllegalArgumentException", message);
@@ -11000,7 +10948,7 @@ void *spacebound_thread_new_empty(void) {
 // The collector frees the name with the thread object.
 static void set_thread_name(spacebound_thread_obj_t *t, void *name) {
     string_t *s = name;
-    char *copy = strndup(s->data, (size_t)(s->len < 0 ? 0 : s->len));
+    char *copy = strndup(string_utf8(s), (size_t)(string_utf8_length(s) < 0 ? 0 : string_utf8_length(s)));
     if (!copy) {
         fprintf(stderr, "spacebound: out of memory\n");
         exit(1);
@@ -11954,7 +11902,9 @@ static void jdk_file_close(int fd) {
 
 static void fd_open(int32_t *fd, void *path, int flags) {
     string_t *p = path;
-    int in_image = flags == O_RDONLY ? jdk_file_open(p->data) : -1;
+    // Made here: a thread in the safe region must not allocate.
+    const char *name = string_utf8(p);
+    int in_image = flags == O_RDONLY ? jdk_file_open(name) : -1;
     if (in_image >= 0) {
         *fd = in_image;
         return;
@@ -11962,7 +11912,7 @@ static void fd_open(int32_t *fd, void *path, int flags) {
     sb_gc_enter_safe();
     int got;
     do {
-        got = open(p->data, flags | O_CLOEXEC, 0666);
+        got = open(name, flags | O_CLOEXEC, 0666);
     } while (got < 0 && errno == EINTR);
     int failure = got < 0 ? errno : 0;
     struct stat st;
@@ -11976,13 +11926,13 @@ static void fd_open(int32_t *fd, void *path, int flags) {
         return;
     }
     const char *reason = strerror(failure);
-    size_t size = (size_t)p->len + strlen(reason) + 4;
+    size_t size = strlen(name) + strlen(reason) + 4;
     char *text = malloc(size);
     if (!text) {
         fprintf(stderr, "spacebound: out of memory\n");
         exit(1);
     }
-    snprintf(text, size, "%s (%s)", p->data, reason);
+    snprintf(text, size, "%s (%s)", name, reason);
     spacebound_throw_builtin("java/io/FileNotFoundException", text);
     free(text);
 }
@@ -13246,8 +13196,8 @@ int spacebound_net_ipv6(void) {
     int answer = __atomic_load_n(&known, __ATOMIC_RELAXED);
     if (answer < 0) {
         void *only = spacebound_system_get_property0(LITERAL("java.net.preferIPv4Stack"));
-        answer = net_supports(AF_INET6) && !(only && ((string_t *)only)->len == 4
-            && strncasecmp(((string_t *)only)->data, "true", 4) == 0);
+        answer = net_supports(AF_INET6) && !(only && string_utf8_length((string_t *)only) == 4
+            && strncasecmp(string_utf8((string_t *)only), "true", 4) == 0);
 #ifdef __linux__
         // No interface has an IPv6 address when the file is empty.
         FILE *interfaces = fopen("/proc/net/if_inet6", "r");
@@ -13853,7 +13803,7 @@ static void net_handle_wake(void) {
 }
 
 static const char *path_text(void *path) {
-    return ((string_t *)path)->data;
+    return string_utf8((string_t *)path);
 }
 
 #include "sb_channels.h"
@@ -13975,7 +13925,7 @@ void *spacebound_net_lookup(void *resolver, void *host, int wanted) {
     hints.ai_flags = AI_CANONNAME;
     hints.ai_family = !(wanted & LOOKUP_IPV6) ? AF_INET : !(wanted & LOOKUP_IPV4) ? AF_INET6 : AF_UNSPEC;
     struct addrinfo *found = NULL;
-    char *name = strndup(text->data, (size_t)text->len);
+    char *name = strndup(string_utf8(text), (size_t)string_utf8_length(text));
     sb_gc_enter_safe();
     int failed = getaddrinfo(name, NULL, &hints, &found);
     int error = errno;
@@ -14542,8 +14492,8 @@ void *spacebound_zone_offset_id(void) {
 }
 
 static int has_word(const char *words, const string_t *word) {
-    size_t length = (size_t)word->len;
-    for (const char *at = words; (at = strstr(at, word->data)); at++) {
+    size_t length = (size_t)string_utf8_length(word);
+    for (const char *at = words; (at = strstr(at, string_utf8(word))); at++) {
         if ((at == words || at[-1] == ' ') && at[length] == ' ') {
             return 1;
         }
@@ -14561,13 +14511,13 @@ long long spacebound_time_since(long long second) {
 // Names of dates and time zones are in runtime/java/sun/util/resources.
 void spacebound_no_locale_texts(void *locale) {
     string_t *name = spacebound_locale_to_string(locale);
-    fprintf(stderr, "spacebound: texts of locale %.*s are not supported\n", (int)name->len, (const char *)name->data);
+    fprintf(stderr, "spacebound: texts of locale %.*s are not supported\n", (int)string_utf8_length(name), (const char *)string_utf8(name));
     abort();
 }
 
 static int week_data(void *locale, int minimal) {
     string_t *country = spacebound_locale_get_country(locale);
-    if (!country->len) {
+    if (!string_utf8_length(country)) {
         return 1;
     }
     for (size_t i = 0; i < sizeof(sb_week_data) / sizeof(sb_week_data[0]); i++) {
@@ -14619,13 +14569,13 @@ void *spacebound_no_service_loader(void *service, void *loader) {
 }
 
 static void throw_parse_range(string_t *text, int at) {
-    size_t size = (size_t)text->len + 48;
+    size_t size = (size_t)string_utf8_length(text) + 48;
     char *message = malloc(size);
     if (!message) {
         fprintf(stderr, "spacebound: out of memory\n");
         exit(1);
     }
-    snprintf(message, size, "Error at index %d in: \"%s\"", at, text->data);
+    snprintf(message, size, "Error at index %d in: \"%s\"", at, string_utf8(text));
     spacebound_throw_builtin("java/lang/NumberFormatException", message);
     free(message);
 }
@@ -15003,14 +14953,14 @@ void *spacebound_content_type(void *map, void *name) {
         return NULL;
     }
     string_t *s = name;
-    size_t length = (size_t)s->len;
+    size_t length = (size_t)string_utf8_length(s);
     size_t anchor = length;
-    while (anchor > 0 && s->data[anchor - 1] != '#') {
+    while (anchor > 0 && string_utf8(s)[anchor - 1] != '#') {
         anchor--;
     }
-    const char *type = anchor > 1 ? content_type_of(s->data, anchor - 1) : NULL;
+    const char *type = anchor > 1 ? content_type_of(string_utf8(s), anchor - 1) : NULL;
     if (!type) {
-        type = content_type_of(s->data, length);
+        type = content_type_of(string_utf8(s), length);
     }
     return type ? string_of(type) : NULL;
 }
@@ -15103,7 +15053,7 @@ int spacebound_byte_compare(int a, int b) {
 }
 
 void *spacebound_string_new_empty(void) {
-    return string_publish(string_alloc(0));
+    return string_from_latin1((const uint8_t *)"", 0);
 }
 
 void *spacebound_string_new_copy(void *text) {
@@ -15111,9 +15061,7 @@ void *spacebound_string_new_copy(void *text) {
         spacebound_throw_builtin("java/lang/NullPointerException", NULL);
         return NULL;
     }
-    string_t *copy = string_alloc(((string_t *)text)->len);
-    memcpy(copy->data, ((string_t *)text)->data, (size_t)copy->len);
-    return string_publish(copy);
+    return string_copy(text);
 }
 
 void *spacebound_string_new_from_builder(void *builder) {
@@ -15417,12 +15365,12 @@ typedef struct {
 void spacebound_inet_socket_address_init(void *addr, void *host, int port) {
     spacebound_inet_addr_t *a = addr;
     string_t *h = host;
-    size_t n = h ? (size_t)(h->len < 0 ? 0 : h->len) : 0;
+    size_t n = h ? (size_t)(string_utf8_length(h) < 0 ? 0 : string_utf8_length(h)) : 0;
     if (n > sizeof(a->host) - 1) {
         n = sizeof(a->host) - 1;
     }
     if (n > 0) {
-        memcpy(a->host, h->data, n);
+        memcpy(a->host, string_utf8(h), n);
     }
     a->host[n] = '\0';
     a->port = port;
@@ -15483,12 +15431,12 @@ void spacebound_socket_init_host(void *sock, void *host, int port) {
         spacebound_throw_builtin("java/lang/IllegalArgumentException", "port out of range");
         return;
     }
-    size_t n = (size_t)(h->len < 0 ? 0 : h->len);
+    size_t n = (size_t)(string_utf8_length(h) < 0 ? 0 : string_utf8_length(h));
     char name[256];
     if (n > sizeof(name) - 1) {
         n = sizeof(name) - 1;
     }
-    memcpy(name, h->data, n);
+    memcpy(name, string_utf8(h), n);
     name[n] = '\0';
     spacebound_socket_connect_fd(s, name, port);
 }
@@ -16762,7 +16710,7 @@ void *spacebound_class_as_subclass(void *token, void *bound) {
         return NULL;
     }
     string_t *s = ts;
-    spacebound_throw_builtin_len("java/lang/ClassCastException", s->data, s->len);
+    spacebound_throw_builtin_len("java/lang/ClassCastException", string_utf8(s), string_utf8_length(s));
     return NULL;
 }
 
@@ -17313,14 +17261,14 @@ void *spacebound_class_get_interfaces(void *token) {
 void *spacebound_class_for_generic_type(void *name, int initialize, void *loader) {
     (void)initialize;
     (void)loader;
-    char *binary = strdup(((string_t *)name)->data);
+    char *binary = strdup(string_utf8((string_t *)name));
     for (char *c = binary; *c; c++) {
         *c = *c == '.' ? '/' : *c;
     }
     spacebound_class_t *cls = lookup(binary);
     if (!cls && !origin_of_binary(binary).module) {
         // The inputs do not have it.
-        spacebound_throw_builtin("java/lang/ClassNotFoundException", ((string_t *)name)->data);
+        spacebound_throw_builtin("java/lang/ClassNotFoundException", string_utf8((string_t *)name));
     } else if (!cls) {
         char what[600];
         snprintf(what, sizeof(what), "the generic type %s, which is not in the program", binary);
@@ -17853,10 +17801,10 @@ static int name_equals(void *name, const char *expect) {
         return 0;
     }
     string_t *s = name;
-    if ((size_t)s->len != strlen(expect)) {
+    if ((size_t)string_utf8_length(s) != strlen(expect)) {
         return 0;
     }
-    return memcmp(s->data, expect, (size_t)s->len) == 0;
+    return memcmp(string_utf8(s), expect, (size_t)string_utf8_length(s)) == 0;
 }
 
 // Without a name, for a constructor.
@@ -17870,12 +17818,12 @@ static void throw_no_such_method(void *cls, void *name, void *types, int count) 
     }
     string_t *owner = spacebound_class_get_name(cls);
     string_t *method = name;
-    fprintf(out, "%.*s.", owner->len, owner->data);
-    fprintf(out, "%.*s(", method ? method->len : 6, method ? method->data : "<init>");
+    fprintf(out, "%.*s.", string_utf8_length(owner), string_utf8(owner));
+    fprintf(out, "%.*s(", method ? string_utf8_length(method) : 6, method ? string_utf8(method) : "<init>");
     for (int i = 0; i < count; i++) {
         void *type = objarray_get(types, i);
         string_t *type_name = type ? spacebound_class_get_name(type) : NULL;
-        fprintf(out, "%s%.*s", i ? "," : "", type_name ? type_name->len : 4, type_name ? type_name->data : "null");
+        fprintf(out, "%s%.*s", i ? "," : "", type_name ? string_utf8_length(type_name) : 4, type_name ? string_utf8(type_name) : "null");
     }
     fprintf(out, ")");
     fclose(out);
@@ -19229,7 +19177,7 @@ static void anno_str_text(anno_str_t *out, const char *text) {
 
 static void anno_str_string(anno_str_t *out, void *string) {
     string_t *s = string;
-    anno_str_append(out, s->data, (size_t)s->len);
+    anno_str_append(out, string_utf8(s), (size_t)string_utf8_length(s));
 }
 
 static void anno_str_quoted_char(anno_str_t *out, int c) {
@@ -20223,7 +20171,7 @@ void *spacebound_class_new_instance(void *cls) {
         void *missing = pending_obj;
         spacebound_clear_pending();
         string_t *name = spacebound_class_get_name(cls);
-        spacebound_throw_builtin_len("java/lang/InstantiationException", name->data, name->len);
+        spacebound_throw_builtin_len("java/lang/InstantiationException", string_utf8(name), string_utf8_length(name));
         spacebound_exception_set_cause(pending_obj, missing);
         return NULL;
     }
@@ -20460,11 +20408,11 @@ static const char *reflect_string_bytes(void *s, char *buf, size_t cap) {
     if (str->cls != &spacebound_String_class) {
         return NULL;
     }
-    if ((size_t)str->len + 1 > cap) {
+    if ((size_t)string_utf8_length(str) + 1 > cap) {
         return NULL;
     }
-    memcpy(buf, str->data, (size_t)str->len);
-    buf[str->len] = '\0';
+    memcpy(buf, string_utf8(str), (size_t)string_utf8_length(str));
+    buf[string_utf8_length(str)] = '\0';
     return buf;
 }
 
@@ -20868,7 +20816,7 @@ void *spacebound_unsafe_define_class(
     (void)domain;
     char text[512];
     if (name) {
-        const char *utf = name ? ((string_t *)name)->data : NULL;
+        const char *utf = name ? string_utf8((string_t *)name) : NULL;
         snprintf(text, sizeof(text), "Spacebound compiles classes ahead of time and cannot define %s", utf ? utf : "a class");
     } else {
         snprintf(text, sizeof(text), "Spacebound compiles classes ahead of time and cannot define a class");
@@ -21689,9 +21637,9 @@ void *spacebound_exception_init_cause(void *exc, void *cause) {
         if (cause) {
             void *rendered = spacebound_default_tostring(cause);
             string_t *s = rendered;
-            int n = s && s->len < (int)sizeof(owned) - 1 ? s->len : (int)sizeof(owned) - 1;
+            int n = s && string_utf8_length(s) < (int)sizeof(owned) - 1 ? string_utf8_length(s) : (int)sizeof(owned) - 1;
             if (s) {
-                memcpy(owned, s->data, (size_t)n);
+                memcpy(owned, string_utf8(s), (size_t)n);
                 owned[n] = '\0';
                 text = owned;
             }
@@ -21748,7 +21696,7 @@ void *spacebound_exception_stack_text(void *exc) {
 }
 
 static int string_unit_len(string_t *s) {
-    return string_units(s);
+    return string_length(s);
 }
 
 int spacebound_string_starts_with(void *v, void *prefix, int offset) {
@@ -21769,20 +21717,7 @@ int spacebound_string_starts_with(void *v, void *prefix, int offset) {
     if (offset < 0 || offset > sl - pl) {
         return 0;
     }
-    if (has_plain_bytes(p->data, p->len)) {
-        text_place_t place = {offset, 0};
-        if (sl != s->len) {
-            place = text_place(s->data, s->len, text_collections, 0, offset);
-        }
-        return pl == 0 || (!place.inside && p->len <= s->len - place.byte
-                           && memcmp(s->data + place.byte, p->data, (size_t)p->len) == 0);
-    }
-    for (int i = 0; i < pl; i++) {
-        if (string_unit_at(s, offset + i) != string_unit_at(p, i)) {
-            return 0;
-        }
-    }
-    return 1;
+    return string_region_equals(s, offset, p, 0, pl);
 }
 
 int spacebound_string_ends_with(void *v, void *suffix) {
@@ -21798,42 +21733,27 @@ int spacebound_string_ends_with(void *v, void *suffix) {
 
 // The first place of `p` in units `from` to `to` of `s`, or -1. Neither is empty.
 static int string_find(string_t *s, string_t *p, int from, int to) {
-    int sl = string_unit_len(s);
     int pl = string_unit_len(p);
     if (from > to - pl) {
         return -1;
     }
-    if (!has_plain_bytes(p->data, p->len)) {
-        int n = 0;
-        int count = 0;
-        uint16_t *text = utf16_units(s->data, s->len, &n);
-        uint16_t *part = utf16_units(p->data, p->len, &count);
-        int found = -1;
-        for (int i = from; i + pl <= to && found < 0; i++) {
-            if (text[i] == part[0] && memcmp(text + i, part, (size_t)pl * sizeof(uint16_t)) == 0) {
-                found = i;
-            }
+    if (string_is_latin1(s)) {
+        // A UTF-16 `p` has a unit that no Latin-1 text has.
+        if (!string_is_latin1(p)) {
+            return -1;
         }
-        free(text);
-        free(part);
-        return found;
+        const char *text = (const char *)string_latin1(s);
+        const char *hit = memmem(text + from, (size_t)(to - from), string_latin1(p), (size_t)pl);
+        return hit ? (int)(hit - text) : -1;
     }
-    if (sl == s->len) {
-        const char *hit = memmem(s->data + from, (size_t)(to - from), p->data, (size_t)p->len);
-        return hit ? (int)(hit - s->data) : -1;
+    const uint16_t *text = string_utf16(s);
+    int first = string_unit_at(p, 0);
+    for (int i = from; i + pl <= to; i++) {
+        if (text[i] == first && string_region_equals(s, i, p, 0, pl)) {
+            return i;
+        }
     }
-    text_place_t start = text_place(s->data, s->len, text_collections, 0, from);
-    int end = to == sl ? s->len : text_place(s->data, s->len, text_collections, 0, to).byte;
-    if (start.inside) {
-        // The sought text does not start with the second half of a character.
-        start.byte += 4;
-        from++;
-    }
-    if (start.byte >= end) {
-        return -1;
-    }
-    const char *hit = memmem(s->data + start.byte, (size_t)(end - start.byte), p->data, (size_t)p->len);
-    return hit ? from + utf16_count(s->data + start.byte, (int)(hit - s->data) - start.byte) : -1;
+    return -1;
 }
 
 // The last place of `p` in `s` that starts at unit `from` or before, or -1.
@@ -21842,39 +21762,16 @@ static int string_find_last(string_t *s, string_t *p, int from) {
     if (from > string_unit_len(s) - pl) {
         from = string_unit_len(s) - pl;
     }
-    if (from < 0) {
+    if (from < 0 || (string_is_latin1(s) && !string_is_latin1(p))) {
         return -1;
     }
-    if (!has_plain_bytes(p->data, p->len)) {
-        int n = 0;
-        int count = 0;
-        uint16_t *text = utf16_units(s->data, s->len, &n);
-        uint16_t *part = utf16_units(p->data, p->len, &count);
-        int i = from;
-        while (i >= 0 && memcmp(text + i, part, (size_t)pl * sizeof(uint16_t)) != 0) {
-            i--;
+    int first = string_unit_at(p, 0);
+    for (int i = from; i >= 0; i--) {
+        if (string_unit_at(s, i) == first && string_region_equals(s, i, p, 0, pl)) {
+            return i;
         }
-        free(text);
-        free(part);
-        return i;
     }
-    text_place_t place = {from, 0};
-    if (s->units != s->len) {
-        place = text_place(s->data, s->len, text_collections, 0, from);
-    }
-    from -= place.inside;
-    for (int b = place.byte;;) {
-        if (p->len <= s->len - b && memcmp(s->data + b, p->data, (size_t)p->len) == 0) {
-            return from;
-        }
-        if (b == 0) {
-            return -1;
-        }
-        do {
-            b--;
-        } while (b > 0 && ((unsigned char)s->data[b] & 0xC0) == 0x80);
-        from -= seq_len_at(s->data + b, s->len - b) == 4 ? 2 : 1;
-    }
+    return -1;
 }
 
 int spacebound_string_indexof_str(void *v, void *part, int from) {
@@ -21942,13 +21839,18 @@ int spacebound_string_compare(void *v, void *other) {
     string_t *o = other;
     int sl = string_unit_len(s);
     int ol = string_unit_len(o);
-    int shorter = s->len < o->len ? s->len : o->len;
-    int at = common_start(s->data, o->data, shorter);
-    if (at == shorter) {
+    int n = sl < ol ? sl : ol;
+    if (string_is_latin1(s) && string_is_latin1(o)) {
+        const uint8_t *x = string_latin1(s);
+        const uint8_t *y = string_latin1(o);
+        for (int i = 0; i < n; i++) {
+            if (x[i] != y[i]) {
+                return x[i] - y[i];
+            }
+        }
         return sl - ol;
     }
-    int n = sl < ol ? sl : ol;
-    for (int i = utf16_count(s->data, at); i < n; i++) {
+    for (int i = 0; i < n; i++) {
         int d = string_unit_at(s, i) - string_unit_at(o, i);
         if (d != 0) {
             return d;
@@ -22210,8 +22112,8 @@ static int string_compare_ci_ranges(const uint16_t *a, int an, int aoff, int ale
 
 static int string_compare_ci(string_t *s, string_t *o) {
     int sn = 0, on = 0;
-    uint16_t *su = utf16_units(s->data, s->len, &sn);
-    uint16_t *ou = utf16_units(o->data, o->len, &on);
+    uint16_t *su = string_copy_units(s, &sn);
+    uint16_t *ou = string_copy_units(o, &on);
     int diff = string_compare_ci_ranges(su, sn, 0, sn, ou, on, 0, on);
     free(su);
     free(ou);
@@ -22265,16 +22167,10 @@ static int unit_is_strip(int u) {
 }
 
 static void *string_slice_units(string_t *s, int begin, int end) {
-    if (begin == 0 && end == string_unit_len(s) && s->units == s->len) {
+    if (begin == 0 && end == string_unit_len(s) && string_is_ascii(s)) {
         return s;
     }
-    if (string_unit_len(s) == s->len) {
-        string_t *part = string_alloc(end - begin);
-        memcpy(part->data, s->data + begin, (size_t)part->len);
-        part->units = part->len;
-        return string_publish(part);
-    }
-    return text_part(s->data, s->len, text_collections, 0, begin, end);
+    return string_slice(s, begin, end);
 }
 
 void *spacebound_string_trim(void *v) {
@@ -22341,7 +22237,7 @@ static int case_has_upper(const uint16_t *u, int n) {
 static void *string_map_case(void *v, int upper, int rules) {
     string_t *s = v;
     int n = 0;
-    uint16_t *u = utf16_units(s->data, s->len, &n);
+    uint16_t *u = string_copy_units(s, &n);
     uint16_t *out = malloc(sizeof(uint16_t) * (size_t)(n * 3 + 2));
     if (!out) {
         fprintf(stderr, "spacebound: out of memory\n");
@@ -22526,10 +22422,10 @@ void *spacebound_string_case_locale(void *v, void *locale, int upper) {
     }
     string_t *language = spacebound_locale_get_language(locale);
     int rules = 0;
-    if (language && language->len == 2) {
-        if (memcmp(language->data, "tr", 2) == 0 || memcmp(language->data, "az", 2) == 0) {
+    if (language && string_utf8_length(language) == 2) {
+        if (memcmp(string_utf8(language), "tr", 2) == 0 || memcmp(string_utf8(language), "az", 2) == 0) {
             rules = CASE_TURKIC;
-        } else if (memcmp(language->data, "lt", 2) == 0) {
+        } else if (memcmp(string_utf8(language), "lt", 2) == 0) {
             rules = CASE_LITHUANIAN;
         }
     }
@@ -22542,7 +22438,7 @@ void *spacebound_string_replace_char(void *v, int old_ch, int new_ch) {
     }
     string_t *s = v;
     int n = 0;
-    uint16_t *u = utf16_units(s->data, s->len, &n);
+    uint16_t *u = string_copy_units(s, &n);
     int changed = 0;
     for (int i = 0; i < n; i++) {
         if (u[i] == (uint16_t)old_ch) {
@@ -22605,12 +22501,15 @@ void *spacebound_string_replace_seq(void *v, void *target, void *replacement) {
         free(out);
         return made;
     }
-    if (has_plain_bytes(t->data, t->len)) {
-        const char *end = s->data + s->len;
-        int64_t length = s->len;
+    if (string_is_latin1(s) && string_is_latin1(t) && string_is_latin1(r)) {
+        const char *text = (const char *)string_latin1(s);
+        const char *end = text + sl;
+        const char *sought = (const char *)string_latin1(t);
+        int rl = string_unit_len(r);
+        int64_t length = sl;
         int hits = 0;
-        for (const char *at = s->data; (at = memmem(at, (size_t)(end - at), t->data, (size_t)t->len)); at += t->len) {
-            length += r->len - t->len;
+        for (const char *at = text; (at = memmem(at, (size_t)(end - at), sought, (size_t)tl)); at += tl) {
+            length += rl - tl;
             hits++;
         }
         if (hits == 0) {
@@ -22620,19 +22519,21 @@ void *spacebound_string_replace_seq(void *v, void *target, void *replacement) {
             spacebound_throw_builtin("java/lang/OutOfMemoryError", "Required length exceeds implementation limit");
             return NULL;
         }
-        string_t *made = string_alloc((int)length);
-        char *to = made->data;
-        const char *from = s->data;
+        string_t *made = string_alloc_latin1((int)length);
+        // The allocation can collect, which does not move `s`, `t` or `r`:
+        // this frame holds them.
+        char *to = (char *)string_latin1_buffer(made);
+        const char *from = text;
         const char *hit;
-        while ((hit = memmem(from, (size_t)(end - from), t->data, (size_t)t->len)) != NULL) {
+        while ((hit = memmem(from, (size_t)(end - from), sought, (size_t)tl)) != NULL) {
             memcpy(to, from, (size_t)(hit - from));
             to += hit - from;
-            memcpy(to, r->data, (size_t)r->len);
-            to += r->len;
-            from = hit + t->len;
+            memcpy(to, string_latin1(r), (size_t)rl);
+            to += rl;
+            from = hit + tl;
         }
         memcpy(to, from, (size_t)(end - from));
-        return string_publish(joined(made));
+        return string_done(made);
     }
     int hits = 0;
     for (int i = 0; i <= sl - tl;) {
@@ -22686,73 +22587,19 @@ void *spacebound_string_replace_seq(void *v, void *target, void *replacement) {
     return made;
 }
 
-// Puts `n` bytes, which are `units` characters of Java, in place of the
-// characters from `begin` to `end`. Returns 0 if one of these is the second
-// half of a pair.
-static int sb_splice(sb_t *sb, int begin, int end, const char *bytes, int n, int units) {
-    text_place_t from = {begin, 0};
-    text_place_t to = {end, 0};
-    if (!sb->ascii) {
-        uint64_t stamp = sb_stamp(sb);
-        from = text_place(sb->buf, sb->len, stamp, 1, begin);
-        to = text_place(sb->buf, sb->len, stamp, 1, end);
-        if (from.inside || to.inside) {
-            return 0;
-        }
-        sb->stamp = cut_builder(stamp, from.byte, begin);
-    } else {
-        sb->stamp = 0;
-    }
-    sb_reserve(sb, n);
-    memmove(sb->buf + from.byte + n, sb->buf + to.byte, (size_t)(sb->len - to.byte));
-    memcpy(sb->buf + from.byte, bytes, (size_t)n);
-    sb->len += n - (to.byte - from.byte);
-    sb->units += units - (end - begin);
-    sb->ascii = sb->len == sb->units;
-    sb_note_units(sb);
-    return 1;
-}
-
 void spacebound_sb_insert_string(void *v, int offset, void *text) {
     sb_t *sb = v;
     if (!sb) {
         spacebound_throw_builtin("java/lang/NullPointerException", NULL);
         return;
     }
-    if (offset < 0 || offset > sb->units) {
+    if (offset < 0 || offset > sb->count) {
         char buf[96];
-        snprintf(buf, sizeof(buf), "Range [%d, %d) out of bounds for length %d", offset, sb->units, sb->units);
+        snprintf(buf, sizeof(buf), "Range [%d, %d) out of bounds for length %d", offset, sb->count, sb->count);
         spacebound_throw_builtin("java/lang/StringIndexOutOfBoundsException", buf);
         return;
     }
-    const char *bytes = "null";
-    int blen = 4;
-    int units = 4;
-    if (text) {
-        string_t *s = text;
-        bytes = s->data;
-        blen = s->len;
-        units = string_units(s);
-    }
-    if (sb_splice(sb, offset, offset, bytes, blen, units)) {
-        return;
-    }
-    int n = 0;
-    uint16_t *cur = utf16_units(sb->buf, sb->len, &n);
-    int add = 0;
-    uint16_t *ins = utf16_units(bytes, blen, &add);
-    uint16_t *out = malloc(sizeof(uint16_t) * (size_t)(n + add > 0 ? n + add : 1));
-    if (!out) {
-        fprintf(stderr, "spacebound: out of memory\n");
-        exit(1);
-    }
-    memcpy(out, cur, sizeof(uint16_t) * (size_t)offset);
-    memcpy(out + offset, ins, sizeof(uint16_t) * (size_t)add);
-    memcpy(out + offset + add, cur + offset, sizeof(uint16_t) * (size_t)(n - offset));
-    sb_set_units(sb, out, n + add);
-    free(cur);
-    free(ins);
-    free(out);
+    sb_splice_string(sb, offset, offset, text ? text : LITERAL("null"));
 }
 
 void spacebound_sb_delete_char(void *v, int index) {
@@ -22761,18 +22608,11 @@ void spacebound_sb_delete_char(void *v, int index) {
         spacebound_throw_builtin("java/lang/NullPointerException", NULL);
         return;
     }
-    if (index < 0 || index >= sb->units) {
-        throw_string_index(index, sb->units);
+    if (index < 0 || index >= sb->count) {
+        throw_string_index(index, sb->count);
         return;
     }
-    if (sb_splice(sb, index, index + 1, "", 0, 0)) {
-        return;
-    }
-    int n = 0;
-    uint16_t *cur = utf16_units(sb->buf, sb->len, &n);
-    memmove(cur + index, cur + index + 1, sizeof(uint16_t) * (size_t)(n - index - 1));
-    sb_set_units(sb, cur, n - 1);
-    free(cur);
+    sb_splice_units(sb, index, index + 1, NULL, 0);
 }
 
 void spacebound_sb_reverse(void *v) {
@@ -22781,21 +22621,24 @@ void spacebound_sb_reverse(void *v) {
         spacebound_throw_builtin("java/lang/NullPointerException", NULL);
         return;
     }
-    int n = 0;
-    uint16_t *cur = utf16_units(sb->buf, sb->len, &n);
-    for (int i = 0, j = n - 1; i < j; i++, j--) {
-        uint16_t a = cur[i];
-        uint16_t b = cur[j];
-        // Keep surrogate pairs together.
-        int a_low = a >= 0xDC00 && a <= 0xDFFF;
-        int b_high = b >= 0xD800 && b <= 0xDBFF;
-        cur[i] = b;
-        cur[j] = a;
-        (void)a_low;
-        (void)b_high;
+    int n = sb->count;
+    if (sb->coder == STRING_LATIN1) {
+        uint8_t *p = sb_latin1(sb);
+        for (int i = 0, j = n - 1; i < j; i++, j--) {
+            uint8_t t = p[i];
+            p[i] = p[j];
+            p[j] = t;
+        }
+        return;
     }
-    // A reversed pair is low then high; swap those back into high-low order
-    // only when the pair was valid. JDK reverse keeps pairs as pairs.
+    uint16_t *cur = sb_utf16(sb);
+    for (int i = 0, j = n - 1; i < j; i++, j--) {
+        uint16_t t = cur[i];
+        cur[i] = cur[j];
+        cur[j] = t;
+    }
+    // A reversed pair is low then high; swap those back into high-low order.
+    // JDK reverse keeps pairs as pairs.
     for (int i = 0; i < n - 1; i++) {
         if (cur[i] >= 0xDC00 && cur[i] <= 0xDFFF && cur[i + 1] >= 0xD800 && cur[i + 1] <= 0xDBFF) {
             uint16_t tmp = cur[i];
@@ -22804,8 +22647,6 @@ void spacebound_sb_reverse(void *v) {
             i++;
         }
     }
-    sb_set_units(sb, cur, n);
-    free(cur);
 }
 
 int spacebound_math_abs_i(int v) {
@@ -22907,8 +22748,8 @@ long long spacebound_math_pow(unsigned long long ab, unsigned long long bb) {
 }
 
 static void throw_for_input(string_t *s, int radix) {
-    int n = s ? s->len : 0;
-    const char *data = s ? s->data : "";
+    int n = s ? string_utf8_length(s) : 0;
+    const char *data = s ? string_utf8(s) : "";
     size_t cap = (size_t)n + 64;
     char *buf = malloc(cap);
     if (!buf) {
@@ -22930,12 +22771,12 @@ static int parse_signed(void *v, int bits, long long *out) {
         return 0;
     }
     string_t *s = v;
-    if (s->cls != &spacebound_String_class || s->len == 0) {
+    if (s->cls != &spacebound_String_class || string_is_empty(s)) {
         throw_for_input(s, 10);
         return 0;
     }
     int n = 0;
-    uint16_t *units = utf16_units(s->data, s->len, &n);
+    uint16_t *units = string_copy_units(s, &n);
     int i = 0;
     int neg = 0;
     if (n > 0 && (units[0] == '+' || units[0] == '-')) {
@@ -23004,12 +22845,12 @@ int spacebound_boolean_parse(void *v) {
         return 0;
     }
     string_t *s = v;
-    if (s->cls != &spacebound_String_class || s->len != 4) {
+    if (s->cls != &spacebound_String_class || string_utf8_length(s) != 4) {
         return 0;
     }
     const char *t = "true";
     for (int i = 0; i < 4; i++) {
-        char c = s->data[i];
+        char c = string_utf8(s)[i];
         if (c >= 'A' && c <= 'Z') {
             c = (char)(c - 'A' + 'a');
         }
@@ -23069,13 +22910,13 @@ void *spacebound_object_require_nonnull_msg(void *obj, void *msg) {
     if (!obj) {
         if (msg) {
             string_t *s = msg;
-            char *buf = malloc((size_t)s->len + 1);
+            char *buf = malloc((size_t)string_utf8_length(s) + 1);
             if (!buf) {
                 fprintf(stderr, "spacebound: out of memory\n");
                 exit(1);
             }
-            memcpy(buf, s->data, (size_t)s->len);
-            buf[s->len] = '\0';
+            memcpy(buf, string_utf8(s), (size_t)string_utf8_length(s));
+            buf[string_utf8_length(s)] = '\0';
             spacebound_throw_builtin("java/lang/NullPointerException", buf);
             free(buf);
         } else {
@@ -25492,8 +25333,8 @@ static void throw_pattern_syntax(const char *desc, int index, string_t *pattern,
         }
         return;
     }
-    int n = pattern && pattern->len > 200 ? 200 : (pattern ? pattern->len : 0);
-    const char *text = pattern ? pattern->data : "";
+    int n = pattern && string_utf8_length(pattern) > 200 ? 200 : (pattern ? string_utf8_length(pattern) : 0);
+    const char *text = pattern ? string_utf8(pattern) : "";
     if (index >= 0 && index < n) {
         snprintf(buf, sizeof(buf), "%s near index %d\n%.*s\n%*s^", desc, index, n, text, index, "");
     } else if (index >= 0) {
@@ -25546,8 +25387,8 @@ static void *string_split(void *sv, void *regex, int flags, int limit) {
     string_t *r = regex;
     int sn = 0;
     int rn = 0;
-    uint16_t *su = utf16_units(s->data, s->len, &sn);
-    uint16_t *ru = utf16_units(r->data, r->len, &rn);
+    uint16_t *su = string_copy_units(s, &sn);
+    uint16_t *ru = string_copy_units(r, &rn);
     void **parts = NULL;
     int count = 0;
     int cap = 0;
@@ -25689,14 +25530,15 @@ void *spacebound_string_get_bytes(void *sv) {
         return NULL;
     }
     string_t *s = sv;
-    void *array = spacebound_new_primitive_array('B', s->len);
+    if (!string_is_ascii(s)) {
+        // UTF-8 as the JDK writes it: a lone surrogate becomes '?'.
+        return spacebound_string_get_bytes_charset(sv, string_of("UTF-8"));
+    }
+    void *array = spacebound_new_primitive_array('B', string_length(s));
     if (!array || spacebound_pending) {
         return NULL;
     }
-    int8_t *slots = (int8_t *)ARRAY_DATA(array);
-    for (int i = 0; i < s->len; i++) {
-        slots[i] = (signed char)s->data[i];
-    }
+    memcpy(ARRAY_DATA(array), string_latin1(s), (size_t)string_length(s));
     return array;
 }
 
@@ -25798,38 +25640,31 @@ void *spacebound_string_join_seq(void *delim, void *parts) {
     if (dm != &spacebound_String_class) {
         d = spacebound_default_tostring(delim);
     }
-    int total = 0;
-    for (int i = 0; i < header->length; i++) {
+    // Each part's text once, in a buffer that the collector updates.
+    int count = header->length;
+    void **texts = alloc_refs((size_t)(count > 0 ? 2 * count - 1 : 1));
+    int at = 0;
+    for (int i = 0; i < count; i++) {
         void *part = slots[i];
-        string_t *text = part ? (spacebound_default_tostring(part)) : spacebound_string_null();
-        total += text->len;
-        if (i + 1 < header->length) {
-            total += d->len;
+        void *text = part ? spacebound_default_tostring(part) : spacebound_string_null();
+        if (spacebound_pending) {
+            return NULL;
         }
-    }
-    string_t *out = string_alloc(total);
-    int w = 0;
-    for (int i = 0; i < header->length; i++) {
-        void *part = slots[i];
-        string_t *text = part ? spacebound_default_tostring(part) : spacebound_string_null();
-        memcpy(out->data + w, text->data, (size_t)text->len);
-        w += text->len;
-        if (i + 1 < header->length) {
-            memcpy(out->data + w, d->data, (size_t)d->len);
-            w += d->len;
+        if (i > 0) {
+            texts[at++] = d;
         }
+        texts[at++] = text;
     }
-    out->data[w] = '\0';
-    return string_publish(joined(out));
+    return string_join_parts((string_t *const *)texts, at);
 }
 
 // Throws if the range is not one of the characters of the builder.
 static int is_outside_builder(sb_t *sb, int begin, int end) {
-    if (begin >= 0 && begin <= end && end <= sb->units) {
+    if (begin >= 0 && begin <= end && end <= sb->count) {
         return 0;
     }
     char buf[96];
-    snprintf(buf, sizeof(buf), "Range [%d, %d) out of bounds for length %d", begin, end, sb->units);
+    snprintf(buf, sizeof(buf), "Range [%d, %d) out of bounds for length %d", begin, end, sb->count);
     spacebound_throw_builtin("java/lang/StringIndexOutOfBoundsException", buf);
     return 1;
 }
@@ -25858,17 +25693,13 @@ void spacebound_sb_delete(void *v, int begin, int end) {
         return;
     }
     sb_t *sb = v;
-    if (end > sb->units) {
-        end = sb->units;
+    if (end > sb->count) {
+        end = sb->count;
     }
-    if (is_outside_builder(sb, begin, end) || begin == end || sb_splice(sb, begin, end, "", 0, 0)) {
+    if (is_outside_builder(sb, begin, end) || begin == end) {
         return;
     }
-    int n = 0;
-    uint16_t *u = utf16_units(sb->buf, sb->len, &n);
-    memmove(u + begin, u + end, sizeof(uint16_t) * (size_t)(n - end));
-    sb_set_units(sb, u, n - (end - begin));
-    free(u);
+    sb_splice_units(sb, begin, end, NULL, 0);
 }
 
 void spacebound_sb_replace(void *v, int begin, int end, void *text) {
@@ -26006,7 +25837,7 @@ void *spacebound_arrays_tostring(void *array) {
         } else if (name[0] == '[' && name[1] == 'L') {
             void *elt = ((void **)ARRAY_DATA(array))[i];
             string_t *text = elt ? spacebound_default_tostring(elt) : spacebound_string_null();
-            append_bytes(&buf, &len, &cap, text->data, text->len);
+            append_bytes(&buf, &len, &cap, string_utf8(text), string_utf8_length(text));
             continue;
         } else {
             tn = snprintf(tmp, sizeof(tmp), "?");
@@ -26324,14 +26155,14 @@ static int parse_fp(void *sv, double *out_d, float *out_f, int as_float) {
     }
     string_t *s = sv;
     int begin = 0;
-    int end = s->len;
-    while (begin < end && (unsigned char)s->data[begin] <= 0x20) {
+    int end = string_utf8_length(s);
+    while (begin < end && (unsigned char)string_utf8(s)[begin] <= 0x20) {
         begin++;
     }
-    while (end > begin && (unsigned char)s->data[end - 1] <= 0x20) {
+    while (end > begin && (unsigned char)string_utf8(s)[end - 1] <= 0x20) {
         end--;
     }
-    const char *p = s->data + begin;
+    const char *p = string_utf8(s) + begin;
     int n = end - begin;
     if (n == 0) {
         spacebound_throw_builtin("java/lang/NumberFormatException", "empty String");
@@ -26947,8 +26778,8 @@ void *spacebound_var_handle_of_byte_view(void *array_class, void *order) {
         return NULL;
     }
     string_t *text = name_text;
-    int little = text->len == 13 && memcmp(text->data, "LITTLE_ENDIAN", 13) == 0;
-    if (!little && !(text->len == 10 && memcmp(text->data, "BIG_ENDIAN", 10) == 0)) {
+    int little = string_utf8_length(text) == 13 && memcmp(string_utf8(text), "LITTLE_ENDIAN", 13) == 0;
+    if (!little && !(string_utf8_length(text) == 10 && memcmp(string_utf8(text), "BIG_ENDIAN", 10) == 0)) {
         spacebound_throw_builtin("java/lang/IllegalArgumentException", "unknown ByteOrder");
         return NULL;
     }
@@ -27388,13 +27219,13 @@ void *spacebound_string_valueof_chars(void *chars) {
 // NumberFormatException.forCharSequence.
 static void throw_for_range(void *text, int index) {
     string_t *s = text;
-    size_t cap = (size_t)s->len + 64;
+    size_t cap = (size_t)string_utf8_length(s) + 64;
     char *buf = malloc(cap);
     if (!buf) {
         fprintf(stderr, "spacebound: out of memory\n");
         exit(1);
     }
-    snprintf(buf, cap, "Error at index %d in: \"%.*s\"", index, s->len, s->data);
+    snprintf(buf, cap, "Error at index %d in: \"%.*s\"", index, string_utf8_length(s), string_utf8(s));
     spacebound_throw_builtin("java/lang/NumberFormatException", buf);
     free(buf);
 }
@@ -27405,9 +27236,9 @@ int spacebound_integer_parse_range(void *cs, int begin, int end, int radix) {
     if (spacebound_pending) {
         return 0;
     }
-    if (begin < 0 || begin > end || end > string_units(all)) {
+    if (begin < 0 || begin > end || end > string_length(all)) {
         char buf[96];
-        snprintf(buf, sizeof(buf), "Range [%d, %d) out of bounds for length %d", begin, end, string_units(all));
+        snprintf(buf, sizeof(buf), "Range [%d, %d) out of bounds for length %d", begin, end, string_length(all));
         spacebound_throw_builtin("java/lang/IndexOutOfBoundsException", buf);
         return 0;
     }
@@ -27461,9 +27292,9 @@ void *spacebound_uri_quote(void *text, long long low, long long high) {
     }
     string_t *s = text;
     void *sb = spacebound_sb_new();
-    for (int i = 0; i < s->len;) {
-        int k = seq_len_at(s->data + i, s->len - i);
-        uint32_t cp = decode_seq(s->data + i, k);
+    for (int i = 0; i < string_utf8_length(s);) {
+        int k = seq_len_at(string_utf8(s) + i, string_utf8_length(s) - i);
+        uint32_t cp = decode_seq(string_utf8(s) + i, k);
         int plain;
         if (cp < 0x80) {
             unsigned long long mask = (unsigned long long)(cp < 64 ? low : high);
@@ -27474,9 +27305,9 @@ void *spacebound_uri_quote(void *text, long long low, long long high) {
                 || !(spacebound_character_is_space_char((int)cp) || spacebound_character_is_iso_control((int)cp));
         }
         if (plain) {
-            sb_put(sb, s->data + i, k);
+            sb_put(sb, string_utf8(s) + i, k);
         } else {
-            sb_put_escaped(sb, s->data + i, k);
+            sb_put_escaped(sb, string_utf8(s) + i, k);
         }
         i += k;
     }
@@ -27543,18 +27374,18 @@ void *spacebound_uri_decode(void *text, int keep_in_brackets) {
         return NULL;
     }
     string_t *s = text;
-    if (!memchr(s->data, '%', (size_t)s->len)) {
+    if (!memchr(string_utf8(s), '%', (size_t)string_utf8_length(s))) {
         return s;
     }
     void *sb = spacebound_sb_new();
-    unsigned char *run = malloc((size_t)s->len);
+    unsigned char *run = malloc((size_t)string_utf8_length(s));
     if (!run) {
         fprintf(stderr, "spacebound: out of memory\n");
         exit(1);
     }
     int in_brackets = 0;
-    for (int i = 0; i < s->len;) {
-        char c = s->data[i];
+    for (int i = 0; i < string_utf8_length(s);) {
+        char c = string_utf8(s)[i];
         in_brackets = c == '[' || (in_brackets && c != ']');
         if (c != '%' || (in_brackets && keep_in_brackets)) {
             sb_put(sb, &c, 1);
@@ -27562,9 +27393,9 @@ void *spacebound_uri_decode(void *text, int keep_in_brackets) {
             continue;
         }
         int n = 0;
-        for (; i + 2 < s->len && s->data[i] == '%'; i += 3) {
-            run[n++] = (unsigned char)(spacebound_character_digit((unsigned char)s->data[i + 1], 16) << 4
-                | spacebound_character_digit((unsigned char)s->data[i + 2], 16));
+        for (; i + 2 < string_utf8_length(s) && string_utf8(s)[i] == '%'; i += 3) {
+            run[n++] = (unsigned char)(spacebound_character_digit((unsigned char)string_utf8(s)[i + 1], 16) << 4
+                | spacebound_character_digit((unsigned char)string_utf8(s)[i + 2], 16));
         }
         sb_put_decoded(sb, run, n);
         if (n == 0) {
@@ -27584,7 +27415,7 @@ void *spacebound_url_decode(void *text) {
     }
     string_t *s = text;
     int n = 0;
-    uint16_t *units = utf16_units(s->data, s->len, &n);
+    uint16_t *units = string_copy_units(s, &n);
     void *sb = spacebound_sb_new();
     unsigned char *run = malloc((size_t)n + 1);
     if (!run) {
@@ -27638,7 +27469,7 @@ int spacebound_url_protocol(void *protocol, int handlers) {
     static const char *const known[] = {"http", "https", "mailto", "jmod", "ftp"};
     string_t *s = protocol;
     for (int i = 0; i < 5; i++) {
-        if ((size_t)s->len == strlen(known[i]) && memcmp(s->data, known[i], (size_t)s->len) == 0) {
+        if ((size_t)string_utf8_length(s) == strlen(known[i]) && memcmp(string_utf8(s), known[i], (size_t)string_utf8_length(s)) == 0) {
             if (i < handlers) {
                 return i + 1;
             }
@@ -27670,7 +27501,7 @@ int spacebound_uses_made_classes(void) {
 }
 
 void *spacebound_property_of_image(void *key) {
-    if (key && strcmp(((string_t *)key)->data, "org.graalvm.nativeimage.imagecode") == 0) {
+    if (key && strcmp(string_utf8((string_t *)key), "org.graalvm.nativeimage.imagecode") == 0) {
         return LITERAL("runtime");
     }
     return spacebound_system_get_property0(key);
@@ -27706,12 +27537,12 @@ int spacebound_integer_parse_radix(void *sv, int radix) {
         return 0;
     }
     string_t *s = sv;
-    if (s->len == 0) {
+    if (string_is_empty(s)) {
         throw_for_input(s, radix);
         return 0;
     }
     int n = 0;
-    uint16_t *units = utf16_units(s->data, s->len, &n);
+    uint16_t *units = string_copy_units(s, &n);
     int i = 0;
     int neg = 0;
     if (n > 0 && (units[0] == '+' || units[0] == '-')) {
@@ -27749,7 +27580,7 @@ int spacebound_integer_parse_radix(void *sv, int radix) {
 
 // Integer.getInteger: null if the property is not set or has no number.
 void *spacebound_integer_property(void *name) {
-    void *text = name && ((string_t *)name)->len > 0 ? spacebound_system_get_property0(name) : NULL;
+    void *text = name && string_utf8_length((string_t *)name) > 0 ? spacebound_system_get_property0(name) : NULL;
     if (!text) {
         return NULL;
     }
@@ -27774,12 +27605,12 @@ long long spacebound_long_parse_radix(void *sv, int radix) {
         return 0;
     }
     string_t *s = sv;
-    if (s->len == 0) {
+    if (string_is_empty(s)) {
         throw_for_input(s, radix);
         return 0;
     }
     int n = 0;
-    uint16_t *units = utf16_units(s->data, s->len, &n);
+    uint16_t *units = string_copy_units(s, &n);
     int i = 0;
     int neg = 0;
     if (n > 0 && (units[0] == '+' || units[0] == '-')) {
@@ -28126,8 +27957,8 @@ int spacebound_string_region_matches_fold(void *sv, int ignore, int toffset, voi
         return 0;
     }
     int sn = 0, on = 0;
-    uint16_t *su = utf16_units(s->data, s->len, &sn);
-    uint16_t *ou = utf16_units(o->data, o->len, &on);
+    uint16_t *su = string_copy_units(s, &sn);
+    uint16_t *ou = string_copy_units(o, &on);
     int same = len <= 0 || string_compare_ci_ranges(su, sn, toffset, len, ou, on, ooffset, len) == 0;
     free(su);
     free(ou);
@@ -28169,7 +28000,7 @@ void *spacebound_string_indent(void *sv, int n) {
     }
     string_t *s = sv;
     int units_n = 0;
-    uint16_t *units = utf16_units(s->data, s->len, &units_n);
+    uint16_t *units = string_copy_units(s, &units_n);
     if (units_n == 0) {
         free(units);
         return s;
@@ -28382,21 +28213,21 @@ int spacebound_integer_parse_unsigned(void *sv) {
         return 0;
     }
     string_t *s = sv;
-    if (s->len == 0) {
+    if (string_is_empty(s)) {
         spacebound_throw_builtin("java/lang/NumberFormatException", "For input string: \"\"");
         return 0;
     }
     int n = 0;
-    uint16_t *units = utf16_units(s->data, s->len, &n);
+    uint16_t *units = string_copy_units(s, &n);
     if (n > 0 && units[0] == '-') {
         free(units);
-        size_t cap = (size_t)s->len + 64;
+        size_t cap = (size_t)string_utf8_length(s) + 64;
         char *buf = malloc(cap);
         if (!buf) {
             fprintf(stderr, "spacebound: out of memory\n");
             exit(1);
         }
-        snprintf(buf, cap, "Illegal leading minus sign on unsigned string %.*s.", s->len, s->data);
+        snprintf(buf, cap, "Illegal leading minus sign on unsigned string %.*s.", string_utf8_length(s), string_utf8(s));
         spacebound_throw_builtin("java/lang/NumberFormatException", buf);
         free(buf);
         return 0;
@@ -28417,13 +28248,13 @@ int spacebound_integer_parse_unsigned(void *sv) {
         }
         if (acc > (4294967295ull - (unsigned)digit) / 10ull) {
             free(units);
-            size_t cap = (size_t)s->len + 80;
+            size_t cap = (size_t)string_utf8_length(s) + 80;
             char *buf = malloc(cap);
             if (!buf) {
                 fprintf(stderr, "spacebound: out of memory\n");
                 exit(1);
             }
-            snprintf(buf, cap, "String value %.*s exceeds range of unsigned int.", s->len, s->data);
+            snprintf(buf, cap, "String value %.*s exceeds range of unsigned int.", string_utf8_length(s), string_utf8(s));
             spacebound_throw_builtin("java/lang/NumberFormatException", buf);
             free(buf);
             return 0;
@@ -28440,7 +28271,7 @@ void *spacebound_string_intern(void *sv) {
         return NULL;
     }
     string_t *s = sv;
-    return intern_insert(s, intern_hash(s->data, s->len));
+    return intern_insert(s, intern_spread(string_hash_code(s)));
 }
 
 int spacebound_string_code_point_before(void *sv, int index) {
@@ -28875,12 +28706,12 @@ int spacebound_integer_decode(void *sv) {
         return 0;
     }
     string_t *s = sv;
-    if (s->len == 0) {
+    if (string_is_empty(s)) {
         spacebound_throw_builtin("java/lang/NumberFormatException", "Zero length string");
         return 0;
     }
     int n = 0;
-    uint16_t *units = utf16_units(s->data, s->len, &n);
+    uint16_t *units = string_copy_units(s, &n);
     int index = 0;
     int neg = 0;
     if (units[0] == '-' || units[0] == '+') {
@@ -28936,21 +28767,21 @@ int spacebound_integer_parse_unsigned_radix(void *sv, int radix) {
         return 0;
     }
     string_t *s = sv;
-    if (s->len == 0) {
+    if (string_is_empty(s)) {
         throw_for_input(s, radix);
         return 0;
     }
     int n = 0;
-    uint16_t *units = utf16_units(s->data, s->len, &n);
+    uint16_t *units = string_copy_units(s, &n);
     if (n > 0 && units[0] == '-') {
         free(units);
-        size_t cap = (size_t)s->len + 64;
+        size_t cap = (size_t)string_utf8_length(s) + 64;
         char *buf = malloc(cap);
         if (!buf) {
             fprintf(stderr, "spacebound: out of memory\n");
             exit(1);
         }
-        snprintf(buf, cap, "Illegal leading minus sign on unsigned string %.*s.", s->len, s->data);
+        snprintf(buf, cap, "Illegal leading minus sign on unsigned string %.*s.", string_utf8_length(s), string_utf8(s));
         spacebound_throw_builtin("java/lang/NumberFormatException", buf);
         free(buf);
         return 0;
@@ -28971,16 +28802,16 @@ int spacebound_integer_parse_unsigned_radix(void *sv, int radix) {
         }
         if (acc > (4294967295ull - (unsigned)digit) / (unsigned)radix) {
             free(units);
-            size_t cap = (size_t)s->len + 96;
+            size_t cap = (size_t)string_utf8_length(s) + 96;
             char *buf = malloc(cap);
             if (!buf) {
                 fprintf(stderr, "spacebound: out of memory\n");
                 exit(1);
             }
             if (radix == 10) {
-                snprintf(buf, cap, "String value %.*s exceeds range of unsigned int.", s->len, s->data);
+                snprintf(buf, cap, "String value %.*s exceeds range of unsigned int.", string_utf8_length(s), string_utf8(s));
             } else {
-                snprintf(buf, cap, "String value %.*s exceeds range of unsigned int.", s->len, s->data);
+                snprintf(buf, cap, "String value %.*s exceeds range of unsigned int.", string_utf8_length(s), string_utf8(s));
             }
             spacebound_throw_builtin("java/lang/NumberFormatException", buf);
             free(buf);
@@ -28998,21 +28829,21 @@ long long spacebound_long_parse_unsigned(void *sv) {
         return 0;
     }
     string_t *s = sv;
-    if (s->len == 0) {
+    if (string_is_empty(s)) {
         throw_for_input(s, 10);
         return 0;
     }
     int n = 0;
-    uint16_t *units = utf16_units(s->data, s->len, &n);
+    uint16_t *units = string_copy_units(s, &n);
     if (n > 0 && units[0] == '-') {
         free(units);
-        size_t cap = (size_t)s->len + 64;
+        size_t cap = (size_t)string_utf8_length(s) + 64;
         char *buf = malloc(cap);
         if (!buf) {
             fprintf(stderr, "spacebound: out of memory\n");
             exit(1);
         }
-        snprintf(buf, cap, "Illegal leading minus sign on unsigned string %.*s.", s->len, s->data);
+        snprintf(buf, cap, "Illegal leading minus sign on unsigned string %.*s.", string_utf8_length(s), string_utf8(s));
         spacebound_throw_builtin("java/lang/NumberFormatException", buf);
         free(buf);
         return 0;
@@ -29033,13 +28864,13 @@ long long spacebound_long_parse_unsigned(void *sv) {
         }
         if (acc > (ULLONG_MAX - (unsigned)digit) / 10ull) {
             free(units);
-            size_t cap = (size_t)s->len + 96;
+            size_t cap = (size_t)string_utf8_length(s) + 96;
             char *buf = malloc(cap);
             if (!buf) {
                 fprintf(stderr, "spacebound: out of memory\n");
                 exit(1);
             }
-            snprintf(buf, cap, "String value %.*s exceeds range of unsigned long.", s->len, s->data);
+            snprintf(buf, cap, "String value %.*s exceeds range of unsigned long.", string_utf8_length(s), string_utf8(s));
             spacebound_throw_builtin("java/lang/NumberFormatException", buf);
             free(buf);
             return 0;
@@ -29244,7 +29075,7 @@ void *spacebound_system_getenv(void *key) {
         return NULL;
     }
     string_t *s = key;
-    const char *value = getenv(s->data);
+    const char *value = getenv(string_utf8(s));
     if (!value) {
         return NULL;
     }
@@ -29699,7 +29530,7 @@ void *spacebound_string_strip_indent(void *sv) {
     }
     string_t *s = sv;
     int n = 0;
-    uint16_t *units = utf16_units(s->data, s->len, &n);
+    uint16_t *units = string_copy_units(s, &n);
     if (n == 0) {
         free(units);
         return LITERAL("");
@@ -29817,7 +29648,7 @@ void *spacebound_string_translate_escapes(void *sv) {
     }
     string_t *s = sv;
     int n = 0;
-    uint16_t *units = utf16_units(s->data, s->len, &n);
+    uint16_t *units = string_copy_units(s, &n);
     if (n == 0) {
         free(units);
         return LITERAL("");
@@ -29931,7 +29762,7 @@ void spacebound_register_charsets(void *(*encode)(void *, void *), void *(*decod
 // 1 UTF-8, 2 ISO-8859-1, 3 US-ASCII, 4 UTF-16, 5 UTF-16BE, 6 UTF-16LE, 0 other.
 static int charset_kind(string_t *cs) {
     int cn = 0;
-    uint16_t *cu = utf16_units(cs->data, cs->len, &cn);
+    uint16_t *cu = string_copy_units(cs, &cn);
     int kind = 0;
     if (charset_eq(cu, cn, "utf-8") || charset_eq(cu, cn, "utf8")) {
         kind = 1;
@@ -29969,12 +29800,12 @@ void *spacebound_string_get_bytes_charset(void *sv, void *charset) {
         if (encode_with) {
             return encode_with(sv, charset);
         }
-        spacebound_throw_builtin("java/io/UnsupportedEncodingException", cs->data);
+        spacebound_throw_builtin("java/io/UnsupportedEncodingException", string_utf8(cs));
         return NULL;
     }
     string_t *s = sv;
     int n = 0;
-    uint16_t *units = utf16_units(s->data, s->len, &n);
+    uint16_t *units = string_copy_units(s, &n);
     unsigned char *buf = NULL;
     int len = 0;
     int cap = 0;
@@ -30211,12 +30042,9 @@ static void *decode_bytes(void *bytes, int from, int count, int kind) {
         }
     }
     free(in);
-    string_t *result = string_alloc(out.len);
-    if (out.len) {
-        memcpy(result->data, out.data, (size_t)out.len);
-    }
+    string_t *result = string_from_utf8(out.data ? (const char *)out.data : "", out.len);
     free(out.data);
-    return string_publish(result);
+    return result;
 }
 
 void *spacebound_string_decode(void *bytes) {
@@ -30340,7 +30168,7 @@ void *spacebound_string_decode_range_named(void *bytes, int from, int count, voi
         if (decode_with && bytes) {
             return decode_with(bytes, from, count, name);
         }
-        spacebound_throw_builtin("java/io/UnsupportedEncodingException", ((string_t *)name)->data);
+        spacebound_throw_builtin("java/io/UnsupportedEncodingException", string_utf8((string_t *)name));
         return NULL;
     }
     return decode_bytes(bytes, from, count, kind);
@@ -30375,7 +30203,7 @@ static int rx_compile_flags(
     }
     string_t *r = regex;
     int rn = 0;
-    uint16_t *ru = utf16_units(r->data, r->len, &rn);
+    uint16_t *ru = string_copy_units(r, &rn);
     memset(ps, 0, sizeof(*ps));
     ps->p = ru;
     ps->n = rn;
@@ -30415,7 +30243,7 @@ int spacebound_string_matches(void *sv, void *regex) {
     }
     string_t *s = sv;
     int sn = 0;
-    uint16_t *su = utf16_units(s->data, s->len, &sn);
+    uint16_t *su = string_copy_units(s, &sn);
     rx_run run;
     rx_prepare(&run, root, su, sn);
     int end = rx_match(&run, root, 0, &rx_end);
@@ -30477,12 +30305,12 @@ void *spacebound_pattern_quote(void *text) {
     string_t *s = text;
     void *sb = spacebound_sb_new();
     sb_put(sb, "\\Q", 2);
-    const char *at = s->data;
+    const char *at = string_utf8(s);
     for (const char *end; (end = strstr(at, "\\E")); at = end + 2) {
         sb_put(sb, at, (int)(end - at));
         sb_put(sb, "\\E\\\\E\\Q", 7);
     }
-    sb_put(sb, at, (int)(s->data + s->len - at));
+    sb_put(sb, at, (int)(string_utf8(s) + string_utf8_length(s) - at));
     sb_put(sb, "\\E", 2);
     return spacebound_sb_tostring(sb);
 }
@@ -30691,7 +30519,7 @@ static int matcher_search(spacebound_matcher_t *m, int from, match_mode_t mode) 
     }
     if (!m->units) {
         string_t *text = m->text;
-        m->units = utf16_units(text->data, text->len, &m->unit_count);
+        m->units = string_copy_units(text, &m->unit_count);
         sb_gc_note_external((size_t)m->unit_count * sizeof(uint16_t));
     }
     rx_run run;
@@ -30842,11 +30670,11 @@ void *spacebound_matcher_to_string(void *matcher) {
     const char *start = "java.util.regex.Matcher[pattern=";
     string_t *pattern = m->origin->text;
     sb_put(sb, start, (int)strlen(start));
-    sb_put(sb, pattern->data, pattern->len);
+    sb_put(sb, string_utf8(pattern), string_utf8_length(pattern));
     sb_put(sb, region, (int)strlen(region));
     if (m->first >= 0) {
         string_t *match = spacebound_matcher_group(m);
-        sb_put(sb, match->data, match->len);
+        sb_put(sb, string_utf8(match), string_utf8_length(match));
     }
     sb_put(sb, "]", 1);
     return spacebound_sb_tostring(sb);
@@ -30897,12 +30725,12 @@ static int matcher_named_group(spacebound_matcher_t *m, void *name) {
     rx_free(root);
     free(ru);
     for (int i = 0; i < ps.nnames; i++) {
-        if (strcmp(ps.names[i], ((string_t *)name)->data) == 0) {
+        if (strcmp(ps.names[i], string_utf8((string_t *)name)) == 0) {
             return ps.name_group[i];
         }
     }
     char message[128];
-    snprintf(message, sizeof(message), "No group with name <%s>", ((string_t *)name)->data);
+    snprintf(message, sizeof(message), "No group with name <%s>", string_utf8((string_t *)name));
     spacebound_throw_builtin("java/lang/IllegalArgumentException", message);
     return -1;
 }
@@ -31104,8 +30932,8 @@ static void *string_replace_regex(void *sv, void *regex, int flags, void *replac
     string_t *repl_s = replacement;
     int sn = 0;
     int repl_n = 0;
-    uint16_t *su = utf16_units(s->data, s->len, &sn);
-    uint16_t *repl = utf16_units(repl_s->data, repl_s->len, &repl_n);
+    uint16_t *su = string_copy_units(s, &sn);
+    uint16_t *repl = string_copy_units(repl_s, &repl_n);
     rx_run run;
     rx_prepare(&run, root, su, sn);
     int last = 0;
@@ -31186,11 +31014,11 @@ void *spacebound_quote_replacement(void *text) {
     }
     string_t *s = text;
     void *sb = spacebound_sb_new();
-    for (int i = 0; i < s->len; i++) {
-        if (s->data[i] == '\\' || s->data[i] == '$') {
+    for (int i = 0; i < string_utf8_length(s); i++) {
+        if (string_utf8(s)[i] == '\\' || string_utf8(s)[i] == '$') {
             sb_put(sb, "\\", 1);
         }
-        sb_put(sb, s->data + i, 1);
+        sb_put(sb, string_utf8(s) + i, 1);
     }
     return spacebound_sb_tostring(sb);
 }
@@ -31217,8 +31045,8 @@ void *spacebound_matcher_append_replacement(void *matcher, void *builder, void *
     string_t *repl_s = replacement;
     int sn = 0;
     int repl_n = 0;
-    uint16_t *su = utf16_units(s->data, s->len, &sn);
-    uint16_t *repl = utf16_units(repl_s->data, repl_s->len, &repl_n);
+    uint16_t *su = string_copy_units(s, &sn);
+    uint16_t *repl = string_copy_units(repl_s, &repl_n);
     rx_run run;
     rx_prepare(&run, root, su, sn);
     memcpy(run.groups.gs, m->group_start, sizeof(run.groups.gs));
@@ -31448,7 +31276,7 @@ int spacebound_arrays_deep_hash(void *a) {
 
 static void deep_append_string(char **buf, int *len, int *cap, void *text) {
     string_t *s = text ? text : spacebound_string_null();
-    append_bytes(buf, len, cap, s->data, s->len);
+    append_bytes(buf, len, cap, string_utf8(s), string_utf8_length(s));
 }
 
 static void arrays_deep_tostring_rec(void *a, char **buf, int *len, int *cap, void **seen, int *seen_n, int seen_cap);
@@ -31618,7 +31446,7 @@ int spacebound_string_indexof_cp_range(void *sv, int ch, int begin, int end) {
         return -1;
     }
     int n = 0;
-    uint16_t *u = utf16_units(s->data, s->len, &n);
+    uint16_t *u = string_copy_units(s, &n);
     int found = -1;
     for (int i = begin; i < end && found < 0; i++) {
         if (ch < 0x10000) {
@@ -31657,8 +31485,8 @@ void *spacebound_string_split_delims(void *sv, void *regex, int limit) {
     string_t *r = regex;
     int sn = 0;
     int rn = 0;
-    uint16_t *su = utf16_units(s->data, s->len, &sn);
-    uint16_t *ru = utf16_units(r->data, r->len, &rn);
+    uint16_t *su = string_copy_units(s, &sn);
+    uint16_t *ru = string_copy_units(r, &rn);
     void **parts = NULL;
     int count = 0;
     int cap = 0;
@@ -31783,7 +31611,7 @@ void spacebound_sb_ensure_capacity(void *v, int minimum) {
     }
     sb->ccap = next;
     int room = next < 1 << 20 ? next : 1 << 20;
-    if (room > sb->cap) {
+    if (room > sb->room) {
         sb_grow(sb, room);
     }
 }
@@ -31794,7 +31622,7 @@ void spacebound_sb_trim(void *v) {
         return;
     }
     sb_t *sb = v;
-    sb->ccap = sb->units;
+    sb->ccap = sb->count;
 }
 
 void spacebound_sb_get_chars(void *v, int begin, int end, void *dst, int dst_begin) {
@@ -31904,7 +31732,7 @@ void spacebound_sb_insert_text(void *v, int offset, void *text) {
 }
 
 void spacebound_sb_insert_chars(void *v, int offset, void *chars, int start, int len, int ranged) {
-    if (v && is_outside_builder(v, offset, ((sb_t *)v)->units)) {
+    if (v && is_outside_builder(v, offset, ((sb_t *)v)->count)) {
         return;
     }
     if (ranged && chars) {
@@ -31927,7 +31755,7 @@ void spacebound_sb_insert_cs_range(void *v, int offset, void *cs, int start, int
     if (!cs) {
         cs = spacebound_string_null();
     }
-    if (v && is_outside_builder(v, offset, ((sb_t *)v)->units)) {
+    if (v && is_outside_builder(v, offset, ((sb_t *)v)->count)) {
         return;
     }
     int length = spacebound_cs_length(cs);
@@ -33155,12 +32983,12 @@ long long spacebound_long_parse_unsigned_radix(void *sv, int radix) {
     }
     string_t *s = sv;
     int n = 0;
-    uint16_t *units = utf16_units(s->data, s->len, &n);
+    uint16_t *units = string_copy_units(s, &n);
     if (n > 0 && units[0] == '-') {
         free(units);
-        size_t cap = (size_t)s->len + 64;
+        size_t cap = (size_t)string_utf8_length(s) + 64;
         char *buf = malloc(cap);
-        snprintf(buf, cap, "Illegal leading minus sign on unsigned string %.*s.", s->len, s->data);
+        snprintf(buf, cap, "Illegal leading minus sign on unsigned string %.*s.", string_utf8_length(s), string_utf8(s));
         spacebound_throw_builtin("java/lang/NumberFormatException", buf);
         free(buf);
         return 0;
@@ -33200,12 +33028,12 @@ long long spacebound_long_decode(void *sv) {
         return 0;
     }
     string_t *s = sv;
-    if (s->len == 0) {
+    if (string_is_empty(s)) {
         spacebound_throw_builtin("java/lang/NumberFormatException", "Zero length string");
         return 0;
     }
     int n = 0;
-    uint16_t *units = utf16_units(s->data, s->len, &n);
+    uint16_t *units = string_copy_units(s, &n);
     int index = 0;
     int neg = 0;
     if (units[0] == '-' || units[0] == '+') {
@@ -33356,13 +33184,13 @@ static int decode_narrow(void *text, int least, int most) {
     int value = spacebound_integer_decode(text);
     if (!spacebound_pending && (value < least || value > most)) {
         string_t *s = text;
-        size_t size = (size_t)s->len + 64;
+        size_t size = (size_t)string_utf8_length(s) + 64;
         char *message = malloc(size);
         if (!message) {
             fprintf(stderr, "spacebound: out of memory\n");
             exit(1);
         }
-        snprintf(message, size, "Value %d out of range from input %s", value, s->data);
+        snprintf(message, size, "Value %d out of range from input %s", value, string_utf8(s));
         spacebound_throw_builtin("java/lang/NumberFormatException", message);
         free(message);
     }
@@ -33414,7 +33242,7 @@ int spacebound_byte_parse(void *s) {
     if (v < -128 || v > 127) {
         string_t *text = s;
         char buf[96];
-        snprintf(buf, sizeof(buf), "Value out of range. Value:\"%.*s\" Radix:10", text->len, text->data);
+        snprintf(buf, sizeof(buf), "Value out of range. Value:\"%.*s\" Radix:10", string_utf8_length(text), string_utf8(text));
         spacebound_throw_builtin("java/lang/NumberFormatException", buf);
         return 0;
     }
@@ -33429,7 +33257,7 @@ int spacebound_short_parse(void *s) {
     if (v < -32768 || v > 32767) {
         string_t *text = s;
         char buf[96];
-        snprintf(buf, sizeof(buf), "Value out of range. Value:\"%.*s\" Radix:10", text->len, text->data);
+        snprintf(buf, sizeof(buf), "Value out of range. Value:\"%.*s\" Radix:10", string_utf8_length(text), string_utf8(text));
         spacebound_throw_builtin("java/lang/NumberFormatException", buf);
         return 0;
     }
@@ -33808,11 +33636,11 @@ void *spacebound_optional_tostring(void *opt) {
         return LITERAL("Optional.empty");
     }
     string_t *text = spacebound_default_tostring(o->value);
-    int n = 9 + text->len + 1;
+    int n = 9 + string_utf8_length(text) + 1;
     char *buf = malloc((size_t)n);
     memcpy(buf, "Optional[", 9);
-    memcpy(buf + 9, text->data, (size_t)text->len);
-    buf[9 + text->len] = ']';
+    memcpy(buf + 9, string_utf8(text), (size_t)string_utf8_length(text));
+    buf[9 + string_utf8_length(text)] = ']';
     void *out = new_text(buf, n);
     free(buf);
     return out;
@@ -33869,9 +33697,9 @@ void *spacebound_objects_require_msg_sup(void *obj, void *supplier, int slot) {
     }
     if (msg) {
         string_t *s = msg;
-        char *buf = malloc((size_t)s->len + 1);
-        memcpy(buf, s->data, (size_t)s->len);
-        buf[s->len] = 0;
+        char *buf = malloc((size_t)string_utf8_length(s) + 1);
+        memcpy(buf, string_utf8(s), (size_t)string_utf8_length(s));
+        buf[string_utf8_length(s)] = 0;
         spacebound_throw_builtin("java/lang/NullPointerException", buf);
         free(buf);
     } else {

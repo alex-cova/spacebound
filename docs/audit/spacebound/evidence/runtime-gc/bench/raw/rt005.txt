@@ -1,0 +1,71 @@
+# rt005.sh 2026-12-30T01:45Z Darwin arm64 runs=9
+load: 19:46  up  9:18, 3 users, load averages: 4.46 6.78 9.41
+load: 19:47  up  9:19, 3 users, load averages: 4.49 6.40 9.11
+MEDIAN str-old case=charAt_ascii ns_per_char: runs=9 median=2.085 min=1.946 max=2.319
+MEDIAN str-old case=charAt_nonascii ns_per_char: runs=9 median=7.87 min=7.704 max=8.266
+MEDIAN str-old case=charAt_nonascii_100k_stride97_backwards ns_per_char: runs=9 median=54.94 min=47.41 max=81.59
+MEDIAN str-old case=length_nonascii ns_per_call: runs=9 median=1.18 min=1.166 max=1.265
+MEDIAN str-old case=sb_append_char ns_per_char: runs=9 median=3.347 min=2.922 max=3.655
+MEDIAN str-new case=charAt_ascii ns_per_char: runs=9 median=0.995 min=0.879 max=1.018
+MEDIAN str-new case=charAt_nonascii ns_per_char: runs=9 median=0.993 min=0.941 max=1.059
+MEDIAN str-new case=charAt_nonascii_100k_stride97_backwards ns_per_char: runs=9 median=0.963 min=0.764 max=0.992
+MEDIAN str-new case=length_nonascii ns_per_call: runs=9 median=0.267 min=0.245 max=0.373
+MEDIAN str-new case=sb_append_char ns_per_char: runs=9 median=2.05 min=1.849 max=2.179
+MEDIAN alloc16-old mode=escape16 ring=true ns_per_alloc: runs=9 median=5.836 min=5.647 max=6.22
+MEDIAN alloc16-old mode=escape16 ring=true allocs_per_sec: runs=9 median=1.713e+08 min=1.608e+08 max=1.771e+08
+MEDIAN alloc24-old mode=escape24 ring=true ns_per_alloc: runs=9 median=7.263 min=7.029 max=7.757
+MEDIAN alloc24-old mode=escape24 ring=true allocs_per_sec: runs=9 median=1.377e+08 min=1.289e+08 max=1.423e+08
+MEDIAN calls-old case=static_other_class ns_per_call: runs=9 median=1.177 min=1.164 max=1.234
+MEDIAN calls-old case=static_same_class ns_per_call: runs=9 median=0.242 min=0.233 max=0.304
+MEDIAN calls-old case=virtual_mono_site ns_per_call: runs=9 median=1.174 min=1.167 max=1.278
+MEDIAN calls-old case=virtual_bimorphic ns_per_call: runs=9 median=1.223 min=1.171 max=1.331
+MEDIAN calls-old case=interface_mono_site ns_per_call: runs=9 median=1.294 min=1.176 max=1.39
+MEDIAN calls-old case=interface_bimorphic ns_per_call: runs=9 median=1.558 min=1.414 max=1.618
+MEDIAN calls-old case=loop_only ns_per_call: runs=9 median=0.234 min=0.233 max=0.252
+MEDIAN liveset-old  entries: runs=9 median=1e+06 min=1e+06 max=1e+06
+MEDIAN liveset-old  build_ms: runs=9 median=58 min=55 max=60
+MEDIAN liveset-old  churn_ms: runs=9 median=517 min=491 max=581
+MEDIAN liveset-old  ns_per_garbage_alloc: runs=9 median=10.35 min=9.825 max=11.63
+MEDIAN liveset-old  used_after_gc_mb: runs=9 median=107.7 min=107.6 max=108.4
+MEDIAN alloc16-new mode=escape16 ring=true ns_per_alloc: runs=9 median=5.869 min=5.653 max=6.182
+MEDIAN alloc16-new mode=escape16 ring=true allocs_per_sec: runs=9 median=1.704e+08 min=1.618e+08 max=1.769e+08
+MEDIAN alloc24-new mode=escape24 ring=true ns_per_alloc: runs=9 median=7.29 min=7.046 max=7.735
+MEDIAN alloc24-new mode=escape24 ring=true allocs_per_sec: runs=9 median=1.372e+08 min=1.293e+08 max=1.419e+08
+MEDIAN calls-new case=static_other_class ns_per_call: runs=9 median=1.172 min=1.168 max=1.241
+MEDIAN calls-new case=static_same_class ns_per_call: runs=9 median=0.246 min=0.233 max=0.264
+MEDIAN calls-new case=virtual_mono_site ns_per_call: runs=9 median=1.174 min=1.169 max=1.22
+MEDIAN calls-new case=virtual_bimorphic ns_per_call: runs=9 median=1.203 min=1.17 max=1.273
+MEDIAN calls-new case=interface_mono_site ns_per_call: runs=9 median=1.241 min=1.201 max=1.371
+MEDIAN calls-new case=interface_bimorphic ns_per_call: runs=9 median=1.574 min=1.504 max=1.737
+MEDIAN calls-new case=loop_only ns_per_call: runs=9 median=0.236 min=0.233 max=0.243
+MEDIAN liveset-new  entries: runs=9 median=1e+06 min=1e+06 max=1e+06
+MEDIAN liveset-new  build_ms: runs=9 median=57 min=55 max=63
+MEDIAN liveset-new  churn_ms: runs=9 median=515 min=503 max=561
+MEDIAN liveset-new  ns_per_garbage_alloc: runs=9 median=10.3 min=10.06 max=11.22
+MEDIAN liveset-new  used_after_gc_mb: runs=9 median=107.6 min=107.6 max=107.7
+MEDIAN str-java case=charAt_ascii ns_per_char: runs=9 median=0.63 min=0.621 max=0.68
+MEDIAN str-java case=charAt_nonascii ns_per_char: runs=9 median=0.569 min=0.538 max=0.588
+MEDIAN str-java case=charAt_nonascii_100k_stride97_backwards ns_per_char: runs=9 median=2.209 min=2.136 max=2.288
+MEDIAN str-java case=length_nonascii ns_per_call: runs=9 median=0.273 min=0.184 max=0.286
+MEDIAN str-java case=sb_append_char ns_per_char: runs=9 median=0.881 min=0.864 max=1.063
+MEDIAN mem-old shape=ascii8 bytes_per_string: runs=1 median=48 min=48 max=48
+MEDIAN mem-old shape=ascii64 bytes_per_string: runs=1 median=96 min=96 max=96
+MEDIAN mem-old shape=latin8 bytes_per_string: runs=1 median=48 min=48 max=48
+MEDIAN mem-old shape=latin64 bytes_per_string: runs=1 median=128 min=128 max=128
+MEDIAN mem-old shape=cjk8 bytes_per_string: runs=1 median=48 min=48 max=48
+MEDIAN mem-old shape=cjk64 bytes_per_string: runs=1 median=224 min=224 max=224
+MEDIAN mem-old shape=supp8 bytes_per_string: runs=1 median=48 min=48 max=48
+MEDIAN mem-new shape=ascii8 bytes_per_string: runs=1 median=32 min=32 max=32
+MEDIAN mem-new shape=ascii64 bytes_per_string: runs=1 median=96 min=96 max=96
+MEDIAN mem-new shape=latin8 bytes_per_string: runs=1 median=32 min=32 max=32
+MEDIAN mem-new shape=latin64 bytes_per_string: runs=1 median=96 min=96 max=96
+MEDIAN mem-new shape=cjk8 bytes_per_string: runs=1 median=48 min=48 max=48
+MEDIAN mem-new shape=cjk64 bytes_per_string: runs=1 median=160 min=160 max=160
+MEDIAN mem-new shape=supp8 bytes_per_string: runs=1 median=48 min=48 max=48
+MEDIAN mem-java shape=ascii8 bytes_per_string: runs=1 median=48 min=48 max=48
+MEDIAN mem-java shape=ascii64 bytes_per_string: runs=1 median=99.9 min=99.9 max=99.9
+MEDIAN mem-java shape=latin8 bytes_per_string: runs=1 median=44 min=44 max=44
+MEDIAN mem-java shape=latin64 bytes_per_string: runs=1 median=104 min=104 max=104
+MEDIAN mem-java shape=cjk8 bytes_per_string: runs=1 median=56 min=56 max=56
+MEDIAN mem-java shape=cjk64 bytes_per_string: runs=1 median=168 min=168 max=168
+MEDIAN mem-java shape=supp8 bytes_per_string: runs=1 median=56 min=56 max=56

@@ -95,8 +95,8 @@ mkdir -p "$OUT/wide"
 javac --release 17 -d "$OUT/wide" "$FIX"/wide/SbWide.java
 check sbwide SbWide "$OUT/wide"
 
-# Coder 1 is a Spacebound limit. The JVM would encode it, so these runs are
-# not compared to java.
+# These patch java.base or use JavaLangAccess, so they run without java. The
+# expected text of latin1wide is the JVM's (little-endian UTF-16).
 mkdir -p "$OUT/latin1wide" "$OUT/access" "$OUT/caller"
 javac -source 17 -target 17 --add-exports java.base/jdk.internal.reflect=ALL-UNNAMED -d "$OUT/caller" "$FIX"/caller/CallerHook.java
 javac -source 17 -target 17 --patch-module java.base="$FIX/latin1" -d "$OUT/latin1wide" "$FIX"/latin1/java/lang/Latin1Wide.java
@@ -124,7 +124,7 @@ spacebound_only() {
   if [ -s "$NATIVE_OUT/$name.sb.err" ]; then echo "FAIL $name: stderr not empty"; cat "$NATIVE_OUT/$name.sb.err"; fail=1; return; fi
   echo "ok $name (spacebound only)"
 }
-spacebound_only latin1wide java.lang.Latin1Wide "$OUT/latin1wide" "UTF-16 String value is not representable"
+spacebound_only latin1wide java.lang.Latin1Wide "$OUT/latin1wide" "2 16640 65"
 spacebound_only accesshook AccessHook "$OUT/access" $'2\n65\n233\nUTF-16 String value is not representable\nUTF-16 String value is not representable\n<a-b>\n<>'
 spacebound_only callerhook CallerHook "$OUT/caller" "CallerHook"
 

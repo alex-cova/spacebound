@@ -113,7 +113,7 @@ enum { LOCALE_NAME = 64 };
 // The numbering system that a locale names, as `ar-EG-u-nu-latn` does.
 static void locale_digits(void *locale, char digits[12]) {
     const string_t *extensions = locale_extensions(locale);
-    const char *from = !extensions ? NULL : strncmp(extensions->data, "u-", 2) == 0 ? extensions->data + 1 : strstr(extensions->data, "-u-");
+    const char *from = !extensions ? NULL : strncmp(string_utf8(extensions), "u-", 2) == 0 ? string_utf8(extensions) + 1 : strstr(string_utf8(extensions), "-u-");
     const char *type = from ? strstr(from + 1, "-nu-") : NULL;
     size_t length = 0;
     if (from && strncmp(from, "-nu-", 4) == 0) {
@@ -133,12 +133,12 @@ static void locale_name(void *locale, int parts, char name[LOCALE_NAME]) {
     string_t *all[] = {locale_part(locale, 0), locale_script(locale), locale_part(locale, 1), locale_part(locale, 2)};
     size_t length = 0;
     for (int i = 0; i < parts; i++) {
-        if (all[i] && all[i]->len && length + (size_t)all[i]->len + 2 < LOCALE_NAME) {
+        if (all[i] && string_utf8_length(all[i]) && length + (size_t)string_utf8_length(all[i]) + 2 < LOCALE_NAME) {
             if (i) {
                 name[length++] = '_';
             }
-            memcpy(name + length, all[i]->data, (size_t)all[i]->len);
-            length += (size_t)all[i]->len;
+            memcpy(name + length, string_utf8(all[i]), (size_t)string_utf8_length(all[i]));
+            length += (size_t)string_utf8_length(all[i]);
         }
     }
     name[length] = 0;
@@ -202,7 +202,7 @@ static void *language_parts_string(language_file_t *file, void *locale) {
 
 // Each key of a part and its text after it.
 static void *language_texts(language_file_t *file, const string_t *part) {
-    language_text_t all = language_part(file, part->data, (size_t)part->len);
+    language_text_t all = language_part(file, string_utf8(part), (size_t)string_utf8_length(part));
     int count = 0;
     for (size_t i = 1; i < all.length; i++) {
         count += all.text[i] == '\n';
@@ -415,7 +415,7 @@ void *spacebound_currency_symbol(void *code, void *locale) {
         spacebound_throw_builtin("java/lang/NullPointerException", NULL);
         return NULL;
     }
-    language_text_t symbol = number_text(locale_numbers(locale)->parts, ((string_t *)code)->data);
+    language_text_t symbol = number_text(locale_numbers(locale)->parts, string_utf8((string_t *)code));
     return symbol.text ? spacebound_new_string(symbol.text, (int)symbol.length) : code;
 }
 
