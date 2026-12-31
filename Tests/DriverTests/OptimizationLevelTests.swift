@@ -1,4 +1,5 @@
 import Cache
+import BuildSupport
 import Foundation
 import SpaceboundTestSupport
 import Testing
@@ -54,6 +55,15 @@ struct OptimizationLevelTests {
         #expect(
             unusedCodeFlags(targetTriple: "arm64-apple-macosx15.0.0")
                 == ["-Wl,-dead_strip", "-Wl,-no_exported_symbols", "-Wl,-x"])
+    }
+
+    @Test("A build that names no target runs on the oldest macOS that is supported")
+    func defaultTargets() {
+        #expect(defaultTarget("arm64-apple-darwin27.3.0", environment: [:]) == "arm64-apple-macosx26.0")
+        #expect(
+            defaultTarget("x86_64-apple-macosx27.0", environment: ["MACOSX_DEPLOYMENT_TARGET": "15.0"])
+                == "x86_64-apple-macosx15.0")
+        #expect(defaultTarget("aarch64-unknown-linux-gnu", environment: [:]) == "aarch64-unknown-linux-gnu")
     }
 
     @Test("Levels never share a cache key")

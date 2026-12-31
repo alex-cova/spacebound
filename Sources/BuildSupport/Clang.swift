@@ -119,6 +119,21 @@ public enum Clang {
     }
 }
 
+/// The oldest macOS that the compiler, the programs that it builds and the
+/// packages that it writes run on.
+public let oldestMacOS = "26.0"
+
+/// The target of a build that names none, for a Clang that targets `triple`.
+/// On macOS the programs run on `oldestMacOS`, whichever macOS builds them,
+/// unless `MACOSX_DEPLOYMENT_TARGET` says otherwise.
+public func defaultTarget(
+    _ triple: String, environment: [String: String] = ProcessInfo.processInfo.environment
+) -> String {
+    guard triple.contains("-apple-darwin") || triple.contains("-apple-macos") else { return triple }
+    let asked = environment["MACOSX_DEPLOYMENT_TARGET"] ?? ""
+    return triple.prefix { $0 != "-" } + "-apple-macosx" + (asked.isEmpty ? oldestMacOS : asked)
+}
+
 /// The Apple SDK flag a target needs (iOS device or simulator). macOS uses
 /// the host SDK that the system Clang driver selects itself.
 public func targetSDKFlags(_ target: String) -> [String] {

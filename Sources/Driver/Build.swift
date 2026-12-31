@@ -2229,8 +2229,10 @@ private func buildExecutable(
         bytes.withUnsafeBytes { digest.update($0) }
         return (path, digest.finalize())
     }
+    // Apple's linker stamps the oldest macOS of the machine on a program that
+    // names no target.
     let linkFlags = request.swiftLibrary != nil ? ["library"] : unusedCodeFlags(targetTriple: report.targetTriple)
-        + (report.targetTriple.contains("apple") ? ["-lcompression"] : [])
+        + (report.targetTriple.contains("apple") ? ["-lcompression", "--target=\(report.targetTriple)"] : [])
     let stamp = renderLinkStamp(
         target: report.targetTriple, abi: Toolchain.runtimeABIVersion,
         version: Toolchain.version, clang: clang.path, optimization: request.optimization,

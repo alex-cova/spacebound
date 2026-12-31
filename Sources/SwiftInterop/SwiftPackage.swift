@@ -20,10 +20,6 @@ public struct SwiftLibrary: Sendable {
     }
 }
 
-/// The oldest macOS that a library runs on, which is that of Spacebound's own
-/// package. An app gets warnings from the linker for objects of a newer one.
-private let oldestMacOS = "26.0"
-
 /// The files of a Swift package around a compiled library.
 ///
 /// On macOS the library is an XCFramework, which Xcode takes on its own too.

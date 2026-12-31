@@ -110,7 +110,7 @@ public func probeBuildToolchain(explicitClangPath: String?, cacheDir: String? = 
     let clang = try Clang.resolve(explicitPath: explicitClangPath)
     if let cacheDir {
         let key = cacheKey(parts: [
-            "toolchain-v2", clang.path,
+            "toolchain-v3", clang.path,
         ] + clangCompilerIdentity(clang) + [
             clangEnvironment.joined(separator: "\u{1F}"),
         ])
@@ -153,7 +153,7 @@ private func probeToolchainWith(
 ) throws -> ToolchainReport {
     let triple: String
     do {
-        triple = try captureOutput(clang.path, ["-dumpmachine"]).trimmed
+        triple = defaultTarget(try captureOutput(clang.path, ["-dumpmachine"]).trimmed)
     } catch {
         if requireTriple {
             throw BuildError.io("cannot determine the target triple: \(clang.path) -dumpmachine failed: \(error)")

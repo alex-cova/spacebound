@@ -34,6 +34,7 @@ swift build -c release
 - macOS 26+ on arm64 with Swift 6.0+ (the release CI platform), or Linux x86_64 / arm64 with Swift 6.2+ and Clang for `spacebound swift` packages (Swift 6.0+ builds the compiler; see [`docs/portability.md`](docs/portability.md) and `.github/workflows/linux.yml`); macOS x86_64 cross-builds and runs under Rosetta.
 - LLVM 22 to build the compiler, not to run it: `brew install llvm@22 zstd` on macOS, `llvm-22-dev`, `libzstd-dev` and `zlib1g-dev` from [apt.llvm.org](https://apt.llvm.org) on Linux (`scripts/linux/install-llvm.sh`), or any other LLVM 22 in `SPACEBOUND_LLVM_PREFIX`. It is linked statically and compiles the Java code in the compiler's own process
 - Clang on `PATH` (or pass `--clang <path>`), which compiles the C runtime and links
+- Programs built on macOS run on macOS 26 and later, whichever macOS builds them; set `MACOSX_DEPLOYMENT_TARGET` for another minimum
 - JDK 21 through 27 (`javac`/`java`) for the fixture parity scripts and default `spacebound build`. Other major versions are rejected with a clear error; pass `--jdk <JDK 21-27>`, or `--no-default-jdk` to build without the default JDK classes. Classes are read from the JDK's runtime image (`lib/modules`), so a JDK without `jmods` (JEP 493, such as Eclipse Temurin 24+) works too; `--platform-source jimage|jmod` picks one source. See [`docs/jimage/`](docs/jimage/JIMAGE_ARCHITECTURE.md) and [JDK licensing and recommended builds](#jdk-licensing-and-recommended-builds)
 - Python 3 for some check scripts
 
