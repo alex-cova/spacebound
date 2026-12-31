@@ -1842,7 +1842,7 @@ private func buildExecutable(
         moduleClasses.insert(name)
     }
     moduleClasses.subtract(universe.libNames)
-    let compiler = ObjectCompiler(
+    let compiler = try ObjectCompiler(
         clang: clang.path, targetTriple: report.targetTriple, optimization: request.optimization,
         keyPrefix: objectKeyPrefix(report), cache: objectCache,
         codegenProfile: request.profile)

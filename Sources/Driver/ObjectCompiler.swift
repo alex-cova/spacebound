@@ -33,14 +33,14 @@ struct ObjectCompiler: Sendable {
         clang: String, targetTriple: String, optimization: OptimizationLevel,
         keyPrefix: [String], cache: ObjectCache?,
         codegenProfile: CompilationProfile = .standard
-    ) {
+    ) throws {
         self.clang = clang
         self.targetTriple = targetTriple
         self.optimization = optimization
         self.keyPrefix = keyPrefix
         self.cache = cache
         self.codegenProfile = codegenProfile
-        self.irTarget = IRTarget(
+        self.irTarget = try IRTarget(
             triple: effectiveTriple(clang: clang, target: targetTriple, cacheDir: cache?.dir.path),
             optimization: optimization)
     }

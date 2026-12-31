@@ -10,8 +10,8 @@ struct OptimizationLevelTests {
     private func compiler(
         _ level: OptimizationLevel, profile: CompilationProfile = .standard,
         clang: String = "clang", cache: ObjectCache? = nil
-    ) -> ObjectCompiler {
-        ObjectCompiler(
+    ) throws -> ObjectCompiler {
+        try ObjectCompiler(
             clang: clang, targetTriple: "test", optimization: level, keyPrefix: ["v"], cache: cache,
             codegenProfile: profile)
     }
@@ -57,24 +57,26 @@ struct OptimizationLevelTests {
     }
 
     @Test("Levels never share a cache key")
-    func cacheKeys() {
+    func cacheKeys() throws {
         for language in [ObjectCompiler.Language.ir, .c] {
-            #expect(
-                compiler(.none).digest(language: language, key: ["k"])
-                    != compiler(.speed).digest(language: language, key: ["k"]))
+            let none = try compiler(.none).digest(language: language, key: ["k"])
+            let speed = try compiler(.speed).digest(language: language, key: ["k"])
+            #expect(none != speed)
         }
     }
 
     @Test("The runtime is optimized at every level, the launcher follows -O")
-    func runtimeFlags() {
+    func runtimeFlags() throws {
         for level in OptimizationLevel.allCases {
-            #expect(compiler(level).optimizationFlags(for: .runtime) == OptimizationLevel.speed.cFlags)
-            #expect(compiler(level).optimizationFlags(for: .c) == level.cFlags)
+            let runtime = try compiler(level).optimizationFlags(for: .runtime)
+            let launcher = try compiler(level).optimizationFlags(for: .c)
+            #expect(runtime == OptimizationLevel.speed.cFlags)
+            #expect(launcher == level.cFlags)
         }
         // So the runtime object of a -O0 build is the one of a -O2 build.
-        #expect(
-            compiler(.none).digest(language: .runtime, key: ["k"])
-                == compiler(.speed, profile: .release).digest(language: .runtime, key: ["k"]))
+        let none = try compiler(.none).digest(language: .runtime, key: ["k"])
+        let release = try compiler(.speed, profile: .release).digest(language: .runtime, key: ["k"])
+        #expect(none == release)
     }
 
     @Test("A cached -O0 object is not reused at -O2")
@@ -128,7 +130,7 @@ struct OptimizationLevelTests {
     }
 
     @Test("Profiles: defaults, stack allocation pass and cache identity")
-    func profiles() {
+    func profiles() throws {
         #expect(CompilationProfile.standard.defaultOptimization == .none)
         #expect(CompilationProfile.development.defaultOptimization == .none)
         #expect(CompilationProfile.release.defaultOptimization == .speed)
@@ -136,12 +138,14 @@ struct OptimizationLevelTests {
         #expect(CompilationProfile.development.runsStackAllocationAnalysis == false)
         #expect(CompilationProfile.release.runsStackAllocationAnalysis)
         for profile in CompilationProfile.allCases {
-            let ir = compiler(.none, profile: profile).digest(language: .ir, key: ["k"])
-            let c = compiler(.none, profile: profile).digest(language: .c, key: ["k"])
+            let ir = try compiler(.none, profile: profile).digest(language: .ir, key: ["k"])
+            let c = try compiler(.none, profile: profile).digest(language: .c, key: ["k"])
             for other in CompilationProfile.allCases where other != profile {
-                #expect(ir != compiler(.none, profile: other).digest(language: .ir, key: ["k"]))
+                let otherIR = try compiler(.none, profile: other).digest(language: .ir, key: ["k"])
+                let otherC = try compiler(.none, profile: other).digest(language: .c, key: ["k"])
+                #expect(ir != otherIR)
                 // The C runtime does not depend on the codegen profile.
-                #expect(c == compiler(.none, profile: other).digest(language: .c, key: ["k"]))
+                #expect(c == otherC)
             }
         }
     }

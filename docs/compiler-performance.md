@@ -33,6 +33,23 @@ every module's not:
   without text could save at most the parsing.
 - Not measured: a Spring Boot application (the machine had no Maven).
 
+### Instruction selection at `-O0`
+
+At `-O0` LLVM selects AArch64 instructions with GlobalISel, which cannot select
+`llvm.threadlocal.address` or `llvm.frameaddress`. Each function that calls one
+is selected again by SelectionDAG: 1,668 of 2,288 functions in a sample of a
+Spring Boot program. On arm64 macOS and Linux spacebound asks for FastISel
+instead. A cold `-O0` build of that program (Spring Boot 4.2.1, 15,106 modules,
+18 cores, two runs):
+
+| | Wall | CPU | Executable |
+|---|---:|---:|---:|
+| GlobalISel | 25.3 s | 223 s | 157.8 MB |
+| FastISel | 23.0 s | 162 s | 150.0 MB |
+
+`SPACEBOUND_ISEL=default` gives LLVM's choice back, and `SPACEBOUND_ISEL=fast`
+asks for FastISel on another target. `-O2` is not affected.
+
 ## What a build reuses
 
 All of it is in the cache directory. `--no-cache` turns it off,

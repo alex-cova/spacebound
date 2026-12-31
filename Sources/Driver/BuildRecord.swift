@@ -144,6 +144,7 @@ func fingerprint(
     ]
     // Apart, because one literal is too much for the type checker of Swift 6.2.
     parts += [llvmVersion, request.emitIR ?? ""]
+    parts.append(ProcessInfo.processInfo.environment[InstructionSelector.variable] ?? "")
     for list in [
         clangEnvironment, [String(loopStripLength)], request.sharedPackages.map { "\($0)" }, request.admits, request.libs, request.shadowLibs, request.inputs,
         request.swiftLibrary.map { [$0.name] + $0.exports + $0.targets } ?? [],

@@ -520,6 +520,7 @@ public func runPackCreate(_ request: PackCreateRequest) throws -> PackCreateOutc
         "missing:\(request.missingClasses.rawValue)",
         "spring:\(request.springClasses)",
         "default-jdk:\(useDefaultJDK)",
+        "isel:\(ProcessInfo.processInfo.environment[InstructionSelector.variable] ?? "")",
         "main-class:\(request.mainClass ?? "")",
         "inputs:\(inputDigests.count)",
     ]

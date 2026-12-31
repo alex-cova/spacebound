@@ -636,7 +636,7 @@ public func runLib(_ request: LibRequest) throws {
     // build. Large dependency packs would otherwise spawn one Clang per class.
     BuildCancellation.shared.install()
     try BuildCancellation.shared.check()
-    let compiler = ObjectCompiler(
+    let compiler = try ObjectCompiler(
         clang: clang.path, targetTriple: report.targetTriple, optimization: request.optimization,
         keyPrefix: objectKeyPrefix(report), cache: objectCache)
     struct LibModuleResult: Sendable {

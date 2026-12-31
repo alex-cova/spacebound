@@ -3,18 +3,51 @@ import Cache
 import CLLVMBridge
 import Foundation
 
+/// How LLVM selects the instructions of a module at `-O0`. `-O2` has one way.
+enum InstructionSelector: String, Sendable, CaseIterable {
+    case fast
+    /// As LLVM chooses for the target.
+    case standard = "default"
+
+    static let variable = "SPACEBOUND_ISEL"
+
+    /// The one of `SPACEBOUND_ISEL`, or FastISel on the arm64 targets it has
+    /// been checked on: macOS and Linux.
+    static func chosen(
+        triple: String, environment: [String: String] = ProcessInfo.processInfo.environment
+    ) throws -> InstructionSelector {
+        if let asked = environment[variable], !asked.isEmpty {
+            guard let selector = InstructionSelector(rawValue: asked) else {
+                throw BuildError.llvmFailed(
+                    "\(variable) is '\(asked)'; it takes \(allCases.map(\.rawValue).joined(separator: " or "))")
+            }
+            return selector
+        }
+        let arm64 = triple.hasPrefix("arm64-") || triple.hasPrefix("aarch64-")
+        return arm64 && (triple.contains("-apple-macos") || triple.contains("-linux-")) ? .fast : .standard
+    }
+}
+
 /// What decides the objects that LLVM makes of a module, besides the module.
 struct IRTarget: Sendable {
     /// The triple that Clang would compile the module for.
     let triple: String
     let optimization: OptimizationLevel
+    /// Used at `-O0` only.
+    let selector: InstructionSelector
+
+    init(triple: String, optimization: OptimizationLevel, selector: InstructionSelector? = nil) throws {
+        self.triple = triple
+        self.optimization = optimization
+        self.selector = try selector ?? InstructionSelector.chosen(triple: triple)
+    }
 
     /// Part of the cache key of every object that LLVM makes.
     var identity: [String] {
         [
             "llvm", String(cString: sb_llvm_version()), String(sb_llvm_revision()),
             triple, String(cString: sb_llvm_cpu(triple)),
-        ]
+        ] + (optimization == .none ? ["isel", selector.rawValue] : [])
     }
 }
 
@@ -41,7 +74,8 @@ final class LLVMCompiler {
         var error: UnsafeMutablePointer<CChar>?
         let created = target.triple.withCString { triple in
             var options = sb_llvm_options(
-                triple: triple, optimization: target.optimization == .none ? 0 : 2, verify: verify ? 1 : 0)
+                triple: triple, optimization: target.optimization == .none ? 0 : 2, verify: verify ? 1 : 0,
+                fast_isel: target.selector == .fast ? 1 : 0)
             return sb_llvm_create(&options, &error)
         }
         guard let created else { throw BuildError.llvmFailed(Self.take(error)) }

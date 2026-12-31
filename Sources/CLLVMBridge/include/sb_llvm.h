@@ -20,6 +20,9 @@ typedef struct {
     int optimization;
     /// Run the IR verifier on every module.
     int verify;
+    /// Select instructions with FastISel at optimization 0. Without it, and
+    /// always at 2, LLVM chooses as it does for the target.
+    int fast_isel;
 } sb_llvm_options;
 
 typedef struct {

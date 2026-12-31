@@ -130,7 +130,7 @@ extern "C" const char *sb_llvm_version(void) {
 }
 
 extern "C" int sb_llvm_revision(void) {
-    return 1;
+    return 2;
 }
 
 extern "C" const char *sb_llvm_cpu(const char *name) {
@@ -163,6 +163,14 @@ extern "C" sb_llvm_compiler *sb_llvm_create(const sb_llvm_options *options, char
     if (!compiler->machine) {
         *error = copyString("LLVM has no target machine for " + std::string(options->triple));
         return nullptr;
+    }
+    // GlobalISel, LLVM's choice for AArch64 at -O0, cannot select
+    // llvm.threadlocal.address or llvm.frameaddress, which most methods call.
+    // It gives up on them, and they are selected a second time.
+    if (options->optimization == 0 && options->fast_isel) {
+        compiler->machine->setGlobalISel(false);
+        compiler->machine->setO0WantsFastISel(true);
+        compiler->machine->setFastISel(true);
     }
     return compiler.release();
 }
