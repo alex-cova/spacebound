@@ -21,6 +21,8 @@ private func knownAnswer(_ insn: Instruction, in file: ClassFile) -> Known? {
     // Every thread is one of the system's. A program can ask null, which throws.
     case ("java/lang/Thread", "isVirtual") where isPlatformClassName(file.thisClass): return .int(0)
     case ("sun/nio/ch/NativeThread", "isVirtualThread"): return .int(0)
+    // Virtual threads run on platform threads, without continuations.
+    case ("jdk/internal/vm/ContinuationSupport", "isSupported"): return .int(0)
     // Nothing records events, and nothing logs what security code does.
     case (_, "isTurnedOn") where owner.hasPrefix("jdk/internal/event/"): return .int(0)
     case ("jdk/internal/event/EventHelper", "isLoggingSecurity"): return .int(0)

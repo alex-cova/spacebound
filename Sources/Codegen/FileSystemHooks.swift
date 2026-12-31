@@ -22,7 +22,7 @@ func fileSystemFunction(owner: String, name: String, descriptor: String) -> Stri
         let natives = [
             "getcwd", "open0", "close0", "link0", "unlink0", "rename0", "mkdir0", "rmdir0", "readlink0",
             "realpath0", "symlink0", "stat0", "lstat0", "fstat0", "access0", "chown0", "lchown0", "fchown0",
-            "chmod0", "fchmod0", "utimes0", "futimes0", "futimens0", "lutimes0", "opendir0", "closedir",
+            "chmod0", "fchmod0", "utimes0", "futimes0", "futimens0", "lutimes0", "utimensat0", "opendir0", "closedir",
             "readdir0", "read0", "write0", "getpwuid", "getgrgid", "getpwnam0", "getgrnam0", "strerror", "init",
             "statvfs0", "dup", "openat0", "rewind", "getlinelen", "unlinkat0", "mknod0", "renameat0",
             "fstatat0", "fdopendir", "fgetxattr0", "fsetxattr0", "fremovexattr0", "flistxattr", "exists0",

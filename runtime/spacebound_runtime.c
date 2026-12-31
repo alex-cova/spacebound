@@ -13394,6 +13394,14 @@ void spacebound_nio_futimens(int fd, long long accessed, long long modified) {
     NIO_CALL(result, futimens(fd, times));
 }
 
+// From JDK 25 on, with a directory descriptor and AT_SYMLINK_NOFOLLOW. The two
+// times are in the order of futimens: access first, then modification.
+void spacebound_nio_utimensat(int dirfd, long long path, long long accessed, long long modified, int flags) {
+    struct timespec times[2] = {nanos_to_timespec(accessed), nanos_to_timespec(modified)};
+    int result;
+    NIO_CALL(result, utimensat(dirfd, PATH(path), times, flags));
+}
+
 static void *nio_name(const char *name) {
     if (!name || !name[0]) {
         nio_errno = errno ? errno : ENOENT;

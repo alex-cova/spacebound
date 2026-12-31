@@ -27,8 +27,9 @@ public enum Toolchain {
     /// that can meet a proxy goes through a function of the interface. 19: a
     /// concatenation passes its values as they are. 26: the runtime's Thread and
     /// its replacement classes changed for JDK 22 to 27, and the function behind
-    /// JavaLangAccess.getBytesNoRepl is gone.
-    public static let runtimeABIVersion = 26
+    /// JavaLangAccess.getBytesNoRepl is gone. 27: UnixNativeDispatcher.utimensat,
+    /// ContinuationSupport and the JDK 25 console replacement.
+    public static let runtimeABIVersion = 27
 }
 
 /// Complete toolchain description reported by `spacebound version` and

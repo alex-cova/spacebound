@@ -95,6 +95,8 @@ func isVarHandleHook(owner: String, name: String, isStatic: Bool, isLoaded: Bool
         return isStatic && ["fieldVarHandle", "staticFieldVarHandle", "arrayVarHandle"].contains(name)
     case "java/lang/invoke/MethodHandles$Lookup":
         return !isStatic && ["findVarHandle", "findStaticVarHandle", "unreflectVarHandle"].contains(name)
+    case "jdk/internal/invoke/MhUtil":
+        return isStatic && name == "findVarHandle"
     default: return false
     }
 }
@@ -102,10 +104,15 @@ func isVarHandleHook(owner: String, name: String, isStatic: Bool, isLoaded: Bool
 extension MethodEmitter {
     /// See `isVarHandleHook`.
     mutating func emitVarHandleHook(
-        name: String, descriptor: String, parsed: ParsedMethodDescriptor, depth: inout Int, offset: Int
+        owner: String, name: String, descriptor: String, parsed: ParsedMethodDescriptor, depth: inout Int,
+        offset: Int
     ) throws {
         func fail(_ message: String) -> UnsupportedDiagnostic {
             UnsupportedDiagnostic(context: methodContext, offset: offset, message: message)
+        }
+        if owner == "jdk/internal/invoke/MhUtil" {
+            try emitMhUtilFindVarHandle(parsed: parsed, depth: &depth, offset: offset)
+            return
         }
         switch name {
         case "lookup", "privateLookupIn":
@@ -207,6 +214,42 @@ extension MethodEmitter {
             }
             try emitVarHandleAccess(access, name: name, types: types, depth: &depth, offset: offset)
         }
+    }
+
+    /// JDK 25's helper around Lookup.findVarHandle. The three-argument form
+    /// looks the field up in the lookup's class, which in a static initializer
+    /// is the class itself.
+    private mutating func emitMhUtilFindVarHandle(
+        parsed: ParsedMethodDescriptor, depth: inout Int, offset: Int
+    ) throws {
+        func fail(_ message: String) -> UnsupportedDiagnostic {
+            UnsupportedDiagnostic(context: methodContext, offset: offset, message: message)
+        }
+        let count = parsed.parameters.count
+        if count == 4 {
+            guard let field = try? constantField(at: offset, pushed: 3, use: "MhUtil.findVarHandle") else {
+                throw fail("MhUtil.findVarHandle needs a constant field class and name")
+            }
+            for _ in 0..<4 { _ = try popSlot(depth: &depth) }
+            emitNewVarHandle(field.descriptor, shape: 0, byteOffset: field.byteOffset, depth: &depth)
+            return
+        }
+        guard count == 3,
+            let pushed = instructions(before: offset, count: 3),
+            case .string(let nameIndex)? = try loadedConstant(pushed[pushed.startIndex + 1])
+        else {
+            throw fail("MhUtil.findVarHandle needs a constant field name")
+        }
+        let fieldName = try utf8(at: nameIndex)
+        let owner = classFile.thisClass
+        consultedLayouts.insert(owner)
+        let fields = try layout(of: owner).fields
+        guard let entry = fields.first(where: { $0.key.hasPrefix(fieldName + ":") }) else {
+            throw fail("MhUtil.findVarHandle: no field \(fieldName) in \(dotted(owner))")
+        }
+        let descriptor = String(entry.key.dropFirst(fieldName.count + 1))
+        for _ in 0..<3 { _ = try popSlot(depth: &depth) }
+        emitNewVarHandle(descriptor, shape: 0, byteOffset: entry.value.byteOffset, depth: &depth)
     }
 
     /// A handle on a field that only the running program knows, from the

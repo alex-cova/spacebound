@@ -4869,7 +4869,8 @@ struct MethodEmitter {
         if isVarHandleHook(
             owner: owner, name: name, isStatic: isStatic, isLoaded: context.hierarchy.isLoaded(owner)) {
             try emitVarHandleHook(
-                name: name, descriptor: descriptor, parsed: parsed, depth: &depth, offset: insn.offset)
+                owner: owner, name: name, descriptor: descriptor, parsed: parsed, depth: &depth,
+                offset: insn.offset)
             return
         }
         if isSystemMap(owner: owner, name: name, descriptor: descriptor) {

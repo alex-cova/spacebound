@@ -20,7 +20,7 @@ sb_build
 rm -rf "$OUT" "$NATIVE_OUT"
 mkdir -p "$OUT/plain" "$OUT/host" "$OUT/carrier" "$OUT/base" "$OUT/app" "$NATIVE_OUT"
 
-javac --release 21 -d "$OUT/plain" "$FIX"/src/ClassMetadata.java "$FIX"/src/OptionalReflection.java "$FIX"/src/ApiGaps.java "$FIX"/src/VirtualThreadPaths.java "$FIX"/src/RuntimeApis.java "$FIX"/src/CaseMapping.java "$FIX"/src/LibraryGaps.java "$FIX"/src/Interrupts.java "$FIX"/src/XmlSignatures.java "$FIX"/src/AesModes.java
+javac --release 21 -d "$OUT/plain" "$FIX"/src/ClassMetadata.java "$FIX"/src/OptionalReflection.java "$FIX"/src/ApiGaps.java "$FIX"/src/VirtualThreadPaths.java "$FIX"/src/RuntimeApis.java "$FIX"/src/CaseMapping.java "$FIX"/src/LibraryGaps.java "$FIX"/src/Interrupts.java "$FIX"/src/XmlSignatures.java "$FIX"/src/AesModes.java "$FIX"/src/ConsoleProbe.java "$FIX"/src/Timestamps.java "$FIX"/src/MhUtilVarHandles.java
 javac --release 21 --patch-module java.base="$FIX/src/modulebase" -d "$OUT/base" \
   "$FIX"/src/modulebase/java/lang/ModuleAccessBase.java
 javac --release 21 -cp "$OUT/base" -d "$OUT/app" "$FIX"/src/moduleapp/fixture/app/ModuleAccess.java
@@ -64,6 +64,86 @@ check LibraryGaps LibraryGaps "$OUT/plain"
 check Interrupts Interrupts "$OUT/plain"
 check XmlSignatures XmlSignatures "$OUT/plain"
 check AesModes AesModes "$OUT/plain"
+check ConsoleProbe ConsoleProbe "$OUT/plain"
+check Timestamps Timestamps "$OUT/plain"
+check MhUtilVarHandles MhUtilVarHandles "$OUT/plain"
+
+# The console under a terminal, with a line read and a line written.
+pty_capture() { # output command...
+  python3 - "$@" <<'PYTHON'
+import os, pty, select, subprocess, sys, time
+out, command = sys.argv[1], sys.argv[2:]
+master, slave = pty.openpty()
+process = subprocess.Popen(command, stdin=slave, stdout=slave, stderr=slave, close_fds=True)
+os.close(slave)
+try:
+    try:
+        os.write(master, b"console-line\n")
+    except OSError:
+        pass
+    data = b""
+    deadline = time.time() + 20
+    while time.time() < deadline:
+        ready, _, _ = select.select([master], [], [], 0.1)
+        if ready:
+            try:
+                part = os.read(master, 4096)
+            except OSError:
+                break
+            if not part:
+                break
+            data += part
+        elif process.poll() is not None:
+            break
+    with open(out, "wb") as file:
+        file.write(data.replace(b"\r\n", b"\n"))
+finally:
+    os.close(master)
+    try:
+        process.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        process.wait()
+PYTHON
+}
+if command -v python3 >/dev/null; then
+  pty_capture "$NATIVE_OUT/ConsoleProbe.pty.want" java -cp "$OUT/plain" ConsoleProbe
+  pty_capture "$NATIVE_OUT/ConsoleProbe.pty.got" "$NATIVE_OUT/ConsoleProbe"
+  if diff -u "$NATIVE_OUT/ConsoleProbe.pty.want" "$NATIVE_OUT/ConsoleProbe.pty.got" &&
+    grep -q '^console=terminal$' "$NATIVE_OUT/ConsoleProbe.pty.got" &&
+    grep -q '^read=console-line$' "$NATIVE_OUT/ConsoleProbe.pty.got"; then
+    echo "ok ConsoleProbe-terminal"
+  else
+    echo "FAIL ConsoleProbe-terminal"; fail=1
+  fi
+else
+  echo "skip ConsoleProbe-terminal: no python3"
+fi
+
+if [ "$FEATURE" -ge 25 ]; then
+  mkdir -p "$OUT/v25"
+  javac -d "$OUT/v25" "$FIX"/src25/VirtualThreadScheduler.java
+  if ! "$SPACEBOUND" build -o "$NATIVE_OUT/VirtualThreadScheduler" --main-class VirtualThreadScheduler \
+    --jdk "$JAVA_HOME" "$OUT/v25" >"$NATIVE_OUT/VirtualThreadScheduler.build.log" 2>&1; then
+    echo "FAIL VirtualThreadScheduler: spacebound build failed"; tail -20 "$NATIVE_OUT/VirtualThreadScheduler.build.log"; fail=1
+  elif "$NATIVE_OUT/VirtualThreadScheduler" >"$NATIVE_OUT/VirtualThreadScheduler.got" 2>&1 &&
+    diff -u - "$NATIVE_OUT/VirtualThreadScheduler.got" <<'EOF'
+bean=true
+parallelism=2147483647
+pool=-1
+mounted=-1
+queued=-1
+set=java.lang.UnsupportedOperationException
+virtual=true state=TERMINATED
+EOF
+  then
+    echo "ok VirtualThreadScheduler"
+  else
+    echo "FAIL VirtualThreadScheduler"; cat "$NATIVE_OUT/VirtualThreadScheduler.got"; fail=1
+  fi
+else
+  echo "skip VirtualThreadScheduler: needs JDK 25 or newer"
+fi
 
 # Sealing is in the manifest, so this one is a jar.
 mkdir -p "$OUT/sealed"

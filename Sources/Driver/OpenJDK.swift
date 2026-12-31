@@ -126,7 +126,7 @@ let onDemandJDKModules: [(module: String, packages: [String])] = [
     ("java.net.http", ["java/net/http/", "jdk/internal/net/http/"]),
     ("java.scripting", ["javax/script/"]),
     ("java.compiler", ["javax/lang/model/"]),
-    ("jdk.management", ["com/sun/management/"]),
+    ("jdk.management", ["com/sun/management/", "jdk/management/"]),
     ("java.management", ["java/lang/management/", "javax/management/", "sun/management/", "com/sun/jmx/"]),
     ("java.xml", ["javax/xml/", "org/w3c/dom/", "org/xml/sax/", "com/sun/org/apache/", "com/sun/java_cup/", "com/sun/xml/internal/", "jdk/xml/internal/"]),
     ("jdk.zipfs", ["jdk/nio/zipfs/"]),
@@ -219,6 +219,7 @@ private let admittedAnyway: Set<String> = [
     "jdk/internal/reflect/ReflectionFactory",
     "jdk/internal/reflect/ConstantPool",
     "jdk/internal/reflect/ConstantPool$Tag",
+    "jdk/internal/vm/ContinuationSupport",
     "jdk/internal/vm/ScopedValueContainer",
     "jdk/internal/vm/ThreadContainer",
     "jdk/internal/vm/ThreadContainers",
@@ -840,7 +841,7 @@ func featureRelease(javaHome: String) -> Int {
 /// The class file that replaces `name` for a JDK of `feature`. `jdk<release>`
 /// holds what differs from that release on.
 func replacementClass(_ name: String, in replacements: URL, feature: Int) -> URL {
-    for release in [26, 24, 22] where feature >= release {
+    for release in [26, 25, 24, 22] where feature >= release {
         let newer = replacements.appendingPathComponent("jdk\(release)/\(name).class")
         if FileManager.default.fileExists(atPath: newer.path) { return newer }
     }

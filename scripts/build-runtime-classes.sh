@@ -29,6 +29,9 @@ rm -rf "$OUT/java22"
 # runs.
 find runtime/java24 -name '*.java' -print0 | sort -z | xargs -0 javac -g:source,lines -nowarn -Xlint:-options \
     --patch-module "java.base=runtime/java24:runtime/stubs/java.base24" -implicit:none -d "$OUT/jdk24"
+# JDK 25 splits the console's input and output charsets.
+find runtime/java25 -name '*.java' -print0 | sort -z | xargs -0 javac -g:source,lines -nowarn -Xlint:-options \
+    --patch-module "java.base=runtime/java25:runtime/stubs/java.base25:runtime/stubs/java.base" -implicit:none -d "$OUT/jdk25"
 # JDK 26 renamed a class that a replacement names.
 find runtime/java26 -name '*.java' -print0 | sort -z | xargs -0 javac -g:source,lines -nowarn -Xlint:-options \
     --patch-module "java.base=runtime/java26:runtime/java:runtime/stubs/java.base" -implicit:none -d "$OUT/jdk26"

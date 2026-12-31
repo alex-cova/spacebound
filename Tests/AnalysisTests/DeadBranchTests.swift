@@ -68,6 +68,27 @@ struct DeadBranchTests {
         #expect(try left(code, in: "app/Any", question: "isVirtual").count == 5)
     }
 
+    @Test("Virtual threads have no continuations")
+    func continuationSupport() throws {
+        let asm = Asm()
+        let question = asm.methodref(
+            owner: "jdk/internal/vm/ContinuationSupport", name: "isSupported", desc: "()Z")
+        let file = asm.build(
+            thisClass: "java/lang/Any",
+            methods: [Asm.AsmMethod(
+                access: 0x0009, name: "m", desc: "()V", maxStack: 1, maxLocals: 1,
+                code: [
+                    0xB8, UInt8(question >> 8), UInt8(question & 0xFF),
+                    0x99, 0, 4, 0x00, 0xB1,
+                ], handlers: [])])
+        let method = try #require(withoutDeadBranches(file).methods.first?.code)
+        let opcodes = Dictionary(uniqueKeysWithValues: method.instructions.map { ($0.offset, $0.opcode.rawValue) })
+        #expect(opcodes[0] == 0x00)
+        #expect(opcodes[3] == 0xA7)
+        #expect(opcodes[7] == 0xB1)
+        #expect(opcodes[6] == nil)
+    }
+
     @Test("The boot module layer is not initialized")
     func moduleSystem() throws {
         let asm = Asm()
