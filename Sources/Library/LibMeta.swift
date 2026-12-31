@@ -135,13 +135,17 @@ public struct OpenJDKIdentity: Sendable, Codable {
     public var osName: String
     public var source: String
     public var javaHome: String
+    /// The file that classes were read from: a `.jmod`, or `lib/modules`.
     public var jmod: String
     public var classes: [OpenJDKClassProvenance]
+    /// `jimage` or `jmod`. Nil in metadata written before the choice.
+    public var platformSource: String?
 
     public init(
         implementor: String, implementorVersion: String, javaRuntimeVersion: String,
         javaVersion: String, osArch: String, osName: String, source: String,
-        javaHome: String, jmod: String, classes: [OpenJDKClassProvenance]
+        javaHome: String, jmod: String, classes: [OpenJDKClassProvenance],
+        platformSource: String? = nil
     ) {
         self.implementor = implementor
         self.implementorVersion = implementorVersion
@@ -153,6 +157,7 @@ public struct OpenJDKIdentity: Sendable, Codable {
         self.javaHome = javaHome
         self.jmod = jmod
         self.classes = classes
+        self.platformSource = platformSource
     }
 }
 

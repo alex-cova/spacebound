@@ -593,6 +593,8 @@ public func isIntrinsic(
         if name == "length", descriptor == "()I" { return true }
         if name == "charAt", descriptor == "(I)C" { return true }
         if name == "subSequence", descriptor == "(II)Ljava/lang/CharSequence;" { return true }
+        // A method of `CharSequence` since JDK 25.
+        if name == "getChars", descriptor == "(II[CI)V" { return true }
         if name == "toString", descriptor == "()Ljava/lang/String;" { return true }
     }
     if !isStatic, owner == "java/lang/Appendable", name == "append" {
@@ -1456,7 +1458,6 @@ public func isIntrinsic(
         if name == "uncheckedNewStringWithLatin1Bytes", descriptor == "([B)Ljava/lang/String;" {
             return true
         }
-        if name == "newStringNoRepl" { return true }
         // Packed UTF-16 is the JDK coder layout. These calls throw; the
         // Latin-1 arm of the caller is ordinary bytecode.
         if name == "uncheckedPutCharUTF16", descriptor == "([BII)V" { return true }

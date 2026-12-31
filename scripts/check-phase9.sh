@@ -89,7 +89,9 @@ assert meta["target"]
 jdk = meta["openjdk"]
 assert jdk["javaRuntimeVersion"], jdk
 assert jdk["javaHome"]
-assert jdk["jmod"].endswith("java.base.jmod")
+# The file the classes were read from, which depends on their source.
+source = {"jimage": "lib/modules", "jmod": "java.base.jmod"}[jdk["platformSource"]]
+assert jdk["jmod"].endswith(source), jdk
 names = sorted(c["name"] for c in meta["classes"])
 expect = [
     "java/lang/Math",

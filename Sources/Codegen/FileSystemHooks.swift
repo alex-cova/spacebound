@@ -64,6 +64,7 @@ func fileSystemFunction(owner: String, name: String, descriptor: String) -> Stri
             "write0": "spacebound_channel_write", "pwrite0": "spacebound_channel_pwrite",
             "force0": "spacebound_channel_force", "seek0": "spacebound_channel_seek",
             "truncate0": "spacebound_channel_truncate", "size0": "spacebound_channel_size",
+            "available0": "spacebound_channel_available", "isOther0": "spacebound_channel_is_other",
             "lock0": "spacebound_channel_lock", "release0": "spacebound_channel_release",
             "closeIntFD": "spacebound_channel_close",
             "readv0": "spacebound_channels_readv", "writev0": "spacebound_channels_writev",
@@ -217,7 +218,8 @@ func fileSystemAnswer(owner: String, name: String) -> Int? {
     case ("jdk/internal/misc/VM", "isModuleSystemInited"): return 0
     case ("java/nio/file/FileSystems$DefaultFileSystemHolder", "defaultFileSystem"): return 0
     // See `callerFunction`.
-    case ("sun/net/www/MimeTable", "loadTable"): return 0
+    // The JDK's ways to the table: `loadTable` up to 21, this from then on.
+    case ("sun/net/www/MimeTable", "loadTable"), ("sun/net/www/MimeTable", "getDefaultTable"): return 0
     // See `callerFunction`.
     case ("sun/security/action/GetPropertyAction", "privilegedGetProperties"): return 0
     case ("jdk/internal/misc/VM", "isDirectMemoryPageAligned"): return 0

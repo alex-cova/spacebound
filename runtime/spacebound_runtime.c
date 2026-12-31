@@ -78,6 +78,51 @@ static int spacebound_random_fill(void *data, size_t length) {
 #include "sb_jdk21_word.h"
 #include "sb_jdk21_casepred.h"
 #include "sb_jdk21_locales.h"
+
+// The tables above are JDK 21's. A newer JDK has a newer Unicode.
+typedef struct {
+    int first, last, value;
+} sb_delta_t;
+
+typedef struct {
+    const sb_delta_t *ranges;
+    int count;
+} sb_deltas_t;
+
+typedef struct {
+    sb_deltas_t type, upper, lower, title, is_upper, is_lower, id_start, id_part, combining;
+} sb_unicode_t;
+
+#include "sb_unicode_newer.h"
+
+// What differs for the JDK of the program, or NULL for JDK 21's Unicode.
+static const sb_unicode_t *unicode_newer;
+
+static const sb_delta_t *unicode_delta(const sb_deltas_t *deltas, int ch) {
+    int low = 0;
+    int high = deltas->count - 1;
+    while (low <= high) {
+        int middle = (low + high) / 2;
+        const sb_delta_t *range = &deltas->ranges[middle];
+        if (ch < range->first) {
+            high = middle - 1;
+        } else if (ch > range->last) {
+            low = middle + 1;
+        } else {
+            return range;
+        }
+    }
+    return NULL;
+}
+
+// Returns `value` of the newer JDK for `ch`, if it differs.
+#define SB_NEWER(property, ch, value) \
+    do { \
+        const sb_delta_t *delta = unicode_newer ? unicode_delta(&unicode_newer->property, ch) : NULL; \
+        if (delta) { \
+            return value; \
+        } \
+    } while (0)
 #include "sb_gc.h"
 #include "sb_inflate.h"
 
@@ -444,6 +489,12 @@ typedef struct {
     // on. A Runnable, guarded by sleep_mu.
     void *on_interrupt;
     size_t stack_size; // what the constructor asked for; 0 for the default
+    // Where `Striped64` of JDK 22 to 24 has a `VarHandle` for
+    // `threadLocalRandomProbe`. Its reads and writes are hooks, which keep the
+    // number elsewhere.
+    int32_t probe_place;
+    // What `NativeThread` signals, from JDK 27 on. 0 until it asks.
+    long long native_id;
 } spacebound_thread_obj_t;
 
 // `threadObjectSize` in ThreadHooks.swift. Fields of a class that extends
@@ -2748,6 +2799,33 @@ void *spacebound_current_thread(void) {
     return &spacebound_main_thread;
 }
 
+long long spacebound_thread_native_id(void *access, void *thread) {
+    (void)access;
+    return __atomic_load_n(&((spacebound_thread_obj_t *)thread)->native_id, __ATOMIC_SEQ_CST);
+}
+
+void spacebound_thread_set_native_id(void *access, long long id) {
+    (void)access;
+    spacebound_thread_obj_t *thread = spacebound_current_thread();
+    __atomic_store_n(&thread->native_id, id, __ATOMIC_SEQ_CST);
+}
+
+// Any number but 0 will do: it only picks what a full cache drops.
+int spacebound_secondary_seed(void *access) {
+    (void)access;
+    static _Thread_local uint32_t seed = 0x9e3779b9;
+    seed ^= seed << 13;
+    seed ^= seed >> 17;
+    seed ^= seed << 5;
+    return (int)seed;
+}
+
+// Whether the bytes of a string are already those of a charset. Saying no only
+// makes the caller encode them.
+int spacebound_bytes_incompatible(void) {
+    return 0;
+}
+
 long long spacebound_thread_id(void *thread) {
     if (!thread) {
         return 0;
@@ -2777,7 +2855,7 @@ typedef struct {
     unsigned char loader; // 0 bootstrap, 1 platform, 2 app
 } jdk_pkg_t;
 
-static const jdk_pkg_t jdk_pkgs[] = {
+static const jdk_pkg_t jdk_pkgs_21[] = {
     {"apple/laf", "java.desktop", 0},
     {"apple/security", "java.base", 0},
     {"com/apple/eawt", "java.desktop", 0},
@@ -3551,7 +3629,11 @@ static const jdk_pkg_t jdk_pkgs[] = {
     {"sun/util/resources/provider", "jdk.localedata", 1},
     {"sun/util/spi", "java.base", 0},
 };
-static const int jdk_pkg_count = 772;
+#include "sb_packages_newer.h"
+
+// The packages of the JDK of the program: JDK 21's, until a newer release is set.
+static const jdk_pkg_t *jdk_pkgs = jdk_pkgs_21;
+static int jdk_pkg_count = sizeof(jdk_pkgs_21) / sizeof(jdk_pkgs_21[0]);
 
 typedef struct {
     const char *module; // NULL means the unnamed module
@@ -3573,6 +3655,45 @@ static int primitive_class_name(const char *name) {
         && (strcmp(name, "boolean") == 0 || strcmp(name, "byte") == 0 || strcmp(name, "char") == 0
             || strcmp(name, "short") == 0 || strcmp(name, "int") == 0 || strcmp(name, "long") == 0
             || strcmp(name, "float") == 0 || strcmp(name, "double") == 0 || strcmp(name, "void") == 0);
+}
+
+// The loader of a module, which a package that moved into it takes.
+static unsigned char module_loader_of(const char *module) {
+    for (size_t i = 0; i < sizeof(jdk_pkgs_21) / sizeof(jdk_pkgs_21[0]); i++) {
+        if (strcmp(jdk_pkgs_21[i].module, module) == 0) {
+            return jdk_pkgs_21[i].loader;
+        }
+    }
+    // A module that JDK 21 does not have is one of the tools.
+    return 2;
+}
+
+// Makes the table of a newer JDK from that of JDK 21 and what differs, both
+// sorted.
+static void change_jdk_packages(const jdk_pkg_t *changes, int count) {
+    int base_count = sizeof(jdk_pkgs_21) / sizeof(jdk_pkgs_21[0]);
+    jdk_pkg_t *table = malloc(sizeof(jdk_pkg_t) * (size_t)(base_count + count));
+    if (!table) {
+        fprintf(stderr, "spacebound: out of memory\n");
+        exit(1);
+    }
+    int size = 0;
+    for (int base = 0, next = 0; base < base_count || next < count;) {
+        int order = base == base_count ? 1
+            : next == count ? -1 : strcmp(jdk_pkgs_21[base].pkg, changes[next].pkg);
+        if (order < 0) {
+            table[size++] = jdk_pkgs_21[base++];
+            continue;
+        }
+        if (changes[next].module) {
+            table[size] = changes[next];
+            table[size++].loader = module_loader_of(changes[next].module);
+        }
+        next++;
+        base += order == 0;
+    }
+    jdk_pkgs = table;
+    jdk_pkg_count = size;
 }
 
 static const jdk_pkg_t *find_jdk_pkg(const char *pkg) {
@@ -5248,6 +5369,17 @@ static spacebound_java_release_t java_release = {"21", "21", "", "", ""};
 
 void spacebound_set_java_release(const spacebound_java_release_t *release) {
     java_release = *release;
+    int feature = atoi(release->version);
+    unicode_newer = feature >= 26 ? &sb_unicode_26
+        : feature >= 24 ? &sb_unicode_24
+        : feature >= 22 ? &sb_unicode_22 : NULL;
+#define CHANGE_PACKAGES(release) \
+    change_jdk_packages(jdk_pkgs_##release, sizeof(jdk_pkgs_##release) / sizeof(jdk_pkgs_##release[0]))
+    if (feature >= 27) CHANGE_PACKAGES(27);
+    else if (feature >= 26) CHANGE_PACKAGES(26);
+    else if (feature >= 25) CHANGE_PACKAGES(25);
+    else if (feature >= 24) CHANGE_PACKAGES(24);
+    else if (feature >= 22) CHANGE_PACKAGES(22);
 }
 
 // About the JDK whose classes the program has. The virtual machine is not one
@@ -5351,6 +5483,10 @@ static void sysprop_seed(void) {
     sysprop_put_lit("sun.jnu.encoding", "UTF-8");
     sysprop_put_lit("stdout.encoding", "UTF-8");
     sysprop_put_lit("stderr.encoding", "UTF-8");
+    // JDK 25 added it, and from 26 on `StaticProperty` needs it.
+    if (atoi(java_release.version) >= 25) {
+        sysprop_put_lit("stdin.encoding", "UTF-8");
+    }
     sysprop_put_lit("sun.arch.data.model", "64");
     sysprop_put_lit("sun.cpu.endian", "little");
     sysprop_put_lit("sun.io.unicode.encoding", "UnicodeLittle");
@@ -7325,7 +7461,7 @@ void *spacebound_module_of_layer(void *name) {
             continue;
         }
         // Its packages say which loader it has.
-        for (size_t p = 0; p < sizeof(jdk_pkgs) / sizeof(jdk_pkgs[0]); p++) {
+        for (int p = 0; p < jdk_pkg_count; p++) {
             if (jdk_pkgs[p].module && strcmp(jdk_pkgs[p].module, known) == 0) {
                 return named_module(jdk_pkgs[p].module, jdk_pkgs[p].loader);
             }
@@ -7575,10 +7711,10 @@ static const char *const exported_packages[] = {
     "com/sun/tools/attach", "com/sun/tools/attach/spi", "com/sun/tools/javac", "com/sun/tools/jconsole",
     "jdk/dynalink", "jdk/dynalink/beans", "jdk/dynalink/linker", "jdk/dynalink/linker/support",
     "jdk/dynalink/support", "jdk/incubator/vector", "jdk/javadoc/doclet", "jdk/jfr", "jdk/jfr/consumer",
-    "jdk/jshell", "jdk/jshell/execution", "jdk/jshell/spi", "jdk/jshell/tool", "jdk/management/jfr",
-    "jdk/net", "jdk/nio", "jdk/nio/mapmode", "jdk/security/jarsigner", "jdk/swing/interop",
-    "netscape/javascript", "org/ietf/jgss", "org/w3c/dom", "org/w3c/dom/bootstrap", "org/w3c/dom/css",
-    "org/w3c/dom/events", "org/w3c/dom/html", "org/w3c/dom/ls", "org/w3c/dom/ranges",
+    "jdk/jshell", "jdk/jshell/execution", "jdk/jshell/spi", "jdk/jshell/tool", "jdk/management",
+    "jdk/management/jfr", "jdk/net", "jdk/nio", "jdk/nio/mapmode", "jdk/security/jarsigner",
+    "jdk/swing/interop", "netscape/javascript", "org/ietf/jgss", "org/w3c/dom", "org/w3c/dom/bootstrap",
+    "org/w3c/dom/css", "org/w3c/dom/events", "org/w3c/dom/html", "org/w3c/dom/ls", "org/w3c/dom/ranges",
     "org/w3c/dom/stylesheets", "org/w3c/dom/traversal", "org/w3c/dom/views", "org/w3c/dom/xpath",
     "org/xml/sax", "org/xml/sax/ext", "org/xml/sax/helpers", "sun/misc", "sun/reflect",
 };
@@ -11194,6 +11330,11 @@ void spacebound_thread_init_builder(
     thread_init(thread, target, name, !(characteristics & 1 << 2));
 }
 
+void spacebound_thread_init_characteristics(
+    void *thread, void *group, void *name, int characteristics, void *target, long long stack_size) {
+    spacebound_thread_init_builder(thread, group, name, characteristics, target, stack_size, NULL);
+}
+
 // The size is a minimum, as HotSpot reads it: 0 or less means the default.
 void spacebound_thread_init_group(
     void *thread, void *group, void *target, void *name, long long stack_size, int inherits_locals) {
@@ -12213,6 +12354,8 @@ void spacebound_fd_close(int32_t *fd) {
 int spacebound_console_status(void) { return isatty(0) | isatty(1) << 1 | isatty(2) << 2; }
 
 // Shows what someone types, or hides it for a password. Tells what it did before.
+int spacebound_console_istty(void) { return isatty(0) && isatty(1); }
+
 int spacebound_console_echo(int on) {
     struct termios terminal;
     if (tcgetattr(0, &terminal) != 0) {
@@ -12449,6 +12592,13 @@ int spacebound_fd_available(int32_t *fd) {
     return left < 0 ? 0 : left > INT32_MAX ? INT32_MAX : (int)left;
 }
 
+// `descriptor` is the object whose number is at `fd`.
+int spacebound_fd_is_regular(int32_t *fd, void *descriptor) {
+    (void)descriptor;
+    struct stat st;
+    return fstat(*fd, &st) == 0 && S_ISREG(st.st_mode);
+}
+
 void spacebound_fd_sync(int32_t *fd) {
     sb_gc_enter_safe();
     int failed = fsync(*fd) < 0;
@@ -12469,6 +12619,46 @@ int spacebound_decode_ascii(void *access, void *bytes, int from, void *chars, in
         out[i] = in[i];
     }
     return i;
+}
+
+// How many characters at the start take one byte in modified UTF-8.
+int spacebound_count_nonzero_ascii(void *access, void *text) {
+    (void)access;
+    if (!text) {
+        spacebound_throw_builtin("java/lang/NullPointerException", NULL);
+        return 0;
+    }
+    int length = string_length(text);
+    int i = 0;
+    while (i < length && (unsigned)(string_unit_at(text, i) - 1) < 0x7f) {
+        i++;
+    }
+    return i;
+}
+
+// How many bytes at the start are not negative.
+int spacebound_count_positives(void *access, void *bytes, int from, int count) {
+    (void)access;
+    int8_t *in = (int8_t *)ARRAY_DATA(bytes) + from;
+    int i = 0;
+    while (i < count && in[i] >= 0) {
+        i++;
+    }
+    return i;
+}
+
+// A character of the two bytes of a UTF-16 string, in the order of the targets.
+int spacebound_utf16_get_char(void *access, void *bytes, int index) {
+    (void)access;
+    uint16_t c;
+    memcpy(&c, (int8_t *)ARRAY_DATA(bytes) + (size_t)index * 2, sizeof(c));
+    return c;
+}
+
+void spacebound_utf16_put_char(void *access, void *bytes, int index, int value) {
+    (void)access;
+    uint16_t c = (uint16_t)value;
+    memcpy((int8_t *)ARRAY_DATA(bytes) + (size_t)index * 2, &c, sizeof(c));
 }
 
 int spacebound_encode_ascii(void *access, void *chars, int from, void *bytes, int to, int count) {
@@ -12748,11 +12938,6 @@ void *spacebound_static_property(const char *name) {
 }
 
 // A lone surrogate becomes "?"; the JVM rejects it.
-void *spacebound_access_get_bytes(void *access, void *text, void *charset) {
-    (void)access;
-    return spacebound_string_get_bytes_cs(text, charset);
-}
-
 static void *bytes_of(const char *data, size_t length) {
     void *array = spacebound_new_primitive_array('B', (int)length);
     if (!spacebound_pending) {
@@ -12782,6 +12967,17 @@ int spacebound_nio_error(void) {
         do {                                       \
             result = (call);                       \
         } while (result == -1 && errno == EINTR);  \
+        int nio_error_ = errno;                    \
+        sb_gc_leave_safe();                        \
+        nio_errno = result == -1 ? nio_error_ : 0; \
+    } while (0)
+
+// A read or a write of a channel, which a signal ends: the JDK then looks at
+// whether the channel was closed, and calls again if it was not.
+#define NIO_TRANSFER(result, call)                 \
+    do {                                           \
+        sb_gc_enter_safe();                        \
+        result = (call);                           \
         int nio_error_ = errno;                    \
         sb_gc_leave_safe();                        \
         nio_errno = result == -1 ? nio_error_ : 0; \
@@ -12822,6 +13018,10 @@ static int nameless_file(const void *data, size_t size) {
 
 #define IMAGE_DIRECTORY "\0directory of the image\0"
 
+static int is_jdk_path(const char *path) {
+    return is_below(path, JDK_HOME, sizeof(JDK_HOME) - 1) && path[sizeof(JDK_HOME) - 1] == '/';
+}
+
 // A channel needs a file of the system, so it gets a copy without a name. The
 // file for a directory has its path; see `image_directory`.
 static int image_copy_open(const char *path, int flags) {
@@ -12829,6 +13029,17 @@ static int image_copy_open(const char *path, int flags) {
     if ((flags & O_ACCMODE) != O_RDONLY) {
         nio_errno = EROFS;
         return -1;
+    }
+    // A file of the JDK. From 23 on, `Security` reads `java.security` this way.
+    if (is_jdk_path(path)) {
+        int open_file = jdk_file_open(path);
+        if (open_file < 0) {
+            nio_errno = ENOENT;
+            return -1;
+        }
+        const jdk_file_t *held = jdk_file_state(open_file).file;
+        jdk_file_close(open_file);
+        return nameless_file(held->data, (size_t)held->size);
     }
     if (image_file(path, &file) == 0) {
         return nameless_file(file.data, (size_t)file.size);
@@ -12860,7 +13071,7 @@ static int image_directory(int fd, const char *name, char path[2 * PATH_MAX]) {
 
 int spacebound_nio_open(long long path, int flags, int mode) {
     int fd;
-    if (is_image_path(PATH(path))) {
+    if (is_image_path(PATH(path)) || is_jdk_path(PATH(path))) {
         return image_copy_open(PATH(path), flags);
     }
     NIO_CALL(fd, open(PATH(path), flags | O_CLOEXEC, (mode_t)mode));
@@ -12917,7 +13128,8 @@ void *spacebound_nio_readlink(long long path) {
 
 void *spacebound_nio_realpath(long long path) {
     char resolved[PATH_MAX + 1];
-    if (is_image_path(PATH(path)) && image_entry(PATH(path)) != -2) {
+    if ((is_image_path(PATH(path)) && image_entry(PATH(path)) != -2)
+        || (is_jdk_path(PATH(path)) && jdk_file_size(PATH(path) + sizeof(JDK_HOME)) >= 0)) {
         return bytes_of(PATH(path), without_slashes(PATH(path)));
     }
     if (!realpath(PATH(path), resolved)) {
@@ -13010,7 +13222,7 @@ int spacebound_nio_stat(long long path) {
 
 void spacebound_nio_lstat(long long path) {
     struct stat st;
-    nio_errno = nio_attributes_of((is_image_path(PATH(path)) ? file_stat(PATH(path), &st) : lstat(PATH(path), &st)) != 0, &st);
+    nio_errno = nio_attributes_of((is_image_path(PATH(path)) || is_jdk_path(PATH(path)) ? file_stat(PATH(path), &st) : lstat(PATH(path), &st)) != 0, &st);
 }
 
 void spacebound_nio_fstat(int fd) {
@@ -13325,6 +13537,9 @@ static long long channel_result(long long result) {
     if (error == EAGAIN || error == EWOULDBLOCK) {
         return IOS_UNAVAILABLE;
     }
+    if (error == EINTR) {
+        return IOS_INTERRUPTED;
+    }
     if (error) {
         errno = error;
         throw_errno();
@@ -13340,7 +13555,7 @@ static int channel_read(long long count) {
 
 int spacebound_channel_read(int32_t *fd, long long address, int length) {
     ssize_t count;
-    NIO_CALL(count, read(*fd, (void *)(intptr_t)address, (size_t)length));
+    NIO_TRANSFER(count, read(*fd, (void *)(intptr_t)address, (size_t)length));
     return channel_read(count);
 }
 
@@ -13352,7 +13567,7 @@ int spacebound_channel_pread(int32_t *fd, long long address, int length, long lo
 
 int spacebound_channel_write(int32_t *fd, long long address, int length) {
     ssize_t count;
-    NIO_CALL(count, write(*fd, (void *)(intptr_t)address, (size_t)length));
+    NIO_TRANSFER(count, write(*fd, (void *)(intptr_t)address, (size_t)length));
     return (int)channel_result(count);
 }
 
@@ -13394,6 +13609,19 @@ long long spacebound_channel_size(int32_t *fd) {
     int result;
     NIO_CALL(result, fstat(*fd, &st));
     return channel_result(result == 0 ? (long long)st.st_size : result);
+}
+
+int spacebound_channel_available(int32_t *fd) { return spacebound_fd_available(fd); }
+
+// Neither a file, a directory nor a link: a pipe, a socket or a device.
+int spacebound_channel_is_other(int32_t *fd) {
+    struct stat st;
+    int result;
+    NIO_CALL(result, fstat(*fd, &st));
+    if (channel_result(result) != 0) {
+        return 0;
+    }
+    return !S_ISREG(st.st_mode) && !S_ISDIR(st.st_mode) && !S_ISLNK(st.st_mode);
 }
 
 // sun.nio.ch.FileKey: which file a descriptor names. `key` is the address of
@@ -21163,6 +21391,24 @@ void *spacebound_runtime_class(const char *name) {
     return found;
 }
 
+// The runtime lays out `Thread` itself, so it has no address in a field table.
+// The offset of the fields that the JDK reaches through `Unsafe`, or 0.
+static size_t thread_field_offset(const void *cls, const char *name) {
+    if (cls != (const void *)&spacebound_Thread_class) {
+        return 0;
+    }
+    if (strcmp(name, "threadLocals") == 0) {
+        return offsetof(spacebound_thread_obj_t, locals);
+    }
+    if (strcmp(name, "inheritableThreadLocals") == 0) {
+        return offsetof(spacebound_thread_obj_t, locals) + sizeof(void *);
+    }
+    if (strcmp(name, "threadLocalRandomProbe") == 0) {
+        return offsetof(spacebound_thread_obj_t, probe_place);
+    }
+    return 0;
+}
+
 // Unsafe on a Field: where its value is.
 long long spacebound_unsafe_field_offset(void *access, void *field) {
     (void)access;
@@ -21171,6 +21417,10 @@ long long spacebound_unsafe_field_offset(void *access, void *field) {
         return 0;
     }
     if (!f->place) {
+        size_t own = thread_field_offset(f->declaring, f->name);
+        if (own) {
+            return (long long)own;
+        }
         char message[600];
         snprintf(message, sizeof(message), "no address is known for the field %s of %s", f->name, f->declaring->name);
         spacebound_throw_builtin("java/lang/UnsupportedOperationException", message);
@@ -21186,6 +21436,24 @@ void *spacebound_unsafe_static_base(void *access, void *field) {
     return NULL;
 }
 
+// ReflectionFactory.copyMethod and copyConstructor.
+void *spacebound_reflect_same_member(void *factory, void *member) {
+    (void)factory;
+    return member;
+}
+
+// jdk.internal.foreign.Utils.checkNonNegativeArgument.
+void spacebound_check_non_negative(long long value, void *name) {
+    if (value >= 0) {
+        return;
+    }
+    char *text = reflect_string_copy(name);
+    char message[256];
+    snprintf(message, sizeof(message), "The provided %s is negative: %lld", text ? text : "null", value);
+    free(text);
+    spacebound_throw_builtin("java/lang/IllegalArgumentException", message);
+}
+
 // Unsafe.objectFieldOffset for a class or name that only the running program
 // knows.
 long long spacebound_unsafe_named_field_offset(void *cls, void *name) {
@@ -21194,6 +21462,12 @@ long long spacebound_unsafe_named_field_offset(void *cls, void *name) {
         return 0;
     }
     char *text = reflect_string_copy(name);
+    // From JDK 24 on, `ForkJoinWorkerThread` asks for fields of `Thread`.
+    size_t own = text ? thread_field_offset(cls, text) : 0;
+    if (own) {
+        free(text);
+        return (long long)own;
+    }
     spacebound_reflect_field_entry_t *entry = text ? field_entry_named(cls, text) : NULL;
     free(text);
     if (!entry || !entry->place) {
@@ -22714,6 +22988,7 @@ void *spacebound_string_upper(void *v) {
 
 // 0, 230 or, for any other combining class, 1.
 static int case_combining(int cp) {
+    SB_NEWER(combining, cp, delta->value);
     int low = 0;
     int high = (int)(sizeof(sb_combining) / sizeof(sb_combining[0])) - 1;
     while (low <= high) {
@@ -24266,10 +24541,12 @@ static int sb_in_ranges(const int ranges[][2], int n, int cp) {
 }
 
 int spacebound_character_is_digit(int ch) {
+    SB_NEWER(type, ch, delta->value == 9);
     return sb_in_ranges(sb_digit_ranges, sb_digit_ranges_n, ch);
 }
 
 int spacebound_character_is_letter(int ch) {
+    SB_NEWER(type, ch, delta->value >= 1 && delta->value <= 5);
     return sb_in_ranges(sb_letter_ranges, sb_letter_ranges_n, ch);
 }
 
@@ -24461,6 +24738,7 @@ static int sb_map_supp_case(const int table[][2], int n, int ch) {
 }
 
 int spacebound_character_upper(int ch) {
+    SB_NEWER(upper, ch, ch + delta->value);
     if (ch > 0xffff && ch <= 0x10ffff) {
         return sb_map_supp_case(sb_supp_upper, sb_supp_upper_n, ch);
     }
@@ -24471,6 +24749,7 @@ int spacebound_character_upper(int ch) {
 }
 
 int spacebound_character_lower(int ch) {
+    SB_NEWER(lower, ch, ch + delta->value);
     if (ch > 0xffff && ch <= 0x10ffff) {
         return sb_map_supp_case(sb_supp_lower, sb_supp_lower_n, ch);
     }
@@ -25861,6 +26140,7 @@ void *spacebound_optional_or_else_throw(void *opt) {
 }
 
 int spacebound_character_is_upper(int ch) {
+    SB_NEWER(is_upper, ch, delta->value);
     if (ch > 0xffff) {
         return sb_in_ranges(sb_supp_is_upper, sb_supp_is_upper_n, ch);
     }
@@ -25868,6 +26148,7 @@ int spacebound_character_is_upper(int ch) {
 }
 
 int spacebound_character_is_lower(int ch) {
+    SB_NEWER(is_lower, ch, delta->value);
     if (ch > 0xffff) {
         return sb_in_ranges(sb_supp_is_lower, sb_supp_is_lower_n, ch);
     }
@@ -25882,6 +26163,11 @@ int spacebound_character_digit(int ch, int radix) {
     if (ch >= '0' && ch <= '9') v = ch - '0';
     else if (ch >= 'a' && ch <= 'z') v = ch - 'a' + 10;
     else if (ch >= 'A' && ch <= 'Z') v = ch - 'A' + 10;
+    // A digit that is newer than JDK 21. Its range starts with a zero.
+    else if (unicode_newer && unicode_delta(&unicode_newer->type, ch)) {
+        const sb_delta_t *delta = unicode_delta(&unicode_newer->type, ch);
+        if (delta->value == 9) v = (ch - delta->first) % 10;
+    }
     // The wide letters of East Asian text.
     else if (ch >= 0xFF21 && ch <= 0xFF3A) v = ch - 0xFF21 + 10;
     else if (ch >= 0xFF41 && ch <= 0xFF5A) v = ch - 0xFF41 + 10;
@@ -27130,6 +27416,7 @@ static int sb_title_map(int ch) {
 }
 
 int spacebound_character_get_type(int ch) {
+    SB_NEWER(type, ch, delta->value);
     if (ch >= 0 && ch < 65536) {
         return sb_bmp_type[ch];
     }
@@ -27169,10 +27456,12 @@ int spacebound_character_for_digit(int digit, int radix) {
 }
 
 int spacebound_character_is_id_start(int ch) {
+    SB_NEWER(id_start, ch, delta->value);
     return sb_in_ranges(sb_id_start, sb_id_start_n, ch);
 }
 
 int spacebound_character_is_id_part(int ch) {
+    SB_NEWER(id_part, ch, delta->value);
     return sb_in_ranges(sb_id_part, sb_id_part_n, ch);
 }
 
@@ -27189,6 +27478,7 @@ int spacebound_character_to_title(int ch) {
     if (ch < 0 || ch > 0x10ffff) {
         return ch;
     }
+    SB_NEWER(title, ch, ch + delta->value);
     // A titlecase letter is already its own titlecase mapping.
     if (spacebound_character_get_type(ch) == 3) {
         return ch;
@@ -29185,6 +29475,11 @@ int spacebound_builtin_char_at(void *recv, int index) {
 void *spacebound_builtin_sub_sequence(void *recv, int start, int end) {
     check_text_receiver(recv, "java/lang/CharSequence.subSequence");
     return spacebound_cs_subsequence(recv, start, end);
+}
+
+void spacebound_builtin_get_chars(void *recv, int begin, int end, void *dst, int dst_begin) {
+    check_text_receiver(recv, "java/lang/CharSequence.getChars");
+    spacebound_string_get_chars(spacebound_builtin_to_string(recv), begin, end, dst, dst_begin);
 }
 
 void *spacebound_builtin_append(void *recv, void *cs) {
@@ -31903,9 +32198,12 @@ static void *parameter_to_string(void *parameter) {
     }
     void *sb = spacebound_sb_new();
     int modifiers = spacebound_parameter_modifiers(parameter);
-    if (modifiers) {
-        // Java has no word for a parameter that the compiler added.
-        spacebound_sb_append_string(sb, modifiers & 0x0010 ? LITERAL("final ") : LITERAL(" "));
+    if (modifiers & 0x0010) {
+        spacebound_sb_append_string(sb, LITERAL("final "));
+    } else if (modifiers && atoi(java_release.version) < 27) {
+        // Java has no word for a parameter that the compiler added. Before 27,
+        // the JDK leaves the space that would follow one.
+        spacebound_sb_append_string(sb, LITERAL(" "));
     }
     if (spacebound_parameter_is_varargs(parameter)) {
         type = spacebound_string_substring(type, 0, spacebound_string_length(type) - 2);

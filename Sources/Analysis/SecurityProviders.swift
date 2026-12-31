@@ -7,6 +7,8 @@ private let providerTables: Set<String> = [
     "sun/security/provider/SunEntries", "sun/security/rsa/SunRsaSignEntries", "com/sun/crypto/provider/SunJCE",
     ellipticCurveProvider,
     "sun/security/ssl/SunJSSE",
+    // TLS key agreement with ML-KEM, which newer JDKs have.
+    "sun/security/ssl/HybridProvider$ProviderImpl",
     // XML signatures register their services in an action of the constructor.
     xmlSignatureProvider + "$2",
 ]
@@ -61,10 +63,22 @@ func providedServices(by method: MethodRef, in classFile: ClassFile, code: CodeA
     }
     guard providerTables.contains(method.className) else { return [] }
     var kind: String?
+    /// The kind of a `put("KEM.DH", Type.class.getName())`.
+    var kindOfLiteral: String?
     var hints: [ReachabilityHint] = []
     for insn in code.instructions {
-        guard insn.opcode == .ldc || insn.opcode == .ldcW, case .constantPool(let index) = insn.operand,
-            case .string(let place) = try? classFile.pool.entry(at: index, source: classFile.thisClass),
+        guard insn.opcode == .ldc || insn.opcode == .ldcW, case .constantPool(let index) = insn.operand
+        else { continue }
+        if case .class(let place) = try? classFile.pool.entry(at: index, source: classFile.thisClass),
+            let condition = kindOfLiteral,
+            let type = try? classFile.pool.utf8(at: place, source: classFile.thisClass)
+        {
+            var hint = ReachabilityHint(type: type, condition: condition)
+            hint.publicConstructors = true
+            hints.append(hint)
+            kindOfLiteral = nil
+        }
+        guard case .string(let place) = try? classFile.pool.entry(at: index, source: classFile.thisClass),
             let text = try? classFile.pool.utf8(at: place, source: classFile.thisClass)
         else { continue }
         if ["sun.security.", "com.sun.crypto.", "org.jcp.xml."].contains(where: text.hasPrefix) {
@@ -78,6 +92,8 @@ func providedServices(by method: MethodRef, in classFile: ClassFile, code: CodeA
             }
         } else if let known = serviceKinds[text] {
             kind = known
+        } else if let dot = text.firstIndex(of: "."), let known = serviceKinds[String(text[..<dot])] {
+            kindOfLiteral = known
         }
     }
     return hints

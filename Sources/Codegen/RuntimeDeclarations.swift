@@ -44,6 +44,7 @@ func runtimeDeclarationLines() -> [String] {
     emit("declare i32 @spacebound_builtin_length(ptr)")
     emit("declare i32 @spacebound_builtin_char_at(ptr, i32)")
     emit("declare ptr @spacebound_builtin_sub_sequence(ptr, i32, i32)")
+    emit("declare void @spacebound_builtin_get_chars(ptr, i32, i32, ptr, i32)")
     emit("declare ptr @spacebound_builtin_append(ptr, ptr)")
     emit("declare ptr @spacebound_builtin_append_range(ptr, ptr, i32, i32)")
     emit("declare ptr @spacebound_builtin_append_char(ptr, i32)")

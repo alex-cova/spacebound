@@ -20,6 +20,8 @@ public struct LibRequest: Sendable {
     public var verbose: Bool
     public var statsJson: String?
     public var jdkHome: String?
+    /// Where the classes of the JDK are read from.
+    public var platformSource: PlatformSource = .auto
     public var admits: [String]
     public var roots: [String]
     public var runtimeDir: String
@@ -126,13 +128,14 @@ public func runLib(_ request: LibRequest) throws {
     var generatedInput: String?
     var springTemp: URL?
     if request.springClasses {
-        let helper = BuildRequest(
+        var helper = BuildRequest(
             output: "", cacheDir: request.cacheDir, jobs: request.jobs, clang: request.clang,
             verbose: request.verbose, runtimeDir: request.runtimeDir, inputs: request.inputs,
             jdkHome: request.jdkHome, admits: request.admits,
             defaultJDKAdmits: request.defaultJDKAdmits, reflection: request.reflection,
             reflectionStrict: request.reflectionStrict, optimization: request.optimization,
             missingClasses: request.missingClasses, springClasses: true)
+        helper.platformSource = request.platformSource
         if let directory = try makeSpringClasses(helper) {
             springTemp = directory
             let path = directory.appendingPathComponent("classes").path
@@ -172,9 +175,16 @@ public func runLib(_ request: LibRequest) throws {
     } else {
         admitHome = nil
     }
+    var platform: (any PlatformModuleProvider)?
+    if let admitHome {
+        // Say what is wrong with the version before what is wrong with its files.
+        if request.defaultJDKAdmits { try requireDefaultBuildJDK(try readJDKRelease(javaHome: admitHome)) }
+        platform = try openJDKPlatform(javaHome: admitHome, source: request.platformSource)
+    }
     let admission = try admitJDKClasses(
-        javaHome: admitHome, names: admitNames, into: &universe,
+        platform: platform, names: admitNames, into: &universe,
         requireDefaultJDK: request.defaultJDKAdmits, runtimeDir: request.runtimeDir)
+    if let admission { try requireMatchingSystem(admission.release, target: report.targetTriple) }
     let admittedNames: Set<String> = admission.map { Set($0.provenance.keys) } ?? []
     let hasClassInputs = !universe.app.isEmpty || (universe.indexedClassCount ?? 0) > 0
     if !hasClassInputs {
@@ -575,9 +585,11 @@ public func runLib(_ request: LibRequest) throws {
         missingClasses = .none
     }
     var jdkDataForLib: [String: [UInt8]] = [:]
-    if let home = admitHome ?? resolveJDKHome(explicit: request.jdkHome) {
+    let readsJDKData = jdkDataFiles.contains { !$0.isMade && $0.readers.contains { universe.all[$0] != nil } }
+    if readsJDKData, let home = admitHome ?? resolveJDKHome(explicit: request.jdkHome) {
         let catalog = OnDemandJDKCatalog(
-            javaHome: home, runtimeDirectory: request.runtimeDir)
+            platform: try platform ?? openJDKPlatform(javaHome: home, source: request.platformSource),
+            runtimeDirectory: request.runtimeDir)
         do {
             jdkDataForLib = try catalog.dataFiles(for: universe.all)
         } catch {

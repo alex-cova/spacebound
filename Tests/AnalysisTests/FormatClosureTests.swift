@@ -197,16 +197,12 @@ struct FormatClosureTests {
 
     @Test("outOfBoundsMessage constants survive the real bytecode")
     func preconditionsJmod() throws {
-        guard let home = javaHomeForTests() else { return }
-        let loaded = try JmodLoader.loadJavaBase(
-            javaHome: home,
-            binaryNames: [
-                "jdk/internal/util/Preconditions",
-                "java/util/Formatter$FormatSpecifier",
-            ])
+        let home = try #require(javaHomeForTests())
+        let platform = try openPlatform(javaHome: home, source: .auto)
         var classes: [String: ClassFile] = [:]
-        for item in loaded.classes {
-            classes[item.binaryName] = try ClassFile.parse(item.data, source: item.entry)
+        for name in ["jdk/internal/util/Preconditions", "java/util/Formatter$FormatSpecifier"] {
+            let data = try #require(try platform.readClass(name, in: "java.base"))
+            classes[name] = try ClassFile.parse(data, source: name)
         }
         guard let pre = classes["jdk/internal/util/Preconditions"],
             let message = pre.methods.first(where: { $0.name == "outOfBoundsMessage" })
@@ -277,10 +273,12 @@ private func specifierAndCaller(_ format: String) throws -> [String: ClassFile] 
 
 private func javaHomeForTests() -> String? {
     let fm = FileManager.default
-    func hasJmod(_ home: String) -> Bool {
-        fm.fileExists(atPath: (home as NSString).appendingPathComponent("jmods/java.base.jmod"))
+    func hasClasses(_ home: String) -> Bool {
+        ["lib/modules", "jmods/java.base.jmod"].contains {
+            fm.fileExists(atPath: (home as NSString).appendingPathComponent($0))
+        }
     }
-    if let env = ProcessInfo.processInfo.environment["JAVA_HOME"], hasJmod(env) {
+    if let env = ProcessInfo.processInfo.environment["JAVA_HOME"], hasClasses(env) {
         return env
     }
     let proc = Process()
@@ -300,7 +298,7 @@ private func javaHomeForTests() -> String? {
         let trimmed = line.trimmingCharacters(in: .whitespaces)
         guard trimmed.hasPrefix("java.home"), let eq = trimmed.firstIndex(of: "=") else { continue }
         let home = trimmed[trimmed.index(after: eq)...].trimmingCharacters(in: .whitespaces)
-        if hasJmod(home) { return home }
+        if hasClasses(home) { return home }
     }
     return nil
 }

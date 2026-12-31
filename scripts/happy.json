@@ -69,7 +69,7 @@
         "programs": [
           {"main": "LangCore", "core": true},
           {"main": "CollectionsCore", "core": true},
-          {"main": "ConcurrencyCore", "core": true},
+          {"main": "ConcurrencyCore", "core": true}, {"main": "LocalizedDates", "core": true}, {"main": "UnicodeVersion", "core": true}, {"main": "PlatformPackages", "core": true}, {"main": "TextFiles", "core": true}, {"main": "JdkData", "core": true},
           "IdentityHashes", "MonitorNesting"
         ]
       }

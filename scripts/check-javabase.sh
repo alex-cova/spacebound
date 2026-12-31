@@ -25,9 +25,13 @@ javac --release 21 --patch-module java.base="$FIX/src/modulebase" -d "$OUT/base"
   "$FIX"/src/modulebase/java/lang/ModuleAccessBase.java
 javac --release 21 -cp "$OUT/base" -d "$OUT/app" "$FIX"/src/moduleapp/fixture/app/ModuleAccess.java
 EXPORTS="--add-exports java.base/sun.util.locale.provider=ALL-UNNAMED --add-exports java.base/sun.text.spi=ALL-UNNAMED --add-exports java.base/sun.util.spi=ALL-UNNAMED"
-javac -source 21 -target 21 $EXPORTS -d "$OUT/host" "$FIX"/src/HostLocale.java
+# HostLocale calls a method of the JDK's host locale adapter that JDK 27 does not
+# have, so from there on not even the JVM can run it.
+FEATURE=$(sed -n 's/^JAVA_VERSION="\([0-9]*\).*/\1/p' "$JAVA_HOME/release")
+[ "$FEATURE" -ge 27 ] || javac -source 21 -target 21 $EXPORTS -d "$OUT/host" "$FIX"/src/HostLocale.java
 CARRIER_EXPORTS="--add-exports java.base/jdk.internal.misc=ALL-UNNAMED"
-javac -source 21 -target 21 $CARRIER_EXPORTS -d "$OUT/carrier" "$FIX"/src/ThreadCarrier.java
+# ThreadCarrier calls `CarrierThreadLocal.isPresent`, which JDK 25 and newer do not have.
+[ "$FEATURE" -ge 25 ] || javac -source 21 -target 21 $CARRIER_EXPORTS -d "$OUT/carrier" "$FIX"/src/ThreadCarrier.java
 
 fail=0
 check() { # name main-class classes-dir [jvm flags...]
@@ -47,9 +51,11 @@ check() { # name main-class classes-dir [jvm flags...]
 }
 
 check ClassMetadata ClassMetadata "$OUT/plain"
-check HostLocale HostLocale "$OUT/host" $EXPORTS
+if [ "$FEATURE" -ge 27 ]; then echo "skip HostLocale: JDK $FEATURE cannot run it"
+else check HostLocale HostLocale "$OUT/host" $EXPORTS; fi
 check OptionalReflection OptionalReflection "$OUT/plain"
-check ThreadCarrier ThreadCarrier "$OUT/carrier" $CARRIER_EXPORTS
+if [ "$FEATURE" -ge 25 ]; then echo "skip ThreadCarrier: JDK $FEATURE cannot run it"
+else check ThreadCarrier ThreadCarrier "$OUT/carrier" $CARRIER_EXPORTS; fi
 check ApiGaps ApiGaps "$OUT/plain"
 check VirtualThreadPaths VirtualThreadPaths "$OUT/plain"
 check RuntimeApis RuntimeApis "$OUT/plain"

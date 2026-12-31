@@ -13,9 +13,12 @@ let package = Package(
     ],
     targets: [
         .target(name: "Hashing"),
+        // zlib of the system, for compressed resources of a JDK runtime image.
+        .systemLibrary(name: "CSystemZlib"),
         .target(
             name: "ClassFile",
             dependencies: [
+                "CSystemZlib",
                 "Hashing",
                 "Library",
                 .product(name: "ZIPFoundation", package: "ZIPFoundation")
@@ -61,7 +64,7 @@ let package = Package(
         .testTarget(
             name: "CLITests",
             dependencies: ["Driver", "SpaceboundTestSupport", "spacebound"]),
-        .testTarget(name: "ClassFileTests", dependencies: ["ClassFile"]),
+        .testTarget(name: "ClassFileTests", dependencies: ["CSystemZlib", "ClassFile"]),
         .testTarget(
             name: "AnalysisTests", dependencies: ["Analysis", "ClassFile", "SpaceboundTestSupport"]),
         .testTarget(name: "CodegenTests", dependencies: ["Codegen", "ClassFile"]),

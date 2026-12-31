@@ -9,7 +9,7 @@
 #
 #   SB_CHECK_TMP=/tmp/sb-mystream scripts/check-gc.sh
 #
-# Also defines sb_build and peak_rss.
+# Also defines sb_build, sb_require_platform_classes and peak_rss.
 
 # The compiler that the caller named, if any.
 SB_GIVEN_COMPILER=${SPACEBOUND:-}
@@ -27,6 +27,13 @@ sb_build() {
     printf '%s\n' "$log" | grep -E 'error:' || printf '%s\n' "$log" | tail -20
     echo "swift build failed"; exit 1
   }
+}
+
+# Ends the gate unless the JDK at JAVA_HOME has its classes in a form that the
+# compiler reads: a runtime image or JMODs.
+sb_require_platform_classes() {
+  [ -f "$JAVA_HOME/lib/modules" ] || [ -f "$JAVA_HOME/jmods/java.base.jmod" ] || {
+    echo "JDK has neither lib/modules nor jmods/java.base.jmod ($JAVA_HOME)"; exit 2; }
 }
 
 if [ -n "${SB_CHECK_TMP:-}" ]; then

@@ -5,7 +5,7 @@ import Codegen
 import Foundation
 import BuildSupport
 
-/// Fields parsed from `$JAVA_HOME/release` plus the jmod that was opened.
+/// Fields parsed from `$JAVA_HOME/release` plus the file that classes came from.
 struct JDKRelease: Sendable {
     var implementor: String
     var implementorVersion: String
@@ -17,6 +17,7 @@ struct JDKRelease: Sendable {
     var source: String
     var javaHome: String
     var jmodPath: String
+    var platformSource: String = ""
 }
 
 struct JDKAdmission: Sendable {
@@ -218,6 +219,7 @@ private let admittedAnyway: Set<String> = [
     "jdk/internal/reflect/ReflectionFactory",
     "jdk/internal/reflect/ConstantPool",
     "jdk/internal/reflect/ConstantPool$Tag",
+    "jdk/internal/vm/ScopedValueContainer",
     "jdk/internal/vm/ThreadContainer",
     "jdk/internal/vm/ThreadContainers",
     "sun/util/logging/PlatformLogger$Bridge",
@@ -359,20 +361,52 @@ func onDemandModules(of name: String) -> [String] {
     return ["java.base"] + onDemandJDKModules.filter { $0.packages.contains { name.hasPrefix($0) } }.map(\.module)
 }
 
-/// Loads classes from a JDK when reachable code names them. The jmod is indexed at the first
-/// request, so builds that never ask do not pay for it.
+/// Loads classes from a JDK when reachable code names them.
 final class OnDemandJDKCatalog: @unchecked Sendable {
-    private let javaHome: String
+    let platform: any PlatformModuleProvider
     /// Holds classes of Spacebound that replace those of the JDK. Their sources
     /// are in `runtime/java`.
     private let replacements: URL
+    /// The release of the JDK, which some replacements differ by.
+    private let feature: Int
     private let lock = NSLock()
-    private var indexes: [String: JmodClassIndex] = [:]
     private var cache: [String: ClassFile] = [:]
+    /// Classes of the JDK that are there and could not be read, by name.
+    /// Reachability takes a class that fails to load for an absent one, so the
+    /// build asks for these before it believes that.
+    private var failures: [String: String] = [:]
 
-    init(javaHome: String, runtimeDirectory: String) {
-        self.javaHome = javaHome
+    init(platform: any PlatformModuleProvider, runtimeDirectory: String) {
+        self.platform = platform
         replacements = URL(fileURLWithPath: runtimeDirectory).appendingPathComponent("classes")
+        feature = featureRelease(javaHome: platform.javaHome)
+    }
+
+    var loadFailures: [String] {
+        lock.withLock { failures.sorted { $0.key < $1.key }.map(\.value) }
+    }
+
+    /// Runs with `lock` held.
+    private func recording<T>(_ name: String, _ body: () throws -> T) throws -> T {
+        do {
+            return try body()
+        } catch {
+            let text = String(describing: error)
+            failures[name] = text.hasPrefix("spacebound: ")
+                ? text : "spacebound: cannot load \(name) from the JDK: \(text)"
+            throw error
+        }
+    }
+
+    /// The class of the first of `modules` that has it. Runs with `lock` held.
+    private func parse(_ name: String, in modules: [String]) throws -> ClassFile? {
+        try recording(name) {
+            for module in modules {
+                guard let data = try platform.readClass(name, in: module) else { continue }
+                return try ClassFile.parse(data, source: "classes/\(name).class")
+            }
+            return nil
+        }
     }
 
     func load(binary name: String) throws -> ClassFile? {
@@ -383,21 +417,16 @@ final class OnDemandJDKCatalog: @unchecked Sendable {
         guard !modules.isEmpty || name.hasSuffix("Methods") else { return nil }
         return try lock.withLock {
             if let cached = cache[name] { return cached }
-            let replacement = replacements.appendingPathComponent(name + ".class")
+            let replacement = replacementClass(name, in: replacements, feature: feature)
             if let data = try? Data(contentsOf: replacement) {
                 let parsed = withoutDeadBranches(try ClassFile.parse(data, source: replacement.path))
                 cache[name] = parsed
                 return parsed
             }
-            for module in modules {
-                let index = try indexes[module] ?? JmodClassIndex(javaHome: javaHome, module: module)
-                indexes[module] = index
-                guard let item = try index.read(name) else { continue }
-                let parsed = withoutDeadBranches(try ClassFile.parse(item.data, source: item.entry))
-                cache[name] = parsed
-                return parsed
-            }
-            return nil
+            guard let file = try parse(name, in: modules) else { return nil }
+            let parsed = withoutDeadBranches(file)
+            cache[name] = parsed
+            return parsed
         }
     }
 
@@ -409,31 +438,30 @@ final class OnDemandJDKCatalog: @unchecked Sendable {
         if runtimeJDKClasses.contains(outer) { return true }
         let modules = onDemandModules(of: name)
         guard !modules.isEmpty else { return false }
-        return (try? lock.withLock { () -> Bool in
+        return lock.withLock {
             let replacement = replacements.appendingPathComponent(name + ".class")
             if FileManager.default.fileExists(atPath: replacement.path) { return true }
-            for module in modules {
-                let index: JmodClassIndex
-                if let known = indexes[module] {
-                    index = known
-                } else {
-                    index = try JmodClassIndex(javaHome: javaHome, module: module)
-                    indexes[module] = index
-                }
-                if index.contains(name) { return true }
+            do {
+                return try recording(name) { try modules.contains { try platform.containsClass(name, in: $0) } }
+            } catch {
+                // Not known to be absent; `loadFailures` stops the build.
+                return true
             }
-            return false
-        }) ?? false
+        }
+    }
+
+    /// The module that would have this class, if the JDK does not have the module.
+    func absentModule(of name: String) -> String? {
+        guard let module = onDemandModules(of: name).dropFirst().first(where: { !platform.hasModule($0) }),
+            !canProvide(binary: name)
+        else { return nil }
+        return module
     }
 
     /// A class of `java.base` that the runtime provides instead, for the list
     /// of its members.
     func declaration(of name: String) throws -> ClassFile? {
-        try lock.withLock {
-            let index = try indexes["java.base"] ?? JmodClassIndex(javaHome: javaHome)
-            indexes["java.base"] = index
-            return try index.read(name).map { try ClassFile.parse($0.data, source: $0.entry) }
-        }
+        try lock.withLock { try parse(name, in: ["java.base"]) }
     }
 
     /// The class file of a class whose code the program does not need.
@@ -446,30 +474,34 @@ final class OnDemandJDKCatalog: @unchecked Sendable {
     func isOutsideModules(_ name: String) -> Bool {
         guard withheldReason(for: name) == nil, onDemandModules(of: name) == ["java.base"] else { return false }
         return lock.withLock {
-            guard let index = try? indexes["java.base"] ?? JmodClassIndex(javaHome: javaHome) else { return false }
-            indexes["java.base"] = index
-            return !index.contains(name)
+            do {
+                return try recording(name) { try !platform.containsClass(name, in: "java.base") }
+            } catch {
+                return false
+            }
         }
     }
 
     /// The `jdkDataFiles` that the classes of a build read.
     func dataFiles(for classes: [String: ClassFile]) throws -> [String: [UInt8]] {
         let needed = jdkDataFiles.filter { !$0.isMade && $0.readers.contains { classes[$0] != nil } }
-        guard !needed.isEmpty else { return [:] }
-        return try lock.withLock {
-            var contents: [String: [UInt8]] = [:]
-            for file in needed {
-                let index = try indexes[file.module] ?? JmodClassIndex(javaHome: javaHome, module: file.module)
-                indexes[file.module] = index
-                let paths = index.filePaths.filter(file.matches)
-                if paths.isEmpty { throw BuildError.io("the JDK has no file \(file.path) in \(file.module)") }
-                for path in paths {
-                    let data = try index.readFile(path)
-                    contents[path] = path.hasPrefix("conf/") ? data.map(withoutComments) : data
+        var contents: [String: [UInt8]] = [:]
+        for file in needed {
+            var found: [(path: String, data: Data?)] = []
+            if file.path.hasPrefix("classes/") {
+                for resource in try platform.resourcePaths(in: file.module)
+                where file.matches("classes/" + resource) {
+                    found.append(("classes/" + resource, try platform.readResource(resource, in: file.module)))
                 }
+            } else if let data = try platform.readRuntimeFile(file.path, in: file.module) {
+                found.append((file.path, data))
             }
-            return contents
+            if found.isEmpty { throw BuildError.io("the JDK has no file \(file.path) in \(file.module)") }
+            for (path, data) in found {
+                contents[path] = data.map { path.hasPrefix("conf/") ? withoutComments([UInt8]($0)) : [UInt8]($0) }
+            }
         }
+        return contents
     }
 
     /// Non-class files of on-demand JDK modules that compiled JDK code reads
@@ -491,14 +523,9 @@ final class OnDemandJDKCatalog: @unchecked Sendable {
         var out: [Resource] = []
         for (module, prefixes) in modules.sorted(by: { $0.key < $1.key })
         where classes.keys.contains(where: { name in prefixes.contains { name.hasPrefix($0) } }) {
-            try lock.withLock {
-                let index = try indexes[module] ?? JmodClassIndex(javaHome: javaHome, module: module)
-                indexes[module] = index
-                for path in index.filePaths.sorted() where path.hasPrefix("classes/") {
-                    let name = String(path.dropFirst("classes/".count))
-                    guard let bytes = try index.readFile(path) else { continue }
-                    out.append(Resource(root: module, name: name, data: Data(bytes)))
-                }
+            for name in try platform.resourcePaths(in: module) {
+                guard let data = try platform.readResource(name, in: module) else { continue }
+                out.append(Resource(root: module, name: name, data: data))
             }
         }
         return out
@@ -578,64 +605,52 @@ private struct AdmittedClassBytes {
     var jmodPath: String
 }
 
-/// Find classes in the pinned JDK's jmods (any module a default build uses)
+/// Find classes in the pinned JDK's modules (any that a default build uses)
 /// or in the runtime overlay. This keeps library compilation consistent with
 /// builds, which load the same classes on demand.
 private func loadAdmittedJDKClasses(
-    javaHome: String, runtimeDirectory: String?, binaries: [String]
+    platform: any PlatformModuleProvider, runtimeDirectory: String?, binaries: [String]
 ) throws -> (jmodPath: String, classes: [AdmittedClassBytes]) {
-    var indexes: [String: JmodClassIndex] = [:]
-    func index(_ module: String) throws -> JmodClassIndex {
-        if let known = indexes[module] { return known }
-        let built = try JmodClassIndex(javaHome: javaHome, module: module)
-        indexes[module] = built
-        return built
+    func path(_ module: String) -> String {
+        URL(fileURLWithPath: platform.location(ofModule: module)).resolvingSymlinksInPath().path
     }
-    let baseJmod = URL(fileURLWithPath: javaHome)
-        .appendingPathComponent(JmodLoader.relativeJmod).resolvingSymlinksInPath().path
+    let basePath = path("java.base")
     let runtimeClasses = runtimeDirectory.map {
         URL(fileURLWithPath: $0).appendingPathComponent("classes")
     }
     var classes: [AdmittedClassBytes] = []
     for name in binaries {
+        let entry = "classes/\(name).class"
         // Runtime replacements and synthetic members/methods are class files
-        // beside the runtime sources, not members of a jmod.
+        // beside the runtime sources, not members of a module.
         if let runtimeClasses {
-            let file = runtimeClasses.appendingPathComponent(name + ".class")
+            let file = replacementClass(
+                name, in: runtimeClasses, feature: featureRelease(javaHome: platform.javaHome))
             if let data = try? Data(contentsOf: file) {
                 classes.append(AdmittedClassBytes(
                     name: name, entry: "runtime/classes/" + name + ".class", data: data,
-                    module: "runtime", jmodPath: baseJmod))
+                    module: "runtime", jmodPath: basePath))
                 continue
             }
         }
+        // Explicit `--admit` may name a withheld class of java.base.
         var modules = onDemandModules(of: name)
         if modules.isEmpty { modules = ["java.base"] }
         var found: AdmittedClassBytes?
         for module in modules {
-            guard let item = try index(module).read(name) else { continue }
-            let jmodPath = URL(fileURLWithPath: javaHome)
-                .appendingPathComponent("jmods/\(module).jmod").resolvingSymlinksInPath().path
+            guard let data = try platform.readClass(name, in: module) else { continue }
             found = AdmittedClassBytes(
-                name: name, entry: item.entry, data: item.data,
-                module: module == "java.base" ? nil : module, jmodPath: jmodPath)
+                name: name, entry: entry, data: data,
+                module: module == "java.base" ? nil : module, jmodPath: path(module))
             break
-        }
-        if found == nil {
-            // Explicit `--admit` may name a withheld class of java.base.
-            if let item = try index("java.base").read(name) {
-                found = AdmittedClassBytes(
-                    name: name, entry: item.entry, data: item.data,
-                    module: nil, jmodPath: baseJmod)
-            }
         }
         guard let found else {
             throw BuildError.io(
-                "JDK has no class \(name) in its jmods or runtime overlay")
+                "the JDK has no class \(name) in its modules or in the runtime overlay")
         }
         classes.append(found)
     }
-    let jmodPath = classes.first(where: { $0.module != "runtime" })?.jmodPath ?? baseJmod
+    let jmodPath = classes.first(where: { $0.module != "runtime" })?.jmodPath ?? basePath
     return (jmodPath, classes)
 }
 
@@ -644,16 +659,16 @@ private func loadAdmittedJDKClasses(
 /// default on-demand modules are supported, as are Spacebound's runtime
 /// overlay class files. Returns nil when nothing was admitted.
 func admitJDKClasses(
-    javaHome: String?, names: [String], into universe: inout Universe,
+    platform: (any PlatformModuleProvider)?, names: [String], into universe: inout Universe,
     requireDefaultJDK: Bool = false, runtimeDir: String? = nil
 ) throws -> JDKAdmission? {
     if names.isEmpty {
         return nil
     }
-    guard let javaHome, !javaHome.isEmpty else {
+    guard let platform else {
         throw BuildError.io("--jdk is required when --admit is set")
     }
-    let home = URL(fileURLWithPath: javaHome).resolvingSymlinksInPath().path
+    let home = platform.javaHome
     let release = try readJDKRelease(javaHome: home)
     if requireDefaultJDK {
         try requireDefaultBuildJDK(release)
@@ -665,9 +680,13 @@ func admitJDKClasses(
     let loaded: (jmodPath: String, classes: [AdmittedClassBytes])
     do {
         loaded = try loadAdmittedJDKClasses(
-            javaHome: home, runtimeDirectory: runtimeDir, binaries: binaries)
+            platform: platform, runtimeDirectory: runtimeDir, binaries: binaries)
     } catch let error as JmodError {
         throw BuildError.io(error.description)
+    } catch let error as PlatformError {
+        throw BuildError.io(error.description)
+    } catch let error as BuildError {
+        throw error
     } catch {
         throw BuildError.io("cannot read JDK classes: \(error)")
     }
@@ -702,13 +721,15 @@ func admitJDKClasses(
     var identity = release
     identity.jmodPath = jmodPath
     identity.javaHome = home
+    identity.platformSource = platform.source.rawValue
     return JDKAdmission(release: identity, provenance: provenance)
 }
 
 /// Load missing superclasses and superinterfaces of admitted JDK classes so
 /// assignability can walk loaded chains (e.g. `ListN` → `List`).
-func expandJDKHierarchyShells(javaHome: String, runtimeDirectory: String, into universe: inout Universe) throws {
-    let home = URL(fileURLWithPath: javaHome).resolvingSymlinksInPath().path
+func expandJDKHierarchyShells(
+    platform: any PlatformModuleProvider, runtimeDirectory: String, into universe: inout Universe
+) throws {
     var pending = Set<String>()
     func consider(_ name: String?) {
         guard let name, !name.isEmpty, universe.all[name] == nil,
@@ -732,30 +753,24 @@ func expandJDKHierarchyShells(javaHome: String, runtimeDirectory: String, into u
         // Shells are best-effort hierarchy completion, not admission: a
         // super outside `java.base` (e.g. `java.beans`) has no bytes to
         // load here, so it stays external instead of failing the build.
-        // Each retry drops at least one name, so this terminates.
-        var remaining = batch
-        // The runtime has classes of its own for some of the JDK's.
         var shells: [(data: Data, source: String)] = []
-        remaining.removeAll { name in
+        for name in batch {
+            // The runtime has classes of its own for some of the JDK's.
             let path = runtimeDirectory + "/classes/" + name + ".class"
-            guard let data = FileManager.default.contents(atPath: path) else { return false }
-            shells.append((data, path))
-            return true
-        }
-        var fetched: [JmodClassBytes]? = remaining.isEmpty ? [] : nil
-        while fetched == nil {
+            if let data = FileManager.default.contents(atPath: path) {
+                shells.append((data, path))
+                continue
+            }
             do {
-                fetched = try JmodLoader.loadJavaBase(javaHome: home, binaryNames: remaining).classes
-            } catch let error as JmodError {
-                if case .missingClass(let missing, _) = error {
-                    remaining.removeAll { $0 == missing }
-                    if remaining.isEmpty { break }
-                    continue
+                if let data = try platform.readClass(name, in: "java.base") {
+                    shells.append((data, "classes/\(name).class"))
                 }
+            } catch let error as PlatformError {
+                throw BuildError.io(error.description)
+            } catch let error as JmodError {
                 throw BuildError.io(error.description)
             }
         }
-        shells += (fetched ?? []).map { ($0.data, $0.entry) }
         for shell in shells {
             let parsed: ClassFile
             do {
@@ -783,7 +798,8 @@ func openJDKIdentity(release: JDKRelease, classes: [OpenJDKClassProvenance]) -> 
         implementor: release.implementor, implementorVersion: release.implementorVersion,
         javaRuntimeVersion: release.javaRuntimeVersion, javaVersion: release.javaVersion,
         osArch: release.osArch, osName: release.osName, source: release.source,
-        javaHome: release.javaHome, jmod: release.jmodPath, classes: classes)
+        javaHome: release.javaHome, jmod: release.jmodPath, classes: classes,
+        platformSource: release.platformSource.isEmpty ? nil : release.platformSource)
 }
 
 func readJDKRelease(javaHome: String) throws -> JDKRelease {
@@ -814,6 +830,21 @@ func readJDKRelease(javaHome: String) throws -> JDKRelease {
         javaRuntimeVersion: field("JAVA_RUNTIME_VERSION"), javaVersion: field("JAVA_VERSION"), javaVersionDate: field("JAVA_VERSION_DATE"),
         osArch: field("OS_ARCH"), osName: field("OS_NAME"), source: field("SOURCE"),
         javaHome: javaHome, jmodPath: "")
+}
+
+/// The major version of the JDK at `javaHome`, or 21 if it does not say.
+func featureRelease(javaHome: String) -> Int {
+    (try? readJDKRelease(javaHome: javaHome)).flatMap { javaMajorVersion($0.javaVersion) } ?? 21
+}
+
+/// The class file that replaces `name` for a JDK of `feature`. `jdk<release>`
+/// holds what differs from that release on.
+func replacementClass(_ name: String, in replacements: URL, feature: Int) -> URL {
+    for release in [26, 24, 22] where feature >= release {
+        let newer = replacements.appendingPathComponent("jdk\(release)/\(name).class")
+        if FileManager.default.fileExists(atPath: newer.path) { return newer }
+    }
+    return replacements.appendingPathComponent(name + ".class")
 }
 
 /// The major version in a JDK `release` file's `JAVA_VERSION`.
@@ -1226,4 +1257,45 @@ private func computeProgramReachabilityCore(
     classes = finalSession.loadedClasses
     continuation?.session = finalSession
     return result
+}
+
+/// The modules of the JDK, with errors as the build reports them.
+func openJDKPlatform(javaHome: String, source: PlatformSource) throws -> any PlatformModuleProvider {
+    let home = URL(fileURLWithPath: javaHome).resolvingSymlinksInPath().path
+    do {
+        return try openPlatform(javaHome: home, source: source)
+    } catch let error as PlatformError {
+        throw BuildError.io(error.description)
+    } catch let error as JmodError {
+        throw BuildError.io(error.description)
+    }
+}
+
+/// What the classes of a JDK are identified by in a cache key: the source
+/// asked for, and each file that either source reads. The files are large, so
+/// their identity stands for their contents.
+func platformKeyParts(javaHome: String, source: PlatformSource) -> [String] {
+    var parts = ["platform", source.rawValue]
+    let jmods = javaHome + "/jmods"
+    let modules = ((try? FileManager.default.contentsOfDirectory(atPath: jmods)) ?? []).sorted()
+    let data = jdkDataFiles.map(\.path).filter { !$0.hasPrefix("classes/") && $0 != packageVersionsFile }
+    let files = ["release", "bin/java", "lib/modules"] + data + modules.map { "jmods/\($0)" }
+    for file in files {
+        parts += [file, fileIdentity(javaHome + "/" + file) ?? ""]
+    }
+    return parts
+}
+
+/// A JDK of one kind of system has classes that call that system. Apple's
+/// systems share theirs.
+func requireMatchingSystem(_ release: JDKRelease, target: String) throws {
+    let jdkIsLinux = release.osName == "Linux"
+    let jdkIsApple = release.osName == "Darwin"
+    let targetIsLinux = target.contains("-linux")
+    let targetIsApple = target.contains("-apple-")
+    if jdkIsApple && targetIsLinux || jdkIsLinux && targetIsApple {
+        throw BuildError.io(
+            "the JDK at \(release.javaHome) is for \(release.osName), and the target is \(target); "
+                + "pass --jdk with a JDK for the target's system")
+    }
 }

@@ -17,7 +17,10 @@ JAVA_HOME=$(java -XshowSettings:properties -version 2>&1 | sed -n 's/^ *java.hom
 [ -n "$JAVA_HOME" ] || { echo "cannot find java.home"; exit 2; }
 
 fail=0
-if scripts/build-runtime-classes.sh --check; then echo "ok runtime-classes"; else echo "FAIL runtime-classes"; fail=1; fi
+# runtime/classes is compiled with JDK 21, so only that one can compare it.
+if ! grep -q '^JAVA_VERSION="21' "$JAVA_HOME/release"; then echo "skip runtime-classes: needs JDK 21"
+elif scripts/build-runtime-classes.sh --check; then echo "ok runtime-classes"
+else echo "FAIL runtime-classes"; fail=1; fi
 
 sb_build
 rm -rf "$OUT" "$NATIVE_OUT"

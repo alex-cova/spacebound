@@ -19,7 +19,7 @@ command -v python3 >/dev/null || { echo "need python3 on PATH"; exit 2; }
 
 JAVA_HOME=$(java -XshowSettings:properties -version 2>&1 | sed -n 's/^ *java.home = //p')
 [ -n "$JAVA_HOME" ] || { echo "cannot find java.home"; exit 2; }
-[ -f "$JAVA_HOME/jmods/java.base.jmod" ] || { echo "JDK has no jmods/java.base.jmod ($JAVA_HOME)"; exit 2; }
+sb_require_platform_classes
 
 sb_build
 rm -rf "$OUT" "$NATIVE_OUT"

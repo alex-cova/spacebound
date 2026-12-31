@@ -10,7 +10,8 @@ Usage: scripts/check-happy.py              build the compiler, run the core set
        scripts/check-happy.py --list       the programs and areas
 The area "opt" is the core set built with -O2.
 
-Needs a JDK 21 with jmods. SPACEBOUND=path uses that compiler and builds none.
+Needs a JDK 21; SPACEBOUND_HAPPY_JDK=home checks another version.
+SPACEBOUND=path uses that compiler and builds none.
 JOBS=N sets how many programs are built at a time. Everything goes to
 .build/happy, so gates can run at the same time.
 Exit status: 0 passed, 1 failed, 2 the check could not run.
@@ -89,10 +90,16 @@ def is_jdk21(home):
     except OSError:
         return False
     return any(line.startswith('JAVA_VERSION="21') for line in release.splitlines()) and (
-        home / "jmods/java.base.jmod").is_file()
+        (home / "lib/modules").is_file() or (home / "jmods/java.base.jmod").is_file())
 
 
 def find_jdk():
+    # Another version than 21, to check that one.
+    named = os.environ.get("SPACEBOUND_HAPPY_JDK")
+    if named:
+        if not (Path(named) / "release").is_file():
+            raise SetupError(f"SPACEBOUND_HAPPY_JDK is not a JDK: {named}")
+        return Path(named)
     candidates = [os.environ.get("JAVA_HOME")]
     if os.access("/usr/libexec/java_home", os.X_OK):
         found = subprocess.run(["/usr/libexec/java_home", "-v", "21"], capture_output=True, text=True)
@@ -101,7 +108,7 @@ def find_jdk():
     for home in candidates:
         if home and is_jdk21(home):
             return Path(home)
-    raise SetupError("need a JDK 21 with jmods: set JAVA_HOME to one")
+    raise SetupError("need a JDK 21: set JAVA_HOME to one")
 
 
 def find_compiler(env):

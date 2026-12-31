@@ -250,6 +250,8 @@ public final class JmodClassIndex {
         entries[binaryName] != nil
     }
 
+    public var classNames: [String] { entries.keys.sorted() }
+
     /// The files that are not classes.
     public var filePaths: [String] { Array(files.keys) }
 

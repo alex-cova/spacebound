@@ -25,8 +25,10 @@ public enum Toolchain {
     /// fields take the bytes of their type, and reflection reads fields at
     /// their address. 16: each place with a literal keeps its String. 18: a call
     /// that can meet a proxy goes through a function of the interface. 19: a
-    /// concatenation passes its values as they are.
-    public static let runtimeABIVersion = 25
+    /// concatenation passes its values as they are. 26: the runtime's Thread and
+    /// its replacement classes changed for JDK 22 to 27, and the function behind
+    /// JavaLangAccess.getBytesNoRepl is gone.
+    public static let runtimeABIVersion = 26
 }
 
 /// Complete toolchain description reported by `spacebound version` and

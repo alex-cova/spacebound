@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Basic object serialization gate (needs javac/java and a JDK 21 with jmods).
+# Basic object serialization gate (needs javac/java and a JDK 21).
 # Round-trips values, arrays, collections, Serializable objects/cycles,
 # primitive stream methods, reset/readLine/protocol-v2 and ObjectStreamClass
 # descriptors in Spacebound's own documented wire format, and compares stdout,
@@ -17,8 +17,7 @@ command -v javac >/dev/null || { echo "need javac on PATH"; exit 2; }
 command -v java >/dev/null || { echo "need java on PATH"; exit 2; }
 JAVA_HOME=$(java -XshowSettings:properties -version 2>&1 | sed -n 's/^ *java.home = //p')
 [ -n "$JAVA_HOME" ] || { echo "cannot find java.home"; exit 2; }
-[ -f "$JAVA_HOME/jmods/java.base.jmod" ] || {
-  echo "JDK has no jmods/java.base.jmod ($JAVA_HOME)"; exit 2; }
+sb_require_platform_classes
 
 sb_build
 rm -rf "$OUT" "$NATIVE_OUT"

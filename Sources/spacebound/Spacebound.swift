@@ -88,6 +88,19 @@ struct OptimizationOption: ParsableArguments {
     var explicitLevel: OptimizationLevel? { level?.mode }
 }
 
+struct PlatformSourceOption: ParsableArguments {
+    @Option(
+        name: .customLong("platform-source"),
+        help: "Where the JDK's classes come from: auto (default: lib/modules, or jmods if there is none it reads), jimage or jmod.")
+    var platformSource: PlatformSourceChoice = .auto
+
+    var source: PlatformSource { PlatformSource(rawValue: platformSource.rawValue)! }
+}
+
+enum PlatformSourceChoice: String, ExpressibleByArgument, CaseIterable {
+    case auto, jimage, jmod
+}
+
 struct BuildOptions: ParsableArguments {
     @Option(name: .shortAndLong, help: "Output executable path.")
     var output: String = "a.out"
@@ -119,6 +132,7 @@ struct BuildOptions: ParsableArguments {
     var inventory: BuildInventory = .full
     @Option(name: .customLong("target"), help: "Target triple for generated code (default: the host Clang target).")
     var target: String?
+    @OptionGroup var platformOption: PlatformSourceOption
     @Option(name: .customLong("jdk"), help: "JAVA_HOME of the pinned OpenJDK for --admit and default JDK slices.")
     var jdk: String?
     @Option(name: .customLong("admit"), help: "Extra class to compile from java.base (binary or dotted). May repeat.")
@@ -204,7 +218,7 @@ struct BuildOptions: ParsableArguments {
 
     func makeRequest(inputs: [String], runtimeDir: String) -> BuildRequest {
         let selectedProfile = profile
-        return BuildRequest(
+        var request = BuildRequest(
             output: output,
             mainClass: mainClass,
             libs: libs,
@@ -232,6 +246,8 @@ struct BuildOptions: ParsableArguments {
             profile: selectedProfile,
             packs: packs,
             targetTriple: target)
+        request.platformSource = platformOption.source
+        return request
     }
 }
 
@@ -286,6 +302,7 @@ struct SwiftLibraryCommand: ParsableCommand {
     var universal: Bool = false
     @Flag(name: .customLong("ios"), help: "Build iOS device and simulator slices into one XCFramework.")
     var ios: Bool = false
+    @OptionGroup var platformOption: PlatformSourceOption
     @Option(name: .customLong("jdk"), help: "JAVA_HOME of the pinned OpenJDK.")
     var jdk: String?
     @Flag(name: .customLong("no-default-jdk"), help: "Do not admit the built-in OpenJDK slice on this build.")
@@ -339,14 +356,16 @@ struct SwiftLibraryCommand: ParsableCommand {
     func run() throws {
         let runtimeDir = try runtimeDirectory()
         // `runBuild` puts the archive where the package has it.
-        try runBuild(BuildRequest(
+        var request = BuildRequest(
             output: "", libs: libs, cacheDir: cacheOptions.directory, jobs: jobs, clang: clangOption.clang,
             verbose: verbose, statsJson: statsJson, runtimeDir: runtimeDir, inputs: inputs, jdkHome: jdk,
             defaultJDKAdmits: !noDefaultJDK, reflection: reflection.mode, optimization: optimizationOption.explicitLevel ?? .none,
             missingClasses: missingClasses.mode,
             swiftLibrary: SwiftLibrary(
                 name: name, exports: export, directory: output ?? name,
-                targets: resolvedSwiftTargets)))
+                targets: resolvedSwiftTargets))
+        request.platformSource = platformOption.source
+        try runBuild(request)
     }
 }
 
@@ -432,6 +451,7 @@ struct Lib: ParsableCommand {
     var verbose: Bool = false
     @Option(name: .customLong("stats-json"), help: "Write library stats JSON to this file.")
     var statsJson: String?
+    @OptionGroup var platformOption: PlatformSourceOption
     @Option(name: .customLong("jdk"), help: "JAVA_HOME of the pinned OpenJDK. Required with --admit.")
     var jdk: String?
     @Option(name: .customLong("admit"), help: "Class to compile from java.base (binary or dotted). May repeat.")
@@ -467,7 +487,7 @@ struct Lib: ParsableCommand {
 
     func run() throws {
         let runtimeDir = try runtimeDirectory()
-        try runLib(LibRequest(
+        var request = LibRequest(
             name: name,
             libs: libs,
             packs: packs,
@@ -488,7 +508,9 @@ struct Lib: ParsableCommand {
             missingClasses: missingClasses.mode,
             springClasses: springClasses,
             defaultJDKAdmits: defaultJDK,
-            targetTriple: target))
+            targetTriple: target)
+        request.platformSource = platformOption.source
+        try runLib(request)
     }
 }
 
@@ -537,6 +559,7 @@ struct PackCreate: ParsableCommand {
     var fromProject: [String] = []
     @Option(name: .customLong("main-class"), help: "Entry point class for --from-project probing.")
     var mainClass: String?
+    @OptionGroup var platformOption: PlatformSourceOption
     @Option(name: .customLong("jdk"), help: "JAVA_HOME of the pinned OpenJDK.")
     var jdk: String?
     @Option(name: .customLong("admit"), help: "Class to compile from the OpenJDK. May repeat.")
@@ -591,7 +614,7 @@ struct PackCreate: ParsableCommand {
     func run() throws {
         let runtimeDir = try runtimeDirectory()
         let cache = try writablePackCacheDirectory(cacheDir)
-        let outcome = try runPackCreate(PackCreateRequest(
+        var request = PackCreateRequest(
             name: name,
             inputs: inputs,
             projectInputs: fromProject,
@@ -613,7 +636,9 @@ struct PackCreate: ParsableCommand {
             jobs: jobs,
             clang: clangOption.clang,
             verbose: verbose,
-            statsJson: statsJson))
+            statsJson: statsJson)
+        request.platformSource = platformOption.source
+        let outcome = try runPackCreate(request)
         let action = outcome.reused ? "reused" : "created"
         print("spacebound: \(action) dependency pack \(outcome.name) "
             + "(\(outcome.classes) classes, \(outcome.libraries) librar\(outcome.libraries == 1 ? "y" : "ies"))")
@@ -733,9 +758,10 @@ private func printPackJSON<T: Encodable>(_ value: T) throws {
 struct JdkInventory: ParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "jdk-inventory",
-        abstract: "Inventory every class and method in a pinned OpenJDK's JMODs."
+        abstract: "Inventory every class and method of a pinned OpenJDK."
     )
 
+    @OptionGroup var platformOption: PlatformSourceOption
     @Option(name: .customLong("jdk"), help: "JAVA_HOME of the pinned OpenJDK.")
     var jdk: String?
     @Option(name: .customLong("stats-json"), help: "Write the inventory JSON to this file.")
@@ -758,7 +784,7 @@ struct JdkInventory: ParsableCommand {
             throw ValidationError("--jdk is required")
         }
         if !modules.isEmpty && !probe {
-            throw ValidationError("--module requires --probe (classification always covers every JMOD)")
+            throw ValidationError("--module requires --probe (classification always covers every module)")
         }
     }
 
@@ -773,7 +799,8 @@ struct JdkInventory: ParsableCommand {
             modules: modules,
             probe: probe,
             clang: clangOption.clang,
-            runtimeDir: runtimeDir))
+            runtimeDir: runtimeDir,
+            platformSource: platformOption.source))
     }
 }
 

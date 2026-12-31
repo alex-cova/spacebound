@@ -150,12 +150,7 @@ func fingerprint(
         parts += list
     }
     if let home = request.jdkHome {
-        // The files of a JDK are large, and do not change without its version.
-        let jmods = home + "/jmods"
-        let modules = ((try? FileManager.default.contentsOfDirectory(atPath: jmods)) ?? []).sorted()
-        for file in [home + "/release", home + "/bin/java"] + modules.map({ "\(jmods)/\($0)" }) {
-            parts += [file, fileIdentity(file) ?? ""]
-        }
+        parts += platformKeyParts(javaHome: home, source: request.platformSource)
     }
     var files = [request.runtimeDir] + request.inputs
     for path in files {

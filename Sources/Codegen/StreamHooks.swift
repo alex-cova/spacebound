@@ -13,6 +13,10 @@ func streamFunction(owner: String, name: String, descriptor: String) -> String? 
     case ("java/io/FileInputStream", "position0", _): return "spacebound_fd_position"
     case ("java/io/FileInputStream", "skip0", _): return "spacebound_fd_skip"
     case ("java/io/FileInputStream", "available0", _): return "spacebound_fd_available"
+    // JDK 23 on.
+    case ("java/io/FileInputStream", "isRegularFile0", _): return "spacebound_fd_is_regular"
+    // JDK 22 on. JDK 21 has `istty` in Java.
+    case ("java/io/Console", "istty", "()Z"): return "spacebound_console_istty"
     case ("java/io/FileOutputStream", "open0", _): return "spacebound_fd_open_write"
     case ("java/io/FileOutputStream", "write", "(IZ)V"): return "spacebound_fd_write_byte"
     case ("java/io/FileOutputStream", "writeBytes", _): return "spacebound_fd_write"
@@ -50,7 +54,7 @@ func streamFunction(owner: String, name: String, descriptor: String) -> String? 
     case ("java/lang/Packages", "member", _): return "spacebound_package_member"
     case ("java/lang/Packages", "names", _): return "spacebound_package_names"
     case ("java/lang/ProgramDomains", "executable", _): return "spacebound_program_path"
-    case ("jdk/internal/misc/TerminatingThreadLocalMethods", "atExit", _): return "spacebound_thread_at_exit"
+    case ("jdk/internal/misc/TerminatingThreadLocal", "atExit", _): return "spacebound_thread_at_exit"
     case ("jdk/internal/misc/InnocuousThread", "eraseThreadLocals", _): return "spacebound_thread_erase_locals"
     case ("java/lang/ref/ReferenceMethods", "nextCleared", _): return "spacebound_next_cleared_reference"
     case ("java/lang/ref/ReferenceMethods", "openPending", _): return "spacebound_open_cleared_references"
@@ -132,13 +136,28 @@ func streamFunction(owner: String, name: String, descriptor: String) -> String? 
     case ("java/io/RandomAccessFile", "setLength0", _): return "spacebound_fd_set_length"
     case ("java/io/FileDescriptor", "sync0", _): return "spacebound_fd_sync"
     case ("java/io/FileDescriptor", "close0", _): return "spacebound_fd_close"
-    case (javaLangAccess, "getBytesNoRepl", _): return "spacebound_access_get_bytes"
+    // JDKs from 24 on call most of these `unchecked...`.
+    case (javaLangAccess, "uncheckedCountPositives", _), (javaLangAccess, "countPositives", _):
+        return "spacebound_count_positives"
+    case (threadLocalRandomAccess, "nextSecondaryThreadLocalRandomSeed", _): return "spacebound_secondary_seed"
+    // From JDK 27 on.
+    case (javaLangAccess, "nativeThreadID", _): return "spacebound_thread_native_id"
+    case (javaLangAccess, "setThreadNativeID", _): return "spacebound_thread_set_native_id"
+    case (javaLangAccess, "bytesCompatible", _): return "spacebound_bytes_incompatible"
+    case (javaLangAccess, "uncheckedGetUTF16Char", _): return "spacebound_utf16_get_char"
+    case (javaLangAccess, "uncheckedPutCharUTF16", _): return "spacebound_utf16_put_char"
     case (javaLangAccess, "getEnumConstantsShared", _): return "spacebound_access_enum_constants"
     case ("java/lang/Class", "getEnumConstants", _): return "spacebound_enum_constants"
     case (javaLangAccess, "fastUUID", _): return "spacebound_uuid_text"
-    case (javaLangAccess, "decodeASCII", _): return "spacebound_decode_ascii"
-    case (javaLangAccess, "encodeASCII", _): return "spacebound_encode_ascii"
-    case (javaLangAccess, "inflateBytesToChars", _): return "spacebound_inflate_bytes"
+    case (javaLangAccess, "decodeASCII", _), (javaLangAccess, "uncheckedDecodeASCII", _): return "spacebound_decode_ascii"
+    case (javaLangAccess, "encodeASCII", _), (javaLangAccess, "uncheckedEncodeASCII", _): return "spacebound_encode_ascii"
+    // From JDK 26 on. A reflected member is the same object for every caller.
+    case ("jdk/internal/reflect/ReflectionFactory", "copyMethod", _),
+        ("jdk/internal/reflect/ReflectionFactory", "copyConstructor", _):
+        return "spacebound_reflect_same_member"
+    case ("jdk/internal/foreign/Utils", "checkNonNegativeArgument", _): return "spacebound_check_non_negative"
+    case (javaLangAccess, "countNonZeroAscii", _): return "spacebound_count_nonzero_ascii"
+    case (javaLangAccess, "inflateBytesToChars", _), (javaLangAccess, "uncheckedInflateBytesToChars", _): return "spacebound_inflate_bytes"
     case (scopedMemoryAccess, "copyMemory", _): return "spacebound_memory_copy"
     case (scopedMemoryAccess, "copySwapMemory", _): return "spacebound_memory_copy_swapped"
     case (scopedMemoryAccess, "vectorizedMismatch", _): return "spacebound_memory_mismatch"
@@ -162,6 +181,9 @@ func streamFunction(owner: String, name: String, descriptor: String) -> String? 
         return "spacebound_store_fence"
     case ("jdk/internal/misc/Unsafe", "loadFence", _): return "spacebound_load_fence"
     case (javaLangAccess, "allowSecurityManager", _): return "spacebound_allow_security_manager"
+    // From JDK 22 on. A thread here is its own carrier.
+    case (javaLangAccess, "currentCarrierThread", _), ("java/lang/Thread", "currentCarrierThread", _):
+        return "spacebound_current_thread"
     default: return nil
     }
 }
@@ -186,12 +208,14 @@ func byteArrayFunction(owner: String, name: String) -> String? {
 let javaLangAccess = "jdk/internal/access/JavaLangAccess"
 let javaLangRefAccess = "jdk/internal/access/JavaLangRefAccess"
 let scopedMemoryAccess = "jdk/internal/misc/ScopedMemoryAccess"
+/// What picks a place in the cache of `ScopedValue`.
+let threadLocalRandomAccess = "jdk/internal/access/JavaUtilConcurrentTLRAccess"
 
 /// These objects are null here: their methods are hooks that take the place
 /// of a call through the object.
 func ignoresReceiver(owner: String) -> Bool {
     [
-        javaLangAccess, javaLangRefAccess, scopedMemoryAccess, "jdk/internal/misc/Unsafe",
+        javaLangAccess, javaLangRefAccess, scopedMemoryAccess, threadLocalRandomAccess, "jdk/internal/misc/Unsafe",
         fileDescriptorAccess, "sun/util/logging/PlatformLogger",
         javaNioAccess, perfCounter, threadContainer,
         "jdk/internal/access/JavaObjectInputStreamAccess",
@@ -231,7 +255,12 @@ func isStreamNoOp(owner: String, name: String) -> Bool {
         ("java/io/FileCleanable", "register"), ("java/io/FileCleanable", "unregister"),
         ("jdk/internal/misc/Blocker", "end"),
         ("java/lang/ThreadLocal", "dumpStackIfVirtualThread"),
-        ("java/lang/ref/Finalizer", "reportComplete"):
+        ("java/lang/ref/Finalizer", "reportComplete"),
+        // Keeps a virtual thread on its carrier, from JDK 24 on. A thread here
+        // never leaves one.
+        ("jdk/internal/vm/Continuation", "pin"), ("jdk/internal/vm/Continuation", "unpin"),
+        ("jdk/internal/vm/ContinuationSupport", "pinIfSupported"),
+        ("jdk/internal/vm/ContinuationSupport", "unpinIfSupported"):
         return true
     default: return isFileSystemNoOp(owner: owner, name: name)
     }

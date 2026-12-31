@@ -109,6 +109,30 @@ jobs:
       - name: Compare with the JVM
         run: scripts/check-api.sh
 
+  # The quick sample programs against newer JDKs than the pinned one: each adds
+  # methods that the runtime has to supply. Temurin 25 ships without jmods, so it
+  # covers reading the classes from lib/modules.
+  newer-jdks:
+    runs-on: macos-26
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - distribution: temurin
+            java-version: '25'
+          - distribution: corretto
+            java-version: '27'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: ${{ matrix.distribution }}
+          java-version: ${{ matrix.java-version }}
+      - uses: ./.github/actions/compiler-cache
+      - name: Compare with the JVM
+        run: SPACEBOUND_HAPPY_JDK="$JAVA_HOME" scripts/check-happy.py
+
   budgets:
     runs-on: macos-26
     timeout-minutes: 30

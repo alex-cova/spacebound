@@ -14,6 +14,7 @@ command -v python3 >/dev/null || { echo "need python3 on PATH"; exit 2; }
 
 JAVA_HOME=$(java -XshowSettings:properties -version 2>&1 | sed -n 's/^ *java.home = //p')
 [ -n "$JAVA_HOME" ] || { echo "cannot find java.home"; exit 2; }
+# The counts of this gate are those of the JMODs, so it pins that source.
 [ -d "$JAVA_HOME/jmods" ] || { echo "JDK has no jmods ($JAVA_HOME)"; exit 2; }
 [ -f "$JAVA_HOME/release" ] || { echo "JDK has no release file"; exit 2; }
 
@@ -34,7 +35,7 @@ else
 fi
 
 set +e
-"$SPACEBOUND" jdk-inventory --jdk "$JAVA_HOME" --module not.a.module >"$OUT/bad-module.log" 2>&1
+"$SPACEBOUND" jdk-inventory --platform-source jmod --jdk "$JAVA_HOME" --module not.a.module >"$OUT/bad-module.log" 2>&1
 code=$?
 set -e
 if [ "$code" != 2 ] || ! grep -F -- '--module requires --probe' "$OUT/bad-module.log" >/dev/null; then
@@ -44,7 +45,7 @@ else
 fi
 
 set +e
-"$SPACEBOUND" jdk-inventory --jdk "$JAVA_HOME" --probe --module not.a.module >"$OUT/unknown-module.log" 2>&1
+"$SPACEBOUND" jdk-inventory --platform-source jmod --jdk "$JAVA_HOME" --probe --module not.a.module >"$OUT/unknown-module.log" 2>&1
 code=$?
 set -e
 if [ "$code" = 0 ] || ! grep -F 'not.a.module' "$OUT/unknown-module.log" >/dev/null; then
@@ -54,7 +55,7 @@ else
 fi
 
 set +e
-"$SPACEBOUND" jdk-inventory --jdk "$JAVA_HOME" --stats-json "$OUT/classify.json" \
+"$SPACEBOUND" jdk-inventory --platform-source jmod --jdk "$JAVA_HOME" --stats-json "$OUT/classify.json" \
   >"$OUT/classify.txt" 2>"$OUT/classify.err"
 code=$?
 set -e
@@ -167,7 +168,7 @@ PY
 )
   echo "probing smallest module: $MOD"
   set +e
-  "$SPACEBOUND" jdk-inventory --jdk "$JAVA_HOME" --probe --module "$MOD" \
+  "$SPACEBOUND" jdk-inventory --platform-source jmod --jdk "$JAVA_HOME" --probe --module "$MOD" \
     --stats-json "$OUT/probe.json" >"$OUT/probe.txt" 2>"$OUT/probe.err"
   code=$?
   set -e

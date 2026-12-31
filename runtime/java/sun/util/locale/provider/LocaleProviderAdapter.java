@@ -3,6 +3,7 @@ package sun.util.locale.provider;
 import java.text.spi.CollatorProvider;
 import java.text.spi.DateFormatProvider;
 import java.text.spi.DateFormatSymbolsProvider;
+import java.time.format.DateTimeFormatterPatternProvider;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -17,7 +18,9 @@ import sun.util.resources.LocaleData;
 public final class LocaleProviderAdapter implements ResourceBundleBasedAdapter {
     public enum Type {
         JRE,
-        CLDR;
+        CLDR,
+        /** What JDKs from 22 on call <code>JRE</code> where they compare. No adapter here has it. */
+        FALLBACK;
 
         public String getAdapterClassName() {
             return "sun.util.locale.provider." + name() + "LocaleProviderAdapter";
@@ -44,7 +47,7 @@ public final class LocaleProviderAdapter implements ResourceBundleBasedAdapter {
     }
 
     public static List<Type> getAdapterPreference() {
-        return List.of(Type.values());
+        return List.of(Type.JRE, Type.CLDR);
     }
 
     public static Locale[] toLocaleArray(Set<String> tags) {
@@ -90,6 +93,11 @@ public final class LocaleProviderAdapter implements ResourceBundleBasedAdapter {
 
     public JavaTimeDateTimePatternProvider getJavaTimeDateTimePatternProvider() {
         return new JavaTimeDateTimePatternImpl(Type.CLDR, Set.of());
+    }
+
+    /** What JDK 27 asks for in place of the above. */
+    public DateTimeFormatterPatternProvider getDateTimeFormatterPatternProvider() {
+        return new DateTimeFormatterPatternProviderImpl(Type.CLDR, Set.of());
     }
 
     public LocaleResources getLocaleResources(Locale locale) {

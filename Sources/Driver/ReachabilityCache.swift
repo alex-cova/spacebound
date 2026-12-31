@@ -103,6 +103,9 @@ final class ReachabilityCache {
             jdkRelease?.osArch ?? "", jdkRelease?.osName ?? "",
             "libs:\(request.libs.count)",
         ]
+        if let home = request.jdkHome {
+            contextParts += platformKeyParts(javaHome: home, source: request.platformSource)
+        }
         // Library classes resolve differently when a pack or library changes,
         // even if the app inputs keep the same bytes.
         for lib in request.libs {

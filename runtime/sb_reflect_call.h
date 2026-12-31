@@ -180,6 +180,21 @@ static int is_initialized(const spacebound_reflect_bundle_t *bundle) {
     return !spacebound_pending;
 }
 
+// What the JDK whose classes the program has says of a receiver of another class.
+static void throw_wrong_receiver(const spacebound_class_t *declaring, void *self) {
+    if (atoi(java_release.version) < 22) {
+        spacebound_throw_builtin("java/lang/IllegalArgumentException", "object is not an instance of declaring class");
+        return;
+    }
+    char actual[1024];
+    char expected[1024];
+    char message[2200];
+    dotted_name(*(spacebound_class_t **)self, actual, sizeof(actual));
+    dotted_name(declaring, expected, sizeof(expected));
+    snprintf(message, sizeof(message), "object of type %s is not an instance of %s", actual, expected);
+    spacebound_throw_builtin("java/lang/IllegalArgumentException", message);
+}
+
 // Calls a method of a class that has `REFLECT_CALLS_METHODS`.
 static void *call_method(const reflect_reg_t *reg, int index, void *self, void *args, int exactly) {
     const spacebound_reflect_bundle_t *bundle = &reg->bundle;
@@ -196,7 +211,7 @@ static void *call_method(const reflect_reg_t *reg, int index, void *self, void *
         return NULL;
     }
     if (*(spacebound_class_t **)self != bundle->declaring && !spacebound_instanceof(self, bundle->declaring->name)) {
-        spacebound_throw_builtin("java/lang/IllegalArgumentException", "object is not an instance of declaring class");
+        throw_wrong_receiver(bundle->declaring, self);
         return NULL;
     }
     void *fn = called_function(bundle, index, self, exactly);

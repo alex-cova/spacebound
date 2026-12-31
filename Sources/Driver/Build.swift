@@ -37,6 +37,8 @@ public struct BuildRequest: Sendable {
     public var inputs: [String]
     public var inventory: BuildInventoryMode
     public var jdkHome: String?
+    /// Where the classes of the JDK are read from.
+    public var platformSource: PlatformSource = .auto
     public var admits: [String]
     public var defaultJDKAdmits: Bool
     public var reflection: ReflectionMode
@@ -663,6 +665,12 @@ func throwInputLoadFailures(_ catalog: LazyClassCatalog?) throws {
     throw BuildError.io(messages.joined(separator: "\n"))
 }
 
+/// A class of the JDK that is there and failed to load is not a missing class.
+func throwJDKLoadFailures(_ catalog: OnDemandJDKCatalog?) throws {
+    guard let failures = catalog?.loadFailures, !failures.isEmpty else { return }
+    throw BuildError.io(failures.joined(separator: "\n"))
+}
+
 /// Reachable application code may load a class that the image omits when the
 /// name is computed at run time. Warn, without changing the build's roots.
 private func computedClassNameWarning(_ sites: [ReflectionUnresolvedSite]) -> String? {
@@ -743,20 +751,25 @@ private func buildExecutable(
     // it does not provide, and keep default JDK loading for everything else.
     resolvedAdmitNames.removeAll { universe.libNames.contains($0) }
     // Shells for late-loaded classes are expanded again after reachability
-    // below; nil here keeps `--no-default-jdk` builds JDK-free.
-    var javaHomeForShells: String?
+    // below; no platform keeps `--no-default-jdk` builds JDK-free.
     var jdkRelease: JDKRelease?
+    var platform: (any PlatformModuleProvider)?
     if useDefaultJDK || !resolvedAdmitNames.isEmpty || request.springClasses {
         let javaHome = try resolveJDKHomeForBuild(request: request)
-        javaHomeForShells = javaHome
         if useDefaultJDK {
             let release = try readJDKRelease(javaHome: javaHome)
             try requireDefaultBuildJDK(release)
             jdkRelease = release
         }
+        let opened = try openJDKPlatform(javaHome: javaHome, source: request.platformSource)
+        platform = opened
+        try requireMatchingSystem(try readJDKRelease(javaHome: javaHome), target: report.targetTriple)
+        if request.verbose {
+            print("spacebound: platform classes from \(opened.location(ofModule: "java.base"))")
+        }
         if !resolvedAdmitNames.isEmpty {
             let admission = try admitJDKClasses(
-                javaHome: javaHome, names: resolvedAdmitNames, into: &universe,
+                platform: platform, names: resolvedAdmitNames, into: &universe,
                 requireDefaultJDK: useDefaultJDK, runtimeDir: request.runtimeDir)
             if let admission {
                 jdkRelease = admission.release
@@ -767,7 +780,7 @@ private func buildExecutable(
             }
         }
         if useDefaultJDK || !resolvedAdmitNames.isEmpty {
-            try expandJDKHierarchyShells(javaHome: javaHome, runtimeDirectory: request.runtimeDir, into: &universe)
+            try expandJDKHierarchyShells(platform: opened, runtimeDirectory: request.runtimeDir, into: &universe)
             for (name, classFile) in universe.app where name.hasPrefix("java/") || name.hasPrefix("jdk/") {
                 universe.jdkPinned[name] = classFile
             }
@@ -776,8 +789,8 @@ private func buildExecutable(
     var workingClasses = universe.all
     let loadSeconds = Date().timeIntervalSince(loadStarted)
 
-    let jdkCatalog = useDefaultJDK ? javaHomeForShells.map {
-        OnDemandJDKCatalog(javaHome: $0, runtimeDirectory: request.runtimeDir)
+    let jdkCatalog = useDefaultJDK ? platform.map {
+        OnDemandJDKCatalog(platform: $0, runtimeDirectory: request.runtimeDir)
     } : nil
     // The program starts at `main`, and a library at each exported member.
     var exports = ExportedAPI()
@@ -939,7 +952,7 @@ private func buildExecutable(
             return result
         }
         var reachability = compute()
-        guard let javaHomeForShells else { return reachability }
+        guard let platform else { return reachability }
         // Lazy jar ingest materializes reachable classes during
         // reachability, after the first shell expansion above. Expand again
         // over the discovered closure and re-run reachability so late-loaded
@@ -956,7 +969,7 @@ private func buildExecutable(
             syncUniverseAfterReachability(universe: &universe, classes: workingClasses)
             let appCount = universe.app.count
             try expandJDKHierarchyShells(
-                javaHome: javaHomeForShells, runtimeDirectory: request.runtimeDir, into: &universe)
+                platform: platform, runtimeDirectory: request.runtimeDir, into: &universe)
             if universe.app.count == appCount { break }
             for (name, classFile) in universe.app
             where name.hasPrefix("java/") || name.hasPrefix("jdk/")
@@ -1018,6 +1031,7 @@ private func buildExecutable(
         }
     }
     try throwInputLoadFailures(resourceCatalog)
+    try throwJDKLoadFailures(jdkCatalog)
     // The first search finds the classes whose annotations have expressions,
     // and the second one the methods of the JDK that these name.
     var requiredMethods: Set<MethodRef>?
@@ -1562,6 +1576,7 @@ private func buildExecutable(
     }
 
     try throwInputLoadFailures(resourceCatalog)
+    try throwJDKLoadFailures(jdkCatalog)
     explain(request.why, in: reachability, classes: allClasses)
     if !diagnostics.isEmpty {
         if let path = request.statsJson {
@@ -1657,6 +1672,17 @@ private func buildExecutable(
             warnings.append(warning)
         }
     }
+    if let jdkCatalog {
+        let absent = reachability.externalClasses.sorted().compactMap { name in
+            jdkCatalog.absentModule(of: name).map { (name, $0) }
+        }
+        for (name, module) in absent.prefix(10) {
+            let warning = "spacebound: warning: \(name.replacingOccurrences(of: "/", with: ".")) is in module "
+                + "\(module), which the JDK at \(jdkCatalog.platform.javaHome) does not have\n"
+            writeStandardError(warning)
+            warnings.append(warning)
+        }
+    }
     var missingClasses = MissingClasses.none
     if request.missingClasses == .runtime {
         let inputCatalog = universe.lazyCatalog
@@ -1665,6 +1691,8 @@ private func buildExecutable(
             provided: { inputCatalog?.contains(binary: $0) == true },
             platformMissing: { name in
                 if jdkCatalog?.isOutsideModules(name) == true { return true }
+                // A JVM of this JDK would not find it either.
+                if jdkCatalog?.absentModule(of: name) != nil { return true }
                 guard isOptionalPlatformClass(name), !isRuntimeJDKClass(name) else { return false }
                 return jdkCatalog?.canProvide(binary: name) == false
             },
@@ -1686,7 +1714,8 @@ private func buildExecutable(
             jdkRelease?.javaVersion ?? "", jdkRelease?.implementor ?? "",
             jdkRelease?.osArch ?? "", jdkRelease?.osName ?? "",
             String(jdkCatalog != nil),
-        ], cacheDir: request.cacheDir)
+        ] + (request.jdkHome.map { platformKeyParts(javaHome: $0, source: request.platformSource) } ?? []),
+        cacheDir: request.cacheDir)
     let layoutKeySeconds = Date().timeIntervalSince(layoutStarted)
     let layoutStartedLookup = Date()
     let cachedLayout = LayoutCache.load(cacheDir: request.cacheDir, key: layoutKey)

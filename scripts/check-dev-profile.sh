@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Development profile gate (macOS/Linux with a JDK 21 that has jmods).
+# Development profile gate (macOS/Linux with a JDK 21).
 # 1. A fixture with frame-allocatable objects behaves like the JVM with --dev
 #    and --dev -O2, while standard -O0 places objects on the stack and --dev
 #    places none.
@@ -20,7 +20,7 @@ command -v javac >/dev/null || { echo "need javac on PATH"; exit 2; }
 command -v java >/dev/null || { echo "need java on PATH"; exit 2; }
 JAVA_HOME=$(java -XshowSettings:properties -version 2>&1 | sed -n 's/^ *java.home = //p')
 [ -n "$JAVA_HOME" ] || { echo "cannot find java.home"; exit 2; }
-[ -f "$JAVA_HOME/jmods/java.base.jmod" ] || { echo "JDK has no jmods/java.base.jmod ($JAVA_HOME)"; exit 2; }
+sb_require_platform_classes
 
 # A caller that named a compiler built it already.
 if [ -z "$SB_GIVEN_COMPILER" ]; then

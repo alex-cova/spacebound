@@ -127,10 +127,12 @@ public struct InventoryRequest: Sendable {
     /// The runtime directory, whose `classes` are the methods that replace
     /// or add to a JDK class in a default build.
     public var runtimeDir: String?
+    public var platformSource: PlatformSource
 
     public init(
         jdkHome: String, statsJson: String? = nil, modules: [String] = [],
-        probe: Bool = false, clang: String? = nil, runtimeDir: String? = nil
+        probe: Bool = false, clang: String? = nil, runtimeDir: String? = nil,
+        platformSource: PlatformSource = .auto
     ) {
         self.jdkHome = jdkHome
         self.statsJson = statsJson
@@ -138,6 +140,7 @@ public struct InventoryRequest: Sendable {
         self.probe = probe
         self.clang = clang
         self.runtimeDir = runtimeDir
+        self.platformSource = platformSource
     }
 }
 
@@ -200,16 +203,17 @@ public func runJDKInventory(_ request: InventoryRequest) throws {
     let home = URL(fileURLWithPath: request.jdkHome).resolvingSymlinksInPath().path
     let release = try readJDKRelease(javaHome: home)
     let reportToolchain = try probeBuildToolchain(explicitClangPath: request.clang)
-    let modules: [(name: String, path: String)]
+    let platform = try openJDKPlatform(javaHome: home, source: request.platformSource)
+    let modules: [String]
     do {
-        modules = try JmodLoader.jmodModules(javaHome: home)
-    } catch let error as JmodError {
-        throw BuildError.io(error.description)
+        modules = try platform.modules().map(\.name)
+    } catch {
+        throw BuildError.io(String(describing: error))
     }
 
     let selected = Set(request.modules)
     if !selected.isEmpty {
-        let known = Set(modules.map(\.name))
+        let known = Set(modules)
         let missing = selected.subtracting(known).sorted()
         if !missing.isEmpty {
             throw BuildError.io(
@@ -227,7 +231,7 @@ public func runJDKInventory(_ request: InventoryRequest) throws {
     var probedClassNames = Set<String>()
     var classRows: [String: InventoryClass] = [:]
 
-    for mod in modules {
+    for module in modules {
         var classes = 0
         var unparsed = 0
         var abstract = 0
@@ -236,23 +240,24 @@ public func runJDKInventory(_ request: InventoryRequest) throws {
         var runtimeHook = 0
         var concreteCount = 0
         do {
-            try JmodLoader.forEachClass(jmodPath: mod.path) { item in
+            for name in try platform.classNames(in: module) {
+                guard let data = try platform.readClass(name, in: module) else { continue }
                 classes += 1
                 let parsed: ClassFile
                 do {
-                    parsed = try ClassFile.parse(item.data, source: item.entry)
+                    parsed = try ClassFile.parse(data, source: "classes/\(name).class")
                 } catch {
                     unparsed += 1
-                    return
+                    continue
                 }
                 let keep = request.probe
                 if keep {
                     kept[parsed.thisClass] = parsed
                 }
-                if shouldProbe(mod.name) {
+                if shouldProbe(module) {
                     probedClassNames.insert(parsed.thisClass)
                 }
-                var row = InventoryClass(module: mod.name, name: parsed.thisClass, admission: .notAdmitted)
+                var row = InventoryClass(module: module, name: parsed.thisClass, admission: .notAdmitted)
                 for method in parsed.methods {
                     let member = method.name + method.descriptor
                     if method.accessFlags & 0x0001 == 0 || method.accessFlags & 0x1000 != 0 {
@@ -278,15 +283,15 @@ public func runJDKInventory(_ request: InventoryRequest) throws {
                         row.runtimeHook.append(member)
                     } else {
                         concreteCount += 1
-                        if shouldProbe(mod.name) {
+                        if shouldProbe(module) {
                             concrete.append(ClassifiedMethod(
-                                module: mod.name, className: parsed.thisClass,
+                                module: module, className: parsed.thisClass,
                                 name: method.name, descriptor: method.descriptor,
                                 kind: .concrete))
                         }
                     }
                 }
-                if shouldProbe(mod.name) {
+                if shouldProbe(module) {
                     row.admission = inventoryAdmission(
                         parsed.thisClass, hasRuntimeMethods: !row.runtimeHook.isEmpty || !row.nativeBound.isEmpty)
                     if row.admission == .withheld {
@@ -298,11 +303,13 @@ public func runJDKInventory(_ request: InventoryRequest) throws {
             }
         } catch let error as JmodError {
             throw BuildError.io(error.description)
+        } catch let error as PlatformError {
+            throw BuildError.io(error.description)
         }
         let methodsTotal = abstract + nativeBound + nativeUnbound + runtimeHook + concreteCount
-        let probing = shouldProbe(mod.name)
+        let probing = shouldProbe(module)
         rows.append(InventoryModule(
-            name: mod.name, classes: classes, unparsedClasses: unparsed,
+            name: module, classes: classes, unparsedClasses: unparsed,
             methodsTotal: methodsTotal, abstract: abstract,
             nativeBound: nativeBound, nativeUnbound: nativeUnbound,
             runtimeHook: runtimeHook, concrete: concreteCount,

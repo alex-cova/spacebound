@@ -21,8 +21,12 @@ public struct JDKDataFile: Sendable {
 
 public let jdkDataFiles = [
     JDKDataFile(
-        path: "lib/tzdb.dat", readers: ["sun/util/calendar/ZoneInfoFile$1", "java/time/zone/TzdbZoneRulesProvider"]),
-    JDKDataFile(path: "classes/java/util/currency.data", readers: [currencyReader]),
+        path: "lib/tzdb.dat",
+        // Without the security manager, from JDK 24 on, a class does itself
+        // what one of its anonymous classes did for it.
+        readers: ["sun/util/calendar/ZoneInfoFile$1", "sun/util/calendar/ZoneInfoFile",
+            "java/time/zone/TzdbZoneRulesProvider"]),
+    JDKDataFile(path: "classes/java/util/currency.data", readers: [currencyReader, "java/util/Currency"]),
     JDKDataFile(
         path: "classes/java/time/chrono/hijrah-config-Hijrah-umalqura_islamic-umalqura.properties",
         readers: ["java/time/chrono/HijrahChronologyMethods"]),

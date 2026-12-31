@@ -218,7 +218,8 @@ func networkAnswer(owner: String, name: String) -> Int? {
     case (net, "isReusePortAvailable0"), (net, "canIPv6SocketJoinIPv4Group0"): return 1
     case (net, "canJoin6WithIPv4Group0"): return 0
     case (net, "isExclusiveBindAvailable"): return -1
-    case (net, "shouldShutdownWriteBeforeClose0"): return 0
+    // JDK 25 asks the native through a method reference, which a hook cannot be.
+    case (net, "shouldShutdownWriteBeforeClose0"), (net, "shouldShutdownWriteBeforeClose"): return 0
     case (nativeThread, "supportPendingSignals0"): return 0
     // The defaults of the JDK's security properties, in seconds.
     case ("sun/net/InetAddressCachePolicy", "get"): return 30
@@ -252,7 +253,7 @@ func isUnimplementedNetworkClass(caller: String, name: String) -> Bool {
     if caller.hasPrefix("sun/security/x509/") || caller.hasPrefix("sun/security/pkcs/") {
         return [
             // Certificates are only read.
-            "java/text/SimpleDateFormat", "sun/security/pkcs/SigningCertificateInfo",
+            "java/text/SimpleDateFormat",
         ].contains(name)
     }
     // Cookies are the business of the program that asks for them.

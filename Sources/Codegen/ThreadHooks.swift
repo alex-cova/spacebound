@@ -30,6 +30,9 @@ func threadFunction(name: String, descriptor: String) -> String? {
         return "spacebound_thread_init_group"
     case ("<init>", "(Ljava/lang/ThreadGroup;Ljava/lang/String;ILjava/lang/Runnable;JLjava/security/AccessControlContext;)V"):
         return "spacebound_thread_init_builder"
+    // The same from JDK 24 on, which has no access control contexts.
+    case ("<init>", "(Ljava/lang/ThreadGroup;Ljava/lang/String;ILjava/lang/Runnable;J)V"):
+        return "spacebound_thread_init_characteristics"
     case ("run", "()V"): return "spacebound_thread_run"
     case ("start", "()V"): return "spacebound_thread_start"
     case ("join", "(J)V"): return "spacebound_thread_join_millis"

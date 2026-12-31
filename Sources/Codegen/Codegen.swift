@@ -420,6 +420,7 @@ func builtinReceiverFunction(name: String, descriptor: String) -> String? {
     case ("length", "()I"): return "spacebound_builtin_length"
     case ("charAt", "(I)C"): return "spacebound_builtin_char_at"
     case ("subSequence", "(II)Ljava/lang/CharSequence;"): return "spacebound_builtin_sub_sequence"
+    case ("getChars", "(II[CI)V"): return "spacebound_builtin_get_chars"
     case ("append", "(Ljava/lang/CharSequence;)Ljava/lang/Appendable;"): return "spacebound_builtin_append"
     case ("append", "(Ljava/lang/CharSequence;II)Ljava/lang/Appendable;"):
         return "spacebound_builtin_append_range"
@@ -7052,18 +7053,6 @@ struct MethodEmitter {
             try emitDirectCall(
                 insn: insn, definingClass: factory.className, name: name, descriptor: descriptor,
                 parsed: try parseMethodDescriptor(descriptor), isStatic: true, depth: &depth)
-            return
-        }
-        if insn.opcode != .invokestatic, owner == javaLangAccess, name == "newStringNoRepl" {
-            // HexFormat, with ASCII bytes and the ISO 8859-1 charset.
-            let charset = try popRefSlot(depth: &depth)
-            let bytes = try popRefSlot(depth: &depth)
-            _ = try popRefSlot(depth: &depth)
-            let s = fresh("%s")
-            declares.insert("declare ptr @spacebound_string_decode_cs(ptr, ptr)")
-            emit("  \(s) = call ptr @spacebound_string_decode_cs(ptr \(bytes), ptr \(charset))")
-            pushPtr(s, depth: &depth)
-            emitPendingCheck(at: insn.offset)
             return
         }
         if insn.opcode != .invokestatic, owner == "jdk/internal/access/JavaLangAccess",

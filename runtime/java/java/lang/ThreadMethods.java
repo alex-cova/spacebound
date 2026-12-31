@@ -26,6 +26,34 @@ public final class ThreadMethods {
                 new ThreadGroup(Groups.MAIN.getParent(), "VirtualThreads", Thread.MAX_PRIORITY, false);
     }
 
+    // From JDK 24 on, `ThreadLocal` reaches its maps through these. Those
+    // JDKs keep the terminating thread locals in a map of their own; one map
+    // holds both here, as in JDK 21.
+
+    static ThreadLocal.ThreadLocalMap threadLocals(Thread self) {
+        return self.threadLocals;
+    }
+
+    static void setThreadLocals(Thread self, ThreadLocal.ThreadLocalMap map) {
+        self.threadLocals = map;
+    }
+
+    static ThreadLocal.ThreadLocalMap inheritableThreadLocals(Thread self) {
+        return self.inheritableThreadLocals;
+    }
+
+    static void setInheritableThreadLocals(Thread self, ThreadLocal.ThreadLocalMap map) {
+        self.inheritableThreadLocals = map;
+    }
+
+    static ThreadLocal.ThreadLocalMap terminatingThreadLocals(Thread self) {
+        return self.threadLocals;
+    }
+
+    static void setTerminatingThreadLocals(Thread self, ThreadLocal.ThreadLocalMap map) {
+        self.threadLocals = map;
+    }
+
     private static native ThreadGroup systemGroup();
 
     private static native void setMainGroup(ThreadGroup group, long priorityOffset, long nameOffset);
@@ -132,15 +160,33 @@ public final class ThreadMethods {
 
     static void setCurrentThread(Thread thread, Thread replacement) {}
 
+    /** The bindings of scoped values, and the cache of them. A new thread has none. */
+    private static final class Bindings {
+        static final ThreadLocal<Object> OF_THREAD = new ThreadLocal<>();
+        static final ThreadLocal<Object[]> CACHE = new ThreadLocal<>();
+    }
+
+    static Object scopedValueBindings() {
+        return Bindings.OF_THREAD.get();
+    }
+
+    static void setScopedValueBindings(Object bindings) {
+        Bindings.OF_THREAD.set(bindings);
+    }
+
+    static void ensureMaterializedForStackWalk(Object bindings) {}
+
     static Object findScopedValueBindings() {
         return null;
     }
 
     static Object[] scopedValueCache() {
-        return null;
+        return Bindings.CACHE.get();
     }
 
-    static void setScopedValueCache(Object[] cache) {}
+    static void setScopedValueCache(Object[] cache) {
+        Bindings.CACHE.set(cache);
+    }
 
     static void sleep0(long millis) throws InterruptedException {
         if (millis > 0) {

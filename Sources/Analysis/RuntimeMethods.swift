@@ -97,7 +97,6 @@ private let replacedMethods: [String: Set<String>] = [
     "java/util/Locale": ["getDisplayString", "initDefault"],
     "java/util/ServiceLoader": ["findStaticProviderMethod", "inExplicitModule"],
     "jdk/internal/access/SharedSecrets": ["ensureClassInitialized"],
-    "jdk/internal/misc/TerminatingThreadLocal": ["register"],
     "sun/management/MemoryImpl": ["getMemoryManagers0", "getMemoryPools0", "getMemoryUsage0", "setVerboseGC"],
     "sun/management/MemoryManagerImpl": ["getMemoryPools0"],
     "sun/management/MemoryPoolImpl": [
@@ -107,6 +106,10 @@ private let replacedMethods: [String: Set<String>] = [
     "com/sun/management/internal/Flag": [
         "getAllFlagNames", "getFlags", "getInternalFlagCount", "initialize", "setBooleanValue", "setDoubleValue",
         "setLongValue", "setStringValue",
+    ],
+    "jdk/internal/access/JavaLangAccess": [
+        "concat", "getBytesNoRepl", "getBytesUTF8OrThrow", "newStringNoRepl", "uncheckedGetBytesNoRepl",
+        "uncheckedGetBytesOrThrow", "uncheckedNewStringNoRepl", "uncheckedNewStringOrThrow",
     ],
     "com/sun/management/internal/HotSpotDiagnostic": ["dumpHeap0", "dumpThreads"],
     "com/sun/management/internal/DiagnosticCommandImpl": [

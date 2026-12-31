@@ -23,22 +23,22 @@ swift build -c release
 - **Arrays** — single- and reference-type arrays with bounds, null, and store checks.
 - **Exceptions** — `try`/`catch`/`finally`, `throw`, implicit throws (`NullPointerException`, `ArithmeticException`, …) with JVM-accurate messages and stack traces.
 - **Garbage collection** — stop-the-world mark-sweep, cycles included, weak/phantom references, `java.lang.ref.Cleaner` and `finalize()` overrides; `SPACEBOUND_MAX_HEAP` bounds the heap and raises a catchable `OutOfMemoryError: Java heap space` when a full collection cannot satisfy an allocation; see [`docs/garbage-collection.md`](docs/garbage-collection.md).
-- **Precompiled libraries** — `spacebound lib` produces a static archive plus metadata (`.sbmeta`) for the current runtime ABI (23; `spacebound version` prints the live value); apps link against it without recompiling it. Libraries chain.
+- **Precompiled libraries** — `spacebound lib` produces a static archive plus metadata (`.sbmeta`) for the current runtime ABI (26; `spacebound version` prints the live value); apps link against it without recompiling it. Libraries chain.
 - **Swift packages** — `spacebound swift` compiles Java libraries for Swift apps: Java classes are Swift classes, exceptions are Swift errors, functional interfaces take Swift closures, interfaces and concrete classes can be implemented in Swift, generic signatures become Swift generics, waiting methods have `async` counterparts, and packages can be universal macOS XCFrameworks or iOS XCFrameworks ([docs/swift.md](docs/swift.md)).
 - **Fast rebuilds** — objects and parsed summaries are cached by default; body edits append small `.delta` files for the reachability and format-collection caches instead of rewriting their multi-megabyte base files (compacting at 1 MiB); a build with nothing to do stops at once; code generation and Clang run in parallel within one worker budget (`-j`). Executables are linked without exporting private symbols, generated local tables use internal linkage, and native unwind tables are omitted, taking the PetClinic binary from 958 MiB to 654 MiB at `-O0` or 361 MiB at `-O2` ([`docs/binary-size.md`](docs/binary-size.md)).
-- **On-demand OpenJDK bytecode** — compile any reachable `java.base` class from a pinned JDK's `jmods` with the same pipeline (withheld packages listed in `Sources/Driver/OpenJDK.swift`), plus on-demand modules such as `java.logging`, `java.sql` and `java.management`.
+- **On-demand OpenJDK bytecode** — compile any reachable `java.base` class from a pinned JDK with the same pipeline (withheld packages listed in `Sources/Driver/OpenJDK.swift`), plus on-demand modules such as `java.logging`, `java.sql` and `java.management`.
 - **Precise diagnostics** — unsupported bytecode fails the build naming the exact class, method, and offset instead of miscompiling.
 
 ## Requirements
 
 - macOS 14+ on arm64 with Swift 6.0+ (the release CI platform), or Linux x86_64 / arm64 with Swift 6.2+ and Clang for `spacebound swift` packages (Swift 6.0+ builds the compiler; see [`docs/portability.md`](docs/portability.md) and `.github/workflows/linux.yml`); macOS x86_64 cross-builds and runs under Rosetta.
 - Clang on `PATH` (or pass `--clang <path>`)
-- JDK 21 through 27 (`javac`/`java`) with `jmods` for the fixture parity scripts and default `spacebound build`. Other major versions are rejected with a clear error; pass `--jdk <JDK 21-27>`, or `--no-default-jdk` to build without the default JDK classes. JDKs that ship without `jmods` (for example, Eclipse Temurin 24+ default downloads, which need the separate jmods package) require `--no-default-jdk` or `--jdk <JDK-with-jmods>`. See [JDK licensing and recommended builds](#jdk-licensing-and-recommended-builds)
+- JDK 21 through 27 (`javac`/`java`) for the fixture parity scripts and default `spacebound build`. Other major versions are rejected with a clear error; pass `--jdk <JDK 21-27>`, or `--no-default-jdk` to build without the default JDK classes. Classes are read from the JDK's runtime image (`lib/modules`), so a JDK without `jmods` (JEP 493, such as Eclipse Temurin 24+) works too; `--platform-source jimage|jmod` picks one source. See [`docs/jimage/`](docs/jimage/JIMAGE_ARCHITECTURE.md) and [JDK licensing and recommended builds](#jdk-licensing-and-recommended-builds)
 - Python 3 for some check scripts
 
 ## JDK licensing and recommended builds
 
-Spacebound compiles reachable JDK classes from the JDK you build with (`jmods`) into the output executable. The output therefore contains code derived from that JDK, not only your application. What you may do with that output depends on the license of the JDK used as the build input.
+Spacebound compiles reachable JDK classes from the JDK you build with into the output executable. The output therefore contains code derived from that JDK, not only your application. What you may do with that output depends on the license of the JDK used as the build input.
 
 **Use an OpenJDK distribution.** Suggested builds that work with `--jdk`:
 
@@ -46,15 +46,15 @@ Spacebound compiles reachable JDK classes from the JDK you build with (`jmods`) 
 - [Azul Zulu](https://www.azul.com/downloads/) 21 or 25
 - [BellSoft Liberica JDK](https://bell-sw.com/pages/downloads/) (full JDK, not Lite)
 - [Oracle OpenJDK builds](https://jdk.java.net/) from jdk.java.net (GPLv2+CE)
-- [Eclipse Temurin](https://adoptium.net/temurin/releases/) 21–23, or 24+ together with the separately published `jmods` package
+- [Eclipse Temurin](https://adoptium.net/temurin/releases/) 21 or newer (24+ ships no `jmods`, which is fine)
 
-Check that the JDK has a `jmods/` directory (or point `--jdk` at one that does).
+Any of them can be built against: the classes come from `lib/modules`, or from `jmods/`.
 
 - **OpenJDK builds are licensed under GPLv2 + Classpath Exception.** Building locally is fine, but if you distribute a generated binary, the JDK-derived portions remain GPLv2+CE: include the license and notices, make the corresponding OpenJDK source available, and mark changes. The Classpath Exception helps link your independent application code, but it does not relicense the compiled JDK classes under MIT or your own license.
 - **Avoid Oracle JDK for builds you distribute.** Oracle JDK is licensed under the Oracle No-Fee Terms and Conditions (NFTC) or the OTN license, not GPLv2+CE. Those terms cover unmodified use and unmodified redistribution and do not clearly grant compiling Oracle JDK classes into a native binary and redistributing that output. OTN releases generally do not permit redistribution at all.
 - **`--no-default-jdk`** builds without the default JDK slice where the application allows it, reducing what is compiled in from the JDK.
 
-Internal packages such as `sun.*`, `com.sun.*`, and `jdk.*` are unsupported JDK internals, not a separate Oracle-protected codebase. Spacebound deliberately compiles the JDK's own implementations of classes such as `sun.security.ssl.*` from `jmods`; they may change between JDK releases, so build against a test-covered JDK version.
+Internal packages such as `sun.*`, `com.sun.*`, and `jdk.*` are unsupported JDK internals, not a separate Oracle-protected codebase. Spacebound deliberately compiles the JDK's own implementations of classes such as `sun.security.ssl.*` from the JDK; they may change between JDK releases, so build against a test-covered JDK version.
 
 This is a licensing summary, not legal advice; consult counsel before distributing production binaries.
 
@@ -82,7 +82,7 @@ SPACEBOUND=.build/release/spacebound
 
 # Compile: Main-Class comes from the jar manifest,
 # or pass --main-class com.example.Main
-# (--no-default-jdk is the Beta path; default builds need a JDK with jmods)
+# (--no-default-jdk is the Beta path; default builds read the JDK's classes)
 $SPACEBOUND build --no-default-jdk hello.jar -o hello
 
 # Run natively — no JVM
@@ -194,7 +194,7 @@ spacebound build --lib foo.sbmeta app.jar -o app
 
 With `--admit` or `--default-jdk`, `--jdk` (or `JAVA_HOME`/`java` for `--default-jdk`) and at least one `--root owner.name(descriptor)` are required; the archive then contains only the reachable closure. JAR inputs additionally require `--root` so lazy indexing doesn't load the whole archive. `--reflection=minimal|app|inferred|full`, `--missing-classes=error|runtime`, `--spring-classes`, `--pack`, `--include-class` and `--default-jdk` mirror the build rules where they apply to a library. JDK admission reads any default on-demand JMOD module and Spacebound's runtime overlay, not only `java.base`; rooted `lib` compilation uses the same persistent backend workers, adaptive Clang batches and optional codegen/Clang pipeline, and writes archives in argument-size-safe chunks.
 
-Each `.sbmeta` is validated before use: target triple and runtime ABI (currently **23**) must match, the `.a` must hash to the recorded SHA-256, vtable slot indexes must agree, and a class may come from only one library. Libraries built for earlier ABI versions must be rebuilt. Builds with `--lib` no longer disable default JDK admission, the module index or the reachability cache: library metadata is part of those cache identities, and default-JDK classes already supplied by a library are skipped rather than duplicated.
+Each `.sbmeta` is validated before use: target triple and runtime ABI (currently **26**) must match, the `.a` must hash to the recorded SHA-256, vtable slot indexes must agree, and a class may come from only one library. Libraries built for earlier ABI versions must be rebuilt. Builds with `--lib` no longer disable default JDK admission, the module index or the reachability cache: library metadata is part of those cache identities, and default-JDK classes already supplied by a library are skipped rather than duplicated.
 
 A package-private method of a library keeps one place for its name and types, so a method of the same signature in another package overrides it, which the JVM does not do.
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Stream gate (dev-only: needs javac, java, and a JDK with jmods).
+# Stream gate (dev-only: needs javac, java, and a JDK).
 # The programs must match the JVM byte for byte.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -13,7 +13,7 @@ NATIVE_OUT=$SB_CHECK_TMP/spacebound-streams
 command -v javac >/dev/null || { echo "need javac on PATH"; exit 2; }
 command -v java >/dev/null || { echo "need java on PATH"; exit 2; }
 JAVA_HOME=$(java -XshowSettings:properties -version 2>&1 | sed -n 's/^ *java.home = //p')
-[ -f "$JAVA_HOME/jmods/java.base.jmod" ] || { echo "JDK has no jmods/java.base.jmod ($JAVA_HOME)"; exit 2; }
+sb_require_platform_classes
 
 sb_build
 rm -rf "$OUT" "$NATIVE_OUT"

@@ -142,6 +142,8 @@ public struct PackCreateRequest: Sendable {
     public var cacheDir: String
     public var runtimeDir: String
     public var jdkHome: String?
+    /// Where the classes of the JDK are read from.
+    public var platformSource: PlatformSource = .auto
     public var admits: [String]
     public var roots: [String]
     public var includeClasses: [String]
@@ -436,21 +438,14 @@ private func copyPackLibrary(
     return (stagedMeta.path, relative, archiveDigest, loaded.meta.classes.count)
 }
 
-private func jdkKeyParts(_ javaHome: String?) -> [String] {
+private func jdkKeyParts(_ javaHome: String?, source: PlatformSource) -> [String] {
     guard let javaHome, !javaHome.isEmpty else { return [] }
     let home = URL(fileURLWithPath: javaHome).resolvingSymlinksInPath().path
     var parts = ["jdk", home]
     for file in [home + "/release", home + "/bin/java"] {
-        parts += [file, contentDigest(of: file) ?? "", fileIdentity(file) ?? ""]
+        parts += [file, contentDigest(of: file) ?? ""]
     }
-    let jmods = home + "/jmods"
-    let names = ((try? FileManager.default.contentsOfDirectory(atPath: jmods)) ?? []).sorted()
-    parts.append("jmods:\(names.count)")
-    for name in names {
-        let path = jmods + "/" + name
-        parts += [name, fileIdentity(path) ?? ""]
-    }
-    return parts
+    return parts + platformKeyParts(javaHome: home, source: source)
 }
 
 /// Create (or reuse from cache) a dependency pack. With `--from-project`
@@ -549,7 +544,7 @@ public func runPackCreate(_ request: PackCreateRequest) throws -> PackCreateOutc
     keyParts += request.admits.map(binaryClassName)
     keyParts.append("include:\(request.includeClasses.count)")
     keyParts += request.includeClasses.map(binaryClassName)
-    keyParts += jdkKeyParts(resolvedJDK)
+    keyParts += jdkKeyParts(resolvedJDK, source: request.platformSource)
     let key = cacheKey(parts: keyParts)
 
     let nameDir = packsRoot(cacheDir: request.cacheDir).appendingPathComponent(name, isDirectory: true)
@@ -652,6 +647,7 @@ public func runPackCreate(_ request: PackCreateRequest) throws -> PackCreateOutc
             missingClasses: request.missingClasses,
             springClasses: request.springClasses)
         probe.packProbeReport = probePath
+        probe.platformSource = request.platformSource
         try runBuild(probe)
         let reportData: Data
         do {
@@ -731,7 +727,7 @@ public func runPackCreate(_ request: PackCreateRequest) throws -> PackCreateOutc
 
     let ownLibraryName = name
     let libStatsPath = staging.appendingPathComponent("library-stats.json").path
-    try runLib(LibRequest(
+    var library = LibRequest(
         name: ownLibraryName,
         libs: stagedUpstream,
         cacheDir: request.cacheDir,
@@ -754,7 +750,9 @@ public func runPackCreate(_ request: PackCreateRequest) throws -> PackCreateOutc
         outputDirectory: stagingLibs.path,
         exactRoots: !request.projectInputs.isEmpty,
         deadInvokes: probeDeadInvokes,
-        features: probeFeatures))
+        features: probeFeatures)
+    library.platformSource = request.platformSource
+    try runLib(library)
 
     let ownMetaPath = stagingLibs.appendingPathComponent(ownLibraryName + ".sbmeta").path
     let ownLoaded = try loadLibInfo(path: ownMetaPath, target: toolchain.targetTriple)

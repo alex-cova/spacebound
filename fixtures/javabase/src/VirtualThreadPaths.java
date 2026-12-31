@@ -50,7 +50,8 @@ public class VirtualThreadPaths {
         } catch (Throwable e) {
             System.out.println("newJoin=" + e.getClass().getName() + ":" + e.getMessage());
         }
-        try { fresh.countStackFrames(); } catch (UnsupportedOperationException e) { System.out.println("frames=unsupported"); }
+        // Gone in JDK 22.
+        if (Runtime.version().feature() < 22) try { fresh.countStackFrames(); } catch (UnsupportedOperationException e) { System.out.println("frames=unsupported"); }
         try {
             Thread.sleep(1, -1);
         } catch (Throwable e) {

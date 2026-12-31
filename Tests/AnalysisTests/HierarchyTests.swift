@@ -212,7 +212,7 @@ struct HierarchyTests {
 
     @Test("JDK 21+ List subtyping through SequencedCollection and immutable lists")
     func jdkListSubtyping() throws {
-        guard let home = jdkHomeForHierarchyTests() else { return }
+        let home = try #require(jdkHomeForHierarchyTests())
         let names = [
             "java/lang/Iterable",
             "java/util/Collection",
@@ -222,10 +222,11 @@ struct HierarchyTests {
             "java/util/ImmutableCollections$AbstractImmutableList",
             "java/util/ImmutableCollections$AbstractImmutableCollection",
         ]
-        let loaded = try JmodLoader.loadJavaBase(javaHome: home, binaryNames: names)
+        let platform = try openPlatform(javaHome: home, source: .auto)
         var classes: [String: ClassFile] = [:]
-        for item in loaded.classes {
-            classes[item.binaryName] = try ClassFile.parse(item.data, source: item.entry)
+        for name in names {
+            let data = try #require(try platform.readClass(name, in: "java.base"))
+            classes[name] = try ClassFile.parse(data, source: name)
         }
         let hierarchy = ClassHierarchy(classes: classes)
         #expect(hierarchy.isAssignable(
@@ -245,10 +246,12 @@ struct HierarchyTests {
 
 private func jdkHomeForHierarchyTests() -> String? {
     let fm = FileManager.default
-    func hasJmod(_ home: String) -> Bool {
-        fm.fileExists(atPath: (home as NSString).appendingPathComponent("jmods/java.base.jmod"))
+    func hasClasses(_ home: String) -> Bool {
+        ["lib/modules", "jmods/java.base.jmod"].contains {
+            fm.fileExists(atPath: (home as NSString).appendingPathComponent($0))
+        }
     }
-    if let env = ProcessInfo.processInfo.environment["JAVA_HOME"], hasJmod(env) {
+    if let env = ProcessInfo.processInfo.environment["JAVA_HOME"], hasClasses(env) {
         return env
     }
     let proc = Process()
@@ -268,7 +271,7 @@ private func jdkHomeForHierarchyTests() -> String? {
         let trimmed = line.trimmingCharacters(in: .whitespaces)
         guard trimmed.hasPrefix("java.home"), let eq = trimmed.firstIndex(of: "=") else { continue }
         let home = trimmed[trimmed.index(after: eq)...].trimmingCharacters(in: .whitespaces)
-        if hasJmod(home) { return home }
+        if hasClasses(home) { return home }
     }
     return nil
 }

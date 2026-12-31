@@ -27,5 +27,13 @@ Java classes of Spacebound. Most replace JDK classes with the same names.
 - The others are small versions of classes that need security providers, tables
   of Unicode or files of a JDK. They hold what reading a certificate needs.
 
+`runtime/stubs` declares classes of newer JDKs that these sources name. They are
+only compiled against.
+
 `runtime/classes` has them compiled. After a change, compile them again with
 `scripts/build-runtime-classes.sh`.
+
+A class that newer JDKs need another way goes to `runtime/classes/jdk<release>`,
+which `replacementClass` reads for that release and newer. `runtime/java26` holds
+such sources for JDK 26, and the build script makes JDK 22's `StackWalker` from
+the one here.

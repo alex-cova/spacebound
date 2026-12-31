@@ -146,3 +146,16 @@ at `-O2`, and each later one from 33 to 5 ms and from 4 to 1 ms.
 
 `StackStreamFactory` internals,
 `findNative`, the size of `getDisplayName` tables.
+
+## Newer JDKs than 21
+
+Found while adding the runtime image reader, on 2026-12-30. They are the same with either source of the JDK's classes.
+
+- The `requires` graph that `Module.canRead` reads is that of JDK 21's modules.
+- The word breaks of `BreakIterator` are JDK 21's. What `Character`, case mapping and the combining classes
+  of the case rules answer follows the JDK (`runtime/sb_unicode_newer.h`), as does the table of packages
+  (`runtime/sb_packages_newer.h`).
+- The runtime has the locale data itself. A `jlink` image without `jdk.localedata` gives a program the data
+  that the JVM of that image lacks.
+- The table of packages is a full JDK's. With a `jlink` image, `Class.getModule` and `Package` can name a
+  module that the image does not have.

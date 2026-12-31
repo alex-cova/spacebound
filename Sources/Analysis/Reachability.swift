@@ -3021,10 +3021,14 @@ func needsPrintStreamClass(_ insn: Instruction, in classFile: ClassFile) -> Bool
     switch insn.opcode {
     case .new_: return classTarget(classFile: classFile, index: index, source: classFile.thisClass) == printStreamClass
     case .invokevirtual:
-        guard !isPlatformClassName(classFile.thisClass),
-            let target = methodTarget(classFile: classFile, index: index, source: classFile.thisClass)
+        guard let target = methodTarget(classFile: classFile, index: index, source: classFile.thisClass),
+            target.owner == printStreamClass
         else { return false }
-        return target.owner == printStreamClass && !["println", "print", "flush"].contains(target.name)
+        // The JDK's classes print plain text too, which the runtime's streams
+        // can. Only the JDK's class formats: from JDK 25 on, `TimeZone` warns
+        // with `System.err.printf`.
+        if ["printf", "format"].contains(target.name) { return true }
+        return !isPlatformClassName(classFile.thisClass) && !["println", "print", "flush"].contains(target.name)
     case .invokestatic:
         guard let target = methodTarget(classFile: classFile, index: index, source: classFile.thisClass) else { return false }
         return target.owner == "java/lang/System" && ["setOut", "setErr"].contains(target.name)
@@ -3091,7 +3095,8 @@ public func madeObject(caller: String, owner: String, name: String) -> MadeObjec
         return MadeObject(
             method: MethodRef(className: "java/lang/ThreadGroup", name: "<init>", descriptor: "()V"), argument: nil)
     // A resource, which the image holds as a file.
-    case ("java/util/Currency$1", "java/lang/Class", "getResourceAsStream"):
+    case ("java/util/Currency$1", "java/lang/Class", "getResourceAsStream"),
+        ("java/util/Currency", "java/lang/Class", "getResourceAsStream"):
         return MadeObject(
             method: MethodRef(
                 className: "java/io/FileInputStream", name: "<init>", descriptor: "(Ljava/lang/String;)V"),
@@ -3191,7 +3196,7 @@ public enum ResourceLookup: Sendable {
     public init?(caller: String, owner: String, name: String) {
         switch (caller, owner, name) {
         // Finds the JDK's own file; see `madeObject`.
-        case ("java/util/Currency$1", _, _): return nil
+        case ("java/util/Currency$1", _, _), ("java/util/Currency", _, _): return nil
         case ("java/lang/ClassLoader", "jdk/internal/loader/BootLoader", "findResource"): self = .url
         case ("java/lang/ClassLoader", "jdk/internal/loader/BootLoader", "findResources"): self = .allURLs
         case (_, "java/lang/Class", "getResource"): self = .classURL

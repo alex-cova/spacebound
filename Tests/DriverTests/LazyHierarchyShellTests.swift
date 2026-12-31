@@ -1,4 +1,5 @@
 import Analysis
+import ClassFile
 import Foundation
 import SpaceboundTestSupport
 import Testing
@@ -16,7 +17,7 @@ struct LazyHierarchyShellTests {
     @Test("Lazy jar ingest sees the same JDK supers as eager dirs")
     func lazyJarSeesJDKSsupers() throws {
         let spacebound = try builtSpaceboundURL()
-        guard let jdkHome = jmodJDKHome() else { return }
+        let jdkHome = try #require(testJDKHome())
 
         let work = FileManager.default.temporaryDirectory
             .appendingPathComponent("spacebound-lazyshell-\(UUID().uuidString)")
@@ -45,7 +46,7 @@ struct LazyHierarchyShellTests {
 
     @Test("Shell expansion skips supers outside java.base")
     func skipsNonJavaBaseSupers() throws {
-        guard let jdkHome = jmodJDKHome() else { return }
+        let jdkHome = try #require(testJDKHome())
         // `java.beans` lives in java.desktop, not java.base: a shell source
         // that only ships java.base must skip it, not fail the build.
         let fake = Asm().build(
@@ -57,7 +58,8 @@ struct LazyHierarchyShellTests {
             archives: [], all: ["Fake": fake, "Fake2": fake2],
             hierarchy: ClassHierarchy(classes: ["Fake": fake, "Fake2": fake2]),
             reserved: [], lazyCatalog: nil, indexedClassCount: nil)
-        try expandJDKHierarchyShells(javaHome: jdkHome, runtimeDirectory: "", into: &universe)
+        try expandJDKHierarchyShells(
+            platform: try openPlatform(javaHome: jdkHome, source: .auto), runtimeDirectory: "", into: &universe)
         #expect(universe.app["Fake"] != nil)
         #expect(universe.app["java/beans/PropertyDescriptor"] == nil)
         #expect(universe.app["java/util/Map"] != nil)
@@ -92,12 +94,14 @@ struct LazyHierarchyShellTests {
     }
 }
 
-private func jmodJDKHome() -> String? {
+private func testJDKHome() -> String? {
     let fm = FileManager.default
-    func hasJmod(_ home: String) -> Bool {
-        fm.fileExists(atPath: (home as NSString).appendingPathComponent("jmods/java.base.jmod"))
+    func hasClasses(_ home: String) -> Bool {
+        ["lib/modules", "jmods/java.base.jmod"].contains {
+            fm.fileExists(atPath: (home as NSString).appendingPathComponent($0))
+        }
     }
-    if let env = ProcessInfo.processInfo.environment["JAVA_HOME"], hasJmod(env) {
+    if let env = ProcessInfo.processInfo.environment["JAVA_HOME"], hasClasses(env) {
         return env
     }
     let proc = Process()
@@ -117,7 +121,7 @@ private func jmodJDKHome() -> String? {
         let trimmed = line.trimmingCharacters(in: .whitespaces)
         guard trimmed.hasPrefix("java.home"), let eq = trimmed.firstIndex(of: "=") else { continue }
         let home = trimmed[trimmed.index(after: eq)...].trimmingCharacters(in: .whitespaces)
-        if hasJmod(home) { return home }
+        if hasClasses(home) { return home }
     }
     return nil
 }

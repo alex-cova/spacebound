@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# JAXP gate (dev-only: needs javac, java, and a JDK 21 with jmods).
+# JAXP gate (dev-only: needs javac, java, and a JDK 21).
 # DOM, SAX, XPath, Transformer, StAX, XML Schema validation and custom
 # SchemaFactory providers must match the JVM byte for byte, including the
 # parser's stderr message on malformed XML.
@@ -16,10 +16,7 @@ command -v javac >/dev/null || { echo "need javac on PATH"; exit 2; }
 command -v java >/dev/null || { echo "need java on PATH"; exit 2; }
 JAVA_HOME=$(java -XshowSettings:properties -version 2>&1 | sed -n 's/^ *java.home = //p')
 [ -n "$JAVA_HOME" ] || { echo "cannot find java.home"; exit 2; }
-[ -f "$JAVA_HOME/jmods/java.base.jmod" ] || {
-  echo "JDK has no jmods/java.base.jmod ($JAVA_HOME)"; exit 2; }
-[ -f "$JAVA_HOME/jmods/java.xml.jmod" ] || {
-  echo "JDK has no jmods/java.xml.jmod ($JAVA_HOME)"; exit 2; }
+sb_require_platform_classes
 
 sb_build
 rm -rf "$OUT" "$NATIVE_OUT"
