@@ -8,7 +8,8 @@ half an hour, so do not use it to check each edit.
    `scripts/check-happy.py`, with the area you are changing:
    `scripts/check-happy.py gc`. It builds the compiler and compares a few
    ordinary programs with the JVM, in well under a minute for most edits.
-   `--list` shows the areas.
+   `--list` shows the areas, and `--changed` picks them from the changed
+   files. That narrows this check only, not the gates below.
 2. **Before calling work finished**, run `swift test` and the gates of what you
    changed:
 

@@ -7,6 +7,10 @@ are in scripts/happy.json; each comes from one of the scripts/check-*.sh gates.
 Usage: scripts/check-happy.py              build the compiler, run the core set
        scripts/check-happy.py AREA...      the core set and all programs of the areas
        scripts/check-happy.py --only AREA...   those areas alone
+       scripts/check-happy.py --changed [--base REF]
+                                           the core set and the areas of the
+                                           files changed since REF (main)
+       scripts/check-happy.py --self-test  check the table that --changed uses
        scripts/check-happy.py --list       the programs and areas
 The area "opt" is the core set built with -O2.
 
@@ -18,6 +22,7 @@ Exit status: 0 passed, 1 failed, 2 the check could not run.
 """
 import argparse
 import difflib
+import fnmatch
 import glob
 import hashlib
 import json
@@ -131,8 +136,91 @@ def find_compiler(env):
     return ROOT / ".build/debug/spacebound"
 
 
+def load_table():
+    return json.loads((ROOT / "scripts/happy.json").read_text())
+
+
 def load_areas():
-    return json.loads((ROOT / "scripts/happy.json").read_text())["areas"]
+    return load_table()["areas"]
+
+
+def areas_of(path, table, areas):
+    """The areas that a changed file asks for, and why. A file that nothing is
+    known about asks for all of them."""
+    for rule in table:
+        if any(fnmatch.fnmatchcase(path, pattern) for pattern in rule["paths"]):
+            chosen = list(areas) if rule["areas"] == "all" else rule["areas"]
+            return chosen, rule["why"]
+    gate = path.removeprefix("scripts/")
+    ran = [area for area, suites in areas.items() if any(suite["gate"] == gate for suite in suites)]
+    if ran:
+        return ran, "its gate"
+    return list(areas), "nothing is known about it"
+
+
+def changed_files(base):
+    def git(*arguments):
+        result = subprocess.run(["git", *arguments], cwd=ROOT, capture_output=True, text=True)
+        if result.returncode != 0:
+            raise SetupError(f"git {' '.join(arguments)}: {result.stderr.strip()}")
+        return result.stdout
+
+    since = git("merge-base", "HEAD", base).strip()
+    # The work tree too, and both names of a moved file.
+    names = git("diff", "--name-only", "--no-renames", since).splitlines()
+    names += git("ls-files", "--others", "--exclude-standard").splitlines()
+    return sorted(set(names))
+
+
+def areas_of_changes(base, areas):
+    table = load_table()["changed"]
+    picked = {}
+    for path in changed_files(base):
+        chosen, why = areas_of(path, table, areas)
+        for area in chosen:
+            picked.setdefault(area, f"{path} ({why})")
+        if not chosen:
+            print(f"no area for {path}: {why}")
+    for area in areas:
+        if area in picked:
+            print(f"area {area}: {picked[area]}")
+    return list(picked)
+
+
+def self_test():
+    table = load_table()
+    areas, rules = table["areas"], table["changed"]
+    for rule in rules:
+        unknown = [] if rule["areas"] == "all" else [a for a in rule["areas"] if a not in areas]
+        assert not unknown, f"no area {unknown}"
+    everything = set(areas)
+    cases = {
+        "runtime/spacebound_runtime.c": everything,
+        "Sources/Codegen/Codegen.swift": everything,
+        "Sources/Analysis/Dataflow.swift": everything,
+        "Sources/Driver/Toolchain.swift": everything,
+        "Sources/Analysis/Reachability.swift": everything,
+        "some/new/file": everything,
+        "Sources/Codegen/ReflectionCalls.swift": {"reflection", "fwprobe"},
+        "Sources/Library/LibMeta.swift": {"lib"},
+        "scripts/check-gc.sh": {"gc"},
+        "fixtures/phase4/src/Ops.java": {"lang"},
+        "docs/known-gaps.md": set(),
+    }
+    for path, want in cases.items():
+        got = set(areas_of(path, rules, areas)[0])
+        assert got == want, f"{path}: {sorted(got)}, expected {sorted(want)}"
+    # A change to the fixtures of a gate of AGENTS.md picks the area that has
+    # the programs of that gate.
+    gates = (ROOT / "AGENTS.md").read_text()
+    for area, suites in areas.items():
+        for suite in suites:
+            if f"`{suite['gate']}`" not in gates:
+                continue
+            fixture = suite["sources"][0].split("*")[0].replace("{main}", "Main")
+            got = areas_of(fixture + "A.java", rules, areas)[0]
+            assert area in got, f"{fixture} does not pick {area}"
+    print("the table of changed files is in order")
 
 
 def program_of(entry):
@@ -317,9 +405,19 @@ def main():
     parser.add_argument("areas", nargs="*")
     parser.add_argument("--only", action="store_true", help="run the named areas without the core set")
     parser.add_argument("--list", action="store_true", help="list the programs and areas")
+    parser.add_argument("--changed", action="store_true", help="add the areas of the changed files")
+    parser.add_argument("--base", default="main", help="what --changed compares with")
+    parser.add_argument("--self-test", action="store_true", help="check the table of --changed")
     arguments = parser.parse_args()
+    if arguments.changed and arguments.only:
+        parser.error("--changed always runs the core set")
 
     areas = load_areas()
+    if arguments.self_test:
+        self_test()
+        return 0
+    if arguments.changed:
+        arguments.areas += areas_of_changes(arguments.base, areas)
     if arguments.list:
         for area, suites in areas.items():
             programs = [program_of(entry) for suite in suites for entry in suite["programs"]]

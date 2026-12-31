@@ -28,6 +28,7 @@ fi
 # half the time of the debug build that they use by default.
 export SPACEBOUND=.build/release/spacebound
 "$SPACEBOUND" version
+scripts/check-happy.py --self-test
 
 # The scripts of ALONE run one at a time, because they measure time or run
 # several builds at once themselves. Each line of TOGETHER is one unit of work,
