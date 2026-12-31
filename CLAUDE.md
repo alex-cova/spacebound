@@ -17,7 +17,7 @@ SB_CHECK_TMP=/tmp/sb-x scripts/check-gc.sh   # own scratch dir and cache, for pa
 scripts/build-runtime-classes.sh             # after editing Java in runtime/ (--check verifies)
 ```
 
-There is no linter or formatter configuration.
+There is no linter or formatter configuration. Building needs LLVM 22 (`brew install llvm@22 zstd`, or `SPACEBOUND_LLVM_PREFIX`); `scripts/build-llvm.sh` builds the one for distributed binaries, for macOS 26.
 
 To try one program:
 
@@ -26,7 +26,7 @@ javac -d /tmp/p Hello.java
 .build/debug/spacebound build --main-class Hello -o /tmp/p/hello /tmp/p
 ```
 
-Useful when debugging a build: `--why <class.method>` (what brings it into the program), `-v`, `--stats-json`, `--no-cache`, `spacebound dump`. `SPACEBOUND_GC_STRESS=<n>` with `SPACEBOUND_GC_VERIFY=1` on the built program exposes missed GC references.
+Useful when debugging a build: `--why <class.method>` (what brings it into the program), `-v`, `--emit-ir <dir>`, `--stats-json`, `--no-cache`, `spacebound dump`. `SPACEBOUND_GC_STRESS=<n>` with `SPACEBOUND_GC_VERIFY=1` on the built program exposes missed GC references.
 
 ## Architecture
 
@@ -35,7 +35,7 @@ Useful when debugging a build: `--why <class.method>` (what brings it into the p
 1. **Load** (`ClassFile`, `Driver/Universe.swift`): input classes, `.sbmeta` libraries and JDK classes from `jmods`. Jars and the JDK are loaded on demand.
 2. **Reachability and verification** (`Analysis`): a closed-world search from `main` (or a library's exports), including what reflection needs, then dataflow verification. Anything unsupported is a diagnostic naming class, method and offset, never a miscompile.
 3. **Codegen** (`Codegen`): one LLVM IR module per class. `Codegen.swift` is the direct bytecode emitter. At `-O2`, methods first go through the SSA IR in `Optimizer` and are lowered by `JavaIRLowering.swift`, which hands each Java operation back to the direct emitter (see `docs/java-ir.md`). A change to semantics belongs in the direct emitter; check both `-O0` and `-O2`.
-4. **Clang and link** (`Driver`): modules and `runtime/` are compiled in parallel, cached, and linked.
+4. **Objects and link** (`Driver`): LLVM compiles the modules in this process (`Sources/CLLVMBridge`, a C++ bridge with a C interface), Clang compiles `runtime/` and links; all in parallel and cached. When the bridge would make another object from the same IR, bump `sb_llvm_revision`.
 
 `SwiftInterop` implements `spacebound swift`, and `SpringSupport` implements `--spring-classes`.
 

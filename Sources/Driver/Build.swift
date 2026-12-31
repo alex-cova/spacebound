@@ -61,6 +61,8 @@ public struct BuildRequest: Sendable {
     public var why: [String]
     /// Regenerate every module and fail if a reused object would differ.
     public var verifyModuleIndex: Bool
+    /// Where to write the IR of the modules, to look at it.
+    public var emitIR: String?
     /// Run reachability once incrementally and once from scratch; fail on any difference.
     public var verifyReachability: Bool
     /// Target triple for generated code (default: the host Clang target).
@@ -81,7 +83,7 @@ public struct BuildRequest: Sendable {
         reflection: ReflectionMode = .minimal, reflectionStrict: Bool = false,
         optimization: OptimizationLevel = .none,
         missingClasses: MissingClassesMode = .error, springClasses: Bool = false,
-        recordsCoverage: Bool = false, sharedPackages: [SharedPackage] = [], why: [String] = [], verifyModuleIndex: Bool = false,
+        recordsCoverage: Bool = false, sharedPackages: [SharedPackage] = [], why: [String] = [], verifyModuleIndex: Bool = false, emitIR: String? = nil,
         verifyReachability: Bool = false,
         swiftLibrary: SwiftLibrary? = nil, javaIR: Bool? = nil,
         profile: CompilationProfile = .standard,
@@ -95,6 +97,7 @@ public struct BuildRequest: Sendable {
         self.why = why
         self.recordsCoverage = recordsCoverage
         self.verifyModuleIndex = verifyModuleIndex
+        self.emitIR = emitIR
         self.verifyReachability = verifyReachability
         self.output = output
         self.mainClass = mainClass
@@ -415,7 +418,8 @@ public func runBuild(_ request: BuildRequest) throws {
             return
         }
         let url = BuildRecord.url(cacheDir: cacheDir, output: request.output)
-        if let record = BuildRecord.load(url), record.fingerprint == wanted,
+        // `--emit-ir` asks for the files, which only a build writes.
+        if request.emitIR == nil, let record = BuildRecord.load(url), record.fingerprint == wanted,
             record.output == outputIdentity(request, toolchain: toolchain),
             let stats = try? record.repeatedStats(
                 seconds: Date().timeIntervalSince(started),
@@ -1368,21 +1372,21 @@ private func buildExecutable(
     var stackObjectsMethods = 0
     var moduleIndexSeconds = 0.0
     var moduleGenerationSeconds = 0.0
-    var clangIRBatches = 0
-    var clangIRModules = 0
-    var clangPipelineEnabled = false
-    var clangCompileSeconds = 0.0
-    var clangLineTableSeconds = 0.0
-    var clangStoreSeconds = 0.0
-    var clangIRMaxBatchModules = 0
-    var clangIRMaxBatchBytes = 0
+    var backendIRModules = 0
+    var backendPipelineEnabled = false
+    var backendCompileSeconds = 0.0
+    var llvmParseSeconds = 0.0
+    var llvmOptimizeSeconds = 0.0
+    var llvmEmitSeconds = 0.0
+    var lineTableSeconds = 0.0
+    var cacheStoreSeconds = 0.0
     var backendClangProcesses = 0
     var pipelineOverlapSeconds = 0.0
     var backendSpanSeconds = 0.0
     var modulesReused = 0
     var modulesRegenerated = 0
     var clangSupportSeconds = 0.0
-    var clangModulesSumSeconds = 0.0
+    var backendModulesSumSeconds = 0.0
     var moduleIndexHits = 0
     var moduleIndexMisses = 0
     var objectHits = 0
@@ -1520,14 +1524,16 @@ private func buildExecutable(
             "external_classes": reachability.externalClasses.count,
             "dynamic_sites": reachability.dynamicSites.count,
             "clang_invocations": clangInvocations,
-            "clang_pipeline_enabled": clangPipelineEnabled,
-            "clang_ir_batches": clangIRBatches,
-            "clang_ir_modules": clangIRModules,
-            "clang_compile_sum_seconds": clangCompileSeconds,
-            "clang_line_table_sum_seconds": clangLineTableSeconds,
-            "clang_cache_store_sum_seconds": clangStoreSeconds,
-            "clang_ir_batch_max_modules": clangIRMaxBatchModules,
-            "clang_ir_batch_max_bytes": clangIRMaxBatchBytes,
+            "backend": "llvm",
+            "llvm_version": llvmVersion,
+            "backend_pipeline_enabled": backendPipelineEnabled,
+            "ir_modules": backendIRModules,
+            "backend_compile_sum_seconds": backendCompileSeconds,
+            "llvm_parse_sum_seconds": llvmParseSeconds,
+            "llvm_optimize_sum_seconds": llvmOptimizeSeconds,
+            "llvm_emit_sum_seconds": llvmEmitSeconds,
+            "line_table_sum_seconds": lineTableSeconds,
+            "cache_store_sum_seconds": cacheStoreSeconds,
             "clang_processes": backendClangProcesses,
             "pipeline_overlap_seconds": pipelineOverlapSeconds,
             "backend_span_seconds": backendSpanSeconds,
@@ -1562,7 +1568,7 @@ private func buildExecutable(
                 // Summed task durations inside the parallel Clang stage; these
                 // can exceed the wall-clock `clang` time.
                 "clang_support_sum": clangSupportSeconds,
-                "clang_modules_sum": clangModulesSumSeconds,
+                "backend_modules_sum": backendModulesSumSeconds,
                 "pipeline_overlap": pipelineOverlapSeconds,
                 "link": linkSeconds,
                 "total": Date().timeIntervalSince(started),
@@ -1889,7 +1895,6 @@ private func buildExecutable(
         var javaIRFallbacks = 0
         var dependencies: [String]?
         var inlines = 0
-        var llURL: URL
         var oURL: URL
     }
     let moduleMethods = byClass
@@ -1902,25 +1907,31 @@ private func buildExecutable(
     // module-generation stage is too small to amortize sharing the CPU with
     // Clang, so the pipeline is enabled only above a module-count threshold.
     // The environment override is useful for benchmarking either mode.
-    let pipelineOverride = ProcessInfo.processInfo.environment["SPACEBOUND_CLANG_PIPELINE"]
+    let pipelineOverride = ProcessInfo.processInfo.environment["SPACEBOUND_BACKEND_PIPELINE"]
     let useBackendPipeline = pipelineOverride.map { $0 != "0" && $0.lowercased() != "false" }
         ?? (moduleNames.count >= 1024)
-    clangPipelineEnabled = useBackendPipeline
+    backendPipelineEnabled = useBackendPipeline
     // While Swift module generation and Clang compile overlap, divide the
     // process budget between them instead of running both at full width.
     let pipelineCodegenJobs = useBackendPipeline && jobs > 1 ? max(1, jobs / 3) : jobs
-    let pipelineClangJobs = useBackendPipeline && jobs > 1 ? max(1, jobs - pipelineCodegenJobs) : jobs
+    let pipelineBackendJobs = useBackendPipeline && jobs > 1 ? max(1, jobs - pipelineCodegenJobs) : jobs
     let backend = BackendExecutor(
-        compiler: compiler, width: pipelineClangJobs, expectedModules: moduleNames.count,
-        pipeline: useBackendPipeline)
+        compiler: compiler, width: pipelineBackendJobs, pipeline: useBackendPipeline)
     backend.start()
+    if let directory = request.emitIR {
+        do {
+            try FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true)
+        } catch {
+            throw BuildError.io("cannot create \(directory): \(error)")
+        }
+    }
     let generate = { @Sendable (className: String) throws -> GeneratedModule in
         try BuildCancellation.shared.check()
         let methods = moduleMethods[className] ?? []
         let unsupported = throwingMethods[className] ?? []
         var result = GeneratedModule(
             className: className, methodCount: methods.count,
-            llURL: tempDir.appendingPathComponent("unused.ll"), oURL: tempDir.appendingPathComponent("unused.o"))
+            oURL: tempDir.appendingPathComponent("unused.o"))
         if className.utf8.count > longestClassName {
             result.diagnostics = [
                 UnsupportedDiagnostic(
@@ -1929,7 +1940,7 @@ private func buildExecutable(
             ]
             return result
         }
-        if !verifyModuleIndex, let digest = earlierObjects[className],
+        if !verifyModuleIndex, request.emitIR == nil, let digest = earlierObjects[className],
             let cachedURL = compiler.cachedObjectURL(digest: digest)
         {
             result.digest = digest
@@ -1939,7 +1950,6 @@ private func buildExecutable(
             return result
         }
         let base = temporaryName(for: className)
-        result.llURL = tempDir.appendingPathComponent("\(base).ll")
         result.oURL = tempDir.appendingPathComponent("\(base).o")
         let text: [UInt8]
         var consulted: Set<String> = []
@@ -1963,6 +1973,14 @@ private func buildExecutable(
             if !result.diagnostics.isEmpty { return result }
         }
         result.irBytes = text.count
+        if let directory = request.emitIR {
+            let file = URL(fileURLWithPath: directory, isDirectory: true).appendingPathComponent("\(base).ll")
+            do {
+                try Data(text).write(to: file)
+            } catch {
+                throw BuildError.io("cannot write \(file.path): \(error)")
+            }
+        }
         result.digest = compiler.moduleDigest(text)
         if verifyModuleIndex, let expected = earlierObjects[className], expected != result.digest {
             throw BuildError.io(
@@ -1979,15 +1997,9 @@ private func buildExecutable(
             result.cached = true
             result.oURL = cachedURL
         } else {
-            do {
-                try Data(text).write(to: result.llURL)
-            } catch {
-                throw BuildError.io("cannot write \(result.llURL.path): \(error)")
-            }
             backend.submitIR(
                 ObjectCompiler.IRJob(
-                    digest: result.digest, input: result.llURL, output: result.oURL),
-                bytes: result.irBytes)
+                    digest: result.digest, name: dotted(className), ir: text, output: result.oURL))
         }
         return result
     }
@@ -2132,14 +2144,14 @@ private func buildExecutable(
         backend.finishProducing()
         backendStats = try backend.wait()
         clangSupportSeconds = backendStats.supportTaskSeconds
-        clangModulesSumSeconds = backendStats.moduleTaskSeconds
-        clangIRBatches = backendStats.irBatches
-        clangIRModules = backendStats.irModules
-        clangCompileSeconds = backendStats.moduleCompileSeconds
-        clangLineTableSeconds = backendStats.moduleLineTableSeconds
-        clangStoreSeconds = backendStats.moduleStoreSeconds
-        clangIRMaxBatchModules = backendStats.maxBatchModules
-        clangIRMaxBatchBytes = backendStats.maxBatchBytes
+        backendModulesSumSeconds = backendStats.moduleTaskSeconds
+        backendIRModules = backendStats.irModules
+        backendCompileSeconds = backendStats.moduleCompileSeconds
+        llvmParseSeconds = backendStats.parseSeconds
+        llvmOptimizeSeconds = backendStats.optimizeSeconds
+        llvmEmitSeconds = backendStats.emitSeconds
+        lineTableSeconds = backendStats.moduleLineTableSeconds
+        cacheStoreSeconds = backendStats.moduleStoreSeconds
         backendClangProcesses = backendStats.clangProcesses
         if let first = backendStats.firstWorkStarted, let last = backendStats.lastWorkEnded {
             backendSpanSeconds = last.timeIntervalSince(first)

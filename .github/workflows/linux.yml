@@ -83,7 +83,7 @@ jobs:
           path: |
             .build
             !.build/happy
-          key: compiler-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Package.resolved') }}-${{ github.sha }}
+          key: compiler-llvm22-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Package.resolved') }}-${{ github.sha }}
       - name: Run portable gates
         env:
           LANG: C.UTF-8

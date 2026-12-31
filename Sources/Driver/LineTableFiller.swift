@@ -2,7 +2,7 @@ import Foundation
 import BuildSupport
 
 /// Writes the lines of a module's calls into its object, from the DWARF line
-/// table that Clang made. `LineTable` in Codegen tells what they are for.
+/// table that LLVM made. `LineTable` in Codegen tells what they are for.
 ///
 /// `sb_lines` gets two numbers of four bytes for each method, where its rows
 /// start and how much code it has, and then the rows. A row is how much code
@@ -20,23 +20,19 @@ enum LineTableFiller {
     }
 
     /// Does nothing to an object without the section.
-    static func fill(_ object: URL) throws {
-        let data = try Data(contentsOf: object)
-        let filled: (at: Int, bytes: [UInt8])? = try data.withUnsafeBytes { raw in
+    static func fill(_ object: inout [UInt8], name: String) throws {
+        let filled: (at: Int, bytes: [UInt8])? = try object.withUnsafeBytes { raw in
             let file = ObjectFile(bytes: raw)
             guard let room = file.section("sb_lines") ?? file.section("__sb_lines") else { return nil }
             guard let lines = file.section(".debug_line") ?? file.section("__debug_line"),
                 var program = LineProgram(bytes: UnsafeRawBufferPointer(rebasing: raw[lines]))
-            else { throw Malformed(object: object.lastPathComponent, problem: "no line table") }
+            else { throw Malformed(object: name, problem: "no line table") }
             let table = encode(program.methods())
             guard table.count <= room.count else { throw NoRoom(needed: table.count) }
             return (room.lowerBound, table)
         }
         guard let filled else { return }
-        let handle = try FileHandle(forUpdating: object)
-        defer { try? handle.close() }
-        try handle.seek(toOffset: UInt64(filled.at))
-        try handle.write(contentsOf: Data(filled.bytes))
+        object.replaceSubrange(filled.at ..< filled.at + filled.bytes.count, with: filled.bytes)
     }
 
     /// The code of a method, by what its calls have as their line.

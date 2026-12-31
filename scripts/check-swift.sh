@@ -152,8 +152,8 @@ fi
 
 # --lib input for a Swift library.
 case "$(uname -s)-$(uname -m)" in
-  Darwin-arm64) SWIFT_LIB_TARGET=arm64-apple-macosx14.0 ;;
-  Darwin-x86_64) SWIFT_LIB_TARGET=x86_64-apple-macosx14.0 ;;
+  Darwin-arm64) SWIFT_LIB_TARGET=arm64-apple-macosx26.0 ;;
+  Darwin-x86_64) SWIFT_LIB_TARGET=x86_64-apple-macosx26.0 ;;
   *) SWIFT_LIB_TARGET=$(clang -dumpmachine) ;;
 esac
 if (

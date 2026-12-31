@@ -1,17 +1,24 @@
 name: Restore the compiler build
 description: >-
-  Restores .build from an earlier run and sets file times from their content,
-  so that SwiftPM compiles only what changed.
+  Installs the LLVM that the compiler links, restores .build from an earlier
+  run and sets file times from their content, so that SwiftPM compiles only
+  what changed.
 runs:
   using: composite
   steps:
+    - if: runner.os == 'macOS'
+      run: brew install llvm@22 zstd
+      shell: bash
+    - if: runner.os == 'Linux'
+      run: scripts/linux/install-llvm.sh
+      shell: bash
     - uses: actions/cache/restore@v4
       with:
         path: |
           .build
           !.build/happy
-        key: compiler-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Package.resolved') }}-${{ github.sha }}
+        key: compiler-llvm22-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Package.resolved') }}-${{ github.sha }}
         restore-keys: |
-          compiler-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Package.resolved') }}-
+          compiler-llvm22-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Package.resolved') }}-
     - run: scripts/stable-mtimes.py
       shell: bash

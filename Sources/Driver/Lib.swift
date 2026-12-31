@@ -642,21 +642,21 @@ public func runLib(_ request: LibRequest) throws {
     struct LibModuleResult: Sendable {
         var className: String
         var methodCount: Int
-        var llURL: URL?
+        /// Of the IR of the module.
+        var irDigest: String?
         var oURL: URL?
         var digest: String = ""
         var cached = false
         var diagnostics: [UnsupportedDiagnostic]
     }
     let classNames = emitClasses.keys.sorted()
-    let pipelineOverride = ProcessInfo.processInfo.environment["SPACEBOUND_CLANG_PIPELINE"]
+    let pipelineOverride = ProcessInfo.processInfo.environment["SPACEBOUND_BACKEND_PIPELINE"]
     let useBackendPipeline = pipelineOverride.map { $0 != "0" && $0.lowercased() != "false" }
         ?? (classNames.count >= 1024)
     let pipelineCodegenJobs = useBackendPipeline && jobs > 1 ? max(1, jobs / 3) : jobs
-    let pipelineClangJobs = useBackendPipeline && jobs > 1 ? max(1, jobs - pipelineCodegenJobs) : jobs
+    let pipelineBackendJobs = useBackendPipeline && jobs > 1 ? max(1, jobs - pipelineCodegenJobs) : jobs
     let backend = BackendExecutor(
-        compiler: compiler, width: pipelineClangJobs, expectedModules: classNames.count,
-        pipeline: useBackendPipeline)
+        compiler: compiler, width: pipelineBackendJobs, pipeline: useBackendPipeline)
     backend.start()
     let moduleGenerationStarted = Date()
     let generatedModules: [LibModuleResult]
@@ -665,7 +665,7 @@ public func runLib(_ request: LibRequest) throws {
             try BuildCancellation.shared.check()
             guard let classFile = emitClasses[className] else {
                 return LibModuleResult(
-                    className: className, methodCount: 0, llURL: nil, oURL: nil, diagnostics: [])
+                    className: className, methodCount: 0, oURL: nil, diagnostics: [])
             }
             var methods: [(method: MethodInfo, analysis: MethodAnalysis)] = []
             for method in classFile.methods where method.code != nil {
@@ -680,7 +680,7 @@ public func runLib(_ request: LibRequest) throws {
                     module = try generateMetadataModule(classFile, context: codegenContext).module
                 } catch let error as UnsupportedDiagnostic {
                     return LibModuleResult(
-                        className: className, methodCount: 0, llURL: nil, oURL: nil,
+                        className: className, methodCount: 0, oURL: nil,
                         diagnostics: [error])
                 }
             } else {
@@ -688,19 +688,13 @@ public func runLib(_ request: LibRequest) throws {
                     classFile, methods: methods, context: codegenContext)
                 if !moduleDiagnostics.isEmpty {
                     return LibModuleResult(
-                        className: className, methodCount: methods.count, llURL: nil, oURL: nil,
+                        className: className, methodCount: methods.count, oURL: nil,
                         diagnostics: moduleDiagnostics)
                 }
                 module = text
             }
             let base = temporaryName(for: className)
-            let llURL = tempDir.appendingPathComponent("\(base).ll")
             var oURL = tempDir.appendingPathComponent("\(base).o")
-            do {
-                try Data(module).write(to: llURL)
-            } catch {
-                throw BuildError.io("cannot write \(llURL.path): \(error)")
-            }
             let digest = compiler.moduleDigest(module)
             let cached = compiler.cachedObjectURL(digest: digest).map { url in
                 oURL = url
@@ -708,11 +702,10 @@ public func runLib(_ request: LibRequest) throws {
             } ?? false
             if !cached {
                 backend.submitIR(
-                    ObjectCompiler.IRJob(digest: digest, input: llURL, output: oURL),
-                    bytes: module.count)
+                    ObjectCompiler.IRJob(digest: digest, name: dotted(className), ir: module, output: oURL))
             }
             return LibModuleResult(
-                className: className, methodCount: methods.count, llURL: llURL, oURL: oURL,
+                className: className, methodCount: methods.count, irDigest: SHA256.hex(module), oURL: oURL,
                 digest: digest, cached: cached, diagnostics: [])
         }
     } catch {
@@ -726,23 +719,13 @@ public func runLib(_ request: LibRequest) throws {
         throw BuildError.diagnostics(
             codegenDiagnostics.sorted { $0.description < $1.description })
     }
-    let pending = generatedModules.compactMap { module -> (LibModuleResult, URL, URL)? in
-        guard let ll = module.llURL, let o = module.oURL else { return nil }
-        return (module, ll, o)
+    let pending = generatedModules.compactMap { module -> (LibModuleResult, String, URL)? in
+        guard let digest = module.irDigest, let o = module.oURL else { return nil }
+        return (module, digest, o)
     }
     var moduleDigest = SHA256.Digest()
-    var firstModuleInDigest = true
-    for (_, llURL, _) in pending {
-        let text: String
-        do {
-            text = try String(contentsOf: llURL, encoding: .utf8)
-        } catch {
-            backend.abort()
-            try failKeepingTemp(BuildError.io("cannot read \(llURL.path): \(error)"))
-        }
-        if !firstModuleInDigest { moduleDigest.update("\n") }
-        firstModuleInDigest = false
-        moduleDigest.update(text)
+    for (_, digest, _) in pending {
+        moduleDigest.update(digest)
     }
     let modulesSha256 = moduleDigest.finalize()
 
@@ -890,21 +873,23 @@ public func runLib(_ request: LibRequest) throws {
             "opt_level": request.optimization.rawValue,
             "jobs_effective": jobsEffective,
             "runtime_abi_version": Toolchain.runtimeABIVersion,
-            "clang_pipeline_enabled": useBackendPipeline,
-            "clang_ir_batches": backendStats.irBatches,
-            "clang_ir_modules": backendStats.irModules,
-            "clang_ir_batch_max_modules": backendStats.maxBatchModules,
-            "clang_ir_batch_max_bytes": backendStats.maxBatchBytes,
+            "backend": "llvm",
+            "llvm_version": llvmVersion,
+            "backend_pipeline_enabled": useBackendPipeline,
+            "ir_modules": backendStats.irModules,
             "clang_processes": backendStats.clangProcesses,
-            "clang_compile_sum_seconds": backendStats.moduleCompileSeconds,
-            "clang_line_table_sum_seconds": backendStats.moduleLineTableSeconds,
-            "clang_cache_store_sum_seconds": backendStats.moduleStoreSeconds,
+            "backend_compile_sum_seconds": backendStats.moduleCompileSeconds,
+            "llvm_parse_sum_seconds": backendStats.parseSeconds,
+            "llvm_optimize_sum_seconds": backendStats.optimizeSeconds,
+            "llvm_emit_sum_seconds": backendStats.emitSeconds,
+            "line_table_sum_seconds": backendStats.moduleLineTableSeconds,
+            "cache_store_sum_seconds": backendStats.moduleStoreSeconds,
             "pipeline_overlap_seconds": pipelineOverlapSeconds,
             "backend_span_seconds": backendSpanSeconds,
             "seconds": [
                 "total": Date().timeIntervalSince(started),
                 "module_generation": moduleGenerationEnded.timeIntervalSince(moduleGenerationStarted),
-                "clang": backendSpanSeconds,
+                "backend": backendSpanSeconds,
                 "pipeline_overlap": pipelineOverlapSeconds,
             ],
         ]

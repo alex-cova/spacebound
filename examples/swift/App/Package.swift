@@ -3,7 +3,7 @@ import PackageDescription
 
 let package = Package(
     name: "App",
-    platforms: [.macOS(.v14)],
+    platforms: [.macOS("26.0")],
     // What `spacebound swift` made; see ../run.sh.
     dependencies: [.package(path: "../TextTools")],
     targets: [.executableTarget(name: "App", dependencies: ["TextTools"])])

@@ -3,6 +3,6 @@ import PackageDescription
 
 let package = Package(
     name: "LibApp",
-    platforms: [.macOS(.v14)],
+    platforms: [.macOS("26.0")],
     dependencies: [.package(path: "../AdvSmallPack")],
     targets: [.executableTarget(name: "LibApp", dependencies: [.product(name: "AdvSmallPack", package: "AdvSmallPack")])])

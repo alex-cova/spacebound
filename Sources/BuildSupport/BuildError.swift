@@ -12,6 +12,7 @@ public enum BuildError: Error, CustomStringConvertible, Sendable {
     case diagnostics([UnsupportedDiagnostic])
     case unresolvedReflection([ReflectionUnresolvedSite])
     case clangFailed(command: String, output: String)
+    case llvmFailed(String)
     case arFailed(command: String, output: String)
     case objcopyFailed(output: String)
     case io(String)
@@ -47,6 +48,8 @@ public enum BuildError: Error, CustomStringConvertible, Sendable {
             return "main class not found: \(dotted(name))"
         case .noMainMethod(let name):
             return "\(dotted(name)) has no `public static void main(String[])`"
+        case .llvmFailed(let message):
+            return "LLVM failed:\n\(message)"
         case .clangFailed(let command, let output):
             return output.isEmpty ? "clang failed: \(command)" : "clang failed:\n\(output)\n  command: \(command)"
         case .arFailed(let command, let output):

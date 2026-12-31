@@ -450,11 +450,11 @@ struct DevelopmentProfileTests {
         #expect(dev.status == 0, "\(dev.log)")
         #expect(dev.stats["stack_objects_placed"] as? Int == 0)
         #expect(dev.stats["stack_objects_methods"] as? Int == 0)
-        #expect(dev.stats["clang_pipeline_enabled"] as? Bool == false)
-        #expect((dev.stats["clang_ir_batches"] as? Int ?? 0) >= 1)
-        #expect((dev.stats["clang_ir_modules"] as? Int ?? 0) >= 1)
-        #expect((dev.stats["clang_processes"] as? Int ?? 0) >=
-            (dev.stats["clang_ir_batches"] as? Int ?? 0))
+        #expect(dev.stats["backend_pipeline_enabled"] as? Bool == false)
+        #expect(dev.stats["backend"] as? String == "llvm")
+        #expect((dev.stats["ir_modules"] as? Int ?? 0) >= 1)
+        // The runtime and the launcher.
+        #expect(dev.stats["clang_processes"] as? Int == 2)
         #expect((dev.stats["backend_span_seconds"] as? Double ?? 0) > 0)
         #expect((dev.stats["seconds"] as? [String: Any])?["stack_objects"] as? Double == 0)
         #expect(try Self.run(devOutput.path, []).output == defaultExpected)
@@ -557,41 +557,21 @@ struct DevelopmentProfileTests {
             return (output, stats)
         }
 
-        // One module per batch and explicit pipelining: both modules still
-        // compile correctly and the stats describe the real batch shape.
-        let single = try build(
-            name: "single",
-            environment: [
-                "SPACEBOUND_CLANG_BATCH_MODULES": "1",
-                "SPACEBOUND_CLANG_PIPELINE": "1",
-            ])
-        #expect(single.stats["clang_pipeline_enabled"] as? Bool == true)
-        #expect(single.stats["clang_ir_batches"] as? Int == 2)
-        #expect(single.stats["clang_ir_modules"] as? Int == 2)
-        #expect(single.stats["clang_ir_batch_max_modules"] as? Int == 1)
-        #expect((single.stats["clang_processes"] as? Int ?? 0) >= 2)
-        #expect((single.stats["backend_span_seconds"] as? Double ?? 0) > 0)
-        #expect(((single.stats["seconds"] as? [String: Any])?["pipeline_overlap"] as? Double ?? -1) >= 0)
-        for key in [
-            "clang_compile_sum_seconds", "clang_line_table_sum_seconds",
-            "clang_cache_store_sum_seconds",
-        ] {
-            let value = single.stats[key] as? Double ?? -1
-            #expect(value >= 0, "\(key)")
+        // Pipelining on and off: both modules compile correctly, and no
+        // Clang compiles them.
+        for (name, pipeline) in [("on", true), ("off", false)] {
+            let built = try build(name: name, environment: ["SPACEBOUND_BACKEND_PIPELINE": pipeline ? "1" : "0"])
+            #expect(built.stats["backend_pipeline_enabled"] as? Bool == pipeline)
+            #expect(built.stats["ir_modules"] as? Int == 2)
+            #expect(built.stats["clang_processes"] as? Int == 2)
+            #expect((built.stats["backend_span_seconds"] as? Double ?? 0) > 0)
+            #expect(((built.stats["seconds"] as? [String: Any])?["pipeline_overlap"] as? Double ?? -1) >= 0)
+            for key in [
+                "backend_compile_sum_seconds", "llvm_parse_sum_seconds", "llvm_optimize_sum_seconds",
+                "llvm_emit_sum_seconds", "line_table_sum_seconds", "cache_store_sum_seconds",
+            ] {
+                #expect(built.stats[key] as? Double ?? -1 >= 0, "\(key)")
+            }
         }
-
-        // A tiny byte budget forces one module per batch even with a large
-        // module-count setting.
-        let bytes = try build(
-            name: "bytes",
-            environment: [
-                "SPACEBOUND_CLANG_BATCH_MODULES": "64",
-                "SPACEBOUND_CLANG_BATCH_BYTES": "1",
-                "SPACEBOUND_CLANG_PIPELINE": "0",
-            ])
-        #expect(bytes.stats["clang_pipeline_enabled"] as? Bool == false)
-        #expect(bytes.stats["clang_ir_batches"] as? Int == 2)
-        #expect(bytes.stats["clang_ir_batch_max_modules"] as? Int == 1)
-        #expect(bytes.stats["clang_ir_modules"] as? Int == 2)
     }
 }

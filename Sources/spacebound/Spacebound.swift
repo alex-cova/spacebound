@@ -23,7 +23,7 @@ struct SpaceboundCommand: ParsableCommand {
 }
 
 struct ClangOption: ParsableArguments {
-    @Option(name: .customLong("clang"), help: "Path to the Clang binary (default: first clang on PATH).")
+    @Option(name: .customLong("clang"), help: "Path to the Clang that compiles the C runtime and links (default: first clang on PATH).")
     var clang: String?
 }
 
@@ -123,6 +123,8 @@ struct BuildOptions: ParsableArguments {
         help: "Regenerate every module and fail if a reused object would differ (also SPACEBOUND_VERIFY_MODULE_INDEX)."
     )
     var verifyModuleIndex: Bool = false
+    @Option(name: .customLong("emit-ir"), help: "Write the LLVM IR of every module to this directory.")
+    var emitIR: String?
     @Flag(
         name: .customLong("verify-reachability"),
         help: "Run reachability incrementally and fresh, and fail if the results differ (also SPACEBOUND_VERIFY_REACHABILITY)."
@@ -240,7 +242,7 @@ struct BuildOptions: ParsableArguments {
             recordsCoverage: coverage,
             // `validate` has refused the others.
             sharedPackages: (try? sharedPackages()) ?? [], why: why,
-            verifyModuleIndex: verifyModuleIndex,
+            verifyModuleIndex: verifyModuleIndex, emitIR: emitIR,
             verifyReachability: verifyReachability,
             javaIR: javaIR,
             profile: selectedProfile,
@@ -324,7 +326,7 @@ struct SwiftLibraryCommand: ParsableCommand {
     private var resolvedSwiftTargets: [String] {
         var result = targets
         if universal {
-            for target in ["arm64-apple-macosx14.0", "x86_64-apple-macosx14.0"] where !result.contains(target) {
+            for target in ["arm64-apple-macosx26.0", "x86_64-apple-macosx26.0"] where !result.contains(target) {
                 result.append(target)
             }
         }

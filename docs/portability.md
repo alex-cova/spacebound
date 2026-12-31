@@ -1,6 +1,6 @@
 # Portability
 
-The compiler and generated binaries build and run on macOS 14+ arm64 and on
+The compiler and generated binaries build and run on macOS 26+ arm64 and on
 Linux (x86_64 and arm64). The release CI platform is macOS arm64; Linux CI
 runs the same unit tests and portable parity gates on both architectures. The
 Linux CI image uses Swift 6.2 because `spacebound swift` emits SwiftPM
@@ -68,10 +68,10 @@ built, which is the normal fresh-checkout case.
 
 ## macOS x86_64
 
-The Swift package cross-builds for `x86_64-apple-macosx14.0`:
+The Swift package cross-builds for `x86_64-apple-macosx26.0`:
 
 ```sh
-swift build --triple x86_64-apple-macosx14.0 -c release
+swift build --triple x86_64-apple-macosx26.0 -c release
 ```
 
 The resulting `spacebound` binary is Mach-O x86_64, reports the same ABI and

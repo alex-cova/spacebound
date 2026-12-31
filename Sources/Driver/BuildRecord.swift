@@ -54,15 +54,15 @@ struct BuildRecord: Codable {
         stats["objects_compiled"] = 0
         stats["module_miss_reasons"] = [String: Int]()
         stats["clang_invocations"] = 0
-        stats["clang_pipeline_enabled"] = false
-        stats["clang_ir_batches"] = 0
-        stats["clang_ir_modules"] = 0
-        stats["clang_ir_batch_max_modules"] = 0
-        stats["clang_ir_batch_max_bytes"] = 0
+        stats["backend_pipeline_enabled"] = false
+        stats["ir_modules"] = 0
         stats["clang_processes"] = 0
-        stats["clang_compile_sum_seconds"] = 0.0
-        stats["clang_line_table_sum_seconds"] = 0.0
-        stats["clang_cache_store_sum_seconds"] = 0.0
+        stats["backend_compile_sum_seconds"] = 0.0
+        stats["llvm_parse_sum_seconds"] = 0.0
+        stats["llvm_optimize_sum_seconds"] = 0.0
+        stats["llvm_emit_sum_seconds"] = 0.0
+        stats["line_table_sum_seconds"] = 0.0
+        stats["cache_store_sum_seconds"] = 0.0
         stats["pipeline_overlap_seconds"] = 0.0
         stats["backend_span_seconds"] = 0.0
         stats["methods_analyzed"] = 0
@@ -142,6 +142,8 @@ func fingerprint(
         String(request.defaultJDKAdmits), String(request.inferApplicationReflection), String(request.reflectionStrict), "\(request.reflection)", "\(request.optimization)", request.profile.rawValue,
         "\(request.missingClasses)", String(request.springClasses), String(request.recordsCoverage), String(request.javaIR), request.jdkHome ?? "",
     ]
+    // Apart, because one literal is too much for the type checker of Swift 6.2.
+    parts += [llvmVersion, request.emitIR ?? ""]
     for list in [
         clangEnvironment, [String(loopStripLength)], request.sharedPackages.map { "\($0)" }, request.admits, request.libs, request.shadowLibs, request.inputs,
         request.swiftLibrary.map { [$0.name] + $0.exports + $0.targets } ?? [],

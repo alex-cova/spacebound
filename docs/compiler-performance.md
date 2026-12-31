@@ -5,6 +5,34 @@
 What a build reuses, when, and how to measure a change to the compiler. The
 older audit is in [05_PERFORMANCE_BASELINE.md](audit/beta/05_PERFORMANCE_BASELINE.md).
 
+## Where Java modules are compiled
+
+LLVM compiles each module in the compiler's process (`Sources/CLLVMBridge`); Clang compiles only the runtime and the launcher, and links. No `.ll` files are written (`--emit-ir` writes them). The sections below that speak of Clang batches and Clang times for modules describe the builds before that.
+
+Against the compiler that ran Clang (`4edf5fd`), on 2026-12-31 on an 18-core
+Mac, release builds, medians of 3 runs, with the runtime's object cached and
+every module's not:
+
+| Program, level | Modules | Backend | Whole build |
+|---|---:|---:|---:|
+| LangCore, `-O0` | 486 | 0.56 → 0.32 s | 0.97 → 0.71 s |
+| LangCore, `-O2` | 486 | 0.77 → 0.75 s | 1.32 → 1.28 s |
+| LocalizedDates, `-O0` | 938 | 1.08 → 0.62 s | 2.16 → 1.68 s |
+| LocalizedDates, `-O2` | 938 | 1.54 → 1.53 s | 2.95 → 2.90 s |
+
+- With an empty cache, the gain is 1 to 5%: Clang takes about 2.9 s for the
+  runtime alone, and the modules compile beside it.
+- At `-O2`, LLVM's own work is most of the time, and batched Clang processes
+  already spread their startup over up to 64 modules.
+- The compiler's peak resident memory about doubles (248 → 423 MB for
+  LocalizedDates with an empty cache). The old figure leaves out the Clang
+  processes, so this does not say what the whole build needs.
+- The compiler grows from 11 to 60 MB.
+- In a `-O0` build of LocalizedDates, parsing the text is 1.2 s of the 7.4 s
+  that the workers spend on modules, and writing objects 6.0 s. A builder
+  without text could save at most the parsing.
+- Not measured: a Spring Boot application (the machine had no Maven).
+
 ## What a build reuses
 
 All of it is in the cache directory. `--no-cache` turns it off,

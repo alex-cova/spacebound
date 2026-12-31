@@ -92,7 +92,7 @@ private func clangCompilerIdentity(_ clang: ResolvedClang) -> [String] {
     return parts
 }
 
-private func currentClangVersion(_ clang: ResolvedClang) -> String {
+func currentClangVersion(_ clang: ResolvedClang) -> String {
     (try? captureOutput(clang.path, ["--version"]).firstLine)
         ?? "unknown (clang --version failed)"
 }

@@ -150,7 +150,7 @@ struct ModuleObjectIndex: Sendable {
             let programDigest = digests.digest(of: executable)
         else { return nil }
         var parts = [
-            "module-index-v6", programDigest, codegen.targetTriple, String(describing: reflection),
+            "module-index-v7", programDigest, codegen.targetTriple, String(describing: reflection),
             String(describing: missingMode), String(codegen.makesProxies), String(codegen.recordsCoverage), String(codegen.usesJavaIR),
             String(!codegen.inlineBodies.isEmpty),
             String(codegen.hasHostResolverProvider),

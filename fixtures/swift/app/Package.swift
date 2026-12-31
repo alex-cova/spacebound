@@ -4,7 +4,7 @@ import PackageDescription
 // `scripts/check-swift.sh` makes the libraries next to a copy of this.
 let package = Package(
     name: "App",
-    platforms: [.macOS(.v14)],
+    platforms: [.macOS("26.0")],
     dependencies: [.package(path: "../Demo"), .package(path: "../Second"), .package(path: "../ShapeKit")],
     targets: [
         .executableTarget(

@@ -181,7 +181,7 @@ struct SwiftLibraryTests {
         #expect(bridge.methods.contains { $0.name == next.callee.name && $0.descriptor == next.callee.descriptor })
     }
 
-    @Test("The files of a package", arguments: ["arm64-apple-macosx14.0", "aarch64-unknown-linux-gnu"])
+    @Test("The files of a package", arguments: ["arm64-apple-macosx26.0", "aarch64-unknown-linux-gnu"])
     func files(target: String) throws {
         let library = SwiftLibrary(name: "Lib", exports: [], directory: "/tmp/Lib")
         let layout = SwiftPackageLayout(library, target: target)
@@ -232,7 +232,7 @@ struct SwiftLibraryTests {
 
     @Test("The oldest macOS is that of Swift apps, whatever this computer has")
     func targets() {
-        #expect(swiftLibraryTarget("arm64-apple-darwin25.3.0") == "arm64-apple-macosx14.0")
+        #expect(swiftLibraryTarget("arm64-apple-darwin25.3.0") == "arm64-apple-macosx26.0")
         #expect(swiftLibraryTarget("x86_64-unknown-linux-gnu") == "x86_64-unknown-linux-gnu")
     }
 }

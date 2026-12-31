@@ -39,7 +39,7 @@ jobs:
           path: |
             .build
             !.build/happy
-          key: compiler-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Package.resolved') }}-${{ github.sha }}
+          key: compiler-llvm22-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Package.resolved') }}-${{ github.sha }}
 
   # Every comparison again, built at -O0 and at -O2, and the two compared.
   # The Spring suite takes about as long as all others, so it has its own job.

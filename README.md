@@ -5,7 +5,7 @@
 
 > Turn your JAR into a space bound rocket ship
 
-Ahead-of-time compiler from JVM bytecode to native executables, written in Swift 6 with Clang as the backend.
+Ahead-of-time compiler from JVM bytecode to native executables, written in Swift 6 with LLVM as the backend.
 
 Spacebound takes a JAR (or a directory of `.class` files), verifies and compiles the reachable bytecode to LLVM IR, and links it with a small C runtime into a self-contained native binary — no JVM at run time.
 
@@ -17,7 +17,7 @@ swift build -c release
 
 ## Features
 
-- **Whole-program AOT compilation** — reachability from `Main-Class` (or `--main-class`), dataflow verification, LLVM IR codegen, Clang link.
+- **Whole-program AOT compilation** — reachability from `Main-Class` (or `--main-class`), dataflow verification, LLVM IR codegen, objects from LLVM in process, Clang link.
 - **Objects and dispatch** — allocation, fields, constructors, virtual dispatch via per-class vtables, `instanceof`/`checkcast` (including interfaces).
 - **Strings** — `String` (UTF-16 semantics over UTF-8 storage), `invokedynamic` concatenation, `StringBuilder`, `String.format`, `formatted` and `StringBuffer` (limits in [docs/spring.md](docs/spring.md)).
 - **Arrays** — single- and reference-type arrays with bounds, null, and store checks.
@@ -25,14 +25,15 @@ swift build -c release
 - **Garbage collection** — stop-the-world mark-sweep, cycles included, weak/phantom references, `java.lang.ref.Cleaner` and `finalize()` overrides; `SPACEBOUND_MAX_HEAP` bounds the heap and raises a catchable `OutOfMemoryError: Java heap space` when a full collection cannot satisfy an allocation; see [`docs/garbage-collection.md`](docs/garbage-collection.md).
 - **Precompiled libraries** — `spacebound lib` produces a static archive plus metadata (`.sbmeta`) for the current runtime ABI (26; `spacebound version` prints the live value); apps link against it without recompiling it. Libraries chain.
 - **Swift packages** — `spacebound swift` compiles Java libraries for Swift apps: Java classes are Swift classes, exceptions are Swift errors, functional interfaces take Swift closures, interfaces and concrete classes can be implemented in Swift, generic signatures become Swift generics, waiting methods have `async` counterparts, and packages can be universal macOS XCFrameworks or iOS XCFrameworks ([docs/swift.md](docs/swift.md)).
-- **Fast rebuilds** — objects and parsed summaries are cached by default; body edits append small `.delta` files for the reachability and format-collection caches instead of rewriting their multi-megabyte base files (compacting at 1 MiB); a build with nothing to do stops at once; code generation and Clang run in parallel within one worker budget (`-j`). Executables are linked without exporting private symbols, generated local tables use internal linkage, and native unwind tables are omitted, taking the PetClinic binary from 958 MiB to 654 MiB at `-O0` or 361 MiB at `-O2` ([`docs/binary-size.md`](docs/binary-size.md)).
+- **Fast rebuilds** — objects and parsed summaries are cached by default; body edits append small `.delta` files for the reachability and format-collection caches instead of rewriting their multi-megabyte base files (compacting at 1 MiB); a build with nothing to do stops at once; code generation and LLVM run in parallel within one worker budget (`-j`). Executables are linked without exporting private symbols, generated local tables use internal linkage, and native unwind tables are omitted, taking the PetClinic binary from 958 MiB to 654 MiB at `-O0` or 361 MiB at `-O2` ([`docs/binary-size.md`](docs/binary-size.md)).
 - **On-demand OpenJDK bytecode** — compile any reachable `java.base` class from a pinned JDK with the same pipeline (withheld packages listed in `Sources/Driver/OpenJDK.swift`), plus on-demand modules such as `java.logging`, `java.sql` and `java.management`.
 - **Precise diagnostics** — unsupported bytecode fails the build naming the exact class, method, and offset instead of miscompiling.
 
 ## Requirements
 
-- macOS 14+ on arm64 with Swift 6.0+ (the release CI platform), or Linux x86_64 / arm64 with Swift 6.2+ and Clang for `spacebound swift` packages (Swift 6.0+ builds the compiler; see [`docs/portability.md`](docs/portability.md) and `.github/workflows/linux.yml`); macOS x86_64 cross-builds and runs under Rosetta.
-- Clang on `PATH` (or pass `--clang <path>`)
+- macOS 26+ on arm64 with Swift 6.0+ (the release CI platform), or Linux x86_64 / arm64 with Swift 6.2+ and Clang for `spacebound swift` packages (Swift 6.0+ builds the compiler; see [`docs/portability.md`](docs/portability.md) and `.github/workflows/linux.yml`); macOS x86_64 cross-builds and runs under Rosetta.
+- LLVM 22 to build the compiler, not to run it: `brew install llvm@22 zstd` on macOS, `llvm-22-dev`, `libzstd-dev` and `zlib1g-dev` from [apt.llvm.org](https://apt.llvm.org) on Linux (`scripts/linux/install-llvm.sh`), or any other LLVM 22 in `SPACEBOUND_LLVM_PREFIX`. It is linked statically and compiles the Java code in the compiler's own process
+- Clang on `PATH` (or pass `--clang <path>`), which compiles the C runtime and links
 - JDK 21 through 27 (`javac`/`java`) for the fixture parity scripts and default `spacebound build`. Other major versions are rejected with a clear error; pass `--jdk <JDK 21-27>`, or `--no-default-jdk` to build without the default JDK classes. Classes are read from the JDK's runtime image (`lib/modules`), so a JDK without `jmods` (JEP 493, such as Eclipse Temurin 24+) works too; `--platform-source jimage|jmod` picks one source. See [`docs/jimage/`](docs/jimage/JIMAGE_ARCHITECTURE.md) and [JDK licensing and recommended builds](#jdk-licensing-and-recommended-builds)
 - Python 3 for some check scripts
 
@@ -65,7 +66,18 @@ This is a licensing summary, not legal advice; consult counsel before distributi
 swift build -c release
 ```
 
-The binary is at `.build/release/spacebound`. Check your toolchain with:
+The binary is at `.build/release/spacebound`.
+
+Homebrew builds its LLVM for the macOS of the machine that installs it, so a compiler linked with it may not run on an older one (the linker warns about this). For a binary that others are to run, build LLVM for macOS 26 first:
+
+```sh
+scripts/build-llvm.sh ~/llvm-22-macos26
+SPACEBOUND_LLVM_PREFIX=~/llvm-22-macos26 swift build -c release
+```
+
+The compiler includes LLVM; ship [`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md) with it.
+
+Check your toolchain with:
 
 ```sh
 .build/release/spacebound version
@@ -109,23 +121,23 @@ spacebound build [options] <input.jar | classes-dir>...
 | `--pack <name\|path>` | Use a cached dependency pack (repeatable; matching input classes are shadowed while their jars still provide resources) |
 | `--cache-dir <dir>` | Compilation cache directory (see [Build cache](#build-cache)) |
 | `--no-cache` | Compile everything again, and keep nothing |
-| `-j, --jobs <n>` | Max parallel codegen/Clang workers (default: CPU count; capped at 2× processors) |
+| `-j, --jobs <n>` | Max parallel codegen/LLVM workers (default: CPU count; capped at 2× processors) |
 | `--jdk <JAVA_HOME>` | Pinned OpenJDK for `--admit` and the default JDK slice |
 | `--admit <class>` | Extra `java.base` class to compile (repeatable) |
 | `--no-default-jdk` | Don't admit the built-in JDK slice |
 | `--inventory full\|fail-fast` | Diagnostic sweep mode (default `full`) |
 | `--stats-json <file>` | Write build stats (phase timings, classes loaded/parsed) |
-| `-O0`, `-O2` (`--opt-level 0\|2`) | Clang optimization level for generated code and the launcher (default `-O0`, or `-O2` with `--release`; an explicit `-O` always wins). The C runtime is always built at `-O2` |
+| `-O0`, `-O2` (`--opt-level 0\|2`) | LLVM optimization level for generated code and Clang's for the launcher (default `-O0`, or `-O2` with `--release`; an explicit `-O` always wins). The C runtime is always built at `-O2` |
 | `--dev` | Development profile: native executable with heap-allocated objects and no whole-program stack-allocation pass (fast iterative rebuilds; `-O0` unless `-O` overrides) |
 | `--release` | Release profile: optimized native executable for deployment (`-O2` unless `-O` overrides) |
 | `--coverage` | The program adds the name of each method it runs to the file that `SPACEBOUND_COVERAGE` names |
-| `--clang <path>` | Clang binary to use |
+| `--clang <path>` | Clang that compiles the C runtime and links |
 | `--why <class.method>` | Print the calls that bring a method, such as `java.util.HashMap.put`, or a whole class into the program (repeatable) |
 | `-v, --verbose` | Verbose progress, and for each method that cannot be compiled, the calls that lead to it |
 
 #### Build cache
 
-Builds keep their objects in `~/Library/Caches/spacebound`, or in `SPACEBOUND_CACHE_DIR` if that is set. All programs share it. After a change, Clang only runs for the classes whose generated code is new. If no class changed since some earlier build, only the resources or `-o`, the build does not generate code at all. If the inputs, options, compiler, Clang and JDK are those of the last build to the same `-o`, the build ends without reading a class. `--stats-json` then has `"up_to_date": true`.
+Builds keep their objects in `~/Library/Caches/spacebound`, or in `SPACEBOUND_CACHE_DIR` if that is set. All programs share it. After a change, only the classes whose generated code is new are compiled again. If no class changed since some earlier build, only the resources or `-o`, the build does not generate code at all. If the inputs, options, compiler, Clang and JDK are those of the last build to the same `-o`, the build ends without reading a class. `--stats-json` then has `"up_to_date": true`.
 
 When a build finds more than 5 GB there, it removes the objects that were not used for the longest time. Each object is stored read-only with the SHA-256 of its bytes, and a build checks that digest on every object it takes from the cache; one that changed after it was stored is removed, compiled again, and reported as a warning. `spacebound cache` (or `spacebound cache describe`) shows the cache path, how it was chosen, whether it is usable, and the files and bytes in `objects`, `links`, `builds`, `module-index`, `reachability`, `packs`, and `layout`; add `--json` for a machine-readable report. `spacebound cache describe` does not create the directory.
 
@@ -139,7 +151,7 @@ With `--spring-classes`, a build that is up to date does not run Spring on the J
 spacebound build -O2 app.jar -o app
 ```
 
-`-O2` compiles the generated modules and the launcher with Clang's `-O2`. The default stays `-O0`. The C runtime, which holds the collector, is built at `-O2` with every level and profile: it is compiled once for each runtime in a cache, and at `-O0` it ran about 3 times slower. It is additionally built with `-fno-strict-aliasing -fwrapv -ffp-contract=off`, because it reads heap objects through several struct types and must keep Java's integer wrapping and floating-point rounding. Both levels can share a cache: the level is part of the cache key and the link stamp.
+`-O2` compiles the generated modules with LLVM's `-O2` pipeline and the launcher with Clang's `-O2`. The default stays `-O0`. The C runtime, which holds the collector, is built at `-O2` with every level and profile: it is compiled once for each runtime in a cache, and at `-O0` it ran about 3 times slower. It is additionally built with `-fno-strict-aliasing -fwrapv -ffp-contract=off`, because it reads heap objects through several struct types and must keep Java's integer wrapping and floating-point rounding. Both levels can share a cache: the level is part of the cache key and the link stamp.
 
 `spacebound lib` takes the same option. A library keeps the level it was built with, whatever level the app uses, and the two can be mixed. The level is reported as `opt_level` in `--stats-json`.
 
@@ -248,7 +260,7 @@ JAR / .class files
   → class-file parsing (Sources/ClassFile)
   → reachability + dataflow verification (Sources/Analysis)
   → LLVM IR codegen, one module per class (Sources/Codegen)
-  → Clang compile (parallel, cached) + link with C runtime (runtime/)
+  → LLVM objects in process (Sources/CLLVMBridge) + Clang link with the C runtime (runtime/), parallel and cached
   → native executable
 ```
 
@@ -276,7 +288,7 @@ Sources/
   ClassFile/   class-file parser, constant pool, disassembler, JMOD reader
   Analysis/    reachability, dataflow verification, hierarchy, diagnostics
   Codegen/     LLVM IR emission, object layout, vtables, name mangling
-  Driver/      build orchestration, Clang invocation, cache, parallelism
+  Driver/      build orchestration, LLVM and Clang backend, cache, parallelism
   Library/     .sbmeta archive format
   Cache/       compilation cache, object cache, SHA-256
 runtime/       C runtime linked into every binary, and Java classes that replace some of the JDK's
