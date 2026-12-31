@@ -57,4 +57,22 @@ private func forwarded(_ lines: [String]) -> [String] {
         ]
         #expect(forwarded(lines) == lines)
     }
+
+    // Enough slots for more than one word of the live sets, and a read that is
+    // only reached round a loop.
+    @Test func aStoreReadRoundALoopStaysAmongManySlots() {
+        var lines = ["entry:"]
+        for slot in 0 ..< 70 { lines.append("  %s\(slot) = alloca i64") }
+        lines += [
+            "  store i64 7, ptr %s3", "  store i64 8, ptr %s69", "  br label %Head",
+            "Head:", "  br i1 %c, label %Body, label %End",
+            "Body:", "  call void @g(i64 1)", "  br label %Latch",
+            "Latch:", "  br i1 %d, label %Head, label %Read",
+            "Read:", "  %v1 = load i64, ptr %s69", "  call void @g(i64 %v1)", "  br label %Head",
+            "End:", "  ret void", "}",
+        ]
+        let out = forwarded(lines)
+        #expect(out.contains("  store i64 8, ptr %s69"))
+        #expect(!out.contains("  store i64 7, ptr %s3"))
+    }
 }

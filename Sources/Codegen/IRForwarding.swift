@@ -281,21 +281,37 @@ private struct Body {
         starts.append(lines.count)
         let count = starts.count - 1
         var successors = [[Int]](repeating: [], count: count)
-        var uses = [Set<Int>](repeating: [], count: count)
-        var sets = [Set<Int>](repeating: [], count: count)
+        // Sets of slots as bits: `words` to a block, one block after another.
+        var highest = 0
+        for index in lines.indices where !lines[index].dropped {
+            switch lines[index].kind {
+            case .store(let slot), .load(let slot): highest = max(highest, slot)
+            default:
+                names(in: lines[index].range) { found in
+                    if let used = slot(found.lowerBound - 1 ..< found.upperBound) { highest = max(highest, used) }
+                }
+            }
+        }
+        let words = highest / 64 + 1
+        var uses = [UInt64](repeating: 0, count: count * words)
+        var sets = [UInt64](repeating: 0, count: count * words)
         for block in 0 ..< count {
+            let base = block * words
+            func store(_ slot: Int) { sets[base + slot >> 6] |= 1 << UInt64(slot & 63) }
+            func use(_ slot: Int) {
+                if sets[base + slot >> 6] & (1 << UInt64(slot & 63)) == 0 { uses[base + slot >> 6] |= 1 << UInt64(slot & 63) }
+            }
             for index in starts[block] ..< starts[block + 1] {
                 let line = lines[index]
                 switch line.kind {
-                case .store(let target):
-                    sets[block].insert(target)
+                case .store(let target): store(target)
                 case .load(let source):
-                    if !line.dropped, !sets[block].contains(source) { uses[block].insert(source) }
+                    if !line.dropped { use(source) }
                 default:
                     if line.dropped { continue }
                     names(in: line.range) { found in
                         if let used = slot(found.lowerBound - 1 ..< found.upperBound) {
-                            if !sets[block].contains(used) { uses[block].insert(used) }
+                            use(used)
                         } else if matches("label %", at: found.lowerBound - 7, before: found.upperBound),
                             let next = blocks[text(found)]
                         {
@@ -310,11 +326,15 @@ private struct Body {
         while changed {
             changed = false
             for block in (0 ..< count).reversed() {
-                var into = uses[block]
-                for next in successors[block] { into.formUnion(live[next].subtracting(sets[block])) }
-                if into.count != live[block].count {
-                    live[block] = into
-                    changed = true
+                let base = block * words
+                for next in successors[block] {
+                    for word in 0 ..< words {
+                        let into = live[base + word] | (live[next * words + word] & ~sets[base + word])
+                        if into != live[base + word] {
+                            live[base + word] = into
+                            changed = true
+                        }
+                    }
                 }
             }
         }
@@ -323,26 +343,32 @@ private struct Body {
         /// Slots that are still given a value in memory.
         var written = Set<Int>()
         for block in 0 ..< count {
-            var after = Set<Int>()
-            for next in successors[block] { after.formUnion(live[next]) }
+            var after = [UInt64](repeating: 0, count: words)
+            for next in successors[block] {
+                for word in 0 ..< words { after[word] |= live[next * words + word] }
+            }
+            func insert(_ slot: Int) { after[slot >> 6] |= 1 << UInt64(slot & 63) }
             for index in (starts[block] ..< starts[block + 1]).reversed() {
                 let line = lines[index]
                 switch line.kind {
                 case .store(let target):
                     guard isStack(target), !escaped.contains(target) else { continue }
                     let zero = matches("  store i64 0, ", at: line.range.lowerBound, before: line.range.upperBound)
-                    if after.remove(target) != nil {
+                    let bit: UInt64 = 1 << UInt64(target & 63)
+                    let read = after[target >> 6] & bit != 0
+                    after[target >> 6] &= ~bit
+                    if read {
                         if !zero { written.insert(target) }
                     } else {
                         lines[index].dropped = true
                         if zero { clears.append((index, target)) }
                     }
                 case .load(let source):
-                    if !line.dropped { after.insert(source) }
+                    if !line.dropped { insert(source) }
                 default:
                     if line.dropped { continue }
                     names(in: line.range) { found in
-                        if let used = slot(found.lowerBound - 1 ..< found.upperBound) { after.insert(used) }
+                        if let used = slot(found.lowerBound - 1 ..< found.upperBound) { insert(used) }
                     }
                 }
             }
