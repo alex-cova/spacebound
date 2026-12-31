@@ -1705,17 +1705,19 @@ private func buildExecutable(
         }
     }
     let layoutStarted = Date()
+    var layoutParts: [String] = [
+        Toolchain.version, String(Toolchain.runtimeABIVersion), report.targetTriple,
+        request.jdkHome ?? "", jdkRelease?.javaRuntimeVersion ?? "",
+        jdkRelease?.javaVersion ?? "", jdkRelease?.implementor ?? "",
+        jdkRelease?.osArch ?? "", jdkRelease?.osName ?? "",
+        String(jdkCatalog != nil),
+    ]
+    if let home = request.jdkHome {
+        layoutParts += platformKeyParts(javaHome: home, source: request.platformSource)
+    }
     let layoutKey = LayoutCache.key(
         classes: universe.all, reserved: universe.reserved, libraries: universe.libNames,
-        pinnedNumbers: universe.libraryVtableNumbers,
-        extraParts: [
-            Toolchain.version, String(Toolchain.runtimeABIVersion), report.targetTriple,
-            request.jdkHome ?? "", jdkRelease?.javaRuntimeVersion ?? "",
-            jdkRelease?.javaVersion ?? "", jdkRelease?.implementor ?? "",
-            jdkRelease?.osArch ?? "", jdkRelease?.osName ?? "",
-            String(jdkCatalog != nil),
-        ] + (request.jdkHome.map { platformKeyParts(javaHome: $0, source: request.platformSource) } ?? []),
-        cacheDir: request.cacheDir)
+        pinnedNumbers: universe.libraryVtableNumbers, extraParts: layoutParts, cacheDir: request.cacheDir)
     let layoutKeySeconds = Date().timeIntervalSince(layoutStarted)
     let layoutStartedLookup = Date()
     let cachedLayout = LayoutCache.load(cacheDir: request.cacheDir, key: layoutKey)

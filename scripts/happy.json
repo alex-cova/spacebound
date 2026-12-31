@@ -176,6 +176,14 @@
         ]
       }
     ],
+    "exit": [
+      {
+        "gate": "check-spring.sh",
+        "sources": ["fixtures/spring/java21/EndingFiles.java"],
+        "release": 21,
+        "programs": [{"main": "EndingFiles", "core": true}]
+      }
+    ],
     "lib": [
       {
         "gate": "check-phase7.sh",

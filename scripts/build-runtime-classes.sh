@@ -36,6 +36,9 @@ compile java.management runtime/java.management
 compile jdk.management runtime/jdk.management
 compile jdk.security.auth runtime/jdk.security.auth
 
+# A directory that held only stubs is empty now, and git keeps none.
+find "$OUT" runtime/classes -mindepth 1 -type d -empty -delete
+
 if [ "${1:-}" = "--check" ]; then
     diff -r "$OUT" runtime/classes || {
         echo "runtime/classes does not match runtime/java. Run scripts/build-runtime-classes.sh" >&2

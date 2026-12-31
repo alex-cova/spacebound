@@ -130,8 +130,10 @@ jobs:
           distribution: ${{ matrix.distribution }}
           java-version: ${{ matrix.java-version }}
       - uses: ./.github/actions/compiler-cache
+      # A debug compiler takes too long on these JDKs.
+      - run: swift build -c release --build-system native
       - name: Compare with the JVM
-        run: SPACEBOUND_HAPPY_JDK="$JAVA_HOME" scripts/check-happy.py
+        run: SPACEBOUND=.build/release/spacebound SPACEBOUND_HAPPY_JDK="$JAVA_HOME" scripts/check-happy.py
 
   budgets:
     runs-on: macos-26
